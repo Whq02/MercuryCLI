@@ -113,11 +113,11 @@ function sessionRowsOf(groups: contracts.GroupV1[]): contracts.ConcourseRowV1[] 
   return out
 }
 
-function newSessionLineNow(b: Board, rows: contracts.ConcourseRowV1[]): bool {
-  return ConcourseLayout.newSessionLineShown(true, rows.length, b.filter.text)
+function newSessionLineNow(b: Board, rows: contracts.ConcourseRowV1[]): bool uses screen {
+  return ConcourseLayout.newSessionLineShown(!compactNow(screen.columns(), screen.rows()), rows.length, b.filter.text)
 }
 
-function settleSelection(mut b: Board, rows: contracts.ConcourseRowV1[]) {
+function settleSelection(mut b: Board, rows: contracts.ConcourseRowV1[]) uses screen {
   if (newSessionLineNow(b, rows) && b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID) {
     b.lastIdx = 0
     return
@@ -219,7 +219,7 @@ function rowLineInk(line: RowLine, t: mercuryTokens.Tokens): int {
   }
 }
 
-function rowLineWidths(b: Board, groups: contracts.GroupV1[], rows: contracts.ConcourseRowV1[], cols: int, termRows: int): int[] {
+function rowLineWidths(b: Board, groups: contracts.GroupV1[], rows: contracts.ConcourseRowV1[], cols: int, termRows: int): int[] uses screen {
   const lineShown = newSessionLineNow(b, rows)
   let groupCount = 0
   for (const g of groups) {
@@ -232,7 +232,7 @@ function rowLineWidths(b: Board, groups: contracts.GroupV1[], rows: contracts.Co
   return [max(16, pane - rowLine.ROW_LINE_INSET), rowLine.rowNowCellWidth(bare.constrained ? bare.interior : pane - 4)]
 }
 
-function geometryOf(b: Board, groups: contracts.GroupV1[], rows: contracts.ConcourseRowV1[], cols: int, termRows: int): ConcourseLayout.Geometry {
+function geometryOf(b: Board, groups: contracts.GroupV1[], rows: contracts.ConcourseRowV1[], cols: int, termRows: int): ConcourseLayout.Geometry uses screen {
   const lineShown = newSessionLineNow(b, rows)
   let groupCount = 0
   for (const g of groups) {
@@ -268,7 +268,7 @@ function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: co
   const anySessions = rows.length > 0 || b.snapshot.counts.live > 0
   if (!anySessions) {
     let art: string[] = []
-    if (paneRows >= 8 && paneWidth >= 20) {
+    if (!compactNow(screen.columns(), screen.rows()) && paneRows >= 8 && paneWidth >= 20) {
       const accent = sessionAccentState.getSessionAccent()
       const def = { ...critterData.critterDefForKey(accent.key), hue: accent.accent, hueDeep: accent.accentDeep }
       const ground = oasisBg.terminalGround()
@@ -477,6 +477,34 @@ function liveComposerRows(b: Board, sel: contracts.ConcourseRowV1 | null, geo: C
   return ConcourseStrips.ConcourseComposer(composer, glyphsOf(b, now), b.system, t, theme)
 }
 
+function compactNow(cols: int, termRows: int): bool {
+  return useLayoutTier.layoutChromeLive(useLayoutTier.latched(useLayoutTier.start(), cols, termRows)).isCompact
+}
+
+function paintCompact(mut b: Board, rows: contracts.ConcourseRowV1[], cols: int, termRows: int, now: int, t: mercuryTokens.Tokens, theme: themeTheme.Theme): string[] uses files, shell, clock, random, screen {
+  if (b.region != "list" && b.region != "live") {
+    b.region = "list"
+  }
+  const geo = compactBoard.compactConcourseGeometry(cols, termRows, rows.length, true, max(1, lineDraft.draftWindow(b.liveDraft, 3).bandRows))
+  const sel = selectedRow(b, rows)
+  const drawn = catch mirrorRows(b, sel, rows, max(0, geo.mirrorRows), max(0, geo.live.inner - 2), now, t)
+  const gate = liveComposerGate(b, sel)
+  const door = sel != null && sel.door != null
+  let note: CompactConcourse.FootNote | null = null
+  const composerNote = b.controlNotes.get("strip:composer") ?? b.controlNotes.get("board:open") ?? b.controlNotes.get(`board:row-control:${b.boardSel ?? "none"}`)
+  if (composerNote != null) {
+    note = { tone: composerNote.state == "applied" ? "success" : composerNote.state == "pending" ? "info" : composerNote.state == "held" ? "warning" : "failure", text: ConcourseStrips.noteLabel(composerNote) }
+  } else if (b.liveNote != null || b.note != null) {
+    const n = b.liveNote ?? b.note
+    note = n == null ? null : { tone: n.tone, text: n.text }
+  } else if (!door && gate != "" && b.markedIds.length < 2) {
+    note = { tone: "muted", text: gate }
+  }
+  const composer: ConcourseStrips.Composer = { width: max(0, geo.live.inner - 2), bandRows: geo.composerBand, focused: b.region == "live", draft: b.liveDraft, pending: false, note: null, restHint: door ? compactBoard.COMPACT_DOOR_REST_HINT : gate == "" && sel != null ? `message ${sel.title}` : "", contextLine: null, composerNote: null, keysHint: "", minimal: false, foot: false, termRows, caretOn: ((now / 530) % 2) == 0 }
+  const view: CompactConcourse.Compact = { cols, rows: termRows, region: b.region, sessionRows: rows, selectedId: b.boardSel, filtering: b.filtering, filter: b.filter, reduced: false, liveDraftHeld: b.liveDraft.text.trim().length > 0, verbsFire: b.region != "live" || b.liveDraft.text.length == 0, note, composerNote: null, newSession: true, hover: b.hover, glyphs: glyphsOf(b, now), geo, mirror: drawn.ok ? drawn.value : [], composer: geo.composerRows > 0 ? ConcourseStrips.ConcourseComposer(composer, glyphsOf(b, now), b.system, t, theme) : [] }
+  return CompactConcourse.CompactConcourse(view, t)
+}
+
 function paint(mut b: Board, now: int) uses files, shell, screen, clock, random {
   const cols = screen.columns()
   const termRows = screen.rows()
@@ -488,6 +516,14 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
   const groups = boardGroups(b)
   const rows = sessionRowsOf(groups)
   settleSelection(b, rows)
+  if (compactNow(cols, termRows)) {
+    let lines = paintCompact(b, rows, cols, termRows, now, t, theme)
+    while (lines.length < termRows) {
+      lines.push("")
+    }
+    present(b, lines.slice(0, termRows), cols, termRows, now)
+    return
+  }
   const geo = geometryOf(b, groups, rows, cols, termRows)
   if (b.olderList != null && geo.peekRows < 2) {
     b.olderList = null
@@ -531,7 +567,11 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
     peek: peekRows(b, sel, geo.peekRows, max(16, ConcourseLayout.rightWidthOf(geo) - 7), now, t),
     third: []
   }
-  let lines = ConcourseLayout.ConcourseLayout(view, cols, termRows, now, t)
+  present(b, ConcourseLayout.ConcourseLayout(view, cols, termRows, now, t), cols, termRows, now)
+}
+
+function present(mut b: Board, drawn: string[], cols: int, termRows: int, now: int) uses screen {
+  let lines = drawn
   if (b.exitUntil > now && termRows > 0) {
     lines[termRows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
   }
@@ -559,7 +599,7 @@ function selectSession(mut b: Board, sessionId: string, now: int) uses files, sh
   }
 }
 
-function moveBoardSelection(mut b: Board, rows: contracts.ConcourseRowV1[], dir: int, now: int) uses files, shell {
+function moveBoardSelection(mut b: Board, rows: contracts.ConcourseRowV1[], dir: int, now: int) uses files, shell, screen {
   if (rows.length == 0) {
     return
   }

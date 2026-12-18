@@ -451,3 +451,5 @@ src/screen/virtual-message-list/virtualListKeys.ts -> not needed: no React keys;
 src/screen/messages/UserLocalCommandOutputMessage.tsx -> mercury/screen/messages/UserLocalCommandOutputMessage.qk
 src/screen/messages/AttachmentMessage.tsx -> mercury/screen/messages/AttachmentMessage.qk
 src/screen/messages/DiagnosticsDisplay.tsx -> mercury/screen/messages/DiagnosticsDisplay.qk
+src/screen/concourse/CompactConcourse.tsx -> mercury/screen/concourse/CompactConcourse.qk
+src/screen/concourse/compactBoard.ts -> mercury/screen/concourse/compactBoard.qk

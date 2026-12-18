@@ -1,0 +1,150 @@
+type FootNote = { tone: "muted" | "warning" | "info" | "failure" | "success", text: string }
+
+type Compact = {
+  cols: int,
+  rows: int,
+  region: string,
+  sessionRows: contracts.ConcourseRowV1[],
+  selectedId: string | null,
+  filtering: bool,
+  filter: lineDraft.LineDraft,
+  reduced: bool,
+  liveDraftHeld: bool,
+  verbsFire: bool,
+  note: FootNote | null,
+  composerNote: string | null,
+  newSession: bool,
+  hover: string,
+  glyphs: LiveGlyphs.Glyphs,
+  geo: compactBoard.CompactConcourseGeometry,
+  mirror: string[],
+  composer: string[]
+}
+
+function frame(span: compactBoard.CompactFrameSpan, rows: int, inner: int, title: string, focused: bool, hover: bool, action: string, body: string[], t: mercuryTokens.Tokens): string[] {
+  const width = span.x1 - span.x0 + 1
+  const g = compactBoard.compactFrameGlyphs(false)
+  const ink = focused ? t.info : t.borderSubtle
+  let out = [click.bare(color.paint(glyphs.truncateToWidth(compactBoard.compactFrameTop(title, width, g), width), focused || hover ? t.info : t.borderSubtle), action)]
+  for (let i = 0; i < inner; i += 1) {
+    out.push(color.paint(g.left, ink) + glyphs.padTo(i < body.length ? body[i] : "", span.inner) + color.paint(g.right, ink))
+  }
+  out.push(color.paint(compactBoard.compactFrameBottom(width, g), ink))
+  return out.slice(0, rows)
+}
+
+function footRow(text: string, note: FootNote | null, filtering: bool, filter: lineDraft.LineDraft, width: int, t: mercuryTokens.Tokens): string {
+  if (filtering) {
+    const lens = lineDraft.caretLens(filter, 40)
+    return glyphs.truncateToWidth(color.paint(" / ", t.textMuted) + (lens.clippedLeft ? color.paint("\u{2026}", t.textMuted) : "") + color.paint(lens.before, t.textPrimary) + (lens.at == "" ? color.paint("\u{258c}", t.info) : style.paint(lens.at, { ...color.ink(t.textPrimary), inverse: true })) + color.paint(lens.after, t.textPrimary) + (lens.clippedRight ? color.paint("\u{2026}", t.textMuted) : "") + color.paint(` \u{b7} ${compactBoard.COMPACT_FILTER_TAIL}`, t.textInstruction), width)
+  }
+  if (note != null) {
+    const ink = match (note.tone) {
+      "warning" => t.warning,
+      "failure" => t.failureText,
+      "success" => t.success,
+      "info" => t.infoText,
+      _ => t.textMuted
+    }
+    return color.paint(ConcourseStrips.truncateMiddle(` ${note.text}`, width), ink)
+  }
+  return glyphs.truncateToWidth(color.paint(` ${text}`, t.textInstruction), width)
+}
+
+function stateInk(row: contracts.ConcourseRowV1, t: mercuryTokens.Tokens): int {
+  return row.finishedUnseen == true ? t.warning : ConcourseLayout.ink(t, ConcourseLayout.stateGlyphOf(row.state).ink)
+}
+
+function listRows(c: Compact, single: bool, t: mercuryTokens.Tokens): string[] {
+  const geo = c.geo
+  let selectedIndex = 0
+  for (let i = 0; i < c.sessionRows.length; i += 1) {
+    if (c.sessionRows[i].sessionId == c.selectedId) {
+      selectedIndex = i
+    }
+  }
+  const win = compactBoard.compactListWindow(c.sessionRows.length, selectedIndex, geo.listWindowRows)
+  let out: string[] = []
+  if (c.sessionRows.length == 0 && geo.listWindowRows > 0) {
+    out.push(color.paint("   no sessions yet", t.textMuted))
+  }
+  for (let i = win.start; i < win.end; i += 1) {
+    const r = c.sessionRows[i]
+    const isSel = r.sessionId == c.selectedId
+    const ink = stateInk(r, t)
+    const glyph = r.state == "working" ? LiveGlyphs.WorkingGlyph(ink, true, c.glyphs) : color.paint(ConcourseLayout.stateGlyphOf(r.state).glyph, ink)
+    const cells = single ? compactBoard.compactBoardRowText(r.title, ConcourseLayout.stateWord(r.state), r.ageLabel, isSel, geo.list.inner, " ") : compactBoard.compactListRowText(r.title, isSel, geo.list.inner, " ")
+    const name = isSel ? color.bold(cells.name, t.textPrimary) : color.paint(cells.name, t.textSecondary)
+    const tail = cells.state.length > 0 ? color.paint(` ${cells.state}`, ink) + color.paint(` ${cells.age} `, t.textInstruction) : ""
+    const leftW = geo.list.inner - wrap.width(tail)
+    const left = glyphs.padTo(glyphs.truncateToWidth(color.paint(cells.lead.slice(0, 3), isSel ? (c.region == "list" ? t.info : t.textPrimary) : t.textMuted) + glyph + " " + name, leftW), leftW)
+    out.push(InteractiveRow.InteractiveRow([left + tail], geo.list.inner, { ...InteractiveRow.row(isSel, false), focused: c.region == "list" }, `row:${r.sessionId}`, t)[0])
+  }
+  if (win.moreRow > 0) {
+    out.push(color.paint(`   ${win.above > 0 ? `\u{2191} ${win.above} more` : ""}${win.above > 0 && win.below > 0 ? " \u{b7} " : ""}${win.below > 0 ? `\u{2193} ${win.below} more` : ""}`, t.textMuted))
+  }
+  if (geo.newSessionRows > 0 && c.newSession) {
+    if (geo.newSessionRows == 2) {
+      out.push("")
+    }
+    out.push(click.zone(glyphs.padTo(color.paint(compactBoard.COMPACT_NEW_SESSION_ROW, c.hover == "new" ? t.textPrimary : t.info), geo.list.inner), "new"))
+  }
+  return out
+}
+
+function liveBody(c: Compact, t: mercuryTokens.Tokens): string[] {
+  const geo = c.geo
+  const noteRows = c.composerNote != null && geo.composerRows > 0 && geo.mirrorRows > 0 ? 1 : 0
+  const mirrorRows = geo.mirrorRows - noteRows
+  let out: string[] = []
+  for (let i = 0; i < mirrorRows; i += 1) {
+    out.push(" " + glyphs.padTo(i < c.mirror.length ? c.mirror[i] : "", max(0, geo.live.inner - 2)) + " ")
+  }
+  if (noteRows > 0) {
+    out.push(" " + glyphs.truncateToWidth(style.paint(c.composerNote ?? "", { ...color.ink(t.warning), dim: true }), max(0, geo.live.inner - 2)))
+  }
+  for (let i = 0; i < geo.composerRows; i += 1) {
+    out.push(" " + glyphs.padTo(i < c.composer.length ? c.composer[i] : "", max(0, geo.live.inner - 2)) + " ")
+  }
+  return out
+}
+
+function withFoot(body: string[], inner: int, foot: string | null): string[] {
+  if (foot == null) {
+    return body
+  }
+  let out = body.slice(0, max(0, inner - 1))
+  while (out.length < inner - 1) {
+    out.push("")
+  }
+  out.push(foot)
+  return out
+}
+
+function CompactConcourse(c: Compact, t: mercuryTokens.Tokens): string[] {
+  const geo = c.geo
+  if (!geo.framed) {
+    let out: string[] = []
+    for (let i = 0; i < c.sessionRows.length && i < c.rows; i += 1) {
+      const r = c.sessionRows[i]
+      const sel = r.sessionId == c.selectedId
+      out.push(glyphs.truncateToWidth(color.paint(`${sel ? "\u{276f} " : "  "}${r.title}`, sel ? t.info : t.textSecondary), c.cols))
+    }
+    return out
+  }
+  const selected = c.sessionRows.find(r => r.sessionId == c.selectedId) ?? (c.sessionRows.length > 0 ? c.sessionRows[0] : null)
+  const liveTitle = compactBoard.compactLiveTitle(selected, selected == null ? "" : ConcourseLayout.stateWord(selected.state))
+  if (geo.profile == "single") {
+    if (c.region == "live") {
+      const foot = geo.liveFootRows > 0 ? footRow(compactBoard.compactOpenedFoot(c.reduced, c.verbsFire, c.liveDraftHeld), c.note, false, c.filter, geo.live.inner, t) : null
+      return frame(geo.live, c.rows, geo.inner, liveTitle, true, c.hover == "focus-live", "focus-live", withFoot(liveBody(c, t), geo.inner, foot), t)
+    }
+    const foot = geo.listFootRows > 0 ? footRow(compactBoard.compactBoardFoot(max(0, geo.list.inner - 1), c.filtering, c.newSession), c.filtering ? null : c.note, c.filtering, c.filter, geo.list.inner, t) : null
+    return frame(geo.list, c.rows, geo.inner, compactBoard.compactBoardTitle(c.sessionRows), true, c.hover == "focus-list", "focus-list", withFoot(listRows(c, true, t), geo.inner, foot), t)
+  }
+  const liveFoot = geo.liveFootRows > 0 ? footRow(compactBoard.compactLiveFoot(c.verbsFire), c.note, false, c.filter, geo.live.inner, t) : null
+  const listFoot = geo.listFootRows > 0 ? footRow(compactBoard.compactListFoot(c.filtering, c.reduced), null, c.filtering, c.filter, geo.list.inner, t) : null
+  const live = frame(geo.live, geo.live.y1 - geo.live.y0 + 1, geo.live.innerRows, liveTitle, c.region == "live", c.hover == "focus-live", "focus-live", withFoot(liveBody(c, t), geo.live.innerRows, liveFoot), t)
+  const list = frame(geo.list, geo.list.y1 - geo.list.y0 + 1, geo.list.innerRows, compactBoard.compactListTitle(c.sessionRows.length, c.filter.text), c.region == "list", c.hover == "focus-list", "focus-list", withFoot(listRows(c, false, t), geo.list.innerRows, listFoot), t)
+  return [...live, ...list]
+}

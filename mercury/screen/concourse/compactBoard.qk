@@ -1,0 +1,250 @@
+const COMPACT_SPLIT_MIN_COLS = 60
+
+const COMPACT_STACK_MIN_ROWS = 16
+
+const COMPACT_LIST_SHARE_PCT = 45
+
+const COMPACT_LIST_FRAME_MIN_ROWS = 5
+
+const COMPACT_FRAME_MIN_ROWS = 3
+
+const COMPACT_MIRROR_KEEP_ROWS = 3
+
+const COMPACT_DOOR_NOTE = "start a new chat to message here"
+
+const COMPACT_DOOR_REST_HINT = "type a message"
+
+const COMPACT_DOOR_NOTE_MS = 5000
+
+const COMPACT_LIST_FOOT = "\u{2191}\u{2193} pick \u{b7} \u{21b5} steer"
+
+const COMPACT_LIST_FOOT_REDUCED = "\u{2191}\u{2193} pick \u{b7} \u{21b5} enter"
+
+const COMPACT_FILTER_TAIL = "\u{21b5} apply \u{b7} esc clear"
+
+const COMPACT_FILTER_FOOT = "type to filter \u{b7} \u{21b5} apply \u{b7} esc clear"
+
+const COMPACT_OPENED_FOOT_REDUCED = "\u{21b5} enter \u{b7} x stop \u{b7} p pause \u{b7} esc back"
+
+const COMPACT_LIST_ROW_LEAD = 5
+
+const COMPACT_NEW_SESSION_ROW = "   n  new session"
+
+const COMPACT_STATE_COL = 10
+
+const COMPACT_AGE_COL = 5
+
+type CompactConcourseProfile = "split" | "single"
+
+type CompactFrameSpan = { x0: int, x1: int, inner: int, y0: int, y1: int, innerRows: int }
+
+type CompactConcourseGeometry = {
+  profile: CompactConcourseProfile,
+  cols: int,
+  rows: int,
+  framed: bool,
+  inner: int,
+  list: CompactFrameSpan,
+  live: CompactFrameSpan,
+  listFootRows: int,
+  newSessionRows: int,
+  listWindowRows: int,
+  liveFootRows: int,
+  composerRows: int,
+  composerBand: int,
+  mirrorRows: int
+}
+
+type CompactListWindow = { start: int, end: int, above: int, below: int, moreRow: int }
+
+type CompactFrameGlyphs = { topLeft: string, top: string, topRight: string, left: string, right: string, bottomLeft: string, bottom: string, bottomRight: string }
+
+type CompactRowText = { lead: string, name: string, state: string, age: string }
+
+type CompactParkNote = { tone: "failure" | "info", text: string, expiresAtMs: int | null }
+
+function compactConcourseProfileOf(cols: int, rows: int): CompactConcourseProfile {
+  return cols >= COMPACT_SPLIT_MIN_COLS && rows >= COMPACT_STACK_MIN_ROWS ? "split" : "single"
+}
+
+function spanOf(x0: int, x1: int, y0: int, y1: int, framed: bool): CompactFrameSpan {
+  const height = max(0, y1 - y0 + 1)
+  return { x0, x1, inner: max(0, x1 - x0 + 1 - 2), y0, y1, innerRows: framed ? max(0, height - 2) : height }
+}
+
+function compactConcourseGeometry(cols: int, rows: int, sessionCount: int, newSessionDoor: bool, composerBandWant: int): CompactConcourseGeometry {
+  const width = max(0, cols)
+  const height = max(0, rows)
+  const profile = compactConcourseProfileOf(width, height)
+  const framed = height >= COMPACT_FRAME_MIN_ROWS && width >= COMPACT_FRAME_MIN_ROWS
+  const listWant = 2 + max(1, sessionCount) + (newSessionDoor ? 2 : 0) + 1
+  const listFrameRows = profile == "split" ? max(COMPACT_LIST_FRAME_MIN_ROWS, min(listWant, height * COMPACT_LIST_SHARE_PCT / 100)) : height
+  const live = profile == "split" ? spanOf(0, width - 1, 0, height - listFrameRows - 1, framed) : spanOf(0, width - 1, 0, height - 1, framed)
+  const list = profile == "split" ? spanOf(0, width - 1, height - listFrameRows, height - 1, framed) : spanOf(0, width - 1, 0, height - 1, framed)
+  const listFootRows = framed && list.innerRows >= 2 ? 1 : 0
+  const listBudget = list.innerRows - listFootRows
+  const spare = listBudget - max(1, sessionCount)
+  const newSessionRows = !newSessionDoor ? 0 : spare >= 2 ? 2 : spare >= 1 ? 1 : 0
+  const liveFootRows = framed && live.innerRows >= 2 ? 1 : 0
+  const available = live.innerRows - liveFootRows
+  const borderRows = composerFloor.composerBorderStyle(height) != null ? 2 : 0
+  let composerRows = 0
+  let composerBand = 0
+  if (composerBandWant > 0 && available >= borderRows + 1) {
+    composerBand = max(1, min(composerBandWant, available - borderRows - COMPACT_MIRROR_KEEP_ROWS))
+    composerRows = borderRows + composerBand
+    if (composerRows > available) {
+      composerRows = 0
+      composerBand = 0
+    }
+  }
+  return { profile, cols: width, rows: height, framed, inner: framed ? height - 2 : height, list, live, listFootRows, newSessionRows, listWindowRows: max(0, listBudget - newSessionRows), liveFootRows, composerRows, composerBand, mirrorRows: max(0, available - composerRows) }
+}
+
+function compactListWindow(total: int, selectedIndex: int, windowRows: int): CompactListWindow {
+  if (windowRows <= 0 || total <= 0) {
+    return { start: 0, end: 0, above: 0, below: total, moreRow: 0 }
+  }
+  if (total <= windowRows) {
+    return { start: 0, end: total, above: 0, below: 0, moreRow: 0 }
+  }
+  const win = paneWindow.paneWindow(total, selectedIndex, max(1, windowRows - 1))
+  return { start: win.start, end: win.end, above: win.above, below: win.below, moreRow: windowRows >= 2 ? 1 : 0 }
+}
+
+function compactFrameGlyphs(bold: bool): CompactFrameGlyphs {
+  return bold ? { topLeft: "\u{250f}", top: "\u{2501}", topRight: "\u{2513}", left: "\u{2503}", right: "\u{2503}", bottomLeft: "\u{2517}", bottom: "\u{2501}", bottomRight: "\u{251b}" } : { topLeft: "\u{256d}", top: "\u{2500}", topRight: "\u{256e}", left: "\u{2502}", right: "\u{2502}", bottomLeft: "\u{2570}", bottom: "\u{2500}", bottomRight: "\u{256f}" }
+}
+
+function compactFrameTop(title: string, width: int, g: CompactFrameGlyphs): string {
+  if (width < 2) {
+    return repeat(g.top, max(0, width)).join("")
+  }
+  const room = width - 2
+  if (room < 3) {
+    return `${g.topLeft}${repeat(g.top, room).join("")}${g.topRight}`
+  }
+  const text = glyphs.truncateToWidth(title, room - 2)
+  const fill = max(0, room - 1 - wrap.width(text) - 1)
+  return `${g.topLeft}${g.top}${text} ${repeat(g.top, fill).join("")}${g.topRight}`
+}
+
+function compactFrameBottom(width: int, g: CompactFrameGlyphs): string {
+  if (width < 2) {
+    return repeat(g.bottom, max(0, width)).join("")
+  }
+  return `${g.bottomLeft}${repeat(g.bottom, width - 2).join("")}${g.bottomRight}`
+}
+
+function compactListTitle(count: int, filterText: string): string {
+  const trimmed = filterText.trim()
+  return trimmed.length > 0 ? `sessions \u{b7} ${count} \u{b7} /${trimmed}` : `sessions \u{b7} ${count}`
+}
+
+function compactLiveTitle(row: contracts.ConcourseRowV1 | null, stateWord: string): string {
+  if (row == null) {
+    return "live view"
+  }
+  const age = row.ageLabel ?? ""
+  return `${row.title} \u{b7} ${stateWord}${age.length > 0 ? ` \u{b7} ${age}` : ""}`
+}
+
+function compactBoardTitle(rows: contracts.ConcourseRowV1[]): string {
+  let running = 0
+  let finished = 0
+  for (const r of rows) {
+    if (r.door != null) {
+      continue
+    }
+    if (r.state == "working" || r.state == "starting" || r.state == "attached" || r.state == "needs-you" || r.state == "stalled") {
+      running += 1
+    } else if (r.state == "ready-to-review" || r.state == "completed" || r.state == "failed" || r.state == "cancelled" || r.state == "stopped") {
+      finished += 1
+    }
+  }
+  return `Session Manager \u{b7} ${running} running \u{b7} ${finished} finished`
+}
+
+function compactListFoot(filtering: bool, reduced: bool): string {
+  return filtering ? COMPACT_FILTER_FOOT : reduced ? COMPACT_LIST_FOOT_REDUCED : COMPACT_LIST_FOOT
+}
+
+function compactLiveFoot(verbsFire: bool): string {
+  return verbsFire ? "\u{21e5} list \u{b7} x stop \u{b7} p pause \u{b7} esc board" : "\u{21e5} list \u{b7} esc board"
+}
+
+function compactBoardFoot(width: int, filtering: bool, newSessionDoor: bool): string {
+  if (filtering) {
+    return COMPACT_FILTER_FOOT
+  }
+  let parts: geometry.Part[] = []
+  for (const [text, priority] of [["\u{21b5} open", 5], ["n new", 4], ["/ filter", 1], ["? keys", 2], ["esc boot face", 3]]) {
+    if (newSessionDoor || text != "n new") {
+      parts.push({ id: text, text, priority })
+    }
+  }
+  const whole = parts.map(p => p.text).join(" \u{b7} ")
+  if (wrap.width(whole) <= width) {
+    return whole
+  }
+  let short: geometry.Part[] = []
+  for (const p of parts) {
+    if (p.priority >= 3) {
+      const text = p.text == "esc boot face" ? "esc" : p.text
+      short.push({ id: text, text, priority: text == "\u{21b5} open" ? 3 : text == "esc" ? 2 : 1 })
+    }
+  }
+  const shortLine = short.map(p => p.text).join(" \u{b7} ")
+  return wrap.width(shortLine) <= width ? shortLine : geometry.shedToFit(short, width, " \u{b7} ").map(p => p.text).join(" \u{b7} ")
+}
+
+function compactOpenedFoot(reduced: bool, verbsFire: bool, draftHeld: bool): string {
+  if (reduced) {
+    return COMPACT_OPENED_FOOT_REDUCED
+  }
+  const send = draftHeld ? "\u{21b5} send" : "\u{21b5} enter"
+  return verbsFire ? `${send} \u{b7} x stop \u{b7} p pause \u{b7} esc back` : `${send} \u{b7} esc back`
+}
+
+function compactSteerable(row: contracts.ConcourseRowV1, reduced: bool): bool {
+  return !reduced && row.door == null && !row.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX) && !row.sessionId.startsWith("dispatch:") && row.state != "parked"
+}
+
+function compactListRowText(title: string, selected: bool, inner: int, glyph: string): CompactRowText {
+  return { lead: ` ${selected ? "\u{276f}" : " "} ${glyph} `, name: glyphs.truncateToWidth(title, max(0, inner - COMPACT_LIST_ROW_LEAD - 1)), state: "", age: "" }
+}
+
+function compactBoardRowText(title: string, stateWord: string, ageLabel: string | null, selected: bool, inner: int, glyph: string): CompactRowText {
+  const tail = inner >= COMPACT_LIST_ROW_LEAD + 12 + COMPACT_STATE_COL + COMPACT_AGE_COL + 2
+  const state = tail ? glyphs.padTo(stateWord.slice(0, COMPACT_STATE_COL), COMPACT_STATE_COL) : ""
+  const age = tail ? glyphs.padStartTo((ageLabel ?? "\u{2014}").slice(0, COMPACT_AGE_COL), COMPACT_AGE_COL) : ""
+  const budget = max(0, inner - COMPACT_LIST_ROW_LEAD - (tail ? COMPACT_STATE_COL + COMPACT_AGE_COL + 3 : 1))
+  return { lead: ` ${selected ? "\u{276f}" : " "} ${glyph} `, name: glyphs.truncateToWidth(title, budget), state, age }
+}
+
+function compactParkNoteOf(rows: contracts.ConcourseRowV1[], selectedId: string | null, firstSeenAt: (key: string) => int, nowMs: int, refusalBeatMs: int): CompactParkNote | null {
+  let ordered = rows.filter(r => r.sessionId == selectedId)
+  for (const r of rows) {
+    if (r.sessionId != selectedId) {
+      ordered.push(r)
+    }
+  }
+  for (const row of ordered) {
+    const label = row.nowLabel ?? ""
+    const refused = label.startsWith(concourseSnapshot.PARK_REFUSED_NOW_LEAD)
+    const parking = label.startsWith(concourseSnapshot.PARKING_NOW_LEAD)
+    if (!refused && !parking) {
+      continue
+    }
+    const words = row.sessionId == selectedId ? label : `${row.title}: ${label}`
+    if (parking) {
+      return { tone: "info", text: words, expiresAtMs: null }
+    }
+    const expiresAtMs = firstSeenAt(`${row.sessionId}|${label}`) + refusalBeatMs
+    if (nowMs >= expiresAtMs) {
+      continue
+    }
+    return { tone: "failure", text: `\u{2715} ${words}`, expiresAtMs }
+  }
+  return null
+}
