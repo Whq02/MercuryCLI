@@ -88,7 +88,11 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   let holding: streamToScreen.Live | null = null
   let awaitOperator = false
   while (true) {
-    const heard = await spawn asked(holding, awaitOperator, chatting.target.family)
+    const heard = await spawn asked(holding, awaitOperator, chatting.target)
+    const chosenEffort = useSettingsChange.takeEffortChosen()
+    if (chosenEffort != null) {
+      chatting.effort = chosenEffort
+    }
     const act = heard.act
     holding = null
     awaitOperator = (awaitOperator || heard.released) && act.kind != "submit"
@@ -187,13 +191,13 @@ function wokenLines(route: string, now: int) uses files, shell {
   }
 }
 
-function asked(holding: streamToScreen.Live | null, awaitOperator: bool, route: string): Asked uses files, shell, clock {
+function asked(holding: streamToScreen.Live | null, awaitOperator: bool, target: route.Target): Asked uses files, shell, clock, random, screen, secrets {
   let held = holding
   let released = false
   let waited = LISTEN
   let act = chat.taken()
   while (act.kind == "none") {
-    wokenLines(route, clock.now())
+    wokenLines(target.family, clock.now())
     const queued = commandQueue.dequeueOperatorLine(clock.now())
     if (queued != null) {
       chat.drained([], attachmentDrain.queuedTexts(), clock.now())
@@ -209,6 +213,7 @@ function asked(holding: streamToScreen.Live | null, awaitOperator: bool, route: 
       chat.setAppState(state => ({ ...state, busy: false, status: "", live: streamToScreen.idle() }))
     } else if (waited >= LISTEN) {
       waited = 0
+      useSettingsChange.useSettingsChange(target)
       if (turn != null) {
         held = waitingOn(turn)
       }

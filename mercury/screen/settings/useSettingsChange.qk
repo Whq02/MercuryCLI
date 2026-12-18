@@ -1,5 +1,48 @@
-failure NotYet { asked: string }
+let settingsSeen = -1
+let settingsEffort: string | null = null
+let effortChosen: string | null = null
 
-function useSettingsChange() fails NotYet {
-  fail NotYet { asked: "a settings change detector that tells a view when settings.json changes under it" }
+door function settingsKept(): int {
+  return settingsSeen
+}
+
+door function settingsEffortKept(): string | null {
+  return settingsEffort
+}
+
+door function settingsSettled(seen: int, effort: string | null, chosen: string | null) {
+  settingsSeen = seen
+  settingsEffort = effort
+  if (chosen != null) {
+    effortChosen = chosen
+  }
+}
+
+door function takeEffortChosen(): string | null {
+  const chosen = effortChosen
+  effortChosen = null
+  return chosen
+}
+
+function useSettingsChange(target: route.Target) uses files, shell, clock, random, screen, secrets {
+  const seen = settingsKept()
+  if (seen < 0) {
+    settingsSettled(changeDetector.currentGeneration(), applySettingsChange.engineEffortSetting(), null)
+    return
+  }
+  const sources = changeDetector.changedSince(seen)
+  if (sources.length == 0) {
+    return
+  }
+  let effort = settingsEffortKept()
+  let chosen: string | null = null
+  for (const source of sources) {
+    const applied = applySettingsChange.applySettingsChange(source, effort)
+    effort = applied.engineEffort
+    chosen = applied.effortValue ?? chosen
+  }
+  settingsSettled(changeDetector.currentGeneration(), effort, chosen)
+  const context = permissionDoor.toolPermissionContext()
+  const truth = chosen == null ? null : modelEffort.resolveEffortTruth(target, chosen)
+  chat.setAppState(state => ({ ...state, permissionMode: context.mode, sovereignAvailable: context.isBypassPermissionsModeAvailable, effort: truth == null ? state.effort : truth.supportsEffort ? truth.label : "" }))
 }

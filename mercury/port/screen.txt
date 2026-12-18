@@ -170,7 +170,7 @@ src/screen/settings/config/usePendingWindow.ts -> mercury/screen/settings/config
 src/screen/settings/usage/anthropicSection.tsx -> mercury/screen/settings/usage/anthropicSection.qk
 src/screen/settings/usageLine.ts -> mercury/screen/settings/usageLine.qk
 src/screen/settings/useSettings.ts -> mercury/screen/settings/useSettings.qk
-src/screen/settings/useSettingsChange.ts -> mercury/screen/settings/useSettingsChange.qk (NotYet inside)
+src/screen/settings/useSettingsChange.ts -> mercury/screen/settings/useSettingsChange.qk (with today's AppState subscription folded in: the chat reads the changed sources every half second while it waits and applies each as today's applySettingsChange)
 src/screen/shell-output/OutputLine.tsx -> mercury/screen/shell-output/OutputLine.qk
 src/screen/spinner/CrewmateStatusRow.tsx -> mercury/screen/spinner/CrewmateStatusRow.qk
 src/screen/spinner/Spinner.tsx -> mercury/screen/spinner/Spinner.qk
