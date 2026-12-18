@@ -19,6 +19,8 @@ type RowLine = { glyph: string, words: string, tone: "info" | "success" | "instr
 type Landing = { kind: "face" | "chat" | "open" | "new" | "logins" | "quit", record: string, dir: string }
 
 type Board = {
+  doorNoteAt: int,
+  doorCtx: string,
   snapshot: contracts.ConcourseSnapshotV1,
   builtAt: int,
   stamp: string,
@@ -538,6 +540,10 @@ function liveComposerRows(b: Board, sel: contracts.ConcourseRowV1 | null, geo: C
   return ConcourseStrips.ConcourseComposer(composer, glyphsOf(b, now), b.system, t, theme)
 }
 
+function doorContext(b: Board): string {
+  return `${b.boardSel ?? ""}\n${b.region}`
+}
+
 function compactNow(cols: int, termRows: int): bool {
   return useLayoutTier.layoutChromeLive(useLayoutTier.latched(useLayoutTier.start(), cols, termRows)).isCompact
 }
@@ -562,7 +568,8 @@ function paintCompact(mut b: Board, rows: contracts.ConcourseRowV1[], cols: int,
     note = { tone: "muted", text: gate }
   }
   const composer: ConcourseStrips.Composer = { width: max(0, geo.live.inner - 2), bandRows: geo.composerBand, focused: b.region == "live", draft: b.liveDraft, pending: false, note: null, restHint: door ? compactBoard.COMPACT_DOOR_REST_HINT : gate == "" && sel != null ? `message ${sel.title}` : "", contextLine: null, composerNote: null, keysHint: "", minimal: false, foot: false, termRows, caretOn: ((now / 530) % 2) == 0 }
-  const view: CompactConcourse.Compact = { cols, rows: termRows, region: b.region, sessionRows: rows, selectedId: b.boardSel, filtering: b.filtering, filter: b.filter, reduced: false, liveDraftHeld: b.liveDraft.text.trim().length > 0, verbsFire: b.region != "live" || b.liveDraft.text.length == 0, note, composerNote: null, newSession: true, hover: b.hover, glyphs: glyphsOf(b, now), geo, mirror: drawn.ok ? drawn.value : [], composer: geo.composerRows > 0 ? ConcourseStrips.ConcourseComposer(composer, glyphsOf(b, now), b.system, t, theme) : [] }
+  const doorShown = b.doorNoteAt > 0 && now - b.doorNoteAt < compactBoard.COMPACT_DOOR_NOTE_MS && b.doorCtx == doorContext(b)
+  const view: CompactConcourse.Compact = { cols, rows: termRows, region: b.region, sessionRows: rows, selectedId: b.boardSel, filtering: b.filtering, filter: b.filter, reduced: false, liveDraftHeld: b.liveDraft.text.trim().length > 0, verbsFire: b.region != "live" || b.liveDraft.text.length == 0, note, composerNote: doorShown ? compactBoard.COMPACT_DOOR_NOTE : null, newSession: true, hover: b.hover, glyphs: glyphsOf(b, now), geo, mirror: drawn.ok ? drawn.value : [], composer: geo.composerRows > 0 ? ConcourseStrips.ConcourseComposer(composer, glyphsOf(b, now), b.system, t, theme) : [] }
   return CompactConcourse.CompactConcourse(view, t)
 }
 
@@ -662,6 +669,7 @@ function settleDefaultPick(mut b: Board, picker: DefaultPicker.DefaultPick, now:
   }
   b.defaultPick = null
   if (picker.signInAsked) {
+    signInPicker.armSignInPickerReturn({ kind: "default" })
     b.landing = { kind: "logins", record: "", dir: picker.signIn ?? "" }
     return
   }
@@ -681,6 +689,7 @@ function settleSessionPick(mut b: Board, s: SessionPicker.SessionPick, target: R
   b.sessionPick = null
   b.rowPick = null
   if (held.pick.signInAsked) {
+    signInPicker.armSignInPickerReturn({ kind: "session", sessionId: target.sessionId, title: target.title })
     b.landing = { kind: "logins", record: "", dir: held.pick.signIn ?? "" }
     return
   }
@@ -1530,6 +1539,16 @@ function liveKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
     b.helpOpen = true
     return
   }
+  const compact = compactNow(screen.columns(), screen.rows())
+  if (compact && (plainText(key, "x") || plainText(key, "p")) && b.liveDraft.text.length == 0) {
+    rowControl(b, sel, key.text, now)
+    return
+  }
+  if (compact && key.name == "enter" && !key.shift && !key.alt && sel != null && sel.door != null) {
+    b.doorNoteAt = now
+    b.doorCtx = doorContext(b)
+    return
+  }
   const gate = b.markedIds.length >= 2 || b.composeContext.kind != "chat" ? "" : liveComposerGate(b, sel)
   if ((key.name == "enter" && (key.shift || key.alt)) || (key.name == "text" && key.ctrl && key.text == "j")) {
     if (gate != "") {
@@ -1943,6 +1962,8 @@ function start(now: int): Board uses files, shell, clock, random, secrets, scree
   }
   const carried = takeCapsule()
   return {
+    doorNoteAt: 0,
+    doorCtx: "",
     snapshot,
     builtAt: now,
     stamp: stampOf(),
@@ -2006,9 +2027,25 @@ function start(now: int): Board uses files, shell, clock, random, secrets, scree
   }
 }
 
+function reopenedPicker(mut b: Board) uses files, shell, clock, random, screen, secrets {
+  const picker = signInPicker.consumeSignInPickerReturn()
+  if (picker == null) {
+    return
+  }
+  if (picker.kind == "default") {
+    b.defaultPick = DefaultPicker.open(defaultPickerSlot(b, boardCols(), screen.rows()))
+    return
+  }
+  const row = sessionRowsOf(boardGroups(b)).find(r => r.sessionId == picker.sessionId)
+  if (row != null) {
+    openSessionPick(b, row)
+  }
+}
+
 function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, network, clock, random, secrets {
   let b = start(clock.now())
   b.chatPresent = chatPresent
+  reopenedPicker(b)
   paint(b, clock.now())
   while (b.landing == null) {
     const now = clock.now()
