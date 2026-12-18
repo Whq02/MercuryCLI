@@ -1,0 +1,39 @@
+const READ_WAIT_MS = 4000
+
+function commandLineOf(pid: int): string | null uses files, shell {
+  if (files.system() == "windows") {
+    const cim = shell.run(`powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter \\"ProcessId=${pid}\\").ExecutablePath"`, { timeout: READ_WAIT_MS }) catch {
+      return null
+    }
+    const line = cim.stdout.trim()
+    return cim.code != 0 || line == "" ? null : line
+  }
+  const ps = shell.run(`LC_ALL=C ps -ww -o comm= -p ${pid}`, { timeout: READ_WAIT_MS }) catch {
+    return null
+  }
+  const line = ps.stdout.trim()
+  return ps.code != 0 || line == "" ? null : line
+}
+
+function realOrResolved(path: string): string uses files {
+  const real = files.realpath(path) catch {
+    return path
+  }
+  return real
+}
+
+function sameScript(a: string | null, b: string | null): bool uses files {
+  if (a == null || b == null || a == "" || b == "") {
+    return false
+  }
+  const left = realOrResolved(a)
+  const right = realOrResolved(b)
+  return files.system() == "linux" ? left == right : left.toLowerCase() == right.toLowerCase()
+}
+
+function runnerScriptOf(pid: int): string | null uses files, shell {
+  if (pid <= 0) {
+    return null
+  }
+  return commandLineOf(pid)
+}
