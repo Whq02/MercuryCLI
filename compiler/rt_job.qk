@@ -27,7 +27,8 @@ const TAPED = 136
 const LAND = 144
 const FAULTS = 152
 const READING = 160
-const POOL = 168
+const ALL = 168
+const POOL = 176
 const INSIDE = 0x100000000
 
 const SERIAL = 8
@@ -55,7 +56,12 @@ const GIVES = 136
 const ARGS = 144
 const HARD = 152
 const HELD = 160
-const TASK = 168
+const AWAITS = 168
+const PATH = 176
+const LINED = 184
+const AHEAD = 192
+const ABACK = 200
+const TASK = 208
 
 const KIND = 0
 const HANDLE = 8
@@ -168,6 +174,14 @@ function create(h: int, f: int, g: int, inner: int, gives: int): int {
   store(task + KEPT, 0)
   store(task + HARD, 0)
   store(task + HELD, 0)
+  store(task + AWAITS, 0)
+  const first = load(state + ALL)
+  store(task + AHEAD, first)
+  store(task + ABACK, 0)
+  if (first != 0) {
+    store(first + ABACK, task)
+  }
+  store(state + ALL, task)
   store(task + OWNER, rt_share.gain(load(state + CURRENT)))
   if (inner == 0) {
     const serial = load(g + SERIAL) + 1
@@ -322,7 +336,7 @@ function deliver(state: int, task: int, source: int): int {
   return queue(state, task)
 }
 
-function join(h: int, f: int, source: int, pc: int): int {
+function join(h: int, f: int, source: int, path: int, line: int, pc: int): int {
   const state = load(h + STATE)
   const task = load(state + CURRENT)
   store(f + PC, pc)
@@ -330,7 +344,24 @@ function join(h: int, f: int, source: int, pc: int): int {
   if (load(source + FRAME) == 0) {
     return deliver(state, task, source)
   }
+  store(task + PATH, path)
+  store(task + LINED, line)
+  let ahead = source
+  let left = load(state + LIVE)
+  while (ahead != 0 && ahead != task && left > 0) {
+    ahead = load(ahead + AWAITS)
+    left -= 1
+  }
+  if (ahead == task) {
+    return stuck(h, state, task, literal("job deadlock: the job awaited here waits, through its own awaits, for the job that awaits it"))
+  }
+  store(task + AWAITS, source)
   return queue(source + WAITING, task)
+}
+
+function stuck(h: int, state: int, task: int, what: int): int {
+  const at = load(task + LINED) == 0 ? literal("") : rt_text.join(h, rt_text.join(h, load(task + PATH), literal(":")), rt_num.text(h, load(task + LINED)))
+  return task == load(state + ROOT) ? rt_fault.ended(h, what, at) : fell(h, state, task, what, at)
 }
 
 function settle(h: int, state: int, task: int, value: int): int {
@@ -348,9 +379,16 @@ function settle(h: int, state: int, task: int, value: int): int {
   store(state + LIVE, load(state + LIVE) - 1)
   store(state + INNER, load(state + INNER) - load(task + ATOMIC))
   store(state + ASIDE, load(state + ASIDE) - load(g + APART))
+  const ahead = load(task + AHEAD)
+  const back = load(task + ABACK)
+  store(back == 0 ? state + ALL : back + AHEAD, ahead)
+  if (ahead != 0) {
+    store(ahead + ABACK, back)
+  }
   let waiter = load(task + WAITING)
   while (waiter != 0) {
     const rest = load(waiter + NEXT)
+    store(waiter + AWAITS, 0)
     deliver(state, waiter, task)
     waiter = rest
   }
@@ -401,7 +439,7 @@ function next(h: int): int {
     }
   }
   let task = pick(state)
-  while (task == 0 && load(state + HOLD) == 0 && idle(h, state) != 0) {
+  while (task == 0 && (load(state + HOLD) == 0 && idle(h, state) != 0 || broke(h, state))) {
     task = pick(state)
   }
   if (task == 0) {
@@ -414,6 +452,64 @@ function next(h: int): int {
   }
   attend(h, load(g))
   return load(task + FRAME)
+}
+
+function broke(h: int, state: int): bool {
+  if (load(state + LIVE) == load(state + ASIDE) || load(state + FAULTS) == 0) {
+    return false
+  }
+  let from = load(state + OPEN)
+  let task = load(state + ALL)
+  while (task != 0 && from == 0) {
+    from = load(task + HELD) != 0 ? task : 0
+    task = load(task + AHEAD)
+  }
+  const shut = from != 0
+  task = load(state + ALL)
+  while (task != 0 && from == 0) {
+    from = load(task + AWAITS) != 0 && !apart(task) ? task : 0
+    task = load(task + AHEAD)
+  }
+  if (from == 0 || load(from + AWAITS) == 0) {
+    return false
+  }
+  let left = shut ? 0 : load(state + LIVE)
+  while (left > 0 && load(load(from + AWAITS) + AWAITS) != 0) {
+    from = load(from + AWAITS)
+    left -= 1
+  }
+  unqueue(load(from + AWAITS) + WAITING, from)
+  store(from + AWAITS, 0)
+  stuck(h, state, from, shut ? literal("job deadlock: this await is inside a door function, and the job it waits for runs only after the door function returns") : literal("job deadlock: the job awaited here can never run again"))
+  return true
+}
+
+function unqueue(pair: int, task: int): int {
+  let before = 0
+  let at = load(pair + HEAD)
+  while (at != 0 && at != task) {
+    before = at
+    at = load(at + NEXT)
+  }
+  if (at != 0) {
+    const rest = load(task + NEXT)
+    store(before == 0 ? pair + HEAD : before + NEXT, rest)
+    if (rest == 0) {
+      store(pair + TAIL, before)
+    }
+  }
+  return 0
+}
+
+function unlist(cell: int, task: int): int {
+  let at = cell
+  while (load(at) != 0 && load(at) != task) {
+    at = load(at) + NEXT
+  }
+  if (load(at) == task) {
+    store(at, load(task + NEXT))
+  }
+  return 0
 }
 
 function recall(h: int, state: int): int {
@@ -829,23 +925,37 @@ function landing(h: int): int {
 }
 
 function faulted(h: int, state: int, what: int, at: int): int {
-  const task = load(state + CURRENT)
+  return fell(h, state, load(state + CURRENT), what, at)
+}
+
+function fell(h: int, state: int, task: int, what: int, at: int): int {
   const failure = rt_record.make(h, load(state + FAULTS))
   store(failure + layout.SHARED, 0)
   store(failure + layout.FIELDS, what)
   store(failure + layout.FIELDS + 8, at)
-  let f = load(task + FRAME)
-  while (f != 0) {
-    const parent = load(f + PARENT)
-    recycle(state, f)
-    f = parent
-  }
-  store(task + FAULT, failure)
+  drop(state, task, failure)
   store(state + HOLD, load(state + HOLD) - load(task + HELD))
   store(task + HELD, 0)
   if (load(state + OPEN) == task) {
     store(task + ATOMIC, 0)
     store(state + OPEN, 0)
+    let inner = load(state + ALL)
+    while (inner != 0) {
+      const rest = load(inner + AHEAD)
+      if (load(inner + ATOMIC) != 0) {
+        const awaited = load(inner + AWAITS)
+        if (awaited != 0) {
+          unqueue(awaited + WAITING, inner)
+          store(inner + AWAITS, 0)
+        }
+        unqueue(state, inner)
+        unlist(state + PARKED, inner)
+        store(inner + SEEN, 1)
+        drop(state, inner, rt_share.gain(failure))
+        settle(h, state, inner, 0)
+      }
+      inner = rest
+    }
     const data = rt_codec.start(h, FELL)
     rt_codec.put(h, data, failure, 1)
     const packet = rt_codec.bytes(h, data)
@@ -856,6 +966,16 @@ function faulted(h: int, state: int, what: int, at: int): int {
   return settle(h, state, task, 0)
 }
 
+function drop(state: int, task: int, failure: int): int {
+  let f = load(task + FRAME)
+  while (f != 0) {
+    const parent = load(f + PARENT)
+    recycle(state, f)
+    f = parent
+  }
+  store(task + FAULT, failure)
+  return 0
+}
 function plan(h: int, prompt: int): int {
   const state = load(h + STATE)
   if (state != 0 && load(state + CURRENT) != 0 && load(h + JOURNAL) == 0) {
@@ -1099,8 +1219,7 @@ function seal(h: int, value: int, heap: int, failed: int): int {
   const state = load(h + STATE)
   const task = load(state + CURRENT)
   if (load(state + INNER) != 0) {
-    rt_fail.say(0x203a64726f636572, 0x6574696177616e75, 0xa626f6a2064, 22)
-    return rt_os.leave(70)
+    return rt_fault.raise(h, literal("a door function returned while a job it spawned still ran: await the job before the return"), 0, rt_fault.sp())
   }
   const data = rt_codec.start(h, failed)
   rt_codec.put(h, data, value, heap)
