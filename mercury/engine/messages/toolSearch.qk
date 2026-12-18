@@ -1,0 +1,146 @@
+const DEFAULT_AUTO_PERCENT = 10
+
+type DeferredToolsDelta = { addedNames: string[], addedLines: string[], removedNames: string[] }
+
+function parseAutoPercentage(value: string): int {
+  if (!value.startsWith("auto:")) {
+    return DEFAULT_AUTO_PERCENT
+  }
+  const parsed = parseInt(value.slice(5).trim())
+  if (parsed == null) {
+    return DEFAULT_AUTO_PERCENT
+  }
+  return parsed < 0 ? 0 : parsed > 100 ? 100 : parsed
+}
+
+function getToolSearchMode(): string uses shell {
+  if (!flagRegistry.flagEnabled("MERCURY_TOOL_DEFER")) {
+    return "standard"
+  }
+  const value = flagRegistry.flagEnv("MERCURY_TOOL_SEARCH")
+  if (value == null || value == "") {
+    return "tst"
+  }
+  if (value.startsWith("auto")) {
+    const percent = parseAutoPercentage(value)
+    return percent == 0 ? "tst" : percent == 100 ? "standard" : "tst-auto"
+  }
+  return envUtils.isEnvDefinedFalsy(value) ? "standard" : "tst"
+}
+
+function getAutoPercent(): int uses shell {
+  const value = flagRegistry.flagEnv("MERCURY_TOOL_SEARCH")
+  if (value == null || value == "" || !value.startsWith("auto")) {
+    return DEFAULT_AUTO_PERCENT
+  }
+  return parseAutoPercentage(value)
+}
+
+function modelSupportsToolReference(model: string): bool {
+  return !model.toLowerCase().includes("haiku") || haikuTakesToolReferences(model)
+}
+
+function haikuTakesToolReferences(model: string): bool {
+  const canonical = factsCapabilities.getCanonicalName(model)
+  return canonical == "claude-haiku-5-5" || canonical.includes("claude-haiku-4-5")
+}
+
+function isToolSearchEnabledOptimistic(): bool uses shell {
+  return getToolSearchMode() != "standard"
+}
+
+function isToolSearchToolAvailable(names: string[]): bool {
+  return names.includes(namesToolSearch.TOOL_SEARCH_TOOL_NAME)
+}
+
+function characterHeuristic(deferrable: tool.Tool[], model: string): int uses files, shell, clock fails FileError | ShellError {
+  let total = 0
+  for (const t of deferrable) {
+    total += t.name.length + tool.describe(t, model).length + tool.shape(t).length
+  }
+  return total
+}
+
+function isToolSearchEnabled(model: string, pool: tool.Tool[], form: string): bool uses files, shell, clock fails FileError | ShellError {
+  if (form == "block" && !modelSupportsToolReference(model)) {
+    return false
+  }
+  let names: string[] = []
+  for (const t of pool) {
+    names.push(t.name)
+  }
+  if (!isToolSearchToolAvailable(names)) {
+    return false
+  }
+  const mode = getToolSearchMode()
+  if (mode == "tst") {
+    return true
+  }
+  if (mode == "standard") {
+    return false
+  }
+  let deferrable: tool.Tool[] = []
+  for (const t of pool) {
+    if (toolSearchPrompt.isDeferredToolFor(t, model)) {
+      deferrable.push(t)
+    }
+  }
+  const tokenThreshold = factsCapabilities.getContextWindowForModel(model) * getAutoPercent() / 100
+  return characterHeuristic(deferrable, model) >= tokenThreshold * 5 / 2
+}
+
+function extractDiscoveredToolNames(history: dialog.Turn[]): string[] {
+  let discovered: string[] = []
+  for (const turn of history) {
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind == "result") {
+        for (const name of part.references ?? []) {
+          if (!discovered.includes(name)) {
+            discovered.push(name)
+          }
+        }
+      }
+    }
+  }
+  return discovered
+}
+
+function getDeferredToolsDelta(offered: dialog.Tool[], history: dialog.Turn[], model: string, announced: string[], unattended: bool): DeferredToolsDelta | null uses shell {
+  let loaded = extractDiscoveredToolNames(history)
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call" && !loaded.includes(part.name)) {
+        loaded.push(part.name)
+      }
+    }
+  }
+  let pool: string[] = []
+  let selected: string[] = []
+  for (const t of offered) {
+    pool.push(t.name)
+    if (t.deferred == true && !loaded.includes(t.name)) {
+      selected.push(t.name)
+    }
+  }
+  let addedNames: string[] = []
+  let addedLines: string[] = []
+  for (const t of tools.records(selected)) {
+    if (!announced.includes(t.name)) {
+      addedNames.push(t.name)
+      addedLines.push(toolSearchPrompt.formatDeferredToolLine(t, unattended, model))
+    }
+  }
+  let removedNames: string[] = []
+  for (const name of announced) {
+    if (!pool.includes(name) && !selected.includes(name)) {
+      removedNames.push(name)
+    }
+  }
+  if (addedNames.length == 0 && removedNames.length == 0) {
+    return null
+  }
+  return { addedNames: addedNames.sorted(), addedLines: addedLines.sorted(), removedNames: removedNames.sorted() }
+}

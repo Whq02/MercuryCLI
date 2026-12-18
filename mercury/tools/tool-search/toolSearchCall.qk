@@ -1,0 +1,225 @@
+const STOP_WORDS = ["a", "an", "the", "and", "or", "to", "of", "for", "in", "on", "with", "my", "me", "is", "be", "by", "into", "from", "as", "at", "it", "this", "that", "these", "those", "across", "where", "when", "over", "up", "out"]
+const MCP_PREFIX = "mcp__"
+
+type NameParts = { parts: string[], full: string }
+
+type Scored = { name: string, score: int, enabled: bool, index: int }
+
+function parseToolName(name: string): NameParts {
+  if (name.startsWith(MCP_PREFIX)) {
+    const rest = name.slice(MCP_PREFIX.length).toLowerCase()
+    let parts: string[] = []
+    for (const piece of rest.split("_")) {
+      if (piece != "") {
+        parts.push(piece)
+      }
+    }
+    return { parts, full: rest.split("__").join(" ").split("_").join(" ") }
+  }
+  let spaced = ""
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name.charCodeAt(i)
+    const before = i > 0 ? name.charCodeAt(i - 1) : 0
+    if (c >= 65 && c <= 90 && before >= 97 && before <= 122) {
+      spaced += " "
+    }
+    spaced += name[i]
+  }
+  let parts: string[] = []
+  for (const word of spaced.toLowerCase().split(" ")) {
+    for (const piece of word.split("_")) {
+      if (piece != "") {
+        parts.push(piece)
+      }
+    }
+  }
+  return { parts, full: parts.join(" ") }
+}
+
+function wordChar(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+function hasWord(text: string, term: string): bool {
+  if (term == "") {
+    return false
+  }
+  let at = text.indexOf(term)
+  while (at >= 0) {
+    const end = at + term.length
+    const leftEdge = at == 0 || wordChar(text.charCodeAt(at - 1)) != wordChar(term.charCodeAt(0))
+    const rightEdge = end == text.length || wordChar(text.charCodeAt(end)) != wordChar(term.charCodeAt(term.length - 1))
+    if (leftEdge && rightEdge) {
+      return true
+    }
+    at = text.indexOf(term, at + 1)
+  }
+  return false
+}
+
+function described(t: tool.Tool, model: string): string uses files, shell, clock {
+  const text = tool.describe(t, model) catch {
+    return ""
+  }
+  return text
+}
+
+function probeEnabled(t: tool.Tool): bool uses files, shell {
+  const enabled = tool.on(t) catch {
+    return false
+  }
+  return enabled
+}
+
+function searchToolsWithKeywords(query: string, deferred: tool.Tool[], all: tool.Tool[], maxResults: int, model: string): string[] uses files, shell, clock {
+  const queryLower = query.trim().toLowerCase()
+  let exact: tool.Tool | null = null
+  for (const t of deferred.concat(all)) {
+    if (exact == null && t.name.toLowerCase() == queryLower) {
+      exact = t
+    }
+  }
+  if (exact != null && queryLower != "launch") {
+    return [exact.name]
+  }
+  if (queryLower.startsWith(MCP_PREFIX) && queryLower.length > MCP_PREFIX.length) {
+    let prefixed: string[] = []
+    for (const t of deferred) {
+      if (prefixed.length < maxResults && t.name.toLowerCase().startsWith(queryLower)) {
+        prefixed.push(t.name)
+      }
+    }
+    if (prefixed.length > 0) {
+      return prefixed
+    }
+  }
+  let required: string[] = []
+  let optional: string[] = []
+  for (const term of queryLower.split(" ")) {
+    if (term == "") {
+      continue
+    }
+    if (term.startsWith("+") && term.length > 1) {
+      required.push(term.slice(1))
+    } else {
+      optional.push(term)
+    }
+  }
+  const terms = required.concat(optional)
+  let scored: Scored[] = []
+  for (let index = 0; index < deferred.length; index += 1) {
+    const t = deferred[index]
+    const nameParts = parseToolName(t.name)
+    const isMcp = t.name.startsWith(MCP_PREFIX)
+    const hintLower = (t.searchHint ?? "").toLowerCase()
+    const descriptionLower = described(t, model).toLowerCase()
+    let requiredOk = true
+    for (const req of required) {
+      if (nameParts.parts.some(part => part.includes(req))) {
+        continue
+      }
+      if (hintLower != "" && hasWord(hintLower, req)) {
+        continue
+      }
+      if (descriptionLower != "" && hasWord(descriptionLower, req)) {
+        continue
+      }
+      requiredOk = false
+      break
+    }
+    if (!requiredOk) {
+      continue
+    }
+    let score = 0
+    for (const term of terms) {
+      if (nameParts.parts.includes(term)) {
+        score += isMcp ? 12 : 10
+      } else if (nameParts.parts.some(part => part.includes(term))) {
+        score += isMcp ? 6 : 5
+      } else if (score == 0 && nameParts.full.includes(term)) {
+        score += 3
+      }
+      if (hintLower != "" && hasWord(hintLower, term)) {
+        score += 4
+      }
+      if (descriptionLower != "" && hasWord(descriptionLower, term)) {
+        score += 2
+      }
+    }
+    if (score > 0) {
+      scored.push({ name: t.name, score, enabled: probeEnabled(t), index })
+    }
+  }
+  scored.sort((a, b) => a.enabled != b.enabled ? (a.enabled ? -1 : 1) : b.score != a.score ? b.score - a.score : a.index - b.index)
+  let ranked: string[] = []
+  const first = exact
+  if (first != null) {
+    ranked.push(first.name)
+  }
+  for (const item of scored) {
+    if (first == null || item.name != first.name) {
+      ranked.push(item.name)
+    }
+  }
+  return ranked.slice(0, maxResults)
+}
+
+function matchLinesFor(names: string[], all: tool.Tool[]): string[] {
+  let lines: string[] = []
+  for (const name of names) {
+    const found = tool.findToolByName(all, name)
+    const hint = (found?.searchHint ?? "").trim()
+    lines.push(hint == "" ? name : prompts.deferredToolLine(name, hint))
+  }
+  return lines
+}
+
+function runSearch(given: json.Value, use: tool.Use): ToolSearchTool.Output uses files, shell, clock {
+  const args = given != null && given.kind == "map" ? given.map : new Map()
+  const queryValue = args.get("query")
+  const query = queryValue != null && queryValue.kind == "string" ? queryValue.string : ""
+  const all = tools.records(use.offered)
+  const lateOnly = deferralWire.deferralWireFormFor(use.model).form == "text-late"
+  let deferred: tool.Tool[] = []
+  for (const t of all) {
+    if (lateOnly || toolSearchPrompt.isDeferredToolFor(t, use.model)) {
+      deferred.push(t)
+    }
+  }
+  const pool = lateOnly ? deferred : all
+  const total = deferred.length
+  if (query.toLowerCase().startsWith("select:") && query.length > 7) {
+    let resolved: string[] = []
+    let unresolved: string[] = []
+    for (const raw of query.slice(7).split(",")) {
+      const name = raw.trim()
+      if (name == "") {
+        continue
+      }
+      let found = tool.findToolByName(deferred, name)
+      if (found == null) {
+        found = tool.findToolByName(pool, name)
+      }
+      if (found == null) {
+        unresolved.push(name)
+      } else if (!resolved.includes(found.name)) {
+        resolved.push(found.name)
+      }
+    }
+    if (unresolved.length > 0) {
+      let suggestions: string[] = []
+      for (const name of unresolved) {
+        const near = tool.closestToolByName(pool, name)
+        if (near != null) {
+          suggestions.push(near.name)
+        }
+      }
+      return { matches: [], query, total_deferred_tools: total, match_lines: [], unresolved, resolved, suggestions: suggestions.length == unresolved.length ? suggestions : [] }
+    }
+    return { matches: resolved, query, total_deferred_tools: total, match_lines: [], unresolved: [], resolved: [], suggestions: [] }
+  }
+  const most = args.get("max_results")
+  const maxResults = most != null && most.kind == "int" ? most.int : 5
+  const matches = searchToolsWithKeywords(query, deferred, pool, maxResults, use.model)
+  return { matches, query, total_deferred_tools: total, match_lines: matches.length == 0 ? [] : matchLinesFor(matches, pool), unresolved: [], resolved: [], suggestions: [] }
+}

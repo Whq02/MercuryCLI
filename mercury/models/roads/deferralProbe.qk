@@ -1,0 +1,30 @@
+const STORE_FILE = "tool-deferral-probe.json"
+const REPROBE_AFTER_MS = 604800000
+
+type GatewayProbeRecord = { verdict: string, probedAt: string }
+
+type ProbeStoreFile = { version: int, hosts: Map<string, GatewayProbeRecord> }
+
+function readGatewayProbeVerdict(host: string): string uses files, shell, clock {
+  const home = settings.home()
+  if (home == null) {
+    return ""
+  }
+  const text = files.read(`${home}/${STORE_FILE}`) catch {
+    return ""
+  }
+  const store = json.parse<ProbeStoreFile>(text) catch {
+    return ""
+  }
+  const record = store.version == 1 ? store.hosts.get(host) : null
+  if (record == null) {
+    return ""
+  }
+  const at = dates.parse(record.probedAt) catch {
+    return record.verdict == "block" || record.verdict == "text" ? record.verdict : ""
+  }
+  if (clock.now() - at > REPROBE_AFTER_MS) {
+    return ""
+  }
+  return record.verdict == "block" || record.verdict == "text" ? record.verdict : ""
+}

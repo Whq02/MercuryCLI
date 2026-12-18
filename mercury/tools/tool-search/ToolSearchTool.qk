@@ -1,0 +1,59 @@
+type Output = { matches: string[], query: string, total_deferred_tools: int, match_lines: string[], unresolved: string[], resolved: string[], suggestions: string[] }
+
+const TOOL: tool.Tool = { name: namesToolSearch.TOOL_SEARCH_TOOL_NAME, description: "", schema: prompts.TOOL_SEARCH_SCHEMA, call, promptFor: model => toolSearchPrompt.getPrompt(deferralWire.deferralWireFormFor(model).form, runtimePosture.isUnattendedRun()), enabled: toolSearch.isToolSearchEnabledOptimistic }
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock {
+  const output = toolSearchCall.runSearch(given, use)
+  if (output.matches.length > 0) {
+    return { kind: "result", id: use.id, text: "", failed: false, references: output.matches, toolUseResult: toolUseResult(output) }
+  }
+  const base = output.unresolved.length > 0 ? selectMissText(output) : prompts.toolSearchNoMatch(output.query)
+  return { kind: "result", id: use.id, text: base, failed: false, toolUseResult: toolUseResult(output) }
+}
+
+function quoted(name: string): string {
+  return `"${name}"`
+}
+
+function orList(items: string[]): string {
+  if (items.length <= 1) {
+    return items.join("")
+  }
+  return `${items.slice(0, items.length - 1).join(", ")} or ${items[items.length - 1]}`
+}
+
+function selectMissText(output: Output): string {
+  const misses = orList(output.unresolved.map(quoted))
+  if (output.suggestions.length == 0 || output.suggestions.length != output.unresolved.length) {
+    return prompts.toolSearchSelectMiss(misses)
+  }
+  return prompts.toolSearchSelectSuggest(misses, orList(output.suggestions.map(quoted)), output.resolved.concat(output.suggestions).join(","))
+}
+
+function toolUseResult(output: Output): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("matches", names(output.matches))
+  out.set("query", { kind: "string", string: output.query })
+  out.set("total_deferred_tools", { kind: "int", int: output.total_deferred_tools })
+  if (output.match_lines.length > 0) {
+    out.set("match_lines", names(output.match_lines))
+  }
+  if (output.unresolved.length > 0) {
+    out.set("unresolved", names(output.unresolved))
+  }
+  if (output.resolved.length > 0) {
+    out.set("resolved", names(output.resolved))
+  }
+  if (output.suggestions.length > 0) {
+    out.set("suggestions", names(output.suggestions))
+  }
+  return { kind: "map", map: out }
+}
+
+function names(items: string[]): json.Value {
+  let out: json.Value[] = []
+  for (const item of items) {
+    out.push({ kind: "string", string: item })
+  }
+  return { kind: "list", list: out }
+}

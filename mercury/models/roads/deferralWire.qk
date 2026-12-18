@@ -1,0 +1,126 @@
+type DeferralWireVerdict = { form: string, why: string }
+
+const DEFERRAL_WIRE_CAPABILITY: Map<string, string> = {
+  anthropic: "gateway-evidence",
+  openai: "text",
+  zai: "text",
+  moonshot: "text-append",
+  deepseek: "text-append",
+  xai: "text",
+  meta: "text",
+  "openai-compat": "text",
+  openrouter: "openrouter-native",
+  gemini: "text",
+  huggingface: "text",
+  local: "text-append",
+  mistral: "text",
+  nous: "text",
+  zen: "text",
+  minimax: "text",
+  together: "text",
+  cohere: "text",
+  groq: "text",
+  melious: "text",
+  orcarouter: "text",
+  cerebras: "text",
+  fireworks: "text",
+  qwen: "text",
+  devin: "text",
+  bedrock: "text",
+}
+
+function gatewayHost(): string | null uses shell {
+  const base = shell.env("ANTHROPIC_BASE_URL") catch {
+    return null
+  }
+  if (base == null || base == "") {
+    return null
+  }
+  const at = route.origin(base)
+  if (at == null || at.host == "api.anthropic.com") {
+    return null
+  }
+  return at.port == (at.plain ? 80 : 443) ? at.host : `${at.host}:${at.port}`
+}
+
+function homeLaneWireForm(): DeferralWireVerdict uses files, shell, clock {
+  if (providers.isFirstPartyAnthropicBaseUrl()) {
+    return { form: "block", why: "first-party-contract" }
+  }
+  const asserted = flagRegistry.flagEnv("MERCURY_TOOL_SEARCH")
+  if (asserted != null && asserted != "") {
+    return { form: "block", why: "gateway-asserted" }
+  }
+  const host = gatewayHost()
+  if (host == null) {
+    return { form: "text", why: "gateway-unprobed" }
+  }
+  const verdict = deferralProbe.readGatewayProbeVerdict(host)
+  if (verdict == "block") {
+    return { form: "block", why: "gateway-probed-block" }
+  }
+  if (verdict == "text") {
+    return { form: "text", why: "gateway-probed-text" }
+  }
+  return { form: "text", why: "gateway-unprobed" }
+}
+
+function deferralWireFormFor(model: string): DeferralWireVerdict uses files, shell, clock {
+  if (model.trim() == "") {
+    return { form: "text", why: "no-route" }
+  }
+  const family = routeLaw.declaredRouteOf(model) ?? ""
+  if (family == "") {
+    return homeLaneWireForm()
+  }
+  const capability = DEFERRAL_WIRE_CAPABILITY.get(family) ?? "text"
+  if (capability == "gateway-evidence") {
+    return homeLaneWireForm()
+  }
+  if (family == "openai") {
+    const gpt = gptPins.parseGptModelId(model)
+    if (gpt != null && (gpt.major > 5 || (gpt.major == 5 && gpt.minor >= 4))) {
+      return { form: "text-late", why: "route-table" }
+    }
+  }
+  if (family == "gemini" && route.pick(model)?.wire == "interactions") {
+    return { form: "gemini-native", why: "first-party-contract" }
+  }
+  if (capability == "text-append" && !textAppendAccepted(family, model)) {
+    return { form: "text", why: "model-without-dynamic-tools" }
+  }
+  return { form: capability, why: "route-table" }
+}
+
+function textAppendAccepted(family: string, model: string): bool {
+  if (family == "deepseek") {
+    return deepseekPins.deepseekCurrentModelId(model.trim().toLowerCase()) == "deepseek-flash"
+  }
+  if (family == "moonshot") {
+    return kimiPins.KIMI_DYNAMIC_TOOL_MODELS.includes(model.trim().toLowerCase())
+  }
+  return true
+}
+
+function toolReferenceWireAccepted(): bool uses files, shell, clock {
+  return homeLaneWireForm().form == "block"
+}
+
+function deferralSearchIsServerSide(form: string): bool {
+  return form == "openrouter-native" || form == "gemini-native"
+}
+
+function deferralSurvivesFold(form: string): bool {
+  return form == "block" || form == "gemini-native"
+}
+
+function supportsToolDeferral(model: string, form: string): bool uses shell {
+  if (form != "text") {
+    return true
+  }
+  if (model.trim() == "") {
+    return false
+  }
+  const family = routeLaw.declaredRouteOf(model)
+  return (family != null && family != "anthropic") || !thinkingPolicy.thinkingCarryRides()
+}

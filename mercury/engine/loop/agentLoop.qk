@@ -55,7 +55,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           } else {
             crew.parked(session.crew, part.name)
             crew.running(session.crew, part)
-            const result = crew.owns(part.name) ? crew.call(part, request.tools, session) : toolExecution.invoke(part, request.tools, `${crew.who(session.crew)} ${session.model}`, allowed, target, request.seat ?? "")
+            const result = crew.owns(part.name) ? crew.call(part, request.tools, session) : toolExecution.invoke(part, request.tools, `${crew.who(session.crew)} ${session.model}`, allowed, target, request.model, request.seat ?? "")
             crew.finished(session.crew, result)
             results.push(result)
             if (part.name == "Browser" && !BrowserTool.manualIn(request.history, results)) {

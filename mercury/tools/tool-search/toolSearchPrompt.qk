@@ -1,0 +1,110 @@
+const ECONOMY_DEFERRED = ["Crewmate", "Skill", "Test", "LspRead", "AstSearch"]
+const LOCAL_CORE = ["Bash", "PowerShell", "Read", "Edit", "Write", "Glob", "Grep", "ToolSearch", "StructuredOutput"]
+const ANNOUNCED_WITH_PURPOSE = ["Crewmate", "Skill", "Test", "LspRead", "AstSearch", "Eval", "ChangeSet"]
+const ANNOUNCEMENT_LINE_HINT_LIMIT = 100
+
+function isMcpToolLike(t: tool.Tool): bool {
+  return t.name.startsWith("mcp__")
+}
+
+function isDeferredTool(t: tool.Tool): bool {
+  if (t.alwaysLoad == true) {
+    return false
+  }
+  if (isMcpToolLike(t)) {
+    return true
+  }
+  if (t.name == namesToolSearch.TOOL_SEARCH_TOOL_NAME) {
+    return false
+  }
+  return t.deferred == true
+}
+
+function onCloudRoute(model: string): bool {
+  if (model.trim() == "") {
+    return false
+  }
+  return idSpaces.qualifiedIdSpaceOf(model)?.route != "local"
+}
+
+function loadsInFullFor(t: tool.Tool, model: string): bool {
+  return t.loadInFullOnCloud == true && onCloudRoute(model)
+}
+
+function defersOnCloudFor(t: tool.Tool, model: string): bool {
+  return ECONOMY_DEFERRED.includes(t.name) && onCloudRoute(model)
+}
+
+function defersOnLocalFor(t: tool.Tool, model: string): bool uses shell {
+  if (LOCAL_CORE.includes(t.name) || t.alwaysLoad == true) {
+    return false
+  }
+  return localPromptProfile.localPromptProfileApplies(model)
+}
+
+function deferredAtStart(t: tool.Tool, model: string, form: string): bool uses shell {
+  if (form == "text-late") {
+    return false
+  }
+  return (isDeferredTool(t) && !loadsInFullFor(t, model)) || defersOnCloudFor(t, model) || defersOnLocalFor(t, model)
+}
+
+function isDeferredToolFor(t: tool.Tool, model: string): bool uses files, shell, clock {
+  return deferredAtStart(t, model, model == "" ? "" : deferralWire.deferralWireFormFor(model).form)
+}
+
+function formatDeferredToolLine(t: tool.Tool, unattended: bool, model: string): string uses shell {
+  const hint = collapsed(t.searchHint ?? "")
+  if (hint == "" || ((unattended || localPromptProfile.localPromptProfileApplies(model)) && !ANNOUNCED_WITH_PURPOSE.includes(t.name))) {
+    return t.name
+  }
+  if (hint.length <= ANNOUNCEMENT_LINE_HINT_LIMIT) {
+    return prompts.deferredToolLine(t.name, hint)
+  }
+  const space = hint.lastIndexOf(" ", ANNOUNCEMENT_LINE_HINT_LIMIT)
+  return prompts.deferredToolLineCut(t.name, trimmedTail(hint.slice(0, space == -1 ? ANNOUNCEMENT_LINE_HINT_LIMIT : space)))
+}
+
+function collapsed(text: string): string {
+  let words: string[] = []
+  for (const word of text.split(" ")) {
+    for (const piece of word.split("\n")) {
+      for (const bit of piece.split("\t")) {
+        const kept = bit.trim()
+        if (kept != "") {
+          words.push(kept)
+        }
+      }
+    }
+  }
+  return words.join(" ")
+}
+
+function trimmedTail(text: string): string {
+  let end = text.length
+  while (end > 0) {
+    const tail = text.slice(0, end)
+    if (tail.endsWith(" ") || tail.endsWith(",") || tail.endsWith(";") || tail.endsWith(":")) {
+      end -= 1
+    } else if (tail.endsWith("\u{2014}")) {
+      end -= 3
+    } else {
+      break
+    }
+  }
+  return text.slice(0, end)
+}
+
+function getPrompt(form: string, unattended: bool): string {
+  if (form == "text-late") {
+    return prompts.TOOL_SEARCH_LATE_PROMPT
+  }
+  const location = unattended ? prompts.TOOL_SEARCH_LOCATION_UNATTENDED : prompts.TOOL_SEARCH_LOCATION
+  if (form == "text-append") {
+    return prompts.toolSearchPrompt(location, prompts.TOOL_SEARCH_APPENDED)
+  }
+  if (form != "block") {
+    return prompts.toolSearchPrompt(location, prompts.TOOL_SEARCH_IN_LIST)
+  }
+  return prompts.toolSearchPrompt(location, prompts.TOOL_SEARCH_IN_BLOCK)
+}

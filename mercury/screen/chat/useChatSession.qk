@@ -1,5 +1,5 @@
-function bare(selector: string): dialog.Request uses shell, random, files {
-  return { model: selector, systemPrompt: [], history: [], tools: tools.catalogue(), maxOutput: 0, effort: "", querySource: processState.getIsNonInteractiveSession() ? "sdk" : "main_thread" }
+function bare(selector: string): dialog.Request uses shell, random, files, clock {
+  return { model: selector, systemPrompt: [], history: [], tools: tools.catalogue(selector), maxOutput: 0, effort: "", querySource: processState.getIsNonInteractiveSession() ? "sdk" : "main_thread" }
 }
 
 function initial(selector: string): dialog.Request uses shell, random, files, clock {

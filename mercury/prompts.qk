@@ -1956,3 +1956,37 @@ function browserAllProvidersFailed(buildId: string, message: string): string { r
 const NO_CONTENT_MESSAGE = "(no content)"
 const REPEATED_529_ERROR_MESSAGE = "Repeated API overload errors (529). The provider is under sustained load; try again shortly."
 function maxRetriesUnreadable(raw: string): string { return `MERCURY_MAX_RETRIES=${raw} is not a non-negative integer — no request was attempted; unset it or set a number` }
+
+const DEFERRED_TOOLS_ANNOUNCEMENT_HEAD = "Deferred tools: offered in this session, but their definitions are not loaded. To call one, first load it with ToolSearch — query \"select:<name>\", or \"select:<name>,<name>\" for several — then call it."
+
+const STRIPPED_ADMISSION_RECORD_TEXT = "[Tool references removed — every tool's full schema is in this request's tool list; call the tools directly]"
+
+const TOOL_SEARCH_SCHEMA = "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"What to load: exact names as \\\"select:<name>,<name>\\\"; or keywords ranked against the deferred roster, where \\\"+word\\\" requires the word (in a tool's name, description or search words) and the other words only rank.\"},\"max_results\":{\"default\":5,\"description\":\"Maximum number of results to return (default: 5)\",\"type\":\"number\"}},\"required\":[\"query\"]}"
+
+const TOOL_SEARCH_LATE_PROMPT = "Your initial tools are already callable. Use ToolSearch only for tools announced later under \"Deferred tools:\". Load one by name with \"select:<name>\" or search by keyword. Matches are callable from the next request on."
+
+const TOOL_SEARCH_LOCATION = "Deferred tools are listed in <system-reminder> messages that begin \"Deferred tools:\", one per line: the name, and what the tool is for when it declares one; keyword search also reads each tool's full description."
+
+const TOOL_SEARCH_LOCATION_UNATTENDED = "Deferred tools are listed in <system-reminder> messages that begin \"Deferred tools:\", one name per line, optionally followed by a hint; keyword search matches names and descriptions even when only names are listed."
+
+const TOOL_SEARCH_APPENDED = " The result names the admitted tools, and their complete definitions are appended to the conversation right after it, callable from then on, no different from the tools the prompt opened with."
+
+const TOOL_SEARCH_IN_LIST = " The result names the admitted tools, and from that request on their complete definitions are in your tool list, no different from the tools the prompt opened with."
+
+const TOOL_SEARCH_IN_BLOCK = " The result carries the complete definition of each match inside a <functions> block, callable from then on, no different from the tools the prompt opened with."
+
+function toolSearchPrompt(location: string, tail: string): string { return `Loads the full definitions of deferred tools so they become callable.\n\n${location}${tail}` }
+
+function deferredToolLine(name: string, hint: string): string { return `${name} \u{2014} ${hint}` }
+
+function deferredToolLineCut(name: string, cut: string): string { return `${name} \u{2014} ${cut}\u{2026}` }
+
+function toolSearchSelectMiss(misses: string): string { return `Nothing was loaded: this session has no tool named ${misses}. Retry with the names as the "Deferred tools:" list spells them.` }
+
+function toolSearchSelectSuggest(misses: string, suggestions: string, retry: string): string { return `Nothing was loaded: this session has no tool named ${misses}. Did you mean ${suggestions}? Retry with the names as the "Deferred tools:" list spells them: "select:${retry}".` }
+
+function toolSearchNoMatch(query: string): string { return `No deferred tool matches "${query}"; nothing was loaded. Every tool you can load is in the "Deferred tools:" list with what it is for \u{2014} pick one there and load it with "select:<name>".` }
+
+function toolSearchPending(servers: string[]): string { return ` MCP servers still connecting: ${servers.join(", ")} \u{2014} their tools will become available shortly; the search may be retried.` }
+
+function admissionRecordText(names: string[], appended: bool): string { const list = names.map(n => `- ${n}`).join("\n"); return appended ? `Tools admitted to this session:\n${list}\nTheir complete definitions follow this result \u{2014} call them like any other tool.` : `Tools admitted to this session:\n${list}\nTheir full schemas are in your tool list from this request on \u{2014} call them like any other tool.` }

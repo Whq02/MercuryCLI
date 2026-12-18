@@ -1,4 +1,4 @@
-type Use = { id: string, seat: string, allowed: bool, target: route.Target, offered: string[] }
+type Use = { id: string, seat: string, allowed: bool, target: route.Target, model: string, offered: string[] }
 
 type Tool = {
   name: string,
@@ -6,10 +6,12 @@ type Tool = {
   schema: string,
   call: ((given: json.Value, use: Use) => dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError),
   prompt?: (() => string uses files, shell fails FileError | ShellError),
+  promptFor?: ((model: string) => string uses files, shell, clock fails FileError | ShellError),
   inputSchema?: (() => string uses files, shell fails FileError | ShellError),
   enabled?: (() => bool uses files, shell fails FileError | ShellError),
   deferred?: bool,
   alwaysLoad?: bool,
+  loadInFullOnCloud?: bool,
   searchHint?: string,
 }
 
@@ -21,7 +23,11 @@ function failed(use: Use, text: string): dialog.Part {
   return dialog.result(use.id, text, true)
 }
 
-function describe(t: Tool): string uses files, shell fails FileError | ShellError {
+function describe(t: Tool, model: string): string uses files, shell, clock fails FileError | ShellError {
+  const promptFor = t.promptFor
+  if (promptFor != null) {
+    return promptFor(model)
+  }
   const prompt = t.prompt
   return prompt == null ? t.description : prompt()
 }
@@ -34,4 +40,121 @@ function shape(t: Tool): string uses files, shell fails FileError | ShellError {
 function on(t: Tool): bool uses files, shell fails FileError | ShellError {
   const enabled = t.enabled
   return enabled == null || enabled()
+}
+
+const TOOL_NAME_SUGGESTION_MAX_DISTANCE = 2
+const TOOL_NAME_HEAD_MIN_LENGTH = 4
+
+function findToolByName(tools: Tool[], name: string): Tool | null {
+  for (const t of tools) {
+    if (t.name == name) {
+      return t
+    }
+  }
+  const folded = name.toLowerCase()
+  let hit: Tool | null = null
+  for (const t of tools) {
+    if (t.name.toLowerCase() == folded) {
+      if (hit != null) {
+        return null
+      }
+      hit = t
+    }
+  }
+  return hit
+}
+
+function toolNameTokens(name: string): string[] {
+  let spaced = ""
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name.charCodeAt(i)
+    const before = i > 0 ? name.charCodeAt(i - 1) : 0
+    if (c >= 65 && c <= 90 && ((before >= 97 && before <= 122) || (before >= 48 && before <= 57))) {
+      spaced += " "
+    }
+    spaced += name[i]
+  }
+  let tokens: string[] = []
+  let token = ""
+  const lowered = spaced.toLowerCase()
+  for (let i = 0; i < lowered.length; i += 1) {
+    const c = lowered.charCodeAt(i)
+    if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
+      token += lowered[i]
+    } else if (token != "") {
+      tokens.push(token)
+      token = ""
+    }
+  }
+  if (token != "") {
+    tokens.push(token)
+  }
+  return tokens
+}
+
+function toolNameForms(name: string): string[] {
+  const tokens = toolNameTokens(name)
+  if (tokens.length == 0) {
+    return []
+  }
+  const full = tokens.join("")
+  if (tokens.length == 1) {
+    return [full]
+  }
+  const head = tokens.slice(0, tokens.length - 1).join("")
+  return head.length >= TOOL_NAME_HEAD_MIN_LENGTH ? [full, head] : [full]
+}
+
+function editDistanceWithin(a: string, b: string, bound: int): int {
+  if (a == b) {
+    return 0
+  }
+  const gap = a.length - b.length
+  if ((gap < 0 ? -gap : gap) > bound) {
+    return bound + 1
+  }
+  let previous: int[] = []
+  for (let j = 0; j <= b.length; j += 1) {
+    previous.push(j)
+  }
+  for (let i = 1; i <= a.length; i += 1) {
+    let current = [i]
+    let rowMin = i
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] == b[j - 1] ? 0 : 1
+      const value = min(min(previous[j] + 1, current[j - 1] + 1), previous[j - 1] + cost)
+      current.push(value)
+      if (value < rowMin) {
+        rowMin = value
+      }
+    }
+    if (rowMin > bound) {
+      return bound + 1
+    }
+    previous = current
+  }
+  return previous[b.length]
+}
+
+function closestToolByName(tools: Tool[], name: string): Tool | null {
+  const forms = toolNameForms(name)
+  if (forms.length == 0) {
+    return null
+  }
+  let closest: Tool | null = null
+  let closestDistance = TOOL_NAME_SUGGESTION_MAX_DISTANCE + 1
+  for (const t of tools) {
+    const target = toolNameTokens(t.name).join("")
+    if (target.length == 0) {
+      continue
+    }
+    for (const form of forms) {
+      const distance = editDistanceWithin(form, target, TOOL_NAME_SUGGESTION_MAX_DISTANCE)
+      if (distance < closestDistance) {
+        closestDistance = distance
+        closest = t
+      }
+    }
+  }
+  return closest
 }

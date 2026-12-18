@@ -122,7 +122,7 @@ function reenterTool(mut b: Bridge, name: string, input: json.Value): Answer use
     return refused(prompts.UNKNOWN_TOOL, "error")
   }
   chat.told(b.use.seat, `> quick: ${name}`)
-  const result = tools.invoke(dialog.call(`evalb_${hex}`, name, json.stringify(input)), b.use.seat, b.use.allowed, b.use.target, b.use.offered)
+  const result = tools.invoke(dialog.call(`evalb_${hex}`, name, json.stringify(input)), b.use.seat, b.use.allowed, b.use.target, b.use.model, b.use.offered)
   let text = ""
   let failed = true
   if (result.kind == "result") {
