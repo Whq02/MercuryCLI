@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "Grep", description: prompts.GREP_DESCRIPTION, schema: prompts.GREP_SCHEMA, call: grepAnswer, isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "path"), checkPermissions: (given, context, seat) => grepCall.checkPermissions(given, context, seat), maxResultSizeChars: 20000 }
+const TOOL: tool.Tool = { validateInput: validated, name: "Grep", description: prompts.GREP_DESCRIPTION, schema: prompts.GREP_SCHEMA, call: grepAnswer, isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "path"), checkPermissions: (given, context, seat) => grepCall.checkPermissions(given, context, seat), maxResultSizeChars: 20000 }
 
 const DEFAULT_HEAD_LIMIT = 250
 const DEFAULT_PER_FILE_MATCHES = 25
@@ -85,6 +85,15 @@ function semanticBoolean(args: Map<string, json.Value>, name: string, otherwise:
 
 function optional(args: Map<string, json.Value>, name: string): string fails tools.Refused {
   return args.has(name) ? tools.field(args, name) : ""
+}
+
+function validated(given: json.Value, use: tool.Use): string uses files, shell {
+  try {
+    grepCall.validateGrepInput(read(given), use.seat)
+  } catch (e: tools.Refused) {
+    return e.why
+  }
+  return ""
 }
 
 function read(given: json.Value): Input fails tools.Refused {

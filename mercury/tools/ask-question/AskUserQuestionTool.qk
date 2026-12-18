@@ -5,7 +5,7 @@ const HTML_ELEMENT_RE = regex.compile("<[a-zA-Z][^>]*>", "")
 
 type Input = { questions: interviewController.AskedQuestion[], answers?: Map<string, string>, annotations?: Map<string, interviewController.Annotation>, outcome?: interviewContracts.InterviewOutcome }
 
-const TOOL: tool.Tool = { name: ASK_USER_QUESTION_TOOL_NAME, isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: prompts.ASK_USER_QUESTION_DESCRIPTION, schema: prompts.ASK_USER_QUESTION_SCHEMA, call, checkPermissions, requiresUserInteraction: _ => true, deferred: true, searchHint: prompts.ASK_USER_QUESTION_SEARCH_HINT, searchKeywords: ["ask", "multiple-choice"], isReadOnly: (_given, _seat) => true }
+const TOOL: tool.Tool = { validateInput: validated, name: ASK_USER_QUESTION_TOOL_NAME, isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: prompts.ASK_USER_QUESTION_DESCRIPTION, schema: prompts.ASK_USER_QUESTION_SCHEMA, call, checkPermissions, requiresUserInteraction: _ => true, deferred: true, searchHint: prompts.ASK_USER_QUESTION_SEARCH_HINT, searchKeywords: ["ask", "multiple-choice"], isReadOnly: (_given, _seat) => true }
 
 function description(format: string): string {
   if (format == "markdown") {
@@ -120,13 +120,16 @@ function data(given: json.Value): json.Value {
   return { kind: "map", map: fields }
 }
 
+function validated(given: json.Value, _use: tool.Use): string {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    return prompts.FIELDS
+  }
+  return validateInput(input, "")
+}
+
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
   const input = json.parse<Input>(json.stringify(given)) catch {
     fail tools.Refused { why: prompts.FIELDS }
-  }
-  const invalid = validateInput(input, "")
-  if (invalid != "") {
-    fail tools.Refused { why: invalid }
   }
   return { ...tool.answer(use, resultText(input, input.answers ?? new Map())), toolUseResult: data(given) }
 }

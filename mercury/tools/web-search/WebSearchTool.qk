@@ -1,9 +1,17 @@
 type Input = { query: string, allowed_domains?: string[], blocked_domains?: string[] }
 
-const TOOL: tool.Tool = { name: "WebSearch", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: prompts.WEBSEARCH_DESCRIPTION, schema: prompts.WEBSEARCH_SCHEMA, call: webSearchCall.call, deferred: true, searchHint: "searches the web for current information", isReadOnly: (_given, _seat) => true, checkPermissions }
+const TOOL: tool.Tool = { validateInput: validated, name: "WebSearch", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: prompts.WEBSEARCH_DESCRIPTION, schema: prompts.WEBSEARCH_SCHEMA, call: webSearchCall.call, deferred: true, searchHint: "searches the web for current information", isReadOnly: (_given, _seat) => true, checkPermissions }
 
 function checkPermissions(_given: json.Value, _context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult {
   return { behavior: "passthrough", message: "WebSearch requires permission.", suggestions: shellRuleMatching.suggestionForExactCommand("WebSearch", "") }
+}
+
+function validated(given: json.Value, _use: tool.Use): string {
+  try {
+    return validateSearchInput(readInput(given))
+  } catch (e: tools.Refused) {
+    return e.why
+  }
 }
 
 function validateSearchInput(input: Input): string {

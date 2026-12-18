@@ -1,9 +1,5 @@
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
   const input = WebSearchTool.readInput(given)
-  const invalid = WebSearchTool.validateSearchInput(input)
-  if (invalid != "") {
-    return tool.failed(use, prompts.toolUseError(invalid))
-  }
   const model = WebSearchTool.engineModelOf(use)
   const family = nativeSearchFamily.nativeSearchFamilyOf(model)
   if (family == null) {

@@ -92,14 +92,18 @@ function unchanged(entry: fileStateCache.FileState | null, given: readSchema.Inp
   }
 }
 
+function validated(given: json.Value, seat: string): string uses files, shell {
+  try {
+    readValidate.validateReadInput(input(given), filesCwd.getCwd(seat))
+  } catch (e: readValidate.Refusal) {
+    return e.message
+  }
+  return ""
+}
+
 function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[]): readSchema.Output uses files, shell, clock, random, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const cwd = filesCwd.getCwd(seat)
   let request = input(given)
-  try {
-    readValidate.validateReadInput(request, cwd)
-  } catch (e: readValidate.Refusal) {
-    fail textLane.Failed { message: e.message }
-  }
   let query = readQueryTarget.parseReadQueryTarget(request.file_path, cwd)
   if (query != null && query.parameters.get("view") == "raw") {
     request = { ...request, file_path: query.source, offset: request.offset ?? 1 }

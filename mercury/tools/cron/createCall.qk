@@ -69,8 +69,6 @@ function blankOutput(resolved: createTime.CreateTime, title: string | null, stat
 }
 
 function cronCreateCall(args: Map<string, json.Value>): createAnswer.CreateOutput uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  const now = clock.now()
-  validated(args, now)
   const prompt = text(args, "prompt") ?? ""
   const promptSecret = secretRefusal.saturnSecretProseRefusal("prompt", prompt)
   if (promptSecret != null) {

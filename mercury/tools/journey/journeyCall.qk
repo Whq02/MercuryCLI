@@ -43,13 +43,16 @@ function validateInput(input: JourneyTool.Input): string uses shell {
   return ""
 }
 
+function validated(given: json.Value, _use: tool.Use): string uses shell {
+  const input = json.parse<JourneyTool.Input>(json.stringify(given)) catch {
+    return prompts.FIELDS
+  }
+  return validateInput(input)
+}
+
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
   const input = json.parse<JourneyTool.Input>(json.stringify(given)) catch {
     fail tools.Refused { why: prompts.FIELDS }
-  }
-  const invalid = validateInput(input)
-  if (invalid != "") {
-    return tool.failed(use, prompts.toolUseError(invalid))
   }
   const owner = resolveOwner.processOwnerForLane(use.seat == "" ? null : use.seat)
   const startedAt = clock.now()

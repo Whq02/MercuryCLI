@@ -153,10 +153,18 @@ function result(use: tool.Use, base: Map<string, json.Value>, text: string, show
   return { kind: "result", id: use.id, text: cut, failed: false, toolUseResult: { kind: "map", map: fields } }
 }
 
+function validated(given: json.Value, use: tool.Use): string uses files, shell {
+  try {
+    validateInput(read(given), filesCwd.getCwd(use.seat))
+  } catch (e: tools.Refused) {
+    return e.why
+  }
+  return ""
+}
+
 function astSearchCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, random fails tools.Refused {
   const input = read(given)
   const cwd = filesCwd.getCwd(use.seat)
-  validateInput(input, cwd)
   const mode = input.mode
   const context = permissionDoor.toolPermissionContext()
   const trackLinks = filesystem.ruleMatcherFor(context, "read", "deny", null) != null

@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "ProviderSearch", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: prompts.PROVIDERSEARCH_DESCRIPTION, schema: prompts.PROVIDERSEARCH_SCHEMA, call: providerSearchCall.call, deferred: true, searchHint: "searches the web through the session provider's own native search", isReadOnly: (_given, _seat) => true, checkPermissions }
+const TOOL: tool.Tool = { validateInput: WebSearchTool.validated, name: "ProviderSearch", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: prompts.PROVIDERSEARCH_DESCRIPTION, schema: prompts.PROVIDERSEARCH_SCHEMA, call: providerSearchCall.call, deferred: true, searchHint: "searches the web through the session provider's own native search", isReadOnly: (_given, _seat) => true, checkPermissions }
 
 function checkPermissions(_given: json.Value, _context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult {
   return { behavior: "passthrough", message: "ProviderSearch requires permission.", suggestions: shellRuleMatching.suggestionForExactCommand("ProviderSearch", "") }
