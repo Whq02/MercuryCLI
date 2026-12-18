@@ -1,0 +1,20 @@
+failure CompletionFailed { message: string }
+
+function oneShotCompletion(target: route.Target, prompt: string, system: string): string uses files, shell, screen, network, clock, random, secrets fails CompletionFailed {
+  const request: dialog.Request = { model: target.model, systemPrompt: system == "" ? [] : [system], history: [{ role: "user", parts: [dialog.text(prompt)] }], tools: [], maxOutput: 0, effort: "", querySource: "eval_completion", enablePromptCaching: false, thinking: "disabled" }
+  const reply = withRetry.receive(target, request, false)
+  let final = ""
+  for (const part of reply.parts) {
+    if (part.kind == "text") {
+      final += part.text
+    }
+  }
+  const fault = reply.fault
+  if (fault != null && final.trim() == "") {
+    fail CompletionFailed { message: fault.message.trim() == "" ? "the provider refused the completion" : fault.message.trim() }
+  }
+  if (final.trim() == "") {
+    fail CompletionFailed { message: "the completion returned no text (is a provider signed in for this model?)" }
+  }
+  return final.trim()
+}
