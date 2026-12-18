@@ -8,6 +8,8 @@ type Tool = {
 
 type Picture = { media: string, data: string }
 
+type HookRow = { outcome: string, event: string, name: string, words: string }
+
 type Block = { kind: "text", text: string } | { kind: "image", media: string, data: string }
 
 type Part =
@@ -27,6 +29,7 @@ type Part =
     failed: bool,
     images?: Picture[],
     references?: string[],
+    hooks?: HookRow[],
     toolUseResult?: json.Value,
     blocks?: Block[],
     statesError?: bool,

@@ -100,6 +100,52 @@ function hookContexts(result: hookFire.HookFireResult): dialog.Part[] {
   return parts
 }
 
+function hookRowsOf(result: hookFire.HookFireResult): dialog.HookRow[] {
+  let rows: dialog.HookRow[] = []
+  for (const outcome of result.outcomes) {
+    const state = outcome.state
+    if (state.kind == "background") {
+      continue
+    }
+    if (state.kind == "failed") {
+      rows.push({ outcome: "failed", event: outcome.event, name: outcome.name, words: state.text })
+      continue
+    }
+    if (state.kind == "text") {
+      rows.push({ outcome: hookAnswer.plainTextIsContext(outcome.event) ? "context" : "text", event: outcome.event, name: outcome.name, words: state.text })
+      continue
+    }
+    const answer = state.answer
+    const context = answer.context
+    if (context != null) {
+      rows.push({ outcome: "context", event: outcome.event, name: outcome.name, words: context })
+    }
+    const block = answer.block
+    if (block != null) {
+      rows.push({ outcome: "block", event: outcome.event, name: outcome.name, words: block })
+    }
+    const stop = answer.stop
+    if (stop != null) {
+      rows.push({ outcome: "stop", event: outcome.event, name: outcome.name, words: stop })
+    }
+    const notice = answer.notice
+    if (notice != null) {
+      rows.push({ outcome: "notice", event: outcome.event, name: outcome.name, words: notice })
+    }
+  }
+  for (const conflict of result.answer.conflicts) {
+    rows.push({ outcome: "notice", event: result.event, name: conflict.winner, words: conflict.words })
+  }
+  return rows
+}
+
+function withHooks(part: dialog.Part, rows: dialog.HookRow[]): dialog.Part {
+  if (rows.length == 0 || part.kind != "result") {
+    return part
+  }
+  return { ...part, hooks: (part.hooks ?? []).concat(rows) }
+}
+
 function hookLines(result: hookFire.HookFireResult): string[] {
   let lines: string[] = []
   for (const outcome of result.outcomes) {
@@ -176,7 +222,7 @@ function around(part: dialog.Part, input: json.Value, seat: string, mode: string
   pend(seat, hookContexts(before))
   const outcome = hookPermissionOutcomeOf(before, part.name)
   if (outcome != null && outcome.behavior == "deny") {
-    return dialog.result(part.id, prompts.toolUseError(outcome.message), true)
+    return withHooks(dialog.result(part.id, prompts.toolUseError(outcome.message), true), hookRowsOf(before))
   }
   let given = input
   const replaced = before.answer.input
@@ -188,10 +234,11 @@ function around(part: dialog.Part, input: json.Value, seat: string, mode: string
   const after = afterToolHooks(part.name, part.id, given, result, clock.now() - started, seat, mode)
   shown(seat, after)
   pend(seat, hookContexts(after))
+  const rows = hookRowsOf(before).concat(hookRowsOf(after))
   if (after.answer.outputSet && result.kind == "result") {
     const out = after.answer.output
     const text = out != null && out.kind == "string" ? out.string : json.stringify(out)
-    return dialog.result(part.id, text, result.failed)
+    return withHooks(dialog.result(part.id, text, result.failed), rows)
   }
-  return result
+  return withHooks(result, rows)
 }
