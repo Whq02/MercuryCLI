@@ -1,0 +1,47 @@
+type AskAnswer = { outcome: "allow" | "deny", input: json.Value, rules: json.Value[], message: string, stop: bool, by: string, unanswered: bool }
+
+function armed(): bool {
+  const live = runnerPorts.state()
+  return live.peer > 0 && live.capabilities.holds_asks
+}
+
+function askPermission(toolName: string, toolUseId: string, input: json.Value, title: string, description: string, reason: string) : AskAnswer uses clock {
+  const live = runnerPorts.state()
+  if (live.peer == 0 || !live.capabilities.holds_asks) {
+    return unanswered(toolName, "this run has no host to answer it")
+  }
+  let params: Map<string, json.Value> = new Map()
+  params.set("kind", { kind: "string", string: "tool" })
+  params.set("tool_use_id", { kind: "string", string: toolUseId })
+  params.set("tool_name", { kind: "string", string: toolName })
+  params.set("input", input != null && input.kind == "map" ? input : { kind: "map", map: new Map() })
+  if (title != "") {
+    params.set("title", { kind: "string", string: title })
+  }
+  if (description != "") {
+    params.set("description", { kind: "string", string: description })
+  }
+  if (reason != "") {
+    params.set("reason", { kind: "string", string: reason })
+  }
+  params.set("mode", { kind: "string", string: live.mode })
+  try {
+    const answer = peer.request(live.peer, "permission/request", { kind: "map", map: params }, null)
+    const by = wirecore.text(answer, "by")
+    const stop = wirecore.at(answer, "stop")
+    if (wirecore.text(answer, "outcome") == "allow") {
+      return { outcome: "allow", input: wirecore.at(answer, "input"), rules: wirecore.list(answer, "rules"), message: "", stop: false, by, unanswered: false }
+    }
+    return { outcome: "deny", input: null, rules: [], message: wirecore.text(answer, "message"), stop: stop != null && stop.kind == "bool" && stop.bool, by, unanswered: by == sessionVerbs.ASK_LEFT_BY_TIMEOUT || by == sessionVerbs.ASK_LEFT_BY_NOBODY }
+  } catch (e: peer.PeerClosed) {
+    return unanswered(toolName, "the host closed the runner's door")
+  } catch (e: peer.PeerDeadline) {
+    return unanswered(toolName, "the host did not answer in time")
+  } catch (e: wireErrors.RpcError) {
+    return unanswered(toolName, e.message)
+  }
+}
+
+function unanswered(toolName: string, cause: string): AskAnswer {
+  return { outcome: "deny", input: null, rules: [], message: rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, cause), stop: false, by: "", unanswered: true }
+}
