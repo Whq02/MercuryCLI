@@ -325,3 +325,7 @@ src/tools/journey/JourneyTool.ts -> mercury/tools/journey/JourneyTool.qk
 src/tools/journey/call.ts -> mercury/tools/journey/journeyCall.qk
 src/tools/kit/meta/journey.ts -> mercury/tools/journey/JourneyTool.qk (folded)
 src/tools/lsp/mercury-ops/workspaceDiagnostics.ts -> mercury/tools/lsp/mercury-ops/workspaceDiagnostics.qk
+src/tools/engines/interview/contracts.ts -> mercury/tools/engines/interview/interviewContracts.qk
+src/tools/engines/interview/store.ts -> mercury/tools/engines/interview/interviewStore.qk
+src/tools/engines/interview/decisionRecord.ts -> mercury/tools/engines/interview/decisionRecord.qk
+src/tools/engines/interview/controller.ts -> mercury/tools/engines/interview/interviewController.qk

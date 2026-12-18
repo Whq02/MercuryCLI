@@ -1,0 +1,230 @@
+const MAX_SESSIONS = 10
+const SESSION_EVENT_COMPACT_THRESHOLD = 400
+const SESSION_COMPACT_TAIL_KEEP = 100
+
+type SessionCheckpoint = { v: int, state: interviewContracts.InterviewSessionState, sealedCount: int }
+
+type SessionEntry = { events: interviewContracts.InterviewEvent[], updatedAtMs: int, checkpoint?: SessionCheckpoint }
+
+type InterviewLogFile = { sessions: Map<string, SessionEntry> }
+
+type InterviewSettlement = { sessionId: string, generation: int, state: "settled" | "degraded", error?: string, atMs: int }
+
+type PersistenceHealth = { pendingIdentities: int, degradedIdentities: int, lastDegraded: InterviewSettlement | null }
+
+let liveEvents: interviewContracts.InterviewEvent[] = []
+let liveState: interviewContracts.InterviewSessionState = { schema: 1, sessionId: null, mission: "", phase: "preparing", round: 0, questionOrder: [], questions: new Map(), context: [], contextScope: new Map(), focus: null, discussing: null, outcome: null, seenEventIds: [] }
+let revision = 0
+let generation = 0
+let lastDegraded: InterviewSettlement | null = null
+
+door function live(): interviewContracts.InterviewSessionState {
+  return liveState
+}
+
+door function liveLog(): interviewContracts.InterviewEvent[] {
+  return liveEvents
+}
+
+door function replaceLive(events: interviewContracts.InterviewEvent[], state: interviewContracts.InterviewSessionState): int {
+  liveEvents = events
+  liveState = state
+  revision += 1
+  generation += 1
+  return generation
+}
+
+door function interviewRevision(): int {
+  return revision
+}
+
+door function noteDegraded(settlement: InterviewSettlement | null) {
+  lastDegraded = settlement
+}
+
+door function degradedNow(): InterviewSettlement | null {
+  return lastDegraded
+}
+
+function projectKey(): string uses files, shell {
+  return hash.sha256Hex(filesCwd.getOriginalCwd()).slice(0, 16)
+}
+
+function interviewDir(): string uses files, shell {
+  return `${settings.home() ?? "."}/interview`
+}
+
+function storePath(): string uses files, shell {
+  return `${interviewDir()}/${projectKey()}.json`
+}
+
+function stateFromCheckpoint(cp: SessionCheckpoint): interviewContracts.InterviewSessionState {
+  return { ...cp.state, seenEventIds: [] }
+}
+
+function rebuildEntry(entry: SessionEntry): interviewContracts.InterviewSessionState {
+  const cp = entry.checkpoint
+  return cp != null ? interviewContracts.rebuildInterviewFrom(stateFromCheckpoint(cp), entry.events) : interviewContracts.rebuildInterview(entry.events)
+}
+
+function readLog(): InterviewLogFile | null uses files, shell {
+  let text = ""
+  try {
+    text = files.read(storePath())
+  } catch (e: files.NotFound) {
+    return { sessions: new Map() }
+  } catch (e: files.Denied) {
+    return null
+  }
+  const parsed = json.parse<InterviewLogFile>(text) catch {
+    return { sessions: new Map() }
+  }
+  return parsed
+}
+
+function writeLog(log: InterviewLogFile) uses files, shell, random fails files.NotFound | files.Denied {
+  tools.parents(interviewDir())
+  const path = storePath()
+  let suffix = ""
+  for (const byte of random.bytes(4)) {
+    suffix += "0123456789abcdef"[byte >> 4]
+    suffix += "0123456789abcdef"[byte & 15]
+  }
+  const temp = `${path}.${suffix}.tmp`
+  files.write(temp, json.stringify(log))
+  files.rename(temp, path)
+}
+
+function persist(sessionId: string, events: interviewContracts.InterviewEvent[], gen: int) uses files, shell, clock, random {
+  const current = readLog() ?? { sessions: new Map() }
+  let sessions = current.sessions
+  const prior = sessions.get(sessionId)
+  let checkpoint: SessionCheckpoint | null = prior == null ? null : prior.checkpoint
+  let retained = events
+  if (events.length > SESSION_EVENT_COMPACT_THRESHOLD) {
+    const sealCount = events.length - SESSION_COMPACT_TAIL_KEEP
+    const base = checkpoint != null ? stateFromCheckpoint(checkpoint) : interviewContracts.emptyInterviewState()
+    const sealed = interviewContracts.rebuildInterviewFrom(base, events.slice(0, sealCount))
+    checkpoint = { v: 1, state: { ...sealed, seenEventIds: [] }, sealedCount: (checkpoint == null ? 0 : checkpoint.sealedCount) + sealCount }
+    retained = events.slice(sealCount)
+  }
+  let entry: SessionEntry = { events: retained, updatedAtMs: clock.now() }
+  if (checkpoint != null) {
+    entry = { ...entry, checkpoint }
+  }
+  sessions.set(sessionId, entry)
+  let ids = sessions.keys()
+  ids.sort((a, b) => {
+    const ea = sessions.get(a)
+    const eb = sessions.get(b)
+    return (eb == null ? 0 : eb.updatedAtMs) - (ea == null ? 0 : ea.updatedAtMs)
+  })
+  for (const stale of ids.slice(MAX_SESSIONS)) {
+    sessions.delete(stale)
+  }
+  try {
+    writeLog({ sessions })
+    noteDegraded(null)
+  } catch (e: files.NotFound | files.Denied) {
+    noteDegraded({ sessionId, generation: gen, state: "degraded", error: `could not write ${storePath()}`, atMs: clock.now() })
+  }
+}
+
+function interviewPersistenceHealth(): PersistenceHealth {
+  const degraded = degradedNow()
+  return { pendingIdentities: degraded == null ? 0 : 1, degradedIdentities: degraded == null ? 0 : 1, lastDegraded: degraded }
+}
+
+function mintInterviewId(prefix: string): string uses random {
+  let hex = ""
+  for (const byte of random.bytes(6)) {
+    hex += "0123456789abcdef"[byte >> 4]
+    hex += "0123456789abcdef"[byte & 15]
+  }
+  return `${prefix}_${hex}`
+}
+
+function appendInterviewEvent(event: interviewContracts.InterviewEvent): interviewContracts.InterviewSessionState uses files, shell, clock, random {
+  const state = live()
+  const next = interviewContracts.foldInterviewShared(state, event)
+  if (next.seenEventIds.length == state.seenEventIds.length) {
+    return state
+  }
+  const events = [...liveLog(), event]
+  const gen = replaceLive(events, next)
+  const sessionId = next.sessionId
+  if (sessionId != null) {
+    persist(sessionId, events, gen)
+  }
+  return next
+}
+
+function openInterviewSession(mission: string, sessionId: string | null, toolUseId: string | null): string uses files, shell, clock, random {
+  const id = sessionId ?? mintInterviewId("is")
+  replaceLive([], interviewContracts.emptyInterviewState())
+  let opened: interviewContracts.InterviewEvent = { kind: "session-opened", eventId: mintInterviewId("ie"), atMs: clock.now(), sessionId: id, mission }
+  if (toolUseId != null) {
+    opened = { ...opened, toolUseId }
+  }
+  appendInterviewEvent(opened)
+  return id
+}
+
+function interviewSnapshot(): interviewContracts.InterviewSessionState {
+  return live()
+}
+
+function interviewEvents(): interviewContracts.InterviewEvent[] {
+  return liveLog()
+}
+
+function matches(state: interviewContracts.InterviewSessionState, toolUseId: string | null, declared: string[]): bool {
+  if (!interviewContracts.isOpen(state)) {
+    return false
+  }
+  if (toolUseId != null && state.toolUseId == toolUseId) {
+    return true
+  }
+  if (declared.length == 0) {
+    return false
+  }
+  for (const qid of state.questionOrder) {
+    const qs = state.questions.get(qid)
+    if (qs != null && (declared.includes(qs.question.id) || declared.includes(qs.question.decisionId))) {
+      return true
+    }
+  }
+  return false
+}
+
+function adoptDurableSessionSync(toolUseId: string | null, declaredIds: string[]): bool uses files, shell {
+  if (live().sessionId != null) {
+    return false
+  }
+  if (toolUseId == null && declaredIds.length == 0) {
+    return false
+  }
+  const log = readLog()
+  if (log == null) {
+    return false
+  }
+  let candidates = log.sessions.keys()
+  candidates.sort((a, b) => {
+    const ea = log.sessions.get(a)
+    const eb = log.sessions.get(b)
+    return (eb == null ? 0 : eb.updatedAtMs) - (ea == null ? 0 : ea.updatedAtMs)
+  })
+  for (const id of candidates) {
+    const entry = log.sessions.get(id)
+    if (entry == null) {
+      continue
+    }
+    const state = rebuildEntry(entry)
+    if (!matches(state, toolUseId, declaredIds)) {
+      continue
+    }
+    replaceLive(entry.events, state)
+    return true
+  }
+  return false
+}
