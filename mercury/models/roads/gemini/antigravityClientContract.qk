@@ -154,3 +154,9 @@ function peekAntigravityClient() uses files, shell, network, clock {
   const newest = clientContractLearned.compareClientContractVersions(answer.version, floor) > 0
   writeRecord({ learned: newest ? { version: answer.version, learnedAtMs: clock.now(), from: answer.from } : learned, lastPeekAtMs: clock.now() })
 }
+
+function startAntigravityClientPeek() uses files, shell, network, clock, secrets {
+  if (geminiAccounts.geminiPlanConnected()) {
+    peekAntigravityClient()
+  }
+}
