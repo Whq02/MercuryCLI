@@ -2,6 +2,8 @@ const MERCURY_IDE_EXTENSION_ID = "mercury.mercury-vscode"
 
 const BRIDGE_VSIX_NAME = "mercury-vscode.vsix"
 
+const CARRIED_VSIX = carried("vendor/vscode/mercury-vscode.vsix")
+
 const EDITOR_EXTENSION_HOMES: string[][] = [["VS Code", ".vscode"], ["VS Code Insiders", ".vscode-insiders"], ["Cursor", ".cursor"], ["VSCodium", ".vscode-oss"], ["Windsurf", ".windsurf"]]
 
 type InstalledEditorExtension = { editor: string, version: string, dir: string }
@@ -23,7 +25,32 @@ function locateBridgeVsix(): string | null uses files, shell {
       return candidate
     }
   }
-  return null
+  return carriedVsix()
+}
+
+function carriedVsix(): string | null uses files, shell {
+  const home = settings.home()
+  if (home == null) {
+    return null
+  }
+  const style = filesPath.style()
+  const folder = paths.join(style, paths.join(style, home, "vendor"), "vscode")
+  const path = paths.join(style, folder, BRIDGE_VSIX_NAME)
+  let kept = ""
+  try {
+    kept = files.read(path)
+  } catch {
+  }
+  if (kept == CARRIED_VSIX) {
+    return path
+  }
+  try {
+    files.mkdir(folder)
+    files.write(path, CARRIED_VSIX)
+  } catch {
+    return null
+  }
+  return path
 }
 
 function installedEditorExtensions(): InstalledEditorExtension[] uses files, shell {
