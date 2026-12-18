@@ -152,6 +152,15 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
     localDiscovery.refreshLocalDiscovery(true, now)
     record = localCatalogue.localRecordFor(model)
   }
+  const loading = record == null ? engineLoading.engineLoading(target.model, now) : null
+  if (loading != null) {
+    const refused = engineLoading.engineLoaded(loading, null)
+    if (refused != null) {
+      return { refusal: refused, kind: "server_error", target }
+    }
+    localDiscovery.refreshLocalDiscovery(true, clock.now())
+    record = localCatalogue.localRecordFor(model)
+  }
   if (record == null) {
     return { refusal: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${undiscoveredLocalHint(model)} Model '${engineModel.normalizeModelStringForAPI(model)}' cannot run.`, kind: "auth", target }
   }

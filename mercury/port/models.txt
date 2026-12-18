@@ -511,7 +511,7 @@ src/models/sign-in/slot/all.ts -> mercury/models/sign-in/slot/slotRoster.qk (eac
 src/models/sign-in/flow-cards/compatCardWords.ts -> mercury/models/sign-in/flow-cards/compatCardWords.qk (adding an endpoint; the key host card's address legs and the endpoint remove rows wait)
 src/models/sign-in/flow-cards/CompatAddConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the add level; the first screen's Logins still names it waiting)
 src/models/hosting/vendors/http.ts -> mercury/models/hosting/vendors/hostHttp.qk (a vendor decodes the json.Value request returns itself, in place of a zod schema; a request runs to its 30 s deadline with no abort signal)
-src/models/roads/local/localCallModel.ts -> mercury/models/roads/local/localCallModel.qk (the engine-loading wait, the llama.cpp restart after a compute fault and the engine's own turn wait on local-engine and local-setup)
+src/models/roads/local/localCallModel.ts -> mercury/models/roads/local/localCallModel.qk (the llama.cpp restart after a compute fault and the engine's own turn after its death wait on local-setup's ggufRecover)
 src/models/roads/local/localAccounts.ts -> mercury/models/roads/local/localAccounts.qk
 src/models/roads/local/localApiKey.ts -> mercury/models/roads/local/localApiKey.qk (the stored key is the secret named local)
 src/models/local-engine/server/models.ts -> mercury/models/local-engine/server/localEngineModels.qk
@@ -720,3 +720,4 @@ src/models/local-engine/install.ts -> mercury/models/local-engine/engineInstall.
 src/models/local-engine/pull.ts -> mercury/models/local-engine/enginePull.qk
 src/models/local-engine/serve.ts -> mercury/models/local-engine/engineServe.qk
 src/models/roads/gemini/geminiFiles.ts -> mercury/models/roads/gemini/geminiFiles.qk (the pin is made in prepared, before the body; a pinned part carries its uri, which the interactions wire puts first in its user_input step; pinnedSources waits with the result-media nesting)
+src/models/roads/local/engineLoading.ts -> mercury/models/roads/local/engineLoading.qk (the turn waits in admit; the spinner's loading line waits on the stream's wait record)
