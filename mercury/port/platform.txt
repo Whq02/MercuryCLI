@@ -444,6 +444,7 @@ src/platform/native/file-index/index.ts -> mercury/platform/native/file-index/fi
 src/platform/environment/user.ts -> not needed: its one reader of the git email, the composer's example files, is not needed (screen.txt), and its other callers only clear its cache
 src/platform/environment/envProbes.ts -> not needed: its reader, the bug report, takes only env.terminal, which environmentEnv gives; its Docker and musl probes have no reader
 src/platform/host-os/host.ts -> not needed: files.system() is the system the binary was built for, which rememberedPlatform spells in node's words
-src/platform/host-os/publishTemp.ts -> missing: on Windows a 0o600 file is not made owner-only (today's ownerFileCreate); files.writeNew(path, text, 0o600) does it on macOS and Linux, and m-library has the Windows half
+src/platform/host-os/publishTemp.ts -> not needed: files.writeNew(path, text, 0o600) makes the owner-only file on every system, on Windows with a DACL that holds the user alone (today's ownerFileCreate)
 src/platform/settings/readOnce.ts -> missing: withFrozenSettings holds one read of every settings source and the environment for a cloud command's whole run; it comes with commands/cloud, its one caller
 src/platform/archive/zip.ts -> mercury/platform/archive/zip.qk
+src/platform/storage/json.ts -> mercury/platform/storage/jsonc.qk (folded: safeParseJSONC and addItemToJSONCArray, which keeps the file's comments and re-indents the touched lines as jsonc-parser's modify does; safeParseJSON and parseJSONL are json.parse at each reader)

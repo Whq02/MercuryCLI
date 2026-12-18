@@ -49,7 +49,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "hooks": return hooksCommand.call()
     case "imagesetup": return imagesetupCommand.call()
     case "jev": return jevCommand.call()
-    case "keysetup": return keysetupCommand.call()
+    case "keysetup": return keysetupCommand.call(args, chatting)
     case "kill": return killCommand.call(args, chatting)
     case "unkill": return unkillCommand.call(args, chatting)
     case "llmhost": return llmhostCommand.call(command, chatting)
