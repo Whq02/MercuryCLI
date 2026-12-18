@@ -15,7 +15,7 @@ type Order = { prompt: string, path: string, seconds: int, ratio: string, resolu
 
 type Task = { status: string, size: int, problem: string }
 
-const TOOL: tool.Tool = { name: "video", description: prompts.VIDEO_DESCRIPTION, schema: prompts.VIDEO_SCHEMA, call }
+const TOOL: tool.Tool = { name: "video", description: prompts.VIDEO_DESCRIPTION, schema: prompts.VIDEO_SCHEMA, call, enabled: videoRegistry.videoToolEnabled }
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, screen, network, clock, secrets {
   const target = endpoint(use.target)

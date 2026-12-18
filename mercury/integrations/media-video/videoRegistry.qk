@@ -1,0 +1,49 @@
+function providerName(name: string): bool {
+  if (name == "") {
+    return false
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name[i]
+    if (!((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_" || c == "-")) {
+      return false
+    }
+  }
+  return true
+}
+
+function providerEntry(entry: json.Value): bool {
+  if (entry == null || entry.kind != "map") {
+    return false
+  }
+  for (const [key, value] of entry.map) {
+    if (key == "kind") {
+      if (value == null || value.kind != "string" || value.string != "minimax") {
+        return false
+      }
+    } else if (key == "baseUrl") {
+      if (value == null || value.kind != "string" || !value.string.includes("://")) {
+        return false
+      }
+    } else if (key == "model") {
+      if (value == null || value.kind != "string" || value.string == "") {
+        return false
+      }
+    } else {
+      return false
+    }
+  }
+  return entry.map.has("kind")
+}
+
+function videoToolEnabled(): bool uses files, shell {
+  const stored = wirecore.at(settings.getInitialSettings(), "videoProvider") ?? globalConfig.getGlobalConfig().videoProvider
+  if (stored == null || stored.kind != "map" || stored.map.size == 0) {
+    return false
+  }
+  for (const [name, entry] of stored.map) {
+    if (!providerName(name) || !providerEntry(entry)) {
+      return false
+    }
+  }
+  return true
+}

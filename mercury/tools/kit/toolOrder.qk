@@ -29,7 +29,7 @@ const ORDER = [
   "Service",
   "Debug",
   "Test",
-  "Eval",
+  "quick",
   "Launch",
   "Transaction",
   "Structure",
@@ -40,7 +40,7 @@ const ORDER = [
   "Journey",
   "Browser",
   "Computer",
-  "Video",
+  "video",
   "Godot",
   "Unity",
   "Blender",
@@ -79,4 +79,8 @@ const ORDER = [
 function rank(name: string): int {
   const at = ORDER.indexOf(name)
   return at < 0 ? ORDER.length : at
+}
+
+function sortName(name: string): string {
+  return name == "quick" ? "Eval" : name
 }
