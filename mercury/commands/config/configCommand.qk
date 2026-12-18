@@ -63,6 +63,7 @@ function call(command: commands.Command, chatting: chat.Chatting): processSlashC
     }
   }
   mercuryModel.facts()
+  localWindow.readLocalWindowSettings()
   Config.opened(facts(chatting), config, useMercuryTokens.themeSetting())
   if (!chat.popup(Config.request())) {
     chat.note(processSlashCommand.unavailableCommandLine(command))
