@@ -745,3 +745,4 @@ src/models/roads/openai/openaiSocketTransport.ts -> mercury/models/roads/openai/
 src/models/local-setup/setupList.ts -> mercury/models/local-setup/setupList.qk (the reads take no abort signal: a list closed while one runs drops its answer)
 src/models/facts/modelLookup.ts -> mercury/models/facts/modelLookup.qk (the pages are providerModelPage(provider))
 src/models/local-server/localServerApply.ts -> mercury/models/local-server/localServerApply.qk
+src/models/local-setup/ggufFound.ts -> mercury/models/local-setup/ggufFound.qk (adoptGgufOnDisk is stopped through a stopped check where today's reads its abort signal)
