@@ -63,6 +63,75 @@ type AnthropicObservedUsageV1 = {
   sevenDaySonnet?: AnthropicObservedWindowV1
 }
 
+type ContextFactsV1 = {
+  model: string,
+  usedTokens: int | null,
+  usedPct: float | null,
+  fillSource: string | null,
+  window: int,
+  windowSource: string,
+  windowPinned: bool,
+  windowReason?: string,
+  compactAtPct: float | null,
+  leftUntilCompactPct: float | null
+}
+
+type OpenaiCreditsV1 = { hasCredits: bool, unlimited: bool, balance?: string, observedAtMs: int, source?: "headers" | "endpoint" }
+
+type OpenaiObservedUsageV1 = { windowsAtMs?: int, primary?: OpenaiObservedBandV1, secondary?: OpenaiObservedBandV1, credits?: OpenaiCreditsV1 }
+
+type JevFailureV1 = { status?: int, detail: string, requestId?: string }
+
+type JevFactsV1 = {
+  road?: "official" | "openrouter",
+  lastCostUsd?: float | null,
+  lastRequestId?: string | null,
+  lastFailure?: JevFailureV1,
+  spendUsd: float,
+  calls: int,
+  attempts: int,
+  inputTokens: int,
+  unconfirmedCharges: int,
+  holdUntilMs: int,
+  refusals: int,
+  lastAnsweredAtMs: int | null,
+  lastModel: string | null,
+  status: { kind: string, words: string }
+}
+
+type UsageFactsV1 = {
+  totalCostUSD: float,
+  totalAPIDurationMs: int,
+  totalDurationMs: int,
+  totalLinesAdded: int,
+  totalLinesRemoved: int,
+  totalInputTokens: int,
+  totalOutputTokens: int,
+  totalCacheReadInputTokens: int,
+  totalCacheCreationInputTokens: int,
+  hasUnknownModelCost: bool,
+  unpricedTurns?: int,
+  modelSpend?: ModelSpendRowV1[],
+  context?: ContextFactsV1,
+  limitWarning?: LimitWarningFactV1 | null,
+  openaiObserved?: OpenaiObservedUsageV1,
+  anthropicWindow?: AnthropicWindowFactV1,
+  anthropicObserved?: AnthropicObservedUsageV1,
+  openaiWindow?: OpenaiWindowFactV1,
+  geminiWindow?: LaneWindowFactV1,
+  openrouterWindow?: LaneWindowFactV1,
+  huggingfaceWindow?: LaneWindowFactV1,
+  jev?: JevFactsV1
+}
+
+type LspServerFactV1 = { name: string, state: string, error?: string, restarts: int, generation: int }
+
+type LspFactsV1 =
+  | { manager: "failed", error: string }
+  | { manager: "not-started", servers: LspServerFactV1[], startError?: string }
+  | { manager: "pending", servers: LspServerFactV1[], startError?: string }
+  | { manager: "success", servers: LspServerFactV1[], startError?: string }
+
 type OpenaiWindowFactV1 = { source: "chatgpt-subscription" | "api-key", resetsAtMs: int, observedAtMs: int, state?: "clear" }
 
 type LaneWindowFactV1 = { resetsAtMs: int, observedAtMs: int }
