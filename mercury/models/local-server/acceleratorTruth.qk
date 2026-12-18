@@ -1,0 +1,40 @@
+const VULKAN_GPU = regex.compile("^GPU\\d+:", "m")
+const DEVICE_NAME = regex.compile("deviceName\\s*=\\s*(.+)", "")
+const DISCRETE = regex.compile("deviceType\\s*=\\s*PHYSICAL_DEVICE_TYPE_DISCRETE_GPU", "")
+const DRIVER = regex.compile("^\\d+(\\.\\d+)+$", "")
+const GLIBC = regex.compile("^glibc (\\d+(?:\\.\\d+)+)\\s*$", "")
+
+function runForOutput(file: string, args: string[]): string | null uses files, shell {
+  return availableMemory.runProbeOutput(spawnPlan.commandLineOf([file, ...args]))
+}
+
+function parseVulkanDevice(text: string | null): string | null {
+  const said = text ?? ""
+  for (const device of regex.split(VULKAN_GPU, said).slice(1)) {
+    const m = regex.find(DEVICE_NAME, device, 0)
+    const name = m == null ? "" : (regex.group(m, device, 1) ?? "").trim()
+    if (name != "" && regex.test(DISCRETE, device)) {
+      return name
+    }
+  }
+  return null
+}
+
+function readGraphicsDrivers(): localEngineIdentity.GraphicsDrivers uses files, shell {
+  let best: localEngineIdentity.NvidiaCard | null = null
+  for (const row of (runForOutput("nvidia-smi", ["--query-gpu=driver_version,compute_cap", "--format=csv,noheader"]) ?? "").split("\n")) {
+    const cells = row.split(",").map(cell => cell.trim())
+    const driver = cells[0] ?? ""
+    const cap = parseNumber(cells[1] ?? "")
+    if (regex.test(DRIVER, driver) && cap != null && Number.isFinite(cap) && cap > 0.0 && (best == null || cap > best.computeCap)) {
+      best = { driver, computeCap: cap }
+    }
+  }
+  return { nvidia: best, vulkanDevice: parseVulkanDevice(runForOutput("vulkaninfo", ["--summary"])) }
+}
+
+function readGlibcVersion(): string | null uses files, shell {
+  const said = runForOutput("getconf", ["GNU_LIBC_VERSION"]) ?? ""
+  const m = regex.find(GLIBC, said, 0)
+  return m == null ? null : regex.group(m, said, 1)
+}
