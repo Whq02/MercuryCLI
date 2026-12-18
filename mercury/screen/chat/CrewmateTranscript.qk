@@ -3,6 +3,7 @@ type ScrollMemory = { scroll: int, cursor: string, opened: string[] }
 type Swap = { shown: string, memories: Map<string, ScrollMemory> }
 
 const LEAD_VIEW_KEY = ""
+const VIEWS_KEPT = 64
 
 function start(): Swap {
   return { shown: LEAD_VIEW_KEY, memories: new Map() }
@@ -25,7 +26,15 @@ function placed(mut state: AppStateStore.AppState) {
   if (viewKey == state.transcriptSwap.shown) {
     return
   }
-  state.transcriptSwap.memories.set(state.transcriptSwap.shown, rememberScroll(state))
+  let memories = state.transcriptSwap.memories
+  if (!memories.has(state.transcriptSwap.shown) && memories.size >= VIEWS_KEPT) {
+    for (const oldest of memories.keys()) {
+      memories.delete(oldest)
+      break
+    }
+  }
+  memories.set(state.transcriptSwap.shown, rememberScroll(state))
+  state.transcriptSwap.memories = memories
   state.transcriptSwap.shown = viewKey
   restoreScroll(state, state.transcriptSwap.memories.get(viewKey))
 }

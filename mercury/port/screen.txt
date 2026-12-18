@@ -938,3 +938,5 @@ src/screen/prompts-panel/panelParts.tsx -> mercury/screen/prompts-panel/panelPar
 src/screen/prompts-panel/PromptsPanel.tsx -> mercury/screen/prompts-panel/PromptsPanel.qk
 src/screen/prompts-panel/CrewChatPanel.tsx -> mercury/screen/prompts-panel/CrewChatPanel.qk (the board view is crew/board's, on the board rows the window holds; the lead's own traffic is not merged into it)
 src/screen/prompts-panel/composerLayout.ts -> mercury/screen/prompts-panel/composerLayout.qk
+src/screen/messages/transcriptMemory.ts -> mercury/screen/chat/CrewmateTranscript.qk (folded: each view's opened rows and place are the transcript swap's memories, 64 views kept)
+src/screen/messages/withheldThinkingDisclosure.ts -> mercury/screen/messages/Messages.qk (folded: the walk marks the row a withheld thought is disclosed on, the answer or else the work)
