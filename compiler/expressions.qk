@@ -45,7 +45,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     case tag.CALL:
       const start = b.needed.length
       actual = calls.infer(t, b, s, id, expected)
-      if (t.nodes[id].target == builtin.TO_NUMBER || t.nodes[id].target == closures.ARROW || t.nodes[id].ref >= 0 && !needs.quiet(t, s, t.nodes[id].ref)) {
+      if (t.nodes[id].target == builtin.TO_NUMBER || t.nodes[id].target == closures.ARROW || t.nodes[id].ref >= 0 && !(s.module.startsWith("rt_") && needs.quiet(t, s, t.nodes[id].ref))) {
         needs.prepend(b, start, id)
       }
       if (t.changed.size > 0 && (t.nodes[id].ref >= 0 || t.nodes[id].target == closures.ARROW || b.needed.length > start)) {

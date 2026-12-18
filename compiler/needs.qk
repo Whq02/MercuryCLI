@@ -40,14 +40,9 @@ function close(mut t: schema.Tree, mut b: schema.Table) {
       if (kind == tag.TRY_STMT || kind == tag.ARROW || kind == tag.UNARY && t.nodes[id].text == "catch") {
         i += 1
       } else if (kind == tag.CALL || kind == tag.FOR_OF || kind == tag.UNARY) {
-        const site = source(t, id)
-        if (site >= 0) {
-          const last = head.get(site)
-          if (last == null || from[last] != k) {
-            link.push(last == null ? -1 : last)
-            from.push(k)
-            head.set(site, from.length - 1)
-          }
+        depend(head, link, from, source(t, id), k)
+        for (const passed of b.forwards.get(id) ?? []) {
+          depend(head, link, from, t.nodes[passed].tok, k)
         }
       }
     }
@@ -82,6 +77,18 @@ function close(mut t: schema.Tree, mut b: schema.Table) {
   b.closing = false
   b.error = error
   b.lacks = lacks
+}
+
+function depend(mut head: Map<int, int>, mut link: int[], mut from: int[], site: int, k: int) {
+  if (site < 0) {
+    return
+  }
+  const last = head.get(site)
+  if (last == null || from[last] != k) {
+    link.push(last == null ? -1 : last)
+    from.push(k)
+    head.set(site, from.length - 1)
+  }
 }
 
 function source(t: schema.Tree, id: int): int {
@@ -445,6 +452,9 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
   if (!raises) { return }
   if (callee >= 0 && direct) {
     raised = thrown(t, b, callee)
+    for (const passed of b.forwards.get(id) ?? []) {
+      raised = learned(b, raised, t.nodes[passed].tok)
+    }
   } else if (direct) {
     const name = target == builtin.TO_NUMBER ? "rt_num.checked" : called.raiser
     if (name != "") {
