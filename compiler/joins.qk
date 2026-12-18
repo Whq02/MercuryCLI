@@ -4,9 +4,13 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   let parts: int[] = []
   gather(t, b, id, parts)
   let kinds = ""
-  for (const part of parts) {
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]
     if (t.nodes[part].tag != tag.STRING_LIT || t.nodes[part].text != "") {
       emitexpr.shown(t, b, p, part)
+      if (parts.length > 1 && t.plains[typekey.base(t, t.nodes[part].ty)] == typekey.STRING && changed(t, b, parts, i)) {
+        emitexpr.hold(t, p, part)
+      }
       kinds = kinds + "t"
     }
   }
@@ -25,6 +29,16 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   } else {
     call(p, kinds)
   }
+}
+
+function changed(t: schema.Tree, b: schema.Table, parts: int[], at: int): bool {
+  const root = emitcall.root(t, b, parts[at])
+  for (let k = at + 1; root >= 0 && k < parts.length; k += 1) {
+    if (emitcall.writes(t, b, parts[k], root)) {
+      return true
+    }
+  }
+  return false
 }
 
 function joined(t: schema.Tree, id: int): bool {
