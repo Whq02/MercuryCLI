@@ -172,7 +172,7 @@ function mcpServersFailed(history: dialog.Turn[]): contextCapsule.Raw[] {
   return [{ type: "mcp_servers_failed", text: attachmentText.reminder(body), fields: wirecore.parse(`{"servers":[${servers.join(",")}],"body":${json.stringify(body)}}`) }]
 }
 
-function harnessMapDelta(history: dialog.Turn[]): contextCapsule.Raw[] uses shell {
+function harnessMapDelta(history: dialog.Turn[]): contextCapsule.Raw[] uses shell, files {
   const delta = harnessMap.getHarnessMapDelta(history)
   if (delta == null) {
     return []
@@ -181,8 +181,42 @@ function harnessMapDelta(history: dialog.Turn[]): contextCapsule.Raw[] uses shel
   return rendered == null ? [] : [{ type: "harness_map_delta", text: rendered, fields: wirecore.parse(json.stringify({ added: delta[0], removed: delta[1] })) }]
 }
 
+function mentionsSamples(input: string): bool {
+  const lower = input.toLowerCase()
+  for (const word of ["sample", "samples"]) {
+    let at = lower.indexOf(word)
+    while (at >= 0) {
+      const before = at == 0 ? " " : lower[at - 1]
+      const after = at + word.length >= lower.length ? " " : lower[at + word.length]
+      if (!mentions.isWord(before) && !mentions.isWord(after)) {
+        return true
+      }
+      at = lower.indexOf(word, at + 1)
+    }
+  }
+  return false
+}
+
+function samplesRoadAttachment(input: string, history: dialog.Turn[]): contextCapsule.Raw[] uses shell {
+  if (!mentionsSamples(input)) {
+    return []
+  }
+  const on = flagRegistry.flagEnabled("MERCURY_SAMPLES")
+  for (const turn of systemMessages.getMessagesAfterFoldBoundary(history)) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "samples_road" && part.fields != null) {
+        const was = wirecore.at(part.fields, "on")
+        if (was != null && was.kind == "bool" && was.bool == on) {
+          return []
+        }
+      }
+    }
+  }
+  return [{ type: "samples_road", text: attachmentText.reminder(on ? prompts.SAMPLES_ROAD_ON : prompts.SAMPLES_ROAD_OFF), fields: wirecore.parse(json.stringify({ on })) }]
+}
+
 function getAttachmentParts(request: dialog.Request, seat: string, input: string | null): dialog.Part[] uses files, shell, clock, random, screen {
-  let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat)]
+  let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat)]
   if (seat == "") {
     for (const part of userContext.getUserContextAttachment(request.history, firstTurnUserContext(request, input), opening(request.history))) {
       if (part.kind == "text") {

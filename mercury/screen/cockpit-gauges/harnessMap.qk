@@ -5,15 +5,39 @@ function harnessMapEnabled(): bool {
   return !runtimePosture.isSessionMarkedNonInteractive() || (runtimePosture.canAnswerAsks() && runtimePosture.sessionKindOf() == "oculus")
 }
 
-function computeHarnessMapLines(): string[] uses shell {
-  return [prompts.harnessDiscoveryLine(flagRegistry.flagEnabled("MERCURY_HEALTH_CERT")), prompts.HARNESS_BANG_LINE]
+function computeHarnessMapLines(): string[] uses files, shell {
+  let lines = [prompts.harnessDiscoveryLine(flagRegistry.flagEnabled("MERCURY_HEALTH_CERT")), prompts.HARNESS_BANG_LINE]
+  if (flagRegistry.flagEnabled("MERCURY_DAP") && dapAdapters.reachableDapAdapterKeys(filesCwd.getOriginalCwd()).length == 0) {
+    lines.push(prompts.debugWithheldLine(dapAdapters.lldbDapInstallHint()))
+  }
+  if (flagRegistry.flagEnabled("MERCURY_GODOT")) {
+    lines.push(prompts.HARNESS_GODOT_LINE)
+  }
+  if (flagRegistry.flagEnabled("MERCURY_GODOT_TOOLS")) {
+    lines.push(prompts.HARNESS_VULCAN_LINE)
+  }
+  if (flagRegistry.flagEnabled("MERCURY_UNITY")) {
+    lines.push(prompts.HARNESS_UNITY_LINE)
+  }
+  if (flagRegistry.flagEnabled("MERCURY_ASEPRITE")) {
+    lines.push(prompts.HARNESS_ASEPRITE_LINE)
+  }
+  return lines
 }
 
-door function getHarnessMapSection(): string | null uses shell {
+door function getHarnessMapSection(): string | null uses shell, files {
   if (memoed) {
     return memo
   }
-  memo = harnessMapEnabled() ? [prompts.HARNESS_MAP_HEADING, ...computeHarnessMapLines()].join("\n") : null
+  if (harnessMapEnabled()) {
+    const lines = computeHarnessMapLines()
+    memo = [prompts.HARNESS_MAP_HEADING, ...lines].join("\n")
+    if (announcedLines == null) {
+      announcedLines = lines
+    }
+  } else {
+    memo = null
+  }
   memoed = true
   return memo
 }
@@ -28,7 +52,7 @@ door function firstAnnounced(live: string[]): string[] | null {
   return known
 }
 
-function getHarnessMapDelta(history: dialog.Turn[]): string[][] | null uses shell {
+function getHarnessMapDelta(history: dialog.Turn[]): string[][] | null uses shell, files {
   if (!harnessMapEnabled()) {
     return null
   }
