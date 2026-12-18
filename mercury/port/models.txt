@@ -776,3 +776,4 @@ src/models/hosting/boxEngine.ts -> mercury/models/hosting/boxEngine.qk (part: th
 src/models/hosting/compute/runtime.ts -> mercury/models/hosting/compute/computeRuntime.qk
 src/models/hosting/compute/transport.ts -> mercury/models/hosting/compute/computeTransport.qk (a run is begun, stepped and settled, so a follower reads its output as it comes; a stop is a function asked between reads in place of an AbortSignal; the command's input and output files are opened by the same sh that holds the child to Mercury's pipe, the output file made private and new; on Windows the input is written to the child and the output gathered into the file)
 src/models/hosting/compute/sync.ts -> mercury/models/hosting/compute/runnerSync.qk (syncCommit takes the lease's target and folder and its stop function in place of the lease and its signal)
+src/models/hosting/compute/workspace.ts -> mercury/models/hosting/compute/runnerWorkspace.qk
