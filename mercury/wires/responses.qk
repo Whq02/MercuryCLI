@@ -5,7 +5,7 @@ const USER = "{\"type\":\"message\",\"role\":\"user\",\"content\":["
 
 type Item = { kind: string, id: string, call: string, name: string, pieces: string[], seal: string, done: bool }
 
-type Stream = { items: Item[], identity: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
+type Stream = { items: Item[], identity: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, cited: string[], citedUrls: string[] }
 
 function encode(r: dialog.Request, variant: string, family: string): string | null {
   const first = family == "openai"
@@ -205,7 +205,8 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
     out.push(`${gap}${USER}${carrier.join(",")}]}`)
   }
   out.push("]")
-  if (router || proxy || grok || r.tools.length > 0) {
+  const webSearch = first ? r.nativeWebSearch : null
+  if (router || proxy || grok || r.tools.length > 0 || webSearch != null) {
     out.push(',"tools":[')
     if (search) {
       out.push('{"type":"openrouter:tool_search"}')
@@ -231,6 +232,10 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
         }
       }
       out.push("}")
+    }
+    if (webSearch != null) {
+      out.push(r.tools.length > 0 ? "," : "")
+      out.push(webSearchTool(webSearch))
     }
     out.push("]")
     if (first) {
@@ -294,12 +299,17 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
   }
   if (first) {
     out.push(',"store":false,"stream":true,"include":["reasoning.encrypted_content"]')
+    if (r.maxOutput > 0) {
+      out.push(',"max_output_tokens":' + String(r.maxOutput))
+    }
+    if (webSearch != null && webSearch.apiKey == true) {
+      out.push(`,"max_tool_calls":${webSearch.maxUses}`)
+    }
     const cacheKey = r.cacheKey ?? ""
     if (cacheKey != "") {
       put(out, ',"prompt_cache_key":', cacheKey)
     }
-  }
-  if (r.maxOutput > 0) {
+  } else if (r.maxOutput > 0) {
     out.push(',"max_output_tokens":' + String(r.maxOutput))
   }
   if (router) {
@@ -313,13 +323,34 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
   return out.join("")
 }
 
+function domains(values: string[] | null, most: int): string[] {
+  let kept: string[] = []
+  for (const value of values ?? []) {
+    const trimmed = value.trim()
+    if (trimmed != "" && kept.length < most) {
+      kept.push(trimmed)
+    }
+  }
+  return kept
+}
+
+function webSearchTool(search: dialog.NativeWebSearch): string {
+  const native = search.nativeKey == true
+  const allowed = domains(search.allowedDomains, native ? 100 : 20)
+  if (allowed.length > 0) {
+    return `{"type":"web_search","filters":{"allowed_domains":${json.stringify(allowed)}}}`
+  }
+  const blocked = native ? domains(search.blockedDomains, 100) : []
+  return blocked.length > 0 ? `{"type":"web_search","filters":{"blocked_domains":${json.stringify(blocked)}}}` : '{"type":"web_search"}'
+}
+
 function put(mut out: string[], before: string, value: string) {
   out.push(before)
   json.quote(value, out)
 }
 
 function start(): Stream {
-  return { items: [], identity: "", stop: "", done: false, usage: wirecore.unknown(), fault: null }
+  return { items: [], identity: "", stop: "", done: false, usage: wirecore.unknown(), fault: null, cited: [], citedUrls: [] }
 }
 
 function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Event[] {
@@ -353,6 +384,14 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
       return grow(state, data, "reasoning", "thinking", wirecore.number(data, "summary_index") > 0 ? "\n\n" : "")
     case "response.output_item.done":
       return conclude(state, data, proxy)
+    case "response.output_text.annotation.added":
+      const annotation = wirecore.at(data, "annotation")
+      const url = wirecore.text(annotation, "url")
+      if (wirecore.text(annotation, "type") == "url_citation" && url != "" && !state.citedUrls.includes(url)) {
+        state.citedUrls.push(url)
+        state.cited.push(`{"type":"web_search_result","title":${json.stringify(wirecore.text(annotation, "title"))},"url":${json.stringify(url)}}`)
+      }
+      return []
     case "response.completed":
       return ended(state, data, family, proxy, "completed")
     case "response.incomplete":
@@ -434,6 +473,12 @@ function conclude(mut state: Stream, data: json.Value, proxy: bool): dialog.Even
   state.items[index].done = true
   const streamed = state.items[index].pieces.join("")
   switch (state.items[index].kind) {
+    case "web_search_call":
+      const searched = wirecore.text(item, "id")
+      state.items[index].id = searched != "" ? searched : `ws_${state.items.filter(each => each.kind == "web_search_call").length}`
+      state.items[index].call = wirecore.text(wirecore.at(item, "action"), "query")
+      const query = state.items[index].call
+      return [wirecore.event("server_call_stop", index, state.items[index].id, "web_search", query == "" ? "{}" : `{"query":${json.stringify(query)}}`)]
     case "function_call":
       state.items[index].id = wirecore.text(item, "id")
       const sent = wirecore.text(item, "arguments")
@@ -567,6 +612,15 @@ function finish(state: Stream): dialog.Reply {
     } else if (item.kind == "reasoning" && sound && item.seal != "") {
       reply.parts.push(dialog.thinking(item.id, item.seal))
     }
+  }
+  const searches = state.items.filter(item => item.kind == "web_search_call" && item.done)
+  if (sound && searches.length > 0) {
+    for (const call of searches) {
+      const input = call.call == "" ? "{}" : `{"query":${json.stringify(call.call)}}`
+      reply.parts.push(dialog.server(call.id, "web_search", `{"type":"server_tool_use","id":${json.stringify(call.id)},"name":"web_search","input":${input}}`))
+    }
+    const last = searches[searches.length - 1].id
+    reply.parts.push(dialog.server(last, "web_search_tool_result", `{"type":"web_search_tool_result","tool_use_id":${json.stringify(last)},"content":[${state.cited.join(",")}]}`))
   }
   return reply
 }
