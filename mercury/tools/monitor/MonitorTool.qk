@@ -1,6 +1,25 @@
 const MONITOR_TOOL_NAME = "Monitor"
 
-const TOOL: tool.Tool = { name: MONITOR_TOOL_NAME, maxResultSizeChars: 10000, shellCommandOf: BashTool.commandOf, description: prompts.MONITOR_DESCRIPTION, schema: prompts.MONITOR_SCHEMA, call, deferred: true, searchHint: prompts.MONITOR_SEARCH_HINT }
+const TOOL: tool.Tool = { name: MONITOR_TOOL_NAME, maxResultSizeChars: 10000, shellCommandOf: BashTool.commandOf, checkPermissions, description: prompts.MONITOR_DESCRIPTION, schema: prompts.MONITOR_SCHEMA, call, deferred: true, searchHint: prompts.MONITOR_SEARCH_HINT }
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const command = wirecore.text(given, "command")
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("command", command)
+  const result = bashPermissions.shellCommandHasPermission(MONITOR_TOOL_NAME, { kind: "map", map: asked }, context, seat)
+  if (result.behavior != "allow") {
+    return result
+  }
+  const approved = result.updatedInput == null ? null : wirecore.at(result.updatedInput, "command")
+  let input: Map<string, json.Value> = new Map()
+  if (given != null && given.kind == "map") {
+    for (const key of given.map.keys()) {
+      input.set(key, given.map.get(key) ?? null)
+    }
+  }
+  input.set("command", approved != null && approved.kind == "string" ? approved.string : command)
+  return { ...result, updatedInput: { kind: "map", map: input } }
+}
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen fails tools.Refused {
   const output = monitorCall.monitorCall(given, use.id, use.seat, use.target.family, toolExecution.confined())

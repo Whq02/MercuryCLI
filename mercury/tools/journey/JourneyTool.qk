@@ -4,8 +4,67 @@ type Input = { op: Op, objective?: string, steps?: journeyContracts.JourneyStep[
 
 type Output = { op: Op, result: string, outcome: string, journeyState?: string }
 
-const TOOL: tool.Tool = { name: "Journey", maxResultSizeChars: 40000, description: prompts.JOURNEY_DESCRIPTION, schema: prompts.JOURNEY_SCHEMA, call: journeyCall.call, deferred: true, searchHint: "verify local applications with ordered checks and per-step evidence", enabled: journeysOn, isReadOnly: (given, _seat) => wirecore.text(given, "op") != "run" }
+const TOOL: tool.Tool = { name: "Journey", maxResultSizeChars: 40000, description: prompts.JOURNEY_DESCRIPTION, schema: prompts.JOURNEY_SCHEMA, call: journeyCall.call, checkPermissions, shellCommandOf: startedCommandsOf, deferred: true, searchHint: "verify local applications with ordered checks and per-step evidence", enabled: journeysOn, isReadOnly: (given, _seat) => wirecore.text(given, "op") != "run" }
 
 function journeysOn(): bool uses files, shell fails FileError | ShellError {
   return journeyContracts.journeysEnabled()
+}
+
+function startedCommandsOf(given: json.Value): string | null {
+  const steps = wirecore.at(given, "steps")
+  if (steps == null || steps.kind != "list") {
+    return null
+  }
+  let lines: string[] = []
+  for (const step of steps.list) {
+    const kind = wirecore.text(step, "kind")
+    if (kind != "command.run" && kind != "service.start") {
+      continue
+    }
+    const command = wirecore.at(step, "command")
+    const args = wirecore.at(step, "args")
+    let words: string[] = []
+    if (args != null && args.kind == "list") {
+      for (const arg of args.list) {
+        if (arg != null && arg.kind == "string") {
+          words.push(arg.string)
+        }
+      }
+    }
+    const text = bashAst.startedCommandText(command != null && command.kind == "string" ? command.string : null, words)
+    if (text != null) {
+      lines.push(text)
+    }
+  }
+  return lines.length == 0 ? null : lines.join("\n")
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const allow: permissions.PermissionResult = { behavior: "allow", message: "", updatedInput: given }
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    return allow
+  }
+  if (input.op != "run") {
+    return allow
+  }
+  const steps = input.steps ?? []
+  let kinds: string[] = []
+  for (const step of steps) {
+    if (!kinds.includes(step.kind)) {
+      kinds.push(step.kind)
+    }
+  }
+  const message = `Journey run: ${(input.objective ?? "").slice(0, 80)} (${steps.length} step(s): ${kinds.join(", ")} \u{2014} runs local services/commands, loopback only)`
+  const own: permissions.PermissionResult = { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
+  let started: bashPermissions.StartedCommand[] = []
+  for (const step of steps) {
+    if (step.kind != "command.run" && step.kind != "service.start") {
+      continue
+    }
+    const command = bashAst.startedCommandText(step.command ?? null, step.args ?? [])
+    if (command != null) {
+      started.push({ command, cwd: step.kind == "command.run" ? step.cwd ?? null : null })
+    }
+  }
+  return started.length == 0 ? own : bashPermissions.startedCommandVerdict(started, context, own, true, seat)
 }

@@ -2102,6 +2102,7 @@ function dapAdapterFileUnreadable(path: string): string { return `${path} could 
 function dapAdapterUnavailable(key: string, preflight: string, hint: string): string { return `adapter '${key}' is unavailable: ${preflight}${hint != "" ? ` — ${hint}` : ""}` }
 function dapAmbiguousTarget(count: int, listing: string): string { return `${count} child sessions are live and none is stopped — refusing to guess a target. tree: ${listing}. Wait for a stop (op:"status" shows the tree), or op:"disconnect" to end the session` }
 function dapApproveAttach(target: string, adapter: string): string { return `Debug attach: ${target} (adapter ${adapter})` }
+function dapAttachRefused(target: string): string { return `Debug attach to ${target} is refused: it is Mercury\u{2019}s own process or daemon.` }
 function dapApproveCustom(method: string, body: string): string { return `Debug custom request: ${method}${body != "" ? ` ${body}` : ""}` }
 function dapApproveLaunch(program: string, args: string, adapter: string): string { return `Debug launch: ${program}${args != "" ? ` ${args}` : ""} (adapter ${adapter})` }
 function dapApproveShell(op: string, command: string): string { return `Debug ${op} runs a shell command: ${command}` }

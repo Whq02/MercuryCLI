@@ -40,11 +40,44 @@ function strictest(toolName: string, named: string[], input: json.Value, permiss
   return verdicts.length == 0 ? null : verdicts[0]
 }
 
-function referenceReadDecision(toolName: string, raw: string, input: json.Value, permission: permissions.ToolPermissionContext, cwd: string): permissions.PermissionResult | null uses files, shell, random fails resourceContracts.NotYet {
+const GIT_PATH_FORMS = ["at", "tree", "file", "conflict"]
+
+function repositoryTop(cwd: string): string uses files, shell {
+  const top = (observe.tryGit(cwd, ["rev-parse", "--show-toplevel"]) ?? "").trim()
+  return top != "" ? top : cwd
+}
+
+function repositoryPaths(named: string, cwd: string): string[] uses files, shell {
+  const style = filesPath.style()
+  const fromTop = paths.join(style, repositoryTop(cwd), named)
+  const fromHere = paths.join(style, cwd, named)
+  return fromTop == fromHere ? [fromTop] : [fromTop, fromHere]
+}
+
+function gitReferencePaths(id: string, cwd: string): string[] uses files, shell {
+  const slash = id.indexOf("/")
+  const form = slash == -1 ? id : id.slice(0, slash)
+  const rest = slash == -1 ? "" : id.slice(slash + 1, id.length)
+  if (rest == "" || !GIT_PATH_FORMS.includes(form)) {
+    return []
+  }
+  let named = rest
+  if (form == "at" || form == "tree") {
+    const split = observe.splitRefPath(cwd, rest, form == "tree")
+    named = split == null ? "" : split.path
+  }
+  return named == "" ? [] : repositoryPaths(named, cwd)
+}
+
+function referenceReadDecision(toolName: string, raw: string, input: json.Value, permission: permissions.ToolPermissionContext, cwd: string): permissions.PermissionResult | null uses files, shell, random {
   return strictest(toolName, referenceReadPaths(raw, cwd), input, permission)
 }
 
-function referenceReadPaths(raw: string, cwd: string): string[] uses files, shell fails resourceContracts.NotYet {
+function repositoryReadDecision(toolName: string, named: string, input: json.Value, permission: permissions.ToolPermissionContext, cwd: string): permissions.PermissionResult | null uses files, shell, random {
+  return strictest(toolName, repositoryPaths(named, cwd), input, permission)
+}
+
+function referenceReadPaths(raw: string, cwd: string): string[] uses files, shell {
   let found: string[] = []
   for (const text of [raw, raw.trim()]) {
     const parsed = resourceContracts.parseMercuryRef(text)
@@ -66,7 +99,11 @@ function referenceReadPaths(raw: string, cwd: string): string[] uses files, shel
         }
       }
     } else if (parsed.kind == "git") {
-      fail resourceContracts.NotYet { asked: `the repository paths of ${raw}: waits for platform/git-graph/observe (splitRefPath)` }
+      for (const named of gitReferencePaths(parsed.id, cwd)) {
+        if (!found.includes(named)) {
+          found.push(named)
+        }
+      }
     }
   }
   return found

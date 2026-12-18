@@ -139,6 +139,10 @@ function runOp(input: ServiceTool.Input, sessionId: string, owner: string): Serv
       if (sent.error != "") {
         return out("input", sent.error, "", name)
       }
+      if (mode != "eof") {
+        const record = serviceManager.readRecord(project, name)
+        serviceInputHistory.noteServiceInput(serviceInputHistory.serviceInputKey(project, name), record == null ? ServiceTool.runOf(null, null) : ServiceTool.runOf(record.pid, record.startedAt), text, mode != "write")
+      }
       const where = sent.pty ? "terminal" : "stdin"
       const ack = mode == "eof" ? `sent end of input to '${name}' ${where}` : `${mode == "write" ? "wrote" : "submitted"} ${text.length} chars to '${name}' ${where}${mode == "submit" ? " with Enter" : ""}`
       const wait = waitCeiling.clampWait("timeoutMs", input.timeoutMs ?? ServiceTool.INPUT_WAIT_DEFAULT_MS, ServiceTool.INPUT_WAIT_MIN_MS, ServiceTool.INPUT_WAIT_MAX_MS, "ms")
@@ -176,6 +180,153 @@ function runOp(input: ServiceTool.Input, sessionId: string, owner: string): Serv
       return out("restart", `service '${name}' restarted (restart #${record.restartCount})\n${describeRecord(record)}`, record.state, name)
     }
   }
+}
+
+function argsOf(given: json.Value, key: string): string[] {
+  const v = wirecore.at(given, key)
+  let out: string[] = []
+  if (v != null && v.kind == "list") {
+    for (const item of v.list) {
+      if (item != null && item.kind == "string") {
+        out.push(item.string)
+      }
+    }
+  }
+  return out
+}
+
+function textOf(given: json.Value, key: string): string | null {
+  const v = wirecore.at(given, key)
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function shellTextOf(given: json.Value): string | null uses files, shell {
+  if (wirecore.text(given, "op") != "input") {
+    return bashAst.startedCommandText(textOf(given, "command"), argsOf(given, "args"))
+  }
+  const name = textOf(given, "name")
+  const text = textOf(given, "text")
+  if (name == null || text == null || wirecore.text(given, "mode") == "eof") {
+    return null
+  }
+  const project = filesCwd.getOriginalCwd()
+  const record = serviceManager.readRecord(project, name)
+  if (record == null) {
+    return null
+  }
+  return scripts.scriptSentToProgram([record.spec.command, ...record.spec.args], serviceInputHistory.serviceInputSoFar(serviceInputHistory.serviceInputKey(project, name), text, ServiceTool.runOf(record.pid, record.startedAt)))
+}
+
+function homeMoved(started: string, home: string): string {
+  let tilde = ""
+  for (let i = 0; i < started.length; i += 1) {
+    const c = started[i]
+    if (c == "~" && (i == 0 || " \t\n\r\f\u{b}'\"=:(".includes(started[i - 1])) && (i + 1 == started.length || "/ \t\n\r\f\u{b}'\"".includes(started[i + 1]))) {
+      tilde += home
+    } else {
+      tilde += c
+    }
+  }
+  let out = ""
+  let i = 0
+  while (i < tilde.length) {
+    if (tilde.startsWith("${HOME}", i)) {
+      out += home
+      i += 7
+    } else if (tilde.startsWith("$HOME", i) && (i + 5 == tilde.length || !wordChar(tilde.charCodeAt(i + 5)))) {
+      out += home
+      i += 5
+    } else {
+      out += tilde[i]
+      i += 1
+    }
+  }
+  return out
+}
+
+function wordChar(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+function startedUnderEnvironment(started: string, env: Map<string, string> | null): string[] {
+  if (env == null || env.size == 0) {
+    return []
+  }
+  let pairs: string[] = []
+  for (const name of env.keys()) {
+    pairs.push(`${name}=${bashAst.shellCommandText([env.get(name) ?? ""])}`)
+  }
+  let readings = [`${pairs.join(" ")} ${started}`]
+  const home = env.get("HOME") ?? ""
+  if (home != "") {
+    const moved = homeMoved(started, home)
+    if (moved != started) {
+      readings.push(moved)
+    }
+  }
+  return readings
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const allow: permissions.PermissionResult = { behavior: "allow", message: "", updatedInput: given }
+  const input = json.parse<ServiceTool.Input>(json.stringify(given)) catch {
+    return allow
+  }
+  const project = filesCwd.getOriginalCwd()
+  if (input.op == "start" || input.op == "restart") {
+    const command = input.command ?? ""
+    const own: permissions.PermissionResult = { behavior: "ask", message: `Service ${input.op}: ${input.name ?? "?"}${command != "" ? ` \u{2014} ${command} ${(input.args ?? []).join(" ")}` : ""}` }
+    let started: string | null = null
+    let folder: string | null = null
+    let env: Map<string, string> | null = null
+    if (input.op == "start") {
+      started = bashAst.startedCommandText(input.command ?? null, input.args ?? [])
+      folder = input.cwd ?? null
+      env = input.env ?? null
+    } else {
+      const name = input.name
+      const record = name == null ? null : serviceManager.readRecord(project, name)
+      if (record != null) {
+        started = bashAst.startedCommandText(record.spec.command, record.spec.args)
+        folder = record.spec.cwd
+        env = record.spec.env ?? null
+      }
+    }
+    if (started == null) {
+      return own
+    }
+    let commands: bashPermissions.StartedCommand[] = []
+    for (const reading of [started, ...startedUnderEnvironment(started, env)]) {
+      commands.push({ command: reading, cwd: folder })
+    }
+    return bashPermissions.startedCommandVerdict(commands, context, own, true, seat)
+  }
+  if (input.op == "input") {
+    const own: permissions.PermissionResult = { behavior: "ask", message: `Service input \u{2192} ${input.name ?? "?"}: ${input.mode == "eof" ? "(end of input)" : (input.text ?? "").slice(0, 80)}` }
+    const text = input.text
+    if (input.mode == "eof" || text == null || text.trim() == "") {
+      return own
+    }
+    const name = input.name
+    const record = name == null ? null : serviceManager.readRecord(project, name)
+    const folder = record == null ? null : record.spec.cwd
+    const isShell = record == null || denyRuleReach.startedProgramIsShell(record.spec.command, record.spec.args)
+    if (!isShell) {
+      const code = shellProtectedPaths.evalCodePermission(text, folder ?? filesCwd.getCwd(seat))
+      if (code != null) {
+        return code
+      }
+    }
+    const sent = name == null ? text : serviceInputHistory.serviceInputSoFar(serviceInputHistory.serviceInputKey(project, name), text, record == null ? ServiceTool.runOf(null, null) : ServiceTool.runOf(record.pid, record.startedAt))
+    let commands: bashPermissions.StartedCommand[] = []
+    for (const one of sent == text ? [text] : [text, sent]) {
+      for (const reading of [one, ...startedUnderEnvironment(one, record == null ? null : record.spec.env ?? null)]) {
+        commands.push({ command: reading, cwd: folder })
+      }
+    }
+    return bashPermissions.startedCommandVerdict(commands, context, own, isShell, seat)
+  }
+  return allow
 }
 
 function validateInput(given: json.Value, _use: tool.Use): string {

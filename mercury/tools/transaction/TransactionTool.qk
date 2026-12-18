@@ -1,7 +1,7 @@
 const TRANSACTION_TOOL_NAME = "Transaction"
 const AUTO_PREFIX = regex.compile("^\\[auto\\] ", "")
 
-const TOOL: tool.Tool = { name: TRANSACTION_TOOL_NAME, maxResultSizeChars: 40000, description: prompts.TRANSACTION_DESCRIPTION, schema: prompts.TRANSACTION_SCHEMA, call, enabled: mounted, deferred: true, searchHint: prompts.TRANSACTION_SEARCH_HINT, isReadOnly: (given, _seat) => wirecore.text(given, "op") == "status", isConcurrencySafe: (_given, _seat) => false }
+const TOOL: tool.Tool = { name: TRANSACTION_TOOL_NAME, maxResultSizeChars: 40000, description: prompts.TRANSACTION_DESCRIPTION, schema: prompts.TRANSACTION_SCHEMA, call, enabled: mounted, deferred: true, searchHint: prompts.TRANSACTION_SEARCH_HINT, isReadOnly: (given, _seat) => wirecore.text(given, "op") == "status", isConcurrencySafe: (_given, _seat) => false, checkPermissions }
 
 type Output = { op: string, result: string, outcome: dialog.ToolEffectOutcome }
 
@@ -115,6 +115,27 @@ function runFinish(verdict: ideTransaction.TxVerdict, unresolved: string[] | nul
 function verdictOf(given: json.Value): ideTransaction.TxVerdict | null {
   const verdict = wirecore.text(given, "verdict")
   return verdict == "completed" || verdict == "failed" || verdict == "abandoned" ? verdict : null
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const from = filesCwd.getCwd(seat)
+  const remote = filesystem.checkUncPathPermission(from, context, "read")
+  if (remote != null && remote.behavior != "allow") {
+    return remote
+  }
+  let record: ideTransaction.TxRecord | null = null
+  try {
+    const id = ideTransaction.openTransactionIdFor(from)
+    record = id != null ? ideTransaction.getTransaction(id, from) : txAutoCapture.txJournalFor(from) ?? ideTransaction.latestTransaction(from)
+  } catch (e: ideTransaction.TxFault) {
+  }
+  if (record != null) {
+    const root = filesystem.checkUncPathPermission(record.projectRoot, context, "read")
+    if (root != null && root.behavior != "allow") {
+      return root
+    }
+  }
+  return { behavior: "allow", message: "", updatedInput: given }
 }
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen fails tools.Refused {
