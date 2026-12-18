@@ -2,7 +2,7 @@ const FAMILIES: route.Family[] = [
   { name: "anthropic", choose: anthropicfamily.choose },
   { name: "openai", choose: openaifamily.choose },
   { name: "openai-compat", choose: openaicompatfamily.choose, alias: "compat", login: openaicompatfamily.login, account: openaicompatfamily.account, logins: openaicompatfamily.logins },
-  { name: "gemini", choose: geminifamily.choose, alias: "google" },
+  { name: "gemini", choose: geminifamily.choose, alias: "google", account: geminifamily.account },
   { name: "local", choose: localfamily.choose },
   { name: "qwen", choose: qwenfamily.choose, account: qwenfamily.account },
   { name: "devin", choose: devinfamily.choose },

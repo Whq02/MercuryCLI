@@ -24,3 +24,7 @@ function choose(model: string): route.Target | null {
   }
   return { family: "gemini", wire: "generatecontent", host: "generativelanguage.googleapis.com", port: 443, path: `/v1beta/models/${id}:streamGenerateContent?alt=sse`, model: id, auth: "x-goog-api-key", variant: "minimal+low+medium+high+xhigh" }
 }
+
+function account(_target: route.Target): string | null {
+  return "gemini"
+}

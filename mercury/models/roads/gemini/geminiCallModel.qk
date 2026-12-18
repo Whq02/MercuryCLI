@@ -1,4 +1,6 @@
 const GEMINI_REASONING_EFFORTS = ["low", "medium", "high"]
+const GEMINI_PLAN_CREDENTIAL_HINT = "no Google sign-in for Gemini \u{2014} /logins \u{2192} Sign in with Google."
+const HEX = "0123456789abcdef"
 const GEMINI_KEY_INTERACTIONS_MODELS = ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"]
 
 let routedModelsTold: string[] = []
@@ -44,11 +46,42 @@ function keyTarget(model: string, kind: string, baseUrl: string): route.Target u
   return { family: "gemini", wire: "generatecontent", host: "generativelanguage.googleapis.com", port: 443, path: `/v1beta/models/${percent.encode(model)}:streamGenerateContent?alt=sse`, model, auth, variant }
 }
 
-function admit(target: route.Target, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+function planTarget(model: string, effort: string, auth: geminiAccounts.GeminiRequestAuth): route.Target | null uses files, shell, secrets {
+  const plan = auth.plan
+  if (plan == null || plan.bases.length == 0) {
+    return null
+  }
+  const origin = route.address(geminiPlanAccess.ANTIGRAVITY_CODE_ASSIST_BASES[0])
+  if (origin == null) {
+    return null
+  }
+  const wire = geminiCatalogue.geminiPlanWireModel(routeLaw.qualifiedWireId(model), effort == "" ? null : effort)
+  const row = geminiCatalogue.geminiPlanEffortVocabularyFor(wire)
+  const vocabulary = row.length > 0 ? row : geminiCatalogue.geminiPlanEffortVocabularyFor(model)
+  return { family: "gemini", wire: "generatecontent", host: origin.host, port: origin.port, path: `${origin.path}/v1internal:streamGenerateContent?alt=sse`, model: wire, auth: "bearer", variant: vocabulary.length == 0 ? "plan+noeffort" : `plan+${vocabulary.join("+")}` }
+}
+
+function admitPlan(target: route.Target, request: dialog.Request, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+  const roster = geminiCatalogue.getCachedGeminiPlanCatalogue()
+  if (roster == null || roster.models.length == 0) {
+    geminiCatalogue.refreshGeminiPlanCatalogue(false, now)
+  }
+  const auth = geminiAccounts.resolveGeminiRequestAuth("plan", false)
+  const planned = auth == null ? null : planTarget(target.model, request.effort, auth)
+  if (planned == null) {
+    return { refusal: `${GEMINI_PLAN_CREDENTIAL_HINT} Model '${target.model}' cannot run.`, kind: "auth", target }
+  }
+  return { refusal: "", kind: "", target: planned }
+}
+
+function admit(target: route.Target, request: dialog.Request, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
   const source = geminiAccounts.activeGeminiSource()
   const kind = source?.kind
   if (kind == "ended-plan") {
     return { refusal: geminiAccounts.GEMINI_PLAN_ENDED_WORDS, kind: "auth", target }
+  }
+  if (kind == "plan") {
+    return admitPlan(target, request, now)
   }
   if (kind == null) {
     return { refusal: "", kind: "", target }
@@ -61,14 +94,84 @@ function admit(target: route.Target, now: int): compatChatCallModel.Admitted use
   return { refusal: "", kind: "", target: keyTarget(model, kind, geminiAccounts.geminiApiBase()), notes }
 }
 
-function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, secrets {
+function hexOf(bytes: int[]): string {
+  let out = ""
+  for (const b of bytes) {
+    out += HEX[b >> 4]
+    out += HEX[b & 15]
+  }
+  return out
+}
+
+function planUuid(hex: string): string {
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
+function planEnvelope(projectId: string, wireModel: string, conversation: string, step: int, now: int): json.Value {
+  const digest = hexOf(shash256.digest(conversation.bytes()))
+  const trajectoryId = planUuid(digest.slice(32))
+  const claude = geminiCodec.geminiPlanServesClaude(wireModel) ? "true" : "false"
+  let labels: Map<string, json.Value> = new Map()
+  labels.set("last_step_index", String(step - 1))
+  labels.set("trajectory_id", trajectoryId)
+  labels.set("used_claude", claude)
+  labels.set("used_claude_conservative", claude)
+  let envelope: Map<string, json.Value> = new Map()
+  envelope.set("projectId", projectId)
+  envelope.set("requestId", `agent/${planUuid(digest)}/${now}/${trajectoryId}/${step}`)
+  envelope.set("sessionId", `-${parseInt(digest.slice(0, 15), 16) ?? 0}`)
+  envelope.set("labels", labels)
+  return envelope
+}
+
+function planFixedTokens(request: dialog.Request): int {
+  let tools: string[] = []
+  for (const tool of request.tools) {
+    tools.push(`{"type":"function","function":{"name":${json.stringify(tool.name)},"description":${json.stringify(tool.description)},"parameters":${tool.schema == "" ? "{}" : tool.schema}}}`)
+  }
+  const system = dialog.instructions(request)
+  return requestGauge.requestGaugeFixed(`[[${system == "" ? "" : `{"role":"system","content":${json.stringify(system)}}`}],[${tools.join(",")}]]`).tokens
+}
+
+function preparedPlan(target: route.Target, request: dialog.Request, wireEffort: string): dialog.Request uses files, shell, network, clock, random, screen, secrets {
+  const auth = geminiAccounts.resolveGeminiRequestAuth("plan", false)
+  const plan = auth?.plan
+  const ceiling = geminiCatalogue.geminiPlanOutputTokenLimitFor(target.model)
+  const capped = ceiling == null ? request.maxOutput : min(request.maxOutput > 0 ? request.maxOutput : ceiling, ceiling)
+  let fitted = capped
+  if (capped > 0) {
+    const fit = outputFit.fitOutputTokensForRequest(capped, request.history, target.model, planFixedTokens(request), 0)
+    if (fit.clamped) {
+      debugLog.logForDebugging(outputFit.outputFitWords(fit, target.model), "debug")
+    }
+    fitted = fit.tokens
+  }
+  const owner = resolveOwner.processOwnerForLane(request.seat ?? null)
+  const first = toolEconomy.firstConversationRow(request.history)
+  const conversation = `${owner}|${first == "empty" ? "" : first}`
+  const step = request.history.filter(turn => turn.role == "assistant").length + 2
+  let extra: Map<string, json.Value> = new Map()
+  const generation = generationConfig(target.model, fitted, wireEffort)
+  if (generation != null) {
+    extra.set("generationConfig", wirecore.parse(generation))
+  }
+  extra.set("plan", planEnvelope(plan?.projectId ?? "", target.model, conversation, step, clock.now()))
+  let headers: Map<string, string> = new Map()
+  headers.set("user-agent", auth?.headers.get("user-agent") ?? "")
+  return { ...request, effort: wireEffort, maxOutput: fitted, extra: json.stringify(extra), extraHeaders: headers }
+}
+
+function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, network, clock, random, screen, secrets {
   const unspoken: string[] = []
-  const vocabulary = target.variant == "noeffort" ? unspoken : target.variant.split("+")
+  const vocabulary = target.variant == "noeffort" || target.variant == "plan+noeffort" ? unspoken : target.variant.split("+").filter(word => word != "plan")
   const thinkingEnabled = (request.thinking ?? "") != "" && thinking.sessionThinkingEnabled()
   const effortValue = request.effort == "" || request.effort == "none" ? null : request.effort
   let wireEffort: string | null = null
   if (vocabulary.length > 0) {
     wireEffort = !thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : effortValue == null ? null : vocabulary.includes(effortValue) ? effortValue : gptPins.nearestSupportedWireEffort(effortValue, vocabulary)
+  }
+  if (target.variant.startsWith("plan")) {
+    return preparedPlan(target, request, wireEffort ?? "")
   }
   const generation = generationConfig(target.model, request.maxOutput, wireEffort ?? "")
   return { ...request, effort: wireEffort ?? "", extra: generation == null ? "{}" : `{"generationConfig":${generation}}` }

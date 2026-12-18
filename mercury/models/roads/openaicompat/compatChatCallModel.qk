@@ -18,7 +18,7 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
     return devinCallModel.admit(target, now)
   }
   if (target.family == "gemini") {
-    return geminiCallModel.admit(target, now)
+    return geminiCallModel.admit(target, request, now)
   }
   const line = route.lane(target.family)
   const lane = road(target.family)
