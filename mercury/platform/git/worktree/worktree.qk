@@ -1,0 +1,1552 @@
+const LOCK_RETRY_DELAY_MS = 500
+const GIT_LOCK_REFUSAL = regex.compile("could not lock|cannot lock|unable to create '[^']*\\.lock'", "i")
+const FULL_SHA_PATTERN = regex.compile("^[0-9a-f]{40}$", "")
+const COMMIT_SPELLING_PATTERN = regex.compile("^[A-Za-z0-9._/~^-]+$", "")
+const DEPENDENCY_LINK_ROOT = "node_modules"
+const PACK_LINK_DIRECTORY = "vendor"
+const WORKTREE_PREPARE_TIMEOUT_MS = 600000
+const CARRY_LISTING_TIMEOUT_MS = 600000
+const CREWMATE_LANE_HEX_SLUG = regex.compile("^agent-a[0-9a-f]{7,32}$", "")
+const CREWMATE_LANE_SLUG = regex.compile("^agent-a[0-9a-z]{7}$", "")
+const LANE_MARKER_FILENAME = "WORKTREE_LANE"
+const EPHEMERAL_SLUG_PATTERNS = [
+  regex.compile("^agent-a[0-9a-f]{7,32}$", ""),
+  regex.compile("^parcel-[0-9a-f]{6,32}$", ""),
+  regex.compile("^wf_[0-9a-f]{8}-[0-9a-f]{3}-\\d+$", ""),
+  regex.compile("^wf-\\d+$", ""),
+  regex.compile("^bridge-[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*$", ""),
+  regex.compile("^job-[a-zA-Z0-9._-]{1,55}-[0-9a-f]{8}$", ""),
+]
+const EPHEMERAL_RETENTION_FLOOR_MS = 604800000
+const PR_URL = regex.compile("^https?://[^/]+/[^/]+/[^/]+/pull/(\\d+)/?(?:[?#].*)?$", "")
+const PR_SHORT = regex.compile("^#(\\d+)$", "")
+const THROWAWAY_ADJECTIVES = ["quick", "calm", "brisk", "quiet", "bright", "spare"]
+const THROWAWAY_NOUNS = ["lane", "bench", "desk", "nook", "yard", "shed"]
+
+failure WorktreeError { message: string }
+
+failure NotYet { asked: string }
+
+type CreateOrResumeResult = { worktreePath: string, worktreeBranch?: string, headCommit: string | null, existed: bool, baseBranch?: string }
+
+type CreateOrResumeOptions = { prNumber?: int, at?: string, baseFrom?: string }
+
+type SessionRules = { unknown: bool, context: permissions.ToolPermissionContext | null }
+
+type SetUp = { prepareFailure: string | null, links: string[] }
+
+type WorktreeCapability = { available: bool, detail: string, prerequisite?: string, repeatCount?: int }
+
+type CrewmateWorktree = { worktreePath: string, worktreeBranch?: string, headCommit?: string, baseBranch?: string, gitRoot?: string, prepareFailure?: string }
+
+type CrewmateWorktreeOptions = { at?: string, from?: string, foldersBehindLaunch?: bool, permission?: permissions.ToolPermissionContext }
+
+type SessionWorktreeOptions = { prNumber?: int, gitRoot?: string, permission?: permissions.ToolPermissionContext }
+
+type JanitorCandidate = { path: string, branch: string | null, registered: bool }
+
+type Janitor = { candidates: JanitorCandidate[], registryAvailable: bool }
+
+type TmuxRun = { status: int, stdout: string }
+
+type TmuxOutcome = { handled: bool, error?: string }
+
+type TmuxCreated = { created: bool, error?: string }
+
+let creating: string[] = []
+let refusalCountsByDirectory: Map<string, int> = new Map()
+
+door function claimRepository(key: string): bool {
+  if (creating.includes(key)) {
+    return false
+  }
+  creating.push(key)
+  return true
+}
+
+door function releaseRepository(key: string) {
+  creating = creating.filter(held => held != key)
+}
+
+door function countRefusal(cwd: string): int {
+  const count = (refusalCountsByDirectory.get(cwd) ?? 0) + 1
+  refusalCountsByDirectory.set(cwd, count)
+  return count
+}
+
+function style(): paths.Style uses files {
+  return gitRoot.style()
+}
+
+function join(base: string, tail: string): string uses files {
+  return paths.join(style(), base, tail)
+}
+
+function log(message: string, level: debugLog.DebugLogLevel) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(message, level)
+}
+
+function worktreesHome(root: string): string uses files {
+  return projectConfig.projectLocalPath(root, "worktrees")
+}
+
+function flattenSlug(slug: string): string {
+  return slug.split("/").join("+")
+}
+
+function worktreeBranchName(slug: string): string {
+  return `worktree-${flattenSlug(slug)}`
+}
+
+function worktreePathForSlug(root: string, slug: string): string uses files {
+  return join(worktreesHome(root), flattenSlug(slug))
+}
+
+function worktreeSettings(): json.Value uses files, shell {
+  return wirecore.at(wirecore.at(settings.getInitialSettings(), "workspace"), "worktree")
+}
+
+function worktreeStrings(key: string): string[] uses files, shell {
+  let out: string[] = []
+  for (const item of wirecore.list(worktreeSettings(), key)) {
+    if (item != null && item.kind == "string") {
+      out.push(item.string)
+    }
+  }
+  return out
+}
+
+function prepareSetting(): string uses files, shell {
+  return wirecore.text(worktreeSettings(), "prepare")
+}
+
+function present(path: string): bool uses files {
+  try {
+    files.lstat(path)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function isDirectoryAt(path: string): bool uses files {
+  try {
+    return files.stat(path).kind == "folder"
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function runWorktreeAdd(args: string[], repoRoot: string): worktreeGit.GitRun uses files, shell, clock, random, screen {
+  const first = worktreeGit.git(args, repoRoot)
+  if (first.code == 0 || regex.find(GIT_LOCK_REFUSAL, first.stderr, 0) == null) {
+    return first
+  }
+  log(`git worktree add waited on a lock and retries once: ${first.stderr.trim().split("\n")[0]}`, "debug")
+  clock.sleep(LOCK_RETRY_DELAY_MS)
+  return worktreeGit.git(args, repoRoot)
+}
+
+function createOrResumeWorktree(repoRoot: string, slug: string, options: CreateOrResumeOptions): CreateOrResumeResult uses files, shell, clock, random, screen fails WorktreeError {
+  const key = git.findCanonicalGitRoot(repoRoot) ?? repoRoot
+  while (!claimRepository(key)) {
+    clock.sleep(25)
+  }
+  try {
+    const made = createOrResumeWorktreeNow(repoRoot, slug, options)
+    releaseRepository(key)
+    return made
+  } catch (e: WorktreeError) {
+    releaseRepository(key)
+    fail e
+  }
+}
+
+function resolvedCommit(ref: string, cwd: string): string uses files, shell fails WorktreeError {
+  const verified = worktreeGit.git(["rev-parse", "--verify", `${ref}^{commit}`], cwd)
+  const sha = verified.stdout.trim()
+  if (verified.code != 0 || regex.find(FULL_SHA_PATTERN, sha, 0) == null) {
+    fail WorktreeError { message: `Could not resolve the worktree base ref ${ref}` }
+  }
+  return sha
+}
+
+function makeHome(home: string) uses files, shell fails WorktreeError {
+  const made = worktreeGit.runGitProgram(["mkdir", "-p", "--", home], ".", 30000)
+  if (made.code != 0) {
+    fail WorktreeError { message: made.stderr.trim() }
+  }
+}
+
+function createOrResumeWorktreeNow(repoRoot: string, slug: string, options: CreateOrResumeOptions): CreateOrResumeResult uses files, shell, clock, random, screen fails WorktreeError {
+  const worktreePath = worktreePathForSlug(repoRoot, slug)
+  const home = worktreesHome(repoRoot)
+  const baseCwd = options.baseFrom ?? repoRoot
+  const at = options.at
+  if (at != null) {
+    if (regex.find(COMMIT_SPELLING_PATTERN, at, 0) == null) {
+      fail WorktreeError { message: `The worktree commit ${wirecore.quote(at)} is not a commit spelling` }
+    }
+    const verified = worktreeGit.git(["rev-parse", "--verify", `${at}^{commit}`], baseCwd)
+    const resolvedSha = verified.stdout.trim()
+    if (verified.code != 0 || regex.find(FULL_SHA_PATTERN, resolvedSha, 0) == null) {
+      fail WorktreeError { message: `The worktree commit ${at} does not resolve to a commit in this repository` }
+    }
+    const existingHead = gitFilesystem.readWorktreeHeadSha(worktreePath)
+    if (existingHead != null) {
+      if (existingHead == resolvedSha) {
+        return { worktreePath, headCommit: existingHead, existed: true }
+      }
+      fail WorktreeError { message: `The worktree ${worktreePath} already exists at ${existingHead.slice(0, 12)}, not at ${resolvedSha.slice(0, 12)}` }
+    }
+    makeHome(home)
+    const add = runWorktreeAdd(["worktree", "add", "--detach", worktreePath, resolvedSha], repoRoot)
+    if (add.code != 0) {
+      fail WorktreeError { message: `git worktree add failed: ${add.stderr.trim()}` }
+    }
+    try {
+      baseline.writeWorktreeBaseline(worktreePath, resolvedSha)
+    } catch (e: baseline.AdminUnreadable) {
+      fail WorktreeError { message: `EACCES: permission denied, open '${e.path}'` }
+    }
+    return { worktreePath, headCommit: resolvedSha, existed: false }
+  }
+  const worktreeBranch = worktreeBranchName(slug)
+  const existingHead = gitFilesystem.readWorktreeHeadSha(worktreePath)
+  if (existingHead != null) {
+    let base: string | null = null
+    let target: string | null = null
+    try {
+      base = baseline.readWorktreeBaseline(worktreePath)
+    } catch (e: baseline.AdminUnreadable) {
+    }
+    try {
+      target = baseline.readWorktreeTarget(worktreePath)
+    } catch (e: baseline.AdminUnreadable) {
+    }
+    if (target != null) {
+      return { worktreePath, worktreeBranch, headCommit: base ?? existingHead, existed: true, baseBranch: target }
+    }
+    return { worktreePath, worktreeBranch, headCommit: base ?? existingHead, existed: true }
+  }
+  makeHome(home)
+  let baseCommit = ""
+  let baseBranch: string | null = null
+  const prNumber = options.prNumber
+  if (prNumber != null) {
+    const fetched = worktreeGit.runGit(["fetch", "origin", `pull/${prNumber}/head`], repoRoot, true, null)
+    if (fetched.code != 0) {
+      const said = fetched.stderr.trim()
+      fail WorktreeError { message: `Could not fetch PR #${prNumber}: ${said != "" ? said : "the PR may not exist, or this repository may have no origin remote"}` }
+    }
+    baseCommit = resolvedCommit("FETCH_HEAD", repoRoot)
+  } else {
+    baseCommit = resolvedCommit("HEAD", baseCwd)
+    const baseGitDir = gitFilesystem.resolveGitDir(baseCwd)
+    const head = baseGitDir != null ? gitFilesystem.readGitHead(baseGitDir) : null
+    baseBranch = head != null && head.type == "branch" ? head.name : "HEAD"
+  }
+  const sparsePaths = worktreeStrings("sparsePaths")
+  const useSparse = sparsePaths.length > 0
+  const addArgs = ["worktree", "add", ...(useSparse ? ["--no-checkout"] : []), "--no-track", "-b", worktreeBranch, worktreePath, baseCommit]
+  const add = runWorktreeAdd(addArgs, repoRoot)
+  if (add.code != 0) {
+    fail WorktreeError { message: `git worktree add failed: ${add.stderr.trim()}` }
+  }
+  if (useSparse) {
+    const sparse = worktreeGit.git(["sparse-checkout", "set", "--cone", ...sparsePaths], worktreePath)
+    if (sparse.code != 0) {
+      removeWorktreeTree(worktreePath, repoRoot)
+      fail WorktreeError { message: `git sparse-checkout failed: ${sparse.stderr.trim()}` }
+    }
+    const checkout = worktreeGit.git(["checkout", "HEAD"], worktreePath)
+    if (checkout.code != 0) {
+      removeWorktreeTree(worktreePath, repoRoot)
+      fail WorktreeError { message: `git checkout failed in the sparse worktree: ${checkout.stderr.trim()}` }
+    }
+  }
+  try {
+    baseline.writeWorktreeBaseline(worktreePath, baseCommit)
+    if (baseBranch != null && baseBranch != "HEAD") {
+      baseline.writeWorktreeTarget(worktreePath, baseBranch)
+    }
+  } catch (e: baseline.AdminUnreadable) {
+    fail WorktreeError { message: `EACCES: permission denied, open '${e.path}'` }
+  }
+  if (baseBranch != null) {
+    return { worktreePath, worktreeBranch, headCommit: baseCommit, existed: false, baseBranch }
+  }
+  return { worktreePath, worktreeBranch, headCommit: baseCommit, existed: false }
+}
+
+function globIndex(rule: string): int {
+  for (let i = 0; i < rule.length; i += 1) {
+    const c = rule[i]
+    if (c == "*" || c == "?" || c == "[" || c == "{") {
+      return i
+    }
+  }
+  return -1
+}
+
+function trimSlashes(text: string): string {
+  let end = text.length
+  while (end > 0 && text[end - 1] == "/") {
+    end -= 1
+  }
+  return text.slice(0, end)
+}
+
+function isDirJustifiedByPatterns(dirNoSlash: string, patterns: string[], matcher: ignore.Rules): bool {
+  if (ignore.ignored([matcher], dirNoSlash, false)) {
+    return true
+  }
+  const dirSlash = `${dirNoSlash}/`
+  for (const rawRule of patterns) {
+    if (rawRule.startsWith("!")) {
+      continue
+    }
+    const rule = rawRule.startsWith("/") ? rawRule.slice(1) : rawRule
+    const at = globIndex(rule)
+    if (at < 0) {
+      const clean = trimSlashes(rule)
+      if (clean == dirNoSlash || clean.startsWith(dirSlash) || dirNoSlash.startsWith(`${clean}/`)) {
+        return true
+      }
+      continue
+    }
+    const literalPrefix = rule.slice(0, at)
+    if (literalPrefix.length > 0 && (literalPrefix.startsWith(dirSlash) || dirSlash.startsWith(literalPrefix))) {
+      return true
+    }
+  }
+  return false
+}
+
+function makeParents(path: string) uses files, shell {
+  worktreeGit.runGitProgram(["mkdir", "-p", "--", paths.dirname(style(), path)], ".", 30000)
+}
+
+function copyWorktreeIncludeFiles(repoRoot: string, worktreePath: string, preserveExisting: bool): string[] uses files, shell, clock, random, screen {
+  let content = ""
+  try {
+    content = files.read(join(repoRoot, ".worktreeinclude"))
+  } catch (e: NotFound) {
+    return []
+  } catch (e: Denied) {
+    log(`.worktreeinclude could not be read (Error: EACCES: permission denied, open '${join(repoRoot, ".worktreeinclude")}'), so the files it lists were not copied into ${worktreePath}`, "warn")
+    return []
+  }
+  const patterns = content.split("\n").map(line => line.trim()).filter(line => line.length > 0 && !line.startsWith("#"))
+  if (patterns.length == 0) {
+    return []
+  }
+  const listed = worktreeGit.git(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"], repoRoot)
+  if (listed.code != 0 || listed.stdout == "") {
+    return []
+  }
+  const matcher = ignore.parse(content, "")
+  let selected: string[] = []
+  let dirsToExpand: string[] = []
+  for (const entry of listed.stdout.split("\0")) {
+    if (entry == "") {
+      continue
+    }
+    if (entry.endsWith("/")) {
+      const dirNoSlash = entry.slice(0, entry.length - 1)
+      if (dirNoSlash != "" && isDirJustifiedByPatterns(dirNoSlash, patterns, matcher)) {
+        dirsToExpand.push(entry)
+      }
+    } else if (ignore.ignored([matcher], entry, false)) {
+      selected.push(entry)
+    }
+  }
+  for (const dirEntry of dirsToExpand) {
+    const expanded = worktreeGit.git(["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", dirEntry], repoRoot)
+    if (expanded.code != 0 || expanded.stdout == "") {
+      continue
+    }
+    for (const file of expanded.stdout.split("\0")) {
+      if (file != "" && !file.endsWith("/") && ignore.ignored([matcher], file, false)) {
+        selected.push(file)
+      }
+    }
+  }
+  let copied: string[] = []
+  for (const relative of selected) {
+    const dest = join(worktreePath, relative)
+    makeParents(dest)
+    if (present(dest)) {
+      if (preserveExisting) {
+        continue
+      }
+      try {
+        files.remove(dest)
+      } catch (e: NotFound | Denied) {
+      }
+    }
+    try {
+      files.copy(join(repoRoot, relative), dest)
+      copied.push(relative)
+    } catch (e: NotFound | Denied) {
+      log(`worktreeinclude copy failed for ${relative}: ${e}`, "warn")
+    }
+  }
+  if (copied.length > 0) {
+    log(`worktreeinclude copied ${copied.length} files: ${copied.join(", ")}`, "debug")
+  }
+  return copied
+}
+
+function ignoredIn(root: string, relPath: string): bool uses files, shell {
+  return worktreeGit.git(["check-ignore", "-q", "--", relPath], root).code == 0
+}
+
+function dependencyLinkCandidates(sourceRoot: string): string[] uses files, shell {
+  let names: string[] = []
+  if (isDirectoryAt(join(sourceRoot, DEPENDENCY_LINK_ROOT))) {
+    names.push(DEPENDENCY_LINK_ROOT)
+  }
+  let packs: string[] = []
+  try {
+    packs = files.list(join(sourceRoot, PACK_LINK_DIRECTORY)).map(entry => entry.name)
+  } catch (e: NotFound | Denied) {
+  }
+  for (const pack of packs.sort()) {
+    if (isDirectoryAt(join(sourceRoot, `${PACK_LINK_DIRECTORY}/${pack}`))) {
+      names.push(`${PACK_LINK_DIRECTORY}/${pack}`)
+    }
+  }
+  return names.filter(name => ignoredIn(sourceRoot, name))
+}
+
+function checkoutRelativeName(relPath: string): string {
+  return relPath.split("\\").join("/").split("/").filter(segment => segment != "" && segment != ".").join("/")
+}
+
+function containsPathTraversal(path: string): bool {
+  return path.split("\\").join("/").split("/").includes("..")
+}
+
+function allHeld(root: string): worktreeClone.HeldBack {
+  return path => root == root && path == path
+}
+
+function readRulesHeld(permission: SessionRules, sourceRoot: string, always: bool): worktreeClone.HeldUnder | null fails NotYet {
+  fail NotYet { asked: `the Read rules over ${sourceRoot} (${permission.context == null ? "settings" : "session"}${always ? ", always" : ""}): permissions/rules/filesystem readDenialFilter, ruleMatcherFor and protectedPaths mercurySecretReadIgnores` }
+}
+
+function heldBackUnder(permission: SessionRules, sourceRoot: string, always: bool): worktreeClone.HeldUnder | null uses files, shell, clock, random, screen {
+  if (permission.unknown) {
+    return allHeld
+  }
+  try {
+    return readRulesHeld(permission, sourceRoot, always)
+  } catch (e: NotYet) {
+    log(`worktree clone: the Read rules could not be read (NotYet: ${e.asked}); the folders are linked as before`, "warn")
+    return allHeld
+  }
+}
+
+function instructionFileTest(): worktreeClone.HeldBack fails NotYet {
+  fail NotYet { asked: "the instruction-file conventions (sessions/instructions/instructionFiles conventionsForProfile and isInstructionFilePath)" }
+}
+
+function sameDevice(path: string, device: int, inode: int): bool uses files {
+  try {
+    const after = files.lstat(path)
+    return after.kind == "folder" && after.device == device && after.inode == inode
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function cloneCheckoutDirectories(sourceRoot: string, worktreePath: string, relPaths: string[], held: worktreeClone.HeldUnder | null): string[] | null uses files, shell, clock, random, screen {
+  if (relPaths.length == 0) {
+    return []
+  }
+  let stillHere: (() => bool uses files) | null = null
+  if (worktreeClone.canCloneHere()) {
+    const before = files.lstat(worktreePath) catch {
+      return null
+    }
+    if (before.kind != "folder") {
+      return null
+    }
+    stillHere = () => sameDevice(worktreePath, before.device, before.inode)
+  }
+  const outcomes = worktreeClone.cloneIntoWorktree(relPaths.map(rel => worktreeClone.ClonePair { source: join(sourceRoot, rel), target: join(worktreePath, rel) }), sourceRoot, worktreePath, held, stillHere)
+  if (stillHere != null && !stillHere()) {
+    return null
+  }
+  let cloned: string[] = []
+  for (let index = 0; index < relPaths.length; index += 1) {
+    if (outcomes[index] == "cloned") {
+      cloned.push(relPaths[index])
+    }
+  }
+  return cloned
+}
+
+function ignoredEntriesOf(sourceRoot: string, worktreePath: string): string[] uses files, shell {
+  const listing = worktreeGit.runGitProgram([gitExe.gitExe(), "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"], sourceRoot, CARRY_LISTING_TIMEOUT_MS)
+  const rules = worktreeGit.runGitProgram([gitExe.gitExe(), "ls-files", "--modified", "--others", "--exclude-standard", "-z", "--", ":(glob)**/.gitignore"], sourceRoot, CARRY_LISTING_TIMEOUT_MS)
+  if (listing.code != 0) {
+    return []
+  }
+  const entries = listing.stdout.split("\0").filter(entry => entry != "")
+  if (rules.code == 0 && rules.stdout == "" && !entries.some(entry => paths.basename(style(), entry) == ".gitignore")) {
+    let kept: string[] = []
+    for (let at = 0; at < entries.length; at += 1) {
+      if (!(entries[at].endsWith("/") && at + 1 < entries.length && entries[at + 1].startsWith(entries[at]))) {
+        kept.push(entries[at])
+      }
+    }
+    return kept
+  }
+  const checked = worktreeGit.runProgram([gitExe.gitExe(), "check-ignore", "--stdin", "-z"], worktreePath, subprocessEnv.subprocessEnv(false), CARRY_LISTING_TIMEOUT_MS, entries.join("\0"))
+  return checked.code == 0 ? checked.stdout.split("\0").filter(entry => entry != "") : []
+}
+
+function holdsUserHome(sourceRoot: string): bool uses files, shell {
+  try {
+    const checkout = files.realpath(sourceRoot)
+    const home = files.realpath(filesPath.homedir())
+    const sep = style() == "windows" ? "\\" : "/"
+    return home == checkout || home.startsWith(checkout.endsWith(sep) ? checkout : checkout + sep)
+  } catch (e: NotFound | Denied) {
+    return true
+  }
+}
+
+function carryIgnoredEntries(sourceRoot: string, worktreePath: string, placed: string[], permission: SessionRules): bool uses files, shell, clock, random, screen {
+  if (worktreeClone.cloneRefusedBetween(sourceRoot, worktreePath) || holdsUserHome(sourceRoot)) {
+    return false
+  }
+  const here = worktreeGit.git(["rev-parse", "HEAD"], worktreePath)
+  const there = worktreeGit.git(["rev-parse", "HEAD"], sourceRoot)
+  if (here.code != 0 || there.code != 0 || here.stdout.trim() == "" || here.stdout.trim() != there.stdout.trim()) {
+    return false
+  }
+  const entries = ignoredEntriesOf(sourceRoot, worktreePath).filter(entry => {
+    const name = entry.endsWith("/") ? entry.slice(0, entry.length - 1) : entry
+    if (projectConfig.PROJECT_CONFIG_DIR_NAMES.some(folder => name == folder || name.startsWith(`${folder}/`))) {
+      return false
+    }
+    return !placed.some(kept => name == kept || name.startsWith(`${kept}/`) || kept.startsWith(`${name}/`))
+  })
+  const refusedUnder = heldBackUnder(permission, sourceRoot, true) ?? allHeld
+  let instructions: worktreeClone.HeldBack = allHeld("")
+  try {
+    instructions = instructionFileTest()
+  } catch (e: NotYet) {
+    log(`worktree carry: nothing ignored is carried into ${worktreePath} (NotYet: ${e.asked})`, "warn")
+    return false
+  }
+  const staysBehind = (root: string): worktreeClone.HeldBack => {
+    const refused = refusedUnder(root)
+    return path => refused(path) || instructions(path)
+  }
+  worktreeClone.recordWorktreeClones(worktreePath, worktreeClone.carryEntries(entries, sourceRoot, worktreePath, staysBehind))
+  return true
+}
+
+function copyTreeHolding(source: string, target: string, isHeld: ((path: string) => bool uses files) | null): bool uses files, shell {
+  if (isHeld != null && isHeld(source)) {
+    return true
+  }
+  const facts = files.stat(source) catch {
+    return false
+  }
+  if (facts.kind != "folder") {
+    if (present(target)) {
+      return false
+    }
+    files.copy(source, target) catch {
+      return false
+    }
+    return true
+  }
+  files.mkdir(target) catch {
+    return false
+  }
+  const entries = files.list(source) catch {
+    return false
+  }
+  for (const entry of entries) {
+    if (!copyTreeHolding(join(source, entry.name), join(target, entry.name), isHeld)) {
+      return false
+    }
+  }
+  return true
+}
+
+function copyDirectoryWithHoldback(sourceRoot: string, source: string, target: string, relPath: string, heldUnder: () => worktreeClone.HeldUnder | null uses files, shell, clock, random, screen fails shell.NotStarted): bool uses files, shell, clock, random, screen {
+  const heldFactory = heldUnder()
+  let isHeld: ((path: string) => bool uses files) | null = null
+  if (heldFactory != null) {
+    const sourceRootReal = files.realpath(sourceRoot) catch {
+      log(`worktree copy skipped (the Read rules could not be read, and this account may not link it): ${relPath}`, "warn")
+      return false
+    }
+    const heldAtSpelling = heldFactory(git.resolved(sourceRoot, "."))
+    const heldAtReal = heldFactory(sourceRootReal)
+    if (heldAtSpelling(source) && heldAtReal(source) && heldAtSpelling(sourceRootReal + "/\0")) {
+      log(`worktree copy skipped (the Read rules could not be read, and this account may not link it): ${relPath}`, "warn")
+      return false
+    }
+    isHeld = (entryPath: string): bool => {
+      if (heldAtSpelling(entryPath) || heldAtReal(entryPath)) {
+        return true
+      }
+      const resolvedPath = files.realpath(entryPath) catch {
+        return true
+      }
+      return heldAtSpelling(resolvedPath) || heldAtReal(resolvedPath)
+    }
+    if (isHeld(source)) {
+      log(`worktree copy skipped (it stays behind, and this account may not link it): ${relPath}`, "warn")
+      return false
+    }
+  }
+  if (copyTreeHolding(source, target, isHeld)) {
+    return true
+  }
+  worktreeGit.runGitProgram(["rm", "-rf", "--", target], ".", 600000)
+  log(`worktree symlink failed for ${relPath}: EEXIST`, "warn")
+  return false
+}
+
+function linkedByJunction(source: string, target: string): bool uses files, shell, clock, random, screen {
+  const made = worktreeGit.runGitProgram(["cmd", "/c", "mklink", "/J", target, source], ".", 30000)
+  if (made.code == 0) {
+    return true
+  }
+  log(`worktree junction refused for ${target} (${made.stderr.trim()}); the folder is copied`, "warn")
+  return false
+}
+
+function linkCheckoutDirectories(sourceRoot: string, worktreePath: string, relPaths: string[], heldUnder: () => worktreeClone.HeldUnder | null uses files, shell, clock, random, screen fails shell.NotStarted): string[] uses files, shell, clock, random, screen {
+  let placed: string[] = []
+  let junctions: string[] = []
+  for (const relPath of relPaths) {
+    if (containsPathTraversal(relPath)) {
+      log(`worktree symlink entry skipped (path traversal): ${relPath}`, "warn")
+      continue
+    }
+    const segments = relPath.split("\\").join("/").split("/").filter(segment => segment != "" && segment != ".")
+    if (segments.length == 0) {
+      continue
+    }
+    const source = join(sourceRoot, segments.join("/"))
+    const target = join(worktreePath, segments.join("/"))
+    try {
+      files.stat(source)
+    } catch (e: NotFound) {
+      continue
+    } catch (e: Denied) {
+      log(`worktree symlink failed for ${relPath}: EACCES`, "warn")
+      continue
+    }
+    if (present(target)) {
+      continue
+    }
+    makeParents(target)
+    if (worktreeClone.makeLink(source, target)) {
+      placed.push(relPath)
+      continue
+    }
+    if (present(target) || !present(source)) {
+      continue
+    }
+    if (files.system() == "windows" && linkedByJunction(source, target)) {
+      placed.push(relPath)
+      junctions.push(segments.join("/"))
+      continue
+    }
+    if (copyDirectoryWithHoldback(sourceRoot, source, target, relPath, heldUnder)) {
+      placed.push(relPath)
+    }
+  }
+  worktreeClone.recordWorktreeJunctions(worktreePath, junctions)
+  return placed
+}
+
+function hideLinksFromGit(repoRoot: string, worktreePath: string, sourceRoot: string, linked: string[]) uses files, shell, clock, random, screen {
+  if (linked.length == 0) {
+    return
+  }
+  let toHide: string[] = []
+  for (const raw of linked) {
+    const rel = checkoutRelativeName(raw)
+    if (rel != "" && ignoredIn(sourceRoot, rel) && !ignoredIn(worktreePath, rel)) {
+      toHide.push(`/${rel}`)
+    }
+  }
+  if (toHide.length == 0) {
+    return
+  }
+  const gitDir = gitFilesystem.resolveGitDir(repoRoot)
+  if (gitDir == null) {
+    return
+  }
+  const excludePath = join(gitFilesystem.getCommonDir(gitDir) ?? gitDir, "info/exclude")
+  let existing = ""
+  try {
+    existing = files.read(excludePath)
+  } catch (e: NotFound) {
+  } catch (e: Denied) {
+    log(`worktree exclude read failed: Error: EACCES: permission denied, open '${excludePath}'`, "warn")
+    return
+  }
+  let existingLines = existing.split("\n").map(line => line.endsWith("\r") ? line.slice(0, line.length - 1) : line)
+  let additions: string[] = []
+  for (const line of toHide) {
+    if (!existingLines.includes(line)) {
+      existingLines.push(line)
+      additions.push(line)
+    }
+  }
+  if (additions.length == 0) {
+    return
+  }
+  const separator = existing.length > 0 && !existing.endsWith("\n") ? "\n" : ""
+  makeParents(excludePath)
+  try {
+    files.write(excludePath, `${existing}${separator}${additions.join("\n")}\n`)
+  } catch (e: NotFound | Denied) {
+    log(`worktree exclude write failed: Error: EACCES: permission denied, open '${excludePath}'`, "warn")
+  }
+}
+
+function propagateLocalSettings(repoRoot: string, worktreePath: string, preserveExisting: bool) uses files, shell fails WorktreeError {
+  const relativeSettingsPath = settings.getRelativeSettingsFilePathForSource("localSettings")
+  const source = join(repoRoot, relativeSettingsPath)
+  const target = join(worktreePath, relativeSettingsPath)
+  makeParents(target)
+  if (!present(source)) {
+    return
+  }
+  if (present(target)) {
+    if (preserveExisting) {
+      return
+    }
+    files.remove(target) catch {
+      fail WorktreeError { message: `The worktree local settings could not be copied: Error: EACCES: permission denied, unlink '${target}'` }
+    }
+  }
+  try {
+    files.copy(source, target)
+  } catch (e: NotFound) {
+  } catch (e: Denied) {
+    fail WorktreeError { message: `The worktree local settings could not be copied: Error: EACCES: permission denied, copyfile '${source}' -> '${target}'` }
+  }
+}
+
+function placeCheckoutFolders(repoRoot: string, worktreePath: string, dependencyLinksFrom: string | null, preserveExisting: bool, permission: SessionRules, carry: bool): string[] | null uses files, shell, clock, random, screen {
+  const symlinkDirectories = worktreeStrings("symlinkDirectories")
+  const sourceRoot = dependencyLinksFrom != null ? (gitRoot.findGitRoot(dependencyLinksFrom) ?? repoRoot) : repoRoot
+  const dependencyLinks = dependencyLinksFrom != null ? dependencyLinkCandidates(sourceRoot) : []
+  const keptAsLinks = symlinkDirectories.map(checkoutRelativeName)
+  const toClone = dependencyLinks.filter(name => !keptAsLinks.includes(name))
+  const carries = carry && dependencyLinksFrom != null && worktreeClone.canCloneHere() && worktreeStrings("sparsePaths").length == 0
+  let held: worktreeClone.HeldUnder | null = null
+  let heldRead = false
+  const heldUnder = (): worktreeClone.HeldUnder | null => {
+    if (!heldRead) {
+      held = heldBackUnder(permission, sourceRoot, false)
+      heldRead = true
+    }
+    return held
+  }
+  const cloned = cloneCheckoutDirectories(sourceRoot, worktreePath, toClone, worktreeClone.canCloneHere() && toClone.length > 0 ? heldUnder() : null)
+  if (cloned == null) {
+    return null
+  }
+  worktreeClone.recordWorktreeClones(worktreePath, cloned)
+  let toLink: string[] = []
+  for (const name of [...dependencyLinks, ...symlinkDirectories]) {
+    if (!toLink.includes(name) && !cloned.includes(name)) {
+      toLink.push(name)
+    }
+  }
+  const linked = linkCheckoutDirectories(sourceRoot, worktreePath, toLink, heldUnder)
+  if (dependencyLinksFrom != null) {
+    hideLinksFromGit(repoRoot, worktreePath, sourceRoot, [...cloned, ...linked])
+  }
+  let carriedFrom: string[] = []
+  for (const name of [...dependencyLinks, ...keptAsLinks]) {
+    if (!carriedFrom.includes(name)) {
+      carriedFrom.push(name)
+    }
+  }
+  const carried = carries && carryIgnoredEntries(sourceRoot, worktreePath, carriedFrom, permission)
+  copyWorktreeIncludeFiles(repoRoot, worktreePath, preserveExisting || carried)
+  return linked.map(checkoutRelativeName)
+}
+
+function prepareWorktreeFiles(repoRoot: string, worktreePath: string, dependencyLinksFrom: string | null, preserveExisting: bool, permission: SessionRules, carry: bool): bool uses files, shell, clock, random, screen fails WorktreeError {
+  propagateLocalSettings(repoRoot, worktreePath, preserveExisting)
+  return placeCheckoutFolders(repoRoot, worktreePath, dependencyLinksFrom, preserveExisting, permission, carry) != null
+}
+
+function setWorktreeHooksPath(repoRoot: string, worktreePath: string) uses files, shell, clock, random, screen {
+  let hooksPath: string | null = null
+  for (const candidate of [join(repoRoot, ".husky"), join(repoRoot, ".git/hooks")]) {
+    if (hooksPath == null && isDirectoryAt(candidate)) {
+      hooksPath = candidate
+    }
+  }
+  if (hooksPath == null) {
+    return
+  }
+  const gitDir = gitFilesystem.resolveGitDir(repoRoot)
+  const commonDir = gitDir != null ? (gitFilesystem.getCommonDir(gitDir) ?? gitDir) : null
+  const existing = commonDir != null ? gitConfigParser.parseGitConfigValue(commonDir, "core", null, "hooksPath") : null
+  if (existing == hooksPath) {
+    return
+  }
+  const set = worktreeGit.git(["config", "core.hooksPath", hooksPath], worktreePath)
+  if (set.code == 0) {
+    log(`worktree hooksPath set to ${hooksPath}`, "debug")
+  } else {
+    log(`worktree hooksPath set failed: ${set.stderr.trim()}`, "warn")
+  }
+}
+
+function runPostCreationSetup(repoRoot: string, worktreePath: string, dependencyLinksFrom: string | null, permission: SessionRules, carry: bool, waitsForTrust: bool): SetUp uses files, shell, clock, random, screen fails WorktreeError {
+  propagateLocalSettings(repoRoot, worktreePath, false)
+  const links = placeCheckoutFolders(repoRoot, worktreePath, dependencyLinksFrom, false, permission, carry)
+  if (links == null) {
+    return { prepareFailure: null, links: [] }
+  }
+  setWorktreeHooksPath(repoRoot, worktreePath)
+  return { prepareFailure: runWorktreePrepareCommand(worktreePath, waitsForTrust), links }
+}
+
+function launchWaitsForFolders(repoRoot: string): bool uses files, shell {
+  return prepareSetting().trim() != "" || present(join(repoRoot, ".worktreeinclude"))
+}
+
+function runWorktreePrepareCommand(worktreePath: string, waitsForTrust: bool): string | null uses files, shell, clock, random, screen {
+  const command = prepareSetting()
+  if (command.trim() == "") {
+    return null
+  }
+  if (waitsForTrust && !processState.getIsNonInteractiveSession() && !trust.checkHasTrustDialogAccepted()) {
+    processState.holdStepForTrust(() => {
+      const failure = runWorktreePrepareCommand(worktreePath, false)
+      if (failure != null) {
+        log(failure, "warn")
+      }
+      baseline.writeWorktreeSpawnTree(worktreePath, spawnedBy(true, []), false)
+    })
+    return null
+  }
+  const started = commandRunner.startCommandHook({ command, shell: "bash", name: "workspace.worktree.prepare", event: "workspace.worktree.prepare", index: 0, payloadJson: "", timeoutMs: WORKTREE_PREPARE_TIMEOUT_MS, source: { kind: "settings", layer: "", name: "", id: "", root: "" }, cwd: worktreePath }, processState.getSessionId(), clock.now())
+  const end = commandRunner.finishCommandHook(started, clock.now())
+  if (end.kind == "ended") {
+    const detail = end.ending.detail
+    const how = end.ending.class == "timed_out" ? `timed out after ${detail ?? ""} and was killed` : end.ending.class == "spawn" ? `could not run${detail != null && detail != "" ? `: ${detail}` : ""}` : end.ending.class.split("_").join(" ")
+    return `workspace.worktree.prepare ${how}`
+  }
+  if (end.code == 0) {
+    return null
+  }
+  const said = end.stderr.trim()
+  return `workspace.worktree.prepare failed with exit ${end.code}${said != "" ? `: ${said}` : ""}`
+}
+
+function spawnedBy(setupRan: bool, links: string[]): baseline.SpawnedBy uses files, shell {
+  const command = prepareSetting()
+  return { prepared: setupRan && command.trim() != "", placed: [settings.getRelativeSettingsFilePathForSource("localSettings"), ...links] }
+}
+
+function persistWorktreeSession(session: session.WorktreeSession | null) uses files, shell, clock {
+  configProjectConfig.saveCurrentProjectConfig(config => {
+    let next: Map<string, json.Value> = new Map()
+    for (const key of config.keys()) {
+      if (key != "activeWorktreeSession") {
+        next.set(key, config.get(key) ?? null)
+      }
+    }
+    if (session == null) {
+      return next
+    }
+    let held: Map<string, json.Value> = new Map()
+    held.set("originalCwd", session.originalCwd)
+    held.set("worktreePath", session.worktreePath)
+    held.set("worktreeName", session.worktreeName)
+    const originalBranch = session.originalBranch
+    if (originalBranch != null) {
+      held.set("originalBranch", originalBranch)
+    }
+    held.set("sessionId", session.sessionId)
+    const prepareFailure = session.prepareFailure
+    if (prepareFailure != null) {
+      held.set("prepareFailure", prepareFailure)
+    }
+    let out: Map<string, json.Value> = new Map()
+    for (const key of config.keys()) {
+      out.set(key, key == "activeWorktreeSession" ? held : config.get(key) ?? null)
+    }
+    if (!out.has("activeWorktreeSession")) {
+      out.set("activeWorktreeSession", held)
+    }
+    return out
+  })
+}
+
+function rulesOf(permission: permissions.ToolPermissionContext | null): SessionRules {
+  return { unknown: false, context: permission }
+}
+
+function createWorktreeForSession(sessionId: string, slug: string, tmuxSessionName: string | null, options: SessionWorktreeOptions): session.WorktreeSession uses files, shell, clock, random, screen fails WorktreeError {
+  try {
+    worktreeSlug.validateWorktreeSlug(slug)
+  } catch (e: worktreeSlug.InvalidSlug) {
+    fail WorktreeError { message: e.message }
+  }
+  const originalCwd = filesCwd.getCwd("")
+  const root = options.gitRoot ?? git.findCanonicalGitRoot(originalCwd)
+  if (root == null || root == "") {
+    fail WorktreeError { message: "Cannot create a worktree: this is not a git repository." }
+  }
+  const baseFrom = gitRoot.findGitRoot(originalCwd) ?? root
+  const gitDir = gitFilesystem.resolveGitDir(baseFrom)
+  const head = gitDir != null ? gitFilesystem.readGitHead(gitDir) : null
+  const originalBranch = head != null && head.type == "branch" ? head.name : null
+  const startedAt = clock.now()
+  const prNumber = options.prNumber
+  const created = createOrResumeWorktree(root, slug, prNumber != null ? { prNumber, baseFrom } : { baseFrom })
+  const creationDurationMs = clock.now() - startedAt
+  log(created.existed ? `resumed worktree ${created.worktreePath}` : `created worktree ${created.worktreePath} from ${created.baseBranch ?? "HEAD"}`, "debug")
+  let prepareFailure: string | null = null
+  if (!created.existed) {
+    const setUp = runPostCreationSetup(root, created.worktreePath, originalCwd, rulesOf(options.permission ?? null), prNumber == null, true)
+    prepareFailure = setUp.prepareFailure
+    baseline.writeWorktreeSpawnTree(created.worktreePath, spawnedBy(true, setUp.links), false)
+  }
+  const usedSparsePaths = !created.existed && worktreeStrings("sparsePaths").length > 0
+  let made: session.WorktreeSession = { originalCwd, worktreePath: created.worktreePath, worktreeName: slug, sessionId }
+  const worktreeBranch = created.worktreeBranch
+  if (worktreeBranch != null) {
+    made.worktreeBranch = worktreeBranch
+  }
+  if (originalBranch != null) {
+    made.originalBranch = originalBranch
+  }
+  const headCommit = created.headCommit
+  if (headCommit != null) {
+    made.originalHeadCommit = headCommit
+  }
+  if (tmuxSessionName != null) {
+    made.tmuxSessionName = tmuxSessionName
+  }
+  if (!created.existed) {
+    made.creationDurationMs = creationDurationMs
+  }
+  if (usedSparsePaths) {
+    made.usedSparsePaths = true
+  }
+  if (prepareFailure != null) {
+    made.prepareFailure = prepareFailure
+  }
+  session.restoreWorktreeSession(made)
+  persistWorktreeSession(made)
+  return made
+}
+
+function keepWorktree() uses files, shell, clock, random, screen fails WorktreeError {
+  const kept = session.getCurrentWorktreeSession()
+  if (kept == null) {
+    return
+  }
+  try {
+    files.chdir(kept.originalCwd)
+  } catch (e: NotFound | Denied) {
+    log(`keepWorktree failed: Error: ENOENT: no such file or directory, chdir '${kept.originalCwd}'`, "warn")
+    fail WorktreeError { message: `ENOENT: no such file or directory, chdir '${kept.originalCwd}'` }
+  }
+  session.restoreWorktreeSession(null)
+  persistWorktreeSession(null)
+  const branch = kept.worktreeBranch
+  const branchNote = branch != null ? ` (branch ${branch})` : ""
+  log(`worktree preserved at ${kept.worktreePath}${branchNote}; cd there to continue working in it`, "debug")
+}
+
+function removeWorktreeTree(worktreePath: string, cwd: string): worktreeGit.GitRun uses files, shell, clock, random, screen {
+  try {
+    worktreeClone.releaseWorktreeLinks(worktreePath)
+  } catch (e: worktreeClone.LinksKept) {
+    return { code: 1, stdout: "", stderr: e.message }
+  }
+  const aside = worktreeClone.worktreeHoldsClones(worktreePath) ? worktreeClone.setWorktreeAside(worktreePath) : null
+  if (aside != null) {
+    const dropped = worktreeGit.git(["worktree", "remove", "--force", worktreePath], cwd)
+    if (dropped.code == 0) {
+      worktreeClone.discardSetAside(aside)
+      return dropped
+    }
+    worktreeClone.returnWorktreeFromAside(aside, worktreePath)
+  }
+  const removed = worktreeGit.git(["worktree", "remove", "--force", worktreePath], cwd)
+  if (removed.code != 0 || files.system() != "windows") {
+    return removed
+  }
+  const left = removeWhatGitLeft(worktreePath)
+  return left == null ? removed : { code: 1, stdout: removed.stdout, stderr: left }
+}
+
+function removeWhatGitLeft(worktreePath: string): string | null uses files, shell {
+  try {
+    files.lstat(worktreePath)
+  } catch (e: NotFound) {
+    return null
+  } catch (e: Denied) {
+    return `git removed the worktree, and ${worktreePath} could not be checked for what it left: EACCES: permission denied, lstat '${worktreePath}'`
+  }
+  try {
+    worktreeClone.removeWorktreeFolder(worktreePath)
+    return null
+  } catch (e: worktreeClone.LinksKept) {
+    return `git removed the worktree, and what it left at ${worktreePath} could not be removed: ${e.message}`
+  }
+}
+
+function cleanupWorktree() uses files, shell, clock, random, screen fails WorktreeError {
+  const current = session.getCurrentWorktreeSession()
+  if (current == null) {
+    return
+  }
+  try {
+    files.chdir(current.originalCwd)
+  } catch (e: NotFound | Denied) {
+    log(`cleanupWorktree chdir failed: Error: ENOENT: no such file or directory, chdir '${current.originalCwd}'`, "warn")
+    fail WorktreeError { message: `ENOENT: no such file or directory, chdir '${current.originalCwd}'` }
+  }
+  const repoCwd = git.findCanonicalGitRoot(current.originalCwd) ?? current.originalCwd
+  const removed = removeWorktreeTree(current.worktreePath, repoCwd)
+  if (removed.code != 0) {
+    const said = removed.stderr.trim() != "" ? removed.stderr.trim() : removed.stdout.trim() != "" ? removed.stdout.trim() : `git worktree remove exited ${removed.code}`
+    log(`cleanupWorktree failed: Error: ${said}`, "warn")
+    fail WorktreeError { message: said }
+  }
+  session.restoreWorktreeSession(null)
+  persistWorktreeSession(null)
+  const branch = current.worktreeBranch
+  if (branch != null) {
+    const deleted = worktreeGit.git(["branch", "-D", branch], repoCwd)
+    if (deleted.code != 0) {
+      log(`worktree branch delete failed: ${deleted.stderr.trim()}`, "warn")
+    }
+  }
+}
+
+function preflightWorktreeCapability(cwd: string): WorktreeCapability uses files {
+  const root = git.findCanonicalGitRoot(cwd)
+  if (root != null && root != "") {
+    return { available: true, detail: `git repository at ${root}`, repeatCount: 0 }
+  }
+  const repeatCount = countRefusal(cwd)
+  let detail = `Worktree isolation is unavailable in ${cwd}: not a git repository. For read-only work, retry the same call WITHOUT the isolation parameter. For write work, start Mercury inside the repository. This refusal is deterministic for this directory \u{2014} an identical relaunch will refuse again.`
+  if (repeatCount >= 2) {
+    detail += ` (repeat refusal #${repeatCount}; the parameters have not changed)`
+  }
+  return { available: false, detail, prerequisite: "git-repository", repeatCount }
+}
+
+function createCrewmateWorktree(slug: string, options: CrewmateWorktreeOptions): CrewmateWorktree uses files, shell, clock, random, screen fails WorktreeError {
+  try {
+    worktreeSlug.validateWorktreeSlug(slug)
+  } catch (e: worktreeSlug.InvalidSlug) {
+    fail WorktreeError { message: e.message }
+  }
+  const sourceDir = options.from ?? filesCwd.getCwd("")
+  const root = git.findCanonicalGitRoot(sourceDir)
+  if (root == null || root == "") {
+    fail WorktreeError { message: "Worktree isolation is unavailable here: this is not a git repository. Retry the same Crewmate call WITHOUT the isolation parameter; the crewmate will run in the current directory." }
+  }
+  const baseFrom = gitRoot.findGitRoot(sourceDir) ?? root
+  const at = options.at
+  const created = createOrResumeWorktree(root, slug, at != null ? { at, baseFrom } : { baseFrom })
+  let made: CrewmateWorktree = { worktreePath: created.worktreePath, gitRoot: root }
+  const worktreeBranch = created.worktreeBranch
+  if (worktreeBranch != null) {
+    made.worktreeBranch = worktreeBranch
+  }
+  const headCommit = created.headCommit
+  if (headCommit != null) {
+    made.headCommit = headCommit
+  }
+  const baseBranch = created.baseBranch
+  if (baseBranch != null) {
+    made.baseBranch = baseBranch
+  }
+  if (created.existed) {
+    const now = clock.now() * 1000000
+    try {
+      files.setTimes(created.worktreePath, now, now)
+    } catch (e: NotFound | Denied) {
+    }
+    log(`resumed agent worktree ${created.worktreePath}`, "debug")
+    return made
+  }
+  markCrewmateLane(created.worktreePath, slug)
+  const behindLaunch = options.foldersBehindLaunch == true && !launchWaitsForFolders(root)
+  const rules = rulesOf(options.permission ?? null)
+  let setUp: SetUp = { prepareFailure: null, links: [] }
+  if (behindLaunch) {
+    propagateLocalSettings(root, created.worktreePath, false)
+  } else {
+    setUp = runPostCreationSetup(root, created.worktreePath, baseFrom, rules, at == null, false)
+  }
+  baseline.writeWorktreeSpawnTree(created.worktreePath, spawnedBy(!behindLaunch, setUp.links), false)
+  const lock = worktreeGit.git(["worktree", "lock", created.worktreePath, "--reason", `agent ${slug} (pid ${shell.self()})`], root)
+  if (lock.code != 0) {
+    log(`worktree lock failed for ${created.worktreePath}: ${lock.stderr.trim()}`, "warn")
+  }
+  if (behindLaunch) {
+    const links = placeCheckoutFolders(root, created.worktreePath, baseFrom, false, rules, at == null)
+    if (links != null) {
+      setWorktreeHooksPath(root, created.worktreePath)
+      baseline.writeWorktreeSpawnTree(created.worktreePath, { prepared: false, placed: links }, true)
+    }
+  }
+  const prepareFailure = setUp.prepareFailure
+  if (prepareFailure != null) {
+    made.prepareFailure = prepareFailure
+  }
+  return made
+}
+
+function unlockCrewmateWorktree(worktreePath: string, root: string) uses files, shell {
+  worktreeGit.git(["worktree", "unlock", worktreePath], root)
+}
+
+function removeCrewmateWorktree(worktreePath: string, worktreeBranch: string | null, repoRoot: string | null): bool uses files, shell, clock, random, screen {
+  const root = repoRoot ?? git.findCanonicalGitRoot(worktreePath)
+  if (root == null || root == "") {
+    log(`removeAgentWorktree: no git root for ${worktreePath}`, "warn")
+    return false
+  }
+  unlockCrewmateWorktree(worktreePath, root)
+  const removed = removeWorktreeTree(worktreePath, root)
+  if (removed.code != 0) {
+    log(`agent worktree remove failed: ${removed.stderr.trim()}`, "warn")
+    return false
+  }
+  if (worktreeBranch != null) {
+    const deleted = worktreeGit.git(["branch", "-D", worktreeBranch], root)
+    if (deleted.code != 0) {
+      log(`agent worktree branch delete failed: ${deleted.stderr.trim()}`, "warn")
+    }
+  }
+  return true
+}
+
+function worktreeRemovalSafe(worktreePath: string, ownBranch: string | null): delta.WorktreeRemovalVerdict uses files, shell {
+  return delta.worktreeRemovalSafe(worktreePath, ownBranch)
+}
+
+function matches(pattern: regex.Regex, text: string): bool {
+  return regex.find(pattern, text, 0) != null
+}
+
+function markCrewmateLane(worktreePath: string, slug: string) uses files, shell, clock, random, screen {
+  if (!matches(CREWMATE_LANE_HEX_SLUG, slug) && !matches(CREWMATE_LANE_SLUG, slug)) {
+    return
+  }
+  const adminDir = baseline.resolveWorktreeAdminDir(worktreePath)
+  if (adminDir == null) {
+    return
+  }
+  try {
+    files.write(join(adminDir, LANE_MARKER_FILENAME), `agent ${slug}\n`)
+  } catch (e: NotFound | Denied) {
+    log(`worktree lane marker not written for ${worktreePath}: Error: EACCES: permission denied, open '${join(adminDir, LANE_MARKER_FILENAME)}'`, "debug")
+  }
+}
+
+function isCrewmateLane(slug: string, worktreePath: string): bool uses files {
+  if (matches(CREWMATE_LANE_HEX_SLUG, slug)) {
+    return true
+  }
+  if (!matches(CREWMATE_LANE_SLUG, slug)) {
+    return false
+  }
+  const adminDir = baseline.resolveWorktreeAdminDir(worktreePath)
+  return adminDir != null && present(join(adminDir, LANE_MARKER_FILENAME))
+}
+
+function isEphemeralSlug(slug: string): bool {
+  return EPHEMERAL_SLUG_PATTERNS.some(pattern => regex.find(pattern, slug, 0) != null)
+}
+
+function isDisownedWorktree(worktreePath: string): bool uses files, shell, clock, random, screen {
+  let adminDir: string | null = null
+  try {
+    adminDir = baseline.adminDirOrFail(worktreePath)
+  } catch (e: baseline.AdminUnreadable) {
+    log(`worktree janitor could not read .git in ${worktreePath}: Error: EACCES: permission denied, open '${e.path}'`, "warn")
+    return false
+  }
+  if (adminDir == null) {
+    try {
+      if (files.lstat(join(worktreePath, ".git")).kind == "folder") {
+        return false
+      }
+    } catch (e: NotFound) {
+    } catch (e: Denied) {
+      log(`worktree janitor could not stat .git in ${worktreePath}: Error: EACCES: permission denied, lstat '${join(worktreePath, ".git")}'`, "warn")
+      return false
+    }
+    return true
+  }
+  try {
+    const returnLeg = files.read(join(adminDir, "gitdir")).trim()
+    return files.realpath(returnLeg) != files.realpath(join(worktreePath, ".git"))
+  } catch (e: NotFound) {
+    return true
+  } catch (e: Denied) {
+    log(`worktree janitor could not verify ownership of ${worktreePath}: Error: EACCES: permission denied`, "warn")
+    return false
+  }
+}
+
+function canonicalOr(path: string): string uses files {
+  const found = files.realpath(path) catch {
+    return path
+  }
+  return found
+}
+
+function collectJanitorCandidates(root: string, home: string): Janitor uses files, shell {
+  let candidates: JanitorCandidate[] = []
+  let registeredPaths: string[] = []
+  const listResult = worktreeGit.git(["worktree", "list", "--porcelain"], root)
+  const registryAvailable = listResult.code == 0
+  const canonicalGitRoot = canonicalOr(git.resolved(root, "."))
+  if (registryAvailable) {
+    for (const block of listResult.stdout.split("\n\n")) {
+      let wtPath = ""
+      let wtBranch: string | null = null
+      for (const raw of block.split("\n")) {
+        const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+        if (line.startsWith("worktree ")) {
+          wtPath = line.slice(9).trim()
+        } else if (line.startsWith("branch refs/heads/")) {
+          wtBranch = line.slice(18).trim()
+        }
+      }
+      if (wtPath == "") {
+        continue
+      }
+      const resolvedWt = git.resolved(wtPath, ".")
+      const canonicalWt = canonicalOr(resolvedWt)
+      registeredPaths.push(resolvedWt, canonicalWt)
+      if (canonicalWt == canonicalGitRoot || paths.basename(style(), paths.dirname(style(), resolvedWt)) != "worktrees") {
+        continue
+      }
+      candidates.push({ path: resolvedWt, branch: wtBranch, registered: true })
+    }
+  }
+  let homeEntries: string[] = []
+  try {
+    homeEntries = files.list(home).map(entry => entry.name)
+  } catch (e: NotFound | Denied) {
+  }
+  for (const entry of homeEntries) {
+    const entryPath = join(home, entry)
+    const canonicalEntry = canonicalOr(entryPath)
+    let found = -1
+    for (let i = 0; i < candidates.length; i += 1) {
+      if (candidates[i].path == entryPath) {
+        found = i
+      }
+    }
+    if (found >= 0) {
+      candidates[found] = { path: entryPath, branch: candidates[found].branch, registered: candidates[found].registered }
+    } else {
+      candidates.push({ path: entryPath, branch: null, registered: registeredPaths.includes(entryPath) || registeredPaths.includes(canonicalEntry) })
+    }
+  }
+  return { candidates, registryAvailable }
+}
+
+function sweepAdoptingSiblings(home: string, effectiveCutoffMs: int): int uses files, shell, clock, random, screen {
+  const parent = paths.dirname(style(), home)
+  const prefix = `${paths.basename(style(), home)}.adopting-`
+  const entries = files.list(parent) catch {
+    return 0
+  }
+  let swept = 0
+  for (const entry of entries) {
+    if (!entry.name.startsWith(prefix)) {
+      continue
+    }
+    const siblingPath = join(parent, entry.name)
+    try {
+      if (files.lstat(siblingPath).modified / 1000000 >= effectiveCutoffMs) {
+        continue
+      }
+      worktreeClone.removeWorktreeFolder(siblingPath)
+      swept += 1
+    } catch (e: NotFound | Denied | worktreeClone.LinksKept) {
+      log(`worktree janitor keeps ${siblingPath}: ${e}`, "warn")
+    }
+  }
+  return swept
+}
+
+function cleanupStaleCrewmateWorktrees(cutoffMs: int): int uses files, shell, clock, random, screen {
+  const root = git.findCanonicalGitRoot(filesCwd.getCwd(""))
+  if (root == null || root == "") {
+    return 0
+  }
+  const effectiveCutoffMs = max(cutoffMs, clock.now() - EPHEMERAL_RETENTION_FLOOR_MS)
+  const home = worktreesHome(root)
+  const janitor = collectJanitorCandidates(root, home)
+  const active = session.getCurrentWorktreeSession()
+  const activePath = active != null ? git.resolved(active.worktreePath, ".") : null
+  let removed = 0
+  for (const candidate of janitor.candidates) {
+    const slug = paths.basename(style(), candidate.path)
+    if (activePath != null && git.resolved(candidate.path, ".") == activePath) {
+      continue
+    }
+    const agentLane = isCrewmateLane(slug, candidate.path)
+    if (!agentLane && !isEphemeralSlug(slug)) {
+      continue
+    }
+    const facts = files.stat(candidate.path) catch {
+      continue
+    }
+    if (facts.modified / 1000000 >= effectiveCutoffMs) {
+      continue
+    }
+    if (agentLane) {
+      if (janitor.registryAvailable && !candidate.registered && isDisownedWorktree(candidate.path)) {
+        continue
+      }
+      const verdict = delta.worktreeRemovalSafe(candidate.path, candidate.branch)
+      if (!verdict.safe) {
+        log(`worktree janitor keeps ${candidate.path}: ${verdict.detail}`, "debug")
+        continue
+      }
+      if (removeCrewmateWorktree(candidate.path, candidate.branch, root)) {
+        removed += 1
+      }
+      continue
+    }
+    if (janitor.registryAvailable && !candidate.registered && isDisownedWorktree(candidate.path)) {
+      try {
+        worktreeClone.removeWorktreeFolder(candidate.path)
+        removed += 1
+      } catch (e: worktreeClone.LinksKept) {
+        log(`worktree janitor keeps ${candidate.path}: ${e.message}`, "warn")
+      }
+      continue
+    }
+    if (delta.deltaBlocksSettlement(delta.readWorktreeDelta(candidate.path))) {
+      continue
+    }
+    const unpushed = worktreeGit.git(["rev-list", "--count", "HEAD", "--not", "--remotes"], candidate.path)
+    if (unpushed.code != 0) {
+      continue
+    }
+    const unpushedCount = int(unpushed.stdout.trim())
+    if (unpushedCount == null || unpushedCount > 0) {
+      continue
+    }
+    if (removeCrewmateWorktree(candidate.path, candidate.branch, root)) {
+      removed += 1
+    }
+  }
+  removed += worktreeClone.sweepSetAside(home)
+  removed += sweepAdoptingSiblings(home, effectiveCutoffMs)
+  if (removed > 0) {
+    worktreeGit.git(["worktree", "prune"], root)
+    log(`worktree janitor removed ${removed} stale lanes`, "debug")
+  }
+  return removed
+}
+
+function parsePRReference(input: string): int | null {
+  const url = regex.find(PR_URL, input, 0)
+  if (url != null) {
+    return int(input.slice(url.groups[2], url.groups[3]))
+  }
+  const short = regex.find(PR_SHORT, input, 0)
+  if (short != null) {
+    return int(input.slice(short.groups[2], short.groups[3]))
+  }
+  return null
+}
+
+function isTmuxAvailable(): bool uses files, shell {
+  return worktreeGit.runGitProgram(["tmux", "-V"], ".", worktreeGit.RUN_TIMEOUT_MS).code == 0
+}
+
+function generateThrowawaySlug(): string uses random {
+  const bytes = random.bytes(16)
+  const adjective = THROWAWAY_ADJECTIVES[bytes[0] % THROWAWAY_ADJECTIVES.length]
+  const noun = THROWAWAY_NOUNS[bytes[1] % THROWAWAY_NOUNS.length]
+  const value = ((bytes[2] << 16) | (bytes[3] << 8) | bytes[4]) % 1679616
+  let suffix = worktreeClone.base36(value)
+  while (suffix.length < 4) {
+    suffix = "0" + suffix
+  }
+  return `${adjective}-${noun}-${suffix}`
+}
+
+function runTmuxSync(args: string[], cwd: string, inherit: bool): TmuxRun uses files, shell {
+  const line = `${cwd != "" ? `cd ${shellQuote.quoteOne(cwd)} && ` : ""}${shellQuote.quote(["tmux", ...args])}${inherit ? " < /dev/tty > /dev/tty 2>&1" : " < /dev/null 2>/dev/null"}`
+  try {
+    if (inherit) {
+      const out = shell.run({ command: line, env: hostEnv.hostEnv() })
+      return { status: out.code, stdout: "" }
+    }
+    const out = shell.run({ command: line, timeout: 15000, env: hostEnv.hostEnv() })
+    return { status: out.code, stdout: out.stdout }
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+    return { status: 1, stdout: "" }
+  }
+}
+
+function getTmuxInstallInstructions(): string uses files {
+  switch (files.system()) {
+    case "macos":
+      return "Install tmux with: brew install tmux"
+    case "linux":
+      return "Install tmux with: sudo apt install tmux (or: sudo dnf install tmux)"
+    case "windows":
+      return "tmux is not natively available on Windows; consider WSL or Cygwin"
+  }
+  return "Install tmux through your system package manager"
+}
+
+function createTmuxSessionForWorktree(sessionName: string, worktreePath: string): TmuxCreated uses files, shell {
+  const result = worktreeGit.runGitProgram(["tmux", "new-session", "-d", "-s", sessionName, "-c", worktreePath], ".", worktreeGit.RUN_TIMEOUT_MS)
+  if (result.code == 0) {
+    return { created: true }
+  }
+  return { created: false, error: result.stderr.trim() }
+}
+
+function generateTmuxSessionName(repoPath: string, branch: string): string uses files {
+  return `${paths.basename(style(), repoPath)}_${branch}`.split("/").join("_").split(".").join("_")
+}
+
+function filterRelaunchArgs(args: string[]): string[] {
+  let kept: string[] = []
+  let i = 0
+  while (i < args.length) {
+    const arg = args[i]
+    if (arg == "--multiplex" || arg.startsWith("--multiplex=") || arg.startsWith("--worktree=")) {
+      i += 1
+      continue
+    }
+    if (arg == "-w" || arg == "--worktree") {
+      if (i + 1 < args.length && !args[i + 1].startsWith("-")) {
+        i += 1
+      }
+      i += 1
+      continue
+    }
+    kept.push(arg)
+    i += 1
+  }
+  return kept
+}
+
+function execIntoTmuxWorktree(args: string[]): TmuxOutcome uses files, shell, clock, random, screen {
+  if (files.system() == "windows") {
+    return { handled: false, error: "--multiplex is not supported on Windows" }
+  }
+  if (runTmuxSync(["-V"], "", false).status != 0) {
+    const hint = files.system() == "macos" ? "Install it with: brew install tmux" : "Install it with: sudo apt install tmux"
+    return { handled: false, error: `tmux is not installed. ${hint}` }
+  }
+  let requestedName: string | null = null
+  let classicMode = false
+  let hasPendingBlockTools = false
+  let i = 0
+  while (i < args.length) {
+    const arg = args[i]
+    if (arg == "--multiplex=classic") {
+      classicMode = true
+    } else if (arg == "--block-tools" || arg.startsWith("--block-tools=")) {
+      hasPendingBlockTools = true
+    } else if (arg == "-w" || arg == "--worktree") {
+      if (i + 1 < args.length && !args[i + 1].startsWith("-")) {
+        requestedName = args[i + 1]
+        i += 1
+      }
+    } else if (arg.startsWith("--worktree=")) {
+      const value = arg.slice(11)
+      if (value != "") {
+        requestedName = value
+      }
+    }
+    i += 1
+  }
+  let prNumber: int | null = null
+  let slug = ""
+  if (requestedName != null) {
+    const parsedPr = parsePRReference(requestedName)
+    if (parsedPr != null) {
+      prNumber = parsedPr
+      slug = `pr-${parsedPr}`
+    } else {
+      slug = requestedName
+    }
+  } else {
+    slug = generateThrowawaySlug()
+  }
+  try {
+    worktreeSlug.validateWorktreeSlug(slug)
+  } catch (e: worktreeSlug.InvalidSlug) {
+    return { handled: false, error: `\u{2715} ${e.message}` }
+  }
+  const cwd = filesCwd.getCwd("")
+  const root = git.findCanonicalGitRoot(cwd)
+  if (root == null || root == "") {
+    return { handled: false, error: "--worktree requires a git repository" }
+  }
+  const baseCheckout = gitRoot.findGitRoot(cwd) ?? root
+  let created: CreateOrResumeResult = { worktreePath: "", headCommit: null, existed: false }
+  try {
+    created = createOrResumeWorktree(root, slug, prNumber != null ? { prNumber, baseFrom: baseCheckout } : { baseFrom: baseCheckout })
+    if (!created.existed) {
+      screen.write(`Created worktree ${created.worktreePath} (based on ${created.baseBranch ?? "HEAD"})\n`)
+      const setUp = runPostCreationSetup(root, created.worktreePath, baseCheckout, { unknown: hasPendingBlockTools, context: null }, prNumber == null, false)
+      const prepareFailure = setUp.prepareFailure
+      if (prepareFailure != null) {
+        screen.error(prepareFailure)
+      }
+    }
+  } catch (e: WorktreeError) {
+    return { handled: false, error: e.message }
+  }
+  const sessionName = generateTmuxSessionName(root, created.worktreeBranch ?? worktreeBranchName(slug))
+  const program = shell.program()
+  const childCommand = [program, ...filterRelaunchArgs(args)]
+  const sessionExists = runTmuxSync(["has-session", "-t", sessionName], "", false).status == 0
+  const insideTmux = terminalDetection.isInsideTmuxSync()
+  const useControlMode = !insideTmux && !classicMode && terminalDetection.isInITerm2()
+  if (!sessionExists && useControlMode) {
+    for (const line of ["\u{250c}\u{2500} iTerm2 tip \u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2510}", "\u{2502} Set \"Preferences > General > tmux > open tmux windows \u{2502}", "\u{2502} as tabs in the attaching window\" to open this session \u{2502}", "\u{2502} as a tab instead of a new window.                     \u{2502}", "\u{2514}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2518}"]) {
+      screen.write(`${color.paint(line, 11)}\n`)
+    }
+  }
+  if (insideTmux) {
+    if (!sessionExists) {
+      runTmuxSync(["new-session", "-d", "-s", sessionName, "-c", created.worktreePath, "--", ...childCommand], created.worktreePath, false)
+    }
+    runTmuxSync(["switch-client", "-t", sessionName], created.worktreePath, true)
+    return { handled: true }
+  }
+  runTmuxSync([...(useControlMode ? ["-CC"] : []), "new-session", "-A", "-s", sessionName, "-c", created.worktreePath, "--", ...childCommand], created.worktreePath, true)
+  return { handled: true }
+}

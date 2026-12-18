@@ -8,6 +8,8 @@ let runInputClosed = false
 let engineModelOverride: string | null = null
 let systemPromptSectionCache: SectionEntry[] = []
 
+let stepsHeldForTrust: (() => void uses files, shell, clock, random, screen fails files.Denied | shell.NotStarted)[] = []
+
 door function getSessionId(): string uses random {
   if (sessionId == "") {
     sessionId = oauthLifecycle.uuid(random.bytes(16))
@@ -418,4 +420,20 @@ door function getMainThreadAgentType(): string | null {
 
 door function setMainThreadAgentType(agentType: string | null) {
   mainThreadAgentType = agentType
+}
+
+door function holdStepForTrust(step: () => void uses files, shell, clock, random, screen) {
+  stepsHeldForTrust.push(step)
+}
+
+door function takeStepsHeldForTrust(): (() => void uses files, shell, clock, random, screen fails files.Denied | shell.NotStarted)[] {
+  const held = stepsHeldForTrust
+  stepsHeldForTrust = []
+  return held
+}
+
+function runStepsHeldForTrust() uses files, shell, clock, random, screen {
+  for (const step of takeStepsHeldForTrust()) {
+    step()
+  }
 }

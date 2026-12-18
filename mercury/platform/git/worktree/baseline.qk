@@ -1,0 +1,148 @@
+const BASELINE_FILENAME = "WORKTREE_BASE"
+const TARGET_FILENAME = "WORKTREE_TARGET"
+const SPAWN_TREE_FILENAME = "WORKTREE_SPAWN_TREE"
+const OBJECT_ID = regex.compile("^[0-9a-fA-F]{7,64}$", "")
+
+type SpawnedBy = { prepared: bool, placed: string[] }
+
+failure AdminUnreadable { path: string }
+
+function join(base: string, tail: string): string uses files {
+  return paths.join(gitRoot.style(), base, tail)
+}
+
+function resolveWorktreeAdminDir(worktreePath: string): string | null uses files {
+  try {
+    return adminDirOrFail(worktreePath)
+  } catch (e: AdminUnreadable) {
+    return null
+  }
+}
+
+function adminDirOrFail(worktreePath: string): string | null uses files fails AdminUnreadable {
+  const dotGit = join(worktreePath, ".git")
+  try {
+    if (files.stat(dotGit).kind == "folder") {
+      return null
+    }
+    const content = files.read(dotGit).trim()
+    if (!content.startsWith("gitdir:")) {
+      return null
+    }
+    return git.resolved(worktreePath, content.slice(7).trim())
+  } catch (e: NotFound) {
+    return null
+  } catch (e: Denied) {
+    fail AdminUnreadable { path: dotGit }
+  }
+}
+
+function readAdminFact(worktreePath: string, name: string): string | null uses files fails AdminUnreadable {
+  const adminDir = adminDirOrFail(worktreePath)
+  if (adminDir == null) {
+    return null
+  }
+  try {
+    return files.read(join(adminDir, name)).trim()
+  } catch (e: NotFound) {
+    return null
+  } catch (e: Denied) {
+    fail AdminUnreadable { path: join(adminDir, name) }
+  }
+}
+
+function writeWorktreeBaseline(worktreePath: string, sha: string) uses files, shell, clock, random, screen fails AdminUnreadable {
+  const adminDir = adminDirOrFail(worktreePath)
+  if (adminDir == null) {
+    debugLog.logForDebugging(`worktree baseline not written: no admin dir for ${worktreePath}`, "debug")
+    return
+  }
+  files.write(join(adminDir, BASELINE_FILENAME), sha) catch {
+    fail AdminUnreadable { path: join(adminDir, BASELINE_FILENAME) }
+  }
+}
+
+function readWorktreeBaseline(worktreePath: string): string | null uses files fails AdminUnreadable {
+  const recorded = readAdminFact(worktreePath, BASELINE_FILENAME)
+  return recorded != null && regex.find(OBJECT_ID, recorded, 0) != null ? recorded : null
+}
+
+function writeWorktreeTarget(worktreePath: string, branch: string) uses files fails AdminUnreadable {
+  const adminDir = adminDirOrFail(worktreePath)
+  if (adminDir == null) {
+    return
+  }
+  files.write(join(adminDir, TARGET_FILENAME), `${branch}\n`) catch {
+    fail AdminUnreadable { path: join(adminDir, TARGET_FILENAME) }
+  }
+}
+
+function readWorktreeTarget(worktreePath: string): string | null uses files fails AdminUnreadable {
+  const recorded = readAdminFact(worktreePath, TARGET_FILENAME)
+  return recorded == null || recorded == "" ? null : recorded
+}
+
+function isPlacedEntry(path: string): bool uses files {
+  try {
+    const entry = files.lstat(path)
+    return entry.kind == "file" || entry.kind == "link" || entry.kind == "folder"
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function placedAndTracked(worktreePath: string, placed: string[]): string[] uses files, shell {
+  let seen: string[] = []
+  for (const path of placed) {
+    if (isPlacedEntry(join(worktreePath, path)) && worktreeGit.git(["check-ignore", "-q", "--", path], worktreePath).code != 0) {
+      seen.push(path)
+    }
+  }
+  return seen
+}
+
+function writeWorktreeSpawnTree(worktreePath: string, spawned: SpawnedBy, beside: bool) uses files, shell, clock, random, screen {
+  const adminDir = resolveWorktreeAdminDir(worktreePath)
+  if (adminDir == null) {
+    return
+  }
+  let placed: string[] = []
+  if (!spawned.prepared) {
+    placed = placedAndTracked(worktreePath, spawned.placed)
+  }
+  if (!spawned.prepared && placed.length == 0) {
+    return
+  }
+  const asSpawned = join(adminDir, `index.spawn-${boardSeam.uuid()}`)
+  let env: Map<string, string> = new Map()
+  env.set("GIT_INDEX_FILE", asSpawned)
+  try {
+    if (spawned.prepared) {
+      files.copy(join(adminDir, "index"), asSpawned)
+    } else {
+      let base: string | null = null
+      if (beside) {
+        base = readWorktreeSpawnTree(worktreePath)
+      }
+      worktreeGit.runGit(["read-tree", base ?? "HEAD"], worktreePath, false, env)
+    }
+    const staged = worktreeGit.runGit(spawned.prepared ? ["add", "--all"] : ["add", "--all", "--", ...placed], worktreePath, false, env)
+    const tree = staged.code == 0 ? worktreeGit.runGit(["write-tree"], worktreePath, false, env) : staged
+    if (tree.code != 0 || regex.find(OBJECT_ID, tree.stdout.trim(), 0) == null) {
+      debugLog.logForDebugging(`worktree spawn tree not written for ${worktreePath}: ${tree.stderr.trim()}`, "debug")
+    } else {
+      files.write(join(adminDir, SPAWN_TREE_FILENAME), `${tree.stdout.trim()}\n`)
+    }
+  } catch (e: NotFound | Denied | AdminUnreadable) {
+    debugLog.logForDebugging(`worktree spawn tree not written for ${worktreePath}: ${e}`, "debug")
+  }
+  try {
+    files.remove(asSpawned)
+  } catch (e: NotFound | Denied) {
+  }
+}
+
+function readWorktreeSpawnTree(worktreePath: string): string | null uses files fails AdminUnreadable {
+  const recorded = readAdminFact(worktreePath, SPAWN_TREE_FILENAME)
+  return recorded != null && regex.find(OBJECT_ID, recorded, 0) != null ? recorded : null
+}

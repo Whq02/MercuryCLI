@@ -1,0 +1,93 @@
+type WorktreeDelta = { tracked: string[], untrackedAuthored: string[], mercuryEphemeral: string[], uncertainty: string | null }
+
+type WorktreeRemovalVerdict = { safe: bool, state: "" | "uncommitted" | "unreachable" | "unowned", detail: string }
+
+function isMercuryEphemeralLanePath(relPath: string): bool {
+  return [`${projectConfig.MERCURY_PROJECT_DIR}/cache-clock/`].some(prefix => relPath.startsWith(prefix))
+}
+
+function classifyPorcelainRecords(zOutput: string): WorktreeDelta {
+  let delta: WorktreeDelta = { tracked: [], untrackedAuthored: [], mercuryEphemeral: [], uncertainty: null }
+  const records = zOutput.split("\0")
+  let index = 0
+  while (index < records.length) {
+    const record = records[index]
+    index += 1
+    if (record.length < 4) {
+      continue
+    }
+    const statusPair = record.slice(0, 2)
+    const path = record.slice(3)
+    if (statusPair == "??") {
+      if (isMercuryEphemeralLanePath(path)) {
+        delta.mercuryEphemeral.push(path)
+      } else {
+        delta.untrackedAuthored.push(path)
+      }
+      continue
+    }
+    delta.tracked.push(path)
+    if ((statusPair.includes("R") || statusPair.includes("C")) && index < records.length && records[index] != "") {
+      delta.tracked.push(records[index])
+      index += 1
+    }
+  }
+  return delta
+}
+
+function readWorktreeDelta(worktreePath: string): WorktreeDelta uses files, shell {
+  const status = worktreeGit.git(["--no-optional-locks", "status", "--porcelain=v1", "-uall", "-z"], worktreePath)
+  if (status.code != 0) {
+    return { tracked: [], untrackedAuthored: [], mercuryEphemeral: [], uncertainty: `git status exited ${status.code}` }
+  }
+  return classifyPorcelainRecords(status.stdout)
+}
+
+function deltaBlocksSettlement(delta: WorktreeDelta): bool {
+  return delta.uncertainty != null || delta.tracked.length > 0 || delta.untrackedAuthored.length > 0
+}
+
+function worktreeUnreachableCommits(worktreePath: string, ownBranch: string | null): int | null uses files, shell {
+  const refs = worktreeGit.git(["for-each-ref", "--format=%(refname)"], worktreePath)
+  if (refs.code != 0) {
+    return null
+  }
+  const others = refs.stdout.split("\n").map(line => line.trim()).filter(line => line != "" && line != `refs/heads/${ownBranch ?? ""}`)
+  const counted = worktreeGit.git(["rev-list", "--count", "HEAD", "--not", ...others], worktreePath)
+  if (counted.code != 0) {
+    return null
+  }
+  return int(counted.stdout.trim())
+}
+
+function listed(paths: string[]): string {
+  return `${paths.slice(0, 3).join(", ")}${paths.length > 3 ? ", \u{2026}" : ""}`
+}
+
+function worktreeRemovalSafe(worktreePath: string, ownBranch: string | null): WorktreeRemovalVerdict uses files, shell {
+  if (baseline.resolveWorktreeAdminDir(worktreePath) == null) {
+    return { safe: false, state: "unowned", detail: "git no longer owns it, so what it holds cannot be judged" }
+  }
+  const delta = readWorktreeDelta(worktreePath)
+  if (delta.uncertainty != null) {
+    return { safe: false, state: "unowned", detail: `its state could not be read (${delta.uncertainty})` }
+  }
+  if (delta.tracked.length > 0 || delta.untrackedAuthored.length > 0) {
+    let parts: string[] = []
+    if (delta.tracked.length > 0) {
+      parts.push(`${delta.tracked.length} uncommitted change${delta.tracked.length == 1 ? "" : "s"} (${listed(delta.tracked)})`)
+    }
+    if (delta.untrackedAuthored.length > 0) {
+      parts.push(`${delta.untrackedAuthored.length} untracked file${delta.untrackedAuthored.length == 1 ? "" : "s"} (${listed(delta.untrackedAuthored)})`)
+    }
+    return { safe: false, state: "uncommitted", detail: parts.join(" \u{b7} ") }
+  }
+  const unreachable = worktreeUnreachableCommits(worktreePath, ownBranch)
+  if (unreachable == null) {
+    return { safe: false, state: "unowned", detail: "its commits could not be read" }
+  }
+  if (unreachable > 0) {
+    return { safe: false, state: "unreachable", detail: `${unreachable} commit${unreachable == 1 ? "" : "s"} reachable from no other branch` }
+  }
+  return { safe: true, state: "", detail: "" }
+}
