@@ -148,7 +148,7 @@ function newestOf(candidates: Candidate[], rankByUse: bool, nowMs: int): Newest 
   return { file: fallback.file, mtime: fallback.mtime, lastUsedMs: sessionIndex.readSessionLastUsedMsCachedSync(fallback.file, fallback.mtime, fallback.size, null, nowMs) }
 }
 
-function readStoreDirFacts(store: string, skip: string, rankByUse: bool, minLastUsedMs: int | null, skipTmpCard: bool, nowMs: int): StoreDirFacts | null uses files, shell {
+function readStoreDirFacts(store: string, skip: string, rankByUse: bool, minLastUsedMs: int | null, skipTmpCard: bool, held: string[], nowMs: int): StoreDirFacts | null uses files, shell {
   const listed = files.list(store) catch {
     return null
   }
@@ -174,7 +174,11 @@ function readStoreDirFacts(store: string, skip: string, rankByUse: bool, minLast
   if (minLastUsedMs != null && (candidates.length == 0 || candidates[0].mtime + sessionIndex.RECENCY_CLOCK_SLACK_MS < minLastUsedMs)) {
     return null
   }
-  const newest = newestOf(candidates, rankByUse, nowMs)
+  const free = held.length == 0 ? candidates : candidates.filter(c => !held.includes(sessionIdOf(c.file)))
+  let newest = newestOf(free, rankByUse, nowMs)
+  if (newest == null && free.length < candidates.length) {
+    newest = newestOf(candidates, rankByUse, nowMs)
+  }
   if (newest == null && card == null) {
     return null
   }
@@ -241,10 +245,11 @@ function capDirsByRecency(root: string, names: string[]): string[] uses files {
 function scanBootFaceFacts(cwd: string, excludeSessionId: string, nowMs: int): BootCardFacts uses files, shell {
   const empty: BootCardFacts = { cwdProject: null, recentLast: null, pickerProjects: [] }
   const skip = excludeSessionId == "" ? "" : `${excludeSessionId}.jsonl`
+  const held = queries.sessionsHeldByWindows()
   const ownStore = sessionStoragePortable.getProjectDir(cwd)
   let own: StoreDirFacts | null = null
   if (ownStore != null) {
-    own = readStoreDirFacts(ownStore, skip, true, null, false, nowMs)
+    own = readStoreDirFacts(ownStore, skip, true, null, false, held, nowMs)
   }
   if (own != null && own.newest != null) {
     const cwdProject = factOf(cwd, own, own.newest, nowMs)
@@ -269,7 +274,7 @@ function scanBootFaceFacts(cwd: string, excludeSessionId: string, nowMs: int): B
   let bestMtime = 0
   let bestLastUsedMs: int | null = null
   for (const d of capDirsByRecency(root, dirNames)) {
-    const facts = readStoreDirFacts(paths.join("posix", root, d), skip, true, best == null ? null : bestLastUsedMs, !homeIsTmp, nowMs)
+    const facts = readStoreDirFacts(paths.join("posix", root, d), skip, true, best == null ? null : bestLastUsedMs, !homeIsTmp, held, nowMs)
     if (facts == null) {
       continue
     }
@@ -313,9 +318,10 @@ function workedInProjects(excludeSessionId: string, nowMs: int): BootProjectFact
   for (const entry of entries) {
     names.push(entry.name)
   }
+  const held = queries.sessionsHeldByWindows()
   let perDir: StoreDirFacts[] = []
   for (const d of capDirsByRecency(root, names)) {
-    const facts = readStoreDirFacts(paths.join("posix", root, d), skip, true, null, false, nowMs)
+    const facts = readStoreDirFacts(paths.join("posix", root, d), skip, true, null, false, held, nowMs)
     if (facts != null) {
       perDir.push(facts)
     }
@@ -415,7 +421,7 @@ function projectIdentity(dir: string, nowMs: int): ProjectIdentity uses files, s
   const key = sessionStoragePortable.getProjectDir(dir) ?? ""
   let facts: StoreDirFacts | null = null
   if (key != "") {
-    facts = readStoreDirFacts(key, "", true, null, false, nowMs)
+    facts = readStoreDirFacts(key, "", true, null, false, [], nowMs)
   }
   const newest: Newest | null = facts != null ? facts.newest : null
   return {
