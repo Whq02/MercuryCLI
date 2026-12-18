@@ -1,0 +1,153 @@
+const HOOK_LAYERS = ["user", "project", "local", "flag", "managed"]
+const CHECKOUT_LAYERS = ["project", "local"]
+
+type LayeredHook = { event: string, entry: hookSchema.HookEntry, source: hookAnswer.HookSource }
+
+type HookSettingsReadError = { path: string, error: string }
+
+type Layer = { layer: string, path: string, map: json.Value, disabled: bool, managedOnly: bool, readError: HookSettingsReadError | null }
+
+type HooksSnapshot = { hooks: LayeredHook[], disabled: bool, managedOnly: bool, unreadErrors: HookSettingsReadError[], faults: string[] }
+
+let snapshot: HooksSnapshot | null = null
+let stamp = ""
+
+function layerPaths(cwd: string): [string, string][] uses files, shell {
+  const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  let out: [string, string][] = []
+  const user = settings.settingsPath()
+  if (user != null) {
+    out.push(["user", user])
+  }
+  out.push(["project", paths.join(style, cwd, ".quicksilver/settings.json")])
+  out.push(["local", paths.join(style, cwd, ".quicksilver/settings.local.json")])
+  return out
+}
+
+function stampOf(cwd: string): string uses files, shell {
+  let parts: string[] = []
+  for (const pair of layerPaths(cwd)) {
+    try {
+      const info = files.stat(pair[1])
+      parts.push(`${pair[1]}\u{0}${info.modified}\u{0}${info.size}`)
+    } catch (e: NotFound | Denied) {
+      parts.push(pair[1])
+    }
+  }
+  return parts.join("\n")
+}
+
+function readLayer(layer: string, path: string): Layer uses files {
+  let text = ""
+  try {
+    text = files.read(path)
+  } catch (e: NotFound) {
+    return { layer, path, map: null, disabled: false, managedOnly: false, readError: null }
+  } catch (e: Denied) {
+    return { layer, path, map: null, disabled: false, managedOnly: false, readError: { path, error: `EACCES: permission denied, open '${path}'` } }
+  }
+  if (text.trim() == "") {
+    return { layer, path, map: null, disabled: false, managedOnly: false, readError: null }
+  }
+  const value = json.parse(text) catch (e) {
+    return { layer, path, map: null, disabled: false, managedOnly: false, readError: { path, error: "Invalid JSON" } }
+  }
+  if (value == null || value.kind != "map") {
+    return { layer, path, map: null, disabled: false, managedOnly: false, readError: { path, error: "Invalid JSON" } }
+  }
+  const events = value.map.get("events")
+  if (events == null || events.kind != "map") {
+    return { layer, path, map: null, disabled: false, managedOnly: false, readError: null }
+  }
+  const disabled = events.map.get("disabled")
+  const managedOnly = events.map.get("managedOnly")
+  const hooks = events.map.get("hooks")
+  return {
+    layer,
+    path,
+    map: hooks == null ? null : hooks,
+    disabled: disabled != null && disabled.kind == "bool" && disabled.bool,
+    managedOnly: managedOnly != null && managedOnly.kind == "bool" && managedOnly.bool,
+    readError: null,
+  }
+}
+
+function computeSnapshot(cwd: string): HooksSnapshot uses files, shell {
+  let layers: Layer[] = []
+  for (const pair of layerPaths(cwd)) {
+    layers.push(readLayer(pair[0], pair[1]))
+  }
+  const disabledBelow = layers.some(layer => layer.disabled)
+  let hooks: LayeredHook[] = []
+  let unreadErrors: HookSettingsReadError[] = []
+  let faults: string[] = []
+  if (disabledBelow) {
+    return { hooks, disabled: false, managedOnly: true, unreadErrors, faults }
+  }
+  for (const layer of layers) {
+    const readError = layer.readError
+    if (readError != null && !unreadErrors.some(e => e.path == readError.path)) {
+      unreadErrors.push(readError)
+    }
+    const reading = hookSchema.readHooksMap(layer.map)
+    for (const fault of reading.faults) {
+      faults.push(`${layer.path}: ${fault}`)
+    }
+    for (const event of contract.hookEvents()) {
+      for (const entry of reading.hooks.get(event) ?? []) {
+        hooks.push({ event, entry, source: { kind: "settings", layer: layer.layer, name: "", id: "", root: "" } })
+      }
+    }
+  }
+  return { hooks, disabled: false, managedOnly: false, unreadErrors, faults }
+}
+
+door function held(at: string): HooksSnapshot | null {
+  return stamp == at ? snapshot : null
+}
+
+door function keep(at: string, fresh: HooksSnapshot) {
+  stamp = at
+  snapshot = fresh
+}
+
+function hooksSnapshot(): HooksSnapshot uses files, shell {
+  const cwd = filesCwd.getOriginalCwd()
+  const at = stampOf(cwd)
+  const had = held(at)
+  if (had != null) {
+    return had
+  }
+  const fresh = computeSnapshot(cwd)
+  keep(at, fresh)
+  return fresh
+}
+
+function captureHooksSnapshot() uses files, shell {
+  const cwd = filesCwd.getOriginalCwd()
+  keep(stampOf(cwd), computeSnapshot(cwd))
+}
+
+function refreshHooksSnapshot() uses files, shell {
+  captureHooksSnapshot()
+}
+
+function settingsHooksFor(event: string): LayeredHook[] uses files, shell {
+  return hooksSnapshot().hooks.filter(hook => hook.event == event)
+}
+
+function hooksSettingsUnreadErrors(): HookSettingsReadError[] uses files, shell {
+  return hooksSnapshot().unreadErrors
+}
+
+function hooksSettingsFaults(): string[] uses files, shell {
+  return hooksSnapshot().faults
+}
+
+function hooksDisabled(): bool uses files, shell {
+  return hooksSnapshot().disabled
+}
+
+function managedHooksOnly(): bool uses files, shell {
+  return hooksSnapshot().managedOnly
+}

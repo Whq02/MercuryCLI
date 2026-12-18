@@ -1608,3 +1608,10 @@ function unansweredAskRejectMessage(toolName: string, cause: string): string { r
 const NO_RESPONSE_REQUESTED = "No response requested."
 const SYNTHETIC_TOOL_RESULT_PLACEHOLDER = "No result was recorded for this tool call. It is unknown whether it started or completed. Retry only if it is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly."
 const ENDED_RUN_TOOL_RESULT = "The previous run ended before this call returned a result; whether the call started or finished is not known."
+function hookEndingSentence(klass: string, exitCode: int, detail: string, name: string, event: string, blocks: bool): string { const who = `hook ${name} (${event})`; switch (klass) { case "ok": return `${who} ended with exit 0`; case "cancelled": return `${who} was cancelled`; case "timed_out": return `${who} timed out${detail != "" ? ` after ${detail}` : ""} and was killed${blocks ? "" : `; the ${event} it guarded proceeded`}`; case "exit": return `${who} failed with exit ${exitCode}: ${detail != "" ? detail : "no stderr output"}`; case "spawn": return `${who} could not run${detail != "" ? `: ${detail}` : ""}` }; return `${who} answered outside the answer shape${detail != "" ? `: ${detail}` : ""}` }
+function hookBlockedWithoutWord(name: string, event: string): string { return `${name} blocked ${event} without a word` }
+function hookContextNotice(name: string, event: string, words: string): string { return systemReminder(`hook ${name} (${event}): ${words}`) }
+function hookObjected(name: string, event: string, words: string): string { return systemReminder(`hook ${name} objected to this ${event} call: ${words}`) }
+function hookStoppedTool(stop: string): string { return `Tool execution was stopped by a pre-tool hook${stop == "" ? "" : `: ${stop}`}` }
+function hookAskedPermission(names: string, tool: string): string { return `A hook (${names}) requires approval for this ${tool} call` }
+function hooksUnreadable(tool: string, why: string): string { return `the hooks could not be read, so the ${tool} call is refused: ${why}` }
