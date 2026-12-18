@@ -52,7 +52,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
       return 1
     }
   }
-  files.write(`${out}/LANGUAGE.md`, files.read("LANGUAGE.md"))
+  files.write(`${out}/LANGUAGE.md`, [files.read("LANGUAGE.md"), files.read("LIBRARY.md"), files.read("MEMORY.md")].join("\n"))
   const download = `.mercury/bin/download${end}`
   if (!made(download, ["library/download.qk", "library/downloadunix.qk", "library/downloadwindows.qk", "secure/shash256.qk"], runtime, host, false)) {
     return 1
