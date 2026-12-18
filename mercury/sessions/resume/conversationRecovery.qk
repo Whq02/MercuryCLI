@@ -1,9 +1,9 @@
-function open(target: route.Target, selector: string, allowed: bool, record: string, setting: string): transcriptEntries.Kept | null uses files, shell, screen, network, clock, random, secrets {
+function open(target: route.Target, selector: string, allowed: bool, record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   const found = transcriptReader.read(record)
   if (found == null) {
     return null
   }
-  const kept: transcriptEntries.Kept = { record: record, setting: setting, status: found.status, last: found.last, effort: "" }
+  const kept: transcriptsWriter.Kept = { record: record, setting: setting, status: found.status, last: found.last, effort: "" }
   const path = `${record}.turn`
   const present = transcriptsWriter.entries(path) catch (e) {
     chat.say("cannot open the record")
