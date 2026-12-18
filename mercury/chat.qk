@@ -1051,13 +1051,14 @@ door function sentCommand(line: string) {
   }
 }
 
-door function began(line: string, typed: bool, now: int) {
+door function began(line: string, typed: bool, woke: bool, now: int) {
   if (app != null) {
     app.state.history.push({ role: "user", parts: [dialog.text(line)], at: now })
     if (typed) {
       app.state.sent.push(line)
     }
-    app.state.live = streamToScreen.start(now)
+    const held = app.state.live
+    app.state.live = woke && app.state.busy ? { ...streamToScreen.start(held.began), received: held.received, outputTokens: held.outputTokens, spentTokens: held.outputTokens } : streamToScreen.start(now)
     app.state.status = ""
     app.state.busy = true
     app.stopping = false

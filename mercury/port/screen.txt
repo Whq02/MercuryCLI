@@ -733,3 +733,4 @@ src/screen/widgets/EffortChip.tsx -> mercury/screen/chat/Chat.qk (folded: the se
 src/screen/widgets/components.tsx -> mercury/screen/widgets/widgetsComponents.qk (useNowTick not needed: a view is given the time)
 src/screen/cockpit/freshness.ts -> mercury/screen/cockpit/freshness.qk
 src/screen/composer/tokenBudgetMentions.ts -> mercury/screen/composer/tokenBudgetMentions.qk
+src/screen/spinner/seatClock.ts -> mercury/chat.qk (folded: a turn woken from waiting on crewmates keeps its start and its counts; the time paused on a permission card is not taken off yet)
