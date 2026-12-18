@@ -1,14 +1,9 @@
 const FIELD = "\u{1f}"
 const DOOR_NOTICE_MS = 8000
 
-function paintSlotSwitchReceipt(outcome: slotSwitch.SlotSwitchOutcome): bool uses screen {
-  chat.note(outcome.receipt)
-  return true
-}
-
-function slotSwitched(outcome: slotSwitch.SlotSwitchOutcome, now: int) uses screen {
-  const durable = paintSlotSwitchReceipt(outcome)
-  chat.toast({ key: "slot-failover", text: durable ? slotSwitch.slotSwitchTransient(outcome.receipt) : outcome.receipt, priority: "high", timeoutMs: DOOR_NOTICE_MS }, now)
+function slotSwitched(outcome: slotSwitch.SlotSwitchOutcome, now: int) uses screen, clock {
+  slotSwitchReceipt.paintSlotSwitchReceipt(outcome)
+  chat.toast({ key: "slot-failover", text: slotSwitch.slotSwitchTransient(outcome.receipt), priority: "high", timeoutMs: DOOR_NOTICE_MS }, now)
 }
 
 function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {

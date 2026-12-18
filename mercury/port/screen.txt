@@ -885,7 +885,7 @@ src/screen/cockpit-gauges/substrateSnapshot.ts -> mercury/screen/cockpit-gauges/
 src/screen/cockpit-gauges/harnessMap.ts -> mercury/screen/cockpit-gauges/harnessMap.qk
 src/screen/cockpit-gauges/index.ts -> not needed: a barrel; each gauge is named by its own module
 src/screen/composer/useComposerModelDoors.tsx -> mercury/screen/composer/useComposerModelDoors.qk (the slot and cap watch runs in the chat's own job once a second; picking a model and its transition preview are mercuryModel's, reached through mercuryModel.select)
-src/screen/composer/composerModelDoorsParts.tsx -> mercury/screen/composer/composerModelDoorsParts.qk (the cards' answers come back as orders; a slot switch's receipt is a note row in the conversation)
+src/screen/composer/composerModelDoorsParts.tsx -> mercury/screen/composer/composerModelDoorsParts.qk (the cards' answers come back as orders)
 src/screen/composer/CapOfferCard.tsx -> mercury/screen/composer/CapOfferCard.qk
 src/screen/composer/SlotOfferCard.tsx -> mercury/screen/composer/SlotOfferCard.qk
 src/screen/cockpit/traceSnapshot.ts -> mercury/screen/cockpit/traceSnapshot.qk
