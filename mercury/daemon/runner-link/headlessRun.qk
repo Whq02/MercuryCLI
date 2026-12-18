@@ -1,0 +1,153 @@
+const RUN_TIMEOUT_MS = 1800000
+
+const HEADLESS_PERMISSION_MODE_DEFAULT = "default"
+
+const HEADLESS_PERMISSION_MODES = ["default", "implement", "flow", "dontAsk", "sovereign"]
+
+const LIVE_ROLE_ENV_VARS = ["MERCURY_CONCOURSE_WORKER"]
+
+const RETIRED_SEAT_ENV_VARS = ["MERCURY_TANK", "MERCURY_HEALER", "MERCURY_DPS1", "MERCURY_DPS2", "MERCURY_DPS3"]
+
+const SPAWNED_BY_ENV = "MERCURY_SPAWNED_BY"
+
+const WORKER_PARENT_PID_ENV = "MERCURY_WORKER_PARENT_PID"
+
+type SessionPin = { sessionId: string, cwd: string }
+
+type RunnerChildSpec = {
+  unclaimed: bool,
+  model: string,
+  keyless: bool,
+  effort: string,
+  appendSystemPrompt: string,
+  role: string,
+  agentName: string,
+  agentId: string,
+  cwd: string,
+  extraEnv: Map<string, string>,
+  permissionMode: string,
+  permissionModeTyped: bool,
+  allowBypass: bool,
+  allowedTools: string[],
+  extraArgv: string[],
+  respawnExtraArgv: string[] | null,
+  stripEnv: string[],
+  sessionPin: SessionPin | null,
+  partialRows: bool,
+}
+
+type RunnerInvocation = { program: string, argv: string[], env: Map<string, string>, capabilities: wireMethods.Capabilities }
+
+type RunnerChild = { child: int, pid: int, argv: string[], env: Map<string, string>, capabilities: wireMethods.Capabilities }
+
+function sweptRoleSpellings(): string[] {
+  return LIVE_ROLE_ENV_VARS.concat(RETIRED_SEAT_ENV_VARS)
+}
+
+function scrubDaemonRoleEnv(): string[] uses shell {
+  let removed: string[] = []
+  for (const name of sweptRoleSpellings()) {
+    if (shell.env(name) != null) {
+      shell.setenv(name, null)
+      removed.push(name)
+    }
+  }
+  return removed
+}
+
+function getRunTimeoutMs(): int uses shell {
+  const raw = shell.env("MERCURY_DAEMON_RUN_TIMEOUT_MS") ?? ""
+  const parsed = int(raw)
+  return parsed != null && parsed > 0 ? parsed : RUN_TIMEOUT_MS
+}
+
+function getHeadlessPermissionMode(specDefault: string): string uses shell {
+  const fallback = specDefault == "" ? HEADLESS_PERMISSION_MODE_DEFAULT : specDefault
+  const raw = (shell.env("MERCURY_DAEMON_PERMISSION_MODE") ?? "").trim()
+  if (raw == "") {
+    return fallback
+  }
+  return HEADLESS_PERMISSION_MODES.includes(raw) ? raw : fallback
+}
+
+function headlessPermissionArgv(mode: string, allowBypass: bool, typed: bool): string[] {
+  if (mode == "sovereign") {
+    return ["--sovereign"]
+  }
+  const words: string[] = mode == "default" && !typed ? [] : ["--mode", mode]
+  return allowBypass ? words.concat(["--allow-sovereign"]) : words
+}
+
+function headlessPermissionModeTyped(spec: RunnerChildSpec): bool uses shell {
+  return spec.permissionModeTyped && getHeadlessPermissionMode(spec.permissionMode) == spec.permissionMode
+}
+
+function buildHeadlessPrompt(prompt: string, workflow: string): string {
+  const wf = workflow.trim()
+  if (wf == "") {
+    return prompt
+  }
+  const command = wf.startsWith("/") ? wf : `/${wf}`
+  const args = prompt.trim()
+  return args != "" ? `${command} ${args}` : command
+}
+
+function daemonCapabilities(spec: RunnerChildSpec): wireMethods.Capabilities {
+  return { holds_asks: true, elicitation: false, partial_rows: spec.partialRows }
+}
+
+function sessionPinArgv(pin: SessionPin | null): string[] uses files, shell {
+  if (pin == null) {
+    return []
+  }
+  const record = transcriptsPaths.getTranscriptPathForSession(pin.sessionId)
+  const exists = record != null && files.stat(record).kind == "file" catch {
+    return ["--session-id", pin.sessionId]
+  }
+  return exists ? ["--resume", pin.sessionId] : ["--session-id", pin.sessionId]
+}
+
+function buildRunnerInvocation(spec: RunnerChildSpec, respawn: bool): RunnerInvocation uses files, shell {
+  let argv = ["runner"]
+  argv = argv.concat(headlessPermissionArgv(getHeadlessPermissionMode(spec.permissionMode), spec.allowBypass, headlessPermissionModeTyped(spec)))
+  if (spec.allowedTools.length > 0) {
+    argv = argv.concat(["--allowed-tools"]).concat(spec.allowedTools)
+  }
+  if (!spec.keyless) {
+    argv = argv.concat(["--model", spec.model])
+  }
+  if (spec.effort != "") {
+    argv = argv.concat(["--effort", spec.effort])
+  }
+  argv = argv.concat(["--host-brief-add", spec.appendSystemPrompt])
+  argv = argv.concat(respawn ? spec.respawnExtraArgv ?? spec.extraArgv : spec.extraArgv)
+  argv = argv.concat(sessionPinArgv(spec.sessionPin))
+  let env: Map<string, string> = new Map()
+  for (const [name, value] of shell.environ()) {
+    if (!spec.stripEnv.includes(name)) {
+      env.set(name, value)
+    }
+  }
+  for (const [name, value] of spec.extraEnv) {
+    env.set(name, value)
+  }
+  env.set("MERCURY_MODEL", spec.model)
+  env.set("MERCURY_EFFORT_LEVEL", spec.effort)
+  for (const name of sweptRoleSpellings()) {
+    env.delete(name)
+  }
+  env.set(spec.role, "1")
+  return { program: shell.program(), argv, env, capabilities: daemonCapabilities(spec) }
+}
+
+function commandLine(program: string, argv: string[], cwd: string): string {
+  return `cd ${shellQuote.quote([cwd])} && exec ${shellQuote.quote([program].concat(argv))}`
+}
+
+function spawnRunnerChild(spec: RunnerChildSpec, respawn: bool): RunnerChild uses files, shell fails shell.NotStarted {
+  let invocation = buildRunnerInvocation(spec, respawn)
+  invocation.env.set(WORKER_PARENT_PID_ENV, `${shell.self()}`)
+  invocation.env.set(SPAWNED_BY_ENV, `daemon-${spec.role.toLowerCase()}:${spec.agentId}#${shell.self()}`)
+  const child = shell.start(commandLine(invocation.program, invocation.argv, spec.cwd), { env: invocation.env })
+  return { child, pid: shell.pid(child), argv: invocation.argv, env: invocation.env, capabilities: invocation.capabilities }
+}
