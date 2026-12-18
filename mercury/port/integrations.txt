@@ -266,3 +266,4 @@ src/integrations/ide/txAutoCapture.ts -> mercury/integrations/ide/txAutoCapture.
 src/integrations/ide/pythonProject.ts -> mercury/integrations/ide/pythonProject.qk (findPythonProjectRoot only; the interpreter probe, test files and the profile are not ported yet)
 src/integrations/mcp/membership.ts -> mercury/integrations/mcp/membership.qk
 src/integrations/mcp/toolsAnswer.ts -> mercury/integrations/mcp/toolsAnswer.qk
+src/integrations/media-video/registry.ts -> mercury/integrations/media-video/videoRegistry.qk (videoToolEnabled, the gate of the video tool; the provider selection and the read error come with tools/video)
