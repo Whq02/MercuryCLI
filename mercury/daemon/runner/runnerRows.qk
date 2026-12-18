@@ -1,4 +1,4 @@
-type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, callId: string, steps: int, startedAt: int, answer: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string, costAtStart: float, unpricedAtStart: int }
+type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, callId: string, steps: int, startedAt: int, answer: string, stop: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string, costAtStart: float, unpricedAtStart: int }
 
 let armed = false
 let partial = false
@@ -54,13 +54,13 @@ door function push(row: json.Value, now: int) {
   }
 }
 
-door function began(turnId: string, model: string, now: int) {
+door function began(turnId: string, model: string, messageIds: string[], now: int) {
   if (!armed) {
     return
   }
   turns += 1
-  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, answer: "", denials: [], notices: [], usage: zero(), model, costAtStart: processState.getTotalCostUSD(), unpricedAtStart: processState.getTotalUnpricedTurns() }
-  rows.push(project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, [`${turnId}.m1`], model), now))
+  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, answer: "", stop: "", denials: [], notices: [], usage: zero(), model, costAtStart: processState.getTotalCostUSD(), unpricedAtStart: processState.getTotalUnpricedTurns() }
+  rows.push(project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, messageIds, model), now))
 }
 
 door function relay(event: dialog.Event, now: int): bool {
@@ -124,6 +124,7 @@ door function replied(parts: dialog.Part[], usage: dialog.Usage, stop: string, n
     }
   }
   g.answer = answer.join("\n")
+  g.stop = stop
   g.steps += 1
   g.usage = {
     input: g.usage.input + usage.input,
@@ -177,7 +178,7 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
   const spent = processState.getTotalCostUSD() - f.costAtStart
   const costKnown = processState.getTotalUnpricedTurns() == f.unpricedAtStart || spent > 0.0
   const costUsd: float | null = costKnown ? Math.max(0.0, spent) : null
-  rows.push(project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: null, answer: f.answer, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: -1, costUsd, usage: f.usage, models: { kind: "map", map: models }, denials: f.denials, notices: f.notices }), now))
+  rows.push(project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: f.stop == "" ? null : f.stop, answer: f.answer, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: -1, costUsd, usage: f.usage, models: { kind: "map", map: models }, denials: f.denials, notices: f.notices }), now))
   flight = null
 }
 

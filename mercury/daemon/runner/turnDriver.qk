@@ -45,8 +45,12 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   const turnId = oauthLifecycle.uuid(random.bytes(16))
   runnerPorts.flying(turnId)
   const live = runnerPorts.state()
-  runnerRows.began(turnId, live.selector, clock.now())
   const target = live.target
+  if (!live.awaitingClaim && target != null && live.sessionRowFor != live.sessionId) {
+    runnerPorts.sessionRowSent(live.sessionId)
+    sessionRow(live)
+  }
+  runnerRows.began(turnId, live.selector, [item.kind == "prompt" && item.id != "" ? item.id : `${turnId}.m1`], clock.now())
   if (live.awaitingClaim || target == null) {
     runnerRows.settled("failed", project.outcomeError(live.awaitingClaim ? "no session is claimed on this runner" : "no model is set on this runner", "load"), clock.now())
     runnerPorts.landed()
@@ -59,10 +63,6 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     return
   }
   let kept: transcriptsWriter.Kept = opened
-  if (live.sessionRowFor != live.sessionId) {
-    runnerPorts.sessionRowSent(live.sessionId)
-    sessionRow(live)
-  }
   kept.effort = modelEffort.requestEffort(target, live.effort)
   shellTaskState.live("turn")
   const briefWarning = useChatSession.joined(live.record, live.selector)
