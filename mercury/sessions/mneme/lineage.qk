@@ -15,12 +15,12 @@ door function join(_record: string, _began: int, model: string, asked: bool, _la
   if (path == null) {
     return
   }
-  const opened = ledger.openEntry(path, sessionId, model, ledger.ledgerClock(now))
+  const opened = ledger.openEntry(path, sessionId, model, dates.iso(now))
   if (opened != null) {
     session = sessionId
     kept = path
     if (asked && opened.askedAt == null) {
-      ledger.recordAsked(path, sessionId, ledger.ledgerClock(now))
+      ledger.recordAsked(path, sessionId, dates.iso(now))
     }
     entry = entryPage.composeEntryPage(ledger.readLedger(path), sessionId, localtime.load(), paths.dirname(gitRoot.style(), path), mnemePaths.libraryDirs())
   }
@@ -32,7 +32,7 @@ door function page(): string {
 
 door function asked(_line: string, now: int) uses files {
   if (session != "") {
-    ledger.recordAsked(kept, session, ledger.ledgerClock(now))
+    ledger.recordAsked(kept, session, dates.iso(now))
   }
 }
 
@@ -41,9 +41,9 @@ door function close(status: int, _title: string, now: int) uses files, shell, cl
     return
   }
   const outcome = status == 130 ? ledger.INTERRUPTED_OUTCOME : "closed"
-  const closed = ledger.closeEntry(kept, session, outcome, "", ledger.ledgerClock(now))
+  const closed = ledger.closeEntry(kept, session, outcome, "", dates.iso(now))
   const handoff = closed == null ? null : closed.handoff
-  sessionClose.runSessionClosers({ projectKey: mnemePaths.mnemeProjectKey() ?? "", sessionId: session, endedAt: closed == null ? ledger.ledgerClock(now) : closed.endedAt ?? ledger.ledgerClock(now), outcome, transcriptPath: "", handoff: handoff == null ? null : handoff.text })
+  sessionClose.runSessionClosers({ projectKey: mnemePaths.mnemeProjectKey() ?? "", sessionId: session, endedAt: closed == null ? dates.iso(now) : closed.endedAt ?? dates.iso(now), outcome, transcriptPath: "", handoff: handoff == null ? null : handoff.text })
   session = ""
 }
 
@@ -59,7 +59,7 @@ door function noted(text: string, now: int): bool uses files {
   if (session == "") {
     return false
   }
-  const written = ledger.recordHandoff(kept, session, text, ledger.ledgerClock(now))
+  const written = ledger.recordHandoff(kept, session, text, dates.iso(now))
   const handoff = written == null ? null : written.handoff
   return handoff != null && handoff.text == ledger.clipHandoff(text)
 }
@@ -96,7 +96,7 @@ door function noteFileTouched(path: string) uses files {
 
 door function noteSessionEngine(model: string, now: int) uses files {
   if (session != "") {
-    ledger.recordEngine(kept, session, model, ledger.ledgerClock(now))
+    ledger.recordEngine(kept, session, model, dates.iso(now))
   }
 }
 

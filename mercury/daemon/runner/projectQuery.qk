@@ -57,7 +57,7 @@ function sessions(cwd: string): json.Value uses files, shell {
     const id = listing.sessionId ?? paths.basename(gitRoot.style(), listing.fullPath).replace(".jsonl", "")
     let row: Map<string, json.Value> = new Map()
     row.set("session_id", str(id))
-    row.set("modified", str(transcriptMessages.iso(listing.modified)))
+    row.set("modified", str(dates.iso(listing.modified)))
     row.set("title", str(listing.customTitle ?? listing.summary ?? listing.firstPrompt))
     let live = false
     let mode: string | null = null
@@ -122,7 +122,7 @@ function sent(cwd: string, params: json.Value): json.Value uses files, shell, ne
   asked.set("prompt", str(message))
   asked.set("origin", { kind: "map", map: origin })
   asked.set("by", str(`mcp:${sender}`))
-  asked.set("sentAt", str(transcriptMessages.iso(clock.now())))
+  asked.set("sentAt", str(dates.iso(clock.now())))
   const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: SEND_DEADLINE_MS })
   if (!reply.ok) {
     const words = reply.error != "" ? reply.error : "The session did not take the message"

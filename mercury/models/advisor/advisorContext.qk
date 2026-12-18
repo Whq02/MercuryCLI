@@ -194,7 +194,7 @@ function foldAdvisorContext(context: AdvisorContext, model: string): AdvisorFold
     return { compacted: 0, refused: e.message == "the summarizer returned no text" ? "the summarizer returned no text \u{2014} nothing was folded" : `the summary call failed \u{2014} ${e.message}; nothing was folded` }
   }
   const keepCursor = context.cursor != null && !tail.some(row => row.cursor != null)
-  const marker: AdvisorRow = { kind: "summary", at: transcriptMessages.iso(clock.now()), text: summary, folded: fold.length, cursor: keepCursor ? context.cursor : null }
+  const marker: AdvisorRow = { kind: "summary", at: dates.iso(clock.now()), text: summary, folded: fold.length, cursor: keepCursor ? context.cursor : null }
   commitFold(context.agentId, marker, fold.length)
   return { compacted: fold.length, refused: null }
 }

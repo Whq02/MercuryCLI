@@ -155,7 +155,7 @@ function encoded(mut tail: Tail, entry: Map<string, json.Value>, now: int): stri
   tail.ordinal = ordinal
   let source: Map<string, json.Value> = new Map()
   source.set("channel", processState.getIsNonInteractiveSession() ? "sdk" : "interactive")
-  const ctx: entryCodec.EncodeContext = { sessionId: tail.sessionId, ordinal, observedAt: transcriptMessages.iso(now), source: entryCodec.value(source), recordId: transcriptMessages.mint() }
+  const ctx: entryCodec.EncodeContext = { sessionId: tail.sessionId, ordinal, observedAt: dates.iso(now), source: entryCodec.value(source), recordId: transcriptMessages.mint() }
   return stringified(entryCodec.entryToRecord(entry, ctx))
 }
 
@@ -461,7 +461,7 @@ function folds(text: string, line: string, mut tail: Tail, now: int, mut out: st
   boundary.set("subtype", "compact_boundary")
   boundary.set("content", "Conversation compacted")
   boundary.set("isMeta", false)
-  boundary.set("timestamp", transcriptMessages.iso(now))
+  boundary.set("timestamp", dates.iso(now))
   let own = entryCodec.object(json.parse(line)) ?? new Map()
   const ledger = own.get("ledger")
   if (ledger != null) {

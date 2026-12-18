@@ -34,12 +34,8 @@ function joined(base: string, name: string): string uses files {
   return paths.join(filesPath.style(), base, name)
 }
 
-function now(): string uses clock {
-  return dates.format(clock.now()) ?? ""
-}
-
 function stageOf(stage: string): Stage uses clock {
-  return { stage, step: null, total: null, secondsPerStep: null, updatedAt: now() }
+  return { stage, step: null, total: null, secondsPerStep: null, updatedAt: dates.iso(clock.now()) }
 }
 
 function freshProgress(): Progress uses clock {
@@ -91,7 +87,7 @@ function feed(mut progress: Progress, chunk: string) uses clock {
     } else if (step != null) {
       const stage = progress.current.stage == "conditioning" ? "denoise" : progress.current.stage
       const rate = figure(regex.group(step, line, 3)) ?? 0.0
-      progress.current = { stage, step: parseInt(regex.group(step, line, 1) ?? "", 10), total: parseInt(regex.group(step, line, 2) ?? "", 10), secondsPerStep: regex.group(step, line, 4) == "it/s" ? 1.0 / rate : rate, updatedAt: now() }
+      progress.current = { stage, step: parseInt(regex.group(step, line, 1) ?? "", 10), total: parseInt(regex.group(step, line, 2) ?? "", 10), secondsPerStep: regex.group(step, line, 4) == "it/s" ? 1.0 / rate : rate, updatedAt: dates.iso(clock.now()) }
     }
   }
 }
@@ -846,7 +842,7 @@ function recordedJob(file: string, kind: string, id: string, fields: Map<string,
   for (const [key, value] of fields) {
     row.set(key, value)
   }
-  row.set("updatedAt", now())
+  row.set("updatedAt", dates.iso(clock.now()))
   if (index >= 0) {
     jobs[index] = { kind: "map", map: row }
   } else {
@@ -909,7 +905,7 @@ function polled(root: string, kind: string, mode: string, body: json.Value, d: D
     }
     first.set("status", "submitted")
     first.set("progress", stageJson(state.progress.current))
-    first.set("createdAt", now())
+    first.set("createdAt", dates.iso(clock.now()))
     recordJob(root, kind, jobId, first)
   }
   while (true) {

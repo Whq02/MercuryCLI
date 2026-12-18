@@ -1,9 +1,5 @@
 type Switch = { on: bool, scope: "everywhere" | "project" | "off", committedProposal: bool | null }
 
-function nowIso(): string uses clock {
-  return dates.format(clock.now()) ?? ""
-}
-
 function enabledAt(source: settingSources.SettingSource, keys: string[]): json.Value uses files, shell {
   return extensionBlocklist.at(settings.getEnabledSettingsForSource(source), keys)
 }
@@ -235,7 +231,7 @@ function installFromSource(label: string, name: string, progress: (line: string)
     return refusedInstall(`copy failed: could not move it into ${destination}`)
   }
   const hash = extensionManifest.contributionsHash(manifest.manifest, destination)
-  const now = nowIso()
+  const now = dates.iso(clock.now())
   let record: Map<string, json.Value> = new Map()
   record.set("name", name)
   record.set("label", label)
@@ -283,7 +279,7 @@ function approve(id: string, scope: "everywhere" | "project", given: string | nu
     return manifest.status == "missing" ? `${id}: manifest missing at ${root}` : `${id}: manifest invalid: ${manifest.errors.length > 0 ? manifest.errors[0] : ""}`
   }
   const hash = extensionManifest.contributionsHash(manifest.manifest, root)
-  const now = nowIso()
+  const now = dates.iso(clock.now())
   const version = extensionManifest.textOf(manifest.manifest, "version")
   let approval: Map<string, json.Value> = new Map()
   approval.set("version", version)
@@ -645,7 +641,7 @@ function update(id: string, progress: (line: string) => void uses screen): Updat
     extensionRecords.logAct(`update fetched: ${id} ${version} \u{2192} ${entry.version} (needs approval)`)
     return { ok: true, outcome: "needs-approval", id, from: version, to: entry.version, record: pending, newManifest: manifest.manifest, oldManifest: oldShown, reason: "" }
   }
-  const moved = moveRecordToVersion(record, entry.version, destination, hash, commit, nowIso())
+  const moved = moveRecordToVersion(record, entry.version, destination, hash, commit, dates.iso(clock.now()))
   const error = writeRecord(id, moved)
   if (error != "") {
     return refusedUpdate(error)
@@ -663,7 +659,7 @@ function approveUpdate(id: string): UpdateOutcome uses files, shell, clock {
   if (pending == null) {
     return refusedUpdate(`${id} has no fetched update waiting`)
   }
-  const now = nowIso()
+  const now = dates.iso(clock.now())
   const version = extensionRecords.textOr(pending, "version")
   const hash = extensionRecords.textOr(pending, "contributionsHash")
   let moved = moveRecordToVersion(record, version, extensionRecords.textOr(pending, "path"), hash, extensionRecords.text(pending, "commit"), now)
@@ -720,7 +716,7 @@ function swapToPrevious(id: string): UpdateOutcome uses files, shell, clock {
   if (!extensionRoster.exists(previousPath)) {
     return refusedUpdate(`the previous folder is gone: ${previousPath}`)
   }
-  const now = nowIso()
+  const now = dates.iso(clock.now())
   const version = extensionRecords.textOr(previous, "version")
   let current: Map<string, json.Value> = new Map()
   current.set("version", extensionRecords.textOr(record, "version"))

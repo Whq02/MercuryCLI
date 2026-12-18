@@ -698,7 +698,7 @@ function consolidateLocked(dir: string, now: int, rewriter: MnemeRewriter | null
     restoreConsumed(dir, consumed.files)
     return { ...skipped(`draft refused: ${refusal}`), refusedDraft: refusal }
   }
-  const nowIso = mnemeFootnotes.iso(now)
+  const nowIso = dates.iso(now)
   const counter = meta.seqCounter + assigned.length
   if (!mnemeLibrary.writeLibraryMeta({ version: 1, seqCounter: counter, lastConsolidatedAt: nowIso }, dir)) {
     restoreConsumed(dir, consumed.files)

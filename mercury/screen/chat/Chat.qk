@@ -197,7 +197,7 @@ function waitingOn(turn: streamToScreen.Live): streamToScreen.Live | null {
 
 function wokenLines(route: string, now: int) uses files, shell {
   for (const wake of sessionScheduleBridge.takeDueLocalWakes(now)) {
-    const step = localWake.localWakeStep(laneWall.sessionLaneWall(route, now), now, transcriptMessages.iso(now), null, wake.facts)
+    const step = localWake.localWakeStep(laneWall.sessionLaneWall(route, now), now, dates.iso(now), null, wake.facts)
     if (step.step == "wait") {
       sessionScheduleBridge.armLocalWake(max(1, (step.delayMs + 999) / 1000), wake.prompt, wake.facts, now)
     } else {

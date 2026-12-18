@@ -266,16 +266,12 @@ function livePreflightOf(modelKey: string, nextFireMs: int | null): SaturnFormPr
   return { ok: true, account: derivation.account, reason: "", verdict: saturnAccount.scheduleAccountVerdict(derivation.account, nextFireMs, live) }
 }
 
-function isoOf(ms: int): string {
-  return dates.format(ms) ?? `${ms}`
-}
-
 function saturnVerdictSentence(v: saturn.ScheduleAccountVerdictV1): string {
   switch (v.state) {
     case "ready":
       return "preflight: ready"
     case "expiring":
-      return `preflight: warned at schedule time \u{2014} the sign-in's known expiry (${isoOf(v.expiresAt)}) lands before this fire; re-login by then or it fires held`
+      return `preflight: warned at schedule time \u{2014} the sign-in's known expiry (${dates.iso(v.expiresAt)}) lands before this fire; re-login by then or it fires held`
     case "expired":
       return "preflight: sign-in expired \u{2014} re-login now (/logins) or it's born held"
     case "signed-out":
@@ -284,7 +280,7 @@ function saturnVerdictSentence(v: saturn.ScheduleAccountVerdictV1): string {
       return `preflight: no local server answering \u{2014} start it (or set MERCURY_LOCAL_BASE_URL), then ${configRowFacts.LOCAL_PULL_RECOMMENDATION}, ${localsetupWords.LOCAL_SETUP_OFFER}, or the fire is born held`
     case "rate-limited":
       const retry = v.retryAt
-      return `preflight: rate-limited \u{2014} a due fire holds until the window ends${retry != null ? ` (~${isoOf(retry)})` : ""}`
+      return `preflight: rate-limited \u{2014} a due fire holds until the window ends${retry != null ? ` (~${dates.iso(retry)})` : ""}`
   }
 }
 

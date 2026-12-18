@@ -4,10 +4,6 @@ function value(m: Map<string, json.Value>): json.Value {
   return entryCodec.value(m)
 }
 
-function iso(ms: int): string {
-  return dates.format(ms) ?? "1970-01-01T00:00:00.000Z"
-}
-
 function mint(): string uses random {
   return oauthLifecycle.uuid(random.bytes(16))
 }
@@ -20,7 +16,7 @@ function annotated(mut chain: Chain, at: int | null, uuid: string, extra: Map<st
     entry.set(k, v)
   }
   entry.set("uuid", uuid)
-  entry.set("timestamp", iso(at ?? chain.now))
+  entry.set("timestamp", dates.iso(at ?? chain.now))
   entry.set("entrypoint", "cli")
   entry.set("cwd", chain.cwd)
   entry.set("sessionId", chain.sessionId)

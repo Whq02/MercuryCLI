@@ -120,7 +120,7 @@ function correctLocked(targetSeq: int, text: string, source: string, dir: string
   let doc = live.doc
   const meta = mnemeLibrary.readLibraryMeta(dir)
   const newSeq = meta.seqCounter + 1
-  const nowIso = mnemeFootnotes.iso(now)
+  const nowIso = dates.iso(now)
   let libraryLive: int[] = []
   for (const d of mnemeConsolidate.allDocs(dir)) {
     libraryLive = libraryLive.concat(mnemeTopicDocs.liveSeqs(d))
@@ -196,7 +196,7 @@ function retireLocked(targetSeq: int, reason: string, source: string, dir: strin
   let doc = live.doc
   const meta = mnemeLibrary.readLibraryMeta(dir)
   const newSeq = meta.seqCounter + 1
-  const nowIso = mnemeFootnotes.iso(now)
+  const nowIso = dates.iso(now)
   if (!mnemeLibrary.writeLibraryMeta({ version: 1, seqCounter: newSeq, lastConsolidatedAt: meta.lastConsolidatedAt }, dir)) {
     return refusal("error", `memory library meta unreadable at ${mnemeLibrary.libraryMetaPath(dir)}`)
   }
@@ -272,7 +272,7 @@ function pointLocked(targetSeq: int, replacementSeq: int, reason: string, source
   const target = live.entry
   const meta = mnemeLibrary.readLibraryMeta(dir)
   const newSeq = meta.seqCounter + 1
-  const nowIso = mnemeFootnotes.iso(now)
+  const nowIso = dates.iso(now)
   if (!mnemeLibrary.writeLibraryMeta({ version: 1, seqCounter: newSeq, lastConsolidatedAt: meta.lastConsolidatedAt }, dir)) {
     return refusal("error", `memory library meta unreadable at ${mnemeLibrary.libraryMetaPath(dir)}`)
   }

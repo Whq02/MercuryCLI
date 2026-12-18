@@ -35,10 +35,6 @@ function cardStateOf(mission: ActiveMission): string {
   return mission.met ? "met" : mission.paused != null ? "paused" : "armed"
 }
 
-function iso(ms: int): string {
-  return dates.format(ms) ?? ""
-}
-
 function persistCard(sessionId: string, mission: ActiveMission, state: string): string | null uses files, shell, clock {
   const standing = missionCard.readMissionCard(sessionId)
   if (standing != null && missionCard.missionCardStands(standing.state)) {
@@ -53,7 +49,7 @@ function persistCard(sessionId: string, mission: ActiveMission, state: string): 
     return null
   }
   const done = state == "met" || state == "cleared"
-  const card: missionCard.MissionCard = { schema: 1, sessionId, goal: mission.condition, state, nextStep: done ? null : (mission.lastReason ?? `keep working toward the goal; end a turn with one evidence line per criterion and the ${sentinel.MISSION_MET_SENTINEL} line once its end state holds`), iterations: mission.iterations, setAt: iso(mission.setAt), updatedAt: iso(clock.now()), outcome: mission.outcome }
+  const card: missionCard.MissionCard = { schema: 1, sessionId, goal: mission.condition, state, nextStep: done ? null : (mission.lastReason ?? `keep working toward the goal; end a turn with one evidence line per criterion and the ${sentinel.MISSION_MET_SENTINEL} line once its end state holds`), iterations: mission.iterations, setAt: dates.iso(mission.setAt), updatedAt: dates.iso(clock.now()), outcome: mission.outcome }
   const written = missionCard.writeMissionCard(card)
   return written.ok ? null : missionCard.missionCardUnwrittenWords()
 }
@@ -252,7 +248,7 @@ function judgeMission(sessionId: string, setAt: int, target: route.Target, selec
   }
   mission = { ...mission, verdict, iterations: mission.iterations + 1 }
   if (verdict.kind == "met") {
-    const outcome: missionCard.MissionOutcome = { reason: verdict.reason, metAt: iso(clock.now()), turns: mission.iterations }
+    const outcome: missionCard.MissionOutcome = { reason: verdict.reason, metAt: dates.iso(clock.now()), turns: mission.iterations }
     mission = { ...mission, met: true, closed: "met", outcome, lastReason: `met \u{2014} ${verdict.reason}` }
     storeMission(sessionId, mission)
     const saveWarning = persistCard(sessionId, mission, "met")
