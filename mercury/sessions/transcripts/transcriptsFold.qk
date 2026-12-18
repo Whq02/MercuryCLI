@@ -1,20 +1,127 @@
-function recall(before: string): transcriptReader.Past fails json.BadJson | json.Mismatch {
-  let past = transcriptReader.empty()
-  for (const text of before.split("\n")) {
-    if (text != "") {
-      const note: transcriptEntries.Note = json.parse(text)
-      switch (note.kind) {
-        case "end": transcriptReader.took(past, note.turn, note.turns, note.user, note.model)
-        case "part": transcriptReader.took(past, note.turn, note.turns, note.user, note.model)
-        case "prune": past.history = pruneToolResults.pruned(past.history, note.replacements)
-        case "lost": past.history.push({ role: "user", parts: [dialog.text(prompts.lost(note.line))] })
-        case "clear": past = { ...transcriptReader.empty(), began: note.at }
-        case "fold": foldResult.recalled(past, note)
-        case "merge": foldResult.rejoined(past, note.text)
-        case "title": past.title = note.title
-        case "rules": past.rules = note.rules
+type Ask = { turn: int, line: string, own: bool }
+
+type Folded = { past: transcriptReader.Past, own: bool }
+
+function own(entry: Map<string, json.Value>): Map<string, json.Value> | null {
+  return entryCodec.object(entry.get("quicksilver"))
+}
+
+function number(v: json.Value): int {
+  return v != null && v.kind == "int" ? v : 0
+}
+
+function promptText(row: Map<string, json.Value>): string | null {
+  if (rowGraph.typeOf(row) != "user" || entryCodec.yes(row.get("isMeta")) || entryCodec.yes(row.get("isCompactSummary")) || entryCodec.yes(row.get("isVirtual")) || conversationEnd.isToolUseResultMessage(row)) {
+    return null
+  }
+  const content = rowGraph.messageOf(row).get("content")
+  if (content != null && content.kind == "string") {
+    return content
+  }
+  if (content != null && content.kind == "list") {
+    for (const block of content.list) {
+      const b = entryCodec.object(block)
+      if (b != null && rowGraph.str(b.get("type")) == "text") {
+        return rowGraph.str(b.get("text"))
       }
     }
   }
-  return past
+  return null
+}
+
+function fold(text: string): Folded fails json.BadJson | json.Mismatch {
+  let past = transcriptReader.empty()
+  let rows: Map<string, Map<string, json.Value>> = new Map()
+  let order: string[] = []
+  let bridge: Map<string, string> = new Map()
+  let prunes: pruneToolResults.Replaced[][] = []
+  let asking: Ask | null = null
+  let turns = 0
+  let ownLast = false
+  for (const entry of transcriptDecode.decodeTranscriptBuffer(text).entries) {
+    const kind = rowGraph.typeOf(entry)
+    const fields = own(entry)
+    switch (kind) {
+      case "user", "assistant", "system", "attachment":
+        const uuid = rowGraph.uuidOf(entry)
+        if (uuid == "") {
+          continue
+        }
+        const parent = rowGraph.parentOf(entry)
+        let row = entry
+        if (parent != "" && bridge.has(parent)) {
+          const bridged = bridge.get(parent) ?? ""
+          row = rowGraph.withParent(entry, bridged)
+        }
+        if (!rows.has(uuid)) {
+          order.push(uuid)
+        }
+        rows.set(uuid, row)
+        if (rowGraph.isFoldBoundary(row)) {
+          prunes = []
+          if (fields != null) {
+            const note: transcriptEntries.Note = json.parse(json.stringify(entryCodec.value(fields)))
+            foldResult.recalled(past, note)
+          }
+        }
+        const said: string | null = asking == null ? null : promptText(row)
+        if (asking != null && said != null) {
+          past.asked.push({ turn: asking.turn, at: transcriptMessages.stamp(row) ?? 0, line: asking.own ? asking.line : said })
+          asking = null
+        }
+      case "progress":
+        const parent = rowGraph.parentOf(entry)
+        bridge.set(rowGraph.uuidOf(entry), parent != "" && bridge.has(parent) ? bridge.get(parent) ?? "" : parent)
+      case "custom-title":
+        past.title = rowGraph.str(entry.get("customTitle"))
+      case "turn-start":
+        turns = fields == null ? turns + 1 : number(fields.get("turn"))
+        asking = { turn: turns, line: fields == null ? "" : rowGraph.str(fields.get("line")), own: fields != null }
+        ownLast = fields != null
+      case "turn-end", "turn-part":
+        if (fields != null && fields.has("user")) {
+          past.user = number(fields.get("user"))
+          past.model = number(fields.get("model"))
+        }
+        if (kind == "turn-end") {
+          ownLast = fields != null
+        }
+      case "clear":
+        past = { ...transcriptReader.empty(), began: number(entry.get("at")) }
+        rows = new Map()
+        order = []
+        prunes = []
+      case "rules":
+        past.rules = json.parse(json.stringify(entryCodec.orList(entry.get("rules"))))
+      case "prune":
+        const replaced: pruneToolResults.Replaced[] = json.parse(json.stringify(entryCodec.orList(entry.get("replacements"))))
+        prunes.push(replaced)
+      case "fold-merge":
+        foldResult.rejoined(past, rowGraph.str(entry.get("text")))
+    }
+  }
+  let g = rowGraph.build(rows, order)
+  rowGraph.finish(g)
+  const elected = conversationEnd.electConversationEnd(g)
+  let chain: Map<string, json.Value>[] = []
+  if (elected != null) {
+    chain = elected.rows
+  }
+  if (!ownLast) {
+    chain = conversationRecovery.deserializeMessages(chain)
+  }
+  let history = transcriptMessages.turnsOfRows(chain)
+  const summary = chain.find(row => rowGraph.typeOf(row) == "user" && !entryCodec.yes(row.get("isVirtual")))
+  if (past.entries.length > 0 && history.length > 0 && summary != null && entryCodec.yes(summary.get("isCompactSummary")) && history[0].parts.length > 0) {
+    history[0].parts[0] = dialog.text(foldEntries.recap(past.entries, past.now, past.closes))
+  }
+  for (const replaced of prunes) {
+    history = pruneToolResults.pruned(history, replaced)
+  }
+  past.history = history
+  return { past, own: ownLast }
+}
+
+function recall(before: string): transcriptReader.Past fails json.BadJson | json.Mismatch {
+  return fold(before).past
 }

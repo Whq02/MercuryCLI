@@ -1,4 +1,4 @@
-function fresh(mut chatting: chat.Chatting, now: int): bool uses files, shell, screen, secrets {
+function fresh(mut chatting: chat.Chatting, now: int): bool uses files, shell, screen, secrets, clock, random {
   const record = chatting.kept.record
   const title = transcriptReader.past(record).title
   if (!transcriptsWriter.cleared(chatting.kept, now)) {
@@ -12,7 +12,7 @@ function fresh(mut chatting: chat.Chatting, now: int): bool uses files, shell, s
   return true
 }
 
-function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets, random {
   if (!fresh(chatting, clock.now())) {
     chatting.status = 1
   }

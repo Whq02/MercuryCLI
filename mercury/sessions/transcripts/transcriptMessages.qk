@@ -1,0 +1,411 @@
+type Chain = { parent: string, source: string, sessionId: string, cwd: string, model: string, now: int }
+
+function value(m: Map<string, json.Value>): json.Value {
+  return entryCodec.value(m)
+}
+
+function iso(ms: int): string {
+  return dates.format(ms) ?? "1970-01-01T00:00:00.000Z"
+}
+
+function mint(): string uses random {
+  return oauthLifecycle.uuid(random.bytes(16))
+}
+
+function annotated(mut chain: Chain, at: int | null, uuid: string, extra: Map<string, json.Value>): Map<string, json.Value> {
+  let entry: Map<string, json.Value> = new Map()
+  entry.set("parentUuid", chain.parent == "" ? null : chain.parent)
+  entry.set("isSidechain", false)
+  for (const [k, v] of extra) {
+    entry.set(k, v)
+  }
+  entry.set("uuid", uuid)
+  entry.set("timestamp", iso(at ?? chain.now))
+  entry.set("entrypoint", "cli")
+  entry.set("cwd", chain.cwd)
+  entry.set("sessionId", chain.sessionId)
+  entry.set("version", requestHeaders.VERSION)
+  chain.parent = uuid
+  return entry
+}
+
+function textBlock(text: string): json.Value {
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", "text")
+  block.set("text", text)
+  return value(block)
+}
+
+function imageBlock(media: string, data: string): json.Value {
+  let source: Map<string, json.Value> = new Map()
+  source.set("type", "base64")
+  source.set("media_type", media)
+  source.set("data", data)
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", "image")
+  block.set("source", value(source))
+  return value(block)
+}
+
+function message(role: string, content: json.Value): Map<string, json.Value> {
+  let m: Map<string, json.Value> = new Map()
+  m.set("role", role)
+  m.set("content", content)
+  return m
+}
+
+function userEntry(mut chain: Chain, at: int | null, content: json.Value, extra: Map<string, json.Value>) : Map<string, json.Value> uses random {
+  let entry = annotated(chain, at, mint(), extra)
+  entry.set("type", "user")
+  entry.set("message", value(message("user", content)))
+  return entry
+}
+
+function resultBlock(part: dialog.Part): json.Value {
+  let block: Map<string, json.Value> = new Map()
+  if (part.kind != "result") {
+    return value(block)
+  }
+  block.set("type", "tool_result")
+  block.set("tool_use_id", part.id)
+  const images = part.images ?? []
+  if (images.length > 0) {
+    let content: json.Value[] = []
+    if (part.text != "") {
+      content.push(textBlock(part.text))
+    }
+    for (const picture of images) {
+      content.push(imageBlock(picture.media, picture.data))
+    }
+    block.set("content", entryCodec.list(content))
+  } else {
+    block.set("content", part.text)
+  }
+  block.set("is_error", part.failed)
+  return value(block)
+}
+
+function anthropicUsage(usage: dialog.Usage): Map<string, json.Value> {
+  let u: Map<string, json.Value> = new Map()
+  u.set("input_tokens", usage.input)
+  u.set("output_tokens", usage.output)
+  u.set("cache_read_input_tokens", usage.cached)
+  u.set("cache_creation_input_tokens", usage.written)
+  const five = usage.written5m
+  const hour = usage.written1h
+  if (five != null || hour != null) {
+    let creation: Map<string, json.Value> = new Map()
+    creation.set("ephemeral_1h_input_tokens", hour ?? 0)
+    creation.set("ephemeral_5m_input_tokens", five ?? 0)
+    u.set("cache_creation", value(creation))
+  }
+  return u
+}
+
+function usageValue(usage: dialog.Usage): json.Value {
+  let u: Map<string, json.Value> = new Map()
+  u.set("input", usage.input)
+  u.set("output", usage.output)
+  u.set("cached", usage.cached)
+  u.set("reasoning", usage.reasoning)
+  u.set("total", usage.total)
+  u.set("written", usage.written)
+  const five = usage.written5m
+  if (five != null) {
+    u.set("written5m", five)
+  }
+  const hour = usage.written1h
+  if (hour != null) {
+    u.set("written1h", hour)
+  }
+  return value(u)
+}
+
+function thinkingBlock(text: string): json.Value {
+  const raw = entryCodec.object(inputOf(text))
+  if (raw != null && raw.has("type")) {
+    return value(raw)
+  }
+  return textOnlyThinking(text)
+}
+
+function textOnlyThinking(text: string): json.Value {
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", "thinking")
+  block.set("thinking", text)
+  return value(block)
+}
+
+function inputOf(text: string): json.Value {
+  const parsed = json.parse(text) catch {
+    return entryCodec.value(new Map())
+  }
+  return parsed
+}
+
+function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.Value> uses random {
+  let content: json.Value[] = []
+  let ids: json.Value[] = []
+  let bindings: json.Value[] = []
+  let marked = false
+  let calls = false
+  for (const part of turn.parts) {
+    switch (part.kind) {
+      case "text":
+        content.push(textBlock(part.text))
+        ids.push(part.id)
+        bindings.push("")
+        marked = marked || part.id != ""
+      case "thinking":
+        content.push(thinkingBlock(part.text))
+        ids.push(part.id)
+        bindings.push(part.binding)
+        marked = marked || part.id != "" || part.binding != ""
+      case "call":
+        let block: Map<string, json.Value> = new Map()
+        block.set("type", "tool_use")
+        block.set("id", part.id)
+        block.set("name", part.name)
+        block.set("input", inputOf(part.text))
+        content.push(value(block))
+        ids.push(part.id)
+        bindings.push("")
+        calls = true
+    }
+  }
+  const uuid = mint()
+  let m: Map<string, json.Value> = new Map()
+  m.set("id", `msg_${uuid}`)
+  m.set("type", "message")
+  m.set("role", "assistant")
+  m.set("model", chain.model)
+  m.set("content", entryCodec.list(content))
+  m.set("stop_reason", calls ? "tool_use" : "end_turn")
+  m.set("stop_sequence", null)
+  const usage = turn.usage
+  if (usage != null) {
+    m.set("usage", value(anthropicUsage(usage)))
+  }
+  let extra: Map<string, json.Value> = new Map()
+  let qk: Map<string, json.Value> = new Map()
+  if (marked) {
+    qk.set("ids", entryCodec.list(ids))
+    qk.set("bindings", entryCodec.list(bindings))
+  }
+  if (usage != null) {
+    qk.set("usage", usageValue(usage))
+  }
+  let entry = annotated(chain, turn.at ?? null, uuid, extra)
+  entry.set("type", "assistant")
+  entry.set("message", value(m))
+  if (qk.size > 0) {
+    entry.set("quicksilver", value(qk))
+  }
+  return entry
+}
+
+function said(mut chain: Chain, at: int | null, blocks: json.Value[], mut out: Map<string, json.Value>[]) uses random {
+  if (blocks.length == 0) {
+    return
+  }
+  const first = entryCodec.object(blocks[0])
+  const only = blocks.length == 1 && first != null && rowGraph.str(first.get("type")) == "text"
+  out.push(userEntry(chain, at, only && first != null ? first.get("text") : entryCodec.list(blocks), new Map()))
+}
+
+function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Value>[] uses random {
+  if (turn.role == "assistant") {
+    const entry = assistantEntry(chain, turn)
+    chain.source = rowGraph.uuidOf(entry)
+    return [entry]
+  }
+  let out: Map<string, json.Value>[] = []
+  let blocks: json.Value[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "text") {
+      blocks.push(textBlock(part.text))
+    } else if (part.kind == "image") {
+      blocks.push(imageBlock(part.media, part.data))
+    } else if (part.kind == "result") {
+      said(chain, turn.at ?? null, blocks, out)
+      blocks = []
+      let extra: Map<string, json.Value> = new Map()
+      extra.set("toolUseResult", part.text)
+      if (chain.source != "") {
+        extra.set("sourceToolAssistantUUID", chain.source)
+      }
+      out.push(userEntry(chain, turn.at ?? null, entryCodec.list([resultBlock(part)]), extra))
+    }
+  }
+  said(chain, turn.at ?? null, blocks, out)
+  return out
+}
+
+function stamp(row: Map<string, json.Value>): int | null {
+  const text = rowGraph.stampOf(row)
+  if (text == "") {
+    return null
+  }
+  const at = dates.parse(text) catch {
+    return null
+  }
+  return at
+}
+
+function number(v: json.Value): int {
+  return v != null && v.kind == "int" ? v : 0
+}
+
+function usageOf(row: Map<string, json.Value>): dialog.Usage | null {
+  const qk = entryCodec.object(row.get("quicksilver"))
+  const kept: Map<string, json.Value> | null = qk == null ? null : entryCodec.object(qk.get("usage"))
+  if (kept != null) {
+    let usage: dialog.Usage = { input: number(kept.get("input")), output: number(kept.get("output")), cached: number(kept.get("cached")), reasoning: number(kept.get("reasoning")), total: number(kept.get("total")), written: number(kept.get("written")) }
+    if (kept.has("written5m")) {
+      usage.written5m = number(kept.get("written5m"))
+    }
+    if (kept.has("written1h")) {
+      usage.written1h = number(kept.get("written1h"))
+    }
+    return usage
+  }
+  const u = entryCodec.object(rowGraph.messageOf(row).get("usage"))
+  if (u == null) {
+    return null
+  }
+  const input = number(u.get("input_tokens"))
+  const output = number(u.get("output_tokens"))
+  const cached = number(u.get("cache_read_input_tokens"))
+  const written = number(u.get("cache_creation_input_tokens"))
+  const details = entryCodec.object(u.get("output_tokens_details"))
+  let usage: dialog.Usage = { input, output, cached, reasoning: details == null ? 0 : number(details.get("thinking_tokens")), total: input + output + cached + written, written }
+  const creation = entryCodec.object(u.get("cache_creation"))
+  if (creation != null) {
+    usage.written5m = number(creation.get("ephemeral_5m_input_tokens"))
+    usage.written1h = number(creation.get("ephemeral_1h_input_tokens"))
+  }
+  return usage
+}
+
+function listed(qk: Map<string, json.Value> | null, key: string, i: int): string {
+  if (qk == null) {
+    return ""
+  }
+  const items = qk.get(key)
+  return items != null && items.kind == "list" && i < items.list.length ? rowGraph.str(items.list[i]) : ""
+}
+
+function resultText(content: json.Value): string {
+  if (content == null) {
+    return ""
+  }
+  if (content.kind == "string") {
+    return content
+  }
+  if (content.kind != "list") {
+    return ""
+  }
+  let texts: string[] = []
+  for (const item of content.list) {
+    const b = entryCodec.object(item)
+    if (b != null && rowGraph.str(b.get("type")) == "text") {
+      texts.push(rowGraph.str(b.get("text")))
+    }
+  }
+  return texts.join("\n")
+}
+
+function pictures(content: json.Value): dialog.Picture[] {
+  let out: dialog.Picture[] = []
+  if (content == null || content.kind != "list") {
+    return out
+  }
+  for (const item of content.list) {
+    const b = entryCodec.object(item)
+    if (b != null && rowGraph.str(b.get("type")) == "image") {
+      const source = entryCodec.object(b.get("source")) ?? new Map()
+      out.push({ media: rowGraph.str(source.get("media_type")), data: rowGraph.str(source.get("data")) })
+    }
+  }
+  return out
+}
+
+function partsOf(row: Map<string, json.Value>): dialog.Part[] {
+  const assistant = rowGraph.typeOf(row) == "assistant"
+  const content = rowGraph.messageOf(row).get("content")
+  if (content != null && content.kind == "string") {
+    return [dialog.text(content)]
+  }
+  if (content == null || content.kind != "list") {
+    return []
+  }
+  const qk = entryCodec.object(row.get("quicksilver"))
+  const model = rowGraph.str(rowGraph.messageOf(row).get("model"))
+  let parts: dialog.Part[] = []
+  for (let i = 0; i < content.list.length; i += 1) {
+    const b = entryCodec.object(content.list[i]) ?? new Map()
+    const kind = rowGraph.str(b.get("type"))
+    if (kind == "text") {
+      parts.push({ kind: "text", id: listed(qk, "ids", i), text: rowGraph.str(b.get("text")) })
+    } else if (assistant && (kind == "thinking" || kind == "redacted_thinking" || kind == "reasoning")) {
+      const binding = listed(qk, "bindings", i)
+      const id = listed(qk, "ids", i)
+      parts.push({ kind: "thinking", id: id != "" ? id : rowGraph.str(b.get("id")), binding: binding != "" ? binding : kind == "reasoning" ? `responses/openai/${model}` : `anthropic/anthropic/${model}`, text: json.stringify(content.list[i]) })
+    } else if (kind == "tool_use") {
+      const input = b.get("input")
+      parts.push(dialog.call(rowGraph.str(b.get("id")), rowGraph.str(b.get("name")), input == null ? "{}" : json.stringify(input)))
+    } else if (kind == "tool_result") {
+      const body = b.get("content")
+      const images = pictures(body)
+      const failed = entryCodec.yes(b.get("is_error"))
+      if (images.length > 0) {
+        parts.push({ kind: "result", id: rowGraph.str(b.get("tool_use_id")), text: resultText(body), failed, images })
+      } else {
+        parts.push(dialog.result(rowGraph.str(b.get("tool_use_id")), resultText(body), failed))
+      }
+    } else if (kind == "image") {
+      const source = entryCodec.object(b.get("source")) ?? new Map()
+      parts.push({ kind: "image", media: rowGraph.str(source.get("media_type")), data: rowGraph.str(source.get("data")) })
+    }
+  }
+  return parts
+}
+
+function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
+  let turns: dialog.Turn[] = []
+  let lastId = ""
+  for (const row of rows) {
+    const kind = rowGraph.typeOf(row)
+    if (kind != "user" && kind != "assistant") {
+      continue
+    }
+    if (kind == "assistant" && entryCodec.yes(row.get("isApiErrorMessage"))) {
+      continue
+    }
+    const parts = partsOf(row)
+    if (parts.length == 0) {
+      continue
+    }
+    const id = rowGraph.messageIdOf(row)
+    const at = stamp(row)
+    const usage = kind == "assistant" ? usageOf(row) : null
+    const last = turns.length - 1
+    if (last >= 0 && turns[last].role == kind && (kind == "user" || (id != "" && id == lastId))) {
+      turns[last].parts = turns[last].parts.concat(parts)
+      if (usage != null) {
+        turns[last].usage = usage
+      }
+    } else {
+      let turn: dialog.Turn = { role: kind, parts }
+      if (at != null) {
+        turn.at = at
+      }
+      if (usage != null) {
+        turn.usage = usage
+      }
+      turns.push(turn)
+    }
+    lastId = kind == "assistant" ? id : ""
+  }
+  return turns
+}

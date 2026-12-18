@@ -1,0 +1,142 @@
+
+type MalformedLine = { line: int, snippet: string }
+
+type InvalidShape = { index: int, kind: string, reason: string }
+
+type Decoded = { entries: Map<string, json.Value>[], malformed: MalformedLine[], invalid: InvalidShape[], totalLines: int, refusal: string }
+
+type Parsed = { values: json.Value[], skipped: int }
+
+const TRANSCRIPT_FORMAT_REFUSAL = "this session file uses a retired format and cannot be opened"
+
+function stripBOM(text: string): string {
+  return text.startsWith("\u{feff}") ? text.slice(3) : text
+}
+
+function parseJSONL(data: string): Parsed {
+  const text = stripBOM(data)
+  const lines = text.split("\n")
+  const endsWithNewline = text.endsWith("\n")
+  let values: json.Value[] = []
+  let skipped = 0
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim()
+    if (line != "") {
+      try {
+        values.push(json.parse(line))
+      } catch (e: json.BadJson) {
+        if (endsWithNewline || i != lines.length - 1) {
+          skipped += 1
+        }
+      }
+    }
+  }
+  return { values, skipped }
+}
+
+function countNonEmptyLines(data: string): int {
+  let count = 0
+  let sawContent = false
+  for (let i = 0; i < data.length; i += 1) {
+    const c = data.charCodeAt(i)
+    if (c == 10) {
+      if (sawContent) {
+        count += 1
+      }
+      sawContent = false
+    } else if (!sawContent && c > 32) {
+      sawContent = true
+    }
+  }
+  return sawContent ? count + 1 : count
+}
+
+function classifyMalformed(data: string): MalformedLine[] {
+  let out: MalformedLine[] = []
+  const lines = data.split("\n")
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim()
+    if (line != "") {
+      try {
+        json.parse(line)
+      } catch (e: json.BadJson) {
+        out.push({ line: i + 1, snippet: line.slice(0, 120) })
+      }
+    }
+  }
+  return out
+}
+
+function isRecordLine(o: Map<string, json.Value>): bool {
+  const version = o.get("schemaVersion")
+  const id = o.get("recordId")
+  const payload = entryCodec.object(o.get("payload"))
+  if (payload == null) {
+    return false
+  }
+  const kind = payload.get("kind")
+  return version != null && (version.kind == "int" || version.kind == "decimal") && id != null && id.kind == "string" && kind != null && kind.kind == "string"
+}
+
+function firstParsedIsForeign(values: json.Value[]): bool {
+  if (values.length == 0) {
+    return false
+  }
+  const first = entryCodec.object(values[0])
+  return first != null && !isRecordLine(first)
+}
+
+function issuesText(issues: fabricValidate.Issue[]): string {
+  let parts: string[] = []
+  for (const issue of issues.slice(0, 3)) {
+    parts.push(`${issue.path}: ${issue.message}`)
+  }
+  return parts.join("; ")
+}
+
+function decodeTranscriptBuffer(data: string): Decoded {
+  const parsed = parseJSONL(data)
+  const totalLines = countNonEmptyLines(data)
+  if (firstParsedIsForeign(parsed.values)) {
+    return { entries: [], malformed: [], invalid: [], totalLines, refusal: TRANSCRIPT_FORMAT_REFUSAL }
+  }
+  let malformed: MalformedLine[] = []
+  if (parsed.skipped != 0 || parsed.values.length != totalLines) {
+    malformed = classifyMalformed(data)
+  }
+  let entries: Map<string, json.Value>[] = []
+  let invalid: InvalidShape[] = []
+  for (let i = 0; i < parsed.values.length; i += 1) {
+    const o = entryCodec.object(parsed.values[i])
+    if (o == null) {
+      invalid.push({ index: i, kind: "non-object", reason: "transcript line is not an object record" })
+      continue
+    }
+    if (!isRecordLine(o)) {
+      invalid.push({ index: i, kind: "not-a-record", reason: "line is not a MercuryRecord envelope" })
+      continue
+    }
+    const checked = fabricValidate.validateRecord(parsed.values[i])
+    if (!checked.ok) {
+      invalid.push({ index: i, kind: "record-invalid", reason: `record failed validation: ${issuesText(checked.issues)}` })
+      continue
+    }
+    const body = fabricValidate.bodyShapeIssue(checked.record)
+    if (body != null) {
+      invalid.push({ index: i, kind: "body-invalid", reason: `record body failed its shape: ${body.path}: ${body.message}` })
+      continue
+    }
+    const entry = entryCodec.recordToEntry(checked.record)
+    const named = entry.get("type")
+    if (named == null || named.kind != "string") {
+      invalid.push({ index: i, kind: "untyped", reason: "record carries no string `type`" })
+      continue
+    }
+    if ((entryCodec.str(named) == "user" || entryCodec.str(named) == "assistant") && entryCodec.object(entry.get("message")) == null) {
+      invalid.push({ index: i, kind: entryCodec.str(named), reason: "`message` is not an object" })
+      continue
+    }
+    entries.push(entry)
+  }
+  return { entries, malformed, invalid, totalLines, refusal: "" }
+}

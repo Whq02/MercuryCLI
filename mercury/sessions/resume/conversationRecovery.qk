@@ -54,3 +54,195 @@ function open(target: route.Target, selector: string, allowed: bool, record: str
   }
   return transcriptsWriter.lose(kept, note.turn, note.line, `Turn ${note.turn} was in flight when this chat stopped, under another build of mercury or other options. It was interrupted: its outcome is unknown and it was not repeated. Its record is kept as ${moved}.`)
 }
+
+function blocksOf(row: Map<string, json.Value>): json.Value[] {
+  const content = rowGraph.messageOf(row).get("content")
+  return content != null && content.kind == "list" ? content.list : []
+}
+
+function blockType(block: json.Value): string {
+  const b = entryCodec.object(block)
+  return b == null ? "" : rowGraph.str(b.get("type"))
+}
+
+function blockField(block: json.Value, key: string): string {
+  const b = entryCodec.object(block)
+  return b == null ? "" : rowGraph.str(b.get(key))
+}
+
+function answeredIds(rows: Map<string, json.Value>[]): string[] {
+  let answered: string[] = []
+  for (const row of rows) {
+    for (const block of blocksOf(row)) {
+      if (blockType(block) == "tool_result") {
+        answered.push(blockField(block, "tool_use_id"))
+      }
+    }
+  }
+  return answered
+}
+
+function callIds(row: Map<string, json.Value>): string[] {
+  let calls: string[] = []
+  for (const block of blocksOf(row)) {
+    if (blockType(block) == "tool_use") {
+      calls.push(blockField(block, "id"))
+    }
+  }
+  return calls
+}
+
+function syntheticUser(content: json.Value, meta: bool, extra: Map<string, json.Value>): Map<string, json.Value> {
+  let row: Map<string, json.Value> = new Map()
+  row.set("type", "user")
+  if (meta) {
+    row.set("isMeta", true)
+  }
+  for (const [k, v] of extra) {
+    row.set(k, v)
+  }
+  let m: Map<string, json.Value> = new Map()
+  m.set("role", "user")
+  m.set("content", content)
+  row.set("message", entryCodec.value(m))
+  return row
+}
+
+function settleToolUsesOfEndedRun(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
+  const answered = answeredIds(rows)
+  let settled: Map<string, json.Value>[] = []
+  let reply = ""
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index]
+    const kind = rowGraph.typeOf(row)
+    if (kind == "user") {
+      if (!blocksOf(row).some(block => blockType(block) == "tool_result")) {
+        break
+      }
+      continue
+    }
+    if (kind != "assistant") {
+      continue
+    }
+    const id = rowGraph.messageIdOf(row)
+    if (reply != "" && id != reply) {
+      break
+    }
+    reply = id
+    let opened: Map<string, json.Value>[] = []
+    for (const call of callIds(row)) {
+      if (!answered.includes(call)) {
+        let block: Map<string, json.Value> = new Map()
+        block.set("type", "tool_result")
+        block.set("tool_use_id", call)
+        block.set("content", prompts.ENDED_RUN_TOOL_RESULT)
+        block.set("is_error", true)
+        let extra: Map<string, json.Value> = new Map()
+        extra.set("toolUseResult", prompts.ENDED_RUN_TOOL_RESULT)
+        extra.set("sourceToolAssistantUUID", rowGraph.uuidOf(row))
+        opened.push(syntheticUser(entryCodec.list([entryCodec.value(block)]), false, extra))
+      }
+    }
+    settled = opened.concat(settled)
+  }
+  const all = settled.length == 0 ? rows : rows.concat(settled)
+  const resolved = answeredIds(all)
+  return all.filter(row => {
+    if (rowGraph.typeOf(row) != "assistant") {
+      return true
+    }
+    const calls = callIds(row)
+    return calls.length == 0 || calls.some(call => resolved.includes(call))
+  })
+}
+
+function thinkingOnly(row: Map<string, json.Value>): bool {
+  const blocks = blocksOf(row)
+  return blocks.length > 0 && blocks.every(block => blockType(block) == "thinking" || blockType(block) == "redacted_thinking")
+}
+
+function filterOrphanedThinkingOnlyMessages(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
+  let carried: string[] = []
+  for (const row of rows) {
+    const id = rowGraph.messageIdOf(row)
+    if (rowGraph.typeOf(row) == "assistant" && id != "" && blocksOf(row).length > 0 && !thinkingOnly(row)) {
+      carried.push(id)
+    }
+  }
+  return rows.filter(row => rowGraph.typeOf(row) != "assistant" || !thinkingOnly(row) || carried.includes(rowGraph.messageIdOf(row)))
+}
+
+function blank(block: json.Value): bool {
+  return blockType(block) == "text" && blockField(block, "text").trim() == ""
+}
+
+function filterWhitespaceOnlyAssistantMessages(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
+  return rows.filter(row => rowGraph.typeOf(row) != "assistant" || blocksOf(row).length == 0 || !blocksOf(row).every(blank))
+}
+
+function cutResult(row: Map<string, json.Value>): bool {
+  const blocks = blocksOf(row)
+  if (blocks.length == 0 || blockType(blocks[0]) != "tool_result") {
+    return false
+  }
+  const b = entryCodec.object(blocks[0]) ?? new Map()
+  const text = rowGraph.str(b.get("content"))
+  return entryCodec.yes(b.get("is_error")) && (text.startsWith("Cut off: ") || text.startsWith("Cut off by "))
+}
+
+function stopEnds(row: Map<string, json.Value>, stops: Map<string, string>): bool {
+  const stop = stops.get(rowGraph.messageIdOf(row)) ?? rowGraph.str(rowGraph.messageOf(row).get("stop_reason"))
+  return stop == "end_turn" || stop == "stop_sequence" || stop == "refusal"
+}
+
+function interrupted(rows: Map<string, json.Value>[]): bool {
+  let stops: Map<string, string> = new Map()
+  for (const row of rows) {
+    const stop = rowGraph.str(rowGraph.messageOf(row).get("stop_reason"))
+    if (rowGraph.typeOf(row) == "assistant" && stop != "") {
+      stops.set(rowGraph.messageIdOf(row), stop)
+    }
+  }
+  let last = rows.length - 1
+  while (last >= 0) {
+    const kind = rowGraph.typeOf(rows[last])
+    if (kind == "system" || kind == "progress" || kind == "attachment" || (kind == "assistant" && entryCodec.yes(rows[last].get("isApiErrorMessage")))) {
+      last -= 1
+      continue
+    }
+    break
+  }
+  if (last < 0) {
+    return false
+  }
+  const row = rows[last]
+  if (rowGraph.typeOf(row) == "assistant") {
+    const stop = stops.get(rowGraph.messageIdOf(row)) ?? rowGraph.str(rowGraph.messageOf(row).get("stop_reason"))
+    return stop != "" && !stopEnds(row, stops)
+  }
+  if (entryCodec.yes(row.get("isCompactSummary")) || entryCodec.yes(row.get("isMeta"))) {
+    return false
+  }
+  return conversationEnd.isToolUseResultMessage(row) && !cutResult(row)
+}
+
+function deserializeMessages(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
+  let messages = filterWhitespaceOnlyAssistantMessages(filterOrphanedThinkingOnlyMessages(settleToolUsesOfEndedRun(rows)))
+  if (interrupted(messages)) {
+    messages.push(syntheticUser(prompts.RESUME_PROMPT, true, new Map()))
+  }
+  let last = messages.length - 1
+  while (last >= 0 && (rowGraph.typeOf(messages[last]) == "system" || rowGraph.typeOf(messages[last]) == "progress" || rowGraph.typeOf(messages[last]) == "attachment")) {
+    last -= 1
+  }
+  if (last >= 0 && rowGraph.typeOf(messages[last]) == "user") {
+    let sentinel: Map<string, json.Value> = new Map()
+    sentinel.set("type", "assistant")
+    let m: Map<string, json.Value> = new Map()
+    m.set("role", "assistant")
+    m.set("content", entryCodec.list([transcriptMessages.textBlock(prompts.NO_RESPONSE_REQUESTED)]))
+    sentinel.set("message", entryCodec.value(m))
+    messages = messages.slice(0, last + 1).concat([sentinel], messages.slice(last + 1))
+  }
+  return messages
+}

@@ -1,0 +1,573 @@
+type Taken = { picked: Map<string, json.Value>, rest: Map<string, json.Value> }
+
+type EncodeContext = { sessionId: string, ordinal: string, observedAt: string, source: json.Value, recordId: string }
+
+const SCHEMA_VERSION = 1
+
+const MAIN_THREAD = "main"
+
+const USAGE_LIFT = [
+  ["input_tokens", "inputTokens"],
+  ["output_tokens", "outputTokens"],
+  ["cache_read_input_tokens", "cacheReadInputTokens"],
+  ["cache_creation_input_tokens", "cacheCreationInputTokens"],
+  ["service_tier", "serviceTier"],
+  ["inference_geo", "inferenceGeo"],
+  ["iterations", "iterations"],
+  ["speed", "speed"],
+]
+
+function value(m: Map<string, json.Value>): json.Value {
+  return { kind: "map", map: m }
+}
+
+function list(items: json.Value[]): json.Value {
+  return { kind: "list", list: items }
+}
+
+function orList(v: json.Value): json.Value {
+  return v == null ? list([]) : v
+}
+
+function object(v: json.Value): Map<string, json.Value> | null {
+  return v != null && v.kind == "map" ? v.map : null
+}
+
+function string(v: json.Value): string | null {
+  return v != null && v.kind == "string" ? v : null
+}
+
+function str(v: json.Value): string {
+  return v != null && v.kind == "string" ? v : ""
+}
+
+function yes(v: json.Value): bool {
+  return v != null && v.kind == "bool" && v
+}
+
+function take(obj: Map<string, json.Value>, keys: string[]): Taken {
+  let picked: Map<string, json.Value> = new Map()
+  let rest: Map<string, json.Value> = new Map()
+  for (const [k, v] of obj) {
+    if (keys.includes(k)) {
+      picked.set(k, v)
+    } else {
+      rest.set(k, v)
+    }
+  }
+  return { picked, rest }
+}
+
+function assign(mut into: Map<string, json.Value>, from: Map<string, json.Value>) {
+  for (const [k, v] of from) {
+    into.set(k, v)
+  }
+}
+
+function text(v: json.Value): string {
+  if (v == null) {
+    return "null"
+  }
+  return v.kind == "string" ? v : json.stringify(v)
+}
+
+function lifted(wire: string): bool {
+  for (const pair of USAGE_LIFT) {
+    if (pair[0] == wire) {
+      return true
+    }
+  }
+  return false
+}
+
+function mapUsage(u: Map<string, json.Value>): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  let rest: Map<string, json.Value> = new Map()
+  for (const [k, v] of u) {
+    if (!lifted(k)) {
+      rest.set(k, v)
+    }
+  }
+  for (const pair of USAGE_LIFT) {
+    if (u.has(pair[0])) {
+      out.set(pair[1], u.get(pair[0]))
+    }
+  }
+  const cc = object(rest.get("cache_creation"))
+  if (cc != null && cc.has("ephemeral_1h_input_tokens") && cc.has("ephemeral_5m_input_tokens") && cc.size == 2) {
+    let creation: Map<string, json.Value> = new Map()
+    creation.set("ephemeral1hInputTokens", cc.get("ephemeral_1h_input_tokens"))
+    creation.set("ephemeral5mInputTokens", cc.get("ephemeral_5m_input_tokens"))
+    out.set("cacheCreation", value(creation))
+    rest.delete("cache_creation")
+  }
+  if (rest.size > 0) {
+    out.set("extra", value(rest))
+  }
+  return out
+}
+
+function projectUsage(u: Map<string, json.Value>): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  for (const pair of USAGE_LIFT) {
+    if (u.has(pair[1])) {
+      out.set(pair[0], u.get(pair[1]))
+    }
+  }
+  const cc = object(u.get("cacheCreation"))
+  if (cc != null) {
+    let creation: Map<string, json.Value> = new Map()
+    creation.set("ephemeral_1h_input_tokens", cc.get("ephemeral1hInputTokens"))
+    creation.set("ephemeral_5m_input_tokens", cc.get("ephemeral5mInputTokens"))
+    out.set("cache_creation", value(creation))
+  }
+  const extra = object(u.get("extra"))
+  if (extra != null) {
+    assign(out, extra)
+  }
+  return out
+}
+
+function withExtra(mut block: Map<string, json.Value>, rest: Map<string, json.Value>): json.Value {
+  if (rest.size > 0) {
+    block.set("extra", value(rest))
+  }
+  return value(block)
+}
+
+function mapBlock(b: Map<string, json.Value>): json.Value {
+  const t = str(b.get("type"))
+  let block: Map<string, json.Value> = new Map()
+  if (t == "text") {
+    const { picked, rest } = take(b, ["type", "text", "citations"])
+    block.set("kind", "text")
+    block.set("text", picked.get("text"))
+    if (picked.has("citations")) {
+      block.set("citations", picked.get("citations"))
+    }
+    return withExtra(block, rest)
+  }
+  if (t == "thinking") {
+    const { picked, rest } = take(b, ["type", "thinking"])
+    block.set("kind", "reasoning")
+    block.set("text", picked.get("thinking"))
+    return withExtra(block, rest)
+  }
+  if (t == "redacted_thinking") {
+    const { rest } = take(b, ["type"])
+    block.set("kind", "redacted-reasoning")
+    return withExtra(block, rest)
+  }
+  if (t == "tool_use") {
+    const { picked, rest } = take(b, ["type", "id", "name", "input"])
+    block.set("kind", "tool-use")
+    block.set("callId", text(picked.get("id")))
+    block.set("name", picked.get("name"))
+    block.set("input", picked.get("input"))
+    return withExtra(block, rest)
+  }
+  if (t == "tool_result") {
+    const { picked, rest } = take(b, ["type", "tool_use_id", "content", "is_error"])
+    block.set("kind", "tool-result")
+    block.set("callId", text(picked.get("tool_use_id")))
+    if (picked.has("content")) {
+      const content = picked.get("content")
+      if (content != null && content.kind == "list") {
+        block.set("body", list(content.list.map(item => mapBlock(object(item) ?? new Map()))))
+      } else {
+        block.set("body", content)
+      }
+    }
+    if (picked.has("is_error")) {
+      block.set("isError", picked.get("is_error"))
+    }
+    return withExtra(block, rest)
+  }
+  if (t == "image" || t == "document") {
+    const { picked, rest } = take(b, ["type", "source"])
+    block.set("kind", t)
+    block.set("source", picked.get("source"))
+    return withExtra(block, rest)
+  }
+  block.set("kind", "opaque")
+  block.set("provider", "anthropic")
+  block.set("blockType", text(b.get("type")))
+  block.set("payload", value(b))
+  return value(block)
+}
+
+function blocks(items: json.Value[]): json.Value {
+  return list(items.map(item => mapBlock(object(item) ?? new Map())))
+}
+
+function projectBlock(v: json.Value): json.Value {
+  const b = object(v) ?? new Map()
+  let out: Map<string, json.Value> = new Map()
+  switch (str(b.get("kind"))) {
+    case "text":
+      out.set("type", "text")
+      out.set("text", b.get("text"))
+      if (b.has("citations")) {
+        out.set("citations", b.get("citations"))
+      }
+    case "reasoning":
+      out.set("type", "thinking")
+      out.set("thinking", b.get("text"))
+    case "redacted-reasoning":
+      out.set("type", "redacted_thinking")
+    case "tool-use":
+      out.set("type", "tool_use")
+      out.set("id", b.get("callId"))
+      out.set("name", b.get("name"))
+      out.set("input", b.get("input"))
+    case "tool-result":
+      out.set("type", "tool_result")
+      out.set("tool_use_id", b.get("callId"))
+      const body = b.get("body")
+      if (b.has("body") && body != null) {
+        out.set("content", body.kind == "list" ? list(body.list.map(projectBlock)) : body)
+      }
+      if (b.has("isError")) {
+        out.set("is_error", b.get("isError"))
+      }
+    case "image":
+      out.set("type", "image")
+      out.set("source", b.get("source"))
+    case "document":
+      out.set("type", "document")
+      out.set("source", b.get("source"))
+    case "opaque":
+      return b.get("payload")
+  }
+  const extra = object(b.get("extra"))
+  if (extra != null) {
+    assign(out, extra)
+  }
+  return value(out)
+}
+
+function mapOutcome(stop: Map<string, json.Value>): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  const reason = string(stop.get("stop_reason"))
+  const kind = reason == "refusal" ? "refusal" : reason == "model_context_window_exceeded" ? "context-limit" : reason == "max_tokens" ? "output-limit" : ""
+  out.set("result", kind == "" ? "completed" : kind)
+  if (kind == "" && stop.has("stop_reason")) {
+    out.set("stopReason", stop.get("stop_reason"))
+  }
+  if (stop.has("stop_sequence")) {
+    out.set("stopSequence", stop.get("stop_sequence"))
+  }
+  return out
+}
+
+function projectOutcome(o: Map<string, json.Value>): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  const result = str(o.get("result"))
+  switch (result) {
+    case "refusal", "context-limit", "output-limit":
+      out.set("stop_reason", result == "refusal" ? "refusal" : result == "context-limit" ? "model_context_window_exceeded" : "max_tokens")
+      if (o.has("stopSequence")) {
+        out.set("stop_sequence", o.get("stopSequence"))
+      }
+    case "completed":
+      if (o.has("stopReason")) {
+        out.set("stop_reason", o.get("stopReason"))
+      }
+      if (o.has("stopSequence")) {
+        out.set("stop_sequence", o.get("stopSequence"))
+      }
+    default:
+      out.set("stop_reason", null)
+      out.set("stop_sequence", null)
+  }
+  return out
+}
+
+function deriveThread(entry: Map<string, json.Value>): string {
+  const agent = string(entry.get("agentId"))
+  if (agent != null && agent != "") {
+    return `agent:${agent}`
+  }
+  return yes(entry.get("isSidechain")) ? "sidechain" : MAIN_THREAD
+}
+
+function envelope(entry: Map<string, json.Value>, ctx: EncodeContext, actor: Map<string, json.Value>, payload: Map<string, json.Value>, annotations: Map<string, json.Value> | null): Map<string, json.Value> {
+  const uuid = string(entry.get("uuid"))
+  const session = string(entry.get("sessionId"))
+  const stamp = string(entry.get("timestamp"))
+  let rec: Map<string, json.Value> = new Map()
+  rec.set("schemaVersion", SCHEMA_VERSION)
+  rec.set("recordId", uuid != null && uuid != "" ? uuid : ctx.recordId)
+  rec.set("sessionId", session != null && session != "" ? session : ctx.sessionId)
+  rec.set("threadId", deriveThread(entry))
+  rec.set("creationOrdinal", ctx.ordinal)
+  rec.set("updateOrdinal", ctx.ordinal)
+  rec.set("occurredAt", stamp != null && stamp != "" ? stamp : ctx.observedAt)
+  rec.set("actor", value(actor))
+  rec.set("source", ctx.source)
+  rec.set("payload", value(payload))
+  const parent = string(entry.get("parentUuid"))
+  if (parent != null && parent != "") {
+    rec.set("parentId", parent)
+  }
+  if (annotations != null && annotations.size > 0) {
+    rec.set("annotations", value(annotations))
+  }
+  return rec
+}
+
+function role(name: string): Map<string, json.Value> {
+  let actor: Map<string, json.Value> = new Map()
+  actor.set("role", name)
+  return actor
+}
+
+function entryToRecord(entry: Map<string, json.Value>, ctx: EncodeContext): Map<string, json.Value> {
+  const raw = entry.get("type")
+  const t = str(raw)
+  if (t == "assistant") {
+    const { picked, rest } = take(entry, ["type", "message", "effort"])
+    const m = take(object(picked.get("message")) ?? new Map(), ["content", "model", "id", "usage", "stop_reason", "stop_sequence"])
+    const content = m.picked.get("content")
+    const model = m.picked.get("model")
+    let payload: Map<string, json.Value> = new Map()
+    payload.set("kind", "output")
+    payload.set("model", model == null ? "" : text(model))
+    payload.set("content", content != null && content.kind == "list" ? blocks(content.list) : list([]))
+    payload.set("usage", value(mapUsage(object(m.picked.get("usage")) ?? new Map())))
+    if (yes(entry.get("isApiErrorMessage"))) {
+      let outcome: Map<string, json.Value> = new Map()
+      outcome.set("result", "error")
+      const error = string(rest.get("error"))
+      outcome.set("classification", error != null && error != "" ? error : "unknown")
+      const detail = string(rest.get("errorDetails"))
+      if (detail != null && detail != "") {
+        outcome.set("detail", detail)
+      }
+      payload.set("outcome", value(outcome))
+    } else {
+      payload.set("outcome", value(mapOutcome(m.picked)))
+    }
+    if (m.picked.has("id")) {
+      payload.set("providerMessageId", text(m.picked.get("id")))
+    }
+    let meta: Map<string, json.Value> = new Map()
+    if (m.rest.size > 0) {
+      meta.set("apiRest", value(m.rest))
+    }
+    if (!m.picked.has("stop_reason")) {
+      meta.set("noStopReason", true)
+    }
+    if (!m.picked.has("usage")) {
+      meta.set("noUsage", true)
+    }
+    if (picked.has("effort") && picked.get("effort") != null) {
+      meta.set("effort", picked.get("effort"))
+    }
+    if (meta.size > 0) {
+      payload.set("meta", value(meta))
+    }
+    let actor = role("assistant")
+    actor.set("model", payload.get("model"))
+    return envelope(entry, ctx, actor, payload, rest)
+  }
+  if (t == "user") {
+    const { picked, rest } = take(entry, ["type", "message"])
+    const m = take(object(picked.get("message")) ?? new Map(), ["content"])
+    const content = m.picked.get("content")
+    let payload: Map<string, json.Value> = new Map()
+    payload.set("kind", "input")
+    payload.set("content", content != null && content.kind == "string" ? content : content != null && content.kind == "list" ? blocks(content.list) : "")
+    if (m.rest.size > 0) {
+      let meta: Map<string, json.Value> = new Map()
+      meta.set("msgRest", value(m.rest))
+      payload.set("meta", value(meta))
+    }
+    return envelope(entry, ctx, role("operator"), payload, rest)
+  }
+  if (t == "progress") {
+    const { picked, rest } = take(entry, ["type", "data", "toolUseID", "parentToolUseID"])
+    let payload: Map<string, json.Value> = new Map()
+    payload.set("kind", "progress")
+    payload.set("callId", picked.get("toolUseID") == null ? "" : text(picked.get("toolUseID")))
+    payload.set("data", picked.get("data"))
+    if (picked.has("parentToolUseID")) {
+      payload.set("parentCallId", text(picked.get("parentToolUseID")))
+    }
+    return envelope(entry, ctx, role("system"), payload, rest)
+  }
+  if (t == "attachment") {
+    const { picked, rest } = take(entry, ["type", "attachment"])
+    const a = take(object(picked.get("attachment")) ?? new Map(), ["type"])
+    let payload: Map<string, json.Value> = new Map()
+    payload.set("kind", "attachment")
+    payload.set("attachmentType", a.picked.get("type") == null ? "" : text(a.picked.get("type")))
+    payload.set("fields", value(a.rest))
+    return envelope(entry, ctx, role("system"), payload, rest)
+  }
+  if (t == "system") {
+    const sub = str(entry.get("subtype"))
+    if (sub == "compact_boundary" || sub == "microcompact_boundary" || sub == "fork_boundary" || sub == "rewind_boundary") {
+      const { picked, rest } = take(entry, ["type", "subtype", "content", "logicalParentUuid"])
+      let payload: Map<string, json.Value> = new Map()
+      payload.set("kind", "boundary")
+      payload.set("boundaryKind", sub == "compact_boundary" ? "compact" : sub == "microcompact_boundary" ? "microcompact" : sub == "fork_boundary" ? "fork" : "rewind")
+      payload.set("fields", value(rest))
+      if (picked.has("content")) {
+        payload.set("content", text(picked.get("content")))
+      }
+      const logical = string(picked.get("logicalParentUuid"))
+      if (logical != null) {
+        payload.set("logicalParent", logical)
+      }
+      return envelope(entry, ctx, role("system"), payload, null)
+    }
+    const { picked, rest } = take(entry, ["type", "subtype", "content", "level"])
+    let fields = rest
+    let payload: Map<string, json.Value> = new Map()
+    payload.set("kind", "notice")
+    payload.set("noticeKind", entry.get("subtype") == null ? "" : text(entry.get("subtype")))
+    const content = picked.get("content")
+    if (picked.has("content") && content != null && content.kind == "string") {
+      payload.set("content", content)
+    } else if (picked.has("content")) {
+      fields.set("content", content)
+    }
+    const level = picked.get("level")
+    if (picked.has("level") && level != null && level.kind == "string") {
+      payload.set("level", level)
+    }
+    payload.set("fields", value(fields))
+    return envelope(entry, ctx, role("system"), payload, null)
+  }
+  if (raw != null && raw.kind == "string") {
+    const { rest } = take(entry, ["type"])
+    let payload: Map<string, json.Value> = new Map()
+    payload.set("kind", "session-meta")
+    payload.set("metaKind", t)
+    payload.set("fields", value(rest))
+    return envelope(entry, ctx, role("system"), payload, null)
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("line", value(entry))
+  let payload: Map<string, json.Value> = new Map()
+  payload.set("kind", "unknown-retained")
+  payload.set("sourceKind", text(raw))
+  payload.set("fields", value(fields))
+  return envelope(entry, ctx, role("system"), payload, null)
+}
+
+function annotated(rec: Map<string, json.Value>): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  const annotations = object(rec.get("annotations"))
+  if (annotations != null) {
+    assign(out, annotations)
+  }
+  return out
+}
+
+function recordToEntry(rec: Map<string, json.Value>): Map<string, json.Value> {
+  const p = object(rec.get("payload")) ?? new Map()
+  const kind = str(p.get("kind"))
+  if (kind == "output") {
+    const meta = object(p.get("meta")) ?? new Map()
+    const content = p.get("content")
+    let message: Map<string, json.Value> = new Map()
+    message.set("content", content != null && content.kind == "list" ? list(content.list.map(projectBlock)) : list([]))
+    message.set("model", p.get("model"))
+    if (p.has("providerMessageId")) {
+      message.set("id", p.get("providerMessageId"))
+    }
+    if (!yes(meta.get("noUsage"))) {
+      message.set("usage", value(projectUsage(object(p.get("usage")) ?? new Map())))
+    }
+    const oc = projectOutcome(object(p.get("outcome")) ?? new Map())
+    if (!yes(meta.get("noStopReason"))) {
+      assign(message, oc)
+    } else if (oc.has("stop_sequence")) {
+      message.set("stop_sequence", oc.get("stop_sequence"))
+    }
+    const apiRest = object(meta.get("apiRest"))
+    if (apiRest != null) {
+      assign(message, apiRest)
+    }
+    let out = annotated(rec)
+    out.set("type", "assistant")
+    out.set("message", value(message))
+    if (meta.has("effort") && meta.get("effort") != null) {
+      out.set("effort", meta.get("effort"))
+    }
+    return out
+  }
+  if (kind == "input") {
+    const meta = object(p.get("meta")) ?? new Map()
+    const content = p.get("content")
+    let message: Map<string, json.Value> = new Map()
+    message.set("content", content != null && content.kind == "list" ? list(content.list.map(projectBlock)) : content)
+    const msgRest = object(meta.get("msgRest"))
+    if (msgRest != null) {
+      assign(message, msgRest)
+    }
+    let out = annotated(rec)
+    out.set("type", "user")
+    out.set("message", value(message))
+    return out
+  }
+  if (kind == "progress") {
+    let out = annotated(rec)
+    out.set("type", "progress")
+    out.set("data", p.get("data"))
+    out.set("toolUseID", p.get("callId"))
+    if (p.has("parentCallId")) {
+      out.set("parentToolUseID", p.get("parentCallId"))
+    }
+    return out
+  }
+  if (kind == "attachment") {
+    let attachment: Map<string, json.Value> = new Map()
+    attachment.set("type", p.get("attachmentType"))
+    assign(attachment, object(p.get("fields")) ?? new Map())
+    let out = annotated(rec)
+    out.set("type", "attachment")
+    out.set("attachment", value(attachment))
+    return out
+  }
+  if (kind == "boundary") {
+    let out: Map<string, json.Value> = new Map()
+    assign(out, object(p.get("fields")) ?? new Map())
+    const boundary = str(p.get("boundaryKind"))
+    out.set("type", "system")
+    out.set("subtype", boundary == "compact" ? "compact_boundary" : boundary == "fork" ? "fork_boundary" : boundary == "rewind" ? "rewind_boundary" : "microcompact_boundary")
+    if (p.has("content")) {
+      out.set("content", p.get("content"))
+    }
+    if (p.has("logicalParent") && p.get("logicalParent") != null) {
+      out.set("logicalParentUuid", p.get("logicalParent"))
+    }
+    return out
+  }
+  if (kind == "notice") {
+    let out: Map<string, json.Value> = new Map()
+    assign(out, object(p.get("fields")) ?? new Map())
+    out.set("type", "system")
+    out.set("subtype", p.get("noticeKind"))
+    if (p.has("content")) {
+      out.set("content", p.get("content"))
+    }
+    if (p.has("level")) {
+      out.set("level", p.get("level"))
+    }
+    return out
+  }
+  if (kind == "session-meta") {
+    let out: Map<string, json.Value> = new Map()
+    out.set("type", p.get("metaKind"))
+    assign(out, object(p.get("fields")) ?? new Map())
+    return out
+  }
+  if (kind == "unknown-retained") {
+    const fields = object(p.get("fields")) ?? new Map()
+    return object(fields.get("line")) ?? fields
+  }
+  return new Map()
+}

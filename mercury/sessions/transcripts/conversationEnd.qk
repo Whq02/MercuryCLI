@@ -1,0 +1,218 @@
+type Point = { id: string, parent: string, stamp: string, position: int, role: "turn" | "result" | "quiet" | "fence", group: string, keptAnchor: string, keptTail: string }
+
+type Choice = { primary: string, end: string, shown: string, fence: string, relinks: Map<string, string>, late: Map<string, string> }
+
+type Elected = { primary: string, rows: Map<string, json.Value>[] }
+
+function isToolUseResultMessage(row: Map<string, json.Value>): bool {
+  if (rowGraph.typeOf(row) != "user") {
+    return false
+  }
+  const content = rowGraph.messageOf(row).get("content")
+  if (content == null || content.kind != "list" || content.list.length == 0) {
+    return row.has("toolUseResult")
+  }
+  const first = entryCodec.object(content.list[0])
+  return (first != null && rowGraph.str(first.get("type")) == "tool_result") || row.has("toolUseResult")
+}
+
+function roleOf(row: Map<string, json.Value>): "turn" | "result" | "quiet" | "fence" {
+  const kind = rowGraph.typeOf(row)
+  if (kind == "assistant") {
+    return "turn"
+  }
+  if (kind == "user") {
+    return isToolUseResultMessage(row) ? "result" : "turn"
+  }
+  return rowGraph.isFoldBoundary(row) ? "fence" : "quiet"
+}
+
+function pointOf(row: Map<string, json.Value>, position: int): Point {
+  const segment = rowGraph.segmentOf(row)
+  const role = roleOf(row)
+  const messageId = rowGraph.messageIdOf(row)
+  return {
+    id: rowGraph.uuidOf(row),
+    parent: rowGraph.parentOf(row),
+    stamp: rowGraph.stampOf(row),
+    position,
+    role,
+    group: messageId != "" ? messageId : rowGraph.uuidOf(row),
+    keptAnchor: segment == null ? "" : segment.anchorUuid,
+    keptTail: segment == null ? "" : segment.tailUuid,
+  }
+}
+
+function stampMs(p: Point): int {
+  const at = dates.parse(p.stamp) catch {
+    return -9223372036854775807
+  }
+  return at
+}
+
+function newer(point: Point, other: Point): bool {
+  const at = stampMs(point)
+  const otherAt = stampMs(other)
+  return at > otherAt || (at == otherAt && point.position > other.position)
+}
+
+function above(points: Map<string, Point>, relinks: Map<string, string>, p: Point): Point | null {
+  const id = relinks.get(p.id) ?? p.parent
+  return id == "" ? null : points.get(id)
+}
+
+function turnOf(points: Map<string, Point>, relinks: Map<string, string>, from: Point | null, longest: int): Point | null {
+  let point = from
+  let steps = 0
+  while (point != null && point.role != "turn" && point.role != "fence") {
+    steps += 1
+    point = steps > longest ? null : above(points, relinks, point)
+  }
+  return point
+}
+
+function groupAt(points: Map<string, Point>, relinks: Map<string, string>, p: Point | null, longest: int): string {
+  if (p == null) {
+    return ""
+  }
+  const turn = turnOf(points, relinks, p, longest)
+  return turn == null ? p.group : turn.group
+}
+
+function reaches(points: Map<string, Point>, relinks: Map<string, string>, from: Point | null, target: string, longest: int): bool {
+  let point = from
+  let steps = 0
+  while (point != null) {
+    if (point.id == target) {
+      return true
+    }
+    steps += 1
+    if (steps > longest) {
+      return false
+    }
+    point = above(points, relinks, point)
+  }
+  return false
+}
+
+function chooseBehind(ordered: Point[], points: Map<string, Point>, fenceAt: int): Choice | null {
+  const longest = ordered.length
+  const fence: Point | null = fenceAt < 0 ? null : ordered[fenceAt]
+  let relinks: Map<string, string> = new Map()
+  let late: Map<string, string> = new Map()
+  const keptTail: Point | null = fence == null || fence.keptTail == "" ? null : points.get(fence.keptTail)
+  let stand: Point | null = null
+  for (let index = max(fenceAt, 0); index < ordered.length; index += 1) {
+    const point = ordered[index]
+    if (stand != null && point.parent != stand.id) {
+      const parent: Point | null = point.parent == "" ? null : points.get(point.parent)
+      if (point.role == "result") {
+        if (groupAt(points, relinks, parent, longest) != groupAt(points, relinks, stand, longest)) {
+          late.set(point.id, stand.id)
+          continue
+        }
+      } else if (point.parent != "") {
+        let stood = late.get(point.parent)
+        if (stood == null && parent == null) {
+          stood = stand.id
+        }
+        if (stood != null) {
+          relinks.set(point.id, stood)
+        }
+      }
+    }
+    stand = keptTail != null && fence != null && point.id == fence.keptAnchor && reaches(points, relinks, keptTail, fence.keptAnchor, longest) ? keptTail : point
+  }
+  let blocks: Map<string, string> = new Map()
+  let continued: Map<string, bool> = new Map()
+  let lastTurn: Map<string, int> = new Map()
+  for (let index = 0; index < ordered.length; index += 1) {
+    const point = ordered[index]
+    if (point.role != "turn" || (fence != null && !reaches(points, relinks, point, fence.id, longest))) {
+      continue
+    }
+    const upper = turnOf(points, relinks, above(points, relinks, point), longest)
+    const prior = upper == null ? "" : blocks.get(upper.id) ?? upper.id
+    const block = prior != "" && upper != null && upper.group == point.group ? prior : point.id
+    blocks.set(point.id, block)
+    if (prior != "" && prior != block) {
+      continued.set(prior, true)
+    }
+    lastTurn.set(block, index)
+  }
+  let turnAt = -1
+  for (const [block, index] of lastTurn) {
+    if (!continued.has(block) && (turnAt < 0 || newer(ordered[index], ordered[turnAt]))) {
+      turnAt = index
+    }
+  }
+  if (turnAt < 0) {
+    return null
+  }
+  const turn = ordered[turnAt]
+  const block = blocks.get(turn.id) ?? ""
+  const behind = turnAt >= fenceAt ? turnAt + 1 : 0
+  let tail: string[] = []
+  for (let index = behind; index < ordered.length; index += 1) {
+    const point = ordered[index]
+    if (point.role != "quiet" && (point.role != "result" || !late.has(point.id))) {
+      continue
+    }
+    const under = turnOf(points, relinks, point, longest)
+    if (under != null && blocks.get(under.id) == block) {
+      tail.push(point.id)
+    }
+  }
+  for (let index = behind; tail.length > 1 && index < ordered.length; index += 1) {
+    const point = ordered[index]
+    const parent: Point | null = late.has(point.id) ? null : above(points, relinks, point)
+    if (parent != null) {
+      tail = tail.filter(id => id != parent.id)
+    }
+  }
+  let end = turn
+  for (const id of tail) {
+    end = points.get(id) ?? end
+  }
+  let primary = end
+  let underLate = false
+  while (primary.role == "quiet" && primary.id != turn.id) {
+    underLate = underLate || (primary.parent != "" && late.has(primary.parent))
+    primary = above(points, relinks, primary) ?? turn
+  }
+  return { primary: primary.id, end: end.id, shown: underLate ? end.id : primary.id, fence: fence == null ? "" : fence.id, relinks, late }
+}
+
+function choose(ordered: Point[]): Choice | null {
+  let points: Map<string, Point> = new Map()
+  for (const point of ordered) {
+    points.set(point.id, point)
+  }
+  let fenceAt = -1
+  for (let i = ordered.length - 1; i >= 0; i -= 1) {
+    if (ordered[i].role == "fence") {
+      fenceAt = i
+      break
+    }
+  }
+  const behindFence: Choice | null = fenceAt < 0 ? null : chooseBehind(ordered, points, fenceAt)
+  return behindFence ?? chooseBehind(ordered, points, -1)
+}
+
+function electConversationEnd(g: rowGraph.Graph): Elected | null {
+  let facts: Point[] = []
+  for (const id of rowGraph.inOrder(g)) {
+    const row = g.rows.get(id) ?? new Map()
+    if (row.get("isSidechain") == null || !entryCodec.yes(row.get("isSidechain"))) {
+      facts.push(pointOf(row, rowGraph.positionOf(g, id)))
+    }
+  }
+  const choice = choose(facts)
+  if (choice == null) {
+    return null
+  }
+  let seen: Map<string, bool> = new Map()
+  const path = rowGraph.ancestry(g, choice.end, seen, choice.relinks)
+  const rows = rowGraph.decorate(g, path, seen).filter(row => !entryCodec.yes(row.get("isSidechain")))
+  return { primary: choice.primary, rows }
+}

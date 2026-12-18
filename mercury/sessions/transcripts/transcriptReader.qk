@@ -32,8 +32,9 @@ function empty(): Past {
   }
 }
 
-function read(record: string): Read | null uses files, screen {
+function opened(record: string): string | null uses files, shell, screen, clock, random {
   let found: string | null = ""
+  let text = ""
   try {
     found = files.notes(record)
   } catch (e: NotFound) {
@@ -43,7 +44,6 @@ function read(record: string): Read | null uses files, screen {
     chat.say("cannot open the record")
     return null
   }
-  let text = ""
   if (found == null) {
     const older = transcriptsWriter.aside(record, "older") catch (e) {
       chat.say("cannot open the record")
@@ -54,35 +54,81 @@ function read(record: string): Read | null uses files, screen {
     text = found
   }
   if (text == "") {
-    text = "{\"kind\":\"chat\"}\n"
     if (!transcriptsWriter.keep(record, "{\"kind\":\"chat\"}")) {
       return null
     }
+    const again = files.notes(record) catch {
+      chat.say("cannot open the record")
+      return null
+    }
+    return again
+  }
+  const first = text.slice(0, max(0, text.indexOf("\n")))
+  if (first.startsWith("{\"kind\":")) {
+    return transcriptsWriter.migrated(record, text)
+  }
+  return text
+}
+
+function begun(fields: Map<string, json.Value>): string {
+  let note: Map<string, json.Value> = new Map()
+  note.set("kind", "begin")
+  for (const [k, v] of fields) {
+    note.set(k, v)
+  }
+  return json.stringify(entryCodec.value(note))
+}
+
+function read(record: string): Read | null uses files, shell, screen, clock, random {
+  const text = opened(record)
+  if (text == null) {
+    return null
   }
   let read: Read = { text: text, turn: 0, status: 0, last: "", begun: "", start: 0 }
   let line = ""
+  let today = false
   let at = 0
   for (const each of text.split("\n")) {
     if (each != "") {
-      const note: transcriptEntries.Note = json.parse(each) catch (e) {
+      const value = json.parse(each) catch (e) {
         chat.say(`record: ${record} is damaged`)
         return null
       }
-      switch (note.kind) {
-        case "begin":
-          read.begun = each
+      const rec = entryCodec.object(value) ?? new Map()
+      const payload = entryCodec.object(rec.get("payload")) ?? new Map()
+      const kind = entryCodec.str(payload.get("kind"))
+      const metaKind = entryCodec.str(payload.get("metaKind"))
+      const fields = entryCodec.object(payload.get("fields")) ?? new Map()
+      const own = entryCodec.object(fields.get("quicksilver"))
+      if (kind == "session-meta" && metaKind == "turn-start") {
+        if (own != null) {
+          read.begun = begun(own)
           read.start = at
-          line = note.line
-        case "end":
-          read.turn = note.turn
-          read.status = note.status
+          read.turn = transcriptsFold.number(own.get("turn"))
+          line = entryCodec.str(own.get("line"))
+          today = false
+        } else {
+          read.turn += 1
+          read.begun = ""
+          line = ""
+          today = true
+        }
+      } else if (kind == "session-meta" && metaKind == "turn-end") {
+        if (own != null) {
+          read.turn = transcriptsFold.number(own.get("turn"))
+          read.status = transcriptsFold.number(own.get("status"))
+          const lost = entryCodec.str(own.get("lost"))
+          read.last = lost != "" ? lost : line
+        } else {
+          read.status = entryCodec.str(fields.get("status")) == "completed" ? 0 : 1
           read.last = line
-          read.begun = ""
-        case "lost":
-          read.turn = note.turn
-          read.status = 1
-          read.last = note.line
-          read.begun = ""
+        }
+        read.begun = ""
+      } else if (today && line == "" && kind == "input") {
+        const said = transcriptsFold.promptText(entryCodec.recordToEntry(rec))
+        if (said != null) {
+          line = said
+        }
       }
     }
     at += each.length + 1
@@ -91,16 +137,7 @@ function read(record: string): Read | null uses files, screen {
 }
 
 function history(record: string): dialog.Turn[] uses files {
-  const text = files.notes(record) catch (e) {
-    return []
-  }
-  if (text == null) {
-    return []
-  }
-  const past = transcriptsFold.recall(text) catch (e) {
-    return []
-  }
-  return past.history
+  return past(record).history
 }
 
 function sent(record: string): string[] uses files {
@@ -108,30 +145,24 @@ function sent(record: string): string[] uses files {
     return []
   }
   let lines: string[] = []
-  for (const each of (text ?? "").split("\n")) {
-    if (each != "") {
-      const note: transcriptEntries.Note = json.parse(each) catch {
-        return lines
+  let waiting = false
+  for (const entry of transcriptDecode.decodeTranscriptBuffer(text ?? "").entries) {
+    const kind = rowGraph.typeOf(entry)
+    if (kind == "turn-start") {
+      const own = transcriptsFold.own(entry)
+      waiting = own == null
+      if (own != null) {
+        lines.push(entryCodec.str(own.get("line")))
       }
-      if (note.kind == "begin") {
-        lines.push(note.line)
+    } else if (waiting && kind == "user") {
+      const said = transcriptsFold.promptText(entry)
+      if (said != null) {
+        lines.push(said)
+        waiting = false
       }
     }
   }
   return lines
-}
-
-function took(mut past: Past, turn: int, turns: dialog.Turn[], user: int, model: int) {
-  const opened = past.asked.length > 0 && past.asked[past.asked.length - 1].turn == turn
-  if (!opened && turns.length > 0 && turns[0].role == "user") {
-    const said = turns[0].parts.find(part => part.kind == "text")
-    past.asked.push({ turn, at: turns[0].at ?? 0, line: said == null ? "" : said.text })
-  }
-  for (const each of turns) {
-    past.history.push(each)
-  }
-  past.user = user
-  past.model = model
 }
 
 function past(record: string): Past uses files {
