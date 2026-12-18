@@ -1,0 +1,151 @@
+type KeyChord = { key: string, modifiers: desktopDriver.DesktopModifier[] }
+
+type KeyChordRead = { kind: "chord", chord: KeyChord } | { kind: "refused", reason: string }
+
+type KeyRead = { kind: "key", key: string } | { kind: "refused", reason: string }
+
+const KEY_CHORD_VOCABULARY = "Enter, Escape, Tab, Space, Backspace, Delete, Home, End, PageUp, PageDown, ArrowUp/Down/Left/Right, F1\u{2013}F12 or one character, with cmd/ctrl/alt/shift joined by +"
+
+const UPPER_LETTER = regex.compile("[A-Z]", "")
+
+function modifierWord(word: string): desktopDriver.DesktopModifier | null {
+  switch (word) {
+    case "cmd", "command", "meta", "win", "windows", "super":
+      return "super"
+    case "ctrl", "control":
+      return "control"
+    case "alt", "option", "opt":
+      return "alt"
+    case "shift":
+      return "shift"
+  }
+  return null
+}
+
+function namedKey(word: string): string | null {
+  switch (word) {
+    case "enter", "return":
+      return "enter"
+    case "tab":
+      return "tab"
+    case "escape", "esc":
+      return "escape"
+    case "backspace":
+      return "backspace"
+    case "delete", "del":
+      return "delete"
+    case "space":
+      return "space"
+    case "home":
+      return "home"
+    case "end":
+      return "end"
+    case "pageup":
+      return "pageup"
+    case "pagedown":
+      return "pagedown"
+    case "arrowup", "up":
+      return "up"
+    case "arrowdown", "down":
+      return "down"
+    case "arrowleft", "left":
+      return "left"
+    case "arrowright", "right":
+      return "right"
+    case "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12":
+      return word
+  }
+  return null
+}
+
+function characters(word: string): int {
+  let count = 0
+  for (const piece of word) {
+    count += piece == "" ? 0 : 1
+  }
+  return count
+}
+
+function refusal(reason: string): KeyChordRead {
+  return { kind: "refused", reason }
+}
+
+function splitChord(text: string): string[] {
+  const parts = text.split("+")
+  if (parts.length >= 2 && parts[parts.length - 1] == "" && parts[parts.length - 2] == "") {
+    return parts.slice(0, parts.length - 2).concat(["+"])
+  }
+  return parts
+}
+
+function driverKeyOf(word: string, mut modifiers: desktopDriver.DesktopModifier[]): KeyRead {
+  const lower = word.toLowerCase()
+  const named = namedKey(lower)
+  if (named != null) {
+    return { kind: "key", key: named }
+  }
+  const modifier = modifierWord(lower)
+  if (modifier != null) {
+    return { kind: "key", key: modifier }
+  }
+  if (characters(word) != 1) {
+    return { kind: "refused", reason: `"${word}" is not a key \u{2014} one chord takes ${KEY_CHORD_VOCABULARY}` }
+  }
+  if (word != lower && word.toUpperCase() == word && regex.test(UPPER_LETTER, word)) {
+    if (!modifiers.includes("shift")) {
+      modifiers.push("shift")
+    }
+    return { kind: "key", key: lower }
+  }
+  if (!desktopDriver.isDesktopKey(word)) {
+    return { kind: "refused", reason: `"${word}" is not a key the desktop driver can press \u{2014} type it as text instead` }
+  }
+  return { kind: "key", key: word }
+}
+
+function parseKeyChord(text: string): KeyChordRead {
+  const trimmed = text.trim()
+  if (trimmed == "") {
+    return refusal(`the chord is empty \u{2014} one chord takes ${KEY_CHORD_VOCABULARY}`)
+  }
+  const parts = splitChord(trimmed).map(part => part.trim())
+  let modifiers: desktopDriver.DesktopModifier[] = []
+  for (const part of parts.slice(0, parts.length - 1)) {
+    if (part == "") {
+      return refusal(`"${trimmed}" has an empty part \u{2014} join the keys with a single +`)
+    }
+    const modifier = modifierWord(part.toLowerCase())
+    if (modifier == null) {
+      return refusal(`"${part}" is not a modifier \u{2014} a chord holds cmd, ctrl, alt or shift around ONE key (${trimmed})`)
+    }
+    if (!modifiers.includes(modifier)) {
+      modifiers.push(modifier)
+    }
+  }
+  const last = parts.length == 0 ? "" : parts[parts.length - 1]
+  if (last == "") {
+    return refusal(`"${trimmed}" names no key after its modifiers`)
+  }
+  const key = driverKeyOf(last, modifiers)
+  switch (key.kind) {
+    case "refused":
+      return { kind: "refused", reason: key.reason }
+    case "key":
+      return { kind: "chord", chord: { key: key.key, modifiers } }
+  }
+}
+
+function sameKeyChord(a: KeyChord, b: KeyChord): bool {
+  if (a.key != b.key || a.modifiers.length != b.modifiers.length) {
+    return false
+  }
+  return a.modifiers.every(modifier => b.modifiers.includes(modifier))
+}
+
+function appSwitchChord(): KeyChord uses files {
+  return files.system() == "macos" ? { key: "tab", modifiers: ["super"] } : { key: "tab", modifiers: ["alt"] }
+}
+
+function isAppSwitchChord(chord: KeyChord): bool uses files {
+  return sameKeyChord(chord, appSwitchChord())
+}
