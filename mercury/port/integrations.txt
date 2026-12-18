@@ -284,3 +284,4 @@ src/integrations/debugger/adapterInstallConsent.ts -> mercury/integrations/debug
 src/integrations/mcp/normalizeToolSchema.ts -> mercury/integrations/mcp/normalizeToolSchema.qk (wireSchema gives an MCP tool's schema in its road's lane, its local $refs inlined, where the offered tools are made; today's does it where the request's tool schemas are written)
 src/integrations/lsp/ropeLane.ts -> mercury/integrations/lsp/ropeLane.qk (the Rope pack is today's pinned wheels, fetched with the install card at the first Python refactor, run under the project's Python)
 src/integrations/lsp/ropeRequest.py -> mercury/integrations/lsp/ropeLane.qk (folded: the script is carried as text and written beside the copied sources for each run)
+src/integrations/lsp/goSnapshot.ts -> mercury/integrations/lsp/goSnapshot.qk
