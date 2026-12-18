@@ -36,14 +36,24 @@ type Stream = {
   tally: streamCutForensics.Tally,
   follow: Follow | null,
   riding: openaiSocketTransport.Riding | null,
-  relay: relayStream.Reading | null
+  relay: relayStream.Reading | null,
+  liveness: Liveness | null,
+  sentAt: int,
+  checkAt: int,
+  retryAt: int,
+  askedAt: int,
+  firstByteAt: int
 }
 
 type Follow = { url: string, method: string, headers: Map<string, string>, payload: string, limitMs: int, hops: int, secrets: string[] }
 
 type Again = { headers: Map<string, string>, payload: string, limitMs: int, rest: string[] }
 
-type Windows = { firstByteMs: int, quietMs: int, idleMs: int }
+type Liveness = { probeUrl: string, headers: Map<string, string>, promiseMs: int, extendMs: int, recheckMs: int, retryGapMs: int, probeMs: int, capMs: int, idleMs: int, deadCode: string, capCode: string, dead: ((unansweredMs: int, phase: string) => string), cap: ((elapsedMs: int, phase: string) => string) }
+
+type Windows = { firstByteMs: int, quietMs: int, idleMs: int, liveness?: Liveness }
+
+const LIVENESS_CAP_SLACK_MS = 60000
 
 type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, fault: string, error: string, code: int, retry: string, framed: bool, headers: Map<string, string>, system: string }
 
@@ -96,7 +106,13 @@ function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream u
     tally: streamCutForensics.opened(clock.now(), 0),
     follow: null,
     riding: null,
-    relay: null
+    relay: null,
+    liveness: wait.liveness ?? null,
+    sentAt: clock.now(),
+    checkAt: clock.now() + (wait.liveness?.promiseMs ?? 0),
+    retryAt: 0,
+    askedAt: 0,
+    firstByteAt: 0
   }
 }
 
@@ -112,7 +128,8 @@ function localWith(r: dialog.Request, target: route.Target, wait: Windows): Stre
 }
 
 function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, wait: Windows, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>, shaping: Shaping | null): Stream uses clock, network, random, secrets {
-  const limitMs = wait.firstByteMs
+  const live = wait.liveness
+  const limitMs = live != null ? live.capMs + LIVENESS_CAP_SLACK_MS : wait.firstByteMs
   let s = blank(r, target, wait)
   let request = r
   request.model = target.model
@@ -390,7 +407,8 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
     }
     return step.events
   }
-  const p = pull(s, cap)
+  const live = s.liveness
+  const p = pull(s, live == null ? cap : livenessGlance(s, live, cap))
   if (!s.head && p.status != "") {
     s.head = true
     s.headers = p.headers
@@ -433,6 +451,19 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
   }
   let out = deliver(s, p)
   streamCutForensics.heard(s.tally, out)
+  if (live != null && (p.body.length > 0 || p.messages.length > 0)) {
+    const now = clock.now()
+    if (s.firstByteAt == 0) {
+      s.firstByteAt = now
+    }
+    s.checkAt = now + live.idleMs
+    s.retryAt = 0
+  } else if (live != null && !p.done && !s.done) {
+    const cut = livenessStep(s, live)
+    if (cut != null) {
+      return [...out, ...stop(s, cut)]
+    }
+  }
   if (p.done && !s.done) {
     s.done = true
     if (p.error != "") {
@@ -718,7 +749,70 @@ function pull(mut s: Stream, cap: int): Pull uses clock, network {
   return { body: [], messages: [], status: "", media: "", done: true, fault: "", error: "", code: 0, retry: "", framed: false, headers: new Map(), system: "" }
 }
 
-function quieten(mut s: Stream, ms: int) {
+function livenessGlance(s: Stream, live: Liveness, cap: int): int uses clock {
+  const due = min(s.retryAt > 0 ? s.retryAt : s.checkAt, s.sentAt + live.capMs)
+  const wait = max(1, due - clock.now())
+  return cap > 0 ? min(cap, wait) : wait
+}
+
+function livenessStep(mut s: Stream, live: Liveness): dialog.Fault | null uses clock, network {
+  const now = clock.now()
+  const phase = s.firstByteAt > 0 ? "writing" : "ingesting"
+  if (now - s.sentAt >= live.capMs) {
+    const words = live.cap(now - s.sentAt, phase)
+    return { kind: "timeout", code: live.capCode, message: words, said: words, retryMs: -1, retryable: false }
+  }
+  const later = phase == "ingesting" ? live.extendMs : live.recheckMs
+  if (s.retryAt > 0) {
+    if (now < s.retryAt) {
+      return null
+    }
+    s.retryAt = 0
+    if (!answers(live)) {
+      const words = live.dead(clock.now() - s.askedAt, phase)
+      return { kind: "timeout", code: live.deadCode, message: words, said: words, retryMs: -1, retryable: false }
+    }
+    s.checkAt = clock.now() + later
+    return null
+  }
+  if (now < s.checkAt) {
+    return null
+  }
+  s.askedAt = now
+  if (answers(live)) {
+    s.checkAt = clock.now() + later
+  } else {
+    s.retryAt = clock.now() + live.retryGapMs
+  }
+  return null
+}
+
+function answers(live: Liveness): bool uses clock, network {
+  const at = route.address(live.probeUrl)
+  if (at == null) {
+    return false
+  }
+  if (at.plain) {
+    let c = at.host == "127.0.0.1" ? loophttp.request(at.port, "GET", at.path, live.headers, "", live.probeMs) : loophttp.reach(at.host, at.port, "GET", at.path, live.headers, "", live.probeMs)
+    while (!c.done && c.http.code == 0) {
+      loophttp.next(c)
+    }
+    const code = c.http.code
+    loophttp.close(c)
+    return code > 0
+  }
+  let t = at.port == 443 ? secureio.request(at.host, "GET", at.path, live.headers, "", live.probeMs) : secureio.requestAt(at.host, at.port, "GET", at.path, live.headers, "", live.probeMs)
+  while (!t.done && t.http.code == 0) {
+    secureio.next(t)
+  }
+  const code = t.http.code
+  secureio.close(t)
+  return code > 0
+}
+
+function quieten(mut s: Stream, given: int) {
+  const live = s.liveness
+  const ms = live == null ? given : live.capMs + LIVENESS_CAP_SLACK_MS
   const tls = s.tls
   if (tls != null) {
     let c = tls
@@ -807,6 +901,9 @@ function finish(mut s: Stream): dialog.Reply uses clock, network, random {
   reply.parts = parts
   reply.headers = s.headers
   reply.via = s.via
+  if (s.liveness != null && s.firstByteAt > 0) {
+    reply.ingestMs = s.firstByteAt - s.sentAt
+  }
   return reply
 }
 
