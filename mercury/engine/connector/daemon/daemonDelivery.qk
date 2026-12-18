@@ -1,0 +1,208 @@
+const PENDING_WITHDRAW_WAIT_MS = 10000
+const UNCONFIRMED_LINE = "Delivery is not confirmed. Sending the same draft again checks the original message."
+const ADMISSION_POLL_MS = 50
+
+type Options = { blocks: json.Value[], mode: string, meta: string | null, named: string | null, notes: bool, pastes?: Map<int, configSchema.PastedContent> }
+
+function imageBlocksOf(pastes: Map<int, configSchema.PastedContent>): json.Value[] {
+  let ids: int[] = []
+  for (const [id, paste] of pastes) {
+    if (paste.type == "image" && paste.content != "") {
+      ids.push(id)
+    }
+  }
+  let blocks: json.Value[] = []
+  for (const id of ids.sort((a, b) => a - b)) {
+    const paste = pastes.get(id)
+    if (paste != null) {
+      let source: Map<string, json.Value> = new Map()
+      source.set("type", "base64")
+      source.set("media_type", paste.mediaType ?? "image/png")
+      source.set("data", paste.content)
+      let block: Map<string, json.Value> = new Map()
+      block.set("type", "image")
+      block.set("source", entryCodec.value(source))
+      blocks.push(entryCodec.value(block))
+    }
+  }
+  return blocks
+}
+
+function draftKeyOf(text: string, opts: Options): string {
+  const named = opts.named
+  if (named != null) {
+    return `line:${named}`
+  }
+  let pastes: Map<string, json.Value> = new Map()
+  for (const [id, paste] of opts.pastes ?? new Map()) {
+    pastes.set(`${id}`, json.parse(json.stringify(paste)))
+  }
+  const command = opts.meta
+  const meta: json.Value = command == null ? null : command
+  const shape: json.Value[] = [text, opts.mode, entryCodec.value(pastes), entryCodec.list(opts.blocks), meta]
+  return sends.hex(shash256.digest(json.stringify(shape).bytes()))
+}
+
+function textBlock(text: string): json.Value {
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", "text")
+  block.set("text", text)
+  return entryCodec.value(block)
+}
+
+function settle(id: string, begun: daemonConnector.Begun, draftKey: string, state: string, detail: string | null, notes: bool, now: int): connectorTypes.SendReceiptV1 {
+  const note = daemonConnector.sendSettled(id, begun.clientMessageId, draftKey, begun.sentAtMs, state, notes, now)
+  if (state == "delivered") {
+    return { state: "accepted", note }
+  }
+  return { state: "refused", detail: detail ?? (state == "held" ? "held \u{2014} \u{21b5} again replays it" : "the session did not take it") }
+}
+
+function openQuestion(id: string): string | null uses files, shell {
+  const open = obligations.openObligations("switchboard", null, null, null) catch (e) {
+    daemonConnector.questionRead(id, `${e}`)
+    return null
+  }
+  daemonConnector.questionRead(id, null)
+  for (const row of open) {
+    if (row.sessionId == id && !row.ref.startsWith("permission:")) {
+      return row.obligationId
+    }
+  }
+  return null
+}
+
+function deliver(id: string, text: string, opts: Options, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen {
+  const resolved = promptHistory.resolvePastedContents(promptHistory.historyHome(), text, opts.pastes ?? new Map())
+  if (resolved.missing.length > 0) {
+    return { state: "refused", detail: promptHistory.pasteUnavailableLine(resolved.missing[0]) }
+  }
+  const pastes = resolved.pastedContents
+  const expanded = promptHistory.expandPastedTextRefs(text, pastes).trim()
+  const images = imageBlocksOf(pastes).concat(opts.blocks)
+  if (expanded == "" && images.length == 0) {
+    return daemonShared.REFUSED_EMPTY
+  }
+  const mode = opts.mode == "bash" ? "bash" : "prompt"
+  const draftKey = draftKeyOf(text, opts)
+  const meta = opts.meta != null
+  const begun = daemonConnector.sendBegun(id, draftKey, opts.named, expanded, text, mode, pastes, meta, boardSeam.uuid(), now)
+  const answering: string | null = meta || opts.named != null || begun.clientMessageId != begun.provisionalId ? null : openQuestion(id)
+  if (answering != null) {
+    return settle(id, begun, draftKey, "refused", `answering an open question waits on screen/concourse-model/boardControl.executeBoardControl (${answering})`, opts.notes, clock.now())
+  }
+  while (daemonConnector.admitting(id)) {
+    clock.sleep(ADMISSION_POLL_MS)
+  }
+  const refusal = daemonConnector.admissionRefusal(id)
+  if (refusal != null) {
+    return settle(id, begun, draftKey, "failed", `the session could not resume \u{2014} ${refusal} \u{b7} \u{21b5} again retries`, opts.notes, clock.now())
+  }
+  const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)
+  if (!ensured.ok) {
+    return settle(id, begun, draftKey, "failed", `${ensured.reason} \u{2014} \u{21b5} again retries`, opts.notes, clock.now())
+  }
+  daemonConnector.seatVerb("focus", id)
+  let request: Map<string, json.Value> = new Map()
+  request.set("op", sessionVerbs.daemonOp("sendWords"))
+  request.set("clientMessageId", begun.clientMessageId)
+  request.set("prompt", expanded == "" ? "(attachment)" : expanded)
+  request.set("workspaceDir", "")
+  request.set("targetSessionId", id)
+  request.set("by", "operator")
+  request.set("sentAt", dates.format(begun.sentAtMs) ?? "")
+  if (mode == "bash") {
+    request.set("mode", mode)
+  }
+  const command = opts.meta
+  if (command != null) {
+    let origin: Map<string, json.Value> = new Map()
+    origin.set("kind", "screen-command")
+    origin.set("command", command)
+    request.set("origin", entryCodec.value(origin))
+  }
+  if (images.length > 0) {
+    const content: json.Value[] = expanded != "" ? [textBlock(expanded)].concat(images) : images
+    request.set("content", entryCodec.list(content))
+  }
+  const reply = controlCarrier.carrierRpc(request, controlCarrier.RPC_TIMEOUT_MS)
+  const later = clock.now()
+  if ((reply.ok && controlCarrier.said(reply, "state") == "starting") || (!reply.ok && (reply.code == "EUNCONFIRMED" || reply.frameWritten))) {
+    daemonConnector.sendUnconfirmed(id, begun.clientMessageId, later)
+    return { state: "pending", detail: UNCONFIRMED_LINE }
+  }
+  if (reply.ok) {
+    return settle(id, begun, draftKey, "delivered", null, opts.notes, later)
+  }
+  if (reply.code == "ENOCONN") {
+    return settle(id, begun, draftKey, "failed", `the daemon was unreachable \u{2014} ${reply.error}`, opts.notes, later)
+  }
+  const detail: string | null = reply.error != "" ? reply.error : null
+  const held = controlCarrier.said(reply, "heldReason") != "" || reply.error.startsWith("session-paused")
+  return settle(id, begun, draftKey, held ? "held" : "refused", detail, opts.notes, later)
+}
+
+function stillPending(id: string, clientMessageId: string): bool {
+  const send = daemonConnector.sendOf(id, clientMessageId)
+  return send != null && send.state == "pending"
+}
+
+function withdrawSend(id: string, clientMessageId: string) : connectorTypes.WithdrawReceiptV1 uses files, shell, network, clock {
+  const taken: connectorTypes.WithdrawReceiptV1 = { withdrawn: false, reason: "taken", detail: daemonConnector.RECALL_TAKEN_LINE }
+  const nothing: connectorTypes.WithdrawReceiptV1 = { withdrawn: false, reason: "unknown", detail: daemonConnector.RECALL_UNKNOWN_LINE }
+  let send = daemonConnector.sendOf(id, clientMessageId)
+  if (send == null) {
+    return nothing
+  }
+  if (send.state == "taken") {
+    return taken
+  }
+  if (send.withdrawing == true) {
+    return { withdrawn: false, reason: "refused", detail: "a withdraw is already on its way" }
+  }
+  if (send.state == "pending") {
+    const until = clock.now() + PENDING_WITHDRAW_WAIT_MS
+    while (clock.now() < until && stillPending(id, clientMessageId)) {
+      clock.sleep(ADMISSION_POLL_MS)
+    }
+    const after = daemonConnector.sendOf(id, clientMessageId)
+    if (after == null) {
+      return nothing
+    }
+    if (after.state == "pending") {
+      return { withdrawn: false, reason: "refused", detail: "the line is still on its way to the session \u{2014} \u{2191} again in a moment" }
+    }
+    if (after.state == "taken") {
+      return taken
+    }
+    send = after
+  }
+  daemonConnector.withdrawing(id, clientMessageId, true)
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("clientMessageId", clientMessageId)
+  const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("withdrawSend", id, fields), controlCarrier.RPC_TIMEOUT_MS)
+  if (!reply.ok) {
+    daemonConnector.withdrawing(id, clientMessageId, false)
+    return { withdrawn: false, reason: "refused", detail: reply.code == "ENOCONN" ? `the daemon is not answering \u{2014} ${reply.error}` : controlCarrier.errorOr(reply, "the daemon refused the withdraw") }
+  }
+  if (controlCarrier.yes(reply, "withdrawn")) {
+    daemonConnector.withdrawLanded(id, clientMessageId, "withdrawn", clock.now())
+    const source = send.source
+    return { withdrawn: true, text: source?.text ?? controlCarrier.saidOr(reply, "text", send.text), mode: source?.mode ?? send.mode, pastedContents: source?.pastedContents ?? new Map() }
+  }
+  const reason = controlCarrier.said(reply, "reason")
+  if (reason != "taken" && reason != "unknown") {
+    daemonConnector.withdrawing(id, clientMessageId, false)
+    return { withdrawn: false, reason: "refused", detail: controlCarrier.saidOr(reply, "detail", "the daemon refused the withdraw") }
+  }
+  if (reason == "taken") {
+    daemonConnector.withdrawLanded(id, clientMessageId, "taken", clock.now())
+    return taken
+  }
+  daemonConnector.withdrawing(id, clientMessageId, false)
+  if (send.state == "unconfirmed") {
+    return { withdrawn: false, reason: "unknown", detail: UNCONFIRMED_LINE }
+  }
+  daemonConnector.withdrawLanded(id, clientMessageId, "unknown", clock.now())
+  return { withdrawn: false, reason: "unknown", detail: daemonConnector.lostLine(send.source?.text ?? send.text), retired: true }
+}

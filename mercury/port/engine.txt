@@ -136,3 +136,8 @@ src/engine/loop/turn/noToolReply.ts -> mercury/engine/loop/turn/noToolReply.qk (
 src/engine/loop/turn/turnState.ts -> mercury/engine/loop/turn/turnState.qk (the counters a turn carries between rounds; the rest of IterationState is agentLoop's request and reply)
 src/engine/run/completionEvaluator.ts -> mercury/engine/run/completionEvaluator.qk (announcesNextStep; evaluateStop waits for engine/run/runKernel)
 src/engine/tool-dispatch/loopGuard.ts -> mercury/engine/tool-dispatch/loopGuard.qk (the turns.loopGuard setting; the repeated-call guard waits)
+src/engine/connector/daemonConnector.ts -> mercury/engine/connector/daemonConnector.qk
+src/engine/connector/focusedConnector.ts -> mercury/engine/connector/focusedConnector.qk
+src/engine/connector/daemon/delivery.ts -> mercury/engine/connector/daemon/daemonDelivery.qk
+src/engine/connector/daemon/verbs.ts -> mercury/engine/connector/daemon/daemonVerbs.qk
+src/engine/connector/daemon/dials.ts -> mercury/engine/connector/daemon/dials.qk
