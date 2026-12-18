@@ -31,8 +31,7 @@ function daemonMain(args: string[]): int uses files, shell, screen, network, clo
     case "stop":
       return daemonStopCmd()
     case "restart":
-      screen.error(cli.notBuilt(`${name} daemon restart`, "daemon/control/handover"))
-      return 1
+      return daemonRestartCmd()
     case "help":
       screen.print(verbs.usage())
       return 0
@@ -97,6 +96,18 @@ function daemonStopCmd(): int uses files, shell, screen, network, clock {
   }
   screen.error(`[daemon] no running daemon to stop \u{2014} but daemon.lock is held by live pid ${holder} with no record beside it; if that pid is not a Mercury daemon, end it and re-run, or remove ${lockPath} by hand`)
   return 1
+}
+
+function daemonRestartCmd(): int uses files, shell, screen, network, clock {
+  const first = handshake.handshakeDaemon(1500)
+  const hosting = hostedCaller.hostedCallerOf(status.helperPidsOfHome())
+  if (hosting.hosted && first.daemon != null && hostedCaller.restartEndsHostedCaller(first)) {
+    screen.error(hostedCaller.hostedCallerRefusalLine("restart"))
+    return 1
+  }
+  const receipt = handshake.restartDaemon(`${product.binaryName()} daemon restart`)
+  screen.error(`[daemon] ${receipt.line}${hosting.hosted && receipt.state == "armed" ? " \u{2014} this hosted session is one of them; your turn goes on" : ""}`)
+  return receipt.state == "refused" ? 1 : 0
 }
 
 function planeAnswer(): planeBoot.Standing | null uses files, shell, network, clock {
@@ -218,6 +229,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   clientPresence.tableOpened(startedAt)
   let nextSessionless = startedAt + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS
   let nextOwner = startedAt + ownerWatch.OWNER_WATCH_INTERVAL_MS
+  let nextArmed = startedAt + restart.ARMED_RESTART_BEAT_MS
   while (true) {
     const signal = shell.asked()
     if (signal != null) {
@@ -232,11 +244,15 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
       while (daemonRunState.answeringNow() > 0 && clock.now() < until) {
         clock.sleep(5)
       }
-      shutdown.shutdownDaemon(listener, lock, leaving)
+      shutdown.shutdownDaemon(listener, lock, leaving, dir)
       return 0
     }
     controlServer.serveOne(listener, ACCEPT_BEAT_MS)
     const now = clock.now()
+    if (now >= nextArmed) {
+      restart.armedRestartBeat()
+      nextArmed = now + restart.ARMED_RESTART_BEAT_MS
+    }
     if (now >= nextSessionless) {
       owner.sessionlessBeat(now)
       nextSessionless = now + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS

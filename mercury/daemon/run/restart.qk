@@ -1,0 +1,61 @@
+const RESTART_STORM_GUARD_MS = 60000
+const ARMED_RESTART_BEAT_MS = 4000
+
+type RestartAnswer = { state: "refused" | "armed" | "restarting", live: int, detail: string }
+
+function unchangedSuccessorDetail(ageSeconds: int): string {
+  return `came back unchanged ${ageSeconds}s ago (still v${controlSocket.currentVersion()}, protocol ${protocol.MERCURY_DAEMON_PROTO}): a restart runs this same build \u{2014} deploy a new build first`
+}
+
+function restartWhenIdle(by: string): RestartAnswer uses files, shell, screen, clock {
+  const boot = daemonRunState.facts()
+  const live = daemonMain.liveWorkers().live
+  const births = daemonRunState.births()
+  if (boot.foreground) {
+    return { state: "refused", live, detail: `runs on a terminal: stop it there (ctrl-c) and run \`${product.binaryName()} daemon\` again` }
+  }
+  const age = clock.now() - boot.startedAt
+  if (flagRegistry.flagEnv("MERCURY_DAEMON_SUCCESSOR_OF") != null && age < RESTART_STORM_GUARD_MS) {
+    return { state: "refused", live, detail: unchangedSuccessorDetail((age + 500) / 1000) }
+  }
+  if (live > 0 || births > 0) {
+    daemonRunState.armRestart()
+    daemonLogStamp.say(`[daemon] restart armed by ${by} \u{2014} re-executes as the deployed build when the ${live} live worker(s)${births > 0 ? ` and ${births} session(s) being born` : ""} finish`)
+    return { state: "armed", live, detail: "" }
+  }
+  daemonLogStamp.say(`[daemon] restart requested by ${by} \u{2014} idle, re-executing as the deployed build`)
+  daemonRunState.restartAfter()
+  daemonRunState.askToLeave("control:restart-when-idle")
+  return { state: "restarting", live: 0, detail: "" }
+}
+
+function armedRestartBeat() uses files, shell, screen, clock {
+  if (!daemonRunState.isRestartArmed() || daemonRunState.restartsAfterTeardown()) {
+    return
+  }
+  if (daemonMain.liveWorkers().live > 0 || daemonRunState.births() > 0) {
+    return
+  }
+  daemonRunState.restartAfter()
+  daemonLogStamp.say("[daemon] armed restart \u{2014} idle now, re-executing as the deployed build")
+  daemonRunState.askToLeave("restart-when-idle:armed")
+}
+
+function spawnSuccessorDaemon(workspace: string): int | null uses files, shell, screen, clock {
+  let env: Map<string, string> = new Map()
+  for (const [name, value] of shell.environ()) {
+    if (name != "MERCURY_DAEMON_HANDOVER_FROM") {
+      env.set(name, value)
+    }
+  }
+  env.set("MERCURY_DAEMON_SUCCESSOR_OF", `${shell.self()}`)
+  const logPath = `${controlSocket.daemonDir()}/daemon.log`
+  try {
+    const pid = shell.detach(`exec ${shellQuote.quote([shell.program(), "daemon", "run", workspace])} >>${shellQuote.quote([logPath])} 2>&1`, { env })
+    daemonLogStamp.say(`[daemon] successor spawned \u{2014} pid ${pid} runs ${shell.program()} (this same build, v${controlSocket.currentVersion()})`)
+    return pid
+  } catch (e: shell.NotStarted) {
+    daemonLogStamp.say("[daemon] successor spawn failed \u{2014} the next screen starts a daemon")
+    return null
+  }
+}

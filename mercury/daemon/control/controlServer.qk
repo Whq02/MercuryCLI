@@ -27,7 +27,7 @@ type Nudge = { ok: bool, op: string, restarting: bool, version: string }
 
 type Leases = { ok: bool, op: string, clients: string[] }
 
-type Shutdown = { ok: bool, op: string, reaped: int, workers: rosterTypes.WireRosterEntry[] }
+type Shutdown = { ok: bool, op: string, reaped: int, workers: rosterTypes.LiveWorkerFact[] }
 
 type Listed = { ok: bool, op: string, jobs: rosterTypes.WireRosterEntry[] }
 
@@ -176,9 +176,22 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
     return protocol.refusal(verdict.code, verdict.error)
   }
   if (op == "shutdown") {
-    const stopped: Shutdown = { ok: true, op: "shutdown", reaped: 0, workers: [] }
-    daemonRunState.askToLeave("control:shutdown")
+    const done = shutdown.stopVerb(protocol.flag(raw, "reapWorkers"))
+    const stopped: Shutdown = { ok: true, op: "shutdown", reaped: done.reaped, workers: done.workers }
     return json.stringify(stopped)
+  }
+  if (op == "restart-when-idle") {
+    const by = protocol.text(raw, "by")
+    const answered = restart.restartWhenIdle(by == "" ? "client" : by.slice(0, 64))
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("ok", { kind: "bool", bool: true })
+    fields.set("op", { kind: "string", string: op })
+    fields.set("state", { kind: "string", string: answered.state })
+    fields.set("live", { kind: "int", int: answered.live })
+    if (answered.detail != "") {
+      fields.set("detail", { kind: "string", string: answered.detail })
+    }
+    return json.stringify({ kind: "map", map: fields })
   }
   if (op == "screen-presence") {
     const kind = clientPresence.clientPresenceKindOf(protocol.text(raw, "clientKind"))

@@ -107,3 +107,52 @@ function handshakeDaemon(timeoutMs: int): DaemonHandshakeVerdict uses files, she
   }
   return decideHandshake(reply, client, clock.now())
 }
+
+const SUCCESSOR_WAIT_TRIES = 80
+const SUCCESSOR_WAIT_POLL_MS = 250
+
+type RestartReceipt = { state: "restarted" | "restarting" | "armed" | "refused" | "absent", line: string }
+
+function waitForSuccessor(oldPid: int | null): DaemonHandshakeVerdict | null uses files, shell, network, clock {
+  for (let attempts = 0; attempts < SUCCESSOR_WAIT_TRIES; attempts += 1) {
+    const v = handshakeDaemon(500)
+    if (v.daemon != null && v.daemon?.pid != oldPid && v.state != "starting") {
+      return v
+    }
+    clock.sleep(SUCCESSOR_WAIT_POLL_MS)
+  }
+  return null
+}
+
+function restartDaemon(by: string): RestartReceipt uses files, shell, network, clock {
+  const first = handshakeDaemon(1500)
+  const d = first.daemon
+  if (first.state == "absent") {
+    return { state: "absent", line: "no daemon is running \u{2014} the next session starts one" }
+  }
+  if (first.state == "starting" || d == null) {
+    return { state: "refused", line: "the daemon is still starting \u{2014} try again in a moment" }
+  }
+  let ask = controlSocket.request("restart-when-idle")
+  ask.set("proto", { kind: "int", int: protocol.MERCURY_DAEMON_PROTO })
+  ask.set("by", { kind: "string", string: by })
+  const reply = controlSocket.daemonControlRpc(ask, { timeoutMs: 3000 })
+  if (!reply.ok || protocol.text(reply.fields, "op") != "restart-when-idle") {
+    return { state: "refused", line: `daemon v${d.version} refused the restart \u{2014} ${reply.ok ? "unexpected reply" : reply.error}` }
+  }
+  const state = protocol.text(reply.fields, "state")
+  const live = protocol.number(reply.fields, "live") ?? 0
+  const detail = protocol.text(reply.fields, "detail")
+  if (state == "armed") {
+    const waits: DaemonHandshakeVerdict = { ...first, live, liveSessions: first.liveSessions < live ? first.liveSessions : live }
+    return { state: "armed", line: detail != "" ? `restart armed \u{2014} ${detail}` : `restart armed \u{2014} daemon v${d.version} restarts when its ${liveNoun(waits)} ${live == 1 ? "finishes" : "finish"}` }
+  }
+  if (state == "refused") {
+    return { state: "refused", line: `daemon v${d.version} \u{2014} ${detail == "" ? "restart refused" : detail}` }
+  }
+  const back = waitForSuccessor(d.pid)?.daemon
+  if (back == null) {
+    return { state: "restarting", line: `daemon v${d.version} is restarting \u{2014} not back yet` }
+  }
+  return { state: "restarted", line: `daemon restarted \u{2014} v${back.version} \u{b7} protocol ${back.proto} (pid ${back.pid ?? 0})` }
+}
