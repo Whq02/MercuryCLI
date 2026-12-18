@@ -110,10 +110,20 @@ function missingExtensions(given: Map<string, string[]>): string uses files {
   return missing.length == 0 ? "" : `--extension path${missing.length == 1 ? " does" : "s do"} not exist: ${missing.join(", ")}`
 }
 
+function cfUserTextEncoding(): string uses files, shell {
+  const uid = `0x${shell.uid().toString(16).toUpperCase()}`
+  const kept = files.read(`${shell.env("HOME") ?? ""}/.CFUserTextEncoding`) catch {
+    return `${uid}:0x0:0x0`
+  }
+  return `${uid}:${kept.trim() != "" ? kept.trim() : "0x0:0x0"}`
+}
+
 function main(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
   startupProfiler.profileCheckpoint("cli_entry")
-  if (files.system() == "windows") {
-    shell.setenv("NoDefaultCurrentDirectoryInExePath", "1")
+  shell.setenv("NoDefaultCurrentDirectoryInExePath", "1")
+  shell.setenv("COREPACK_ENABLE_AUTO_PIN", "0")
+  if (files.system() == "macos" && shell.env("__CF_USER_TEXT_ENCODING") == null) {
+    shell.setenv("__CF_USER_TEXT_ENCODING", cfUserTextEncoding())
   }
   let argv = argvSpellings.applyBankedFlagSpellings(given)
   if (projectRoot.projectGiven(argv)) {

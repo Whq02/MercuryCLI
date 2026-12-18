@@ -239,11 +239,18 @@ function accountShell(): string | null uses shell, clock {
   if (user == null || user == "") {
     return null
   }
-  const said = shell.run({ command: `dscl . -read ${quoted(`/Users/${user}`)} UserShell 2>/dev/null || getent passwd ${quoted(user)} 2>/dev/null | cut -d: -f7`, timeout: 5000 }) catch {
+  const read = shell.run(["dscl", ".", "-read", `/Users/${user}`, "UserShell"], { timeout: 5000 }) catch {
     return null
   }
-  const text = said.stdout.trim()
-  const shellPath = text.startsWith("UserShell:") ? text.slice(10).trim() : text
+  const said = read.stdout.trim()
+  if (read.code == 0 && said.startsWith("UserShell:")) {
+    const shellPath = said.slice(10).trim()
+    return shellPath == "" ? null : shellPath
+  }
+  const entry = shell.run(["getent", "passwd", user], { timeout: 5000 }) catch {
+    return null
+  }
+  const shellPath = entry.code == 0 ? (entry.stdout.trim().split(":").at(6) ?? "") : ""
   return shellPath == "" ? null : shellPath
 }
 
@@ -262,7 +269,7 @@ function settleAgentOfTheLoginFiles(exported: string | null, reached: bool) uses
   if (pid == null || pid <= 1) {
     return
   }
-  const named = shell.run({ command: `ps -o comm= -p ${pid}`, timeout: 5000 }) catch {
+  const named = shell.run(["ps", "-o", "comm=", "-p", String(pid)], { timeout: 5000 }) catch {
     return
   }
   if (!named.stdout.trim().endsWith("ssh-agent")) {
@@ -281,10 +288,7 @@ function settleAgentOfTheLoginFiles(exported: string | null, reached: bool) uses
 }
 
 function endAgent(pid: int) uses shell {
-  try {
-    shell.run({ command: `kill ${pid} 2>/dev/null`, timeout: 5000 })
-  } catch (e: shell.TimedOut | shell.NotStarted) {
-  }
+  shell.signal(pid, "TERM")
 }
 
 function carriedBy(run: BoundedRun, supplies: bool): Map<string, string> | null uses files, shell, clock {
