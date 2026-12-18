@@ -325,7 +325,7 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       const message = member(data, "message")
       const model = text(member(message, "model"))
       state.id = text(member(message, "id"))
-      let start: dialog.Event[] = []
+      let start: dialog.Event[] = state.id == "" ? [] : [said("message-id", -1, state.id, "", "")]
       if (model != "") {
         state.served = model
         start.push(said("served-model", -1, "", "", model))

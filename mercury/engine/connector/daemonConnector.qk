@@ -432,6 +432,12 @@ door function factsTaken(sessionId: string, next: seatProjections.SessionFactsV1
   completion.takeMarks(completionPart369, marks)
   seat.completion = completionPart369
   recomputeSeat(seat, now)
+  let sendsPart370 = seat.sends
+  const retired = sends.reconcileSends(sendsPart370, seat.transcript.rows, seat.facts.busy, settledDeliveryOf(seat), now)
+  seat.sends = sendsPart370
+  if (retired) {
+    recomputeSeat(seat, now)
+  }
   paintSeat(seat)
   let workPart372 = seat.work
   work.refreshWork(workPart372, seat.facts.facts, carrier.gone(seat.carrier))

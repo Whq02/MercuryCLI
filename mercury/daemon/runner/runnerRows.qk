@@ -1,4 +1,4 @@
-type Flight = { turn: int, turnId: string, message: int, block: int, open: string, callId: string, steps: int, startedAt: int, answer: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string, costAtStart: float, unpricedAtStart: int }
+type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, callId: string, steps: int, startedAt: int, answer: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string, costAtStart: float, unpricedAtStart: int }
 
 let armed = false
 let partial = false
@@ -40,7 +40,12 @@ function zero(): dialog.Usage {
 }
 
 function messageIdOf(f: Flight): string {
-  return `${f.turnId}.m${f.message}`
+  return f.named != "" ? f.named : `${f.turnId}.m${f.message}`
+}
+
+door function messageId(): string | null {
+  const f = flight
+  return armed && f != null ? messageIdOf(f) : null
 }
 
 door function push(row: json.Value, now: int) {
@@ -54,7 +59,7 @@ door function began(turnId: string, model: string, now: int) {
     return
   }
   turns += 1
-  flight = { turn: turns, turnId, message: 1, block: 0, open: "", callId: "", steps: 0, startedAt: now, answer: "", denials: [], notices: [], usage: zero(), model, costAtStart: processState.getTotalCostUSD(), unpricedAtStart: processState.getTotalUnpricedTurns() }
+  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, answer: "", denials: [], notices: [], usage: zero(), model, costAtStart: processState.getTotalCostUSD(), unpricedAtStart: processState.getTotalUnpricedTurns() }
   rows.push(project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, [`${turnId}.m1`], model), now))
 }
 
@@ -63,6 +68,10 @@ door function relay(event: dialog.Event, now: int): bool {
     return false
   }
   const f = flight
+  if (f != null && event.kind == "message-id") {
+    flight = { ...f, named: event.id }
+    return true
+  }
   if (f == null || !partial) {
     return true
   }
@@ -125,6 +134,7 @@ door function replied(parts: dialog.Part[], usage: dialog.Usage, stop: string, n
     written: g.usage.written + usage.written,
   }
   g.message += 1
+  g.named = ""
   g.block = 0
   g.open = ""
   flight = g

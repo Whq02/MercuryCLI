@@ -11,18 +11,20 @@ door function bind(): int uses files, shell, network, clock, random, screen, sec
 
 function mirroring(): int uses files, shell, network, clock, random, screen, secrets {
   let beatAt = 0
+  let shown = -1
   while (chat.alive()) {
     const id = focusedConnector.focusedSessionId()
     if (id == "") {
       return 0
     }
     const now = clock.now()
-    let moved = false
     if (now - beatAt >= projectionFeed.HEARTBEAT_MS) {
       beatAt = now
-      moved = daemonConnector.beat(id, now)
+      daemonConnector.beat(id, now)
     }
-    if (moved || chat.stopped()) {
+    const version = daemonConnector.versionOf(id)
+    if (version != shown || chat.stopped()) {
+      shown = version
       const facts = daemonConnector.modelFacts(id)
       chat.seated(facts.effective, facts.effort ?? "", daemonConnector.permissionMode(id))
       const live = daemonConnector.sessionLive(id)

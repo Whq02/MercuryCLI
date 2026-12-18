@@ -162,6 +162,13 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
   if (!main.enroll()) {
     return 1
   }
+  if (chosen == "" && prompt == null && request.message == null) {
+    const born = bornSession.bornSession({ workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null })
+    if (!born.ok) {
+      screen.error(born.reason)
+      return 1
+    }
+  }
   if (request.confining) {
     toolExecution.confine()
   }
