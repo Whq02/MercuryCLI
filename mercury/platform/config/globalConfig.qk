@@ -293,6 +293,74 @@ function readGlobalConfigAgain() uses files, shell {
   keepHeld({ file, seen: stampOf(file), raw, typed: typedOf(raw) })
 }
 
+type ConfigParseFailure = { filePath: string, message: string }
+
+function configParseFailure(): ConfigParseFailure | null uses files, shell {
+  const file = getGlobalMercuryFile()
+  const text = files.read(file) catch {
+    return null
+  }
+  const said = jsonfault.message(stripBOM(text))
+  return said == null ? null : { filePath: file, message: said }
+}
+
+function newestNamed(names: string[], prefix: string): string | null {
+  let best: string | null = null
+  for (const name of names) {
+    if (name.startsWith(prefix) && (best == null || name > best)) {
+      best = name
+    }
+  }
+  return best
+}
+
+function listedNames(directory: string): string[] uses files {
+  let names: string[] = []
+  const entries = files.list(directory) catch {
+    return names
+  }
+  for (const entry of entries) {
+    names.push(entry.name)
+  }
+  return names
+}
+
+function findMostRecentBackup(file: string): string | null uses files, shell {
+  const style = filesPath.style()
+  const prefix = `${paths.basename(style, file)}.backup.`
+  const home = getConfigBackupDir()
+  const inHome = newestNamed(listedNames(home), prefix)
+  if (inHome != null) {
+    return paths.join(style, home, inHome)
+  }
+  const dir = paths.dirname(style, file)
+  const beside = newestNamed(listedNames(dir), prefix)
+  if (beside != null) {
+    return paths.join(style, dir, beside)
+  }
+  const bare = `${file}.backup`
+  try {
+    files.stat(bare)
+  } catch {
+    return null
+  }
+  return bare
+}
+
+function restoreConfigFromBackup(file: string, backupPath: string): string | null uses files, shell, clock fails files.NotFound | files.Denied {
+  let quarantinePath: string | null = null
+  try {
+    const dir = getConfigBackupDir()
+    folders.make(dir) catch {}
+    const aside = paths.join(filesPath.style(), dir, `${paths.basename(filesPath.style(), file)}.corrupted.restore-${clock.now()}`)
+    files.write(aside, files.read(file))
+    quarantinePath = aside
+  } catch {
+  }
+  files.write(file, files.read(backupPath))
+  return quarantinePath
+}
+
 function stampedCopies(directory: string, prefix: string): string[] uses files {
   let names: string[] = []
   try {
