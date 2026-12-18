@@ -104,28 +104,59 @@ function enhanceSystemPromptWithEnvDetails(existing: string[], model: string, en
   return [...(short ? shortSeat(filtered) : filtered), notesBlock, computeEnvInfo(model, agentId)]
 }
 
-function getSystemPrompt(toolNames: string[], model: string, entryPage: string | null, task: string): string[] uses files, clock, shell, screen, random {
-  const stockLaw = runtimePosture.isUnattendedRun() ? mercuryContract.MERCURY_HEADLESS_CONSTITUTION : mercuryContract.MERCURY_CONSTITUTION
-  const law = promptTier.mainSeatLaw(model, stockLaw)
-  const liveHead = `Working directory: ${filesCwd.getOriginalCwd()}`
-  if (envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))) {
-    return [`${law}\n\n${liveHead}`]
+let localStartTasks: Map<string, string> = new Map()
+
+door function localStartTask(task: string): string uses shell, random {
+  const session = processState.getSessionId()
+  const known = localStartTasks.get(session)
+  if (known != null) {
+    return known
   }
-  const dynamic: Section[] = [
-    { name: "project_estate", cacheClass: "product", text: projectEstateSection(toolNames) },
-    { name: "model_currency", cacheClass: "product", text: modelCurrencySection() },
-    { name: "language", cacheClass: "product", text: languageSection() },
-    { name: "frc", cacheClass: "product", text: null },
-    { name: "summarize_tool_results", cacheClass: "product", text: stockLaw == mercuryContract.MERCURY_HEADLESS_CONSTITUTION ? null : prompts.SUMMARIZE_TOOL_RESULTS },
-    { name: "harness_map", cacheClass: "product", text: harnessMap.getHarnessMapSection() },
-    { name: "memory", cacheClass: "project", text: mnemeFrontPage.loadMemoryPrompt("all", "main") },
-    { name: "env_info_simple", cacheClass: "project", text: computeSimpleEnvInfo(model) },
-    { name: "runtime_posture", cacheClass: "project", text: runtimePosture.getRuntimePostureSection() },
-    { name: "mission", cacheClass: "project", text: served.missionSection(mission.servedMission(processState.getSessionId())) },
-    { name: "memory_at_start", cacheClass: "session", text: entryKnapsack.memoryAtStartForSession(task) },
-    { name: "entry_page", cacheClass: "session", text: entryPage },
-    { name: "scratchpad", cacheClass: "session", text: scratchpadLineFor(null) }
-  ]
+  localStartTasks.set(session, task)
+  return task
+}
+
+function headingBody(textIn: string, heading: string): string {
+  if (!textIn.startsWith(heading)) {
+    return textIn
+  }
+  let rest = textIn.slice(heading.length)
+  while (rest.startsWith("\n")) {
+    rest = rest.slice(1)
+  }
+  return rest
+}
+
+function localFirstTurnFacts(agentId: string | null, task: string): string[][] uses files, clock, shell, screen, random {
+  let facts: string[][] = []
+  if (agentId == null) {
+    const memory = entryKnapsack.memoryAtStartForSession(localStartTask(task))
+    if (memory != null && memory != "") {
+      facts.push([entryKnapsack.MEMORY_AT_START_HEADING.slice(2), headingBody(memory, entryKnapsack.MEMORY_AT_START_HEADING)])
+    }
+    const page = lineage.page()
+    if (page != "") {
+      facts.push([prompts.ENTRY_PAGE_HEADING.slice(2), headingBody(page, prompts.ENTRY_PAGE_HEADING)])
+    }
+  }
+  facts.push(["Scratchpad", scratchpadLineFor(agentId)])
+  return facts
+}
+
+function localRuntimePostureSection(): string | null uses shell {
+  const full = runtimePosture.getRuntimePostureSection()
+  let killed = false
+  for (const [_, names] of capabilityGate.listCapabilityKills()) {
+    killed = killed || names.length > 0
+  }
+  if (full == null || killed || toolPolicy.isMcpPolicyActive()) {
+    return full
+  }
+  const words = !runtimePosture.canAnswerAsks() ? prompts.LOCAL_POSTURE_UNATTENDED : runtimePosture.sessionKindOf() == "oculus" ? prompts.LOCAL_POSTURE_OCULUS : prompts.LOCAL_POSTURE_HOST
+  return prompts.localRuntimePosture(words)
+}
+
+function composed(law: string, liveHead: string, dynamic: Section[]): string[] uses shell, files, clock, screen, random {
   let specs: systemPromptComposer.ComposerDynamicSpec[] = []
   let resolved: systemPromptComposer.ComposerResolved[] = []
   for (const each of dynamic) {
@@ -141,4 +172,47 @@ function getSystemPrompt(toolNames: string[], model: string, entryPage: string |
     modeSections: [],
     antiSycSections: antiSycophancy.getAntiSycophancyAlwaysOnSection()
   }, processState.getSessionId())
+}
+
+function getSystemPrompt(toolNames: string[], model: string, entryPage: string | null, task: string): string[] uses files, clock, shell, screen, random {
+  const liveHead = `Working directory: ${filesCwd.getOriginalCwd()}`
+  const bare = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))
+  if (localPromptProfile.localPromptProfileApplies(model)) {
+    const law = localPromptProfile.localLaw(model)
+    if (bare) {
+      return [`${law}\n\n${liveHead}`]
+    }
+    return composed(law, liveHead, [
+      { name: "local_estate", cacheClass: "product", text: localPromptProfile.localEstateSection(toolNames.includes(prompts.RECORD_CONVENTION_TOOL_NAME) ? prompts.RECORD_CONVENTION_TOOL_NAME : "", toolNames.includes(namesMemory.RETAIN_TOOL_NAME) ? namesMemory.RETAIN_TOOL_NAME : "") },
+      { name: "language", cacheClass: "product", text: languageSection() },
+      { name: "summarize_tool_results", cacheClass: "product", text: runtimePosture.isUnattendedRun() ? null : prompts.SUMMARIZE_TOOL_RESULTS },
+      { name: "memory", cacheClass: "project", text: mnemeFrontPage.loadMemoryPrompt("all", "main") },
+      { name: "local_env", cacheClass: "project", text: computeSimpleEnvInfo(model) },
+      { name: "local_posture", cacheClass: "project", text: localRuntimePostureSection() },
+      { name: "mission", cacheClass: "project", text: served.missionSection(mission.servedMission(processState.getSessionId())) },
+      { name: "memory_at_start", cacheClass: "session", text: entryKnapsack.memoryAtStartForSession(localStartTask(task)) },
+      { name: "entry_page", cacheClass: "session", text: entryPage },
+      { name: "local_scratchpad", cacheClass: "session", text: scratchpadLineFor(null) }
+    ])
+  }
+  const stockLaw = runtimePosture.isUnattendedRun() ? mercuryContract.MERCURY_HEADLESS_CONSTITUTION : mercuryContract.MERCURY_CONSTITUTION
+  const law = promptTier.mainSeatLaw(model, stockLaw)
+  if (bare) {
+    return [`${law}\n\n${liveHead}`]
+  }
+  return composed(law, liveHead, [
+    { name: "project_estate", cacheClass: "product", text: projectEstateSection(toolNames) },
+    { name: "model_currency", cacheClass: "product", text: modelCurrencySection() },
+    { name: "language", cacheClass: "product", text: languageSection() },
+    { name: "frc", cacheClass: "product", text: null },
+    { name: "summarize_tool_results", cacheClass: "product", text: stockLaw == mercuryContract.MERCURY_HEADLESS_CONSTITUTION ? null : prompts.SUMMARIZE_TOOL_RESULTS },
+    { name: "harness_map", cacheClass: "product", text: harnessMap.getHarnessMapSection() },
+    { name: "memory", cacheClass: "project", text: mnemeFrontPage.loadMemoryPrompt("all", "main") },
+    { name: "env_info_simple", cacheClass: "project", text: computeSimpleEnvInfo(model) },
+    { name: "runtime_posture", cacheClass: "project", text: runtimePosture.getRuntimePostureSection() },
+    { name: "mission", cacheClass: "project", text: served.missionSection(mission.servedMission(processState.getSessionId())) },
+    { name: "memory_at_start", cacheClass: "session", text: entryKnapsack.memoryAtStartForSession(task) },
+    { name: "entry_page", cacheClass: "session", text: entryPage },
+    { name: "scratchpad", cacheClass: "session", text: scratchpadLineFor(null) }
+  ])
 }

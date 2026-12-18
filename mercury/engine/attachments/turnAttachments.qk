@@ -95,10 +95,43 @@ function skillListingAttachment(request: dialog.Request, seat: string): contextC
   return [{ type: "skill_listing", text: attachmentText.reminder(listing.text), fields }]
 }
 
-function getAttachmentParts(request: dialog.Request, seat: string, input: string | null): dialog.Part[] uses files, shell, clock, random {
+function firstUserPrompt(history: dialog.Turn[]): string {
+  for (const turn of history) {
+    if (turn.role == "user") {
+      let texts: string[] = []
+      for (const part of turn.parts) {
+        if (part.kind == "text" && part.meta != true && (part.attachment ?? "") == "") {
+          texts.push(part.text)
+        }
+      }
+      const joined = texts.join("\n")
+      if (joined != "") {
+        return joined
+      }
+    }
+  }
+  return ""
+}
+
+function firstTurnUserContext(request: dialog.Request, input: string | null): string[][] uses files, shell, clock, screen, random {
+  const base = requestContext.getUserContext()
+  if (!localPromptProfile.localPromptProfileApplies(request.model)) {
+    return base
+  }
+  const first = firstUserPrompt(request.history)
+  let out = [...base, ...defaultSystemPrompt.localFirstTurnFacts(null, first != "" ? first : input ?? "")]
+  for (const pair of requestContext.getSystemContext()) {
+    if (pair[0] == "gitStatus") {
+      out.push(pair)
+    }
+  }
+  return out
+}
+
+function getAttachmentParts(request: dialog.Request, seat: string, input: string | null): dialog.Part[] uses files, shell, clock, random, screen {
   let collected: contextCapsule.Raw[] = [...deferredToolsDelta(request), ...mcpInstructionsDelta(request.history), ...fileAttachments.getChangedFiles(seat), ...skillListingAttachment(request, seat)]
   if (seat == "") {
-    for (const part of userContext.getUserContextAttachment(request.history, requestContext.getUserContext(), opening(request.history))) {
+    for (const part of userContext.getUserContextAttachment(request.history, firstTurnUserContext(request, input), opening(request.history))) {
       if (part.kind == "text") {
         collected.push({ type: "user_context", text: part.text, fields: part.fields })
       }

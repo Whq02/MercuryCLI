@@ -8,3 +8,106 @@ function onLocalPromptRoute(model: string | null): bool {
 function localPromptProfileApplies(model: string | null): bool uses shell {
   return flagRegistry.flagEnabled("MERCURY_LOCAL_PROMPT_PROFILE") && onLocalPromptRoute(model)
 }
+
+function localServerKind(model: string): string {
+  const record = localCatalogue.localRecordFor(model)
+  if (record == null) {
+    return ""
+  }
+  return record.server == "mercury" ? "llamacpp" : record.server
+}
+
+function localAppendsToolDefinitions(model: string, thinkingOff: bool): bool uses shell {
+  const record = localCatalogue.localRecordFor(model)
+  if (record == null) {
+    return true
+  }
+  return (record.server != "llamacpp" && record.server != "mercury") || (thinkingOff && record.separateToolTemplate == true && localPromptProfileApplies(model))
+}
+
+function identitySentence(): string {
+  return prompts.MERCURY_CONSTITUTION.slice(0, prompts.MERCURY_CONSTITUTION.indexOf(". ") + 1)
+}
+
+function localLaw(model: string): string uses shell {
+  if (flagRegistry.flagEnabled("MERCURY_LIGHT_LOCAL_PROMPT")) {
+    return prompts.LIGHT_LOCAL_LAW
+  }
+  return prompts.localLaw(identitySentence(), localServerKind(model) == "llamacpp" ? prompts.LOCAL_ONE_CALL : prompts.LOCAL_CALLS_IN_ORDER)
+}
+
+function localEstateSection(convention: string, retain: string): string {
+  return prompts.localEstate(projectConfig.MERCURY_PROJECT_DIR, convention, retain)
+}
+
+type LocalToolForm = { description: string, schema: string, parameters: string[][] }
+
+const LOCAL_TOOL_FORMS: Map<string, LocalToolForm> = {
+  Bash: { description: "Runs one shell command and returns its output, stdout and stderr together. Output over 30000 characters is saved to a file and the result names its path. A non-zero exit comes back as an error ending `Exited with code N`. The working directory persists between calls in the main conversation, not in a crewmate; shell variables never do.", schema: "", parameters: [["command", "The command to run"], ["cwd", "Directory to run in, absolute or relative to the starting folder"], ["timeout", "Milliseconds to wait (default 120000, max 600000); past it the command moves to the background"], ["description", "A few words saying what the command does"], ["run_in_background", "Start it and return at once with a task id; a notice arrives when it ends"]] },
+  Read: { description: "Reads a file and returns up to 2000 lines, each prefixed by its line number and a tab (the prefix is not file content); a partial read names the unread range. Also reads images, PDFs, notebooks, documents and directories.", schema: "", parameters: [["file_path", "Absolute path of the file"], ["offset", "First line to read, 1-based; -N starts N lines from the end"], ["limit", "Most lines to return (default 2000)"], ["pages", "PDF pages such as \"2-6\" (at most 20)"], ["outline", "Return the declarations only, bodies elided"]] },
+  Edit: { description: "Edits one text file in place: old_string (exact text, unique in the file unless replace_all) becomes new_string, or append adds text at the end. Read the file first, except to append.", schema: "old_string + new_string, or append", parameters: [["file_path", "Absolute path of the file"], ["old_string", "Exact text to replace, unique unless replace_all"], ["new_string", "The new text; \"\" deletes old_string, including the following line break for nonblank whole lines"], ["replace_all", "Replace every occurrence"], ["append", "Text added on its own line at the end of the file"]] },
+  Write: { description: "Writes the whole content to a file, creating it or replacing it. Read an existing file before replacing it.", schema: "", parameters: [["file_path", "Absolute path of the file"], ["content", "The whole file content"]] },
+  Glob: { description: "Finds files by glob pattern and returns their paths, newest first.", schema: "", parameters: [["pattern", "The glob pattern, such as \"src/**/*.ts\""], ["path", "Directory to search; the working directory when omitted"]] },
+  Grep: { description: "Searches file contents with ripgrep. Lists the matching files by default; output_mode \"content\" shows the matching lines.", schema: "", parameters: [["pattern", "The regular expression to search for"], ["path", "File or directory to search; the working directory when omitted"], ["glob", "Only files matching this glob"], ["output_mode", "\"files_with_matches\" (default), \"content\" (matching lines) or \"count\""], ["-C", "Lines around each match (content mode)"], ["-n", "Line numbers (content mode; on by default)"], ["-i", "Ignore case"], ["type", "File type such as js or py"], ["head_limit", "Most results (default 250; 0 for all)"]] },
+  ToolSearch: { description: "Loads deferred tools (listed under \"Deferred tools:\") so they become callable; call them once its result has arrived.", schema: "", parameters: [["query", "\"select:<name>\" or \"select:<name>,<name>\" for exact names, or keywords to search"], ["max_results", "Most tools to load (default 5)"]] }
+}
+
+type ToolForm = { description: string, schema: string }
+
+function wordsFor(form: LocalToolForm, name: string): string | null {
+  for (const pair of form.parameters) {
+    if (pair[0] == name) {
+      return pair[1]
+    }
+  }
+  return null
+}
+
+function shortenSchema(schema: string, form: LocalToolForm): string {
+  const root = wirecore.parse(schema)
+  if (root == null || root.kind != "map") {
+    return schema
+  }
+  const properties = wirecore.at(root, "properties")
+  if (properties == null || properties.kind != "map") {
+    return schema
+  }
+  let required: string[] = []
+  for (const each of wirecore.list(root, "required")) {
+    if (each != null && each.kind == "string") {
+      required.push(each.string)
+    }
+  }
+  let kept: Map<string, json.Value> = new Map()
+  for (const [name, value] of properties.map) {
+    const words = wordsFor(form, name)
+    if (words == null && !required.includes(name)) {
+      continue
+    }
+    if (words != null && value != null && value.kind == "map" && wirecore.at(value, "description") != null && wirecore.at(value, "description").kind == "string") {
+      let property: Map<string, json.Value> = new Map()
+      for (const [key, inner] of value.map) {
+        property.set(key, key == "description" ? words : inner)
+      }
+      kept.set(name, property)
+    } else {
+      kept.set(name, value)
+    }
+  }
+  let shaped: Map<string, json.Value> = new Map()
+  for (const [key, value] of root.map) {
+    if (key == "$schema") {
+      continue
+    }
+    shaped.set(key, key == "properties" ? kept : key == "description" && form.schema != "" ? form.schema : value)
+  }
+  return json.stringify(shaped)
+}
+
+function localToolForm(name: string, model: string, description: string, schema: string): ToolForm uses shell {
+  const form = LOCAL_TOOL_FORMS.get(name)
+  if (form == null || !(editForm.forcedShortForm(name) ?? localPromptProfileApplies(model))) {
+    return { description, schema }
+  }
+  return { description: form.description, schema: shortenSchema(schema, form) }
+}

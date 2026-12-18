@@ -113,3 +113,4 @@ src/engine/connector/daemon/shared.ts -> mercury/engine/connector/daemon/daemonS
 src/engine/connector/daemon/tail.ts -> mercury/engine/connector/daemon/daemonTail.qk
 src/engine/connector/daemon/transcript.ts -> mercury/engine/connector/daemon/daemonTranscript.qk
 src/engine/connector/daemon/work.ts -> mercury/engine/connector/daemon/work.qk
+src/engine/messages/editForm.ts -> mercury/engine/messages/editForm.qk
