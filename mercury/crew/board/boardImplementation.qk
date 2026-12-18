@@ -229,15 +229,22 @@ function failed(reason: string): Answer {
   return reason.startsWith("no seat named ") ? { text: crewFrames.proseForCaller(reason), failed: true } : answered({ ok: false, reason })
 }
 
+function validated(given: json.Value, _use: tool.Use): string {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    return ""
+  }
+  if (input.payloads != null && input.op != "post") {
+    return prompts.BOARD_PAYLOADS_ON_POST
+  }
+  if (input.payloads != null && input.payloads.length > 0) {
+    return prompts.CREW_PAYLOADS_NOT_YET
+  }
+  return ""
+}
+
 function call(given: json.Value, seat: string, callId: string): Answer uses files, shell, screen, network, clock, random, secrets {
   const input = json.parse<Input>(json.stringify(given)) catch {
     return failed(prompts.BOARD_BAD_INPUT)
-  }
-  if (input.payloads != null && input.op != "post") {
-    return { text: prompts.toolUseError(prompts.BOARD_PAYLOADS_ON_POST), failed: true }
-  }
-  if (input.payloads != null && input.payloads.length > 0) {
-    return { text: prompts.toolUseError(prompts.CREW_PAYLOADS_NOT_YET), failed: true }
   }
   boardSeam.opened()
   const p = boardSeam.principal(seat)
