@@ -511,3 +511,4 @@ src/tools/kit/meta/powershell.ts -> mercury/tools/kit/meta/metaPowerShell.qk
 src/tools/kit/names/powershell.ts -> mercury/tools/powershell/PowerShellTool.qk (folded)
 src/tools/kit/shellTools.ts -> mercury/tools/kit/shellTools.qk
 src/tools/lsp/mercury-ops/goRefactor.ts -> mercury/tools/lsp/mercury-ops/goRefactor.qk
+src/tools/lsp/mercury-ops/sourceHeader.ts -> not needed: no tool reaches it in today's (lspEngineOperation never names switchSourceHeader)
