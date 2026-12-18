@@ -4,6 +4,12 @@ const RECALL: tool.Tool = { name: namesMemory.RECALL_TOOL_NAME, description: pro
 
 const CORRECT: tool.Tool = { name: namesMemory.CORRECT_TOOL_NAME, description: prompts.CORRECT_DESCRIPTION, schema: prompts.CORRECT_SCHEMA, prompt: correctPrompt, enabled: memoryOn, call: correctCall, deferred: true, searchHint: prompts.CORRECT_SEARCH_HINT, searchKeywords: ["correct", "supersede", "amend", "retract", "memory"] }
 
+const REFLECT: tool.Tool = { name: namesMemory.REFLECT_TOOL_NAME, description: prompts.REFLECT_DESCRIPTION, schema: prompts.REFLECT_SCHEMA, prompt: reflectPrompt, enabled: memoryOn, call: reflectCall, deferred: true, searchHint: prompts.REFLECT_SEARCH_HINT }
+
+function reflectPrompt(): string {
+  return prompts.REFLECT_PROMPT
+}
+
 function correctPrompt(): string {
   return prompts.CORRECT_PROMPT
 }
@@ -201,4 +207,54 @@ function correctCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
     return dialog.result(use.id, `${op} landed: seq ${outcome.targetSeq} \u{2192} ${outcome.newSeq} in topic-${outcome.slug}. The old record is retained under history.${ruleAnswerWords(outcome.via, verb, true)}${followed}`, false)
   }
   return dialog.result(use.id, `${op} refused (${outcome.code}): ${outcome.message}${followed}`, true)
+}
+
+function recallOnly(use: tool.Use, reason: string, hits: memoryVerbs.RecallHit[]): dialog.Part uses files {
+  const lines = hits.map(hit => `- [${hit.id}] ${memoryEvidence.recordGrade(hit.id, hit.signature, hit.dir)} (${hit.label}) ${hit.preview}`).join("\n")
+  return dialog.result(use.id, `[no synthesis \u{2014} ${reason}]\n${lines.length > 0 ? lines : "(nothing recalled; elidable)"}`, false)
+}
+
+function reflectCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  const query = wirecore.text(given, "query")
+  const framing = wirecore.text(given, "context")
+  const recall = memoryVerbs.recallQuery(query, 12, mnemePaths.libraryDirs(), clock.now())
+  if (recall.hits.length == 0) {
+    return recallOnly(use, "nothing recalled \u{2014} nothing to synthesize", recall.hits)
+  }
+  let pendingIndex = 0
+  let citable: string[] = []
+  let sheet: string[] = []
+  for (const hit of recall.hits) {
+    if (hit.label == "pending") {
+      pendingIndex += 1
+      citable.push(`pending ${pendingIndex}`)
+      sheet.push(`[pending ${pendingIndex}] ${memoryEvidence.recordGrade(hit.id, hit.signature, hit.dir)} ${hit.preview} <${hit.signature}>`)
+      continue
+    }
+    const seq = memoryVerbs.seqOf(hit.id)
+    if (seq != null) {
+      citable.push(`seq ${seq}`)
+      sheet.push(`[seq ${seq}] ${memoryEvidence.recordGrade(hit.id, hit.signature, hit.dir)} ${hit.preview} <${hit.signature}>`)
+    }
+  }
+  if (sheet.length == 0) {
+    return recallOnly(use, "no citable records recalled (only topic headings matched) \u{2014} here is the raw recall", recall.hits)
+  }
+  const asked = `Question: ${query}${framing != "" ? `\nFraming: ${framing}` : ""}\n\nMemory records:\n${sheet.join("\n")}`
+  const answer = oneShotCompletion.oneShotCompletion(use.target, asked, `${prompts.REFLECT_SYSTEM}${prompts.MEMORY_EVIDENCE_CONTRACT}`) catch (e: oneShotCompletion.CompletionFailed) {
+    return recallOnly(use, `no synthesis: ${e.message}`, recall.hits)
+  }
+  const cited = memoryCitations.synthesisCitations(answer)
+  const invented = cited.filter(id => !citable.includes(id))
+  if (cited.length == 0) {
+    return recallOnly(use, "the synthesis cited nothing \u{2014} refused (grounding is structural); here is the raw recall", recall.hits)
+  }
+  if (invented.length > 0) {
+    return recallOnly(use, `the synthesis invented record id(s) ${invented.join(", ")} \u{2014} refused; here is the raw recall`, recall.hits)
+  }
+  const own = mnemePaths.mnemeLibraryDir()
+  if (own != null) {
+    mnemeFootnotes.confirmCitedFacts(answer, own, clock.now())
+  }
+  return dialog.result(use.id, `${memoryEvidence.gradeLines(answer, "[memory synthesis \u{b7} unverified]")}\n\n[cited: ${cited.join(", ")}]`, false)
 }

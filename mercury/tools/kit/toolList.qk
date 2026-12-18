@@ -13,6 +13,7 @@ const TOOLS: tool.Tool[] = [
   ListMcpResourcesTool.TOOL,
   MemoryTools.CORRECT,
   MemoryTools.RECALL,
+  MemoryTools.REFLECT,
   MemoryTools.RETAIN,
   MonitorTool.TOOL,
   ReadMcpResourceTool.TOOL,

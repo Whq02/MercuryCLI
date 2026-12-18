@@ -93,3 +93,4 @@ src/sessions/project-intel/capsule.ts -> mercury/sessions/project-intel/capsule.
 src/sessions/project-intel/impact.ts -> mercury/sessions/project-intel/impact.qk (pending diagnostics read as today's does without a registry)
 src/sessions/project-intel/split.ts -> mercury/sessions/project-intel/split.qk
 src/sessions/project-intel/steering.ts -> mercury/sessions/project-intel/steering.qk
+src/tools/engines/eval-kernels/oneShotCompletion.ts -> mercury/tools/engines/eval-kernels/oneShotCompletion.qk

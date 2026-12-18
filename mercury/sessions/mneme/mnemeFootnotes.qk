@@ -109,3 +109,33 @@ function renderLedgerEntry(s: ledger.Entry, count: int): string {
   }
   return lines.join("\n")
 }
+
+const CITED_SEQ = regex.compile("\\[seq[ :]+(\\d+)\\]", "")
+
+function confirmCitedFacts(text: string, dir: string, now: int): int[] uses files, shell, clock, random {
+  if (!mnemePaths.isMnemeEnabled()) {
+    return []
+  }
+  let cited: int[] = []
+  for (const m of regex.all(CITED_SEQ, text)) {
+    const seq = int(regex.group(m, text, 1) ?? "")
+    if (seq != null && !cited.includes(seq)) {
+      cited.push(seq)
+    }
+  }
+  if (cited.length == 0) {
+    return []
+  }
+  let confirmed: int[] = []
+  for (const doc of mnemeLibrary.listTopicDocs(dir).concat(mnemeLibrary.listArchiveDocs(dir))) {
+    for (const section of doc.sections) {
+      for (const entry of section.entries) {
+        if (cited.includes(entry.seq) && !confirmed.includes(entry.seq)) {
+          confirmed.push(entry.seq)
+        }
+      }
+    }
+  }
+  mnemeUsage.bumpUsage(confirmed, dir, now, false)
+  return confirmed
+}
