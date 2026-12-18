@@ -18,7 +18,7 @@ function keyRoadRefreshed(lane: string, now: int): compatRoadCatalogue.Refreshed
   return "idle"
 }
 
-function refreshing(announce: bool): int uses files, shell, screen, network, clock, secrets {
+function refreshing(announce: bool): int uses files, shell, screen, network, clock, secrets, random {
   for (const door of anthropicCatalogue.anthropicDoors()) {
     const before = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
     if (!anthropicCatalogue.refreshAnthropicCatalogue(door, true, clock.now())) {
