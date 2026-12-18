@@ -37,7 +37,7 @@ function shellGhostOf(input: string, now: int): textInput.InlineGhostText | null
   return match == null ? null : { text: match.suffix, fullCommand: match.fullCommand, insertPosition: input.length }
 }
 
-function shown(state: State, input: string, cursor: int, mode: textInput.InputMode, windows: bool, home: string, now: int, seats: helmLanesModelTypes.CrewSeat[], list: commands.Command[]): Shown {
+function shown(state: State, input: string, cursor: int, mode: textInput.InputMode, windows: bool, home: string, now: int, seats: helmLanesModelTypes.CrewSeat[], list: commands.Command[], board: boardStore.Seat[]): Shown {
   if (state.dismissedFor == input) {
     return nothing()
   }
@@ -47,6 +47,10 @@ function shown(state: State, input: string, cursor: int, mode: textInput.InputMo
   }
   if (mode == "bash") {
     return { ...nothing(), ghost: shellGhostOf(input, now), files: state.shellInput == input ? state.shell : [] }
+  }
+  const targets = typeaheadLadder.ladderChannelTarget(input, cursor, mode, board)
+  if (targets != null) {
+    return { ...nothing(), files: targets }
   }
   const agents = typeaheadLadder.ladderMentions(input, cursor, seats)
   if (agents.length > 0) {
@@ -74,6 +78,15 @@ function acceptGhost(input: string, cursor: int, mode: textInput.InputMode, ghos
 
 function shellPublished(input: string, items: fileSuggestions.SuggestionItem[]): State {
   return { ...start(), shell: items, shellInput: input }
+}
+
+function acceptChannelTarget(input: string, cursor: int, suggestion: fileSuggestions.SuggestionItem): Replaced | null {
+  const target = commandSuggestions.findChannelTargetQuery(input, cursor)
+  if (target == null) {
+    return null
+  }
+  const rebuilt = `${input.slice(0, target.start)}${suggestion.id.slice(8)} `
+  return { text: rebuilt, at: rebuilt.length }
 }
 
 function acceptCrewmate(input: string, cursor: int, suggestion: fileSuggestions.SuggestionItem): Replaced | null {
