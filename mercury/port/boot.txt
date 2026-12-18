@@ -69,3 +69,4 @@ src/boot/first-run/InvalidSettingsDialog.tsx -> mercury/boot/first-run/InvalidSe
 src/boot/first-run/ValidationErrorsList.tsx -> mercury/boot/first-run/ValidationErrorsList.qk
 src/boot/first-run/treeify.ts -> mercury/boot/first-run/treeify.qk
 src/models/sign-in/flow-cards/ApproveApiKey.tsx -> mercury/boot/first-run/Onboarding.qk (folded: the first run's key step, and the card at launch in boot/setupScreens.qk)
+src/boot/first-run/InvalidConfigDialog.tsx -> mercury/boot/first-run/InvalidConfigDialog.qk (a card on the alternate screen, as ours' other start cards; a headless run prints today's non-interactive lines and exits 1)
