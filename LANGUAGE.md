@@ -153,7 +153,7 @@ In a program that spawns, such a stop ends only the job it happens in. So does a
 
 ## Refused
 
-A build that refuses names the first thing wrong in each function, up to twelve functions, one line each as `file:line:column: what to write`.
+A build that refuses names what is wrong together, one line each as `file:line:column: what to write`. Where a file does not read, it names up to twelve places: each declaration is read on after the one that failed. Where every file reads, it names the first thing wrong in each function, up to twelve functions; beside them every function that calls a door, or a function that does, without the `uses` for it, with the exact clause to write, and every caller the same doors spread to, so one build names the whole chain; and each failure that escapes a function with no `catch` and no `fails`.
 
 - Comments. There is no syntax for one.
 - A local name or parameter never read, but a parameter whose name starts with `_`, which a function type's shape may ask for and the body may leave alone. A missing read is reported after the other checks, in source order. One read only inside block functions that are never called is reported at the first such function, which to call or remove. Assigning a new value to a local does not read it. Passing a value on, returning it, storing it, showing it or writing it out counts as a use. Record fields describe a shape and need not be read.
