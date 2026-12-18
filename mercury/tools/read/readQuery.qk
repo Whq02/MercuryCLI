@@ -1,0 +1,17 @@
+const SQLITE_NAME = regex.compile("\\.(?:sqlite3?|db)(?::[^\\r\\n]+)?$", "i")
+
+function readQuery(request: readJson.Request): readJson.ReadQueryResult uses files, shell, clock, random fails readJson.QueryFailed {
+  const source = request.target.source
+  const kind = readTarget.classifyReadTarget(source)
+  if (kind == "url" || (kind == "resource" && (!readTarget.readTargetsEnabled() || !resourceContracts.mercuryRefsEnabled() || resourceContracts.parseMercuryRef(source.trim()) == null))) {
+    return { content: "", numLines: 0, readSource: true }
+  }
+  const parameters = request.target.parameters
+  if (parameters.get("view") == "profile") {
+    fail readJson.QueryFailed { message: prompts.notBuiltYet("a profile summary (tools/read/readProfiles)") }
+  }
+  if (parameters.has("sql") || parameters.has("table") || (!parameters.has("q") && !parameters.has("query") && regex.test(SQLITE_NAME, source))) {
+    fail readJson.QueryFailed { message: prompts.notBuiltYet("a SQL query (tools/read/sqliteQuery, a SQLite engine)") }
+  }
+  return readJson.readJson(request)
+}

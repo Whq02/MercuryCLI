@@ -70,6 +70,24 @@ function parseReadQueryTarget(raw: string, cwd: string): ReadQueryTarget | null 
   return recognized ? { source, suffix, parameters } : null
 }
 
+function formatReadQueryTarget(source: string, parameters: Map<string, string>): string {
+  let terminal = ""
+  let modifiers: string[] = []
+  for (const key of parameters.keys()) {
+    if (TERMINAL_KEYS.includes(key)) {
+      if (terminal == "") {
+        terminal = `${key}=${parameters.get(key) ?? ""}`
+      }
+    } else {
+      modifiers.push(`${key}=${parameters.get(key) ?? ""}`)
+    }
+  }
+  if (terminal != "") {
+    modifiers.push(terminal)
+  }
+  return `${source}#read?${modifiers.join("&")}`
+}
+
 function jsonQueryName(path: string): bool {
   return regex.test(JSON_NAME, path)
 }

@@ -3744,3 +3744,27 @@ function astReplayed(token: string, files: int): string { return `Plan ${token} 
 function astApplied(matches: int, files: int): string { return `Applied ${matches} structural ${matches == 1 ? "rewrite" : "rewrites"} in ${files} ${files == 1 ? "file" : "files"} (re-read verified):` }
 function astAppliedRow(rel: string, matches: int, rules: string, anchor: string): string { return `  ${rel} \u{2014} ${matches} ${matches == 1 ? "rewrite" : "rewrites"}${rules}${anchor == "" ? "" : ` (anchor: ${anchor})`}` }
 function astSyncFailed(failures: string): string { return `Written and verified, but the editor/language-server sync failed for: ${failures} \u{2014} re-open those files before relying on live diagnostics.` }
+const JSON_QUERY_PROVENANCE = "A query's result, not the file's bytes: it gives no edit anchor and does not count as reading the file."
+function jsonQuerySourceChanged(source: string): string { return `(target: JSON query \u{b7} source: ${source} \u{b7} state: changed)\n${JSON_QUERY_PROVENANCE}\nThe source changed since this continuation was made; start the query again without source=.` }
+function jsonQueryPageNumber(name: string, minimum: int): string { return `JSON query ${name} must be an integer of at least ${minimum}.` }
+const JSON_QUERY_RANGE = "JSON query offset plus limit is outside the integer range."
+function jsonQueryBool(name: string): string { return `JSON query ${name} must be true or false (1 or 0).` }
+function jsonQueryChangedWhileRunning(source: string): string { return `${source} changed while its query was running; Read it again.` }
+function jsonQueryHeader(source: string, identity: string, span: string, state: string): string { return `(target: JSON query \u{b7} source: ${source} \u{b7} identity: ${identity} \u{b7} results: ${span} \u{b7} state: ${state})` }
+function jsonQueryInput(consumed: int, size: int, read: int): string { return `Query input: ${consumed} of ${size} bytes consumed (${read} bytes read, including buffering)${consumed < size ? "; remaining input was not evaluated" : ""}.` }
+const JSON_QUERY_GENERATED = "Input is the selected resource or archive entry, not the container file."
+function jsonQueryGeneratedLines(lines: string, total: int): string { return `Generated output lines ${lines} of ${total}; these are not source line numbers.` }
+function jsonQueryDiagnostic(ok: bool, diagnostics: string): string { return `${ok ? "Query diagnostic" : "Query error; any values above are partial"}:\n${diagnostics}` }
+function jsonQueryPartial(bytes: int, artifact: string): string { return `Only part of the generated output is shown. The complete result page (${bytes} bytes) is at ${artifact}; Read that file to continue within this page.` }
+function jsonQueryOrigins(span: string, lines: string): string { return `[source lines of values ${span}, in order (- = no single line): ${lines}]` }
+function jsonQueryContinue(span: string, next: string): string { return `[values ${span} \u{2014} Read(file_path: ${next}) continues from there]` }
+const JSON_QUERY_BAD_FRAME = "The JSON query engine returned an invalid source-line frame."
+const JSON_QUERY_INCOMPLETE_FRAME = "The JSON query engine left an incomplete source-line frame."
+const JSON_QUERY_INCOMPLETE_VALUE = "The JSON query engine left an incomplete output value."
+const JSON_QUERY_BAD_LENGTH = "The JSON query engine returned an invalid array length."
+const JSON_QUERY_NOT_RENDERED = "The JSON query output could not be rendered."
+const JSON_QUERY_OUT_OF_MEMORY = "jq: error: cannot allocate memory\nThe query needed more memory than the bundled engine can use (2 GiB). It holds each input document whole, a JSONL source one record at a time, and everything the filter gathers at once."
+function jsonQueryTooLong(minutes: int): string { return `The query did not finish within ${minutes} minutes and was ended. Narrow the filter, or run jq in Bash with a timeout of its own.` }
+function jsonQueryResourceText(source: string, words: string): string { return `${source}: ${words}` }
+const JSON_QUERY_NO_RESOURCE_TEXT = "the resource has no text to query"
+function jsonQueryBadRange(range: string): string { return `Invalid generated-output range: ${range}` }

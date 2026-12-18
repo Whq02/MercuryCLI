@@ -1,0 +1,414 @@
+const QUERY_BOUND_MS = 600000
+const BLOCK = 65536
+const DIAGNOSTIC_ROOM = 8192
+const ESCAPES = regex.compile("\\x1b(?:\\[[0-?]*[ -/]*[@-~]|\\][^\\x07]*(?:\\x07|\\x1b\\\\))", "")
+const CONTROLS = regex.compile("[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f\\x{202a}-\\x{202e}\\x{2066}-\\x{2069}]", "")
+const MODULE_HEAD = regex.compile("^(?:module|import|include)\\b", "")
+const SPACE = regex.compile("\\s", "")
+const FRAME = regex.compile("^\\[(\\d+),(\\d+),$", "")
+
+type RunRequest = { path: string, query: string, offset: int, limit: int, raw: bool, compact: bool, sourceLines: bool }
+
+type JsonQueryRun = { output: string, outputBytes: int, outputLines: int, shown: int, hasMore: bool, array: bool, sourceBytes: int, sourceReadBytes: int, memoryBytes: int, origins: string[] | null, diagnostics: string, status: int, stopped: bool }
+
+type JsonQueryFailed = { message: string }
+
+type Source = { path: string, at: int, buffered: string, sourceBytes: int, readBytes: int, sourceLines: bool, lastLine: bool, lastDepth: int, lastQuoted: bool, lastEscaped: bool, lastWhole: bool }
+
+type Paged = { offset: int, limit: int, first: string, page: string, total: int, firstByte: int, currentBytes: int, origins: string[], firstOrigin: string | null, origin: string | null, prefix: string, commas: int, held: string | null, framed: bool }
+
+type Ran = { status: int, stopped: bool, diagnostics: string }
+
+type Rendered = { output: string, lines: int, arrayCount: int, countText: string, counting: bool }
+
+let engine: jq.Engine | null = null
+
+function hexOf(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (const b of bytes) {
+    out += digits.slice(b >> 4, (b >> 4) + 1) + digits.slice(b & 15, (b & 15) + 1)
+  }
+  return out
+}
+
+function framedQuery(program: string, name: string): string {
+  let at = 0
+  let prefix = 0
+  while (true) {
+    while (at < program.length) {
+      const c = program.slice(at, at + 1)
+      if (regex.test(SPACE, c)) {
+        at += 1
+      } else if (c == "#") {
+        const end = program.indexOf("\n", at)
+        at = end < 0 ? program.length : end + 1
+      } else {
+        break
+      }
+    }
+    if (!regex.test(MODULE_HEAD, program.slice(at))) {
+      break
+    }
+    let quoted = false
+    let escaped = false
+    let depth = 0
+    let ended = false
+    while (at < program.length) {
+      const c = program.slice(at, at + 1)
+      if (quoted) {
+        if (escaped) {
+          escaped = false
+        } else if (c == "\\") {
+          escaped = true
+        } else if (c == "\"") {
+          quoted = false
+        }
+        at += 1
+        continue
+      }
+      if (c == "\"") {
+        quoted = true
+      } else if (c == "#") {
+        const end = program.indexOf("\n", at)
+        at = end < 0 ? program.length : end
+      } else if ("([{".includes(c)) {
+        depth += 1
+      } else if (")]}".includes(c)) {
+        depth -= 1
+      } else if (c == ";" && depth == 0) {
+        at += 1
+        prefix = at
+        ended = true
+        break
+      }
+      at += 1
+    }
+    if (!ended) {
+      break
+    }
+  }
+  return `${program.slice(0, prefix)}\ndef ${name}(f): input_line_number as $line | f as $value | [$line, input_line_number, $value];\n${name}((\n${program.slice(prefix)}\n))`
+}
+
+function clean(text: string): string {
+  return regex.replace(CONTROLS, regex.replace(ESCAPES, text, ""), "")
+}
+
+function pump(mut s: Source) uses files fails JsonQueryFailed {
+  let block = ""
+  try {
+    block = files.part(s.path, s.at, BLOCK)
+  } catch (e: files.NotFound | files.Denied) {
+    fail JsonQueryFailed { message: `${e}` }
+  }
+  s.at += block.length
+  s.readBytes += block.length
+  s.buffered = block
+}
+
+function readSource(mut s: Source, most: int): string uses files fails JsonQueryFailed {
+  if (s.buffered == "") {
+    pump(s)
+  }
+  const want = math.min(math.max(most, 1), BLOCK)
+  const got = s.buffered.slice(0, want)
+  s.buffered = s.buffered.slice(got.length)
+  if (got.length > 0) {
+    s.sourceBytes += got.length
+    if (s.sourceLines) {
+      const newline = got.lastIndexOf("\n")
+      if (newline >= 0) {
+        s.lastDepth = 0
+        s.lastQuoted = false
+        s.lastEscaped = false
+        s.lastWhole = false
+      }
+      s.lastLine = newline < got.length - 1
+      for (let at = newline + 1; at < got.length; at += 1) {
+        const c = got.charCodeAt(at)
+        if (s.lastQuoted) {
+          if (s.lastEscaped) {
+            s.lastEscaped = false
+          } else if (c == 92) {
+            s.lastEscaped = true
+          } else if (c == 34) {
+            s.lastQuoted = false
+            if (s.lastDepth == 0) {
+              s.lastWhole = true
+            }
+          }
+        } else if (c == 34) {
+          s.lastQuoted = true
+        } else if (c == 123 || c == 91) {
+          s.lastDepth += 1
+        } else if ((c == 125 || c == 93) && s.lastDepth > 0) {
+          s.lastDepth -= 1
+          if (s.lastDepth == 0) {
+            s.lastWhole = true
+          }
+        }
+      }
+    }
+    return got
+  }
+  if (s.lastLine && (s.lastWhole || (s.lastDepth == 0 && !s.lastQuoted))) {
+    s.lastLine = false
+    return "\n"
+  }
+  return ""
+}
+
+function accept(mut p: Paged, bytes: string): bool {
+  let start = 0
+  while (start < bytes.length) {
+    const newline = bytes.indexOf("\n", start)
+    const end = newline < 0 ? bytes.length : newline + 1
+    const piece = bytes.slice(start, end)
+    if (p.firstByte < 0 && p.total == 0 && piece.length > 0) {
+      p.firstByte = piece.charCodeAt(0)
+    }
+    if (p.total == 0) {
+      p.first += piece
+    }
+    if (p.total >= p.offset && p.total < p.offset + p.limit) {
+      p.page += piece
+    }
+    p.currentBytes += piece.length
+    if (newline >= 0) {
+      const origin = p.origin
+      if (origin != null) {
+        if (p.total == 0) {
+          p.firstOrigin = origin
+        }
+        if (p.total >= p.offset && p.total < p.offset + p.limit) {
+          p.origins.push(origin)
+        }
+      }
+      p.total += 1
+      p.currentBytes = 0
+      if (p.total >= math.max(2, p.offset + p.limit + 1)) {
+        return true
+      }
+    }
+    start = end
+  }
+  return false
+}
+
+function framedOutput(mut p: Paged, bytes: string): bool fails JsonQueryFailed {
+  let at = 0
+  while (at < bytes.length) {
+    const newline = bytes.indexOf("\n", at)
+    const end = newline < 0 ? bytes.length : newline
+    let piece = bytes.slice(at, end)
+    if (p.origin == null) {
+      let used = 0
+      while (used < piece.length && p.commas < 2) {
+        const c = piece.slice(used, used + 1)
+        used += 1
+        p.prefix += c
+        if (c == ",") {
+          p.commas += 1
+        }
+        if (p.prefix.length > 128) {
+          fail JsonQueryFailed { message: prompts.JSON_QUERY_BAD_FRAME }
+        }
+      }
+      piece = piece.slice(used)
+      if (p.commas == 2) {
+        const pair = regex.find(FRAME, p.prefix, 0)
+        if (pair == null) {
+          fail JsonQueryFailed { message: prompts.JSON_QUERY_BAD_FRAME }
+        }
+        p.origin = `[${regex.group(pair, p.prefix, 1) ?? ""},${regex.group(pair, p.prefix, 2) ?? ""}]`
+      }
+    }
+    if (piece.length > 0) {
+      const held = p.held
+      if (held != null && accept(p, held)) {
+        return true
+      }
+      if (piece.length > 1 && accept(p, piece.slice(0, piece.length - 1))) {
+        return true
+      }
+      p.held = piece.slice(piece.length - 1)
+    }
+    if (newline >= 0) {
+      if (p.origin == null || p.held != "]") {
+        fail JsonQueryFailed { message: prompts.JSON_QUERY_INCOMPLETE_FRAME }
+      }
+      if (accept(p, "\n")) {
+        return true
+      }
+      p.prefix = ""
+      p.commas = 0
+      p.held = null
+      p.origin = null
+    }
+    at = newline < 0 ? bytes.length : newline + 1
+  }
+  return false
+}
+
+function failedRun(exhausted: bool, e: wasm.Trap): JsonQueryFailed {
+  return { message: exhausted ? prompts.JSON_QUERY_OUT_OF_MEMORY : `${e}` }
+}
+
+function firstRun(mut e: jq.Engine, mut s: Source, mut p: Paged, expression: string, setting: jq.Setting, began: int, mut memory: int): Ran uses files, clock fails JsonQueryFailed {
+  let job = jq.start(e, expression, ["-c"], setting) catch (t: wasm.Trap) {
+    fail failedRun(false, t)
+  }
+  let given = ""
+  let diagnostics = ""
+  let diagnosticBytes = 0
+  let exhausted = false
+  let status = 0
+  let stopped = false
+  while (true) {
+    if (clock.now() - began > QUERY_BOUND_MS) {
+      fail JsonQueryFailed { message: prompts.jsonQueryTooLong(QUERY_BOUND_MS / 60000) }
+    }
+    const step = jq.next(job, given) catch (t: wasm.Trap) {
+      fail failedRun(exhausted, t)
+    }
+    given = ""
+    if (step.kind == "read") {
+      given = readSource(s, step.most)
+    } else if (step.kind == "write") {
+      if (step.channel == 1) {
+        const stop = p.framed ? framedOutput(p, step.bytes) : accept(p, step.bytes)
+        if (stop) {
+          stopped = true
+          break
+        }
+      } else {
+        if (step.bytes.includes("cannot allocate memory")) {
+          exhausted = true
+        }
+        diagnosticBytes += step.bytes.length
+        if (diagnostics.length < DIAGNOSTIC_ROOM) {
+          diagnostics += step.bytes.slice(0, DIAGNOSTIC_ROOM - diagnostics.length)
+        }
+      }
+    } else {
+      status = step.code
+      break
+    }
+  }
+  memory = math.max(memory, jq.memoryBytes(job))
+  return { status, stopped, diagnostics: clean(diagnostics) + (diagnosticBytes > DIAGNOSTIC_ROOM ? "\n[diagnostic truncated]" : "") }
+}
+
+function renderRun(mut e: jq.Engine, input: string, expression: string, flags: string[], array: bool, setting: jq.Setting, began: int, mut memory: int, mut r: Rendered): Ran uses clock fails JsonQueryFailed {
+  let job = jq.start(e, expression, flags, setting) catch (t: wasm.Trap) {
+    fail failedRun(false, t)
+  }
+  let given = ""
+  let at = 0
+  let diagnostics = ""
+  let diagnosticBytes = 0
+  let exhausted = false
+  let status = 0
+  while (true) {
+    if (clock.now() - began > QUERY_BOUND_MS) {
+      fail JsonQueryFailed { message: prompts.jsonQueryTooLong(QUERY_BOUND_MS / 60000) }
+    }
+    const step = jq.next(job, given) catch (t: wasm.Trap) {
+      fail failedRun(exhausted, t)
+    }
+    given = ""
+    if (step.kind == "read") {
+      given = input.slice(at, at + math.min(math.max(step.most, 1), BLOCK))
+      at += given.length
+    } else if (step.kind == "write") {
+      if (step.channel == 1) {
+        let bytes = step.bytes
+        if (array && r.counting) {
+          const end = bytes.indexOf("\n")
+          if (end < 0) {
+            r.countText += bytes
+            continue
+          }
+          r.countText += bytes.slice(0, end)
+          r.counting = false
+          const count = int(r.countText)
+          if (count == null || count < 0) {
+            fail JsonQueryFailed { message: prompts.JSON_QUERY_BAD_LENGTH }
+          }
+          r.arrayCount = count
+          bytes = bytes.slice(end + 1)
+        }
+        if (bytes == "") {
+          continue
+        }
+        r.output += bytes
+        let newline = bytes.indexOf("\n")
+        while (newline >= 0) {
+          r.lines += 1
+          newline = bytes.indexOf("\n", newline + 1)
+        }
+      } else {
+        if (step.bytes.includes("cannot allocate memory")) {
+          exhausted = true
+        }
+        diagnosticBytes += step.bytes.length
+        if (diagnostics.length < DIAGNOSTIC_ROOM) {
+          diagnostics += step.bytes.slice(0, DIAGNOSTIC_ROOM - diagnostics.length)
+        }
+      }
+    } else {
+      status = step.code
+      break
+    }
+  }
+  memory = math.max(memory, jq.memoryBytes(job))
+  return { status, stopped: false, diagnostics: clean(diagnostics) + (diagnosticBytes > DIAGNOSTIC_ROOM ? "\n[diagnostic truncated]" : "") }
+}
+
+door function runJsonQuery(request: RunRequest): JsonQueryRun uses files, shell, clock, random fails JsonQueryFailed {
+  if (engine == null) {
+    engine = jq.load() catch (e: wasm.BadModule | wasm.Trap) {
+      fail JsonQueryFailed { message: `${e}` }
+    }
+  }
+  const setting: jq.Setting = { lang: "C.UTF-8", zone: localtime.load() }
+  return queried(engine, request, setting)
+}
+
+function queried(mut e: jq.Engine, request: RunRequest, setting: jq.Setting): JsonQueryRun uses files, clock, random fails JsonQueryFailed {
+  const began = clock.now()
+  let memory = 0
+  let s: Source = { path: request.path, at: 0, buffered: "", sourceBytes: 0, readBytes: 0, sourceLines: request.sourceLines, lastLine: false, lastDepth: 0, lastQuoted: false, lastEscaped: false, lastWhole: false }
+  let p: Paged = { offset: request.offset, limit: request.limit, first: "", page: "", total: 0, firstByte: -1, currentBytes: 0, origins: [], firstOrigin: null, origin: null, prefix: "", commas: 0, held: null, framed: request.sourceLines }
+  pump(s)
+  const expression = request.sourceLines ? framedQuery(request.query, `__mercury_read_${hexOf(random.bytes(8))}`) : request.query
+  const first = firstRun(e, s, p, expression, setting, began, memory)
+  if (p.currentBytes != 0) {
+    fail JsonQueryFailed { message: prompts.JSON_QUERY_INCOMPLETE_VALUE }
+  }
+  const array = p.total == 1 && p.firstByte == 91
+  let flags: string[] = []
+  if (request.raw) {
+    flags.push("-r")
+  }
+  if (request.compact) {
+    flags.push("-c")
+  }
+  let r: Rendered = { output: "", lines: 0, arrayCount: 0, countText: "", counting: true }
+  const rendering = renderRun(e, array ? p.first : p.page, array ? `length, .[${request.offset}:${request.offset + request.limit}]` : ".", flags, array, setting, began, memory, r)
+  if (r.output != "" && !r.output.endsWith("\n")) {
+    r.lines += 1
+  }
+  if (rendering.status != 0) {
+    fail JsonQueryFailed { message: rendering.diagnostics != "" ? rendering.diagnostics : prompts.JSON_QUERY_NOT_RENDERED }
+  }
+  const shown = array ? math.min(request.limit, math.max(0, r.arrayCount - request.offset)) : math.max(0, math.min(p.total - request.offset, request.limit))
+  let origins: string[] | null = null
+  if (request.sourceLines) {
+    const firstOrigin = p.firstOrigin
+    origins = array ? (shown > 0 && firstOrigin != null ? [firstOrigin] : []) : p.origins
+  }
+  const hasMore = array ? r.arrayCount > request.offset + shown : first.stopped || p.total > request.offset + shown
+  return { output: r.output, outputBytes: r.output.length, outputLines: r.lines, shown, hasMore, array, sourceBytes: s.sourceBytes, sourceReadBytes: s.readBytes, memoryBytes: memory, origins, diagnostics: first.diagnostics, status: first.status, stopped: first.stopped }
+}

@@ -106,12 +106,13 @@ function readCall(given: json.Value, seat: string, model: string, history: dialo
     query = null
   }
   if (query != null) {
-    const sourceKind = readTarget.classifyReadTarget(query.source)
-    if (sourceKind == "url" || sourceKind == "resource") {
-      request = { ...request, file_path: query.source }
-    } else {
-      fail textLane.Failed { message: prompts.notBuiltYet(queryWaits(query)) }
+    const answered = readQuery.readQuery({ target: query, input: request, seat, model, cwd, limits: fileReadLimits.getDefaultFileReadingLimits() }) catch (e: readJson.QueryFailed) {
+      fail textLane.Failed { message: e.message }
     }
+    if (!answered.readSource) {
+      return settle({ ...rendered(request.file_path, answered.content, answered.numLines), shown: { ...readSchema.plain(), preRendered: answered.content } }, history, model)
+    }
+    request = { ...request, file_path: query.source }
   }
   if (readTarget.readTargetsEnabled()) {
     const kind = readTarget.classifyReadTarget(request.file_path)
@@ -287,13 +288,3 @@ function dimensionsJson(dims: imageResizer.ImageDimensions | null): string {
   return `,"dimensions":{${parts.join(",")}}`
 }
 
-function queryWaits(query: readQueryTarget.ReadQueryTarget): string {
-  if (query.parameters.get("view") == "profile") {
-    return "a profile summary (tools/read/readProfiles)"
-  }
-  const sqlite = query.source.toLowerCase()
-  if (query.parameters.has("sql") || query.parameters.has("table") || (!query.parameters.has("q") && !query.parameters.has("query") && (sqlite.endsWith(".sqlite") || sqlite.endsWith(".sqlite3") || sqlite.endsWith(".db") || sqlite.includes(".db:") || sqlite.includes(".sqlite:") || sqlite.includes(".sqlite3:")))) {
-    return "a SQL query (tools/read/sqliteQuery, a SQLite engine)"
-  }
-  return "a jq query (tools/read/readJson and its jq pack)"
-}
