@@ -16,6 +16,7 @@ type Note =
   | { kind: "restamp", at: int, lastPrompt: string, title: string, agentName: string }
   | { kind: "fileHistory", at: int, messageId: string, snapshot: json.Value, update: bool }
   | { kind: "command", at: int, echo: string, echoed: "user" | "system", said: string, answered: "user" | "system", caveat: bool, asWritten: bool }
+  | { kind: "ask", step: string, requestId: string, callId: string, tool?: string, expires?: string, how?: string, allow?: bool, by?: string }
 
 type SessionListing = {
   sessionId: string | null,

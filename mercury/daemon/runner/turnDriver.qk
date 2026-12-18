@@ -111,7 +111,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   shellTaskState.live("turn")
   crew.attach(live.record)
   if (live.resumeOf != "" && crew.firstTurnOf(live.record)) {
-    resumeHydration.hydrateResumedRun(transcriptReader.past(live.record).history)
+    resumeHydration.hydrateResumedRun(live.record, transcriptReader.past(live.record).history)
   }
   const briefWarning = useChatSession.joined(live.record, live.selector)
   if (briefWarning != "") {
