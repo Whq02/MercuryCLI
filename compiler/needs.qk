@@ -613,7 +613,7 @@ function lacking(t: schema.Tree, b: schema.Table, id: int, allowed: Map<string, 
 
 function opens(t: schema.Tree, target: string): string[] {
   const called = doortable.called(t.doors, target)
-  if (called.name == "" || called.call.startsWith("rt_handles.") && called.name.startsWith("jobs.")) {
+  if (called.name == "" || called.name == "files.system" || called.call.startsWith("rt_handles.") && called.name.startsWith("jobs.")) {
     return []
   }
   return called.name == "screen.readHiddenConnecting" ? ["screen", "network"] : called.name.startsWith("system.") ? ["shell"] : [doorFor(t, target)]
