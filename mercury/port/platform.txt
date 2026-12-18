@@ -342,3 +342,10 @@ src/platform/processes/findExecutable.ts -> mercury/platform/processes/which.qk 
 src/platform/files/bufferedWriter.ts -> not needed: node's write batching; a file append is one door call
 src/platform/files/tempFilePath.ts -> mercury/platform/files/filesPath.qk (folded: tmpdir)
 src/platform/observability/stats.tsx -> not needed: the React context that carried the frame-rate store
+src/platform/update-channel/releaseTarget.ts -> mercury/platform/update-channel/releaseTarget.qk (ours' five targets, named as ./build ready names them, each release asset the binary it writes: mercury-<target>)
+src/platform/update-channel/channelCore.ts -> mercury/platform/update-channel/channelCore.qk (the checksum manifest is ./build ready's SHA256SUMS; the payload descriptors of a node bundle are not needed, a release asset being the binary itself)
+src/platform/update-channel/channelTransport.ts -> mercury/platform/update-channel/channelTransport.qk
+src/platform/update-channel/ghRelease.ts -> mercury/platform/update-channel/ghRelease.qk
+src/platform/update-channel/installLayout.ts -> mercury/platform/update-channel/installLayout.qk (versions/<version>/quicksilver with its manifest, current.txt and previous.txt, the update lock, the launcher at ~/.local/bin/quicksilver or quicksilver.cmd on Windows; the Windows mercury.exe command beside the launcher, its PowerShell entry and script policies, the blob store and profile commands are not built yet)
+src/platform/update-channel/updateService.ts -> mercury/platform/update-channel/updateService.qk (status, check, update and rollback; a release archive's Ed25519 signature waits for the library's ed25519.verify, so a signed archive is refused as one this build cannot check; the daemon's move after an update is not built yet; there is no compile cache to warm)
+src/platform/update-channel/installerUpgrade.ts -> mercury/platform/update-channel/installerUpgrade.qk (askYesNo; the Homebrew and npm upgrade road is not built yet)

@@ -1,0 +1,268 @@
+type Progress = (state: string, detail: string) => void uses screen
+
+type ChannelStatus = { runningVersion: string, installedVersion: string | null, installedPointer: "ok" | "absent" | "empty" | "unreadable", previousVersion: string | null, versionsPresent: string[], versionsDir: string, shim: "absent" | "managed" | "foreign", shimPath: string, channelRepo: string, access: channelTransport.ChannelAccess }
+
+type CheckOutcome = { state: "update-available" | "current" | "no-releases" | "access-unavailable" | "unsupported-platform" | "malformed-release" | "invalid-installed-version" | "pointer-unreadable", installed: string, tag: string, version: string, assetName: string, channelRepo: string, road: "gh" | "anonymous", assetUrl: string | null, checksumUrl: string | null, archiveSignature: channelCore.ArchiveSignatureListing | null, access: channelTransport.ChannelAccess | null, note: string }
+
+type UpdateOutcome = { state: "updated" | "no-update" | "refused" | "restored", stage: string, reason: string, remedy: string, retryable: bool, from: string, to: string, previousKept: bool, pruned: string[], left: string[], shim: installLayout.ShimOutcome | null, road: "gh" | "anonymous", signature: string, unsignedOverride: bool, activeVersion: string, receiptPath: string | null, check: CheckOutcome | null }
+
+type RollbackOutcome = { state: "rolled-back" | "refused", from: string | null, to: string, reason: string, remedy: string }
+
+type Smoke = { state: "ok" | "failed", note: string }
+
+const NOTHING_ACTIVATED_WORDS = "nothing was activated \u{2014} the active installation was not changed"
+
+const SIGNATURE_REMEDY = "nothing was activated \u{2014} the active installation was not changed; require the Mercury release key in this build's compiled-in trusted roster (src/platform/update-channel/signingTrust.ts); download the official release again, and report an unexpected verdict through the repository's Security tab"
+
+const ARCHIVE_MAX_BYTES = 1073741824
+
+const CHECKSUM_MAX_BYTES = 1048576
+
+const SMOKE_TIMEOUT_MS = 30000
+
+function rerun(): string {
+  return `${product.binaryName()} update`
+}
+
+function installedVersionTruth(roots: installLayout.LayoutRoots): string uses files {
+  return installLayout.readCurrentVersion(roots) ?? product.MERCURY_VERSION
+}
+
+function channelStatus(roots: installLayout.LayoutRoots): ChannelStatus uses files, shell, network, clock {
+  const slug = channelTransport.channelRepoSlug()
+  return {
+    runningVersion: product.MERCURY_VERSION,
+    installedVersion: installLayout.readCurrentVersion(roots),
+    installedPointer: installLayout.readCurrentVersionState(roots).state,
+    previousVersion: installLayout.readPreviousVersion(roots),
+    versionsPresent: installLayout.listInstalledVersions(roots),
+    versionsDir: roots.versionsDir,
+    shim: installLayout.shimStatus(roots),
+    shimPath: roots.shimPath,
+    channelRepo: slug,
+    access: channelTransport.checkChannelAccess(slug, channelCore.parsePrivateVersion(installedVersionTruth(roots))),
+  }
+}
+
+function blankCheck(state: "update-available" | "current" | "no-releases" | "access-unavailable" | "unsupported-platform" | "malformed-release" | "invalid-installed-version" | "pointer-unreadable"): CheckOutcome {
+  return { state, installed: "", tag: "", version: "", assetName: "", channelRepo: "", road: "anonymous", assetUrl: null, checksumUrl: null, archiveSignature: null, access: null, note: "" }
+}
+
+function checkForUpdate(roots: installLayout.LayoutRoots, progress: Progress): CheckOutcome uses files, shell, network, clock, screen {
+  progress("checking", "")
+  const slug = channelTransport.channelRepoSlug()
+  const pointer = installLayout.readCurrentVersionState(roots)
+  if (pointer.state == "unreadable") {
+    return { ...blankCheck("pointer-unreadable"), note: pointer.note }
+  }
+  const installed = installedVersionTruth(roots)
+  const installedParsed = channelCore.parsePrivateVersion(installed)
+  if (installedParsed == null) {
+    return { ...blankCheck("invalid-installed-version"), installed }
+  }
+  const listed = channelTransport.listChannelReleases(slug, installedParsed)
+  if (listed.state != "ok") {
+    return { ...blankCheck("access-unavailable"), installed, channelRepo: slug, access: listed.access }
+  }
+  const selection = channelCore.selectRelease(listed.releases, installedParsed, files.target())
+  if (selection.state == "update-available") {
+    progress("release found", `${selection.tag} (installed: ${installed})`)
+    return { state: "update-available", installed, tag: selection.tag, version: channelCore.formatPrivateVersion(selection.version), assetName: selection.assetName, channelRepo: slug, road: listed.road, assetUrl: selection.assetUrl, checksumUrl: selection.checksumUrl, archiveSignature: selection.archiveSignature, access: null, note: "" }
+  }
+  if (selection.state == "current" || selection.state == "no-releases") {
+    progress("no update", "")
+    return { ...blankCheck(selection.state), installed, channelRepo: slug, road: listed.road }
+  }
+  if (selection.state == "unsupported-platform") {
+    return { ...blankCheck("unsupported-platform"), installed, note: selection.note }
+  }
+  return { ...blankCheck("malformed-release"), installed, tag: selection.tag, note: selection.note }
+}
+
+function refused(stage: string, reason: string, remedy: string, retryable: bool): UpdateOutcome {
+  return { state: "refused", stage, reason, remedy, retryable, from: "", to: "", previousKept: false, pruned: [], left: [], shim: null, road: "anonymous", signature: "", unsignedOverride: false, activeVersion: "", receiptPath: null, check: null }
+}
+
+function smokeVersion(binary: string, version: string): Smoke uses files, shell {
+  try {
+    const out = shell.run(`${shellRecord.quoted(binary)} --version`, { timeout: SMOKE_TIMEOUT_MS })
+    if (out.code != 0) {
+      return { state: "failed", note: `${binary} --version exited ${out.code}: ${out.stderr.trim().slice(0, 200)}` }
+    }
+    return out.stdout.includes(version) ? { state: "ok", note: "" } : { state: "failed", note: `${binary} --version printed ${out.stdout.trim().slice(0, 80)}, not ${version}` }
+  } catch (e: shell.TimedOut) {
+    return { state: "failed", note: `${binary} --version gave no answer within ${SMOKE_TIMEOUT_MS / 1000} s` }
+  } catch (e: shell.NotStarted) {
+    return { state: "failed", note: `${binary} could not be started` }
+  }
+}
+
+function archiveSignatureRefusal(check: CheckOutcome, allowUnsigned: bool): UpdateOutcome | null {
+  const signature = check.archiveSignature
+  if (signature == null || signature.state == "before-signing") {
+    return null
+  }
+  if (signature.state == "removed") {
+    return allowUnsigned ? null : refused("archive-signature", `release ${check.tag} carries no ${signature.name}, and every release from v${channelCore.SIGNED_ARCHIVES_FIRST_VERSION} on carries one for each archive: it was removed after the release was published`, SIGNATURE_REMEDY, false)
+  }
+  return refused("archive-signature", `${signature.name} could not be checked: this build carries no Ed25519 verifier to read today's release signature with`, SIGNATURE_REMEDY, false)
+}
+
+function performUpdate(roots: installLayout.LayoutRoots, progress: Progress, allowUnsigned: bool): UpdateOutcome uses files, shell, network, clock, random, screen {
+  const startedAt = dates.format(clock.now()) ?? ""
+  const check = checkForUpdate(roots, progress)
+  if (check.state != "update-available") {
+    return { ...refused("", "", "", false), state: "no-update", check }
+  }
+  let outcome = acquireAndActivate(roots, progress, check, allowUnsigned)
+  outcome.road = check.road
+  outcome.receiptPath = writeUpdateReceipt(roots, startedAt, outcome, allowUnsigned)
+  return outcome
+}
+
+function acquireAndActivate(roots: installLayout.LayoutRoots, progress: Progress, check: CheckOutcome, allowUnsigned: bool): UpdateOutcome uses files, shell, network, clock, random, screen {
+  const lock = installLayout.acquireUpdateLock(roots)
+  if (lock.state != "acquired") {
+    return refused("lock", "another update is already running", "wait for it to finish; if it crashed, remove <versions>/.update.lock and retry", false)
+  }
+  const staging = paths.join(filesPath.style(), roots.versionsDir, `.download-${shell.self()}`)
+  const outcome = activate(roots, progress, check, allowUnsigned, staging)
+  scratchpad.removeTree(staging)
+  installLayout.releaseUpdateLock(lock.lock)
+  return outcome
+}
+
+function activate(roots: installLayout.LayoutRoots, progress: Progress, check: CheckOutcome, allowUnsigned: bool, staging: string): UpdateOutcome uses files, shell, network, clock, random, screen {
+  scratchpad.removeTree(staging)
+  bashPack.made(staging)
+  let assets: channelTransport.ChannelAsset[] = [{ name: check.assetName, url: check.assetUrl, maxBytes: ARCHIVE_MAX_BYTES }, { name: channelCore.CHECKSUM_MANIFEST_NAME, url: check.checksumUrl, maxBytes: CHECKSUM_MAX_BYTES }]
+  const signature = check.archiveSignature
+  if (signature != null && signature.state == "listed") {
+    assets.push({ name: signature.name, url: signature.url, maxBytes: CHECKSUM_MAX_BYTES })
+  }
+  progress("downloading", `${check.assetName} + ${channelCore.CHECKSUM_MANIFEST_NAME} from ${check.tag} (${check.road == "gh" ? "through gh" : "anonymously"})`)
+  const dl = channelTransport.downloadChannelAssets(check.road, check.channelRepo, check.tag, assets, staging)
+  if (dl.state != "ok") {
+    return refused("download", dl.note, dl.remedy, true)
+  }
+  progress("verifying", "")
+  const archivePath = paths.join(filesPath.style(), staging, check.assetName)
+  const sums = filesFile.readFileSafe(paths.join(filesPath.style(), staging, channelCore.CHECKSUM_MANIFEST_NAME))
+  if (!filesFile.pathExists(archivePath)) {
+    return refused("download", `download finished but ${check.assetName} is absent`, `rerun \`${rerun()}\``, true)
+  }
+  if (sums == null) {
+    return refused("download", `download finished but ${channelCore.CHECKSUM_MANIFEST_NAME} is absent`, `rerun \`${rerun()}\``, true)
+  }
+  const looked = channelCore.lookupChecksum(sums, check.assetName)
+  if (looked.state != "ok") {
+    const reason = looked.state == "missing-entry" ? `${channelCore.CHECKSUM_MANIFEST_NAME} has no entry for ${check.assetName}` : looked.state == "duplicate-entry" ? `${channelCore.CHECKSUM_MANIFEST_NAME} lists ${check.assetName} ${looked.count} times` : `checksum manifest malformed: ${looked.note}`
+    return refused("checksum", reason, `the release publication is inconsistent \u{2014} report it; ${NOTHING_ACTIVATED_WORDS}`, false)
+  }
+  const actual = files.digest(archivePath) catch {
+    return refused("checksum", `${check.assetName} could not be read back`, `rerun \`${rerun()}\``, true)
+  }
+  if (actual != looked.sha256) {
+    return refused("checksum", `SHA-256 mismatch for ${check.assetName} (expected ${looked.sha256.slice(0, 12)}\u{2026}, got ${actual.slice(0, 12)}\u{2026})`, `the downloaded bytes do not match the release manifest \u{2014} rerun \`${rerun()}\`; ${NOTHING_ACTIVATED_WORDS}`, true)
+  }
+  const unvouched = archiveSignatureRefusal(check, allowUnsigned)
+  if (unvouched != null) {
+    return unvouched
+  }
+  const unsignedOverride = allowUnsigned && signature != null && signature.state == "removed"
+  progress("staging", "")
+  try {
+    files.chmod(archivePath, 0o755)
+  } catch {
+  }
+  const staged = smokeVersion(archivePath, check.version)
+  if (staged.state != "ok") {
+    return refused("staged-smoke", `staged smoke failed: ${staged.note}`, `${NOTHING_ACTIVATED_WORDS}; report this build`, false)
+  }
+  const installed = installLayout.installPayload(roots, archivePath, check.version, actual)
+  if (installed.state == "failed") {
+    return refused("staging", `staging into the versions directory failed: ${installed.note}`, `${NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${rerun()}\``, false)
+  }
+  progress("activating", check.version)
+  let switched: installLayout.PointerSwitch = { previous: null, priorPrevious: null }
+  try {
+    switched = installLayout.switchCurrent(roots, check.version)
+  } catch (e: files.NotFound | files.Denied) {
+    return refused("pointer", `pointer selection failed: ${e.path} could not be written`, `the active installation is unchanged; rerun \`${rerun()}\``, true)
+  }
+  const previous = switched.previous
+  const post = smokeVersion(installLayout.commandPathOf(roots, check.version), check.version)
+  if (post.state != "ok") {
+    try {
+      installLayout.restoreCurrent(roots, switched)
+    } catch {
+    }
+    progress("restored previous version", previous ?? "(none)")
+    return { ...refused("post-switch-smoke", `post-switch smoke failed: ${post.note}`, "", false), state: "restored", activeVersion: previous ?? check.installed }
+  }
+  const shim = installLayout.settleShim(roots, false)
+  const pruned = installLayout.pruneSupersededVersions(roots, shell.program())
+  progress("complete", check.version)
+  return { state: "updated", stage: "complete", reason: "", remedy: "", retryable: false, from: check.installed, to: check.version, previousKept: previous != null && installLayout.versionDirIntact(roots, previous), pruned: pruned.removed, left: pruned.left, shim, road: check.road, signature: signature == null || signature.state != "listed" ? "unsigned" : "signed", unsignedOverride, activeVersion: check.version, receiptPath: null, check: null }
+}
+
+function writeUpdateReceipt(roots: installLayout.LayoutRoots, startedAt: string, outcome: UpdateOutcome, allowUnsigned: bool): string | null uses files, shell, clock {
+  const path = paths.join(filesPath.style(), roots.versionsDir, "last-update.json")
+  let receipt: Map<string, json.Value> = { schema: 1, txn: `${shell.self()}-${startedAt}`, startedAt, finishedAt: dates.format(clock.now()) ?? "", outcome: outcome.state, operation: "update", allowUnsigned, stage: outcome.stage, road: outcome.road }
+  if (outcome.signature != "") {
+    receipt.set("signature", outcome.signature)
+    receipt.set("unsignedOverride", outcome.unsignedOverride)
+  }
+  if (outcome.state == "updated") {
+    receipt.set("from", outcome.from)
+    receipt.set("to", outcome.to)
+  }
+  if (outcome.state == "refused") {
+    receipt.set("reason", outcome.reason)
+    receipt.set("retryable", outcome.retryable)
+  }
+  if (outcome.state == "restored") {
+    receipt.set("reason", outcome.reason)
+    receipt.set("activeVersion", outcome.activeVersion)
+  }
+  try {
+    bashPack.made(roots.versionsDir)
+    files.write(path, `${slowOperations.jsonStringify(receipt, 1)}\n`)
+  } catch {
+    return null
+  }
+  return path
+}
+
+function performRollback(roots: installLayout.LayoutRoots, progress: Progress): RollbackOutcome uses files, shell, screen {
+  const lock = installLayout.acquireUpdateLock(roots)
+  if (lock.state != "acquired") {
+    return { state: "refused", from: null, to: "", reason: "another update is already running", remedy: "wait for it to finish; if it crashed, remove <versions>/.update.lock and retry" }
+  }
+  const outcome = rollBack(roots, progress)
+  installLayout.releaseUpdateLock(lock.lock)
+  return outcome
+}
+
+function rollBack(roots: installLayout.LayoutRoots, progress: Progress): RollbackOutcome uses files, shell, screen {
+  const current = installLayout.readCurrentVersion(roots)
+  const previous = installLayout.readPreviousVersion(roots)
+  if (previous == null) {
+    return { state: "refused", from: current, to: "", reason: "no previous installed version is recorded for this managed install", remedy: "nothing to roll back to \u{2014} install an older release archive explicitly if you need one" }
+  }
+  if (!installLayout.versionDirIntact(roots, previous)) {
+    return { state: "refused", from: current, to: "", reason: `the previous version ${previous} is no longer intact under ${roots.versionsDir}`, remedy: "download and install that release archive again if you need it" }
+  }
+  progress("activating", previous)
+  const smoke = smokeVersion(installLayout.commandPathOf(roots, previous), previous)
+  if (smoke.state != "ok") {
+    return { state: "refused", from: current, to: "", reason: `the previous version fails its start smoke: ${smoke.note}`, remedy: "the active version was left unchanged" }
+  }
+  try {
+    installLayout.switchCurrent(roots, previous)
+  } catch (e: files.NotFound | files.Denied) {
+    return { state: "refused", from: current, to: "", reason: `pointer selection failed: ${e.path} could not be written`, remedy: `the active installation is unchanged; rerun \`${product.binaryName()} update --rollback\`` }
+  }
+  progress("complete", previous)
+  return { state: "rolled-back", from: current, to: previous, reason: "", remedy: "" }
+}
