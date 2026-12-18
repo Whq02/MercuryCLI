@@ -882,3 +882,5 @@ src/screen/cockpit-gauges/mcpGauge.ts -> mercury/screen/cockpit-gauges/mcpGauge.
 src/screen/cockpit-gauges/substrateSnapshot.ts -> mercury/screen/cockpit-gauges/substrateSnapshot.qk
 src/screen/cockpit-gauges/harnessMap.ts -> mercury/screen/cockpit-gauges/harnessMap.qk
 src/screen/cockpit-gauges/index.ts -> not needed: a barrel; each gauge is named by its own module
+src/screen/cockpit/traceSnapshot.ts -> mercury/screen/cockpit/traceSnapshot.qk
+src/screen/cockpit/awaySummary.ts -> mercury/screen/cockpit/awaySummary.qk (collectAwayWork is engine/compaction/foldEntries.qk foldedWorkOf; the fold's prior work is handed in)
