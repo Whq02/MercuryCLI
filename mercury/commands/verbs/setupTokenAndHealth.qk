@@ -1,0 +1,115 @@
+type Card = { cursor: int, open: string, offset: int }
+
+function cardLines(cert: healthCertCore.HealthCertificate, card: Card, columns: int, rows: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const width = max(40, min(columns, modelPickerGroups.MODEL_PICKER_PANEL_CAP))
+  const inner = width - 4
+  const checks = healthCertCore.flattenChecks(cert.sections)
+  const all = healthCommand.lines(cert, card.cursor, card.open, inner, t)
+  let first = 0
+  let last = 0
+  for (let i = 0; i < all.length; i += 1) {
+    if (all[i].check == card.cursor) {
+      if (last == 0 || i < first) {
+        first = i
+      }
+      last = i
+    }
+  }
+  const budget = max(1, rows - 8)
+  const from = max(0, min(max(0, first - 2), all.length - budget))
+  const shown = all.slice(from, from + budget).map(line => line.text)
+  let content = [`${color.bold("Mercury \u{b7} health", t.textPrimary)}${color.paint(" \u{b7} ", t.textMuted)}${healthCommand.badge(cert.verdict)}`, "", healthCommand.countsLine(checks), ""]
+  for (let i = 0; i < shown.length; i += 1) {
+    const more = i == shown.length - 1 && from + budget < all.length
+    const row = shown[i]
+    content.push(more ? `${row}${" ".repeat(max(0, inner - 1 - wrap.width(row)))}${color.paint("\u{2193}", t.textMuted)}` : row)
+  }
+  content.push("")
+  content.push(color.paint(healthCommand.footer(checks.length, card.cursor), t.textMuted))
+  let framed = [color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, t.borderSubtle)]
+  for (const line of content) {
+    const fitted = wrap.width(line) > inner ? wrap.clip(line, inner, "\u{2026}") : line
+    framed.push(`${color.paint("\u{2502}", t.borderSubtle)} ${fitted}${" ".repeat(max(0, inner - wrap.width(fitted)))} ${color.paint("\u{2502}", t.borderSubtle)}`)
+  }
+  framed.push(color.paint(`\u{2570}${"\u{2500}".repeat(width - 2)}\u{256f}`, t.borderSubtle))
+  return framed
+}
+
+function moved(card: Card, total: int, key: keys.Key, page: int): Card {
+  const at = max(0, min(card.cursor, total - 1))
+  if (key.name == "up" || key.name == "down") {
+    return { ...card, cursor: max(0, min(total - 1, at + (key.name == "up" ? -1 : 1))) }
+  }
+  if (key.name == "pageup" || key.name == "pagedown") {
+    return { ...card, cursor: max(0, min(total - 1, at + (key.name == "pageup" ? -page : page))) }
+  }
+  if (key.name == "home" || key.name == "end") {
+    return { ...card, cursor: key.name == "home" ? 0 : max(0, total - 1) }
+  }
+  return card
+}
+
+function showCard(first: healthCertCore.HealthCertificate): int uses files, clock, shell, screen, random, secrets, network {
+  let cert = first
+  let card: Card = { cursor: 0, open: "", offset: 0 }
+  let reader = keys.start(1048576)
+  let previous = compositor.start()
+  const depth = compositor.depth()
+  while (true) {
+    const columns = screen.columns()
+    const rows = screen.rows()
+    let lines = cardLines(cert, card, columns, rows)
+    while (lines.length < rows) {
+      lines.push("")
+    }
+    const next = compositor.frame(lines.slice(0, rows), columns, rows, -1, 0, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth), depth)
+    const changed = compositor.draw(previous, next)
+    if (changed != "") {
+      screen.write(changed)
+    }
+    previous = next
+    const bytes = screen.keys(500)
+    if (bytes == null) {
+      return 0
+    }
+    if (bytes == "") {
+      continue
+    }
+    const found = keys.feed(reader, bytes)
+    if (instanceStopContinue.suspended(found, compositor.enter())) {
+      previous = compositor.start()
+      continue
+    }
+    const checks = healthCertCore.flattenChecks(cert.sections)
+    for (const key of found) {
+      if (key.name == "escape" || (key.name == "text" && (key.text == "\u{3}" || key.text == "q"))) {
+        return 0
+      }
+      if ((key.name == "enter" || key.name == "right" || key.name == "left") && checks.length > 0) {
+        const id = checks[max(0, min(card.cursor, checks.length - 1))].id
+        card = { ...card, open: card.open == id ? "" : id }
+      } else if (key.name == "text" && (key.text == "r" || key.text == "d")) {
+        cert = healthReport.runAndRecordHealthReport(key.text == "d" ? "deep" : "fast", false)
+        card = { cursor: 0, open: "", offset: 0 }
+      } else {
+        card = moved(card, checks.length, key, max(4, screen.rows() - 12))
+      }
+    }
+  }
+  return 0
+}
+
+function healthHandler(): int uses files, clock, shell, screen, random, secrets, network {
+  diagnosticReadOnly.beginReadOnlyDiagnostic(null)
+  const cert = healthReport.runAndRecordHealthReport("fast", true)
+  if (!screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+    screen.write(healthPresentation.renderPlainCertificate(cert))
+    return cert.verdict == "fault" ? 3 : 0
+  }
+  screen.write(compositor.enter())
+  const code = showCard(cert)
+  screen.write(compositor.leave())
+  screen.cooked()
+  return code
+}

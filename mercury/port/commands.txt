@@ -252,3 +252,4 @@ src/commands/catalogue/command.ts -> mercury/commands/catalogue/commands.qk (fol
 src/commands/catalogue/createBuiltinPromptCommand.ts -> mercury/engine/user-input/processSlashCommand.qk (folded: prompted)
 src/commands/catalogue/immediateCommand.ts -> mercury/commands/catalogue/commandList.qk (folded: each command's immediate)
 src/commands/catalogue/useMergedCommands.ts -> not needed: the MCP prompts reach the list through commands.qk
+src/commands/verbs/setupTokenAndHealth.tsx -> mercury/commands/verbs/setupTokenAndHealth.qk (healthHandler: `health` on a terminal opens the card, the /health card's rows, keys, r and d; auth mint's setupTokenHandler waits for SignInFlow's setup-token mode, o-signin's, and says so in auth.qk)

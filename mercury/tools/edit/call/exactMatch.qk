@@ -26,7 +26,7 @@ function notFoundMessage(oldString: string, words: string): string {
   return prompts.oldStringNotFound("", words, oldString)
 }
 
-function matchExactEdit(content: string, edit: editMatching.FileEdit, words: string, read: fileStateCache.FileState | null): ExactEditOutcome {
+function matchExactEdit(path: string, content: string, edit: editMatching.FileEdit, words: string, read: fileStateCache.FileState | null): ExactEditOutcome {
   let oldString = ""
   let newString = ""
   try {
@@ -46,7 +46,7 @@ function matchExactEdit(content: string, edit: editMatching.FileEdit, words: str
   if (located.kind != "found") {
     return { ok: false, message: notFoundMessage(oldString, words), actual: "", replacement: "" }
   }
-  return { ok: true, message: "", actual: located.actual, replacement: editMatching.preserveQuoteStyleCandidates(oldString, located.actual, newString).exact }
+  return { ok: true, message: "", actual: located.actual, replacement: editMatching.preserveQuoteStyleForFile(path, oldString, located.actual, newString) }
 }
 
 function linesOfHunks(hunks: editHunks.EditHunkInput[]): readThrough.LineRange[] | null {

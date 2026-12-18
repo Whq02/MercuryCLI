@@ -42,6 +42,9 @@ function healthAction(rest: string[]): int uses files, clock, shell, screen, ran
   const depth = commandLine.on(parsed.given, "deep") ? "deep" : "fast"
   const asJson = commandLine.on(parsed.given, "json")
   const only = commandLine.text(parsed.given, "only")
+  if (!asJson && depth == "fast" && only == null && screen.isTerminal("out") && screen.isTerminal("in")) {
+    return setupTokenAndHealth.healthHandler()
+  }
   diagnosticReadOnly.beginReadOnlyDiagnostic(only)
   const cert = healthReport.runAndRecordHealthReport(depth, !asJson)
   let shown = cert
