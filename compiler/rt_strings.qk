@@ -32,7 +32,7 @@ function split(h: int, text: int, sep: int, limit: int): int {
   let i = 0
   while (i < count) {
     const end = gap > 0 ? load(items + i * 8) : i + 1
-    store(items + i * 8, rt_share.mark(gap > 0 ? rt_text.from(h, base + start, end - start) : rt_search.character(h, load8(base + i))))
+    store(items + i * 8, gap > 0 ? rt_text.from(h, base + start, end - start) : rt_search.character(h, load8(base + i)))
     start = end + gap
     i += 1
   }

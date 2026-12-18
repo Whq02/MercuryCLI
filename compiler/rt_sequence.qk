@@ -10,7 +10,7 @@ function slice(h: int, ptr: int, start: int, end: int): int {
   store(out + layout.LENGTH, count)
   let i = 0
   while (heap == 1 && i < count) {
-    rt_share.mark(load(data + i * 8))
+    rt_share.gain(load(data + i * 8))
     i += 1
   }
   return out
@@ -52,7 +52,7 @@ function sort(h: int, ptr: int, f: int, owned: int): int {
     i += 1
   }
   if (i >= size) {
-    return ptr
+    return owned == 1 ? ptr : rt_share.gain(ptr)
   }
   const out = owned == 1 ? ptr : slice(h, ptr, 0, size)
   order(h, load(out + layout.DATA), size, f, skip)
@@ -60,9 +60,10 @@ function sort(h: int, ptr: int, f: int, owned: int): int {
 }
 
 function order(h: int, items: int, count: int, f: int, skip: int) {
-  const work = rt_heap.alloc(h, count * 8)
+  const work = rt_heap.spare(h, count * 8)
   rt_bytes.copy(work, items, count * 8)
   merge(f, skip, work, items, 0, count)
+  rt_heap.free(h, work)
 }
 
 function merge(f: int, skip: int, from: int, into: int, low: int, high: int) {

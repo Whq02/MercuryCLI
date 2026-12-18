@@ -34,9 +34,12 @@ function has(ptr: int, key: int): int {
 }
 
 function keys(h: int, ptr: int): int {
-  const count = load(ptr + layout.LENGTH)
-  const out = rt_list.make(h, load(ptr + layout.STRING_KEYS), count)
-  rt_bytes.copy(load(out + layout.DATA), load(ptr + layout.DATA), count * 8)
+  return listed(h, load(ptr + layout.DATA), load(ptr + layout.LENGTH), load(ptr + layout.STRING_KEYS))
+}
+
+function listed(h: int, from: int, count: int, heap: int): int {
+  const out = rt_list.make(h, heap, count)
+  rt_list.fill(out, load(out + layout.DATA), from, count)
   store(out + layout.LENGTH, count)
   return out
 }
@@ -51,9 +54,5 @@ function objectKeys(h: int, ptr: int): int {
 }
 
 function values(h: int, ptr: int): int {
-  const count = load(ptr + layout.LENGTH)
-  const out = rt_list.make(h, load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE ? 1 : 0, count)
-  rt_bytes.copy(load(out + layout.DATA), load(ptr + layout.VALUES), count * 8)
-  store(out + layout.LENGTH, count)
-  return out
+  return listed(h, load(ptr + layout.VALUES), load(ptr + layout.LENGTH), load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE ? 1 : 0)
 }
