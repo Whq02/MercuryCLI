@@ -21,3 +21,13 @@ src/integrations/browser/session/shapes.ts -> mercury/integrations/browser/sessi
 src/integrations/skills/loadSkillsDir.ts -> mercury/integrations/skills/loadSkillsDir.qk
 src/integrations/mcp-shapes/normalization.ts -> mercury/integrations/mcp-shapes/normalization.qk
 src/integrations/mcp-shapes/mcpToolNames.ts -> mercury/integrations/mcp-shapes/mcpToolNames.qk
+src/integrations/event-hooks/contract.ts -> mercury/integrations/event-hooks/contract.qk
+src/integrations/event-hooks/matcherGrammar.ts -> mercury/integrations/event-hooks/matcherGrammar.qk
+src/integrations/event-hooks/matching.ts -> mercury/integrations/event-hooks/hookMatching.qk (NotYet inside)
+src/integrations/event-hooks/hooksConfigSnapshot.ts -> mercury/integrations/event-hooks/hooksConfigSnapshot.qk
+src/integrations/event-hooks/answer.ts -> mercury/integrations/event-hooks/hookAnswer.qk
+src/integrations/event-hooks/commandRunner.ts -> mercury/integrations/event-hooks/commandRunner.qk
+src/integrations/event-hooks/fire.ts -> mercury/integrations/event-hooks/hookFire.qk (NotYet inside)
+src/integrations/event-hooks/sessionHooks.ts -> mercury/integrations/event-hooks/sessionHooks.qk
+src/integrations/event-hooks/registerFrontmatterHooks.ts -> mercury/integrations/event-hooks/sessionHooks.qk (folded)
+src/integrations/event-hook-schemas/hooks.ts -> mercury/integrations/event-hook-schemas/hookSchema.qk
