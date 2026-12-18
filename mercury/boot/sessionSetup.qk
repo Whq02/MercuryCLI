@@ -1,0 +1,66 @@
+const PR_HASH = regex.compile("^#(\\d+)$", "")
+
+const PR_URL = regex.compile("github\\.com/[^/]+/[^/]+/pull/(\\d+)", "")
+
+type WorktreeAsk = { enabled: bool, name: string | null, prNumber: int | null, tmux: bool }
+
+type Entered = { cwd: string, refusal: string }
+
+type Refusal = { message: string, code: int }
+
+function worktreeAskOf(opts: Map<string, string[]>): WorktreeAsk {
+  const given = opts.has("worktree")
+  let name = commandLine.text(opts, "worktree")
+  let prNumber: int | null = null
+  if (name != null && name != "") {
+    const m = regex.find(PR_HASH, name, 0) ?? regex.find(PR_URL, name, 0)
+    if (m != null) {
+      prNumber = int(regex.group(m, name, 1) ?? "")
+      name = null
+    }
+  }
+  return { enabled: given, name: name == "" ? null : name, prNumber, tmux: commandLine.on(opts, "multiplex") }
+}
+
+function refuseMultiplex(ask: WorktreeAsk): Refusal | null uses files, shell {
+  if (!ask.tmux) {
+    return null
+  }
+  if (files.system() == "windows") {
+    return { message: "--multiplex is not supported on Windows", code: 2 }
+  }
+  if (!worktree.isTmuxAvailable()) {
+    return { message: `tmux is not installed. ${worktree.getTmuxInstallInstructions()}`, code: 1 }
+  }
+  return null
+}
+
+function enterSessionWorktree(cwd: string, ask: WorktreeAsk): Entered uses files, shell, clock, random, screen {
+  if (!git.getIsGit(cwd)) {
+    return { cwd, refusal: `Cannot create a worktree: ${cwd} is not a git repository.` }
+  }
+  const root = git.findCanonicalGitRoot(cwd)
+  if (root == null || root == "") {
+    return { cwd, refusal: "Cannot create a worktree: the repository root could not be resolved." }
+  }
+  if (root != cwd) {
+    harnessGround.applyHarnessGround(root)
+  }
+  const prNumber = ask.prNumber
+  const named = ask.name
+  const slug = prNumber != null ? `pr-${prNumber}` : named != null ? named : plans.getPlanSlug()
+  const tmuxName = ask.tmux ? worktree.generateTmuxSessionName(root, worktree.worktreeBranchName(slug)) : null
+  let made: session.WorktreeSession | null = null
+  try {
+    made = worktree.createWorktreeForSession(processState.getSessionId(), slug, tmuxName, { prNumber, permission: permissionDoor.toolPermissionContext() })
+  } catch (e: worktree.WorktreeError) {
+    return { cwd, refusal: `The worktree could not be created: ${e.message}` }
+  }
+  if (tmuxName != null) {
+    const created = worktree.createTmuxSessionForWorktree(tmuxName, made.worktreePath)
+    screen.print(created.created ? `tmux session ${tmuxName} is ready \u{2014} attach with: tmux attach -t ${tmuxName}` : `The tmux session could not be created: ${created.error ?? "unknown error"}`)
+  }
+  const active = harnessGround.applyHarnessGround(made.worktreePath)
+  hooksConfigSnapshot.captureHooksSnapshot()
+  return { cwd: active, refusal: "" }
+}

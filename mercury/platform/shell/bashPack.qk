@@ -1,18 +1,218 @@
 const BASH_PACK_PATH = "vendor/bash"
+
 const BASH_PACK_NAME = "bash"
+
+const BASH_PACK_BINARY = "bash"
+
 const BASH_PACK_MANIFEST_FILE = ".vendor-manifest.json"
+
 const ENGINE_ABSENT = "this build carries no bundled engine"
 
-type BashPackResolution = { state: "ok" | "unavailable", dir: string, binaryPath: string, note: string }
+const BASH_PACK_PLATFORMS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "win-x64", "win-arm64"]
+
+const HEX64 = regex.compile("^[0-9a-f]{64}$", "")
+
+const CARRIED_BINARY = carried("vendor/bash/{target}/bash.zst", "macos-arm64")
+
+const CARRIED_MANIFEST = carried("vendor/bash/{target}/.vendor-manifest.json", "macos-arm64")
+
+const CARRIED_COPYING = carried("vendor/bash/{target}/COPYING", "macos-arm64")
+
+const CARRIED_SOURCE = carried("vendor/bash/{target}/SOURCE", "macos-arm64")
+
+type BashPackManifest = { name: string, source: string, version: string, patchLevel: int, bashVersion: string, platform: string, target: string, binary: string, binarySha256: string, license: string, licenseFiles: string[], sourceNote: string, fileCount: int, treeDigest: string, tarballSha256?: string, patchesSha256?: string, configure?: string[], builder?: string, toolchain?: string, links?: string[], emulated?: bool, runtime?: string, runtimeVersion?: string, runtimeSha256?: string, programsDir?: string, programs?: string[], databaseSha256?: string }
+
+type BashPackCheck = { state: "ok" | "absent" | "mismatch", binaryPath: string, manifest: BashPackManifest | null, note: string }
+
+type BashPackResolution = { state: "ok" | "unavailable", dir: string, binaryPath: string, note: string, manifest: BashPackManifest | null }
+
+type TreeDigest = { fileCount: int, treeDigest: string }
+
+let settled: BashPackResolution | null = null
 
 function bashPackPlatform(): string | null uses files {
   return programs.packPlatformFor(files.target())
 }
 
-function resolveBashPackDir(): BashPackResolution uses files {
-  const platform = bashPackPlatform()
-  if (platform == null) {
-    return { state: "unavailable", dir: "", binaryPath: "", note: `no bash pack exists for ${files.target()}` }
+function bashPackIsFetched(packPlatform: string): bool {
+  return packPlatform.startsWith("win-")
+}
+
+function hex(text: string): bool {
+  return regex.test(HEX64, text)
+}
+
+function readBashPackManifest(dir: string): BashPackManifest | null uses files {
+  const text = files.read(`${dir}/${BASH_PACK_MANIFEST_FILE}`) catch {
+    return null
   }
-  return { state: "unavailable", dir: "", binaryPath: "", note: `no bash pack for ${platform}: this build carries none` }
+  const m = json.parse<BashPackManifest>(text) catch {
+    return null
+  }
+  if (m.name != BASH_PACK_NAME || !hex(m.binarySha256) || !hex(m.treeDigest)) {
+    return null
+  }
+  if (m.source == "gnu-tarball") {
+    return hex(m.tarballSha256 ?? "") && hex(m.patchesSha256 ?? "") && m.configure != null && m.toolchain != null && m.links != null ? m : null
+  }
+  if (m.source == "msys2-packages") {
+    return m.emulated != null && m.runtime != null && m.runtimeVersion != null && hex(m.runtimeSha256 ?? "") && m.programsDir != null && m.programs != null && hex(m.databaseSha256 ?? "") ? m : null
+  }
+  return null
+}
+
+function walkDigests(dir: string, base: string): string[] uses files {
+  let out: string[] = []
+  const entries = files.list(dir) catch {
+    return out
+  }
+  for (const entry of entries) {
+    const full = `${dir}/${entry.name}`
+    const rel = full.slice(base.length + 1)
+    if (rel == BASH_PACK_MANIFEST_FILE) {
+      continue
+    }
+    if (entry.kind == "folder") {
+      out = out.concat(walkDigests(full, base))
+    } else if (entry.kind == "file") {
+      const digest = files.digest(full) catch {
+        continue
+      }
+      out.push(`${rel} ${digest}`)
+    }
+  }
+  return out
+}
+
+function bashPackTreeDigest(dir: string): TreeDigest uses files {
+  const lines = walkDigests(dir, dir)
+  return { fileCount: lines.length, treeDigest: hash.sha256Hex(lines.join("\n")) }
+}
+
+function exists(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function checkBashPackDir(dir: string, digest: bool, tree: bool, platform: string): BashPackCheck uses files {
+  const manifest = readBashPackManifest(dir)
+  if (manifest == null) {
+    return { state: "absent", binaryPath: "", manifest: null, note: exists(dir) ? `${dir} carries no readable ${BASH_PACK_MANIFEST_FILE}` : `${dir} is absent` }
+  }
+  if (manifest.platform != platform) {
+    return { state: "mismatch", binaryPath: "", manifest, note: `the pack at ${dir} was built for ${manifest.platform}, this host is ${platform}` }
+  }
+  if ((manifest.source == "msys2-packages") != bashPackIsFetched(platform)) {
+    return { state: "mismatch", binaryPath: "", manifest, note: `the pack at ${dir} is ${manifest.source}, which is not how the ${platform} pack is made` }
+  }
+  const binaryPath = `${dir}/${manifest.binary}`
+  if (!exists(binaryPath)) {
+    return { state: "mismatch", binaryPath: "", manifest, note: `the manifest at ${dir} names ${manifest.binary} but the file is absent` }
+  }
+  let required = manifest.licenseFiles.concat([manifest.sourceNote])
+  const runtime = manifest.runtime
+  if (manifest.source == "msys2-packages" && runtime != null) {
+    required.push(runtime)
+  }
+  for (const file of required) {
+    if (!exists(`${dir}/${file}`)) {
+      return { state: "mismatch", binaryPath: "", manifest, note: `the pack at ${dir} lacks ${file}` }
+    }
+  }
+  if (digest) {
+    const actual = files.digest(binaryPath) catch {
+      return { state: "mismatch", binaryPath: "", manifest, note: `${manifest.binary} could not be read` }
+    }
+    if (actual != manifest.binarySha256) {
+      return { state: "mismatch", binaryPath: "", manifest, note: `${manifest.binary} does not match the manifest digest (expected ${manifest.binarySha256.slice(0, 12)}\u{2026}, got ${actual.slice(0, 12)}\u{2026})` }
+    }
+  }
+  if (tree) {
+    const found = bashPackTreeDigest(dir)
+    if (found.fileCount != manifest.fileCount || found.treeDigest != manifest.treeDigest) {
+      return { state: "mismatch", binaryPath: "", manifest, note: `the files at ${dir} are not the ones its record counts (${found.fileCount} files, tree digest ${found.treeDigest.slice(0, 12)}\u{2026}; the record says ${manifest.fileCount} and ${manifest.treeDigest.slice(0, 12)}\u{2026})` }
+    }
+  }
+  return { state: "ok", binaryPath, manifest, note: "" }
+}
+
+function bashPackProgramsDir(dir: string, manifest: BashPackManifest): string | null {
+  const programsDir = manifest.programsDir
+  return manifest.source == "msys2-packages" && programsDir != null ? `${dir}/${programsDir}` : null
+}
+
+function made(folder: string) uses files {
+  if (exists(folder)) {
+    return
+  }
+  const parent = paths.dirname(filesPath.style(), folder)
+  if (parent != folder && parent != "") {
+    made(parent)
+  }
+  files.mkdir(folder) catch {
+  }
+}
+
+function unavailable(note: string): BashPackResolution {
+  return { state: "unavailable", dir: "", binaryPath: "", note, manifest: null }
+}
+
+function laidOut(platform: string): BashPackResolution uses files, shell {
+  const packed = CARRIED_BINARY
+  const manifestText = CARRIED_MANIFEST
+  if (packed == null || manifestText == null) {
+    return unavailable(`no bash pack for ${platform}: this build carries none`)
+  }
+  const manifest = json.parse<BashPackManifest>(manifestText) catch {
+    return unavailable(`no bash pack for ${platform}: the carried ${BASH_PACK_MANIFEST_FILE} is not readable`)
+  }
+  const home = settings.home()
+  if (home == null) {
+    return unavailable(`no bash pack for ${platform}: no home folder to lay it out in`)
+  }
+  const dir = paths.join(filesPath.style(), paths.join(filesPath.style(), home, BASH_PACK_PATH), `${platform}-${manifest.binarySha256.slice(0, 16)}`)
+  const ready = checkBashPackDir(dir, true, false, platform)
+  if (ready.state == "ok") {
+    return { state: "ok", dir, binaryPath: ready.binaryPath, note: "", manifest: ready.manifest }
+  }
+  const binary = zstd.decompress(packed) catch {
+    return unavailable(`no bash pack for ${platform}: the carried bash does not unpack`)
+  }
+  try {
+    made(dir)
+    files.write(`${dir}/COPYING`, CARRIED_COPYING ?? "")
+    files.write(`${dir}/SOURCE`, CARRIED_SOURCE ?? "")
+    files.writeProgram(`${dir}/${manifest.binary}`, binary.bytes())
+    files.write(`${dir}/${BASH_PACK_MANIFEST_FILE}`, manifestText)
+  } catch (e: files.NotFound | files.Denied) {
+    return unavailable(`no bash pack for ${platform}: ${e.path} could not be written`)
+  }
+  const check = checkBashPackDir(dir, true, true, platform)
+  if (check.state != "ok") {
+    return unavailable(check.note)
+  }
+  return { state: "ok", dir, binaryPath: check.binaryPath, note: "", manifest: check.manifest }
+}
+
+door function settledPack(): BashPackResolution | null {
+  return settled
+}
+
+door function settlePack(found: BashPackResolution) {
+  settled = found
+}
+
+function resolveBashPackDir(): BashPackResolution uses files, shell {
+  const had = settledPack()
+  if (had != null) {
+    return had
+  }
+  const platform = bashPackPlatform()
+  const found = platform == null ? unavailable(`no bash pack exists for ${files.target()}`) : laidOut(platform)
+  settlePack(found)
+  return found
 }

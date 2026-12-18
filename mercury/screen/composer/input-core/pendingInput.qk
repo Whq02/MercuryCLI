@@ -14,11 +14,12 @@ function fingerprint(c: useComposerState.Composer): string {
   return `${c.mode}\u{0}${c.input.at}\u{0}${pastes}\u{0}${c.input.text}`
 }
 
-function initSession(c: useComposerState.Composer, saved: promptDraft.PromptDraft | null): useComposerState.Composer {
-  if (saved == null) {
+function initSession(c: useComposerState.Composer, saved: promptDraft.PromptDraft | null, earlyInput: string): useComposerState.Composer {
+  const chosen = earlyInput != "" ? earlyInput : saved?.text ?? ""
+  if (saved == null && chosen == "") {
     return c
   }
-  const value = sanitizeComposerText(saved.text)
-  const at = saved.text == value ? max(0, min(saved.cursorOffset, value.length)) : value.length
-  return { ...c, mode: saved.mode == "bash" ? "bash" : "prompt", pastedContents: saved.pastedContents, input: { ...c.input, text: value, at, goal: -1 } }
+  const value = sanitizeComposerText(chosen)
+  const at = saved != null && saved.text == chosen && chosen == value ? max(0, min(saved.cursorOffset, value.length)) : value.length
+  return { ...c, mode: saved?.mode == "bash" ? "bash" : "prompt", pastedContents: saved?.pastedContents ?? c.pastedContents, input: { ...c.input, text: value, at, goal: -1 } }
 }

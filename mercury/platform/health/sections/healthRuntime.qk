@@ -3,7 +3,7 @@ function runtimeChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("version-locks", "Version locks", "platform/substrate/pidLock.ts"),
     healthReport.waitsFor("crash-reports", "Crash reports", "platform/logs/crashReport.ts"),
     healthReport.waitsFor("runtime", "Node & ripgrep", "platform/node-runtime/nodePolicy.ts"),
-    healthReport.waitsFor("shell", "Bash tool shell", "platform/shell/shellRecord.ts"),
+    { id: "shell", label: "Bash tool shell", run: () => shellCheck() },
     healthReport.waitsFor("eval-kernels", "Eval languages", "tools/engines/eval-kernels/kernelHealth.ts"),
     { id: "color", label: "Terminal color", run: () => terminalColor() },
     healthReport.waitsFor("mcp", "MCP policy", "integrations/mcp/mcpPolicy.ts"),
@@ -93,4 +93,9 @@ function boxLockRow(): healthReport.CheckResult uses files, shell, clock fails f
     return { status: "warn", evidence: `MERCURY_BOX_LOCK_DIR names ${dir}, which is not there`, fix: "Point MERCURY_BOX_LOCK_DIR at the coordination directory with-box-lock.sh uses (its BASE= line), or unset it." }
   }
   return { status: "ok", evidence: `${dir}: ${boxLock.boxLockStateWords(state)}` }
+}
+
+function shellCheck(): healthReport.CheckResult uses files, shell, clock, random {
+  const row = shellRecord.shellRow()
+  return row.fix == "" ? { status: row.status, evidence: row.evidence } : { status: row.status, evidence: row.evidence, fix: row.fix }
 }

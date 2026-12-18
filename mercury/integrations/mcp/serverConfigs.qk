@@ -392,7 +392,13 @@ function getMercuryMcpConfigs(): Resolved uses files, shell {
 }
 
 function getAllMcpConfigs(): Resolved uses files, shell {
-  return getMercuryMcpConfigs()
+  const dynamic = mcpConfigs.dynamicMcpConfig()
+  if (mcpConfigs.onlyMcp()) {
+    return { servers: dynamic, errors: [] }
+  }
+  let found = getMercuryMcpConfigs()
+  merge(found.servers, dynamic)
+  return found
 }
 
 function getMcpConfigByName(name: string): mcpServerRecords.ServerConfig | null uses files, shell {

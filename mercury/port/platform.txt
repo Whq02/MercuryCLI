@@ -76,7 +76,6 @@ src/platform/shell/shellRecord.ts -> mercury/platform/shell/shellRecord.qk (the 
 src/platform/shell/shellExec.ts -> mercury/platform/shell/shellExec.qk (the Windows road waits for windowsShellRoad)
 src/platform/shell/bashProvider.ts -> mercury/platform/shell/bashProvider.qk
 src/platform/shell/shellProvider.ts -> mercury/platform/shell/bashProvider.qk (folded)
-src/platform/shell/bashPack.ts -> mercury/platform/shell/bashPack.qk (the bash this build carries waits for carried files)
 src/platform/shell/startingEnvironment.ts -> mercury/platform/shell/startingEnvironment.qk
 src/platform/shell/globPreamble.ts -> mercury/platform/shell/globPreamble.qk
 src/platform/shell/bash/shellSnapshot.ts -> mercury/platform/shell/bash/shellSnapshot.qk
@@ -249,3 +248,4 @@ src/platform/images/phoneImages.ts -> mercury/platform/images/phoneImages.qk
 src/platform/settings/changeDetector.ts -> mercury/platform/settings/changeDetector.qk (a watch that reads the settings files' stamps every 500 ms where today's leans on chokidar: a change holds still 1 s before it is told, a deletion 1.75 s; listeners are called, and a view may instead read currentGeneration and changedSince)
 src/platform/primitives/semver.ts -> mercury/platform/primitives/semver.qk (Bun.semver.order's rules: numbers, then a release above its prereleases, numeric identifiers below words)
 src/platform/host-os/vendors.ts -> mercury/platform/host-os/vendors.qk (chromeForTestingRelativePaths lives in integrations/browser/browserResolver)
+src/platform/shell/bashPack.ts -> mercury/platform/shell/bashPack.qk (the macOS arm64 pack, today's own bash 5.3.20 with its COPYING, SOURCE and manifest, is carried in the binary and laid out once under the home's vendor/bash; the other five packs are not carried yet: today's builds the Linux ones in docker and fetches the Windows ones from MSYS2, so those targets fall back to the system's bash as today's does without a pack)
