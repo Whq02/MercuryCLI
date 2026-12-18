@@ -1,11 +1,28 @@
 type Sight = { name: int, call: int, param: int, calls: int, bound: Map<int, bool> }
 
 function check(mut t: schema.Tree, mut b: schema.Table) {
-  for (let i = 0; i < b.functions.length; i += 1) {
-    if (b.error == "") {
-      judge(t, b, b.functions[i])
-      floats.keep(t, b)
+  let found: string[] = []
+  let lacks = ""
+  for (let i = 0; i < b.functions.length && found.length < 12 && b.error == ""; i += 1) {
+    const kept = b.locals.length
+    judge(t, b, b.functions[i])
+    floats.keep(t, b)
+    if (b.error != "") {
+      lacks = found.length == 0 ? b.lacks : lacks
+      found.push(b.error)
+      b.error = ""
+      b.misfit = -1
+      b.wanted = 0
+      b.open = -1
+      b.wide = -1
+      while (b.locals.length > kept) {
+        b.locals.pop()
+      }
     }
+  }
+  if (found.length > 0) {
+    b.error = found.join("\n")
+    b.lacks = lacks
   }
 }
 

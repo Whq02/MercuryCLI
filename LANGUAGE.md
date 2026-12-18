@@ -154,6 +154,8 @@ A program counts every byte it takes from the system and hands none back: a valu
 
 ## Refused
 
+A build that refuses names the first thing wrong in each function, up to twelve functions, one line each as `file:line:column: what to write`.
+
 - Comments. There is no syntax for one.
 - A local name or parameter never read, but a parameter whose name starts with `_`, which a function type's shape may ask for and the body may leave alone. A missing read is reported after the other checks, in source order. One read only inside block functions that are never called is reported at the first such function, which to call or remove. Assigning a new value to a local does not read it. Passing a value on, returning it, storing it, showing it or writing it out counts as a use. Record fields describe a shape and need not be read.
 - A local or a parameter named `if`, `else`, `while`, `for`, `switch`, `case`, `default`, `break`, `continue`, `return`, `function`, `const`, `let`, `mut`, `fails`, `fail`, `try`, `catch`, `new`, `spawn`, `await`, `arena`, `true`, `false`, `null` or `none`. Every other word can name one, `type`, `of`, `uses`, `needs`, `job` and `with` too.
