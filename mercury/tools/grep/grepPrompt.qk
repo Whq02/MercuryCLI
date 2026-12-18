@@ -1,0 +1,10 @@
+function rankedModeEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_GREP_RANKED")
+}
+
+function getDescription(): string uses shell {
+  if (!rankedModeEnabled()) {
+    return prompts.GREP_DESCRIPTION
+  }
+  return `${prompts.GREP_DESCRIPTION} ${prompts.GREP_RANKED_SENTENCE}`
+}

@@ -1,0 +1,24 @@
+const PREVIOUS_ROW_INLINE_CHARS = 4000
+
+function previousRowArtifact(text: string): string uses files, shell {
+  const style = filesPath.style()
+  const folder = paths.join(style, paths.join(style, mercuryTempDir.getMercuryTempDir(), "query-results"), `sqlite-row-${hash.sha256Hex(text).slice(0, 16)}`)
+  return paths.join(style, folder, "row.json")
+}
+
+function sqliteRowRewindNote(previous: string | null): string uses files, shell {
+  if (previous == null || previous == "") {
+    return prompts.ROW_NOT_CHECKPOINTED_NEW
+  }
+  const file = previousRowArtifact(previous)
+  let kept = false
+  try {
+    files.stat(file)
+    kept = true
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  if (previous.length > PREVIOUS_ROW_INLINE_CHARS || kept) {
+    return prompts.rowKeptWhole(sqliteRowTarget.SQLITE_ROW_NOT_CHECKPOINTED, textFormat.formatNumber(previous.length), file)
+  }
+  return prompts.rowWas(sqliteRowTarget.SQLITE_ROW_NOT_CHECKPOINTED, previous.trimEnd())
+}

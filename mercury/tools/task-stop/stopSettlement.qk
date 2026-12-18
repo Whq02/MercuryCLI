@@ -1,0 +1,6 @@
+function settledStopSentence(exitCode: int | null, interrupted: bool): string {
+  if (exitCode == null) {
+    return prompts.STOP_SETTLED
+  }
+  return prompts.settledStop(exitCode, interrupted)
+}
