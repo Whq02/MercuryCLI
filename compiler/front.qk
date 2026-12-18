@@ -126,7 +126,15 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     statements.check(tree, b)
     times.mark(timing, "check")
   }
-  if (tree.changing.size > t.changing.size || tree.waits.size > t.waits.size || tree.shared.size > t.shared.size || tree.changed.size > t.changed.size || b.floating.size > 0) {
+  const moved = tree.changing.size > t.changing.size || tree.waits.size > t.waits.size || tree.shared.size > t.shared.size || tree.changed.size > t.changed.size || b.floating.size > 0
+  if (!moved && b.error == "" && b.deferred < 0) {
+    memory.check(tree, b)
+    times.mark(timing, "check")
+  }
+  if (!moved && b.error == "") {
+    needs.publish(tree, b)
+  }
+  if (moved || b.error == "" && b.inferred.size > 0) {
     let next = t
     next.changing = tree.changing
     next.waits = tree.waits
@@ -138,23 +146,14 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
         next.floated.set(site, cause)
       }
     }
-    return again(next, timing)
-  }
-  if (b.error == "" && b.deferred < 0) {
-    memory.check(tree, b)
-    times.mark(timing, "check")
-  }
-  if (b.error == "") {
-    needs.publish(tree, b)
-  }
-  if (b.error == "" && b.inferred.size > 0) {
-    needs.close(tree, b)
-    let next = t
-    for (const site of b.inferred.keys()) {
-      const added = b.inferred.get(site)
-      const held = next.inferred.get(site)
-      if (added != null) {
-        next.inferred.set(site, held == null ? added : `${held} or ${added}`)
+    if (b.error == "") {
+      needs.close(tree, b)
+      for (const site of b.inferred.keys()) {
+        const added = b.inferred.get(site)
+        const held = next.inferred.get(site)
+        if (added != null) {
+          next.inferred.set(site, held == null ? added : `${held} or ${added}`)
+        }
       }
     }
     return again(next, timing)
