@@ -201,3 +201,117 @@ function terminalEditorSpawnSpec(editor: string, executable: string, args: strin
   all.push(filePath)
   return { shell: false, command: "", file: executable, args: all }
 }
+
+const WINDOWS_TOOL_SHELL_DEFAULTS: Map<string, string> = { PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1", LANG: "C.UTF-8", LC_ALL: "C.UTF-8", GCM_INTERACTIVE: "never" }
+
+const WINDOWS_HEADLESS_GIT_DEFAULTS: Map<string, string> = { GIT_ASKPASS: "", SSH_ASKPASS: "", GCM_INTERACTIVE: "never" }
+
+const GIT_FOR_WINDOWS_ASKPASS_DISPLAY = "needs-to-be-defined"
+
+const SYSTEM_PROGRAM_FOLDERS = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"]
+
+function unquoteAskpass(value: string): string {
+  const trimmed = value.trim()
+  if (trimmed.length >= 2 && ((trimmed.startsWith("\"") && trimmed.endsWith("\"")) || (trimmed.startsWith("'") && trimmed.endsWith("'")))) {
+    return trimmed.slice(1, trimmed.length - 1).trim()
+  }
+  return trimmed
+}
+
+function gitForWindowsAskpass(value: string): bool {
+  const lower = value.toLowerCase()
+  const cut = max(lower.lastIndexOf("/"), lower.lastIndexOf("\\"))
+  const name = lower.slice(cut + 1)
+  return name == "git-askpass" || name == "git-askpass.exe" || name == "git-gui--askpass"
+}
+
+function isPlatformAskpassVar(key: string, value: string | null, platform: string): bool {
+  if (platform != "windows" || value == null) {
+    return false
+  }
+  const upper = key.toUpperCase()
+  if (upper == "DISPLAY") {
+    return value == GIT_FOR_WINDOWS_ASKPASS_DISPLAY
+  }
+  return (upper == "SSH_ASKPASS" || upper == "GIT_ASKPASS") && gitForWindowsAskpass(unquoteAskpass(value))
+}
+
+function envVarKey(name: string, platform: string): string {
+  return platform == "windows" ? name.toUpperCase() : name
+}
+
+function toolShellEnvKey(key: string, platform: string): string {
+  const lower = key.toLowerCase()
+  return platform == "windows" || lower.startsWith("npm_config_") || lower.startsWith("pnpm_config_") ? key.toUpperCase() : key
+}
+
+function extraToolShellDefaults(platform: string): Map<string, string> {
+  return platform == "windows" ? WINDOWS_TOOL_SHELL_DEFAULTS : new Map()
+}
+
+function headlessGitDefaults(platform: string): Map<string, string> {
+  return platform == "windows" ? WINDOWS_HEADLESS_GIT_DEFAULTS : new Map()
+}
+
+function mergeLoginPath(own: string, carried: Map<string, string> | null, platform: string): string {
+  let exported = ""
+  if (carried != null) {
+    for (const [name, value] of carried) {
+      if (toolShellEnvKey(name, platform) == "PATH") {
+        exported = value
+        break
+      }
+    }
+  }
+  const held = distinct(own.split(":"))
+  const login = distinct(exported.split(":")).filter(entry => entry != "")
+  const added = login.filter(entry => !held.includes(entry))
+  if (added.length == 0) {
+    return own
+  }
+  if (platform == "windows") {
+    return (own == "" ? added : [own, ...added]).join(":")
+  }
+  const front = held.filter(entry => entry != "" && !(login.includes(entry) && SYSTEM_PROGRAM_FOLDERS.includes(entry)))
+  return [...front, ...login.filter(entry => !front.includes(entry))].join(":")
+}
+
+function distinct(entries: string[]): string[] {
+  let out: string[] = []
+  for (const entry of entries) {
+    if (!out.includes(entry)) {
+      out.push(entry)
+    }
+  }
+  return out
+}
+
+function loginPathOverride(own: string, carried: Map<string, string> | null, platform: string): string | null {
+  return platform == "windows" ? null : mergeLoginPath(own, carried, platform)
+}
+
+function decodeShellScriptBytes(bytes: string, platform: string): string {
+  if (platform != "windows") {
+    return bytes.trim()
+  }
+  const text = bytes.startsWith("\xff\xfe") ? utf16le(bytes.slice(2)) : bytes.startsWith("\xef\xbb\xbf") ? bytes.slice(3) : bytes
+  return text.split("\r\n").join("\n").split("\r").join("\n").trim()
+}
+
+function utf16le(bytes: string): string {
+  let out = ""
+  let i = 0
+  while (i + 1 < bytes.length) {
+    let unit = bytes.charCodeAt(i) | (bytes.charCodeAt(i + 1) << 8)
+    i += 2
+    if (unit >= 0xd800 && unit < 0xdc00 && i + 1 < bytes.length) {
+      const low = bytes.charCodeAt(i) | (bytes.charCodeAt(i + 1) << 8)
+      if (low >= 0xdc00 && low < 0xe000) {
+        unit = 0x10000 + ((unit - 0xd800) << 10) + (low - 0xdc00)
+        i += 2
+      }
+    }
+    out += String.fromCodePoint(unit)
+  }
+  return out
+}

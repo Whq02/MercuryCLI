@@ -53,18 +53,15 @@ function text(value: json.Value): string {
   return value != null && value.kind == "string" ? value.string : ""
 }
 
+function prepared(command: string, id: string, outputFile: string, seat: string): shellExec.Prepared uses files, shell, clock, random {
+  return shellExec.prepare(command, id, { cwd: null, preventCwdChanges: true, inheritSessionEnv: false, closing: null, output: outputFile, onStdout: true, seat })
+}
+
 function quoted(text: string): string {
   return json.stringify({ kind: "string", string: text })
 }
 
-function framed(command: string, folder: string, outputFile: string, windows: bool): string {
-  if (windows) {
-    return `cd /d "${folder}" && ${command}`
-  }
-  return `exec </dev/null 2>>${shellCall.quote(outputFile)}; cd -- ${shellCall.quote(folder)} && eval ${shellCall.quote(command)}`
-}
-
-function monitorCall(given: json.Value, toolUseId: string, seat: string, route: string, confined: bool): Output uses files, shell, clock, random {
+function monitorCall(given: json.Value, toolUseId: string, seat: string, route: string, confined: bool): Output uses files, shell, clock, random fails tools.Refused {
   const args = given != null && given.kind == "map" ? given.map : new Map()
   const description = text(args.get("description"))
   const command = text(args.get("command"))
@@ -74,12 +71,22 @@ function monitorCall(given: json.Value, toolUseId: string, seat: string, route: 
   const windows = files.system() == "windows"
   const id = taskBase.generateTaskId("b")
   const outputFile = diskOutput.getTaskOutputPath(id)
-  let notes: string[] = []
-  const folder = shellCall.runFolder(seat, notes)
+  let frame = `cd /d "${shellExec.getShellCwd(seat)}" && ${command}`
+  let env: Map<string, string> | null = null
+  let markFile = ""
+  if (!windows) {
+    const ready = prepared(command, id, outputFile, seat)
+    if (ready.refused != "") {
+      fail tools.Refused { why: ready.refused }
+    }
+    frame = ready.line
+    env = ready.env
+    markFile = ready.built.cwdFilePath
+  }
   const now = clock.now()
   shellTaskState.enrol({
     id, command, description, seat, toolUseId,
-    frame: framed(command, folder, outputFile, windows), confined, pump: true, outputFile, markFile: "",
+    frame, env, confined, pump: true, outputFile, markFile,
     status: "starting", backgrounded: true, notified: false, startTime: now, endTime: 0, code: 0,
     timeout: 0, capAt: 0, stop: "", killedBy: ""
   })

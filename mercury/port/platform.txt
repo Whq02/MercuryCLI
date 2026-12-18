@@ -71,3 +71,23 @@ src/platform/text/frontmatterParser.ts -> mercury/platform/text/frontmatterParse
 src/platform/settings/markdownConfigLoader.ts -> mercury/platform/settings/markdownConfigLoader.qk (NotYet inside)
 src/platform/product/product.ts -> mercury/platform/product/product.qk
 src/platform/secrets/detectSecrets.ts -> mercury/platform/secrets/detectSecrets.qk
+src/platform/shell/shellRecord.ts -> mercury/platform/shell/shellRecord.qk (the Windows road waits for windowsShellRoad)
+src/platform/shell/shellExec.ts -> mercury/platform/shell/shellExec.qk (the Windows road waits for windowsShellRoad)
+src/platform/shell/bashProvider.ts -> mercury/platform/shell/bashProvider.qk
+src/platform/shell/shellProvider.ts -> mercury/platform/shell/bashProvider.qk (folded)
+src/platform/shell/bashPack.ts -> mercury/platform/shell/bashPack.qk (the bash this build carries waits for carried files)
+src/platform/shell/startingEnvironment.ts -> mercury/platform/shell/startingEnvironment.qk
+src/platform/shell/globPreamble.ts -> mercury/platform/shell/globPreamble.qk
+src/platform/shell/bash/shellSnapshot.ts -> mercury/platform/shell/bash/shellSnapshot.qk
+src/platform/shell/bash/shellQuoting.ts -> mercury/platform/shell/bash/shellQuoting.qk
+src/platform/shell/bash/bashPipeCommand.ts -> mercury/platform/shell/bash/bashPipeCommand.qk
+src/platform/shell/bash/shellPrefix.ts -> mercury/platform/shell/bash/shellPrefix.qk
+src/platform/environment/hostEnv.ts -> mercury/platform/environment/hostEnv.qk
+src/platform/environment/sessionEnvironment.ts -> mercury/platform/environment/sessionEnvironment.qk
+src/platform/environment/sessionEnvVars.ts -> mercury/platform/shell/startingEnvironment.qk (folded: today's map is never written, so it adds nothing)
+src/platform/processes/subprocessEnv.ts -> mercury/platform/processes/subprocessEnv.qk
+src/platform/host-os/loginShell.ts -> mercury/platform/host-os/loginShell.qk
+src/platform/host-os/spawn.ts -> mercury/platform/host-os/hostSpawn.qk
+src/platform/host-os/preventSleep.ts -> mercury/platform/host-os/preventSleep.qk
+src/platform/substrate/envStamps.ts -> mercury/platform/substrate/envStamps.qk
+src/platform/node-runtime/nodeLibraries.ts -> mercury/platform/node-runtime/nodeLibraries.qk (node's own library path is not needed: only what a command must not inherit)

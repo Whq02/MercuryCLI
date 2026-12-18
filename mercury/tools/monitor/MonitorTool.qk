@@ -2,7 +2,7 @@ const MONITOR_TOOL_NAME = "Monitor"
 
 const TOOL: tool.Tool = { name: MONITOR_TOOL_NAME, description: prompts.MONITOR_DESCRIPTION, schema: prompts.MONITOR_SCHEMA, call, deferred: true, searchHint: prompts.MONITOR_SEARCH_HINT }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
   const output = monitorCall.monitorCall(given, use.id, use.seat, use.target.family, toolExecution.confined())
   return dialog.result(use.id, monitorCall.answer(output), false)
 }

@@ -1,0 +1,92 @@
+const SPAWN_STAMP_RECEIPT = "MERCURY_SPAWNED_ENV"
+
+const SELF_STAMPED = [
+  "MERCURY_BOOT_ENV_APPLIED", "MERCURY_ENTRYPOINT", "MERCURY_NODE_LIBRARIES", "MERCURY_SPAWNED_ENV", "MERCURY_AGY_EXEMPT_GENERATION", "MERCURY_AGY_LAUNCH_ROOTS",
+  "MERCURY_CLOUD_RELAY_FD", "MERCURY_CLOUD_RELAY_SOCKET", "MERCURY_CLOUD_SEAT_CAPTAIN", "MERCURY_CLOUD_SEAT_NAME", "MERCURY_CLOUD_SEAT_TEAM"
+]
+
+const LAUNCHER_STAMPS = ["MERCURY_LAUNCH_ID", "MERCURY_WIN32_CONSOLE_PAGE", "MERCURY_WIN32_UTF8_PRESET", "MHOME", "MROOT", "MVER", "MBAD"]
+
+const COMPILE_CACHE_ENV = "NODE_COMPILE_CACHE"
+
+type Scrubbed = { env: Map<string, string>, scrubbed: string[] }
+
+function spawnSelfStamped(env: Map<string, string>): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  const raw = env.get(SPAWN_STAMP_RECEIPT)
+  if (raw == null) {
+    return out
+  }
+  const parsed = json.parse(raw) catch {
+    return out
+  }
+  if (parsed != null && parsed.kind == "map") {
+    for (const [spelling, value] of parsed) {
+      if (typeof value == "string") {
+        out.set(spelling, value)
+      }
+    }
+  }
+  return out
+}
+
+function stampSpawnReceipt(mut env: Map<string, string>, names: string[]) {
+  let receipt: Map<string, json.Value> = new Map()
+  for (const [spelling, value] of spawnSelfStamped(env)) {
+    receipt.set(spelling, value)
+  }
+  for (const name of names) {
+    const value = env.get(name)
+    if (value != null) {
+      receipt.set(name, value)
+    }
+  }
+  if (receipt.size > 0) {
+    env.set(SPAWN_STAMP_RECEIPT, json.stringify(receipt))
+  }
+}
+
+function compileCacheIsOwn(env: Map<string, string>): bool uses files, shell {
+  const value = env.get(COMPILE_CACHE_ENV)
+  const home = settings.home()
+  if (value == null || value == "" || home == null) {
+    return false
+  }
+  const system: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  return paths.normalize(system, value) == paths.normalize(system, paths.join(system, home, "compile-cache"))
+}
+
+function sessionEnvStamps(env: Map<string, string>): string[] uses files, shell {
+  let stamps: string[] = []
+  for (const name of SELF_STAMPED) {
+    if (env.has(name) && !stamps.includes(name)) {
+      stamps.push(name)
+    }
+  }
+  for (const spelling of spawnSelfStamped(env).keys()) {
+    if (env.has(spelling) && !stamps.includes(spelling)) {
+      stamps.push(spelling)
+    }
+  }
+  for (const name of LAUNCHER_STAMPS) {
+    if (env.has(name) && !stamps.includes(name)) {
+      stamps.push(name)
+    }
+  }
+  if (compileCacheIsOwn(env)) {
+    stamps.push(COMPILE_CACHE_ENV)
+  }
+  return stamps.sort()
+}
+
+function scrubSessionEnvStamps(env: Map<string, string>): Scrubbed uses files, shell {
+  const scrubbed = sessionEnvStamps(env)
+  if (scrubbed.length == 0) {
+    return { env, scrubbed }
+  }
+  let clone = nodeLibraries.withoutNodeLibraries(env)
+  for (const name of scrubbed) {
+    clone.delete(name)
+  }
+  return { env: clone, scrubbed }
+}

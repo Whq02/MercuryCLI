@@ -1,0 +1,41 @@
+const BASH_LOGIN_FILES = [".bash_profile", ".bash_login", ".profile"]
+
+function loginRunGetsOwnProcessGroup(login: bool): bool uses files {
+  return login && files.system() != "windows"
+}
+
+function loginRunUsesProcessTreeCleanup(login: bool): bool uses files {
+  return login && files.system() == "windows"
+}
+
+function snapshotPathNeedsShellProbe(): bool uses files {
+  return files.system() == "windows"
+}
+
+function argv0EnvAssignmentBody(argv0Name: string, quotedBinary: string, prepend: string): string | null uses files {
+  return files.system() == "windows" ? `  ARGV0=${argv0Name} ${quotedBinary} ${prepend}"$@"` : null
+}
+
+function loginGroupMarkLine(mark: string): string | null uses files {
+  return files.system() == "windows" ? `echo "${mark}=$$"` : null
+}
+
+function snapshotAliasPipelineFilter(): string uses files {
+  return files.system() == "windows" ? " | grep -v winpty" : ""
+}
+
+function isHostPosixBash(origin: string): bool uses files {
+  return origin != "engine" && files.system() != "windows"
+}
+
+function loginRunScriptFilePath(snapshotFilePath: string, origin: string): string | null uses files {
+  return files.system() == "windows" && origin != "engine" ? `${snapshotFilePath}.login-run` : null
+}
+
+function carriesBashLoginExports(session: bool, hasZsh: bool, origin: string): bool uses files {
+  return session && !hasZsh && !(origin == "engine" && files.system() == "windows")
+}
+
+function remembersFailedLoginRun(session: bool): bool uses files {
+  return session && files.system() == "windows"
+}

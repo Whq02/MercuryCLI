@@ -1,0 +1,111 @@
+const RUNS_NOTHING = "for __mercury_none in; do :; done"
+
+type ClosingPlace = { at: int, after: "&&" | "||" | ";" }
+
+type ClosingMarks = { reached: string, endedOnOne: string }
+
+type Built = { commandString: string, cwdFilePath: string, closingMarks: ClosingMarks | null, pipelineStatusPath: string | null }
+
+let snapshotFilePath: string | null = null
+let snapshotTried = false
+
+door function snapshotKept(): string | null {
+  return snapshotFilePath
+}
+
+door function snapshotSettled(): bool {
+  return snapshotTried
+}
+
+door function keepSnapshot(path: string | null) {
+  snapshotFilePath = path
+  snapshotTried = true
+}
+
+function snapshotFor(record: shellRecord.ShellRecord): string | null uses files, shell, clock, random {
+  if (!snapshotSettled()) {
+    keepSnapshot(shellSnapshot.createAndSaveSnapshot(record, false))
+  }
+  const kept = snapshotKept()
+  if (kept != null && !shellSnapshot.pathExists(kept)) {
+    keepSnapshot(null)
+    return null
+  }
+  return kept
+}
+
+function cwdFileName(id: string): string {
+  return `mercury-cwd-${id}`
+}
+
+function shellPrefix(): string uses shell {
+  return flagRegistry.flagEnv("MERCURY_SHELL_PREFIX") ?? ""
+}
+
+function q(word: string): string {
+  return shellQuote.quote([word])
+}
+
+function markFrameRead(cwdFileInShell: string): string {
+  return `{ : >| ${q(cwdFileInShell)}; } 2>/dev/null`
+}
+
+function marksTheClosing(reachedPath: string, after: string): string {
+  const mark = `{ ${RUNS_NOTHING} 2>/dev/null >| ${q(reachedPath)} || ${RUNS_NOTHING}; }`
+  return after == "||" ? `! ${mark} || ` : `${mark} && `
+}
+
+function underscored(id: string): string {
+  let out = ""
+  for (const c of id) {
+    out += (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_" ? c : "_"
+  }
+  return out
+}
+
+function marksAnEndOnOne(endedOnOnePath: string, id: string): string {
+  const other = `__mercury_${underscored(id)}`
+  const leaves = `${other}=$?; builtin exit "$${other}"; exit "$${other}"; ! ${RUNS_NOTHING}`
+  return `{ for ${other} in \${?#1}; do ${leaves}; done 2>/dev/null && ! { ${RUNS_NOTHING} 2>/dev/null >| ${q(endedOnOnePath)} || ${RUNS_NOTHING}; }; }`
+}
+
+function buildExecCommand(record: shellRecord.ShellRecord, command: string, id: string, closingAsked: ClosingPlace | null, folder: string): Built uses files, shell, clock, random {
+  const usableSnapshot = snapshotFor(record)
+  const cwdFileInShell = `${folder}/${cwdFileName(id)}`
+  let closing = closingAsked
+  if (record.origin == "engine") {
+    closing = null
+  }
+  let closingMarks: ClosingMarks | null = null
+  if (closing != null) {
+    closingMarks = { reached: `${cwdFileInShell}-closing`, endedOnOne: `${cwdFileInShell}-closing-1` }
+  }
+  const preparedCommand = shellQuoting.rewriteWindowsNullRedirect(closing == null || closingMarks == null ? command : `${command.slice(0, closing.at)}${marksTheClosing(closingMarks.reached, closing.after)}${command.slice(closing.at)}`)
+  let pipelineStatusPath: string | null = null
+  if (command.includes("|")) {
+    pipelineStatusPath = `${cwdFileInShell}-pipeline`
+  }
+  let parts: string[] = []
+  if (usableSnapshot != null) {
+    parts.push(`source ${q(usableSnapshot)} 2>/dev/null || true`)
+  }
+  const sessionEnvScript = sessionEnvironment.getSessionEnvironmentScript(record.origin != "engine")
+  if (sessionEnvScript != null && sessionEnvScript != "") {
+    parts.push(sessionEnvScript)
+  }
+  const globPreambleLine = globPreamble.getGlobPreambleCommand(record.origin)
+  if (globPreambleLine != null) {
+    parts.push(globPreambleLine)
+  }
+  const commandToEval = pipelineStatusPath != null
+    ? `${preparedCommand}\n__mercury_status=$? __mercury_pipeline=("${shellRecord.PIPELINE_STATUS_ARRAY}")\n{ printf '%s\\n' "\${__mercury_pipeline[@]}" >| ${q(pipelineStatusPath)}; } 2>/dev/null\n(exit "$__mercury_status")`
+    : preparedCommand
+  const addStdin = shellQuoting.shouldAddStdinRedirect(commandToEval)
+  const quotedCommand = addStdin && commandToEval.includes("|") ? bashPipeCommand.rearrangePipeCommand(commandToEval) : shellQuoting.quoteShellCommand(commandToEval, addStdin)
+  parts.push(`eval ${quotedCommand}`)
+  parts.push(`{ { pwd -P >| ${q(cwdFileInShell)}; } 2>/dev/null || true; }`)
+  const frame = closingMarks == null ? parts.join(" && ") : `${parts.join(" && ")} || ${marksAnEndOnOne(closingMarks.endedOnOne, id)}`
+  const prefix = shellPrefix()
+  const wrapped = prefix != "" ? shellPrefix.formatShellPrefixCommand(prefix, shellPrefix.shellStartLine(record.path, frame)) : frame
+  return { commandString: `${markFrameRead(cwdFileInShell)}; ${wrapped}`, cwdFilePath: cwdFileInShell, closingMarks, pipelineStatusPath }
+}

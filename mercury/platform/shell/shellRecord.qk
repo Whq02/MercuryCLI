@@ -1,0 +1,398 @@
+type ShellOrigin = "shipped" | "system" | "engine"
+
+type ShellRecord = { path: string, dialect: string, version: string, origin: ShellOrigin }
+
+type LoginFilesAbsence = { why: string, change: string }
+
+type ShellRow = { status: "ok" | "warn", evidence: string, fix: string }
+
+type ShellWord = { model: string | null, user: string | null }
+
+failure NoShell { message: string }
+
+const SHELL_FALLBACK_DIRECTORIES = ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"]
+const START_PROBE_TIMEOUT_MS = 5000
+
+const NO_SHELL_MESSAGE = "No shell found. Mercury runs commands in the bash it ships, then in the system bash, then in its bundled engine, and none of the three starts here; reinstall Mercury or install bash, then restart Mercury."
+
+const VERSION_ASKED = "printf %s \"$BASH_VERSION\""
+
+const OLD_BASH_SENTENCE = "on this bash a here-document inside $( ) breaks when its text holds an unpaired quote, backquote or parenthesis or a line ending in a backslash, so give such text to the command on standard input instead (git commit -F - <<'EOF')"
+
+const WINDOWS_SHELL_SENTENCE = "use Unix shell syntax, not Windows (for example /dev/null rather than NUL, and forward slashes in paths)"
+
+const LAST_ROAD_FIX = "Reinstall Mercury to restore the bash it ships, or install bash so that it is on PATH, then restart Mercury."
+
+const NO_SHELL_FOR_THE_MODEL = "Bash cannot run in this session: no shell starts on this machine, and no shell tool is offered."
+
+const BASH_GLOB_PREAMBLE = "shopt -u extglob 2>/dev/null || true"
+
+const PIPELINE_STATUS_ARRAY = "${PIPESTATUS[@]}"
+
+const SNAPSHOT_KEEPS_ALIASES = "echo \"shopt -s expand_aliases\" >> \"$SNAPSHOT_FILE\""
+
+const SNAPSHOT_READS_FUNCTIONS = "echo \"{ shopt -s extglob\" >> \"$SNAPSHOT_FILE\""
+
+const SNAPSHOT_READS_BACK = "( shopt -s extglob; eval \"$(printf 'eval %q' \"$(declare -f -- \"$__mercury_fn\")\")\" ) >/dev/null 2>&1 || continue"
+
+const SNAPSHOT_READS_BACK_ALIASES = "compgen -a | while IFS= read -r __mercury_alias; do\n  __mercury_shown=$(alias -- \"$__mercury_alias\" 2>/dev/null) || continue\n  __mercury_value=${__mercury_shown#*=\\'}\n  __mercury_line=$(printf 'alias -- %s=%q' \"$__mercury_alias\" \"${__mercury_value%\\'}\")\n  ( unalias -a; eval \"$__mercury_line\"; [ \"$(alias -- \"$__mercury_alias\")\" = \"$__mercury_shown\" ] ) >/dev/null 2>&1 || continue\n  printf '%s\\n' \"$__mercury_line\"\ndone"
+
+const SNAPSHOT_OPTIONS = [
+  "shopt -p | head -n 1000 >> \"$SNAPSHOT_FILE\"",
+  "set -o | awk '$2 == \"on\" { print \"set -o \" $1 }' | head -n 1000 >> \"$SNAPSHOT_FILE\"",
+  SNAPSHOT_KEEPS_ALIASES
+]
+
+let settled: ShellRecord | null = null
+let noneStarts = false
+let passedOver: string[] = []
+let whyNoAnswer: Map<string, string> = new Map()
+let loginFilesAbsence: LoginFilesAbsence | null = null
+let loginExportsAbsence: LoginFilesAbsence | null = null
+let toldOfLoginFiles: string[] = []
+let shellWordTold = false
+
+door function settledSystemShell(): ShellRecord | null {
+  return settled
+}
+
+door function settle(record: ShellRecord | null) {
+  settled = record
+  noneStarts = record == null
+}
+
+door function noSystemShellStarts(): bool {
+  return noneStarts
+}
+
+door function passOver(line: string) {
+  passedOver.push(line)
+}
+
+door function passed(): string[] {
+  return passedOver
+}
+
+door function noAnswer(path: string, why: string) {
+  whyNoAnswer.set(path, why)
+}
+
+door function noteLoginFiles(absence: LoginFilesAbsence | null) {
+  loginFilesAbsence = absence
+}
+
+door function noteLoginExports(absence: LoginFilesAbsence | null) {
+  loginExportsAbsence = absence
+}
+
+door function loginFilesNotCarried(): LoginFilesAbsence | null {
+  return loginFilesAbsence
+}
+
+door function exportsNotCarried(): LoginFilesAbsence | null {
+  return loginExportsAbsence
+}
+
+door function toldOnce(reader: string): bool {
+  if (toldOfLoginFiles.includes(reader)) {
+    return false
+  }
+  toldOfLoginFiles.push(reader)
+  return true
+}
+
+door function wordOnce(): bool {
+  if (shellWordTold) {
+    return false
+  }
+  shellWordTold = true
+  return true
+}
+
+function quoted(word: string): string {
+  return `'${word.split("'").join("'\\''")}'`
+}
+
+function questionEnvironment(): Map<string, string> uses files, shell {
+  let env = subprocessEnv.subprocessEnv(false)
+  for (const key of env.keys()) {
+    const folded = hostSpawn.envVarKey(key, files.system())
+    if (folded == "BASH_ENV" || folded == "ENV" || key.startsWith("BASH_FUNC_")) {
+      env.delete(key)
+    }
+  }
+  return env
+}
+
+function startedBashVersion(path: string): string | null uses files, shell {
+  const asked = shell.run({ command: `exec ${quoted(path)} --norc --noprofile -c ${quoted(VERSION_ASKED)} </dev/null 2>/dev/null`, timeout: START_PROBE_TIMEOUT_MS, env: questionEnvironment() }) catch {
+    TimedOut => {
+      noAnswer(path, `it gave no answer within ${START_PROBE_TIMEOUT_MS / 1000} s`)
+      return null
+    }
+    NotStarted => {
+      noAnswer(path, "it could not be started")
+      return null
+    }
+  }
+  const version = asked.stdout.trim()
+  if (asked.code == 0 && versionShaped(version)) {
+    return version
+  }
+  noAnswer(path, asked.code == 0 ? "it printed no bash version" : asked.code > 128 ? "it was ended by a signal" : `it ended with exit ${asked.code}`)
+  return null
+}
+
+function versionShaped(version: string): bool {
+  let i = 0
+  while (i < version.length && version[i] >= "0" && version[i] <= "9") {
+    i += 1
+  }
+  if (i == 0 || i >= version.length || version[i] != ".") {
+    return false
+  }
+  return i + 1 < version.length && version[i + 1] >= "0" && version[i + 1] <= "9"
+}
+
+function baseName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1)
+}
+
+function zshNamedBeforeBash(shells: (string | null)[]): string | null uses files {
+  for (const shell of shells) {
+    const name = baseName(shell ?? "")
+    if (name == "bash") {
+      return null
+    }
+    if (shell != null && name == "zsh" && exists(shell)) {
+      return shell
+    }
+  }
+  return null
+}
+
+function exists(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function systemBashCandidates(): string[] uses files, shell {
+  const shellVar = shell.env("SHELL") ?? ""
+  const located = which.whichSync("bash")
+  let candidates: string[] = []
+  for (const candidate of [baseName(shellVar) == "bash" ? shellVar : "", located ?? "", ...SHELL_FALLBACK_DIRECTORIES.map(directory => `${directory}/bash`)]) {
+    if (candidate != "" && !candidates.includes(candidate)) {
+      candidates.push(candidate)
+    }
+  }
+  return candidates
+}
+
+function posixSystemRecord(): ShellRecord uses files, shell, clock fails NoShell {
+  const pack = bashPack.resolveBashPackDir()
+  if (pack.state == "ok") {
+    const version = startedBashVersion(pack.binaryPath)
+    if (version != null) {
+      return { path: pack.binaryPath, dialect: "bash", version, origin: "shipped" }
+    }
+    passOver(`the bash Mercury ships, ${pack.binaryPath}, does not start`)
+  } else {
+    passOver(`this install carries no bash of its own: ${pack.note}`)
+  }
+  const found = systemBashCandidates().filter(candidate => exists(candidate))
+  for (const candidate of found) {
+    const version = startedBashVersion(candidate)
+    if (version != null) {
+      return { path: candidate, dialect: "bash", version, origin: "system" }
+    }
+    passOver(`${candidate} does not start`)
+  }
+  if (found.length == 0) {
+    passOver(`no bash is on PATH or in ${SHELL_FALLBACK_DIRECTORIES.join(", ")}`)
+  }
+  passOver(`the bundled engine is unavailable: ${bashPack.ENGINE_ABSENT}`)
+  fail NoShell { message: NO_SHELL_MESSAGE }
+}
+
+function systemShellRecord(): ShellRecord uses files, shell, clock fails NoShell {
+  const had = settledSystemShell()
+  if (had != null) {
+    return had
+  }
+  if (noSystemShellStarts()) {
+    fail NoShell { message: NO_SHELL_MESSAGE }
+  }
+  const record = posixSystemRecord() catch (e: NoShell) {
+    settle(null)
+    fail e
+  }
+  settle(record)
+  return record
+}
+
+function shellRecord(): ShellRecord uses files, shell, clock fails NoShell {
+  return systemShellRecord()
+}
+
+function shellRecordNow(): ShellRecord | null {
+  return settledSystemShell()
+}
+
+function shellRecordIfAny(): ShellRecord | null uses files, shell, clock {
+  const record = shellRecord() catch (e: NoShell) {
+    return null
+  }
+  return record
+}
+
+function completionDialect(): string | null uses files, shell, clock {
+  return shellRecordIfAny() == null ? null : "bash"
+}
+
+function profileShellWords(record: ShellRecord | null): string {
+  return record?.dialect ?? "bash"
+}
+
+function shellRecordWords(record: ShellRecord): string {
+  if (record.origin == "engine") {
+    return `brush ${record.version} (bash-compatible)`
+  }
+  let end = 0
+  while (end < record.version.length && ((record.version[end] >= "0" && record.version[end] <= "9") || (record.version[end] == "." && end + 1 < record.version.length && record.version[end + 1] >= "0" && record.version[end + 1] <= "9"))) {
+    end += 1
+  }
+  if (end == 0) {
+    return "bash"
+  }
+  const number = record.version.slice(0, end)
+  const major = parseInt(number.split(".")[0], 10) ?? 0
+  return major < 4 ? `bash ${number} — ${OLD_BASH_SENTENCE}` : `bash ${number}`
+}
+
+function shellLineWords(): string uses files, shell, clock {
+  const record = shellRecordIfAny()
+  const words = record == null ? "none found" : shellRecordWords(record)
+  return files.system() == "windows" ? `${words} — ${WINDOWS_SHELL_SENTENCE}` : words
+}
+
+function shippedBashNote(): string uses files, shell {
+  const pack = bashPack.resolveBashPackDir()
+  return pack.state == "ok" ? `${pack.binaryPath} is present and did not answer` : pack.note
+}
+
+function describeShellRecord(record: ShellRecord): string uses files, shell {
+  if (record.origin == "shipped") {
+    return `bash ${record.version} at ${record.path} — the bash Mercury ships; the Bash tool runs under it`
+  }
+  if (record.origin == "system") {
+    return `bash ${record.version} at ${record.path} — the system's bash; the Bash tool runs under it because the shipped bash is absent or does not start (${shippedBashNote()})`
+  }
+  return `brush ${record.version} at ${record.path} — Mercury's bundled bash-compatible engine; the Bash tool runs under it`
+}
+
+function shellRoadWordsNow(): string uses files, shell {
+  const record = shellRecordNow()
+  return record == null ? "bash — the bash Mercury ships, else the system's bash, else the bundled engine; which one is settled when the first command needs a shell" : describeShellRecord(record)
+}
+
+type AbsenceRow = { of: string, why: string, change: string }
+
+function loginFilesAbsences(defined: LoginFilesAbsence | null): AbsenceRow[] {
+  let rows: AbsenceRow[] = []
+  if (defined != null) {
+    rows.push({ of: "bash login files define", why: defined.why, change: defined.change })
+  }
+  const exported = exportsNotCarried()
+  if (exported != null) {
+    rows.push({ of: "zsh login files export", why: exported.why, change: exported.change })
+  }
+  return rows
+}
+
+function loginFilesLineOnce(reader: string): string | null {
+  const absent = loginFilesAbsences(loginFilesNotCarried())
+  if (absent.length == 0 || !toldOnce(reader)) {
+    return null
+  }
+  return absent.map(row => `Nothing your ${row.of} is carried in this session: ${row.why}. ${row.change}`).join("\n")
+}
+
+function passedNow(): string {
+  const lines = passed()
+  return lines.length > 0 ? ` — passed over: ${lines.join("; ")}` : ""
+}
+
+function shellWordForTheUser(served: bool): string | null {
+  if (!served) {
+    return `No shell starts on this machine, so this session has no shell tool${passedNow()}. ${LAST_ROAD_FIX}`
+  }
+  return null
+}
+
+function shellWordOwed(): ShellWord uses files, shell, clock {
+  const served = shellRecordIfAny() != null
+  const word = shellWordForTheUser(served)
+  let user: string | null = null
+  if (word != null && wordOnce()) {
+    user = word
+  }
+  let model: string | null = null
+  if (!served) {
+    model = NO_SHELL_FOR_THE_MODEL
+  }
+  return { model, user }
+}
+
+function shellRowOf(record: ShellRecord | null, absent: LoginFilesAbsence | null): ShellRow uses files, shell {
+  const pack = bashPack.resolveBashPackDir()
+  const skipped = pack.state == "ok" ? "" : pack.note
+  const fix = skipped == "" ? "" : `The bash pack is skipped in this install: ${skipped}`
+  if (record == null) {
+    return { status: "warn", evidence: `${NO_SHELL_MESSAGE}${passedNow()}`, fix: skipped == "" ? LAST_ROAD_FIX : fix }
+  }
+  if (record.origin == "engine") {
+    return { status: "warn", evidence: `${describeShellRecord(record)}, because no bash starts on this machine${passedNow()}`, fix: skipped == "" ? LAST_ROAD_FIX : fix }
+  }
+  const absences = loginFilesAbsences(absent)
+  if (absences.length > 0) {
+    const change = absences.map(row => row.change).join(" ")
+    return {
+      status: "warn",
+      evidence: `${describeShellRecord(record)} — ${absences.map(row => `nothing the ${row.of} is carried: ${row.why}`).join("; ")}`,
+      fix: record.origin == "shipped" || skipped == "" ? change : `${change} ${fix}`
+    }
+  }
+  if (record.origin == "shipped") {
+    return { status: "ok", evidence: describeShellRecord(record), fix: "" }
+  }
+  return { status: "warn", evidence: describeShellRecord(record), fix }
+}
+
+function shellRow(): ShellRow uses files, shell, clock, random {
+  const record = shellRecordIfAny()
+  if (record != null) {
+    shellExec.settleLoginFiles()
+  }
+  return shellRowOf(record, record == null ? null : loginFilesNotCarried())
+}
+
+function shellRowNow(): ShellRow uses files, shell {
+  const record = shellRecordNow()
+  if (record != null || noSystemShellStarts()) {
+    return shellRowOf(record, loginFilesNotCarried())
+  }
+  const pack = bashPack.resolveBashPackDir()
+  return { status: pack.state == "ok" ? "ok" : "warn", evidence: shellRoadWordsNow(), fix: pack.state == "ok" ? "" : `The bash pack is skipped in this install: ${pack.note}` }
+}
+
+function snapshotProfileOf(origin: ShellOrigin): { kind: string, file: string } {
+  return origin == "engine" ? { kind: "sh", file: ".profile" } : { kind: "bash", file: ".bashrc" }
+}
+
+function argv0FunctionBody(argv0Name: string, quotedBinary: string, prepend: string): string {
+  return `  if [ "\${BASHPID:-$$}" != "$$" ]; then\n    exec -a ${argv0Name} ${quotedBinary} ${prepend}"$@"\n  else\n    ( exec -a ${argv0Name} ${quotedBinary} ${prepend}"$@" )\n  fi`
+}

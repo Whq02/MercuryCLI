@@ -1,0 +1,18 @@
+const BASH_PACK_PATH = "vendor/bash"
+const BASH_PACK_NAME = "bash"
+const BASH_PACK_MANIFEST_FILE = ".vendor-manifest.json"
+const ENGINE_ABSENT = "this build carries no bundled engine"
+
+type BashPackResolution = { state: "ok" | "unavailable", dir: string, binaryPath: string, note: string }
+
+function bashPackPlatform(): string | null uses files {
+  return programs.packPlatformFor(files.target())
+}
+
+function resolveBashPackDir(): BashPackResolution uses files {
+  const platform = bashPackPlatform()
+  if (platform == null) {
+    return { state: "unavailable", dir: "", binaryPath: "", note: `no bash pack exists for ${files.target()}` }
+  }
+  return { state: "unavailable", dir: "", binaryPath: "", note: `no bash pack for ${platform}: this build carries none` }
+}

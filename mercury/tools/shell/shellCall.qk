@@ -1,7 +1,6 @@
 const QUIET_WINDOW_MS = 2000
-const FRAME_UNREAD = "the shell has not read this command\n"
 
-type Plan = { id: string, output: string, mark: string, folder: string, effective: int, clamp: string, auto: bool, lifetime: string, stopOffered: bool, launched: int, seat: string, windows: bool }
+type Plan = { id: string, output: string, folder: string, effective: int, clamp: string, auto: bool, lifetime: string, stopOffered: bool, launched: int, seat: string, windows: bool, prepared: shellExec.Prepared | null }
 
 type Seen = { stdout: string, isTail: bool }
 
@@ -14,33 +13,8 @@ function firstCommandWord(command: string, windows: bool): string {
   return words.length == 0 ? "" : words[0]
 }
 
-function runFolder(seat: string, mut notes: string[]): string uses files, shell {
-  if (seat != "") {
-    return filesCwd.getCwd(seat)
-  }
-  const original = filesCwd.getOriginalCwd()
-  const kept = shellTaskState.stood()
-  if (kept == "") {
-    return original
-  }
-  try {
-    files.stat(kept)
-  } catch (e: NotFound) {
-    shellTaskState.stand("")
-    notes.push(prompts.shellDirectoryIsNow(original, kept))
-    return original
-  } catch (e: Denied) {
-    return kept
-  }
-  return kept
-}
-
-function framed(command: string, p: Plan): string {
-  if (p.windows) {
-    return `cd /d "${p.folder}" && ${command}`
-  }
-  const mark = quote(p.mark)
-  return `{ : >| ${mark}; } 2>/dev/null; exec </dev/null >${quote(p.output)} 2>&1; cd -- ${quote(p.folder)} && eval ${quote(command)} && { { pwd -P >| ${mark}; } 2>/dev/null || true; }`
+function windowsFrame(command: string, folder: string): string {
+  return `cd /d "${folder}" && ${command}`
 }
 
 function dropped(path: string) uses files {
@@ -56,23 +30,31 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
   const asked = input.timeout
   const wanted = asked.given && asked.whole != 0 ? asked.whole : timeouts.getDefaultBashTimeoutMs()
   const clamp = asked.given && asked.whole > cap ? prompts.timeoutClamped(textFormat.formatTimeLimit(asked.whole), textFormat.formatTimeLimit(cap)) : ""
-  let notes: string[] = []
-  const folder = runFolder(seat, notes)
   const id = taskBase.generateTaskId("b")
   const output = diskOutput.getTaskOutputPath(id)
-  const p: Plan = {
-    id, output, mark: `${output.slice(0, output.length - diskOutput.SUFFIX.length)}.cwd`, folder, effective: wanted < cap ? wanted : cap, clamp,
-    auto: firstCommandWord(input.command, windows) != "sleep", lifetime: seat != "" ? "crewmate" : shellTaskState.lives(), stopOffered, launched: clock.now(), seat, windows
-  }
+  let prepared: shellExec.Prepared | null = null
+  let folder = filesCwd.getCwd(seat)
+  let line = windowsFrame(input.command, folder)
+  let env: Map<string, string> | null = null
+  let markFile = ""
   if (!windows) {
-    try {
-      files.write(p.mark, FRAME_UNREAD)
-    } catch (e: NotFound | Denied) {
+    const ready = shellExec.prepare(input.command, id, { cwd: null, preventCwdChanges: false, inheritSessionEnv: false, closing: null, output, onStdout: false, seat })
+    if (ready.refused != "") {
+      return dialog.result(toolUseId, failure(1, ready.refused, false), true)
     }
+    prepared = ready
+    folder = ready.folder
+    line = ready.line
+    env = ready.env
+    markFile = ready.built.cwdFilePath
+  }
+  const p: Plan = {
+    id, output, folder, effective: wanted < cap ? wanted : cap, clamp,
+    auto: firstCommandWord(input.command, windows) != "sleep", lifetime: seat != "" ? "crewmate" : shellTaskState.lives(), stopOffered, launched: clock.now(), seat, windows, prepared
   }
   shellTaskState.enrol({
     id, command: input.command, description: input.description == "" ? input.command : input.description, seat, toolUseId,
-    frame: framed(input.command, p), confined, pump: windows, outputFile: output, markFile: windows ? "" : p.mark,
+    frame: line, env, confined, pump: windows, outputFile: output, markFile,
     status: "starting", backgrounded: false, notified: false, startTime: p.launched, endTime: 0, code: 0,
     timeout: p.effective, capAt: 0, stop: "", killedBy: ""
   })
@@ -87,7 +69,7 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
       return dialog.result(toolUseId, resultBlock.mapResultToBlock(moved(p, "", false, false, 0)), false)
     }
   }
-  return awaited(toolUseId, input.command, p, notes)
+  return awaited(toolUseId, input.command, p)
 }
 
 function moved(p: Plan, stdout: string, isTail: bool, byUser: bool, afterMs: int): BashTool.Out {
@@ -104,14 +86,14 @@ function moved(p: Plan, stdout: string, isTail: bool, byUser: bool, afterMs: int
   return out
 }
 
-function awaited(toolUseId: string, command: string, p: Plan, notes: string[]): dialog.Part uses files, shell, clock {
+function awaited(toolUseId: string, command: string, p: Plan): dialog.Part uses files, shell, clock {
   if (p.seat == "") {
     chat.backgroundAsked()
   }
   while (true) {
     const state = shellTaskState.glance(p.id)
     if (state == null || taskBase.isTerminalTaskStatus(state.status)) {
-      return finished(toolUseId, command, p, notes)
+      return finished(toolUseId, command, p)
     }
     const now = clock.now()
     const elapsed = now - p.launched
@@ -160,10 +142,13 @@ function failure(code: int, text: string, windowed: bool): string {
   return prompts.toolUseError(cutOutput.cut(combined, o).text)
 }
 
-function finished(toolUseId: string, command: string, p: Plan, notes: string[]): dialog.Part uses files, shell {
+function finished(toolUseId: string, command: string, p: Plan): dialog.Part uses files, shell {
   const task = shellTaskState.forget(p.id)
+  const prepared = p.prepared
   if (task == null || task.killedBy == "unstarted") {
-    dropped(p.mark)
+    if (prepared != null) {
+      shellExec.afterTheCommand(prepared, 1, true, false)
+    }
     return dialog.result(toolUseId, failure(1, prompts.NOT_STARTED, false), true)
   }
   let code = task.code
@@ -172,22 +157,12 @@ function finished(toolUseId: string, command: string, p: Plan, notes: string[]):
   if (policy != "") {
     own.push(policy)
   }
-  for (const note of notes) {
-    own.push(note)
-  }
-  if (!p.windows) {
-    let left = ""
-    try {
-      left = files.read(p.mark)
-    } catch (e: NotFound | Denied) {
+  if (prepared != null) {
+    const after = shellExec.afterTheCommand(prepared, code, task.killedBy != "", false)
+    code = after.code
+    for (const line of after.lines) {
+      own.push(line)
     }
-    if (left == FRAME_UNREAD) {
-      own.push(prompts.SHELL_ENDED_UNREAD)
-      code = code == 0 ? 126 : code
-    } else if (p.seat == "" && left.trim() != "" && left.trim() != p.folder) {
-      shellTaskState.stand(left.trim())
-    }
-    dropped(p.mark)
   }
   const cap = outputLimits.getMaxOutputLength()
   const size = shellProcess.sized(p.output)
