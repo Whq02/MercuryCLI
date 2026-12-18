@@ -1,0 +1,134 @@
+type LimitWarningView = { provider: string, text: string, key?: string, claim?: string, observedAtMs?: int }
+
+type LimitWarningFacts = { view: LimitWarningView, windowKey: string, windowName: string, pct: int, tier?: int, resetsAtSeconds?: int }
+
+function usageWarningNoticeText(text: string, pct: int): string {
+  if (pct == 0) {
+    return `Usage limit near \u{2014} ${text}. The provider stops this session when the window is used up. Finish the step in hand, commit what is done, and write down where the work stands before the stop; start nothing that cannot be saved in time.`
+  }
+  const fact = `Usage limit near \u{2014} ${text}. The provider stops this session only when the window is used up.`
+  const share: float = pct
+  return usageTiers.usageWarningTier(share) == usageTiers.SECOND_WARNING_PCT ? `${fact} Keep the work resumable: finish the step in hand; commit what is done and write down where it stands.` : fact
+}
+
+function warningFacts(provider: string, label: string, pct: int, windowKey: string, windowName: string, resetsAtSeconds: int | null, now: int): LimitWarningFacts | null uses files, shell {
+  const share: float = pct
+  const tier = usageTiers.usageWarningTier(share)
+  if (tier == null) {
+    return null
+  }
+  const reset = resetsAtSeconds == null ? null : textFormat.formatResetTime(resetsAtSeconds, now)
+  return {
+    view: { provider, text: `${label}: ${pct}% of the ${windowName} used${reset != null ? ` \u{b7} resets ${reset}` : ""}`, key: `${provider}|${windowKey}|${resetsAtSeconds == null ? "" : `${resetsAtSeconds}`}|${tier}` },
+    windowKey,
+    windowName,
+    pct,
+    tier,
+    resetsAtSeconds
+  }
+}
+
+function anthropicWarning(limits: anthropicLimits.AnthropicLimits, now: int): LimitWarningFacts | null uses files, shell {
+  if (limits.isUsingOverage) {
+    return limits.overageStatus == "allowed_warning" ? { view: { provider: "anthropic", text: "Anthropic says this account is close to its extra usage spending limit" }, windowKey: "overage", windowName: "extra usage spending limit", pct: 0 } : null
+  }
+  const utilization = limits.utilization
+  const kind = limits.rateLimitType
+  const resets = limits.resetsAt
+  if (limits.status == "rejected" || utilization == null || kind == null || (resets != null && resets * 1000 <= now)) {
+    return null
+  }
+  return warningFacts("anthropic", routeLaw.providerDisplayName("anthropic"), Math.floor(utilization * 100.0), kind, providerUsage.rateLimitWindowName(kind), resets, now)
+}
+
+function withCarry(facts: LimitWarningFacts | null, carry: string | null): LimitWarningFacts | null {
+  if (facts == null || facts.pct < 100 || carry == null) {
+    return facts
+  }
+  return { ...facts, view: { ...facts.view, text: `${facts.view.text} \u{b7} ${carry}` } }
+}
+
+function flooredPct(window: providerUsage.UsageWindowView): int {
+  return Math.floor(Math.min(100.0, Math.max(0.0, window.usedPct ?? 0.0)))
+}
+
+function providerLimitWarningFacts(model: string, now: int): LimitWarningFacts | null uses files, shell, secrets {
+  const view = providerUsage.activeSourceUsage(model)
+  const limited = view.limited
+  if (limited != null && limited.resetsAtMs > now) {
+    return null
+  }
+  const live = (window: providerUsage.UsageWindowView): bool => window.resetsAtMs == null || (window.resetsAtMs ?? 0) > now
+  const binding = providerUsage.bindingWindowOf({ ...view, windows: view.windows.filter(live), pools: view.pools.filter(live) }, model == "" ? engineModel.getEngineModel() : model)
+  const label = view.label
+  const word = label.endsWith(" usage") && label != "API usage" ? label.slice(0, label.length - 6) : routeLaw.providerDisplayName(view.provider)
+  const carry = providerUsage.usageCarryWords(view.carry, now)
+  let fromMeter: LimitWarningFacts | null = null
+  if (binding != null) {
+    const claim = binding.claim
+    const resets = binding.window.resetsAtMs
+    fromMeter = withCarry(warningFacts(view.provider, word, flooredPct(binding.window), claim ?? binding.window.key, claim != null ? providerUsage.rateLimitWindowName(claim) : binding.windowName, resets == null ? null : resets / 1000, now), carry)
+  }
+  if (view.provider != "anthropic") {
+    return fromMeter
+  }
+  if (view.shape != "subscription-windows") {
+    return null
+  }
+  const limits = anthropicLimits.getCurrentLimits()
+  const resets = limits.resetsAt
+  if (!limits.isUsingOverage && limits.status == "rejected" && (resets == null || resets * 1000 > now)) {
+    return null
+  }
+  const fromHeaders = withCarry(anthropicWarning(limits, now), carry)
+  const meterWins = !limits.isUsingOverage && fromMeter != null && (fromHeaders == null || fromHeaders.pct <= fromMeter.pct)
+  const warning = meterWins ? fromMeter : fromHeaders
+  if (warning == null) {
+    return null
+  }
+  const observedAtMs = meterWins && binding != null ? binding.window.observedAtMs : null
+  return { ...warning, view: { ...warning.view, claim: warning.windowKey, observedAtMs } }
+}
+
+function providerLimitWarning(model: string, now: int): LimitWarningView | null uses files, shell, secrets {
+  return providerLimitWarningFacts(model, now)?.view
+}
+
+function usageWarningEmissionKey(warning: LimitWarningView): string | null {
+  const key = warning.key
+  if (key != null) {
+    return key
+  }
+  const at = warning.text.indexOf(": ")
+  const percent = at < 0 ? -1 : warning.text.indexOf("% of ", at)
+  if (at < 0 || percent < 0) {
+    return `${warning.provider}|${warning.text}`
+  }
+  const digits = warning.text.slice(at + 2, percent)
+  const pct = digits != "" && digits.split("").every(c => c >= "0" && c <= "9") ? parseInt(digits) : null
+  if (pct == null) {
+    return `${warning.provider}|${warning.text}`
+  }
+  let rest = warning.text.slice(percent + 5)
+  if (rest.startsWith("the ")) {
+    rest = rest.slice(4)
+  }
+  const share: float = pct
+  const tier = usageTiers.usageWarningTier(share)
+  return tier == null ? null : `${warning.provider}|${rest}|${tier}`
+}
+
+function takeUsageWarning(mut seen: string[], warning: LimitWarningView | null): bool {
+  if (warning == null) {
+    return false
+  }
+  const key = usageWarningEmissionKey(warning)
+  if (key == null || seen.includes(key)) {
+    return false
+  }
+  seen.push(key)
+  if (key.endsWith(`|${usageTiers.SECOND_WARNING_PCT}`)) {
+    seen.push(`${key.slice(0, key.lastIndexOf("|"))}|${usageTiers.FIRST_WARNING_PCT}`)
+  }
+  return true
+}
