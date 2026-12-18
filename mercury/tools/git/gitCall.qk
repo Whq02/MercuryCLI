@@ -407,8 +407,33 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
       return planId == "" ? failedOp("verify needs planId") : quiet(gitPlan.verifyPlan(owner, root, planId))
     }
     case "resolve": {
-      if (args.get("resolutions") != null) {
-        return waiting(op, "platform/git-graph/conflictRegions")
+      const resolutions = args.get("resolutions") ?? null
+      if (resolutions != null && resolutions.kind == "list") {
+        let choices: conflictRegions.RegionChoice[] = []
+        for (const item of resolutions.list) {
+          let choice: conflictRegions.RegionChoice = { region: wirecore.text(item, "region") }
+          const take = wirecore.at(item, "take")
+          if (take != null && take.kind == "string") {
+            choice.take = take.string
+          }
+          const content = wirecore.at(item, "content")
+          if (content != null && content.kind == "string") {
+            choice.content = content.string
+          }
+          choices.push(choice)
+        }
+        const prepared = conflictRegions.prepareResolution(owner, root, choices, json.stringify(resolutions))
+        const plan = prepared.plan
+        if (plan == null) {
+          return failedOp(`resolve refused: ${prepared.reason}`)
+        }
+        for (const file of plan.files) {
+          if (ruleBook.judge("write", paths.join(filesPath.style(), root, file.path)) != "") {
+            return failedOp(`${file.path} is denied by a rule`)
+          }
+        }
+        const out = conflictRegions.applyResolution(plan, owner != "main" && crew.halted(owner))
+        return out.ok ? { result: out.detail, outcome: "succeeded" } : failedOp(`resolve refused: ${out.reason}`)
       }
       const path = text(args, "path")
       const take = text(args, "take")

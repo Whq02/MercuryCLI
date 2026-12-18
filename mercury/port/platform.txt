@@ -186,7 +186,7 @@ src/platform/files/scratchpad.ts -> mercury/platform/files/scratchpad.qk (sweepS
 src/platform/git-graph/contracts.ts -> mercury/platform/git-graph/gitGraphContracts.qk
 src/platform/git-graph/repoFolder.ts -> mercury/platform/git-graph/repoFolder.qk
 src/platform/git-graph/observe.ts -> mercury/platform/git-graph/observe.qk (each reading gives a record of the value or today's unavailable note; conflict stages read one object a call)
-src/platform/git-graph/conflictRegionStore.ts -> mercury/platform/git-graph/conflictRegionStore.qk (the resolution plans join when conflictRegions.ts lands)
+src/platform/git-graph/conflictRegionStore.ts -> mercury/platform/git-graph/conflictRegionStore.qk
 src/platform/settings/projectConsent.ts -> mercury/platform/settings/projectConsent.qk (a record a settings read seals or approves is written when the command ends or the next notice, approval or trust runs)
 src/platform/substrate/durablePublish.ts -> mercury/platform/substrate/durablePublish.qk
 src/platform/substrate/fileStore.ts -> mercury/platform/substrate/fileStore.qk (publishAtomic and publishAtomicSync; defineStore comes next)
@@ -232,3 +232,4 @@ src/platform/shell/bash/readOnlyValidation.ts -> mercury/platform/shell/bash/rea
 src/platform/secure-storage/macOsKeychainHelpers.ts -> mercury/platform/secure-storage/macOsKeychainHelpers.qk (the service names; the keychain store comes with secure storage)
 src/platform/shell/windowsShellRoad.ts -> mercury/platform/shell/windowsShellRoad.qk (windowsShellRoadActive; the bash road on Windows comes with the shell)
 src/platform/git-graph/plan.ts -> mercury/platform/git-graph/gitPlan.qk
+src/platform/git-graph/conflictRegions.ts -> mercury/platform/git-graph/conflictRegions.qk
