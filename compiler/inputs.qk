@@ -1,5 +1,7 @@
 type Unit = { at: int, end: int }
 
+const LIST = ".mercury/models.list"
+
 function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>, target: schema.Target, data: string, from: int, to: int, door: string, pack: int) uses files fails NotFound | Denied {
   let spaces: Map<string, string> = new Map()
   for (const each of targets.all()) {
@@ -85,13 +87,24 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
     opened = opened || listed(name) && supplied(t, name) < 0
     asked = asked || name == "models" && supplied(t, name) < 0
   }
-  if (pack < data.length && carried(data, pack).length != library().length + models().length) {
+  let packed: Unit[] = []
+  if (pack < data.length) {
+    packed = carried(data, pack)
+  }
+  let stands: string[] = []
+  if (packed.length > library().length) {
+    stands = lines(data.slice(packed[library().length].at, packed[library().length].end))
+  }
+  if (pack < data.length && packed.length != library().length + 1 + stands.length) {
     t.error = "the carried library does not match the compiler"
   } else if (opened || asked) {
     settle(t, texts, data, pack, true)
   }
   if (asked && t.error == "") {
-    join(t, texts, data, pack, true, "models", models(), library().length)
+    if (packed.length == 0) {
+      stands = models()
+    }
+    join(t, texts, data, pack, true, "models", stands, library().length + 1)
   }
   if (t.error != "") {
     return
@@ -245,15 +258,23 @@ function packed(runtime: bool): string uses files fails NotFound | Denied {
     for (const each of library()) {
       paths.push(each)
     }
-    for (const each of models()) {
-      paths.push(each)
-    }
   }
   let chunks: string[] = []
   for (const path of paths) {
     const text = files.read(path)
     chunks.push(String(text.length) + ":")
     chunks.push(text)
+  }
+  if (!runtime) {
+    const stands = models()
+    const names = stands.join("\n")
+    chunks.push(String(names.length) + ":")
+    chunks.push(names)
+    for (const path of stands) {
+      const text = files.read(path)
+      chunks.push(String(text.length) + ":")
+      chunks.push(text)
+    }
   }
   return chunks.join("")
 }
@@ -282,8 +303,18 @@ function library(): string[] {
   return ["library/network.qk", "library/linecut.qk", "mercury/transport/loophttp.qk", "secure/aesblock.qk", "secure/aesgcm.qk", "secure/bigfield.qk", "secure/certchain.qk", "secure/certnames.qk", "secure/certpolicy.qk", "secure/certtime.qk", "secure/chacha.qk", "secure/chachapoly.qk", "secure/der.qk", "secure/events.qk", "secure/ghash.qk", "secure/httpwire.qk", "secure/keccak.qk", "secure/mlkem768.qk", "secure/p256.qk", "secure/p256verify.qk", "secure/p384verify.qk", "secure/poly1305.qk", "secure/rsapkcs.qk", "secure/rsapss.qk", "secure/secureio.qk", "secure/shash256.qk", "secure/shash384.qk", "secure/shkdf.qk", "secure/shmac.qk", "secure/sysroots.qk", "secure/tlsalerts.qk", "secure/tlshandshake.qk", "secure/tlshello.qk", "secure/tlsrecord.qk", "secure/tlsschedule.qk", "secure/x25519.qk", "secure/x509.qk"]
 }
 
-function models(): string[] {
-  return ["library/models.qk", "library/utf8.qk", "mercury/dialog.qk", "mercury/engine/context-window/fingerprint.qk", "mercury/families/anthropicfamily.qk", "mercury/families/bedrockfamily.qk", "mercury/families/devinfamily.qk", "mercury/families/geminifamily.qk", "mercury/families/localfamily.qk", "mercury/families/openaicompatfamily.qk", "mercury/families/openaifamily.qk", "mercury/families/openrouterfamily.qk", "mercury/families/qwenfamily.qk", "mercury/modelaccess.qk", "mercury/models/roads/anthropic/anthropicClient.qk", "mercury/models/roads/attributionHeader.qk", "mercury/models/roads/lane.qk", "mercury/models/roads/laneList.qk", "mercury/models/roads/openai/openaiClient.qk", "mercury/models/roads/requestHeaders.qk", "mercury/models/sign-in/oauth/oauth.qk", "mercury/prompts.qk", "mercury/route.qk", "mercury/routetable.qk", "mercury/transport/awsevents.qk", "mercury/transport/driver.qk", "mercury/transport/jsonlines.qk", "mercury/transport/percent.qk", "mercury/transport/protobuf.qk", "mercury/transport/shaone.qk", "mercury/transport/websocket.qk", "mercury/transport/wirebase64.qk", "mercury/transport/wirecrc.qk", "mercury/transport/wirefault.qk", "mercury/wires/anthropic.qk", "mercury/wires/completions.qk", "mercury/wires/connectwire.qk", "mercury/wires/duowire.qk", "mercury/wires/generatecontent.qk", "mercury/wires/interactions.qk", "mercury/wires/kirowire.qk", "mercury/wires/ollamachat.qk", "mercury/wires/responses.qk", "mercury/wires/wirecore.qk"]
+function models(): string[] uses files fails NotFound | Denied {
+  return lines(files.read(LIST))
+}
+
+function lines(text: string): string[] {
+  let found: string[] = []
+  for (const line of text.split("\n")) {
+    if (line != "") {
+      found.push(line)
+    }
+  }
+  return found
 }
 
 function catalogue(): string[] {
