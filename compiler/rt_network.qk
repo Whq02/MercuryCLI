@@ -18,18 +18,19 @@ function pending(h: int): int {
 function discard(h: int): int {
   const slot = pending(h)
   if (slot != 0) {
-    drop(slot)
+    drop(h, slot)
   }
   return 0
 }
 
-function drop(slot: int) {
+function drop(h: int, slot: int) {
   if (load(slot) >= 0) rt_os.netClose(load(slot))
   if (load(slot + 32) == 1) {
     if (load(slot + 40) >= 0) rt_os.netClose(load(slot + 40))
     const pending = load(slot + 80)
     if (pending != 0) rt_os.netClose(load(pending))
   }
+  rt_share.lose(h, load(slot + 8))
 }
 
 function prepare(h: int, host: int, port: int, limit: int): int {
@@ -42,7 +43,7 @@ function prepare(h: int, host: int, port: int, limit: int): int {
   if (fd >= 0) {
     const slot = rt_heap.alloc(h, 40)
     store(slot, fd)
-    store(slot + 8, host)
+    store(slot + 8, rt_share.gain(host))
     store(slot + 16, port)
     store(slot + 24, rt_clock.deadline(h, 15000))
     store(slot + 32, 0)
@@ -60,7 +61,7 @@ function dial(h: int, host: int, port: int, limit: int): int {
     const end = rt_clock.deadline(h, limit)
     const slot = rt_heap.alloc(h, 88)
     store(slot, start(h, host, port, end, slot + 40))
-    store(slot + 8, host)
+    store(slot + 8, rt_share.gain(host))
     store(slot + 16, port)
     store(slot + 24, end)
     store(slot + 32, 1)
@@ -138,6 +139,8 @@ function connect(h: int, host: int, port: int, limit: int): int {
   if (slot != 0) {
     const fd = load(slot)
     if (load(slot + 16) == port && rt_text.compare(load(slot + 8), host) == 0) {
+      rt_share.lose(h, load(slot + 8))
+      store(slot + 8, 0)
       const end = load(slot + 24)
       if (load(slot + 32) == 1) {
         const bound = rt_clock.deadline(h, limit)
@@ -147,7 +150,7 @@ function connect(h: int, host: int, port: int, limit: int): int {
         return fd
       }
     }
-    drop(slot)
+    drop(h, slot)
   }
   const end = rt_clock.deadline(h, limit)
   const other = rt_heap.alloc(h, 48)

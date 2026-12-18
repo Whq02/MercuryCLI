@@ -14,7 +14,7 @@ function issue(h: int, value: int): int {
       return value
     }
   }
-  rt_list.push(h, entries, value)
+  rt_list.push(h, entries, rt_share.gain(value))
   return value
 }
 
@@ -82,6 +82,7 @@ function bytes(h: int, data: int): int {
   const size = load(data + layout.LENGTH) * 8
   guard(h, ptr, size)
   store(ptr - layout.TEXT + layout.LENGTH, size)
+  rt_heap.free(h, data)
   return ptr - layout.TEXT
 }
 

@@ -34,7 +34,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     const taken = late || moves(t, b, target) || ordered(t, b, target, source) ? first(t, b, p, target) : -1
     if (operator == "=") {
       emitexpr.value(t, b, p, source)
-      if (typekey.heap(ty)) {
+      if (typekey.heap(stored(t, target))) {
         holds.keep(t, p, source)
       }
     } else {
@@ -231,8 +231,13 @@ function install(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
   commit(t, p, id, settled(t, b, id))
 }
 
+function stored(t: schema.Tree, id: int): int {
+  const ref = t.nodes[id].ref
+  return t.nodes[id].tag == tag.MEMBER && ref >= 0 ? t.nodes[ref].ty : t.nodes[id].ty
+}
+
 function commit(t: schema.Tree, mut p: schema.Piece, id: int, at: int) {
-  if (direct(t, id, at) && typekey.heap(t.nodes[id].ty)) {
+  if (direct(t, id, at) && typekey.heap(stored(t, id))) {
     holds.put(p)
   } else if (direct(t, id, at)) {
     ilist.put(p)
