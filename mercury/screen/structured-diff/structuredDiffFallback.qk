@@ -8,9 +8,8 @@ function transformLinesToObjects(lines: string[]): LineObject[] {
   let out: LineObject[] = []
   for (const line of lines) {
     if (line.startsWith("\\")) {
-      continue
-    }
-    if (line.startsWith("+")) {
+      out.push({ code: line, kind: "nochange", matched: -1, lineNumber: 0 })
+    } else if (line.startsWith("+")) {
       out.push({ code: line.slice(1), kind: "add", matched: -1, lineNumber: 0 })
     } else if (line.startsWith("-")) {
       out.push({ code: line.slice(1), kind: "remove", matched: -1, lineNumber: 0 })
@@ -170,7 +169,7 @@ function StructuredDiffFallback(theme: themeTheme.Theme, patch: diff.StructuredP
     for (let k = 0; k < found.length; k += 1) {
       const gutter = ground(k == 0 ? numberText : glyphs.padTo("", gutterWidth), sign, rowBg, line.kind == "nochange" || dim)
       const fill = ground(glyphs.padTo("", max(0, contentWidth - wrap.width(found[k]))), theme.text, rowBg, false)
-      rows.push(click.unselectable(gutter) + found[k] + fill)
+      rows.push(style.sgr("0;49") + click.unselectable(gutter) + found[k] + style.sgr("49") + fill)
     }
   }
   return rows

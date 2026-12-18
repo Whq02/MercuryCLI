@@ -224,7 +224,7 @@ src/screen/widgets/menuFold.tsx -> mercury/screen/widgets/menuFold.qk
 src/screen/widgets/navSemantics.ts -> mercury/screen/widgets/navSemantics.qk
 src/screen/widgets/paneWindow.ts -> mercury/screen/widgets/paneWindow.qk
 src/screen/widgets/useMercuryTokens.ts -> mercury/screen/widgets/useMercuryTokens.qk
-src/screen/structured-diff/Fallback.tsx -> mercury/screen/structured-diff/structuredDiffFallback.qk
+src/screen/structured-diff/Fallback.tsx -> mercury/screen/structured-diff/structuredDiffFallback.qk (rows read as today's native ColorDiff draws them, which is what today's shows: a `\ No newline at end of file` row numbered like an unchanged line, and an unchanged line on the terminal's own ground)
 src/screen/structured-diff/lineBudget.ts -> mercury/screen/structured-diff/StructuredDiffList.qk (folded)
 src/screen/structured-diff/tabExpansion.ts -> mercury/screen/structured-diff/StructuredDiffList.qk (folded)
 src/screen/boot-face/BootSplashScreen.tsx -> mercury/screen/boot-face/BootSplashScreen.qk (NotYet inside)

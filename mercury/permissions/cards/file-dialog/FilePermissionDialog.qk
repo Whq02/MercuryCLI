@@ -1,4 +1,4 @@
-type FileBody = { kind: "write" | "lines" | "edit" | "text" | "warning", path: string, hunks: diff.StructuredPatchHunk[], lines: string[], text: string }
+type FileBody = { kind: "write" | "lines" | "edit" | "text" | "note" | "notebook" | "warning", path: string, hunks: diff.StructuredPatchHunk[], lines: string[], text: string, notebook?: NotebookEditPermissionRequest.NotebookFacts }
 
 type FileFacts = { operation: string, title: string, subtitle: string, question: string, body: FileBody, session: permissionOptions.SessionOption | null, symlink: string }
 
@@ -47,6 +47,12 @@ function factsFor(t: tool.Tool, given: json.Value, seat: string): FileFacts | nu
   if (t.name == "Edit") {
     return FileEditPermissionRequest.editFacts(given)
   }
+  if (t.name == "NotebookEdit") {
+    return NotebookEditPermissionRequest.notebookFacts(given)
+  }
+  if (t.name == "RecordConvention") {
+    return RecordConventionPermissionRequest.conventionFacts(given)
+  }
   if (t.name != "Read" && t.name != "Glob" && t.name != "Grep") {
     return null
   }
@@ -54,10 +60,18 @@ function factsFor(t: tool.Tool, given: json.Value, seat: string): FileFacts | nu
 }
 
 function factsForName(name: string, given: json.Value): FileFacts | null uses files, shell {
-  if (name == "Write") {
-    return FileWritePermissionRequest.writeFacts(given)
+  switch (name) {
+    case "Write":
+      return FileWritePermissionRequest.writeFacts(given)
+    case "Edit":
+      return FileEditPermissionRequest.editFacts(given)
+    case "NotebookEdit":
+      return NotebookEditPermissionRequest.notebookFacts(given)
+    case "RecordConvention":
+      return RecordConventionPermissionRequest.conventionFacts(given)
+    default:
+      return null
   }
-  return name == "Edit" ? FileEditPermissionRequest.editFacts(given) : null
 }
 
 function options(file: FileFacts): PermissionPrompt.Option[] {
@@ -88,6 +102,13 @@ function bodyRows(file: FileFacts, columns: int, termRows: int, expanded: bool):
   }
   if (body.kind == "write" || body.kind == "lines") {
     return FileWritePermissionRequest.WriteDiff(theme, body, max(1, width - FRAME_COLUMNS), budget)
+  }
+  const notebook = body.notebook
+  if (body.kind == "notebook" && notebook != null) {
+    return NotebookEditPermissionRequest.NotebookEditDiff(theme, notebook, width, budget)
+  }
+  if (body.kind == "note") {
+    return wrap.lines(ThemedText.dimColor(body.text), max(1, PermissionDialog.contentWidth(columns)))
   }
   if (body.kind == "warning") {
     return wrap.lines(body.text, max(1, PermissionDialog.contentWidth(columns))).map(row => color.paint(row, theme.warning))

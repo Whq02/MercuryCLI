@@ -17,7 +17,9 @@ type Ask = {
 
 type CardChoice = { value: string, label: string, outcome: "allow" | "deny", rules: permissions.PermissionUpdate[], feedback: "" | "accept" | "reject", placeholder?: string, input?: json.Value, noteKey?: string }
 
-type CardFacts = { title: string, body: string, after: string, started: string, lines: string[], lead: string, description: string, question: string, prompt: bool, choices: CardChoice[], apollo?: ApolloReviewPermissionRequest.ApolloFacts, changeSet?: ChangeSetPermissionRequest.ChangeSetFacts }
+type CardFacts = { title: string, body: string, after: string, started: string, lines: string[], lead: string, description: string, question: string, prompt: bool, choices: CardChoice[], apollo?: ApolloReviewPermissionRequest.ApolloFacts, changeSet?: ChangeSetPermissionRequest.ChangeSetFacts, unexplained?: bool, cancel?: string }
+
+type CardAsk = { toolName: string, given: json.Value, description: string, command: string | null, seat: string, suggestions: permissions.PermissionUpdate[], reasonType: string, reasonText: string }
 
 type ShellFacts = { suggestions: permissions.PermissionUpdate[], suggestLabel: string, reasonType: string, warning: string }
 
@@ -147,9 +149,9 @@ function press(s: State, key: keys.Key, columns: int, mode: string): Pressed {
   if (key.name == "tab" && key.shift && session != null && FilePermissionDialog.canCycle(s.prompt)) {
     return { state: s, answer: { outcome: "allow", feedback: "", rules: session.rules } }
   }
-  const pressed = PermissionPrompt.press(s.prompt, options(s), key, "no", PermissionDialog.contentWidth(columns))
-  const next: State = { ...s, prompt: pressed.state }
   const card = s.ask.card
+  const pressed = PermissionPrompt.press(s.prompt, options(s), key, card?.cancel ?? "no", PermissionDialog.contentWidth(columns))
+  const next: State = { ...s, prompt: pressed.state }
   if (card != null && pressed.chosen != "") {
     const choice = card.choices.find(one => one.value == pressed.chosen)
     if (choice == null || choice.outcome == "deny") {
@@ -267,7 +269,7 @@ function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null,
     ...card.lines.flatMap(line => wrap.lines(line, width)),
     ...(card.lead == "" ? nothing : wrap.lines(card.lead, width)),
     ...dimmed(card.description, width),
-    ...reason,
+    ...(card.unexplained == true ? nothing : reason),
     ...(card.prompt ? PermissionPrompt.PermissionPrompt(card.question, s.prompt, choices, width, t) : [style.paint(card.question, { ...style.plain(), bold: true }), ...PermissionPrompt.rows(s.prompt, choices, width, t)])
   ]
   return PermissionDialog.PermissionDialog(card.title, "", ask.crewmate, queue, mode, body, columns)
@@ -281,20 +283,52 @@ function runsCode(toolName: string, command: string | null): bool {
   return command != null || RUNS_PROJECT_PROGRAMS.includes(toolName)
 }
 
-function cardFor(toolName: string, given: json.Value, description: string, command: string | null, seat: string): CardFacts uses files, shell, clock, screen, random {
-  switch (toolName) {
+function cardFor(ask: CardAsk): CardFacts uses files, shell, clock, screen, random {
+  switch (ask.toolName) {
     case "ApolloReview":
-      return ApolloReviewPermissionRequest.apolloCard(given)
+      return ApolloReviewPermissionRequest.apolloCard(ask.given)
     case "ChangeSet":
-      return ChangeSetPermissionRequest.changeSetCard(given, seat)
+      return ChangeSetPermissionRequest.changeSetCard(ask.given, ask.seat)
     case "WebFetch":
-      return WebFetchPermissionRequest.webFetchCard(given)
-    case "Skill":
-      return SkillPermissionRequest.skillCard(given)
+      return WebFetchPermissionRequest.webFetchCard(ask.given)
+    case "Browser":
+      return BrowserPermissionRequest.browserCard(ask)
+    case "Correct", "Retain":
+      return MemoryRulePermissionRequest.isMemoryRuleCard(ask.reasonType) ? MemoryRulePermissionRequest.memoryRuleCard(ask) : fallbackCard(ask.toolName, ask.given, ask.description, ask.command)
     case "Git":
-      return GitPermissionRequest.gitCard(given, description, command)
+      return GitPermissionRequest.gitCard(ask.given, ask.description, ask.command)
+    case "Skill":
+      return SkillPermissionRequest.skillCard(ask.given)
     default:
-      return fallbackCard(toolName, given, description, command)
+      return fallbackCard(ask.toolName, ask.given, ask.description, ask.command)
+  }
+}
+
+function reasonTypeOf(reason: permissions.PermissionDecisionReason | null): string {
+  return reason == null ? "" : reason.type
+}
+
+function reasonTextOf(reason: permissions.PermissionDecisionReason | null): string {
+  if (reason == null) {
+    return ""
+  }
+  switch (reason.type) {
+    case "hook":
+      return reason.reason
+    case "guard":
+      return reason.reason
+    case "asyncAgent":
+      return reason.reason
+    case "workingDir":
+      return reason.reason
+    case "safetyCheck":
+      return reason.reason
+    case "lease":
+      return reason.reason
+    case "other":
+      return reason.reason
+    default:
+      return ""
   }
 }
 
@@ -315,6 +349,10 @@ function describedFor(toolName: string, given: json.Value, fixed: string): strin
       return `Mercury wants to search the web for: ${wirecore.text(given, "query")}`
     case "ProviderSearch":
       return `Mercury wants to search the web through the provider's own search for: ${wirecore.text(given, "query")}`
+    case "Browser":
+      return BrowserPermissionRequest.describedFor(given)
+    case "Debug":
+      return prompts.DEBUG_DESCRIPTION
     default:
       return fixed
   }
