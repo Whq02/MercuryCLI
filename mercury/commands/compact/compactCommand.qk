@@ -1,4 +1,4 @@
-function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int): string {
+function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int): string uses shell {
   let facts: string[] = []
   if (folded > 0) {
     facts.push(`folded ${folded} message${folded == 1 ? "" : "s"} into the summary`)
@@ -10,7 +10,8 @@ function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int): str
     facts.push(`last ${kept} message${kept == 1 ? "" : "s"} kept verbatim`)
   }
   const head = facts.length > 0 ? `Compacted \u{2014} ${facts.join(" \u{b7} ")}` : "Compacted"
-  return `${ThemedText.dimColor(head)}\n${ThemedText.dimColor("(ctrl+o reads the full summary \u{2014} what the agent retains)")}\n`
+  const live = !processState.getIsNonInteractiveSession() || flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1"
+  return live ? `${head}\n(ctrl+o reads the full summary \u{2014} what the agent retains)` : head
 }
 
 function refused(mut chatting: chat.Chatting, line: string): processSlashCommand.Answer uses screen {
@@ -90,6 +91,5 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   foldWarningSuppression.suppressFoldWarning()
   foldStatusAndRestore.ended("", "landed", clock.now(), "")
   chat.renewed(transcriptReader.past(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), now)
-  chat.view(manualFoldDisplayText(result.folded, result.preFoldTokenCount, result.facts.after, result.kept))
-  return "done"
+  return processSlashCommand.closed("compact", args, manualFoldDisplayText(result.folded, result.preFoldTokenCount, result.facts.after, result.kept), "user", false, chatting)
 }
