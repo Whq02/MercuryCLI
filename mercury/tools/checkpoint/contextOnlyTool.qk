@@ -25,9 +25,7 @@ function partUnits(turn: dialog.Turn, through: string): int {
   let count = 0
   let typed = false
   for (const part of turn.parts) {
-    if (part.kind == "text" && (part.attachment != null || part.meta == true)) {
-      count += part.text == "" ? 0 : 1
-    } else if (part.kind == "result") {
+    if (part.kind == "result" || (part.kind == "text" && (part.attachment != null || part.meta == true))) {
       count += 1
     } else if (!typed) {
       typed = true
@@ -54,4 +52,12 @@ function unitsThrough(history: dialog.Turn[], at: int, id: string): int {
     count += partUnits(history[i], "")
   }
   return at < history.length ? count + partUnits(history[at], id) : count
+}
+
+function priorHistory(use: tool.Use): dialog.Turn[] {
+  const last = use.history.at(-1)
+  if (last != null && last.role == "assistant" && last.parts.some(part => part.kind == "call" && part.id == use.id)) {
+    return use.history.slice(0, use.history.length - 1)
+  }
+  return use.history
 }

@@ -63,7 +63,7 @@ function number(value: int | null): json.Value {
 }
 
 function contextLeftCall(use: tool.Use): dialog.Part uses files, shell {
-  const view = contextWindowContextFill.contextFillView(use.history, use.model)
+  const view = contextWindowContextFill.contextFillView(contextOnlyTool.priorHistory(use), use.model)
   const text = contextLeftText(view)
   let out: Map<string, json.Value> = new Map()
   out.set("usedTokens", number(view.usedTokens))
