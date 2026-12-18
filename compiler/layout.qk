@@ -118,7 +118,7 @@ function doors(): string[] {
     "44 network.listen(string, int): int raise rt_netfail.listening last pair scalar issues",
     "45 network.accept(int, int): int raise rt_netfail.reading last word pair scalar link issues",
     "44 network.listen.timed(string): int raise rt_netfail.serving pair scalar issues",
-    "22 network.connect(string, int): int raise rt_netfail.opening last pair scalar issues",
+    "22 network.connect(string, int): int raise rt_netfail.reaching last pair scalar issues",
     "46 clock.ticks(): int scalar quiet",
     "47 clock.allocated(): int scalar quiet",
     "48 shell.run.kept(string, int): shell.TimedOutput raise rt_shellfail.starting then rt_heldprocess.kept pair env",

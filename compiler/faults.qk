@@ -6,7 +6,7 @@ type Locked = { path: string }
 
 type Exists = { path: string }
 
-type Unreachable = { host: string }
+type Unreachable = { host: string, code: string }
 
 type TimedOut = { ms: int }
 

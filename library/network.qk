@@ -337,7 +337,7 @@ function dial(at: Target, r: Request, whole: bool): Held uses network fails Unre
     if (whole) {
       c.deadline = c.began + limit
     }
-    failed(c.fault, at.host, c.error, c.fd, connect)
+    failed(c.fault, at.host, c.error, c.fd, connect, c.code)
     return { kind: "plain", loop: c, fd: c.fd, limit, ended: false }
   }
   const message = httpwire.frame(at.port == 443 ? at.host : `${at.host}:${at.port}`, r.method, at.path, headers, body)
@@ -350,7 +350,7 @@ function dial(at: Target, r: Request, whole: bool): Held uses network fails Unre
   if (whole) {
     c.deadline = c.began + limit
   }
-  failed(c.fault, at.host, c.error, c.fd, connect)
+  failed(c.fault, at.host, c.error, c.fd, connect, c.code)
   return { kind: "secure", tls: c, fd: c.fd, limit, ended: false }
 }
 
@@ -395,7 +395,7 @@ function adopt(mut h: Held, fd: int) {
   }
 }
 
-function failed(fault: string, host: string, reason: string, fd: int, connect: int) fails Unreachable | TimedOut | Untrusted | Closed {
+function failed(fault: string, host: string, reason: string, fd: int, connect: int, code: string) fails Unreachable | TimedOut | Untrusted | Closed {
   if (fault == "timeout") {
     fail TimedOut { ms: connect }
   }
@@ -406,7 +406,7 @@ function failed(fault: string, host: string, reason: string, fd: int, connect: i
     fail Closed { fd }
   }
   if (fault != "") {
-    fail Unreachable { host }
+    fail Unreachable { host, code }
   }
 }
 
@@ -422,7 +422,7 @@ function target(url: string): Target fails Unreachable | Untrusted {
   const scheme = url.slice(0, 8).toLowerCase()
   const secure = scheme == "https://"
   if (!secure && !scheme.startsWith("http://")) {
-    fail Unreachable { host: url }
+    fail Unreachable { host: url, code: "" }
   }
   const from = secure ? 8 : 7
   let end = from
@@ -434,7 +434,7 @@ function target(url: string): Target fails Unreachable | Untrusted {
   const named = (colon < 0 ? authority : authority.slice(0, colon)).toLowerCase()
   const port = colon < 0 ? (secure ? 443 : 80) : number(authority.slice(colon + 1, authority.length))
   if (port < 1 || port > 65535) {
-    fail Unreachable { host: authority }
+    fail Unreachable { host: authority, code: "" }
   }
   const host = !secure && named == "localhost" ? "127.0.0.1" : named
   const canonical = secure ? certnames.host(host) : httpwire.address(host) < 0 ? null : host
@@ -442,10 +442,10 @@ function target(url: string): Target fails Unreachable | Untrusted {
     fail Untrusted { host: authority, reason: `https needs a host name with a dot in it: a certificate is not checked against ${host}` }
   }
   if (canonical == null) {
-    fail Unreachable { host: authority }
+    fail Unreachable { host: authority, code: "" }
   }
   if (canonical != host) {
-    fail Unreachable { host: authority }
+    fail Unreachable { host: authority, code: "" }
   }
   let path = url.slice(end, url.length)
   const mark = path.indexOf("#")

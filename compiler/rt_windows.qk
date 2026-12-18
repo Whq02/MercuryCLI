@@ -381,7 +381,39 @@ function resolve(h: int, host: int, end: int, six: int): int {
   }
   const at = host + layout.TEXT
   const numeric = rt_resolv.address(at, at + load(host + layout.LENGTH))
-  return numeric < 0 ? lookup(h, host, end, six) : numeric
+  return numeric < 0 ? wire(lookup(h, host, end, six)) : numeric
+}
+
+function wire(word: int): int {
+  switch (word) {
+    case -10049:
+      return -99
+    case -10050:
+      return -100
+    case -10051:
+      return -101
+    case -10052:
+      return -102
+    case -10054:
+      return -104
+    case -10060:
+      return -62
+    case -10061:
+      return -111
+    case -10064:
+      return -112
+    case -10065:
+      return -113
+    case -11001:
+      return -2
+    case -11002:
+      return -11
+    case -11003:
+      return -5
+    case -11004:
+      return -61
+  }
+  return word
 }
 
 function first(h: int, a: int, b: int, left: int, reading: bool): int {
@@ -396,7 +428,7 @@ function first(h: int, a: int, b: int, left: int, reading: bool): int {
 }
 
 function stream(h: int, address: int, port: int, six: int): int {
-  return opened(h, 1, address, port, six)
+  return wire(opened(h, 1, address, port, six))
 }
 
 function netFinish(h: int, s: int, left: int, limit: int): int {
@@ -412,7 +444,7 @@ function netFinish(h: int, s: int, left: int, limit: int): int {
   }
   if (result < 0) {
     syscall(CLOSE_SOCKET, s, 0, 0, 0, 0, 0)
-    return result
+    return wire(result)
   }
   return s
 }
@@ -467,7 +499,7 @@ function lookup(h: int, host: int, end: int, six: int): int {
     return -status
   }
   const info = load(query + 104)
-  let address = -10049
+  let address = -11004
   let row = info
   while (row != 0 && (address < 0 || load(six) == 0)) {
     const family = load(row) >> 32
@@ -1787,7 +1819,7 @@ function netReach(h: int, path: int, limit: int): int {
   if (failed < 0) {
     syscall(CLOSE_SOCKET, s, 0, 0, 0, 0, 0)
   }
-  return failed < 0 ? failed : s
+  return failed < 0 ? wire(failed) : s
 }
 
 function lock(h: int, path: int): int {
