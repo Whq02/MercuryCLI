@@ -143,9 +143,9 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
       headers.set(target.auth, key)
     }
   }
-  const plan: toolEconomy.ToolPlan = target.wire == "anthropic" ? { tools: request.tools, form: request.deferral ?? "" } : toolEconomy.planToolPayload(request, request.model)
+  const plan = target.wire == "anthropic" ? null : toolEconomy.planToolPayload(request, request.model)
   const forced = forcedTool(request, target)
-  const planned = { ...request, tools: plan.tools, deferral: plan.form, toolChoice: forced?.name, toolChoiceWire: forced == null ? null : spelt(target.wire, forced) }
+  const planned = { ...request, tools: plan == null ? request.tools : plan.tools, deferral: plan == null ? request.deferral ?? "" : plan.form, toolChoice: forced?.name, toolChoiceWire: forced == null ? null : spelt(target.wire, forced) }
   const bases = route.bases()
   const contract = behaviourContract.resolveBehaviourContract(planned.systemPrompt.filter(segment => segment != ""))
   if (target.family == "openai") {

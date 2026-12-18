@@ -43,8 +43,8 @@ function deferredToolsBody(addedLines: string[], removedNames: string[], form: s
   return parts.join("\n\n")
 }
 
-function deferredToolsDelta(request: dialog.Request): contextCapsule.Raw[] uses files, shell, clock {
-  const plan = toolEconomy.planToolPayload(request, request.model)
+function deferredToolsDelta(request: dialog.Request): contextCapsule.Raw[] uses files, shell, clock, random, screen {
+  const plan = toolEconomy.planToolPayloadUnseeded(request, request.model)
   const form = plan.form == "" ? deferralWire.deferralWireFormFor(request.model).form : plan.form
   if (!deferralWire.supportsToolDeferral(request.model, form) || form == "block" && !toolSearch.modelSupportsToolReference(request.model)) {
     return []
