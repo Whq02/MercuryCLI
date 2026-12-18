@@ -68,7 +68,31 @@ function evaluateStopAttempt(history: dialog.Turn[], opts: RunStopAdapterOptions
   } else if (decision.kind == "complete") {
     if (snapshot != null && snapshot.substantive && snapshot.lifecycle == "active") {
       runCoordinator.noteRunEvent(owner, { type: "completed", at, satisfied: decision.satisfied })
+      mintDeliveryArtifact(owner, snapshot.runId, snapshot.totalChangedPaths > 0)
     }
   }
   return { decision, allowStop: true }
+}
+
+let deliveredRuns: Set<string> = new Set()
+
+door function firstDelivery(runId: string): bool {
+  if (deliveredRuns.has(runId)) {
+    return false
+  }
+  deliveredRuns.add(runId)
+  return true
+}
+
+function mintDeliveryArtifact(owner: string, runId: string, hasChanges: bool) uses files, shell, clock, random, screen {
+  if (!hasChanges || processState.getIsNonInteractiveSession() || !firstDelivery(runId)) {
+    return
+  }
+  const minted = assembleWalkthrough.createWalkthroughArtifact(owner, processState.getSessionId(), verificationState.computeWorkingTreeDigest(filesCwd.getCwd(""), false))
+  if (minted.ok) {
+    runCoordinator.noteRunEvent(owner, { type: "next-action", at: clock.now(), action: `review the delivered walkthrough v${minted.version} (/diff \u{b7} /workbench)` })
+    return
+  }
+  debugLog.logForDebugging(`runStopAdapter: delivered walkthrough could not be saved: ${minted.reason}`, "error")
+  runCoordinator.noteRunEvent(owner, { type: "next-action", at: clock.now(), action: "the delivered walkthrough could not be saved \u{2014} review the changes in /diff" })
 }
