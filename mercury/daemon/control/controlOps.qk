@@ -39,11 +39,6 @@ function listed(raw: Map<string, json.Value>): string uses files, shell, clock {
     if (row.kind != "map") {
       continue
     }
-    for (const key of row.map.keys()) {
-      if (row.map.get(key) == null && key != "terminalApplication") {
-        row.map.delete(key)
-      }
-    }
     row.map.set("workerId", { kind: "string", string: rec.runnerId })
     const pid = entries.find(j => j.short == rec.runnerId)?.pid
     if (pid != null) {

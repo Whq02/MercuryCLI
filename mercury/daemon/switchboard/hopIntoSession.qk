@@ -1,0 +1,82 @@
+failure NotYet { asked: string }
+
+type HopOutcome = { ok: bool, title: string, reason: string }
+
+const HELD_LIVE_PING_MS = 500
+
+function basename(path: string): string {
+  const at = path.lastIndexOf("/")
+  return at < 0 ? path : path.slice(at + 1)
+}
+
+function hopIntoBoardSessionLanding(sessionId: string): HopOutcome uses files, shell, network, clock, random, screen {
+  const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  if (rec == null) {
+    return { ok: false, title: "", reason: "no live session record owns this id" }
+  }
+  const title = sessionNaming.sessionTitleOf(rec.title, rec.workspaceId, olderChats.headBriefLabel(rec.sessionId, rec.workspaceId, 48, false))
+  if (!focusedConnector.hasFocusedSession()) {
+    focusedConnector.emitFocusedSessionConnectorChanged()
+  }
+  daemonConnector.focusDaemonSession({
+    sessionId,
+    runnerId: rec.runnerId,
+    title,
+    projectLabel: basename(rec.workspaceId) == "" ? rec.workspaceId : basename(rec.workspaceId),
+    workspaceId: rec.workspaceId,
+    home: sessionStoragePortable.getProjectDir(rec.workspaceId) ?? "",
+    isolation: rec.isolation,
+    branchLabel: rec.branchName,
+    modelKey: rec.modelKey,
+    effort: rec.effort,
+    worktreePath: rec.worktreePath
+  }, queries.sessionOwnedByLiveWorker(sessionId) != null, clock.now())
+  ensureDaemon.ensureOwnedDaemon()
+  return { ok: true, title, reason: "" }
+}
+
+function hopIntoBoardSession(sessionId: string): HopOutcome uses files, shell, network, clock, random, screen {
+  focusedConnector.landingBegan()
+  const outcome = hopIntoBoardSessionLanding(sessionId)
+  focusedConnector.landingEnded()
+  return outcome
+}
+
+function composeNoRunnerLine(title: string, reason: string): string {
+  return `${title}: the session has no live runner \u{2014} a replay revives it and delivers into the same chat \u{b7} ${reason.toLowerCase().includes("not ready") ? "the daemon is starting" : reason} \u{b7} \u{21b5} revives it`
+}
+
+function heldLiveUnderDaemon(sessionId: string): bool uses files, shell, network, clock {
+  if (queries.sessionOwnedByLiveWorker(sessionId) == null) {
+    return false
+  }
+  if (!controlSocket.daemonControlRpc(controlSocket.request("ping"), { timeoutMs: HELD_LIVE_PING_MS }).ok) {
+    return false
+  }
+  const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  return rec != null && rec.parkedAt == null && queries.sessionOwnedByLiveWorker(sessionId) != null
+}
+
+function focusResumedSession(sessionId: string): HopOutcome uses files, shell, network, clock, random, screen fails NotYet {
+  if (heldLiveUnderDaemon(sessionId)) {
+    return hopIntoBoardSession(sessionId)
+  }
+  fail NotYet { asked: "bringing back a session no runner holds (waits for the daemon's sessionAdmit)" }
+}
+
+function parkSessionById(sessionId: string): string | null uses files, shell, network, clock {
+  if (concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null) == null) {
+    return null
+  }
+  let ask = controlSocket.request("sessionControl")
+  ask.set("action", { kind: "string", string: "park" })
+  ask.set("sessionId", { kind: "string", string: sessionId })
+  ask.set("by", { kind: "string", string: `operator:${shell.self()}` })
+  const reply = controlSocket.daemonControlRpc(ask, { timeoutMs: 15000 })
+  if (reply.ok && protocol.text(reply.fields, "outcome") != "refused") {
+    return null
+  }
+  const refusal = reply.ok ? protocol.text(reply.fields, "detail") == "" ? "refused" : protocol.text(reply.fields, "detail") : reply.error
+  const standing = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  return standing != null && standing.parkedAt == null && workerIdentity.workerPidAlive(standing) ? refusal : null
+}
