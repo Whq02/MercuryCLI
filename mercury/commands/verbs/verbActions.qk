@@ -101,3 +101,47 @@ function healthFixAction(only: string | null, yes: bool): int uses files, clock,
   const report: Map<string, json.Value> = { before: beforeRow, fixes, skipped, after: afterRow }
   return emitted(report, result.fixes.some(fix => !(fix.verified?.ok ?? false)) ? 2 : 0)
 }
+
+const IMAGE: subcommands.Sub = {
+  name: "image",
+  args: "<image>",
+  words: "Render an image to the terminal",
+  options: [
+    { flags: "--protocol <p>", words: "Force a display protocol: iterm, kitty, sixel or cells" },
+    { flags: "--cols <n>", words: "Width limit in terminal columns (default 76) \u{2014} exact when the picture is drawn as coloured text (the cells protocol)" },
+  ],
+  run: showAction,
+}
+
+function showAction(operands: string[], given: Map<string, string[]>): int uses files, shell, screen {
+  const imagePath = operands[0]
+  const protocol = commandLine.text(given, "protocol")
+  if (protocol != null && !["iterm", "kitty", "sixel", "cells"].includes(protocol)) {
+    screen.error(`Unknown protocol '${protocol}'. Accepted: iterm, kitty, sixel, cells.`)
+    return 1
+  }
+  let head = ""
+  try {
+    head = files.read(imagePath)
+  } catch (e: files.NotFound) {
+    screen.error(`Cannot read ${imagePath}: ENOENT: no such file or directory, open '${imagePath}'`)
+    return 1
+  } catch (e: files.Denied) {
+    screen.error(`Cannot read ${imagePath}: EACCES: permission denied, open '${imagePath}'`)
+    return 1
+  }
+  const isPng = head.startsWith("\x89PNG")
+  const isJpeg = head.startsWith("\xff\xd8\xff")
+  const isGif = head.startsWith("GIF")
+  const isWebp = head.startsWith("RIFF") && head.slice(8, 12) == "WEBP"
+  if (!isPng && !isJpeg && !isGif && !isWebp) {
+    screen.error(`${imagePath} is not an image file (no PNG/JPEG/GIF/WebP signature) \u{2014} nothing was rendered.`)
+    return 1
+  }
+  const colsText = commandLine.text(given, "cols")
+  const cols = colsText == null ? 76 : int(colsText.trim()) ?? 76
+  const rendered = imageDisplay.renderImageForTerminal(imagePath, cols, 22, protocol)
+  screen.print(rendered.payload)
+  screen.error(`[${rendered.protocol}] ${imagePath}`)
+  return 0
+}

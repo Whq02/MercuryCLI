@@ -1,0 +1,211 @@
+type RenderedImage = { protocol: "iterm" | "kitty" | "sixel" | "cells" | "link", payload: string }
+
+const ESC = "\u{1b}"
+const BEL = "\u{7}"
+
+const SIXEL_LEVELS_R = 6
+const SIXEL_LEVELS_G = 7
+const SIXEL_LEVELS_B = 6
+
+const SIXTEEN_COLORS = "a picture in cells needs 256 colors and this terminal paints 16"
+
+function detectImageProtocol(pinned: string | null): "iterm" | "kitty" | "sixel" | "cells" | "link" uses shell, screen {
+  const pin = pinned ?? flagRegistry.flagEnv("MERCURY_IMAGE_PROTOCOL") ?? ""
+  if (pin == "iterm" || pin == "kitty" || pin == "sixel" || pin == "cells") {
+    return pin
+  }
+  if (!screen.isTerminal() || (shell.env("NO_COLOR") ?? "") != "") {
+    return "link"
+  }
+  const termProgram = shell.env("TERM_PROGRAM") ?? ""
+  const term = shell.env("TERM") ?? ""
+  if (termProgram == "iTerm.app" || termProgram == "WezTerm" || shell.env("KONSOLE_VERSION") != null) {
+    return "iterm"
+  }
+  if (term == "xterm-kitty" || shell.env("KITTY_WINDOW_ID") != null || termProgram == "ghostty") {
+    return "kitty"
+  }
+  if (term.includes("sixel") || term.startsWith("foot") || term.startsWith("mlterm")) {
+    return "sixel"
+  }
+  return "cells"
+}
+
+function encodeItermImage(png: string, name: string): string {
+  return `${ESC}]1337;File=name=${wirebase64.encode(name.bytes())};size=${png.length};inline=1:${wirebase64.encode(png.bytes())}${BEL}`
+}
+
+function encodeKittyImage(png: string): string {
+  const b64 = wirebase64.encode(png.bytes())
+  let chunks: string[] = []
+  const CHUNK = 4096
+  for (let i = 0; i < b64.length; i += CHUNK) {
+    const last = i + CHUNK >= b64.length
+    const controls = i == 0 ? `a=T,f=100,q=2${last ? "" : ",m=1"}` : `m=${last ? 0 : 1},q=2`
+    chunks.push(`${ESC}_G${controls};${b64.slice(i, math.min(b64.length, i + CHUNK))}${ESC}\\`)
+  }
+  return chunks.join("")
+}
+
+function level(value: int, levels: int): int {
+  const scaled: float = value * (levels - 1)
+  return Math.round(scaled / 255)
+}
+
+function sixelPaletteIndex(r: int, g: int, b: int): int {
+  return level(r, SIXEL_LEVELS_R) * SIXEL_LEVELS_G * SIXEL_LEVELS_B + level(b, SIXEL_LEVELS_B) * SIXEL_LEVELS_G + level(g, SIXEL_LEVELS_G)
+}
+
+function percent(index: int, levels: int): int {
+  const scaled: float = index * 100
+  return Math.round(scaled / (levels - 1))
+}
+
+function encodeSixel(rgba: int[], width: int, height: int): string {
+  let paletteDefs = ""
+  for (let ri = 0; ri < SIXEL_LEVELS_R; ri += 1) {
+    for (let bi = 0; bi < SIXEL_LEVELS_B; bi += 1) {
+      for (let gi = 0; gi < SIXEL_LEVELS_G; gi += 1) {
+        const idx = ri * SIXEL_LEVELS_G * SIXEL_LEVELS_B + bi * SIXEL_LEVELS_G + gi
+        paletteDefs += `#${idx};2;${percent(ri, SIXEL_LEVELS_R)};${percent(gi, SIXEL_LEVELS_G)};${percent(bi, SIXEL_LEVELS_B)}`
+      }
+    }
+  }
+  let indexed: int[] = []
+  for (let i = 0; i < width * height; i += 1) {
+    indexed.push(sixelPaletteIndex(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]))
+  }
+  let bands: string[] = []
+  for (let bandTop = 0; bandTop < height; bandTop += 6) {
+    let used: int[] = []
+    let seen: Map<int, bool> = new Map()
+    for (let y = bandTop; y < math.min(bandTop + 6, height); y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const color = indexed[y * width + x]
+        if (!seen.has(color)) {
+          seen.set(color, true)
+          used.push(color)
+        }
+      }
+    }
+    let passes: string[] = []
+    for (const color of used) {
+      let pass = `#${color}`
+      let run = 0
+      let prev = -1
+      for (let x = 0; x <= width; x += 1) {
+        let bits = -2
+        if (x < width) {
+          bits = 0
+          for (let dy = 0; dy < 6 && bandTop + dy < height; dy += 1) {
+            if (indexed[(bandTop + dy) * width + x] == color) {
+              bits = bits | (1 << dy)
+            }
+          }
+        }
+        if (bits == prev) {
+          run += 1
+        } else {
+          if (run > 0) {
+            const ch = fromCharCode(63 + prev)
+            pass += run > 3 ? `!${run}${ch}` : ch.repeat(run)
+          }
+          prev = bits
+          run = 1
+        }
+      }
+      passes.push(pass)
+    }
+    bands.push(passes.join("$"))
+  }
+  return `${ESC}P;1;q"1;1;${width};${height}${paletteDefs}${bands.join("-")}${ESC}\\`
+}
+
+function absolute(filePath: string): string uses files, shell {
+  const style = filesPath.style()
+  return paths.isAbsolute(style, filePath) ? paths.normalize(style, filePath) : paths.join(style, filesCwd.getOriginalCwd(), filePath)
+}
+
+function imageLinkLine(filePath: string, reason: string): string uses files, shell {
+  const abs = absolute(filePath)
+  return `[image] ${abs}\n        inline decode unavailable on this install (${reason}) \u{2014} open the file directly.\n        Raster tiers (incl. Windows Terminal sixel) need the native image binding; iTerm2/WezTerm/kitty render PNGs natively.`
+}
+
+function sgr(r: int, g: int, b: int, channel: int): string {
+  return `${ESC}[${channel};2;${r};${g};${b}m`
+}
+
+function groundRgb(): int[] | null {
+  const ground = oasisBg.terminalGround()
+  if (ground.state == "unknown") {
+    return null
+  }
+  return [(ground.color >> 16) & 255, (ground.color >> 8) & 255, ground.color & 255]
+}
+
+function imageToCells(source: imageProcessor.Pixels, maxCols: int, maxRows: int, depth: style.Depth): string {
+  const pixels = imageProcessor.resizeInside(source, maxCols, maxRows * 2)
+  const width = pixels.width
+  const height = pixels.height
+  const data = pixels.rgba
+  const ground = groundRgb()
+  let lines: string[] = []
+  for (let y = 0; y < height; y += 2) {
+    let line = ""
+    for (let x = 0; x < width; x += 1) {
+      const top = (y * width + x) * 4
+      const bot = ((y + 1) * width + x) * 4
+      if (y + 1 < height) {
+        line += `${sgr(data[top], data[top + 1], data[top + 2], 48)}${sgr(data[bot], data[bot + 1], data[bot + 2], 38)}\u{2584}`
+      } else if (ground != null) {
+        line += `${sgr(data[top], data[top + 1], data[top + 2], 48)}${sgr(ground[0], ground[1], ground[2], 38)}\u{2584}`
+      } else {
+        line += `${sgr(data[top], data[top + 1], data[top + 2], 38)}\u{2580}`
+      }
+    }
+    line += `${ESC}[0m`
+    lines.push(depth == "rgb" ? line : style.fit(line, depth))
+  }
+  return lines.join("\n")
+}
+
+function renderImageForTerminal(filePath: string, maxCols: int, maxRows: int, pinned: string | null): RenderedImage uses files, shell, screen {
+  const protocol = detectImageProtocol(pinned)
+  const bytes = files.read(filePath) catch (e: FileError) {
+    return { protocol: "link", payload: imageLinkLine(filePath, "the file could not be read") }
+  }
+  switch (protocol) {
+    case "iterm":
+      return { protocol, payload: encodeItermImage(bytes, paths.basename(filesPath.style(), filePath)) }
+    case "kitty":
+      if (bytes.startsWith("\x89PNG")) {
+        return { protocol, payload: encodeKittyImage(bytes) }
+      }
+      try {
+        return { protocol, payload: encodeKittyImage(imageProcessor.encodePng(imageProcessor.decodeImage(bytes), false)) }
+      } catch (e: imageProcessor.ProcessorFault) {
+        return { protocol: "link", payload: imageLinkLine(filePath, e.message) }
+      }
+    case "sixel":
+      try {
+        const decoded = imageProcessor.decodeImage(bytes)
+        const wide = math.min(800, maxCols * 10)
+        const sized = decoded.width > wide ? imageProcessor.resizeInside(decoded, wide, decoded.height) : decoded
+        return { protocol, payload: encodeSixel(sized.rgba, sized.width, sized.height) }
+      } catch (e: imageProcessor.ProcessorFault) {
+        return { protocol: "link", payload: imageLinkLine(filePath, e.message) }
+      }
+    case "cells": {
+      const depth = compositor.depth()
+      if (depth == "basic" || depth == "mono" || depth == "none") {
+        return { protocol: "link", payload: `[image] ${absolute(filePath)}\n        ${SIXTEEN_COLORS} \u{2014} open the file directly.` }
+      }
+      try {
+        return { protocol, payload: imageToCells(imageProcessor.decodeImage(bytes), maxCols, maxRows, depth) }
+      } catch (e: imageProcessor.ProcessorFault) {
+        return { protocol: "link", payload: imageLinkLine(filePath, e.message) }
+      }
+    }
+  }
+  return { protocol: "link", payload: imageLinkLine(filePath, "link tier requested") }
+}
