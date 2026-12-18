@@ -16,6 +16,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   if (!main.enroll()) {
     return 1
   }
+  concurrentSessions.registerSession("headless")
   runnerPorts.chose(target, selector, effortWord, mode, allowed)
   runnerPorts.booted(commandLine.text(given, "model") != null, sovereign)
   let pinned = commandLine.text(given, "sessionId")
