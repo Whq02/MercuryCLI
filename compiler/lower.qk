@@ -52,6 +52,8 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
   const held = holds.lower(functions, t.target.own)
   if (held != "") {
     t.error = held
+  } else if (t.target.proved) {
+    t.error = owns.proved(functions)
   }
   doorwrap.lower(t, b, functions)
   const scheduled = jobs.lower(t, b, functions)
