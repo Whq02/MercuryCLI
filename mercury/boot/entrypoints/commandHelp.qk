@@ -100,8 +100,8 @@ function helpWidth(): int uses screen {
 }
 
 function page(p: commandLine.Page, wide: int): string {
-  const options = p.options.concat([commandLine.HELP]).filter(each => each.hidden != true).sorted((a, b) => sortKey(a) < sortKey(b) ? -1 : sortKey(a) > sortKey(b) ? 1 : 0)
-  const commands = p.commands.filter(each => each.hidden != true).sorted((a, b) => nameOf(a.term) < nameOf(b.term) ? -1 : nameOf(a.term) > nameOf(b.term) ? 1 : 0)
+  const options = p.options.concat([commandLine.HELP]).filter(each => each.hidden != true).sorted((a, b) => sortKey(a).localeCompare(sortKey(b)))
+  const commands = p.commands.filter(each => each.hidden != true).sorted((a, b) => nameOf(a.term).localeCompare(nameOf(b.term)))
   let widest = 0
   for (const each of p.arguments.map(each => each[0]).concat(options.map(each => each.flags)).concat(commands.map(each => each.term))) {
     if (width(each) > widest) {
@@ -152,7 +152,10 @@ function showCommandHelp(words: string[]): int uses screen {
     screen.print(page(main.rootPage(), helpWidth()))
     return 0
   }
-  const found = words.length == 1 ? term(words[0]) : null
+  if (words.length > 1) {
+    return subcommands.helpOf(words)
+  }
+  const found = term(words[0])
   if (found == null || found.hidden == true) {
     screen.error(`unknown command: ${words.join(" ")} \u{2014} ${product.binaryName()} --help lists every command`)
     return 2

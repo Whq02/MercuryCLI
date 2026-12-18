@@ -1,0 +1,168 @@
+const ADD: subcommands.Sub = {
+  name: "add",
+  args: "[name] [commandOrUrl] [args...]",
+  words: "Add an MCP server",
+  arguments: [["name", "server name"], ["commandOrUrl", "the command to launch it, or its URL"], ["args", "stdio subprocess arguments"]],
+  options: [
+    { flags: "-s, --scope <scope>", words: "configuration scope (local, user, or project)", initial: "\"local\"" },
+    { flags: "-t, --transport <transport>", words: "transport type (stdio, sse, http)" },
+    { flags: "-e, --env <env...>", words: "environment variables for a stdio server (KEY=VALUE)", initial: "[]", repeats: true },
+    { flags: "-H, --header <header...>", words: "HTTP headers for an SSE/HTTP server", initial: "[]", repeats: true },
+    { flags: "--client-id <clientId>", words: "OAuth client id" },
+    { flags: "--client-secret", words: "read the OAuth client secret (prompt, or MERCURY_MCP_CLIENT_SECRET)" },
+    { flags: "--callback-port <port>", words: "fixed OAuth callback port" },
+  ],
+  after: examples,
+  run: addMcpServer,
+}
+
+function examples(): string {
+  const cmd = product.binaryName()
+  return `\nExamples:\n  ${cmd} mcp add docs https://docs.example.com/mcp --transport http\n  ${cmd} mcp add gateway https://gw.example.com/mcp --transport http --header "Authorization: Bearer TOKEN"\n  ${cmd} mcp add tools -e API_KEY=secret -- npx run-tools\n  ${cmd} mcp add runner -- my-server --flag value\n`
+}
+
+function parseEnvAssignments(pairs: string[]): Map<string, json.Value> fails mcpClient.Failed {
+  let env: Map<string, json.Value> = new Map()
+  for (const pair of pairs) {
+    const eq = pair.indexOf("=")
+    if (eq <= 0) {
+      fail mcpClient.Failed { message: `Invalid environment variable "${pair}" \u{2014} expected KEY=VALUE` }
+    }
+    env.set(pair.slice(0, eq), pair.slice(eq + 1))
+  }
+  return env
+}
+
+function resemblesUrl(value: string): bool {
+  const lower = value.toLowerCase()
+  let cut = 0
+  while (cut < lower.length && lower[cut] != "?" && lower[cut] != "#") {
+    cut += 1
+  }
+  const pathPart = lower.slice(0, cut)
+  return lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("localhost") || pathPart.endsWith("/sse") || pathPart.endsWith("/mcp")
+}
+
+function describeMcpConfigFilePath(scope: string): string uses files, shell {
+  switch (scope) {
+    case "user": return globalConfig.getGlobalMercuryFile()
+    case "project": return configPaths.projectMcpFilePath(filesCwd.getCwd(""))
+    case "local": return `${globalConfig.getGlobalMercuryFile()} [project: ${configProjectConfig.getProjectPathForConfig()}]`
+  }
+  return scope
+}
+
+function stringsJson(m: Map<string, string>): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of m) {
+    out.set(key, value)
+  }
+  return out
+}
+
+function addMcpServer(operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  const cmd = product.binaryName()
+  const name = operands.at(0) ?? ""
+  const commandOrUrl = operands.at(1) ?? ""
+  const args = operands.slice(2)
+  let summary = ""
+  try {
+    if (name == "") {
+      fail mcpClient.Failed { message: `Usage: ${cmd} mcp add <name> <commandOrUrl> [args...]` }
+    }
+    if (commandOrUrl == "") {
+      fail mcpClient.Failed { message: "A command (or URL) is required when a server name is given." }
+    }
+    const scope = mcpUtils.ensureConfigScope(commandLine.text(given, "scope") ?? "")
+    const transportGiven = commandLine.text(given, "transport")
+    const transport = mcpUtils.ensureTransport(transportGiven ?? "")
+    if (transportGiven == null && resemblesUrl(commandOrUrl)) {
+      const redacted = redactHeaders.describeUrlRedacted(commandOrUrl)
+      const remoteExamples = ["http", "sse"].map(remote => `  ${cmd} mcp add ${name} ${redacted} --transport ${remote}`).join("\n")
+      screen.error(`Warning: "${redacted}" looks like a URL but no transport was specified, so it is being registered as a stdio COMMAND.\nFor a remote server use:\n${remoteExamples}`)
+    }
+    const clientId = commandLine.text(given, "clientId")
+    const callbackText = commandLine.text(given, "callbackPort")
+    let raw: Map<string, json.Value> = { type: transport }
+    let headers: Map<string, string> | null = null
+    let shouldReadSecret = false
+    if (transport == "sse" || transport == "http") {
+      const headerList = commandLine.list(given, "header")
+      headers = headerList.length > 0 ? mcpUtils.parseHeaders(headerList) : null
+      raw.set("url", commandOrUrl)
+      if (headers != null) {
+        raw.set("headers", stringsJson(headers))
+      }
+      if (clientId != null || callbackText != null) {
+        let oauth: Map<string, json.Value> = new Map()
+        if (clientId != null) {
+          oauth.set("clientId", clientId)
+        }
+        if (callbackText != null) {
+          const port = regex.test(DIGITS, callbackText.trim()) ? int(callbackText.trim()) : null
+          if (port == null) {
+            oauth.set("callbackPort", callbackText)
+          } else {
+            oauth.set("callbackPort", port)
+          }
+        }
+        raw.set("oauth", oauth)
+      }
+      shouldReadSecret = commandLine.on(given, "clientSecret") && clientId != null
+    } else {
+      let ignored: string[] = []
+      if (clientId != null) {
+        ignored.push("--client-id")
+      }
+      if (commandLine.on(given, "clientSecret")) {
+        ignored.push("--client-secret")
+      }
+      if (callbackText != null) {
+        ignored.push("--callback-port")
+      }
+      if (ignored.length > 0) {
+        screen.error(`Warning: ${ignored.join(", ")} only apply to SSE/HTTP transports and are ignored for stdio.`)
+      }
+      const envList = commandLine.list(given, "env")
+      raw.set("command", commandOrUrl)
+      let argList: json.Value[] = []
+      for (const arg of args) {
+        argList.push(arg)
+      }
+      raw.set("args", argList)
+      if (envList.length > 0) {
+        raw.set("env", parseEnvAssignments(envList))
+      }
+    }
+    const config = mcpServerRecords.parseServerConfig(raw, scope)
+    if (config == null) {
+      fail mcpClient.Failed { message: `Invalid MCP server configuration: ${serverConfigs.configProblem(raw)}` }
+    }
+    const clientSecret = shouldReadSecret ? mcp.readClientSecret() : null
+    try {
+      serverConfigs.addMcpConfig(name, raw, scope)
+    } catch (e: serverConfigs.ConfigFault) {
+      fail mcpClient.Failed { message: e.message }
+    }
+    if (clientSecret != null) {
+      mcpOAuth.saveMcpClientSecret(name, config, clientSecret)
+    }
+    if (transport == "sse" || transport == "http") {
+      let lines = [`Added ${transport.toUpperCase()} MCP server ${name} at ${redactHeaders.describeUrlRedacted(commandOrUrl)} (${scope} scope)`]
+      if (headers != null && headers.size > 0) {
+        lines.push(`headers: ${redactHeaders.describeHeadersRedacted(headers)}`)
+      }
+      lines.push(`Configuration written to ${describeMcpConfigFilePath(scope)}`)
+      summary = lines.join("\n")
+    } else {
+      summary = `Added stdio MCP server ${name} (${[commandOrUrl].concat(args).join(" ")}) in ${scope} scope\nConfiguration written to ${describeMcpConfigFilePath(scope)}`
+    }
+  } catch (e: mcpClient.Failed) {
+    screen.error(e.message)
+    return 1
+  }
+  screen.print(summary)
+  return 0
+}
+
+const DIGITS = regex.compile("^\\d+$", "")

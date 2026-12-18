@@ -1,0 +1,149 @@
+type Run = (operands: string[], given: Map<string, string[]>) => int uses files, shell, screen, network, clock, random, secrets, memory fails ShellFailed | FileError | NetFailure | JsonError
+
+type Sub = { name: string, args: string, words: string, options: commandLine.Option[], arguments?: string[][], after?: () => string, run: Run }
+
+type Group = { name: string, words: string, options: commandLine.Option[], subs: Sub[], run?: Run }
+
+const HELP_TERM: commandLine.Term = { term: "help [command]", words: "Show help for a command" }
+
+function subTerm(sub: Sub): string {
+  return `${sub.name}${sub.options.length > 0 ? " [options]" : ""}${sub.args == "" ? "" : ` ${sub.args}`}`
+}
+
+function groupPage(group: Group): commandLine.Page {
+  let commands: commandLine.Term[] = group.subs.map(sub => ({ term: subTerm(sub), words: sub.words }))
+  commands.push(HELP_TERM)
+  return { usage: `${product.binaryName()} ${group.name} [options] [command]`, words: group.words, arguments: [], options: group.options, commands }
+}
+
+function subPage(group: Group, sub: Sub): commandLine.Page {
+  return { usage: `${product.binaryName()} ${group.name} ${sub.name} [options]${sub.args == "" ? "" : ` ${sub.args}`}`, words: sub.words, arguments: sub.arguments ?? [], options: sub.options, commands: [] }
+}
+
+function subPageText(group: Group, sub: Sub): string uses screen {
+  const after = sub.after
+  const page = commandHelp.page(subPage(group, sub), commandHelp.helpWidth())
+  return after == null ? page : `${page}\n${after()}`
+}
+
+function subNamed(group: Group, name: string): Sub | null {
+  for (const sub of group.subs) {
+    if (sub.name == name) {
+      return sub
+    }
+  }
+  return null
+}
+
+function helpWords(group: Group, words: string[]): int uses screen {
+  if (words.length == 0) {
+    screen.print(commandHelp.page(groupPage(group), commandHelp.helpWidth()))
+    return 0
+  }
+  const sub = subNamed(group, words[0])
+  if (sub == null) {
+    screen.error(`unknown command: ${group.name} ${words.join(" ")} \u{2014} ${product.binaryName()} ${group.name} --help lists every command`)
+    return 2
+  }
+  screen.print(subPageText(group, sub))
+  return 0
+}
+
+function slots(args: string): string[] {
+  return args == "" ? [] : args.split(" ")
+}
+
+function runSub(group: Group, sub: Sub, rest: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const parsed = commandLine.parse(sub.options, [], rest)
+  if (parsed.fault != "") {
+    screen.error(parsed.fault)
+    return 2
+  }
+  if (commandLine.helpAsked(parsed.unknown) || commandLine.helpAsked(parsed.operands)) {
+    screen.print(subPageText(group, sub))
+    return 0
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], sub.options))
+    return 2
+  }
+  const wanted = slots(sub.args)
+  let variadic = false
+  for (let i = 0; i < wanted.length; i += 1) {
+    const slot = wanted[i]
+    if (slot.endsWith("...]") || slot.endsWith("...>")) {
+      variadic = true
+    }
+    if (slot.startsWith("<") && i >= parsed.operands.length) {
+      screen.error(`error: missing required argument '${slot.slice(1, slot.length - 1)}'`)
+      return 2
+    }
+  }
+  if (!variadic && parsed.operands.length > wanted.length) {
+    screen.error(commandLine.excess(sub.name, wanted.length, parsed.operands))
+    return 2
+  }
+  return sub.run(parsed.operands, parsed.given)
+}
+
+function runGroup(group: Group, rest: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  let names = group.subs.map(sub => sub.name)
+  names.push("help")
+  const parsed = commandLine.parse(group.options, names, rest)
+  if (parsed.fault != "") {
+    screen.error(parsed.fault)
+    return 2
+  }
+  const first = parsed.operands.at(0)
+  if (first == "help") {
+    return helpWords(group, parsed.unknown)
+  }
+  if (first != null) {
+    const sub = subNamed(group, first)
+    if (sub != null) {
+      return runSub(group, sub, parsed.unknown)
+    }
+  }
+  if (commandLine.helpAsked(parsed.unknown)) {
+    screen.print(commandHelp.page(groupPage(group), commandHelp.helpWidth()))
+    return 0
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], group.options))
+    return 2
+  }
+  const own = group.run
+  if (own == null) {
+    if (first != null) {
+      screen.error(`error: unknown command '${first}'`)
+      return 2
+    }
+    screen.error(commandHelp.page(groupPage(group), commandHelp.helpWidth()))
+    return 1
+  }
+  if (first != null) {
+    screen.error(commandLine.excess(group.name, 0, parsed.operands))
+    return 2
+  }
+  return own(parsed.operands, parsed.given)
+}
+
+function groupNamed(name: string): Group | null {
+  for (const group of GROUPS) {
+    if (group.name == name) {
+      return group
+    }
+  }
+  return null
+}
+
+function helpOf(words: string[]): int uses screen {
+  const group = groupNamed(words[0])
+  if (group == null) {
+    screen.error(`unknown command: ${words.join(" ")} \u{2014} ${product.binaryName()} --help lists every command`)
+    return 2
+  }
+  return helpWords(group, words.slice(1))
+}
+
+const GROUPS: Group[] = [mcp.GROUP, sessionsVerb.GROUP]

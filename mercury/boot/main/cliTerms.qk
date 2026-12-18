@@ -12,13 +12,13 @@ const COMMANDS: commandLine.Term[] = [
   { term: "image [options] <image>", words: "Render an image to the terminal", waits: "commands/verbs (image)" },
   { term: "install [options]", words: "Install the release archive this command runs from, for your user only (a stable `quicksilver` command and its managed launcher shims); a build tree is refused", waits: "platform/update" },
   { term: "lsp", words: "Language servers: list the ones Mercury knows (the catalogue), install one", waits: "integrations/lsp" },
-  { term: "mcp", words: "Manage MCP servers" },
+  { term: "mcp", words: "Manage MCP servers", page: mcpPage },
   { term: "mcp-server [options]", words: "Serve Mercury tools over MCP (stdio or authenticated HTTP)", waits: "integrations/mcp" },
   { term: "models [options]", words: "Print the models the signed-in accounts reach (the mercury://models reference)", waits: "models/catalogue" },
   { term: "roster [options]", words: "Print the agent inventory", waits: "tools/crewmate/agentRoster" },
   { term: "run [options] [prompt]", words: "Run a prompt without a terminal UI; use only in directories you trust", page: sessionDoors.runPage },
   { term: "runner [options]", words: "Serve a session to a host over stdio (JSON-RPC 2.0, one message per line): the host sends the prompts and answers the permission asks" },
-  { term: "sessions [options]", words: "Saved sessions: list, delete", page: sessionsVerb.sessionsPage },
+  { term: "sessions [options]", words: "Saved sessions: list, delete", page: sessionsPage },
   { term: "trust [options]", words: "Show what changed in this project's settings since you approved them, and approve it"},
   { term: "tune [options] [args...]", words: "Train your own model on your own sessions", waits: "commands/verbs (tune)" },
   { term: "update|upgrade [options]", words: "Update to the newest release (no GitHub sign-in needed)", waits: "platform/update" },
@@ -32,3 +32,11 @@ const COMMANDS: commandLine.Term[] = [
   { term: "schedule", words: "", hidden: true },
   { term: "pty-host", words: "", hidden: true },
 ]
+
+function mcpPage(): commandLine.Page {
+  return subcommands.groupPage(mcp.GROUP)
+}
+
+function sessionsPage(): commandLine.Page {
+  return subcommands.groupPage(sessionsVerb.GROUP)
+}
