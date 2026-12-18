@@ -3940,38 +3940,6 @@ const CPP_NO_CMAKE_LISTS = "no CMakeLists.txt \u{2014} nothing for cmake to conf
 function cppUnknownBuildPreset(name: string, known: string): string { return `unknown build preset '${name}' \u{2014} declared: ${known}` }
 const CPP_NO_BUILD_PRESETS = "no build presets declared \u{2014} build via the configured dir (omit preset)"
 const CPP_NO_BUILD_DIR = "no configured build directory (no CMakeCache.txt found) \u{2014} run configurePreset/configureConventional first"
-function godotEditorHint(port: int, mac: bool): string { return `is the Godot editor running with this project open? (${mac ? "godot --editor --headless works too \u{2014} on macOS: <Godot.app>/Contents/MacOS/Godot --editor --headless --path <project>" : "godot --editor --headless works too"}; port: Editor Settings > Network, default ${port})` }
-const GODOT_LANE_UNSET = "MERCURY_GODOT not set"
-function godotNoProject(cwd: string): string { return `no project.godot from ${cwd}` }
-const TCP_BRIDGE_NO_TARGET = "missing <host:port> target"
-function tcpBridgeMalformed(target: string): string { return `malformed target '${target}' \u{2014} expected host:port` }
-function tcpBridgeBadPort(target: string): string { return `invalid port in '${target}' \u{2014} expected 1-65535` }
-function tcpBridgeNotLoopback(host: string): string { return `refusing non-loopback host '${host}' \u{2014} the tcp bridge is loopback-only by design (its targets are unauthenticated editor listeners)` }
-function tcpBridgeRefused(host: string, port: int): string { return `connect ECONNREFUSED ${host}:${port}` }
-function tcpBridgeConnectTimeout(ms: int): string { return `connect timeout after ${ms}ms` }
-function tcpBridgeUnreachable(host: string, port: int, attempts: int, last: string): string { return `cannot reach ${host}:${port} after ${attempts} attempts (${last})` }
-function tcpBridgeUsage(error: string): string { return `mercury-tcp-bridge: ${error}\nusage: tcp-bridge <host:port> [--hint <text>]` }
-function tcpBridgeFailed(error: string, hint: string): string { return `mercury-tcp-bridge: ${error}${hint != "" ? ` \u{2014} ${hint}` : ""}` }
-const TCP_BRIDGE_SOCKET_ERROR = "mercury-tcp-bridge: socket error: read ECONNRESET"
-function blenderDebugSteps(blender: string, quotedExpr: string, vendorRoot: string | null, port: int): string[] { return [`1. start Blender with the listener (or paste the expression into Blender's Python console): ${blender} --python-expr "${quotedExpr}"`, vendorRoot != null ? `   (the bundled debugpy at ${vendorRoot} serves \u{2014} nothing to install)` : "   (no bundled debugpy beside this build \u{2014} first make debugpy importable in Blender's own Python: its pip, `pip install debugpy`)", `2. attach Mercury's debugger: Debug op:"attach" adapter:"python" port:${port} (the landed debugpy attach contract \u{2014} {connect:{host,port}})`, "3. breakpoints in your addon/script files bind normally; add debugpy.wait_for_client() after listen when you must catch startup code"] }
-const VULCAN_SECTION = "# Godot control surface (VULCAN)\nThe Godot tool drives the running editor directly over a loopback bridge. Editor state is the source of truth \u{2014} query first (scene_tree, node_get, editor_state), then mutate; every mutation is one undo step in the editor (Ctrl+Z reverts). Prefer scene/node/resource ops over hand-editing .tscn/.tres text. Play-test natively: scene_play, runtime_* inspection, input simulation, then scene_stop. GDScript symbol work (outline, definitions, rename) stays with LspRead (and LspRename for rename); breakpoint debugging stays with the Debug tool's godot adapter. Save durable project facts (scene conventions, physics layers, autoload roles) to memory."
-const VULCAN_DOCTRINE_LINE = "- The VULCAN Godot surface is armed here: prefer the Godot tool (editor state, scene/node ops, play-test) over text-editing scene/resource files \u{2014} editor state outranks file guesses."
-const VULCAN_HARNESS_MAP_LINE = "- Godot control (VULCAN) is armed: the Godot tool drives the editor (scenes, nodes, play-test, runtime inspection) over the loopback bridge; /health shows editor reachability."
-const GODOT_LANES_ARM_SURFACE = "arm via the boot menu (miscellaneous > \"Godot language lanes\") or MERCURY_GODOT=1"
-const VULCAN_ARM_SURFACE = "arm via the boot menu (miscellaneous > \"Godot control surface (VULCAN)\") or MERCURY_GODOT_TOOLS=1"
-const GODOT_LSP_BRIDGE_OFF = "the IDE bridge is off (MERCURY_LSP=0) \u{2014} no lane can register"
-function godotDisarmed(surface: string): string { return `disarmed \u{2014} ${surface}` }
-const GODOT_LANE_NOTHING = "lane config source produced nothing"
-function godotLspRegisters(workspace: string, port: int): string { return `mercury-godot registers (workspace ${workspace}; editor LSP on 127.0.0.1:${port}; servers lazy-start on the first .gd touch)` }
-const GODOT_DAP_OFF = "the Debug tool is off (MERCURY_DAP=0)"
-function godotDapDials(port: int): string { return `the 'godot' adapter dials the editor DAP on 127.0.0.1:${port} via the loopback bridge (launch speaks {project, scene, playArgs})` }
-const GODOT_DAP_UNRESOLVABLE = "the godot adapter row is unresolvable (no bridge entry)"
-const VULCAN_NO_PROJECT = "armed, but no project.godot here \u{2014} VULCAN activates only inside a Godot project"
-function godotEditorUnavailable(why: string, detail: string): string { return `unavailable (${why}) \u{2014} ${detail}` }
-function godotNoProjectWalk(from: string): string { return `no project.godot from ${from} (walk-up)` }
-function godotProjectUnreadable(error: string): string { return `project.godot could not be read (${error})` }
-const GODOT_MAIN_SCENE_LABEL = "main scene (project.godot run/main_scene)"
-const GODOT_CURRENT_SCENE_LABEL = "current editor scene (VULCAN scene_current)"
 const LAUNCH_ENVFILE_NOT_PATH = "envFile is not a path"
 function launchEnvFileMacro(given: string): string { return `envFile carries an unexpanded macro: ${given}` }
 function launchEnvFileMissing(file: string): string { return `envFile not found: ${file}` }
@@ -4005,17 +3973,4 @@ function launchCmakePreset(name: string): string { return `cmake preset ${name}`
 function launchPresetProvenance(file: string, name: string): string { return `${file} \u{2192} "${name}"` }
 const LAUNCH_CMAKE_CONVENTIONAL = "cmake conventional configure (build/, compile_commands ON)"
 function launchConventionalProvenance(lists: string): string { return `${lists} (no presets \u{2014} the documented convention)` }
-function launchGodotProvenance(kind: string, root: string): string { return `godot ${kind} scene (project ${root})` }
-function launchGodotTruncated(count: int): string { return `${count} scene(s) beyond the discovery cap were not profiled (bounded listing, not an error)` }
-function launchUnityProvenance(root: string, version: string | null, detail: string): string { return `unity project ${root}${version != null && version != "" ? ` (m_EditorVersion ${version})` : ""} \u{2014} ${detail}` }
-function launchUnityTests(mode: string, results: string): string { return `unity ${mode} tests (headless; results XML \u{2192} ${results})` }
-const LAUNCH_UNITY_BUILD = "unity headless build (-executeMethod: substitute the PROJECT'S OWN static build method)"
-function launchBlenderProvenance(from: string, detail: string): string { return `blender context at ${from} \u{2014} ${detail}` }
-const LAUNCH_BLENDER_ORDER_NOTE = "blender arguments execute IN ORDER (output is set before the frame renders \u{2014} reversed, the render lands in the wrong place); runs are yours to start: these profiles are printed, never run for you (the Blender tool starts Blender itself, with no window)."
-function launchBlenderRenderFrame(rel: string): string { return `blender render frame 1 \u{2014} ${rel}` }
-function launchBlenderRenderAnimation(rel: string): string { return `blender render animation \u{2014} ${rel}` }
-function launchBlendTruncated(count: int): string { return `${count} more .blend file(s) beyond the profile cap were not profiled (bounded listing, not an error)` }
-const LAUNCH_BLENDER_HERMETIC = "blender hermetic python run (--factory-startup: substitute YOUR script)"
-const LAUNCH_BLENDER_HERMETIC_NOTE = "hermetic run: --factory-startup skips the user startup.blend; --python-exit-code 1 makes a raised Python exception exit 1 (zero disables \u{2014} the doc string). Runs are yours to start."
-function launchBlenderDebugRecipe(port: int, source: string): string { return `blender debugpy attach recipe (listen :${port}, then Debug attach \u{2014} ${source} debugpy)` }
 function launchRunnerUnavailable(title: string, reason: string): string { return `${title} (unavailable: ${reason})` }

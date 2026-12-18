@@ -52,7 +52,7 @@ src/integrations/debugger/client/listener.ts -> mercury/integrations/debugger/da
 src/integrations/debugger/client/terminal.ts -> mercury/integrations/debugger/dapTerminal.qk (folded)
 src/integrations/debugger/dapTerminal.ts -> mercury/integrations/debugger/dapTerminal.qk
 src/integrations/debugger/client/adapters.ts -> mercury/integrations/debugger/dapAdapters.qk
-src/integrations/debugger/client/builtins.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; bash, php and the godot and unity rows wait on their lanes)
+src/integrations/debugger/client/builtins.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; the bash and php rows wait for integrations/debugger/optionalAdapters)
 src/integrations/debugger/client/probes.ts -> mercury/integrations/debugger/dapAdapters.qk (folded)
 src/integrations/debugger/debugpyResolver.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; no debugpy ships inside quicksilver, so only an installed one or MERCURY_DEBUGPY_VENDOR_DIR)
 src/integrations/debugger/jsDebugResolver.ts -> mercury/integrations/debugger/jsDebugResolver.qk
@@ -282,19 +282,11 @@ src/integrations/ide/runComparison.ts -> mercury/integrations/ide/runComparison.
 src/integrations/ide/reproducers.ts -> mercury/integrations/ide/reproducers.qk
 src/integrations/ide/nativeReproducers.ts -> mercury/integrations/ide/nativeReproducers.qk
 src/integrations/ide/testDebugPlans.ts -> mercury/integrations/ide/testDebugPlans.qk (a JS test's line is found with the carried tree-sitter grammar where today's loads the project's own typescript)
-src/integrations/debugger/client/launch.ts -> mercury/integrations/debugger/dapLaunch.qk (folded; runtimeArgs, launchExtras, env and module go in the launch body as today's; buildLaunchArgs and buildAttachArgs wait on the godot and unity lanes)
+src/integrations/debugger/client/launch.ts -> mercury/integrations/debugger/dapLaunch.qk (folded; runtimeArgs, launchExtras, env and module go in the launch body as today's)
 src/integrations/ide/vscodeText.ts -> mercury/integrations/ide/vscodeText.qk
 src/integrations/ide/launchTasks.ts -> mercury/integrations/ide/launchTasks.qk (a task is one record with optional fields where today's has two arms; an interrupted task is stopped with its call)
 src/integrations/ide/cppProjectProfile.ts -> mercury/integrations/ide/cppProjectProfile.qk
-src/integrations/unity-protocol/unityProject.ts -> mercury/integrations/unity-protocol/unityProject.qk
-src/integrations/blender-protocol/blenderProject.ts -> mercury/integrations/blender-protocol/blenderProject.qk
 src/integrations/ide/cppBuild.ts -> mercury/integrations/ide/cppBuild.qk (configurePreset and configureConventional take the folder the call runs from, which today's reads from the session)
 src/integrations/ide/cppProject.ts -> mercury/integrations/ide/cppBuild.qk (folded: it only named cppProjectProfile's and cppBuild's functions)
 src/integrations/mcp/client/transports.ts -> mercury/integrations/mcp/client/mcpSse.qk (sseTransportFor and the SDK's SSE client: a kept reader job per stream, replies routed by id; the standalone GET stream streamable HTTP opens after initialized lives here too; buildStdioTransport is mcpClient.stdioLine, httpTransportFor mcpHttp; wsTransportFor and proxyTransportFor wait in mcpHttp.connect)
-src/integrations/lsp/godotLane.ts -> mercury/integrations/lsp/godotLane.qk (the bridge is this program's own hidden tcp-bridge verb)
-src/integrations/lsp/respawnEntry.ts -> mercury/integrations/lsp/godotLane.qk (folded: a bridge runs this program itself, so there is no entry script to find)
-src/integrations/ide/godotSession.ts -> mercury/integrations/ide/godotSession.qk (NotYet inside: with MERCURY_GODOT_TOOLS on inside a project, the editor's presence, its current scene and its errors wait for integrations/vulcan addonInstaller, editorPresence, instances and vulcanClient; classCache's SKIP_DIRS lives here)
-src/integrations/ide/blenderDebug.ts -> mercury/integrations/ide/blenderDebug.qk
-src/integrations/vulcan/godotConfigSection.ts -> mercury/integrations/vulcan/godotConfigSection.qk
-src/integrations/vulcan/vulcanGates.ts -> mercury/integrations/vulcan/vulcanGates.qk (NotYet inside: vulcanToolCatalogEnabled and godotToolWithholding, with MERCURY_GODOT_TOOLS on, wait for integrations/vulcan/portabilityHealth godotExecutablePresence)
-src/integrations/ide/launchProfiles.ts -> mercury/integrations/ide/launchProfiles.qk (discovery takes the folder it runs from, which today's reads from the session; with MERCURY_GODOT_TOOLS on, the godot source's current editor scene waits for integrations/vulcan and shows as its source error)
+src/integrations/ide/launchProfiles.ts -> mercury/integrations/ide/launchProfiles.qk (discovery takes the folder it runs from, which today's reads from the session)

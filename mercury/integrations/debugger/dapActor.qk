@@ -3,9 +3,6 @@ const REAP = "reap"
 const CREATE = "create "
 const STOP = "stop "
 const REMOVE = "remove "
-const SESSIONS = "sessions "
-
-type SessionRow = { id: string, adapterKey: string, alive: bool, program: string, lastStopped: dapClient.Stopped | null, terminated: bool, exitDetail: string }
 
 door function summon(): int uses files, network, clock, shell, screen, random {
   return jobs.kept(spawn run())
@@ -31,8 +28,6 @@ function run(): int uses files, network, clock, shell, screen, random {
       rpcMail.answer(letter.serial, dapSessions.stopped(w, letter.body.slice(STOP.length)))
     } else if (letter != null && letter.body.startsWith(REMOVE)) {
       rpcMail.answer(letter.serial, dapSessions.removed(w, letter.body.slice(REMOVE.length)))
-    } else if (letter != null && letter.body.startsWith(SESSIONS)) {
-      rpcMail.answer(letter.serial, json.stringify(sessionRows(w, letter.body.slice(SESSIONS.length))))
     } else if (letter != null) {
       rpcMail.unhalt(ACTOR, letter.owner)
       rpcMail.answer(letter.serial, debugCall.serve(w, letter.owner, letter.body))
@@ -75,23 +70,4 @@ function waitForStopOutcome(owner: string, id: string, timeoutMs: int, seat: str
 function removeSession(owner: string, id: string, seat: string) uses files, network, clock, shell, screen, random {
   const asked: dapSessions.StopAsk = { owner, id, timeoutMs: 0 }
   ask(owner, `${REMOVE}${json.stringify(asked)}`, seat)
-}
-
-function sessionRows(w: dapClient.World, owner: string): SessionRow[] {
-  let rows: SessionRow[] = []
-  for (const i of dapClient.listed(w, owner)) {
-    const s = w.sessions[i]
-    rows.push({ id: s.id, adapterKey: s.adapterKey, alive: dapClient.alive(s), program: s.program, lastStopped: s.lastStopped, terminated: s.terminated, exitDetail: s.exitDetail })
-  }
-  return rows
-}
-
-function listSessions(owner: string, seat: string): SessionRow[] uses files, network, clock, shell, screen, random {
-  if (!rpcMail.alive(ACTOR)) {
-    return []
-  }
-  const reply = rpcMail.wait(ACTOR, owner, rpcMail.post(ACTOR, owner, `${SESSIONS}${owner}`), seat)
-  return json.parse<SessionRow[]>(reply) catch {
-    return []
-  }
 }

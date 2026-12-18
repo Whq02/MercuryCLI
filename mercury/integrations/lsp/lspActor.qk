@@ -5,7 +5,6 @@ const WROTE = "wrote "
 const LANDED = "landed "
 const REPORTS = "reports "
 const PENDING = "pending"
-const SERVER = "server "
 const RESYNC_REPORT_WAIT_MS = 1500
 
 type Landed = { writes: afterWrite.Write[], closes: string[], seat: string }
@@ -13,8 +12,6 @@ type Landed = { writes: afterWrite.Write[], closes: string[], seat: string }
 type Settled = { syncs: afterWrite.Sync[], covered: bool[] }
 
 type Wrote = { path: string, before: string | null, after: string, seat: string }
-
-type LiveServer = { state: string, healthy: bool, restartCount: int }
 const IDLE_STEP_MS = 40
 
 door function summon(): int uses files, network, clock, shell, screen, random {
@@ -60,8 +57,6 @@ function run(): int uses files, network, clock, shell, screen, random {
       rpcMail.answer(letter.serial, json.stringify(delivered(w, letter.body.slice(REPORTS.length))))
     } else if (letter != null && letter.body == PENDING) {
       rpcMail.answer(letter.serial, String(w.pending.length))
-    } else if (letter != null && letter.body.startsWith(SERVER)) {
-      rpcMail.answer(letter.serial, serverState(w, letter.body.slice(SERVER.length)))
     } else if (letter != null && letter.body.startsWith(WROTE)) {
       rpcMail.answer(letter.serial, synced(w, letter.owner, letter.body.slice(WROTE.length)) ? "true" : "false")
     } else if (letter != null) {
@@ -224,26 +219,4 @@ function pendingCount(): int uses files, shell, network, clock, random {
     return 0
   }
   return int(rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", PENDING), "")) ?? 0
-}
-
-function serverState(w: lspServerManager.World, name: string): string {
-  const i = lspServerManager.find(w, name)
-  if (i < 0) {
-    return ""
-  }
-  const live: LiveServer = { state: w.servers[i].state, healthy: lspServerInstance.isHealthy(w.servers[i]), restartCount: w.servers[i].restartCount }
-  return json.stringify(live)
-}
-
-function liveServer(name: string): LiveServer | null uses files, shell, network, clock, random {
-  if (!rpcMail.alive(ACTOR)) {
-    return null
-  }
-  const reply = rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", `${SERVER}${name}`), "")
-  if (reply == "") {
-    return null
-  }
-  return json.parse<LiveServer>(reply) catch {
-    return null
-  }
 }

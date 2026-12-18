@@ -92,9 +92,6 @@ function builtin(cwd: string): Named[] uses files, shell {
   for (const row of clangdLane.builtinClangdServer(cwd)) {
     out.push(row)
   }
-  for (const row of godotLane.builtinGodotServer()) {
-    out.push(row)
-  }
   for (const row of pyrightLane.builtinPyrightServer(cwd)) {
     out.push(row)
   }

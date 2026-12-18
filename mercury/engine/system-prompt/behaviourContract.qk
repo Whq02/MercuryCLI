@@ -8,8 +8,7 @@ const SECTION_OWNERS: Map<string, string> = {
   "dynamic:memory_at_start": "src/sessions/mneme/entryKnapsack.ts",
   "dynamic:harness_map": "src/screen/cockpit-gauges/harnessMap.ts",
   "dynamic:runtime_posture": "src/engine/posture/runtimePosture.ts",
-  "mode:mode-apollo": "src/engine/system-prompt/apolloMode.ts",
-  "mode:mode-vulcan": "src/integrations/vulcan/vulcanGates.ts"
+  "mode:mode-apollo": "src/engine/system-prompt/apolloMode.ts"
 }
 const GROUP_OWNERS: Map<string, string> = {
   static: "src/engine/system-prompt/defaultSystemPrompt.ts",
