@@ -10,7 +10,7 @@ function palette(p: picker.Picker): Modal {
   return { kind: "palette", palette: p }
 }
 
-function ModalPaneBody(modal: Modal, facts: composer.Facts, columns: int, termRows: int, slotRows: int, exitNotice: string): string[] {
+function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int, exitNotice: string): string[] {
   switch (modal.kind) {
     case "help":
       return Help.Help(modal.help, facts, columns, termRows, slotRows, exitNotice)
@@ -19,7 +19,7 @@ function ModalPaneBody(modal: Modal, facts: composer.Facts, columns: int, termRo
   }
 }
 
-function press(modal: Modal, key: keys.Key, facts: composer.Facts, columns: int, termRows: int, slotRows: int): Pressed {
+function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int): Pressed {
   switch (modal.kind) {
     case "help":
       const pressed = Help.press(modal.help, key, facts, columns, termRows, slotRows)

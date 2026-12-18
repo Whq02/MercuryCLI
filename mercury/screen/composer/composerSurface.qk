@@ -38,7 +38,7 @@ function found(query: string, system: string): Found {
   return { total: items.length, items: MercuryCommandPalette.filtered(query, items, MercuryCommandPalette.actionItems(actions(), bindings, platform), graph) }
 }
 
-function files(query: string, facts: composer.Facts): fileSuggestions.SuggestionItem[] {
+function files(query: string, facts: useComposerState.Facts): fileSuggestions.SuggestionItem[] {
   return fileSuggestions.generateFileSuggestions(query, true, facts.system == "windows", facts.home)
 }
 
@@ -67,7 +67,7 @@ function grepped(pressed: MercuryContentSearch.Pressed): Pressed {
   return { surface: state == null ? null : { kind: "contentSearch", contentSearch: state }, act: pressed.text == "" ? "none" : "insert", text: pressed.text }
 }
 
-function press(open: Open, key: keys.Key, facts: composer.Facts, rows: int): Pressed {
+function press(open: Open, key: keys.Key, facts: useComposerState.Facts, rows: int): Pressed {
   switch (open.kind) {
     case "commandPalette":
       return ran(MercuryCommandPalette.press(open.palette, key, found(open.palette.query.text, facts.system).items, rows, !facts.compact))
@@ -85,7 +85,7 @@ function atlased(pressed: MercuryInputAtlas.Pressed): Pressed {
   return { surface: state == null ? null : { kind: "inputAtlas", atlas: state }, act: pressed.order == "" ? "none" : "order", text: pressed.order }
 }
 
-function clicked(open: Open, index: int, facts: composer.Facts): Pressed {
+function clicked(open: Open, index: int, facts: useComposerState.Facts): Pressed {
   switch (open.kind) {
     case "commandPalette":
       const listed = found(open.palette.query.text, facts.system).items
@@ -105,7 +105,7 @@ function clicked(open: Open, index: int, facts: composer.Facts): Pressed {
   }
 }
 
-function externalEditorBox(facts: composer.Facts, columns: int, rows: int): Surface {
+function externalEditorBox(facts: useComposerState.Facts, columns: int, rows: int): Surface {
   const geometry = composerFrame.composerGeometry(rows, columns, facts.permissionMode, "prompt", "x")
   const words = glyphs.truncateToWidth(EXTERNAL_EDITOR_TEXT, columns)
   const pad = max(0, (columns - glyphs.displayWidth(words)) / 2)
@@ -116,7 +116,7 @@ function externalEditorBox(facts: composer.Facts, columns: int, rows: int): Surf
   return { rows: [line, style.paint(repeat("\u{2500}", columns).join(""), { ...color.ink(geometry.borderColor), dim: geometry.borderDim })], row: -1, column: 0 }
 }
 
-function composerSurface(c: composer.Composer, facts: composer.Facts, columns: int, rows: int): Surface | null {
+function composerSurface(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int, rows: int): Surface | null {
   if (c.externalEditorActive) {
     return externalEditorBox(facts, columns, rows)
   }

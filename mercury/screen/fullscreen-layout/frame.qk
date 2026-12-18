@@ -4,34 +4,6 @@ type Centre = { rows: string[], pane: pane.Pane, band: int }
 
 type Args = { state: AppStateStore.AppState, columns: int, rows: int, cockpit: bool, isCompact: bool, plan: helmGeometry.RailPlan }
 
-function facts(state: AppStateStore.AppState): composer.Facts {
-  const composerCrewmate = useCrewmateView.useComposerCrewmate(state)
-  const viewedCrewmate = useCrewmateView.useViewedCrewmate(state)
-  return {
-    model: state.model,
-    effort: state.effort,
-    folder: state.folder,
-    branch: state.branch,
-    permissionMode: state.permissionMode,
-    busy: state.busy,
-    status: state.status,
-    crew: SwitchboardTagBar.crewClockOf(state.crew, state.now),
-    now: state.now,
-    system: state.system,
-    home: state.home,
-    compact: !state.chrome.cockpit,
-    crewmate: useCrewmateModel.useCrewmateIdentity(state),
-    viewingCrewmateName: composerCrewmate == null ? "" : composerCrewmate.name,
-    redirected: composerCrewmate != null && composerCrewmate.pinned && (viewedCrewmate == null || composerCrewmate.taskId != viewedCrewmate.taskId),
-    viewedLive: viewedCrewmate == null ? null : useCrewmateView.crewmateLive(viewedCrewmate),
-    tokenWarning: state.tokenWarning,
-    motion: motionGovernor.idleMotionLevel(state.motion, "glyphs", state.pointer.focused),
-    reducedMotion: state.motion.reducedMotion,
-    seats: state.crew,
-    selected: selection.held(state.pointer.selection) || composerSelection.text(state.composer) != ""
-  }
-}
-
 function centre(a: Args, width: int, height: int): Centre {
   const shown = CrewmateTranscript.TranscriptSwap(a.state)
   if (!a.cockpit) {
@@ -50,7 +22,7 @@ function centre(a: Args, width: int, height: int): Centre {
 
 function fullscreenFrame(a: Args): Shown {
   const band = MercuryFrame.rows(a.state, a.columns, a.rows, a.isCompact)
-  const below = composer.view(a.state.composer, facts(a.state), a.columns, a.rows)
+  const below = composer.view(a.state.composer, useComposerState.facts(a.state), a.columns, a.rows)
   const foot = [...below.overlay, ...band, ...below.rows]
   const height = max(0, a.rows - foot.length)
   const lanesW = a.cockpit && a.plan.lanes ? a.plan.lanesW : 0
@@ -117,7 +89,7 @@ function fullscreenFrame(a: Args): Shown {
   const target = recessBackdrop.recessTargetFor(tokens, a.state.depth)
   const modal = a.state.composer.modal
   if (modal != null) {
-    const view = panes.ModalPaneBody(modal, facts(a.state), a.columns, a.rows, max(0, a.rows - 1), composer.exitNotice(a.state.composer, a.state.now))
+    const view = panes.ModalPaneBody(modal, useComposerState.facts(a.state), a.columns, a.rows, max(0, a.rows - 1), composer.exitNotice(a.state.composer, a.state.now))
     const laid = [color.paint(repeat("\u{2594}", max(1, a.columns)).join(""), tokens.info), ...view].slice(0, a.rows)
     const top = target == null ? (a.rows - laid.length) / 2 : a.rows - laid.length
     rows = [...(target == null ? compositor.block([], a.columns, top) : compositor.block(rows, a.columns, top)), ...laid, ...compositor.block([], a.columns, a.rows - top - laid.length)]

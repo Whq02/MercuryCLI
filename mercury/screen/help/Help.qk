@@ -22,11 +22,11 @@ function listedOf(tab: int, columns: int): useSelectNavigation.Option[] {
   return tab == 1 ? helpCommands.options(commands.builtinCommands().filter(command => !command.isHidden), columns) : []
 }
 
-function innerOf(facts: composer.Facts, columns: int): int {
+function innerOf(facts: useComposerState.Facts, columns: int): int {
   return facts.compact ? max(1, columns) : max(1, columns - 4)
 }
 
-function laid(s: State, facts: composer.Facts, columns: int, termRows: int): Laid {
+function laid(s: State, facts: useComposerState.Facts, columns: int, termRows: int): Laid {
   const inner = innerOf(facts, columns)
   const visibleCount = helpCommands.visibleCountOf(budgetOf(termRows))
   const listed = listedOf(s.tab, columns)
@@ -68,13 +68,13 @@ function topOf(s: State, l: Laid, bodyCap: int): int {
   return max(0, min(top, most))
 }
 
-function centerOf(s: State, facts: composer.Facts, scrolls: bool, exitNotice: string): widgetsComponents.Center {
+function centerOf(s: State, facts: useComposerState.Facts, scrolls: bool, exitNotice: string): widgetsComponents.Center {
   const tabRowSelectable = s.tab == 0 || s.tab == 3
   const footer = exitNotice != "" ? exitNotice : (tabRowSelectable && !scrolls ? "\u{2191}\u{2193} switch tabs" : facts.folder)
   return { view: "help", subtitle: "", footer, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: scrolls && tabRowSelectable }
 }
 
-function bodyCapOf(center: widgetsComponents.Center, facts: composer.Facts, columns: int, slotRows: int): int {
+function bodyCapOf(center: widgetsComponents.Center, facts: useComposerState.Facts, columns: int, slotRows: int): int {
   const guide = widgetsComponents.guideRows(center, columns)
   if (facts.compact) {
     return max(0, slotRows - (slotRows > 1 ? 1 : 0) - (slotRows > 2 ? min(guide, slotRows - 2) : 0))
@@ -82,7 +82,7 @@ function bodyCapOf(center: widgetsComponents.Center, facts: composer.Facts, colu
   return max(1, slotRows - 5 - (guide - 1))
 }
 
-function Help(s: State, facts: composer.Facts, columns: int, termRows: int, slotRows: int, exitNotice: string): string[] {
+function Help(s: State, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int, exitNotice: string): string[] {
   const tokens = useMercuryTokens.tokens()
   const inner = innerOf(facts, columns)
   const l = laid(s, facts, columns, termRows)
@@ -103,7 +103,7 @@ function Help(s: State, facts: composer.Facts, columns: int, termRows: int, slot
   return widgetsComponents.CommandCenter(center, shown, columns, slotRows, facts.compact, tokens)
 }
 
-function press(s: State, key: keys.Key, facts: composer.Facts, columns: int, termRows: int, slotRows: int): Pressed {
+function press(s: State, key: keys.Key, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int): Pressed {
   const l = laid(s, facts, columns, termRows)
   const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
   if (key.name == "escape") {

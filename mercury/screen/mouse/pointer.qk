@@ -161,7 +161,7 @@ function local(zones: click.Zone[], name: string, kind: "press" | "drag" | "rele
 function gestured(mut state: AppStateStore.AppState, g: Gesture, columns: int, rows: int): string {
   switch (g.name) {
     case "input":
-      const took = composerSelection.gesture(state.composer, g, frame.facts(state), columns, rows)
+      const took = composerSelection.gesture(state.composer, g, useComposerState.facts(state), columns, rows)
       state.composer = took.composer
       return took.copy
   }
@@ -187,7 +187,7 @@ function span(view: pane.Pane, row: int, column: int, worded: bool): [int, int] 
 function entered(mut state: AppStateStore.AppState, action: string) {
   const cut = action.indexOf(" ")
   if (cut > 0 && action.slice(0, cut) == "type") {
-    state.composer = composer.hovered(state.composer, action.slice(cut + 1), frame.facts(state))
+    state.composer = composer.hovered(state.composer, action.slice(cut + 1), useComposerState.facts(state))
   }
 }
 
@@ -214,11 +214,11 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
       state.composer = chosen.composer
       return chosen.act == "submit" ? chosen.text : null
     case "surface":
-      const taken = composer.tapped(state.composer, parseInt(rest) ?? -1, frame.facts(state))
+      const taken = composer.tapped(state.composer, parseInt(rest) ?? -1, useComposerState.facts(state))
       state.composer = taken.composer
       return taken.act == "submit" ? taken.text : null
     case "suggest":
-      state.composer = composer.suggestionPicked(state.composer, parseInt(rest) ?? -1, frame.facts(state))
+      state.composer = composer.suggestionPicked(state.composer, parseInt(rest) ?? -1, useComposerState.facts(state))
     case "dismiss":
       state.composer = composer.dismissed(state.composer)
     case "help", "helptab":

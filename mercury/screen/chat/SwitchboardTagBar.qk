@@ -80,7 +80,7 @@ function crewClockOf(seats: helmLanesModelTypes.CrewSeat[], nowMs: int): string 
   return running == 0 ? "" : `${running == 1 ? "crewmate" : "crewmates"} thought for ${statusDuration(max(0, nowMs - from))}`
 }
 
-function statusLine(facts: composer.Facts): string {
+function statusLine(facts: useComposerState.Facts): string {
   if (facts.busy && facts.status != "") {
     return facts.status
   }
@@ -90,11 +90,11 @@ function statusLine(facts: composer.Facts): string {
   return facts.busy ? "" : "ready"
 }
 
-function escBackHint(facts: composer.Facts): string {
+function escBackHint(facts: useComposerState.Facts): string {
   return escRung.escRungHint(escRung.escRungOf(facts.busy, false, false))
 }
 
-function FocusedSessionStatusRow(facts: composer.Facts, columns: int): string {
+function FocusedSessionStatusRow(facts: useComposerState.Facts, columns: int): string {
   const t = useMercuryTokens.tokens()
   const crewmate = facts.crewmate
   const line = crewmate == null ? statusLine(facts) : `${crewmate.address} \u{b7} ${crewmate.running} crewmate${crewmate.running == 1 ? "" : "s"} running`

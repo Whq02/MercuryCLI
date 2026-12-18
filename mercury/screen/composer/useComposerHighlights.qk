@@ -1,4 +1,4 @@
-function useComposerHighlights(c: composer.Composer): textHighlighting.TextHighlight[] {
+function useComposerHighlights(c: useComposerState.Composer): textHighlighting.TextHighlight[] {
   const theme = useMercuryTokens.theme()
   const display = c.input.text
   let spans: textHighlighting.TextHighlight[] = []

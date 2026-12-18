@@ -7,7 +7,7 @@ const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, sh
 function advance(mut s: chat.Screen, bytes: string, now: int): int uses screen {
   press(s, bytes, now)
   renderer.paint(s, now)
-  return s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : s.state.crewOrders.length > 0 ? TICK : s.state.crew.some(seat => seat.state == "running") ? CREW : composer.breathing(s.state.composer, frame.facts(s.state)) ? liveGlyphs.READY_TICK_MS : IDLE
+  return s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : s.state.crewOrders.length > 0 ? TICK : s.state.crew.some(seat => seat.state == "running") ? CREW : composer.breathing(s.state.composer, useComposerState.facts(s.state)) ? liveGlyphs.READY_TICK_MS : IDLE
 }
 
 function queued(mut s: chat.Screen, line: string, fromKeybinding: bool) {
@@ -169,7 +169,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
     }
     const viewing = !covered && s.state.viewingCrewmateTaskId != null
     if (viewing && key.name == "escape") {
-      const listed = composer.suggested(s.state.composer, frame.facts(s.state))
+      const listed = composer.suggested(s.state.composer, useComposerState.facts(s.state))
       let state = s.state
       if (listed.suggestions.length == 0 && listed.files.length == 0 && useComposerRawKeys.escape(state)) {
         s.state = state
@@ -191,7 +191,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
       s.state.composer = useComposerHistory.recallQueuedSend(s.state.composer, line)
       continue
     }
-    const pressed = composer.press(s.state.composer, key, frame.facts(s.state), s.columns, s.rows)
+    const pressed = composer.press(s.state.composer, key, useComposerState.facts(s.state), s.columns, s.rows)
     s.state.composer = pressed.composer
     switch (pressed.act) {
       case "submit":

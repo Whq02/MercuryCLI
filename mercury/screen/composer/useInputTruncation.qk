@@ -1,4 +1,4 @@
-function useInputTruncation(c: composer.Composer): composer.Composer {
+function useInputTruncation(c: useComposerState.Composer): useComposerState.Composer {
   if (c.input.text == "") {
     return { ...c, truncated: false }
   }
