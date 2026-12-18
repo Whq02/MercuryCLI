@@ -121,6 +121,7 @@ function getSystemPrompt(toolNames: string[], model: string, entryPage: string |
     { name: "memory", cacheClass: "project", text: mnemeFrontPage.loadMemoryPrompt("all", "main") },
     { name: "env_info_simple", cacheClass: "project", text: computeSimpleEnvInfo(model) },
     { name: "runtime_posture", cacheClass: "project", text: runtimePosture.getRuntimePostureSection() },
+    { name: "mission", cacheClass: "project", text: served.missionSection(mission.servedMission(processState.getSessionId())) },
     { name: "entry_page", cacheClass: "session", text: entryPage },
     { name: "scratchpad", cacheClass: "session", text: scratchpadLineFor(null) }
   ]
