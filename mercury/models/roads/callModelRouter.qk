@@ -82,7 +82,9 @@ function streamWindows(target: route.Target, request: dialog.Request): driver.Wi
   const idleMs = streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null)
   const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
   const promptTokens = streamIdleBudget.estimateRequestTokens(request)
-  return { firstByteMs: streamIdleBudget.firstByteBudgetMs(cold, promptTokens, idleMs, null), quietMs: streamIdleBudget.silentAfterHeadersWindowMs(target.family, null, cold, promptTokens, idleMs, null) ?? 0, idleMs }
+  const turn = target.family == "openai-compat" ? compatCallModel.turnFacts(target) : null
+  const prefill = turn?.prefill
+  return { firstByteMs: streamIdleBudget.firstByteBudgetMs(cold, promptTokens, idleMs, streamIdleBudget.measuredPrefillMs(promptTokens, prefill)), quietMs: streamIdleBudget.silentAfterHeadersWindowMs(target.family, turn?.dialect, cold, promptTokens, idleMs, prefill) ?? 0, idleMs }
 }
 
 function cacheKey(request: dialog.Request, road: anthropicClient.Road): string uses shell {

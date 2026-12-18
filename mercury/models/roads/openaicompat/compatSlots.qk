@@ -1,0 +1,129 @@
+type SlotHolder = { owner: string, slot: int, pid: int, start?: string, crewmate: bool }
+
+const OWNER_HEX = regex.compile("^[a-f0-9]{64}$", "")
+
+function hexOf(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (const b of bytes) {
+    out += digits[(b >> 4) & 15]
+    out += digits[b & 15]
+  }
+  return out
+}
+
+function sha256Hex(text: string): string {
+  return hexOf(shash256.digest(text.bytes()))
+}
+
+function compatEndpointDigest(baseUrl: string): string {
+  let href = baseUrl
+  const scheme = href.indexOf("://")
+  const pathAt = scheme < 0 ? -1 : href.indexOf("/", scheme + 3)
+  if (scheme >= 0 && pathAt < 0) {
+    href += "/"
+  }
+  while (href.endsWith("/")) {
+    href = href.slice(0, href.length - 1)
+  }
+  if (href.endsWith("/v1")) {
+    href = href.slice(0, href.length - 3)
+  }
+  return sha256Hex(href)
+}
+
+function slotHome(): string uses files, shell {
+  return paths.join(filesPath.style(), localEngineIdentity.engineHome(), "cache/compat-slots")
+}
+
+function holdersOf(text: string): SlotHolder[] {
+  const parsed = wirecore.parse(text)
+  if (parsed == null || parsed.kind != "list") {
+    return []
+  }
+  let out: SlotHolder[] = []
+  for (const row of parsed.list) {
+    if (row is SlotHolder && regex.test(OWNER_HEX, row.owner) && row.slot >= 0 && row.pid > 0) {
+      out.push(row)
+    }
+  }
+  return out
+}
+
+function chooseSlot(holders: SlotHolder[], owner: string, totalSlots: int): int {
+  let counts: Map<int, int> = new Map()
+  let mainSlots: Map<int, bool> = new Map()
+  for (const row of holders) {
+    counts.set(row.slot, (counts.get(row.slot) ?? 0) + 1)
+    if (!row.crewmate) {
+      mainSlots.set(row.slot, true)
+    }
+  }
+  const preferred = (parseInt(owner.slice(0, 8), 16) ?? 0) % totalSlots
+  let slot = preferred
+  for (let step = 0; step <= Math.min(holders.length, totalSlots - 1); step += 1) {
+    const candidate = (preferred + step) % totalSlots
+    const count = counts.get(candidate) ?? 0
+    const best = counts.get(slot) ?? 0
+    if (count < best || (count == best && mainSlots.has(slot) && !mainSlots.has(candidate))) {
+      slot = candidate
+    }
+    if (count == 0) {
+      slot = candidate
+      break
+    }
+  }
+  return slot
+}
+
+function assignLlamacppSlot(baseUrl: string, sessionOwner: string, totalSlots: int, crewmate: bool): int | null uses files, shell, clock, random, screen {
+  if (totalSlots <= 0) {
+    return null
+  }
+  const directory = slotHome()
+  folders.make(directory) catch {
+  }
+  const path = paths.join(filesPath.style(), directory, `${compatEndpointDigest(baseUrl)}.json`)
+  const owner = sha256Hex(sessionOwner)
+  const start = ownerWatch.getProcessStartToken(shell.self())
+  const lockOwner = hexOf(random.bytes(16))
+  try {
+    pidLock.acquirePidLockWithRetry(`${path}.lock`, lockOwner, "assume-alive")
+  } catch (e: pidLock.PidLockBusyError) {
+    debugLog.logForDebugging(`llama.cpp slot affinity unavailable; the engine will select a slot: ${e.message}`, "warn")
+    return null
+  }
+  let holders: SlotHolder[] = []
+  try {
+    holders = holdersOf(files.read(path))
+  } catch (e: files.NotFound) {
+    holders = []
+  } catch (e: files.Denied) {
+    pidLock.releasePidLock(`${path}.lock`, lockOwner)
+    debugLog.logForDebugging(`llama.cpp slot affinity unavailable; the engine will select a slot: ${path} cannot be read`, "warn")
+    return null
+  }
+  const held = holders.find(row => row.owner == owner && row.slot < totalSlots)
+  let live: SlotHolder[] = []
+  for (const row of holders) {
+    if (row.owner == owner || row.slot >= totalSlots || !ownerWatch.isProcessAlive(row.pid)) {
+      continue
+    }
+    const said = row.start
+    const token = said == null || said == "" ? null : ownerWatch.getProcessStartToken(row.pid)
+    if (token == null || token == said) {
+      live.push(row)
+    }
+  }
+  const slot = held != null ? held.slot : chooseSlot(live, owner, totalSlots)
+  live.push({ owner, slot, pid: shell.self(), start: start == "" ? null : start, crewmate })
+  try {
+    fileStore.publishAtomicSync(path, json.stringify(live) + "\n", { mode: 0o600 })
+  } catch (e: durablePublish.DurablePublishError) {
+    pidLock.releasePidLock(`${path}.lock`, lockOwner)
+    debugLog.logForDebugging(`llama.cpp slot affinity unavailable; the engine will select a slot: ${path} cannot be written`, "warn")
+    return null
+  }
+  pidLock.releasePidLock(`${path}.lock`, lockOwner)
+  return slot
+}
