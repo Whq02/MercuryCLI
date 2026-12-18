@@ -224,3 +224,7 @@ src/engine/turn-entry/transitions.ts -> mercury/engine/loop/agentLoop.qk (folded
 src/engine/turn-entry/turnLoopDeps.ts -> not needed: the loop calls the road, the fold and the prune itself; nothing stands in for them
 src/engine/turn-entry/turnAnswerContext.ts -> mercury/engine/turn-entry/stopHooks.qk (folded: the answer's context is the request the turn ends on)
 src/engine/requests/imageValidation.ts -> mercury/engine/requests/imageValidation.qk (checked before each request; an image too big ends the turn with today's words and nothing is sent)
+src/engine/messages/messages.ts -> not needed: it only names again what lives in message-shapes and the other messages files
+src/engine/messages/merge.ts -> mercury/engine/messages/apiPlan.qk (folded: user turns are joined and text is smooshed into a tool result as the plan lays them)
+src/engine/messages/lookups.ts -> not needed: a chat row holds its call, its result and its hook rows together, so the screen looks nothing up across the conversation
+src/engine/messages/wirePairing.ts -> mercury/engine/messages/apiPlan.qk (folded: healWalkableForWire is projectForFamily; thinking from another engine is left out by transport/driver.qk's kept, where today's keeps another Claude model's signed thinking and writes "[reasoning from another model provider — not transferable]" when a reply held nothing else)
