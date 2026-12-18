@@ -221,3 +221,99 @@ function operatorSearchQuery(request: SearchRequest): string {
   }
   return parts.join(" ")
 }
+
+const HEX = "0123456789ABCDEF"
+
+function percent(byte: int): string {
+  return `%${HEX[byte >> 4]}${HEX[byte & 15]}`
+}
+
+function encodeComponent(text: string): string {
+  let out = ""
+  for (const byte of text.bytes()) {
+    const c = String.fromCharCode(byte)
+    if ((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || "-_.!~*'()".includes(c)) {
+      out += c
+    } else {
+      out += percent(byte)
+    }
+  }
+  return out
+}
+
+function formEncode(text: string): string {
+  let out = ""
+  for (const byte of text.bytes()) {
+    const c = String.fromCharCode(byte)
+    if ((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || "*-._".includes(c)) {
+      out += c
+    } else if (c == " ") {
+      out += "+"
+    } else {
+      out += percent(byte)
+    }
+  }
+  return out
+}
+
+function formBody(pairs: string[][]): string {
+  let parts: string[] = []
+  for (const pair of pairs) {
+    parts.push(`${formEncode(pair[0])}=${formEncode(pair[1])}`)
+  }
+  return parts.join("&")
+}
+
+function withQuery(base: string, pairs: string[][]): string {
+  if (pairs.length == 0) {
+    return base
+  }
+  return `${base}${base.includes("?") ? "&" : "?"}${formBody(pairs)}`
+}
+
+function hexValue(c: string): int {
+  const upper = c.toUpperCase()
+  const at = HEX.indexOf(upper)
+  return upper.length == 1 ? at : -1
+}
+
+function formDecode(text: string): string {
+  let bytes: int[] = []
+  let i = 0
+  while (i < text.length) {
+    const c = text[i]
+    if (c == "+") {
+      bytes.push(32)
+      i += 1
+      continue
+    }
+    if (c == "%" && i + 2 < text.length && hexValue(text[i + 1]) >= 0 && hexValue(text[i + 2]) >= 0) {
+      bytes.push(hexValue(text[i + 1]) * 16 + hexValue(text[i + 2]))
+      i += 3
+      continue
+    }
+    bytes.push(text.charCodeAt(i))
+    i += 1
+  }
+  return utf8.repair(String.fromCharCode(...bytes))
+}
+
+function queryParam(url: string, name: string): string | null {
+  const question = url.indexOf("?")
+  if (question < 0) {
+    return null
+  }
+  let query = url.slice(question + 1)
+  const hash = query.indexOf("#")
+  if (hash >= 0) {
+    query = query.slice(0, hash)
+  }
+  for (const pair of query.split("&")) {
+    const eq = pair.indexOf("=")
+    const key = formDecode(eq >= 0 ? pair.slice(0, eq) : pair)
+    if (key == name) {
+      return formDecode(eq >= 0 ? pair.slice(eq + 1) : "")
+    }
+  }
+  return null
+}

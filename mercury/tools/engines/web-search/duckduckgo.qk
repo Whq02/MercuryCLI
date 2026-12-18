@@ -1,0 +1,189 @@
+const DDG_HTML_URL = "https://html.duckduckgo.com/html/"
+const DDG_LITE_URL = "https://lite.duckduckgo.com/lite/"
+const REQUEST_TIMEOUT_MS = 12000
+const CHALLENGE_RE = regex.compile("anomaly-modal|id=\"challenge-form\"|bots use DuckDuckGo too", "i")
+const HTML_FRAME_RE = regex.compile("id=\"links\"|class=\"serp__results\"|class=\"no-results\"|class=\"header__form\"", "")
+const LITE_FRAME_RE = regex.compile("action=[\"']/lite/[\"']|class=['\"]result-link['\"]|No (?:more )?results", "")
+const BLOCK_RE = regex.compile("<div\\s+class=\"(result\\s[^\"]*)\"", "")
+const AD_RE = regex.compile("\\bresult--ad\\b", "")
+const TITLE_RE = regex.compile("<a\\b([^>]*\\bclass=\"result__a\"[^>]*)>([\\s\\S]*?)</a>", "")
+const SNIPPET_RE = regex.compile("<(a|div|span|td)\\b[^>]*\\bclass=\"result__snippet\"[^>]*>([\\s\\S]*?)</\\1>", "")
+const LITE_ROW_RE = regex.compile("<a\\b([^>]*\\bclass=['\"]result-link['\"][^>]*)>([\\s\\S]*?)</a>|<td\\b[^>]*\\bclass=['\"]result-snippet['\"][^>]*>([\\s\\S]*?)</td>", "")
+const DDG_HOST_RE = regex.compile("(^|\\.)duckduckgo\\.com$", "i")
+const DDG_RATE_POLICY: searchPacing.SearchRatePolicy = { intervalMs: 3000, coolDownWaitMs: 40000, why: "Read 2026-10-13: https://duckduckgo.com/terms and https://duckduckgo.com/acceptable-use — no blanket automation ban and no published API rate for these pages; on by default and off by the user's choice is Mercury policy (the owner's ruling 2026-10-14). Client courtesy: serial requests three seconds apart; refusal stops both hosts, Retry-After and exponential backoff are respected." }
+
+type KeylessDoor = "duckduckgo" | "duckduckgo-lite"
+
+type DuckDuckGoPage = { kind: "results" | "challenge" | "unrecognised", hits: searchContract.SearchHit[], reason: string }
+
+function group(found: regex.Match, text: string, k: int): string {
+  return regex.group(found, text, k) ?? ""
+}
+
+function resolveDuckDuckGoHref(href: string | null): string | null {
+  if (href == null || href == "") {
+    return null
+  }
+  let absolute = href
+  if (href.startsWith("//")) {
+    absolute = `https:${href}`
+  } else if (href.startsWith("/")) {
+    absolute = `https://duckduckgo.com${href}`
+  }
+  const host = searchContract.hitHost(absolute)
+  if (host == null) {
+    return null
+  }
+  const lower = absolute.toLowerCase()
+  if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+    return null
+  }
+  const schemeEnd = absolute.indexOf("://") + 3
+  let pathStart = absolute.length
+  for (const stop of ["/", "?", "#"]) {
+    const at = absolute.indexOf(stop, schemeEnd)
+    if (at >= 0 && at < pathStart) {
+      pathStart = at
+    }
+  }
+  const authority = absolute.slice(schemeEnd, pathStart)
+  const hostname = authority.slice(authority.lastIndexOf("@") + 1).split(":")[0].toLowerCase()
+  if (regex.test(DDG_HOST_RE, hostname)) {
+    let path = absolute.slice(pathStart)
+    for (const stop of ["?", "#"]) {
+      const at = path.indexOf(stop)
+      if (at >= 0) {
+        path = path.slice(0, at)
+      }
+    }
+    if (path == "/l/" || path == "/l") {
+      const target = searchContract.queryParam(absolute, "uddg")
+      return target != null && searchContract.httpUrl(target) ? target : null
+    }
+    return null
+  }
+  return absolute
+}
+
+function parseDuckDuckGoHtml(html: string): DuckDuckGoPage {
+  if (regex.test(CHALLENGE_RE, html)) {
+    return { kind: "challenge", hits: [], reason: "" }
+  }
+  const blocks = regex.all(BLOCK_RE, html)
+  if (blocks.length == 0) {
+    if (regex.test(HTML_FRAME_RE, html)) {
+      return { kind: "results", hits: [], reason: "" }
+    }
+    return { kind: "unrecognised", hits: [], reason: "no result frame and no result block on the page" }
+  }
+  let hits: searchContract.SearchHit[] = []
+  for (let index = 0; index < blocks.length; index += 1) {
+    const block = blocks[index]
+    if (regex.test(AD_RE, group(block, html, 1))) {
+      continue
+    }
+    const end = index + 1 < blocks.length ? blocks[index + 1].start : html.length
+    const chunk = html.slice(block.start, end)
+    const title = regex.find(TITLE_RE, chunk, 0)
+    if (title == null) {
+      continue
+    }
+    const url = resolveDuckDuckGoHref(htmlText.readAttribute(group(title, chunk, 1), "href"))
+    if (url == null) {
+      continue
+    }
+    const snippet = regex.find(SNIPPET_RE, chunk, 0)
+    hits.push({ title: htmlText.htmlToText(group(title, chunk, 2)), url, snippet: snippet == null ? "" : htmlText.htmlToText(group(snippet, chunk, 2)), source_type: "duckduckgo" })
+  }
+  return { kind: "results", hits, reason: "" }
+}
+
+function parseDuckDuckGoLite(html: string): DuckDuckGoPage {
+  if (regex.test(CHALLENGE_RE, html)) {
+    return { kind: "challenge", hits: [], reason: "" }
+  }
+  let hits: searchContract.SearchHit[] = []
+  let sawLink = false
+  for (const row of regex.all(LITE_ROW_RE, html)) {
+    const link = regex.group(row, html, 1)
+    if (link != null) {
+      sawLink = true
+      const url = resolveDuckDuckGoHref(htmlText.readAttribute(link, "href"))
+      if (url == null) {
+        continue
+      }
+      hits.push({ title: htmlText.htmlToText(group(row, html, 2)), url, snippet: "", source_type: "duckduckgo" })
+    } else if (hits.length > 0 && hits[hits.length - 1].snippet == "") {
+      hits[hits.length - 1] = { ...hits[hits.length - 1], snippet: htmlText.htmlToText(group(row, html, 3)) }
+    }
+  }
+  if (!sawLink) {
+    if (regex.test(LITE_FRAME_RE, html)) {
+      return { kind: "results", hits: [], reason: "" }
+    }
+    return { kind: "unrecognised", hits: [], reason: "no result frame and no result row on the page" }
+  }
+  return { kind: "results", hits, reason: "" }
+}
+
+function attemptDoor(door: KeylessDoor, url: string, request: searchContract.SearchRequest): searchContract.SearchOutcome uses network, clock, random {
+  let pairs = [["q", searchContract.operatorSearchQuery(request)], ["kl", "us-en"]]
+  if (door == "duckduckgo") {
+    pairs.push(["b", ""])
+  }
+  const response = fetchDeadline.fetchWithProviderDeadline("DuckDuckGo", REQUEST_TIMEOUT_MS, "POST", url, { "content-type": "application/x-www-form-urlencoded", accept: "text/html", "accept-language": "en-US,en;q=0.9", "user-agent": searchContract.searchUserAgent() }, searchContract.formBody(pairs))
+  if (response.status == 0) {
+    return searchContract.searchFailure("network", door, "the request did not complete")
+  }
+  if ([202, 403, 429, 503].includes(response.status)) {
+    const delay = searchPacing.noteRateLimited("duckduckgo", searchPacing.serverSearchWaitMs(response.headers, clock.now()))
+    return searchContract.searchFailure("rate-limited", door, `the site refused automated access; cooling down ${searchPacing.secondsLeftLabel(delay)}; no retry or host swap`)
+  }
+  if (response.status != 200) {
+    return searchContract.searchFailure("network", door, "the page endpoint did not answer")
+  }
+  const page = door == "duckduckgo" ? parseDuckDuckGoHtml(response.body) : parseDuckDuckGoLite(response.body)
+  if (page.kind == "challenge") {
+    const delay = searchPacing.noteRateLimited("duckduckgo", searchPacing.serverSearchWaitMs(response.headers, clock.now()))
+    return searchContract.searchFailure("rate-limited", door, `the bot challenge page refused automated access; cooling down ${searchPacing.secondsLeftLabel(delay)}; no retry or host swap`)
+  }
+  if (page.kind == "unrecognised") {
+    return searchContract.searchFailure("parse-failed", door, page.reason)
+  }
+  searchPacing.noteAnswered("duckduckgo")
+  return searchContract.searchSuccess(door, "keyless", searchContract.normaliseHits(searchContract.filterHitsByDomain(page.hits, request.allowedDomains ?? [], request.blockedDomains ?? []), request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS), null)
+}
+
+function turnThenAttempt(door: KeylessDoor, url: string, request: searchContract.SearchRequest): searchContract.SearchOutcome uses network, clock, random {
+  const waitMs = searchPacing.searchTurn("duckduckgo", DDG_RATE_POLICY)
+  if (waitMs > 0) {
+    return searchContract.searchFailure("rate-limited", "duckduckgo", `cooling down ${searchPacing.secondsLeftLabel(waitMs)}; no request was made`)
+  }
+  return attemptDoor(door, url, request)
+}
+
+function keylessSearch(request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, shell, network, clock, random {
+  if (!searchSetting.duckduckgoScrapingEnabled()) {
+    return searchContract.searchFailure("no-backend", "duckduckgo", `DuckDuckGo page scraping is off (${searchSetting.DUCKDUCKGO_OFF_DOORS})`)
+  }
+  let notes: string[] = []
+  let outcome = turnThenAttempt("duckduckgo", DDG_HTML_URL, request)
+  const first = outcome.failure
+  if (first != null && (first.kind == "network" || first.kind == "parse-failed")) {
+    notes.push(searchContract.failureLine(first))
+    outcome = turnThenAttempt("duckduckgo-lite", DDG_LITE_URL, request)
+  }
+  const notice = searchPacing.takeSearchNotice("duckduckgo-terms", searchSetting.DUCKDUCKGO_TERMS)
+  if (notice != null) {
+    notes = [notice, ...notes]
+  }
+  const success = outcome.success
+  if (success != null) {
+    return { success: { ...success, notes }, failure: null }
+  }
+  const failure = outcome.failure
+  if (failure == null) {
+    return outcome
+  }
+  return { success: null, failure: { ...failure, message: [...notes, failure.message].join(" ") } }
+}
