@@ -1,0 +1,50 @@
+const BYPASSED_ASK_ROADS = ["toolAskRule", "contentAskRule", "orgAskCeiling", "safetyCheckAsk"]
+
+function stringAt(value: Map<string, json.Value>, key: string): bool {
+  const found = value.get(key)
+  return found != null && found.kind == "string"
+}
+
+function decisionReasonReadsFromWire(value: json.Value): bool {
+  if (value == null || value.kind != "map" || !stringAt(value.map, "type")) {
+    return false
+  }
+  const fields = value.map
+  const kind = fields.get("type")
+  switch (kind != null && kind.kind == "string" ? kind.string : "") {
+    case "rule": {
+      const rule = fields.get("rule")
+      const ruleValue = rule != null && rule.kind == "map" ? rule.map.get("ruleValue") : null
+      return ruleValue != null && ruleValue.kind == "map" && stringAt(ruleValue.map, "toolName")
+    }
+    case "mode":
+      return stringAt(fields, "mode")
+    case "hook":
+      return stringAt(fields, "hookName")
+    case "asyncAgent":
+    case "workingDir":
+    case "other":
+      return stringAt(fields, "reason")
+    case "lease": {
+      const refusal = fields.get("refusal")
+      return stringAt(fields, "reason") && refusal != null && refusal.kind == "map" && stringAt(refusal.map, "message")
+    }
+    case "guard":
+      return stringAt(fields, "reason") && stringAt(fields, "guard")
+    case "safetyCheck": {
+      const operatorOnly = fields.get("operatorOnly")
+      return stringAt(fields, "reason") && operatorOnly != null && operatorOnly.kind == "bool"
+    }
+    case "permissionPromptTool":
+      return true
+    case "bypassedAsk": {
+      const road = fields.get("road")
+      return stringAt(fields, "mode") && road != null && road.kind == "string" && BYPASSED_ASK_ROADS.includes(road.string) && decisionReasonReadsFromWire(fields.get("reason"))
+    }
+    case "subcommandResults": {
+      const reasons = fields.get("reasons")
+      return reasons != null && reasons.kind == "list"
+    }
+  }
+  return false
+}

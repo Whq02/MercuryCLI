@@ -83,7 +83,23 @@ function makeDaemonRoster(dir: string, maxInflight: int) {
       } catch (e: shell.NotStarted | FileError | JsonError) {
         daemonLogStamp.say(`[daemon] ${short}: its facts were not published: ${e}`)
       }
-    }, onAsk: null,
-    onScheduleEdit: null, onCloudSeatAsk: null
+    },
+    onAsk: (short, params, requestId) => {
+      try {
+        return permissionAsks.holdWorkerAsk(short, params, requestId)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short}: its permission ask was not held: ${e}`)
+        return permissionAsks.denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(wirecore.text(params, "tool_name"), "no ask owner stands behind this roster"), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+      }
+    },
+    onScheduleEdit: null,
+    onCloudSeatAsk: (short, params, requestId) => {
+      try {
+        return permissionAsks.holdCloudSeatAsk(short, params, requestId)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short}: its cloud crewmate ask was not held: ${e}`)
+        return permissionAsks.cloudSeatAnswer("no-screen", permissionAsks.CLOUD_SEAT_NO_SCREEN_REFUSAL)
+      }
+    }
   })
 }

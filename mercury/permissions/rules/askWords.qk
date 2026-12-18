@@ -1,0 +1,7 @@
+function askToRunWords(toolName: string): string {
+  return `asks to run ${toolName} \u{2014} allow?`
+}
+
+function askBoardQuestion(subject: string, toolName: string): string {
+  return `"${subject}" ${askToRunWords(toolName)}`
+}

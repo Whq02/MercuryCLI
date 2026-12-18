@@ -1,0 +1,74 @@
+let lastStates: Map<string, recordState.RowState> = new Map()
+let askingSessions: string[] = []
+
+door function asking(sessionId: string): bool {
+  return askingSessions.includes(sessionId)
+}
+
+door function setAsking(sessionId: string, on: bool) {
+  askingSessions = askingSessions.filter(id => id != sessionId)
+  if (on) {
+    askingSessions.push(sessionId)
+  }
+}
+
+door function moved(sessionId: string, state: recordState.RowState): recordState.RowState | null {
+  const previous = lastStates.get(sessionId)
+  if (previous == state) {
+    return null
+  }
+  lastStates.set(sessionId, state)
+  return previous
+}
+
+function detailOf(rec: concourseRecord.ConcourseWorkerRecordV1, state: recordState.RowState, alive: bool): string | null {
+  const crash = rec.crash
+  if (crash != null && state == "needs-you") {
+    return crash.reason
+  }
+  if (state == "needs-you" && !alive && rec.pid != null) {
+    return "its process is gone"
+  }
+  if (state == "needs-you" && asking(rec.sessionId)) {
+    return "a permission ask is waiting for you"
+  }
+  const pausedBy = rec.pausedBy
+  if (state == "paused" && pausedBy != null) {
+    return `paused by ${pausedBy}`
+  }
+  return null
+}
+
+function observeSessionStates(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>) uses files, shell, clock, random {
+  for (const rec of workers.values()) {
+    if (rec.sessionId == "") {
+      continue
+    }
+    const pid = rec.pid
+    const alive = pid != null && ownerWatch.isProcessAlive(pid)
+    const state = recordState.concourseRecordState(rec, { needsYou: rec.crash != null || asking(rec.sessionId), alive })
+    const previous = moved(rec.sessionId, state)
+    if (previous == null || !contract.SESSION_STATE_HOOK_STATES.includes(state)) {
+      continue
+    }
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("state", { kind: "string", string: state })
+    fields.set("from", { kind: "string", string: previous })
+    const detail = detailOf(rec, state, alive)
+    if (detail != null) {
+      fields.set("detail", { kind: "string", string: detail })
+    }
+    const title = rec.title
+    if (title != null) {
+      fields.set("title", { kind: "string", string: title })
+    }
+    fields.set("workspace", { kind: "string", string: rec.workspaceId })
+    fields.set("model", { kind: "string", string: rec.modelKey })
+    hookFire.fireHooks("session.state", fields, { scope: { sessionId: rec.sessionId, crewmateId: "", cwd: rec.workspaceId }, budgetMs: 0, permissionMode: "", crewmateType: "" })
+  }
+}
+
+function noteSessionAsking(sessionId: string, on: bool, workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>) uses files, shell, clock, random {
+  setAsking(sessionId, on)
+  observeSessionStates(workers)
+}

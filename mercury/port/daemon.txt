@@ -106,14 +106,16 @@ src/daemon/control/haltDecide.ts -> mercury/daemon/control/haltDecide.qk
 src/daemon/control/haltAll.ts -> mercury/daemon/control/haltAll.qk (the daemon's half; stopping in-process tasks is its caller's)
 src/daemon/control/reconcileRecords.ts -> mercury/daemon/control/reconcileRecords.qk
 src/daemon/control/idleRetirement.ts -> mercury/daemon/control/idleRetirement.qk (missing: a session's pending dispatches, waits for concourseDispatch)
-src/daemon/run/roster.ts -> mercury/daemon/run/daemonRoster.qk (missing: the applied, ask, schedule-edit and cloud-seat hooks)
+src/daemon/run/roster.ts -> mercury/daemon/run/daemonRoster.qk (missing: the applied and schedule-edit hooks)
 src/daemon/session-seat/facts.ts -> mercury/daemon/session-seat/seatFacts.qk
 src/daemon/switchboard/hopIntoSession.ts -> mercury/daemon/switchboard/hopIntoSession.qk (NotYet inside: bringing back a session no runner holds; missing: launch words on a hop, the resume recap, /clear into a fresh session)
 src/daemon/session-seat/stream.ts -> mercury/daemon/session-seat/seatStream.qk
 src/daemon/session-seat/rows.ts -> mercury/daemon/session-seat/seatRows.qk
 src/daemon/session-seat/lifecycle.ts -> mercury/daemon/session-seat/seatRows.qk (folded; missing: the kit and spawn-switch drains, a restarted runner's asks retired)
-src/daemon/concourse-workers/concourseDispatch.ts -> mercury/daemon/concourse-workers/concourseDispatch.qk (NotYet inside: staged and stored pictures; missing: revive on delivery, the replays of held launches, the git-init ask a held launch mints, the control-ops ledger, preflight)
+src/daemon/concourse-workers/concourseDispatch.ts -> mercury/daemon/concourse-workers/concourseDispatch.qk (NotYet inside: staged and stored pictures; missing: revive on delivery, the control-ops ledger, preflight)
 src/daemon/concourse-workers/spec.ts -> mercury/daemon/concourse-workers/spec.qk
 src/daemon/concourse-workers/admit.ts -> mercury/daemon/concourse-workers/admit.qk (NotYet inside: bringing a session back by resumeSessionId; missing: the warm claim, a vacated session's model and code mode carried, a local model not served admitted for the screen)
 src/daemon/concourse-workers/admitCold.ts -> mercury/daemon/concourse-workers/admit.qk (folded; missing: a resumed session's snapshot, effort and arguments read back)
 src/daemon/concourse-workers/admitModel.ts -> mercury/daemon/concourse-workers/admit.qk (folded: dashJoined, modelRefusalWords; missing: resumeModelChoiceOf, codeModeChoiceOf, localModelNotServedNote, the sign-in read in a refusal)
+src/daemon/session-seat/permissionAsks.ts -> mercury/daemon/session-seat/permissionAsks.qk
+src/daemon/session-seat/sessionStateHooks.ts -> mercury/daemon/session-seat/sessionStateHooks.qk (missing: the store calling observeSessionStates on every write)

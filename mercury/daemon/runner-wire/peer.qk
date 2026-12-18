@@ -40,6 +40,7 @@ type PeerState = {
   initWaiters: Waiter[],
   pending: Map<int, Pending>,
   inFlight: Map<int, InFlight>,
+  withdrawn: Map<int, string>,
   holding: bool,
   held: Outgoing[],
   out: string[],
@@ -166,6 +167,7 @@ door function open(side: PeerSide, maxLineBytes: int, badLineLimit: int): int {
     initWaiters: [],
     pending: new Map(),
     inFlight: new Map(),
+    withdrawn: new Map(),
     holding: side == "runner",
     held: [],
     out: [],
@@ -222,6 +224,20 @@ door function holdingOutput(p: int): bool {
 door function pendingCount(p: int): int {
   const s = peers.get(p)
   return s == null ? 0 : s.pending.size
+}
+
+door function withdrawnReason(p: int, id: int): string | null {
+  const found = peers.get(p)
+  if (found == null) {
+    return null
+  }
+  let s: PeerState = found
+  const reason = s.withdrawn.get(id)
+  if (reason != null) {
+    s.withdrawn.delete(id)
+    peers.set(p, s)
+  }
+  return reason
 }
 
 door function inFlightCount(p: int): int {
@@ -668,6 +684,7 @@ function onNotificationLine(mut s: PeerState, method: string, params: json.Value
     entry.aborted = true
     entry.reason = reason ?? ""
     s.inFlight.delete(id)
+    s.withdrawn.set(id, reason ?? "")
     answer(s, id, entry.method, null, wireErrors.shapeOf(wireErrors.cancelled(reason)))
     return
   }

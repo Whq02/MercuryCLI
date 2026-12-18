@@ -40,6 +40,7 @@ type ConcourseAdmitResult = {
   kitSource?: string,
   presetName?: string,
   presetNote?: string,
+  gitOfferRefused?: projectBoundary.GitInitRefusal,
 }
 
 function refused(code: string, error: string): ConcourseAdmitResult {
@@ -184,7 +185,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   }
   const decision = resolution.decision
   if (decision.kind == "refuse") {
-    return { ok: false, code: decision.code, error: decision.reason, moves: decision.moves }
+    return { ok: false, code: decision.code, error: decision.reason, moves: decision.moves, gitOfferRefused: resolution.gitOfferRefused }
   }
   const effectiveIsolation = resolution.effectiveIsolation
   const kit = carriedKit ?? presetKit ?? sessionKit.deriveSessionKitForWorkspace(workspaceId)

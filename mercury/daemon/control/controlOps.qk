@@ -134,10 +134,6 @@ function dispatched(raw: Map<string, json.Value>): string uses files, shell, scr
   const priority = protocol.text(raw, "priority")
   const content = raw.get("content")
   const seatsMax = protocol.number(raw, "seatsMax")
-  let envelope: json.Value[] = []
-  for (const key of ["prompt", "workspaceDir", "targetSessionId", "isolation", "model", "modelKey", "effort", "title", "agentName", "seatsMax", "resumeSessionId", "mode", "agentId", "priority", "content", "permissionMode", "runnerArgv", "kit", "kitPreset", "birthKey", "bornBlank", "restartReason", "sentAt", "origin"]) {
-    envelope.push(raw.get(key))
-  }
   const request: concourseDispatch.ConcourseDispatchRequest = {
     clientMessageId, prompt, workspaceDir,
     targetSessionId: target == "" ? null : target,
@@ -149,7 +145,6 @@ function dispatched(raw: Map<string, json.Value>): string uses files, shell, scr
     content: content != null && content.kind == "list" && content.list.length > 0 ? content.list : null,
     sentAt: named(raw, "sentAt"),
     origin: report || screenCommand ? origin : null,
-    envelope: json.stringify({ kind: "list", list: envelope }),
     launch: {
       workspaceDir, isolation,
       modelKey: named(raw, "model") ?? named(raw, "modelKey"),

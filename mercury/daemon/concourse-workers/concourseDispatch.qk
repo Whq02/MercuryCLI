@@ -37,9 +37,10 @@ type ConcourseDispatchRequest = {
   content: json.Value[] | null,
   sentAt: string | null,
   origin: json.Value,
-  envelope: string,
   launch: admit.ConcourseAdmitRequest,
 }
+
+type Replayed = { clientMessageId: string, title?: string, ok: bool, sessionId?: string, branchName?: string, error?: string }
 
 type ConcourseDispatchResult = {
   ok: bool,
@@ -371,6 +372,25 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
   return deliverDispatch(rec, targetRec.runnerId, row)
 }
 
+function word(value: string | null): json.Value {
+  return value == null ? null : str(value)
+}
+
+function envelopeOf(req: ConcourseDispatchRequest): string uses files {
+  const launch = req.launch
+  const isolation = launch.isolation
+  const seatsMax = launch.seatsMax
+  const content = req.content
+  const kit = launch.kit
+  const fields: json.Value[] = [
+    str(req.prompt), str(concourseAdmission.canonicalWorkspaceId(req.workspaceDir)), word(req.targetSessionId), word(isolation == null ? null : `${isolation}`), word(launch.modelKey), word(launch.effort),
+    word(launch.title), word(launch.agentName), seatsMax == null ? null : { kind: "int", int: seatsMax }, word(launch.resumeSessionId), word(req.mode), word(req.agentId), word(req.priority),
+    content == null ? null : { kind: "list", list: content }, word(launch.permissionMode), { kind: "list", list: launch.runnerArgv.map(token => str(token)) }, kit == null ? null : sessionKit.kitStampOf(kit),
+    word(launch.kitPreset), word(launch.birthKey), { kind: "bool", bool: launch.bornBlank }, word(req.sentAt), req.origin
+  ]
+  return json.stringify({ kind: "list", list: fields })
+}
+
 function heldOpOf(req: ConcourseDispatchRequest): json.Value {
   const launch = req.launch
   let op: Map<string, json.Value> = new Map()
@@ -444,6 +464,14 @@ function launched(start: ConcourseDispatchRecordV1, req: ConcourseDispatchReques
         heldByTitle = title == null ? null : title.slice(0, 60)
       }
       rec = saved({ ...rec, heldReason, heldByTitle, reason: error, heldOp: heldOpOf(req) })
+      const folder = rec.workspaceId
+      if ((heldReason == "no-repository" || heldReason == "unborn-head") && folder != null) {
+        permissionAsks.mintGitInitAsk(folder)
+      }
+      const gitOfferRefused = admitted.gitOfferRefused
+      if (gitOfferRefused != null && folder != null) {
+        permissionAsks.mintGitRefusedReceipt(req.clientMessageId, folder, gitOfferRefused)
+      }
       return { ok: false, clientMessageId: rec.clientMessageId, state: rec.state, stateRevision: rec.stateRevision, error, heldReason, heldByTitle, moves: admitted.moves }
     }
     rec = saved(failedWith(rec, error))
@@ -492,7 +520,7 @@ function dispatch(req: ConcourseDispatchRequest): ConcourseDispatchResult uses f
 
 function attempt(req: ConcourseDispatchRequest, expired: bool): ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
   const digest = digestOf(req.prompt)
-  const envDigest = digestOf(req.envelope)
+  const envDigest = digestOf(envelopeOf(req))
   let existing = readConcourseDispatches().get(req.clientMessageId)
   if (existing != null) {
     if (existing.envelopeDigest == null ? existing.promptDigest != digest : existing.envelopeDigest != envDigest) {
@@ -535,4 +563,96 @@ function attempt(req: ConcourseDispatchRequest, expired: bool): ConcourseDispatc
     return attemptRedirectDelivery(saved(rec), target, req)
   }
   return launched(saved(rec), req)
+}
+
+function gitHeld(r: ConcourseDispatchRecordV1, canonical: string): bool {
+  const waits = normalizeHoldReason(r.heldReason)
+  return r.sessionId == null && r.heldOp != null && r.workspaceId == canonical && (waits == "no-repository" || waits == "unborn-head" || waits == "git-unavailable")
+}
+
+function heldGitRecords(folder: string): ConcourseDispatchRecordV1[] uses files, shell {
+  const canonical = concourseAdmission.canonicalWorkspaceId(folder)
+  let held = readConcourseDispatches().values().filter(r => gitHeld(r, canonical))
+  held.sort((a, b) => a.acceptedAt - b.acceptedAt)
+  return held
+}
+
+function heldGitLaunchesFor(folder: string): permissionAsks.Starting[] uses files, shell {
+  return heldGitRecords(folder).map(r => ({ clientMessageId: r.clientMessageId, title: r.title }))
+}
+
+function requestOfHeld(rec: ConcourseDispatchRecordV1): ConcourseDispatchRequest | null {
+  const op = rec.heldOp
+  if (op == null || op.kind != "map") {
+    return null
+  }
+  const fields = op.map
+  const named = (key: string): string | null => protocol.text(fields, key) == "" ? null : protocol.text(fields, key)
+  const asked = protocol.text(fields, "isolation")
+  const isolation: concourseAdmission.WorkspaceIsolation | null = asked == "exclusive" ? "exclusive" : asked == "shared" ? "shared" : asked == "worktree-isolated" ? "worktree-isolated" : asked == "read-only" ? "read-only" : null
+  const content = fields.get("content")
+  const argv = fields.get("runnerArgv")
+  let runnerArgv: string[] = []
+  if (argv != null && argv.kind == "list") {
+    for (const token of argv.list) {
+      if (token != null && token.kind == "string") {
+        runnerArgv.push(token.string)
+      }
+    }
+  }
+  const carried = fields.get("kit")
+  const verdict = carried == null ? null : sessionKit.validateSessionKit(carried)
+  const seatsMax = protocol.number(fields, "seatsMax")
+  return {
+    clientMessageId: rec.clientMessageId, prompt: protocol.text(fields, "prompt"), workspaceDir: protocol.text(fields, "workspaceDir"), targetSessionId: null, by: named("by"), title: named("title"), mode: named("mode"),
+    agentId: named("agentId"), priority: named("priority"), content: content != null && content.kind == "list" ? content.list : null, sentAt: named("sentAt"), origin: fields.get("origin"),
+    launch: {
+      workspaceDir: protocol.text(fields, "workspaceDir"), isolation, modelKey: named("modelKey"), effort: named("effort"), title: named("title"), agentName: named("agentName"), seatsMax, resumeSessionId: named("resumeSessionId"),
+      permissionMode: named("permissionMode"), permissionModeTyped: false, runnerArgv, bornBlank: protocol.flag(fields, "bornBlank"), resumedAtRest: false, vacatingSessionId: null, birthKey: named("birthKey"),
+      kit: verdict != null && verdict.ok ? verdict.kit : null, kitPreset: named("kitPreset"), bypassConsent: false, by: named("by")
+    }
+  }
+}
+
+function replayHeldRecord(rec: ConcourseDispatchRecordV1): Replayed uses files, shell, screen, network, clock, random, secrets {
+  const req = requestOfHeld(rec)
+  if (req == null) {
+    return { clientMessageId: rec.clientMessageId, title: rec.title, ok: false, error: "the held launch could not be read" }
+  }
+  try {
+    const res = dispatch(req)
+    return { clientMessageId: rec.clientMessageId, title: rec.title, ok: res.ok, sessionId: res.sessionId, branchName: res.branchName, error: res.error }
+  } catch (e: NotYet) {
+    return { clientMessageId: rec.clientMessageId, title: rec.title, ok: false, error: `${e.asked} is not built yet` }
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    debugLog.logForDebugging(`[concourse/dispatch] held replay failed for ${rec.clientMessageId}: ${e.words}`, "debug")
+    return { clientMessageId: rec.clientMessageId, title: rec.title, ok: false, error: e.words }
+  }
+}
+
+function replayGitBlockedDispatches(folder: string): Replayed[] uses files, shell, screen, network, clock, random, secrets {
+  return heldGitRecords(folder).map(rec => replayHeldRecord(rec))
+}
+
+function folderClaimHeld(folder: string): bool uses files, shell {
+  const canonical = concourseAdmission.canonicalWorkspaceId(folder)
+  return concourseStore.readSessionWorkers().values().some(r => r.endedAt == null && r.parkedAt == null && r.workspaceId == canonical && (workerIdentity.workerPidAlive(r) || r.attachedAt != null))
+}
+
+function denyProceedRecords(folder: string): ConcourseDispatchRecordV1[] uses files, shell {
+  if (folderClaimHeld(folder)) {
+    return []
+  }
+  return heldGitRecords(folder).filter(r => {
+    const op = r.heldOp
+    return op != null && op.kind == "map" && !op.map.has("isolation")
+  }).slice(0, 1)
+}
+
+function denyProceedLaunchesFor(folder: string): permissionAsks.Starting[] uses files, shell {
+  return denyProceedRecords(folder).map(r => ({ clientMessageId: r.clientMessageId, title: r.title }))
+}
+
+function replayDenyProceedDispatches(folder: string): Replayed[] uses files, shell, screen, network, clock, random, secrets {
+  return denyProceedRecords(folder).map(rec => replayHeldRecord(rec))
 }

@@ -335,6 +335,11 @@ function close(short: string, reason: string) {
   }
 }
 
+function askWithdrawn(short: string, requestId: int): string | null {
+  const c = connectionOf(short)
+  return c == null ? null : peer.withdrawnReason(c.peer, requestId)
+}
+
 function closed(short: string): bool {
   const c = connectionOf(short)
   return c == null || c.closed || peer.closed(c.peer)

@@ -252,6 +252,7 @@ function onSeatRow(short: string, row: json.Value) uses files, shell, screen, ne
 }
 
 function onSeatSpawned(short: string) uses files, shell, screen, network, clock, random, secrets {
+  permissionAsks.retireWorkerAsks(short, permissionAsks.RUNNER_RESTARTED_ASK_CAUSE)
   const now = clock.now()
   let seat = seatState.seatOf(short)
   seat.lastAnswer = null
