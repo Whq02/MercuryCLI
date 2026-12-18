@@ -100,7 +100,7 @@ function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Ta
       try {
         const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.shape(t), json.parse(part.text))
         if (checked.problem != "") {
-          return dialog.result(part.id, cut(prompts.toolUseError(checked.problem)), true)
+          return dialog.result(part.id, cut(prompts.toolUseError(`${checked.problem}${schemaNotSentHint.buildSchemaNotSentHint(t, history, offered, model) ?? ""}`)), true)
         }
         const refused = guardRefusal(part, checked.value, seat, offered, history)
         if (refused != null) {
