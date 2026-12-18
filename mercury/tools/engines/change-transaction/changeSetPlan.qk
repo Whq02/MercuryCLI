@@ -8,11 +8,11 @@ type PlanContext = {
   ownerKey: string,
   cwd: string,
   hunkRead: ((requested: string, canonical: string) => fileStateCache.FileState | null uses files) | null,
-  exactEdit: (target: ExactTarget, edit: changeSetContracts.ChangeSetMemberEdit) => changeSetContracts.ExactEditOutcome uses files, shell,
-  readEvidence: (target: EvidenceTarget) => Verdict uses files, shell,
-  scopeCheck: ((canonicalPath: string) => string | null uses files, shell) | null,
+  exactEdit: (target: ExactTarget, edit: changeSetContracts.ChangeSetMemberEdit) => changeSetContracts.ExactEditOutcome uses files, shell fails ShellError,
+  readEvidence: (target: EvidenceTarget) => Verdict uses files, shell fails ShellError,
+  scopeCheck: ((canonicalPath: string) => string | null uses files, shell fails ShellError) | null,
   lastRead: ((canonicalPath: string, requestedPath: string) => string | null uses files) | null,
-  seenLinesCheck: ((canonicalPath: string, requestedPath: string, spans: editHunks.HunkSpan[]) => Verdict uses files, shell) | null
+  seenLinesCheck: ((canonicalPath: string, requestedPath: string, spans: editHunks.HunkSpan[]) => Verdict uses files, shell fails ShellError) | null
 }
 
 type Resolved = { member: changeSetContracts.ChangeSetMemberInput, canonical: string, destination: string | null }

@@ -147,3 +147,5 @@ src/tools/edit/call/readKnowledge.ts -> mercury/tools/edit/call/readKnowledge.qk
 src/tools/edit/call/editMatching.ts -> mercury/platform/text/editMatching.qk (folded)
 src/tools/edit/call/typography.ts -> mercury/platform/text/typography.qk (folded)
 src/tools/kit/names/edit.ts -> mercury/tools/kit/names/namesEdit.qk
+src/tools/change-set/ChangeSetTool.ts -> mercury/tools/change-set/ChangeSetTool.qk
+src/tools/change-set/call.ts -> mercury/tools/change-set/changeSetCall.qk

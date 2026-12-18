@@ -1,4 +1,5 @@
 const TOOLS: tool.Tool[] = [
+  ChangeSetTool.TOOL,
   BashTool.TOOL,
   BrowserTool.TOOL,
   GlobTool.TOOL,
