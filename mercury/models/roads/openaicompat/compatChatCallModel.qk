@@ -20,6 +20,9 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
   if (target.family == "gemini") {
     return geminiCallModel.admit(target, request, now)
   }
+  if (target.family == "bedrock") {
+    return bedrockCallModel.admit(target, request)
+  }
   const line = route.lane(target.family)
   const lane = road(target.family)
   if (line == null || lane == null) {
@@ -132,6 +135,9 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   }
   if (target.family == "gemini") {
     return geminiCallModel.prepared(target, request)
+  }
+  if (target.family == "bedrock") {
+    return bedrockCallModel.prepared(target, request)
   }
   const lane = road(target.family)
   if (lane == null) {
