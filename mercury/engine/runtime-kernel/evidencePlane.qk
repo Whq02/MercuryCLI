@@ -1,0 +1,103 @@
+const RING_CAP = 256
+const EVICTED_MEMORY = 256
+const OWNER_CAP = 64
+
+type OwnerEvidence = { records: Map<string, runtimeEvidence.EvidenceRecord>, order: string[], dedupe: Map<string, string>, evicted: string[] }
+
+type RecordEvidenceInput = { owner: string, kind: runtimeEvidence.EvidenceKind, origin: runtimeEvidence.EvidenceOrigin, claim: string, refs?: string[], details?: json.Value, dedupeKey?: string, id?: string }
+
+let owners: Map<string, OwnerEvidence> = new Map()
+
+door function peek(owner: string): OwnerEvidence | null {
+  return owners.get(owner)
+}
+
+door function put(owner: string, owned: OwnerEvidence) {
+  owners.delete(owner)
+  owners.set(owner, owned)
+  while (owners.size > OWNER_CAP) {
+    owners.delete(owners.keys()[0])
+  }
+}
+
+function hexId(bytes: int[]): string {
+  let hex = ""
+  for (const byte of bytes) {
+    hex += "0123456789abcdef"[byte >> 4]
+    hex += "0123456789abcdef"[byte & 15]
+  }
+  return hex
+}
+
+function recordCanonicalEvidence(input: RecordEvidenceInput): runtimeEvidence.EvidenceRecord uses clock, random {
+  let record: runtimeEvidence.EvidenceRecord = { version: runtimeEvidence.EVIDENCE_CONTRACT_VERSION, id: input.id ?? `ev-${hexId(random.bytes(6))}`, owner: input.owner, kind: input.kind, origin: input.origin, claim: input.claim, state: "present", observedAt: clock.now(), refs: input.refs ?? [] }
+  const details = input.details
+  if (details != null) {
+    record = { ...record, details }
+  }
+  let owned = peek(input.owner) ?? { records: new Map(), order: [], dedupe: new Map(), evicted: [] }
+  const dedupeKey = input.dedupeKey
+  if (dedupeKey != null && dedupeKey != "") {
+    const previous = owned.dedupe.get(dedupeKey)
+    if (previous != null) {
+      const old = owned.records.get(previous)
+      if (old != null && old.state == "present") {
+        owned.records.set(previous, { ...old, state: "superseded" })
+      }
+    }
+    owned.dedupe.set(dedupeKey, record.id)
+  }
+  owned.records.set(record.id, record)
+  owned.order.push(record.id)
+  while (owned.order.length > RING_CAP) {
+    const dropped = owned.order[0]
+    owned.order = owned.order.slice(1)
+    owned.records.delete(dropped)
+    owned.evicted.push(dropped)
+    if (owned.evicted.length > EVICTED_MEMORY) {
+      owned.evicted = owned.evicted.slice(1)
+    }
+  }
+  put(input.owner, owned)
+  return record
+}
+
+function evidenceFor(owner: string): runtimeEvidence.EvidenceRecord[] {
+  const owned = peek(owner)
+  let rows: runtimeEvidence.EvidenceRecord[] = []
+  if (owned == null) {
+    return rows
+  }
+  for (const id of owned.order) {
+    const r = owned.records.get(id)
+    if (r != null) {
+      rows.push(r)
+    }
+  }
+  return rows
+}
+
+function evidenceById(owner: string, id: string): runtimeEvidence.EvidenceRecord | null {
+  const owned = peek(owner)
+  return owned == null ? null : owned.records.get(id)
+}
+
+function evidenceEvicted(owner: string, id: string): bool {
+  const owned = peek(owner)
+  return owned != null && owned.evicted.includes(id)
+}
+
+function noteExecutionEvent(ordered: executionPlane.OrderedExecutionEvent) uses clock, random {
+  const event = ordered.event
+  const to = event.to
+  if (event.type != "transition" || to == null || !["succeeded", "failed", "stopped", "unavailable", "indeterminate", "cancelled"].includes(to)) {
+    return
+  }
+  const record = event.record
+  const outcome = record.outcome
+  const reason = outcome == null ? null : outcome.reason
+  let details: Map<string, json.Value> = new Map()
+  details.set("kind", { kind: "string", string: record.spec.kind })
+  details.set("generation", { kind: "int", int: record.generation })
+  recordCanonicalEvidence({ owner: ordered.owner, kind: "execution", origin: "observed", claim: `${record.spec.label} settled ${to}${reason != null && reason != "" ? ` — ${reason.slice(0, 120)}` : ""}`, refs: [`mercury://execution/${record.spec.id}`], details: { kind: "map", map: details } })
+}

@@ -1,0 +1,227 @@
+const SETTLED_RING_CAP = 128
+const OWNER_CAP = 64
+
+type OwnerExecutions = { records: Map<string, execution.ExecutionRecord>, generations: Map<string, int>, eventSeq: int }
+
+type OrderedExecutionEvent = { owner: string, seq: int, event: execution.ExecutionEvent }
+
+type RegisterExecutionInput = { owner: string, id: string, kind: execution.ExecutionKind, label: string, lifecycle: execution.ExecutionLifecycle, cwd?: string, startedBy?: string, metadata?: json.Value, externalIdentity?: execution.ExecutionExternalIdentity, outputRef?: string, initialState?: execution.ExecutionState }
+
+type TransitionOptions = { generation?: int, outcome?: execution.ExecutionOutcome, externalIdentity?: execution.ExecutionExternalIdentity, outputRef?: string, evidenceRefs?: string[] }
+
+type ListExecutionsOptions = { kind?: execution.ExecutionKind, liveOnly?: bool, limit?: int }
+
+failure ExecutionRegistrationError { message: string }
+
+failure ExecutionGenerationError { message: string }
+
+let owners: Map<string, OwnerExecutions> = new Map()
+let stopRequests: Map<string, bool> = new Map()
+
+door function peek(owner: string): OwnerExecutions | null {
+  return owners.get(owner)
+}
+
+door function put(owner: string, owned: OwnerExecutions) {
+  owners.delete(owner)
+  owners.set(owner, owned)
+  while (owners.size > OWNER_CAP) {
+    owners.delete(owners.keys()[0])
+  }
+}
+
+door function bumpSeq(owner: string): int {
+  const owned = owners.get(owner)
+  if (owned == null) {
+    return 0
+  }
+  owners.set(owner, { ...owned, eventSeq: owned.eventSeq + 1 })
+  return owned.eventSeq + 1
+}
+
+door function markStop(kind: execution.ExecutionKind, id: string) {
+  stopRequests.set(`${kind}:${id}`, true)
+}
+
+door function stopRequested(kind: execution.ExecutionKind, id: string): bool {
+  return stopRequests.get(`${kind}:${id}`) ?? false
+}
+
+door function clearStop(kind: execution.ExecutionKind, id: string) {
+  stopRequests.delete(`${kind}:${id}`)
+}
+
+function emit(owner: string, event: execution.ExecutionEvent) uses clock, random {
+  const seq = bumpSeq(owner)
+  evidencePlane.noteExecutionEvent({ owner, seq, event })
+}
+
+function pruneSettled(mut owned: OwnerExecutions) {
+  let settled: execution.ExecutionRecord[] = []
+  for (const [_, r] of owned.records) {
+    if (execution.isTerminalExecutionState(r.state)) {
+      settled.push(r)
+    }
+  }
+  settled.sort((a, b) => (a.settledAt ?? 0) - (b.settledAt ?? 0))
+  const excess = settled.length - SETTLED_RING_CAP
+  for (let i = 0; i < excess; i += 1) {
+    owned.records.delete(settled[i].spec.id)
+  }
+}
+
+function registerExecution(input: RegisterExecutionInput): execution.ExecutionRecord uses clock, random fails ExecutionRegistrationError {
+  let owned = peek(input.owner) ?? { records: new Map(), generations: new Map(), eventSeq: 0 }
+  const existing = owned.records.get(input.id)
+  if (existing != null && !execution.isTerminalExecutionState(existing.state)) {
+    fail ExecutionRegistrationError { message: `execution '${input.id}' is still live ('${existing.state}') — settle it before registering a new generation (restart = settle, then register)` }
+  }
+  const generation = (owned.generations.get(input.id) ?? 0) + 1
+  owned.generations.set(input.id, generation)
+  const now = clock.now()
+  const state = input.initialState ?? "queued"
+  let spec: execution.ExecutionSpec = { version: execution.EXECUTION_CONTRACT_VERSION, id: input.id, owner: input.owner, kind: input.kind, label: input.label, lifecycle: input.lifecycle }
+  const cwd = input.cwd
+  if (cwd != null) {
+    spec = { ...spec, cwd }
+  }
+  const startedBy = input.startedBy
+  if (startedBy != null) {
+    spec = { ...spec, startedBy }
+  }
+  const metadata = input.metadata
+  if (metadata != null) {
+    spec = { ...spec, metadata }
+  }
+  let record: execution.ExecutionRecord = { spec, generation, state, updatedAt: now, evidenceRefs: [] }
+  if (state != "queued") {
+    record = { ...record, startedAt: now }
+  }
+  const identity = input.externalIdentity
+  if (identity != null) {
+    record = { ...record, externalIdentity: identity }
+  }
+  const outputRef = input.outputRef
+  if (outputRef != null) {
+    record = { ...record, outputRef }
+  }
+  owned.records.set(input.id, record)
+  pruneSettled(owned)
+  put(input.owner, owned)
+  emit(input.owner, { type: "registered", record, from: null, to: null })
+  return record
+}
+
+function transitionExecution(owner: string, id: string, to: execution.ExecutionState, opts: TransitionOptions): execution.ExecutionRecord | null uses clock, random fails execution.ExecutionTransitionError | ExecutionGenerationError {
+  let owned = peek(owner)
+  if (owned == null) {
+    return null
+  }
+  const record = owned.records.get(id)
+  if (record == null) {
+    return null
+  }
+  const generation = opts.generation
+  if (generation != null && generation != record.generation) {
+    fail ExecutionGenerationError { message: `stale generation for execution '${id}': caller holds gen ${generation}, the record is gen ${record.generation} — re-read before acting` }
+  }
+  const from = record.state
+  if (from == to && execution.isTerminalExecutionState(to)) {
+    return record
+  }
+  if (!execution.canTransitionExecution(from, to)) {
+    const refused = execution.transitionError(id, from, to)
+    fail refused
+  }
+  const now = clock.now()
+  let next: execution.ExecutionRecord = { ...record, state: to, updatedAt: now }
+  if (record.startedAt == null && to != "queued") {
+    next = { ...next, startedAt: now }
+  }
+  if (execution.isTerminalExecutionState(to)) {
+    next = { ...next, settledAt: now }
+  }
+  const outcome = opts.outcome
+  if (outcome != null) {
+    next = { ...next, outcome }
+  }
+  const identity = opts.externalIdentity
+  if (identity != null) {
+    next = { ...next, externalIdentity: identity }
+  }
+  const outputRef = opts.outputRef
+  if (outputRef != null) {
+    next = { ...next, outputRef }
+  }
+  const refs = opts.evidenceRefs
+  if (refs != null) {
+    next = { ...next, evidenceRefs: [...record.evidenceRefs, ...refs] }
+  }
+  owned.records.set(id, next)
+  if (execution.isTerminalExecutionState(to)) {
+    pruneSettled(owned)
+  }
+  put(owner, owned)
+  emit(owner, { type: "transition", record: next, from, to })
+  return next
+}
+
+function requestStopExecution(owner: string, id: string): execution.ExecutionRecord | null uses clock, random fails execution.ExecutionTransitionError | ExecutionGenerationError {
+  const owned = peek(owner)
+  const record = owned == null ? null : owned.records.get(id)
+  if (record == null) {
+    return null
+  }
+  if (execution.isTerminalExecutionState(record.state) || record.state == "stopping") {
+    return record
+  }
+  if (record.state == "queued") {
+    return transitionExecution(owner, id, "cancelled", { outcome: { reason: "stop requested before start" } })
+  }
+  const next = transitionExecution(owner, id, "stopping", {})
+  if (next != null) {
+    markStop(record.spec.kind, id)
+  }
+  return next
+}
+
+function settleExecution(owner: string, id: string, state: execution.ExecutionState, opts: TransitionOptions): execution.ExecutionRecord | null uses clock, random fails execution.ExecutionTransitionError | ExecutionGenerationError {
+  if (!execution.isTerminalExecutionState(state)) {
+    const owned = peek(owner)
+    const record = owned == null ? null : owned.records.get(id)
+    const refused = execution.transitionError(id, record == null ? "queued" : record.state, state)
+    fail refused
+  }
+  return transitionExecution(owner, id, state, opts)
+}
+
+function getExecution(owner: string, id: string): execution.ExecutionRecord | null {
+  const owned = peek(owner)
+  return owned == null ? null : owned.records.get(id)
+}
+
+function executionExpired(owner: string, id: string): bool {
+  const owned = peek(owner)
+  return owned != null && owned.generations.has(id) && !owned.records.has(id)
+}
+
+function listExecutions(owner: string, opts: ListExecutionsOptions): execution.ExecutionRecord[] {
+  const owned = peek(owner)
+  if (owned == null) {
+    return []
+  }
+  const limit = math.min(math.max(opts.limit ?? 100, 1), 500)
+  let rows: execution.ExecutionRecord[] = []
+  for (const [_, r] of owned.records) {
+    const kind = opts.kind
+    if (kind != null && r.spec.kind != kind) {
+      continue
+    }
+    if (opts.liveOnly == true && execution.isTerminalExecutionState(r.state)) {
+      continue
+    }
+    rows.push(r)
+  }
+  rows.sort((a, b) => b.updatedAt - a.updatedAt)
+  return rows.slice(0, limit)
+}

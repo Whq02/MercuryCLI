@@ -1,0 +1,11 @@
+type Op = "run" | "status" | "list"
+
+type Input = { op: Op, objective?: string, steps?: journeyContracts.JourneyStep[], cleanup?: "stop-started" | "keep", id?: string }
+
+type Output = { op: Op, result: string, outcome: string, journeyState?: string }
+
+const TOOL: tool.Tool = { name: "Journey", description: prompts.JOURNEY_DESCRIPTION, schema: prompts.JOURNEY_SCHEMA, call: journeyCall.call, deferred: true, searchHint: "verify local applications with ordered checks and per-step evidence", enabled: journeysOn, isReadOnly: given => wirecore.text(given, "op") != "run" }
+
+function journeysOn(): bool uses files, shell fails FileError | ShellError {
+  return journeyContracts.journeysEnabled()
+}

@@ -123,3 +123,8 @@ src/engine/requests/retryJitter.ts -> mercury/engine/requests/withRetry.qk (fold
 src/engine/attachment-shapes/mentions.ts -> mercury/engine/attachment-shapes/mentions.qk
 src/engine/attachments/mentionResolvers.ts -> mercury/engine/attachments/mentionResolvers.qk
 src/engine/attachment-shapes/fileReadDenied.ts -> mercury/engine/attachment-shapes/fileReadDenied.qk
+src/engine/execution-plane/execution.ts -> mercury/engine/execution-plane/execution.qk
+src/engine/execution-plane/executionPlane.ts -> mercury/engine/execution-plane/executionPlane.qk
+src/engine/execution-plane/owner.ts -> mercury/engine/execution-plane/executionOwner.qk
+src/engine/runtime-kernel/evidence.ts -> mercury/engine/runtime-kernel/runtimeEvidence.qk
+src/engine/runtime-kernel/evidencePlane.ts -> mercury/engine/runtime-kernel/evidencePlane.qk
