@@ -66,3 +66,42 @@ function hostKeyChangedWords(label: string, said: string, nothing: string): stri
   const forget = name == null ? `remove its line from ${kept}` : `forget its old key with ssh-keygen -R ${boxExecution.shQuote(name)} -f ${boxExecution.shQuote(kept)}`
   return `${label} \u{b7} its host key has changed${sent == null ? "" : ` \u{b7} it now sends ${regex.group(sent, said, 1) ?? ""} ${regex.group(sent, said, 2) ?? ""}`} \u{b7} ${nothing}\nIf you rebuilt the machine, that is why: ${forget} and start again. If you did not, something may sit between this computer and it.`
 }
+
+const TO_FIRST_COLON = regex.compile("^[^:]*: ", "")
+const CONNECT_TO = regex.compile("^connect to host \\S+ port \\d+: ", "")
+
+function testIt(target: hostSsh.SshTarget): string {
+  const key = target.key ?? ""
+  const port = target.port ?? 0
+  const user = target.user ?? ""
+  return `Test it: ssh${key != "" ? ` -i ${boxExecution.shQuote(key)}` : ""}${port != 0 ? ` -p ${port}` : ""} ${user != "" ? `${user}@` : ""}${target.host} true`
+}
+
+function reachBox(label: string, target: hostSsh.SshTarget, stopped: () => bool): HostKeySaved | null uses files, shell, clock fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const watch = watchHostKey(target) catch (e: hostStore.HostFailed) {
+    fail computeTransport.ComputeFailed { message: e.message }
+  }
+  const probe = computeTransport.reach(target, "true", stopped)
+  if (probe.code == 0) {
+    return savedAfter(watch)
+  }
+  const changed = hostKeyChangedWords(label, probe.stderr, "nothing was started")
+  if (changed != null) {
+    fail computeTransport.ComputeFailed { message: changed }
+  }
+  const said = probe.stderr.split("\n").map(line => computeTransport.stripTerminalControls(line)).filter(line => line != "")
+  const last = said.length > 0 ? said[said.length - 1] : hostSsh.sshSaidNothing("ssh", probe.code, probe.stderr) ? hostSsh.SSH_SAID_NOTHING : `ssh exited ${probe.code}`
+  const denied = said.find(line => line.includes("Permission denied"))
+  if (denied != null) {
+    let reason = regex.replace(TO_FIRST_COLON, denied, "")
+    if (reason.endsWith(".")) {
+      reason = reason.slice(0, reason.length - 1)
+    }
+    fail computeTransport.ComputeFailed { message: `${label} \u{b7} could not sign in \u{b7} ${reason} \u{b7} nothing was started\nThe machine refused the key saved for ${label}. ${testIt(target)}` }
+  }
+  if (probe.code != 255) {
+    fail computeTransport.ComputeFailed { message: `${label} \u{b7} signed in, and the machine ran no command for this account \u{b7} ${last} \u{b7} nothing was started\n${testIt(target)}` }
+  }
+  const cause = regex.replace(CONNECT_TO, last.startsWith("ssh: ") ? last.slice(5) : last, "")
+  fail computeTransport.ComputeFailed { message: `${label} \u{b7} no answer from ${target.host} port ${target.port ?? 22} \u{b7} ${cause} \u{b7} nothing was started\nIs the machine on, and is that still its address? A rented machine can change both when it restarts. ${testIt(target)}` }
+}
