@@ -406,7 +406,37 @@ function getAllMcpConfigs(): Resolved uses files, shell {
   }
   let found = getMercuryMcpConfigs()
   merge(found.servers, dynamic)
-  return found
+  const connectors = anthropicConnectors.remembered()
+  if (doesEnterpriseMcpConfigExist() || connectors == null || connectors.size == 0) {
+    return found
+  }
+  let servers = dedupAnthropicConnectors(filterMcpServersByPolicy(connectors), found.servers)
+  merge(servers, found.servers)
+  return { servers, errors: found.errors }
+}
+
+function dedupAnthropicConnectors(connectors: Map<string, mcpServerRecords.ServerConfig>, manual: Map<string, mcpServerRecords.ServerConfig>): Map<string, mcpServerRecords.ServerConfig> uses files, shell {
+  let claimed: Map<string, string> = new Map()
+  for (const [name, config] of narrowToConnectable(manual)) {
+    const signature = getMcpServerSignature(config)
+    if (signature != null && !claimed.has(signature)) {
+      claimed.set(signature, name)
+    }
+  }
+  let servers: Map<string, mcpServerRecords.ServerConfig> = new Map()
+  for (const [name, config] of connectors) {
+    const signature = getMcpServerSignature(config)
+    if (signature == null) {
+      servers.set(name, config)
+      continue
+    }
+    if (claimed.has(signature)) {
+      continue
+    }
+    claimed.set(signature, name)
+    servers.set(name, config)
+  }
+  return servers
 }
 
 function getMcpConfigByName(name: string): mcpServerRecords.ServerConfig | null uses files, shell {

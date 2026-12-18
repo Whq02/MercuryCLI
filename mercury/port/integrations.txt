@@ -273,7 +273,7 @@ src/integrations/mcp/client/transports.ts -> mercury/integrations/mcp/client/mcp
 src/integrations/mcp/mcpServer.ts -> mercury/integrations/mcp/mcpServer.qk (mcp serve: initialize and the 2026 server/discover, tools/list and tools/call over stdio, each call through validateInput, the guards and the permission decision with no asks; a result's toolUseResult is the JSON today's writes from result.data)
 src/integrations/ide/launchProfiles.ts -> mercury/integrations/ide/launchProfiles.qk (discovery takes the folder it runs from, which today's reads from the session)
 src/integrations/mcp/client/needsAuth.ts -> mercury/integrations/mcp/mcpAuth.qk (the needs-auth cache under the quicksilver home)
-src/integrations/mcp/serverConfigs.ts -> mercury/integrations/mcp/serverConfigs.qk (the claude.ai connectors join waits for integrations/mcp/anthropicConnectors; a server added is stored as written, less its scope)
+src/integrations/mcp/serverConfigs.ts -> mercury/integrations/mcp/serverConfigs.qk (a server added is stored as written, less its scope)
 src/integrations/ide/launchProfiles.ts -> mercury/integrations/ide/launchProfiles.qk (discovery takes the folder it runs from, which today's reads from the session)
 src/integrations/mcp/elicitationHandler.ts -> mercury/integrations/mcp/elicitationHandler.qk (the queue a chat screen or the runner answers: attachAnswerer, pending, respond, completed; with none attached a server's elicitation/create is answered cancel, as today's default handler and a host without elicitation answer it; elicitationPausedClock waits for the MCP call idle watchdog)
 src/integrations/mcp/elicitationValidation.ts -> mercury/integrations/mcp/elicitationValidation.qk (the natural-language date retry runs on the model target its caller gives)
@@ -350,3 +350,5 @@ src/integrations/mcp/kitDial.ts -> mercury/integrations/mcp/kitDial.qk (dropMcpS
 src/integrations/mcp/kitCompletion.ts -> mercury/integrations/mcp/kitCompletion.qk
 src/integrations/mcp/liveConfig.ts -> mercury/integrations/mcp/liveConfig.qk (watches the settings and the global config by their stamps each second; a new project server still waiting for approval is skipped for the session where today's asks on a card; a hosted worker's kit edit is applied to the process's own kit, not sent to the daemon)
 src/integrations/mcp/dynamicMcpSeed.ts -> mercury/boot/main/mcpConfigs.qk (folded: the --mcp servers and --only-mcp are kept there)
+src/integrations/mcp/anthropicConnectors.ts -> mercury/integrations/mcp/anthropicConnectors.qk (the claude.ai sign-in's scopes are kept from this build on: one saved before reads as lacking user:mcp_servers until signed in again; its debug lines are not written)
+src/integrations/mcp/client/fetch.ts -> mercury/integrations/mcp/mcpHttp.qk (folded: the claude.ai proxy's bearer, refreshed before and once after a 401; a tools/call is bounded by the tool timeout, other requests by their caller's limit; headers are not logged)

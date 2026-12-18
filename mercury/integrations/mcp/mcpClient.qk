@@ -686,6 +686,7 @@ function connectConfigured() uses files, network, shell, clock, random, secrets 
   if (!begin(clock.now())) {
     return
   }
+  anthropicConnectors.fetchAnthropicConnectorsIfEligible()
   const fenced = bulkParts.fenceMcpPrefixCollisions(serverConfigs.getAllMcpConfigs().servers)
   for (const each of fenced.collided) {
     keep(failedConn(each.name, each.config, each.error))
