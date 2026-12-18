@@ -1,0 +1,8 @@
+const COMPOSER_COLUMNS = 96
+
+const COMPOSER_SLOT_MAX_ROWS = 8
+
+function promptsComposerRows(bufferLength: int): int {
+  const inputLines = max(1, (bufferLength + COMPOSER_COLUMNS) / COMPOSER_COLUMNS)
+  return min(1 + inputLines, COMPOSER_SLOT_MAX_ROWS)
+}

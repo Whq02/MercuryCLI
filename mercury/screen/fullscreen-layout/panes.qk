@@ -1,4 +1,4 @@
-type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State } | { kind: "critter", critter: CritterSelect.State } | { kind: "skills", skills: SkillsMenu.State } | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string } | { kind: "atlas", atlas: MercuryInputAtlas.State, system: string } | { kind: "export", export: ExportDialog.Held } | { kind: "submodels", picker: SubModelPicker.State } | { kind: "capabilities", capabilities: CapabilityManagerView.State } | { kind: "daemon", daemon: DaemonView.State } | { kind: "accounts", accounts: AccountView.State } | { kind: "permissions", permissions: PermissionRuleList.State }
+type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State } | { kind: "critter", critter: CritterSelect.State } | { kind: "skills", skills: SkillsMenu.State } | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string } | { kind: "atlas", atlas: MercuryInputAtlas.State, system: string } | { kind: "export", export: ExportDialog.Held } | { kind: "submodels", picker: SubModelPicker.State } | { kind: "capabilities", capabilities: CapabilityManagerView.State } | { kind: "daemon", daemon: DaemonView.State } | { kind: "accounts", accounts: AccountView.State } | { kind: "permissions", permissions: PermissionRuleList.State } | { kind: "workbench", workbench: PromptsPanel.State }
 
 type Pressed = { modal: Modal | null, act: "none" | "stage" | "run" | "order", text: string }
 
@@ -38,6 +38,8 @@ function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int
       return pane(CapabilityManagerView.CapabilityManagerView(modal.capabilities, columns, termRows, slotRows, facts.compact, facts.now))
     case "accounts":
       return pane(AccountView.AccountView(modal.accounts, columns, slotRows, facts.compact))
+    case "workbench":
+      return pane(PromptsPanel.PromptsPanel(modal.workbench, columns, slotRows, facts.compact, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
     case "daemon":
       return pane(DaemonView.DaemonView(modal.daemon, columns, slotRows, facts.compact, facts.now, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
   }
@@ -88,6 +90,10 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
       const accounted = AccountView.press(modal.accounts, key, facts.now, columns, slotRows, facts.compact)
       const accounts = accounted.state
       return { modal: accounts == null ? null : { kind: "accounts", accounts }, act: accounted.act, text: accounted.text }
+    case "workbench":
+      const worked = PromptsPanel.press(modal.workbench, key, facts.now)
+      const workbench = worked.state
+      return { modal: workbench == null ? null : { kind: "workbench", workbench }, act: worked.act, text: worked.text }
     case "daemon":
       const probing = DaemonView.press(modal.daemon, key)
       const daemon = probing.state
@@ -138,5 +144,18 @@ function clicked(modal: Modal, verb: string, index: int): Modal {
       return modal
     case "accounts":
       return { kind: "accounts", accounts: AccountView.clicked(modal.accounts, index) }
+    case "workbench":
+      return modal
+  }
+}
+
+function tapped(modal: Modal, verb: string, index: int, now: int): Pressed {
+  switch (modal.kind) {
+    case "workbench":
+      const worked = PromptsPanel.clicked(modal.workbench, verb, index, now)
+      const workbench = worked.state
+      return { modal: workbench == null ? null : { kind: "workbench", workbench }, act: worked.act, text: worked.text }
+    default:
+      return { modal, act: "none", text: "" }
   }
 }

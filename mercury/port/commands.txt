@@ -113,7 +113,7 @@ src/commands/vim/vim.ts -> mercury/commands/vim/vimCommand.qk
 src/commands/voice/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/voice/voice.ts -> mercury/commands/voice/voiceCommand.qk (/voice on waits in the window while the model downloads)
 src/commands/workbench/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/workbench/workbench.tsx -> mercury/commands/workbench/workbenchCommand.qk (NotYet inside)
+src/commands/workbench/workbench.tsx -> mercury/commands/workbench/workbenchCommand.qk (the panel is a modal drawn in the crew door, as today's command popup; its saved-prompt writes run through the command's order; the record is reread when chat.recordsSignature changes)
 src/engine/message-shapes/messageTags.ts -> mercury/engine/message-shapes/messageTags.qk
 src/screen/messages/UserCommandMessage.tsx -> mercury/screen/messages/UserCommandMessage.qk
 src/commands/mission/mission-jsx.tsx -> mercury/commands/mission/missionCommand.qk

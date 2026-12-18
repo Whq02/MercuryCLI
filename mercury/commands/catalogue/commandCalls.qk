@@ -80,7 +80,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "vim": return vimCommand.call(args, chatting)
     case "voice": return voiceCommand.call(args, chatting)
     case "whisper": return whisperCommand.call(args, chatting)
-    case "workbench": return workbenchCommand.call()
+    case "workbench": return workbenchCommand.call(command)
     case "computerpilot": return computerpilotCommand.call(args, chatting)
     case "browser": return browserCommand.call(args)
   }

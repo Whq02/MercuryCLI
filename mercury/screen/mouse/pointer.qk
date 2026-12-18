@@ -223,6 +223,13 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
       state.composer = composer.dismissed(state.composer)
     case "help", "helptab", "sessions", "critter", "skills", "atlas", "submodels", "accounts":
       state.composer = composer.modalTapped(state.composer, verb, parseInt(rest) ?? -1)
+    case "panessection", "panesrow", "paneshint":
+      const paned = composer.modalPaneTapped(state.composer, verb, parseInt(rest) ?? -1, state.now)
+      state.composer = paned.composer
+      if (paned.act == "order") {
+        state.order = paned.text
+      }
+      return paned.act == "submit" ? paned.text : null
     case "type":
       state.composer.input = input.insert(input.clear(state.composer.input), rest)
     case "helm":

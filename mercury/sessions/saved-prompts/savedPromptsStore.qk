@@ -4,6 +4,8 @@ type SavedPromptsReceipt = { ok: bool, id: string, reason: string }
 
 type Updated = { next: SavedPromptV1[], receipt: SavedPromptsReceipt }
 
+type Read = { drafts: SavedPromptV1[], problem: string | null, raw: string | null }
+
 const MAX_SAVED_PROMPTS = 200
 const MAX_SAVED_PROMPT_CHARS = 4000
 const LOCK_STALE_MS = 10000
@@ -53,13 +55,24 @@ function sanitizeDraft(raw: json.Value): SavedPromptV1 | null {
   return { id, text: text.slice(0, MAX_SAVED_PROMPT_CHARS), createdAt, updatedAt: updated != null && updated.kind == "string" && updated != "" ? updated : createdAt }
 }
 
-function readDrafts(path: string): SavedPromptV1[] uses files {
-  const raw = files.read(path) catch {
-    return []
+function readResult(path: string): Read uses files {
+  if (!exists(path)) {
+    return { drafts: [], problem: null, raw: null }
+  }
+  const raw = files.read(path) catch (e) {
+    return { drafts: [], problem: `store unreadable: ${e}`, raw: null }
   }
   const parsed = json.parse(raw) catch {
-    return []
+    return { drafts: [], problem: `store invalid: SyntaxError: ${jsonfault.message(raw) ?? "JSON Parse error"}`, raw }
   }
+  const drafts = wirecore.at(parsed, "drafts")
+  if (parsed == null || parsed.kind != "map" || drafts == null || drafts.kind != "list") {
+    return { drafts: [], problem: "store invalid: Error: [saved-prompts] store failed validation", raw }
+  }
+  return { drafts: readDrafts(parsed), problem: null, raw }
+}
+
+function readDrafts(parsed: json.Value): SavedPromptV1[] {
   let seen: string[] = []
   let out: SavedPromptV1[] = []
   for (const entry of wirecore.list(parsed, "drafts")) {
@@ -75,7 +88,12 @@ function readDrafts(path: string): SavedPromptV1[] uses files {
 
 function getSavedPromptsSnapshot(projectPath: string): SavedPromptV1[] uses files, shell {
   const path = savedPromptsPath(projectPath)
-  return path == null ? [] : readDrafts(path)
+  return path == null ? [] : readResult(path).drafts
+}
+
+function getSavedPromptsProblem(projectPath: string): string | null uses files, shell {
+  const path = savedPromptsPath(projectPath)
+  return path == null ? null : readResult(path).problem
 }
 
 function newSavedPromptId(): string uses random {
@@ -112,7 +130,7 @@ function takeLock(path: string): bool uses files, clock {
   return false
 }
 
-function update(projectPath: string, change: (drafts: SavedPromptV1[]) => Updated uses clock, random): SavedPromptsReceipt uses files, shell, clock, random {
+function update(projectPath: string, change: (drafts: SavedPromptV1[]) => Updated uses clock, random): SavedPromptsReceipt uses files, shell, clock, random, screen {
   const path = savedPromptsPath(projectPath)
   if (path == null) {
     return { ok: false, id: "", reason: "no home folder for the saved prompts" }
@@ -121,7 +139,13 @@ function update(projectPath: string, change: (drafts: SavedPromptV1[]) => Update
   if (!takeLock(path)) {
     return { ok: false, id: "", reason: "the saved prompts are busy \u{2014} try again" }
   }
-  const before = readDrafts(path)
+  const read = readResult(path)
+  const problem = read.problem
+  if (problem != null) {
+    storeRecovery.quarantineDamagedStore("saved-prompts", path, read.raw, problem, "empty")
+    debugLog.logForDebugging("[saved-prompts] recoverable store quarantined; mutation resumes from empty", "warn")
+  }
+  const before = read.drafts
   const done = change(before)
   if (done.next != before) {
     const file: { drafts: SavedPromptV1[], _v: int } = { drafts: done.next, _v: 1 }
@@ -134,7 +158,7 @@ function update(projectPath: string, change: (drafts: SavedPromptV1[]) => Update
   return done.receipt
 }
 
-function addSavedPrompt(projectPath: string, rawText: string): SavedPromptsReceipt uses files, shell, clock, random {
+function addSavedPrompt(projectPath: string, rawText: string): SavedPromptsReceipt uses files, shell, clock, random, screen {
   const text = normalizeSavedPromptText(rawText)
   if (text.length == 0) {
     return { ok: false, id: "", reason: "an empty prompt is nothing to save" }
@@ -152,7 +176,7 @@ function addSavedPrompt(projectPath: string, rawText: string): SavedPromptsRecei
   })
 }
 
-function editSavedPrompt(projectPath: string, id: string, rawText: string): SavedPromptsReceipt uses files, shell, clock, random {
+function editSavedPrompt(projectPath: string, id: string, rawText: string): SavedPromptsReceipt uses files, shell, clock, random, screen {
   const text = normalizeSavedPromptText(rawText)
   if (text.length == 0) {
     return { ok: false, id: "", reason: "an empty prompt is nothing to keep \u{2014} d deletes it" }
@@ -173,11 +197,11 @@ function editSavedPrompt(projectPath: string, id: string, rawText: string): Save
   })
 }
 
-function deleteSavedPrompt(projectPath: string, id: string): SavedPromptsReceipt uses files, shell, clock, random {
+function deleteSavedPrompt(projectPath: string, id: string): SavedPromptsReceipt uses files, shell, clock, random, screen {
   return update(projectPath, drafts => drafts.some(d => d.id == id) ? { next: drafts.filter(d => d.id != id), receipt: { ok: true, id, reason: "" } } : { next: drafts, receipt: { ok: false, id: "", reason: "that saved prompt is gone" } })
 }
 
-function clearSavedPrompts(projectPath: string): int uses files, shell, clock, random {
+function clearSavedPrompts(projectPath: string): int uses files, shell, clock, random, screen {
   let cleared = 0
   update(projectPath, drafts => {
     cleared = drafts.length
@@ -186,7 +210,7 @@ function clearSavedPrompts(projectPath: string): int uses files, shell, clock, r
   return cleared
 }
 
-function moveSavedPrompt(projectPath: string, id: string, delta: int): SavedPromptsReceipt uses files, shell, clock, random {
+function moveSavedPrompt(projectPath: string, id: string, delta: int): SavedPromptsReceipt uses files, shell, clock, random, screen {
   return update(projectPath, drafts => {
     let i = -1
     for (let k = 0; k < drafts.length; k += 1) {

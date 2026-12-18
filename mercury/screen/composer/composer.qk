@@ -120,6 +120,11 @@ function invokeAction(c: useComposerState.Composer, action: string): Pressed | n
   return action == "app:redraw" ? { composer: c, act: "redraw", text: "" } : null
 }
 
+function modalPaneTapped(c: useComposerState.Composer, verb: string, index: int, now: int): Pressed {
+  const modal = c.modal
+  return modal == null ? edited(c) : modaled(c, panes.tapped(modal, verb, index, now))
+}
+
 function modalTapped(c: useComposerState.Composer, verb: string, index: int): useComposerState.Composer {
   const modal = c.modal
   return modal == null ? c : { ...c, modal: panes.clicked(modal, verb, index) }

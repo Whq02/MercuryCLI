@@ -99,7 +99,7 @@ src/sessions/transcripts/fileHistory.ts -> mercury/tools/engines/change-transact
 src/sessions/transcripts/listedSessions.ts -> mercury/sessions/transcripts/listedSessions.qk
 src/sessions/transcripts/clearedSessions.ts -> mercury/sessions/transcripts/clearedSessions.qk (a held map is not ridden out on Windows: ours publishes once)
 src/sessions/transcripts/mirrorRecord.ts -> mercury/sessions/transcripts/mirrorRecord.qk
-src/sessions/saved-prompts/savedPromptsStore.ts -> mercury/sessions/saved-prompts/savedPromptsStore.qk (read on demand: no subscription, and the file carries no store revision)
+src/sessions/saved-prompts/savedPromptsStore.ts -> mercury/sessions/saved-prompts/savedPromptsStore.qk (read on demand: no subscription, and the file carries no store revision; an unreadable or invalid file is the problem today's getSavedPromptsProblem reports, and a write quarantines it beside the file first)
 src/sessions/session-memory/extractionState.ts -> mercury/sessions/session-memory/extractionState.qk
 src/sessions/session-memory/template.ts -> mercury/sessions/session-memory/template.qk
 src/sessions/transcripts/sessionMeta.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (restamp: the title, name and last request at a chat's close; tag, mode, model, worktree and PR rows come when ours keeps them)

@@ -59,7 +59,7 @@ function CommandCenter(center: Center, body: string[], columns: int, slotRows: i
     const head: string[] = headRows > 0 ? [lockup] : []
     return [...head, ...windowed(body, center.top ?? 0, cap, max(1, columns)), ...guide.slice(0, footRows)]
   }
-  const lines = [lockup, ...windowed(body, center.top ?? 0, cap, max(1, columns - 4)), "", ...guide]
+  const lines = [lockup, ...windowed(body, center.top ?? 0, cap, max(1, columns - 4)), "", ...(footerText == "" && center.footerWarning == "" ? [] : guide)]
   return compositor.box(lines, columns, lines.length + 2, color.ink(t.borderStrong), 1)
 }
 

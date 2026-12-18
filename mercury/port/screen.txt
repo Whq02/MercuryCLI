@@ -931,3 +931,8 @@ src/screen/concourse/screen/capsule.ts -> mercury/screen/concourse/screen/concou
 src/screen/concourse/screen/signInPicker.ts -> mercury/screen/concourse/screen/signInPicker.qk
 src/screen/concourse/screen/useConcourseMarks.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: armed, marks, the compact door note, and the pickers reopened after a sign-in)
 src/screen/concourse/screen/keys/chordKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: chatKeys and liveKeys)
+src/screen/prompts-panel/rows.ts -> mercury/screen/prompts-panel/promptsPanelRows.qk (the record's turns are split back into their rows by each part's row; the window's own queued words are the queued rows; a fold is AppState.fold)
+src/screen/prompts-panel/panelParts.tsx -> mercury/screen/prompts-panel/panelParts.qk
+src/screen/prompts-panel/PromptsPanel.tsx -> mercury/screen/prompts-panel/PromptsPanel.qk
+src/screen/prompts-panel/CrewChatPanel.tsx -> mercury/screen/prompts-panel/CrewChatPanel.qk (the board view is crew/board's, on the board rows the window holds; the lead's own traffic is not merged into it)
+src/screen/prompts-panel/composerLayout.ts -> mercury/screen/prompts-panel/composerLayout.qk
