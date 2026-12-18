@@ -337,5 +337,5 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
 }
 
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
-  return filesystem.checkWritePermissionForTool({ name: namesNotebookEdit.NOTEBOOK_EDIT_TOOL_NAME, path: filesystem.seatPath(wirecore.text(given, "notebook_path"), seat) }, given, context, null)
+  return filesystem.checkWritePermissionForTool({ name: namesNotebookEdit.NOTEBOOK_EDIT_TOOL_NAME, path: filesystem.seatPath(wirecore.text(given, "notebook_path"), seat), seat }, given, context, null)
 }

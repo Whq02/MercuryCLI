@@ -493,5 +493,5 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   if (target.isRemotePath(filePath)) {
     return bridge.remotePermission(namesEdit.EDIT_TOOL_NAME, filePath, null, given, context, "edit")
   }
-  return filesystem.checkWritePermissionForTool({ name: namesEdit.EDIT_TOOL_NAME, path: filesystem.seatPath(filePath, seat) }, given, context, null)
+  return filesystem.checkWritePermissionForTool({ name: namesEdit.EDIT_TOOL_NAME, path: filesystem.seatPath(filePath, seat), seat }, given, context, null)
 }

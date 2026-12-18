@@ -45,6 +45,19 @@ function unknown(to: string): string {
   return prompts.resumeNoneNamed(to, running.join(", "), finished.join(", "))
 }
 
+function leasesAsked(input: json.Value): string[] | null {
+  if (wirecore.at(input, "leases") == null) {
+    return null
+  }
+  let asked: string[] = []
+  for (const each of wirecore.list(input, "leases")) {
+    if (each.kind == "string") {
+      asked.push(each.string)
+    }
+  }
+  return asked
+}
+
 function restored(to: string, allowed: bool): string | null uses files, shell, screen, network, clock, random, secrets {
   const record = crew.attached()
   if (record == "") {
@@ -81,10 +94,19 @@ function restored(to: string, allowed: bool): string | null uses files, shell, s
   if (definition != null) {
     crew.defined(name, definition)
   }
-  crew.admit({
+  let admitted: crew.Agent = {
     id: agentId, name, description: crew.brief(wirecore.text(input, "description")), agentType: kind, outputSchema: "", schemaMode: wirecore.text(input, "schema_mode"), worktreePath: "", worktreeBranch: "", gitRoot: "",
     background: true, toolUseId: "", began: clock.now(), turnBegan: 0, team: wirecore.text(input, "team"), captain: false, foreground: false, status: "completed", stopReason: ""
-  })
+  }
+  const leases = leasesAsked(input)
+  if (leases != null) {
+    admitted.leases = leases
+  }
+  const strict = wirecore.at(input, "strict_leases")
+  if (strict != null && strict.kind == "bool") {
+    admitted.strictLeases = strict.bool
+  }
+  crew.admit(admitted)
   crew.keep(name, on, effort, allowed, turns)
   crew.settled(agentId, { status: "completed", report, error: "", tokens: 0, context: 0, toolUses: 0, durationMs: 0, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: "" })
   chat.talked(name, turns)

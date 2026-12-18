@@ -153,6 +153,10 @@ function called(t: tool.Tool, given: json.Value, use: tool.Use): dialog.Part use
     return dialog.result(use.id, cut(prompts.toolUseError(refusal)), true)
   }
   const decision = toolExecution.canUseTool(t, given, use)
+  const leased = decision.behavior == "deny" ? null : leaseDoor.denialForTool(t.name, given, use.seat)
+  if (leased != null) {
+    return dialog.result(use.id, cut(prompts.toolUseError(leased.message)), true)
+  }
   if (decision.behavior != "allow") {
     return dialog.result(use.id, cut(prompts.toolUseError(toolExecution.refusalWords(t, decision))), true)
   }

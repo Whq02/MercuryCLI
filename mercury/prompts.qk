@@ -2470,7 +2470,7 @@ function crewmateNoType(kind: string, offered: string): string { return `No crew
 
 const CREWMATE_NAME_ADDRESSABLE = "A crewmate name must be addressable on the crew board and by ResumeCrewmate: it cannot contain \"@\" or be \"*\"."
 
-function crewmateParamNotYet(param: string): string { return `${param} is not built yet \u{2014} waits for ${param == "payloads" ? "crew/payloads" : param == "merge_back" ? "crew/fold" : param == "leases" ? "sqlite in the language (today's leases live in project-leases.sqlite)" : param == "cwd" ? "tools/crewmate/call/cwd" : param == "review_receipt" ? "tools/crewmate/reviewerPolicy" : "tools/structured-output/schemaBound"}` }
+function crewmateParamNotYet(param: string): string { return `${param} is not built yet \u{2014} waits for ${param == "payloads" ? "crew/payloads" : param == "merge_back" ? "crew/fold" : param == "cwd" ? "tools/crewmate/call/cwd" : param == "review_receipt" ? "tools/crewmate/reviewerPolicy" : "tools/structured-output/schemaBound"}` }
 
 const CREW_PAYLOADS_NOT_YET = "payloads are not built yet \u{2014} waits for crew/payloads"
 

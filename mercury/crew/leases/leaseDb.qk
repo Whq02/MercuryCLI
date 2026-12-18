@@ -1,0 +1,205 @@
+type ProjectLease = { path: string, holder: leaseHolders.LeaseHolder, acquiredAt: string, epoch?: int }
+
+type LeaseNotice = { at: string, words: string }
+
+type Store = { schema: int, generation: int, leases: ProjectLease[], notices: LeaseNotice[] }
+
+type Conflict = { lease: ProjectLease, message: string }
+
+failure StoreFault { kind: "damaged" | "busy" | "unreadable", words: string }
+
+const SCHEMA_VERSION = 1
+const NOTICES_KEPT = 4
+
+function fresh(): Store {
+  return { schema: SCHEMA_VERSION, generation: 0, leases: [], notices: [] }
+}
+
+function checkedLeaseStorage(file: string, create: bool): bool uses files fails StoreFault {
+  const style = gitRoot.style()
+  const dir = paths.dirname(style, file)
+  try {
+    if (files.lstat(dir).kind != "folder") {
+      if (!create) {
+        return false
+      }
+      fail StoreFault { kind: "unreadable", words: `project ${projectConfig.MERCURY_PROJECT_DIR} must be a real directory` }
+    }
+  } catch (e: files.NotFound) {
+    if (!create) {
+      return false
+    }
+    try {
+      files.mkdir(dir)
+    } catch (made: FileError) {
+      fail StoreFault { kind: "unreadable", words: `${dir} could not be made` }
+    }
+  } catch (e: files.Denied) {
+    fail StoreFault { kind: "unreadable", words: `${dir} could not be read` }
+  }
+  try {
+    const entry = files.lstat(file)
+    if (entry.kind != "file" || entry.links > 1) {
+      fail StoreFault { kind: "damaged", words: "project lease storage must be a regular file with one link" }
+    }
+    return true
+  } catch (e: files.NotFound) {
+    return false
+  } catch (e: files.Denied) {
+    fail StoreFault { kind: "unreadable", words: `${file} could not be read` }
+  }
+}
+
+function readStore(file: string): Store uses files fails StoreFault {
+  const text = files.read(file) catch {
+    NotFound => return fresh()
+    Denied => fail StoreFault { kind: "unreadable", words: `${file} could not be read` }
+  }
+  const store = json.parse<Store>(text) catch {
+    BadJson => fail StoreFault { kind: "damaged", words: "it is not valid JSON" }
+    Mismatch => fail StoreFault { kind: "damaged", words: "it is not a lease store" }
+  }
+  if (store.schema != SCHEMA_VERSION) {
+    fail StoreFault { kind: "damaged", words: `it is a version ${store.schema} lease store` }
+  }
+  return store
+}
+
+function writeStore(file: string, store: Store) uses files fails StoreFault {
+  const pending = `${file}.pending`
+  try {
+    files.write(pending, json.stringify(store))
+    files.rename(pending, file)
+  } catch (e: FileError) {
+    fail StoreFault { kind: "unreadable", words: `${file} could not be written` }
+  }
+}
+
+function there(path: string): bool uses files {
+  files.lstat(path) catch {
+    return false
+  }
+  return true
+}
+
+function slugOf(reason: string): string {
+  let slug = ""
+  for (const c of reason.toLowerCase()) {
+    const plain = (c >= "a" && c <= "z") || (c >= "0" && c <= "9")
+    if (plain) {
+      slug += c
+    } else if (slug != "" && !slug.endsWith("-")) {
+      slug += "-"
+    }
+  }
+  const cut = slug.slice(0, 40)
+  return cut.endsWith("-") ? cut.slice(0, cut.length - 1) : cut
+}
+
+function setLeaseStoreAside(file: string, reason: string): string uses files, clock fails StoreFault {
+  const at = dates.format(clock.now()) ?? `${clock.now()}`
+  let stamp = ""
+  for (const c of at.slice(0, 19)) {
+    if (c != "-" && c != ":") {
+      stamp += c
+    }
+  }
+  const named = `${file}.set-aside-${stamp}Z-${slugOf(reason)}`
+  let aside = named
+  for (let copy = 2; there(aside); copy += 1) {
+    aside = `${named}-${copy}`
+  }
+  try {
+    files.rename(file, aside)
+  } catch (e: files.NotFound) {
+    return ""
+  } catch (e: files.Denied) {
+    fail StoreFault { kind: "unreadable", words: `${file} could not be set aside` }
+  }
+  const words = `The lease store ${file} could not be read (${reason}) and was set aside as ${paths.basename(gitRoot.style(), aside)}. Every lease it held is gone, in every worktree of this repository: each agent takes its leases again with lease_take before it writes.`
+  writeStore(file, { ...fresh(), notices: [{ at, words }] })
+  return words
+}
+
+function holds(lease: ProjectLease, holder: leaseHolders.LeaseHolder): bool {
+  return leaseHolders.sameHolder(lease.holder, holder)
+}
+
+function byPath(leases: ProjectLease[]): ProjectLease[] {
+  return leases.sorted((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+}
+
+function probesOf(resolved: string[]): string[] {
+  let exact: string[] = []
+  for (const lease of resolved) {
+    if (lease == leaseKeys.WHOLE_TREE) {
+      continue
+    }
+    exact.push(lease)
+    exact.push(leaseKeys.isDirectoryLease(lease) ? lease.slice(0, lease.length - 1) : `${lease}/`)
+    for (const dir of leaseKeys.coveringDirectories(lease)) {
+      exact.push(dir)
+    }
+  }
+  return exact
+}
+
+function firstConflict(store: Store, resolved: string[], holder: leaseHolders.LeaseHolder): Conflict | null {
+  const foreign = byPath(store.leases.filter(lease => !holds(lease, holder)))
+  const exact = probesOf(resolved)
+  const found = resolved.includes(leaseKeys.WHOLE_TREE)
+    ? foreign.at(0)
+    : foreign.find(lease => exact.includes(lease.path)) ?? foreign.find(lease => resolved.some(wanted => leaseKeys.isDirectoryLease(wanted) && lease.path.startsWith(wanted)))
+  if (found == null) {
+    return null
+  }
+  const covered = resolved.find(wanted => wanted != found.path && leaseKeys.coveringDirectories(wanted).includes(found.path))
+  const subject = covered != null ? `${covered} is under ${found.path},` : `${found.path} is`
+  return { lease: found, message: `${subject} leased by ${leaseHolders.holderWords(found.holder)}` }
+}
+
+function foreignLeasesCovering(store: Store, target: string, holder: leaseHolders.LeaseHolder): ProjectLease[] {
+  if (target == leaseKeys.WHOLE_TREE) {
+    return []
+  }
+  const exact = probesOf([target])
+  return byPath(store.leases.filter(lease => exact.includes(lease.path) && !holds(lease, holder)))
+}
+
+function foreignLeasesInside(store: Store, target: string, holder: leaseHolders.LeaseHolder): ProjectLease[] {
+  if (!leaseKeys.isDirectoryLease(target)) {
+    return []
+  }
+  return byPath(store.leases.filter(lease => (target == leaseKeys.WHOLE_TREE || lease.path.startsWith(target)) && !holds(lease, holder)))
+}
+
+function hasForeignLease(store: Store, holder: leaseHolders.LeaseHolder): bool {
+  return store.leases.some(lease => !holds(lease, holder))
+}
+
+function foreignNamesIn(store: Store, directory: string, holder: leaseHolders.LeaseHolder, limit: int): string[] {
+  let names: string[] = []
+  for (const lease of store.leases) {
+    if (names.length >= limit) {
+      break
+    }
+    if (holds(lease, holder) || !lease.path.startsWith(directory)) {
+      continue
+    }
+    const tail = lease.path.slice(directory.length)
+    const name = tail.endsWith("/") ? tail.slice(0, tail.length - 1) : tail
+    if (name != "" && !name.includes("/")) {
+      names.push(name)
+    }
+  }
+  return names
+}
+
+function ownCovering(store: Store, target: string, holder: leaseHolders.LeaseHolder): string | null {
+  const covering = [target].concat(leaseKeys.coveringDirectories(target))
+  return store.leases.find(lease => covering.includes(lease.path) && holds(lease, holder))?.path
+}
+
+function ownLeasePaths(store: Store, holder: leaseHolders.LeaseHolder, limit: int): string[] {
+  return byPath(store.leases.filter(lease => holds(lease, holder))).slice(0, limit).map(lease => lease.path)
+}

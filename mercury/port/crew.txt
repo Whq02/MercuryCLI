@@ -19,7 +19,7 @@ src/crew/agent-results/ingest.ts -> mercury/crew/agent-results/agentResultsNorma
 src/crew/agents/agentMemory.ts -> mercury/crew/agents/agentMemory.qk
 src/crew/crewmates/obligations.ts -> mercury/crew/crewmates/obligations.qk
 src/crew/crewmates/crewWorktreeReminder.ts -> mercury/crew/crewmates/crewWorktreeReminder.qk
-src/crew/leases/door.ts -> mercury/crew/leases/leaseDoor.qk (not ported yet: fails NotYet naming sqlite in the language, since today's leases live in project-leases.sqlite and ours keep that file and schema; the permission check lets the write go on as today's does when the gate cannot be read)
+src/crew/leases/door.ts -> mercury/crew/leases/leaseDoor.qk (a crewmate's launch leases, its run's begin and end, and the check a write tool's call passes before its bytes land)
 src/crew/crewmates/channelCommand.ts -> mercury/crew/crewmates/channelCommand.qk
 src/crew/agents/agentDefinition.ts -> mercury/crew/agents/agentDefinition.qk
 src/crew/agents/contracts.ts -> mercury/crew/agents/agentContracts.qk (renamed: screen/concourse/contracts.qk holds the name)
@@ -30,3 +30,10 @@ src/crew/agents/store.ts -> mercury/crew/agents/agentStore.qk (renamed)
 src/crew/agents/crewmateDefaults.ts -> mercury/crew/agents/crewmateDefaults.qk
 src/crew/crewmates/crewmateLaunchPlan.ts -> mercury/tools/crewmate/call/crewmateCall.qk (folded: the type's choice, its deny rule, model, effort, background and isolation; a type that declares hooks, mcpServers, skills or standingRule is refused NotYet)
 src/crew/agent-results/closeNote.ts -> mercury/crew/agent-results/closeNote.qk
+src/crew/leases/gate.ts -> mercury/crew/leases/leaseGate.qk (the store is read whole at each check and kept by its file's stamp; writeUnderLease's check is made where tools.qk dispatches a write tool)
+src/crew/leases/leaseDb.ts -> mercury/crew/leases/leaseDb.qk (a store of our own: <repo>/.quicksilver/project-leases.json, changed under a file lock and written by rename; no sqlite)
+src/crew/leases/leaseHolders.ts -> mercury/crew/leases/leaseHolders.qk
+src/crew/leases/leaseKeys.ts -> mercury/crew/leases/leaseKeys.qk
+src/crew/leases/leaseRoutes.ts -> mercury/crew/leases/leaseRoutes.qk
+src/crew/leases/store.ts -> mercury/crew/leases/leaseStore.qk
+src/tools/crewmate/laneSettle.ts -> mercury/crew/leases/leaseDoor.qk (folded: the launch's leases; the lane's fold and its worktree's settling wait for crew/fold)

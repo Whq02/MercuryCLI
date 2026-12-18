@@ -93,7 +93,7 @@ function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, opera
   let refusals: string[] = []
   for (const file of given) {
     const abs = opsShared.uriToFilePath(file.uri)
-    const decision = filesystem.checkWritePermissionForTool({ name: operation, path: abs }, null, permissionDoor.toolPermissionContext(), null)
+    const decision = filesystem.checkWritePermissionForTool({ name: operation, path: abs, seat: env.seat }, null, permissionDoor.toolPermissionContext(), null)
     if (decision.behavior == "deny") {
       refusals.push(filesystem.isLeaseDenial(decision) ? decision.message : prompts.lspDeniedByRule(opsShared.displayPathFor(env.cwd, abs)))
     }

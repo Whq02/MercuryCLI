@@ -288,7 +288,7 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
   let denied: string[] = []
   let ruled = false
   for (const f of plan.files) {
-    const decision = filesystem.checkWritePermissionForTool({ name: namesAstEdit.AST_EDIT_TOOL_NAME, path: f.abs }, { kind: "map", map: { file_path: { kind: "string", string: f.abs } } }, context, null)
+    const decision = filesystem.checkWritePermissionForTool({ name: namesAstEdit.AST_EDIT_TOOL_NAME, path: f.abs, seat: use.seat }, { kind: "map", map: { file_path: { kind: "string", string: f.abs } } }, context, null)
     if (decision.behavior == "deny") {
       const leased = filesystem.isLeaseDenial(decision)
       ruled = ruled || !leased

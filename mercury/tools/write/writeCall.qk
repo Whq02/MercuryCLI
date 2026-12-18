@@ -178,5 +178,5 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   if (editDeny != null) {
     return { behavior: "deny", message: ruleReason.ruleSentence(`Writing to ${filePath}`, "deny", editDeny), decisionReason: { type: "rule", rule: editDeny } }
   }
-  return filesystem.checkWritePermissionForTool({ name: namesWrite.WRITE_TOOL_NAME, path: filesystem.seatPath(filePath, seat) }, given, context, null)
+  return filesystem.checkWritePermissionForTool({ name: namesWrite.WRITE_TOOL_NAME, path: filesystem.seatPath(filePath, seat), seat }, given, context, null)
 }

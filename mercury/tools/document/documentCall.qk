@@ -111,7 +111,7 @@ function documentCall(given: json.Value, use: tool.Use): dialog.Part uses files,
     fail tools.Refused { why: `Error: ${e.message}` }
   }
   try {
-    const checked = documentFiles.documentPermission(input, given, permissionDoor.toolPermissionContext(), cwd)
+    const checked = documentFiles.documentPermission(input, given, permissionDoor.toolPermissionContext(), cwd, use.seat)
     if (checked.behavior == "deny") {
       fail tools.Refused { why: checked.message }
     }
@@ -151,7 +151,7 @@ function documentCall(given: json.Value, use: tool.Use): dialog.Part uses files,
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
   const cwd = filesCwd.getCwd(seat)
   try {
-    return documentFiles.documentPermission(documentSchema.readInput(given), given, context, cwd)
+    return documentFiles.documentPermission(documentSchema.readInput(given), given, context, cwd, seat)
   } catch (e: documentSchema.DocumentError) {
     return { behavior: "allow", message: "", updatedInput: given }
   }

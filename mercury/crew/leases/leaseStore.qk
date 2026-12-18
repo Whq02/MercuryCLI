@@ -1,0 +1,601 @@
+type LeaseHolderSummary = { holder: leaseHolders.LeaseHolder, count: int, under: string }
+
+type ProjectLeaseListing = { total: int, holders: LeaseHolderSummary[], leases?: leaseDb.ProjectLease[] }
+
+type TakeResult = { ok: bool, held: int, under: string, leases: leaseDb.ProjectLease[], generation: int, conflict?: leaseDb.ProjectLease, message: string }
+
+type ReleaseResult = { released: int, paths: string[] }
+
+type TransferResult = { ok: bool, paths: string[], from: leaseHolders.LeaseHolder, to: leaseHolders.LeaseHolder, generation: int, message: string }
+
+type LaunchLeaseGrant = { ok: bool, strict: bool, leases: leaseDb.ProjectLease[], message: string, conflict?: leaseDb.ProjectLease }
+
+type LaneLifetime = { ended: bool, running: bool, strict: bool, untilSettled: bool, run: int }
+
+type Owned = { key: string, route: leaseRoutes.StoreRoute, holder: leaseHolders.LeaseHolder, since: int, heard: string[] }
+
+failure LeaseError { words: string }
+
+const LEASE_DETAIL_LIMIT = 100
+const STORE_WRITE_WAIT_MS = 30000
+const STORE_WRITE_STEP_MS = 24
+const ENDED_LIFETIMES_KEPT = 256
+
+let owned: Map<string, Owned> = new Map()
+let ended: Map<string, string> = new Map()
+let lifetimes: Map<string, LaneLifetime> = new Map()
+let closing = false
+let hooksInstalled = false
+let runs = 0
+
+door function lifetimeOf(key: string): LaneLifetime | null {
+  return lifetimes.get(key)
+}
+
+door function setLifetime(key: string, lifetime: LaneLifetime) {
+  lifetimes.set(key, lifetime)
+}
+
+door function nextRun(): int {
+  runs += 1
+  return runs
+}
+
+door function ownedNow(): Owned[] {
+  return owned.values()
+}
+
+door function ownedAt(key: string): Owned | null {
+  return owned.get(key)
+}
+
+door function keepOwned(entry: Owned) {
+  owned.set(entry.key, entry)
+}
+
+door function dropOwned(key: string) {
+  owned.delete(key)
+}
+
+door function installHooks(): bool {
+  if (hooksInstalled) {
+    return false
+  }
+  hooksInstalled = true
+  return true
+}
+
+door function close() {
+  closing = true
+}
+
+door function closed(): bool {
+  return closing
+}
+
+door function endedHere(key: string): bool {
+  return ended.has(key)
+}
+
+door function hear(key: string, notice: string): bool {
+  const entry = owned.get(key)
+  if (entry == null || entry.heard.includes(notice)) {
+    return false
+  }
+  owned.set(key, { ...entry, heard: entry.heard.concat([notice]) })
+  return true
+}
+
+door function forgetEndedLifetimes() {
+  let endedCount = 0
+  for (const lifetime of lifetimes.values()) {
+    if (lifetime.ended) {
+      endedCount += 1
+    }
+  }
+  for (const [key, lifetime] of lifetimes) {
+    if (endedCount <= ENDED_LIFETIMES_KEPT) {
+      return
+    }
+    if (!lifetime.ended || owned.values().some(entry => leaseHolders.crewmateKey(entry.holder) == key)) {
+      continue
+    }
+    lifetimes.delete(key)
+    endedCount -= 1
+  }
+}
+
+function leaseHolderEndedHere(root: string, holder: leaseHolders.LeaseHolder): bool {
+  return endedHere(leaseHolders.holderKey(root, holder)) || lifetimeOf(leaseHolders.crewmateKey(holder))?.ended == true
+}
+
+function leaseHolderStrictHere(holder: leaseHolders.LeaseHolder): bool {
+  return lifetimeOf(leaseHolders.crewmateKey(holder))?.strict == true
+}
+
+function leaseHolderSince(root: string, holder: leaseHolders.LeaseHolder): int | null {
+  return ownedAt(leaseHolders.holderKey(root, holder))?.since
+}
+
+function leaseHolderHears(root: string, holder: leaseHolders.LeaseHolder, notice: string): bool {
+  return hear(leaseHolders.holderKey(root, holder), notice)
+}
+
+function leaseHolderIdleHere(holder: leaseHolders.LeaseHolder): bool {
+  const lifetime = lifetimeOf(leaseHolders.crewmateKey(holder))
+  return lifetime != null && !lifetime.running && !lifetime.ended
+}
+
+function byPath(leases: leaseDb.ProjectLease[]): leaseDb.ProjectLease[] {
+  return leaseDb.byPath(leases)
+}
+
+function sameLeases(a: leaseDb.Store, b: leaseDb.Store): bool {
+  return json.stringify(a.leases) == json.stringify(b.leases) && json.stringify(a.notices) == json.stringify(b.notices)
+}
+
+function changedUnderLock<D, F>(route: leaseRoutes.StoreRoute, change: (store: leaseDb.Store) => leaseDb.Store uses D fails F): int uses files, shell, clock, D fails F | leaseDb.StoreFault {
+  const before = leaseDb.readStore(route.file)
+  let verdicts: Map<string, bool> = new Map()
+  let live: leaseDb.ProjectLease[] = []
+  const self = shell.self()
+  for (const lease of before.leases) {
+    const key = `${leaseHolders.crewmateKey(lease.holder)}\u{0}${lease.holder.procStart ?? ""}`
+    let alive = verdicts.get(key)
+    if (alive == null) {
+      alive = leaseHolders.holderProcessAlive(lease.holder) && !(lease.holder.pid == self && leaseHolderEndedHere(route.root, lease.holder))
+      verdicts.set(key, alive)
+    }
+    if (alive) {
+      live.push(lease)
+    }
+  }
+  const after = change({ ...before, leases: live })
+  if (sameLeases(after, before)) {
+    return before.generation
+  }
+  const generation = before.generation + 1
+  leaseDb.writeStore(route.file, { ...after, generation })
+  return generation
+}
+
+function inStore<D, F>(route: leaseRoutes.StoreRoute, create: bool, change: (store: leaseDb.Store) => leaseDb.Store uses D fails F): int uses files, shell, clock, random, D fails F | leaseDb.StoreFault {
+  if (!leaseDb.checkedLeaseStorage(route.file, false)) {
+    if (!create) {
+      return -1
+    }
+    leaseDb.checkedLeaseStorage(route.file, true)
+  }
+  const until = clock.now() + STORE_WRITE_WAIT_MS
+  while (true) {
+    try {
+      const lock = files.lock(`${route.file}.lock`)
+      const outcome = catch changedUnderLock(route, change)
+      files.unlock(lock)
+      if (!outcome.ok) {
+        fail outcome.failure
+      }
+      return outcome.value
+    } catch (e: files.Locked) {
+      if (clock.now() >= until) {
+        fail leaseDb.StoreFault { kind: "busy", words: `The lease store ${route.file} stayed locked by another process for ${STORE_WRITE_WAIT_MS / 1000} seconds, so this lease call changed nothing. Make the call again; if it stays locked, a suspended Mercury process is holding it: resume or end that process.` }
+      }
+      clock.sleep(1 + random.bytes(1)[0] % STORE_WRITE_STEP_MS)
+    }
+  }
+  return -1
+}
+
+function tellTheLead(words: string) uses clock {
+  commandQueue.enqueuePendingNotification({ value: text.wrapInSystemReminder(words), mode: "task-notification", priority: "next", isMeta: true }, clock.now())
+}
+
+function transaction<D, F>(route: leaseRoutes.StoreRoute, create: bool, change: (store: leaseDb.Store) => leaseDb.Store uses D fails F): int uses files, shell, clock, random, screen, D fails F | LeaseError {
+  try {
+    return inStore(route, create, change)
+  } catch (e: leaseDb.StoreFault) {
+    if (e.kind != "damaged") {
+      fail LeaseError { words: e.words }
+    }
+    try {
+      const told = leaseDb.setLeaseStoreAside(route.file, e.words)
+      if (told != "") {
+        debugLog.logForDebugging(`project lease store: ${told}`, "error")
+        tellTheLead(told)
+      }
+      return inStore(route, create, change)
+    } catch (again: leaseDb.StoreFault) {
+      fail LeaseError { words: again.words }
+    }
+  }
+}
+
+function releaseHeldBy(route: leaseRoutes.StoreRoute, holder: leaseHolders.LeaseHolder): int uses files, shell, clock, random, screen fails LeaseError {
+  let count = 0
+  transaction(route, false, store => {
+    const kept = store.leases.filter(lease => !leaseDb.holds(lease, holder))
+    count = store.leases.length - kept.length
+    return { ...store, leases: kept }
+  })
+  return count
+}
+
+function releaseEverywhere(holder: leaseHolders.LeaseHolder, what: string) uses files, shell, clock, random, screen {
+  for (const entry of ownedNow()) {
+    if (!leaseHolders.sameHolder(entry.holder, holder)) {
+      continue
+    }
+    try {
+      releaseHeldBy(entry.route, holder)
+      dropOwned(entry.key)
+    } catch (e: LeaseError) {
+      debugLog.logForDebugging(`project lease cleanup could not release ${what}: ${e.words}`, "debug")
+    }
+  }
+}
+
+function releaseAtExit() uses files, shell, clock, random, screen {
+  close()
+  for (const entry of ownedNow()) {
+    try {
+      releaseHeldBy(entry.route, entry.holder)
+    } catch (e: LeaseError) {
+      debugLog.logForDebugging(`project lease cleanup could not release ${entry.route.root} at exit: ${e.words}`, "debug")
+    }
+  }
+}
+
+function remember(route: leaseRoutes.StoreRoute, holder: leaseHolders.LeaseHolder) uses shell, clock {
+  if (holder.pid != shell.self()) {
+    return
+  }
+  const key = leaseHolders.holderKey(route.root, holder)
+  const known = ownedAt(key)
+  keepOwned({ key, route, holder, since: known?.since ?? clock.now(), heard: known?.heard ?? [] })
+  if (installHooks()) {
+    cleanupRegistry.registerCleanup(() => {
+      try {
+        releaseAtExit()
+      } catch (e: shell.NotStarted | files.Denied | files.NotFound) {
+        close()
+      }
+    })
+  }
+}
+
+function emptyHanded(store: leaseDb.Store, route: leaseRoutes.StoreRoute, among: (holder: leaseHolders.LeaseHolder) => bool): string[] {
+  let keys: string[] = []
+  for (const entry of ownedNow()) {
+    if (entry.route.file == route.file && among(entry.holder) && !store.leases.some(lease => leaseDb.holds(lease, entry.holder))) {
+      keys.push(entry.key)
+    }
+  }
+  return keys
+}
+
+function summaries(leases: leaseDb.ProjectLease[]): LeaseHolderSummary[] {
+  let rows: LeaseHolderSummary[] = []
+  let firsts: string[] = []
+  let lasts: string[] = []
+  for (const lease of byPath(leases)) {
+    let at = -1
+    for (let i = 0; i < rows.length && at < 0; i += 1) {
+      const row = rows[i].holder
+      if (row.sessionId == lease.holder.sessionId && row.agentId == lease.holder.agentId && row.pid == lease.holder.pid && row.procStart == lease.holder.procStart) {
+        at = i
+      }
+    }
+    if (at < 0) {
+      rows.push({ holder: lease.holder, count: 1, under: "" })
+      firsts.push(lease.path)
+      lasts.push(lease.path)
+    } else {
+      rows[at] = { ...rows[at], count: rows[at].count + 1 }
+      lasts[at] = lease.path
+    }
+  }
+  for (let i = 0; i < rows.length; i += 1) {
+    rows[i] = { ...rows[i], under: leaseKeys.commonDirectory(firsts[i], lasts[i]) }
+  }
+  return rows.sorted((a, b) => a.count != b.count ? b.count - a.count : a.holder.sessionId != b.holder.sessionId ? (a.holder.sessionId < b.holder.sessionId ? -1 : 1) : a.holder.agentId != b.holder.agentId ? (a.holder.agentId < b.holder.agentId ? -1 : 1) : a.holder.pid - b.holder.pid)
+}
+
+function endedHolderWords(route: leaseRoutes.StoreRoute, identity: leaseHolders.LeaseHolder, lifetime: LaneLifetime | null): string uses files, shell, clock, random {
+  if (!leaseHolders.holderProcessAlive(identity)) {
+    return "the lease holder process has ended"
+  }
+  if (identity.pid != shell.self()) {
+    return ""
+  }
+  if (closed() || endedHere(leaseHolders.holderKey(route.root, identity)) || identity.sessionId != processState.getSessionId()) {
+    return "the lease holder session has ended"
+  }
+  const standing = lifetimeOf(leaseHolders.crewmateKey(identity))
+  if (lifetime?.ended == true || standing?.run != lifetime?.run) {
+    return "the lease holder agent has ended"
+  }
+  return ""
+}
+
+function primary(projectRoot: string): leaseRoutes.StoreRoute uses files fails LeaseError {
+  try {
+    return leaseRoutes.primaryStoreRoute(projectRoot)
+  } catch (e: leaseRoutes.LeasePathRefused) {
+    fail LeaseError { words: e.words }
+  }
+}
+
+function resolvedPaths(projectRoot: string, route: leaseRoutes.StoreRoute, given: string[]): string[] uses files fails LeaseError {
+  let resolved: string[] = []
+  for (const file of given) {
+    try {
+      const rel = leaseRoutes.canonicalProjectLeasePath(projectRoot, file, route)
+      if (!resolved.includes(rel)) {
+        resolved.push(rel)
+      }
+    } catch (e: leaseRoutes.LeasePathRefused) {
+      fail LeaseError { words: e.words }
+    }
+  }
+  return resolved
+}
+
+function validated(holder: leaseHolders.LeaseHolder) fails LeaseError {
+  if (!leaseHolders.validHolder(holder)) {
+    fail LeaseError { words: "a lease needs a trusted session, agent and process holder" }
+  }
+}
+
+function takeProjectLeases(projectRoot: string, wanted: string[], holder: leaseHolders.LeaseHolder): TakeResult uses files, shell, clock, random, screen fails LeaseError {
+  validated(holder)
+  const route = primary(projectRoot)
+  const resolved = resolvedPaths(projectRoot, route, wanted)
+  const lifetime = lifetimeOf(leaseHolders.crewmateKey(holder))
+  const key = leaseHolders.holderKey(route.root, holder)
+  const known = ownedAt(key) != null
+  remember(route, holder)
+  let result: TakeResult = { ok: false, held: 0, under: "", leases: [], generation: 0, message: "" }
+  let refusal = ""
+  const acquiredAt = dates.format(clock.now()) ?? ""
+  let generation = 0
+  try {
+    generation = transaction(route, true, store => {
+      refusal = endedHolderWords(route, holder, lifetime)
+      if (refusal != "") {
+        return store
+      }
+      const conflict = leaseDb.firstConflict(store, resolved, holder)
+      if (conflict != null) {
+        result = { ok: false, held: 0, under: "", leases: [], generation: 0, conflict: conflict.lease, message: conflict.message }
+        return store
+      }
+      let leases = store.leases
+      for (const file of resolved) {
+        if (!leases.some(lease => lease.path == file)) {
+          leases.push({ path: file, holder, acquiredAt, epoch: store.generation + 1 })
+        }
+      }
+      const mine = byPath(leases.filter(lease => leaseDb.holds(lease, holder)))
+      result = { ok: true, held: mine.length, under: mine.length == 0 ? "" : leaseKeys.commonDirectory(mine[0].path, mine[mine.length - 1].path), leases: mine.slice(0, LEASE_DETAIL_LIMIT), generation: 0, message: "" }
+      return { ...store, leases }
+    })
+  } catch (e: LeaseError) {
+    if (!known) {
+      dropOwned(key)
+    }
+    fail e
+  }
+  if ((refusal != "" || !result.ok) && !known) {
+    dropOwned(key)
+  }
+  if (refusal != "") {
+    fail LeaseError { words: refusal }
+  }
+  return result.ok ? { ...result, generation } : result
+}
+
+function releaseProjectLeases(projectRoot: string, holder: leaseHolders.LeaseHolder, given: string[] | null, agentId: string | null, all: bool): ReleaseResult uses files, shell, clock, random, screen fails LeaseError {
+  validated(holder)
+  if (all && agentId != null) {
+    fail LeaseError { words: "choose agentId or all, not both" }
+  }
+  if (agentId != null && agentId.trim() == "") {
+    fail LeaseError { words: "agentId must name an agent" }
+  }
+  const override = all || agentId != null
+  if (override && holder.agentId != leaseHolders.MAIN_AGENT) {
+    fail LeaseError { words: "only the session director can release another agent\u{2019}s leases" }
+  }
+  const route = primary(projectRoot)
+  const resolved = given == null ? null : resolvedPaths(projectRoot, route, given)
+  const selected = (candidate: leaseHolders.LeaseHolder): bool => override ? candidate.sessionId == holder.sessionId && (all || candidate.agentId == agentId) : leaseHolders.sameHolder(candidate, holder)
+  let emptied: string[] = []
+  let refusal = ""
+  let result: ReleaseResult = { released: 0, paths: [] }
+  transaction(route, false, store => {
+    if (override) {
+      const mineHere = store.leases.some(lease => selected(lease.holder))
+      const foreign = resolved != null
+        ? byPath(store.leases.filter(lease => resolved.includes(lease.path) && !selected(lease.holder))).at(0)
+        : agentId != null && !mineHere ? byPath(store.leases.filter(lease => lease.holder.agentId == agentId && lease.holder.sessionId != holder.sessionId)).at(0) : null
+      if (foreign != null) {
+        refusal = `${foreign.path} is leased by ${leaseHolders.holderWords(foreign.holder)}`
+        return store
+      }
+    }
+    const going = byPath(store.leases.filter(lease => selected(lease.holder) && (resolved == null || resolved.includes(lease.path))))
+    const kept = store.leases.filter(lease => !(selected(lease.holder) && (resolved == null || resolved.includes(lease.path))))
+    const after: leaseDb.Store = { ...store, leases: kept }
+    emptied = emptyHanded(after, route, selected)
+    result = { released: going.length, paths: going.slice(0, LEASE_DETAIL_LIMIT).map(lease => lease.path) }
+    return after
+  })
+  if (refusal != "") {
+    fail LeaseError { words: refusal }
+  }
+  for (const key of emptied) {
+    dropOwned(key)
+  }
+  return result
+}
+
+function transferProjectLeases(projectRoot: string, given: string[], from: leaseHolders.LeaseHolder, to: leaseHolders.LeaseHolder): TransferResult uses files, shell, clock, random, screen fails LeaseError {
+  validated(from)
+  validated(to)
+  if (leaseHolders.sameHolder(from, to)) {
+    fail LeaseError { words: "a lease is handed to another holder, and these two are the same" }
+  }
+  const route = primary(projectRoot)
+  const resolved = resolvedPaths(projectRoot, route, given)
+  if (resolved.length == 0) {
+    fail LeaseError { words: "name the leased paths to hand over" }
+  }
+  const lifetime = lifetimeOf(leaseHolders.crewmateKey(to))
+  let result: TransferResult = { ok: false, paths: [], from, to, generation: 0, message: `${resolved[0]} is not leased: agent ${from.agentId} hands over only a path it holds, spelled as lease_list shows it` }
+  if (to.pid == shell.self() && to.agentId != leaseHolders.MAIN_AGENT && lifetime == null) {
+    return { ...result, message: `agent ${to.agentId} is not running in this session, so it cannot receive a lease` }
+  }
+  const key = leaseHolders.holderKey(route.root, to)
+  const known = ownedAt(key) != null
+  remember(route, to)
+  let emptied: string[] = []
+  const acquiredAt = dates.format(clock.now()) ?? ""
+  let generation = 0
+  try {
+    generation = transaction(route, false, store => {
+      const endedWords = endedHolderWords(route, to, lifetime)
+      if (endedWords != "") {
+        result = { ...result, message: `agent ${to.agentId} cannot receive a lease: ${endedWords}` }
+        return store
+      }
+      const missing = resolved.find(file => !store.leases.some(lease => lease.path == file && leaseDb.holds(lease, from)))
+      if (missing != null) {
+        const other = store.leases.find(lease => lease.path == missing)
+        result = { ...result, message: other != null ? `${missing} is leased by ${leaseHolders.holderWords(other.holder)}, not by agent ${from.agentId}` : `${missing} is not leased: agent ${from.agentId} hands over only a path it holds, spelled as lease_list shows it` }
+        return store
+      }
+      const after: leaseDb.Store = { ...store, leases: store.leases.map(lease => resolved.includes(lease.path) ? { path: lease.path, holder: to, acquiredAt, epoch: store.generation + 1 } : lease) }
+      emptied = emptyHanded(after, route, candidate => leaseHolders.sameHolder(candidate, from))
+      result = { ok: true, paths: resolved, from, to, generation: 0, message: "" }
+      return after
+    })
+  } catch (e: LeaseError) {
+    if (!known) {
+      dropOwned(key)
+    }
+    fail e
+  }
+  if (!result.ok && !known) {
+    dropOwned(key)
+  }
+  for (const gone of emptied) {
+    dropOwned(gone)
+  }
+  return result.ok ? { ...result, generation } : result
+}
+
+function listProjectLeases(projectRoot: string, sessionId: string | null, agentId: string | null): leaseDb.ProjectLease[] uses files, shell, clock, random, screen fails LeaseError {
+  let found: leaseDb.ProjectLease[] = []
+  transaction(primary(projectRoot), false, store => {
+    found = byPath(store.leases.filter(lease => sessionId == null || agentId == null || (lease.holder.sessionId == sessionId && lease.holder.agentId == agentId)))
+    return store
+  })
+  return found
+}
+
+function describeProjectLeases(projectRoot: string, sessionId: string | null, agentId: string | null): ProjectLeaseListing uses files, shell, clock, random, screen fails LeaseError {
+  const agent = (agentId ?? "").trim()
+  const session = (sessionId ?? "").trim() == "" ? processState.getSessionId() : (sessionId ?? "").trim()
+  let listing: ProjectLeaseListing = { total: 0, holders: [], leases: [] }
+  transaction(primary(projectRoot), false, store => {
+    const holders = summaries(store.leases)
+    const total = store.leases.length
+    if (agent != "") {
+      listing = { total, holders, leases: byPath(store.leases.filter(lease => lease.holder.sessionId == session && lease.holder.agentId == agent)).slice(0, LEASE_DETAIL_LIMIT) }
+    } else {
+      listing = total <= LEASE_DETAIL_LIMIT ? { total, holders, leases: byPath(store.leases) } : { total, holders }
+    }
+    return store
+  })
+  return listing
+}
+
+function projectLeaseRefusal(projectRoot: string, given: string[], holder: leaseHolders.LeaseHolder): string | null uses files, shell, clock, random, screen fails LeaseError {
+  validated(holder)
+  if (given.length == 0) {
+    return null
+  }
+  const route = primary(projectRoot)
+  const resolved = resolvedPaths(projectRoot, route, given)
+  let message: string | null = null
+  transaction(route, false, store => {
+    message = leaseDb.firstConflict(store, resolved, holder)?.message
+    return store
+  })
+  return message
+}
+
+function beginCrewmateProjectLeases(agentId: string): int uses files, shell, clock, random {
+  const key = leaseHolders.crewmateKey(leaseHolders.projectLeaseHolder(agentId))
+  const run = nextRun()
+  const prior = lifetimeOf(key)
+  setLifetime(key, prior != null && !prior.ended ? { ...prior, run, running: true } : { ended: false, running: true, strict: false, untilSettled: false, run })
+  return run
+}
+
+function finishCrewmateProjectLeases(agentId: string, run: int, cut: bool) uses files, shell, clock, random, screen {
+  const holder = leaseHolders.projectLeaseHolder(agentId)
+  const key = leaseHolders.crewmateKey(holder)
+  const lifetime = lifetimeOf(key)
+  if (lifetime == null || lifetime.run != run) {
+    return
+  }
+  if (lifetime.untilSettled && !cut && !lifetime.ended) {
+    setLifetime(key, { ...lifetime, running: false })
+    return
+  }
+  setLifetime(key, { ...lifetime, running: false, ended: true })
+  releaseEverywhere(holder, `agent ${agentId}`)
+  forgetEndedLifetimes()
+}
+
+function grantLaunchLeases(agentId: string, root: string, leases: string[] | null, strictLeases: bool | null, seat: string | null, untilSettled: bool): LaunchLeaseGrant uses files, shell, clock, random, screen fails LeaseError {
+  const made = leaseHolders.projectLeaseHolder(agentId)
+  const holder: leaseHolders.LeaseHolder = seat == null || seat == "" ? made : { ...made, seat }
+  const key = leaseHolders.crewmateKey(holder)
+  const lifetime = lifetimeOf(key) ?? fail LeaseError { words: `agent ${agentId} has no lease lifetime: beginCrewmateProjectLeases comes first` }
+  const wanted = leases ?? []
+  const strict = strictLeases ?? wanted.length > 0
+  if (lifetime.ended) {
+    return { ok: true, strict, leases: [], message: "" }
+  }
+  if (wanted.length == 0) {
+    setLifetime(key, { ...lifetime, strict })
+    return { ok: true, strict, leases: [], message: "" }
+  }
+  const taken = takeProjectLeases(root, wanted, holder)
+  const conflict = taken.conflict
+  if (!taken.ok && conflict != null) {
+    const holding = conflict.holder.seat
+    return { ok: false, strict, leases: [], conflict, message: `the launch's leases were not granted: ${taken.message}${holding == null || holding == "" ? "" : `, seated as ${holding}`}. Launch with other paths, or have that holder release them or hand them over (lease_release, lease_transfer)` }
+  }
+  const now = lifetimeOf(key) ?? lifetime
+  setLifetime(key, { ...now, strict, untilSettled })
+  return { ok: true, strict, leases: taken.leases, message: "" }
+}
+
+function settleLaneLeases(root: string, agentId: string) uses files, shell, clock, random, screen {
+  const holder = leaseHolders.projectLeaseHolder(agentId)
+  const key = leaseHolders.crewmateKey(holder)
+  const lifetime = lifetimeOf(key)
+  if (lifetime != null) {
+    setLifetime(key, { ...lifetime, untilSettled: false, ended: lifetime.ended || !lifetime.running })
+  }
+  releaseEverywhere(holder, `lane ${agentId}`)
+  try {
+    releaseHeldBy(primary(root), holder)
+  } catch (e: LeaseError) {
+    debugLog.logForDebugging(`project lease cleanup could not release lane ${agentId}: ${e.words}`, "debug")
+  }
+  forgetEndedLifetimes()
+}

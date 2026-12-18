@@ -428,7 +428,7 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
           return failedOp(`resolve refused: ${prepared.reason}`)
         }
         for (const file of plan.files) {
-          const judged = filesystem.checkWritePermissionForTool({ name: "Git", path: paths.join(filesPath.style(), root, file.path) }, { kind: "map", map: args }, permissionDoor.toolPermissionContext(), null)
+          const judged = filesystem.checkWritePermissionForTool({ name: "Git", path: paths.join(filesPath.style(), root, file.path), seat: owner == "main" ? "" : owner }, { kind: "map", map: args }, permissionDoor.toolPermissionContext(), null)
           const reason = judged.decisionReason
           if (judged.behavior == "deny" && (reason != null && reason.type == "rule" || filesystem.isLeaseDenial(judged))) {
             return failedOp(judged.message)
