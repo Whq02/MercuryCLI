@@ -526,13 +526,6 @@ function startedCommandVerdict(started: StartedCommand[], context: permissions.T
   return held ?? own
 }
 
-function leaseDenial(command: string, cwd: string): permissions.PermissionResult | null uses files, shell, clock, random, screen {
-  return leaseTargets.shellLeaseDenial(command, false, cwd) catch (e: leaseTargets.NotYet) {
-    debugLog.logForDebugging(`lease gate: the permission check could not test this command against the leases; the write itself is tested again where its bytes land: ${e.asked}`, "error")
-    return null
-  }
-}
-
 function decideBashPermission(input: BashInput, context: permissions.ToolPermissionContext, depth: int, inheritedHasCd: bool, whole: bool): permissions.PermissionResult uses files, shell, clock, random, screen {
   const command = input.command
   const cwd = shellExec.resolveShellCwd(input.cwd, input.seat)
@@ -541,7 +534,7 @@ function decideBashPermission(input: BashInput, context: permissions.ToolPermiss
     return { behavior: "deny", message: selfProtection, decisionReason: { type: "other", reason: selfProtection } }
   }
   if (depth == 0 && whole) {
-    const leased = leaseDenial(command, cwd)
+    const leased = leaseTargets.shellLeaseDenial(command, false, cwd, input.seat)
     if (leased != null) {
       return leased
     }

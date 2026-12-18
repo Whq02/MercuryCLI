@@ -1,5 +1,2068 @@
-failure NotYet { asked: string }
+type Named = { path: string, at: int, argv: string[], reach: "named" | "written" }
 
-function shellLeaseDenial(command: string, powershell: bool, cwd: string): permissions.PermissionResult | null fails NotYet {
-  fail NotYet { asked: `the lease gate for the ${powershell ? "PowerShell" : "Bash"} command ${command} in ${cwd} waits for crew/leases and tools/shell/leaseTargets` }
+type Script = { text: string, here: string, typed: bool }
+
+type Shown = { written: string[], named: Named[], checkouts: string[], scripts: Script[] }
+
+type ReadForm = { writes: string[], inside: string[] }
+
+type TarWords = { modes: string, archive: string | null, directory: string | null, plain: string[], odd: bool }
+
+type Span = { from: int, to: int }
+
+type FindRead = { program: string, head: string[], roots: string[], parts: string[], acts: Span[], quiet: Span[], files: string[], deletes: bool }
+
+type UnzipWords = { archive: string | null, asked: string[], folder: string | null, letters: string }
+
+type PatchWords = { strip: string | null, folder: string | null, input: string | null, output: string | null, rejects: string | null, plain: string[], dry: bool }
+
+type GitCall = { workTree: string, carrying: bool, cwd: string, named: string[], subcommand: string, rest: string[], fed: string | null }
+
+type GitWords = { before: string[], paths: string[], afterDashes: bool, flags: string[], values: Map<string, string> }
+
+type Incoming = { path: string, from: string, to: string }
+
+type Move = { base: string | null, theirs: string }
+
+type XargsRead = { token: string | null, whole: bool, lists: string[] }
+
+type Finder = { shape: FindRead, roots: string[], exact: bool, asked: bool, found: string[] | null }
+
+type Fed = { text: string | null }
+
+type Stage = { read: reading.CommandReading, at: int, here: string, feeders: int[], lane: string | null, acting: leaseHolders.Acting, shown: Shown, bound: bool | null, feed: Fed | null }
+
+type Runner = { names: regex.Regex, inline: regex.Regex, valued: string[] }
+
+const GIT_QUERY_MS = 5000
+const LIST_QUERY_MS = 3000
+const LIST_BYTES = 4194304
+const LIST_CAP = 2000
+const BRACE_CAP = 64
+const SCRIPT_BYTES = 262144
+const SCRIPT_DEPTH = 2
+const GLOB_CAP = 512
+const CARRY_CAP = 2000
+const PULL_PROBE = "refs/mercury/lease-probe"
+const GIT_MERGE_VALUED = ["-s", "--strategy", "-X", "--strategy-option", "-m", "-F", "--file", "--into-name", "--cleanup"]
+const GIT_PATCH_VALUED = ["--directory", "--exclude", "--include", "--whitespace", "--patch-format"]
+const FIND_RUNS = ["-exec", "-execdir", "-ok", "-okdir"]
+const FIND_FILES = ["-fprint", "-fprint0", "-fls", "-fprintf"]
+const TAR_VALUED = ["-f", "--file", "-C", "--directory", "-T", "--files-from", "-X", "--exclude-from", "--exclude", "-b", "--blocking-factor", "-I", "--use-compress-program", "-N", "--newer", "-V", "--label", "-K", "--starting-file", "-g", "--listed-incremental", "-H", "--format", "-L", "--tape-length", "-F", "--info-script"]
+const XARGS_VALUED = ["-n", "-L", "-P", "-s", "-E", "-R", "-S", "--max-args", "--max-lines", "--max-procs", "--max-chars"]
+const FEEDERS = regex.compile("^(?:grep|egrep|fgrep|rg|ag|find|fd|fdfind|ls|cat|git)\$", "")
+const GIT_FEEDS = ["ls-files", "grep", "diff", "diff-tree", "diff-index", "show", "log", "status", "stash", "ls-tree", "rev-list"]
+const GIT_PATCHERS = ["apply", "am"]
+const TAR_RENAMES = regex.compile("^(?:--strip-components|--strip|--transform|--xform|-s|--show-transformed-names)(?:=|\$)", "")
+const GIT_CHECKOUT_WRITERS = ["add", "commit", "checkout", "restore", "reset", "clean", "stash", "merge", "rebase", "pull", "apply", "am", "cherry-pick", "revert", "rm", "mv", "switch", "read-tree", "checkout-index", "update-index", "bisect", "submodule", "sparse-checkout"]
+const GIT_ASKED_EXACTLY = ["log", "diff", "show", "blame", "annotate", "status", "ls-files", "ls-tree", "ls-remote", "grep", "rev-parse", "rev-list", "cat-file", "branch", "tag", "describe", "shortlog", "reflog", "remote", "fetch", "push", "for-each-ref", "merge-base", "name-rev", "show-ref", "symbolic-ref", "var", "version", "help", "count-objects", "fsck", "diff-tree", "diff-index", "diff-files", "whatchanged", "check-ignore", "check-attr", "hash-object", "update-ref", "notes", "gc", "prune", "repack", "pack-refs", "verify-commit", "verify-tag", "show-branch", "cherry", "range-diff", "commit-tree", "write-tree", "merge-tree", "init", "worktree", "clone", "archive", "bundle", "merge-file"]
+const GIT_VALUE_OPTIONS = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env"]
+const GIT_PLACES = ["GIT_DIR", "GIT_WORK_TREE"]
+const GIT_NEW_BRANCH = ["-b", "-B", "-c", "-C", "--orphan"]
+const GIT_RESUMERS = ["--continue", "--abort", "--skip", "--quit"]
+const GIT_PATCH_READERS = ["--check", "--stat", "--numstat", "--summary"]
+const STASH_SAVERS = ["push", "save"]
+const STASH_RESTORERS = ["pop", "apply"]
+const WHOLE_REPOSITORY = [":/"]
+const WRITE_REDIRECTS = [">", ">>", ">|", "&>", "&>>"]
+const MAKERS = ["touch", "mkdir"]
+const MAKER_VALUED = ["--mode", "--date", "--reference", "--time", "--context"]
+const MOVERS = ["mv", "move", "move-item", "mi"]
+const PLACERS = ["mv", "move", "move-item", "mi", "cp", "copy", "copy-item", "ci", "cpi"]
+const NAMED_ONLY = ["sqlite3"]
+const PRINTERS = ["printf", "echo", "true", "false", "test", "[", "less", "more"]
+const AWK_ACTS = regex.compile("[>|]|\\bsystem\\s*\\(|^inplace\$", "")
+const SHELLS = regex.compile("^(?:sh|bash|zsh|dash|ksh)\$", "")
+const SCRIPTED = regex.compile("^(?:node|nodejs|bun|deno|python[\\d.]*|ruby|perl|php|lua|awk|gawk|mawk|sed|gsed)\$", "")
+const SED_WRITES = regex.compile("(?:^|[;{}\\s/])w\\s+([^\\s;}'\"]+)", "g")
+const AWK_WRITES = regex.compile(">>?\\s*\"([^\"]+)\"", "g")
+const PATCH_PATHS = regex.compile("^(?:(?:\\+\\+\\+|---) [^/\\s\"]+\\/|rename (?:from|to) |copy to )([^\\t\\r\\n\"]+)", "gm")
+const PATCH_HEADS = regex.compile("^diff --git [^/\\s\"]+\\/(.+?) [^/\\s\"]+\\/([^\\r\\n\"]+)\$", "gm")
+const PATCH_QUOTED = regex.compile("^(?:\\+\\+\\+|---|diff --git|rename (?:from|to)|copy to) \"", "m")
+const INCOMING = ["merge", "rebase", "pull", "cherry-pick", "checkout", "switch", "bisect", "sparse-checkout"]
+const TEST_REWRITES = regex.compile("^(?:-u|--update|--updateSnapshot|--update-snapshots|--snapshot-update)\$", "")
+const ZIP_VALUED = ["-b", "--temp-path", "-n", "--suffixes", "-t", "--from-date", "-tt", "--before-date", "-P", "--password", "-s", "--split-size", "-Z", "--compression-method", "-TT", "--unzip-command", "-ds", "--dot-size", "-UN", "--unicode"]
+const ZIP_LISTS = ["-x", "--exclude", "-i", "--include"]
+const ZIP_PLACED = ["-O", "--out", "--output-file"]
+const ZIP_LOGGED = ["-lf", "--logfile-path"]
+const ZIP_PLAIN = regex.compile("^-(?:[0-9rRqvjufydDXoAJcekglTFhLwz@\$!]+|ll|la|li|FS|FF|DF|MM|nw|ws|sp|sf|so|sc|sd|su|sU|dc|dd|dg|du|dv|-(?:recurse-paths|quiet|verbose|junk-paths|update|freshen|filesync|delete|test|symlinks|encrypt|grow))\$", "")
+const UNZIP_VALUED = "dPOI"
+const UNZIP_READS = regex.compile("[ltZpcz]", "")
+const UNZIP_ODD = regex.compile("[^ltZpczvqjnCoaufBDKXM]", "")
+const UNZIP_VERBOSE = regex.compile("^[vq]*v[vq]*\$", "")
+const RUNNERS: Runner[] = [
+  { names: regex.compile("^(?:node|nodejs|bun|deno|tsx|ts-node)\$", ""), inline: regex.compile("^(?:-e|--eval|-p|--print)\$", ""), valued: ["-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions", "--env-file", "--cwd"] },
+  { names: regex.compile("^python[\\d.]*\$", ""), inline: regex.compile("^-[A-Za-z]*[cm]\$", ""), valued: ["-W", "-X"] },
+  { names: regex.compile("^(?:perl|ruby)\$", ""), inline: regex.compile("^-[A-Za-z0-9]*[eE]\$", ""), valued: ["-I", "-r"] },
+  { names: regex.compile("^(?:php|lua)\$", ""), inline: regex.compile("^-[er]\$", ""), valued: ["-d", "-l"] },
+  { names: regex.compile("^(?:sh|bash|zsh|dash|ksh)\$", ""), inline: regex.compile("^-[A-Za-z]*c\$", ""), valued: ["-o", "-O"] }
+]
+const LETTERS = regex.compile("^[A-Za-z]+\$", "")
+const DASH_LETTER = regex.compile("^-[A-Za-z]", "")
+const DASH_LETTERS = regex.compile("^-[a-zA-Z]+\$", "")
+const FIND_HEAD = regex.compile("^-(?:[EHLPXdsx]+|D|f|O\\d?)\$", "")
+const FIND_EXPRESSION = regex.compile("^(?:-|[(!),]\$)", "")
+const ENDS_IN_SEPARATOR = regex.compile("[\\\\/]\$", "")
+const LEADING_SEPARATORS = regex.compile("^[\\\\/]+", "")
+const TRAILING_SEPARATORS = regex.compile("[\\\\/]+\$", "")
+const TRAILING_SLASHES = regex.compile("\\/+\$", "")
+const GLOB = regex.compile("[*?[]", "")
+const SEPARATOR = regex.compile("[\\\\/]", "")
+const PYTHON = regex.compile("^python[\\d.]*\$", "")
+const PYTHON_CODE = regex.compile("^-[A-Za-z]*c\$", "")
+const EVAL_JOINED = regex.compile("^--(?:eval|print)=", "")
+const PYTHON_TESTS = regex.compile("^(?:pytest|unittest)\$", "")
+const ESLINT_WRITES = regex.compile("^--fix|^-o\$|^--output-file", "")
+const BIOME_READS = regex.compile("^(?:check|lint|format|ci)\$", "")
+const BIOME_WRITES = regex.compile("^--(?:write|apply|fix)", "")
+const GO_READS = regex.compile("^(?:test|vet)\$", "")
+const CARGO_READS = regex.compile("^(?:test|check|clippy)\$", "")
+const DENO_READS = regex.compile("^(?:test|check|lint)\$", "")
+const LAUNCHERS = regex.compile("^(?:bunx|npx)\$", "")
+const PACKAGE_RUNNERS = regex.compile("^(?:bun|pnpm|yarn|npm)\$", "")
+const PACKAGE_RUNS = regex.compile("^(?:x|exec|dlx)\$", "")
+const RUN_TAKERS = regex.compile("^(?:bun|deno)\$", "")
+const MATCHER_SPECIALS = regex.compile("[.+^\$(){}|\\\\]", "g")
+const STARS = regex.compile("\\*+", "g")
+const ZEROS = regex.compile("^0+\$", "")
+const LOCAL_SOURCE = regex.compile("^\\.|[\\\\/]", "")
+const GIT_SUFFIX = regex.compile("\\.git\$", "")
+const SUBMODULE_ROW = regex.compile("^([ +\\-U])[0-9a-f]+ (.+?)(?: \\(.*\\))?\$", "")
+const MAINLINE = regex.compile("^[1-9]\\d*\$", "")
+const ODD_STRIP = regex.compile("^-p(?!1\$)", "")
+const CLEAN_QUIET = regex.compile("^--(?:interactive|quiet)\$", "")
+const CLEAN_ASIDES = regex.compile("[iq]", "g")
+const ALL_LETTER = regex.compile("^-[a-zA-Z]*a", "")
+const FORCE_LETTER = regex.compile("^-[a-zA-Z]*f", "")
+const SED_IN_PLACE = regex.compile("^-(?:[a-zA-Z]*i|-in-place)", "")
+const SED_SCRIPT_FLAG = regex.compile("^(?:-e|-f|--expression|--file)\$", "")
+const SED_SCRIPT_JOINED = regex.compile("^-[ef].|^--(?:expression|file)=", "")
+const SED = regex.compile("^g?sed\$", "")
+const JOINED_FLAG = regex.compile("^--?[\\w-]+=", "")
+const URL = regex.compile("^[a-z][a-z0-9+.-]*:\\/\\/", "i")
+const SPACE = regex.compile("\\s", "")
+const SPACES = regex.compile("\\s+", "")
+const XARGS_TOKEN_JOINED = regex.compile("^-[IJ].", "")
+const XARGS_REPLACE_JOINED = regex.compile("^-i.", "")
+const XARGS_DELIMITER_JOINED = regex.compile("^-d.", "")
+const XARGS_NULL = regex.compile("^-[^-nLPsERS]*0", "")
+const SHELL_FILE = regex.compile("\\.(?:sh|bash)\$", "")
+const NONE: string[] = []
+
+function add(mut list: string[], item: string) {
+  if (!list.includes(item)) {
+    list.push(item)
+  }
+}
+
+function wordAt(argv: string[], at: int): string | null {
+  return at >= 0 && at < argv.length ? argv[at] : null
+}
+
+function exists(path: string): bool uses files {
+  files.stat(path) catch {
+    return false
+  }
+  return true
+}
+
+function isFolder(path: string): bool uses files {
+  const entry = files.stat(path) catch {
+    return false
+  }
+  return entry.kind == "folder"
+}
+
+function resolve(base: string, tail: string): string uses files {
+  return paths.join(gitRoot.style(), base, tail)
+}
+
+function asFolder(path: string): string uses files {
+  return `${path}${gitRoot.style() == "windows" ? "\\" : "/"}`
+}
+
+function slashed(text: string): string {
+  return text.split("\\").join("/")
+}
+
+function gitValued(subcommand: string): string[] {
+  if (subcommand == "restore") {
+    return ["-s", "--source", "--pathspec-from-file", "-U", "--unified", "--inter-hunk-context", "--conflict"]
+  }
+  if (subcommand == "checkout") {
+    return ["-b", "-B", "--orphan", "--conflict", "--pathspec-from-file", "-U", "--unified", "--inter-hunk-context"]
+  }
+  if (subcommand == "switch") {
+    return ["-c", "-C", "--orphan", "--conflict"]
+  }
+  if (subcommand == "reset") {
+    return ["--pathspec-from-file", "-U", "--unified", "--inter-hunk-context"]
+  }
+  if (subcommand == "merge") {
+    return GIT_MERGE_VALUED
+  }
+  if (subcommand == "pull") {
+    return GIT_MERGE_VALUED.concat(["--depth", "--deepen", "--shallow-since", "--shallow-exclude", "-j", "--jobs", "-o", "--server-option", "--upload-pack", "--refmap", "--negotiation-tip"])
+  }
+  if (subcommand == "rebase") {
+    return ["-s", "--strategy", "-X", "--strategy-option", "--onto", "-x", "--exec", "--empty", "--whitespace"]
+  }
+  if (subcommand == "cherry-pick" || subcommand == "revert") {
+    return ["--strategy", "-X", "--strategy-option", "-m", "--mainline", "--cleanup"]
+  }
+  if (subcommand == "stash") {
+    return ["-m", "--message", "--pathspec-from-file"]
+  }
+  if (subcommand == "clean") {
+    return ["-e", "--exclude"]
+  }
+  if (subcommand == "apply" || subcommand == "am") {
+    return GIT_PATCH_VALUED
+  }
+  if (subcommand == "merge-file") {
+    return ["-L", "--marker-size", "--diff-algorithm"]
+  }
+  if (subcommand == "archive") {
+    return ["-o", "--format", "--prefix", "--remote", "--exec", "--add-file", "--add-virtual-file", "--mtime"]
+  }
+  if (subcommand == "clone") {
+    return ["-b", "--branch", "-o", "--origin", "-c", "--config", "--depth", "--reference", "--reference-if-able", "--separate-git-dir", "-j", "--jobs", "--template", "-u", "--upload-pack", "--filter", "--shallow-since", "--shallow-exclude", "--server-option", "--bundle-uri"]
+  }
+  if (subcommand == "worktree") {
+    return ["-b", "-B", "--reason", "--expire"]
+  }
+  return []
+}
+
+function standsStill(subcommand: string, verb: string): bool {
+  return subcommand == "bisect" ? ["log", "view", "visualize", "terms", "help"].includes(verb) : ["list", "check-rules"].includes(verb)
+}
+
+function findPrints(word: string): int {
+  if (["-print", "-print0", "-ls"].includes(word)) {
+    return 0
+  }
+  if (["-printf", "-fprint", "-fprint0", "-fls"].includes(word)) {
+    return 1
+  }
+  return word == "-fprintf" ? 2 : -1
+}
+
+function patchRole(flag: string): string {
+  if (flag == "p" || flag == "--strip") {
+    return "strip"
+  }
+  if (flag == "d" || flag == "--directory") {
+    return "folder"
+  }
+  if (flag == "i" || flag == "--input") {
+    return "input"
+  }
+  if (flag == "o" || flag == "--output") {
+    return "output"
+  }
+  if (flag == "r" || flag == "--reject-file") {
+    return "rejects"
+  }
+  return ["B", "z", "V", "D", "F", "g", "Y", "y", "--prefix", "--suffix", "--version-control", "--ifdef", "--fuzz", "--get", "--basename-prefix", "--quoting-style", "--read-only", "--reject-format"].includes(flag) ? "valued" : ""
+}
+
+function readsAll(): ReadForm {
+  return { writes: [], inside: [] }
+}
+
+function flagged(argv: string[], flags: string[]): bool {
+  return argv.some(word => flags.includes(word))
+}
+
+function firstPlainAt(argv: string[]): int {
+  for (let at = 1; at < argv.length; at += 1) {
+    if (argv[at] == "--" || !argv[at].startsWith("-")) {
+      return at
+    }
+  }
+  return argv.length
+}
+
+function firstPlain(argv: string[]): string {
+  for (const word of argv.slice(1)) {
+    if (!word.startsWith("-")) {
+      return word
+    }
+  }
+  return ""
+}
+
+function tarNote(mut words: TarWords, letter: string, value: string | null) {
+  if (letter == "f") {
+    words.archive = value
+  }
+  if (letter != "C") {
+    return
+  }
+  if (words.directory != null) {
+    words.odd = true
+  }
+  words.directory = value
+}
+
+function tarWords(argv: string[]): TarWords {
+  let words: TarWords = { modes: "", archive: null, directory: null, plain: [], odd: false }
+  let at = 1
+  while (at < argv.length) {
+    const word = argv[at]
+    if (at == 1 && regex.test(LETTERS, word)) {
+      words.modes += word
+      for (const letter of word.split("")) {
+        if (TAR_VALUED.includes(`-${letter}`)) {
+          at += 1
+          tarNote(words, letter, wordAt(argv, at))
+        }
+      }
+    } else if (regex.test(DASH_LETTER, word)) {
+      for (let i = 1; i < word.length; i += 1) {
+        words.modes += word[i]
+        if (!TAR_VALUED.includes(`-${word[i]}`)) {
+          continue
+        }
+        if (i + 1 < word.length) {
+          tarNote(words, word[i], word.slice(i + 1))
+        } else {
+          at += 1
+          tarNote(words, word[i], wordAt(argv, at))
+        }
+        break
+      }
+    } else if (word.startsWith("--file=")) {
+      tarNote(words, "f", word.slice(7))
+    } else if (word.startsWith("--directory=")) {
+      tarNote(words, "C", word.slice(12))
+    } else if (word == "--file") {
+      at += 1
+      tarNote(words, "f", wordAt(argv, at))
+    } else if (word == "--directory") {
+      at += 1
+      tarNote(words, "C", wordAt(argv, at))
+    } else if (TAR_VALUED.includes(word)) {
+      at += 1
+    } else if (!word.startsWith("-")) {
+      words.plain.push(word)
+    }
+    at += 1
+  }
+  if (argv.some(word => regex.test(TAR_RENAMES, word)) || words.modes.includes("s")) {
+    words.odd = true
+  }
+  return words
+}
+
+function tarForm(argv: string[]): ReadForm | null {
+  const words = tarWords(argv)
+  const modes = words.modes
+  const extracts = flagged(argv, ["--extract", "--get"]) || modes.includes("x")
+  const makes = flagged(argv, ["--create", "--append", "--update"]) || modes.includes("c") || modes.includes("r") || modes.includes("u")
+  if (flagged(argv, ["--remove-files"]) || (!extracts && !makes && !flagged(argv, ["--list"]) && !modes.includes("t"))) {
+    return null
+  }
+  if (extracts) {
+    return flagged(argv, ["--to-stdout"]) || modes.includes("O") ? readsAll() : { writes: [], inside: [words.directory ?? "."] }
+  }
+  if (!makes) {
+    return readsAll()
+  }
+  const archive = words.archive
+  return { writes: archive == null || archive == "-" ? [] : [archive], inside: [] }
+}
+
+function ran(program: string, args: string[], here: string, anyStatus: bool): string | null uses files, shell {
+  try {
+    const out = shell.run({ command: `cd ${shellQuote.quoteOne(here)} && ${shellQuote.quote([program].concat(args))} </dev/null 2>/dev/null`, timeout: LIST_QUERY_MS, env: subprocessEnv.subprocessEnv(false) })
+    return (!anyStatus && out.code != 0) || out.stdout.length > LIST_BYTES ? null : out.stdout
+  } catch (e: shell.TimedOut) {
+    return null
+  } catch (e: shell.NotStarted) {
+    return null
+  }
+}
+
+function rowsOf(text: string): string[] {
+  return text.split("\u{0}").join("\n").split("\r\n").join("\n").split("\n").filter(row => row != "")
+}
+
+function listed(program: string, args: string[], here: string): string[] | null uses files, shell {
+  if (files.system() == "windows" || !layers.wordKnown(program) || !args.every(word => layers.wordKnown(word))) {
+    return null
+  }
+  const out = ran(program, args, here, false)
+  if (out == null) {
+    return null
+  }
+  const rows = rowsOf(out)
+  return rows.length > LIST_CAP ? null : rows
+}
+
+function memberFiles(members: string[] | null): string[] | null {
+  return members == null ? null : members.filter(member => !regex.test(ENDS_IN_SEPARATOR, member)).map(member => regex.replace(LEADING_SEPARATORS, member, ""))
+}
+
+function chosen(asked: string[]): bool {
+  return asked.length > 0 && !asked.some(word => regex.test(GLOB, word))
+}
+
+function unzipWords(argv: string[]): UnzipWords {
+  let words: UnzipWords = { archive: null, asked: [], folder: null, letters: "" }
+  let excluding = false
+  let at = 1
+  while (at < argv.length) {
+    const word = argv[at]
+    if (!word.startsWith("-") || word == "-") {
+      if (words.archive == null) {
+        words.archive = word
+      } else if (!excluding) {
+        words.asked.push(word)
+      }
+      at += 1
+      continue
+    }
+    for (let i = 1; i < word.length; i += 1) {
+      const letter = word[i]
+      if (UNZIP_VALUED.includes(letter)) {
+        let value: string | null = null
+        if (i + 1 < word.length) {
+          value = word.slice(i + 1)
+        } else {
+          at += 1
+          value = wordAt(argv, at)
+        }
+        if (letter == "d") {
+          words.folder = value
+        }
+        excluding = excluding && letter != "d"
+        break
+      }
+      if (letter == "x") {
+        excluding = true
+      } else {
+        words.letters += letter
+      }
+    }
+    at += 1
+  }
+  return words
+}
+
+function archiveMembers(layer: reading.Layer, here: string): string[] | null uses files, shell {
+  const argv = layer.argv.map(word => unquoted(word))
+  if (layer.program == "unzip") {
+    const words = unzipWords(argv)
+    const archive = words.archive
+    if (archive == null || regex.test(UNZIP_ODD, words.letters)) {
+      return null
+    }
+    const members = chosen(words.asked) && !words.letters.includes("C") ? words.asked : memberFiles(listed("unzip", ["-Z1", archive], here))
+    if (members == null) {
+      return null
+    }
+    const placed = words.letters.includes("j") ? members.map(member => paths.basename("posix", member)) : members
+    const into = resolve(here, words.folder ?? ".")
+    return words.letters.includes("n") ? placed.filter(member => !exists(resolve(into, member))) : placed
+  }
+  const words = tarWords(argv)
+  const archive = words.archive
+  if (words.odd || archive == null || archive == "-") {
+    return null
+  }
+  return chosen(words.plain) ? words.plain : memberFiles(listed(layer.program, ["-tf", archive], here))
+}
+
+function findRead(argv: string[]): FindRead {
+  let roots: string[] = []
+  let at = 1
+  while (at < argv.length && regex.test(FIND_HEAD, argv[at])) {
+    if (argv[at] == "-f" && at + 1 < argv.length) {
+      roots.push(argv[at + 1])
+    }
+    if (argv[at] == "-D" || argv[at] == "-f") {
+      at += 1
+    }
+    at += 1
+  }
+  while (at < argv.length && !regex.test(FIND_EXPRESSION, argv[at])) {
+    roots.push(argv[at])
+    at += 1
+  }
+  const parts = argv.slice(at)
+  let read: FindRead = { program: argv[0], head: argv.slice(1, at), roots, parts, acts: [], quiet: [], files: [], deletes: false }
+  let i = 0
+  while (i < parts.length) {
+    const word = parts[i]
+    const prints = findPrints(word)
+    if (FIND_RUNS.includes(word)) {
+      let end = i + 1
+      while (end < parts.length && parts[end] != ";" && parts[end] != "+") {
+        end += 1
+      }
+      read.acts.push({ from: i, to: end })
+      i = end
+    } else if (word == "-delete") {
+      read.acts.push({ from: i, to: i })
+      read.deletes = true
+    } else if (prints >= 0) {
+      if (FIND_FILES.includes(word) && i + 1 < parts.length) {
+        read.files.push(parts[i + 1])
+      }
+      read.quiet.push({ from: i, to: i + prints })
+      i += prints
+    }
+    i += 1
+  }
+  return read
+}
+
+function foundBy(read: FindRead, here: string): string[] | null uses files, shell {
+  if (read.acts.length != 1) {
+    return null
+  }
+  const act = read.acts[0]
+  let parts: string[] = read.deletes ? ["-depth"] : []
+  let i = 0
+  while (i < read.parts.length) {
+    const at = i
+    const quiet = read.quiet.find(span => span.from == at)
+    if (i == act.from) {
+      parts.push("-print0")
+      i = act.to
+    } else if (quiet != null) {
+      parts.push("-true")
+      i = quiet.to
+    } else {
+      parts.push(read.parts[i])
+    }
+    i += 1
+  }
+  const rows = listed(read.program, read.head.concat(parts), here)
+  return rows == null ? null : rows.map(entry => resolve(here, entry))
+}
+
+function removable(entry: string): bool uses files {
+  const facts = files.stat(entry) catch {
+    return true
+  }
+  if (facts.kind != "folder") {
+    return true
+  }
+  const inside = files.list(entry) catch {
+    return true
+  }
+  return inside.length == 0
+}
+
+function testForm(argv: string[]): ReadForm | null {
+  return argv.some(word => regex.test(TEST_REWRITES, word)) ? null : readsAll()
+}
+
+function zipForm(argv: string[]): ReadForm | null {
+  let plain: string[] = []
+  let logs: string[] = []
+  let placed: string | null = null
+  let at = 1
+  while (at < argv.length) {
+    const word = argv[at]
+    if (!word.startsWith("-") || word == "-") {
+      plain.push(word)
+      at += 1
+      continue
+    }
+    const joined = word.indexOf("=")
+    const name = joined == -1 ? word : word.slice(0, joined)
+    if (ZIP_LISTS.includes(name)) {
+      while (at + 1 < argv.length && !argv[at + 1].startsWith("-") && argv[at] != "@") {
+        at += 1
+      }
+    } else if (ZIP_PLACED.includes(name) || ZIP_LOGGED.includes(name) || ZIP_VALUED.includes(name)) {
+      let value: string | null = null
+      if (joined == -1) {
+        at += 1
+        value = wordAt(argv, at)
+      } else {
+        value = word.slice(joined + 1)
+      }
+      if (ZIP_PLACED.includes(name)) {
+        placed = value
+      } else if (ZIP_LOGGED.includes(name)) {
+        logs.push(value ?? "")
+      }
+    } else if (!regex.test(ZIP_PLAIN, word)) {
+      return null
+    }
+    at += 1
+  }
+  const archive = placed ?? wordAt(plain, 0)
+  if (archive == null || archive == "-") {
+    return { writes: logs, inside: [] }
+  }
+  return { writes: [archive].concat(paths.basename("posix", slashed(archive)).includes(".") ? NONE : [`${archive}.zip`]).concat(logs), inside: [] }
+}
+
+function unzipForm(argv: string[]): ReadForm | null {
+  const words = unzipWords(argv)
+  return regex.test(UNZIP_READS, words.letters) || regex.test(UNZIP_VERBOSE, words.letters) ? readsAll() : { writes: [], inside: [words.folder ?? "."] }
+}
+
+function readsWhen(reads: bool): ReadForm | null {
+  return reads ? readsAll() : null
+}
+
+function readFormFor(program: string, argv: string[]): ReadForm | null {
+  const second = wordAt(argv, 1) ?? ""
+  if (program == "tar" || program == "bsdtar" || program == "gtar") {
+    return tarForm(argv)
+  }
+  if (program == "zip") {
+    return zipForm(argv)
+  }
+  if (program == "unzip") {
+    return unzipForm(argv)
+  }
+  if (program == "tsc") {
+    return readsWhen(flagged(argv, ["--noEmit"]))
+  }
+  if (program == "eslint") {
+    return readsWhen(!argv.some(word => regex.test(ESLINT_WRITES, word)))
+  }
+  if (program == "prettier") {
+    return readsWhen(flagged(argv, ["--check", "-c", "--list-different", "-l"]) && !flagged(argv, ["--write", "-w"]))
+  }
+  if (program == "ruff") {
+    return readsWhen((second == "check" && !argv.some(word => word.startsWith("--fix") || word == "--unsafe-fixes")) || (second == "format" && flagged(argv, ["--check", "--diff"])))
+  }
+  if (program == "biome") {
+    return readsWhen(regex.test(BIOME_READS, second) && !argv.some(word => regex.test(BIOME_WRITES, word)))
+  }
+  if (["mypy", "shellcheck", "flake8", "pylint"].includes(program)) {
+    return readsAll()
+  }
+  if (program == "rustfmt") {
+    return readsWhen(flagged(argv, ["--check"]))
+  }
+  if (program == "gofmt") {
+    return readsWhen(!flagged(argv, ["-w"]))
+  }
+  if (program == "go") {
+    return readsWhen(regex.test(GO_READS, second))
+  }
+  if (program == "cargo") {
+    return readsWhen(regex.test(CARGO_READS, second) && !flagged(argv, ["--fix"]))
+  }
+  if (["pytest", "jest", "vitest", "mocha", "ava"].includes(program)) {
+    return testForm(argv)
+  }
+  if (program == "bun") {
+    return firstPlain(argv) == "test" ? testForm(argv) : null
+  }
+  if (program == "deno") {
+    return readsWhen(regex.test(DENO_READS, firstPlain(argv)))
+  }
+  if (program == "node") {
+    return readsWhen(flagged(argv.slice(0, firstPlainAt(argv)), ["--test", "--check", "-c"]))
+  }
+  if (program == "npm" || program == "pnpm" || program == "yarn") {
+    return readsWhen(firstPlain(argv) == "test")
+  }
+  return null
+}
+
+function readFormOf(layer: reading.Layer): ReadForm | null {
+  const dashes = layer.argv.indexOf("--")
+  const argv = dashes == -1 ? layer.argv : layer.argv.slice(0, dashes)
+  const python = regex.test(PYTHON, layer.program)
+  let code = -1
+  for (let at = 1; at < argv.length && code == -1; at += 1) {
+    const word = argv[at]
+    if (python ? regex.test(PYTHON_CODE, word) : regex.test(EVAL_JOINED, word) || RUNNERS.some(runner => regex.test(runner.names, layer.program) && regex.test(runner.inline, word))) {
+      code = at
+    }
+  }
+  if (python) {
+    const moduleAt = argv.indexOf("-m")
+    return moduleAt != -1 && (code == -1 || moduleAt < code) && regex.test(PYTHON_TESTS, wordAt(argv, moduleAt + 1) ?? "") ? testForm(argv) : null
+  }
+  if (code != -1) {
+    return null
+  }
+  return readFormFor(layer.program, argv)
+}
+
+function launched(layer: reading.Layer): reading.Layer {
+  const skip = regex.test(LAUNCHERS, layer.program) ? 1 : regex.test(PACKAGE_RUNNERS, layer.program) && regex.test(PACKAGE_RUNS, wordAt(layer.argv, 1) ?? "") ? 2 : 0
+  let rest = layer.argv.slice(skip)
+  while (skip > 0 && rest.length > 0 && rest[0].startsWith("-")) {
+    rest = rest.slice(1)
+  }
+  return skip == 0 || rest.length == 0 ? layer : { ...layer, argv: rest, program: layers.programOf(rest[0]) }
+}
+
+function ranOperand(layer: reading.Layer): int {
+  const runner = RUNNERS.find(found => regex.test(found.names, layer.program))
+  if (runner == null || layer.argv.slice(1).some(word => regex.test(runner.inline, word))) {
+    return -1
+  }
+  let afterRun = false
+  let at = 1
+  while (at < layer.argv.length) {
+    const word = layer.argv[at]
+    if (runner.valued.includes(word)) {
+      at += 1
+    } else if (!afterRun && word == "run" && regex.test(RUN_TAKERS, layer.program)) {
+      afterRun = true
+    } else if (!word.startsWith("-")) {
+      return at
+    }
+    at += 1
+  }
+  return -1
+}
+
+function unquoted(word: string): string {
+  if (word.length < 2) {
+    return word
+  }
+  const first = word[0]
+  return (first == "\"" || first == "'") && word.endsWith(first) ? word.slice(1, word.length - 1) : word
+}
+
+function homeExpanded(word: string): string uses files, shell {
+  if (word == "~") {
+    return filesPath.homedir()
+  }
+  return word.startsWith("~/") ? resolve(filesPath.homedir(), word.slice(2)) : word
+}
+
+function braceForms(word: string): string[] {
+  const open = word.indexOf("{")
+  const close = open == -1 ? -1 : word.indexOf("}", open)
+  const body = close == -1 ? "" : word.slice(open + 1, close)
+  if (!body.includes(",")) {
+    return [word]
+  }
+  let forms: string[] = []
+  for (const part of body.split(",")) {
+    forms = forms.concat(braceForms(word.slice(0, open) + part + word.slice(close + 1)))
+  }
+  return forms.length > BRACE_CAP ? forms.slice(0, BRACE_CAP) : forms
+}
+
+function segmentMatcher(segment: string): regex.Regex | null {
+  const source = regex.replace(STARS, regex.replace(MATCHER_SPECIALS, segment, "\\\$&"), "[^/]*").split("?").join("[^/]").split("[!").join("[^")
+  const matcher = regex.compile(`^${source}\$`, "") catch {
+    return null
+  }
+  return matcher
+}
+
+function globbed(resolved: string): string[] uses files {
+  const sep = gitRoot.style() == "windows" ? "\\" : "/"
+  const parts = regex.split(SEPARATOR, resolved)
+  let found = [parts[0] == "" ? sep : `${parts[0]}${sep}`]
+  for (let at = 1; at < parts.length; at += 1) {
+    const part = parts[at]
+    if (part == "") {
+      if (at == parts.length - 1) {
+        found = found.map(entry => `${entry}${sep}`)
+      }
+      continue
+    }
+    const matcher = regex.test(GLOB, part) ? segmentMatcher(part) : null
+    if (matcher == null) {
+      found = found.map(entry => resolve(entry, part))
+      continue
+    }
+    let next: string[] = []
+    for (const directory of found) {
+      const names = files.list(directory) catch {
+        continue
+      }
+      for (const entry of names) {
+        if ((part.startsWith(".") || !entry.name.startsWith(".")) && regex.test(matcher, entry.name)) {
+          next.push(resolve(directory, entry.name))
+        }
+      }
+      if (next.length > GLOB_CAP) {
+        break
+      }
+    }
+    if (next.length == 0) {
+      return [resolved]
+    }
+    found = next.slice(0, GLOB_CAP)
+  }
+  return found
+}
+
+function shellOperandPaths(raw: string, cwd: string): string[] uses files, shell {
+  const operand = homeExpanded(unquoted(raw))
+  if (operand == "" || !layers.wordKnown(operand)) {
+    return []
+  }
+  let out: string[] = []
+  for (const form of braceForms(hostPaths.msysDrivePathToNative(operand, true))) {
+    const resolved = hostPaths.resolveLexicalOperandPath(cwd, form)
+    out = out.concat(regex.test(GLOB, form) ? globbed(resolved) : [resolved])
+  }
+  return out
+}
+
+function gitText(workTree: string, args: string[]): string | null uses files, shell {
+  const result = git.execGit(workTree, [gitExe.gitExe()].concat(spawnArgs.gitArgs(["-C", workTree].concat(args), workTree)), subprocessEnv.subprocessEnv(false), GIT_QUERY_MS)
+  return result.fault != null || result.status != 0 ? null : result.stdout
+}
+
+function gitLines(workTree: string, args: string[]): string[] | null uses files, shell {
+  const text = gitText(workTree, args)
+  return text == null ? null : text.split("\u{0}").filter(line => line != "")
+}
+
+function namesTree(workTree: string, word: string): bool uses files, shell {
+  return layers.wordKnown(word) && gitLines(workTree, ["rev-parse", "--verify", "--quiet", `${word}^{tree}`]) != null
+}
+
+function topOf(workTree: string): string | null uses files, shell {
+  const lines = gitLines(workTree, ["rev-parse", "--show-toplevel"])
+  return lines == null || lines.length == 0 ? null : lines[0].trim()
+}
+
+function changedUnder(workTree: string, against: string[], pathspecs: string[]): string[] uses files, shell {
+  const top = topOf(workTree)
+  const named = top == null ? null : gitLines(workTree, ["diff", "--name-only", "-z"].concat(against).concat(["--"]).concat(pathspecs))
+  return top == null || named == null ? [asFolder(workTree)] : named.map(file => resolve(top, file))
+}
+
+function untrackedUnder(workTree: string, pathspecs: string[]): string[] uses files, shell {
+  const top = topOf(workTree)
+  const named = top == null ? null : gitLines(workTree, ["ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--"].concat(pathspecs))
+  return top == null || named == null ? [asFolder(workTree)] : named.map(file => resolve(top, file))
+}
+
+function namedBy(workTree: string, query: string[]): string[] uses files, shell {
+  const top = topOf(workTree)
+  const named = top == null ? null : gitLines(workTree, query)
+  return top == null || named == null ? [] : named.map(file => resolve(top, file.trim())).filter(file => file != top)
+}
+
+function patchNames(text: string | null): string[] | null {
+  if (text == null || regex.test(PATCH_QUOTED, text)) {
+    return null
+  }
+  let names: string[] = []
+  for (const found of regex.all(PATCH_PATHS, text)) {
+    names.push((regex.group(found, text, 1) ?? "").trim())
+  }
+  for (const found of regex.all(PATCH_HEADS, text)) {
+    names.push((regex.group(found, text, 1) ?? "").trim())
+    names.push((regex.group(found, text, 2) ?? "").trim())
+  }
+  return names
+}
+
+function patchedInto(mut patched: string[], workTree: string, cwd: string, text: string | null): bool uses files, shell {
+  const named = patchNames(text)
+  if (named == null) {
+    return false
+  }
+  const top = topOf(workTree) ?? workTree
+  for (const file of named) {
+    patched.push(resolve(top, file))
+    patched.push(resolve(cwd, file))
+  }
+  return true
+}
+
+function patchNote(mut words: PatchWords, role: string, value: string | null) {
+  if (role == "strip") {
+    words.strip = value
+  } else if (role == "folder") {
+    words.folder = value
+  } else if (role == "input") {
+    words.input = value
+  } else if (role == "output") {
+    words.output = value
+  } else if (role == "rejects") {
+    words.rejects = value
+  }
+}
+
+function patchWords(argv: string[]): PatchWords {
+  let words: PatchWords = { strip: null, folder: null, input: null, output: null, rejects: null, plain: [], dry: false }
+  let at = 1
+  while (at < argv.length) {
+    const word = argv[at]
+    if (!word.startsWith("-") || word == "-") {
+      words.plain.push(word)
+    } else if (word.startsWith("--")) {
+      const joined = word.indexOf("=")
+      const name = joined == -1 ? word : word.slice(0, joined)
+      if (name == "--dry-run" || name == "--check") {
+        words.dry = true
+      } else if (patchRole(name) != "") {
+        if (joined == -1) {
+          at += 1
+          patchNote(words, patchRole(name), wordAt(argv, at))
+        } else {
+          patchNote(words, patchRole(name), word.slice(joined + 1))
+        }
+      }
+    } else {
+      for (let i = 1; i < word.length; i += 1) {
+        const letter = word[i]
+        if (letter == "C") {
+          words.dry = true
+        }
+        if (patchRole(letter) == "") {
+          continue
+        }
+        if (i + 1 < word.length) {
+          patchNote(words, patchRole(letter), word.slice(i + 1))
+        } else {
+          at += 1
+          patchNote(words, patchRole(letter), wordAt(argv, at))
+        }
+        break
+      }
+    }
+    at += 1
+  }
+  return words
+}
+
+function fileText(file: string): string | null uses files {
+  const facts = files.stat(file) catch {
+    return null
+  }
+  if (facts.size > SCRIPT_BYTES) {
+    return null
+  }
+  const text = files.read(file) catch {
+    return null
+  }
+  return text
+}
+
+function checkoutOfGitDir(gitDir: string): string uses files {
+  const style = gitRoot.style()
+  const linked = fileText(resolve(gitDir, "gitdir"))
+  if (linked != null && paths.basename(style, linked.trim()) == ".git") {
+    return paths.dirname(style, linked.trim())
+  }
+  return paths.basename(style, gitDir) == ".git" ? paths.dirname(style, gitDir) : gitDir
+}
+
+function envValue(env: reading.EnvVar[], name: string): string | null {
+  const entry = env.find(each => each.name == name && layers.wordKnown(each.value))
+  return entry == null ? null : entry.value
+}
+
+function gitCallOf(argv: string[], env: reading.EnvVar[], cwd: string): GitCall uses files, shell {
+  const args = argv.slice(1)
+  let workTree = cwd
+  let override: string | null = null
+  let named: string[] = []
+  const envGitDir = envValue(env, "GIT_DIR")
+  const envWorkTree = envValue(env, "GIT_WORK_TREE")
+  let at = 0
+  while (at < args.length && args[at].startsWith("-")) {
+    const word = args[at]
+    const joined = word.includes("=") ? word.slice(word.indexOf("=") + 1) : null
+    const value = joined ?? wordAt(args, at + 1) ?? ""
+    if (word == "-C") {
+      workTree = resolve(workTree, unquoted(value))
+      named.push(workTree)
+    } else if (word == "--work-tree" || word.startsWith("--work-tree=")) {
+      override = unquoted(value)
+    } else if (word == "--git-dir" || word.startsWith("--git-dir=")) {
+      named.push(checkoutOfGitDir(resolve(workTree, unquoted(value))))
+    }
+    at += joined == null && GIT_VALUE_OPTIONS.includes(word) ? 2 : 1
+  }
+  if (envGitDir != null) {
+    named.push(checkoutOfGitDir(resolve(workTree, unquoted(envGitDir))))
+  }
+  const ranIn = workTree
+  const picked = override ?? (envWorkTree == null ? null : unquoted(envWorkTree))
+  if (picked != null) {
+    workTree = resolve(workTree, picked)
+    named.push(workTree)
+  }
+  const sub = spawnArgs.gitSubcommandIndex(args)
+  return { workTree, carrying: false, cwd: ranIn, named, subcommand: wordAt(args, sub) ?? "", rest: args.slice(sub + 1), fed: null }
+}
+
+function gitWordsOf(subcommand: string, rest: string[]): GitWords {
+  const valued = gitValued(subcommand)
+  const dashes = rest.indexOf("--")
+  const head = dashes == -1 ? rest : rest.slice(0, dashes)
+  let flags: string[] = []
+  let values: Map<string, string> = new Map()
+  let before: string[] = []
+  let at = 0
+  while (at < head.length) {
+    const word = head[at]
+    if (!word.startsWith("-") || word == "-") {
+      before.push(word)
+      at += 1
+      continue
+    }
+    add(flags, word)
+    const joined = word.startsWith("--") ? word.indexOf("=") : -1
+    if (joined != -1) {
+      values.set(word.slice(0, joined), word.slice(joined + 1))
+    } else if ((valued.includes(word) || word == "--output") && at + 1 < head.length) {
+      at += 1
+      values.set(word, head[at])
+    } else if (valued.includes(word.slice(0, 2)) && word.length > 2 && !word.startsWith("--")) {
+      values.set(word.slice(0, 2), word.slice(2))
+    }
+    at += 1
+  }
+  return { before, paths: dashes == -1 ? before : rest.slice(dashes + 1), afterDashes: dashes != -1, flags, values }
+}
+
+function movedTo(workTree: string, rest: string[], given: string[]): string[] uses files, shell {
+  let made = -1
+  for (let at = 0; at < rest.length && made == -1; at += 1) {
+    if (GIT_NEW_BRANCH.includes(rest[at])) {
+      made = at
+    }
+  }
+  const asked = made == -1 ? wordAt(given, 0) : rest.slice(made + 2).find(word => !word.startsWith("-"))
+  const target = asked == "-" ? "@{-1}" : asked
+  return target == null || !layers.wordKnown(target) ? [] : namedBy(workTree, ["diff", "--name-only", "-z", "HEAD", target, "--"])
+}
+
+function blobOf(sha: string | null): string {
+  return sha == null || regex.test(ZEROS, sha) ? "" : sha
+}
+
+function incomingBetween(workTree: string, base: string, theirs: string): Incoming[] | null uses files, shell {
+  const raw = gitLines(workTree, ["diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-commit-id", base, theirs])
+  if (raw == null) {
+    return null
+  }
+  let changes: Incoming[] = []
+  for (let at = 0; at + 1 < raw.length; at += 2) {
+    const meta = raw[at].split(" ")
+    changes.push({ path: raw[at + 1], from: blobOf(wordAt(meta, 2)), to: blobOf(wordAt(meta, 3)) })
+  }
+  return changes
+}
+
+function blendedInto(workTree: string, changes: Incoming[]): string[] | null uses files, shell {
+  let changed: string[] = []
+  for (const change of changes) {
+    add(changed, change.path)
+  }
+  if (changed.length == 0) {
+    return []
+  }
+  const top = topOf(workTree)
+  const rows = changed.length > CARRY_CAP || top == null ? null : gitLines(workTree, ["ls-tree", "-r", "-z", "--full-tree", "HEAD", "--"].concat(changed))
+  if (rows == null || top == null) {
+    return null
+  }
+  let held: Map<string, string> = new Map()
+  for (const entry of rows) {
+    const tab = entry.indexOf("\t")
+    held.set(entry.slice(tab + 1), blobOf(wordAt(entry.slice(0, tab).split(" "), 2)))
+  }
+  let mixed: string[] = []
+  for (const change of changes) {
+    const have = held.get(change.path) ?? ""
+    if (have == change.from || have == change.to) {
+      held.set(change.path, change.to)
+    } else {
+      add(mixed, change.path)
+    }
+  }
+  return mixed.map(file => resolve(top, file))
+}
+
+function carried(workTree: string, moves: Move[]): string[] | null uses files, shell {
+  let changes: Incoming[] = []
+  for (const move of moves) {
+    let base = move.base
+    if (base == null) {
+      const merged = gitLines(workTree, ["merge-base", "HEAD", move.theirs])
+      base = merged == null || merged.length == 0 ? null : merged[0].trim()
+    }
+    const step = base == null ? null : incomingBetween(workTree, base, move.theirs)
+    if (step == null) {
+      return null
+    }
+    changes = changes.concat(step)
+  }
+  return blendedInto(workTree, changes)
+}
+
+function broughtIn(call: GitCall, moves: Move[], fetched: bool): string[] uses files, shell {
+  const workTree = call.workTree
+  if (call.carrying) {
+    const mixed = carried(workTree, moves)
+    if (mixed != null) {
+      return mixed
+    }
+  }
+  const top = topOf(workTree)
+  let changed: string[] = []
+  for (const move of moves) {
+    const base = move.base
+    const named = top == null ? null : gitLines(workTree, ["diff", "--name-only", "-z"].concat(base == null ? [`HEAD...${move.theirs}`] : [base, move.theirs]).concat(["--"]))
+    if (top == null || named == null) {
+      return fetched ? [asFolder(workTree)] : changed
+    }
+    changed = changed.concat(named.map(file => resolve(top, file)))
+  }
+  return changed
+}
+
+function movesOf(known: string[], parent: string | null): Move[] {
+  let moves: Move[] = []
+  for (const theirs of known) {
+    moves.push({ base: parent == null ? null : `${theirs}^${parent}`, theirs })
+  }
+  return moves
+}
+
+function pulledFrom(workTree: string, known: string[], probe: string): string | null uses files, shell {
+  const source = wordAt(known, 0)
+  const branch = wordAt(known, 1)
+  if (source == null) {
+    return "@{upstream}"
+  }
+  if (source == ".") {
+    return branch ?? "HEAD"
+  }
+  if (!regex.test(LOCAL_SOURCE, source) || !exists(resolve(workTree, source))) {
+    return branch == null ? "@{upstream}" : `${source}/${branch}`
+  }
+  return gitLines(workTree, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", resolve(workTree, source), `+${branch ?? "HEAD"}:${probe}`]) == null ? null : probe
+}
+
+function submoduleWrites(call: GitCall, before: string[]): string[] uses files, shell {
+  const workTree = call.workTree
+  const verb = wordAt(before, 0) ?? ""
+  const asked = before.slice(1)
+  const everything = [asFolder(workTree)]
+  if (verb == "add") {
+    const placed = wordAt(asked, 1) ?? paths.basename("posix", regex.replace(GIT_SUFFIX, wordAt(asked, 0) ?? "", ""))
+    return [resolve(topOf(workTree) ?? workTree, ".gitmodules")].concat(placed.split("\u{0}").filter(dir => dir != "").map(dir => asFolder(resolve(workTree, dir))))
+  }
+  if (verb == "foreach" || verb == "absorbgitdirs") {
+    return everything
+  }
+  if (verb != "update" && verb != "deinit") {
+    return []
+  }
+  const status = gitText(workTree, ["submodule", "status"])
+  if (status == null) {
+    return everything
+  }
+  const wanted = asked.map(dir => resolve(workTree, dir))
+  let out: string[] = []
+  for (const row of status.split("\n")) {
+    const found = regex.find(SUBMODULE_ROW, row, 0)
+    if (found == null) {
+      continue
+    }
+    const dir = resolve(workTree, regex.group(found, row, 2) ?? "")
+    if ((verb == "deinit" || regex.group(found, row, 1) != " ") && (asked.length == 0 || wanted.includes(dir))) {
+      out.push(asFolder(dir))
+    }
+  }
+  return out
+}
+
+function placedAt(call: GitCall, spec: string | null, whole: bool): string[] uses files, shell {
+  if (spec == null || spec == "" || !layers.wordKnown(spec)) {
+    return []
+  }
+  const at = resolve(call.cwd, homeExpanded(unquoted(spec)))
+  return [whole ? asFolder(at) : at]
+}
+
+function gitNamedWrites(call: GitCall): string[] uses files, shell {
+  const words = gitWordsOf(call.subcommand, call.rest)
+  const before = words.before
+  const output = placedAt(call, words.values.get("--output") ?? (call.subcommand == "archive" ? words.values.get("-o") : null), false)
+  if (call.subcommand == "merge-file") {
+    return words.flags.includes("-p") || words.flags.includes("--stdout") ? output : output.concat(placedAt(call, wordAt(before, 0), false))
+  }
+  if (call.subcommand == "bundle") {
+    return wordAt(before, 0) == "create" ? placedAt(call, wordAt(before, 1), false) : output
+  }
+  if (call.subcommand == "clone") {
+    return placedAt(call, wordAt(before, 1) ?? paths.basename("posix", regex.replace(GIT_SUFFIX, regex.replace(TRAILING_SEPARATORS, wordAt(before, 0) ?? "", ""), "")), true)
+  }
+  if (call.subcommand == "worktree") {
+    return wordAt(before, 0) == "add" ? placedAt(call, wordAt(before, 1), true) : output
+  }
+  return output
+}
+
+function gitTypedText(argv: string[], env: reading.EnvVar[]): string[] {
+  const globals = argv.slice(1, spawnArgs.gitSubcommandIndex(argv.slice(1)) + 1)
+  let typed = env.map(entry => entry.value)
+  for (let at = 0; at < globals.length; at += 1) {
+    const word = globals[at]
+    if (word == "-c" || word == "--exec-path") {
+      typed.push(wordAt(globals, at + 1) ?? "")
+    } else if (word.startsWith("--exec-path=")) {
+      typed.push(word.slice(12))
+    }
+  }
+  return typed
+}
+
+function gitRuns(call: GitCall): string[] {
+  const words = gitWordsOf(call.subcommand, call.rest)
+  if (call.subcommand == "rebase") {
+    let texts: string[] = []
+    for (const name of ["-x", "--exec"]) {
+      const text = words.values.get(name)
+      if (text != null) {
+        texts.push(text)
+      }
+    }
+    return texts
+  }
+  const first = wordAt(words.before, 0)
+  const runs = (call.subcommand == "bisect" && first == "run") || (call.subcommand == "submodule" && first == "foreach")
+  return runs && words.before.length > 1 ? [words.before.slice(1).join(" ")] : []
+}
+
+function sameDirectory(one: string | null, other: string): bool uses files {
+  if (one == null) {
+    return false
+  }
+  const left = files.realpath(one) catch {
+    return false
+  }
+  const right = files.realpath(other) catch {
+    return false
+  }
+  return left == right
+}
+
+function absoluteOf(specs: string[], workTree: string): string[] uses files, shell {
+  let out: string[] = []
+  for (const spec of specs) {
+    out = out.concat(shellOperandPaths(spec, workTree))
+  }
+  return out
+}
+
+function gitWorkTreeWrites(call: GitCall): string[] uses files, shell, random {
+  const workTree = call.workTree
+  const subcommand = call.subcommand
+  const rest = call.rest
+  const words = gitWordsOf(subcommand, rest)
+  const before = words.before
+  const given = words.paths
+  const flags = words.flags
+  const values = words.values
+  const has = (names: string[]): bool => names.some(name => flags.includes(name))
+  const known = given.filter(word => layers.wordKnown(word))
+  const everything = [asFolder(workTree)]
+  if (subcommand == "mv") {
+    return absoluteOf(given, workTree)
+  }
+  if (subcommand == "rm") {
+    return has(["--cached"]) ? [] : absoluteOf(given, workTree)
+  }
+  if (subcommand == "restore") {
+    if (has(["--staged", "-S"]) && !has(["--worktree", "-W"])) {
+      return []
+    }
+    const source = values.get("-s") ?? values.get("--source")
+    return changedUnder(workTree, source == null ? [] : [source], given.length > 0 ? given : WHOLE_REPOSITORY)
+  }
+  if (subcommand == "checkout") {
+    if (words.afterDashes) {
+      return changedUnder(workTree, before.slice(0, 1), given)
+    }
+    if (given.length > 1 && namesTree(workTree, given[0])) {
+      return changedUnder(workTree, [given[0]], given.slice(1))
+    }
+    const named = given.filter(spec => exists(resolve(workTree, spec)))
+    const fromIndex = named.length == 0 ? NONE : changedUnder(workTree, [], named)
+    if (named.length > 0 && !(given.length == 1 && namesTree(workTree, given[0]))) {
+      return fromIndex
+    }
+    return fromIndex.concat(has(["-f", "--force"]) ? changedUnder(workTree, [], WHOLE_REPOSITORY) : []).concat(call.carrying ? NONE : movedTo(workTree, rest, given))
+  }
+  if (subcommand == "switch") {
+    const forced = has(["-f", "--force", "--discard-changes"]) ? changedUnder(workTree, [], WHOLE_REPOSITORY) : []
+    return forced.concat(call.carrying ? NONE : movedTo(workTree, rest, given))
+  }
+  if (subcommand == "reset") {
+    return has(["--hard", "--merge", "--keep"]) ? changedUnder(workTree, [wordAt(given, 0) ?? "HEAD"], WHOLE_REPOSITORY) : []
+  }
+  if (subcommand == "merge") {
+    return has(GIT_RESUMERS) ? [] : broughtIn(call, movesOf(known, null), false)
+  }
+  if (subcommand == "rebase") {
+    if (has(GIT_RESUMERS)) {
+      return []
+    }
+    const onto = broughtIn(call, movesOf([values.get("--onto") ?? wordAt(known, 0) ?? "@{upstream}"], null), false)
+    const second = wordAt(known, 1)
+    return second == null || call.carrying ? onto : onto.concat(movedTo(workTree, [], [second]))
+  }
+  if (subcommand == "pull") {
+    const probe = `${PULL_PROBE}/${shell.self()}-${random.bytes(4).map(byte => `${byte}`).join("")}`
+    const pulled = pulledFrom(workTree, known, probe)
+    const brought = pulled == null ? everything : broughtIn(call, movesOf([pulled], null), true)
+    if (pulled == probe) {
+      gitLines(workTree, ["update-ref", "-d", probe])
+    }
+    return brought
+  }
+  if (subcommand == "cherry-pick" || subcommand == "revert") {
+    if (has(GIT_RESUMERS) || known.length == 0) {
+      return []
+    }
+    const mainline = values.get("-m") ?? values.get("--mainline")
+    if (mainline != null && !regex.test(MAINLINE, mainline)) {
+      return everything
+    }
+    const single = !known.some(commit => commit.includes(".."))
+    if (subcommand == "cherry-pick" && single) {
+      return broughtIn(call, movesOf(known, mainline ?? ""), false)
+    }
+    if (mainline != null && single) {
+      let named: string[] = []
+      for (const theirs of known) {
+        named = named.concat(namedBy(workTree, ["diff", "--name-only", "-z", `${theirs}^${mainline}`, theirs, "--"]))
+      }
+      return named
+    }
+    return namedBy(workTree, ["show", "--name-only", "--format=", "-z"].concat(mainline == null ? NONE : ["-m"]).concat(known).concat(["--"]))
+  }
+  if (subcommand == "apply" || subcommand == "am") {
+    if (has(GIT_PATCH_READERS.concat(GIT_RESUMERS)) || (has(["--cached"]) && !has(["--index"]))) {
+      return []
+    }
+    if (flags.some(flag => regex.test(ODD_STRIP, flag) || flag.startsWith("--directory"))) {
+      return everything
+    }
+    let patched: string[] = []
+    if (given.length == 0) {
+      return patchedInto(patched, workTree, call.cwd, call.fed) ? patched : everything
+    }
+    for (const file of given) {
+      if (!patchedInto(patched, workTree, call.cwd, layers.wordKnown(file) ? fileText(resolve(call.cwd, file)) : null)) {
+        return everything
+      }
+    }
+    return patched
+  }
+  if (subcommand == "stash") {
+    const verb = wordAt(before, 0)
+    if (verb != null && (STASH_RESTORERS.includes(verb) || verb == "branch")) {
+      return namedBy(workTree, ["stash", "show", "--name-only", "--include-untracked", "-z"].concat(before.filter(word => layers.wordKnown(word)).slice(verb == "branch" ? 2 : 1)))
+    }
+    if (verb != null && !STASH_SAVERS.includes(verb)) {
+      return []
+    }
+    const specs = words.afterDashes && given.length > 0 ? given : WHOLE_REPOSITORY
+    const untracked = has(["-u", "--include-untracked", "-a", "--all"]) ? untrackedUnder(workTree, specs) : []
+    return changedUnder(workTree, ["HEAD"], specs).concat(untracked)
+  }
+  if (subcommand == "clean") {
+    const letters = flags.filter(flag => regex.test(DASH_LETTERS, flag)).join("")
+    const required = gitText(workTree, ["config", "--type=bool", "--get", "clean.requireForce"])
+    const forced = has(["--force"]) || letters.includes("f") || (required != null && required.trim() == "false")
+    if (has(["--dry-run"]) || letters.includes("n") || !forced) {
+      return []
+    }
+    let asked: string[] = []
+    for (const word of rest) {
+      if (regex.test(CLEAN_QUIET, word)) {
+        continue
+      }
+      if (regex.test(DASH_LETTERS, word)) {
+        const kept = regex.replace(CLEAN_ASIDES, word, "")
+        if (kept != "-") {
+          asked.push(kept)
+        }
+      } else {
+        asked.push(word)
+      }
+    }
+    const dry = gitText(workTree, ["-c", "core.quotePath=false", "clean", "-n"].concat(asked))
+    if (dry == null) {
+      return everything
+    }
+    let removed: string[] = []
+    for (const row of dry.split("\n")) {
+      if (row.startsWith("Would remove ")) {
+        removed.push(resolve(workTree, row.slice(13)))
+      }
+    }
+    return removed
+  }
+  if (subcommand == "checkout-index") {
+    const prefix = values.get("--prefix")
+    if (prefix != null) {
+      return [asFolder(resolve(call.cwd, prefix)), asFolder(resolve(topOf(workTree) ?? workTree, prefix))]
+    }
+    if (has(["--stdin"])) {
+      return everything
+    }
+    const every = has(["--all"]) || flags.some(flag => regex.test(ALL_LETTER, flag))
+    const differing = every || given.length > 0 ? changedUnder(workTree, [], every ? WHOLE_REPOSITORY : given) : []
+    return has(["--force"]) || flags.some(flag => regex.test(FORCE_LETTER, flag)) ? differing : differing.filter(file => !exists(file))
+  }
+  if (subcommand == "read-tree") {
+    return has(["-u"]) ? changedUnder(workTree, [known.length == 0 ? "HEAD" : known[known.length - 1]], WHOLE_REPOSITORY) : []
+  }
+  if (subcommand == "bisect" || subcommand == "sparse-checkout") {
+    return call.carrying || standsStill(subcommand, wordAt(before, 0) ?? "help") ? [] : everything
+  }
+  if (subcommand == "submodule") {
+    return submoduleWrites(call, before)
+  }
+  return []
+}
+
+function madeOperands(layer: reading.Layer): string[] {
+  const valued = layer.program == "mkdir" ? "m" : "drtA"
+  const args = layer.argv.slice(1)
+  let operands: string[] = []
+  let at = 0
+  while (at < args.length) {
+    const word = args[at]
+    if (word == "--") {
+      return operands.concat(args.slice(at + 1))
+    }
+    if (!word.startsWith("-") || word == "-") {
+      operands.push(word)
+    } else {
+      let first = -1
+      for (let i = 0; i < word.length && first == -1; i += 1) {
+        if (valued.includes(word[i])) {
+          first = i
+        }
+      }
+      if (MAKER_VALUED.includes(word) || (!word.startsWith("--") && first == word.length - 1)) {
+        at += 1
+      }
+    }
+    at += 1
+  }
+  return operands
+}
+
+function standsAsDirectory(operand: string, here: string): bool uses files, shell {
+  if (regex.test(ENDS_IN_SEPARATOR, operand)) {
+    return true
+  }
+  const resolved = shellOperandPaths(operand, here)
+  return resolved.length > 0 && isFolder(resolved[0])
+}
+
+function sedFiles(argv: string[]): string[] | null {
+  const args = argv.slice(1)
+  if (!args.some(word => regex.test(SED_IN_PLACE, word))) {
+    return null
+  }
+  let scripted = false
+  let named: string[] = []
+  let at = 0
+  while (at < args.length) {
+    const word = args[at]
+    if (regex.test(SED_SCRIPT_FLAG, word)) {
+      scripted = true
+      at += 1
+    } else if (regex.test(SED_SCRIPT_JOINED, word)) {
+      scripted = true
+    } else if (!word.startsWith("-")) {
+      named.push(word)
+    }
+    at += 1
+  }
+  return scripted ? named : named.slice(1)
+}
+
+function shownTargets(layer: reading.Layer, powershell: bool, here: string): string[] uses files, shell {
+  if (MAKERS.includes(layer.program)) {
+    return madeOperands(layer).filter(operand => layer.program != "mkdir" || !shellOperandPaths(operand, here).every(made => isFolder(made)))
+  }
+  const edited = regex.test(SED, layer.program) ? sedFiles(layer.argv) : null
+  if (edited != null) {
+    return edited
+  }
+  const named = shellWords.writeOperands(layer.argv, powershell)
+  const plain = selfProtection.plainOperands(layer.argv)
+  if (layer.program == "rsync" && layer.argv.includes("--remove-source-files")) {
+    return named.concat(plain.slice(0, plain.length == 0 ? 0 : plain.length - 1))
+  }
+  if (!PLACERS.includes(layer.program) || plain.length < 2 || named.length == 0) {
+    return named
+  }
+  const destination = plain[plain.length - 1]
+  if (named[named.length - 1] != destination || !standsAsDirectory(destination, here)) {
+    return named
+  }
+  const sources = plain.slice(0, plain.length - 1)
+  const placed = sources.map(source => paths.join("posix", slashed(destination), paths.basename("posix", regex.replace(TRAILING_SLASHES, slashed(source), ""))))
+  return MOVERS.includes(layer.program) ? sources.concat(placed) : placed
+}
+
+function scriptWrites(layer: reading.Layer, here: string): string[] uses files, shell {
+  const pattern = layer.program.endsWith("sed") ? SED_WRITES : layer.program.endsWith("awk") ? AWK_WRITES : null
+  if (pattern == null) {
+    return []
+  }
+  let out: string[] = []
+  for (const word of layer.argv.slice(1)) {
+    for (const found of regex.all(pattern, word)) {
+      out = out.concat(shellOperandPaths(regex.group(found, word, 1) ?? "", here))
+    }
+  }
+  return out
+}
+
+function pathsNamedBy(layer: reading.Layer, here: string, acting: leaseHolders.Acting): string[] uses files, shell, clock {
+  if (PRINTERS.includes(layer.program) || (layer.program.endsWith("awk") && !layer.argv.slice(1).some(word => regex.test(AWK_ACTS, word)))) {
+    return []
+  }
+  const style = gitRoot.style()
+  let named = scriptWrites(layer, here)
+  const scripted = regex.test(SCRIPTED, layer.program)
+  const ranAt = ranOperand(layer)
+  for (let at = 1; at < layer.argv.length; at += 1) {
+    const word = layer.argv[at]
+    const value = regex.test(JOINED_FLAG, word) ? word.slice(word.indexOf("=") + 1) : word
+    if (at == ranAt || value == "" || value.startsWith("-") || !layers.wordKnown(value) || regex.test(URL, value)) {
+      continue
+    }
+    if (regex.test(SPACE, value)) {
+      if (scripted) {
+        named = named.concat(leaseGate.leasePathsNamedIn(value, here, acting))
+      }
+      continue
+    }
+    for (const candidate of shellOperandPaths(value, here)) {
+      if (exists(candidate) || (regex.test(SEPARATOR, value) && exists(paths.dirname(style, candidate)))) {
+        named.push(candidate)
+      }
+    }
+  }
+  return named
+}
+
+function linkTargets(layer: reading.Layer, here: string): string[] uses files, shell {
+  const plain = selfProtection.plainOperands(layer.argv)
+  if (plain.length < 2) {
+    return []
+  }
+  const beside = paths.dirname("posix", slashed(plain[plain.length - 1]))
+  let out: string[] = []
+  for (const source of plain.slice(0, plain.length - 1)) {
+    out = out.concat(shellOperandPaths(source, here)).concat(shellOperandPaths(paths.join("posix", beside, source), here))
+  }
+  return out
+}
+
+function printedTo(read: reading.CommandReading, at: int): int[] {
+  const commands = read.read.commands
+  let feeders: int[] = []
+  for (let earlier = 0; earlier < commands.length; earlier += 1) {
+    if (earlier != at && listings.sharesEarlierStage(commands[earlier], commands[at])) {
+      feeders.push(earlier)
+    }
+  }
+  return feeders
+}
+
+function printedWord(read: reading.CommandReading, inner: int, word: string): string {
+  const printed = (scripts.printedBy(read.read.commands, inner) ?? "").trim()
+  return printed == "" || regex.test(SPACE, printed) ? word : word.split(reading.UNREAD_PART).join(printed)
+}
+
+function wordsAsPrinted(read: reading.CommandReading, at: int): string[] {
+  const simple = read.read.commands[at]
+  let words: string[] = []
+  for (let i = 0; i < simple.argv.length; i += 1) {
+    const word = simple.argv[i]
+    const inner = i < simple.inner.length ? simple.inner[i] : []
+    words.push(inner.length == 1 && word.split(reading.UNREAD_PART).length == 2 ? printedWord(read, inner[0], word) : word)
+  }
+  return words
+}
+
+function redirectAsPrinted(read: reading.CommandReading, at: int, target: string): string {
+  const commands = read.read.commands
+  if (at < 1 || target.split(reading.UNREAD_PART).length != 2 || !commands[at - 1].substituted || commands[at].inner.some(each => each.includes(at - 1))) {
+    return target
+  }
+  return printedWord(read, at - 1, target)
+}
+
+function spelledExactly(read: reading.CommandReading, argv: string[]): bool {
+  const exact = read.exact
+  if (exact.kind != "simple" || argv.some(word => !layers.wordKnown(word) || word.startsWith("~"))) {
+    return false
+  }
+  const spelled = json.stringify(argv)
+  const same = exact.commands.filter(command => json.stringify(command.argv) == spelled)
+  return same.length > 0 && same.every(command => command.globOperand != true)
+}
+
+function feederPaths(read: reading.CommandReading, feeders: int[], here: string): string[] uses files, shell {
+  let out: string[] = []
+  for (const feeder of feeders) {
+    for (const layer of layers.layersOf(read.read.commands[feeder].argv, null)) {
+      for (const word of layer.argv.slice(1)) {
+        if (!word.startsWith("-") && layers.wordKnown(word)) {
+          out = out.concat(shellOperandPaths(word, here).filter(found => exists(found)))
+        }
+      }
+    }
+  }
+  return out
+}
+
+function xargsRead(own: string[]): XargsRead {
+  let read: XargsRead = { token: null, whole: false, lists: [] }
+  let at = 1
+  while (at < own.length) {
+    const word = own[at]
+    if (word == "-I" || word == "-J") {
+      at += 1
+      read.token = wordAt(own, at)
+    } else if (regex.test(XARGS_TOKEN_JOINED, word)) {
+      read.token = word.slice(2)
+    } else if (word == "-i" || word == "--replace") {
+      read.token = "{}"
+    } else if (regex.test(XARGS_REPLACE_JOINED, word)) {
+      read.token = word.slice(2)
+    } else if (word.startsWith("--replace=")) {
+      read.token = word.slice(10)
+    } else if (word == "-a" || word == "--arg-file") {
+      at += 1
+      read.lists.push(wordAt(own, at) ?? "")
+    } else if (word.startsWith("--arg-file=")) {
+      read.lists.push(word.slice(11))
+    } else if (word == "-d" || word == "--delimiter") {
+      read.whole = true
+      at += 1
+    } else if (word == "--null" || word.startsWith("--delimiter=") || regex.test(XARGS_DELIMITER_JOINED, word)) {
+      read.whole = true
+    } else if (XARGS_VALUED.includes(word)) {
+      at += 1
+    } else if (regex.test(XARGS_NULL, word)) {
+      read.whole = true
+    }
+    at += 1
+  }
+  if (read.token != null) {
+    read.whole = true
+  }
+  return read
+}
+
+function binds(mut stage: Stage): bool uses files, shell, clock {
+  const known = stage.bound
+  if (known != null) {
+    return known
+  }
+  const bound = stage.lane != null || leaseGate.leasesMayBind(stage.here, stage.acting)
+  stage.bound = bound
+  return bound
+}
+
+function shows(mut stage: Stage, operands: string[]) uses files, shell {
+  for (const operand of operands) {
+    for (const target of shellOperandPaths(operand, stage.here)) {
+      add(stage.shown.written, target)
+    }
+  }
+}
+
+function unless(mut stage: Stage, named: string[], argv: string[], reach: "named" | "written") {
+  for (const target of named) {
+    stage.shown.named.push({ path: target, at: stage.at, argv, reach })
+  }
+}
+
+function readsOnly(command: reading.ReadCommand, argv: string[], seat: string): bool uses files, shell, clock, random, screen {
+  return command.dialect != "powershell" && readOnlyValidation.describeBashNotReadOnly(shellQuote.quote(argv), seat) == null
+}
+
+function filesText(named: string[], here: string): string | null uses files {
+  let texts: string[] = []
+  for (const file of named) {
+    const text = layers.wordKnown(file) ? fileText(resolve(here, unquoted(file))) : null
+    if (text == null) {
+      return null
+    }
+    texts.push(text)
+  }
+  return texts.join("\n")
+}
+
+function feedOf(stage: Stage): string | null uses files, shell, clock, random, screen {
+  const commands = stage.read.read.commands
+  const simple = commands[stage.at]
+  const here = stage.here
+  if (stage.feeders.length == 0) {
+    const named = simple.redirects.filter(redirect => redirect.op == "<").map(redirect => redirect.target)
+    const read = named.length == 0 && simple.input == null ? null : filesText(named, here)
+    return read == null ? null : `${simple.input ?? ""}\n${read}`
+  }
+  if (stage.feeders.length != 1) {
+    return null
+  }
+  const feeder = commands[stage.feeders[0]]
+  const found = layers.layersOf(feeder.argv, null)
+  if (found.length != 1 || !found[0].argv.every(word => layers.wordKnown(word))) {
+    return null
+  }
+  const layer = found[0]
+  const printed = scripts.printedBy(commands, stage.feeders[0])
+  if (printed != null) {
+    return printed
+  }
+  const input = feeder.input
+  if (layer.program == "cat" && input != null && layer.argv.length == 1) {
+    return input
+  }
+  if (!regex.test(FEEDERS, layer.program) || feeder.env.length > 0 || input != null || feeder.redirects.some(redirect => redirect.target != "/dev/null")) {
+    return null
+  }
+  const viaGit = layer.program == "git"
+  if (viaGit && !GIT_FEEDS.includes(wordAt(layer.argv, spawnArgs.gitSubcommandIndex(layer.argv.slice(1)) + 1) ?? "")) {
+    return null
+  }
+  if ((!viaGit && files.system() == "windows") || !spelledExactly(stage.read, feeder.argv) || !readsOnly(feeder, layer.argv, stage.acting.holder.seat ?? "")) {
+    return null
+  }
+  return viaGit ? ran(gitExe.gitExe(), spawnArgs.gitArgs(["-C", here].concat(layer.argv.slice(1)), here), here, true) : ran(layer.argv[0], layer.argv.slice(1), here, true)
+}
+
+function fedBy(mut stage: Stage): string | null uses files, shell, clock, random, screen {
+  const known = stage.feed
+  if (known != null) {
+    return known.text
+  }
+  const text = feedOf(stage)
+  stage.feed = { text }
+  return text
+}
+
+function fedItems(mut stage: Stage, xargs: XargsRead | null): string[] | null uses files, shell, clock, random, screen {
+  const lists = xargs == null ? NONE : xargs.lists
+  const whole = xargs != null && xargs.whole
+  const text = lists.length == 0 ? fedBy(stage) : filesText(lists, stage.here)
+  if (text == null) {
+    return null
+  }
+  let items: string[] = []
+  for (const row of rowsOf(text)) {
+    items.push(row)
+    if (!whole && regex.test(SPACE, row)) {
+      items = items.concat(regex.split(SPACES, row).filter(piece => piece != ""))
+    }
+  }
+  return items.length > LIST_CAP ? null : items
+}
+
+function matchesOf(here: string, mut finder: Finder): string[] | null uses files, shell {
+  if (!finder.asked) {
+    finder.asked = true
+    finder.found = finder.exact ? foundBy(finder.shape, here) : null
+  }
+  return finder.found
+}
+
+function findShown(mut stage: Stage, layer: reading.Layer): Finder uses files, shell, clock {
+  const shape = findRead(layer.argv)
+  let roots = [stage.here]
+  if (shape.roots.length > 0) {
+    roots = []
+    for (const root of shape.roots) {
+      roots = roots.concat(shellOperandPaths(root, stage.here))
+    }
+  }
+  let finder: Finder = { shape, roots, exact: spelledExactly(stage.read, stage.read.read.commands[stage.at].argv), asked: false, found: null }
+  shows(stage, shape.files)
+  const acting = stage.acting
+  if (shape.deletes && (binds(stage) || roots.some(root => leaseGate.leasesMayBind(root, acting)))) {
+    const matched = matchesOf(stage.here, finder)
+    for (const target of matched == null ? roots : matched.filter(entry => removable(entry))) {
+      add(stage.shown.written, target)
+    }
+  }
+  return finder
+}
+
+function patchShown(mut stage: Stage, layer: reading.Layer) uses files, shell, clock, random, screen {
+  const here = stage.here
+  const words = patchWords(layer.argv.map(word => unquoted(word)))
+  if (words.dry) {
+    return
+  }
+  const placed = words.folder
+  const base = placed == null ? here : resolve(here, homeExpanded(placed))
+  const rejects = words.rejects
+  if (rejects != null && rejects != "-") {
+    for (const target of shellOperandPaths(rejects, base)) {
+      add(stage.shown.written, target)
+    }
+  }
+  if (words.output == "-") {
+    return
+  }
+  const named = words.output ?? wordAt(words.plain, 0)
+  if (named != null) {
+    for (const target of shellOperandPaths(named, base)) {
+      add(stage.shown.written, target)
+    }
+    return
+  }
+  const exact = words.strip == "1" && placed == null && binds(stage)
+  const input = words.input
+  const patched = exact ? patchNames(input == null ? fedBy(stage) : fileText(resolve(here, input))) : null
+  if (patched == null) {
+    add(stage.shown.written, asFolder(base))
+    return
+  }
+  for (const file of patched) {
+    add(stage.shown.written, resolve(here, file))
+  }
+}
+
+function gitEnvOf(read: reading.CommandReading, simple: reading.ReadCommand, layer: reading.Layer): reading.EnvVar[] {
+  let env = layer.env.concat(simple.env)
+  for (const name of GIT_PLACES) {
+    for (const value of read.read.exported.get(name) ?? []) {
+      env.push({ name, value })
+    }
+  }
+  return env
+}
+
+function layerShown(mut stage: Stage, layer: reading.Layer) uses files, shell, clock, random, screen {
+  const read = stage.read
+  const simple = read.read.commands[stage.at]
+  const here = stage.here
+  const acting = stage.acting
+  if (layer.program == "git") {
+    let call = gitCallOf(layer.argv, gitEnvOf(read, simple, layer), here)
+    if (GIT_CHECKOUT_WRITERS.includes(call.subcommand)) {
+      for (const directory of call.named) {
+        add(stage.shown.checkouts, asFolder(directory))
+      }
+      if (!leaseGate.leasesMayBind(call.workTree, acting)) {
+        return
+      }
+      const lane = stage.lane
+      call.carrying = lane != null && INCOMING.includes(call.subcommand) && sameDirectory(topOf(call.workTree), lane)
+      if (GIT_PATCHERS.includes(call.subcommand)) {
+        call.fed = fedBy(stage)
+      }
+      for (const target of gitWorkTreeWrites(call)) {
+        add(stage.shown.written, target)
+      }
+      for (const text of gitRuns(call)) {
+        stage.shown.scripts.push({ text, here: call.workTree, typed: true })
+      }
+      return
+    }
+    if (GIT_ASKED_EXACTLY.includes(call.subcommand)) {
+      for (const target of gitNamedWrites(call)) {
+        add(stage.shown.written, target)
+      }
+      let named: string[] = []
+      for (const text of gitTypedText(layer.argv, layer.env.concat(simple.env))) {
+        named = named.concat(leaseGate.leasePathsNamedIn(text, here, acting))
+      }
+      unless(stage, named, layer.argv, "named")
+      return
+    }
+  }
+  if (layer.program == "patch" || layer.program == "gpatch") {
+    patchShown(stage, layer)
+    return
+  }
+  const powershell = simple.dialect == "powershell"
+  if ((shellWords.WRITERS.includes(layer.program) || MAKERS.includes(layer.program)) && !NAMED_ONLY.includes(layer.program)) {
+    shows(stage, shownTargets(layer, powershell, here))
+    if (layer.program == "ln") {
+      unless(stage, linkTargets(layer, here), layer.argv, "named")
+    }
+    unless(stage, scriptWrites(layer, here), layer.argv, "named")
+    return
+  }
+  if (layer.program == "curl" || (powershell && shellWords.OTHER_WRITERS.includes(layer.program))) {
+    shows(stage, shellWords.writeOperands(layer.argv, powershell))
+  }
+  const tool = launched(layer)
+  const form = readFormOf(tool)
+  if (form != null) {
+    shows(stage, form.writes)
+    for (const inside of form.inside) {
+      const members = binds(stage) || leaseGate.leasesMayBind(resolve(here, unquoted(inside)), acting) ? archiveMembers(tool, here) : null
+      shows(stage, members == null ? [inside] : members.map(member => paths.join("posix", slashed(inside), member)))
+    }
+    return
+  }
+  unless(stage, pathsNamedBy(tool, here, acting), layer.argv, "named")
+  const script = inlineScripts.inlineScriptOf(layer)
+  if (script != null) {
+    shows(stage, inlineScripts.inlineScriptWrites(script))
+  }
+  const viaShell = regex.test(SHELLS, layer.program)
+  const first = wordAt(layer.argv, 0) ?? ""
+  const ranFile = viaShell ? wordAt(layer.argv, ranOperand(layer)) : regex.test(SEPARATOR, first) && regex.test(SHELL_FILE, first) ? first : null
+  const input = simple.input
+  if (viaShell && input != null) {
+    stage.shown.scripts.push({ text: input, here, typed: true })
+  } else if (ranFile != null) {
+    const text = binds(stage) ? fileText(resolve(here, ranFile)) : null
+    if (text != null) {
+      stage.shown.scripts.push({ text, here, typed: false })
+    }
+  } else if (!viaShell && regex.test(SCRIPTED, layer.program) && input != null) {
+    shows(stage, inlineScripts.inlineScriptWrites(input))
+    unless(stage, leaseGate.leasePathsNamedIn(input, here, acting), layer.argv, "named")
+  }
+}
+
+function stageShown(mut stage: Stage) uses files, shell, clock, random, screen {
+  const found = layers.layersOf(wordsAsPrinted(stage.read, stage.at), null)
+  const acting = stage.acting
+  let finder: Finder | null = null
+  let xargs: XargsRead | null = null
+  for (let at = 0; at < found.length; at += 1) {
+    const layer = found[at]
+    const inFind = layer.wrappers.includes("find")
+    const inXargs = layer.wrappers.includes("xargs")
+    const feeds = layer.program == "xargs" && !inXargs
+    const own = feeds ? layer.argv.slice(0, layer.argv.length - (at + 1 < found.length ? found[at + 1].argv.length : 0)) : layer.argv
+    if (feeds) {
+      xargs = xargsRead(own)
+    }
+    if (layer.program == "find" && !inFind && !inXargs) {
+      finder = findShown(stage, layer)
+      continue
+    }
+    if (!inFind && !inXargs) {
+      layerShown(stage, feeds ? { ...layer, argv: own } : layer)
+      continue
+    }
+    const token = inFind ? "{}" : xargs == null ? null : xargs.token
+    const unfed: reading.Layer = token == null ? { ...layer, argv: layer.argv.concat([reading.UNREAD_PART]) } : { ...layer, argv: layer.argv.map(word => word.split(token).join(reading.UNREAD_PART)) }
+    const reached = (inFind && finder != null ? finder.roots : []).concat(inXargs ? feederPaths(stage.read, stage.feeders, stage.here) : [])
+    if (!binds(stage) && !reached.some(root => leaseGate.leasesMayBind(root, acting))) {
+      layerShown(stage, unfed)
+      continue
+    }
+    let items: string[] | null = null
+    if (inFind && !inXargs) {
+      if (finder != null) {
+        let held: Finder = finder
+        items = matchesOf(stage.here, held)
+        finder = held
+      }
+    } else if (!inFind) {
+      items = fedItems(stage, xargs)
+    }
+    if (items == null) {
+      unless(stage, reached, layer.argv, "written")
+      layerShown(stage, unfed)
+      continue
+    }
+    const fed: string[] = items
+    const here = stage.here
+    if (regex.test(SHELLS, layer.program)) {
+      unless(stage, fed.map(item => resolve(here, item)), layer.argv, "written")
+    }
+    if (token == null) {
+      layerShown(stage, { ...layer, argv: layer.argv.concat(fed) })
+    } else {
+      for (const item of fed) {
+        layerShown(stage, { ...layer, argv: layer.argv.map(word => word.split(token).join(item)) })
+      }
+    }
+  }
+}
+
+function writesShownBy(read: reading.CommandReading, cwd: string, acting: leaseHolders.Acting): Shown uses files, shell, clock, random, screen {
+  let shown: Shown = { written: [], checkouts: [], named: [], scripts: [] }
+  const lane = leaseGate.leaseLaneWorktree(acting)
+  const commands = read.read.commands
+  for (let at = 0; at < commands.length; at += 1) {
+    for (const here of shellFolders.foldersAfter(read.read, at, cwd).folders) {
+      let stage: Stage = { read, at, here, feeders: printedTo(read, at), lane, acting, shown, bound: null, feed: null }
+      let redirected: string[] = []
+      for (const redirect of commands[at].redirects) {
+        if (WRITE_REDIRECTS.includes(redirect.op)) {
+          redirected.push(redirectAsPrinted(read, at, redirect.target))
+        }
+      }
+      shows(stage, redirected)
+      stageShown(stage)
+      shown = stage.shown
+    }
+  }
+  return shown
+}
+
+function refusalShownBy(command: string, powershell: bool, cwd: string, depth: int, mentions: bool, seat: string): permissions.LeaseRefusal | null uses files, shell, clock, random, screen {
+  const acting = leaseHolders.acting(seat)
+  const read = storeHomes.readForFloors(command, powershell, cwd, null, null)
+  const shown = writesShownBy(read, cwd, acting)
+  const leased = shown.written.length == 0 ? null : leaseGate.leaseRefusalFor(cwd, shown.written, acting)
+  if (leased != null) {
+    return leased
+  }
+  const escaped = shown.checkouts.length == 0 ? null : leaseGate.leaseFenceRefusalFor(shown.checkouts, acting)
+  if (escaped != null) {
+    return escaped
+  }
+  let proven: Map<string, bool> = new Map()
+  for (const named of shown.named) {
+    if (named.reach == "named" && !mentions) {
+      continue
+    }
+    const refusal = named.reach == "written" ? leaseGate.leaseRefusalFor(cwd, [named.path], acting) : leaseGate.leaseRefusalForNamed(cwd, [named.path], acting)
+    if (refusal == null) {
+      continue
+    }
+    const key = json.stringify(named.argv)
+    let reads = proven.get(key)
+    if (reads == null) {
+      reads = readsOnly(read.read.commands[named.at], named.argv, seat)
+      proven.set(key, reads)
+    }
+    if (!reads) {
+      return refusal
+    }
+  }
+  if (depth >= SCRIPT_DEPTH) {
+    return null
+  }
+  for (const script of shown.scripts) {
+    const inner = refusalShownBy(script.text, false, script.here, depth + 1, mentions && script.typed, seat)
+    if (inner != null) {
+      return inner
+    }
+  }
+  return null
+}
+
+function shellLeaseDenial(command: string, powershell: bool, cwd: string, seat: string): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+  const refusal = refusalShownBy(command, powershell, cwd, 0, true, seat)
+  return refusal == null ? null : { behavior: "deny", message: refusal.message, decisionReason: { type: "lease", reason: refusal.message, refusal } }
 }
