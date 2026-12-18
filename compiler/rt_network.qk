@@ -278,3 +278,22 @@ function loopback(host: int): bool {
   const last = load8(host + layout.TEXT + 8)
   return (word == 0x2e302e302e373231 && last == 49) || ((word | 0x2020202020202020) == 0x736f686c61636f6c && (last | 32) == 116)
 }
+
+function serve(h: int, path: int): int {
+  if (!rt_fileops.plain(path)) {
+    return -22
+  }
+  const fd = rt_os.netServe(h, path)
+  return fd < 0 ? fd : rt_handles.open(h, fd + LISTENER)
+}
+
+function reach(h: int, path: int, limit: int): int {
+  if (!rt_fileops.plain(path)) {
+    return -22
+  }
+  if (limit < 1) {
+    return -110
+  }
+  const fd = rt_os.netReach(h, path, limit < LONGEST ? limit : LONGEST)
+  return fd < 0 ? fd : rt_handles.open(h, fd)
+}

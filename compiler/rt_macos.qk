@@ -522,6 +522,7 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool): in
       syscall(92, keep >> 32, 2, 0, 0, 0, 0)
     }
     syscall(82, 0, 0, 0, 0, 0, 0)
+    unheed(h)
     store(cell + 160, enroll(guard, cell + 168))
     if (load(cell + 160) == 0) {
       store(cell + 160, syscall(59, profile != 0 ? cell + 48 : direct ? command : cell + 16, cell + 80, vars, 0, 0, 0))
@@ -1034,4 +1035,237 @@ function scheduler(h: int, startRunner: int): int {
   close(sink)
   close(fd)
   return pid < 0 ? -1 : 1
+}
+
+function local(h: int, path: int): int {
+  const size = load(path + layout.LENGTH)
+  if (size == 0 || size > 103) {
+    return 0
+  }
+  const cell = rt_heap.alloc(h, 112)
+  store(cell, size + 2 | 1 << 8)
+  rt_bytes.copy(cell + 2, path + layout.TEXT, size)
+  store8(cell + 2 + size, 0)
+  return cell
+}
+
+function netServe(h: int, path: int): int {
+  const name = local(h, path)
+  if (name == 0) {
+    return -36
+  }
+  const size = load(path + layout.LENGTH) + 2
+  const probe = lift(syscall(97, 1, 1, 0, 0, 0, 0))
+  if (probe < 0) {
+    return probe
+  }
+  const answered = syscall(98, probe, name, size, 0, 0, 0)
+  close(probe)
+  if (answered == 0) {
+    return -98
+  }
+  if (answered == -61) {
+    retry(10, path + layout.TEXT, 0, 0)
+  }
+  const fd = lift(syscall(97, 1, 1, 0, 0, 0, 0))
+  if (fd < 0) {
+    return fd
+  }
+  const mask = retry(60, 0x7f, 0, 0)
+  let failed = syscall(104, fd, name, size, 0, 0, 0)
+  retry(60, mask, 0, 0)
+  if (failed == 0) {
+    failed = syscall(92, fd, 4, 4, 0, 0, 0)
+  }
+  if (failed == 0) {
+    failed = syscall(106, fd, 128, 0, 0, 0, 0)
+  }
+  if (failed == 0) {
+    return fd
+  }
+  close(fd)
+  return failed == -48 ? -98 : linux(failed)
+}
+
+function netReach(h: int, path: int, limit: int): int {
+  const name = local(h, path)
+  if (name == 0) {
+    return -36
+  }
+  const fd = lift(syscall(97, 1, 1, 0, 0, 0, 0))
+  if (fd < 0) {
+    return fd
+  }
+  const cell = rt_heap.alloc(h, 8)
+  store(cell, 1)
+  let failed = syscall(105, fd, 0xffff, 0x1022, cell, 4, 0)
+  if (failed == 0) {
+    failed = syscall(92, fd, 4, 4, 0, 0, 0)
+  }
+  if (failed == 0) {
+    failed = syscall(98, fd, name, load(path + layout.LENGTH) + 2, 0, 0, 0)
+  }
+  if (failed == 0 || failed == -36) {
+    return netFinish(h, fd, limit, limit)
+  }
+  close(fd)
+  return linux(failed)
+}
+
+function lock(h: int, path: int): int {
+  const fd = lift(linux(retry(5, path, 0x1000202, 0x1a4)))
+  if (fd < 0) {
+    return fd
+  }
+  const held = syscall(131, fd, 6, 0, 0, 0, 0)
+  if (held == 0) {
+    return fd
+  }
+  close(fd)
+  return held == -35 ? -11 : linux(held)
+}
+
+function unlock(fd: int): int {
+  return close(fd)
+}
+
+function self(h: int): int {
+  return syscall(20, 0, 0, 0, 0, 0, 0)
+}
+
+function user(h: int): int {
+  return syscall(24, 0, 0, 0, 0, 0, 0)
+}
+
+function program(h: int): int {
+  const named = rt_text.make(h, 4096)
+  store8(named + layout.TEXT, 0)
+  syscall(336, 2, syscall(20, 0, 0, 0, 0, 0, 0), 11, 0, named + layout.TEXT, 4096)
+  store(named + layout.LENGTH, rt_bytes.strlen(named + layout.TEXT))
+  return named
+}
+
+function pid(process: int): int {
+  return load(process + 16)
+}
+
+function alive(h: int, pid: int): int {
+  const sent = syscall(37, pid, 0, 1, 0, 0, 0)
+  return pid > 0 && (sent == 0 || sent == -1) ? 1 : 0
+}
+
+function signal(h: int, pid: int, number: int): int {
+  const local = number == 10 ? 30 : number == 12 ? 31 : number == 18 ? 19 : number == 19 ? 17 : number
+  return syscall(37, pid, local, 1, 0, 0, 0) == 0 ? 1 : 0
+}
+
+function signalled(h: int): int {
+  const cell = rt_heap.alloc(h, 144)
+  for (let at = 0; at < 144; at += 8) {
+    store(cell + at, 0)
+  }
+  let queue = load(h + layout.ASKED) - 1
+  if (queue < 0) {
+    queue = lift(syscall(362, 0, 0, 0, 0, 0, 0))
+    if (queue < 0) {
+      return 0
+    }
+    store(cell + 112, 1)
+    let signals = 0x0f0201
+    let at = 0
+    while (signals != 0) {
+      syscall(46, signals & 0xff, cell + 112, 0, 0, 0, 0)
+      store(cell + at, signals & 0xff)
+      store(cell + at + 8, 0x1fffa)
+      signals = signals >> 8
+      at += 32
+    }
+    syscall(363, queue, cell, 3, 0, 0, 0)
+    store(h + layout.ASKED, queue + 1)
+    store(cell + 8, 0)
+  }
+  const got = syscall(363, queue, 0, 0, cell, 1, cell + 96)
+  if (got == -9) {
+    store(h + layout.ASKED, 0)
+    return signalled(h)
+  }
+  return got > 0 ? load(cell) : 0
+}
+
+function unheed(h: int) {
+  if (load(h + layout.ASKED) != 0) {
+    const act = rt_heap.alloc(h, 32)
+    store(act, 0)
+    store(act + 8, 0)
+    store(act + 16, 0)
+    syscall(46, 1, act, 0, 0, 0, 0)
+    syscall(46, 2, act, 0, 0, 0, 0)
+    syscall(46, 15, act, 0, 0, 0, 0)
+  }
+}
+
+function detach(h: int, command: int, env: int): int {
+  const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
+  const cell = rt_heap.alloc(h, 96)
+  const report = pair(h)
+  if (report < 0) {
+    return report
+  }
+  const sink = retry(5, literal("/dev/null") + layout.TEXT, 0x1000002, 0)
+  if (sink < 0) {
+    drop(report)
+    return linux(sink)
+  }
+  store(cell, 0x68732f6e69622f)
+  store(cell + 8, 0x632d)
+  store(cell + 16, cell + 5)
+  store(cell + 24, cell + 8)
+  store(cell + 32, command)
+  store(cell + 40, 0)
+  const me = syscall(20, 0, 0, 0, 0, 0, 0)
+  const first = syscall(2, 0, 0, 0, 0, 0, 0)
+  if (syscall(20, 0, 0, 0, 0, 0, 0) != me) {
+    syscall(147, 0, 0, 0, 0, 0, 0)
+    const middle = syscall(20, 0, 0, 0, 0, 0, 0)
+    const second = syscall(2, 0, 0, 0, 0, 0, 0)
+    if (syscall(20, 0, 0, 0, 0, 0, 0) == middle) {
+      if (second < 0) {
+        store(cell + 48, linux(second))
+        write(report >> 32, cell + 48, 8)
+      }
+      syscall(1, 0, 0, 0, 0, 0, 0)
+    }
+    store(cell + 48, syscall(20, 0, 0, 0, 0, 0, 0))
+    write(report >> 32, cell + 48, 8)
+    for (let stream = 0; stream < 3; stream += 1) {
+      syscall(90, sink, stream, 0, 0, 0, 0)
+    }
+    syscall(90, report >> 32, 3, 0, 0, 0, 0)
+    syscall(92, 3, 2, 1, 0, 0, 0)
+    shed(h, 4)
+    unheed(h)
+    store(cell + 48, linux(syscall(59, cell, cell + 16, vars, 0, 0, 0)))
+    write(3, cell + 48, 8)
+    syscall(1, 127, 0, 0, 0, 0, 0)
+  }
+  close(report >> 32)
+  close(sink)
+  if (first < 0) {
+    close(report & 0xffffffff)
+    return linux(first)
+  }
+  retry(7, first, cell + 56, 0)
+  const got = read(report & 0xffffffff, cell + 48, 8)
+  const pid = got == 8 ? load(cell + 48) : -5
+  const more = pid > 0 ? read(report & 0xffffffff, cell + 64, 8) : 0
+  close(report & 0xffffffff)
+  return more > 0 ? load(cell + 64) : pid
+}
+
+function environ(h: int): int {
+  return rt_posixstore.all(h)
+}
+
+function setenv(h: int, name: int, value: int): int {
+  return rt_posixstore.set(h, name, value)
 }

@@ -563,6 +563,10 @@ function start(h: int, command: int, env: int, confined: int): int {
     if (plan != 0 && load(words + 64) == 0) {
       store(words + 64, enclose(h, plan))
     }
+    if (load(h + layout.ASKED) != 0) {
+      store(words + 72, 0)
+      syscall(SIGNAL_MASK, 2, words + 72, 0, 8, 0, 0)
+    }
     if (load(words + 64) == 0) {
       store(words + 64, syscall(EXECUTE, words, words + 16, vars, 0, 0, 0))
     }
@@ -1197,4 +1201,172 @@ function scheduler(h: int, startRunner: int): int {
   close(sink)
   close(fd)
   return pid < 0 ? -1 : 1
+}
+
+const SESSION = 0x9d0070
+const SIGNAL_FD = 0x4a0121
+
+function local(h: int, path: int): int {
+  const size = load(path + layout.LENGTH)
+  if (size == 0 || size > 107) {
+    return 0
+  }
+  const cell = rt_heap.alloc(h, 112)
+  store(cell, 1)
+  rt_bytes.copy(cell + 2, path + layout.TEXT, size)
+  store8(cell + 2 + size, 0)
+  return cell
+}
+
+function netServe(h: int, path: int): int {
+  const name = local(h, path)
+  if (name == 0) {
+    return -36
+  }
+  const size = load(path + layout.LENGTH) + 3
+  const probe = syscall(SOCKET, 1, STREAM, 0, 0, 0, 0)
+  if (probe < 0) {
+    return probe
+  }
+  const answered = syscall(CONNECT, probe, name, size, 0, 0, 0)
+  close(probe)
+  if (answered == 0) {
+    return -98
+  }
+  if (answered == -111) {
+    syscall(UNLINK, HERE, path + layout.TEXT, 0, 0, 0, 0)
+  }
+  const fd = syscall(SOCKET, 1, STREAM | NONBLOCKING, 0, 0, 0, 0)
+  if (fd < 0) {
+    return fd
+  }
+  const mask = syscall(UMASK, 0x7f, 0, 0, 0, 0, 0)
+  let done = syscall(BIND, fd, name, size, 0, 0, 0)
+  syscall(UMASK, mask, 0, 0, 0, 0, 0)
+  if (done == 0) {
+    done = syscall(LISTEN, fd, 128, 0, 0, 0, 0)
+  }
+  return settle(fd, done)
+}
+
+function netReach(h: int, path: int, limit: int): int {
+  const name = local(h, path)
+  if (name == 0) {
+    return -36
+  }
+  const fd = syscall(SOCKET, 1, STREAM | NONBLOCKING, 0, 0, 0, 0)
+  if (fd < 0) {
+    return fd
+  }
+  const started = syscall(CONNECT, fd, name, load(path + layout.LENGTH) + 3, 0, 0, 0)
+  if (started != 0 && started != IN_PROGRESS) {
+    return settle(fd, started)
+  }
+  return netFinish(h, fd, limit, limit)
+}
+
+function lock(h: int, path: int): int {
+  const fd = high(retrying(OPEN, HERE, path, 0x80042, PLAIN))
+  if (fd < 0) {
+    return fd
+  }
+  return settle(fd, syscall(LOCK, fd, EXCLUSIVE, 0, 0, 0, 0))
+}
+
+function unlock(fd: int): int {
+  return close(fd)
+}
+
+function self(h: int): int {
+  return syscall(SELF, 0, 0, 0, 0, 0, 0)
+}
+
+function user(h: int): int {
+  return syscall(USER_ID, 0, 0, 0, 0, 0, 0)
+}
+
+function program(h: int): int {
+  const named = rt_text.make(h, 4096)
+  const size = syscall(READ_LINK, HERE, literal("/proc/self/exe") + layout.TEXT, named + layout.TEXT, 4095, 0, 0)
+  store(named + layout.LENGTH, size < 0 ? 0 : size)
+  store8(named + layout.TEXT + (size < 0 ? 0 : size), 0)
+  return named
+}
+
+function pid(process: int): int {
+  return load(process + 16)
+}
+
+function alive(h: int, pid: int): int {
+  const sent = syscall(KILL, pid, 0, 0, 0, 0, 0)
+  return pid > 0 && (sent == 0 || sent == -1) ? 1 : 0
+}
+
+function signal(h: int, pid: int, number: int): int {
+  return syscall(KILL, pid, number, 0, 0, 0, 0) == 0 ? 1 : 0
+}
+
+function signalled(h: int): int {
+  const cell = rt_heap.alloc(h, 136)
+  let fd = load(h + layout.ASKED) - 1
+  if (fd < 0) {
+    store(cell, 0x4003)
+    syscall(SIGNAL_MASK, 0, cell, 0, 8, 0, 0)
+    fd = high(syscall(SIGNAL_FD, -1, cell, 8, 0x80800, 0, 0))
+    if (fd < 0) {
+      return 0
+    }
+    store(h + layout.ASKED, fd + 1)
+  }
+  store(cell + 8, 0)
+  const got = syscall(READ, fd, cell + 8, 128, 0, 0, 0)
+  return got == 128 ? load(cell + 8) & 0xffffffff : 0
+}
+
+function detach(h: int, command: int, env: int): int {
+  const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
+  const words = rt_heap.alloc(h, 96)
+  const sink = high(retrying(OPEN, HERE, literal("/dev/null") + layout.TEXT, 0x80002, 0))
+  if (sink < 0) {
+    return sink
+  }
+  store(words, 0x68732f6e69622f)
+  store(words + 8, 0x632d)
+  store(words + 16, words)
+  store(words + 24, words + 8)
+  store(words + 32, command)
+  store(words + 40, 0)
+  store(words + 64, 0)
+  store(words + 72, 0)
+  store(words + 80, 0)
+  const first = syscall(CLONE, VFORK, 0, 0, 0, 0, 0)
+  if (first == 0) {
+    syscall(SESSION, 0, 0, 0, 0, 0, 0)
+    const second = syscall(CLONE, VFORK, 0, 0, 0, 0, 0)
+    if (second == 0) {
+      syscall(MOVE, sink, 0, 0, 0, 0, 0)
+      syscall(MOVE, sink, 1, 0, 0, 0, 0)
+      syscall(MOVE, sink, 2, 0, 0, 0, 0)
+      syscall(CLOSE_ALL, 3, 0x7fffffff, 0, 0, 0, 0)
+      syscall(SIGNAL_MASK, 2, words + 80, 0, 8, 0, 0)
+      store(words + 64, syscall(EXECUTE, words, words + 16, vars, 0, 0, 0))
+      syscall(EXIT, 127, 0, 0, 0, 0, 0)
+    }
+    store(words + 72, second)
+    syscall(EXIT, 0, 0, 0, 0, 0, 0)
+  }
+  close(sink)
+  if (first < 0) {
+    return first
+  }
+  retrying(REAP, first, 0, 0, 0)
+  return load(words + 64) < 0 ? load(words + 64) : load(words + 72)
+}
+
+function environ(h: int): int {
+  return rt_posixstore.all(h)
+}
+
+function setenv(h: int, name: int, value: int): int {
+  return rt_posixstore.set(h, name, value)
 }

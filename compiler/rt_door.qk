@@ -96,7 +96,9 @@ function perform(h: int, operation: int, a: int, b: int): int {
     case 42:
       return rt_ospath.listIn(h, a, b)
     case 44:
-      return rt_network.listen(h, a, load(b))
+      return load(b) == rt_network.NEVER ? rt_network.serve(h, a) : rt_network.listen(h, a, load(b))
+    case 22:
+      return rt_network.reach(h, a, load(b))
     case 45:
       return rt_network.accept(h, a, load(b))
     case 46:

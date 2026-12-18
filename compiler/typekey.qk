@@ -336,7 +336,7 @@ function known(door: string, rest: string): string {
 }
 
 function doors(): string[] {
-  return ["files.NotFound", "files.Denied", "network.Unreachable", "network.TimedOut", "network.Closed", "network.Untrusted", "network.Taken", "network.Status", "shell.TimedOut", "shell.NotStarted", "shell.Closed", "json.BadJson", "json.Mismatch", "models.ModelError"]
+  return ["files.NotFound", "files.Denied", "files.Locked", "network.Unreachable", "network.TimedOut", "network.Closed", "network.Untrusted", "network.Taken", "network.Status", "shell.TimedOut", "shell.NotStarted", "shell.Closed", "json.BadJson", "json.Mismatch", "models.ModelError"]
 }
 
 function qualify(mut t: schema.Tree, mut b: schema.Table, node: int, module: string, spelling: string): int {
