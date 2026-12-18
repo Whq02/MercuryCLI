@@ -67,9 +67,6 @@ function definitionWaits(definition: agentDefinition.AgentDefinition): string {
   if ((definition.skills ?? []).length > 0) {
     return "skills"
   }
-  if ((definition.standingRule ?? "") != "") {
-    return "standingRule"
-  }
   return ""
 }
 

@@ -1,0 +1,111 @@
+type Change = { name: string, inputSchema: string, digest: string }
+
+function definitionOf(tool: dialog.Tool): string {
+  return `{"name":${json.stringify(tool.name)},"description":${json.stringify(tool.description)},"input_schema":${tool.schema}}`
+}
+
+function conversationKey(request: dialog.Request): string uses files, shell, random {
+  return toolEconomy.conversationRosterKey(resolveOwner.processOwnerForLane(request.seat ?? null), request.history, request.model)
+}
+
+function asFirstSent(request: dialog.Request): dialog.Tool[] uses files, shell, random {
+  const key = conversationKey(request)
+  const recorded = toolSchemaCache.getConversationToolSchemas(key)
+  let sent: dialog.Tool[] = []
+  for (const tool of request.tools) {
+    const stored = recorded.get(tool.name)
+    if (stored == null) {
+      toolSchemaCache.restoreConversationToolSchema(key, tool.name, definitionOf(tool))
+      sent.push(tool)
+      continue
+    }
+    const first = wirecore.parse(stored)
+    sent.push({ ...tool, description: wirecore.text(first, "description"), schema: json.stringify(wirecore.at(first, "input_schema")) })
+  }
+  return sent
+}
+
+function referencedNamesOf(history: dialog.Turn[]): string[] {
+  let names = toolSearch.extractDiscoveredToolNames(history)
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (turn.role == "assistant" && part.kind == "call" && !names.includes(part.name)) {
+        names.push(part.name)
+      }
+    }
+  }
+  return names
+}
+
+function recordedDefinitions(history: dialog.Turn[], key: string): Map<string, string> {
+  const live = toolSchemaCache.getConversationToolSchemas(key)
+  if (live.size > 0) {
+    return live
+  }
+  let recorded: Map<string, string> = new Map()
+  for (let at = history.length - 1; at >= 0; at -= 1) {
+    for (const part of history[at].parts) {
+      if (part.kind == "text" && part.attachment == "bound_prefix" && wirecore.text(part.fields ?? null, "boundKey") == key) {
+        for (const mark of wirecore.list(part.fields ?? null, "roster")) {
+          const definition = wirecore.text(mark, "definition")
+          if (definition != "") {
+            recorded.set(wirecore.text(mark, "name"), definition)
+          }
+        }
+        return recorded
+      }
+    }
+  }
+  return recorded
+}
+
+function announcedDigests(history: dialog.Turn[]): Map<string, string> {
+  let announced: Map<string, string> = new Map()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "tool_schema_delta") {
+        for (const entry of wirecore.list(part.fields ?? null, "tools")) {
+          announced.set(wirecore.text(entry, "name"), wirecore.text(entry, "digest"))
+        }
+      }
+    }
+  }
+  return announced
+}
+
+function digestOf(schema: json.Value): string {
+  return hash.sha256Hex(json.stringify(schema)).slice(0, 12)
+}
+
+function getToolSchemaDeltaAttachment(request: dialog.Request): contextCapsule.Raw[] uses files, shell, clock, random {
+  if (request.tools.length == 0 || request.history.length == 0) {
+    return []
+  }
+  const recorded = recordedDefinitions(request.history, conversationKey(request))
+  if (recorded.size == 0) {
+    return []
+  }
+  const referenced = referencedNamesOf(request.history)
+  const announced = announcedDigests(request.history)
+  const records = tools.records(request.tools.map(tool => tool.name))
+  let changes: Change[] = []
+  for (const tool of request.tools) {
+    const sent = recorded.get(tool.name)
+    const record = records.find(each => each.name == tool.name)
+    if (sent == null || record == null || (toolSearchPrompt.isDeferredToolFor(record, request.model) && !referenced.includes(tool.name))) {
+      continue
+    }
+    const live = wirecore.parse(tool.schema)
+    const digest = digestOf(live)
+    if (digest == digestOf(wirecore.at(wirecore.parse(sent), "input_schema")) || announced.get(tool.name) == digest) {
+      continue
+    }
+    changes.push({ name: tool.name, inputSchema: json.stringify(live), digest })
+  }
+  if (changes.length == 0) {
+    return []
+  }
+  changes.sort((a, b) => tools.localeOrder(a.name, b.name))
+  const body = prompts.toolSchemaDelta(changes.map(change => `${change.name}: ${change.inputSchema}`))
+  return [{ type: "tool_schema_delta", text: attachmentText.reminder(body), fields: wirecore.parse(json.stringify({ tools: changes.map(change => ({ name: change.name, digest: change.digest })), body })) }]
+}

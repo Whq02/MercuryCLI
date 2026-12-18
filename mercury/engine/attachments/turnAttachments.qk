@@ -81,7 +81,7 @@ function mcpInstructionsDelta(history: dialog.Turn[]): contextCapsule.Raw[] {
 function skillListingAttachment(request: dialog.Request, seat: string): contextCapsule.Raw[] uses files, shell {
   const generation = capsuleState.capsuleGeneration(request.history)
   let state = capsuleState.capsuleStateFor(seat, generation)
-  const suppress = state.suppressNextSkills || state.sentSkillNames.length == 0 && !opening(request.history) && !state.turnedOver
+  const suppress = state.suppressNextSkills || state.sentSkillNames.length == 0 && systemMessages.getMessagesAfterFoldBoundary(request.history).some(turn => turn.parts.some(part => part.kind == "text" && part.attachment == "skill_listing"))
   const listing = skillListing.getSkillListingAttachments(state.sentSkillNames, seat, factsCapabilities.getContextWindowForModel(request.model), suppress)
   if (listing == null) {
     return []
@@ -287,17 +287,17 @@ function missionStatus(history: dialog.Turn[], opening: bool): contextCapsule.Ra
 
 function getAttachmentParts(request: dialog.Request, seat: string, input: string | null): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
   const opens = opening(request.history)
-  const turnedOver = !opens && userContext.latestUserContextBody(request.history) == null
   let context: contextCapsule.Raw[] = []
   if (seat == "") {
-    for (const part of userContext.getUserContextAttachment(request.history, firstTurnUserContext(request, input), opens || turnedOver)) {
+    for (const part of userContext.getUserContextAttachment(request.history, firstTurnUserContext(request, input), opens)) {
       if (part.kind == "text") {
         context.push({ type: "user_context", text: part.text, fields: part.fields })
       }
     }
   }
-  let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...mcpInstructionsDelta(request.history), ...(turnedOver ? context : []), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat), ...diagnostics.getLSPDiagnosticAttachments(request.tools, seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat), ...(seat == "" ? modePack(request.history) : []), ...workingSet(request, seat, input), ...(opens ? reminders.getTaskReminderAttachments(request.history, request.tools) : []), ...(turnedOver ? [] : context)]
+  let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...toolSchemaDelta.getToolSchemaDeltaAttachment(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat), ...diagnostics.getLSPDiagnosticAttachments(request.tools, seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat), ...(seat == "" ? modePack(request.history) : []), ...workingSet(request, seat, input), ...(opens ? reminders.getTaskReminderAttachments(request.history, request.tools) : []), ...context]
   collected = collected.concat(toolManuals.getToolManualAttachments(request.history, null))
+  collected = collected.concat(sessionNotices.getCriticalSystemReminderAttachment(seat, request.history))
   if (seat == "") {
     collected = collected.concat(budgetGuard.getMaxBudgetUsdAttachment(processState.getTotalCostUSD()))
     collected = collected.concat(sessionNotices.getUsageLimitNoticeAttachment(request.model, request.history))

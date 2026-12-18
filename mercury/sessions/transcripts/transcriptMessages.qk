@@ -163,6 +163,7 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   let content: json.Value[] = []
   let ids: json.Value[] = []
   let bindings: json.Value[] = []
+  let roadNotes: json.Value[] = []
   let marked = false
   let calls = false
   for (const part of turn.parts) {
@@ -172,6 +173,9 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
         ids.push(part.id)
         bindings.push("")
         marked = marked || part.id != ""
+        if (part.roadNote == true) {
+          roadNotes.push(content.length - 1)
+        }
       case "thinking":
         content.push(thinkingBlock(part.text))
         ids.push(part.id)
@@ -207,6 +211,9 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   if (marked) {
     qk.set("ids", entryCodec.list(ids))
     qk.set("bindings", entryCodec.list(bindings))
+  }
+  if (roadNotes.length > 0) {
+    qk.set("roadNotes", entryCodec.list(roadNotes))
   }
   if (usage != null) {
     qk.set("usage", usageValue(usage))
@@ -538,7 +545,12 @@ function partsOf(row: Map<string, json.Value>): dialog.Part[] {
     const b = entryCodec.object(content.list[i]) ?? new Map()
     const kind = rowGraph.str(b.get("type"))
     if (kind == "text") {
-      parts.push({ kind: "text", id: listed(qk, "ids", i), text: rowGraph.str(b.get("text")) })
+      const noted = qk == null ? null : qk.get("roadNotes")
+      if (assistant && noted != null && noted.kind == "list" && noted.list.some(at => at != null && at.kind == "int" && at.int == i)) {
+        parts.push({ kind: "text", id: listed(qk, "ids", i), text: rowGraph.str(b.get("text")), roadNote: true })
+      } else {
+        parts.push({ kind: "text", id: listed(qk, "ids", i), text: rowGraph.str(b.get("text")) })
+      }
     } else if (assistant && (kind == "thinking" || kind == "redacted_thinking" || kind == "reasoning")) {
       const binding = listed(qk, "bindings", i)
       const id = listed(qk, "ids", i)

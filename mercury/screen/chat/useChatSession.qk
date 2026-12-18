@@ -47,7 +47,19 @@ function left(record: string, status: int) uses files, shell, clock, random {
   lineage.close(status, transcriptReader.past(record).title, clock.now())
 }
 
+function warnedBeforeTurn() uses files, shell, screen, clock, random {
+  const consent = projectConsent.projectChangeNotices(false)
+  if (consent.approved) {
+    changeDetector.notifyChange("projectSettings")
+  }
+  const record = transcriptsPaths.getTranscriptPathForSession(processState.getSessionId())
+  for (const line of [...faultNotices.untoldSettingsFaultLines(), ...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...consent.lines, ...(record == null || record == "" ? [] : missingHistory.untoldMissingHistoryLines(record))]) {
+    chat.warned(line, clock.now())
+  }
+}
+
 function promptHooks(prompt: dialog.Part[], turnId: string): dialog.Part[] | null uses files, shell, screen, clock, random {
+  warnedBeforeTurn()
   let words: string[] = []
   for (const part of prompt) {
     if (part.kind == "text" && part.meta != true) {

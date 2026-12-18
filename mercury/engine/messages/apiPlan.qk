@@ -117,7 +117,7 @@ function resultsFirst(content: dialog.Part[]): dialog.Part[] {
 }
 
 function smooshed(result: dialog.Part, texts: string[]): dialog.Part | null {
-  if (result.kind != "result" || (result.images ?? []).length > 0 || result.blocks != null) {
+  if (result.kind != "result" || (result.images ?? []).length > 0 || result.blocks != null || (result.references ?? []).length > 0) {
     return null
   }
   let run: string[] = []
