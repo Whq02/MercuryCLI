@@ -20,6 +20,23 @@ door function forgetView(key: string) {
   lastViews.delete(key)
 }
 
+door function refreshView(key: string, view: repoHost.RunView): bool {
+  if (!lastViews.has(key)) {
+    return false
+  }
+  lastViews.set(key, view)
+  return true
+}
+
+door function stopWatchesOf(owner: string) {
+  const prefix = `${owner}\u{241f}`
+  for (const key of lastViews.keys()) {
+    if (key.startsWith(prefix)) {
+      lastViews.delete(key)
+    }
+  }
+}
+
 function watchKey(owner: string, id: string): string {
   return `${owner}\u{241f}${id}`
 }
@@ -44,7 +61,7 @@ function poll(owner: string, id: string, root: string, runId: string, startedAt:
   let failures = 0
   while (true) {
     clock.sleep(POLL_MS)
-    if (executionPlane.getExecution(owner, id) == null) {
+    if (executionPlane.getExecution(owner, id) == null || lastView(watchKey(owner, id)) == null) {
       forgetView(watchKey(owner, id))
       return
     }
@@ -69,7 +86,9 @@ function poll(owner: string, id: string, root: string, runId: string, startedAt:
       }
     } else {
       failures = 0
-      rememberView(watchKey(owner, id), view.run)
+      if (!refreshView(watchKey(owner, id), view.run)) {
+        return
+      }
       if (view.run.status == "completed") {
         finishWatch(owner, id, concluded(view.run), conclusionWords(view.run))
         return

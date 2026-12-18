@@ -356,6 +356,7 @@ function converse(target: route.Target, selector: string, record: string, settin
       screen.planHidden(signin.notice())
     }
     const delivered = useChatSession.single(target, selector, processState.getSessionSovereign(), message, record, setting)
+    ownerLifecycle.disposeAllOwnersForShutdown()
     dapActor.reap()
     lspActor.reap()
     return delivered
@@ -366,6 +367,7 @@ function converse(target: route.Target, selector: string, record: string, settin
     const next = chat.takeHop()
     if (next == "") {
       processSweepRun.stopCockpitRegistry()
+      ownerLifecycle.disposeAllOwnersForShutdown()
       dapActor.reap()
       lspActor.reap()
       return status
