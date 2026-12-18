@@ -595,3 +595,4 @@ src/models/local-setup/setupWindow.ts -> mercury/models/local-setup/setupWindow.
 src/models/local-setup/setupChoose.ts -> mercury/models/local-setup/setupChoose.qk (the session's model is switched through the chat's order, as /model's picker switches it)
 src/models/local-setup/setupRoad.ts -> mercury/models/local-setup/setupRoad.qk
 src/models/roads/deferralProbe.ts -> mercury/models/roads/deferralProbe.qk (ensureGatewayProbe is started by the Anthropic request plan with MERCURY_TOOL_DEFER_PROBE=1)
+src/models/hosting/vendors/lambda.ts -> mercury/models/hosting/vendors/lambda.qk (whole; the API base is cloud.lambda.com/api/v1 as the live docs at docs.lambda.com/api/cloud give it; seen renting on a stand-in)
