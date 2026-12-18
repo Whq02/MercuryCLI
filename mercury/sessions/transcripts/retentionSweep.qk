@@ -1,0 +1,307 @@
+const DEFAULT_RETENTION_DAYS = 30
+const DAY_MS = 86400000
+const SCAN_CHUNK_BYTES = 4194304
+const SCAN_CARRY_BYTES = 1024
+const FILE_HISTORY_MAX_BYTES = 524288000
+const BLOB_DIR = regex.compile("tool-results[/\\\\]+([A-Za-z0-9_.-]+)", "")
+
+type SweepResult = { messages: int, errors: int }
+
+type HistoryDirectory = { path: string, bytes: int, modified: int }
+
+type FileHistoryStorage = { bytes: int, limit: int, sessions: int }
+
+function retentionWindowDays(): int uses files, shell {
+  const records = wirecore.at(settings.getInitialSettings(), "records")
+  const days = wirecore.at(records, "retentionDays")
+  return days != null && days.kind == "int" ? days.int : DEFAULT_RETENTION_DAYS
+}
+
+function retentionCutoffMs(): int | null uses files, shell, clock {
+  if (settings.getSettingsWithErrors().errors.length > 0 && settings.rawSettingsContainsKey("records.retentionDays")) {
+    return null
+  }
+  return clock.now() - retentionWindowDays() * DAY_MS
+}
+
+function join(base: string, name: string): string uses files {
+  return paths.join(filesPath.style(), base, name)
+}
+
+function modifiedMs(path: string): int | null uses files {
+  const facts = files.stat(path) catch {
+    return null
+  }
+  return facts.modified / 1000000
+}
+
+function olderThan(path: string, cutoffMs: int): bool uses files {
+  const at = modifiedMs(path)
+  return at != null && at < cutoffMs
+}
+
+function removeEmpty(path: string) uses files {
+  files.remove(path) catch {}
+}
+
+function removeTree(path: string) uses files {
+  try {
+    if (files.lstat(path).kind == "folder") {
+      for (const entry of files.list(path)) {
+        removeTree(join(path, entry.name))
+      }
+    }
+    files.remove(path)
+  } catch (e: files.NotFound) {
+    return
+  }
+}
+
+function unlinkIfOld(path: string, cutoffMs: int, mut result: SweepResult) uses files, shell, clock, random, screen {
+  try {
+    if (files.stat(path).modified / 1000000 < cutoffMs) {
+      files.remove(path)
+      result.messages += 1
+    }
+  } catch (e) {
+    debugLog.logForDebugging(`cleanup: ${path} could not be removed: ${e}`, "error")
+    result.errors += 1
+  }
+}
+
+function referencedBlobDirs(transcriptPath: string, cutoffMs: int): Set<string> | null uses files fails files.NotFound | files.Denied {
+  const head = historyParts.historyHead(transcriptPath)
+  const facts = files.stat(transcriptPath) catch {
+    files.NotFound => {
+      if (head.before == 0) {
+        return null
+      }
+      fail files.NotFound { path: transcriptPath }
+    }
+    files.Denied => fail files.Denied { path: transcriptPath }
+  }
+  if (facts.modified / 1000000 < cutoffMs) {
+    return null
+  }
+  let referenced: Set<string> = new Set()
+  const parts = [...historyParts.sealedExtents(head).map(part => part.path), transcriptPath]
+  for (const file of parts) {
+    const size = files.stat(file).size
+    let carry = ""
+    let at = 0
+    while (at < size) {
+      const chunk = files.part(file, at, SCAN_CHUNK_BYTES)
+      if (chunk == "") {
+        break
+      }
+      at += chunk.length
+      const text = carry + chunk
+      for (const m of regex.all(BLOB_DIR, text)) {
+        if (m.end >= text.length) {
+          continue
+        }
+        referenced.add(regex.group(m, text, 1) ?? "")
+      }
+      carry = text.slice(max(0, text.length - SCAN_CARRY_BYTES))
+    }
+    for (const m of regex.all(BLOB_DIR, carry)) {
+      referenced.add(regex.group(m, carry, 1) ?? "")
+    }
+  }
+  return referenced
+}
+
+function sweepResults(resultsDir: string, entries: files.Entry[], referenced: Set<string> | null, cutoffMs: int, mut result: SweepResult) uses files, shell, clock, random, screen {
+  for (const entry of entries) {
+    if (referenced != null && referenced.has(entry.name)) {
+      continue
+    }
+    const path = join(resultsDir, entry.name)
+    if (entry.kind == "folder") {
+      const blobsStale = olderThan(path, cutoffMs)
+      const blobs = files.list(path) catch {
+        continue
+      }
+      for (const blob of blobs) {
+        if (blob.kind == "file") {
+          unlinkIfOld(join(path, blob.name), cutoffMs, result)
+        }
+      }
+      if (blobsStale) {
+        removeEmpty(path)
+      }
+    } else if (entry.kind == "file") {
+      unlinkIfOld(path, cutoffMs, result)
+    }
+  }
+}
+
+function sweepOldSessionFiles(cutoffMs: int): SweepResult uses files, shell, clock, random, screen {
+  let result: SweepResult = { messages: 0, errors: 0 }
+  const projectsDir = transcriptsPaths.getProjectsDir()
+  if (projectsDir == null) {
+    return result
+  }
+  const projects = files.list(projectsDir) catch {
+    return result
+  }
+  for (const project of projects) {
+    if (project.kind != "folder") {
+      continue
+    }
+    const projectPath = join(projectsDir, project.name)
+    const projectStale = olderThan(projectPath, cutoffMs)
+    const entries = files.list(projectPath) catch (e) {
+      debugLog.logForDebugging(`cleanup: ${projectPath} could not be read: ${e}`, "error")
+      result.errors += 1
+      continue
+    }
+    for (const entry of entries) {
+      if (entry.kind == "folder") {
+        const sessionDir = join(projectPath, entry.name)
+        const resultsDir = join(sessionDir, toolResultStorage.TOOL_RESULTS_SUBDIR)
+        const sessionStale = olderThan(sessionDir, cutoffMs)
+        const resultsStale = olderThan(resultsDir, cutoffMs)
+        const listed = files.list(resultsDir) catch {
+          if (sessionStale) {
+            removeEmpty(sessionDir)
+          }
+          continue
+        }
+        const referenced = referencedBlobDirs(join(projectPath, `${entry.name}.jsonl`), cutoffMs) catch (e) {
+          debugLog.logForDebugging(`cleanup: the record of ${sessionDir} could not be read: ${e}`, "error")
+          result.errors += 1
+          continue
+        }
+        sweepResults(resultsDir, listed, referenced, cutoffMs, result)
+        if (resultsStale) {
+          removeEmpty(resultsDir)
+        }
+        if (sessionStale) {
+          removeEmpty(sessionDir)
+        }
+      } else if (entry.kind == "file" && entry.name.endsWith(".cast")) {
+        unlinkIfOld(join(projectPath, entry.name), cutoffMs, result)
+      }
+    }
+    if (projectStale) {
+      removeEmpty(projectPath)
+    }
+  }
+  return result
+}
+
+function sweepAgedDirectories(root: string, cutoffMs: int): SweepResult uses files {
+  let result: SweepResult = { messages: 0, errors: 0 }
+  const entries = files.list(root) catch {
+    return result
+  }
+  for (const entry of entries) {
+    if (entry.kind != "folder") {
+      continue
+    }
+    const path = join(root, entry.name)
+    if (olderThan(path, cutoffMs)) {
+      removeTree(path)
+      result.messages += 1
+    }
+  }
+  removeEmpty(root)
+  return result
+}
+
+function sweepOldDebugFiles(home: string, cutoffMs: int): SweepResult uses files, shell, clock, random, screen {
+  let result: SweepResult = { messages: 0, errors: 0 }
+  const debugDir = join(home, "debug")
+  const entries = files.list(debugDir) catch {
+    return result
+  }
+  for (const entry of entries) {
+    if (entry.kind != "file" || !entry.name.endsWith(".txt") || entry.name == "latest") {
+      continue
+    }
+    unlinkIfOld(join(debugDir, entry.name), cutoffMs, result)
+  }
+  return result
+}
+
+function fileHistoryDirectories(home: string): HistoryDirectory[] uses files {
+  const root = join(home, "file-history")
+  const entries = files.list(root) catch {
+    return []
+  }
+  let directories: HistoryDirectory[] = []
+  for (const entry of entries) {
+    if (entry.kind != "folder") {
+      continue
+    }
+    const path = join(root, entry.name)
+    try {
+      let bytes = 0
+      let modified = files.stat(path).modified
+      for (const blob of files.list(path)) {
+        if (blob.kind != "file") {
+          continue
+        }
+        const facts = files.stat(join(path, blob.name))
+        bytes += facts.size
+        modified = max(modified, facts.modified)
+      }
+      directories.push({ path, bytes, modified })
+    } catch (e: files.NotFound | files.Denied) {
+      continue
+    }
+  }
+  return directories.sort((a, b) => a.modified != b.modified ? (a.modified < b.modified ? -1 : 1) : a.path.localeCompare(b.path))
+}
+
+function fileHistoryStorage(): FileHistoryStorage uses files, shell {
+  const directories = fileHistoryDirectories(settings.home() ?? "")
+  let bytes = 0
+  for (const dir of directories) {
+    bytes += dir.bytes
+  }
+  return { bytes, limit: FILE_HISTORY_MAX_BYTES, sessions: directories.length }
+}
+
+function sweepOldFileHistoryBackups(home: string, cutoffMs: int): SweepResult uses files, shell, clock, random, screen {
+  let result = sweepAgedDirectories(join(home, "file-history"), cutoffMs)
+  const directories = fileHistoryDirectories(home)
+  let totalBytes = 0
+  for (const dir of directories) {
+    totalBytes += dir.bytes
+  }
+  for (const dir of directories) {
+    if (totalBytes <= FILE_HISTORY_MAX_BYTES) {
+      break
+    }
+    removeTree(dir.path)
+    totalBytes -= dir.bytes
+    result.messages += 1
+  }
+  return result
+}
+
+function added(a: SweepResult, b: SweepResult): SweepResult {
+  return { messages: a.messages + b.messages, errors: a.errors + b.errors }
+}
+
+function sweepOldMessageFilesInBackground(): SweepResult uses files, shell, clock, random, screen {
+  const cutoffMs = retentionCutoffMs()
+  if (cutoffMs == null) {
+    debugLog.logForDebugging("cleanup: skipped \u{2014} settings have validation errors and records.retentionDays is (or may be) configured", "debug")
+    return { messages: 0, errors: 1 }
+  }
+  const home = settings.home()
+  if (home == null) {
+    return { messages: 0, errors: 0 }
+  }
+  let total = sweepOldSessionFiles(cutoffMs)
+  total = added(total, sweepOldFileHistoryBackups(home, cutoffMs))
+  total = added(total, sweepAgedDirectories(join(home, "session-env"), cutoffMs))
+  total = added(total, sweepOldDebugFiles(home, cutoffMs))
+  imageStore.cleanupOldImageCaches(cutoffMs)
+  pasteStore.sweepOldPastes(home, cutoffMs, promptHistory.historyPasteHashes())
+  total.messages += worktree.cleanupStaleCrewmateWorktrees(cutoffMs)
+  return total
+}
