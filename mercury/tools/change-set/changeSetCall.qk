@@ -53,8 +53,33 @@ function planContext(use: tool.Use, cwd: string): changeSetPlan.PlanContext {
       }
       return entry.content
     },
-    seenLinesCheck: null
+    seenLinesCheck: (canonicalPath, requestedPath, spans) => {
+      const requested = filesPath.expandPath(requestedPath, cwd)
+      let generation = seenLines.fileGeneration(canonicalPath)
+      if (generation == null) {
+        generation = seenLines.fileGeneration(requested)
+      }
+      if (generation == null) {
+        return { ok: true, message: "" }
+      }
+      let touched: seenLines.SeenRange[] = []
+      for (const span of spans) {
+        touched.push({ start: span.start, end: span.end })
+      }
+      let clipped = seenLines.clippedLinesRefusal(seat, canonicalPath, displayPath(canonicalPath), generation, touched)
+      if (clipped == null) {
+        clipped = seenLines.clippedLinesRefusal(seat, requested, displayPath(canonicalPath), generation, touched)
+      }
+      return clipped == null ? { ok: true, message: "" } : { ok: false, message: clipped }
+    }
   }
+}
+
+function replacementLineCount(span: editHunks.HunkSpan): int {
+  if (span.replace == "") {
+    return 0
+  }
+  return (span.replace.endsWith("\n") ? span.replace.slice(0, span.replace.length - 1) : span.replace).split("\n").length
 }
 
 type OpResult = { op: ChangeSetTool.Op, result: string, failed: bool }
@@ -330,6 +355,10 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
   for (const path of plan.changedPaths) {
     fileHistory.fileHistoryTrackEdit(path, use.id)
   }
+  let startedFrom: Map<string, string | null> = new Map()
+  for (const t of changedTargets) {
+    startedFrom.set(t.canonicalPath, t.fileOp == "create" ? null : seenLines.fileGeneration(t.canonicalPath))
+  }
   const outcome = changeSetCommit.runTextChangeSetCommit({ ownerKey: owner, source: "changeset", planDigest: plan.digest, targets: commitTargetsOf(changedTargets, bytes) })
   if (outcome.kind != "committed") {
     return uncommittedAnswer(owner, plan, outcome)
@@ -340,6 +369,7 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
     const landedPath = t.fileOp == "move" && moved != null ? moved : t.canonicalPath
     if (t.fileOp == "delete") {
       fileStateCache.delete(owner, t.canonicalPath)
+      seenLines.dropSeenLines(owner, t.canonicalPath)
       listed.push(`  ${targetLabel(t)}`)
       continue
     }
@@ -355,6 +385,18 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
     fileStateCache.set(owner, landedPath, fileStateCache.held(t.plannedContent, modified, null, null, !(landed != null && landed.startsWith("fa:")) && t.plannedContent != "", false))
     snapshotRing.rememberAnchoredSnapshot(owner, snapshotAnchor.mintFileAnchor(t.plannedContent), t.plannedContent, landedPath, clock.now())
     listed.push(`  ${targetLabel(t)}${landed != null ? ` (anchor: ${landed})` : ""}`)
+    const generation = seenLines.fileGeneration(landedPath)
+    if (generation == null) {
+      continue
+    }
+    if (t.fileOp == "create") {
+      seenLines.recordWholeFileSeen(owner, landedPath, generation, t.plannedContent)
+      continue
+    }
+    seenLines.shiftSeenLinesAfterApply(owner, t.canonicalPath, startedFrom.get(t.canonicalPath) ?? null, generation, t.hunkSpans, replacementLineCount)
+    if (t.fileOp == "move") {
+      seenLines.moveSeenLines(owner, t.canonicalPath, landedPath, generation)
+    }
   }
   changeSetStore.setChangeSetPlanState(owner, plan.id, "applied", null, clock.now(), outcome.operationId)
   const notes = recoveryNotes(plan)

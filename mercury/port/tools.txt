@@ -154,3 +154,4 @@ src/tools/kit/crewmateBarredTools.ts -> mercury/tools/kit/crewmateBarredTools.qk
 src/tools/kit/names/toolSearch.ts -> mercury/tools/kit/names/namesToolSearch.qk
 src/tools/tool-search/ToolSearchTool.ts -> mercury/tools/tool-search/ToolSearchTool.qk
 src/tools/tool-search/prompt.ts -> mercury/tools/tool-search/toolSearchPrompt.qk
+src/tools/engines/change-transaction/seenLines.ts -> mercury/tools/engines/change-transaction/seenLines.qk (remote and IDE generations join when platform/remote-file-target/target and integrations/acp/ideToolBridge land)
