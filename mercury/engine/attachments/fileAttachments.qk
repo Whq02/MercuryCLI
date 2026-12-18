@@ -33,7 +33,7 @@ function movedRead(seat: string, key: string, previous: fileStateCache.FileState
   return { key, path, previous, windowed }
 }
 
-function readAgain(seat: string, moved: Moved): readSchema.Output | null uses files, shell, clock, random {
+function readAgain(seat: string, moved: Moved): readSchema.Output | null uses files, shell, clock, random, screen {
   let input = `{"file_path":${json.stringify(moved.path)}`
   const offset = moved.previous.offset ?? 0
   if (moved.windowed && offset != 0) {
@@ -65,7 +65,7 @@ function readAgain(seat: string, moved: Moved): readSchema.Output | null uses fi
   }
 }
 
-function getChangedFiles(seat: string): contextCapsule.Raw[] uses files, shell, clock, random {
+function getChangedFiles(seat: string): contextCapsule.Raw[] uses files, shell, clock, random, screen {
   let notes: contextCapsule.Raw[] = []
   for (const key of fileStateCache.shownEntries(seat)) {
     const previous = fileStateCache.shown(seat, key)
@@ -144,7 +144,7 @@ function reusableRead(seat: string, filename: string): bool uses files {
   return modified == cached.timestamp
 }
 
-function fileRow(seat: string, filename: string, offset: int | null, limit: int | null, clipped: bool): contextCapsule.Raw | null uses files, shell, clock, random fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function fileRow(seat: string, filename: string, offset: int | null, limit: int | null, clipped: bool): contextCapsule.Raw | null uses files, shell, clock, random, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   let input = `{"file_path":${json.stringify(filename)}`
   if (offset != null) {
     input += `,"offset":${offset}`
@@ -170,7 +170,7 @@ function fileRow(seat: string, filename: string, offset: int | null, limit: int 
   return { type: "file", text: blocks.join(""), fields: wirecore.parse(`{"filename":${json.stringify(filename)},"content":${content},"displayPath":${json.stringify(displayOf(seat, filename))}${clipped ? ",\"truncated\":true" : ""}}`), blocks }
 }
 
-function generateFileAttachment(seat: string, filename: string, offset: int | null, limit: int | null): contextCapsule.Raw | null uses files, shell, clock, random {
+function generateFileAttachment(seat: string, filename: string, offset: int | null, limit: int | null): contextCapsule.Raw | null uses files, shell, clock, random, screen {
   if (target.isRemotePath(filename) || fileReadDenied.isFileReadDenied(filename, permissionDoor.toolPermissionContext())) {
     return null
   }
@@ -190,7 +190,7 @@ function generateFileAttachment(seat: string, filename: string, offset: int | nu
   }
 }
 
-function clippedRow(seat: string, filename: string, offset: int | null, why: string): contextCapsule.Raw | null uses files, shell, clock, random {
+function clippedRow(seat: string, filename: string, offset: int | null, why: string): contextCapsule.Raw | null uses files, shell, clock, random, screen {
   try {
     return fileRow(seat, filename, offset ?? 1, namesRead.MAX_LINES_TO_READ, true)
   } catch (e: textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile) {

@@ -1,6 +1,6 @@
 type Rendered = { content: string, numLines: int }
 
-function renderResourceTarget(ref: string, ctx: resourceContracts.ResourceContext): Rendered uses files, shell, clock, random {
+function renderResourceTarget(ref: string, ctx: resourceContracts.ResourceContext): Rendered uses files, shell, clock, random, screen {
   const result = resourceRegistry.resolveResource(ref, ctx).result
   const r = result.resource
   if (result.state != "ok" || r == null) {

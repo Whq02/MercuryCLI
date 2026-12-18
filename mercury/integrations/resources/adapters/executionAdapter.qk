@@ -1,5 +1,89 @@
-const ADAPTER: resourceContracts.ResourceAdapter = { kind: "execution", describe: prompts.RESOURCE_EXECUTION_DESCRIBE, resolve: (ref, _ctx) => waiting(ref) }
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "execution", describe: prompts.RESOURCE_EXECUTION_DESCRIBE, resolve }
 
-function waiting(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult fails resourceContracts.NotYet {
-  fail resourceContracts.NotYet { asked: `${ref.canonical}: not built yet \u{2014} waits for engine/execution-plane/execution and executionPlane` }
+function candidateOwners(ctx: resourceContracts.ResourceContext): string[] uses files, shell, random {
+  let owners = [receiptAdapter.ownerOf(ctx)]
+  const project = executionOwner.projectOwner(filesPath.expandPath(ctx.cwd, filesCwd.getCwd(ctx.seat)))
+  if (!owners.includes(project)) {
+    owners.push(project)
+  }
+  const main = resolveOwner.processMainOwner()
+  if (!owners.includes(main)) {
+    owners.push(main)
+  }
+  return owners
+}
+
+function describeRecord(record: execution.ExecutionRecord): string {
+  const settledAt = record.settledAt
+  const startedAt = record.startedAt
+  const reason = record.outcome?.reason ?? ""
+  return `${record.spec.kind} \u{b7} gen ${record.generation} \u{b7} ${record.state}${reason != "" ? ` \u{2014} ${reason}` : ""}${settledAt != null && startedAt != null ? ` \u{b7} ${settledAt - startedAt}ms` : ""}`
+}
+
+function recordChildren(record: execution.ExecutionRecord): resourceContracts.ResourceChild[] {
+  let children: resourceContracts.ResourceChild[] = []
+  const outputRef = record.outputRef
+  if (outputRef != null && outputRef != "") {
+    children.push({ ref: outputRef, title: "output", summary: `output \u{2192} ${outputRef}` })
+  }
+  for (const ref of record.evidenceRefs.slice(max(0, record.evidenceRefs.length - 8))) {
+    children.push({ ref, title: "evidence", summary: `evidence \u{2192} ${ref}` })
+  }
+  if (record.spec.kind == "service") {
+    const name = wirecore.text(record.spec.metadata ?? null, "name")
+    if (name != "") {
+      children.push({ ref: resourceContracts.formatRef("service", name), title: "domain record", summary: "the service domain record (readiness, logs, spec)" })
+    }
+  }
+  return children
+}
+
+function listed(ctx: resourceContracts.ResourceContext): resourceContracts.ResourceChild[] uses files, shell, random {
+  let seen: string[] = []
+  let children: resourceContracts.ResourceChild[] = []
+  for (const owner of candidateOwners(ctx)) {
+    for (const record of executionPlane.listExecutions(owner, { limit: 50 })) {
+      if (seen.includes(record.spec.id)) {
+        continue
+      }
+      seen.push(record.spec.id)
+      children.push({ ref: resourceContracts.formatRef("execution", record.spec.id), title: record.spec.label, summary: describeRecord(record) })
+    }
+  }
+  return children.slice(0, 100)
+}
+
+function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, random {
+  if (ref.id == "") {
+    const children = listed(ctx)
+    return resourceContracts.found({ ref: "mercury://execution", kind: "execution", title: "executions", summary: `${children.length} record(s) across this conversation, project, and session`, mutable: false, children })
+  }
+  const owners = candidateOwners(ctx)
+  for (const owner of owners) {
+    const record = executionPlane.getExecution(owner, ref.id)
+    if (record == null) {
+      continue
+    }
+    let structured: Map<string, json.Value> = new Map()
+    structured.set("id", record.spec.id)
+    structured.set("kind", record.spec.kind)
+    structured.set("lifecycle", record.spec.lifecycle)
+    structured.set("state", record.state)
+    structured.set("generation", record.generation)
+    const startedAt = record.startedAt
+    structured.set("startedAt", startedAt == null ? null : startedAt)
+    const settledAt = record.settledAt
+    structured.set("settledAt", settledAt == null ? null : settledAt)
+    const outcome = record.outcome
+    structured.set("outcome", outcome == null ? null : wirecore.parse(json.stringify(outcome)))
+    const identity = record.externalIdentity
+    structured.set("externalIdentity", identity == null ? null : wirecore.parse(json.stringify(identity)))
+    return resourceContracts.found({ ref: ref.canonical, kind: "execution", title: `${record.spec.label} (${record.state})`, summary: describeRecord(record), version: `gen ${record.generation}`, mutable: !execution.isTerminalExecutionState(record.state), children: recordChildren(record), structured: { kind: "map", map: structured } })
+  }
+  for (const owner of owners) {
+    if (executionPlane.executionExpired(owner, ref.id)) {
+      return resourceContracts.missing("expired", `execution '${ref.id}' had records, but bounded retention dropped them (generation memory survives \u{2014} a new start continues the sequence)`)
+    }
+  }
+  return resourceContracts.missing("absent", `no execution '${ref.id}' for this conversation, project, or session`)
 }

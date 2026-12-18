@@ -1,5 +1,43 @@
-const ADAPTER: resourceContracts.ResourceAdapter = { kind: "evidence", describe: prompts.RESOURCE_EVIDENCE_DESCRIBE, resolve: (ref, _ctx) => waiting(ref) }
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "evidence", describe: prompts.RESOURCE_EVIDENCE_DESCRIBE, resolve }
 
-function waiting(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult fails resourceContracts.NotYet {
-  fail resourceContracts.NotYet { asked: `${ref.canonical}: not built yet \u{2014} waits for engine/runtime-kernel/evidence` }
+function describeEvidence(r: runtimeEvidence.EvidenceRecord): string {
+  return `${r.kind} \u{b7} ${r.origin} \u{b7} ${r.state} \u{2014} ${r.claim.slice(0, 120)}`
+}
+
+function listed(owner: string): resourceContracts.ResourceChild[] {
+  const all = evidencePlane.evidenceFor(owner)
+  let children: resourceContracts.ResourceChild[] = []
+  for (let i = all.length - 1; i >= 0 && i >= all.length - 50; i -= 1) {
+    const r = all[i]
+    children.push({ ref: resourceContracts.formatRef("evidence", r.id), title: `${r.kind} (${r.origin})`, summary: describeEvidence(r) })
+  }
+  return children
+}
+
+function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, random {
+  const owner = receiptAdapter.ownerOf(ctx)
+  if (ref.id == "") {
+    const children = listed(owner)
+    return resourceContracts.found({ ref: "mercury://evidence", kind: "evidence", title: "evidence", summary: `${children.length} record(s) this conversation`, mutable: false, children })
+  }
+  const record = evidencePlane.evidenceById(owner, ref.id)
+  if (record == null) {
+    if (evidencePlane.evidenceEvicted(owner, ref.id)) {
+      return resourceContracts.missing("expired", `evidence '${ref.id}' existed but bounded retention dropped it \u{2014} the claim is no longer backed`)
+    }
+    return resourceContracts.missing("absent", `no evidence '${ref.id}' for this conversation`)
+  }
+  let children: resourceContracts.ResourceChild[] = []
+  for (const r of record.refs.slice(0, 12)) {
+    children.push({ ref: r, title: "source", summary: `source \u{2192} ${r}` })
+  }
+  let structured: Map<string, json.Value> = new Map()
+  structured.set("id", record.id)
+  structured.set("kind", record.kind)
+  structured.set("origin", record.origin)
+  structured.set("state", record.state)
+  structured.set("claim", record.claim)
+  structured.set("observedAt", record.observedAt)
+  structured.set("details", record.details ?? null)
+  return resourceContracts.found({ ref: ref.canonical, kind: "evidence", title: `${record.kind} evidence (${record.state})`, summary: describeEvidence(record), version: `t${record.observedAt}`, mutable: false, children, structured: { kind: "map", map: structured } })
 }

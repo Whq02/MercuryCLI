@@ -1,6 +1,6 @@
 const SQLITE_NAME = regex.compile("\\.(?:sqlite3?|db)(?::[^\\r\\n]+)?$", "i")
 
-function readQuery(request: readJson.Request): readJson.ReadQueryResult uses files, shell, clock, random fails readJson.QueryFailed {
+function readQuery(request: readJson.Request): readJson.ReadQueryResult uses files, shell, clock, random, screen fails readJson.QueryFailed {
   const source = request.target.source
   const kind = readTarget.classifyReadTarget(source)
   if (kind == "url" || (kind == "resource" && (!readTarget.readTargetsEnabled() || !resourceContracts.mercuryRefsEnabled() || resourceContracts.parseMercuryRef(source.trim()) == null))) {

@@ -26,7 +26,7 @@ function directoryMention(seat: string, path: string): contextCapsule.Raw[] uses
   return [{ type: "directory", text: blocks.join(""), fields: wirecore.parse(json.stringify({ path, content, displayPath: fileAttachments.displayOf(seat, path) })), blocks }]
 }
 
-function readMention(seat: string, path: string, range: mentions.AtMentionedFileLines) : contextCapsule.Raw[] uses files, shell, clock, random {
+function readMention(seat: string, path: string, range: mentions.AtMentionedFileLines) : contextCapsule.Raw[] uses files, shell, clock, random, screen {
   const context = permissionDoor.toolPermissionContext()
   if (fileReadDenied.isFileReadDenied(path, context)) {
     if (!fileAttachments.standing(path)) {
@@ -48,7 +48,7 @@ function readMention(seat: string, path: string, range: mentions.AtMentionedFile
   return row == null ? [] : [row]
 }
 
-function processAtMentionedFiles(input: string, seat: string): contextCapsule.Raw[] uses files, shell, clock, random {
+function processAtMentionedFiles(input: string, seat: string): contextCapsule.Raw[] uses files, shell, clock, random, screen {
   let out: contextCapsule.Raw[] = []
   for (const word of mentions.extractAtMentionedFiles(input)) {
     const range = mentions.parseAtMentionedFileLines(word)

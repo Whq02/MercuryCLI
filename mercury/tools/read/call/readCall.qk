@@ -92,7 +92,7 @@ function unchanged(entry: fileStateCache.FileState | null, given: readSchema.Inp
   }
 }
 
-function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[]): readSchema.Output uses files, shell, clock, random fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[]): readSchema.Output uses files, shell, clock, random, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const cwd = filesCwd.getCwd(seat)
   let request = input(given)
   try {

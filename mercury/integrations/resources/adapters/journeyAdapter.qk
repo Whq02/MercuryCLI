@@ -1,5 +1,54 @@
-const ADAPTER: resourceContracts.ResourceAdapter = { kind: "journey", describe: prompts.RESOURCE_JOURNEY_DESCRIBE, resolve: (ref, _ctx) => waiting(ref) }
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "journey", describe: prompts.RESOURCE_JOURNEY_DESCRIBE, resolve }
 
-function waiting(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult fails resourceContracts.NotYet {
-  fail resourceContracts.NotYet { asked: `${ref.canonical}: not built yet \u{2014} waits for tools/engines/journeys/contracts and runner` }
+function passed(j: journeyContracts.JourneyRecord): int {
+  return j.steps.filter(s => s.state == "passed").length
+}
+
+function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, random {
+  if (!journeyContracts.journeysEnabled()) {
+    return resourceContracts.missing("unavailable", "journeys are disabled (MERCURY_JOURNEYS=0)")
+  }
+  const owner = receiptAdapter.ownerOf(ctx)
+  if (ref.id == "") {
+    const all = journeyRunner.listJourneys(owner)
+    let children: resourceContracts.ResourceChild[] = []
+    for (const j of all) {
+      children.push({ ref: `mercury://journey/${j.id}`, title: j.id, summary: `[${j.state}] ${j.objective.slice(0, 60)} \u{2014} ${passed(j)}/${j.steps.length} passed` })
+    }
+    return resourceContracts.found({ ref: "mercury://journey", kind: "journey", title: "journeys", summary: `${all.length} recorded this conversation`, mutable: true, children })
+  }
+  const j = journeyRunner.getJourney(owner, ref.id)
+  if (j == null) {
+    if (journeyRunner.journeyExpired(owner, ref.id)) {
+      return resourceContracts.missing("expired", `journey '${ref.id}' fell off the bounded ring (16 kept)`)
+    }
+    return resourceContracts.missing("absent", `no journey '${ref.id}' in this conversation`)
+  }
+  let steps: json.Value[] = []
+  for (const s of j.steps) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("index", s.index)
+    row.set("kind", s.kind)
+    row.set("label", s.label)
+    row.set("state", s.state)
+    row.set("detail", s.detail)
+    row.set("elapsedMs", s.elapsedMs)
+    const evidenceRef = s.evidenceRef
+    if (evidenceRef != null) {
+      row.set("evidenceRef", evidenceRef)
+    }
+    steps.push({ kind: "map", map: row })
+  }
+  let structured: Map<string, json.Value> = new Map()
+  structured.set("objective", j.objective)
+  structured.set("state", j.state)
+  const failedStep = j.failedStep
+  if (failedStep != null) {
+    structured.set("failedStep", failedStep)
+  }
+  structured.set("steps", { kind: "list", list: steps })
+  structured.set("cleanup", wirecore.parse(json.stringify(j.cleanup)))
+  structured.set("executionRef", j.executionRef)
+  structured.set("evidenceRefs", wirecore.parse(json.stringify(j.evidenceRefs)))
+  return resourceContracts.found({ ref: `mercury://journey/${j.id}`, kind: "journey", title: `${j.id} [${j.state}]`, summary: `${j.objective.slice(0, 80)} \u{2014} ${passed(j)}/${j.steps.length} step(s) passed`, mutable: j.state == "running", structured: { kind: "map", map: structured } })
 }

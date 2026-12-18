@@ -35,7 +35,7 @@ type ResourceResult = { state: ResourceState, resource: Resource | null, note: s
 type ResourceAdapter = {
   kind: string,
   describe: string,
-  resolve: ((ref: ParsedRef, ctx: ResourceContext) => ResourceResult uses files, shell, clock, random fails NotYet | FileError | ShellError),
+  resolve: ((ref: ParsedRef, ctx: ResourceContext) => ResourceResult uses files, shell, clock, random, screen fails NotYet | FileError | ShellError),
 }
 
 type TextView = { text: string, page: Page }

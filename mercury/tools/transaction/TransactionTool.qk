@@ -17,7 +17,7 @@ function stepText(step: ideTransaction.TxStep): string {
   return step.auto != null ? regex.replace(AUTO_PREFIX, step.summary, "") : `${step.kind} \u{2014} ${step.summary}`
 }
 
-function describeRecord(record: ideTransaction.TxRecord, owner: string, seat: string): string uses files, shell, clock, random {
+function describeRecord(record: ideTransaction.TxRecord, owner: string, seat: string): string uses files, shell, clock, random, screen {
   let changes: ideTransaction.TxStep[] = []
   let landed = 0
   let checks = 0

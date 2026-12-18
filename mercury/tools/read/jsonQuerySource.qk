@@ -23,7 +23,7 @@ function here(asked: Asked, path: string, name: string, identity: string | null)
   return { path, name, identity, generated: false }
 }
 
-function withJsonQuerySource(asked: Asked): JsonQuerySource uses files, shell, clock, random fails readJson.QueryFailed {
+function withJsonQuerySource(asked: Asked): JsonQuerySource uses files, shell, clock, random, screen fails readJson.QueryFailed {
   const source = asked.source
   if (target.isRemotePath(source)) {
     fail readJson.QueryFailed { message: prompts.notBuiltYet("a JSON query of a file on another machine (platform/remote-files/bridge remoteCopy)") }
