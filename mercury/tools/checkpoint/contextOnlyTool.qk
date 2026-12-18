@@ -10,3 +10,48 @@ function words(value: string): json.Value {
 function whole(value: int): json.Value {
   return { kind: "int", int: value }
 }
+
+function partUnits(turn: dialog.Turn, through: string): int {
+  if (turn.role != "user") {
+    let count = 0
+    for (const part of turn.parts) {
+      count += 1
+      if (part.kind == "call" && part.id == through) {
+        return count
+      }
+    }
+    return count
+  }
+  let count = 0
+  let typed = false
+  for (const part of turn.parts) {
+    if (part.kind == "text" && (part.attachment != null || part.meta == true)) {
+      count += part.text == "" ? 0 : 1
+    } else if (part.kind == "result") {
+      count += 1
+    } else if (!typed) {
+      typed = true
+      count += 1
+    }
+    if (part.kind == "result" && part.id == through) {
+      return count
+    }
+  }
+  return count
+}
+
+function messageUnits(history: dialog.Turn[]): int {
+  let count = 0
+  for (const turn of history) {
+    count += partUnits(turn, "")
+  }
+  return count
+}
+
+function unitsThrough(history: dialog.Turn[], at: int, id: string): int {
+  let count = 0
+  for (let i = 0; i < at && i < history.length; i += 1) {
+    count += partUnits(history[i], "")
+  }
+  return at < history.length ? count + partUnits(history[at], id) : count
+}
