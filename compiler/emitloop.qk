@@ -61,8 +61,15 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.load(p, list)
     ilist.load(p, index)
     ilist.call(p, "rt_utf8.unit", 3)
-    ilist.dup(p)
-    ilist.save(p, ast.home(t, id))
+    if (closures.shared(t, id)) {
+      ilist.dup(p)
+      ilist.save(p, ast.home(t, id))
+    } else {
+      holds.made(p)
+      ilist.dup(p)
+      holds.taken(p)
+      holds.store(p, ast.home(t, id))
+    }
     emitexpr.raw(p, layout.LENGTH)
     ilist.load(p, index)
     ilist.binary(p, "+")
