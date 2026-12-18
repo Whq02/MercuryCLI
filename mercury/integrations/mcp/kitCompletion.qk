@@ -1,0 +1,71 @@
+type KitCompletionRoster = { mcpNames: string[], skills: loadSkillsDir.Skill[], extensions: string[] }
+
+function extensionOwnerOf(mcpName: string): string | null {
+  if (!mcpName.startsWith("ext:")) {
+    return null
+  }
+  return mcpName.split(":").at(1)
+}
+
+function completeSessionKitFromRoster(unresolved: sessionKit.SessionKitV1, roster: KitCompletionRoster): sessionKit.SessionKitV1 uses files, shell {
+  const deltas = unresolved.deltas ?? kitStore.emptyKitDeltas()
+  let mcp: string[] = []
+  for (const name of roster.mcpNames) {
+    if (mcp.includes(name) || !sessionKit.isKitMcpName(name) || membership.isMcpOrgan(name) || !membership.kitMembership(unresolved, name)) {
+      continue
+    }
+    const owner = extensionOwnerOf(name)
+    if (owner != null && deltas.extensionsOff.includes(owner)) {
+      continue
+    }
+    mcp.push(name)
+  }
+  let skills: string[] = []
+  let invocable: string[] = []
+  for (const skill of roster.skills) {
+    if (!kitGovernance.isKitGovernedSkillCommand(skill) || !sessionKit.isKitSkillName(skill.name)) {
+      continue
+    }
+    if (skill.loadedFrom == "extension" && deltas.extensionsOff.includes(skill.extensionName)) {
+      continue
+    }
+    if (skill.disableModelInvocation && deltas.skillStates.get(skill.name) == "invocable") {
+      if (!invocable.includes(skill.name)) {
+        invocable.push(skill.name)
+      }
+    } else if (!skills.includes(skill.name)) {
+      skills.push(skill.name)
+    }
+  }
+  let extensions: Map<string, string> = new Map()
+  for (const name of roster.extensions) {
+    if (sessionKit.isKitExtensionName(name)) {
+      extensions.set(name, deltas.extensionsOff.includes(name) ? "off" : "on")
+    }
+  }
+  for (const name of deltas.extensionsOff) {
+    if (sessionKit.isKitExtensionName(name) && !extensions.has(name)) {
+      extensions.set(name, "off")
+    }
+  }
+  let known: string[] = []
+  for (const name of roster.mcpNames) {
+    if (sessionKit.isKitMcpName(name) && !membership.isMcpOrgan(name) && !known.includes(name)) {
+      known.push(name)
+    }
+  }
+  let resolved: sessionKit.SessionKitV1 = { schema: 1, mcp, skills, invocable, mcpKnown: known }
+  let skillsOff: string[] = []
+  for (const [name, state] of deltas.skillStates) {
+    if (state == "off" && sessionKit.isKitSkillName(name) && !skills.includes(name) && !invocable.includes(name)) {
+      skillsOff.push(name)
+    }
+  }
+  if (skillsOff.length > 0) {
+    resolved.skillsOff = skillsOff
+  }
+  if (extensions.size > 0) {
+    resolved.extensions = extensions
+  }
+  return resolved
+}
