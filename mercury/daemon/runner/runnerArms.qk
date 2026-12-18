@@ -82,6 +82,11 @@ function setEffort(params: json.Value): json.Value uses files, shell, screen, ne
 function setMode(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   const mode = wirecore.text(params, "mode")
   const live = runnerPorts.state()
+  const transition = controlHandlers.resolvePermissionModeTransition(mode, live.mode, live.bypassAvailable)
+  if (transition != "") {
+    const refusal = wireErrors.refused(transition, "mode", new Map())
+    fail refusal
+  }
   runnerPorts.chose(live.target, live.selector, live.effort, mode, mode == "sovereign" || mode == "dontAsk")
   return { kind: "map", map: { mode: str(mode) } }
 }

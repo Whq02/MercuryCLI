@@ -5,6 +5,10 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
     const next = runnerPorts.dequeue()
     if (next == null) {
       const live = runnerPorts.state()
+      if (live.exitCode >= 0) {
+        structuredIO.flush(p)
+        return live.exitCode
+      }
       if (live.inputClosed && live.queue.length == 0) {
         structuredIO.flush(p)
         return 0
@@ -36,6 +40,10 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     return
   }
   let kept: transcriptsWriter.Kept = opened
+  if (live.sessionRowFor != live.sessionId) {
+    runnerPorts.sessionRowSent(live.sessionId)
+    sessionRow(live)
+  }
   kept.effort = modelEffort.resolveEffortTruth(target, live.effort).wire
   shellTaskState.live("turn")
   useChatSession.joined(live.record, live.selector)
@@ -54,4 +62,12 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   }
   runnerPorts.landed()
   runnerModel.applyHeld()
+}
+
+function sessionRow(live: runnerPorts.Live) uses files, shell, clock {
+  let offered: string[] = []
+  for (const tool of tools.catalogue(live.selector, "")) {
+    offered.push(tool.name)
+  }
+  runnerRows.opened(live.sessionId, { version: product.MERCURY_VERSION, build: "", resumeOf: live.resumeOf, cwd: processState.getOriginalCwd(), model: live.selector, mode: live.mode, tools: offered, mcpServers: [], commands: [], agents: [], skills: [], extensions: [] }, clock.now())
 }

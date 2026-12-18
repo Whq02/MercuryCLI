@@ -21,3 +21,11 @@ function applyHeld() uses files, shell, screen, network, clock, random, secrets 
     applySeatEffort(held.heldEffort)
   }
 }
+
+function recordedModelUnusableWords(recorded: string, why: string, hosted: bool): string uses files, shell, secrets {
+  const instead = engineModel.getEngineModel()
+  if (chooseAModel.isChooseAModel(instead)) {
+    return `The resumed session's model '${recorded}' is not usable (${why}), and no default model is set; ${hosted ? "/model chooses one" : "name one with --model"}.`
+  }
+  return `The resumed session's model '${recorded}' is not usable (${why}) — this run uses ${instead} instead.`
+}
