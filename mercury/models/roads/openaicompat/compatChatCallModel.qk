@@ -21,7 +21,7 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
   if (own == null && textModel != null && !textModel(id)) {
     return { refusal: `${label} requires a text model qualified as ${target.family}/<id>; /model lists the available text models.`, kind: "bad_request", target }
   }
-  if (!compatRoadAccounts.keyed(target.family)) {
+  if (!credentialed(target.family)) {
     return { refusal: "", kind: "", target: { ...target, model: id, variant: flags(lane, id) } }
   }
   compatRoadCatalogue.readIfPending(target.family, now)
@@ -39,6 +39,11 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
 }
 
 type Verdict = { refusal: string, kind: string, model: string, path?: string, wire?: string }
+
+function credentialed(lane: string): bool uses secrets {
+  const own = road(lane)?.signedIn
+  return compatRoadAccounts.keyed(lane) || (own != null && own())
+}
 
 function pinned(family: string, label: string, id: string, snapshot: compatRoadCatalogue.Snapshot | null): Verdict {
   const listed = compatRoadCatalogue.listedModel(family, snapshot, id)

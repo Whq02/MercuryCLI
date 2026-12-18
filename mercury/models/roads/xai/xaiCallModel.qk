@@ -38,7 +38,19 @@ function xaiAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null):
     return { refusal: `${lastError} \u{2014} /logins xai replaces the key.`, kind: "auth", model }
   }
   if (snapshot != null && snapshot.fetchedAtMs > 0 && compatRoadCatalogue.listedModel("xai", snapshot, model) == null) {
-    return { refusal: compatChatCallModel.notOffered("xai", model, snapshot.models.map(row => row.id)), kind: "bad_request", model }
+    const offered = snapshot.models.map(row => row.id)
+    return { refusal: xaiOauth.subscribed() ? catalogueAdmission.modelNotOfferedByCatalogue(model, xaiAccounts.GROK_SUBSCRIPTION_LABEL, offered) : compatChatCallModel.notOffered("xai", model, offered), kind: "bad_request", model }
   }
   return { refusal: "", kind: "", model }
+}
+
+function xaiListRoad(now: int): compatRoadCatalogue.ListRoad | null uses files, shell, network, secrets {
+  if (!xaiOauth.subscribed()) {
+    return null
+  }
+  xaiOauth.currentTokens(now)
+  const headers = xaiOauth.signed() catch {
+    return null
+  }
+  return { url: `${xaiAccounts.xaiGrokProxyBase()}/models`, headers }
 }

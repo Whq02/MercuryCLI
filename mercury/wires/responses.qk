@@ -47,7 +47,8 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
   const router = family == "openrouter"
   const search = router && completions.has(variant, "toolsearch")
   const proxy = family == "zen" || family == "openai-compat"
-  if (!first && !router && !proxy && family != "local") {
+  const grok = family == "xai"
+  if (!first && !router && !proxy && !grok && family != "local") {
     return null
   }
   let ladder = false
@@ -73,6 +74,7 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
   }
   out.push(",\"input\":[")
   let gap = ""
+  let carrier: string[] = []
   for (const turn of r.history) {
     let phase = ""
     let itemId = ""
@@ -80,6 +82,11 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
     for (const part of turn.parts) {
       if (part.kind != "call") {
         itemId = ""
+      }
+      if (part.kind != "result" && carrier.length > 0) {
+        out.push(`${gap}${USER}${carrier.join(",")}]}`)
+        carrier = []
+        gap = ","
       }
       switch (part.kind) {
         case "text":
@@ -90,14 +97,14 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
               put(out, ",\"phase\":", phase)
             }
             out.push("}")
-          } else {
+          } else if (part.text != "") {
             out.push(held == 1 ? "," : held == 2 ? `]},${USER}` : gap + USER)
             put(out, "{\"type\":\"input_text\",\"text\":", part.text)
             out.push("}")
             held = 2
           }
           phase = ""
-          gap = ","
+          gap = part.text != "" || turn.role == "assistant" ? "," : gap
         case "image":
           if (blind || turn.role != "user" || part.data == "" || MEDIA.indexOf(`+${part.media}+`) < 0) {
             return null
@@ -126,6 +133,30 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
           if (references.length > 0) {
             const deferral = r.deferral ?? ""
             put(out, ",\"output\":", deferral == "" ? prompts.STRIPPED_ADMISSION_RECORD_TEXT : prompts.admissionRecordText(references, deferral == "text-append"))
+          } else if (grok && (blocks.length > 0 || images.length > 0)) {
+            let words: string[] = blocks.length > 0 ? [] : [part.text]
+            let pictures: string[] = []
+            for (const block of blocks) {
+              if (block.kind == "text") {
+                words.push(block.text)
+              } else if (block.kind == "image") {
+                pictures.push(`{"type":"input_image","image_url":${wirecore.quote(`data:${block.media};base64,${block.data}`)}}`)
+              }
+            }
+            for (const image of images) {
+              pictures.push(`{"type":"input_image","image_url":${wirecore.quote(`data:${image.media};base64,${image.data}`)}}`)
+            }
+            if (blind && pictures.length > 0) {
+              return null
+            }
+            const said = words.join("")
+            put(out, ",\"output\":", said != "" || pictures.length == 0 ? said : "(see attached image)")
+            if (pictures.length > 0) {
+              carrier.push(`{"type":"input_text","text":${wirecore.quote(`Image(s) from tool result ${part.id}:`)}}`)
+              for (const picture of pictures) {
+                carrier.push(picture)
+              }
+            }
           } else if (blocks.length > 0) {
             out.push(",\"output\":[")
             for (let i = 0; i < blocks.length; i += 1) {
@@ -179,8 +210,11 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
       out.push("]}")
     }
   }
+  if (carrier.length > 0) {
+    out.push(`${gap}${USER}${carrier.join(",")}]}`)
+  }
   out.push("]")
-  if (router || proxy || r.tools.length > 0) {
+  if (router || proxy || grok || r.tools.length > 0) {
     out.push(',"tools":[')
     if (search) {
       out.push('{"type":"openrouter:tool_search"}')
@@ -205,6 +239,24 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
     if (first) {
       out.push(',"tool_choice":"auto","parallel_tool_calls":true')
     }
+  }
+  if (grok) {
+    const extra = wirecore.parse(r.extra ?? "")
+    const effort = wirecore.text(extra, "reasoning_effort")
+    if (effort != "") {
+      put(out, ',"reasoning":{"effort":', effort)
+      out.push("}")
+    }
+    const ceiling = wirecore.number(extra, "max_completion_tokens")
+    if (ceiling > 0) {
+      out.push(`,"max_output_tokens":${ceiling}`)
+    }
+    const cacheKey = wirecore.text(extra, "prompt_cache_key")
+    if (cacheKey != "") {
+      put(out, ',"prompt_cache_key":', cacheKey)
+    }
+    out.push(',"include":["reasoning.encrypted_content"],"store":false,"stream":true}')
+    return out.join("")
   }
   if (!router && !proxy) {
     out.push(',"reasoning":{')
@@ -254,7 +306,7 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
   const data = wirecore.parseChecked(e.data) catch {
     return [failed(state, "protocol", MALFORMED)]
   }
-  const proxy = family == "zen" || family == "openrouter" || family == "openai-compat"
+  const proxy = family == "zen" || family == "openrouter" || family == "openai-compat" || family == "xai"
   switch (wirecore.text(data, "type")) {
     case "response.created":
     case "response.in_progress":

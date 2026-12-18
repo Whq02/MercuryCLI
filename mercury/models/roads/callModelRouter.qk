@@ -40,7 +40,7 @@ door function signedIn(target: route.Target): string uses secrets {
   }
   try {
     const name = modelaccess.variable(id)
-    if ((name != null && secrets.env(name) != null) || secrets.get(id) != null || (id == "anthropic" && oauthLifecycle.subscribed()) || (id == "openai" && openaiAccounts.subscribed())) {
+    if ((name != null && secrets.env(name) != null) || secrets.get(id) != null || (id == "anthropic" && oauthLifecycle.subscribed()) || (id == "openai" && openaiAccounts.subscribed()) || (id == "xai" && xaiOauth.subscribed())) {
       return ""
     }
   } catch {
@@ -109,6 +109,9 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   if (way != null) {
     for (const [name, value] of way.sign()) {
       headers.set(name, value)
+    }
+    if (road.kind == "grok") {
+      headers.set("x-grok-model-override", target.model)
     }
   } else {
     const key = typed == null ? signin.credential(account) : typed

@@ -50,6 +50,9 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   if (way != null) {
     way.before(clock.now())
   }
+  if (road.kind == "grok") {
+    target = xaiAccounts.grokSubscriptionTarget(target)
+  }
   let reply = retried(target, request, show, account, typed, road)
   const other = compatChatCallModel.elsewhere(target, reply)
   if (other != null) {

@@ -1,0 +1,312 @@
+const XAI_OAUTH_CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828"
+const XAI_OAUTH_SCOPE = "openid profile email offline_access grok-cli:access api:access"
+const EXCHANGE_DEADLINE_MS = 15000
+const REFRESH_SKEW_MS = 120000
+const REFRESH_SETTLE_MS = 30000
+const AUTH_FILE_NAME = "xai-auth.json"
+const ACCESS = "grok-subscription"
+const REFRESH = "grok-subscription-refresh"
+const PREFERS_KEY = "xai-prefers-key"
+const PREFERRED = "api-key-preferred"
+const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
+
+type XaiTokens = { accessToken: string, refreshToken: string, expiresAtMs: int, email: string }
+
+type XaiAuthFile = { version: int, expiresAtMs?: int, email?: string }
+
+type XaiDeviceAuthStart = { deviceCode: string, userCode: string, verificationUri: string, verificationUriComplete: string, expiresAtMs: int, intervalSec: int }
+
+type Started = { start: XaiDeviceAuthStart | null, error: string }
+
+type Polled = { state: "authorized" | "pending" | "slow-down" | "denied" | "expired" | "refused" | "unanswered", tokens: XaiTokens | null }
+
+type Exchange = { status: int, body: json.Value, error: string }
+
+type Read = { tokens: XaiTokens | null, error: string }
+
+let refreshedAt = 0
+
+function authFilePath(): string | null uses files, shell {
+  const folder = settings.home()
+  if (folder == null) {
+    return null
+  }
+  return files.system() == "windows" ? `${folder}\\${AUTH_FILE_NAME}` : `${folder}/${AUTH_FILE_NAME}`
+}
+
+function readAuthFile(): XaiAuthFile uses files, shell {
+  const path = authFilePath()
+  if (path == null) {
+    return { version: 1 }
+  }
+  try {
+    const file: XaiAuthFile = json.parse(files.read(path))
+    return file
+  } catch {
+    return { version: 1 }
+  }
+}
+
+function writeAuthFile(file: XaiAuthFile): bool uses files, shell {
+  const folder = settings.home()
+  const path = authFilePath()
+  if (folder == null || path == null) {
+    return false
+  }
+  const body = `${json.stringify(file)}\n`
+  try {
+    files.write(path, body)
+    return true
+  } catch (e: Denied | NotFound) {
+  }
+  try {
+    files.mkdir(folder)
+    files.write(path, body)
+  } catch (e: Denied | NotFound) {
+    return false
+  }
+  return true
+}
+
+function xaiAuthBase(): string uses shell {
+  let base = (flagRegistry.flagEnv("MERCURY_XAI_AUTH_BASE") ?? "").trim()
+  if (base == "") {
+    base = "https://auth.x.ai"
+  }
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return base
+}
+
+function exchange(path: string, pairs: string[][]): Exchange uses shell, network {
+  const answer = fetchDeadline.fetchWithProviderDeadline("xai", EXCHANGE_DEADLINE_MS, "POST", `${xaiAuthBase()}${path}`, { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, percent.query(pairs))
+  if (answer.status == 0) {
+    return { status: 0, body: null, error: "xAI authorization endpoint did not answer; retry from /logins xai." }
+  }
+  const parsed = wirecore.parse(answer.body)
+  if (parsed == null) {
+    return { status: answer.status, body: null, error: `xAI authorization returned non-JSON (HTTP ${answer.status}).` }
+  }
+  return { status: answer.status, body: parsed, error: "" }
+}
+
+function plainEmail(email: string): bool {
+  if (email == "" || email.length >= 256) {
+    return false
+  }
+  for (let i = 0; i < email.length; i += 1) {
+    const c = email.charCodeAt(i)
+    if (c < 32 || c == 127) {
+      return false
+    }
+  }
+  return true
+}
+
+function tokensFromBody(body: json.Value, old: XaiTokens | null, now: int): Read {
+  const access = wirecore.text(body, "access_token")
+  if (access.trim() == "") {
+    return { tokens: null, error: "xAI returned no access token." }
+  }
+  const sent = wirecore.text(body, "refresh_token")
+  const refreshToken = sent.trim() != "" ? sent : old?.refreshToken ?? ""
+  if (refreshToken == "") {
+    return { tokens: null, error: "xAI returned no refresh token; sign in again with offline access." }
+  }
+  const lasts = wirecore.number(body, "expires_in")
+  const claimed = wirecore.number(openaiAccounts.decodeJwtPayload(access), "exp")
+  const identity = wirecore.text(body, "id_token")
+  const named = identity == "" ? "" : wirecore.text(openaiAccounts.decodeJwtPayload(identity), "email")
+  return { tokens: { accessToken: access, refreshToken, expiresAtMs: lasts > 0 ? now + lasts * 1000 : claimed > 0 ? claimed * 1000 : 0, email: plainEmail(named) ? named : old?.email ?? "" }, error: "" }
+}
+
+function verificationUrl(value: string): string | null uses shell {
+  const at = route.origin(value)
+  const fixture = route.origin(xaiAuthBase())
+  if (at == null || value.slice(value.indexOf("://") + 3).split("/")[0].includes("@")) {
+    return null
+  }
+  if (!at.plain && (at.host == "x.ai" || at.host.endsWith(".x.ai"))) {
+    return value
+  }
+  return fixture != null && LOOPBACK_HOSTS.includes(fixture.host) && at.plain == fixture.plain && at.host == fixture.host && at.port == fixture.port ? value : null
+}
+
+function startXaiDeviceAuth(now: int): Started uses shell, network {
+  const result = exchange("/oauth2/device/code", [["client_id", XAI_OAUTH_CLIENT_ID], ["scope", XAI_OAUTH_SCOPE], ["referrer", "mercury"]])
+  if (result.error != "") {
+    return { start: null, error: result.error }
+  }
+  if (result.status != 200) {
+    return { start: null, error: `xAI refused the device-code request (HTTP ${result.status}).` }
+  }
+  const body = result.body
+  const deviceCode = wirecore.text(body, "device_code")
+  const userCode = wirecore.text(body, "user_code")
+  if (deviceCode == "" || userCode == "") {
+    return { start: null, error: "xAI returned an incomplete device code." }
+  }
+  const stated = wirecore.text(body, "verification_uri")
+  if (stated == "") {
+    return { start: null, error: "xAI returned no verification URL." }
+  }
+  const whole = wirecore.text(body, "verification_uri_complete")
+  const verificationUri = verificationUrl(stated)
+  const verificationUriComplete = whole == "" ? "" : verificationUrl(whole)
+  if (verificationUri == null || verificationUriComplete == null) {
+    return { start: null, error: "xAI returned an invalid verification URL; retry from /logins xai." }
+  }
+  const lasts = wirecore.number(body, "expires_in")
+  const interval = wirecore.number(body, "interval")
+  return { start: { deviceCode, userCode, verificationUri, verificationUriComplete, expiresAtMs: now + (lasts > 0 ? lasts : 300) * 1000, intervalSec: max(1, interval > 0 ? interval : 5) }, error: "" }
+}
+
+function pollXaiDeviceToken(start: XaiDeviceAuthStart, now: int): Polled uses shell, network {
+  const result = exchange("/oauth2/token", [["client_id", XAI_OAUTH_CLIENT_ID], ["grant_type", "urn:ietf:params:oauth:grant-type:device_code"], ["device_code", start.deviceCode]])
+  if (result.error != "") {
+    return { state: "unanswered", tokens: null }
+  }
+  if (result.status == 200) {
+    const read = tokensFromBody(result.body, null, now)
+    return read.tokens == null ? { state: "refused", tokens: null } : { state: "authorized", tokens: read.tokens }
+  }
+  switch (wirecore.text(result.body, "error")) {
+    case "authorization_pending":
+      return { state: "pending", tokens: null }
+    case "slow_down":
+      return { state: "slow-down", tokens: null }
+    case "access_denied":
+    case "authorization_denied":
+      return { state: "denied", tokens: null }
+    case "expired_token":
+      return { state: "expired", tokens: null }
+  }
+  return { state: "refused", tokens: null }
+}
+
+door function store(tokens: XaiTokens): string uses files, shell, secrets {
+  refreshedAt = 0
+  try {
+    secrets.set(ACCESS, tokens.accessToken)
+    secrets.set(REFRESH, tokens.refreshToken)
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  }
+  const kept = readAuthFile()
+  writeAuthFile({ version: 1, expiresAtMs: tokens.expiresAtMs, email: tokens.email == "" ? kept.email : tokens.email })
+  return ""
+}
+
+door function preferKey(on: bool) uses secrets fails secrets.Exposed | secrets.Denied {
+  if (on) {
+    secrets.set(PREFERS_KEY, PREFERRED)
+  } else if (secrets.get(PREFERS_KEY) != null) {
+    secrets.remove(PREFERS_KEY)
+  }
+}
+
+door function preferred(): bool uses secrets {
+  try {
+    return secrets.get(PREFERS_KEY) != null
+  } catch {
+    return false
+  }
+}
+
+door function subscriptionConnected(): bool uses secrets {
+  try {
+    return secrets.get(ACCESS) != null && secrets.get(REFRESH) != null
+  } catch {
+    return false
+  }
+}
+
+door function subscribed(): bool uses secrets {
+  try {
+    if (secrets.get(ACCESS) == null || secrets.get(REFRESH) == null) {
+      return false
+    }
+    return !(secrets.get(PREFERS_KEY) != null && (secrets.env("XAI_API_KEY") != null || secrets.get("xai") != null))
+  } catch {
+    return false
+  }
+}
+
+door function accessToken(): string uses secrets fails modelaccess.Unsigned {
+  try {
+    const token = secrets.get(ACCESS)
+    if (token == null) {
+      fail modelaccess.Unsigned { why: "Grok sign-in expired \u{2014} /logins xai reconnects it" }
+    }
+    return token
+  } catch (e: secrets.Exposed) {
+    fail modelaccess.Unsigned { why: "The sign-in store is not private." }
+  } catch (e: secrets.Denied) {
+    fail modelaccess.Unsigned { why: "Cannot read the sign-in store." }
+  }
+}
+
+function signed(): Map<string, string> uses secrets fails modelaccess.Unsigned {
+  let headers = xaiAccounts.xaiGrokProxyListHeaders()
+  headers.set("authorization", `Bearer ${accessToken()}`)
+  return headers
+}
+
+function refusal(message: string, why: string): string {
+  return `${message} ${why != "" ? why : "/logins xai reconnects your Grok subscription; xAI decides eligibility for this account."}`
+}
+
+door function refresh(now: int): string uses files, shell, network, secrets {
+  if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
+    return ""
+  }
+  try {
+    const token = secrets.get(REFRESH)
+    if (token == null) {
+      return "Grok sign-in expired \u{2014} /logins xai reconnects it"
+    }
+    const result = exchange("/oauth2/token", [["client_id", XAI_OAUTH_CLIENT_ID], ["grant_type", "refresh_token"], ["refresh_token", token]])
+    if (result.error != "") {
+      return result.error
+    }
+    if (result.status != 200) {
+      if (result.status >= 400 && result.status < 500 && wirecore.text(result.body, "error") == "invalid_grant") {
+        secrets.remove(REFRESH)
+      }
+      return `Grok sign-in refresh failed (HTTP ${result.status}); /logins xai reconnects it. No API-key fallback was used.`
+    }
+    const kept = readAuthFile()
+    const read = tokensFromBody(result.body, { accessToken: "", refreshToken: token, expiresAtMs: 0, email: kept.email ?? "" }, now)
+    const tokens = read.tokens
+    if (tokens == null) {
+      return read.error
+    }
+    secrets.set(ACCESS, tokens.accessToken)
+    secrets.set(REFRESH, tokens.refreshToken)
+    writeAuthFile({ version: 1, expiresAtMs: tokens.expiresAtMs, email: tokens.email })
+    refreshedAt = now
+    return ""
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  }
+}
+
+function currentTokens(now: int): string uses files, shell, network, secrets {
+  const expires = readAuthFile().expiresAtMs ?? 0
+  return expires > now + REFRESH_SKEW_MS ? "" : refresh(now)
+}
+
+door function clearStoredXaiSubscription() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
+  for (const name of [ACCESS, REFRESH]) {
+    if (secrets.get(name) != null) {
+      secrets.remove(name)
+    }
+  }
+  writeAuthFile({ version: 1 })
+  refreshedAt = 0
+}
