@@ -1,12 +1,4 @@
-type GroqLiveModel = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int }
-
-type GroqCatalogueSnapshot = { models: GroqLiveModel[], otherLines: int, fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
-
-type Listed = { models: GroqLiveModel[], otherLines: int, error: string, status: int }
-
-let models: GroqLiveModel[] = []
-
-function decodeGroqModel(raw: json.Value): GroqLiveModel | null {
+function decodeGroqModel(raw: json.Value): compatRoadCatalogue.Live | null {
   const id = wirecore.text(raw, "id")
   if (!groqPins.isGroqTextModelId(id) || catalogueBody.denied(raw, "active")) {
     return null
@@ -14,7 +6,7 @@ function decodeGroqModel(raw: json.Value): GroqLiveModel | null {
   return { id: id.trim(), created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), contextWindow: catalogueBody.positive(raw, "context_window"), outputMax: catalogueBody.positive(raw, "max_completion_tokens") }
 }
 
-function pinRank(id: string): int {
+function groqRank(id: string): int {
   const wanted = id.toLowerCase()
   for (let index = 0; index < groqPins.GROQ_DISPLAY_PINS.length; index += 1) {
     if (groqPins.GROQ_DISPLAY_PINS[index].id == wanted) {
@@ -24,128 +16,20 @@ function pinRank(id: string): int {
   return groqPins.GROQ_DISPLAY_PINS.length
 }
 
-function order(a: GroqLiveModel, b: GroqLiveModel): int {
-  const rank = pinRank(a.id) - pinRank(b.id)
-  if (rank != 0) {
-    return rank
-  }
-  return a.created != b.created ? b.created - a.created : compatRoadCatalogue.ordered(a.id, b.id)
-}
-
-function fetchGroqLiveModels(): Listed uses files, shell, network, secrets {
-  const got = compatRoadCatalogue.fetchRoadModelsBody("groq", "Groq", `${groqAccounts.groqApiBase()}/models`)
-  if (got.error != "") {
-    return { models: [], otherLines: 0, error: got.error, status: got.status }
-  }
-  const data = wirecore.at(got.parsed, "data")
-  if (data == null || data.kind != "list") {
-    return { models: [], otherLines: 0, error: "Groq models endpoint returned no data array", status: got.status }
-  }
-  let seen: string[] = []
-  let read: GroqLiveModel[] = []
-  let otherLines = 0
-  for (const raw of data.list) {
-    const model = decodeGroqModel(raw)
-    if (model == null) {
-      otherLines += 1
-      continue
-    }
-    if (seen.includes(model.id.toLowerCase())) {
-      continue
-    }
-    seen.push(model.id.toLowerCase())
-    read.push(model)
-  }
-  return { models: read.sorted((a, b) => order(a, b)), otherLines, error: catalogueBody.checkCatalogueRows("groq", true, data.list.length, read.length), status: got.status }
-}
-
-door function kept(): GroqLiveModel[] {
-  return models
-}
-
-door function keep(next: GroqLiveModel[]): bool {
-  const changed = models != next
-  models = next
-  return changed
-}
-
-function getCachedGroqCatalogue(): GroqCatalogueSnapshot | null {
-  const reading = compatRoadCatalogue.reading("groq")
-  if (reading == null || !accountSlots.credentialed("groq")) {
-    return null
-  }
-  return { models: kept(), otherLines: reading.tally, fetchedAtMs: reading.fetchedAtMs, lastAttemptAtMs: reading.lastAttemptAtMs, lastError: reading.lastError }
-}
-
-function refreshGroqCatalogue(force: bool, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
-  if (!accountSlots.credentialed("groq") || !compatRoadCatalogue.due("groq", force, now)) {
-    return "idle"
-  }
-  const before = compatRoadCatalogue.reading("groq")
-  const listed = fetchGroqLiveModels()
-  let changed = false
-  if (listed.error == "") {
-    changed = keep(listed.models) && before != null && before.fetchedAtMs > 0
-    compatRoadCatalogue.landed("groq", listed.otherLines, now)
-  } else if (compatRoadCatalogue.failed("groq", listed.error, listed.status, now)) {
-    keep([])
-  }
-  catalogueEpoch.bumpCatalogueEpoch()
-  return changed ? "changed" : "read"
-}
-
-function groqListedModel(snapshot: GroqCatalogueSnapshot | null, id: string): GroqLiveModel | null {
-  if (snapshot == null) {
-    return null
-  }
-  const wanted = groqPins.groqWireId(id).toLowerCase()
-  return snapshot.models.find(row => row.id.toLowerCase() == wanted)
-}
-
 function groqPinRows(): compatRoadCatalogue.Row[] {
   return groqPins.groqUnlistedPins().map(pin => ({ id: groqPins.groqQualifiedId(pin.id), displayName: pin.displayName, observedAt: groqPins.GROQ_OBSERVED_AT, contextWindow: pin.contextWindow, listedLive: false }))
 }
 
-function groqCatalogueRows(): compatRoadCatalogue.Rows {
-  const snapshot = getCachedGroqCatalogue()
-  if (snapshot == null) {
-    return { rows: [], source: compatRoadCatalogue.unread() }
-  }
-  const state = catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
-  if (state == "unread") {
-    return { rows: [], source: compatRoadCatalogue.unread() }
-  }
-  if (state == "pins") {
-    return { rows: groqPinRows(), source: compatRoadCatalogue.pins() }
-  }
-  let rows: compatRoadCatalogue.Row[] = []
-  for (const model of snapshot.models) {
-    const pin = groqPins.groqDisplayPin(model.id)
-    rows.push({ id: groqPins.groqQualifiedId(model.id), displayName: groqPins.groqDisplayName(model.id), observedAt: pin != null ? groqPins.GROQ_OBSERVED_AT : compatRoadCatalogue.day(snapshot.fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true })
-  }
-  return { rows, source: compatRoadCatalogue.live(rows.length, snapshot.otherLines, snapshot.fetchedAtMs) }
+function groqRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const pin = groqPins.groqDisplayPin(model.id)
+  return { id: groqPins.groqQualifiedId(model.id), displayName: groqPins.groqDisplayName(model.id), observedAt: pin != null ? groqPins.GROQ_OBSERVED_AT : compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
 }
 
-function groqCatalogueSourceWords(): string | null {
-  const snapshot = getCachedGroqCatalogue()
-  const source = groqCatalogueRows().source
-  const failed = snapshot?.lastError
-  if (source.kind == "pins") {
-    return `pinned list \u{2014} ${failed != null && failed != "" ? `the live list could not be read: ${failed}` : "the live list returned no text models"}`
-  }
-  if (failed != null && failed != "") {
-    return failed
-  }
-  if (source.kind != "live") {
-    return null
-  }
-  return `${source.count} text ${source.count == 1 ? "model" : "models"} live${source.tally > 0 ? ` \u{b7} ${source.tally} of other lines not listed` : ""}`
+function groqPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = groqPins.groqDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
 }
 
-function groqContextWindowFor(model: string): int | null {
-  return groqListedModel(getCachedGroqCatalogue(), model)?.contextWindow ?? groqPins.groqDisplayPin(model)?.contextWindow
-}
-
-function groqOutputMaxFor(model: string): int | null {
-  return groqListedModel(getCachedGroqCatalogue(), model)?.outputMax ?? groqPins.groqDisplayPin(model)?.outputMax
+function groqImages(id: string): bool {
+  return groqPins.groqDisplayPin(id)?.images ?? false
 }

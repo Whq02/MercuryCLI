@@ -1,0 +1,31 @@
+function apiBase(lane: string): string uses shell {
+  const line = route.lane(lane)
+  if (line == null) {
+    return ""
+  }
+  let base = (shell.env(line.baseFlag) ?? "").trim()
+  if (base == "") {
+    base = line.baseUrl
+  }
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return base
+}
+
+function chatCompletionsUrl(lane: string): string uses shell {
+  return `${apiBase(lane)}/chat/completions`
+}
+
+door function keyed(lane: string): bool uses secrets {
+  try {
+    for (const name of route.lane(lane)?.envKeys ?? []) {
+      if (secrets.env(name) != null) {
+        return true
+      }
+    }
+    return secrets.get(lane) != null
+  } catch {
+    return false
+  }
+}

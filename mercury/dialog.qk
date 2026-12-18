@@ -46,6 +46,7 @@ type Request = {
   prefix?: WirePrefix,
   thinking?: string,
   betas?: string,
+  extra?: string,
 }
 
 type Usage = {

@@ -9,7 +9,7 @@ type Call = { id: string, name: string, pieces: string[] }
 
 type Stream = { text: string[], thinking: string[], field: string, calls: Call[], slots: Map<int, int>, stop: string, usage: dialog.Usage, fault: dialog.Fault | null, done: bool, requireDone: bool, served: string }
 
-function encode(r: dialog.Request, variant: string, family: string): string | null {
+function encode(r: dialog.Request, variant: string, family: string, extra: string): string | null {
   let ladder = false
   for (const word of variant.split("+")) {
     if (variant != "" && !known(FLAGS, word) && !known(EFFORTS, word)) {
@@ -100,8 +100,12 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
     out.push(i + 1 == r.tools.length ? "}}]" : "}}")
   }
   const bedrock = family == "bedrock"
-  if (r.tools.length > 0 && has(variant, "autotool")) {
+  if (r.tools.length > 0 && (has(variant, "autotool") || extra != "")) {
     out.push(',"tool_choice":"auto"')
+  }
+  if (extra != "") {
+    out.push(`,${extra},"stream":true}`)
+    return out.join("")
   }
   const enabled = r.effort != "none"
   const deep = family == "deepseek"

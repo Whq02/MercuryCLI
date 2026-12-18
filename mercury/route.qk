@@ -59,7 +59,7 @@ function account(target: Target): string | null {
 }
 
 function stored(id: string, family: string, host: string): string | null {
-  for (const row of routetable.ACCOUNTS) {
+  for (const row of accounts()) {
     if ((id == "" || row[0] == id) && row[1] == family && (host == "" || row[2] == host)) {
       return row[0]
     }
@@ -68,7 +68,7 @@ function stored(id: string, family: string, host: string): string | null {
 }
 
 function variable(id: string): string | null {
-  for (const row of routetable.ACCOUNTS) {
+  for (const row of accounts()) {
     if (row[0] == id) {
       return row[3] == "" ? null : row[3]
     }
@@ -78,7 +78,7 @@ function variable(id: string): string | null {
 
 function logins(): string[][] {
   let rows: string[][] = []
-  for (const row of routetable.ACCOUNTS) {
+  for (const row of accounts()) {
     rows.push([row[0], row[2]])
   }
   for (const each of routetable.FAMILIES) {
@@ -98,7 +98,49 @@ function dispatch(family: string, name: string): Choice {
       return { known: true, target: each.choose(name) }
     }
   }
+  const line = lane(family)
+  if (line != null && line.envKeys != null) {
+    return { known: true, target: laneTarget(line, name) }
+  }
   return { known: false, target: null }
+}
+
+function lane(name: string): lane.Lane | null {
+  return laneList.LANES.find(each => each.lane == name)
+}
+
+function laneTarget(line: lane.Lane, model: string): Target | null {
+  const home = origin(line.baseUrl)
+  const id = model.trim()
+  if (home == null || id == "") {
+    return null
+  }
+  return { family: line.lane, wire: "completions", host: home.host, port: 443, path: `${home.path}/chat/completions`, model: id, auth: "bearer", variant: "" }
+}
+
+function families(): string[] {
+  let names = routetable.FAMILIES.map(each => each.name)
+  for (const each of laneList.LANES) {
+    if (each.envKeys != null && !names.includes(each.lane)) {
+      names.push(each.lane)
+    }
+  }
+  return names
+}
+
+function accounts(): string[][] {
+  let rows: string[][] = []
+  for (const row of routetable.ACCOUNTS) {
+    rows.push(row)
+  }
+  for (const each of laneList.LANES) {
+    const keys = each.envKeys
+    const home = origin(each.baseUrl)
+    if (keys != null && home != null) {
+      rows.push([each.lane, each.lane, home.host, keys.length > 0 ? keys[0] : ""])
+    }
+  }
+  return rows
 }
 
 function pick(model: string): Target | null {
@@ -161,7 +203,7 @@ function bases(): Map<string, string> uses shell {
 
 function baseRows(): string[][] {
   let rows: string[][] = []
-  for (const each of routetable.LANES) {
+  for (const each of laneList.LANES) {
     rows.push([each.baseFlag, each.baseUrl])
     for (const more of each.moreBases ?? []) {
       rows.push(more)

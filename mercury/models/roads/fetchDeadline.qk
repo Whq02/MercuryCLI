@@ -5,12 +5,26 @@ function deadlineBreachLine(provider: string, ms: int): string {
 }
 
 function fetchWithProviderDeadline(provider: string, ms: int, method: string, url: string, headers: Map<string, string>, body: string): Answered uses network {
-  const rest = url.startsWith("https://") ? url.slice(8) : ""
-  const slash = rest.indexOf("/")
-  if (slash <= 0) {
-    return { status: 0, body: "", error: `${url} is not an https address`, headers: new Map() }
+  const at = route.origin(url)
+  if (at == null || at.path == "") {
+    return { status: 0, body: "", error: `${url} is not an http or https address`, headers: new Map() }
   }
-  let c = secureio.request(rest.slice(0, slash), method, rest.slice(slash), headers, body, ms)
+  if (at.plain) {
+    let plain = loophttp.reach(at.host, at.port, method, at.path, headers, body, ms)
+    let read: string[] = []
+    while (!plain.done) {
+      const got = loophttp.next(plain)
+      if (got.length > 0) {
+        read.push(String.fromCharCode(...got))
+      }
+    }
+    const code = plain.http.code
+    const failed = plain.fault == "timeout" ? deadlineBreachLine(provider, ms) : plain.error
+    const answered = plain.http.headers
+    loophttp.close(plain)
+    return { status: code, body: read.join(""), error: code == 0 && failed == "" ? `${provider} did not answer` : failed, headers: answered }
+  }
+  let c = secureio.request(at.host, method, at.path, headers, body, ms)
   let parts: string[] = []
   while (!c.done) {
     const got = secureio.next(c)

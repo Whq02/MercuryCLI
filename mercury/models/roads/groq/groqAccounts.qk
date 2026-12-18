@@ -1,5 +1,0 @@
-const GROQ_API_BASE = "https://api.groq.com/openai/v1"
-
-function groqApiBase(): string {
-  return GROQ_API_BASE
-}

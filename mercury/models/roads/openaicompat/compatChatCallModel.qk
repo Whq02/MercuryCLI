@@ -1,0 +1,43 @@
+type Admitted = { refusal: string, kind: string, target: route.Target }
+
+function road(lane: string): laneRoad.LaneRoad | null {
+  return laneRoads.LANE_ROADS.find(each => each.lane == lane)
+}
+
+function admit(target: route.Target, now: int): Admitted uses files, shell, network, secrets {
+  const line = route.lane(target.family)
+  const lane = road(target.family)
+  if (line == null || lane == null) {
+    return { refusal: "", kind: "", target }
+  }
+  const label = line.label ?? target.family
+  const id = lane.wireId(target.model)
+  if (!lane.textModel(id)) {
+    return { refusal: `${label} requires a text model qualified as ${target.family}/<id>; /model lists the available text models.`, kind: "bad_request", target }
+  }
+  if (!compatRoadAccounts.keyed(target.family)) {
+    return { refusal: "", kind: "", target: { ...target, model: id } }
+  }
+  compatRoadCatalogue.readIfPending(target.family, now)
+  const snapshot = compatRoadCatalogue.held(target.family)
+  const listed = compatRoadCatalogue.listedModel(target.family, snapshot, id)
+  const lastError = snapshot?.lastError ?? ""
+  const refused = lastError.includes("refused the credential")
+  const empty = snapshot != null && catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError) == "empty"
+  const pinned = lane.pin(id)
+  const known = snapshot != null && snapshot.fetchedAtMs > 0 ? listed != null : pinned != null
+  if (refused || !known) {
+    return { refusal: empty ? catalogueBody.EMPTY_CATALOGUE : refused ? `${lastError} \u{2014} /logins ${target.family} replaces the key.` : `${label} model '${id}' is not on the available text list; /model refreshes it.`, kind: refused ? "auth" : "bad_request", target }
+  }
+  return { refusal: "", kind: "", target: { ...target, model: listed?.id ?? pinned?.id ?? id } }
+}
+
+function extra(target: route.Target, request: dialog.Request): string {
+  const lane = road(target.family)
+  if (lane == null) {
+    return ""
+  }
+  const extras = lane.extras({ wireModel: target.model, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.effort != "none", maxOutputTokensOverride: request.maxOutput > 0 ? request.maxOutput : null })
+  const written = json.stringify(extras)
+  return written.slice(1, written.length - 1)
+}

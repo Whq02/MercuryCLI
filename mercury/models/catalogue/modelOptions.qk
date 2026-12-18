@@ -526,9 +526,9 @@ function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails or
       const cohereRead = cohereCatalogue.getCachedCohereCatalogue()
       return { pins: cohere.rows.map(row => pinOf(row, coherePins.cohereDisplayPin(row.id) == null)), state: listStateOf(cohere.source, cohereRead?.lastError) }
     case "groq":
-      const groq = groqCatalogue.groqCatalogueRows()
-      const groqRead = groqCatalogue.getCachedGroqCatalogue()
-      return { pins: groq.rows.map(row => pinOf(row, groqPins.groqDisplayPin(row.id) == null)), state: listStateOf(groq.source, groqRead?.lastError) }
+      const groq = compatRoadCatalogue.rows("groq")
+      const groqRead = compatRoadCatalogue.getCached("groq")
+      return { pins: groq.rows.map(row => pinOf(row, compatRoadCatalogue.pinOf("groq", row.id) == null)), state: listStateOf(groq.source, groqRead?.lastError) }
     case "melious":
       const melious = meliousCatalogue.meliousCatalogueRows()
       const meliousRead = meliousCatalogue.getCachedMeliousCatalogue()

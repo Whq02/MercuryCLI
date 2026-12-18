@@ -91,3 +91,156 @@ function day(ms: int): string {
 function ordered(a: string, b: string): int {
   return a < b ? -1 : a > b ? 1 : 0
 }
+
+type Live = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int }
+
+type Pin = { id: string, contextWindow?: int, outputMax?: int }
+
+type Snapshot = { models: Live[], tally: int, fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
+
+type Listed = { models: Live[], tally: int, error: string, status: int }
+
+let lives: Map<string, Live[]> = new Map()
+
+function fetchLive(lane: string): Listed uses files, shell, network, secrets {
+  const line = route.lane(lane)
+  const road = compatChatCallModel.road(lane)
+  if (line == null || road == null) {
+    return { models: [], tally: 0, error: `${lane} has no live model list`, status: 0 }
+  }
+  const label = line.label ?? lane
+  const got = fetchRoadModelsBody(lane, label, `${compatRoadAccounts.apiBase(lane)}/models`)
+  if (got.error != "") {
+    return { models: [], tally: 0, error: got.error, status: got.status }
+  }
+  const data = wirecore.at(got.parsed, "data")
+  if (data == null || data.kind != "list") {
+    return { models: [], tally: 0, error: `${label} models endpoint returned no data array`, status: got.status }
+  }
+  let seen: string[] = []
+  let read: Live[] = []
+  let tally = 0
+  for (const raw of data.list) {
+    const model = road.decode(raw)
+    if (model == null) {
+      tally += 1
+      continue
+    }
+    if (seen.includes(model.id.toLowerCase())) {
+      continue
+    }
+    seen.push(model.id.toLowerCase())
+    read.push(model)
+  }
+  const sorted = read.sorted((a, b) => {
+    const ahead = road.rank(a.id) - road.rank(b.id)
+    return ahead != 0 ? ahead : a.created != b.created ? b.created - a.created : ordered(a.id, b.id)
+  })
+  return { models: sorted, tally: road.tally ? tally : 0, error: catalogueBody.checkCatalogueRows(lane, true, data.list.length, read.length), status: got.status }
+}
+
+door function kept(lane: string): Live[] {
+  return lives.get(lane) ?? []
+}
+
+door function keep(lane: string, next: Live[]): bool {
+  const changed = (lives.get(lane) ?? []) != next
+  lives.set(lane, next)
+  return changed
+}
+
+function held(lane: string): Snapshot | null {
+  const read = reading(lane)
+  if (read == null) {
+    return null
+  }
+  return { models: kept(lane), tally: read.tally, fetchedAtMs: read.fetchedAtMs, lastAttemptAtMs: read.lastAttemptAtMs, lastError: read.lastError }
+}
+
+function getCached(lane: string): Snapshot | null {
+  return accountSlots.credentialed(lane) ? held(lane) : null
+}
+
+function refresh(lane: string, force: bool, now: int): Refreshed uses files, shell, network, secrets {
+  if (!compatRoadAccounts.keyed(lane) || !due(lane, force, now)) {
+    return "idle"
+  }
+  const before = reading(lane)
+  const listed = fetchLive(lane)
+  let changed = false
+  if (listed.error == "") {
+    changed = keep(lane, listed.models) && before != null && before.fetchedAtMs > 0
+    landed(lane, listed.tally, now)
+  } else if (failed(lane, listed.error, listed.status, now)) {
+    keep(lane, [])
+  }
+  catalogueEpoch.bumpCatalogueEpoch()
+  return changed ? "changed" : "read"
+}
+
+function readIfPending(lane: string, now: int) uses files, shell, network, secrets {
+  if (reading(lane) == null) {
+    refresh(lane, false, now)
+  }
+}
+
+function listedModel(lane: string, snapshot: Snapshot | null, id: string): Live | null {
+  if (snapshot == null) {
+    return null
+  }
+  const road = compatChatCallModel.road(lane)
+  const wanted = (road == null ? id.trim() : road.wireId(id)).toLowerCase()
+  return snapshot.models.find(row => row.id.toLowerCase() == wanted)
+}
+
+function pinOf(lane: string, id: string): Pin | null {
+  const road = compatChatCallModel.road(lane)
+  return road == null ? null : road.pin(id)
+}
+
+function rows(lane: string): Rows {
+  const snapshot = getCached(lane)
+  if (snapshot == null) {
+    return { rows: [], source: unread() }
+  }
+  const state = catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
+  if (state == "unread") {
+    return { rows: [], source: unread() }
+  }
+  const road = compatChatCallModel.road(lane)
+  if (road == null) {
+    return { rows: [], source: unread() }
+  }
+  if (state == "pins") {
+    return { rows: road.pinRows(), source: pins() }
+  }
+  let out: Row[] = []
+  for (const model of snapshot.models) {
+    out.push(road.row(model, snapshot.fetchedAtMs))
+  }
+  return { rows: out, source: live(out.length, snapshot.tally, snapshot.fetchedAtMs) }
+}
+
+function sourceWords(lane: string): string | null {
+  const snapshot = getCached(lane)
+  const source = rows(lane).source
+  const failedWith = snapshot?.lastError
+  if (source.kind == "pins") {
+    return `pinned list \u{2014} ${failedWith != null && failedWith != "" ? `the live list could not be read: ${failedWith}` : "the live list returned no text models"}`
+  }
+  if (failedWith != null && failedWith != "") {
+    return failedWith
+  }
+  if (source.kind != "live") {
+    return null
+  }
+  return `${source.count} text ${source.count == 1 ? "model" : "models"} live${source.tally > 0 ? ` \u{b7} ${source.tally} of other lines not listed` : ""}`
+}
+
+function contextWindowFor(lane: string, model: string): int | null {
+  return listedModel(lane, held(lane), model)?.contextWindow ?? pinOf(lane, model)?.contextWindow
+}
+
+function outputMaxFor(lane: string, model: string): int | null {
+  return listedModel(lane, held(lane), model)?.outputMax ?? pinOf(lane, model)?.outputMax
+}
