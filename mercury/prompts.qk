@@ -4219,3 +4219,6 @@ function testMapMatchesNone(what: string): string { return `${what} matches no f
 function testMapNoneCollected(what: string, n: int): string { return `${what} matches ${n} file(s), none a test that a declared run collects` }
 function testMapNotCollected(what: string): string { return `${what} is not a test that a declared run collects` }
 function testMapMoreSelectedNothing(n: int): string { return `${n} more of its test patterns selected nothing` }
+function impactImportsScanCut(limit: int, more: int): string { return `imports were read in the first ${limit} files that the tests reach; ${more} more were not read` }
+function impactImportsUnparsed(count: int, list: string): string { return `imports could not be parsed in ${count} file(s): ${list}` }
+function impactImportChainsCut(limit: int): string { return `import chains were checked through ${limit} files; chains beyond them were dropped` }
