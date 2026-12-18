@@ -1,0 +1,15 @@
+function renderToolResultMessage(output: json.Value, width: int): string[] {
+  if (wirecore.text(output, "status") == "forked") {
+    return MessageResponse.MessageResponse("Done", width, 1)
+  }
+  let parts = ["Skill loaded"]
+  const tools = wirecore.list(output, "allowedTools").length
+  if (tools > 0) {
+    parts.push(`${tools} allowed ${tools == 1 ? "tool" : "tools"}`)
+  }
+  const model = wirecore.text(output, "model")
+  if (model != "" && model != "default") {
+    parts.push(`model: ${model}`)
+  }
+  return MessageResponse.MessageResponse(parts.join(ThemedText.dimColor(" \u{b7} ")), width, 1)
+}

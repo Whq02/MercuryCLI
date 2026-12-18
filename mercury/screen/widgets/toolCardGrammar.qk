@@ -1,0 +1,33 @@
+type CardTone = { glyph: string, tone: int }
+
+function spineOf(state: string): cockpitTypes.SnapshotState | null {
+  switch (state) {
+    case "succeeded", "ok", "ready", "completed":
+      return "ready"
+    case "failed", "error", "absent", "timed-out":
+      return "failed"
+    case "queued", "starting", "running", "waiting", "stopping":
+      return "starting"
+    case "stopped":
+      return "off"
+    case "cancelled", "busy":
+      return "gated"
+    case "expired":
+      return "stale"
+    case "unavailable":
+      return "unavailable"
+  }
+  return null
+}
+
+function cardToneOf(t: mercuryTokens.Tokens, state: string): CardTone {
+  if (state == "indeterminate") {
+    return { glyph: "?", tone: t.textSecondary }
+  }
+  const spine = spineOf(state)
+  if (spine == null) {
+    return { glyph: "\u{b7}", tone: t.textMuted }
+  }
+  const s = widgetsTheme.stateStyleOf(t, spine)
+  return { glyph: spine == "ready" ? glyphs.GLYPH.check : s.glyph, tone: s.color }
+}

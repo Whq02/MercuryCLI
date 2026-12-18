@@ -14,8 +14,10 @@ function field(input: json.Value, key: string): string {
 
 function userFacingName(name: string, input: json.Value): string {
   switch (name) {
-    case "TaskStop":
+    case "TaskStop", "KillShell":
       return "Stop Task"
+    case "ToolSearch":
+      return ""
     case "Read":
       return "Read"
     case "Write":
@@ -69,6 +71,14 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
       return toolViewsGrep.renderToolUseMessage(input)
     case "Glob":
       return toolViewsGlob.renderToolUseMessage(input, verbose)
+    case "Monitor":
+      return toolViewsMonitor.renderToolUseMessage(input, verbose)
+    case "Skill":
+      return wrap.plain(field(input, "skill"))
+    case "Service":
+      return toolViewsService.renderToolUseMessage(input)
+    case "Debug":
+      return toolViewsDebug.renderToolUseMessage(input, verbose)
   }
   if (input == null || input.kind != "map") {
     return ""
@@ -116,7 +126,7 @@ function updatedHead(verb: string, output: json.Value): SettledHead | null {
 
 function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "Crewmate":
+    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch":
       return true
   }
   return false
@@ -138,6 +148,12 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       return toolViewsWrite.renderToolResultMessage(tok, theme, output, verbose || isTranscriptMode, width)
     case "TaskStop":
       return toolViewsTaskStop.renderToolResultMessage(output, verbose, width)
+    case "Skill":
+      return toolViewsSkill.renderToolResultMessage(output, width)
+    case "Service":
+      return toolViewsService.renderToolResultMessage(tok, output, verbose, width)
+    case "Debug":
+      return toolViewsDebug.renderToolResultMessage(tok, output, verbose, width)
   }
   return []
 }
@@ -194,6 +210,10 @@ function toolVerbFor(name: string, input: json.Value): string {
     }
     case "Crewmate":
       return "Waiting"
+    case "Monitor": {
+      const description = field(input, "description")
+      return description == "" ? "Monitoring" : `Monitoring: ${description}`
+    }
   }
   return ""
 }

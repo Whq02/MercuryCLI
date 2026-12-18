@@ -1,6 +1,6 @@
 const ROW_SECOND_CLOCK_GAP_MS = 60000
 
-type TaskNotice = { plate: string, outcome: string, status: string, lines: string[] }
+type TaskNotice = { plate: string, outcome: string, status: string, lines: string[], count: int, last: string }
 
 function noticeLines(text: string): string[] {
   let lines: string[] = []
@@ -38,7 +38,8 @@ function crewmateSummary(description: string, status: string, said: string): str
 }
 
 function taskNoticeBlock(description: string, status: string, result: string): TaskNotice {
-  return { plate: `[Crewmate] ${description}`, outcome: status == "killed" ? "stopped" : status, status, lines: noticeLines(result) }
+  const lines = noticeLines(result)
+  return { plate: `[Crewmate] ${description}`, outcome: status == "killed" ? "stopped" : status, status, lines, count: lines.length, last: "" }
 }
 
 function tagged(text: string, name: string): string {
@@ -72,10 +73,12 @@ function backgroundNoticeBlocks(text: string): TaskNotice[] {
       }
     }
     const said = named < 0 ? "" : summary.slice(named + 1).trim()
+    const result = tagged(piece, "result") != "" ? tagged(piece, "result") : tagged(piece, "message")
+    const lines = noticeLines(result != "" ? result : details.join("\n"))
     found.push({
       plate: named < 0 ? summary.split("\n")[0] : `[Background] ${summary.slice(head.length, named)}`,
       outcome: named < 0 ? "" : status == "completed" ? "done" : status == "killed" ? "stopped" : status != "" ? status : said,
-      status, lines: noticeLines(details.join("\n"))
+      status, lines, count: named >= 0 && result == "" ? -1 : lines.length, last: ""
     })
   }
   return found
@@ -98,4 +101,38 @@ function wakeDelayOfSpelling(spelling: string | null): int | null {
     return null
   }
   return int(regex.group(match, spelling, 1) ?? "")
+}
+
+const MONITOR_OPEN = regex.compile("^<monitor task=(\"(?:[^\"\\\\]|\\\\.)*\") name=(\"(?:[^\"\\\\]|\\\\.)*\")(?: lines=(\\d+) last=(\"(?:[^\"\\\\]|\\\\.)*\"))?>", "")
+
+function unquote(text: string): string {
+  const value = wirecore.parse(text)
+  return value != null && value.kind == "string" ? value.string : text
+}
+
+function monitorNoticeBlocks(text: string): TaskNotice[] {
+  let found: TaskNotice[] = []
+  let rest = text
+  let at = rest.indexOf("<monitor ")
+  while (at >= 0) {
+    rest = rest.slice(at)
+    const open = regex.find(MONITOR_OPEN, rest, 0)
+    const close = open == null ? -1 : rest.indexOf("</monitor>", open.end)
+    if (open == null || close < 0) {
+      return found
+    }
+    const name = unquote(regex.group(open, rest, 2) ?? "")
+    const lines = noticeLines(rest.slice(open.end, close))
+    const given = regex.group(open, rest, 3) ?? ""
+    const block: TaskNotice = { plate: name == "" ? "[Monitor]" : `[Monitor] ${name}`, outcome: "", status: "", lines, count: given == "" ? lines.length : int(given), last: given == "" ? "" : unquote(regex.group(open, rest, 4) ?? "").split("\r").join(" ").split("\n").join(" ") }
+    if (found.length > 0 && found[found.length - 1].plate == block.plate) {
+      const previous = found[found.length - 1]
+      found[found.length - 1] = { ...previous, lines: previous.lines.concat(block.lines), count: previous.count + block.count, last: block.last != "" ? block.last : previous.last }
+    } else {
+      found.push(block)
+    }
+    rest = rest.slice(close + "</monitor>".length)
+    at = rest.indexOf("<monitor ")
+  }
+  return found
 }

@@ -1,0 +1,72 @@
+function renderToolUseMessage(input: json.Value, verbose: bool): string {
+  const op = wirecore.text(input, "op")
+  if (op == "") {
+    return ""
+  }
+  let parts = [op]
+  const program = wirecore.text(input, "program")
+  if (op == "launch" && program != "") {
+    parts.push(program)
+    const args = strings(wirecore.list(input, "args"))
+    if (verbose && args.length > 0) {
+      parts.push(args.join(" "))
+    }
+  }
+  if (op == "attach") {
+    const pid = wirecore.at(input, "pid")
+    parts.push(program != "" ? program : pid != null && pid.kind == "int" ? `pid ${pid.int}` : "")
+  }
+  const file = wirecore.text(input, "file")
+  if (op == "breakpoints" && file != "") {
+    let lines: string[] = []
+    const given = wirecore.at(input, "lines")
+    for (const line of given != null && given.kind == "list" ? given.list : wirecore.list(input, "breakpoints").map(b => wirecore.at(b, "line"))) {
+      if (line != null && line.kind == "int") {
+        lines.push(`${line.int}`)
+      }
+    }
+    parts.push(`${file}:${lines.join(",")}`)
+  }
+  if (op == "functionBreakpoints" && wirecore.at(input, "functions") != null) {
+    parts.push(strings(wirecore.list(input, "functions")).join(","))
+  }
+  if (op == "dataBreakpoints" && wirecore.at(input, "dataBreakpoints") != null) {
+    const named = wirecore.list(input, "dataBreakpoints").map(b => wirecore.text(b, "name") + (wirecore.text(b, "accessType") != "" ? `:${wirecore.text(b, "accessType")}` : ""))
+    parts.push(named.length > 0 ? named.join(",") : "(clear)")
+  }
+  if (op == "instructionBreakpoints" && wirecore.at(input, "instructionBreakpoints") != null) {
+    const named = wirecore.list(input, "instructionBreakpoints").map(b => wirecore.text(b, "instructionReference") + (wirecore.number(b, "offset") > 0 ? `+${wirecore.number(b, "offset")}` : ""))
+    parts.push(named.length > 0 ? named.join(",") : "(clear)")
+  }
+  const reference = wirecore.text(input, "memoryReference")
+  if ((op == "disassemble" || op == "readMemory" || op == "writeMemory") && reference != "") {
+    parts.push(reference)
+  }
+  const expression = wirecore.text(input, "expression")
+  if (op == "evaluate" && expression != "") {
+    parts.push(expression)
+  }
+  const session = wirecore.text(input, "session")
+  if (session != "" && session != "main") {
+    parts.push(`[${session}]`)
+  }
+  return wrap.plain(parts.join(" "))
+}
+
+function strings(values: json.Value[]): string[] {
+  let out: string[] = []
+  for (const value of values) {
+    if (value != null && value.kind == "string") {
+      out.push(value.string)
+    }
+  }
+  return out
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, verbose: bool, width: int): string[] {
+  const outcome = wirecore.text(output, "outcome")
+  const tone = toolCardGrammar.cardToneOf(tok, outcome)
+  const debuggee = wirecore.text(output, "debuggee")
+  const head = color.paint(`${tone.glyph} `, tone.tone) + color.paint(wirecore.text(output, "op"), mercuryPalette.FAINT) + color.paint(` ${outcome}`, tone.tone) + (debuggee != "" ? color.paint(` \u{b7} debuggee ${debuggee}`, mercuryPalette.IVORY) : "")
+  return [head].concat(toolViewsService.resultLines(wirecore.text(output, "result"), verbose, "", width, tok.textMuted))
+}
