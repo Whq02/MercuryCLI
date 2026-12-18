@@ -827,6 +827,26 @@ function noteControl(mut b: Board, control: string, note: contracts.ControlNote)
   b.controlNotes.set(control, note)
 }
 
+function newSession(mut b: Board, now: int) uses files, shell, network, clock, random, screen, secrets {
+  if (!focusedConnector.hasFocusedSession()) {
+    b.landing = { kind: "new", record: "", dir: "" }
+    return
+  }
+  if (focusedConnector.landingInFlight()) {
+    return
+  }
+  noteControl(b, "board:new-session", { state: "pending", reason: "starting a session\u{2026}" })
+  paint(b, now)
+  const split = splitFrameStands()
+  const launched = launchControls.newSession(filesCwd.getCwd(""), split)
+  noteControl(b, "board:new-session", launched.note)
+  if (launched.record != "") {
+    openRecord(b, launched.record, "")
+  } else if (split && launched.note.state == "applied") {
+    rebuild(b, now)
+  }
+}
+
 function openRecord(mut b: Board, record: string, dir: string) {
   b.landing = { kind: "open", record, dir }
 }
@@ -979,7 +999,7 @@ function chatKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
     if (focusedConnector.hasFocusedSession()) {
       b.landing = { kind: "chat", record: "", dir: "" }
     } else if (!focusedConnector.landingInFlight()) {
-      b.landing = { kind: "new", record: "", dir: "" }
+      newSession(b, now)
     }
   } else if (plainText(key, "s")) {
     splitView.toggleSplitView(screen.columns(), screen.rows())
@@ -1386,7 +1406,7 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
       return true
     }
     if (b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID && newSessionLineNow(b, rows)) {
-      b.landing = { kind: "new", record: "", dir: "" }
+      newSession(b, now)
       return true
     }
     if (sel != null) {
@@ -1430,7 +1450,7 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
     return true
   }
   if (plainText(key, "n")) {
-    b.landing = { kind: "new", record: "", dir: "" }
+    newSession(b, now)
     return true
   }
   if (plainText(key, " ")) {
@@ -1771,12 +1791,12 @@ function clicked(mut b: Board, action: string, rows: contracts.ConcourseRowV1[],
     return
   }
   match (action) {
-    "new" | "new-tab" => b.landing = { kind: "new", record: "", dir: "" },
+    "new" | "new-tab" => newSession(b, now),
     "focus-list" => b.region = "list",
     "ground" => openGroundPicker(b, now),
     "mirror-enter" => enterSession(b, rows, b.boardSel ?? "", true, now),
     "mirror-newest" => b.mirrorScroll = 0,
-    "split:chat:new-session" => b.landing = { kind: "new", record: "", dir: "" },
+    "split:chat:new-session" => newSession(b, now),
     "retry" => rebuild(b, now),
     _ => {}
   }
