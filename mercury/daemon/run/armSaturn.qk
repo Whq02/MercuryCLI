@@ -112,7 +112,9 @@ function records(): concourseRecord.ConcourseWorkerRecordV1[] uses files, shell 
   const held = concourseStore.readSessionWorkers() catch {
     return []
   }
-  return held.values().filter(r => r.endedAt == null)
+  const served = daemonRunState.planeServedByOther()
+  const superseded = served != null && ownerWatch.isProcessAlive(served.pid)
+  return held.values().filter(r => r.endedAt == null && (superseded ? roster.has(r.runnerId).alive : !handover.holds(r.runnerId)))
 }
 
 function ports(): saturnTicker.SaturnTickerPortsV1 {
