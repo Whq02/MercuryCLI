@@ -1,0 +1,154 @@
+type StoreRecoveryKind = "quarantine" | "read-degrade" | "refused"
+
+type StoreRecoveryEvent = { ts: string, store: string, path: string, reason: string, quarantinePath: string | null, resumedFrom: "last-good" | "empty", kind?: StoreRecoveryKind }
+
+type LedgerRow = { ts: string, store: string, path?: string, reason?: string, quarantinePath?: string, resumedFrom?: "last-good" | "empty", kind?: StoreRecoveryKind }
+
+const MAX_QUARANTINE_COPIES = 3
+
+const MAX_LEDGER_ROWS = 500
+
+const ASIDE_NAMES_TRIED = 64
+
+let refusedNamed: string[] = []
+
+door function firstRefusal(key: string): bool {
+  if (refusedNamed.includes(key)) {
+    return false
+  }
+  refusedNamed.push(key)
+  return true
+}
+
+function storeRecoveryLedgerPath(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? "", "recovery/store-recovery.jsonl")
+}
+
+function isoNow(): string uses clock {
+  return dates.format(clock.now()) ?? ""
+}
+
+function quarantineName(base: string): string uses clock {
+  return `${base}.damaged-${isoNow().replaceAll(":", "-").replaceAll(".", "-")}.recovered`
+}
+
+function cut(reason: string): string {
+  return reason.slice(0, 300)
+}
+
+function appendLedger(event: StoreRecoveryEvent): bool uses files, shell, clock, random, screen {
+  const ledger = storeRecoveryLedgerPath()
+  try {
+    folders.make(paths.dirname(filesPath.style(), ledger))
+    files.append(ledger, `${json.stringify(event)}\n`)
+    return true
+  } catch (e) {
+    debugLog.logForDebugging(`[${event.store}] recovery ledger append failed: ${e}`, "debug")
+    return false
+  }
+}
+
+function quarantineDamagedStore(store: string, path: string, rawBytes: string | null, reason: string, resumedFrom: "last-good" | "empty"): StoreRecoveryEvent uses files, shell, clock, random, screen {
+  const style = filesPath.style()
+  const dir = paths.dirname(style, path)
+  const base = paths.basename(style, path)
+  let quarantinePath: string | null = null
+  if (rawBytes != null) {
+    try {
+      const target = paths.join(style, dir, quarantineName(base))
+      files.write(target, rawBytes)
+      quarantinePath = target
+      let siblings: string[] = []
+      for (const entry of files.list(dir)) {
+        if (entry.name.startsWith(`${base}.damaged-`) && entry.name.endsWith(".recovered")) {
+          siblings.push(entry.name)
+        }
+      }
+      siblings.sort()
+      for (const old of siblings.slice(0, Math.max(0, siblings.length - MAX_QUARANTINE_COPIES))) {
+        files.remove(paths.join(style, dir, old)) catch {
+        }
+      }
+    } catch (e) {
+      debugLog.logForDebugging(`[${store}] quarantine write failed (recorded): ${e}`, "debug")
+    }
+  }
+  const event: StoreRecoveryEvent = { ts: isoNow(), store, path, reason: cut(reason), quarantinePath, resumedFrom }
+  appendLedger(event)
+  return event
+}
+
+function recordStoreReadDegradation(store: string, path: string, reason: string) uses files, shell, clock, random, screen {
+  appendLedger({ ts: isoNow(), store, path, reason: cut(reason), quarantinePath: null, resumedFrom: "empty", kind: "read-degrade" })
+}
+
+function copiedAside(path: string, asideAt: (stamp: int) => string): string uses files, clock fails files.Exists {
+  const bytes = files.read(path)
+  const first = clock.now()
+  let stamp = first
+  while (true) {
+    const aside = asideAt(stamp)
+    try {
+      files.writeNew(aside, bytes, 0o600)
+      return aside
+    } catch (e: files.Exists) {
+      if (stamp - first >= ASIDE_NAMES_TRIED) {
+        fail e
+      }
+    }
+    stamp += 1
+  }
+  return ""
+}
+
+function renamedAside(path: string, asideAt: (stamp: int) => string): string uses files, clock {
+  let stamp = clock.now()
+  while (fsOperations.exists(asideAt(stamp))) {
+    stamp += 1
+  }
+  const aside = asideAt(stamp)
+  files.rename(path, aside)
+  return aside
+}
+
+function keepDamagedFileAsideSync(store: string, path: string, reason: string, by: "copy" | "rename", asideAt: (stamp: int) => string): string uses files, shell, clock, random, screen fails files.Exists {
+  const aside = by == "copy" ? copiedAside(path, asideAt) : renamedAside(path, asideAt)
+  appendLedger({ ts: isoNow(), store, path, reason: cut(reason), quarantinePath: aside, resumedFrom: "empty", kind: "quarantine" })
+  return aside
+}
+
+function recordRefusedDurableFile(store: string, path: string, reason: string): StoreRecoveryEvent | null uses files, shell, clock, random, screen {
+  if (!firstRefusal(`${store}\0${path}`)) {
+    return null
+  }
+  const event: StoreRecoveryEvent = { ts: isoNow(), store, path, reason: cut(reason), quarantinePath: null, resumedFrom: "empty", kind: "refused" }
+  return appendLedger(event) ? event : null
+}
+
+function readStoreRecoveryEvents(): StoreRecoveryEvent[] uses files, shell, clock, random, screen fails files.Denied {
+  const ledger = storeRecoveryLedgerPath()
+  const text = files.read(ledger) catch (e: files.NotFound) {
+    return []
+  }
+  let out: StoreRecoveryEvent[] = []
+  let dropped = 0
+  for (const line of text.split("\n")) {
+    if (line.trim() == "") {
+      continue
+    }
+    const row = json.parse<LedgerRow>(line) catch {
+      dropped += 1
+      continue
+    }
+    out.push({ ts: row.ts, store: row.store, path: row.path ?? "", reason: row.reason ?? "", quarantinePath: row.quarantinePath ?? null, resumedFrom: row.resumedFrom ?? "empty", kind: row.kind })
+  }
+  if (dropped > 0) {
+    const reason = `${dropped} ledger row(s) not decodable as recovery events: skipped`
+    debugLog.logForDebugging(`[store-recovery] ${reason}`, "debug")
+    const named = recordRefusedDurableFile("store-recovery", ledger, reason)
+    if (named != null) {
+      out.push(named)
+    }
+  }
+  return out.slice(Math.max(0, out.length - MAX_LEDGER_ROWS), out.length)
+}
