@@ -478,27 +478,6 @@ type Flag =
   | "MERCURY_THINKING_BINDING"
   | "MERCURY_THINKING_BUDGET"
   | "MERCURY_THINKING_DISPLAY"
-  | "MERCURY_DISABLE_1M_CONTEXT"
-  | "MERCURY_SM_COMPACT"
-  | "MERCURY_ENTER_MENU"
-  | "MERCURY_EFFORT_LEVEL"
-  | "MERCURY_MODEL"
-  | "MERCURY_CUSTOM_MODEL_OPTION"
-  | "MERCURY_CUSTOM_MODEL_OPTION_NAME"
-  | "MERCURY_CUSTOM_MODEL_OPTION_DESCRIPTION"
-  | "MERCURY_THEME_PIN"
-  | "MERCURY_LOCAL_PROBE_TARGETS"
-  | "MERCURY_LOCAL_BASE_URL"
-  | "MERCURY_CHANGE_RECEIPTS"
-  | "MERCURY_LINE_ANCHORS"
-  | "MERCURY_EDIT_HUNKS"
-  | "MERCURY_CHANGESET"
-
-const FLAG_REGISTRY: FlagSpec[] = [
-  { env: "MERCURY_CHANGESET", kind: "default-on", summary: "the atomic multi-file text change-set capability \u{2014} the deferred ChangeSet tool (preview \u{b7} apply \u{b7} status \u{b7} discard) over ONE provider-neutral change-set core under the change-transaction owner: anchored-hunk members per EXISTING text file (the live Edit hunk vocabulary; creation/deletion/move/binary/notebook/exec refused by name), nine-step all-target preflight (the valid subset of an invalid set is NEVER written), immutable content-addressed plans with expiry, ONE aggregate operator decision (any denied path \u{21d2} zero writes), file-history backups + durable staging + the text-change-set operation-journal record + bounded local recovery bundle before the first commit, deterministic ordered path locks, digest-guarded compensation verified by reread (later bytes NEVER overwritten), idempotent startup recovery, awaited bounded editor/LSP sync (timeout \u{21d2} indeterminate), committed-plan replay without a second write, and exactly ONE file.changeSet effect + ChangeReceipt + canonical transaction + aggregate inline change-view card per executed set; composes with MERCURY_CHANGE_RECEIPTS + MERCURY_EDIT_HUNKS (either =0 also removes the tool)", off: "=0 ChangeSet tool absent (byte-identical catalog); the shared commit core keeps serving Structure/LSP" },
-  { env: "MERCURY_CHANGE_RECEIPTS", kind: "default-on", summary: "the change-transaction layer: content-derived staleness anchors on file reads (\"(anchor: fa:\u{2026})\"), the optional expected_anchor Edit field with typed fail-fast stale results (current anchor + smallest reread), and the owner-scoped ChangeReceipt ring fed exactly-once from the effectObserver seam", off: "=0 no anchor lines, no expected_anchor field/enforcement, no receipt ring (byte-identical reads/edits)" },
-  { env: "MERCURY_EDIT_HUNKS", kind: "default-on", summary: "the compact anchored multi-hunk Edit mode (rides the change-transaction layer): an additive `hunks` field \u{2014} one or more DISJOINT 1-based line-addressed replacements/insertions applied atomically against the snapshot `expected_anchor` was minted from (anchor REQUIRED; old_string/new_string mutually exclusive with it; a range-anchor read bounds the editable window); stale/overlapping/out-of-bounds/unparseable hunks write NOTHING and name the failing hunk; one call \u{21d2} one write, one effect, one ChangeReceipt regardless of hunk count; consent previews render each hunk as its exact old/new diff", off: "=0 the exact pre-S2 Edit schema (expected_anchor form) \u{2014} no hunks field, no hunk paths consulted" },
-  { env: "MERCURY_LINE_ANCHORS", kind: "default-on", summary: "per-line content-hash anchors (the hashline layer, rides the change-transaction layer): the opt-in line_anchors Read parameter stamps every line prefix with its content anchor (\"N#hhhh\" \u{2014} the visible prefix is the copyable address; identical lines share a hash, never an address: position is the authority and the hash is a 16-bit content tripwire whose width widens on evidence); the anchored rows are row-for-row the plain presentation with hashes spliced in, the fa:/ra: anchor tail and readFileState registration unchanged; the Edit hunks `lines` grammar additionally accepts anchor-qualified spellings (\"12#ab3f\", \"12#ab3f-18#9c2e\") whose endpoint hashes are verified against the current content before anything is written \u{2014} a diverged or out-of-bounds ref REFUSES TYPED and the refusal answers the current neighborhood anchors plus bounded moved_to candidates (the engine never relocates on its own); a batch whose EVERY hunk is anchor-qualified may drop expected_anchor (the line anchors are the staleness contract; external drift still refuses wholesale at the readFileState gate)", off: "=0 no line_anchors Read parameter and hash spellings refuse as unparseable exactly like the plain grammar (byte-identical read/edit surfaces)" },
   | "MERCURY_TIME_BASED_MC"
   | "MERCURY_TMPDIR"
   | "MERCURY_TOGETHER_API_BASE"
