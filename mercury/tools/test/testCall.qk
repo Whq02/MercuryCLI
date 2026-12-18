@@ -6,7 +6,7 @@ type Cases = (passed: string[], failed: string[]) => void uses files, shell, clo
 
 type TestOperation = { result: string, outcome: dialog.ToolEffectOutcome, record: pythonTests.TestRunRecord | null, check: json.Value }
 
-type Input = { op: string, framework?: string, path?: string, node?: string, changed?: bool, profile?: string, session?: string, file?: string, lines?: int[], runId?: string, baseline?: string, name?: string }
+type Input = { op: string, framework?: string, path?: string, node?: string, changed?: bool, profile?: string, session?: string, file?: string, lines?: int[], runId?: string, baseline?: string, name?: string, example?: reproducers.BehaviourExample }
 
 const PATH_SHAPED = regex.compile("\\A(?:[A-Za-z]:)?[\\\\/]|\\A\\.\\.?[\\\\/]|\\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|cs)\\z", "")
 const PYTHON_TEST_FILE = regex.compile("(\\A|/)(test_[^/]*|[^/]*_test)\\.py\\z", "")
@@ -597,6 +597,386 @@ function debugOp(input: Input, anchor: Anchor, here: string, seat: string, frame
   }
 }
 
+const NO_EXAMPLE = "reproduce requires example (module, call, expected)"
+
+const FRAMEWORK_TEST_FILE = regex.compile("\\.(?:test|spec)\\.[cm]?[jt]sx?\\z", "")
+const PACKAGE_LINE = regex.compile("^\\s*\\[package\\]", "m")
+
+type Road = { kind: "writer", writer: reproducers.ReproducerWriter } | { kind: "native", runner: nativeReproducers.NativeRunner, root: string } | { kind: "refused", words: string }
+
+type Draft = { file: string, lane: string, writer: reproducers.ReproducerWriter | null, runner: nativeReproducers.NativeRunner | null, root: string, roadRoot: string, test: string, manifest: string, refused: string }
+
+function sourceNoun(kind: reproducers.SourceKind): string {
+  switch (kind) {
+    case "python":
+      return "a Python reproducer"
+    case "script":
+      return "a JavaScript or TypeScript reproducer"
+    case "go":
+      return "a Go reproducer"
+    default:
+      return "a Rust reproducer"
+  }
+}
+
+function sourceWanted(kind: reproducers.SourceKind): string {
+  switch (kind) {
+    case "python":
+      return "framework:\"unittest\""
+    case "script":
+      return "framework:\"node-test\", \"vitest\" or \"jest\""
+    case "go":
+      return "framework:\"go\""
+    default:
+      return "framework:\"cargo\""
+  }
+}
+
+function manifestOf(kind: reproducers.SourceKind): string {
+  return kind == "go" ? "go.mod" : kind == "rust" ? "Cargo.toml" : "package.json"
+}
+
+function manifestRuns(kind: reproducers.SourceKind): string {
+  return kind == "go" ? "go test from a module" : kind == "rust" ? "cargo test from a package" : "node --test from a package"
+}
+
+function writerHolds(writer: reproducers.ReproducerWriter): string {
+  switch (writer) {
+    case "unittest":
+      return "a Python unittest module"
+    case "node-test":
+      return "an ES module for node --test"
+    case "vitest":
+      return "a vitest test"
+    default:
+      return "a jest test"
+  }
+}
+
+function writerLane(writer: reproducers.ReproducerWriter): string {
+  switch (writer) {
+    case "unittest":
+      return "unittest.TestCase; the unittest and pytest lanes run it"
+    case "node-test":
+      return "node --test"
+    case "vitest":
+      return "vitest"
+    default:
+      return "jest"
+  }
+}
+
+function shownPath(file: string, here: string): string uses files {
+  const local = paths.relative(style(), paths.normalize(style(), here), file)
+  return local == null || local == "" || local.startsWith("..") || paths.isAbsolute(style(), local) ? file : local.split("\\").join("/")
+}
+
+function exists(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function reproducerRoad(kind: reproducers.SourceKind, anchor: Anchor, framework: string | null, here: string): Road uses files, shell {
+  const lane = projectRunners.resolveTestLane(anchor.from, framework ?? "")
+  const under = (runner: string) => `tests of ${projectNoun(anchor)} run under ${runner}: ${sourceNoun(kind)} needs ${sourceWanted(kind)} here and on its runs`
+  switch (lane.lane) {
+    case "manifest-error":
+      return { kind: "refused", words: lane.error }
+    case "ambiguous":
+      return { kind: "refused", words: ambiguousWords(lane.options, anchor) }
+    case "sub-packages":
+      return { kind: "refused", words: subPackageWords(lane.packages, lane.runner ?? null, anchor) }
+    default:
+  }
+  if (kind == "python") {
+    switch (lane.lane) {
+      case "python":
+        return { kind: "writer", writer: "unittest" }
+      case "runner":
+        return { kind: "refused", words: under(lane.profile.runner) }
+      case "runner-missing":
+        return { kind: "refused", words: runnerMissingWords(lane.runner, lane.below ?? null, anchor) }
+      default:
+        return { kind: "refused", words: "" }
+    }
+  }
+  if (lane.lane == "runner") {
+    const runner = lane.profile.runner
+    if (kind == "script" && (runner == "node-test" || runner == "vitest" || runner == "jest")) {
+      return { kind: "writer", writer: runner == "node-test" ? "node-test" : runner == "vitest" ? "vitest" : "jest" }
+    }
+    if (kind == "go" && runner == "go") {
+      return { kind: "native", runner: "go", root: lane.profile.root }
+    }
+    if (kind == "rust" && runner == "cargo") {
+      return { kind: "native", runner: "cargo", root: lane.profile.root }
+    }
+  }
+  if (lane.lane == "runner-missing" && !(kind == "script" && lane.runner == "node-test")) {
+    return { kind: "refused", words: runnerMissingWords(lane.runner, lane.below ?? null, anchor) }
+  }
+  if (lane.lane == "python" && kind == "script" && (framework != null || projectRunners.hasPythonSignal(anchor.from, []))) {
+    return { kind: "refused", words: under("Python") }
+  }
+  const manifest = manifestOf(kind)
+  const root = projectRunners.findRunnerRoot(anchor.from)
+  if (root == null || !exists(paths.join(style(), root, manifest))) {
+    return { kind: "refused", words: `no ${manifest} at or above ${shownPath(anchor.from, here)}: the Test tool runs ${manifestRuns(kind)}` }
+  }
+  if (lane.lane == "runner") {
+    return { kind: "refused", words: under(lane.profile.runner) }
+  }
+  return kind == "script" ? { kind: "writer", writer: "node-test" } : { kind: "refused", words: under("Python") }
+}
+
+function nearestHolding(from: string, name: string): string | null uses files {
+  let dir = from
+  while (true) {
+    if (exists(paths.join(style(), dir, name))) {
+      return dir
+    }
+    const up = paths.dirname(style(), dir)
+    if (up == dir) {
+      return null
+    }
+    dir = up
+  }
+}
+
+function jestSpec(spec: reproducers.ReproducerSpec, module: string): reproducers.ReproducerSpec uses files {
+  const dir = nearestHolding(paths.dirname(style(), module), "package.json")
+  if (dir == null) {
+    return spec
+  }
+  const text = files.read(paths.join(style(), dir, "package.json")) catch (e: files.NotFound | files.Denied) {
+    return spec
+  }
+  const pkg = wirecore.parse(text)
+  if (pkg == null || pkg.kind != "map") {
+    return spec
+  }
+  const deps = wirecore.at(pkg, "dependencies")
+  const dev = wirecore.at(pkg, "devDependencies")
+  const named = (v: json.Value) => v != null && v.kind == "map" && v.map.has("@jest/globals")
+  return { ...spec, esm: wirecore.text(pkg, "type") == "module", jestGlobals: named(deps) || named(dev) }
+}
+
+function namelessWords(title: string): string {
+  return `name '${title}' has no letter or digit to name a test by`
+}
+
+function folderAt(path: string): bool uses files {
+  try {
+    return files.stat(path).kind == "folder"
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function keptFolder(root: string, dirs: string[]): string | null uses files {
+  for (const dir of dirs) {
+    const path = paths.join(style(), root, dir)
+    if (folderAt(path)) {
+      return path
+    }
+  }
+  return null
+}
+
+function refusedDraft(words: string): Draft {
+  return { file: "", lane: "", writer: null, runner: null, root: "", roadRoot: "", test: "", manifest: "", refused: words }
+}
+
+function writerDraft(writer: reproducers.ReproducerWriter, input: Input, module: string, title: string, here: string): Draft uses files, shell {
+  const fileName = reproducers.reproducerFileName(writer, title, module)
+  if (fileName == null) {
+    return refusedDraft(namelessWords(title))
+  }
+  const root = anchorOf(module, here).root
+  const beside = paths.dirname(style(), module)
+  const framed = writer == "vitest" || writer == "jest"
+  let home = ""
+  if (!framed) {
+    home = keptFolder(root, ["tests", "test"]) ?? paths.join(style(), root, writer == "unittest" ? "tests" : "test")
+  } else if (folderAt(paths.join(style(), beside, "__tests__"))) {
+    home = paths.join(style(), beside, "__tests__")
+  } else {
+    let named = false
+    try {
+      named = files.list(beside).some(entry => regex.test(FRAMEWORK_TEST_FILE, entry.name))
+    } catch (e: files.NotFound | files.Denied) {
+    }
+    home = named ? beside : keptFolder(root, ["tests", "test", "__tests__"]) ?? beside
+  }
+  const path = input.path
+  const file = path != null ? filesPath.expandPath(path, here) : paths.join(style(), home, fileName)
+  const extension = reproducers.reproducerExtension(writer, module)
+  if (!file.endsWith(extension)) {
+    return refusedDraft(`${shownPath(file, here)} cannot hold it: reproduce writes ${writerHolds(writer)}${framed ? ` of ${paths.basename(style(), module)}` : ""}, a ${extension} file`)
+  }
+  return { file, lane: writerLane(writer), writer, runner: null, root: "", roadRoot: "", test: "", manifest: "", refused: "" }
+}
+
+function nativeDraft(runner: nativeReproducers.NativeRunner, roadRoot: string, input: Input, module: string, title: string, here: string): Draft uses files, shell {
+  const manifest = runner == "go" ? "go.mod" : "Cargo.toml"
+  const command = runner == "go" ? "go test" : "cargo test"
+  const holder = runner == "go" ? "module" : "package"
+  const root = nearestHolding(paths.dirname(style(), module), manifest)
+  if (root == null) {
+    return refusedDraft(`no ${manifest} at or above ${shownPath(module, here)}: ${command} runs from a ${holder}`)
+  }
+  let workspace = false
+  if (runner == "cargo" && isUnder(root, roadRoot)) {
+    const text = files.read(paths.join(style(), roadRoot, manifest)) catch (e: files.NotFound | files.Denied) {
+      return refusedDraft(`no ${manifest} at or above ${shownPath(module, here)}: ${command} runs from a ${holder}`)
+    }
+    workspace = !regex.test(PACKAGE_LINE, text)
+  }
+  if (paths.normalize(style(), root) != paths.normalize(style(), roadRoot) && !workspace) {
+    return refusedDraft(`${shownPath(module, here)} is in the ${holder} at ${shownPath(root, here)}, which ${command} from ${shownPath(roadRoot, here)} does not reach: run from that ${holder}`)
+  }
+  const test = nativeReproducers.nativeTestName(runner, title)
+  const path = input.path
+  const file = path != null ? filesPath.expandPath(path, here) : nativeReproducers.nativeReproducerFile(runner, title, module, root)
+  if (test == null || file == null) {
+    return refusedDraft(namelessWords(title))
+  }
+  return { file, lane: command, writer: null, runner, root, roadRoot, test, manifest, refused: "" }
+}
+
+function unwritten(words: string, use: tool.Use, startedAt: int): dialog.Part uses clock {
+  const result = `${words} \u{2014} nothing was written`
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("op", "reproduce")
+  fields.set("result", result)
+  fields.set("outcome", "failed")
+  return { ...tool.answer(use, result), toolUseResult: { kind: "map", map: fields }, effect: { outcome: "failed", operation: "test.reproduce", changedPaths: [], evidence: result.slice(0, 160), startedAt, completedAt: clock.now() } }
+}
+
+function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const example = input.example
+  if (example == null) {
+    return unwritten(NO_EXAMPLE, use, startedAt)
+  }
+  const module = filesPath.expandPath(example.module, here)
+  if (!exists(module) || folderAt(module)) {
+    return unwritten(`no source file at ${example.module}`, use, startedAt)
+  }
+  const kind = reproducers.sourceKind(module)
+  if (kind == null) {
+    return unwritten(`reproduce writes tests of Python, JavaScript, TypeScript, Go and Rust sources, and ${example.module} is not a .py, .js/.mjs/.cjs/.ts/.mts/.cts, .go or .rs file`, use, startedAt)
+  }
+  const named = (input.name ?? "").trim()
+  const title = named != "" ? named : reproducers.defaultReproducerName(example)
+  const anchor = anchorOf(input.path ?? example.module, here)
+  const road = reproducerRoad(kind, anchor, input.framework ?? null, here)
+  let draft = refusedDraft("")
+  switch (road.kind) {
+    case "refused":
+      return unwritten(road.words, use, startedAt)
+    case "writer":
+      draft = writerDraft(road.writer, input, module, title, here)
+    case "native":
+      draft = nativeDraft(road.runner, road.root, input, module, title, here)
+  }
+  if (draft.refused != "") {
+    return unwritten(draft.refused, use, startedAt)
+  }
+  if (exists(draft.file)) {
+    return unwritten(`${shownPath(draft.file, here)} exists and reproduce only creates a file: pass path or name for another one`, use, startedAt)
+  }
+  let proposal: reproducers.Proposal = { content: "", refused: "" }
+  const writer = draft.writer
+  const runner = draft.runner
+  if (writer != null) {
+    let spec: reproducers.ReproducerSpec = { example, writer, module, file: draft.file, name: title }
+    if (writer == "jest") {
+      spec = jestSpec(spec, module)
+    }
+    proposal = reproducers.reproducerText(spec)
+  } else if (runner != null) {
+    let reading: Map<string, json.Value> = new Map()
+    reading.set("file_path", module)
+    const read = toolExecution.canUseTool(ReadTool.TOOL, { kind: "map", map: reading }, { ...use, id: `${use.id}-source` })
+    if (read.behavior != "allow") {
+      fail tools.Refused { why: read.message }
+    }
+    const source = files.read(module) catch (e: files.NotFound | files.Denied) {
+      fail tools.Refused { why: `ENOENT: no such file or directory, open '${module}'` }
+    }
+    const manifestText = files.read(paths.join(style(), draft.root, draft.manifest)) catch (e: files.NotFound | files.Denied) {
+      fail tools.Refused { why: `ENOENT: no such file or directory, open '${paths.join(style(), draft.root, draft.manifest)}'` }
+    }
+    const made = nativeReproducers.nativeReproducer({ runner, example, name: title, module, source, root: draft.root, manifest: manifestText, file: draft.file })
+    proposal = { content: made.content, refused: made.refused }
+  }
+  if (proposal.refused != "") {
+    return unwritten(proposal.refused, use, startedAt)
+  }
+  let write: Map<string, json.Value> = new Map()
+  write.set("file_path", draft.file)
+  write.set("content", proposal.content)
+  const asked: json.Value = { kind: "map", map: write }
+  const invalid = writeCall.validateInput(asked, use)
+  if (invalid != "") {
+    return unwritten(invalid, use, startedAt)
+  }
+  const decision = toolExecution.canUseTool(WriteTool.TOOL, asked, use)
+  if (decision.behavior != "allow") {
+    fail tools.Refused { why: decision.message }
+  }
+  const written = WriteTool.TOOL.call(decision.updatedInput ?? asked, use)
+  const outcomeOfWrite = written.toolUseResult
+  const filePath = outcomeOfWrite == null ? draft.file : wirecore.text(outcomeOfWrite, "filePath")
+  const path = shownPath(filePath, here)
+  const lane = projectRunners.resolveTestLane(anchorOf(filePath, here).from, input.framework ?? "")
+  const profile: projectRunners.RunnerProfile | null = lane.lane == "runner" ? lane.profile : null
+  let selector: [string, json.Value][] = [["op", "run"]]
+  const framework = input.framework
+  if (framework != null) {
+    selector.push(["framework", framework])
+  }
+  if (writer != null) {
+    selector.push(["path", path])
+  } else {
+    if (anchor.outside) {
+      selector.push(["path", draft.roadRoot])
+    }
+    const rel = paths.relative(style(), draft.roadRoot, paths.dirname(style(), draft.file)) ?? ""
+    selector.push(["node", runner == "go" ? `${rel == "" || rel == "." ? "." : rel.split("\\").join("/")}::${draft.test}` : draft.test])
+  }
+  let callFields: Map<string, json.Value> = new Map()
+  for (const pair of selector) {
+    callFields.set(pair[0], pair[1])
+  }
+  let pending = ""
+  if (writer == "node-test" && (profile == null || profile.runner != "node-test")) {
+    pending = " once the package has a node --test profile (a \"test\": \"node --test\" script, or *.test.* files under test/, tests/, src/ or the root)"
+  } else if (profile != null) {
+    const availability = profile.availability
+    if (availability.state == "unavailable") {
+      pending = ` once it can run: ${availability.reason} (${availability.remedy})`
+    }
+  }
+  const observed = example.observed
+  const result = [
+    `reproducer ${outcomeOfWrite != null && wirecore.text(outcomeOfWrite, "type") == "create" ? "written" : "in place"}: ${path} (${draft.lane})`,
+    `exercises: ${reproducers.exerciseWords(example)} from ${shownPath(module, here)}; expected: it ${reproducers.behaviourWords(example.expected)}${observed != null ? `; reported: it ${reproducers.behaviourWords(observed)}` : ""}`,
+    `run: Test ${json.stringify({ kind: "map", map: callFields })}${pending}`,
+    "two recorded runs of it on different trees: Test {\"op\":\"compare\"}"
+  ].join("\n")
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("op", "reproduce")
+  fields.set("result", result)
+  fields.set("outcome", "succeeded")
+  fields.set("written", filePath)
+  return { ...tool.answer(use, result), toolUseResult: { kind: "map", map: fields }, effect: written.effect }
+}
+
 function stringList(items: string[]): json.Value {
   let out: json.Value[] = []
   for (const each of items) {
@@ -785,6 +1165,13 @@ function validateInput(given: json.Value, use: tool.Use): string uses files, she
   if (input.op == "debug" && (input.node ?? "") == "") {
     return "debug requires node (the test id)"
   }
+  if (input.op == "reproduce") {
+    const example = input.example
+    const fault = example == null ? NO_EXAMPLE : reproducers.exampleFault(example)
+    if (fault != null) {
+      return fault
+    }
+  }
   const node = input.node
   if (input.op == "run" && node != null && isPathShapedNode(node, filesCwd.getCwd(use.seat))) {
     return `node is a test id from discover (file::name, or a bare test name), not a path \u{2014} '${node}' names a file or folder: drop node to run the whole profile, or pass it as path`
@@ -857,7 +1244,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
       op = failedOp(`${input.op} failed: ${e.message}`)
     }
   } else if (input.op == "reproduce") {
-    op = failedOp(prompts.notBuiltYet("Test's reproduce op, which writes a regression test from an example (tools/test/call.ts reproduce)"))
+    return reproduceCall(input, use, here, startedAt)
   } else {
     const ran = runTestOperation(input, here, use.seat)
     op = { result: ran.result, outcome: ran.outcome, record: ran.record, comparison: null }

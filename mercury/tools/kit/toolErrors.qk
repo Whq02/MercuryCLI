@@ -303,7 +303,8 @@ function walk(mut w: Walk, schema: json.Value, given: json.Value, path: string, 
         return kept
       }
     }
-    w.lines.push(prompts.toolErrorInvalid(path, "Invalid input"))
+    const custom = node(schema, "errorMessage")
+    w.lines.push(prompts.toolErrorInvalid(path, custom != null && custom.kind == "string" ? custom.string : "Invalid input"))
     return v
   }
   const fixed = node(schema, "const")
