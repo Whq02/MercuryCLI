@@ -17,6 +17,7 @@ type QueuedCommand = {
   waitsForTurnEnd?: bool,
   workload?: string,
   taskEnd?: bool,
+  ridesNextWords?: bool,
   pastedContents?: Map<int, configSchema.PastedContent>,
 }
 
@@ -363,6 +364,22 @@ door function takeDrainable(seat: string, sleepBoundary: bool, now: int): Queued
   let taken: QueuedCommand[] = []
   for (const cmd of selected) {
     if (cmd.mode == "prompt" || cmd.mode == "task-notification") {
+      taken.push(cmd)
+    }
+  }
+  if (taken.length == 0) {
+    return []
+  }
+  queue = without(queue, idsOf(taken))
+  takenUuids = takenAfter(takenUuids, taken)
+  unreadLedger.consumeNotices(noticeKeysOf(taken), now)
+  return taken
+}
+
+door function takeRidingNotices(now: int): QueuedCommand[] {
+  let taken: QueuedCommand[] = []
+  for (const cmd of queue) {
+    if (cmd.agentId == null && cmd.mode == "task-notification" && cmd.ridesNextWords == true) {
       taken.push(cmd)
     }
   }
