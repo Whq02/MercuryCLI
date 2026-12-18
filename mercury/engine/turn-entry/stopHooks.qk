@@ -1,6 +1,22 @@
-type StopOutcome = { preventContinuation: bool, blocking: dialog.Part[], shown: string[] }
+type StopNote = { level: "info" | "warning" | "suggestion", text: string }
 
-function handleStopHooks(answer: string, again: bool, turnId: string, seat: string): StopOutcome uses files, shell, clock, random {
+type StopOutcome = { preventContinuation: bool, blocking: bool, interrupted: bool, rows: dialog.Part[], notes: StopNote[], shown: string[] }
+
+function handleStopHooks(history: dialog.Turn[], answer: string, again: bool, turnId: string, seat: string): StopOutcome uses files, shell, screen, network, clock, random, secrets {
+  let rows: dialog.Part[] = []
+  let notes: StopNote[] = []
+  const guardKey = seat == "" ? processState.getSessionId() : seat
+  const holds = guards.judgeTurnEnd(guardKey, history)
+  for (const note of guards.takeTurnNotes(guardKey)) {
+    notes.push({ level: note.level, text: note.text })
+  }
+  for (const hold of holds) {
+    rows.push(metaRow(hold.words))
+    if (!hold.silent) {
+      notes.push({ level: "info", text: `${hold.guard} held the turn: ${hold.words.split("\n")[0]}` })
+    }
+  }
+  const settled = rows.length > 0
   let fields: Map<string, json.Value> = new Map()
   fields.set("turn_id", turnId)
   if (answer.trim() != "") {
@@ -10,19 +26,25 @@ function handleStopHooks(answer: string, again: bool, turnId: string, seat: stri
   const result = hookFire.fireHooks("turn.answer", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode: "", crewmateType: "" })
   const shown = toolHooks.hookLines(result)
   if (result.outcomes.length == 0) {
-    return { preventContinuation: false, blocking: [], shown }
+    return { preventContinuation: false, blocking: settled, interrupted: false, rows, notes, shown }
+  }
+  if (crew.halted(seat)) {
+    return { preventContinuation: true, blocking: false, interrupted: true, rows, notes, shown }
   }
   if (result.answer.stop != null) {
-    return { preventContinuation: true, blocking: [], shown }
+    return { preventContinuation: true, blocking: false, interrupted: false, rows, notes, shown }
   }
   const block = result.answer.block
-  let blocking: dialog.Part[] = []
   for (const context of result.answer.contexts) {
-    blocking.push(dialog.text(block == null ? prompts.systemReminder(context) : context))
+    rows.push(metaRow(block == null ? text.wrapInSystemReminder(context) : context))
   }
   if (block == null) {
-    return { preventContinuation: false, blocking: [], shown }
+    return { preventContinuation: false, blocking: settled, interrupted: false, rows, notes, shown }
   }
-  blocking.push(dialog.text(block))
-  return { preventContinuation: false, blocking, shown }
+  rows.push(metaRow(block))
+  return { preventContinuation: false, blocking: true, interrupted: false, rows, notes, shown }
+}
+
+function metaRow(words: string): dialog.Part {
+  return { kind: "text", id: "", text: words, meta: true }
 }
