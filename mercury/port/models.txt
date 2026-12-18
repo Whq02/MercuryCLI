@@ -444,3 +444,11 @@ src/models/hosting/recipes.ts -> mercury/models/hosting/recipes.qk (the hardware
 src/models/hosting/hfCli.ts -> mercury/models/hosting/hfCli.qk
 src/models/roads/providerIdentityLine.ts -> mercury/models/roads/providerIdentityLine.qk (providerIdentityLine, the sentence, the door account and shown words; familySpendCredential and credentialOfSentSecrets are q-models' spendCredential)
 src/models/usage/CostThresholdDialog.tsx -> mercury/models/usage/CostThresholdDialog.qk (with useChatDialogs' cost-threshold check: it opens over the composer after a turn once the session passes $5 on console billing)
+src/models/roads/gemini/geminiAccounts.ts -> mercury/models/roads/gemini/geminiAccounts.qk (tokens in the secrets store, the facts in .gemini-auth.json; the AI Ultra plan's sign-in, refresh and disconnect wait for geminiAiPlan's DPoP key; the browser's page after the loopback is plain words until platform/network/signInResultSlot lands)
+src/models/roads/gemini/geminiLogin.ts -> mercury/models/roads/gemini/geminiLogin.qk (the plan receipt counts the roster's chat models from fetchAvailableModels until the catalogue reads the plan roster)
+src/models/roads/gemini/geminiPlanAccess.ts -> mercury/models/roads/gemini/geminiPlanAccess.qk
+src/models/roads/gemini/antigravityClientContract.ts -> mercury/models/roads/gemini/antigravityClientContract.qk
+src/models/roads/gemini/geminiRedirect.ts -> mercury/models/roads/gemini/geminiRedirect.qk
+src/models/sign-in/gemini-connect/geminiConnectGuide.ts -> mercury/models/sign-in/gemini-connect/geminiConnectGuide.qk (the AI Ultra rows wait with geminiAiPlan; the plan's active quota words wait for the plan's usage reader)
+src/models/sign-in/gemini-connect/clientSteps.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: step 5's client id and secret, the browser wait)
+src/models/sign-in/flow-cards/GeminiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the rows, the plan's terms gate, the key leg, the six steps; the agy row waits for agyConnectRow)

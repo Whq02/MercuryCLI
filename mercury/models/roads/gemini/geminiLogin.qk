@@ -1,0 +1,158 @@
+const GEMINI_KEY_RIDES = "requests ride generativelanguage.googleapis.com"
+const GEMINI_ACCOUNT_RIDES = "requests ride Google's native generation endpoint"
+const GEMINI_PLAN_RIDES = "requests ride Google's Code Assist endpoint under Google's own Antigravity client, on your plan's quota"
+const GEMINI_CONNECT_CANCELLED_RECEIPT = "Gemini connect cancelled \u{2014} nothing stored."
+const GEMINI_CONNECT_STOPPED_RECEIPT = "Gemini connect cancelled \u{2014} if the exchange was already completing, the Google sign-in still lands; /accounts shows and removes it."
+
+type Facts = { keySource: string, oauthConnected: bool, planConnected: bool, active: string }
+
+function liveFacts(): Facts uses files, shell, secrets {
+  const key = geminiCatalogue.resolveGeminiApiKey()
+  const keySource: string = key == null ? "" : key.source
+  return { keySource, oauthConnected: geminiAccounts.geminiOauthConnected(), planConnected: geminiAccounts.geminiPlanConnected(), active: geminiAccounts.resolveGeminiAccount()?.kind ?? "" }
+}
+
+function storedKinds(facts: Facts): string[] {
+  let kinds: string[] = []
+  if (facts.planConnected) {
+    kinds.push("plan")
+  }
+  if (facts.oauthConnected) {
+    kinds.push("oauth")
+  }
+  if (facts.keySource != "") {
+    kinds.push("api-key")
+  }
+  return kinds
+}
+
+function otherStoredWords(kind: string): string {
+  return kind == "api-key" ? "an API key" : kind == "plan" ? "the Google sign-in" : "the Google account"
+}
+
+function sourceWords(kind: string, facts: Facts): string {
+  if (kind == "api-key") {
+    return facts.keySource == "env-google" ? "the API key (GOOGLE_API_KEY)" : facts.keySource == "env-gemini" ? "the API key (GEMINI_API_KEY)" : "the API key"
+  }
+  return kind == "plan" ? "the Google sign-in" : "the Google account"
+}
+
+function listed(words: string[], one: string, many: string): string {
+  return words.length == 1 ? `${words[0]} ${one}` : `${words.slice(0, words.length - 1).join(", ")} and ${words[words.length - 1]} ${many}`
+}
+
+function geminiStoredSourcesNote(): string uses files, shell, secrets {
+  const facts = liveFacts()
+  const kinds = storedKinds(facts)
+  if (facts.active == "" || kinds.length < 2 || !kinds.includes(facts.active)) {
+    return ""
+  }
+  return `Active source: ${sourceWords(facts.active, facts)} \u{b7} ${listed(kinds.filter(kind => kind != facts.active).map(otherStoredWords), "is also stored", "are also stored")} \u{2014} \u{21b5} on its /logins gemini row makes it active`
+}
+
+function otherSourceTail(active: string): string uses files, shell, secrets {
+  const others = storedKinds(liveFacts()).filter(kind => kind != active)
+  if (others.length == 0) {
+    return ""
+  }
+  if (active == "api-key" && others.length == 1 && others[0] == "oauth") {
+    return " The Google account stays stored \u{2014} \u{21b5} on its /logins row makes it active."
+  }
+  if (active != "api-key" && others.length == 1 && others[0] == "api-key") {
+    return " An API key is also stored \u{2014} \u{21b5} on its /logins row makes it active."
+  }
+  const stored = listed(others.map(otherStoredWords), "stays stored", "stay stored")
+  return ` ${stored.slice(0, 1).toUpperCase()}${stored.slice(1)} \u{2014} \u{21b5} on a /logins row makes it active.`
+}
+
+function geminiSourceRides(kind: string): string {
+  return kind == "api-key" ? GEMINI_KEY_RIDES : kind == "plan" ? GEMINI_PLAN_RIDES : GEMINI_ACCOUNT_RIDES
+}
+
+function activateGeminiSource(kind: string): compatRoadLogin.Stored uses files, shell, secrets {
+  const trouble = geminiAccounts.writePreferredGeminiSource(kind)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not make it the active source: ${trouble}` }
+  }
+  const named = kind == "api-key" ? "the API key" : sourceWords(kind, liveFacts())
+  return { ok: true, stored: true, receipt: `Gemini: ${named} is now the active source \u{2014} ${geminiSourceRides(kind)}.${otherSourceTail(kind)}` }
+}
+
+door function storedGeminiKey(): string | null uses secrets {
+  try {
+    return secrets.get("gemini")
+  } catch (e: secrets.Exposed | secrets.Denied) {
+    return null
+  }
+}
+
+door function restoreGeminiKey(previousKey: string | null) uses secrets {
+  try {
+    if (previousKey != null) {
+      secrets.set("gemini", previousKey ?? "")
+    } else {
+      secrets.remove("gemini")
+    }
+  } catch (e: secrets.Exposed | secrets.Denied) {
+  }
+}
+
+function storeGeminiApiKeyLogin(key: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const previousKey = storedGeminiKey()
+  const previousSource = geminiAccounts.readPreferredGeminiSource()
+  const preferred = geminiAccounts.writePreferredGeminiSource("api-key")
+  let trouble = preferred
+  if (trouble == "") {
+    try {
+      trouble = signin.keptInStore("gemini", key)
+    } catch (e: shell.NotStarted) {
+      trouble = `${e.command} could not start`
+    }
+  }
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
+  }
+  const snapshot = geminiCatalogue.refreshGeminiCatalogue(true, clock.now())
+  const lastError = snapshot?.lastError ?? ""
+  if (lastError.includes("refused the credential")) {
+    restoreGeminiKey(previousKey)
+    geminiAccounts.writePreferredGeminiSource(previousSource)
+    const status = snapshot?.lastStatus
+    const said = snapshot?.lastSaid ?? ""
+    return { ok: false, stored: false, receipt: `Google refused this key${status != null ? ` (HTTP ${status})` : ""}${said != "" ? ` \u{2014} ${said}` : ""} \u{2014} nothing stored${previousKey != null ? "; the key stored before stays" : ""}; keys are made at ${loginFamilyRows.cardOf("gemini")?.keyPage ?? ""}, paste again.` }
+  }
+  if (credentialEnvSpellings.PROVIDER_CREDENTIAL_ENV_VARS.has("gemini")) {
+    try {
+      signInLedger.recordSignIn("gemini", "api-key")
+    } catch (e: shell.NotStarted) {
+    }
+  }
+  const models = snapshot?.models.length ?? 0
+  const catalogueNote = lastError != "" ? ` The live catalogue did not answer (${lastError}) \u{2014} the key is stored; /model retries readiness.` : models > 0 ? ` Live catalogue: ${models} model(s) \u{2014} the Gemini rows join /model now.` : ""
+  return { ok: true, stored: true, receipt: `Gemini API key stored (auth-scoped, mode 600) \u{2014} the active source: ${GEMINI_KEY_RIDES}.${catalogueNote}${otherSourceTail("api-key")}` }
+}
+
+function finishGeminiOauthConnect(): string uses files, shell, secrets {
+  return `Gemini connected: Google account (OAuth) \u{2014} the active source, ${GEMINI_ACCOUNT_RIDES}. The catalogue rows join /model; /accounts manages the credential.${otherSourceTail("oauth")}`
+}
+
+function finishGeminiPlanConnect(): string uses files, shell, network, clock, secrets {
+  const facts = geminiAccounts.geminiPlanFacts()
+  const token = geminiAccounts.currentGeminiPlanTokens(false)
+  let rosterNote = ""
+  if (token != null) {
+    try {
+      const roster = geminiPlanAccess.fetchGeminiPlanRoster(token ?? "", antigravityClientContract.antigravityUserAgent(), clock.now())
+      const chat = roster.models.filter(model => !roster.imageModelIds.includes(model.id)).length
+      rosterNote = roster.models.length > 0 ? ` \u{b7} ${chat} chat model(s) on the roster Google serves this account` : ""
+    } catch (e: geminiPlanAccess.GeminiPlanHttpError | geminiPlanAccess.GeminiPlanStopped) {
+      rosterNote = ` \u{b7} the roster did not answer (${e.message}) \u{2014} /model retries it`
+    }
+  }
+  const email = facts?.email
+  return `Gemini connected: Google sign-in${email != null ? ` as ${email}` : ""} on ${geminiPlanAccess.geminiPlanTierWords(facts?.tier)} \u{2014} the active source, ${GEMINI_PLAN_RIDES}${rosterNote}. The roster rows join /model; /accounts manages the sign-in.${otherSourceTail("plan")}`
+}
+
+function geminiConnectFailedReceipt(message: string): string {
+  return message.includes("/logins") ? `Gemini connect failed: ${message}` : `Gemini connect failed: ${message} \u{2014} retry from /logins.`
+}

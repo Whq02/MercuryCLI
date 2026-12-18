@@ -32,8 +32,25 @@ door function slots(): Map<string, signin.Slot[]> uses files, shell, secrets {
   return found
 }
 
+function geminiLegs() uses files, shell, clock, secrets {
+  const facts = geminiConnectGuide.liveGeminiConnectFacts()
+  let rows: string[][] = []
+  for (const row of geminiConnectGuide.geminiConnectRows(facts, clock.now())) {
+    const value = row[1]
+    rows.push([row[0], geminiConnectGuide.geminiConnectRowAction(facts, value) == "activate" ? `activate:${value}` : value == "google" && geminiConnectGuide.geminiGuideOpeningStep(facts) == 6 ? "google6" : value])
+  }
+  for (const pick of loginFamilyRows.cardOf("gemini")?.picks ?? []) {
+    if (pick[1] == "agy") {
+      rows.push(pick)
+    }
+  }
+  SignInFlow.legged("gemini", rows)
+  SignInFlow.geminiClientId(geminiAccounts.geminiOauthClientConfig()?.clientId ?? "")
+}
+
 function legs() uses files, shell, clock, secrets {
   SignInFlow.legged("meta", metaLogin.metaConnectRows(metaLogin.liveMetaConnectFacts(), clock.now()))
+  geminiLegs()
 }
 
 door function begin(id: string, name: string, way: string, key: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
@@ -66,7 +83,7 @@ function signingIn(id: string, name: string, first: string, plan: string): int u
   let way = first
   let status = 1
   while (way != "") {
-    status = way == "device" ? deviceRuns.run(id, plan) : way == "headless" && id == "openrouter" ? openrouterLogin.runOpenrouterConnect("headless") : id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn() : browser.signIn(name, false)
+    status = way == "browser" && id == "gemini" ? geminiAccounts.runGeminiConnect(plan) : way == "device" ? deviceRuns.run(id, plan) : way == "headless" && id == "openrouter" ? openrouterLogin.runOpenrouterConnect("headless") : id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn() : browser.signIn(name, false)
     way = SignInFlow.ended(status, states(), slots())
     legs()
     chat.repaint(clock.now())
@@ -89,6 +106,19 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
       const status = signin.keep(want.id, want.key)
       SignInFlow.settled(status != 0 ? "" : want.id == "openai" ? OPENAI_KEY_RECEIPT : loginSuccessReceipt(""))
       SignInFlow.ended(status, states(), slots())
+    } else if (want.way == "switch" && want.id == "gemini") {
+      SignInFlow.stored(geminiLogin.activateGeminiSource(want.plan == "key" ? "api-key" : want.plan == "google" ? "oauth" : want.plan), states(), slots())
+      legs()
+    } else if (want.way == "client") {
+      const trouble = geminiAccounts.writeGeminiOauthClientConfig(want.plan, want.key)
+      if (trouble != "") {
+        SignInFlow.guideNote(`Could not store the client config: ${trouble}`)
+      } else {
+        legs()
+        SignInFlow.guideBack(6, "")
+        const next = SignInFlow.wanted()
+        begin(next.id, next.name, next.way, "", next.plan)
+      }
     } else if (want.way == "switch" && want.id == "meta") {
       SignInFlow.stored(metaLogin.activateMetaSource(want.plan == metaLogin.META_ACTIVATE_KEY ? "api-key" : "muse-code"), states(), slots())
       legs()
@@ -104,6 +134,8 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
     const page = SignInFlow.pageWanted()
     if (page != "" && authCodeListener.openBrowser(page)) {
       SignInFlow.pageOpened(page)
+    } else if (page != "") {
+      SignInFlow.pageMissed(page)
     }
     return "done"
   }

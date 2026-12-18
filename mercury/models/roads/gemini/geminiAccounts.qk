@@ -1,0 +1,674 @@
+const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+const GOOGLE_OAUTH_AUTH_BASE = "https://accounts.google.com/o/oauth2/v2/auth"
+const GOOGLE_OAUTH_TOKEN_BASE = "https://oauth2.googleapis.com/token"
+const GEMINI_OAUTH_SCOPE = "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/generative-language.retriever"
+const GEMINI_REDIRECT_PORT = 1457
+const GEMINI_REDIRECT_PATH = "/oauth2/callback"
+const GEMINI_PLAN_REDIRECT_PORT = 51121
+const GEMINI_PLAN_REDIRECT_PATH = "/oauth-callback"
+const GOOGLE_USERINFO_BASE = "https://www.googleapis.com"
+const LOGIN_EXCHANGE_TIMEOUT_MS = 15000
+const AUTH_FILE_NAME = ".gemini-auth.json"
+const REFRESH_SKEW_MS = 300000
+const ACCEPT_STEP_MS = 250
+const OAUTH_ACCESS = "gemini-oauth"
+const OAUTH_REFRESH = "gemini-oauth-refresh"
+const PLAN_ACCESS = "gemini-plan"
+const PLAN_REFRESH = "gemini-plan-refresh"
+const CLIENT_SECRET = "gemini-oauth-client-secret"
+const GEMINI_CLIENT_STORED_UNVERIFIED_NOTE = "If Google shows invalid_client, press esc and correct the client ID here."
+const GEMINI_PLAN_ENDED_WORDS = "Your Google sign-in ended. Sign in again or choose your Gemini API key in /logins."
+const GEMINI_PLAN_NO_REFRESH_TOKEN_WORDS = "Google returned no refresh token for the plan sign-in \u{2014} sign in again and let the consent screen complete"
+const GEMINI_OAUTH_LABEL = "Google account (OAuth)"
+
+type TokenFacts = { accessTokenExpiresAtMs?: int, scope?: string, ended?: bool }
+
+type PlanStored = { projectId: string, email?: string, tier?: geminiPlanAccess.GeminiPlanTierFacts, tierReadAtMs?: int, lastRefreshMs?: int, accessTokenExpiresAtMs?: int, scope?: string, ended?: bool }
+
+type ClientStored = { clientId: string }
+
+type GeminiAuthFile = { version: int, client?: ClientStored, tokens?: TokenFacts, plan?: PlanStored, lastRefreshMs?: int, preferredSource?: string }
+
+type Tokens = { accessToken: string, refreshToken: string, accessTokenExpiresAtMs?: int, scope?: string }
+
+type Pair = { access: string, refresh: string }
+
+type Client = { clientId: string, clientSecret?: string, source: string }
+
+type GeminiAccountRef = { provider: string, kind: string, label: string, keySource?: string }
+
+type GeminiPlanFacts = { email?: string, tier?: geminiPlanAccess.GeminiPlanTierFacts, tierReadAtMs?: int, projectId: string }
+
+type Active = { kind: string, label: string, keySource?: string }
+
+type GeminiPlanAccess = { projectId: string, bases: string[] }
+
+type GeminiRequestAuth = { account: GeminiAccountRef, baseUrl: string, headers: Map<string, string>, plan?: GeminiPlanAccess }
+
+type Granted = { tokens: Tokens | null, error: string, dead: bool }
+
+failure ConnectFailed { message: string }
+
+function home(): string uses files, shell {
+  return settings.home() ?? "."
+}
+
+function authFilePath(): string uses files, shell {
+  return paths.join(filesPath.style(), home(), AUTH_FILE_NAME)
+}
+
+function geminiAuthPathForDisplay(): string uses files, shell {
+  return authFilePath()
+}
+
+function readAuthFile(): GeminiAuthFile uses files, shell {
+  try {
+    const file: GeminiAuthFile = json.parse(files.read(authFilePath()))
+    return file
+  } catch {
+    return { version: 1 }
+  }
+}
+
+function writeAuthFile(file: GeminiAuthFile): string uses files, shell {
+  const record: GeminiAuthFile = { ...file, version: 1 }
+  try {
+    signInLedger.publishSignInRecord(authFilePath(), `${json.stringify(record)}\n`)
+  } catch (e: Denied | NotFound) {
+    return `${authFilePath()} could not be written`
+  }
+  signInLedger.noteCredentialChange()
+  return ""
+}
+
+function flagged(name: flagNames.Flag): string uses shell {
+  return (flagRegistry.flagEnv(name) ?? "").trim()
+}
+
+function trimmedBase(pinned: string, fallback: string): string {
+  return pinned != "" ? pinned : fallback
+}
+
+function geminiApiBase(): string uses shell {
+  return trimmedBase(flagged("MERCURY_GEMINI_API_BASE"), GEMINI_API_BASE)
+}
+
+function googleOauthAuthBase(): string uses shell {
+  return trimmedBase(flagged("MERCURY_GEMINI_OAUTH_AUTH_BASE"), GOOGLE_OAUTH_AUTH_BASE)
+}
+
+function googleOauthTokenBase(): string uses shell {
+  return trimmedBase(flagged("MERCURY_GEMINI_OAUTH_TOKEN_BASE"), GOOGLE_OAUTH_TOKEN_BASE)
+}
+
+function googleUserinfoBase(): string uses shell {
+  let pinned = flagged("MERCURY_GOOGLE_USERINFO_BASE")
+  if (!(pinned.toLowerCase().startsWith("http://") || pinned.toLowerCase().startsWith("https://"))) {
+    pinned = GOOGLE_USERINFO_BASE
+  }
+  while (pinned.endsWith("/")) {
+    pinned = pinned.slice(0, pinned.length - 1)
+  }
+  return pinned
+}
+
+door function pairOf(access: string, refresh: string): Pair | null uses secrets {
+  try {
+    const token = secrets.get(access)
+    if (token == null) {
+      return null
+    }
+    return { access: token, refresh: secrets.get(refresh) ?? "" }
+  } catch (e: secrets.Exposed | secrets.Denied) {
+    return null
+  }
+}
+
+door function keepPair(access: string, refresh: string, tokens: Tokens): string uses secrets {
+  try {
+    secrets.set(access, tokens.accessToken)
+    if (tokens.refreshToken != "") {
+      secrets.set(refresh, tokens.refreshToken)
+    } else if (secrets.get(refresh) != null) {
+      secrets.remove(refresh)
+    }
+  } catch (e: secrets.Exposed) {
+    return "the sign-in store is not private"
+  } catch (e: secrets.Denied) {
+    return "the sign-in store cannot be updated"
+  }
+  return ""
+}
+
+door function dropSecrets(names: string[]) uses secrets {
+  try {
+    for (const name of names) {
+      if (secrets.get(name) != null) {
+        secrets.remove(name)
+      }
+    }
+  } catch (e: secrets.Exposed | secrets.Denied) {
+  }
+}
+
+door function storedClientSecret(): string uses secrets {
+  try {
+    return secrets.get(CLIENT_SECRET) ?? ""
+  } catch (e: secrets.Exposed | secrets.Denied) {
+    return ""
+  }
+}
+
+door function keepClientSecret(secret: string): string uses secrets {
+  try {
+    if (secret != "") {
+      secrets.set(CLIENT_SECRET, secret)
+    } else if (secrets.get(CLIENT_SECRET) != null) {
+      secrets.remove(CLIENT_SECRET)
+    }
+  } catch (e: secrets.Exposed) {
+    return "the sign-in store is not private"
+  } catch (e: secrets.Denied) {
+    return "the sign-in store cannot be updated"
+  }
+  return ""
+}
+
+function geminiOauthClientConfig(): Client | null uses files, shell, secrets {
+  const envId = flagged("MERCURY_GEMINI_OAUTH_CLIENT_ID")
+  if (envId != "") {
+    const envSecret = flagged("MERCURY_GEMINI_OAUTH_CLIENT_SECRET")
+    return { clientId: envId, clientSecret: envSecret != "" ? envSecret : null, source: "env" }
+  }
+  const stored = (readAuthFile().client?.clientId ?? "").trim()
+  if (stored == "") {
+    return null
+  }
+  const secret = storedClientSecret().trim()
+  return { clientId: stored, clientSecret: secret != "" ? secret : null, source: "stored" }
+}
+
+function writeGeminiOauthClientConfig(clientId: string, clientSecret: string): string uses files, shell, secrets {
+  const file = readAuthFile()
+  const id = clientId.trim()
+  const trouble = keepClientSecret(id == "" ? "" : clientSecret.trim())
+  if (trouble != "") {
+    return trouble
+  }
+  return writeAuthFile({ ...file, client: id == "" ? null : { clientId: id } })
+}
+
+function geminiAiPlanClient(): bool uses shell {
+  return flagged("MERCURY_GEMINI_AI_PLAN_CLIENT_ID") != ""
+}
+
+function planFactsOf(plan: PlanStored): GeminiPlanFacts {
+  return { email: plan.email, tier: plan.tier, tierReadAtMs: plan.tierReadAtMs, projectId: plan.projectId }
+}
+
+function planStanding(): string uses files, shell, secrets {
+  const plan = readAuthFile().plan
+  if (plan == null || plan.projectId == "") {
+    return "absent"
+  }
+  const pair = pairOf(PLAN_ACCESS, PLAN_REFRESH)
+  if (pair == null) {
+    return "absent"
+  }
+  return pair.refresh == "" || (plan.ended ?? false) ? "ended" : "signed-in"
+}
+
+function geminiPlanConnected(): bool uses files, shell, secrets {
+  return planStanding() == "signed-in"
+}
+
+function geminiPlanFacts(): GeminiPlanFacts | null uses files, shell, secrets {
+  const plan = readAuthFile().plan
+  return plan != null && geminiPlanConnected() ? planFactsOf(plan) : null
+}
+
+function geminiOauthConnected(): bool uses files, shell, secrets {
+  const pair = pairOf(OAUTH_ACCESS, OAUTH_REFRESH)
+  return pair != null && pair.refresh != "" && !(readAuthFile().tokens?.ended ?? false)
+}
+
+function geminiOauthEnded(): bool uses files, shell, secrets {
+  return pairOf(OAUTH_ACCESS, OAUTH_REFRESH) != null && !geminiOauthConnected()
+}
+
+function geminiPlanLabel(facts: GeminiPlanFacts | null): string {
+  return `Google sign-in (${geminiPlanAccess.geminiPlanTierWords(facts?.tier)})`
+}
+
+function readPreferredGeminiSource(): string | null uses files, shell {
+  const value = readAuthFile().preferredSource
+  return value == "oauth" || value == "api-key" || value == "plan" || value == "ai-plan" ? value : null
+}
+
+function writePreferredGeminiSource(kind: string | null): string uses files, shell {
+  return writeAuthFile({ ...readAuthFile(), preferredSource: kind })
+}
+
+function keyLabel(source: string): string {
+  return source == "env-google" ? "Gemini API key (GOOGLE_API_KEY env)" : source == "env-gemini" ? "Gemini API key (GEMINI_API_KEY env)" : "Gemini API key (stored)"
+}
+
+function activeGeminiSource(): Active | null uses files, shell, secrets {
+  const key = geminiCatalogue.resolveGeminiApiKey()
+  const keyRef: Active | null = key == null ? null : { kind: "api-key", label: keyLabel(key.source), keySource: key.source }
+  const oauth: Active | null = geminiOauthConnected() ? { kind: "oauth", label: GEMINI_OAUTH_LABEL } : null
+  const standing = planStanding()
+  const plan: Active | null = standing == "absent" ? null : standing == "ended" ? { kind: "ended-plan", label: "" } : { kind: "plan", label: geminiPlanLabel(geminiPlanFacts()) }
+  const preferred = readAuthFile().preferredSource
+  if (preferred == "api-key") {
+    return keyRef ?? plan ?? oauth
+  }
+  if (preferred == "oauth") {
+    return oauth ?? plan ?? keyRef
+  }
+  return plan ?? oauth ?? keyRef
+}
+
+function resolveGeminiAccount(): GeminiAccountRef | null uses files, shell, secrets {
+  const source = activeGeminiSource()
+  if (source == null || source.kind == "ended-plan") {
+    return null
+  }
+  return { provider: "gemini", kind: source.kind, label: source.label, keySource: source.keySource }
+}
+
+function geminiSourceIdentity(kind: string): string uses files, shell, secrets {
+  if (kind == "api-key") {
+    return credentialIdentity.credentialFingerprint(geminiCatalogue.resolveGeminiApiKey()?.key)
+  }
+  const pair = kind == "plan" ? pairOf(PLAN_ACCESS, PLAN_REFRESH) : pairOf(OAUTH_ACCESS, OAUTH_REFRESH)
+  return credentialIdentity.credentialFingerprint(pair == null ? null : pair.refresh != "" ? pair.refresh : pair.access)
+}
+
+function geminiSourceMatchesCredential(kind: string, credential: string): bool uses files, shell, secrets {
+  const current = kind == "api-key" ? geminiCatalogue.resolveGeminiApiKey()?.key : kind == "plan" ? pairOf(PLAN_ACCESS, PLAN_REFRESH)?.access : pairOf(OAUTH_ACCESS, OAUTH_REFRESH)?.access
+  return credential != "" && credential == current
+}
+
+function geminiExpiredSignIns(): GeminiPlanFacts | null uses files, shell, secrets {
+  const plan = readAuthFile().plan
+  return plan != null && planStanding() == "ended" ? planFactsOf(plan) : null
+}
+
+function disconnectGeminiPlan(): string uses files, shell, secrets {
+  dropSecrets([PLAN_ACCESS, PLAN_REFRESH])
+  const file = readAuthFile()
+  return writeAuthFile({ ...file, plan: null, preferredSource: file.preferredSource == "plan" ? null : file.preferredSource })
+}
+
+function disconnectGeminiOauth(): string uses files, shell, secrets {
+  dropSecrets([OAUTH_ACCESS, OAUTH_REFRESH])
+  const file = readAuthFile()
+  return writeAuthFile({ ...file, tokens: null, lastRefreshMs: null, preferredSource: file.preferredSource == "oauth" ? null : file.preferredSource })
+}
+
+function postGoogleToken(pairs: string[][]): Granted uses shell, network, clock {
+  const url = googleOauthTokenBase()
+  const answer = fetchDeadline.fetchWithProviderDeadline("gemini", LOGIN_EXCHANGE_TIMEOUT_MS, "POST", url, { "content-type": "application/x-www-form-urlencoded", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, percent.query(pairs))
+  if (answer.status == 0) {
+    return { tokens: null, error: `google token endpoint unreachable (${url}): ${answer.error}`, dead: false }
+  }
+  const body = wirecore.parse(answer.body)
+  if (answer.status < 200 || answer.status > 299) {
+    const oauthError = wirecore.text(body, "error")
+    return { tokens: null, error: `google token endpoint returned HTTP ${answer.status}${oauthError != "" ? ` (${oauthError})` : ""}`, dead: oauthError == "invalid_grant" || oauthError == "unauthorized_client" }
+  }
+  const accessToken = wirecore.text(body, "access_token")
+  if (accessToken == "") {
+    return { tokens: null, error: "google token endpoint returned no access token", dead: false }
+  }
+  const lasts = wirecore.at(body, "expires_in")
+  const scope = wirecore.text(body, "scope")
+  return { tokens: { accessToken, refreshToken: wirecore.text(body, "refresh_token"), accessTokenExpiresAtMs: lasts != null && lasts.kind == "int" ? clock.now() + lasts.int * 1000 : null, scope: scope != "" ? scope : null }, error: "", dead: false }
+}
+
+function fresh(expiresAt: int | null, now: int): bool {
+  return expiresAt != null && (expiresAt ?? 0) - now > REFRESH_SKEW_MS
+}
+
+function currentGeminiTokens(force: bool): string | null uses files, shell, network, clock, secrets {
+  const pair = pairOf(OAUTH_ACCESS, OAUTH_REFRESH)
+  const file = readAuthFile()
+  if (pair == null || pair.refresh == "" || (file.tokens?.ended ?? false)) {
+    return null
+  }
+  if (!force && fresh(file.tokens?.accessTokenExpiresAtMs, clock.now())) {
+    return pair.access
+  }
+  const client = geminiOauthClientConfig()
+  if (client == null) {
+    return null
+  }
+  let asked = [["grant_type", "refresh_token"], ["refresh_token", pair.refresh], ["client_id", client.clientId]]
+  const secret = client.clientSecret
+  if (secret != null) {
+    asked.push(["client_secret", secret ?? ""])
+  }
+  const held = storeLock.acquire(authFilePath(), "the Gemini sign-in") catch {
+    return pair.access
+  }
+  const granted = postGoogleToken(asked)
+  const tokens = granted.tokens
+  if (tokens == null) {
+    if (granted.dead) {
+      writeAuthFile({ ...readAuthFile(), tokens: { ...file.tokens ?? {}, ended: true } })
+      storeLock.release(held)
+      return null
+    }
+    storeLock.release(held)
+    return pair.access
+  }
+  const next: Tokens = { ...tokens, refreshToken: tokens.refreshToken != "" ? tokens.refreshToken : pair.refresh }
+  keepPair(OAUTH_ACCESS, OAUTH_REFRESH, next)
+  writeAuthFile({ ...readAuthFile(), tokens: { accessTokenExpiresAtMs: next.accessTokenExpiresAtMs, scope: next.scope ?? file.tokens?.scope }, lastRefreshMs: clock.now() })
+  storeLock.release(held)
+  return next.accessToken
+}
+
+function currentGeminiPlanTokens(force: bool): string | null uses files, shell, network, clock, secrets {
+  const pair = pairOf(PLAN_ACCESS, PLAN_REFRESH)
+  const plan = readAuthFile().plan
+  if (pair == null || pair.refresh == "" || plan == null || (plan.ended ?? false)) {
+    return null
+  }
+  if (!force && fresh(plan.accessTokenExpiresAtMs, clock.now())) {
+    return pair.access
+  }
+  const held = storeLock.acquire(authFilePath(), "the Gemini sign-in") catch {
+    return pair.access
+  }
+  const granted = postGoogleToken([["grant_type", "refresh_token"], ["refresh_token", pair.refresh], ["client_id", antigravityClientContract.ANTIGRAVITY_OAUTH_CLIENT_ID], ["client_secret", antigravityClientContract.ANTIGRAVITY_OAUTH_CLIENT_SECRET]])
+  const tokens = granted.tokens
+  if (tokens == null) {
+    if (granted.dead) {
+      writeAuthFile({ ...readAuthFile(), plan: { ...plan, ended: true } })
+    }
+    storeLock.release(held)
+    return granted.dead ? null : pair.access
+  }
+  const next: Tokens = { ...tokens, refreshToken: tokens.refreshToken != "" ? tokens.refreshToken : pair.refresh }
+  keepPair(PLAN_ACCESS, PLAN_REFRESH, next)
+  const kept = readAuthFile()
+  const standing = kept.plan ?? plan
+  writeAuthFile({ ...kept, plan: { ...standing, accessTokenExpiresAtMs: next.accessTokenExpiresAtMs, scope: next.scope ?? standing.scope, lastRefreshMs: clock.now() } })
+  storeLock.release(held)
+  return next.accessToken
+}
+
+function resolveGeminiRequestAuth(sourceKind: string | null, forceRefresh: bool): GeminiRequestAuth | null uses files, shell, network, clock, secrets {
+  const account = resolveGeminiAccount()
+  const kind = sourceKind ?? account?.kind
+  if (kind == null) {
+    return null
+  }
+  if (kind == "plan") {
+    const token = currentGeminiPlanTokens(forceRefresh)
+    const facts = geminiPlanFacts()
+    if (token == null || facts == null) {
+      return null
+    }
+    const bases = geminiPlanAccess.antigravityCodeAssistBases()
+    return { account: { provider: "gemini", kind: "plan", label: geminiPlanLabel(facts) }, baseUrl: bases[0], headers: { authorization: `Bearer ${token ?? ""}`, "user-agent": antigravityClientContract.antigravityUserAgent() }, plan: { projectId: facts.projectId, bases } }
+  }
+  if (kind == "api-key") {
+    const key = geminiCatalogue.resolveGeminiApiKey()
+    if (key == null) {
+      return null
+    }
+    return { account: { provider: "gemini", kind: "api-key", label: keyLabel(key.source), keySource: key.source }, baseUrl: geminiApiBase(), headers: { "x-goog-api-key": key.key } }
+  }
+  if (kind != "oauth") {
+    return null
+  }
+  const token = currentGeminiTokens(forceRefresh)
+  if (token == null) {
+    return null
+  }
+  return { account: { provider: "gemini", kind: "oauth", label: GEMINI_OAUTH_LABEL }, baseUrl: geminiApiBase(), headers: { authorization: `Bearer ${token ?? ""}` } }
+}
+
+function geminiOauthClientMissingCopy(): string uses files, shell, secrets {
+  return geminiOauthClientConfig() != null ? "" : "Google OAuth needs your own OAuth client (Google Cloud Console \u{2192} Credentials \u{2192} OAuth client ID, type \"Desktop app\"): set MERCURY_GEMINI_OAUTH_CLIENT_ID (+_SECRET) or store it from this screen. API-key sign-in needs no client."
+}
+
+function geminiOauthErrorRemedy(code: string, description: string): string {
+  const detail = description != "" ? ` (${description})` : ""
+  if (code == "access_denied") {
+    return `Google refused the sign-in: access_denied${detail} \u{2014} your OAuth app is in testing mode and this Google account is not one of its test users. In Google Cloud Console \u{2192} APIs & Services \u{2192} OAuth consent screen, add your account under Test users, or publish the app; then retry from /logins.`
+  }
+  if (code == "org_internal") {
+    return `Google refused the sign-in: org_internal${detail} \u{2014} the OAuth app is restricted to its own Google Workspace organization. Sign in with an account from that organization, or set the app user type to External in Google Cloud Console \u{2192} OAuth consent screen; then retry from /logins.`
+  }
+  return `Google refused the sign-in: ${code}${detail} \u{2014} fix the OAuth app in Google Cloud Console, then retry from /logins.`
+}
+
+function readGoogleAccountEmail(accessToken: string): string | null uses shell, network fails ConnectFailed {
+  const answer = fetchDeadline.fetchWithProviderDeadline("gemini", LOGIN_EXCHANGE_TIMEOUT_MS, "GET", `${googleUserinfoBase()}/oauth2/v2/userinfo`, { authorization: `Bearer ${accessToken}`, accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+  if (geminiRedirect.isGoogleRedirect(answer.status)) {
+    fail ConnectFailed { message: geminiRedirect.googleRedirectWords(answer.status, "MERCURY_GOOGLE_USERINFO_BASE") }
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    return null
+  }
+  const email = wirecore.text(wirecore.parse(answer.body), "email")
+  return email.includes("@") && email.length < 256 ? email : null
+}
+
+type Caught = { code: string, state: string, error: string, description: string }
+
+function extractCode(pasted: string): Caught {
+  const trimmed = pasted.trim()
+  const url = trimmed.includes("://") ? webUrl.parse(trimmed) : null
+  if (url == null) {
+    return { code: trimmed, state: "", error: "", description: "" }
+  }
+  const asked = authCodeListener.query(url.search.startsWith("?") ? url.search.slice(1) : url.search)
+  return { code: asked.get("code") ?? "", state: asked.get("state") ?? "", error: asked.get("error") ?? "", description: asked.get("error_description") ?? "" }
+}
+
+type Listening = { fd: int, note: string }
+
+function listening(port: int): Listening uses network {
+  try {
+    return { fd: network.listen("127.0.0.1", port), note: "" }
+  } catch (e: network.Taken) {
+    return { fd: -1, note: `loopback listener unavailable (listen EADDRINUSE: address already in use 127.0.0.1:${port}) \u{2014} finish by pasting the redirected URL` }
+  } catch (e: network.Untrusted) {
+    return { fd: -1, note: `loopback listener unavailable (listen EACCES: permission denied 127.0.0.1:${port}) \u{2014} finish by pasting the redirected URL` }
+  }
+}
+
+function awaitCode(listener: int, path: string, state: string, refusal: (code: string, description: string) => string): string uses screen, network, clock fails ConnectFailed {
+  while (true) {
+    const told = SignInFlow.asked()
+    if (told.cancel) {
+      fail ConnectFailed { message: "" }
+    }
+    if (told.line != "") {
+      const pasted = extractCode(told.line)
+      if (pasted.error != "") {
+        fail ConnectFailed { message: refusal(pasted.error, pasted.description) }
+      }
+      if (pasted.code == "") {
+        fail ConnectFailed { message: "no authorization code found in the pasted value" }
+      }
+      if (pasted.state != "" && pasted.state != state) {
+        fail ConnectFailed { message: "pasted state does not match this sign-in attempt" }
+      }
+      return pasted.code
+    }
+    if (listener < 0) {
+      clock.sleep(ACCEPT_STEP_MS)
+      continue
+    }
+    let fd = -1
+    try {
+      fd = network.accept(listener, ACCEPT_STEP_MS)
+    } catch (e: network.TimedOut) {
+      continue
+    } catch (e: network.Closed) {
+      fail ConnectFailed { message: "the sign-in listener closed" }
+    }
+    const target = authCodeListener.asked(fd)
+    const mark = target.indexOf("?")
+    if ((mark < 0 ? target : target.slice(0, mark)) != path) {
+      authCodeListener.answer(fd, 404, "Not found.")
+      continue
+    }
+    const fields = authCodeListener.query(mark < 0 ? "" : target.slice(mark + 1))
+    const code = fields.get("code") ?? ""
+    const error = fields.get("error") ?? ""
+    if (fields.get("state") != state || (code == "" && error == "")) {
+      authCodeListener.answer(fd, 400, "This reply is not for the sign-in Mercury is waiting for.")
+      continue
+    }
+    if (error != "") {
+      authCodeListener.answer(fd, 200, "Google did not authorize Mercury. Return to the terminal.")
+      fail ConnectFailed { message: refusal(error, fields.get("error_description") ?? "") }
+    }
+    authCodeListener.answer(fd, 200, "Signed in to Google Gemini. Return to the terminal.")
+    return code
+  }
+}
+
+function authorizeUrl(base: string, pairs: string[][]): string {
+  return `${base}?${percent.query(pairs)}`
+}
+
+function runGeminiConnect(leg: string): int uses files, screen, shell, network, random, clock, secrets {
+  const plan = leg == "plan"
+  const client = plan ? null : geminiOauthClientConfig()
+  if (!plan && client == null) {
+    return SignInFlow.landed(geminiLogin.geminiConnectFailedReceipt(geminiOauthClientMissingCopy()), false)
+  }
+  if (plan) {
+    antigravityClientContract.peekAntigravityClient()
+  }
+  const verifier = crypto.generateCodeVerifier()
+  const challenge = crypto.generateCodeChallenge(verifier)
+  const state = crypto.generateState()
+  const port = plan ? GEMINI_PLAN_REDIRECT_PORT : GEMINI_REDIRECT_PORT
+  const path = plan ? GEMINI_PLAN_REDIRECT_PATH : GEMINI_REDIRECT_PATH
+  const redirectUri = `http://127.0.0.1:${port}${path}`
+  const clientId = plan ? antigravityClientContract.ANTIGRAVITY_OAUTH_CLIENT_ID : client?.clientId ?? ""
+  let asked = [["response_type", "code"], ["client_id", clientId], ["redirect_uri", redirectUri], ["scope", plan ? antigravityClientContract.ANTIGRAVITY_OAUTH_SCOPE : GEMINI_OAUTH_SCOPE], ["code_challenge", challenge], ["code_challenge_method", "S256"], ["state", state], ["access_type", "offline"]]
+  if (plan) {
+    asked.push(["prompt", "consent"])
+  }
+  const url = authorizeUrl(googleOauthAuthBase(), asked)
+  const listener = listening(port)
+  const head = plan ? geminiConnectGuide.geminiPlanLegLines("opened") : geminiConnectGuide.geminiGuidePaneLines(6, "", "", false)
+  let lines = [...head]
+  if (listener.note != "") {
+    lines.push(listener.note)
+  }
+  lines.push("If nothing opened, visit:")
+  lines.push(url)
+  SignInFlow.offer(url)
+  SignInFlow.show(lines)
+  authCodeListener.openBrowser(url)
+  try {
+    const code = awaitCode(listener.fd, path, state, geminiOauthErrorRemedy)
+    if (listener.fd >= 0) {
+      network.close(listener.fd)
+    }
+    SignInFlow.show([...head, plan ? "Exchanging the authorization code and reading your plan\u{2026}" : "Exchanging the authorization code\u{2026}"])
+    let exchange = [["grant_type", "authorization_code"], ["code", code], ["redirect_uri", redirectUri], ["client_id", clientId]]
+    if (plan) {
+      exchange.push(["client_secret", antigravityClientContract.ANTIGRAVITY_OAUTH_CLIENT_SECRET])
+    } else {
+      const secret = client?.clientSecret
+      if (secret != null) {
+        exchange.push(["client_secret", secret ?? ""])
+      }
+    }
+    exchange.push(["code_verifier", verifier])
+    const granted = postGoogleToken(exchange)
+    const tokens = granted.tokens
+    if (tokens == null) {
+      fail ConnectFailed { message: granted.error }
+    }
+    if (tokens.refreshToken == "") {
+      fail ConnectFailed { message: plan ? GEMINI_PLAN_NO_REFRESH_TOKEN_WORDS : "google returned no refresh token \u{2014} remove the app from your Google account access page and retry the connect" }
+    }
+    if (plan) {
+      const email = readGoogleAccountEmail(tokens.accessToken)
+      let discovered: geminiPlanAccess.Discovered = { projectId: "", tier: {} }
+      try {
+        discovered = geminiPlanAccess.discoverGeminiPlan(tokens.accessToken, antigravityClientContract.antigravityUserAgent())
+      } catch (e: geminiPlanAccess.GeminiPlanHttpError) {
+        fail ConnectFailed { message: e.message }
+      } catch (e: geminiPlanAccess.GeminiPlanStopped) {
+        fail ConnectFailed { message: e.message }
+      }
+      const trouble = keepPair(PLAN_ACCESS, PLAN_REFRESH, tokens)
+      if (trouble != "") {
+        fail ConnectFailed { message: trouble }
+      }
+      const now = clock.now()
+      const written = writeAuthFile({ ...readAuthFile(), plan: { projectId: discovered.projectId, email, tier: discovered.tier, tierReadAtMs: now, lastRefreshMs: now, accessTokenExpiresAtMs: tokens.accessTokenExpiresAtMs, scope: tokens.scope }, preferredSource: "plan" })
+      if (written != "") {
+        fail ConnectFailed { message: written }
+      }
+      signInLedger.recordSignIn("gemini", "subscription")
+    } else {
+      const trouble = keepPair(OAUTH_ACCESS, OAUTH_REFRESH, tokens)
+      if (trouble != "") {
+        fail ConnectFailed { message: trouble }
+      }
+      const written = writeAuthFile({ ...readAuthFile(), tokens: { accessTokenExpiresAtMs: tokens.accessTokenExpiresAtMs, scope: tokens.scope }, lastRefreshMs: clock.now(), preferredSource: "oauth" })
+      if (written != "") {
+        fail ConnectFailed { message: written }
+      }
+      signInLedger.recordSignIn("gemini", "oauth")
+    }
+  } catch (e: ConnectFailed) {
+    if (listener.fd >= 0) {
+      network.close(listener.fd)
+    }
+    if (e.message == "") {
+      return 1
+    }
+    if (!plan && e.message.includes("access_denied")) {
+      SignInFlow.guideBack(3, e.message)
+      return 1
+    }
+    return SignInFlow.landed(geminiLogin.geminiConnectFailedReceipt(e.message), false)
+  } catch (e: shell.NotStarted) {
+    return SignInFlow.landed(geminiLogin.geminiConnectFailedReceipt(`${e.command} could not start`), false)
+  }
+  if (SignInFlow.asked().cancel) {
+    return 1
+  }
+  return SignInFlow.landed(plan ? geminiLogin.finishGeminiPlanConnect() : geminiLogin.finishGeminiOauthConnect(), true)
+}
+
+function rereadGeminiPlanTierOnShow(force: bool): GeminiPlanFacts | null uses files, shell, network, clock, secrets {
+  const plan = readAuthFile().plan
+  if (plan == null || !geminiPlanConnected()) {
+    return null
+  }
+  const read = plan.tierReadAtMs
+  if (!force && read != null && clock.now() - (read ?? 0) < usageFreshness.USAGE_POLL_TTL_MS) {
+    return geminiPlanFacts()
+  }
+  const token = currentGeminiPlanTokens(false)
+  if (token == null) {
+    return null
+  }
+  try {
+    const discovered = geminiPlanAccess.discoverGeminiPlan(token ?? "", antigravityClientContract.antigravityUserAgent())
+    const kept = readAuthFile()
+    const standing = kept.plan
+    if (standing != null) {
+      writeAuthFile({ ...kept, plan: { ...standing, projectId: discovered.projectId, tier: discovered.tier, tierReadAtMs: clock.now() } })
+    }
+  } catch (e: geminiPlanAccess.GeminiPlanHttpError | geminiPlanAccess.GeminiPlanStopped) {
+  }
+  return geminiPlanFacts()
+}
