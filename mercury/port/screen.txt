@@ -1048,3 +1048,6 @@ src/screen/structured-diff/colorDiff.ts -> mercury/screen/structured-diff/Struct
 src/screen/diff/reviewLayer.ts -> mercury/screen/diff/reviewLayer.qk (the /diff dialog's review keys, comment, resolve and send, are not drawn by screen/diff/DiffDialog.qk yet)
 src/screen/copyedit/copyeditFacts.ts -> mercury/screen/copyedit/copyeditFacts.qk
 src/screen/copyedit/copyeditRows.ts -> mercury/screen/copyedit/copyeditRows.qk
+src/screen/chat/submit/submitLine.ts -> mercury/screen/chat/submit/submitLine.qk (readSubmitLine's seat: a slash line goes to the hosted session when its command's seat is the session's or it runs a prompt with its words; clearing the composer and the history are the composer's)
+src/screen/chat/submit/dialogCommand.ts -> mercury/engine/user-input/processSlashCommand.qk (folded: a dialog command runs inside its call while its surface covers the composer, so none queues behind another; onDone's one-line notice or receipt is closed and noticed)
+src/screen/chat/submit/screenCommand.ts -> mercury/screen/chat/Chat.qk (folded: a landing runs inside the call that lands it, so a line typed meanwhile runs after it lands; /concourse's route alias is concourseCommand's; a command's arguments arrive with their pastes expanded)
