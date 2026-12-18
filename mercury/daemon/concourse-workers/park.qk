@@ -1,5 +1,7 @@
 type ConcourseParkOutcome = { outcome: "applied" | "draining" | "noop" | "refused", runnerId: string, released: bool, reason: "" | "already-parked" | "already-parking" | "unknown-session" | "no-kill-channel" | "record-unavailable", detail: string }
 
+const RETIREMENT_EXIT_WAIT_MS = 10000
+
 type ConcourseParkAllReceipt = { parked: string[], draining: string[], released: string[], skipped: string[], refused: string[] }
 
 function parkingThisRunner(rec: concourseRecord.ConcourseWorkerRecordV1): bool {

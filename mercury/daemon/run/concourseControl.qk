@@ -1,0 +1,186 @@
+failure NotYet { asked: string }
+
+type ControlResult = { outcome: "applied" | "noop" | "refused" | "queued" | "draining", detail: string }
+
+const BASE_ADVERTISED = [
+  "pause", "resume", "interrupt", "attach", "detach", "grantWorkflows", "revokeWorkflows", "answerAsk", "answerCloudSeatAsk", "stop", "setModel", "setPermissionMode", "sessionFacts", "setTitle",
+  "focus", "blur", "park", "parkAll", "windowLeaves", "setEffort", "setKit", "setSchedule", "setSpawnSwitch", "stopAgent", "resumeAgent", "withdrawSend", "backgroundShell", "pauseGate", "screenCompanion",
+  "sendNow", "postBoard"
+]
+
+function sessionControlActions(): string[] {
+  let actions: string[] = []
+  for (const row of sessionVerbs.SESSION_VERBS) {
+    const face = row.daemon
+    const action = face?.action
+    if (face != null && face.op == "sessionControl" && action != null) {
+      actions.push(action)
+    }
+  }
+  return actions
+}
+
+function isSessionControlAction(action: string): bool {
+  return sessionControlActions().includes(action)
+}
+
+function unknownControlActionError(): string {
+  const all = sessionControlActions()
+  let advertised: string[] = []
+  for (const key of BASE_ADVERTISED) {
+    const action = sessionVerbs.daemonAction(key)
+    if (all.includes(action) && !advertised.includes(action)) {
+      advertised.push(action)
+    }
+  }
+  for (const action of all) {
+    if (!advertised.includes(action) && action != sessionVerbs.daemonAction("mcpAction") && action != sessionVerbs.daemonAction("mcpTools")) {
+      advertised.push(action)
+    }
+  }
+  return `sessionControl requires { action: ${advertised.join("|")}, sessionId, by }`
+}
+
+function dashed(shorts: string[]): string {
+  return shorts.length == 0 ? "-" : shorts.join(", ")
+}
+
+function dropSelfWakesAtFlip(sessionId: string, by: string, why: saturn.SaturnSelfWakeDropWhy) uses files, shell, screen, clock, random {
+  try {
+    const gone = saturn.dropSaturnSelfWakes(sessionId, by, why)
+    if (gone.dropped.length > 0) {
+      daemonLogStamp.say(`[daemon] ${sessionId}: ${gone.dropped.length} self-paced wake${gone.dropped.length == 1 ? "" : "s"} dropped (${why}) \u{2014} ${gone.dropped.join(", ")}${gone.droppedHolds > 0 ? `, ${gone.droppedHolds} held fire${gone.droppedHolds == 1 ? "" : "s"} with ${gone.dropped.length == 1 ? "it" : "them"}` : ""}`)
+    }
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    debugLog.logForDebugging(`[daemon] ${sessionId}: self-paced wake drop (${why}) failed \u{2014} ${e.words}; the ticker converges it`, "debug")
+  }
+}
+
+function parked(action: string, sessionId: string, by: string, reason: string, rec: concourseRecord.ConcourseWorkerRecordV1): ControlResult uses files, shell, screen, network, clock, random, secrets {
+  const out = park.parkConcourseSession(sessionId, by, reason == concourseRecord.ARCHIVE_REASON ? reason : null, true)
+  if (out.outcome == "refused") {
+    return { outcome: "refused", detail: out.detail == "" ? out.reason : out.detail }
+  }
+  if (out.outcome == "noop" && out.reason == "already-parked") {
+    return { outcome: "noop", detail: out.reason }
+  }
+  if (out.outcome == "draining") {
+    return { outcome: "draining", detail: `${out.runnerId} finishes its turn, then parks` }
+  }
+  if (out.outcome == "applied" && out.released) {
+    return { outcome: "applied", detail: `released newborn ${out.runnerId}` }
+  }
+  const until = clock.now() + park.RETIREMENT_EXIT_WAIT_MS
+  while (concourseStore.readSessionWorkers().get(rec.runnerId)?.parkIntent != null && clock.now() < until) {
+    clock.sleep(50)
+  }
+  const now = concourseStore.readSessionWorkers().get(rec.runnerId)
+  if (now?.parkIntent != null) {
+    return { outcome: "draining", detail: `${rec.runnerId} is still leaving the session` }
+  }
+  return now?.parkedAt != null ? { outcome: "applied", detail: `parked ${rec.runnerId}` } : { outcome: "refused", detail: `${rec.runnerId} did not ${action}` }
+}
+
+function concourseControl(action: string, sessionId: string, by: string, raw: Map<string, json.Value>): ControlResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  if (action == sessionVerbs.daemonAction("parkAll")) {
+    const all = park.parkAllConcourseSessions(by, null, true, true)
+    daemonLogStamp.say(`[daemon] ${action} by ${by}: parked ${all.parked.length}, draining ${all.draining.length}, released ${all.released.length} newborn(s), skipped ${all.skipped.length}${all.refused.length > 0 ? `, refused ${all.refused.join(", ")}` : ""}`)
+    return { outcome: "applied", detail: `parked ${dashed(all.parked)} \u{b7} draining ${dashed(all.draining)} \u{b7} released ${dashed(all.released)} \u{b7} skipped ${dashed(all.skipped)}` }
+  }
+  if (action == sessionVerbs.daemonAction("windowLeaves")) {
+    owner.windowLeaves(by)
+    return { outcome: "applied", detail: "" }
+  }
+  const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  if (rec == null) {
+    return { outcome: "refused", detail: "unknown-session: no live worker record owns this session" }
+  }
+  if (action == sessionVerbs.daemonAction("park")) {
+    return parked(action, sessionId, by, protocol.text(raw, "reason"), rec)
+  }
+  if (action == sessionVerbs.daemonAction("setTitle")) {
+    const titled = concourseFocus.setConcourseSessionTitle(sessionId, protocol.text(raw, "title").slice(0, 200), protocol.text(raw, "titleSource") == "minted" ? "minted" : "operator")
+    return { outcome: titled.outcome, detail: titled.detail }
+  }
+  if (action == sessionVerbs.daemonAction("focus") || action == sessionVerbs.daemonAction("blur")) {
+    const focusing = action == sessionVerbs.daemonAction("focus")
+    const named = raw.get("terminalApplication")
+    let terminal: concourseRecord.TerminalApplication | null = null
+    if (named != null && named.kind == "map") {
+      terminal = { identity: protocol.text(named.map, "identity"), name: protocol.text(named.map, "name"), windowId: protocol.text(named.map, "windowId") == "" ? null : protocol.text(named.map, "windowId"), tty: protocol.text(named.map, "tty") == "" ? null : protocol.text(named.map, "tty") }
+    }
+    const out = focusing ? concourseFocus.focusConcourseSession(sessionId, by, raw.has("terminalApplication"), terminal) : concourseFocus.blurConcourseSession(sessionId, by)
+    if (out.outcome == "applied") {
+      return { outcome: "applied", detail: `${action} ${out.runnerId}${focusing && out.cleared.length > 0 ? ` \u{2014} seat left ${out.cleared.join(", ")}` : ""}` }
+    }
+    return { outcome: out.outcome, detail: out.reason }
+  }
+  if (action == sessionVerbs.daemonAction("interrupt")) {
+    if (runnerConnection.connectionOf(rec.runnerId) == null) {
+      return { outcome: "refused", detail: "worker has no live runner door" }
+    }
+    if (runnerConnection.closed(rec.runnerId)) {
+      return { outcome: "refused", detail: "the interrupt did not reach the runner: its door is closed" }
+    }
+    const hard = protocol.flag(raw, "hard")
+    const turnId = protocol.text(raw, "turnId").slice(0, 128)
+    const clientOpId = protocol.text(raw, "clientOpId").slice(0, 128)
+    let params: Map<string, json.Value> = new Map()
+    if (clientOpId != "") {
+      params.set("op_id", { kind: "string", string: `concourse-interrupt-${clientOpId}` })
+    }
+    if (hard) {
+      params.set("hard", { kind: "bool", bool: true })
+    }
+    if (turnId != "") {
+      params.set("turn_id", { kind: "string", string: turnId })
+    }
+    let interrupted = false
+    try {
+      const cut = runnerConnection.request(rec.runnerId, sessionVerbs.runnerName("interrupt"), { kind: "map", map: params }, null)
+      interrupted = cut.kind == "map" && protocol.flag(cut.map, "interrupted")
+    } catch (e: peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError) {
+      interrupted = false
+    }
+    if (turnId != "" && !interrupted) {
+      return { outcome: "noop", detail: `turn ${turnId} is not running in ${rec.runnerId}, so nothing was interrupted` }
+    }
+    dropSelfWakesAtFlip(sessionId, by, "interrupted")
+    return { outcome: "applied", detail: `${hard ? "second interrupt" : action} ${rec.runnerId}` }
+  }
+  if (action == sessionVerbs.daemonAction("stop")) {
+    owner.cutTurn(rec.runnerId, "")
+    const out = stop.stopConcourseSession(sessionId, by, null)
+    if (out.outcome == "applied") {
+      dropSelfWakesAtFlip(sessionId, by, "stopped")
+      return { outcome: "applied", detail: out.acknowledged ? `stopped ${out.runnerId}` : `stop sent \u{2014} ${out.runnerId} ends its turn and its crewmates; the row reads stopped once it is gone` }
+    }
+    if (out.outcome == "noop") {
+      return { outcome: "noop", detail: out.reason }
+    }
+    return { outcome: "refused", detail: out.reason }
+  }
+  if (action == sessionVerbs.daemonAction("grantWorkflows") || action == sessionVerbs.daemonAction("revokeWorkflows")) {
+    const out = action == sessionVerbs.daemonAction("grantWorkflows") ? concourseFocus.grantConcourseWorkflows(sessionId, by) : concourseFocus.revokeConcourseWorkflows(sessionId)
+    if (out.outcome == "applied") {
+      return { outcome: "applied", detail: `${action} ${rec.runnerId}` }
+    }
+    return { outcome: out.outcome, detail: out.reason == "cap-one" && out.detail != "" ? out.detail : out.reason }
+  }
+  if (action == sessionVerbs.daemonAction("pause")) {
+    const out = settle.pauseConcourseWorker(rec.runnerId, by)
+    return { outcome: out.outcome, detail: out.outcome == "applied" ? `${action} ${rec.runnerId}` : out.reason }
+  }
+  if (action == sessionVerbs.daemonAction("resume")) {
+    const out = settle.resumeConcourseWorker(rec.runnerId)
+    if (out.outcome == "refused") {
+      return { outcome: "refused", detail: out.reason }
+    }
+    const fresh = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+    if (fresh != null && fresh.attachedAt == null && !workerIdentity.workerPidAlive(fresh)) {
+      fail NotYet { asked: "bringing a resumed session's runner back (waits for daemon/concourse-workers/revive)" }
+    }
+    return { outcome: out.outcome, detail: out.outcome == "applied" ? `${action} ${rec.runnerId}` : out.reason }
+  }
+  fail NotYet { asked: `the session's ${action} (waits for daemon/session-seat)` }
+}

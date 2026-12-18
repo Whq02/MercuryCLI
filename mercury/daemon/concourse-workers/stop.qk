@@ -1,7 +1,9 @@
+type StopReason = "already-stopped" | "unknown-session" | "no-kill-channel"
+
 type ConcourseStopOutcome =
   | { outcome: "applied", runnerId: string, acknowledged: bool }
-  | { outcome: "noop", reason: "already-stopped" }
-  | { outcome: "refused", reason: "unknown-session" | "no-kill-channel", detail?: string }
+  | { outcome: "noop", reason: StopReason }
+  | { outcome: "refused", reason: StopReason, detail?: string }
 
 function stopConcourseSession(sessionId: string, by: string, retired: concourseRecord.Retired | null): ConcourseStopOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
   let out: ConcourseStopOutcome = { outcome: "refused", reason: "unknown-session" }
