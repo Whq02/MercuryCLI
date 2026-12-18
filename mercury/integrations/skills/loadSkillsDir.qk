@@ -709,24 +709,51 @@ function getPromptForCommand(skill: Skill, args: string, use: tool.Use): string 
   return content
 }
 
-function getSkillToolCommands(cwd: string): Skill[] uses files, shell {
-  let out: Skill[] = []
-  let names: string[] = []
+function skillCommands(cwd: string): Skill[] uses files, shell {
   const builtin = commands.builtInCommandNames()
   const bundled = bundledSkills.getBundledSkills()
   const displaced = bundled.filter(skill => builtin.includes(skill.name))
   const custom = getSkillDirCommands(cwd).concat(extensionCommands.getExtensionCommands(), extensionCommands.getExtensionSkills(), getDynamicSkills()).filter(skill => !builtin.includes(skill.name))
-  for (const skill of displaced.concat(bundled.filter(skill => !builtin.includes(skill.name)), custom)) {
+  return displaced.concat(bundled.filter(skill => !builtin.includes(skill.name)), custom)
+}
+
+function listedSkill(skill: Skill): bool {
+  return skill.loadedFrom == "bundled" || skill.loadedFrom == "skills" || skill.hasUserSpecifiedDescription || skill.whenToUse != null
+}
+
+function getSkillToolCommands(cwd: string): Skill[] uses files, shell {
+  let out: Skill[] = []
+  let names: string[] = []
+  for (const skill of skillCommands(cwd)) {
     if (names.includes(skill.name)) {
       continue
     }
     if (skill.disableModelInvocation) {
       continue
     }
-    if (skill.loadedFrom == "bundled" || skill.loadedFrom == "skills" || skill.hasUserSpecifiedDescription || skill.whenToUse != null) {
+    if (listedSkill(skill)) {
       names.push(skill.name)
       out.push(skill)
     }
   }
   return out
+}
+
+function skillsRosterOf(cwd: string): json.Value[] uses files, shell {
+  let rows: json.Value[] = []
+  let names: string[] = []
+  for (const skill of skillCommands(cwd)) {
+    if (names.includes(skill.name) || !listedSkill(skill)) {
+      continue
+    }
+    names.push(skill.name)
+    let row: Map<string, json.Value> = new Map()
+    row.set("name", { kind: "string", string: skill.name })
+    row.set("description", { kind: "string", string: skill.description })
+    if (skill.disableModelInvocation) {
+      row.set("state", { kind: "string", string: "invocable" })
+    }
+    rows.push({ kind: "map", map: row })
+  }
+  return rows
 }

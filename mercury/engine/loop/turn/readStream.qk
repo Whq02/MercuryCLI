@@ -16,8 +16,14 @@ function display(text: string) uses screen {
   }
 }
 
-door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+  if (show && request.oneShot != true) {
+    const promptTokens = streamIdleBudget.estimateRequestTokens(request)
+    const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
+    runnerRows.waiting(cold, promptTokens, engineModel.getPublicModelDisplayName(request.model) ?? request.model, streamIdleBudget.firstByteBudgetMs(cold, promptTokens, streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null), null), tries, clock.now())
+  }
   let stream = callModelRouter.routedCallModel(target, request, account, typed, road) catch (e: modelaccess.Unsigned) {
+    runnerRows.waited(clock.now())
     return withRetry.problem("auth", e.why)
   }
   let newline = false
@@ -27,6 +33,9 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   chantGuard.dropStreamChant(request.seat ?? "")
   while (!stream.done && !chanted && !crew.halted(request.seat ?? "") && !(bounded && foldBound.expired(request.seat ?? "", clock.now()))) {
     const batch = driver.within(stream, GLANCE)
+    if (stream.head || stream.done) {
+      runnerRows.waited(clock.now())
+    }
     if (bounded && batch.length > 0) {
       foldStatusAndRestore.heard(request.seat ?? "", clock.now(), batch)
     }
@@ -52,6 +61,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
       }
     }
   }
+  runnerRows.waited(clock.now())
   providerUsage.recordRateHeaders(road.kind, stream.headers, clock.now())
   const reply = driver.finish(stream)
   driver.close(stream)

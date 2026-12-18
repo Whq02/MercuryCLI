@@ -6,6 +6,7 @@ let session = ""
 let turns = 0
 let flight: Flight | null = null
 let rows: json.Value[] = []
+let waitOpen = false
 
 door function arm(sessionId: string, partialRows: bool) {
   armed = true
@@ -139,6 +140,22 @@ door function replied(parts: dialog.Part[], usage: dialog.Usage, stop: string, n
   g.block = 0
   g.open = ""
   flight = g
+}
+
+door function waiting(cold: bool, promptTokens: int, model: string, budgetMs: int, attempt: int, now: int) {
+  const f = flight
+  if (armed && f != null) {
+    waitOpen = true
+    rows.push(project.stamp(project.waitFirstByteRow(scopeOf(session, f.turn), cold, promptTokens, model, budgetMs, now, attempt), now))
+  }
+}
+
+door function waited(now: int) {
+  const f = flight
+  if (armed && f != null && waitOpen) {
+    waitOpen = false
+    rows.push(project.stamp(project.waitDoneRow(scopeOf(session, f.turn)), now))
+  }
 }
 
 door function running(call: dialog.Part, now: int) {

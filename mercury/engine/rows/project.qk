@@ -171,6 +171,19 @@ function waitDoneRow(scope: RowScope): json.Value {
   return scoped(scope, { type: str("wait"), state: str("done") })
 }
 
+function waitFirstByteRow(scope: RowScope, cold: bool, promptTokens: int, model: string, budgetMs: int, sinceMs: int, attempt: int): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", str("wait"))
+  fields.set("state", str("first_byte"))
+  fields.set("cold", { kind: "bool", bool: cold })
+  fields.set("prompt_tokens_estimate", int(promptTokens))
+  fields.set("model", str(model))
+  fields.set("budget_ms", int(budgetMs))
+  fields.set("since_ms", int(sinceMs))
+  fields.set("attempt", int(attempt))
+  return scoped(scope, fields)
+}
+
 function heartbeatRow(scope: RowScope): json.Value {
   return scoped(scope, { type: str("heartbeat") })
 }
