@@ -94,6 +94,73 @@ function mintAction(_operands: string[], _given: Map<string, string[]>): int use
   return 1
 }
 
+function finish(stored: compatRoadLogin.Stored): int uses screen {
+  if (stored.ok) {
+    screen.print(stored.receipt)
+    return 0
+  }
+  screen.error(stored.receipt)
+  return 1
+}
+
+function storedByFamily(family: string, key: string, coding: bool): compatRoadLogin.Stored | null uses files, shell, network, secrets, clock, random, screen {
+  switch (family) {
+    case "openai": return openaiLogin.storeOpenaiApiKeyLogin(key)
+    case "openrouter": return openrouterLogin.storeOpenrouterApiKeyLogin(key)
+    case "gemini": return geminiLogin.storeGeminiApiKeyLogin(key)
+    case "huggingface": return huggingfaceLogin.storeHuggingfaceTokenLogin(key)
+    case "moonshot": return moonshotLogin.storeMoonshotApiKeyLogin(key)
+    case "zai": return zaiLogin.storeZaiApiKeyLogin(key, coding ? "coding" : "general")
+    case "deepseek": return deepseekLogin.storeDeepseekApiKeyLogin(key)
+    case "xai": return xaiLogin.storeXaiApiKeyLogin(key)
+    case "meta": return metaLogin.storeMetaApiKeyLogin(key)
+    case "mistral": return mistralLogin.storeMistralApiKeyLogin(key)
+    case "nous": return nousLogin.storeNousApiKeyLogin(key)
+    case "zen": return zenLogin.storeZenApiKeyLogin(key)
+    case "minimax": return minimaxLogin.storeMinimaxApiKeyLogin(key)
+    case "together": return togetherLogin.storeTogetherApiKeyLogin(key)
+    case "cohere": return cohereLogin.storeCohereApiKeyLogin(key)
+    case "groq": return groqLogin.storeGroqApiKeyLogin(key)
+    case "melious": return meliousLogin.storeMeliousApiKeyLogin(key)
+    case "orcarouter": return orcarouterLogin.storeOrcarouterApiKeyLogin(key)
+    case "cerebras": return cerebrasLogin.storeCerebrasApiKeyLogin(key)
+    case "fireworks": return fireworksLogin.storeFireworksApiKeyLogin(key)
+    case "qwen": return qwenLogin.storeQwenApiKeyLogin(key)
+    case "devin": return devinLogin.storeDevinApiKeyLogin(key)
+    case "bedrock": return bedrockLogin.storeBedrockApiKeyLogin(key)
+  }
+  return null
+}
+
+function keyLogin(raw: string, family: string, key: string, coding: bool): int uses files, shell, screen, network, clock, random, secrets {
+  if (family == "anthropic") {
+    const trouble = signin.keepKey("anthropic", key)
+    return finish(trouble == "" ? { ok: true, stored: true, receipt: "Anthropic API key stored." } : { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` })
+  }
+  const host = family.startsWith("compat/") && !configured().some(endpoint => !endpoint.builtIn && `compat/${endpoint.name}` == family) ? keyHost.keyHostById(family.slice(7)) : null
+  const label = host != null ? host.label : family.startsWith("compat/") ? family : routeLaw.providerDisplayName(family)
+  if (key == "") {
+    return finish({ ok: false, stored: false, receipt: `No ${label} API key entered \u{2014} nothing stored.` })
+  }
+  const compat = family == "openai-compat" || family.startsWith("compat/")
+  let outcome: compatRoadLogin.Stored | null = null
+  try {
+    outcome = compat ? compatLogin.storeCompatApiKeyLogin(family == "openai-compat" ? "default" : family.slice(7), key, clock.now()) : storedByFamily(family, key, coding)
+  } catch (e: secrets.Exposed) {
+    return finish({ ok: false, stored: false, receipt: "Could not store the key: The sign-in store is not private." })
+  } catch (e: secrets.Denied) {
+    return finish({ ok: false, stored: false, receipt: "Could not store the key: Cannot update the sign-in store." })
+  }
+  if (outcome == null) {
+    screen.error(unknownAuthFamilyMessage(raw))
+    return 1
+  }
+  if (outcome.ok) {
+    catalogueOnDemand.readCatalogueIfPending(compat ? "openai-compat" : family, true) catch {}
+  }
+  return finish(outcome)
+}
+
 function loginAction(operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
   const raw = operands.at(0) ?? ""
   const family = raw.trim() == "" ? "anthropic" : normalizeTerminalAuthFamily(raw)
@@ -107,12 +174,7 @@ function loginAction(operands: string[], given: Map<string, string[]>): int uses
   const name = family == "openai-compat" ? "compat" : family
   const key = commandLine.text(given, "key")
   if (key != null) {
-    const id = route.login(name)
-    if (id == null) {
-      screen.error(unknownAuthFamilyMessage(raw))
-      return 1
-    }
-    return signin.keep(id, key)
+    return keyLogin(raw, family, key.trim(), commandLine.on(given, "coding"))
   }
   if (commandLine.on(given, "device")) {
     return browser.signIn(name, true)
