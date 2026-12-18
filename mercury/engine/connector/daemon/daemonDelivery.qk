@@ -85,9 +85,6 @@ function deliver(id: string, text: string, opts: Options, now: int): connectorTy
   const meta = opts.meta != null
   const begun = daemonConnector.sendBegun(id, draftKey, opts.named, expanded, text, mode, pastes, meta, boardSeam.uuid(), now)
   const answering: string | null = meta || opts.named != null || begun.clientMessageId != begun.provisionalId ? null : openQuestion(id)
-  if (answering != null) {
-    return settle(id, begun, draftKey, "refused", `answering an open question waits on screen/concourse-model/boardControl.executeBoardControl (${answering})`, opts.notes, clock.now())
-  }
   while (daemonConnector.admitting(id)) {
     clock.sleep(ADMISSION_POLL_MS)
   }
@@ -98,6 +95,14 @@ function deliver(id: string, text: string, opts: Options, now: int): connectorTy
   const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)
   if (!ensured.ok) {
     return settle(id, begun, draftKey, "failed", `${ensured.reason} \u{2014} \u{21b5} again retries`, opts.notes, clock.now())
+  }
+  if (answering != null) {
+    const content: json.Value[] = images.length > 0 ? (expanded != "" ? [textBlock(expanded)].concat(images) : images) : []
+    const receipt = boardControl.executeBoardControl({ verb: "obligation.answer", obligationId: answering, sessionId: id, clientMessageId: begun.clientMessageId, answer: expanded, content, by: "operator" })
+    if (receipt.outcome == "applied" || receipt.outcome == "noop") {
+      return settle(id, begun, draftKey, "delivered", null, opts.notes, clock.now())
+    }
+    return settle(id, begun, draftKey, receipt.outcome == "failed" ? "held" : "refused", receipt.detail, opts.notes, clock.now())
   }
   daemonConnector.seatVerb("focus", id)
   let request: Map<string, json.Value> = new Map()

@@ -130,7 +130,8 @@ function classifiers(): ActivityClassifier[] {
     { name: "acp-tool-call", precedence: 120, matches: input => acpToolCall(input) != null, lift: liftToolCall },
     { name: "acp-plan", precedence: 130, matches: input => wirecore.text(updateOf(input), "sessionUpdate") == "plan", lift: input => base(input, "plan", "updated", "the plan", "running") },
     { name: "acp-message-chunk", precedence: 320, matches: input => wirecore.text(updateOf(input), "sessionUpdate") == "agent_message_chunk", lift: liftMessageChunk },
-    { name: "mercury-review-artifact", precedence: 330, matches: input => input.event.kind == "mercury.review", lift: liftReview }
+    { name: "mercury-review-artifact", precedence: 330, matches: input => input.event.kind == "mercury.review", lift: liftReview },
+    { name: "board-control", precedence: 331, matches: input => input.event.kind == boardControl.BOARD_CONTROL_EVENT_KIND, lift: boardControl.boardControlActivity }
   ]
 }
 
