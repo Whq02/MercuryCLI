@@ -8,6 +8,8 @@ type Unavailable = { note: string, remedies: string[], pinned: bool }
 
 type Resolved = { ok: sessionShapes.Resolution | null, unavailable: Unavailable | null }
 
+type BrowserReadiness = { ready: bool, line: string, detail: string, fix: string | null }
+
 const FAMILIES: FamilyLocations[] = [
   { family: "chrome", label: "Google Chrome", darwin: ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"], linuxBinaries: ["google-chrome", "google-chrome-stable"], win32: ["C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"] },
   { family: "edge", label: "Microsoft Edge", darwin: ["/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"], linuxBinaries: ["microsoft-edge", "microsoft-edge-stable"], win32: ["C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe", "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"] },
@@ -234,6 +236,40 @@ function resolveBrowser(): Resolved uses files, shell {
   return {
     ok: null,
     unavailable: { note: prompts.BROWSER_NO_MANAGED, remedies: [prompts.BROWSER_REMEDY_PROVISION, prompts.BROWSER_REMEDY_INSTALL], pinned: false }
+  }
+}
+
+function describeBrowserReadiness(): BrowserReadiness uses files, shell {
+  const resolution = resolveBrowser()
+  const installed = detectInstalledBrowsers()
+  let discovery: string[] = []
+  let labels: string[] = []
+  for (const b of installed) {
+    discovery.push(prompts.browserInstalledDiscovery(b.label, b.executablePath))
+    labels.push(b.label)
+  }
+  const ok = resolution.ok
+  if (ok != null) {
+    const line = ok.source == "operator-pin" ? prompts.browserReadyPin(ok.executablePath) : prompts.browserReadyManaged(ok.buildId, browserCacheDir())
+    let detail = [prompts.browserReadyExecutable(ok.executablePath)]
+    if (discovery.length > 0) {
+      detail.push(discovery.join("\n"))
+    }
+    return { ready: true, line, detail: detail.join("\n"), fix: null }
+  }
+  const missing = resolution.unavailable ?? { note: "", remedies: [], pinned: false }
+  const apps = installed.length > 0 ? prompts.browserAppsNeverLaunched(labels.join(" \u{b7} "), installed.length == 1) : prompts.BROWSER_INSTALLED_APPS_NEVER_LAUNCHED
+  let detail: string[] = []
+  for (const part of [missing.note, discovery.join("\n")].concat(missing.remedies)) {
+    if (part != "") {
+      detail.push(part)
+    }
+  }
+  return {
+    ready: false,
+    line: missing.pinned ? missing.note : prompts.browserNoManagedReadiness(apps),
+    detail: detail.join("\n"),
+    fix: missing.pinned ? prompts.BROWSER_PIN_REMEDY : prompts.BROWSER_INSTALL_FIX
   }
 }
 
