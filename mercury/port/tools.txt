@@ -548,3 +548,4 @@ src/tools/lsp/workspace/cmake.ts -> mercury/tools/lsp/workspace/cmakeTargets.qk 
 src/tools/lsp/workspace/graph.ts -> mercury/tools/lsp/workspace/workspaceGraph.qk (picomatch's rules are mercury/tools/lsp/workspace/globRegex.qk, on our regex)
 src/tools/lsp/workspace/targets.ts -> mercury/tools/lsp/workspace/testTargets.qk
 src/tools/lsp/workspace/testMap.ts -> mercury/tools/lsp/workspace/testMap.qk (the map is .quicksilver/test-map.json)
+src/tools/shell/backgroundRequest.ts -> mercury/tools/shell/backgroundRequest.qk

@@ -106,9 +106,13 @@ function moved(p: Plan, stdout: string, isTail: bool, byUser: bool, afterMs: int
 }
 
 function awaited(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random, screen {
-  if (p.seat == "") {
-    chat.backgroundAsked()
-  }
+  backgroundRequest.registerShellRun(p.id, p.seat)
+  const part = watched(toolUseId, p)
+  backgroundRequest.unregisterShellRun(p.id)
+  return part
+}
+
+function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random, screen {
   while (true) {
     const state = shellTaskState.glance(p.id)
     if (state == null || taskBase.isTerminalTaskStatus(state.status)) {
@@ -123,7 +127,7 @@ function awaited(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
         const seen = readOutputSoFar(p.output, p.budget.effective)
         return answered(toolUseId, moved(p, seen.stdout, seen.isTail, false, p.effective), p)
       }
-    } else if (p.seat == "" && chat.backgroundAsked()) {
+    } else if (backgroundRequest.requested(p.id)) {
       if (shellTask.backgroundTask(p.id, 0)) {
         return answered(toolUseId, moved(p, readOutputSoFar(p.output, p.budget.effective).stdout, false, true, 0), p)
       }
