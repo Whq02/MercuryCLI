@@ -851,3 +851,198 @@ function renderDocumentBytes(buf: string, ext: string, filePath: string): string
   }
   return `(document: ${ext})\n${body}`.trimEnd()
 }
+
+const SQLITE_SAMPLE_ROWS = 20
+
+type SqliteSample = { cols: string[], rows: string[] }
+
+function clipped(text: string, most: int, units: bool): string {
+  if (text.length <= most) {
+    return text
+  }
+  let out = ""
+  let count = 0
+  for (const ch of text) {
+    const size = units && ch.length == 4 ? 2 : 1
+    if (count + size > most) {
+      return `${out}\u{2026}`
+    }
+    out += ch
+    count += size
+  }
+  return out
+}
+
+function formatCellValue(v: sqliteFile.Cell): string {
+  switch (v.kind) {
+    case "null":
+      return "NULL"
+    case "blob":
+      return `<BLOB ${v.int}B>`
+    case "int":
+      return `${v.int}`
+    case "real":
+      return `${v.real}`
+  }
+  return clipped(clipped(v.text, 200, false).split("\r\n").join(" ").split("\n").join(" "), 200, true)
+}
+
+function queryBoundedSqliteRows(db: sqliteFile.Db, object: sqliteFile.Object, limit: int): SqliteSample uses files fails sqliteFile.Malformed {
+  const shape = sqliteSchema.tableOf(object.sql)
+  let shown: int[] = []
+  let cols: string[] = []
+  for (let i = 0; i < shape.columns.length; i += 1) {
+    if (shape.columns[i].hidden == 0) {
+      shown.push(i)
+      cols.push(shape.columns[i].name)
+    }
+  }
+  let rows: string[] = []
+  if (cols.length == 0) {
+    return { cols, rows }
+  }
+  for (const row of sqliteFile.rows(db, object.root, shape.withoutRowid, limit, sqliteTargetPreview.RICH_ENTRY_MAX_BYTES)) {
+    const cells = sqliteSchema.values(shape, row)
+    rows.push(shown.map(i => formatCellValue(cells[i])).join("\t"))
+  }
+  return { cols, rows }
+}
+
+function sqliteObjects(db: sqliteFile.Db | null): sqliteFile.Object[] uses files fails sqliteFile.Malformed {
+  if (db == null) {
+    return []
+  }
+  let kept: sqliteFile.Object[] = []
+  for (const o of sqliteFile.objects(db)) {
+    if ((o.kind == "table" || o.kind == "view") && !(o.name.length > 6 && o.name.toLowerCase().startsWith("sqlite"))) {
+      kept.push(o)
+    }
+  }
+  return kept.sort((a, b) => a.kind != b.kind ? (a.kind < b.kind ? -1 : 1) : a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+}
+
+function findSqliteObject(objects: sqliteFile.Object[], name: string): sqliteFile.Object | null {
+  for (const o of objects) {
+    if (o.name == name || o.name.toLowerCase() == name.toLowerCase()) {
+      return o
+    }
+  }
+  return null
+}
+
+function renderSqliteRowTarget(db: sqliteFile.Db, dbPath: string, object: sqliteFile.Object, selector: sqliteTargetPreview.SqliteRowSelector): richFormatLane.RichRender uses files fails RichRefusal | sqliteFile.Malformed | sqliteTargetPreview.ContainerRefusal {
+  const shape = sqliteSchema.tableOf(object.sql)
+  const address = sqliteTargetPreview.sqliteTableShape(shape, object.name)
+  const picked = sqliteTargetPreview.selectSqliteRows(db, object, shape, address, selector)
+  if (picked.rows.length == 0) {
+    fail RichRefusal { message: prompts.sqliteRowNotFound(object.name, picked.matchColumn, selector.value, dbPath) }
+  }
+  if (picked.rows.length > 1) {
+    fail RichRefusal { message: prompts.sqliteRowAmbiguous(object.name, picked.matchColumn, selector.value) }
+  }
+  let names: string[] = []
+  let cells: sqliteFile.Cell[] = []
+  if (address.kind == "rowid") {
+    names.push(address.column)
+    cells.push(sqliteFile.whole(picked.rows[0].rowid))
+  }
+  for (let i = 0; i < shape.columns.length; i += 1) {
+    if (shape.columns[i].hidden == 2) {
+      fail RichRefusal { message: prompts.notBuiltYet(`a generated column's value (${shape.columns[i].name}: a SQL engine)`) }
+    }
+    names.push(shape.columns[i].name)
+    cells.push(picked.rows[0].cells[i])
+  }
+  return { text: sqliteTargetPreview.renderSqliteRow(names, cells), ownBytes: true }
+}
+
+function renderSqliteTarget(dbPath: string, subtarget: string): richFormatLane.RichRender uses files fails RichRefusal {
+  const addressed = subtarget.includes("/")
+  try {
+    sqliteTargetPreview.statBoundedContainer(dbPath, addressed ? 0x7fffffffffffffff : sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES)
+    const db = sqliteFile.open(dbPath)
+    const objects = sqliteObjects(db)
+    if (subtarget != "" && db != null) {
+      let target = findSqliteObject(objects, subtarget)
+      if (target != null && addressed) {
+        sqliteTargetPreview.statBoundedContainer(dbPath, sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES)
+      }
+      if (target == null && addressed) {
+        const parsed = sqliteTargetPreview.parseSqliteSubtarget(subtarget)
+        const selector = parsed.selector
+        if (!parsed.ok || selector == null) {
+          fail RichRefusal { message: parsed.reason }
+        }
+        target = findSqliteObject(objects, parsed.table)
+        if (target == null) {
+          fail RichRefusal { message: prompts.sqliteObjectNotFound(parsed.table, dbPath, objects.length > 0 ? objects.map(o => o.name).join(", ") : "(none)") }
+        }
+        if (target.kind == "view") {
+          fail RichRefusal { message: prompts.sqliteViewNoRows(target.name, dbPath) }
+        }
+        if (sqliteSchema.tableOf(target.sql).virtual) {
+          fail RichRefusal { message: prompts.sqliteVirtualNoRows(target.name, dbPath) }
+        }
+        return renderSqliteRowTarget(db, dbPath, target, selector)
+      }
+      if (target == null) {
+        fail RichRefusal { message: prompts.sqliteObjectNotFound(subtarget, dbPath, objects.length > 0 ? objects.map(o => o.name).join(", ") : "(none)") }
+      }
+      if (target.kind == "view") {
+        fail RichRefusal { message: prompts.notBuiltYet("a view's rows (a SQL engine written in Quicksilver)") }
+      }
+      if (sqliteSchema.tableOf(target.sql).virtual) {
+        fail RichRefusal { message: prompts.notBuiltYet("a virtual table's rows (its module, written in Quicksilver)") }
+      }
+      const sample = queryBoundedSqliteRows(db, target, 100)
+      let lines = [prompts.sqliteTableHead("table", target.name, `rows: ${sqliteFile.count(db, target.root, 0)}`)]
+      if (target.sql != "") {
+        lines.push(target.sql.trim())
+      }
+      if (sample.rows.length > 0 && sample.cols.length > 0) {
+        lines.push(sample.cols.join("\t"))
+        for (const row of sample.rows) {
+          lines.push(row)
+        }
+      }
+      return { text: lines.join("\n"), ownBytes: false }
+    }
+    if (subtarget != "") {
+      fail RichRefusal { message: prompts.sqliteObjectNotFound(subtarget, dbPath, "(none)") }
+    }
+    let lines = [prompts.sqliteOverviewHead(objects.length), prompts.sqliteSqlRows(json.stringify(`${dbPath}#read?sql=SELECT * FROM sqlite_schema`))]
+    for (const o of objects) {
+      lines.push("")
+      let detail = prompts.notBuiltYet("a SQL engine written in Quicksilver")
+      let sample: SqliteSample = { cols: [], rows: [] }
+      if (o.kind == "view") {
+        detail = `view, ${detail}`
+      } else if (db != null && sqliteSchema.tableOf(o.sql).virtual) {
+        detail = `table, ${detail}`
+      } else if (db != null) {
+        try {
+          const total = sqliteFile.count(db, o.root, 0)
+          detail = `table, ${total} ${total == 1 ? "row" : "rows"}`
+          sample = queryBoundedSqliteRows(db, o, SQLITE_SAMPLE_ROWS)
+        } catch (e: sqliteFile.Malformed) {
+          detail = `table, ${e.message}`
+        }
+      }
+      lines.push(`## ${o.name} (${detail})`)
+      if (o.sql != "") {
+        lines.push(o.sql.trim())
+      }
+      if (sample.rows.length > 0 && sample.cols.length > 0) {
+        lines.push(sample.cols.join("\t"))
+        for (const row of sample.rows) {
+          lines.push(row)
+        }
+      }
+    }
+    return { text: lines.join("\n"), ownBytes: false }
+  } catch (e: sqliteFile.Malformed) {
+    fail RichRefusal { message: e.message }
+  } catch (e: sqliteTargetPreview.ContainerRefusal) {
+    fail RichRefusal { message: e.message }
+  }
+}

@@ -69,3 +69,172 @@ function statBoundedContainer(filePath: string, maximum: int): int uses files fa
   }
   return st.size
 }
+
+const SQLITE_IDENTIFIER = regex.compile("^[A-Za-z_][A-Za-z0-9_]*$", "")
+const SQL_LIKE = regex.compile("[;'\"`\\u0000-\\u001f]|--|/\\*|\\s+(?:OR|AND|UNION|SELECT|INSERT|UPDATE|DELETE|DROP|WHERE)\\b", "i")
+const COLUMN_SQL = regex.compile("\\s|--|/\\*|;", "")
+const KEY_INTEGER = regex.compile("^(?:0|-?[1-9]\\d{0,19})$", "")
+
+type SqliteRowSelector = { column: string | null, value: string }
+
+type ParsedSubtarget = { ok: bool, table: string, selector: SqliteRowSelector | null, reason: string }
+
+type SqliteRowAddress = { kind: "column" | "rowid" | "composite", column: string, columns: string[] }
+
+type SqliteKey = { whole: bool, int: int, text: string }
+
+type Selected = { matchColumn: string, rows: sqliteFile.Row[] }
+
+function parseSqliteSubtarget(subtarget: string): ParsedSubtarget {
+  const slash = subtarget.indexOf("/")
+  const table = (slash == -1 ? subtarget : subtarget.slice(0, slash)).trim()
+  if (!regex.test(SQLITE_IDENTIFIER, table)) {
+    return { ok: false, table, selector: null, reason: prompts.sqliteNotTableName(table) }
+  }
+  if (slash == -1) {
+    return { ok: true, table, selector: null, reason: "" }
+  }
+  const rest = subtarget.slice(slash + 1).trim()
+  if (rest == "") {
+    return { ok: false, table, selector: null, reason: prompts.sqliteEmptySelector(table) }
+  }
+  const eq = rest.indexOf("=")
+  const column = eq == -1 ? null : rest.slice(0, eq).trim()
+  const value = (eq == -1 ? rest : rest.slice(eq + 1)).trim()
+  if (column != null && !regex.test(SQLITE_IDENTIFIER, column)) {
+    return { ok: false, table, selector: null, reason: regex.test(COLUMN_SQL, column) ? prompts.sqliteSelectorNeverSql(rest) : prompts.sqliteNotColumnName(column, table) }
+  }
+  if (value == "") {
+    return { ok: false, table, selector: null, reason: prompts.sqliteSelectorNoValue(rest, table) }
+  }
+  if (regex.test(SQL_LIKE, value)) {
+    return { ok: false, table, selector: null, reason: prompts.sqliteSelectorNeverSql(rest) }
+  }
+  return { ok: true, table, selector: { column, value }, reason: "" }
+}
+
+function sqliteTableShape(shape: sqliteSchema.Table, table: string): SqliteRowAddress fails ContainerRefusal {
+  let keyed: string[] = []
+  for (let k = 1; k <= shape.columns.length; k += 1) {
+    for (const c of shape.columns) {
+      if (c.pk == k) {
+        keyed.push(c.name)
+      }
+    }
+  }
+  if (keyed.length == 1) {
+    return { kind: "column", column: keyed[0], columns: [] }
+  }
+  if (keyed.length > 1) {
+    return { kind: "composite", column: "", columns: keyed }
+  }
+  for (const alias of ["rowid", "_rowid_", "oid"]) {
+    if (shape.columns.filter(c => c.name.toLowerCase() == alias).length == 0) {
+      return { kind: "rowid", column: alias, columns: [] }
+    }
+  }
+  fail ContainerRefusal { message: prompts.sqliteNoRowid(table) }
+}
+
+function sqliteKeyBinding(value: string): SqliteKey {
+  if (regex.test(KEY_INTEGER, value)) {
+    const whole = parseInt(value)
+    if (whole != null) {
+      return { whole: true, int: whole, text: value }
+    }
+  }
+  return { whole: false, int: 0, text: value }
+}
+
+function keyMatches(cell: sqliteFile.Cell, affinity: string, key: SqliteKey): bool {
+  if (key.whole) {
+    if (affinity == "TEXT") {
+      return cell.kind == "text" && cell.text == key.text
+    }
+    return (cell.kind == "int" && cell.int == key.int) || (cell.kind == "real" && cell.real == key.int)
+  }
+  if (affinity == "INTEGER" || affinity == "REAL" || affinity == "NUMERIC") {
+    const numeric = sqliteSchema.number(key.text)
+    if (numeric != null) {
+      const wanted = numeric.kind == "int" ? numeric.int : numeric.real
+      return (cell.kind == "int" && cell.int == wanted) || (cell.kind == "real" && cell.real == wanted)
+    }
+  }
+  return cell.kind == "text" && cell.text == key.text
+}
+
+function selectSqliteRows(db: sqliteFile.Db, object: sqliteFile.Object, shape: sqliteSchema.Table, address: SqliteRowAddress, selector: SqliteRowSelector): Selected uses files fails ContainerRefusal | sqliteFile.Malformed {
+  const table = object.name
+  let matchColumn = address.column
+  const asked = selector.column
+  if (asked == null) {
+    if (address.kind == "composite") {
+      fail ContainerRefusal { message: prompts.sqliteCompositeKey(table, address.columns.join(", ")) }
+    }
+  } else {
+    const known = shape.columns.filter(c => c.name == asked).length > 0 || (address.kind == "rowid" && asked == address.column)
+    if (!known) {
+      fail ContainerRefusal { message: prompts.sqliteNoColumn(table, asked, shape.columns.map(c => c.name).join(", ")) }
+    }
+    matchColumn = asked
+  }
+  const key = sqliteKeyBinding(selector.value)
+  let at = -1
+  for (let i = 0; i < shape.columns.length; i += 1) {
+    if (shape.columns[i].name == matchColumn) {
+      at = i
+    }
+  }
+  const byRowid = !shape.withoutRowid && (at < 0 || at == shape.alias)
+  let found: sqliteFile.Row[] = []
+  if (byRowid) {
+    if (key.whole) {
+      const row = sqliteFile.seek(db, object.root, key.int)
+      if (row != null) {
+        found.push({ rowid: row.rowid, cells: sqliteSchema.values(shape, row) })
+      }
+    }
+    return { matchColumn, rows: found }
+  }
+  const affinity = shape.columns[at].affinity
+  let from = 0
+  const step = 512
+  while (found.length < 3) {
+    const batch = sqliteFile.rows(db, object.root, shape.withoutRowid, from + step, 0x7fffffff)
+    for (let i = from; i < batch.length && found.length < 3; i += 1) {
+      const cells = sqliteSchema.values(shape, batch[i])
+      if (keyMatches(cells[at], affinity, key)) {
+        found.push({ rowid: batch[i].rowid, cells })
+      }
+    }
+    if (batch.length < from + step) {
+      break
+    }
+    from += step
+  }
+  return { matchColumn, rows: found }
+}
+
+function renderSqliteValue(v: sqliteFile.Cell): string {
+  switch (v.kind) {
+    case "null":
+      return "null"
+    case "int":
+      return v.int >= -9007199254740991 && v.int <= 9007199254740991 ? `${v.int}` : json.stringify(`${v.int}`)
+    case "blob":
+      return json.stringify(`<BLOB ${v.int}B>`)
+    case "real": {
+      const shown = `${v.real}`
+      return shown == "NaN" || shown == "Infinity" || shown == "-Infinity" ? "null" : shown
+    }
+  }
+  return json.stringify(v.text)
+}
+
+function renderSqliteRow(names: string[], cells: sqliteFile.Cell[]): string {
+  let fields: string[] = []
+  for (let i = 0; i < names.length && i < cells.length; i += 1) {
+    fields.push(`  ${json.stringify(names[i])}: ${renderSqliteValue(cells[i])}`)
+  }
+  return `{\n${fields.join(",\n")}\n}\n`
+}

@@ -11,7 +11,7 @@ function readQuery(request: readJson.Request): readJson.ReadQueryResult uses fil
     fail readJson.QueryFailed { message: prompts.notBuiltYet("a profile summary (tools/read/readProfiles)") }
   }
   if (parameters.has("sql") || parameters.has("table") || (!parameters.has("q") && !parameters.has("query") && regex.test(SQLITE_NAME, source))) {
-    fail readJson.QueryFailed { message: prompts.notBuiltYet("a SQL query (tools/read/sqliteQuery, a SQLite engine)") }
+    fail readJson.QueryFailed { message: prompts.notBuiltYet("a SQL query (a SQL engine written in Quicksilver)") }
   }
   return readJson.readJson(request)
 }

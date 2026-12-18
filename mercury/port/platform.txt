@@ -179,7 +179,7 @@ src/platform/environment/agyRunGeneration.ts -> mercury/platform/environment/agy
 src/platform/images/imageProcessor.ts -> mercury/platform/images/imageProcessor.qk (today's native road: PNG, GIF, BMP and JPEG decoded, a lanczos3 fit inside, PNG, palette PNG and JPEG written; WebP waits on a decoder and encoder)
 src/platform/images/imagePackArm.ts -> not needed: it arms sharp's native pack, and the processor here is in the binary
 src/platform/settings/projectConsent.ts -> mercury/platform/settings/projectConsent.qk (projectConsentFolder; the consent records come with settings)
-src/platform/files/sqliteTargetPreview.ts -> mercury/platform/files/sqliteTargetPreview.qk (rich targets and the container bound; the SQLite half waits on a SQLite engine)
+src/platform/files/sqliteTargetPreview.ts -> mercury/platform/files/sqliteTargetPreview.qk (rich targets, the container bound, a row's address, selection and rendering, on mercury/platform/files/sqliteFile.qk and sqliteSchema.qk: a SQLite file reader written here, with its write-ahead log and its table definitions, in place of node:sqlite; write targets, a row's identity and the deletion preview wait for a SQLite writer)
 src/platform/primitives/uuid.ts -> mercury/platform/primitives/uuid.qk
 src/platform/product/artifactIdentity.ts -> mercury/platform/product/artifactIdentity.qk
 src/platform/files/scratchpad.ts -> mercury/platform/files/scratchpad.qk (sweepScratchpadDir added)

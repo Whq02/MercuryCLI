@@ -1,0 +1,415 @@
+const MAX_DEPTH = 64
+const WAL_HEADER = 32
+const FRAME_HEADER = 24
+
+type Malformed = { message: string }
+
+type Cell = { kind: "null" | "int" | "real" | "text" | "blob", int: int, real: float, text: string }
+
+type Row = { rowid: int, cells: Cell[] }
+
+type Db = { path: string, pageSize: int, usable: int, encoding: int, walPath: string, wal: Map<int, int> }
+
+type Object = { kind: string, name: string, table: string, root: int, sql: string }
+
+type Varint = { value: int, next: int }
+
+const NULL: Cell = { kind: "null", int: 0, real: 0, text: "" }
+
+function whole(value: int): Cell {
+  return { ...NULL, kind: "int", int: value }
+}
+
+function real(value: float): Cell {
+  return { ...NULL, kind: "real", real: value }
+}
+
+function text(value: string): Cell {
+  return { ...NULL, kind: "text", text: value }
+}
+
+function blob(size: int, bytes: string): Cell {
+  return { ...NULL, kind: "blob", int: size, text: bytes }
+}
+
+function byte(s: string, at: int): int {
+  return at >= 0 && at < s.length ? s.charCodeAt(at) : 0
+}
+
+function u16(s: string, at: int): int {
+  return (byte(s, at) << 8) | byte(s, at + 1)
+}
+
+function u32(s: string, at: int): int {
+  return (byte(s, at) << 24) | (byte(s, at + 1) << 16) | (byte(s, at + 2) << 8) | byte(s, at + 3)
+}
+
+function u32le(s: string, at: int): int {
+  return (byte(s, at + 3) << 24) | (byte(s, at + 2) << 16) | (byte(s, at + 1) << 8) | byte(s, at)
+}
+
+function varint(s: string, at: int): Varint {
+  let value = 0
+  for (let i = 0; i < 8; i += 1) {
+    const b = byte(s, at + i)
+    value = (value << 7) | (b & 127)
+    if (b < 128) {
+      return { value, next: at + i + 1 }
+    }
+  }
+  return { value: (value << 8) | byte(s, at + 8), next: at + 9 }
+}
+
+function part(path: string, at: int, size: int): string uses files fails Malformed {
+  return files.part(path, at, size) catch {
+    fail Malformed { message: "disk I/O error" }
+  }
+}
+
+function walFrames(walPath: string, pageSize: int): Map<int, int> uses files {
+  let committed: Map<int, int> = new Map()
+  const head = files.part(walPath, 0, WAL_HEADER) catch {
+    return committed
+  }
+  if (head.length < WAL_HEADER) {
+    return committed
+  }
+  const magic = u32(head, 0)
+  if ((magic != 0x377f0682 && magic != 0x377f0683) || u32(head, 8) != pageSize) {
+    return committed
+  }
+  const big = (magic & 1) == 1
+  const salt1 = u32(head, 16)
+  const salt2 = u32(head, 20)
+  let sums = checksum(head, 0, 24, big, [0, 0])
+  if (sums[0] != u32(head, 24) || sums[1] != u32(head, 28)) {
+    return committed
+  }
+  let pending: Map<int, int> = new Map()
+  let at = WAL_HEADER
+  while (true) {
+    const frame = files.part(walPath, at, FRAME_HEADER + pageSize) catch {
+      return committed
+    }
+    if (frame.length < FRAME_HEADER + pageSize || u32(frame, 8) != salt1 || u32(frame, 12) != salt2) {
+      return committed
+    }
+    sums = checksum(frame, 0, 8, big, sums)
+    sums = checksum(frame, FRAME_HEADER, pageSize, big, sums)
+    if (sums[0] != u32(frame, 16) || sums[1] != u32(frame, 20)) {
+      return committed
+    }
+    pending.set(u32(frame, 0), at + FRAME_HEADER)
+    if (u32(frame, 4) != 0) {
+      for (const [page, offset] of pending) {
+        committed.set(page, offset)
+      }
+      pending = new Map()
+    }
+    at += FRAME_HEADER + pageSize
+  }
+  return committed
+}
+
+function checksum(s: string, from: int, size: int, big: bool, start: int[]): int[] {
+  let s0 = start[0]
+  let s1 = start[1]
+  for (let i = from; i + 8 <= from + size; i += 8) {
+    s0 = (s0 + (big ? u32(s, i) : u32le(s, i)) + s1) & 0xffffffff
+    s1 = (s1 + (big ? u32(s, i + 4) : u32le(s, i + 4)) + s0) & 0xffffffff
+  }
+  return [s0, s1]
+}
+
+function open(path: string): Db | null uses files fails Malformed {
+  const st = files.stat(path) catch {
+    fail Malformed { message: "unable to open database file" }
+  }
+  const size = st.size
+  const walPath = `${path}-wal`
+  let walHead = ""
+  try {
+    walHead = files.part(walPath, 0, WAL_HEADER)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  let head = part(path, 0, 100)
+  let pageSize = 0
+  if (head.length == 100) {
+    pageSize = u16(head, 16) == 1 ? 65536 : u16(head, 16)
+  } else if (walHead.length == WAL_HEADER) {
+    pageSize = u32(walHead, 8)
+  } else if (size == 0) {
+    return null
+  }
+  if (pageSize < 512 || (pageSize & (pageSize - 1)) != 0) {
+    fail Malformed { message: "file is not a database" }
+  }
+  const wal = walHead.length == WAL_HEADER ? walFrames(walPath, pageSize) : new Map()
+  const first = wal.get(1)
+  if (first != null) {
+    head = part(walPath, first, 100)
+  }
+  if (head.length < 100 || head.slice(0, 16) != "SQLite format 3\u{0}") {
+    fail Malformed { message: "file is not a database" }
+  }
+  const encoding = u32(head, 56)
+  return { path, pageSize, usable: pageSize - byte(head, 20), encoding: encoding == 0 ? 1 : encoding, walPath, wal }
+}
+
+function page(db: Db, number: int): string uses files fails Malformed {
+  const logged = db.wal.get(number)
+  const bytes = logged != null ? part(db.walPath, logged, db.pageSize) : part(db.path, (number - 1) * db.pageSize, db.pageSize)
+  if (number < 1 || bytes.length < db.pageSize) {
+    fail Malformed { message: "database disk image is malformed" }
+  }
+  return bytes
+}
+
+function payload(db: Db, p: string, at: int, size: int, index: bool, most: int): string uses files fails Malformed {
+  const maxLocal = index ? (db.usable - 12) * 64 / 255 - 23 : db.usable - 35
+  if (size <= maxLocal) {
+    return p.slice(at, at + size)
+  }
+  const minLocal = (db.usable - 12) * 32 / 255 - 23
+  const fitted = minLocal + (size - minLocal) % (db.usable - 4)
+  const local = fitted <= maxLocal ? fitted : minLocal
+  let out = p.slice(at, at + local)
+  let next = u32(p, at + local)
+  const wanted = min(size, most)
+  let hops = 0
+  while (next != 0 && out.length < wanted) {
+    const more = page(db, next)
+    out += more.slice(4, 4 + min(db.usable - 4, size - out.length))
+    next = u32(more, 0)
+    hops += 1
+    if (hops > 1048576) {
+      fail Malformed { message: "database disk image is malformed" }
+    }
+  }
+  return out
+}
+
+function double(bits: int): float {
+  const exponent = (bits >> 52) & 0x7ff
+  const mantissa = bits & 0xfffffffffffff
+  let value: float = exponent == 0 ? mantissa : mantissa + 0x10000000000000
+  let shift = exponent == 0 ? -1074 : exponent - 1075
+  if (exponent == 0x7ff) {
+    return parseFloat(mantissa != 0 ? "NaN" : bits < 0 ? "-Infinity" : "Infinity")
+  }
+  const step: float = 0x1000000000000000
+  while (shift >= 60) {
+    value = value * step
+    shift -= 60
+  }
+  while (shift <= -60) {
+    value = value / step
+    shift += 60
+  }
+  const rest: float = 1 << (shift < 0 ? -shift : shift)
+  value = shift < 0 ? value / rest : value * rest
+  return bits < 0 ? -value : value
+}
+
+function utf8(db: Db, bytes: string): string {
+  if (db.encoding == 1) {
+    return bytes
+  }
+  let out = ""
+  let i = 0
+  while (i + 1 < bytes.length) {
+    let unit = db.encoding == 2 ? byte(bytes, i) | (byte(bytes, i + 1) << 8) : (byte(bytes, i) << 8) | byte(bytes, i + 1)
+    i += 2
+    if (unit >= 0xd800 && unit < 0xdc00 && i + 1 < bytes.length) {
+      const low = db.encoding == 2 ? byte(bytes, i) | (byte(bytes, i + 1) << 8) : (byte(bytes, i) << 8) | byte(bytes, i + 1)
+      if (low >= 0xdc00 && low < 0xe000) {
+        unit = 0x10000 + ((unit - 0xd800) << 10) + (low - 0xdc00)
+        i += 2
+      }
+    }
+    out += String.fromCodePoint(unit)
+  }
+  return out
+}
+
+function record(db: Db, data: string): Cell[] {
+  let cells: Cell[] = []
+  const head = varint(data, 0)
+  let at = head.next
+  let body = head.value
+  while (at < head.value && at < data.length) {
+    const serial = varint(data, at)
+    at = serial.next
+    const t = serial.value
+    if (t == 0) {
+      cells.push(NULL)
+    } else if (t <= 6) {
+      const size = t == 5 ? 6 : t == 6 ? 8 : t
+      let value = 0
+      for (let i = 0; i < size; i += 1) {
+        value = (value << 8) | byte(data, body + i)
+      }
+      if (size < 8 && value >= 1 << (8 * size - 1)) {
+        value -= 1 << (8 * size)
+      }
+      cells.push(whole(value))
+      body += size
+    } else if (t == 7) {
+      let bits = 0
+      for (let i = 0; i < 8; i += 1) {
+        bits = (bits << 8) | byte(data, body + i)
+      }
+      cells.push(real(double(bits)))
+      body += 8
+    } else if (t == 8 || t == 9) {
+      cells.push(whole(t - 8))
+    } else if (t >= 12) {
+      const size = (t - 12) / 2
+      const bytes = data.slice(body, body + size)
+      cells.push(t % 2 == 0 ? blob(size, bytes) : text(utf8(db, bytes)))
+      body += size
+    } else {
+      cells.push(NULL)
+    }
+  }
+  return cells
+}
+
+function header(pageNumber: int): int {
+  return pageNumber == 1 ? 100 : 0
+}
+
+function walkTable(db: Db, pageNumber: int, mut out: Row[], limit: int, most: int, depth: int) uses files fails Malformed {
+  if (out.length >= limit) {
+    return
+  }
+  if (depth > MAX_DEPTH) {
+    fail Malformed { message: "database disk image is malformed" }
+  }
+  const p = page(db, pageNumber)
+  const base = header(pageNumber)
+  const kind = byte(p, base)
+  const count = u16(p, base + 3)
+  if (kind == 13) {
+    for (let i = 0; i < count && out.length < limit; i += 1) {
+      const size = varint(p, u16(p, base + 8 + 2 * i))
+      const rowid = varint(p, size.next)
+      out.push({ rowid: rowid.value, cells: record(db, payload(db, p, rowid.next, size.value, false, most)) })
+    }
+    return
+  }
+  if (kind != 5) {
+    fail Malformed { message: "database disk image is malformed" }
+  }
+  for (let i = 0; i < count && out.length < limit; i += 1) {
+    walkTable(db, u32(p, u16(p, base + 12 + 2 * i)), out, limit, most, depth + 1)
+  }
+  walkTable(db, u32(p, base + 8), out, limit, most, depth + 1)
+}
+
+function walkIndex(db: Db, pageNumber: int, mut out: Row[], limit: int, most: int, depth: int) uses files fails Malformed {
+  if (out.length >= limit) {
+    return
+  }
+  if (depth > MAX_DEPTH) {
+    fail Malformed { message: "database disk image is malformed" }
+  }
+  const p = page(db, pageNumber)
+  const base = header(pageNumber)
+  const kind = byte(p, base)
+  const count = u16(p, base + 3)
+  if (kind != 10 && kind != 2) {
+    fail Malformed { message: "database disk image is malformed" }
+  }
+  for (let i = 0; i < count && out.length < limit; i += 1) {
+    let at = u16(p, base + (kind == 2 ? 12 : 8) + 2 * i)
+    if (kind == 2) {
+      walkIndex(db, u32(p, at), out, limit, most, depth + 1)
+      at += 4
+      if (out.length >= limit) {
+        return
+      }
+    }
+    const size = varint(p, at)
+    out.push({ rowid: 0, cells: record(db, payload(db, p, size.next, size.value, true, most)) })
+  }
+  if (kind == 2) {
+    walkIndex(db, u32(p, base + 8), out, limit, most, depth + 1)
+  }
+}
+
+function rows(db: Db, root: int, keyed: bool, limit: int, most: int): Row[] uses files fails Malformed {
+  let out: Row[] = []
+  if (keyed) {
+    walkIndex(db, root, out, limit, most, 0)
+  } else {
+    walkTable(db, root, out, limit, most, 0)
+  }
+  return out
+}
+
+function count(db: Db, pageNumber: int, depth: int): int uses files fails Malformed {
+  if (depth > MAX_DEPTH) {
+    fail Malformed { message: "database disk image is malformed" }
+  }
+  const p = page(db, pageNumber)
+  const base = header(pageNumber)
+  const kind = byte(p, base)
+  const cells = u16(p, base + 3)
+  if (kind == 13 || kind == 10) {
+    return cells
+  }
+  if (kind != 5 && kind != 2) {
+    fail Malformed { message: "database disk image is malformed" }
+  }
+  let total = kind == 2 ? cells : 0
+  for (let i = 0; i < cells; i += 1) {
+    total += count(db, u32(p, u16(p, base + 12 + 2 * i)), depth + 1)
+  }
+  return total + count(db, u32(p, base + 8), depth + 1)
+}
+
+function seek(db: Db, root: int, rowid: int): Row | null uses files fails Malformed {
+  let pageNumber = root
+  for (let depth = 0; depth <= MAX_DEPTH; depth += 1) {
+    const p = page(db, pageNumber)
+    const base = header(pageNumber)
+    const kind = byte(p, base)
+    const cells = u16(p, base + 3)
+    if (kind == 13) {
+      for (let i = 0; i < cells; i += 1) {
+        const size = varint(p, u16(p, base + 8 + 2 * i))
+        const key = varint(p, size.next)
+        if (key.value == rowid) {
+          return { rowid, cells: record(db, payload(db, p, key.next, size.value, false, size.value)) }
+        }
+      }
+      return null
+    }
+    if (kind != 5) {
+      fail Malformed { message: "database disk image is malformed" }
+    }
+    let next = u32(p, base + 8)
+    for (let i = 0; i < cells; i += 1) {
+      const at = u16(p, base + 12 + 2 * i)
+      if (rowid <= varint(p, at + 4).value) {
+        next = u32(p, at)
+        break
+      }
+    }
+    pageNumber = next
+  }
+  fail Malformed { message: "database disk image is malformed" }
+}
+
+function objects(db: Db): Object[] uses files fails Malformed {
+  let found: Object[] = []
+  for (const row of rows(db, 1, false, 0x7fffffff, 0x7fffffff)) {
+    const c = row.cells
+    if (c.length < 5) {
+      continue
+    }
+    found.push({ kind: c[0].text, name: c[1].text, table: c[2].text, root: c[3].int, sql: c[4].kind == "text" ? c[4].text : "" })
+  }
+  return found
+}

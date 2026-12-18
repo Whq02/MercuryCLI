@@ -102,7 +102,11 @@ function renderTarget(resolvedContainerPath: string, rich: sqliteTargetPreview.P
     }
   }
   if (rich.kind == "sqlite") {
-    fail textLane.Failed { message: prompts.notBuiltYet("reading a SQLite database (tools/read/sqliteQueryProcess, a SQLite engine)") }
+    try {
+      return readRichFormats.renderSqliteTarget(resolvedContainerPath, rich.subtarget)
+    } catch (e: readRichFormats.RichRefusal) {
+      fail textLane.Failed { message: e.message }
+    }
   }
   try {
     return { text: documentText.extractDocumentText(resolvedContainerPath), ownBytes: false }

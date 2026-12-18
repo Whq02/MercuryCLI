@@ -1,0 +1,315 @@
+const CONSTRAINT_WORDS = ["CONSTRAINT", "PRIMARY", "NOT", "NULL", "UNIQUE", "CHECK", "DEFAULT", "COLLATE", "REFERENCES", "GENERATED", "AS"]
+const TABLE_CONSTRAINTS = ["CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK", "FOREIGN"]
+
+type Token = { text: string, quoted: bool, literal: bool, group: bool }
+
+type Column = { name: string, declared: string, pk: int, hidden: int, affinity: string, dflt: sqliteFile.Cell }
+
+type Table = { columns: Column[], withoutRowid: bool, virtual: bool, alias: int }
+
+function tokens(sql: string): Token[] {
+  let out: Token[] = []
+  let i = 0
+  while (i < sql.length) {
+    const c = sql[i]
+    if (c == " " || c == "\t" || c == "\n" || c == "\r") {
+      i += 1
+    } else if (c == "-" && sql.charAt(i + 1) == "-") {
+      const end = sql.indexOf("\n", i)
+      i = end < 0 ? sql.length : end + 1
+    } else if (c == "/" && sql.charAt(i + 1) == "*") {
+      const end = sql.indexOf("*/", i + 2)
+      i = end < 0 ? sql.length : end + 2
+    } else if (c == "\"" || c == "`" || c == "'" || c == "[") {
+      const close = c == "[" ? "]" : c
+      let inner = ""
+      i += 1
+      while (i < sql.length) {
+        if (sql[i] == close) {
+          if (c != "[" && sql.charAt(i + 1) == close) {
+            inner += close
+            i += 2
+            continue
+          }
+          break
+        }
+        inner += sql[i]
+        i += 1
+      }
+      i += 1
+      out.push({ text: inner, quoted: true, literal: c == "'", group: false })
+    } else if (c == "(") {
+      const end = closing(sql, i)
+      out.push({ text: sql.slice(i + 1, end), quoted: false, literal: false, group: true })
+      i = end + 1
+    } else if (wordByte(sql.charCodeAt(i))) {
+      const start = i
+      while (i < sql.length && wordByte(sql.charCodeAt(i))) {
+        i += 1
+      }
+      out.push({ text: sql.slice(start, i), quoted: false, literal: false, group: false })
+    } else {
+      out.push({ text: c, quoted: false, literal: false, group: false })
+      i += 1
+    }
+  }
+  return out
+}
+
+function wordByte(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 36 || c == 46 || c >= 128
+}
+
+function closing(sql: string, open: int): int {
+  let depth = 0
+  let i = open
+  while (i < sql.length) {
+    const c = sql[i]
+    if (c == "'" || c == "\"" || c == "`") {
+      i += 1
+      while (i < sql.length && sql[i] != c) {
+        i += 1
+      }
+    } else if (c == "[") {
+      while (i < sql.length && sql[i] != "]") {
+        i += 1
+      }
+    } else if (c == "(") {
+      depth += 1
+    } else if (c == ")") {
+      depth -= 1
+      if (depth == 0) {
+        return i
+      }
+    }
+    i += 1
+  }
+  return sql.length
+}
+
+function word(t: Token | null): string {
+  return t == null || t.quoted || t.group ? "" : t.text.toUpperCase()
+}
+
+function split(all: Token[]): Token[][] {
+  let parts: Token[][] = []
+  let one: Token[] = []
+  for (const t of all) {
+    if (!t.quoted && !t.group && t.text == ",") {
+      parts.push(one)
+      one = []
+    } else {
+      one.push(t)
+    }
+  }
+  if (one.length > 0) {
+    parts.push(one)
+  }
+  return parts
+}
+
+function affinityOf(declared: string): string {
+  const upper = declared.toUpperCase()
+  if (upper.includes("INT")) {
+    return "INTEGER"
+  }
+  if (upper.includes("CHAR") || upper.includes("CLOB") || upper.includes("TEXT")) {
+    return "TEXT"
+  }
+  if (upper.includes("BLOB") || upper == "") {
+    return "BLOB"
+  }
+  if (upper.includes("REAL") || upper.includes("FLOA") || upper.includes("DOUB")) {
+    return "REAL"
+  }
+  return "NUMERIC"
+}
+
+function number(text: string): sqliteFile.Cell | null {
+  const trimmed = text.trim()
+  if (trimmed == "") {
+    return null
+  }
+  const whole = parseInt(trimmed)
+  if (whole != null && !trimmed.toLowerCase().startsWith("0x") && !trimmed.toLowerCase().startsWith("-0x")) {
+    return sqliteFile.whole(whole)
+  }
+  let digits = 0
+  let i = trimmed.charAt(0) == "-" || trimmed.charAt(0) == "+" ? 1 : 0
+  let dot = false
+  while (i < trimmed.length && ((trimmed[i] >= "0" && trimmed[i] <= "9") || (trimmed[i] == "." && !dot))) {
+    if (trimmed[i] == ".") {
+      dot = true
+    } else {
+      digits += 1
+    }
+    i += 1
+  }
+  if (digits == 0) {
+    return null
+  }
+  if (i < trimmed.length && (trimmed[i] == "e" || trimmed[i] == "E")) {
+    i += 1
+    if (trimmed.charAt(i) == "-" || trimmed.charAt(i) == "+") {
+      i += 1
+    }
+    const from = i
+    while (i < trimmed.length && trimmed[i] >= "0" && trimmed[i] <= "9") {
+      i += 1
+    }
+    if (i == from) {
+      return null
+    }
+  }
+  if (i != trimmed.length) {
+    return null
+  }
+  return sqliteFile.real(parseFloat(trimmed))
+}
+
+function nth(list: Token[], i: int): Token | null {
+  return i >= 0 && i < list.length ? list[i] : null
+}
+
+function literal(rest: Token[], at: int): sqliteFile.Cell {
+  const t = nth(rest, at)
+  if (t == null) {
+    return sqliteFile.NULL
+  }
+  if (t.literal) {
+    return sqliteFile.text(t.text)
+  }
+  if (t.group) {
+    const inner = tokens(t.text)
+    return inner.length == 1 || (inner.length == 2 && (inner[0].text == "-" || inner[0].text == "+")) ? literal(inner, 0) : sqliteFile.NULL
+  }
+  if (t.quoted) {
+    return sqliteFile.text(t.text)
+  }
+  if (t.text == "-" || t.text == "+") {
+    const next = nth(rest, at + 1)
+    return next == null ? sqliteFile.NULL : number(`${t.text}${next.text}`) ?? sqliteFile.NULL
+  }
+  const upper = t.text.toUpperCase()
+  if (upper == "TRUE" || upper == "FALSE") {
+    return sqliteFile.whole(upper == "TRUE" ? 1 : 0)
+  }
+  return number(t.text) ?? sqliteFile.NULL
+}
+
+function tableOf(sql: string): Table {
+  const all = tokens(sql)
+  let table: Table = { columns: [], withoutRowid: false, virtual: word(nth(all, 1)) == "VIRTUAL", alias: -1 }
+  let body = -1
+  for (let i = 0; i < all.length && body < 0; i += 1) {
+    if (all[i].group) {
+      body = i
+    }
+  }
+  if (body < 0 || table.virtual) {
+    return table
+  }
+  for (let i = body + 1; i + 1 < all.length; i += 1) {
+    if (word(all[i]) == "WITHOUT" && word(all[i + 1]) == "ROWID") {
+      table.withoutRowid = true
+    }
+  }
+  let keyed: string[] = []
+  for (const def of split(tokens(all[body].text))) {
+    if (def.length == 0) {
+      continue
+    }
+    if (TABLE_CONSTRAINTS.includes(word(def[0]))) {
+      for (let i = 0; i + 2 < def.length; i += 1) {
+        if (word(def[i]) == "PRIMARY" && word(def[i + 1]) == "KEY" && def[i + 2].group) {
+          for (const named of split(tokens(def[i + 2].text))) {
+            if (named.length > 0) {
+              keyed.push(named[0].text)
+            }
+          }
+        }
+      }
+      continue
+    }
+    let column: Column = { name: def[0].text, declared: "", pk: 0, hidden: 0, affinity: "BLOB", dflt: sqliteFile.NULL }
+    let at = 1
+    let declared: string[] = []
+    while (at < def.length && !CONSTRAINT_WORDS.includes(word(def[at]))) {
+      declared.push(def[at].group ? `(${def[at].text})` : def[at].text)
+      at += 1
+    }
+    column.declared = declared.join(" ").split(" (").join("(")
+    column.affinity = affinityOf(column.declared)
+    while (at < def.length) {
+      const w = word(def[at])
+      const next = nth(def, at + 1)
+      if (w == "PRIMARY" && word(next) == "KEY") {
+        column.pk = 1
+      } else if (w == "DEFAULT") {
+        column.dflt = literal(def, at + 1)
+      } else if (w == "AS" && next != null && next.group) {
+        column.hidden = word(nth(def, at + 2)) == "STORED" ? 3 : 2
+      }
+      at += 1
+    }
+    table.columns.push(column)
+  }
+  for (let k = 0; k < keyed.length; k += 1) {
+    for (let i = 0; i < table.columns.length; i += 1) {
+      if (table.columns[i].name.toLowerCase() == keyed[k].toLowerCase()) {
+        table.columns[i].pk = k + 1
+      }
+    }
+  }
+  const keys = table.columns.filter(c => c.pk > 0)
+  if (!table.withoutRowid && keys.length == 1 && keys[0].declared.toUpperCase() == "INTEGER") {
+    for (let i = 0; i < table.columns.length; i += 1) {
+      if (table.columns[i].pk > 0) {
+        table.alias = i
+      }
+    }
+  }
+  return table
+}
+
+function stored(table: Table): int[] {
+  let order: int[] = []
+  if (table.withoutRowid) {
+    const most = table.columns.length
+    for (let k = 1; k <= most; k += 1) {
+      for (let i = 0; i < most; i += 1) {
+        if (table.columns[i].pk == k) {
+          order.push(i)
+        }
+      }
+    }
+  }
+  for (let i = 0; i < table.columns.length; i += 1) {
+    if (table.columns[i].hidden != 2 && !(table.withoutRowid && table.columns[i].pk > 0)) {
+      order.push(i)
+    }
+  }
+  return order
+}
+
+function values(table: Table, row: sqliteFile.Row): sqliteFile.Cell[] {
+  let cells: sqliteFile.Cell[] = []
+  for (const column of table.columns) {
+    cells.push(column.dflt)
+  }
+  const order = stored(table)
+  for (let k = 0; k < order.length; k += 1) {
+    const i = order[k]
+    if (k < row.cells.length) {
+      cells[i] = row.cells[k]
+    }
+    if (cells[i].kind == "int" && table.columns[i].affinity == "REAL" && cells[i].int >= -0x20000000000000 && cells[i].int <= 0x20000000000000) {
+      const exact: float = cells[i].int
+      cells[i] = sqliteFile.real(exact)
+    }
+  }
+  if (table.alias >= 0) {
+    cells[table.alias] = sqliteFile.whole(row.rowid)
+  }
+  return cells
+}

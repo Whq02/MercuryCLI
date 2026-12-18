@@ -269,7 +269,7 @@ src/tools/lsp/mercury-ops/refactorFeedback.ts -> mercury/tools/lsp/mercury-ops/r
 src/tools/kit/names/lsp.ts -> mercury/prompts.qk (folded)
 src/tools/kit/meta/lsp.ts -> mercury/tools/kit/meta/metaLsp.qk
 src/tools/read/call/image.ts -> mercury/tools/read/call/readImage.qk (cropping waits on the image processor)
-src/tools/read/call/richFormatLane.ts -> mercury/tools/read/call/richFormatLane.qk (the text it is handed; archive, sqlite and document extraction not ported yet)
+src/tools/read/call/richFormatLane.ts -> mercury/tools/read/call/richFormatLane.qk
 src/tools/kit/ocr.ts -> mercury/tools/kit/ocr.qk (Tesseract road; the native road, macOS Vision and Windows OCR from the desktop pack, waits on a door to the system's text recognition; recognisePdfPage waits on kit/pdf)
 src/tools/structured-output/contract.ts -> mercury/tools/structured-output/structuredOutputContract.qk
 src/tools/structured-output/enumCase.ts -> mercury/tools/structured-output/enumCase.qk
@@ -303,7 +303,7 @@ src/tools/web-search/searchOutput.ts -> mercury/tools/web-search/searchOutput.qk
 src/tools/web-search/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/web-search/ProviderSearchTool.ts -> mercury/tools/web-search/ProviderSearchTool.qk
 src/tools/web-search/providerSearchCall.ts -> mercury/tools/web-search/providerSearchCall.qk
-src/tools/read/readRichFormats.ts -> mercury/tools/read/readRichFormats.qk (archives and documents; the SQLite readers wait on a SQLite engine)
+src/tools/read/readRichFormats.ts -> mercury/tools/read/readRichFormats.qk (a SQLite database's overview, a table and one row are read by the reader in mercury/platform/files/sqliteFile.qk; a view's rows, a virtual table's rows and a generated column's value wait for a SQL engine written in Quicksilver)
 src/tools/read/officeText.ts -> mercury/tools/read/officeText.qk
 src/tools/kit/documentText.ts -> mercury/tools/kit/documentText.qk (PDF text waits on kit/pdfText)
 src/tools/inspect/InspectTool.ts -> mercury/tools/inspect/InspectTool.qk
@@ -320,7 +320,7 @@ src/tools/cron/prompt.ts -> mercury/prompts.qk (folded: CRON_* and cron* lines; 
 src/tools/kit/meta/cron.ts -> mercury/tools/cron/CronCreateTool.qk (folded)
 src/tools/lsp/mercury-ops/codeActions.ts -> mercury/tools/lsp/mercury-ops/opsCodeActions.qk (NotYet inside: Python refactors wait for tools/lsp/mercury-ops/pythonRefactor, Go moves for tools/lsp/mercury-ops/goRefactor, naming an extraction for tools/lsp/mercury-ops/refactorSyntax)
 src/tools/lsp/mercury-ops/format.ts -> mercury/tools/lsp/mercury-ops/opsFormat.qk
-src/tools/read/readQueryTarget.ts -> mercury/tools/read/readQueryTarget.qk (the queries it names: readJson's jq waits on its pack, sqliteQuery on a SQLite engine, readProfiles not ported yet)
+src/tools/read/readQueryTarget.ts -> mercury/tools/read/readQueryTarget.qk (the queries it names: readJson's jq waits on its pack, sqliteQuery on a SQL engine written in Quicksilver, readProfiles not ported yet)
 src/tools/engines/journeys/contracts.ts -> mercury/tools/engines/journeys/journeyContracts.qk
 src/tools/engines/journeys/runner.ts -> mercury/tools/engines/journeys/journeyRunner.qk
 src/tools/journey/JourneyTool.ts -> mercury/tools/journey/JourneyTool.qk
@@ -435,7 +435,7 @@ src/tools/ast-edit/call.ts -> mercury/tools/ast-edit/astEditCall.qk
 src/tools/ast-edit/prompt.ts -> mercury/prompts.qk (astEditDescription)
 src/tools/kit/names/astEdit.ts -> mercury/tools/kit/names/namesAstEdit.qk
 src/tools/monitor/watchReceipts.ts -> mercury/tools/monitor/watchReceipts.qk (a dead notice is queued as a next-priority task notification: today's rides the operator's next words, ours is taken at the turn's first tool round until a turn's start takes queued notices)
-src/tools/read/readQuery.ts -> mercury/tools/read/readQuery.qk (view=profile waits for tools/read/readProfiles; SQL waits for tools/read/sqliteQuery)
+src/tools/read/readQuery.ts -> mercury/tools/read/readQuery.qk (view=profile waits for tools/read/readProfiles; SQL waits for a SQL engine written in Quicksilver)
 src/tools/read/readJson.ts -> mercury/tools/read/readJson.qk
 src/tools/read/jsonQueryRuntime.ts -> mercury/tools/read/jsonQueryRuntime.qk (with vendor/json-query/jsonQueryProcess.mjs and jsonQueryWorker.mjs, run in-process on library/jq)
 src/tools/read/jsonQueryOutput.ts -> mercury/tools/read/jsonQueryOutput.qk

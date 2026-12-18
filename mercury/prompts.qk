@@ -3102,6 +3102,38 @@ const PROVIDERSEARCH_DESCRIPTION = "Searches through the session provider's own 
 const PROVIDERSEARCH_SCHEMA = "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"minLength\":2,\"description\":\"Search words\"},\"allowed_domains\":{\"description\":\"Restrict results to these domains\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"blocked_domains\":{\"description\":\"Exclude these domains\",\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"query\"],\"additionalProperties\":false}"
 const SPREADSHEET_TOO_WIDE = "The spreadsheet row exceeds 16384 columns."
 function notRegularFileAt(path: string): string { return `Not a regular file: ${path}` }
+
+function sqliteNotTableName(table: string): string { return `"${table}" is not a table name: a table is named with letters, digits and underscores only (db.sqlite:table or db.sqlite:table/key).` }
+
+function sqliteEmptySelector(table: string): string { return `The row selector after "${table}/" is empty: name the row as ${table}/<key> or ${table}/<column>=<value>.` }
+
+function sqliteSelectorNeverSql(rest: string): string { return `The row selector "${rest}" is a key value, never SQL: quotes, SQL clauses, semicolons and control characters are refused.` }
+
+function sqliteNotColumnName(column: string, table: string): string { return `"${column}" is not a column name: a column is named with letters, digits and underscores only (${table}/<column>=<value>).` }
+
+function sqliteSelectorNoValue(rest: string, table: string): string { return `The row selector "${rest}" names no value: write ${table}/<key> or ${table}/<column>=<value>.` }
+
+function sqliteNoRowid(table: string): string { return `Table "${table}" shadows rowid, _rowid_ and oid; no hidden row id is addressable.` }
+
+function sqliteCompositeKey(table: string, columns: string): string { return `Table "${table}" has a composite primary key (${columns}); select a row with ${table}/<column>=<value>.` }
+
+function sqliteNoColumn(table: string, column: string, columns: string): string { return `Table "${table}" has no column "${column}" (columns: ${columns}).` }
+
+function sqliteRowNotFound(table: string, matchColumn: string, value: string, dbPath: string): string { return `No row of table "${table}" has ${matchColumn} = ${value} in ${dbPath}.` }
+
+function sqliteRowAmbiguous(table: string, matchColumn: string, value: string): string { return `More than one row of table "${table}" has ${matchColumn} = ${value}; select the row by its key column instead.` }
+
+function sqliteObjectNotFound(name: string, dbPath: string, available: string): string { return `SQLite table or view "${name}" not found in ${dbPath}. Available: ${available}` }
+
+function sqliteViewNoRows(name: string, dbPath: string): string { return `"${name}" is a view: a view has no addressable rows; read ${dbPath}:${name} for its rows.` }
+
+function sqliteVirtualNoRows(name: string, dbPath: string): string { return `"${name}" is a virtual table: a virtual table has no addressable rows; read ${dbPath}:${name} for its rows.` }
+
+function sqliteTableHead(kind: string, name: string, rowLabel: string): string { return `(database: sqlite \u{b7} ${kind}: ${name} \u{b7} ${rowLabel})` }
+
+function sqliteOverviewHead(count: int): string { return `(database: sqlite \u{b7} tables: ${count})` }
+
+function sqliteSqlRows(call: string): string { return `SQL rows: Read(file_path: ${call}).` }
 function containerTooLarge(size: string, most: string, path: string): string { return `Container file (${size}) exceeds the maximum allowed container size (${most}): ${path}` }
 function zipCorrupt(path: string): string { return `${path}: corrupt ZIP central directory.` }
 function zipMissingDirectory(path: string): string { return `Invalid or corrupt zip archive (missing central directory and local file headers): ${path}` }
