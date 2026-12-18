@@ -1,0 +1,636 @@
+const JEST_KEYS = ["rootDir", "roots", "testMatch", "testRegex", "testPathIgnorePatterns", "projects"]
+const VITEST_KEYS = ["include", "exclude", "dir"]
+const JEST_MATCH = ["**/__tests__/**/*.?([mc])[jt]s?(x)", "**/?(*.)+(spec|test).?([mc])[jt]s?(x)"]
+const VITEST_INCLUDE = ["**/*.{test,spec}.?(c|m)[jt]s?(x)"]
+const VITEST_EXCLUDE = ["**/node_modules/**", "**/dist/**", "**/cypress/**", "**/.{idea,git,cache,output,temp}/**", "**/{karma,rollup,webpack,vite,vitest,jest,ava,babel,nyc,cypress,tsup,build,eslint,prettier}.config.*"]
+const JEST_IGNORED = ["/node_modules/"]
+const JEST_CONFIGS = ["jest.config.js", "jest.config.ts", "jest.config.mjs", "jest.config.cjs", "jest.config.cts", "jest.config.json"]
+const VITEST_CONFIGS = ["vitest.config.ts", "vitest.config.mts", "vitest.config.cts", "vitest.config.js", "vitest.config.mjs", "vitest.config.cjs", "vite.config.ts", "vite.config.mts", "vite.config.cts", "vite.config.js", "vite.config.mjs", "vite.config.cjs"]
+const NODE_VALUED = ["--import", "--require", "-r", "--loader", "--experimental-loader", "--conditions", "-C", "--env-file", "--env-file-if-exists", "--test-concurrency", "--test-timeout", "--test-name-pattern", "--test-skip-pattern", "--test-reporter", "--test-reporter-destination", "--test-shard", "--test-coverage-include", "--test-coverage-exclude", "--test-isolation", "--test-global-setup"]
+const VITEST_VALUED = ["--config", "-c", "--root", "-r", "--dir", "--project", "--workspace"]
+const JEST_VALUED = ["--config", "-c", "--rootDir"]
+const LAUNCHERS = ["npx", "pnpm", "yarn", "npm", "bunx", "exec", "dlx", "run", "cross-env", "cross-env-shell", "env", "dotenv", "time", "c8", "nyc", "node"]
+const PYTEST_CONFIGS: [string, string][] = [["pytest.ini", "pytest"], ["pyproject.toml", ""], ["tox.ini", "pytest"], ["setup.cfg", "tool:pytest"]]
+const NODE_SELECTING = regex.compile("^--(?:test|watch|test-(?:only|shard|name-pattern|skip-pattern|reporter|reporter-destination|update-snapshots|coverage-.*)|experimental-test-coverage)$", "")
+const TEST_FILE = regex.compile("(?:^|/)(?:test[^/]*\\.py|[^/]+_test\\.(?:py|go)|[^/]+\\.(?:spec|test)\\.[cm]?[jt]sx?)$|(?:^|/)__tests__/.*\\.[cm]?[jt]sx?$|(?:^|/)tests/.*\\.rs$", "")
+const SCRIPT_WORD = regex.compile("(?:\"[^\"]*\"|'[^']*'|[^\\s;|&\"'])+|&&|\\|\\||[;|&]", "g")
+const JOINER = regex.compile("^(?:&&|\\|\\||[;|&])$", "")
+const QUOTES = regex.compile("[\"']", "g")
+const JS_SUFFIX = regex.compile("\\.[cm]?js$", "")
+const ASSIGNMENT = regex.compile("^\\w+=", "")
+const NODE_SCRIPT = regex.compile("\\.[cm]?[jt]s$", "")
+const NODE_GLOB = regex.compile("[*?[\\]{}!()]", "")
+const LEADING_HERE = regex.compile("^\\./", "")
+const TEST_NAME = regex.compile("[._-]test$", "")
+const TEST_FOLDER = regex.compile("(?:^|/)test/", "")
+const BUN_TEST = regex.compile("[._](?:test|spec)\\.[cm]?[jt]sx?$", "")
+const LINE_BREAK = regex.compile("\\r?\\n", "")
+const INI_HEAD = regex.compile("^\\[([^\\]]+)\\]", "")
+const INI_PAIR = regex.compile("^([\\w.-]+)\\s*[=:]\\s*(.*)$", "")
+const INI_MORE = regex.compile("^\\s+\\S", "")
+const BLANKS = regex.compile("\\s+", "")
+
+type Framework = "jest" | "vitest" | "node-test" | "bun" | "pytest"
+
+type TestRun = { framework: Framework, cwd: string, flags: string[], main: bool }
+
+type Matcher = { wanted: globRegex.Glob[], refused: globRegex.Glob[] }
+
+type NodeName = { glob: Matcher | null, exact: string }
+
+type Rule =
+  | { kind: "jest", roots: string[], regexes: regex.Regex[], matches: Matcher, ignored: regex.Regex[] }
+  | { kind: "vitest", root: string, base: string, included: Matcher, excluded: Matcher }
+  | { kind: "node", cwd: string, named: NodeName[] }
+  | { kind: "bun" }
+  | { kind: "pytest", matches: Matcher }
+
+type Collecting = { run: TestRun, rule: Rule, named: string, note: string }
+
+type Settings = { values: Map<string, string[]>, opaque: bool }
+
+type Flag = { name: string, value: string, words: string[] }
+
+type Call = { runner: string, args: string[] }
+
+type Loaded = { text: string | null }
+
+type Collection = { known: Set<string>, texts: Map<string, Loaded>, declared: Map<int, Collecting[]>, homes: Map<int, Collecting[]> }
+
+function posix(path: string): string uses files {
+  return files.system() == "windows" ? path.split("\\").join("/") : path
+}
+
+function testFile(path: string): bool uses files {
+  return regex.test(TEST_FILE, posix(path))
+}
+
+function globs(patterns: string[]): Matcher {
+  const options: globRegex.Options = { dot: true, noext: false, strict: false }
+  let wanted: globRegex.Glob[] = []
+  let refused: globRegex.Glob[] = []
+  for (const pattern of patterns) {
+    if (pattern.startsWith("!")) {
+      if (pattern.length > 1) {
+        refused.push(globRegex.compile(pattern.slice(1), options))
+      }
+    } else if (pattern != "") {
+      wanted.push(globRegex.compile(pattern, options))
+    }
+  }
+  return { wanted, refused }
+}
+
+function matched(m: Matcher, path: string): bool {
+  return m.wanted.length > 0 && globRegex.any(m.wanted, path) && !(m.refused.length > 0 && globRegex.any(m.refused, path))
+}
+
+function patterns(sources: string[]): regex.Regex[] {
+  let out: regex.Regex[] = []
+  for (const source of sources) {
+    const made = regex.compile(source, "") catch {
+      continue
+    }
+    out.push(made)
+  }
+  return out
+}
+
+function anyTest(regexes: regex.Regex[], text: string): bool {
+  for (const re of regexes) {
+    if (regex.test(re, text)) {
+      return true
+    }
+  }
+  return false
+}
+
+function tail(word: string): string {
+  return word.slice(math.max(word.lastIndexOf("/"), word.lastIndexOf("\\")) + 1)
+}
+
+function runnerAt(words: string[], index: int): string {
+  const name = regex.replace(JS_SUFFIX, tail(words[index]), "")
+  if (name == "jest" || name == "vitest") {
+    return name
+  }
+  if (name == "bun" && (words[index + 1] ?? "") == "test") {
+    return name
+  }
+  return name == "node" && words.includes("--test", index) ? name : ""
+}
+
+function led(words: string[], index: int): bool {
+  const word = words[index]
+  return regex.test(ASSIGNMENT, word) || word.startsWith("-") || LAUNCHERS.includes(tail(word)) || index > 0 && words[index - 1].startsWith("-")
+}
+
+function scriptCalls(line: string): Call[] {
+  let commands: string[][] = [[]]
+  for (const m of regex.all(SCRIPT_WORD, line)) {
+    const word = line.slice(m.start, m.end)
+    if (regex.test(JOINER, word)) {
+      commands.push([])
+    } else {
+      commands[commands.length - 1].push(regex.replace(QUOTES, word, ""))
+    }
+  }
+  let calls: Call[] = []
+  for (const words of commands) {
+    for (let at = 0; at < words.length; at += 1) {
+      const runner = runnerAt(words, at)
+      if (runner == "") {
+        continue
+      }
+      let leading = true
+      for (let k = 0; k < at; k += 1) {
+        if (!led(words, k)) {
+          leading = false
+        }
+      }
+      if (leading) {
+        calls.push({ runner, args: words.slice(at + (runner == "bun" ? 2 : 1)) })
+        break
+      }
+    }
+  }
+  return calls
+}
+
+function options(args: string[], valued: string[]): { flags: Flag[], rest: string[] } {
+  let flags: Flag[] = []
+  let rest: string[] = []
+  let at = 0
+  while (at < args.length) {
+    const word = args[at]
+    if (!word.startsWith("-")) {
+      rest.push(word)
+      at += 1
+      continue
+    }
+    const equals = word.indexOf("=")
+    const name = equals < 0 ? word : word.slice(0, equals)
+    const apart = equals < 0 && valued.includes(name) && at + 1 < args.length
+    if (apart) {
+      flags.push({ name, value: args[at + 1], words: [word, args[at + 1]] })
+      at += 2
+    } else {
+      flags.push({ name, value: equals < 0 ? "" : word.slice(equals + 1), words: [word] })
+      at += 1
+    }
+  }
+  return { flags, rest }
+}
+
+function objectSettings(data: Map<string, json.Value>, keys: string[]): Settings {
+  let settings: Settings = { values: new Map(), opaque: false }
+  for (const key of keys) {
+    if (!data.has(key)) {
+      continue
+    }
+    const value = data.get(key) ?? null
+    const items: json.Value[] = value != null && value.kind == "list" ? value.list : [value]
+    let words: string[] = []
+    let plain = true
+    for (const item of items) {
+      if (item != null && item.kind == "string") {
+        words.push(item.string)
+      } else {
+        plain = false
+      }
+    }
+    if (plain) {
+      settings.values.set(key, words)
+    } else {
+      settings.opaque = true
+    }
+  }
+  return settings
+}
+
+function spread(name: string): string[] | null {
+  return match (name) {
+    "defaults.testMatch" => JEST_MATCH,
+    "defaults.testPathIgnorePatterns" => JEST_IGNORED,
+    "defaults.roots" => ["<rootDir>"],
+    "defaults.testRegex" => [],
+    "configDefaults.include" | "defaultInclude" => VITEST_INCLUDE,
+    "configDefaults.exclude" | "defaultExclude" => VITEST_EXCLUDE,
+    _ => null
+  }
+}
+
+function spreadFor(name: string, jest: bool): string[] | null {
+  const own = name.startsWith("defaults.")
+  return jest == own ? spread(name) : null
+}
+
+function visitSettings(tree: treesitter.Tree, i: int, parent: string | null, keys: string[], jest: bool, within: string | null, mut settings: Settings) {
+  let key = parent
+  const scoped = parent == within
+  const node = tree.nodes[i]
+  const kids = workspaceSyntax.namedKids(tree, i)
+  if (scoped && node.type == "object") {
+    for (const child of kids) {
+      if (tree.nodes[child].type == "spread_element") {
+        settings.opaque = true
+      }
+    }
+  }
+  if (scoped && node.type == "shorthand_property_identifier" && keys.includes(workspaceSyntax.nodeText(tree, i))) {
+    settings.opaque = true
+  }
+  if (node.type == "pair") {
+    const name = kids[0] ?? -1
+    const value = kids.length > 0 ? kids[kids.length - 1] : -1
+    key = name < 0 ? null : importReach.quoted(tree, name) ?? workspaceSyntax.nodeText(tree, name)
+    if (within != null && parent == null && key == within && (value < 0 || tree.nodes[value].type != "object")) {
+      settings.opaque = true
+    }
+    if (scoped && value >= 0 && key != null && key != "" && keys.includes(key)) {
+      let items: int[] = [value]
+      if (tree.nodes[value].type == "array") {
+        items = workspaceSyntax.namedKids(tree, value).filter(item => tree.nodes[item].type != "comment")
+      }
+      let words: string[] = []
+      let missing = false
+      for (const item of items) {
+        if (tree.nodes[item].type == "spread_element") {
+          const inner = workspaceSyntax.namedKids(tree, item)
+          const given = spreadFor(inner.length > 0 ? workspaceSyntax.nodeText(tree, inner[0]) : "", jest)
+          if (given == null) {
+            missing = true
+          } else {
+            words = words.concat(given)
+          }
+        } else {
+          const text = importReach.quoted(tree, item)
+          if (text == null) {
+            missing = true
+          } else {
+            words.push(text)
+          }
+        }
+      }
+      if (missing) {
+        settings.opaque = true
+      } else {
+        settings.values.set(key, (settings.values.get(key) ?? []).concat(words))
+      }
+    }
+  }
+  for (const child of kids) {
+    visitSettings(tree, child, key, keys, jest, within, settings)
+  }
+}
+
+function literalSettings(file: string, text: string, keys: string[], jest: bool, within: string | null): Settings {
+  const tree = workspaceSyntax.tree(grammarFacility.languageForFile(file), text)
+  let settings: Settings = { values: new Map(), opaque: tree == null }
+  if (tree != null) {
+    visitSettings(tree, 0, null, keys, jest, within, settings)
+  }
+  return settings
+}
+
+function iniValue(text: string, section: string, key: string): { found: bool, value: string | null } {
+  let found = false
+  let open = false
+  let value: string | null = null
+  let here = false
+  for (const line of regex.split(LINE_BREAK, text)) {
+    const head = regex.find(INI_HEAD, line, 0)
+    if (head != null) {
+      here = regex.group(head, line, 1) == section
+      found = found || here
+      open = false
+    } else if (here) {
+      const pair = regex.find(INI_PAIR, line, 0)
+      if (pair != null) {
+        open = regex.group(pair, line, 1) == key
+        if (open) {
+          value = regex.group(pair, line, 2) ?? ""
+        }
+      } else if (open && regex.test(INI_MORE, line)) {
+        value = `${value ?? ""} ${line.trim()}`
+      }
+    }
+  }
+  return { found, value }
+}
+
+function record(value: json.Value): Map<string, json.Value> {
+  return value != null && value.kind == "map" ? value.map : new Map()
+}
+
+function collection(graph: workspaceGraph.Graph): Collection {
+  return { known: new Set(graph.files), texts: new Map(), declared: new Map(), homes: new Map() }
+}
+
+function load(mut c: Collection, mut scope: workspaceScope.ReadScope, file: string): string | null uses files, shell, random {
+  const known = c.texts.get(file)
+  if (known != null) {
+    return known.text
+  }
+  let text: string | null = null
+  try {
+    text = workspaceFiles.readWorkspaceText(file, scope)
+  } catch (e: workspaceFiles.WorkspaceRead) {
+    text = null
+  }
+  c.texts.set(file, { text })
+  return text
+}
+
+function first(mut c: Collection, mut scope: workspaceScope.ReadScope, dir: string, names: string[]): string | null uses files, shell, random {
+  for (const name of names) {
+    const file = paths.join(filesPath.style(), dir, name)
+    if (name.endsWith(".json") ? load(c, scope, file) != null : c.known.has(file)) {
+      return file
+    }
+  }
+  return null
+}
+
+function configured(mut c: Collection, mut scope: workspaceScope.ReadScope, file: string | null, keys: string[], jest: bool, within: string | null): Settings uses files, shell, random {
+  const text = file == null ? null : load(c, scope, file)
+  if (file == null || text == null) {
+    return { values: new Map(), opaque: file != null }
+  }
+  if (!file.endsWith(".json")) {
+    return literalSettings(file, text, keys, jest, within)
+  }
+  const data = manifests.jsonManifest(text) catch {
+    return { values: new Map(), opaque: true }
+  }
+  return objectSettings(data, keys)
+}
+
+function jestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, cwd: string, args: string[], inline: Map<string, json.Value>): Collecting uses files, shell, random {
+  const style = filesPath.style()
+  const flags = options(args, JEST_VALUED).flags
+  let named: Flag | null = null
+  let rooted: Flag | null = null
+  for (const flag of flags) {
+    if (named == null && (flag.name == "--config" || flag.name == "-c")) {
+      named = flag
+    }
+    if (rooted == null && flag.name == "--rootDir") {
+      rooted = flag
+    }
+  }
+  const file = named != null ? paths.join(style, cwd, named.value) : first(c, scope, cwd, JEST_CONFIGS)
+  const settings = file != null ? configured(c, scope, file, JEST_KEYS, true, null) : objectSettings(inline, JEST_KEYS)
+  const opaque = settings.opaque || settings.values.has("projects")
+  const home = rooted != null ? paths.join(style, cwd, rooted.value) : paths.join(style, file != null ? paths.dirname(style, file) : cwd, (settings.values.get("rootDir") ?? [])[0] ?? ".")
+  const homeKey = posix(home)
+  const placed = (words: string[]): string[] => words.map(word => word.split("<rootDir>").join(homeKey))
+  const roots = placed(settings.values.get("roots") ?? ["<rootDir>"]).map(root => paths.join(style, home, root))
+  const rule: Rule = { kind: "jest", roots, regexes: patterns(placed(settings.values.get("testRegex") ?? [])), matches: globs(placed(settings.values.get("testMatch") ?? JEST_MATCH)), ignored: patterns(placed(settings.values.get("testPathIgnorePatterns") ?? JEST_IGNORED)) }
+  const words = (named?.words ?? []).concat(rooted?.words ?? [])
+  const note = opaque ? prompts.impactJestComputed(workspaceFiles.relativeKey(graph.root, file ?? paths.join(style, cwd, "package.json"))) : ""
+  return { run: { framework: "jest", cwd, flags: words, main: named == null && rooted == null }, rule, named: "", note }
+}
+
+function vitestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, cwd: string, args: string[]): Collecting uses files, shell, random {
+  const style = filesPath.style()
+  const kept = options(args, VITEST_VALUED).flags.filter(flag => VITEST_VALUED.includes(flag.name))
+  function value(names: string[]): string | null {
+    for (const flag of kept) {
+      if (names.includes(flag.name)) {
+        return flag.value
+      }
+    }
+    return null
+  }
+  const root = paths.join(style, cwd, value(["--root", "-r"]) ?? ".")
+  const named = value(["--config", "-c"])
+  const file = named != null && named != "" ? paths.join(style, cwd, named) : first(c, scope, root, VITEST_CONFIGS)
+  const settings = configured(c, scope, file, VITEST_KEYS, false, "test")
+  const base = paths.join(style, root, value(["--dir"]) ?? (settings.values.get("dir") ?? [])[0] ?? ".")
+  const rule: Rule = { kind: "vitest", root, base, included: globs(settings.values.get("include") ?? VITEST_INCLUDE), excluded: globs(settings.values.get("exclude") ?? VITEST_EXCLUDE) }
+  let words: string[] = []
+  for (const flag of kept) {
+    words = words.concat(flag.words)
+  }
+  const note = settings.opaque && file != null ? prompts.impactVitestComputed(workspaceFiles.relativeKey(graph.root, file)) : ""
+  return { run: { framework: "vitest", cwd, flags: words, main: kept.length == 0 }, rule, named: "", note }
+}
+
+function nodeRun(cwd: string, args: string[]): Collecting uses files {
+  const style = filesPath.style()
+  const given = options(args, NODE_VALUED)
+  let named: NodeName[] = []
+  for (const word of given.rest) {
+    named.push(regex.test(NODE_GLOB, word) ? { glob: globs([regex.replace(LEADING_HERE, word, "")]), exact: "" } : { glob: null, exact: paths.join(style, cwd, word) })
+  }
+  let words: string[] = []
+  for (const flag of given.flags) {
+    if (!regex.test(NODE_SELECTING, flag.name)) {
+      words = words.concat(flag.words)
+    }
+  }
+  return { run: { framework: "node-test", cwd, flags: words, main: true }, rule: { kind: "node", cwd, named }, named: given.rest.join("\n"), note: "" }
+}
+
+function nodeRuns(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting[] uses files, shell, random {
+  const dir = graph.units[unit].dir
+  const manifestFile = paths.join(filesPath.style(), dir, "package.json")
+  const text = c.known.has(manifestFile) ? load(c, scope, manifestFile) : null
+  let data: Map<string, json.Value> = new Map()
+  if (text != null) {
+    data = manifests.jsonManifest(text) catch {
+      return []
+    }
+  }
+  let scripts: [string, json.Value][] = []
+  for (const [name, line] of record(data.get("scripts") ?? null)) {
+    scripts.push([name, line])
+  }
+  scripts.sort((a, b) => (b[0] == "test" ? 1 : 0) - (a[0] == "test" ? 1 : 0))
+  let calls: Call[] = []
+  for (const entry of scripts) {
+    const line = entry[1]
+    if (line != null && line.kind == "string") {
+      calls = calls.concat(scriptCalls(line.string))
+    }
+  }
+  const inline = record(data.get("jest") ?? null)
+  let made: Collecting[] = []
+  for (const call of calls) {
+    if (call.runner == "jest") {
+      made.push(jestRun(c, graph, scope, dir, call.args, inline))
+    } else if (call.runner == "vitest") {
+      made.push(vitestRun(c, graph, scope, dir, call.args))
+    } else if (call.runner == "node") {
+      made.push(nodeRun(dir, call.args))
+    } else {
+      made.push({ run: { framework: "bun", cwd: dir, flags: [], main: true }, rule: { kind: "bun" }, named: "", note: "" })
+    }
+  }
+  const runner = graph.units[unit].runner
+  if (runner == "jest" && !made.some(row => row.run.framework == "jest" && row.run.main)) {
+    made.push(jestRun(c, graph, scope, dir, [], inline))
+  }
+  if (runner == "vitest" && !made.some(row => row.run.framework == "vitest" && row.run.main)) {
+    made.push(vitestRun(c, graph, scope, dir, []))
+  }
+  made.sort((a, b) => (b.named != "" ? 1 : 0) - (a.named != "" ? 1 : 0))
+  let runs: Collecting[] = []
+  for (const row of made) {
+    if (!runs.some(other => other.run.framework == row.run.framework && other.named == row.named && other.run.flags.join("\n") == row.run.flags.join("\n"))) {
+      runs.push(row)
+    }
+  }
+  return runs
+}
+
+function pytestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting uses files, shell, random {
+  const dir = graph.units[unit].dir
+  let words: string | null = null
+  for (const [name, section] of PYTEST_CONFIGS) {
+    const text = load(c, scope, paths.join(filesPath.style(), dir, name))
+    if (text == null) {
+      continue
+    }
+    if (section != "") {
+      const answer = iniValue(text, section, "python_files")
+      if (!answer.found) {
+        continue
+      }
+      words = answer.value
+      break
+    }
+    let pairs: tomlRead.TomlPair[] = []
+    try {
+      pairs = tomlRead.readToml(text).pairs
+    } catch (e: tomlRead.TomlUnavailable) {
+      pairs = []
+    }
+    const found = pairs.filter(pair => pair.key.slice(0, 3).join(".") == "tool.pytest.ini_options")
+    if (found.length == 0) {
+      continue
+    }
+    for (const pair of found) {
+      if (words == null && (pair.key[3] ?? "") == "python_files") {
+        words = pair.values.join(" ")
+      }
+    }
+    break
+  }
+  const given = words
+  const matches = globs(given != null ? regex.split(BLANKS, given).filter(word => word != "") : ["test*.py", "*_test.py"])
+  return { run: { framework: "pytest", cwd: dir, flags: [], main: true }, rule: { kind: "pytest", matches }, named: "", note: "" }
+}
+
+function own(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting[] uses files, shell, random {
+  const known = c.declared.get(unit)
+  if (known != null) {
+    return known
+  }
+  const kind = graph.units[unit].kind
+  let runs: Collecting[] = []
+  if (kind == "node") {
+    runs = nodeRuns(c, graph, scope, unit)
+  } else if (kind == "python") {
+    runs = [pytestRun(c, graph, scope, unit)]
+  }
+  c.declared.set(unit, runs)
+  return runs
+}
+
+function home(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting[] uses files, shell, random {
+  if (unit < 0) {
+    return []
+  }
+  const known = c.homes.get(unit)
+  if (known != null) {
+    return known
+  }
+  let runs: Collecting[] = []
+  for (const outer of graph.units) {
+    if (runs.length == 0 && outer.kind == graph.units[unit].kind && workspaceFiles.inside(outer.dir, graph.units[unit].dir)) {
+      runs = own(c, graph, scope, outer.id)
+    }
+  }
+  c.homes.set(unit, runs)
+  return runs
+}
+
+function collects(rule: Rule, path: string): bool uses files {
+  const style = filesPath.style()
+  switch (rule.kind) {
+    case "jest": {
+      const name = posix(path)
+      let rooted = false
+      for (const root of rule.roots) {
+        if (workspaceFiles.inside(root, path)) {
+          rooted = true
+        }
+      }
+      return rooted && (rule.regexes.length > 0 ? anyTest(rule.regexes, name) : matched(rule.matches, name)) && !anyTest(rule.ignored, name)
+    }
+    case "vitest": {
+      const name = workspaceFiles.relativeKey(rule.root, path)
+      return workspaceFiles.inside(rule.base, path) && matched(rule.included, name) && !matched(rule.excluded, name)
+    }
+    case "node": {
+      if (!regex.test(NODE_SCRIPT, path) || !workspaceFiles.inside(rule.cwd, path)) {
+        return false
+      }
+      const local = workspaceFiles.relativeKey(rule.cwd, path)
+      if (rule.named.length > 0) {
+        for (const name of rule.named) {
+          const glob = name.glob
+          if (glob != null ? matched(glob, local) : workspaceFiles.inside(name.exact, path)) {
+            return true
+          }
+        }
+        return false
+      }
+      const name = regex.replace(NODE_SCRIPT, paths.basename(style, local), "")
+      return regex.test(TEST_NAME, name) || name.startsWith("test-") || name == "test" || regex.test(TEST_FOLDER, local)
+    }
+    case "bun":
+      return regex.test(BUN_TEST, path)
+    case "pytest":
+      return path.endsWith(".py") && matched(rule.matches, paths.basename(style, path))
+  }
+  return false
+}
+
+function runsOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): TestRun[] | null uses files, shell, random {
+  const kind = workspaceGraph.family(file)
+  const found = kind == "node" || kind == "python" ? home(c, graph, scope, workspaceGraph.firstOwner(graph, file)) : []
+  if (found.length == 0) {
+    return testFile(file) ? [] : null
+  }
+  let out: TestRun[] = []
+  for (const row of found) {
+    if (collects(row.rule, file)) {
+      out.push(row.run)
+    }
+  }
+  return out.length > 0 ? out : null
+}
+
+function mainOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): TestRun | null uses files, shell, random {
+  for (const row of home(c, graph, scope, unit)) {
+    if (row.run.main) {
+      return row.run
+    }
+  }
+  return null
+}
+
+function gapsOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, units: int[]): string[] uses files, shell, random {
+  let notes: string[] = []
+  for (const unit of units) {
+    for (const row of home(c, graph, scope, unit)) {
+      if (row.note != "" && !notes.includes(row.note)) {
+        notes.push(row.note)
+      }
+    }
+  }
+  return notes
+}

@@ -4226,3 +4226,5 @@ function impactImportChainsCut(limit: int): string { return `import chains were 
 const CREWMATE_COMPUTER_REFUSAL = "the Computer tool drives the operator's own screen; a crewmate never carries it in this release \u{2014} the main session does"
 
 const HEADLESS_COMPUTER_REFUSAL = "the Computer tool drives the screen of an interactive session; this headless run has no operator at the screen \u{2014} open an interactive session to use Computer; this run cannot take the desktop"
+function impactJestComputed(file: string): string { return `${file} computes what Jest collects; the default test patterns were assumed` }
+function impactVitestComputed(file: string): string { return `${file} computes what Vitest collects; the default test patterns were assumed` }
