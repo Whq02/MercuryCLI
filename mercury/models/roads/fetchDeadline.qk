@@ -24,7 +24,7 @@ function fetchWithProviderDeadline(provider: string, ms: int, method: string, ur
     loophttp.close(plain)
     return { status: code, body: read.join(""), error: code == 0 && failed == "" ? `${provider} did not answer` : failed, headers: answered }
   }
-  let c = secureio.request(at.host, method, at.path, headers, body, ms)
+  let c = at.port == 443 ? secureio.request(at.host, method, at.path, headers, body, ms) : secureio.requestAt(at.host, at.port, method, at.path, headers, body, ms)
   let parts: string[] = []
   while (!c.done) {
     const got = secureio.next(c)

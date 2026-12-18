@@ -140,10 +140,6 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     s.fault = { kind: "bad_request", message: !pictured ? "an image in the request cannot be sent to this model" : "this model cannot take the request's effort or content", retryMs: -1 }
     return s
   }
-  if (!local && !at.plain && at.port != 443) {
-    s.fault = { kind: "unreachable", message: `https://${at.host}:${at.port} cannot be reached yet: https goes only to port 443`, retryMs: -1 }
-    return s
-  }
   const payload = target.wire == "connectwire" ? connectwire.frame(body, sender) : body
   if (target.wire == "duowire") {
     let socket = websocket.open(target.host, target.port, target.path, headers, limitMs, local)
@@ -164,7 +160,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     if (at.plain) {
       s.loop = at.host == "127.0.0.1" ? loophttp.request(at.port, "POST", at.path, joined, payload, limitMs) : loophttp.reach(at.host, at.port, "POST", at.path, joined, payload, limitMs)
     } else {
-      s.tls = secureio.request(at.host, "POST", at.path, joined, payload, limitMs)
+      s.tls = at.port == 443 ? secureio.request(at.host, "POST", at.path, joined, payload, limitMs) : secureio.requestAt(at.host, at.port, "POST", at.path, joined, payload, limitMs)
     }
   }
   return s
