@@ -852,3 +852,4 @@ src/screen/widgets/parity/CapabilityManagerView.tsx -> mercury/screen/widgets/pa
 src/screen/composer/ThinkingToggle.tsx -> mercury/screen/composer/ThinkingToggle.qk
 src/screen/composer/composerRouteInput.ts -> mercury/screen/composer/composerRouteInput.qk (the detail is the /runs dialog, opened by order; ctrl+t outside the compact chrome waits on the expanded tasks view)
 src/screen/composer/useComposerCompactFocus.ts -> mercury/screen/composer/useComposerCompactFocus.qk
+src/screen/composer/typeahead/fileSuggestion.ts -> mercury/screen/composer/typeahead/fileSuggestions.qk (folded: runFileSuggester's payload; the files.suggester command runs in a job of its own and its list shows once it answers)
