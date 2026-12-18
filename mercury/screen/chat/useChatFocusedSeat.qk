@@ -23,6 +23,8 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
       moved = daemonConnector.beat(id, now)
     }
     if (moved || chat.stopped()) {
+      const facts = daemonConnector.modelFacts(id)
+      chat.seated(facts.effective, facts.effort ?? "", daemonConnector.permissionMode(id))
       const live = daemonConnector.sessionLive(id)
       if (chat.mirrored(daemonConnector.records(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? now, now)) {
         daemonConnector.interrupt(id, now)

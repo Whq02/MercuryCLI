@@ -265,6 +265,18 @@ door function surface(open: composerSurface.Open): bool {
   return true
 }
 
+door function seated(model: string, effort: string, mode: permissionMode.PermissionMode | null) {
+  if (app != null) {
+    if (model != "") {
+      app.state.model = model
+    }
+    app.state.effort = effort
+    if (mode != null) {
+      app.state.permissionMode = mode
+    }
+  }
+}
+
 door function recented(rows: transcriptEntries.SessionListing[]) {
   if (app != null) {
     app.state.recent = rows
