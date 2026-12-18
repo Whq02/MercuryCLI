@@ -28,7 +28,7 @@ function http(status: int, retryAfterSeconds: float | null): Trouble {
   return { unanswered: unansweredStatus(status), kind: `HTTP ${status}`, retryAfterSeconds: retryAfterSeconds ?? 0.0, status }
 }
 
-function troubleOf(failed: () => void fails hostHttp.HostCreateError | hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError): Trouble {
+function troubleOf(failed: () => void fails hostVendors.VendorFailure): Trouble {
   try {
     failed()
   } catch (e: hostHttp.HostVendorHttpError) {
@@ -42,7 +42,7 @@ function troubleOf(failed: () => void fails hostHttp.HostCreateError | hostHttp.
   return { unanswered: false, kind: "", retryAfterSeconds: 0.0, status: null }
 }
 
-function hostReadUnanswered(failed: () => void fails hostHttp.HostCreateError | hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError): bool {
+function hostReadUnanswered(failed: () => void fails hostVendors.VendorFailure): bool {
   return troubleOf(failed).unanswered
 }
 
@@ -83,7 +83,7 @@ function pause(ms: int, stopped: () => bool) uses clock fails hostStore.HostFail
   }
 }
 
-function hostScreenRead<T, D>(read: () => T uses D fails hostHttp.HostCreateError | hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError, stopped: () => bool): T uses clock, D fails hostHttp.HostCreateError | hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError {
+function hostScreenRead<T, D>(read: () => T uses D fails hostVendors.VendorFailure, stopped: () => bool): T uses clock, D fails hostVendors.VendorFailure {
   let attempt = 0
   while (true) {
     if (stopped()) {
@@ -105,7 +105,7 @@ function hostScreenRead<T, D>(read: () => T uses D fails hostHttp.HostCreateErro
   }
 }
 
-function hostJobReadOnly<T, D>(options: HostReadOnly, operation: string, read: () => T uses D fails hostHttp.HostCreateError | hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError): T uses files, shell, clock, random, screen, D fails hostHttp.HostCreateError | hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError {
+function hostJobReadOnly<T, D>(options: HostReadOnly, operation: string, read: () => T uses D fails hostVendors.VendorFailure): T uses files, shell, clock, random, screen, D fails hostVendors.VendorFailure {
   const started = clock.now()
   const cap = started + min(BUDGET_CAP_MS, options.timeoutMs)
   const deadline = min(options.deadline ?? cap, cap)
@@ -153,21 +153,6 @@ function hostJobReadOnly<T, D>(options: HostReadOnly, operation: string, read: (
   }
 }
 
-function messageOf(failed: () => void fails hostHttp.HostCreateError | hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError): string {
-  try {
-    failed()
-  } catch (e: hostHttp.HostCreateError) {
-    return e.message
-  } catch (e: hostHttp.HostVendorHttpError) {
-    return e.message
-  } catch (e: hostHttp.HostVendorShapeError) {
-    return e.message
-  } catch (e: hostHttp.HostVendorNetworkError) {
-    return e.message
-  } catch (e: hostStore.HostFailed) {
-    return e.message
-  } catch (e: runpod.RunpodHttpError) {
-    return e.message
-  }
-  return ""
+function messageOf(failed: () => void fails hostVendors.VendorFailure): string {
+  return hostVendors.failureWords(failed)
 }
