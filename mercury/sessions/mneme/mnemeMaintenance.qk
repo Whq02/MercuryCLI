@@ -189,7 +189,7 @@ function runDueMaintenance(trigger: MnemeMaintenanceTrigger, force: bool): Mneme
   const r = mnemeConsolidate.maybeConsolidate(dir, force, null)
   const wallMs = clock.now() - t0
   const reason = due.reason ?? (force ? "forced" : "due")
-  appendReceipt(dir, { ts: mnemeFootnotes.iso(clock.now()), trigger, ran: true, reason: `${reason} \u{2192} ${r.reason}`, entries: r.entries, docsTouched: r.docsTouched, wallMs })
+  appendReceipt(dir, { ts: dates.iso(clock.now()), trigger, ran: true, reason: `${reason} \u{2192} ${r.reason}`, entries: r.entries, docsTouched: r.docsTouched, wallMs })
   return { ran: true, trigger, reason, consolidated: r.consolidated, entries: r.entries, docsTouched: r.docsTouched, wallMs }
 }
 

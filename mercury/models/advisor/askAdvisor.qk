@@ -28,7 +28,7 @@ function askAdvisor(agentId: string, question: string, messages: dialog.Turn[], 
   if (!reply.ok) {
     return refused(reply.reason)
   }
-  const at = transcriptMessages.iso(clock.now())
+  const at = dates.iso(clock.now())
   if (digest.count > 0) {
     advisorContext.appendAdvisorRow(agentId, { kind: "digest", at, text: digest.text, cursor: digest.cursor })
   }

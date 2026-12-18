@@ -68,14 +68,10 @@ function emptyPost(clientOpId: string, kind: string, text: string): boardStore.P
   return { clientOpId, kind, text, threadId: "", replyTo: "", corrects: "", taskId: "", about: "", mentions: [], relatedTasks: [], files: [], refs: [], lifecycle: boardStore.noLifecycle() }
 }
 
-function stamp(now: int): string {
-  return dates.format(now) ?? ""
-}
-
 function post(p: boardStore.Principal, input: boardStore.Post, mirror: bool): boardStore.Receipt uses random, clock fails tools.Refused {
   opened()
   const now = clock.now()
-  const receipt = boardStore.post(p, input, uuid(), uuid(), now, stamp(now), mirror)
+  const receipt = boardStore.post(p, input, uuid(), uuid(), now, dates.iso(now), mirror)
   if (receipt.ok && !receipt.replay && !mirror) {
     crew.boardChanged()
   }
@@ -86,7 +82,7 @@ function notice(agent: string, name: string, kind: "launched" | "joined" | "park
   opened()
   const now = clock.now()
   try {
-    boardStore.post({ agent, name }, { ...emptyPost(`lifecycle:${kind}:${uuid()}`, "notice", text), lifecycle: { kind, event, result } }, uuid(), uuid(), now, stamp(now), true)
+    boardStore.post({ agent, name }, { ...emptyPost(`lifecycle:${kind}:${uuid()}`, "notice", text), lifecycle: { kind, event, result } }, uuid(), uuid(), now, dates.iso(now), true)
   } catch (e: tools.Refused) {
     return
   }
@@ -184,7 +180,7 @@ function swarmOwnerPost(input: boardStore.OwnerPost): boardStore.OwnerReceipt us
     return boardStore.ownerRefused(prompts.BOARD_OWNER_NO_WAVE, [])
   }
   const now = clock.now()
-  const receipt = boardStore.postOwner(input, uuid(), uuid(), now, stamp(now))
+  const receipt = boardStore.postOwner(input, uuid(), uuid(), now, dates.iso(now))
   if (receipt.ok && !receipt.replay) {
     crew.boardChanged()
   }

@@ -68,10 +68,6 @@ let clock: ClockState | null = null
 let health: FlushHealth = { streak: 0, lastFailure: null, lastRollupOkAt: null }
 let rollupTeardownRegistered = false
 
-function iso(ms: int): string {
-  return dates.format(ms) ?? String(ms)
-}
-
 function clockEnabled(): bool uses shell {
   return flagRegistry.flagEnabled("MERCURY_CACHE_CLOCK")
 }
@@ -175,7 +171,7 @@ function freshState(sessionId: string): ClockState uses files, shell, clock {
   return {
     sessionsDir: dir,
     cls: resolveClass(),
-    startedIso: iso(clock.now()),
+    startedIso: dates.iso(clock.now()),
     prior: readPrior(dir, sessionId),
     owners: [],
     recent: null,
@@ -253,7 +249,7 @@ function written(state: ClockState, sessionId: string): string | null uses files
     gapsOver1h: state.gapsOver1h,
     tokens: state.tokens,
     costUnits: { actual: Math.round(state.costActual), baseline5m: Math.round(state.costBaseline) },
-    updatedIso: iso(clock.now())
+    updatedIso: dates.iso(clock.now())
   }
   const dated: cacheClockCore.SessionRollup = escalatedAtIso == null ? base : { ...base, escalatedAtIso }
   const lease = state.lease
@@ -387,7 +383,7 @@ door function cacheClockTtlDecision(args: TtlArgs): cacheClockCore.TtlChoice | n
     const decided = owner.decision
     if (decided != null && cacheClockCore.shouldEscalate(decided, gap)) {
       owner.decision = { ttl: "1h", escalation: false }
-      owner.escalatedAtIso = iso(args.now)
+      owner.escalatedAtIso = dates.iso(args.now)
       state.owners = placed(state.owners, args.ownerKey, owner)
       state.recent = owner
       health = flushRollup(state, health, sessionId)
@@ -419,7 +415,7 @@ door function cacheClockObserve(args: ObserveArgs) uses files, clock, shell, scr
   state.requests += 1
   const prefixKey = args.prefixKey
   if (decidedTtl == "1h" && (args.cacheReadTokens > 0 || args.cacheCreationTotal > 0) && prefixKey != null && owner != null && prefixKey == owner.prefixKey) {
-    state.lease = { ttl: "1h", heldAtIso: iso(args.startedAt ?? args.now), sinceIso: owner.escalatedAtIso ?? state.startedIso, prefixKey }
+    state.lease = { ttl: "1h", heldAtIso: dates.iso(args.startedAt ?? args.now), sinceIso: owner.escalatedAtIso ?? state.startedIso, prefixKey }
     const flushedAt = state.leaseFlushedAt
     if (flushedAt == null || args.now - flushedAt >= LEASE_FLUSH_MS) {
       state.leaseFlushedAt = args.now

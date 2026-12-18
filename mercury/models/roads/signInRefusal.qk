@@ -108,7 +108,7 @@ function reconnectWords(family: string): string {
 function signInRefusalWords(refusal: SignInRefusal, family: string): string {
   const said = refusal.message
   const reason = `HTTP ${refusal.status}${said == null || said == "" ? "" : `: ${said}`}`
-  return `${refusal.credential ?? "sign-in"} refused (${reason}) at ${cacheClock.iso(refusal.at).slice(0, 19)}Z \u{b7} ${refusal.remedy ?? reconnectWords(family)}`
+  return `${refusal.credential ?? "sign-in"} refused (${reason}) at ${dates.iso(refusal.at).slice(0, 19)}Z \u{b7} ${refusal.remedy ?? reconnectWords(family)}`
 }
 
 function captureSignInRequest(family: string, wireCredential: string | null): Observation | null uses files, shell, secrets {

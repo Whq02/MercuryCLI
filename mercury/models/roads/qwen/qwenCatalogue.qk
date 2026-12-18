@@ -264,7 +264,7 @@ function rowsOf(snapshot: Snapshot | null, scope: string): Row[] {
   let rows: Row[] = []
   for (const model of snapshot.models) {
     const pin = qwenPins.qwenDisplayPin(model.id)
-    rows.push(pin != null ? pinRow(pin, true) : { id: model.id, displayName: qwenPins.qwenDisplayName(model.id), observedAt: cacheClock.iso(snapshot.fetchedAtMs).slice(0, 10), listedLive: true })
+    rows.push(pin != null ? pinRow(pin, true) : { id: model.id, displayName: qwenPins.qwenDisplayName(model.id), observedAt: dates.iso(snapshot.fetchedAtMs).slice(0, 10), listedLive: true })
   }
   if (scope == "pay-as-you-go") {
     return rows

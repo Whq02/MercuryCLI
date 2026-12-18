@@ -140,7 +140,7 @@ function pinFact(seq: int, dir: string, now: int, asked: bool, applicability: me
     }
     return { ok: true, pinned: pins.length }
   }
-  let pin: PinRecord = { seq, at: mnemeFootnotes.iso(now) }
+  let pin: PinRecord = { seq, at: dates.iso(now) }
   if (asked) {
     pin.asked = true
   }
@@ -196,7 +196,7 @@ function bumpUsage(seqs: int[], dir: string, now: int, opened: bool) uses files,
     return
   }
   const usage = readUsage(dir)
-  const stamp = mnemeFootnotes.iso(now)
+  const stamp = dates.iso(now)
   let rows: Map<string, json.Value> = new Map()
   for (const key of usage.keys()) {
     const row = usage.get(key)

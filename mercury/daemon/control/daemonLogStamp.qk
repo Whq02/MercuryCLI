@@ -2,7 +2,7 @@ let installed = false
 
 function stampDaemonLogLine(line: string, now: int): string {
   const stamped = line.length > 18 && line[4] == "-" && line[7] == "-" && line[10] == "T" && line[13] == ":" && line[16] == ":" && line[0] >= "0" && line[0] <= "9"
-  return stamped ? line : `${cacheClock.iso(now)} ${line}`
+  return stamped ? line : `${dates.iso(now)} ${line}`
 }
 
 door function installStampedDaemonLog() {

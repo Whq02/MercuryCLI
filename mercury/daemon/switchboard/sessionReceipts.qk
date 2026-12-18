@@ -74,10 +74,6 @@ function detailText(entry: SessionReceiptEntry, key: string): string | null {
   return value != null && value.kind == "string" ? value.string : null
 }
 
-function nowStamp(): string uses clock {
-  return dates.format(clock.now()) ?? ""
-}
-
 function inheritBuildNotices(home: string, sessionId: string, previousSessionId: string) uses files {
   let inherited: string[] = []
   for (const row of readSessionReceipts(home, sessionId)) {
@@ -102,7 +98,7 @@ function inheritBuildNotices(home: string, sessionId: string, previousSessionId:
 function carryClearModel(home: string, sessionId: string, previousSessionId: string, previousModel: string) uses files, clock {
   let details: Map<string, json.Value> = new Map()
   details.set("previousSessionId", { kind: "string", string: previousSessionId })
-  appendSessionReceipt(home, sessionId, { at: nowStamp(), by: "clear-lineage", kind: "clear-origin", summary: previousModel, details: { kind: "map", map: details } })
+  appendSessionReceipt(home, sessionId, { at: dates.iso(clock.now()), by: "clear-lineage", kind: "clear-origin", summary: previousModel, details: { kind: "map", map: details } })
 }
 
 function clearOriginOf(home: string, sessionId: string): string | null uses files {
@@ -400,7 +396,7 @@ function writeSessionCloseReceipts(home: string, sessionId: string, closedBy: Se
     }
     break
   }
-  const at = nowStamp()
+  const at = dates.iso(clock.now())
   const details = json.parse(floorText) catch {
     return 0
   }

@@ -124,7 +124,7 @@ function renderFrontPage(libraries: Library[], limit: int, role: string, now: in
   for (const row of view) {
     used += mnemeTopicDocs.utf16Length(pinnedLine(row.entry, row.pin)) + 1
   }
-  const status: PinnedStatus = { pinned: view.length, used, limit, over: used > limit, loaded: view.map(row => row.entry.seq), asked: view.filter(row => row.pin.asked ?? false).map(row => row.entry.seq), renderedAt: mnemeFootnotes.iso(now) }
+  const status: PinnedStatus = { pinned: view.length, used, limit, over: used > limit, loaded: view.map(row => row.entry.seq), asked: view.filter(row => row.pin.asked ?? false).map(row => row.entry.seq), renderedAt: dates.iso(now) }
   if (factCount + archivedFacts + pinCount == 0) {
     return { text: prompts.emptyMemoryPage(dir), status }
   }

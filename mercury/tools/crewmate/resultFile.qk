@@ -70,7 +70,7 @@ function roadOf(model: string, schema: string): json.Value {
 }
 
 function publishCrewmateResult(record: string, agentId: string, agentType: string, model: string, contract: structuredOutputContract.StructuredContract, settled: structuredResult.Yield, ended: "completed" | "stopped" | "failed", payloads: json.Value[]) uses files, shell, screen, clock, random {
-  const settledAt = transcriptMessages.iso(clock.now())
+  const settledAt = dates.iso(clock.now())
   const accepted = settled.status == "valid" || settled.status == "repaired"
   const kept = accepted ? null : acceptedOutcomeOf(record, agentId)
   let file: Map<string, json.Value> = new Map()

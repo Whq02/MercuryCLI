@@ -140,7 +140,7 @@ function firstPartyPricing(asked: Asked): ResolvedModelPricing | null {
 }
 
 function utcDayOf(ms: int): string {
-  return cacheClock.iso(ms).slice(0, 10)
+  return dates.iso(ms).slice(0, 10)
 }
 
 function openaiPricing(asked: Asked): ResolvedModelPricing | null {

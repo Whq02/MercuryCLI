@@ -85,6 +85,39 @@ function next(text: string, at: int): int {
   return end(text, unit(text, from))
 }
 
+function count(text: string): int {
+  let units = 0
+  let at = 0
+  while (at < text.length) {
+    const end = next(text, at)
+    units += end - at == 4 ? 2 : 1
+    at = end
+  }
+  return units
+}
+
+function slice(text: string, from: int, to: int): string {
+  const total = from < 0 || to < 0 ? count(text) : 0
+  const first = from >= 0 ? from : total + from < 0 ? 0 : total + from
+  const last = to >= 0 ? to : total + to < 0 ? 0 : total + to
+  let units = 0
+  let at = 0
+  let start = -1
+  while (at < text.length) {
+    const end = next(text, at)
+    const size = end - at == 4 ? 2 : 1
+    if (start < 0 && units >= first) {
+      start = at
+    }
+    if (units + size > last) {
+      return start < 0 ? "" : text.slice(start, at)
+    }
+    units += size
+    at = end
+  }
+  return start < 0 ? "" : text.slice(start, text.length)
+}
+
 function previous(text: string, at: int): int {
   const limit = at < text.length ? at : text.length
   if (limit <= 0) {

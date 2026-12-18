@@ -206,7 +206,7 @@ function topicFor(slug: string, archive: mnemeTopicDocs.MnemeTopicDoc, topics: M
 }
 
 function tidyLibrary(mut topics: Map<string, mnemeTopicDocs.MnemeTopicDoc>, mut archives: Map<string, mnemeTopicDocs.MnemeTopicDoc>, pins: mnemeUsage.PinRecord[], usage: Map<string, mnemeUsage.UsageRecord>, now: int): TidyResult {
-  const nowIso = mnemeFootnotes.iso(now)
+  const nowIso = dates.iso(now)
   const pinned = pins.map(p => p.seq)
   const coldBefore = now - ARCHIVE_AFTER_DAYS * DAY_MS
   const before = seqCensus(topics.values().concat(archives.values()))

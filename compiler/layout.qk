@@ -207,6 +207,7 @@ function direct(): string[] {
     "0 jobs.ended(int): bool call rt_handles.endedJob",
     "0 memory.limit.timed(int): void call rt_heap.limited",
     "0 files.lock(string): int raise rt_files.locking call rt_fileops.lock",
+    "0 files.held(string): bool call rt_fileops.held",
     "0 files.chdir(string): void raise rt_files.fault call rt_fileops.chdir",
     "0 files.unlock(int): void call rt_fileops.unlock",
     "0 shell.asked(): string|null call rt_heldprocess.asked",
