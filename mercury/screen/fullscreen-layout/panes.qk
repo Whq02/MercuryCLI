@@ -1,4 +1,4 @@
-type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State } | { kind: "critter", critter: CritterSelect.State } | { kind: "skills", skills: SkillsMenu.State } | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string } | { kind: "atlas", atlas: MercuryInputAtlas.State, system: string } | { kind: "export", export: ExportDialog.Held }
+type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State } | { kind: "critter", critter: CritterSelect.State } | { kind: "skills", skills: SkillsMenu.State } | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string } | { kind: "atlas", atlas: MercuryInputAtlas.State, system: string } | { kind: "export", export: ExportDialog.Held } | { kind: "submodels", picker: SubModelPicker.State }
 
 type Pressed = { modal: Modal | null, act: "none" | "stage" | "run" | "order", text: string }
 
@@ -30,6 +30,8 @@ function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int
       return MercuryInputAtlas.MercuryInputAtlas(modal.atlas, columns, termRows, !facts.compact, facts.compact, modal.system)
     case "export":
       return ExportDialog.ExportDialog(modal.export, columns)
+    case "submodels":
+      return SubModelPicker.SubModelPicker(modal.picker, columns, termRows, facts.compact, useMercuryTokens.tokens())
   }
 }
 
@@ -62,6 +64,10 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
       const kept = managed.state
       const view: Modal | null = kept == null ? null : { kind: "sessions", sessions: kept }
       return managed.run != "" ? { modal: view, act: "run", text: managed.run } : { modal: view, act: managed.order == "" ? "none" : "order", text: managed.order == "" ? "" : `${sessionsCommand.ORDER}${managed.order}` }
+    case "submodels":
+      const picked = SubModelPicker.press(modal.picker, key, termRows)
+      const picker = picked.state
+      return { modal: picker == null ? null : { kind: "submodels", picker }, act: picked.order == "" ? "none" : "order", text: picked.order }
     case "export":
       const exported = ExportDialog.press(modal.export, key)
       const held = exported.held
@@ -98,5 +104,7 @@ function clicked(modal: Modal, verb: string, index: int): Modal {
       return { ...modal, atlas: MercuryInputAtlas.clicked(modal.atlas, index, modal.system) }
     case "export":
       return modal
+    case "submodels":
+      return { kind: "submodels", picker: SubModelPicker.clicked(modal.picker, index) }
   }
 }

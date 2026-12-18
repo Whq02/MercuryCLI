@@ -69,7 +69,7 @@ const COMMANDS: commands.Command[] = [
   { type: "local", name: "seats", aliases: [], description: "View or set the seat ceiling \u{2014} how many model calls may run at once (auto, or a number)", argumentHint: "[auto | <number>]", immediate: false, isHidden: false },
   { type: "local-jsx", name: "sessions", aliases: ["resume"], description: "Reopen an earlier session, switch between this project's sessions in-place, or start a new one (crewmate chats: /crewmates)", argumentHint: "[<session-id | title>]", immediate: true, isHidden: false },
   { type: "local-jsx", name: "skills", aliases: [], description: "Browse the skills this session can load", argumentHint: "", immediate: false, isHidden: false },
-  { type: "local-jsx", name: "submodels", aliases: [], description: "The Advisor's model \u{2014} the second model that advises the working model", argumentHint: "", immediate: false, isHidden: false, waits: "commands/submodels/SubModelPicker" },
+  { type: "local-jsx", name: "submodels", aliases: [], description: "The Advisor's model \u{2014} the second model that advises the working model", argumentHint: "", immediate: false, isHidden: false },
   { type: "local-jsx", name: "swarm", aliases: [], description: "Crew chat \u{2014} open the timeline, or show or hide its rows", argumentHint: "[on|off|status]", immediate: false, isHidden: false },
   { type: "local-jsx", name: "swarmchat", aliases: [], description: "Show board messages in the chat", argumentHint: "[on|off|all|team <name>|main]", immediate: false, isHidden: false },
   { type: "local", name: "team", aliases: [], description: "Post to one team on the board", argumentHint: "<name> <text>", immediate: false, isHidden: false, seat: "screen" },

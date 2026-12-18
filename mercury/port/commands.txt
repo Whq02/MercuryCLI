@@ -98,7 +98,7 @@ src/commands/sessions/sessions.tsx -> mercury/commands/sessions/sessionsCommand.
 src/commands/skills/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/skills/skills.tsx -> mercury/commands/skills/skillsCommand.qk (NotYet inside)
 src/commands/submodels/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/submodels/submodels.tsx -> mercury/commands/submodels/submodelsCommand.qk (NotYet inside)
+src/commands/submodels/submodels.tsx -> mercury/commands/submodels/submodelsCommand.qk
 src/commands/swarm/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/swarm/swarm.ts -> mercury/commands/swarm/swarmCommand.qk (NotYet inside)
 src/commands/swarmchat/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -241,3 +241,4 @@ src/commands/cloud/words.ts -> mercury/commands/cloud/cloudWords.qk
 src/commands/cloud/vendorKeys.ts -> mercury/commands/cloud/vendorKeys.qk (no vendor needs a tool of its own installed here, Modal included, so there is no setup step before the key)
 src/commands/model/picker/ChoicePicker.tsx -> mercury/commands/model/picker/ChoicePicker.qk (a named compat row's retry waits with DefaultPicker's)
 src/commands/llmhost/LlmHostDialog.tsx -> mercury/commands/llmhost/LlmHostDialog.qk (a list question draws the framed model picker; the road asks by polling the dialog's answer and answers WOKEN when its reads change; the Hugging Face sign-in card waits for models/sign-in/flow-cards/HuggingfaceConnect)
+src/commands/submodels/SubModelPicker.tsx -> mercury/commands/submodels/SubModelPicker.qk

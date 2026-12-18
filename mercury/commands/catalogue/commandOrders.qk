@@ -3,6 +3,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order == EffortPopup.EFFORT_POPUP_VIEW) return effortCommand.obey(chatting)
   if (order.startsWith(ExportDialog.ORDER)) return exportCommand.obey(order.slice(ExportDialog.ORDER.length), chatting)
   if (order.startsWith(keysCommand.ORDER)) return keysCommand.obey(order.slice(keysCommand.ORDER.length))
+  if (order.startsWith(SubModelPicker.ORDER)) return submodelsCommand.obey(order.slice(SubModelPicker.ORDER.length), chatting)
   if (order == Config.ORDER) return Config.obey()
   if (order == exitCommand.ORDER) return exitCommand.quit()
   if (order == SurfaceRouter.HOP) return "close"
