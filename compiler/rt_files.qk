@@ -2,6 +2,10 @@ const CHUNK = 65536
 const LAID = 0x40000
 const REFUSED = -13
 
+function unwatched(word: int, watch: int): int fails NotFound {
+  fail NotFound { path: `watch ${watch}` }
+}
+
 function fault(word: int, path: string): int fails NotFound | Denied {
   if (word == -2 || word == -20 || word == -36 || word == -40) {
     fail NotFound { path }

@@ -203,6 +203,12 @@ function done(h: int, operation: int, a: int, b: int): int {
       return rt_os.available(h)
     case 94:
       return rt_os.kernel(h)
+    case 95:
+      return rt_fileops.watch(h, a, load(b))
+    case 96:
+      return rt_fileops.changes(h, a, load(b))
+    case 97:
+      return rt_fileops.unwatch(h, a)
     case 89:
       return rt_fileops.fresh(h, a, rt_list.get(b, 0), rt_heap.unbox(rt_list.get(b, 1)))
   }
