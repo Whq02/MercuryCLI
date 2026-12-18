@@ -1,3 +1,5 @@
+const SUMMARY = "summary"
+
 function call(): processSlashCommand.Answer uses files, shell, random, clock, screen {
   BackgroundTasksDialog.open()
   if (!chat.popup({ ...settingsPopup.request(BackgroundTasksDialog.VIEW, "", "", CrewViewSlot.CREW_POPUP_WIDTH, 999), bodyOwnsEscape: true, bodyOwnsFrame: true, door: "crew" })) {
@@ -7,6 +9,9 @@ function call(): processSlashCommand.Answer uses files, shell, random, clock, sc
 }
 
 function obey(order: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  if (order == SUMMARY) {
+    return call()
+  }
   BackgroundTasksDialog.obey(order)
   return "done"
 }

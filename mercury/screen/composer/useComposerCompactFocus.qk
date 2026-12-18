@@ -1,0 +1,16 @@
+type CompactWorkFocus = "composer" | "summary" | "detail"
+
+function canFocusSummary(c: useComposerState.Composer, facts: useComposerState.Facts): bool {
+  return facts.compact && c.surface == null && c.modal == null && !c.externalEditorActive && !c.search.searching && !c.help && !useDoublePress.pending(c.exit, "Ctrl-C", facts.now) && !useDoublePress.pending(c.exit, "Ctrl-D", facts.now) && !c.pasting
+}
+
+function toggleSummary(c: useComposerState.Composer, facts: useComposerState.Facts): useComposerState.Composer {
+  if (c.workFocus == "summary") {
+    return { ...c, workFocus: "composer" }
+  }
+  return canFocusSummary(c, facts) ? { ...c, workFocus: "summary" } : c
+}
+
+function settled(c: useComposerState.Composer, facts: useComposerState.Facts): useComposerState.Composer {
+  return c.workFocus == "summary" && !canFocusSummary(c, facts) ? { ...c, workFocus: "composer" } : c
+}
