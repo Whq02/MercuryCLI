@@ -21,3 +21,4 @@ dialog.qk merge=union
 engine/loop/turn/turnState.qk merge=union
 tools/kit/toolList.qk merge=union
 models/sign-in/flow-cards/loginCards.qk merge=union
+screen/fullscreen-layout/panes.qk merge=union

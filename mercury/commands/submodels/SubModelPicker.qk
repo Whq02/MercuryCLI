@@ -322,3 +322,12 @@ function clicked(s: State, index: int): State {
   }
   return { ...s, sel: index, note: null }
 }
+
+function panePressed(modal: panes.Modal, key: keys.Key, termRows: int): panes.Pressed {
+  if (modal.kind != "submodels") {
+    return { modal, act: "none", text: "" }
+  }
+  const picked = press(modal.picker, key, termRows)
+  const picker = picked.state
+  return { modal: picker == null ? null : { kind: "submodels", picker }, act: picked.order == "" ? "none" : "order", text: picked.order }
+}

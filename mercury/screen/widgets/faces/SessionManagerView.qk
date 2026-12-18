@@ -294,3 +294,13 @@ function SessionManagerView(s: State, columns: int, rows: int, isCompact: bool, 
   const inner = isCompact ? max(1, columns) : max(1, columns - 4)
   return widgetsComponents.CommandCenter(center, body.map(line => wrap.clip(line, inner, "\u{2026}")), columns, rows, isCompact, t)
 }
+
+function panePressed(modal: panes.Modal, key: keys.Key): panes.Pressed {
+  if (modal.kind != "sessions") {
+    return { modal, act: "none", text: "" }
+  }
+  const managed = press(modal.sessions, key)
+  const kept = managed.state
+  const view: panes.Modal | null = kept == null ? null : { kind: "sessions", sessions: kept }
+  return managed.run != "" ? { modal: view, act: "run", text: managed.run } : { modal: view, act: managed.order == "" ? "none" : "order", text: managed.order == "" ? "" : `${sessionsCommand.ORDER}${managed.order}` }
+}

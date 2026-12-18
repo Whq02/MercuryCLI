@@ -1,4 +1,20 @@
-type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State } | { kind: "critter", critter: CritterSelect.State } | { kind: "skills", skills: SkillsMenu.State } | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string } | { kind: "atlas", atlas: MercuryInputAtlas.State, system: string } | { kind: "export", export: ExportDialog.Held } | { kind: "submodels", picker: SubModelPicker.State } | { kind: "capabilities", capabilities: CapabilityManagerView.State } | { kind: "daemon", daemon: DaemonView.State } | { kind: "accounts", accounts: AccountView.State } | { kind: "permissions", permissions: PermissionRuleList.State } | { kind: "workbench", workbench: PromptsPanel.State } | { kind: "extensions", extensions: ExtensionsBoard.State }
+type Modal =
+  | { kind: "help", help: Help.State }
+  | { kind: "palette", palette: picker.Picker }
+  | { kind: "sessions", sessions: SessionManagerView.State }
+  | { kind: "agents", agents: AgentStudio.State }
+  | { kind: "critter", critter: CritterSelect.State }
+  | { kind: "skills", skills: SkillsMenu.State }
+  | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string }
+  | { kind: "atlas", atlas: MercuryInputAtlas.State, system: string }
+  | { kind: "export", export: ExportDialog.Held }
+  | { kind: "submodels", picker: SubModelPicker.State }
+  | { kind: "capabilities", capabilities: CapabilityManagerView.State }
+  | { kind: "daemon", daemon: DaemonView.State }
+  | { kind: "accounts", accounts: AccountView.State }
+  | { kind: "permissions", permissions: PermissionRuleList.State }
+  | { kind: "workbench", workbench: PromptsPanel.State }
+  | { kind: "extensions", extensions: ExtensionsBoard.State }
 
 type Pressed = { modal: Modal | null, act: "none" | "stage" | "run" | "order", text: string }
 
@@ -10,160 +26,76 @@ function palette(p: picker.Picker): Modal {
   return { kind: "palette", palette: p }
 }
 
-function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int, exitNotice: string): composerSurface.Surface {
-  switch (modal.kind) {
-    case "help":
-      return pane(Help.Help(modal.help, facts, columns, termRows, slotRows, exitNotice))
-    case "palette":
-      return pane(picker.pane(modal.palette, columns, slotRows, facts.compact))
-    case "sessions":
-      return pane(SessionManagerView.SessionManagerView(modal.sessions, columns, slotRows, facts.compact, facts.now, facts.reducedMotion))
-    case "agents":
-      return pane(agentStudioParts.AgentStudioView(modal.agents, columns, slotRows, facts.compact))
-    case "critter":
-      return pane(CritterSelect.CritterSelect(modal.critter, facts.motionState, facts.now, columns, slotRows, facts.compact))
-    case "skills":
-      return pane(SkillsMenu.SkillsMenu(modal.skills, columns, slotRows, facts.compact))
-    case "sessionSkills":
-      return pane(SessionSkillsDial.SessionSkillsDial(modal.dial, daemonConnector.skillsRoster(modal.session).skills, columns, termRows, slotRows, facts.compact))
-    case "atlas":
-      return MercuryInputAtlas.MercuryInputAtlas(modal.atlas, columns, termRows, !facts.compact, facts.compact, modal.system)
-    case "export":
-      return ExportDialog.ExportDialog(modal.export, columns)
-    case "submodels":
-      return SubModelPicker.SubModelPicker(modal.picker, columns, termRows, facts.compact, useMercuryTokens.tokens())
-    case "permissions":
-      return pane(PermissionRuleList.PermissionRuleList(modal.permissions, columns, exitNotice))
-    case "capabilities":
-      return pane(CapabilityManagerView.CapabilityManagerView(modal.capabilities, columns, termRows, slotRows, facts.compact, facts.now))
-    case "accounts":
-      return pane(AccountView.AccountView(modal.accounts, columns, slotRows, facts.compact))
-    case "workbench":
-      return pane(PromptsPanel.PromptsPanel(modal.workbench, columns, slotRows, facts.compact, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
-    case "extensions":
-      return pane(ExtensionsBoard.ExtensionsBoard(modal.extensions, columns, termRows, facts.compact, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
-    case "daemon":
-      return pane(DaemonView.DaemonView(modal.daemon, columns, slotRows, facts.compact, facts.now, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
-  }
-}
-
 function pane(rows: string[]): composerSurface.Surface {
   return { rows, row: -1, column: 0 }
 }
 
+function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int, exitNotice: string): composerSurface.Surface {
+  switch (modal.kind) {
+    case "help": return pane(Help.Help(modal.help, facts, columns, termRows, slotRows, exitNotice))
+    case "palette": return pane(picker.pane(modal.palette, columns, slotRows, facts.compact))
+    case "sessions": return pane(SessionManagerView.SessionManagerView(modal.sessions, columns, slotRows, facts.compact, facts.now, facts.reducedMotion))
+    case "agents": return pane(agentStudioParts.AgentStudioView(modal.agents, columns, slotRows, facts.compact))
+    case "critter": return pane(CritterSelect.CritterSelect(modal.critter, facts.motionState, facts.now, columns, slotRows, facts.compact))
+    case "skills": return pane(SkillsMenu.SkillsMenu(modal.skills, columns, slotRows, facts.compact))
+    case "sessionSkills": return pane(SessionSkillsDial.SessionSkillsDial(modal.dial, daemonConnector.skillsRoster(modal.session).skills, columns, termRows, slotRows, facts.compact))
+    case "atlas": return MercuryInputAtlas.MercuryInputAtlas(modal.atlas, columns, termRows, !facts.compact, facts.compact, modal.system)
+    case "export": return ExportDialog.ExportDialog(modal.export, columns)
+    case "submodels": return SubModelPicker.SubModelPicker(modal.picker, columns, termRows, facts.compact, useMercuryTokens.tokens())
+    case "permissions": return pane(PermissionRuleList.PermissionRuleList(modal.permissions, columns, exitNotice))
+    case "capabilities": return pane(CapabilityManagerView.CapabilityManagerView(modal.capabilities, columns, termRows, slotRows, facts.compact, facts.now))
+    case "accounts": return pane(AccountView.AccountView(modal.accounts, columns, slotRows, facts.compact))
+    case "workbench": return pane(PromptsPanel.PromptsPanel(modal.workbench, columns, slotRows, facts.compact, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
+    case "extensions": return pane(ExtensionsBoard.ExtensionsBoard(modal.extensions, columns, termRows, facts.compact, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
+    case "daemon": return pane(DaemonView.DaemonView(modal.daemon, columns, slotRows, facts.compact, facts.now, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
+  }
+}
+
 function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int): Pressed {
   switch (modal.kind) {
-    case "help":
-      const pressed = Help.press(modal.help, key, facts, columns, termRows, slotRows)
-      const state = pressed.state
-      return { modal: state == null ? null : { kind: "help", help: state }, act: pressed.stage == "" ? "none" : "stage", text: pressed.stage }
-    case "palette":
-      const chosen = picker.press(modal.palette, key)
-      const open = chosen.picker
-      return { modal: open == null ? null : { kind: "palette", palette: open }, act: chosen.run == "" ? "none" : "run", text: chosen.run }
-    case "skills":
-      return { modal: key.name == "escape" ? null : modal, act: "none", text: "" }
-    case "sessionSkills":
-      const dialled = SessionSkillsDial.press(modal.dial, key, daemonConnector.skillsRoster(modal.session).skills, termRows)
-      const dial = dialled.state
-      return { modal: dial == null ? null : { kind: "sessionSkills", dial, session: modal.session }, act: dialled.order == "" ? "none" : "order", text: dialled.order == "" ? "" : `${skillsCommand.ORDER}${dialled.order}` }
-    case "critter":
-      const picked = CritterSelect.press(modal.critter, key)
-      const shown = picked.state
-      return { modal: shown == null ? null : { kind: "critter", critter: shown }, act: picked.order == "" ? "none" : "order", text: picked.order }
-    case "sessions":
-      const managed = SessionManagerView.press(modal.sessions, key)
-      const kept = managed.state
-      const view: Modal | null = kept == null ? null : { kind: "sessions", sessions: kept }
-      return managed.run != "" ? { modal: view, act: "run", text: managed.run } : { modal: view, act: managed.order == "" ? "none" : "order", text: managed.order == "" ? "" : `${sessionsCommand.ORDER}${managed.order}` }
-    case "submodels":
-      const picked = SubModelPicker.press(modal.picker, key, termRows)
-      const picker = picked.state
-      return { modal: picker == null ? null : { kind: "submodels", picker }, act: picked.order == "" ? "none" : "order", text: picked.order }
-    case "export":
-      const exported = ExportDialog.press(modal.export, key)
-      const held = exported.held
-      return { modal: held == null ? null : { kind: "export", export: held }, act: exported.order == "" ? "none" : "order", text: exported.order }
-    case "atlas":
-      const atlased = MercuryInputAtlas.press(modal.atlas, key, modal.system, termRows, !facts.compact)
-      const atlas = atlased.state
-      return { modal: atlas == null ? null : { ...modal, atlas }, act: atlased.order == "" ? "none" : "order", text: atlased.order }
-    case "accounts":
-      const accounted = AccountView.press(modal.accounts, key, facts.now, columns, slotRows, facts.compact)
-      const accounts = accounted.state
-      return { modal: accounts == null ? null : { kind: "accounts", accounts }, act: accounted.act, text: accounted.text }
-    case "workbench":
-      const worked = PromptsPanel.press(modal.workbench, key, facts.now)
-      const workbench = worked.state
-      return { modal: workbench == null ? null : { kind: "workbench", workbench }, act: worked.act, text: worked.text }
-    case "extensions":
-      const boarded = ExtensionsBoard.press(modal.extensions, key, facts.now, columns, termRows)
-      const board = boarded.state
-      return { modal: board == null ? null : { kind: "extensions", extensions: board }, act: boarded.act, text: boarded.text }
-    case "daemon":
-      const probing = DaemonView.press(modal.daemon, key)
-      const daemon = probing.state
-      return { modal: daemon == null ? null : { kind: "daemon", daemon }, act: probing.reprobe ? "order" : "none", text: probing.reprobe ? DaemonView.ORDER : "" }
-    case "permissions":
-      const ruled = PermissionRuleList.press(modal.permissions, key, columns)
-      const rulesShown = ruled.state
-      return { modal: rulesShown == null ? null : { kind: "permissions", permissions: rulesShown }, act: ruled.order == "" ? "none" : "order", text: ruled.order }
-    case "capabilities":
-      const checked = CapabilityManagerView.press(modal.capabilities, key, columns, termRows, facts.now)
-      const capabilities = checked.state
-      return { modal: capabilities == null ? null : { kind: "capabilities", capabilities }, act: checked.rescan ? "order" : "none", text: checked.rescan ? CapabilityManagerView.ORDER : "" }
-    case "agents":
-      const studio = AgentStudio.press(modal.agents, key)
-      const still = studio.state
-      const shown: Modal | null = still == null ? null : { kind: "agents", agents: still }
-      return studio.stage != "" ? { modal: shown, act: "stage", text: studio.stage } : { modal: shown, act: studio.order == "" ? "none" : "order", text: studio.order }
+    case "help": return Help.panePressed(modal, key, facts, columns, termRows, slotRows)
+    case "palette": return picker.panePressed(modal, key)
+    case "skills": return { modal: key.name == "escape" ? null : modal, act: "none", text: "" }
+    case "sessionSkills": return SessionSkillsDial.panePressed(modal, key, termRows)
+    case "critter": return CritterSelect.panePressed(modal, key)
+    case "sessions": return SessionManagerView.panePressed(modal, key)
+    case "submodels": return SubModelPicker.panePressed(modal, key, termRows)
+    case "export": return ExportDialog.panePressed(modal, key)
+    case "atlas": return MercuryInputAtlas.panePressed(modal, key, facts, termRows)
+    case "accounts": return AccountView.panePressed(modal, key, facts, columns, slotRows)
+    case "workbench": return PromptsPanel.panePressed(modal, key, facts)
+    case "daemon": return DaemonView.panePressed(modal, key)
+    case "permissions": return PermissionRuleList.panePressed(modal, key, columns)
+    case "capabilities": return CapabilityManagerView.panePressed(modal, key, facts, columns, termRows)
+    case "agents": return AgentStudio.panePressed(modal, key)
+    case "extensions": return ExtensionsBoard.panePressed(modal, key, facts, columns, termRows)
   }
 }
 
 function clicked(modal: Modal, verb: string, index: int): Modal {
   switch (modal.kind) {
-    case "help":
-      return { kind: "help", help: Help.clicked(modal.help, verb, index) }
-    case "palette":
-      return modal
-    case "sessions":
-      return { kind: "sessions", sessions: SessionManagerView.clicked(modal.sessions, index) }
-    case "agents":
-      return modal
-    case "critter":
-      return { kind: "critter", critter: CritterSelect.clicked(modal.critter, index) }
-    case "skills":
-      return modal
-    case "sessionSkills":
-      return { kind: "sessionSkills", dial: SessionSkillsDial.clicked(index), session: modal.session }
-    case "atlas":
-      return { ...modal, atlas: MercuryInputAtlas.clicked(modal.atlas, index, modal.system) }
-    case "export":
-      return modal
-    case "submodels":
-      return { kind: "submodels", picker: SubModelPicker.clicked(modal.picker, index) }
-    case "capabilities":
-      return modal
-    case "permissions":
-      return verb == "permtab" ? { kind: "permissions", permissions: PermissionRuleList.switched(modal.permissions, index - modal.permissions.tab) } : modal
-    case "daemon":
-      return modal
-    case "accounts":
-      return { kind: "accounts", accounts: AccountView.clicked(modal.accounts, index) }
-    case "workbench":
-      return modal
-    case "extensions":
-      return modal
+    case "help": return { kind: "help", help: Help.clicked(modal.help, verb, index) }
+    case "palette": return modal
+    case "sessions": return { kind: "sessions", sessions: SessionManagerView.clicked(modal.sessions, index) }
+    case "agents": return modal
+    case "critter": return { kind: "critter", critter: CritterSelect.clicked(modal.critter, index) }
+    case "skills": return modal
+    case "sessionSkills": return { kind: "sessionSkills", dial: SessionSkillsDial.clicked(index), session: modal.session }
+    case "atlas": return { ...modal, atlas: MercuryInputAtlas.clicked(modal.atlas, index, modal.system) }
+    case "export": return modal
+    case "submodels": return { kind: "submodels", picker: SubModelPicker.clicked(modal.picker, index) }
+    case "capabilities": return modal
+    case "permissions": return verb == "permtab" ? { kind: "permissions", permissions: PermissionRuleList.switched(modal.permissions, index - modal.permissions.tab) } : modal
+    case "daemon": return modal
+    case "accounts": return { kind: "accounts", accounts: AccountView.clicked(modal.accounts, index) }
+    case "workbench": return modal
+    case "extensions": return modal
   }
 }
 
 function tapped(modal: Modal, verb: string, index: int, now: int): Pressed {
   switch (modal.kind) {
-    case "workbench":
-      const worked = PromptsPanel.clicked(modal.workbench, verb, index, now)
-      const workbench = worked.state
-      return { modal: workbench == null ? null : { kind: "workbench", workbench }, act: worked.act, text: worked.text }
-    default:
-      return { modal, act: "none", text: "" }
+    case "workbench": return PromptsPanel.paneTapped(modal, verb, index, now)
+    default: return { modal, act: "none", text: "" }
   }
 }

@@ -178,3 +178,12 @@ function clicked(s: State, verb: string, index: int): State {
   }
   return { ...s, nav: { ...s.nav, focused: index } }
 }
+
+function panePressed(modal: panes.Modal, key: keys.Key, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int): panes.Pressed {
+  if (modal.kind != "help") {
+    return { modal, act: "none", text: "" }
+  }
+  const pressed = press(modal.help, key, facts, columns, termRows, slotRows)
+  const state = pressed.state
+  return { modal: state == null ? null : { kind: "help", help: state }, act: pressed.stage == "" ? "none" : "stage", text: pressed.stage }
+}
