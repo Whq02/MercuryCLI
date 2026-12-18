@@ -1,7 +1,5 @@
 const LSP_TOOL_NAMES = ["LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest"]
 
-failure NotYet { asked: string }
-
 type MatchedHook = { id: string, event: string, entry: hookSchema.HookEntry, source: hookAnswer.HookSource }
 
 let spent: string[] = []
@@ -22,10 +20,31 @@ function nameMatches(name: string, value: string): bool {
   return value.startsWith(`mcp__${server}__`)
 }
 
-function argumentMatches(name: string, content: string, input: json.Value): bool uses files, shell fails NotYet {
+function commandMatches(rule: shellRuleMatching.ShellPermissionRule, candidate: string): bool {
+  switch (rule.type) {
+    case "exact": return candidate.trim() == rule.command
+    case "wildcard": return shellRuleMatching.matchWildcardPattern(rule.pattern, candidate.trim(), false)
+  }
+}
+
+function argumentMatches(name: string, content: string, input: json.Value): bool uses files, shell, clock, random, screen {
   switch (matcherGrammar.ruleArgumentOf(name)) {
-    case "command":
-      fail NotYet { asked: `permissions/rules/shellRuleMatching (parsePermissionRule, matchWildcardPattern), to match ${name}(${content}) against the command` }
+    case "command": {
+      const given = wirecore.at(input, "command")
+      if (given == null || given.kind != "string") {
+        return false
+      }
+      const rule = shellRuleMatching.parsePermissionRule(content)
+      const command = given.string.trim()
+      if (commandMatches(rule, command)) {
+        return true
+      }
+      if (name == "Bash") {
+        return bashCommands.splitCommand(command).some(part => commandMatches(rule, part))
+      }
+      const parsed = powershellParser.parsePowerShellCommand(command)
+      return parsed.valid && powershellParser.getAllCommands(parsed).some(part => commandMatches(rule, part.text))
+    }
     case "path": {
       if (input == null || input.kind != "map") {
         return false
@@ -33,8 +52,14 @@ function argumentMatches(name: string, content: string, input: json.Value): bool
       const given = input.map.get("file_path") ?? input.map.get("notebook_path") ?? input.map.get("path")
       return given != null && given.kind == "string" && filesystem.pathMatchesRulePattern(given.string, content, "session")
     }
-    case "domain":
-      fail NotYet { asked: `permissions/rules/webFetchRuleMatches, to match ${name}(${content}) against the url` }
+    case "domain": {
+      const url = wirecore.at(input, "url")
+      if (url == null || url.kind != "string") {
+        return false
+      }
+      const parsed = webUrl.parse(url.string)
+      return parsed != null && webFetchRuleMatches.webFetchRuleMatches(content, `domain:${parsed.hostname}`)
+    }
     case "crewmate": {
       let kind = "Crewmate"
       if (input != null && input.kind == "map") {
@@ -49,7 +74,7 @@ function argumentMatches(name: string, content: string, input: json.Value): bool
   return false
 }
 
-function matchesPattern(value: string, matcher: string, input: json.Value): bool uses files, shell fails NotYet {
+function matchesPattern(value: string, matcher: string, input: json.Value): bool uses files, shell, clock, random, screen {
   const shape = matcherGrammar.matcherShape(matcher)
   if (shape == "everything") {
     return true
@@ -145,7 +170,7 @@ function dedupeHooks(hooks: hooksConfigSnapshot.LayeredHook[]): MatchedHook[] {
   return out
 }
 
-function matchHooks(event: string, payload: Map<string, json.Value>, scope: sessionHooks.HookScope): MatchedHook[] uses files, shell {
+function matchHooks(event: string, payload: Map<string, json.Value>, scope: sessionHooks.HookScope): MatchedHook[] uses files, shell, clock, random, screen {
   const candidates = hooksFor(event, scope)
   const value = contract.hookMatchValue(event, payload)
   let input: json.Value = null
@@ -160,14 +185,8 @@ function matchHooks(event: string, payload: Map<string, json.Value>, scope: sess
       kept.push(hook)
       continue
     }
-    try {
-      if (matchesPattern(value, match, input)) {
-        kept.push(hook)
-      }
-    } catch (e: NotYet) {
-      if (hook.entry.failClosed) {
-        kept.push(hook)
-      }
+    if (matchesPattern(value, match, input)) {
+      kept.push(hook)
     }
   }
   return dedupeHooks(kept).filter(hook => !isHookSpent(hook.id, scope))
