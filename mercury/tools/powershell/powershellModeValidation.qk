@@ -1,0 +1,136 @@
+const PS_DASH = regex.compile("^[-\u{2013}\u{2014}\u{2015}]", "")
+const COMPLEX_COLON = regex.compile("[$(@{\\[]", "")
+const ITEM_TYPE = regex.compile("^-it(?:e(?:m(?:t(?:y(?:p(?:e)?)?)?)?)?)?$", "i")
+const TYPE_ALIAS = regex.compile("^-ty(?:p(?:e)?)?$", "i")
+
+const IMPLEMENT_MODE_WRITE = ["set-content", "add-content", "remove-item", "clear-content"]
+
+const LINK_TYPES = ["symboliclink", "junction", "hardlink"]
+
+function pass(message: string): permissions.PermissionResult {
+  return { behavior: "passthrough", message }
+}
+
+function checkCommandInImplementMode(cmd: powershellParser.ParsedCommandElement, isDirect: bool, originalCommand: string): permissions.PermissionResult | null uses files, random {
+  if (cmd.name == "" && cmd.elementType != "CommandAst" && cmd.elementType != "command" && cmd.nameType != "cmdlet" && cmd.nameType != "application") {
+    return pass(`A non-command element (${cmd.elementType}) requires approval.`)
+  }
+  if (cmd.nameType == "application") {
+    return pass(`The command ${cmd.name} resolves as a file path.`)
+  }
+  if (isDirect) {
+    for (let i = 0; i < cmd.args.length; i += 1) {
+      const arg = cmd.args[i]
+      const argType = powershellParser.argumentTypeAt(cmd, i)
+      if (argType != "StringConstant" && argType != "Parameter") {
+        return pass("A variable path cannot be statically resolved.")
+      }
+      if (powershellParser.isPowerShellParameter(arg, argType)) {
+        const colon = arg.indexOf(":", 1)
+        if (colon != -1 && regex.test(COMPLEX_COLON, arg.slice(colon + 1))) {
+          return pass("An unvalidatable colon-bound expression requires approval.")
+        }
+      }
+    }
+  }
+  if (powershellReadOnlyValidation.isSafeOutputCommand(cmd.name) || powershellReadOnlyValidation.isAllowlistedPipelineTail(cmd, originalCommand)) {
+    return null
+  }
+  if (!IMPLEMENT_MODE_WRITE.includes(powershellReadOnlyValidation.resolveToCanonical(cmd.name))) {
+    return pass(`The command ${cmd.name} is not an auto-allowed writer.`)
+  }
+  if (powershellReadOnlyValidation.argLeaksValue(originalCommand, cmd)) {
+    return pass("The command arguments cannot be statically validated.")
+  }
+  return null
+}
+
+function checkPermissionMode(command: string, given: json.Value, parsed: powershellParser.ParsedPowerShellCommand, context: permissions.ToolPermissionContext): permissions.PermissionResult uses files, random {
+  const mode = context.mode
+  if (permissionMode.modeBypassesPermissions(mode) || mode == "dontAsk") {
+    return pass("Bypass-posture or never-ask mode handles this command.")
+  }
+  if (mode != "implement") {
+    return pass("Not implement mode.")
+  }
+  if (!parsed.valid) {
+    return pass("Unparseable command cannot be auto-allowed.")
+  }
+  const flags = powershellParser.deriveSecurityFlags(parsed)
+  if (flags.hasScriptBlocks || flags.hasSubExpressions || flags.hasExpandableStrings || flags.hasMemberInvocations || flags.hasAssignments || flags.hasSplatting || flags.hasStopParsing) {
+    return pass("The command uses constructs that require approval.")
+  }
+  const segments = powershellParser.getPipelineSegments(parsed)
+  if (segments.length == 0) {
+    return pass("Nothing to check.")
+  }
+  let allCommands: powershellParser.ParsedCommandElement[] = []
+  for (const segment of segments) {
+    allCommands = allCommands.concat(segment.commands).concat(segment.nestedCommands)
+  }
+  if (allCommands.length == 0) {
+    return pass("Nothing to check.")
+  }
+  if (allCommands.length > 1) {
+    let hasCwdChange = false
+    for (const cmd of allCommands) {
+      hasCwdChange = hasCwdChange || powershellReadOnlyValidation.isCwdChangingCmdlet(cmd.name)
+    }
+    const hasImplementModeWrite = allCommands.some(cmd => IMPLEMENT_MODE_WRITE.includes(powershellReadOnlyValidation.resolveToCanonical(cmd.name)))
+    if (hasCwdChange && hasImplementModeWrite) {
+      return pass("A compound changing the working directory and writing cannot use a stale working directory.")
+    }
+    if (allCommands.some(cmd => isSymlinkCreatingCommand(cmd.name, cmd.args))) {
+      return pass("Path validation cannot follow just-created filesystem links.")
+    }
+  }
+  for (const segment of segments) {
+    for (const cmd of segment.commands) {
+      const verdict = checkCommandInImplementMode(cmd, true, command)
+      if (verdict != null) {
+        return verdict
+      }
+    }
+    for (const cmd of segment.nestedCommands) {
+      const verdict = checkCommandInImplementMode(cmd, false, command)
+      if (verdict != null) {
+        return verdict
+      }
+    }
+  }
+  return { behavior: "allow", message: "", updatedInput: given, decisionReason: { type: "mode", mode: "implement" } }
+}
+
+function unquoted(value: string): string {
+  let out = value
+  if (out.startsWith("'") || out.startsWith("\"")) {
+    out = out.slice(1)
+  }
+  if (out.endsWith("'") || out.endsWith("\"")) {
+    out = out.slice(0, out.length - 1)
+  }
+  return out
+}
+
+function isSymlinkCreatingCommand(name: string, args: string[]): bool {
+  if (powershellReadOnlyValidation.resolveToCanonical(name) != "new-item") {
+    return false
+  }
+  for (let i = 0; i < args.length; i += 1) {
+    let arg = args[i].split("`").join("")
+    if (!regex.test(PS_DASH, arg)) {
+      continue
+    }
+    arg = "-" + arg.slice(1)
+    const colon = arg.indexOf(":", 1)
+    const flag = colon == -1 ? arg : arg.slice(0, colon)
+    if (!regex.test(ITEM_TYPE, flag) && !regex.test(TYPE_ALIAS, flag)) {
+      continue
+    }
+    const value = colon != -1 ? arg.slice(colon + 1) : (args.at(i + 1) ?? "")
+    if (LINK_TYPES.includes(unquoted(value.split("`").join("").toLowerCase()))) {
+      return true
+    }
+  }
+  return false
+}
