@@ -22,7 +22,7 @@ function detect() uses shell, files {
 }
 
 function look(theme: themeTheme.Theme, ink: int): markdown.Look {
-  return { text: color.ink(ink), code: color.ink(theme.info), block: color.ink(ink), bullets: ["- "], bar: rowGlyphs.BLOCKQUOTE_BAR, fences: false, rule: "---", soft: true, links: linksOn() ? "hyperlink" : "url" }
+  return { text: color.ink(ink), code: color.ink(theme.info), block: color.ink(ink), bullets: ["- "], bar: rowGlyphs.BLOCKQUOTE_BAR, fences: false, rule: "---", soft: true, links: linksOn() ? "hyperlink" : "url", headingGap: 1, hang: false, strike: false, grid: style.plain(), cells: style.plain() }
 }
 
 function Markdown(theme: themeTheme.Theme, text: string, leadingInline: string, ink: int, width: int): string[] {
