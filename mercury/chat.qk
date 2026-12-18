@@ -282,6 +282,15 @@ door function surface(open: composerSurface.Open): bool {
   return true
 }
 
+door function subModelsNoted(known: SubModelPicker.Facts, note: string) {
+  if (app != null) {
+    const open = app.state.composer.modal
+    if (open != null && open.kind == "submodels") {
+      app.state.composer.modal = { kind: "submodels", picker: SubModelPicker.refreshed(open.picker, known, note) }
+    }
+  }
+}
+
 door function skillsNoted(note: string) {
   if (app != null) {
     const open = app.state.composer.modal

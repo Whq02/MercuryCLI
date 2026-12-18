@@ -65,12 +65,13 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - /zen · /zen · commands/zen · equal but the header's ◆ and the loopback's effort
 - /seats, /codemode · /seats, /codemode · commands/seats, codemode · equal but the machine's seat reading
 - --chat · `quicksilver --chat` · screen/routes/surfaceRoute · equal for /help and /crewmates (d15759b1); the face drops Session Manager
-- /keys, /export · /keys, /export · commands/keys, export · differs: today's opens a bottom pane, ours a centred popup
 - /health · /health · commands/health · differs: 81 checks unknown (probes not ported), the header rows and the scroll column
 - /usage · /usage · screen/settings/Usage · differs: the subscription count, the key's (ANTHROPIC_API_KEY) line, the local models card
 - /critter · /critter · commands/critter · differs: the jellyfish frame under reduced motion
 - /schedule (Saturn: the schedules board, a schedule birth form, x delete, n run-now, p pause) · /schedule · commands/saturn, screen/boot-face/BootSaturnScreen · equal for the board and the form but the live-session count (today's counts its own --chat chat)
 - /update-notes · /update-notes · commands/update-notes · differs: today's bullets show their first line only
+- /submodels · /submodels · commands/submodels · differs: the picker, its keys, the effort strip and the sign-in route as today's; its catalogue rows differ (ours has no agy family, adds deepseek-flash and Amazon Bedrock, and names the key's variable)
+- /keys, /export · /keys, /export · commands/keys, export · equal (4456212d7): the bottom pane under the ▔ line, the cursor in the field
 - /config · /config · screen/settings/Config, settings/config · differs: engine, crewmate, language, crewmate-model, local model window and helper rows equal (572d6619e); the memory rows are held; the local server rows and the media rows missing
 
 ## Sessions, daemon, crew
@@ -138,7 +139,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - JevEval · ToolSearch "select:JevEval" with JEV on in /jev and a TypeSafe or OpenRouter key · tools/jev-eval · equal (d1e2feb6, 8 calls, the requests byte for byte)
 - Journal · memory.journal on in settings, then a model's call · tools/journal, sessions/mneme/journal · equal (3 calls, and the entry written to the journal at session end); the handoff ask's journal line not seen
 - Copyedit · gated in today's (local engine) · missing
-- the advisor: AskAdvisor, a note every so many minutes · Advisor on in /config, /advise on (--advise on a run), a model pinned in subModels or MERCURY_ADVISOR_MODEL · models/advisor, tools/ask-advisor, commands/advise, screen/settings/Advisor · differs: AskAdvisor equal (cases/advisor.sh: 4 calls, the advisor's request as today's); a note and a quiet round are plain rows, not today's [advisor] plate; /advise's answer row not drawn on ours (nor /codemode's); /submodels missing
+- the advisor: AskAdvisor, a note every so many minutes · Advisor on in /config, /advise on (--advise on a run), a model pinned in subModels or MERCURY_ADVISOR_MODEL · models/advisor, tools/ask-advisor, commands/advise, screen/settings/Advisor · differs: AskAdvisor equal (cases/advisor.sh: 4 calls, the advisor's request as today's); a note and a quiet round are plain rows, not today's [advisor] plate; /advise's answer row not drawn on ours (nor /codemode's)
 - PowerShell · a model's call on Windows with no bash, or MERCURY_USE_POWERSHELL_TOOL · tools/powershell · not seen (no Windows box and no pwsh here; ported whole from today's)
 - (the models lanes keep one line a provider: equal, or what differs; fold it in here)
 - an MCP server over HTTP or SSE · `"type": "http"` or `"sse"` in .mcp.json, or `--mcp` · integrations/mcp/mcpHttp.qk, client/mcpSse.qk · equal (189d3bc2: tool calls and the HTTP wire, on the SDK's streamable HTTP server and an SSE server)
