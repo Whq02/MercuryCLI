@@ -15,6 +15,9 @@ function foldLaneAtSettle(agent: crew.Agent, completed: bool, reconciler: foldCo
       return true
     }
     observedLedger.noteObservedPayloads(agent.name, [record])
+    if (crew.attached() != "") {
+      resultFile.amendCrewmateResultPayloads(crew.attached(), agent.id, agentResultsObserve.observedPayloadsOf(agent.name, agent.id, null))
+    }
     const reason = verdict.reason
     debugLog.logForDebugging(`AgentTool: fold ${verdict.status}${reason == null ? "" : ` (${reason})`}`, "debug")
     return true

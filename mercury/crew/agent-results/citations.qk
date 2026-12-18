@@ -1,0 +1,133 @@
+const CITED_FILE_BYTES = 2097152
+const CITATIONS_READ = 48
+const CITED_LINES = 12
+const CITATION = regex.compile("(?<![\\w./\\\\:@~-])((?:\\.{1,2}[\\\\/]|[\\\\/]|[A-Za-z]:[\\\\/])?(?:[\\w.@+~-]+[\\\\/])*(?:[\\w.@+~-]+\\.([A-Za-z][\\w+-]{0,9})|Makefile|Dockerfile|Jenkinsfile|Rakefile|Gemfile|Procfile|Justfile)):(\\d{1,7})(?:\\s?-\\s?(\\d{1,7})|:\\d{1,5})?(?![\\w-])", "")
+const SEPARATOR = regex.compile("[\\\\/]", "")
+const TEXT_ENDINGS = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "py", "pyi", "rs", "go", "java", "kt", "kts", "swift", "c", "h", "cc", "cpp", "cxx", "hpp", "hh", "cs", "rb", "php", "sh", "bash", "zsh", "ps1", "sql", "md", "mdx", "txt", "json", "jsonc", "yaml", "yml", "toml", "ini", "cfg", "conf", "xml", "html", "htm", "css", "scss", "less", "vue", "svelte", "lua", "pl", "r", "scala", "dart", "zig", "ex", "exs", "erl", "hs", "ml", "tf", "gradle", "cmake", "mk", "proto", "graphql", "tsv", "csv", "gd", "m", "mm", "sbt", "clj", "el", "vim", "nix", "lock", "snap"]
+
+type Cited = { spelled: string, first: int, last: int }
+
+type TakenCitation = { fact: observedPayloads.CitationFact, file: string | null }
+
+function citationsIn(text: string): Cited[] {
+  let keys: string[] = []
+  let found: Cited[] = []
+  for (const match of regex.all(CITATION, text)) {
+    const spelled = regex.group(match, text, 1) ?? ""
+    const ending = regex.group(match, text, 2)
+    if (!regex.test(SEPARATOR, spelled) && ending != null && !TEXT_ENDINGS.includes(ending.toLowerCase())) {
+      continue
+    }
+    const first = parseInt(regex.group(match, text, 3) ?? "") ?? 0
+    const second = parseInt(regex.group(match, text, 4) ?? "") ?? first
+    if (first < 1 || second < 1) {
+      continue
+    }
+    const cited: Cited = { spelled, first: min(first, second), last: max(first, second) }
+    const key = `${spelled}:${cited.first}-${cited.last}`
+    const known = keys.indexOf(key)
+    if (known >= 0) {
+      found[known] = cited
+    } else {
+      keys.push(key)
+      found.push(cited)
+    }
+    if (found.length >= CITATIONS_READ) {
+      break
+    }
+  }
+  return found
+}
+
+function ownRead(file: string, seat: string): string | null uses files, shell, random {
+  const rules = permissionDoor.toolPermissionContext()
+  let input: Map<string, json.Value> = new Map()
+  input.set("file_path", file)
+  const verdict = filesystem.checkReadPermissionForTool({ name: namesRead.READ_TOOL_NAME, path: file, seat }, { kind: "map", map: input }, rules)
+  if (verdict.behavior == "allow" || (verdict.behavior == "ask" && permissionMode.modeBypassesPermissions(rules.mode))) {
+    return null
+  }
+  return verdict.behavior == "deny" ? "the citing agent's own Read is refused there, by the session's rules or by Mercury" : "the citing agent's own Read would have asked first: the path, or what it links to, is outside what that agent reads unasked"
+}
+
+function present(file: string): bool uses files {
+  const facts = files.stat(file) catch {
+    return false
+  }
+  return facts.kind == "file"
+}
+
+function unresolved(path: string, lineRange: [int, int], why: string): TakenCitation {
+  return { fact: { path, lineRange, sha256: "", lines: [], omittedLines: 0, changedSince: false, unresolved: why }, file: null }
+}
+
+function resolved(cited: Cited, root: string, seat: string, known: string[]): TakenCitation uses files, shell, random {
+  const style = gitRoot.style()
+  const lineRange: [int, int] = [cited.first, cited.last]
+  const literal = paths.normalize(style, paths.join(style, root, cited.spelled))
+  let namesakes: string[] = []
+  if (!regex.test(SEPARATOR, cited.spelled) && !present(literal)) {
+    for (const file of known) {
+      if (paths.basename(style, file) == cited.spelled && !namesakes.includes(file)) {
+        namesakes.push(file)
+      }
+    }
+  }
+  const absolute = namesakes.length == 1 ? namesakes[0] : literal
+  const path = observedPayloads.repositoryPath(gitRoot.findGitRoot(root) ?? root, absolute) ?? cited.spelled
+  const refused = ownRead(absolute, seat)
+  if (refused != null) {
+    return unresolved(path, lineRange, refused)
+  }
+  let real = ""
+  let text = ""
+  try {
+    real = files.realpath(absolute)
+    const refusedThere = real == absolute ? null : ownRead(real, seat)
+    if (refusedThere != null) {
+      return unresolved(path, lineRange, refusedThere)
+    }
+    const facts = files.stat(real)
+    if (facts.kind != "file") {
+      return unresolved(path, lineRange, "not a file")
+    }
+    if (facts.size > CITED_FILE_BYTES) {
+      return unresolved(path, lineRange, `the file is ${facts.size} bytes, past the ${CITED_FILE_BYTES} read for a citation`)
+    }
+    text = files.read(real)
+  } catch (e: files.NotFound) {
+    return unresolved(path, lineRange, "no such file in the helper's working tree")
+  } catch (e: files.Denied) {
+    return unresolved(path, lineRange, `the file could not be read: EACCES: permission denied, open '${e.path}'`)
+  }
+  if (text.slice(0, 8192).includes("\u{0}")) {
+    return unresolved(path, lineRange, "not a text file")
+  }
+  let lines = text.split("\n")
+  if (lines.length > 0 && lines[lines.length - 1] == "") {
+    lines.pop()
+  }
+  if (cited.first > lines.length) {
+    return unresolved(path, lineRange, `line ${cited.first} is past the end: the file has ${lines.length} lines`)
+  }
+  if (cited.last > lines.length) {
+    return unresolved(path, lineRange, `lines ${cited.first}-${cited.last} run past the end: the file has ${lines.length} lines`)
+  }
+  const span = lines.slice(cited.first - 1, cited.last)
+  return { fact: { path, lineRange, sha256: hash.sha256Hex(text), lines: span.slice(0, CITED_LINES), omittedLines: max(0, span.length - CITED_LINES), changedSince: false }, file: real }
+}
+
+function citedSourceOf(text: string, root: string, seat: string, changed: string[]): TakenCitation[] uses files, shell, random {
+  const cited = citationsIn(text)
+  if (cited.length == 0) {
+    return []
+  }
+  const style = gitRoot.style()
+  let known = changed.slice()
+  for (const citation of cited) {
+    if (regex.test(SEPARATOR, citation.spelled)) {
+      known.push(paths.normalize(style, paths.join(style, root, citation.spelled)))
+    }
+  }
+  return cited.map(citation => resolved(citation, root, seat, known))
+}

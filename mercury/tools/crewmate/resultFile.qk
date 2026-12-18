@@ -24,6 +24,19 @@ function readCrewmateResultFile(record: string, agentId: string): Map<string, js
   return file
 }
 
+function amendCrewmateResultPayloads(record: string, agentId: string, payloads: json.Value[]) uses files, shell, clock, random, screen {
+  let file = readCrewmateResultFile(record, agentId)
+  if (file == null) {
+    return
+  }
+  file.set("payloads", { kind: "list", list: payloads })
+  try {
+    writeCrewmateResultFile(record, agentId, file)
+  } catch (e: durablePublish.DurablePublishError) {
+    debugLog.logForDebugging(`runAgent: the result file of crewmate ${agentId} could not be written: ${e.message}`, "error")
+  }
+}
+
 function acceptedOutcomeOf(record: string, agentId: string): AcceptedOutcome | null uses files {
   const file = readCrewmateResultFile(record, agentId)
   if (file == null) {
@@ -56,7 +69,7 @@ function roadOf(model: string, schema: string): json.Value {
   return { kind: "map", map: road }
 }
 
-function publishCrewmateResult(record: string, agentId: string, agentType: string, model: string, contract: structuredOutputContract.StructuredContract, settled: structuredResult.Yield, ended: "completed" | "stopped" | "failed") uses files, shell, screen, clock, random {
+function publishCrewmateResult(record: string, agentId: string, agentType: string, model: string, contract: structuredOutputContract.StructuredContract, settled: structuredResult.Yield, ended: "completed" | "stopped" | "failed", payloads: json.Value[]) uses files, shell, screen, clock, random {
   const settledAt = transcriptMessages.iso(clock.now())
   const accepted = settled.status == "valid" || settled.status == "repaired"
   const kept = accepted ? null : acceptedOutcomeOf(record, agentId)
@@ -92,7 +105,7 @@ function publishCrewmateResult(record: string, agentId: string, agentType: strin
     run.set("issues", { kind: "string", string: settled.issues })
   }
   file.set("run", { kind: "map", map: run })
-  file.set("payloads", { kind: "list", list: [] })
+  file.set("payloads", { kind: "list", list: payloads })
   file.set("settledAt", { kind: "string", string: settledAt })
   try {
     writeCrewmateResultFile(record, agentId, file)

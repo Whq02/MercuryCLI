@@ -4,6 +4,7 @@ const COVERS = "covers "
 const WROTE = "wrote "
 const LANDED = "landed "
 const REPORTS = "reports "
+const PUBLISHED = "published "
 const PENDING = "pending"
 const RELOAD = "reload"
 const RESYNC_REPORT_WAIT_MS = 1500
@@ -56,6 +57,8 @@ function run(): int uses files, network, clock, shell, screen, random {
       rpcMail.answer(letter.serial, json.stringify(settled(w, letter.owner, letter.body.slice(LANDED.length))))
     } else if (letter != null && letter.body.startsWith(REPORTS)) {
       rpcMail.answer(letter.serial, json.stringify(delivered(w, letter.body.slice(REPORTS.length))))
+    } else if (letter != null && letter.body.startsWith(PUBLISHED)) {
+      rpcMail.answer(letter.serial, json.stringify(lspDiagnosticRegistry.publishedReportsFor(w, letter.body.slice(PUBLISHED.length))))
     } else if (letter != null && letter.body == RELOAD) {
       if (w.initState != "not-started") {
         lspServerManager.refresh(w)
@@ -204,6 +207,16 @@ function diagnostics(seat: string): lspDiagnosticRegistry.Delivery[] uses files,
   }
   const reply = rpcMail.wait(ACTOR, seat == "" ? "main" : seat, rpcMail.post(ACTOR, seat == "" ? "main" : seat, `${REPORTS}${seat}`), seat)
   return json.parse<lspDiagnosticRegistry.Delivery[]>(reply) catch {
+    return []
+  }
+}
+
+function published(path: string, seat: string): lspDiagnosticRegistry.PublishedRow[] uses files, shell, network, clock, random {
+  if (!rpcMail.alive(ACTOR)) {
+    return []
+  }
+  const reply = rpcMail.wait(ACTOR, seat == "" ? "main" : seat, rpcMail.post(ACTOR, seat == "" ? "main" : seat, `${PUBLISHED}${path}`), seat)
+  return json.parse<lspDiagnosticRegistry.PublishedRow[]>(reply) catch {
     return []
   }
 }

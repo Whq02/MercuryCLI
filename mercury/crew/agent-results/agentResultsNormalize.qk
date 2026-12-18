@@ -5,6 +5,11 @@ const ENVELOPE_PROSE_SUMMARY_CAP_CHARS = 500
 const ENVELOPE_ITEM_CAP_CHARS = 500
 const ENVELOPE_CHECK_CAP_CHARS = 200
 const WRITERS = ["Write", "Edit", "NotebookEdit", "write", "replace"]
+const TRAILING_PARENS = regex.compile("\\s*\\([^)]*\\)\\s*$", "")
+const TRAILING_NOTE = regex.compile("\\s+(?:\u{2014}|--|-|:)\\s+.*$", "")
+const TEST_WORD = regex.compile("\\btests?\\b", "")
+
+type EnvelopeCheck = { name: string, state: string, origin: string, detail: string, record: string }
 
 function said(text: string, maxChars: int): string {
   let words: string[] = []
@@ -28,12 +33,139 @@ function saidList(items: string[], maxChars: int): string[] {
   return kept
 }
 
-type Observed = { changedPaths: string[], failedAttempts: int }
+type Observed = { changedPaths: string[], failedAttempts: int, checks: string[], payloads: json.Value[] }
 
-function observedOf(seat: string): Observed uses files, shell, random {
+function coreDeclaredCommand(name: string): string {
+  return regex.replace(TRAILING_NOTE, regex.replace(TRAILING_PARENS, name, ""), "").trim()
+}
+
+function matchesEvidence(declaredName: string, record: verificationState.EvidenceRecord): bool uses files, shell, clock, random, screen {
+  const rawLower = declaredName.toLowerCase()
+  const cmdLower = record.command.toLowerCase()
+  const covLower = record.coverage.toLowerCase()
+  if (cmdLower.includes(rawLower) || covLower.includes(rawLower)) {
+    return true
+  }
+  const core = coreDeclaredCommand(declaredName)
+  const coreLower = core.toLowerCase()
+  if (coreLower.length >= 3 && (cmdLower.includes(coreLower) || coreLower.includes(cmdLower) || covLower.includes(coreLower))) {
+    return true
+  }
+  const classified = verificationState.classifyDeclaredCheck(core)
+  return classified != null && classified.coverage.toLowerCase() == covLower
+}
+
+function writtenAfter(owner: string, takenAt: int): string[] uses files {
+  const style = gitRoot.style()
+  const workspace = agentResultsObserve.workspaceOf(owner)
+  let written: string[] = []
+  for (const receipt of receipts.receiptsFor(owner)) {
+    if (receipt.effect.outcome != "succeeded" || receipt.completedAt <= takenAt) {
+      continue
+    }
+    for (const changed of receipt.effect.changedPaths) {
+      const absolute = paths.normalize(style, paths.join(style, workspace, changed))
+      const path = observedPayloads.repositoryPath(gitRoot.findGitRoot(paths.dirname(style, absolute)) ?? workspace, absolute)
+      if (path != null && !written.includes(path)) {
+        written.push(path)
+      }
+    }
+  }
+  return written
+}
+
+function passed(owner: string, name: string, takenAt: int | null, detail: string, record: string): EnvelopeCheck uses files {
+  let written: string[] = []
+  if (takenAt != null) {
+    written = writtenAfter(owner, takenAt)
+  }
+  const standing = written.length == 0
+  return { name, state: standing ? "observed" : "stale", origin: "observed", detail: standing ? detail : `written after it passed: ${written.slice(0, 3).join(", ")}${written.length > 3 ? ` +${written.length - 3}` : ""}`, record }
+}
+
+function testCheckOf(name: string, payloads: json.Value[], owner: string): EnvelopeCheck | null uses files {
+  const wanted = name.toLowerCase()
+  const runs = payloads.filter(payload => wirecore.text(payload, "kind") == "test_results")
+  const named = runs.filter(candidate => wanted.includes(wirecore.text(candidate, "framework").toLowerCase()))
+  const matching = named.length > 0 ? named : regex.test(TEST_WORD, wanted) ? runs : []
+  if (matching.length == 0) {
+    return null
+  }
+  const failing = matching.findIndex(candidate => observedLedger.testRunStanding(candidate) != "passed")
+  const run = matching[failing < 0 ? 0 : failing]
+  const runId = wirecore.text(run, "runId")
+  const record = `mercury://test/run/${runId}`
+  const errored = payloadContracts.num(run, "errored")
+  const failed = payloadContracts.num(run, "failed")
+  const counts = `${payloadContracts.num(run, "passed")} passed, ${failed} failed, ${payloadContracts.num(run, "skipped")} skipped${errored > 0 ? `, ${errored} errored` : ""}`
+  const standing = observedLedger.testRunStanding(run)
+  if (standing == "passed") {
+    return passed(owner, name, observedLedger.testRunTakenAt(owner, runId), counts, record)
+  }
+  if (standing == "skipped") {
+    const verdict = wirecore.text(run, "verdict")
+    return { name, state: "skipped", origin: "observed", detail: `${verdict == "" ? "no test ran" : verdict}: ${counts}`, record }
+  }
+  const exitCode = wirecore.at(run, "exitCode")
+  return { name, state: "failed", origin: "observed", detail: failed > 0 || errored > 0 ? counts : `exit ${exitCode != null && exitCode.kind == "int" ? `${exitCode.int}` : "none"}: ${counts}`, record }
+}
+
+function latestOfEachCommand(owner: string): verificationState.EvidenceRecord[] uses files, shell, random {
+  let latest: verificationState.EvidenceRecord[] = []
+  for (const record of verificationState.evidenceRecordsFor(owner)) {
+    latest = latest.filter(kept => kept.command != record.command)
+    latest.push(record)
+  }
+  return latest
+}
+
+function reconciledChecks(declared: string[], owner: string, payloads: json.Value[]): EnvelopeCheck[] uses files, shell, clock, random, screen {
+  const evidence = latestOfEachCommand(owner)
+  let checks: EnvelopeCheck[] = []
+  let matched: int[] = []
+  for (const name of declared) {
+    let found = -1
+    for (let index = 0; index < evidence.length && found < 0; index += 1) {
+      if (!matched.includes(index) && matchesEvidence(name, evidence[index])) {
+        found = index
+      }
+    }
+    if (found >= 0) {
+      matched.push(found)
+      const record = evidence[found]
+      checks.push(record.ok ? passed(owner, name, record.startedAt ?? record.ranAt, record.coverage, "") : { name, state: "failed", origin: "observed", detail: record.coverage, record: "" })
+      continue
+    }
+    checks.push(testCheckOf(name, payloads, owner) ?? { name, state: "unknown", origin: "declared", detail: "declared but not observed", record: "" })
+  }
+  for (let index = 0; index < evidence.length; index += 1) {
+    if (matched.includes(index)) {
+      continue
+    }
+    const record = evidence[index]
+    const command = cutOutput.cutLine(record.command, 120).text
+    checks.push(record.ok ? passed(owner, record.coverage, record.startedAt ?? record.ranAt, command, "") : { name: record.coverage, state: "failed", origin: "observed", detail: command, record: "" })
+  }
+  return checks
+}
+
+function checkWords(check: EnvelopeCheck): string {
+  if (check.origin == "declared") {
+    return `${check.name}:declared, no record`
+  }
+  return check.state == "stale" && check.detail != "" ? `${check.name}:stale, ${check.detail}` : `${check.name}:${check.state}`
+}
+
+function saidTextOf(report: string, declared: structuredResult.Outcome | null): string {
+  const parts = declared == null ? [report] : [report, declared.summary].concat(declared.findings).concat(declared.unresolved).concat([declared.recommendedNextAction])
+  return parts.filter(part => part != "").join("\n")
+}
+
+function observedOf(seat: string, agentId: string, saidText: string, declared: structuredResult.Outcome | null): Observed uses files, shell, network, clock, random, screen {
+  const owner = resolveOwner.processOwnerForLane(seat)
   let changedPaths: string[] = []
   let failedAttempts = 0
-  for (const receipt of receipts.receiptsFor(resolveOwner.processOwnerForLane(seat))) {
+  for (const receipt of receipts.receiptsFor(owner)) {
     if (receipt.effect.outcome == "succeeded") {
       for (const path of receipt.effect.changedPaths) {
         if (!changedPaths.includes(path)) {
@@ -44,7 +176,9 @@ function observedOf(seat: string): Observed uses files, shell, random {
       failedAttempts += 1
     }
   }
-  return { changedPaths, failedAttempts }
+  const payloads = agentResultsObserve.observedPayloadsOf(seat, agentId, saidText)
+  const checks = reconciledChecks(saidList(declared == null ? [] : declared.checks, ENVELOPE_CHECK_CAP_CHARS), owner, payloads).map(check => checkWords(check))
+  return { changedPaths, failedAttempts, checks, payloads }
 }
 
 function envelopeBlock(agentId: string, outcome: crew.Outcome, observed: Observed, declared: structuredResult.Outcome | null, resultWhole: bool): string {
@@ -69,9 +203,8 @@ function envelopeBlock(agentId: string, outcome: crew.Outcome, observed: Observe
   if (observed.failedAttempts > 0) {
     lines.push(`failed/indeterminate attempts (observed): ${observed.failedAttempts}`)
   }
-  const checks = saidList(declared == null ? [] : declared.checks, ENVELOPE_CHECK_CAP_CHARS)
-  if (checks.length > 0) {
-    lines.push(crewFrames.proseForCaller(`checks: ${checks.map(c => `${c}:declared, no record`).join(" \u{b7} ")}`))
+  if (observed.checks.length > 0) {
+    lines.push(crewFrames.proseForCaller(`checks: ${observed.checks.join(" \u{b7} ")}`))
   }
   const unresolved = saidList(declared == null ? [] : declared.unresolved, ENVELOPE_ITEM_CAP_CHARS)
   const next = declared == null ? "" : said(declared.recommendedNextAction, ENVELOPE_ITEM_CAP_CHARS)
@@ -82,6 +215,10 @@ function envelopeBlock(agentId: string, outcome: crew.Outcome, observed: Observe
     if (next != "") {
       lines.push(crewFrames.proseForCaller(`next: ${next}`))
     }
+  }
+  const records = payloadContracts.renderCrewPayloads(observed.payloads)
+  if (records != "") {
+    lines.push(records)
   }
   lines.push(prompts.envelopeFullOutput(`mercury://agent/${agentId}`))
   lines.push("</envelope>")
