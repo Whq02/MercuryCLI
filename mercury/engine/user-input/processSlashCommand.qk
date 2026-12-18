@@ -48,10 +48,29 @@ function kept(note: transcriptEntries.Note, text: string, mut chatting: chat.Cha
   }
 }
 
-function said(name: string, args: string, text: string, markdown: bool, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+function noticed(name: string, text: string): bool uses screen {
   const command = commands.findCommand(name, commands.builtinCommands())
   if (command != null && (command.userPrivate ?? false)) {
     chat.note(text)
+    return true
+  }
+  if (!chat.screened() || command == null || command.type != "local-jsx" || text.split("\n").filter(line => line.trim() != "").length > 1) {
+    return false
+  }
+  chat.note(text)
+  return true
+}
+
+function receipted(name: string, args: string, text: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  if (chat.statusReceipt(text)) {
+    return "done"
+  }
+  kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stdoutWrapped(text), answered: "system", caveat: true, asWritten: true }, text, chatting)
+  return "done"
+}
+
+function said(name: string, args: string, text: string, markdown: bool, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  if (noticed(name, text)) {
     return "done"
   }
   kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stdoutWrapped(text), answered: "system", caveat: true, asWritten: !markdown }, text, chatting)
@@ -65,6 +84,9 @@ function failed(name: string, args: string, text: string, mut chatting: chat.Cha
 
 function closed(name: string, args: string, text: string, display: "user" | "system", markdown: bool, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
   const echo = factories.formatCommandInputTags(name, args)
+  if (noticed(name, text)) {
+    return "done"
+  }
   if (display == "system") {
     const dismissal = text.toLowerCase().includes("closed") || text.toLowerCase().includes("dismissed") || text.toLowerCase().includes("cancelled")
     if (chat.screened() && dismissal) {

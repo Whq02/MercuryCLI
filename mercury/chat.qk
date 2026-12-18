@@ -595,6 +595,18 @@ door function note(text: string) uses screen {
   }
 }
 
+door function statusReceipt(text: string): bool {
+  if (app == null || text.trim() == "") {
+    return false
+  }
+  const facts = useComposerState.facts(app.state)
+  if (facts.compact || app.state.columns < 1 || !SwitchboardTagBar.statusRowReceiptFits(facts, app.state.columns, text)) {
+    return false
+  }
+  app.state.receipt = { text, at: app.state.now }
+  return true
+}
+
 door function warned(text: string, at: int) uses screen {
   if (app == null) {
     screen.error(text)

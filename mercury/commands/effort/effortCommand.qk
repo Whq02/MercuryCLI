@@ -131,12 +131,19 @@ function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
     return processSlashCommand.closed("effort", "", `Effort unchanged (${now.props.standingLabel})`, "user", false, chatting)
   }
   const value = now.event.slice(6)
-  return processSlashCommand.closed("effort", "", now.seat != "" ? crewmateCommands.setEffort(now.seat, value) : settle(value, chatting), "user", false, chatting)
+  if (now.seat != "") {
+    return processSlashCommand.closed("effort", "", crewmateCommands.setEffort(now.seat, value), "user", false, chatting)
+  }
+  return processSlashCommand.receipted("effort", value, settle(value, chatting), chatting)
 }
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, clock, random {
   if (args.trim() == "" && opened(chatting)) {
     return "done"
   }
-  return processSlashCommand.closed("effort", args, settle(args, chatting), "user", false, chatting)
+  const text = settle(args, chatting)
+  if (wanted(args) != null) {
+    return processSlashCommand.receipted("effort", args.trim(), text, chatting)
+  }
+  return processSlashCommand.closed("effort", args, text, "user", false, chatting)
 }
