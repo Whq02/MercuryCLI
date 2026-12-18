@@ -141,3 +141,4 @@ src/daemon/runner/boot/openWireDoor.ts -> mercury/daemon/runner/runLaunch.qk (fo
 src/daemon/process-sweep/processTree.ts -> mercury/daemon/process-sweep/processTree.qk
 src/engine/connector/rosterTerms.ts -> mercury/integrations/skills/loadSkillsDir.qk (folded: skillsRosterOf; mcpRosterEntriesOf is sessionFactsArm.mcpRoster)
 src/daemon/runner/boot/sourceRows.ts -> mercury/daemon/runner/runnerRows.qk (folded: the first-byte wait row and its done, fed from engine/loop/turn/readStream; missing: the loading, retry and silence waits, the heartbeat, the hook and fold rows)
+src/daemon/tcp-bridge/entry.ts -> mercury/daemon/tcp-bridge/tcpBridge.qk (the hidden verb tcp-bridge; standard input and the socket are pumped in turn, and an ended standard input closes the socket)

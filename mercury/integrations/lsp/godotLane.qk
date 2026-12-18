@@ -1,0 +1,93 @@
+const MERCURY_GODOT_SERVER_NAME = "mercury-godot"
+const GODOT_DAP_ADAPTER_KEY = "godot"
+const DEFAULT_GODOT_LSP_PORT = 6005
+const DEFAULT_GODOT_DAP_PORT = 6006
+const PROJECT_ROOT_WALK_LIMIT = 24
+const EDITOR_PROBE_TIMEOUT_MS = 400
+
+type GodotBridge = { command: string, args: string[] }
+
+type GodotLaneProbe = { enabled: bool, projectRoot?: string, lspPort: int, dapPort: int, reason?: string }
+
+function mercuryGodotEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_GODOT")
+}
+
+function portFromEnv(raw: string | null, fallback: int): int {
+  const parsed = raw != null ? int(raw.trim()) : null
+  return parsed != null && parsed >= 1 && parsed <= 65535 ? parsed : fallback
+}
+
+function godotLspPort(): int uses shell {
+  return portFromEnv(flagRegistry.flagEnv("MERCURY_GODOT_LSP_PORT"), DEFAULT_GODOT_LSP_PORT)
+}
+
+function godotDapPort(): int uses shell {
+  return portFromEnv(flagRegistry.flagEnv("MERCURY_GODOT_DAP_PORT"), DEFAULT_GODOT_DAP_PORT)
+}
+
+function findGodotProjectRoot(from: string): string | null uses files, shell {
+  const style = filesPath.style()
+  let dir = filesPath.expandPath(from, filesCwd.getCwd(""))
+  for (let depth = 0; depth < PROJECT_ROOT_WALK_LIMIT; depth += 1) {
+    if (filesFile.pathExists(paths.join(style, dir, "project.godot"))) {
+      return dir
+    }
+    const parent = paths.dirname(style, dir)
+    if (parent == dir) {
+      return null
+    }
+    dir = parent
+  }
+  return null
+}
+
+function godotEditorHint(port: int): string uses files {
+  return prompts.godotEditorHint(port, files.system() == "macos")
+}
+
+function godotBridgeCommand(port: int, hint: string): GodotBridge uses shell {
+  return { command: shell.program(), args: ["tcp-bridge", `127.0.0.1:${port}`, "--hint", hint] }
+}
+
+function probeGodotLane(): GodotLaneProbe uses files, shell {
+  const lspPort = godotLspPort()
+  const dapPort = godotDapPort()
+  if (!mercuryGodotEnabled()) {
+    return { enabled: false, lspPort, dapPort, reason: prompts.GODOT_LANE_UNSET }
+  }
+  const cwd = filesCwd.getCwd("")
+  const projectRoot = findGodotProjectRoot(cwd)
+  if (projectRoot == null) {
+    return { enabled: true, lspPort, dapPort, reason: prompts.godotNoProject(cwd) }
+  }
+  return { enabled: true, projectRoot, lspPort, dapPort }
+}
+
+function probeGodotEditorReachable(port: int): bool uses network {
+  try {
+    network.close(network.open("127.0.0.1", port, EDITOR_PROBE_TIMEOUT_MS))
+    return true
+  } catch {
+    return false
+  }
+}
+
+function builtinGodotServer(): builtinServers.Named[] uses files, shell {
+  if (!mercuryLsp.mercuryLspEnabled() || !mercuryGodotEnabled()) {
+    return []
+  }
+  const probe = probeGodotLane()
+  const root = probe.projectRoot
+  if (root == null) {
+    return []
+  }
+  const bridge = godotBridgeCommand(probe.lspPort, godotEditorHint(probe.lspPort))
+  let languages: Map<string, string> = new Map()
+  languages.set(".gd", "gdscript")
+  let config = lspTypes.blank(bridge.command, bridge.args, languages, "mercury-builtin")
+  config.workspaceFolder = root
+  config.startupTimeout = 30000
+  config.maxRestarts = 2
+  return [{ name: MERCURY_GODOT_SERVER_NAME, config }]
+}

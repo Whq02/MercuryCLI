@@ -3937,3 +3937,16 @@ const CPP_NO_CMAKE_LISTS = "no CMakeLists.txt \u{2014} nothing for cmake to conf
 function cppUnknownBuildPreset(name: string, known: string): string { return `unknown build preset '${name}' \u{2014} declared: ${known}` }
 const CPP_NO_BUILD_PRESETS = "no build presets declared \u{2014} build via the configured dir (omit preset)"
 const CPP_NO_BUILD_DIR = "no configured build directory (no CMakeCache.txt found) \u{2014} run configurePreset/configureConventional first"
+function godotEditorHint(port: int, mac: bool): string { return `is the Godot editor running with this project open? (${mac ? "godot --editor --headless works too \u{2014} on macOS: <Godot.app>/Contents/MacOS/Godot --editor --headless --path <project>" : "godot --editor --headless works too"}; port: Editor Settings > Network, default ${port})` }
+const GODOT_LANE_UNSET = "MERCURY_GODOT not set"
+function godotNoProject(cwd: string): string { return `no project.godot from ${cwd}` }
+const TCP_BRIDGE_NO_TARGET = "missing <host:port> target"
+function tcpBridgeMalformed(target: string): string { return `malformed target '${target}' \u{2014} expected host:port` }
+function tcpBridgeBadPort(target: string): string { return `invalid port in '${target}' \u{2014} expected 1-65535` }
+function tcpBridgeNotLoopback(host: string): string { return `refusing non-loopback host '${host}' \u{2014} the tcp bridge is loopback-only by design (its targets are unauthenticated editor listeners)` }
+function tcpBridgeRefused(host: string, port: int): string { return `connect ECONNREFUSED ${host}:${port}` }
+function tcpBridgeConnectTimeout(ms: int): string { return `connect timeout after ${ms}ms` }
+function tcpBridgeUnreachable(host: string, port: int, attempts: int, last: string): string { return `cannot reach ${host}:${port} after ${attempts} attempts (${last})` }
+function tcpBridgeUsage(error: string): string { return `mercury-tcp-bridge: ${error}\nusage: tcp-bridge <host:port> [--hint <text>]` }
+function tcpBridgeFailed(error: string, hint: string): string { return `mercury-tcp-bridge: ${error}${hint != "" ? ` \u{2014} ${hint}` : ""}` }
+const TCP_BRIDGE_SOCKET_ERROR = "mercury-tcp-bridge: socket error: read ECONNRESET"
