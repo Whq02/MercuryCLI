@@ -279,3 +279,4 @@ src/integrations/mcp/elicitationHandler.ts -> mercury/integrations/mcp/elicitati
 src/integrations/mcp/elicitationValidation.ts -> mercury/integrations/mcp/elicitationValidation.qk (the natural-language date retry runs on the model target its caller gives)
 src/integrations/mcp/dateTimeParser.ts -> mercury/integrations/mcp/dateTimeParser.qk (asks the caller's model target through oneShotCompletion; today's asks the utility model, which waits for models/catalogue/utilityModel)
 src/integrations/mcp/client/urlElicitation.ts -> mercury/integrations/mcp/elicitationHandler.qk (folded: urlElicitations and askUrl, the URL elicitation a tool call's -32042 error asks for, retried up to three times)
+src/integrations/mcp/normalizeToolSchema.ts -> mercury/integrations/mcp/normalizeToolSchema.qk (wireSchema gives an MCP tool's schema in its road's lane, its local $refs inlined, where the offered tools are made; today's does it where the request's tool schemas are written)
