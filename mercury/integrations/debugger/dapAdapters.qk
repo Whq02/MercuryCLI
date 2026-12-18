@@ -159,13 +159,17 @@ function debugpyProbe(interpreter: string, vendor: string): string uses shell {
   }
 }
 
-door function python(cwd: string): Python uses files, shell {
+function python(cwd: string): Python uses files, shell {
+  return probedPython(cwd, false)
+}
+
+door function probedPython(cwd: string, memoed: bool): Python uses files, shell {
   const pin = flagRegistry.flagEnv("MERCURY_PYTHON") ?? ""
   const vendorPin = flagRegistry.flagEnv("MERCURY_DEBUGPY_VENDOR_DIR") ?? ""
   const candidates = pythonCandidates(cwd)
   const key = `${pin}\t${vendorPin}\t${candidates.join(",")}`
   const memo = pythonMemo
-  if (memo != null && memo.ok && key == pythonKey) {
+  if (memo != null && (memo.ok || memoed) && key == pythonKey) {
     return memo
   }
   let vendor = ""
@@ -493,7 +497,7 @@ function reachableDapAdapterKeys(cwd: string): string[] uses files, shell {
   let reachable: string[] = []
   for (const key of builtinKeys(cwd)) {
     if (key == "python") {
-      if (python(cwd).ok) {
+      if (probedPython(cwd, true).ok) {
         reachable.push(key)
       }
     } else if (key == "lldb") {
@@ -565,7 +569,7 @@ function isDapToolCatalogEnabled(cwd: string): bool uses files, shell {
       return true
     }
   }
-  return python(cwd).ok
+  return probedPython(cwd, true).ok
 }
 
 function projectFile(program: string, marker: string): string uses files {
