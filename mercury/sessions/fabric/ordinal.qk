@@ -1,0 +1,37 @@
+function isOrdinal(s: string): bool {
+  if (s == "") {
+    return false
+  }
+  let i = 0
+  if (s[0] == "0") {
+    i = 1
+  } else {
+    while (i < s.length && s[i] >= "0" && s[i] <= "9") {
+      i += 1
+    }
+    if (i == 0) {
+      return false
+    }
+  }
+  if (i == s.length) {
+    return true
+  }
+  if (s[i] != "." || i + 1 >= s.length || s[s.length - 1] == "0") {
+    return false
+  }
+  for (let j = i + 1; j < s.length; j += 1) {
+    if (s[j] < "0" || s[j] > "9") {
+      return false
+    }
+  }
+  return true
+}
+
+function whole(s: string): int {
+  const dot = s.indexOf(".")
+  return Number(dot < 0 ? s : s.slice(0, dot))
+}
+
+function nextOrdinal(maxPublished: string | null): string {
+  return maxPublished == null ? "1" : String(whole(maxPublished) + 1)
+}

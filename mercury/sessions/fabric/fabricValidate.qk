@@ -1,0 +1,502 @@
+
+type Issue = { path: string, message: string }
+
+type Checked = { ok: bool, record: Map<string, json.Value>, issues: Issue[] }
+
+const RECORD_KEYS = ["schemaVersion", "recordId", "sessionId", "threadId", "turnId", "itemId", "parentId", "updates", "creationOrdinal", "updateOrdinal", "occurredAt", "observedAt", "actor", "source", "payload", "annotations"]
+
+const PAYLOAD_KEYS = [
+  ["input", "kind,content,meta"],
+  ["output", "kind,model,providerMessageId,content,usage,outcome,requestId,receiptId,meta"],
+  ["tool-settlement", "kind,callId,outcome,synthetic,result,structuredResult,sourceOutputRecord,mcpMeta"],
+  ["progress", "kind,callId,parentCallId,data"],
+  ["attachment", "kind,attachmentType,fields"],
+  ["notice", "kind,noticeKind,content,level,fields"],
+  ["boundary", "kind,boundaryKind,content,fields,logicalParent"],
+  ["receipt", "kind,receiptId,provider,codecVersion,payload"],
+  ["session-meta", "kind,metaKind,fields"],
+  ["unknown-retained", "kind,sourceKind,fields"],
+]
+
+const BLOCK_KEYS = [
+  ["text", "kind,text,citations,extra"],
+  ["reasoning", "kind,text,receiptId,extra"],
+  ["redacted-reasoning", "kind,receiptId,extra"],
+  ["tool-use", "kind,callId,name,input,extra"],
+  ["tool-result", "kind,callId,body,isError,extra"],
+  ["image", "kind,source,pasteId,extra"],
+  ["document", "kind,source,extra"],
+  ["opaque", "kind,provider,blockType,payload"],
+]
+
+const USAGE_KEYS = ["inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens", "cacheCreation", "serviceTier", "inferenceGeo", "iterations", "speed", "extra"]
+
+const ATTACHMENT_BODY_SHAPES = [
+  ["hook", "outcome:s,event:s,name:s,words:s"],
+  ["task_reminder", "content:ol"],
+  ["diagnostics", "files:diag"],
+  ["invoked_skills", "skills:ol"],
+  ["nested_memory", "content:o"],
+  ["queued_command", "prompt:s|ol"],
+  ["agent_roster", "rows:roster"],
+  ["deferred_tools_delta", "addedNames:ss?,addedLines:l,removedNames:l,body:s?"],
+  ["held_tools", "names:ss,body:s"],
+  ["tool_schema_delta", "tools:ol,body:s"],
+  ["mcp_instructions_delta", "addedBlocks:l,removedNames:l"],
+  ["mcp_servers_failed", "servers:ol,body:s"],
+  ["harness_map_delta", "added:l,removed:l"],
+  ["file", "filename:s,content:o,displayPath:s"],
+  ["compact_file_reference", "filename:s,displayPath:s"],
+  ["pdf_reference", "filename:s,pageCount:n,fileSize:n,displayPath:s"],
+  ["dropped_image_file", "filename:s,reason:s,displayPath:s"],
+  ["already_read_file", "filename:s,content:o,displayPath:s"],
+  ["edited_text_file", "filename:s,snippet:s"],
+  ["edited_image_file", "filename:s,content:o"],
+  ["directory", "path:s,content:s,displayPath:s"],
+  ["dynamic_skill", "skillDir:s,skillNames:ss,displayPath:s"],
+  ["skill_listing", "content:s,skillCount:n,isInitial:b,removedNames:ss~,truncation:o~"],
+  ["skill_discovery", "skills:ol,source:s"],
+  ["mode_pack", "mode:s,text:s"],
+  ["mode_pack_exit", "mode:s"],
+  ["context_capsule", "markdown:s,digest:s,refs:ss,delta:s!"],
+  ["critical_system_reminder", "content:s"],
+  ["mcp_resource", "server:s,uri:s,name:s,content:o"],
+  ["command_permissions", "allowedTools:ss"],
+  ["agent_mention", "agentType:s"],
+  ["samples_road", "on:b"],
+  ["budget_usd", "used:n,total:n,remaining:n"],
+  ["output_token_usage", "turn:n,session:n,budget:n!"],
+  ["usage_limit_notice", "key:s,provider:s,window:s,pct:n,text:s"],
+  ["mission_status", "text:s,checks:n,state:s"],
+  ["structured_output", ""],
+  ["loop_stopped", "toolUseID:s,cycle:ss,message:s"],
+  ["bypassed_ask", "toolUseID:s,mode:s,road:s,reason:s"],
+  ["verify_plan_reminder", ""],
+  ["max_turns_reached", "maxTurns:n,turnCount:n"],
+  ["current_session_memory", "content:s,path:s,tokenCount:n"],
+  ["context_efficiency", ""],
+  ["date_change", "newDate:s"],
+  ["bound_prefix", "boundKey:s,rosterEnabled:b,roster:ol,sections:ol,systemContext:o?,userContext:o?"],
+  ["dead_thinking", "dead:ol"],
+  ["dropped_thinking", "dropped:ol"],
+  ["images_left_out", "count:n,images:n,sidePx:n"],
+  ["bagel_console", "errorCount:n,warningCount:n,sample:s"],
+  ["user_context", "body:s"],
+]
+
+const NOTICE_BODY_SHAPES = [
+  ["memory_saved", "writtenPaths:ss"],
+]
+
+function object(v: json.Value): Map<string, json.Value> | null {
+  return v != null && v.kind == "map" ? v.map : null
+}
+
+function str(v: json.Value): string {
+  return v != null && v.kind == "string" ? v : ""
+}
+
+function isString(v: json.Value): bool {
+  return v != null && v.kind == "string"
+}
+
+function isNumber(v: json.Value): bool {
+  return v != null && (v.kind == "int" || v.kind == "decimal")
+}
+
+function allowed(table: string[][], kind: string): string[] | null {
+  for (const row of table) {
+    if (row[0] == kind) {
+      return row[1].split(",")
+    }
+  }
+  return null
+}
+
+function strict(m: Map<string, json.Value>, keys: string[], path: string, mut issues: Issue[]) {
+  for (const k of m.keys()) {
+    if (!keys.includes(k)) {
+      issues.push({ path, message: `Unrecognized key: "${k}"` })
+    }
+  }
+}
+
+function need(key: string, ok: bool, path: string, message: string, mut issues: Issue[]) {
+  if (!ok) {
+    issues.push({ path: path == "" ? key : `${path}.${key}`, message })
+  }
+}
+
+function optionalString(m: Map<string, json.Value>, key: string, path: string, mut issues: Issue[]) {
+  need(key, !m.has(key) || isString(m.get(key)), path, "Invalid input: expected string", issues)
+}
+
+function optionalObject(m: Map<string, json.Value>, key: string, path: string, mut issues: Issue[]) {
+  need(key, !m.has(key) || object(m.get(key)) != null, path, "Invalid input: expected record", issues)
+}
+
+function checkBlock(v: json.Value, path: string, mut issues: Issue[]) {
+  const b = object(v)
+  if (b == null) {
+    issues.push({ path, message: "Invalid input: expected object" })
+    return
+  }
+  const kind = str(b.get("kind"))
+  const keys = allowed(BLOCK_KEYS, kind)
+  if (keys == null) {
+    issues.push({ path: `${path}.kind`, message: "Invalid input" })
+    return
+  }
+  strict(b, keys, path, issues)
+  optionalObject(b, "extra", path, issues)
+  switch (kind) {
+    case "text", "reasoning":
+      need("text", isString(b.get("text")), path, "Invalid input: expected string", issues)
+      if (kind == "reasoning") {
+        optionalString(b, "receiptId", path, issues)
+      }
+    case "redacted-reasoning":
+      optionalString(b, "receiptId", path, issues)
+    case "tool-use":
+      need("callId", isString(b.get("callId")), path, "Invalid input: expected string", issues)
+      need("name", isString(b.get("name")), path, "Invalid input: expected string", issues)
+    case "tool-result":
+      need("callId", isString(b.get("callId")), path, "Invalid input: expected string", issues)
+      const body = b.get("body")
+      if (b.has("body") && !isString(body)) {
+        if (body != null && body.kind == "list") {
+          for (let i = 0; i < body.list.length; i += 1) {
+            checkBlock(body.list[i], `${path}.body.${i}`, issues)
+          }
+        } else {
+          issues.push({ path: `${path}.body`, message: "Invalid input" })
+        }
+      }
+      need("isError", !b.has("isError") || (b.get("isError") != null && b.get("isError")?.kind == "bool"), path, "Invalid input: expected boolean", issues)
+    case "image":
+      need("pasteId", !b.has("pasteId") || isNumber(b.get("pasteId")), path, "Invalid input: expected number", issues)
+    case "opaque":
+      need("provider", isString(b.get("provider")), path, "Invalid input: expected string", issues)
+      need("blockType", isString(b.get("blockType")), path, "Invalid input: expected string", issues)
+  }
+}
+
+function checkContent(v: json.Value, path: string, mut issues: Issue[]) {
+  if (isString(v)) {
+    return
+  }
+  if (v == null || v.kind != "list") {
+    issues.push({ path, message: "Invalid input" })
+    return
+  }
+  for (let i = 0; i < v.list.length; i += 1) {
+    checkBlock(v.list[i], `${path}.${i}`, issues)
+  }
+}
+
+function checkUsage(v: json.Value, path: string, mut issues: Issue[]) {
+  const u = object(v)
+  if (u == null) {
+    issues.push({ path, message: "Invalid input: expected object" })
+    return
+  }
+  strict(u, USAGE_KEYS, path, issues)
+  for (const key of ["inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"]) {
+    need(key, !u.has(key) || isNumber(u.get(key)), path, "Invalid input: expected number", issues)
+  }
+  need("iterations", !u.has("iterations") || u.get("iterations") == null || isNumber(u.get("iterations")), path, "Invalid input: expected number", issues)
+  for (const key of ["serviceTier", "inferenceGeo", "speed"]) {
+    need(key, !u.has(key) || u.get(key) == null || isString(u.get(key)), path, "Invalid input: expected string", issues)
+  }
+  const cc = u.get("cacheCreation")
+  if (u.has("cacheCreation")) {
+    const c = object(cc)
+    if (c == null || c.size != 2 || !isNumber(c.get("ephemeral1hInputTokens")) || !isNumber(c.get("ephemeral5mInputTokens"))) {
+      issues.push({ path: `${path}.cacheCreation`, message: "Invalid input" })
+    }
+  }
+  optionalObject(u, "extra", path, issues)
+}
+
+function checkOutcome(v: json.Value, path: string, mut issues: Issue[]) {
+  const o = object(v)
+  const result = o == null ? "" : str(o.get("result"))
+  if (o == null || !["completed", "refusal", "context-limit", "output-limit", "interrupted", "cancelled", "error"].includes(result)) {
+    issues.push({ path, message: "Invalid input" })
+    return
+  }
+  if (result == "error") {
+    need("classification", isString(o.get("classification")), path, "Invalid input: expected string", issues)
+    optionalString(o, "detail", path, issues)
+  }
+  if (result == "interrupted") {
+    const phase = str(o.get("phase"))
+    need("phase", !o.has("phase") || phase == "stream" || phase == "tools", path, "Invalid option", issues)
+  }
+}
+
+function checkPayload(v: json.Value, mut issues: Issue[]) {
+  const p = object(v)
+  if (p == null) {
+    issues.push({ path: "payload", message: "Invalid input: expected object" })
+    return
+  }
+  const kind = str(p.get("kind"))
+  const keys = allowed(PAYLOAD_KEYS, kind)
+  if (keys == null) {
+    issues.push({ path: "payload.kind", message: "Invalid input" })
+    return
+  }
+  strict(p, keys, "payload", issues)
+  const fieldsOk = object(p.get("fields")) != null
+  switch (kind) {
+    case "input":
+      checkContent(p.get("content"), "payload.content", issues)
+      optionalObject(p, "meta", "payload", issues)
+    case "output":
+      need("model", isString(p.get("model")), "payload", "Invalid input: expected string", issues)
+      optionalString(p, "providerMessageId", "payload", issues)
+      const content = p.get("content")
+      if (content == null || content.kind != "list") {
+        issues.push({ path: "payload.content", message: "Invalid input: expected array" })
+      } else {
+        checkContent(content, "payload.content", issues)
+      }
+      checkUsage(p.get("usage"), "payload.usage", issues)
+      checkOutcome(p.get("outcome"), "payload.outcome", issues)
+      optionalString(p, "requestId", "payload", issues)
+      optionalString(p, "receiptId", "payload", issues)
+      optionalObject(p, "meta", "payload", issues)
+    case "tool-settlement":
+      need("callId", isString(p.get("callId")), "payload", "Invalid input: expected string", issues)
+      const outcome = str(p.get("outcome"))
+      need("outcome", outcome == "ok" || outcome == "error" || outcome == "aborted", "payload", "Invalid option", issues)
+      checkContent(p.get("result"), "payload.result", issues)
+      optionalString(p, "sourceOutputRecord", "payload", issues)
+      optionalObject(p, "mcpMeta", "payload", issues)
+    case "progress":
+      need("callId", isString(p.get("callId")), "payload", "Invalid input: expected string", issues)
+      optionalString(p, "parentCallId", "payload", issues)
+    case "attachment":
+      need("attachmentType", isString(p.get("attachmentType")), "payload", "Invalid input: expected string", issues)
+      need("fields", fieldsOk, "payload", "Invalid input: expected record", issues)
+    case "notice":
+      need("noticeKind", isString(p.get("noticeKind")), "payload", "Invalid input: expected string", issues)
+      optionalString(p, "content", "payload", issues)
+      optionalString(p, "level", "payload", issues)
+      need("fields", fieldsOk, "payload", "Invalid input: expected record", issues)
+    case "boundary":
+      const boundary = str(p.get("boundaryKind"))
+      need("boundaryKind", ["compact", "microcompact", "fork", "rewind", "replacement"].includes(boundary), "payload", "Invalid option", issues)
+      optionalString(p, "content", "payload", issues)
+      optionalString(p, "logicalParent", "payload", issues)
+      need("fields", fieldsOk, "payload", "Invalid input: expected record", issues)
+    case "receipt":
+      need("receiptId", isString(p.get("receiptId")), "payload", "Invalid input: expected string", issues)
+      need("provider", isString(p.get("provider")), "payload", "Invalid input: expected string", issues)
+      need("codecVersion", isNumber(p.get("codecVersion")), "payload", "Invalid input: expected number", issues)
+    case "session-meta":
+      need("metaKind", isString(p.get("metaKind")), "payload", "Invalid input: expected string", issues)
+      need("fields", fieldsOk, "payload", "Invalid input: expected record", issues)
+    case "unknown-retained":
+      need("sourceKind", isString(p.get("sourceKind")), "payload", "Invalid input: expected string", issues)
+      need("fields", fieldsOk, "payload", "Invalid input: expected record", issues)
+  }
+}
+
+function checkActor(v: json.Value, mut issues: Issue[]) {
+  const a = object(v)
+  const role = a == null ? "" : str(a.get("role"))
+  if (a == null || !["operator", "assistant", "tool", "system", "peer"].includes(role)) {
+    issues.push({ path: "actor", message: "Invalid input" })
+    return
+  }
+  if (role == "assistant") {
+    optionalString(a, "model", "actor", issues)
+  }
+  if (role == "tool") {
+    need("name", isString(a.get("name")), "actor", "Invalid input: expected string", issues)
+  }
+  if (role == "peer") {
+    need("whoId", isString(a.get("whoId")), "actor", "Invalid input: expected string", issues)
+    optionalString(a, "who", "actor", issues)
+  }
+}
+
+function checkSource(mut rec: Map<string, json.Value>, mut issues: Issue[]) {
+  const s = object(rec.get("source"))
+  const channel = s == null ? "" : str(s.get("channel"))
+  if (s == null || !["interactive", "sdk", "task-notification", "coordinator", "channel-bus", "recovery"].includes(channel)) {
+    issues.push({ path: "source", message: "Invalid input" })
+    return
+  }
+  if (channel == "channel-bus") {
+    need("server", isString(s.get("server")), "source", "Invalid input: expected string", issues)
+  }
+  if (channel == "coordinator") {
+    let changed: Map<string, json.Value> = new Map()
+    changed.set("channel", "task-notification")
+    rec.set("source", { kind: "map", map: changed })
+  }
+}
+
+function nonEmpty(v: json.Value): bool {
+  return str(v) != ""
+}
+
+function schemaIssues(v: json.Value): Checked {
+  let issues: Issue[] = []
+  let rec = object(v) ?? new Map()
+  if (object(v) == null) {
+    return { ok: false, record: rec, issues: [{ path: "", message: "Invalid input: expected object" }] }
+  }
+  strict(rec, RECORD_KEYS, "", issues)
+  const version = rec.get("schemaVersion")
+  need("schemaVersion", version != null && version.kind == "int" && version >= 1, "", "Invalid input: expected int", issues)
+  for (const key of ["recordId", "sessionId", "threadId", "occurredAt"]) {
+    need(key, nonEmpty(rec.get(key)), "", "Invalid input: expected string", issues)
+  }
+  for (const key of ["turnId", "itemId", "parentId", "updates", "observedAt"]) {
+    optionalString(rec, key, "", issues)
+  }
+  for (const key of ["creationOrdinal", "updateOrdinal"]) {
+    const o = rec.get(key)
+    need(key, ordinal.isOrdinal(str(o)), "", "canonical decimal-string ordinal", issues)
+  }
+  checkActor(rec.get("actor"), issues)
+  checkSource(rec, issues)
+  checkPayload(rec.get("payload"), issues)
+  optionalObject(rec, "annotations", "", issues)
+  return { ok: issues.length == 0, record: rec, issues }
+}
+
+function validateRecord(v: json.Value): Checked {
+  const first = schemaIssues(v)
+  if (first.ok) {
+    return first
+  }
+  const rec = object(v)
+  if (rec != null) {
+    const version = rec.get("schemaVersion")
+    const p = object(rec.get("payload"))
+    const kind = p == null ? "" : str(p.get("kind"))
+    if (version != null && version.kind == "int" && version > entryCodec.SCHEMA_VERSION && p != null && kind != "") {
+      let retained: Map<string, json.Value> = new Map()
+      for (const [k, x] of rec) {
+        retained.set(k, x)
+      }
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("schemaVersion", version)
+      fields.set("payload", { kind: "map", map: p })
+      let payload: Map<string, json.Value> = new Map()
+      payload.set("kind", "unknown-retained")
+      payload.set("sourceKind", kind)
+      payload.set("fields", { kind: "map", map: fields })
+      retained.set("schemaVersion", entryCodec.SCHEMA_VERSION)
+      retained.set("payload", { kind: "map", map: payload })
+      const second = schemaIssues({ kind: "map", map: retained })
+      if (second.ok) {
+        return second
+      }
+    }
+  }
+  return first
+}
+
+function fits(v: json.Value, kind: string): bool {
+  const optional = kind.endsWith("?")
+  const nullish = kind.endsWith("~")
+  const orNull = kind.endsWith("!")
+  const base = optional || nullish || orNull ? kind.slice(0, kind.length - 1) : kind
+  if (v == null) {
+    return nullish || orNull
+  }
+  for (const each of base.split("|")) {
+    switch (each) {
+      case "s":
+        if (v.kind == "string") return true
+      case "n":
+        if (isNumber(v)) return true
+      case "b":
+        if (v.kind == "bool") return true
+      case "o":
+        if (v.kind == "map") return true
+      case "l":
+        if (v.kind == "list") return true
+      case "ss":
+        if (v.kind == "list" && v.list.every(item => isString(item))) return true
+      case "ol":
+        if (v.kind == "list" && v.list.every(item => object(item) != null)) return true
+      case "diag":
+        if (v.kind == "list" && v.list.every(file => {
+          const f = object(file)
+          if (f == null || !isString(f.get("uri"))) {
+            return false
+          }
+          const d = f.get("diagnostics")
+          return d != null && d.kind == "list" && d.list.every(one => {
+            const each = object(one)
+            if (each == null) {
+              return false
+            }
+            const range = object(each.get("range"))
+            return range != null && object(range.get("start")) != null
+          })
+        })) return true
+      case "roster":
+        if (v.kind == "list" && v.list.every(row => {
+          const r = object(row)
+          if (r == null) {
+            return false
+          }
+          const agents = r.get("agents")
+          return agents == null || (agents.kind == "list" && agents.list.every(a => object(a) != null))
+        })) return true
+    }
+  }
+  return false
+}
+
+function shapeIssue(name: string, spec: string, fields: Map<string, json.Value>): Issue | null {
+  if (spec == "") {
+    return null
+  }
+  for (const field of spec.split(",")) {
+    const cut = field.indexOf(":")
+    const key = field.slice(0, cut)
+    const kind = field.slice(cut + 1)
+    if (!fields.has(key)) {
+      if (kind.endsWith("?") || kind.endsWith("~")) {
+        continue
+      }
+      return { path: `${name}.${key}`, message: "Invalid input" }
+    }
+    if (!fits(fields.get(key), kind)) {
+      return { path: `${name}.${key}`, message: "Invalid input" }
+    }
+  }
+  return null
+}
+
+function bodyShapeIssue(record: Map<string, json.Value>): Issue | null {
+  const p = object(record.get("payload")) ?? new Map()
+  const fields = object(p.get("fields")) ?? new Map()
+  const kind = str(p.get("kind"))
+  if (kind == "attachment") {
+    const named = str(p.get("attachmentType"))
+    for (const row of ATTACHMENT_BODY_SHAPES) {
+      if (row[0] == named) {
+        return shapeIssue(`attachment ${row[0]}`, row[1], fields)
+      }
+    }
+  }
+  if (kind == "notice") {
+    const named = str(p.get("noticeKind"))
+    for (const row of NOTICE_BODY_SHAPES) {
+      if (row[0] == named) {
+        return shapeIssue(`notice ${row[0]}`, row[1], fields)
+      }
+    }
+  }
+  return null
+}

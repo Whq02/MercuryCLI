@@ -6,12 +6,320 @@ type Kept = {
   effort: string,
 }
 
-function keep(record: string, line: string): bool uses files, screen {
-  files.note(record, line) catch (e) {
+type Tail = { ordinal: string, parent: string, source: string, turnId: string, setting: string, line: string, sessionId: string }
+
+function keep(record: string, line: string): bool uses files, shell, screen, clock, random {
+  const had = files.notes(record) catch (e) {
     chat.say("cannot write the record")
     return false
   }
+  let text = had ?? ""
+  for (const note of line.split("\n")) {
+    if (note == "") {
+      continue
+    }
+    const written = recordsOf(record, text, note) catch (e) {
+      chat.say("cannot write the record")
+      return false
+    }
+    for (const each of written) {
+      files.note(record, each) catch (e) {
+        chat.say("cannot write the record")
+        return false
+      }
+      text += `${each}\n`
+    }
+  }
   return true
+}
+
+function migrated(record: string, notes: string): string | null uses files, shell, screen, clock, random {
+  const kept = aside(record, "notes") catch (e) {
+    chat.say("cannot open the record")
+    return null
+  }
+  if (!keep(record, notes)) {
+    return null
+  }
+  chat.say(`The record ${record} was written in an older form; it is rewritten as today's session records, and the old one is kept as ${kept}.`)
+  const again = files.notes(record) catch {
+    chat.say("cannot open the record")
+    return null
+  }
+  return again
+}
+
+function tailOf(record: string, text: string): Tail uses files, shell, random {
+  let tail: Tail = { ordinal: "", parent: "", source: "", turnId: "", setting: "", line: "", sessionId: transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId() }
+  let parentFound = false
+  let sourceFound = false
+  let turnFound = false
+  const lines = text.split("\n")
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (lines[i] == "") {
+      continue
+    }
+    const parsed = json.parse(lines[i]) catch {
+      continue
+    }
+    const rec = entryCodec.object(parsed)
+    if (rec == null) {
+      continue
+    }
+    if (tail.ordinal == "") {
+      tail.ordinal = entryCodec.str(rec.get("creationOrdinal"))
+    }
+    const payload = entryCodec.object(rec.get("payload")) ?? new Map()
+    const kind = entryCodec.str(payload.get("kind"))
+    const meta = entryCodec.str(payload.get("metaKind"))
+    const fields = entryCodec.object(payload.get("fields")) ?? new Map()
+    if (!parentFound && kind == "session-meta" && meta == "clear") {
+      parentFound = true
+    }
+    if (!parentFound && (kind == "input" || kind == "output" || kind == "attachment" || kind == "notice" || kind == "boundary")) {
+      tail.parent = entryCodec.str(rec.get("recordId"))
+      parentFound = true
+    }
+    if (!sourceFound && kind == "output") {
+      tail.source = entryCodec.str(rec.get("recordId"))
+      sourceFound = true
+    }
+    if (!turnFound && kind == "session-meta" && (meta == "turn-start" || meta == "turn-end")) {
+      turnFound = true
+      const own = entryCodec.object(fields.get("quicksilver"))
+      if (meta == "turn-start") {
+        tail.turnId = entryCodec.str(fields.get("turnId"))
+        if (own != null) {
+          tail.line = entryCodec.str(own.get("line"))
+        }
+      }
+      if (own != null) {
+        tail.setting = entryCodec.str(own.get("setting"))
+      }
+    }
+    if (tail.setting == "" && kind == "session-meta" && meta == "turn-start") {
+      const own = entryCodec.object(fields.get("quicksilver"))
+      if (own != null) {
+        tail.setting = entryCodec.str(own.get("setting"))
+      }
+    }
+    if (tail.ordinal != "" && parentFound && sourceFound && turnFound && tail.setting != "") {
+      break
+    }
+  }
+  return tail
+}
+
+function modelOf(setting: string): string {
+  const words = setting.split(" ").filter(word => word != "" && word != "--ask")
+  if (words.length >= 2 && words[0] == "chat") {
+    return words[1]
+  }
+  if (words.length >= 3 && words[0] == "local") {
+    return words[2]
+  }
+  return ""
+}
+
+function stringified(record: Map<string, json.Value>): string {
+  return json.stringify(entryCodec.value(record))
+}
+
+function encoded(mut tail: Tail, entry: Map<string, json.Value>, now: int): string uses random {
+  const ordinal = ordinal.nextOrdinal(tail.ordinal == "" ? null : tail.ordinal)
+  tail.ordinal = ordinal
+  let source: Map<string, json.Value> = new Map()
+  source.set("channel", "sdk")
+  const ctx: entryCodec.EncodeContext = { sessionId: tail.sessionId, ordinal, observedAt: transcriptMessages.iso(now), source: entryCodec.value(source), recordId: transcriptMessages.mint() }
+  return stringified(entryCodec.entryToRecord(entry, ctx))
+}
+
+function meta(kind: string, fields: Map<string, json.Value>): Map<string, json.Value> {
+  let entry: Map<string, json.Value> = new Map()
+  entry.set("type", kind)
+  for (const [k, v] of fields) {
+    entry.set(k, v)
+  }
+  return entry
+}
+
+function partsValue(given: dialog.Part[]): json.Value {
+  let out: string[] = ["["]
+  parts(given, out)
+  out.push("]")
+  const parsed = json.parse(out.join("")) catch {
+    return entryCodec.list([])
+  }
+  return parsed
+}
+
+function turnWord(status: int): string {
+  return status == 0 ? "completed" : status == 130 ? "interrupted" : "failed"
+}
+
+function chainOf(tail: Tail, now: int): transcriptMessages.Chain uses shell {
+  return { parent: tail.parent, source: tail.source, sessionId: tail.sessionId, cwd: processState.getOriginalCwd(), model: modelOf(tail.setting), now }
+}
+
+function messagesOf(mut tail: Tail, turns: dialog.Turn[], now: int, mut out: string[]) uses shell, random {
+  let chain = chainOf(tail, now)
+  for (const turn of turns) {
+    for (const entry of transcriptMessages.entriesOfTurn(chain, turn)) {
+      out.push(encoded(tail, entry, now))
+    }
+  }
+  tail.parent = chain.parent
+  tail.source = chain.source
+}
+
+function recordsOf(record: string, text: string, line: string): string[] uses files, shell, clock, random fails json.BadJson | json.Mismatch {
+  const note: transcriptEntries.Note = json.parse(line)
+  const now = clock.now()
+  let tail = tailOf(record, text)
+  let out: string[] = []
+  switch (note.kind) {
+    case "chat":
+      if (text == "") {
+        let fields: Map<string, json.Value> = new Map()
+        fields.set("fileVersion", 1)
+        fields.set("format", "mercury-records")
+        out.push(encoded(tail, meta("mercury-transcript-header", fields), now))
+      }
+    case "begin":
+      let own: Map<string, json.Value> = new Map()
+      own.set("turn", note.turn)
+      own.set("build", note.build)
+      own.set("setting", note.setting)
+      own.set("line", note.line)
+      own.set("parts", partsValue(note.parts))
+      const effort = note.effort
+      if (effort != null) {
+        own.set("effort", effort)
+      }
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("sessionId", tail.sessionId)
+      fields.set("turnId", transcriptMessages.mint())
+      fields.set("quicksilver", entryCodec.value(own))
+      out.push(encoded(tail, meta("turn-start", fields), now))
+    case "end":
+      messagesOf(tail, note.turns, now, out)
+      out.push(encoded(tail, turnEnd(tail, note.turn, note.status, note.user, note.model, ""), now))
+      if (tail.line != "") {
+        let fields: Map<string, json.Value> = new Map()
+        fields.set("lastPrompt", tail.line)
+        fields.set("sessionId", tail.sessionId)
+        out.push(encoded(tail, meta("last-prompt", fields), now))
+      }
+    case "part":
+      messagesOf(tail, note.turns, now, out)
+      let own: Map<string, json.Value> = new Map()
+      own.set("turn", note.turn)
+      own.set("user", note.user)
+      own.set("model", note.model)
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("sessionId", tail.sessionId)
+      fields.set("quicksilver", entryCodec.value(own))
+      out.push(encoded(tail, meta("turn-part", fields), now))
+    case "lost":
+      messagesOf(tail, [{ role: "user", parts: [dialog.text(prompts.lost(note.line))], at: now }], now, out)
+      out.push(encoded(tail, turnEnd(tail, note.turn, 1, -1, -1, note.line), now))
+    case "prune":
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("at", note.at)
+      fields.set("replacements", json.parse(json.stringify(note.replacements)))
+      fields.set("sessionId", tail.sessionId)
+      out.push(encoded(tail, meta("prune", fields), now))
+    case "clear":
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("at", note.at)
+      fields.set("sessionId", tail.sessionId)
+      out.push(encoded(tail, meta("clear", fields), now))
+    case "fold":
+      folds(text, line, tail, now, out)
+    case "merge":
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("at", note.at)
+      fields.set("text", note.text)
+      fields.set("sessionId", tail.sessionId)
+      out.push(encoded(tail, meta("fold-merge", fields), now))
+    case "title":
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("customTitle", note.title)
+      fields.set("sessionId", tail.sessionId)
+      fields.set("at", note.at)
+      out.push(encoded(tail, meta("custom-title", fields), now))
+    case "rules":
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("at", note.at)
+      fields.set("rules", json.parse(json.stringify(note.rules)))
+      fields.set("sessionId", tail.sessionId)
+      out.push(encoded(tail, meta("rules", fields), now))
+  }
+  return out
+}
+
+function turnEnd(tail: Tail, turn: int, status: int, user: int, model: int, lost: string): Map<string, json.Value> {
+  let own: Map<string, json.Value> = new Map()
+  own.set("turn", turn)
+  own.set("status", status)
+  if (user >= 0) {
+    own.set("user", user)
+    own.set("model", model)
+  }
+  if (lost != "") {
+    own.set("lost", lost)
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("sessionId", tail.sessionId)
+  fields.set("turnId", tail.turnId)
+  fields.set("status", turnWord(status))
+  fields.set("quicksilver", entryCodec.value(own))
+  return meta("turn-end", fields)
+}
+
+function folds(text: string, line: string, mut tail: Tail, now: int, mut out: string[]) uses files, shell, random fails json.BadJson | json.Mismatch {
+  const note: transcriptEntries.Note = json.parse(line)
+  if (note.kind != "fold") {
+    return
+  }
+  let past = transcriptsFold.recall(text)
+  foldResult.recalled(past, note)
+  let compact: Map<string, json.Value> = new Map()
+  compact.set("trigger", note.trigger ?? "manual")
+  compact.set("preTokens", note.before ?? 0)
+  let boundary: Map<string, json.Value> = new Map()
+  boundary.set("parentUuid", null)
+  boundary.set("logicalParentUuid", tail.parent == "" ? null : tail.parent)
+  boundary.set("isSidechain", false)
+  boundary.set("type", "system")
+  boundary.set("subtype", "compact_boundary")
+  boundary.set("content", "Conversation compacted")
+  boundary.set("isMeta", false)
+  boundary.set("timestamp", transcriptMessages.iso(now))
+  const uuid = transcriptMessages.mint()
+  boundary.set("uuid", uuid)
+  boundary.set("level", "info")
+  boundary.set("compactMetadata", entryCodec.value(compact))
+  boundary.set("quicksilver", json.parse(line))
+  boundary.set("cwd", processState.getOriginalCwd())
+  boundary.set("sessionId", tail.sessionId)
+  boundary.set("version", requestHeaders.VERSION)
+  out.push(encoded(tail, boundary, now))
+  tail.parent = uuid
+  let chain = chainOf(tail, now)
+  for (let i = 0; i < past.history.length; i += 1) {
+    const entries = transcriptMessages.entriesOfTurn(chain, past.history[i])
+    for (let j = 0; j < entries.length; j += 1) {
+      let entry = entries[j]
+      if (i == 0 && j == 0) {
+        entry.set("isCompactSummary", true)
+        entry.set("isVisibleInTranscriptOnly", true)
+      }
+      out.push(encoded(tail, entry, now))
+    }
+  }
+  tail.parent = chain.parent
+  tail.source = chain.source
 }
 
 function clear(record: string): bool uses files, screen {
@@ -26,7 +334,7 @@ function clear(record: string): bool uses files, screen {
   return true
 }
 
-function lose(mut kept: Kept, turn: int, line: string, why: string): Kept | null uses files, screen {
+function lose(mut kept: Kept, turn: int, line: string, why: string): Kept | null uses files, screen, shell, clock, random {
   let out: string[] = [`{"kind":"lost","turn":${turn}`]
   text("line", line, out)
   out.push("}")
@@ -39,11 +347,11 @@ function lose(mut kept: Kept, turn: int, line: string, why: string): Kept | null
   return kept
 }
 
-function cleared(kept: Kept, at: int): bool uses files, screen {
+function cleared(kept: Kept, at: int): bool uses files, screen, shell, clock, random {
   return keep(kept.record, `{"kind":"clear","at":${at}}`)
 }
 
-function titled(kept: Kept, at: int, title: string): bool uses files, screen {
+function titled(kept: Kept, at: int, title: string): bool uses files, screen, shell, clock, random {
   let out: string[] = [`{"kind":"title","at":${at}`]
   text("title", title, out)
   out.push("}")

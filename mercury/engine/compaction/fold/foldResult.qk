@@ -47,7 +47,7 @@ function foldNote(at: int, result: FoldResult): string {
   return out.join("")
 }
 
-function folded(kept: transcriptsWriter.Kept, at: int, result: FoldResult): bool uses files, screen {
+function folded(kept: transcriptsWriter.Kept, at: int, result: FoldResult): bool uses files, shell, screen, clock, random {
   return transcriptsWriter.keep(kept.record, foldNote(at, result))
 }
 
@@ -55,7 +55,7 @@ function mergeNote(at: int, entry: string): string {
   return json.stringify({ kind: "merge", at, text: entry })
 }
 
-function merged(kept: transcriptsWriter.Kept, at: int, entry: string): bool uses files, screen {
+function merged(kept: transcriptsWriter.Kept, at: int, entry: string): bool uses files, shell, screen, clock, random {
   return transcriptsWriter.keep(kept.record, mergeNote(at, entry))
 }
 

@@ -1,4 +1,4 @@
-function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, screen, clock {
+function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, screen, clock, shell, random {
   const rules: operatorRules.Rule[] = json.parse(order) catch {
     return "done"
   }
