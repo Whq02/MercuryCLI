@@ -122,6 +122,7 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
   if (result.kind == "result" && !result.failed && result.effect?.outcome == "failed") {
     result = { ...result, failed: true }
   }
+  invocationTrace.emitInvocationTrace(manifest.deriveCapabilityDescriptor(toolSearchCall.capabilityToolOf(named, model)), { durationMs: clock.now() - started, ok: result.kind == "result" && !result.failed })
   result = toolResultStorage.processToolResult(result, named.name, named.maxResultSizeChars ?? toolLimits.DEFAULT_MAX_RESULT_SIZE_CHARS, model, resultRoom.shareFor(seat, part.id))
   if (result.kind == "result") {
     resultRoom.settle(seat, part.id, resultRoom.tokensOfResultText(result.text))

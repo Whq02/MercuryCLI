@@ -1,0 +1,173 @@
+type TraceFlushFailure = { at: int, message: string }
+
+type TraceFlushHealth = { pending: int, streak: int, dropped: int, lastFailure: TraceFlushFailure | null, lastWriteOkAt: int | null }
+
+type FoldEvent = "snip" | "microcompact" | "context-collapse" | "auto-compact" | "reactive-compact"
+
+type TraceOutcome = { killed?: bool, durationMs?: int, ok?: bool }
+
+type FoldCounts = { tokensFreed?: int, messagesBefore?: int, messagesAfter?: int }
+
+const TRACE_FILENAME = "mercury-trace.jsonl"
+
+const TRACE_MAX_BYTES = 2000000
+
+const TRACE_KEEP_BYTES = 1000000
+
+const CHECK_EVERY = 64
+
+const TRACE_FLUSH_ESCALATION_STREAK = 3
+
+const TRACE_PENDING_CAP = 2000
+
+let pendingLines: string[] = []
+
+let droppedLines = 0
+
+let flushFailureStreak = 0
+
+let lastFlushFailure: TraceFlushFailure | null = null
+
+let lastWriteOkAt: int | null = null
+
+let appendsSinceCheck = 0
+
+door function getTraceFlushHealth(): TraceFlushHealth {
+  return { pending: pendingLines.length, streak: flushFailureStreak, dropped: droppedLines, lastFailure: lastFlushFailure, lastWriteOkAt }
+}
+
+door function takePending(line: string): string[] {
+  pendingLines.push(line)
+  const snapshot = pendingLines
+  pendingLines = []
+  return snapshot
+}
+
+door function flushed(count: int, now: int): bool {
+  flushFailureStreak = 0
+  lastFlushFailure = null
+  lastWriteOkAt = now
+  appendsSinceCheck += count
+  if (appendsSinceCheck < CHECK_EVERY) {
+    return false
+  }
+  appendsSinceCheck = 0
+  return true
+}
+
+door function flushRefused(snapshot: string[], message: string, now: int): int {
+  pendingLines = snapshot.concat(pendingLines)
+  if (pendingLines.length > TRACE_PENDING_CAP) {
+    const overflow = pendingLines.length - TRACE_PENDING_CAP
+    pendingLines = pendingLines.slice(overflow, pendingLines.length)
+    droppedLines += overflow
+  }
+  flushFailureStreak += 1
+  lastFlushFailure = { at: now, message }
+  return flushFailureStreak
+}
+
+function isInvocationTraceEnabled(): bool uses shell {
+  const flag = flagRegistry.flagEnv("MERCURY_TRACE")
+  if (envUtils.isEnvDefinedFalsy(flag)) {
+    return false
+  }
+  return envUtils.isEnvTruthy(flag) || derived.isMercurySubstrateProfileOn()
+}
+
+function getInvocationTracePath(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? "", TRACE_FILENAME)
+}
+
+function maybeTrimTrace(path: string) uses files, shell, clock, random {
+  const size = files.stat(path).size catch {
+    return
+  }
+  if (size <= TRACE_MAX_BYTES) {
+    return
+  }
+  let slice = files.part(path, size - TRACE_KEEP_BYTES, TRACE_KEEP_BYTES) catch {
+    return
+  }
+  const nl = slice.indexOf("\n")
+  if (nl >= 0 && nl + 1 < slice.length) {
+    slice = slice.slice(nl + 1, slice.length)
+  }
+  durablePublish.durableAtomicPublishSync(path, slice, {}) catch {
+    return
+  }
+}
+
+function writeTraceLine(line: string) uses files, shell, clock, random, screen {
+  const snapshot = takePending(line)
+  const path = getInvocationTracePath()
+  try {
+    files.append(path, snapshot.join(""))
+  } catch (error) {
+    const streak = flushRefused(snapshot, `${error}`, clock.now())
+    debugLog.logForDebugging(`Failed to write invocation trace (streak ${streak}, ${getTraceFlushHealth().pending} pending): ${error}`, streak >= TRACE_FLUSH_ESCALATION_STREAK ? "error" : "debug")
+    return
+  }
+  if (flushed(snapshot.length, clock.now())) {
+    maybeTrimTrace(path)
+  }
+}
+
+function stamped(mut record: Map<string, json.Value>) uses random {
+  const agentId = processState.getMainThreadAgentType()
+  if (agentId != null && agentId != "") {
+    record.set("agentId", { kind: "string", string: agentId })
+  }
+}
+
+function emitInvocationTrace(descriptor: manifest.CapabilityDescriptor, outcome: TraceOutcome) uses files, shell, clock, random, screen {
+  if (!isInvocationTraceEnabled()) {
+    return
+  }
+  let trace: Map<string, json.Value> = new Map()
+  trace.set("ts", { kind: "string", string: dates.format(clock.now()) ?? "" })
+  trace.set("tool", { kind: "string", string: descriptor.name })
+  trace.set("surface", { kind: "string", string: descriptor.provenance == "" ? "builtin" : descriptor.provenance })
+  trace.set("risk", { kind: "string", string: descriptor.risk })
+  const sessionId = processState.getSessionId()
+  if (sessionId != "") {
+    trace.set("sessionId", { kind: "string", string: sessionId })
+  }
+  stamped(trace)
+  if (outcome.killed == true) {
+    trace.set("killed", { kind: "bool", bool: true })
+  }
+  const durationMs = outcome.durationMs
+  if (durationMs != null) {
+    trace.set("durationMs", { kind: "int", int: Math.max(0, durationMs) })
+  }
+  const ok = outcome.ok
+  if (ok != null) {
+    trace.set("ok", { kind: "bool", bool: ok })
+  }
+  writeTraceLine(`${json.stringify({ kind: "map", map: trace })}\n`)
+}
+
+function emitFoldTrace(event: FoldEvent, counts: FoldCounts) uses files, shell, clock, random, screen {
+  if (!isInvocationTraceEnabled()) {
+    return
+  }
+  let rec: Map<string, json.Value> = new Map()
+  rec.set("ts", { kind: "string", string: dates.format(clock.now()) ?? "" })
+  rec.set("kind", { kind: "string", string: "compaction" })
+  rec.set("event", { kind: "string", string: event })
+  const tokensFreed = counts.tokensFreed
+  if (tokensFreed != null) {
+    rec.set("tokensFreed", { kind: "int", int: Math.max(0, tokensFreed) })
+  }
+  const before = counts.messagesBefore
+  if (before != null) {
+    rec.set("messagesBefore", { kind: "int", int: Math.max(0, before) })
+  }
+  const after = counts.messagesAfter
+  if (after != null) {
+    rec.set("messagesAfter", { kind: "int", int: Math.max(0, after) })
+  }
+  stamped(rec)
+  writeTraceLine(`${json.stringify({ kind: "map", map: rec })}\n`)
+}
