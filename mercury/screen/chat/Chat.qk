@@ -275,6 +275,8 @@ function asked(holding: streamToScreen.Live | null, awaitOperator: bool, target:
 
 function looking(): int uses files, shell, screen, network, clock, random, secrets {
   let wait = 0
+  let missionSeen = -1
+  let viewSaved = chat.expandedView()
   while (wait >= 0) {
     if (chat.held()) {
       clock.sleep(NAP)
@@ -346,6 +348,18 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       chat.repaint(clock.now())
       chat.externallyEdited(draft, promptEditor.editPromptInEditor(draft), clock.now())
       chat.repaint(clock.now())
+    }
+    const revision = tasks.tasksUpdatedRevision()
+    if (revision != missionSeen) {
+      missionSeen = revision
+      const listed: tasks.Task[] = tasks.listSessionMission() catch { [] }
+      chat.missioned(tasks.isTaskToolsEnabled() ? listed : [])
+      chat.repaint(clock.now())
+    }
+    const view = chat.expandedView()
+    if (view != viewSaved) {
+      viewSaved = view
+      globalConfig.saveGlobalConfig("expandedView", view)
     }
     if (BackgroundTasksDialog.refresh()) {
       chat.repaint(clock.now())
@@ -512,6 +526,7 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.motion = motionGovernor.readMotion()
   state.strip = surfaceRoute.stripKeyMapHintOf("repl", surfaceRoute.presentStripStops(true), state.system)
   state.deck = fullscreen.isDeckPaneActive()
+  state.expandedView = globalConfig.getGlobalConfig().expandedView == "tasks" ? "tasks" : "none"
   state.usage = providerUsage.activeSourceUsage(selector)
   state.usageFamilies = providerUsage.providerFamilyPresences([routeLaw.declaredRouteOf(selector) ?? "unrecognised"], selector)
   return state

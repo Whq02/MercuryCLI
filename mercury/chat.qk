@@ -1076,6 +1076,16 @@ door function view(text: string) uses screen {
   }
 }
 
+door function missioned(mission: tasks.Task[]) {
+  if (app != null) {
+    app.state.mission = mission
+  }
+}
+
+door function expandedView(): string {
+  return app == null ? "none" : app.state.expandedView
+}
+
 door function crewed(seats: helmLanesModelTypes.CrewSeat[]) {
   if (app != null) {
     app.state.crew = seats.filter(seat => !seat.cleared)

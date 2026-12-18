@@ -9,7 +9,7 @@ type Raised = { top: int, rows: int }
 
 type View = { rows: string[], row: int, column: int, overlay: string[], raised: Raised | null }
 
-type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "used" | "sendNow" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete" | "transcript" | "route"
+type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "used" | "sendNow" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete" | "transcript" | "route" | "tasks"
 
 type Pressed = { composer: useComposerState.Composer, act: Act, text: string, pastedContents?: Map<int, configSchema.PastedContent> }
 
@@ -180,6 +180,8 @@ function owned(c: useComposerState.Composer, action: string, facts: useComposerS
     return { composer: c, act: "submit", text: `/${action.slice(8)}` }
   }
   switch (action) {
+    case "app:toggleTasks":
+      return { composer: c, act: "tasks", text: "" }
     case "app:surfaceLeft":
       return { composer: c, act: "route", text: "left" }
     case "app:cycleSurfaceForward":
