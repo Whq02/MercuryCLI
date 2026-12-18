@@ -13,3 +13,4 @@ platform/settings/settingsSchema.qk merge=union
 platform/config/configSchema.qk merge=union
 prompts.qk merge=union
 screen/composer/useComposerState.qk merge=union
+dialog.qk merge=union

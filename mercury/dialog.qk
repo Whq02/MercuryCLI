@@ -1,21 +1,87 @@
 type Tool = { name: string, description: string, schema: string }
+
 type Picture = { media: string, data: string }
+
 type Part =
   | { kind: "text", id: string, text: string }
   | { kind: "thinking", id: string, binding: string, text: string }
   | { kind: "call", id: string, name: string, text: string }
-  | { kind: "result", id: string, text: string, failed: bool, images?: Picture[] }
+  | {
+    kind: "result",
+    id: string,
+    text: string,
+    failed: bool,
+    images?: Picture[],
+  }
   | { kind: "image", media: string, data: string }
-type Turn = { role: string, parts: Part[], at?: int, usage?: Usage }
+
+type Turn = {
+  role: string,
+  parts: Part[],
+  at?: int,
+  usage?: Usage,
+}
+
 type CacheControl = { type: string, ttl?: string }
+
 type TextBlockParam = { text: string, cacheControl: CacheControl | null }
+
 type CacheMarker = { turn: int, part: int, cacheControl: CacheControl }
+
 type WirePrefix = { system: TextBlockParam[], marker: CacheMarker | null }
-type Request = { model: string, systemPrompt: string[], history: Turn[], tools: Tool[], maxOutput: int, effort: string, seat?: string, cacheKey?: string, querySource?: string, enablePromptCaching?: bool, skipCacheWrite?: bool, prefix?: WirePrefix, thinking?: string, betas?: string }
-type Usage = { input: int, output: int, cached: int, reasoning: int, total: int, written: int, written5m?: int, written1h?: int }
-type Fault = { kind: string, message: string, retryMs: int, status?: int }
-type Event = { kind: string, index: int, id: string, name: string, text: string, usage: Usage | null, fault: Fault | null }
-type Reply = { parts: Part[], stop: string, usage: Usage, fault: Fault | null, served?: string }
+
+type Request = {
+  model: string,
+  systemPrompt: string[],
+  history: Turn[],
+  tools: Tool[],
+  maxOutput: int,
+  effort: string,
+  seat?: string,
+  cacheKey?: string,
+  querySource?: string,
+  enablePromptCaching?: bool,
+  skipCacheWrite?: bool,
+  prefix?: WirePrefix,
+  thinking?: string,
+  betas?: string,
+}
+
+type Usage = {
+  input: int,
+  output: int,
+  cached: int,
+  reasoning: int,
+  total: int,
+  written: int,
+  written5m?: int,
+  written1h?: int,
+}
+
+type Fault = {
+  kind: string,
+  message: string,
+  retryMs: int,
+  status?: int,
+}
+
+type Event = {
+  kind: string,
+  index: int,
+  id: string,
+  name: string,
+  text: string,
+  usage: Usage | null,
+  fault: Fault | null,
+}
+
+type Reply = {
+  parts: Part[],
+  stop: string,
+  usage: Usage,
+  fault: Fault | null,
+  served?: string,
+}
 
 function instructions(r: Request): string {
   return r.systemPrompt.join("\n\n")
