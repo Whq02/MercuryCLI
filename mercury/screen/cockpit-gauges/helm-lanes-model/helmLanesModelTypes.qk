@@ -37,6 +37,7 @@ type LanesInput = {
   viewingCrewmateTaskId: string | null,
   mainChatTaskId: string | null,
   lastSentPrompt: string | null,
+  recent: transcriptEntries.SessionListing[] | null,
   filesOff: bool,
   filesFolder: string,
   missionCondition: string | null,

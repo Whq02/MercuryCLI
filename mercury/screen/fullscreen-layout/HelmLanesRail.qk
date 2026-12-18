@@ -181,6 +181,7 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
     viewingCrewmateTaskId: state.viewingCrewmateTaskId,
     mainChatTaskId: state.mainChatTaskId,
     lastSentPrompt: promptsPanelRows.lastPromptText(state.sent),
+    recent: state.recent,
     filesOff: false,
     filesFolder: state.folder,
     missionCondition: null,

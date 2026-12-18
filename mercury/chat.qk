@@ -265,6 +265,12 @@ door function surface(open: composerSurface.Open): bool {
   return true
 }
 
+door function recented(rows: transcriptEntries.SessionListing[]) {
+  if (app != null) {
+    app.state.recent = rows
+  }
+}
+
 door function sessionsOpen(): bool {
   const open = app == null ? null : app.state.composer.modal
   return open != null && open.kind == "sessions"

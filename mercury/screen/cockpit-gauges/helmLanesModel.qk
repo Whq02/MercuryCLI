@@ -190,7 +190,7 @@ function orderCrew(crewRows: helmLanesModelTypes.CrewRow[], keptIds: string[]): 
 
 function ordered(facts: helmLanesModelSections.SectionFacts): helmLanesModelTypes.LanesSectionSpec[] {
   let built: helmLanesModelTypes.LanesSectionSpec[] = []
-  for (const s of [helmLanesModelSections.crewSection(facts), helmLanesModelSections.workbenchSection(facts), helmLanesModelSections.nextSection(facts), helmLanesModelSections.filesSection(facts), helmLanesModelSections.phoneSection(facts), helmLanesModelSections.glanceSection(facts)]) {
+  for (const s of [helmLanesModelSections.crewSection(facts), helmLanesModelSections.recentSection(facts), helmLanesModelSections.workbenchSection(facts), helmLanesModelSections.nextSection(facts), helmLanesModelSections.filesSection(facts), helmLanesModelSections.phoneSection(facts), helmLanesModelSections.glanceSection(facts)]) {
     if (s != null) {
       built.push(s)
     }
