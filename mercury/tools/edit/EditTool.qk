@@ -1,0 +1,5 @@
+const TOOL: tool.Tool = { name: namesEdit.EDIT_TOOL_NAME, description: prompts.EDIT_DESCRIPTION, schema: prompts.editSchema(true), inputSchema: inputSchema, call: editCall.call }
+
+function inputSchema(): string uses shell {
+  return prompts.editSchema(lineAnchors.lineAnchorsEnabled())
+}

@@ -19,10 +19,10 @@ function userFacingName(name: string, input: json.Value): string {
       return "Stop Task"
     case "Read":
       return "Read"
-    case "write":
+    case "Write":
       return "Write"
-    case "replace":
-      return field(input, "old") == "" ? "Create" : "Update"
+    case "Edit":
+      return field(input, "old_string") == "" ? "Create" : "Update"
     case "Grep", "Glob":
       return "Search"
     case "debug":
@@ -60,10 +60,8 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
     }
     case "TaskStop":
       return ""
-    case "Read":
+    case "Read", "Write", "Edit":
       return wrap.plain(field(input, "file_path"))
-    case "write", "replace":
-      return wrap.plain(field(input, "path"))
     case "launch":
       return toolViewsCrewmate.renderToolUseMessage(input)
     case "Grep", "Glob": {
@@ -148,12 +146,12 @@ function toolVerbFor(name: string, input: json.Value): string {
       const text = field(input, "pattern")
       return text == "" ? "Searching" : `Searching for ${clip(text)}`
     }
-    case "replace": {
-      const path = field(input, "path")
+    case "Edit": {
+      const path = field(input, "file_path")
       return path == "" ? "Editing" : `Editing ${clip(tail(path))}`
     }
-    case "write": {
-      const path = field(input, "path")
+    case "Write": {
+      const path = field(input, "file_path")
       return path == "" ? "Writing" : `Writing ${clip(tail(path))}`
     }
     case "launch", "board":

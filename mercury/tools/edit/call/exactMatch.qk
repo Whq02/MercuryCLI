@@ -1,0 +1,65 @@
+type ExactEditOutcome = { ok: bool, message: string, actual: string, replacement: string }
+
+function notUniqueRefusal(currentContent: string, oldString: string, replaceAll: bool, located: editMatching.ActualMatchOutcome): string {
+  switch (located.kind) {
+    case "none":
+      return ""
+    case "ambiguous": {
+      let matches: readThrough.LineRange[] = []
+      for (const m of located.matches) {
+        matches.push({ start: m.start, end: m.end })
+      }
+      return editResult.notUniqueMessage(matches.length, located.road, false, replaceAll, matches, editResult.lineCountOf(currentContent), oldString)
+    }
+    case "found": {
+      const matches = editResult.matchRangesOf(currentContent, located.actual)
+      if (matches.length < 2 || replaceAll) {
+        return ""
+      }
+      return editResult.notUniqueMessage(matches.length, located.road, true, replaceAll, matches, editResult.lineCountOf(currentContent), oldString)
+    }
+  }
+  return ""
+}
+
+function notFoundMessage(oldString: string, words: string): string {
+  return prompts.oldStringNotFound("", words, oldString)
+}
+
+function matchExactEdit(content: string, edit: editMatching.FileEdit, words: string, read: fileStateCache.FileState | null): ExactEditOutcome {
+  let oldString = ""
+  let newString = ""
+  try {
+    oldString = editMatching.stripSequentialReadPrefixes(edit.old_string, content, read, true)
+    newString = editMatching.stripSequentialReadPrefixes(edit.new_string, content, read, false)
+  } catch (e: editMatching.Refused) {
+    return { ok: false, message: e.message, actual: "", replacement: "" }
+  }
+  if (oldString == newString) {
+    return { ok: false, message: prompts.IDENTICAL_EDIT_MESSAGE, actual: "", replacement: "" }
+  }
+  const located = editMatching.locateActualString(content, oldString)
+  const notUnique = notUniqueRefusal(content, oldString, edit.replace_all, located)
+  if (notUnique != "") {
+    return { ok: false, message: notUnique, actual: "", replacement: "" }
+  }
+  if (located.kind != "found") {
+    return { ok: false, message: notFoundMessage(oldString, words), actual: "", replacement: "" }
+  }
+  return { ok: true, message: "", actual: located.actual, replacement: editMatching.preserveQuoteStyleCandidates(oldString, located.actual, newString).exact }
+}
+
+function linesOfHunks(hunks: editHunks.EditHunkInput[]): readThrough.LineRange[] | null {
+  if (hunks.length == 0) {
+    return null
+  }
+  let ranges: readThrough.LineRange[] = []
+  for (const hunk of hunks) {
+    const range = editHunks.parseHunkRange(hunk.lines)
+    if (range == null) {
+      return null
+    }
+    ranges.push({ start: range.start, end: range.end })
+  }
+  return readThrough.coalesceLineRanges(ranges)
+}

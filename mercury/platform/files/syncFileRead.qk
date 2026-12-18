@@ -24,7 +24,7 @@ function detectEncodingOf(bytes: string): Encoding {
 
 function readFileSyncWithMetadata(filePath: string): FileWithMetadata uses files fails NotARegularFile {
   const stats = files.stat(filePath)
-  if (stats.kind == "other") {
+  if (stats.kind != "file" && stats.kind != "folder") {
     fail NotARegularFile { path: filePath, kind: regularFile.notAFileKind(stats) }
   }
   const bytes = files.read(filePath)

@@ -1,0 +1,233 @@
+type Heading = { line: int, level: int, heading: string }
+
+type Found = { ok: bool, start: int, end: int, message: string }
+
+type SectionPlan = { ok: bool, updated: string, start: int, end: int, sectionText: string, endingChange: filesFile.EndingChange, message: string }
+
+type Fence = { char: string, length: int }
+
+function atxLevel(text: string): int {
+  let i = 0
+  while (i < 3 && i < text.length && text.charCodeAt(i) == 32) {
+    i += 1
+  }
+  let hashes = 0
+  while (i + hashes < text.length && text.charCodeAt(i + hashes) == 35) {
+    hashes += 1
+  }
+  if (hashes < 1 || hashes > 6) {
+    return 0
+  }
+  const after = i + hashes
+  return after == text.length || text.charCodeAt(after) == 32 || text.charCodeAt(after) == 9 ? hashes : 0
+}
+
+function withoutClosingHashes(text: string): string {
+  let end = text.length
+  let i = end
+  while (i > 0 && (text.charCodeAt(i - 1) == 32 || text.charCodeAt(i - 1) == 9)) {
+    i -= 1
+  }
+  const hashEnd = i
+  while (i > 0 && text.charCodeAt(i - 1) == 35) {
+    i -= 1
+  }
+  if (i == hashEnd || i == 0 || (text.charCodeAt(i - 1) != 32 && text.charCodeAt(i - 1) != 9)) {
+    return text
+  }
+  while (i > 0 && (text.charCodeAt(i - 1) == 32 || text.charCodeAt(i - 1) == 9)) {
+    i -= 1
+  }
+  return text.slice(0, i)
+}
+
+function fenceMarker(text: string): Fence | null {
+  let i = 0
+  while (i < 3 && i < text.length && text.charCodeAt(i) == 32) {
+    i += 1
+  }
+  if (i >= text.length || (text[i] != "`" && text[i] != "~")) {
+    return null
+  }
+  const char = text[i]
+  let n = 0
+  while (i + n < text.length && text[i + n] == char) {
+    n += 1
+  }
+  return n >= 3 ? { char, length: n } : null
+}
+
+function fenceRest(text: string, f: Fence): string {
+  const at = text.indexOf(repeat(f.char, f.length).join(""))
+  return text.slice(at + f.length)
+}
+
+function blank(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) != 32 && text.charCodeAt(i) != 9) {
+      return false
+    }
+  }
+  return true
+}
+
+function setextLevel(text: string): int {
+  let i = 0
+  while (i < 3 && i < text.length && text.charCodeAt(i) == 32) {
+    i += 1
+  }
+  if (i >= text.length || (text[i] != "=" && text[i] != "-")) {
+    return 0
+  }
+  const char = text[i]
+  while (i < text.length && text[i] == char) {
+    i += 1
+  }
+  return blank(text.slice(i)) ? (char == "=" ? 1 : 2) : 0
+}
+
+function sectionHeadings(content: string): Heading[] {
+  const rows = (content.startsWith("\u{feff}") ? content.slice(3) : content).split("\n")
+  let headings: Heading[] = []
+  let fence: Fence | null = null
+  let paragraphStart = 0
+  for (let index = 0; index < rows.length; index += 1) {
+    const text = rows[index]
+    const marker = fenceMarker(text)
+    if (fence != null) {
+      if (marker != null && marker.char == fence.char && marker.length >= fence.length && blank(fenceRest(text, marker))) {
+        fence = null
+      }
+      paragraphStart = 0
+      continue
+    }
+    if (marker != null && (marker.char != "`" || !fenceRest(text, marker).includes("`"))) {
+      fence = marker
+      paragraphStart = 0
+      continue
+    }
+    const level = atxLevel(text)
+    if (level > 0) {
+      headings.push({ line: index + 1, level, heading: withoutClosingHashes(text.trim()) })
+      paragraphStart = 0
+      continue
+    }
+    const setext = setextLevel(text)
+    if (setext > 0 && paragraphStart != 0) {
+      headings.push({ line: paragraphStart, level: setext, heading: rows.slice(paragraphStart - 1, index).join("\n").trim() })
+    }
+    if (text.trim() == "" || setext > 0 || text.startsWith("    ") || text.startsWith("\t")) {
+      paragraphStart = 0
+    } else if (paragraphStart == 0) {
+      paragraphStart = index + 1
+    }
+  }
+  return headings
+}
+
+function planAppend(content: string, given: string): string {
+  const text = given.split("\r\n").join("\n")
+  const terminated = text.endsWith("\n") ? text : `${text}\n`
+  if (content == "") {
+    return terminated
+  }
+  if (content.endsWith("\n")) {
+    return content + terminated
+  }
+  return `${content}\n${terminated.slice(0, terminated.length - 1)}`
+}
+
+function sectionHeadingOf(heading: string): string {
+  return withoutClosingHashes(heading.trim())
+}
+
+function findSection(content: string, heading: string): Found {
+  const wanted = sectionHeadingOf(heading)
+  const depth = atxLevel(wanted)
+  if (depth == 0) {
+    return { ok: false, start: 0, end: 0, message: prompts.sectionNotHeading(json.stringify({ kind: "string", string: heading })) }
+  }
+  let lines = content.split("\n")
+  if (content.endsWith("\n")) {
+    lines.pop()
+  }
+  const headings = sectionHeadings(content)
+  let hits: int[] = []
+  for (const row of headings) {
+    if (row.heading == wanted) {
+      hits.push(row.line)
+    }
+  }
+  if (hits.length == 0) {
+    const straight = curlyQuotes.straightenQuotes(wanted)
+    for (const row of headings) {
+      if (curlyQuotes.straightenQuotes(row.heading) == straight) {
+        hits.push(row.line)
+      }
+    }
+  }
+  const quoted = json.stringify({ kind: "string", string: wanted })
+  if (hits.length == 0) {
+    return { ok: false, start: 0, end: 0, message: prompts.sectionNotFound(quoted) }
+  }
+  if (hits.length > 1) {
+    return { ok: false, start: 0, end: 0, message: prompts.sectionNotUnique(quoted, hits.length, joined(hits)) }
+  }
+  const start = hits[0]
+  let end = lines.length
+  for (const row of headings) {
+    if (row.line > start && row.level <= depth) {
+      end = row.line - 1
+      break
+    }
+  }
+  return { ok: true, start, end, message: "" }
+}
+
+function bodyLines(given: string): string[] {
+  if (given == "") {
+    return []
+  }
+  const text = given.split("\r\n").join("\n")
+  return (text.endsWith("\n") ? text.slice(0, text.length - 1) : text).split("\n")
+}
+
+function planSectionEdit(content: string, heading: string, replace: string | null, append: string | null): SectionPlan {
+  const found = findSection(content, heading)
+  const nothing: filesFile.EndingChange = { start: 0, removed: 0, added: 0 }
+  if (!found.ok) {
+    return { ok: false, updated: "", start: 0, end: 0, sectionText: "", endingChange: nothing, message: found.message }
+  }
+  const hadTrailingNL = content.endsWith("\n")
+  const bom = content.startsWith("\u{feff}") ? "\u{feff}" : ""
+  let lines = content.slice(bom.length).split("\n")
+  if (hadTrailingNL) {
+    lines.pop()
+  }
+  const sectionText = lines.slice(found.start - 1, found.end).join("\n")
+  const additions = bodyLines(replace ?? append ?? "")
+  let change: filesFile.EndingChange = { start: found.start - 1, removed: found.end - found.start + 1, added: additions.length }
+  if (replace != null) {
+    lines = lines.slice(0, change.start).concat(additions, lines.slice(change.start + change.removed))
+  } else {
+    if (append == "") {
+      return { ok: false, updated: "", start: 0, end: 0, sectionText: "", endingChange: nothing, message: prompts.SECTION_APPEND_EMPTY }
+    }
+    let last = found.end
+    while (last > found.start && lines[last - 1].trim() == "") {
+      last -= 1
+    }
+    change = { start: last, removed: 0, added: additions.length }
+    lines = lines.slice(0, last).concat(additions, lines.slice(last))
+  }
+  const updated = lines.length == 0 ? "" : lines.join("\n") + (hadTrailingNL ? "\n" : "")
+  return { ok: true, updated: bom + updated, start: found.start, end: found.end, sectionText, endingChange: change, message: "" }
+}
+
+function joined(lines: int[]): string {
+  let out: string[] = []
+  for (const line of lines) {
+    out.push(`${line}`)
+  }
+  return out.join(", ")
+}

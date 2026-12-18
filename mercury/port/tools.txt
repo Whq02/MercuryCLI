@@ -131,3 +131,19 @@ src/tools/engines/change-transaction/hunks.ts -> mercury/platform/text/editHunks
 src/tools/engines/change-transaction/lineAnchors.ts -> mercury/platform/text/lineAnchors.qk (folded)
 src/tools/engines/change-transaction/snapshotAnchor.ts -> mercury/platform/text/snapshotAnchor.qk (folded)
 src/tools/engines/change-transaction/fileHistory.ts -> mercury/tools/engines/change-transaction/fileHistory.qk
+src/tools/edit/EditTool.ts -> mercury/tools/edit/EditTool.qk
+src/tools/edit/prompt.ts -> mercury/tools/edit/EditTool.qk (folded)
+src/tools/edit/schema.ts -> mercury/tools/edit/EditTool.qk (folded)
+src/tools/edit/editResult.ts -> mercury/tools/edit/editResult.qk
+src/tools/edit/editResultHead.ts -> mercury/tools/edit/editResult.qk (folded)
+src/tools/edit/sectionEdit.ts -> mercury/platform/text/sectionEdit.qk (folded)
+src/tools/edit/call/call.ts -> mercury/tools/edit/call/editCall.qk
+src/tools/edit/call/callParts.ts -> mercury/tools/edit/call/editCall.qk (folded)
+src/tools/edit/call/validate.ts -> mercury/tools/edit/call/editCall.qk (folded)
+src/tools/edit/call/checks.ts -> mercury/tools/edit/call/editCall.qk (folded)
+src/tools/edit/call/exactMatch.ts -> mercury/tools/edit/call/exactMatch.qk
+src/tools/edit/call/fileFacts.ts -> mercury/tools/edit/call/fileFacts.qk
+src/tools/edit/call/readKnowledge.ts -> mercury/tools/edit/call/readKnowledge.qk
+src/tools/edit/call/editMatching.ts -> mercury/platform/text/editMatching.qk (folded)
+src/tools/edit/call/typography.ts -> mercury/platform/text/typography.qk (folded)
+src/tools/kit/names/edit.ts -> mercury/tools/kit/names/namesEdit.qk

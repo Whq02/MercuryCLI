@@ -1,0 +1,366 @@
+type Refusal = { message: string }
+
+type Input = { file_path: string, old_string: string | null, new_string: string | null, replace_all: bool, expected_anchor: string, hunks: editHunks.EditHunkInput[], append: string, section: string }
+
+type Planned = { updatedFile: string, patch: diff.StructuredPatchHunk[], reportedOldString: string, reportedNewString: string, what: string, occurrences: int | null, endingChanges: filesFile.EndingChange[] | null, rawUpdated: string | null, freshLineAnchors: string }
+
+function text(args: Map<string, json.Value>, name: string): string | null {
+  const v = args.get(name)
+  if (v == null || v.kind != "string") {
+    return null
+  }
+  return v.string
+}
+
+function input(given: json.Value): Input {
+  let args: Map<string, json.Value> = new Map()
+  if (given != null && given.kind == "map") {
+    args = given.map
+  }
+  let hunks: editHunks.EditHunkInput[] = []
+  const list = args.get("hunks")
+  if (list != null && list.kind == "list") {
+    for (const item of list.list) {
+      if (item != null && item.kind == "map") {
+        const insert = text(item.map, "insert")
+        if (insert == "before") {
+          hunks.push({ lines: text(item.map, "lines") ?? "", replace: text(item.map, "replace") ?? "", insert: "before" })
+        } else if (insert == "after") {
+          hunks.push({ lines: text(item.map, "lines") ?? "", replace: text(item.map, "replace") ?? "", insert: "after" })
+        } else {
+          hunks.push({ lines: text(item.map, "lines") ?? "", replace: text(item.map, "replace") ?? "" })
+        }
+      }
+    }
+  }
+  const all = args.get("replace_all")
+  return { file_path: text(args, "file_path") ?? "", old_string: text(args, "old_string"), new_string: text(args, "new_string"), replace_all: all != null && ((all.kind == "bool" && all.bool) || (all.kind == "string" && all.string == "true")), expected_anchor: text(args, "expected_anchor") ?? "", hunks, append: text(args, "append") ?? "", section: text(args, "section") ?? "" }
+}
+
+function editMode(given: Input): fileFacts.EditMode uses shell {
+  if (editHunks.editHunksEnabled() && given.hunks.length > 0) {
+    return "hunks"
+  }
+  if (given.section != "") {
+    return "section"
+  }
+  return given.append != "" ? "append" : "exact"
+}
+
+function modeShapeRefusal(given: Input, mode: fileFacts.EditMode) uses shell fails Refusal {
+  const usingHunks = mode == "hunks"
+  if (mode == "append" || mode == "section") {
+    const clash = (given.old_string ?? "") != "" || given.hunks.length > 0 || given.replace_all || (mode == "append" && (given.new_string ?? "") != "") || (mode == "section" && given.append != "" && (given.new_string ?? "") != "") || (mode == "section" && given.append == "" && given.new_string == null)
+    if (clash) {
+      fail Refusal { message: mode == "append" ? prompts.APPEND_STANDS_ALONE : prompts.SECTION_TAKES_ONE }
+    }
+  } else if (!usingHunks && (given.old_string == null || given.new_string == null)) {
+    fail Refusal { message: prompts.OLD_NEW_REQUIRED }
+  }
+  if (usingHunks && ((given.old_string ?? "") != "" || (given.new_string ?? "") != "" || given.section != "" || given.append != "" || given.replace_all)) {
+    fail Refusal { message: prompts.HUNKS_EXCLUSIVE }
+  }
+  if (usingHunks && given.expected_anchor == "") {
+    let qualified = lineAnchors.lineAnchorsEnabled()
+    for (const hunk of given.hunks) {
+      if (lineAnchors.parseHashedLinesSpelling(hunk.lines) == null) {
+        qualified = false
+      }
+    }
+    if (!qualified) {
+      fail Refusal { message: prompts.hunksNeedAnchor(lineAnchors.lineAnchorsEnabled()) }
+    }
+  }
+}
+
+function withoutReadPrefixes(given: Input, referenceText: string, read: fileStateCache.FileState | null): Input fails editMatching.Refused {
+  let hunks: editHunks.EditHunkInput[] = []
+  for (const hunk of given.hunks) {
+    hunks.push({ ...hunk, replace: editMatching.stripSequentialReadPrefixes(hunk.replace, referenceText, read, false) })
+  }
+  const oldString = given.old_string
+  const newString = given.new_string
+  return { ...given, old_string: oldString == null ? null : editMatching.stripSequentialReadPrefixes(oldString, referenceText, read, true), new_string: newString == null ? null : editMatching.stripSequentialReadPrefixes(newString, referenceText, read, false), append: given.append == "" ? "" : editMatching.stripSequentialReadPrefixes(given.append, referenceText, read, false), hunks }
+}
+
+function patchOf(path: string, before: string, after: string): diff.StructuredPatchHunk[] {
+  if (before == after) {
+    return []
+  }
+  return diff.getPatchFromContents(path, filesFile.convertLeadingTabsToSpaces(before), filesFile.convertLeadingTabsToSpaces(after), false)
+}
+
+function planned(updatedFile: string, patch: diff.StructuredPatchHunk[], oldString: string, newString: string, what: string): Planned {
+  return { updatedFile, patch, reportedOldString: oldString, reportedNewString: newString, what, occurrences: null, endingChanges: null, rawUpdated: null, freshLineAnchors: "" }
+}
+
+function touchedLines(given: Input, mode: fileFacts.EditMode, content: string): readThrough.LineRange[] | null {
+  if (mode == "exact") {
+    return readKnowledge.linesOfMatches(content, given.old_string ?? "", given.replace_all)
+  }
+  if (mode == "section") {
+    const found = sectionEdit.findSection(content, given.section)
+    return found.ok ? [{ start: found.start, end: found.end }] : null
+  }
+  return mode == "hunks" ? exactMatch.linesOfHunks(given.hunks) : null
+}
+
+function covered(ranges: readThrough.LineRange[], lineCount: int): bool {
+  return lineCount == 0 || readThrough.linesOutside([{ start: 1, end: lineCount }], ranges).length == 0
+}
+
+function authoredLinesOf(hunks: diff.StructuredPatchHunk[]): readThrough.LineRange[] {
+  let ranges: readThrough.LineRange[] = []
+  for (const hunk of hunks) {
+    let newLine = hunk.newStart
+    for (const line of hunk.lines) {
+      const mark = line.slice(0, 1)
+      if (mark == "+") {
+        if (ranges.length > 0 && ranges[ranges.length - 1].end == newLine - 1) {
+          ranges[ranges.length - 1].end = newLine
+        } else {
+          ranges.push({ start: newLine, end: newLine })
+        }
+        newLine += 1
+      } else if (mark == " ") {
+        newLine += 1
+      }
+    }
+  }
+  return ranges
+}
+
+function edit(raw: Input, seat: string): string uses files, shell fails Refusal {
+  const cwd = filesCwd.getCwd(seat)
+  let given = raw
+  const pathRefusal = filesPath.controlCharacterPathRefusal(given.file_path)
+  if (pathRefusal != null) {
+    fail Refusal { message: pathRefusal }
+  }
+  const mode = editMode(given)
+  modeShapeRefusal(given, mode)
+  const expandedPath = filesPath.expandPath(given.file_path, cwd)
+  if (mode == "exact" && (given.old_string ?? "") != "" && given.old_string == given.new_string) {
+    fail Refusal { message: prompts.IDENTICAL_EDIT_MESSAGE }
+  }
+  const denied = ruleBook.judge("write", expandedPath)
+  if (denied != "") {
+    fail Refusal { message: denied }
+  }
+  let fileExists = true
+  let meta: syncFileRead.FileWithMetadata = { content: "", rawContent: "", encoding: "utf8", lineEndings: "LF", losslessDecode: true }
+  try {
+    const stats = files.stat(expandedPath)
+    if (stats.size > fileFacts.ONE_GIB) {
+      fail Refusal { message: fileFacts.tooLargeToEdit(stats.size) }
+    }
+    meta = syncFileRead.readFileSyncWithMetadata(expandedPath)
+  } catch (e: files.NotFound) {
+    fileExists = false
+  } catch (e: syncFileRead.NotARegularFile) {
+    fail Refusal { message: prompts.notRegularFile(e.path, e.kind) }
+  }
+  if (fileExists && !meta.losslessDecode) {
+    fail Refusal { message: prompts.LOSSY_DECODE_MESSAGE }
+  }
+  const content = meta.content
+  if (fileExists) {
+    try {
+      given = withoutReadPrefixes(given, content, fileStateCache.get(seat, expandedPath))
+    } catch (e: editMatching.Refused) {
+      fail Refusal { message: e.message }
+    }
+  }
+  const oldString = given.old_string ?? ""
+  const newString = given.new_string ?? ""
+  if (!fileExists && !(mode == "exact" && oldString == "") && mode != "append") {
+    fail Refusal { message: readCallTarget.friendlyNotFoundError(expandedPath, cwd) }
+  }
+  if (fileExists && mode == "exact" && oldString == "" && content.trim() != "") {
+    fail Refusal { message: prompts.CANNOT_CREATE_EXISTING }
+  }
+  if (fileExists && expandedPath.toLowerCase().endsWith(".ipynb") && !(mode == "exact" && oldString == "")) {
+    fail Refusal { message: prompts.USE_NOTEBOOK_EDIT }
+  }
+  let gaps: readThrough.LineRange[] = []
+  let carrying = false
+  if (fileExists && !(mode == "exact" && oldString == "")) {
+    const located = mode == "exact" ? editMatching.locateActualString(content, oldString) : { kind: "none" }
+    const touched = touchedLines(given, mode, content)
+    if (mode != "append") {
+      const missing = mode == "section" ? prompts.MISSING_SECTION : mode == "hunks" ? prompts.MISSING_HUNK : prompts.MISSING_OLD_STRING
+      const knowledge = readKnowledge.carriedWhereReadIsFree(readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, true, false, touched, missing, mode == "hunks", true), expandedPath, content, oldString)
+      const refusedUnread = knowledge.verdict == "refused" && knowledge.unread
+      if (located.kind != "none" && !refusedUnread) {
+        const notUnique = exactMatch.notUniqueRefusal(content, oldString, given.replace_all, located)
+        if (notUnique != "") {
+          fail Refusal { message: notUnique }
+        }
+      }
+      if (knowledge.verdict == "refused") {
+        const words = located.kind == "none" && !knowledge.unread ? readKnowledge.noMatchWords(seat, expandedPath, given.file_path, given.expected_anchor, content, oldString, newString) : ""
+        fail Refusal { message: `${knowledge.message}${words}` }
+      }
+      if (knowledge.verdict == "carry") {
+        gaps = knowledge.gaps
+        carrying = true
+      }
+      const entry = fileStateCache.get(seat, expandedPath)
+      if (entry != null && !entry.isPartialView && !fileFacts.readStillMatches(entry, fileFacts.splitLeadingBom(content)) && readKnowledge.readKnowledgeRefusal(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, false) != "") {
+        fail Refusal { message: otherSession.modifiedSinceReadMessage() }
+      }
+    }
+    if (given.expected_anchor != "" && lineAnchors.changeTransactionEnabled()) {
+      const check = snapshotAnchor.checkAnchor(given.expected_anchor, content, given.file_path)
+      if (!check.ok) {
+        fail Refusal { message: snapshotAnchor.formatAnchorFailure(check, given.expected_anchor) }
+      }
+    }
+    if (mode == "exact" && located.kind != "found") {
+      fail Refusal { message: exactMatch.notFoundMessage(oldString, readKnowledge.noMatchWords(seat, expandedPath, given.file_path, given.expected_anchor, content, oldString, newString)) }
+    }
+  }
+  tools.parents(paths.dirname(filesPath.style(), expandedPath))
+  const plan = planEdit(given, mode, content, meta.rawContent, expandedPath, fileExists)
+  const before = knowledgeOf(seat, expandedPath, given, content, fileExists)
+  if (plan.rawUpdated == null ? plan.updatedFile == content : plan.rawUpdated == meta.rawContent) {
+    const noChange = prompts.editNoChange(expandedPath)
+    return carrying ? `${noChange}\n\n${readKnowledge.sameCallReadThrough(gaps, content, content, [], expandedPath).text}` : noChange
+  }
+  const reconciled = plan.rawUpdated ?? (fileExists ? filesFile.preserveUntouchedLineEndings(meta.rawContent, plan.updatedFile, meta.lineEndings, plan.endingChanges) : plan.updatedFile)
+  if (meta.encoding == "utf8" && !utf8.valid(reconciled)) {
+    fail Refusal { message: prompts.NOT_UTF8_RESULT }
+  }
+  filesFile.writeTextContent(expandedPath, reconciled, meta.encoding, fileExists ? "LF" : meta.lineEndings, false)
+  const writtenAt = files.stat(expandedPath).modified / 1000000
+  let through: editResult.ReadThroughPart | null = null
+  if (carrying) {
+    const same = readKnowledge.sameCallReadThrough(gaps, content, plan.updatedFile, plan.patch, expandedPath)
+    through = { sentence: same.sentence, windows: same.ranges }
+  }
+  const built = editResult.buildEditedLines(plan.updatedFile, plan.patch, plan.what, plan.occurrences, expandedPath, through, plan.freshLineAnchors)
+  const lineCount = built.editedLines.lineCount
+  let seen = plan.patch.length == 0 ? before : readKnowledge.mapRangesThroughPatch(before, plan.patch, math.max(1, lineCount))
+  seen = seen.concat(authoredLinesOf(plan.patch))
+  for (const window of built.windows) {
+    seen.push({ start: window.start, end: window.end })
+  }
+  const whole = plan.updatedFile == "" || covered(readThrough.coalesceLineRanges(seen), lineCount)
+  fileStateCache.set(seat, expandedPath, fileStateCache.held(plan.updatedFile, writtenAt, null, null, !whole, false))
+  return answer(expandedPath, plan, content, built.editedLines)
+}
+
+function knowledgeOf(seat: string, expandedPath: string, given: Input, content: string, fileExists: bool): readThrough.LineRange[] uses files {
+  return fileExists ? readKnowledge.knowledgeBeforeWrite(seat, expandedPath, given.file_path, content, given.expected_anchor) : []
+}
+
+function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBefore: string, expandedPath: string, fileExists: bool): Planned uses shell fails Refusal {
+  if (mode == "hunks") {
+    const bomless = fileFacts.splitLeadingBom(content)
+    const bom = content.slice(0, content.length - bomless.length)
+    const hunkPlan = editHunks.planHunks(bomless, given.hunks, given.expected_anchor == "" ? null : given.expected_anchor)
+    if (!hunkPlan.ok) {
+      fail Refusal { message: hunkPlan.outcomes.length > 1 ? prompts.nothingWrittenOutcomes(hunkPlan.message, editHunks.formatHunkOutcomes(hunkPlan.outcomes)) : prompts.nothingWritten(hunkPlan.message) }
+    }
+    const updatedFile = bom + editHunks.applyHunks(bomless, hunkPlan)
+    let anchored = ""
+    let qualified = false
+    for (const hunk of given.hunks) {
+      if (lineAnchors.parseHashedLinesSpelling(hunk.lines) != null) {
+        qualified = true
+      }
+    }
+    if (lineAnchors.lineAnchorsEnabled() && qualified) {
+      anchored = lineAnchors.formatFreshAnchorBlocks(lineAnchors.anchorDomainLines(updatedFile), editHunks.planApplyRegions(hunkPlan))
+    }
+    let olds: string[] = []
+    for (const span of hunkPlan.spans) {
+      olds.push(editHunks.spanText(bomless, span))
+    }
+    let news: string[] = []
+    for (const hunk of given.hunks) {
+      news.push(hunk.replace)
+    }
+    let out = planned(updatedFile, patchOf(expandedPath, content, updatedFile), olds.join(fileFacts.HUNK_SPAN_ELISION), news.join(fileFacts.HUNK_SPAN_ELISION), prompts.hunksApplied(given.hunks.length))
+    out.freshLineAnchors = anchored
+    let changes: filesFile.EndingChange[] = []
+    for (const change of editHunks.hunkEndingChanges(hunkPlan.spans)) {
+      changes.push({ start: change.start, removed: change.removed, added: change.added })
+    }
+    out.endingChanges = changes
+    return out
+  }
+  if (mode == "append" || mode == "section") {
+    if (mode == "append") {
+      const updated = sectionEdit.planAppend(content, given.append)
+      return planned(updated, patchOf(expandedPath, content, updated), "", given.append, prompts.APPENDED_AT_END)
+    }
+    const section = sectionEdit.planSectionEdit(content, given.section, given.append != "" ? null : given.new_string ?? "", given.append != "" ? given.append : null)
+    if (!section.ok) {
+      fail Refusal { message: prompts.nothingWritten(section.message) }
+    }
+    const heading = sectionEdit.sectionHeadingOf(given.section)
+    let out = planned(section.updated, patchOf(expandedPath, content, section.updated), section.sectionText, given.append != "" ? given.append : given.new_string ?? "", given.append != "" ? prompts.appendedInside(heading) : prompts.sectionReplaced(heading))
+    out.endingChanges = [section.endingChange]
+    return out
+  }
+  const oldString = given.old_string ?? ""
+  const newString = given.new_string ?? ""
+  if (fileExists && oldString != "" && oldString != newString && oldString.split("\r").join("") == newString.split("\r").join("") && rawBefore.includes(oldString)) {
+    const rawUpdated = editMatching.applyEditToFile(rawBefore, oldString, newString, given.replace_all)
+    const updatedFile = rawUpdated.split("\r\n").join("\n")
+    const occurrences = given.replace_all ? rawBefore.split(oldString).length - 1 : 1
+    let out = planned(updatedFile, diff.getPatchFromContents(expandedPath, content, updatedFile, false), oldString, newString, prompts.lineEndingsChanged(occurrences))
+    out.rawUpdated = rawUpdated
+    out.occurrences = occurrences
+    return out
+  }
+  const actualOldString = editMatching.findActualString(content, oldString) ?? oldString
+  const preserved = editMatching.preserveQuoteStyleCandidates(oldString, actualOldString, newString).exact
+  let result: editMatching.PatchForEdits = { patch: [], updatedFile: "" }
+  try {
+    result = editMatching.getPatchForEdit(expandedPath, content, actualOldString, preserved, given.replace_all)
+  } catch (e: editMatching.Refused) {
+    fail Refusal { message: e.message }
+  }
+  const verb = newString == "" ? "removed" : "replaced"
+  let out = planned(result.updatedFile, result.patch, oldString, newString, "")
+  out.endingChanges = filesFile.exactEndingChanges(content, editMatching.singleEditPlacements(content, actualOldString, preserved, given.replace_all))
+  if (oldString == "") {
+    out.what = prompts.FILE_CREATED_WHAT
+  } else if (given.replace_all) {
+    const occurrences = content.split(actualOldString).length - 1
+    out.occurrences = occurrences
+    out.what = occurrences >= 2 ? prompts.allOccurrences(occurrences, verb) : prompts.onlyOccurrence(verb)
+  } else {
+    out.occurrences = 1
+    out.what = prompts.oneOccurrence(verb)
+  }
+  return out
+}
+
+function answer(expandedPath: string, plan: Planned, original: string, edited: editResult.EditedLines): string {
+  let feedback = ""
+  if (plan.reportedOldString != "" && !plan.reportedOldString.includes(fileFacts.HUNK_SPAN_ELISION)) {
+    const match = editMatching.locateActualString(original, plan.reportedOldString)
+    if (match.kind == "found" && match.feedback != "") {
+      feedback = ` ${match.feedback}`
+    }
+  }
+  let parts = [`${prompts.editResultHead(expandedPath, "", edited.what, edited.where, edited.lineCount, edited.endsWithNewline)}${feedback}`]
+  if (edited.body != "") {
+    parts.push(edited.body)
+  }
+  if (edited.readBack == "same") {
+    parts.push(prompts.EDIT_RESULT_CLOSE)
+  }
+  return parts.join("\n")
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell fails tools.Refused {
+  try {
+    return tool.answer(use, edit(input(given), use.seat))
+  } catch (e: Refusal) {
+    fail tools.Refused { why: e.message }
+  }
+}
