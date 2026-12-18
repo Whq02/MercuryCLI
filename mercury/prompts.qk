@@ -2536,3 +2536,65 @@ function flowAskSentence(subject: string, why: string): string { return `Flow as
 function editedTextFile(filename: string, snippet: string): string { return `${filename} changed on disk since your last read or edit. Use it as it is now; don't revert the change unless asked. The relevant changes (with line numbers):\n${snippet}` }
 function browserSecretUnreadableStore(ref: string, detail: string): string { return `secret ${ref} could not be read from the keychain (${detail}) \u{2014} check keychain access and try again` }
 function browserSecretStoreNotJson(ref: string, detail: string): string { return `secret ${ref} in the keychain is not valid JSON (${detail}) \u{2014} save it again and try again` }
+
+const TASK_CREATE_DESCRIPTION = "Creates a pending task in the shared task list. Use for multi-step (3+ step) or non-trivial work, multi-item user requests, or explicit task-list requests — not single straightforward tasks or pure Q&A.\n\nCapture tasks before starting; mark in_progress when starting and completed when done (opening new tasks for follow-ups). Check TaskList first to avoid duplicates, and set dependencies via TaskUpdate (addBlocks / addBlockedBy)."
+
+const TASK_CREATE_SCHEMA = "{\"type\":\"object\",\"properties\":{\"subject\":{\"type\":\"string\",\"description\":\"A brief title for the task, in the imperative form\"},\"description\":{\"type\":\"string\",\"description\":\"What needs to be done\"},\"activeForm\":{\"description\":\"Present-continuous phrase shown in the spinner while the task is in progress\",\"type\":\"string\"},\"metadata\":{\"description\":\"Free-form metadata for the task\",\"type\":\"object\",\"propertyNames\":{\"type\":\"string\"},\"additionalProperties\":{}}},\"required\":[\"subject\",\"description\"],\"additionalProperties\":false}"
+
+const TASK_GET_DESCRIPTION = "Returns one task's id, subject, description, status (pending, in_progress, completed), blocks and blockedBy. Read a task before starting it (confirming blockedBy is empty) or when assigned; use TaskList for the full list overview."
+
+const TASK_GET_SCHEMA = "{\"type\":\"object\",\"properties\":{\"taskId\":{\"type\":\"string\",\"description\":\"The id of the task to retrieve\"}},\"required\":[\"taskId\"],\"additionalProperties\":false}"
+
+const TASK_UPDATE_DESCRIPTION = "Updates or deletes a task on the shared list. Set owner to claim a task. Read latest state with TaskGet first if another agent may have changed it, and check TaskList for the next task after finishing one.\n\n- Completion: mark completed only when fully accomplished (or superseded). Keep status in_progress and open a blocker task if tests fail, implementation is partial, errors remain, or required files/dependencies are missing.\n- Deletion: status \"deleted\" permanently removes duplicates or cancelled work — never finished work."
+
+const TASK_UPDATE_SCHEMA = "{\"type\":\"object\",\"properties\":{\"taskId\":{\"type\":\"string\",\"description\":\"The id of the task to update\"},\"subject\":{\"description\":\"New subject (imperative form)\",\"type\":\"string\"},\"description\":{\"description\":\"New description\",\"type\":\"string\"},\"activeForm\":{\"description\":\"Present-continuous phrase shown in the spinner while the task is in progress\",\"type\":\"string\"},\"owner\":{\"description\":\"The agent that owns this task\",\"type\":\"string\"},\"status\":{\"description\":\"New status; \\\"deleted\\\" permanently removes the task\",\"type\":\"string\",\"enum\":[\"pending\",\"in_progress\",\"completed\",\"deleted\"]},\"addBlocks\":{\"description\":\"Task ids this task blocks\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"addBlockedBy\":{\"description\":\"Task ids that block this task\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"metadata\":{\"description\":\"Keys merge into the task metadata; a key set to null deletes that key\",\"type\":\"object\",\"propertyNames\":{\"type\":\"string\"},\"additionalProperties\":{}}},\"required\":[\"taskId\"],\"additionalProperties\":false}"
+
+const TASK_LIST_DESCRIPTION = "Lists all tasks with id, subject, status, owner and open blockedBy ids. Prefer unowned, unblocked pending tasks in lowest-id order first; use TaskGet for one task's full description."
+
+const TASK_LIST_SCHEMA = "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}"
+
+const TASK_CREATE_SEARCH_HINT = "create a new task in the task list"
+
+const TASK_GET_SEARCH_HINT = "retrieve a task by id from the task list"
+
+const TASK_UPDATE_SEARCH_HINT = "update a task"
+
+const TASK_LIST_SEARCH_HINT = "list all tasks in the task list"
+
+function taskCreated(id: string, subject: string): string { return `Task #${id} created successfully: ${subject}` }
+
+const TASK_GET_NOT_FOUND = "Task not found"
+
+function taskGetHead(id: string, subject: string): string { return `#${id}: ${subject}` }
+
+function taskGetStatus(status: string): string { return `Status: ${status}` }
+
+function taskGetDescription(description: string): string { return `Description: ${description}` }
+
+function taskGetDependsOn(ids: string): string { return `Depends on: ${ids}` }
+
+function taskGetBlocks(ids: string): string { return `Blocks: ${ids}` }
+
+const TASK_LIST_EMPTY = "No tasks found"
+
+function taskListLine(id: string, status: string, subject: string): string { return `#${id} [${status}] ${subject}` }
+
+function taskListOwner(owner: string): string { return ` (${owner})` }
+
+function taskListBlockedBy(ids: string): string { return ` [blocked by ${ids}]` }
+
+function taskNotFound(id: string): string { return `Task ${id} not found` }
+
+function taskDeleteFailed(id: string): string { return `Failed to delete task ${id}` }
+
+function taskVanished(id: string): string { return `Task ${id} disappeared before the update landed (deleted or list reset concurrently); nothing was applied` }
+
+function taskEdgesMissing(edges: string, landed: string): string { return `Dependency edges were not applied \u{2014} missing task endpoints: ${edges}. ${landed}` }
+
+function taskFieldsLanded(fields: string): string { return `Fields that did land: ${fields}.` }
+
+const TASK_NO_FIELDS_LANDED = "No fields landed."
+
+function taskUpdated(id: string, fields: string): string { return `Updated task ${id} (${fields})` }
+
+const TASK_VERIFICATION_NUDGE = "Three or more tasks just went to completed without a verification step among them. Run /verify to check the work before you write the final summary. Caveats listed in your summary are not a verdict — verdicts come from the verifier alone."

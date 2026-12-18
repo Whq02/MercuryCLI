@@ -1,3 +1,48 @@
+failure TaskStoreFault { message: string }
+
+const TASK_STATUSES = ["pending", "in_progress", "completed"]
+const LOCK_RETRIES = 30
+const LOCK_MIN_TIMEOUT_MS = 5
+const LOCK_MAX_TIMEOUT_MS = 100
+
+type TaskStatus = "pending" | "in_progress" | "completed"
+
+type Task = {
+  id: string,
+  subject: string,
+  description: string,
+  activeForm?: string,
+  owner?: string,
+  status: TaskStatus,
+  blocks: string[],
+  blockedBy: string[],
+  metadata?: Map<string, json.Value>,
+  epoch?: int,
+}
+
+let tasksRevision = 0
+
+function isTaskToolsEnabled(): bool uses shell {
+  return envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_TASKS")) || !processState.getIsNonInteractiveSession()
+}
+
+function getTaskListId(): string uses shell, random {
+  const named = flagRegistry.flagEnv("MERCURY_TASK_LIST_ID") ?? ""
+  return named != "" ? named : processState.getSessionId()
+}
+
+function listSessionMission(): Task[] uses files, shell, random, clock fails TaskStoreFault {
+  let seen: string[] = []
+  let unique: Task[] = []
+  for (const task of listTasks(getTaskListId())) {
+    if (!seen.includes(task.id)) {
+      seen.push(task.id)
+      unique.push(task)
+    }
+  }
+  return unique
+}
+
 function sanitizePathComponent(input: string): string {
   let out: string[] = []
   for (let i = 0; i < input.length; i += 1) {
@@ -6,4 +51,440 @@ function sanitizePathComponent(input: string): string {
     out.push(kept ? input.slice(i, i + 1) : "-")
   }
   return out.join("")
+}
+
+function getTasksDir(taskListId: string): string uses files, shell {
+  return paths.join(gitRoot.style(), paths.join(gitRoot.style(), settings.home() ?? ".", "tasks"), sanitizePathComponent(taskListId))
+}
+
+function getTaskPath(taskListId: string, taskId: string): string uses files, shell {
+  return paths.join(gitRoot.style(), getTasksDir(taskListId), `${sanitizePathComponent(taskId)}.json`)
+}
+
+function ensureTasksDir(taskListId: string) uses files, shell fails TaskStoreFault {
+  const dir = getTasksDir(taskListId)
+  const tasksRoot = paths.dirname(gitRoot.style(), dir)
+  for (const folder of [paths.dirname(gitRoot.style(), tasksRoot), tasksRoot, dir]) {
+    try {
+      files.mkdir(folder)
+    } catch (e: NotFound | Denied) {
+      if (!isFolder(folder)) {
+        fail TaskStoreFault { message: `ENOENT: no such file or directory, mkdir '${e.path}'` }
+      }
+    }
+  }
+}
+
+function isFolder(path: string): bool uses files {
+  const stat = files.stat(path) catch {
+    return false
+  }
+  return stat.kind == "folder"
+}
+
+function highWatermarkPath(taskListId: string): string uses files, shell {
+  return paths.join(gitRoot.style(), getTasksDir(taskListId), ".highwatermark")
+}
+
+function epochPath(taskListId: string): string uses files, shell {
+  return paths.join(gitRoot.style(), getTasksDir(taskListId), ".epoch")
+}
+
+function listLockPath(taskListId: string): string uses files, shell {
+  return paths.join(gitRoot.style(), getTasksDir(taskListId), ".lock")
+}
+
+function taskLockPath(taskListId: string, taskId: string): string uses files, shell {
+  return `${getTaskPath(taskListId, taskId)}.pidlock`
+}
+
+door function notifyTasksUpdated() {
+  tasksRevision += 1
+}
+
+door function tasksUpdatedRevision(): int {
+  return tasksRevision
+}
+
+function acquireLock(lockPath: string): int uses files, clock fails TaskStoreFault {
+  let wait = LOCK_MIN_TIMEOUT_MS
+  for (let attempt = 0; attempt <= LOCK_RETRIES; attempt += 1) {
+    try {
+      return files.lock(lockPath)
+    } catch (e: files.Locked) {
+      clock.sleep(wait)
+      wait = min(LOCK_MAX_TIMEOUT_MS, wait * 2)
+    } catch (e: NotFound | Denied) {
+      fail TaskStoreFault { message: `could not take the lock ${e.path}` }
+    }
+  }
+  fail TaskStoreFault { message: `the lock ${lockPath} is held by another process` }
+}
+
+function readTaskEpoch(taskListId: string): int uses files, shell fails TaskStoreFault {
+  const raw = files.read(epochPath(taskListId)) catch {
+    return 0
+  }
+  const parsed = json.parse(raw) catch {
+    fail TaskStoreFault { message: `invalid task epoch in ${epochPath(taskListId)}` }
+  }
+  const epoch = parsed != null && parsed.kind == "map" ? parsed.map.get("epoch") : null
+  if (epoch != null && epoch.kind == "int") {
+    return epoch.int
+  }
+  fail TaskStoreFault { message: `invalid task epoch in ${epochPath(taskListId)}` }
+}
+
+function isTaskBodyName(name: string): bool {
+  return name.endsWith(".json") && !name.startsWith(".")
+}
+
+function listTaskIdsOnDisk(taskListId: string): string[] uses files, shell {
+  const entries = files.list(getTasksDir(taskListId)) catch {
+    return []
+  }
+  let ids: string[] = []
+  for (const entry of entries) {
+    if (isTaskBodyName(entry.name)) {
+      ids.push(entry.name.slice(0, entry.name.length - 5))
+    }
+  }
+  return ids.sorted(byCreationOrder)
+}
+
+function numericId(id: string): int | null {
+  if (id == "") {
+    return null
+  }
+  let value = 0
+  for (let i = 0; i < id.length; i += 1) {
+    const c = id.charCodeAt(i)
+    if (c < 48 || c > 57) {
+      return null
+    }
+    value = value * 10 + (c - 48)
+  }
+  return value
+}
+
+function leadingNumber(id: string): int | null {
+  let end = 0
+  while (end < id.length && id.charCodeAt(end) >= 48 && id.charCodeAt(end) <= 57) {
+    end += 1
+  }
+  return end == 0 ? null : numericId(id.slice(0, end))
+}
+
+function byCreationOrder(a: string, b: string): int {
+  const na = numericId(a)
+  const nb = numericId(b)
+  if (na != null && nb != null && na != nb) {
+    return na - nb
+  }
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function highestNumericIdOnDisk(taskListId: string): int uses files, shell {
+  let highest = 0
+  for (const id of listTaskIdsOnDisk(taskListId)) {
+    const numeric = leadingNumber(id)
+    if (numeric != null && numeric > highest) {
+      highest = numeric
+    }
+  }
+  return highest
+}
+
+function readHighWatermark(taskListId: string): int uses files, shell fails TaskStoreFault {
+  const raw = files.read(highWatermarkPath(taskListId)) catch {
+    return 0
+  }
+  const parsed = json.parse(raw) catch {
+    fail TaskStoreFault { message: `invalid highwatermark in ${highWatermarkPath(taskListId)}` }
+  }
+  if (parsed != null && parsed.kind == "int") {
+    return parsed.int
+  }
+  fail TaskStoreFault { message: `invalid highwatermark in ${highWatermarkPath(taskListId)}` }
+}
+
+function sweepDeadEpochTasks(taskListId: string): int uses files, shell fails TaskStoreFault {
+  const epoch = readTaskEpoch(taskListId)
+  if (epoch == 0) {
+    return 0
+  }
+  const entries = files.list(getTasksDir(taskListId)) catch {
+    return 0
+  }
+  let removed = 0
+  for (const entry of entries) {
+    if (!isTaskBodyName(entry.name)) {
+      continue
+    }
+    const path = paths.join(gitRoot.style(), getTasksDir(taskListId), entry.name)
+    const raw = files.read(path) catch {
+      continue
+    }
+    const parsed = json.parse(raw) catch {
+      continue
+    }
+    const task = taskOf(parsed)
+    if (task != null && (task.epoch ?? 0) < epoch) {
+      try {
+        files.remove(path)
+        removed += 1
+      } catch (e: NotFound | Denied) {
+      }
+    }
+  }
+  if (removed > 0) {
+    notifyTasksUpdated()
+  }
+  return removed
+}
+
+function words(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function wordList(values: string[]): json.Value {
+  return { kind: "list", list: values.map(words) }
+}
+
+function stringsOf(value: json.Value | null): string[] | null {
+  if (value == null || value.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const item of value.list) {
+    if (item == null || item.kind != "string") {
+      return null
+    }
+    out.push(item.string)
+  }
+  return out
+}
+
+function optionalWords(fields: Map<string, json.Value>, key: string): string | null {
+  const value = fields.get(key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function taskOf(parsed: json.Value): Task | null {
+  if (parsed == null || parsed.kind != "map") {
+    return null
+  }
+  const fields = parsed.map
+  const id = fields.get("id")
+  const subject = fields.get("subject")
+  const description = fields.get("description")
+  const status = fields.get("status")
+  const blocks = stringsOf(fields.get("blocks"))
+  const blockedBy = stringsOf(fields.get("blockedBy"))
+  if (id == null || id.kind != "string" || subject == null || subject.kind != "string" || description == null || description.kind != "string" || blocks == null || blockedBy == null) {
+    return null
+  }
+  if (status == null || status.kind != "string" || !TASK_STATUSES.includes(status.string)) {
+    return null
+  }
+  for (const key of ["activeForm", "owner"]) {
+    const value = fields.get(key)
+    if (fields.has(key) && (value == null || value.kind != "string")) {
+      return null
+    }
+  }
+  const metadata = fields.get("metadata")
+  if (fields.has("metadata") && (metadata == null || metadata.kind != "map")) {
+    return null
+  }
+  const epoch = fields.get("epoch")
+  if (fields.has("epoch") && (epoch == null || epoch.kind != "int")) {
+    return null
+  }
+  let task: Task = { id: id.string, subject: subject.string, description: description.string, status: status.string == "in_progress" ? "in_progress" : status.string == "completed" ? "completed" : "pending", blocks, blockedBy }
+  const activeForm = optionalWords(fields, "activeForm")
+  if (activeForm != null) {
+    task.activeForm = activeForm
+  }
+  const owner = optionalWords(fields, "owner")
+  if (owner != null) {
+    task.owner = owner
+  }
+  if (metadata != null && metadata.kind == "map") {
+    task.metadata = metadata.map
+  }
+  if (epoch != null && epoch.kind == "int") {
+    task.epoch = epoch.int
+  }
+  return task
+}
+
+function storedFields(task: Task): Map<string, json.Value> {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("id", words(task.id))
+  fields.set("subject", words(task.subject))
+  fields.set("description", words(task.description))
+  const activeForm = task.activeForm
+  if (activeForm != null) {
+    fields.set("activeForm", words(activeForm))
+  }
+  const owner = task.owner
+  if (owner != null) {
+    fields.set("owner", words(owner))
+  }
+  fields.set("status", words(task.status))
+  fields.set("blocks", wordList(task.blocks))
+  fields.set("blockedBy", wordList(task.blockedBy))
+  const metadata = task.metadata
+  if (metadata != null) {
+    fields.set("metadata", { kind: "map", map: metadata })
+  }
+  const epoch = task.epoch
+  if (epoch != null) {
+    fields.set("epoch", { kind: "int", int: epoch })
+  }
+  return fields
+}
+
+function bodyText(fields: Map<string, json.Value>): string {
+  return exportCommand.indented(json.stringify({ kind: "map", map: fields }))
+}
+
+function createTask(taskListId: string, taskData: Map<string, json.Value>): string uses files, shell, clock fails TaskStoreFault {
+  ensureTasksDir(taskListId)
+  const lock = acquireLock(listLockPath(taskListId))
+  try {
+    const nextId = max(highestNumericIdOnDisk(taskListId), readHighWatermark(taskListId)) + 1
+    const epoch = readTaskEpoch(taskListId)
+    const id = `${nextId}`
+    let body: Map<string, json.Value> = new Map()
+    for (const [key, value] of taskData) {
+      body.set(key, value)
+    }
+    body.set("id", words(id))
+    if (epoch > 0) {
+      body.set("epoch", { kind: "int", int: epoch })
+    }
+    files.write(getTaskPath(taskListId, id), bodyText(body)) catch (e: NotFound | Denied) {
+      fail TaskStoreFault { message: `could not write ${e.path}` }
+    }
+    files.unlock(lock)
+    notifyTasksUpdated()
+    return id
+  } catch (e: TaskStoreFault) {
+    files.unlock(lock)
+    fail e
+  }
+}
+
+function getTask(taskListId: string, taskId: string, preloadedEpoch: int | null): Task | null uses files, shell fails TaskStoreFault {
+  const raw = files.read(getTaskPath(taskListId, taskId)) catch {
+    return null
+  }
+  const parsed = json.parse(raw) catch {
+    return null
+  }
+  const task = taskOf(parsed)
+  if (task == null) {
+    return null
+  }
+  const epoch = preloadedEpoch ?? readTaskEpoch(taskListId)
+  if ((task.epoch ?? 0) < epoch) {
+    return null
+  }
+  return task
+}
+
+function listTasks(taskListId: string): Task[] uses files, shell fails TaskStoreFault {
+  const ids = listTaskIdsOnDisk(taskListId)
+  if (ids.length == 0) {
+    return []
+  }
+  const epoch = readTaskEpoch(taskListId)
+  let tasks: Task[] = []
+  for (const id of ids) {
+    const task = getTask(taskListId, id, epoch)
+    if (task != null) {
+      tasks.push(task)
+    }
+  }
+  return tasks
+}
+
+function updateTaskUnlocked(taskListId: string, taskId: string, updates: Map<string, json.Value>): Task | null uses files, shell fails TaskStoreFault {
+  const existing = getTask(taskListId, taskId, null)
+  if (existing == null) {
+    return null
+  }
+  let fields = storedFields(existing)
+  for (const [key, value] of updates) {
+    fields.set(key, value)
+  }
+  fields.set("id", words(existing.id))
+  files.write(getTaskPath(taskListId, taskId), bodyText(fields)) catch (e: NotFound | Denied) {
+    fail TaskStoreFault { message: `could not write ${e.path}` }
+  }
+  notifyTasksUpdated()
+  return taskOf({ kind: "map", map: fields })
+}
+
+function updateTask(taskListId: string, taskId: string, updates: Map<string, json.Value>): Task | null uses files, shell, clock fails TaskStoreFault {
+  if (getTask(taskListId, taskId, null) == null) {
+    return null
+  }
+  const lock = acquireLock(taskLockPath(taskListId, taskId))
+  const updated = updateTaskUnlocked(taskListId, taskId, updates) catch (e: TaskStoreFault) {
+    files.unlock(lock)
+    fail e
+  }
+  files.unlock(lock)
+  return updated
+}
+
+function deleteTask(taskListId: string, taskId: string): bool uses files, shell, clock fails TaskStoreFault {
+  const numeric = leadingNumber(taskId)
+  if (numeric != null && numeric > readHighWatermark(taskListId)) {
+    files.write(highWatermarkPath(taskListId), `${numeric}`) catch (e: NotFound | Denied) {
+      fail TaskStoreFault { message: `could not write ${e.path}` }
+    }
+  }
+  try {
+    files.remove(getTaskPath(taskListId, taskId))
+  } catch (e: NotFound) {
+    return false
+  } catch (e: Denied) {
+    fail TaskStoreFault { message: `could not remove ${e.path}` }
+  }
+  for (const task of listTasks(taskListId)) {
+    const blocks = task.blocks.filter(id => id != taskId)
+    const blockedBy = task.blockedBy.filter(id => id != taskId)
+    if (blocks.length == task.blocks.length && blockedBy.length == task.blockedBy.length) {
+      continue
+    }
+    let updates: Map<string, json.Value> = new Map()
+    updates.set("blocks", wordList(blocks))
+    updates.set("blockedBy", wordList(blockedBy))
+    updateTask(taskListId, task.id, updates)
+  }
+  notifyTasksUpdated()
+  return true
+}
+
+function blockTask(taskListId: string, fromTaskId: string, toTaskId: string): bool uses files, shell, clock fails TaskStoreFault {
+  const fromTask = getTask(taskListId, fromTaskId, null)
+  const toTask = getTask(taskListId, toTaskId, null)
+  if (fromTask == null || toTask == null) {
+    return false
+  }
+  if (!fromTask.blocks.includes(toTaskId)) {
+    let updates: Map<string, json.Value> = new Map()
+    updates.set("blocks", wordList([...fromTask.blocks, toTaskId]))
+    updateTask(taskListId, fromTaskId, updates)
+  }
+  if (!toTask.blockedBy.includes(fromTaskId)) {
+    let updates: Map<string, json.Value> = new Map()
+    updates.set("blockedBy", wordList([...toTask.blockedBy, fromTaskId]))
+    updateTask(taskListId, toTaskId, updates)
+  }
+  return true
 }

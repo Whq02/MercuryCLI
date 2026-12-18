@@ -1,0 +1,150 @@
+type Outcome = { success: bool, taskId: string, updatedFields: string[], error: string, from: string, to: string, verificationNudgeNeeded: bool }
+
+function failure(taskId: string, error: string, updatedFields: string[]): Outcome {
+  return { success: false, taskId, updatedFields, error, from: "", to: "", verificationNudgeNeeded: false }
+}
+
+function needsVerificationNudge(all: tasks.Task[]): bool {
+  if (all.length < 3) {
+    return false
+  }
+  if (all.some(task => task.status != "completed")) {
+    return false
+  }
+  return !all.some(task => task.subject.toLowerCase().includes("verif"))
+}
+
+function optional(args: Map<string, json.Value>, key: string): string | null {
+  const value = args.get(key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function idList(args: Map<string, json.Value>, key: string): string[] {
+  return tasks.stringsOf(args.get(key)) ?? []
+}
+
+function update(args: Map<string, json.Value>, seat: string): Outcome uses files, shell, clock, random fails tools.Refused, tasks.TaskStoreFault {
+  const taskListId = tasks.getTaskListId()
+  const taskId = tools.field(args, "taskId")
+  const existing = tasks.getTask(taskListId, taskId, null)
+  if (existing == null) {
+    return failure(taskId, prompts.taskNotFound(taskId), [])
+  }
+  const status = optional(args, "status")
+  if (status == "deleted") {
+    if (!tasks.deleteTask(taskListId, taskId)) {
+      return failure(taskId, prompts.taskDeleteFailed(taskId), [])
+    }
+    return { success: true, taskId, updatedFields: ["deleted"], error: "", from: existing.status, to: "deleted", verificationNudgeNeeded: false }
+  }
+  let updates: Map<string, json.Value> = new Map()
+  let updatedFields: string[] = []
+  const subject = optional(args, "subject")
+  if (subject != null && subject != existing.subject) {
+    updates.set("subject", tasks.words(subject))
+    updatedFields.push("subject")
+  }
+  const description = optional(args, "description")
+  if (description != null && description != existing.description) {
+    updates.set("description", tasks.words(description))
+    updatedFields.push("description")
+  }
+  const activeForm = optional(args, "activeForm")
+  if (activeForm != null && activeForm != (existing.activeForm ?? null)) {
+    updates.set("activeForm", tasks.words(activeForm))
+    updatedFields.push("activeForm")
+  }
+  const owner = optional(args, "owner")
+  if (owner != null && owner != (existing.owner ?? null)) {
+    updates.set("owner", tasks.words(owner))
+    updatedFields.push("owner")
+  }
+  const metadata = args.get("metadata")
+  if (metadata != null && metadata.kind == "map") {
+    let merged: Map<string, json.Value> = new Map()
+    for (const [key, value] of existing.metadata ?? new Map()) {
+      merged.set(key, value)
+    }
+    for (const [key, value] of metadata.map) {
+      if (value == null) {
+        merged.delete(key)
+      } else {
+        merged.set(key, value)
+      }
+    }
+    updates.set("metadata", { kind: "map", map: merged })
+    updatedFields.push("metadata")
+  }
+  let from = ""
+  let to = ""
+  if (status != null && status != existing.status) {
+    updates.set("status", tasks.words(status))
+    updatedFields.push("status")
+    from = existing.status
+    to = status
+  }
+  if (updatedFields.length > 0 && tasks.updateTask(taskListId, taskId, updates) == null) {
+    return failure(taskId, prompts.taskVanished(taskId), [])
+  }
+  let failedEdges: string[] = []
+  let addedBlocks = false
+  for (const targetId of idList(args, "addBlocks")) {
+    if (existing.blocks.includes(targetId)) {
+      continue
+    }
+    if (tasks.blockTask(taskListId, taskId, targetId)) {
+      addedBlocks = true
+    } else {
+      failedEdges.push(`${targetId} (blocks)`)
+    }
+  }
+  if (addedBlocks) {
+    updatedFields.push("blocks")
+  }
+  let addedBlockedBy = false
+  for (const blockerId of idList(args, "addBlockedBy")) {
+    if (existing.blockedBy.includes(blockerId)) {
+      continue
+    }
+    if (tasks.blockTask(taskListId, blockerId, taskId)) {
+      addedBlockedBy = true
+    } else {
+      failedEdges.push(`${blockerId} (blockedBy)`)
+    }
+  }
+  if (addedBlockedBy) {
+    updatedFields.push("blockedBy")
+  }
+  if (failedEdges.length > 0) {
+    const landed = updatedFields.length > 0 ? prompts.taskFieldsLanded(updatedFields.join(", ")) : prompts.TASK_NO_FIELDS_LANDED
+    return failure(taskId, prompts.taskEdgesMissing(failedEdges.join(", "), landed), updatedFields)
+  }
+  const nudge = seat == "" && to == "completed" && needsVerificationNudge(tasks.listTasks(taskListId))
+  return { success: true, taskId, updatedFields, error: "", from, to, verificationNudgeNeeded: nudge }
+}
+
+function taskUpdateCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const outcome = update(given.map, use.seat) catch (e: tasks.TaskStoreFault) {
+    fail tools.Refused { why: e.message }
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("success", { kind: "bool", bool: outcome.success })
+  out.set("taskId", tasks.words(outcome.taskId))
+  out.set("updatedFields", tasks.wordList(outcome.updatedFields))
+  if (!outcome.success) {
+    out.set("error", tasks.words(outcome.error))
+    return { kind: "result", id: use.id, text: outcome.error, failed: false, toolUseResult: { kind: "map", map: out } }
+  }
+  if (outcome.to != "") {
+    let change: Map<string, json.Value> = new Map()
+    change.set("from", tasks.words(outcome.from))
+    change.set("to", tasks.words(outcome.to))
+    out.set("statusChange", { kind: "map", map: change })
+  }
+  out.set("verificationNudgeNeeded", { kind: "bool", bool: outcome.verificationNudgeNeeded })
+  const text = prompts.taskUpdated(outcome.taskId, outcome.updatedFields.join(", "))
+  return { kind: "result", id: use.id, text: outcome.verificationNudgeNeeded ? `${text}\n${prompts.TASK_VERIFICATION_NUDGE}` : text, failed: false, toolUseResult: { kind: "map", map: out } }
+}

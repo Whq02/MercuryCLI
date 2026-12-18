@@ -1,0 +1,1 @@
+const TOOL: tool.Tool = { name: namesTaskCreate.TASK_CREATE_TOOL_NAME, description: prompts.TASK_CREATE_DESCRIPTION, schema: prompts.TASK_CREATE_SCHEMA, enabled: tasks.isTaskToolsEnabled, deferred: true, searchHint: prompts.TASK_CREATE_SEARCH_HINT, call: (given, use) => taskCreateCall.taskCreateCall(given, use) }

@@ -1,0 +1,33 @@
+function pendingTask(args: Map<string, json.Value>): Map<string, json.Value> {
+  let task: Map<string, json.Value> = new Map()
+  for (const key of ["subject", "description", "activeForm"]) {
+    const value = args.get(key)
+    if (value != null) {
+      task.set(key, value)
+    }
+  }
+  task.set("status", { kind: "string", string: "pending" })
+  task.set("blocks", { kind: "list", list: [] })
+  task.set("blockedBy", { kind: "list", list: [] })
+  const metadata = args.get("metadata")
+  if (metadata != null) {
+    task.set("metadata", metadata)
+  }
+  return task
+}
+
+function taskCreateCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const subject = tools.field(given.map, "subject")
+  const id = tasks.createTask(tasks.getTaskListId(), pendingTask(given.map)) catch (e: tasks.TaskStoreFault) {
+    fail tools.Refused { why: e.message }
+  }
+  let task: Map<string, json.Value> = new Map()
+  task.set("id", { kind: "string", string: id })
+  task.set("subject", { kind: "string", string: subject })
+  let out: Map<string, json.Value> = new Map()
+  out.set("task", { kind: "map", map: task })
+  return { kind: "result", id: use.id, text: prompts.taskCreated(id, subject), failed: false, toolUseResult: { kind: "map", map: out } }
+}

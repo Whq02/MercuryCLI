@@ -1,0 +1,40 @@
+function hashed(ids: string[]): string {
+  return ids.map(id => `#${id}`).join(", ")
+}
+
+function taskText(task: tasks.Task | null): string {
+  if (task == null) {
+    return prompts.TASK_GET_NOT_FOUND
+  }
+  let lines = [prompts.taskGetHead(task.id, task.subject), prompts.taskGetStatus(task.status), prompts.taskGetDescription(task.description)]
+  if (task.blockedBy.length > 0) {
+    lines.push(prompts.taskGetDependsOn(hashed(task.blockedBy)))
+  }
+  if (task.blocks.length > 0) {
+    lines.push(prompts.taskGetBlocks(hashed(task.blocks)))
+  }
+  return lines.join("\n")
+}
+
+function taskGetCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, random fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const found = tasks.getTask(tasks.getTaskListId(), tools.field(given.map, "taskId"), null) catch (e: tasks.TaskStoreFault) {
+    fail tools.Refused { why: e.message }
+  }
+  let out: Map<string, json.Value> = new Map()
+  if (found == null) {
+    out.set("task", null)
+  } else {
+    let task: Map<string, json.Value> = new Map()
+    task.set("id", tasks.words(found.id))
+    task.set("subject", tasks.words(found.subject))
+    task.set("description", tasks.words(found.description))
+    task.set("status", tasks.words(found.status))
+    task.set("blocks", tasks.wordList(found.blocks))
+    task.set("blockedBy", tasks.wordList(found.blockedBy))
+    out.set("task", { kind: "map", map: task })
+  }
+  return { kind: "result", id: use.id, text: taskText(found), failed: false, toolUseResult: { kind: "map", map: out } }
+}

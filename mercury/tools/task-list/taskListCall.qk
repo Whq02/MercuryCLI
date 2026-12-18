@@ -1,0 +1,55 @@
+type Row = { id: string, subject: string, status: string, owner: string | null, blockedBy: string[] }
+
+function visible(task: tasks.Task): bool {
+  const metadata = task.metadata
+  if (metadata == null) {
+    return true
+  }
+  const internal = metadata.get("_internal")
+  return internal == null || (internal.kind == "bool" && !internal.bool) || (internal.kind == "string" && internal.string == "") || (internal.kind == "int" && internal.int == 0)
+}
+
+function lineOf(row: Row): string {
+  let line = prompts.taskListLine(row.id, row.status, row.subject)
+  const owner = row.owner
+  if (owner != null && owner != "") {
+    line += prompts.taskListOwner(owner)
+  }
+  if (row.blockedBy.length > 0) {
+    line += prompts.taskListBlockedBy(taskGetCall.hashed(row.blockedBy))
+  }
+  return line
+}
+
+function taskListCall(use: tool.Use): dialog.Part uses files, shell, random fails tools.Refused {
+  const listed = tasks.listTasks(tasks.getTaskListId()) catch (e: tasks.TaskStoreFault) {
+    fail tools.Refused { why: e.message }
+  }
+  const shown = listed.filter(visible)
+  let completed: string[] = []
+  for (const task of shown) {
+    if (task.status == "completed") {
+      completed.push(task.id)
+    }
+  }
+  let rows: Row[] = []
+  let values: json.Value[] = []
+  for (const task of shown) {
+    const row: Row = { id: task.id, subject: task.subject, status: task.status, owner: task.owner ?? null, blockedBy: task.blockedBy.filter(id => !completed.includes(id)) }
+    rows.push(row)
+    let value: Map<string, json.Value> = new Map()
+    value.set("id", tasks.words(row.id))
+    value.set("subject", tasks.words(row.subject))
+    value.set("status", tasks.words(row.status))
+    const owner = row.owner
+    if (owner != null) {
+      value.set("owner", tasks.words(owner))
+    }
+    value.set("blockedBy", tasks.wordList(row.blockedBy))
+    values.push({ kind: "map", map: value })
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("tasks", { kind: "list", list: values })
+  const text = rows.length == 0 ? prompts.TASK_LIST_EMPTY : rows.map(lineOf).join("\n")
+  return { kind: "result", id: use.id, text, failed: false, toolUseResult: { kind: "map", map: out } }
+}

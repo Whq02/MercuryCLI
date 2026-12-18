@@ -228,3 +228,19 @@ src/tools/crewmate/scoutPolicy.ts -> mercury/tools/crewmate/scoutPolicy.qk (NotY
 src/tools/crewmate/builtInAgents.ts -> mercury/tools/crewmate/builtInAgents.qk
 src/tools/crewmate/built-in/mercuryScoutAgent.ts -> mercury/tools/crewmate/builtInAgents.qk (folded)
 src/tools/kit/names/lsp.ts -> mercury/tools/kit/names/lsp.qk (LSP_TOOL_NAMES; the search hints and descriptions come with the Lsp tools)
+src/tools/task-create/TaskCreateTool.ts -> mercury/tools/task-create/TaskCreateTool.qk
+src/tools/task-create/call.ts -> mercury/tools/task-create/taskCreateCall.qk
+src/tools/task-create/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/task-get/TaskGetTool.ts -> mercury/tools/task-get/TaskGetTool.qk
+src/tools/task-get/call.ts -> mercury/tools/task-get/taskGetCall.qk
+src/tools/task-get/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/task-list/TaskListTool.ts -> mercury/tools/task-list/TaskListTool.qk
+src/tools/task-list/call.ts -> mercury/tools/task-list/taskListCall.qk
+src/tools/task-list/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/task-update/TaskUpdateTool.ts -> mercury/tools/task-update/TaskUpdateTool.qk
+src/tools/task-update/call.ts -> mercury/tools/task-update/taskUpdateCall.qk
+src/tools/task-update/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/kit/names/taskCreate.ts -> mercury/tools/kit/names/namesTaskCreate.qk
+src/tools/kit/names/taskGet.ts -> mercury/tools/kit/names/namesTaskGet.qk
+src/tools/kit/names/taskList.ts -> mercury/tools/kit/names/namesTaskList.qk
+src/tools/kit/names/taskUpdate.ts -> mercury/tools/kit/names/namesTaskUpdate.qk
