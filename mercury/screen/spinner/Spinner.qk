@@ -2,6 +2,8 @@ const WHIMSY_ROTATE_MS = 15000
 const LONG_TURN_TIP_MS = 1800000
 const LONG_TURN_TIP = "This turn has been running a while \u{2014} esc interrupts it, not its crewmates."
 const WORK_TICK_MS = 160
+const SLOW_TICK_MS = 320
+const PI = 3.141592653589793
 const SHIMMER_FRAME_MS = 48
 const SHIMMER_ROLL_DURATION_MS = 1920
 const SHIMMER_ROLL_INTERVAL_MS = 19200
@@ -112,6 +114,18 @@ function attentionIntensity(l: streamToScreen.Live, now: int, reduced: bool): in
   return STILL_WAITING_MAX_INTENSITY * (10000 - left) / 10000
 }
 
+type Stacking = { epoch: int, stacked: bool }
+
+let stacking: Stacking = { epoch: 0, stacked: false }
+
+door function wasStacked(epoch: int): bool {
+  return stacking.epoch == epoch && stacking.stacked
+}
+
+door function noteStacked(epoch: int, stacked: bool) {
+  stacking = { epoch, stacked }
+}
+
 function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: int, columns: int, inWorkCapsule: bool, reduced: bool): string[] {
   const elapsedMs = l.began == 0 ? 0 : max(0, now - l.began)
   const active = activeTool(l)
@@ -125,39 +139,28 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
   const messageColor = isWorkMode ? theme.brand : theme.info
   const shimmerColor = isWorkMode ? theme.brandShimmer : theme.infoShimmer
   const words = liveCounterWords.liveCounterWords(l, now)
-  let segments: string[] = []
-  if (elapsedMs >= 1000) {
-    segments.push(words.clock)
-  }
-  if (words.count != "" && elapsedMs > 0) {
-    segments.push(words.count)
-  }
-  const otps = !reduced && (l.mode == "responding" || l.mode == "tool-input") && l.rate >= 1 ? `~${l.rate} tok/s` : ""
-  const messageWidth = wrap.width(message) + 2
-  let space = columns - 2 - messageWidth - 5
-  let shownSegments: string[] = []
-  for (const segment of segments) {
-    const cost = wrap.width(segment) + 3
-    if (space - cost >= 0) {
-      space -= cost
-      shownSegments.push(segment)
-    }
-  }
-  const showOtps = otps != "" && space > wrap.width(otps) + 3
+  const otps = !reduced && (l.mode == "responding" || l.mode == "tool-input") ? l.rate : 0
+  const plan = spinnerHud.planSpinnerHud({ mode: l.mode, message, columns, verbose: false, still: false, suffixText: "", timerText: words.clock, tokensText: words.count, attentionText: "", effectiveElapsedMs: elapsedMs, otps, wasStacked: wasStacked(l.began) }, wanted => stripHeight.turnStripLines(l.began, wanted))
+  noteStacked(l.began, plan.stacked)
   const frame = now / WORK_TICK_MS
   const attention = attentionIntensity(l, now, reduced)
   const tinted = attention > 0 ? themeTheme.lerpHex(messageColor, theme.warning, attention) : messageColor
-  const glyph = color.paint(`${reduced ? "\u{25cf}" : glyphAt(frame, spinnerVerbs.isQuicksilverLine(rawMessage))} `, reduced ? messageColor : tinted)
+  const cadence = message.split(" \u{b7} ")[0].replace("\u{2026}", "").trim()
+  const glyph = color.paint(`${reduced ? "\u{25cf}" : glyphAt(frame, spinnerVerbs.isQuicksilverLine(cadence))} `, reduced ? messageColor : tinted)
   const painted = attention > 0 ? color.paint(message, tinted) : reduced ? color.paint(message, messageColor) : l.mode == "tool-use" ? color.paint(message, themeTheme.lerpHex(messageColor, shimmerColor, flash(now))) : shimmer(message, messageColor, shimmerColor, shimmerIndex(elapsedMs, wrap.width(message), l.mode == "requesting"))
-  let row = glyph + painted + " "
-  if (shownSegments.length > 0 || showOtps) {
-    let figures = `(${shownSegments.join(" \u{b7} ")}`
-    if (showOtps) {
-      figures += `${shownSegments.length > 0 ? " \u{b7} " : ""}${otps}`
-    }
-    row += ThemedText.dimColor(`${figures})`)
+  let figures = ""
+  if (plan.metaVisible) {
+    const shown = plan.ordered.map(segment => segment.text).join(" \u{b7} ")
+    const rate = plan.showOtps ? ThemedText.dimColor(plan.ordered.length > 0 ? " \u{b7} " : "") + color.paint(plan.otpsText, useMercuryTokens.tokens().textSecondary) : ""
+    figures = ThemedText.dimColor(`(${shown}`) + rate + ThemedText.dimColor(")")
   }
-  let rows = inWorkCapsule ? [wrap.clip(row, columns, "\u{2026}")] : ["", wrap.clip(row, columns, "\u{2026}")]
+  const head = glyph + painted + " "
+  let rows: string[] = inWorkCapsule ? [] : [""]
+  if (plan.secondRow) {
+    rows.push(wrap.clip(head, columns, "\u{2026}"), plan.segBVisible ? wrap.clip(figures, columns, "\u{2026}") : "")
+  } else {
+    rows.push(wrap.clip(head + (plan.segBVisible ? figures : ""), columns, "\u{2026}"))
+  }
   if (elapsedMs > LONG_TURN_TIP_MS) {
     for (const line of wrap.lines(ThemedText.dimColor(LONG_TURN_TIP), columns)) {
       rows.push(line)
@@ -167,15 +170,16 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
 }
 
 function flash(now: int): int {
-  const turn = now % 2000
-  return turn < 1000 ? turn / 10 : (2000 - turn) / 10
+  const slow = (now / SLOW_TICK_MS) * SLOW_TICK_MS
+  const turn: float = slow % 2000
+  return Math.round((1.0 + Math.sin(turn / 2000.0 * 2.0 * PI)) / 2.0 * 100.0)
 }
 
 function textActive(l: streamToScreen.Live): bool {
   return l.mode == "responding" && l.blocks.length > 0 && l.blocks[l.blocks.length - 1].kind == "text"
 }
 
-function StreamingHoldRow(l: streamToScreen.Live, now: int, columns: int): string {
+function StreamingHoldRow(l: streamToScreen.Live, now: int, columns: int): string[] {
   const tok = useMercuryTokens.tokens()
   const words = liveCounterWords.liveCounterWords(l, now)
   let row = color.paint(glyphs.WORKING[(now / (WORK_TICK_MS / 4)) % glyphs.WORKING.length], tok.textSecondary) + color.paint(` ${words.clock}`, tok.textMuted)
@@ -185,7 +189,11 @@ function StreamingHoldRow(l: streamToScreen.Live, now: int, columns: int): strin
   if (l.rate >= 1) {
     row += color.paint(` \u{b7} ~${l.rate} tok/s`, tok.textMuted)
   }
-  return wrap.clip(row, columns, "\u{2026}")
+  let rows = [wrap.clip(row, columns, "\u{2026}")]
+  for (let i = 1; i < stripHeight.turnStripLines(l.began, 1); i += 1) {
+    rows.push("")
+  }
+  return rows
 }
 
 const STAR_FRAMES = ["\u{2736}", "\u{2738}", "\u{2739}", "\u{273a}", "\u{2739}", "\u{2737}", "\u{2737}", "\u{2739}", "\u{273a}", "\u{2739}", "\u{2738}", "\u{2736}"]

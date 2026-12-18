@@ -734,3 +734,17 @@ src/screen/widgets/components.tsx -> mercury/screen/widgets/widgetsComponents.qk
 src/screen/cockpit/freshness.ts -> mercury/screen/cockpit/freshness.qk
 src/screen/composer/tokenBudgetMentions.ts -> mercury/screen/composer/tokenBudgetMentions.qk
 src/screen/spinner/seatClock.ts -> mercury/chat.qk (folded: a turn woken from waiting on crewmates keeps its start and its counts; the time paused on a permission card is not taken off yet)
+src/screen/spinner/ShimmerChar.tsx -> mercury/screen/spinner/Spinner.qk (folded: shimmer)
+src/screen/spinner/ShimmerMessage.tsx -> mercury/screen/spinner/Spinner.qk (folded: shimmer, the tool-use flash)
+src/screen/spinner/SpinnerAnimationRow.tsx -> mercury/screen/spinner/Spinner.qk (folded: SpinnerWithVerb; a hook's waiting suffix and the turn's promise words wait for the live turn facts that carry them)
+src/screen/spinner/SpinnerGlyph.tsx -> mercury/screen/spinner/Spinner.qk (folded: glyphAt and the attention tint)
+src/screen/spinner/StreamingHoldRow.tsx -> mercury/screen/spinner/Spinner.qk (folded)
+src/screen/spinner/glyphsAndColors.ts -> mercury/screen/spinner/Spinner.qk (folded: STAR_FRAMES; colours mix through themeTheme.lerpHex)
+src/screen/spinner/spinnerHud.ts -> mercury/screen/spinner/spinnerHud.qk
+src/screen/spinner/spinnerMode.ts -> mercury/screen/messages-list/streamToScreen.qk (folded: SpinnerMode)
+src/screen/spinner/stripHeight.ts -> mercury/screen/spinner/stripHeight.qk
+src/screen/spinner/turnCompletionVerbs.ts -> mercury/screen/spinner/turnCompletionVerbs.qk
+src/screen/spinner/useOutputRate.ts -> mercury/screen/messages-list/streamToScreen.qk (folded: the smoothed tok/s)
+src/screen/spinner/useShimmerAnimation.ts -> mercury/screen/spinner/Spinner.qk (folded: shimmerIndex)
+src/screen/spinner/useStalledAnimation.ts -> mercury/screen/spinner/Spinner.qk (folded: attentionIntensity)
+src/screen/spinner/workingWords.ts -> mercury/chat.qk (folded: chat.working puts the words in the spinner)
