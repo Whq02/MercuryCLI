@@ -254,6 +254,16 @@ function said(mut chain: Chain, at: int | null, blocks: json.Value[], mut out: M
   out.push(entry)
 }
 
+function sentAtOf(fields: json.Value): int | null {
+  const sentAt = wirecore.text(fields, "sentAt")
+  if (sentAt == "") {
+    return null
+  }
+  return dates.parse(sentAt) catch {
+    return null
+  }
+}
+
 function attachmentEntry(mut chain: Chain, at: int | null, kind: string, text: string, fields: json.Value, row: string | null): Map<string, json.Value> uses random {
   let own: Map<string, json.Value> = new Map()
   own.set("text", text)
@@ -269,7 +279,7 @@ function attachmentEntry(mut chain: Chain, at: int | null, kind: string, text: s
       }
     }
   }
-  let entry = annotated(chain, at, row ?? mint(), new Map())
+  let entry = annotated(chain, kind == "queued_command" ? sentAtOf(fields) ?? at : at, row ?? mint(), new Map())
   entry.set("type", "attachment")
   entry.set("attachment", value(attachment))
   entry.set("quicksilver", value(own))

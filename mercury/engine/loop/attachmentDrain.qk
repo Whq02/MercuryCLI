@@ -11,18 +11,47 @@ function selectDrainableCommands(commands: commandQueue.QueuedCommand[], seat: s
   return selected
 }
 
-function queuedParts(cmd: commandQueue.QueuedCommand): dialog.Part[] {
+function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
   const origin = cmd.origin ?? (cmd.mode == "task-notification" ? "task-notification" : "")
-  let parts: dialog.Part[] = [dialog.text(text.wrapInSystemReminder(text.wrapCommandText(cmd.value, origin)))]
   const pastes = cmd.pastedContents
+  let ids: int[] = []
   if (pastes != null) {
-    let ids: int[] = []
     for (const [id, paste] of pastes) {
       if (paste.type == "image" && paste.content != "") {
         ids.push(id)
       }
     }
-    for (const id of ids.sort((a, b) => a - b)) {
+  }
+  ids = ids.sort((a, b) => a - b)
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", "queued_command")
+  fields.set("prompt", cmd.value)
+  const uuid = cmd.uuid
+  if (uuid != null) {
+    fields.set("source_uuid", uuid)
+  }
+  if (ids.length > 0) {
+    const listed: json.Value[] = ids.map(id => ({ kind: "int", int: id }))
+    fields.set("imagePasteIds", { kind: "list", list: listed })
+  }
+  fields.set("commandMode", cmd.mode)
+  const from = cmd.origin
+  if (from != null) {
+    let kind: Map<string, json.Value> = new Map()
+    kind.set("kind", from)
+    fields.set("origin", entryCodec.value(kind))
+  }
+  if (cmd.isMeta == true) {
+    fields.set("isMeta", true)
+  }
+  const sentAt = cmd.sentAt
+  if (sentAt != null) {
+    fields.set("sentAt", transcriptMessages.iso(sentAt))
+    fields.set("deliveredAt", transcriptMessages.iso(now))
+  }
+  let parts: dialog.Part[] = [{ kind: "text", id: "", text: text.wrapInSystemReminder(text.wrapCommandText(cmd.value, origin)), meta: true, attachment: "queued_command", fields: entryCodec.value(fields) }]
+  if (pastes != null) {
+    for (const id of ids) {
       const paste = pastes.get(id)
       if (paste != null) {
         parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: paste.content })
@@ -32,21 +61,22 @@ function queuedParts(cmd: commandQueue.QueuedCommand): dialog.Part[] {
   return parts
 }
 
-function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses clock {
-  const taken = commandQueue.takeDrainable(seat, sleepRan, clock.now())
+function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses clock, random {
+  const now = clock.now()
+  const taken = commandQueue.takeDrainable(seat, sleepRan, now)
   let parts: dialog.Part[] = []
-  let words: string[] = []
+  let words: chat.Drained[] = []
   for (const cmd of taken) {
-    parts = parts.concat(queuedParts(cmd))
+    parts = parts.concat(queuedParts(cmd.uuid == null && commandQueue.isOperatorLine(cmd) ? { ...cmd, uuid: transcriptMessages.mint() } : cmd, now))
     if (commandQueue.isOperatorLine(cmd)) {
-      words.push(cmd.value)
+      words.push({ text: cmd.value, at: cmd.sentAt ?? now })
     }
   }
   if (seat == "") {
     for (const note of crew.noted()) {
       parts.push(dialog.text(text.wrapInSystemReminder(text.wrapCommandText(note, "task-notification"))))
     }
-    chat.drained(words, queuedTexts(), clock.now())
+    chat.drained(words, queuedTexts())
   }
   return parts
 }
@@ -56,7 +86,7 @@ function modeNoticeParts(): dialog.Part[] {
   if (reminder == null) {
     return []
   }
-  return queuedParts({ value: text.wrapInSystemReminder(reminder), mode: "task-notification" })
+  return queuedParts({ value: text.wrapInSystemReminder(reminder), mode: "task-notification" }, 0)
 }
 
 function queuedTexts(): string[] {

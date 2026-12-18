@@ -135,7 +135,7 @@ function joined(content: dialog.Part[], row: Row): dialog.Part[] {
     return row.parts
   }
   const last = content[content.length - 1]
-  if (row.kind == "attachment" && last.kind == "result") {
+  if (row.kind == "attachment" && last.kind == "result" && !row.parts.some(part => part.kind == "text" && part.attachment == "queued_command")) {
     let texts: string[] = []
     for (const part of row.parts) {
       if (part.kind == "text") {

@@ -1104,11 +1104,13 @@ door function sovereign(): bool | null {
   return app.state.permissionMode == "sovereign"
 }
 
-door function drained(words: string[], queued: string[], at: int) {
+type Drained = { text: string, at: int }
+
+door function drained(words: Drained[], queued: string[]) {
   if (app != null) {
     let live = app.state.live
     for (const said of words) {
-      streamToScreen.drained(live, said, at)
+      streamToScreen.drained(live, said.text, said.at)
     }
     app.state.live = live
     app.state.queued = queued
