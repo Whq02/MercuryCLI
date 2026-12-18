@@ -8,7 +8,7 @@ type Raised = { top: int, rows: int }
 
 type View = { rows: string[], row: int, column: int, overlay: string[], raised: Raised | null }
 
-type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "stashed" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete"
+type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "stashed" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete" | "transcript"
 
 type Pressed = { composer: useComposerState.Composer, act: Act, text: string, pastedContents?: Map<int, configSchema.PastedContent> }
 
@@ -305,6 +305,9 @@ function searched(c: useComposerState.Composer, key: keys.Key, bound: string, fa
 function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts: useComposerState.Facts, columns: int, rows: int): Pressed {
   if (c.search.searching && !covered(c)) {
     return searched(c, key, bound, facts, columns, rows)
+  }
+  if (bound == "app:toggleTranscript" && !covered(c)) {
+    return { composer: c, act: "transcript", text: "" }
   }
   if (key.name == "text" && key.ctrl && key.text == "c") {
     return interrupt(c, facts)

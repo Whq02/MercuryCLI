@@ -22,7 +22,7 @@ function centre(a: Args, width: int, height: int): Centre {
 
 function fullscreenFrame(a: Args): Shown {
   const band = MercuryFrame.rows(a.state, a.columns, a.rows, a.isCompact)
-  const below = composer.view(a.state.composer, useComposerState.facts(a.state), a.columns, a.rows)
+  const below = a.state.messages.expanded && !composer.covered(a.state.composer) ? useChatSearch.view(a.state, a.columns) : composer.view(a.state.composer, useComposerState.facts(a.state), a.columns, a.rows)
   const foot = [...below.overlay, ...band, ...below.rows]
   const height = max(0, a.rows - foot.length)
   const lanesW = a.cockpit && a.plan.lanes ? a.plan.lanesW : 0

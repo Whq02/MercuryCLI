@@ -47,6 +47,7 @@ type AppState = {
   helm: helmFocus.Helm,
   vitals: HelmVitalsRail.State,
   chrome: useLayoutTier.Latch,
+  transcript: useChatSearch.Transcript,
   motion: motionGovernor.Motion,
 }
 
@@ -100,6 +101,7 @@ function getDefaultAppState(): AppState {
     helm: helmFocus.start(),
     vitals: HelmVitalsRail.start(),
     chrome: useLayoutTier.start(),
+    transcript: useChatSearch.start(),
     motion: { posture: "auto", glyphs: true, reducedMotion: false },
   }
 }
