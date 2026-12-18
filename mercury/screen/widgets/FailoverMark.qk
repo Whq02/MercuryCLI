@@ -1,0 +1,10 @@
+const FAILOVER_MARK = "failover"
+
+function failoverMarkFor(model: string): string | null {
+  return capFailover.capFailoverLaneOf(routeLaw.declaredRouteOf(model)) == null ? null : FAILOVER_MARK
+}
+
+function FailoverMark(model: string): string {
+  const mark = failoverMarkFor(model)
+  return mark == null ? "" : color.paint(` \u{b7} ${mark}`, mercuryPalette.AMBER)
+}

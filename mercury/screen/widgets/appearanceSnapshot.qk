@@ -1,0 +1,30 @@
+type TerminalColorMode = "truecolor" | "256" | "16" | "mono"
+
+type MercuryAppearanceSnapshot = { requestedTheme: string, concreteTheme: string, colorMode: TerminalColorMode, accent: string, motion: "full" | "reduced", changedAt: int }
+
+function colorModeFromDepth(depth: style.Depth): TerminalColorMode {
+  switch (depth) {
+    case "rgb":
+      return "truecolor"
+    case "palette":
+      return "256"
+    case "basic":
+      return "16"
+    default:
+      return "mono"
+  }
+}
+
+function getMercuryAppearanceSnapshot(changedAt: int = 0): MercuryAppearanceSnapshot uses files, shell {
+  const stored = globalConfig.getGlobalConfig().theme
+  const requestedTheme = stored == "" ? storedThemeSetting.DEFAULT_THEME_SETTING : stored
+  const reduced = wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "reducedMotion")
+  return {
+    requestedTheme,
+    concreteTheme: systemTheme.resolveThemeSetting(requestedTheme),
+    colorMode: colorModeFromDepth(compositor.depth()),
+    accent: oasisBg.hexSpec(sessionAccentState.getSessionAccent().accent),
+    motion: reduced != null && reduced.kind == "bool" && reduced.bool ? "reduced" : "full",
+    changedAt
+  }
+}
