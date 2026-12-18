@@ -183,3 +183,7 @@ src/platform/files/sqliteTargetPreview.ts -> mercury/platform/files/sqliteTarget
 src/platform/primitives/uuid.ts -> mercury/platform/primitives/uuid.qk
 src/platform/product/artifactIdentity.ts -> mercury/platform/product/artifactIdentity.qk
 src/platform/files/scratchpad.ts -> mercury/platform/files/scratchpad.qk (sweepScratchpadDir added)
+src/platform/settings/projectConsent.ts -> mercury/platform/settings/projectConsent.qk (a record a settings read seals or approves is written when the command ends or the next notice, approval or trust runs)
+src/platform/substrate/durablePublish.ts -> mercury/platform/substrate/durablePublish.qk (the fsync of the file and its folder waits for files.sync in the files door)
+src/platform/substrate/fileStore.ts -> mercury/platform/substrate/fileStore.qk (publishAtomic and publishAtomicSync; defineStore comes next)
+src/platform/processes/operatorCaller.ts -> mercury/platform/processes/operatorCaller.qk (NotYet inside)

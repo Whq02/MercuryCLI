@@ -124,7 +124,7 @@ function commanded(found: commandLine.Term, rest: string[], given: Map<string, s
   if (found.hidden != true && found.page == null && name != "acp" && name != "help" && commandLine.helpAsked(rest)) {
     return commandHelp.showCommandHelp([name])
   }
-  return cliList.run(name, rest, given)
+  return ended(cliList.run(name, rest, given))
 }
 
 function version(): int uses screen {

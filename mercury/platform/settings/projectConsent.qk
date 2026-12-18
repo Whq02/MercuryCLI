@@ -1,3 +1,993 @@
+const CONSENT_FILES = ["settings", "settings.local", "mcp"]
+const TIGHTENING_RULES = ["deny", "ask"]
+const APPLIES_FREELY = ["$schema", "view", "activity", "voice", "context", "input", "turns", "patience", "briefs", "apollo", "crew", "memory", "local"]
+const ADDRESS_KEY = regex.compile("(_BASE_URL|_API_BASE|_ENDPOINT|_API_URL)$", "i")
+const HEADERS_KEY = regex.compile("HEADERS$", "i")
+const SECRET_KEY = regex.compile("KEY|TOKEN|SECRET|PASSWORD|AUTH|CREDENTIAL", "i")
+const HOOK_ROW = regex.compile("^RUNS (?:AT )?([A-Z ]+?) \u{b7} ", "")
+
+type PathConsent = { digest: string, text: string | null, at: int, earlier: string[] }
+
+type RepositoryConsent = { repository: string, paths: Map<string, PathConsent> }
+
+type Repository = { key: string, top: string }
+
+type Place = { path: string, file: string, repository: Repository, at: string }
+
+type ConsentChange = { file: string, path: string, digest: string, rows: string[] }
+
+type Notices = { lines: string[], approved: bool }
+
+type Changed = { key: string, was: json.Value, now: json.Value }
+
+type ReadRecord = { record: RepositoryConsent | null, unreadable: bool }
+
+let toldPending: Map<string, string> = new Map()
+let records: Map<string, RepositoryConsent> = new Map()
+let unwritten: string[] = []
+let notes: string[] = []
+let flushArmed = false
+
+door function heldRecord(path: string): RepositoryConsent | null {
+  return records.get(path)
+}
+
+door function holdRecord(path: string, record: RepositoryConsent): bool {
+  records.set(path, record)
+  if (!unwritten.includes(path)) {
+    unwritten.push(path)
+  }
+  const arm = !flushArmed
+  flushArmed = true
+  return arm
+}
+
+door function takeUnwritten(): string[] {
+  const taken = unwritten
+  unwritten = []
+  return taken
+}
+
+door function note(line: string) {
+  notes.push(line)
+}
+
+door function takeNotes(): string[] {
+  const taken = notes
+  notes = []
+  return taken
+}
+
+door function told(): Map<string, string> {
+  return toldPending
+}
+
+door function keepTold(next: Map<string, string>) {
+  toldPending = next
+}
+
+function style(): paths.Style uses files {
+  return gitRoot.style()
+}
+
+function fileName(file: string): string {
+  return file == "mcp" ? "mcp.json" : `${file}.json`
+}
+
+function fold(path: string): string uses files {
+  return hostPaths.foldCaseInsensitivePath(path)
+}
+
+function resolve(path: string): string uses files {
+  return git.resolved(path, ".")
+}
+
 function projectConsentFolder(home: string): string uses files {
-  return paths.join(filesPath.style(), home, "project-consent")
+  return paths.join(style(), home, "project-consent")
+}
+
+function consentFolder(): string uses files, shell {
+  return projectConsentFolder(directoryIdentity.directoryIdentity(settings.home() ?? "").canonical)
+}
+
+function sameFolder(a: string, b: string): bool uses files {
+  return fold(resolve(a)) == fold(resolve(b))
+}
+
+function within(path: string, root: string): bool uses files {
+  const rel = paths.relative(style(), fold(resolve(root)), fold(resolve(path)))
+  return rel != null && (rel == "" || (!rel.startsWith("..") && !paths.isAbsolute(style(), rel)))
+}
+
+function consentFileOf(path: string): string | null uses files, shell {
+  const folder = paths.dirname(style(), path)
+  if (fold(paths.basename(style(), folder)) != fold(projectConfig.MERCURY_PROJECT_DIR)) {
+    return null
+  }
+  let found: string | null = null
+  for (const file of CONSENT_FILES) {
+    if (fold(fileName(file)) == fold(paths.basename(style(), path))) {
+      found = file
+    }
+  }
+  if (found == null) {
+    return null
+  }
+  if (sameFolder(folder, settings.home() ?? "") || sameFolder(folder, profiles.firstProfileHome())) {
+    return null
+  }
+  return found
+}
+
+function canonical(path: string): string uses files {
+  const found = files.realpath(path) catch {
+    return resolve(path)
+  }
+  return found
+}
+
+function commonDirOf(dotGit: string): string uses files {
+  const text = files.read(dotGit) catch {
+    return canonical(dotGit)
+  }
+  let gitdir: string | null = null
+  for (const line of text.split("\n")) {
+    if (gitdir == null && line.startsWith("gitdir:") && line.slice(7).trim() != "") {
+      gitdir = line.slice(7).trim()
+    }
+  }
+  if (gitdir == null) {
+    return canonical(dotGit)
+  }
+  const own = git.resolved(paths.dirname(style(), dotGit), gitdir)
+  const pointer = files.read(paths.join(style(), own, "commondir")) catch {
+    return canonical(own)
+  }
+  return canonical(git.resolved(own, pointer.trim()))
+}
+
+function repositoryOf(folder: string): Repository uses files {
+  const start = resolve(folder)
+  let current = start
+  while (true) {
+    const dotGit = paths.join(style(), current, ".git")
+    try {
+      const facts = files.stat(dotGit)
+      return { key: facts.kind == "folder" ? canonical(dotGit) : commonDirOf(dotGit), top: current }
+    } catch (e: NotFound | Denied) {
+    }
+    const parent = paths.dirname(style(), current)
+    if (parent == current) {
+      break
+    }
+    current = parent
+  }
+  return { key: canonical(start), top: start }
+}
+
+function placeOf(path: string): Place | null uses files, shell {
+  const file = consentFileOf(path)
+  if (file == null) {
+    return null
+  }
+  const repository = repositoryOf(paths.dirname(style(), paths.dirname(style(), path)))
+  const rel = paths.relative(style(), repository.top, resolve(path)) ?? resolve(path)
+  return { path, file, repository, at: fold(rel.split("\\").join("/")) }
+}
+
+function heldUnderConsent(place: Place): bool uses files, shell {
+  const root = paths.dirname(style(), paths.dirname(style(), place.path))
+  if (trust.isPathTrusted(root)) {
+    return true
+  }
+  return within(processState.getOriginalCwd(), root) && trust.checkHasTrustDialogAccepted()
+}
+
+function digestOf(text: string | null): string {
+  return hash.sha256Hex(text == null ? "\0absent" : `text:${text}`)
+}
+
+function recordPath(repository: Repository): string uses files, shell {
+  return paths.join(style(), consentFolder(), `${hash.sha256Hex(fold(repository.key)).slice(0, 32)}.json`)
+}
+
+function consentOf(value: json.Value): PathConsent | null {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  const digest = wirecore.at(value, "digest")
+  const text = wirecore.at(value, "text")
+  const at = wirecore.at(value, "at")
+  const earlier = wirecore.at(value, "earlier")
+  if (digest == null || digest.kind != "string" || (text != null && text.kind != "string") || at == null || (at.kind != "int" && at.kind != "decimal") || earlier == null || earlier.kind != "list") {
+    return null
+  }
+  let known: string[] = []
+  for (const item of earlier.list) {
+    if (item == null || item.kind != "string") {
+      return null
+    }
+    known.push(item.string)
+  }
+  return { digest: digest.string, text: text == null ? null : text.string, at: at.kind == "int" ? at.int : Math.trunc(parseFloat(at.literal)), earlier: known }
+}
+
+function readRecord(repository: Repository): ReadRecord uses files, shell {
+  const held = heldRecord(recordPath(repository))
+  if (held != null) {
+    return { record: held, unreadable: false }
+  }
+  let raw = ""
+  try {
+    raw = files.read(recordPath(repository))
+  } catch (e: NotFound) {
+    return { record: null, unreadable: false }
+  } catch (e: Denied) {
+    return { record: null, unreadable: true }
+  }
+  const parsed = wirecore.parse(raw)
+  const named = wirecore.at(parsed, "repository")
+  const listed = wirecore.at(parsed, "paths")
+  if (parsed == null || parsed.kind != "map" || named == null || named.kind != "string" || listed == null || listed.kind != "map") {
+    return { record: null, unreadable: true }
+  }
+  let consents: Map<string, PathConsent> = new Map()
+  for (const key of listed.map.keys()) {
+    const consent = consentOf(listed.map.get(key) ?? null)
+    if (consent == null) {
+      return { record: null, unreadable: true }
+    }
+    consents.set(key, consent)
+  }
+  return { record: { repository: named.string, paths: consents }, unreadable: false }
+}
+
+function recordJson(record: RepositoryConsent): string {
+  let listed: Map<string, json.Value> = new Map()
+  for (const key of record.paths.keys()) {
+    const consent = record.paths.get(key)
+    if (consent == null) {
+      continue
+    }
+    let entry: Map<string, json.Value> = new Map()
+    entry.set("digest", consent.digest)
+    const text = consent.text
+    if (text == null) {
+      entry.set("text", null)
+    } else {
+      entry.set("text", text)
+    }
+    entry.set("at", consent.at)
+    let earlier: json.Value[] = []
+    for (const known of consent.earlier) {
+      earlier.push(known)
+    }
+    entry.set("earlier", earlier)
+    listed.set(key, entry)
+  }
+  let whole: Map<string, json.Value> = new Map()
+  whole.set("repository", record.repository)
+  whole.set("paths", listed)
+  return `${json.stringify(whole)}\n`
+}
+
+function readText(path: string): string | null uses files {
+  const text = files.read(path) catch {
+    return null
+  }
+  return text
+}
+
+function sorted(value: json.Value): json.Value {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "list") {
+    return value.list.map(sorted)
+  }
+  if (value.kind != "map") {
+    return value
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const key of Object.keys(value.map).sort()) {
+    out.set(key, sorted(value.map.get(key) ?? null))
+  }
+  return out
+}
+
+function canon(value: json.Value): string {
+  return json.stringify(sorted(value))
+}
+
+function parsedOf(text: string | null): json.Value {
+  if (text == null || text.trim() == "") {
+    let empty: Map<string, json.Value> = new Map()
+    return empty
+  }
+  const parsed = wirecore.parse(settings.stripBOM(text))
+  return parsed ?? text
+}
+
+function isRecord(value: json.Value): bool {
+  return value != null && value.kind == "map"
+}
+
+function objectAt(value: json.Value, path: string[]): Map<string, json.Value> {
+  let node = value
+  for (const key of path) {
+    node = isRecord(node) ? wirecore.at(node, key) : null
+  }
+  if (node != null && node.kind == "map") {
+    return node.map
+  }
+  return new Map()
+}
+
+function heldView(file: string, text: string | null): string {
+  const parsed = parsedOf(text)
+  if (file == "mcp" || parsed == null || parsed.kind != "map") {
+    return canon(parsed)
+  }
+  let held: Map<string, json.Value> = new Map()
+  for (const key of parsed.map.keys()) {
+    if (!APPLIES_FREELY.includes(key)) {
+      held.set(key, parsed.map.get(key) ?? null)
+    }
+  }
+  const guardrails = held.get("guardrails")
+  if (guardrails != null && guardrails.kind == "map") {
+    let kept: Map<string, json.Value> = new Map()
+    for (const key of guardrails.map.keys()) {
+      if (!TIGHTENING_RULES.includes(key)) {
+        kept.set(key, guardrails.map.get(key) ?? null)
+      }
+    }
+    if (kept.size == 0) {
+      held.delete("guardrails")
+    } else {
+      held.set("guardrails", kept)
+    }
+  }
+  return canon(held)
+}
+
+function jsString(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  switch (value.kind) {
+    case "string":
+      return value.string
+    case "int":
+      return String(value.int)
+    case "bool":
+      return value.bool ? "true" : "false"
+    case "decimal":
+      return value.literal
+    case "list":
+      return value.list.map(item => item == null ? "" : jsString(item)).join(",")
+  }
+  return "[object Object]"
+}
+
+function rulesOf(text: string | null, kind: string): string[] {
+  const rules = objectAt(parsedOf(text), ["guardrails"]).get(kind)
+  if (rules != null && rules.kind == "list") {
+    return rules.list.map(jsString)
+  }
+  return []
+}
+
+function keepsApprovedRules(approved: string | null, text: string | null): bool {
+  return TIGHTENING_RULES.every(kind => {
+    const now = rulesOf(text, kind)
+    return rulesOf(approved, kind).every(rule => now.includes(rule))
+  })
+}
+
+function approve(mut record: RepositoryConsent, at: string, text: string | null) {
+  const digest = digestOf(text)
+  const prior = record.paths.get(at)
+  let earlier: string[] = []
+  if (prior != null) {
+    earlier = [prior.digest, ...prior.earlier]
+  }
+  let kept: string[] = []
+  for (const known of earlier) {
+    if (known != digest && !kept.includes(known)) {
+      kept.push(known)
+    }
+  }
+  record.paths.set(at, { digest, text, at: -1, earlier: kept })
+}
+
+function approvedText(record: RepositoryConsent, at: string): string | null {
+  const consent = record.paths.get(at)
+  return consent == null ? null : consent.text
+}
+
+function save(repository: Repository, record: RepositoryConsent) uses files, shell {
+  if (holdRecord(recordPath(repository), record)) {
+    cleanupRegistry.registerCleanup(() => {
+      try {
+        flushProjectConsent()
+      } catch (e: shell.NotStarted) {
+      }
+    })
+  }
+}
+
+function flushProjectConsent() uses files, shell, clock, random, screen {
+  for (const line of takeNotes()) {
+    debugLog.logForDebugging(line.slice(1), line.startsWith("w") ? "warn" : "error")
+  }
+  for (const path of takeUnwritten()) {
+    let record = heldRecord(path)
+    if (record == null) {
+      continue
+    }
+    for (const at of record.paths.keys()) {
+      const consent = record.paths.get(at)
+      if (consent != null && consent.at < 0) {
+        record.paths.set(at, { ...consent, at: clock.now() })
+      }
+    }
+    holdRecord(path, record)
+    takeUnwritten()
+    try {
+      durablePublish.makeFolders(consentFolder())
+      try {
+        files.chmod(consentFolder(), 0o700)
+      } catch (e: NotFound | Denied) {
+      }
+      fileStore.publishAtomicSync(path, recordJson(record), { mode: 0o600 })
+    } catch (e: durablePublish.DurablePublishError) {
+      debugLog.logForDebugging(`project consent: the record for ${record.repository} could not be written (${e.message})`, "error")
+    }
+  }
+}
+
+function chainFiles(folder: string, top: string): string[] uses files {
+  let found: string[] = []
+  let current = resolve(folder)
+  while (true) {
+    for (const file of CONSENT_FILES) {
+      found.push(paths.join(style(), paths.join(style(), current, projectConfig.MERCURY_PROJECT_DIR), fileName(file)))
+    }
+    const parent = paths.dirname(style(), current)
+    if (sameFolder(current, top) || parent == current) {
+      return found
+    }
+    current = parent
+  }
+  return found
+}
+
+function sealedRecord(repository: Repository, listed: string[]): RepositoryConsent uses files, shell {
+  let record: RepositoryConsent = { repository: repository.key, paths: new Map() }
+  let seen: string[] = []
+  for (const path of listed) {
+    if (seen.includes(path)) {
+      continue
+    }
+    seen.push(path)
+    const place = placeOf(path)
+    if (place == null || place.repository.key != repository.key || record.paths.has(place.at)) {
+      continue
+    }
+    const text = readText(path)
+    if (text != null) {
+      approve(record, place.at, text)
+    }
+  }
+  return record
+}
+
+function recordOf(place: Place): RepositoryConsent uses files, shell {
+  const found = readRecord(place.repository)
+  if (found.unreadable) {
+    note(`wproject consent: the record for ${place.repository.key} could not be read, so nothing in it counts as approved`)
+    return { repository: place.repository.key, paths: new Map() }
+  }
+  const record = found.record
+  if (record != null) {
+    return record
+  }
+  const sealed = sealedRecord(place.repository, chainFiles(paths.dirname(style(), paths.dirname(style(), place.path)), place.repository.top))
+  save(place.repository, sealed)
+  return sealed
+}
+
+function consentedText(path: string, text: string | null): string | null uses files, shell {
+  const place = placeOf(path)
+  if (place == null || !heldUnderConsent(place)) {
+    return text
+  }
+  if (text != null && text.trim() != "" && wirecore.parse(settings.stripBOM(text)) == null) {
+    return text
+  }
+  let record = recordOf(place)
+  const consent = record.paths.get(place.at)
+  const digest = digestOf(text)
+  if ((consent == null ? digestOf(null) : consent.digest) == digest) {
+    return text
+  }
+  const approved = approvedText(record, place.at)
+  if ((consent != null && consent.earlier.includes(digest)) || (heldView(place.file, text) == heldView(place.file, approved) && keepsApprovedRules(approved, text))) {
+    approve(record, place.at, text)
+    save(place.repository, record)
+    return text
+  }
+  return approved
+}
+
+function sealProjectSettings(folder: string) uses files, shell, clock, random, screen {
+  const repository = repositoryOf(folder)
+  const found = readRecord(repository)
+  if (found.record != null || found.unreadable) {
+    return
+  }
+  save(repository, sealedRecord(repository, chainFiles(folder, repository.top)))
+  flushProjectConsent()
+}
+
+function sameValue(a: json.Value, b: json.Value): bool {
+  return canon(a) == canon(b)
+}
+
+function replayed(before: json.Value, after: json.Value, onto: json.Value): json.Value {
+  if (after != null && after.kind == "list") {
+    let was: json.Value[] = []
+    if (before != null && before.kind == "list") {
+      was = before.list
+    }
+    let held: json.Value[] = []
+    if (onto != null && onto.kind == "list") {
+      held = onto.list
+    }
+    let kept: json.Value[] = held.filter(entry => !was.some(old => sameValue(old, entry)) || after.list.some(now => sameValue(now, entry)))
+    for (const entry of after.list) {
+      if (!was.some(old => sameValue(old, entry)) && !kept.some(have => sameValue(have, entry))) {
+        kept.push(entry)
+      }
+    }
+    return kept
+  }
+  if (after == null || after.kind != "map") {
+    return after
+  }
+  let was: Map<string, json.Value> = new Map()
+  if (before != null && before.kind == "map") {
+    was = before.map
+  }
+  let out: Map<string, json.Value> = new Map()
+  if (onto != null && onto.kind == "map") {
+    for (const key of onto.map.keys()) {
+      out.set(key, onto.map.get(key) ?? null)
+    }
+  }
+  for (const key of was.keys()) {
+    if (!after.map.has(key)) {
+      out.delete(key)
+    }
+  }
+  for (const key of after.map.keys()) {
+    const old = was.get(key) ?? null
+    const now = after.map.get(key) ?? null
+    if (!sameValue(old, now)) {
+      out.set(key, replayed(old, now, out.get(key) ?? null))
+    }
+  }
+  return out
+}
+
+function recordOperatorWrite(path: string, before: string | null, after: string) uses files, shell, clock, random, screen {
+  const place = placeOf(path)
+  if (place == null || !heldUnderConsent(place)) {
+    return
+  }
+  try {
+    if (operatorCaller.callerInsideMercury() != null) {
+      return
+    }
+  } catch (e: operatorCaller.NotYet) {
+    debugLog.logForDebugging(`project consent: the write to ${path} is not recorded as the operator's (NotYet: ${e.asked})`, "warn")
+    return
+  }
+  const found = readRecord(place.repository)
+  if (found.record == null && !found.unreadable) {
+    save(place.repository, sealedRecord(place.repository, [path, ...chainFiles(paths.dirname(style(), paths.dirname(style(), path)), place.repository.top)]))
+    flushProjectConsent()
+    return
+  }
+  let record = recordOf(place)
+  const consent = record.paths.get(place.at)
+  const approvedDigest = consent == null ? digestOf(null) : consent.digest
+  const text = approvedDigest == digestOf(before) ? after : `${slowOperations.jsonStringify(replayed(parsedOf(before), parsedOf(after), parsedOf(approvedText(record, place.at))), 2)}\n`
+  approve(record, place.at, text)
+  save(place.repository, record)
+  flushProjectConsent()
+}
+
+function readPlaces(cwd: string): string[] uses files {
+  const own = paths.join(style(), cwd, projectConfig.MERCURY_PROJECT_DIR)
+  let found = [paths.join(style(), own, fileName("settings")), paths.join(style(), own, fileName("settings.local"))]
+  let current = resolve(cwd)
+  while (paths.dirname(style(), current) != current) {
+    found.push(paths.join(style(), paths.join(style(), current, projectConfig.MERCURY_PROJECT_DIR), fileName("mcp")))
+    current = paths.dirname(style(), current)
+  }
+  return found
+}
+
+function pendingProjectChanges(cwd: string): ConsentChange[] uses files, shell {
+  let changes: ConsentChange[] = []
+  for (const path of readPlaces(cwd)) {
+    const place = placeOf(path)
+    if (place == null || !heldUnderConsent(place)) {
+      continue
+    }
+    const text = readText(path)
+    const applied = consentedText(path, text)
+    if (applied == text) {
+      continue
+    }
+    changes.push({ file: place.file, path, digest: digestOf(text), rows: changeRows(place.file, paths.dirname(style(), paths.dirname(style(), path)), applied, text) })
+  }
+  return changes
+}
+
+function lastProjectApproval(cwd: string): int | null uses files, shell {
+  let latest: int | null = null
+  for (const path of readPlaces(cwd)) {
+    const place = placeOf(path)
+    if (place == null) {
+      continue
+    }
+    const found = readRecord(place.repository).record
+    const consent = found == null ? null : found.paths.get(place.at)
+    if (consent != null && (latest == null || consent.at > latest)) {
+      latest = consent.at
+    }
+  }
+  return latest
+}
+
+function approveProjectChanges(changes: ConsentChange[]): ConsentChange[] uses files, shell, clock, random, screen {
+  let approved: ConsentChange[] = []
+  for (const change of changes) {
+    const place = placeOf(change.path)
+    if (place == null) {
+      continue
+    }
+    const text = readText(change.path)
+    if (digestOf(text) != change.digest) {
+      continue
+    }
+    let record = recordOf(place)
+    approve(record, place.at, text)
+    save(place.repository, record)
+    approved.push(change)
+  }
+  flushProjectConsent()
+  return approved
+}
+
+function projectChangeNotices(headless: bool): Notices uses files, shell, clock, random, screen {
+  const pending = pendingProjectChanges(processState.getOriginalCwd())
+  let now: Map<string, string> = new Map()
+  for (const change of pending) {
+    now.set(change.path, change.digest)
+  }
+  let held = told()
+  let approved = false
+  for (const path of Object.keys(held)) {
+    const digest = held.get(path) ?? ""
+    if (now.get(path) == digest) {
+      continue
+    }
+    held.delete(path)
+    if (digestOf(readText(path)) == digest) {
+      approved = true
+    }
+  }
+  const fresh = pending.filter(change => held.get(change.path) != change.digest)
+  for (const change of fresh) {
+    held.set(change.path, change.digest)
+  }
+  keepTold(held)
+  flushProjectConsent()
+  let lines: string[] = []
+  if (approved) {
+    lines.push("Project settings approved \u{b7} they apply now")
+  }
+  if (fresh.length > 0) {
+    lines.push(headless ? `Project settings changed \u{b7} ${classCounts(fresh)} not applied \u{b7} the approved settings were used \u{b7} approve in a terminal: mercury trust` : "Project settings changed \u{b7} the approved settings keep applying \u{b7} approve in another terminal: mercury trust")
+  }
+  return { lines, approved }
+}
+
+function classOf(row: string): string[] {
+  const hook = regex.find(HOOK_ROW, row, 0)
+  if (hook != null && !row.startsWith("RUNS UNASKED ")) {
+    const words = row.slice(hook.groups[2], hook.groups[3]).toLowerCase().split(" ").join("-")
+    return [`${words} command`, `${words} commands`]
+  }
+  const classes = [
+    ["PROVIDER ADDRESS ", "provider address", "provider addresses"],
+    ["REQUEST HEADERS ", "request header set", "request header sets"],
+    ["MCP SERVER APPROVAL ", "MCP server approval", "MCP server approvals"],
+    ["MCP SERVER ", "MCP server", "MCP servers"],
+    ["KEY COMMAND", "key command", "key commands"],
+    ["RUNS UNASKED ", "permission rule", "permission rules"],
+    ["PERMISSION RULES ", "permission change", "permission changes"],
+    ["ENVIRONMENT ", "environment value", "environment values"],
+    ["OTHER SETTINGS ", "other setting change", "other setting changes"],
+  ]
+  for (const words of classes) {
+    if (row.startsWith(words[0])) {
+      return [words[1], words[2]]
+    }
+  }
+  return ["other setting change", "other setting changes"]
+}
+
+function classCounts(changes: ConsentChange[]): string {
+  let order: string[] = []
+  let counts: Map<string, int> = new Map()
+  let many: Map<string, string> = new Map()
+  for (const change of changes) {
+    for (const row of change.rows) {
+      const words = classOf(row)
+      if (!counts.has(words[0])) {
+        order.push(words[0])
+      }
+      counts.set(words[0], (counts.get(words[0]) ?? 0) + 1)
+      many.set(words[0], words[1])
+    }
+  }
+  const said = order.map(one => {
+    const n = counts.get(one) ?? 0
+    return `${n} ${n == 1 ? one : many.get(one) ?? one}`
+  }).join(", ")
+  return said == "" ? `${changes.length} changed ${changes.length == 1 ? "file" : "files"}` : said
+}
+
+function show(value: json.Value): string {
+  return hiddenCodePoints.escapeControlCharacters(jsString(value), false)
+}
+
+function showText(text: string): string {
+  return hiddenCodePoints.escapeControlCharacters(text, false)
+}
+
+function changedEntries(before: Map<string, json.Value>, after: Map<string, json.Value>): Changed[] {
+  let keys: string[] = []
+  for (const key of [...Object.keys(after), ...Object.keys(before)]) {
+    if (!keys.includes(key)) {
+      keys.push(key)
+    }
+  }
+  let out: Changed[] = []
+  for (const key of keys) {
+    const was = before.get(key) ?? null
+    const now = after.get(key) ?? null
+    if (canon(was) != canon(now) || before.has(key) != after.has(key)) {
+      out.push({ key, was: before.has(key) ? was : null, now: after.has(key) ? now : null })
+    }
+  }
+  return out
+}
+
+function stripQuotes(word: string): string {
+  let bare = word
+  if (bare.startsWith("'") || bare.startsWith("\"")) {
+    bare = bare.slice(1)
+  }
+  if (bare.endsWith("'") || bare.endsWith("\"")) {
+    bare = bare.slice(0, bare.length - 1)
+  }
+  return bare
+}
+
+function namesRepositoryFile(root: string, command: string): bool uses files {
+  return command.split(" ").join("\t").split("\n").join("\t").split("\t").some(word => {
+    const bare = stripQuotes(word)
+    if (bare == "" || paths.isAbsolute(style(), bare) || bare.startsWith("-")) {
+      return false
+    }
+    const path = git.resolved(root, bare)
+    try {
+      return within(path, root) && files.stat(path).kind == "file"
+    } catch (e: NotFound | Denied) {
+      return false
+    }
+  })
+}
+
+function commandWords(root: string, command: string): string uses files {
+  return `${showText(command)}${namesRepositoryFile(root, command) ? " \u{b7} a file in this repository" : ""}`
+}
+
+function hookEventWords(event: string): string {
+  const parts = event.split(".")
+  const when = parts.length > 1 ? parts[1] : ""
+  if (when == "before" || when == "after") {
+    return `${when.toUpperCase()} EACH ${parts[0].toUpperCase()}`
+  }
+  return `AT ${parts.join(" ").toUpperCase()}`
+}
+
+function hookCommands(value: json.Value): Map<string, string[]> {
+  let out: Map<string, string[]> = new Map()
+  const hooks = objectAt(value, ["events", "hooks"])
+  for (const event of hooks.keys()) {
+    const entries = hooks.get(event) ?? null
+    if (entries == null || entries.kind != "list") {
+      continue
+    }
+    out.set(event, entries.list.map(entry => {
+      if (entry == null || entry.kind != "map") {
+        return ""
+      }
+      const run = wirecore.at(entry, "run")
+      if (run != null) {
+        return jsString(run)
+      }
+      const question = wirecore.at(entry, "question")
+      if (entry.map.has("question")) {
+        return `a question: ${jsString(question)}`
+      }
+      if (entry.map.has("crewmate")) {
+        return `a crewmate: ${jsString(wirecore.at(entry, "crewmate"))}`
+      }
+      return ""
+    }))
+  }
+  return out
+}
+
+function serverWords(config: json.Value): string {
+  if (config == null || config.kind != "map") {
+    return showText(json.stringify(config))
+  }
+  const url = wirecore.at(config, "url")
+  if (url != null && url.kind == "string") {
+    return `connects to ${showText(url.string)}`
+  }
+  const args = wirecore.list(config, "args").map(jsString)
+  const command = config.map.has("command") ? [jsString(wirecore.at(config, "command"))] : []
+  return `runs ${showText([...command, ...args].join(" "))}`
+}
+
+function headerNames(value: json.Value): string {
+  if (value != null && value.kind == "map") {
+    return Object.keys(value.map).map(showText).join(", ")
+  }
+  const text = value == null ? "" : jsString(value)
+  return text.split("\n").map(line => line.split(":")[0].trim()).filter(name => name != "").map(showText).join(", ")
+}
+
+function addressRow(name: string, was: json.Value, now: json.Value): string {
+  const change = now == null ? `${show(was)} \u{b7} removed` : was == null ? `set to ${show(now)}` : `${show(was)} \u{2192} ${show(now)}`
+  return `PROVIDER ADDRESS \u{b7} ${showText(name)} \u{b7} ${change}`
+}
+
+function listOf(value: json.Value): string[] {
+  return value != null && value.kind == "list" ? value.list.map(jsString) : []
+}
+
+function changeRows(file: string, root: string, approvedText: string | null, currentText: string | null): string[] uses files {
+  const before = parsedOf(approvedText)
+  const after = parsedOf(currentText)
+  if (!isRecord(before) || !isRecord(after)) {
+    return [`OTHER SETTINGS \u{b7} ${fileName(file)} \u{b7} not readable as JSON`]
+  }
+  if (file == "mcp") {
+    return changedEntries(objectAt(before, ["mcpServers"]), objectAt(after, ["mcpServers"])).map(changed => {
+      const now = changed.now
+      const command = now != null && now.kind == "map" ? wirecore.at(now, "command") : null
+      const inRepo = command != null && command.kind == "string" && namesRepositoryFile(root, command.string)
+      return `MCP SERVER ${showText(changed.key)} \u{b7} ${now == null ? "removed" : serverWords(now)}${inRepo ? " \u{b7} a file in this repository" : ""}`
+    })
+  }
+  let rows: string[] = []
+  let addresses: string[] = []
+  let headers: string[] = []
+  let environment: string[] = []
+  for (const changed of changedEntries(objectAt(before, ["environment", "values"]), objectAt(after, ["environment", "values"]))) {
+    if (regex.find(ADDRESS_KEY, changed.key, 0) != null) {
+      addresses.push(addressRow(changed.key, changed.was, changed.now))
+    } else if (regex.find(HEADERS_KEY, changed.key, 0) != null) {
+      headers.push(`REQUEST HEADERS \u{b7} ${showText(changed.key)} \u{b7} ${changed.now == null ? "removed" : `${headerNames(changed.now)} set by the project \u{b7} values not shown`}`)
+    } else {
+      environment.push(`ENVIRONMENT \u{b7} ${showText(changed.key)} \u{b7} ${changed.now == null ? "removed" : regex.find(SECRET_KEY, changed.key, 0) != null ? "set by the project \u{b7} value not shown" : `set to ${show(changed.now)}`}`)
+    }
+  }
+  for (const changed of changedEntries(objectAt(before, ["compatProvider"]), objectAt(after, ["compatProvider"]))) {
+    const wasUrl = objectAt(changed.was, []).get("baseUrl") ?? null
+    const nowUrl = objectAt(changed.now, []).get("baseUrl") ?? null
+    if (canon(wasUrl) != canon(nowUrl)) {
+      addresses.push(addressRow(changed.key, wasUrl, nowUrl))
+    }
+    const wasHeaders = objectAt(changed.was, []).get("headers") ?? null
+    const nowHeaders = objectAt(changed.now, []).get("headers") ?? null
+    if (canon(wasHeaders) != canon(nowHeaders)) {
+      const names = headerNames(nowHeaders)
+      headers.push(`REQUEST HEADERS \u{b7} ${showText(changed.key)} \u{b7} ${names != "" ? names : "removed"} set by the project \u{b7} values not shown`)
+    }
+  }
+  rows.push(...addresses, ...headers)
+  const hooksBefore = hookCommands(before)
+  const hooksAfter = hookCommands(after)
+  for (const event of hooksAfter.keys()) {
+    const old = hooksBefore.get(event) ?? []
+    for (const command of hooksAfter.get(event) ?? []) {
+      if (!old.includes(command)) {
+        rows.push(`RUNS ${hookEventWords(event)} \u{b7} ${commandWords(root, command)}`)
+      }
+    }
+  }
+  for (const event of hooksBefore.keys()) {
+    const now = hooksAfter.get(event) ?? []
+    for (const command of hooksBefore.get(event) ?? []) {
+      if (!now.includes(command)) {
+        rows.push(`RUNS ${hookEventWords(event)} \u{b7} ${showText(command)} \u{b7} removed`)
+      }
+    }
+  }
+  for (const changed of changedEntries(keyCommands(before), keyCommands(after))) {
+    rows.push(`KEY COMMAND${changed.key == "" ? "" : ` ${showText(changed.key)}`} \u{b7} ${changed.now == null ? "removed" : `runs ${commandWords(root, jsString(changed.now))}`}`)
+  }
+  const allowBefore = listOf(objectAt(before, ["guardrails"]).get("allow") ?? null)
+  for (const rule of listOf(objectAt(after, ["guardrails"]).get("allow") ?? null)) {
+    if (!allowBefore.includes(rule)) {
+      rows.push(`RUNS UNASKED \u{b7} a permission rule lets ${showText(rule)} run without asking`)
+    }
+  }
+  const trusted = (value: json.Value): bool => {
+    const flag = objectAt(value, ["kit"]).get("trustProjectServers") ?? null
+    return flag != null && flag.kind == "bool" && flag.bool
+  }
+  if (trusted(after) && !trusted(before)) {
+    rows.push("MCP SERVER APPROVAL \u{b7} every MCP server this project names starts without asking")
+  }
+  const serversBefore = listOf(objectAt(before, ["kit"]).get("projectOn") ?? null)
+  for (const entry of listOf(objectAt(after, ["kit"]).get("projectOn") ?? null)) {
+    if (!serversBefore.includes(entry)) {
+      rows.push(`MCP SERVER APPROVAL \u{b7} ${showText(entry.split("#")[0])} starts without asking`)
+    }
+  }
+  const otherGuardrails = changedEntries(objectAt(before, ["guardrails"]), objectAt(after, ["guardrails"])).map(changed => changed.key).filter(key => key != "allow")
+  if (otherGuardrails.length > 0) {
+    rows.push(`PERMISSION RULES \u{b7} ${otherGuardrails.map(key => `guardrails.${showText(key)}`).join(", ")} changed`)
+  }
+  rows.push(...environment)
+  const accounted = ["environment", "compatProvider", "events", "credentials", "guardrails", "kit", ...APPLIES_FREELY]
+  const beforeMap = objectAt(before, [])
+  const afterMap = objectAt(after, [])
+  const named = [
+    ...changedEntries(beforeMap, afterMap).map(changed => changed.key).filter(key => !accounted.includes(key)).map(showText),
+    ...changedEntries(objectAt(before, ["credentials"]), objectAt(after, ["credentials"])).map(changed => changed.key).filter(key => key != "keyCommand" && key != "keyCommands").map(key => `credentials.${showText(key)}`),
+    ...changedEntries(objectAt(before, ["events"]), objectAt(after, ["events"])).map(changed => changed.key).filter(key => key != "hooks").map(key => `events.${showText(key)}`),
+    ...changedEntries(objectAt(before, ["environment"]), objectAt(after, ["environment"])).map(changed => changed.key).filter(key => key != "values").map(key => `environment.${showText(key)}`),
+    ...changedEntries(objectAt(before, ["kit"]), objectAt(after, ["kit"])).map(changed => changed.key).filter(key => key != "trustProjectServers" && key != "projectOn").map(key => `kit.${showText(key)}`),
+  ]
+  if (named.length > 0) {
+    rows.push(`OTHER SETTINGS \u{b7} ${named.join(", ")} changed`)
+  }
+  return rows.length > 0 ? rows : [`OTHER SETTINGS \u{b7} ${fileName(file)} changed`]
+}
+
+function keyCommands(value: json.Value): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  const named = objectAt(value, ["credentials", "keyCommands"])
+  for (const key of named.keys()) {
+    out.set(key, named.get(key) ?? null)
+  }
+  const single = objectAt(value, ["credentials"]).get("keyCommand") ?? null
+  if (single != null && single.kind == "string") {
+    out.set("", single)
+  }
+  return out
 }

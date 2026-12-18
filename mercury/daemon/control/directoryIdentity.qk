@@ -1,0 +1,36 @@
+type DirectoryIdentity = { canonical: string, key: string, exists: bool }
+
+function directoryIdentityKey(canonical: string, device: int, inode: int): string uses files {
+  if (inode != 0) {
+    return `file:${device}:${inode}`
+  }
+  let path = unicodeNormalize.normalize(canonical, "NFC")
+  if (files.system() == "windows") {
+    path = path.split("/").join("\\")
+    if (path.toLowerCase().startsWith("\\\\?\\unc\\")) {
+      path = "\\\\" + path.slice(8)
+    } else if (path.startsWith("\\\\?\\")) {
+      path = path.slice(4)
+    }
+    path = paths.normalize("windows", path).toLowerCase()
+    if (path != paths.parse("windows", path).root) {
+      while (path.endsWith("\\")) {
+        path = path.slice(0, path.length - 1)
+      }
+    }
+  }
+  return `path:${path}`
+}
+
+function directoryIdentity(dir: string): DirectoryIdentity uses files {
+  try {
+    const canonical = unicodeNormalize.normalize(files.realpath(dir), "NFC")
+    const facts = files.stat(canonical)
+    if (facts.kind == "folder") {
+      return { canonical, key: directoryIdentityKey(canonical, facts.device, facts.inode), exists: true }
+    }
+  } catch (e: NotFound | Denied) {
+  }
+  const canonical = unicodeNormalize.normalize(dir, "NFC")
+  return { canonical, key: directoryIdentityKey(canonical, 0, 0), exists: false }
+}

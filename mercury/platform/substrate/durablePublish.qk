@@ -1,0 +1,228 @@
+const TEMP_PATTERN = regex.compile("^\\.(.+)\\.(\\d+)\\.[0-9a-f]{8}\\.tmp$", "")
+const ORPHAN_TEMP_MIN_AGE_MS = 600000
+const HELD_FILE_RETRY_DELAYS_MS = [50, 100, 200]
+const HELD_FILE_PATIENT_RETRY_DELAYS_MS = [50, 100, 200, 400, 800, 1600]
+
+type DurablePublishReport = { attempts: int, elapsedMs: int, retriedTransient: bool }
+
+type DurablePublishOptions = { mode?: int, parent?: "create" | "must-stand" }
+
+type Exhausted = { path: string, fsCode: string | null, attempts: int, elapsedMs: int, atMs: int }
+
+type Retried = { path: string, attempts: int, elapsedMs: int, atMs: int }
+
+type DurablePublishHealth = { budgetExhausted: { count: int, last: Exhausted | null }, retriedSuccesses: { count: int, last: Retried | null } }
+
+failure DurablePublishError { phase: string, targetPath: string, fsCode: string, attempts: int, elapsedMs: int, tempCleanup: string, message: string }
+
+let health: DurablePublishHealth = { budgetExhausted: { count: 0, last: null }, retriedSuccesses: { count: 0, last: null } }
+let sweptDirs: string[] = []
+
+door function durablePublishHealth(): DurablePublishHealth {
+  return health
+}
+
+door function noteRetriedSuccess(path: string, attempts: int, elapsedMs: int, atMs: int) {
+  health.retriedSuccesses.count += 1
+  health.retriedSuccesses.last = { path, attempts, elapsedMs, atMs }
+}
+
+door function noteExhausted(path: string, fsCode: string, attempts: int, elapsedMs: int, atMs: int) {
+  health.budgetExhausted.count += 1
+  health.budgetExhausted.last = { path, fsCode, attempts, elapsedMs, atMs }
+}
+
+door function firstUse(dir: string): bool {
+  if (sweptDirs.includes(dir)) {
+    return false
+  }
+  sweptDirs.push(dir)
+  return true
+}
+
+function style(): paths.Style uses files {
+  return gitRoot.style()
+}
+
+function hex8(): string uses random {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (const b of random.bytes(16).slice(0, 4)) {
+    out += digits[b >> 4] + digits[b & 15]
+  }
+  return out
+}
+
+function durableTempName(path: string): string uses files, shell, random {
+  return paths.join(style(), paths.dirname(style(), path), `.${paths.basename(style(), path)}.${shell.self()}.${hex8()}.tmp`)
+}
+
+function isDurableTempName(name: string): bool {
+  return regex.find(TEMP_PATTERN, name, 0) != null
+}
+
+function durableTempWriter(name: string, target: string): int | null uses files {
+  const found = regex.find(TEMP_PATTERN, name, 0)
+  if (found == null || name.slice(found.groups[2], found.groups[3]) != paths.basename(style(), target)) {
+    return null
+  }
+  const digits = name.slice(found.groups[4], found.groups[5])
+  const pid = int(digits)
+  return pid != null && String(pid) == digits ? pid : null
+}
+
+function isHeldFileErrnoCode(code: string): bool {
+  return code == "EPERM" || code == "EBUSY" || code == "EACCES"
+}
+
+function heldFileRetryDelayMs(code: string, attempt: int, ladder: int[]): int | null uses files {
+  if (files.system() != "windows" || !isHeldFileErrnoCode(code) || attempt < 1 || attempt > ladder.length) {
+    return null
+  }
+  return ladder[attempt - 1]
+}
+
+function renameRetryDelayMs(code: string, attempt: int): int | null uses files {
+  return heldFileRetryDelayMs(code, attempt, HELD_FILE_RETRY_DELAYS_MS)
+}
+
+function isReadOnlyDestination(to: string): bool uses files {
+  try {
+    const facts = files.stat(to)
+    return facts.kind == "file" && (facts.mode & 0o200) == 0
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function renameWithWin32RetrySync(from: string, to: string): int uses files, clock fails NotFound, Denied {
+  let attempt = 1
+  while (true) {
+    try {
+      files.rename(from, to)
+      return attempt
+    } catch (e: Denied) {
+      const delay = renameRetryDelayMs("EPERM", attempt)
+      if (delay == null || (attempt == 1 && isReadOnlyDestination(to))) {
+        fail e
+      }
+      clock.sleep(delay)
+    }
+    attempt += 1
+  }
+  return attempt
+}
+
+function fsyncEnabled(): bool uses shell {
+  return flagRegistry.flagEnv("MERCURY_DURABLE_FSYNC") != "0"
+}
+
+function cleanupOrphanDurableTemps(dir: string): string[] uses files, clock {
+  let removed: string[] = []
+  const names = files.list(dir) catch {
+    return removed
+  }
+  const now = clock.now()
+  for (const entry of names) {
+    if (!isDurableTempName(entry.name)) {
+      continue
+    }
+    const full = paths.join(style(), dir, entry.name)
+    try {
+      if (now - files.stat(full).modified / 1000000 < ORPHAN_TEMP_MIN_AGE_MS) {
+        continue
+      }
+      files.remove(full)
+      removed.push(entry.name)
+    } catch (e: NotFound | Denied) {
+    }
+  }
+  return removed
+}
+
+function makeFolders(dir: string) uses files {
+  try {
+    files.stat(dir)
+    return
+  } catch (e: NotFound | Denied) {
+  }
+  const parent = paths.dirname(style(), dir)
+  if (parent != dir) {
+    makeFolders(parent)
+  }
+  try {
+    files.mkdir(dir)
+  } catch (e: NotFound | Denied) {
+  }
+}
+
+function removeTemp(tmp: string): string uses files {
+  try {
+    files.remove(tmp)
+    return "removed"
+  } catch (e: NotFound) {
+    return "absent"
+  } catch (e: Denied) {
+    return "remove-failed"
+  }
+}
+
+function failedTemp(path: string, tmp: string, phase: string, fsCode: string, cause: string, startedAt: int, attempts: int): DurablePublishError uses files, clock {
+  const tempCleanup = removeTemp(tmp)
+  const elapsedMs = clock.now() - startedAt
+  if (isHeldFileErrnoCode(fsCode) && attempts > 1 && files.system() == "windows") {
+    noteExhausted(path, fsCode, attempts, elapsedMs, clock.now())
+  }
+  const tail = attempts > 1 ? ` (${fsCode != "" ? fsCode : "transient"} persisted through ${attempts} attempts over ${elapsedMs}ms; temp ${tempCleanup})` : ""
+  return { phase, targetPath: path, fsCode, attempts, elapsedMs, tempCleanup, message: `durable publish failed at ${phase} for ${path}: ${cause}${tail}` }
+}
+
+function durableAtomicPublishSync(path: string, contents: string, opts: DurablePublishOptions): DurablePublishReport uses files, shell, clock, random fails DurablePublishError {
+  const startedAt = clock.now()
+  const dir = paths.dirname(style(), path)
+  if (opts.parent != "must-stand") {
+    makeFolders(dir)
+  }
+  if (firstUse(dir)) {
+    cleanupOrphanDurableTemps(dir)
+  }
+  const tmp = durableTempName(path)
+  try {
+    files.write(tmp, contents)
+  } catch (e: NotFound) {
+    const failed = failedTemp(path, tmp, "create-temp", "ENOENT", `ENOENT: no such file or directory, open '${tmp}'`, startedAt, 1)
+    fail failed
+  } catch (e: Denied) {
+    const failed = failedTemp(path, tmp, "create-temp", "EACCES", `EACCES: permission denied, open '${tmp}'`, startedAt, 1)
+    fail failed
+  }
+  try {
+    files.chmod(tmp, opts.mode ?? 0o644)
+  } catch (e: NotFound | Denied) {
+    const failed = failedTemp(path, tmp, "write", "EACCES", `EACCES: permission denied, chmod '${tmp}'`, startedAt, 1)
+    fail failed
+  }
+  let renameAttempts = 0
+  while (true) {
+    renameAttempts += 1
+    try {
+      files.rename(tmp, path)
+      break
+    } catch (e: NotFound) {
+      const failed = failedTemp(path, tmp, "rename", "ENOENT", `ENOENT: no such file or directory, rename '${tmp}' -> '${path}'`, startedAt, renameAttempts)
+      fail failed
+    } catch (e: Denied) {
+      const delay = renameRetryDelayMs("EPERM", renameAttempts)
+      if (delay == null) {
+        const failed = failedTemp(path, tmp, "rename", "EPERM", `EPERM: operation not permitted, rename '${tmp}' -> '${path}'`, startedAt, renameAttempts)
+        fail failed
+      }
+      clock.sleep(delay)
+    }
+  }
+  const elapsedMs = clock.now() - startedAt
+  if (renameAttempts > 1) {
+    noteRetriedSuccess(path, renameAttempts, elapsedMs, clock.now())
+  }
+  return { attempts: renameAttempts, elapsedMs, retriedTransient: renameAttempts > 1 }
+}

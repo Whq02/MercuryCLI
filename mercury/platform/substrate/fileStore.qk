@@ -1,0 +1,7 @@
+function publishAtomic(path: string, contents: string) uses files, shell, clock, random fails durablePublish.DurablePublishError {
+  durablePublish.durableAtomicPublishSync(path, contents, {})
+}
+
+function publishAtomicSync(path: string, contents: string, opts: durablePublish.DurablePublishOptions): durablePublish.DurablePublishReport uses files, shell, clock, random fails durablePublish.DurablePublishError {
+  return durablePublish.durableAtomicPublishSync(path, contents, opts)
+}

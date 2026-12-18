@@ -74,11 +74,19 @@ function readSettingsFileUncached(filePath: string): Parsed uses files, shell {
   try {
     raw = files.read(filePath)
   } catch (e: NotFound) {
+    const kept = projectConsent.consentedText(filePath, null)
+    if (kept != null) {
+      return settingsFromText(filePath, kept)
+    }
     return { settings: null, errors: [] }
   } catch (e: Denied) {
     return { settings: null, errors: [validation.fault(filePath, "", `settings file unreadable: EACCES: permission denied, open '${filePath}'`)] }
   }
-  return settingsFromText(filePath, raw)
+  const approved = projectConsent.consentedText(filePath, raw)
+  if (approved == null) {
+    return { settings: null, errors: [] }
+  }
+  return settingsFromText(filePath, approved)
 }
 
 function settingsFromText(filePath: string, raw: string): Parsed uses files, shell {
