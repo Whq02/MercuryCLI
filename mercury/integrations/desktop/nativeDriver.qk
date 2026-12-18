@@ -1,0 +1,7 @@
+type DesktopDriverLoad = { state: "ok", driver: desktopDriver.DesktopDriver } | { state: "unavailable", note: string, remedy: string | null }
+
+const NATIVE_DRIVER_NOT_YET = "the native desktop driver is not built yet \u{2014} waits for integrations/desktop/nativeDriver's door to the system's own input and screen calls"
+
+function resolveNativeDesktopDriver(): DesktopDriverLoad {
+  return { state: "unavailable", note: NATIVE_DRIVER_NOT_YET, remedy: null }
+}

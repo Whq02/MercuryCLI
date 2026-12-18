@@ -1,0 +1,37 @@
+type DesktopDriverResolution = { state: "ok", driver: desktopDriver.DesktopDriver, source: "override" | "vendored" | "workspace" } | { state: "unavailable", note: string, remedy: string | null }
+
+let resolved: DesktopDriverResolution | null = null
+let permissions: desktopDriver.DesktopPermissions | null = null
+
+door function heldResolution(): DesktopDriverResolution | null {
+  return resolved
+}
+
+door function keepResolution(resolution: DesktopDriverResolution) {
+  resolved = resolution
+}
+
+function resolveDesktopDriver(): DesktopDriverResolution {
+  const held = heldResolution()
+  if (held != null) {
+    return held
+  }
+  const native = nativeDriver.resolveNativeDesktopDriver()
+  switch (native.state) {
+    case "unavailable":
+      return { state: "unavailable", note: native.note, remedy: native.remedy }
+    case "ok": {
+      const made: DesktopDriverResolution = { state: "ok", driver: native.driver, source: native.driver.describe().source }
+      keepResolution(made)
+      return made
+    }
+  }
+}
+
+door function rememberDesktopPermissions(answer: desktopDriver.DesktopPermissions) {
+  permissions = answer
+}
+
+door function lastDesktopPermissions(): desktopDriver.DesktopPermissions | null {
+  return permissions
+}

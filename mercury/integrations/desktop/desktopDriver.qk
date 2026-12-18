@@ -1,0 +1,117 @@
+type DesktopButton = "left" | "right" | "middle"
+
+type DesktopModifier = "shift" | "control" | "alt" | "super"
+
+type DesktopPoint = { x: float, y: float }
+
+type DesktopBounds = { x: float, y: float, width: float, height: float }
+
+type DesktopDisplay = { index: int, id: string, originX: float, originY: float, width: float, height: float, scale: float, primary: bool, work?: DesktopBounds }
+
+type DesktopDisplays = { displays: DesktopDisplay[], fingerprint: string, spanning?: bool }
+
+type DesktopCapture = { png: int[], width: int, height: int, scale: float, display: int, displayId: string, originX: float, originY: float, capturedAt: int }
+
+type DesktopApplication = { identity: string, name: string, pid: int | null, title: string | null, bounds: DesktopBounds | null, windowId?: string | null, tty?: string | null, webEngine?: bool }
+
+type DesktopCursor = { x: float, y: float, display: int | null }
+
+type DesktopTreeElement = { depth: int, role: string, title: string | null, value: string | null, frame: DesktopBounds | null, focused?: bool, nth?: int, offscreen?: bool }
+
+type DesktopVisibleRange = { location: int, length: int }
+
+type DesktopFocusedText = { text: string, role: string, title: string | null, visibleRange?: DesktopVisibleRange | null, truncated?: bool }
+
+type DesktopScrollReceipt = { scrolled: bool, road: "action" | "wheel" | null, frame: DesktopBounds | null, note: string | null }
+
+type DesktopClickablePoint = { point: DesktopPoint | null, road: "native" | "hit-test" | null, note: string | null }
+
+type DesktopValueReceipt = { set: bool, value: string | null, note: string | null }
+
+type DesktopTree = { elements: DesktopTreeElement[], focused?: DesktopTreeElement | null, truncated: bool, reason: string | null, scope?: "window" | "app", webContent?: "available" | "absent" | "pending", webSurface?: bool }
+
+type DesktopTreeLimits = { depth: int, count: int, scope?: "window" | "app", observation?: bool }
+
+type DesktopGrant = "granted" | "denied" | "not-required" | "unknown"
+
+type DesktopSessionKind = "desktop" | "no-display" | "wayland" | "locked" | "service" | "unknown"
+
+type DesktopPermissions = { session: DesktopSessionKind, screenCapture: DesktopGrant, input: DesktopGrant, reason: string | null }
+
+type DesktopHeld = { buttons: DesktopButton[], keys: string[] }
+
+type DesktopActKind = "move" | "down" | "up" | "click" | "drag" | "scroll" | "keyTap" | "keyDown" | "keyUp" | "type" | "release"
+
+type DesktopActReceipt = { act: DesktopActKind, at: DesktopPoint | null, completedAt: int }
+
+type DesktopErrorKind = "unavailable" | "permission" | "session" | "display" | "input" | "busy" | "aborted" | "defect"
+
+type DesktopError = { kind: DesktopErrorKind, note: string, remedy?: string }
+
+type DesktopAnswer<T> = { state: "ok", value: T } | { state: "error", error: DesktopError }
+
+type DesktopDriverFacts = { kind: "native", version: string, platform: string, source: "override" | "vendored" | "workspace" }
+
+type DesktopCompanionLaunch = { command: string, args: string[] }
+
+type DesktopTypeOptions = { gapMs?: int }
+
+type DesktopDriver = {
+  describe: (() => DesktopDriverFacts),
+  permissions: (() => DesktopAnswer<DesktopPermissions> uses files, shell, clock, screen),
+  permissionsNow?: (() => DesktopAnswer<DesktopPermissions> uses files, shell, clock, screen),
+  requestPermissions: (() => DesktopAnswer<DesktopPermissions> uses files, shell, clock, screen),
+  displays: (() => DesktopAnswer<DesktopDisplays> uses files, shell, clock, screen),
+  capture: ((display: int) => DesktopAnswer<DesktopCapture> uses files, shell, clock, screen),
+  captureRegion?: ((display: int, bounds: DesktopBounds) => DesktopAnswer<DesktopCapture> uses files, shell, clock, screen),
+  focusedText?: ((app: DesktopApplication) => DesktopAnswer<DesktopFocusedText | null> uses files, shell, clock, screen),
+  readElement?: ((app: DesktopApplication, element: DesktopTreeElement) => DesktopAnswer<DesktopFocusedText | null> uses files, shell, clock, screen),
+  scrollToVisible?: ((app: DesktopApplication, element: DesktopTreeElement) => DesktopAnswer<DesktopScrollReceipt> uses files, shell, clock, screen),
+  setValue?: ((app: DesktopApplication, element: DesktopTreeElement, text: string) => DesktopAnswer<DesktopValueReceipt> uses files, shell, clock, screen),
+  clickablePoint?: ((app: DesktopApplication, element: DesktopTreeElement) => DesktopAnswer<DesktopClickablePoint> uses files, shell, clock, screen),
+  readClipboard?: (() => DesktopAnswer<string> uses files, shell, clock, screen),
+  findApplication?: ((name: string) => DesktopAnswer<DesktopApplication> uses files, shell, clock, screen),
+  activateApplication?: ((app: DesktopApplication) => DesktopAnswer<DesktopApplication> uses files, shell, clock, screen),
+  frontmostApplication: (() => DesktopAnswer<DesktopApplication> uses files, shell, clock, screen),
+  ownTerminalApplication: ((front: DesktopApplication | null) => DesktopAnswer<DesktopApplication | null> uses files, shell, clock, screen),
+  accessibilityTree: ((app: DesktopApplication, limits: DesktopTreeLimits) => DesktopAnswer<DesktopTree> uses files, shell, clock, screen),
+  cursor: (() => DesktopAnswer<DesktopCursor> uses files, shell, clock, screen),
+  mouseMove: ((to: DesktopPoint) => DesktopAnswer<DesktopActReceipt> uses files, shell, clock, screen),
+  mouseDown: ((button: DesktopButton) => DesktopAnswer<DesktopActReceipt> uses files, shell, clock, screen),
+  mouseUp: ((button: DesktopButton) => DesktopAnswer<DesktopActReceipt> uses files, shell, clock, screen),
+  click: ((at: DesktopPoint, button: DesktopButton, count: int) => DesktopAnswer<DesktopActReceipt> uses files, shell, clock, screen),
+  drag: ((from: DesktopPoint, to: DesktopPoint, button: DesktopButton) => DesktopAnswer<DesktopActReceipt> uses files, shell, clock, screen),
+  scroll: ((at: DesktopPoint, deltaX: float, deltaY: float) => DesktopAnswer<DesktopActReceipt> uses files, shell, clock, screen),
+  keyTap: ((key: string, modifiers: DesktopModifier[]) => DesktopAnswer<DesktopActReceipt> uses files, shell, clock, screen),
+  keyDown: ((key: string) => DesktopAnswer<DesktopActReceipt> uses files, shell, clock, screen),
+  keyUp: ((key: string) => DesktopAnswer<DesktopActReceipt> uses files, shell, clock, screen),
+  typeText: ((text: string, options: DesktopTypeOptions) => DesktopAnswer<DesktopActReceipt> uses files, shell, clock, screen),
+  held: (() => DesktopAnswer<DesktopHeld> uses files, shell, clock, screen),
+  releaseAll: (() => DesktopAnswer<DesktopHeld> uses files, shell, clock, screen),
+  companion?: (() => DesktopCompanionLaunch | null),
+  close: (() => void uses files, shell, clock, screen),
+}
+
+const DESKTOP_KEY_NAMES = ["enter", "tab", "escape", "backspace", "delete", "space", "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "shift", "control", "alt", "super"]
+
+const TREE_UNANSWERED_REASON = "an element whose children could not be read (its application did not answer)"
+
+function isDesktopKey(key: string): bool {
+  if (DESKTOP_KEY_NAMES.includes(key)) {
+    return true
+  }
+  if (key.length != 1) {
+    return false
+  }
+  const code = key.charCodeAt(0)
+  return code >= 32 && code <= 126
+}
+
+function displaysFingerprint(displays: DesktopDisplay[]): string {
+  const text = displays.map(d => `${d.id}:${d.originX},${d.originY},${d.width}x${d.height}@${d.scale}`).join("|")
+  return hash.sha256Hex(text).slice(0, 16)
+}
+
+function desktopAbortedAnswer<T>(_like: T | null): DesktopAnswer<T> {
+  return { state: "error", error: { kind: "aborted", note: "the act was interrupted before it completed; every held key and button was released" } }
+}
