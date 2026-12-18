@@ -16,6 +16,8 @@ type Logins = {
   flow: loginsFlowLines.OpenFlow | null,
   pickSel: int,
   draft: string,
+  held: string,
+  apiReceipt: string,
   copied: bool,
   notice: string | null,
   hover: int,
@@ -154,8 +156,17 @@ function resolvePick(mut l: Logins, pick: string, value: string) uses files, she
   })
 }
 
+function skipReceipt(l: Logins, leg: string): string {
+  return leg == "xai-management" ? `${l.apiReceipt} Management key unchanged; /logins xai adds it later.` : `${l.apiReceipt} Admin API key unchanged; /logins mistral adds it later.`
+}
+
 function keyEscape(mut l: Logins, leg: string) {
   l.draft = ""
+  l.held = ""
+  if (leg == "xai-management" || leg == "mistral-admin") {
+    l.flow = loginsFlowLines.receiptFlow(skipReceipt(l, leg), true, false)
+    return
+  }
   match (leg) {
     "anthropic-key" | "anthropic-workspace" => openPick(l, "anthropic", 0),
     "openai-key" => openPick(l, "openai", 0),
@@ -173,7 +184,34 @@ function keyEscape(mut l: Logins, leg: string) {
 function submitKey(mut l: Logins, leg: string, now: int) uses files, shell, screen, network, random, clock, secrets {
   const flow = l.flow
   const value = l.draft.trim()
-  if (value == "" || flow == null) {
+  if (flow == null) {
+    return
+  }
+  if (value == "") {
+    if (leg == "xai-management" || leg == "mistral-admin") {
+      l.flow = loginsFlowLines.receiptFlow(skipReceipt(l, leg), true, false)
+    } else if (leg == "xai" && xaiAccounts.resolveXaiApiKey() != null) {
+      l.apiReceipt = "xAI API key kept."
+      showKeyLeg(l, "xai-management")
+    }
+    return
+  }
+  if (leg == "anthropic-key" || leg == "anthropic-workspace") {
+    l.flow = { ...flow, note: null, storing: true }
+    paint(l, clock.now())
+    const key = leg == "anthropic-workspace" ? l.held : value
+    const outcome = anthropicLogin.storeAnthropicApiKeyLogin(key, leg == "anthropic-workspace" ? value : "")
+    l.draft = ""
+    if (outcome.stored) {
+      l.held = ""
+      l.flow = loginsFlowLines.receiptFlow(outcome.receipt, true, false)
+      refreshFacts(l, now)
+    } else if (outcome.needsWorkspace) {
+      l.held = key
+      showKeyLeg(l, "anthropic-workspace")
+    } else {
+      l.flow = { ...flow, note: outcome.receipt, storing: false }
+    }
     return
   }
   const guard = loginsPickLines.keyLegGuardOpts(leg)
@@ -184,13 +222,19 @@ function submitKey(mut l: Logins, leg: string, now: int) uses files, shell, scre
   }
   l.flow = { ...flow, note: null, storing: true }
   paint(l, clock.now())
-  const outcome = loginsKeyLegs.storeKey(leg, value)
+  const outcome = leg == "xai-management" ? xaiLogin.storeXaiManagementKeyLogin(value) : leg == "mistral-admin" ? mistralLogin.storeMistralAdminKeyLogin(value) : loginsKeyLegs.storeKey(leg, value)
   if (!outcome.stored) {
     l.flow = { ...flow, note: outcome.receipt, storing: false }
     return
   }
   l.draft = ""
-  l.flow = loginsFlowLines.receiptFlow(outcome.receipt, outcome.ok, false)
+  if (leg == "xai" || leg == "mistral") {
+    l.apiReceipt = outcome.receipt
+    showKeyLeg(l, leg == "xai" ? "xai-management" : "mistral-admin")
+    refreshFacts(l, now)
+    return
+  }
+  l.flow = loginsFlowLines.receiptFlow(leg == "xai-management" || leg == "mistral-admin" ? `${l.apiReceipt} ${outcome.receipt}` : outcome.receipt, outcome.ok, false)
   refreshFacts(l, now)
 }
 
@@ -378,6 +422,8 @@ function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, d
     flow: null,
     pickSel: 0,
     draft: "",
+    held: "",
+    apiReceipt: "",
     copied: false,
     notice: null,
     hover: -1,

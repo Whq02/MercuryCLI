@@ -46,6 +46,18 @@ type Entered = { flow: Flow, guide: Guide, pressed: settingsPopup.Pressed }
 let guide: Guide = { step: 1, note: "", field: "id", clientId: "", back: "step4", gateAt: 0, gatePresses: 0 }
 
 let anthropicHeld = ""
+let xaiApiReceipt = "xAI API key kept."
+let xaiKeyHeld = false
+
+const XAI_MANAGEMENT_KEYS = "console.x.ai/team/default/management-keys"
+
+door function xaiKeyStanding(held: bool) {
+  xaiKeyHeld = held
+}
+
+function xaiKept(receipt: string): string {
+  return `${receipt} Management key unchanged; add one later through /logins xai.`
+}
 
 door function keyRefused(receipt: string, needsWorkspace: bool, key: string) {
   anthropicHeld = needsWorkspace ? key : ""
@@ -292,6 +304,17 @@ door function wanted(): Wanted {
 }
 
 door function stored(outcome: compatRoadLogin.Stored, states: Map<string, string>, slots: Map<string, signin.Slot[]>) {
+  if (flow.name == "xai" && flow.way == "key" && outcome.stored) {
+    xaiApiReceipt = outcome.receipt
+    const page = `https://${XAI_MANAGEMENT_KEYS}`
+    flow = { ...flow, running: false, level: "key", way: "management", field: "", note: "", page, opened: "", states, slots }
+    return
+  }
+  if (flow.name == "xai" && flow.way == "management" && outcome.stored) {
+    const receipt = `${xaiApiReceipt} ${outcome.receipt}`
+    flow = { ...flow, running: false, level: "receipt", receipt, changed: receipt, field: "", note: "", states, slots }
+    return
+  }
   if (!outcome.stored) {
     flow = { ...flow, running: false, note: outcome.receipt, states, slots }
     return
@@ -587,10 +610,28 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
     return { position: 0 }
   }
   if (flow.level == "key") {
+    if (key.name == "escape" && flow.name == "xai" && flow.way == "management" && !flow.running) {
+      const receipt = xaiKept(xaiApiReceipt)
+      flow = { ...flow, level: "receipt", receipt, changed: receipt, field: "", note: "" }
+      return { position: 0 }
+    }
     if (key.name == "escape") {
       anthropicHeld = ""
       flow = { ...flow, level: home, field: "", note: "" }
       return { position: 0 }
+    }
+    if (key.name == "enter" && flow.field.trim() == "" && !flow.running && flow.name == "xai") {
+      if (flow.way == "management") {
+        const receipt = xaiKept(xaiApiReceipt)
+        flow = { ...flow, level: "receipt", receipt, changed: receipt, field: "", note: "" }
+        return { position: 0 }
+      }
+      if (xaiKeyHeld) {
+        xaiApiReceipt = "xAI API key kept."
+        const page = `https://${XAI_MANAGEMENT_KEYS}`
+        flow = { ...flow, way: "management", field: "", note: "", page, opened: "" }
+        return pageRun(page)
+      }
     }
     if (key.name == "enter") {
       if (flow.field.trim() == "" || flow.running) {
@@ -869,6 +910,10 @@ function wrapped(mut rows: string[], text: string, inner: int, pad: string, ink:
 }
 
 function keyLines(view: Shot): string[] {
+  if (view.name == "xai" && view.way == "management") {
+    const page = `https://${XAI_MANAGEMENT_KEYS}`
+    return ["Connect xAI \u{2014} management key (optional)", view.opened == page ? `${XAI_MANAGEMENT_KEYS} is open in your browser: an optional management key from there unlocks the team usage meter.` : xaiUsageState.XAI_MANAGEMENT_KEY_PAGE, "Needs Management Keys Read + Write permission in the console. Stored auth-scoped (mode 600); XAI_MANAGEMENT_API_KEY wins."]
+  }
   if (view.name == "gemini") {
     return geminiConnectGuide.geminiKeyLegLines(openedWord(view.opened, geminiConnectGuide.GEMINI_KEY_PAGE))
   }
@@ -936,7 +981,7 @@ function keyCard(mut rows: string[], view: Shot, inner: int, tok: mercuryTokens.
     wrapped(rows, view.note, inner - 2, pad, tok.warning)
     rows.push("")
   }
-  rows.push(pad + color.paint(view.name == "anthropic" ? "\u{21b5} save \u{b7} esc back" : "esc back", tok.textMuted))
+  rows.push(pad + color.paint(view.name == "anthropic" ? "\u{21b5} save \u{b7} esc back" : view.name == "xai" ? (view.way == "management" ? "enter empty or esc skips \u{2014} API key stays" : "enter empty keeps an existing API key \u{b7} esc back") : "esc back", tok.textMuted))
 }
 
 function slotCardRows(mut rows: string[], geometry: settingsPopup.SettingsPopupGeometry, typed: string, leg: int, tok: mercuryTokens.Tokens) {
