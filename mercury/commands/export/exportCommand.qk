@@ -23,7 +23,7 @@ function truncate(text: string): string {
   return `${text.slice(0, end)}\n[${text.length - end} characters cut]`
 }
 
-function transcriptExport(history: dialog.Turn[], id: string, cwd: string, model: string): TranscriptExport fails regexparse.BadPattern | regexprog.TooBig {
+function transcriptExport(history: dialog.Turn[], id: string, cwd: string): TranscriptExport fails regexparse.BadPattern | regexprog.TooBig {
   const redactor = redactSecrets.createSecretRedactor([])
   function redacted(text: string): string {
     return redactSecrets.redact(redactor, text)
@@ -39,7 +39,12 @@ function transcriptExport(history: dialog.Turn[], id: string, cwd: string, model
   }
   let rows: ExportMessage[] = []
   let started: string | null = null
+  let models: string[] = []
   for (const turn of history) {
+    const used = turn.model
+    if (turn.role == "assistant" && used != null && used != "" && !models.includes(used)) {
+      models.push(used)
+    }
     const at = stamp(turn.at)
     if (started == null && at != "") {
       started = at
@@ -69,7 +74,7 @@ function transcriptExport(history: dialog.Turn[], id: string, cwd: string, model
       rows.push({ role: turn.role, at, text, tools: used })
     }
   }
-  return { session: { id, started, cwd, models: [model] }, messages: rows }
+  return { session: { id, started, cwd, models }, messages: rows }
 }
 
 function transcriptExportText(document: TranscriptExport): string {
@@ -235,7 +240,7 @@ function sessionName(record: string): string {
 
 function content(chatting: chat.Chatting, asJson: bool): string | null uses files, shell {
   const cwd = shell.env("PWD") ?? "."
-  const document = transcriptExport(transcriptReader.history(chatting.kept.record), sessionName(chatting.kept.record), cwd, chatting.selector) catch {
+  const document = transcriptExport(transcriptReader.history(chatting.kept.record), sessionName(chatting.kept.record), cwd) catch {
     return null
   }
   return asJson ? `${indented(json.stringify(document))}\n` : transcriptExportText(document)
