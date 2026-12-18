@@ -18,9 +18,13 @@ function rowKind(part: dialog.Part): string {
   return "plain"
 }
 
+function capsuleReceipt(part: dialog.Part): bool {
+  return part.kind == "text" && part.fields != null && wirecore.text(part.fields, "capsuleReceipt") != ""
+}
+
 function rowsOf(parts: dialog.Part[]): Row[] {
   let rows: Row[] = []
-  for (const part of parts) {
+  for (const part of parts.filter(each => !capsuleReceipt(each))) {
     const kind = rowKind(part)
     const last = rows.length - 1
     if (last >= 0 && (kind == "plain" || kind == "result") && rows[last].kind == kind) {
