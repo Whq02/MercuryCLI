@@ -169,3 +169,16 @@ function formatMercuryDaemonStatus(status: MercuryDaemonStatus, cwd: string): st
   }
   return lines.join("\n")
 }
+
+function helperPidsOfHome(): int[] uses files, shell, network, clock {
+  let pids: int[] = []
+  const daemon = controlSocket.readDaemonState()
+  if (daemon != null && ownerWatch.isProcessAlive(daemon.pid)) {
+    pids.push(daemon.pid)
+  }
+  const plane = handshake.handshakeDaemon(1500).daemon?.pid
+  if (plane != null && !pids.includes(plane)) {
+    pids = [plane, ...pids]
+  }
+  return pids
+}

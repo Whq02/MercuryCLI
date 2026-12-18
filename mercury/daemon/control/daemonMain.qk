@@ -47,6 +47,10 @@ function daemonMain(args: string[]): int uses files, shell, screen, network, clo
 }
 
 function daemonStopCmd(): int uses files, shell, screen, network, clock {
+  if (hostedCaller.hostedCallerOf(status.helperPidsOfHome()).hosted) {
+    screen.error(hostedCaller.hostedCallerRefusalLine("stop"))
+    return 1
+  }
   const stopped = stopDaemons.stopEveryDaemon(12000)
   const reply = stopped.reply
   let code = 0
