@@ -1,0 +1,189 @@
+type Last = { tok: int, stmt: int, list: int, loops: int[] }
+
+function check(mut t: schema.Tree, mut b: schema.Table, loop: int, decl: int) {
+  if (b.error != "" || !place(t, t.nodes[loop].kids[0])) {
+    return
+  }
+  const body = t.nodes[loop].kids[1]
+  let last: Last = { tok: -1, stmt: -1, list: -1, loops: [] }
+  let up: int[] = []
+  let loops: int[] = []
+  written(t, body, decl, up, loops, last)
+  if (last.tok < 0) {
+    return
+  }
+  up = []
+  loops = []
+  if (used(t, body, decl, up, loops, last, false)) {
+    return
+  }
+  const name = t.nodes[decl].text
+  diag.reject(t, b, last.stmt, "this changes " + name + ", the loop's own copy of the item, and nothing reads " + name + " afterwards: to change what the loop goes over, loop over its indexes and write through them, as in for (let i = 0; i < xs.length; i += 1) { xs[i].field = value }, or m.set(key, value) for a map")
+}
+
+function place(t: schema.Tree, id: int): bool {
+  const kind = t.nodes[id].tag
+  if (kind == tag.NAME) {
+    return t.nodes[id].ref >= 0
+  }
+  return (kind == tag.MEMBER || kind == tag.INDEX) && place(t, t.nodes[id].kids[0])
+}
+
+function link(t: schema.Tree, id: int): bool {
+  const kind = t.nodes[id].tag
+  return kind == tag.MEMBER || kind == tag.INDEX || kind == tag.OPTIONAL_MEMBER
+}
+
+function top(t: schema.Tree, up: int[], id: int): int {
+  let at = id
+  let k = up.length - 1
+  while (k >= 0 && link(t, up[k]) && t.nodes[up[k]].kids[0] == at) {
+    at = up[k]
+    k -= 1
+  }
+  return at
+}
+
+function above(t: schema.Tree, up: int[], id: int): int {
+  let at = id
+  let k = up.length - 1
+  while (k >= 0 && link(t, up[k]) && t.nodes[up[k]].kids[0] == at) {
+    at = up[k]
+    k -= 1
+  }
+  return k < 0 ? -1 : up[k]
+}
+
+function changing(name: string): bool {
+  return name == "push" || name == "pop" || name == "set" || name == "delete" || name == "sort" || name == "reverse" || name == "splice" || name == "shift" || name == "unshift"
+}
+
+function writes(t: schema.Tree, up: int[], id: int): bool {
+  const path = top(t, up, id)
+  const parent = above(t, up, id)
+  if (parent < 0) {
+    return false
+  }
+  const kids = t.nodes[parent].kids
+  if (t.nodes[parent].tag == tag.ASSIGN) {
+    return kids[0] == path
+  }
+  if (t.nodes[parent].tag != tag.CALL) {
+    return false
+  }
+  if (kids[0] == path) {
+    return path != id && t.nodes[path].tag == tag.MEMBER && changing(t.nodes[path].text)
+  }
+  const callee = t.nodes[parent].ref
+  if (callee < 0 || t.nodes[callee].tag != tag.FN) {
+    return false
+  }
+  const params = t.nodes[t.nodes[callee].kids[0]].kids
+  for (let k = 1; k < kids.length && k <= params.length; k += 1) {
+    if (kids[k] == path && t.nodes[params[k - 1]].tag == tag.MUT_PARAM) {
+      return true
+    }
+  }
+  return false
+}
+
+function looping(t: schema.Tree, id: int): bool {
+  const kind = t.nodes[id].tag
+  return kind == tag.WHILE_STMT || kind == tag.FOR_STMT || kind == tag.FOR_OF
+}
+
+function written(t: schema.Tree, id: int, decl: int, mut up: int[], mut loops: int[], mut last: Last) {
+  if (id < 0) {
+    return
+  }
+  if (t.nodes[id].tag == tag.NAME && t.nodes[id].ref == decl) {
+    if (writes(t, up, id) && t.nodes[id].tok > last.tok) {
+      const path = top(t, up, id)
+      const parent = above(t, up, id)
+      last.tok = t.nodes[id].tok
+      last.stmt = parent
+      last.list = t.nodes[parent].tag == tag.ASSIGN && t.nodes[parent].text == "=" && t.nodes[path].tag == tag.INDEX ? t.nodes[path].kids[0] : -1
+      last.loops = loops
+    }
+    return
+  }
+  up.push(id)
+  if (looping(t, id)) {
+    loops.push(id)
+  }
+  for (const kid of t.nodes[id].kids) {
+    written(t, kid, decl, up, loops, last)
+  }
+  if (looping(t, id)) {
+    loops.pop()
+  }
+  up.pop()
+}
+
+function spelled(t: schema.Tree, id: int): string {
+  const kind = t.nodes[id].tag
+  if (kind == tag.NAME) {
+    return t.nodes[id].text
+  }
+  if (kind == tag.INDEX) {
+    return spelled(t, t.nodes[id].kids[0]) + "[]"
+  }
+  return link(t, id) ? spelled(t, t.nodes[id].kids[0]) + "." + t.nodes[id].text : "?"
+}
+
+function spared(t: schema.Tree, path: int, last: Last): bool {
+  if (last.list < 0 || !link(t, path)) {
+    return false
+  }
+  const list = spelled(t, last.list)
+  let at = path
+  while (link(t, at)) {
+    const kind = t.nodes[at].tag
+    const inner = t.nodes[at].kids[0]
+    if ((kind == tag.INDEX || kind == tag.MEMBER && t.nodes[at].text == "length") && spelled(t, inner) == list) {
+      return true
+    }
+    at = inner
+  }
+  return false
+}
+
+function shared(loops: int[], others: int[]): bool {
+  for (const one of loops) {
+    for (const other of others) {
+      if (one == other) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function used(t: schema.Tree, id: int, decl: int, mut up: int[], mut loops: int[], last: Last, within: bool): bool {
+  if (id < 0) {
+    return false
+  }
+  if (t.nodes[id].tag == tag.NAME && t.nodes[id].ref == decl) {
+    if (writes(t, up, id)) {
+      return false
+    }
+    const path = top(t, up, id)
+    if (path == id || !within && t.nodes[id].tok > last.tok) {
+      return true
+    }
+    return shared(loops, last.loops) && !spared(t, path, last)
+  }
+  up.push(id)
+  if (looping(t, id)) {
+    loops.push(id)
+  }
+  let found = false
+  for (const kid of t.nodes[id].kids) {
+    found = found || used(t, kid, decl, up, loops, last, within || id == last.stmt)
+  }
+  if (looping(t, id)) {
+    loops.pop()
+  }
+  up.pop()
+  return found
+}

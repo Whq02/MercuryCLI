@@ -109,6 +109,10 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
         scopes.bind(t, b, s, second, items[1])
       }
       walk(t, b, s, t.nodes[id].kids[1])
+      copied.check(t, b, id, id)
+      if (second >= 0) {
+        copied.check(t, b, id, second)
+      }
       s.loops -= 1
       s.top = top
       s.narrow = narrow
