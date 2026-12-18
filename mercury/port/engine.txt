@@ -311,3 +311,5 @@ src/engine/attachment-shapes/missionStatus.ts -> mercury/engine/attachments/turn
 src/engine/attachment-shapes/samplesRoad.ts -> mercury/engine/attachments/turnAttachments.qk (folded: samplesRoadAttachment; its two texts are prompts.SAMPLES_ROAD_ON and SAMPLES_ROAD_OFF)
 src/engine/attachment-shapes/taskStatus.ts -> mercury/integrations/event-hooks/background.qk (folded: getBackgroundHookAttachments; getUnifiedTaskAttachments' offsets and evictions wait for engine/task-framework/taskRegistry)
 src/engine/attachments/attachments.ts -> mercury/engine/attachments/turnAttachments.qk (folded: today's file only gathers the attachment modules' names; each is reached by its own file here)
+src/engine/compaction-window/operatorMessages.ts -> mercury/engine/compaction/foldLedger.qk (folded: operatorTextOf and steerTextOf over the record's rows, beside the ledger that reads them)
+src/engine/cwdMemo.ts -> mercury/engine/requestContext.qk (folded: the system and user context are kept per working directory in its two maps; differs: no cap of 64 directories)
