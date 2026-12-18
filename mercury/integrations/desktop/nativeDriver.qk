@@ -1136,9 +1136,6 @@ function nativeDescribeFacts(): desktopDriver.DesktopDriverFacts {
 }
 
 function resolveNativeDesktopDriver(): DesktopDriverLoad uses files {
-  if (files.system() == "windows") {
-    return { state: "unavailable", note: nativeHost.WINDOWS_NOT_YET, remedy: null }
-  }
   keepPlatform(platformName())
   markClosed(false)
   return { state: "ok", driver: nativeDriverRecord() }

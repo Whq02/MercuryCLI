@@ -364,6 +364,7 @@ src/integrations/mcp/client/fetch.ts -> mercury/integrations/mcp/mcpHttp.qk (fol
 src/integrations/acp/server/replay.ts -> mercury/integrations/acp/server/replay.qk (the transcript is read and its line elected here, as loadTranscriptFile and sessionLineOf)
 src/integrations/acp/acpLoginScreen.tsx -> mercury/integrations/acp/acpLoginScreen.qk (the sign-in is the logins screen the first run shows, closed at the first sign-in)
 src/integrations/desktop/nativeDriver.ts -> mercury/integrations/desktop/nativeDriver.qk (the native pack is Quicksilver itself: each driver call runs `quicksilver desktop-host` once, as today's capture and tree children do, with macOS through the system door and Linux speaking X11 itself; the Windows driver is not built yet, so Computer stays off there)
+src/integrations/desktop/nativeDriver.ts -> mercury/integrations/desktop/nativeDriver.qk (the native pack is Quicksilver itself: each driver call runs `quicksilver desktop-host` once, as today's capture and tree children do, with macOS through the system door, Linux speaking X11 itself, and Windows through the system door (user32, gdi32 and UI Automation), written from the docs and built, never run)
 src/integrations/desktop/companionWire.ts -> mercury/integrations/desktop/companionWire.qk (companionWire.json's version, limits and messages are written in it)
 src/integrations/desktop/companionData.ts -> mercury/integrations/desktop/companionData.qk
 src/integrations/desktop/companionScreen.ts -> mercury/integrations/desktop/companionScreen.qk
