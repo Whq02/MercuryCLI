@@ -1,10 +1,11 @@
 const ZAI_API_BASE_URL = "https://api.z.ai/api/paas/v4"
 const ZAI_CODING_API_BASE_URL = "https://api.z.ai/api/coding/paas/v4"
 const ZAI_KEY_PLAN_ENV = "ZAI_KEY_PLAN"
+const ZAI_KEY_PLAN_SECRET = "zai-key-plan"
 
 type ZaiApiPlan = "general" | "coding"
 
-type Plan = { plan: ZaiApiPlan, source: "env" | "learned" | "assumed", unknown: string }
+type Plan = { plan: ZaiApiPlan, source: "stored" | "env" | "learned" | "assumed", unknown: string }
 
 type Read = { listed: compatRoadCatalogue.Listed, said?: string, http?: int }
 
@@ -18,12 +19,43 @@ door function remember(next: ZaiApiPlan) {
   learned = next
 }
 
-function zaiPlan(): Plan uses shell {
+door function storedZaiKeyPlan(): string uses secrets {
+  try {
+    return secrets.get("zai") != null && secrets.get(ZAI_KEY_PLAN_SECRET) == "coding" ? "coding" : ""
+  } catch {
+    return ""
+  }
+}
+
+door function keepStoredZaiKeyPlan(plan: ZaiApiPlan) uses secrets {
+  try {
+    if (plan == "coding") {
+      secrets.set(ZAI_KEY_PLAN_SECRET, "coding")
+    } else if (secrets.get(ZAI_KEY_PLAN_SECRET) != null) {
+      secrets.remove(ZAI_KEY_PLAN_SECRET)
+    }
+  } catch {
+    return
+  }
+}
+
+door function storedKeyOnly(): bool uses secrets {
+  try {
+    return (secrets.env("ZAI_API_KEY") ?? "").trim() == "" && (secrets.get("zai") ?? "").trim() != ""
+  } catch {
+    return false
+  }
+}
+
+function zaiPlan(): Plan uses shell, secrets {
   const word = (shell.env(ZAI_KEY_PLAN_ENV) ?? "").trim().toLowerCase()
+  const unknown = word == "" || word == "general" || word == "coding" ? "" : `${ZAI_KEY_PLAN_ENV}=${word} is not a plan Mercury knows \u{2014} coding (a GLM Coding Plan key) or general; unset it and the plan is read from the key's own models list`
+  if (storedKeyOnly()) {
+    return { plan: storedZaiKeyPlan() == "coding" ? "coding" : "general", source: "stored", unknown }
+  }
   if (word == "general" || word == "coding") {
     return { plan: word, source: "env", unknown: "" }
   }
-  const unknown = word == "" ? "" : `${ZAI_KEY_PLAN_ENV}=${word} is not a plan Mercury knows \u{2014} coding (a GLM Coding Plan key) or general; unset it and the plan is read from the key's own models list`
   const known = planned()
   return known != null ? { plan: known, source: "learned", unknown } : { plan: "general", source: "assumed", unknown }
 }

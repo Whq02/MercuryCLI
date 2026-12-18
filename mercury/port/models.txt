@@ -718,3 +718,10 @@ src/models/local-engine/install.ts -> mercury/models/local-engine/engineInstall.
 src/models/local-engine/pull.ts -> mercury/models/local-engine/enginePull.qk
 src/models/local-engine/serve.ts -> mercury/models/local-engine/engineServe.qk
 src/models/roads/gemini/geminiFiles.ts -> mercury/models/roads/gemini/geminiFiles.qk (the pin is made in prepared, before the body; a pinned part carries its uri, which the interactions wire puts first in its user_input step; pinnedSources waits with the result-media nesting)
+src/models/roads/account-slots/keyLane.ts -> mercury/models/roads/account-slots/accountSlotsKeyLane.qk (the lane's slot names and the usage-only keys, Mistral's Admin key; the env and stored key slots are accountSlots.keySlot over signin.slots, with the shadowed note)
+src/models/roads/account-slots/generic.ts -> mercury/models/roads/accountSlots.qk (folded: a family with no builder of its own is read from its store by slotsOfStore)
+src/models/roads/account-slots/openai.ts -> mercury/models/roads/account-slots/accountSlotsOpenai.qk (the subscription's credits ride the usage view, not the slot)
+src/models/roads/account-slots/xai.ts -> mercury/models/roads/account-slots/accountSlotsXai.qk (the Grok subscription and key slots are accountSlots.slotsOfStore's)
+src/models/roads/account-slots/zai.ts -> mercury/models/roads/account-slots/accountSlotsZai.qk
+src/models/roads/account-slots/devin.ts -> mercury/models/roads/account-slots/accountSlotsDevin.qk
+src/models/roads/account-slots/local.ts -> mercury/models/roads/account-slots/accountSlotsLocal.qk

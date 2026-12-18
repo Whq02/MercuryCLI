@@ -113,6 +113,7 @@ function keep(login: slotSignIn.Login): string uses files, shell, clock, random,
   const trouble = signin.kept("zai", login.accessToken)
   if (trouble == "") {
     zaiCatalogue.remember("coding")
+    zaiCatalogue.keepStoredZaiKeyPlan("coding")
   }
   return trouble
 }

@@ -17,7 +17,7 @@ function buildZaiExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value
   return extras
 }
 
-function zaiAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses shell {
+function zaiAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses shell, secrets {
   if (compatChatCallModel.empty(snapshot)) {
     return { refusal: catalogueBody.EMPTY_CATALOGUE, kind: "bad_request", model: asked }
   }
@@ -28,7 +28,7 @@ function zaiAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null):
   return { refusal: "", kind: "", model: asked, path: zaiCatalogue.zaiPath(dispatch.plan) }
 }
 
-function zaiElsewhere(target: route.Target, fault: dialog.Fault): route.Target | null uses shell {
+function zaiElsewhere(target: route.Target, fault: dialog.Fault): route.Target | null uses shell, secrets {
   if (fault.kind != "auth" && fault.kind != "billing") {
     return null
   }
