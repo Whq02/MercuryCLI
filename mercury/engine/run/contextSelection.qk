@@ -95,7 +95,12 @@ function typeOf(turn: dialog.Turn): string {
 function charsOf(turn: dialog.Turn): int {
   let chars = 0
   for (const part of turn.parts) {
-    chars += part.text.length
+    chars += match (part) {
+      { kind: "server", block } => block.length,
+      { kind: "image", data } => data.length,
+      { kind: "document", data } => data.length,
+      { text } => text.length
+    }
   }
   return chars
 }
