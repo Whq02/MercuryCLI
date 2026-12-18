@@ -43,56 +43,6 @@ function candidateText(output: json.Value, text: string, blocks: dialog.Block[])
   return blocks.length == 0 ? text : null
 }
 
-function tryCraftStatusCompact(raw: string | null, count: int): string | null {
-  if (raw == null || count > 1) {
-    return null
-  }
-  const status = wirecore.parse(raw)
-  if (status == null || status.kind != "map") {
-    return null
-  }
-  const app = wirecore.text(status, "app")
-  const version = wirecore.at(status, "version")
-  const destination = wirecore.at(status, "destination")
-  const bytes = wirecore.at(status, "bytes")
-  if (!["FilmCraft", "PhotoCraft", "LightCraft"].includes(app) || version == null || version.kind != "string" || destination == null || destination.kind != "string" || bytes == null || bytes.kind != "int" && bytes.kind != "decimal") {
-    return null
-  }
-  for (const key of status.map.keys()) {
-    if (!["app", "version", "state", "destination", "bytes", "attached", "reason"].includes(key)) {
-      return null
-    }
-  }
-  const name = `${app} ${wirecore.text(status, "version")}`
-  const state = wirecore.text(status, "state")
-  const reason = wirecore.at(status, "reason")
-  if (state == "invalid") {
-    return reason != null && reason.kind == "string" ? `${name} \u{2014} installation invalid. ${reason.string}` : null
-  }
-  if (reason != null) {
-    return null
-  }
-  const attached = wirecore.at(status, "attached")
-  if (state == "absent" && !status.map.has("attached")) {
-    return `${name} is not installed. Use craft_install.`
-  }
-  if (state != "installed") {
-    return null
-  }
-  if (!status.map.has("attached")) {
-    return `${name} is installed. Use craft_connect to attach or launch.`
-  }
-  if (attached == null || attached.kind != "map") {
-    return null
-  }
-  const project = wirecore.at(attached, "project")
-  if (project == null || project.kind != "string") {
-    return null
-  }
-  const headless = wirecore.at(attached, "headless")
-  return `${name} \u{2014} ${headless != null && headless.kind == "bool" && headless.bool ? "headless session" : "attached"}: ${project.string}`
-}
-
 function trySlackSendCompact(raw: string | null, count: int, input: json.Value): string | null {
   if (raw == null || count > 1 || raw.length > 2000 || !raw.includes("\"message_link\"")) {
     return null
@@ -118,7 +68,7 @@ const SLACK_PERMALINK = regex.compile("^https://[a-z0-9-]+\\.slack\\.com/archive
 function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, text: string, blocks: dialog.Block[], input: json.Value, verbose: bool, width: int): string[] {
   const raw = candidateText(output, text, blocks)
   if (!verbose) {
-    const compact = tryCraftStatusCompact(raw, blocks.length) ?? trySlackSendCompact(raw, blocks.length, input)
+    const compact = trySlackSendCompact(raw, blocks.length, input)
     if (compact != null) {
       return MessageResponse.MessageResponse(compact, width, 0)
     }
