@@ -2,7 +2,7 @@ const OUTPUT = 32000
 
 type Block = { kind: string, id: string, name: string, seal: string, pieces: string[] }
 
-type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string, id: string, transformations: dialog.InputTransformation[] }
+type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string, id: string, transformations: dialog.InputTransformation[], started: bool, settled: bool }
 
 function safeToolId(id: string): bool {
   for (let i = 0; i < id.length; i += 1) {
@@ -382,7 +382,7 @@ function quote(s: string): string {
 }
 
 function start(): Stream {
-  return { blocks: [], open: false, stop: "", done: false, usage: wirecore.unknown(), fault: null, served: "", id: "", transformations: [] }
+  return { blocks: [], open: false, stop: "", done: false, usage: wirecore.unknown(), fault: null, served: "", id: "", transformations: [], started: false, settled: false }
 }
 
 function feed(mut state: Stream, event: events.Event): dialog.Event[] {
@@ -454,6 +454,7 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       const model = text(member(message, "model"))
       state.id = text(member(message, "id"))
       state.transformations = transformationsOf(member(message, "input_transformations"))
+      state.started = true
       let start: dialog.Event[] = state.id == "" ? [] : [said("message-id", -1, state.id, "", "")]
       if (model != "") {
         state.served = model
@@ -528,6 +529,7 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       if (reason != "") {
         state.stop = reason
       }
+      state.settled = true
       return tally(state, member(data, "usage"))
     case "message_stop":
       if (state.open) {
@@ -668,6 +670,10 @@ function finish(state: Stream): dialog.Reply {
     reply.fault = { kind: "cut_off", message: "the reply ended before the provider finished it", retryMs: -1, cut: { events: 0, blocks: state.blocks.length, silentMs: 0, words: "" } }
   }
   const sound = reply.fault == null
+  if (!sound && state.started && !state.settled) {
+    const generated = state.blocks.filter(block => block.kind == "text" || block.kind == "thinking" || block.kind == "connector_text").map(block => block.pieces.join("")).join("")
+    reply.usage = { ...reply.usage, output: max(reply.usage.output, roughTokenEstimation.roughTokenCountEstimation(generated, roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN)) }
+  }
   for (const block of state.blocks) {
     const whole = block.pieces.join("")
     if (block.kind == "text" && whole != "") {

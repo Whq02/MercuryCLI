@@ -262,6 +262,9 @@ function refusalWords(target: route.Target, model: string): string uses shell, r
 }
 
 function passed(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+  if (target.family == "anthropic" && target.wire == "anthropic" && (tries > 1 || anthropicLimits.anthropicLimitVerdict(clock.now()).status == "rejected")) {
+    anthropicUsageState.refreshAnthropicUsage("operator")
+  }
   const sent = wireParams.wireParamsFor(target, request, road, true, false)
   const started = clock.now()
   const asked = compatChatCallModel.prepared(target, sent.request)
