@@ -31,7 +31,7 @@ function storeKey(leg: string, value: string): compatRoadLogin.Stored uses files
   SignInFlow.hostRun(id, family, "key")
   const status = signin.keep(id, value)
   const said = SignInFlow.shot().lines
-  SignInFlow.ended(status, loginCommand.states(), loginCommand.slots())
+  SignInFlow.ended(status, loginCommand.accounts())
   if (status != 0) {
     return { ok: false, stored: false, receipt: said.length > 0 ? said[said.length - 1] : "the key was not stored" }
   }

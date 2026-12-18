@@ -1,19 +1,5 @@
 const CLOSED = "/logins closed \u{2014} no credential changed"
 
-door function states(): Map<string, string> uses secrets {
-  let found: Map<string, string> = new Map()
-  for (const row of route.logins()) {
-    try {
-      const source = signin.source(row[0])
-      if (source != "") {
-        found.set(row[0], source)
-      }
-    } catch {
-    }
-  }
-  return found
-}
-
 function chips(): Map<string, string> uses files, shell, clock, random, screen, secrets {
   const facts = loginsFacts.collectLoginsScreenFacts(clock.now())
   let found: Map<string, string> = new Map()
@@ -26,16 +12,16 @@ function chips(): Map<string, string> uses files, shell, clock, random, screen, 
   return found
 }
 
-door function slots(): Map<string, signin.Slot[]> uses files, shell, secrets {
-  let found: Map<string, signin.Slot[]> = new Map()
-  for (const row of route.logins()) {
-    try {
-      const held = signin.slots(row[0])
-      if (held.length > 0) {
-        found.set(row[0], held)
-      }
-    } catch {
+function accounts(): Map<string, SignInFlow.AccountView> uses files, shell, clock, random, screen, secrets {
+  const facts = loginsFacts.collectLoginsScreenFacts(clock.now())
+  let found: Map<string, SignInFlow.AccountView> = new Map()
+  for (const arm of loginsFacts.loginsCatalogue()) {
+    const slots = loginsFacts.loginsArmSlots(arm, loginsFacts.groupOf(facts, arm.familyId))
+    if (slots.length == 0 || arm.row.value.startsWith("compat/")) {
+      continue
     }
+    const detail = loginsFacts.loginsDetailLines(arm, facts)
+    found.set(arm.row.value, { detail, heading: `${detail[0]} \u{b7} ${loginsFacts.loginsRowStateOf(arm, facts).chip}`, refused: facts.refusals.get(arm.familyId) != null, slots, switchable: loginsFacts.loginsSwitchableFamily(arm, facts) })
   }
   return found
 }
@@ -67,7 +53,7 @@ function storing(name: string, key: string, plan: string): int uses files, shell
   const store = card?.store
   const storePlan = card?.storePlan
   const outcome: compatRoadLogin.Stored = name == "xai" && plan == "management" ? xaiLogin.storeXaiManagementKeyLogin(key.trim()) : store != null ? store(key.trim()) : storePlan != null ? storePlan(key.trim(), plan) : { ok: false, stored: false, receipt: "" }
-  SignInFlow.stored(outcome, states(), slots())
+  SignInFlow.stored(outcome, accounts())
   const page = SignInFlow.pageWanted()
   if (page != "" && authCodeListener.openBrowser(page)) {
     SignInFlow.pageOpened(page)
@@ -112,7 +98,7 @@ function signingIn(id: string, name: string, first: string, plan: string): int u
     if (status == 0) {
       readSignedIn(id)
     }
-    const receipt = SignInFlow.slotEnded(states(), slots())
+    const receipt = SignInFlow.slotEnded(accounts())
     if (receipt != "") {
       chat.unpop("logins")
       chat.note(receipt)
@@ -125,7 +111,7 @@ function signingIn(id: string, name: string, first: string, plan: string): int u
   let status = 1
   while (way != "") {
     status = way == "browser" && id == "gemini" ? geminiAccounts.runGeminiConnect(plan) : (way == "plan" || way == "google") && id == "gemini" ? geminiAccounts.runGeminiConnect(way) : (way == "browser" || way == "headless") && id == "devin" ? devinAccounts.runDevinConnect(way) : way == "device" ? deviceRuns.run(id, plan) : way == "headless" && id == "openrouter" ? openrouterLogin.runOpenrouterConnect("headless") : id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn() : browser.signIn(name, false)
-    way = SignInFlow.ended(status, states(), slots())
+    way = SignInFlow.ended(status, accounts())
     mouseHandedBack()
     legs()
     chat.repaint(clock.now())
@@ -154,14 +140,14 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
       const outcome = anthropicLogin.storeAnthropicApiKeyLogin(want.key, want.plan == "key" ? "" : want.plan)
       if (outcome.stored) {
         SignInFlow.settled(loginReceipt.loginSuccessReceipt(null))
-        SignInFlow.ended(0, states(), slots())
+        SignInFlow.ended(0, accounts())
       } else {
         SignInFlow.keyRefused(outcome.receipt, outcome.needsWorkspace, want.key)
       }
     } else if (want.way == "key") {
       const status = signin.keep(want.id, want.key)
       SignInFlow.settled(status != 0 ? "" : loginReceipt.loginSuccessReceipt(null))
-      SignInFlow.ended(status, states(), slots())
+      SignInFlow.ended(status, accounts())
     } else if (want.way == "add") {
       const move = compatCardWords.addEndpointSubmit(SignInFlow.addShot(), want.key)
       SignInFlow.addMoved(move)
@@ -179,7 +165,7 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
       }
       legs()
     } else if (want.way == "switch" && want.id == "gemini") {
-      SignInFlow.stored(geminiLogin.activateGeminiSource(want.plan == "key" ? "api-key" : want.plan == "google" ? "oauth" : want.plan), states(), slots())
+      SignInFlow.stored(geminiLogin.activateGeminiSource(want.plan == "key" ? "api-key" : want.plan == "google" ? "oauth" : want.plan), accounts())
       legs()
     } else if (want.way == "client") {
       const trouble = geminiAccounts.writeGeminiOauthClientConfig(want.plan, want.key)
@@ -192,10 +178,19 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
         begin(next.id, next.name, next.way, "", next.plan)
       }
     } else if (want.way == "switch" && want.id == "meta") {
-      SignInFlow.stored(metaLogin.activateMetaSource(want.plan == metaLogin.META_ACTIVATE_KEY ? "api-key" : "muse-code"), states(), slots())
+      SignInFlow.stored(metaLogin.activateMetaSource(want.plan == metaLogin.META_ACTIVATE_KEY ? "api-key" : "muse-code"), accounts())
       legs()
-    } else if (want.way == "switch" || want.way.startsWith("remove ")) {
-      SignInFlow.told(want.way == "switch" ? signin.switched(want.id) : signin.forgot(want.id, want.way.slice(7)), states(), slots())
+    } else if (want.way == "switch") {
+      const family = accounts().get(want.name)?.switchable ?? want.name
+      const outcome = slotSwitch.switchActiveSlot(family, null)
+      SignInFlow.told(outcome.receipt, outcome.switched, accounts())
+      legs()
+    } else if (want.way.startsWith("remove ")) {
+      const slot = (accounts().get(want.name)?.slots ?? []).find(held => held.id == want.way.slice(7))
+      if (slot != null) {
+        const outcome = accountSlotsRemoval.executeSlotRemoval(slot)
+        SignInFlow.told(outcome.note, outcome.mutated, accounts())
+      }
       legs()
     } else if (want.way != "") {
       begin(want.id, want.name, want.way, "", want.plan)
@@ -241,7 +236,7 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
   legs()
   SignInFlow.chipped(chips())
   const asked = loginFamilyRows.loginFamilyRows().some(row => row.value == focus) ? focus : ""
-  SignInFlow.opened(asked != "" ? asked : loginFamilyRows.loginFamilyFocusFor(computedDefault.mostRecentSignInFamily() ?? ""), states(), slots(), bedrockLogin.bedrockKeyStoreLine(), moonshotAccounts.moonshotLoginRegion())
+  SignInFlow.opened(asked != "" ? asked : loginFamilyRows.loginFamilyFocusFor(computedDefault.mostRecentSignInFamily() ?? ""), accounts(), bedrockLogin.bedrockKeyStoreLine(), moonshotAccounts.moonshotLoginRegion())
   if (!chat.popup({ ...settingsPopup.request("logins", "", "esc or click outside closes", 100, 29), bodyOwnsEscape: true })) {
     chatting.status = 1
     chat.note(processSlashCommand.unavailableCommandLine(command))

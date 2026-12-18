@@ -384,28 +384,6 @@ door function forgot(id: string, kind: string): Outcome uses files, shell, secre
   return { note: kind == "api-key" ? `Removed the saved ${modelaccess.loginName(id)} key.` : `Signed out of the ${id == "anthropic" ? "Claude" : "ChatGPT"} subscription.`, mutated: true }
 }
 
-door function switched(id: string): Outcome uses secrets {
-  const plan = id == "anthropic" ? "Claude subscription" : id == "xai" ? xaiAccounts.GROK_SUBSCRIPTION_LABEL : "ChatGPT subscription"
-  try {
-    const toKey = !(selected == id || (id == "anthropic" ? oauthLifecycle.preferred() : id == "xai" ? xaiOauth.preferred() : openaiAccounts.preferred()))
-    if (id == "anthropic") {
-      oauthLifecycle.preferKey(toKey)
-    } else if (id == "xai") {
-      xaiOauth.preferKey(toKey)
-    } else {
-      openaiAccounts.preferKey(toKey)
-    }
-    if (!toKey && selected == id) {
-      selected = ""
-    }
-    return { note: toKey ? `${modelaccess.loginName(id)} requests now use the saved API key; the ${plan} stays signed in.` : `${modelaccess.loginName(id)} requests now use the ${plan}; the API key stays saved.`, mutated: true }
-  } catch (e: secrets.Exposed) {
-    return { note: "Could not switch: the sign-in store is not private.", mutated: false }
-  } catch (e: secrets.Denied) {
-    return { note: "Could not switch: the sign-in store cannot be updated.", mutated: false }
-  }
-}
-
 door function source(id: string): string uses secrets fails secrets.Exposed | secrets.Denied {
   const variable = modelaccess.variable(id)
   const stated = variable != null && secrets.env(variable) != null ? variable : ""
