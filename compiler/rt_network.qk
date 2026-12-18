@@ -1,4 +1,4 @@
-type Peer = { pid: int, uid: int }
+type Peer = { pid: int, uid: int, port: int, address: string }
 
 const CHUNK = 65536
 const LONGEST = 0x7fffffff
@@ -310,9 +310,12 @@ function reach(h: int, path: int, limit: int): int {
 
 function peer(h: int, fd: int): int {
   const native = connection(h, fd)
-  const packed = rt_text.make(h, 16)
+  const packed = rt_text.make(h, 48)
   store(packed + layout.TEXT, 0)
   store(packed + layout.TEXT + 8, -1)
+  for (let at = 16; at < 48; at += 8) {
+    store(packed + layout.TEXT + at, 0)
+  }
   if (native >= 0) {
     rt_os.netPeer(h, native, packed + layout.TEXT)
   }
@@ -320,5 +323,55 @@ function peer(h: int, fd: int): int {
 }
 
 function who(packed: string): Peer {
-  return { pid: rt_fileops.word(packed, 0), uid: rt_fileops.word(packed, 8) }
+  return { pid: rt_fileops.word(packed, 0), uid: rt_fileops.word(packed, 8), port: rt_fileops.word(packed, 16), address: host(packed, rt_fileops.word(packed, 24)) }
+}
+
+function host(packed: string, size: int): string {
+  if (size == 4) {
+    return dotted(packed, 32)
+  }
+  if (size != 16) {
+    return ""
+  }
+  let groups: int[] = []
+  for (let i = 0; i < 16; i += 2) {
+    groups.push(packed.charCodeAt(32 + i) << 8 | packed.charCodeAt(33 + i))
+  }
+  if (groups[0] == 0 && groups[1] == 0 && groups[2] == 0 && groups[3] == 0 && groups[4] == 0 && groups[5] == 0xffff) {
+    return "::ffff:" + dotted(packed, 44)
+  }
+  let best = -1
+  let most = 1
+  let i = 0
+  while (i < 8) {
+    let j = i
+    while (j < 8 && groups[j] == 0) {
+      j += 1
+    }
+    if (j - i > most) {
+      best = i
+      most = j - i
+    }
+    i = j > i ? j : i + 1
+  }
+  let out = ""
+  for (let k = 0; k < 8; k += 1) {
+    if (k == best) {
+      out += k == 0 ? "::" : ":"
+      k += most - 1
+    } else {
+      let digits = ""
+      let rest = groups[k]
+      while (rest > 0 || digits == "") {
+        digits = "0123456789abcdef"[rest & 15] + digits
+        rest = rest >> 4
+      }
+      out += digits + (k < 7 ? ":" : "")
+    }
+  }
+  return out
+}
+
+function dotted(packed: string, at: int): string {
+  return String(packed.charCodeAt(at)) + "." + String(packed.charCodeAt(at + 1)) + "." + String(packed.charCodeAt(at + 2)) + "." + String(packed.charCodeAt(at + 3))
 }

@@ -1471,8 +1471,19 @@ function netPeer(h: int, fd: int, out: int): int {
     store(out, load(cell) & 0xffffffff)
   }
   store(cell + 8, 76)
-  if (syscall(118, fd, 0, 1, cell + 16, cell + 8, 0) == 0) {
+  if (syscall(118, fd, 0, 1, cell + 16, cell + 8, 0) == 0 && (load(cell + 8) & 0xffffffff) >= 12) {
     store(out + 8, load(cell + 16) >> 32 & 0xffffffff)
+  }
+  store(cell + 48, 28)
+  if (syscall(31, fd, cell + 56, cell + 48, 0, 0, 0) == 0) {
+    const family = load8(cell + 57)
+    const start = family == 2 ? cell + 60 : cell + 64
+    const size = family == 2 ? 4 : family == 30 ? 16 : 0
+    if (size > 0) {
+      store(out + 16, load8(cell + 58) << 8 | load8(cell + 59))
+      store(out + 24, size)
+      rt_bytes.copy(out + 32, start, size)
+    }
   }
   return rt_heap.freed(h, cell, 0)
 }
