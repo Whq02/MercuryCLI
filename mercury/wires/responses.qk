@@ -320,6 +320,9 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
       return ended(state, data, family, proxy, wirecore.text(wirecore.at(data, "response"), "status"))
     case "error":
       const nested = wirecore.at(data, "error")
+      if (family == "openai") {
+        return [lost(state, nested != null && nested.kind == "map" ? nested : data, data, "stream-error", "the provider sent a stream error event with no message", "The provider stopped the reply with an error.")]
+      }
       return [failed(state, sort(nested != null && nested.kind == "map" ? nested : data), "The provider stopped the reply with an error.")]
   }
   return []
@@ -344,9 +347,9 @@ function ended(mut state: Stream, data: json.Value, family: string, proxy: bool,
       }
       return settle(state, data, proxy, family == "openai" && reason != "max_output_tokens" && reason != "content_filter" ? "other-incomplete" : reason == "" ? "incomplete" : reason)
     case "failed":
-      let lost = tally(state, data)
-      lost.push(failed(state, sort(wirecore.at(response, "error")), "The provider could not finish the reply."))
-      return lost
+      let ending = tally(state, data)
+      ending.push(family == "openai" ? lost(state, wirecore.at(response, "error"), response, "response-failed", "the provider marked the response failed", "The provider could not finish the reply.") : failed(state, sort(wirecore.at(response, "error")), "The provider could not finish the reply."))
+      return ending
   }
   return [failed(state, "protocol", MALFORMED)]
 }
@@ -463,6 +466,17 @@ function failed(mut state: Stream, kind: string, message: string): dialog.Event 
   return { kind: "error", index: -1, id: "", name: "", text: "", usage: null, fault: fault }
 }
 
+function lost(mut state: Stream, error: json.Value, outer: json.Value, unnamed: string, unworded: string, message: string): dialog.Event {
+  const code = wirecore.at(error, "code")
+  const named = code != null && code.kind == "string" ? code.string : code != null && code.kind == "int" ? String(code.int) : ""
+  const said = wirecore.text(error, "message") != "" ? wirecore.text(error, "message") : unworded
+  const stated = wirecore.text(outer, "error_type") != "" ? wirecore.text(outer, "error_type") : wirecore.text(error, "error_type") != "" ? wirecore.text(error, "error_type") : wirecore.text(wirecore.at(error, "metadata"), "error_type")
+  const status = code != null && code.kind == "int" ? code.int : 0
+  const fault: dialog.Fault = { kind: sort(error), message, retryMs: -1, code: `openai-${named != "" ? named : unnamed}`, said, inStream: true, retryable: temporaryStreamError.isTemporaryStreamError([named, wirecore.text(error, "type"), stated], said, status) }
+  state.fault = fault
+  return { kind: "error", index: -1, id: "", name: "", text: "", usage: null, fault: fault }
+}
+
 function sort(error: json.Value): string {
   for (const word of [wirecore.text(error, "code"), wirecore.text(error, "type")]) {
     switch (word) {
@@ -566,5 +580,6 @@ function usageLimit(body: string, headers: Map<string, string>): dialog.Fault | 
   const label = planType != "" ? planType : "usage"
   const words = isWindow ? `the ${label} window is reached${waitMs >= 0 ? ` \u{2014} resets in ${waitWords(waitMs)}` : " \u{2014} no reset stated"}` : waitMs == 0 ? "rate limited \u{2014} the provider says retry now" : `rate limited${waitMs >= 0 ? ` \u{2014} the provider asks for ${waitWords(waitMs)}` : ""}`
   const named = code != "" ? code : kind
-  return { kind: isWindow ? "usage-limit" : "rate_limit", message: `${words} \u{2014} ${wireMessage}`, retryMs: waitMs, status: 429, code: named != "" ? `openai-${named}` : "http-429" }
+  const stated = wirecore.text(value, "error_type") != "" ? wirecore.text(value, "error_type") : wirecore.text(error, "error_type")
+  return { kind: isWindow ? "usage-limit" : "rate_limit", message: `${words} \u{2014} ${wireMessage}`, retryMs: waitMs, status: 429, code: named != "" ? `openai-${named}` : "http-429", headers, retryable: temporaryStreamError.isTemporaryStreamError([code, kind, stated], wireMessage, 429) }
 }

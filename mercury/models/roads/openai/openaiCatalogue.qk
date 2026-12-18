@@ -213,6 +213,13 @@ function rowAsWireServes(live: OpenaiLiveModel, sourceKind: OpenaiAccountSourceK
       row = { ...row, inputModalities: pin.inputModalities }
     }
   }
+  const memory = qualificationStore.wireEffortVocabularyOf(row.id, sourceKind)
+  if (memory != null) {
+    const served = row.supportedReasoningEfforts.filter(level => memory.levels.includes(level))
+    if (served.length != row.supportedReasoningEfforts.length) {
+      row = { ...row, supportedReasoningEfforts: served }
+    }
+  }
   return row
 }
 

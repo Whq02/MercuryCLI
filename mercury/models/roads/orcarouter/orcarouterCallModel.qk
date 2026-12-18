@@ -21,3 +21,10 @@ function orcarouterHeaders(_conversationKey: string): Map<string, string> uses r
   headers.set("X-OrcaRouter-Session-Id", cacheDomain.mintConversationCacheKey(processState.getSessionId()))
   return headers
 }
+
+function orcarouterPolicyFaultNote(fault: dialog.Fault): string {
+  if (fault.code == "api-budget_exceeded") {
+    return " Ask the workspace administrator to raise the member or agent budget."
+  }
+  return fault.code == "api-pre_consume_token_quota_failed" ? " Raise this key\u{2019}s quota in the OrcaRouter console." : ""
+}

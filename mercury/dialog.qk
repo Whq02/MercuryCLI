@@ -71,6 +71,7 @@ type Request = {
   tools: Tool[],
   maxOutput: int,
   effort: string,
+  effortAsked?: string,
   seat?: string,
   cacheKey?: string,
   querySource?: string,
@@ -114,6 +115,8 @@ type Fault = {
   said?: string,
   wire?: string,
   headers?: Map<string, string>,
+  retryable?: bool,
+  inStream?: bool,
 }
 
 type Retry = { attempt: int, total: int, waitMs: int }

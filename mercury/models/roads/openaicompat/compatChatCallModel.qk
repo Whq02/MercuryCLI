@@ -120,7 +120,8 @@ function worded(target: route.Target, fault: dialog.Fault): dialog.Fault {
     const head = `${label} is rate-limiting this account (${detail})`
     words = fault.retryMs < 0 ? `${head} \u{2014} retry in a moment, or /model picks another model meanwhile.` : fault.retryMs < 60000 ? `${head} \u{2014} the provider asks for a ${waitWords(fault.retryMs)} wait \u{2014} retry in a moment, or /model picks another model meanwhile.` : `${head} \u{2014} the provider asks for a ${waitWords(fault.retryMs)} wait, or /model picks another model meanwhile.`
   }
-  return { ...fault, message: words }
+  const note = road(target.family)?.policyFaultNote
+  return { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${words}${note == null ? "" : note(fault)}` }
 }
 
 function waitWords(ms: int): string {

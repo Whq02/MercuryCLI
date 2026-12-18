@@ -314,3 +314,8 @@ src/models/roads/openai/call-model/qualify.ts -> mercury/models/roads/openai/cal
 src/models/roads/openai/call-model/prepareTurn.ts -> mercury/models/roads/openai/call-model/prepareTurn.qk (the catalogue read, the candidate and the effort it serves; the degraded note as a road note, the effort-adjusted receipt, screenshot retiring and the image fit wait)
 src/models/roads/openai/call-model/turnEffort.ts -> mercury/models/roads/openai/openaiCatalogue.qk (resolveGptReasoningProfile; the remembered vocabulary and the receipt wait)
 src/models/catalogue/agentModelPicker.ts -> mercury/models/catalogue/agentModelPicker.qk
+src/models/roads/temporaryStreamError.ts -> mercury/models/roads/temporaryStreamError.qk
+src/models/roads/openai/qualificationStore.ts -> mercury/models/roads/openai/qualificationStore.qk
+src/models/roads/openai/call-model/faults.ts -> mercury/models/roads/openai/call-model/openaiFaults.qk (named apart from compiler/faults.qk; overflowOf and apiErrorMessage's row fields wait)
+src/models/roads/openai/call-model/faultReissue.ts -> mercury/models/roads/openai/call-model/faultReissue.qk (reissueAtServedEffort; trimResumedTranscript waits with resumeTrim.ts)
+src/models/roads/openai/openaiCallModel.ts -> mercury/models/roads/openai/openaiCallModel.qk (the words a spent fault ends in; the loop itself is engine/requests/withRetry.qk; the rejected request's capture file and its `(request captured: …)` words wait)
