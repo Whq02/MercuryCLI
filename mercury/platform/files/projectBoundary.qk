@@ -1,18 +1,44 @@
-const USER_ROOT_NAMES = ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Movies", "Public", "Templates", "Library", "AppData", "Applications", "iCloud Drive"]
-const ONEDRIVE_PREFIX = "onedrive"
-const ONEDRIVE_REDIRECTED = ["Desktop", "Documents", "Pictures"]
-
 type NonProjectRootKind = "home" | "filesystem-root" | "user-root"
 
-function rawHome(): string uses shell {
-  return shell.env("HOME") ?? shell.env("USERPROFILE") ?? ""
+type GitInitRefusalKind = "home" | "filesystem-root" | "user-root" | "not-a-project"
+
+type GitInitRefusal = { kind: GitInitRefusalKind, words: string }
+
+type EntryCount = { count: int, ceilingReached: bool, unreadable: int }
+
+type RefusalMemo = { at: int, value: GitInitRefusal | null }
+
+const PROJECT_ENTRY_CEILING = 20000
+
+const PROJECT_MARKER_NAMES = [".git", "package.json", "pyproject.toml", "Cargo.toml", "go.mod", "Makefile", "CMakeLists.txt", "src"]
+
+const PROJECT_MARKER_EXTENSIONS = [".sln", ".csproj"]
+
+const USER_ROOT_NAMES = ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Movies", "Public", "Templates", "Library", "AppData", "Applications", "iCloud Drive"]
+
+const ONEDRIVE_PREFIX = "onedrive"
+
+const ONEDRIVE_REDIRECTED = ["Desktop", "Documents", "Pictures"]
+
+const REFUSAL_MEMO_MS = 10000
+
+let refusalMemo: Map<string, RefusalMemo> = new Map()
+
+function realOrSelf(dir: string): string uses files {
+  try {
+    return files.realpath(dir)
+  } catch (e: NotFound | Denied) {
+    return dir
+  }
 }
 
 function sameFolder(a: string, b: string): bool uses files {
-  if (a == b) {
+  const x = realOrSelf(a)
+  const y = realOrSelf(b)
+  if (x == y) {
     return true
   }
-  return files.system() != "linux" && a.toLowerCase() == b.toLowerCase()
+  return files.system() == "windows" && x.toLowerCase() == y.toLowerCase()
 }
 
 function nameMatches(name: string, list: string[]): bool {
@@ -20,8 +46,18 @@ function nameMatches(name: string, list: string[]): bool {
   return list.some(n => n.toLowerCase() == lower)
 }
 
+function rawHome(): string uses files, shell {
+  const named = files.system() == "windows" ? shell.env("USERPROFILE") : shell.env("HOME")
+  return named ?? ""
+}
+
+function homeDirectory(): string uses files, shell {
+  return realOrSelf(rawHome())
+}
+
 function isFilesystemRoot(dir: string): bool uses files {
-  return paths.dirname(gitRoot.style(), dir) == dir
+  const r = realOrSelf(dir)
+  return paths.dirname(gitRoot.style(), r) == r
 }
 
 function isHomeDirectory(dir: string): bool uses files, shell {
@@ -30,11 +66,12 @@ function isHomeDirectory(dir: string): bool uses files, shell {
 
 function isWellKnownUserRoot(dir: string): bool uses files, shell {
   const style = gitRoot.style()
-  const parent = paths.dirname(style, dir)
-  if (parent == dir) {
+  const r = realOrSelf(dir)
+  const parent = paths.dirname(style, r)
+  if (parent == r) {
     return false
   }
-  const name = paths.basename(style, dir)
+  const name = paths.basename(style, r)
   if (sameFolder(parent, rawHome())) {
     return nameMatches(name, USER_ROOT_NAMES) || name.toLowerCase().startsWith(ONEDRIVE_PREFIX)
   }
@@ -56,6 +93,125 @@ function nonProjectRootKindOf(dir: string): NonProjectRootKind | null uses files
     return "user-root"
   }
   return null
+}
+
+function projectMarkerOf(dir: string): string | null uses files {
+  let names: string[] = []
+  try {
+    names = files.list(dir).map(entry => entry.name)
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+  for (const marker of PROJECT_MARKER_NAMES) {
+    if (names.includes(marker)) {
+      return marker
+    }
+  }
+  for (const n of names) {
+    if (PROJECT_MARKER_EXTENSIONS.some(ext => n.toLowerCase().endsWith(ext))) {
+      return n
+    }
+  }
+  return null
+}
+
+function countEntriesBounded(dir: string): EntryCount uses files {
+  let count = 0
+  let unreadable = 0
+  let stack: string[] = [dir]
+  const style = gitRoot.style()
+  while (stack.length > 0) {
+    const current = stack[stack.length - 1]
+    stack = stack.slice(0, stack.length - 1)
+    let entries: files.Entry[] = []
+    try {
+      entries = files.list(current)
+    } catch (e: NotFound) {
+      continue
+    } catch (e: Denied) {
+      unreadable += 1
+      continue
+    }
+    for (const entry of entries) {
+      count += 1
+      if (count > PROJECT_ENTRY_CEILING) {
+        return { count, ceilingReached: true, unreadable }
+      }
+      if (entry.kind == "folder") {
+        stack.push(paths.join(style, current, entry.name))
+      }
+    }
+  }
+  return { count, ceilingReached: false, unreadable }
+}
+
+function grouped(n: int): string {
+  const digits = `${n}`
+  let out = ""
+  let i = digits.length
+  while (i > 3) {
+    out = `,${digits.slice(i - 3, i)}${out}`
+    i -= 3
+  }
+  return `${digits.slice(0, i)}${out}`
+}
+
+function entryCountWords(c: EntryCount): string {
+  if (c.ceilingReached) {
+    return `over ${grouped(c.count - 1)} entries`
+  }
+  const counted = `${grouped(c.count)} ${c.count == 1 ? "entry" : "entries"}`
+  if (c.unreadable == 0) {
+    return counted
+  }
+  return `${counted}, ${grouped(c.unreadable)} ${c.unreadable == 1 ? "folder" : "folders"} could not be read`
+}
+
+door function memoOf(folder: string, now: int): RefusalMemo | null {
+  const memo = refusalMemo.get(folder)
+  if (memo == null || now - memo.at >= REFUSAL_MEMO_MS) {
+    return null
+  }
+  return memo
+}
+
+door function keepMemo(folder: string, memo: RefusalMemo) {
+  refusalMemo.set(folder, memo)
+  if (refusalMemo.size > 64) {
+    refusalMemo.delete(refusalMemo.keys()[0])
+  }
+}
+
+function gitInitRefusal(folder: string): GitInitRefusal | null uses files, shell, clock {
+  const now = clock.now()
+  const memo = memoOf(folder, now)
+  if (memo != null) {
+    return memo.value
+  }
+  const value = computeGitInitRefusal(folder)
+  keepMemo(folder, { at: now, value })
+  return value
+}
+
+function computeGitInitRefusal(folder: string): GitInitRefusal | null uses files, shell {
+  const root = nonProjectRootKindOf(folder)
+  if (root == "home") {
+    return { kind: "home", words: "this is your home folder" }
+  }
+  if (root == "filesystem-root") {
+    return { kind: "filesystem-root", words: "this is a drive root" }
+  }
+  if (root == "user-root") {
+    return { kind: "user-root", words: `this is your ${paths.basename(gitRoot.style(), realOrSelf(folder))} user folder, not a project directory` }
+  }
+  if (projectMarkerOf(folder) != null) {
+    return null
+  }
+  const entries = countEntriesBounded(folder)
+  if (!entries.ceilingReached) {
+    return null
+  }
+  return { kind: "not-a-project", words: `this does not look like a project: ${entryCountWords(entries)}, no project files (no .git, package.json, pyproject.toml, Cargo.toml, go.mod, .sln, Makefile, CMakeLists.txt or src)` }
 }
 
 function launchFolderBoundsProject(cwd: string): bool uses files, shell {

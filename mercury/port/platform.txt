@@ -160,3 +160,4 @@ src/platform/processes/availableCores.ts -> mercury/platform/processes/available
 src/platform/processes/processLiveness.ts -> mercury/platform/processes/processLiveness.qk
 src/platform/json-schema/jsonSchemaEngine.ts -> mercury/platform/json-schema/jsonSchemaEngine.qk
 src/platform/text/textSegments.ts -> mercury/platform/text/textSegments.qk (getRelativeTimeFormat and getTimeZone are Intl's, not ported)
+src/platform/files/projectBoundary.ts -> mercury/platform/files/projectBoundary.qk
