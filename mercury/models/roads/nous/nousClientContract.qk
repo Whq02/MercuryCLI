@@ -1,0 +1,232 @@
+const NOUS_PORTAL_CLIENT_ID = "hermes-cli"
+const NOUS_PORTAL_SIGNIN_SCOPE = "inference:invoke"
+const NOUS_CLIENT_CONTRACT_RELEASE = "1.0.6"
+const NOUS_CLIENT_CONTRACT_AS_OF = "2026-12-17"
+const NOUS_CLIENT_SOURCE_DEFAULT_BASE = "https://api.github.com"
+const NOUS_CLIENT_SOURCE_REPO = "NousResearch/hermes-agent"
+const NOUS_CLIENT_SOURCE_FILE = "hermes_cli/auth_constants.py"
+const NOUS_CLIENT_CONTRACT_FILE = "nous-client-contract.json"
+const NOUS_CLIENT_SOURCE_DEADLINE_MS = 3000
+const NOUS_CLIENT_PEEK_EVERY_MS = 86400000
+const RECORD_MAX_BYTES = 8192
+const ANSWER_MAX_BYTES = 262144
+const RELEASE_SHAPE = regex.compile("^(?:0|[1-9]\\d{0,8})\\.(?:0|[1-9]\\d{0,8})\\.(?:0|[1-9]\\d{0,8})$", "")
+const WORD_SHAPE = regex.compile("^[A-Za-z0-9._:-]{1,128}$", "")
+const SCOPE_SHAPE = regex.compile("^[A-Za-z0-9._:-]{1,128}(?: [A-Za-z0-9._:-]{1,128}){0,7}$", "")
+const CLIENT_ID_LINE = regex.compile("^DEFAULT_NOUS_CLIENT_ID\\s*=\\s*\"([A-Za-z0-9._:-]{1,128})\"\\s*$", "m")
+const SCOPE_LINE = regex.compile("^NOUS_INFERENCE_INVOKE_SCOPE\\s*=\\s*\"([A-Za-z0-9._:-]{1,128}(?: [A-Za-z0-9._:-]{1,128}){0,7})\"\\s*$", "m")
+
+type NousClientFacts = { clientId: string, scope: string, release: string }
+
+type LearnedNousClient = { clientId: string, scope: string, release: string, learnedAtMs: int, from: string }
+
+type NousClientPresented = { clientId: string, scope: string, release: string, source: "constant" | "learned", asOf: string }
+
+type Failure = { atMs: int, words: string }
+
+type NousClientRecord = { version?: int, learned?: LearnedNousClient, lastPeekAtMs?: int, lastFailure?: Failure }
+
+type NousClientSourceAnswer = { ok: bool, facts: NousClientFacts | null, from: string, words: string }
+
+type NousClientPeek = { kind: "read" | "skipped", why: string, answer: NousClientSourceAnswer | null, learned: bool }
+
+type Source = { ok: bool, text: string, words: string }
+
+function compareClientContractVersions(a: string, b: string): int {
+  const left = a.split(".")
+  const right = b.split(".")
+  for (let i = 0; i < 3; i += 1) {
+    const l = i < left.length ? parseInt(left[i]) ?? 0 : 0
+    const r = i < right.length ? parseInt(right[i]) ?? 0 : 0
+    if (l != r) {
+      return l < r ? -1 : 1
+    }
+  }
+  return 0
+}
+
+function isoDay(ms: int): string {
+  return (dates.format(ms) ?? "").slice(0, 10)
+}
+
+function nousClientContractPath(): string | null uses files, shell {
+  const folder = settings.home()
+  if (folder == null) {
+    return null
+  }
+  return files.system() == "windows" ? `${folder}\\${NOUS_CLIENT_CONTRACT_FILE}` : `${folder}/${NOUS_CLIENT_CONTRACT_FILE}`
+}
+
+function isStamp(value: int | null): bool {
+  return value != null && value >= 0 && value < 8640000000000000
+}
+
+function decodeNousClientRecord(raw: NousClientRecord): NousClientRecord {
+  let record: NousClientRecord = {}
+  const learned = raw.learned
+  if (learned != null && regex.test(WORD_SHAPE, learned.clientId) && regex.test(SCOPE_SHAPE, learned.scope) && regex.test(RELEASE_SHAPE, learned.release) && isStamp(learned.learnedAtMs)) {
+    record.learned = { ...learned, from: learned.from.length > 0 && learned.from.length <= 2048 ? learned.from : NOUS_CLIENT_SOURCE_DEFAULT_BASE }
+  }
+  if (isStamp(raw.lastPeekAtMs)) {
+    record.lastPeekAtMs = raw.lastPeekAtMs
+  }
+  const failure = raw.lastFailure
+  if (failure != null && isStamp(failure.atMs) && failure.words.length > 0 && failure.words.length <= 256) {
+    record.lastFailure = failure
+  }
+  return record
+}
+
+function readNousClientRecord(): NousClientRecord uses files, shell {
+  const path = nousClientContractPath()
+  if (path == null) {
+    return {}
+  }
+  try {
+    const text = files.read(path)
+    if (text.length > RECORD_MAX_BYTES) {
+      return {}
+    }
+    const raw: NousClientRecord = json.parse(text)
+    return decodeNousClientRecord(raw)
+  } catch {
+    return {}
+  }
+}
+
+function writeNousClientRecord(next: NousClientRecord): bool uses files, shell {
+  const folder = settings.home()
+  const path = nousClientContractPath()
+  if (folder == null || path == null) {
+    return false
+  }
+  const record: NousClientRecord = { ...next, version: 1 }
+  const body = `${json.stringify(record)}\n`
+  try {
+    files.write(path, body)
+    return true
+  } catch (e: Denied | NotFound) {
+  }
+  try {
+    files.mkdir(folder)
+    files.write(path, body)
+  } catch (e: Denied | NotFound) {
+    return false
+  }
+  return true
+}
+
+function presentedNousClient(): NousClientPresented uses files, shell {
+  const learned = readNousClientRecord().learned
+  if (learned != null && compareClientContractVersions(learned.release, NOUS_CLIENT_CONTRACT_RELEASE) > 0) {
+    return { clientId: learned.clientId, scope: learned.scope, release: learned.release, source: "learned", asOf: isoDay(learned.learnedAtMs) }
+  }
+  return { clientId: NOUS_PORTAL_CLIENT_ID, scope: NOUS_PORTAL_SIGNIN_SCOPE, release: NOUS_CLIENT_CONTRACT_RELEASE, source: "constant", asOf: NOUS_CLIENT_CONTRACT_AS_OF }
+}
+
+function nousClientSourceBase(): string uses shell {
+  let pinned = (flagRegistry.flagEnv("MERCURY_NOUS_CLIENT_SOURCE_BASE") ?? "").trim()
+  const lower = pinned.toLowerCase()
+  if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+    return NOUS_CLIENT_SOURCE_DEFAULT_BASE
+  }
+  while (pinned.endsWith("/")) {
+    pinned = pinned.slice(0, pinned.length - 1)
+  }
+  return pinned
+}
+
+function nousClientReleaseUrl(): string uses shell {
+  return `${nousClientSourceBase()}/repos/${NOUS_CLIENT_SOURCE_REPO}/releases/latest`
+}
+
+function nousClientSourceUrl(tag: string): string uses shell {
+  return `${nousClientSourceBase()}/repos/${NOUS_CLIENT_SOURCE_REPO}/contents/${NOUS_CLIENT_SOURCE_FILE}?ref=${percent.form(tag)}`
+}
+
+function decodeNousClientFacts(text: string, release: string): NousClientFacts | null {
+  const id = regex.find(CLIENT_ID_LINE, text, 0)
+  const scope = regex.find(SCOPE_LINE, text, 0)
+  if (id == null || scope == null || !regex.test(RELEASE_SHAPE, release)) {
+    return null
+  }
+  const clientId = regex.group(id, text, 1)
+  const stated = regex.group(scope, text, 1)
+  return clientId == null || stated == null ? null : { clientId, scope: stated, release }
+}
+
+function releaseOfTag(tag: string): string | null {
+  const bare = tag.startsWith("v") ? tag.slice(1) : tag
+  return regex.test(RELEASE_SHAPE, bare) ? bare : null
+}
+
+function readSource(url: string, accept: string, leftMs: int): Source uses network {
+  if (leftMs <= 0) {
+    return { ok: false, text: "", words: `timeout after ${NOUS_CLIENT_SOURCE_DEADLINE_MS / 1000} s` }
+  }
+  const got = fetchDeadline.fetchWithProviderDeadline("nous", leftMs, "GET", url, { accept, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+  if (got.status == 0) {
+    return { ok: false, text: "", words: got.error.startsWith("timed out after") ? `timeout after ${NOUS_CLIENT_SOURCE_DEADLINE_MS / 1000} s` : "no network" }
+  }
+  if (got.status < 200 || got.status > 299) {
+    return { ok: false, text: "", words: `HTTP ${got.status}` }
+  }
+  if (got.body.length > ANSWER_MAX_BYTES) {
+    return { ok: false, text: "", words: `the answer ran past ${ANSWER_MAX_BYTES / 1024} KiB` }
+  }
+  return { ok: true, text: got.body, words: "" }
+}
+
+function readNousClientFromSource(): NousClientSourceAnswer uses shell, network, clock {
+  const began = clock.now()
+  const release = readSource(nousClientReleaseUrl(), "application/vnd.github+json", NOUS_CLIENT_SOURCE_DEADLINE_MS)
+  if (!release.ok) {
+    return { ok: false, facts: null, from: "", words: `the release list: ${release.words}` }
+  }
+  const parsed = wirecore.parse(release.text)
+  if (parsed == null) {
+    return { ok: false, facts: null, from: "", words: "the release list was not JSON" }
+  }
+  const tag = wirecore.text(parsed, "tag_name")
+  const version = releaseOfTag(tag)
+  if (tag == "" || version == null) {
+    return { ok: false, facts: null, from: "", words: "the release list named no three-part release" }
+  }
+  const source = readSource(nousClientSourceUrl(tag), "application/vnd.github.raw+json", NOUS_CLIENT_SOURCE_DEADLINE_MS - (clock.now() - began))
+  if (!source.ok) {
+    return { ok: false, facts: null, from: "", words: `the release's source: ${source.words}` }
+  }
+  const facts = decodeNousClientFacts(source.text, version)
+  if (facts == null) {
+    return { ok: false, facts: null, from: "", words: "the release's source named no client id or scope" }
+  }
+  return { ok: true, facts, from: nousClientSourceUrl(tag), words: "" }
+}
+
+function peekNousClient(): NousClientPeek uses files, shell, network, clock {
+  if (privacyLevel.getEssentialTrafficOnlyReason() != null) {
+    return { kind: "skipped", why: "traffic-off", answer: null, learned: false }
+  }
+  const before = readNousClientRecord()
+  const at = clock.now()
+  const last = before.lastPeekAtMs
+  if (last != null && at - last >= 0 && at - last < NOUS_CLIENT_PEEK_EVERY_MS) {
+    return { kind: "skipped", why: "today", answer: null, learned: false }
+  }
+  const answer = readNousClientFromSource()
+  const fresh = readNousClientRecord()
+  const facts = answer.facts
+  if (!answer.ok || facts == null) {
+    writeNousClientRecord({ ...fresh, lastFailure: { atMs: clock.now(), words: answer.words.slice(0, 256) } })
+    return { kind: "read", why: "", answer, learned: false }
+  }
+  const held = fresh.learned
+  const floor = held != null && compareClientContractVersions(held.release, NOUS_CLIENT_CONTRACT_RELEASE) > 0 ? held.release : NOUS_CLIENT_CONTRACT_RELEASE
+  const newest = compareClientContractVersions(facts.release, floor) > 0
+  let next: NousClientRecord = { ...fresh, lastPeekAtMs: clock.now(), lastFailure: null }
+  if (newest) {
+    next.learned = { clientId: facts.clientId, scope: facts.scope, release: facts.release, learnedAtMs: clock.now(), from: answer.from }
+  }
+  const persisted = writeNousClientRecord(next)
+  return { kind: "read", why: "", answer, learned: newest && persisted }
+}

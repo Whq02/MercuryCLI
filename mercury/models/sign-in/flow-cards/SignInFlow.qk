@@ -801,14 +801,24 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     said.push(color.paint(CONTINUE, tok.textMuted))
     return { rows: said.slice(max(0, said.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
   }
-  const cardPad = view.id == "moonshot" ? " " : ""
+  const spaced = view.way == "device" && view.id == "nous"
+  const cardPad = view.id == "moonshot" || spaced ? " " : ""
   for (const said of view.lines) {
-    wrapped(rows, said, inner - cardPad.length, cardPad, said.startsWith("https://") || said.startsWith("http://") ? tok.info : tok.textSecondary)
+    if (said == "") {
+      rows.push("")
+    } else if (spaced && said == view.lines[0]) {
+      rows.push(cardPad + color.bold(wrap.clip(said, inner - 2, "\u{2026}"), tok.accent))
+    } else {
+      wrapped(rows, said, inner - cardPad.length, cardPad, spaced ? tok.textPrimary : said.startsWith("https://") || said.startsWith("http://") ? tok.info : tok.textSecondary)
+    }
+  }
+  if (spaced) {
+    rows.push("")
   }
   if (view.way == "browser" && view.id != "openrouter") {
     rows.push(field(view.id == "anthropic" ? "Paste code here if prompted > " : "or paste the redirected URL: ", view.typed, inner, tok))
   }
-  rows.push(cardPad + color.paint(view.way == "browser" ? `c copies the URL${view.id == "openai" ? " \u{b7} d device code (headless)" : ""} \u{b7} ESC cancels.` : view.way == "device" && view.id == "moonshot" ? "c copies the URL \u{b7} ESC cancels." : view.way == "device" ? "Waiting for approval\u{2026} c copies the code \u{b7} ESC stops watching." : "", tok.textMuted))
+  rows.push(cardPad + color.paint(view.way == "browser" ? `c copies the URL${view.id == "openai" ? " \u{b7} d device code (headless)" : ""} \u{b7} ESC cancels.` : view.way == "device" && view.id == "moonshot" ? "c copies the URL \u{b7} ESC cancels." : spaced ? "c copies the URL \u{b7} esc cancels" : view.way == "device" ? "Waiting for approval\u{2026} c copies the code \u{b7} ESC stops watching." : "", tok.textMuted))
   return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
 }
 

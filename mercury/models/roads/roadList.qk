@@ -4,6 +4,7 @@ type Way = {
   sign: (() => Map<string, string> uses secrets fails modelaccess.Unsigned),
   refused: ((now: int) => string uses files, shell, network, secrets fails shell.NotStarted),
   words?: ((message: string, why: string) => string),
+  authRemedy?: string,
   fresh: bool,
 }
 
@@ -12,6 +13,7 @@ const ROADS: Way[] = [
   { kind: "chatgpt", before: openaiAccounts.currentSubscriptionTokens, sign: openaiAccounts.signed, refused: openaiAccounts.refresh, words: openaiAccounts.refusal, fresh: true },
   { kind: "grok", before: xaiOauth.currentTokens, sign: xaiOauth.signed, refused: xaiOauth.refresh, words: xaiOauth.refusal, fresh: true },
   { kind: "kimi", before: moonshotAccounts.currentTokens, sign: moonshotAccounts.signed, refused: moonshotAccounts.refresh, fresh: true },
+  { kind: "nous", before: nousOauth.currentTokens, sign: nousOauth.signed, refused: nousOauth.refresh, authRemedy: nousOauth.NOUS_SIGNIN_AUTH_REMEDY, fresh: true },
 ]
 
 function way(kind: string): Way | null {

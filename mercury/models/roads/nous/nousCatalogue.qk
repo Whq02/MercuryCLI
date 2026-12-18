@@ -68,8 +68,8 @@ function decodeNousModel(raw: json.Value): compatRoadCatalogue.Live | null {
   }
 }
 
-function nousList(_signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses files, shell, network, secrets {
-  const got = compatRoadCatalogue.fetchRoadModelsBody("nous", "Nous Portal", `${compatRoadAccounts.apiBase("nous")}/models`)
+function nousList(signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses files, shell, network, secrets {
+  const got = signed != null ? compatRoadCatalogue.fetchRoadModelsBodyOn("nous", "Nous Portal", signed) : compatRoadCatalogue.fetchRoadModelsBody("nous", "Nous Portal", `${compatRoadAccounts.apiBase("nous")}/models`)
   if (got.error != "") {
     return { models: [], tally: 0, error: got.error, status: got.status }
   }
@@ -158,7 +158,7 @@ function availability(credentialed: bool): Availability {
     return { ready: false, why: "no-models", reason: "the live catalogue listed no models for this key", modelCount: 0, source: "" }
   }
   const slot = accountSlots.activeSlot("nous")
-  return { ready: true, why: "", reason: "", modelCount: snapshot.models.length, source: slot != null && slot.envPinned ? slot.identity : route.lane("nous")?.storedLabel ?? "" }
+  return { ready: true, why: "", reason: "", modelCount: snapshot.models.length, source: slot != null && slot.kind == "oauth" ? nousOauth.NOUS_SIGN_IN_LABEL : slot != null && slot.envPinned ? slot.identity : route.lane("nous")?.storedLabel ?? "" }
 }
 
 function headFirst(models: compatRoadCatalogue.Live[]): compatRoadCatalogue.Live[] {

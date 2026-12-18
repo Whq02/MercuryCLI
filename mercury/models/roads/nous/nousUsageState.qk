@@ -30,8 +30,8 @@ function nousAccountUrl(): string uses shell {
   return `${nousPortalBase()}/api/oauth/account`
 }
 
-function nousAccountIdentity(): string uses secrets {
-  return credentialIdentity.credentialFingerprint(compatRoadAccounts.resolveApiKey("nous")?.key)
+function nousAccountIdentity(): string uses files, shell, secrets {
+  return nousOauth.wins() ? nousOauth.nousSigninIdentity() : credentialIdentity.credentialFingerprint(compatRoadAccounts.resolveApiKey("nous")?.key)
 }
 
 door function held(identity: string): NousObservedAccount | null {
@@ -55,11 +55,11 @@ door function settled(account: NousObservedAccount | null, failed: NousAccountFa
   observedIdentity = identity
 }
 
-function nousObservedAccount(): NousObservedAccount | null uses secrets {
+function nousObservedAccount(): NousObservedAccount | null uses files, shell, secrets {
   return held(nousAccountIdentity())
 }
 
-function nousAccountFailure(): NousAccountFailure | null uses secrets {
+function nousAccountFailure(): NousAccountFailure | null uses files, shell, secrets {
   held(nousAccountIdentity())
   return heldFailure()
 }
@@ -115,9 +115,9 @@ function decodeNousAccount(body: json.Value, nowMs: int): NousObservedAccount | 
   return { observedAtMs: nowMs, accountTier: str(wirecore.at(body, "account_tier")) ?? str(wirecore.at(user, "account_tier")), email: str(wirecore.at(user, "email")), organisationName: str(wirecore.at(organisation, "name")), subscription: subscriptionFacts, paidAccess: accessFacts }
 }
 
-function fetchNousAccount(key: string, source: string): NousAccountProbe uses shell, network, clock {
+function fetchNousAccount(key: string, source: string, signedIdentity: string | null): NousAccountProbe uses shell, network, clock {
   const now = clock.now()
-  const identity = credentialIdentity.credentialFingerprint(key)
+  const identity = signedIdentity ?? credentialIdentity.credentialFingerprint(key)
   const got = fetchDeadline.fetchWithProviderDeadline("nous", PROBE_TIMEOUT_MS, "GET", nousAccountUrl(), { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
   if (got.status == 0) {
     settled(null, { kind: "unreachable", atMs: now, message: got.error, source }, identity)
@@ -140,19 +140,27 @@ function fetchNousAccount(key: string, source: string): NousAccountProbe uses sh
   return { state: "confirmed", account: decoded }
 }
 
-function refreshNousAccount(force: bool): NousObservedAccount | null uses shell, network, clock, secrets {
+function refreshNousAccount(force: bool): bool uses files, shell, network, clock, secrets {
   const now = clock.now()
   const seen = nousObservedAccount()
   const anchor = seen?.observedAtMs ?? heldFailure()?.atMs
   if (!force && anchor != null && now - anchor < usageFreshness.USAGE_POLL_TTL_MS) {
-    return seen
+    return false
+  }
+  if (nousOauth.wins()) {
+    nousOauth.currentTokens(now)
+    const token = nousOauth.accessToken() catch {
+      return false
+    }
+    fetchNousAccount(token, "signin", nousOauth.nousSigninIdentity())
+    return true
   }
   const key = compatRoadAccounts.resolveApiKey("nous")
   if (key == null) {
-    return seen
+    return false
   }
-  fetchNousAccount(key.key, key.source)
-  return nousObservedAccount()
+  fetchNousAccount(key.key, key.source, null)
+  return true
 }
 
 function nousCreditsDisplay(account: NousObservedAccount): string | null {

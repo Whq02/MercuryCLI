@@ -45,7 +45,7 @@ door function signedIn(target: route.Target): string uses secrets {
   }
   try {
     const name = modelaccess.variable(id)
-    if ((name != null && secrets.env(name) != null) || secrets.get(id) != null || (id == "anthropic" && oauthLifecycle.subscribed()) || (id == "openai" && openaiAccounts.subscribed()) || (id == "xai" && xaiOauth.subscribed()) || (id == "moonshot" && moonshotAccounts.connected())) {
+    if ((name != null && secrets.env(name) != null) || secrets.get(id) != null || (id == "anthropic" && oauthLifecycle.subscribed()) || (id == "openai" && openaiAccounts.subscribed()) || (id == "xai" && xaiOauth.subscribed()) || (id == "moonshot" && moonshotAccounts.connected()) || (id == "nous" && nousOauth.connected())) {
       return ""
     }
   } catch {

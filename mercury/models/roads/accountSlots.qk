@@ -57,6 +57,8 @@ function slotsOfStore(family: string, id: string, plan: string, email: string): 
       out.push({ family, id: "anthropic:subscription", name: "claude", kind: "oauth", kindLabel: "OAuth", identity: email == "" ? "signed in" : email, signInEmail: email == "" ? null : email, active: slot.active, envPinned: false, signedIn: true })
     } else if (family == "moonshot") {
       out.push({ family, id: "moonshot:oauth", name: "kimi", kind: "oauth", kindLabel: slot.label, identity: slot.identity, active: slot.active, envPinned: false, signedIn: !(slot.expired ?? false), expired: slot.expired, stateNote: slot.note })
+    } else if (family == "nous") {
+      out.push({ family, id: "nous:signin", name: "sign-in", kind: "oauth", kindLabel: slot.label, identity: slot.identity, active: slot.active, envPinned: false, signedIn: !(slot.expired ?? false), expired: slot.expired, stateNote: slot.note })
     } else if (family == "xai") {
       if (slot.active) {
         out = out.map(key => ({ ...key, active: false, stateNote: "Grok subscription selected" }))

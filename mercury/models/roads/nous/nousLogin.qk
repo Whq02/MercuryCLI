@@ -1,4 +1,7 @@
 const NOUS_KEY_LEG_OFFER = "/logins nous retries the sign-in or stores an API key."
+const NOUS_CONNECT_TITLE = "Connect Nous Portal (browser approval)"
+const NOUS_CANCELLED_RECEIPT = "Nous Portal sign-in cancelled \u{2014} nothing stored. /logins nous retries the sign-in or stores an API key."
+const NOUS_LATE_RECEIPT = "Nous Portal sign-in completed after cancel \u{2014} the approved sign-in is stored; /accounts removes it."
 
 function wholeOr(value: float): string {
   const whole = Math.round(value)
@@ -28,9 +31,10 @@ function storeNousApiKeyLogin(key: string): compatRoadLogin.Stored uses files, s
   if (trouble != "") {
     return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
   }
+  nousOauth.preferStoredKey()
   const shadowNote = signin.shadowOf(["NOUS_API_KEY"]) != "" ? " NOTE: NOUS_API_KEY is set in the environment and WINS over the store this session." : ""
   const ride = `Requests ride ${compatRoadAccounts.apiBase("nous")} against the Portal credits or subscription behind the key (portal.nousresearch.com manages both); the Portal rows join /model.`
-  const probe = nousUsageState.fetchNousAccount(key, "stored")
+  const probe = nousUsageState.fetchNousAccount(key, "stored", null)
   switch (probe.state) {
     case "confirmed":
       return { ok: true, stored: true, receipt: `Nous Portal API key stored (auth-scoped, mode 600) \u{b7} ${nousAccountReceiptLine(probe.account)}. ${ride}${shadowNote}` }
@@ -39,4 +43,104 @@ function storeNousApiKeyLogin(key: string): compatRoadLogin.Stored uses files, s
     case "unreachable":
       return { ok: true, stored: true, receipt: `Nous Portal API key stored UNVERIFIED (auth-scoped, mode 600) \u{2014} the Portal could not be reached to confirm it (${probe.message}); the first turn refuses if the key is wrong. ${ride}${shadowNote}` }
   }
+}
+
+function nousFailed(what: string): string {
+  return `${what} \u{2014} nothing stored. ${NOUS_KEY_LEG_OFFER}`
+}
+
+function nousWaitLines(start: nousOauth.NousDeviceAuthStart, address: string, polls: int, note: string, expires: string): string[] {
+  let lines = [NOUS_CONNECT_TITLE, "", `Approve this code on the Nous Portal sign-in page: ${start.userCode}`, "", address, "", `Waiting for approval (${polls} checks) \u{b7} expires ${expires}`]
+  if (note != "") {
+    lines.push("")
+    lines.push(note)
+  }
+  return lines
+}
+
+door function runNousDeviceLogin(): int uses files, screen, shell, network, clock, random, secrets {
+  SignInFlow.show([NOUS_CONNECT_TITLE, "", "Requesting a sign-in code from the Portal\u{2026}"])
+  nousClientContract.peekNousClient()
+  if (SignInFlow.asked().cancel) {
+    return SignInFlow.landed(NOUS_CANCELLED_RECEIPT, false)
+  }
+  const started = nousOauth.startNousDeviceAuth(clock.now())
+  const start = started.start
+  if (start == null) {
+    return SignInFlow.landed(nousFailed(`Nous Portal sign-in could not start: ${started.error}`), false)
+  }
+  const address = start.verificationUriComplete != "" ? start.verificationUriComplete : start.verificationUri
+  const expires = slotSwitch.timeWords(start.expiresAtMs)
+  SignInFlow.offer(address)
+  SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
+  SignInFlow.show(nousWaitLines(start, address, 0, "", expires))
+  SignInFlow.visit(start.verificationUri, start.userCode)
+  authCodeListener.openBrowser(address)
+  let intervalSec = start.intervalSec
+  let polls = 0
+  while (clock.now() < start.expiresAtMs) {
+    if (SignInFlow.closed(min(intervalSec * 1000, max(0, start.expiresAtMs - clock.now())))) {
+      return SignInFlow.landed(NOUS_CANCELLED_RECEIPT, false)
+    }
+    if (clock.now() >= start.expiresAtMs) {
+      break
+    }
+    const result = nousOauth.pollNousDeviceToken(start, clock.now())
+    polls += 1
+    switch (result.state) {
+      case "unanswered":
+        const unanswered = "the Portal did not answer the approval check \u{2014} waiting until the code expires."
+        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, unanswered)
+        SignInFlow.show(nousWaitLines(start, address, polls, unanswered, expires))
+        continue
+      case "unavailable":
+        const busy = "the Portal is busy \u{2014} waiting until the code expires."
+        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, busy)
+        SignInFlow.show(nousWaitLines(start, address, polls, busy, expires))
+        continue
+      case "slow-down":
+        intervalSec = min(intervalSec + 1, 30)
+        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
+        SignInFlow.show(nousWaitLines(start, address, polls, "", expires))
+        continue
+      case "pending":
+        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
+        SignInFlow.show(nousWaitLines(start, address, polls, "", expires))
+        continue
+      case "denied":
+        return SignInFlow.landed(nousFailed("Nous Portal sign-in was declined in the browser"), false)
+      case "expired":
+        return SignInFlow.landed(nousFailed("Nous Portal sign-in code expired before it was approved"), false)
+      case "refused":
+        return SignInFlow.landed(nousFailed(`Nous Portal refused the sign-in (${result.words})`), false)
+      case "authorized":
+        const tokens = result.tokens
+        SignInFlow.waited("finishing", start.userCode, address, start.expiresAtMs, "")
+        SignInFlow.show([NOUS_CONNECT_TITLE, "", "Approved \u{2014} storing the sign-in and reading your account\u{2026}"])
+        const late = SignInFlow.asked().cancel
+        if (tokens == null || nousOauth.writeNousTokens(tokens) != "") {
+          return SignInFlow.landed(nousFailed("Nous Portal approved the sign-in but storing it failed"), false)
+        }
+        signInLedger.recordSignIn("nous", "oauth")
+        compatRoadCatalogue.forget()
+        if (late) {
+          screen.error(NOUS_LATE_RECEIPT)
+          return 0
+        }
+        const probe = nousUsageState.fetchNousAccount(tokens.accessToken, "signin", nousOauth.nousSigninIdentity())
+        let note = ""
+        switch (probe.state) {
+          case "confirmed":
+            note = nousAccountReceiptLine(probe.account)
+          case "refused":
+            note = `UNVERIFIED \u{2014} the Portal account endpoint answered HTTP ${probe.status}; the first turn proves the sign-in`
+          case "unreachable":
+            note = "UNVERIFIED \u{2014} the Portal account endpoint did not answer; the first turn proves the sign-in"
+        }
+        compatRoadCatalogue.refresh("nous", true, clock.now())
+        const shadow = signin.shadowOf(["NOUS_API_KEY"]) != "" ? " NOTE: NOUS_API_KEY is set and wins over this sign-in." : ""
+        return SignInFlow.landed(`Nous Portal sign-in stored (auth-scoped, mode 600) \u{b7} ${note}. Requests ride ${nousOauth.nousApiBase(true)} on the account's credits or subscription; /usage reads the plan and credits; /accounts manages it.${shadow}`, true)
+    }
+  }
+  return SignInFlow.landed(nousFailed("Nous Portal sign-in code expired before it was approved"), false)
 }

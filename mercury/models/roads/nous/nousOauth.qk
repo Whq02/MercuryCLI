@@ -1,0 +1,443 @@
+const NOUS_DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+const NOUS_REFRESH_TOKEN_HEADER = "x-nous-refresh-token"
+const NOUS_SIGNIN_EXPIRED_LINE = "Nous Portal sign-in expired \u{2014} sign in again (/logins nous) or use an API key"
+const NOUS_SIGNIN_AUTH_REMEDY = "Nous Portal sign-in expired \u{2014} sign in again (/logins nous) or use an API key; the Portal refused the sign-in token."
+const NOUS_SIGN_IN_LABEL = "Nous Portal sign-in"
+const NOUS_API_BASE_URL = "https://inference-api.nousresearch.com/v1"
+const NOUS_GRANT_DEAD_CODES = ["invalid_grant", "invalid_token", "refresh_token_reused"]
+const REFRESH_SKEW_MS = 120000
+const REFRESH_SETTLE_MS = 30000
+const EXCHANGE_DEADLINE_MS = 15000
+const AUTH_FILE_NAME = "nous-auth.json"
+const ACCESS = "nous-signin"
+const REFRESH = "nous-signin-refresh"
+const PREFERS_KEY = "nous-prefers-key"
+const PREFERRED = "api-key-preferred"
+const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
+
+type NousTokens = { accessToken: string, refreshToken: string, expiresAtMs?: int, scope?: string, inferenceBase?: string, accountId?: string }
+
+type NousSigninRefusal = { fingerprint: string, status: int, code: string, message: string, observedAtMs: int }
+
+type AuthFile = { version: int, expiresAtMs?: int, scope?: string, inferenceBase?: string, accountId?: string, fingerprint?: string, refused?: NousSigninRefusal }
+
+type NousPortalAnswer = { status: int, body: json.Value, edge: string, error: string }
+
+type NousDeviceAuthStart = { deviceCode: string, userCode: string, verificationUri: string, verificationUriComplete: string, expiresAtMs: int, intervalSec: int, clientId: string }
+
+type Started = { start: NousDeviceAuthStart | null, error: string }
+
+type NousDevicePoll = { state: "authorized" | "pending" | "slow-down" | "unavailable" | "denied" | "expired" | "refused" | "unanswered", tokens: NousTokens | null, words: string }
+
+type Read = { tokens: NousTokens | null, error: string }
+
+type Row = { env: bool, held: bool, refreshable: bool, saved: bool, keyPreferred: bool }
+
+let refreshedAt = 0
+let refreshTrouble = ""
+
+function authFilePath(): string | null uses files, shell {
+  const folder = settings.home()
+  if (folder == null) {
+    return null
+  }
+  return files.system() == "windows" ? `${folder}\\${AUTH_FILE_NAME}` : `${folder}/${AUTH_FILE_NAME}`
+}
+
+function readAuth(): AuthFile uses files, shell {
+  const path = authFilePath()
+  if (path == null) {
+    return { version: 1 }
+  }
+  try {
+    const file: AuthFile = json.parse(files.read(path))
+    return file
+  } catch {
+    return { version: 1 }
+  }
+}
+
+function writeAuth(file: AuthFile): bool uses files, shell {
+  const folder = settings.home()
+  const path = authFilePath()
+  if (folder == null || path == null) {
+    return false
+  }
+  const record: AuthFile = { ...file, version: 1 }
+  const body = `${json.stringify(record)}\n`
+  try {
+    files.write(path, body)
+    signInLedger.noteCredentialChange()
+    return true
+  } catch (e: Denied | NotFound) {
+  }
+  try {
+    files.mkdir(folder)
+    files.write(path, body)
+  } catch (e: Denied | NotFound) {
+    return false
+  }
+  signInLedger.noteCredentialChange()
+  return true
+}
+
+door function row(): Row uses secrets {
+  try {
+    const held = secrets.get(ACCESS) != null
+    return { env: (secrets.env("NOUS_API_KEY") ?? "").trim() != "", held, refreshable: held && secrets.get(REFRESH) != null, saved: secrets.get("nous") != null, keyPreferred: secrets.get(PREFERS_KEY) != null }
+  } catch {
+    return { env: false, held: false, refreshable: false, saved: false, keyPreferred: false }
+  }
+}
+
+function connected(): bool uses secrets {
+  return row().held
+}
+
+function wins(): bool uses secrets {
+  const stored = row()
+  return !stored.env && stored.held && !(stored.keyPreferred && stored.saved)
+}
+
+function nousSigninRefusal(): NousSigninRefusal | null uses files, shell {
+  const file = readAuth()
+  const refusal = file.refused
+  return refusal != null && refusal.fingerprint == file.fingerprint ? refusal : null
+}
+
+function expired(): bool uses files, shell, secrets {
+  const stored = row()
+  return stored.held && (!stored.refreshable || nousSigninRefusal() != null)
+}
+
+function nousSigninRefusalNote(status: int, code: string, message: string): string {
+  return `${NOUS_SIGNIN_EXPIRED_LINE} \u{2014} the Portal answered HTTP ${status} (${code}${message != "" ? `: ${message}` : ""})`
+}
+
+function nousSigninIdentity(): string uses files, shell, secrets {
+  if (!row().held) {
+    return "none"
+  }
+  const file = readAuth()
+  return `signin-${credentialIdentity.credentialFingerprint(file.accountId ?? file.fingerprint)}`
+}
+
+door function preferStoredKey(): bool uses secrets {
+  try {
+    if (secrets.get(ACCESS) != null) {
+      secrets.set(PREFERS_KEY, PREFERRED)
+    }
+  } catch {
+    return false
+  }
+  return true
+}
+
+door function keep(tokens: NousTokens): string uses files, shell, secrets {
+  try {
+    secrets.set(ACCESS, tokens.accessToken)
+    secrets.set(REFRESH, tokens.refreshToken)
+  } catch (e: secrets.Exposed) {
+    return "the sign-in store is not private"
+  } catch (e: secrets.Denied) {
+    return "the sign-in store cannot be updated"
+  }
+  return writeAuth({ version: 1, expiresAtMs: tokens.expiresAtMs, scope: tokens.scope, inferenceBase: tokens.inferenceBase, accountId: tokens.accountId, fingerprint: credentialIdentity.credentialFingerprint(tokens.accessToken) }) ? "" : "the Nous auth file could not be written"
+}
+
+door function writeNousTokens(tokens: NousTokens): string uses files, shell, secrets {
+  refreshedAt = 0
+  refreshTrouble = ""
+  try {
+    if (secrets.get(PREFERS_KEY) != null) {
+      secrets.remove(PREFERS_KEY)
+    }
+  } catch (e: secrets.Exposed) {
+    return "the sign-in store is not private"
+  } catch (e: secrets.Denied) {
+    return "the sign-in store cannot be updated"
+  }
+  return keep(tokens)
+}
+
+door function clearStoredNousSignin() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
+  for (const name of [ACCESS, REFRESH, PREFERS_KEY]) {
+    if (secrets.get(name) != null) {
+      secrets.remove(name)
+    }
+  }
+  writeAuth({ version: 1 })
+  refreshedAt = 0
+  refreshTrouble = ""
+}
+
+door function accessToken(): string uses secrets fails modelaccess.Unsigned {
+  try {
+    const token = secrets.get(ACCESS)
+    if (token == null || secrets.get(REFRESH) == null) {
+      fail modelaccess.Unsigned { why: `${NOUS_SIGNIN_EXPIRED_LINE}.` }
+    }
+    if (refreshTrouble != "") {
+      fail modelaccess.Unsigned { why: `${refreshTrouble}. ${nousLogin.NOUS_KEY_LEG_OFFER}` }
+    }
+    return token
+  } catch (e: secrets.Exposed) {
+    fail modelaccess.Unsigned { why: "The sign-in store is not private." }
+  } catch (e: secrets.Denied) {
+    fail modelaccess.Unsigned { why: "Cannot read the sign-in store." }
+  }
+}
+
+function signed(): Map<string, string> uses secrets fails modelaccess.Unsigned {
+  let headers: Map<string, string> = new Map()
+  headers.set("authorization", `Bearer ${accessToken()}`)
+  return headers
+}
+
+function portalBase(): string uses shell {
+  return nousUsageState.nousPortalBase()
+}
+
+function post(path: string, pairs: string[][], extra: Map<string, string>): NousPortalAnswer uses shell, network {
+  let headers: Map<string, string> = { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
+  for (const name of extra.keys()) {
+    headers.set(name, extra.get(name) ?? "")
+  }
+  const answer = fetchDeadline.fetchWithProviderDeadline("nous", EXCHANGE_DEADLINE_MS, "POST", `${portalBase()}${path}`, headers, percent.query(pairs))
+  if (answer.status == 0) {
+    return { status: 0, body: null, edge: "", error: "the Nous Portal did not answer" }
+  }
+  let edge = ""
+  for (const name of answer.headers.keys()) {
+    if (name.toLowerCase() == "x-vercel-mitigated") {
+      edge = answer.headers.get(name) ?? ""
+    }
+  }
+  const parsed = wirecore.parse(answer.body)
+  return { status: answer.status, body: parsed != null && parsed.kind == "map" ? parsed : null, edge, error: "" }
+}
+
+function described(body: json.Value): string {
+  const first = wirecore.text(body, "error_description").trim()
+  return first != "" ? first : wirecore.text(body, "message").trim()
+}
+
+function withoutClientId(words: string, clientId: string): string {
+  let out = words.split(clientId).join("").trimEnd()
+  if (out.endsWith(":")) {
+    out = out.slice(0, out.length - 1)
+  }
+  return out.split(" ").filter(part => part != "").join(" ").trim()
+}
+
+function positive(body: json.Value, key: string): int | null {
+  const stated = wirecore.at(body, key)
+  return stated != null && stated.kind == "int" && stated.int > 0 ? stated.int : null
+}
+
+function authority(value: string): string {
+  return value.slice(value.indexOf("://") + 3).split("/")[0]
+}
+
+function nousHost(host: string): bool {
+  return host == "nousresearch.com" || host.endsWith(".nousresearch.com")
+}
+
+function sameBox(at: route.Origin, fixture: route.Origin | null): bool {
+  return fixture != null && LOOPBACK_HOSTS.includes(fixture.host) && at.plain == fixture.plain && at.host == fixture.host && at.port == fixture.port
+}
+
+function trustedInferenceBase(value: string): string | null uses shell {
+  if (value.trim() == "") {
+    return null
+  }
+  const at = route.origin(value)
+  if (at == null || authority(value).includes("@") || value.includes("?") || value.includes("#")) {
+    return null
+  }
+  const pinned = (flagRegistry.flagEnv("MERCURY_NOUS_API_BASE") ?? "").trim()
+  if (!sameBox(at, pinned == "" ? null : route.origin(pinned)) && !(!at.plain && nousHost(at.host))) {
+    return null
+  }
+  let base = value
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return base
+}
+
+function tokensFromNousBody(body: json.Value, oldRefresh: string, old: AuthFile, now: int): Read uses shell {
+  const accessToken = wirecore.text(body, "access_token")
+  if (accessToken.trim() == "") {
+    return { tokens: null, error: "the Portal returned no access token" }
+  }
+  const sent = wirecore.text(body, "refresh_token")
+  const refreshToken = sent.trim() != "" ? sent : oldRefresh
+  if (refreshToken == "") {
+    return { tokens: null, error: "the Portal returned no refresh token" }
+  }
+  const claims = openaiAccounts.decodeJwtPayload(accessToken)
+  const lasts = positive(body, "expires_in")
+  const claimed = positive(claims, "exp")
+  const scope = wirecore.text(body, "scope").trim()
+  const subject = wirecore.text(claims, "sub")
+  return { tokens: { accessToken, refreshToken, expiresAtMs: lasts != null ? now + lasts * 1000 : claimed != null ? claimed * 1000 : null, scope: scope != "" ? scope : old.scope, inferenceBase: trustedInferenceBase(wirecore.text(body, "inference_base_url")) ?? old.inferenceBase, accountId: subject.length > 0 && subject.length < 256 ? subject : old.accountId }, error: "" }
+}
+
+function verificationUrl(value: string): string | null uses shell {
+  const at = route.origin(value)
+  if (at == null || authority(value).includes("@")) {
+    return null
+  }
+  return (!at.plain && nousHost(at.host)) || sameBox(at, route.origin(portalBase())) ? value : null
+}
+
+function startNousDeviceAuth(now: int): Started uses files, shell, network {
+  const client = nousClientContract.presentedNousClient()
+  const result = post("/api/oauth/device/code", [["client_id", client.clientId], ["scope", client.scope]], new Map())
+  if (result.error != "") {
+    return { start: null, error: result.error }
+  }
+  if (result.status != 200) {
+    const words = withoutClientId(described(result.body), client.clientId)
+    return { start: null, error: `the Portal refused the sign-in request (HTTP ${result.status}${words != "" ? `: ${words}` : ""})` }
+  }
+  const b = result.body
+  const deviceCode = wirecore.text(b, "device_code")
+  const userCode = wirecore.text(b, "user_code")
+  if (deviceCode == "" || userCode == "") {
+    return { start: null, error: "the Portal returned an incomplete device code" }
+  }
+  const stated = wirecore.at(b, "verification_uri")
+  if (stated == null || stated.kind != "string") {
+    return { start: null, error: "the Portal returned no verification URL" }
+  }
+  if (route.origin(stated.string) == null) {
+    return { start: null, error: "the Portal returned an invalid verification URL" }
+  }
+  const whole = wirecore.text(b, "verification_uri_complete")
+  if (whole != "" && route.origin(whole) == null) {
+    return { start: null, error: "the Portal returned an invalid verification URL" }
+  }
+  const verificationUri = verificationUrl(stated.string)
+  const verificationUriComplete = whole == "" ? "" : verificationUrl(whole)
+  if (verificationUri == null || verificationUriComplete == null) {
+    return { start: null, error: "the Portal returned an untrusted verification URL" }
+  }
+  return { start: { deviceCode, userCode, verificationUri, verificationUriComplete, expiresAtMs: now + (positive(b, "expires_in") ?? 300) * 1000, intervalSec: max(1, positive(b, "interval") ?? 5), clientId: client.clientId }, error: "" }
+}
+
+function pollNousDeviceToken(start: NousDeviceAuthStart, now: int): NousDevicePoll uses shell, network {
+  const result = post("/api/oauth/token", [["grant_type", NOUS_DEVICE_CODE_GRANT], ["client_id", start.clientId], ["device_code", start.deviceCode]], new Map())
+  if (result.error != "") {
+    return { state: "unanswered", tokens: null, words: result.error }
+  }
+  if (result.status == 200) {
+    const read = tokensFromNousBody(result.body, "", { version: 1 }, now)
+    return read.tokens == null ? { state: "refused", tokens: null, words: read.error } : { state: "authorized", tokens: read.tokens, words: "" }
+  }
+  const code = wirecore.text(result.body, "error")
+  if (code == "" && (result.status == 408 || result.status == 429 || result.status >= 500 || (result.status == 403 && result.edge != ""))) {
+    return { state: "unavailable", tokens: null, words: "" }
+  }
+  const said = described(result.body)
+  const words = said != "" ? said : `HTTP ${result.status}${code != "" ? ` (${code})` : ""}`
+  switch (code) {
+    case "authorization_pending":
+      return { state: "pending", tokens: null, words }
+    case "slow_down":
+      return { state: "slow-down", tokens: null, words }
+    case "access_denied":
+    case "authorization_declined":
+      return { state: "denied", tokens: null, words }
+    case "expired_token":
+      return { state: "expired", tokens: null, words }
+  }
+  return { state: "refused", tokens: null, words }
+}
+
+function reused(words: string): bool {
+  return words.toLowerCase().includes("reuse")
+}
+
+door function refresh(now: int): string uses files, shell, network, secrets {
+  if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
+    return ""
+  }
+  try {
+    const old = secrets.get(REFRESH)
+    const refused = nousSigninRefusal()
+    if (old == null || refused != null) {
+      return refused != null ? nousSigninRefusalNote(refused.status, refused.code, refused.message) : NOUS_SIGNIN_EXPIRED_LINE
+    }
+    const file = readAuth()
+    const client = nousClientContract.presentedNousClient()
+    const result = post("/api/oauth/token", [["grant_type", "refresh_token"], ["client_id", client.clientId]], { "x-nous-refresh-token": old })
+    if (result.error != "") {
+      return result.error
+    }
+    if (result.status == 200) {
+      const read = tokensFromNousBody(result.body, old, file, now)
+      const tokens = read.tokens
+      if (tokens == null) {
+        return read.error
+      }
+      const trouble = keep(tokens)
+      if (trouble != "") {
+        return trouble
+      }
+      refreshTrouble = ""
+      refreshedAt = now
+      return ""
+    }
+    const code = wirecore.text(result.body, "error")
+    const words = described(result.body)
+    if (NOUS_GRANT_DEAD_CODES.includes(code) || reused(words) || (code == "" && (result.status == 401 || result.status == 403) && result.edge == "")) {
+      const verdict = code != "" ? code : "invalid_grant"
+      const kept = words.trim().slice(0, 256)
+      refreshTrouble = ""
+      secrets.remove(REFRESH)
+      writeAuth({ ...file, refused: { fingerprint: file.fingerprint ?? "", status: result.status, code: verdict, message: kept != "" ? kept : `HTTP ${result.status}`, observedAtMs: now } })
+      return nousSigninRefusalNote(result.status, verdict, words)
+    }
+    const trouble = `the Nous Portal could not refresh the sign-in (HTTP ${result.status}${words != "" ? `: ${words}` : ""}) \u{2014} the stored sign-in is kept`
+    const expires = file.expiresAtMs
+    refreshTrouble = expires == null || expires <= now ? trouble : ""
+    return `${trouble}; retry shortly`
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  }
+}
+
+function currentTokens(now: int): string uses files, shell, network, secrets {
+  const expires = readAuth().expiresAtMs
+  return expires != null && expires > now + REFRESH_SKEW_MS ? "" : refresh(now)
+}
+
+function nousApiBase(signin: bool): string uses files, shell {
+  const pinned = (flagRegistry.flagEnv("MERCURY_NOUS_API_BASE") ?? "").trim()
+  let base = pinned != "" ? pinned : (signin ? readAuth().inferenceBase : null) ?? NOUS_API_BASE_URL
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return base
+}
+
+function nousTarget(target: route.Target): route.Target uses files, shell {
+  const stated = readAuth().inferenceBase
+  const home = stated == null ? null : route.origin(stated)
+  return home == null || (flagRegistry.flagEnv("MERCURY_NOUS_API_BASE") ?? "").trim() != "" ? target : { ...target, host: home.host, path: `${home.path}/chat/completions` }
+}
+
+function nousListRoad(now: int): compatRoadCatalogue.ListRoad | null uses files, shell, network, secrets {
+  if (!wins()) {
+    return null
+  }
+  currentTokens(now)
+  const headers = signed() catch {
+    return null
+  }
+  return { url: `${nousApiBase(true)}/models`, headers }
+}
