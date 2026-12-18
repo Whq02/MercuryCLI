@@ -1,0 +1,25 @@
+type RunnerHolding = { runner: int, session: string }
+
+type JobHolding<T> = { kind: "none" | "runner" | "makers" | "unread", runner: int, session: string, makers: sessionJob.MakerOf<T>[], unread: string }
+
+function runnerAbove(above: int[], runnerSession: (pid: int) => string | null): RunnerHolding | null {
+  for (const runner of above) {
+    const session = runnerSession(runner)
+    if (session != null) {
+      return { runner, session }
+    }
+  }
+  return null
+}
+
+function heldByJob<T>(peer: { pid: int, startedAtMs: int }, runnerSession: (pid: int) => string | null, homes: T[], homeOf: (of: T) => string): JobHolding<T> uses files, shell {
+  const above = sessionJob.sessionMakersAbove(peer, homes, homeOf)
+  if (above.reason != null) {
+    return { kind: "unread", runner: 0, session: "", makers: [], unread: above.reason }
+  }
+  const held = runnerAbove(above.makers.map(maker => maker.pid), runnerSession)
+  if (held != null) {
+    return { kind: "runner", runner: held.runner, session: held.session, makers: [], unread: "" }
+  }
+  return above.makers.length == 0 ? { kind: "none", runner: 0, session: "", makers: [], unread: "" } : { kind: "makers", runner: 0, session: "", makers: above.makers, unread: "" }
+}

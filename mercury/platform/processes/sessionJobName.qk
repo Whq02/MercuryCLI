@@ -1,0 +1,43 @@
+const HOLD_SESSION_JOB = "--hold-session-job"
+
+type SessionJobMaker = { pid: int, madeAtMs: int }
+
+let ownJob: string | null = null
+
+function sessionJobPrefix(home: string): string uses files {
+  return `mercury-session-${hash.sha256Hex(directoryIdentity.directoryIdentity(home).key).slice(0, 12)}-`
+}
+
+function newSessionJobName(): string uses files, shell, clock, random {
+  return `${sessionJobPrefix(envUtils.getMercuryHome() ?? "")}${clock.now()}-${shell.self()}-${hash.hexOf(random.bytes(8))}`
+}
+
+function hexWord(word: string): bool {
+  return word != "" && word.split("").every(c => (c >= "0" && c <= "9") || (c >= "a" && c <= "f"))
+}
+
+function digits(word: string): bool {
+  return word != "" && word.split("").every(c => c >= "0" && c <= "9")
+}
+
+function sessionJobMaker(name: string): SessionJobMaker | null {
+  const parts = name.split("-")
+  if (parts.length != 6 || parts[0] != "mercury" || parts[1] != "session" || parts[2].length != 12 || !hexWord(parts[2]) || !digits(parts[3]) || !digits(parts[4]) || !hexWord(parts[5])) {
+    return null
+  }
+  const madeAtMs = int(parts[3])
+  const pid = int(parts[4])
+  return madeAtMs == null || pid == null ? null : { pid, madeAtMs }
+}
+
+function sessionOfJob(name: string): int | null {
+  return sessionJobMaker(name)?.pid
+}
+
+door function ownSessionJob(): string | null {
+  return ownJob
+}
+
+door function noteOwnSessionJob(name: string) {
+  ownJob = name
+}
