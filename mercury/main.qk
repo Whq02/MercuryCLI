@@ -146,6 +146,12 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
   }
   startupMenu.applyBootMenuEnv()
   memoryLimit.apply()
+  try {
+    relayArm.armRelay(flagRegistry.flagEnv("MERCURY_CLOUD_RELAY_SOCKET"), flagRegistry.flagEnv("MERCURY_CLOUD_RELAY_FD"))
+  } catch (e: relayArm.RelayArmRefusal) {
+    screen.error(e.message)
+    return 1
+  }
   const parsed = commandLine.parse(rootOptions.OPTIONS.concat(OWN), commandHelp.names(), argv)
   if (parsed.fault != "") {
     screen.error(parsed.fault)
