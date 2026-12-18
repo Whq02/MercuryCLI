@@ -7,7 +7,11 @@ const FAILED = "the provider reported an error during the reply"
 
 type Call = { id: string, name: string, pieces: string[] }
 
-type Stream = { text: string[], thinking: string[], field: string, calls: Call[], slots: Map<int, int>, stop: string, usage: dialog.Usage, fault: dialog.Fault | null, done: bool, requireDone: bool, served: string }
+type Detail = { kind: string, index: string, id: string, order: string[], texts: Map<string, string>, raws: Map<string, string> }
+
+type Stream = { text: string[], thinking: string[], field: string, calls: Call[], slots: Map<int, int>, stop: string, usage: dialog.Usage, fault: dialog.Fault | null, done: bool, requireDone: bool, served: string, details: Detail[], keeps: bool }
+
+const GROWING_FIELDS = ["text", "summary", "data"]
 
 function encode(r: dialog.Request, variant: string, family: string, extra: string | null): string | null {
   let ladder = false
@@ -56,6 +60,7 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
       let thought: string[] = []
       let reasoned: string[] = []
       let mused: string[] = []
+      let detailed: string[] = []
       for (const part of turn.parts) {
         switch (part.kind) {
           case "text":
@@ -63,7 +68,15 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
           case "call":
             calls += 1
           case "thinking":
-            if (has(variant, "replay") && !recall(part.text, thought, reasoned, mused)) {
+            const sealed = wirecore.parse(part.text)
+            const unsealed: json.Value[] = []
+            const listed = sealed == null ? unsealed : wirecore.list(sealed, "reasoning_details")
+            if (has(variant, "details")) {
+              for (const each of listed) {
+                detailed.push(json.stringify(each))
+              }
+            }
+            if (has(variant, "replay") && listed.length == 0 && !recall(part.text, thought, reasoned, mused)) {
               return null
             }
           default:
@@ -92,6 +105,9 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
       }
       if (calls > 0) {
         called(turn.parts, out)
+      }
+      if (detailed.length > 0) {
+        out.push(`,"reasoning_details":[${detailed.join(",")}]`)
       }
       out.push("}")
       continue
@@ -324,7 +340,7 @@ function recall(raw: string, mut thought: string[], mut reasoned: string[], mut 
 }
 
 function start(): Stream {
-  return { text: [], thinking: [], field: "", calls: [], slots: new Map(), stop: "", usage: wirecore.unknown(), fault: null, done: false, requireDone: false, served: "" }
+  return { text: [], thinking: [], field: "", calls: [], slots: new Map(), stop: "", usage: wirecore.unknown(), fault: null, done: false, requireDone: false, served: "", details: [], keeps: false }
 }
 
 function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Event[] {
@@ -334,6 +350,7 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
   }
   const strict = route.lane(family)?.strict ?? false
   state.requireDone = strict
+  state.keeps = family == "openrouter"
   if (e.data.trim() == "[DONE]") {
     if (strict) {
       return end(state, out)
@@ -422,6 +439,11 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
 }
 
 function think(mut state: Stream, mut out: dialog.Event[], delta: json.Value) {
+  if (state.keeps) {
+    for (const detail of wirecore.list(delta, "reasoning_details")) {
+      join(state, detail)
+    }
+  }
   for (const field of ["reasoning_content", "reasoning"]) {
     const piece = wirecore.text(delta, field)
     if (piece != "") {
@@ -432,6 +454,59 @@ function think(mut state: Stream, mut out: dialog.Event[], delta: json.Value) {
   for (const detail of wirecore.list(delta, "reasoning_details")) {
     hear(state, out, "", wirecore.text(detail, "text") + wirecore.text(detail, "summary"))
   }
+}
+
+function join(mut state: Stream, item: json.Value) {
+  if (item.kind != "map") {
+    return
+  }
+  const kind = wirecore.text(item, "type")
+  const placed = wirecore.at(item, "index")
+  const index = placed == null ? "" : json.stringify(placed)
+  const id = wirecore.text(item, "id")
+  const last = state.details.length - 1
+  const continues = last >= 0 && state.details[last].kind == kind && state.details[last].index == index && (state.details[last].id == "" || id == "" || state.details[last].id == id)
+  if (!continues) {
+    let fresh: Detail = { kind, index, id, order: [], texts: new Map(), raws: new Map() }
+    for (const key of item.map.keys()) {
+      keep(fresh, key, item)
+    }
+    state.details.push(fresh)
+    return
+  }
+  for (const key of item.map.keys()) {
+    const value = wirecore.at(item, key)
+    if (GROWING_FIELDS.includes(key) && state.details[last].texts.has(key) && value != null && value.kind == "string") {
+      state.details[last].texts.set(key, (state.details[last].texts.get(key) ?? "") + wirecore.text(item, key))
+    } else if (!state.details[last].order.includes(key) || state.details[last].raws.get(key) == "null") {
+      keep(state.details[last], key, item)
+    }
+  }
+  if (state.details[last].id == "") {
+    state.details[last].id = id
+  }
+}
+
+function keep(mut detail: Detail, key: string, item: json.Value) {
+  const value = wirecore.at(item, key)
+  if (!detail.order.includes(key)) {
+    detail.order.push(key)
+  }
+  if (GROWING_FIELDS.includes(key) && value != null && value.kind == "string") {
+    detail.raws.delete(key)
+    detail.texts.set(key, wirecore.text(item, key))
+  } else {
+    detail.raws.set(key, value == null ? "null" : json.stringify(value))
+  }
+}
+
+function detailJson(detail: Detail): string {
+  let fields: string[] = []
+  for (const key of detail.order) {
+    const text = detail.texts.get(key)
+    fields.push(`${wirecore.quote(key)}:${text != null ? wirecore.quote(text) : detail.raws.get(key) ?? "null"}`)
+  }
+  return `{${fields.join(",")}}`
 }
 
 function say(mut state: Stream, mut out: dialog.Event[], piece: string) {
@@ -685,6 +760,9 @@ function finish(state: Stream): dialog.Reply {
   const sound = reply.fault == null
   if (sound && state.field != "") {
     reply.parts.push(dialog.thinking("", `{${wirecore.quote(state.field)}:${wirecore.quote(state.thinking.join(""))}}`))
+  }
+  if (sound && state.details.length > 0) {
+    reply.parts.push(dialog.thinking("", `{"reasoning_details":[${state.details.map(detail => detailJson(detail)).join(",")}]}`))
   }
   const words = state.text.join("")
   if (words != "") {

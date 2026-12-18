@@ -97,6 +97,9 @@ function flags(lane: laneRoad.LaneRoad, id: string): string {
   if ((lane.replay ?? false) || (replays != null && replays(id))) {
     words.push("replay")
   }
+  if (lane.details == true) {
+    words.push("details")
+  }
   return words.join("+")
 }
 
