@@ -1,0 +1,89 @@
+const UNKNOWN_MODEL_CODES = ["http-404", "api-NOT_FOUND", "zai-1211"]
+
+type EngineLadder = { engines: string[], tried: string[] }
+
+let flagModel: string | null = null
+
+door function setBackupModel(model: string | null) {
+  flagModel = model
+}
+
+door function backupModel(): string | null {
+  return flagModel
+}
+
+function causeWords(cause: string): string {
+  switch (cause) {
+    case "overloaded":
+      return "is overloaded"
+    case "unreachable":
+      return "cannot be reached"
+    case "sign-in":
+      return "refused the sign-in"
+  }
+  return "is not a model its provider serves"
+}
+
+function failoverCauseOf(fault: dialog.Fault): string | null {
+  const marked = fault.failover
+  if (marked != null) {
+    return marked
+  }
+  const status = fault.status ?? 0
+  if (busyRetry.isBusyRefusal(fault)) {
+    return "overloaded"
+  }
+  if (fault.kind == "auth") {
+    return "sign-in"
+  }
+  if (status == 404 || UNKNOWN_MODEL_CODES.includes(fault.code ?? "")) {
+    return "unknown-model"
+  }
+  if (fault.kind == "transport" || fault.kind == "timeout" || fault.kind == "unreachable" || fault.kind == "outage" || (status >= 500 && status != 529)) {
+    return "unreachable"
+  }
+  return null
+}
+
+function backupEngineLadder() : EngineLadder uses files, shell {
+  let engines: string[] = []
+  let raws: json.Value[] = []
+  const flag = backupModel()
+  if (flag != null) {
+    raws.push({ kind: "string", string: flag })
+  }
+  for (const raw of wirecore.list(wirecore.at(settings.getInitialSettings(), "engine"), "backups")) {
+    raws.push(raw)
+  }
+  for (const raw of raws) {
+    const id = raw != null && raw.kind == "string" ? raw.string.trim() : ""
+    if (id != "" && !engines.includes(id)) {
+      engines.push(id)
+    }
+  }
+  return { engines, tried: [] }
+}
+
+function next(mut ladder: EngineLadder, current: string): string | null {
+  if (!ladder.tried.includes(current)) {
+    ladder.tried.push(current)
+  }
+  for (const engine of ladder.engines) {
+    if (!ladder.tried.includes(engine)) {
+      return engine
+    }
+  }
+  return null
+}
+
+function take(mut ladder: EngineLadder, engine: string): bool {
+  if (!ladder.engines.includes(engine) || ladder.tried.includes(engine)) {
+    return false
+  }
+  ladder.tried.push(engine)
+  return true
+}
+
+function backupEngineNoticeLine(originalModel: string, fallbackModel: string, trigger: string): string {
+  return `${engineModel.renderModelName(originalModel)} ${causeWords(trigger)}; this turn runs on ${engineModel.renderModelName(fallbackModel)} instead`
+}

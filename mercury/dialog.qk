@@ -140,6 +140,7 @@ type Fault = {
   retryable?: bool,
   inStream?: bool,
   body?: string,
+  failover?: string,
 }
 
 type Retry = { attempt: int, total: int, waitMs: int }
