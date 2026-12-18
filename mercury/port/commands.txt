@@ -162,3 +162,4 @@ src/commands/update-notes/changelog.ts -> mercury/commands/update-notes/changelo
 src/commands/update-notes/changelogArchive.ts -> mercury/commands/update-notes/changelog.qk (folded: its early releases are in the carried changelog)
 src/commands/verbs/trustVerb.ts -> mercury/commands/verbs/trustVerb.qk
 src/commands/verbs/healthJson.ts -> mercury/commands/verbs/verbActions.qk (folded: --json and --fix; the run's silence guards are the language's, a job that stalls is stopped by its own deadline)
+src/commands/verbs/sessionsVerb.ts -> mercury/commands/verbs/sessionsVerb.qk (delete waits for daemon/switchboard/transcriptPruneDoor)

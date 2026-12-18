@@ -1,0 +1,107 @@
+const LIST_OPTIONS: commandLine.Option[] = [
+  { flags: "--all", words: "List the saved sessions of every project, not only this one" },
+  { flags: "--limit <n>", words: "The most sessions to list (default 50)" },
+]
+
+const DELETE_OPTIONS: commandLine.Option[] = [
+  { flags: "--yes", words: "Delete without the question (for scripts)" },
+]
+
+const SESSIONS_COMMANDS: commandLine.Term[] = [
+  { term: "list", words: "List the saved sessions of this project, newest first, with the id a resume or a delete takes; --all reads every project" },
+  { term: "delete <id>", words: "Delete one saved session on purpose \u{2014} its transcript and the records kept beside it (receipts, resume snapshot) \u{2014} after a question; a session the background process (the daemon) hosts now is refused" },
+  { term: "help [command]", words: "Show help for a command" },
+]
+
+function sessionsPage(): commandLine.Page {
+  return { usage: `${product.binaryName()} sessions [options] [command]`, words: "Saved sessions: list, delete", arguments: [], options: LIST_OPTIONS, commands: SESSIONS_COMMANDS }
+}
+
+function kib(bytes: int): string {
+  return `${max(1, (bytes + 512) / 1024)} KB`
+}
+
+function sessionsAction(rest: string[]): int uses files, shell, clock, random, screen {
+  const verb = rest.at(0) ?? ""
+  if (verb == "delete") {
+    const parsed = commandLine.parse(DELETE_OPTIONS, [], rest.slice(1))
+    if (parsed.fault != "") {
+      screen.error(parsed.fault)
+      return 2
+    }
+    if (parsed.unknown.length > 0) {
+      screen.error(commandLine.unknownOption(parsed.unknown[0], DELETE_OPTIONS))
+      return 2
+    }
+    if (parsed.operands.length != 1) {
+      screen.error("error: missing required argument 'id'")
+      return 2
+    }
+    return sessionsDeleteCli(parsed.operands[0], commandLine.on(parsed.given, "yes"))
+  }
+  const listing = verb == "list" ? rest.slice(1) : rest
+  const parsed = commandLine.parse(LIST_OPTIONS, [], listing)
+  if (parsed.fault != "") {
+    screen.error(parsed.fault)
+    return 2
+  }
+  if (commandLine.helpAsked(parsed.unknown) || verb == "help") {
+    screen.print(commandHelp.page(sessionsPage(), commandHelp.helpWidth()))
+    return 0
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], LIST_OPTIONS))
+    return 2
+  }
+  if (parsed.operands.length > 0) {
+    screen.error(`error: unknown command '${parsed.operands[0]}'`)
+    return 2
+  }
+  const limitText = commandLine.text(parsed.given, "limit")
+  const limit = limitText == null ? null : int(limitText.trim())
+  return sessionsListCli(commandLine.on(parsed.given, "all"), limit)
+}
+
+function sessionsListCli(all: bool, limitGiven: int | null): int uses files, shell, clock, random, screen {
+  const cli = product.binaryName()
+  const limit = limitGiven != null && limitGiven > 0 ? limitGiven : 50
+  const now = clock.now()
+  const cwd = filesCwd.getOriginalCwd()
+  const projectStore = sessionStoragePortable.getProjectDir(cwd) ?? ""
+  const projectsDir = transcriptsPaths.getProjectsDir() ?? ""
+  const lite = all ? sessionListings.listSessionsAcrossProjectsProgressive(now).allStatLogs : sessionListings.sessionFilesLite(projectStore, cwd)
+  const logs = listedSessions.readListedSessions(lite, limit, now)
+  const live = queries.boardHomedSessionIds()
+  if (logs.length == 0) {
+    screen.print(all ? `No saved sessions under ${projectsDir}.` : `No saved sessions for this project (${projectStore}); ${cli} sessions list --all reads every project.`)
+    return 0
+  }
+  screen.print(`${logs.length} saved session${logs.length == 1 ? "" : "s"}${all ? " across every project" : " for this project"}, newest first (id \u{b7} last used \u{b7} size \u{b7} title):`)
+  for (const log of logs) {
+    let id = log.sessionId ?? ""
+    if (id == "") {
+      const name = paths.basename(filesPath.style(), log.fullPath)
+      id = name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : name
+    }
+    if (id == "") {
+      id = "?"
+    }
+    const title = (listedSessions.listedSessionName(log, "") ?? "").split("\n").join(" ").split("\t").join(" ").split("  ").join(" ").trim()
+    const words = title.length > 80 ? `${textSegments.sliceHeadAtGrapheme(title, 77)}\u{2026}` : title
+    const place = all && log.projectPath != null && log.projectPath != "" ? ` \u{b7} ${log.projectPath}` : ""
+    const stamp = dates.format(log.lastUsedAt ?? log.modified) ?? ""
+    screen.print(`${id}  ${stamp}  ${kib(log.fileSize ?? 0)}${live.includes(id) ? "  live" : ""}  ${words}${place}`)
+  }
+  screen.print(`${cli} --resume <id> reopens one; ${cli} sessions delete <id> removes one.`)
+  return 0
+}
+
+function sessionsDeleteCli(given: string, yes: bool): int uses screen {
+  const sessionId = uuid.validateUuid(given.trim())
+  if (sessionId == null) {
+    screen.error(`${product.binaryName()} sessions delete needs a session id (a UUID): ${json.stringify(given)} is not one.`)
+    return 2
+  }
+  screen.error(cli.notBuilt(`${product.binaryName()} sessions delete${yes ? " --yes" : ""}`, "daemon/switchboard/transcriptPruneDoor"))
+  return 1
+}
