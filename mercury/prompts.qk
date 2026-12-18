@@ -2475,6 +2475,25 @@ function mediaFramePattern(id: string, multiple: int, offset: int): string { ret
 function mediaNoSuchFile(syscall: string, path: string): string { return `ENOENT: no such file or directory, ${syscall} '${path}'` }
 function mediaDenied(syscall: string, path: string): string { return `EACCES: permission denied, ${syscall} '${path}'` }
 function mediaMissingWeight(path: string, id: string): string { return `Missing or incomplete weight: ${path}. Run setup pull-model ${id}.` }
+const MEDIA_EXPECTED_PNG = "Expected a PNG image."
+const MEDIA_PNG_TRUNCATED = "The PNG image is truncated."
+const MEDIA_PNG_DEPTH = "Downsizing needs an 8-bit truecolour or greyscale PNG without interlacing."
+const MEDIA_PNG_SIZE = "The PNG image data does not match its size."
+const MEDIA_PNG_FILTER = "The PNG image uses an unknown filter."
+const MEDIA_DOWNSIZE_WHOLE = "downsize must be a whole number of 1 or more."
+function mediaDownsizeEmpty(factor: int, width: int, height: int): string { return `downsize ${factor} leaves no pixels of a ${width}\u{d7}${height} image.` }
+const MEDIA_GPL_HEADER = "A .gpl palette must start with GIMP Palette."
+const MEDIA_PALETTE_FILE = "Use a .gpl or .hex palette file."
+const MEDIA_HEX_LINE = "A .hex palette needs one RRGGBB colour per line."
+const MEDIA_GPL_VALUES = "A .gpl palette needs RGB values from 0 to 255."
+const MEDIA_PALETTE_COUNT = "A palette needs 2 to 256 colours."
+const MEDIA_PALETTE_RGB = "A palette needs 2 to 256 RGB colours."
+const MEDIA_SHEET_COLUMNS = "Sheet columns must be between 1 and the frame count."
+const MEDIA_SHEET_SEEDS = "A sheet needs one seed per frame."
+const MEDIA_SHEET_FRAMES = "Sheet frames must have matching dimensions."
+const MEDIA_IMAGE_DIMENSIONS = "Cannot read image dimensions. Use a valid PNG, JPEG or WebP image."
+const MEDIA_MASK_ALPHA = "The mask image has no alpha channel, so nothing would be painted."
+const MEDIA_UPSCALE_DIMENSIONS = "Runtime returned unexpected upscale dimensions."
 function mercuryToolFailed(tool: string, why: string): string { return `${tool} failed: ${why}` }
 function mercuryInvalidArguments(tool: string, issues: string): string { return `Input validation error: Invalid arguments for tool ${tool}: ${issues}` }
 const LEASE_TRANSFER_DIRECTOR_ONLY = "only the session director can hand over another agent\u{2019}s leases"
