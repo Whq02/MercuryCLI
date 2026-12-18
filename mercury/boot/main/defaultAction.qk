@@ -153,11 +153,8 @@ function bare(word: string): bool {
   return word != ""
 }
 
-function note(kind: string, text: string) {
-  try {
-    bootNotes.addBootNote(kind, text)
-  } catch (e: bootNotes.NotYet) {
-  }
+function note(kind: "info" | "warn", text: string) {
+  bootNotes.addBootNote(kind, text)
 }
 
 type Resumed = { record: string, refusal: string, status: int, chooser: string | null }

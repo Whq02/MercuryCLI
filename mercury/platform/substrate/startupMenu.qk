@@ -582,10 +582,7 @@ door function keep(values: Map<string, string>) {
 
 function surfaced(result: BootEnvApplyResult, path: string): BootEnvApplyResult {
   for (const r of result.refused) {
-    try {
-      bootNotes.addBootNote("warn", `boot-env refused ${r.key} \u{2014} ${r.reason} \u{b7} ${path}`)
-    } catch (e: bootNotes.NotYet) {
-    }
+    bootNotes.addBootNote("warn", `boot-env refused ${r.key} \u{2014} ${r.reason} \u{b7} ${path}`)
   }
   return result
 }

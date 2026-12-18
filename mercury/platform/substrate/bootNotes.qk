@@ -1,5 +1,29 @@
-failure NotYet { asked: string }
+type BootNote = { kind: "info" | "warn", text: string }
 
-function addBootNote(kind: string, text: string) fails NotYet {
-  fail NotYet { asked: `the boot note (${kind}) ${text}` }
+const MAX_NOTES = 16
+
+let notes: BootNote[] = []
+
+door function addBootNote(kind: "info" | "warn", text: string) {
+  if (notes.length < MAX_NOTES) {
+    notes.push({ kind, text: text.slice(0, 200) })
+  }
+}
+
+door function bootNotes(): BootNote[] {
+  return notes
+}
+
+function collectLauncherNotes() uses files, shell {
+  const path = paths.join(filesPath.style(), settings.home() ?? "", "boot-notes.json")
+  try {
+    for (const n of wirecore.list(wirecore.parse(files.read(path)), "notes")) {
+      const text = wirecore.text(n, "text").trim()
+      if (text != "") {
+        addBootNote(wirecore.text(n, "kind") == "warn" ? "warn" : "info", text)
+      }
+    }
+    files.remove(path)
+  } catch (e: NotFound | Denied) {
+  }
 }

@@ -145,3 +145,7 @@ src/engine/run/contextCalibration.ts -> mercury/engine/run/contextCalibration.qk
 src/engine/run/contextEpochs.ts -> mercury/engine/run/contextEpochs.qk (advanceContextEpoch's run event waits for engine/run/runCoordinator)
 src/engine/command-queue/commandQueue.ts -> mercury/engine/command-queue/commandQueue.qk (the drain takes its commands in one step, so markDraining has nothing to mark; the queue-operation record rows wait for sessions/transcripts/writer.recordQueueOperation, the consumption listeners for their subscribers)
 src/engine/user-input/processBashCommand.ts -> mercury/engine/user-input/processBashCommand.qk
+src/engine/attachments/contextCapsule.ts -> mercury/engine/attachments/contextCapsule.qk
+src/engine/attachments/fileAttachments.ts -> mercury/engine/attachments/fileAttachments.qk
+src/engine/attachments/turnAttachments.ts -> mercury/engine/attachments/turnAttachments.qk (queued commands, held tools, the schema delta, diagnostics, dynamic skills, the mode pack, task reminders, the crew board, advisor notes, tasks, background hooks, the budget, the usage notice and the mission status are not gathered here yet)
+src/engine/attachments/toolAndServerDeltas.ts -> mercury/engine/attachments/turnAttachments.qk (folded)

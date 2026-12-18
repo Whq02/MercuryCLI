@@ -127,10 +127,167 @@ function getProjectDirsUpToHome(subdir: string, cwd: string, homes: string[]): s
   return dirs
 }
 
-failure NotYet { asked: string }
+type MarkdownFile = { filePath: string, baseDir: string, frontmatter: Map<string, json.Value>, content: string, rawContent: string, source: "policySettings" | "userSettings" | "projectSettings", parseError: string | null }
 
-type MarkdownFile = { filePath: string, baseDir: string, frontmatter: Map<string, json.Value>, content: string, rawContent: string, source: string, parseError: string | null }
+type EstateWalk = { files: string[], complete: bool, reason: string, entries: int }
 
-function loadMarkdownFilesForSubdir(subdir: string, cwd: string): MarkdownFile[] fails NotYet {
-  fail NotYet { asked: `the markdown estate walk of ${subdir} from ${cwd} (managed, user and project folders, deduplicated by file identity)` }
+const ESTATE_WALK_MAX_ENTRIES = 8000
+const ESTATE_WALK_MAX_DEPTH = 12
+const ESTATE_WALK_BUDGET_MS = 3000
+
+let loaded: Map<string, MarkdownFile[]> = new Map()
+
+door function cached(key: string): MarkdownFile[] | null {
+  return loaded.get(key)
+}
+
+door function keep(key: string, found: MarkdownFile[]) {
+  loaded.set(key, found)
+}
+
+door function clearMarkdownFileCache() {
+  loaded = new Map()
+}
+
+function walkMarkdownEstate(dir: string): EstateWalk uses files, clock {
+  const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  const started = clock.now()
+  let visited: string[] = []
+  let found: string[] = []
+  let entries = 0
+  let stopped = ""
+  let depthLimit = ""
+  function visit(at: string, depth: int) uses files, clock {
+    if (stopped != "") {
+      return
+    }
+    if (depth > ESTATE_WALK_MAX_DEPTH) {
+      if (depthLimit == "") {
+        depthLimit = `depth ${ESTATE_WALK_MAX_DEPTH} exceeded at ${at}`
+      }
+      return
+    }
+    if (clock.now() - started > ESTATE_WALK_BUDGET_MS) {
+      stopped = `the ${ESTATE_WALK_BUDGET_MS} ms budget was spent at ${at}`
+      return
+    }
+    let children: files.Entry[] = []
+    try {
+      const info = files.stat(at)
+      const id = `${info.device}:${info.inode}`
+      if (visited.includes(id)) {
+        return
+      }
+      visited.push(id)
+      children = files.list(at)
+    } catch (e: NotFound | Denied) {
+      return
+    }
+    for (const entry of children) {
+      if (stopped != "") {
+        return
+      }
+      entries += 1
+      if (entries > ESTATE_WALK_MAX_ENTRIES) {
+        stopped = `${ESTATE_WALK_MAX_ENTRIES} entries examined, the last under ${at}`
+        return
+      }
+      const path = paths.join(style, at, entry.name)
+      const markdown = entry.name.toLowerCase().endsWith(".md")
+      if (entry.kind == "folder") {
+        visit(path, depth + 1)
+      } else if (entry.kind == "link") {
+        try {
+          const target = files.stat(path)
+          if (target.kind == "folder") {
+            visit(path, depth + 1)
+          } else if (target.kind == "file" && markdown) {
+            found.push(path)
+          }
+        } catch (e: NotFound | Denied) {
+        }
+      } else if (markdown) {
+        found.push(path)
+      }
+    }
+  }
+  visit(dir, 0)
+  const reason = stopped != "" ? stopped : depthLimit
+  return { files: found.sorted(), complete: reason == "", reason, entries }
+}
+
+function loadDirectory(dir: string, source: "policySettings" | "userSettings" | "projectSettings"): MarkdownFile[] uses files, clock {
+  const walk = walkMarkdownEstate(dir)
+  if (!walk.complete) {
+    bootNotes.addBootNote("warn", `the configuration walk under ${dir} stopped early (${walk.reason}) \u{2014} ${walk.files.length} markdown file(s) kept, the estate beyond the cap is not loaded`)
+  }
+  let out: MarkdownFile[] = []
+  for (const filePath of walk.files) {
+    try {
+      const rawContent = files.read(filePath)
+      const parsed = frontmatterParser.parseFrontmatter(rawContent)
+      out.push({ filePath, baseDir: dir, frontmatter: parsed.frontmatter, content: parsed.content, rawContent, source, parseError: parsed.parseError })
+    } catch (e: NotFound | Denied) {
+    }
+  }
+  return out
+}
+
+function dedupeByIdentity(found: MarkdownFile[]): MarkdownFile[] uses files {
+  let seen: string[] = []
+  let kept: MarkdownFile[] = []
+  for (const file of found) {
+    try {
+      const info = files.lstat(file.filePath)
+      const key = `${info.device}:${info.inode}`
+      if (seen.includes(key)) {
+        continue
+      }
+      seen.push(key)
+    } catch (e: NotFound | Denied) {
+    }
+    kept.push(file)
+  }
+  return kept
+}
+
+function loadMarkdownFilesUncached(subdir: string, cwd: string): MarkdownFile[] uses files, shell, clock {
+  const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  const agentsAllowed = subdir != "agents" || !extensionOnlyPolicy.isRestrictedToExtensionsOnly("agents")
+  const userAllowed = settingSources.isSettingSourceEnabled("userSettings") && agentsAllowed
+  const projectAllowed = settingSources.isSettingSourceEnabled("projectSettings") && agentsAllowed && (subdir != "commands" || trust.checkHasTrustDialogAccepted())
+  let projectDirs = projectAllowed ? getProjectDirsUpToHome(subdir, cwd, projectConfig.PROJECT_CONFIG_DIR_NAMES) : []
+  if (projectAllowed) {
+    const worktreeRoot = gitRoot.findGitRoot(cwd)
+    const canonicalRoot = git.findCanonicalGitRoot(cwd)
+    if (worktreeRoot != null && canonicalRoot != null && paths.normalize(style, worktreeRoot) != paths.normalize(style, canonicalRoot)) {
+      for (const homeName of projectConfig.PROJECT_CONFIG_DIR_NAMES) {
+        const worktreeCopy = paths.normalize(style, paths.join(style, worktreeRoot, `${homeName}/${subdir}`))
+        if (!projectDirs.some(d => paths.normalize(style, d) == worktreeCopy)) {
+          projectDirs.push(paths.join(style, canonicalRoot, `${homeName}/${subdir}`))
+        }
+      }
+    }
+  }
+  let found = loadDirectory(paths.join(style, managedPath.getManagedFilePath(), `${projectConfig.MERCURY_PROJECT_DIR}/${subdir}`), "policySettings")
+  if (userAllowed) {
+    for (const home of nativeSource.userHomes()) {
+      found = found.concat(loadDirectory(paths.join(style, home, subdir), "userSettings"))
+    }
+  }
+  for (const dir of projectDirs) {
+    found = found.concat(loadDirectory(dir, "projectSettings"))
+  }
+  return dedupeByIdentity(found)
+}
+
+function loadMarkdownFilesForSubdir(subdir: string, cwd: string): MarkdownFile[] uses files, shell, clock {
+  const key = `${subdir}|${cwd}|${subdir == "commands" ? String(trust.checkHasTrustDialogAccepted()) : ""}`
+  const held = cached(key)
+  if (held != null) {
+    return held
+  }
+  const found = loadMarkdownFilesUncached(subdir, cwd)
+  keep(key, found)
+  return found
 }
