@@ -41,6 +41,11 @@ function setMediaHostDefaults(given: mediaSettings.MediaSettings, _imageModel: s
   fail NotYet { asked: HOST_WAITS }
 }
 
+function runMediaHostSetup(_args: string[], given: mediaSettings.MediaSettings) uses files, shell fails mediaSettings.MediaFailed | NotYet {
+  requireMediaHost(given.host ?? "")
+  fail NotYet { asked: HOST_WAITS }
+}
+
 function readMediaHostSnapshot(given: mediaSettings.MediaSettings): { catalogue: mediaCatalogue.MediaCatalogue, config: mediaConfig.MediaConfig } uses files, shell fails mediaSettings.MediaFailed | NotYet {
   requireMediaHost(given.host ?? "")
   fail NotYet { asked: HOST_WAITS }
