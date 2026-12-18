@@ -138,3 +138,18 @@ function silentAfterHeadersWindowMs(route: string | null, dialect: string | null
   const window = base + allowance
   return window < idleMs ? window : null
 }
+
+function streamSilenceDuration(ms: int): string {
+  const second: float = 1000
+  const minute: float = 60
+  const s = max(1, Math.round(ms / second))
+  return s < 60 ? `${s} s` : `${Math.round(s / minute)} min`
+}
+
+function streamReconnectSpentLine(road: string, silentMs: int | null): string {
+  return `the ${road} stream ${silentMs == null ? "connection dropped" : `went silent for ${streamSilenceDuration(silentMs)}`} and did not reconnect \u{2014} nothing was lost before that; the request is not retried on its own`
+}
+
+function streamReconnectingLine(attempt: int, total: int, silentMs: int | null): string {
+  return `${silentMs == null ? "connection dropped" : `no tokens for ${streamSilenceDuration(silentMs)}`} \u{b7} reconnecting (attempt ${attempt} of ${total} \u{b7} Esc ends)`
+}
