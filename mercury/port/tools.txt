@@ -474,3 +474,4 @@ src/tools/test/TestTool.ts -> mercury/tools/test/TestTool.qk
 src/tools/test/call.ts -> mercury/tools/test/testCall.qk (debug and reproduce say they are not built yet; no progress line while a runner runs, and a run is not noted on the crew's observed ledger, crew/agent-results/observedLedger not ported)
 src/tools/kit/names/test.ts -> mercury/tools/kit/names/namesTest.qk
 src/tools/kit/meta/test.ts -> mercury/tools/kit/meta/metaTest.qk
+src/tools/task-stop/call.ts -> mercury/tools/task-stop/TaskStopTool.qk (folded: a background command and a crewmate by id or name; a paused crewmate and a finished one known only from disk not ported)
