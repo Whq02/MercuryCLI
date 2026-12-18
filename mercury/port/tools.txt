@@ -45,3 +45,9 @@ src/tools/browser/ops/upload.ts -> mercury/tools/browser/ops/upload.qk (NotYet i
 src/tools/browser/ops/validate.ts -> mercury/tools/browser/ops/opsValidate.qk
 src/tools/browser/ops/viewportOps.ts -> mercury/tools/browser/ops/viewportOps.qk
 src/tools/kit/names/browser.ts -> mercury/tools/kit/names/namesBrowser.qk
+src/tools/engines/project-services/contracts.ts -> mercury/tools/engines/project-services/serviceContracts.qk
+src/tools/engines/project-services/serviceManager.ts -> mercury/tools/engines/project-services/serviceManager.qk
+src/tools/engines/project-services/ptyHost.ts -> mercury/tools/engines/project-services/ptyHost.qk
+src/tools/engines/project-services/terminalText.ts -> mercury/tools/engines/project-services/terminalText.qk
+src/tools/engines/eval-kernels/runnerCache.ts -> mercury/tools/engines/eval-kernels/runnerCache.qk
+src/tools/engines/eval-kernels/interpreters.ts -> mercury/tools/engines/eval-kernels/interpreters.qk

@@ -1,0 +1,88 @@
+type ReadinessCondition =
+  | { kind: "log", regex: string }
+  | { kind: "tcp", host?: string, port: int }
+  | { kind: "http", url: string, method?: string, status?: int, bodyRegex?: string }
+  | { kind: "file", path: string, contentRegex?: string }
+  | { kind: "stable", ms: int }
+
+type ServiceLifecycle = "session" | "project"
+
+type RestartPolicy = "never" | "on-failure"
+
+type ServiceSpec = {
+  name: string,
+  command: string,
+  args: string[],
+  cwd: string,
+  project?: string,
+  env?: Map<string, string>,
+  readiness: ReadinessCondition[],
+  readinessMode: "all" | "any",
+  restart: RestartPolicy,
+  lifecycle: ServiceLifecycle,
+  pty?: bool
+}
+
+type ServiceInputMode = "write" | "submit" | "eof"
+
+type ServiceState = "queued" | "starting" | "ready" | "running" | "stopping" | "stopped" | "failed"
+
+type ReadinessStatus = { condition: ReadinessCondition, met: bool, detail: string }
+
+type ServiceRecord = {
+  schema: int,
+  spec: ServiceSpec,
+  state: ServiceState,
+  pid: int | null,
+  startToken: string | null,
+  startedAt: int | null,
+  stoppedAt: int | null,
+  lastExitCode: int | null,
+  explicitStop: bool,
+  restartCount: int,
+  readiness: ReadinessStatus[],
+  logFile: string,
+  ownerSessionId: string | null,
+  logStartByte?: int,
+  stopNote?: string,
+  updatedAt: int
+}
+
+const SERVICE_NAME_RE = "/^[a-z0-9][a-z0-9_-]{0,63}$/"
+
+function projectOfService(spec: ServiceSpec): string {
+  return spec.project ?? spec.cwd
+}
+
+function servicesEnabled(): bool uses shell {
+  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_SERVICES"))
+}
+
+function serviceNameValid(name: string): bool {
+  if (name.length < 1 || name.length > 64) {
+    return false
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name[i]
+    const lower = (c >= "a" && c <= "z") || (c >= "0" && c <= "9")
+    if (!lower && (i == 0 || (c != "_" && c != "-"))) {
+      return false
+    }
+  }
+  return true
+}
+
+function describeCondition(c: ReadinessCondition): string {
+  switch (c.kind) {
+    case "log":
+      return `log matches /${c.regex}/`
+    case "tcp":
+      return `tcp ${c.host ?? "127.0.0.1"}:${c.port} accepts`
+    case "http":
+      return `http ${c.method ?? "GET"} ${c.url} → ${c.status ?? 200}${c.bodyRegex != null && c.bodyRegex != "" ? ` body /${c.bodyRegex}/` : ""}`
+    case "file":
+      return `file ${c.path}${c.contentRegex != null && c.contentRegex != "" ? ` matches /${c.contentRegex}/` : " exists"}`
+    case "stable":
+      return `process alive for ${c.ms}ms`
+  }
+}

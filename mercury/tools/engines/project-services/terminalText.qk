@@ -1,0 +1,40 @@
+const CONTROL_SEQUENCE = regex.compile("\\x1b\\[[0-?]*[ -/]*[@-~]|\\x1b\\][^\\x07\\x1b]*(?:\\x07|\\x1b\\\\)|\\x1bP[^\\x1b]*\\x1b\\\\|\\x1b[ -/]*[0-~]", "")
+
+function renderLine(line: string): string {
+  let cells: string[] = []
+  let cursor = 0
+  for (const ch of line) {
+    if (ch == "\r") {
+      cursor = 0
+      continue
+    }
+    if (ch == "\b") {
+      if (cursor > 0) {
+        cursor -= 1
+      }
+      continue
+    }
+    if ((ch < " " && ch != "\t") || ch == "\x7f") {
+      continue
+    }
+    while (cells.length <= cursor) {
+      cells.push(" ")
+    }
+    cells[cursor] = ch
+    cursor += 1
+  }
+  return cells.join("")
+}
+
+function readableTerminalText(text: string): string {
+  const plain = regex.replace(CONTROL_SEQUENCE, text, "").split("\r\n").join("\n")
+  let lines: string[] = []
+  for (const line of plain.split("\n")) {
+    lines.push(renderLine(line))
+  }
+  return lines.join("\n")
+}
+
+function readableTerminalLines(lines: string[]): string[] {
+  return readableTerminalText(lines.join("\n")).split("\n")
+}
