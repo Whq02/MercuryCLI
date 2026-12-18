@@ -39,6 +39,14 @@ function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
   if (from != null) {
     let kind: Map<string, json.Value> = new Map()
     kind.set("kind", from)
+    if (from == "outside-report") {
+      kind.set("sender", cmd.sender ?? "")
+      kind.set("via", "mcp-server")
+      const by = cmd.sentBy
+      if (by != null) {
+        kind.set("sentBy", by)
+      }
+    }
     fields.set("origin", entryCodec.value(kind))
   }
   if (cmd.isMeta == true) {
@@ -49,7 +57,8 @@ function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
     fields.set("sentAt", transcriptMessages.iso(sentAt))
     fields.set("deliveredAt", transcriptMessages.iso(now))
   }
-  let parts: dialog.Part[] = [{ kind: "text", id: "", text: text.wrapInSystemReminder(text.wrapCommandText(cmd.value, origin)), meta: true, attachment: "queued_command", fields: entryCodec.value(fields) }]
+  const framed = origin == "outside-report" ? outsideReport.outsideReportText(cmd.value, { sender: cmd.sender ?? "", sentBy: cmd.sentBy }) : text.wrapCommandText(cmd.value, origin)
+  let parts: dialog.Part[] = [{ kind: "text", id: "", text: text.wrapInSystemReminder(framed), meta: true, attachment: "queued_command", fields: entryCodec.value(fields) }]
   if (pastes != null) {
     for (const id of ids) {
       const paste = pastes.get(id)
