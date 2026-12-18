@@ -541,6 +541,40 @@ function pair(h: int): int {
   return parent | child << 32
 }
 
+function terminal(h: int, cols: int, rows: int): int {
+  const name = rt_heap.alloc(h, 136)
+  store(name, 0x6d74702f7665642f)
+  store(name + 8, 0x78)
+  const master = lift(syscall(5, name, 0x20002, 0, 0, 0, 0))
+  const granted = master < 0 ? master : syscall(54, master, 0x20007454, 0, 0, 0, 0)
+  const opened = granted < 0 ? granted : syscall(54, master, 0x20007452, 0, 0, 0, 0)
+  const named = opened < 0 ? opened : syscall(54, master, 0x40807453, name, 0, 0, 0)
+  const slave = named < 0 ? named : lift(syscall(5, name, 0x20002, 0, 0, 0, 0))
+  if (slave >= 0) {
+    store(name, rows | cols << 16)
+    syscall(54, slave, 0x80087467, name, 0, 0, 0)
+  } else if (master >= 0) {
+    close(master)
+  }
+  return rt_heap.freed(h, name, slave < 0 ? slave : master | slave << 32)
+}
+
+function again(ends: int): int {
+  const parent = lift(syscall(41, ends & 0xffffffff, 0, 0, 0, 0, 0))
+  const child = lift(syscall(41, ends >> 32, 0, 0, 0, 0, 0))
+  if (parent < 0 || child < 0) {
+    close(parent < 0 ? child : parent)
+    return parent < 0 ? parent : child
+  }
+  return parent | child << 32
+}
+
+function resize(h: int, process: int, cols: int, rows: int): int {
+  const cell = rt_heap.alloc(h, 8)
+  store(cell, rows & 0xffff | (cols & 0xffff) << 16)
+  return rt_heap.freed(h, cell, load(process) < 0 ? -9 : syscall(54, load(process), 0x80087467, cell, 0, 0, 0))
+}
+
 function start(h: int, command: int, env: int, confined: int): int {
   return launch(h, command, env, confined, false)
 }
@@ -566,8 +600,9 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool): in
   const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
   const cell = rt_heap.alloc(h, 176)
   syscall(46, 20, cell, 0, 0, 0, 0)
-  const feed = pair(h)
-  const out = feed < 0 ? feed : pair(h)
+  const tty = (confined & 4) != 0
+  const feed = tty ? terminal(h, confined >> 16 & 0xffff, confined >> 32 & 0xffff) : pair(h)
+  const out = feed < 0 ? feed : tty ? again(feed) : pair(h)
   const err = out < 0 ? out : pair(h)
   const report = err < 0 ? err : pair(h)
   const keep = report < 0 ? report : profile == 0 ? 0 : pair(h)
@@ -596,13 +631,19 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool): in
   const me = syscall(20, 0, 0, 0, 0, 0, 0)
   const pid = syscall(2, 0, 0, 0, 0, 0, 0)
   if (syscall(20, 0, 0, 0, 0, 0, 0) != me) {
+    if (tty) {
+      syscall(147, 0, 0, 0, 0, 0, 0)
+      syscall(54, feed >> 32, 0x20007461, 0, 0, 0, 0)
+    }
     syscall(90, feed >> 32, 0, 0, 0, 0, 0)
     syscall(90, out >> 32, 1, 0, 0, 0, 0)
-    syscall(90, err >> 32, 2, 0, 0, 0, 0)
+    syscall(90, (tty ? out : err) >> 32, 2, 0, 0, 0, 0)
     if (profile != 0) {
       syscall(92, keep >> 32, 2, 0, 0, 0, 0)
     }
-    syscall((confined & 2) == 0 ? 82 : 147, 0, 0, 0, 0, 0, 0)
+    if (!tty) {
+      syscall((confined & 2) == 0 ? 82 : 147, 0, 0, 0, 0, 0, 0)
+    }
     unheed(h)
     store(cell + 160, enroll(guard, cell + 168))
     if (load(cell + 160) == 0) {
@@ -620,7 +661,7 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool): in
   }
   const got = read(report & 0xffffffff, cell + 160, 8)
   close(report & 0xffffffff)
-  const quiet = syscall(105, feed & 0xffffffff, 0xffff, 0x1022, cell, 4, 0)
+  const quiet = tty ? 0 : syscall(105, feed & 0xffffffff, 0xffff, 0x1022, cell, 4, 0)
   const failed = pid < 0 ? pid : got > 0 ? load(cell + 160) : quiet
   if (failed != 0) {
     if (profile != 0) {
@@ -885,15 +926,23 @@ function output(h: int, process: int, limit: int): int {
   if (asked < 0) {
     return asked
   }
-  const size = waiting < 65536 ? waiting : 65536
-  if (size == 0) {
-    shut(at)
-    return rt_text.make(h, 0)
+  if (waiting == 0) {
+    return drained(h, at)
   }
+  const size = waiting < 65536 ? waiting : 65536
   const text = rt_text.make(h, size)
   const got = read(load(at), text + layout.TEXT, size)
   store(text + layout.LENGTH, got)
   return got < 0 ? got : text
+}
+
+function drained(h: int, at: int): int {
+  const raw = rt_heap.alloc(h, 65536)
+  const got = read(load(at), raw, 65536)
+  if (got <= 0 && got != -35) {
+    shut(at)
+  }
+  return rt_heap.freed(h, raw, rt_text.from(h, raw, got > 0 ? got : 0))
 }
 
 function ended(h: int, process: int, limit: int): int {

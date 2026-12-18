@@ -185,6 +185,8 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_screen.stream(h, a)
     case 86:
       return rt_fileops.symlink(h, a, b)
+    case 87:
+      return rt_heldprocess.resize(h, a, load(b), load(b + 8))
   }
   return rt_fail.stop(1)
 }

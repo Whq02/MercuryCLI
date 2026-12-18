@@ -774,7 +774,14 @@ const GET_ATTRIBUTES = 56
 const LOW = 0x1000
 const MEDIUM = 0x2000
 
+function resize(h: int, process: int, cols: int, rows: int): int {
+  return -38
+}
+
 function start(h: int, command: int, env: int, boxed: int): int {
+  if ((boxed & 4) != 0) {
+    return -38
+  }
   const confined = boxed & 1
   const shielded = shield(h)
   if (shielded < 0) {
