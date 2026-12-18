@@ -26,7 +26,7 @@ function servePermissionContext(): permissions.ToolPermissionContext uses files,
   return permissionDoor.applyPermissionRulesToPermissionContext(permissions.getEmptyToolPermissionContext(), permissionsLoader.loadAllPermissionRulesFromDisk())
 }
 
-function servedPool(): tool.Tool[] uses files, shell, clock, random, screen {
+function servedPool(): tool.Tool[] uses files, shell, clock, random, screen, secrets {
   const context = servePermissionContext()
   permissionDoor.setToolPermissionContext(context)
   let pool: tool.Tool[] = []
@@ -44,7 +44,7 @@ function servedPool(): tool.Tool[] uses files, shell, clock, random, screen {
   return pool
 }
 
-function listed(): json.Value uses files, shell, clock, random, screen {
+function listed(): json.Value uses files, shell, clock, random, screen, secrets {
   let rows: json.Value[] = []
   for (const t of servedPool()) {
     let row: Map<string, json.Value> = new Map()
