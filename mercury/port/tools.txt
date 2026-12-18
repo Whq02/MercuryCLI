@@ -276,3 +276,13 @@ src/tools/shell/prompt.ts -> mercury/tools/shell/BashTool.qk (folded: its words 
 src/tools/shell/maxOutputChars.ts -> mercury/tools/shell/BashTool.qk (folded: the schema check is toolErrors')
 src/tools/shell/call.ts -> mercury/tools/shell/shellCall.qk (the web-content notice waits on platform/shell/bash/ast; the result redactor on platform/secrets' createShellResultRedactor)
 src/tools/kit/sessionEnvNotice.ts -> mercury/tools/kit/sessionEnvNotice.qk
+src/tools/cron/CronCreateTool.ts -> mercury/tools/cron/CronCreateTool.qk
+src/tools/cron/createCall.ts -> mercury/tools/cron/createCall.qk
+src/tools/cron/createTime.ts -> mercury/tools/cron/createTime.qk (Intl's en-GB zone words are a table from node's ICU)
+src/tools/cron/createAnswer.ts -> mercury/tools/cron/createAnswer.qk
+src/tools/cron/CronDeleteTool.ts -> mercury/tools/cron/CronDeleteTool.qk
+src/tools/cron/deleteCall.ts -> mercury/tools/cron/deleteCall.qk
+src/tools/cron/CronListTool.ts -> mercury/tools/cron/CronListTool.qk
+src/tools/cron/listCall.ts -> mercury/tools/cron/listCall.qk
+src/tools/cron/prompt.ts -> mercury/prompts.qk (folded: CRON_* and cron* lines; cronToolsMountable is in CronCreateTool.qk)
+src/tools/kit/meta/cron.ts -> mercury/tools/cron/CronCreateTool.qk (folded)

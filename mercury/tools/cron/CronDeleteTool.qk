@@ -1,0 +1,21 @@
+const TOOL: tool.Tool = { name: namesCron.CRON_DELETE_TOOL_NAME, description: prompts.CRON_DELETE_DESCRIPTION, schema: prompts.CRON_DELETE_SCHEMA, call, enabled: CronCreateTool.cronToolsMountable, deferred: true, searchHint: prompts.CRON_DELETE_SEARCH_HINT }
+
+function onKnownRoster(id: string): bool {
+  const roster = sessionScheduleBridge.sessionScheduleRoster()
+  return roster == null || roster.some(row => row.id == id)
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part fails tools.Refused {
+  const id = given != null && given.kind == "map" ? deleteCall.idOf(given.map) : ""
+  if (!secretRefusal.saturnIdValid(id)) {
+    fail tools.Refused { why: prompts.CRON_DELETE_BAD_ID }
+  }
+  if (!onKnownRoster(id)) {
+    fail tools.Refused { why: prompts.cronDeleteUnknown(id) }
+  }
+  const note = deleteCall.cronDeleteCall(id)
+  let out: Map<string, json.Value> = new Map()
+  out.set("id", { kind: "string", string: id })
+  out.set("note", { kind: "string", string: note })
+  return { ...dialog.result(use.id, prompts.cronDeleteSubmitted(id, note), false), toolUseResult: { kind: "map", map: out } }
+}

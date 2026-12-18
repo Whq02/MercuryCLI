@@ -45,6 +45,7 @@ type Turn = {
   stop?: string,
   at?: int,
   usage?: Usage,
+  origin?: json.Value,
 }
 
 type CacheControl = { type: string, ttl?: string }

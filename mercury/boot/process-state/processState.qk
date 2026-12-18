@@ -4,6 +4,7 @@ type SectionKeyed = { key: string, value: string | null }
 
 let sessionId = ""
 let isInteractive = false
+let headlessOneShot = false
 let runInputClosed = false
 let engineModelOverride: string | null = null
 let systemPromptSectionCache: SectionEntry[] = []
@@ -40,6 +41,14 @@ door function getSessionExtensions(): string[] {
 
 door function setSessionExtensions(paths: string[]) {
   sessionExtensions = paths
+}
+
+door function setHeadlessOneShot(oneShot: bool) {
+  headlessOneShot = oneShot
+}
+
+door function getIsSessionOneShotHeadless(): bool {
+  return headlessOneShot
 }
 
 door function getIsNonInteractiveSession(): bool {

@@ -1,0 +1,279 @@
+const MINUTE = 60000
+const DAY = 86400000
+const FIELD_NAMES = ["minute", "hour", "day-of-month", "month", "day-of-week"]
+const FIELD_RANGES = ["0 to 59", "0 to 23", "1 to 31", "1 to 12", "0 to 7, 0 and 7 both Sunday"]
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+const ZONE_NAMES = [
+  ["GMT", "Africa/Abidjan Africa/Accra Africa/Bamako Africa/Banjul Africa/Bissau Africa/Conakry Africa/Dakar Africa/Freetown Africa/Lome Africa/Monrovia Africa/Nouakchott Africa/Ouagadougou Africa/Sao_Tome America/Danmarkshavn Antarctica/Troll Atlantic/Reykjavik Atlantic/St_Helena Europe/Dublin Europe/Guernsey Europe/Isle_of_Man Europe/Jersey"],
+  ["CET", "Africa/Algiers Africa/Tunis"],
+  ["EET/EEST", "Africa/Cairo Asia/Beirut Asia/Famagusta Asia/Gaza Asia/Hebron Asia/Nicosia Europe/Athens Europe/Bucharest Europe/Chisinau Europe/Helsinki Europe/Kiev Europe/Mariehamn Europe/Riga Europe/Sofia Europe/Tallinn Europe/Vilnius"],
+  ["WET", "Africa/Casablanca Africa/El_Aaiun"],
+  ["CET/CEST", "Africa/Ceuta Arctic/Longyearbyen Europe/Amsterdam Europe/Andorra Europe/Belgrade Europe/Berlin Europe/Bratislava Europe/Brussels Europe/Budapest Europe/Busingen Europe/Copenhagen Europe/Gibraltar Europe/Ljubljana Europe/Luxembourg Europe/Madrid Europe/Malta Europe/Monaco Europe/Oslo Europe/Paris Europe/Podgorica Europe/Prague Europe/Rome Europe/San_Marino Europe/Sarajevo Europe/Skopje Europe/Stockholm Europe/Tirane Europe/Vaduz Europe/Vatican Europe/Vienna Europe/Warsaw Europe/Zagreb Europe/Zurich"],
+  ["EET", "Africa/Tripoli Europe/Kaliningrad"],
+  ["GST", "Asia/Dubai Asia/Muscat"],
+  ["WET/WEST", "Atlantic/Canary Atlantic/Faeroe Atlantic/Madeira Europe/Lisbon"],
+  ["GMT/BST", "Europe/London"],
+  ["UTC", "UTC Etc/UTC GMT Etc/GMT"]
+]
+
+type WhenInput = { cron: string | null, at: string | null, delayMinutes: float | null, recurring: bool | null }
+
+type CreateTime = { refusal: string, when: json.Value, recurring: bool, humanSchedule: string }
+
+type Parts = { weekday: string, day: string, month: string, year: string, hour: string, minute: string, zone: string }
+
+function two(n: int): string {
+  return n < 10 ? `0${n}` : `${n}`
+}
+
+function offsetAt(ms: int): int uses files, shell {
+  return cron.localWall(ms) - ms
+}
+
+function zoneWords(zone: string, ms: int): string uses files, shell {
+  const offset = offsetAt(ms)
+  for (const row of ZONE_NAMES) {
+    if (row[1].split(" ").includes(zone)) {
+      const names = row[0].split("/")
+      if (names.length == 1) {
+        return names[0]
+      }
+      const wall = dates.civil(cron.localWall(ms))
+      const year = wall == null ? 1970 : wall.year
+      const january = offsetAt(dates.stamp(year, 1, 15, 43200, 0))
+      const july = offsetAt(dates.stamp(year, 7, 15, 43200, 0))
+      return offset > (january < july ? january : july) ? names[1] : names[0]
+    }
+  }
+  if (offset == 0) {
+    return "GMT"
+  }
+  const minutes = (offset < 0 ? -offset : offset) / MINUTE
+  const sign = offset < 0 ? "-" : "+"
+  return minutes % 60 == 0 ? `GMT${sign}${minutes / 60}` : `GMT${sign}${minutes / 60}:${two(minutes % 60)}`
+}
+
+function parts(ms: int): Parts uses files, shell {
+  const wallMs = cron.localWall(ms)
+  const wall = dates.civil(wallMs)
+  if (wall == null) {
+    return { weekday: "", day: "", month: "", year: "", hour: "", minute: "", zone: "" }
+  }
+  return { weekday: WEEKDAYS[dates.weekday(wallMs)], day: `${wall.day}`, month: MONTHS[wall.month - 1], year: `${wall.year}`, hour: two(wall.hour), minute: two(wall.minute), zone: zoneWords(cron.timeZone(), ms) }
+}
+
+function createLocalTime(ms: int): string uses files, shell {
+  const p = parts(ms)
+  return `${p.weekday} ${p.day} ${p.month} ${p.year} ${p.hour}:${p.minute} ${p.zone}`
+}
+
+function nowWords(ms: int): string uses files, shell {
+  const p = parts(ms)
+  return `${p.hour}:${p.minute} ${p.zone} on ${p.weekday} ${p.day} ${p.month} ${p.year}`
+}
+
+function dateWords(ms: int): string uses files, shell {
+  const p = parts(ms)
+  return `${p.day} ${p.month} ${p.year}`
+}
+
+function localDate(ms: int): string uses files, shell {
+  const wall = dates.civil(cron.localWall(ms))
+  if (wall == null) {
+    return ""
+  }
+  const year = `${wall.year}`
+  return `${repeat("0", 4 - year.length).join("")}${year}-${two(wall.month)}-${two(wall.day)}`
+}
+
+function amount(n: int, unit: string): string {
+  return `${n} ${unit}${n == 1 ? "" : "s"}`
+}
+
+function createUntil(ms: int, now: int): string {
+  const diff = ms - now
+  if (diff <= 0) {
+    return "due now"
+  }
+  if (diff < MINUTE) {
+    return "in under a minute"
+  }
+  const minutes = (diff + MINUTE / 2) / MINUTE
+  if (minutes < 60) {
+    return `in ${amount(minutes, "minute")}`
+  }
+  const hours = minutes / 60
+  if (hours < 48) {
+    return `in ${amount(hours, "hour")}${minutes % 60 != 0 ? ` ${amount(minutes % 60, "minute")}` : ""}`
+  }
+  return `in ${amount(hours / 24, "day")} ${amount(hours % 24, "hour")}`
+}
+
+function ago(ms: int): string {
+  const minutes = ms / MINUTE
+  if (minutes < 1) {
+    return "less than a minute"
+  }
+  if (minutes < 120) {
+    return amount(minutes, "minute")
+  }
+  const hours = minutes / 60
+  return hours < 48 ? amount(hours, "hour") : amount(hours / 24, "day")
+}
+
+function refused(words: string): CreateTime {
+  return { refusal: words, when: null, recurring: false, humanSchedule: "" }
+}
+
+function once(atMs: int): CreateTime uses files, shell {
+  const humanSchedule = `once at ${createLocalTime(atMs)}`
+  let when: Map<string, json.Value> = new Map()
+  when.set("kind", { kind: "string", string: "at" })
+  when.set("atMs", { kind: "int", int: atMs })
+  when.set("spelling", { kind: "string", string: humanSchedule })
+  return { refusal: "", when: { kind: "map", map: when }, recurring: false, humanSchedule }
+}
+
+function digitsAt(text: string, at: int, count: int): int | null {
+  if (at + count > text.length) {
+    return null
+  }
+  let n = 0
+  for (let i = at; i < at + count; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 48 || c > 57) {
+      return null
+    }
+    n = n * 10 + c - 48
+  }
+  return n
+}
+
+function resolveCreateTime(input: WhenInput, now: int): CreateTime uses files, shell {
+  let chosen: string[] = []
+  if (input.cron != null) {
+    chosen.push("cron")
+  }
+  if (input.at != null) {
+    chosen.push("at")
+  }
+  if (input.delayMinutes != null) {
+    chosen.push("delayMinutes")
+  }
+  if (chosen.length == 0) {
+    return refused(prompts.CRON_SAY_WHEN)
+  }
+  if (chosen.length > 1) {
+    const listed = chosen.length == 2 ? chosen.join(" and ") : `${chosen.slice(0, chosen.length - 1).join(", ")} and ${chosen[chosen.length - 1]}`
+    return refused(prompts.cronOnlyOne(listed))
+  }
+  if (input.cron == null && input.recurring == true) {
+    return refused(prompts.CRON_RECURRING_NEEDS_CRON)
+  }
+  let atMs = 0
+  const expr = input.cron
+  const delay = input.delayMinutes
+  const at = input.at
+  if (expr != null) {
+    const problem = cron.cronFieldProblem(expr)
+    if (problem != null && problem.kind == "count") {
+      return refused(prompts.cronFieldCount(expr, problem.n))
+    }
+    if (problem != null && problem.kind == "field") {
+      return refused(prompts.cronFieldUnsupported(expr, FIELD_NAMES[problem.index], problem.part, FIELD_RANGES[problem.index]))
+    }
+    const fields = cron.parseCronExpression(expr)
+    if (fields == null) {
+      return refused(prompts.cronNoDate(expr))
+    }
+    const next = cron.computeNextCronRun(fields, now)
+    if (next == null) {
+      return refused(prompts.cronNoDate(expr))
+    }
+    if (input.recurring == false && next - now > 366 * DAY) {
+      return refused(prompts.cronNoDateSoon(expr))
+    }
+    if (input.recurring != false) {
+      const humanSchedule = cron.cronToHuman(expr)
+      let when: Map<string, json.Value> = new Map()
+      when.set("kind", { kind: "string", string: "every" })
+      when.set("cron", { kind: "string", string: expr })
+      when.set("spelling", { kind: "string", string: humanSchedule })
+      return { refusal: "", when: { kind: "map", map: when }, recurring: true, humanSchedule }
+    }
+    atMs = next
+    const tokens = expr.trim().split(" ").filter(t => t != "")
+    if (fields.minute.length == 1 && fields.hour.length == 1 && fields.dayOfMonth.length == 1 && fields.month.length == 1 && tokens.length == 5 && tokens[4] == "*") {
+      const nowWall = dates.civil(cron.localWall(now))
+      const year = nowWall == null ? 1970 : nowWall.year
+      const pinned = cron.localInstant(year, fields.month[0] - 1, fields.dayOfMonth[0], fields.hour[0], fields.minute[0], 0, 0)
+      if (pinned <= now && atMs - now > DAY) {
+        const p = parts(pinned)
+        const time = `${p.hour}:${p.minute}`
+        return refused(prompts.cronPinnedPassed(expr, time, p.day, p.month, nowWords(now), dateWords(atMs), localDate(now + DAY), localDate(atMs)))
+      }
+    }
+  } else if (delay != null) {
+    const delayMs: int = Math.round(delay * 60000.0)
+    atMs = (now + delayMs + MINUTE - 1) / MINUTE * MINUTE
+  } else if (at != null) {
+    const invalid = prompts.cronAtInvalid(at, localDate(now))
+    const y = digitsAt(at, 0, 4)
+    const mo = digitsAt(at, 5, 2)
+    const d = digitsAt(at, 8, 2)
+    const h = digitsAt(at, 11, 2)
+    const mi = digitsAt(at, 14, 2)
+    if (y == null || mo == null || d == null || h == null || mi == null || at[4] != "-" || at[7] != "-" || at[10] != "T" || at[13] != ":") {
+      return refused(invalid)
+    }
+    let s = 0
+    let rest = at.slice(16)
+    if (rest.startsWith(":")) {
+      const sec = digitsAt(rest, 1, 2)
+      if (sec == null) {
+        return refused(invalid)
+      }
+      s = sec
+      rest = rest.slice(3)
+    }
+    let offset = ""
+    if (rest != "") {
+      const signed = (rest[0] == "+" || rest[0] == "-") && rest.length == 6 && rest[3] == ":" && digitsAt(rest, 1, 2) != null && digitsAt(rest, 4, 2) != null
+      if (rest != "Z" && !signed) {
+        return refused(invalid)
+      }
+      offset = rest
+    }
+    if (h > 23 || mi > 59 || s > 59) {
+      return refused(invalid)
+    }
+    if (mo < 1 || mo > 12 || d < 1 || d > dates.length(y, mo)) {
+      return refused(prompts.cronAtNotReal(at))
+    }
+    if (offset != "") {
+      const hours = offset == "Z" ? 0 : digitsAt(offset, 1, 2) ?? 0
+      const minutes = offset == "Z" ? 0 : digitsAt(offset, 4, 2) ?? 0
+      if (hours > 23 || minutes > 59) {
+        return refused(invalid)
+      }
+      const delta = (hours * 60 + minutes) * MINUTE * (offset.startsWith("-") ? -1 : 1)
+      atMs = dates.stamp(y, mo, d, h * 3600 + mi * 60 + s, 0) - delta
+    } else {
+      const local = cron.localInstant(y, mo - 1, d, h, mi, s, 0)
+      const back = dates.civil(cron.localWall(local))
+      if (back == null || back.year != y || back.month != mo || back.day != d || back.hour != h || back.minute != mi) {
+        return refused(prompts.cronAtSkipped(at, cron.timeZone()))
+      }
+      atMs = cron.nextLocalInstant(local, now)
+    }
+    if (atMs < now - MINUTE) {
+      return refused(prompts.cronAtPast(at, ago(now - atMs), nowWords(now)))
+    }
+    if (atMs - now > 366 * DAY) {
+      return refused(prompts.cronAtFar(at, (atMs - now) / DAY))
+    }
+  }
+  return once(atMs)
+}

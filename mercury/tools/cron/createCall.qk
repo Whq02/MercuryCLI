@@ -1,0 +1,132 @@
+const CRON_CREATE_ANSWER_DEADLINE_MS = 10000
+
+function text(args: Map<string, json.Value>, name: string): string | null {
+  const v = args.get(name)
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function whenInput(args: Map<string, json.Value>): createTime.WhenInput fails tools.Refused {
+  const delay = GrepTool.semanticNumber(args, "delayMinutes")
+  let delayMinutes: float | null = null
+  if (delay.given) {
+    delayMinutes = parseNumber(delay.text) ?? 0.0
+  }
+  let recurring: bool | null = null
+  if (args.has("recurring")) {
+    recurring = GrepTool.semanticBoolean(args, "recurring", false)
+  }
+  return { cron: text(args, "cron"), at: text(args, "at"), delayMinutes, recurring }
+}
+
+function validated(args: Map<string, json.Value>, now: int) uses files, shell fails tools.Refused {
+  const resolved = createTime.resolveCreateTime(whenInput(args), now)
+  if (resolved.refusal != "") {
+    fail tools.Refused { why: resolved.refusal }
+  }
+  const prompt = (text(args, "prompt") ?? "").split("\r\n").join("\n").trim()
+  if (prompt == "") {
+    fail tools.Refused { why: prompts.CRON_PROMPT_EMPTY }
+  }
+  const length = secretRefusal.units(prompt)
+  if (length > secretRefusal.SATURN_PROMPT_CAP) {
+    fail tools.Refused { why: prompts.cronPromptTooLong(prompts.grouped(length)) }
+  }
+  if (args.has("title") && secretRefusal.cleanSaturnTitle(args.get("title")) == null) {
+    fail tools.Refused { why: prompts.cronTitleShape(secretRefusal.SATURN_TITLE_SHAPE) }
+  }
+  const roster = sessionScheduleBridge.sessionScheduleRoster()
+  if (roster != null && roster.length >= secretRefusal.SATURN_SCHEDULE_CAP) {
+    fail tools.Refused { why: prompts.cronAtCap(secretRefusal.SATURN_SCHEDULE_CAP) }
+  }
+}
+
+function queued(edit: saturn.ScheduleOpRequestV1, resolved: createTime.CreateTime, title: string | null, older: bool): createAnswer.CreateOutput fails tools.Refused {
+  const outcome = sessionScheduleBridge.submitSessionScheduleEdit(edit)
+  if (outcome.road == "refused") {
+    fail tools.Refused { why: prompts.CRON_EDITS_WAITING }
+  }
+  return blankOutput(resolved, title, "queued", prompts.cronQueued(resolved.humanSchedule, older))
+}
+
+function addEdit(resolved: createTime.CreateTime, title: string | null, prompt: string, onParked: string | null): saturn.ScheduleOpRequestV1 {
+  let action: Map<string, json.Value> = new Map()
+  action.set("kind", { kind: "string", string: "fire" })
+  action.set("prompt", { kind: "string", string: prompt })
+  if (onParked != null) {
+    action.set("onParked", { kind: "string", string: onParked })
+  }
+  let schedule: Map<string, json.Value> = new Map()
+  schedule.set("when", resolved.when)
+  schedule.set("action", { kind: "map", map: action })
+  if (title != null) {
+    schedule.set("title", { kind: "string", string: title })
+  }
+  return { op: "add", schedule: { kind: "map", map: schedule } }
+}
+
+function blankOutput(resolved: createTime.CreateTime, title: string | null, state: string, note: string): createAnswer.CreateOutput {
+  return { submitted: true, humanSchedule: resolved.humanSchedule, recurring: resolved.recurring, note, title, state, id: "", cron: null, nextFireMs: 0, nextFireLocal: "", nextFireUtc: "", timeZone: "", warnings: [] }
+}
+
+function cronCreateCall(args: Map<string, json.Value>): createAnswer.CreateOutput uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const now = clock.now()
+  validated(args, now)
+  const prompt = text(args, "prompt") ?? ""
+  const promptSecret = secretRefusal.saturnSecretProseRefusal("prompt", prompt)
+  if (promptSecret != null) {
+    fail tools.Refused { why: prompts.cronCreateRefused(promptSecret) }
+  }
+  if (args.has("title")) {
+    const titleProblem = secretRefusal.saturnTitleRefusal(args.get("title"))
+    if (titleProblem != null) {
+      fail tools.Refused { why: prompts.cronCreateRefused(titleProblem) }
+    }
+  }
+  const resolved = createTime.resolveCreateTime(whenInput(args), clock.now())
+  if (resolved.refusal != "") {
+    fail tools.Refused { why: `CronCreate: ${resolved.refusal}` }
+  }
+  if (!sessionScheduleBridge.scheduleSeatObserved()) {
+    fail tools.Refused { why: prompts.CRON_NO_SEAT }
+  }
+  const title = args.has("title") ? secretRefusal.cleanSaturnTitle(args.get("title")) : null
+  const edit = addEdit(resolved, title, prompt, text(args, "onParked"))
+  const door = sessionScheduleBridge.scheduleEditDoor()
+  if (door == null) {
+    return queued(edit, resolved, title, false)
+  }
+  let answer: wireMethods.ScheduleEditResult = { outcome: "refused" }
+  try {
+    answer = door(edit, CRON_CREATE_ANSWER_DEADLINE_MS)
+  } catch (e: wireErrors.RpcError) {
+    if (e.code == wireErrors.RPC_METHOD_NOT_FOUND) {
+      return queued(edit, resolved, title, true)
+    }
+    fail tools.Refused { why: prompts.cronUnconfirmed(prompts.CRON_UNCONFIRMED_WHY[2], resolved.humanSchedule) }
+  } catch (e: peer.PeerDeadline) {
+    fail tools.Refused { why: prompts.cronUnconfirmed(prompts.CRON_UNCONFIRMED_WHY[0], resolved.humanSchedule) }
+  } catch (e: peer.PeerClosed) {
+    fail tools.Refused { why: prompts.cronUnconfirmed(prompts.CRON_UNCONFIRMED_WHY[1], resolved.humanSchedule) }
+  }
+  if (answer.outcome != "applied") {
+    fail tools.Refused { why: createAnswer.scheduleRefusal(answer.detail ?? "no schedule was applied") }
+  }
+  const id = answer.schedule_id ?? ""
+  const nextFireMs = answer.next_fire_ms
+  const timeZone = answer.time_zone ?? ""
+  if (!secretRefusal.saturnIdValid(id) || nextFireMs == null || timeZone == "") {
+    fail tools.Refused { why: prompts.cronUnconfirmed(prompts.CRON_UNCONFIRMED_WHY[3], resolved.humanSchedule) }
+  }
+  const nextFireUtc = dates.format(nextFireMs)
+  if (nextFireUtc == null) {
+    fail tools.Refused { why: prompts.cronUnconfirmed(prompts.CRON_UNCONFIRMED_WHY[4], resolved.humanSchedule) }
+  }
+  const row: saturn.SaturnFactsRowV1 = title == null ? { id, when: resolved.humanSchedule, kind: "fire", nextFireMs } : { id, when: resolved.humanSchedule, kind: "fire", nextFireMs, title }
+  sessionScheduleBridge.latchScheduleRow(row)
+  const expr = text(args, "cron")
+  return {
+    submitted: true, humanSchedule: resolved.humanSchedule, recurring: resolved.recurring, note: prompts.cronScheduledNote(resolved.recurring, id),
+    title, state: "scheduled", id, cron: resolved.recurring ? expr : null, nextFireMs, nextFireLocal: createTime.createLocalTime(nextFireMs),
+    nextFireUtc, timeZone, warnings: createAnswer.scheduleWarnings(answer, resolved.recurring)
+  }
+}

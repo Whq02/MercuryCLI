@@ -8,8 +8,6 @@ type Order = { command: string, limit: int }
 
 type Reach = { path: string, shown: string, bound: string | null, linked: bool }
 
-type Native = "schedule"
-
 function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell, clock {
   let pool: tool.Tool[] = []
   for (const t of all()) {
@@ -122,25 +120,6 @@ function called(t: tool.Tool, given: json.Value, use: tool.Use): dialog.Part use
     return t.call(given, use)
   } catch (e: Refused) {
     return dialog.result(use.id, cut(prompts.toolUseError(e.why)), true)
-  }
-}
-
-function native(name: Native, given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock {
-  try {
-    return dialog.result(use.id, fileCall(name, given), false)
-  } catch (e: Refused) {
-    return dialog.result(use.id, cut(e.why), true)
-  }
-}
-
-door function fileCall(name: Native, given: json.Value): string uses files, shell, clock fails Refused {
-  return cut(run(name, given))
-}
-
-function run(name: Native, given: json.Value): string uses files, shell, clock fails Refused {
-  switch (name) {
-    case "schedule":
-      return schedule.call(given)
   }
 }
 
