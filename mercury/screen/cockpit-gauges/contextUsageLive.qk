@@ -21,7 +21,7 @@ function getLiveContextUsage(history: dialog.Turn[], model: string): LiveContext
   const resolution = factsCapabilities.resolveContextWindow(model)
   const window = resolution.effectiveWindow
   const fill = messageContextFill.messageContextFill(history)
-  const hasResponse = history.some(turn => turn.role == "assistant")
+  const hasResponse = history.some(turn => realConversation.modelReply(turn))
   if (fill.source != "usage" && !hasResponse) {
     return { ...unread(), window, windowSource: resolution.source, windowPinned: resolution.source == "static-pin" && resolution.pinAwaitingLive }
   }
