@@ -29,20 +29,45 @@ function stampSentinel() uses files, shell, clock {
   }
 }
 
-function runCleanupCycle(): bool uses files, shell, clock, random, screen {
-  const legacy = retentionSweep.sweepOldMessageFilesInBackground()
-  debugLog.logForDebugging(`[housekeeping] retention sweep: ${legacy.messages} removed, ${legacy.errors} failed; the lifecycle pass waits for platform/substrate/stateLifecycle`, "debug")
-  return false
+type Cycle = { legacyDone: bool, legacyErrors: int }
+
+let cycle: Cycle = { legacyDone: false, legacyErrors: 0 }
+
+door function cycleNow(): Cycle {
+  return cycle
+}
+
+door function setCycle(next: Cycle) {
+  cycle = next
+}
+
+function runCleanupCycleStep(budgetMs: int | null): string uses files, shell, clock, random, screen {
+  if (!cycleNow().legacyDone) {
+    const legacy = retentionSweep.sweepOldMessageFilesInBackground()
+    setCycle({ legacyDone: true, legacyErrors: legacy.errors })
+  }
+  const pass = stateLifecycle.runLifecyclePass(budgetMs)
+  if (!pass.cycleComplete) {
+    return "continue"
+  }
+  return cycleNow().legacyErrors + pass.cycleFailures == 0 ? "cycle-complete" : "cycle-failed"
+}
+
+function resetCycle() {
+  setCycle({ legacyDone: false, legacyErrors: 0 })
 }
 
 function runLifecycleVerbOpportunity(verb: string) uses files, shell, clock, random, screen {
   if (isLastCleanupSentinelFresh()) {
     return
   }
-  if (runCleanupCycle()) {
+  const outcome = runCleanupCycleStep(1200)
+  if (outcome == "cycle-complete") {
     stampSentinel()
+    resetCycle()
     debugLog.logForDebugging(`[housekeeping] cleanup cycle completed on the ${verb} verb \u{2014} sentinel advanced`, "debug")
-  } else {
+  } else if (outcome == "cycle-failed") {
+    resetCycle()
     debugLog.logForDebugging(`[housekeeping] cleanup cycle on the ${verb} verb finished with failures \u{2014} sentinel withheld`, "debug")
   }
 }
@@ -55,12 +80,18 @@ function cleanupLoop(): int uses files, shell, clock, random, screen {
       continue
     }
     if (!isLastCleanupSentinelFresh()) {
-      if (runCleanupCycle()) {
+      const outcome = runCleanupCycleStep(null)
+      if (outcome == "continue") {
+        clock.sleep(SLOW_OPS_DELAY_MS)
+        continue
+      }
+      if (outcome == "cycle-complete") {
         stampSentinel()
       } else {
         debugLog.logForDebugging("[housekeeping] cleanup cycle finished with failures \u{2014} sentinel withheld; retrying on the recurring cadence", "debug")
       }
     }
+    resetCycle()
     clock.sleep(RECURRING_CLEANUP_INTERVAL_MS)
   }
   return 0
