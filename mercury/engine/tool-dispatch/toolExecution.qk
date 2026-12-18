@@ -82,8 +82,38 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
     resultRoom.settle(seat, part.id, resultRoom.tokensOfResultText(result.text))
   }
   const effect = result.kind == "result" ? result.effect ?? null : null
-  effectObserver.observeToolTerminal({ owner, toolName: named.name, toolUseId: part.id, input: wirecore.parse(part.text), ok: result.kind == "result" && !result.failed, durationMs: clock.now() - started, effect, cwd: filesCwd.getCwd(seat) })
+  const data = result.kind == "result" ? result.toolUseResult ?? null : null
+  const shell = named.name == BashTool.TOOL.name || named.name == "PowerShell"
+  const terminal: effectObserver.ToolTerminalEvent = { owner, toolName: named.name, toolUseId: part.id, input: wirecore.parse(part.text), ok: result.kind == "result" && !result.failed, durationMs: clock.now() - started, effect, cwd: filesCwd.getCwd(seat) }
+  const outcome = shell ? shellOutcomeOf(data) : null
+  if (outcome != null) {
+    terminal.shellOutcome = outcome
+  }
+  const launched = wirecore.at(data, "backgroundTaskId")
+  if (shell && launched != null && launched.kind == "string") {
+    terminal.lifecycle = "launch"
+  }
+  effectObserver.observeToolTerminal(terminal)
   return result
+}
+
+function shellOutcomeOf(data: json.Value): effectObserver.ShellOutcome | null {
+  const code = wirecore.at(data, "code")
+  if (code == null || code.kind != "int") {
+    return null
+  }
+  const piped = wirecore.at(data, "pipelineStatus")
+  if (piped == null || piped.kind != "list") {
+    return { code: code.int }
+  }
+  let pipelineStatus: int[] = []
+  for (const each of piped.list) {
+    if (each == null || each.kind != "int") {
+      return { code: code.int }
+    }
+    pipelineStatus.push(each.int)
+  }
+  return { code: code.int, pipelineStatus }
 }
 
 door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, clock, random {
