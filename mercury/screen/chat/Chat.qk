@@ -11,6 +11,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   if (opened == null) {
     return 70
   }
+  runCoordinator.foldResumedRunForBoot(resolveOwner.processMainOwner())
   runtimePosture.markSessionNonInteractive("oculus", "")
   let chatting: chat.Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null, effort: effortCommand.session(), prompted: [] }
   crew.attach(record)
@@ -21,6 +22,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     processState.setIsInteractive(true)
     concurrentSessions.registerSession("interactive")
     windowLeaves.armWindowLeaves()
+    resumeFoldToasts(clock.now())
     ensureDaemon.ensureAtBoot()
     const status = shown(allowCommands, chatting, opening)
     useChatSession.left(record, chatting.kept.status)
@@ -131,6 +133,20 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
     if (chatting.status != 130) {
       holding = spent
     }
+  }
+}
+
+function resumeFoldToasts(now: int) {
+  const notice = runCoordinator.takeResumeFoldNotice()
+  if (notice == null) {
+    return
+  }
+  if (notice.interruptedTools > 0) {
+    chat.toast({ key: "resume-run-fold", text: `${notice.interruptedTools} tool call(s) interrupted \u{2014} /run for details`, priority: "high", timeoutMs: 60000 }, now)
+  }
+  const blocker = notice.blocker
+  if (blocker != null) {
+    chat.toast({ key: "resume-run-blocker", text: `${blocker.description} \u{2014} ${blocker.resumeCondition}`, priority: "high", timeoutMs: 60000 }, now)
   }
 }
 
