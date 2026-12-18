@@ -131,14 +131,11 @@ door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files,
 }
 
 function permissionToolOf(t: tool.Tool, model: string, seat: string): permissions.PermissionTool uses files, clock, shell, screen, random, secrets {
-  let made: permissions.PermissionTool = { name: t.name, aliases: [], capability: toolSearchCall.capabilityToolOf(t, model) }
+  const check = t.checkPermissions
+  let made: permissions.PermissionTool = { name: t.name, aliases: [], capability: toolSearchCall.capabilityToolOf(t, model), checkPermissions: (given, context) => check(given, context, seat) }
   const info = t.mcpInfo
   if (info != null) {
     made.mcpInfo = info
-  }
-  const check = t.checkPermissions
-  if (check != null) {
-    made.checkPermissions = (given, context) => check(given, context, seat)
   }
   const shellOf = t.shellCommandOf
   if (shellOf != null) {
