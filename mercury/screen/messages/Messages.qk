@@ -796,6 +796,10 @@ function settle(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts) {
   w.replied = false
 }
 
+function drainedPrompt(row: Row): bool {
+  return row.kind == "prompt" && row.drained == true
+}
+
 function userSide(row: Row): bool {
   return row.kind == "prompt" || row.kind == "bash-input" || row.kind == "bash-output" || row.kind == "memory-input" || row.kind == "channel" || row.kind == "resource-update" || row.kind == "image" || row.kind == "queued" || row.kind == "cut" || row.kind == "output" || row.kind == "command" || row.kind == "echo" || row.kind == "view" || row.kind == "task"
 }
@@ -853,7 +857,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const verbose = state.messages.expanded
   const opened = key != "" && pointer.open(state.pointer, key)
   const expanded = verbose || opened
-  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" || !(userSide(row) && userSide(list[index - 1]) && list[index - 1].kind != "command"))
+  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" || drainedPrompt(row) || !(userSide(row) && userSide(list[index - 1]) && list[index - 1].kind != "command"))
   const continuation = isAssistantContinuationRow(list, index)
   let body: string[] = []
   let under: string[] = []
