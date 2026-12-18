@@ -39,7 +39,8 @@ type OutputFilterLeftOut = { progress: int, noise: int, repeats: int }
 type FilteredShellOutput = { text: string, leftOut: OutputFilterLeftOut, changed: bool }
 
 function isShellOutputFilterOn(): bool uses files, shell {
-  return settings.getInitialSettings().shell.filterOutput == true
+  const on = settings.getInitialSettings().shell["filterOutput"]
+  return on != null && on.kind == "bool" && on.bool
 }
 
 function isProgressLine(line: string): bool {

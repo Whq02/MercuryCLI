@@ -1,4 +1,4 @@
 function resolveDefaultShell(): string uses files, shell {
   const kind = settings.getInitialSettings().shell["kind"]
-  return kind == "powershell" ? "powershell" : "bash"
+  return kind != null && kind.kind == "string" && kind.string == "powershell" ? "powershell" : "bash"
 }
