@@ -827,6 +827,7 @@ src/screen/tool-views/kit/bridgeToolRows.tsx -> not needed: no tool of ours draw
 src/permissions/cards/MediaPermissionRequest.tsx -> mercury/permissions/cards/MediaPermissionRequest.qk
 src/permissions/cards/PermissionQueueContext.ts -> mercury/permissions/cards/PermissionDialog.qk (folded: the N/M in the card's corner)
 src/permissions/cards/resolveThemeName.ts -> not needed: the card's renderers take the theme itself
+src/permissions/cards/deliberateAnswerKey.ts -> mercury/permissions/cards/deliberateAnswerKey.qk
 src/screen/composer/composerInsert.ts -> mercury/screen/composer/composer.qk (folded: a surface's insert act puts its text at the caret)
 src/screen/composer/input-core/composer-document.ts -> mercury/screen/composer/input-core/composerDocument.qk
 src/screen/composer/input-core/pending-input.ts -> mercury/screen/composer/input-core/pendingInput.qk (folded: the draft, its mode, pastes and stash live in the composer's state; pendingInput starts a session's draft and cleans what is put in)

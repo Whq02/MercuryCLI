@@ -1,5 +1,0 @@
-function InputCardSlot(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, columns: int): string[] {
-  const inner = max(1, columns - 4)
-  const body = popupBodies.body(request, state, { width: columns, inner, rowBudget: 999, compact: false })
-  return ["", ...compositor.box(body.rows, columns, body.rows.length + 2, color.ink(useMercuryTokens.tokens().warning), 1)]
-}
