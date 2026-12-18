@@ -186,6 +186,7 @@ type Reply = {
   thinkingPrefix?: string,
   transformations?: InputTransformation[],
   ended?: Ending,
+  ingestMs?: int,
 }
 
 function instructions(r: Request): string {
