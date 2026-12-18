@@ -49,6 +49,27 @@ function currentPatience(): Patience uses files, shell {
   return patienceOf(wirecore.at(settings.getInitialSettings(), "patience"))
 }
 
+function nonstreamingFallbackCeilingMs(): int uses files, shell {
+  return envValidation.apiTimeoutMsOverride(flagRegistry.flagEnv("MERCURY_API_TIMEOUT_MS")) ?? currentPatience().numbers.fallbackCeilingMs
+}
+
+function patienceSeconds(ms: int, kind: "configured" | "elapsed"): string {
+  if (kind == "configured" && ms % (ms < 3600000 ? 1000 : 60000) != 0) {
+    return textFormat.formatTimeLimitWith(ms, true, "")
+  }
+  const s = max(0, (ms + 500) / 1000)
+  if (s < 60) {
+    return `${s} s`
+  }
+  const m = s / 60
+  if (m >= 60) {
+    const restM = m % 60
+    return restM == 0 ? `${m / 60}h` : `${m / 60}h ${restM}m`
+  }
+  const rest = s % 60
+  return rest == 0 ? `${m}m` : `${m}m ${rest}s`
+}
+
 function recoveryBudgetMinutesSetting(): int uses files, shell {
   return currentPatience().numbers.recoveryBudgetMinutes
 }

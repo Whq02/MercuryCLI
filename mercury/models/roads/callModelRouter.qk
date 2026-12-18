@@ -70,7 +70,16 @@ function words(refused: Refused): string {
   return ""
 }
 
-const DEADLINE = 300000
+function streamWindows(target: route.Target, request: dialog.Request): driver.Windows uses files, shell {
+  if (request.oneShot == true) {
+    const ceiling = patience.nonstreamingFallbackCeilingMs()
+    return { firstByteMs: ceiling, quietMs: 0, idleMs: ceiling }
+  }
+  const idleMs = streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null)
+  const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
+  const promptTokens = streamIdleBudget.estimateRequestTokens(request)
+  return { firstByteMs: streamIdleBudget.firstByteBudgetMs(cold, promptTokens, idleMs, null), quietMs: streamIdleBudget.silentAfterHeadersWindowMs(target.family, null, cold, promptTokens, idleMs, null) ?? 0, idleMs }
+}
 
 function cacheKey(request: dialog.Request, road: anthropicClient.Road): string uses shell {
   let schemas: string[] = []
@@ -89,7 +98,7 @@ function cacheKey(request: dialog.Request, road: anthropicClient.Road): string u
 
 door function routedCallModel(target: route.Target, request: dialog.Request, account: string, typed: string | null, road: anthropicClient.Road): driver.Stream uses files, shell, network, clock, random, secrets fails modelaccess.Unsigned {
   if (target.family == "local") {
-    return driver.local(request, target, DEADLINE)
+    return driver.localWith(request, target, streamWindows(target, request))
   }
   let headers: Map<string, string> = new Map()
   let sender = connectwire.empty()
@@ -114,5 +123,5 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   }
   const plan: toolEconomy.ToolPlan = target.wire == "anthropic" ? { tools: request.tools, form: request.deferral ?? "" } : toolEconomy.planToolPayload(request, request.model)
   const planned = { ...request, tools: plan.tools, deferral: plan.form }
-  return driver.open(target.family == "openai" ? { ...planned, cacheKey: cacheKey(planned, road) } : planned, target, headers, DEADLINE, sender, road, route.bases())
+  return driver.openWith(target.family == "openai" ? { ...planned, cacheKey: cacheKey(planned, road) } : planned, target, headers, streamWindows(target, request), sender, road, route.bases())
 }

@@ -215,3 +215,4 @@ src/platform/logs/errorLog.ts -> mercury/platform/logs/errorLog.qk (getListingDi
 src/platform/verification/scanCeiling.ts -> mercury/platform/verification/scanCeiling.qk
 src/platform/verification/verificationState.ts -> mercury/platform/verification/verificationState.qk (the working tree's digest and its scan record; evidence records, check classification and the verification summary are not ported yet)
 src/platform/shell/bash/ast.ts -> mercury/platform/shell/bash/bashAst.qk (named bashAst: the compiler has an ast namespace)
+src/platform/environment/envValidation.ts -> mercury/platform/environment/envValidation.qk

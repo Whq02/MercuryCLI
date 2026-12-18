@@ -1,0 +1,32 @@
+type EnvVarValidationResult = { effective: int, status: "valid" | "capped" | "invalid", message?: string }
+
+function wholePositive(raw: string): int | null {
+  const parsed = float(raw.trim())
+  if (parsed == null || Number.isNaN(parsed) || parsed - parsed != 0.0) {
+    return null
+  }
+  const whole = Math.round(parsed)
+  return whole > 0 && whole * 1.0 == parsed ? whole : null
+}
+
+function validateBoundedIntEnvVar(name: string, value: string | null, defaultValue: int, upperLimit: int): EnvVarValidationResult uses files, shell, clock, random, screen {
+  if (value == null || value == "") {
+    return { effective: defaultValue, status: "valid" }
+  }
+  const parsed = wholePositive(value)
+  if (parsed == null) {
+    const message = `invalid value "${value}"; using the default of ${defaultValue}`
+    debugLog.logForDebugging(`${name} ${message}`, "debug")
+    return { effective: defaultValue, status: "invalid", message }
+  }
+  if (parsed > upperLimit) {
+    const message = `value ${parsed} exceeds the maximum of ${upperLimit}; capping to ${upperLimit}`
+    debugLog.logForDebugging(`${name} ${message}`, "debug")
+    return { effective: upperLimit, status: "capped", message }
+  }
+  return { effective: parsed, status: "valid" }
+}
+
+function apiTimeoutMsOverride(raw: string | null): int | null {
+  return raw == null || raw.trim() == "" ? null : wholePositive(raw)
+}

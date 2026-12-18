@@ -153,3 +153,23 @@ function streamReconnectSpentLine(road: string, silentMs: int | null): string {
 function streamReconnectingLine(attempt: int, total: int, silentMs: int | null): string {
   return `${silentMs == null ? "connection dropped" : `no tokens for ${streamSilenceDuration(silentMs)}`} \u{b7} reconnecting (attempt ${attempt} of ${total} \u{b7} Esc ends)`
 }
+
+function elapsedSeconds(ms: int): string {
+  const s = max(1, (ms + 500) / 1000)
+  if (s < 60) {
+    return `${s} s`
+  }
+  return s % 60 == 0 ? `${s / 60}m` : `${s / 60}m ${s % 60}s`
+}
+
+function silentAfterHeadersFaultWords(model: string, silentMs: int, promptTokens: int): string {
+  return `${model} answered and then sent nothing for ${elapsedSeconds(silentMs)} \u{2014} not one byte after the headers on a prompt of ~${promptTokens} tokens: a dead connection`
+}
+
+function estimateRequestTokens(request: dialog.Request): int {
+  let total = roughTokenEstimation.roughTokenCountEstimationForMessages(request.history) + roughTokenEstimation.roughTokenCountEstimation(dialog.instructions(request), roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN)
+  for (const tool of request.tools) {
+    total += roughTokenEstimation.roughTokenCountEstimation(`${tool.name}${tool.description}${tool.schema}`, roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN)
+  }
+  return max(1, total)
+}

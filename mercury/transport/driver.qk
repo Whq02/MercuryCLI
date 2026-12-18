@@ -14,6 +14,10 @@ type Stream = {
   whole: string[],
   size: int,
   fault: dialog.Fault | null,
+  quietMs: int,
+  idleMs: int,
+  heard: bool,
+  events: int,
   lines: jsonlines.State,
   frames: awsevents.State,
   anthropic: anthropic.Stream,
@@ -27,18 +31,29 @@ type Stream = {
   duowire: duowire.Stream
 }
 
-type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, error: string, code: int, retry: string, framed: bool, headers: Map<string, string> }
+type Windows = { firstByteMs: int, quietMs: int, idleMs: int }
+
+type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, fault: string, error: string, code: int, retry: string, framed: bool, headers: Map<string, string> }
 
 function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>): Stream uses clock, network, random, secrets {
-  return begin(r, target, headers, limitMs, sender, road, bases)
+  return begin(r, target, headers, { firstByteMs: limitMs, quietMs: 0, idleMs: limitMs }, sender, road, bases)
+}
+
+function openWith(r: dialog.Request, target: route.Target, headers: Map<string, string>, wait: Windows, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>): Stream uses clock, network, random, secrets {
+  return begin(r, target, headers, wait, sender, road, bases)
 }
 
 function local(r: dialog.Request, target: route.Target, limitMs: int): Stream uses files, clock, network, random, secrets {
-  const sender = target.wire == "connectwire" ? connectwire.client(files.target(), "", random.bytes(16)) : connectwire.empty()
-  return begin(r, target, new Map(), limitMs, sender, anthropicClient.keyRoad(), new Map())
+  return localWith(r, target, { firstByteMs: limitMs, quietMs: 0, idleMs: limitMs })
 }
 
-function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>): Stream uses clock, network, random, secrets {
+function localWith(r: dialog.Request, target: route.Target, wait: Windows): Stream uses files, clock, network, random, secrets {
+  const sender = target.wire == "connectwire" ? connectwire.client(files.target(), "", random.bytes(16)) : connectwire.empty()
+  return begin(r, target, new Map(), wait, sender, anthropicClient.keyRoad(), new Map())
+}
+
+function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, wait: Windows, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>): Stream uses clock, network, random, secrets {
+  const limitMs = wait.firstByteMs
   let s: Stream = {
     done: false,
     target: target,
@@ -50,6 +65,10 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     whole: [],
     size: -1,
     fault: null,
+    quietMs: wait.quietMs,
+    idleMs: wait.idleMs,
+    heard: false,
+    events: 0,
     lines: jsonlines.start(),
     frames: awsevents.start(),
     anthropic: anthropic.start(),
@@ -248,13 +267,23 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
     } else if (p.code != 200 || p.media != media(s.target.wire)) {
       return stop(s, { kind: "protocol", message: "the provider answered in a format this wire does not read", retryMs: -1 })
     }
+    if (s.size < 0) {
+      quieten(s, s.quietMs > 0 ? s.quietMs : s.idleMs)
+    }
+  }
+  s.events += p.messages.length
+  if (s.head && !s.heard && s.size < 0 && (p.body.length > 0 || p.messages.length > 0)) {
+    s.heard = true
+    quieten(s, s.idleMs)
   }
   let out = deliver(s, p)
   if (p.done && !s.done) {
     s.done = true
     if (p.error != "") {
       const cut = wirefault.transport("cut_off")
-      const fault: dialog.Fault = s.head ? { ...cut, code: "read-failed" } : wirefault.transport(p.error)
+      const silent = p.fault == "timeout"
+      const code = !silent ? "read-failed" : s.heard ? "idle-timeout" : "silent-after-headers"
+      const fault: dialog.Fault = s.head ? { ...cut, code, cut: { events: s.events, blocks: 0, silentMs: silent ? (s.heard || s.quietMs == 0 ? s.idleMs : s.quietMs) : 0, words: p.error } } : wirefault.transport(p.error)
       s.fault = fault
       out.push(failure(fault))
     }
@@ -412,21 +441,36 @@ function pull(mut s: Stream, cap: int): Pull uses clock, network {
     let c = tls
     const body = secureio.within(c, cap)
     s.tls = c
-    return view(body, c.messages, c.status, c.done, c.error, c.http)
+    return view(body, c.messages, c.status, c.done, c.fault, c.error, c.http)
   }
   const loop = s.loop
   if (loop != null) {
     let c = loop
     const body = loophttp.within(c, cap)
     s.loop = c
-    return view(body, c.messages, c.status, c.done, c.error, c.http)
+    return view(body, c.messages, c.status, c.done, c.fault, c.error, c.http)
   }
-  return { body: [], messages: [], status: "", media: "", done: true, error: "", code: 0, retry: "", framed: false, headers: new Map() }
+  return { body: [], messages: [], status: "", media: "", done: true, fault: "", error: "", code: 0, retry: "", framed: false, headers: new Map() }
 }
 
-function view(body: int[], messages: events.Event[], status: string, done: bool, error: string, http: httpwire.Response): Pull {
+function quieten(mut s: Stream, ms: int) {
+  const tls = s.tls
+  if (tls != null) {
+    let c = tls
+    c.silence = ms
+    s.tls = c
+  }
+  const loop = s.loop
+  if (loop != null) {
+    let c = loop
+    c.idle = ms
+    s.loop = c
+  }
+}
+
+function view(body: int[], messages: events.Event[], status: string, done: bool, fault: string, error: string, http: httpwire.Response): Pull {
   const retry = http.headers.get("retry-after")
-  return { body: body, messages: messages, status: status, media: http.media, done: done, error: error, code: http.code, retry: retry == null ? "" : retry, framed: http.declared >= 0 || http.chunked == 1, headers: http.headers }
+  return { body: body, messages: messages, status: status, media: http.media, done: done, fault: fault, error: error, code: http.code, retry: retry == null ? "" : retry, framed: http.declared >= 0 || http.chunked == 1, headers: http.headers }
 }
 
 function stop(mut s: Stream, fault: dialog.Fault): dialog.Event[] uses clock, network, random {
@@ -447,6 +491,20 @@ function finish(mut s: Stream): dialog.Reply uses clock, network, random {
     if (s.fault == null) {
       s.fault = wirefault.transport("cut_off")
     }
+  }
+  if (s.target.wire == "anthropic") {
+    let a = s.anthropic
+    const ended = s.fault
+    const blocks = a.blocks.length
+    if (anthropic.stands(a, ended == null ? "" : ended.code ?? ended.kind)) {
+      s.fault = null
+    } else if (ended != null) {
+      const cut = ended.cut
+      if (cut != null) {
+        s.fault = { ...ended, cut: { ...cut, blocks } }
+      }
+    }
+    s.anthropic = a
   }
   let reply = settle(s)
   const fault = s.fault

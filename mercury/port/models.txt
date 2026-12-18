@@ -296,3 +296,6 @@ src/models/jev/jevKey.ts -> mercury/models/jev/jevKey.qk (presence and words ove
 src/models/jev/jevSetting.ts -> mercury/models/jev/jevSetting.qk (read, the on/off switch, words and the menu row; road, allowance, pace and ceiling setters wait for /jev)
 src/models/jev/jevStatus.ts -> mercury/models/jev/jevStatus.qk (the crewmate identity waits for models/jev/jevClient.ts)
 src/models/roads/toolCallGate.ts -> mercury/models/roads/toolCallGate.qk (the refusal words whole; gateToolCalls and repairToolInput wait for the zod-shaped tool schemas, a call's input being checked by tools.invoke here; settleMemoryWriteRefusals waits for the run's held memory writes)
+src/models/roads/anthropic/stream-core/watchStream.ts -> mercury/transport/driver.qk (the three waits: first byte, silent after headers, idle; the reply that stands after its last item is wires/anthropic.stands)
+src/models/roads/anthropic/stream-core/reissueRows.ts -> mercury/engine/requests/withRetry.qk (the reissue and one-shot notice words; streamCreation404Row waits)
+src/models/roads/anthropic/stream-core/keptReply.ts -> mercury/engine/requests/withRetry.qk (the kept reply's fault line; a cut reply that already continues a cut is still kept)
