@@ -794,7 +794,13 @@ door function mirrored(history: dialog.Turn[], tail: string, busy: bool, started
       }
     }
     live.mode = tail == "" ? "thinking" : "responding"
+    let starts: int[] = []
+    for (const id of tools) {
+      const at = live.running.indexOf(id)
+      starts.push(at >= 0 && at < live.starts.length ? live.starts[at] : now)
+    }
     live.running = tools
+    live.starts = starts
     app.state.live = live
     app.state.busy = true
   } else if (app.state.busy) {
