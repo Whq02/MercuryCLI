@@ -76,6 +76,8 @@ function oneLineCommandDisplay(command: string): string {
 
 function renderToolUseMessage(name: string, input: json.Value, verbose: bool): string | null {
   switch (name) {
+    case "Retain", "Recall", "Reflect", "Correct":
+      return toolViewsMemory.renderToolUseMessage(name, input)
     case "ApolloReview":
       return null
     case "Bash": {

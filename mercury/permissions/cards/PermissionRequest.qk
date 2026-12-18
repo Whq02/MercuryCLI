@@ -21,7 +21,9 @@ type CardFacts = { title: string, body: string, after: string, started: string, 
 
 type CardAsk = { toolName: string, given: json.Value, description: string, command: string | null, seat: string, suggestions: permissions.PermissionUpdate[], reasonType: string, reasonText: string }
 
-type ShellFacts = { suggestions: permissions.PermissionUpdate[], suggestLabel: string, reasonType: string, warning: string }
+type ShellFacts = { suggestions: permissions.PermissionUpdate[], suggestLabel: string, reasonType: string, warning: string, explainable: bool, explain?: permissionExplainer.ExplainSeed }
+
+type Explained = { asked: bool, settled: bool, value: permissionExplainer.PermissionExplanation | null }
 
 type Answer = { outcome: "allow" | "deny", feedback: string, input?: json.Value, rules?: permissions.PermissionUpdate[], interview?: QuestionPermissionRequest.Op[] }
 
@@ -29,9 +31,11 @@ type Seed = { prefix: string | null, hadWildcard: bool }
 
 type Answered = { id: string, source: "local" | "session", answer: Answer }
 
-type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool, question: QuestionPermissionRequest.State | null, expanded: bool }
+type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool, question: QuestionPermissionRequest.State | null, expanded: bool, explaining: bool, explained: Explained }
 
-type Pressed = { state: State, answer: Answer | null, edit?: string }
+type Pressed = { state: State, answer: Answer | null, edit?: string, explain?: bool }
+
+const UNEXPLAINED: Explained = { asked: false, settled: false, value: null }
 
 const NO_LABEL = "No, and tell Mercury what to do differently (esc)"
 
@@ -48,13 +52,14 @@ function ruleToolOf(toolName: string): string {
   return toolName == POWERSHELL_TOOL_NAME ? POWERSHELL_TOOL_NAME : SHELL_TOOL_NAME
 }
 
-function shellFacts(toolName: string, command: string, suggestions: permissions.PermissionUpdate[], reasonType: string, originalCwd: string): ShellFacts uses files, random {
+function shellFacts(toolName: string, command: string, suggestions: permissions.PermissionUpdate[], reasonType: string, originalCwd: string): ShellFacts uses files, shell, random {
   const powershell = toolName == POWERSHELL_TOOL_NAME
   return {
     suggestions,
     suggestLabel: suggestions.length == 0 ? "" : (shellAskParts.generateShellSuggestionsLabel(suggestions, ruleToolOf(toolName), originalCwd, !powershell) ?? ""),
     reasonType,
-    warning: powershell ? "" : destructiveCommandWarning.getDestructiveCommandWarning(command) ?? ""
+    warning: powershell ? "" : destructiveCommandWarning.getDestructiveCommandWarning(command) ?? "",
+    explainable: permissionExplainer.isPermissionExplainerEnabled()
   }
 }
 
@@ -108,22 +113,22 @@ function powershellSeed(command: string): Seed {
 
 function start(ask: Ask): State {
   if (ask.toolName == QuestionPermissionRequest.ASK_USER_QUESTION) {
-    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: QuestionPermissionRequest.start(), expanded: false }
+    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: QuestionPermissionRequest.start(), expanded: false, explaining: false, explained: UNEXPLAINED }
   }
   const facts = ask.shell
   if (facts == null || facts.suggestions.length == 0) {
-    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: null, expanded: false }
+    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: null, expanded: false, explaining: false, explained: UNEXPLAINED }
   }
   if (ask.toolName == POWERSHELL_TOOL_NAME) {
     const seeded = powershellSeed(ask.text)
     const text = seeded.prefix
     const editable = text != null && editableCanRepresent(facts.suggestions, POWERSHELL_TOOL_NAME)
-    return { ask, prompt: PermissionPrompt.seeded(editable ? (text ?? "") : ""), canEdit: editable, hadWildcard: seeded.hadWildcard, question: null, expanded: false }
+    return { ask, prompt: PermissionPrompt.seeded(editable ? (text ?? "") : ""), canEdit: editable, hadWildcard: seeded.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED }
   }
   const seed = seedEditablePrefix(ask.text, facts.suggestions, facts.reasonType)
   const prefix = seed.prefix
   const canEdit = prefix != null && editableCanRepresent(facts.suggestions, SHELL_TOOL_NAME) && (facts.reasonType != "subcommandResults" || suggestedBashRuleContents(facts.suggestions).length <= 1)
-  return { ask, prompt: PermissionPrompt.seeded(canEdit ? (prefix ?? "") : ""), canEdit, hadWildcard: seed.hadWildcard, question: null, expanded: false }
+  return { ask, prompt: PermissionPrompt.seeded(canEdit ? (prefix ?? "") : ""), canEdit, hadWildcard: seed.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED }
 }
 
 function options(s: State): PermissionPrompt.Option[] {
@@ -163,6 +168,11 @@ function press(s: State, key: keys.Key, columns: int, mode: string): Pressed {
   }
   if (key.name == "text" && key.ctrl && key.text == "f" && !key.alt) {
     return { state: { ...s, expanded: !s.expanded }, answer: null }
+  }
+  const shellFacts = s.ask.shell
+  if (key.name == "text" && key.ctrl && key.text == "e" && !key.alt && shellFacts != null && shellFacts.explainable) {
+    const asking = !s.explained.asked
+    return { state: { ...s, explaining: !s.explaining, explained: asking ? { ...UNEXPLAINED, asked: true } : s.explained }, answer: null, explain: asking }
   }
   const file = s.ask.file
   const session = file?.session
@@ -243,12 +253,44 @@ function dimmed(text: string, width: int): string[] {
   return text == "" ? [] : wrap.lines(text, width).map(row => ThemedText.dimColor(row))
 }
 
+function explainedWith(s: State, value: permissionExplainer.PermissionExplanation | null): State {
+  return { ...s, explained: { asked: true, settled: true, value } }
+}
+
+function shimmered(message: string, now: int, t: themeTheme.Theme): string {
+  const sweep = (now / 60) % (message.length + 10)
+  let out = ""
+  for (let i = 0; i < message.length; i += 1) {
+    const distance = i > sweep ? i - sweep : sweep - i
+    out += color.paint(message[i], distance <= 1 ? t.permissionShimmer : t.permission)
+  }
+  return out
+}
+
+function explanationRows(s: State, description: string, width: int, now: int): string[] {
+  const theme = useMercuryTokens.theme()
+  const explained = s.explained
+  if (!s.explaining || !explained.asked) {
+    return []
+  }
+  if (!explained.settled) {
+    return [shimmered("Loading explanation\u{2026}", now, theme)]
+  }
+  const value = explained.value
+  if (value == null) {
+    return dimmed(description, width)
+  }
+  const riskInk = value.riskLevel == "LOW" ? theme.success : value.riskLevel == "MEDIUM" ? theme.warning : theme.error
+  const riskLabel = value.riskLevel == "LOW" ? "Low risk" : value.riskLevel == "MEDIUM" ? "Med risk" : "High risk"
+  return [...wrap.lines(value.explanation, width), "", ...wrap.lines(value.reasoning, width), "", ...wrap.lines(color.paint(riskLabel, riskInk) + `: ${value.risk}`, width)]
+}
+
 function edited(s: State, content: string): State {
   const question = s.question
   return question == null ? s : { ...s, question: QuestionPermissionRequest.edited(question, content) }
 }
 
-function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null, queue: [int, int] | null, editor: string, columns: int, termRows: int): string[] {
+function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null, queue: [int, int] | null, editor: string, columns: int, termRows: int, now: int): string[] {
   const question = s.question
   if (question != null) {
     return QuestionPermissionRequest.QuestionPermissionRequest(question, mode == "apollo" ? "apollo" : "default", editor, columns, termRows)
@@ -263,16 +305,18 @@ function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null,
   const choices = options(s)
   const reason: string[] = ask.reason == "" ? [] : wrap.lines(ask.reason, width)
   if (ask.kind == "shell") {
+    const explainable = ask.shell != null && ask.shell.explainable
     const body = [
-      ...ConsentBodyText(ask.text, " (the whole command runs)", "", width, termRows, s.expanded),
-      ...dimmed(ask.description, width),
+      ...ConsentBodyText(ask.text, " (the whole command runs)", "", width, termRows, s.expanded).map(row => s.explaining ? ThemedText.dimColor(row) : row),
+      ...(s.explaining ? [] : dimmed(ask.description, width)),
       ...dimmed(ask.folder == "" ? "" : `in ${ask.folder}`, width),
+      ...explanationRows(s, ask.description, width, now),
       ...(ask.shell == null || ask.shell.warning == "" ? [] : wrap.lines(ask.shell.warning, width).map(row => color.paint(row, useMercuryTokens.theme().warning))),
       ...reason,
       style.paint(PermissionPrompt.QUESTION, { ...style.plain(), bold: true }),
       ...PermissionPrompt.rows(s.prompt, choices, width, t)
     ]
-    return [...PermissionDialog.PermissionDialog(ask.title, "", ask.crewmate, queue, mode, body, columns), "", color.paint(`esc cancel${PermissionPrompt.canAmend(s.prompt, choices) ? " \u{b7} tab amend" : ""}`, useMercuryTokens.theme().subtle)]
+    return [...PermissionDialog.PermissionDialog(ask.title, "", ask.crewmate, queue, mode, body, columns), "", color.paint(`esc cancel${PermissionPrompt.canAmend(s.prompt, choices) ? " \u{b7} tab amend" : ""}${explainable ? ` \u{b7} ctrl+e ${s.explaining ? "hide" : "explain"}` : ""}`, useMercuryTokens.theme().subtle)]
   }
   const card = ask.card
   if (card == null) {

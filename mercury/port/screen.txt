@@ -677,3 +677,4 @@ src/screen/boot-face/agents/context.ts -> not needed: the screen's state is one 
 src/screen/boot-face/agents/useAgentDefinitions.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded)
 src/screen/boot-face/agents/useAgentFormState.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded)
 src/screen/boot-face/useBootComposition.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded: composeBootMenu and placeBlock in paint)
+src/screen/tool-views/memory.tsx -> mercury/screen/tool-views/toolViewsMemory.qk (the call rows; the result rows wait for Retain, Recall, Reflect and Correct to hand the screen their structured output)

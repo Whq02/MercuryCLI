@@ -20,6 +20,8 @@ let app: Screen | null = null
 
 let hop = ""
 
+let chatTarget: route.Target | null = null
+
 door function begin(capture: bool, system: string, xtermJs: bool): bool uses screen {
   if (!screen.isTerminal() || !screen.raw(pointer.POINTER_SHAPE_RESET + keys.scrollOff() + keys.mouseOff() + keys.focusOff() + paste.off() + compositor.leave() + osc.CLEAR_TERMINAL_TITLE)) {
     return false
@@ -333,6 +335,41 @@ door function transcriptEntered() {
 door function asked(ask: PermissionRequest.Ask) {
   if (app != null) {
     app.state.composer = useChatAsks.queued(app.state.composer, ask)
+  }
+}
+
+type ExplainRequest = { id: string, seed: permissionExplainer.ExplainSeed | null }
+
+door function targeted(target: route.Target) {
+  chatTarget = target
+}
+
+door function explainRequest(): ExplainRequest | null {
+  if (app == null || app.state.composer.explainWanted == "") {
+    return null
+  }
+  const id = app.state.composer.explainWanted
+  app.state.composer.explainWanted = ""
+  const asking = app.state.composer.permission
+  if (asking == null || asking.ask.id != id) {
+    return { id, seed: null }
+  }
+  const seeded = asking.ask.shell?.explain ?? null
+  const target = chatTarget
+  if (seeded != null || asking.ask.source != "local" || target == null) {
+    return { id, seed: seeded }
+  }
+  return { id, seed: { target, model: app.state.model, toolName: asking.ask.toolName, input: asking.ask.input ?? null, description: asking.ask.description, context: permissionExplainer.extractConversationContext(app.state.history) } }
+}
+
+door function explained(id: string, value: permissionExplainer.PermissionExplanation | null, now: int) uses screen {
+  if (app == null) {
+    return
+  }
+  const asking = app.state.composer.permission
+  if (asking != null && asking.ask.id == id) {
+    app.state.composer.permission = PermissionRequest.explainedWith(asking, value)
+    renderer.paint(app, now)
   }
 }
 

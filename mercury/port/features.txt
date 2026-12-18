@@ -32,7 +32,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - the usage card · right rail · screen/cockpit-gauges/helmVitalsModel · differs: bars not lined up (open finding); account line equal (f9097e61)
 - the model picker · /model · commands/model/picker · equal (lane check)
 - /mcp · /mcp · commands/mcp · on main (be5f5349)
-- the approval card (`allow this?`) · a Bash command in default mode · permissions/cards · differs: no `ctrl+e explain`; don't ask again, the suggested prefix and amending with tab equal (c3347143, fc1a8bed); the fallback card (`Tool use`, WebSearch), the fetch card and the convention card equal (28aa1f9a, dd7275ec); the skill, git, browser and memory-rule cards built, not seen; the computer, media and PowerShell cards are missing
+- the approval card (`allow this?`) · a Bash command in default mode · permissions/cards · differs: nothing seen; `ctrl+e explain` equal when the model sends no explanation (f4f22200); don't ask again, the suggested prefix and amending with tab equal (c3347143, fc1a8bed); the fallback card (`Tool use`, WebSearch), the fetch card and the convention card equal (28aa1f9a, dd7275ec); the skill, git, browser and memory-rule cards built, not seen; the computer, media and PowerShell cards are missing
 - the file card (`Create file` / `Overwrite file` / `Edit file` / `Edit notebook`) · Write, Edit or NotebookEdit in default mode · permissions/cards/file-dialog · equal (1bdc70f4, eec92d3f, 2be517bc, dd7275ec)
 - the change set card (`Apply change set`) · a ChangeSet apply in default mode · permissions/cards/change-set · equal but the plan id and digest (fc1a8bed)
 - the chat while a card waits (`waiting for your answer`) · any card · screen/messages · equal (eec92d3f)
