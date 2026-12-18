@@ -1012,6 +1012,16 @@ door function wave(): string {
   return board.waveId
 }
 
+door function waiting(): Map<string, int> {
+  let counts: Map<string, int> = new Map()
+  for (const delivery of board.deliveries) {
+    if (delivery.state == "pending" && delivery.mode.startsWith("mention-") && delivery.mode != "mention-held" && !board.seen.has(seenKey(delivery.recipient, delivery.event)) && board.wakeSeats.some(seat => seat.agent == delivery.recipient)) {
+      counts.set(delivery.recipient, 1 + (counts.get(delivery.recipient) ?? 0))
+    }
+  }
+  return counts
+}
+
 door function snapshot(): string {
   return json.stringify(board)
 }

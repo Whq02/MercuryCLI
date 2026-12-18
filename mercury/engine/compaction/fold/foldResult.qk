@@ -15,6 +15,7 @@ type FoldResult = {
   entries: foldEntries.Entry[],
   now: string,
   history: dialog.Turn[],
+  roster: string,
   preFoldTokenCount: int,
   truePostFoldTokenCount: int
 }
@@ -41,6 +42,9 @@ function foldNote(at: int, result: FoldResult): string {
   }
   out.push("]")
   transcriptsWriter.text("who", facts.who, out)
+  if (result.roster != "") {
+    transcriptsWriter.text("roster", result.roster, out)
+  }
   const work = result.entries.length > 0 ? result.entries[result.entries.length - 1].work : null
   if (work != null) {
     out.push(`,"work":${json.stringify(work)}`)
@@ -68,6 +72,6 @@ function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note)
     past.now = parts.now
   }
   past.closes = note.closes ?? ""
-  past.history = [foldConversation.recapTurn(past.entries, past.now, past.closes, note.ask ?? [], note.at), ...tail]
+  past.history = [foldConversation.recapTurn(past.entries, past.now, past.closes, note.ask ?? [], note.at), ...tail, ...agentRoster.rosterTurns(note.roster ?? "", note.at)]
   past.fold = { rounds: note.rounds ?? 0, tail: note.tail ?? 0, budget: note.budget ?? 0, reason: note.reason ?? "", before: note.before ?? 0, after: note.after ?? -1, trigger: note.trigger ?? "manual", folded: (note.results ?? []).length, turnAsk: (note.ask ?? []).length > 0, who: note.who ?? "" }
 }

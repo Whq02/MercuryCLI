@@ -242,8 +242,8 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   if (crew.operatorTurn(name)) {
     return
   }
+  crew.settled(agent.id, settledOutcome)
   if (agent.foreground) {
-    crew.settled(agent.id, settledOutcome)
     return
   }
   let notice: crewmateTask.Notification = { taskId: agent.id, description: agent.description, status: settledOutcome.status, error: settledOutcome.error, finalMessage: report, usage: { totalTokens: tokens, toolUses, durationMs: now - began }, toolUseId: agent.toolUseId, outputFile: crew.outputFile(name), worktreePath: agent.worktreePath, worktreeBranch: agent.resumed == true ? "" : agent.worktreeBranch, envelopeBlock: completed && report.trim() != "" && report.length <= cutOutput.CREWMATE_RESULT_CAP_CHARS ? settledOutcome.envelopeWhole : settledOutcome.envelope, structuredBlock, stopReason: settledOutcome.stopReason, statusWord: settledOutcome.statusWord, lastCalls: settledOutcome.lastCalls }

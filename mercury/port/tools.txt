@@ -487,3 +487,4 @@ src/tools/lsp/workspace/scope.ts -> mercury/tools/lsp/workspace/workspaceScope.q
 src/tools/lsp/workspace/files.ts -> mercury/tools/lsp/workspace/workspaceFiles.qk
 src/tools/lsp/workspace/go.ts -> mercury/tools/lsp/workspace/goEntries.qk
 src/tools/lsp/workspace/toml.ts -> mercury/tools/lsp/workspace/tomlRead.qk
+src/tools/crewmate/call/cwd.ts -> mercury/tools/crewmate/call/crewmateCall.qk (folded: the folder check and the ask before a crewmate starts outside the session folder)

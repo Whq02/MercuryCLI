@@ -1,0 +1,121 @@
+const OWED_NOTICE_QUEUED = "its completion notice is already queued and arrives on the next turn \u{2014} collect it there, never re-derive its result"
+const OWED_NOTICE_PENDING = "its completion reaches you as a task notification \u{2014} never re-spawn it"
+
+type AgentRosterRow = { taskId: string, taskType: string, name: string, address: string | null, status: string, wait: string | null, description: string, owed: string | null, error: string | null, outputFilePath: string }
+
+function queuedNoticeTaskIds(notices: string[]): string[] {
+  let ids: string[] = []
+  for (const notice of notices) {
+    let at = notice.indexOf("<task-id>")
+    while (at >= 0) {
+      const end = notice.indexOf("</task-id>", at)
+      if (end < 0) {
+        break
+      }
+      ids.push(notice.slice(at + 9, end).trim())
+      at = notice.indexOf("<task-id>", end)
+    }
+  }
+  return ids
+}
+
+function plural(n: int, word: string): string {
+  return `${n} ${word}${n == 1 ? "" : "s"}`
+}
+
+function owedLine(parts: (string | null)[]): string | null {
+  let kept: string[] = []
+  for (const part of parts) {
+    if (part != null && part != "") {
+      kept.push(part)
+    }
+  }
+  return kept.length == 0 ? null : kept.join("; ")
+}
+
+function rowFor(row: connectorTypes.WorkRowV1, queued: string[]): AgentRosterRow | null uses files, shell, random {
+  const noticeQueued = queued.includes(row.id)
+  const running = workCounts.workRowRuns(row)
+  const owedNotice = running ? OWED_NOTICE_PENDING : noticeQueued ? OWED_NOTICE_QUEUED : null
+  const asks = row.pendingAsks ?? 0
+  const parked = asks > 0 ? `${plural(asks, "permission ask")} parked` : null
+  const outputFilePath = diskOutput.getTaskOutputPath(row.id)
+  if (row.kind == "agent") {
+    const name = crew.seatOf(row.id)
+    const seat = crew.seatFacts(name)
+    if (seat == null) {
+      return null
+    }
+    const facts = crewFacts.crewmateFactsOf(seat)
+    const posts = boardStore.waiting().get(row.id) ?? 0
+    return {
+      taskId: row.id, taskType: "local_agent", name: row.name, address: name != "" ? name : row.id, status: crewFacts.crewStateLabel(facts), wait: crewFacts.crewWaitLine(facts), description: row.description ?? row.name,
+      owed: owedLine([owedNotice, posts > 0 ? `${plural(posts, "message")} queued for its next tool round` : null, parked]), error: row.error ?? null, outputFilePath
+    }
+  }
+  return {
+    taskId: row.id, taskType: row.kind == "shell" ? "local_bash" : "monitor_mcp", name: row.name, address: null, status: row.status == "killed" ? "stopped" : row.status, wait: null, description: row.description ?? row.name,
+    owed: owedLine([owedNotice, parked]), error: row.error ?? null, outputFilePath
+  }
+}
+
+function runningWord(status: string): bool {
+  return status == "running" || status == "waiting" || status == "pending"
+}
+
+function getAgentRosterRows(excludeAgentId: string, queued: string[]): AgentRosterRow[] uses files, shell, random {
+  let first: AgentRosterRow[] = []
+  let rest: AgentRosterRow[] = []
+  for (const row of workRoster.projectWorkRoster()) {
+    if (excludeAgentId != "" && row.id == excludeAgentId) {
+      continue
+    }
+    const built = rowFor(row, queued)
+    if (built == null) {
+      continue
+    }
+    if (runningWord(built.status)) {
+      first.push(built)
+    } else {
+      rest.push(built)
+    }
+  }
+  return first.concat(rest)
+}
+
+function rosterLine(row: AgentRosterRow): string {
+  const address = row.address == null ? `reach it: TaskStop by its id` : row.status == "running" ? `reach it: a CrewBoard post that names "${row.address}"` : `resume it: ResumeCrewmate to "${row.address}"`
+  let fields: string[] = [`${row.taskType} "${row.name}" [${row.taskId}]: ${row.status}`]
+  for (const field of [row.wait ?? "", row.description != "" && row.description != row.name ? `asked: ${row.description}` : "", row.error != null && row.error != "" ? `error: ${row.error}` : "", row.owed != null && row.owed != "" ? `owed: ${row.owed}` : "", address, row.outputFilePath != "" ? `output: ${row.outputFilePath}` : ""]) {
+    if (field != "") {
+      fields.push(field)
+    }
+  }
+  return `- ${fields.join(" \u{b7} ")}`
+}
+
+function rosterText(rows: AgentRosterRow[]): string {
+  let totals: Map<string, int> = new Map()
+  for (const row of rows) {
+    totals.set(row.status, 1 + (totals.get(row.status) ?? 0))
+  }
+  let counted: string[] = []
+  for (const [state, count] of totals) {
+    counted.push(`${count} ${state}`)
+  }
+  return [
+    "Agents in flight at the context turnover \u{2014} every agent this session is running or owes a result from, one line each (kind \"name\" [id]: status \u{b7} what it was asked \u{b7} what is owed \u{b7} how to reach it \u{b7} output file):",
+    `${rows.length} agent${rows.length == 1 ? "" : "s"}: ${counted.join(" \u{b7} ")}`,
+    ...rows.map(row => rosterLine(row)),
+    "A running agent is never re-spawned \u{2014} its completion reaches you as a task notification on its own. A result that is owed is collected from that notification or from the output file, never re-derived. A CrewBoard post that names a running crewmate reaches it and ResumeCrewmate gives any one a new turn, by the id or name shown; a task's output is read from the output file shown with Read; TaskStop stops one."
+  ].join("\n")
+}
+
+function agentRosterText(seat: string): string uses files, shell, random {
+  const rows = getAgentRosterRows(seat == "" ? "" : crew.agentOf(seat), queuedNoticeTaskIds(crew.pendingNotes()))
+  return rows.length == 0 ? "" : text.wrapInSystemReminder(rosterText(rows))
+}
+
+function rosterTurns(roster: string, at: int): dialog.Turn[] {
+  return roster == "" ? [] : [{ role: "user", parts: [{ kind: "text", id: "", text: roster, meta: true, attachment: "agent_roster" }], at }]
+}

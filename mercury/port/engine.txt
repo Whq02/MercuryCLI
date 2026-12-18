@@ -211,3 +211,4 @@ src/engine/tasks/local-agent/crewmateTask.ts -> mercury/engine/tasks/local-agent
 src/engine/tasks/local-agent/launchReceipts.ts -> mercury/engine/tasks/local-agent/launchReceipts.qk (the restart reason and the stopped notice for a background crewmate a restart cut off, found from the facts kept beside each crewmate's transcript, not from the lead's messages)
 src/engine/attachments/sessionNotices.ts -> mercury/engine/attachments/sessionNotices.qk (the usage-limit notice; the budget line is budgetGuard's; the standing rule of a main agent waits for --agent)
 src/engine/attachments/reminders.ts -> mercury/engine/attachments/reminders.qk
+src/engine/attachments/agentRoster.ts -> mercury/engine/attachments/agentRoster.qk (the agents in flight at a context turnover, with their words from engine/messages/attachmentText.ts; kept in the fold note so a reopened session reads them back)

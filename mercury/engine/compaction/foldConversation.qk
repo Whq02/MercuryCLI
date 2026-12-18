@@ -134,6 +134,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     replaced.set(result.id, result.text)
   }
   const tail = verbatimTail.withFoldedResults(history.slice(cut), replaced).map(turn => verbatimTail.carried(turn))
+  const roster = agentRoster.agentRosterText(input.seat)
   const tokensAfter = mustShrink ? foldMeasure.afterFold(meter, landed.truePostFoldTokenCount) : landed.truePostFoldTokenCount
   return {
     summary: answer,
@@ -158,7 +159,8 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     results: landed.results,
     entries,
     now,
-    history: [recapTurn(entries, now, closed, carriedAsk, clock.now()), ...tail],
+    history: [recapTurn(entries, now, closed, carriedAsk, clock.now()), ...tail, ...agentRoster.rosterTurns(roster, clock.now())],
+    roster,
     preFoldTokenCount,
     truePostFoldTokenCount: landed.truePostFoldTokenCount
   }
