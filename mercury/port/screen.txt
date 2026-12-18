@@ -143,7 +143,7 @@ src/screen/renderer/termio/osc.ts -> mercury/screen/renderer/termio/osc.qk
 src/screen/scroll-keys/ScrollKeybindingHandler.tsx -> mercury/screen/scroll-keys/ScrollKeybindingHandler.qk
 src/screen/select/selectView.tsx -> mercury/screen/select/selectView.qk
 src/screen/select/useSelectNavigation.ts -> mercury/screen/select/useSelectNavigation.qk
-src/screen/settings/Advisor.tsx -> mercury/screen/settings/Advisor.qk (NotYet inside)
+src/screen/settings/Advisor.tsx -> mercury/screen/settings/Advisor.qk
 src/screen/settings/Config.tsx -> mercury/screen/settings/Config.qk
 src/screen/settings/Jev.tsx -> mercury/screen/settings/Jev.qk (NotYet inside)
 src/screen/settings/LocalServer.tsx -> mercury/screen/settings/LocalServer.qk (NotYet inside)

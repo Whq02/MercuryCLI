@@ -5,5 +5,5 @@ function configModelRows(kit: configItems.ConfigRowKit): configItems.SettingsIte
   for (const row of kit.facts.providers) {
     items.push(configItems.item(row.id, row.label, `${row.label} provider signed in`, "info", color.paint(row.valueText, row.credentialed ? tokens.success : tokens.textSecondary)))
   }
-  return items
+  return items.concat(Advisor.advisorConfigItems(kit))
 }

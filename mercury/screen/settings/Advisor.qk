@@ -1,5 +1,61 @@
-failure NotYet { asked: string }
+const ADVISOR_SEARCH = "advisor second model advises working model note cadence interval minutes submodels ask"
 
-function advisorConfigItems() fails NotYet {
-  fail NotYet { asked: "the Advisor and Advisor interval rows of /config: they wait for the advisor (models/advisor) that watches a session and speaks up every so many minutes" }
+function nextAdvisorInterval(current: int, direction: int): int {
+  const ladder = advisorSettings.ADVISOR_MINUTES_LADDER
+  const at = ladder.indexOf(current)
+  if (at >= 0) {
+    return ladder[min(ladder.length - 1, max(0, at + direction))]
+  }
+  let above = -1
+  for (let i = 0; i < ladder.length; i += 1) {
+    if (ladder[i] > current) {
+      above = i
+      break
+    }
+  }
+  if (direction == 1) {
+    return above >= 0 ? ladder[above] : ladder[ladder.length - 1]
+  }
+  return above > 0 ? ladder[above - 1] : above == 0 ? ladder[0] : ladder[ladder.length - 1]
+}
+
+function advisorIntervalValueWords(minutes: int): string {
+  return `${minutes} minute${minutes == 1 ? "" : "s"}`
+}
+
+function advisorModelWords(model: subModelSlots.SubModelResolution): string {
+  if (model.origin == "unset") {
+    return prompts.ADVISOR_NO_MODEL_WORDS
+  }
+  return `advisor model ${model.model}${model.origin == "env" ? ` (pinned by ${model.envVar == "" ? "the environment" : model.envVar})` : ""}`
+}
+
+function advisorConfigItems(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
+  const chosen = advisorSettings.advisorSettingsFromStored(settings.valueAt(kit.config, ["advisor"]))
+  const ladder = advisorSettings.ADVISOR_MINUTES_LADDER.join(" \u{b7} ")
+  return [
+    { ...configItems.item("advisor", "Advisor", ADVISOR_SEARCH, "boolean", color.paint(advisorSettings.advisorValueWords(chosen), chosen.enabled ? kit.tokens.success : kit.tokens.textSecondary)), warning: `the settings for every chat: a second model reads a chat ${advisorSettings.advisorIntervalWords(chosen.minutes)} and writes the agent one note, addressed to the agent, never to you \u{b7} each chat turns its own advisor on with /advise (a new chat starts off); off here stops every chat at once \u{b7} never crewmates \u{b7} ${advisorModelWords(kit.facts.advisorModel)} \u{b7} off by default`, setByYou: chosen.enabled },
+    { ...configItems.item("advisorInterval", "Advisor interval", `${ADVISOR_SEARCH} every`, "enum", chosen.enabled ? advisorIntervalValueWords(chosen.minutes) : color.paint(advisorIntervalValueWords(chosen.minutes), kit.tokens.textSecondary)), warning: `how many minutes pass between notes \u{b7} ${ladder} \u{b7} ${advisorSettings.advisorReceiptWords(chosen, kit.facts.advisorModel)}`, setByYou: chosen.minutes != advisorSettings.ADVISOR_DEFAULT_MINUTES }
+  ]
+}
+
+function changeAdvisor(id: string, direction: int, mut s: Config.ConfigState): bool {
+  const chosen = advisorSettings.advisorSettingsFromStored(settings.valueAt(s.config, ["advisor"]))
+  switch (id) {
+    case "advisor": {
+      const next: advisorSettings.AdvisorSettings = { ...chosen, enabled: !chosen.enabled }
+      useConfigWrites.writeGlobal(s, "advisor", advisorSettings.advisorStored(next))
+      useConfigWrites.recordToggle(s, "advisor", `set the advisor to ${advisorSettings.advisorValueWords(next)}`)
+      return true
+    }
+    case "advisorInterval": {
+      const minutes = nextAdvisorInterval(chosen.minutes, direction)
+      if (minutes != chosen.minutes) {
+        useConfigWrites.writeGlobal(s, "advisor", advisorSettings.advisorStored({ ...chosen, minutes }))
+        useConfigWrites.recordSet(s, "advisor.minutes", `set the advisor interval to ${advisorSettings.advisorIntervalWords(minutes)}`)
+      }
+      return true
+    }
+  }
+  return false
 }

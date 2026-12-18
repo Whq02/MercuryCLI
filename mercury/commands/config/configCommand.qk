@@ -11,6 +11,7 @@ function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, she
     folder: configLayout.configPopupFolder(),
     assistantTurn: past.history.some(turn => turn.role == "assistant"),
     initialThinking: thinking.shouldEnableThinkingByDefault(),
+    advisorModel: advisorSettings.resolveAdvisorModel(),
     thinking: configRowFacts.thinkingRowApplicability(model, route),
     memory: memoryLimit.facts()
   }
