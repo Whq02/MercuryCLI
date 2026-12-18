@@ -1,5 +1,31 @@
 type BlockResolution = { ok: bool, startLine: int, endLine: int, kindLabel: string, reason: string }
 
-function resolveBlockAt(absPath: string, content: string, line: int): BlockResolution {
-  return { ok: false, startLine: line, endLine: line, kindLabel: "", reason: `not built yet — the block at line ${line} of ${absPath} (${content.length} bytes) waits for tools/engines/structure/tsFacility (the TypeScript parse that finds a block's end)` }
+function refused(line: int, reason: string): BlockResolution {
+  return { ok: false, startLine: line, endLine: line, kindLabel: "", reason }
+}
+
+function resolveBlockAt(filePath: string, content: string, line: int): BlockResolution {
+  if (!tsFacility.isSupportedSourceFile(filePath)) {
+    const extension = tsFacility.extname(filePath)
+    return refused(line, `block ops resolve TS-family files only (${extension != "" ? extension : "no extension"} is not parsed) \u{2014} use explicit line ranges`)
+  }
+  const found = structureQuery.blockAt(filePath, content, line) catch (e: grammarFacility.Unavailable) {
+    return refused(line, `no typescript parser facility: ${e.note} \u{2014} use explicit line ranges`)
+  }
+  if (found.parseError != "") {
+    return refused(line, `the file does not parse (${found.parseError}) \u{2014} block anchors never guess over a broken tree; use explicit line ranges`)
+  }
+  if (!found.opens) {
+    return refused(line, `no syntactic node OPENS at line ${line} (a closing line, a blank, or mid-node) \u{2014} block anchors take the block's first line; use explicit line ranges otherwise`)
+  }
+  if (found.startLine == found.endLine) {
+    return refused(line, `the node at line ${line} (${found.kind}) is single-line \u{2014} use the explicit-line ops (replace ${line})`)
+  }
+  const before = content.slice(found.start == 0 ? 0 : content.lastIndexOf("\n", found.start - 1) + 1, found.start)
+  const next = content.indexOf("\n", found.end)
+  const after = next < 0 ? content.slice(found.end) : content.slice(found.end, next)
+  if (before.trim() != "" || after.trim() != "") {
+    return refused(line, `the node at line ${line} (${found.kind}) shares a line with other text \u{2014} use an exact edit instead`)
+  }
+  return { ok: true, startLine: found.startLine, endLine: found.endLine, kindLabel: found.kind, reason: "" }
 }
