@@ -223,7 +223,7 @@ function remedyOf(target: route.Target, signInAuth: string | null): Remedy uses 
   return stated ?? { auth: signInAuth }
 }
 
-function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy): dialog.Fault uses files, shell, secrets {
+function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy): dialog.Fault uses files, shell, clock, secrets {
   if (target.family == "openai-compat") {
     return compatWorded(target, fault, remedy, compatCallModel.label(target), compatCallModel.roadOf(target)?.dialect)
   }
@@ -234,63 +234,20 @@ function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy): dial
     return compatWorded(target, fault, remedy, "Qwen", null)
   }
   const line = route.lane(target.family)
-  const code = fault.code
-  if (line == null || road(target.family) == null || code == null) {
+  if (line == null || road(target.family) == null || fault.code == null) {
     return fault
   }
-  const label = line.label ?? target.family
-  const said = fault.said ?? ""
-  const detail = said != "" ? `${code}: ${said}` : code
-  let words = `${label} stream failed (${code}) \u{2014} ${said}`
-  if (fault.kind == "auth") {
-    words = `${label} rejected the credential (${detail}) \u{2014} ${remedy.auth ?? line.authRemedy ?? line.credentialHint ?? ""}`
-  } else if (fault.kind == "billing") {
-    words = `${label} reports the account out of credit (${detail}) \u{2014} ${remedy.billing ?? line.billingRemedy ?? "top up the account at the provider, then retry; /model picks another model meanwhile."}`
-  } else if (fault.kind == "rate_limit") {
-    const head = `${label} is rate-limiting this account (${detail})`
-    words = fault.retryMs < 0 ? `${head} \u{2014} retry in a moment, or /model picks another model meanwhile.` : fault.retryMs < 60000 ? `${head} \u{2014} the provider asks for a ${waitWords(fault.retryMs)} wait \u{2014} retry in a moment, or /model picks another model meanwhile.` : `${head} \u{2014} the provider asks for a ${waitWords(fault.retryMs)} wait, or /model picks another model meanwhile.`
-  }
+  const typed = compatFaults.compatFaultToTypedError(fault)
+  const words = compatFaults.compatTerminalFaultText({ providerLabel: line.label ?? target.family, authRemedy: remedy.auth ?? line.authRemedy ?? line.credentialHint ?? "", billingRemedy: remedy.billing ?? line.billingRemedy, dialect: null, requestUrl: "" }, fault, typed, clock.now())
   const note = road(target.family)?.policyFaultNote
-  return { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${words}${note == null ? "" : note(fault)}` }
+  return { ...fault, kind: compatFaults.faultKindOf(typed, fault), message: `${words}${note == null ? "" : note(fault)}` }
 }
 
-function compatWorded(target: route.Target, fault: dialog.Fault, remedy: Remedy, label: string, dialect: string | null): dialog.Fault {
-  const code = fault.code
-  if (code == null) {
+function compatWorded(target: route.Target, fault: dialog.Fault, remedy: Remedy, label: string, dialect: string | null): dialog.Fault uses files, shell, clock {
+  if (fault.code == null) {
     return fault
   }
-  const said = fault.said ?? ""
-  const detail = said != "" ? `${code}: ${said}` : code
-  let words = `${label} stream failed (${code}) \u{2014} ${said}`
-  if (fault.kind == "auth") {
-    const origin = compatRefusals.llamacppOriginRemedy(dialect, said, fault.status, `${target.plain ?? false ? "http" : "https"}://${target.host}:${target.port}${target.path}`)
-    words = origin != null ? `${label} refused the request (${detail}) \u{2014} ${origin}` : `${label} rejected the credential (${detail}) \u{2014} ${remedy.auth ?? compatCallModel.SLOT_HINT}`
-  } else if (fault.kind == "billing") {
-    words = `${label} reports the account out of credit (${detail}) \u{2014} ${remedy.billing ?? "top up the account at the provider, then retry; /model picks another model meanwhile."}`
-  } else if (fault.kind == "rate_limit") {
-    const head = `${label} is rate-limiting this account (${detail})`
-    words = fault.retryMs < 0 ? `${head} \u{2014} retry in a moment, or /model picks another model meanwhile.` : fault.retryMs < 60000 ? `${head} \u{2014} the provider asks for a ${waitWords(fault.retryMs)} wait \u{2014} retry in a moment, or /model picks another model meanwhile.` : `${head} \u{2014} the provider asks for a ${waitWords(fault.retryMs)} wait, or /model picks another model meanwhile.`
-  } else {
-    const engine = compatRefusals.compatEngineRefusalText(dialect, said, fault.status, null)
-    if (engine != null) {
-      words = engine
-    }
-  }
-  return { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${words}` }
-}
-
-function waitWords(ms: int): string {
-  const s = ms <= 0 ? 0 : (ms + 999) / 1000
-  if (s < 60) {
-    return `${s} s`
-  }
-  const minutes = (s + 30) / 60
-  if (minutes < 60) {
-    return `${minutes} min`
-  }
-  const hours = minutes / 60
-  if (hours < 24) {
-    return `${hours} h ${minutes % 60} min`
-  }
-  return `${hours / 24} d ${hours % 24} h`
+  const typed = compatFaults.compatFaultToTypedError(fault)
+  const words = compatFaults.compatTerminalFaultText({ providerLabel: label, authRemedy: remedy.auth ?? compatCallModel.SLOT_HINT, billingRemedy: remedy.billing, dialect, requestUrl: `${target.plain ?? false ? "http" : "https"}://${target.host}:${target.port}${target.path}` }, fault, typed, clock.now())
+  return { ...fault, kind: compatFaults.faultKindOf(typed, fault), message: words }
 }
