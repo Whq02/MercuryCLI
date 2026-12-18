@@ -90,7 +90,7 @@ function signingIn(id: string, name: string, first: string, plan: string): int u
   let way = first
   let status = 1
   while (way != "") {
-    status = way == "browser" && id == "gemini" ? geminiAccounts.runGeminiConnect(plan) : (way == "browser" || way == "headless") && id == "devin" ? devinAccounts.runDevinConnect(way) : way == "device" ? deviceRuns.run(id, plan) : way == "headless" && id == "openrouter" ? openrouterLogin.runOpenrouterConnect("headless") : id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn() : browser.signIn(name, false)
+    status = way == "browser" && id == "gemini" ? geminiAccounts.runGeminiConnect(plan) : (way == "plan" || way == "google") && id == "gemini" ? geminiAccounts.runGeminiConnect(way) : (way == "browser" || way == "headless") && id == "devin" ? devinAccounts.runDevinConnect(way) : way == "device" ? deviceRuns.run(id, plan) : way == "headless" && id == "openrouter" ? openrouterLogin.runOpenrouterConnect("headless") : id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn() : browser.signIn(name, false)
     way = SignInFlow.ended(status, states(), slots())
     legs()
     chat.repaint(clock.now())
