@@ -61,7 +61,12 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     target = nousOauth.nousTarget(target)
   }
   let noted = admitted.notes ?? []
+  let conversation = ""
+  let prior4xx: string | null = null
   if (target.family == "openai") {
+    conversation = resumeTrim.conversation4xxKey(request)
+    request = { ...request, history: resumeTrim.applyPrunedToolResults(request.history, resumeTrim.storedReplacements(conversation)) }
+    prior4xx = resumeTrim.priorTurn4xxCodeOf(request.history, conversation)
     const prepared = prepareTurn.prepareOpenaiTurn(target, request, road.kind == "chatgpt", typed != null, clock.now())
     if (prepared.refusal != "") {
       return problem("bad_request", prepared.refusal)
@@ -78,10 +83,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   const refusalAsked = target.wire == "anthropic" ? modelRefusal.captureModelRefusalRequest(request.model) : null
   if (show) {
     for (const note of noted) {
-      const event: dialog.Event = { kind: "text", index: -1, id: "", name: "", text: `${note}\n\n`, usage: null, fault: null }
-      if (!runnerRows.relay(event, clock.now())) {
-        chat.relay(event)
-      }
+      relayNote(note)
     }
   }
   let reply = retried(target, request, show, account, typed, road)
@@ -95,6 +97,20 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
         compatChatCallModel.settled(other)
       }
     }
+  }
+  if (target.family == "openai") {
+    const carriedImage = responses.carriesInputImage(request.history)
+    const refused = reply.fault
+    const trimmed = refused != null && reply.parts.length == 0 && !stopped(request) ? faultReissue.trimResumedTranscript(request, refused, prior4xx, carriedImage, conversation, clock.now()) : null
+    if (trimmed != null) {
+      if (show) {
+        relayNote(trimmed.note)
+      }
+      noted.push(trimmed.note)
+      const again = retried(target, { ...request, history: trimmed.history }, show, account, typed, road)
+      reply = again.fault == null ? again : { ...again, parts: [{ kind: "text", id: "", text: trimmed.note, roadNote: true }, ...again.parts] }
+    }
+    resumeTrim.settleConversation(conversation, reply.fault, request.querySource ?? "", carriedImage)
   }
   let fault = reply.fault
   if (laned) {
@@ -171,6 +187,13 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
 }
 
 const MAX_NON_STREAMING_TOKENS = 64000
+
+function relayNote(note: string) uses screen, clock {
+  const event: dialog.Event = { kind: "text", index: -1, id: "", name: "", text: `${note}\n\n`, usage: null, fault: null }
+  if (!runnerRows.relay(event, clock.now())) {
+    chat.relay(event)
+  }
+}
 
 function statedWindow(model: string, fault: dialog.Fault, target: route.Target) uses shell, screen {
   const signal = overflowSignal.classifyOverflowFault({ family: target.family, status: fault.status ?? null, code: fault.code ?? "", message: fault.message, measured: null })
