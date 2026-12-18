@@ -1,5 +1,6 @@
 const OPTION_PATTERN = regex.compile("\\$\\{option\\.([A-Za-z_][A-Za-z0-9_]*)\\}", "")
 const OPTION_ENV_PREFIX = "MERCURY_EXTENSION_OPTION_"
+const EXTENSION_SECRETS = "extensionsecrets"
 
 function substituteRootAndData(text: string, root: string, id: string): string uses files, shell {
   return text.split("${MERCURY_EXTENSION_ROOT}").join(root).split("${MERCURY_EXTENSION_DATA}").join(extensionPaths.getExtensionDataDir(id))
@@ -93,4 +94,42 @@ function optionEnv(values: Map<string, json.Value>): Map<string, string> {
     env.set(optionEnvName(key), valueText(value))
   }
   return env
+}
+
+door function forgetExtensionSecrets(id: string) uses secrets {
+  const stored = secrets.get(EXTENSION_SECRETS) catch {
+    return
+  }
+  if (stored == null) {
+    return
+  }
+  const blob = json.parse(stored) catch {
+    return
+  }
+  if (blob == null || blob.kind != "map" || !blob.map.has(id)) {
+    return
+  }
+  let rest: Map<string, json.Value> = new Map()
+  for (const [key, value] of blob.map) {
+    if (key != id) {
+      rest.set(key, value)
+    }
+  }
+  try {
+    if (rest.size == 0) {
+      secrets.remove(EXTENSION_SECRETS)
+    } else {
+      secrets.set(EXTENSION_SECRETS, json.stringify({ kind: "map", map: rest }))
+    }
+  } catch (e: secrets.Exposed | secrets.Denied) {
+  }
+}
+
+function deleteOptionValues(id: string): bool uses files, shell, secrets {
+  forgetExtensionSecrets(id)
+  if (extensionBlocklist.at(settings.getInitialSettings(), ["extensions", "options", id]) == null) {
+    return false
+  }
+  settings.updateSettingsForSource("userSettings", settings.patchAt(["extensions", "options", id], null))
+  return true
 }

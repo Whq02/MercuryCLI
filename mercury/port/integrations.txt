@@ -163,13 +163,13 @@ src/integrations/extensions/paths.ts -> mercury/integrations/extensions/extensio
 src/integrations/extensions/types.ts -> mercury/integrations/extensions/extensionRoster.qk (folded)
 src/integrations/extensions/manifest.ts -> mercury/integrations/extensions/extensionManifest.qk
 src/integrations/extensions/records.ts -> mercury/integrations/extensions/extensionRecords.qk
-src/integrations/extensions/tree.ts -> mercury/integrations/extensions/extensionTree.qk (formatBytes not ported yet)
+src/integrations/extensions/tree.ts -> mercury/integrations/extensions/extensionTree.qk
 src/integrations/extensions/blocklist.ts -> mercury/integrations/extensions/extensionBlocklist.qk
-src/integrations/extensions/options.ts -> mercury/integrations/extensions/extensionOptions.qk (sensitive options wait on platform/secure-storage; saveOptionValues and deleteOptionValues not ported yet)
+src/integrations/extensions/options.ts -> mercury/integrations/extensions/extensionOptions.qk (sensitive options kept in the secrets door's extensionsecrets; reading them and saveOptionValues not ported yet)
 src/integrations/extensions/health.ts -> mercury/integrations/extensions/extensionHealth.qk (runtime server and language facts and summariseHealth not ported yet)
 src/integrations/extensions/roster.ts -> mercury/integrations/extensions/extensionRoster.qk (catalogue updates wait on sources.ts; rosterSummary not ported yet)
 src/integrations/extensions/active.ts -> mercury/integrations/extensions/activeExtensions.qk
-src/integrations/extensions/install.ts -> mercury/integrations/extensions/extensionInstall.qk (readSwitch, setSwitch and the bundled approvals; approve, uninstall and updates not ported yet)
+src/integrations/extensions/install.ts -> mercury/integrations/extensions/extensionInstall.qk (setKindSwitch not ported yet)
 src/integrations/extensions/installConsent.ts -> mercury/integrations/extensions/installConsent.qk (the craft_install consent wrapper waits on mcp tool permissions)
 src/integrations/extensions/load/contributions.ts -> mercury/integrations/extensions/load/extensionContributions.qk
 src/integrations/extensions/load/commands.ts -> mercury/integrations/extensions/load/extensionCommands.qk
@@ -205,7 +205,7 @@ src/integrations/extensions/bundled/shared/control.mjs -> mercury/integrations/e
 src/integrations/extensions/bundled/shared/bootstrap.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
 src/integrations/extensions/bundled/paraphrase/mercury-extension.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
 src/integrations/extensions/bundled/paraphrase/skills/paraphrase/SKILL.md -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/cli.ts -> mercury/integrations/extensions/extensionsCli.qk (list, enable, disable, fence, unfence; the other verbs wait on sources.ts, install.ts and validate.ts)
+src/integrations/extensions/cli.ts -> mercury/integrations/extensions/extensionsCli.qk
 src/integrations/acp/acpServer.ts -> mercury/integrations/acp/acpServer.qk
 src/integrations/acp/childSession.ts -> mercury/integrations/acp/childSession.qk
 src/integrations/acp/questionForm.ts -> mercury/integrations/acp/questionForm.qk
@@ -218,8 +218,8 @@ src/integrations/acp/server/state.ts -> mercury/integrations/acp/server/state.qk
 src/integrations/acp/server/sessionRequests.ts -> mercury/integrations/acp/server/sessionRequests.qk (NotYet inside)
 src/integrations/acp/server/mercuryRequests.ts -> mercury/integrations/acp/server/mercuryRequests.qk (NotYet inside)
 src/integrations/extensions/catalogue.ts -> mercury/integrations/extensions/extensionCatalogue.qk
-src/integrations/extensions/sources.ts -> mercury/integrations/extensions/extensionSources.qk (refreshSource and copyTree not ported yet)
-src/integrations/extensions/card.ts -> mercury/integrations/extensions/extensionCard.qk (the update card's diff not ported yet)
+src/integrations/extensions/sources.ts -> mercury/integrations/extensions/extensionSources.qk
+src/integrations/extensions/card.ts -> mercury/integrations/extensions/extensionCard.qk
 src/integrations/resources/contracts.ts -> mercury/integrations/resources/resourceContracts.qk
 src/integrations/resources/jsonPointer.ts -> mercury/integrations/resources/jsonPointer.qk
 src/integrations/resources/referencePaths.ts -> mercury/integrations/resources/referencePaths.qk (the read decisions wait on rules wiring filesystem.checkReadPermissionForTool into the tools; git paths on platform/git-graph)
@@ -255,3 +255,5 @@ src/integrations/lsp/readOnlyLspLaunch.ts -> mercury/integrations/lsp/readOnlyLs
 src/integrations/skills/skillUsage.ts -> mercury/integrations/skills/skillUsage.qk
 src/integrations/mcp/kitStore.ts -> mercury/integrations/mcp/kitStore.qk
 src/integrations/mcp/presetStore.ts -> mercury/integrations/mcp/presetStore.qk
+src/integrations/extensions/validate.ts -> mercury/integrations/extensions/extensionValidate.qk
+docs/templates/extension-source-README.md -> mercury/integrations/extensions/extensionsCli.qk (README_TEMPLATE)

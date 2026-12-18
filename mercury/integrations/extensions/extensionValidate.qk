@@ -1,0 +1,148 @@
+type ValidationReport = { kind: "extension" | "source" | "none", path: string, ok: bool, errors: string[], warnings: string[], summary: string[] }
+
+function plural(count: int, word: string): string {
+  return `${count} ${word}${count == 1 ? "" : "s"}`
+}
+
+function validateExtensionFolder(root: string): ValidationReport uses files, shell {
+  let report: ValidationReport = { kind: "extension", path: root, ok: false, errors: [], warnings: [], summary: [] }
+  const read = extensionManifest.readManifest(root, true)
+  if (read.status == "missing") {
+    report.errors.push(`no ${extensionPaths.MANIFEST_FILE} at ${root}`)
+    return report
+  }
+  if (read.status == "invalid") {
+    report.errors = report.errors.concat(read.errors)
+    report.warnings = report.warnings.concat(read.warnings)
+    return report
+  }
+  report.warnings = report.warnings.concat(read.warnings)
+  const manifest = read.manifest
+  const name = extensionManifest.textOf(manifest, "name")
+  const resolution = extensionContributions.resolveContributions(manifest, root, extensionManifest.extensionId(name, "inspect"), new Map(), null)
+  for (const defect of resolution.defects) {
+    report.warnings.push(`would load partial: ${defect}`)
+  }
+  for (const note of resolution.notes) {
+    report.warnings.push(`note: ${note}`)
+  }
+  let counts: string[] = []
+  if (resolution.skills.length > 0) {
+    counts.push(plural(resolution.skills.length, "skill"))
+  }
+  if (resolution.commands.length > 0) {
+    counts.push(plural(resolution.commands.length, "command"))
+  }
+  if (resolution.agents.length > 0) {
+    counts.push(plural(resolution.agents.length, "agent"))
+  }
+  if (resolution.hooks.length > 0) {
+    counts.push(plural(resolution.hooks.length, "hook"))
+  }
+  if (resolution.servers.length > 0) {
+    counts.push(plural(resolution.servers.length, "server"))
+  }
+  if (resolution.language.length > 0) {
+    counts.push(plural(resolution.language.length, "language server"))
+  }
+  if (resolution.keybindings.length > 0) {
+    counts.push(plural(resolution.keybindings.length, "keybinding"))
+  }
+  report.summary.push(`${name} ${extensionManifest.textOf(manifest, "version")} \u{2014} ${extensionManifest.textOf(manifest, "description")}`)
+  report.summary.push(`adds ${counts.length > 0 ? counts.join(" \u{b7} ") : "nothing"}`)
+  report.summary.push(`contributions hash ${extensionManifest.shortHash(extensionManifest.contributionsHash(manifest, root))} (re-approval is asked when it changes)`)
+  report.ok = report.errors.length == 0
+  return report
+}
+
+function validateSourceFolder(root: string): ValidationReport uses files, shell {
+  let report: ValidationReport = { kind: "source", path: root, ok: false, errors: [], warnings: [], summary: [] }
+  const read = extensionCatalogue.readSourceRoot(root, true)
+  if (read.status == "none") {
+    report.errors.push(read.reason)
+    return report
+  }
+  const catalogue = read.catalogue
+  if (read.status == "invalid" || catalogue == null) {
+    report.errors = report.errors.concat(read.errors)
+    report.warnings = report.warnings.concat(read.warnings)
+    return report
+  }
+  report.warnings = report.warnings.concat(read.warnings)
+  report.summary.push(`source ${catalogue.name} \u{2014} ${plural(catalogue.extensions.length, "extension")}`)
+  let index = 0
+  for (const entry of catalogue.extensions) {
+    const git = entry.git
+    if (git != null) {
+      const ref = entry.ref
+      report.summary.push(`${entry.name} ${entry.version} \u{2014} git ${git}${ref != null && ref != "" ? ` @ ${ref}` : ""} (fetched at install time)`)
+      index += 1
+      continue
+    }
+    const dir = extensionCatalogue.entryDirectory(root, entry)
+    if (dir == null) {
+      report.errors.push(`extensions[${index}].path escapes the root`)
+      index += 1
+      continue
+    }
+    const inner = validateExtensionFolder(dir)
+    if (inner.errors.length > 0) {
+      report.errors = report.errors.concat(inner.errors.map(e => `${entry.name}: ${e}`))
+      index += 1
+      continue
+    }
+    const manifest = extensionManifest.readManifest(dir, false)
+    if (manifest.status == "ok") {
+      const declaredName = extensionManifest.textOf(manifest.manifest, "name")
+      const declaredVersion = extensionManifest.textOf(manifest.manifest, "version")
+      if (declaredName != entry.name) {
+        report.errors.push(`extensions[${index}]: catalogue says ${entry.name}, manifest says ${declaredName}`)
+      }
+      if (declaredVersion != entry.version) {
+        report.errors.push(`extensions[${index}]: catalogue says ${entry.version}, manifest says ${declaredVersion}`)
+      }
+    }
+    report.warnings = report.warnings.concat(inner.warnings.map(w => `${entry.name}: ${w}`))
+    report.summary = report.summary.concat(inner.summary.slice(0, 2).map(s => `  ${s}`))
+    index += 1
+  }
+  report.ok = report.errors.length == 0
+  return report
+}
+
+function validatePath(path: string): ValidationReport uses files, shell {
+  const stat = catch files.stat(path)
+  if (!stat.ok) {
+    return { kind: "none", path, ok: false, errors: [`${path} does not exist`], warnings: [], summary: [] }
+  }
+  const style = filesPath.style()
+  if (stat.value.kind != "folder") {
+    const name = paths.basename(style, path)
+    const dir = paths.dirname(style, path)
+    if (name == extensionPaths.CATALOGUE_FILE) {
+      return validateSourceFolder(dir)
+    }
+    if (name == extensionPaths.MANIFEST_FILE) {
+      return validateExtensionFolder(dir)
+    }
+    return { kind: "none", path, ok: false, errors: [`${name} is neither ${extensionPaths.MANIFEST_FILE} nor ${extensionPaths.CATALOGUE_FILE}`], warnings: [], summary: [] }
+  }
+  if (extensionRoster.exists(paths.join(style, path, extensionPaths.CATALOGUE_FILE))) {
+    return validateSourceFolder(path)
+  }
+  if (extensionRoster.exists(paths.join(style, path, extensionPaths.MANIFEST_FILE))) {
+    return validateExtensionFolder(path)
+  }
+  return { kind: "none", path, ok: false, errors: [`no ${extensionPaths.MANIFEST_FILE} or ${extensionPaths.CATALOGUE_FILE} at ${path}`], warnings: [], summary: [] }
+}
+
+function reportJson(report: ValidationReport): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("kind", report.kind)
+  out.set("path", report.path)
+  out.set("ok", report.ok)
+  out.set("errors", { kind: "list", list: report.errors.map(e => extensionCatalogue.textValue(e)) })
+  out.set("warnings", { kind: "list", list: report.warnings.map(w => extensionCatalogue.textValue(w)) })
+  out.set("summary", { kind: "list", list: report.summary.map(s => extensionCatalogue.textValue(s)) })
+  return { kind: "map", map: out }
+}
