@@ -1,4 +1,4 @@
-function storeMeliousApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets {
+function storeMeliousApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
   const key = typed.trim()
   if (key == "") {
     return { ok: false, stored: false, receipt: "Paste a non-empty Melious AI API key." }

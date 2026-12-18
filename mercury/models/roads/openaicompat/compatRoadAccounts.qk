@@ -39,3 +39,29 @@ door function accountLabel(lane: string): string uses secrets {
   }
   return line?.storedLabel ?? lane
 }
+
+type ResolvedKey = { key: string, source: "env" | "stored" }
+
+door function resolveApiKey(lane: string): ResolvedKey | null uses secrets {
+  try {
+    for (const name of route.lane(lane)?.envKeys ?? []) {
+      const key = (secrets.env(name) ?? "").trim()
+      if (key != "") {
+        return { key, source: "env" }
+      }
+    }
+    const stored = (secrets.get(lane) ?? "").trim()
+    return stored == "" ? null : { key: stored, source: "stored" }
+  } catch {
+    return null
+  }
+}
+
+door function envKey(lane: string): string | null uses secrets {
+  for (const name of route.lane(lane)?.envKeys ?? []) {
+    if ((secrets.env(name) ?? "").trim() != "") {
+      return name
+    }
+  }
+  return null
+}

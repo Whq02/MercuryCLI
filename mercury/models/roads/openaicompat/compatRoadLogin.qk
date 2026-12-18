@@ -1,51 +1,27 @@
 type Stored = { ok: bool, stored: bool, receipt: string }
 
-type Road = { lane: string, keyOf: string, keyPage: string, receiptTail: string, setAside?: string }
+type Road = { lane: string, keyOf: string, keyPage: string, receiptTail: string, setAside?: string, listed?: string }
 
 type Checked = { note: string, refused: int }
-
-const ROAD_LOGIN_TIMEOUT_MS = 15000
 
 function safe(message: string, key: string): string {
   return message.split(key).join("[redacted]")
 }
 
-function check(road: Road, key: string): Checked uses shell, network {
-  const label = route.lane(road.lane)?.label ?? road.keyOf
-  const headers: Map<string, string> = new Map()
-  headers.set("accept", "application/json")
-  headers.set("authorization", `Bearer ${key}`)
-  headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
-  const got = fetchDeadline.fetchWithProviderDeadline(road.lane, ROAD_LOGIN_TIMEOUT_MS, "GET", `${compatRoadAccounts.apiBase(road.lane)}/models`, headers, "")
-  if (got.status == 401 || got.status == 403) {
-    return { note: "", refused: got.status }
+function check(road: Road, key: string): Checked uses files, shell, network, secrets {
+  const listed = compatRoadCatalogue.fetchLiveWith(road.lane, key)
+  if ((listed.status == 401 || listed.status == 403) && listed.models.length == 0) {
+    return { note: "", refused: listed.status }
   }
-  const unverified = "UNVERIFIED \u{2014} the model list could not confirm the key"
-  if (got.status == 0) {
-    return { note: `${unverified} (${safe(got.error.startsWith("timed out after") ? got.error : catalogueBody.modelsEndpointUnreachable(got.error), key)})`, refused: 0 }
+  if (listed.models.length == 0 && listed.error != "") {
+    return { note: `UNVERIFIED \u{2014} the model list could not confirm the key (${safe(listed.error, key)})`, refused: 0 }
   }
-  if (got.status < 200 || got.status > 299) {
-    return { note: `${unverified} (${compatRoadCatalogue.refusalWords(label, got.status)})`, refused: 0 }
-  }
-  const data = wirecore.at(wirecore.parse(got.body), "data")
-  if (data == null || data.kind != "list") {
-    return { note: `${unverified} (${label} models endpoint returned no data array)`, refused: 0 }
-  }
-  const lane = compatChatCallModel.road(road.lane)
-  let models = 0
-  let aside = 0
-  for (const raw of data.list) {
-    if (lane != null && lane.decode(raw) == null) {
-      aside += 1
-    } else {
-      models += 1
-    }
-  }
+  const count = listed.models.length
   const setAside = road.setAside ?? ""
-  return { note: `${models} chat ${models == 1 ? "model" : "models"} listed${setAside != "" && aside > 0 ? ` (${aside} ${setAside} set aside)` : ""}`, refused: 0 }
+  return { note: `${count} ${road.listed ?? "chat"} ${count == 1 ? "model" : "models"} listed${setAside != "" && listed.tally > 0 ? ` (${listed.tally} ${setAside} set aside)` : ""}`, refused: 0 }
 }
 
-function compatRoadKeyLogin(road: Road, typed: string): Stored uses files, shell, network, secrets {
+function compatRoadKeyLogin(road: Road, typed: string): Stored uses files, shell, network, secrets, clock, random, screen {
   const key = typed.trim()
   if (key == "") {
     return { ok: false, stored: false, receipt: `Paste a non-empty ${road.keyOf} API key.` }
@@ -58,6 +34,7 @@ function compatRoadKeyLogin(road: Road, typed: string): Stored uses files, shell
   if (trouble != "") {
     return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
   }
+  signInLedger.recordSignIn(road.lane, "api-key")
   const ambient = signin.shadowOf(route.lane(road.lane)?.envKeys ?? [])
   const shadow = ambient != "" ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""
   return { ok: true, stored: true, receipt: `${road.keyOf} API key stored (auth-scoped, mode 600) \u{b7} ${checked.note}. ${road.receiptTail}${shadow}` }
