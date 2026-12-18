@@ -315,6 +315,8 @@ function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   let fallback = -1
   let marks: int[] = []
   let blocks: int[] = []
+  let tests: int[] = []
+  let aims: int[] = []
   emitexpr.value(t, b, p, subject)
   ilist.save(p, held)
   for (const item of ast.tail(t, id, 1)) {
@@ -323,15 +325,8 @@ function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     if (match == -1) {
       fallback = mark
     } else {
-      ilist.load(p, held)
-      const fixed = t.nodes[subject].ty == typekey.STRING ? emitop.short(t, match) : -1
-      if (fixed >= 0) {
-        emitop.spelled(p, t.nodes[fixed].text, "!=")
-      } else {
-        emitexpr.value(t, b, p, match)
-        emitop.binary(t, p, "!=", t.nodes[subject].ty)
-      }
-      ilist.zero(p, mark)
+      tests.push(match)
+      aims.push(mark)
     }
     if (t.nodes[body].kids.length > 0) {
       marks.push(mark)
@@ -339,7 +334,34 @@ function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       mark = ilist.label(p)
     }
   }
-  ilist.jump(p, fallback == -1 ? mark : fallback)
+  const values = numbered(t, subject, tests)
+  if (values.length > 0) {
+    let order: int[] = []
+    for (let k = 0; k < values.length; k += 1) {
+      order.push(k)
+      let at = k
+      while (at > 0 && values[order[at - 1]] > values[order[at]]) {
+        const swapped = order[at]
+        order[at] = order[at - 1]
+        order[at - 1] = swapped
+        at -= 1
+      }
+    }
+    halve(p, held, values, aims, order, 0, order.length, fallback == -1 ? mark : fallback)
+  } else {
+    for (let k = 0; k < tests.length; k += 1) {
+      ilist.load(p, held)
+      const fixed = t.nodes[subject].ty == typekey.STRING ? emitop.short(t, tests[k]) : -1
+      if (fixed >= 0) {
+        emitop.spelled(p, t.nodes[fixed].text, "!=")
+      } else {
+        emitexpr.value(t, b, p, tests[k])
+        emitop.binary(t, p, "!=", t.nodes[subject].ty)
+      }
+      ilist.zero(p, aims[k])
+    }
+    ilist.jump(p, fallback == -1 ? mark : fallback)
+  }
   const end = p.breakTo
   p.breakTo = mark
   for (let i = 0; i < blocks.length; i += 1) {
@@ -351,4 +373,50 @@ function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
   p.breakTo = end
   ilist.here(p, mark)
+}
+
+function numbered(t: schema.Tree, subject: int, tests: int[]): int[] {
+  let values: int[] = []
+  if (t.nodes[subject].ty != typekey.INT || tests.length < 8) {
+    return values
+  }
+  let seen: Map<int, bool> = new Map()
+  for (const test of tests) {
+    let node = test
+    while (node >= 0 && (t.nodes[node].tag == tag.NAME || t.nodes[node].tag == tag.MEMBER) && t.nodes[node].ref >= 0 && t.nodes[t.nodes[node].ref].tag == tag.GLOBAL) {
+      node = t.nodes[t.nodes[node].ref].kids[1]
+    }
+    if (node < 0 || t.nodes[node].tag != tag.INTEGER || (t.nodes[node].m & 15) != 0) {
+      return []
+    }
+    const value = emitexpr.integer(t.nodes[node].text)
+    if (seen.has(value)) {
+      return []
+    }
+    seen.set(value, true)
+    values.push(value)
+  }
+  return values
+}
+
+function halve(mut p: schema.Piece, held: int, values: int[], aims: int[], order: int[], low: int, high: int, other: int) {
+  if (high - low <= 3) {
+    for (let k = low; k < high; k += 1) {
+      ilist.load(p, held)
+      ilist.number(p, values[order[k]])
+      ilist.binary(p, "!=")
+      ilist.zero(p, aims[order[k]])
+    }
+    ilist.jump(p, other)
+    return
+  }
+  const middle = (low + high) >> 1
+  const above = ilist.label(p)
+  ilist.load(p, held)
+  ilist.number(p, values[order[middle]])
+  ilist.binary(p, "<")
+  ilist.zero(p, above)
+  halve(p, held, values, aims, order, low, middle, other)
+  ilist.here(p, above)
+  halve(p, held, values, aims, order, middle, high, other)
 }
