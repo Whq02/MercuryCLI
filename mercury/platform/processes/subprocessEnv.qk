@@ -246,3 +246,22 @@ function languageServerEnv(): Map<string, string> uses files, shell {
   deleteNames(clone, credentialEnvSpellings.childWithheldCredentialEnvVars(), files.system())
   return clone
 }
+
+function handedOnSecrets(): string[] uses files, shell {
+  const platform = files.system()
+  let withheld = [...ALWAYS_STRIP_TOKEN_VARS]
+  if (envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION"))) {
+    withheld = withheld.concat(credentialEnvSpellings.childWithheldCredentialEnvVars())
+  }
+  if (envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_ENV_SCRUB"))) {
+    for (const name of [...credentialEnvSpellings.allProviderCredentialEnvVars(), ...CI_SCRUB_EXTRA]) {
+      withheld.push(name)
+      withheld.push(`INPUT_${name}`)
+    }
+  }
+  const doomed = withheld.map(name => hostSpawn.envVarKey(name, platform))
+  return shell.secrets().filter(name => {
+    const folded = hostSpawn.envVarKey(name, platform)
+    return !doomed.includes(folded) && !folded.startsWith("OTEL_") && !folded.startsWith(BROWSER_SECRET_PREFIX)
+  })
+}
