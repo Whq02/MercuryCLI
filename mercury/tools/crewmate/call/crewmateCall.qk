@@ -241,8 +241,20 @@ function crewmateDirectory(spelling: string): string uses files, shell fails too
   if (kind != "folder") {
     fail tools.Refused { why: prompts.crewmateCwdNotFolder(spelling) }
   }
-  if (filesCwd.inside(folder) == null) {
-    fail tools.Refused { why: prompts.CREWMATE_CWD_ASK_NOT_YET }
+  return files.realpath(folder) catch {
+    return folder
   }
-  return folder
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult uses files, shell {
+  const spelling = wirecore.text(given, "cwd")
+  if (spelling != "") {
+    const dir = crewmateDirectory(spelling) catch {
+      return { behavior: "allow", message: "", updatedInput: given }
+    }
+    if (!filesystem.pathInAllowedWorkingPath(dir, null) && !permissionMode.modeBypassesPermissions(context.mode)) {
+      return { behavior: "ask", message: prompts.crewmateCwdAsk(dir), decisionReason: { type: "workingDir", reason: prompts.crewmateCwdReason(dir) } }
+    }
+  }
+  return { behavior: "allow", message: "", updatedInput: given }
 }

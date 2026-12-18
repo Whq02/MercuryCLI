@@ -2646,7 +2646,8 @@ function crewmateCwdMissing(spelling: string, session: string): string { return 
 
 function crewmateCwdNotFolder(spelling: string): string { return `cwd is not a folder: ${spelling}` }
 
-const CREWMATE_CWD_ASK_NOT_YET = "starting a crewmate outside the session's folder is not built yet \u{2014} waits for permissions/rules/filesystem.pathInAllowedWorkingPath and the ask it raises"
+function crewmateCwdAsk(dir: string): string { return `Allow the crewmate to start in ${dir}, outside this session's starting folder?` }
+function crewmateCwdReason(dir: string): string { return `The crewmate would start in ${dir}` }
 function browserSecretNotRegistered(ref: string, variable: string, file: string): string { return `secret ${ref} is not registered \u{2014} set ${variable}, or add "${ref}" to ${file} (owner-only file mode)` }
 function browserSecretsExposed(file: string, mode: int): string { let octal = ""; let rest = mode; while (rest > 0) { octal = `${rest % 8}${octal}`; rest = rest / 8 }; return `${file} is readable beyond its owner (mode ${octal == "" ? "0" : octal}) \u{2014} chmod 600 it; the secret was not read` }
 function browserSecretsUnreadable(file: string, detail: string): string { return `${file} could not be read (${detail}) \u{2014} check its permissions and try again; the secret was not read` }
