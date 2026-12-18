@@ -1907,6 +1907,26 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
   }
 }
 
+let presentationCapsule: concourseCapsule.ConcourseCapsuleV2 | null = null
+
+door function takeCapsule(): concourseCapsule.ConcourseCapsuleV2 | null {
+  const held = presentationCapsule
+  presentationCapsule = null
+  return held
+}
+
+door function keepCapsule(b: Board) {
+  presentationCapsule = { region: b.region, filtering: b.filtering, filter: b.filter, boardSel: b.boardSel, railSel: b.railSel, boardScroll: b.boardScroll }
+}
+
+function carriedRegion(carried: concourseCapsule.ConcourseCapsuleV2 | null): string uses screen {
+  const region = concourseCapsule.migrateCapsuleRegion(carried?.region)
+  if (compactNow(screen.columns(), screen.rows())) {
+    return region == "live" ? "live" : "list"
+  }
+  return region ?? "list"
+}
+
 function start(now: int): Board uses files, shell, clock, random, secrets, screen {
   const zone = localtime.load()
   const system = files.system()
@@ -1921,6 +1941,7 @@ function start(now: int): Board uses files, shell, clock, random, secrets, scree
       }
     }
   }
+  const carried = takeCapsule()
   return {
     snapshot,
     builtAt: now,
@@ -1928,16 +1949,16 @@ function start(now: int): Board uses files, shell, clock, random, secrets, scree
     stampAt: now,
     failing: false,
     peek: "",
-    region: "list",
-    boardSel: first,
+    region: carriedRegion(carried),
+    boardSel: carried?.boardSel ?? first,
     lastIdx: 0,
-    railSel: snapshot.needsYou.length > 0 ? snapshot.needsYou[0].obligationId : null,
+    railSel: carried?.railSel ?? (snapshot.needsYou.length > 0 ? snapshot.needsYou[0].obligationId : null),
     railLastIdx: 0,
-    filtering: false,
-    filter: { text: "", caret: 0 },
+    filtering: carried?.filtering ?? false,
+    filter: carried?.filter ?? { text: "", caret: 0 },
     liveDraft: { text: "", caret: 0 },
     liveUndo: lineDraft.newDraftUndo(),
-    boardScroll: null,
+    boardScroll: carried?.boardScroll,
     rowPeekOpen: false,
     olderList: null,
     armed: null,
@@ -2034,5 +2055,6 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       paint(b, clock.now())
     }
   }
+  keepCapsule(b)
   return b.landing ?? { kind: "quit", record: "", dir: "" }
 }

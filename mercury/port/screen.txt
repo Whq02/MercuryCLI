@@ -927,3 +927,4 @@ src/screen/boot-face/bootCardFacts.ts -> mercury/screen/boot-face/bootCardFacts.
 src/screen/boot-face/splash/settingsLayerDeepLink.ts -> mercury/screen/boot-face/splash/settingsLayerDeepLink.qk
 src/screen/concourse/route/launchControls.ts -> mercury/screen/concourse/route/launchControls.qk (previewLaunch has no caller in today's)
 src/screen/concourse/route/controlContext.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the route's refs are the Board's fields)
+src/screen/concourse/screen/capsule.ts -> mercury/screen/concourse/screen/concourseCapsule.qk (renamed: capsule is project-intel's)
