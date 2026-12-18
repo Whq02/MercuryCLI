@@ -888,3 +888,4 @@ src/screen/composer/useComposerModelDoors.tsx -> mercury/screen/composer/useComp
 src/screen/composer/composerModelDoorsParts.tsx -> mercury/screen/composer/composerModelDoorsParts.qk (the cards' answers come back as orders; a slot switch's receipt is a note row in the conversation)
 src/screen/composer/CapOfferCard.tsx -> mercury/screen/composer/CapOfferCard.qk
 src/screen/composer/SlotOfferCard.tsx -> mercury/screen/composer/SlotOfferCard.qk
+src/screen/composer/useComposerVoice.ts -> mercury/screen/composer/useComposerVoice.qk (the hold-to-talk filter runs on the keys ChatKeys.press reads; holdToTalk's edits are taken there; tick and the receipt run in the window's loop)
