@@ -171,3 +171,10 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
 door function inTurn(): bool {
   return flight != null
 }
+
+door function opened(sessionId: string, facts: project.SessionFacts, now: int) {
+  session = sessionId
+  if (armed) {
+    rows.push(project.stamp(project.sessionRow(scopeOf(sessionId, 0), facts), now))
+  }
+}

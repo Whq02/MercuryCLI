@@ -23,5 +23,15 @@ function claimSession(params: wireMethods.ClaimParams): json.Value uses files, s
   processState.switchSession(params.session_id)
   runnerPorts.seated(params.session_id, record, params.title ?? "")
   runnerRows.claimed(params.session_id)
+  sessionFacts(params.session_id, params.resume == true)
   return { kind: "map", map: { session_id: { kind: "string", string: params.session_id } } }
+}
+
+function sessionFacts(sessionId: string, resumed: bool) uses files, shell, clock {
+  const live = runnerPorts.state()
+  let offered: string[] = []
+  for (const tool of tools.catalogue(live.selector)) {
+    offered.push(tool.name)
+  }
+  runnerRows.opened(sessionId, { version: product.MERCURY_VERSION, build: "", resumeOf: resumed ? sessionId : "", cwd: processState.getOriginalCwd(), model: live.selector, mode: live.mode, tools: offered, mcpServers: [], commands: [], agents: [], skills: [], extensions: [] }, clock.now())
 }
