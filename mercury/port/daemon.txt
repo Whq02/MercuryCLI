@@ -97,7 +97,7 @@ src/daemon/session-seat/sessionSeat.ts -> not needed: it only re-exports; caller
 src/daemon/switchboard/runnerArgv.ts -> mercury/daemon/switchboard/runnerArgv.qk
 src/daemon/switchboard/spawnSwitches.ts -> mercury/daemon/switchboard/spawnSwitches.qk
 src/daemon/switchboard/launchAuthority.ts -> mercury/daemon/switchboard/launchAuthority.qk
-src/daemon/run/concourseControl.ts -> mercury/daemon/run/concourseControl.qk (NotYet inside: the session-seat verbs backgroundShell and sendNow; missing: the applied-ops ledger)
+src/daemon/run/control.ts -> mercury/daemon/run/concourseControl.qk (NotYet inside: the session-seat verbs backgroundShell and sendNow; missing: the applied-ops ledger; controlServerDeps folded: the control server calls each door itself)
 src/daemon/control/directoryIdentity.ts -> mercury/daemon/control/directoryIdentity.qk
 src/daemon/session-seat/state.ts -> mercury/daemon/session-seat/seatState.qk
 src/daemon/session-seat/door.ts -> mercury/daemon/session-seat/seatDoor.qk
@@ -206,3 +206,10 @@ src/daemon/runner/boot/restoreRecordedModel.ts -> mercury/daemon/runner/boot/res
 src/daemon/runner/boot/restoreRecordedAgent.ts -> missing: waits for --agent (tools/crewmate/loadAgentsDir), which ours does not take yet
 src/daemon/runner/boot/nudgeWhenIdle.ts -> mercury/daemon/runner/boot/nudgeWhenIdle.qk (the sweep runs on the runner's idle beat, as soon as a notice is due or a second after the last)
 src/daemon/control/scratchpadRetention.ts -> mercury/daemon/control/scratchpadRetention.qk
+src/daemon/concourse-workers/store.ts -> mercury/daemon/concourse-workers/concourseStore.qk (missing: the delta file and its subscribers, the working-time memo, the session rows snapshot, the writes that hold or ride out a busy lock)
+src/daemon/concourse-workers/storeLock.ts -> mercury/daemon/concourse-workers/storeLock.qk
+src/daemon/concourse-workers/queries.ts -> mercury/daemon/concourse-workers/queries.qk
+src/daemon/concourse-workers/sessionKind.ts -> mercury/daemon/concourse-workers/sessionKind.qk
+src/daemon/concourse-workers/workerIdentity.ts -> mercury/daemon/concourse-workers/workerIdentity.qk (askWorkerPidStarts not needed: a start token is read when it is asked, with no cache to warm)
+src/daemon/switchboard/sessionReceipts.ts -> mercury/daemon/switchboard/sessionReceipts.qk (missing: the /clear model and note receipts)
+src/daemon/saturn/saturnAccount.ts -> mercury/daemon/saturn/saturnAccount.qk

@@ -46,7 +46,7 @@ function aWindowIsOn(workspaceDir: string, windows: OpenWindow[]): bool uses fil
 
 function heldByThePhone(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses shell {
   const hold = rec.phoneHold
-  return hold != null && hold.letGo == null && workerIdentity.processAlive(hold.pid)
+  return hold != null && hold.letGo == null && ownerWatch.isProcessAlive(hold.pid)
 }
 
 function runsWork(rec: concourseRecord.ConcourseWorkerRecordV1, facts: seatProjections.SessionFactsV1 | null): bool {
