@@ -959,3 +959,4 @@ src/screen/workbench/serialCoalescer.ts -> mercury/screen/workbench/serialCoales
 src/screen/workbench/attentionBridge.ts -> mercury/screen/workbench/attentionBridge.qk (the projection publishes the facts after each gather, where today's registered a gatherer)
 src/screen/workbench/currentWork.ts -> mercury/screen/workbench/currentWork.qk (gatherCurrentWork takes the window's effort word)
 src/screen/theme/Ratchet.tsx -> mercury/screen/messages/Messages.qk (folded: ours lays the transcript out from its newest row up, so a row above the view that shrinks moves nothing; a row below the view while scrolled up is not held at its tallest)
+src/screen/concourse-model/boardControl.ts -> mercury/screen/concourse-model/boardControl.qk

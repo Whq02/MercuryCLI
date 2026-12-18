@@ -39,15 +39,15 @@ function noteOf(outcome: string, detail: string | null): contracts.ControlNote {
 }
 
 function pauseOrResume(sessionId: string, pause: bool, zone: localtime.Zone): contracts.ControlNote uses files, shell, network, clock, random {
-  let fields: Map<string, json.Value> = { op: "sessionControl", action: pause ? "pause" : "resume", sessionId, by: "operator", clientOpId: opId() }
-  if (pause) {
-    fields.set("reason", "operator pause after turn")
-  }
-  const reply = ask(fields)
-  if (reply.ok && (field(reply, "outcome") ?? "applied") == "applied") {
+  const clientOpId = opId()
+  const receipt = pause
+    ? boardControl.executeBoardControl({ verb: "session.pause", sessionId, by: "operator", reason: "operator pause after turn", clientOpId })
+    : boardControl.executeBoardControl({ verb: "session.resume", sessionId, by: "operator", clientOpId })
+  boardControl.noteBoardControl(receipt, clientOpId)
+  if (receipt.outcome == "applied") {
     return { state: "applied", reason: pause ? `paused by you \u{b7} ${rowReceiptClock(zone, clock.now())}` : rowReceipt("resumed", zone, clock.now()) }
   }
-  return noteFromReceipt(reply)
+  return noteOf(receipt.outcome, receipt.detail)
 }
 
 function interruptSession(sessionId: string, zone: localtime.Zone): contracts.ControlNote uses files, shell, network, clock, random {
@@ -59,20 +59,14 @@ function interruptSession(sessionId: string, zone: localtime.Zone): contracts.Co
   return outcome == "applied" ? { state: "applied", reason: rowReceipt("interrupted \u{b7} idle", zone, clock.now()) } : outcome == "noop" ? { state: "applied", reason: field(reply, "detail") ?? "no turn to interrupt" } : { state: "refused", reason: field(reply, "detail") ?? "the session refused the interrupt" }
 }
 
-function redirectSession(sessionId: string, instruction: string, clientMessageId: string): contracts.ControlNote uses files, shell, network, clock {
-  const reply = ask({ op: "sessionDispatch", clientMessageId, prompt: instruction, workspaceDir: "", targetSessionId: sessionId, by: "operator" })
-  const heldReason = field(reply, "heldReason")
-  const heldOpen = !reply.ok && field(reply, "state") == "queued" && heldReason != null
-  const outcome = reply.ok ? "applied" : lost(reply) ? "failed" : heldOpen ? "queued" : "refused"
-  const detail = reply.ok ? `instruction delivered (${field(reply, "state") ?? "working"})` : heldOpen ? `instruction queued (${heldReason ?? ""}) \u{2014} it delivers when the hold lifts` : reply.error != "" ? reply.error : lost(reply) ? "the daemon did not answer" : "dispatch refused"
-  if (detail.startsWith("session-paused") || outcome == "failed") {
+function redirectSession(sessionId: string, instruction: string, clientMessageId: string): contracts.ControlNote uses files, shell, network, clock, random {
+  const receipt = boardControl.executeBoardControl({ verb: "session.redirect", sessionId, clientMessageId, instruction, by: "operator" })
+  boardControl.noteBoardControl(receipt, null)
+  const detail = receipt.detail ?? ""
+  if (detail.startsWith("session-paused") || receipt.outcome == "failed") {
     return { state: "held", reason: detail, next: "\u{21b5} again replays after resume" }
   }
-  return match (outcome) {
-    "applied" => { state: "applied" },
-    "queued" => { state: "refused", reason: detail, next: "the draft is kept \u{b7} \u{21b5} retries" },
-    _ => { state: "refused", reason: detail, next: "the draft is kept \u{b7} \u{21b5} retries" }
-  }
+  return noteOf(receipt.outcome, receipt.detail)
 }
 
 function setSessionModel(sessionId: string, modelId: string, spoken: string, zone: localtime.Zone): contracts.ControlNote uses files, shell, network, clock {
