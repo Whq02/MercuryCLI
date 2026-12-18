@@ -1,8 +1,122 @@
-failure NotYet { asked: string }
+const MODEL_CONFIGS_PATH = "/exa.api_server_pb.ApiServerService/GetCliModelConfigs"
+const USER_STATUS_PATH = "/exa.seat_management_pb.SeatManagementService/GetUserStatus"
+const FRESH_MS = 300000
 
-function devinCatalogueRows(credentialed: bool): modelOptions.KeyLanePin[] fails NotYet {
-  if (credentialed) {
-    fail NotYet { asked: "the live model list of a connected Devin account" }
+type DevinCatalogueSnapshot = { source: string, models: devinCodec.DevinModelConfig[], status?: devinCodec.DevinUserStatus, fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, credentialRefused?: bool }
+
+type DevinCatalogueSource = { kind: "live" | "unread", count?: int, fetchedAtMs?: int }
+
+type DevinCatalogueRows = { rows: modelOptions.KeyLanePin[], source: DevinCatalogueSource }
+
+type Held = { identity: string, snapshot: DevinCatalogueSnapshot }
+
+let held: Held | null = null
+
+function fetchDevinModels(base: string, token: string): devinCodec.DevinModelConfig[] uses files, network fails devinClient.DevinUnaryError | devinCodec.Undecodable {
+  return devinCodec.decodeDevinModelConfigs(devinClient.devinUnaryCall(base, MODEL_CONFIGS_PATH, token, "catalogue"))
+}
+
+function fetchDevinUserStatus(base: string, token: string): devinCodec.DevinUserStatus uses files, network fails devinClient.DevinUnaryError | devinCodec.Undecodable {
+  return devinCodec.decodeDevinUserStatus(devinClient.devinUnaryCall(base, USER_STATUS_PATH, token, "cli"))
+}
+
+function devinCatalogueIdentity(credential: devinAccounts.DevinCredential): string {
+  return `${credential.source}:${credentialIdentity.credentialFingerprint(credential.token)}:${devinAccounts.DEVIN_SERVER_BASE}`
+}
+
+door function heldFor(identity: string): DevinCatalogueSnapshot | null {
+  const current = held
+  return current != null && current.identity == identity ? current.snapshot : null
+}
+
+door function keep(identity: string, snapshot: DevinCatalogueSnapshot) {
+  held = { identity, snapshot }
+}
+
+door function getCachedDevinCatalogue(): DevinCatalogueSnapshot | null {
+  return held?.snapshot
+}
+
+door function forget() {
+  held = null
+}
+
+function devinListedModel(snapshot: DevinCatalogueSnapshot | null, id: string): devinCodec.DevinModelConfig | null {
+  const wanted = devinPins.devinWireId(id).toLowerCase()
+  return snapshot?.models.find(row => row.uid.toLowerCase() == wanted)
+}
+
+function refreshDevinCatalogue(force: bool): DevinCatalogueSnapshot | null uses files, shell, network, clock, random, screen, secrets {
+  const credential = devinAccounts.resolveDevinCredential()
+  if (credential == null) {
+    return null
   }
-  return []
+  const identity = devinCatalogueIdentity(credential)
+  const cached = heldFor(identity)
+  if (!catalogueGate.catalogueTrafficVerdict("devin").allowed) {
+    return cached
+  }
+  const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
+  if (!force && cached != null && clock.now() - anchor < FRESH_MS) {
+    return cached
+  }
+  const base = devinAccounts.DEVIN_SERVER_BASE
+  const answered = catch devinClient.devinUnaryCall(base, MODEL_CONFIGS_PATH, credential.token, "catalogue")
+  let refused = false
+  let words = ""
+  let models: devinCodec.DevinModelConfig[] = []
+  if (answered.ok) {
+    const decoded = catch devinCodec.decodeDevinModelConfigs(answered.value)
+    if (decoded.ok) {
+      models = decoded.value
+    } else {
+      words = `protobuf: ${decoded.failure.what} could not be decoded`
+    }
+  } else {
+    refused = answered.failure.refusesCredential
+    words = answered.failure.message
+  }
+  let snapshot: DevinCatalogueSnapshot = { source: credential.source, models, fetchedAtMs: clock.now() }
+  if (words == "") {
+    const status = catch fetchDevinUserStatus(base, credential.token)
+    snapshot.status = status.ok ? status.value : null
+  } else {
+    const said = refused ? `Devin refused the credential (${words})` : `Devin's model list could not be read: ${words}`
+    const lastError = said.split(credential.token).join("[redacted]")
+    if (refused && credential.source == "sign-in") {
+      devinAccounts.markDevinSignInExpired(credential.token, lastError)
+    }
+    snapshot = { source: credential.source, models: refused ? [] : cached?.models ?? [], fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0, status: refused ? null : cached?.status, lastAttemptAtMs: clock.now(), lastError, credentialRefused: refused ? true : null }
+  }
+  keep(identity, snapshot)
+  catalogueEpoch.bumpCatalogueEpoch()
+  return snapshot
+}
+
+function devinCatalogueRows(): DevinCatalogueRows {
+  const snapshot = getCachedDevinCatalogue()
+  if (snapshot == null || snapshot.fetchedAtMs == 0) {
+    return { rows: [], source: { kind: "unread" } }
+  }
+  const observedAt = cacheClock.iso(snapshot.fetchedAtMs).slice(0, 10)
+  const listed = snapshot.models.sorted((a, b) => (b.accountDefault ? 1 : 0) - (a.accountDefault ? 1 : 0))
+  let rows: modelOptions.KeyLanePin[] = []
+  for (const model of listed) {
+    rows.push({ id: devinPins.devinQualifiedId(model.uid), displayName: model.label, observedAt, contextWindow: model.contextWindow > 0 ? model.contextWindow : null, listedLive: true })
+  }
+  return { rows, source: { kind: "live", count: rows.length, fetchedAtMs: snapshot.fetchedAtMs } }
+}
+
+function devinContextWindowFor(model: string): int | null {
+  const window = devinListedModel(getCachedDevinCatalogue(), model)?.contextWindow ?? 0
+  return window > 0 ? window : null
+}
+
+function devinOutputMaxFor(model: string): int | null {
+  const max = devinListedModel(getCachedDevinCatalogue(), model)?.maxOutputTokens ?? 0
+  return max > 0 ? max : null
+}
+
+function devinTakesImages(model: string): bool {
+  return devinListedModel(getCachedDevinCatalogue(), model)?.images == true
 }

@@ -56,7 +56,7 @@ src/models/roads/cohere/cohereAccounts.ts -> mercury/models/roads/laneList.qk (f
 src/models/roads/cohere/cohereCatalogue.ts -> mercury/models/roads/cohere/cohereCatalogue.qk
 src/models/roads/deepseek/deepseekAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
 src/models/roads/deepseek/deepseekCatalogue.ts -> mercury/models/roads/deepseek/deepseekCatalogue.qk
-src/models/roads/devin/devinCatalogue.ts -> mercury/models/roads/devin/devinCatalogue.qk (NotYet inside)
+src/models/roads/devin/devinCatalogue.ts -> mercury/models/roads/devin/devinCatalogue.qk (not yet seen on a stand-in: server.codeium.com takes no base override, so it wants the https loopback)
 src/models/roads/fetchDeadline.ts -> mercury/models/roads/fetchDeadline.qk
 src/models/roads/fireworks/fireworksAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
 src/models/roads/fireworks/fireworksCatalogue.ts -> mercury/models/roads/fireworks/fireworksCatalogue.qk
@@ -475,3 +475,8 @@ src/models/hosting/tune.ts -> mercury/models/hosting/hostTune.qk (the preference
 src/models/hosting/weightsSource.ts -> mercury/models/hosting/weightsSource.qk (the source shape; choosing it waits)
 src/commands/llmhost/words.ts -> mercury/commands/llmhost/llmhostWords.qk
 
+src/models/facts/pins/devinPins.ts -> mercury/models/facts/pins/devinPins.qk
+src/models/roads/devin/devinFrames.ts -> mercury/models/roads/devin/devinFrames.qk (the Connect errors; the frame writer and reader are wires/connectwire's frame and feed)
+src/models/roads/devin/devinCodec.ts -> mercury/models/roads/devin/devinCodec.qk (metadata, the unary request, the model list and the user status; the chat request and its replies are wires/connectwire's)
+src/models/roads/devin/devinClient.ts -> mercury/models/roads/devin/devinClient.qk (the unary call; the chat stream is transport/driver with wires/connectwire)
+src/models/roads/devin/devinProto.ts -> mercury/transport/protobuf.qk
