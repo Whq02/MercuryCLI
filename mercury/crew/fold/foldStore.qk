@@ -1,0 +1,324 @@
+const SETTLED_ROWS_KEPT = 200
+const BUSY_PATIENCE_MS = 15000
+const BUSY_STEP_MS = 25
+const SCHEMA = 1
+
+type PublishFacts = { checkout: string, indexPath: string, lockPath: string, token: string, keptIndex: string, nextIndex: string, installed?: string }
+
+type LaneState = { whole: string, keptIndex: string }
+
+type OlderCopies = { target: string[], lane: string[] }
+
+type Home = { branch: string | null, head: string, merging?: Map<string, string> }
+
+type Handover = { targetHead: string, kept?: string, before?: string, whole?: string }
+
+type Strays = { ref: string, files: int, commit?: bool }
+
+type Link = { seq: int, laneId: string, laneTip: string, commit: string, stage: foldContracts.FoldStage, baseSha: string, stood?: OlderCopies }
+
+type Batch = { links: Link[], landing: int }
+
+type FoldRecord = {
+  request: foldContracts.FoldRequest,
+  repository: string,
+  commonDir: string,
+  laneId: string,
+  target: string | null,
+  attempt: int,
+  laneTip?: string,
+  baseSha?: string,
+  targetHead?: string,
+  candidate?: string,
+  stage?: foldContracts.FoldStage,
+  verification?: foldContracts.FoldVerification,
+  home?: Home,
+  lane?: LaneState,
+  handover?: Handover,
+  placed?: string,
+  tried?: string,
+  publish?: PublishFacts,
+  reconciled?: bool,
+  prepared?: bool,
+  strays?: Strays,
+  stood?: OlderCopies,
+  leased?: bool,
+  holder?: leaseHolders.LeaseHolder,
+  batch?: Batch,
+  recoveries?: int,
+  laneGone?: bool,
+  pending?: foldContracts.FoldVerdict
+}
+
+type StoredLane = { seq: int, laneId: string, state: "queued" | "running" | "settled", step: string, ownerPid: int, ownerStart: string | null, enqueuedAt: int, startedAt: int | null, settledAt: int | null, record: FoldRecord, verdict: foldContracts.FoldVerdict | null }
+
+type Queue = { schema: int, last: int, lanes: StoredLane[] }
+
+type Changed = { queue: Queue | null, value: int }
+
+type FoldStore = { file: string, commonDir: string }
+
+let live: Map<string, bool> = new Map()
+
+door function entered(file: string, seq: int) {
+  live.set(`${file}#${seq}`, true)
+}
+
+door function left(file: string, seq: int): bool {
+  return live.delete(`${file}#${seq}`)
+}
+
+door function inFlight(file: string, seq: int): bool {
+  return live.has(`${file}#${seq}`)
+}
+
+function foldStoreFolder(commonDir: string): string uses files {
+  return paths.join(gitRoot.style(), commonDir, foldContracts.FOLD_STORE_FOLDER)
+}
+
+function folderMade(dir: string) uses files fails foldContracts.Stopped {
+  const parent = paths.dirname(gitRoot.style(), dir)
+  try {
+    if (files.stat(dir).kind == "folder") {
+      return
+    }
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  if (parent != dir) {
+    folderMade(parent)
+  }
+  try {
+    files.mkdir(dir)
+  } catch (e: files.NotFound | files.Denied) {
+    const there = files.stat(dir) catch {
+      fail foldContracts.Stopped { words: `${dir} could not be made` }
+    }
+    if (there.kind != "folder") {
+      fail foldContracts.Stopped { words: `${dir} could not be made` }
+    }
+  }
+}
+
+function openFoldStore(commonDir: string): FoldStore uses files fails foldContracts.Stopped {
+  const folder = foldStoreFolder(commonDir)
+  let fresh = false
+  files.stat(folder) catch {
+    fresh = true
+  }
+  folderMade(folder)
+  if (fresh) {
+    files.chmod(folder, 0o700) catch {
+    }
+  }
+  return { file: paths.join(gitRoot.style(), folder, foldContracts.FOLD_STORE_FILE), commonDir }
+}
+
+function readQueue(file: string): Queue uses files fails foldContracts.Stopped {
+  const text = files.read(file) catch {
+    NotFound => return { schema: SCHEMA, last: 0, lanes: [] }
+    Denied => fail foldContracts.Stopped { words: `the fold queue ${file} could not be read` }
+  }
+  const queue = json.parse<Queue>(text) catch {
+    fail foldContracts.Stopped { words: `the fold queue ${file} is not a fold queue` }
+  }
+  if (queue.schema != SCHEMA) {
+    fail foldContracts.Stopped { words: `the fold queue ${file} is a version ${queue.schema} fold queue` }
+  }
+  return queue
+}
+
+function writeQueue(file: string, queue: Queue) uses files fails foldContracts.Stopped {
+  const pending = `${file}.pending`
+  try {
+    files.write(pending, json.stringify(queue))
+    files.sync(pending)
+    files.rename(pending, file)
+  } catch (e: files.NotFound | files.Denied) {
+    fail foldContracts.Stopped { words: `the fold queue ${file} could not be written` }
+  }
+}
+
+function transaction(store: FoldStore, change: (queue: Queue) => Changed): int uses files, clock fails foldContracts.Stopped {
+  const until = clock.now() + BUSY_PATIENCE_MS
+  while (true) {
+    try {
+      const lock = files.lock(`${store.file}.lock`)
+      const outcome = catch changedUnderLock(store, change)
+      files.unlock(lock)
+      if (!outcome.ok) {
+        fail outcome.failure
+      }
+      return outcome.value
+    } catch (e: files.Locked) {
+      if (clock.now() >= until) {
+        fail foldContracts.Stopped { words: "database is locked" }
+      }
+      clock.sleep(BUSY_STEP_MS)
+    }
+  }
+  return 0
+}
+
+function changedUnderLock(store: FoldStore, change: (queue: Queue) => Changed): int uses files fails foldContracts.Stopped {
+  const changed = change(readQueue(store.file))
+  const queue = changed.queue
+  if (queue != null) {
+    writeQueue(store.file, queue)
+  }
+  return changed.value
+}
+
+function rows(store: FoldStore): StoredLane[] uses files fails foldContracts.Stopped {
+  return readQueue(store.file).lanes
+}
+
+function unsettledIn(queue: Queue): StoredLane[] {
+  return queue.lanes.filter(lane => lane.state != "settled")
+}
+
+function unsettled(store: FoldStore): StoredLane[] uses files fails foldContracts.Stopped {
+  return unsettledIn(readQueue(store.file))
+}
+
+function oneIn(queue: Queue, seq: int): StoredLane | null {
+  for (const lane of queue.lanes) {
+    if (lane.seq == seq) {
+      return lane
+    }
+  }
+  return null
+}
+
+function one(store: FoldStore, seq: int): StoredLane | null uses files fails foldContracts.Stopped {
+  return oneIn(readQueue(store.file), seq)
+}
+
+function ownStartToken(): string | null uses files, shell, clock {
+  const token = leaseHolders.startTokenOf(shell.self())
+  return token == "" ? null : token
+}
+
+function enqueue(store: FoldStore, record: FoldRecord): StoredLane uses files, shell, clock fails foldContracts.Stopped {
+  const start = ownStartToken()
+  const pid = shell.self()
+  const now = clock.now()
+  const seq = transaction(store, queue => {
+    const next = queue.last + 1
+    return { queue: { schema: SCHEMA, last: next, lanes: [...queue.lanes, { seq: next, laneId: record.laneId, state: "queued", step: "fold-enqueue", ownerPid: pid, ownerStart: start, enqueuedAt: now, startedAt: null, settledAt: null, record, verdict: null }] }, value: next }
+  })
+  entered(store.file, seq)
+  return one(store, seq) ?? fail foldContracts.Stopped { words: `lane ${record.laneId} left the fold queue as it joined` }
+}
+
+function take(store: FoldStore, lane: StoredLane): bool uses files, shell, clock fails foldContracts.Stopped {
+  const start = ownStartToken()
+  const pid = shell.self()
+  const now = clock.now()
+  const taken = transaction(store, queue => {
+    const first = unsettledIn(queue)[0] ?? null
+    if (first == null || first.seq != lane.seq || first.ownerPid != lane.ownerPid || first.ownerStart != lane.ownerStart) {
+      return { queue: null, value: 0 }
+    }
+    let lanes = queue.lanes
+    for (let i = 0; i < lanes.length; i += 1) {
+      if (lanes[i].seq == lane.seq) {
+        lanes[i] = { ...lanes[i], state: "running", ownerPid: pid, ownerStart: start, startedAt: lanes[i].startedAt ?? now }
+      }
+    }
+    return { queue: { ...queue, lanes }, value: 1 }
+  }) == 1
+  if (taken) {
+    entered(store.file, lane.seq)
+  }
+  return taken
+}
+
+function stepped(queue: Queue, seq: int, step: foldContracts.FoldStep, record: FoldRecord): Queue {
+  let lanes = queue.lanes
+  for (let i = 0; i < lanes.length; i += 1) {
+    if (lanes[i].seq == seq && lanes[i].state != "settled") {
+      lanes[i] = { ...lanes[i], step, record }
+    }
+  }
+  return { ...queue, lanes }
+}
+
+function journal(store: FoldStore, seq: int, step: foldContracts.FoldStep, record: FoldRecord) uses files, clock fails foldContracts.Stopped {
+  transaction(store, queue => ({ queue: stepped(queue, seq, step, record), value: 0 }))
+}
+
+function claim(store: FoldStore, seq: int, step: foldContracts.FoldStep, record: FoldRecord, behind: int[]): int uses files, clock fails foldContracts.Stopped {
+  return transaction(store, queue => {
+    for (let at = 0; at < behind.length; at += 1) {
+      const other = oneIn(queue, behind[at])
+      if (other == null || other.state == "settled") {
+        return { queue: null, value: at }
+      }
+    }
+    return { queue: stepped(queue, seq, step, record), value: behind.length }
+  })
+}
+
+function settledRow(queue: Queue, seq: int, verdict: foldContracts.FoldVerdict, now: int): Queue {
+  let lanes = queue.lanes
+  for (let i = 0; i < lanes.length; i += 1) {
+    if (lanes[i].seq == seq && lanes[i].state != "settled") {
+      lanes[i] = { ...lanes[i], state: "settled", settledAt: now, verdict }
+    }
+  }
+  return { ...queue, lanes: lanes.filter(lane => lane.state != "settled" || lane.seq > queue.last - SETTLED_ROWS_KEPT) }
+}
+
+function claimed(queue: Queue, seq: int): bool {
+  for (const row of unsettledIn(queue)) {
+    const batch = row.record.batch
+    if (row.seq != seq && batch != null && batch.links.slice(1, batch.landing).some(link => link.seq == seq)) {
+      return true
+    }
+  }
+  return false
+}
+
+function settle(store: FoldStore, seq: int, verdict: foldContracts.FoldVerdict) uses files, clock fails foldContracts.Stopped {
+  const now = clock.now()
+  transaction(store, queue => ({ queue: settledRow(queue, seq, verdict, now), value: 0 }))
+  left(store.file, seq)
+}
+
+function settleUnclaimed(store: FoldStore, seq: int, verdict: foldContracts.FoldVerdict): bool uses files, clock fails foldContracts.Stopped {
+  const now = clock.now()
+  const settled = transaction(store, queue => claimed(queue, seq) ? { queue: null, value: 0 } : { queue: settledRow(queue, seq, verdict, now), value: 1 }) == 1
+  if (settled) {
+    left(store.file, seq)
+  }
+  return settled
+}
+
+function leave(store: FoldStore, seq: int) uses files, shell, clock, random, screen {
+  if (!left(store.file, seq)) {
+    return
+  }
+  try {
+    transaction(store, queue => {
+      let lanes = queue.lanes
+      for (let i = 0; i < lanes.length; i += 1) {
+        if (lanes[i].seq == seq && lanes[i].state != "settled") {
+          lanes[i] = { ...lanes[i], ownerPid: 0, ownerStart: null }
+        }
+      }
+      return { queue: { ...queue, lanes }, value: 0 }
+    })
+  } catch (e: foldContracts.Stopped) {
+    debugLog.logForDebugging(`the fold queue could not mark lane row ${seq} as left: ${e.words}`, "debug")
+  }
+}
+
+function ownerLives(store: FoldStore, lane: StoredLane): bool uses files, shell, clock {
+  if (lane.ownerPid <= 0) {
+    return false
+  }
+  if (lane.ownerPid == shell.self()) {
+    return inFlight(store.file, lane.seq)
+  }
+  return leaseHolders.holderProcessAlive({ sessionId: "", agentId: lane.laneId, pid: lane.ownerPid, procStart: lane.ownerStart })
+}
