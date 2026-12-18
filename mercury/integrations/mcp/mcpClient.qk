@@ -33,6 +33,7 @@ let resourceLists: Map<string, json.Value[]> = new Map()
 let promptLists: Map<string, json.Value[]> = new Map()
 let watching = false
 let listReads: Map<string, int> = new Map()
+let clientsChanged = 0
 
 door function begin(now: int): bool {
   const first = !begun
@@ -68,9 +69,15 @@ door function connection(name: string): Conn | null {
 
 door function keep(conn: Conn) {
   conns.set(conn.name, conn)
+  clientsChanged += 1
+}
+
+door function clientsGeneration(): int {
+  return clientsChanged
 }
 
 door function forget(name: string) {
+  clientsChanged += 1
   conns.delete(name)
   toolDefs.delete(name)
   resourceLists.delete(name)

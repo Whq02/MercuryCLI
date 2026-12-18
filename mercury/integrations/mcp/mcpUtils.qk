@@ -302,3 +302,84 @@ function getProjectMcpServerStatus(serverName: string, config: mcpServerRecords.
   }
   return found == "" ? "pending" : "approved"
 }
+
+type FailedServer = { name: string, reason: string }
+
+type ApprovedServer = { name: string, config: mcpServerRecords.ServerConfig }
+
+function describeMcpConfigFilePath(scope: string): string uses files, shell {
+  if (scope == "user") {
+    return globalConfig.getGlobalMercuryFile()
+  }
+  if (scope == "project") {
+    return configPaths.projectMcpFilePath(filesCwd.getCwd(""))
+  }
+  if (scope == "local") {
+    return `${globalConfig.getGlobalMercuryFile()} [project: ${configProjectConfig.getProjectPathForConfig()}]`
+  }
+  if (scope == "enterprise") {
+    return configPaths.getEnterpriseMcpFilePath()
+  }
+  if (scope == "dynamic") {
+    return "supplied at process start"
+  }
+  return scope == "claudeai" ? "the claude.ai web account" : scope
+}
+
+function mcpServersFailed(conns: mcpClient.Conn[]): FailedServer[] {
+  let out: FailedServer[] = []
+  for (const conn of conns) {
+    if (conn.type != "failed" || out.some(entry => entry.name == conn.name)) {
+      continue
+    }
+    out.push({ name: conn.name, reason: (conn.error ?? "").trim() })
+  }
+  return out
+}
+
+function projectMcpApprovalEntry(serverName: string, config: mcpServerRecords.ServerConfig): string uses files, shell {
+  return `${serverName}#${projectMcpServerDefinitionDigest(config)}`
+}
+
+function recordProjectMcpServerChoices(approved: ApprovedServer[], rejected: string[], trustAll: bool, source: settingSources.EditableSettingSource) uses files, shell {
+  const current = wirecore.at(settings.getSettingsForSource(source), "kit")
+  let kit: Map<string, json.Value> = new Map()
+  if (approved.length > 0) {
+    const names = approved.map(each => normalization.normalizeNameForMCP(each.name))
+    let projectOn: json.Value[] = []
+    for (const entry of wirecore.list(current, "projectOn")) {
+      if (entry != null && entry.kind == "string" && !names.includes(normalization.normalizeNameForMCP(approvalEntryParts(entry.string)[0]))) {
+        projectOn.push(entry)
+      }
+    }
+    for (const each of approved) {
+      projectOn.push(projectMcpApprovalEntry(each.name, each.config))
+    }
+    kit.set("projectOn", projectOn)
+  }
+  if (rejected.length > 0) {
+    let projectOff: json.Value[] = []
+    let seen: string[] = []
+    for (const entry of wirecore.list(current, "projectOff")) {
+      if (entry != null && entry.kind == "string" && !seen.includes(entry.string)) {
+        seen.push(entry.string)
+        projectOff.push(entry)
+      }
+    }
+    for (const name of rejected) {
+      if (!seen.includes(name)) {
+        seen.push(name)
+        projectOff.push(name)
+      }
+    }
+    kit.set("projectOff", projectOff)
+  }
+  if (trustAll) {
+    kit.set("trustProjectServers", true)
+  }
+  if (kit.size > 0) {
+    let patch: Map<string, json.Value> = new Map()
+    patch.set("kit", { kind: "map", map: kit })
+    settings.updateSettingsForSource(source, patch)
+  }
+}
