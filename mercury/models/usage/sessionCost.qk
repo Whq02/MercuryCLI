@@ -8,11 +8,11 @@ type Grouped = { inputTokens: int, outputTokens: int, cacheReadInputTokens: int,
 function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: string, basis: LedgerBasis | null, credential: string | null, workload: string | null): float uses files, shell, screen, clock, random, secrets fails modelCost.NotYet | modelOverrides.NotYet {
   const costInvalid = !modelCost.finite(cost) || cost < 0.0 || !modelCost.finite(processState.getTotalCostUSD() + cost)
   const recordedCost = costInvalid ? 0.0 : cost
-  const inputTokens = modelCost.usageCount(usage.input_tokens)
-  const outputTokens = modelCost.usageCount(usage.output_tokens)
-  const cacheReadInputTokens = modelCost.usageCount(usage.cache_read_input_tokens)
-  const cacheCreationInputTokens = modelCost.usageCount(usage.cache_creation_input_tokens)
-  const webSearchRequests = modelCost.usageCount(usage.server_tool_use?.web_search_requests)
+  const inputTokens = emptyUsage.usageCount(usage.input_tokens)
+  const outputTokens = emptyUsage.usageCount(usage.output_tokens)
+  const cacheReadInputTokens = emptyUsage.usageCount(usage.cache_read_input_tokens)
+  const cacheCreationInputTokens = emptyUsage.usageCount(usage.cache_creation_input_tokens)
+  const webSearchRequests = emptyUsage.usageCount(usage.server_tool_use?.web_search_requests)
   const existing = processState.getUsageForModel(model) ?? processState.noUsage()
   const now = clock.now()
   const updated: processState.ModelUsage = {
@@ -44,7 +44,7 @@ function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: s
     processState.addToWorkloadUsageState(workload, spent, model)
   }
   if (credential != null) {
-    const started = modelCost.usageCount(usage.request_started_at_ms)
+    const started = emptyUsage.usageCount(usage.request_started_at_ms)
     processState.addToCredentialUsageState(credential, workload, { ...spent, lastUsedAtMs: started > 0 ? started : now }, model)
   }
   usageActivity.recordUsagePulse(recordedCost)

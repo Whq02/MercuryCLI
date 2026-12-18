@@ -64,7 +64,7 @@ function countedUsageOf(raw: json.Value, timestamp: string): Counted | null {
   if (oneHour > 0) {
     usage.cache_creation = { ephemeral_1h_input_tokens: oneHour }
   }
-  const spent = usage.input_tokens + usage.output_tokens + modelCost.usageCount(usage.cache_read_input_tokens) + modelCost.usageCount(usage.cache_creation_input_tokens) + searches
+  const spent = usage.input_tokens + usage.output_tokens + emptyUsage.usageCount(usage.cache_read_input_tokens) + emptyUsage.usageCount(usage.cache_creation_input_tokens) + searches
   if (spent > 0 || stated != null) {
     return { usage, stated }
   }
@@ -132,9 +132,9 @@ function foldUsage(record: processState.ModelUsage, usage: modelCost.UsageLike, 
     ...record,
     inputTokens: record.inputTokens + usage.input_tokens,
     outputTokens: record.outputTokens + usage.output_tokens,
-    cacheReadInputTokens: record.cacheReadInputTokens + modelCost.usageCount(usage.cache_read_input_tokens),
-    cacheCreationInputTokens: record.cacheCreationInputTokens + modelCost.usageCount(usage.cache_creation_input_tokens),
-    webSearchRequests: record.webSearchRequests + modelCost.usageCount(usage.server_tool_use?.web_search_requests),
+    cacheReadInputTokens: record.cacheReadInputTokens + emptyUsage.usageCount(usage.cache_read_input_tokens),
+    cacheCreationInputTokens: record.cacheCreationInputTokens + emptyUsage.usageCount(usage.cache_creation_input_tokens),
+    webSearchRequests: record.webSearchRequests + emptyUsage.usageCount(usage.server_tool_use?.web_search_requests),
     costUSD: record.costUSD + cost
   }
 }
