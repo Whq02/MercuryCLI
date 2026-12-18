@@ -1,0 +1,1888 @@
+type Cell = sqliteFile.Cell
+
+type Expr = sqlParse.Expr
+
+type Table = { names: string[], hidden: bool[], rows: Cell[][] }
+
+type Held = { values: Cell[], keys: Cell[] }
+
+type AggState = { count: int, isum: int, rsum: float, rerr: float, approx: bool, overflow: bool, best: Cell, has: bool, text: string, any: bool, parts: string[], nums: float[], pct: float, pctSet: bool, seen: Map<string, bool>, held: Held[] }
+
+type Pattern = { all: int, one: int, set: int, noCase: bool }
+
+const VERSION = "3.54.0"
+
+const SOURCE_ID = "2026-10-09 15:46:58 be8d059e9a49089ab2dce5ed26dd87aaf598fdc5fbe0b107c0dd758464bcd5e3"
+
+const COMPILE_OPTIONS = ["ATOMIC_INTRINSICS=1", "COMPILER=clang-21.0.0", "DEFAULT_AUTOVACUUM", "DEFAULT_CACHE_SIZE=-2000", "DEFAULT_FILE_FORMAT=4", "DEFAULT_JOURNAL_SIZE_LIMIT=-1", "DEFAULT_MMAP_SIZE=0", "DEFAULT_PAGE_SIZE=4096", "DEFAULT_PCACHE_INITSZ=20", "DEFAULT_RECURSIVE_TRIGGERS", "DEFAULT_SECTOR_SIZE=4096", "DEFAULT_SYNCHRONOUS=2", "DEFAULT_WAL_AUTOCHECKPOINT=1000", "DEFAULT_WAL_SYNCHRONOUS=2", "DEFAULT_WORKER_THREADS=0", "DIRECT_OVERFLOW_READ", "ENABLE_API_ARMOR", "ENABLE_COLUMN_METADATA", "ENABLE_DBSTAT_VTAB", "ENABLE_FTS3", "ENABLE_FTS3_PARENTHESIS", "ENABLE_FTS5", "ENABLE_GEOPOLY", "ENABLE_MATH_FUNCTIONS", "ENABLE_MEMORY_MANAGEMENT", "ENABLE_PERCENTILE", "ENABLE_PREUPDATE_HOOK", "ENABLE_RTREE", "ENABLE_SESSION", "ENABLE_STAT4", "ENABLE_UNLOCK_NOTIFY", "MALLOC_SOFT_LIMIT=1024", "MAX_ATTACHED=10", "MAX_COLUMN=2000", "MAX_COMPOUND_SELECT=500", "MAX_DEFAULT_PAGE_SIZE=8192", "MAX_EXPR_DEPTH=1000", "MAX_FUNCTION_ARG=1000", "MAX_LENGTH=1000000000", "MAX_LIKE_PATTERN_LENGTH=50000", "MAX_MMAP_SIZE=0x7fff0000", "MAX_PAGE_COUNT=0xfffffffe", "MAX_PAGE_SIZE=65536", "MAX_SCHEMA=10000000", "MAX_SQL_LENGTH=1000000000", "MAX_TRIGGER_DEPTH=1000", "MAX_VARIABLE_NUMBER=250000", "MAX_VDBE_OP=250000000", "MAX_WORKER_THREADS=8", "MUTEX_PTHREADS", "SYSTEM_MALLOC", "TEMP_STORE=1", "THREADSAFE=1", "USE_URI"]
+
+const ARITIES = ["abs:1:1", "char:0:-1", "coalesce:2:-1", "concat:1:-1", "concat_ws:2:-1", "format:0:-1", "printf:0:-1", "glob:2:2", "hex:1:1", "unhex:1:2", "ifnull:2:2", "iif:2:-1", "if:2:-1", "instr:2:2", "last_insert_rowid:0:0", "changes:0:0", "total_changes:0:0", "length:1:1", "octet_length:1:1", "like:2:3", "likelihood:2:2", "likely:1:1", "unlikely:1:1", "load_extension:1:2", "lower:1:1", "upper:1:1", "ltrim:1:2", "rtrim:1:2", "trim:1:2", "max:2:-1", "min:2:-1", "nullif:2:2", "quote:1:1", "unistr:1:1", "unistr_quote:1:1", "random:0:0", "randomblob:1:1", "replace:3:3", "round:1:2", "sign:1:1", "sqlite_compileoption_get:1:1", "sqlite_compileoption_used:1:1", "sqlite_source_id:0:0", "sqlite_version:0:0", "sqlite_log:2:2", "substr:2:3", "substring:2:3", "typeof:1:1", "subtype:1:1", "unicode:1:1", "zeroblob:1:1", "acos:1:1", "asin:1:1", "atan:1:1", "cos:1:1", "sin:1:1", "tan:1:1", "cosh:1:1", "sinh:1:1", "tanh:1:1", "acosh:1:1", "asinh:1:1", "atanh:1:1", "sqrt:1:1", "radians:1:1", "degrees:1:1", "exp:1:1", "ceil:1:1", "ceiling:1:1", "floor:1:1", "trunc:1:1", "ln:1:1", "log10:1:1", "log2:1:1", "log:1:2", "pow:2:2", "power:2:2", "mod:2:2", "atan2:2:2", "pi:0:0", "date:0:-1", "time:0:-1", "datetime:0:-1", "julianday:0:-1", "unixepoch:0:-1", "strftime:0:-1", "timediff:2:2", "current_date:0:0", "current_time:0:0", "current_timestamp:0:0", "json:1:1", "jsonb:1:1", "json_array:0:-1", "jsonb_array:0:-1", "json_array_insert:0:-1", "jsonb_array_insert:0:-1", "json_array_length:1:2", "json_error_position:1:1", "json_extract:0:-1", "jsonb_extract:0:-1", "json_insert:0:-1", "jsonb_insert:0:-1", "json_object:0:-1", "jsonb_object:0:-1", "json_patch:2:2", "jsonb_patch:2:2", "json_pretty:1:2", "json_quote:1:1", "json_remove:0:-1", "jsonb_remove:0:-1", "json_replace:0:-1", "jsonb_replace:0:-1", "json_set:0:-1", "jsonb_set:0:-1", "json_type:1:2", "json_valid:1:2"]
+
+const AGGREGATE_ARITIES = ["count:0:1", "sum:1:1", "total:1:1", "avg:1:1", "min:1:1", "max:1:1", "group_concat:1:2", "string_agg:2:2", "json_group_array:1:1", "jsonb_group_array:1:1", "json_group_object:2:2", "jsonb_group_object:2:2", "median:1:1", "percentile:2:2", "percentile_cont:2:2", "percentile_disc:2:2"]
+
+const WINDOW_ARITIES = ["row_number:0:0", "rank:0:0", "dense_rank:0:0", "percent_rank:0:0", "cume_dist:0:0", "ntile:1:1", "lag:1:3", "lead:1:3", "first_value:1:1", "last_value:1:1", "nth_value:2:2"]
+
+const DATES = ["date", "time", "datetime", "julianday", "unixepoch", "strftime", "timediff", "current_date", "current_time", "current_timestamp"]
+
+const HEX = "0123456789ABCDEF"
+
+function fault(message: string): sqlLex.SqlError {
+  return { message }
+}
+
+function written(e: Expr): string {
+  const at = e.span.indexOf("(")
+  return at < 0 ? e.span : e.span.slice(0, at).trim()
+}
+
+function arityIn(table: string[], name: string): int[] | null {
+  for (const entry of table) {
+    const parts = entry.split(":")
+    if (parts[0] == name) {
+      return [int(parts[1]) ?? 0, int(parts[2]) ?? 0]
+    }
+  }
+  return null
+}
+
+function fits(range: int[] | null, n: int): bool {
+  return range != null && n >= range[0] && (range[1] < 0 || n <= range[1])
+}
+
+function argCount(e: Expr): int {
+  return e.args.length
+}
+
+function isAggregate(name: string, n: int): bool {
+  return fits(arityIn(AGGREGATE_ARITIES, name), n)
+}
+
+function windowName(name: string): bool {
+  return arityIn(WINDOW_ARITIES, name) != null
+}
+
+function isWindow(name: string, n: int): bool {
+  return fits(arityIn(WINDOW_ARITIES, name), n)
+}
+
+function known(name: string): bool {
+  return arityIn(ARITIES, name) != null || arityIn(AGGREGATE_ARITIES, name) != null || arityIn(WINDOW_ARITIES, name) != null
+}
+
+function checkArity(e: Expr) fails sqlLex.SqlError {
+  const n = argCount(e)
+  if (e.name == "load_extension") {
+    fail fault(`not authorized to use function: ${written(e)}`)
+  }
+  if (isAggregate(e.name, n)) {
+    if (e.flag && n != 1) {
+      fail fault("DISTINCT aggregates must have exactly one argument")
+    }
+    return
+  }
+  if (!known(e.name)) {
+    fail fault(`no such function: ${written(e)}`)
+  }
+  if (!fits(arityIn(ARITIES, e.name), n)) {
+    fail fault(`wrong number of arguments to function ${written(e)}()`)
+  }
+  if (e.filter.length > 0) {
+    fail fault(`FILTER may not be used with non-aggregate ${written(e)}()`)
+  }
+  if (e.order.length > 0) {
+    fail fault(`ORDER BY may not be used with non-aggregate ${written(e)}()`)
+  }
+  if (e.flag) {
+    fail fault(`DISTINCT may not be used with non-aggregate ${written(e)}()`)
+  }
+  if (e.name == "likelihood") {
+    const p = e.args[1]
+    const ok = p.kind == "literal" && (p.value.kind == "real" || p.value.kind == "int") && sqlValue.realOf(p.value) >= 0.0 && sqlValue.realOf(p.value) <= 1.0
+    if (!ok) {
+      fail fault(`second argument to ${written(e)}() must be a constant between 0.0 and 1.0`)
+    }
+  }
+}
+
+function checkWindow(e: Expr) fails sqlLex.SqlError {
+  const n = argCount(e)
+  if (isWindow(e.name, n) || isAggregate(e.name, n)) {
+    return
+  }
+  if (!known(e.name)) {
+    fail fault(`no such function: ${written(e)}`)
+  }
+  if (arityIn(WINDOW_ARITIES, e.name) != null || arityIn(AGGREGATE_ARITIES, e.name) != null && !fits(arityIn(ARITIES, e.name), n)) {
+    fail fault(`wrong number of arguments to function ${written(e)}()`)
+  }
+  fail fault(`${written(e)}() may not be used as a window function`)
+}
+
+function textOf(c: Cell): string {
+  return sqlValue.bytesOf(c)
+}
+
+function numericType(c: Cell): string {
+  if (c.kind == "text") {
+    return sqlValue.numericAffinity(c, false).kind
+  }
+  return c.kind
+}
+
+function charCount(s: string): int {
+  let n = 0
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i)
+    if (c == 0) {
+      break
+    }
+    if ((c & 0xc0) != 0x80) {
+      n += 1
+    }
+  }
+  return n
+}
+
+function cutAtNul(s: string): string {
+  const at = s.indexOf("\u{0}")
+  return at < 0 ? s : s.slice(0, at)
+}
+
+function skipChars(s: string, from: int, count: int): int {
+  let i = from
+  let k = count
+  while (k > 0 && i < s.length) {
+    const c = s.charCodeAt(i)
+    if (c == 0) {
+      break
+    }
+    i += 1
+    if (c >= 0x80) {
+      while (i < s.length && (s.charCodeAt(i) & 0xc0) == 0x80) {
+        i += 1
+      }
+    }
+    k -= 1
+  }
+  return i
+}
+
+function substr(values: Cell[]): Cell {
+  const v = values[0]
+  if (v.kind == "null") {
+    return sqliteFile.NULL
+  }
+  let p1 = sqlValue.intOf(values[1])
+  const isBlob = v.kind == "blob"
+  const z = isBlob ? v.text : cutAtNul(textOf(v))
+  let len = isBlob ? z.length : 0
+  if (!isBlob && p1 < 0) {
+    len = charCount(z)
+  }
+  let p2 = sqlValue.MAX_INT
+  if (values.length == 3) {
+    if (values[2].kind == "null") {
+      return sqliteFile.NULL
+    }
+    p2 = sqlValue.intOf(values[2])
+  }
+  if (p1 == 0 && values[1].kind == "null") {
+    return sqliteFile.NULL
+  }
+  if (p1 < 0) {
+    p1 += len
+    if (p1 < 0) {
+      if (p2 < 0) {
+        p2 = 0
+      } else {
+        p2 += p1
+      }
+      p1 = 0
+    }
+  } else if (p1 > 0) {
+    p1 -= 1
+  } else if (p2 > 0) {
+    p2 -= 1
+  }
+  if (p2 < 0) {
+    if (p2 < -p1) {
+      p2 = p1
+    } else {
+      p2 = -p2
+    }
+    p1 -= p2
+  }
+  if (!isBlob) {
+    const start = skipChars(z, 0, p1)
+    const end = skipChars(z, start, p2)
+    return sqliteFile.text(z.slice(start, end))
+  }
+  if (p1 >= len) {
+    return sqlValue.blob("")
+  }
+  if (p2 > len - p1) {
+    p2 = len - p1
+  }
+  return sqlValue.blob(z.slice(p1, p1 + p2))
+}
+
+function instr(values: Cell[]): Cell {
+  const a = values[0]
+  const b = values[1]
+  if (a.kind == "null" || b.kind == "null") {
+    return sqliteFile.NULL
+  }
+  const hay = textOf(a)
+  const needle = textOf(b)
+  if (needle.length == 0) {
+    return sqliteFile.whole(1)
+  }
+  const isText = !(a.kind == "blob" && b.kind == "blob")
+  const at = hay.indexOf(needle)
+  if (at < 0) {
+    return sqliteFile.whole(0)
+  }
+  if (!isText) {
+    return sqliteFile.whole(at + 1)
+  }
+  return sqliteFile.whole(charCount(hay.slice(0, at)) + 1)
+}
+
+function replace(values: Cell[]): Cell {
+  if (values[0].kind == "null" || values[1].kind == "null") {
+    return sqliteFile.NULL
+  }
+  const s = textOf(values[0])
+  const pattern = textOf(values[1])
+  if (pattern.length == 0) {
+    return sqliteFile.text(s)
+  }
+  if (values[2].kind == "null") {
+    return sqliteFile.NULL
+  }
+  return sqliteFile.text(s.split(pattern).join(textOf(values[2])))
+}
+
+function utf8Chars(s: string): string[] {
+  let out: string[] = []
+  let i = 0
+  while (i < s.length) {
+    const c = s.charCodeAt(i)
+    if (c == 0) {
+      break
+    }
+    let j = i + 1
+    if (c >= 0xc0) {
+      while (j < s.length && (s.charCodeAt(j) & 0xc0) == 0x80) {
+        j += 1
+      }
+    }
+    out.push(s.slice(i, j))
+    i = j
+  }
+  return out
+}
+
+function trim(values: Cell[], left: bool, right: bool): Cell {
+  if (values[0].kind == "null") {
+    return sqliteFile.NULL
+  }
+  let z = textOf(values[0])
+  let set = [" "]
+  if (values.length == 2) {
+    if (values[1].kind == "null") {
+      return sqliteFile.NULL
+    }
+    set = utf8Chars(textOf(values[1]))
+  }
+  if (set.length > 0) {
+    if (left) {
+      let moved = true
+      while (z.length > 0 && moved) {
+        moved = false
+        for (const ch of set) {
+          if (z.startsWith(ch)) {
+            z = z.slice(ch.length)
+            moved = true
+            break
+          }
+        }
+      }
+    }
+    if (right) {
+      let moved = true
+      while (z.length > 0 && moved) {
+        moved = false
+        for (const ch of set) {
+          if (z.endsWith(ch)) {
+            z = z.slice(0, z.length - ch.length)
+            moved = true
+            break
+          }
+        }
+      }
+    }
+  }
+  return sqliteFile.text(z)
+}
+
+function upperLower(c: Cell, upper: bool): Cell {
+  if (c.kind == "null") {
+    return c
+  }
+  return sqliteFile.text(upper ? textOf(c).toUpperCase() : textOf(c).toLowerCase())
+}
+
+function hexOf(bytes: string): string {
+  let out = ""
+  for (let i = 0; i < bytes.length; i += 1) {
+    const c = bytes.charCodeAt(i)
+    out += HEX[c >> 4]
+    out += HEX[c & 0xf]
+  }
+  return out
+}
+
+function isXdigit(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)
+}
+
+function hexValue(c: int): int {
+  return c <= 57 ? c - 48 : (c | 0x20) - 87
+}
+
+function unhex(values: Cell[]): Cell {
+  if (values[0].kind == "null" || (values.length == 2 && values[1].kind == "null")) {
+    return sqliteFile.NULL
+  }
+  const z = textOf(values[0])
+  const pass = values.length == 2 ? utf8Chars(textOf(values[1])) : []
+  let out: int[] = []
+  let i = 0
+  while (i < z.length && z.charCodeAt(i) != 0) {
+    while (i < z.length && !isXdigit(z.charCodeAt(i))) {
+      let j = i + 1
+      if (z.charCodeAt(i) >= 0xc0) {
+        while (j < z.length && (z.charCodeAt(j) & 0xc0) == 0x80) {
+          j += 1
+        }
+      }
+      if (!pass.includes(z.slice(i, j))) {
+        return sqliteFile.NULL
+      }
+      i = j
+    }
+    if (i >= z.length || z.charCodeAt(i) == 0) {
+      break
+    }
+    const c = z.charCodeAt(i)
+    const d = i + 1 < z.length ? z.charCodeAt(i + 1) : 0
+    if (!isXdigit(d)) {
+      return sqliteFile.NULL
+    }
+    out.push((hexValue(c) << 4) | hexValue(d))
+    i += 2
+  }
+  return sqlValue.blob(String.fromCharCode(...out))
+}
+
+function utf8(v: int): string {
+  if (v < 0x80) {
+    return String.fromCharCode(v)
+  }
+  if (v < 0x800) {
+    return String.fromCharCode(...[0xc0 + ((v >> 6) & 0x1f), 0x80 + (v & 0x3f)])
+  }
+  if (v < 0x10000) {
+    return String.fromCharCode(...[0xe0 + ((v >> 12) & 0x0f), 0x80 + ((v >> 6) & 0x3f), 0x80 + (v & 0x3f)])
+  }
+  return String.fromCharCode(...[0xf0 + ((v >> 18) & 0x07), 0x80 + ((v >> 12) & 0x3f), 0x80 + ((v >> 6) & 0x3f), 0x80 + (v & 0x3f)])
+}
+
+function readChar(s: string, i: int): int[] {
+  let c = s.charCodeAt(i)
+  let k = i + 1
+  if (c >= 0xc0) {
+    c = c >= 0xf0 ? c & 0x07 : c >= 0xe0 ? c & 0x0f : c & 0x1f
+    while (k < s.length && (s.charCodeAt(k) & 0xc0) == 0x80) {
+      c = (c << 6) + (s.charCodeAt(k) & 0x3f)
+      k += 1
+    }
+    if (c < 0x80 || (c & 0xfffff800) == 0xd800 || (c & 0xfffffffe) == 0xfffe) {
+      c = 0xfffd
+    }
+  }
+  return [c, k - i]
+}
+
+function codes(s: string): int[] {
+  let out: int[] = []
+  let i = 0
+  while (i < s.length) {
+    const ch = readChar(s, i)
+    if (ch[0] == 0) {
+      break
+    }
+    out.push(ch[0])
+    i += ch[1]
+  }
+  return out
+}
+
+function charFn(values: Cell[]): Cell {
+  let out = ""
+  for (const v of values) {
+    let x = sqlValue.intOf(v)
+    if (x < 0 || x > 0x10ffff) {
+      x = 0xfffd
+    }
+    out += utf8(x & 0x1fffff)
+  }
+  return sqliteFile.text(out)
+}
+
+function nHex(z: string, at: int, n: int): int {
+  if (at + n > z.length) {
+    return -1
+  }
+  let v = 0
+  for (let k = 0; k < n; k += 1) {
+    const c = z.charCodeAt(at + k)
+    if (!isXdigit(c)) {
+      return -1
+    }
+    v = (v << 4) + hexValue(c)
+  }
+  return v
+}
+
+function unistr(c: Cell): Cell fails sqlLex.SqlError {
+  if (c.kind == "null") {
+    return c
+  }
+  const z = textOf(c)
+  let out = ""
+  let i = 0
+  while (i < z.length) {
+    const at = z.indexOf("\\", i)
+    if (at < 0) {
+      out += z.slice(i)
+      break
+    }
+    out += z.slice(i, at)
+    i = at
+    const next = i + 1 < z.length ? z.charCodeAt(i + 1) : 0
+    let v = -1
+    if (next == 92) {
+      out += "\\"
+      i += 2
+      continue
+    }
+    if (isXdigit(next)) {
+      v = nHex(z, i + 1, 4)
+      i += 5
+    } else if (next == 43) {
+      v = nHex(z, i + 2, 6)
+      i += 8
+    } else if (next == 117) {
+      v = nHex(z, i + 2, 4)
+      i += 6
+    } else if (next == 85) {
+      v = nHex(z, i + 2, 8)
+      i += 10
+    }
+    if (v < 0) {
+      fail fault("invalid Unicode escape")
+    }
+    out += utf8(v)
+  }
+  return sqliteFile.text(out)
+}
+
+function realQ(r: float): string {
+  return sqlText.floating(r, "g", { ...sqlText.plain(), alt2: true, zero: true, precision: 17 })
+}
+
+function quoteText(z: string, escape: bool): string {
+  let control = false
+  for (let k = 0; k < z.length; k += 1) {
+    if (z.charCodeAt(k) <= 0x1f) {
+      control = true
+    }
+  }
+  if (!escape || !control) {
+    return `'${z.split("'").join("''")}'`
+  }
+  let out = "unistr('"
+  for (let k = 0; k < z.length; k += 1) {
+    const c = z.charCodeAt(k)
+    if (c == 39) {
+      out += "''"
+    } else if (c == 92) {
+      out += "\\\\"
+    } else if (c <= 0x1f) {
+      out += `\\u00${c >= 0x10 ? "1" : "0"}${"0123456789abcdef"[c & 0xf]}`
+    } else {
+      out += z[k]
+    }
+  }
+  return `${out}')`
+}
+
+function quote(c: Cell, escape: bool): Cell {
+  switch (c.kind) {
+    case "real":
+      return sqliteFile.text(realQ(c.real))
+    case "int":
+      return sqliteFile.text(`${c.int}`)
+    case "blob":
+      return sqliteFile.text(`X'${hexOf(c.text)}'`)
+    case "text":
+      return sqliteFile.text(quoteText(cutAtNul(c.text), escape))
+  }
+  return sqliteFile.text("NULL")
+}
+
+function exprCollation(e: Expr): string {
+  switch (e.kind) {
+    case "collate":
+      return e.name.toLowerCase()
+    case "column":
+      return e.table
+    case "paren":
+      return exprCollation(e.args[0])
+  }
+  return ""
+}
+
+function argsCollation(e: Expr): string {
+  for (const a of e.args) {
+    const c = exprCollation(a)
+    if (c != "") {
+      return c
+    }
+  }
+  return "binary"
+}
+
+function minMax(e: Expr, values: Cell[], max: bool): Cell {
+  const collation = argsCollation(e)
+  let best = 0
+  if (values[0].kind == "null") {
+    return sqliteFile.NULL
+  }
+  for (let i = 1; i < values.length; i += 1) {
+    if (values[i].kind == "null") {
+      return sqliteFile.NULL
+    }
+    const c = sqlValue.compare(values[best], values[i], collation)
+    if (max ? c < 0 : c >= 0) {
+      best = i
+    }
+  }
+  return values[best]
+}
+
+function round(values: Cell[]): Cell {
+  let n = 0
+  if (values.length == 2) {
+    if (values[1].kind == "null") {
+      return sqliteFile.NULL
+    }
+    n = sqlValue.intOf(values[1])
+    if (n > 30) {
+      n = 30
+    }
+    if (n < 0) {
+      n = 0
+    }
+  }
+  if (values[0].kind == "null") {
+    return sqliteFile.NULL
+  }
+  let r = sqlValue.realOf(values[0])
+  if (r < -4503599627370496.0 || r > 4503599627370496.0) {
+  } else if (n == 0) {
+    r = sqlValue.toReal(Math.trunc(r + (r < 0.0 ? -0.5 : 0.5)))
+  } else {
+    const text = sqlText.floating(r, "f", { ...sqlText.plain(), alt2: true, precision: n })
+    r = sqlValue.realOf(sqliteFile.text(text))
+  }
+  return sqlValue.real(r)
+}
+
+function ceilFloor(c: Cell, kind: string): Cell {
+  const t = numericType(c)
+  if (t == "int") {
+    return sqliteFile.whole(sqlValue.intOf(c))
+  }
+  if (t != "real") {
+    return sqliteFile.NULL
+  }
+  const r = sqlValue.realOf(c)
+  if (!Number.isFinite(r) || r > 9.0e18 || r < -9.0e18) {
+    return sqlValue.real(r)
+  }
+  const whole = sqlValue.toReal(Math.trunc(r))
+  if (kind == "trunc") {
+    return sqlValue.real(r < 0.0 && whole == 0.0 ? -0.0 : whole)
+  }
+  if (kind == "floor") {
+    return sqlValue.real(whole > r ? whole - 1.0 : whole)
+  }
+  const up = whole < r ? whole + 1.0 : whole
+  return sqlValue.real(r < 0.0 && up == 0.0 ? -0.0 : up)
+}
+
+function numeric(c: Cell): bool {
+  const t = numericType(c)
+  return t == "int" || t == "real"
+}
+
+function math1(name: string, c: Cell): Cell {
+  if (!numeric(c)) {
+    return sqliteFile.NULL
+  }
+  const x = sqlValue.realOf(c)
+  switch (name) {
+    case "exp":
+      return sqlValue.real(Math.exp(x))
+    case "acos":
+      return sqlValue.real(Math.acos(x))
+    case "asin":
+      return sqlValue.real(Math.asin(x))
+    case "atan":
+      return sqlValue.real(Math.atan(x))
+    case "cos":
+      return sqlValue.real(Math.cos(x))
+    case "sin":
+      return sqlValue.real(Math.sin(x))
+    case "tan":
+      return sqlValue.real(Math.tan(x))
+    case "cosh":
+      return sqlValue.real(Math.cosh(x))
+    case "sinh":
+      return sqlValue.real(Math.sinh(x))
+    case "tanh":
+      return sqlValue.real(Math.tanh(x))
+    case "acosh":
+      return sqlValue.real(Math.log(x + Math.sqrt(x * x - 1.0)))
+    case "asinh":
+      return sqlValue.real(x == 0.0 ? x : (x < 0.0 ? -1.0 : 1.0) * Math.log(Math.abs(x) + Math.sqrt(x * x + 1.0)))
+    case "atanh":
+      return sqlValue.real(0.5 * Math.log((1.0 + x) / (1.0 - x)))
+    case "sqrt":
+      return sqlValue.real(Math.sqrt(x))
+    case "radians":
+      return sqlValue.real(x * (Math.PI / 180.0))
+    case "degrees":
+      return sqlValue.real(x * (180.0 / Math.PI))
+  }
+  return sqliteFile.NULL
+}
+
+function fmod(x: float, y: float): float {
+  if (y == 0.0 || !Number.isFinite(x) || Number.isNaN(y)) {
+    const zero: float = 0
+    return zero / zero
+  }
+  if (!Number.isFinite(y)) {
+    return x
+  }
+  const q = x / y
+  if (Math.abs(q) < 9.0e15) {
+    return x - sqlValue.toReal(Math.trunc(q)) * y
+  }
+  let r = Math.abs(x)
+  const m = Math.abs(y)
+  while (r >= m) {
+    let d = m
+    while (d * 2.0 <= r) {
+      d = d * 2.0
+    }
+    r = r - d
+  }
+  return x < 0.0 ? -r : r
+}
+
+function math2(name: string, a: Cell, b: Cell): Cell {
+  if (!numeric(a) || !numeric(b)) {
+    return sqliteFile.NULL
+  }
+  const x = sqlValue.realOf(a)
+  const y = sqlValue.realOf(b)
+  switch (name) {
+    case "pow", "power":
+      return sqlValue.real(Math.pow(x, y))
+    case "mod":
+      return sqlValue.real(fmod(x, y))
+  }
+  return sqlValue.real(Math.atan2(x, y))
+}
+
+function logFn(name: string, values: Cell[]): Cell {
+  if (!numeric(values[0])) {
+    return sqliteFile.NULL
+  }
+  let x = sqlValue.realOf(values[0])
+  if (x <= 0.0) {
+    return sqliteFile.NULL
+  }
+  if (values.length == 2) {
+    const b = Math.log(x)
+    if (b <= 0.0) {
+      return sqliteFile.NULL
+    }
+    x = sqlValue.realOf(values[1])
+    if (x <= 0.0) {
+      return sqliteFile.NULL
+    }
+    return sqlValue.real(Math.log(x) / b)
+  }
+  switch (name) {
+    case "log", "log10":
+      return sqlValue.real(Math.log10(x))
+    case "log2":
+      return sqlValue.real(Math.log2(x))
+  }
+  return sqlValue.real(Math.log(x))
+}
+
+function randomInt(): int uses random {
+  const b = random.bytes(8)
+  let r = 0
+  for (const x of b) {
+    r = (r << 8) | x
+  }
+  if (r < 0) {
+    r = -(r & sqlValue.MAX_INT)
+  }
+  return r
+}
+
+function compileUsed(name: string): bool {
+  let z = name
+  if (z.toUpperCase().startsWith("SQLITE_")) {
+    z = z.slice(7)
+  }
+  for (const opt of COMPILE_OPTIONS) {
+    if (opt.length >= z.length && opt.slice(0, z.length).toUpperCase() == z.toUpperCase()) {
+      const next = z.length < opt.length ? opt.charCodeAt(z.length) : 0
+      const idChar = (next >= 48 && next <= 57) || (next >= 65 && next <= 90) || (next >= 97 && next <= 122) || next == 95 || next == 36 || next >= 128
+      if (!idChar) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function concat(values: Cell[], sep: string): Cell {
+  let parts: string[] = []
+  for (const v of values) {
+    if (v.kind != "null") {
+      parts.push(textOf(v))
+    }
+  }
+  return sqliteFile.text(parts.join(sep))
+}
+
+function jsonFlags(e: Expr, values: Cell[]): bool[] {
+  let flags: bool[] = []
+  for (let k = 0; k < values.length; k += 1) {
+    flags.push(k < e.args.length && values[k].kind == "text" && sqlJson.producesJson(e.args[k], values[k]))
+  }
+  return flags
+}
+
+function scalar(e: Expr, values: Cell[], began: int): Cell uses files, shell, random fails sqlLex.SqlError {
+  const name = e.name
+  if (name.startsWith("json")) {
+    return sqlJson.call(name, values, jsonFlags(e, values))
+  }
+  if (DATES.includes(name)) {
+    return sqlDate.call(name, values, began)
+  }
+  switch (name) {
+    case "abs": {
+      const v = values[0]
+      if (v.kind == "int") {
+        if (v.int == sqlValue.MIN_INT) {
+          fail fault("integer overflow")
+        }
+        return sqliteFile.whole(v.int < 0 ? -v.int : v.int)
+      }
+      if (v.kind == "null") {
+        return v
+      }
+      const r = sqlValue.realOf(v)
+      return sqlValue.real(r < 0.0 ? -r : r)
+    }
+    case "char":
+      return charFn(values)
+    case "coalesce", "ifnull": {
+      for (const v of values) {
+        if (v.kind != "null") {
+          return v
+        }
+      }
+      return sqliteFile.NULL
+    }
+    case "iif", "if": {
+      let k = 0
+      while (k + 1 < values.length) {
+        if (sqlValue.truthy(values[k]) == true) {
+          return values[k + 1]
+        }
+        k += 2
+      }
+      return k < values.length ? values[k] : sqliteFile.NULL
+    }
+    case "concat":
+      return concat(values, "")
+    case "concat_ws": {
+      if (values[0].kind == "null") {
+        return sqliteFile.NULL
+      }
+      return concat(values.slice(1), textOf(values[0]))
+    }
+    case "format", "printf": {
+      if (values.length == 0 || values[0].kind == "null") {
+        return sqliteFile.NULL
+      }
+      return sqliteFile.text(printf(cutAtNul(textOf(values[0])), values.slice(1)))
+    }
+    case "glob":
+      return likeFunction(values, { all: 42, one: 63, set: 91, noCase: false })
+    case "like":
+      return likeFunction(values, { all: 37, one: 95, set: 0, noCase: true })
+    case "hex":
+      return sqliteFile.text(hexOf(values[0].kind == "null" ? "" : textOf(values[0])))
+    case "unhex":
+      return unhex(values)
+    case "instr":
+      return instr(values)
+    case "last_insert_rowid", "changes", "total_changes":
+      return sqliteFile.whole(0)
+    case "length": {
+      const v = values[0]
+      switch (v.kind) {
+        case "null":
+          return v
+        case "text":
+          return sqliteFile.whole(charCount(v.text))
+      }
+      return sqliteFile.whole(textOf(v).length)
+    }
+    case "octet_length":
+      return values[0].kind == "null" ? sqliteFile.NULL : sqliteFile.whole(textOf(values[0]).length)
+    case "likelihood", "likely", "unlikely":
+      return values[0]
+    case "lower":
+      return upperLower(values[0], false)
+    case "upper":
+      return upperLower(values[0], true)
+    case "ltrim":
+      return trim(values, true, false)
+    case "rtrim":
+      return trim(values, false, true)
+    case "trim":
+      return trim(values, true, true)
+    case "max":
+      return minMax(e, values, true)
+    case "min":
+      return minMax(e, values, false)
+    case "nullif": {
+      if (values[0].kind != "null" && values[1].kind != "null" && sqlValue.compare(values[0], values[1], argsCollation(e)) == 0) {
+        return sqliteFile.NULL
+      }
+      if (values[0].kind == "null" && values[1].kind == "null") {
+        return sqliteFile.NULL
+      }
+      return values[0]
+    }
+    case "quote":
+      return quote(values[0], false)
+    case "unistr_quote":
+      return quote(values[0], true)
+    case "unistr":
+      return unistr(values[0])
+    case "random":
+      return sqliteFile.whole(randomInt())
+    case "randomblob": {
+      let n = sqlValue.intOf(values[0])
+      if (n < 1) {
+        n = 1
+      }
+      if (n > 1000000000) {
+        fail fault("string or blob too big")
+      }
+      let bytes: int[] = []
+      while (bytes.length < n) {
+        const chunk = random.bytes(min(n - bytes.length, 65536))
+        for (const b of chunk) {
+          bytes.push(b)
+        }
+      }
+      return sqlValue.blob(String.fromCharCode(...bytes))
+    }
+    case "replace":
+      return replace(values)
+    case "round":
+      return round(values)
+    case "sign": {
+      if (!numeric(values[0])) {
+        return sqliteFile.NULL
+      }
+      const x = sqlValue.realOf(values[0])
+      return sqliteFile.whole(x < 0.0 ? -1 : x > 0.0 ? 1 : 0)
+    }
+    case "sqlite_compileoption_get": {
+      const n = sqlValue.intOf(values[0])
+      return n >= 0 && n < COMPILE_OPTIONS.length ? sqliteFile.text(COMPILE_OPTIONS[n]) : sqliteFile.NULL
+    }
+    case "sqlite_compileoption_used":
+      return values[0].kind == "null" ? sqliteFile.NULL : sqliteFile.whole(compileUsed(textOf(values[0])) ? 1 : 0)
+    case "sqlite_source_id":
+      return sqliteFile.text(SOURCE_ID)
+    case "sqlite_version":
+      return sqliteFile.text(VERSION)
+    case "sqlite_log":
+      return sqliteFile.NULL
+    case "substr", "substring":
+      return substr(values)
+    case "typeof": {
+      switch (values[0].kind) {
+        case "int":
+          return sqliteFile.text("integer")
+        case "real":
+          return sqliteFile.text("real")
+        case "text":
+          return sqliteFile.text("text")
+        case "blob":
+          return sqliteFile.text("blob")
+      }
+      return sqliteFile.text("null")
+    }
+    case "subtype":
+      return sqliteFile.whole(e.args.length > 0 && values[0].kind == "text" && sqlJson.producesJson(e.args[0], values[0]) ? 74 : 0)
+    case "unicode": {
+      const z = values[0].kind == "null" ? "" : textOf(values[0])
+      if (z.length == 0 || z.charCodeAt(0) == 0) {
+        return sqliteFile.NULL
+      }
+      return sqliteFile.whole(readChar(z, 0)[0])
+    }
+    case "zeroblob": {
+      let n = sqlValue.intOf(values[0])
+      if (n < 0) {
+        n = 0
+      }
+      if (n > 1000000000) {
+        fail fault("string or blob too big")
+      }
+      let bytes: int[] = []
+      for (let k = 0; k < n; k += 1) {
+        bytes.push(0)
+      }
+      return sqlValue.blob(String.fromCharCode(...bytes))
+    }
+    case "ceil", "ceiling":
+      return ceilFloor(values[0], "ceil")
+    case "floor":
+      return ceilFloor(values[0], "floor")
+    case "trunc":
+      return ceilFloor(values[0], "trunc")
+    case "ln", "log", "log10", "log2":
+      return logFn(name, values)
+    case "pow", "power", "mod", "atan2":
+      return math2(name, values[0], values[1])
+    case "pi":
+      return sqlValue.real(Math.PI)
+  }
+  return math1(name, values[0])
+}
+
+function likeFunction(values: Cell[], info: Pattern): Cell fails sqlLex.SqlError {
+  return likeCore(values[0], values[1], values.length > 2 ? values[2] : null, info, false)
+}
+
+function likeOp(e: Expr, a: Cell, b: Cell, escape: Cell | null): Cell fails sqlLex.SqlError {
+  switch (e.op) {
+    case "glob":
+      return likeCore(b, a, escape, { all: 42, one: 63, set: 91, noCase: false }, e.flag)
+    case "regexp":
+      fail fault("no such function: REGEXP")
+    case "match":
+      fail fault("unable to use function MATCH in the requested context")
+  }
+  return likeCore(b, a, escape, { all: 37, one: 95, set: 0, noCase: true }, e.flag)
+}
+
+function likeCore(pattern: Cell, subject: Cell, escape: Cell | null, given: Pattern, negate: bool): Cell fails sqlLex.SqlError {
+  let info = given
+  if (pattern.kind != "null" && textOf(pattern).length > 50000) {
+    fail fault("LIKE or GLOB pattern too complex")
+  }
+  let esc = info.set
+  if (escape != null) {
+    if (escape.kind == "null") {
+      return sqliteFile.NULL
+    }
+    const z = textOf(escape)
+    const chars = codes(z)
+    if (chars.length != 1 || charCount(z) != 1) {
+      fail fault("ESCAPE expression must be a single character")
+    }
+    esc = chars[0]
+    if (esc == info.all) {
+      info = { ...info, all: 0 }
+    }
+    if (esc == info.one) {
+      info = { ...info, one: 0 }
+    }
+  }
+  if (pattern.kind == "null" || subject.kind == "null") {
+    return sqliteFile.NULL
+  }
+  const matched = compare(codes(textOf(pattern)), 0, codes(textOf(subject)), 0, info, esc) == 0
+  return sqlValue.truth(matched != negate)
+}
+
+function lowerAscii(c: int): int {
+  return c >= 65 && c <= 90 ? c + 32 : c
+}
+
+function at(xs: int[], i: int): int {
+  return i < xs.length ? xs[i] : 0
+}
+
+function compare(pat: int[], start: int, str: int[], from: int, info: Pattern, other: int): int {
+  let p = start
+  let s = from
+  let escapedAt = -1
+  while (p < pat.length) {
+    let c = pat[p]
+    p += 1
+    if (c == info.all && info.all != 0) {
+      while (p < pat.length && (pat[p] == info.all || (pat[p] == info.one && info.one != 0))) {
+        if (pat[p] == info.one) {
+          if (s >= str.length) {
+            return 2
+          }
+          s += 1
+        }
+        p += 1
+      }
+      if (p >= pat.length) {
+        return 0
+      }
+      c = pat[p]
+      p += 1
+      if (c == other) {
+        if (info.set == 0) {
+          if (p >= pat.length) {
+            return 2
+          }
+          c = pat[p]
+          p += 1
+        } else {
+          while (s < str.length) {
+            const r = compare(pat, p - 1, str, s, info, other)
+            if (r != 1) {
+              return r
+            }
+            s += 1
+          }
+          return 2
+        }
+      }
+      while (s < str.length) {
+        const c2 = str[s]
+        s += 1
+        const same = c2 == c || (info.noCase && c < 0x80 && c2 < 0x80 && lowerAscii(c) == lowerAscii(c2))
+        if (!same) {
+          continue
+        }
+        const r = compare(pat, p, str, s, info, other)
+        if (r != 1) {
+          return r
+        }
+      }
+      return 2
+    }
+    if (c == other) {
+      if (info.set == 0) {
+        if (p >= pat.length) {
+          return 1
+        }
+        c = pat[p]
+        p += 1
+        escapedAt = p
+      } else {
+        let prior = 0
+        let seen = false
+        let invert = false
+        if (s >= str.length) {
+          return 1
+        }
+        const ch = str[s]
+        s += 1
+        let c2 = at(pat, p)
+        p += 1
+        if (c2 == 94) {
+          invert = true
+          c2 = at(pat, p)
+          p += 1
+        }
+        if (c2 == 93) {
+          if (ch == 93) {
+            seen = true
+          }
+          c2 = at(pat, p)
+          p += 1
+        }
+        while (c2 != 0 && c2 != 93) {
+          if (c2 == 45 && at(pat, p) != 93 && at(pat, p) != 0 && prior > 0) {
+            c2 = at(pat, p)
+            p += 1
+            if (ch >= prior && ch <= c2) {
+              seen = true
+            }
+            prior = 0
+          } else {
+            if (ch == c2) {
+              seen = true
+            }
+            prior = c2
+          }
+          c2 = at(pat, p)
+          p += 1
+        }
+        if (c2 == 0 || seen == invert) {
+          return 1
+        }
+        continue
+      }
+    }
+    const c2 = at(str, s)
+    if (s < str.length) {
+      s += 1
+    }
+    if (c == c2) {
+      continue
+    }
+    if (info.noCase && c < 0x80 && c2 < 0x80 && lowerAscii(c) == lowerAscii(c2)) {
+      continue
+    }
+    if (c == info.one && info.one != 0 && p != escapedAt && c2 != 0) {
+      continue
+    }
+    return 1
+  }
+  return s >= str.length ? 0 : 1
+}
+
+function printf(fmt: string, args: Cell[]): string {
+  let out = ""
+  let used = 0
+  let i = 0
+  while (i < fmt.length) {
+    const pct = fmt.indexOf("%", i)
+    if (pct < 0) {
+      out += fmt.slice(i)
+      break
+    }
+    out += fmt.slice(i, pct)
+    i = pct + 1
+    if (i >= fmt.length) {
+      out += "%"
+      break
+    }
+    let left = false
+    let prefix = ""
+    let alternate = false
+    let alt2 = false
+    let zero = false
+    let thousands = false
+    let width = 0
+    let precision = -1
+    let c = fmt.charCodeAt(i)
+    let done = false
+    while (!done) {
+      switch (c) {
+        case 45:
+          left = true
+        case 43:
+          prefix = "+"
+        case 32:
+          prefix = " "
+        case 35:
+          alternate = true
+        case 33:
+          alt2 = true
+        case 48:
+          zero = true
+        case 44:
+          thousands = true
+        case 108: {
+          i += 1
+          c = i < fmt.length ? fmt.charCodeAt(i) : 0
+          if (c == 108) {
+            i += 1
+            c = i < fmt.length ? fmt.charCodeAt(i) : 0
+          }
+          done = true
+        }
+        case 49, 50, 51, 52, 53, 54, 55, 56, 57: {
+          let wx = c - 48
+          i += 1
+          c = i < fmt.length ? fmt.charCodeAt(i) : 0
+          while (c >= 48 && c <= 57) {
+            wx = wx * 10 + c - 48
+            i += 1
+            c = i < fmt.length ? fmt.charCodeAt(i) : 0
+          }
+          width = wx & 0x7fffffff
+          if (c != 46 && c != 108) {
+            done = true
+          } else {
+            i -= 1
+          }
+        }
+        case 42: {
+          width = used < args.length ? sqlValue.intOf(args[used]) : 0
+          used += 1
+          if (width < 0) {
+            left = true
+            width = width >= -2147483647 ? -width : 0
+          }
+          const next = i + 1 < fmt.length ? fmt.charCodeAt(i + 1) : 0
+          if (next != 46 && next != 108) {
+            i += 1
+            c = i < fmt.length ? fmt.charCodeAt(i) : 0
+            done = true
+          }
+        }
+        case 46: {
+          i += 1
+          c = i < fmt.length ? fmt.charCodeAt(i) : 0
+          if (c == 42) {
+            precision = used < args.length ? sqlValue.intOf(args[used]) : 0
+            used += 1
+            if (precision < 0) {
+              precision = precision >= -2147483647 ? -precision : -1
+            }
+            i += 1
+            c = i < fmt.length ? fmt.charCodeAt(i) : 0
+          } else {
+            let px = 0
+            while (c >= 48 && c <= 57) {
+              px = px * 10 + c - 48
+              i += 1
+              c = i < fmt.length ? fmt.charCodeAt(i) : 0
+            }
+            precision = px & 0x7fffffff
+          }
+          if (c == 108) {
+            i -= 1
+          } else {
+            done = true
+          }
+        }
+        default:
+          done = true
+      }
+      if (!done) {
+        i += 1
+        if (i >= fmt.length) {
+          return out
+        }
+        c = fmt.charCodeAt(i)
+      }
+    }
+    i += 1
+    const spec: sqlText.Spec = { left, prefix, alternate, alt2, zero, thousands, width, precision }
+    let body = ""
+    let utfWidth = false
+    switch (c) {
+      case 100, 105, 117, 120, 88, 111, 112, 114: {
+        const v = used < args.length ? sqlValue.intOf(args[used]) : 0
+        used += 1
+        body = integer(v, c, spec)
+      }
+      case 102, 101, 69, 103, 71: {
+        const r = used < args.length ? sqlValue.realOf(args[used]) : 0.0
+        used += 1
+        out += sqlText.floating(r, String.fromCharCode(c), spec)
+        continue
+      }
+      case 110:
+        continue
+      case 37:
+        body = "%"
+      case 99: {
+        let ch = ""
+        if (used < args.length && args[used].kind != "null") {
+          const z = textOf(args[used])
+          ch = z.length > 0 ? z.slice(0, skipChars(z, 0, 1)) : ""
+        }
+        used += 1
+        body = ch
+        if (precision > 1) {
+          let repeated = ""
+          for (let k = 0; k < precision; k += 1) {
+            repeated += ch
+          }
+          body = repeated
+        }
+        utfWidth = true
+      }
+      case 115, 122: {
+        let z = ""
+        if (used < args.length && args[used].kind != "null") {
+          z = cutAtNul(textOf(args[used]))
+        }
+        used += 1
+        if (precision >= 0) {
+          z = alt2 ? z.slice(0, skipChars(z, 0, precision)) : z.slice(0, min(precision, z.length))
+        }
+        body = z
+        utfWidth = alt2
+      }
+      case 113, 81, 119: {
+        let z = ""
+        let isNull = true
+        if (used < args.length && args[used].kind != "null") {
+          z = cutAtNul(textOf(args[used]))
+          isNull = false
+        }
+        used += 1
+        body = escaped(z, isNull, c, spec)
+        utfWidth = alt2
+      }
+      case 106, 74: {
+        let z = ""
+        let isNull = true
+        if (used < args.length && args[used].kind != "null") {
+          z = cutAtNul(textOf(args[used]))
+          isNull = false
+        }
+        used += 1
+        body = jsonEscaped(z, isNull, c == 74, precision, alt2)
+        utfWidth = alt2
+      }
+      default:
+        return out
+    }
+    let room = width - body.length
+    if (utfWidth && room > -body.length) {
+      for (let k = 0; k < body.length; k += 1) {
+        if ((body.charCodeAt(k) & 0xc0) == 0x80) {
+          room += 1
+        }
+      }
+    }
+    if (room > 0) {
+      let pad = ""
+      for (let k = 0; k < room; k += 1) {
+        pad += " "
+      }
+      out += left ? body + pad : pad + body
+    } else {
+      out += body
+    }
+  }
+  return out
+}
+
+function integer(v: int, c: int, spec: sqlText.Spec): string {
+  const signed = c == 100 || c == 105 || c == 114
+  let base = 10
+  let digits = "0123456789"
+  let prefixText = ""
+  let thousands = spec.thousands
+  if (c == 120 || c == 112) {
+    base = 16
+    digits = "0123456789abcdef"
+    prefixText = c == 120 ? "0x" : ""
+  } else if (c == 88) {
+    base = 16
+    digits = "0123456789ABCDEF"
+    prefixText = "0X"
+  } else if (c == 111) {
+    base = 8
+    prefixText = "0"
+  }
+  if (c == 120 || c == 88 || c == 111 || c == 112 || c == 114) {
+    thousands = false
+  }
+  let sign = ""
+  let value = v
+  let negativeBits = false
+  if (signed) {
+    if (v < 0) {
+      sign = "-"
+      value = -v
+      negativeBits = v == sqlValue.MIN_INT
+    } else {
+      sign = spec.prefix
+    }
+  }
+  let alternate = spec.alternate && value != 0
+  let precision = spec.precision
+  if (spec.zero && precision < spec.width - (sign != "" ? 1 : 0)) {
+    precision = spec.width - (sign != "" ? 1 : 0)
+  }
+  let body = unsignedDigits(value, base, digits, negativeBits || (!signed && v < 0))
+  if (c == 114) {
+    const tail = ["th", "st", "nd", "rd"]
+    let x = value % 10
+    if (x >= 4 || (value / 10) % 10 == 1) {
+      x = 0
+    }
+    body += tail[x]
+  }
+  while (body.length < precision) {
+    body = `0${body}`
+  }
+  if (thousands) {
+    let grouped = ""
+    const n = body.length
+    for (let k = 0; k < n; k += 1) {
+      grouped += body[k]
+      const left = n - 1 - k
+      if (left > 0 && left % 3 == 0) {
+        grouped += ","
+      }
+    }
+    body = grouped
+  }
+  body = sign + body
+  if (alternate && prefixText != "" && c != 112) {
+    body = prefixText + body
+  }
+  return body
+}
+
+function unsignedDigits(v: int, base: int, digits: string, unsigned: bool): string {
+  if (!unsigned) {
+    let out = ""
+    let x = v
+    while (true) {
+      out = digits[x % base] + out
+      x = x / base
+      if (x == 0) {
+        break
+      }
+    }
+    return out
+  }
+  const q = ((v >> 1) & sqlValue.MAX_INT) / (base / 2)
+  const r = v - q * base
+  return (q == 0 ? "" : unsignedDigits(q, base, digits, false)) + digits[r]
+}
+
+function escaped(z: string, isNull: bool, c: int, spec: sqlText.Spec): string {
+  const q = c == 119 ? "\"" : "'"
+  let text = z
+  let needQuote = 0
+  if (isNull) {
+    text = c == 81 ? "NULL" : "(NULL)"
+  } else if (c == 81) {
+    needQuote = 1
+  }
+  let alternate = c == 119 ? false : spec.alternate
+  let k = spec.precision
+  let end = 0
+  while (k != 0 && end < text.length) {
+    if (spec.alt2 && (text.charCodeAt(end) & 0xc0) == 0xc0) {
+      while (end + 1 < text.length && (text.charCodeAt(end + 1) & 0xc0) == 0x80) {
+        end += 1
+      }
+    }
+    end += 1
+    k -= 1
+  }
+  const part = text.slice(0, end)
+  if (alternate) {
+    let control = false
+    for (let m = 0; m < part.length; m += 1) {
+      if (part.charCodeAt(m) <= 0x1f) {
+        control = true
+      }
+    }
+    if (control || c == 113) {
+      if (c == 81) {
+        needQuote = 2
+      }
+    } else {
+      alternate = false
+    }
+  }
+  let out = ""
+  if (needQuote == 2) {
+    out += "unistr('"
+  } else if (needQuote == 1) {
+    out += "'"
+  }
+  for (let m = 0; m < part.length; m += 1) {
+    const ch = part[m]
+    const code = part.charCodeAt(m)
+    if (alternate && code <= 0x1f) {
+      out += `\\u00${code >= 0x10 ? "1" : "0"}${"0123456789abcdef"[code & 0xf]}`
+      continue
+    }
+    out += ch
+    if (ch == q) {
+      out += ch
+    } else if (alternate && ch == "\\") {
+      out += "\\"
+    }
+  }
+  if (needQuote > 0) {
+    out += "'"
+    if (needQuote == 2) {
+      out += ")"
+    }
+  }
+  return out
+}
+
+function jsonEscaped(z: string, isNull: bool, quoted: bool, precision: int, alt2: bool): string {
+  if (isNull) {
+    return quoted ? "null" : ""
+  }
+  let px = precision < 0 ? z.length : precision
+  if (precision >= 0 && alt2) {
+    let k = 0
+    while (k < px && k < z.length) {
+      if ((z.charCodeAt(k) & 0xc0) == 0x80) {
+        px += 1
+      }
+      k += 1
+    }
+    if (k == px) {
+      while (px < z.length && (z.charCodeAt(px) & 0xc0) == 0x80) {
+        px += 1
+      }
+    }
+  }
+  let out = quoted ? "\"" : ""
+  for (let k = 0; k < px && k < z.length; k += 1) {
+    const ch = z.charCodeAt(k)
+    if (ch <= 0x1f || ch == 34 || ch == 92) {
+      if (ch == 0) {
+        break
+      }
+      out += "\\"
+      if (ch > 0x1f) {
+        out += z[k]
+      } else if (ch == 8) {
+        out += "b"
+      } else if (ch == 9) {
+        out += "t"
+      } else if (ch == 10) {
+        out += "n"
+      } else if (ch == 12) {
+        out += "f"
+      } else if (ch == 13) {
+        out += "r"
+      } else {
+        out += `u00${"0123456789abcdef"[ch >> 4]}${"0123456789abcdef"[ch & 0xf]}`
+      }
+    } else {
+      out += z[k]
+    }
+  }
+  return quoted ? `${out}"` : out
+}
+
+function start(): AggState {
+  return { count: 0, isum: 0, rsum: 0.0, rerr: 0.0, approx: false, overflow: false, best: sqliteFile.NULL, has: false, text: "", any: false, parts: [], nums: [], pct: 0.0, pctSet: false, seen: new Map(), held: [] }
+}
+
+function kbnStep(mut st: AggState, r: float) {
+  const s = st.rsum
+  const t = s + r
+  if (Math.abs(s) > Math.abs(r)) {
+    st.rerr += (s - t) + r
+  } else {
+    st.rerr += (r - t) + s
+  }
+  st.rsum = t
+}
+
+function kbnStepInt(mut st: AggState, v: int) {
+  if (v <= -4503599627370496 || v >= 4503599627370496) {
+    const small = v % 16384
+    kbnStep(st, sqlValue.toReal(v - small))
+    kbnStep(st, sqlValue.toReal(small))
+  } else {
+    kbnStep(st, sqlValue.toReal(v))
+  }
+}
+
+function kbnInit(mut st: AggState, v: int) {
+  if (v <= -4503599627370496 || v >= 4503599627370496) {
+    const small = v % 16384
+    st.rsum = sqlValue.toReal(v - small)
+    st.rerr = sqlValue.toReal(small)
+  } else {
+    st.rsum = sqlValue.toReal(v)
+    st.rerr = 0.0
+  }
+}
+
+function step(mut st: AggState, a: Expr, values: Cell[], keys: Cell[], collation: string): bool fails sqlLex.SqlError {
+  if (a.order.length > 0) {
+    st.held.push({ values, keys })
+    return false
+  }
+  if (a.flag && values.length > 0) {
+    if (values[0].kind == "null") {
+      return false
+    }
+    const key = sqlValue.key(values[0], collation == "" ? "binary" : collation)
+    if (st.seen.has(key)) {
+      return false
+    }
+    st.seen.set(key, true)
+  }
+  return accumulate(st, a, values, collation == "" ? "binary" : collation)
+}
+
+function accumulate(mut st: AggState, a: Expr, values: Cell[], collation: string): bool fails sqlLex.SqlError {
+  const name = a.name
+  switch (name) {
+    case "count": {
+      if (values.length == 0 || values[0].kind != "null") {
+        st.count += 1
+      }
+      return false
+    }
+    case "sum", "total", "avg": {
+      const v = values[0]
+      const t = numericType(v)
+      if (t == "null") {
+        return false
+      }
+      st.count += 1
+      if (!st.approx) {
+        if (t != "int") {
+          kbnInit(st, st.isum)
+          st.approx = true
+          kbnStep(st, sqlValue.realOf(v))
+        } else {
+          const y = sqlValue.intOf(v)
+          const x = st.isum + y
+          if ((st.isum >= 0) == (y >= 0) && (x >= 0) != (st.isum >= 0)) {
+            st.overflow = true
+            kbnInit(st, st.isum)
+            st.approx = true
+            kbnStepInt(st, y)
+          } else {
+            st.isum = x
+          }
+        }
+      } else if (t == "int") {
+        kbnStepInt(st, sqlValue.intOf(v))
+      } else {
+        st.overflow = false
+        kbnStep(st, sqlValue.realOf(v))
+      }
+      return false
+    }
+    case "min", "max": {
+      const v = values[0]
+      if (v.kind == "null") {
+        return false
+      }
+      if (!st.has) {
+        st.best = v
+        st.has = true
+        return true
+      }
+      const c = sqlValue.compare(st.best, v, collation)
+      if ((name == "max" && c < 0) || (name == "min" && c > 0)) {
+        st.best = v
+        return true
+      }
+      return false
+    }
+    case "group_concat", "string_agg": {
+      const v = values[0]
+      if (v.kind == "null") {
+        return false
+      }
+      if (st.any) {
+        if (values.length == 1) {
+          st.parts.push(",")
+        } else if (values[1].kind != "null") {
+          st.parts.push(textOf(values[1]))
+        }
+      }
+      st.any = true
+      st.parts.push(textOf(v))
+      return false
+    }
+    case "json_group_array", "jsonb_group_array": {
+      const v = values[0]
+      st.any = true
+      st.parts.push(sqlJson.sqlValueJson(v, v.kind == "text" && a.args.length > 0 && sqlJson.producesJson(a.args[0], v)))
+      return false
+    }
+    case "json_group_object", "jsonb_group_object": {
+      st.any = true
+      if (values[0].kind == "null") {
+        return false
+      }
+      const v = values[1]
+      st.parts.push(`${sqlJson.quoted(textOf(values[0]))}:${sqlJson.sqlValueJson(v, v.kind == "text" && a.args.length > 1 && sqlJson.producesJson(a.args[1], v))}`)
+      return false
+    }
+    case "median", "percentile", "percentile_cont", "percentile_disc":
+      return percentStep(st, a, values)
+  }
+  return false
+}
+
+function percentStep(mut st: AggState, a: Expr, values: Cell[]): bool fails sqlLex.SqlError {
+  let pct = 0.5
+  if (values.length == 2) {
+    const frac = a.name == "percentile" ? 100.0 : 1.0
+    const t = numericType(values[1])
+    pct = sqlValue.realOf(values[1]) / frac
+    if ((t != "int" && t != "real") || pct < 0.0 || pct > 1.0) {
+      fail fault(`the fraction argument to ${a.name}() is not between 0.0 and ${frac == 100.0 ? "100.0" : "1.0"}`)
+    }
+  }
+  if (!st.pctSet) {
+    st.pct = pct
+    st.pctSet = true
+  } else {
+    const d = st.pct - pct
+    if (!(d >= -0.001 && d <= 0.001)) {
+      fail fault(`the fraction argument to ${a.name}() is not the same for all input rows`)
+    }
+  }
+  const v = values[0]
+  if (v.kind == "null") {
+    return false
+  }
+  if (v.kind != "int" && v.kind != "real") {
+    fail fault(`input to ${a.name}() is not numeric`)
+  }
+  const y = sqlValue.realOf(v)
+  if (!Number.isFinite(y)) {
+    fail fault(`Inf input to ${a.name}()`)
+  }
+  st.nums.push(y)
+  return false
+}
+
+function finish(st: AggState, a: Expr): Cell fails sqlLex.SqlError {
+  return finishHeld(st, a)
+}
+
+function finishHeld(st: AggState, a: Expr): Cell fails sqlLex.SqlError {
+  if (st.held.length > 0) {
+    let held = st.held
+    held.sort((x, y) => compareKeys(x.keys, y.keys, a.order))
+    let replay = start()
+    let plain = { ...a, order: [] }
+    for (const h of held) {
+      step(replay, plain, h.values, [], a.args.length > 0 ? exprCollation(a.args[0]) : "")
+    }
+    return finishHeld(replay, a)
+  }
+  switch (a.name) {
+    case "count":
+      return sqliteFile.whole(st.count)
+    case "sum": {
+      if (st.count == 0) {
+        return sqliteFile.NULL
+      }
+      if (st.approx) {
+        if (st.overflow) {
+          fail fault("integer overflow")
+        }
+        return sqlValue.real(Number.isFinite(st.rerr) ? st.rsum + st.rerr : st.rsum)
+      }
+      return sqliteFile.whole(st.isum)
+    }
+    case "total":
+      return sqlValue.real(st.approx ? (Number.isFinite(st.rerr) ? st.rsum + st.rerr : st.rsum) : sqlValue.toReal(st.isum))
+    case "avg": {
+      if (st.count == 0) {
+        return sqliteFile.NULL
+      }
+      const r = st.approx ? (Number.isFinite(st.rerr) ? st.rsum + st.rerr : st.rsum) : sqlValue.toReal(st.isum)
+      return sqlValue.real(r / sqlValue.toReal(st.count))
+    }
+    case "min", "max":
+      return st.has ? st.best : sqliteFile.NULL
+    case "group_concat", "string_agg":
+      return st.any ? sqliteFile.text(st.parts.join("")) : sqliteFile.NULL
+    case "json_group_array", "jsonb_group_array": {
+      const text = `[${st.parts.join(",")}]`
+      return a.name.startsWith("jsonb") ? sqlJson.textBlob(text) : sqliteFile.text(text)
+    }
+    case "json_group_object", "jsonb_group_object": {
+      const text = `{${st.parts.join(",")}}`
+      return a.name.startsWith("jsonb") ? sqlJson.textBlob(text) : sqliteFile.text(text)
+    }
+    case "median", "percentile", "percentile_cont", "percentile_disc": {
+      if (st.nums.length == 0) {
+        return sqliteFile.NULL
+      }
+      let xs = st.nums
+      xs.sort((x, y) => x < y ? -1 : x > y ? 1 : 0)
+      const ix = st.pct * sqlValue.toReal(xs.length - 1)
+      const i1 = Math.trunc(ix)
+      if (a.name == "percentile_disc") {
+        return sqlValue.real(xs[i1])
+      }
+      const i2 = ix == sqlValue.toReal(i1) || i1 == xs.length - 1 ? i1 : i1 + 1
+      const v1 = xs[i1]
+      const v2 = xs[i2]
+      return sqlValue.real(v1 + (v2 - v1) * (ix - sqlValue.toReal(i1)))
+    }
+  }
+  return sqliteFile.NULL
+}
+
+function compareKeys(a: Cell[], b: Cell[], order: sqlParse.Term[]): int {
+  for (let i = 0; i < order.length; i += 1) {
+    const x = a[i]
+    const y = b[i]
+    const t = order[i]
+    if (x.kind == "null" || y.kind == "null") {
+      if (x.kind == y.kind) {
+        continue
+      }
+      const nullsFirst = t.nulls == "" ? !t.desc : t.nulls == "first"
+      return (x.kind == "null") == nullsFirst ? -1 : 1
+    }
+    const collation = t.collate != "" ? t.collate.toLowerCase() : exprCollation(t.expr)
+    const c = sqlValue.compare(x, y, collation == "" ? "binary" : collation)
+    if (c != 0) {
+      return t.desc ? -c : c
+    }
+  }
+  return 0
+}
+
+function tableFunction(name: string, values: Cell[], cat: sqlCatalog.Catalog): Table uses files, clock, random, shell fails sqlLex.SqlError {
+  const lower = name.toLowerCase()
+  switch (lower) {
+    case "json_each", "json_tree", "jsonb_each", "jsonb_tree": {
+      const rows = sqlJson.each(values, lower.endsWith("tree"), lower.startsWith("jsonb") ? 2 : 1)
+      return { names: ["key", "value", "type", "atom", "id", "parent", "fullkey", "path", "json", "root"], hidden: [false, false, false, false, false, false, false, false, true, true], rows }
+    }
+  }
+  if (lower.startsWith("pragma_")) {
+    return sqlPragma.table(lower.slice(7), values, cat)
+  }
+  fail fault(`no such table: ${name}`)
+}

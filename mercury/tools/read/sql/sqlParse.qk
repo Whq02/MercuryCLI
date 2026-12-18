@@ -1,0 +1,1015 @@
+type Expr = { kind: string, op: string, name: string, table: string, value: sqliteFile.Cell, args: Expr[], query: Select[], over: Win[], order: Term[], filter: Expr[], span: string, flag: bool, slot: int, depth: int }
+
+type Term = { expr: Expr, desc: bool, nulls: string, collate: string }
+
+type Bound = { kind: string, offset: Expr[] }
+
+type Win = { name: string, base: string, partition: Expr[], order: Term[], unit: string, start: Bound, end: Bound, exclude: string, framed: bool }
+
+type Column = { expr: Expr, alias: string, star: string, span: string }
+
+type Source = { kind: string, schema: string, name: string, alias: string, query: Select[], args: Expr[], join: string, natural: bool, on: Expr[], using: string[], inner: Source[] }
+
+type Core = { values: Expr[][], distinct: bool, columns: Column[], from: Source[], where: Expr[], group: Expr[], having: Expr[], windows: Win[] }
+
+type Cte = { name: string, columns: string[], query: Select[] }
+
+type Select = { ctes: Cte[], recursive: bool, cores: Core[], ops: string[], order: Term[], limit: Expr[], offset: Expr[] }
+
+type Statement = { kind: string, select: Select[], pragma: string, schema: string, argument: string, assigned: bool, params: int }
+
+type P = { sql: string, toks: sqlLex.Token[], at: int, params: int }
+
+function blank(kind: string): Expr {
+  return { kind, op: "", name: "", table: "", value: sqliteFile.NULL, args: [], query: [], over: [], order: [], filter: [], span: "", flag: false, slot: -1, depth: 0 }
+}
+
+function peek(p: P): sqlLex.Token {
+  return p.toks[p.at]
+}
+
+function ahead(p: P, n: int): sqlLex.Token {
+  return p.toks[min(p.at + n, p.toks.length - 1)]
+}
+
+function advance(mut p: P): sqlLex.Token {
+  const t = p.toks[p.at]
+  if (t.kind != "end") {
+    p.at += 1
+  }
+  return t
+}
+
+function near(p: P): sqlLex.SqlError {
+  const t = peek(p)
+  if (t.kind == "end") {
+    return { message: "incomplete input" }
+  }
+  return { message: `near "${p.sql.slice(t.at, t.end)}": syntax error` }
+}
+
+function isWord(p: P, w: string): bool {
+  return sqlLex.upper(peek(p)) == w
+}
+
+function isOp(p: P, o: string): bool {
+  const t = peek(p)
+  return t.kind == "op" && t.text == o
+}
+
+function take(mut p: P, w: string): bool {
+  if (isWord(p, w)) {
+    advance(p)
+    return true
+  }
+  return false
+}
+
+function takeOp(mut p: P, o: string): bool {
+  if (isOp(p, o)) {
+    advance(p)
+    return true
+  }
+  return false
+}
+
+function need(mut p: P, w: string) fails sqlLex.SqlError {
+  if (!take(p, w)) {
+    fail near(p)
+  }
+}
+
+function needOp(mut p: P, o: string) fails sqlLex.SqlError {
+  if (!takeOp(p, o)) {
+    fail near(p)
+  }
+}
+
+function spanFrom(p: P, start: int): string {
+  const first = p.toks[start]
+  const last = p.toks[max(start, p.at - 1)]
+  return p.sql.slice(first.at, last.end)
+}
+
+function name(mut p: P): string fails sqlLex.SqlError {
+  const t = peek(p)
+  if (t.kind == "qid" || t.kind == "str" || (t.kind == "id" && !sqlLex.reserved(t))) {
+    advance(p)
+    return t.text
+  }
+  fail near(p)
+}
+
+function parse(sql: string): Statement fails sqlLex.SqlError {
+  let p: P = { sql, toks: sqlLex.tokens(sql), at: 0, params: 0 }
+  while (takeOp(p, ";")) {
+  }
+  if (peek(p).kind == "end") {
+    return { kind: "empty", select: [], pragma: "", schema: "", argument: "", assigned: false, params: 0 }
+  }
+  let statement = command(p)
+  statement.params = p.params
+  if (peek(p).kind != "end" && !isOp(p, ";")) {
+    fail near(p)
+  }
+  while (takeOp(p, ";")) {
+  }
+  if (peek(p).kind != "end") {
+    fail { message: "A SQL Read returns one statement; the supplied SQL has another statement after it." }
+  }
+  return statement
+}
+
+function command(mut p: P): Statement fails sqlLex.SqlError {
+  const w = sqlLex.upper(peek(p))
+  if (w == "EXPLAIN") {
+    advance(p)
+    if (take(p, "QUERY")) {
+      need(p, "PLAN")
+    }
+    let inner = command(p)
+    inner.kind = inner.kind == "select" ? "explain" : inner.kind
+    return inner
+  }
+  if (w == "SELECT" || w == "VALUES" || w == "WITH") {
+    return { kind: "select", select: [select(p)], pragma: "", schema: "", argument: "", assigned: false, params: 0 }
+  }
+  if (w == "PRAGMA") {
+    advance(p)
+    let schema = ""
+    let pragma = name(p)
+    if (takeOp(p, ".")) {
+      schema = pragma
+      pragma = name(p)
+    }
+    let argument = ""
+    let assigned = false
+    let given = false
+    if (takeOp(p, "=")) {
+      assigned = true
+      argument = pragmaValue(p)
+      given = true
+    } else if (takeOp(p, "(")) {
+      argument = pragmaValue(p)
+      needOp(p, ")")
+      given = true
+    }
+    return { kind: given ? "pragma-arg" : "pragma", select: [], pragma, schema, argument, assigned, params: 0 }
+  }
+  if (w == "ATTACH" || w == "DETACH") {
+    while (peek(p).kind != "end" && !isOp(p, ";")) {
+      advance(p)
+    }
+    return { kind: "denied", select: [], pragma: "", schema: "", argument: "", assigned: false, params: 0 }
+  }
+  if (w == "BEGIN" || w == "COMMIT" || w == "END" || w == "ROLLBACK" || w == "SAVEPOINT" || w == "RELEASE") {
+    while (peek(p).kind != "end" && !isOp(p, ";")) {
+      advance(p)
+    }
+    return { kind: "nothing", select: [], pragma: "", schema: "", argument: "", assigned: false, params: 0 }
+  }
+  if (w == "INSERT" || w == "REPLACE" || w == "UPDATE" || w == "DELETE" || w == "CREATE" || w == "DROP" || w == "ALTER" || w == "VACUUM" || w == "REINDEX" || w == "ANALYZE") {
+    while (peek(p).kind != "end" && !isOp(p, ";")) {
+      advance(p)
+    }
+    return { kind: "write", select: [], pragma: "", schema: "", argument: "", assigned: false, params: 0 }
+  }
+  fail near(p)
+}
+
+function pragmaValue(mut p: P): string fails sqlLex.SqlError {
+  const t = peek(p)
+  if (t.kind == "op" && (t.text == "-" || t.text == "+")) {
+    advance(p)
+    const n = advance(p)
+    if (n.kind != "int" && n.kind != "float" && n.kind != "hex") {
+      fail near(p)
+    }
+    return `${t.text == "-" ? "-" : ""}${n.text}`
+  }
+  if (t.kind == "int" || t.kind == "float" || t.kind == "hex" || t.kind == "str" || t.kind == "qid" || t.kind == "id") {
+    advance(p)
+    return t.text
+  }
+  fail near(p)
+}
+
+function select(mut p: P): Select fails sqlLex.SqlError {
+  let out: Select = { ctes: [], recursive: false, cores: [], ops: [], order: [], limit: [], offset: [] }
+  if (take(p, "WITH")) {
+    out.recursive = take(p, "RECURSIVE")
+    while (true) {
+      const cteName = name(p)
+      let columns: string[] = []
+      if (takeOp(p, "(")) {
+        columns.push(name(p))
+        while (takeOp(p, ",")) {
+          columns.push(name(p))
+        }
+        needOp(p, ")")
+      }
+      need(p, "AS")
+      if (take(p, "NOT")) {
+        need(p, "MATERIALIZED")
+      } else {
+        take(p, "MATERIALIZED")
+      }
+      needOp(p, "(")
+      const inner = select(p)
+      needOp(p, ")")
+      out.ctes.push({ name: cteName, columns, query: [inner] })
+      if (!takeOp(p, ",")) {
+        break
+      }
+    }
+  }
+  out.cores.push(core(p))
+  while (true) {
+    let op = ""
+    if (take(p, "UNION")) {
+      op = take(p, "ALL") ? "union all" : "union"
+    } else if (take(p, "INTERSECT")) {
+      op = "intersect"
+    } else if (take(p, "EXCEPT")) {
+      op = "except"
+    } else {
+      break
+    }
+    out.ops.push(op)
+    out.cores.push(core(p))
+  }
+  if (take(p, "ORDER")) {
+    need(p, "BY")
+    out.order = terms(p)
+  }
+  if (take(p, "LIMIT")) {
+    const first = expr(p)
+    if (take(p, "OFFSET")) {
+      out.limit = [first]
+      out.offset = [expr(p)]
+    } else if (takeOp(p, ",")) {
+      out.offset = [first]
+      out.limit = [expr(p)]
+    } else {
+      out.limit = [first]
+    }
+  }
+  return out
+}
+
+function terms(mut p: P): Term[] fails sqlLex.SqlError {
+  let out: Term[] = []
+  while (true) {
+    let e = expr(p)
+    let collate = ""
+    if (e.kind == "collate") {
+      collate = e.name
+    }
+    let desc = false
+    if (take(p, "DESC")) {
+      desc = true
+    } else {
+      take(p, "ASC")
+    }
+    let nulls = ""
+    if (take(p, "NULLS")) {
+      if (take(p, "FIRST")) {
+        nulls = "first"
+      } else {
+        need(p, "LAST")
+        nulls = "last"
+      }
+    }
+    out.push({ expr: e, desc, nulls, collate })
+    if (!takeOp(p, ",")) {
+      break
+    }
+  }
+  return out
+}
+
+function core(mut p: P): Core fails sqlLex.SqlError {
+  let out: Core = { values: [], distinct: false, columns: [], from: [], where: [], group: [], having: [], windows: [] }
+  if (take(p, "VALUES")) {
+    while (true) {
+      needOp(p, "(")
+      let row: Expr[] = [expr(p)]
+      while (takeOp(p, ",")) {
+        row.push(expr(p))
+      }
+      needOp(p, ")")
+      out.values.push(row)
+      if (!takeOp(p, ",")) {
+        break
+      }
+    }
+    return out
+  }
+  need(p, "SELECT")
+  if (take(p, "DISTINCT")) {
+    out.distinct = true
+  } else {
+    take(p, "ALL")
+  }
+  while (true) {
+    out.columns.push(column(p))
+    if (!takeOp(p, ",")) {
+      break
+    }
+  }
+  if (take(p, "FROM")) {
+    out.from = sources(p)
+  }
+  if (take(p, "WHERE")) {
+    out.where = [expr(p)]
+  }
+  if (take(p, "GROUP")) {
+    need(p, "BY")
+    out.group.push(expr(p))
+    while (takeOp(p, ",")) {
+      out.group.push(expr(p))
+    }
+  }
+  if (take(p, "HAVING")) {
+    out.having = [expr(p)]
+  }
+  if (isWord(p, "WINDOW") && ahead(p, 2).kind == "id" && sqlLex.upper(ahead(p, 2)) == "AS") {
+    advance(p)
+    while (true) {
+      const winName = name(p)
+      need(p, "AS")
+      let w = window(p)
+      w.name = winName
+      out.windows.push(w)
+      if (!takeOp(p, ",")) {
+        break
+      }
+    }
+  }
+  return out
+}
+
+function column(mut p: P): Column fails sqlLex.SqlError {
+  const start = p.at
+  if (isOp(p, "*")) {
+    advance(p)
+    return { expr: blank("star"), alias: "", star: "*", span: "*" }
+  }
+  const t = peek(p)
+  if ((t.kind == "id" || t.kind == "qid") && ahead(p, 1).kind == "op" && ahead(p, 1).text == "." && ahead(p, 2).kind == "op" && ahead(p, 2).text == "*") {
+    advance(p)
+    advance(p)
+    advance(p)
+    return { expr: blank("star"), alias: "", star: t.text, span: spanFrom(p, start) }
+  }
+  const e = expr(p)
+  const span = spanFrom(p, start)
+  let alias = ""
+  let named = false
+  if (take(p, "AS")) {
+    alias = name(p)
+    named = true
+  } else {
+    const a = peek(p)
+    if (a.kind == "qid" || a.kind == "str" || (a.kind == "id" && !sqlLex.reserved(a) && !sqlLex.joinWord(a) && !(sqlLex.upper(a) == "WINDOW" && ahead(p, 2).kind == "id" && sqlLex.upper(ahead(p, 2)) == "AS"))) {
+      advance(p)
+      alias = a.text
+      named = true
+    }
+  }
+  return { expr: e, alias: named ? alias : "", star: named ? "=" : "", span }
+}
+
+function sources(mut p: P): Source[] fails sqlLex.SqlError {
+  let out: Source[] = [source(p, "")]
+  while (true) {
+    let join = ""
+    let natural = false
+    if (takeOp(p, ",")) {
+      join = "cross"
+    } else if (take(p, "JOIN")) {
+      join = "inner"
+    } else if (sqlLex.joinWord(peek(p))) {
+      let words: string[] = []
+      while (sqlLex.joinWord(peek(p))) {
+        words.push(sqlLex.upper(advance(p)))
+      }
+      need(p, "JOIN")
+      natural = words.includes("NATURAL")
+      join = words.includes("LEFT") ? "left" : words.includes("RIGHT") ? "right" : words.includes("FULL") ? "full" : words.includes("CROSS") ? "cross-join" : "inner"
+      for (const w of words) {
+        if (w == "OUTER" && join == "inner") {
+          fail { message: `unknown join type: ${words.join(" ")}` }
+        }
+      }
+    } else {
+      break
+    }
+    let s = source(p, join)
+    s.natural = natural
+    if (take(p, "ON")) {
+      s.on = [expr(p)]
+    } else if (take(p, "USING")) {
+      needOp(p, "(")
+      s.using.push(name(p))
+      while (takeOp(p, ",")) {
+        s.using.push(name(p))
+      }
+      needOp(p, ")")
+    }
+    out.push(s)
+  }
+  return out
+}
+
+function alias(mut p: P): string fails sqlLex.SqlError {
+  if (take(p, "AS")) {
+    return name(p)
+  }
+  const a = peek(p)
+  if (a.kind == "qid" || a.kind == "str" || (a.kind == "id" && !sqlLex.reserved(a) && !sqlLex.joinWord(a) && !["WINDOW", "INDEXED", "NOT"].includes(sqlLex.upper(a)))) {
+    advance(p)
+    return a.text
+  }
+  return ""
+}
+
+function source(mut p: P, join: string): Source fails sqlLex.SqlError {
+  let s: Source = { kind: "table", schema: "", name: "", alias: "", query: [], args: [], join, natural: false, on: [], using: [], inner: [] }
+  if (takeOp(p, "(")) {
+    const w = sqlLex.upper(peek(p))
+    if (w == "SELECT" || w == "VALUES" || w == "WITH") {
+      s.kind = "sub"
+      s.query = [select(p)]
+      needOp(p, ")")
+    } else {
+      s.kind = "group"
+      s.inner = sources(p)
+      needOp(p, ")")
+    }
+    s.alias = alias(p)
+    return s
+  }
+  s.name = name(p)
+  if (takeOp(p, ".")) {
+    s.schema = s.name
+    s.name = name(p)
+  }
+  if (takeOp(p, "(")) {
+    s.kind = "func"
+    if (!isOp(p, ")")) {
+      s.args.push(expr(p))
+      while (takeOp(p, ",")) {
+        s.args.push(expr(p))
+      }
+    }
+    needOp(p, ")")
+  }
+  s.alias = alias(p)
+  if (take(p, "INDEXED")) {
+    need(p, "BY")
+    name(p)
+  } else if (isWord(p, "NOT") && sqlLex.upper(ahead(p, 1)) == "INDEXED") {
+    advance(p)
+    advance(p)
+  }
+  return s
+}
+
+function window(mut p: P): Win fails sqlLex.SqlError {
+  let w: Win = { name: "", base: "", partition: [], order: [], unit: "range", start: { kind: "unbounded preceding", offset: [] }, end: { kind: "current row", offset: [] }, exclude: "", framed: false }
+  needOp(p, "(")
+  const t = peek(p)
+  if ((t.kind == "id" || t.kind == "qid") && !["PARTITION", "ORDER", "ROWS", "RANGE", "GROUPS"].includes(sqlLex.upper(t))) {
+    w.base = name(p)
+  }
+  if (take(p, "PARTITION")) {
+    need(p, "BY")
+    w.partition.push(expr(p))
+    while (takeOp(p, ",")) {
+      w.partition.push(expr(p))
+    }
+  }
+  if (take(p, "ORDER")) {
+    need(p, "BY")
+    w.order = terms(p)
+  }
+  const unit = sqlLex.upper(peek(p))
+  if (unit == "ROWS" || unit == "RANGE" || unit == "GROUPS") {
+    advance(p)
+    w.framed = true
+    w.unit = unit.toLowerCase()
+    if (take(p, "BETWEEN")) {
+      w.start = bound(p)
+      need(p, "AND")
+      w.end = bound(p)
+    } else {
+      w.start = bound(p)
+      w.end = { kind: "current row", offset: [] }
+    }
+    if (take(p, "EXCLUDE")) {
+      if (take(p, "NO")) {
+        need(p, "OTHERS")
+        w.exclude = ""
+      } else if (take(p, "CURRENT")) {
+        need(p, "ROW")
+        w.exclude = "current row"
+      } else if (take(p, "GROUP")) {
+        w.exclude = "group"
+      } else {
+        need(p, "TIES")
+        w.exclude = "ties"
+      }
+    }
+  }
+  needOp(p, ")")
+  return w
+}
+
+function bound(mut p: P): Bound fails sqlLex.SqlError {
+  if (take(p, "UNBOUNDED")) {
+    if (take(p, "PRECEDING")) {
+      return { kind: "unbounded preceding", offset: [] }
+    }
+    need(p, "FOLLOWING")
+    return { kind: "unbounded following", offset: [] }
+  }
+  if (take(p, "CURRENT")) {
+    need(p, "ROW")
+    return { kind: "current row", offset: [] }
+  }
+  const e = expr(p)
+  if (take(p, "PRECEDING")) {
+    return { kind: "preceding", offset: [e] }
+  }
+  need(p, "FOLLOWING")
+  return { kind: "following", offset: [e] }
+}
+
+function expr(mut p: P): Expr fails sqlLex.SqlError {
+  return orExpr(p)
+}
+
+function binary(op: string, left: Expr, right: Expr, span: string): Expr {
+  return { ...blank("binary"), op, args: [left, right], span }
+}
+
+function orExpr(mut p: P): Expr fails sqlLex.SqlError {
+  const start = p.at
+  let left = andExpr(p)
+  while (take(p, "OR")) {
+    const right = andExpr(p)
+    left = binary("or", left, right, spanFrom(p, start))
+  }
+  return left
+}
+
+function andExpr(mut p: P): Expr fails sqlLex.SqlError {
+  const start = p.at
+  let left = notExpr(p)
+  while (take(p, "AND")) {
+    const right = notExpr(p)
+    left = binary("and", left, right, spanFrom(p, start))
+  }
+  return left
+}
+
+function notExpr(mut p: P): Expr fails sqlLex.SqlError {
+  const start = p.at
+  if (isWord(p, "NOT")) {
+    advance(p)
+    const inner = notExpr(p)
+    return { ...blank("not"), args: [inner], span: spanFrom(p, start) }
+  }
+  return equality(p)
+}
+
+function equality(mut p: P): Expr fails sqlLex.SqlError {
+  const start = p.at
+  let left = comparison(p)
+  while (true) {
+    const t = peek(p)
+    if (t.kind == "op" && (t.text == "=" || t.text == "!=")) {
+      advance(p)
+      const right = comparison(p)
+      left = binary(t.text, left, right, spanFrom(p, start))
+      continue
+    }
+    const w = sqlLex.upper(t)
+    if (w == "IS") {
+      advance(p)
+      let negated = take(p, "NOT")
+      if (take(p, "DISTINCT")) {
+        need(p, "FROM")
+        negated = !negated
+      }
+      const right = comparison(p)
+      left = binary(negated ? "is not" : "is", left, right, spanFrom(p, start))
+      continue
+    }
+    if (w == "ISNULL" || w == "NOTNULL") {
+      advance(p)
+      left = { ...blank("isnull"), args: [left], flag: w == "NOTNULL", span: spanFrom(p, start) }
+      continue
+    }
+    let negated = false
+    let at = 0
+    if (w == "NOT") {
+      negated = true
+      at = 1
+    }
+    const next = sqlLex.upper(ahead(p, at))
+    if (negated && next == "NULL") {
+      advance(p)
+      advance(p)
+      left = { ...blank("isnull"), args: [left], flag: true, span: spanFrom(p, start) }
+      continue
+    }
+    if (next == "LIKE" || next == "GLOB" || next == "REGEXP" || next == "MATCH") {
+      if (negated) {
+        advance(p)
+      }
+      advance(p)
+      const right = comparison(p)
+      let args = [left, right]
+      if (take(p, "ESCAPE")) {
+        args.push(comparison(p))
+      }
+      left = { ...blank("like"), op: next.toLowerCase(), args, flag: negated, span: spanFrom(p, start) }
+      continue
+    }
+    if (next == "BETWEEN") {
+      if (negated) {
+        advance(p)
+      }
+      advance(p)
+      const low = comparison(p)
+      need(p, "AND")
+      const high = comparison(p)
+      left = { ...blank("between"), args: [left, low, high], flag: negated, span: spanFrom(p, start) }
+      continue
+    }
+    if (next == "IN") {
+      if (negated) {
+        advance(p)
+      }
+      advance(p)
+      let e = { ...blank("in"), args: [left], flag: negated }
+      if (takeOp(p, "(")) {
+        const inner = sqlLex.upper(peek(p))
+        if (inner == "SELECT" || inner == "VALUES" || inner == "WITH") {
+          e.query = [select(p)]
+        } else if (!isOp(p, ")")) {
+          e.args.push(expr(p))
+          while (takeOp(p, ",")) {
+            e.args.push(expr(p))
+          }
+        }
+        needOp(p, ")")
+      } else {
+        let tableName = name(p)
+        let schema = ""
+        if (takeOp(p, ".")) {
+          schema = tableName
+          tableName = name(p)
+        }
+        let source: Source = { kind: "table", schema, name: tableName, alias: "", query: [], args: [], join: "", natural: false, on: [], using: [], inner: [] }
+        if (takeOp(p, "(")) {
+          source.kind = "func"
+          if (!isOp(p, ")")) {
+            source.args.push(expr(p))
+            while (takeOp(p, ",")) {
+              source.args.push(expr(p))
+            }
+          }
+          needOp(p, ")")
+        }
+        e.query = [{ ctes: [], recursive: false, cores: [{ values: [], distinct: false, columns: [{ expr: blank("star"), alias: "", star: "*", span: "*" }], from: [source], where: [], group: [], having: [], windows: [] }], ops: [], order: [], limit: [], offset: [] }]
+      }
+      e.span = spanFrom(p, start)
+      left = e
+      continue
+    }
+    break
+  }
+  return left
+}
+
+function comparison(mut p: P): Expr fails sqlLex.SqlError {
+  const start = p.at
+  let left = bits(p)
+  while (true) {
+    const t = peek(p)
+    if (t.kind == "op" && (t.text == "<" || t.text == "<=" || t.text == ">" || t.text == ">=")) {
+      advance(p)
+      const right = bits(p)
+      left = binary(t.text, left, right, spanFrom(p, start))
+      continue
+    }
+    break
+  }
+  return left
+}
+
+function bits(mut p: P): Expr fails sqlLex.SqlError {
+  const start = p.at
+  let left = additive(p)
+  while (true) {
+    const t = peek(p)
+    if (t.kind == "op" && (t.text == "&" || t.text == "|" || t.text == "<<" || t.text == ">>")) {
+      advance(p)
+      const right = additive(p)
+      left = binary(t.text, left, right, spanFrom(p, start))
+      continue
+    }
+    break
+  }
+  return left
+}
+
+function additive(mut p: P): Expr fails sqlLex.SqlError {
+  const start = p.at
+  let left = multiplicative(p)
+  while (true) {
+    const t = peek(p)
+    if (t.kind == "op" && (t.text == "+" || t.text == "-")) {
+      advance(p)
+      const right = multiplicative(p)
+      left = binary(t.text, left, right, spanFrom(p, start))
+      continue
+    }
+    break
+  }
+  return left
+}
+
+function multiplicative(mut p: P): Expr fails sqlLex.SqlError {
+  const start = p.at
+  let left = concat(p)
+  while (true) {
+    const t = peek(p)
+    if (t.kind == "op" && (t.text == "*" || t.text == "/" || t.text == "%")) {
+      advance(p)
+      const right = concat(p)
+      left = binary(t.text, left, right, spanFrom(p, start))
+      continue
+    }
+    break
+  }
+  return left
+}
+
+function concat(mut p: P): Expr fails sqlLex.SqlError {
+  const start = p.at
+  let left = collated(p)
+  while (true) {
+    const t = peek(p)
+    if (t.kind == "op" && (t.text == "||" || t.text == "->" || t.text == "->>")) {
+      advance(p)
+      const right = collated(p)
+      left = binary(t.text, left, right, spanFrom(p, start))
+      continue
+    }
+    break
+  }
+  return left
+}
+
+function collated(mut p: P): Expr fails sqlLex.SqlError {
+  const start = p.at
+  let left = unary(p)
+  while (take(p, "COLLATE")) {
+    const collation = name(p)
+    left = { ...blank("collate"), name: collation, args: [left], span: spanFrom(p, start) }
+  }
+  return left
+}
+
+function unary(mut p: P): Expr fails sqlLex.SqlError {
+  const start = p.at
+  const t = peek(p)
+  if (t.kind == "op" && (t.text == "-" || t.text == "+" || t.text == "~")) {
+    advance(p)
+    const inner = unary(p)
+    if (t.text == "-" && inner.kind == "literal" && inner.flag) {
+      return { ...inner, value: sqliteFile.whole(0x8000000000000000), flag: false, span: spanFrom(p, start) }
+    }
+    return { ...blank("unary"), op: t.text, args: [inner], span: spanFrom(p, start) }
+  }
+  return primary(p)
+}
+
+function literal(cell: sqliteFile.Cell, span: string): Expr {
+  return { ...blank("literal"), value: cell, span }
+}
+
+function integer(text: string): Expr {
+  let value = 0
+  let overflow = false
+  for (let i = 0; i < text.length; i += 1) {
+    const d = text.charCodeAt(i) - 48
+    if (value > (0x7fffffffffffffff - d) / 10) {
+      overflow = true
+      break
+    }
+    value = value * 10 + d
+  }
+  if (overflow) {
+    return { ...literal(sqliteFile.real(parseFloat(text)), text), op: "number", flag: text == "9223372036854775808" }
+  }
+  return { ...literal(sqliteFile.whole(value), text), op: "number" }
+}
+
+function primary(mut p: P): Expr fails sqlLex.SqlError {
+  const start = p.at
+  const t = peek(p)
+  const raw = p.sql.slice(t.at, t.end)
+  if (t.kind == "int") {
+    advance(p)
+    return { ...integer(t.text), span: raw }
+  }
+  if (t.kind == "hex") {
+    advance(p)
+    const hex = t.text.slice(2)
+    if (hex.length > 16) {
+      fail { message: `hex literal too big: ${raw}` }
+    }
+    let value = 0
+    for (const c of hex) {
+      value = (value << 4) | int(c, 16) ?? 0
+    }
+    return { ...literal(sqliteFile.whole(value), raw), op: "number" }
+  }
+  if (t.kind == "float") {
+    advance(p)
+    return { ...literal(sqliteFile.real(parseFloat(t.text)), raw), op: "number" }
+  }
+  if (t.kind == "str") {
+    advance(p)
+    return literal(sqliteFile.text(t.text), raw)
+  }
+  if (t.kind == "blob") {
+    advance(p)
+    let bytes = ""
+    for (let i = 0; i + 1 < t.text.length; i += 2) {
+      bytes += String.fromCharCode(int(t.text.slice(i, i + 2), 16) ?? 0)
+    }
+    return literal(sqliteFile.blob(bytes.length, bytes), raw)
+  }
+  if (t.kind == "param") {
+    advance(p)
+    p.params += 1
+    return { ...blank("param"), name: t.text, span: raw }
+  }
+  if (t.kind == "op" && t.text == "(") {
+    advance(p)
+    const w = sqlLex.upper(peek(p))
+    if (w == "SELECT" || w == "VALUES" || w == "WITH") {
+      const inner = select(p)
+      needOp(p, ")")
+      return { ...blank("subquery"), query: [inner], span: spanFrom(p, start) }
+    }
+    let first = expr(p)
+    if (takeOp(p, ",")) {
+      let items = [first]
+      items.push(expr(p))
+      while (takeOp(p, ",")) {
+        items.push(expr(p))
+      }
+      needOp(p, ")")
+      return { ...blank("vector"), args: items, span: spanFrom(p, start) }
+    }
+    needOp(p, ")")
+    return { ...blank("paren"), args: [first], span: spanFrom(p, start) }
+  }
+  const w = sqlLex.upper(t)
+  if (t.kind == "id") {
+    if (w == "NULL") {
+      advance(p)
+      return literal(sqliteFile.NULL, raw)
+    }
+    if (w == "CURRENT_TIME" || w == "CURRENT_DATE" || w == "CURRENT_TIMESTAMP") {
+      advance(p)
+      return { ...blank("call"), name: w.toLowerCase(), span: raw }
+    }
+    if (w == "EXISTS") {
+      advance(p)
+      needOp(p, "(")
+      const inner = select(p)
+      needOp(p, ")")
+      return { ...blank("exists"), query: [inner], span: spanFrom(p, start) }
+    }
+    if (w == "CASE") {
+      advance(p)
+      let e = blank("case")
+      if (!isWord(p, "WHEN")) {
+        e.args.push(expr(p))
+        e.flag = true
+      }
+      need(p, "WHEN")
+      while (true) {
+        e.args.push(expr(p))
+        need(p, "THEN")
+        e.args.push(expr(p))
+        if (!take(p, "WHEN")) {
+          break
+        }
+      }
+      if (take(p, "ELSE")) {
+        e.args.push(expr(p))
+        e.op = "else"
+      }
+      need(p, "END")
+      e.span = spanFrom(p, start)
+      return e
+    }
+    if (w == "CAST" && ahead(p, 1).kind == "op" && ahead(p, 1).text == "(") {
+      advance(p)
+      advance(p)
+      const inner = expr(p)
+      need(p, "AS")
+      let words: string[] = []
+      while (peek(p).kind == "id" || peek(p).kind == "qid") {
+        words.push(advance(p).text)
+      }
+      if (takeOp(p, "(")) {
+        let inside = "("
+        while (!isOp(p, ")")) {
+          const part = advance(p)
+          if (part.kind == "end") {
+            fail near(p)
+          }
+          inside += p.sql.slice(part.at, part.end)
+        }
+        words.push(`${inside})`)
+        advance(p)
+      }
+      needOp(p, ")")
+      return { ...blank("cast"), name: words.join(" ").split(" (").join("("), args: [inner], span: spanFrom(p, start) }
+    }
+    if (w == "RAISE") {
+      fail { message: "RAISE() may only be used within a trigger-program" }
+    }
+    if (sqlLex.reserved(t) && w != "NOT") {
+      fail near(p)
+    }
+  }
+  if (t.kind == "id" || t.kind == "qid") {
+    advance(p)
+    if (t.kind == "id" && isOp(p, "(")) {
+      return call(p, t.text, start)
+    }
+    if (takeOp(p, ".")) {
+      const second = name(p)
+      if (takeOp(p, ".")) {
+        const third = name(p)
+        return { ...blank("column"), name: third, table: second, op: t.text, span: spanFrom(p, start) }
+      }
+      return { ...blank("column"), name: second, table: t.text, span: spanFrom(p, start) }
+    }
+    return { ...blank("column"), name: t.text, flag: t.kind == "qid", span: raw }
+  }
+  fail near(p)
+}
+
+function call(mut p: P, fname: string, start: int): Expr fails sqlLex.SqlError {
+  needOp(p, "(")
+  let e = { ...blank("call"), name: fname.toLowerCase() }
+  if (takeOp(p, "*")) {
+    e.op = "*"
+  } else if (!isOp(p, ")")) {
+    if (take(p, "DISTINCT")) {
+      e.flag = true
+    } else {
+      take(p, "ALL")
+    }
+    e.args.push(expr(p))
+    while (takeOp(p, ",")) {
+      e.args.push(expr(p))
+    }
+    if (take(p, "ORDER")) {
+      need(p, "BY")
+      e.order = terms(p)
+    }
+  }
+  needOp(p, ")")
+  if (isWord(p, "FILTER") && ahead(p, 1).kind == "op" && ahead(p, 1).text == "(") {
+    advance(p)
+    advance(p)
+    need(p, "WHERE")
+    e.filter = [expr(p)]
+    needOp(p, ")")
+  }
+  if (isWord(p, "OVER")) {
+    advance(p)
+    if (isOp(p, "(")) {
+      e.over = [window(p)]
+    } else {
+      let w: Win = { name: "", base: name(p), partition: [], order: [], unit: "range", start: { kind: "unbounded preceding", offset: [] }, end: { kind: "current row", offset: [] }, exclude: "", framed: false }
+      w.name = "="
+      e.over = [w]
+    }
+  }
+  e.span = spanFrom(p, start)
+  return e
+}
