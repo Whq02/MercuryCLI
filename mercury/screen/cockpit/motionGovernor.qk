@@ -4,7 +4,7 @@ type Motion = { posture: string, glyphs: bool, reducedMotion: bool }
 
 function readMotion(): Motion uses files, shell {
   const reduced = wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "reducedMotion")
-  return { posture: motionSetting.readMotionSetting(), glyphs: liveGlyphs.liveGlyphsEnabled(), reducedMotion: reduced != null && reduced.kind == "bool" && reduced.bool }
+  return { posture: motionSetting.readMotionSetting(), glyphs: liveGlyphs.liveGlyphsEnabled(), reducedMotion: (reduced != null && reduced.kind == "bool" && reduced.bool) || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_REDUCED_MOTION")) }
 }
 
 function postureLevel(m: Motion): string {

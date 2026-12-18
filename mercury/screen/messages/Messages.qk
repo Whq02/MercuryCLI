@@ -100,10 +100,11 @@ function working(state: AppStateStore.AppState, width: int): string[] {
     return []
   }
   const theme = useMercuryTokens.theme()
+  const reduced = state.motion.reducedMotion
   if (!state.chrome.cockpit) {
-    return Spinner.SpinnerWithVerb(state.live, theme, state.now, width, false)
+    return Spinner.SpinnerWithVerb(state.live, theme, state.now, width, false, reduced)
   }
-  const band = Spinner.SpinnerWithVerb(state.live, theme, state.now, width, true)
+  const band = Spinner.textActive(state.live) && !reduced ? [Spinner.StreamingHoldRow(state.live, state.now, width)] : Spinner.SpinnerWithVerb(state.live, theme, state.now, width, true, reduced)
   return [...band, color.paint(repeat("\u{2500}", width).join(""), useMercuryTokens.tokens().borderStrong)]
 }
 
@@ -131,7 +132,8 @@ function holds(s: State): bool {
 }
 
 function rows(state: AppStateStore.AppState): Row[] {
-  let list = compose(state.history, state.live, state.notices, state.crewmatePlate == null ? state.boardLines : null, state.messages.expanded)
+  const live = state.motion.reducedMotion ? { ...state.live, blocks: state.live.blocks.filter(block => block.kind != "text") } : state.live
+  let list = compose(state.history, live, state.notices, state.crewmatePlate == null ? state.boardLines : null, state.messages.expanded)
   const folding = state.folding
   if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
     list.push({ kind: "folding", status: folding })

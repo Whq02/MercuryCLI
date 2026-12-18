@@ -96,7 +96,7 @@ function lastToolKind(l: streamToScreen.Live): string {
   return ""
 }
 
-function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: int, columns: int, inWorkCapsule: bool): string[] {
+function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: int, columns: int, inWorkCapsule: bool, reduced: bool): string[] {
   const elapsedMs = l.began == 0 ? 0 : max(0, now - l.began)
   const active = activeTool(l)
   let label = l.label
@@ -116,7 +116,7 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
   if (words.count != "" && elapsedMs > 0) {
     segments.push(words.count)
   }
-  const otps = (l.mode == "responding" || l.mode == "tool-input") && l.rate >= 1 ? `~${l.rate} tok/s` : ""
+  const otps = !reduced && (l.mode == "responding" || l.mode == "tool-input") && l.rate >= 1 ? `~${l.rate} tok/s` : ""
   const messageWidth = wrap.width(message) + 2
   let space = columns - 2 - messageWidth - 5
   let shownSegments: string[] = []
@@ -129,8 +129,9 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
   }
   const showOtps = otps != "" && space > wrap.width(otps) + 3
   const frame = now / WORK_TICK_MS
-  const glyph = color.paint(`${glyphAt(frame, spinnerVerbs.isQuicksilverLine(rawMessage))} `, messageColor)
-  let row = glyph + (l.mode == "tool-use" ? color.paint(message, themeTheme.lerpHex(messageColor, shimmerColor, flash(now))) : shimmer(message, messageColor, shimmerColor, shimmerIndex(elapsedMs, wrap.width(message), l.mode == "requesting"))) + " "
+  const glyph = color.paint(`${reduced ? "\u{25cf}" : glyphAt(frame, spinnerVerbs.isQuicksilverLine(rawMessage))} `, messageColor)
+  const painted = reduced ? color.paint(message, messageColor) : l.mode == "tool-use" ? color.paint(message, themeTheme.lerpHex(messageColor, shimmerColor, flash(now))) : shimmer(message, messageColor, shimmerColor, shimmerIndex(elapsedMs, wrap.width(message), l.mode == "requesting"))
+  let row = glyph + painted + " "
   if (shownSegments.length > 0 || showOtps) {
     let figures = `(${shownSegments.join(" \u{b7} ")}`
     if (showOtps) {
@@ -150,4 +151,21 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
 function flash(now: int): int {
   const turn = now % 2000
   return turn < 1000 ? turn / 10 : (2000 - turn) / 10
+}
+
+function textActive(l: streamToScreen.Live): bool {
+  return l.mode == "responding" && l.blocks.length > 0 && l.blocks[l.blocks.length - 1].kind == "text"
+}
+
+function StreamingHoldRow(l: streamToScreen.Live, now: int, columns: int): string {
+  const tok = useMercuryTokens.tokens()
+  const words = liveCounterWords.liveCounterWords(l, now)
+  let row = color.paint(glyphAt(now / (WORK_TICK_MS / 4), false), tok.textSecondary) + color.paint(` ${words.clock}`, tok.textMuted)
+  if (words.count != "") {
+    row += color.paint(` \u{b7} ${words.count}`, tok.textMuted)
+  }
+  if (l.rate >= 1) {
+    row += color.paint(` \u{b7} ~${l.rate} tok/s`, tok.textMuted)
+  }
+  return wrap.clip(row, columns, "\u{2026}")
 }
