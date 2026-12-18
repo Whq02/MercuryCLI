@@ -91,7 +91,7 @@ function notePage(row: memoryCentreLayout.LineageTableRow, width: int, zone: loc
     kind: "note",
     crumb: `lineage \u{203a} session ${entry.ordinal}`,
     title: `session ${entry.ordinal}${row.current ? " (this session)" : ""} \u{2014} the note it left`,
-    meta: `${memoryCentreLayout.humanStampMs(zone, entry.startedAt)} \u{2192} ${ended == null ? "open" : memoryCentreLayout.humanStampMs(zone, ended)} \u{b7} ${engines == "" ? "no engine recorded" : engines}${note != null ? ` \u{b7} note left ${memoryCentreLayout.humanStampMs(zone, note.at)}` : ""}`,
+    meta: `${memoryCentreLayout.humanStamp(zone, entry.startedAt)} \u{2192} ${ended == null ? "open" : memoryCentreLayout.humanStamp(zone, ended)} \u{b7} ${engines == "" ? "no engine recorded" : engines}${note != null ? ` \u{b7} note left ${memoryCentreLayout.humanStamp(zone, note.at)}` : ""}`,
     lines: note != null ? memoryCentreLayout.pageLines(note.text, width) : [{ kind: "meta", text: "this session left no note" }]
   }
 }
