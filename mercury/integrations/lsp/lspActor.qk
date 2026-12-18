@@ -5,6 +5,7 @@ const WROTE = "wrote "
 const LANDED = "landed "
 const REPORTS = "reports "
 const PENDING = "pending"
+const RELOAD = "reload"
 const RESYNC_REPORT_WAIT_MS = 1500
 
 type Landed = { writes: afterWrite.Write[], closes: string[], seat: string }
@@ -55,6 +56,11 @@ function run(): int uses files, network, clock, shell, screen, random {
       rpcMail.answer(letter.serial, json.stringify(settled(w, letter.owner, letter.body.slice(LANDED.length))))
     } else if (letter != null && letter.body.startsWith(REPORTS)) {
       rpcMail.answer(letter.serial, json.stringify(delivered(w, letter.body.slice(REPORTS.length))))
+    } else if (letter != null && letter.body == RELOAD) {
+      if (w.initState != "not-started") {
+        lspServerManager.refresh(w)
+      }
+      rpcMail.answer(letter.serial, "")
     } else if (letter != null && letter.body == PENDING) {
       rpcMail.answer(letter.serial, String(w.pending.length))
     } else if (letter != null && letter.body.startsWith(WROTE)) {
@@ -219,4 +225,10 @@ function pendingCount(): int uses files, shell, network, clock, random {
     return 0
   }
   return int(rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", PENDING), "")) ?? 0
+}
+
+function reload() uses files, shell, network, clock, random {
+  if (rpcMail.alive(ACTOR)) {
+    rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", RELOAD), "")
+  }
 }

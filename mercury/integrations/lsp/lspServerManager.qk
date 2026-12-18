@@ -149,6 +149,23 @@ function initialize(mut w: World) uses files, shell {
   }
 }
 
+function refresh(mut w: World) uses files, shell {
+  for (const row of lspConfig.getAllLspServers(w.cwd)) {
+    if (row.config.command == "" || row.config.extensionToLanguage.size == 0 || find(w, row.name) >= 0) {
+      continue
+    }
+    w.servers.push(fresh(row.name, row.config))
+    for (const ext of row.config.extensionToLanguage.keys()) {
+      const normalized = ext.toLowerCase()
+      let list = w.extensionToServers.get(normalized) ?? []
+      if (!list.includes(row.name)) {
+        list.push(row.name)
+      }
+      w.extensionToServers.set(normalized, list)
+    }
+  }
+}
+
 function extensionOf(filePath: string): string uses files {
   return paths.extname(filesPath.style(), filePath).toLowerCase()
 }

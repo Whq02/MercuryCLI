@@ -494,3 +494,4 @@ src/tools/kit/names/journal.ts -> mercury/tools/kit/names/namesJournal.qk
 src/tools/kit/meta/journal.ts -> mercury/tools/kit/meta/metaJournal.qk
 src/tools/lsp/mercury-ops/pythonRefactor.ts -> mercury/tools/lsp/mercury-ops/pythonRefactor.qk
 src/tools/lsp/mercury-ops/refactorSyntax.ts -> mercury/tools/lsp/mercury-ops/refactorSyntax.qk
+src/tools/lsp/mercury-ops/fixDiagnostic.ts -> not needed: no tool reaches it in today's (lspEngineOperation never names fixDiagnostic)
