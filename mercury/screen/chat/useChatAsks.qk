@@ -46,7 +46,8 @@ function pressed(c: useComposerState.Composer, key: keys.Key, columns: int, mode
   }
   const out = PermissionRequest.press(asking, key, columns, mode)
   const answer = out.answer
-  return { composer: answer == null ? { ...c, permission: out.state } : answeredWith(c, answer), edit: out.edit ?? null }
+  const wanted = out.explain == true ? asking.ask.id : c.explainWanted
+  return { composer: answer == null ? { ...c, permission: out.state, explainWanted: wanted } : answeredWith(c, answer), edit: out.edit ?? null }
 }
 
 function edited(c: useComposerState.Composer, content: string): useComposerState.Composer {
@@ -64,7 +65,16 @@ function queueOf(c: useComposerState.Composer): [int, int] | null {
 }
 
 function view(c: useComposerState.Composer, asking: PermissionRequest.State, facts: useComposerState.Facts, columns: int, termRows: int): string[] {
-  return PermissionRequest.PermissionRequest(asking, permissionMode.permissionModeFromString(facts.permissionMode), queueOf(c), facts.editor, columns, termRows)
+  return PermissionRequest.PermissionRequest(asking, permissionMode.permissionModeFromString(facts.permissionMode), queueOf(c), facts.editor, columns, termRows, facts.now)
+}
+
+function explaining(id: string, seed: permissionExplainer.ExplainSeed | null): int uses files, shell, screen, network, clock, random, secrets {
+  chat.explained(id, seed == null ? null : permissionExplainer.generatePermissionExplanation(seed), clock.now())
+  return 0
+}
+
+door function explain(request: chat.ExplainRequest): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn explaining(request.id, request.seed))
 }
 
 function wait(ask: PermissionRequest.Ask): PermissionRequest.Answer uses clock {
@@ -79,7 +89,13 @@ function wait(ask: PermissionRequest.Ask): PermissionRequest.Answer uses clock {
   return { outcome: "deny", feedback: "" }
 }
 
-function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses files, shell, random, clock, screen {
+function explainSeed(toolName: string, input: json.Value, description: string): permissionExplainer.ExplainSeed | null uses files, shell, secrets {
+  const model = focusedConnector.modelFacts().effective
+  const target = route.pick(model)
+  return target == null ? null : { target, model, toolName, input, description, context: permissionExplainer.extractConversationContext(focusedConnector.records()) }
+}
+
+function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses files, shell, random, clock, screen, secrets {
   const projected = ask.ask
   const shell = PermissionRequest.shellCard(ask.toolName)
   const command = wirecore.text(projected.input, "command")
@@ -100,7 +116,7 @@ function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses
     crewmate: "",
     reason: projected.decisionReason ?? "",
     input: projected.input,
-    shell: shell ? PermissionRequest.shellFacts(ask.toolName, command, projected.suggestions ?? [], wirecore.text(projected.decisionReasonDetail, "type"), filesCwd.getOriginalCwd()) : null,
+    shell: shell ? { ...PermissionRequest.shellFacts(ask.toolName, command, projected.suggestions ?? [], wirecore.text(projected.decisionReasonDetail, "type"), filesCwd.getOriginalCwd()), explain: explainSeed(ask.toolName, projected.input, projected.description ?? PermissionRequest.shellDescription(ask.toolName, projected.input)) } : null,
     file,
     card
   }

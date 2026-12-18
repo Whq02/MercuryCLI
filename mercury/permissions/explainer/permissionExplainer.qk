@@ -1,0 +1,70 @@
+type RiskLevel = "LOW" | "MEDIUM" | "HIGH"
+
+type PermissionExplanation = { explanation: string, reasoning: string, risk: string, riskLevel: RiskLevel }
+
+type ExplainSeed = { target: route.Target, model: string, toolName: string, input: json.Value, description: string, context: string }
+
+const EXPLAINER_SYSTEM_PROMPT = "Look at the shell command the agent wants to run and account for it on three axes: what it does, why the caller is running it, and how it could go wrong."
+
+const EXPLAIN_COMMAND_TOOL_NAME = "explain_command"
+
+const EXPLAIN_COMMAND_SCHEMA = "{\"type\":\"object\",\"properties\":{\"explanation\":{\"type\":\"string\",\"description\":\"What the command does, in 1-2 sentences.\"},\"reasoning\":{\"type\":\"string\",\"description\":\"Why I am running it, in the first person (\\\"I need to …\\\").\"},\"risk\":{\"type\":\"string\",\"description\":\"What could go wrong, under 15 words.\"},\"riskLevel\":{\"type\":\"string\",\"enum\":[\"LOW\",\"MEDIUM\",\"HIGH\"],\"description\":\"LOW: safe dev workflows. MEDIUM: recoverable changes. HIGH: dangerous or irreversible.\"}},\"required\":[\"explanation\",\"reasoning\",\"risk\",\"riskLevel\"]}"
+
+function isPermissionExplainerEnabled(): bool uses files, shell {
+  return globalConfig.getGlobalConfig().permissionExplainerEnabled != false
+}
+
+function extractConversationContext(history: dialog.Turn[]): string {
+  let assistantTexts: string[] = []
+  for (const turn of history) {
+    if (turn.role != "assistant") {
+      continue
+    }
+    assistantTexts.push(turn.parts.filter(part => part.kind == "text").map(part => part.text).join(" "))
+  }
+  const lastThree = assistantTexts.slice(max(0, assistantTexts.length - 3))
+  let budget = 1000
+  let keptNewestFirst: string[] = []
+  for (let i = lastThree.length - 1; i >= 0; i -= 1) {
+    const piece = lastThree[i]
+    if (piece == "" || budget <= 0) {
+      continue
+    }
+    if (piece.length > budget) {
+      keptNewestFirst.push(`${piece.slice(0, budget - 1)}\u{2026}`)
+      budget = 0
+    } else {
+      keptNewestFirst.push(piece)
+      budget -= piece.length
+    }
+  }
+  return keptNewestFirst.reverse().join("\n\n")
+}
+
+function generatePermissionExplanation(seed: ExplainSeed): PermissionExplanation | null uses files, shell, screen, network, clock, random, secrets {
+  if (!isPermissionExplainerEnabled()) {
+    return null
+  }
+  let sections = [`Tool: ${seed.toolName}`]
+  if (seed.description != "") {
+    sections.push(`Description: ${seed.description}`)
+  }
+  sections.push(`Input:\n${seed.input != null && seed.input.kind == "string" ? seed.input.string : json.stringify(seed.input, 2)}`)
+  if (seed.context != "") {
+    sections.push(`Recent conversation context:\n${seed.context}`)
+  }
+  sections.push("Explain this command in context.")
+  const request: dialog.Request = { model: seed.model, systemPrompt: [EXPLAINER_SYSTEM_PROMPT], history: [{ role: "user", parts: [dialog.text(sections.join("\n\n"))] }], tools: [{ name: EXPLAIN_COMMAND_TOOL_NAME, description: "Reports an explanation of a shell command.", schema: EXPLAIN_COMMAND_SCHEMA }], maxOutput: 0, effort: "", thinking: "", querySource: "permission_explainer", toolChoice: EXPLAIN_COMMAND_TOOL_NAME, enablePromptCaching: false }
+  const reply = sideQuestion.sent(seed.target, request)
+  if (reply.fault != null) {
+    return null
+  }
+  for (const part of reply.parts) {
+    if (part.kind == "call") {
+      return json.parse<PermissionExplanation>(part.text) catch {
+        return null
+      }
+    }
+  }
+  return null
+}

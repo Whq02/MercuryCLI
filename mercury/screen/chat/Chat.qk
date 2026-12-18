@@ -88,6 +88,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   let holding: streamToScreen.Live | null = null
   let awaitOperator = false
   while (true) {
+    chat.targeted(chatting.target)
     const heard = await spawn asked(holding, awaitOperator, chatting.target)
     const chosenEffort = useSettingsChange.takeEffortChosen()
     if (chosenEffort != null) {
@@ -268,6 +269,10 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     if (transcript != null) {
       chat.transcriptExported(useChatSearch.exportTranscriptToEditor(transcript, clock.now()), clock.now())
       chat.repaint(clock.now())
+    }
+    const explain = chat.explainRequest()
+    if (explain != null) {
+      useChatAsks.explain(explain)
     }
     const draft = chat.editing()
     if (draft != null) {
