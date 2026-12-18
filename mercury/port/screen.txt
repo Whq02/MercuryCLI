@@ -618,3 +618,6 @@ src/screen/boot-face/logins/context.ts -> mercury/screen/boot-face/BootLoginsScr
 src/screen/boot-face/logins/flowKeys.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded: pick, key, run and receipt keys)
 src/screen/boot-face/logins/runs.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded: a run is loginCommand.begin hosted by SignInFlow; device and handles runs wait for their roads)
 src/screen/widgets/faces/keyPasteGuards.ts -> mercury/screen/widgets/faces/keyPasteGuards.qk (the chat card's guard stays folded in SignInFlow.qk)
+src/screen/rewind-picker/RewindPicker.tsx -> mercury/screen/rewind-picker/RewindPicker.qk (branch and rerun wait on sessions' branch session, summarise on the partial fold; a prompt wrapped as a notice or sent by Saturn or the advisor is not filtered out yet)
+src/screen/rewind-picker/views.tsx -> mercury/screen/rewind-picker/RewindPicker.qk (folded; summarizeView waits with summarise)
+src/screen/chat/useChatRewindPicker.tsx -> mercury/commands/rewind/rewindCommand.qk (folded: the restore goes to the focused session's rewind, a chat with no daemon session is refused by noSessionConnector; message actions not here)
