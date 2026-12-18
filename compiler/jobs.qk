@@ -426,8 +426,8 @@ function depths(p: schema.Piece): int[] {
       const joined = known.get(n)
       if (joined != null) {
         depth = joined
+        live = true
       }
-      live = true
     }
     before.push(depth)
     depth += shift(word)
