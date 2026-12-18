@@ -96,6 +96,9 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   while (true) {
     chat.targeted(chatting.target)
     const heard = await spawn asked(holding, awaitOperator, chatting.target)
+    for (const queueOp of commandQueue.takeQueueOperations()) {
+      transcriptsWriter.recordQueueOperation(chatting.kept.record, queueOp)
+    }
     const chosenEffort = useSettingsChange.takeEffortChosen()
     if (chosenEffort != null) {
       chatting.effort = chosenEffort
