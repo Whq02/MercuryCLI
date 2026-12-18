@@ -315,6 +315,7 @@ function converse(target: route.Target, selector: string, record: string, settin
     processSweepRun.startCockpitRegistry()
     startupProfiler.profileCheckpoint("before_chat_opens")
     startupProfiler.profileReport()
+    bootBeacon.clearBootAttempts()
   }
   if (message != null) {
     requestHeaders.setEntrypoint("headless")

@@ -192,6 +192,7 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
     if (landing.kind == "quit") {
       return 0
     }
+    bootBeacon.stampBootAttempt()
     chosen = landing.record
   }
   let opened: callModelRouter.Opened | null = null

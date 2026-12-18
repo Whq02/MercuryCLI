@@ -362,3 +362,5 @@ src/platform/network/signInResultSlot.ts -> mercury/platform/network/signInResul
 src/platform/environment/agyLaunchRoots.ts -> mercury/platform/environment/agyLaunchRoots.qk (the roots are read once, at the first call, where today's reads them in preflight)
 src/platform/substrate/pidLock.ts -> mercury/platform/substrate/pidLock.qk (a lock's holder records only EPERM for a refusal: the files door names no other errno; a holder's start is read with ps where today's reads a Windows process too)
 src/platform/health/sections/crew/appends.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside)
+src/platform/substrate/bootBeacon.ts -> mercury/platform/substrate/bootBeacon.qk (the enter screen is the boot face the binary draws: an attempt is stamped when it hands over and cleared when the chat opens; the warning names no MERCURY_SPLASH=off, as no splash runs before the binary)
+src/platform/health/sections/crew/boot.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside: invocation-trace waits for observability/invocationTrace)
