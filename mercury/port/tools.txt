@@ -390,10 +390,9 @@ src/tools/shell/pathValidation.ts -> mercury/platform/shell/bash/bashPathValidat
 src/tools/shell/readOnlyValidation.ts -> mercury/platform/shell/bash/readOnlyValidation.qk (a re-export)
 src/tools/read/outline.ts -> mercury/tools/read/outline.qk
 src/tools/read/call/resourceTarget.ts -> mercury/tools/read/call/resourceTarget.qk
-src/tools/ask-question/AskUserQuestionTool.ts -> mercury/tools/ask-question/AskUserQuestionTool.qk (NotYet inside: the ask waits for permissions/cards/ask-user-question)
+src/tools/ask-question/AskUserQuestionTool.ts -> mercury/tools/ask-question/AskUserQuestionTool.qk
 src/tools/ask-question/call.ts -> mercury/tools/ask-question/AskUserQuestionTool.qk (folded)
 src/tools/ask-question/prompt.ts -> mercury/prompts.qk (folded)
-src/tools/kit/meta/askUserQuestion.ts -> mercury/tools/ask-question/AskUserQuestionTool.qk (folded)
 src/tools/engines/change-transaction/contracts.ts -> mercury/tools/engines/change-transaction/changeContracts.qk
 src/tools/engines/change-transaction/receipts.ts -> mercury/tools/engines/change-transaction/receipts.qk
 src/tools/crewmate/agentColors.ts -> mercury/tools/crewmate/agentColors.qk
@@ -449,3 +448,5 @@ src/tools/kit/names/structure.ts -> mercury/tools/kit/names/namesStructure.qk
 src/tools/engines/structure/query.ts -> mercury/tools/engines/structure/structureQuery.qk (on tree-sitter's typescript and tsx grammars, not the TypeScript compiler: a file that doesn't parse is named with the grammar's `line:col syntax error` where today's gives the compiler's message, and the two parsers can disagree on whether a file parses)
 src/tools/engines/structure/tsFacility.ts -> mercury/tools/engines/structure/tsFacility.qk (tree-sitter nodes read as today's kinds, ranges and names; explain's ancestry gives a node with no kind in its table the tree-sitter type in PascalCase)
 src/tools/engines/structure/store.ts -> mercury/tools/engines/structure/structureStore.qk
+src/tools/ask-question/apolloLetters.ts -> mercury/tools/ask-question/apolloLetters.qk
+src/tools/kit/meta/askUserQuestion.ts -> mercury/tools/kit/meta/metaAskUserQuestion.qk

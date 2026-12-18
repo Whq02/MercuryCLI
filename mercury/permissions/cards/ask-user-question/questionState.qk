@@ -1,0 +1,68 @@
+const OTHER_OPTION_VALUE = "__other__"
+
+type QuestionState = { single: string | null, multi: string[], textInputValue: string }
+
+type Composed = { commit: interviewContracts.InterviewAnswerValue, keptDraft: interviewContracts.InterviewAnswerValue | null }
+
+function labelsOf(q: interviewContracts.InterviewQuestion, ids: string[]): string[] {
+  let out: string[] = []
+  for (const id of ids) {
+    for (const option of q.options) {
+      if (option.id == id) {
+        out.push(option.label)
+        break
+      }
+    }
+  }
+  return out
+}
+
+function idsOf(q: interviewContracts.InterviewQuestion, labels: string[]): string[] {
+  let out: string[] = []
+  for (const label of labels) {
+    if (label == OTHER_OPTION_VALUE) {
+      continue
+    }
+    for (const option of q.options) {
+      if (option.label == label) {
+        out.push(option.id)
+        break
+      }
+    }
+  }
+  return out
+}
+
+function empty(): QuestionState {
+  return { single: null, multi: [], textInputValue: "" }
+}
+
+function projectQuestionState(qs: interviewContracts.InterviewQuestionState): QuestionState {
+  const q = qs.question
+  const answer = qs.committed ?? qs.draft
+  const text = qs.note ?? qs.draft?.freeText ?? qs.committed?.freeText ?? ""
+  const labels = labelsOf(q, answer == null ? [] : answer.optionIds)
+  if (q.multiSelect) {
+    return { single: null, multi: text.trim() != "" ? [...labels, OTHER_OPTION_VALUE] : labels, textInputValue: text }
+  }
+  const committed = qs.committed
+  let single: string | null = null
+  if (committed != null) {
+    const committedLabels = labelsOf(q, committed.optionIds)
+    single = committedLabels.length > 0 ? committedLabels[0] : ((committed.freeText ?? "").trim() != "" ? OTHER_OPTION_VALUE : null)
+  }
+  return { single, multi: [], textInputValue: text }
+}
+
+function composeAnswer(question: interviewContracts.InterviewQuestion, labels: string[], typed: string, hasImage: bool): Composed {
+  const optionIds = idsOf(question, labels)
+  const other = labels.includes(OTHER_OPTION_VALUE)
+  const text = typed.trim()
+  let freeText = ""
+  if (other) {
+    freeText = text != "" ? (hasImage ? `${text} (Image attached)` : text) : (hasImage ? "(Image attached)" : "")
+  }
+  const commit: interviewContracts.InterviewAnswerValue = freeText != "" ? { optionIds, freeText } : { optionIds }
+  const keptDraft: interviewContracts.InterviewAnswerValue | null = !question.multiSelect && !other && text != "" ? { optionIds, freeText: text } : null
+  return { commit, keptDraft }
+}

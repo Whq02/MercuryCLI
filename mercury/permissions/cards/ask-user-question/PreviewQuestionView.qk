@@ -1,0 +1,156 @@
+type State = { focusedIndex: int, footer: bool, inNotes: bool, notes: input.Input }
+
+type Pressed = { state: State, intents: QuestionView.Intent[] }
+
+const NOTES_PLACEHOLDER = "Add notes on this design\u{2026}"
+
+function start(ctx: QuestionView.Ctx): State {
+  const selected = ctx.state.single
+  let index = 0
+  if (selected != null) {
+    for (let i = 0; i < ctx.question.options.length; i += 1) {
+      if (ctx.question.options[i].label == selected) {
+        index = i
+        break
+      }
+    }
+  }
+  return { focusedIndex: index, footer: false, inNotes: false, notes: SelectInputOption.field(ctx.state.textInputValue) }
+}
+
+function clamped(s: State, ctx: QuestionView.Ctx): int {
+  return max(0, min(s.focusedIndex, max(0, ctx.question.options.length - 1)))
+}
+
+function layoutOf(ctx: QuestionView.Ctx): interviewLayout.InterviewLayout {
+  return interviewLayout.resolveInterviewLayout(ctx.columns, ctx.contentHeight > 0 ? ctx.contentHeight : ctx.rows, ctx.question)
+}
+
+function exitNotes(s: State, ctx: QuestionView.Ctx): Pressed {
+  let intents: QuestionView.Intent[] = [{ kind: "textFocus", on: false }]
+  const selected = ctx.state.single
+  if (selected != null) {
+    intents.push({ kind: "answer", labels: [selected], multi: false, text: s.notes.text, advance: true })
+  }
+  return { state: { ...s, inNotes: false }, intents }
+}
+
+function press(s: State, ctx: QuestionView.Ctx, key: keys.Key): Pressed {
+  const options = ctx.question.options
+  const index = clamped(s, ctx)
+  const tab = QuestionView.tabKey(key)
+  if (tab != "" && !s.inNotes && !s.footer) {
+    return { state: s, intents: [tab == "tabNext" ? { kind: "tabNext" } : { kind: "tabPrevious" }] }
+  }
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(false))
+  if (s.footer) {
+    if (action == "movePrevious") {
+      return { state: { ...s, footer: false, focusedIndex: max(0, options.length - 1) }, intents: [] }
+    }
+    if (action == "activate") {
+      return { state: s, intents: [{ kind: "discuss" }] }
+    }
+    if (action == "cancel") {
+      return { state: s, intents: [{ kind: "cancel" }] }
+    }
+    return { state: s, intents: [] }
+  }
+  if (s.inNotes) {
+    if (action == "cancel" || (key.name == "enter" && !key.shift && !key.alt)) {
+      return exitNotes(s, ctx)
+    }
+    const notes = input.apply(s.notes, key, layoutOf(ctx).notesInputWidth, BaseTextInput.look(NOTES_PLACEHOLDER, "", 1, useMercuryTokens.theme().text)).input
+    return { state: { ...s, notes }, intents: notes.text == s.notes.text ? [] : [{ kind: "update", labels: null, text: notes.text }] }
+  }
+  if (action == "movePrevious") {
+    return { state: { ...s, focusedIndex: index > 0 ? index - 1 : index }, intents: [] }
+  }
+  if (action == "moveNext") {
+    return index >= options.length - 1 ? { state: { ...s, footer: true }, intents: [] } : { state: { ...s, focusedIndex: min(options.length - 1, index + 1) }, intents: [] }
+  }
+  if (action == "activate") {
+    if (index >= options.length) {
+      return { state: s, intents: [] }
+    }
+    const label = options[index].label
+    return { state: s, intents: [{ kind: "update", labels: [label], text: null }, { kind: "answer", labels: [label], multi: false, text: s.notes.text, advance: true }] }
+  }
+  if (action == "cancel") {
+    return { state: s, intents: [{ kind: "cancel" }] }
+  }
+  const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  if (typed == "n") {
+    return { state: { ...s, inNotes: true, notes: input.end(s.notes) }, intents: [{ kind: "textFocus", on: true }] }
+  }
+  if (typed.length == 1 && "123456789".includes(typed)) {
+    const target = (parseInt(typed) ?? 0) - 1
+    if (target >= 0 && target < options.length) {
+      return { state: { ...s, focusedIndex: target }, intents: [] }
+    }
+  }
+  return { state: s, intents: [] }
+}
+
+function optionRows(s: State, ctx: QuestionView.Ctx): string[] {
+  const theme = useMercuryTokens.theme()
+  const index = clamped(s, ctx)
+  let rows: string[] = []
+  for (let i = 0; i < ctx.question.options.length; i += 1) {
+    const label = ctx.question.options[i].label
+    const isFocused = !s.footer && !s.inNotes && index == i
+    const isSelected = ctx.state.single == label
+    const ordinal = ctx.apollo && i < apolloLetters.APOLLO_OPTION_LETTERS.length ? apolloLetters.APOLLO_OPTION_LETTERS[i] : `${i + 1}`
+    const ink: int | null = isSelected ? theme.success : isFocused ? theme.suggestion : null
+    const words = ` ${label}`
+    const shown = ink == null ? (isFocused ? style.paint(words, { ...style.plain(), bold: true }) : words) : style.paint(words, { ...color.ink(ink), bold: isFocused })
+    rows.push(`${isFocused ? color.paint("\u{276f}", theme.suggestion) : " "}${ThemedText.dimColor(` ${ordinal}.`)}${shown}${isSelected ? color.paint(` ${glyphs.GLYPH.check}`, theme.success) : ""}`)
+  }
+  return rows
+}
+
+function notesRow(s: State, layout: interviewLayout.InterviewLayout): string[] {
+  const theme = useMercuryTokens.theme()
+  const head = `${color.paint("Notes:", theme.suggestion)} `
+  let field: string[] = []
+  if (s.inNotes) {
+    field = BaseTextInput.BaseTextInput(s.notes.text, s.notes.at, layout.notesInputWidth, 1, NOTES_PLACEHOLDER, "", theme.text, true, null, [], null).rows
+  } else {
+    field = [style.paint(s.notes.text != "" ? s.notes.text : "press n to add notes", { ...ThemedText.dim(), italic: true })]
+  }
+  const row = head + (field.length > 0 ? field[0] : "")
+  return layout.notesInline ? ["", row] : [row]
+}
+
+function sideBySide(left: string[], leftWidth: int, right: string[]): string[] {
+  let out: string[] = []
+  for (let i = 0; i < max(left.length, right.length); i += 1) {
+    const l = i < left.length ? left[i] : ""
+    out.push(`${compositor.fit(l, leftWidth)}  ${i < right.length ? right[i] : ""}`)
+  }
+  return out
+}
+
+function PreviewQuestionView(s: State, ctx: QuestionView.Ctx): string[] {
+  const theme = useMercuryTokens.theme()
+  const width = ctx.columns
+  const layout = layoutOf(ctx)
+  const index = clamped(s, ctx)
+  const focused = index < ctx.question.options.length ? ctx.question.options[index].preview ?? "" : ""
+  const box = PreviewBox.PreviewBox(focused != "" ? focused : "No preview available", layout.previewMaxLines, min(ctx.contentWidth, layout.previewContentWidth), layout.previewContentWidth + 4, 0)
+  const notes = notesRow(s, layout)
+  let body: string[] = [""]
+  if (layout.mode == "side-by-side") {
+    body = [...body, ...sideBySide(optionRows(s, ctx), layout.optionPaneWidth, [...box, ...notes])]
+  } else {
+    body = [...body, ...optionRows(s, ctx)]
+    if (layout.mode == "stacked") {
+      body = [...body, "", ...box]
+    }
+    body = [...body, ...notes]
+  }
+  const tabHint = ctx.questions.length > 1 ? " \u{b7} Tab to switch questions" : ""
+  const help = `Enter to select \u{b7} \u{2191}/\u{2193} to navigate \u{b7} n to add notes${tabHint} \u{b7} Esc to cancel`
+  const footer = s.footer ? `${color.paint("\u{276f}", theme.suggestion)} ${color.paint(metaAskUserQuestion.DISCUSS_OPTION_LABEL, theme.suggestion)}` : `  ${metaAskUserQuestion.DISCUSS_OPTION_LABEL}`
+  const content = [...body, "", Divider.Divider(width, theme.inactive, "\u{2500}", 0, ""), footer, "", color.paint(help, theme.inactive)]
+  return ["", Divider.Divider(width, theme.inactive, "\u{2500}", 0, ""), QuestionNavigationBar.QuestionNavigationBar(ctx.questions, ctx.index, ctx.answers, ctx.hideSubmitTab, width), "", ...QuestionView.title(ctx.question.text, width), ...QuestionView.filled(content, ctx.contentHeight)]
+}

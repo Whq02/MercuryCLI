@@ -656,3 +656,12 @@ src/screen/kit-menu-model/presetWear.ts -> mercury/screen/kit-menu-model/presetW
 src/screen/kit-menu-model/resolvedKit.ts -> mercury/screen/kit-menu-model/resolvedKit.qk
 src/screen/messages/RateLimitMessage.tsx -> mercury/screen/messages/RateLimitMessage.qk
 src/screen/messages/savedCloseNote.ts -> mercury/screen/messages/savedCloseNote.qk
+src/screen/select/Select.tsx -> mercury/screen/select/Select.qk
+src/screen/select/select-option.tsx -> mercury/screen/select/Select.qk (folded)
+src/screen/select/use-select-state.ts -> mercury/screen/select/Select.qk (folded)
+src/screen/select/useSelectInput.ts -> mercury/screen/select/Select.qk (folded)
+src/screen/select/SelectMulti.tsx -> mercury/screen/select/SelectMulti.qk
+src/screen/select/useMultiSelectState.ts -> mercury/screen/select/SelectMulti.qk (folded)
+src/screen/select/SelectInputOption.tsx -> mercury/screen/select/SelectInputOption.qk (pasting an image into the field, its chips and the paste error wait)
+src/screen/select/optionMap.ts -> mercury/screen/select/optionMap.qk
+src/screen/tool-views/askUserQuestion.tsx -> mercury/screen/tool-views/toolViewsAskUserQuestion.qk

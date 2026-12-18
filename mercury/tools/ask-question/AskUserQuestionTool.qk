@@ -128,9 +128,5 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (invalid != "") {
     fail tools.Refused { why: invalid }
   }
-  const answers = input.answers
-  if (answers == null) {
-    fail tools.Refused { why: prompts.browserNotYet("AskUserQuestion's card (permissions/cards/ask-user-question): the ask's answer carries no input yet") }
-  }
-  return { ...tool.answer(use, resultText(input, answers)), toolUseResult: data(given) }
+  return { ...tool.answer(use, resultText(input, input.answers ?? new Map())), toolUseResult: data(given) }
 }
