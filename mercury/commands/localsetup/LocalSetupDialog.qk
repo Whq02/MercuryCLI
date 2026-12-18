@@ -329,7 +329,7 @@ door function switchTaken(): setupTypes.SessionSwitch | null {
   return outcome
 }
 
-function ask(plan: setupTypes.SetupStepPlan): setupTypes.SetupConsent uses clock, screen {
+function ask(plan: setupTypes.SetupStepPlan): setupTypes.SetupConsent uses clock, screen, files, shell {
   if (stopRequested()) {
     return { kind: "stop", pick: "" }
   }
@@ -415,7 +415,7 @@ function summaryOf(summary: setupTypes.SetupSummary): Summary {
   return out
 }
 
-function emit(event: setupTypes.SetupEvent) uses clock, screen {
+function emit(event: setupTypes.SetupEvent) uses clock, screen, files, shell {
   const plan = event.plan
   const result = event.result
   const summary = event.summary
@@ -432,7 +432,7 @@ function emit(event: setupTypes.SetupEvent) uses clock, screen {
   chat.repaint(clock.now())
 }
 
-function switchModel(model: string): setupTypes.SessionSwitch uses clock, screen {
+function switchModel(model: string): setupTypes.SessionSwitch uses clock, screen, files, shell {
   switchAsked(model)
   chat.repaint(clock.now())
   while (true) {

@@ -1166,7 +1166,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, now: int): sett
   return { position: 0 }
 }
 
-function say(text: string) uses screen, clock {
+function say(text: string) uses screen, clock, files, shell {
   if (heard(text)) {
     chat.repaint(clock.now())
   } else {
@@ -1174,7 +1174,7 @@ function say(text: string) uses screen, clock {
   }
 }
 
-function show(lines: string[]): bool uses screen, clock {
+function show(lines: string[]): bool uses screen, clock, files, shell {
   if (!shown(lines)) {
     return false
   }
@@ -1182,7 +1182,7 @@ function show(lines: string[]): bool uses screen, clock {
   return true
 }
 
-function landed(receipt: string, ok: bool): int uses screen, clock {
+function landed(receipt: string, ok: bool): int uses screen, clock, files, shell {
   if (!show([receipt])) {
     if (ok) {
       screen.print(receipt)

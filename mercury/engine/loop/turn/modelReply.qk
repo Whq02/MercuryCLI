@@ -65,7 +65,7 @@ function cutToolCallOf(reply: dialog.Reply, refused: toolCallGate.RefusedToolCal
   return null
 }
 
-function cutToolCallRecovered(target: route.Target, request: dialog.Request, session: chat.Session, mut state: turnState.TurnState, reply: dialog.Reply, refused: toolCallGate.RefusedToolCall[]): bool uses screen {
+function cutToolCallRecovered(target: route.Target, request: dialog.Request, session: chat.Session, mut state: turnState.TurnState, reply: dialog.Reply, refused: toolCallGate.RefusedToolCall[]): bool uses screen, files, shell {
   const cut = cutToolCallOf(reply, refused)
   if (cut == null) {
     return false

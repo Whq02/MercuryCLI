@@ -52,7 +52,7 @@ function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: s
 }
 
 function pricingModel(requested: string, served: string | null): string uses files, shell, screen, clock, random, secrets {
-  if (served == null || served == "" || factsCapabilities.getCanonicalName(served) == factsCapabilities.getCanonicalName(requested)) {
+  if (served == null || served == "" || modelNames.getCanonicalName(served) == modelNames.getCanonicalName(requested)) {
     return requested
   }
   const basis = catch modelCost.modelPricingBasis(served)
@@ -287,7 +287,7 @@ function credentialTurnsOf(value: json.Value): Map<string, Map<string, Map<strin
   return out
 }
 
-function withDerivedLimits(usage: Map<string, processState.ModelUsage>): Map<string, processState.ModelUsage> {
+function withDerivedLimits(usage: Map<string, processState.ModelUsage>): Map<string, processState.ModelUsage> uses files, shell {
   let out: Map<string, processState.ModelUsage> = new Map()
   for (const model of usage.keys()) {
     const record = usage.get(model)
@@ -366,13 +366,13 @@ function pluralizeLines(count: int): string {
   return `${count} ${count == 1 ? "line" : "lines"}`
 }
 
-function usageRowName(model: string): string {
-  const canonical = factsCapabilities.getCanonicalName(model)
+function usageRowName(model: string): string uses files, shell {
+  const canonical = modelNames.getCanonicalName(model)
   const parsed = builtInModelTable.parseFirstPartyGeneration(model)
   return parsed != null && parsed.stem == canonical ? parsed.spelled : canonical
 }
 
-function formatTotalCost(): string uses clock {
+function formatTotalCost(): string uses clock, files, shell {
   const unknownNote = processState.hasUnknownModelCost() ? " (costs may be inaccurate due to usage of unknown models)" : ""
   let lines: string[] = [
     labelled("Total cost:", `${spendSpelling.formatSessionCost(processState.getTotalCostUSD(), processState.getTotalUnpricedTurns())}${unknownNote}`),

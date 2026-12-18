@@ -50,7 +50,7 @@ function tokensOf(data: json.Value, now: int, standing: string | null): Tokens f
   return { accessToken, refreshToken: refreshToken ?? "", expiresAtMs }
 }
 
-function pickProfile(run: slotSignIn.Run, profiles: kiroManagement.KiroProfile[]): kiroManagement.KiroProfile uses clock, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+function pickProfile(run: slotSignIn.Run, profiles: kiroManagement.KiroProfile[]): kiroManagement.KiroProfile uses clock, screen, files, shell fails slotSignIn.Failed | slotSignIn.Stopped {
   if (profiles.length == 1) {
     return profiles[0]
   }

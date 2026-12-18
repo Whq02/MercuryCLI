@@ -1,6 +1,6 @@
-function getModelBetas(model: string, subscriber: bool): string[] uses shell {
+function getModelBetas(model: string, subscriber: bool): string[] uses shell, files {
   let betas: string[] = []
-  if (subscriber && !factsCapabilities.getCanonicalName(model).includes("haiku")) {
+  if (subscriber && !modelNames.getCanonicalName(model).includes("haiku")) {
     betas.push(betaHeaders.CODING_20250219_BETA_HEADER)
   }
   if (subscriber) {
@@ -19,7 +19,7 @@ function getModelBetas(model: string, subscriber: bool): string[] uses shell {
   return betas
 }
 
-function getMergedBetas(model: string, subscriber: bool, isAgenticQuery: bool): string[] uses shell {
+function getMergedBetas(model: string, subscriber: bool, isAgenticQuery: bool): string[] uses shell, files {
   let merged = getModelBetas(model, subscriber)
   if (isAgenticQuery && subscriber && !merged.includes(betaHeaders.CODING_20250219_BETA_HEADER)) {
     merged.push(betaHeaders.CODING_20250219_BETA_HEADER)

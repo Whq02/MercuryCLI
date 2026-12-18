@@ -126,7 +126,7 @@ function clicked(mut p: DefaultPick, action: string, now: int) uses files, shell
   settle(p, clickEvents(p, action), now)
 }
 
-function drawn(p: DefaultPick, tokens: mercuryTokens.Tokens): MercuryModelPicker.Drawn | null {
+function drawn(p: DefaultPick, tokens: mercuryTokens.Tokens): MercuryModelPicker.Drawn | null uses files, shell {
   try {
     return MercuryModelPicker.draw(p.props, p.state, p.slot, tokens)
   } catch (e: engineRows.NotYet) {

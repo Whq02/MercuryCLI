@@ -163,7 +163,7 @@ function runInstall(plan: setupTypes.InstallPlan): setupTypes.ExecResult uses fi
   return setupIo.runSetupCommand(argv[0], argv.slice(1), { timeoutMs: setupTypes.SETUP_EXEC_TIMEOUT_MS })
 }
 
-function waitForInstall(plan: setupTypes.InstallPlan, run: setupTypes.SetupRun, onWait: (line: string) => void uses clock, screen): setupTypes.OllamaInstallFound uses files, shell, clock, screen {
+function waitForInstall(plan: setupTypes.InstallPlan, run: setupTypes.SetupRun, onWait: (line: string) => void uses files, shell, clock, screen): setupTypes.OllamaInstallFound uses files, shell, clock, screen {
   const started = clock.now()
   let last = findOllamaInstall()
   while (last.found == "none" && clock.now() - started < setupTypes.SETUP_INSTALL_WAIT_MS && !run.stopped()) {

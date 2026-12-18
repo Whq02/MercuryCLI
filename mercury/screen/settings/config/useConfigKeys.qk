@@ -6,7 +6,7 @@ function printable(key: keys.Key): bool {
   return c >= 32 && c != 127
 }
 
-function useConfigKeys(mut s: Config.ConfigState, key: keys.Key, shown: configItems.SettingsItem[], geometry: settingsPopup.SettingsPopupGeometry, kit: configItems.ConfigRowKit, outside: bool, now: int) {
+function useConfigKeys(mut s: Config.ConfigState, key: keys.Key, shown: configItems.SettingsItem[], geometry: settingsPopup.SettingsPopupGeometry, kit: configItems.ConfigRowKit, outside: bool, now: int) uses files, shell {
   if (key.name == "escape") {
     useConfigExits.escape(s, outside)
     return

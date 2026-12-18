@@ -14,13 +14,13 @@ const THINKING_READ_BY: Map<string, string[]> = {
   "claude-haiku-5-5": []
 }
 
-function isSameModel(a: string, b: string): bool {
-  return factsCapabilities.getCanonicalName(a) == factsCapabilities.getCanonicalName(b)
+function isSameModel(a: string, b: string): bool uses files, shell {
+  return modelNames.getCanonicalName(a) == modelNames.getCanonicalName(b)
 }
 
-function readsThinkingOf(target: string, writer: string): bool {
-  const to = factsCapabilities.getCanonicalName(target)
-  const from = factsCapabilities.getCanonicalName(writer)
+function readsThinkingOf(target: string, writer: string): bool uses files, shell {
+  const to = modelNames.getCanonicalName(target)
+  const from = modelNames.getCanonicalName(writer)
   if (to == from) {
     return true
   }
@@ -72,7 +72,7 @@ function stripThinkingFromIndex(history: dialog.Turn[], fromIndex: int): dialog.
   return out
 }
 
-function carriesThinking(turn: dialog.Turn, target: string, prefix: string | null, dropped: Map<string, int[]>): bool {
+function carriesThinking(turn: dialog.Turn, target: string, prefix: string | null, dropped: Map<string, int[]>): bool uses files, shell {
   const model = turn.model ?? ""
   if (isSameModel(model, target)) {
     return true
@@ -83,7 +83,7 @@ function carriesThinking(turn: dialog.Turn, target: string, prefix: string | nul
   return (dropped.get(turn.id ?? "") ?? []).length == 0
 }
 
-function stripThinkingFromOtherModels(history: dialog.Turn[], target: string, prefix: string | null, dropped: Map<string, int[]>): dialog.Turn[] {
+function stripThinkingFromOtherModels(history: dialog.Turn[], target: string, prefix: string | null, dropped: Map<string, int[]>): dialog.Turn[] uses files, shell {
   return history.map(turn => {
     const model = turn.model ?? ""
     return turn.role == "assistant" && model != "" && !carriesThinking(turn, target, prefix, dropped) ? withoutThinking(turn, NOT_CARRIED) : turn
@@ -565,7 +565,7 @@ function modelSwitchReceipt(owner: string, history: dialog.Turn[], currentModel:
   const writers = foreign.models.map(model => engineModel.getPublicModelDisplayName(model) ?? model).join(", ")
   const one = foreign.count == 1
   return {
-    key: `${owner}|${previous.row ?? previous.id ?? ""}|${factsCapabilities.getCanonicalName(currentModel)}`,
+    key: `${owner}|${previous.row ?? previous.id ?? ""}|${modelNames.getCanonicalName(currentModel)}`,
     text: `Preserved thinking: ${foreign.count} ${one ? "thinking block" : "thinking blocks"} written by ${writers} ${one ? "stays" : "stay"} out of the requests to ${engineModel.getPublicModelDisplayName(currentModel) ?? currentModel} (the conversation switched models); the model re-plans without ${one ? "it" : "them"}.`
   }
 }

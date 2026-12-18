@@ -8,7 +8,7 @@ type Wire = {
   thinkingPrefix: string | null
 }
 
-function thinkingParam(model: string, effort: string, config: thinking.ThinkingConfig, display: thinkingDisplay.ThinkingDisplay | null, maxTokens: int): string {
+function thinkingParam(model: string, effort: string, config: thinking.ThinkingConfig, display: thinkingDisplay.ThinkingDisplay | null, maxTokens: int): string uses files, shell {
   if (config.type == "disabled") {
     return factsCapabilities.modelThinkingOffIsBetweenTools(model, effort) ? "{\"type\":\"between_tools\"}" : ""
   }

@@ -102,11 +102,11 @@ type SetupEvent = { type: "step" | "progress" | "result" | "done", plan?: SetupS
 
 type SessionSwitch = { settled: "applied" | "queued" | "no-op" | "cancelled-pending" | "refused" | "unavailable", settledBy: "daemon" | "in-process" | "none", settledDetail?: string, saved: string }
 
-type SessionModelSwitch = (model: string) => SessionSwitch uses clock, screen
+type SessionModelSwitch = (model: string) => SessionSwitch uses files, shell, clock, screen
 
 type SetupRun = {
-  ask: (plan: SetupStepPlan) => SetupConsent uses clock, screen,
-  emit: (event: SetupEvent) => void uses clock, screen,
+  ask: (plan: SetupStepPlan) => SetupConsent uses files, shell, clock, screen,
+  emit: (event: SetupEvent) => void uses files, shell, clock, screen,
   stopped: () => bool,
   switchModel: SessionModelSwitch
 }

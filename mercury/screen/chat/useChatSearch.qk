@@ -334,7 +334,7 @@ function TranscriptFooter(state: AppStateStore.AppState, columns: int): string[]
   return [color.paint(repeat("\u{2500}", max(0, columns)).join(""), tok.borderSubtle), row]
 }
 
-function view(state: AppStateStore.AppState, columns: int): composer.View {
+function view(state: AppStateStore.AppState, columns: int): composer.View uses files, shell {
   const facts = useComposerState.facts(state)
   const lead: string[] = facts.compact ? [] : [SwitchboardTagBar.FocusedSessionStatusRow(facts, columns)]
   const bottom = state.transcript.search.bar ? TranscriptSearchBar(state.transcript.search, columns) : TranscriptFooter(state, columns)

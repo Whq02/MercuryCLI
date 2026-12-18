@@ -14,7 +14,7 @@ function unread(): LiveContextUsage {
   return { usedPct: null, window: 0, compactAtPct: null, usedTokens: null, fillSource: null, windowSource: null, windowPinned: false }
 }
 
-function getLiveContextUsage(history: dialog.Turn[], model: string): LiveContextUsage {
+function getLiveContextUsage(history: dialog.Turn[], model: string): LiveContextUsage uses files, shell {
   if (model == "") {
     return unread()
   }

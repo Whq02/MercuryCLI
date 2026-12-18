@@ -39,7 +39,7 @@ function chooseModel(mut s: Config.ConfigState, outcome: ChoicePicker.Outcome) {
   }
 }
 
-function openModel(mut s: Config.ConfigState) {
+function openModel(mut s: Config.ConfigState) uses files, shell {
   const model = crewmateDefaults(s.config).model
   const current = model == null || model == configItems.CREWMATE_INHERIT_ROW.id ? configItems.CREWMATE_INHERIT_ROW.id : pickerRows.modelChoiceRow(model)
   s.choice = ChoicePicker.MercuryModelChoicePicker([configItems.CREWMATE_INHERIT_ROW], current, s.facts.models, { rows: s.geometry.rowBudget, columns: s.geometry.inner, width: s.geometry.inner })

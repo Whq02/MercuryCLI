@@ -48,7 +48,7 @@ function resolveAgentEstate(result: agentDefinition.AgentDefinitionsResult): Map
   return entries
 }
 
-function resolveEffectiveAgentRuntime(agent: agentDefinition.AgentDefinition, ctx: RuntimeContext): EffectiveAgentRuntime {
+function resolveEffectiveAgentRuntime(agent: agentDefinition.AgentDefinition, ctx: RuntimeContext): EffectiveAgentRuntime uses files, shell {
   const modelIntent = agent.model ?? crewmateModel.getDefaultCrewmateModel()
   const model = crewmateModel.getCrewmateModel(agent.model ?? null, ctx.parentModel, "", ctx.defaultModel)
   const effortInput = agent.effort ?? ctx.sessionEffort

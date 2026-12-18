@@ -158,7 +158,7 @@ function local(zones: click.Zone[], name: string, kind: "press" | "drag" | "rele
   return { name, kind, row: max(0, min(reach.rows - 1, row - reach.top)), column: max(0, min(reach.width - 1, column - reach.left)), clicks }
 }
 
-function gestured(mut state: AppStateStore.AppState, g: Gesture, columns: int, rows: int): string {
+function gestured(mut state: AppStateStore.AppState, g: Gesture, columns: int, rows: int): string uses files, shell {
   switch (g.name) {
     case "input":
       const took = composerSelection.gesture(state.composer, g, useComposerState.facts(state), columns, rows)
@@ -184,14 +184,14 @@ function span(view: pane.Pane, row: int, column: int, worded: bool): [int, int] 
   return worded ? pane.word(view, row, column) : [0, max(0, view.width - 1)]
 }
 
-function entered(mut state: AppStateStore.AppState, action: string) {
+function entered(mut state: AppStateStore.AppState, action: string) uses files, shell {
   const cut = action.indexOf(" ")
   if (cut > 0 && action.slice(0, cut) == "type") {
     state.composer = composer.hovered(state.composer, action.slice(cut + 1), useComposerState.facts(state))
   }
 }
 
-function clicked(mut state: AppStateStore.AppState, action: string): string | null {
+function clicked(mut state: AppStateStore.AppState, action: string): string | null uses files, shell {
   const cut = action.indexOf(" ")
   const verb = cut < 0 ? action : action.slice(0, cut)
   const rest = cut < 0 ? "" : action.slice(cut + 1)

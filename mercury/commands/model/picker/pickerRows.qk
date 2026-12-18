@@ -43,11 +43,11 @@ function gate(opt: modelOptions.ModelOption, row: modelPickerChoice.ModelChoice)
   return (opt.cataloguePending ?? false) ? { ...row, pending: true, gatedReason: why } : { ...row, gated: true, gatedReason: why }
 }
 
-function windowOf(model: string, no1m: bool): int {
+function windowOf(model: string, no1m: bool): int uses files, shell {
   return factsCapabilities.resolveContextWindowWith(model, no1m).effectiveWindow
 }
 
-function modelChoiceOf(opt: modelOptions.ModelOption, no1m: bool): modelPickerChoice.ModelChoice {
+function modelChoiceOf(opt: modelOptions.ModelOption, no1m: bool): modelPickerChoice.ModelChoice uses files, shell {
   const group = opt.group ?? modelOptions.ANTHROPIC_MODEL_GROUP
   if (modelOptions.isProviderActionRow(opt.value)) {
     const door = opt.catalogueDoor

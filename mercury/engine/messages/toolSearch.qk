@@ -36,12 +36,12 @@ function getAutoPercent(): int uses shell {
   return parseAutoPercentage(value)
 }
 
-function modelSupportsToolReference(model: string): bool {
+function modelSupportsToolReference(model: string): bool uses files, shell {
   return !model.toLowerCase().includes("haiku") || haikuTakesToolReferences(model)
 }
 
-function haikuTakesToolReferences(model: string): bool {
-  const canonical = factsCapabilities.getCanonicalName(model)
+function haikuTakesToolReferences(model: string): bool uses files, shell {
+  const canonical = modelNames.getCanonicalName(model)
   return canonical == "claude-haiku-5-5" || canonical.includes("claude-haiku-4-5")
 }
 

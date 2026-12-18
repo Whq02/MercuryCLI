@@ -4,7 +4,7 @@ type Window = { model: string, setting: localWindow.LocalWindowSetting | null }
 
 type Outcome = { closed: bool, selected: string | null, signIn: string | null, window: Window | null }
 
-function MercuryModelChoicePicker(leading: modelPickerChoice.ModelChoice[], current: string, facts: mercuryModel.Facts, slot: MercuryModelPicker.Slot): ChoicePick {
+function MercuryModelChoicePicker(leading: modelPickerChoice.ModelChoice[], current: string, facts: mercuryModel.Facts, slot: MercuryModelPicker.Slot): ChoicePick uses files, shell {
   let catalogue: modelPickerChoice.ModelChoice[] = []
   for (const option of modelOptions.getModelOptions()) {
     catalogue.push(pickerRows.modelChoiceOf(option, facts.no1m))
@@ -63,7 +63,7 @@ function settled(events: MercuryModelPicker.Event[]): Outcome {
   return out
 }
 
-function press(mut p: ChoicePick, key: keys.Key, tokens: mercuryTokens.Tokens): Outcome {
+function press(mut p: ChoicePick, key: keys.Key, tokens: mercuryTokens.Tokens): Outcome uses files, shell {
   try {
     const out = MercuryModelPicker.press(p.props, p.state, key, false, p.slot, tokens)
     p.state = out.state
@@ -73,7 +73,7 @@ function press(mut p: ChoicePick, key: keys.Key, tokens: mercuryTokens.Tokens): 
   }
 }
 
-function clicked(mut p: ChoicePick, action: string): Outcome {
+function clicked(mut p: ChoicePick, action: string): Outcome uses files, shell {
   try {
     const out = MercuryModelPicker.clicked(p.props, p.state, action, p.slot)
     p.state = out.state
@@ -83,7 +83,7 @@ function clicked(mut p: ChoicePick, action: string): Outcome {
   }
 }
 
-function drawn(p: ChoicePick, tokens: mercuryTokens.Tokens): MercuryModelPicker.Drawn | null {
+function drawn(p: ChoicePick, tokens: mercuryTokens.Tokens): MercuryModelPicker.Drawn | null uses files, shell {
   try {
     return MercuryModelPicker.draw(p.props, p.state, p.slot, tokens)
   } catch (e: engineRows.NotYet) {

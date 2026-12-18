@@ -10,7 +10,7 @@ function firstPartyFamilyToken(canonical: string): string | null {
   return m == null ? null : regex.group(m, canonical, 1)
 }
 
-function wordNamesParentFamily(word: string, parentModel: string): bool {
+function wordNamesParentFamily(word: string, parentModel: string): bool uses files, shell {
   const lowered = word.trim().toLowerCase()
   const parent = route.pick(parentModel)
   if (parent == null) {
@@ -23,16 +23,16 @@ function wordNamesParentFamily(word: string, parentModel: string): bool {
   if (!modelNameRoad.FIRST_PARTY_FAMILY_WORDS.includes(lowered) || parent.family != "anthropic") {
     return false
   }
-  const parentFamily = firstPartyFamilyToken(factsCapabilities.getCanonicalName(parentModel))
-  const wordFamily = firstPartyFamilyToken(factsCapabilities.getCanonicalName(engineModel.parseUserSpecifiedModel(lowered)))
+  const parentFamily = firstPartyFamilyToken(modelNames.getCanonicalName(parentModel))
+  const wordFamily = firstPartyFamilyToken(modelNames.getCanonicalName(engineModel.parseUserSpecifiedModel(lowered)))
   return parentFamily != null && parentFamily == wordFamily
 }
 
-function resolveModelWord(word: string, parentModel: string): string {
+function resolveModelWord(word: string, parentModel: string): string uses files, shell {
   return wordNamesParentFamily(word, parentModel) ? parentModel : engineModel.parseUserSpecifiedModel(word)
 }
 
-function getCrewmateModel(agentModel: string | null, parentModel: string, toolSpecifiedModel: string, defaultModel: string | null): string {
+function getCrewmateModel(agentModel: string | null, parentModel: string, toolSpecifiedModel: string, defaultModel: string | null): string uses files, shell {
   if (toolSpecifiedModel != "") {
     return resolveModelWord(toolSpecifiedModel, parentModel)
   }

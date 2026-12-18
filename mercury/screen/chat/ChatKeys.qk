@@ -14,11 +14,11 @@ function advance(mut s: chat.Screen, bytes: string, now: int): int uses files, s
   return min(min(useBlink.wait(now), pasteWait < 0 ? IDLE : pasteWait), s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : s.state.crewOrders.length > 0 ? TICK : s.state.crew.some(seat => seat.state == "running") ? CREW : composer.breathing(s.state.composer, useComposerState.facts(s.state)) ? liveGlyphs.READY_TICK_MS : IDLE)
 }
 
-function queued(mut s: chat.Screen, line: string, fromKeybinding: bool) {
+function queued(mut s: chat.Screen, line: string, fromKeybinding: bool) uses files, shell {
   queuedWith(s, line, fromKeybinding, new Map())
 }
 
-function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, pastedContents: Map<int, configSchema.PastedContent>) {
+function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, pastedContents: Map<int, configSchema.PastedContent>) uses files, shell {
   let state = s.state
   const forward = useComposerSubmit.submit(state, line, fromKeybinding, pastedContents)
   s.state = state
@@ -38,7 +38,7 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
   }
 }
 
-function heard(mut s: chat.Screen, event: dialog.Event, now: int) uses screen, clock {
+function heard(mut s: chat.Screen, event: dialog.Event, now: int) uses screen, clock, files, shell {
   let live = s.state.live
   streamToScreen.handle(live, event, now)
   s.state.live = live

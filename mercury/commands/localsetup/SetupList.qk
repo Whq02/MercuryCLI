@@ -105,7 +105,7 @@ door function live(epoch: int): bool {
   return list.open && list.epoch == epoch
 }
 
-door function put(epoch: int, group: setupList.SetupGroup, read: setupList.SetupGroupRead) uses clock, screen {
+door function put(epoch: int, group: setupList.SetupGroup, read: setupList.SetupGroupRead) uses clock, screen, files, shell {
   if (list.epoch != epoch) {
     return
   }
@@ -113,14 +113,14 @@ door function put(epoch: int, group: setupList.SetupGroup, read: setupList.Setup
   chat.repaint(clock.now())
 }
 
-door function putHub(epoch: int, search: string, read: setupList.SetupGroupRead) uses clock, screen {
+door function putHub(epoch: int, search: string, read: setupList.SetupGroupRead) uses clock, screen, files, shell {
   if (list.epoch == epoch && list.search == search) {
     list.reads.set("hub", read)
     chat.repaint(clock.now())
   }
 }
 
-door function machineRead(epoch: int, machine: setupList.SetupMachine) uses clock, screen {
+door function machineRead(epoch: int, machine: setupList.SetupMachine) uses clock, screen, files, shell {
   if (list.epoch == epoch) {
     list.machine = machine
     chat.repaint(clock.now())
@@ -204,7 +204,7 @@ function slotOf(geometry: settingsPopup.SettingsPopupGeometry): MercuryModelPick
   return { rows: max(1, geometry.rowBudget), columns: max(1, geometry.inner), width: max(1, geometry.inner) }
 }
 
-function told(mut l: ListState, props: MercuryModelPicker.Props, state: MercuryModelPicker.State, slot: MercuryModelPicker.Slot) {
+function told(mut l: ListState, props: MercuryModelPicker.Props, state: MercuryModelPicker.State, slot: MercuryModelPicker.Slot) uses files, shell {
   const frame = props.frame
   if (frame == null) {
     return
@@ -237,7 +237,7 @@ door function held(geometry: settingsPopup.SettingsPopupGeometry): bool uses fil
   return true
 }
 
-door function drawn(geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): string[] {
+door function drawn(geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): string[] uses files, shell {
   const props = list.props
   const state = list.picker
   if (props == null || state == null) {
@@ -270,7 +270,7 @@ function selected(mut l: ListState, value: string, now: int) {
   }
 }
 
-door function pressed(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens, now: int) {
+door function pressed(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens, now: int) uses files, shell {
   const props = list.props
   const state = list.picker
   if (props == null || state == null) {
@@ -296,7 +296,7 @@ door function pressed(geometry: settingsPopup.SettingsPopupGeometry, key: keys.K
   }
 }
 
-door function clicked(geometry: settingsPopup.SettingsPopupGeometry, action: string, now: int) {
+door function clicked(geometry: settingsPopup.SettingsPopupGeometry, action: string, now: int) uses files, shell {
   const props = list.props
   const state = list.picker
   if (props == null || state == null) {

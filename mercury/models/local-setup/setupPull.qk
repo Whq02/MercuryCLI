@@ -45,7 +45,7 @@ function ended(tag: string, success: bool, lastStatus: string, rows: int, totalB
   return result
 }
 
-function pullModel(root: string, tag: string, onProgress: (p: setupTypes.PullProgress) => void uses clock, screen, run: setupTypes.SetupRun): setupTypes.PullResult uses network, clock, screen {
+function pullModel(root: string, tag: string, onProgress: (p: setupTypes.PullProgress) => void uses files, shell, clock, screen, run: setupTypes.SetupRun): setupTypes.PullResult uses files, shell, network, clock, screen {
   const idle = `no row for ${setupTypes.SETUP_PULL_IDLE_MS / 1000} s`
   const port = localDiscovery.loopbackPort(root)
   if (port == null) {

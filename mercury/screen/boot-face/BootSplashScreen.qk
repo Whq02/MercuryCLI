@@ -134,7 +134,7 @@ function hovered(line: string, f: Face, index: int): string {
   return line.slice(0, at) + splashCore.rgbFg(f.info) + line.slice(at + from.length)
 }
 
-function paint(mut f: Face, now: int) uses screen {
+function paint(mut f: Face, now: int) uses screen, files, shell {
   const columns = screen.columns()
   const rows = screen.rows()
   if (columns < 1 || rows < 1) {

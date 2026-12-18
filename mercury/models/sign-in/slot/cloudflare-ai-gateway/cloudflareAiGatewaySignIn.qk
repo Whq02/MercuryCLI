@@ -61,7 +61,7 @@ function checked(run: slotSignIn.Run, account: string, accessToken: string, gate
   }
 }
 
-function askedAccount(run: slotSignIn.Run): string uses clock, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+function askedAccount(run: slotSignIn.Run): string uses clock, screen, files, shell fails slotSignIn.Failed | slotSignIn.Stopped {
   const account = slotRun.ask(run, { name: "account", label: "Cloudflare Account ID", hint: "Use REST API \u{203a} Get Account ID" }).trim()
   if (!accountShaped(account)) {
     fail slotSignIn.Failed { message: `${account} is not a Cloudflare Account ID: copy it from Use REST API on the Workers AI page and sign in again.` }

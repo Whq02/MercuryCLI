@@ -28,7 +28,7 @@ function summaryRoute(road: anthropicClient.Road): string uses shell {
   return `${shell.env("ANTHROPIC_BASE_URL") ?? ""} ${road.kind == "claude" ? "subscription" : "key"}`
 }
 
-door function applyThinkingDisplay(target: route.Target, road: anthropicClient.Road, config: thinking.ThinkingConfig, summaries: bool): ThinkingDisplay | null uses shell {
+door function applyThinkingDisplay(target: route.Target, road: anthropicClient.Road, config: thinking.ThinkingConfig, summaries: bool): ThinkingDisplay | null uses shell, files {
   if (config.type == "disabled" || !factsCapabilities.modelSupportsThinking(target.model)) {
     return null
   }

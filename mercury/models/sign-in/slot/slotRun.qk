@@ -2,7 +2,7 @@ const ASK_STEP_MS = 100
 
 type Outcome = { ok: bool, stopped: bool, words: string }
 
-function repaint() uses clock, screen {
+function repaint() uses clock, screen, files, shell {
   chat.repaint(clock.now())
 }
 
@@ -21,7 +21,7 @@ function ownEndpointRefusal(signIn: signInList.SignIn): string | null uses files
   }
 }
 
-function asked(field: slotSignIn.SignInField, browser: bool): string uses clock, screen fails slotSignIn.Stopped {
+function asked(field: slotSignIn.SignInField, browser: bool): string uses clock, screen, files, shell fails slotSignIn.Stopped {
   slotCard.asking({ label: field.label, hint: field.hint ?? "", masked: field.secret == "masked", optional: field.optional ?? false, choices: field.choices ?? [] }, browser)
   repaint()
   while (true) {
@@ -37,7 +37,7 @@ function asked(field: slotSignIn.SignInField, browser: bool): string uses clock,
   }
 }
 
-function ask(run: slotSignIn.Run, field: slotSignIn.SignInField): string uses clock, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+function ask(run: slotSignIn.Run, field: slotSignIn.SignInField): string uses clock, screen, files, shell fails slotSignIn.Failed | slotSignIn.Stopped {
   const answer = asked(field, false).trim()
   if (answer == "" && !(field.optional ?? false)) {
     fail slotSignIn.Failed { message: `${field.label}: nothing was given, so ${run.label} was not signed in.` }
@@ -68,7 +68,7 @@ function open(run: slotSignIn.Run, url: string, code: string) uses files, shell,
   authCodeListener.openBrowser(url)
 }
 
-function say(words: string) uses clock, screen {
+function say(words: string) uses clock, screen, files, shell {
   slotCard.said(slotScrub.clean(words))
   repaint()
 }

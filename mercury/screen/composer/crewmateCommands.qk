@@ -17,7 +17,7 @@ function runFold(crewmate: useCrewmateView.CrewmateInView, args: string): string
   fail NotYet { asked: `${crewmateWords.crewmateFoldWords(crewmate.name, useCrewmateView.crewmateLive(crewmate))}${note}: a crewmate's compaction is not built yet` }
 }
 
-function runContext(crewmate: useCrewmateView.CrewmateInView): string {
+function runContext(crewmate: useCrewmateView.CrewmateInView): string uses files, shell {
   const facts = crewmate.facts
   const tokens: crewFacts.CrewmateTokens | null = facts == null ? null : facts.tokens
   const context: int | null = tokens == null ? null : tokens.context
@@ -47,7 +47,7 @@ function runUsage(crewmate: useCrewmateView.CrewmateInView, now: int): string {
   })
 }
 
-function runCrewmateCommand(command: commands.Command, line: string, crewmate: useCrewmateView.CrewmateInView, now: int): Receipt {
+function runCrewmateCommand(command: commands.Command, line: string, crewmate: useCrewmateView.CrewmateInView, now: int): Receipt uses files, shell {
   const name = commands.getCommandName(command)
   const args = argsOf(line)
   switch (command.name) {
@@ -62,7 +62,7 @@ function runCrewmateCommand(command: commands.Command, line: string, crewmate: u
   return { text: crewmateWords.crewmateCommandUnreachableWords(crewmate.name, name), warning: true }
 }
 
-function crewmatePickerSeat(state: AppStateStore.AppState): CrewmatePickerSeat | null {
+function crewmatePickerSeat(state: AppStateStore.AppState): CrewmatePickerSeat | null uses files, shell {
   const crew = useCrewmateView.crewmateInView(selectors.pickerAddress(state), state)
   if (crew == null) {
     return null

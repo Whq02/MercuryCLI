@@ -47,7 +47,7 @@ function planStart(found: setupTypes.OllamaInstallFound): setupTypes.StartPlan u
   }
 }
 
-function waitForOllama(root: string, run: setupTypes.SetupRun, onWait: (line: string) => void uses clock, screen): setupTypes.StartResult uses network, clock, screen {
+function waitForOllama(root: string, run: setupTypes.SetupRun, onWait: (line: string) => void uses files, shell, clock, screen): setupTypes.StartResult uses network, clock, screen, files, shell {
   const started = clock.now()
   while (true) {
     const version = readOllamaVersion(root)
@@ -64,7 +64,7 @@ function waitForOllama(root: string, run: setupTypes.SetupRun, onWait: (line: st
   return { rc: 1, lastLine: "", up: false, waitedMs: 0, words: "" }
 }
 
-function startServer(plan: setupTypes.StartPlan, run: setupTypes.SetupRun, onWait: (line: string) => void uses clock, screen): setupTypes.StartResult uses files, shell, network, clock, screen {
+function startServer(plan: setupTypes.StartPlan, run: setupTypes.SetupRun, onWait: (line: string) => void uses files, shell, clock, screen): setupTypes.StartResult uses files, shell, network, clock, screen {
   if (plan.argv.length == 0) {
     return { rc: 1, lastLine: "nothing to start: ollama was not found", up: false, waitedMs: 0, words: "nothing to start: ollama was not found" }
   }

@@ -10,7 +10,7 @@ type ContextFillView = {
   leftUntilCompactPct: int | null,
 }
 
-function resolveDisplayedContextWindow(model: string): factsCapabilities.ContextResolution {
+function resolveDisplayedContextWindow(model: string): factsCapabilities.ContextResolution uses files, shell {
   const resolution = factsCapabilities.resolveContextWindow(model)
   const served = localCatalogue.localRecordFor(model)?.contextWindow
   if (served != null && served.source == "served") {
@@ -19,7 +19,7 @@ function resolveDisplayedContextWindow(model: string): factsCapabilities.Context
   return resolution
 }
 
-function displayedContextWindowOf(model: string): int {
+function displayedContextWindowOf(model: string): int uses files, shell {
   return resolveDisplayedContextWindow(model).effectiveWindow
 }
 

@@ -354,7 +354,7 @@ function stopped(): llmHost.LlmHostResult {
   return { ok: false, words: STOPPED }
 }
 
-function asked(ask: llmHost.LlmHostAsk, question: llmHost.LlmHostQuestion, wake: int): string | null uses clock, screen {
+function asked(ask: llmHost.LlmHostAsk, question: llmHost.LlmHostQuestion, wake: int): string | null uses clock, screen, files, shell {
   return ask({ ...question, wake })
 }
 

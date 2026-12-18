@@ -4,36 +4,6 @@ type ContextSource = "operator" | "suffix-1m" | "live-current" | "static-pin" | 
 
 type ContextResolution = { effectiveWindow: int, source: ContextSource, pinAwaitingLive: bool, fallbackReason?: string }
 
-const CLAUDE_ID = regex.compile("claude-[a-z0-9-]+", "")
-
-function getCanonicalName(id: string): string {
-  const name = engineModel.normalizeModelStringForAPI(id)
-  if (idSpaces.isCarrierShapedId(name)) {
-    return name
-  }
-  const lower = name.toLowerCase()
-  let declared: builtInModelTable.ModelConfig | null = null
-  for (const config of builtInModelTable.ALL_MODEL_CONFIGS) {
-    if (lower.endsWith(config.firstParty) && (declared == null || config.firstParty.length > declared.firstParty.length)) {
-      declared = config
-    }
-  }
-  if (declared != null) {
-    return declared.canonical ?? declared.firstParty
-  }
-  const generation = builtInModelTable.parseFirstPartyGeneration(lower)
-  if (generation != null) {
-    return builtInModelTable.declaredStem(generation.stem) ?? generation.stem
-  }
-  for (const stem of ["3-7-sonnet", "3-5-sonnet", "3-5-haiku"]) {
-    if (lower.includes(stem)) {
-      return `claude-${stem}`
-    }
-  }
-  const found = regex.find(CLAUDE_ID, lower, 0)
-  return found == null ? name : lower.slice(found.start, found.end)
-}
-
 function is1mContextDisabled(): bool uses shell {
   return envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_DISABLE_1M_CONTEXT"))
 }
@@ -42,18 +12,18 @@ function has1mContext(model: string, disabled: bool): bool {
   return !disabled && model.toLowerCase().includes("[1m]")
 }
 
-function modelIsNatively1M(model: string): bool {
+function modelIsNatively1M(model: string): bool uses files, shell {
   const target = route.pick(model)
   if (target == null || target.family != "anthropic") {
     return false
   }
   const family = target.model.toLowerCase()
-  const canonical = getCanonicalName(family)
+  const canonical = modelNames.getCanonicalName(family)
   return canonical == "claude-haiku-5-5" || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes("fable-5") || family.includes("opus-4-7") || family.includes("opus-4-8")
 }
 
-function modelNeeds1MHeader(model: string): bool {
-  const canonical = getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+function modelNeeds1MHeader(model: string): bool uses files, shell {
+  const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
   return canonical == "claude-sonnet-4-5" || canonical == "claude-sonnet-4"
 }
 
@@ -62,15 +32,15 @@ function withoutFirst1m(model: string): string {
   return at < 0 ? model : model.slice(0, at) + model.slice(at + 4)
 }
 
-function context1mNeedsUnsentHeader(model: string): bool {
+function context1mNeedsUnsentHeader(model: string): bool uses files, shell {
   return modelNeeds1MHeader(withoutFirst1m(model))
 }
 
-function modelSupports1M(model: string, disabled: bool): bool {
+function modelSupports1M(model: string, disabled: bool): bool uses files, shell {
   if (disabled || idSpaces.isCarrierShapedId(model)) {
     return false
   }
-  const canonical = getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+  const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
   return canonical == "claude-haiku-5-5" || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes("claude-sonnet-4") || canonical.includes("opus-4-6") || canonical.includes("fable-5")
 }
 
@@ -102,7 +72,7 @@ function enginePinnedWindow(model: string): int | null {
   return null
 }
 
-function resolveContextWindowWith(model: string, disabled: bool): ContextResolution {
+function resolveContextWindowWith(model: string, disabled: bool): ContextResolution uses files, shell {
   if (has1mContext(model, disabled)) {
     const unsuffixed = withoutFirst1m(model)
     if (!idSpaces.isCarrierShapedId(model) && modelSupports1M(unsuffixed, disabled) && !context1mNeedsUnsentHeader(unsuffixed)) {
@@ -125,7 +95,7 @@ function resolveContextWindowWith(model: string, disabled: bool): ContextResolut
   return { effectiveWindow: MODEL_CONTEXT_WINDOW_DEFAULT, source: "fallback", pinAwaitingLive: false }
 }
 
-function resolveContextWindow(model: string): ContextResolution {
+function resolveContextWindow(model: string): ContextResolution uses files, shell {
   const resolved = resolveContextWindowWith(model, false)
   const stated = providerStatedWindow.providerStatedWindow(model)
   return stated == null || stated >= resolved.effectiveWindow ? resolved : { ...resolved, effectiveWindow: stated }
@@ -143,7 +113,7 @@ function statedOutputTokens(upperLimit: int): OutputTokens {
   return { byDefault: min(upperLimit, STATED_OUTPUT_DEFAULT_CEILING), upperLimit }
 }
 
-function getContextWindowForModel(model: string): int {
+function getContextWindowForModel(model: string): int uses files, shell {
   return resolveContextWindow(model).effectiveWindow
 }
 
@@ -151,7 +121,7 @@ function rowInputMaximum(model: string): int | null fails NotYet {
   fail NotYet { asked: `the input maximum a provider's table pins for ${model}` }
 }
 
-function getModelInputCeiling(model: string): int {
+function getModelInputCeiling(model: string): int uses files, shell {
   const window = resolveContextWindow(model).effectiveWindow
   const maximum = rowInputMaximum(model) catch (e: NotYet) {
     return window
@@ -163,9 +133,9 @@ function pinnedOutputMaximum(model: string): OutputTokens | null fails NotYet {
   fail NotYet { asked: `the output maximum a provider's table pins for ${model}` }
 }
 
-function familyOutputTokens(model: string): OutputTokens {
+function familyOutputTokens(model: string): OutputTokens uses files, shell {
   const target = route.pick(model)
-  const m = target == null || target.family != "anthropic" ? "" : getCanonicalName(target.model.toLowerCase())
+  const m = target == null || target.family != "anthropic" ? "" : modelNames.getCanonicalName(target.model.toLowerCase())
   if (m.includes("fable-5") || m == "claude-haiku-5-5" || m.includes("sonnet-5") || m.includes("opus-5") || m.includes("opus-4-6") || m.includes("sonnet-4-6")) {
     return statedOutputTokens(128000)
   }
@@ -187,23 +157,23 @@ function familyOutputTokens(model: string): OutputTokens {
   return { byDefault: MAX_OUTPUT_TOKENS_DEFAULT, upperLimit: MAX_OUTPUT_TOKENS_UPPER_LIMIT }
 }
 
-function getModelMaxOutputTokens(model: string): OutputTokens {
+function getModelMaxOutputTokens(model: string): OutputTokens uses files, shell {
   const pinned = pinnedOutputMaximum(model) catch (e: NotYet) {
     return familyOutputTokens(model)
   }
   return pinned ?? familyOutputTokens(model)
 }
 
-function getMaxThinkingTokensForModel(model: string): int {
+function getMaxThinkingTokensForModel(model: string): int uses files, shell {
   return getModelMaxOutputTokens(model).upperLimit - 1
 }
 
-function modelSupportsThinking(model: string): bool {
-  return !getCanonicalName(model).includes("claude-3-")
+function modelSupportsThinking(model: string): bool uses files, shell {
+  return !modelNames.getCanonicalName(model).includes("claude-3-")
 }
 
-function modelSupportsAdaptiveThinking(model: string): bool {
-  const canonical = getCanonicalName(model)
+function modelSupportsAdaptiveThinking(model: string): bool uses files, shell {
+  const canonical = modelNames.getCanonicalName(model)
   if (canonical == "claude-haiku-5-5" || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes("fable-5") || canonical.includes("mythos-5") || canonical.includes("opus-4-6") || canonical.includes("sonnet-4-6")) {
     return true
   }
@@ -213,29 +183,29 @@ function modelSupportsAdaptiveThinking(model: string): bool {
   return true
 }
 
-function modelThinkingOffIsBetweenTools(model: string, effort: string): bool {
-  if (getCanonicalName(model) != "claude-sonnet-5-5") {
+function modelThinkingOffIsBetweenTools(model: string, effort: string): bool uses files, shell {
+  if (modelNames.getCanonicalName(model) != "claude-sonnet-5-5") {
     return false
   }
   return effort == "" || effort == "low" || effort == "medium" || effort == "high"
 }
 
-function modelNarratesInThinkingBlocks(model: string): bool {
+function modelNarratesInThinkingBlocks(model: string): bool uses files, shell {
   const firstParty = model.toLowerCase()
-  const canonical = getCanonicalName(firstParty)
+  const canonical = modelNames.getCanonicalName(firstParty)
   if (canonical == "claude-fable-5") {
     return !firstParty.includes("mythos")
   }
   return canonical == "claude-opus-5-5" || canonical == "claude-sonnet-5-5" || canonical == "claude-fable-5-2" || canonical == "claude-fable-5-1"
 }
 
-function modelThinkingDisplayDefaultsOmitted(model: string): bool {
+function modelThinkingDisplayDefaultsOmitted(model: string): bool uses files, shell {
   const firstParty = model.toLowerCase()
-  const canonical = getCanonicalName(firstParty)
+  const canonical = modelNames.getCanonicalName(firstParty)
   return canonical == "claude-fable-5-2" || canonical == "claude-fable-5-1" || canonical == "claude-fable-5" || canonical == "claude-opus-5-5" || canonical == "claude-opus-5" || canonical == "claude-sonnet-5-5" || canonical == "claude-sonnet-5" || canonical == "claude-haiku-5-5" || firstParty.includes("claude-opus-4-8") || firstParty.includes("claude-opus-4-7")
 }
 
-function modelThinkingAlwaysOn(model: string): bool {
+function modelThinkingAlwaysOn(model: string): bool uses files, shell {
   if (metaPins.isMetaModelId(model)) {
     return metaPins.metaDisplayPin(model) != null
   }
@@ -271,11 +241,11 @@ function modelThinkingAlwaysOn(model: string): bool {
   if (idSpaces.isCarrierShapedId(model)) {
     return false
   }
-  const canonical = getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+  const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
   return canonical.includes("fable-5") || canonical.includes("mythos-5") || canonical == "claude-opus-5-5" || canonical == "claude-sonnet-5-5"
 }
 
-function getModelKnowledgeCutoff(modelId: string): string | null {
+function getModelKnowledgeCutoff(modelId: string): string | null uses files, shell {
   const cutoff = gptPins.gptDisplayPin(modelId)?.knowledgeCutoff
   if (cutoff != null && cutoff != "") {
     return longDate(cutoff)
@@ -289,7 +259,7 @@ function getModelKnowledgeCutoff(modelId: string): string | null {
   if (xaiPins.isXaiModelId(modelId)) {
     return xaiPins.xaiDisplayPin(normalizeForEnginePins(modelId))?.knowledgeCutoff
   }
-  if (getCanonicalName(modelId) == "claude-haiku-5-5") {
+  if (modelNames.getCanonicalName(modelId) == "claude-haiku-5-5") {
     return "June 2026"
   }
   if (modelId.includes("claude-opus-5-5") || modelId.includes("claude-sonnet-5-5")) {
@@ -301,7 +271,7 @@ function getModelKnowledgeCutoff(modelId: string): string | null {
   if (modelId.includes("claude-opus-4-8")) {
     return "January 2026"
   }
-  if (getCanonicalName(modelId) == "claude-fable-5-2") {
+  if (modelNames.getCanonicalName(modelId) == "claude-fable-5-2") {
     return "June 2026"
   }
   if (modelId.includes("claude-fable-5-1") || modelId.includes("claude-mythos-5-1")) {
@@ -310,7 +280,7 @@ function getModelKnowledgeCutoff(modelId: string): string | null {
   if (modelId.includes("claude-fable-5") || modelId.includes("claude-mythos-5")) {
     return "January 2026"
   }
-  const canonical = getCanonicalName(modelId)
+  const canonical = modelNames.getCanonicalName(modelId)
   if (canonical.includes("claude-sonnet-4-6")) {
     return "August 2025"
   } else if (canonical.includes("claude-opus-4-6")) {
@@ -404,26 +374,26 @@ function resolveModelMedia(model: string): Media {
   return { pdf: modelSupportsPDF(model), images: modelReceivesImageBlocks(model) }
 }
 
-function modelSupportsForcedToolChoice(model: string): bool {
+function modelSupportsForcedToolChoice(model: string): bool uses files, shell {
   if (idSpaces.isCarrierShapedId(model)) {
     return true
   }
-  const canonical = getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+  const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
   return canonical != "claude-fable-5-2" && canonical != "claude-fable-5-1" && canonical != "claude-opus-5-5" && canonical != "claude-sonnet-5-5"
 }
 
-function modelSupportsStructuredOutputs(model: string): bool {
+function modelSupportsStructuredOutputs(model: string): bool uses files, shell {
   if (routeLaw.declaredRouteOf(model) != "anthropic") {
     return false
   }
-  const canonical = getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+  const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
   return canonical == "claude-haiku-5-5" || canonical.includes("claude-sonnet-5") || canonical.includes("claude-opus-5") || canonical.includes("claude-fable-5") || canonical.includes("claude-sonnet-4-6") || canonical.includes("claude-sonnet-4-5") || canonical.includes("claude-opus-4-1") || canonical.includes("claude-opus-4-5") || canonical.includes("claude-opus-4-6") || canonical.includes("claude-haiku-4-5")
 }
 
-function modelSupportsMessageEffort(model: string): bool uses shell {
+function modelSupportsMessageEffort(model: string): bool uses shell, files {
   if (!providers.isFirstPartyAnthropicBaseUrl()) {
     return false
   }
-  const canonical = getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+  const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
   return canonical == "claude-fable-5-2" || canonical == "claude-fable-5-1" || canonical == "claude-opus-5-5" || canonical == "claude-opus-5" || canonical == "claude-sonnet-5-5" || canonical == "claude-haiku-5-5"
 }
