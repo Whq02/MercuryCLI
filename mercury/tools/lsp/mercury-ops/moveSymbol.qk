@@ -1,5 +1,5 @@
-function failedMove(result: string): opsTypes.OpOutput {
-  let out = opsTypes.out(result, 0, 0, "failed")
+function failedMove(result: string, evidence: string): opsTypes.OpOutput {
+  let out = opsTypes.out(result, 0, 0, "failed", evidence)
   out.applied = 0
   return out
 }
@@ -9,16 +9,16 @@ function opMoveSymbol(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
   const display = opsShared.displayPathFor(env.cwd, env.absolutePath)
   const rawTarget = (input.targetPath ?? "").trim()
   if (rawTarget == "") {
-    return failedMove(prompts.LSP_MOVE_NEEDS_TARGET)
+    return failedMove(prompts.LSP_MOVE_NEEDS_TARGET, "missing targetPath")
   }
   const target = filesPath.expandPath(rawTarget, env.cwd)
   if (target == env.absolutePath) {
-    return failedMove(prompts.lspMoveIntoItself(display))
+    return failedMove(prompts.lspMoveIntoItself(display), "target is the source")
   }
   const claimant = lspServerManager.getServerForFile(w, env.absolutePath)
   const extension = lspServerManager.extensionOf(env.absolutePath)
   if (claimant < 0) {
-    return opsTypes.out(prompts.lspMoveUnclaimed(display, extension, opsPull.remedyForUnclaimedExtension(extension, env.cwd)), 0, 0, "no-change")
+    return opsTypes.out(prompts.lspMoveUnclaimed(display, extension, opsPull.remedyForUnclaimedExtension(extension, env.cwd)), 0, 0, "no-change", `no language server claims '${extension}'`)
   }
   const claimantName = w.servers[claimant].name
   let language = ""
@@ -39,9 +39,9 @@ function opMoveSymbol(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
   const prepared = opsPrepare.prepareApply(w, env, opsPrepare.managerRequest("mercury/moveToFile", params), true, "")
   if (!prepared.ok) {
     if (opsShared.isMethodNotFoundError(prepared.reason)) {
-      return opsTypes.out(prompts.lspNoSymbolMove(claimantName), 0, 0, "no-change")
+      return opsTypes.out(prompts.lspNoSymbolMove(claimantName), 0, 0, "no-change", "symbol move unsupported by the claimant")
     }
-    return failedMove(prompts.lspMoveFailed(prepared.reason))
+    return failedMove(prompts.lspMoveFailed(prepared.reason), "move preparation failed \u{2014} nothing written")
   }
   if (input.apply != true) {
     return opsPreview.previewOf(env, "moveSymbol", prepared.files, prepared.snapshots, prompts.lspMovePurpose(opsShared.displayPathFor(env.cwd, target)))

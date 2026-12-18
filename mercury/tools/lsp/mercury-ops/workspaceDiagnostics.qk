@@ -177,7 +177,9 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
     if (reasons.length == 0) {
       reasons.push(prompts.LSP_WORKSPACE_NO_PATHS)
     }
-    return opsTypes.out(prompts.lspWorkspaceNothingChecked(unclaimed.length + unreadable.length, reasons.join("; ")), 0, 0, "failed")
+    let nothing = opsTypes.out(prompts.lspWorkspaceNothingChecked(unclaimed.length + unreadable.length, reasons.join("; ")), 0, 0, "failed", strings.collapseAndClip(reasons[0], failureWords.LSP_ONE_LINE_MAX))
+    nothing.details = opsTypes.detail([["checked", 0], ["unclaimed", unclaimed.length], ["unreadable", unreadable.length]])
+    return nothing
   }
   let included = walk.included
   included.sort()
@@ -185,7 +187,8 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
   const cursor = env.input.cursor ?? ""
   const start = cursor != "" ? parseInt(cursor.split(":")[0]) ?? -1 : 0
   if (cursor != "" && (start < 1 || start >= included.length || `${start}:${fingerprint}` != cursor)) {
-    return opsTypes.out(prompts.lspWorkspaceCursorInvalid(included.length + unclaimed.length + unreadable.length), 0, 0, "failed")
+    const invalid = prompts.lspWorkspaceCursorInvalid(included.length + unclaimed.length + unreadable.length)
+    return opsTypes.out(invalid, 0, 0, "failed", invalid)
   }
   let errors = 0
   let warnings = 0
@@ -326,5 +329,7 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
   }
   const helps = remedies.length > 0 ? `\n${prompts.lspWorkspaceWhatHelps(remedies.join("; "))}` : ""
   const noneAnswered = answered == 0 && failedFiles > 0
-  return opsTypes.out(`${lines.length > 0 ? `${summary}\n${lines.join("\n")}` : summary}${helps}`, totalDiagnostics, attempted, noneAnswered ? "failed" : complete ? "succeeded" : "indeterminate")
+  let checked = opsTypes.out(`${lines.length > 0 ? `${summary}\n${lines.join("\n")}` : summary}${helps}`, totalDiagnostics, attempted, noneAnswered ? "failed" : complete ? "succeeded" : "indeterminate", noneAnswered ? (lines.length > 0 ? lines[0] : "no file answered").trim() : `${errors} error(s), ${warnings} warning(s) across ${answered} of ${attempted} file(s), ${notSeen} not checked`)
+  checked.details = opsTypes.detail([["truncated", truncated], ["remaining", remaining], ["checked", answered], ["partly", partly], ["unclaimed", unclaimed.length], ["unreadable", unreadable.length], ["indeterminate", indeterminate], ["notChecked", failedFiles]])
+  return checked
 }

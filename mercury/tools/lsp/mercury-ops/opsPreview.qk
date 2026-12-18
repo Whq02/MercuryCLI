@@ -118,7 +118,7 @@ function editRowsJson(cwd: string, given: workspaceEditApply.FileEdits[], snapsh
 function previewOf(env: opsTypes.OpEnv, operation: string, given: workspaceEditApply.FileEdits[], snapshots: Map<string, string>, purpose: string): opsTypes.OpOutput uses files {
   const set = planFiles(given, snapshots)
   if (!set.ok) {
-    let failed = opsTypes.out(prompts.lspPreviewFailed(operation, set.reason), 0, 0, "failed")
+    let failed = opsTypes.out(prompts.lspPreviewFailed(operation, set.reason), 0, 0, "failed", "edit set ambiguous \u{2014} nothing written")
     failed.applied = 0
     return failed
   }
@@ -135,7 +135,8 @@ function previewOf(env: opsTypes.OpEnv, operation: string, given: workspaceEditA
   for (const file of given) {
     totalEdits += file.edits.length
   }
-  let output = opsTypes.out(`${preview}${createdNote}\n\n${prompts.lspPreviewOnly(token, purpose)}`, totalEdits, given.length, "succeeded")
+  let output = opsTypes.out(`${preview}${createdNote}\n\n${prompts.lspPreviewOnly(token, purpose)}`, totalEdits, given.length, "succeeded", `previewed ${given.length} file(s), nothing written`)
+  output.details = opsTypes.detail([["preview", true], ["plan", token]])
   output.applied = 0
   output.changeView = changeViewOf(operation, "proposed", env.cwd, given, snapshots)
   const rows = editRowsJson(env.cwd, given, snapshots)

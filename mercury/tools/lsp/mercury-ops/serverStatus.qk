@@ -65,7 +65,7 @@ function serverStatusLines(w: lspServerManager.World, filePath: string, cwd: str
 function opServerStatus(w: lspServerManager.World, env: opsTypes.OpEnv): opsTypes.OpOutput uses files, shell, network {
   const filePath = env.filePath != "" ? env.absolutePath : ""
   if (w.servers.length == 0) {
-    return opsTypes.out(prompts.NO_LSP_SERVERS_CONFIGURED, 0, 0, "no-change")
+    return opsTypes.out(prompts.NO_LSP_SERVERS_CONFIGURED, 0, 0, "no-change", "no servers configured")
   }
-  return opsTypes.out(serverStatusLines(w, filePath, env.cwd).join("\n"), w.servers.length, 0, "succeeded")
+  return opsTypes.out(serverStatusLines(w, filePath, env.cwd).join("\n"), w.servers.length, 0, "succeeded", `${w.servers.length} server row(s)`)
 }

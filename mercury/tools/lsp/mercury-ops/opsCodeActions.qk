@@ -131,13 +131,13 @@ function formatActionRows(actions: json.Value[]): string {
 }
 
 function refuse(reason: string): opsTypes.OpOutput {
-  let out = opsTypes.out(prompts.lspRefactorRefused(reason), 0, 0, "failed")
+  let out = opsTypes.out(prompts.lspRefactorRefused(reason), 0, 0, "failed", reason)
   out.applied = 0
   return out
 }
 
-function failedApply(result: string): opsTypes.OpOutput {
-  let out = opsTypes.out(result, 0, 0, "failed")
+function failedApply(result: string, evidence: string): opsTypes.OpOutput {
+  let out = opsTypes.out(result, 0, 0, "failed", evidence)
   out.applied = 0
   return out
 }
@@ -346,11 +346,13 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
     named = matches[0]
   }
   if (actions.length == 0) {
-    return opsTypes.out(prompts.lspNoCodeActions(where), 0, 0, "no-change")
+    return opsTypes.out(prompts.lspNoCodeActions(where), 0, 0, "no-change", "no actions offered")
   }
   const selecting = named != null || input.apply == true || input.actionId != null || input.actionIndex != null
   if (!selecting) {
-    return opsTypes.out(prompts.lspCodeActionsListed(actions.length, where, formatActionRows(actions)), actions.length, 1, "succeeded")
+    let listed = opsTypes.out(prompts.lspCodeActionsListed(actions.length, where, formatActionRows(actions)), actions.length, 1, "succeeded", `${actions.length} action(s) listed`)
+    listed.details = opsTypes.detail([["preview", true]])
+    return listed
   }
   let selected: json.Value = null
   const actionId = input.actionId
@@ -367,20 +369,20 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
       }
     }
     if (matches.length == 0) {
-      return failedApply(prompts.lspActionIdVanished(actionId, formatActionRows(actions)))
+      return failedApply(prompts.lspActionIdVanished(actionId, formatActionRows(actions)), "actionId vanished \u{2014} list changed")
     }
     if (matches.length > 1) {
-      return failedApply(prompts.lspActionIdAmbiguous(actionId, matches.length))
+      return failedApply(prompts.lspActionIdAmbiguous(actionId, matches.length), "ambiguous actionId")
     }
     selected = matches[0]
     if (actionIndex != null) {
       if (actionIndex < 0 || actionIndex >= actions.length || actionIdentity(actions[actionIndex]) != actionId) {
-        return failedApply(prompts.lspActionSelectorsDisagree(actionId, actionIndex))
+        return failedApply(prompts.lspActionSelectorsDisagree(actionId, actionIndex), "actionId/actionIndex disagree")
       }
     }
   } else {
     if (actionIndex == null || actionIndex < 0 || actionIndex >= actions.length) {
-      return failedApply(prompts.lspActionNeedsSelector(actions.length - 1, kind, actions.length, formatActionRows(actions)))
+      return failedApply(prompts.lspActionNeedsSelector(actions.length - 1, kind, actions.length, formatActionRows(actions)), "no valid selector")
     }
     selected = actions[actionIndex]
   }
@@ -388,7 +390,7 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
   const identity = actionIdentity(selected)
   const resolution = resolveActionEdit(w, env, selected, "")
   if (resolution.resolveFailure != "") {
-    return failedApply(prompts.lspActionResolveFailed(title, resolution.resolveFailure))
+    return failedApply(prompts.lspActionResolveFailed(title, resolution.resolveFailure), "edit resolution failed \u{2014} nothing written")
   }
   let prepared = opsPrepare.refusedPrepare("")
   const disabled = wirecore.at(selected, "disabled")
@@ -407,7 +409,7 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
     prepared = opsPrepare.prepareApply(w, env, req, false, named != null ? source : "")
   }
   if (!prepared.ok) {
-    return failedApply(prompts.lspActionPrepareFailed(input.apply == true, title, prepared.reason))
+    return failedApply(prompts.lspActionPrepareFailed(input.apply == true, title, prepared.reason), "code-action preparation failed \u{2014} nothing written")
   }
   if (target != "" && clang) {
     let hit = false

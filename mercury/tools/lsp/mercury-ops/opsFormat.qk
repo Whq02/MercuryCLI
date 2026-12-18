@@ -107,11 +107,11 @@ function opFormatFamily(mut w: lspServerManager.World, env: opsTypes.OpEnv, want
   const input = env.input
   const display = opsShared.displayPathFor(env.cwd, env.absolutePath)
   if (want == "formatRange" && (input.line == null || input.character == null || input.endLine == null || input.endCharacter == null)) {
-    return opsTypes.out(prompts.LSP_FORMAT_RANGE_FIELDS, 0, 0, "failed")
+    return opsTypes.out(prompts.LSP_FORMAT_RANGE_FIELDS, 0, 0, "failed", "missing range fields")
   }
   const resolved = resolveFormatOwner(w, env, want)
   if (resolved.refusal != "") {
-    return opsTypes.out(resolved.refusal, 0, 0, "no-change")
+    return opsTypes.out(resolved.refusal, 0, 0, "no-change", "no capable owner")
   }
   const owner = resolved.owner
   const uri = hostPaths.pathToFileURL(env.absolutePath)
@@ -128,11 +128,11 @@ function opFormatFamily(mut w: lspServerManager.World, env: opsTypes.OpEnv, want
   const prepared = opsPrepare.prepareApply(w, env, req, false, "")
   if (!prepared.ok) {
     if (prepared.reason.includes("edit set is empty")) {
-      let unchanged = opsTypes.out(want == "organizeImports" ? prompts.lspImportsAlreadyOrganized(owner, display) : prompts.lspAlreadyFormatted(owner, display), 0, 0, "no-change")
+      let unchanged = opsTypes.out(want == "organizeImports" ? prompts.lspImportsAlreadyOrganized(owner, display) : prompts.lspAlreadyFormatted(owner, display), 0, 0, "no-change", "no edits needed")
       unchanged.applied = 0
       return unchanged
     }
-    let failedFormat = opsTypes.out(prompts.lspFormatFailed(prepared.reason), 0, 0, "failed")
+    let failedFormat = opsTypes.out(prompts.lspFormatFailed(prepared.reason), 0, 0, "failed", "preparation failed \u{2014} nothing written")
     failedFormat.applied = 0
     return failedFormat
   }

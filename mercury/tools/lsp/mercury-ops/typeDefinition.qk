@@ -7,7 +7,7 @@ function opTypeDefinition(mut w: lspServerManager.World, env: opsTypes.OpEnv): o
     response = lspServerManager.sendRequest(w, env.absolutePath, "textDocument/typeDefinition", `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${env.line - 1},"character":${env.character - 1}}}`).value
   } catch (e: lspServerManager.LspError) {
     if (opsShared.isMethodNotFoundError(e.message)) {
-      return opsTypes.out(prompts.lspNoTypeDefinitionSupport(display), 0, 0, "no-change")
+      return opsTypes.out(prompts.lspNoTypeDefinitionSupport(display), 0, 0, "no-change", "typeDefinition unsupported")
     }
     fail e
   }
@@ -18,7 +18,7 @@ function opTypeDefinition(mut w: lspServerManager.World, env: opsTypes.OpEnv): o
     list = [response]
   }
   if (list.length == 0) {
-    return opsTypes.out(prompts.lspNoTypeDefinition(display, env.line, env.character), 0, 0, "no-change")
+    return opsTypes.out(prompts.lspNoTypeDefinition(display, env.line, env.character), 0, 0, "no-change", "no type definition (a real answer)")
   }
   const snippets = lspFormatters.readLocationSourceLines(list)
   let rows: string[] = []
@@ -46,5 +46,5 @@ function opTypeDefinition(mut w: lspServerManager.World, env: opsTypes.OpEnv): o
   if (total > 50) {
     rows.push(prompts.lspMoreTypeDefinitions(total - 50))
   }
-  return opsTypes.out(prompts.lspTypeDefinitions(total, rows.join("\n")), total, displays.length, "succeeded")
+  return opsTypes.out(prompts.lspTypeDefinitions(total, rows.join("\n")), total, displays.length, "succeeded", `${total} location(s)`)
 }

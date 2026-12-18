@@ -34,7 +34,7 @@ function opRawRequest(mut w: lspServerManager.World, env: opsTypes.OpEnv): opsTy
   const method = env.input.method ?? ""
   const reason = editClassReason(method)
   if (reason != "") {
-    return opsTypes.out(prompts.lspRawEditClassRefused(method, reason), 0, 0, "failed")
+    return opsTypes.out(prompts.lspRawEditClassRefused(method, reason), 0, 0, "failed", `edit-class method refused (${method})`)
   }
   let params = "{}"
   const given = env.input.params ?? ""
@@ -43,22 +43,24 @@ function opRawRequest(mut w: lspServerManager.World, env: opsTypes.OpEnv): opsTy
       const parsed = json.parse(given)
       params = parsed == null ? "{}" : json.stringify(parsed)
     } catch (e: json.BadJson) {
-      return opsTypes.out(prompts.lspRawParamsNotJson(prompts.jsonParseFault(e.at)), 0, 0, "failed")
+      return opsTypes.out(prompts.lspRawParamsNotJson(prompts.jsonParseFault(e.at)), 0, 0, "failed", "params JSON parse failed")
     }
   }
   const i = lspServerManager.getServerForFile(w, env.absolutePath)
   if (i < 0) {
-    return opsTypes.out(prompts.lspRawNoClaimant(display), 0, 0, "failed")
+    return opsTypes.out(prompts.lspRawNoClaimant(display), 0, 0, "failed", "no claimant")
   }
   const name = w.servers[i].name
   opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
   try {
     const response = lspServerInstance.sendRequest(w, lspServerManager.find(w, name), method, params)
-    return opsTypes.out(prompts.lspRawAnswer(name, method, clipped(jsonPretty.pretty(response))), 1, 1, "succeeded")
+    let answered = opsTypes.out(prompts.lspRawAnswer(name, method, clipped(jsonPretty.pretty(response))), 1, 1, "succeeded", `raw ${method} answered by ${name}`)
+    answered.details = opsTypes.detail([["method", method], ["server", name]])
+    return answered
   } catch (e: lspServerManager.LspError) {
     if (e.aborted) {
       fail e
     }
-    return opsTypes.out(prompts.lspRawFailed(method, e.message), 0, 0, "failed")
+    return opsTypes.out(prompts.lspRawFailed(method, e.message), 0, 0, "failed", `raw ${method} failed`)
   }
 }

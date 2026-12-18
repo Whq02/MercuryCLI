@@ -5,14 +5,14 @@ function opRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: str
     spaced = spaced || newName.includes(c)
   }
   if (spaced) {
-    return opsTypes.out(prompts.lspRenameBadName(json.stringify(newName)), 0, 0, "failed")
+    return opsTypes.out(prompts.lspRenameBadName(json.stringify(newName)), 0, 0, "failed", "invalid newName")
   }
   opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
   const uri = hostPaths.documentUri(env.absolutePath)
   const params = `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${env.line - 1},"character":${env.character - 1}},"newName":${json.stringify(newName)}}`
   const prepared = opsPrepare.prepareApply(w, env, opsPrepare.managerRequest("textDocument/rename", params), false, "")
   if (!prepared.ok) {
-    let failed = opsTypes.out(prompts.lspRenameFailed(prepared.reason), 0, 0, "failed")
+    let failed = opsTypes.out(prompts.lspRenameFailed(prepared.reason), 0, 0, "failed", "rename preparation failed \u{2014} nothing written")
     failed.applied = 0
     return failed
   }
