@@ -1,6 +1,6 @@
 type Surface = { rows: string[], row: int, column: int }
 
-type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "inputAtlas", atlas: MercuryInputAtlas.State }
+type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "inputAtlas", atlas: MercuryInputAtlas.State } | { kind: "rewind", rewind: RewindPicker.State }
 
 type Pressed = { surface: Open | null, act: "none" | "insert" | "run" | "action" | "order", text: string }
 
@@ -77,7 +77,14 @@ function press(open: Open, key: keys.Key, facts: useComposerState.Facts, rows: i
       return grepped(MercuryContentSearch.press(open.contentSearch, key, rows, !facts.compact))
     case "inputAtlas":
       return atlased(MercuryInputAtlas.press(open.atlas, key, facts.system, rows, !facts.compact))
+    case "rewind":
+      return rewound(RewindPicker.press(open.rewind, key))
   }
+}
+
+function rewound(pressed: RewindPicker.Pressed): Pressed {
+  const state = pressed.state
+  return { surface: state == null ? null : { kind: "rewind", rewind: state }, act: pressed.order == "" ? "none" : "order", text: pressed.order == "" ? "" : `${rewindCommand.ORDER}${pressed.order}` }
 }
 
 function atlased(pressed: MercuryInputAtlas.Pressed): Pressed {
@@ -102,6 +109,8 @@ function clicked(open: Open, index: int, facts: useComposerState.Facts): Pressed
       return grepped(MercuryContentSearch.picked(open.contentSearch, MercuryContentSearch.held(open.contentSearch).matches, index))
     case "inputAtlas":
       return { surface: { kind: "inputAtlas", atlas: MercuryInputAtlas.clicked(open.atlas, index, facts.system) }, act: "none", text: "" }
+    case "rewind":
+      return { surface: open, act: "none", text: "" }
   }
 }
 
@@ -134,5 +143,7 @@ function composerSurface(c: useComposerState.Composer, facts: useComposerState.F
       return MercuryContentSearch.MercuryContentSearch(open.contentSearch, columns, rows, !facts.compact, facts.compact)
     case "inputAtlas":
       return MercuryInputAtlas.MercuryInputAtlas(open.atlas, columns, rows, !facts.compact, facts.compact, facts.system)
+    case "rewind":
+      return RewindPicker.RewindPicker(open.rewind, columns, facts.now)
   }
 }

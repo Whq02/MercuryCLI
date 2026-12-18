@@ -273,6 +273,45 @@ door function surface(open: composerSurface.Open): bool {
   return true
 }
 
+door function rewindFailed(message: string) {
+  if (app != null) {
+    const open = app.state.composer.surface
+    if (open != null && open.kind == "rewind") {
+      app.state.composer.surface = { kind: "rewind", rewind: { ...open.rewind, busy: false, error: message } }
+    }
+  }
+}
+
+door function rewindStats(stats: rewindStats.CodeStats) {
+  if (app != null) {
+    const open = app.state.composer.surface
+    if (open != null && open.kind == "rewind") {
+      app.state.composer.surface = { kind: "rewind", rewind: { ...open.rewind, storeStats: stats } }
+    }
+  }
+}
+
+door function rewindDone(staged: bool) {
+  if (app != null) {
+    const open = app.state.composer.surface
+    if (open != null && open.kind == "rewind") {
+      const turn = RewindPicker.chosen(open.rewind)
+      if (staged && turn != null && app.state.composer.input.text == "") {
+        app.state.composer.input = input.insert(input.clear(app.state.composer.input), rewindPreview.messageText(turn))
+      }
+      app.state.composer.surface = null
+    }
+  }
+}
+
+door function transcriptEntered() {
+  if (app != null) {
+    let state = app.state
+    useChatSearch.enter(state)
+    app.state = state
+  }
+}
+
 door function asked(ask: PermissionRequest.Ask) {
   if (app != null) {
     app.state.composer = useChatAsks.queued(app.state.composer, ask)

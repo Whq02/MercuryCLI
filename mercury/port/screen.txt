@@ -607,3 +607,6 @@ src/screen/concourse/RowPickModal.tsx -> mercury/screen/concourse/RowPickModal.q
 src/screen/chat/useChatAsks.tsx -> mercury/screen/chat/useChatAsks.qk (the ask queue, its card in place of the composer, a local ask's wait and a daemon session's asks; the permission-focus refusal and the interview card not yet)
 src/screen/rewind-picker/preview.ts -> mercury/screen/rewind-picker/rewindPreview.qk
 src/screen/rewind-picker/stats.ts -> mercury/screen/rewind-picker/rewindStats.qk
+src/screen/rewind-picker/RewindPicker.tsx -> mercury/screen/rewind-picker/RewindPicker.qk (branch and rerun wait on sessions' branch session, summarise on the partial fold; a prompt wrapped as a notice or sent by Saturn or the advisor is not filtered out yet)
+src/screen/rewind-picker/views.tsx -> mercury/screen/rewind-picker/RewindPicker.qk (folded; summarizeView waits with summarise)
+src/screen/chat/useChatRewindPicker.tsx -> mercury/commands/rewind/rewindCommand.qk (folded: the restore goes to the focused session's rewind, a chat with no daemon session is refused by noSessionConnector; message actions not here)

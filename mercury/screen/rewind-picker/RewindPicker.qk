@@ -1,0 +1,326 @@
+type State = {
+  history: dialog.Turn[],
+  selectable: int[],
+  checkpoints: connectorTypes.CheckpointFactsV1,
+  mutating: string[],
+  phase: "pick" | "confirm",
+  index: int,
+  focused: int,
+  busy: bool,
+  error: string | null,
+  storeStats: rewindStats.CodeStats | null
+}
+
+type Pressed = { state: State | null, order: string }
+
+type ConfirmOption = { label: string, value: string, description: string }
+
+const VISIBLE_ROWS = 7
+const VISIBLE_OPTIONS = 5
+const RESTORE = "restore "
+const DRY = "dry "
+const VIEW = "view"
+const WAITS = "waits "
+const CONVERSATION_DESCRIPTION = "The conversation winds back to before this point \u{2014} later messages leave the model's view (the transcript keeps them)"
+const COMPLETE_TAG_MARKERS = ["<local-command-stdout>", "<local-command-stderr>", "<bash-stdout>", "<bash-stderr>", "<task-notification>", "<tick>"]
+const CREWMATE_PREFIX = "<crewmate-message"
+
+function selectableUserMessagesFilter(turn: dialog.Turn): bool {
+  if (turn.role != "user" || turn.parts.length == 0 || turn.parts.some(part => part.kind == "result")) {
+    return false
+  }
+  const first = turn.parts[0]
+  if (first.kind == "text" && turnCut.isTurnCutText(first.text)) {
+    return false
+  }
+  if (!turn.parts.some(part => part.kind == "text" && part.meta != true)) {
+    return false
+  }
+  let whole = ""
+  let plain = true
+  for (const part of turn.parts) {
+    if (part.kind == "text") {
+      whole += (whole == "" ? "" : "\n") + part.text
+    } else {
+      plain = false
+    }
+  }
+  if (plain && COMPLETE_TAG_MARKERS.some(marker => whole.includes(marker)) && displayTags.stripDisplayTagsAllowEmpty(whole) == "") {
+    return false
+  }
+  const text = rewindPreview.messageText(turn)
+  return !COMPLETE_TAG_MARKERS.some(marker => text.includes(marker)) && !text.includes(CREWMATE_PREFIX)
+}
+
+function start(history: dialog.Turn[], checkpoints: connectorTypes.CheckpointFactsV1, mutating: string[]): State {
+  let selectable: int[] = []
+  for (let i = 0; i < history.length; i += 1) {
+    if (selectableUserMessagesFilter(history[i])) {
+      selectable.push(i)
+    }
+  }
+  const entries = selectable.length + (checkpoints.undo != null ? 1 : 0) + 1
+  return { history, selectable, checkpoints, mutating, phase: "pick", index: max(0, entries - 1), focused: 0, busy: false, error: null, storeStats: null }
+}
+
+function historyOn(s: State): bool {
+  return s.checkpoints.capture == "on"
+}
+
+function entryCount(s: State): int {
+  return s.selectable.length + (s.checkpoints.undo != null ? 1 : 0) + 1
+}
+
+function chosen(s: State): dialog.Turn | null {
+  return s.index < s.selectable.length ? s.history[s.selectable[s.index]] : null
+}
+
+function idOf(turn: dialog.Turn | null): string {
+  return turn == null ? "" : (turn.id ?? "")
+}
+
+function hasSavedPoint(s: State, id: string): bool {
+  return id != "" && s.checkpoints.restorable.includes(id)
+}
+
+function canRestoreCode(s: State): bool {
+  return historyOn(s) && hasSavedPoint(s, idOf(chosen(s)))
+}
+
+function confirmOptionsOf(s: State): ConfirmOption[] {
+  let options: ConfirmOption[] = []
+  if (canRestoreCode(s)) {
+    options.push({ label: "Restore code and conversation", value: "both", description: `The files go back to their saved state at this point; ${CONVERSATION_DESCRIPTION.slice(0, 1).toLowerCase()}${CONVERSATION_DESCRIPTION.slice(1)}.` })
+    options.push({ label: "Restore conversation only", value: "conversation", description: `${CONVERSATION_DESCRIPTION}; the files are unchanged.` })
+    options.push({ label: "Restore code only", value: "code", description: "The files go back to their saved state at this point; the conversation is unchanged." })
+    for (const file of s.checkpoints.files ?? []) {
+      options.push({ label: `Restore ${file}`, value: `file:${file}`, description: "Restore this file only; other files and the conversation are unchanged." })
+    }
+  } else {
+    options.push({ label: "Restore conversation", value: "conversation", description: `${CONVERSATION_DESCRIPTION}; no saved files at this point, so the files are unchanged.` })
+  }
+  options.push({ label: "View history read-only (nothing is mutated)", value: "view", description: "Nothing changes \u{2014} a read-only view of the history." })
+  options.push({ label: "Create a branch session from here (this one is untouched)", value: "branch", description: "A new branch session is created from this point; the current conversation stays untouched." })
+  options.push({ label: "Rerun from here on a new branch (this session is untouched)", value: "rerun", description: "A new branch reruns this message; the current session is untouched." })
+  options.push({ label: "Summarise from here\u{2026}", value: "summarize", description: "Messages after this point will be summarised." })
+  options.push({ label: "Never mind", value: "cancel", description: "The conversation is unchanged." })
+  return options
+}
+
+function kept(s: State): Pressed {
+  return { state: s, order: "" }
+}
+
+function restoring(s: State, mode: string, userMessageId: string, filePath: string, undo: bool): Pressed {
+  return { state: { ...s, busy: true, error: null }, order: `${RESTORE}${json.stringify({ mode, userMessageId, filePath, undo })}` }
+}
+
+function decided(s: State, value: string): Pressed {
+  const id = idOf(chosen(s))
+  if (value == "cancel") {
+    return kept({ ...s, phase: "pick" })
+  }
+  if (value == "view") {
+    return { state: null, order: VIEW }
+  }
+  if (value == "branch" || value == "rerun") {
+    return { state: s, order: `${WAITS}sessions/branch/branchSession` }
+  }
+  if (value == "summarize") {
+    return { state: s, order: `${WAITS}engine/compaction/fold/partialFold` }
+  }
+  if (value.startsWith("file:")) {
+    return restoring(s, "code", id, value.slice(5), false)
+  }
+  return restoring(s, value, id, "", false)
+}
+
+function press(s: State, key: keys.Key): Pressed {
+  const typed = key.name == "text" && !key.alt ? key.text : ""
+  if (key.name == "escape") {
+    if (s.busy || s.error != null || s.phase == "pick") {
+      return { state: null, order: "" }
+    }
+    return kept({ ...s, phase: "pick" })
+  }
+  if (s.busy || s.error != null) {
+    return kept(s)
+  }
+  const up = key.name == "up" || (key.ctrl && typed == "p") || (!key.ctrl && typed == "k")
+  const down = key.name == "down" || (key.ctrl && typed == "n") || (!key.ctrl && typed == "j")
+  if (s.phase == "pick") {
+    const last = max(0, entryCount(s) - 1)
+    if (up) {
+      return kept({ ...s, index: key.shift || key.ctrl && key.name == "up" ? 0 : max(0, min(s.index, last) - 1) })
+    }
+    if (down) {
+      return kept({ ...s, index: key.shift || key.ctrl && key.name == "down" ? last : min(last, s.index + 1) })
+    }
+    if (key.name == "home") {
+      return kept({ ...s, index: 0 })
+    }
+    if (key.name == "end") {
+      return kept({ ...s, index: last })
+    }
+    if (key.name != "enter") {
+      return kept(s)
+    }
+    const index = min(s.index, last)
+    if (index < s.selectable.length) {
+      const at = { ...s, index, phase: "confirm", focused: 0, storeStats: null }
+      return canRestoreCode(at) ? { state: at, order: `${DRY}${idOf(chosen(at))}` } : kept(at)
+    }
+    const undo = s.checkpoints.undo
+    if (undo != null && index == s.selectable.length) {
+      return restoring(s, "code", undo, "", true)
+    }
+    return { state: null, order: "" }
+  }
+  const options = confirmOptionsOf(s)
+  if (up) {
+    return kept({ ...s, focused: max(0, s.focused - 1) })
+  }
+  if (down) {
+    return kept({ ...s, focused: min(options.length - 1, s.focused + 1) })
+  }
+  if (key.name == "enter") {
+    return decided(s, options[min(s.focused, options.length - 1)].value)
+  }
+  const ordinal = typed == "" || key.ctrl ? null : parseInt(typed)
+  if (ordinal != null && ordinal >= 1 && ordinal <= options.length) {
+    return decided({ ...s, focused: ordinal - 1 }, options[ordinal - 1].value)
+  }
+  return kept(s)
+}
+
+function betweenLine(s: State, entryIndex: int): string {
+  const turn = s.history[s.selectable[entryIndex]]
+  const id = idOf(turn)
+  if (!hasSavedPoint(s, id)) {
+    return "no saved files at this point"
+  }
+  const next = entryIndex + 1 < s.selectable.length ? idOf(s.history[s.selectable[entryIndex + 1]]) : null
+  const between = rewindStats.statsBetween(s.history, id, next == "" ? null : next, s.mutating)
+  if (between.files.length == 0) {
+    if (between.shellCommands > 0) {
+      return between.shellCommands == 1 ? "1 shell command ran \u{2014} changes it made are not put back" : `${between.shellCommands} shell commands ran \u{2014} changes they made are not put back`
+    }
+    return "no code changes"
+  }
+  const changed = `${rewindStats.describeFiles(between.files)} +${between.insertions} -${between.deletions}`
+  if (between.shellCommands > 0) {
+    return `${changed} \u{b7} ${between.shellCommands == 1 ? "1 shell command ran (not put back)" : `${between.shellCommands} shell commands ran (not put back)`}`
+  }
+  return changed
+}
+
+function pickView(s: State, columns: int, t: mercuryTokens.Tokens): string[] {
+  const dim = ThemedText.dim()
+  const count = entryCount(s)
+  const index = min(s.index, max(0, count - 1))
+  const start = max(0, min(index - VISIBLE_ROWS / 2, count - VISIBLE_ROWS))
+  const undoAt = s.checkpoints.undo != null ? s.selectable.length : -1
+  let rows = [style.paint(repeat("\u{2500}", max(8, min(60, columns - 4))).join(""), dim), style.paint("Rewind", { ...style.plain(), bold: true })]
+  if (s.selectable.length == 0 && undoAt < 0) {
+    rows.push(style.paint("There is nothing to rewind to yet.", dim))
+  } else {
+    rows.push(style.paint(historyOn(s) ? "Wind back to a saved point \u{2014} the files, the conversation, or both." : s.checkpoints.capture == "off" ? "File checkpoints are off for this session (Settings \u{203a} File checkpointing) \u{2014} the conversation can still be restored or forked." : "This session started before checkpoint capture (start a new session when ready); the conversation can still be restored or forked.", dim))
+  }
+  for (let at = start; at < min(count, start + VISIBLE_ROWS); at += 1) {
+    const focused = at == index
+    const pointer = focused ? `${glyphs.GLYPH.prompt} ` : "  "
+    if (at == undoAt) {
+      rows.push(focused ? color.paint(`${pointer}Undo the rewind`, t.accent) : `${pointer}Undo the rewind`)
+      rows.push(style.paint("    Restore the previous files; conversation unchanged.", dim))
+    } else if (at >= s.selectable.length) {
+      rows.push((focused ? color.paint(pointer, t.accent) : pointer) + style.paint("(current prompt)", { ...dim, italic: true }))
+    } else {
+      const preview = rewindPreview.previewOf(s.history[s.selectable[at]], columns - 24)
+      rows.push(focused ? color.paint(pointer + preview.text, t.accent) : pointer + (preview.shell ? color.paint(preview.text, t.warning) : preview.text))
+      if (historyOn(s)) {
+        rows.push(style.paint(`    ${betweenLine(s, at)}`, dim))
+      }
+    }
+  }
+  rows.push(style.paint("\u{2191}\u{2193} select \u{b7} \u{21b5} choose \u{b7} esc close", dim))
+  return rows.map(row => ` ${wrap.clip(row, max(1, columns - 2), "\u{2026}")}`)
+}
+
+function codeLine(s: State, value: string, shellCommandsAfter: int): string | null {
+  if (value == "summarize" || value.startsWith("file:")) {
+    return null
+  }
+  if (value == "both" || value == "code") {
+    const stats = s.storeStats
+    if (stats == null) {
+      return "Asking the session what a restore would touch\u{2026}"
+    }
+    if (stats.filesChanged.length == 0) {
+      return shellCommandsAfter > 0 ? "No Edit or Write changes to restore; shell commands ran after this point and what they changed is not put back." : "The files already match this point."
+    }
+    return `Restores ${rewindStats.describeFiles(stats.filesChanged)} +${stats.insertions} -${stats.deletions}.`
+  }
+  return "The files are unchanged."
+}
+
+function confirmView(s: State, turn: dialog.Turn, columns: int, now: int, t: mercuryTokens.Tokens): string[] {
+  const dim = ThemedText.dim()
+  const inner = max(1, columns - 4)
+  const options = confirmOptionsOf(s)
+  const focused = min(s.focused, options.length - 1)
+  const value = options[focused].value
+  const id = idOf(turn)
+  const preview = rewindPreview.previewOf(turn, columns - 16)
+  const age = textFormat.formatRelativeTimeAgo(turn.at ?? now, now, "narrow")
+  const top = max(0, min(focused - VISIBLE_OPTIONS / 2, options.length - VISIBLE_OPTIONS))
+  let listed: PermissionPrompt.Option[] = []
+  for (const option of options) {
+    listed.push({ value: option.value, label: option.label, feedback: "" })
+  }
+  const drawn = PermissionPrompt.rows({ ...PermissionPrompt.start(), focused }, listed, inner, t).slice(top, top + VISIBLE_OPTIONS)
+  let body = [style.paint(preview.text, { ...style.plain(), bold: true }) + " " + style.paint(`(${age})`, dim), "", ...drawn, ""]
+  for (const row of wrap.lines(options[focused].description, inner)) {
+    body.push(style.paint(row, dim))
+  }
+  const shellCommandsAfter = rewindStats.mutatingShellCountAfter(s.history, id, s.mutating)
+  const restores = value == "both" || value == "code"
+  const code = codeLine(s, value, shellCommandsAfter)
+  if (code != null) {
+    for (const row of wrap.lines(code, inner)) {
+      body.push(style.paint(row, dim))
+    }
+  }
+  const stats = s.storeStats
+  if (shellCommandsAfter > 0 && stats != null && stats.filesChanged.length > 0 && restores) {
+    body.push(style.paint("Shell commands also ran after this point \u{2014} what they changed is not put back.", dim))
+  }
+  const elsewhere = rewindStats.writtenElsewhereLine(s.history, id)
+  if (elsewhere != null && restores) {
+    for (const row of wrap.lines(elsewhere, inner)) {
+      body.push(style.paint(row, dim))
+    }
+  }
+  if (canRestoreCode(s)) {
+    body.push("")
+    for (const row of wrap.lines("A file edited by hand since the session last touched it is refused by name \u{2014} nothing is restored until you resolve it.", inner)) {
+      body.push(style.paint(row, dim))
+    }
+  }
+  return compositor.box(body, columns, body.length + 2, color.ink(t.borderSubtle), 1)
+}
+
+function RewindPicker(s: State, columns: int, now: int): composerSurface.Surface {
+  const t = useMercuryTokens.tokens()
+  const error = s.error
+  if (s.busy) {
+    return { rows: [` ${ThemedText.dimColor("Restoring\u{2026} (esc returns to the chat; the restore keeps going)")}`], row: -1, column: 0 }
+  }
+  if (error != null) {
+    return { rows: compositor.box([...wrap.lines(color.paint(error, t.failureText), max(1, columns - 4)), ThemedText.dimColor("esc to close")], columns, wrap.lines(error, max(1, columns - 4)).length + 3, color.ink(t.failure), 1), row: -1, column: 0 }
+  }
+  const turn = chosen(s)
+  if (s.phase == "pick" || turn == null) {
+    return { rows: pickView(s, columns, t), row: -1, column: 0 }
+  }
+  return { rows: confirmView(s, turn, columns, now, t), row: -1, column: 0 }
+}

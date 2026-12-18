@@ -1,3 +1,93 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "screen/chat/useChatRewindPicker" }
+const ORDER = "rewind:"
+const OPEN = "rewind:open"
+const RECEIPT_TIMEOUT_MS = 8000
+
+function rewindReceiptLine(receipt: connectorTypes.RewindReceiptV1): string {
+  if (receipt.outcome == "noop") {
+    return receipt.detail ?? "nothing to restore \u{2014} the files already match this point"
+  }
+  let parts: string[] = []
+  const code = receipt.code
+  if (code != null) {
+    const stats = statsOf(code)
+    const n = stats.filesChanged.length
+    parts.push(n == 0 ? "files already matched" : `${n} file${n == 1 ? "" : "s"} restored (+${stats.insertions} -${stats.deletions})`)
+  }
+  const conversation = receipt.conversation
+  if (conversation != null) {
+    const removed = transcriptMessages.number(wirecore.at(conversation, "removed"))
+    parts.push(`conversation wound back \u{2014} ${removed} message${removed == 1 ? "" : "s"} left the model's view (the transcript keeps them)`)
+  }
+  return `rewound: ${parts.join(" \u{b7} ")}`
+}
+
+function statsOf(code: string): rewindStats.CodeStats {
+  const read = json.parse(code) catch {
+    return { filesChanged: [], insertions: 0, deletions: 0 }
+  }
+  const files = wirecore.at(read, "filesChanged")
+  let filesChanged: string[] = []
+  if (files != null && files.kind == "list") {
+    for (const file of files.list) {
+      if (file != null && file.kind == "string") {
+        filesChanged.push(file.string)
+      }
+    }
+  }
+  return { filesChanged, insertions: transcriptMessages.number(wirecore.at(read, "insertions")), deletions: transcriptMessages.number(wirecore.at(read, "deletions")) }
+}
+
+function asked(req: connectorTypes.RewindRequestV1): connectorTypes.RewindReceiptV1 uses files, shell, network, clock, random, screen {
+  const id = focusedConnector.focusedSessionId()
+  return id == "" ? noSessionConnector.rewind(req) : daemonVerbs.rewind(id, req, clock.now())
+}
+
+function call(chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen {
+  const id = focusedConnector.focusedSessionId()
+  const history = id == "" ? transcriptReader.history(chatting.kept.record) : daemonConnector.records(id)
+  const checkpoints = id == "" ? noSessionConnector.NO_CHECKPOINTS : daemonConnector.checkpointFacts(id)
+  if (!chat.surface({ kind: "rewind", rewind: RewindPicker.start(history, checkpoints, rewindStats.findMutatingShellToolUseIds(history)) })) {
+    chat.note("/rewind opens in the chat screen.")
+  }
+  return "done"
+}
+
+function obey(order: string, chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, network, clock, random, screen {
+  if (order == "open") {
+    return call(chatting)
+  }
+  if (order.startsWith(RewindPicker.WAITS)) {
+    chat.rewindFailed(cli.notBuilt("that choice", order.slice(RewindPicker.WAITS.length)))
+    return "done"
+  }
+  if (order == RewindPicker.VIEW) {
+    chat.transcriptEntered()
+    chat.toast({ key: "view-only-history", text: `read-only view \u{2014} ${shortcutFormat.getShortcutDisplay("app:toggleTranscript", "Global", "ctrl+o", files.system())} returns; nothing changed`, priority: "immediate", timeoutMs: 6000 }, clock.now())
+    return "done"
+  }
+  if (order.startsWith(RewindPicker.DRY)) {
+    const receipt = asked({ userMessageId: order.slice(RewindPicker.DRY.length), mode: "code", dryRun: true })
+    const code = receipt.code
+    chat.rewindStats(code == null ? { filesChanged: [], insertions: 0, deletions: 0 } : statsOf(code))
+    return "done"
+  }
+  if (!order.startsWith(RewindPicker.RESTORE)) {
+    return "done"
+  }
+  const given = json.parse(order.slice(RewindPicker.RESTORE.length)) catch {
+    return "done"
+  }
+  const filePath = wirecore.text(given, "filePath")
+  const undo = wirecore.at(given, "undo")
+  const undoing = undo != null && undo.kind == "bool" && undo.bool
+  const receipt = asked({ userMessageId: wirecore.text(given, "userMessageId"), mode: wirecore.text(given, "mode"), filePath: filePath == "" ? null : filePath, undo: undoing ? true : null })
+  if (receipt.outcome == "refused") {
+    const detail = receipt.detail ?? ""
+    const refusal = receipt.refusal ?? ""
+    chat.rewindFailed(`Not restored \u{2014} ${detail != "" ? detail : refusal != "" ? refusal : "the session refused the rewind"}`)
+    return "done"
+  }
+  chat.rewindDone(receipt.outcome == "applied" && receipt.conversation != null && !undoing)
+  chat.toast({ key: "rewind-receipt", text: rewindReceiptLine(receipt), priority: "high", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now())
+  return "done"
 }
