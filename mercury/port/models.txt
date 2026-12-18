@@ -759,3 +759,7 @@ src/models/facts/tokenEstimation.ts -> mercury/models/facts/tokenEstimation.qk (
 src/models/facts/modelNames.ts -> mercury/models/facts/modelNames.qk (engineModel's default models call it; factsCapabilities.getCanonicalName keeps its own copy without the pins' overrides)
 src/models/facts/pinnedModelIds.ts -> mercury/models/facts/pinnedModelIds.qk
 src/models/facts/familyWords.ts -> mercury/models/facts/familyWords.qk
+src/models/roads/validate-model/result.ts -> mercury/models/roads/validate-model/validateModelResult.qk (renamed twin: a namespace is the file's name and must be unique)
+src/models/roads/validate-model/catalogues.ts -> mercury/models/roads/validate-model/validateCatalogues.qk (renamed twin)
+src/models/roads/validate-model/credentials.ts -> mercury/models/roads/validate-model/validateCredentials.qk (renamed twin)
+src/models/roads/validate-model/onDemandCatalogues.ts -> mercury/models/roads/validate-model/validateOnDemandCatalogues.qk (renamed twin)
