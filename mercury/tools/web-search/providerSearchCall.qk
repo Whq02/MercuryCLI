@@ -5,7 +5,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (family == null) {
     return tool.failed(use, prompts.toolUseError(`ProviderSearch is the provider's own search, and this session's model (${model}) belongs to a family whose wire carries none — use WebSearch (the vendored search) instead.`))
   }
-  const outcome = nativeSearch.nativeSearch(family)
+  const outcome = nativeSearch.nativeSearch(family, WebSearchTool.requestOf(input), use.target, model)
   const failure = outcome.failure
   const success = outcome.success
   if (failure != null || success == null) {

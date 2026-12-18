@@ -136,11 +136,11 @@ function searchDoorFact(mainModel: string): string uses files, shell, secrets {
   return `WebSearch: ${describeSearchDoorPlan(resolveSearchDoorPlan(liveSearchDoorReads(mainModel), ""))} · official APIs selected by query shape${metasearch}`
 }
 
-function openDoor(d: SearchDoor, request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, shell, network, clock, random, secrets {
+function openDoor(d: SearchDoor, request: searchContract.SearchRequest, target: route.Target, mainModel: string): searchContract.SearchOutcome uses files, shell, screen, network, clock, random, secrets {
   switch (d.kind) {
     case "native": {
       const family = d.family
-      return family == null ? searchContract.searchFailure("no-backend", "none", "") : nativeSearch.nativeSearch(family)
+      return family == null ? searchContract.searchFailure("no-backend", "none", "") : nativeSearch.nativeSearch(family, request, target, mainModel)
     }
     case "keyed":
       if (d.backend == "brave") {
@@ -191,7 +191,7 @@ function walkFailureLine(failures: searchContract.SearchFailure[], empties: bool
   return line
 }
 
-function performWebSearch(input: searchContract.SearchRequest, mainModel: string): Walked uses files, shell, network, clock, random, secrets {
+function performWebSearch(input: searchContract.SearchRequest, target: route.Target, mainModel: string): Walked uses files, shell, screen, network, clock, random, secrets {
   const plan = resolveSearchDoorPlan(liveSearchDoorReads(mainModel), input.query)
   let doorKeys: string[] = []
   for (const d of plan.doors) {
@@ -223,7 +223,7 @@ function performWebSearch(input: searchContract.SearchRequest, mainModel: string
         continue
       }
     }
-    const outcome = openDoor(d, request)
+    const outcome = openDoor(d, request, target, mainModel)
     const success = outcome.success
     if (success != null) {
       const hits = searchContract.normaliseHits(success.hits, request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS)
