@@ -951,3 +951,4 @@ src/screen/extensions/ApprovalCardView.tsx -> mercury/screen/extensions/Approval
 src/screen/extensions/useExtensions.ts -> mercury/screen/extensions/useExtensions.qk (the boot load runs as a kept job; extensionsStateFrom folds to the board's facts)
 src/screen/extensions/board/slot.tsx -> mercury/screen/extensions/board/extensionBoardSlot.qk
 src/screen/extensions/board/actions.ts -> mercury/screen/extensions/board/extensionBoardActions.qk (install, update, add, refresh, fetch and reload run as kept jobs; their progress lines reach the board at its next tick)
+src/screen/concourse/route/Assembling.tsx -> mercury/screen/concourse/route/Assembling.qk (drawn before the board's first snapshot is built; that build cannot fail, so the failing face's retry has no road)

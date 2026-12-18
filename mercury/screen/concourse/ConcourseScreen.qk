@@ -2075,7 +2075,20 @@ function reopenedPicker(mut b: Board) uses files, shell, clock, random, screen, 
   }
 }
 
+function assembling(chatPresent: bool) uses files, shell, screen, clock, random {
+  const cols = screen.columns()
+  const termRows = screen.rows()
+  if (cols < 1 || termRows < 1) {
+    return
+  }
+  const t = useMercuryTokens.tokens()
+  const depth = compositor.depth()
+  const next = compositor.frame(Assembling.ConcourseAssemblingShell(false, chatPresent, cols, termRows, files.system(), t), cols, termRows, -1, 0, mercuryTokens.estateGroundBg(t, depth), depth)
+  screen.write(compositor.draw(compositor.start(), next))
+}
+
 function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, network, clock, random, secrets {
+  assembling(chatPresent)
   let b = start(clock.now())
   b.chatPresent = chatPresent
   reopenedPicker(b)
