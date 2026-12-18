@@ -57,3 +57,4 @@ src/engine/tasks/stopTask.ts -> mercury/engine/tasks/stopTask.qk
 src/engine/tasks/taskBase.ts -> mercury/engine/tasks/taskBase.qk
 src/engine/user-input/processSlashCommand.ts -> mercury/engine/user-input/processSlashCommand.qk
 src/engine/message-shapes/rejectionText.ts -> mercury/engine/message-shapes/rejectionText.qk (isDenialResultText and isUserInterruptResultText wait for turnCut's isInterruptedResultText)
+src/engine/tool-dispatch/toolHooks.ts -> mercury/engine/tool-dispatch/toolHooks.qk

@@ -1,0 +1,95 @@
+const HOOK_KINDS = ["run", "question", "crewmate"]
+const HOOK_BACKGROUND_ANSWER_FIELDS = ["context", "notice"]
+const HOOK_TIMEOUT_MAX_S = 2147483
+const HOOK_CUT_BUDGET_MS = 1500
+const OUTCOME_STATUSES = ["completed", "failed", "cancelled", "interrupted", "max_turns", "budget", "timeout"]
+const SESSION_STATE_HOOK_STATES = ["needs-you", "stalled", "ready-to-review", "paused", "completed", "failed", "cancelled"]
+const SESSION_END_REASONS = ["quit", "logout", "closed"]
+
+type HookEventRow = {
+  event: string,
+  moment: string,
+  match: string,
+  values: string[],
+  answers: string[],
+  kinds: string[],
+  budgetMs: int,
+  budgetWhen: string,
+  stdoutIsContext: bool,
+  envFile: bool,
+  foregroundOnly: bool,
+  watchable: bool,
+}
+
+function row(event: string, moment: string, match: string, values: string[], answers: string[]): HookEventRow {
+  return { event, moment, match, values, answers, kinds: HOOK_KINDS, budgetMs: 0, budgetWhen: "", stdoutIsContext: false, envFile: false, foregroundOnly: false, watchable: false }
+}
+
+const HOOK_EVENT_TABLE: HookEventRow[] = [
+  { ...row("turn.start", "The operator's prompt is in and the model is about to be asked.", "", [], ["block", "stop", "context", "notice"]), stdoutIsContext: true },
+  row("turn.answer", "The model has answered and would end its turn.", "", [], ["block", "stop", "context", "notice"]),
+  { ...row("turn.end", "A turn is over, however it ended; a cut turn carries its cut.", "status", OUTCOME_STATUSES, ["notice"]), budgetMs: HOOK_CUT_BUDGET_MS, budgetWhen: "cut" },
+  row("tool.before", "A tool call is about to run, after its input was validated and before the permission decision.", "tool", [], ["block", "stop", "context", "notice", "permission", "input"]),
+  { ...row("tool.after", "A tool call ended: it returned, returned an error, or threw.", "tool", [], ["block", "stop", "context", "notice", "output"]), budgetMs: HOOK_CUT_BUDGET_MS, budgetWhen: "cut" },
+  row("permission.ask", "A permission ask is about to reach the operator, or a crewmate that cannot ask would be denied.", "tool", [], ["block", "stop", "notice", "permission", "input", "rules"]),
+  row("permission.decided", "A tool call's permission was decided without the hook's own answer.", "tool", [], ["notice"]),
+  { ...row("crewmate.start", "A crewmate is launched; the crewmate fields name it.", "crewmate_type", [], ["context", "notice"]), stdoutIsContext: true },
+  row("crewmate.end", "A crewmate ended; the crewmate fields name it.", "status", ["finished", "failed", "stopped"], ["notice"]),
+  row("compaction.before", "The conversation is about to be summarised.", "trigger", ["manual", "auto", "overflow"], ["instructions", "notice"]),
+  { ...row("compaction.after", "A compaction rung landed: the summary, the memory notes, or the digest that cleared old tool results.", "method", ["summary", "notes", "digest"], ["context", "notice"]), stdoutIsContext: true },
+  { ...row("session.start", "A session's runner came up.", "reason", ["new", "resumed"], ["context", "notice", "prompt", "watch"]), stdoutIsContext: true, envFile: true },
+  { ...row("session.end", "The runner is leaving; a crash fires nothing.", "reason", SESSION_END_REASONS, []), kinds: ["run"], budgetMs: HOOK_CUT_BUDGET_MS, budgetWhen: "always", foregroundOnly: true },
+  { ...row("session.state", "A hosted session moved to a board state worth acting on.", "state", SESSION_STATE_HOOK_STATES, []), kinds: ["run"] },
+  { ...row("file.changed", "A watched file changed; the entry's watch list names the files.", "path", [], ["notice", "watch"]), envFile: true, watchable: true },
+]
+
+function hookEvents(): string[] {
+  return HOOK_EVENT_TABLE.map(entry => entry.event)
+}
+
+function isHookEvent(name: string): bool {
+  return HOOK_EVENT_TABLE.some(entry => entry.event == name)
+}
+
+function eventRow(event: string): HookEventRow {
+  for (const entry of HOOK_EVENT_TABLE) {
+    if (entry.event == event) {
+      return entry
+    }
+  }
+  return row(event, "", "", [], [])
+}
+
+function hookKindsOf(event: string): string[] {
+  return eventRow(event).kinds
+}
+
+function hookAnswerFieldsOf(event: string): string[] {
+  return eventRow(event).answers
+}
+
+function hookMatchValues(event: string): string[] {
+  return eventRow(event).values
+}
+
+function hookTimeoutDefaultS(kind: string): int {
+  switch (kind) {
+    case "run":
+      return 600
+    case "question":
+      return 30
+  }
+  return 60
+}
+
+function hookMatchValue(event: string, payload: Map<string, json.Value>): string | null {
+  const field = eventRow(event).match
+  if (field == "") {
+    return null
+  }
+  const value = payload.get(field)
+  if (value != null && value.kind == "string") {
+    return value.string
+  }
+  return null
+}

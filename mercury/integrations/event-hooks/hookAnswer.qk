@@ -1,0 +1,256 @@
+const SINGLE_SETTER_FIELDS = ["input", "output", "prompt", "instructions"]
+const TEXT_FIELDS = ["block", "stop", "context", "notice", "instructions", "prompt"]
+
+type HookAnswer = {
+  block: string | null,
+  stop: string | null,
+  context: string | null,
+  notice: string | null,
+  permission: string | null,
+  input: Map<string, json.Value> | null,
+  output: json.Value,
+  outputSet: bool,
+  rules: json.Value[] | null,
+  instructions: string | null,
+  prompt: string | null,
+  watch: string[] | null,
+}
+
+type ReadAnswer = { kind: "answer" | "text" | "fault", answer: HookAnswer, text: string }
+
+type HookSource = { kind: "settings" | "extension" | "skill" | "agent", layer: string, name: string, id: string, root: string }
+
+type HookState = { kind: "answered" | "text" | "failed" | "background", answer: HookAnswer, text: string }
+
+type HookOutcome = { id: string, name: string, event: string, source: HookSource, durationMs: int, state: HookState }
+
+type Conflict = { field: string, earlier: string, winner: string, words: string }
+
+type FoldedAnswer = {
+  block: string | null,
+  stop: string | null,
+  contexts: string[],
+  notices: string[],
+  conflicts: Conflict[],
+  permission: string | null,
+  input: Map<string, json.Value> | null,
+  output: json.Value,
+  outputSet: bool,
+  rules: json.Value[] | null,
+  instructions: string | null,
+  prompt: string | null,
+  watch: string[] | null,
+}
+
+function empty(): HookAnswer {
+  return { block: null, stop: null, context: null, notice: null, permission: null, input: null, output: null, outputSet: false, rules: null, instructions: null, prompt: null, watch: null }
+}
+
+function answered(answer: HookAnswer): HookState {
+  return { kind: "answered", answer, text: "" }
+}
+
+function texted(text: string): HookState {
+  return { kind: "text", answer: empty(), text }
+}
+
+function failedState(line: string): HookState {
+  return { kind: "failed", answer: empty(), text: line }
+}
+
+function backgroundState(): HookState {
+  return { kind: "background", answer: empty(), text: "" }
+}
+
+function fault(words: string): ReadAnswer {
+  return { kind: "fault", answer: empty(), text: words }
+}
+
+function kindOf(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  switch (value.kind) {
+    case "string":
+      return "string"
+    case "int", "decimal":
+      return "number"
+    case "bool":
+      return "boolean"
+    case "list":
+      return "array"
+  }
+  return "object"
+}
+
+function readAnswerObject(event: string, value: json.Value): ReadAnswer {
+  if (value == null || value.kind != "map") {
+    return fault("the answer is not a JSON object")
+  }
+  const fields = contract.hookAnswerFieldsOf(event)
+  for (const key of value.map.keys()) {
+    if (!fields.includes(key)) {
+      const readable = fields.length == 0 ? "nothing" : fields.map(field => `\`${field}\``).join(", ")
+      return fault(`\`${key}\` is not an answer ${event} reads (it reads ${readable})`)
+    }
+  }
+  let answer = empty()
+  for (const [key, item] of value.map) {
+    if (TEXT_FIELDS.includes(key)) {
+      if (item == null || item.kind != "string") {
+        return fault(`\`${key}\`: Invalid input: expected string, received ${kindOf(item)}`)
+      }
+      switch (key) {
+        case "block":
+          answer.block = item.string
+        case "stop":
+          answer.stop = item.string
+        case "context":
+          answer.context = item.string
+        case "notice":
+          answer.notice = item.string
+        case "instructions":
+          answer.instructions = item.string
+        case "prompt":
+          answer.prompt = item.string
+      }
+      continue
+    }
+    switch (key) {
+      case "permission": {
+        if (item == null || item.kind != "string" || (item.string != "allow" && item.string != "ask")) {
+          return fault("`permission`: Invalid option: expected one of \"allow\"|\"ask\"")
+        }
+        answer.permission = item.string
+      }
+      case "input": {
+        if (item == null || item.kind != "map") {
+          return fault(`\`input\`: Invalid input: expected record, received ${kindOf(item)}`)
+        }
+        answer.input = item.map
+      }
+      case "output": {
+        answer.output = item
+        answer.outputSet = true
+      }
+      case "rules": {
+        if (item == null || item.kind != "list") {
+          return fault(`\`rules\`: Invalid input: expected array, received ${kindOf(item)}`)
+        }
+        answer.rules = item.list
+      }
+      case "watch": {
+        if (item == null || item.kind != "list") {
+          return fault(`\`watch\`: Invalid input: expected array, received ${kindOf(item)}`)
+        }
+        let names: string[] = []
+        let i = 0
+        for (const entry of item.list) {
+          if (entry == null || entry.kind != "string") {
+            return fault(`\`watch.${i}\`: Invalid input: expected string, received ${kindOf(entry)}`)
+          }
+          names.push(entry.string)
+          i += 1
+        }
+        answer.watch = names
+      }
+    }
+  }
+  return { kind: "answer", answer, text: "" }
+}
+
+function readStdoutAnswer(event: string, stdout: string): ReadAnswer {
+  const trimmed = stdout.trim()
+  if (trimmed == "") {
+    return { kind: "answer", answer: empty(), text: "" }
+  }
+  if (!trimmed.startsWith("{")) {
+    return { kind: "text", answer: empty(), text: trimmed }
+  }
+  const value = json.parse(trimmed) catch {
+    return fault("stdout opens a JSON object that does not parse")
+  }
+  return readAnswerObject(event, value)
+}
+
+function plainTextIsContext(event: string): bool {
+  return contract.eventRow(event).stdoutIsContext
+}
+
+function nothing(): FoldedAnswer {
+  return { block: null, stop: null, contexts: [], notices: [], conflicts: [], permission: null, input: null, output: null, outputSet: false, rules: null, instructions: null, prompt: null, watch: null }
+}
+
+function foldAnswers(event: string, outcomes: HookOutcome[]): FoldedAnswer {
+  let folded = nothing()
+  let blocks: string[] = []
+  let setters: Map<string, string> = new Map()
+  const contextFromText = plainTextIsContext(event)
+  for (const outcome of outcomes) {
+    const state = outcome.state
+    if (state.kind == "text") {
+      if (contextFromText) {
+        folded.contexts.push(state.text)
+      }
+      continue
+    }
+    if (state.kind != "answered") {
+      continue
+    }
+    const answer = state.answer
+    if (answer.block != null) {
+      blocks.push(answer.block)
+    }
+    if (answer.stop != null && folded.stop == null) {
+      folded.stop = answer.stop
+    }
+    if (answer.context != null) {
+      folded.contexts.push(answer.context)
+    }
+    if (answer.notice != null) {
+      folded.notices.push(answer.notice)
+    }
+    if (answer.permission != null) {
+      folded.permission = folded.permission == "ask" ? "ask" : answer.permission
+    }
+    if (answer.rules != null) {
+      folded.rules = (folded.rules ?? []).concat(answer.rules)
+    }
+    if (answer.watch != null) {
+      let merged = folded.watch ?? []
+      for (const name of answer.watch) {
+        if (!merged.includes(name)) {
+          merged.push(name)
+        }
+      }
+      folded.watch = merged
+    }
+    for (const field of SINGLE_SETTER_FIELDS) {
+      const set = field == "input" ? answer.input != null : field == "output" ? answer.outputSet : field == "prompt" ? answer.prompt != null : answer.instructions != null
+      if (!set) {
+        continue
+      }
+      const earlier = setters.get(field)
+      if (earlier != null) {
+        folded.conflicts.push({ field, earlier, winner: outcome.name, words: `\`${field}\` on ${event} was answered by both ${earlier} and ${outcome.name}; ${outcome.name} wins` })
+      }
+      setters.set(field, outcome.name)
+      switch (field) {
+        case "input":
+          folded.input = answer.input
+        case "output": {
+          folded.output = answer.output
+          folded.outputSet = true
+        }
+        case "prompt":
+          folded.prompt = answer.prompt
+        case "instructions":
+          folded.instructions = answer.instructions
+      }
+    }
+  }
+  if (blocks.length > 0) {
+    folded.block = blocks.join("\n")
+  }
+  return folded
+}
