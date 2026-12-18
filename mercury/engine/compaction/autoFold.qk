@@ -135,6 +135,9 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
     const raw = messageContextFill.messageContextFill([...a.head, ...a.carry]).tokens
     const tokenCount = raw - snipTokensFreed
     measuredRawTokenCount = raw
+    if (autoFoldWindow.isAutoFoldEnabled(s) && !contextWindowWarmup.awaitContextWindowSource(a.request.model, raw, clock.now())) {
+      return notFolded(priorFailures, measuredRawTokenCount, null)
+    }
     if (autoFoldWindow.isAutoFoldEnabled(s)) {
       const due = windowHold.workingWindow(a.seat, s, tokenCount).foldLine
       const level = autoFoldWindow.calculateTokenWarningState(tokenCount, s, null, { kind: "line", tokens: due }).level

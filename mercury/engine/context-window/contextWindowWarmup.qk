@@ -1,0 +1,117 @@
+function contextWindowSourceReady(model: string): bool uses files, shell, secrets {
+  const lane = routeLaw.declaredRouteOf(model) ?? ""
+  if (lane == "openrouter") {
+    const account = openrouterAccounts.resolveOpenrouterAccount()
+    if (account == null) {
+      return true
+    }
+    const snapshot = openrouterCatalogue.getCachedOpenrouterCatalogue(account.keySource)
+    return snapshot != null && snapshot.models.length > 0
+  }
+  if (lane == "gemini") {
+    if (geminiAccounts.resolveGeminiAccount() == null) {
+      return true
+    }
+    const snapshot = geminiCatalogue.held()
+    return snapshot != null && snapshot.models.length > 0
+  }
+  if (lane == "huggingface" || lane == "nous") {
+    if (!compatChatCallModel.credentialed(lane)) {
+      return true
+    }
+    const snapshot = compatRoadCatalogue.getCached(lane)
+    return snapshot != null && snapshot.models.length > 0
+  }
+  if (lane == "openai") {
+    const account = openaiCatalogue.resolveOpenaiAccount()
+    if (account == null) {
+      return true
+    }
+    const snapshot = openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
+    return snapshot != null && snapshot.models.length > 0
+  }
+  if (lane == "local") {
+    return localWindowKnown(model)
+  }
+  return true
+}
+
+function localWindowKnown(model: string): bool {
+  const record = localCatalogue.localRecordFor(model)
+  if (record == null) {
+    return false
+  }
+  const application = localWindow.localWindowApplication(record)
+  if (application == "request" || application == "load") {
+    const hold = localWindow.heldLocalWindow(record)
+    if (hold == null || hold.setting != localWindow.localWindowSettingOf(record) || localWindow.localWindowHeldUnread(hold, record)) {
+      return false
+    }
+  }
+  return localWindow.localPlannedWindow(record) != null
+}
+
+function awaitLocalWindow(model: string, estTokens: int, now: int): bool uses files, shell, network, clock {
+  let record = localCatalogue.localRecordFor(model)
+  if (record == null) {
+    localDiscovery.refreshLocalDiscovery(false, now)
+    record = localCatalogue.localRecordFor(model)
+  }
+  if (record == null) {
+    localDiscovery.refreshLocalDiscovery(true, now)
+    record = localCatalogue.localRecordFor(model)
+  }
+  if (record == null) {
+    return false
+  }
+  if (record.factsUnread == true && localWindow.heldLocalWindow(record) == null) {
+    localDiscovery.refreshLocalDiscovery(true, now)
+    record = localCatalogue.localRecordFor(model) ?? record
+  }
+  const application = localWindow.localWindowApplication(record)
+  if (application == "request" || application == "load") {
+    const setting = localWindow.localWindowSettingOf(record)
+    const hold = localWindow.heldLocalWindow(record)
+    if (hold == null || hold.setting != setting || localWindow.localWindowHeldUnread(hold, record)) {
+      const truth = localWindow.ensureLocalWindowTruth(record, setting, now)
+      if (truth == null) {
+        return false
+      }
+      localWindow.decideLocalWindow(record, estTokens, setting, truth)
+    }
+  }
+  return localWindow.localPlannedWindow(record) != null
+}
+
+function awaitContextWindowSource(model: string, estTokens: int, now: int): bool uses files, shell, network, secrets, clock {
+  if (contextWindowSourceReady(model)) {
+    return true
+  }
+  const lane = routeLaw.declaredRouteOf(model) ?? ""
+  if (lane == "openrouter") {
+    const account = openrouterAccounts.resolveOpenrouterAccount()
+    if (account != null) {
+      openrouterCatalogue.refreshOpenrouterCatalogue(account.keySource, false, now)
+    }
+    return true
+  }
+  if (lane == "gemini") {
+    geminiCatalogue.refreshGeminiCatalogue(false, now)
+    return true
+  }
+  if (lane == "huggingface" || lane == "nous") {
+    compatRoadCatalogue.refresh(lane, false, now)
+    return true
+  }
+  if (lane == "openai") {
+    const account = openaiCatalogue.resolveOpenaiAccount()
+    if (account != null) {
+      openaiCatalogue.refreshOpenaiCatalogue(account.kind, false, now)
+    }
+    return true
+  }
+  if (lane == "local") {
+    return awaitLocalWindow(model, estTokens, now)
+  }
+  return true
+}
