@@ -67,3 +67,15 @@ function adjustHunkLineNumbers(hunks: StructuredPatchHunk[], offset: int): Struc
   }
   return out
 }
+
+function hunksJson(hunks: StructuredPatchHunk[]): string {
+  let out: string[] = []
+  for (const hunk of hunks) {
+    let lines: string[] = []
+    for (const line of hunk.lines) {
+      lines.push(json.stringify({ kind: "string", string: line }))
+    }
+    out.push(`{"oldStart":${hunk.oldStart},"oldLines":${hunk.oldLines},"newStart":${hunk.newStart},"newLines":${hunk.newLines},"lines":[${lines.join(",")}]}`)
+  }
+  return `[${out.join(",")}]`
+}

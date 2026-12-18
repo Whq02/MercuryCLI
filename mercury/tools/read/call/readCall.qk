@@ -204,3 +204,25 @@ function answer(data: readSchema.Output): Answer {
   }
   return { text: "", images: [] }
 }
+
+function quoted(text: string): string {
+  return json.stringify({ kind: "string", string: text })
+}
+
+function toolUseResult(data: readSchema.Output): json.Value {
+  let body = ""
+  switch (data.type) {
+    case "image":
+      body = `{"type":"image","file":{"base64":${quoted(data.base64)},"type":${quoted(data.media)},"originalSize":${data.originalSize}}}`
+    case "notebook":
+      body = `{"type":"notebook","file":{"filePath":${quoted(data.filePath)},"cells":${notebook.cellsJson(data.cells)}}}`
+    case "file_unchanged":
+      body = `{"type":"file_unchanged","file":{"filePath":${quoted(data.filePath)}}}`
+    case "text":
+      body = `{"type":"text","file":{"filePath":${quoted(data.file.filePath)},"content":${quoted(data.file.content)},"numLines":${data.file.numLines},"startLine":${data.file.startLine},"totalLines":${data.file.totalLines}}}`
+  }
+  const value = json.parse(body) catch {
+    return null
+  }
+  return value
+}
