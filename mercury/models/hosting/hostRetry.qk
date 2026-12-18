@@ -99,7 +99,7 @@ function hostScreenRead<T, D>(read: () => T uses D fails hostVendors.VendorFailu
     if (attempt >= 2 || !trouble.unanswered) {
       fail got.failure
     }
-    const base = trouble.status == 429 ? 5000 : 250 * Math.pow(2, attempt)
+    const base = trouble.status == 429 ? 5000 : 250 * (2 ** attempt)
     pause(max(base, Math.round(trouble.retryAfterSeconds * 1000.0)), stopped)
     attempt += 1
   }

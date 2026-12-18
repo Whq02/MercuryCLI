@@ -1,0 +1,952 @@
+const STOPPED = "Kept things as they are."
+const CHANGED_OFFER = "That offer changed. Open the model again for fresh stock and prices; no machine was created."
+
+type Screen = {
+  generation: int,
+  reads: Map<hostVendors.HostVendorId, hostDoorList.DoorRead>,
+  machines: Map<hostVendors.HostVendorId, hostDoorList.DoorMachines>,
+  keys: Map<string, string>,
+  settled: string[],
+  notices: string[],
+  pending: int,
+  complete: bool,
+  found: hostDoorList.DoorPod[]
+}
+
+type StockRead = { offers: runpod.HostOffer[], shapes: runpod.HostOffer[] }
+
+type MachinesRead = { pods: hostDoorList.DoorPod[], complete: bool, volumes?: hostVendor.HostKeptVolume[] }
+
+type Focus = { vendor: hostVendors.HostVendorId, recipe: recipes.HostRecipe, watch: bool }
+
+type Rental = { vendor: hostVendors.HostVendorId, offer: runpod.HostOffer, trouble: hostReliability.HostMachineTrouble, value: string }
+
+type Finished = { done: bool, generation: int, found: hostDoorList.DoorPod[] }
+
+let screen: Screen = { generation: 0, reads: new Map(), machines: new Map(), keys: new Map(), settled: [], notices: [], pending: 0, complete: true, found: [] }
+let searches: Map<string, hfRecipes.HfSearchOutcome> = new Map()
+let searching: string[] = []
+
+door function begin(held: Map<string, string>): int {
+  for (const id of hostVendors.HOST_VENDORS) {
+    const key = held.get(id) ?? ""
+    if ((screen.keys.get(id) ?? "") == key) {
+      continue
+    }
+    screen.reads.delete(id)
+    screen.machines.delete(id)
+    if (key != "") {
+      screen.keys.set(id, key)
+    } else {
+      screen.keys.delete(id)
+    }
+  }
+  screen.generation += 1
+  screen.notices = []
+  screen.found = []
+  screen.settled = []
+  screen.complete = true
+  screen.pending = 0
+  for (const id of hostVendors.HOST_VENDORS) {
+    if ((held.get(id) ?? "") == "") {
+      continue
+    }
+    const read = screen.reads.get(id)
+    screen.reads.set(id, read != null && read.state == "answered" ? { ...read, refreshing: true } : { state: "reading", offers: [], shapes: [] })
+    const machines = screen.machines.get(id)
+    screen.machines.set(id, machines != null && machines.state == "answered" ? { ...machines, refreshing: true } : { state: "reading", pods: [] })
+    screen.pending += 2
+  }
+  return screen.generation
+}
+
+door function current(): Screen {
+  return screen
+}
+
+door function stockAnswered(generation: int, vendor: hostVendors.HostVendorId, read: hostDoorList.DoorRead): Finished {
+  if (generation != screen.generation || screen.settled.includes(`${vendor}:stock`)) {
+    return { done: false, generation, found: [] }
+  }
+  screen.settled.push(`${vendor}:stock`)
+  screen.reads.set(vendor, read)
+  screen.pending -= 1
+  return { done: screen.pending == 0 && screen.complete, generation, found: screen.found }
+}
+
+door function machinesAnswered(generation: int, vendor: hostVendors.HostVendorId, read: MachinesRead | null): Finished {
+  if (generation != screen.generation || screen.settled.includes(`${vendor}:machines`)) {
+    return { done: false, generation, found: [] }
+  }
+  screen.settled.push(`${vendor}:machines`)
+  if (read != null) {
+    for (const pod of read.pods) {
+      screen.found.push(pod)
+    }
+    screen.complete = screen.complete && read.complete
+    screen.machines.set(vendor, { state: "answered", pods: read.pods, volumes: read.volumes })
+  } else {
+    screen.complete = false
+    screen.machines.set(vendor, { state: "failed", pods: [] })
+  }
+  screen.pending -= 1
+  return { done: screen.pending == 0 && screen.complete, generation, found: screen.found }
+}
+
+door function silenced(generation: int, readMs: int) {
+  if (generation != screen.generation) {
+    return
+  }
+  for (const id of hostVendors.HOST_VENDORS) {
+    if (screen.reads.has(id) && !screen.settled.includes(`${id}:stock`)) {
+      screen.settled.push(`${id}:stock`)
+      screen.reads.set(id, { state: "silent", offers: [], shapes: [], detail: `${hostVendors.vendorLabel(id)} did not answer its stock read in ${hostDoorList.seconds(readMs)}. The other vendors are shown; nothing was rented.` })
+      screen.pending -= 1
+    }
+    if (screen.machines.has(id) && !screen.settled.includes(`${id}:machines`)) {
+      screen.settled.push(`${id}:machines`)
+      screen.machines.set(id, { state: "silent", pods: [] })
+      screen.complete = false
+      screen.pending -= 1
+    }
+  }
+}
+
+door function noticed(generation: int, lines: string[]) {
+  if (generation == screen.generation) {
+    screen.notices = lines
+  }
+}
+
+door function searched(query: string): hfRecipes.HfSearchOutcome | null {
+  return searches.get(query)
+}
+
+door function claimSearch(query: string): bool {
+  if (searching.includes(query) || searches.has(query)) {
+    return false
+  }
+  searching.push(query)
+  return true
+}
+
+door function keepSearch(query: string, outcome: hfRecipes.HfSearchOutcome) {
+  searches.set(query, outcome)
+  searching = searching.filter(each => each != query)
+}
+
+door function launch(generation: int, vendor: hostVendors.HostVendorId, emit: llmHost.LlmHostEmit) uses files, shell, network, clock, random, screen, secrets {
+  jobs.kept(spawn readStock(generation, vendor, emit))
+  jobs.kept(spawn readMachines(generation, vendor, emit))
+}
+
+door function launchSilence(generation: int) uses clock {
+  jobs.kept(spawn silence(generation))
+}
+
+door function launchSearch(query: string) uses files, shell, network, clock, random, screen, secrets {
+  jobs.kept(spawn search(query))
+}
+
+function silence(generation: int) uses clock {
+  clock.sleep(hostDoorList.HOST_SCREEN_READ_MS)
+  silenced(generation, hostDoorList.HOST_SCREEN_READ_MS)
+  llmHost.bump()
+}
+
+function finished(outcome: Finished, emit: llmHost.LlmHostEmit) uses files, shell, network, clock, random, screen, secrets {
+  llmHost.bump()
+  if (!outcome.done || !hostRoad.recordsKeyed()) {
+    return
+  }
+  const lines = hostRoad.forgetEndedPods(outcome.found.map(door => door.pod))
+  if (lines.length == 0) {
+    return
+  }
+  for (const line of lines) {
+    emit({ title: llmhostWords.word("paid"), words: line })
+  }
+  noticed(outcome.generation, lines)
+  llmHost.bump()
+}
+
+function readStock(generation: int, vendor: hostVendors.HostVendorId, emit: llmHost.LlmHostEmit) uses files, shell, network, clock, random, screen, secrets {
+  const read = catch hostRoad.stockOf(vendor)
+  let door: hostDoorList.DoorRead = { state: "answered", offers: [], shapes: [] }
+  if (read.ok) {
+    door = { state: "answered", offers: read.value.offers, shapes: read.value.shapes }
+  } else {
+    door = { state: "failed", offers: [], shapes: [], status: hostVendors.failureStatus(() => {
+      fail read.failure
+    }), detail: hostRoad.scrubbed(vendor, hostVendors.failureWords(() => {
+      fail read.failure
+    })) }
+  }
+  finished(stockAnswered(generation, vendor, door), emit)
+}
+
+function readMachines(generation: int, vendor: hostVendors.HostVendorId, emit: llmHost.LlmHostEmit) uses files, shell, network, clock, random, screen, secrets {
+  const read = catch hostRoad.machinesOf(vendor)
+  finished(machinesAnswered(generation, vendor, read.ok ? read.value : null), emit)
+}
+
+function search(query: string) uses files, shell, network, clock, random, screen, secrets {
+  const token = hfRecipes.huggingFaceTokenRead()
+  const outcome = hfRecipes.searchHuggingFace(query, hfRecipes.huggingFaceHubBase(), token.state == "ok" ? token.token : null, false)
+  keepSearch(query, outcome)
+  llmHost.bump()
+}
+
+function startReads(emit: llmHost.LlmHostEmit) uses files, shell, network, clock, random, screen, secrets {
+  let held: Map<string, string> = new Map()
+  for (const id of hostVendors.HOST_VENDORS) {
+    held.set(id, hostVendors.vendorKey(id) ?? "")
+  }
+  const generation = begin(held)
+  for (const id of hostVendors.HOST_VENDORS) {
+    if ((held.get(id) ?? "") != "") {
+      launch(generation, id, emit)
+    }
+  }
+  launchSilence(generation)
+  llmHost.bump()
+}
+
+function lookup(query: string): hostDoorList.DoorSearch | null uses files, shell, network, clock, random, screen, secrets {
+  if (query.length < llmhostWords.LLM_HOST_SEARCH_MIN_CHARS) {
+    return null
+  }
+  const ready = searched(query)
+  if (ready == null) {
+    if (claimSearch(query)) {
+      launchSearch(query)
+    }
+    return { query, state: "fetching", models: [] }
+  }
+  switch (ready.state) {
+    case "ready":
+      return { query, state: "ready", models: ready.models }
+    case "offline":
+      return { query, state: "offline", models: [], words: ready.words }
+  }
+}
+
+function modelTitle(recipe: recipes.HostRecipe): string {
+  return hostDoorList.doorTitle(recipe)
+}
+
+function letters(text: string): string {
+  let out = ""
+  for (const c of text.toLowerCase()) {
+    if ((c >= "a" && c <= "z") || (c >= "0" && c <= "9")) {
+      out += c
+    }
+  }
+  return out
+}
+
+function sameModelTitle(a: string, b: string): bool {
+  return letters(a) == letters(b)
+}
+
+function hourly(price: float): string {
+  return hostDoorList.hourly(price)
+}
+
+function flag(recipe: recipes.HostRecipe, name: string): string | null {
+  const at = recipe.flags.indexOf(name)
+  return at < 0 ? null : recipe.flags.at(at + 1)
+}
+
+function windowOf(recipe: recipes.HostRecipe): int | null {
+  return recipe.contextPerSlot ?? recipe.context
+}
+
+function tokenWords(count: int | null): string {
+  return count == null ? "engine default" : `${llmhostWords.grouped(count)} tokens`
+}
+
+function conversationWords(recipe: recipes.HostRecipe): string {
+  const count = int(flag(recipe, "--parallel") ?? "")
+  return count != null && count > 0 ? `${count} \u{d7} ${tokenWords(windowOf(recipe))}` : tokenWords(windowOf(recipe))
+}
+
+function digitsAfterQ(variant: string): string {
+  let at = 0
+  while (at < variant.length) {
+    const q = variant.indexOf("Q", at)
+    if (q < 0) {
+      return ""
+    }
+    if (q == 0 || variant[q - 1] == "-" || variant[q - 1] == "_") {
+      let end = q + 1
+      while (end < variant.length && variant[end] >= "0" && variant[end] <= "9") {
+        end += 1
+      }
+      if (end > q + 1) {
+        return variant.slice(q + 1, end)
+      }
+    }
+    at = q + 1
+  }
+  return ""
+}
+
+function qualityWords(recipe: recipes.HostRecipe): string {
+  let variant = recipe.label.split(" \u{b7} ").slice(1).join(" \u{b7} ")
+  const found = "found on Hugging Face \u{b7} not booted by Mercury \u{b7} "
+  if (variant.startsWith(found)) {
+    variant = variant.slice(found.length)
+  }
+  if (variant.startsWith("GGUF ")) {
+    variant = variant.slice(5)
+  } else if (variant.startsWith("safetensors ")) {
+    variant = variant.slice(12)
+  }
+  const bits = digitsAfterQ(variant)
+  if (bits != "") {
+    return `Balanced \u{b7} ${bits}-bit`
+  }
+  if (variant == "FP8") {
+    return `Best quality \u{b7} ${variant.slice(2)}-bit FP8`
+  }
+  if (variant == "NVFP4") {
+    return "Fast crew \u{b7} NVFP4"
+  }
+  return variant != "" ? variant : "Original quality"
+}
+
+function thinkingWords(recipe: recipes.HostRecipe): string {
+  const raw = flag(recipe, "--chat-template-kwargs")
+  if (raw != null) {
+    const effort = hostHttp.str(wirecore.parse(raw), "reasoning_effort")
+    if (effort != null) {
+      return effort
+    }
+  }
+  return "engine default"
+}
+
+function requiredMemory(recipe: recipes.HostRecipe): float {
+  return recipe.weightsGb > 0.0 ? recipe.weightsGb : recipe.vramGb * recipe.count * 1.0
+}
+
+function fits(box: hostDoorList.DoorBox, recipe: recipes.HostRecipe): bool {
+  const models = box.models
+  return (models == null || models.includes(modelTitle(recipe))) && box.memoryGb >= requiredMemory(recipe)
+}
+
+function boxName(box: hostDoorList.DoorBox): string {
+  return box.kind == "this-computer" ? "this computer" : box.name
+}
+
+function shape(recipe: recipes.HostRecipe): string {
+  return hostCluster.hostShape(recipe)
+}
+
+function offerTail(offer: runpod.HostOffer): string {
+  const centre = offer.dataCenter
+  const kind = offer.hostingType
+  return `${centre != null ? ` \u{b7} ${centre}` : ""}${kind != null ? ` \u{b7} ${kind}` : ""}`
+}
+
+function rentalSentence(offer: runpod.HostOffer): string {
+  return `${modelTitle(offer.recipe)} \u{b7} ${shape(offer.recipe)} \u{b7} ${hourly(offer.price)}${offer.dataCenter != null ? ` \u{b7} ${offer.dataCenter ?? ""}` : ""}\n${qualityWords(offer.recipe)} \u{b7} ${conversationWords(offer.recipe)} \u{b7} thinking ${thinkingWords(offer.recipe)}\n${offer.recipe.diskGb} GB disk extra \u{b7} Runpod bills it per GB-month (runpod.io/pricing). Billing starts now and continues after closing.`
+}
+
+function stopped(): llmHost.LlmHostResult {
+  return { ok: false, words: STOPPED }
+}
+
+function asked(ask: llmHost.LlmHostAsk, question: llmHost.LlmHostQuestion, wake: int): string | null uses clock, screen {
+  return ask({ ...question, wake })
+}
+
+function records(): hostStore.HostRecord[] uses files, shell {
+  return hostStore.hostRecords() catch {
+    return []
+  }
+}
+
+function endpoints(): compatEndpoints.CompatEndpoint[] uses files, shell, secrets {
+  return compatAccounts.configuredCompatEndpoints() catch {
+    return []
+  }
+}
+
+function hostRunModelRows(boxes: hostDoorList.DoorBox[]): modelPickerChoice.ModelChoice[] uses files, shell, clock, random, screen, secrets {
+  const held = records()
+  const named = endpoints().map(endpoint => endpoint.name)
+  const listed = recipesFile.currentHostRecipes()
+  let titles: string[] = []
+  for (const recipe of listed) {
+    if (!titles.includes(modelTitle(recipe))) {
+      titles.push(modelTitle(recipe))
+    }
+  }
+  let rows: modelPickerChoice.ModelChoice[] = []
+  for (const title of titles) {
+    if (held.some(record => record.status == "RUNNING" && record.provider != null && named.includes(record.provider ?? "") && listed.some(recipe => recipe.id == record.recipe && modelTitle(recipe) == title))) {
+      continue
+    }
+    const mac = boxes.some(box => box.kind == "this-computer" && (box.os.toLowerCase().includes("darwin") || box.os.toLowerCase().includes("mac")) && listed.some(recipe => modelTitle(recipe) == title && fits(box, recipe)))
+    rows.push({ id: `host-run:${title}`, name: title, tag: `run it \u{2192} /llmhost${mac ? " \u{b7} run it on this Mac \u{2192}" : ""}`, ctx: "", group: "Run a model", action: true, searchableAction: true })
+  }
+  return rows
+}
+
+function runModelDoor(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, initialModel: string | null): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
+  let title = initialModel
+  let focus: Focus | null = null
+  let landing: string | null = null
+  let returnTo: string | null = null
+  let awaiting: hostVendors.HostVendorId | null = null
+  let query = ""
+  let notice = ""
+  let reread = true
+  door: while (true) {
+    if (reread) {
+      startReads(emit)
+      reread = false
+    }
+    const listed = recipesFile.currentHostRecipes()
+    const privateFile = recipesFile.currentPrivateHostRecipes()
+    if (privateFile.errors.length > 0) {
+      notice = [notice, ...privateFile.errors].filter(part => part != "").join("\n")
+    }
+    const boxes = hostRoad.boxes()
+    if (title == null) {
+      while (true) {
+        const wake = llmHost.wakeCount()
+        const held = current()
+        const found = lookup(query)
+        let facts: hostDoorList.DoorListFacts = { reads: held.reads, machines: held.machines, watches: hostJobs.activeHostWatches(), records: records(), providers: endpoints().map(endpoint => endpoint.name), recipes: listed, boxes, kept: hostBank.keptOrNone(), privateFile, search: found, readMs: hostDoorList.HOST_SCREEN_READ_MS, now: clock.now(), zone: localtime.load() }
+        if (landing != null) {
+          facts = { ...facts, landing }
+        }
+        const list = hostDoorList.doorList(facts)
+        const note = [notice, ...held.notices, hostDoorList.searchNote(found) ?? ""].filter(part => part != "").join(" \u{b7} ")
+        let search: llmHost.LlmHostSearch = { placeholder: llmhostWords.word("listSearch"), query }
+        if (note != "") {
+          search = { ...search, note }
+        }
+        const choice = asked(ask, { step: "door-models", title: "Which model?", found: "", willRun: "", search, list }, wake)
+        if (choice == llmHost.WOKEN) {
+          continue
+        }
+        if (choice == null) {
+          return stopped()
+        }
+        if (choice.startsWith("search:")) {
+          query = choice.slice(7).trim()
+          continue
+        }
+        notice = ""
+        if (choice == "refresh") {
+          reread = true
+          continue door
+        }
+        if (choice == "other") {
+          return hostRoad.legacyRoad(ask, emit)
+        }
+        if (choice == "pods" || choice == "boxes" || choice == "bank" || choice.startsWith("pod:") || choice.startsWith("watching:")) {
+          return hostRoad.enterAt(choice == "bank" ? "fast-load" : choice.startsWith("watching:") ? `watch:${choice.slice(9)}` : choice, ask, emit)
+        }
+        if (choice.startsWith("live:")) {
+          const lead = choice.indexOf(":", 5)
+          const record = records().find(row => row.id == choice.slice(lead + 1))
+          const recipe = record == null ? null : listed.find(row => row.id == record.recipe) ?? record.recipeRow
+          landing = choice
+          if (recipe == null) {
+            continue
+          }
+          focus = { vendor: hostRoad.vendorOf(choice.slice(5, lead)), recipe, watch: false }
+          title = modelTitle(recipe)
+          break
+        }
+        if (choice == privateRecipes.PRIVATE_RECIPES_ROW) {
+          landing = "heading:host:private"
+          const loaded = privateRecipes.choosePrivateRecipesFile(ask)
+          if (loaded != null) {
+            notice = loaded
+            reread = true
+          }
+          continue door
+        }
+        if (choice == "keys") {
+          landing = "heading:host:more"
+          let rows = vendorKeys.vendorKeyRows()
+          for (const id of hostVendors.HOST_VENDORS) {
+            if (hostVendor.vendorInfo(id).signIn == null && hostVendors.vendorKey(id) == null) {
+              rows.push({ value: `connect:${id}`, label: `Connect ${hostVendors.vendorLabel(id)} \u{2192}` })
+            }
+          }
+          rows.push({ value: "back", label: "Back to models" })
+          const picked = ask({ step: "door-keys", title: "Vendor keys", found: "", willRun: "", rows })
+          if (picked == null) {
+            return stopped()
+          }
+          if (picked.startsWith("key:")) {
+            if (hostRoad.manageKey(hostRoad.vendorOf(picked.slice(4)), ask, emit)) {
+              reread = true
+            }
+            continue door
+          }
+          if (picked.startsWith("connect:")) {
+            if (hostRoad.connect(hostRoad.vendorOf(picked.slice(8)), ask, emit)) {
+              reread = true
+            }
+            continue door
+          }
+          continue
+        }
+        if (choice.startsWith("connect:")) {
+          const id = hostRoad.vendorOf(choice.slice(8))
+          landing = `heading:${hostDoorList.doorVendorGroup(id)}`
+          if (hostRoad.connect(id, ask, emit)) {
+            reread = true
+          }
+          continue door
+        }
+        if (choice.startsWith("key:")) {
+          const id = hostRoad.vendorOf(choice.slice(4))
+          landing = `heading:${hostDoorList.doorVendorGroup(id)}`
+          if (hostRoad.manageKey(id, ask, emit)) {
+            reread = true
+          }
+          continue door
+        }
+        if (choice.startsWith("why:")) {
+          const id = hostRoad.vendorOf(choice.slice(4))
+          landing = `heading:${hostDoorList.doorVendorGroup(id)}`
+          const read = current().reads.get(id)
+          const parked = read != null && (read.status == 401 || read.status == 403)
+          let rows: llmHost.LlmHostRow[] = parked ? [] : [{ value: "retry", label: "Retry" }]
+          rows.push({ value: "back", label: "Back" })
+          const next = ask({ step: "door-vendor-error", title: hostVendors.vendorLabel(id), found: read?.detail ?? "", willRun: "", rows })
+          if (next == null) {
+            return stopped()
+          }
+          if (next == "retry") {
+            reread = true
+          }
+          continue door
+        }
+        if (choice.startsWith("open:") || choice.startsWith("watch:")) {
+          const lead = choice.indexOf(":") + 1
+          const cut = choice.indexOf(":", lead)
+          const vendor = hostRoad.vendorOf(choice.slice(lead, cut))
+          const id = choice.slice(cut + 1)
+          const read = current().reads.get(vendor)
+          const recipe = [...(read?.offers ?? []), ...(read?.shapes ?? [])].find(offer => offer.recipe.id == id)?.recipe ?? recipesFile.currentHostRecipes().find(row => row.id == id)
+          landing = choice
+          if (recipe == null) {
+            continue
+          }
+          focus = { vendor, recipe, watch: choice.startsWith("watch:") }
+          title = modelTitle(recipe)
+          break
+        }
+        if (choice.startsWith("unserved:")) {
+          const entry = hostBank.unservedBankEntries(hostBank.bankFolder()).find(row => row.name == choice.slice(9))
+          landing = choice
+          if (entry == null) {
+            continue
+          }
+          const held = `${hostBank.shortFolder(entry.path)} \u{b7} ${hostBank.bytesWords(entry.bytes)}`
+          const answer = ask({ step: "door-bank-unserved", title: entry.name, found: held, willRun: "No recipe of this release serves these weights. Forgetting takes them off the Bank\u{2019}s list; the folder stays on the drive.", rows: [{ value: "forget", label: "Forget \u{b7} the folder stays on the drive" }, { value: "cancel", label: "Keep it listed" }] })
+          if (answer == "forget") {
+            hostBank.forgetBankEntry(entry.key) catch (e: hostStore.HostFailed) {
+              notice = e.message
+              continue
+            }
+            landing = "heading:host:bank"
+            notice = `${entry.name} is off the Bank\u{2019}s list \u{b7} ${held} stays on the drive`
+          }
+          continue
+        }
+        if (choice.startsWith("banked:")) {
+          const recipe = recipesFile.currentHostRecipes().find(row => row.id == choice.slice(7))
+          landing = choice
+          if (recipe == null) {
+            continue
+          }
+          const result = hostRoad.bank("open", recipe, ask, emit)
+          if (result != null) {
+            return result
+          }
+          continue
+        }
+        if (choice.startsWith("box:")) {
+          const at = choice.lastIndexOf(":")
+          const box = boxes.find(row => row.name == choice.slice(4, at))
+          landing = choice
+          if (box == null) {
+            continue
+          }
+          return hostRoad.startBox(box, choice.slice(at + 1), ask, emit)
+        }
+        if (choice.startsWith("hf:")) {
+          const live = lookup(query)
+          const model = live != null && live.state == "ready" ? live.models.find(row => row.id == choice.slice(3)) : null
+          if (model == null) {
+            continue
+          }
+          const picked = hostRoad.pickHuggingFace(model)
+          if (picked.words != "") {
+            notice = picked.words
+            continue
+          }
+          title = picked.title
+          reread = true
+          continue door
+        }
+        if (!listed.some(recipe => modelTitle(recipe) == choice)) {
+          return stopped()
+        }
+        landing = choice
+        title = choice
+        break
+      }
+    }
+    const model = title ?? ""
+    const result = modelScreen(model, ask, emit, focus, listed, boxes, privateFile, returnTo, awaiting)
+    if (result.kind == "result") {
+      return result.result
+    }
+    title = result.title
+    focus = result.focus
+    returnTo = result.returnTo
+    awaiting = result.awaiting
+    notice = result.notice ?? notice
+    reread = result.reread
+  }
+  return stopped()
+}
+
+type ScreenOutcome = { kind: "result", result: llmHost.LlmHostResult } | { kind: "door", title: string | null, focus: Focus | null, returnTo: string | null, awaiting: hostVendors.HostVendorId | null, notice?: string, reread: bool }
+
+function qualityKey(row: recipes.HostRecipe): string {
+  return row.label.split(" \u{b7} ").slice(1).join(" \u{b7} ")
+}
+
+function cheaper(a: runpod.HostOffer, b: runpod.HostOffer): int {
+  return a.price < b.price ? -1 : a.price > b.price ? 1 : 0
+}
+
+function measuredFirst(a: recipes.HostRecipe, b: recipes.HostRecipe): int {
+  return (b.verified.by == "measured" ? 1 : 0) - (a.verified.by == "measured" ? 1 : 0)
+}
+
+function modelScreen(model: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, focused: Focus | null, listed: recipes.HostRecipe[], boxes: hostDoorList.DoorBox[], privateFile: recipesFile.PrivateHostRecipes, from: string | null, waiting: hostVendors.HostVendorId | null): ScreenOutcome uses files, shell, network, clock, random, screen, secrets {
+  let returnTo = from
+  let awaiting = waiting
+  const variantsOf = listed.filter(recipe => modelTitle(recipe) == model)
+  if (variantsOf.length == 0) {
+    return { kind: "result", result: { ok: false, words: "That model no longer has a recipe. Open /llmhost for the current models." } }
+  }
+  const privateIds = privateFile.recipes.map(row => row.id)
+  let recipe: recipes.HostRecipe | null = null
+  while (true) {
+    const wake = llmHost.wakeCount()
+    const held = current()
+    const runpodRead = held.reads.get("runpod")
+    const offers = runpodRead != null && runpodRead.state == "answered" ? runpodRead.offers : null
+    const offerError = runpodRead != null && runpodRead.state != "answered"
+    let vendorOffers: Rental[] = []
+    let vendorErrors: string[] = []
+    let vendorsKeyed: hostVendors.HostVendorId[] = []
+    for (const id of hostVendors.HOST_VENDORS) {
+      if (id == "runpod" || hostVendors.vendorKey(id) == null) {
+        continue
+      }
+      vendorsKeyed.push(id)
+      const read = held.reads.get(id)
+      if (read != null && read.state == "answered") {
+        for (const offer of read.offers) {
+          vendorOffers.push({ vendor: id, offer, trouble: { rank: 0, words: "", drops: 0 }, value: "" })
+        }
+      } else if (read != null) {
+        vendorErrors.push(id)
+      }
+    }
+    const allOffers = [...(offers ?? []), ...vendorOffers.map(row => row.offer)]
+    const named = endpoints().map(endpoint => endpoint.name)
+    const listedRunning = (record: hostStore.HostRecord): bool => {
+      const read = held.machines.get(record.vendor ?? "runpod")
+      return read == null || read.state != "answered" || read.pods.some(door => door.pod.id == record.id && door.pod.status == "RUNNING")
+    }
+    const running = records().filter(record => record.status == "RUNNING" && record.provider != null && named.includes(record.provider ?? "") && listedRunning(record))
+    const live = running.filter(record => listed.some(row => row.id == record.recipe && modelTitle(row) == model))
+    let keys: string[] = []
+    for (const row of variantsOf) {
+      if (!keys.includes(qualityKey(row))) {
+        keys.push(qualityKey(row))
+      }
+    }
+    let variants: recipes.HostRecipe[] = []
+    for (const key of keys) {
+      const candidates = variantsOf.filter(row => qualityKey(row) == key)
+      const best = allOffers.filter(offer => candidates.some(row => row.id == offer.recipe.id)).sorted(cheaper).at(0)
+      variants.push(best?.recipe ?? candidates[0])
+    }
+    variants.sort(measuredFirst)
+    if (recipe == null) {
+      const runningId = live.at(0)?.recipe ?? ""
+      recipe = (focused == null ? null : variants.find(row => qualityKey(row) == qualityKey(focused.recipe))) ?? variants.find(row => row.id == runningId) ?? variants.find(row => allOffers.some(offer => offer.recipe.id == row.id)) ?? variants[0]
+    }
+    const picked = recipe ?? variants[0]
+    const modelOffers = (offers ?? []).filter(offer => modelTitle(offer.recipe) == model && qualityKey(offer.recipe) == qualityKey(picked)).sorted(cheaper)
+    const observations = hostReliability.hostLinkObservations()
+    const now = clock.now()
+    let sorted: Rental[] = []
+    for (const offer of modelOffers) {
+      sorted.push({ vendor: "runpod", offer, trouble: hostReliability.hostMachineTrouble("runpod", offer.machineId, observations, now), value: "" })
+    }
+    for (const row of vendorOffers) {
+      if (modelTitle(row.offer.recipe) == model && qualityKey(row.offer.recipe) == qualityKey(picked)) {
+        sorted.push({ ...row, trouble: hostReliability.hostMachineTrouble(row.vendor, row.offer.machineId, observations, now) })
+      }
+    }
+    sorted.sort((a, b) => a.trouble.rank != b.trouble.rank ? a.trouble.rank - b.trouble.rank : cheaper(a.offer, b.offer))
+    let rentals: Rental[] = []
+    for (let i = 0; i < sorted.length; i += 1) {
+      const id = sorted[i].vendor
+      let before = 0
+      for (let j = 0; j < i; j += 1) {
+        if (sorted[j].vendor == id) {
+          before += 1
+        }
+      }
+      rentals.push({ ...sorted[i], value: `rent:${id}:${before}` })
+    }
+    const bank = hostBank.bankState(picked, hostBank.bankFolder())
+    let reading: string[] = []
+    for (const [id, read] of held.reads) {
+      if (hostDoorList.doorReading(read.state, read.refreshing)) {
+        reading.push(hostVendors.vendorLabel(id))
+      }
+    }
+    const connecting = awaiting != null && returnTo != null && returnTo.startsWith("connect") && held.reads.get(awaiting)?.state == "reading" ? awaiting : null
+    let factLines = [`QUALITY \u{b7} ${qualityWords(picked)} \u{b7} ${shape(picked)}`, `CONVERSATIONS \u{d7} CONTEXT \u{b7} ${conversationWords(picked)}`, `THINKING \u{b7} ${thinkingWords(picked)} \u{b7} /effort`, `WEIGHTS \u{b7} ${hostBank.weightsLine(picked, bank)}`]
+    if (reading.length > 0) {
+      factLines.push(`reading ${reading.join(", ")}\u{2026}`)
+    }
+    const connected = offers != null || vendorsKeyed.length > 0
+    let rows: llmHost.LlmHostRow[] = []
+    for (let i = 0; i < live.length; i += 1) {
+      rows.push({ value: `running:${i}`, label: `Already running \u{b7} ${live[i].id} \u{b7} switch` })
+    }
+    for (const row of rentals) {
+      rows.push({ value: row.value, label: `Rent \u{b7} ${hostVendors.vendorLabel(row.vendor)} ${shape(row.offer.recipe)} \u{b7} ${hourly(row.offer.price)}${offerTail(row.offer)}${row.offer.machineId != null && row.offer.machineId != 0 ? ` \u{b7} machine ${row.offer.machineId ?? 0}` : ""}` })
+    }
+    for (let i = 0; i < boxes.length; i += 1) {
+      const box = boxes[i]
+      const models = box.models
+      const label = models != null && !models.includes(modelTitle(picked)) ? " \u{b7} no local recipe for this model" : fits(box, picked) ? ` \u{b7} fits (${box.memoryGb} GB) \u{2014} start here \u{2192}` : ` \u{b7} too small: ${box.memoryGb} GB, needs ${hostBank.short(requiredMemory(picked), 1)}`
+      rows.push({ value: `box:${i}`, label: boxName(box) + label })
+    }
+    rows.push({ value: "bank", label: hostBank.bankRowWords(picked, bank) })
+    if (connected) {
+      rows.push({ value: "watch", label: rentals.length > 0 ? "Watch stock" : "No stock \u{b7} watch" })
+    }
+    if (offers == null) {
+      if (!(offerError && connecting != "runpod")) {
+        rows.push({ value: "connect", label: "Connect Runpod \u{2192}" })
+      }
+    } else if (modelOffers.length == 0) {
+      rows.push({ value: "retry:runpod", label: "Runpod \u{b7} no stock for this quality \u{b7} Refresh \u{2192}" })
+    }
+    for (const id of hostVendors.HOST_VENDORS) {
+      if (id != "runpod" && (id == connecting || !vendorsKeyed.includes(id))) {
+        rows.push({ value: `connect:${id}`, label: `Connect ${hostVendors.vendorLabel(id)} \u{2192}` })
+      }
+    }
+    for (const id of vendorsKeyed) {
+      if (!vendorErrors.includes(id) && !vendorOffers.some(item => item.vendor == id && modelTitle(item.offer.recipe) == model && qualityKey(item.offer.recipe) == qualityKey(picked))) {
+        rows.push({ value: `retry:${id}`, label: `${hostVendors.vendorLabel(id)} \u{b7} no stock for this quality \u{b7} Refresh \u{2192}` })
+      }
+    }
+    for (const row of vendorKeys.vendorKeyRows()) {
+      if (connecting == null || row.value != `key:${connecting}`) {
+        rows.push(row)
+      }
+    }
+    if (variants.length > 1) {
+      rows.push({ value: "quality", label: "Choose quality \u{2192}" })
+    }
+    if (privateIds.includes(picked.id)) {
+      rows.push(privateRecipes.privateRecipesRow(privateFile))
+    }
+    rows.push({ value: "back", label: "Back to models" })
+    const standing = (value: string | null): string | null => value != null && rows.some(row => row.value == value) ? value : null
+    let answered: string | null = null
+    if (awaiting != null) {
+      const waitedOn = awaiting
+      for (const value of [...rentals.filter(row => row.vendor == waitedOn).map(row => row.value), `retry:${waitedOn}`, `key:${waitedOn}`]) {
+        answered = answered ?? standing(value)
+      }
+    }
+    const fromVendor = focused == null ? null : rentals.find(row => row.vendor == focused.vendor)
+    const initial = standing(returnTo) ?? answered ?? (focused != null && focused.watch && connected ? "watch" : live.length > 0 ? "running:0" : (fromVendor ?? rentals.at(0))?.value ?? (reading.length > 0 ? null : rows.at(0)?.value))
+    const bankKeys = fastLoad.BANK_KEYS.map(row => row.key == "b" && bank.banked ? { ...row, label: "bank again" } : row)
+    let question: llmHost.LlmHostQuestion = { step: "door-model", title: model, found: factLines.join("\n"), willRun: "", keys: bankKeys, rows }
+    if (initial != null) {
+      question = { ...question, initial }
+    }
+    const choice = asked(ask, question, wake)
+    if (choice == llmHost.WOKEN) {
+      continue
+    }
+    if (choice == null) {
+      return { kind: "result", result: stopped() }
+    }
+    returnTo = null
+    awaiting = null
+    if (choice == privateRecipes.PRIVATE_RECIPES_ROW) {
+      const loaded = privateRecipes.choosePrivateRecipesFile(ask)
+      if (loaded == null) {
+        return { kind: "result", result: stopped() }
+      }
+      return { kind: "door", title: null, focus: null, returnTo, awaiting, notice: loaded, reread: true }
+    }
+    if (choice == "back") {
+      return { kind: "door", title: null, focus: null, returnTo, awaiting, reread: false }
+    }
+    if (choice.startsWith("key:")) {
+      const id = hostRoad.vendorOf(choice.slice(4))
+      returnTo = choice
+      if (hostRoad.manageKey(id, ask, emit)) {
+        return { kind: "door", title: model, focus: { vendor: id, recipe: picked, watch: false }, returnTo, awaiting: id, reread: true }
+      }
+      continue
+    }
+    if (choice == "connect") {
+      returnTo = choice
+      if (offerError || hostRoad.connect("runpod", ask, emit)) {
+        return { kind: "door", title: model, focus: { vendor: "runpod", recipe: picked, watch: false }, returnTo, awaiting: "runpod", reread: true }
+      }
+      continue
+    }
+    if (choice.startsWith("connect:")) {
+      const id = hostRoad.vendorOf(choice.slice(8))
+      returnTo = choice
+      if (hostRoad.connect(id, ask, emit)) {
+        return { kind: "door", title: model, focus: { vendor: id, recipe: picked, watch: false }, returnTo, awaiting: id, reread: true }
+      }
+      continue
+    }
+    if (choice.startsWith("retry:")) {
+      const id = hostRoad.vendorOf(choice.slice(6))
+      return { kind: "door", title: model, focus: { vendor: id, recipe: picked, watch: false }, returnTo: choice, awaiting: id, reread: true }
+    }
+    if (choice == "quality") {
+      const selected = ask({ step: "door-quality", title: `Choose quality \u{b7} ${model}`, found: "", willRun: "", initial: picked.id, rows: variants.map(row => ({ value: row.id, label: `${qualityWords(row)} \u{b7} ${shape(row)} \u{b7} ${tokenWords(windowOf(row))}` })) })
+      if (selected == null) {
+        return { kind: "result", result: stopped() }
+      }
+      recipe = variants.find(row => row.id == selected) ?? picked
+      continue
+    }
+    if (choice.startsWith("running:")) {
+      const record = live.at(int(choice.slice(8)) ?? -1)
+      if (record == null) {
+        continue
+      }
+      const result = hostRoad.switchRunning(record, listed.find(row => row.id == record.recipe) ?? picked, ask)
+      if (result != null) {
+        return { kind: "result", result }
+      }
+      continue
+    }
+    if (choice.startsWith("rent:")) {
+      const row = rentals.find(item => item.value == choice)
+      if (row == null) {
+        continue
+      }
+      return { kind: "result", result: hostRoad.rent(row.vendor, row.offer, ask, emit) }
+    }
+    if (choice == "watch") {
+      const result = hostRoad.watch(picked, ask, emit)
+      if (result != null) {
+        return { kind: "result", result }
+      }
+      continue
+    }
+    if (choice == "bank" || fastLoad.BANK_KEYS.some(row => choice.startsWith(`${row.value}:`))) {
+      const result = hostRoad.bank(choice == "bank" ? "open" : choice.slice(0, choice.indexOf(":")), picked, ask, emit)
+      if (result != null) {
+        return { kind: "result", result }
+      }
+      continue
+    }
+    if (choice.startsWith("box:")) {
+      const box = boxes.at(int(choice.slice(4)) ?? -1)
+      if (box == null || !fits(box, picked)) {
+        continue
+      }
+      const boxRecipe = boxRecipes.BOX_RECIPES.find(row => sameModelTitle(row.label.split(" \u{b7} ")[0], modelTitle(picked)))
+      if (boxRecipe == null) {
+        return { kind: "result", result: { ok: false, words: `${modelTitle(picked)} has no local recipe. Nothing was started.` } }
+      }
+      return { kind: "result", result: hostRoad.startBox(box, boxRecipe.id, ask, emit) }
+    }
+  }
+  return { kind: "result", result: stopped() }
+}
+
+function rentalDisclosure(vendor: hostVendors.HostVendorId, picked: runpod.HostOffer): string {
+  const notice = hostVendors.vendorKeyNotice(vendor) catch (e: hostVendors.NotYet) {
+    return e.message
+  }
+  return `${hostVendors.vendorLabel(vendor)} \u{b7} ${modelTitle(picked.recipe)} \u{b7} ${shape(picked.recipe)} \u{b7} ${hourly(picked.price)}${offerTail(picked)}\n${qualityWords(picked.recipe)} \u{b7} ${conversationWords(picked.recipe)} \u{b7} thinking ${thinkingWords(picked.recipe)}\n${hostVendors.vendorStorage(vendor)}\n${notice}\nBilling starts now and continues after closing. Setup failures pause; Resume or Terminate.`
+}
+
+function confirmRental(ask: llmHost.LlmHostAsk, vendor: hostVendors.HostVendorId | null, picked: runpod.HostOffer): string | null uses clock, screen {
+  const disclosure = vendor == null ? rentalSentence(picked) : rentalDisclosure(vendor, picked)
+  return ask({ step: "door-confirm", title: "Confirm the rental", found: disclosure, willRun: "", rows: [{ value: "rent", label: `Confirm ${hourly(picked.price)}${vendor == null ? " + storage" : ""}` }, { value: "cancel", label: "Cancel" }] })
+}
+
+function enterRoad(road: llmHost.LlmHostRoad, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, route: string | null, recipe: recipes.HostRecipe | null, offer: runpod.HostOffer | null, vendor: hostVendors.HostVendorId | null): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
+  let selecting = recipe != null
+  let chosen = offer
+  const bridge = (plan: llmHost.LlmHostQuestion): string | null => {
+    if (plan.step == "where" && route != null) {
+      return route
+    }
+    if (selecting && plan.step == "rental-vendor") {
+      return vendor ?? "runpod"
+    }
+    if (selecting && plan.step == "budget") {
+      return ""
+    }
+    if (selecting && plan.step == "models" && recipe != null) {
+      return modelTitle(recipe)
+    }
+    const held = chosen
+    if (selecting && held != null && plan.step == "offers") {
+      const head = `${held.recipe.label} \u{b7} ${shape(held.recipe)} \u{b7} ${hourly(held.price)}${hostCosts.heavyWeights(held.recipe) ? ` \u{b7} ${hostCosts.hostShortStorageWords(held.recipe)}` : ""} \u{b7} ${vendor == null ? "Secure Cloud" : hostVendors.vendorLabel(vendor)}${offerTail(held)}`
+      const selected = (plan.rows ?? []).find(row => row.label.startsWith(head))
+      if (selected == null) {
+        emit({ title: "Rental", words: CHANGED_OFFER })
+        return null
+      }
+      return selected.value
+    }
+    if (plan.step == "rent-confirm" && held != null && selecting) {
+      const expected = `${held.recipe.label} \u{b7} ${shape(held.recipe)} \u{b7} ${hourly(held.price)}${offerTail(held)}`
+      if (vendor == null && plan.found != expected) {
+        emit({ title: "Rental", words: CHANGED_OFFER })
+        return null
+      }
+      selecting = false
+      chosen = null
+      return confirmRental(ask, vendor, held)
+    }
+    if (selecting && plan.step == "rent-confirm") {
+      selecting = false
+    }
+    return ask(plan)
+  }
+  return road(bridge, emit)
+}

@@ -487,7 +487,7 @@ src/models/roads/devin/devinClient.ts -> mercury/models/roads/devin/devinClient.
 src/models/roads/devin/devinProto.ts -> mercury/transport/protobuf.qk
 src/models/roads/openaicompat/compatResponsesTransport.ts -> mercury/models/roads/openaicompat/compatResponsesTransport.qk (the system text; the body and the replayed items are wires/responses.qk's proxy family)
 src/models/roads/openaicompat/compatLogin.ts -> mercury/models/roads/openaicompat/compatLogin.qk
-src/models/llm-host/index.ts -> mercury/models/llm-host/llmHost.qk (the road's ask and emit are function values the /llmhost dialog hands it; a stop is a null answer)
+src/models/llm-host/index.ts -> mercury/models/llm-host/llmHost.qk (the road's ask and emit are function values the /llmhost dialog hands it; a stop is a null answer; a question may carry the wake count it was asked at, and the dialog answers WOKEN when the reads behind it change)
 src/models/sign-in/slot/kiro/signIn.ts -> mercury/models/sign-in/slot/kiro/kiroSignIn.qk (IAM Identity Center, Builder ID, Google and GitHub device codes and the API key, renewal and the live list; Kiro's own turn waits for kiro/turn.ts, request.ts and eventStream.ts)
 src/models/sign-in/slot/kiro/addresses.ts -> mercury/models/sign-in/slot/kiro/kiroAddresses.qk
 src/models/sign-in/slot/kiro/identity.ts -> mercury/models/sign-in/slot/kiro/kiroIdentity.qk
@@ -562,3 +562,5 @@ src/models/hosting/boxService.ts -> mercury/models/hosting/boxService.qk (NotYet
 src/models/hosting/vendors/vast.ts -> mercury/models/hosting/vendors/vast.qk (NotYet inside: the GPU names are here; the Vast.ai client waits)
 src/models/hosting/hfRecipes.ts -> mercury/models/hosting/hfRecipes.qk (NotYet inside: the search and its rows are here; reading a repository and deriving its recipe wait for ggufHeader.ts; the key read reports ok or absent, since ours keeps keys in the secret store)
 src/models/hosting/doorList.ts -> mercury/models/hosting/hostDoorList.qk (a machine read carries its pod as a field beside its vendor and state words)
+src/models/hosting/door.ts -> mercury/models/hosting/hostDoor.qk (NotYet inside: switching to a running machine and reading a Hugging Face repository wait; the vendor reads are kept jobs whose answers wake the question, as today's changed promise does)
+src/models/hosting/index.ts -> mercury/models/hosting/hostRoad.qk (NotYet inside: the door's reads, keys and connect are here; renting, the paid list, the SSH box, watches and the setup job wait for the rest of index.ts and worker.ts; a job whose record says running is not forgotten, since its liveness check waits for jobs.ts)
