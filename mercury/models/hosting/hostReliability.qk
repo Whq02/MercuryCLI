@@ -1,0 +1,174 @@
+type HostRental = { vendor: hostVendors.HostVendorId, id: string, name?: string, machineId?: string }
+
+type HostLinkEvent = { outcome: "reconnecting", attempt: int, why: string } | { outcome: "recovered", attempt: int } | { outcome: "lost", attempt: int, why: string }
+
+type HostLinkOutage = { at: string, closedAt?: string, reconnects: int, outcome: "reconnecting" | "recovered" | "lost", why: string }
+
+type HostLinkObservation = { vendor: hostVendors.HostVendorId, rental: string, name?: string, machineId?: string, outages: HostLinkOutage[] }
+
+type HostMachineTrouble = { rank: int, words: string, drops: int, last?: HostLinkOutage }
+
+type ObservationRead = { state: "ok", observation: HostLinkObservation } | { state: "absent" } | { state: "corrupt", error: string } | { state: "unreadable", error: string }
+
+function hostMachineOf(vendor: hostVendors.HostVendorId, machineId: int | null): string | null {
+  return vendor == "vast" && machineId != null ? `${machineId}` : null
+}
+
+function directory(): string uses files, shell {
+  return hostStore.joined(hostStore.hostDirectory(), "reliability")
+}
+
+function pathOf(vendor: hostVendors.HostVendorId, rental: string): string uses files, shell fails hostStore.HostFailed {
+  if (!hostStore.idFits(rental)) {
+    fail hostStore.HostFailed { message: "Invalid host rental id" }
+  }
+  return hostStore.joined(directory(), `${vendor}-${rental}.json`)
+}
+
+function parsed(text: string): HostLinkObservation | null {
+  const read = catch json.parse<HostLinkObservation>(text)
+  return read.ok && hostStore.idFits(read.value.rental) && (read.value.machineId ?? "x") != "" && read.value.outages.every(outage => outage.reconnects >= 0) ? read.value : null
+}
+
+function readObservationRaw(vendor: hostVendors.HostVendorId, rental: string): ObservationRead uses files, shell {
+  const path = pathOf(vendor, rental) catch (e: hostStore.HostFailed) {
+    return { state: "unreadable", error: e.message }
+  }
+  const text = files.read(path) catch {
+    files.NotFound => {
+      return { state: "absent" }
+    }
+    e => return { state: "unreadable", error: `${e}` }
+  }
+  const found = parsed(text)
+  return found == null ? { state: "corrupt", error: "invalid schema" } : { state: "ok", observation: found }
+}
+
+function readHostLinkObservation(vendor: hostVendors.HostVendorId, rental: string): HostLinkObservation | null uses files, shell {
+  const read = readObservationRaw(vendor, rental)
+  return read.state == "ok" ? read.observation : null
+}
+
+function hostLinkObservations(): HostLinkObservation[] uses files, shell {
+  const names = files.list(directory()) catch {
+    return []
+  }
+  let rows: HostLinkObservation[] = []
+  for (const entry of names) {
+    if (!entry.name.endsWith(".json")) {
+      continue
+    }
+    const text = files.read(hostStore.joined(directory(), entry.name)) catch {
+      continue
+    }
+    const row = parsed(text)
+    if (row != null) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function noteHostLink(rental: HostRental, event: HostLinkEvent, now: int): HostLinkObservation uses files, shell, clock, random fails hostStore.HostFailed {
+  const path = pathOf(rental.vendor, rental.id)
+  const stamp = dates.format(now) ?? ""
+  const read = readObservationRaw(rental.vendor, rental.id)
+  const previous = read.state == "ok" ? read.observation : null
+  let outages = (previous?.outages ?? []).slice()
+  const tail = outages.at(-1)
+  const open = tail != null && tail.outcome == "reconnecting" ? outages.pop() : null
+  switch (event.outcome) {
+    case "reconnecting":
+      if (open != null && event.attempt > 1) {
+        outages.push({ ...open, reconnects: event.attempt, why: event.why })
+      } else {
+        if (open != null) {
+          outages.push(open)
+        }
+        outages.push({ at: stamp, reconnects: event.attempt, outcome: "reconnecting", why: event.why })
+      }
+    case "recovered":
+      const closing = open ?? { at: stamp, reconnects: event.attempt, outcome: "reconnecting", why: "" }
+      outages.push({ ...closing, closedAt: stamp, reconnects: event.attempt, outcome: "recovered", why: closing.why })
+    case "lost":
+      const ending = open ?? { at: stamp, reconnects: event.attempt, outcome: "reconnecting", why: "" }
+      outages.push({ ...ending, closedAt: stamp, reconnects: event.attempt, outcome: "lost", why: event.why })
+  }
+  const observation: HostLinkObservation = { vendor: rental.vendor, rental: rental.id, name: rental.name ?? previous?.name, machineId: rental.machineId ?? previous?.machineId, outages }
+  if (read.state == "unreadable") {
+    return observation
+  }
+  hostStore.ensureDirectory(directory())
+  try {
+    fileStore.publishAtomicSync(path, `${json.stringify(observation)}\n`, { mode: 384 })
+  } catch {
+    fail hostStore.HostFailed { message: `The link history of ${rental.vendor} ${rental.id} could not be written.` }
+  }
+  return observation
+}
+
+function count(n: int): string {
+  return `${n} reconnect${n == 1 ? "" : "s"}`
+}
+
+function elapsedWords(outage: HostLinkOutage, now: int): string {
+  const at = catch dates.parse(outage.at)
+  const closed = outage.closedAt
+  const ended = catch dates.parse(closed ?? "")
+  const end = closed != null && ended.ok ? ended.value : now
+  const ms: float = at.ok ? max(0, end - at.value) : 0
+  const seconds = Math.round(ms / 1000.0)
+  return seconds < 60 ? `${seconds} s` : `${seconds / 60} min${seconds % 60 != 0 ? ` ${seconds % 60} s` : ""}`
+}
+
+function hostRentalWords(vendor: hostVendors.HostVendorId, rental: string, name: string | null, machineId: string | null): string {
+  return `${llmhostWords.hostMachineName(vendor, rental)}${name != null && name != "" ? ` \u{b7} ${name}` : ""}${machineId != null && machineId != "" ? ` \u{b7} machine ${machineId}` : ""}`
+}
+
+function lastOutage(observation: HostLinkObservation): HostLinkOutage {
+  return observation.outages.at(-1) ?? { at: "", reconnects: 0, outcome: "reconnecting", why: "" }
+}
+
+function hostLinkAttemptWords(observation: HostLinkObservation, budget: int): string {
+  const outage = lastOutage(observation)
+  return `tunnel dropped \u{b7} reconnecting \u{b7} attempt ${outage.reconnects} of ${budget} \u{b7} ${hostRentalWords(observation.vendor, observation.rental, observation.name, observation.machineId)} \u{b7} ${outage.why}`
+}
+
+function hostLinkRecoveredWords(observation: HostLinkObservation, port: int, now: int): string {
+  const outage = lastOutage(observation)
+  return `tunnel reconnected on 127.0.0.1:${port} \u{b7} ${hostRentalWords(observation.vendor, observation.rental, observation.name, observation.machineId)} \u{b7} after ${count(outage.reconnects)} over ${elapsedWords(outage, now)}`
+}
+
+function hostLinkLossWords(observation: HostLinkObservation, now: int): string {
+  const outage = lastOutage(observation)
+  return `The SSH tunnel to ${hostRentalWords(observation.vendor, observation.rental, observation.name, observation.machineId)} dropped and ${count(outage.reconnects)} failed over ${elapsedWords(outage, now)}: ${outage.why}`
+}
+
+function hostLinkChatCause(rental: HostRental, cause: string): string uses files, shell {
+  const outage = readHostLinkObservation(rental.vendor, rental.id)?.outages.at(-1)
+  const reconnects = outage != null && outage.outcome != "recovered" ? outage.reconnects : 0
+  return `${hostRentalWords(rental.vendor, rental.id, rental.name, rental.machineId)} \u{b7} Mercury: ${count(reconnects)} to the machine \u{b7} ${cause}`
+}
+
+function hostMachineTrouble(vendor: hostVendors.HostVendorId, machineId: int | null, observations: HostLinkObservation[], now: int): HostMachineTrouble {
+  const machine = hostMachineOf(vendor, machineId)
+  if (machine == null) {
+    return { rank: 0, words: "", drops: 0 }
+  }
+  let outages: HostLinkOutage[] = []
+  for (const row of observations) {
+    if (row.vendor == vendor && row.machineId == machine) {
+      for (const outage of row.outages) {
+        outages.push(outage)
+      }
+    }
+  }
+  outages.sort((a, b) => a.at.localeCompare(b.at))
+  const last = outages.at(-1)
+  if (last == null) {
+    return { rank: 0, words: "", drops: 0 }
+  }
+  const at = catch dates.parse(last.at)
+  const minutes = at.ok ? max(0, (now - at.value) / 60000) : 0
+  return { rank: 1, drops: outages.length, last, words: `link dropped ${minutes} min ago \u{b7} ${count(last.reconnects)}` }
+}

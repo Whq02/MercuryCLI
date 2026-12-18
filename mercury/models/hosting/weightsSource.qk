@@ -1,1 +1,47 @@
-type WeightsSource = { kind: "huggingface" } | { kind: "private-repo", repo: string, patterns?: string[], bytes?: int, files?: int } | { kind: "bank", folder: string }
+type WeightsSource = { kind: "huggingface" } | { kind: "private-repo", repo: string, patterns?: string[], bytes?: int, files?: int } | { kind: "bank", folder: string } | { kind: "volume", volumeId: string }
+
+type WeightsSourceDefaults = { recipe: recipes.HostRecipe, vendor: hostVendors.HostVendorId, managed: bool, volume: hostVolumes.KeptVolume | null }
+
+function weightsSourceDefault(context: WeightsSourceDefaults): WeightsSource uses files, shell {
+  const volume = context.volume
+  if (volume != null) {
+    return { kind: "volume", volumeId: volume.id }
+  }
+  const preference = keepSafe.bankUploadPreference(context.recipe)
+  if (!context.managed && (context.vendor == "vast" || context.vendor == "lambda") && preference != null) {
+    return { kind: "bank", folder: preference.folder }
+  }
+  return { kind: "huggingface" }
+}
+
+function readVolume(id: string): hostVolumes.KeptVolume | null uses files, shell {
+  return hostVolumes.readKeptVolume(id) catch {
+    return null
+  }
+}
+
+function privateWords(repo: string, bytes: int | null): string {
+  const held: float = bytes ?? 0
+  return `${repo}${bytes != null && bytes > 0 ? ` \u{b7} ${hostBank.sizeWords(held / 1000000000.0)}` : ""} \u{b7} private`
+}
+
+function volumeWords(recipe: recipes.HostRecipe, volume: hostVolumes.KeptVolume): string {
+  if (volume.kind == "vast") {
+    return `Vast.ai volume ${volume.id} \u{b7} machine ${volume.machineId ?? 0}${volume.state == "kept" ? ` \u{b7} ~${vastVolumes.vastBootMinutes(recipe, volume)} min` : " \u{b7} downloads first"} \u{b7} ${hostVolumes.vastVolumeBilling(volume.price, volume.size, volume.storageCost)}`
+  }
+  return `weights disk ${volume.id} \u{b7} ${volume.dataCenter}${volume.state == "kept" ? ` \u{b7} ~${hostBank.bootMinutes(recipe, volume)} min` : " \u{b7} downloads first"} \u{b7} ${hostVolumes.keptDiskPrice(volume)}`
+}
+
+function weightsSourceWords(source: WeightsSource, recipe: recipes.HostRecipe, given: hostVolumes.KeptVolume | null): string uses files, shell {
+  switch (source.kind) {
+    case "huggingface":
+      return `Hugging Face \u{b7} ${hostBank.sizeWords(recipe.weightsGb)} \u{b7} ~${hostBank.bootMinutes(recipe, null)} min`
+    case "private-repo":
+      return privateWords(source.repo, source.bytes)
+    case "bank":
+      return `Bank \u{b7} ${hostBank.shortFolder(source.folder)} \u{b7} upload ${keepSafe.bankUploadEstimate(recipe)}`
+    case "volume":
+      const volume = given ?? readVolume(source.volumeId)
+      return volume == null ? `volume ${source.volumeId}` : volumeWords(recipe, volume)
+  }
+}

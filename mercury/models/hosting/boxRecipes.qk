@@ -1,0 +1,67 @@
+type BoxVerified = { by: "measured" | "documented", source: string, on?: string, note?: string }
+
+type BoxRecipe = { id: string, label: string, model: string, engine: "ollama" | "llamacpp", memoryGb: int, downloadGb: int, contextPerSlot?: int, slots?: int, files?: string[], revision?: string, hashes?: Map<string, string>, verified: BoxVerified }
+
+const BOX_RECIPES: BoxRecipe[] = [
+  { id: "nemotron35-bolt", label: "Nemotron 3.5 Bolt 74B \u{b7} IQ2_XXS", model: "nemotron-3.5-bolt:74b-a9b", engine: "ollama", memoryGb: 32, downloadGb: 25, contextPerSlot: 262144, verified: { by: "measured", on: "2026-10-19", source: "https://ollama.com/library/nemotron-3.5-bolt:74b-a9b", note: "7\u{2013}11 tok/s in one Ollama 0.40.5 run; upstream still labels Apple Silicon unsupported. Not a general compatibility claim." } },
+  ollama("qwen38-27b", "Qwen3.8 27B \u{b7} Q4_K_M", "qwen3.8:27b-mtp-q4_K_M", 18, 26),
+  ollama("gemma4-26b", "Gemma 4 26B", "gemma4:26b", 19, 28),
+  ollama("gemma4-31b", "Gemma 4 31B", "gemma4:31b", 20, 32),
+  ollama("qwen36-35b", "Qwen3.6 35B A3B \u{b7} coding", "qwen3.6:35b-a3b-coding", 24, 32),
+  { id: "qwen38-27b-gguf", label: "Qwen3.8 27B \u{b7} GGUF Q4_K_M", model: "unsloth/Qwen3.8-27B-GGUF", engine: "llamacpp", memoryGb: 26, downloadGb: 17, contextPerSlot: 262144, slots: 1, files: ["Qwen3.8-27B-UD-Q4_K_M.gguf"], revision: "4ca720788d1e01f1bff70c033e0d0028fd02e502", hashes: { "Qwen3.8-27B-UD-Q4_K_M.gguf": "322e194ff79741c7baa497c240f677f54b201b0efab44ca8e50f122b39123482" }, verified: { by: "documented", source: "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF", note: "Metal on Apple Silicon; weights fit, runtime allocation verified at start." } },
+  { id: "glm53-flash-gguf", label: "GLM-5.3-Flash \u{b7} GGUF UD-Q4_K_XL", model: "unsloth/GLM-5.3-Flash-GGUF", engine: "llamacpp", memoryGb: 200, downloadGb: 200, contextPerSlot: 131072, slots: 4, files: ["UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00001-of-00006.gguf", "UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00002-of-00006.gguf", "UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00003-of-00006.gguf", "UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00004-of-00006.gguf", "UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00005-of-00006.gguf", "UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00006-of-00006.gguf"], verified: { by: "documented", source: "https://unsloth.ai/docs/models/glm-5.3-flash", note: "200 GB weights requirement; additional runtime memory depends on context." } }
+]
+
+function ollama(id: string, label: string, model: string, downloadGb: int, memoryGb: int): BoxRecipe {
+  return { id, label, model, engine: "ollama", memoryGb, downloadGb, verified: { by: "documented", source: `https://ollama.com/library/${model}`, note: "Weights fit; context and working memory are verified when the engine loads." } }
+}
+
+function nvidia(name: string): bool {
+  return name.toLowerCase().includes("nvidia")
+}
+
+function cudaMemory(box: hostBoxes.HostBox): float {
+  if (box.unifiedMemory) {
+    return 0.0
+  }
+  let sum = 0.0
+  for (const gpu of box.gpus) {
+    if (nvidia(gpu.name)) {
+      sum += gpu.memory
+    }
+  }
+  return sum
+}
+
+function boxMemory(box: hostBoxes.HostBox, engine: string): float {
+  if (box.unifiedMemory) {
+    return box.memoryGb
+  }
+  if (engine == "llamacpp" && cudaMemory(box) > 0.0) {
+    return cudaMemory(box)
+  }
+  let most = box.memoryGb
+  for (const gpu of box.gpus) {
+    most = Math.max(most, gpu.memory)
+  }
+  return most
+}
+
+function fitsBox(recipe: BoxRecipe, box: hostBoxes.HostBox): bool {
+  return boxMemory(box, recipe.engine) >= recipe.memoryGb * 1.0 && (recipe.engine == "ollama" || box.os != "windows" || box.engines.some(engine => engine.kind == "llamacpp"))
+}
+
+function boxFitWords(recipe: BoxRecipe, box: hostBoxes.HostBox): string {
+  const memory = boxMemory(box, recipe.engine)
+  if (memory < recipe.memoryGb * 1.0) {
+    return `needs ${recipe.memoryGb} GB${recipe.engine == "llamacpp" && cudaMemory(box) > 0.0 ? " of GPU memory" : ""}; this box has ${Math.round(memory)}`
+  }
+  if (!fitsBox(recipe, box)) {
+    return "install llama-server on this Windows box first"
+  }
+  return `weights fit \u{b7} ${box.engines.some(engine => engine.kind == recipe.engine) ? recipe.engine : `install ${recipe.engine}`}`
+}
+
+function boxWeightsWords(recipe: BoxRecipe, destination: string, bank: bool): string {
+  return bank ? `Use ${destination} on this box \u{b7} verify SHA256SUMS before starting; no weights download` : `Download up to ~${recipe.downloadGb} GB to ${destination} on this box \u{b7} ${recipe.engine == "ollama" ? "Ollama pull " : "hf download "}${recipe.model}`
+}

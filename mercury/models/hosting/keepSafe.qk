@@ -1,0 +1,37 @@
+type UploadPreference = { folder: string, bytesPerSecond: float, measuredAt: string, source: "reported" | "transfer" }
+
+function preferencesPath(): string uses files, shell {
+  return hostStore.joined(hostStore.hostDirectory(), "bank-uploads.json")
+}
+
+function preferences(): Map<string, UploadPreference> uses files, shell {
+  const text = files.read(preferencesPath()) catch {
+    return new Map()
+  }
+  const read = catch json.parse<Map<string, UploadPreference>>(text)
+  return read.ok ? read.value : new Map()
+}
+
+function bankUploadPreference(recipe: recipes.HostRecipe): UploadPreference | null uses files, shell {
+  return preferences().get(hostVolumes.volumeModel(recipe))
+}
+
+function minutes(seconds: float): string {
+  return seconds < 60.0 ? "under a minute" : seconds < 3600.0 ? `~${Math.ceil(seconds / 60.0)} min` : `~${spendSpelling.fixed(seconds / 3600.0, 1)} hours`
+}
+
+function bankUploadEstimate(recipe: recipes.HostRecipe): string uses files, shell {
+  const preference = bankUploadPreference(recipe)
+  if (preference == null) {
+    return ""
+  }
+  return `~${minutes(recipe.weightsGb * 1000000000.0 / preference.bytesPerSecond)} at ${spendSpelling.fixed(preference.bytesPerSecond * 8.0 / 1000000.0, 1)} Mbps`
+}
+
+function bankUploadBudget(recipe: recipes.HostRecipe | null): int uses files, shell {
+  if (recipe == null) {
+    return 0
+  }
+  const preference = bankUploadPreference(recipe)
+  return preference == null ? 0 : Math.ceil(recipe.weightsGb * 1000000000.0 / preference.bytesPerSecond * 3000.0) + 600000
+}

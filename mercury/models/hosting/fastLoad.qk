@@ -1,0 +1,25 @@
+type BankActionKind = "bank" | "verify" | "mirror" | "drop" | "keep-safe"
+
+const BANK_KEYS: llmHost.LlmHostKey[] = [{ key: "b", value: "bank", label: "bank" }, { key: "v", value: "verify", label: "verify" }, { key: "m", value: "mirror", label: "mirror" }, { key: "d", value: "drop", label: "drop" }, { key: "k", value: "keep-safe", label: "keep safe" }]
+
+function fastLoadRecipes(): recipes.HostRecipe[] uses files, shell, clock, random, screen {
+  const current = recipesFile.currentHostRecipes()
+  let saved = hostBank.bankedHostRecipes(hostBank.bankFolder()).filter(recipe => !copyeditTable.isCopyeditModel(recipe.model))
+  for (const volume of hostBank.keptOrNone()) {
+    const row = volume.recipeRow
+    if (volume.state != "gone" && row != null && hostVolumes.matchesVolume(volume, row)) {
+      saved.push(row)
+    }
+  }
+  for (const recipe of saved) {
+    if (!current.some(row => row.id == recipe.id)) {
+      recipesFile.rememberSessionHostRecipe(recipe) catch {
+      }
+    }
+  }
+  let byModel: Map<string, recipes.HostRecipe> = new Map()
+  for (const row of recipesFile.currentHostRecipes()) {
+    byModel.set(hostVolumes.volumeModel(row), row)
+  }
+  return byModel.values()
+}
