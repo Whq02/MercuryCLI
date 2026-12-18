@@ -1,8 +1,88 @@
-failure NotYet { asked: string }
-
-function moonshotCatalogueRows(credentialed: bool): modelOptions.KeyLanePin[] fails NotYet {
-  if (credentialed) {
-    fail NotYet { asked: "the live model list of a connected Kimi or Moonshot account" }
+function decodeMoonshotModel(raw: json.Value): compatRoadCatalogue.Live | null {
+  const id = wirecore.text(raw, "id").trim()
+  if (id == "") {
+    return null
   }
+  return { id: id.toLowerCase(), created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), displayName: catalogueBody.str(wirecore.at(raw, "display_name")), contextWindow: catalogueBody.positive(raw, "context_length"), vision: catalogueBody.flag(raw, "supports_image_in"), reasoning: catalogueBody.flag(raw, "supports_reasoning") }
+}
+
+function baseOf(ids: string[], id: string): string | null {
+  let base: string | null = null
+  for (const other of ids) {
+    if (other != id && id.startsWith(`${other}-`) && (base == null || other.length > base.length)) {
+      base = other
+    }
+  }
+  return base
+}
+
+function place(model: compatRoadCatalogue.Live, models: compatRoadCatalogue.Live[], ids: string[], mut out: compatRoadCatalogue.Live[]) {
+  out.push(model)
+  for (const variant of models) {
+    if (baseOf(ids, variant.id) == model.id) {
+      place(variant, models, ids, out)
+    }
+  }
+}
+
+function moonshotList(): compatRoadCatalogue.Listed uses files, shell, network, secrets {
+  const got = compatRoadCatalogue.fetchRoadModelsBody("moonshot", "Moonshot", `${compatRoadAccounts.apiBase("moonshot")}/models`)
+  if (got.error != "") {
+    return { models: [], tally: 0, error: got.error, status: got.status }
+  }
+  const data = wirecore.at(got.parsed, "data")
+  if (data == null || data.kind != "list") {
+    return { models: [], tally: 0, error: "Moonshot models endpoint returned a malformed catalogue", status: got.status }
+  }
+  let read: compatRoadCatalogue.Live[] = []
+  for (const raw of data.list) {
+    const model = decodeMoonshotModel(raw)
+    if (model != null && !read.some(row => row.id == model.id)) {
+      read.push(model)
+    }
+  }
+  if (data.list.length > 0 && read.length == 0) {
+    return { models: [], tally: 0, error: "the models endpoint answered a non-catalogue view (no listed row carries a model id)", status: got.status }
+  }
+  const sorted = read.sorted((a, b) => b.created - a.created)
+  const ids = sorted.map(model => model.id)
+  let ranked: compatRoadCatalogue.Live[] = []
+  for (const model of sorted) {
+    if (baseOf(ids, model.id) == null) {
+      place(model, sorted, ids, ranked)
+    }
+  }
+  const flagship = kimiPins.KIMI_DISPLAY_PINS.length > 0 ? kimiPins.KIMI_DISPLAY_PINS[0].id : ""
+  if (ranked.length > 0 && ranked[0].id == "kimi-k3" && flagship != "kimi-k3" && ranked.some(model => model.id == flagship)) {
+    ranked = [...ranked.filter(model => model.id == flagship), ...ranked.filter(model => model.id != flagship)]
+  }
+  return { models: ranked, tally: 0, error: "", status: got.status }
+}
+
+function listedWindow(model: compatRoadCatalogue.Live): int | null {
+  const ceiling = kimiPins.kimiPlanPin(model.id)?.contextWindow
+  const stated = model.contextWindow
+  return ceiling != null && stated != null ? Math.min(ceiling, stated) : stated
+}
+
+function moonshotRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const pin = kimiPins.kimiDisplayPin(model.id)
+  return { id: model.id, displayName: pin?.displayName ?? model.displayName ?? kimiPins.kimiMechanicalName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: listedWindow(model) ?? pin?.contextWindow, listedLive: true }
+}
+
+function moonshotPinRows(): compatRoadCatalogue.Row[] {
   return kimiPins.KIMI_DISPLAY_PINS.map(pin => ({ id: pin.id, displayName: pin.displayName, observedAt: pin.observedAt, contextWindow: pin.contextWindow, listedLive: false }))
+}
+
+function moonshotPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = kimiPins.kimiDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
+}
+
+function moonshotWireId(id: string): string {
+  return id.trim()
+}
+
+function moonshotImages(_: string): bool {
+  return true
 }

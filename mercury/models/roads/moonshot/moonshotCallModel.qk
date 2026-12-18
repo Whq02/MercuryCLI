@@ -1,0 +1,41 @@
+function buildMoonshotExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  const vocabulary = kimiPins.kimiEffortsFor(args.wireModel)
+  const asked = args.effortValue
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("stream_options", compatWire.includeUsage())
+  if (asked != null && vocabulary.length > 0) {
+    const effort = kimiPins.kimiWireEffort(args.wireModel, asked) ?? modelEffort.nearestSupportedWireEffort(asked, vocabulary)
+    if (effort != null) {
+      extras.set("reasoning_effort", effort)
+    }
+  }
+  const output = args.maxOutputTokensOverride
+  if (output != null) {
+    extras.set("max_completion_tokens", output)
+  }
+  extras.set("prompt_cache_key", cacheDomain.mintConversationCacheKey(args.conversationKey))
+  return extras
+}
+
+function moonshotAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets {
+  const lastError = snapshot?.lastError ?? ""
+  const live = snapshot != null && snapshot.fetchedAtMs > 0 ? snapshot.models : []
+  if (asked.toLowerCase() == "kimi") {
+    if (live.length > 0) {
+      return { refusal: "", kind: "", model: live[0].id }
+    }
+    return { refusal: `Moonshot cannot resolve 'kimi' until the ${compatRoadAccounts.accountLabel("moonshot")}'s model list serves a row${lastError != "" ? ` \u{2014} ${lastError}` : ""}; /model refreshes the list.`, kind: "bad_request", model: asked }
+  }
+  if (snapshot == null || snapshot.fetchedAtMs == 0) {
+    return { refusal: "", kind: "", model: asked }
+  }
+  const wanted = asked.toLowerCase()
+  if (live.some(row => row.id == wanted)) {
+    return { refusal: "", kind: "", model: asked }
+  }
+  const unprefixed = wanted.startsWith("kimi-") ? wanted.slice(5) : ""
+  if (unprefixed != "" && live.some(row => row.id == unprefixed)) {
+    return { refusal: "", kind: "", model: unprefixed }
+  }
+  return { refusal: compatChatCallModel.notOffered("moonshot", asked, live.map(row => row.id)), kind: "bad_request", model: asked }
+}

@@ -485,14 +485,13 @@ function listStateOf(source: compatRoadCatalogue.Source, failed: string | null):
   return { kind: "unread", count: 0, reading: failed == null, error: failed }
 }
 
-function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails orcarouterCatalogue.NotYet | qwenCatalogue.NotYet | devinCatalogue.NotYet | moonshotCatalogue.NotYet {
+function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails orcarouterCatalogue.NotYet | qwenCatalogue.NotYet | devinCatalogue.NotYet {
   if (compatChatCallModel.road(provider) != null && provider != "together") {
     const lane = compatRoadCatalogue.rows(provider)
     const pinned = compatChatCallModel.road(provider)?.pin != null
     return { pins: lane.rows.map(row => pinOf(row, pinned && compatRoadCatalogue.pinOf(provider, row.id) == null)), state: listStateOf(lane.source, compatRoadCatalogue.getCached(provider)?.lastError) }
   }
   switch (provider) {
-    case "moonshot": return { pins: moonshotCatalogue.moonshotCatalogueRows(credentialed) }
     case "together":
       const together = compatRoadCatalogue.rows("together")
       const togetherRead = compatRoadCatalogue.getCached("together")
