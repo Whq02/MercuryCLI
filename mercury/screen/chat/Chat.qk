@@ -85,7 +85,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   follow()
   index()
   pullRequests()
-  suggestFiles()
+  suggest()
   hint()
   quietUpdateNotice.scheduleQuietUpdateNotice()
   recents(focusedConnector.conversationIdHere())
@@ -547,17 +547,27 @@ function hinting(): int uses shell, screen, clock {
   return 0
 }
 
-door function suggestFiles(): int uses files, shell, screen, clock, random {
-  return jobs.kept(spawn suggestingFiles())
+door function suggest(): int uses files, shell, screen, clock, random, network, secrets {
+  return jobs.kept(spawn suggesting())
 }
 
-function suggestingFiles(): int uses files, shell, screen, clock, random {
+function suggesting(): int uses files, shell, screen, clock, random, network, secrets {
   while (chat.alive()) {
     const command = fileSuggestions.activeFileSuggesterCommand()
     fileSuggestions.noteSuggester(command)
     const query = command == "" ? null : fileSuggestions.suggesterClaimed()
     if (query != null) {
       fileSuggestions.suggesterSettled(query, fileSuggestions.runFileSuggester(command, query, clock.now()))
+      chat.repaint(clock.now())
+    }
+    const titled = typeaheadLadder.titleClaimed()
+    if (titled != null) {
+      typeaheadLadder.titleSettled(titled, typeaheadLadder.customTitleItems(titled, clock.now()))
+      chat.repaint(clock.now())
+    }
+    const channel = slackChannelSuggestions.claimed()
+    if (channel != null) {
+      slackChannelSuggestions.settled(channel, slackChannelSuggestions.fetchSlackChannels(channel))
       chat.repaint(clock.now())
     }
     clock.sleep(INDEX)

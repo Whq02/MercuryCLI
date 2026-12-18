@@ -853,3 +853,6 @@ src/screen/composer/ThinkingToggle.tsx -> mercury/screen/composer/ThinkingToggle
 src/screen/composer/composerRouteInput.ts -> mercury/screen/composer/composerRouteInput.qk (the detail is the /runs dialog, opened by order; ctrl+t outside the compact chrome waits on the expanded tasks view)
 src/screen/composer/useComposerCompactFocus.ts -> mercury/screen/composer/useComposerCompactFocus.qk
 src/screen/composer/typeahead/fileSuggestion.ts -> mercury/screen/composer/typeahead/fileSuggestions.qk (folded: runFileSuggester's payload; the files.suggester command runs in a job of its own and its list shows once it answers)
+src/screen/slack-suggestions/slackChannelSuggestions.ts -> mercury/screen/slack-suggestions/slackChannelSuggestions.qk (the MCP search runs in the chat's suggesting job; the call takes the server's own timeout)
+src/screen/composer/typeahead/ladder.ts -> mercury/screen/composer/typeahead/typeaheadLadder.qk (/sessions titles and Slack channels are asked of the suggesting job and show when it answers)
+src/screen/composer/typeahead/accept.ts -> mercury/screen/composer/typeahead/useTypeahead.qk (folded: accept* beside the ladder; composer.completed picks by the suggestion's id)

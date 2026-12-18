@@ -1,3 +1,11 @@
+const RESUME_TITLE_LIMIT = 10
+const SLACK_CHANNEL_QUERY = regex.compile("(?:^|\\s)#([a-z0-9][a-z0-9_-]*)$", "")
+
+let titleWanted: string | null = null
+let titleAsked: string | null = null
+let titleQuery: string | null = null
+let titleItems: fileSuggestions.SuggestionItem[] = []
+
 function progressiveHintOf(command: commands.Command | null, input: string, name: string): string {
   if (command == null) {
     return ""
@@ -97,4 +105,54 @@ function ladderMentions(input: string, cursor: int, seats: helmLanesModelTypes.C
     }
   }
   return items
+}
+
+function sessionsTitleQuery(input: string, mode: textInput.InputMode): string | null {
+  if (mode != "prompt" || !input.startsWith("/sessions")) {
+    return null
+  }
+  const rest = input.slice(9)
+  const trimmed = rest.trimStart()
+  return rest.length > 0 && trimmed.length < rest.length ? trimmed : null
+}
+
+door function ladderCustomTitles(query: string): fileSuggestions.SuggestionItem[] {
+  if (titleQuery == query) {
+    return titleItems
+  }
+  if (titleAsked != query) {
+    titleWanted = query
+  }
+  return []
+}
+
+door function titleClaimed(): string | null {
+  const query = titleWanted
+  titleWanted = null
+  titleAsked = query
+  return query
+}
+
+door function titleSettled(query: string, items: fileSuggestions.SuggestionItem[]) {
+  titleAsked = null
+  titleQuery = query
+  titleItems = items
+}
+
+function customTitleItems(query: string, nowMs: int): fileSuggestions.SuggestionItem[] uses files, shell {
+  return sessionListings.searchSessionsByCustomTitle(query, false, nowMs).slice(0, RESUME_TITLE_LIMIT).map(session => {
+    const label = session.customTitle ?? session.sessionId ?? ""
+    return { id: `custom-title-${session.sessionId ?? label}`, displayText: label, description: textFormat.formatListingMetadata(SessionBrowser.metadataOf(session), nowMs) }
+  })
+}
+
+function ladderSlackChannels(input: string, cursor: int, mode: textInput.InputMode): fileSuggestions.SuggestionItem[] | null {
+  if (mode != "prompt") {
+    return null
+  }
+  const found = regex.find(SLACK_CHANNEL_QUERY, input.slice(0, cursor), 0)
+  if (found == null || !slackChannelSuggestions.hasSlackMcpServer(mcpClient.connections())) {
+    return null
+  }
+  return slackChannelSuggestions.suggestionsFor(regex.group(found, input.slice(0, cursor), 1) ?? "") ?? []
 }

@@ -31,6 +31,14 @@ function completed(c: useComposerState.Composer, files: fileSuggestions.Suggesti
     const target = useTypeahead.acceptChannelTarget(c.input.text, c.input.at, files[index])
     return target == null ? { ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } } : { ...c, input: { ...c.input, text: target.text, at: target.at, goal: -1 }, typeahead: useTypeahead.start() }
   }
+  if (files[index].id.startsWith("slack-channel-")) {
+    const channel = useTypeahead.acceptSlackChannel(c.input.text, c.input.at, files[index])
+    return channel == null ? { ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } } : { ...c, input: { ...c.input, text: channel.text, at: channel.at, goal: -1 }, typeahead: useTypeahead.start() }
+  }
+  if (files[index].id.startsWith("custom-title-")) {
+    const titled = useTypeahead.acceptCustomTitle(files[index])
+    return { ...c, input: { ...c.input, text: titled.text, at: titled.at, goal: -1 }, typeahead: { ...useTypeahead.start(), dismissedFor: titled.text } }
+  }
   if (files[index].id.startsWith("dm-")) {
     const mention = useTypeahead.acceptCrewmate(c.input.text, c.input.at, files[index])
     return mention == null ? { ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } } : { ...c, input: { ...c.input, text: mention.text, at: mention.at, goal: -1 }, typeahead: useTypeahead.start() }
@@ -429,7 +437,12 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
       return edited({ ...c, typeahead: useTypeahead.moveSelection(c.typeahead, count, 1) })
     }
     if ((key.name == "tab" && !key.shift) || (key.name == "enter" && !key.shift && !key.alt)) {
-      return suggestions.length > 0 ? accept(c, suggestions, key.name == "enter", facts.now) : edited(completed(c, listed.files, useTypeahead.selectedOf(c.typeahead, count), key.name == "enter"))
+      if (suggestions.length > 0) {
+        return accept(c, suggestions, key.name == "enter", facts.now)
+      }
+      const picked = useTypeahead.selectedOf(c.typeahead, count)
+      const taken = completed(c, listed.files, picked, key.name == "enter")
+      return key.name == "enter" && listed.files[picked].id.startsWith("custom-title-") ? { composer: { ...taken, input: input.clear(taken.input) }, act: "submit", text: taken.input.text } : edited(taken)
     }
   }
   if (c.vim.enabled) {

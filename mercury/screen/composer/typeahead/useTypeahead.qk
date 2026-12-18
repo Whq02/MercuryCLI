@@ -1,3 +1,5 @@
+const SLACK_CHANNEL_TOKEN = regex.compile("(^|\\s)#[a-z0-9][a-z0-9_-]*$", "")
+
 type State = { selected: int, navigated: bool, dismissedFor: string | null, shell: fileSuggestions.SuggestionItem[], shellInput: string }
 
 type Shown = { suggestions: commandSuggestions.CommandSuggestionItem[], argumentHint: string, files: fileSuggestions.SuggestionItem[], ghost: textInput.InlineGhostText | null }
@@ -56,6 +58,14 @@ function shown(state: State, input: string, cursor: int, mode: textInput.InputMo
   if (agents.length > 0) {
     return { ...nothing(), files: agents }
   }
+  const channels = typeaheadLadder.ladderSlackChannels(input, cursor, mode)
+  if (channels != null) {
+    return { ...nothing(), files: channels }
+  }
+  const titled = typeaheadLadder.sessionsTitleQuery(input, mode)
+  if (titled != null) {
+    return { ...nothing(), files: titled.trim() == "" ? [] : typeaheadLadder.ladderCustomTitles(titled) }
+  }
   if (typeaheadLadder.handlesCommands(input, cursor, mode)) {
     return typeaheadLadder.ladderCommands(input, cursor, mode, list)
   }
@@ -86,6 +96,21 @@ function acceptChannelTarget(input: string, cursor: int, suggestion: fileSuggest
     return null
   }
   const rebuilt = `${input.slice(0, target.start)}${suggestion.id.slice(8)} `
+  return { text: rebuilt, at: rebuilt.length }
+}
+
+function acceptSlackChannel(input: string, cursor: int, suggestion: fileSuggestions.SuggestionItem): Replaced | null {
+  const before = input.slice(0, cursor)
+  const found = regex.find(SLACK_CHANNEL_TOKEN, before, 0)
+  if (found == null) {
+    return null
+  }
+  const start = found.start + (regex.group(found, before, 1) ?? "").length
+  return { text: input.slice(0, start) + suggestion.displayText + " " + input.slice(cursor), at: start + suggestion.displayText.length + 1 }
+}
+
+function acceptCustomTitle(suggestion: fileSuggestions.SuggestionItem): Replaced {
+  const rebuilt = `/sessions ${suggestion.id.slice(13)}`
   return { text: rebuilt, at: rebuilt.length }
 }
 
