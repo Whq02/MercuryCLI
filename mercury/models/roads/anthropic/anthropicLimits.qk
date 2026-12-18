@@ -522,3 +522,23 @@ function extractQuotaStatusFromError(fault: dialog.Fault, nowMs: int) uses files
   }
   noteLimits(verdict, nowMs)
 }
+
+type AnthropicClosedFact = { status: string, observedAtMs: int, resetsAtMs?: int, onExtraUsage?: bool }
+
+function anthropicUsageOwner(): string uses files, shell, secrets {
+  const entry = wallet.activeWalletEntry("anthropic")
+  if (entry == null) {
+    return "none"
+  }
+  const account = entry.accountId ?? ""
+  return account != "" ? `${entry.id}:${account}` : entry.id
+}
+
+function anthropicWindowClosedUntil(fact: AnthropicClosedFact | null, nowMs: int): int | null {
+  if (fact == null || fact.status != "rejected" || fact.onExtraUsage == true) {
+    return null
+  }
+  const stated = fact.resetsAtMs
+  const until = stated != null && stated > 0 ? stated : fact.observedAtMs + DEFAULT_WINDOW_TTL_SECONDS * 1000
+  return until > nowMs ? until : null
+}
