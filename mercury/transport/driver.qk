@@ -177,7 +177,7 @@ function kept(history: dialog.Turn[], target: route.Target): dialog.Turn[] {
         parts.push(part)
       }
     }
-    turns.push({ role: turn.role, parts: parts })
+    turns.push({ ...turn, parts: parts })
   }
   return turns
 }
