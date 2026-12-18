@@ -998,3 +998,4 @@ src/screen/tips/tipScheduler.ts -> mercury/screen/tips/tipScheduler.qk (the tip 
 src/screen/tips/types.ts -> mercury/screen/tips/tipRegistry.qk (folded)
 src/screen/chat/submit/sessionSend.ts -> mercury/screen/chat/submit/sessionSend.qk (a line sent to the hosted session; the landing hold is the concourse's, where a session lands)
 src/screen/chat/exportRenderer.tsx -> mercury/screen/chat/useChatSearch.qk (folded: plainTranscript draws the record's rows at the export width with their ink taken off)
+src/screen/chat/useChatSubmit.ts -> mercury/screen/chat/Chat.qk (folded: shown reads each act, resolves pasted references, sends to the hosted session through submit/sessionSend or runs the turn in the window)
