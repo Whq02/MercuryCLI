@@ -2,9 +2,9 @@ type Options = { columns: int, multiline: bool, disableCursorMovementForUpDownKe
 
 type Act = "edit" | "none" | "submit" | "escape" | "historyUp" | "historyDown" | "ctrlC" | "ctrlD"
 
-type Routed = { act: Act, cursor: textCursor.Cursor, backslash: bool }
+type Routed = { act: Act, cursor: textCursor.Cursor }
 
-type Typed = { act: Act, text: string, offset: int, cleared: bool, backslash: bool }
+type Typed = { act: Act, text: string, offset: int, cleared: bool }
 
 function isKillKey(key: keys.Key): bool {
   if (key.name == "text" && key.ctrl && (key.text == "k" || key.text == "u" || key.text == "w")) {
@@ -18,11 +18,11 @@ function isYankKey(key: keys.Key): bool {
 }
 
 function edited(cursor: textCursor.Cursor): Routed {
-  return { act: "edit", cursor, backslash: false }
+  return { act: "edit", cursor }
 }
 
 function signalled(act: Act, cursor: textCursor.Cursor): Routed {
-  return { act, cursor, backslash: false }
+  return { act, cursor }
 }
 
 function yank(cursor: textCursor.Cursor): Routed {
@@ -64,7 +64,7 @@ function downOrHistory(o: Options, cursor: textCursor.Cursor): Routed {
 
 function handleEnter(o: Options, cursor: textCursor.Cursor, key: keys.Key): Routed {
   if (o.multiline && backslashContinuation.isBackslashContinuation(cursor.text, cursor.offset)) {
-    return { act: "edit", cursor: textCursor.insert(textCursor.backspace(cursor), "\n"), backslash: true }
+    return edited(textCursor.insert(textCursor.backspace(cursor), "\n"))
   }
   if (key.alt || key.shift) {
     return edited(textCursor.insert(cursor, "\n"))
@@ -81,5 +81,5 @@ function onInput(o: Options, value: string, offset: int, key: keys.Key): Typed {
   }
   const routed = textInputKeys.routeKeyOf(o, textCursor.fromText(value, o.columns, offset), key)
   const next = routed.cursor
-  return { act: routed.act, text: next.text, offset: next.offset, cleared: routed.act == "edit" && next.text == "" && value != "" && isKillKey(key), backslash: routed.backslash }
+  return { act: routed.act, text: next.text, offset: next.offset, cleared: routed.act == "edit" && next.text == "" && value != "" && isKillKey(key) }
 }

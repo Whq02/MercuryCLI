@@ -63,7 +63,7 @@ function submit(mut state: AppStateStore.AppState, line: string, fromKeybinding:
   const targetName = composerCrewmate != null && composerCrewmate.taskId == targetTaskId ? composerCrewmate.name : targetTaskId
   const viewedCrewmate = useCrewmateView.useViewedCrewmate(state)
   const commandCrewmate: useCrewmateView.CrewmateInView | null = viewedCrewmate != null ? viewedCrewmate : composerCrewmate
-  const list = commands.builtinCommands()
+  const list = state.commands
   const intent = promptIntent.classifyCrewmateViewSubmission(text, fromKeybinding, list)
   switch (intent.kind) {
     case "unknown-command":

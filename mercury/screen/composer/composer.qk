@@ -17,7 +17,7 @@ function suggested(c: useComposerState.Composer, facts: useComposerState.Facts):
   if (c.recall.historyIndex != 0 || c.search.searching) {
     return useTypeahead.nothing()
   }
-  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now, facts.seats)
+  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now, facts.seats, facts.commands)
 }
 
 function completed(c: useComposerState.Composer, files: fileSuggestions.SuggestionItem[], index: int, viaEnter: bool): useComposerState.Composer {
@@ -453,9 +453,6 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
       return edited(c.input.text.includes("\n") && c.input.at <= c.input.text.lastIndexOf("\n") ? c : recalled(c, useArrowKeyHistory.onHistoryDown(c.recall, useComposerHistory.recallWidth(columns, facts.compact)), facts))
     case "edit":
       const next = changed(c, { ...c.input, text: typedIn.text, at: typedIn.offset, goal: -1 })
-      if (typedIn.backslash && !c.hasUsedBackslashReturn) {
-        return { composer: { ...next, hasUsedBackslashReturn: true }, act: "used", text: "hasUsedBackslashReturn" }
-      }
       return edited(typedIn.cleared ? { ...next, mode: "prompt", help: false } : next)
     case "none":
       return { composer: c, act: "other", text: "" }
@@ -527,8 +524,12 @@ function taken(c: useComposerState.Composer, text: string, now: int): useCompose
 }
 
 function enter(c: useComposerState.Composer, key: keys.Key, now: int): Pressed {
+  const backslash = backslashContinuation.isBackslashContinuation(c.input.text, c.input.at)
   const broken = input.line(c.input, key.shift || key.alt)
   if (broken != null) {
+    if (backslash && !c.hasUsedBackslashReturn) {
+      return { composer: { ...changed(c, broken), hasUsedBackslashReturn: true }, act: "used", text: "hasUsedBackslashReturn" }
+    }
     return edited(changed(c, broken))
   }
   return submitted(c, now)

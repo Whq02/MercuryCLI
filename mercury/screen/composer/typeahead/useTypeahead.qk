@@ -14,7 +14,7 @@ function nothing(): Shown {
   return { suggestions: [], argumentHint: "", files: [], ghost: null }
 }
 
-function promptGhostOf(mode: textInput.InputMode, input: string, cursorOffset: int): textInput.InlineGhostText | null {
+function promptGhostOf(mode: textInput.InputMode, input: string, cursorOffset: int, list: commands.Command[]): textInput.InlineGhostText | null {
   if (mode != "prompt") {
     return null
   }
@@ -22,7 +22,7 @@ function promptGhostOf(mode: textInput.InputMode, input: string, cursorOffset: i
   if (midCommand == null) {
     return null
   }
-  const best = commandSuggestions.getBestCommandMatch(midCommand.partialCommand, commands.builtinCommands())
+  const best = commandSuggestions.getBestCommandMatch(midCommand.partialCommand, list)
   if (best == null) {
     return null
   }
@@ -37,11 +37,11 @@ function shellGhostOf(input: string, now: int): textInput.InlineGhostText | null
   return match == null ? null : { text: match.suffix, fullCommand: match.fullCommand, insertPosition: input.length }
 }
 
-function shown(state: State, input: string, cursor: int, mode: textInput.InputMode, windows: bool, home: string, now: int, seats: helmLanesModelTypes.CrewSeat[]): Shown {
+function shown(state: State, input: string, cursor: int, mode: textInput.InputMode, windows: bool, home: string, now: int, seats: helmLanesModelTypes.CrewSeat[], list: commands.Command[]): Shown {
   if (state.dismissedFor == input) {
     return nothing()
   }
-  const ghost = promptGhostOf(mode, input, cursor)
+  const ghost = promptGhostOf(mode, input, cursor, list)
   if (ghost != null) {
     return { ...nothing(), ghost }
   }
@@ -53,7 +53,7 @@ function shown(state: State, input: string, cursor: int, mode: textInput.InputMo
     return { ...nothing(), files: agents }
   }
   if (typeaheadLadder.handlesCommands(input, cursor, mode)) {
-    return typeaheadLadder.ladderCommands(input, cursor, mode, commands.builtinCommands())
+    return typeaheadLadder.ladderCommands(input, cursor, mode, list)
   }
   return { ...nothing(), files: typeaheadLadder.ladderPaths(input, cursor, mode, windows, home, now) }
 }
@@ -138,5 +138,7 @@ function acceptCommand(live: string, suggestion: commandSuggestions.CommandSugge
   if (viaEnter && !picked && !navigated && !commandSuggestions.isNameAnchoredSuggestion(live, suggestion)) {
     return { text: live, submit: live.trim() != "" }
   }
-  return { text: commandSuggestions.formatCommand(suggestion.name), submit: viaEnter }
+  const command = suggestion.command
+  const needsArgs = (command.argNames ?? []).length > 0 || commands.requiresArgument(command)
+  return { text: commandSuggestions.formatCommand(suggestion.name), submit: viaEnter && !needsArgs }
 }

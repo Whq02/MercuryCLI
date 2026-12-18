@@ -4,7 +4,7 @@ type CommandScope = "session" | "agent"
 
 type CommandSeat = "session" | "screen"
 
-type Command = { type: CommandType, name: string, aliases: string[], description: string, argumentHint: string, immediate: bool, isHidden: bool, scope?: CommandScope, seat?: CommandSeat, userPrivate?: bool, waits?: string, needsConcourse?: bool }
+type Command = { type: CommandType, name: string, aliases: string[], description: string, argumentHint: string, immediate: bool, isHidden: bool, scope?: CommandScope, seat?: CommandSeat, userPrivate?: bool, waits?: string, needsConcourse?: bool, source?: string, argNames?: string[], displayName?: string, extensionName?: string }
 
 function builtinCommands(): Command[] {
   return commandList.COMMANDS
@@ -18,7 +18,7 @@ function commandSeat(command: Command): CommandSeat {
 }
 
 function getCommandName(command: Command): string {
-  return command.name
+  return command.displayName ?? command.name
 }
 
 function findCommand(name: string, list: Command[]): Command | null {
@@ -44,5 +44,60 @@ function isBuilt(name: string): bool {
 }
 
 function formatDescriptionWithSource(command: Command): string {
-  return command.description
+  if (command.type != "prompt") {
+    return command.description
+  }
+  const source = command.source ?? "builtin"
+  if (source == "extension") {
+    const owner = command.extensionName ?? ""
+    return owner != "" ? `(${owner}) ${command.description}` : `${command.description} (extension)`
+  }
+  if (source == "builtin" || source == "mcp") {
+    return command.description
+  }
+  if (source == "bundled") {
+    return `${command.description} (built-in)`
+  }
+  return `${command.description} (${settingSources.getSourceDisplayName(source)})`
+}
+
+function skillCommand(skill: loadSkillsDir.Skill): Command {
+  let command: Command = { type: "prompt", name: skill.name, aliases: skill.aliases, description: skill.description, argumentHint: skill.argumentHint ?? "", immediate: false, isHidden: !skill.userInvocable, source: skill.source }
+  if (skill.argNames.length > 0) {
+    command.argNames = skill.argNames
+  }
+  const shown = skill.displayName ?? ""
+  if (shown != "") {
+    command.displayName = shown
+  }
+  if (skill.extensionName != "") {
+    command.extensionName = skill.extensionName
+  }
+  return command
+}
+
+function getCommands(cwd: string): Command[] uses files, shell {
+  const builtin = builtInCommandNames()
+  const prompt = bundledSkills.getBundledSkills().concat(loadSkillsDir.getSkillDirCommands(cwd), extensionCommands.getExtensionCommands(), extensionCommands.getExtensionSkills()).filter(skill => !builtin.includes(skill.name))
+  let base: Command[] = []
+  let names: string[] = []
+  for (const command of prompt.map(skillCommand).concat(commandList.COMMANDS)) {
+    if (!names.includes(command.name)) {
+      names.push(command.name)
+      base.push(command)
+    }
+  }
+  const survivors = loadSkillsDir.getDynamicSkills().filter(skill => !names.includes(skill.name) && !builtin.includes(skill.name)).map(skillCommand)
+  if (survivors.length == 0) {
+    return base
+  }
+  const firstBuiltin = base.findIndex(command => command.type == "prompt" && command.source == null)
+  if (firstBuiltin < 0) {
+    return base.concat(survivors)
+  }
+  return base.slice(0, firstBuiltin).concat(survivors, base.slice(firstBuiltin))
+}
+
+function requiresArgument(command: Command): bool {
+  return command.type == "prompt" && command.argumentHint.trim().startsWith("<")
 }

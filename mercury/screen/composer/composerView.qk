@@ -7,7 +7,7 @@ function shifted(h: textHighlighting.TextHighlight, at: int, by: int): textHighl
 function composerInputBody(c: useComposerState.Composer, facts: useComposerState.Facts, geometry: composerFrame.Geometry, argumentHint: string, ghost: textInput.InlineGhostText | null): Body {
   const placeholder = useComposerPlaceholder.useComposerPlaceholder(c.input.text, c.submits, facts.viewingCrewmateName, facts.redirected)
   const focused = !composer.covered(c) && !c.search.searching
-  let highlights = useComposerHighlights.filterHighlights(useComposerHighlights.useComposerHighlights(c), focused, c.input.at)
+  let highlights = useComposerHighlights.filterHighlights(useComposerHighlights.useComposerHighlights(c, facts.commands), focused, c.input.at)
   let value = c.input.text
   let selected = composerSelection.range(c)
   let ghosted: [int, int] | null = null

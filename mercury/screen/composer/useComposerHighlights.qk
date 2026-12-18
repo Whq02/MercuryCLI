@@ -1,4 +1,4 @@
-function useComposerHighlights(c: useComposerState.Composer): textHighlighting.TextHighlight[] {
+function useComposerHighlights(c: useComposerState.Composer, list: commands.Command[]): textHighlighting.TextHighlight[] {
   const theme = useMercuryTokens.theme()
   const display = c.input.text
   let spans: textHighlighting.TextHighlight[] = []
@@ -14,7 +14,7 @@ function useComposerHighlights(c: useComposerState.Composer): textHighlighting.T
       spans.push({ start: ref.index, end: ref.index + ref.match.length, inverse: true, priority: 8 })
     }
   }
-  const known = commands.builtinCommands()
+  const known = list
   for (const pos of commandSuggestions.findSlashCommandPositions(display)) {
     const bareName = display.slice(pos.start + 1, pos.end)
     if (known.some(command => command.name == bareName || command.aliases.includes(bareName))) {
