@@ -345,3 +345,4 @@ vendor/pdfjs (getTextContent, bidi, fonts, cmaps, parser) -> mercury/tools/kit/p
 src/tools/kit/pdf.ts -> mercury/tools/kit/pdf.qk
 src/tools/kit/pdfSupport.ts -> mercury/tools/read/call/readValidate.qk (parsePDFPageRange), mercury/models/facts/factsCapabilities.qk (media.pdf)
 src/tools/read/call/pdfLane.ts -> mercury/tools/read/call/pdfLane.qk
+src/tools/kit/toolLimits.ts -> mercury/tools/kit/toolLimits.qk

@@ -1,0 +1,21 @@
+const DEFAULT_MAX_RESULT_SIZE_CHARS = 50000
+
+const MAX_TOOL_RESULTS_PER_MESSAGE_CHARS = 200000
+
+type ResultBudgets = { resultChars: int, messageChars: int }
+
+function toolResultBudgetsForWindow(tokens: int | null): ResultBudgets {
+  if (tokens == null || tokens <= 0) {
+    return { resultChars: DEFAULT_MAX_RESULT_SIZE_CHARS, messageChars: MAX_TOOL_RESULTS_PER_MESSAGE_CHARS }
+  }
+  return {
+    resultChars: max(DEFAULT_MAX_RESULT_SIZE_CHARS, tokens * 4 * 15 / 100),
+    messageChars: max(MAX_TOOL_RESULTS_PER_MESSAGE_CHARS, tokens * 4 * 30 / 100),
+  }
+}
+
+const TOOL_SUMMARY_MAX_LENGTH = 50
+
+const REPEATED_RESULT_MIN_CHARS = 512
+
+const REPEATED_RESULT_TAG = "Identical result:"

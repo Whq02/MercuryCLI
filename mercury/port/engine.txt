@@ -135,7 +135,7 @@ src/engine/tool-dispatch/chantGuard.ts -> mercury/engine/tool-dispatch/chantGuar
 src/engine/loop/turn/noToolReply.ts -> mercury/engine/loop/turn/noToolReply.qk (overflow, stream-fault and api-error replies are agentLoop's fault branch; tool-call refusal, max turns and queued swarm messages wait for refused-call collection, a turn cap and attachments.getSwarmAttachments)
 src/engine/loop/turn/turnState.ts -> mercury/engine/loop/turn/turnState.qk (the counters a turn carries between rounds; the rest of IterationState is agentLoop's request and reply)
 src/engine/run/completionEvaluator.ts -> mercury/engine/run/completionEvaluator.qk (announcesNextStep; evaluateStop waits for engine/run/runKernel)
-src/engine/tool-dispatch/loopGuard.ts -> mercury/engine/tool-dispatch/loopGuard.qk (the turns.loopGuard setting; the repeated-call guard waits)
+src/engine/tool-dispatch/loopGuard.ts -> mercury/engine/tool-dispatch/loopGuard.qk (a round's calls run in order here, so openRoundCall and ambientRound have no order to keep; a repeated result's full text waits for toolResultStorage.persistToolResult)
 src/engine/connector/daemonConnector.ts -> mercury/engine/connector/daemonConnector.qk
 src/engine/connector/focusedConnector.ts -> mercury/engine/connector/focusedConnector.qk
 src/engine/connector/daemon/delivery.ts -> mercury/engine/connector/daemon/daemonDelivery.qk
