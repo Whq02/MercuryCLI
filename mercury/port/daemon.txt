@@ -155,3 +155,4 @@ src/daemon/tcp-bridge/entry.ts -> not needed: nothing in this port reaches an ed
 src/daemon/runner/sdkEventQueue.ts -> mercury/daemon/runner/runnerRows.qk (folded: the task rows of a crewmate: started, progress, ended)
 src/daemon/runner/boot/watchCrew.ts -> mercury/daemon/runner/turnDriver.qk (folded: the lead woken by the board and by crewmate notices; the party feed and the board's own resumes wait for crew/board)
 src/daemon/runner/runLaunchDoor.ts -> mercury/daemon/runner/runLaunch.qk (folded: the rows door of `run --format rows`; `--format json` not built)
+src/daemon/switchboard/transcriptPruneDoor.ts -> mercury/daemon/switchboard/transcriptPruneDoor.qk (snapshotPathFor and folderBytes folded in)
