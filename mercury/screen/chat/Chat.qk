@@ -89,7 +89,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   derived.loadCopyOnSelect()
   promptHistory.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   promptDraft.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
-  const switchedOff = sovereignKillswitch.checkAndDisableSovereignIfNeeded()
+  const switchedOff = processState.getIsRemoteMode() ? null : sovereignKillswitch.checkAndDisableSovereignIfNeeded()
   chat.dressed(fresh(chatting), clock.now())
   if (switchedOff != null) {
     chat.toast(switchedOff, clock.now())
@@ -303,6 +303,7 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     useChatAsks.seatAsksTick()
     workbenchCommand.tick()
     workbenchProjection.tick(clock.now())
+    useChatTitle.keptAwake()
     if (chat.backgroundAsked()) {
       const receipt = focusedConnector.backgroundShell()
       if (receipt.outcome != "applied") {
@@ -373,7 +374,9 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     if (chat.boarding(clock.now())) {
       chat.boarded(crew.boardLines())
     }
+    useFinishMarks.marked(focusedConnector.focusedSessionId(), clock.now())
   }
+  useFinishMarks.left(clock.now())
   return 0
 }
 
