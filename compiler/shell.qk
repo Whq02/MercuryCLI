@@ -1,12 +1,12 @@
-function spawned(command: string): Output uses shell {
+function spawned(command: string): Output uses shell fails NotStarted {
   return shell.run(command)
 }
 
-function spawnedWithin(command: string, ms: int): Output uses shell fails TimedOut {
+function spawnedWithin(command: string, ms: int): Output uses shell fails TimedOut | NotStarted {
   return shell.run(command, { timeout: ms })
 }
 
-function spawnedFor(ms: int, command: string): Output uses shell fails TimedOut {
+function spawnedFor(ms: int, command: string): Output uses shell fails TimedOut | NotStarted {
   return spawnedWithin(command, ms)
 }
 

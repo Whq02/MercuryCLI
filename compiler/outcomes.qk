@@ -15,7 +15,8 @@ function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     if (key.indexOf(".") > 0) { raised.push(key) }
   }
   const failures = syntax.sorted(raised)
-  if (failures.length == 0) {
+  const made = t.nodes[s.fn].ref
+  if (failures.length == 0 && (made < 0 || t.nodes[made].tag != tag.GENERIC)) {
     if (b.deferred < 0) { b.deferred = id }
     b.empties.push(id)
     b.pending = b.needed.slice(start - 2, limit)
