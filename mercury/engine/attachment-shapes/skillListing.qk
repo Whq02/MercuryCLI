@@ -1,4 +1,4 @@
-type SkillListing = { content: string, skillCount: int, isInitial: bool, removedNames: string[], nameOnly: int, withheld: int, sentNames: string[], text: string }
+type SkillListing = { content: string, skillCount: int, isInitial: bool, removedNames: string[], truncated: bool, budgetChars: int, nameOnly: int, withheld: int, sentNames: string[], text: string }
 
 function getSkillListingAttachments(sentNames: string[], seat: string, contextWindowTokens: int, suppress: bool): SkillListing | null uses files, shell {
   let skills = loadSkillsDir.getSkillToolCommands(filesCwd.getOriginalCwd())
@@ -12,7 +12,7 @@ function getSkillListingAttachments(sentNames: string[], seat: string, contextWi
         all.push(skill.name)
       }
     }
-    return { content: "", skillCount: 0, isInitial: false, removedNames: [], nameOnly: 0, withheld: 0, sentNames: all, text: "" }
+    return { content: "", skillCount: 0, isInitial: false, removedNames: [], truncated: false, budgetChars: 0, nameOnly: 0, withheld: 0, sentNames: all, text: "" }
   }
   const added = skills.filter(skill => !sentNames.includes(skill.name))
   let names: string[] = []
@@ -29,13 +29,17 @@ function getSkillListingAttachments(sentNames: string[], seat: string, contextWi
     kept.push(skill.name)
   }
   let content = ""
+  let truncated = false
+  let budgetChars = 0
   let nameOnly = 0
   let withheld = 0
   if (added.length > 0) {
     const formatted = skillListingFormat.formatCommandsWithinBudgetDetailed(added, contextWindowTokens)
     content = formatted.content
+    truncated = formatted.truncated
+    budgetChars = formatted.budgetChars
     nameOnly = formatted.nameOnly
     withheld = formatted.withheld
   }
-  return { content, skillCount: added.length, isInitial, removedNames, nameOnly, withheld, sentNames: kept, text: prompts.skillListing(content, nameOnly, withheld, removedNames) }
+  return { content, skillCount: added.length, isInitial, removedNames, truncated, budgetChars, nameOnly, withheld, sentNames: kept, text: prompts.skillListing(content, nameOnly, withheld, removedNames) }
 }

@@ -1,4 +1,4 @@
-type Raw = { type: string, text: string }
+type Raw = { type: string, text: string, fields: json.Value }
 
 type Prior = { digest: string }
 
@@ -87,20 +87,26 @@ function foldAttachmentsIntoCapsule(attachments: Raw[], history: dialog.Turn[]):
   const digest = sha12(`{"baseDigest":"","sectionDigest":${quoted(sectionDigest)}}`)
   let kept: Raw[] = []
   for (let index = 0; index < attachments.length; index += 1) {
-    if (!members.includes(index)) {
-      kept.push(attachments[index])
-    }
+    const each = attachments[index]
+    kept.push(members.includes(index) ? { type: each.type, text: "", fields: withReceipt(each.fields, digest) } : each)
   }
   const prior = visibleCapsule(history)
   if (prior != null && prior.digest == digest) {
     return kept
   }
-  const made: Raw = { type: "context_capsule", text: attachmentText.capsule("", digest, "", sections) }
-  let before = 0
-  for (let index = 0; index < members[0]; index += 1) {
-    if (!members.includes(index)) {
-      before += 1
-    }
+  const fields = wirecore.parse(`{"markdown":"","digest":${quoted(digest)},"baseDigest":"","sectionDigest":${quoted(sectionDigest)},"refs":[],"delta":null,"sections":${sectionsJson(sections)},"workingSet":[]}`)
+  const made: Raw = { type: "context_capsule", text: attachmentText.capsule("", digest, "", sections), fields }
+  return [...kept.slice(0, members[0]), made, ...kept.slice(members[0])]
+}
+
+function withReceipt(fields: json.Value, digest: string): json.Value {
+  if (fields == null || fields.kind != "map") {
+    return wirecore.parse(`{"capsuleReceipt":${quoted(digest)}}`)
   }
-  return [...kept.slice(0, before), made, ...kept.slice(before)]
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of fields.map) {
+    out.set(key, value)
+  }
+  out.set("capsuleReceipt", digest)
+  return out
 }

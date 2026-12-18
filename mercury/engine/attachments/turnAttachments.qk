@@ -2,37 +2,80 @@ function opening(history: dialog.Turn[]): bool {
   return !history.some(turn => turn.role == "assistant")
 }
 
-function announcedDeferred(history: dialog.Turn[]): string[] {
-  let announced: string[] = []
-  for (const turn of history) {
-    for (const part of turn.parts) {
-      if (part.kind == "text" && part.attachment == "deferred_tools_delta") {
-        let removing = false
-        for (const line of part.text.split("\n")) {
-          if (line.startsWith(prompts.DEFERRED_TOOLS_REMOVED_HEAD)) {
-            removing = true
-          } else if (line != "" && !line.startsWith("<system-reminder>") && !line.startsWith("</system-reminder>") && !line.startsWith(prompts.DEFERRED_TOOLS_ANNOUNCEMENT_HEAD)) {
-            const name = line.split(" — ")[0]
-            if (removing) {
-              announced = announced.filter(each => each != name)
-            } else if (!announced.includes(name)) {
-              announced.push(name)
-            }
-          }
-        }
+function namesOf(value: json.Value): string[] {
+  let out: string[] = []
+  if (value != null && value.kind == "list") {
+    for (const item of value.list) {
+      if (item != null && item.kind == "string") {
+        out.push(item.string)
       }
     }
   }
-  return announced
+  return out
 }
 
-function deferredToolsDelta(request: dialog.Request): contextCapsule.Raw[] uses shell {
-  const delta = toolSearch.getDeferredToolsDelta(request.tools, request.history, request.model, announcedDeferred(request.history), runtimePosture.isUnattendedRun())
+function told(history: dialog.Turn[], kind: string): string[] {
+  let names: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == kind && part.fields != null) {
+        for (const name of namesOf(wirecore.at(part.fields, "addedNames"))) {
+          if (!names.includes(name)) {
+            names.push(name)
+          }
+        }
+        const removed = namesOf(wirecore.at(part.fields, "removedNames"))
+        names = names.filter(name => !removed.includes(name))
+      }
+    }
+  }
+  return names
+}
+
+function deferredToolsBody(addedLines: string[], removedNames: string[], form: string): string {
+  let parts: string[] = []
+  if (addedLines.length > 0) {
+    parts.push(`${deferralWire.deferralSearchIsServerSide(form) ? prompts.SERVER_SEARCH_ANNOUNCEMENT_HEAD : prompts.DEFERRED_TOOLS_ANNOUNCEMENT_HEAD}\n${addedLines.join("\n")}`)
+  }
+  if (removedNames.length > 0) {
+    parts.push(`${prompts.DEFERRED_TOOLS_GONE_HEAD}\n${removedNames.join("\n")}`)
+  }
+  return parts.join("\n\n")
+}
+
+function deferredToolsDelta(request: dialog.Request): contextCapsule.Raw[] uses files, shell, clock {
+  const plan = toolEconomy.planToolPayload(request, request.model)
+  const form = plan.form == "" ? deferralWire.deferralWireFormFor(request.model).form : plan.form
+  if (!deferralWire.supportsToolDeferral(request.model, form) || form == "block" && !toolSearch.modelSupportsToolReference(request.model)) {
+    return []
+  }
+  let names: string[] = []
+  for (const tool of request.tools) {
+    names.push(tool.name)
+  }
+  if (!toolSearch.isToolSearchToolAvailable(names)) {
+    return []
+  }
+  const offered = plan.form == "" ? plan.tools : request.tools
+  const delta = toolSearch.getDeferredToolsDelta(offered, request.history, request.model, told(request.history, "deferred_tools_delta"), runtimePosture.isUnattendedRun())
   if (delta == null) {
     return []
   }
-  const rendered = attachmentText.deferredToolsDelta(delta.addedLines, delta.removedNames)
-  return rendered == null ? [] : [{ type: "deferred_tools_delta", text: rendered }]
+  const body = deferredToolsBody(delta.addedLines, delta.removedNames, form)
+  const fields = wirecore.parse(json.stringify({ addedNames: delta.addedNames, addedLines: delta.addedLines, removedNames: delta.removedNames, body }))
+  return [{ type: "deferred_tools_delta", text: attachmentText.reminder(body), fields }]
+}
+
+function mcpInstructionsDelta(history: dialog.Turn[]): contextCapsule.Raw[] {
+  const delta = mcpInstructionsDelta.getMcpInstructionsDelta(told(history, "mcp_instructions_delta"), [])
+  if (delta == null) {
+    return []
+  }
+  const rendered = attachmentText.mcpInstructionsDelta(delta.addedBlocks, delta.removedNames)
+  if (rendered == null) {
+    return []
+  }
+  return [{ type: "mcp_instructions_delta", text: rendered, fields: wirecore.parse(json.stringify({ addedNames: delta.addedNames, addedBlocks: delta.addedBlocks, removedNames: delta.removedNames })) }]
 }
 
 function skillListingAttachment(request: dialog.Request, seat: string): contextCapsule.Raw[] uses files, shell {
@@ -44,24 +87,26 @@ function skillListingAttachment(request: dialog.Request, seat: string): contextC
     return []
   }
   capsuleState.keepCapsuleState(seat, { ...state, sentSkillNames: listing.sentNames, suppressNextSkills: false })
-  return listing.text == "" ? [] : [{ type: "skill_listing", text: attachmentText.reminder(listing.text) }]
+  if (listing.text == "") {
+    return []
+  }
+  const truncation = listing.truncated ? json.stringify({ budgetChars: listing.budgetChars, nameOnly: listing.nameOnly, withheld: listing.withheld }) : "null"
+  const fields = wirecore.parse(`{"content":${json.stringify(listing.content)},"skillCount":${listing.skillCount},"isInitial":${listing.isInitial},"removedNames":${json.stringify(listing.removedNames)},"truncation":${truncation}}`)
+  return [{ type: "skill_listing", text: attachmentText.reminder(listing.text), fields }]
 }
 
-function getAttachmentParts(request: dialog.Request, seat: string): dialog.Part[] uses files, shell, clock, screen {
-  let collected: contextCapsule.Raw[] = [...deferredToolsDelta(request), ...skillListingAttachment(request, seat)]
+function getAttachmentParts(request: dialog.Request, seat: string): dialog.Part[] uses files, shell, clock {
+  let collected: contextCapsule.Raw[] = [...deferredToolsDelta(request), ...mcpInstructionsDelta(request.history), ...skillListingAttachment(request, seat)]
   if (seat == "") {
     for (const part of userContext.getUserContextAttachment(request.history, requestContext.getUserContext(), opening(request.history))) {
       if (part.kind == "text") {
-        collected.push({ type: "user_context", text: part.text })
+        collected.push({ type: "user_context", text: part.text, fields: part.fields })
       }
     }
   }
-  let parts: dialog.Part[] = seat == "" ? sessionStart.takeSessionStartParts() : []
+  let parts: dialog.Part[] = []
   for (const each of contextCapsule.foldAttachmentsIntoCapsule(collected, request.history)) {
-    parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type })
-  }
-  if (seat == "") {
-    parts = parts.concat(background.getBackgroundHookAttachments())
+    parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: each.fields })
   }
   return parts
 }

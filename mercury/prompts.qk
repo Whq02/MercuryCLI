@@ -2347,3 +2347,5 @@ function uncheckedSinceRead(path: string): string { return `${path} could not be
 function noSuchFileOpen(path: string): string { return `ENOENT: no such file or directory, open '${path}'` }
 function cannotSetOnNull(key: string): string { return `Cannot set properties of null (setting '${key}')` }
 function cannotCreateProperty(key: string, kind: string, value: string): string { return `Cannot create property '${key}' on ${kind} '${value}'` }
+const SERVER_SEARCH_ANNOUNCEMENT_HEAD = "The following tools are available in this session but their definitions are not loaded yet. Before the first call to one, load it with the tool-search tool: pass the tool name as the pattern (a plain unanchored name such as WebFetch — the pattern is matched against the name and description together, so never use ^ or $), then call the tool as usual. A tool the search has returned stays loaded: call it directly from then on. A later search that returns nothing for it means it is already loaded, not that it is gone. The tools:"
+const DEFERRED_TOOLS_GONE_HEAD = "The following tools are no longer available in this session:"
