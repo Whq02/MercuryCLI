@@ -414,6 +414,18 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
     if (at != null) {
       out.push(`,"at":${at}`)
     }
+    const id = turns[i].id
+    if (id != null) {
+      text("id", id, out)
+    }
+    const model = turns[i].model
+    if (model != null) {
+      text("model", model, out)
+    }
+    const stop = turns[i].stop
+    if (stop != null) {
+      text("stop", stop, out)
+    }
     const usage = turns[i].usage
     if (usage != null) {
       out.push(`,"usage":{"input":${usage.input},"output":${usage.output},"cached":${usage.cached},"reasoning":${usage.reasoning},"total":${usage.total},"written":${usage.written}`)

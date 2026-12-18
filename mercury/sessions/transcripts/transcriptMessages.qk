@@ -184,12 +184,12 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   }
   const uuid = mint()
   let m: Map<string, json.Value> = new Map()
-  m.set("id", `msg_${uuid}`)
+  m.set("id", turn.id ?? `msg_${uuid}`)
   m.set("type", "message")
   m.set("role", "assistant")
-  m.set("model", chain.model)
+  m.set("model", turn.model ?? chain.model)
   m.set("content", entryCodec.list(content))
-  m.set("stop_reason", calls ? "tool_use" : "end_turn")
+  m.set("stop_reason", turn.stop ?? (calls ? "tool_use" : "end_turn"))
   m.set("stop_sequence", null)
   const usage = turn.usage
   if (usage != null) {
@@ -203,6 +203,9 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   }
   if (usage != null) {
     qk.set("usage", usageValue(usage))
+  }
+  if (turn.id == null) {
+    qk.set("minted", true)
   }
   let entry = annotated(chain, turn.at ?? null, uuid, extra)
   entry.set("type", "assistant")
@@ -609,6 +612,21 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
       let turn: dialog.Turn = { role, parts }
       if (at != null) {
         turn.at = at
+      }
+      if (role == "assistant") {
+        const message = rowGraph.messageOf(row)
+        const stop = entryCodec.string(message.get("stop_reason"))
+        const model = entryCodec.string(message.get("model"))
+        const own = entryCodec.object(row.get("quicksilver"))
+        if (id != "" && (own == null || !entryCodec.yes(own.get("minted")))) {
+          turn.id = id
+        }
+        if (model != null && model != "") {
+          turn.model = model
+        }
+        if (stop != null && stop != "") {
+          turn.stop = stop
+        }
       }
       if (usage != null) {
         turn.usage = usage
