@@ -220,3 +220,6 @@ src/platform/secrets/secretScanner.ts -> mercury/platform/secrets/secretScanner.
 src/platform/shell/bash/commands.ts -> mercury/platform/shell/bash/bashCommands.qk (named bashCommands: commands/catalogue holds the name commands)
 src/platform/shell/bash/parsedCommand.ts -> mercury/platform/shell/bash/parsedCommand.qk (ParsedCommand.parse is parseCommand)
 src/platform/shell/bash/treeSitterAnalysis.ts -> mercury/permissions/rules/decision/command-analysis/analysis.qk (a re-export)
+src/platform/grammars/grammarRegistry.ts -> mercury/platform/grammars/grammarRegistry.qk
+src/platform/grammars/grammarFacility.ts -> mercury/platform/grammars/grammarFacility.qk
+src/platform/grammars/wasmTiering.ts -> not needed: the grammars run in library/wasm.qk, which has no optimising tier to hold
