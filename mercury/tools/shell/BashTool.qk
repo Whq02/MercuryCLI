@@ -3,7 +3,7 @@ const TOOL: tool.Tool = { name: "Bash", shellCommandOf: commandOf, description: 
 type Input = { command: string, cwd: string | null, timeout: GrepTool.Count, description: string, run_in_background: bool, inherit_session_env: bool, max_output_chars: GrepTool.Count }
 
 type Out = {
-  stdout: string, stderr: string,
+  stdout: string, stderr: string, interrupted: bool, code: int, returnCodeInterpretation: string, scrubbedSessionEnv: string[],
   backgroundTaskId: string, backgroundOutputPath: string, backgroundPid: int, backgroundLifetime: string,
   stopOffered: bool, serviceOffered: bool, sleepOffered: bool,
   backgroundOutputIsTail: bool, backgroundedByUser: bool, timeoutAutoBackgroundedAfterMs: int,
@@ -44,10 +44,72 @@ function read(given: json.Value): Input fails tools.Refused {
 
 function blank(): Out {
   return {
-    stdout: "", stderr: "", backgroundTaskId: "", backgroundOutputPath: "", backgroundPid: 0, backgroundLifetime: "",
+    stdout: "", stderr: "", interrupted: false, code: 0, returnCodeInterpretation: "", scrubbedSessionEnv: [], backgroundTaskId: "", backgroundOutputPath: "", backgroundPid: 0, backgroundLifetime: "",
     stopOffered: false, serviceOffered: false, sleepOffered: false, backgroundOutputIsTail: false, backgroundedByUser: false, timeoutAutoBackgroundedAfterMs: 0,
     exitNote: "", timeoutClampNotice: "", outputBudgetNotice: "", outputCopyNotice: "", persistedOutputPath: "", persistedOutputSize: 0, sessionEnvNotice: ""
   }
+}
+
+function outValue(out: Out): json.Value {
+  let o: Map<string, json.Value> = { stdout: out.stdout, stderr: out.stderr, interrupted: out.interrupted }
+  if (out.backgroundTaskId == "") {
+    o.set("code", out.code)
+    o.set("isImage", false)
+    if (out.returnCodeInterpretation != "") {
+      o.set("returnCodeInterpretation", out.returnCodeInterpretation)
+    }
+    if (out.exitNote != "") {
+      o.set("exitNote", out.exitNote)
+    }
+  } else {
+    o.set("backgroundTaskId", out.backgroundTaskId)
+    if (out.backgroundPid != 0) {
+      o.set("backgroundPid", out.backgroundPid)
+    }
+    if (out.backgroundLifetime != "") {
+      o.set("backgroundLifetime", out.backgroundLifetime)
+    }
+    o.set("stopOffered", out.stopOffered)
+    o.set("serviceOffered", out.serviceOffered)
+    o.set("sleepOffered", out.sleepOffered)
+    if (out.backgroundOutputIsTail) {
+      o.set("backgroundOutputIsTail", true)
+    }
+    if (out.backgroundedByUser) {
+      o.set("backgroundedByUser", true)
+    }
+    if (out.timeoutAutoBackgroundedAfterMs != 0) {
+      o.set("timeoutAutoBackgroundedAfterMs", out.timeoutAutoBackgroundedAfterMs)
+    }
+  }
+  if (out.timeoutClampNotice != "") {
+    o.set("timeoutClampNotice", out.timeoutClampNotice)
+  }
+  if (out.outputBudgetNotice != "") {
+    o.set("outputBudgetNotice", out.outputBudgetNotice)
+  }
+  if (out.outputCopyNotice != "") {
+    o.set("outputCopyNotice", out.outputCopyNotice)
+  }
+  if (out.persistedOutputPath != "") {
+    o.set("persistedOutputPath", out.persistedOutputPath)
+    o.set("persistedOutputSize", out.persistedOutputSize)
+  }
+  if (out.scrubbedSessionEnv.length > 0) {
+    let names: json.Value[] = []
+    for (const name of out.scrubbedSessionEnv) {
+      names.push(name)
+    }
+    o.set("scrubbedSessionEnv", names)
+  }
+  if (out.sessionEnvNotice != "") {
+    o.set("sessionEnvNotice", out.sessionEnvNotice)
+  }
+  return o
+}
+
+function failedValue(code: int, stderr: string, interrupted: bool): json.Value {
+  return { stdout: "", stderr, code, interrupted }
 }
 
 function commandOf(given: json.Value): string | null {
