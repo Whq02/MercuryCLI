@@ -73,15 +73,17 @@ function changedPaths(history: dialog.Turn[]): string[] {
   return changed
 }
 
-function envelopeBlock(outcome: crew.Outcome, history: dialog.Turn[]): string {
+function envelopeBlock(outcome: crew.Outcome, history: dialog.Turn[], resultWhole: bool): string {
   const declared = structuredResult.outcomeOf(structuredResult.settle(history).data)
   const summary = declared == null ? "" : said(declared.summary, ENVELOPE_SUMMARY_CAP_CHARS)
   const prose = said(outcome.report, ENVELOPE_PROSE_SUMMARY_CAP_CHARS)
   let lines = [`<envelope v="${ENVELOPE_VERSION}" status="${outcome.status}">`]
-  lines.push(crewFrames.proseForCaller(`summary: ${summary != "" ? summary : prose != "" ? prose : "(no output)"}`))
   const findings = saidList(declared == null ? [] : declared.findings, ENVELOPE_ITEM_CAP_CHARS)
-  if (findings.length > 0) {
-    lines.push(crewFrames.proseForCaller(`findings: ${findings.map(f => `\u{b7} ${f}`).join(" ")}`))
+  if (!resultWhole) {
+    lines.push(crewFrames.proseForCaller(`summary: ${summary != "" ? summary : prose != "" ? prose : "(no output)"}`))
+    if (findings.length > 0) {
+      lines.push(crewFrames.proseForCaller(`findings: ${findings.map(f => `\u{b7} ${f}`).join(" ")}`))
+    }
   }
   const paths = changedPaths(history)
   if (paths.length == 0) {
@@ -96,12 +98,14 @@ function envelopeBlock(outcome: crew.Outcome, history: dialog.Turn[]): string {
     lines.push(crewFrames.proseForCaller(`checks: ${checks.map(c => `${c}:declared, no record`).join(" \u{b7} ")}`))
   }
   const unresolved = saidList(declared == null ? [] : declared.unresolved, ENVELOPE_ITEM_CAP_CHARS)
-  if (unresolved.length > 0) {
-    lines.push(crewFrames.proseForCaller(`unresolved: ${unresolved.map(u => `\u{b7} ${u}`).join(" ")}`))
-  }
   const next = declared == null ? "" : said(declared.recommendedNextAction, ENVELOPE_ITEM_CAP_CHARS)
-  if (next != "") {
-    lines.push(crewFrames.proseForCaller(`next: ${next}`))
+  if (!resultWhole) {
+    if (unresolved.length > 0) {
+      lines.push(crewFrames.proseForCaller(`unresolved: ${unresolved.map(u => `\u{b7} ${u}`).join(" ")}`))
+    }
+    if (next != "") {
+      lines.push(crewFrames.proseForCaller(`next: ${next}`))
+    }
   }
   lines.push("</envelope>")
   return lines.join("\n")

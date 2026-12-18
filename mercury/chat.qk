@@ -14,7 +14,7 @@ type Drafted = { seen: string, changedAt: int, saved: string }
 
 type Imaging = { kind: "chord" | "empty" | "paths", text: string }
 
-type Act = { kind: "none" | "submit" | "board" | "order" | "close", text: string, pastedContents?: Map<int, configSchema.PastedContent> }
+type Act = { kind: "none" | "submit" | "board" | "order" | "close", text: string, pastedContents?: Map<int, configSchema.PastedContent>, parts?: string[] }
 
 let app: Screen | null = null
 
