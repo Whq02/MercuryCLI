@@ -4,7 +4,7 @@ const FAMILIES: route.Family[] = [
   { name: "openai-compat", choose: openaicompatfamily.choose, alias: "compat", login: openaicompatfamily.login, account: openaicompatfamily.account, logins: openaicompatfamily.logins },
   { name: "gemini", choose: geminifamily.choose, alias: "google" },
   { name: "local", choose: localfamily.choose },
-  { name: "qwen", choose: qwenfamily.choose, login: qwenfamily.login, account: qwenfamily.account, logins: qwenfamily.logins },
+  { name: "qwen", choose: qwenfamily.choose, account: qwenfamily.account },
   { name: "devin", choose: devinfamily.choose },
   { name: "bedrock", choose: bedrockfamily.choose },
 ]
@@ -15,6 +15,7 @@ const ACCOUNTS = [
   ["gemini", "gemini", "generativelanguage.googleapis.com", "GEMINI_API_KEY"],
   ["devin", "devin", "server.codeium.com", "WINDSURF_API_KEY"],
   ["bedrock", "bedrock", "bedrock-runtime.us-west-2.amazonaws.com", "AWS_BEARER_TOKEN_BEDROCK"],
+  ["qwen", "qwen", "dashscope-intl.aliyuncs.com", "DASHSCOPE_API_KEY"],
 ]
 
 const SPACES = [

@@ -38,6 +38,9 @@ function credentialed(family: string): bool uses files, shell, secrets {
     }
     return endpoints.length > 0
   }
+  if (family == "qwen") {
+    return qwenCatalogue.credentialed()
+  }
   return providerUsage.familyPresence(family).credentialed
 }
 

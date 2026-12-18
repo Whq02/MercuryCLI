@@ -89,7 +89,7 @@ src/models/roads/openaicompat/compatWire.ts -> mercury/models/roads/openaicompat
 src/models/roads/openrouter/openrouterCatalogue.ts -> mercury/models/roads/openrouter/openrouterCatalogue.qk (the context window, output cap and effort readers wait for the roads that read them)
 src/models/roads/providerUsability.ts -> mercury/models/roads/providerUsability.qk
 src/models/roads/providerUsage.ts -> mercury/models/roads/providerUsage.qk
-src/models/roads/qwen/qwenCatalogue.ts -> mercury/models/roads/qwen/qwenCatalogue.qk (NotYet inside)
+src/models/roads/qwen/qwenCatalogue.ts -> mercury/models/roads/qwen/qwenCatalogue.qk
 src/models/roads/requestHeaders.ts -> mercury/models/roads/requestHeaders.qk
 src/models/roads/routeLaw.ts -> mercury/models/roads/routeLaw.qk
 src/models/roads/spendSpelling.ts -> mercury/models/roads/spendSpelling.qk
@@ -498,3 +498,10 @@ src/models/sign-in/slot/all.ts -> mercury/models/sign-in/slot/slotRoster.qk (eac
 src/models/sign-in/flow-cards/compatCardWords.ts -> mercury/models/sign-in/flow-cards/compatCardWords.qk (adding an endpoint; the key host card's address legs and the endpoint remove rows wait)
 src/models/sign-in/flow-cards/CompatAddConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the add level; the first screen's Logins still names it waiting)
 src/models/hosting/vendors/http.ts -> mercury/models/hosting/vendors/hostHttp.qk (a vendor decodes the json.Value request returns itself, in place of a zod schema; a request runs to its 30 s deadline with no abort signal)
+src/models/roads/local/localCallModel.ts -> mercury/models/roads/local/localCallModel.qk (the window decisions and LM Studio's load, the engine-loading wait, tools written into the prompt for a model without tool calls, the llama.cpp restart after a compute fault and the engine's own turn wait on localWindow, local-engine and local-setup)
+src/models/roads/local/localAccounts.ts -> mercury/models/roads/local/localAccounts.qk
+src/models/roads/local/localApiKey.ts -> mercury/models/roads/local/localApiKey.qk (the stored key is the secret named local)
+src/models/local-engine/server/models.ts -> mercury/models/local-engine/server/localEngineModels.qk (the checkpoints; the placement and fit wait on local-fit)
+src/models/roads/qwen/qwenAccounts.ts -> mercury/models/roads/qwen/qwenAccounts.qk (the stored key and its endpoint are the secrets named qwen and qwen-base)
+src/models/roads/qwen/qwenCallModel.ts -> mercury/models/roads/qwen/qwenCallModel.qk (the list-unavailable road note waits for road notes)
+src/models/roads/qwen/qwenAdapter.ts -> mercury/families/qwenfamily.qk (folded: one family, the account qwen)

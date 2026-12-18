@@ -1,0 +1,134 @@
+const MERCURY_ENGINE_OUTPUT_CEILING = 32768
+const CREDENTIAL_HINT = "the local server is not reachable."
+const AUTH_REMEDY = "the server rejected the request credential \u{2014} set MERCURY_LOCAL_API_KEY to the key the server was started with (its --api-key), or start it keyless."
+
+function localModelAcceptsEffort(record: localDiscovery.LocalModelRecord): bool {
+  if (record.server == "ollama" || record.server == "lmstudio" || record.server == "mercury") {
+    return record.thinkingDeclared == true
+  }
+  return record.server == "vllm" || record.server == "llamacpp"
+}
+
+function servedQwenTemplateEfforts(record: localDiscovery.LocalModelRecord): string[] | null {
+  if (record.server != "vllm" && record.server != "llamacpp") {
+    return null
+  }
+  const named = qwenTemplate.qwenTemplateEfforts(record.id)
+  if (named == null) {
+    return null
+  }
+  const stated = record.efforts ?? []
+  return record.server == "llamacpp" && stated.length > 0 ? stated : named
+}
+
+function statedTemplateEfforts(record: localDiscovery.LocalModelRecord): string[] | null {
+  const stated = record.efforts ?? []
+  return record.server == "llamacpp" && stated.length > 0 && servedQwenTemplateEfforts(record) == null ? stated : null
+}
+
+function mercuryEngineOutputCeiling(record: localDiscovery.LocalModelRecord): int {
+  const window = record.contextWindow?.tokens
+  return window == null ? MERCURY_ENGINE_OUTPUT_CEILING : Math.max(1, Math.min(MERCURY_ENGINE_OUTPUT_CEILING, window / 2))
+}
+
+function undiscoveredLocalHint(modelId: string): string {
+  const wire = localCatalogue.localWireId(modelId)
+  if (localCatalogue.enginesOwnLocalModel(modelId)) {
+    return `no local server lists this model \u{2014} /model serves it on ${localEngineIdentity.ENGINE_WORDS}.`
+  }
+  const shared = localCatalogue.localSharedNameWords(wire)
+  if (shared != null) {
+    return `${shared}; /model re-probes on open.`
+  }
+  const snapshot = localDiscovery.getCachedLocalDiscovery()
+  const ollama = snapshot == null ? null : snapshot.servers.find(server => server.kind == "ollama")
+  if (ollama != null) {
+    return `no local server lists this model \u{2014} ${ollama.label} answers but has not pulled '${wire}': ollama pull ${wire} (or ${localAccounts.LOCAL_PULL_RECOMMENDATION}); /model lists what is pulled and re-probes on open.`
+  }
+  const discovered = localCatalogue.localDiscoveredWords()
+  if (discovered != null) {
+    return `no local server lists this model (${discovered}); /model re-probes on open.`
+  }
+  return `no local server lists this model \u{2014} start Ollama (:11434), LM Studio (:1234), vLLM (:8000) or llama.cpp-server (:8080), or point MERCURY_LOCAL_BASE_URL at your server, then ${localAccounts.LOCAL_PULL_RECOMMENDATION}; /model re-probes on open.`
+}
+
+function ollamaChatUrl(baseUrl: string): string {
+  let base = baseUrl
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return `${base.endsWith("/v1") ? base.slice(0, base.length - 3) : base}/api/chat`
+}
+
+function nameOf(target: route.Target): string {
+  return target.port == 0 ? `${localCatalogue.LOCAL_MODEL_PREFIX}${target.model}` : localfamily.name(target)
+}
+
+function recordOf(target: route.Target): localDiscovery.LocalModelRecord | null {
+  for (const record of localDiscovery.cachedLocalModels()) {
+    const at = route.address(record.baseUrl)
+    if ((record.instanceId ?? record.id) == target.model && at != null && at.host == target.host && at.port == target.port) {
+      return record
+    }
+  }
+  return null
+}
+
+function admit(target: route.Target, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+  const model = nameOf(target)
+  let record = localCatalogue.localRecordFor(model)
+  if (record == null) {
+    localDiscovery.refreshLocalDiscovery(true, now)
+    record = localCatalogue.localRecordFor(model)
+  }
+  if (record == null) {
+    return { refusal: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${undiscoveredLocalHint(model)} Model '${engineModel.normalizeModelStringForAPI(model)}' cannot run.`, kind: "auth", target }
+  }
+  const ollama = record.server == "ollama"
+  const at = route.address(ollama ? ollamaChatUrl(record.baseUrl) : `${record.baseUrl}/chat/completions`)
+  if (at == null) {
+    return { refusal: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${CREDENTIAL_HINT} Model '${engineModel.normalizeModelStringForAPI(model)}' cannot run.`, kind: "auth", target }
+  }
+  let words: string[] = []
+  if (record.visionDeclared != true) {
+    words.push("noimage")
+  }
+  if (record.server == "mercury" || (record.server == "llamacpp" && record.preservesReasoning == true)) {
+    words.push("replay")
+  }
+  const key = localApiKey.resolveLocalApiKey()
+  return { refusal: "", kind: "", target: { family: "local", wire: ollama ? "ollamachat" : "completions", host: at.host, port: at.port, path: at.path, model: record.instanceId ?? record.id, auth: key == null ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: record.server } }
+}
+
+function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, random, secrets {
+  const record = recordOf(target)
+  if (record == null) {
+    return request
+  }
+  const asked = request.effort == "" || request.effort == "none" ? null : request.effort
+  const stated = statedTemplateEfforts(record)
+  const qwen = servedQwenTemplateEfforts(record)
+  let effortValue = asked
+  if (asked != null && qwen != null) {
+    effortValue = qwenTemplate.qwenTemplateEffort(asked, qwen)
+  } else if (asked != null && stated != null && !stated.includes(asked)) {
+    effortValue = gptPins.nearestSupportedWireEffort(asked, stated)
+  }
+  const ceiling = record.server == "mercury" ? mercuryEngineOutputCeiling(record) : record.server == "ollama" ? factsCapabilities.getModelMaxOutputTokens(nameOf(target)).byDefault : null
+  const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
+  const args: compatWire.LaneExtrasArgs = { wireModel: target.model, effortValue, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: request.maxOutput > 0 ? request.maxOutput : ceiling, conversationKey: "", session: processState.getSessionId(), owner, cacheDomainKey: "", policy: null }
+  return { ...request, extra: json.stringify(compatWire.buildLocalExtras(args, record.server, localModelAcceptsEffort(record), null, stated)) }
+}
+
+function credential(): string | null uses files, shell, clock, random, screen, secrets {
+  return localApiKey.resolveLocalApiKey()?.key
+}
+
+function remedy(): compatChatCallModel.Remedy {
+  return { auth: AUTH_REMEDY }
+}
+
+function label(target: route.Target): string {
+  const server = target.endpoint
+  return server == null ? "Local models" : localCatalogue.serverName(server) ?? server
+}

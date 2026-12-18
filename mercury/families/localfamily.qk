@@ -8,12 +8,19 @@ function choose(model: string): route.Target | null {
   const preset = kind == "ollama" ? 11434 : kind == "lmstudio" ? 1234 : kind == "vllm" ? 8000 : kind == "llamacpp" ? 8080 : 0
   const port = at >= 0 ? parseInt(head.slice(at + 11, head.length)) : preset
   const wired = at >= 0 && WIRES.includes(kind)
-  if ((preset == 0 && !wired) || port == null || (at >= 0 && head.slice(at + 1, head.length) != `127.0.0.1:${port}`)) {
+  if (at < 0 || !wired) {
+    const id = model.trim()
+    return id == "" ? null : { family: "local", wire: "completions", host: "", port: 0, path: "", model: id, auth: "none", variant: "" }
+  }
+  if (port == null || head.slice(at + 1, head.length) != `127.0.0.1:${port}`) {
     return null
   }
   return route.local(wired ? kind : kind == "ollama" ? "ollamachat" : "completions", model.slice(slash + 1, model.length), port)
 }
 
 function name(target: route.Target): string {
+  if (target.port == 0) {
+    return `local/${target.model}`
+  }
   return `local/${target.wire}@127.0.0.1:${target.port}/${target.model}`
 }

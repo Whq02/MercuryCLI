@@ -1,3 +1,57 @@
 type EngineKv = "f16" | "q8_0"
 
 type EngineBackend = "metal" | "cuda" | "vulkan" | "cpu"
+
+const GIB = 1073741824
+const ENGINE_AGENT_FLOOR = 65536
+
+type GgufSource = { repo: string, file: string, quant: string, revision: string, sha256: string, bytes: int }
+
+type EngineOnGpu = { weightsBytes: int, contextBytes: int, computeBytes: int, computeBytesPerToken: int, computeBytesPerTokenByKv?: Map<string, int> }
+
+type EngineDraft = { type: "draft-mtp", depth: int, sinceBuild: int, kvBytesPerToken: int, weightsBytes: int, contextBytes: int } | { type: "draft-dflash2", depth: int, sinceBuild: int, repo: string, weightsBytes: int, kvBytes: int, gguf: GgufSource }
+
+type Drafter = { type: "draft-dflash2", depth: int, sinceBuild: int, repo: string, weightsBytes: int, kvBytes: int, gguf: GgufSource }
+
+type EngineCheckpoint = { repo: string, label: string, shortName: string, family: string, architecture: string, weightsBytes: int, downloadBytes: int, kvBytesPerToken: int, onGpu: EngineOnGpu, kvCache: EngineKv[], draft?: EngineDraft, drafters?: Drafter[], trainedMax: int, promptCacheGib: int, qualified: bool, gguf: GgufSource }
+
+const QWEN_2B_GGUF: EngineCheckpoint = { repo: "unsloth/Qwen3.5-2B-GGUF", label: "Qwen3.5 2B", shortName: "qwen3.5-2b", family: "qwen3_5", architecture: "qwen35", weightsBytes: 1_280_835_840, downloadBytes: 1_280_835_840, kvBytesPerToken: 12_288, onGpu: { weightsBytes: 1_269_825_536, contextBytes: 22_020_096, computeBytes: 54_525_952, computeBytesPerToken: 1_024 }, kvCache: ["f16"], trainedMax: 262_144, promptCacheGib: 1, qualified: true, gguf: { repo: "unsloth/Qwen3.5-2B-GGUF", file: "Qwen3.5-2B-Q4_K_M.gguf", quant: "Q4_K_M", revision: "f6d5376be1edb4d416d56da11e5397a961aca8ae", sha256: "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223", bytes: 1_280_835_840 } }
+
+const QWEN_4B_GGUF: EngineCheckpoint = { repo: "unsloth/Qwen3.5-4B-GGUF", label: "Qwen3.5 4B", shortName: "qwen3.5-4b", family: "qwen3_5", architecture: "qwen35", weightsBytes: 2_740_937_888, downloadBytes: 2_740_937_888, kvBytesPerToken: 32_768, onGpu: { weightsBytes: 2_729_443_328, contextBytes: 54_525_952, computeBytes: 82_837_504, computeBytesPerToken: 1_024 }, kvCache: ["f16"], trainedMax: 262_144, promptCacheGib: 1, qualified: true, gguf: { repo: "unsloth/Qwen3.5-4B-GGUF", file: "Qwen3.5-4B-Q4_K_M.gguf", quant: "Q4_K_M", revision: "e87f176479d0855a907a41277aca2f8ee7a09523", sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4", bytes: 2_740_937_888 } }
+
+const LIGHTNING_GGUF: EngineCheckpoint = { repo: "unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF", label: "Nemotron Lightning", shortName: "nemotron-lightning", family: "nemotron_h", architecture: "nemotron_h", weightsBytes: 25_266_255_936, downloadBytes: 25_266_255_936, kvBytesPerToken: 6_144, onGpu: { weightsBytes: 23_903_338_496, contextBytes: 51_380_224, computeBytes: 82_837_504, computeBytesPerToken: 2_048 }, kvCache: ["f16"], trainedMax: 262_144, promptCacheGib: 1, qualified: false, gguf: { repo: "unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF", file: "NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M.gguf", quant: "UD-Q4_K_M", revision: "f2d3fe3694501008786e81e5f20360cbf715496a", sha256: "edcb5d4650796ed2fb412498de6f83b585862312c747ddb74f0ea04b22206181", bytes: 25_266_255_936 } }
+
+const QWEN_27B_DFLASH2: Drafter = { type: "draft-dflash2", depth: 7, sinceBuild: 12_977, repo: "z-lab/Qwen3.8-27B-DFlash2-GGUF", weightsBytes: 1_143_006_816, kvBytes: 41_943_040, gguf: { repo: "z-lab/Qwen3.8-27B-DFlash2-GGUF", file: "Qwen3.8-27B-DFlash2-Q4_K_M.gguf", quant: "Q4_K_M", revision: "2d9571f8ce46e151f61c6499c99dee6079e1d610", sha256: "1a25c56858e1ebe93f2718ac1d49d1151f9323325c1bbfd6209370f4db131ebd", bytes: 1_143_006_816 } }
+
+const QWEN_27B_GGUF: EngineCheckpoint = { repo: "unsloth/Qwen3.8-27B-GGUF", label: "Qwen3.8 27B", shortName: "qwen3.8-27b", family: "qwen3_5", architecture: "qwen35", weightsBytes: 16_564_259_744, downloadBytes: 16_564_259_744, kvBytesPerToken: 65_536, onGpu: { weightsBytes: 15_486_418_944, contextBytes: 162_529_280, computeBytes: 130_023_424, computeBytesPerToken: 1_024, computeBytesPerTokenByKv: { q8_0: 5_120 } }, kvCache: ["f16", "q8_0"], draft: { type: "draft-mtp", depth: 3, sinceBuild: 13_024, kvBytesPerToken: 4_096, weightsBytes: 351_272_960, contextBytes: 14_680_064 }, drafters: [QWEN_27B_DFLASH2], trainedMax: 262_144, promptCacheGib: 1, qualified: true, gguf: { repo: "unsloth/Qwen3.8-27B-GGUF", file: "Qwen3.8-27B-UD-Q4_K_M.gguf", quant: "UD-Q4_K_M", revision: "4af51b3542f775b0a8e4b310bfb3f17e01c306c9", sha256: "1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529", bytes: 16_564_259_744 } }
+
+const ENGINE_CHECKPOINTS: EngineCheckpoint[] = [QWEN_4B_GGUF, QWEN_2B_GGUF, QWEN_27B_GGUF, LIGHTNING_GGUF]
+
+function engineDrafterOf(point: EngineCheckpoint, repo: string): Drafter | null {
+  return (point.drafters ?? []).find(drafter => drafter.repo.toLowerCase() == repo.toLowerCase())
+}
+
+function engineCheckpointOf(model: string): EngineCheckpoint | null {
+  const wanted = model.toLowerCase()
+  return ENGINE_CHECKPOINTS.find(point => point.repo.toLowerCase() == wanted || point.shortName == wanted)
+}
+
+function engineGgufOf(repo: string): GgufSource | null {
+  const own = engineCheckpointOf(repo)
+  if (own != null) {
+    return own.gguf
+  }
+  const wanted = repo.toLowerCase()
+  for (const point of ENGINE_CHECKPOINTS) {
+    for (const drafter of point.drafters ?? []) {
+      if (drafter.repo.toLowerCase() == wanted) {
+        return drafter.gguf
+      }
+    }
+  }
+  return null
+}
+
+function ggufWords(point: EngineCheckpoint): string {
+  return `${point.gguf.repo} \u{b7} ${point.gguf.file} (${point.gguf.quant})`
+}

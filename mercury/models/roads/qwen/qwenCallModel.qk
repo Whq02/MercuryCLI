@@ -1,0 +1,111 @@
+const QWEN_KEY_PAGE = "qwencloud.com (API Keys) or modelstudio.alibabacloud.com (API-KEY)"
+
+function credentialHint(): string uses files, shell {
+  const failure = providerKeyCommand.providerKeyCommandFailure("qwen")
+  return failure != null ? `the configured ${failure.message} \u{2014} no ${qwenAccounts.QWEN_CONSOLES} API key detected.` : `no ${qwenAccounts.QWEN_CONSOLES} API key detected \u{2014} /logins qwen stores one (made at ${QWEN_KEY_PAGE}; a Coding Plan key is sk-sp-\u{2026}); ${qwenAccounts.QWEN_ENV_KEY} works too.`
+}
+
+function qwenWrongRegionRemedy(boundBase: string | null): string uses files, shell, clock, random, screen, secrets {
+  const where = boundBase != null ? `${qwenAccounts.qwenEndpointWhere(boundBase)} refused the key` : `The ${qwenAccounts.QWEN_CONSOLES} endpoint refused the key`
+  return `${where} \u{2014} a ${qwenAccounts.QWEN_CONSOLES} key answers only the region and plan it was minted in; /logins qwen re-binds the key to its endpoint, or ${qwenAccounts.QWEN_BASE_OVERRIDE_ENV} names the endpoint it was minted for. A 403 "Access to model denied" means the service or the model is not activated for the account \u{2014} ${qwenAccounts.qwenBoundConsole() == "Model Studio" ? "the Model Studio console (Model Gallery)" : "the account's console"} activates it.`
+}
+
+function buildQwenExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> uses files, shell {
+  const facts = qwenCatalogue.qwenModelFacts(args.wireModel)
+  const thinks = facts.thinking == "hybrid" && args.thinkingEnabled
+  let budget: int | null = null
+  if (thinks) {
+    try {
+      budget = modelOverrides.operatorModelFacts(args.wireModel, {})?.thinkingBudget
+    } catch {
+    }
+  }
+  const asked = args.effortValue
+  const effort = thinks && budget == null && facts.efforts.length > 0 && asked != null ? qwenPins.qwenWireEffort(args.wireModel, asked) : null
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("stream_options", compatWire.includeUsage())
+  if (facts.thinking == "hybrid") {
+    extras.set("enable_thinking", args.thinkingEnabled)
+  }
+  if (facts.preservesThinking) {
+    extras.set("preserve_thinking", true)
+  }
+  if (budget != null) {
+    extras.set("thinking_budget", budget)
+  }
+  if (effort != null) {
+    extras.set("reasoning_effort", effort)
+  }
+  const output = args.maxOutputTokensOverride
+  if (output != null) {
+    extras.set("max_tokens", output)
+  }
+  return extras
+}
+
+function refused(words: string, kind: string, target: route.Target): compatChatCallModel.Admitted {
+  return { refusal: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${words}`, kind, target }
+}
+
+function admit(target: route.Target, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+  const asked = engineModel.normalizeModelStringForAPI(target.model)
+  const account = qwenAccounts.resolveQwenAccount()
+  if (account == null) {
+    return refused(`${credentialHint()} Model '${asked}' cannot run.`, "auth", target)
+  }
+  let snapshot = qwenCatalogue.getCachedQwenCatalogue()
+  if (snapshot == null) {
+    snapshot = qwenCatalogue.refreshQwenCatalogue(false, now)
+  }
+  const chosen = asked.trim().toLowerCase() == "qwen" ? qwenCatalogue.newestQwenModel() : asked
+  const pin = chosen == null ? null : qwenPins.qwenDisplayPin(chosen)
+  const model = chosen == null ? null : qwenCatalogue.qwenListedModel(snapshot, chosen)?.id ?? qwenCatalogue.qwenWireId(chosen)
+  const scope = qwenCatalogue.qwenPinScope(snapshot)
+  const lastError = snapshot?.lastError ?? ""
+  const credentialRefused = lastError.includes("refused the credential")
+  const key = qwenAccounts.resolveQwenApiKey()?.key ?? ""
+  let refusal = ""
+  if ((snapshot?.needsBinding ?? false) || (qwenAccounts.qwenBoundBase() == null && qwenAccounts.qwenKeyIsCodingPlan(key))) {
+    refusal = qwenCatalogue.QWEN_BINDING_NOTICE
+  } else if (credentialRefused) {
+    refusal = `${lastError} \u{2014} /logins qwen re-binds the key.`
+  } else if (scope != "coding-plan" && snapshot != null && catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError) == "empty") {
+    refusal = catalogueBody.EMPTY_CATALOGUE
+  } else if (model == null || chosen == null) {
+    refusal = "Qwen cannot resolve 'qwen' until the account's list serves a text model; /model refreshes the list."
+  } else if (!qwenPins.isQwenTextModelId(chosen)) {
+    refusal = `Qwen model '${chosen}' is not on the text road; the speech, image, video, embedding and rerank lines are not supported here.`
+  } else if (scope != "coding-plan" && snapshot != null && snapshot.fetchedAtMs > 0 && qwenCatalogue.qwenListedModel(snapshot, chosen) == null && !(scope == "token-plan" && (pin?.codingPlanOnly ?? false))) {
+    refusal = catalogueAdmission.modelNotOfferedByCatalogue(model, account.label, snapshot.models.map(row => row.id))
+  }
+  if (refusal != "" || model == null) {
+    return refused(refusal, credentialRefused ? "auth" : "bad_request", target)
+  }
+  const at = route.address(qwenAccounts.qwenChatCompletionsUrl())
+  if (at == null) {
+    return refused(`${credentialHint()} Model '${asked}' cannot run.`, "auth", target)
+  }
+  let words: string[] = []
+  if (!(qwenPins.qwenDisplayPin(model)?.images ?? false)) {
+    words.push("noimage")
+  }
+  if (qwenPins.qwenPreservesThinking(model)) {
+    words.push("replay")
+  }
+  return { refusal: "", kind: "", target: { family: "qwen", wire: "completions", host: at.host, port: at.port, path: at.path, model, auth: "bearer", variant: words.join("+"), plain: at.plain, endpoint: "qwen" } }
+}
+
+function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, random {
+  const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
+  const args: compatWire.LaneExtrasArgs = { wireModel: target.model, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: request.maxOutput > 0 ? request.maxOutput : null, conversationKey: "", session: processState.getSessionId(), owner, cacheDomainKey: "", policy: null }
+  return { ...request, extra: json.stringify(buildQwenExtras(args)) }
+}
+
+function credential(): string | null uses files, shell, clock, random, screen, secrets {
+  return qwenAccounts.resolveQwenApiKey()?.key
+}
+
+function remedy(): compatChatCallModel.Remedy uses files, shell, clock, random, screen, secrets {
+  const origin = qwenAccounts.qwenBoundConsole()
+  return { auth: qwenWrongRegionRemedy(qwenAccounts.qwenBoundBase()), billing: `the ${qwenAccounts.qwenConsoleWords(origin)} balance or plan quota is spent \u{2014} top up or wait for the plan window at ${qwenAccounts.qwenConsolePage(origin)}, then retry; /model picks another model meanwhile.` }
+}

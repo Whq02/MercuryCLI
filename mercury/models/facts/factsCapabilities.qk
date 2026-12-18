@@ -372,7 +372,11 @@ function catalogueDeclaresImages(model: string, road: string): bool {
       return bedrockPins.bedrockDisplayPin(id)?.images ?? false
     case "zai":
       return glmPins.glmTakesImages(model)
-    case "melious", "devin", "qwen", "local":
+    case "qwen":
+      return qwenPins.qwenDisplayPin(id)?.images ?? false
+    case "local":
+      return localCatalogue.localRecordFor(model)?.visionDeclared ?? false
+    case "melious", "devin":
       return false
     case "openai":
       return modalitiesAdmitImages(gptPins.gptDisplayPin(normalizeForEnginePins(model))?.inputModalities)
