@@ -1,7 +1,7 @@
-type OpenFlow = { kind: "pick" | "key" | "receipt" | "run", pick: string, leg: string, note: string | null, storing: bool, page: string, receipt: string, ok: bool, whole: bool, family: string, way: string }
+type OpenFlow = { kind: "pick" | "key" | "receipt" | "run" | "signin", pick: string, leg: string, note: string | null, storing: bool, page: string, receipt: string, ok: bool, whole: bool, family: string, way: string, typed: string, sel: int }
 
-function blank(kind: "pick" | "key" | "receipt" | "run"): OpenFlow {
-  return { kind, pick: "", leg: "", note: null, storing: false, page: "", receipt: "", ok: false, whole: false, family: "", way: "" }
+function blank(kind: "pick" | "key" | "receipt" | "run" | "signin"): OpenFlow {
+  return { kind, pick: "", leg: "", note: null, storing: false, page: "", receipt: "", ok: false, whole: false, family: "", way: "", typed: "", sel: 0 }
 }
 
 function pickFlow(pick: string): OpenFlow {
@@ -14,6 +14,72 @@ function keyFlow(leg: string, note: string | null, storing: bool, page: string):
 
 function receiptFlow(receipt: string, ok: bool, whole: bool): OpenFlow {
   return { ...blank("receipt"), receipt, ok, whole }
+}
+
+function signinFlow(id: string): OpenFlow {
+  return { ...blank("signin"), leg: id }
+}
+
+function closedWords(words: string, mark: string): string {
+  return words.endsWith(".") || words.endsWith(":") || words.endsWith("?") || words.endsWith("!") || words.endsWith("\u{2026}") ? words : `${words}${mark}`
+}
+
+function signInTyped(view: slotCard.View, typed: string): string {
+  const asking = view.asking
+  return `${asking != null && asking.masked ? repeat("\u{2022}", min(typed.length, 24)).join("") : typed}\u{258c}`
+}
+
+function signInPaneLines(flow: OpenFlow, copied: bool): string[] {
+  const view = slotCard.current()
+  let lines = slotCard.lines(view, false)
+  const asking = view.asking
+  if (asking != null) {
+    if (asking.choices.length > 0) {
+      lines.push(asking.label)
+      for (let i = 0; i < asking.choices.length; i += 1) {
+        lines.push(`${i == flow.sel ? "\u{276f}" : " "} ${asking.choices[i][1]}`)
+      }
+    } else {
+      lines.push(closedWords(asking.label, ":"))
+      lines.push(signInTyped(view, flow.typed))
+      if (asking.hint != "") {
+        lines.push(asking.hint)
+      }
+    }
+  }
+  if (copied) {
+    lines.push("copied to clipboard")
+  }
+  return lines
+}
+
+function signInNotice(flow: OpenFlow, copied: bool): string {
+  const view = slotCard.current()
+  let parts: string[] = []
+  for (const line of slotCard.lines(view, false)) {
+    parts.push(line == view.note ? closedWords(line, ".") : line.trim())
+  }
+  const asking = view.asking
+  if (asking != null) {
+    if (asking.choices.length > 0) {
+      parts.push(asking.label)
+      let labels: string[] = []
+      for (let i = 0; i < asking.choices.length; i += 1) {
+        labels.push(i == flow.sel ? `\u{276f} ${asking.choices[i][1]}` : asking.choices[i][1])
+      }
+      parts.push(labels.join(" \u{b7} "))
+    } else {
+      parts.push(closedWords(asking.label, ":"))
+      parts.push(signInTyped(view, flow.typed))
+      if (asking.hint != "") {
+        parts.push(`(${asking.hint})`)
+      }
+    }
+  }
+  if (copied) {
+    parts.push("copied to clipboard")
+  }
+  return parts.join(" ")
 }
 
 function runFlow(family: string, way: string): OpenFlow {
@@ -120,6 +186,7 @@ function loginsFlowPaneLines(flow: OpenFlow, draftLen: int, copied: bool, now: i
     "pick" => loginsPickLines.loginsPickPaneLines(flow.pick),
     "key" => loginsPickLines.keyPromptPaneLines(flow.leg, flow.note, draftLen, flow.storing, flow.page),
     "run" => runPaneLines(flow, draftLen, copied, now),
+    "signin" => signInPaneLines(flow, copied),
     _ => loginsAnthropicLines.receiptPaneLines(flow.receipt, flow.ok, false, flow.whole)
   }
 }
@@ -129,6 +196,7 @@ function loginsFlowLegendOf(flow: OpenFlow, draftLen: int): string {
     "pick" => "\u{2191}\u{2193} move \u{b7} \u{21b5} pick \u{b7} esc back",
     "key" => flow.storing ? "checking\u{2026}" : flow.leg == "xai-management" || flow.leg == "mistral-admin" ? "\u{21b5} store key \u{b7} empty/esc skip" : "\u{21b5} store key \u{b7} esc back",
     "run" => runLegend(flow, draftLen),
+    "signin" => slotCard.legend(slotCard.current(), flow.typed.length),
     _ => "\u{21b5} done"
   }
 }
@@ -185,6 +253,7 @@ function loginsFlowStatusOf(flow: OpenFlow): string {
     "pick" => pickStatus(flow.pick),
     "key" => flow.storing ? "checking the key" : `paste ${loginsPickLines.keyLegTitle(flow.leg)}`,
     "run" => runStatus(flow),
+    "signin" => slotCard.current().title,
     _ => flow.ok ? `connected \u{2014} ${loginsAnthropicLines.signedInStatusWayOut(false)}` : "not connected \u{2014} \u{21b5} returns to the roster"
   }
 }
@@ -195,6 +264,9 @@ function loginsFlowNoticeOf(flow: OpenFlow, draftLen: int, copied: bool, now: in
   }
   if (flow.kind == "pick") {
     return null
+  }
+  if (flow.kind == "signin") {
+    return signInNotice(flow, copied)
   }
   return loginsFlowPaneLines(flow, draftLen, copied, now).filter(line => line != "").join(" ")
 }

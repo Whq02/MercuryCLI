@@ -602,7 +602,7 @@ src/screen/concourse/RowPickModal.tsx -> mercury/screen/concourse/RowPickModal.q
 src/screen/chat/useChatAsks.tsx -> mercury/screen/chat/useChatAsks.qk (the ask queue, its card in place of the composer, a local ask's wait and a daemon session's asks; the permission-focus refusal and the interview card not yet)
 src/screen/rewind-picker/preview.ts -> mercury/screen/rewind-picker/rewindPreview.qk
 src/screen/rewind-picker/stats.ts -> mercury/screen/rewind-picker/rewindStats.qk
-src/screen/boot-face/BootLoginsScreen.tsx -> mercury/screen/boot-face/BootLoginsScreen.qk (the roster, search, s switch slot, family picks, key legs and the sign-ins ours runs: Claude subscription, ChatGPT subscription, OpenRouter browser, Grok device; the rest name what they wait for on their row)
+src/screen/boot-face/BootLoginsScreen.tsx -> mercury/screen/boot-face/BootLoginsScreen.qk (the roster, search, s switch slot, family picks, key legs, the sign-ins list's cards and the sign-ins ours runs; the rest name what they wait for on their row)
 src/screen/boot-face/logins/facts.ts -> mercury/screen/boot-face/logins/loginsFacts.qk (a family's presence is modelRegistry.buildProviderSnapshot's row; the Anthropic switch reads a signed-in subscription slot beside a key slot)
 src/screen/boot-face/logins/menuModel.ts -> mercury/screen/boot-face/logins/loginsMenuModel.qk (loginsFlowPaneOf folded into BootLoginsScreen)
 src/screen/boot-face/logins/pickLines.ts -> mercury/screen/boot-face/logins/loginsPickLines.qk (Gemini's and Meta's live connect rows wait for models/sign-in/gemini-connect/geminiConnectGuide.ts and models/roads/meta/metaLogin.ts; their card rows stand in the list meanwhile)
