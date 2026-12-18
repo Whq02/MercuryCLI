@@ -1,0 +1,107 @@
+type ChildSpec = { argv: string[], cwd: string, env: Map<string, string>, timeoutMs: int, headCap: int, tailCap: int, apart: bool }
+
+type ChildRun = { code: int | null, signal: string | null, timedOut: bool, spawnError: string | null, head: string, tail: string, dropped: int, lines: int, stdout: string, stderr: string }
+
+function located(program: string, env: Map<string, string>): string | null uses files {
+  const platform = files.system()
+  if (programs.commandHasDirectoryPart(program, platform)) {
+    try {
+      const seen = files.stat(program)
+      return seen.kind == "folder" ? null : program
+    } catch {
+      return null
+    }
+  }
+  return programs.resolveProgramInPath(program, env.get("PATH") ?? env.get("Path") ?? "", platform)
+}
+
+function commandLine(argv: string[], cwd: string): string uses files {
+  if (files.system() == "windows") {
+    return `cd /d ${hostSpawn.quoteForWindowsShell(cwd)} && ${argv.map(hostSpawn.quoteForWindowsShell).join(" ")} <NUL`
+  }
+  return `cd ${shellQuote.quoteOne(cwd)} && exec ${shellQuote.quote(argv)} </dev/null`
+}
+
+function lineEnds(text: string): int {
+  let n = 0
+  let at = text.indexOf("\n")
+  while (at != -1) {
+    n += 1
+    at = text.indexOf("\n", at + 1)
+  }
+  return n
+}
+
+function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
+  let run: ChildRun = { code: null, signal: null, timedOut: false, spawnError: null, head: "", tail: "", dropped: 0, lines: 0, stdout: "", stderr: "" }
+  if (spec.argv.length == 0 || located(spec.argv[0], spec.env) == null) {
+    run.spawnError = `spawn ${spec.argv[0] ?? ""} ENOENT`
+    return run
+  }
+  let child = -1
+  try {
+    child = shell.start(commandLine(spec.argv, spec.cwd), { env: spec.env, session: true })
+  } catch (e: shell.NotStarted) {
+    run.spawnError = `spawn ${spec.argv[0]} failed (exit ${e.code})`
+    return run
+  }
+  let tails: string[] = []
+  let tailBytes = 0
+  const deadline = clock.now() + spec.timeoutMs
+  while (true) {
+    const left = deadline - clock.now()
+    if (left <= 0) {
+      shell.stop(child)
+      run.timedOut = true
+      break
+    }
+    const piece = shell.read(child, left) catch {
+      TimedOut => {
+        shell.stop(child)
+        run.timedOut = true
+        break
+      }
+      Closed => {
+        break
+      }
+    }
+    if (piece.code != -1) {
+      run.code = piece.code
+      break
+    }
+    for (const part of [piece.stdout, piece.stderr]) {
+      if (part == "") {
+        continue
+      }
+      run.lines += lineEnds(part)
+      if (spec.apart) {
+        continue
+      }
+      if (run.head.length < spec.headCap) {
+        run.head += part
+      } else {
+        tails.push(part)
+        tailBytes += part.length
+        while (tailBytes > spec.tailCap && tails.length > 1) {
+          const gone = tails[0]
+          tails = tails.slice(1)
+          tailBytes -= gone.length
+          run.dropped += gone.length
+        }
+      }
+    }
+    if (spec.apart) {
+      run.stdout += piece.stdout
+      run.stderr += piece.stderr
+    }
+  }
+  const ended = shell.signal(child)
+  if (run.timedOut) {
+    run.code = null
+  } else if (ended != null) {
+    run.code = null
+    run.signal = int(ended) == null ? `SIG${ended}` : ended
+  }
+  run.tail = tails.join("")
+  return run
+}

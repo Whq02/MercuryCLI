@@ -1,7 +1,64 @@
+const PROBE_TIMEOUT_MS = 8000
+const CACHE_TTL_MS = 30000
 const ROOT_WALK_LIMIT = 12
 const PROJECT_MARKERS = ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "Pipfile", "poetry.lock", "uv.lock", "pytest.ini", "tox.ini"]
+const TEST_FILE_NAME = regex.compile("(^test_.*|_test)\\.py$", "")
+const TEST_FILE_SCAN_CAP = 400
+const TEST_FILE_SNIFF_CAP = 50
+const TEST_FILE_SNIFF_BYTES = 65536
+const UNITTEST_FRAMEWORK = regex.compile("^[ \\t]*class[ \\t]+\\w+[ \\t]*\\([^)]*\\bTestCase\\b[^)]*\\)|\\bunittest\\.main\\(", "m")
+const INTERPRETER_PROBE_SCRIPT = "import sys, json; print(json.dumps({'v': '.'.join(map(str, sys.version_info[:3])), 'prefix': sys.prefix, 'executable': sys.executable}))"
+const STORE_PYTHON_INSTALLER = "appinstallerpythonredirector.exe"
+const BATCH_SHIM = regex.compile("\\.(cmd|bat)$", "i")
 
 type PythonRoot = { root: string, markers: string[] }
+
+type PythonEnvKind = "explicit" | "active-venv" | "conda" | "project-venv" | "system" | "bundled"
+
+type PythonInterpreterResult = { state: "ok", command: string, version: string, envKind: PythonEnvKind, prefix: string, source: string } | { state: "unavailable", detail: string, remedy: string }
+
+type InterpreterCandidate = { command: string, envKind: PythonEnvKind, source: string }
+
+type InterpreterProbe = { ok: bool, version?: string, prefix?: string, command?: string, detail: string }
+
+type PythonDebuggerProvenance = { interpreter?: string, interpreterVersion?: string, adapterSource: "bundled" | "environment" | "none", debugpyVersion?: string, adapterPath?: string, bundleState: "vendored" | "absent", lastProbe: string }
+
+type PytestFacts = { detected: bool, evidence?: string, configured: bool }
+
+type UnittestFacts = { detected: bool, evidence?: string }
+
+type TestFrameworks = { pytest: PytestFacts, unittest: UnittestFacts, testFiles: string[], bareFiles: string[] }
+
+type PyrightFacts = { configured: bool, evidence?: string }
+
+type RuffFacts = { available: bool, version?: string, configured: bool, evidence?: string }
+
+type PythonProjectProfile = { projectRoot: string, markers: string[], interpreter: PythonInterpreterResult, packageRootHints: string[], testFrameworks: TestFrameworks, pyright: PyrightFacts, ruff: RuffFacts, debugger: PythonDebuggerProvenance, collectedAt: int }
+
+type Selected = { at: int, key: string, result: PythonInterpreterResult }
+
+type Profiled = { at: int, key: string, profile: PythonProjectProfile }
+
+let selectionCache: Selected | null = null
+let profileCache: Profiled | null = null
+
+door function cachedSelection(key: string, now: int): PythonInterpreterResult | null {
+  const held = selectionCache
+  return held != null && held.key == key && now - held.at < CACHE_TTL_MS ? held.result : null
+}
+
+door function keepSelection(key: string, now: int, result: PythonInterpreterResult) {
+  selectionCache = { at: now, key, result }
+}
+
+door function cachedProfile(key: string, now: int): PythonProjectProfile | null {
+  const held = profileCache
+  return held != null && held.key == key && now - held.at < CACHE_TTL_MS ? held.profile : null
+}
+
+door function keepProfile(key: string, now: int, profile: PythonProjectProfile) {
+  profileCache = { at: now, key, profile }
+}
 
 function stands(dir: string, name: string): bool uses files {
   files.stat(paths.join(filesPath.style(), dir, name)) catch {
@@ -30,4 +87,285 @@ function findPythonProjectRoot(from: string): PythonRoot uses files, shell {
     dir = parent
   }
   return { root: start, markers: [] }
+}
+
+function findPythonTestFiles(root: string, skipDirs: string[]): string[] uses files {
+  let found: string[] = []
+  let seen = 0
+  function scan(dir: string, depth: int, top: bool): bool uses files {
+    const entries = files.list(dir) catch {
+      return true
+    }
+    for (const e of entries) {
+      seen += 1
+      if (seen > TEST_FILE_SCAN_CAP) {
+        return false
+      }
+      const path = paths.join(filesPath.style(), dir, e.name)
+      if (e.kind == "file" && regex.test(TEST_FILE_NAME, e.name)) {
+        const rel = (paths.relative(filesPath.style(), root, path) ?? path).split("\\").join("/")
+        if (!found.includes(rel)) {
+          found.push(rel)
+        }
+      } else if (e.kind == "folder" && depth > 0 && !e.name.startsWith(".") && e.name != "node_modules" && e.name != "venv" && e.name != "__pycache__" && !(top && skipDirs.includes(e.name))) {
+        if (!scan(path, depth - 1, false)) {
+          return false
+        }
+      }
+    }
+    return true
+  }
+  for (const d of ["tests", "test", "."]) {
+    const p = d == "." ? root : paths.join(filesPath.style(), root, d)
+    if (d != "." && skipDirs.includes(d)) {
+      continue
+    }
+    if (stands(p, ".")) {
+      scan(p, 2, d == ".")
+    }
+  }
+  return found.sorted()
+}
+
+function carriesUnittest(file: string): bool uses files {
+  const head = files.part(file, 0, TEST_FILE_SNIFF_BYTES) catch {
+    return false
+  }
+  return regex.test(UNITTEST_FRAMEWORK, head)
+}
+
+function venvPythonPath(venvDir: string): string uses files {
+  return files.system() == "windows" ? paths.join("windows", venvDir, "Scripts\\python.exe") : paths.join("posix", venvDir, "bin/python")
+}
+
+function storePythonInstallerAlias(command: string, env: Map<string, string>): string | null uses files {
+  if (files.system() != "windows") {
+    return null
+  }
+  const program = programs.resolveProgramInPath(command, env.get("PATH") ?? env.get("Path") ?? "", "windows")
+  if (program == null) {
+    return null
+  }
+  try {
+    if (files.lstat(program).kind != "link") {
+      return null
+    }
+    return paths.basename("windows", files.readlink(program)).toLowerCase() == STORE_PYTHON_INSTALLER ? program : null
+  } catch {
+    return null
+  }
+}
+
+function parseInterpreterProbe(command: string, behindShim: bool, ok: bool, stdout: string, stderr: string, status: int | null): InterpreterProbe {
+  if (ok) {
+    const parsed = wirecore.parse(stdout.trim())
+    const v = parsed?.v
+    const prefix = parsed?.prefix
+    const executable = parsed?.executable
+    const version = v != null && v.kind == "string" ? v.string : null
+    return {
+      ok: true,
+      version,
+      prefix: prefix != null && prefix.kind == "string" ? prefix.string : null,
+      command: behindShim ? (executable != null && executable.kind == "string" ? executable.string : null) : command,
+      detail: `probed ${command} \u{2192} ${version ?? "undefined"}`
+    }
+  }
+  const lines = stderr.trim().split("\n")
+  const tail = (lines[lines.length - 1] ?? "").slice(0, 160)
+  return { ok: false, detail: `${command}: ${tail != "" ? tail : `probe exited ${status == null ? "null" : String(status)}`}` }
+}
+
+function probeInterpreter(command: string): InterpreterProbe uses files, shell {
+  const env = subprocessEnv.subprocessEnv(false)
+  const platform = files.system()
+  const program = programs.resolveProgramInPath(command, env.get("PATH") ?? env.get("Path") ?? "", platform)
+  const behindShim = platform == "windows" && program != null && regex.test(BATCH_SHIM, program)
+  const installer = storePythonInstallerAlias(command, env)
+  if (installer != null) {
+    return { ok: false, detail: `${command}: ${installer} is the Microsoft Store's Python installer, not a Python` }
+  }
+  if (program == null) {
+    return { ok: false, detail: `${command}: spawnSync ${command} ENOENT` }
+  }
+  try {
+    const out = shell.run(shellQuote.quote([program, "-c", INTERPRETER_PROBE_SCRIPT]), { timeout: PROBE_TIMEOUT_MS, env })
+    return parseInterpreterProbe(command, behindShim, out.code == 0, out.stdout, out.stderr, out.code)
+  } catch (e: shell.TimedOut) {
+    return { ok: false, detail: `${command}: spawnSync ${command} ETIMEDOUT` }
+  } catch (e: shell.NotStarted) {
+    return { ok: false, detail: `${command}: spawnSync ${command} ENOENT` }
+  }
+}
+
+function selectionKey(root: string): string uses shell {
+  return [root, flagRegistry.flagEnv("MERCURY_PYTHON") ?? "", shell.env("VIRTUAL_ENV") ?? "", shell.env("CONDA_PREFIX") ?? "", shell.env("PATH") ?? ""].join("\x00")
+}
+
+function pythonEnvironmentInterpreters(root: string): InterpreterCandidate[] uses files, shell {
+  const virtualEnv = shell.env("VIRTUAL_ENV") ?? ""
+  const condaPrefix = shell.env("CONDA_PREFIX") ?? ""
+  let candidates: InterpreterCandidate[] = []
+  if (virtualEnv != "") {
+    candidates.push({ command: venvPythonPath(virtualEnv), envKind: "active-venv", source: `$VIRTUAL_ENV (${virtualEnv})` })
+  }
+  if (condaPrefix != "") {
+    candidates.push({ command: venvPythonPath(condaPrefix), envKind: "conda", source: `$CONDA_PREFIX (${condaPrefix})` })
+  }
+  for (const name of [".venv", "venv"]) {
+    const envDir = paths.join(filesPath.style(), root, name)
+    if (stands(envDir, ".")) {
+      candidates.push({ command: venvPythonPath(envDir), envKind: "project-venv", source: `project ${name}/` })
+    }
+  }
+  return candidates
+}
+
+function interpreterCandidatesFor(root: string, pin: string): InterpreterCandidate[] uses files, shell {
+  if (pin != "") {
+    return [{ command: pin, envKind: "explicit", source: "MERCURY_PYTHON pin" }]
+  }
+  return [...pythonEnvironmentInterpreters(root), { command: "python3", envKind: "system", source: "python3 on PATH" }, { command: "python", envKind: "system", source: "python on PATH" }]
+}
+
+function unavailableInterpreter(pin: string, failures: string[]): PythonInterpreterResult {
+  if (pin != "") {
+    return { state: "unavailable", detail: `the MERCURY_PYTHON pin is not viable: ${failures[0] ?? pin}`, remedy: "fix or unset MERCURY_PYTHON \u{2014} install Python 3 to use the python lanes" }
+  }
+  const named = failures.slice(0, 3).join(" | ")
+  return { state: "unavailable", detail: `no viable Python interpreter \u{2014} ${named != "" ? named : "no candidates"}`, remedy: "install Python 3 to use the python lanes (or pin one: MERCURY_PYTHON=/path/to/python)" }
+}
+
+function selectPythonInterpreter(from: string): PythonInterpreterResult uses files, shell, clock {
+  const root = findPythonProjectRoot(from).root
+  const key = selectionKey(root)
+  const held = cachedSelection(key, clock.now())
+  if (held != null) {
+    return held
+  }
+  const pin = flagRegistry.flagEnv("MERCURY_PYTHON") ?? ""
+  let failures: string[] = []
+  let result: PythonInterpreterResult | null = null
+  for (const c of interpreterCandidatesFor(root, pin)) {
+    const probe = probeInterpreter(c.command)
+    if (probe.ok && probe.version && probe.prefix && probe.command) {
+      result = { state: "ok", command: probe.command, version: probe.version, envKind: c.envKind, prefix: probe.prefix, source: c.source }
+      break
+    }
+    failures.push(probe.detail)
+    if (c.envKind == "explicit") {
+      break
+    }
+  }
+  const chosen = result ?? unavailableInterpreter(pin, failures)
+  keepSelection(key, clock.now(), chosen)
+  return chosen
+}
+
+function projectPythonDebugAdapter(from: string): dapAdapters.Python uses files, shell {
+  return dapAdapters.python(findPythonProjectRoot(from).root)
+}
+
+function projectPythonDebuggerProvenance(from: string): PythonDebuggerProvenance uses files, shell, clock {
+  const adapter = projectPythonDebugAdapter(from)
+  const selection = selectPythonInterpreter(from)
+  const vendored = (flagRegistry.flagEnv("MERCURY_DEBUGPY_VENDOR_DIR") ?? "") != ""
+  if (!adapter.ok) {
+    return { adapterSource: "none", bundleState: vendored ? "vendored" : "absent", lastProbe: adapter.reason }
+  }
+  const bundled = adapter.args.length > 0 && adapter.args[0] != "-m"
+  return {
+    interpreter: adapter.debuggee,
+    interpreterVersion: selection.state == "ok" && selection.command == adapter.debuggee ? selection.version : null,
+    adapterSource: bundled ? "bundled" : "environment",
+    adapterPath: bundled ? adapter.args[0] : null,
+    bundleState: vendored ? "vendored" : "absent",
+    lastProbe: adapter.hint
+  }
+}
+
+function fileContains(p: string, needle: string): bool uses files {
+  const text = files.read(p) catch {
+    return false
+  }
+  return text.includes(needle)
+}
+
+function buildPythonProjectProfile(from: string): PythonProjectProfile uses files, shell, clock {
+  const found = findPythonProjectRoot(from)
+  const root = found.root
+  const key = selectionKey(root)
+  const held = cachedProfile(key, clock.now())
+  if (held != null) {
+    return held
+  }
+  const interpreter = selectPythonInterpreter(from)
+  const style = filesPath.style()
+  const pyproject = paths.join(style, root, "pyproject.toml")
+  const setupCfg = paths.join(style, root, "setup.cfg")
+  let pytestEvidence: string | null = null
+  if (stands(root, "pytest.ini")) {
+    pytestEvidence = "pytest.ini"
+  } else if (fileContains(pyproject, "[tool.pytest")) {
+    pytestEvidence = "pyproject.toml [tool.pytest]"
+  } else if (fileContains(setupCfg, "[tool:pytest]")) {
+    pytestEvidence = "setup.cfg [tool:pytest]"
+  } else if (stands(root, "conftest.py")) {
+    pytestEvidence = "conftest.py"
+  } else if (stands(root, "tests/conftest.py")) {
+    pytestEvidence = "tests/conftest.py"
+  }
+  const pytestConfigured = pytestEvidence != null
+  const testFiles = findPythonTestFiles(root, [])
+  const unittestFiles = testFiles.slice(0, TEST_FILE_SNIFF_CAP).filter(f => carriesUnittest(paths.join(style, root, f)))
+  const bareFiles = testFiles.filter(f => !unittestFiles.includes(f))
+  if (!pytestConfigured && bareFiles.length > 0) {
+    pytestEvidence = `${bareFiles.length} bare test file(s): ${bareFiles.slice(0, 3).join(", ")}${bareFiles.length > 3 ? ", \u{2026}" : ""}`
+  }
+  let unittestEvidence: string | null = null
+  if (unittestFiles.length > 0) {
+    unittestEvidence = `${unittestFiles[0]} carries unittest.TestCase / unittest.main`
+  }
+  for (const dir of ["tests", "test"]) {
+    if (unittestEvidence != null) {
+      break
+    }
+    if (stands(root, dir)) {
+      unittestEvidence = `${dir}/ directory`
+    }
+  }
+  let pyrightEvidence: string | null = null
+  if (stands(root, "pyrightconfig.json")) {
+    pyrightEvidence = "pyrightconfig.json"
+  } else if (fileContains(pyproject, "[tool.pyright")) {
+    pyrightEvidence = "pyproject.toml [tool.pyright]"
+  }
+  const ruffProbe = ruffLane.probeRuff(root)
+  let ruffConfigEvidence: string | null = null
+  if (stands(root, ".ruff.toml")) {
+    ruffConfigEvidence = ".ruff.toml"
+  } else if (stands(root, "ruff.toml")) {
+    ruffConfigEvidence = "ruff.toml"
+  } else if (fileContains(pyproject, "[tool.ruff")) {
+    ruffConfigEvidence = "pyproject.toml [tool.ruff]"
+  }
+  const src = paths.join(style, root, "src")
+  const profile: PythonProjectProfile = {
+    projectRoot: root,
+    markers: found.markers,
+    interpreter,
+    packageRootHints: stands(src, ".") ? [src, root] : [root],
+    testFrameworks: {
+      pytest: { detected: pytestEvidence != null, evidence: pytestEvidence, configured: pytestConfigured },
+      unittest: { detected: unittestEvidence != null, evidence: unittestEvidence },
+      testFiles,
+      bareFiles
+    },
+    pyright: { configured: pyrightEvidence != null, evidence: pyrightEvidence },
+    ruff: { available: ruffProbe.ruffPath != "", version: ruffProbe.version != "" ? ruffProbe.version : null, configured: ruffConfigEvidence != null, evidence: ruffConfigEvidence },
+    debugger: projectPythonDebuggerProvenance(from),
+    collectedAt: clock.now()
+  }
+  keepProfile(key, clock.now(), profile)
+  return profile
 }
