@@ -795,3 +795,4 @@ src/models/facts/deprecation.ts -> mercury/models/facts/deprecation.qk
 src/models/sign-in/slot/cursor/history.ts -> mercury/models/sign-in/slot/cursor/cursorHistory.qk (reads the compat chat request as JSON and the failed calls from the dialog's results; the turn that sends it waits for cursor/turn.ts)
 src/models/agent-host/local/pullBack.ts -> mercury/models/agent-host/local/pullBack.qk (a stop function in place of the signal; the inspection reads git one call after another)
 src/models/facts/deprecation.ts -> mercury/models/facts/deprecation.qk
+src/models/hosting/boxRoad.ts -> mercury/models/hosting/boxRoad.qk (whole: the box list, adding one over SSH, the controls (start, restart, stop, logs, uninstall), the recipe, the weights folder and the confirm; /llmhost's "One of my computers" and a box row of the list start it, the row's answers given ahead as today's preset)
