@@ -484,6 +484,14 @@ function answer(op: string, raw: Map<string, json.Value>): string uses files, sh
   if (op == sessionVerbs.daemonOp("phoneDoor")) {
     return phoneDoor.answer(raw)
   }
+  if (op == sessionVerbs.daemonOp("phoneDoorStandby")) {
+    phoneDoor.standby()
+    let ended: Map<string, json.Value> = new Map()
+    ended.set("ok", { kind: "bool", bool: true })
+    ended.set("op", { kind: "string", string: op })
+    ended.set("ended", { kind: "bool", bool: true })
+    return json.stringify({ kind: "map", map: ended })
+  }
   if (op == "concourseWarm") {
     const kitValue = raw.get("kit")
     let kit: sessionKit.SessionKitV1 | null = null
