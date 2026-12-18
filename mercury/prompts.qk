@@ -4222,3 +4222,5 @@ function testMapMoreSelectedNothing(n: int): string { return `${n} more of its t
 function impactImportsScanCut(limit: int, more: int): string { return `imports were read in the first ${limit} files that the tests reach; ${more} more were not read` }
 function impactImportsUnparsed(count: int, list: string): string { return `imports could not be parsed in ${count} file(s): ${list}` }
 function impactImportChainsCut(limit: int): string { return `import chains were checked through ${limit} files; chains beyond them were dropped` }
+function impactJestComputed(file: string): string { return `${file} computes what Jest collects; the default test patterns were assumed` }
+function impactVitestComputed(file: string): string { return `${file} computes what Vitest collects; the default test patterns were assumed` }
