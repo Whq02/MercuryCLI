@@ -368,6 +368,27 @@ door function relay(event: dialog.Event): bool uses screen, clock {
   return true
 }
 
+door function mirrored(history: dialog.Turn[], tail: string, busy: bool, startedAt: int, now: int): bool uses screen {
+  if (app == null) {
+    return false
+  }
+  app.state.history = history
+  if (busy) {
+    let live = app.state.busy ? app.state.live : streamToScreen.start(startedAt)
+    live.blocks = tail == "" ? [] : [{ kind: "text", round: live.round, index: -1, id: "", name: "", text: tail }]
+    live.mode = tail == "" ? "thinking" : "responding"
+    app.state.live = live
+    app.state.busy = true
+  } else if (app.state.busy) {
+    app.state.live = streamToScreen.ended(app.state.live)
+    app.state.busy = false
+  }
+  const stop = app.stopping
+  app.stopping = false
+  renderer.paint(app, now)
+  return stop
+}
+
 door function stopped(): bool {
   return app != null && app.stopping || interruptArm.cut()
 }

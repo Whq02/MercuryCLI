@@ -1,0 +1,58 @@
+const NAP = 100
+
+function getFocusedSeatLive(): seatLive.SessionLiveV1 {
+  const id = focusedConnector.focusedSessionId()
+  return id == "" ? seatLive.IDLE_LIVE : daemonConnector.sessionLive(id)
+}
+
+door function bind(): int uses files, shell, network, clock, random, screen, secrets {
+  return jobs.kept(spawn mirroring())
+}
+
+function mirroring(): int uses files, shell, network, clock, random, screen, secrets {
+  let beatAt = 0
+  while (chat.alive()) {
+    const id = focusedConnector.focusedSessionId()
+    if (id == "") {
+      return 0
+    }
+    const now = clock.now()
+    let moved = false
+    if (now - beatAt >= projectionFeed.HEARTBEAT_MS) {
+      beatAt = now
+      moved = daemonConnector.beat(id, now)
+    }
+    if (moved || chat.stopped()) {
+      const live = daemonConnector.sessionLive(id)
+      if (chat.mirrored(daemonConnector.records(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? now, now)) {
+        daemonConnector.interrupt(id, now)
+      }
+    }
+    clock.sleep(NAP)
+  }
+  return 0
+}
+
+function send(words: string, pastes: Map<int, configSchema.PastedContent>): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
+  const id = focusedConnector.focusedSessionId()
+  const receipt = focusedConnector.sendWords(words, { pastedContents: pastes }, clock.now())
+  const live = daemonConnector.sessionLive(id)
+  chat.mirrored(daemonConnector.records(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? clock.now(), clock.now())
+  match (receipt) {
+    { state: "refused", detail } => chat.warned(detail, clock.now()),
+    { state: "pending", detail } => chat.note(detail),
+    { state: "accepted", note } => {
+      if (note != null) {
+        chat.note(note)
+      }
+    }
+  }
+  return receipt
+}
+
+function left(now: int) uses files, shell, network, clock, random, screen {
+  const id = focusedConnector.focusedSessionId()
+  if (id != "") {
+    daemonConnector.detach(id, now)
+  }
+}

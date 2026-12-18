@@ -71,6 +71,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   hint()
   KeybindingProviderSetup.KeybindingSetup()
   chat.boarded(crew.boardLines())
+  if (focusedConnector.hasFocusedSession()) useChatFocusedSeat.bind()
   let holding: streamToScreen.Live | null = null
   let awaitOperator = false
   while (true) {
@@ -100,6 +101,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       if (last != null) {
         promptDraft.saveDraft(promptDraft.owner(), last)
       }
+      useChatFocusedSeat.left(clock.now())
       chat.end()
       oasisBg.exitOasisBg()
       promptHistory.settle(clock.now())
@@ -111,6 +113,10 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       continue
     }
     chat.began(words, act.kind == "submit", clock.now())
+    if (focusedConnector.hasFocusedSession()) {
+      useChatFocusedSeat.send(act.text, pastes ?? new Map())
+      continue
+    }
     const alive = act.kind == "board" ? submitLine.sent(chatting.target, chatting.selector, allowCommands, chatting, words, (act.parts ?? [words]).map(part => dialog.text(part))) : submitLine.entered(chatting.target, chatting.selector, allowCommands, chatting, words, images)
     if (!alive) {
       screen.error(chat.end())
