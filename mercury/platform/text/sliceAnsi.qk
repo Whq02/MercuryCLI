@@ -1,0 +1,163 @@
+type Token = { kind: "char" | "ansi" | "control", value: string, end: string }
+
+type Style = { code: string, end: string }
+
+function escapeEnd(str: string, at: int): int {
+  if (at + 1 >= str.length) {
+    return str.length
+  }
+  const next = str[at + 1]
+  if (next == "[") {
+    let i = at + 2
+    while (i < str.length && !(str.charCodeAt(i) >= 0x40 && str.charCodeAt(i) <= 0x7e)) {
+      i += 1
+    }
+    return i < str.length ? i + 1 : str.length
+  }
+  if (next == "]") {
+    let i = at + 2
+    while (i < str.length) {
+      if (str[i] == "\x07") {
+        return i + 1
+      }
+      if (str[i] == "\x1b" && i + 1 < str.length && str[i + 1] == "\\") {
+        return i + 2
+      }
+      i += 1
+    }
+    return str.length
+  }
+  return at + 2
+}
+
+function sgrEnd(params: string): string {
+  const first = params.split(";")[0]
+  const n = parseInt(first == "" ? "0" : first, 10) ?? -1
+  if (n == 1 || n == 2) {
+    return "\x1b[22m"
+  }
+  if (n == 3) {
+    return "\x1b[23m"
+  }
+  if (n == 4) {
+    return "\x1b[24m"
+  }
+  if (n == 5 || n == 6) {
+    return "\x1b[25m"
+  }
+  if (n == 7) {
+    return "\x1b[27m"
+  }
+  if (n == 8) {
+    return "\x1b[28m"
+  }
+  if (n == 9) {
+    return "\x1b[29m"
+  }
+  if (n == 53) {
+    return "\x1b[55m"
+  }
+  if ((n >= 30 && n <= 38) || (n >= 90 && n <= 97)) {
+    return "\x1b[39m"
+  }
+  if ((n >= 40 && n <= 48) || (n >= 100 && n <= 107)) {
+    return "\x1b[49m"
+  }
+  if (n == 58) {
+    return "\x1b[59m"
+  }
+  return ""
+}
+
+function tokenize(str: string): Token[] {
+  let tokens: Token[] = []
+  let i = 0
+  while (i < str.length) {
+    if (str[i] == "\x1b") {
+      const end = escapeEnd(str, i)
+      const code = str.slice(i, end)
+      if (code.startsWith("\x1b[") && code.endsWith("m")) {
+        tokens.push({ kind: "ansi", value: code, end: sgrEnd(code.slice(2, code.length - 1)) })
+      } else if (code.startsWith("\x1b]8;")) {
+        const url = code.slice(code.indexOf(";", 4) + 1)
+        const closing = url == "\x07" || url == "\x1b\\" || url == ""
+        tokens.push({ kind: "ansi", value: code, end: closing ? "" : "\x1b]8;;\x07" })
+      } else {
+        tokens.push({ kind: "control", value: code, end: "" })
+      }
+      i = end
+      continue
+    }
+    const next = grapheme.next(str, i)
+    tokens.push({ kind: "char", value: str.slice(i, next > i ? next : i + 1), end: "" })
+    i = next > i ? next : i + 1
+  }
+  return tokens
+}
+
+function reduceStyles(styles: Style[]): Style[] {
+  let active: Style[] = []
+  for (const style of styles) {
+    if (style.end == "") {
+      active = style.code.startsWith("\x1b]8;") ? active.filter(kept => !kept.code.startsWith("\x1b]8;")) : []
+      continue
+    }
+    active = active.filter(kept => kept.end != style.end)
+    active.push(style)
+  }
+  return active
+}
+
+function sliceAnsi(str: string, start: int, end: int | null): string {
+  let styles: Style[] = []
+  let taken = 0
+  let begun = false
+  let output = ""
+  for (const token of tokenize(str)) {
+    if (token.kind != "char") {
+      if (end != null && taken >= end) {
+        break
+      }
+      if (token.kind == "ansi") {
+        styles.push({ code: token.value, end: token.end })
+      }
+      if (begun) {
+        output += token.value
+      }
+      continue
+    }
+    const width = cells.width(token.value)
+    const from = taken
+    taken += width
+    if (end != null && taken > end) {
+      break
+    }
+    if (taken <= start || from < start || (!begun && width == 0 && start > 0)) {
+      continue
+    }
+    if (!begun) {
+      output = reduceStyles(styles).map(style => style.code).join("")
+      begun = true
+    }
+    output += token.value
+  }
+  if (!begun) {
+    return ""
+  }
+  const active = reduceStyles(styles)
+  let undo = ""
+  for (let i = active.length - 1; i >= 0; i -= 1) {
+    undo += active[i].end
+  }
+  return output + undo
+}
+
+function stripAnsi(str: string): string {
+  let out = ""
+  for (const token of tokenize(str)) {
+    if (token.kind == "char") {
+      out += token.value
+    }
+  }
+  return out
+}

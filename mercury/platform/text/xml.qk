@@ -1,0 +1,7 @@
+function escapeXml(s: string): string {
+  return s.split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;")
+}
+
+function unescapeXml(s: string): string {
+  return s.split("&lt;").join("<").split("&gt;").join(">").split("&amp;").join("&")
+}

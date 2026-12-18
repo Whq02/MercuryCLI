@@ -110,3 +110,137 @@ function formatResetTime(timestampSeconds: int, nowMs: int): string | null uses 
   const day = `${months[at.month - 1]} ${at.day}`
   return now.year != at.year ? `${day}, ${at.year}, ${clock}` : `${day}, ${clock}`
 }
+
+type ListingMetadata = { modifiedMs: int, lastUsedAt: int | null, messageCount: int | null, fileSize: int | null, gitBranch: string, tag: string, agentSetting: string, prNumber: int | null, prRepository: string | null, endedOnError: bool }
+
+function formatSecondsShort(ms: int, space: bool, hideTrailingZeros: bool): string {
+  if (ms >= 60000) {
+    return formatDurationWith(ms, false, false)
+  }
+  const tenths = (ms + 50) / 100
+  if (tenths == 600) {
+    return formatDurationWith(60000, false, false)
+  }
+  const text = hideTrailingZeros && tenths % 10 == 0 ? `${tenths / 10}` : `${tenths / 10}.${tenths % 10}`
+  return `${text}${space ? " " : ""}s`
+}
+
+function formatTimeLimitWith(ms: int, space: bool, whole: "" | "duration" | "short" | "tenths" | "minutes"): string {
+  if (ms < 0) {
+    return "unbounded"
+  }
+  if (whole == "minutes" && ms % 60000 == 0) {
+    return `${ms / 60000}m`
+  }
+  if (ms % 1000 == 0 && (ms < 86400000 || ms % 60000 == 0)) {
+    if (whole == "tenths") {
+      return formatSecondsShort(ms, false, false)
+    }
+    if (ms >= 60000 && (whole == "duration" || whole == "short")) {
+      return formatDurationWith(ms, whole == "short", false)
+    }
+  }
+  const rest = ms % 1000
+  let fraction = ""
+  if (rest != 0) {
+    fraction = `${rest + 1000}`.slice(1)
+    while (fraction.endsWith("0")) {
+      fraction = fraction.slice(0, fraction.length - 1)
+    }
+    fraction = `.${fraction}`
+  }
+  return `${ms / 1000}${fraction}${space ? " " : ""}s`
+}
+
+function formatDurationWith(ms: int, hideTrailingZeros: bool, mostSignificantOnly: bool): string {
+  if (ms <= 0) {
+    return "0s"
+  }
+  if (ms < 60000) {
+    return `${ms / 1000}s`
+  }
+  const total = ms / 60000 * 60 + (ms % 60000 + 500) / 1000
+  const days = total / 86400
+  const hours = total / 3600 % 24
+  const minutes = total / 60 % 60
+  const seconds = total % 60
+  let parts = days > 0 ? [`${days}d`, `${hours}h`, `${minutes}m`] : hours > 0 ? [`${hours}h`, `${minutes}m`, `${seconds}s`] : [`${minutes}m`, `${seconds}s`]
+  if (mostSignificantOnly) {
+    return parts[0]
+  }
+  if (hideTrailingZeros) {
+    while (parts.length > 1 && (parts[parts.length - 1] == "0s" || parts[parts.length - 1] == "0m" || parts[parts.length - 1] == "0h")) {
+      parts.pop()
+    }
+  }
+  return parts.join(" ")
+}
+
+function formatQuietAge(quietMs: int): string {
+  const secs = quietMs / 1000
+  if (secs < 60) {
+    return `${secs}s`
+  }
+  const minutes = secs / 60
+  if (minutes < 60) {
+    return `${minutes}m`
+  }
+  return `${minutes / 60}h${minutes % 60 != 0 ? `${minutes % 60}m` : ""}`
+}
+
+type RelativeUnit = { unit: string, seconds: int, narrow: string }
+
+const RELATIVE_UNITS: RelativeUnit[] = [{ unit: "year", seconds: 31536000, narrow: "y" }, { unit: "month", seconds: 2592000, narrow: "mo" }, { unit: "week", seconds: 604800, narrow: "w" }, { unit: "day", seconds: 86400, narrow: "d" }, { unit: "hour", seconds: 3600, narrow: "h" }, { unit: "minute", seconds: 60, narrow: "m" }, { unit: "second", seconds: 1, narrow: "s" }]
+
+function formatRelativeTimeAgo(dateMs: int, nowMs: int, style: "long" | "short" | "narrow"): string {
+  const diff = (dateMs - nowMs) / 1000
+  const size = diff < 0 ? 0 - diff : diff
+  let unit = RELATIVE_UNITS[6]
+  for (const row of RELATIVE_UNITS) {
+    if (row.seconds <= size) {
+      unit = row
+      break
+    }
+  }
+  const n = diff / unit.seconds
+  if (style == "narrow") {
+    if (diff == 0) {
+      return "0s ago"
+    }
+    return n < 0 ? `${0 - n}${unit.narrow} ago` : `in ${n}${unit.narrow}`
+  }
+  if (diff == 0) {
+    return "0 seconds ago"
+  }
+  const count = n < 0 ? 0 - n : n
+  const words = `${count} ${unit.unit}${count == 1 ? "" : "s"}`
+  return n < 0 ? `${words} ago` : `in ${words}`
+}
+
+function formatListingMetadata(log: ListingMetadata, nowMs: int): string {
+  let parts = [formatRelativeTimeAgo(log.lastUsedAt ?? log.modifiedMs, nowMs, "short")]
+  if (log.gitBranch != "") {
+    parts.push(log.gitBranch)
+  }
+  const size = log.fileSize
+  const count = log.messageCount
+  if (size != null) {
+    parts.push(formatFileSize(size))
+  } else if (count != null) {
+    parts.push(`${count} messages`)
+  }
+  if (log.tag != "") {
+    parts.push(`#${log.tag}`)
+  }
+  if (log.agentSetting != "") {
+    parts.push(`@${log.agentSetting}`)
+  }
+  const pr = log.prNumber
+  if (pr != null) {
+    parts.push(`${log.prRepository ?? ""}#${pr}`)
+  }
+  if (log.endedOnError) {
+    parts.push("✕ ended on error")
+  }
+  return parts.join(" · ")
+}
