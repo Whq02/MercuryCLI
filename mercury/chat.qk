@@ -988,6 +988,10 @@ function finish(mut s: Screen, history: dialog.Turn[], usage: providerUsage.Acti
   renderer.paint(s, now)
 }
 
+door function shownPermissionMode(): permissionMode.PermissionMode | null {
+  return app == null ? null : app.state.permissionMode
+}
+
 door function sovereign(): bool | null {
   if (app == null) {
     return null

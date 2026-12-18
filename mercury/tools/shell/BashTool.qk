@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "Bash", maxResultSizeChars: 30000, shellCommandOf: commandOf, description: "", schema: "", call: toolExecution.guarded, prompt: description, inputSchema: () => prompts.bashSchema(timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength(), outputLimits.getMinOutputLength()), searchHint: prompts.BASH_SEARCH_HINT }
+const TOOL: tool.Tool = { name: "Bash", maxResultSizeChars: 30000, shellCommandOf: commandOf, checkPermissions: (given, context, seat) => bashPermissions.bashToolHasPermission(given, context, seat), description: "", schema: "", call: toolExecution.guarded, prompt: description, inputSchema: () => prompts.bashSchema(timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength(), outputLimits.getMinOutputLength()), searchHint: prompts.BASH_SEARCH_HINT }
 
 type Input = { command: string, cwd: string | null, timeout: GrepTool.Count, description: string, run_in_background: bool, inherit_session_env: bool, max_output_chars: GrepTool.Count }
 

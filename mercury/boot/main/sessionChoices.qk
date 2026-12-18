@@ -18,3 +18,31 @@ function thinkingConfigOf(thinkingOpt: string | null): thinking.ThinkingConfig u
   }
   return thinking.shouldEnableThinkingByDefault() ? { type: "adaptive" } : { type: "disabled" }
 }
+
+function resolvePermissions(opts: Map<string, string[]>, runMode: bool): string uses files, shell, clock, random, screen {
+  const bypassFromRegistry = flagRegistry.flagEnabled("MERCURY_SKIP_PERMISSIONS") && !runMode
+  const explicitMode = commandLine.text(opts, "mode")
+  const sovereignFlag = commandLine.on(opts, "sovereign")
+  const dangerouslySkipPermissions = sovereignFlag || explicitMode == "sovereign" || bypassFromRegistry
+  const allowDangerousSkip = commandLine.on(opts, "allowSovereign")
+  const sovereignAvailable = allowDangerousSkip || !runMode
+  if (sovereignFlag && explicitMode != null && !permissionMode.modeBypassesPermissions(permissionMode.permissionModeFromString(explicitMode))) {
+    return `mercury run: --sovereign conflicts with --mode ${explicitMode}; choose one permission posture`
+  }
+  if ((sovereignFlag || explicitMode == "sovereign" || allowDangerousSkip) && permissionSetup.isSovereignDisabled()) {
+    const word = sovereignFlag ? "--sovereign" : (explicitMode == "sovereign" ? "--mode sovereign" : "--allow-sovereign")
+    return `mercury run: ${word} is disabled by permissions policy`
+  }
+  const resolved = permissionSetup.initialPermissionModeFromCLI(explicitMode, dangerouslySkipPermissions)
+  processState.setSessionSovereign(permissionMode.modeBypassesPermissions(resolved.mode))
+  const init = permissionSetup.initializeToolPermissionContext(commandLine.list(opts, "allowedTools"), commandLine.list(opts, "blockTools"), opts.has("toolset") ? commandLine.list(opts, "toolset") : null, resolved.mode, sovereignAvailable)
+  let context = init.toolPermissionContext
+  for (const warning of init.warnings) {
+    screen.error(warning)
+  }
+  if (init.dangerousPermissions.length > 0) {
+    context = permissionSetup.stripDangerousPermissionsForFlow(context)
+  }
+  permissionDoor.setToolPermissionContext(context)
+  return ""
+}

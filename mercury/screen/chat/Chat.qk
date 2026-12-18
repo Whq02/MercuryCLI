@@ -65,7 +65,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   derived.loadCopyOnSelect()
   promptHistory.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   promptDraft.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
-  chat.dressed(fresh(chatting, allowCommands), clock.now())
+  chat.dressed(fresh(chatting), clock.now())
   chat.queue(first)
   chat.entitled(transcriptReader.past(chatting.kept.record).title)
   watch()
@@ -367,7 +367,7 @@ function imageParts(pastes: Map<int, configSchema.PastedContent>): dialog.Part[]
   return parts
 }
 
-function fresh(chatting: chat.Chatting, allowCommands: bool): AppStateStore.AppState uses files, shell, secrets, clock, random, screen {
+function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shell, secrets, clock, random, screen {
   const selector = chatting.selector
   const record = chatting.kept.record
   const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
@@ -386,8 +386,9 @@ function fresh(chatting: chat.Chatting, allowCommands: bool): AppStateStore.AppS
   state.branch = branch()
   state.homeFacts = MercuryHome.homeFacts(selector, shell.env("PWD") ?? "")
   state.turnEndPing = useTurnEndPing.pingBytes()
-  state.permissionMode = allowCommands ? "sovereign" : "default"
-  state.sovereignAvailable = allowCommands
+  const permissionContext = permissionDoor.toolPermissionContext()
+  state.permissionMode = permissionContext.mode
+  state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
   const past = transcriptReader.past(record)
   state.history = past.history
   state.fold = past.fold

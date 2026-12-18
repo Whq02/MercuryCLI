@@ -28,7 +28,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   for (const each of rootOptions.OPTIONS) {
     const waits = each.waits
     const s = commandLine.shape(each)
-    if (waits != null && opts.has(s.key) && !(s.key == "mode" && commandLine.text(opts, "mode") == "sovereign")) {
+    if (waits != null && opts.has(s.key)) {
       screen.error(cli.notBuilt(s.long == "" ? s.short : s.long, waits))
       return 1
     }
@@ -90,6 +90,11 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
       return 1
     }
     resumed = { ...resumed, record: forked }
+  }
+  const refused = sessionChoices.resolvePermissions(opts, runMode)
+  if (refused != "") {
+    screen.error(refused)
+    return 1
   }
   const request = main.launch(opts)
   if (!headless) {
@@ -160,7 +165,7 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
   if (request.confining) {
     toolExecution.confine()
   }
-  return main.converse(opened.target, opened.selector, record, modelCommand.setting(opened.target, opened.selector, !request.asking), { ...request, message: prompt ?? request.message })
+  return main.converse(opened.target, opened.selector, record, modelCommand.setting(opened.target, opened.selector, processState.getSessionSovereign()), { ...request, message: prompt ?? request.message })
 }
 
 function bare(word: string): bool {
