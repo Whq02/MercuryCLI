@@ -74,7 +74,78 @@ function recordOf(target: route.Target): localDiscovery.LocalModelRecord | null 
   return null
 }
 
-function admit(target: route.Target, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+type Settled = { refusal: string, notes?: string[], record: localDiscovery.LocalModelRecord }
+
+let confirming: Map<string, bool> = new Map()
+let dialectTools: Map<string, dialog.Tool[]> = new Map()
+
+door function confirmAfter(key: string, confirm: bool) {
+  confirming.set(key, confirm)
+}
+
+door function confirmed(key: string): bool {
+  const asked = confirming.get(key) ?? false
+  confirming.delete(key)
+  return asked
+}
+
+door function keepDialectTools(key: string, tools: dialog.Tool[]) {
+  dialectTools.set(key, tools)
+}
+
+door function dialectToolsOf(key: string): dialog.Tool[] | null {
+  return dialectTools.get(key)
+}
+
+function targetKey(target: route.Target): string {
+  return `${target.host}:${target.port}/${target.model}`
+}
+
+function nameOfRecord(record: localDiscovery.LocalModelRecord): string {
+  return localCatalogue.localModelIdOf(record, localDiscovery.cachedLocalModels())
+}
+
+function settleOllamaWindow(record: localDiscovery.LocalModelRecord, decided: localWindow.HeldLocalWindow, estTokens: int, now: int): bool uses files, shell, network, clock, random, screen {
+  let hold = decided
+  const knobs = localWindow.heldLocalKnobs(record)
+  const settled = hold.window == null ? localDiscovery.ensureServedWindow(record, knobs.numCtx, knobs.numBatch, false, now) : localDiscovery.ensureServedWindow(record, null, null, true, now)
+  const resident = localDiscovery.residentServedWindow(settled)
+  const window = hold.window
+  if (resident != null && localWindow.adoptableLocalWindow(hold, resident, estTokens)) {
+    hold = localWindow.adoptLocalWindow(settled, hold, resident)
+  } else if (window != null && resident != null && resident != window) {
+    debugLog.logForDebugging(`[local-window] ${record.id}: the server holds it at ${resident}, this session's window is ${window} \u{2014} the request reloads the runner at ${window}`, "debug")
+  }
+  return hold.window == null || resident != hold.window
+}
+
+function settleWindow(record: localDiscovery.LocalModelRecord, request: dialog.Request, now: int): Settled uses files, shell, network, clock, random, screen {
+  const application = localWindow.localWindowApplication(record)
+  if (application != "request" && application != "load") {
+    return { refusal: "", record: localDiscovery.ensureServedWindow(record, null, null, false, now) }
+  }
+  const setting = localWindow.localWindowSettingOf(record)
+  const current = streamIdleBudget.estimateRequestTokens(request)
+  localWindow.releaseOutgrownLocalWindow(record, current)
+  const held = localWindow.heldLocalWindow(record)
+  const estimate = held != null && held.setting == setting ? held.estTokens : current
+  const decision = localWindow.decideLocalWindow(record, estimate, setting, localWindow.ensureLocalWindowTruth(record, setting, now))
+  debugLog.logForDebugging(localWindow.localWindowDecisionLine(record, decision), "debug")
+  const name = nameOfRecord(record)
+  if (application == "load") {
+    const loaded = localDiscovery.ensureLmStudioWindow(record, decision.window, now)
+    const refused = loaded.refused
+    if (refused != null) {
+      return { refusal: refused, record }
+    }
+    const note = loaded.note
+    return { refusal: "", notes: note == null ? null : [note], record: localCatalogue.localRecordFor(name) ?? record }
+  }
+  confirmAfter(`${record.server}@${record.baseUrl}/${record.id}`, settleOllamaWindow(record, decision, Math.max(current, estimate), now))
+  return { refusal: "", record: localCatalogue.localRecordFor(name) ?? record }
+}
+
+function admit(target: route.Target, request: dialog.Request, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
   const model = nameOf(target)
   let record = localCatalogue.localRecordFor(model)
   if (record == null) {
@@ -84,6 +155,12 @@ function admit(target: route.Target, now: int): compatChatCallModel.Admitted use
   if (record == null) {
     return { refusal: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${undiscoveredLocalHint(model)} Model '${engineModel.normalizeModelStringForAPI(model)}' cannot run.`, kind: "auth", target }
   }
+  localWindow.readLocalWindowSettings()
+  const settled = settleWindow(record, request, now)
+  if (settled.refusal != "") {
+    return { refusal: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${settled.refusal}`, kind: "server_error", target }
+  }
+  record = settled.record
   const ollama = record.server == "ollama"
   const at = route.address(ollama ? ollamaChatUrl(record.baseUrl) : `${record.baseUrl}/chat/completions`)
   if (at == null) {
@@ -100,19 +177,24 @@ function admit(target: route.Target, now: int): compatChatCallModel.Admitted use
   return { refusal: "", kind: "", target: { family: "local", wire: ollama ? "ollamachat" : "completions", host: at.host, port: at.port, path: at.path, model: record.instanceId ?? record.id, auth: key == null ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: record.server } }
 }
 
-function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, random, secrets {
+function prepared(target: route.Target, asked: dialog.Request): dialog.Request uses files, shell, random, secrets {
   const record = recordOf(target)
   if (record == null) {
-    return request
+    return asked
   }
-  const asked = request.effort == "" || request.effort == "none" ? null : request.effort
+  let request = asked
+  if (record.toolsDeclared == false && asked.tools.length > 0) {
+    keepDialectTools(targetKey(target), asked.tools)
+    request = toolDialect.toolDialectRequest(asked)
+  }
+  const wanted = request.effort == "" || request.effort == "none" ? null : request.effort
   const stated = statedTemplateEfforts(record)
   const qwen = servedQwenTemplateEfforts(record)
-  let effortValue = asked
-  if (asked != null && qwen != null) {
-    effortValue = qwenTemplate.qwenTemplateEffort(asked, qwen)
-  } else if (asked != null && stated != null && !stated.includes(asked)) {
-    effortValue = gptPins.nearestSupportedWireEffort(asked, stated)
+  let effortValue = wanted
+  if (wanted != null && qwen != null) {
+    effortValue = qwenTemplate.qwenTemplateEffort(wanted, qwen)
+  } else if (wanted != null && stated != null && !stated.includes(wanted)) {
+    effortValue = gptPins.nearestSupportedWireEffort(wanted, stated)
   }
   const ceiling = record.server == "mercury" ? mercuryEngineOutputCeiling(record) : record.server == "ollama" ? factsCapabilities.getModelMaxOutputTokens(nameOf(target)).byDefault : null
   if (record.server == "ollama") {
@@ -148,7 +230,6 @@ function thinkingWire(value: localDiscovery.ThinkingValue): json.Value {
 }
 
 function ollamaExtras(record: localDiscovery.LocalModelRecord, request: dialog.Request, effortValue: string | null, ceiling: int): string uses files, shell {
-  const decision = localWindow.decideLocalWindow(record, streamIdleBudget.estimateRequestTokens(request))
   const knobs = localWindow.heldLocalKnobs(record)
   let extras: Map<string, json.Value> = new Map()
   const think = ollamaThinkingValue(record, effortValue, request.thinking != "" && thinking.sessionThinkingEnabled())
@@ -156,9 +237,9 @@ function ollamaExtras(record: localDiscovery.LocalModelRecord, request: dialog.R
     extras.set("think", think)
   }
   let options: Map<string, json.Value> = new Map()
-  const numCtx = decision.window
-  if (numCtx != null && knobs.numCtx != null) {
-    options.set("num_ctx", knobs.numCtx)
+  const numCtx = knobs.numCtx
+  if (numCtx != null) {
+    options.set("num_ctx", numCtx)
   }
   options.set("num_batch", knobs.numBatch)
   const output = request.maxOutput > 0 ? request.maxOutput : ceiling
@@ -190,6 +271,14 @@ function hex(bytes: int[]): string {
     out += digits[b & 15]
   }
   return out
+}
+
+function observed(target: route.Target, reply: dialog.Reply, tools: dialog.Tool[], now: int): dialog.Reply uses network, random {
+  const record = recordOf(target)
+  if (record != null && confirmed(`${record.server}@${record.baseUrl}/${record.id}`)) {
+    localDiscovery.confirmServedWindow(record, now)
+  }
+  return markedCalls(reply, tools.length > 0 ? tools : dialectToolsOf(targetKey(target)) ?? [])
 }
 
 function markedCalls(reply: dialog.Reply, tools: dialog.Tool[]): dialog.Reply uses random {

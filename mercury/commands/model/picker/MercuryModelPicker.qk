@@ -661,7 +661,7 @@ function landed(props: Props, before: View, mut state: State, mut events: Event[
   }
 }
 
-function press(props: Props, state: State, key: keys.Key, pressedOutside: bool, slot: Slot, tokens: mercuryTokens.Tokens): Pressed fails engineRows.NotYet | localWindow.NotYet {
+function press(props: Props, state: State, key: keys.Key, pressedOutside: bool, slot: Slot, tokens: mercuryTokens.Tokens): Pressed fails engineRows.NotYet {
   let s = state
   s.touched = true
   const v = derive(props, s, slot)

@@ -62,6 +62,7 @@ function refreshing(announce: bool): int uses files, shell, screen, network, clo
     }
   }
   const before = localCatalogue.localDiscoverySummary()
+  localWindow.readLocalWindowSettings()
   if (localDiscovery.refreshLocalDiscovery(true, clock.now())) {
     mercuryModel.refit(before.models > 0 ? "Local \u{2014} the live list changed; rows updated" : null)
     chat.repaint(clock.now())

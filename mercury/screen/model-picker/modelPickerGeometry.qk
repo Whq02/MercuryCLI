@@ -122,10 +122,7 @@ function pickerGeometry(a: GeometryArgs): Geometry {
   let localWindowLine: string | null = null
   const local = a.focusedLocal
   if (local != null) {
-    try {
-      localWindowLine = localWindow.localWindowChoiceLine(local, a.inner >= 90, a.windowTyping)
-    } catch (e: localWindow.NotYet) {
-    }
+    localWindowLine = localWindow.localWindowChoiceLine(local, a.inner >= 90, a.windowTyping)
   }
   const noticeInk = localWindowLine != null && localWindow.localWindowNoticeKind(localWindowLine) == "warning" ? a.tokens.warning : a.tokens.failureText
   let noticeLines: string[] = []

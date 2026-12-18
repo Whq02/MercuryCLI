@@ -1,14 +1,71 @@
-failure NotYet { asked: string }
-
 type LocalWindowSetting = { kind: "server" } | { kind: "max" } | { kind: "tokens", tokens: int }
 
 type LocalWindowApplication = "request" | "load" | "server-start" | "none"
 
 type LocalWindowNoticeKind = "refusal" | "warning"
 
+type LocalWindowReason = "max" | "fit" | "cap" | "set" | "srv" | "req"
+
 type Span = { start: int, end: int }
 
+type LocalWindowDecision = { window: int | null, reason: LocalWindowReason, words: string, fit?: localWindowFit.LocalWindowFit }
+
+type HeldLocalWindow = { window: int | null, reason: LocalWindowReason, words: string, fit?: localWindowFit.LocalWindowFit, setting: LocalWindowSetting | null, estTokens: int, adopted?: bool }
+
+type LocalRunnerKnobs = { numCtx: int | null, numBatch: int }
+
+type LocalWindowAuto = { window: int, reason: LocalWindowReason, words: string, rung: localWindowFit.LocalWindowFitRung }
+
+type LocalPlannedWindow = { tokens: int, source: string, reason: LocalWindowReason | null, sourceWords: string }
+
+type Rung = { key: string, label: string }
+
 const LOCAL_WINDOW_CHOICE_TOKENS = [32768, 65536, 131072]
+const LOCAL_WINDOW_FLOOR = 65536
+const LOCAL_WINDOW_STEP = 16384
+const LOCAL_WINDOW_AUTO_CEILING = 131072
+const LOCAL_BATCH_DEFAULT = 2048
+const LOCAL_OUTPUT_FLOOR = 1024
+const DOUBLING_RULE = "twice the first request, rounded up to 16k, never under 64k"
+const UNREAD_MACHINE = "the machine's memory was not read, so the window comes out bigger, not smaller"
+const AUTO_CEILING_RULE = "pin trained max or a number in /config for more"
+const MODELFILE_RULE = "the Modelfile's num_ctx"
+const LOCAL_WINDOW_HELD_WORDS = "chosen by Mercury for this session (auto) \u{2014} /config \u{2192} Local model window"
+const LOCAL_WINDOW_SETTING_WORDS = "your setting \u{2014} /config \u{2192} Local model window"
+
+let held: Map<string, HeldLocalWindow> = new Map()
+let windowSettings: Map<string, json.Value> = new Map()
+let batchSettings: Map<string, json.Value> = new Map()
+
+door function heldAt(key: string): HeldLocalWindow | null {
+  return held.get(key)
+}
+
+door function holdAt(key: string, hold: HeldLocalWindow | null) {
+  if (hold == null) {
+    held.delete(key)
+  } else {
+    held.set(key, hold)
+  }
+}
+
+door function keepSettings(windows: Map<string, json.Value>, batches: Map<string, json.Value>) {
+  windowSettings = windows
+  batchSettings = batches
+}
+
+door function storedWindows(): Map<string, json.Value> {
+  return windowSettings
+}
+
+door function storedBatches(): Map<string, json.Value> {
+  return batchSettings
+}
+
+function readLocalWindowSettings() uses files, shell {
+  const config = globalConfig.getGlobalConfig()
+  keepSettings(config.localModelWindows ?? new Map(), config.localModelBatch ?? new Map())
+}
 
 function isLocalWindowChoice(setting: LocalWindowSetting): bool {
   return setting.kind != "tokens" || LOCAL_WINDOW_CHOICE_TOKENS.includes(setting.tokens)
@@ -16,6 +73,19 @@ function isLocalWindowChoice(setting: LocalWindowSetting): bool {
 
 function localWindowChoices(): LocalWindowSetting[] {
   return [{ kind: "server" }, { kind: "tokens", tokens: 32768 }, { kind: "tokens", tokens: 65536 }, { kind: "tokens", tokens: 131072 }, { kind: "max" }]
+}
+
+function localWindowSettingKey(record: localDiscovery.LocalModelRecord): string {
+  return `${localCatalogue.LOCAL_MODEL_PREFIX}${record.server}@${localDiscovery.serverRoot(record.baseUrl)}/${record.id}`
+}
+
+function localSettingBeforeEndpoints(record: localDiscovery.LocalModelRecord): string {
+  return `${localCatalogue.LOCAL_MODEL_PREFIX}${record.id}`
+}
+
+function storedLocalSetting(stored: Map<string, json.Value>, record: localDiscovery.LocalModelRecord): json.Value {
+  const key = localWindowSettingKey(record)
+  return stored.has(key) ? stored.get(key) : stored.get(localSettingBeforeEndpoints(record))
 }
 
 function parseLocalWindowSetting(raw: string): LocalWindowSetting | null {
@@ -45,20 +115,92 @@ function parseLocalWindowSetting(raw: string): LocalWindowSetting | null {
   return n >= 1024 ? { kind: "tokens", tokens: n } : null
 }
 
-function localWindowSettingOf(record: localDiscovery.LocalModelRecord): LocalWindowSetting | null fails NotYet {
-  fail NotYet { asked: `the window setting kept for ${record.id}` }
+function settingOfValue(raw: json.Value): LocalWindowSetting | null {
+  if (raw == null) {
+    return null
+  }
+  if (raw.kind == "string") {
+    return parseLocalWindowSetting(raw.string)
+  }
+  if (raw.kind == "int") {
+    return raw.int >= 1024 ? { kind: "tokens", tokens: raw.int } : null
+  }
+  if (raw.kind == "decimal") {
+    const n = parseFloat(raw.literal)
+    return Number.isFinite(n) && n >= 1024.0 ? { kind: "tokens", tokens: Math.floor(n) } : null
+  }
+  return null
 }
 
-function localWindowApplication(record: localDiscovery.LocalModelRecord): LocalWindowApplication {
-  switch (record.server) {
-    case "ollama":
-      return "request"
-    case "lmstudio":
-      return "load"
-    case "vllm", "llamacpp", "mercury":
-      return "server-start"
-    case "openai-compatible":
-      return "none"
+function settingValue(setting: LocalWindowSetting): json.Value {
+  switch (setting.kind) {
+    case "server":
+      return "server"
+    case "max":
+      return "max"
+    case "tokens":
+      return setting.tokens
+  }
+}
+
+function localWindowSettingOf(record: localDiscovery.LocalModelRecord): LocalWindowSetting | null {
+  return settingOfValue(storedLocalSetting(storedWindows(), record))
+}
+
+function localBatchSettingOf(record: localDiscovery.LocalModelRecord): int | null {
+  const raw = storedLocalSetting(storedBatches(), record)
+  if (raw != null && raw.kind == "int" && raw.int >= 32) {
+    return raw.int
+  }
+  if (raw != null && raw.kind == "decimal") {
+    const n = parseFloat(raw.literal)
+    return Number.isFinite(n) && n >= 32.0 ? Math.floor(n) : null
+  }
+  return null
+}
+
+function chooseLocalBatch(setting: int | null, numCtx: int | null): int {
+  const asked = setting ?? LOCAL_BATCH_DEFAULT
+  return numCtx != null ? Math.min(asked, numCtx) : asked
+}
+
+function heldLocalKnobs(record: localDiscovery.LocalModelRecord): LocalRunnerKnobs {
+  const window = heldLocalWindow(record)?.window
+  return { numCtx: window, numBatch: chooseLocalBatch(localBatchSettingOf(record), window) }
+}
+
+function localWindowFits(window: int | null, estTokens: int): bool {
+  return window == null || estTokens + LOCAL_OUTPUT_FLOOR <= window
+}
+
+function writeLocalWindowSetting(record: localDiscovery.LocalModelRecord, setting: LocalWindowSetting | null) uses files, shell, clock {
+  const key = localWindowSettingKey(record)
+  const legacy = localSettingBeforeEndpoints(record)
+  globalConfig.updateGlobalConfig(config => {
+    let next = config
+    let windows: Map<string, json.Value> = new Map()
+    const before = next.get("localModelWindows")
+    if (before != null && before.kind == "map") {
+      windows = before.map
+    }
+    if (setting != null) {
+      windows.set(key, settingValue(setting))
+    } else if (windows.has(legacy)) {
+      windows.set(key, "auto")
+    } else {
+      windows.delete(key)
+    }
+    next.set("localModelWindows", windows)
+    return next
+  })
+  readLocalWindowSettings()
+  catalogueEpoch.bumpCatalogueEpoch()
+}
+
+function setLocalModelWindow(model: string, setting: LocalWindowSetting | null) uses files, shell, clock {
+  const record = localCatalogue.localRecordFor(model)
+  if (record != null) {
+    writeLocalWindowSetting(record, setting)
   }
 }
 
@@ -77,11 +219,419 @@ function nextLocalWindowSetting(current: LocalWindowSetting | null, direction: i
   return next == 0 ? null : choices[next - 1]
 }
 
-function localWindowChoiceLine(record: localDiscovery.LocalModelRecord, wide: bool, typing: string | null): string fails NotYet {
+function fmt(n: int): string {
+  return n >= 1024 && n % 1024 == 0 ? `${n / 1024}k` : String(n)
+}
+
+function roundedUp(tokens: int): int {
+  return (Math.max(0, tokens) + LOCAL_WINDOW_STEP - 1) / LOCAL_WINDOW_STEP * LOCAL_WINDOW_STEP
+}
+
+function doubledRequestWindow(estTokens: int, modelMax: int | null): int {
+  const floored = Math.max(LOCAL_WINDOW_FLOOR, roundedUp(Math.max(0, estTokens) * 2))
+  return modelMax != null && modelMax > 0 ? Math.min(modelMax, floored) : floored
+}
+
+function thousands(estTokens: int): int {
+  return (estTokens + 500) / 1000
+}
+
+function localWindowTruth(): localServerTruth.LocalServerTruth | null {
+  return localServerTruth.cachedLocalMachineTruth()
+}
+
+function localWindowMeasuredOf(record: localDiscovery.LocalModelRecord): localWindowFit.LocalWindowMeasured | null {
+  const stated = record.contextWindow
+  const bytes = record.servedBytes
+  if (stated == null || stated.source != "served" || bytes == null || bytes <= 0) {
+    return null
+  }
+  return { bytes, window: stated.tokens }
+}
+
+function localWindowFitOf(record: localDiscovery.LocalModelRecord, truth: localServerTruth.LocalServerTruth | null): localWindowFit.LocalWindowFit | null {
+  const geometry = record.geometry
+  const weights = record.weightsBytes
+  if (truth == null || geometry == null || weights == null) {
+    return null
+  }
+  return localWindowFit.fitLocalWindowOn(truth, { name: record.id, weightsBytes: weights, geometry, trainedMax: record.modelMaxContext, measured: localWindowMeasuredOf(record) }, null, null)
+}
+
+function doubledDecision(record: localDiscovery.LocalModelRecord, estTokens: int, why: string): LocalWindowDecision {
+  const doubled = doubledRequestWindow(estTokens, record.modelMaxContext)
+  const window = Math.min(doubled, Math.max(LOCAL_WINDOW_AUTO_CEILING, roundedUp(estTokens)))
+  if (window < doubled) {
+    return { window, reason: "cap", words: `${fmt(window)} \u{b7} the automatic ceiling (${DOUBLING_RULE} would be ${fmt(doubled)}; \u{2248}${thousands(estTokens)}k asked) \u{2014} ${why}; ${AUTO_CEILING_RULE}` }
+  }
+  return { window, reason: "req", words: `${fmt(window)} \u{b7} ${DOUBLING_RULE} (\u{2248}${thousands(estTokens)}k asked) \u{2014} ${why}` }
+}
+
+function cappedLocalWindowFit(fit: localWindowFit.LocalWindowFit): localWindowFit.LocalWindowFit {
+  const auto = autoWindowOfFit(fit)
+  return { ...fit, window: auto.window, fits: auto.rung.fits, cacheBytes: auto.rung.cacheBytes, totalBytes: auto.rung.totalBytes, atMax: auto.reason == "max", words: auto.words }
+}
+
+function unreadMachineDecision(record: localDiscovery.LocalModelRecord, estTokens: int, why: string): LocalWindowDecision {
+  const max = record.modelMaxContext
+  if (max != null && max > 0) {
+    if (max > LOCAL_WINDOW_AUTO_CEILING) {
+      return { window: LOCAL_WINDOW_AUTO_CEILING, reason: "cap", words: `${fmt(LOCAL_WINDOW_AUTO_CEILING)} \u{b7} the automatic ceiling (${fmt(max)} trained) \u{2014} ${why}; ${UNREAD_MACHINE}; ${AUTO_CEILING_RULE}` }
+    }
+    return { window: max, reason: "max", words: `${fmt(max)} \u{b7} the trained max \u{2014} ${why}; ${UNREAD_MACHINE}` }
+  }
+  const stated = record.contextWindow
+  const served = stated != null && stated.source == "served" ? stated.tokens : null
+  const doubled = doubledRequestWindow(estTokens, null)
+  if (served != null && served >= doubled) {
+    return { window: served, reason: "srv", words: `${fmt(served)} \u{b7} the served window \u{2014} ${why}; no trained max stated; ${UNREAD_MACHINE}` }
+  }
+  return doubledDecision(record, estTokens, `${why}; no trained max stated${served != null ? ` and the served ${fmt(served)} is under the request` : " and no served window"}; ${UNREAD_MACHINE}`)
+}
+
+function localWindowModelfileAutoWords(record: localDiscovery.LocalModelRecord): string | null {
+  const auto = chooseLocalWindow(record, 0, null, localWindowTruth())
+  return auto.reason == "set" ? `${MODELFILE_RULE}, never raised; trained max or a number of yours replaces it` : null
+}
+
+function chooseLocalWindow(record: localDiscovery.LocalModelRecord, estTokens: int, setting: LocalWindowSetting | null, truth: localServerTruth.LocalServerTruth | null): LocalWindowDecision {
+  const max = record.modelMaxContext
+  if (setting != null && setting.kind == "server") {
+    return { window: null, reason: "srv", words: "server default \u{2014} the server chooses the window" }
+  }
+  if (setting != null && setting.kind == "max") {
+    const fit = localWindowFitOf(record, truth)
+    const refusal = fit != null && max != null ? localWindowFit.localWindowRefusal(fit, max) : null
+    return { window: max, reason: "max", words: max != null ? `${fmt(max)} \u{b7} the trained max \u{2014} your setting${refusal != null ? ` \u{2014} ${refusal}` : ""}` : "trained max not stated \u{2014} the server chooses the window", fit }
+  }
+  const stated = setting != null && setting.kind == "tokens" ? setting.tokens : record.modelfileContext
+  if (stated != null) {
+    const window = max != null ? Math.min(stated, max) : stated
+    const fit = localWindowFitOf(record, truth)
+    const refusal = fit != null ? localWindowFit.localWindowRefusal(fit, window) : null
+    return { window, reason: "set", words: `${fmt(window)} \u{b7} ${setting != null ? "your setting" : MODELFILE_RULE}${refusal != null ? ` \u{2014} ${refusal}` : ""}`, fit }
+  }
+  const fit = localWindowFitOf(record, truth)
+  if (fit != null) {
+    const auto = autoWindowOfFit(fit)
+    return { window: auto.window, reason: auto.reason, words: auto.words, fit }
+  }
+  if (record.geometry == null || record.weightsBytes == null) {
+    return unreadMachineDecision(record, estTokens, `no KV geometry read for ${record.id}`)
+  }
+  return unreadMachineDecision(record, estTokens, "no memory truth read")
+}
+
+function autoWindowOfFit(fit: localWindowFit.LocalWindowFit): LocalWindowAuto {
+  const chosen = fit.ladder.find(rung => rung.window == fit.window) ?? fit.ladder[0]
+  const capped = fit.ladder.filter(rung => rung.fits && rung.window <= LOCAL_WINDOW_AUTO_CEILING).at(-1)
+  if (fit.window > LOCAL_WINDOW_AUTO_CEILING && capped != null) {
+    return { window: capped.window, reason: "cap", words: `${fmt(capped.window)} \u{b7} the automatic ceiling (${fmt(fit.window)} fits: ${fit.words.slice(fit.words.indexOf("\u{b7} ") + "\u{b7} ".length)}) \u{b7} ${AUTO_CEILING_RULE}`, rung: capped }
+  }
+  return { window: fit.window, reason: fit.atMax ? "max" : "fit", words: fit.words, rung: chosen }
+}
+
+function predictedAutoWindow(record: localDiscovery.LocalModelRecord, truth: localServerTruth.LocalServerTruth | null): LocalWindowAuto | null {
+  if (record.modelfileContext != null) {
+    const decided = chooseLocalWindow(record, 0, null, truth)
+    const window = decided.window
+    return window == null ? null : { window, reason: decided.reason, words: decided.words, rung: { window, cacheBytes: 0, totalBytes: 0, fits: true } }
+  }
+  const fit = localWindowFitOf(record, truth)
+  return fit == null ? null : autoWindowOfFit(fit)
+}
+
+function localWindowApplication(record: localDiscovery.LocalModelRecord): LocalWindowApplication {
+  switch (record.server) {
+    case "ollama":
+      return "request"
+    case "lmstudio":
+      return "load"
+    case "vllm", "llamacpp", "mercury":
+      return "server-start"
+    case "openai-compatible":
+      return "none"
+  }
+}
+
+function holdKey(record: localDiscovery.LocalModelRecord): string {
+  return `${record.server}@${record.baseUrl}/${record.id}`
+}
+
+function heldLocalWindow(record: localDiscovery.LocalModelRecord): HeldLocalWindow | null {
+  return heldAt(holdKey(record))
+}
+
+function setHeld(record: localDiscovery.LocalModelRecord, hold: HeldLocalWindow | null) {
+  const key = holdKey(record)
+  const before = heldAt(key)
+  holdAt(key, hold)
+  if (before?.window != hold?.window || before?.setting != hold?.setting) {
+    catalogueEpoch.bumpCatalogueEpoch()
+  }
+}
+
+function adoptableLocalWindow(hold: HeldLocalWindow, resident: int | null, estTokens: int): bool {
+  const setting = hold.setting
+  if (resident == null || resident == hold.window || setting == null || setting.kind != "server") {
+    return false
+  }
+  const window = hold.window
+  if (window != null && resident < window) {
+    return false
+  }
+  return localWindowFits(resident, estTokens)
+}
+
+function adoptLocalWindow(record: localDiscovery.LocalModelRecord, hold: HeldLocalWindow, resident: int): HeldLocalWindow {
+  const adopted: HeldLocalWindow = { ...hold, window: resident, reason: "srv", words: `${fmt(resident)} \u{b7} the window the server already holds this model at \u{2014} adopted, so the runner is not reloaded`, adopted: true }
+  setHeld(record, adopted)
+  return adopted
+}
+
+function releaseOutgrownLocalWindow(record: localDiscovery.LocalModelRecord, estTokens: int): bool {
+  const hold = heldLocalWindow(record)
+  if (hold == null || hold.adopted != true || localWindowFits(hold.window, estTokens)) {
+    return false
+  }
+  setHeld(record, null)
+  return true
+}
+
+function localWindowHeldUnread(hold: HeldLocalWindow, record: localDiscovery.LocalModelRecord): bool {
+  return hold.setting == null && hold.reason != "set" && hold.adopted != true && record.modelfileContext != null
+}
+
+function decideLocalWindow(record: localDiscovery.LocalModelRecord, estTokens: int, setting: LocalWindowSetting | null, truth: localServerTruth.LocalServerTruth | null): HeldLocalWindow {
+  const application = localWindowApplication(record)
+  if (application == "server-start" || application == "none") {
+    const unset: HeldLocalWindow = { window: null, reason: "srv", words: application == "server-start" ? "set at server start" : "not applicable to this server", setting, estTokens }
+    setHeld(record, unset)
+    return unset
+  }
+  const before = heldLocalWindow(record)
+  if (before != null && before.setting == setting && !localWindowHeldUnread(before, record)) {
+    return before
+  }
+  const chosen = chooseLocalWindow(record, estTokens, setting, truth)
+  const decided: HeldLocalWindow = { window: chosen.window, reason: chosen.reason, words: chosen.words, fit: chosen.fit, setting, estTokens }
+  setHeld(record, decided)
+  return decided
+}
+
+function localWindowSourceWords(reason: LocalWindowReason, setting: LocalWindowSetting | null): string {
+  if (setting != null) {
+    return LOCAL_WINDOW_SETTING_WORDS
+  }
+  return reason == "set" ? localCatalogue.localContextSourceWords("modelfile") : LOCAL_WINDOW_HELD_WORDS
+}
+
+function statedLocalWindow(record: localDiscovery.LocalModelRecord): LocalPlannedWindow | null {
+  const stated = record.contextWindow
+  if (stated == null) {
+    return null
+  }
+  return { tokens: stated.tokens, source: stated.source, reason: stated.source == "served" ? "srv" : null, sourceWords: localCatalogue.localContextSourceWords(stated.source) }
+}
+
+function localPlannedWindow(record: localDiscovery.LocalModelRecord): LocalPlannedWindow | null {
+  const setting = localWindowSettingOf(record)
+  const application = localWindowApplication(record)
+  if (application != "request" && application != "load") {
+    return statedLocalWindow(record)
+  }
+  const hold = heldLocalWindow(record)
+  const server = setting != null && setting.kind == "server"
+  const resident = application == "load" && !server ? localDiscovery.residentServedWindow(record) : null
+  if (resident != null && (hold == null || hold.setting != setting || hold.window != resident)) {
+    return { tokens: resident, source: "served", reason: "srv", sourceWords: localDiscovery.LMSTUDIO_HELD_WINDOW_WORDS }
+  }
+  if (hold != null && hold.setting == setting) {
+    const window = hold.window
+    if (window == null) {
+      return statedLocalWindow(record)
+    }
+    return { tokens: window, source: "held", reason: hold.reason, sourceWords: localWindowSourceWords(hold.reason, hold.setting) }
+  }
+  if (server) {
+    return statedLocalWindow(record)
+  }
+  const choice = chooseLocalWindow(record, 0, setting, localWindowTruth())
+  const window = choice.window
+  if (window == null) {
+    return statedLocalWindow(record)
+  }
+  if (setting == null && (choice.reason == "req" || choice.reason == "srv")) {
+    return null
+  }
+  return { tokens: window, source: setting == null ? "auto" : "setting", reason: choice.reason, sourceWords: localWindowSourceWords(choice.reason, setting) }
+}
+
+function ensureLocalWindowTruth(record: localDiscovery.LocalModelRecord, setting: LocalWindowSetting | null, now: int): localServerTruth.LocalServerTruth | null uses files, shell, clock {
+  const before = heldLocalWindow(record)
+  if (before != null && before.setting == setting) {
+    return localWindowTruth()
+  }
+  if (setting != null && (setting.kind == "server" || setting.kind == "max")) {
+    return localWindowTruth()
+  }
+  if (record.geometry == null || record.weightsBytes == null) {
+    return localWindowTruth()
+  }
+  return localServerTruth.refreshLocalMachineTruth(record.server, now)
+}
+
+function localWindowDecisionLine(record: localDiscovery.LocalModelRecord, decision: HeldLocalWindow): string {
+  const window = decision.window
+  return `[local-window] ${record.id}: ${window != null ? String(window) : "server default"} \u{b7} ${decision.reason} \u{2014} ${decision.words}`
+}
+
+function localWindowSettingWords(setting: LocalWindowSetting | null): string {
+  if (setting == null) {
+    return "auto"
+  }
+  switch (setting.kind) {
+    case "server":
+      return "server default"
+    case "max":
+      return "trained max"
+    case "tokens":
+      return fmt(setting.tokens)
+  }
+}
+
+function reasonWords(reason: LocalWindowReason, setting: LocalWindowSetting | null): string {
+  switch (reason) {
+    case "max":
+      return "the trained max"
+    case "fit":
+      return "the biggest rung that fits"
+    case "cap":
+      return "the automatic ceiling"
+    case "set":
+      return setting == null ? MODELFILE_RULE : "your setting"
+    case "srv":
+      return "the window the server holds it at"
+    case "req":
+      return "twice the request"
+  }
+}
+
+function pickedLocalWindow(record: localDiscovery.LocalModelRecord, setting: LocalWindowSetting | null): int | null {
+  if (setting == null || setting.kind == "server") {
+    return null
+  }
+  const max = record.modelMaxContext
+  if (setting.kind == "max") {
+    return max
+  }
+  return max != null ? Math.min(setting.tokens, max) : setting.tokens
+}
+
+function localWindowRefusalWords(record: localDiscovery.LocalModelRecord, setting: LocalWindowSetting | null, truth: localServerTruth.LocalServerTruth | null): string | null {
+  const fit = localWindowFitOf(record, truth)
+  const window = pickedLocalWindow(record, setting)
+  return fit == null || window == null ? null : localWindowFit.localWindowRefusal(fit, window)
+}
+
+function localWindowRoomWords(record: localDiscovery.LocalModelRecord, setting: LocalWindowSetting | null, truth: localServerTruth.LocalServerTruth | null): string | null {
+  const fit = localWindowFitOf(record, truth)
+  const window = pickedLocalWindow(record, setting)
+  return fit == null || window == null ? null : localWindowFit.localWindowRoomWarning(fit, window)
+}
+
+function localWindowValueWords(record: localDiscovery.LocalModelRecord, setting: LocalWindowSetting | null): string {
+  const truth = localWindowTruth()
+  const application = localWindowApplication(record)
+  const stated = record.contextWindow
+  const served = stated != null && stated.source == "served" ? ` \u{b7} served ${fmt(stated.tokens)}${localDiscovery.lmStudioInstanceIsAnothers(record) ? " by an instance Mercury did not load, used as it is" : ""}` : ""
+  if (application == "server-start") {
+    return `set at server start${served}${stated == null ? " \u{b7} not stated" : ""} \u{b7} n/a`
+  }
+  if (application == "none") {
+    return "not applicable to this server"
+  }
+  const hold = heldLocalWindow(record)
+  const refusal = localWindowRefusalWords(record, setting, truth)
+  const refused = refusal != null ? ` \u{2014} ${refusal}` : ""
+  const auto = setting == null && (hold == null || hold.setting != null) ? predictedAutoWindow(record, truth) : null
+  let chosen = ""
+  const heldWindow = hold?.window
+  if (hold != null && hold.setting == setting && heldWindow != null) {
+    chosen = ` \u{2192} ${fmt(heldWindow)} held this session (${reasonWords(hold.reason, setting)})`
+  } else if (auto != null) {
+    chosen = ` \u{2192} ${fmt(auto.window)} (${reasonWords(auto.reason, setting)})`
+  }
+  const road = application == "request" ? "num_ctx on every request" : "applied when Mercury loads it"
+  return `${localWindowSettingWords(setting)}${refused}${chosen}${served} \u{b7} ${road}`
+}
+
+function localWindowReasonTag(model: string, window: int): LocalWindowReason | null {
+  const record = localCatalogue.localRecordFor(model)
+  if (record == null || window <= 0) {
+    return null
+  }
+  const planned = localPlannedWindow(record)
+  return planned != null && planned.tokens == window ? planned.reason : null
+}
+
+function localWindowRuleWords(model: string, window: int): string | null {
+  const record = localCatalogue.localRecordFor(model)
+  if (record == null || window <= 0) {
+    return null
+  }
+  const hold = heldLocalWindow(record)
+  return hold != null && hold.window == window ? hold.words : null
+}
+
+function rungKey(setting: LocalWindowSetting | null): string {
+  if (setting == null) {
+    return "auto"
+  }
+  if (setting.kind == "tokens" && !LOCAL_WINDOW_CHOICE_TOKENS.includes(setting.tokens)) {
+    return "number"
+  }
+  return setting.kind == "tokens" ? `${setting.tokens}` : setting.kind
+}
+
+function localWindowChoiceLine(record: localDiscovery.LocalModelRecord, wide: bool, typing: string | null): string {
   if (typing != null) {
     return `window \u{b7} type the tokens (49152 or 48k) \u{b7} \u{21b5} sets \u{b7} esc cancels \u{b7} ${typing}\u{258d}`
   }
-  fail NotYet { asked: `the window choices of ${record.id}${wide ? "" : " (narrow)"}` }
+  const setting = localWindowSettingOf(record)
+  const truth = localWindowTruth()
+  const rung = rungKey(setting)
+  const hold = heldLocalWindow(record)
+  const application = localWindowApplication(record)
+  const stated = record.contextWindow
+  let state = "not loaded"
+  if (stated != null && stated.source == "served") {
+    state = `served ${fmt(stated.tokens)}`
+  } else if (stated != null) {
+    state = `${fmt(stated.tokens)} ${stated.source == "modelfile" ? "num_ctx" : "model max"}`
+  }
+  const max = record.modelMaxContext
+  const trained = wide && stated == null && max != null ? ` \u{b7} max ${fmt(max)}` : ""
+  const predicted = hold == null || hold.setting != null ? predictedAutoWindow(record, truth) : null
+  let auto = "auto"
+  const heldWindow = hold?.window
+  if (hold != null && hold.setting == null && heldWindow != null) {
+    auto = `auto \u{2192} ${fmt(heldWindow)} ${hold.reason} held`
+  } else if (predicted != null) {
+    auto = `auto \u{2192} ${fmt(predicted.window)} ${predicted.reason}`
+  }
+  const number = rung == "number" && setting != null && setting.kind == "tokens" ? fmt(setting.tokens) : "number"
+  const notice = localWindowRefusalWords(record, setting, truth) ?? localWindowRoomWords(record, setting, truth)
+  const rungs: Rung[] = [{ key: "auto", label: auto }, { key: "server", label: "server" }, { key: "32768", label: "32k" }, { key: "65536", label: "64k" }, { key: "131072", label: "128k" }, { key: "max", label: "max" }, { key: "number", label: number }]
+  const shown = wide || rung == "number" ? rungs : rungs.filter(each => each.key != "number")
+  const ladder = shown.map(each => each.key == rung ? `[${each.label}${notice != null ? ` \u{2014} ${notice}` : ""}]` : each.label).join(" \u{b7} ")
+  if (application == "server-start" || application == "none") {
+    return `window \u{b7} ${state} \u{b7} set at server start \u{b7} not a toggle`
+  }
+  if (!wide) {
+    return stated == null ? `window \u{b7} not loaded ${ladder} \u{b7} ctrl+w cycles` : `window ${ladder} \u{b7} ctrl+w cycles`
+  }
+  return `window \u{b7} ${state}${trained} \u{b7} ${ladder} \u{b7} ctrl+w cycles`
 }
 
 function localWindowRefusalSpan(line: string): Span | null {
@@ -113,128 +663,4 @@ function localWindowNoticeKind(line: string): LocalWindowNoticeKind | null {
     return null
   }
   return line.slice(span.start, span.end).includes(" leaves ") ? "warning" : "refusal"
-}
-
-const LOCAL_WINDOW_FLOOR = 65536
-const LOCAL_WINDOW_STEP = 16384
-const LOCAL_WINDOW_AUTO_CEILING = 131072
-const LOCAL_BATCH_DEFAULT = 2048
-const LOCAL_OUTPUT_FLOOR = 1024
-const DOUBLING_RULE = "twice the first request, rounded up to 16k, never under 64k"
-const UNREAD_MACHINE = "the machine's memory was not read, so the window comes out bigger, not smaller"
-const AUTO_CEILING_RULE = "pin trained max or a number in /config for more"
-const MODELFILE_RULE = "the Modelfile's num_ctx"
-
-type LocalWindowReason = "max" | "fit" | "cap" | "set" | "srv" | "req"
-
-type HeldLocalWindow = { window: int | null, reason: LocalWindowReason, words: string, estTokens: int }
-
-type LocalRunnerKnobs = { numCtx: int | null, numBatch: int }
-
-let held: Map<string, HeldLocalWindow> = new Map()
-
-door function heldAt(key: string): HeldLocalWindow | null {
-  return held.get(key)
-}
-
-door function holdAt(key: string, hold: HeldLocalWindow) {
-  held.set(key, hold)
-}
-
-function holdKey(record: localDiscovery.LocalModelRecord): string {
-  return `${record.server}@${record.baseUrl}/${record.id}`
-}
-
-function fmt(n: int): string {
-  return n >= 1024 && n % 1024 == 0 ? `${n / 1024}k` : String(n)
-}
-
-function roundedUp(tokens: int): int {
-  return (Math.max(0, tokens) + LOCAL_WINDOW_STEP - 1) / LOCAL_WINDOW_STEP * LOCAL_WINDOW_STEP
-}
-
-function doubledRequestWindow(estTokens: int, modelMax: int | null): int {
-  const floored = Math.max(LOCAL_WINDOW_FLOOR, roundedUp(Math.max(0, estTokens) * 2))
-  return modelMax != null && modelMax > 0 ? Math.min(modelMax, floored) : floored
-}
-
-function thousands(estTokens: int): int {
-  return (estTokens + 500) / 1000
-}
-
-function doubledDecision(record: localDiscovery.LocalModelRecord, estTokens: int, why: string): HeldLocalWindow {
-  const doubled = doubledRequestWindow(estTokens, record.modelMaxContext)
-  const window = Math.min(doubled, Math.max(LOCAL_WINDOW_AUTO_CEILING, roundedUp(estTokens)))
-  if (window < doubled) {
-    return { window, reason: "cap", words: `${fmt(window)} \u{b7} the automatic ceiling (${DOUBLING_RULE} would be ${fmt(doubled)}; \u{2248}${thousands(estTokens)}k asked) \u{2014} ${why}; ${AUTO_CEILING_RULE}`, estTokens }
-  }
-  return { window, reason: "req", words: `${fmt(window)} \u{b7} ${DOUBLING_RULE} (\u{2248}${thousands(estTokens)}k asked) \u{2014} ${why}`, estTokens }
-}
-
-function unreadMachineDecision(record: localDiscovery.LocalModelRecord, estTokens: int, why: string): HeldLocalWindow {
-  const max = record.modelMaxContext
-  if (max != null && max > 0) {
-    if (max > LOCAL_WINDOW_AUTO_CEILING) {
-      return { window: LOCAL_WINDOW_AUTO_CEILING, reason: "cap", words: `${fmt(LOCAL_WINDOW_AUTO_CEILING)} \u{b7} the automatic ceiling (${fmt(max)} trained) \u{2014} ${why}; ${UNREAD_MACHINE}; ${AUTO_CEILING_RULE}`, estTokens }
-    }
-    return { window: max, reason: "max", words: `${fmt(max)} \u{b7} the trained max \u{2014} ${why}; ${UNREAD_MACHINE}`, estTokens }
-  }
-  const stated = record.contextWindow
-  const served = stated != null && stated.source == "served" ? stated.tokens : null
-  const doubled = doubledRequestWindow(estTokens, null)
-  if (served != null && served >= doubled) {
-    return { window: served, reason: "srv", words: `${fmt(served)} \u{b7} the served window \u{2014} ${why}; no trained max stated; ${UNREAD_MACHINE}`, estTokens }
-  }
-  return doubledDecision(record, estTokens, `${why}; no trained max stated${served != null ? ` and the served ${fmt(served)} is under the request` : " and no served window"}; ${UNREAD_MACHINE}`)
-}
-
-function chooseLocalWindow(record: localDiscovery.LocalModelRecord, estTokens: int): HeldLocalWindow {
-  const stated = record.modelfileContext
-  if (stated != null) {
-    const max = record.modelMaxContext
-    const window = max != null ? Math.min(stated, max) : stated
-    return { window, reason: "set", words: `${fmt(window)} \u{b7} ${MODELFILE_RULE}`, estTokens }
-  }
-  if (record.geometry == null || record.weightsBytes == null) {
-    return unreadMachineDecision(record, estTokens, `no KV geometry read for ${record.id}`)
-  }
-  return unreadMachineDecision(record, estTokens, "no memory truth read")
-}
-
-function decideLocalWindow(record: localDiscovery.LocalModelRecord, estTokens: int): HeldLocalWindow {
-  const application = localWindowApplication(record)
-  if (application == "server-start" || application == "none") {
-    const unset: HeldLocalWindow = { window: null, reason: "srv", words: application == "server-start" ? "set at server start" : "not applicable to this server", estTokens }
-    holdAt(holdKey(record), unset)
-    return unset
-  }
-  const before = heldAt(holdKey(record))
-  if (before != null && !(before.reason != "set" && record.modelfileContext != null)) {
-    return before
-  }
-  const decided = chooseLocalWindow(record, estTokens)
-  holdAt(holdKey(record), decided)
-  return decided
-}
-
-function heldLocalWindow(record: localDiscovery.LocalModelRecord): HeldLocalWindow | null {
-  return heldAt(holdKey(record))
-}
-
-function chooseLocalBatch(numCtx: int | null): int {
-  return numCtx != null ? Math.min(LOCAL_BATCH_DEFAULT, numCtx) : LOCAL_BATCH_DEFAULT
-}
-
-function heldLocalKnobs(record: localDiscovery.LocalModelRecord): LocalRunnerKnobs {
-  const window = heldLocalWindow(record)?.window
-  return { numCtx: window, numBatch: chooseLocalBatch(window) }
-}
-
-function localWindowFits(window: int | null, estTokens: int): bool {
-  return window == null || estTokens + LOCAL_OUTPUT_FLOOR <= window
-}
-
-function localWindowDecisionLine(record: localDiscovery.LocalModelRecord, decision: HeldLocalWindow): string {
-  const window = decision.window
-  return `[local-window] ${record.id}: ${window != null ? String(window) : "server default"} \u{b7} ${decision.reason} \u{2014} ${decision.words}`
 }

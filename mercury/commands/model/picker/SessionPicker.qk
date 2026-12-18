@@ -25,7 +25,7 @@ function handleSelect(mut s: SessionPick, id: string, door: string | null, now: 
   s.pick = p
 }
 
-function settle(mut s: SessionPick, events: MercuryModelPicker.Event[], now: int) uses files, shell {
+function settle(mut s: SessionPick, events: MercuryModelPicker.Event[], now: int) uses files, shell, clock {
   for (const event of events) {
     switch (event.kind) {
       case "close":
@@ -36,8 +36,9 @@ function settle(mut s: SessionPick, events: MercuryModelPicker.Event[], now: int
         s.effort = event.level
       case "select":
         handleSelect(s, event.id, event.door ?? null, now)
-      case "engine":
       case "window":
+        localWindow.setLocalModelWindow(event.model, event.setting)
+      case "engine":
       case "truth":
     }
   }

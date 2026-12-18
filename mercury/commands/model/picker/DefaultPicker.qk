@@ -90,8 +90,9 @@ function settle(mut p: DefaultPick, events: MercuryModelPicker.Event[], now: int
         handleEffort(p, event.level)
       case "select":
         handleSelect(p, event.id, event.door ?? null, now)
-      case "engine":
       case "window":
+        localWindow.setLocalModelWindow(event.model, event.setting)
+      case "engine":
       case "truth":
     }
   }
@@ -102,7 +103,7 @@ function keyEvents(mut p: DefaultPick, key: keys.Key, tokens: mercuryTokens.Toke
     const out = MercuryModelPicker.press(p.props, p.state, key, false, p.slot, tokens)
     p.state = out.state
     return out.events
-  } catch (e: engineRows.NotYet | localWindow.NotYet) {
+  } catch (e: engineRows.NotYet) {
     return []
   }
 }

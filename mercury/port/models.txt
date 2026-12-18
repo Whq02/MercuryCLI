@@ -496,7 +496,7 @@ src/models/sign-in/slot/all.ts -> mercury/models/sign-in/slot/slotRoster.qk (eac
 src/models/sign-in/flow-cards/compatCardWords.ts -> mercury/models/sign-in/flow-cards/compatCardWords.qk (adding an endpoint; the key host card's address legs and the endpoint remove rows wait)
 src/models/sign-in/flow-cards/CompatAddConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the add level; the first screen's Logins still names it waiting)
 src/models/hosting/vendors/http.ts -> mercury/models/hosting/vendors/hostHttp.qk (a vendor decodes the json.Value request returns itself, in place of a zod schema; a request runs to its 30 s deadline with no abort signal)
-src/models/roads/local/localCallModel.ts -> mercury/models/roads/local/localCallModel.qk (the window decisions and LM Studio's load, the engine-loading wait, tools written into the prompt for a model without tool calls, the llama.cpp restart after a compute fault and the engine's own turn wait on localWindow, local-engine and local-setup)
+src/models/roads/local/localCallModel.ts -> mercury/models/roads/local/localCallModel.qk (the engine-loading wait, the llama.cpp restart after a compute fault and the engine's own turn wait on local-engine and local-setup)
 src/models/roads/local/localAccounts.ts -> mercury/models/roads/local/localAccounts.qk
 src/models/roads/local/localApiKey.ts -> mercury/models/roads/local/localApiKey.qk (the stored key is the secret named local)
 src/models/local-engine/server/models.ts -> mercury/models/local-engine/server/localEngineModels.qk (the checkpoints; the placement and fit wait on local-fit)
@@ -525,7 +525,7 @@ src/models/sign-in/slot/bedrock-mantle/sso.ts -> mercury/models/sign-in/slot/bed
 src/models/sign-in/slot/bedrock-mantle/awsFiles.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleAwsFiles.qk
 src/models/roads/devin/devinCallModel.ts -> mercury/models/roads/devin/devinCallModel.qk (admission: the list read, today's refusals, the listed uid sent, the list note; the chat stream is transport/driver with wires/connectwire, whose output ceiling is 64000 where today's takes the listed model's, and which sends parallel tool calls on where today's turns them off for a model that lists none; not yet seen on a stand-in: server.codeium.com takes no base override)
 src/models/roads/devin/devinAdapter.ts -> mercury/models/roads/devin/devinAdapter.qk (the catalogue entries the crew's dispatch reads; the provider row is modelRegistry's)
-src/models/roads/local/localWindow.ts -> mercury/models/roads/local/localWindow.qk (the automatic window, held for the session, and Ollama's num_ctx and num_batch; a window setting from /config, the fit to the machine's memory (local-server/localWindowFit, localServerTruth) and the served-window probes before and after a turn wait, NotYet inside)
+src/models/roads/local/localWindow.ts -> mercury/models/roads/local/localWindow.qk (the /config setting is read into the session when /model opens and before each turn)
 src/models/roads/local/ollamaChatTransport.ts -> mercury/wires/ollamachat.qk (fromChat: the body from the chat messages as today's ollamaChatBody; the stream is the wire's)
 src/models/roads/toolSchemaCache.ts -> mercury/models/roads/toolSchemaCache.qk (the conversation's definitions as first sent; the per-route schema cache is not needed: tools.catalogue builds each definition)
 src/models/roads/provider-usage/local.ts -> mercury/models/roads/provider-usage/providerUsageLocal.qk (the key is named by its source; a key command is not run for the view)
@@ -562,3 +562,4 @@ src/models/hosting/boxService.ts -> mercury/models/hosting/boxService.qk (NotYet
 src/models/hosting/vendors/vast.ts -> mercury/models/hosting/vendors/vast.qk (NotYet inside: the GPU names are here; the Vast.ai client waits)
 src/models/hosting/hfRecipes.ts -> mercury/models/hosting/hfRecipes.qk (NotYet inside: the search and its rows are here; reading a repository and deriving its recipe wait for ggufHeader.ts; the key read reports ok or absent, since ours keeps keys in the secret store)
 src/models/hosting/doorList.ts -> mercury/models/hosting/hostDoorList.qk (a machine read carries its pod as a field beside its vendor and state words)
+src/models/roads/local/toolDialect.ts -> mercury/models/roads/local/toolDialect.qk (the history is rendered from the chat turns before the wire maps them)
