@@ -121,7 +121,7 @@ function mergeUserTurns(left: dialog.Turn, right: dialog.Turn): dialog.Turn {
 }
 
 function planned(history: dialog.Turn[]): dialog.Turn[] {
-  return apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(history))
+  return apiFilters.withoutOrphanCaveats(apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(history)))
 }
 
 function projectForAnthropic(history: dialog.Turn[]): dialog.Turn[] {
