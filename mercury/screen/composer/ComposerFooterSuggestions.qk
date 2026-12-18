@@ -18,7 +18,7 @@ function StandardRow(displayText: string, description: string, value: string, co
   return style.paint(paddedName + shownValue + style.paint(descriptionText, quiet), band)
 }
 
-function ComposerFooterSuggestions(suggestions: commandSuggestions.CommandSuggestionItem[], selected: int, columns: int, maxColumnWidth: int): string[] {
+function ComposerFooterSuggestions(suggestions: commandSuggestions.CommandSuggestionItem[], selected: int, columns: int): string[] {
   if (suggestions.length == 0) {
     return []
   }
@@ -34,7 +34,7 @@ function ComposerFooterSuggestions(suggestions: commandSuggestions.CommandSugges
   for (const item of suggestions) {
     widestName = max(widestName, glyphs.displayWidth(item.displayText))
   }
-  const nameColumn = min(columns * 2 / 5, maxColumnWidth > 0 ? maxColumnWidth : widestName + 5)
+  const nameColumn = min(columns * 2 / 5, widestName + 5)
   let rows: string[] = []
   for (let i = start; i < min(suggestions.length, start + visibleCount); i += 1) {
     rows.push(click.bare(" \u{258f}" + StandardRow(suggestions[i].displayText, suggestions[i].description, suggestions[i].value, columns, nameColumn, i == selected, tokens, theme), `type ${commandSuggestions.formatCommand(suggestions[i].name)}`))
