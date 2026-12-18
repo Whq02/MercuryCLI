@@ -1345,6 +1345,8 @@ function foldedWorkTotals(turns: int, toolWords: string, failures: int): string 
 function foldedWorkMore(more: int): string { return ` \u{2026}+${more} more` }
 function foldedWorkPart(words: string): string { return `Folded part of a turn that continues below: ${words}` }
 function foldedWorkFiles(shown: string, more: int): string { return `Files the folded tools touched (re-READ on demand \u{2014} contents not carried): ${shown}${more > 0 ? foldedWorkMore(more) : ""}` }
+function taskReminderLine(id: string, status: string, subject: string): string { return `#${id}. [${status}] ${subject}` }
+function taskReminder(createTool: string, updateTool: string, lines: string[]): string { const head = `Task list idle: if tracked progress helps here, use ${createTool} and ${updateTool} (in_progress on start, completed on finish); clean up stale items.\n`; return lines.length == 0 ? head : `${head}\n\nCurrent tasks:\n\n${lines.join("\n")}` }
 const PRESERVED_TURNS = "The most recent messages of the conversation are preserved verbatim after this summary."
 
 const NEWEST_MESSAGE_HAS_THE_FLOOR = "The operator's newest message follows below, after the preserved messages: it was sent after everything above and it has the floor. Answer it first and in full; carry the task in flight on only afterwards, and only if that message does not change it. No acknowledgement of the summary, no recap of what was happening."
