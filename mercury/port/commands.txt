@@ -262,3 +262,4 @@ src/commands/exit/WorktreeExitDialog.tsx -> mercury/commands/exit/WorktreeExitDi
 src/commands/memory/memoryPage.ts -> mercury/commands/memory/memoryPage.qk
 src/commands/feedback/issueForms.ts -> mercury/commands/feedback/issueForms.qk
 src/commands/cloud/CloudSeatAskCard.tsx -> mercury/commands/cloud/CloudSeatAskCard.qk (a composer card; its decision goes back as an order)
+src/commands/feedback/healthSection.ts -> mercury/commands/feedback/healthSection.qk
