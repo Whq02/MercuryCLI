@@ -118,7 +118,17 @@ function makeDaemonRoster(dir: string, maxInflight: int) {
         return permissionAsks.denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(wirecore.text(params, "tool_name"), "no ask owner stands behind this roster"), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
       }
     },
-    onScheduleEdit: null,
+    onScheduleEdit: (short, params) => {
+      if (!concourse(short)) {
+        return seatFacts.jsonOf("{\"outcome\":\"refused\",\"detail\":\"unknown-session: no live worker record owns this session\"}")
+      }
+      try {
+        return seatFacts.answerSeatScheduleEdit(short, params)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short}: its schedule edit was not applied: ${e}`)
+        fail wireErrors.RpcError { code: wireErrors.RPC_INTERNAL_ERROR, message: `${e}`, data: null }
+      }
+    },
     onCloudSeatAsk: (short, params, requestId) => {
       try {
         return permissionAsks.holdCloudSeatAsk(short, params, requestId)

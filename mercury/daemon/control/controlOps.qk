@@ -423,6 +423,18 @@ function admitted(raw: Map<string, json.Value>): string uses files, shell, scree
   }
 }
 
+function rewound(op: string, receipt: json.Value): string {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("ok", { kind: "bool", bool: true })
+  fields.set("op", { kind: "string", string: op })
+  if (receipt != null && receipt.kind == "map") {
+    for (const [key, value] of receipt.map) {
+      fields.set(key, value)
+    }
+  }
+  return json.stringify({ kind: "map", map: fields })
+}
+
 function answer(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
   if (op == "sessionAdmit") {
     return admitted(raw)
@@ -450,6 +462,24 @@ function answer(op: string, raw: Map<string, json.Value>): string uses files, sh
   }
   if (op == "sessionRelease") {
     return released(raw)
+  }
+  if (op == sessionVerbs.daemonOp("rewind")) {
+    const sessionId = protocol.text(raw, "sessionId")
+    const mode = protocol.text(raw, "mode")
+    const userMessageId = protocol.text(raw, "userMessageId").slice(0, 128)
+    if (sessionId == "" || protocol.text(raw, "by") == "" || (mode != "code" && mode != "conversation" && mode != "both") || userMessageId == "") {
+      return protocol.refusal("EUNKNOWN", "sessionRewind requires { sessionId, by, mode: code|conversation|both, userMessageId }")
+    }
+    return rewound(op, seatVerbs.rewindSession(sessionId, mode, userMessageId, protocol.flag(raw, "dryRun"), null))
+  }
+  if (op == sessionVerbs.daemonOp("fileRestore")) {
+    const sessionId = protocol.text(raw, "sessionId")
+    const action = protocol.text(raw, "action")
+    const userMessageId = protocol.text(raw, "userMessageId")
+    if (sessionId == "" || protocol.text(raw, "by") == "" || userMessageId == "" || (action != "restore" && action != "undo") || (action == "restore" && protocol.text(raw, "filePath") == "")) {
+      return protocol.refusal("EUNKNOWN", "sessionFileRestore requires a session, checkpoint and restore file or undo action")
+    }
+    return rewound(op, seatVerbs.rewindSession(sessionId, "code", userMessageId, false, { kind: "map", map: raw }))
   }
   if (op == "kill") {
     if (!roster.kill(protocol.text(raw, "short"), protocol.text(raw, "signal") == "" ? "SIGTERM" : protocol.text(raw, "signal"))) {
