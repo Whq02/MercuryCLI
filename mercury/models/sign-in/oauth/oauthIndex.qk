@@ -88,6 +88,7 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
   authCodeListener.answerPage(got.fd, signInPage.renderSignInPage({ roadKind: "sign-in", look: null, providerName: "Anthropic", outcome: "connected", accountLabel: tokens.email != "" ? tokens.email : null, planBadge: tokens.subscriptionType != "" ? tokens.subscriptionType : null, credentialsSaved: true }))
   const shadow = credentialsAuth.loginShadowWarning()
   const receipt = loginReceipt.loginSuccessReceipt(tokens.email)
+  SignInFlow.anthropicLanded(tokens.email, shadow ?? "")
   SignInFlow.settled(shadow != null ? `${receipt}\n${shadow}` : receipt)
   SignInFlow.say(`Signed in to your ${plan}${who}. Requests to Claude models now use it.`)
   return 0
