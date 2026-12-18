@@ -975,3 +975,7 @@ src/screen/concourse-model/sessionWarmth.ts -> not needed: entering a session fr
 src/screen/shell-output/ExpandShellOutputContext.tsx -> mercury/screen/messages/Messages.qk (folded: latestShellOutput, the latest shell output drawn whole)
 src/screen/model-picker/useEngineModel.ts -> mercury/screen/model-picker/useEngineModel.qk
 src/screen/tips/tipHistory.ts -> mercury/screen/tips/tipHistory.qk
+src/screen/chat/useSessionTitleMint.ts -> mercury/screen/chat/Chat.qk (folded: the window starts sessionTitleMint.startSessionTitleMintWatch at open)
+src/screen/chat/useChatScroll.ts -> mercury/screen/chat/useChatScroll.qk (the scroll is held in lines from the bottom, so the pin and the flip's restore are screen/mouse/pane's hold; the unseen count and divider are drawn by pane.draw; a prompt sent repins to the bottom from chat.pass)
+src/screen/chat/useChatStatus.tsx -> mercury/screen/chat/useChatStatus.qk (the strip is Messages.working: the spinner's clock leaves out the time a permission card held the turn, and no spinner while only Sleep runs; the turn's tip waits for screen/tips; a model switch asked during a turn is the hosted seat's dial, applied there at the boundary; the cockpit reads the turn's signals from the state it draws)
+src/screen/chat/MercuryTurnRollup.tsx -> mercury/screen/chat/useChatStatus.qk (not drawn: today's draws the session rollup only in the inline chat outside the fullscreen surface, which waits for the inline renderer)
