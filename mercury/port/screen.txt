@@ -449,3 +449,5 @@ src/screen/virtual-message-list/VirtualMessageList.tsx -> mercury/screen/mouse/p
 src/screen/virtual-message-list/useVirtualScroll.ts -> mercury/screen/mouse/pane.qk (folded)
 src/screen/virtual-message-list/virtualListKeys.ts -> not needed: no React keys; an item is its row in Messages.rows
 src/screen/messages/UserLocalCommandOutputMessage.tsx -> mercury/screen/messages/UserLocalCommandOutputMessage.qk
+src/screen/messages/AttachmentMessage.tsx -> mercury/screen/messages/AttachmentMessage.qk
+src/screen/messages/DiagnosticsDisplay.tsx -> mercury/screen/messages/DiagnosticsDisplay.qk
