@@ -57,7 +57,7 @@ function EditDiff(theme: themeTheme.Theme, filePath: string, loaded: LoadedDiff,
     const rule = ThemedText.dimColor(repeat("\u{254c}", outerWidth).join(""))
     return [rule, ...body, rule]
   }
-  const edge = ThemedText.dim()
+  const edge: style.Style = { ...style.plain(), dim: true }
   let rows = [style.paint(`\u{256d}${repeat("\u{2500}", max(0, outerWidth - 2)).join("")}\u{256e}`, edge)]
   for (const row of [style.paint(name, { ...style.plain(), bold: true }), ...body]) {
     rows.push(`${style.paint("\u{2502}", edge)} ${compositor.fit(row, innerWidth)} ${style.paint("\u{2502}", edge)}`)
