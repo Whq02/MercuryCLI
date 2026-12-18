@@ -423,7 +423,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         if (enlist.posted) {
           leadPosted(w, board ?? [], enlist.text)
         } else {
-          enlisted(w, board ?? [], enlist.text, enlist.at, enlist.launching)
+          enlisted(w, enlist.text, enlist.at, enlist.launching)
         }
       }
     }
@@ -446,7 +446,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         if (enlist.posted) {
           leadPosted(w, board ?? [], enlist.text)
         } else {
-          enlisted(w, board ?? [], enlist.text, enlist.at, enlist.launching)
+          enlisted(w, enlist.text, enlist.at, enlist.launching)
         }
       }
       liveEnlists = []
@@ -488,7 +488,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     if (enlist.posted) {
       leadPosted(w, board ?? [], enlist.text)
     } else {
-      enlisted(w, board ?? [], enlist.text, enlist.at, enlist.launching)
+      enlisted(w, enlist.text, enlist.at, enlist.launching)
     }
   }
   const retry = live.retry
@@ -655,7 +655,7 @@ function leadPosted(mut w: Walk, board: crew.Line[], input: string) {
   }
 }
 
-function enlisted(mut w: Walk, board: crew.Line[], input: string, at: int | null, launching: bool) {
+function enlisted(mut w: Walk, input: string, at: int | null, launching: bool) {
   const given = toolViewsRegistry.parsed(input)
   const description = toolViewsRegistry.field(given, "description")
   const name = toolViewsRegistry.field(given, "name") == "" ? description : toolViewsRegistry.field(given, "name")
@@ -663,7 +663,7 @@ function enlisted(mut w: Walk, board: crew.Line[], input: string, at: int | null
     return
   }
   w.described.set(name, description == "" ? name : description)
-  if (w.slots.size == 0 && board.some(line => line.from == crew.LEAD && line.text == party.SWARM_LAUNCHED && line.at >= (at ?? 0))) {
+  if (w.slots.size == 0 && boardStore.launchedAt() > 0 && boardStore.launchedAt() >= (at ?? 0)) {
     w.rows.push({ kind: "crew", at, name: crew.LEAD, slot: null, words: party.SWARM_LAUNCHED, seat: "", blocker: false })
   }
   if (!w.slots.has(name)) {
