@@ -234,3 +234,4 @@ src/models/roads/zen/zenLogin.ts -> mercury/models/roads/zen/zenLogin.qk
 src/models/roads/zen/zenUsageState.ts -> mercury/models/roads/zen/zenUsageState.qk
 src/models/roads/minimax/minimaxLogin.ts -> mercury/models/roads/minimax/minimaxLogin.qk
 src/models/roads/minimax/minimaxUsageState.ts -> mercury/models/roads/minimax/minimaxUsageState.qk (the plan url too)
+src/models/catalogue/retainedModel.ts -> mercury/models/catalogue/retainedModel.qk

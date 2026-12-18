@@ -35,3 +35,21 @@ function flagSpec(env: string): FlagSpec | null {
   }
   return null
 }
+
+function flagSpellings(env: flagNames.Flag): string[] {
+  return [env]
+}
+
+function stampFlagOnEnv(mut env: Map<string, string>, name: flagNames.Flag, value: string) {
+  for (const spelling of flagSpellings(name)) {
+    env.set(spelling, value)
+  }
+}
+
+function flagPair(name: flagNames.Flag, value: string): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  for (const spelling of flagSpellings(name)) {
+    out.set(spelling, value)
+  }
+  return out
+}

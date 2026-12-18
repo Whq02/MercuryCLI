@@ -1,0 +1,59 @@
+type MenuDetail = { controls: string, on: string[], off: string[] }
+
+type MenuRow = { env: string, label: string, group: string, kind: string, options: string[], defaultLabel: string, applicationClass: string, summary: string, detail: MenuDetail }
+
+const BACKGROUND_LAUNCH_KEY = "backgroundSessionsLaunchCrewmates"
+
+const BACKGROUND_LAUNCH_LABEL = "Crewmates while backgrounded"
+
+const BACKGROUND_LAUNCH_DOORS = "/config \u{b7} Boot Menu (one switch)"
+
+const BACKGROUND_LAUNCH_SUMMARY = "whether a session you have left in the background may launch crewmates when its brief says so \u{2014} off keeps it waiting for your visit or the crewmates-allowed tag"
+
+const BACKGROUND_LAUNCH_NOTE = "the session's own Crewmates switch still rules first; the one crewmates-allowed tag stays what it is"
+
+const BACKGROUND_LAUNCH_MENU_ROW: MenuRow = {
+  env: "backgroundSessionsLaunchCrewmates",
+  label: "Crewmates while backgrounded",
+  group: "agents",
+  kind: "toggle",
+  options: ["on"],
+  defaultLabel: "off",
+  applicationClass: "live",
+  summary: "whether a session you have left in the background may launch crewmates when its brief says so \u{2014} off keeps it waiting for your visit or the crewmates-allowed tag",
+  detail: {
+    controls: "Whether a session left in the background may launch crewmates when its brief says so, as a focused one does.",
+    on: ["launches crewmates without your visit", "its own switch still rules first"],
+    off: ["waits for your visit or the crewmates-allowed tag", "the launch refusal names this row"]
+  }
+}
+
+function backgroundSessionsLaunchCrewmates(): bool uses files, shell {
+  return globalConfig.getGlobalConfig().backgroundSessionsLaunchCrewmates == true
+}
+
+function setBackgroundSessionsLaunchCrewmates(on: bool): bool uses files, shell, clock {
+  const standing = globalConfig.getGlobalConfig().backgroundSessionsLaunchCrewmates
+  if (on && standing != true) {
+    globalConfig.saveGlobalConfig(BACKGROUND_LAUNCH_KEY, { kind: "bool", bool: true })
+  } else if (!on && standing != null) {
+    globalConfig.saveGlobalConfig(BACKGROUND_LAUNCH_KEY, null)
+  }
+  return on
+}
+
+function backgroundLaunchValueWords(on: bool): string {
+  return on ? "on" : "off"
+}
+
+function backgroundLaunchReceiptWords(on: bool): string {
+  return on ? `${BACKGROUND_LAUNCH_LABEL} on \u{2014} backgrounded sessions launch as a focused one does` : `${BACKGROUND_LAUNCH_LABEL} off \u{2014} backgrounded sessions wait for a visit or the tag`
+}
+
+function backgroundLaunchDetailLines(on: bool): string[] {
+  return [`now: ${backgroundLaunchValueWords(on)}${on ? "" : " (default)"}`, `doors: ${BACKGROUND_LAUNCH_DOORS}`]
+}
+
+function backgroundWorkerDelegationSentence(): string uses files, shell {
+  return backgroundSessionsLaunchCrewmates() ? prompts.backgroundDelegationOn(BACKGROUND_LAUNCH_LABEL) : prompts.backgroundDelegationOff(BACKGROUND_LAUNCH_LABEL)
+}

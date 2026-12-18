@@ -78,3 +78,4 @@ src/daemon/runner/runnerTurn.ts -> mercury/daemon/runner/turnDriver.qk (folded; 
 src/daemon/runner-link/headlessRun.ts -> mercury/daemon/runner-link/headlessRun.qk (missing: runTaskHeadless, identity argv)
 src/daemon/runner-link/runnerConnection.ts -> mercury/daemon/runner-link/runnerConnection.qk
 src/daemon/run/restart.ts -> mercury/daemon/run/restart.qk (missing: another installed build, waits for platform/update-channel)
+src/daemon/switchboard/backgroundLaunch.ts -> mercury/daemon/switchboard/backgroundLaunch.qk

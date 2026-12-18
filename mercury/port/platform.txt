@@ -175,3 +175,4 @@ src/platform/text/hiddenCodePoints.ts -> mercury/platform/text/hiddenCodePoints.
 src/platform/text/hiddenCharacterFindings.ts -> mercury/platform/text/hiddenCharacterFindings.qk
 src/platform/text/unicodeSanitization.ts -> mercury/platform/text/unicodeSanitization.qk
 src/platform/text/hyperlink.ts -> mercury/platform/text/hyperlink.qk
+src/platform/environment/agyRunGeneration.ts -> mercury/platform/environment/agyRunGeneration.qk

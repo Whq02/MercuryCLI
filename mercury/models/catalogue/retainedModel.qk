@@ -1,0 +1,20 @@
+function servedModelOfAssistantRow(row: json.Value): string | null {
+  if (wirecore.text(row, "type") != "assistant") {
+    return null
+  }
+  const model = wirecore.text(wirecore.at(row, "message"), "model")
+  return model != "" && model != factories.SYNTHETIC_MODEL ? model : null
+}
+
+function billingSafeRetainedForm(servedModel: string): string uses files, shell, secrets {
+  const resolvedDefault = engineModel.parseUserSpecifiedModel(engineModel.getDefaultEngineModelSetting())
+  return servedModel == engineModel.normalizeModelStringForAPI(resolvedDefault) ? resolvedDefault : servedModel
+}
+
+function sessionModelOfEntry(entry: json.Value): string | null {
+  if (wirecore.text(entry, "type") != "model") {
+    return null
+  }
+  const model = wirecore.text(entry, "model")
+  return model != "" ? model : null
+}

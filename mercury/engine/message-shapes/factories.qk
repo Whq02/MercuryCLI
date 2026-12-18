@@ -9,3 +9,5 @@ function formatCommandInputTags(commandName: string, args: string): string {
   }
   return parts.join("")
 }
+
+const SYNTHETIC_MODEL = "<synthetic>"
