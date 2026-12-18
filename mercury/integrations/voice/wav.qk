@@ -4,8 +4,6 @@ const VOICE_BITS_PER_SAMPLE = 16
 
 const RIFF_HEADER_BYTES = 44
 
-const SILENCE_PEAK = 8
-
 type WavHeader = { sampleRate: int, channels: int, bitsPerSample: int, dataOffset: int, dataBytes: int }
 
 type WavRead = { ok: bool, header: WavHeader, pcm: string, reason: string }
@@ -31,7 +29,7 @@ function sample(pcm: string, i: int): int {
   return v >= 32768 ? v - 65536 : v
 }
 
-function encodeWav(pcm: string, sampleRate: int = VOICE_SAMPLE_RATE, channels: int = VOICE_CHANNELS): string {
+function encodeWav(pcm: string, sampleRate: int = 16000, channels: int = 1): string {
   const blockAlign = (channels * VOICE_BITS_PER_SAMPLE) / 8
   return "RIFF" + le32(36 + pcm.length) + "WAVE" + "fmt " + le32(16) + le16(1) + le16(channels) + le32(sampleRate) + le32(sampleRate * blockAlign) + le16(blockAlign) + le16(VOICE_BITS_PER_SAMPLE) + "data" + le32(pcm.length) + pcm
 }
@@ -86,12 +84,12 @@ function isVoiceWavShape(header: WavHeader): bool {
   return header.sampleRate == VOICE_SAMPLE_RATE && header.channels == VOICE_CHANNELS && header.bitsPerSample == VOICE_BITS_PER_SAMPLE
 }
 
-function pcmDurationMs(pcm: string, sampleRate: int = VOICE_SAMPLE_RATE, channels: int = VOICE_CHANNELS): int {
+function pcmDurationMs(pcm: string, sampleRate: int = 16000, channels: int = 1): int {
   const samples = pcm.length / 2
   return Math.round(samples * 1000.0 / (channels * sampleRate))
 }
 
-function pcmIsSilent(pcm: string, peak: int = SILENCE_PEAK): bool {
+function pcmIsSilent(pcm: string, peak: int = 8): bool {
   const samples = pcm.length / 2
   for (let i = 0; i < samples; i += 1) {
     const v = sample(pcm, i)
