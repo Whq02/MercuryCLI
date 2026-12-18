@@ -544,9 +544,9 @@ door function takeHop(): string {
 
 door function atlasNoticed(text: string) {
   if (app != null) {
-    const open = app.state.composer.surface
-    if (open != null && open.kind == "inputAtlas") {
-      app.state.composer.surface = { kind: "inputAtlas", atlas: MercuryInputAtlas.noticed(open.atlas, text) }
+    const open = app.state.composer.modal
+    if (open != null && open.kind == "atlas") {
+      app.state.composer.modal = { ...open, atlas: MercuryInputAtlas.noticed(open.atlas, text) }
     }
   }
 }

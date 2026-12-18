@@ -1,4 +1,4 @@
-type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State } | { kind: "critter", critter: CritterSelect.State } | { kind: "skills", skills: SkillsMenu.State } | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string }
+type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State } | { kind: "critter", critter: CritterSelect.State } | { kind: "skills", skills: SkillsMenu.State } | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string } | { kind: "atlas", atlas: MercuryInputAtlas.State, system: string }
 
 type Pressed = { modal: Modal | null, act: "none" | "stage" | "run" | "order", text: string }
 
@@ -10,23 +10,29 @@ function palette(p: picker.Picker): Modal {
   return { kind: "palette", palette: p }
 }
 
-function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int, exitNotice: string): string[] {
+function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int, exitNotice: string): composerSurface.Surface {
   switch (modal.kind) {
     case "help":
-      return Help.Help(modal.help, facts, columns, termRows, slotRows, exitNotice)
+      return pane(Help.Help(modal.help, facts, columns, termRows, slotRows, exitNotice))
     case "palette":
-      return picker.pane(modal.palette, columns, slotRows, facts.compact)
+      return pane(picker.pane(modal.palette, columns, slotRows, facts.compact))
     case "sessions":
-      return SessionManagerView.SessionManagerView(modal.sessions, columns, slotRows, facts.compact, facts.now, facts.reducedMotion)
+      return pane(SessionManagerView.SessionManagerView(modal.sessions, columns, slotRows, facts.compact, facts.now, facts.reducedMotion))
     case "agents":
-      return agentStudioParts.AgentStudioView(modal.agents, columns, slotRows, facts.compact)
+      return pane(agentStudioParts.AgentStudioView(modal.agents, columns, slotRows, facts.compact))
     case "critter":
-      return CritterSelect.CritterSelect(modal.critter, facts.motionState, facts.now, columns, slotRows, facts.compact)
+      return pane(CritterSelect.CritterSelect(modal.critter, facts.motionState, facts.now, columns, slotRows, facts.compact))
     case "skills":
-      return SkillsMenu.SkillsMenu(modal.skills, columns, slotRows, facts.compact)
+      return pane(SkillsMenu.SkillsMenu(modal.skills, columns, slotRows, facts.compact))
     case "sessionSkills":
-      return SessionSkillsDial.SessionSkillsDial(modal.dial, daemonConnector.skillsRoster(modal.session).skills, columns, termRows, slotRows, facts.compact)
+      return pane(SessionSkillsDial.SessionSkillsDial(modal.dial, daemonConnector.skillsRoster(modal.session).skills, columns, termRows, slotRows, facts.compact))
+    case "atlas":
+      return MercuryInputAtlas.MercuryInputAtlas(modal.atlas, columns, termRows, !facts.compact, facts.compact, modal.system)
   }
+}
+
+function pane(rows: string[]): composerSurface.Surface {
+  return { rows, row: -1, column: 0 }
 }
 
 function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int): Pressed {
@@ -54,6 +60,10 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
       const kept = managed.state
       const view: Modal | null = kept == null ? null : { kind: "sessions", sessions: kept }
       return managed.run != "" ? { modal: view, act: "run", text: managed.run } : { modal: view, act: managed.order == "" ? "none" : "order", text: managed.order == "" ? "" : `${sessionsCommand.ORDER}${managed.order}` }
+    case "atlas":
+      const atlased = MercuryInputAtlas.press(modal.atlas, key, modal.system, termRows, !facts.compact)
+      const atlas = atlased.state
+      return { modal: atlas == null ? null : { ...modal, atlas }, act: atlased.order == "" ? "none" : "order", text: atlased.order }
     case "agents":
       const studio = AgentStudio.press(modal.agents, key)
       const still = studio.state
@@ -78,5 +88,7 @@ function clicked(modal: Modal, verb: string, index: int): Modal {
       return modal
     case "sessionSkills":
       return { kind: "sessionSkills", dial: SessionSkillsDial.clicked(index), session: modal.session }
+    case "atlas":
+      return { ...modal, atlas: MercuryInputAtlas.clicked(modal.atlas, index, modal.system) }
   }
 }
