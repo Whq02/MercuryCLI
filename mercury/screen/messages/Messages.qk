@@ -31,7 +31,7 @@ type Row =
   | { kind: "notice", level: "info" | "warning" | "error" | "suggestion", text: string }
   | { kind: "folding", status: foldStatus.FoldStatus }
   | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool }
-  | { kind: "task", at: int | null, delivered: int | null, block: noticeRows.TaskNotice }
+  | { kind: "task", at: int | null, delivered: int | null, block: noticeRows.TaskNotice, attached?: bool }
   | { kind: "advisor", at: int | null, origin: noticeRows.AdvisorOrigin, lines: string[] }
   | { kind: "crewgroup", at: int | null, members: CrewCall[], withheld: bool }
 
@@ -331,9 +331,18 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             advised.push({ kind: "advisor", at: turn.at, origin: advisor, lines: noticeRows.advisorPromptLines(AttachmentMessage.queuedPrompt(fields, true) ?? "") })
           } else if (part.attachment == "queued_command" && fields != null) {
             const queued = AttachmentMessage.queuedPrompt(fields, verbose)
-            if (queued != null && userText(w, board, queued, false, transcriptMessages.sentAtOf(fields) ?? turn.at)) {
+            const from = w.rows.length
+            if (queued != null && userText(w, board, queued, false, transcriptMessages.sentAtOf(fields) ?? turn.at, wirecore.text(fields, "commandMode") == "task-notification")) {
               w.rows.push({ kind: "fold", text: queued, landing: landing(history) })
               break
+            }
+            for (let i = from; i < w.rows.length; i += 1) {
+              const row = w.rows[i]
+              if (row.kind == "task") {
+                w.rows[i] = { ...row, attached: true }
+              } else if (row.kind == "prompt") {
+                w.rows[i] = { ...row, drained: true }
+              }
             }
           } else if (part.attachment != null && fields != null && !AttachmentMessage.isNullRendering(part.attachment, fields, verbose)) {
             w.rows.push({ kind: "attachment", attachment: part.attachment, fields })
@@ -577,8 +586,9 @@ function reminderOnly(said: string): bool {
   return trimmed.startsWith("<system-reminder>") && trimmed.endsWith("</system-reminder>")
 }
 
-function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null): bool {
+function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null, lane: bool = false): bool {
   const cut = turnCut.turnCutOfText(said)
+  const noticed = lane ? noticeRows.noticeOfText(said, true) : null
   if (said.startsWith("<bash-stdout") || said.startsWith("<bash-stderr")) {
     w.rows.push({ kind: "bash-output", text: said })
   } else if (said.trimStart().startsWith("<bash-input>")) {
@@ -601,10 +611,14 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
     for (const block of noticeRows.monitorNoticeBlocks(said)) {
       w.rows.push({ kind: "task", at, delivered: null, block })
     }
-  } else if (reminderOnly(said)) {
-    return false
   } else if (board != null && crew.posted(said)) {
     heard(w, board, said, at)
+  } else if (noticed != null) {
+    for (const block of noticed) {
+      w.rows.push({ kind: "task", at, delivered: null, block })
+    }
+  } else if (reminderOnly(said)) {
+    return false
   } else if (text.operatorWordsOf(said) != null) {
     w.rows.push({ kind: "prompt", at, text: text.operatorWordsOf(said) ?? "", drained: true })
   } else if (UserLocalCommandOutputMessage.isLocalCommandOutput(said)) {
@@ -803,8 +817,8 @@ function settle(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts) {
   w.replied = false
 }
 
-function drainedPrompt(row: Row): bool {
-  return row.kind == "prompt" && row.drained == true
+function attachmentBorn(row: Row): bool {
+  return row.kind == "prompt" && row.drained == true || row.kind == "task" && row.attached == true
 }
 
 function userSide(row: Row): bool {
@@ -864,7 +878,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const verbose = state.messages.expanded
   const opened = key != "" && pointer.open(state.pointer, key)
   const expanded = verbose || opened
-  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" || drainedPrompt(row) || !(userSide(row) && userSide(list[index - 1]) && list[index - 1].kind != "command"))
+  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" || attachmentBorn(row) || attachmentBorn(list[index - 1]) || !(userSide(row) && userSide(list[index - 1]) && list[index - 1].kind != "command"))
   const continuation = isAssistantContinuationRow(list, index)
   let body: string[] = []
   let under: string[] = []
