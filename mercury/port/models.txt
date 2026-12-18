@@ -60,7 +60,7 @@ src/models/roads/devin/devinCatalogue.ts -> mercury/models/roads/devin/devinCata
 src/models/roads/fetchDeadline.ts -> mercury/models/roads/fetchDeadline.qk
 src/models/roads/fireworks/fireworksAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
 src/models/roads/fireworks/fireworksCatalogue.ts -> mercury/models/roads/fireworks/fireworksCatalogue.qk
-src/models/roads/gemini/geminiCatalogue.ts -> mercury/models/roads/gemini/geminiCatalogue.qk (NotYet inside)
+src/models/roads/gemini/geminiCatalogue.ts -> mercury/models/roads/gemini/geminiCatalogue.qk (the API-key source whole; the Google sign-in's plan roster, the AI-plan rows and the plan's effort rows wait with geminiAccounts)
 src/models/roads/groq/groqAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
 src/models/roads/groq/groqCatalogue.ts -> mercury/models/roads/groq/groqCatalogue.qk
 src/models/roads/openaicompat/compatRoadAccounts.ts -> mercury/models/roads/openaicompat/compatRoadAccounts.qk

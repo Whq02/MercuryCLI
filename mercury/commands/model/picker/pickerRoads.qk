@@ -40,6 +40,12 @@ function refreshing(announce: bool): int uses files, shell, screen, network, clo
       chat.repaint(clock.now())
     }
   }
+  const google = geminiCatalogue.held()
+  const read = geminiCatalogue.refreshGeminiCatalogue(true, clock.now())
+  if (read != null && (google == null || google.models != read.models || google.lastError != read.lastError)) {
+    mercuryModel.refit(google != null && google.models.length > 0 && read.lastError == null && google.models != read.models ? "Gemini \u{2014} the live list changed; rows updated" : null)
+    chat.repaint(clock.now())
+  }
   const router = openrouterAccounts.resolveOpenrouterAccount()
   if (router != null) {
     const was = openrouterCatalogue.getCachedOpenrouterCatalogue(router.keySource)

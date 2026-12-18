@@ -649,11 +649,8 @@ function getModelOptions(): ModelOption[] {
   for (const row of openrouterCatalogue.getOpenrouterModelOptions()) {
     pushIfAbsent(options, row)
   }
-  try {
-    for (const row of geminiCatalogue.getGeminiModelOptions(accountSlots.credentialed("gemini"))) {
-      pushIfAbsent(options, row)
-    }
-  } catch (e: geminiCatalogue.NotYet) {
+  for (const row of geminiCatalogue.getGeminiModelOptions(accountSlots.credentialed("gemini"))) {
+    pushIfAbsent(options, row)
   }
   for (const row of huggingfaceCatalogue.getHuggingfaceModelOptions(accountSlots.credentialed("huggingface"))) {
     pushIfAbsent(options, row)
