@@ -311,9 +311,13 @@ function attempt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const done = ilist.label(p)
   const shape = ilist.temp(p)
   const outer = p.handler
+  const from = p.ops.length
   p.handler = handler
   walk(t, b, p, t.nodes[id].kids[0])
   p.handler = outer
+  if (!reached(p, handler, from)) {
+    return
+  }
   ilist.jump(p, done)
   ilist.here(p, handler)
   ilist.dup(p)
@@ -341,6 +345,16 @@ function attempt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   }
   forward(p)
   ilist.here(p, done)
+}
+
+function reached(p: schema.Piece, label: int, from: int): bool {
+  for (let i = from; i < p.ops.length; i += 1) {
+    const code = p.ops[i] & 127
+    if ((code == opcode.CHECK || code == opcode.JUMP) && ilist.value(p, p.ops[i]) == label) {
+      return true
+    }
+  }
+  return false
 }
 
 function forward(mut p: schema.Piece) {
