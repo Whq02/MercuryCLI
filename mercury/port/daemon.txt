@@ -20,21 +20,21 @@ src/daemon/saturn/sessionScheduleBridge.ts -> mercury/daemon/saturn/sessionSched
 src/daemon/runner-link/runnerScript.ts -> mercury/daemon/runner-link/runnerScript.qk
 src/daemon/runner/idleTimeout.ts -> not needed: its delay is always null, so the runner never times out idle
 src/daemon/runner/sessionStart.ts -> mercury/daemon/runner/sessionStart.qk
-src/daemon/control/main.ts -> mercury/daemon/control/daemonMain.qk (NotYet inside: taking the plane from another build)
+src/daemon/control/main.ts -> mercury/daemon/control/daemonMain.qk
 src/daemon/control/verbs.ts -> mercury/daemon/control/verbs.qk
 src/daemon/control/protocol.ts -> mercury/daemon/control/protocol.qk
 src/daemon/control/controlSocket.ts -> mercury/daemon/control/controlSocket.qk
 src/daemon/control/daemonHome.ts -> mercury/daemon/control/daemonHome.qk
 src/daemon/control/daemonState.ts -> mercury/daemon/control/daemonHome.qk (folded)
 src/daemon/control/controlServer.ts -> mercury/daemon/control/controlServer.qk (NotYet inside: every session op, in controlOps.qk)
-src/daemon/control/controlGate.ts -> mercury/daemon/control/controlGate.qk (missing: a session's own report admitted to its session, waits for sessionDispatch carrying the report's origin; the phone keeper's passage, waits for daemon/phone-door/keeperDispatch; the earlier daemon's redirect, waits for control/handover)
+src/daemon/control/controlGate.ts -> mercury/daemon/control/controlGate.qk (missing: a session's own report admitted to its session, waits for sessionDispatch carrying the report's origin; the phone keeper's passage, waits for daemon/phone-door/keeperDispatch)
 src/daemon/control/planeBoot.ts -> mercury/daemon/control/planeBoot.qk
 src/daemon/control/planeRecords.ts -> mercury/daemon/control/planeRecords.qk
 src/daemon/control/ownerWatch.ts -> mercury/daemon/control/ownerWatch.qk
 src/daemon/control/sessionlessExit.ts -> mercury/daemon/control/sessionlessExit.qk
 src/daemon/control/daemonLogStamp.ts -> mercury/daemon/control/daemonLogStamp.qk
-src/daemon/control/handshake.ts -> mercury/daemon/control/handshake.qk (NotYet inside: heal, a rebuilt daemon)
-src/daemon/control/stopDaemons.ts -> mercury/daemon/control/stopDaemons.qk (NotYet inside: predecessors still holding sessions)
+src/daemon/control/handshake.ts -> mercury/daemon/control/handshake.qk (no nix install road: nothing of ours is installed by nix; the last verdict is read with lastDaemonHandshake when a screen paints, where today's calls its subscribers)
+src/daemon/control/stopDaemons.ts -> mercury/daemon/control/stopDaemons.qk
 src/daemon/control/status.ts -> mercury/daemon/control/status.qk
 src/daemon/control/ownedDaemon.ts -> mercury/daemon/control/ownedDaemon.qk (missing: the sign-in and extensions pokes, the stored-token scrub, the owner pipe)
 src/daemon/run/state.ts -> mercury/daemon/run/daemonRunState.qk
@@ -54,7 +54,7 @@ src/daemon/roster/longLivedRespawn.ts -> mercury/daemon/roster/longLivedRespawn.
 src/daemon/roster/spawnedBy.ts -> mercury/daemon/roster/spawnedBy.qk
 src/daemon/concourse-workers/marks.ts -> mercury/daemon/concourse-workers/concourseMarks.qk (NotYet inside: markConcourseWorkerActivity waits on the store's working-time memo)
 src/daemon/concourse-workers/stop.ts -> mercury/daemon/concourse-workers/stop.qk
-src/daemon/switchboard/ensureDaemon.ts -> mercury/daemon/switchboard/ensureDaemon.qk (missing: the self-warm stamps, heal of another build)
+src/daemon/switchboard/ensureDaemon.ts -> mercury/daemon/switchboard/ensureDaemon.qk (missing: the self-warm stamps)
 src/daemon/switchboard/screenPresence.ts -> mercury/daemon/switchboard/screenPresence.qk
 src/daemon/switchboard/windowLeaves.ts -> mercury/daemon/switchboard/windowLeaves.qk
 src/daemon/switchboard-capacity/capacityCheck.ts -> mercury/daemon/switchboard-capacity/capacityCheck.qk
@@ -77,7 +77,7 @@ src/daemon/runner/runnerDriver.ts -> mercury/daemon/runner/turnDriver.qk (folded
 src/daemon/runner/runnerTurn.ts -> mercury/daemon/runner/turnDriver.qk (folded; missing: per-turn MCP handlers, withheld-tool notices)
 src/daemon/runner-link/headlessRun.ts -> mercury/daemon/runner-link/headlessRun.qk (missing: runTaskHeadless, identity argv)
 src/daemon/runner-link/runnerConnection.ts -> mercury/daemon/runner-link/runnerConnection.qk
-src/daemon/run/restart.ts -> mercury/daemon/run/restart.qk (missing: another installed build, waits for platform/update-channel)
+src/daemon/run/restart.ts -> mercury/daemon/run/restart.qk (a build put in place over the daemon's own file is the deployed build a restart runs: the screen's heal ask is refused only when the daemon already runs the installed build's mark)
 src/daemon/switchboard/backgroundLaunch.ts -> mercury/daemon/switchboard/backgroundLaunch.qk
 src/daemon/runner-link/runnerQuiescence.ts -> mercury/daemon/runner-link/runnerQuiescence.qk
 src/daemon/runner-link/runnerCapabilityCensus.ts -> mercury/daemon/runner-link/runnerCapabilityCensus.qk (missing: live debug sessions, waiting on dapClient.liveDapSessionCount; eval kernels and waiting crewmates join when those are ported)
@@ -220,3 +220,6 @@ src/daemon/runner/boot/armWarm.ts -> mercury/daemon/runner/claimSession.qk (fold
 src/daemon/runner/sendNow.ts -> mercury/daemon/runner/sendNow.qk
 src/daemon/run/heal.ts -> mercury/daemon/run/heal.qk (the plane and the installed build are looked at every 250 ms on the daemon's beat, where today's watches their folders and waits 250 ms)
 src/daemon/control/daemonBuild.ts -> mercury/daemon/control/daemonBuild.qk (a build is the program file itself: its mark is drawn from that file's device, inode, size and time, where today's reads the tree of a manifest beside the bundle; nothing holds a build folder open, the running program is the build)
+src/daemon/control/handover.ts -> mercury/daemon/control/handover.qk (the deployed build is what the `quicksilver` command in the user's bin folder runs, or the versions folder's current one when that command is the managed shim, where today's reads runtime/current; a Windows plane is a socket of its own path, held as today's pipe is)
+src/daemon/run/handover.ts -> mercury/daemon/run/handoverBeats.qk
+src/daemon/run/periodic.ts -> mercury/daemon/control/daemonMain.qk (folded: each beat is a time the daemon's loop looks at: heal.beat, handoverBeats.beat, the armed restart, the sessionless beat, the reconcile tick)

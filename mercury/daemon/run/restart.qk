@@ -96,7 +96,7 @@ function restartWhenIdle(by: string): RestartAnswer uses files, shell, screen, n
     daemonRunState.askToLeave("control:restart-when-idle")
     return { state: "refused", live, detail }
   }
-  if (installed != null && isScreenHealAsk(by)) {
+  if (installed != null && isScreenHealAsk(by) && planeBoot.sameBuildTree(installed.buildTree, boot.bootBuildTree)) {
     daemonLogStamp.say(`[daemon] restart asked by ${by} \u{2014} refused: ${reopenDetail(installed)}`)
     return { state: "refused", live, detail: reopenDetail(installed) }
   }
