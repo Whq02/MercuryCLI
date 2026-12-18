@@ -1,0 +1,19 @@
+let refused: string[] = []
+
+door function openaiCacheBreakpointRefused(model: string): bool {
+  return refused.includes(model)
+}
+
+door function refuse(model: string) {
+  if (!refused.includes(model)) {
+    refused.push(model)
+  }
+}
+
+function refuseOpenaiCacheBreakpoint(model: string, fault: dialog.Fault): bool {
+  if (fault.status != 400 || !(fault.wire ?? fault.message).includes("prompt_cache_breakpoint")) {
+    return false
+  }
+  refuse(model)
+  return true
+}

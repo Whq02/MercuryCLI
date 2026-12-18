@@ -369,6 +369,9 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       }
       continue
     }
+    if (target.family == "openai" && !openaiCacheBreakpoint.openaiCacheBreakpointRefused(target.model) && openaiCacheBreakpoint.refuseOpenaiCacheBreakpoint(target.model, fault)) {
+      continue
+    }
     if (target.wire == "anthropic" && cacheDiagnostics.cacheDiagnosticsRefusal() == null && cacheDiagnostics.isCacheDiagnosticsRefusal(fault)) {
       cacheDiagnostics.refuseCacheDiagnostics(fault.message)
       continue

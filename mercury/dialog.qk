@@ -75,6 +75,7 @@ type Request = {
   cacheKey?: string,
   querySource?: string,
   oneShot?: bool,
+  systemText?: SystemText,
   enablePromptCaching?: bool,
   skipCacheWrite?: bool,
   prefix?: WirePrefix,
@@ -98,6 +99,8 @@ type Usage = {
   written5m?: int,
   written1h?: int,
 }
+
+type SystemText = { instructions: string, developer: string, developerCacheBreakpoint: bool, sessionText: string, sessionRole: "developer" | "user" }
 
 type StreamCut = { events: int, blocks: int, silentMs: int, words: string }
 

@@ -131,5 +131,7 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   }
   const plan: toolEconomy.ToolPlan = target.wire == "anthropic" ? { tools: request.tools, form: request.deferral ?? "" } : toolEconomy.planToolPayload(request, request.model)
   const planned = { ...request, tools: plan.tools, deferral: plan.form }
-  return driver.openWith(target.family == "openai" ? { ...planned, cacheKey: cacheKey(planned, road) } : planned, target, headers, streamWindows(target, request), sender, road, route.bases())
+  const bases = route.bases()
+  const systemText = target.family != "openai" ? null : openaiSystemText.openaiSystemText(behaviourContract.resolveBehaviourContract(planned.systemPrompt.filter(segment => segment != "")), target.model, road.kind == "chatgpt", openaiHost.nativeOpenaiPromptHost(bases), openaiCacheBreakpoint.openaiCacheBreakpointRefused(target.model))
+  return driver.openWith(target.family == "openai" ? { ...planned, cacheKey: cacheKey(planned, road), systemText } : planned, target, headers, streamWindows(target, request), sender, road, bases)
 }
