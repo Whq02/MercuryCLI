@@ -366,3 +366,4 @@ src/platform/substrate/bootBeacon.ts -> mercury/platform/substrate/bootBeacon.qk
 src/platform/health/sections/crew/boot.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside: invocation-trace waits for observability/invocationTrace)
 src/platform/environment/env.ts -> mercury/platform/environment/environmentEnv.qk (globalConfigFileIn and getGlobalMercuryFile folded into platform/config/globalConfig.qk; arch and nodeVersion name node's own process)
 src/platform/substrate/storeRecovery.ts -> mercury/platform/substrate/storeRecovery.qk
+src/platform/substrate/recoveryOrchestrator.ts -> mercury/platform/substrate/recoveryOrchestrator.qk (the run journal stays null as in today's; a screen reads getBootRecovery when it draws, so there are no listeners; the pass runs whole at boot where today's stops waiting after 3 s)

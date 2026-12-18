@@ -15,7 +15,7 @@ type CheckSpec = {
   label: string,
   depth?: string,
   probe?: string,
-  run: () => CheckResult uses files, shell, clock, secrets, random, screen fails Waits | ShellError | FileError
+  run: () => CheckResult uses files, shell, clock, secrets, random, screen, network fails Waits | ShellError | FileError
 }
 
 type HealthContext = { cwd: string, version: string, repo: git.GitRepoState | null, head: healthCertCore.CertHead }
@@ -83,7 +83,7 @@ function healthContext(): HealthContext uses files, shell, clock, random, screen
   return { cwd, version: product.MERCURY_VERSION, repo, head: { sha: repo.commitHash, branch: repo.branchName, dirty: !repo.isClean } }
 }
 
-function ran(spec: CheckSpec, started: int): healthCertCore.HealthCheck uses files, clock, shell, screen, random, secrets {
+function ran(spec: CheckSpec, started: int): healthCertCore.HealthCheck uses files, clock, shell, screen, random, secrets, network {
   let result: CheckResult = { status: "unknown", evidence: "" }
   try {
     result = spec.run()
@@ -109,7 +109,7 @@ function ran(spec: CheckSpec, started: int): healthCertCore.HealthCheck uses fil
   }
 }
 
-function runHealthReport(depth: string, report: bool): healthCertCore.HealthCertificate uses files, clock, shell, screen, random, secrets {
+function runHealthReport(depth: string, report: bool): healthCertCore.HealthCertificate uses files, clock, shell, screen, random, secrets, network {
   const t0 = clock.now()
   const context = healthContext()
   let specs: HealthSectionRows[] = []
@@ -171,7 +171,7 @@ function runHealthReport(depth: string, report: bool): healthCertCore.HealthCert
   }
 }
 
-function runAndRecordHealthReport(depth: string, report: bool): healthCertCore.HealthCertificate uses files, clock, shell, screen, random, secrets {
+function runAndRecordHealthReport(depth: string, report: bool): healthCertCore.HealthCertificate uses files, clock, shell, screen, random, secrets, network {
   const cert = runHealthReport(depth, report)
   if (!healthCertEnabled()) {
     return cert

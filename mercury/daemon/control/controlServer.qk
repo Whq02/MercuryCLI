@@ -35,7 +35,7 @@ type Has = { ok: bool, op: string, alive: bool, present: bool, ready: bool }
 
 type Noted = { ok: bool, op: string }
 
-type WireStatus = { pid: int, version: string, startedAt: int, uptimeSec: int, dir: string, workersLive: int, workersTotal: int, maxInflight: int, leaseCount: int, proto: int, degraded: bool, degradedReason?: string, warmRunners?: int }
+type WireStatus = { pid: int, version: string, startedAt: int, uptimeSec: int, dir: string, workersLive: int, workersTotal: int, maxInflight: int, leaseCount: int, proto: int, degraded: bool, degradedReason?: string, warmRunners?: int, publishHealth?: durablePublish.DurablePublishHealth }
 
 type Status = { ok: bool, op: string, status: WireStatus }
 
@@ -366,7 +366,7 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
     const sup = roster.getRespawnState()
     const status: Status = { ok: true, op: "status", status: {
       pid: shell.self(), version: controlSocket.currentVersion(), startedAt: boot.startedAt, uptimeSec: (now - boot.startedAt) / 1000, dir: boot.dir, workersLive: max(0, roster.liveCount() - warmRunner.warmRunnerCount()),
-      workersTotal: max(0, roster.totalCount() - warmRunner.warmRunnerCount()), maxInflight: boot.maxInflight, leaseCount: 0, proto: protocol.MERCURY_DAEMON_PROTO, degraded: sup.degraded, degradedReason: sup.degraded ? sup.reason : null, warmRunners: warmRunner.warmRunnerCount()
+      workersTotal: max(0, roster.totalCount() - warmRunner.warmRunnerCount()), maxInflight: boot.maxInflight, leaseCount: 0, proto: protocol.MERCURY_DAEMON_PROTO, degraded: sup.degraded, degradedReason: sup.degraded ? sup.reason : null, warmRunners: warmRunner.warmRunnerCount(), publishHealth: durablePublish.durablePublishHealth()
     } }
     return json.stringify(status)
   }

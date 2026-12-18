@@ -1,0 +1,252 @@
+type BootRecoveryScope = "session" | "daemon"
+
+type JournalRecoverySummary = { scanned: int, rolledForward: string[], compensated: string[], waiting: string[], unrecoverable: string[] }
+
+type SweptTemps = { dirsSwept: int, removed: int }
+
+type EpochSweep = { listsChecked: int, removed: int }
+
+type DaemonRecords = { state: "live" | "clean" | "reconciled", cleaned: string[] }
+
+type BootRecoveryReport = {
+  schema: int,
+  scope: BootRecoveryScope,
+  startedAt: string,
+  durationMs: int,
+  orphanTemps: SweptTemps,
+  runJournal: JournalRecoverySummary | null,
+  changeSetJournal: JournalRecoverySummary | null,
+  deadEpochTasks: EpochSweep,
+  daemonRecords: DaemonRecords | null,
+  quarantine: { total: int, recent: int },
+  errors: string[],
+  notes: string[]
+}
+
+type BootRecoveryState = { phase: "pending" | "running" | "done", report: BootRecoveryReport | null }
+
+type BootRecoveryStatusLine = { text: string, tone: "ok" | "warn" | "neutral" }
+
+type OrphanCount = { dirs: int, stale: int }
+
+const SWEEP_DIR_CAP = 128
+
+const TASK_LIST_CAP = 64
+
+const RECENT_QUARANTINE_WINDOW_MS = 86400000
+
+let state: BootRecoveryState = { phase: "pending", report: null }
+
+door function getBootRecovery(): BootRecoveryState {
+  return state
+}
+
+door function setBootRecovery(next: BootRecoveryState) {
+  state = next
+}
+
+function bootRecoveryStatusLine(s: BootRecoveryState): BootRecoveryStatusLine | null {
+  if (s.phase == "running") {
+    return { text: "reconciling durable state (journal scan in flight)\u{2026}", tone: "neutral" }
+  }
+  const r = s.report
+  if (s.phase != "done" || r == null) {
+    return null
+  }
+  const run = r.runJournal
+  const changeSet = r.changeSetJournal
+  const journalWork = (run != null ? run.rolledForward.length + run.compensated.length : 0) + (changeSet != null ? changeSet.rolledForward.length + changeSet.compensated.length : 0)
+  const unrecoverable = (run?.unrecoverable.length ?? 0) + (changeSet?.unrecoverable.length ?? 0)
+  let parts: string[] = []
+  if (journalWork > 0) {
+    parts.push(`${journalWork} interrupted op(s) reconciled`)
+  }
+  if (r.orphanTemps.removed > 0) {
+    parts.push(`${r.orphanTemps.removed} orphan temp(s) swept`)
+  }
+  if (r.deadEpochTasks.removed > 0) {
+    parts.push(`${r.deadEpochTasks.removed} dead task file(s) reclaimed`)
+  }
+  const daemon = r.daemonRecords
+  if (daemon != null && daemon.state == "reconciled" && daemon.cleaned.length > 0) {
+    parts.push(`${daemon.cleaned.length} stale daemon record(s) reconciled`)
+  }
+  if (unrecoverable > 0) {
+    parts.push(`${unrecoverable} op(s) NEED ATTENTION (journal preserved)`)
+  }
+  if (r.errors.length > 0) {
+    parts.push(`${r.errors.length} recovery error(s)`)
+  }
+  if (parts.length == 0) {
+    return null
+  }
+  return { text: `boot recovery: ${parts.join(" \u{b7} ")}`, tone: unrecoverable > 0 || r.errors.length > 0 ? "warn" : "ok" }
+}
+
+function join(dir: string, name: string): string uses files {
+  return paths.join(filesPath.style(), dir, name)
+}
+
+function children(root: string): string[] uses files {
+  let out: string[] = []
+  const entries = files.list(root) catch {
+    return out
+  }
+  for (const entry of entries) {
+    if (!entry.name.startsWith(".")) {
+      out.push(entry.name)
+    }
+  }
+  return out
+}
+
+function collectSweepDirs(mut notes: string[]): string[] uses files, shell {
+  let dirs: string[] = []
+  let candidates = 0
+  const push = (d: string) => {
+    candidates += 1
+    if (dirs.length < SWEEP_DIR_CAP) {
+      dirs.push(d)
+    }
+  }
+  const home = settings.home() ?? ""
+  push(home)
+  push(join(home, "recovery"))
+  push(changeSetContracts.changeSetJournalDir())
+  const tasksRoot = join(home, "tasks")
+  for (const name of children(tasksRoot)) {
+    push(join(tasksRoot, name))
+  }
+  const daemon = controlSocket.daemonDir()
+  push(daemon)
+  push(join(daemon, "journal"))
+  push(join(daemon, "outcomes"))
+  const handoffRoot = join(daemon, "handoff")
+  for (const name of children(handoffRoot)) {
+    push(join(handoffRoot, name))
+  }
+  if (candidates > SWEEP_DIR_CAP) {
+    notes.push(`orphan sweep bounded to ${SWEEP_DIR_CAP}/${candidates} dirs this boot \u{2014} coverage is partial`)
+  }
+  return dirs
+}
+
+function sweepOrphanTemps(mut notes: string[]): SweptTemps uses files, shell, clock {
+  const dirs = collectSweepDirs(notes)
+  let removed = 0
+  for (const dir of dirs) {
+    removed += durablePublish.cleanupOrphanDurableTemps(dir).length
+  }
+  return { dirsSwept: dirs.length, removed }
+}
+
+function sweepTaskEpochs(mut errors: string[], mut notes: string[]): EpochSweep uses files, shell, clock, random {
+  let out: EpochSweep = { listsChecked: 0, removed: 0 }
+  const lists = children(join(settings.home() ?? "", "tasks"))
+  let epochBearing: string[] = []
+  for (const list of lists) {
+    const epoch = tasks.readTaskEpoch(list) catch {
+      continue
+    }
+    if (epoch > 0) {
+      epochBearing.push(list)
+    }
+  }
+  let toSweep = epochBearing
+  if (epochBearing.length > TASK_LIST_CAP) {
+    notes.push(`dead-epoch GC bounded to ${TASK_LIST_CAP}/${epochBearing.length} epoch-bearing lists this boot`)
+    toSweep = epochBearing.slice(0, TASK_LIST_CAP)
+  }
+  for (const list of toSweep) {
+    try {
+      out.removed += tasks.sweepDeadEpochTasks(list)
+      out.listsChecked += 1
+    } catch (e: tasks.TaskStoreFault) {
+      errors.push(`dead-epoch GC failed for "${list}": ${e.message}`)
+    }
+  }
+  return out
+}
+
+function recentQuarantines(startedMs: int, mut report: BootRecoveryReport) uses files, shell, clock, random, screen {
+  try {
+    const events = storeRecovery.readStoreRecoveryEvents()
+    report.quarantine.total = events.length
+    const cutoff = startedMs - RECENT_QUARANTINE_WINDOW_MS
+    let recent = 0
+    for (const e of events) {
+      const t = dates.parse(e.ts) catch {
+        continue
+      }
+      if (t >= cutoff) {
+        recent += 1
+      }
+    }
+    report.quarantine.recent = recent
+  } catch (e: files.Denied) {
+    report.errors.push(`store-recovery ledger read failed: ${e.path} could not be read`)
+  }
+}
+
+function runBootRecovery(scope: BootRecoveryScope): BootRecoveryReport uses files, shell, network, clock, random, screen {
+  const before = getBootRecovery()
+  const done = before.report
+  if (before.phase == "done" && done != null) {
+    return done
+  }
+  const startedMs = clock.now()
+  let errors: string[] = []
+  let notes: string[] = []
+  setBootRecovery({ phase: "running", report: null })
+  const orphanTemps = sweepOrphanTemps(notes)
+  const changeSetJournal = changeSetCommit.recoverChangeSetJournal()
+  const deadEpochTasks = sweepTaskEpochs(errors, notes)
+  const rec = reconcileRecords.reconcileDaemonRecords()
+  let report: BootRecoveryReport = {
+    schema: 1,
+    scope,
+    startedAt: dates.format(startedMs) ?? "",
+    durationMs: 0,
+    orphanTemps,
+    runJournal: null,
+    changeSetJournal,
+    deadEpochTasks,
+    daemonRecords: { state: rec.state, cleaned: rec.cleaned },
+    quarantine: { total: 0, recent: 0 },
+    errors,
+    notes
+  }
+  recentQuarantines(startedMs, report)
+  report.durationMs = clock.now() - startedMs
+  const finished: BootRecoveryState = { phase: "done", report }
+  setBootRecovery(finished)
+  const line = bootRecoveryStatusLine(finished)
+  if (line != null) {
+    debugLog.logForDebugging(`[recovery] ${line.text} (${report.durationMs}ms)`, "debug")
+  }
+  return report
+}
+
+function countOrphanDurableTemps(): OrphanCount uses files, shell, clock {
+  let notes: string[] = []
+  const dirs = collectSweepDirs(notes)
+  let stale = 0
+  const cutoff = clock.now() - 600000
+  for (const dir of dirs) {
+    const names = files.list(dir) catch (e: files.NotFound) {
+      continue
+    }
+    for (const entry of names) {
+      if (!durablePublish.isDurableTempName(entry.name)) {
+        continue
+      }
+      const s = files.stat(join(dir, entry.name)) catch (e: files.NotFound) {
+        continue
+      }
+      if (s.modified / 1000000 < cutoff) {
+        stale += 1
+      }
+    }
+  }
+  return { dirs: dirs.length, stale }
+}

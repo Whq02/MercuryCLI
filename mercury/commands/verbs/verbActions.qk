@@ -73,7 +73,7 @@ function outcomeJson(outcome: healthCertCore.RemedyOutcome | null): json.Value {
   return fields
 }
 
-function healthFixAction(only: string | null, yes: bool): int uses files, clock, shell, screen, random, secrets {
+function healthFixAction(only: string | null, yes: bool): int uses files, clock, shell, screen, random, secrets, network {
   if (!healthReport.healthCertEnabled()) {
     const refused: Map<string, json.Value> = { error: "health --fix requires MERCURY_HEALTH_CERT enabled", code: "cert-unavailable" }
     return emitted(refused, 1)

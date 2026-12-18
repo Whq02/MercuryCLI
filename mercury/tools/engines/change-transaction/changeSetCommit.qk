@@ -128,12 +128,18 @@ function removeEmptyParents(made: string[]) uses files {
   }
 }
 
-function recoverChangeSetJournal() uses files, shell, clock {
+function recoverChangeSetJournal(): recoveryOrchestrator.JournalRecoverySummary uses files, shell, clock {
+  let summary: recoveryOrchestrator.JournalRecoverySummary = { scanned: 0, rolledForward: [], compensated: [], waiting: [], unrecoverable: [] }
   for (const entry of listJournal()) {
-    if (entry.state != "running" || entry.kind != TEXT_CHANGE_SET_KIND) {
+    if (entry.kind != TEXT_CHANGE_SET_KIND) {
+      continue
+    }
+    summary.scanned += 1
+    if (entry.state == "committed" || entry.state == "compensated") {
       continue
     }
     if (entry.writerPid != shell.self() && shell.alive(entry.writerPid)) {
+      summary.waiting.push(entry.operationId)
       continue
     }
     let planned = 0
@@ -148,6 +154,7 @@ function recoverChangeSetJournal() uses files, shell, clock {
     }
     if (planned == entry.targets.length) {
       writeJournal({ ...entry, state: "committed", changedPaths: entry.targets.map(t => t.path), note: "recovered: every target had landed", at: clock.now() })
+      summary.rolledForward.push(entry.operationId)
       continue
     }
     let unresolved: string[] = []
@@ -159,10 +166,16 @@ function recoverChangeSetJournal() uses files, shell, clock {
     if (unresolved.length == 0) {
       removeEmptyParents(entry.made)
       writeJournal({ ...entry, state: "compensated", note: original == entry.targets.length ? "recovered: nothing had landed" : "recovered: every landed target was put back", at: clock.now() })
+      summary.compensated.push(entry.operationId)
     } else {
-      writeJournal({ ...entry, state: "unresolved", note: `unresolved: bytes at ${unresolved.join(", ")} match neither the original nor the planned output — recovery will not overwrite them; re-read those files and settle by hand (bundle retained: ${entry.bundleDir})`, at: clock.now() })
+      const note = `unresolved: bytes at ${unresolved.join(", ")} match neither the original nor the planned output — recovery will not overwrite them; re-read those files and settle by hand (bundle retained: ${entry.bundleDir})`
+      if (entry.state != "unresolved" || entry.note != note) {
+        writeJournal({ ...entry, state: "unresolved", note, at: clock.now() })
+      }
+      summary.unrecoverable.push(entry.operationId)
     }
   }
+  return summary
 }
 
 function makeParents(path: string, mut made: string[]) uses files {
