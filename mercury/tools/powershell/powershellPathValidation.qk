@@ -1,0 +1,468 @@
+type PathConfig = { operation: "read" | "write", paths: string[], leafOnly: string[], switches: string[], values: string[], positionalSkip: int, optionalWrite: bool }
+
+type ExtractResult = { paths: string[], operation: "read" | "write", unvalidatable: bool, optionalWrite: bool, hasConfig: bool }
+
+type ResolveResult = { allowed: bool, resolvedPath: string, reason: permissions.PermissionDecisionReason | null }
+
+const PS_DASH_RE = regex.compile("^[-\u{2013}\u{2014}\u{2015}]", "")
+const GLOB_CHAR = regex.compile("[*?\\[\\]]", "")
+const LAST_SEGMENT = regex.compile("/[^/]*$", "")
+const DRIVE_QUALIFIED = regex.compile("^[A-Za-z]:/", "")
+const WINDOWS_PROVIDER = regex.compile("^[A-Za-z0-9]{2,}:", "")
+const POSIX_PROVIDER = regex.compile("^[A-Za-z0-9]+:", "")
+
+const PATH_CONFIG = pathConfigs()
+
+const REMOVAL_CANONICAL = "remove-item"
+
+const ENV_CONTENT_CMDLETS = ["get-content", "select-string", "format-hex", "select-xml", "copy-item", "move-item"]
+
+function pathConfigs(): Map<string, PathConfig> {
+  let made: Map<string, PathConfig> = new Map()
+  made.set("set-content", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-passthru", "-force", "-whatif", "-confirm", "-usetransaction", "-nonewline", "-asbytestream"], values: ["-value", "-filter", "-include", "-exclude", "-credential", "-encoding", "-stream"], positionalSkip: 0, optionalWrite: false })
+  made.set("add-content", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-passthru", "-force", "-whatif", "-confirm", "-usetransaction", "-nonewline", "-asbytestream"], values: ["-value", "-filter", "-include", "-exclude", "-credential", "-encoding", "-stream"], positionalSkip: 0, optionalWrite: false })
+  made.set("remove-item", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-recurse", "-force", "-whatif", "-confirm", "-usetransaction"], values: ["-filter", "-include", "-exclude", "-credential", "-stream"], positionalSkip: 0, optionalWrite: false })
+  made.set("clear-content", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-force", "-whatif", "-confirm", "-usetransaction"], values: ["-filter", "-include", "-exclude", "-credential", "-stream"], positionalSkip: 0, optionalWrite: false })
+  made.set("out-file", { operation: "write", paths: ["-filepath", "-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-append", "-force", "-noclobber", "-nonewline", "-whatif", "-confirm"], values: ["-inputobject", "-encoding", "-width"], positionalSkip: 0, optionalWrite: false })
+  made.set("tee-object", { operation: "write", paths: ["-filepath", "-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-append"], values: ["-inputobject", "-variable", "-encoding"], positionalSkip: 0, optionalWrite: false })
+  made.set("export-csv", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-append", "-force", "-noclobber", "-notypeinformation", "-includetypeinformation", "-useculture", "-noheader", "-whatif", "-confirm"], values: ["-inputobject", "-delimiter", "-encoding", "-quotefields", "-usequotes"], positionalSkip: 0, optionalWrite: false })
+  made.set("export-clixml", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-force", "-noclobber", "-whatif", "-confirm"], values: ["-inputobject", "-depth", "-encoding"], positionalSkip: 0, optionalWrite: false })
+  made.set("new-item", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: ["-name"], switches: ["-force", "-whatif", "-confirm", "-usetransaction"], values: ["-itemtype", "-value", "-credential", "-type"], positionalSkip: 0, optionalWrite: false })
+  made.set("copy-item", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp", "-destination"], leafOnly: [], switches: ["-container", "-force", "-passthru", "-recurse", "-whatif", "-confirm", "-usetransaction"], values: ["-filter", "-include", "-exclude", "-credential", "-fromsession", "-tosession"], positionalSkip: 0, optionalWrite: false })
+  made.set("move-item", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp", "-destination"], leafOnly: [], switches: ["-force", "-passthru", "-whatif", "-confirm", "-usetransaction"], values: ["-filter", "-include", "-exclude", "-credential"], positionalSkip: 0, optionalWrite: false })
+  made.set("rename-item", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-force", "-passthru", "-whatif", "-confirm", "-usetransaction"], values: ["-newname", "-credential", "-filter", "-include", "-exclude"], positionalSkip: 0, optionalWrite: false })
+  made.set("set-item", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-force", "-passthru", "-whatif", "-confirm", "-usetransaction"], values: ["-value", "-credential", "-filter", "-include", "-exclude"], positionalSkip: 0, optionalWrite: false })
+  made.set("set-itemproperty", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-passthru", "-force", "-whatif", "-confirm", "-usetransaction"], values: ["-name", "-value", "-type", "-filter", "-include", "-exclude", "-credential", "-inputobject"], positionalSkip: 0, optionalWrite: false })
+  made.set("new-itemproperty", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-force", "-whatif", "-confirm", "-usetransaction"], values: ["-name", "-value", "-propertytype", "-type", "-filter", "-include", "-exclude", "-credential"], positionalSkip: 0, optionalWrite: false })
+  made.set("remove-itemproperty", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-force", "-whatif", "-confirm", "-usetransaction"], values: ["-name", "-filter", "-include", "-exclude", "-credential"], positionalSkip: 0, optionalWrite: false })
+  made.set("clear-item", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-force", "-whatif", "-confirm", "-usetransaction"], values: ["-filter", "-include", "-exclude", "-credential"], positionalSkip: 0, optionalWrite: false })
+  made.set("export-alias", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-append", "-force", "-noclobber", "-passthru", "-whatif", "-confirm"], values: ["-name", "-description", "-scope", "-as"], positionalSkip: 0, optionalWrite: false })
+  made.set("expand-archive", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp", "-destinationpath"], leafOnly: [], switches: ["-force", "-passthru", "-whatif", "-confirm"], values: [], positionalSkip: 0, optionalWrite: false })
+  made.set("compress-archive", { operation: "write", paths: ["-path", "-literalpath", "-pspath", "-lp", "-destinationpath"], leafOnly: [], switches: ["-force", "-update", "-passthru", "-whatif", "-confirm"], values: ["-compressionlevel"], positionalSkip: 0, optionalWrite: false })
+  made.set("invoke-webrequest", { operation: "write", paths: ["-outfile", "-infile"], leafOnly: [], switches: ["-allowinsecureredirect", "-allowunencryptedauthentication", "-disablekeepalive", "-nobodyprogress", "-passthru", "-preservefileauthorizationmetadata", "-resume", "-skipcertificatecheck", "-skipheadervalidation", "-skiphttperrorcheck", "-usebasicparsing", "-usedefaultcredentials"], values: ["-uri", "-method", "-body", "-contenttype", "-headers", "-maximumredirection", "-maximumretrycount", "-proxy", "-proxycredential", "-retryintervalsec", "-sessionvariable", "-timeoutsec", "-token", "-transferencoding", "-useragent", "-websession", "-credential", "-authentication", "-certificate", "-certificatethumbprint", "-form", "-httpversion"], positionalSkip: 1, optionalWrite: true })
+  made.set("invoke-restmethod", { operation: "write", paths: ["-outfile", "-infile"], leafOnly: [], switches: ["-allowinsecureredirect", "-allowunencryptedauthentication", "-disablekeepalive", "-nobodyprogress", "-passthru", "-preservefileauthorizationmetadata", "-resume", "-skipcertificatecheck", "-skipheadervalidation", "-skiphttperrorcheck", "-usebasicparsing", "-usedefaultcredentials", "-followrellink"], values: ["-uri", "-method", "-body", "-contenttype", "-headers", "-maximumredirection", "-maximumretrycount", "-proxy", "-proxycredential", "-retryintervalsec", "-sessionvariable", "-timeoutsec", "-token", "-transferencoding", "-useragent", "-websession", "-credential", "-authentication", "-certificate", "-certificatethumbprint", "-form", "-httpversion", "-maximumfollowrellink", "-responseheaderstvariable", "-statuscodevariable"], positionalSkip: 1, optionalWrite: true })
+  made.set("get-content", { operation: "read", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-force", "-usetransaction", "-wait", "-raw", "-asbytestream"], values: ["-readcount", "-totalcount", "-tail", "-first", "-head", "-last", "-filter", "-include", "-exclude", "-credential", "-delimiter", "-encoding", "-stream"], positionalSkip: 0, optionalWrite: false })
+  made.set("get-childitem", { operation: "read", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-recurse", "-force", "-name", "-usetransaction", "-followsymlink", "-directory", "-file", "-hidden", "-readonly", "-system"], values: ["-filter", "-include", "-exclude", "-depth", "-attributes", "-credential"], positionalSkip: 0, optionalWrite: false })
+  made.set("get-item", { operation: "read", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-force", "-usetransaction"], values: ["-filter", "-include", "-exclude", "-credential", "-stream"], positionalSkip: 0, optionalWrite: false })
+  made.set("get-itemproperty", { operation: "read", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-usetransaction"], values: ["-name", "-filter", "-include", "-exclude", "-credential"], positionalSkip: 0, optionalWrite: false })
+  made.set("get-itempropertyvalue", { operation: "read", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-usetransaction"], values: ["-name", "-filter", "-include", "-exclude", "-credential"], positionalSkip: 0, optionalWrite: false })
+  made.set("get-filehash", { operation: "read", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: [], values: ["-algorithm", "-inputstream"], positionalSkip: 0, optionalWrite: false })
+  made.set("get-acl", { operation: "read", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-audit", "-allcentralaccesspolicies", "-usetransaction"], values: ["-inputobject", "-filter", "-include", "-exclude"], positionalSkip: 0, optionalWrite: false })
+  made.set("format-hex", { operation: "read", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-raw"], values: ["-inputobject", "-encoding", "-count", "-offset"], positionalSkip: 0, optionalWrite: false })
+  made.set("test-path", { operation: "read", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-isvalid", "-usetransaction"], values: ["-filter", "-include", "-exclude", "-pathtype", "-credential", "-olderthan", "-newerthan"], positionalSkip: 0, optionalWrite: false })
+  made.set("resolve-path", { operation: "read", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-relative", "-usetransaction", "-force"], values: ["-credential", "-relativebasepath"], positionalSkip: 0, optionalWrite: false })
+  made.set("convert-path", { operation: "read", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-usetransaction"], values: [], positionalSkip: 0, optionalWrite: false })
+  made.set("select-string", { operation: "read", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-simplematch", "-casesensitive", "-quiet", "-list", "-notmatch", "-allmatches", "-noemphasis", "-raw"], values: ["-inputobject", "-pattern", "-include", "-exclude", "-encoding", "-context", "-culture"], positionalSkip: 0, optionalWrite: false })
+  made.set("set-location", { operation: "read", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-passthru", "-usetransaction"], values: ["-stackname"], positionalSkip: 0, optionalWrite: false })
+  made.set("push-location", { operation: "read", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: ["-passthru", "-usetransaction"], values: ["-stackname"], positionalSkip: 0, optionalWrite: false })
+  made.set("pop-location", { operation: "read", paths: [], leafOnly: [], switches: ["-passthru", "-usetransaction"], values: ["-stackname"], positionalSkip: 0, optionalWrite: false })
+  made.set("select-xml", { operation: "read", paths: ["-path", "-literalpath", "-pspath", "-lp"], leafOnly: [], switches: [], values: ["-xml", "-content", "-xpath", "-namespace"], positionalSkip: 0, optionalWrite: false })
+  made.set("get-winevent", { operation: "read", paths: ["-path"], leafOnly: [], switches: ["-force", "-oldest"], values: ["-listlog", "-logname", "-listprovider", "-providername", "-maxevents", "-computername", "-credential", "-filterxpath", "-filterxml", "-filterhashtable"], positionalSkip: 0, optionalWrite: false })
+  return made
+}
+
+function isComplexColonValue(value: string): bool {
+  return value.includes(",") || value.startsWith("(") || value.startsWith("[") || value.startsWith("@{") || value.includes("`") || value.includes("@(") || value.includes("$")
+}
+
+function isCommonSwitch(name: string): bool {
+  return name == "-verbose" || name == "-debug"
+}
+
+function matchParameterCategory(name: string, config: PathConfig): string {
+  if (config.paths.includes(name)) {
+    return "path"
+  }
+  if (config.leafOnly.includes(name)) {
+    return "leaf"
+  }
+  if (config.switches.includes(name) || isCommonSwitch(name)) {
+    return "switch"
+  }
+  if (config.values.includes(name) || commonParameters.COMMON_PARAMETERS.includes(name)) {
+    return "value"
+  }
+  if (name.length < 2) {
+    return ""
+  }
+  let candidates: string[][] = []
+  for (const p of config.paths) {
+    candidates.push([p, "path"])
+  }
+  for (const p of config.leafOnly) {
+    candidates.push([p, "leaf"])
+  }
+  for (const p of config.switches) {
+    candidates.push([p, "switch"])
+  }
+  for (const p of config.values) {
+    candidates.push([p, "value"])
+  }
+  for (const p of commonParameters.COMMON_PARAMETERS) {
+    candidates.push([p, isCommonSwitch(p) ? "switch" : "value"])
+  }
+  let seen: Map<string, string> = new Map()
+  for (const c of candidates) {
+    if (c[0].startsWith(name) && !seen.has(c[0])) {
+      seen.set(c[0], c[1])
+    }
+  }
+  if (seen.size != 1) {
+    return ""
+  }
+  for (const category of seen.values()) {
+    return category
+  }
+  return ""
+}
+
+function isStaticElementType(type: powershellParser.ElementClass | null): bool {
+  return type == null || type == "StringConstant" || type == "Parameter"
+}
+
+function unquoted(raw: string): string {
+  let v = raw
+  if (v.startsWith("'") || v.startsWith("\"")) {
+    v = v.slice(1)
+  }
+  if (v.endsWith("'") || v.endsWith("\"")) {
+    v = v.slice(0, v.length - 1)
+  }
+  return v
+}
+
+function isUnsafeLeafName(raw: string): bool {
+  const v = unquoted(raw)
+  return v.includes("/") || v.includes("\\") || v == "." || v == ".."
+}
+
+function normDash(arg: string): string {
+  return regex.test(PS_DASH_RE, arg) ? "-" + arg.slice(1) : arg
+}
+
+function childTypeAt(element: powershellParser.ParsedCommandElement, i: int): powershellParser.ElementClass | null {
+  const children = element.children
+  if (children == null) {
+    return null
+  }
+  const list = children.at(i)
+  return list == null || list.length == 0 ? null : list[0].type
+}
+
+function extractPaths(element: powershellParser.ParsedCommandElement): ExtractResult {
+  const config = PATH_CONFIG.get(powershellReadOnlyValidation.resolveToCanonical(element.name))
+  if (config == null) {
+    return { paths: [], operation: "read", unvalidatable: false, optionalWrite: false, hasConfig: false }
+  }
+  let found: string[] = []
+  let unvalidatable = false
+  let positionalSeen = 0
+  let i = 0
+  while (i < element.args.length) {
+    const arg = element.args[i]
+    const argType = powershellParser.argumentTypeAt(element, i)
+    if (powershellParser.isPowerShellParameter(arg, argType)) {
+      const normed = normDash(arg)
+      const colon = normed.indexOf(":", 1)
+      const rawName = (colon == -1 ? normed : normed.slice(0, colon)).toLowerCase()
+      const colonValue = colon == -1 ? null : normed.slice(colon + 1)
+      const category = matchParameterCategory(rawName, config)
+      if (category == "") {
+        unvalidatable = true
+      } else if (category == "path" || category == "leaf") {
+        if (colonValue != null) {
+          if (colonValue == "" || isComplexColonValue(colonValue) || !isStaticElementType(childTypeAt(element, i)) || (category == "leaf" && isUnsafeLeafName(colonValue))) {
+            unvalidatable = true
+          } else if (category == "path") {
+            found.push(colonValue)
+          }
+        } else if (i + 1 < element.args.length) {
+          const nextArg = element.args[i + 1]
+          const nextType = powershellParser.argumentTypeAt(element, i + 1)
+          if (powershellParser.isPowerShellParameter(nextArg, nextType)) {
+            unvalidatable = true
+          } else {
+            i += 1
+            if (!isStaticElementType(nextType) || (category == "leaf" && isUnsafeLeafName(nextArg))) {
+              unvalidatable = true
+            } else if (category == "path") {
+              found.push(nextArg)
+            }
+          }
+        } else {
+          unvalidatable = true
+        }
+      } else if (category == "value") {
+        if (colonValue != null) {
+          if (isComplexColonValue(colonValue)) {
+            unvalidatable = true
+          }
+        } else if (i + 1 < element.args.length) {
+          const nextType = powershellParser.argumentTypeAt(element, i + 1)
+          if (!powershellParser.isPowerShellParameter(element.args[i + 1], nextType)) {
+            i += 1
+            if (!isStaticElementType(nextType)) {
+              unvalidatable = true
+            }
+          }
+        }
+      }
+      i += 1
+      continue
+    }
+    positionalSeen += 1
+    if (config.paths.length > 0 && positionalSeen > config.positionalSkip) {
+      if (isStaticElementType(argType)) {
+        found.push(arg)
+      } else {
+        unvalidatable = true
+      }
+    }
+    i += 1
+  }
+  return { paths: found, operation: config.operation, unvalidatable, optionalWrite: config.optionalWrite, hasConfig: true }
+}
+
+function other(reason: string): permissions.PermissionDecisionReason {
+  return { type: "other", reason }
+}
+
+function notAllowed(resolvedPath: string, reason: permissions.PermissionDecisionReason): ResolveResult {
+  return { allowed: false, resolvedPath, reason }
+}
+
+function resolveOperandPath(path: string, cwd: string): string {
+  if (path.startsWith("/") || regex.test(DRIVE_QUALIFIED, path)) {
+    return path
+  }
+  return `${cwd}/${path}`
+}
+
+function canonicalise(path: string): string uses files {
+  return fsOperations.safeResolvePath(path).resolvedPath
+}
+
+function matchDeny(path: string, context: permissions.ToolPermissionContext, permType: string): permissions.PermissionRule | null uses files, shell {
+  return filesystem.matchingRuleForInput(path, context, permType, "deny")
+}
+
+function resolveAndDecide(rawPath: string, cwd: string, context: permissions.ToolPermissionContext, operation: string): ResolveResult uses files, shell, random {
+  let path = pathValidation.expandTilde(unquoted(rawPath))
+  const remote = filesystem.checkUncPathPermission(path, context, operation == "read" ? "read" : "edit")
+  if (remote != null) {
+    const reason = remote.decisionReason
+    return { allowed: remote.behavior == "allow", resolvedPath: path, reason: remote.behavior == "ask" && reason != null && reason.type == "rule" ? { type: "safetyCheck", reason: remote.message, operatorOnly: true } : reason ?? null }
+  }
+  path = path.split("\\").join("/")
+  if (path.includes("`")) {
+    return notAllowed(path, other("A backtick escape cannot be statically validated."))
+  }
+  if (path.includes("::")) {
+    return notAllowed(path.slice(path.indexOf("::") + 2), other("A module-qualified provider path cannot be statically validated."))
+  }
+  if (windowsPath.containsWindowsDevicePath(path)) {
+    return notAllowed(path, other(windowsPath.WINDOWS_DEVICE_PATH_MESSAGE))
+  }
+  if (path.includes("$") || path.includes("%")) {
+    return notAllowed(path, other("Variable-expansion syntax requires manual approval."))
+  }
+  if (regex.test(files.system() == "windows" ? WINDOWS_PROVIDER : POSIX_PROVIDER, path)) {
+    return notAllowed(path, other(`The path ${path} uses a non-filesystem provider.`))
+  }
+  const glob = regex.find(GLOB_CHAR, path, 0)
+  if (glob != null) {
+    if (operation != "read") {
+      return notAllowed(path, other("Globs are not allowed in write operations; provide an exact path."))
+    }
+    const head = regex.replace(LAST_SEGMENT, path.slice(0, glob.start), "")
+    const resolved = resolveOperandPath(head == "" ? "." : head, cwd)
+    const deny = matchDeny(resolved, context, "read")
+    if (deny != null) {
+      return notAllowed(resolved, { type: "rule", rule: deny })
+    }
+    return notAllowed(resolved, other("A glob cannot be statically validated because symlinks inside the expansion are not examined."))
+  }
+  return decideResolved(canonicalise(resolveOperandPath(path, cwd)), context, operation)
+}
+
+function decideResolved(resolved: string, context: permissions.ToolPermissionContext, operation: string): ResolveResult uses files, shell, random {
+  const permType = operation == "read" ? "read" : "edit"
+  const deny = matchDeny(resolved, context, permType)
+  if (deny != null) {
+    return notAllowed(resolved, { type: "rule", rule: deny })
+  }
+  if (operation == "write") {
+    if (filesystem.checkEditableInternalPath(resolved, null).behavior == "allow") {
+      return { allowed: true, resolvedPath: resolved, reason: null }
+    }
+    const safety = filesystem.checkPathSafetyForAutoEdit(resolved, null, context)
+    if (!safety.safe) {
+      return notAllowed(resolved, { type: "safetyCheck", reason: safety.message, operatorOnly: safety.operatorOnly })
+    }
+  }
+  if (filesystem.pathInAllowedWorkingPath(resolved, null) && (operation == "read" || context.mode == "implement")) {
+    return { allowed: true, resolvedPath: resolved, reason: null }
+  }
+  if (operation == "read" && filesystem.checkReadableInternalPath(resolved, null).behavior == "allow") {
+    return { allowed: true, resolvedPath: resolved, reason: null }
+  }
+  if (filesystem.matchingRuleForInput(resolved, context, permType, "allow") != null) {
+    return { allowed: true, resolvedPath: resolved, reason: null }
+  }
+  return { allowed: false, resolvedPath: resolved, reason: null }
+}
+
+function isDangerousRemovalRawPath(path: string): bool uses files, shell {
+  return pathValidation.isDangerousRemovalPath(pathValidation.expandTilde(unquoted(path)).split("\\").join("/"))
+}
+
+function dangerousRemovalDeny(path: string): permissions.PermissionResult {
+  return { behavior: "deny", message: `Remove-Item of "${path}" is refused: this location is under blanket protection against deletion and cannot be approved.`, decisionReason: other(`Dangerous removal of a protected path: ${path}`) }
+}
+
+function formatDirs(): string uses files, shell {
+  const dirs = filesystem.allWorkingDirectories().map(d => `'${d}'`)
+  return dirs.length <= 5 ? dirs.join(", ") : `${dirs.slice(0, 5).join(", ")} and ${dirs.length - 5} more`
+}
+
+function reasonWords(decision: ResolveResult): string | null {
+  const reason = decision.reason
+  if (reason == null) {
+    return null
+  }
+  switch (reason.type) {
+    case "other":
+      return reason.reason
+    case "safetyCheck":
+      return reason.reason
+  }
+  return null
+}
+
+function pathMessage(canonical: string, decision: ResolveResult): string uses files, shell {
+  return reasonWords(decision) ?? `${canonical} needs permission for ${decision.resolvedPath}. The starting folder is ${formatDirs()}.`
+}
+
+function redirMessage(decision: ResolveResult): string uses files, shell {
+  return reasonWords(decision) ?? `Writing the redirection target ${decision.resolvedPath} needs permission. The starting folder is ${formatDirs()}.`
+}
+
+function isRuleReason(decision: ResolveResult): bool {
+  const reason = decision.reason
+  return reason != null && reason.type == "rule"
+}
+
+function editGrant(resolvedPath: string): permissions.PermissionUpdate uses files, shell {
+  return permissionUpdate.createEditRuleSuggestion(filesystem.getDirectoryForPath(resolvedPath), "session") ?? { type: "addRules", rules: [{ toolName: "Edit", ruleContent: `/${resolvedPath.split("\\").join("/")}` }], behavior: "allow", destination: "session" }
+}
+
+function askForPath(canonical: string, decision: ResolveResult, operation: string): permissions.PermissionResult uses files, shell {
+  const message = pathMessage(canonical, decision)
+  let suggestions: permissions.PermissionUpdate[] = []
+  if (decision.resolvedPath != "") {
+    if (operation == "read") {
+      const suggestion = permissionUpdate.createReadRuleSuggestion(filesystem.getDirectoryForPath(decision.resolvedPath), "session")
+      if (suggestion != null) {
+        suggestions.push(suggestion)
+      }
+    } else {
+      suggestions.push(editGrant(decision.resolvedPath))
+      suggestions.push({ type: "setMode", destination: "session", mode: "implement" })
+    }
+  }
+  const asked: permissions.PermissionResult = { behavior: "ask", message, decisionReason: decision.reason ?? { type: "workingDir", reason: message } }
+  return suggestions.length > 0 ? { ...asked, suggestions } : asked
+}
+
+function checkPowerShellCwd(cwd: string, shellCwd: string, context: permissions.ToolPermissionContext): permissions.PermissionResult | null uses files, shell, random {
+  const decision = resolveAndDecide(cwd, shellCwd, context, "read")
+  if (decision.allowed) {
+    return null
+  }
+  const reason = decision.reason
+  if (reason != null && reason.type == "rule") {
+    return { behavior: "deny", message: pathMessage("set-location", decision), decisionReason: reason }
+  }
+  return askForPath("set-location", decision, "read")
+}
+
+function checkOneCommand(command: powershellParser.ParsedCommandElement, cwd: string, context: permissions.ToolPermissionContext): permissions.PermissionResult | null uses files, shell, random {
+  const extracted = extractPaths(command)
+  const canonical = powershellReadOnlyValidation.resolveToCanonical(command.name)
+  if (extracted.operation != "read" && !extracted.optionalWrite && extracted.paths.length == 0 && extracted.hasConfig) {
+    return { behavior: "ask", message: `${canonical} has no determinable write target.`, decisionReason: other("A write operation with no target.") }
+  }
+  let firstAsk: permissions.PermissionResult | null = null
+  for (const rawPath of extracted.paths) {
+    if (canonical == REMOVAL_CANONICAL && isDangerousRemovalRawPath(rawPath)) {
+      return dangerousRemovalDeny(rawPath)
+    }
+    const decision = resolveAndDecide(rawPath, cwd, context, extracted.operation)
+    if (canonical == REMOVAL_CANONICAL && isDangerousRemovalRawPath(decision.resolvedPath)) {
+      return dangerousRemovalDeny(decision.resolvedPath)
+    }
+    if (!decision.allowed) {
+      const reason = decision.reason
+      if (reason != null && reason.type == "rule") {
+        return { behavior: "deny", message: pathMessage(canonical, decision), decisionReason: reason }
+      }
+      firstAsk = firstAsk ?? askForPath(canonical, decision, extracted.operation)
+      continue
+    }
+    const envAsk = ENV_CONTENT_CMDLETS.includes(canonical) ? filesystem.envFileReadAsk(decision.resolvedPath, context, []) : null
+    if (envAsk != null && firstAsk == null) {
+      const envReason = envAsk.decisionReason
+      firstAsk = envReason == null ? { behavior: "ask", message: envAsk.message } : { behavior: "ask", message: envAsk.message, decisionReason: envReason }
+    }
+  }
+  if (firstAsk != null) {
+    return firstAsk
+  }
+  if (extracted.unvalidatable) {
+    return { behavior: "ask", message: `${canonical} has an argument (array literal, sub-expression, or unrecognised parameter) beyond static checking.`, decisionReason: other("An unvalidatable path argument.") }
+  }
+  return null
+}
+
+function checkPathConstraints(parsed: powershellParser.ParsedPowerShellCommand, context: permissions.ToolPermissionContext, compoundCommandHasCd: bool, cwd: string): permissions.PermissionResult uses files, shell, random {
+  if (!parsed.valid) {
+    return { behavior: "passthrough", message: "Paths cannot be validated on an unparseable command." }
+  }
+  let firstAsk: permissions.PermissionResult | null = null
+  for (const statement of powershellParser.getPipelineSegments(parsed)) {
+    if (compoundCommandHasCd && firstAsk == null) {
+      firstAsk = { behavior: "ask", message: "This compound changes the working directory (Set-Location / Push-Location / Pop-Location / New-PSDrive), so relative paths cannot be validated against the original working directory.", decisionReason: other("A compound directory change makes relative paths unresolvable.") }
+    }
+    for (const cmd of statement.commands.concat(statement.nestedCommands)) {
+      const verdict = checkOneCommand(cmd, cwd, context)
+      if (verdict == null) {
+        continue
+      }
+      if (verdict.behavior == "deny") {
+        return verdict
+      }
+      if (verdict.behavior == "ask" && firstAsk == null) {
+        firstAsk = verdict
+      }
+    }
+    for (const redir of statement.redirections) {
+      if (redir.isMerging || powershellParser.isNullRedirectionTarget(redir.target)) {
+        continue
+      }
+      const decision = resolveAndDecide(redir.target, cwd, context, "write")
+      if (decision.allowed) {
+        continue
+      }
+      const message = redirMessage(decision)
+      const reason = decision.reason
+      if (reason != null && reason.type == "rule") {
+        return { behavior: "deny", message, decisionReason: reason }
+      }
+      if (firstAsk == null) {
+        const asked: permissions.PermissionResult = { behavior: "ask", message, decisionReason: reason ?? { type: "workingDir", reason: message } }
+        firstAsk = decision.resolvedPath != "" ? { ...asked, suggestions: [editGrant(decision.resolvedPath), { type: "setMode", destination: "session", mode: "implement" }] } : asked
+      }
+    }
+  }
+  return firstAsk ?? { behavior: "passthrough", message: "Paths validated." }
+}
