@@ -1,0 +1,5 @@
+const DANGEROUS_SCRIPT_BLOCK_CMDLETS = ["invoke-command", "invoke-expression", "start-job", "start-threadjob", "register-scheduledjob", "register-engineevent", "register-objectevent", "register-wmievent", "new-pssession", "enter-pssession"]
+
+const FILEPATH_EXECUTION_CMDLETS = ["invoke-command", "start-job", "start-threadjob", "register-scheduledjob"]
+
+const MODULE_LOADING_CMDLETS = ["import-module", "ipmo", "install-module", "save-module", "update-module", "install-script", "save-script"]

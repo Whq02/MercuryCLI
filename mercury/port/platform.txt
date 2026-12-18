@@ -300,3 +300,7 @@ src/platform/settings/applySettingsChange.ts -> mercury/platform/settings/applyS
 src/platform/settings/mdm/probeMemo.ts -> mercury/platform/settings/mdm/probeMemo.qk (main loads the managed settings first thing; on Windows with the memo saying none, they load in a kept job and a find is told as a policySettings change)
 src/platform/settings/modelFacts.ts -> mercury/platform/settings/validation.qk (folded: the models key's shape is settingsSchema's, its per-id check is modelFactsRefinement)
 src/platform/storage/jsonRead.ts -> not needed: each reader of a settings or config file strips the byte-order mark itself (settings, globalConfig, sourceText, transcriptDecode, loadUserBindings)
+src/platform/shell/powershell/parser.ts -> mercury/platform/shell/powershell/powershellParser.qk (PowerShell's own parser reads the command as today's; the analysis program reaches it through an environment variable and Invoke-Expression rather than -EncodedCommand, since ours starts commands through sh and cmd, whose line is far shorter than an argv; today's byte budget is kept)
+src/platform/shell/powershell/readOnlyValidation.ts -> mercury/platform/shell/powershell/powershellReadOnlyValidation.qk (git and docker read their read-only tables and operand checks from permissions' readOnlyCommandValidation)
+src/platform/shell/powershell/commonParameters.ts -> mercury/platform/shell/powershell/commonParameters.qk
+src/platform/shell/powershell/dangerousCmdlets.ts -> mercury/platform/shell/powershell/dangerousCmdlets.qk
