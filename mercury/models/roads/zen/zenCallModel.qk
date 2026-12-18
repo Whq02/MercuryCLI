@@ -45,7 +45,7 @@ function zenAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null):
   const base = zenAccounts.zenApiBase()
   const root = base.slice(base.indexOf("/", 8))
   const responses = zenPins.zenWireShapeOf(asked) == "responses"
-  return { refusal: "", kind: "", model: asked, path: `${root}${responses ? "/responses" : "/chat/completions"}`, wire: responses ? "responses" : null }
+  return { refusal: "", kind: "", model: asked, path: `${root}${responses ? "/responses" : "/chat/completions"}`, wire: responses ? "responses" : null, notes: compatChatCallModel.namedNote("OpenCode Zen", asked, snapshot, true, "gateway") }
 }
 
 function zenElsewhere(target: route.Target, fault: dialog.Fault): route.Target | null uses shell {

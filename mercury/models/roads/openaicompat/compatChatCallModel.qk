@@ -63,6 +63,11 @@ function pinned(family: string, label: string, id: string, snapshot: compatRoadC
   return { refusal: "", kind: "", model: listed?.id ?? pin?.id ?? id, notes: unlisted ? [`${label} model list unavailable \u{2014} using the dated pins; the provider decides account access.`] : null }
 }
 
+function namedNote(label: string, model: string, snapshot: compatRoadCatalogue.Snapshot | null, byFetch: bool, decider: string): string[] | null {
+  const unread = snapshot == null || (snapshot.lastError ?? "") != "" || (byFetch ? snapshot.fetchedAtMs <= 0 : snapshot.models.length == 0)
+  return unread ? [`${label} model list unavailable \u{2014} the named id '${model}' is sent for the ${decider} to decide.`] : null
+}
+
 function notOffered(lane: string, model: string, offered: string[]): string uses secrets {
   return catalogueAdmission.modelNotOfferedByCatalogue(model, compatRoadAccounts.accountLabel(lane), offered)
 }

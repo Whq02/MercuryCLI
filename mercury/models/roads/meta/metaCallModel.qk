@@ -44,5 +44,5 @@ function metaAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null)
   if (snapshot != null && snapshot.fetchedAtMs > 0 && !snapshot.models.some(row => row.id.toLowerCase() == wanted)) {
     return { refusal: compatChatCallModel.notOffered("meta", model, snapshot.models.map(row => row.id)), kind, model }
   }
-  return { refusal: "", kind: "", model }
+  return { refusal: "", kind: "", model: model, notes: compatChatCallModel.namedNote("Meta", model, snapshot, true, "provider") }
 }
