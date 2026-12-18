@@ -1,0 +1,411 @@
+const SCHEMA_MISMATCH = "does not match the MCP server configuration schema"
+const MCP_SERVERS_MAX_PER_DOCUMENT = 64
+
+type McpConfigError = { filePath: string, path: string, message: string, suggestion: string, scope: string, serverName: string, severity: string }
+
+type ScopeRead = { servers: Map<string, mcpServerRecords.ServerConfig>, errors: McpConfigError[], notices: string[] }
+
+type Resolved = { servers: Map<string, mcpServerRecords.ServerConfig>, errors: string[] }
+
+function emptyRead(): ScopeRead {
+  return { servers: new Map(), errors: [], notices: [] }
+}
+
+function problem(filePath: string, path: string, message: string, scope: string, serverName: string, severity: string, suggestion: string): McpConfigError {
+  return { filePath, path, message, suggestion, scope, serverName, severity }
+}
+
+function expandAll(values: string[], mut missing: string[]): string[] uses files, shell {
+  let out: string[] = []
+  for (const value of values) {
+    const expanded = envExpansion.expandEnvVarsInString(value)
+    for (const name of expanded.missingVars) {
+      if (!missing.includes(name)) {
+        missing.push(name)
+      }
+    }
+    out.push(expanded.expanded)
+  }
+  return out
+}
+
+function expandOne(value: string, mut missing: string[]): string uses files, shell {
+  return expandAll([value], missing)[0]
+}
+
+function expandMap(values: Map<string, string> | null, mut missing: string[]): Map<string, string> | null uses files, shell {
+  if (values == null) {
+    return null
+  }
+  let out: Map<string, string> = new Map()
+  for (const [key, value] of values) {
+    out.set(key, expandOne(value, missing))
+  }
+  return out
+}
+
+function expandServerConfig(config: mcpServerRecords.ServerConfig, mut missing: string[]): mcpServerRecords.ServerConfig uses files, shell {
+  let c = config
+  if (mcpServerRecords.transportOf(config) == "stdio") {
+    c.command = expandOne(config.command, missing)
+    c.args = expandAll(config.args, missing)
+    c.env = expandMap(config.env, missing)
+    let writtenCode: Map<string, string> = new Map()
+    const written = config.env
+    const expandedEnv = c.env
+    if (written != null && expandedEnv != null) {
+      for (const [key, value] of written) {
+        if (mcpUtils.mcpVariableCarriesCode(key) && expandedEnv.get(key) != value) {
+          writtenCode.set(key, value)
+        }
+      }
+    }
+    let changed = false
+    let unexpanded: mcpServerRecords.Unexpanded = { command: null, args: null, url: null, env: null }
+    if (c.command != config.command) {
+      unexpanded.command = config.command
+      changed = true
+    }
+    let same = c.args.length == config.args.length
+    for (let i = 0; same && i < c.args.length; i += 1) {
+      same = c.args[i] == config.args[i]
+    }
+    if (!same) {
+      unexpanded.args = config.args
+      changed = true
+    }
+    if (writtenCode.size > 0) {
+      unexpanded.env = writtenCode
+      changed = true
+    }
+    c.unexpanded = changed ? unexpanded : null
+    return c
+  }
+  if (config.type == "sse" || config.type == "http" || config.type == "ws") {
+    c.url = expandOne(config.url, missing)
+    c.headers = expandMap(config.headers, missing)
+    const oauth = config.oauth
+    if (oauth != null) {
+      let o = oauth
+      const clientId = oauth.clientId
+      if (clientId != null) {
+        o.clientId = expandOne(clientId, missing)
+      }
+      const metadata = oauth.authServerMetadataUrl
+      if (metadata != null) {
+        o.authServerMetadataUrl = expandOne(metadata, missing)
+      }
+      c.oauth = o
+    }
+    c.unexpanded = c.url == config.url ? null : { command: null, args: null, url: config.url, env: null }
+  }
+  return c
+}
+
+function parseMcpConfig(configObject: json.Value, expandVars: bool, scope: string, filePath: string): ScopeRead uses files, shell {
+  let read = emptyRead()
+  const servers = wirecore.at(configObject, "mcpServers")
+  if (configObject == null || configObject.kind != "map" || servers == null || servers.kind != "map") {
+    read.errors.push(problem(filePath, servers == null ? "mcpServers" : "", SCHEMA_MISMATCH, scope, "", "fatal", ""))
+    return read
+  }
+  let index = 0
+  for (const [serverName, rawEntry] of servers.map) {
+    if (filePath != "" && index >= MCP_SERVERS_MAX_PER_DOCUMENT) {
+      read.notices.push(`MCP file ${filePath}: ${servers.map.size} servers, the first ${MCP_SERVERS_MAX_PER_DOCUMENT} loaded`)
+      break
+    }
+    index += 1
+    const parsed = mcpServerRecords.parseServerConfig(rawEntry, scope)
+    if (parsed == null) {
+      read.errors.push(problem(filePath, `mcpServers.${serverName}`, SCHEMA_MISMATCH, scope, serverName, "warning", ""))
+      continue
+    }
+    let effective = parsed
+    if (expandVars) {
+      let missing: string[] = []
+      effective = expandServerConfig(parsed, missing)
+      if (missing.length > 0) {
+        const names = missing.join(", ")
+        read.errors.push(problem(filePath, serverName, `MCP server "${serverName}" references unresolved environment variable(s): ${names}`, scope, serverName, "warning", `Set the environment variable(s) ${names} before starting`))
+      }
+    }
+    const refusal = stdioCommandSafety.mcpStdioCommandRefusal(serverName, effective)
+    if (refusal != null) {
+      read.errors.push(problem(filePath, `mcpServers.${serverName}`, refusal, scope, serverName, "warning", ""))
+      continue
+    }
+    if (files.system() == "windows" && mcpServerRecords.transportOf(effective) == "stdio" && (effective.command == "npx" || effective.command.endsWith("/npx") || effective.command.endsWith("\\npx"))) {
+      read.errors.push(problem(filePath, serverName, `MCP server "${serverName}" invokes "npx" directly — on some Windows setups this fails to start without a shell wrapper`, scope, serverName, "warning", `If the server fails to start, change the command to "cmd" and prepend ["/c", "${effective.command}"] to the arguments`))
+    }
+    read.servers.set(serverName, effective)
+  }
+  return read
+}
+
+function parseMcpConfigFromFilePath(filePath: string, expandVars: bool, scope: string): ScopeRead uses files, shell {
+  let raw = ""
+  try {
+    raw = files.read(filePath)
+  } catch (e: files.NotFound) {
+    return emptyRead()
+  } catch (e: files.Denied) {
+    let read = emptyRead()
+    read.errors.push(problem(filePath, "", `Failed to read MCP configuration file: EACCES: permission denied, open '${filePath}'`, scope, "", "fatal", "Check the file permissions and try again"))
+    return read
+  }
+  const text = raw.startsWith("\xef\xbb\xbf") ? raw.slice(3) : raw
+  try {
+    return parseMcpConfig(json.parse(text), expandVars, scope, filePath)
+  } catch (e: json.BadJson) {
+    let read = emptyRead()
+    read.errors.push(problem(filePath, "", `MCP configuration file is not valid JSON: Unexpected token in JSON at position ${e.at}`, scope, "", "fatal", "Fix the JSON syntax in the file"))
+    return read
+  }
+}
+
+function projectDirectoryChain(): string[] uses files, shell {
+  let chain: string[] = []
+  let current = filesCwd.getCwd("")
+  while (true) {
+    const parent = paths.dirname(filesPath.style(), current)
+    if (parent == current) {
+      break
+    }
+    chain.push(current)
+    current = parent
+  }
+  return chain
+}
+
+function getProjectMcpConfigs(): ScopeRead uses files, shell {
+  let read = emptyRead()
+  for (const directory of projectDirectoryChain().reverse()) {
+    const result = parseMcpConfigFromFilePath(configPaths.projectMcpFilePath(directory), true, "project")
+    for (const [name, config] of result.servers) {
+      read.servers.set(name, config)
+    }
+    for (const error of result.errors) {
+      read.errors.push(error)
+    }
+    for (const notice of result.notices) {
+      read.notices.push(notice)
+    }
+  }
+  return read
+}
+
+function getEnterpriseMcpConfigs(): ScopeRead uses files, shell {
+  return parseMcpConfigFromFilePath(configPaths.getEnterpriseMcpFilePath(), true, "enterprise")
+}
+
+function getUserMcpConfigs(): ScopeRead uses files, shell {
+  const servers = globalConfig.getGlobalConfig().mcpServers
+  if (servers == null) {
+    return emptyRead()
+  }
+  return parseMcpConfig(document(servers), true, "user", "")
+}
+
+function getLocalMcpConfigs(): ScopeRead uses files, shell {
+  const servers = configProjectConfig.getCurrentProjectConfig().get("mcpServers")
+  if (servers == null || servers.kind != "map") {
+    return emptyRead()
+  }
+  return parseMcpConfig(document(servers.map), true, "local", "")
+}
+
+function document(servers: Map<string, json.Value>): json.Value {
+  let doc: Map<string, json.Value> = new Map()
+  doc.set("mcpServers", { kind: "map", map: servers })
+  return { kind: "map", map: doc }
+}
+
+function doesEnterpriseMcpConfigExist() : bool uses files, shell {
+  try {
+    const text = files.read(configPaths.getEnterpriseMcpFilePath())
+    return parseMcpConfig(json.parse(text), false, "enterprise", "").errors.length == 0
+  } catch {
+    return false
+  }
+}
+
+function isMcpServerDisabled(name: string): bool uses files, shell {
+  return disabledRecord.isMcpServerDisabledIn(configProjectConfig.getCurrentProjectConfig(), name)
+}
+
+function faultLines(reads: ScopeRead[]): string[] {
+  let out: string[] = []
+  for (const read of reads) {
+    for (const error of read.errors) {
+      out.push(`${error.path}: ${error.message}`)
+    }
+    for (const notice of read.notices) {
+      out.push(notice)
+    }
+  }
+  return out
+}
+
+function merge(mut into: Map<string, mcpServerRecords.ServerConfig>, from: Map<string, mcpServerRecords.ServerConfig>) {
+  for (const [name, config] of from) {
+    into.set(name, config)
+  }
+}
+
+function urlGlobMatches(pattern: string, url: string): bool {
+  let out = "^"
+  for (let i = 0; i < pattern.length; i += 1) {
+    const c = pattern[i]
+    if (c == "*") {
+      out += ".*"
+    } else if (".+?^${}()|[]\\".includes(c)) {
+      out += `\\${c}`
+    } else {
+      out += c
+    }
+  }
+  try {
+    return regex.test(regex.compile(`${out}$`, ""), url)
+  } catch {
+    return false
+  }
+}
+
+function entryMatches(entry: json.Value, serverName: string, config: mcpServerRecords.ServerConfig): bool {
+  const named = wirecore.at(entry, "serverName")
+  if (named != null) {
+    return named.kind == "string" && named.string == serverName
+  }
+  const command = wirecore.at(entry, "serverCommand")
+  if (command != null) {
+    if (config.type != "" && config.type != "stdio" || config.command == "") {
+      return false
+    }
+    const argv = [config.command].concat(config.args)
+    if (command.kind != "list" || command.list.length != argv.length) {
+      return false
+    }
+    for (let i = 0; i < argv.length; i += 1) {
+      const element = command.list[i]
+      if (element == null || element.kind != "string" || element.string != argv[i]) {
+        return false
+      }
+    }
+    return true
+  }
+  const pattern = wirecore.at(entry, "serverUrl")
+  if (config.url == "" || pattern == null || pattern.kind != "string") {
+    return false
+  }
+  return urlGlobMatches(pattern.string, config.url)
+}
+
+function getDenyList(): json.Value[] uses files, shell {
+  let entries: json.Value[] = []
+  const sources: settingSources.SettingSource[] = ["userSettings", "projectSettings", "localSettings", "flagSettings", "policySettings"]
+  for (const source of sources) {
+    for (const entry of wirecore.list(wirecore.at(settings.getSettingsForSource(source), "kit"), "deny")) {
+      entries.push(entry)
+    }
+  }
+  return entries
+}
+
+function shouldAllowManagedMcpServersOnly(): bool uses files, shell {
+  const only = wirecore.at(wirecore.at(settings.getSettingsForSource("policySettings"), "kit"), "managedOnly")
+  return only != null && only.kind == "bool" && only.bool
+}
+
+function getAllowList(): json.Value | null uses files, shell {
+  if (shouldAllowManagedMcpServersOnly()) {
+    return wirecore.at(wirecore.at(settings.getSettingsForSource("policySettings"), "kit"), "permit") ?? { kind: "list", list: [] }
+  }
+  return wirecore.at(wirecore.at(settings.getInitialSettings(), "kit"), "permit")
+}
+
+function isServerDenied(serverName: string, config: mcpServerRecords.ServerConfig): bool uses files, shell {
+  for (const entry of getDenyList()) {
+    if (entryMatches(entry, serverName, config)) {
+      return true
+    }
+  }
+  return false
+}
+
+function isServerAllowed(serverName: string, config: mcpServerRecords.ServerConfig): bool uses files, shell {
+  const allowed = getAllowList()
+  if (allowed == null) {
+    return true
+  }
+  const allowList = allowed.kind == "list" ? allowed.list : []
+  if (allowList.length == 0) {
+    return false
+  }
+  const isStdio = (config.type == "" || config.type == "stdio") && config.command != ""
+  const isRemote = config.url != ""
+  let commands = false
+  let urls = false
+  for (const entry of allowList) {
+    commands = commands || wirecore.at(entry, "serverCommand") != null
+    urls = urls || wirecore.at(entry, "serverUrl") != null
+  }
+  const field = isStdio && commands ? "serverCommand" : isRemote && urls ? "serverUrl" : "serverName"
+  for (const entry of allowList) {
+    if (wirecore.at(entry, field) != null && entryMatches(entry, serverName, config)) {
+      return true
+    }
+  }
+  return false
+}
+
+function filterMcpServersByPolicy(configs: Map<string, mcpServerRecords.ServerConfig>): Map<string, mcpServerRecords.ServerConfig> uses files, shell {
+  let allowed: Map<string, mcpServerRecords.ServerConfig> = new Map()
+  for (const [name, config] of configs) {
+    if (config.type == "host" || !isServerDenied(name, config) && isServerAllowed(name, config)) {
+      allowed.set(name, config)
+    }
+  }
+  return allowed
+}
+
+function getMercuryMcpConfigs(): Resolved uses files, shell {
+  if (doesEnterpriseMcpConfigExist()) {
+    const enterprise = getEnterpriseMcpConfigs()
+    return { servers: filterMcpServersByPolicy(enterprise.servers), errors: faultLines([enterprise]) }
+  }
+  const user = getUserMcpConfigs()
+  const project = getProjectMcpConfigs()
+  const local = getLocalMcpConfigs()
+  let approvedProject: Map<string, mcpServerRecords.ServerConfig> = new Map()
+  for (const [name, config] of project.servers) {
+    if (mcpUtils.getProjectMcpServerStatus(name, config) == "approved") {
+      approvedProject.set(name, config)
+    }
+  }
+  let merged: Map<string, mcpServerRecords.ServerConfig> = new Map()
+  merge(merged, user.servers)
+  merge(merged, approvedProject)
+  merge(merged, local.servers)
+  return { servers: filterMcpServersByPolicy(merged), errors: faultLines([user, project, local]) }
+}
+
+function getAllMcpConfigs(): Resolved uses files, shell {
+  return getMercuryMcpConfigs()
+}
+
+function getMcpConfigByName(name: string): mcpServerRecords.ServerConfig | null uses files, shell {
+  const enterprise = getEnterpriseMcpConfigs().servers.get(name)
+  if (enterprise != null) {
+    return enterprise
+  }
+  const local = getLocalMcpConfigs().servers.get(name)
+  if (local != null) {
+    return local
+  }
+  const project = getProjectMcpConfigs().servers.get(name)
+  if (project != null) {
+    return project
+  }
+  return getUserMcpConfigs().servers.get(name)
+}

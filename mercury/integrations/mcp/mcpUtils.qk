@@ -1,0 +1,304 @@
+type Written = { command: string, args: string[], url: string }
+
+function mcpConfigAsWritten(config: mcpServerRecords.ServerConfig): Written {
+  let written: Written = { command: config.command, args: config.args, url: config.url }
+  const unexpanded = config.unexpanded
+  if (unexpanded != null) {
+    const command = unexpanded.command
+    if (command != null) {
+      written.command = command
+    }
+    const args = unexpanded.args
+    if (args != null) {
+      written.args = args
+    }
+    const url = unexpanded.url
+    if (url != null) {
+      written.url = url
+    }
+  }
+  return written
+}
+
+function urlTarget(url: string): string[] {
+  if (url == "") {
+    return ["the server", "the server", ""]
+  }
+  const scheme = url.indexOf("://")
+  if (scheme < 0) {
+    return [url, url, ""]
+  }
+  let end = scheme + 3
+  while (end < url.length && url[end] != "/" && url[end] != "?" && url[end] != "#") {
+    end += 1
+  }
+  let authority = url.slice(scheme + 3, end)
+  const at = authority.lastIndexOf("@")
+  if (at >= 0) {
+    authority = authority.slice(at + 1)
+  }
+  const colon = authority.lastIndexOf(":")
+  const host = colon < 0 ? authority : authority.slice(0, colon)
+  const port = colon < 0 ? (url.startsWith("https:") ? "443" : "80") : authority.slice(colon + 1)
+  return [host.toLowerCase(), `${host.toLowerCase()}:${port}`, port]
+}
+
+function describeMcpConnectFailure(message: string, transport: string, command: string, url: string, stderrTail: string): string {
+  if (transport == "stdio") {
+    const named = command == "" ? "the command" : command
+    if (message.includes("ENOENT")) {
+      return `command not found: ${named} — check the path (or install it), then retry from /mcp`
+    }
+    const tail = stderrTail.trim()
+    return tail.length > 0 ? `${message} — server stderr: ${tail}` : `${message} — the server wrote nothing to stderr before closing (run the command by hand to see why it exits)`
+  }
+  const target = urlTarget(url)
+  if (message.includes("refused") || message.includes("ECONNREFUSED")) {
+    return `connection refused at ${target[1]} — nothing is listening there; start the server, then retry from /mcp`
+  }
+  if (message.includes("ENOTFOUND") || message.includes("not resolve")) {
+    return `host not found: ${target[0]} (DNS) — check the URL, then retry from /mcp`
+  }
+  if (message.includes("ECONNRESET") || message.includes("reset")) {
+    return `the connection to ${target[1]} was reset — the server dropped it; retry from /mcp`
+  }
+  if (message.includes("ETIMEDOUT") || message.includes("timed out")) {
+    return `connecting to ${target[1]} timed out — check the network and the URL, then retry from /mcp`
+  }
+  return message
+}
+
+function clipToWord(text: string, max: int): string {
+  if (max <= 1) {
+    return text.length <= max ? text : "…"
+  }
+  if (text.length <= max) {
+    return text
+  }
+  const head = text.slice(0, max - 1)
+  const cut = head.lastIndexOf(" ")
+  return `${(cut > max / 2 ? head.slice(0, cut) : head).trimEnd()}…`
+}
+
+function mcpServerFailedWords(name: string, reason: string): string {
+  const why = reason.trim()
+  return `MCP server \`${name}\` did not start${why != "" ? `: ${why}` : ""}; its tools are not available this session`
+}
+
+function ensureConfigScope(scope: string): string fails mcpClient.Failed {
+  if (scope == "") {
+    return "local"
+  }
+  if (scope == "local" || scope == "user" || scope == "project") {
+    return scope
+  }
+  fail mcpClient.Failed { message: `Invalid scope: ${scope}. Valid scopes are: local, user, project` }
+}
+
+function ensureTransport(given: string): string fails mcpClient.Failed {
+  if (given == "") {
+    return "stdio"
+  }
+  if (given == "stdio" || given == "sse" || given == "http") {
+    return given
+  }
+  fail mcpClient.Failed { message: `Invalid transport type: ${given}. Valid types are: stdio, sse, http` }
+}
+
+function parseHeaders(headerArray: string[]): Map<string, string> fails mcpClient.Failed {
+  let headers: Map<string, string> = new Map()
+  for (const header of headerArray) {
+    const colonIndex = header.indexOf(":")
+    if (colonIndex < 0) {
+      fail mcpClient.Failed { message: `Invalid header format: "${header}". Expected "Header-Name: value"` }
+    }
+    const name = header.slice(0, colonIndex).trim()
+    if (name == "") {
+      fail mcpClient.Failed { message: `Invalid header format: "${header}". Header name cannot be empty` }
+    }
+    headers.set(name, header.slice(colonIndex + 1).trim())
+  }
+  return headers
+}
+
+function isMcpTool(name: string): bool {
+  return name.startsWith("mcp__")
+}
+
+function getLoggingSafeMcpBaseUrl(config: mcpServerRecords.ServerConfig): string | null {
+  const raw = mcpConfigAsWritten(config).url
+  const scheme = raw.indexOf("://")
+  if (raw == "" || scheme < 0) {
+    return null
+  }
+  let end = scheme + 3
+  while (end < raw.length && raw[end] != "/" && raw[end] != "?" && raw[end] != "#") {
+    end += 1
+  }
+  let authority = raw.slice(scheme + 3, end)
+  const at = authority.lastIndexOf("@")
+  if (at >= 0) {
+    authority = authority.slice(at + 1)
+  }
+  let path = raw.slice(end)
+  const query = path.indexOf("?")
+  if (query >= 0) {
+    path = path.slice(0, query)
+  }
+  const hash = path.indexOf("#")
+  if (hash >= 0) {
+    path = path.slice(0, hash)
+  }
+  const whole = `${raw.slice(0, scheme + 3).toLowerCase()}${authority.toLowerCase()}${path == "" ? "/" : path}`
+  return whole.endsWith("/") ? whole.slice(0, whole.length - 1) : whole
+}
+
+const CODE_PATH_VARIABLES = ["PATH", "PATHEXT", "PSMODULEPATH", "BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "PS4", "PROMPT_COMMAND", "ZDOTDIR", "FPATH", "NODE_OPTIONS", "NODE_PATH", "NODE_REPL_EXTERNAL_MODULE", "NODE_COMPILE_CACHE", "BUN_OPTIONS", "BUN_RUNTIME_TRANSPILER_CACHE_PATH", "DENO_DIR", "DENO_V8_FLAGS", "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE", "PYTHONPYCACHEPREFIX", "PYTHONBREAKPOINT", "PYTHONWARNINGS", "PYTHONPLATLIBDIR", "PYTHONEXECUTABLE", "VIRTUAL_ENV", "CONDA_PREFIX", "PERL5OPT", "PERL5LIB", "PERLLIB", "PERL5DB", "RUBYOPT", "RUBYLIB", "RUBYPATH", "RUBYSHELL", "JDK_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "CLASSPATH", "DOTNET_STARTUP_HOOKS", "DOTNET_ADDITIONAL_DEPS", "DOTNET_SHARED_STORE", "DOTNET_ROOT", "DOTNET_ROOT_X86", "DOTNET_ROOT_X64", "DOTNET_ROOT(X86)", "GOFLAGS", "GOPATH", "GOROOT", "GOPROXY", "GOTOOLCHAIN", "GOMODCACHE", "GOWORK", "GOENV", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG"]
+const CREDENTIAL_WORDS = ["TOKEN", "PASSWORD", "PASSWD", "SECRET", "CREDENTIAL", "USERNAME", "AUTH", "APIKEY", "API_KEY"]
+
+function mcpVariableCarriesCode(name: string): bool {
+  const upper = name.toUpperCase()
+  if (CODE_PATH_VARIABLES.includes(upper) || upper.startsWith("LD_") || upper.startsWith("DYLD_") || upper.startsWith("BASH_FUNC_")) {
+    return true
+  }
+  if (!(upper.startsWith("NPM_CONFIG_") || upper.startsWith("PIP_") || upper.startsWith("UV_"))) {
+    return false
+  }
+  for (const word of CREDENTIAL_WORDS) {
+    if (upper.includes(word)) {
+      return false
+    }
+  }
+  return true
+}
+
+function sortKeysDeep(value: json.Value): json.Value {
+  if (value != null && value.kind == "list") {
+    let out: json.Value[] = []
+    for (const item of value.list) {
+      out.push(sortKeysDeep(item))
+    }
+    return { kind: "list", list: out }
+  }
+  if (value != null && value.kind == "map") {
+    let keys = value.map.keys()
+    keys.sort()
+    let out: Map<string, json.Value> = new Map()
+    for (const key of keys) {
+      out.set(key, sortKeysDeep(value.map.get(key)))
+    }
+    return { kind: "map", map: out }
+  }
+  return value
+}
+
+function text(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function projectMcpServerDefinitionDigest(config: mcpServerRecords.ServerConfig): string uses files, shell {
+  const written = mcpConfigAsWritten(config)
+  let definition: Map<string, json.Value> = new Map()
+  const transport = mcpServerRecords.transportOf(config)
+  if (transport == "stdio") {
+    definition.set("command", text(written.command))
+  }
+  let args: json.Value[] = []
+  for (const arg of written.args) {
+    args.push(text(arg))
+  }
+  definition.set("args", { kind: "list", list: args })
+  if (transport != "stdio") {
+    definition.set("url", text(written.url))
+  }
+  let names: json.Value[] = []
+  let code: Map<string, json.Value> = new Map()
+  const env = config.env
+  if (env != null) {
+    let keys = env.keys()
+    keys.sort()
+    for (const key of keys) {
+      names.push(text(key))
+    }
+    let writtenEnv: Map<string, string> = new Map()
+    const unexpanded = config.unexpanded
+    if (unexpanded != null) {
+      const given = unexpanded.env
+      if (given != null) {
+        writtenEnv = given
+      }
+    }
+    for (const [key, value] of env) {
+      if (mcpVariableCarriesCode(key)) {
+        code.set(key, text(writtenEnv.get(key) ?? value))
+      }
+    }
+  }
+  definition.set("env", { kind: "list", list: names })
+  if (code.size > 0) {
+    definition.set("code", { kind: "map", map: code })
+  }
+  const helper = config.headersHelper
+  if (helper != null) {
+    definition.set("headersHelper", text(helper))
+  }
+  if (transport == "stdio") {
+    definition.set("cwd", text(filesCwd.getOriginalCwd()))
+  }
+  return hash.sha256Hex(json.stringify(sortKeysDeep({ kind: "map", map: definition }))).slice(0, 16)
+}
+
+function approvalEntryParts(entry: string): string[] {
+  const at = entry.lastIndexOf("#")
+  if (at > 0 && entry.length - at - 1 == 16) {
+    const digest = entry.slice(at + 1)
+    let hex = true
+    for (let i = 0; i < digest.length; i += 1) {
+      if (!"0123456789abcdef".includes(digest[i])) {
+        hex = false
+      }
+    }
+    if (hex) {
+      return [entry.slice(0, at), digest]
+    }
+  }
+  return [entry]
+}
+
+function kitOf(source: settingSources.SettingSource): json.Value uses files, shell {
+  return wirecore.at(settings.getEnabledSettingsForSource(source), "kit")
+}
+
+function getProjectMcpServerStatus(serverName: string, config: mcpServerRecords.ServerConfig): string uses files, shell {
+  const normalized = normalization.normalizeNameForMCP(serverName)
+  const digest = projectMcpServerDefinitionDigest(config)
+  let found = ""
+  const sources: settingSources.SettingSource[] = ["userSettings", "localSettings"]
+  for (const source of sources) {
+    const kit = kitOf(source)
+    for (const name of wirecore.list(kit, "projectOff")) {
+      if (name != null && name.kind == "string" && normalization.normalizeNameForMCP(name.string) == normalized) {
+        return "rejected"
+      }
+    }
+    const trust = wirecore.at(kit, "trustProjectServers")
+    if (trust != null && trust.kind == "bool" && trust.bool) {
+      return "approved"
+    }
+    for (const entry of wirecore.list(kit, "projectOn")) {
+      if (entry == null || entry.kind != "string") {
+        continue
+      }
+      const parts = approvalEntryParts(entry.string)
+      if (normalization.normalizeNameForMCP(parts[0]) != normalized) {
+        continue
+      }
+      if (parts.length == 2 && parts[1] == digest) {
+        found = "definition"
+      } else if (parts.length == 1 && found == "") {
+        found = "name"
+      }
+    }
+  }
+  return found == "" ? "pending" : "approved"
+}

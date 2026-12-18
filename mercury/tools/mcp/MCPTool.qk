@@ -1,0 +1,56 @@
+const LOOSE_OBJECT = "{\"type\":\"object\"}"
+
+function tools(): tool.Tool[] {
+  let out: tool.Tool[] = []
+  for (const def of mcpClient.allTools()) {
+    if (def.ceiling != "blocked") {
+      out.push(record(def))
+    }
+  }
+  return out.sorted((a, b) => tools.localeOrder(a.name, b.name))
+}
+
+function record(def: mcpClient.ToolDef): tool.Tool {
+  const server = def.server
+  const name = def.name
+  const schema = def.schema
+  return { name: def.wire, description: def.description, schema: json.stringify(schema), call: (given, use) => call(server, name, schema, given, use), alwaysLoad: def.alwaysLoad, searchHint: def.searchHint, mcpInfo: { serverName: server, toolName: name, effectiveMaxPermission: def.ceiling } }
+}
+
+function call(server: string, toolName: string, schema: json.Value, given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const def = defOf(server, toolName)
+  if (def != null && !toolPolicy.mcpToolAllowed(server, def.annotations)) {
+    fail tools.Refused { why: toolPolicy.mcpPolicyDenyReason(server, toolName, def.annotations) }
+  }
+  try {
+    const result = mcpClient.callTool(server, toolName, normalizeToolSchema.restoreRenamedArgumentKeys(mcpToolNames.wireSafeMcpToolName(server, toolName), given), use.id, schema, use.seat)
+    return answered(use, result)
+  } catch (e: mcpClient.Failed) {
+    fail tools.Refused { why: e.message }
+  }
+}
+
+function defOf(server: string, toolName: string): mcpClient.ToolDef | null {
+  for (const def of mcpClient.toolsOf(server)) {
+    if (def.name == toolName) {
+      return def
+    }
+  }
+  return null
+}
+
+function answered(use: tool.Use, result: mcpContentSize.McpResult): dialog.Part {
+  const whole = result.text
+  if (whole != null) {
+    return tool.answer(use, whole)
+  }
+  let texts: string[] = []
+  let images: dialog.Picture[] = []
+  for (const block of result.blocks) {
+    match (block) {
+      { kind: "text", text } => texts.push(text)
+      { kind: "image", media, data } => images.push({ media, data })
+    }
+  }
+  return { kind: "result", id: use.id, text: texts.join("\n"), failed: false, images, blocks: result.blocks }
+}

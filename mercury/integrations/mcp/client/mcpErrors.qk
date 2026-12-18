@@ -1,0 +1,3 @@
+function isMcpSessionExpiredError(status: int, message: string): bool {
+  return status == 404 && (message.includes("\"code\":-32001") || message.includes("\"code\": -32001"))
+}

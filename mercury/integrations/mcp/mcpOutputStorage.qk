@@ -1,0 +1,68 @@
+failure NotYet { asked: string }
+
+const MIME_EXTENSIONS = [["pdf", "application/pdf"], ["json", "application/json"], ["zip", "application/zip"], ["csv", "text/csv"], ["txt", "text/plain"], ["html", "text/html"], ["md", "text/markdown"], ["css", "text/css"], ["js", "application/javascript", "text/javascript", "application/x-javascript"], ["ts", "application/typescript", "text/typescript", "text/x-typescript"], ["xml", "application/xml", "text/xml"], ["yaml", "application/yaml", "application/x-yaml", "text/yaml", "text/x-yaml"], ["toml", "application/toml", "text/x-toml"], ["py", "text/x-python", "application/x-python", "text/x-script.python"], ["sh", "text/x-shellscript", "application/x-sh", "application/x-shellscript"], ["sql", "application/sql", "text/x-sql"], ["jsonl", "application/jsonl", "application/x-ndjson"], ["rtf", "application/rtf", "text/rtf"], ["docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"], ["xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"], ["pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"], ["doc", "application/msword"], ["xls", "application/vnd.ms-excel"], ["mp3", "audio/mpeg"], ["wav", "audio/wav"], ["ogg", "audio/ogg"], ["mp4", "video/mp4"], ["webm", "video/webm"], ["png", "image/png"], ["jpg", "image/jpeg"], ["gif", "image/gif"], ["webp", "image/webp"], ["svg", "image/svg+xml"], ["bmp", "image/bmp", "image/x-ms-bmp"], ["tiff", "image/tiff"], ["heic", "image/heic"], ["heif", "image/heif"], ["avif", "image/avif"], ["ico", "image/x-icon", "image/vnd.microsoft.icon"]]
+
+type Persisted = { filepath: string, size: int, ext: string, error: string }
+
+function normalizeMime(mimeType: string): string {
+  return mimeType.split(";")[0].trim().toLowerCase()
+}
+
+function isBinaryContentType(contentType: string): bool {
+  const mime = normalizeMime(contentType)
+  if (mime == "" || mime.startsWith("text/")) {
+    return false
+  }
+  if (mime == "application/json" || mime.endsWith("+json") || mime == "application/xml" || mime.endsWith("+xml")) {
+    return false
+  }
+  return !mime.startsWith("application/javascript") && mime != "application/x-www-form-urlencoded"
+}
+
+function extensionForMime(mimeType: string): string {
+  const normalized = normalizeMime(mimeType)
+  if (normalized == "") {
+    return "bin"
+  }
+  for (const row of MIME_EXTENSIONS) {
+    if (row.slice(1).includes(normalized)) {
+      return row[0]
+    }
+  }
+  if (normalized.endsWith("+json")) {
+    return "json"
+  }
+  if (normalized.endsWith("+xml")) {
+    return "xml"
+  }
+  return normalized.startsWith("text/") ? "txt" : "bin"
+}
+
+function getToolResultsDir(): string fails NotYet {
+  fail NotYet { asked: "engine/tool-dispatch/toolResultStorage.getToolResultsDir" }
+}
+
+function persistBinaryContent(bytes: int[], mimeType: string, persistId: string): Persisted uses files {
+  const ext = extensionForMime(mimeType)
+  try {
+    const filepath = `${getToolResultsDir()}/${persistId}.${ext}`
+    files.writeProgram(filepath, bytes)
+    return { filepath, size: bytes.length, ext, error: "" }
+  } catch (e: NotYet) {
+    return { filepath: "", size: 0, ext, error: `not built yet: ${e.asked}` }
+  } catch (e: files.NotFound | files.Denied) {
+    return { filepath: "", size: 0, ext, error: `could not write ${e.path}` }
+  }
+}
+
+function persistToolResult(content: string, persistId: string): Persisted {
+  try {
+    return { filepath: `${getToolResultsDir()}/${persistId}.txt`, size: content.length, ext: "txt", error: "" }
+  } catch (e: NotYet) {
+    return { filepath: "", size: 0, ext: "txt", error: `not built yet: ${e.asked}` }
+  }
+}
+
+function getBinaryBlobSavedMessage(filepath: string, mimeType: string, size: int, sourceDescription: string): string {
+  return prompts.mcpBlobSaved(sourceDescription, mimeType, textFormat.formatFileSize(size), filepath)
+}

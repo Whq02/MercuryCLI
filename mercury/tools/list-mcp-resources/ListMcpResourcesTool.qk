@@ -1,0 +1,51 @@
+const TOOL: tool.Tool = { name: "ListMcpResources", description: prompts.LIST_MCP_RESOURCES_PROMPT, schema: prompts.LIST_MCP_RESOURCES_SCHEMA, call: listMcpResourcesCall, enabled: mcpClient.anyResources, deferred: true, searchHint: prompts.LIST_MCP_RESOURCES_SEARCH_HINT }
+
+function listMcpResourcesCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const asked = wirecore.text(given, "server")
+  let eligible: mcpClient.Conn[] = []
+  for (const conn of mcpClient.connections()) {
+    eligible.push(conn)
+  }
+  let selected: mcpClient.Conn[] = []
+  let names: string[] = []
+  for (const conn of eligible) {
+    names.push(conn.name)
+    if (asked == "" || conn.name == asked) {
+      selected.push(conn)
+    }
+  }
+  if (asked != "" && selected.length == 0) {
+    fail tools.Refused { why: prompts.mcpServerNotFound(asked, names.join(", ")) }
+  }
+  let rows: string[] = []
+  for (const conn of selected) {
+    if (conn.type != "connected") {
+      continue
+    }
+    try {
+      mcpClient.ensureConnectedClient(conn.name, conn.config)
+      for (const resource of mcpClient.fetchResourcesForClient(conn.name)) {
+        rows.push(row(resource, conn.name))
+      }
+    } catch (e: mcpClient.Failed) {
+      if (asked != "") {
+        fail tools.Refused { why: e.message }
+      }
+    }
+  }
+  return tool.answer(use, rows.length == 0 ? prompts.LIST_MCP_RESOURCES_NONE : `[${rows.join(",")}]`)
+}
+
+const RESOURCE_FIELDS = ["name", "title", "icons", "uri", "description", "mimeType", "size", "annotations", "_meta"]
+
+function row(resource: json.Value, server: string): string {
+  let out: Map<string, json.Value> = new Map()
+  for (const field of RESOURCE_FIELDS) {
+    const value = wirecore.at(resource, field)
+    if (value != null) {
+      out.set(field, value)
+    }
+  }
+  out.set("server", { kind: "string", string: server })
+  return json.stringify({ kind: "map", map: out })
+}

@@ -1,0 +1,75 @@
+const TOOL: tool.Tool = { name: "ReadMcpResource", description: prompts.READ_MCP_RESOURCE_PROMPT, schema: prompts.READ_MCP_RESOURCE_SCHEMA, call: readMcpResourceCall, enabled: mcpClient.anyResources, deferred: true, searchHint: prompts.READ_MCP_RESOURCE_SEARCH_HINT }
+
+function persistIdFor(index: int): string uses clock, random {
+  let hex = ""
+  const digits = "0123456789abcdef"
+  for (const b of random.bytes(4)) {
+    hex += digits[b >> 4]
+    hex += digits[b & 15]
+  }
+  return `mcp-resource-${clock.now()}-${index}-${hex}`
+}
+
+function projectEntry(entry: json.Value, index: int, server: string, requestedUri: string): json.Value uses files, clock, random {
+  let out: Map<string, json.Value> = new Map()
+  out.set("uri", { kind: "string", string: wirecore.text(entry, "uri") })
+  const mime = wirecore.at(entry, "mimeType")
+  if (mime != null && mime.kind == "string") {
+    out.set("mimeType", mime)
+  }
+  const text = wirecore.at(entry, "text")
+  if (text != null && text.kind == "string") {
+    out.set("text", text)
+    return { kind: "map", map: out }
+  }
+  const blob = wirecore.text(entry, "blob")
+  if (blob == "") {
+    return { kind: "map", map: out }
+  }
+  const bytes = wirebase64.decode(blob) ?? []
+  const mimeType = mime != null && mime.kind == "string" ? mime.string : ""
+  const persisted = mcpOutputStorage.persistBinaryContent(bytes, mimeType, persistIdFor(index))
+  if (persisted.error != "") {
+    out.set("text", { kind: "string", string: prompts.mcpResourceBlobNotSaved(persisted.error) })
+    return { kind: "map", map: out }
+  }
+  out.set("blobSavedTo", { kind: "string", string: persisted.filepath })
+  out.set("text", { kind: "string", string: mcpOutputStorage.getBinaryBlobSavedMessage(persisted.filepath, mimeType, persisted.size, `MCP resource ${requestedUri} from server ${server}`) })
+  return { kind: "map", map: out }
+}
+
+function readMcpResourceCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const server = wirecore.text(given, "server")
+  const uri = wirecore.text(given, "uri")
+  const found = mcpClient.connection(server)
+  if (found == null) {
+    let names: string[] = []
+    for (const conn of mcpClient.connections()) {
+      names.push(conn.name)
+    }
+    fail tools.Refused { why: prompts.mcpServerNotFound(server, names.join(", ")) }
+  }
+  if (found.type != "connected") {
+    fail tools.Refused { why: prompts.mcpServerNotConnectedWords(server) }
+  }
+  if (!mcpClient.capable(found, "resources")) {
+    fail tools.Refused { why: prompts.mcpServerNoResources(server) }
+  }
+  try {
+    mcpClient.ensureConnectedClient(server, found.config)
+    let params: Map<string, json.Value> = new Map()
+    params.set("uri", { kind: "string", string: uri })
+    const response = mcpClient.request(server, "resources/read", { kind: "map", map: params }, mcpLimits.toolTimeoutMs(), use.seat)
+    let contents: json.Value[] = []
+    let index = 0
+    for (const entry of wirecore.list(response, "contents")) {
+      contents.push(projectEntry(entry, index, server, uri))
+      index += 1
+    }
+    let output: Map<string, json.Value> = new Map()
+    output.set("contents", { kind: "list", list: contents })
+    return tool.answer(use, json.stringify({ kind: "map", map: output }))
+  } catch (e: mcpClient.Failed) {
+    fail tools.Refused { why: e.message }
+  }
+}

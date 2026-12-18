@@ -1,0 +1,8 @@
+function isMcpServerDisabledIn(project: Map<string, json.Value>, name: string): bool {
+  for (const entry of wirecore.list({ kind: "map", map: project }, "disabledMcpServers")) {
+    if (entry != null && entry.kind == "string" && entry.string == name) {
+      return true
+    }
+  }
+  return false
+}

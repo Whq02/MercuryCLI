@@ -60,3 +60,24 @@ src/integrations/skill-watch/skillChangeDetector.ts -> mercury/integrations/skil
 src/integrations/skill-watch/useSkillsChange.ts -> mercury/integrations/skills/loadSkillsDir.qk (folded)
 src/integrations/skill-search/skillDiscovery.ts -> not needed: an untyped alias nothing reads
 src/integrations/event-hooks/toolPermission.ts -> not needed: a seam that breaks a JavaScript import cycle
+src/integrations/mcp-shapes/mcpServerRecords.ts -> mercury/integrations/mcp-shapes/mcpServerRecords.qk
+src/integrations/mcp-shapes/toolCard.ts -> mercury/integrations/mcp-shapes/toolCard.qk
+src/integrations/mcp-shapes/toolPolicy.ts -> mercury/integrations/mcp-shapes/toolPolicy.qk
+src/integrations/mcp-shapes/sdk.ts -> not needed: the MCP SDK's names it re-exports are written out where they are used
+src/integrations/mcp/client/transports.ts -> mercury/integrations/mcp/mcpHttp.qk (NotYet inside)
+src/integrations/mcp/client/callErrors.ts -> mercury/integrations/mcp/client/callErrors.qk
+src/integrations/mcp/client/errors.ts -> mercury/integrations/mcp/client/mcpErrors.qk
+src/integrations/mcp/client/limits.ts -> mercury/integrations/mcp/client/mcpLimits.qk
+src/integrations/mcp/client/nullOptionals.ts -> mercury/integrations/mcp/client/nullOptionals.qk
+src/integrations/mcp/client/protocolClient.ts -> mercury/integrations/mcp/client/protocolClient.qk
+src/integrations/mcp/client/results.ts -> mercury/integrations/mcp/client/mcpResults.qk
+src/integrations/mcp/client/toolList.ts -> mercury/integrations/mcp/client/mcpToolList.qk
+src/integrations/mcp/configPaths.ts -> mercury/integrations/mcp/configPaths.qk
+src/integrations/mcp/disabledRecord.ts -> mercury/integrations/mcp/disabledRecord.qk
+src/integrations/mcp/envExpansion.ts -> mercury/integrations/mcp/envExpansion.qk
+src/integrations/mcp/eraVerdictCache.ts -> mercury/integrations/mcp/eraVerdictCache.qk
+src/integrations/mcp/mcpContentSize.ts -> mercury/integrations/mcp/mcpContentSize.qk
+src/integrations/mcp/mcpInstructionsDelta.ts -> mercury/integrations/mcp/mcpInstructionsDelta.qk
+src/integrations/mcp/mcpOutputStorage.ts -> mercury/integrations/mcp/mcpOutputStorage.qk (NotYet inside)
+src/integrations/mcp/mcpOutputTruncation.ts -> mercury/integrations/mcp/mcpOutputTruncation.qk (NotYet inside)
+src/integrations/mcp/stdioCommandSafety.ts -> mercury/integrations/mcp/stdioCommandSafety.qk
