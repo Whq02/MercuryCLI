@@ -31,8 +31,8 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - the usage card · left rail · screen/settings/usage · not seen since his finding (bars not lined up)
 - the model picker · /model · commands/model/picker · equal (lane check)
 - /mcp · /mcp · commands/mcp · on main (be5f5349)
-- the approval card (`allow this?`) · a Bash command in default mode · permissions/cards · differs: no `ctrl+e explain`; don't ask again, the suggested prefix and amending with tab equal (c3347143, fc1a8bed); the fallback card (`Tool use`, WebSearch) and the fetch card equal (28aa1f9a); the skill and git cards built, not seen; the notebook, browser, computer, sed, memory-rule, convention, media and PowerShell cards are missing
-- the file card (`Create file` / `Overwrite file` / `Edit file`) · Write or Edit in default mode · permissions/cards/file-dialog · equal for Write (1bdc70f4, eec92d3f); Edit differs: an unchanged line's number sits on the canvas colour where today's resets to the terminal's own
+- the approval card (`allow this?`) · a Bash command in default mode · permissions/cards · differs: no `ctrl+e explain`; don't ask again, the suggested prefix and amending with tab equal (c3347143, fc1a8bed); the fallback card (`Tool use`, WebSearch), the fetch card and the convention card equal (28aa1f9a, dd7275ec); the skill, git, browser and memory-rule cards built, not seen; the computer, media and PowerShell cards are missing
+- the file card (`Create file` / `Overwrite file` / `Edit file` / `Edit notebook`) · Write, Edit or NotebookEdit in default mode · permissions/cards/file-dialog · equal (1bdc70f4, eec92d3f, 2be517bc, dd7275ec)
 - the change set card (`Apply change set`) · a ChangeSet apply in default mode · permissions/cards/change-set · equal but the plan id and digest (fc1a8bed)
 - the chat while a card waits (`waiting for your answer`) · any card · screen/messages · equal (eec92d3f)
 - the question card · a model calls AskUserQuestion · permissions/cards/ask-user-question · equal (3af16643, ea83448f: tabs, single and multi, typed Other, review, revise, submit, the answered rows, the model's answer text)

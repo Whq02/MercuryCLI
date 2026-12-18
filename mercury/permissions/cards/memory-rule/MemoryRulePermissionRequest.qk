@@ -1,0 +1,13 @@
+const RULE_CARD_KEEP = "keepRule"
+
+function isMemoryRuleCard(reasonType: string): bool {
+  return reasonType == "safetyCheck"
+}
+
+function memoryRuleCard(ask: PermissionRequest.CardAsk): PermissionRequest.CardFacts {
+  const choices: PermissionRequest.CardChoice[] = [
+    { value: "yes", label: "Yes", outcome: "allow", rules: [], feedback: "", input: ask.given },
+    { value: "no", label: "No, keep the rule", outcome: "allow", rules: [], feedback: "", input: PermissionRequest.withField(ask.given, RULE_CARD_KEEP, { kind: "bool", bool: true }) }
+  ]
+  return { title: "Memory rule", body: ask.reasonType == "safetyCheck" ? ask.reasonText : ask.description, after: "", started: "", lines: [], lead: "", description: "", question: "Go ahead?", prompt: true, choices, unexplained: true, cancel: "dismiss" }
+}
