@@ -1,0 +1,151 @@
+const TASK_LAUNCH_LEDGER_VERSION = 1
+const MAX_LAUNCHES = 200
+const MAX_COMMAND_CHARS = 512
+
+type TaskLaunchKind = "monitor" | "shell"
+
+type TaskLaunchRecord = {
+  v: int,
+  taskId: string,
+  kind: TaskLaunchKind,
+  toolUseId: string,
+  description: string,
+  command: string,
+  persistent: bool,
+  outputPath: string | null,
+  pid: int | null,
+  startToken: string | null,
+  armedAt: int,
+}
+
+type LedgerFile = { v: int, launches: TaskLaunchRecord[] }
+
+type OrphanProcessFate = "ended" | "gone" | "unconfirmed"
+
+type OrphanedLaunch = { record: TaskLaunchRecord, process: OrphanProcessFate }
+
+type LaunchReconcile = { orphans: OrphanedLaunch[], endedPids: int[], settledTaskIds: string[] }
+
+failure LedgerUnreadable { why: string }
+
+function taskLaunchesPath(sessionId: string): string | null uses files, shell {
+  const transcript = transcriptsPaths.getTranscriptPathForSession(sessionId)
+  return transcript == null ? null : paths.join(durablePublish.style(), paths.dirname(durablePublish.style(), transcript), `${sessionId}.task-launches.json`)
+}
+
+function ledgerFailure(sessionId: string, what: string, why: string): string {
+  return `task launch ledger of session ${sessionId}: ${what} \u{2014} ${why}`
+}
+
+function loadFileStrict(sessionId: string): TaskLaunchRecord[] uses files, shell fails LedgerUnreadable {
+  const path = taskLaunchesPath(sessionId)
+  if (path == null) {
+    return []
+  }
+  let raw = ""
+  try {
+    raw = files.read(path)
+  } catch (e: NotFound) {
+    return []
+  } catch (e: Denied) {
+    fail LedgerUnreadable { why: `permission denied: ${path}` }
+  }
+  const parsed = json.parse<LedgerFile>(raw) catch {
+    fail LedgerUnreadable { why: "the file is not valid JSON" }
+  }
+  if (parsed.v != TASK_LAUNCH_LEDGER_VERSION) {
+    fail LedgerUnreadable { why: `invalid task launch ledger at ${path}` }
+  }
+  return parsed.launches
+}
+
+function loadFile(sessionId: string): TaskLaunchRecord[] uses files, shell, clock, random, screen {
+  return loadFileStrict(sessionId) catch (e: LedgerUnreadable) {
+    debugLog.logForDebugging(ledgerFailure(sessionId, "it could not be read", e.why), "error")
+    return []
+  }
+}
+
+function publish(sessionId: string, launches: TaskLaunchRecord[]) uses files, shell, clock, random fails durablePublish.DurablePublishError {
+  const path = taskLaunchesPath(sessionId)
+  if (path != null) {
+    durablePublish.durableAtomicPublishSync(path, json.stringify({ v: TASK_LAUNCH_LEDGER_VERSION, launches }, 1), {})
+  }
+}
+
+function recordTaskLaunch(sessionId: string, launch: TaskLaunchRecord) uses files, shell, clock, random, screen {
+  const pid = launch.pid
+  const startToken = pid == null ? null : ownerWatch.getProcessStartInstant(pid)
+  try {
+    let launches = loadFileStrict(sessionId).filter(row => row.taskId != launch.taskId)
+    launches.push({ ...launch, v: TASK_LAUNCH_LEDGER_VERSION, command: launch.command.slice(0, MAX_COMMAND_CHARS), startToken })
+    if (launches.length > MAX_LAUNCHES) {
+      launches = launches.slice(launches.length - MAX_LAUNCHES)
+    }
+    publish(sessionId, launches)
+  } catch (e: LedgerUnreadable) {
+    debugLog.logForDebugging(ledgerFailure(sessionId, `the launch of task ${launch.taskId} could not be recorded, so after a crash its process is not reaped on resume`, e.why), "error")
+  } catch (e: durablePublish.DurablePublishError) {
+    debugLog.logForDebugging(ledgerFailure(sessionId, `the launch of task ${launch.taskId} could not be recorded, so after a crash its process is not reaped on resume`, e.message), "error")
+  }
+}
+
+function settleTaskLaunch(sessionId: string, taskId: string) uses files, shell, clock, random, screen {
+  try {
+    const launches = loadFileStrict(sessionId)
+    if (!launches.some(row => row.taskId == taskId)) {
+      return
+    }
+    publish(sessionId, launches.filter(row => row.taskId != taskId))
+  } catch (e: LedgerUnreadable) {
+    debugLog.logForDebugging(ledgerFailure(sessionId, `settlement of task ${taskId} could not be written`, e.why), "error")
+  } catch (e: durablePublish.DurablePublishError) {
+    debugLog.logForDebugging(ledgerFailure(sessionId, `settlement of task ${taskId} could not be written`, e.message), "error")
+  }
+}
+
+function loadTaskLaunches(sessionId: string): TaskLaunchRecord[] uses files, shell, clock, random, screen {
+  return loadFile(sessionId)
+}
+
+function reconcileTaskLaunchesOnResume(sessionId: string, liveTaskIds: string[]): LaunchReconcile uses files, shell, clock, random, screen {
+  const launches = loadTaskLaunches(sessionId)
+  const settled = taskOutcomeEnvelope.loadTaskOutcomes(sessionId).map(row => row.taskId)
+  if (launches.length == 0) {
+    return { orphans: [], endedPids: [], settledTaskIds: settled }
+  }
+  let orphans: OrphanedLaunch[] = []
+  let endedPids: int[] = []
+  let kept: TaskLaunchRecord[] = []
+  for (const record of launches) {
+    if (liveTaskIds.includes(record.taskId)) {
+      kept.push(record)
+      continue
+    }
+    if (settled.includes(record.taskId)) {
+      continue
+    }
+    let fate: OrphanProcessFate = "gone"
+    const pid = record.pid
+    if (pid != null && pid > 1 && pid != shell.self() && ownerWatch.isProcessAlive(pid)) {
+      fate = "unconfirmed"
+      const observed = ownerWatch.getProcessStartToken(pid)
+      if (processSweep.tokenBinding(record.startToken, observed) == "bound") {
+        const receipt = processGroup.endProcessTree(pid, "KILL")
+        if (receipt.ended > 0 || !ownerWatch.isProcessAlive(pid)) {
+          fate = "ended"
+          endedPids.push(pid)
+        }
+      }
+    }
+    orphans.push({ record, process: fate })
+  }
+  if (kept.length != launches.length) {
+    try {
+      publish(sessionId, kept)
+    } catch (e: durablePublish.DurablePublishError) {
+      debugLog.logForDebugging(ledgerFailure(sessionId, "reconciled launch ledger could not be written", e.message), "error")
+    }
+  }
+  return { orphans, endedPids, settledTaskIds: settled }
+}

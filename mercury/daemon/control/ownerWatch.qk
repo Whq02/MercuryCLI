@@ -4,6 +4,12 @@ const OWNER_WATCH_GRACE_CHECKS = 2
 
 type OwnerWatch = { ownerPid: int, baselineToken: string | null, deadStreak: int, stopped: bool, reaped: string }
 
+const START_INSTANT = regex.compile("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,7})?Z$", "")
+
+function isProcessStartInstant(token: string | null): bool {
+  return token != null && regex.test(START_INSTANT, token.trim())
+}
+
 function isProcessAlive(pid: int): bool uses shell {
   return shell.alive(pid)
 }

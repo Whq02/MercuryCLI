@@ -1,0 +1,141 @@
+const TASK_OUTCOME_ENVELOPE_VERSION = 1
+const MAX_ENVELOPES = 100
+const MAX_COMMAND_CHARS = 512
+
+type TaskOutcomeState = "succeeded" | "failed" | "stopped" | "timed-out" | "killed-policy" | "indeterminate"
+
+type TaskOutcomeOutput = { totalLines?: int, totalBytes?: int, artifactPath?: string }
+
+type TaskOutcomeEnvelope = {
+  v: int,
+  taskId: string,
+  taskType: string,
+  kind?: string,
+  command: string,
+  description?: string,
+  spawnedAs: "confirmed" | "not-started" | "indeterminate",
+  state: TaskOutcomeState,
+  exitCode?: int,
+  interrupted: bool,
+  terminationReason?: string,
+  startTime: int,
+  endTime: int,
+  durationMs: int,
+  agentId?: string,
+  cwd?: string,
+  output?: TaskOutcomeOutput,
+}
+
+type EnvelopeFile = { v: int, envelopes: TaskOutcomeEnvelope[] }
+
+type ShellOutcomeReading = { state: TaskOutcomeState, terminationReason?: string }
+
+failure OutcomesUnreadable { why: string }
+
+let cacheBySession: Map<string, TaskOutcomeEnvelope[]> = new Map()
+
+door function cachedOutcomes(sessionId: string): TaskOutcomeEnvelope[] | null {
+  return cacheBySession.get(sessionId) ?? null
+}
+
+door function keepOutcomes(sessionId: string, envelopes: TaskOutcomeEnvelope[]) {
+  cacheBySession.set(sessionId, envelopes)
+}
+
+function taskOutcomesPath(sessionId: string): string | null uses files, shell {
+  const transcript = transcriptsPaths.getTranscriptPathForSession(sessionId)
+  return transcript == null ? null : paths.join(durablePublish.style(), paths.dirname(durablePublish.style(), transcript), `${sessionId}.task-outcomes.json`)
+}
+
+function outcomesFailure(sessionId: string, what: string, why: string): string {
+  return `task outcomes of session ${sessionId}: ${what} \u{2014} ${why}`
+}
+
+function loadFileStrict(sessionId: string): TaskOutcomeEnvelope[] uses files, shell fails OutcomesUnreadable {
+  const path = taskOutcomesPath(sessionId)
+  if (path == null) {
+    return []
+  }
+  let raw = ""
+  try {
+    raw = files.read(path)
+  } catch (e: NotFound) {
+    return []
+  } catch (e: Denied) {
+    fail OutcomesUnreadable { why: `permission denied: ${path}` }
+  }
+  const parsed = json.parse<EnvelopeFile>(raw) catch {
+    fail OutcomesUnreadable { why: "the file is not valid JSON" }
+  }
+  if (parsed.v != TASK_OUTCOME_ENVELOPE_VERSION) {
+    fail OutcomesUnreadable { why: `invalid task outcomes file at ${path}` }
+  }
+  return parsed.envelopes
+}
+
+function loadFile(sessionId: string): TaskOutcomeEnvelope[] uses files, shell, clock, random, screen {
+  return loadFileStrict(sessionId) catch (e: OutcomesUnreadable) {
+    debugLog.logForDebugging(outcomesFailure(sessionId, "they could not be read", e.why), "error")
+    return []
+  }
+}
+
+function recordTaskOutcome(sessionId: string, envelope: TaskOutcomeEnvelope) uses files, shell, clock, random, screen {
+  const path = taskOutcomesPath(sessionId)
+  if (path == null) {
+    return
+  }
+  let envelopes: TaskOutcomeEnvelope[] = []
+  const cached = cachedOutcomes(sessionId)
+  if (cached != null) {
+    envelopes = cached
+  } else {
+    try {
+      envelopes = loadFileStrict(sessionId)
+    } catch (e: OutcomesUnreadable) {
+      debugLog.logForDebugging(outcomesFailure(sessionId, `the outcome of task ${envelope.taskId} could not be saved`, e.why), "error")
+      return
+    }
+  }
+  if (envelopes.some(e => e.taskId == envelope.taskId)) {
+    keepOutcomes(sessionId, envelopes)
+    return
+  }
+  envelopes.push({ ...envelope, v: TASK_OUTCOME_ENVELOPE_VERSION, command: envelope.command.slice(0, MAX_COMMAND_CHARS), durationMs: max(0, envelope.endTime - envelope.startTime) })
+  if (envelopes.length > MAX_ENVELOPES) {
+    envelopes = envelopes.slice(envelopes.length - MAX_ENVELOPES)
+  }
+  keepOutcomes(sessionId, envelopes)
+  try {
+    durablePublish.durableAtomicPublishSync(path, json.stringify({ v: TASK_OUTCOME_ENVELOPE_VERSION, envelopes }, 1), {})
+  } catch (e: durablePublish.DurablePublishError) {
+    debugLog.logForDebugging(outcomesFailure(sessionId, `the outcome of task ${envelope.taskId} could not be saved`, e.message), "error")
+  }
+}
+
+function loadTaskOutcomes(sessionId: string): TaskOutcomeEnvelope[] uses files, shell, clock, random, screen {
+  return cachedOutcomes(sessionId) ?? loadFile(sessionId)
+}
+
+function findTaskOutcome(sessionId: string, taskId: string): TaskOutcomeEnvelope | null uses files, shell, clock, random, screen {
+  return loadTaskOutcomes(sessionId).find(e => e.taskId == taskId) ?? null
+}
+
+function shellOutcomeState(code: int, interrupted: bool, killedBy: string): ShellOutcomeReading {
+  if (killedBy == "operator" || killedBy == "agent-end") {
+    return { state: "stopped", terminationReason: killedBy == "agent-end" ? "agent-ended" : "user-stop" }
+  }
+  if (killedBy == "hardcap") {
+    return { state: "killed-policy", terminationReason: "deadline" }
+  }
+  if (killedBy == "size") {
+    return { state: "killed-policy", terminationReason: "size-watchdog" }
+  }
+  if (killedBy == "timeout") {
+    return { state: "timed-out", terminationReason: "timeout" }
+  }
+  if (interrupted) {
+    return { state: "stopped", terminationReason: "user-stop" }
+  }
+  return code == 0 ? { state: "succeeded" } : { state: "failed" }
+}

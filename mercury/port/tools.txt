@@ -432,3 +432,4 @@ src/tools/ast-edit/AstEditTool.ts -> mercury/tools/ast-edit/AstEditTool.qk
 src/tools/ast-edit/call.ts -> mercury/tools/ast-edit/astEditCall.qk
 src/tools/ast-edit/prompt.ts -> mercury/prompts.qk (astEditDescription)
 src/tools/kit/names/astEdit.ts -> mercury/tools/kit/names/namesAstEdit.qk
+src/tools/monitor/watchReceipts.ts -> mercury/tools/monitor/watchReceipts.qk (a dead notice is queued as a next-priority task notification: today's rides the operator's next words, ours is taken at the turn's first tool round until a turn's start takes queued notices)

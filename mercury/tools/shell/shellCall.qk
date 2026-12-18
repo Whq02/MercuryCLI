@@ -76,7 +76,7 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
       clock.sleep(1)
       state = shellTaskState.glance(id)
     }
-    if (shellTaskState.background(id, 0)) {
+    if (shellTask.backgroundTask(id, 0)) {
       return answered(toolUseId, moved(p, "", false, false, 0), p)
     }
   }
@@ -105,7 +105,7 @@ function moved(p: Plan, stdout: string, isTail: bool, byUser: bool, afterMs: int
   return out
 }
 
-function awaited(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random {
+function awaited(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random, screen {
   if (p.seat == "") {
     chat.backgroundAsked()
   }
@@ -119,12 +119,12 @@ function awaited(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
     if (p.effective > 0 && elapsed >= p.effective) {
       if (!p.auto) {
         shellTaskState.stopping(p.id, "timeout")
-      } else if (shellTaskState.background(p.id, now + shellProcess.HARD_CAP_MULTIPLIER * p.effective)) {
+      } else if (shellTask.backgroundTask(p.id, now + shellProcess.HARD_CAP_MULTIPLIER * p.effective)) {
         const seen = readOutputSoFar(p.output, p.budget.effective)
         return answered(toolUseId, moved(p, seen.stdout, seen.isTail, false, p.effective), p)
       }
     } else if (p.seat == "" && chat.backgroundAsked()) {
-      if (shellTaskState.background(p.id, 0)) {
+      if (shellTask.backgroundTask(p.id, 0)) {
         return answered(toolUseId, moved(p, readOutputSoFar(p.output, p.budget.effective).stdout, false, true, 0), p)
       }
     } else if (crew.halted(p.seat)) {
