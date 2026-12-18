@@ -39,3 +39,7 @@ src/permissions/rules/decision/command-analysis/exactWords.ts -> mercury/permiss
 src/permissions/rules/decision/command-analysis/preCheck.ts -> mercury/permissions/rules/decision/command-analysis/preCheck.qk
 src/permissions/rules/decision/command-analysis/reading.ts -> mercury/permissions/rules/decision/command-analysis/reading.qk
 src/permissions/rules/decision/command-analysis/textReader.ts -> mercury/permissions/rules/decision/command-analysis/textReader.qk
+src/permissions/wards/wards.ts -> mercury/permissions/wards/wards.qk (the three rule tables are data in wardRules.qk; the work counters are not carried)
+src/permissions/wards/wardsShellRead.ts -> mercury/permissions/rules/decision/command-analysis/textReader.qk (folded)
+src/permissions/wards/wardsRefusals.ts -> mercury/permissions/wards/wardsRefusals.qk (not ported yet: the refusal wards over a shell command wait for the total shell reader; a shell command meets the built-in, autonomous and project wards)
+src/permissions/guards/wardsGuard.ts -> mercury/permissions/guards/wardsGuard.qk

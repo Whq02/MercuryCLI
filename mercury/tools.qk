@@ -102,6 +102,10 @@ function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Ta
         if (checked.problem != "") {
           return dialog.result(part.id, cut(prompts.toolUseError(checked.problem)), true)
         }
+        const refused = guardRefusal(part, checked.value, seat, offered, history)
+        if (refused != null) {
+          return refused
+        }
         return toolHooks.around(part, checked.value, seat, allowed ? "sovereign" : "default", given => called(t, given, { id: part.id, seat, allowed, target, model, offered, history }))
       } catch (e: json.BadJson) {
         return dialog.result(part.id, prompts.unreadable(e.at), true)
@@ -109,6 +113,30 @@ function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Ta
     }
   }
   return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
+}
+
+function observable(name: string, input: json.Value, seat: string): json.Value uses files, shell {
+  if ((name != "Write" && name != "Edit") || input == null || input.kind != "map") {
+    return input
+  }
+  const given = input.map.get("file_path")
+  if (given == null || given.kind != "string" || filesPath.hasControlCharacter(given.string) || windowsPath.windowsPathNeedsPermission(given.string)) {
+    return input
+  }
+  let filled = input.map
+  filled.set("file_path", target.isRemotePath(given.string) ? target.remoteIdentity(given.string) : filesPath.expandPath(given.string, filesCwd.getCwd(seat)))
+  return { kind: "map", map: filled }
+}
+
+function guardRefusal(part: dialog.Part, input: json.Value, seat: string, offered: string[], history: dialog.Turn[]): dialog.Part | null uses files, shell, screen, network, clock, random, secrets {
+  const sessionId = processState.getSessionId()
+  wardsGuard.registerWardsGuard(sessionId, seat)
+  const context = permissionDoor.toolPermissionContext()
+  const judgement = guards.judgeToolCall(guards.guardKeysOf(sessionId, seat == "" ? null : seat), { tool: part.name, input: observable(part.name, input, seat), callId: part.id, seat, history, offeredTools: offered, operatorAllows: permissionSetup.exactOperatorAllows(context), asksAnswerable: runtimePosture.canAnswerAsks() && context.shouldAvoidPermissionPrompts != true })
+  for (const note of judgement.notes) {
+    guards.noted(seat == "" ? sessionId : seat, note)
+  }
+  return judgement.refused ? dialog.result(part.id, cut(prompts.toolUseError(judgement.reason)), true) : null
 }
 
 function called(t: tool.Tool, given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {

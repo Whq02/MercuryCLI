@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function refusalOfShellCommand(pending: wards.PendingToolCall, cwd: string): wards.WardVerdict fails NotYet {
+  fail NotYet { asked: `the refusal wards over a ${pending.toolName} command run in ${cwd}: permissions/wards/wardsRefusals waits for the total shell reader (permissions/rules/decision/command-analysis/total)` }
+}
