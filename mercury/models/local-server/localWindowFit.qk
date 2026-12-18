@@ -1,0 +1,167 @@
+type LocalWindowMeasured = localFitEvaluate.LocalFitMeasured
+
+type LocalWindowFitRung = { window: int, cacheBytes: int, totalBytes: int, fits: bool }
+
+type LocalWindowLoadInput = { weightsBytes: int, geometry: localServerMemory.KvGeometry, usableBytes: int, slots?: int, cacheType?: string, measured?: LocalWindowMeasured }
+
+type LocalWindowFitInput = { name: string, weightsBytes: int, geometry: localServerMemory.KvGeometry, trainedMax?: int, machineBytes: int, usableBytes: int, usableSource?: string, availableBytes?: int, slots?: int, cacheType?: string, measured?: LocalWindowMeasured }
+
+type LocalWindowFit = {
+  name: string,
+  window: int,
+  fits: bool,
+  atMax: bool,
+  weightsBytes: int,
+  cacheBytes: int,
+  totalBytes: int,
+  usableBytes: int,
+  usableSource?: string,
+  availableBytes?: int,
+  machineBytes: int,
+  trainedMax?: int,
+  slots: int,
+  cacheType: string,
+  geometry: localServerMemory.KvGeometry,
+  measured?: LocalWindowMeasured,
+  ladder: LocalWindowFitRung[],
+  words: string
+}
+
+type FitModel = { name: string, weightsBytes: int, geometry: localServerMemory.KvGeometry, trainedMax?: int, measured?: LocalWindowMeasured }
+
+const LOCAL_WINDOW_LADDER = [32768, 65536, 131072, 262144]
+const SMALL_MACHINE_BYTES = 17179869184
+const LOCAL_WINDOW_ROOM_FLOOR_BYTES = 1073741824
+
+function localWindowRungs(trainedMax: int | null): int[] {
+  let rungs = LOCAL_WINDOW_LADDER.filter(window => trainedMax == null || window <= trainedMax)
+  if (trainedMax != null && !rungs.includes(trainedMax)) {
+    rungs.push(trainedMax)
+  }
+  return rungs
+}
+
+function localWindowLoad(input: LocalWindowLoadInput, window: int): LocalWindowFitRung {
+  const machine = localFitMachine.sizedMachine(input.usableBytes, input.usableBytes)
+  const res = localFitEvaluate.evaluateLocalFit(machine, { weightsBytes: input.weightsBytes, kv: { geometry: input.geometry }, window, slots: Math.max(1, input.slots ?? 1), cacheTypes: [input.cacheType ?? localServerMemory.KV_CACHE_DEFAULT_TYPE], externalMargin: true, measured: input.measured, backendPolicy: "cpu-only" })
+  return { window, cacheBytes: res.parts.cacheBytes, totalBytes: res.totalMemoryBytes, fits: res.verdict == "fits" || res.verdict == "close-apps" }
+}
+
+function loadOf(fit: LocalWindowFit): LocalWindowLoadInput {
+  return { weightsBytes: fit.weightsBytes, geometry: fit.geometry, usableBytes: fit.usableBytes, slots: fit.slots, cacheType: fit.cacheType, measured: fit.measured }
+}
+
+function localWindowMeasuredActive(fit: LocalWindowFit): LocalWindowMeasured | null {
+  const measured = fit.measured
+  if (measured == null) {
+    return null
+  }
+  const slots = Math.max(1, measured.slots ?? fit.slots)
+  const cacheAt = localServerMemory.kvCacheBytes(fit.geometry, measured.window, slots, fit.cacheType)
+  return measured.bytes > cacheAt ? measured : null
+}
+
+function localWindowFitWords(fit: LocalWindowFit): string {
+  const gib = localServerMemory.gibWords
+  const tokens = localServerMemory.tokensWords
+  const measured = localWindowMeasuredActive(fit)
+  const moreCache = measured == null ? 0 : fit.totalBytes - measured.bytes
+  const delta = moreCache > 0 ? ` + ${gib(moreCache)} more cache` : moreCache < 0 ? ` \u{2212} ${gib(0 - moreCache)} less cache` : ""
+  const parts = measured == null ? `${gib(fit.weightsBytes)} weights + ${gib(fit.cacheBytes)} cache \u{b7} estimate` : `${gib(measured.bytes)} measured at ${tokens(measured.window)}${delta}`
+  const box = `${gib(fit.machineBytes)} box`
+  const tail = ` \u{b7} ${fit.cacheType} \u{b7} ${fit.slots} slot${fit.slots == 1 ? "" : "s"}`
+  if (!fit.fits) {
+    return `${tokens(fit.window)} \u{b7} ${parts} \u{2014} ${gib(fit.totalBytes)} does not fit in ${gib(fit.usableBytes)} usable (${box})${tail}`
+  }
+  const next = fit.ladder.find(rung => rung.window > fit.window && !rung.fits)
+  const refused = !fit.atMax && next != null ? ` \u{b7} ${tokens(next.window)} does not fit (${gib(next.totalBytes)})` : ""
+  const sum = measured != null && delta != "" ? ` = ${gib(fit.totalBytes)}` : ""
+  return `${tokens(fit.window)} \u{b7} ${parts}${sum} of ${gib(fit.usableBytes)} usable (${box})${tail}${refused}`
+}
+
+function fitLocalWindow(input: LocalWindowFitInput): LocalWindowFit {
+  const slots = Math.max(1, input.slots ?? 1)
+  const cacheType = (input.cacheType ?? localServerMemory.KV_CACHE_DEFAULT_TYPE).toLowerCase()
+  const project: LocalWindowLoadInput = { weightsBytes: input.weightsBytes, geometry: input.geometry, usableBytes: input.usableBytes, slots, cacheType, measured: input.measured }
+  const ladder = localWindowRungs(input.trainedMax).map(window => localWindowLoad(project, window))
+  const fitting = ladder.filter(rung => rung.fits)
+  const chosen = fitting.length > 0 ? fitting[fitting.length - 1] : ladder[0]
+  const fit: LocalWindowFit = { name: input.name, window: chosen.window, fits: chosen.fits, atMax: input.trainedMax != null && chosen.window == input.trainedMax, weightsBytes: input.weightsBytes, cacheBytes: chosen.cacheBytes, totalBytes: chosen.totalBytes, usableBytes: input.usableBytes, usableSource: input.usableSource, availableBytes: input.availableBytes, machineBytes: input.machineBytes, trainedMax: input.trainedMax, slots, cacheType, geometry: input.geometry, measured: input.measured, ladder, words: "" }
+  return { ...fit, words: localWindowFitWords(fit) }
+}
+
+function localWindowRefusal(fit: LocalWindowFit, window: int): string | null {
+  const load = localWindowLoad(loadOf(fit), window)
+  if (load.fits) {
+    return null
+  }
+  return `${localServerMemory.gibWords(load.totalBytes)} does not fit ${localServerMemory.gibWords(fit.usableBytes)} usable \u{b7} ${fit.fits ? `${localServerMemory.tokensWords(fit.window)} fits` : "no rung fits"}`
+}
+
+function localWindowRoomFloor(usableBytes: int): int {
+  return Math.max(usableBytes / 10, LOCAL_WINDOW_ROOM_FLOOR_BYTES)
+}
+
+function localWindowRoomWarning(fit: LocalWindowFit, window: int): string | null {
+  if (fit.machineBytes >= SMALL_MACHINE_BYTES) {
+    return null
+  }
+  const load = localWindowLoad(loadOf(fit), window)
+  if (!load.fits) {
+    return null
+  }
+  const floor = localWindowRoomFloor(fit.usableBytes)
+  if (fit.usableBytes - load.totalBytes >= floor) {
+    return null
+  }
+  const smaller = fit.ladder.filter(rung => rung.window < window && rung.fits && fit.usableBytes - rung.totalBytes >= floor).at(-1)
+  const suggestion = smaller == null ? "no smaller rung leaves room" : `${localServerMemory.tokensWords(smaller.window)} leaves ${localServerMemory.gibWords(fit.usableBytes - smaller.totalBytes)}`
+  return `${localServerMemory.tokensWords(window)} leaves ${localServerMemory.gibWords(fit.usableBytes - load.totalBytes)} of ${localServerMemory.gibWords(fit.usableBytes)} usable (${localServerMemory.gibWords(fit.machineBytes)} box) \u{b7} ${suggestion}`
+}
+
+function envNumber(value: string | null): int | null {
+  if (value == null) {
+    return null
+  }
+  const n = parseNumber(value)
+  return n != null && Number.isFinite(n) && n > 0.0 ? Math.round(n) : null
+}
+
+function serverCacheTypeOf(truth: localServerTruth.LocalServerTruth | null): string | null {
+  if (truth == null) {
+    return null
+  }
+  return truth.runners[0]?.cacheTypeK ?? truth.process?.env.get("OLLAMA_KV_CACHE_TYPE") ?? truth.launchForm.env?.get("OLLAMA_KV_CACHE_TYPE")
+}
+
+function serverSlotsOf(truth: localServerTruth.LocalServerTruth | null): int {
+  if (truth == null) {
+    return 1
+  }
+  return truth.runners[0]?.slots ?? envNumber(truth.process?.env.get("OLLAMA_NUM_PARALLEL")) ?? envNumber(truth.launchForm.env?.get("OLLAMA_NUM_PARALLEL")) ?? 1
+}
+
+function serverMeasuredOf(truth: localServerTruth.LocalServerTruth, name: string): LocalWindowMeasured | null {
+  const loaded = truth.loaded.find(model => model.name == name)
+  if (loaded == null) {
+    return null
+  }
+  const bytes = loaded.sizeBytes ?? loaded.sizeVramBytes
+  const window = loaded.contextLength
+  if (bytes == null || bytes <= 0 || window == null) {
+    return null
+  }
+  return { bytes, window, slots: serverSlotsOf(truth) }
+}
+
+function fitLocalWindowOn(truth: localServerTruth.LocalServerTruth, model: FitModel, slotsGiven: int | null, cacheGiven: string | null): LocalWindowFit {
+  const slots = slotsGiven ?? serverSlotsOf(truth)
+  const cacheType = cacheGiven ?? serverCacheTypeOf(truth)
+  const measured = serverMeasuredOf(truth, model.name) ?? model.measured
+  const availableBytes = truth.machine.usableIsAvailable == true ? truth.machine.usableMemoryBytes : null
+  let residentBytes = 0
+  if (availableBytes != null && measured != null && measured.bytes > localServerMemory.kvCacheBytes(model.geometry, measured.window, Math.max(1, measured.slots ?? slots), cacheType)) {
+    residentBytes = measured.bytes
+  }
+  return fitLocalWindow({ name: model.name, weightsBytes: model.weightsBytes, geometry: model.geometry, trainedMax: model.trainedMax, machineBytes: truth.machine.totalMemoryBytes, usableBytes: truth.machine.usableMemoryBytes + residentBytes, usableSource: truth.machine.usableSource, availableBytes, slots, cacheType, measured })
+}
