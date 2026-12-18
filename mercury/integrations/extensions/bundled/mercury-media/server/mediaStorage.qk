@@ -1,0 +1,836 @@
+const RECIPE_SLOT_IDS = ["model", "diffusion_model", "high_noise_diffusion_model", "uncond_diffusion_model", "clip_l", "clip_g", "t5xxl", "llm", "llm_vision", "clip_vision", "audio_encoder", "embeddings_connectors", "vae", "audio_vae", "tae", "tokenizer", "control_net", "ip_adapter", "motion_module", "photo_maker", "pulid_weights"]
+const JOIN_LAYOUTS = ["sdxl", "controlnet-sd1", "controlnet-sdxl"]
+const RECIPE_ID = regex.compile("\\A[A-Za-z0-9._-]{1,128}\\z", "")
+const PLATFORM_KEY = regex.compile("\\A[a-z0-9]+-[a-z0-9]+\\z", "")
+const VARIANT_NAME = regex.compile("\\A[a-z0-9]+\\z", "")
+const BINARY_NAME = regex.compile("\\A[A-Za-z0-9._-]+\\z", "")
+const REVISION = regex.compile("\\A[a-f0-9]{40}\\z", "")
+const ASSET = regex.compile("\\A[A-Za-z0-9._-]+\\.zip\\z", "")
+const DIGEST = regex.compile("\\A[a-f0-9]{64}\\z", "")
+const MODEL_ID = regex.compile("\\A[a-z0-9][a-z0-9._-]*\\z", "i")
+const CONTROL_KIND = regex.compile("\\A[a-z][a-z0-9-]*\\z", "")
+const UPSCALER_SLOT = regex.compile("\\Aupscalers/[^/\\\\]+\\.(pth|pt|safetensors|gguf)\\z", "")
+const MAX_SAFE = 9007199254740991
+const REFERENCE_LIMIT = 33554432
+
+type Weight = { path: string, bytes?: int }
+
+type LoadPlan = { recipe: string, slots: Map<string, string>, files: Weight[] }
+
+type Checkpoint = { recipe: string, layout: string }
+
+type Reference = { path: string, mime: string, bytes: string }
+
+function joined(base: string, name: string): string uses files {
+  return paths.join(filesPath.style(), base, name)
+}
+
+function failed(message: string): mediaSettings.MediaFailed {
+  return { message }
+}
+
+function at(row: json.Value, key: string): json.Value {
+  return wirecore.at(row, key)
+}
+
+function has(row: json.Value, key: string): bool {
+  return row != null && row.kind == "map" && row.map.has(key)
+}
+
+function text(row: json.Value, key: string): string | null {
+  const value = at(row, key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function intAt(row: json.Value, key: string): int | null {
+  const value = at(row, key)
+  return value != null && value.kind == "int" ? value : null
+}
+
+function flagAt(row: json.Value, key: string): bool | null {
+  const value = at(row, key)
+  return value != null && value.kind == "bool" ? value.bool : null
+}
+
+function numberOf(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return float(`${value}`)
+  }
+  if (value.kind == "decimal") {
+    return float(value.literal)
+  }
+  return null
+}
+
+function safeInt(value: json.Value): bool {
+  return value != null && value.kind == "int" && value <= MAX_SAFE && value >= 0 - MAX_SAFE
+}
+
+function list(row: json.Value, key: string): json.Value[] {
+  const value = at(row, key)
+  return value != null && value.kind == "list" ? value.list : []
+}
+
+function strings(value: json.Value): string[] {
+  let out: string[] = []
+  if (value != null && value.kind == "list") {
+    for (const item of value.list) {
+      if (item != null && item.kind == "string") {
+        out.push(item.string)
+      }
+    }
+  }
+  return out
+}
+
+function stringList(items: string[]): json.Value {
+  return { kind: "list", list: items.map(item => item) }
+}
+
+function unique(items: string[]): string[] {
+  let out: string[] = []
+  for (const item of items) {
+    if (!out.includes(item)) {
+      out.push(item)
+    }
+  }
+  return out
+}
+
+function validateRecipe(recipe: json.Value): json.Value fails mediaSettings.MediaFailed {
+  const id = text(recipe, "id")
+  const name = text(recipe, "name")
+  if (recipe == null || recipe.kind != "map" || intAt(recipe, "schema_version") != 1 || id == null || !regex.test(RECIPE_ID, id) || name == null || name.trim() == "") {
+    fail failed(prompts.MEDIA_RECIPE_IDENTITY)
+  }
+  const slots = at(recipe, "slots")
+  if (slots == null || slots.kind != "list" || slots.list.length == 0) {
+    fail failed(prompts.mediaRecipeSlots(id))
+  }
+  let seen: string[] = []
+  let modelSlot = false
+  for (const slot of slots.list) {
+    const slotId = text(slot, "id")
+    const required = flagAt(slot, "required")
+    const label = at(slot, "label")
+    if (slot == null || slot.kind != "map" || slotId == null || !RECIPE_SLOT_IDS.includes(slotId) || required == null || (label != null && (label.kind != "string" || label.string.trim() == ""))) {
+      fail failed(prompts.mediaRecipeSlots(id))
+    }
+    if (seen.includes(slotId)) {
+      fail failed(prompts.mediaRecipeRepeats(id))
+    }
+    seen.push(slotId)
+    if (required && (slotId == "model" || slotId == "diffusion_model")) {
+      modelSlot = true
+    }
+  }
+  if (!modelSlot) {
+    fail failed(prompts.mediaRecipeModelSlot(id))
+  }
+  const multiple = at(recipe, "size_multiple")
+  if (has(recipe, "size_multiple") && (multiple == null || multiple.kind != "int" || multiple < 1 || multiple > 4096)) {
+    fail failed(prompts.mediaRecipeSizeMultiple(id))
+  }
+  for (const listName of ["features", "disabled_features"]) {
+    const features = at(recipe, listName)
+    if (has(recipe, listName) && (features == null || features.kind != "list" || features.list.some(feature => feature == null || feature.kind != "string" || feature.string == ""))) {
+      fail failed(prompts.mediaRecipeList(id, listName))
+    }
+  }
+  const any = at(recipe, "required_any")
+  if (has(recipe, "required_any")) {
+    let fits = any != null && any.kind == "list"
+    if (any != null && any.kind == "list") {
+      for (const group of any.list) {
+        if (group == null || group.kind != "list" || group.list.length == 0 || group.list.some(slot => slot == null || slot.kind != "string" || !seen.includes(slot.string))) {
+          fits = false
+        }
+      }
+    }
+    if (!fits) {
+      fail failed(prompts.mediaRecipeRequiredAny(id))
+    }
+  }
+  const defaults = at(recipe, "defaults")
+  if (has(recipe, "defaults") && (defaults == null || defaults.kind != "map")) {
+    fail failed(prompts.mediaRecipeDefaults(id))
+  }
+  const checkpoint = at(recipe, "checkpoint")
+  if (has(recipe, "checkpoint")) {
+    const through = text(checkpoint, "recipe")
+    const layout = text(checkpoint, "layout")
+    if (checkpoint == null || checkpoint.kind != "map" || through == null || !regex.test(RECIPE_ID, through) || layout == null || !JOIN_LAYOUTS.includes(layout)) {
+      fail failed(prompts.mediaRecipeCheckpoint(id, JOIN_LAYOUTS.join(", ")))
+    }
+  }
+  return recipe
+}
+
+function familyList(value: json.Value, name: string): string[] fails mediaSettings.MediaFailed {
+  if (value == null) {
+    return []
+  }
+  if (value.kind != "list" || value.list.some(id => id == null || id.kind != "string" || !regex.test(RECIPE_ID, id.string))) {
+    fail failed(prompts.mediaRuntimeFamilies(name))
+  }
+  return unique(strings(value))
+}
+
+function runtimeTable(value: json.Value): json.Value fails mediaSettings.MediaFailed {
+  const tag = text(value, "tag")
+  if (value == null || value.kind != "map" || tag == null || tag == "") {
+    fail failed(prompts.MEDIA_RUNTIME_TAG)
+  }
+  const families = familyList(at(value, "families"), "families")
+  const componentFamilies = familyList(at(value, "componentFamilies"), "componentFamilies")
+  if (componentFamilies.some(id => !families.includes(id))) {
+    fail failed(prompts.MEDIA_RUNTIME_COMPONENT_FAMILIES)
+  }
+  let platforms = at(value, "platforms")
+  if (platforms == null && text(value, "asset") != null) {
+    let file: Map<string, json.Value> = new Map()
+    file.set("asset", at(value, "asset"))
+    file.set("bytes", at(value, "bytes"))
+    file.set("sha256", at(value, "sha256"))
+    let variant: Map<string, json.Value> = new Map()
+    variant.set("variant", "metal")
+    variant.set("binary", "sd-server")
+    variant.set("files", { kind: "list", list: [{ kind: "map", map: file }] })
+    let table: Map<string, json.Value> = new Map()
+    table.set("darwin-arm64", { kind: "list", list: [{ kind: "map", map: variant }] })
+    platforms = { kind: "map", map: table }
+  }
+  if (platforms == null || platforms.kind != "map") {
+    fail failed(prompts.MEDIA_RUNTIME_PLATFORMS)
+  }
+  for (const [key, variants] of platforms.map) {
+    if (!regex.test(PLATFORM_KEY, key) || variants == null || variants.kind != "list" || variants.list.length == 0) {
+      fail failed(prompts.mediaRuntimePlatform(key))
+    }
+    for (const variant of variants.list) {
+      const name = text(variant, "variant") ?? ""
+      const binary = text(variant, "binary")
+      const archives = at(variant, "files")
+      const source = at(variant, "source")
+      if (variant == null || !regex.test(VARIANT_NAME, name) || binary == null || !regex.test(BINARY_NAME, binary) || archives == null || archives.kind != "list" || (archives.list.length == 0 && source == null)) {
+        fail failed(prompts.mediaRuntimeVariants(key))
+      }
+      if (source != null) {
+        const fallback = text(source, "fallback")
+        const revision = text(source, "revision") ?? ""
+        if (key != "linux-x64" || name != "cuda12" || !regex.test(REVISION, revision) || !variants.list.some(row => text(row, "variant") == fallback && at(row, "source") == null && list(row, "files").length > 0)) {
+          fail failed(prompts.mediaRuntimeSource(key, name))
+        }
+      }
+      for (const file of archives.list) {
+        const asset = text(file, "asset") ?? ""
+        const bytes = at(file, "bytes")
+        if (!regex.test(ASSET, asset) || !safeInt(bytes) || (intAt(file, "bytes") ?? 0) <= 0 || !regex.test(DIGEST, text(file, "sha256") ?? "")) {
+          fail failed(prompts.mediaRuntimeArchives(key, name))
+        }
+      }
+    }
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("tag", tag)
+  out.set("families", stringList(families))
+  out.set("componentFamilies", stringList(componentFamilies))
+  out.set("platforms", platforms)
+  return { kind: "map", map: out }
+}
+
+function mergedRows(base: json.Value[], extra: json.Value[], key: string): json.Value[] {
+  let order: string[] = []
+  let rows: Map<string, json.Value> = new Map()
+  for (const row of base.concat(extra)) {
+    const id = text(row, key) ?? ""
+    if (!rows.has(id)) {
+      order.push(id)
+    }
+    rows.set(id, row)
+  }
+  return order.map(id => rows.get(id))
+}
+
+function relativeModelsPath(path: string): bool uses files {
+  if (path == "" || paths.isAbsolute(filesPath.style(), path)) {
+    return false
+  }
+  for (const part of path.split("/").flatMap(piece => piece.split("\\"))) {
+    if (part == "" || part == "." || part == "..") {
+      return false
+    }
+  }
+  return true
+}
+
+function checkModel(model: json.Value, files: json.Value[], recipes: json.Value[], runtime: mediaCatalogue.MediaRuntime, bundledIds: string[]) uses files fails mediaSettings.MediaFailed {
+  const id = text(model, "id") ?? ""
+  for (const name of ["residentBytes", "peakBytes", "deadlineSeconds", "temporalDecodeFrames", "minWidth", "minHeight"]) {
+    const value = at(model, name)
+    if (has(model, name) && (!safeInt(value) || (intAt(model, name) ?? 0) <= 0)) {
+      fail failed(prompts.mediaInvalidField(name, id))
+    }
+  }
+  if (has(model, "minWidth") != has(model, "minHeight")) {
+    fail failed(prompts.mediaBothMinimums(id))
+  }
+  const multiple = intAt(model, "multiple")
+  const sizes = at(model, "nativeSizes")
+  if (sizes != null && sizes.kind != "bool") {
+    let fits = sizes.kind == "list"
+    for (const size of list(model, "nativeSizes")) {
+      const width = intAt(size, "width")
+      const height = intAt(size, "height")
+      if (width == null || height == null || width < 1 || height < 1 || multiple == null || multiple == 0 || width % multiple != 0 || height % multiple != 0) {
+        fits = false
+      }
+    }
+    if (!fits) {
+      fail failed(prompts.mediaNativeSizes(id))
+    }
+  }
+  for (const name of ["loadSeconds", "secondsPerImage", "cfg"]) {
+    const figure = numberOf(at(model, name))
+    if (has(model, name) && (figure == null || isNaN(figure) || figure < 0.0)) {
+      fail failed(prompts.mediaInvalidField(name, id))
+    }
+  }
+  const sigmas = at(model, "sigmas")
+  if (sigmas != null && !(sigmas.kind == "bool" && !sigmas.bool)) {
+    let fits = sigmas.kind == "list" && sigmas.list.length >= 2
+    for (const sigma of list(model, "sigmas")) {
+      const figure = numberOf(sigma)
+      if (figure == null || figure < 0.0) {
+        fits = false
+      }
+    }
+    if (!fits) {
+      fail failed(prompts.mediaSigmas(id))
+    }
+  }
+  const kind = text(model, "kind")
+  const license = at(model, "license")
+  const licensed = license != null && !(license.kind == "string" && license.string == "") && !(license.kind == "bool" && !license.bool)
+  if (!regex.test(MODEL_ID, id) || (kind != "image" && kind != "video") || (!licensed && !bundledIds.includes(id))) {
+    fail failed(prompts.MEDIA_CATALOGUE_MODEL_IDENTITY)
+  }
+  const steps = intAt(model, "steps")
+  const slots = at(model, "slots")
+  if (steps == null || steps < 1 || multiple == null || multiple < 1 || slots == null || slots.kind != "map" || slots.map.size == 0) {
+    fail failed(prompts.mediaDefaultsSlots(id))
+  }
+  let slotNames: string[] = []
+  for (const [slot, path] of slots.map) {
+    slotNames.push(slot)
+    const where = path != null && path.kind == "string" ? path.string : ""
+    let climbs = false
+    for (const part of where.split("/").flatMap(piece => piece.split("\\"))) {
+      if (part == "..") {
+        climbs = true
+      }
+    }
+    if (paths.isAbsolute(filesPath.style(), where) || climbs || !files.some(file => text(file, "path") == where && safeInt(at(file, "bytes")) && (intAt(file, "bytes") ?? 0) > 0)) {
+      fail failed(prompts.mediaSlotPath(where))
+    }
+  }
+  const control = at(model, "control")
+  if (has(model, "control")) {
+    const family = text(control, "family")
+    if (control == null || control.kind != "map" || (family != "sd1" && family != "sdxl") || !regex.test(CONTROL_KIND, text(control, "kind") ?? "") || kind != "image" || slotNames.length != 1 || text(slots, "control_net") == null) {
+      fail failed(prompts.mediaControlModel(id))
+    }
+  }
+  const upscaler = at(model, "upscaler")
+  if (has(model, "upscaler")) {
+    const scale = intAt(upscaler, "scale")
+    const checkpoint = at(model, "checkpoint")
+    if (upscaler == null || upscaler.kind != "map" || scale == null || scale < 2 || kind != "image" || (control != null && control.kind == "map") || (checkpoint != null && checkpoint.kind == "map") || slotNames.length != 1 || !regex.test(UPSCALER_SLOT, text(slots, "upscale_model") ?? "")) {
+      fail failed(prompts.mediaUpscalerModel(id))
+    }
+  }
+  const downsize = at(model, "downsize")
+  if (has(model, "downsize") && (downsize == null || downsize.kind != "int" || downsize < 1 || downsize > 64)) {
+    fail failed(prompts.mediaInvalidField("downsize", id))
+  }
+  for (const name of ["promptSuffix", "licenseNotice"]) {
+    const value = at(model, name)
+    if (has(model, name) && (value == null || value.kind != "string" || value.string.trim() == "")) {
+      fail failed(prompts.mediaInvalidField(name, id))
+    }
+  }
+  const checkpoint = at(model, "checkpoint")
+  if (has(model, "checkpoint") && (checkpoint == null || checkpoint.kind != "map" || (has(checkpoint, "bytes") && (!safeInt(at(checkpoint, "bytes")) || (intAt(checkpoint, "bytes") ?? 0) <= 0)))) {
+    fail failed(prompts.mediaInvalidField("checkpoint", id))
+  }
+  const recipeId = text(model, "recipe") ?? id
+  const family = recipes.find(recipe => text(recipe, "id") == recipeId)
+  if (family != null) {
+    const familyId = text(family, "id") ?? ""
+    const declared = list(family, "slots").map(slot => text(slot, "id") ?? "")
+    let problems: string[] = []
+    for (const slot of slotNames) {
+      if (!declared.includes(slot)) {
+        problems.push(`unknown slot ${slot}`)
+      }
+    }
+    for (const slot of list(family, "slots")) {
+      if (flagAt(slot, "required") == true && text(slots, text(slot, "id") ?? "") == null) {
+        problems.push(`missing slot ${text(slot, "id") ?? ""}`)
+      }
+    }
+    if (problems.length > 0) {
+      fail failed(prompts.mediaRecipeFit(id, familyId, problems.join(", ")))
+    }
+    for (const group of list(family, "required_any")) {
+      const ids = strings(group)
+      if (!ids.some(slot => text(slots, slot) != null)) {
+        fail failed(prompts.mediaRequiredAny(id, ids.join(", "), familyId))
+      }
+    }
+    if (runtime.families.includes(familyId) && !runtime.componentFamilies.includes(familyId) && at(family, "checkpoint") == null) {
+      fail failed(prompts.mediaComponentLoading(familyId))
+    }
+  }
+}
+
+function typed(runtime: json.Value, models: json.Value[], files: json.Value[], recipes: json.Value[]): mediaCatalogue.MediaCatalogue uses files {
+  let reading: mediaCatalogue.Reading = { issues: [] }
+  let out: mediaCatalogue.MediaCatalogue = { runtime: mediaCatalogue.runtimeOf(reading, runtime), models: [], files: [], recipes: [] }
+  for (const row of models) {
+    const model = mediaCatalogue.modelOf(reading, row, "models", false)
+    if (model != null) {
+      out.models.push(model)
+    }
+  }
+  for (const row of files) {
+    const file = mediaCatalogue.fileOf(reading, row, "files")
+    if (file != null) {
+      out.files.push(file)
+    }
+  }
+  for (const row of recipes) {
+    const recipe = mediaCatalogue.recipeOf(reading, row, "recipes")
+    if (recipe != null) {
+      out.recipes.push(recipe)
+    }
+  }
+  return out
+}
+
+function loadCatalog(root: string): mediaCatalogue.MediaCatalogue uses files, shell fails mediaSettings.MediaFailed {
+  const bundled = mediaCatalogue.bundledCatalogue()
+  const bundledRuntime = runtimeTable(at(bundled, "runtime"))
+  const named = shell.env("MEDIA_CATALOG")
+  const path = named ?? joined(root, "catalog.json")
+  let local = mediaConfig.readJson(path)
+  if (local == null) {
+    if (named != null) {
+      fail failed(prompts.mediaNoSuchFile("open", path))
+    }
+    local = { kind: "map", map: new Map() }
+  }
+  for (const key of ["models", "files", "recipes"]) {
+    const value = at(local, key)
+    if (local == null || local.kind != "map" || (has(local, key) && (value == null || value.kind != "list"))) {
+      fail failed(prompts.MEDIA_CATALOGUE_ARRAYS)
+    }
+  }
+  for (const model of list(local, "models")) {
+    const id = text(model, "id") ?? "undefined"
+    const license = text(model, "license")
+    const recipe = text(model, "recipe")
+    if (license == null || license.trim() == "" || recipe == null || recipe.trim() == "") {
+      fail failed(prompts.MEDIA_CATALOGUE_LICENCE_RECIPE)
+    }
+    for (const name of ["width", "height", "frames", "fps", "frameMultiple"]) {
+      if (has(model, name) && (!safeInt(at(model, name)) || (intAt(model, name) ?? 0) < 1)) {
+        fail failed(prompts.mediaInvalidField(name, id))
+      }
+    }
+    if (has(model, "frameOffset") && (!safeInt(at(model, "frameOffset")) || (intAt(model, "frameOffset") ?? 0) < 0)) {
+      fail failed(prompts.mediaInvalidField("frameOffset", id))
+    }
+  }
+  const localRuntime = at(local, "runtime")
+  const localFamilies = familyList(at(localRuntime, "families"), "families")
+  const localComponents = familyList(at(localRuntime, "componentFamilies"), "componentFamilies")
+  let runtimeRow: Map<string, json.Value> = new Map()
+  if (bundledRuntime != null && bundledRuntime.kind == "map") {
+    for (const [key, value] of bundledRuntime.map) {
+      runtimeRow.set(key, value)
+    }
+  }
+  runtimeRow.set("families", stringList(unique(strings(at(bundledRuntime, "families")).concat(localFamilies).concat(localComponents))))
+  runtimeRow.set("componentFamilies", stringList(unique(strings(at(bundledRuntime, "componentFamilies")).concat(localComponents))))
+  const runtime = runtimeTable({ kind: "map", map: runtimeRow })
+  const bundledModels = list(bundled, "models")
+  const models = mergedRows(bundledModels, list(local, "models"), "id")
+  const fileRows = mergedRows(list(bundled, "files"), list(local, "files"), "path")
+  let recipeRows: json.Value[] = []
+  for (const recipe of list(bundled, "recipes").concat(list(local, "recipes"))) {
+    recipeRows.push(validateRecipe(recipe))
+  }
+  const recipes = mergedRows(recipeRows, [], "id")
+  for (const file of fileRows) {
+    const path = text(file, "path")
+    const bytes = at(file, "bytes")
+    if (path == null || !relativeModelsPath(path) || !safeInt(bytes) || (intAt(file, "bytes") ?? 0) <= 0) {
+      fail failed(prompts.MEDIA_CATALOGUE_FILES)
+    }
+    if (has(file, "revision") && !regex.test(REVISION, text(file, "revision") ?? "")) {
+      fail failed(prompts.MEDIA_CATALOGUE_REVISIONS)
+    }
+    if (has(file, "sha256") && !regex.test(DIGEST, text(file, "sha256") ?? "")) {
+      fail failed(prompts.MEDIA_CATALOGUE_DIGESTS)
+    }
+  }
+  const catalogue = typed(runtime, [], [], [])
+  const bundledIds = bundledModels.map(model => text(model, "id") ?? "")
+  for (const model of models) {
+    checkModel(model, fileRows, recipes, catalogue.runtime, bundledIds)
+  }
+  return typed(runtime, models, fileRows, recipes)
+}
+
+function modelFamily(model: mediaCatalogue.MediaModel, data: mediaCatalogue.MediaCatalogue): mediaCatalogue.MediaRecipe | null {
+  const id = model.recipe ?? model.id
+  return data.recipes.find(recipe => recipe.id == id)
+}
+
+function modelSupported(model: mediaCatalogue.MediaModel, data: mediaCatalogue.MediaCatalogue): bool {
+  const family = modelFamily(model, data)
+  return family == null || data.runtime.families.includes(family.id)
+}
+
+function unsupportedWords(model: mediaCatalogue.MediaModel, data: mediaCatalogue.MediaCatalogue): string {
+  return prompts.mediaUnsupported(model.id, modelFamily(model, data)?.id ?? model.recipe ?? "undefined", data.runtime.tag)
+}
+
+function modelJoined(model: mediaCatalogue.MediaModel, data: mediaCatalogue.MediaCatalogue): Checkpoint | null {
+  if (model.control != null && model.checkpoint != null) {
+    return { recipe: `${model.control.family}-controlnet`, layout: `controlnet-${model.control.family}` }
+  }
+  const family = modelFamily(model, data)
+  if (family == null || family.checkpoint == null) {
+    return null
+  }
+  return data.runtime.families.includes(family.id) && !data.runtime.componentFamilies.includes(family.id) ? family.checkpoint : null
+}
+
+function hasCheckpoint(model: mediaCatalogue.MediaModel, data: mediaCatalogue.MediaCatalogue): bool {
+  return (model.control != null && model.checkpoint != null) || modelFamily(model, data)?.checkpoint != null
+}
+
+function checkpointPath(model: mediaCatalogue.MediaModel): string {
+  return `${model.control != null ? "controlnet" : "checkpoints"}/${model.id}.safetensors`
+}
+
+function regularSize(path: string): int uses files {
+  const found = catch files.stat(path)
+  return found.ok && found.value.kind == "file" ? found.value.size : -1
+}
+
+function checkpointInstalled(path: string, bytes: int | null): bool uses files {
+  const size = regularSize(path)
+  return size >= 0 && (bytes == null ? size > 0 : size == bytes)
+}
+
+function checkpointPresent(root: string, model: mediaCatalogue.MediaModel): bool uses files {
+  return checkpointInstalled(joined(joined(root, "models"), checkpointPath(model)), model.checkpoint?.bytes)
+}
+
+function platformKey(): string uses files {
+  const target = files.target()
+  const system = files.system()
+  const os = system == "macos" ? "darwin" : system == "windows" ? "win32" : "linux"
+  return `${os}-${target.endsWith("arm64") ? "arm64" : "x64"}`
+}
+
+function runtimeVariants(runtime: mediaCatalogue.MediaRuntime): mediaCatalogue.RuntimeVariant[] uses files {
+  return runtime.platforms.get(platformKey()) ?? []
+}
+
+function chooseRuntimeVariant(runtime: mediaCatalogue.MediaRuntime, name: string | null): mediaCatalogue.RuntimeVariant uses files fails mediaSettings.MediaFailed {
+  const variants = runtimeVariants(runtime)
+  if (variants.length == 0) {
+    fail failed(prompts.mediaNoVariant(platformKey()))
+  }
+  if (name == null) {
+    return variants[0]
+  }
+  const chosen = variants.find(variant => variant.variant == name)
+  if (chosen == null) {
+    fail failed(prompts.mediaUnknownVariant(name, platformKey(), variants.map(variant => variant.variant).join(", ")))
+  }
+  return chosen
+}
+
+function loadPlan(root: string, model: mediaCatalogue.MediaModel, data: mediaCatalogue.MediaCatalogue): LoadPlan uses files fails mediaSettings.MediaFailed {
+  const family = modelFamily(model, data)
+  if (family != null && family.checkpoint != null && checkpointPresent(root, model)) {
+    const path = checkpointPath(model)
+    let slots: Map<string, string> = new Map()
+    slots.set("model", path)
+    return { recipe: family.checkpoint.recipe, slots, files: [{ path, bytes: model.checkpoint?.bytes }] }
+  }
+  if (modelJoined(model, data) != null) {
+    fail failed(prompts.mediaMissingWeight(checkpointPath(model), model.id))
+  }
+  let weights: Weight[] = []
+  for (const path of model.slots.values()) {
+    weights.push({ path, bytes: data.files.find(file => file.path == path)?.bytes })
+  }
+  return { recipe: model.recipe ?? model.id, slots: model.slots, files: weights }
+}
+
+function fileEntry(root: string, file: mediaCatalogue.MediaFile): json.Value uses files {
+  const path = joined(joined(root, "models"), file.path)
+  const found = catch files.stat(path)
+  const bytes = found.ok ? found.value.size : 0
+  let entry: Map<string, json.Value> = new Map()
+  entry.set("path", path)
+  entry.set("relativePath", file.path)
+  entry.set("bytes", bytes)
+  entry.set("expectedBytes", file.bytes)
+  entry.set("installed", found.ok && found.value.kind == "file" && found.value.size == file.bytes)
+  if (file.sha256 != null) {
+    entry.set("sha256", file.sha256)
+  }
+  return { kind: "map", map: entry }
+}
+
+function checkpointEntry(root: string, model: mediaCatalogue.MediaModel): json.Value uses files {
+  const relative = checkpointPath(model)
+  const path = joined(joined(root, "models"), relative)
+  const found = catch files.stat(path)
+  let entry: Map<string, json.Value> = new Map()
+  entry.set("path", path)
+  entry.set("relativePath", relative)
+  entry.set("bytes", found.ok && found.value.kind == "file" ? found.value.size : 0)
+  const expected = model.checkpoint?.bytes
+  if (expected == null) {
+    entry.set("expectedBytes", null)
+  } else {
+    entry.set("expectedBytes", expected)
+  }
+  entry.set("installed", checkpointInstalled(path, model.checkpoint?.bytes))
+  return { kind: "map", map: entry }
+}
+
+function copied(mut into: Map<string, json.Value>, row: json.Value, key: string) {
+  const value = at(row, key)
+  if (has(row, key)) {
+    into.set(key, value)
+  }
+}
+
+function nullable(row: json.Value, key: string): json.Value {
+  return at(row, key)
+}
+
+function models(root: string): json.Value uses files, shell fails mediaSettings.MediaFailed {
+  const data = loadCatalog(root)
+  let total = 0
+  let rows: json.Value[] = []
+  let entries: Map<string, json.Value> = new Map()
+  for (const file of data.files) {
+    const entry = fileEntry(root, file)
+    entries.set(file.path, entry)
+    total += intAt(entry, "bytes") ?? 0
+  }
+  for (const model of data.models) {
+    const checkpoint = hasCheckpoint(model, data) ? checkpointEntry(root, model) : null
+    total += checkpoint == null ? 0 : intAt(checkpoint, "bytes") ?? 0
+    let parts: json.Value[] = []
+    for (const file of data.files) {
+      if (unique(model.slots.values()).includes(file.path)) {
+        parts.push(entries.get(file.path))
+      }
+    }
+    const joinedFrom = modelJoined(model, data)
+    const whole = checkpoint != null && flagAt(checkpoint, "installed") == true
+    const installed = whole || (joinedFrom == null && parts.every(part => flagAt(part, "installed") == true))
+    let counted = 0
+    for (const part of whole ? [checkpoint] : parts) {
+      counted += intAt(part, "bytes") ?? 0
+    }
+    let row: Map<string, json.Value> = new Map()
+    row.set("model", model.id)
+    row.set("kind", model.kind)
+    copied(row, model.row, "control")
+    copied(row, model.row, "upscaler")
+    copied(row, model.row, "pick")
+    row.set("license", text(model.row, "license") ?? "Apache-2.0")
+    copied(row, model.row, "licenseNotice")
+    row.set("recipe", model.recipe ?? model.id)
+    row.set("supported", modelSupported(model, data))
+    row.set("joined", joinedFrom != null)
+    copied(row, model.row, "width")
+    copied(row, model.row, "height")
+    copied(row, model.row, "minWidth")
+    copied(row, model.row, "minHeight")
+    copied(row, model.row, "nativeSizes")
+    row.set("residentBytes", nullable(model.row, "residentBytes"))
+    row.set("peakBytes", nullable(model.row, "peakBytes"))
+    row.set("memoryEstimated", has(model.row, "memoryEstimated") ? at(model.row, "memoryEstimated") : !has(model.row, "residentBytes"))
+    row.set("loadSeconds", nullable(model.row, "loadSeconds"))
+    row.set("secondsPerImage", nullable(model.row, "secondsPerImage"))
+    copied(row, model.row, "deadlineSeconds")
+    if (model.kind == "image") {
+      row.set("referenceImages", true)
+    } else {
+      row.set("referenceImages", at(model.row, "referenceImages") ?? false)
+    }
+    row.set("rgba", at(model.row, "rgba") ?? false)
+    row.set("promptSuffix", nullable(model.row, "promptSuffix"))
+    row.set("downsize", at(model.row, "downsize") ?? 1)
+    row.set("installed", installed)
+    row.set("bytes", counted)
+    row.set("files", { kind: "list", list: checkpoint == null ? parts : parts.concat([checkpoint]) })
+    rows.push({ kind: "map", map: row })
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("root", root)
+  out.set("totalInstalledBytes", total)
+  out.set("models", { kind: "list", list: rows })
+  return { kind: "map", map: out }
+}
+
+function validateSize(model: mediaCatalogue.MediaModel, width: int, height: int) fails mediaSettings.MediaFailed {
+  const minWidth = intAt(model.row, "minWidth")
+  const minHeight = intAt(model.row, "minHeight")
+  if (minWidth != null && minHeight != null && (math.max(width, height) < math.max(minWidth, minHeight) || math.min(width, height) < math.min(minWidth, minHeight))) {
+    fail failed(prompts.mediaMinimumSize(model.id, minWidth, minHeight))
+  }
+  if (width % model.multiple != 0 || height % model.multiple != 0) {
+    fail failed(prompts.mediaMultiple(model.id, model.multiple))
+  }
+}
+
+function realOf(path: string): string uses files fails mediaSettings.MediaFailed {
+  return files.realpath(path) catch {
+    NotFound => fail failed(prompts.mediaNoSuchFile("realpath", path))
+    e => fail failed(prompts.mediaDenied("realpath", path))
+  }
+}
+
+function projectDirectory(cwd: string | null, root: string | null): string | null uses files fails mediaSettings.MediaFailed {
+  if (cwd != null && cwd != "") {
+    if (!paths.isAbsolute(filesPath.style(), cwd)) {
+      fail failed(prompts.MEDIA_CWD_ABSOLUTE)
+    }
+    return realOf(cwd)
+  }
+  return root == null ? null : realOf(root)
+}
+
+function outputDirectory(cwd: string | null, configured: string | null): string uses files, shell fails mediaSettings.MediaFailed {
+  const style = filesPath.style()
+  if (cwd != null && cwd != "" && !paths.isAbsolute(style, cwd)) {
+    fail failed(prompts.MEDIA_CWD_ABSOLUTE)
+  }
+  const fallback = shell.env("MEDIA_OUTPUT_DIR") ?? joined(joined(filesPath.homedir(), "Desktop"), "mercury-media")
+  const dir = configured != null ? paths.join(style, filesCwd.getOriginalCwd(), configured) : cwd != null && cwd != "" ? joined(realOf(cwd), "media") : paths.join(style, filesCwd.getOriginalCwd(), fallback)
+  folders.make(dir) catch {
+    e => fail failed(prompts.mediaDenied("mkdir", dir))
+  }
+  const link = files.lstat(dir) catch {
+    e => fail failed(prompts.mediaNoSuchFile("lstat", dir))
+  }
+  if (link.kind == "link") {
+    fail failed(prompts.MEDIA_OUTPUT_SYMLINK)
+  }
+  return realOf(dir)
+}
+
+function saveOutput(dir: string, model: string, bytes: string, extension: string, outputId: string): string uses files fails mediaSettings.MediaFailed {
+  const path = joined(dir, `${model}-${outputId}.${extension}`)
+  files.writeNew(path, bytes, 384) catch {
+    files.Exists => fail failed(`EEXIST: file already exists, open '${path}'`)
+    e => fail failed(prompts.mediaDenied("open", path))
+  }
+  return path
+}
+
+function referenceFile(path: string, cwd: string | null): Reference uses files, shell fails mediaSettings.MediaFailed {
+  const style = filesPath.style()
+  if (!paths.isAbsolute(style, path) && cwd == null) {
+    fail failed(prompts.MEDIA_REFERENCE_PATH)
+  }
+  const full = paths.join(style, cwd ?? filesCwd.getOriginalCwd(), path)
+  const info = files.stat(full) catch {
+    NotFound => fail failed(prompts.mediaNoSuchFile("stat", full))
+    e => fail failed(prompts.mediaDenied("stat", full))
+  }
+  if (info.kind != "file" || info.size > REFERENCE_LIMIT) {
+    fail failed(prompts.MEDIA_REFERENCE_SIZE)
+  }
+  const extension = paths.extname(style, full).toLowerCase()
+  const mime = extension == ".png" ? "image/png" : extension == ".jpg" || extension == ".jpeg" ? "image/jpeg" : extension == ".webp" ? "image/webp" : ""
+  if (mime == "") {
+    fail failed(prompts.MEDIA_REFERENCE_FORMAT)
+  }
+  const bytes = files.read(full) catch {
+    e => fail failed(prompts.mediaDenied("open", full))
+  }
+  return { path: full, mime, bytes }
+}
+
+function referenceImage(path: string, cwd: string | null): string uses files, shell fails mediaSettings.MediaFailed {
+  const file = referenceFile(path, cwd)
+  return `data:${file.mime};base64,${mediaBytes.base64Of(file.bytes)}`
+}
+
+function frameCount(frames: int | null, seconds: float | null, fps: int, model: string): int fails mediaSettings.MediaFailed {
+  if (frames != null && seconds != null) {
+    fail failed(prompts.MEDIA_FRAMES_OR_SECONDS)
+  }
+  if (model == "minimax-h3-fl2va") {
+    if (fps != 24) {
+      fail failed(prompts.MEDIA_MINIMAX_FPS)
+    }
+    if (frames != null && (frames < 5 || (frames - 5) % 17 != 0)) {
+      fail failed(prompts.MEDIA_MINIMAX_FRAMES)
+    }
+    if (frames != null) {
+      return frames
+    }
+    return seconds == null ? 56 : math.max(5, 5 + 17 * Math.ceil((seconds * fps - 5.0) / 17.0))
+  }
+  if (frames != null && (frames - 1) % 4 != 0) {
+    fail failed(prompts.MEDIA_WAN_FRAMES)
+  }
+  if (frames != null) {
+    return frames
+  }
+  return seconds == null ? 49 : math.max(1, 1 + 4 * Math.floor((seconds * fps - 1.0) / 4.0))
+}
+
+function videoFrames(model: mediaCatalogue.MediaModel, frames: int | null, seconds: float | null, fps: int): int fails mediaSettings.MediaFailed {
+  const recipe = model.recipe ?? model.id
+  if (recipe == "wan22-ti2v-5b" || recipe == "minimax-h3-fl2va") {
+    return frameCount(frames ?? (seconds == null ? model.frames : null), seconds, fps, recipe)
+  }
+  if (frames != null && seconds != null) {
+    fail failed(prompts.MEDIA_FRAMES_OR_SECONDS)
+  }
+  const multiple = intAt(model.row, "frameMultiple") ?? 1
+  const offset = intAt(model.row, "frameOffset") ?? 0
+  let count = frames ?? model.frames
+  if (frames == null && seconds != null) {
+    const offsetFigure: float = offset
+    const multipleFigure: float = multiple
+    count = math.max(offset != 0 ? offset : multiple, offset + multiple * Math.floor((seconds * fps - offsetFigure) / multipleFigure))
+  }
+  if (count == null) {
+    fail failed(prompts.mediaSetFrames(model.id))
+  }
+  if (count < 1 || (count - offset) % multiple != 0) {
+    fail failed(prompts.mediaFramePattern(model.id, multiple, offset))
+  }
+  return count
+}
