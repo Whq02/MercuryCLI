@@ -193,7 +193,7 @@ function picked(choice: SetupList.SetupListPick) {
   }
 }
 
-function listBody(geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): settingsPopup.Body {
+function listBody(geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): settingsPopup.Body uses files, shell {
   if (!SetupList.held(geometry)) {
     return { rows: [], line: LocalSetupDialog.LOCAL_SETUP_OPENING_LINE }
   }
@@ -202,7 +202,7 @@ function listBody(geometry: settingsPopup.SettingsPopupGeometry, tokens: mercury
   return { rows: SetupList.drawn(geometry, tokens), line: kept != "" ? kept : told != "" ? told : LocalSetupDialog.LOCAL_SETUP_OPENING_LINE, hint: SetupList.legend() }
 }
 
-function inputBody(act: "folder" | "address", field: SetupInput.Field, geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): settingsPopup.Body {
+function inputBody(act: "folder" | "address", field: SetupInput.Field, geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): settingsPopup.Body uses files, shell {
   const out = takeSubmitted()
   if (out == null) {
     return { ...SetupInput.SetupInput(field, max(1, geometry.inner), tokens), line: lineNow() }
@@ -221,7 +221,7 @@ function inputBody(act: "folder" | "address", field: SetupInput.Field, geometry:
   return { ...SetupInput.SetupInput(shown, max(1, geometry.inner), tokens), line: lineNow() }
 }
 
-function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
   const tokens = useMercuryTokens.tokens()
   match (phaseNow()) {
     { kind: "list" } => {
@@ -239,7 +239,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   }
 }
 
-function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool, now: int): settingsPopup.Pressed {
+function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool, now: int): settingsPopup.Pressed uses files, shell {
   match (phaseNow()) {
     { kind: "list" } => {
       said("")

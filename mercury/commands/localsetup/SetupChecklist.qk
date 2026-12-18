@@ -126,7 +126,7 @@ door function typing(field: input.Input | null) {
   checklist.input = field
 }
 
-function asking(epoch: int, ask: ggufRoad.SetupAsk): ggufRoad.SetupAnswer uses clock, screen {
+function asking(epoch: int, ask: ggufRoad.SetupAsk): ggufRoad.SetupAnswer uses clock, screen, files, shell {
   asked(epoch, ask)
   chat.repaint(clock.now())
   while (true) {
@@ -143,7 +143,7 @@ function asking(epoch: int, ask: ggufRoad.SetupAsk): ggufRoad.SetupAnswer uses c
   return { kind: "stop" }
 }
 
-function repainting(epoch: int) uses clock, screen {
+function repainting(epoch: int) uses clock, screen, files, shell {
   let shown = -1
   while (versionOf(epoch) >= 0) {
     const now = versionOf(epoch)
