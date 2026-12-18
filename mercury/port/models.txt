@@ -759,3 +759,4 @@ src/models/facts/tokenEstimation.ts -> mercury/models/facts/tokenEstimation.qk (
 src/models/facts/modelNames.ts -> mercury/models/facts/modelNames.qk (engineModel's default models call it; factsCapabilities.getCanonicalName keeps its own copy without the pins' overrides)
 src/models/facts/pinnedModelIds.ts -> mercury/models/facts/pinnedModelIds.qk
 src/models/facts/familyWords.ts -> mercury/models/facts/familyWords.qk
+src/models/catalogue/bareFamilyWords.ts -> mercury/models/catalogue/bareFamilyWords.qk (a family is a { word, route } record and its rows, state and pins are functions of it; engineModel reads the held head row without doors, through heldHeadId)
