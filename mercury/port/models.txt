@@ -302,7 +302,7 @@ src/models/sign-in/slot/switch.ts -> mercury/models/sign-in/slot/slotStore.qk
 src/models/catalogue/modelFamilies.ts -> mercury/models/catalogue/modelFamilies.qk
 src/models/catalogue/modelAllowlist.ts -> mercury/models/catalogue/modelAllowlist.qk
 src/models/facts/settingResolution.ts -> skipped (the allowlist calls engineModel.parseUserSpecifiedModel itself)
-src/models/catalogue/agyModel.ts -> mercury/models/catalogue/agyModel.qk (NotYet inside: agy's offered rows wait on integrations/antigravity)
+src/models/catalogue/agyModel.ts -> mercury/models/catalogue/agyModel.qk
 src/models/roads/orcarouter/orcarouterCatalogue.ts -> mercury/models/roads/orcarouter/orcarouterCatalogue.qk
 src/models/roads/orcarouter/orcarouterCallModel.ts -> mercury/models/roads/orcarouter/orcarouterCallModel.qk (the served-model header and its fault codes wait on the lane's fault table)
 src/models/roads/orcarouter/orcarouterAccounts.ts -> mercury/models/roads/laneList.qk
