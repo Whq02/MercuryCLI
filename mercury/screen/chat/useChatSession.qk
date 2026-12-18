@@ -4,24 +4,24 @@ function bare(selector: string): dialog.Request uses shell, random, files, clock
 }
 
 function initial(selector: string): dialog.Request uses shell, random, files, clock, network, screen {
-  return composed(bare(selector), null)
+  return composed(bare(selector), null, "")
 }
 
-function briefed(selector: string): dialog.Request uses shell, random, files, clock, network, screen {
+function briefed(selector: string, task: string): dialog.Request uses shell, random, files, clock, network, screen {
   const entry = lineage.page()
-  return composed(bare(selector), entry == "" ? null : entry)
+  return composed(bare(selector), entry == "" ? null : entry, task)
 }
 
-function composed(request: dialog.Request, entry: string | null): dialog.Request uses files, clock, shell, screen, random {
+function composed(request: dialog.Request, entry: string | null, task: string): dialog.Request uses files, clock, shell, screen, random {
   let names: string[] = []
   for (const tool of request.tools) {
     names.push(tool.name)
   }
-  return { ...request, systemPrompt: apiSystemAndToolSchema.appendSystemContext(defaultSystemPrompt.getSystemPrompt(names, request.model, entry), requestContext.getSystemContext()) }
+  return { ...request, systemPrompt: apiSystemAndToolSchema.appendSystemContext(defaultSystemPrompt.getSystemPrompt(names, request.model, entry, task), requestContext.getSystemContext()) }
 }
 
 function offered(chatting: chat.Chatting): dialog.Request uses shell, random, files, clock, network, screen {
-  return briefed(chatting.selector)
+  return briefed(chatting.selector, "")
 }
 
 function joined(record: string, selector: string) uses files, shell, clock, random, secrets {
@@ -65,7 +65,7 @@ function promptHooks(prompt: dialog.Part[], turnId: string): dialog.Part[] | nul
 function once(target: route.Target, selector: string, allowCommands: bool, text: string): int uses files, shell, screen, network, clock, random, secrets {
   shellTaskState.live("turn")
   runtimePosture.markSessionNonInteractive("run", "")
-  let request = composed(bare(selector), null)
+  let request = composed(bare(selector), null, text)
   let session: chat.Session = { user: 0, model: 0, crew: crew.lead(target, selector, allowCommands), rules: "", fold: makeRequest.unrecorded() }
   sessionStart.runSessionStartHooks("new", processState.getSessionId(), selector)
   const hooked = sessionStart.takeFirstPrompt()
@@ -87,9 +87,9 @@ function once(target: route.Target, selector: string, allowCommands: bool, text:
 }
 
 function turn(target: route.Target, selector: string, allowed: bool, before: string, begun: string): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
-  let request = briefed(selector)
-  const past = transcriptsFold.recall(before)
   const note: startTurn.Begin = json.parse(begun)
+  let request = briefed(selector, note.line)
+  const past = transcriptsFold.recall(before)
   let session: chat.Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed), rules: operatorRules.block(past.rules), fold: makeRequest.recalled(past, note.turn) }
   request.history = past.history
   filesReadInMessages.seedReadFileCache("", past.history)

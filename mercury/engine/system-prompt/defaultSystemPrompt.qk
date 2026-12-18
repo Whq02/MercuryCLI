@@ -104,7 +104,7 @@ function enhanceSystemPromptWithEnvDetails(existing: string[], model: string, en
   return [...(short ? shortSeat(filtered) : filtered), notesBlock, computeEnvInfo(model, agentId)]
 }
 
-function getSystemPrompt(toolNames: string[], model: string, entryPage: string | null): string[] uses files, clock, shell, screen, random {
+function getSystemPrompt(toolNames: string[], model: string, entryPage: string | null, task: string): string[] uses files, clock, shell, screen, random {
   const stockLaw = runtimePosture.isUnattendedRun() ? mercuryContract.MERCURY_HEADLESS_CONSTITUTION : mercuryContract.MERCURY_CONSTITUTION
   const law = promptTier.mainSeatLaw(model, stockLaw)
   const liveHead = `Working directory: ${filesCwd.getOriginalCwd()}`
@@ -122,7 +122,7 @@ function getSystemPrompt(toolNames: string[], model: string, entryPage: string |
     { name: "env_info_simple", cacheClass: "project", text: computeSimpleEnvInfo(model) },
     { name: "runtime_posture", cacheClass: "project", text: runtimePosture.getRuntimePostureSection() },
     { name: "mission", cacheClass: "project", text: served.missionSection(mission.servedMission(processState.getSessionId())) },
-    { name: "memory_at_start", cacheClass: "session", text: entryKnapsack.memoryAtStartForSession("") },
+    { name: "memory_at_start", cacheClass: "session", text: entryKnapsack.memoryAtStartForSession(task) },
     { name: "entry_page", cacheClass: "session", text: entryPage },
     { name: "scratchpad", cacheClass: "session", text: scratchpadLineFor(null) }
   ]
