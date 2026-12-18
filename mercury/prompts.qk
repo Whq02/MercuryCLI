@@ -4228,3 +4228,12 @@ const CREWMATE_COMPUTER_REFUSAL = "the Computer tool drives the operator's own s
 const HEADLESS_COMPUTER_REFUSAL = "the Computer tool drives the screen of an interactive session; this headless run has no operator at the screen \u{2014} open an interactive session to use Computer; this run cannot take the desktop"
 function impactJestComputed(file: string): string { return `${file} computes what Jest collects; the default test patterns were assumed` }
 function impactVitestComputed(file: string): string { return `${file} computes what Vitest collects; the default test patterns were assumed` }
+function impactUnreadableTest(owner: string): string { return `an unreadable test in ${owner} was omitted` }
+const IMPACT_SELECTION_OMITTED = "a test selection outside the project or containing control characters was omitted"
+function impactNoCargoSelector(name: string): string { return `no Cargo selector for ${name}` }
+function impactConfigureCmake(name: string): string { return `configure ${name} before selecting CTest tests` }
+function impactNoDeclaredRunner(name: string): string { return `${name}: no declared runner for the test files` }
+function impactGoConstrained(count: int, list: string): string { return `${count} Go test file(s) are left out by a build constraint and do not run here: ${list}` }
+function impactSourcesUnread(count: int): string { return `${count} source file(s) could not be read for imports` }
+function impactNoOwner(file: string): string { return `no package owner found for ${file}` }
+const IMPACT_NO_NATIVE_SELECTION = "no native test selection was established"

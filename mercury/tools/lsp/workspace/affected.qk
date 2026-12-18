@@ -1,0 +1,373 @@
+const NODE_JS = regex.compile("\\.[cm]?js$", "")
+const CARGO_NAME = regex.compile("^[\\w][\\w-]*$", "")
+const CONTROL = regex.compile("[\\x00-\\x1f]", "")
+const CTEST_SPECIAL = regex.compile("[.+]", "g")
+
+type Basis = "symbol" | "changed" | "imports" | "declared" | "package"
+
+type TestCommand = { cwd: string, argv: string[] }
+
+type SuggestedTest = { path: string, basis: Basis, through: string[] }
+
+type Affected = { packages: string[], tests: string[], suggestions: SuggestedTest[], commands: TestCommand[], limitations: string[] }
+
+type Listed = { run: testCollection.TestRun, files: string[] }
+
+type Related = { run: testCollection.TestRun, sources: string[] }
+
+function pathArg(cwd: string, file: string): string uses files {
+  const local = workspaceFiles.relativeKey(cwd, file)
+  return local == "" ? "." : local.startsWith("../") ? local : `./${local}`
+}
+
+function runArgv(run: testCollection.TestRun, related: bool, given: string[]): string[] {
+  return match (run.framework) {
+    "jest" => ["./node_modules/.bin/jest"].concat(run.flags, [related ? "--findRelatedTests" : "--runTestsByPath"], given),
+    "vitest" => ["./node_modules/.bin/vitest"].concat(related ? ["related", "--run"] : ["run"], run.flags, given),
+    "node-test" => ["node"].concat(run.flags, ["--test"], given),
+    "bun" => ["bun", "test"].concat(given),
+    "pytest" => ["python", "-m", "pytest"].concat(given)
+  }
+}
+
+function runKey(run: testCollection.TestRun): string {
+  return `${json.stringify(run.framework)},${json.stringify(run.cwd)},${json.stringify(run.flags)}`
+}
+
+function selectAffected(graph: workspaceGraph.Graph, changed: string[], uses: string[], mut scope: workspaceScope.ReadScope, map: testMap.DeclaredTests): Affected uses files, shell, random {
+  const style = filesPath.style()
+  const root = graph.root
+  let limitations = graph.gaps.slice()
+  let inputs: string[] = []
+  for (const file of importReach.unique(changed.concat(uses))) {
+    if (workspaceFiles.inside(root, file)) {
+      inputs.push(file)
+    }
+  }
+  const affected = workspaceGraph.dependants(graph, workspaceGraph.ownersOfAll(graph, inputs))
+  const altered: Set<string> = new Set(changed)
+  const used: Set<string> = new Set(uses)
+  const show = (file: string): string => workspaceFiles.relativeKey(root, file)
+  let collected = testCollection.collection(graph)
+  let declared: Map<string, testCollection.TestRun[]> = new Map()
+  for (const file of graph.files) {
+    const owner = workspaceGraph.firstOwner(graph, file)
+    if (owner < 0 || affected.includes(owner) || map.files.has(file)) {
+      const runs = testCollection.runsOf(collected, graph, scope, file)
+      if (runs != null) {
+        declared.set(file, runs)
+      }
+    }
+  }
+  let scripted: Set<string> = new Set()
+  for (const file of declared.keys()) {
+    const kind = workspaceGraph.family(file)
+    if (kind == "node" || kind == "python") {
+      scripted.add(file)
+    }
+  }
+  let reach = importReach.importReach(graph, scope, [...scripted], inputs, new Set(declared.keys()))
+  let narrowed: Map<int, testTargets.CargoTarget[]> = new Map()
+  let changedOwners: int[] = []
+  for (const unit of workspaceGraph.ownersOfAll(graph, changed)) {
+    if (!changedOwners.includes(unit)) {
+      changedOwners.push(unit)
+    }
+  }
+  for (const unit of changedOwners) {
+    if (graph.units[unit].kind == "cargo") {
+      const targets = testTargets.cargoTestTargets(graph, unit, changed, scope)
+      if (targets != null) {
+        narrowed.set(unit, targets)
+      }
+    }
+  }
+  let unnarrowed: int[] = []
+  for (const unit of workspaceGraph.ownersOfAll(graph, inputs)) {
+    if (graph.units[unit].kind == "cargo" && !narrowed.has(unit)) {
+      unnarrowed.push(unit)
+    }
+  }
+  const crates = workspaceGraph.dependants(graph, unnarrowed)
+  for (const unit of crates) {
+    narrowed.delete(unit)
+  }
+  let mappedCargo: Set<string> = new Set()
+  let cargoEntries: Map<int, string[]> = new Map()
+  for (const file of map.files.keys()) {
+    const owner = workspaceGraph.firstOwner(graph, file)
+    if (owner < 0 || graph.units[owner].kind != "cargo" || !declared.has(file)) {
+      continue
+    }
+    const top = paths.join(style, graph.units[owner].dir, "tests")
+    if (paths.dirname(style, file) != top && !(paths.basename(style, file) == "main.rs" && paths.dirname(style, paths.dirname(style, file)) == top)) {
+      continue
+    }
+    let entries = cargoEntries.get(owner) ?? []
+    entries.push(file)
+    cargoEntries.set(owner, entries)
+  }
+  for (const [owner, entries] of cargoEntries) {
+    const targets = testTargets.cargoTestTargets(graph, owner, entries, scope)
+    if (targets == null) {
+      continue
+    }
+    for (const target of targets) {
+      mappedCargo.add(target.root)
+    }
+    if (!crates.includes(owner)) {
+      let distinct: Map<string, testTargets.CargoTarget> = new Map()
+      for (const target of (narrowed.get(owner) ?? []).concat(targets)) {
+        distinct.set(target.root, target)
+      }
+      narrowed.set(owner, distinct.values())
+    }
+  }
+  let goDirs: string[] = []
+  for (const file of inputs) {
+    const dir = paths.dirname(style, file)
+    if (file.endsWith(".go") && !goDirs.includes(dir)) {
+      goDirs.push(dir)
+    }
+  }
+  for (let at = 0; at < goDirs.length; at += 1) {
+    for (const next of graph.goImporters.get(goDirs[at]) ?? []) {
+      if (!goDirs.includes(next)) {
+        goDirs.push(next)
+      }
+    }
+  }
+  let suggestions: SuggestedTest[] = []
+  let commands: Map<string, TestCommand> = new Map()
+  let byUnit: Map<int, string[]> = new Map()
+  let tagged: Map<string, string[]> = new Map()
+  let constrained: string[] = []
+  let chosen: string[] = []
+  let explicit: Set<string> = new Set()
+  for (const [file, runs] of declared) {
+    const owner = workspaceGraph.firstOwner(graph, file)
+    const ownerKind = owner >= 0 ? graph.units[owner].kind : null
+    const unreadable = prompts.impactUnreadableTest(owner >= 0 ? graph.units[owner].name : "the workspace")
+    let basis: Basis | null = altered.has(file) ? "changed" : used.has(file) ? "symbol" : null
+    const stated = basis != null
+    let through: string[] = []
+    if (scripted.has(file)) {
+      if (reach.unread.has(file)) {
+        limitations.push(unreadable)
+        continue
+      }
+      const link = stated ? null : importReach.link(reach, graph, scope, file)
+      if (link != null) {
+        const hops = link.files.slice(1)
+        if (basis == null) {
+          basis = link.unit != "" ? "package" : "imports"
+        }
+        through = link.unit != "" ? hops.map(show).concat([link.unit]) : hops.filter(hop => !altered.has(hop)).map(show)
+      }
+    } else if (ownerKind == "go") {
+      const home = graph.units[owner].dir
+      if (!stated && !map.files.has(file) && !goDirs.includes(paths.dirname(style, file)) && !inputs.some(input => paths.basename(style, input) == "go.mod" && paths.dirname(style, input) == home)) {
+        continue
+      }
+      const text = workspaceFiles.readWorkspaceText(file, scope) catch {
+        limitations.push(unreadable)
+        continue
+      }
+      const tags = testTargets.goTags(file, text)
+      if (tags == null) {
+        constrained.push(show(file))
+        continue
+      }
+      tagged.set(file, tags)
+      basis ??= "package"
+    } else {
+      const targets = ownerKind == "cargo" ? narrowed.get(owner) : null
+      const tests = owner >= 0 ? paths.join(style, graph.units[owner].dir, "tests") : ""
+      const entry = paths.dirname(style, file) == tests || paths.basename(style, file) == "main.rs" && paths.dirname(style, paths.dirname(style, file)) == tests
+      const reached = targets != null ? targets.some(found => found.root == file) : entry && ownerKind == "cargo" && crates.includes(owner)
+      if (!stated && !reached) {
+        continue
+      }
+      if (!workspaceScope.allowed(scope, file)) {
+        limitations.push(unreadable)
+        continue
+      }
+      basis ??= mappedCargo.has(file) ? "declared" : targets != null ? "imports" : "package"
+    }
+    const areas = map.files.get(file)
+    if (areas != null && (runs.length > 0 || ownerKind == "go" || mappedCargo.has(file))) {
+      chosen.push(file)
+      if (basis == null || basis == "package" || basis == "declared") {
+        basis = "declared"
+        through = areas.slice()
+        explicit.add(file)
+      }
+    }
+    if (basis == null) {
+      continue
+    }
+    suggestions.push({ path: show(file), basis, through })
+    if (owner >= 0) {
+      let mine = byUnit.get(owner) ?? []
+      mine.push(file)
+      byUnit.set(owner, mine)
+    }
+  }
+  function add(cwd: string, argv: string[]) uses files {
+    let control = regex.test(CONTROL, cwd)
+    for (const word of argv) {
+      if (regex.test(CONTROL, word)) {
+        control = true
+      }
+    }
+    if (!workspaceFiles.inside(root, cwd) || control) {
+      limitations.push(prompts.IMPACT_SELECTION_OMITTED)
+      return
+    }
+    const rel = paths.relative(style, root, cwd) ?? cwd
+    const command: TestCommand = { cwd: rel == "" || rel == "." ? "." : rel, argv }
+    commands.set(json.stringify(command), command)
+  }
+  limitations = limitations.concat(testMap.limits(map, chosen))
+  let cargo: Map<int, string[]> = new Map()
+  let listed: Map<string, Listed> = new Map()
+  let related: Map<string, Related> = new Map()
+  for (const project of affected) {
+    const run = graph.units[project].kind == "node" ? testCollection.mainOf(collected, graph, scope, project) : null
+    if (run == null || run.framework != "jest" && run.framework != "vitest") {
+      continue
+    }
+    const key = runKey(run)
+    let row = related.get(key) ?? { run, sources: [] }
+    for (const file of inputs) {
+      if (workspaceGraph.family(file) == "node" && !declared.has(file) && !file.endsWith(".json")) {
+        const arg = pathArg(run.cwd, file)
+        if (!row.sources.includes(arg)) {
+          row.sources.push(arg)
+        }
+      }
+    }
+    related.set(key, row)
+  }
+  let projects = affected.slice()
+  for (const unit of byUnit.keys()) {
+    if (!projects.includes(unit)) {
+      projects.push(unit)
+    }
+  }
+  for (const project of projects) {
+    const unit = graph.units[project]
+    const home = graph.workspace.get(project) ?? project
+    const mine = byUnit.get(project) ?? []
+    if (unit.kind == "cargo") {
+      if (!regex.test(CARGO_NAME, unit.name)) {
+        limitations.push(prompts.impactNoCargoSelector(unit.name))
+        continue
+      }
+      const targets = narrowed.get(project)
+      if (targets != null) {
+        let argv = ["cargo", "test", "-p", unit.name]
+        for (const name of targets.map(target => target.name).sorted()) {
+          argv.push("--test", name)
+        }
+        add(graph.units[home].dir, argv)
+      } else if (crates.includes(project)) {
+        let names = cargo.get(home) ?? []
+        if (!names.includes(unit.name)) {
+          names.push(unit.name)
+        }
+        cargo.set(home, names)
+      }
+    } else if (unit.kind == "go") {
+      let tagSets: string[] = []
+      for (const file of mine) {
+        const tags = (tagged.get(file) ?? []).join(",")
+        if (!tagSets.includes(tags)) {
+          tagSets.push(tags)
+        }
+      }
+      for (const tags of tagSets) {
+        let dirs: string[] = []
+        for (const file of mine) {
+          const dir = pathArg(unit.dir, paths.dirname(style, file))
+          if ((tagged.get(file) ?? []).join(",") == tags && !dirs.includes(dir)) {
+            dirs.push(dir)
+          }
+        }
+        add(unit.dir, ["go", "test"].concat(tags != "" ? ["-tags", tags] : [], dirs))
+      }
+    } else if (unit.kind == "cmake" && (unit.testNames ?? []).length > 0) {
+      const build = unit.build
+      if (build == null || build == "") {
+        limitations.push(prompts.impactConfigureCmake(unit.name))
+      } else {
+        const names = (unit.testNames ?? []).map(name => regex.replace(CTEST_SPECIAL, name, "\\$&"))
+        add(build, ["ctest", "-R", `^(${names.join("|")})$`, "--output-on-failure"])
+      }
+    } else if (unit.kind == "node" || unit.kind == "python") {
+      let loose: string[] = []
+      for (const file of mine) {
+        const runs = declared.get(file) ?? []
+        let run: testCollection.TestRun | null = null
+        for (const candidate of runs) {
+          if (run == null && candidate.main) {
+            run = candidate
+          }
+        }
+        run ??= runs[0] ?? null
+        if (run == null) {
+          loose.push(file)
+        } else if (!run.main || (related.get(runKey(run))?.sources.length ?? 0) == 0 || altered.has(file) || explicit.has(file)) {
+          const key = runKey(run)
+          let row = listed.get(key) ?? { run, files: [] }
+          row.files.push(file)
+          listed.set(key, row)
+        }
+      }
+      if (loose.every(file => regex.test(NODE_JS, file))) {
+        if (loose.length > 0) {
+          add(unit.dir, ["node", "--test"].concat(loose.map(file => pathArg(unit.dir, file))))
+        }
+      } else {
+        limitations.push(prompts.impactNoDeclaredRunner(unit.name))
+      }
+    }
+  }
+  for (const row of listed.values()) {
+    add(row.run.cwd, runArgv(row.run, false, row.files.map(file => pathArg(row.run.cwd, file))))
+  }
+  for (const [home, names] of cargo) {
+    let argv = ["cargo", "test"]
+    for (const name of names.sorted()) {
+      argv.push("-p", name)
+    }
+    add(graph.units[home].dir, argv)
+  }
+  for (const row of related.values()) {
+    if (row.sources.length > 0) {
+      add(row.run.cwd, runArgv(row.run, true, row.sources))
+    }
+  }
+  if (constrained.length > 0) {
+    limitations.push(prompts.impactGoConstrained(constrained.length, `${constrained.slice(0, 3).join(", ")}${constrained.length > 3 ? ", \u{2026}" : ""}`))
+  }
+  let unread = 0
+  for (const file of reach.unread) {
+    if (!scripted.has(file)) {
+      unread += 1
+    }
+  }
+  if (unread > 0) {
+    limitations.push(prompts.impactSourcesUnread(unread))
+  }
+  limitations = limitations.concat(importReach.gaps(reach, graph), testCollection.gapsOf(collected, graph, scope, affected))
+  for (const file of changed) {
+    if (workspaceGraph.owners(graph, file).length == 0) {
+      limitations.push(prompts.impactNoOwner(show(file)))
+    }
+  }
+  if (commands.size == 0) {
+    limitations.push(prompts.IMPACT_NO_NATIVE_SELECTION)
+  }
+  return { packages: importReach.unique(affected.map(unit => graph.units[unit].name)).sorted(), tests: suggestions.map(test => test.path).sorted(), suggestions, commands: commands.values(), limitations: importReach.unique(limitations) }
+}
