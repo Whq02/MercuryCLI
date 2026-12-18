@@ -25,6 +25,8 @@ const ASK = 2
 const ANSWER = 3
 const LOST = 4
 const NAMED = 5
+const LATE = 6
+const WAITS = -2
 const STORED = 1
 const INHERITED = 2
 const TYPED = 3
@@ -124,25 +126,103 @@ function call(h: int, task: int, word: int, a: int, b: int): int {
     return 0
   }
   if (found != 0) {
-    const value = recorded(h, found, word)
-    if ((word & layout.ISSUES) != 0 && value > 0 && rt_handles.retire(h, value) != 0) {
-      return wrong()
-    }
-    return value
+    return replayed(h, found + 16, edge(found), word)
   }
   if ((word & layout.LINK) != 0 && rt_handles.find(h, a) == rt_handles.RETIRED) {
     lose(h, operation, 0)
     return 0
   }
-  const result = rt_door.perform(h, operation, a, b)
-  if (result < 0 || (word & layout.SCALAR) != 0) {
-    const boxed = rt_heap.box(h, result)
-    conclude(h, boxed, effect ? WRITE : KEEP)
+  return answer(h, rt_door.perform(h, operation, a, b), word)
+}
+
+function answer(h: int, result: int, word: int): int {
+  const boxed = result < 0 || (word & layout.SCALAR) != 0 ? rt_heap.box(h, result) : result
+  conclude(h, boxed, (word & layout.QUIET) == 0 ? WRITE : KEEP)
+  if (boxed != result) {
     rt_heap.free(h, boxed)
-  } else {
-    conclude(h, result, effect ? WRITE : KEEP)
   }
   return result
+}
+
+function ask(h: int, task: int, word: int, a: int, b: int): int {
+  const operation = word & layout.OPERATION
+  const j = load(h + STATE)
+  pendingEnd(h, j)
+  const first = (word & layout.WORD) != 0 ? rt_heap.box(h, a) : a
+  const second = (word & (layout.PAIR | layout.TEXTS)) != 0 ? pair(h, b, (word & layout.TEXTS) != 0 ? 1 : 0) : b
+  const size = 40 + span(first) + span(second)
+  const frame = rt_heap.alloc(h, size)
+  store(frame, size + ASK)
+  store(frame + 16, task)
+  store(frame + 24, operation)
+  put(h, put(h, frame + 32, first), second)
+  const past = take(h, j)
+  let found = 0
+  if (past == 0) {
+    append(h, j, frame, size, (word & layout.QUIET) == 0 ? SYNC : KEEP)
+  } else if (!same(past, frame, size)) {
+    return strayed(operation)
+  } else {
+    const after = settle(h, j)
+    const kind = after == 0 ? LOST : load(after) & 7
+    found = kind == ANSWER ? pass(j, after) : kind == LOST ? lose(h, operation, after == 0 ? 0 : pass(j, after)) : WAITS
+  }
+  rt_heap.free(h, frame)
+  if (first != a) {
+    rt_heap.free(h, first)
+  }
+  if (second != b) {
+    rt_heap.free(h, second)
+  }
+  return found
+}
+
+function late(h: int, task: int, turn: int, result: int, word: int): int {
+  const boxed = result < 0 || (word & layout.SCALAR) != 0 ? rt_heap.box(h, result) : result
+  const size = 40 + span(boxed)
+  const frame = rt_heap.alloc(h, size)
+  store(frame, size + LATE)
+  store(frame + 16, task)
+  store(frame + 24, turn)
+  put(h, frame + 32, boxed)
+  append(h, load(h + STATE), frame, size, (word & layout.QUIET) == 0 ? WRITE : KEEP)
+  rt_heap.free(h, frame)
+  if (boxed != result) {
+    rt_heap.free(h, boxed)
+  }
+  return result
+}
+
+function cut(h: int, task: int, turn: int): int {
+  const frame = rt_heap.alloc(h, 40)
+  store(frame, 40 + LATE)
+  store(frame + 16, task)
+  store(frame + 24, turn)
+  append(h, load(h + STATE), frame, 40, WRITE)
+  rt_heap.free(h, frame)
+  return 0
+}
+
+function waited(h: int, task: int): int {
+  const frame = settle(h, load(h + STATE))
+  if (frame == 0) {
+    return 0
+  }
+  return (load(frame) & 7) == LATE && load(frame + 16) == task ? load(frame + 24) : -1
+}
+
+function arrived(h: int, task: int, word: int): int {
+  const j = load(h + STATE)
+  const frame = settle(h, j)
+  if (frame == 0 || (load(frame) & 7) != LATE || load(frame + 16) != task) {
+    return strayed(word & layout.OPERATION)
+  }
+  pass(j, frame)
+  if (edge(frame) == frame + 32) {
+    rt_job.interrupt(h, word & layout.OPERATION)
+    return 0
+  }
+  return replayed(h, frame + 32, edge(frame), word)
 }
 
 function pendingEnd(h: int, j: int): int {
@@ -198,15 +278,19 @@ function hold(h: int, j: int, frame: int, size: int) {
   store(j + USED, used + size)
 }
 
-function recorded(h: int, frame: int, word: int): int {
-  const at = frame + 16
-  const end = edge(frame)
+function replayed(h: int, at: int, end: int, word: int): int {
   const scalar = (word & layout.SCALAR) != 0
+  let value = 0
   if (load(at) == 3 && end - at == 16) {
     const result = load(at + 8)
-    return (scalar || result < 0) ? result : rt_codec.damaged()
+    value = (scalar || result < 0) ? result : rt_codec.damaged()
+  } else {
+    value = scalar ? rt_codec.damaged() : due(h, at, end, rt_list.get(load(load(h + STATE) + KINDS), word & layout.OPERATION))
   }
-  return scalar ? rt_codec.damaged() : due(h, at, end, rt_list.get(load(load(h + STATE) + KINDS), word & layout.OPERATION))
+  if ((word & layout.ISSUES) != 0 && value > 0 && rt_handles.retire(h, value) != 0) {
+    return wrong()
+  }
+  return value
 }
 
 function due(h: int, at: int, end: int, kinds: int): int {
