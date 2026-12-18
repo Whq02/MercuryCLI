@@ -474,6 +474,9 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
     if (stop != null) {
       text("stop", stop, out)
     }
+    if (turns[i].apiError == true) {
+      out.push(",\"apiError\":true")
+    }
     const origin = turns[i].origin
     if (origin != null) {
       out.push(",\"origin\":")

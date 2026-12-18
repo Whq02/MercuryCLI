@@ -218,6 +218,9 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   if (gauge != null) {
     extra.set("contextGauge", gauge)
   }
+  if (turn.apiError == true) {
+    extra.set("isApiErrorMessage", true)
+  }
   let entry = annotated(chain, turn.at ?? null, uuid, extra)
   entry.set("type", "assistant")
   entry.set("message", value(m))
@@ -708,9 +711,6 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
     if (kind != "user" && kind != "assistant" && kind != "attachment" && !command) {
       continue
     }
-    if (kind == "assistant" && entryCodec.yes(row.get("isApiErrorMessage"))) {
-      continue
-    }
     let parts: dialog.Part[] = []
     if (kind == "attachment") {
       const said = attachmentText(row)
@@ -749,6 +749,9 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
       }
       if (prompt(row)) {
         turn.id = rowGraph.uuidOf(row)
+      }
+      if (role == "assistant" && entryCodec.yes(row.get("isApiErrorMessage"))) {
+        turn.apiError = true
       }
       if (role == "assistant") {
         const message = rowGraph.messageOf(row)
