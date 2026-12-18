@@ -83,3 +83,5 @@ src/sessions/instructions/projectInstructionWriter.ts -> mercury/sessions/instru
 src/sessions/notices/unreadLedger.ts -> mercury/sessions/notices/unreadLedger.qk
 src/sessions/mneme/mnemeSimilarity.ts -> mercury/sessions/mneme/mnemeSimilarity.qk
 src/sessions/mneme/mnemeConsolidate.ts -> mercury/sessions/mneme/mnemeConsolidate.qk (no semantic index to refresh after a batch: the embedding pack is not in ours)
+src/sessions/mneme/mnemeCorrect.ts -> mercury/sessions/mneme/mnemeCorrect.qk
+src/tools/memory/ruleCard.ts -> mercury/tools/memory/ruleCard.qk (the card is put to the user the way ours asks before a command runs, until the permission card is ours)

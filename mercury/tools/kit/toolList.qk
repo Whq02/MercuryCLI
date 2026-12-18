@@ -11,6 +11,7 @@ const TOOLS: tool.Tool[] = [
   GrepTool.TOOL,
   InspectTool.TOOL,
   ListMcpResourcesTool.TOOL,
+  MemoryTools.CORRECT,
   MemoryTools.RECALL,
   MemoryTools.RETAIN,
   MonitorTool.TOOL,
