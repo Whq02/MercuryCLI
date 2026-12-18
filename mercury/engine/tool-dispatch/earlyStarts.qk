@@ -1,0 +1,95 @@
+type EarlyRound = {
+  open: bool,
+  offered: dialog.Tool[],
+  allowed: bool,
+  target: route.Target,
+  model: string,
+  history: dialog.Turn[],
+  claims: toolBatching.BatchClaim[],
+  started: Map<string, int>,
+}
+
+let rounds: Map<string, EarlyRound> = new Map()
+
+door function openRound(seat: string, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, history: dialog.Turn[]) {
+  rounds.set(seat, { open: true, offered, allowed, target, model, history, claims: [], started: new Map() })
+}
+
+door function closeRound(seat: string) {
+  rounds.delete(seat)
+}
+
+function admitted(round: EarlyRound, part: dialog.Part, claim: toolBatching.BatchClaim): bool {
+  if (part.kind != "call" || part.name == crewmate.CREWMATE_TOOL_NAME) {
+    return false
+  }
+  return (claim.kind == "free" || claim.kind == "reads") && round.claims.every(held => toolBatching.claimsCompatible(held, claim))
+}
+
+door function offer(seat: string, part: dialog.Part, claim: toolBatching.BatchClaim) uses files, shell, screen, network, clock, random, secrets {
+  const held = rounds.get(seat)
+  if (held == null || !held.open || part.kind != "call" || held.started.has(part.id)) {
+    return
+  }
+  let round = held
+  const starts = admitted(round, part, claim)
+  round.claims.push(claim)
+  if (starts) {
+    runnerRows.running(part, clock.now())
+    const job = spawn toolExecution.invoke(part, round.offered, round.allowed, round.target, round.model, seat, round.history)
+    round.started.set(part.id, jobs.kept(job))
+  }
+  rounds.set(seat, round)
+}
+
+door function wasStarted(seat: string, id: string): bool {
+  const held = rounds.get(seat)
+  return held != null && held.started.has(id)
+}
+
+door function takenToken(seat: string, id: string): int | null {
+  const held = rounds.get(seat)
+  if (held == null) {
+    return null
+  }
+  const token = held.started.get(id)
+  if (token == null) {
+    return null
+  }
+  let round = held
+  round.started.delete(id)
+  rounds.set(seat, round)
+  return token
+}
+
+door function landed(token: int): dialog.Part | null uses files, shell, screen, network, clock, random, secrets {
+  const job: Job<dialog.Part fails Closed | files.Denied | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted> | null = jobs.taken(token)
+  if (job == null) {
+    return null
+  }
+  return await job catch {
+    return null
+  }
+}
+
+function take(seat: string, id: string): dialog.Part | null uses files, shell, screen, network, clock, random, secrets {
+  const token = takenToken(seat, id)
+  return token == null ? null : landed(token)
+}
+
+function offerCall(seat: string, event: dialog.Event) uses files, shell, screen, network, clock, random, secrets {
+  if (event.kind != "call_stop" || event.id == "") {
+    return
+  }
+  const part = dialog.call(event.id, event.name, event.text == "" ? "{}" : event.text)
+  const offered = offeredNames(seat)
+  if (offered == null) {
+    return
+  }
+  offer(seat, part, toolBatching.batchClaimOf(part, offered, seat))
+}
+
+door function offeredNames(seat: string): string[] | null {
+  const held = rounds.get(seat)
+  return held == null || !held.open ? null : held.offered.map(t => t.name)
+}
