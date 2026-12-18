@@ -48,6 +48,11 @@ function heldEdits(c: useComposerState.Composer): useComposerState.Composer {
       }
     }
   }
+  const words = voiceSession.landedWords(next.input.text)
+  if (words != "") {
+    const text = next.input.text + words
+    next = { ...next, input: { ...next.input, text, at: text.length, goal: -1 } }
+  }
   return next
 }
 
