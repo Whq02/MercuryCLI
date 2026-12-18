@@ -1,0 +1,169 @@
+const ROOT_WALK_LIMIT = 24
+const UNITY_LICENSE_DISCLAIMER = "Unity's own licensing applies to headless editor runs (batch mode is subject to Unity's Terms of Service); if the editor exits with its licensing error, activating a license is yours to do \u{2014} Unity Hub, or -serial with -batchmode. Mercury never checks or manages Unity licenses."
+const EDITOR_VERSION = regex.compile("^m_EditorVersion:[ \\t]*(\\S+)[ \\t]*\\r?$", "m")
+const EDITOR_REVISION = regex.compile("^m_EditorVersionWithRevision:[ \\t]*(.+?)[ \\t]*\\r?$", "m")
+
+type UnityProjectVersion = { version?: string, versionWithRevision?: string, reason?: string }
+
+type UnityEditorLocation = { version?: string, path: string, source: "pin" | "hub" | "path" }
+
+type UnityEditorCensus = { editors: UnityEditorLocation[], pinError?: string }
+
+type UnityProjectResult = { state: "ok", root: string, markers: string[], projectVersion: UnityProjectVersion, editors: UnityEditorLocation[], pinError?: string, projectEditor?: UnityEditorLocation, editorDetail: string } | { state: "absent", detail: string }
+
+function mercuryUnityEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_UNITY")
+}
+
+function kindOf(path: string): string uses files {
+  const seen = files.stat(path) catch {
+    return ""
+  }
+  return seen.kind
+}
+
+function unityTestResultsPath(root: string, mode: string): string uses files {
+  return paths.join(filesPath.style(), projectHomeStores.projectFolderPath(root, ["unity-test-results"]), `${mode.toLowerCase()}.xml`)
+}
+
+function findUnityProjectRoot(from: string): string | null uses files, shell {
+  const style = filesPath.style()
+  let dir = filesPath.expandPath(from, filesCwd.getCwd(""))
+  for (let depth = 0; depth < ROOT_WALK_LIMIT; depth += 1) {
+    if (kindOf(paths.join(style, dir, "Assets")) == "folder" && kindOf(paths.join(style, dir, "ProjectSettings")) == "folder") {
+      return dir
+    }
+    const parent = paths.dirname(style, dir)
+    if (parent == dir) {
+      return null
+    }
+    dir = parent
+  }
+  return null
+}
+
+function readUnityProjectVersion(root: string): UnityProjectVersion uses files {
+  const raw = files.read(paths.join(filesPath.style(), root, "ProjectSettings/ProjectVersion.txt")) catch {
+    return { reason: "ProjectSettings/ProjectVersion.txt unreadable or absent" }
+  }
+  const text = raw.startsWith("\u{feff}") ? raw.slice(3) : raw
+  const v = regex.find(EDITOR_VERSION, text, 0)
+  const r = regex.find(EDITOR_REVISION, text, 0)
+  const withRevision = r == null ? null : regex.group(r, text, 1)
+  if (v == null) {
+    return { reason: "ProjectVersion.txt carries no m_EditorVersion line (merge conflict or foreign format?)", versionWithRevision: withRevision }
+  }
+  return { version: regex.group(v, text, 1), versionWithRevision: withRevision }
+}
+
+function leadingInt(text: string): int | null {
+  let end = 0
+  while (end < text.length && text[end] >= "0" && text[end] <= "9") {
+    end += 1
+  }
+  return end == 0 ? null : int(text.slice(0, end))
+}
+
+function versionParts(text: string): string[] {
+  let out: string[] = []
+  let part = ""
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    if (c == "." || c == "-") {
+      out.push(part)
+      part = ""
+    } else {
+      part += c
+    }
+  }
+  out.push(part)
+  return out
+}
+
+function compareUnityVersionsDesc(a: string, b: string): int {
+  const as = versionParts(a)
+  const bs = versionParts(b)
+  for (let i = 0; i < Math.max(as.length, bs.length); i += 1) {
+    const av = as[i] ?? ""
+    const bv = bs[i] ?? ""
+    if (av == bv) {
+      continue
+    }
+    const an = leadingInt(av)
+    const bn = leadingInt(bv)
+    if (an != null && bn != null && an != bn) {
+      return bn - an
+    }
+    return av < bv ? 1 : -1
+  }
+  return 0
+}
+
+function locateUnityEditors(): UnityEditorCensus uses files, shell {
+  const platform = files.system()
+  const pin = flagRegistry.flagEnv("MERCURY_UNITY_EDITOR") ?? ""
+  if (pin.trim() != "") {
+    if (kindOf(pin) == "file") {
+      return { editors: [{ path: pin, source: "pin" }] }
+    }
+    return { editors: [], pinError: `MERCURY_UNITY_EDITOR is set to ${pin}, which does not exist` }
+  }
+  let editors: UnityEditorLocation[] = []
+  for (const root of vendors.unityHubEditorRoots(platform)) {
+    const entries = files.list(root) catch {
+      continue
+    }
+    let versionDirs = entries.filter(e => kindOf(paths.join(filesPath.style(), root, e.name)) == "folder").map(e => e.name)
+    versionDirs.sort((a, b) => compareUnityVersionsDesc(a, b))
+    for (const version of versionDirs) {
+      const executable = vendors.unityEditorExecutablePath(paths.join(filesPath.style(), root, version), platform)
+      if (kindOf(executable) == "file") {
+        editors.push({ version, path: executable, source: "hub" })
+      }
+    }
+  }
+  const onPath = which.whichSync("unity") ?? which.whichSync("Unity")
+  if (onPath != null && !editors.some(e => e.path == onPath)) {
+    editors.push({ path: onPath, source: "path" })
+  }
+  return { editors }
+}
+
+function buildUnityProjectProfile(from: string): UnityProjectResult uses files, shell {
+  const root = findUnityProjectRoot(from)
+  if (root == null) {
+    return { state: "absent", detail: `no Unity project (Assets/ + ProjectSettings/) from ${filesPath.expandPath(from, filesCwd.getCwd(""))} (walk-up)` }
+  }
+  let markers = ["Assets/", "ProjectSettings/"]
+  if (kindOf(paths.join(filesPath.style(), root, "ProjectSettings/ProjectVersion.txt")) != "") {
+    markers.push("ProjectSettings/ProjectVersion.txt")
+  }
+  const projectVersion = readUnityProjectVersion(root)
+  const census = locateUnityEditors()
+  let projectEditor: UnityEditorLocation | null = null
+  for (const e of census.editors) {
+    if (projectEditor == null && e.source == "pin") {
+      projectEditor = e
+    }
+  }
+  if (projectEditor == null && projectVersion.version != null) {
+    for (const e of census.editors) {
+      if (projectEditor == null && e.version == projectVersion.version) {
+        projectEditor = e
+      }
+    }
+  }
+  let editorDetail = ""
+  const pinError = census.pinError
+  if (pinError != null) {
+    editorDetail = pinError
+  } else if (projectEditor != null) {
+    editorDetail = projectEditor.source == "pin" ? `editor pinned via MERCURY_UNITY_EDITOR: ${projectEditor.path}` : `editor ${projectEditor.version ?? "?"} located (${projectEditor.source}): ${projectEditor.path}`
+  } else if (census.editors.length > 0) {
+    const versions = census.editors.map(e => e.version ?? `(unversioned: ${e.path})`).join(", ")
+    editorDetail = projectVersion.version != null ? `project wants ${projectVersion.version}; located editors: ${versions} \u{2014} install the matching version via Unity Hub (Mercury never installs one)` : `located editors: ${versions} (project version unknown \u{2014} ${projectVersion.reason ?? "no version fact"})`
+  } else {
+    editorDetail = "no Unity editor located (Hub default roots + PATH) \u{2014} install via Unity Hub, or pin a binary with MERCURY_UNITY_EDITOR (Mercury never installs or runs one itself)"
+  }
+  return { state: "ok", root, markers, projectVersion, editors: census.editors, pinError, projectEditor, editorDetail }
+}
