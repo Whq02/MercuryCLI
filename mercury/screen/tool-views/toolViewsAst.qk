@@ -1,0 +1,51 @@
+function searchToolUseMessage(input: json.Value): string | null {
+  const pattern = wirecore.text(input, "pattern")
+  if (pattern == "") {
+    return null
+  }
+  const where = [wirecore.text(input, "path"), wirecore.text(input, "glob"), wirecore.text(input, "lang")].filter(part => part != "").join(" ")
+  return wrap.plain(pattern) + (where != "" ? ThemedText.dimColor(` in ${wrap.plain(where)}`) : "") + (wirecore.text(input, "mode") == "count" ? ThemedText.dimColor(" (count)") : "")
+}
+
+function searchResultMessage(theme: themeTheme.Theme, output: json.Value, revealed: bool, width: int): string[] {
+  const capped = wirecore.at(output, "capped")
+  return SearchResultSummary.SearchResultSummary(theme, wirecore.number(output, "matchCount"), "matches", wirecore.number(output, "fileCount"), "files", wirecore.text(output, "text"), revealed, capped != null && capped.kind == "bool" && capped.bool ? "bound reached" : "", width)
+}
+
+function searchErrorMessage(tok: mercuryTokens.Tokens, result: string, verbose: bool, width: int): string[] {
+  const extracted = UserCommandMessage.extractTag(result, "tool_use_error")
+  if (!verbose && !rejectionText.isDenialResultText(result) && extracted != null) {
+    return FallbackToolUseErrorMessage.ShortErrorLine(extracted.includes(prompts.FILE_NOT_FOUND_CWD_NOTE) ? "File not found" : extracted.startsWith("The pattern ") ? "Pattern did not parse" : "Error searching structurally", tok, width)
+  }
+  return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result, verbose, tok, width)
+}
+
+function rewriteOf(text: string): string {
+  return text == "" ? ThemedText.dimColor("(delete)") : wrap.plain(text)
+}
+
+function editToolUseMessage(input: json.Value): string | null {
+  const where = [wirecore.text(input, "path"), wirecore.text(input, "glob")].filter(part => part != "").join(" ")
+  const applied = wirecore.at(input, "apply")
+  const tail = (where != "" ? ThemedText.dimColor(` in ${wrap.plain(where)}`) : "") + ThemedText.dimColor(applied != null && applied.kind == "bool" && applied.bool ? " (apply)" : " (dry run)")
+  const rules = wirecore.list(input, "rules")
+  if (rules.length > 0) {
+    const first = wirecore.at(rules[0], "pattern")
+    const more = rules.length > 1 ? ThemedText.dimColor(` +${rules.length - 1} more`) : ""
+    const head = first != null && first.kind == "string" ? `${wrap.plain(first.string)}${ThemedText.dimColor(" \u{2192} ")}${rewriteOf(wirecore.text(rules[0], "rewrite"))}` : `${rules.length} rules`
+    return head + more + tail
+  }
+  const pattern = wirecore.text(input, "pattern")
+  return pattern == "" ? null : `${wrap.plain(pattern)}${ThemedText.dimColor(" \u{2192} ")}${rewriteOf(wirecore.text(input, "rewrite"))}${tail}`
+}
+
+function editResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, output: json.Value, verbose: bool, width: int): string[] {
+  const view = wirecore.at(output, "changeView")
+  if (view != null && wirecore.list(view, "files").some(file => wirecore.list(file, "hunks").length > 0)) {
+    return InlineChangeView.InlineChangeView(tok, theme, view, verbose, width)
+  }
+  const state = wirecore.text(output, "state")
+  const word = state == "dry-run" ? "proposed" : state == "applied" ? "applied" : state == "no-matches" ? "no matches" : "no change"
+  const tone = state == "dry-run" ? "queued" : state == "applied" ? "succeeded" : "no-change"
+  return toolCardGrammar.tonedCard(tok, tone, "structural edit", word, "", wirecore.text(output, "text"), verbose, 12, width)
+}
