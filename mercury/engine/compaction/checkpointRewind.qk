@@ -79,8 +79,17 @@ function findActiveCheckpoint(history: dialog.Turn[]): ActiveCheckpoint | null {
 }
 
 function operatorRewindExclusions(history: dialog.Turn[], mut excluded: int[]) {
-  for (const [_, recordIndex] of rewindRecordIndexes(history, "turn")) {
-    excluded.push(recordIndex)
+  for (const [turnId, recordIndex] of rewindRecordIndexes(history, "turn")) {
+    let turnIndex = recordIndex
+    for (let i = 0; i < recordIndex; i += 1) {
+      if (history[i].id == turnId) {
+        turnIndex = i
+        break
+      }
+    }
+    for (let i = turnIndex; i <= recordIndex; i += 1) {
+      excluded.push(i)
+    }
   }
 }
 
