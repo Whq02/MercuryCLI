@@ -101,3 +101,4 @@ src/daemon/run/concourseControl.ts -> mercury/daemon/run/concourseControl.qk (No
 src/daemon/control/directoryIdentity.ts -> mercury/daemon/control/directoryIdentity.qk
 src/daemon/session-seat/state.ts -> mercury/daemon/session-seat/seatState.qk
 src/daemon/session-seat/door.ts -> mercury/daemon/session-seat/seatDoor.qk
+src/daemon/session-seat/facts.ts -> mercury/daemon/session-seat/seatFacts.qk
