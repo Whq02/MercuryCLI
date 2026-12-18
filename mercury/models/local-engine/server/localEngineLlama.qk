@@ -403,14 +403,10 @@ function watchPart(part: string, base: int, of: int, onStep: (step: LlamaFetchSt
   return said
 }
 
-function removeTree(path: string) uses files, shell {
+function removeTree(path: string) uses files {
   try {
-    if (files.system() == "windows") {
-      shell.run(["cmd.exe", "/d", "/c", "rmdir", "/s", "/q", path])
-    } else {
-      shell.run(["rm", "-rf", path])
-    }
-  } catch (e: shell.NotStarted) {
+    folders.remove(path)
+  } catch (e: files.Denied) {
   }
 }
 
