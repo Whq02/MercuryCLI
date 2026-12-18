@@ -188,7 +188,7 @@ function row(mut b: Bridge, name: string, a: Answer) {
 function rawRead(t: tool.Tool, given: json.Value, use: tool.Use, path: string): dialog.Part uses files, shell, screen, clock, random, secrets, network {
   const decision = toolExecution.canUseTool(t, given, use)
   if (decision.behavior != "allow") {
-    return dialog.result(use.id, tools.cut(toolExecution.refusalWords(t, decision)), true)
+    return dialog.result(use.id, tools.cut(toolExecution.refusalWords(t, given, decision)), true)
   }
   try {
     const raw = files.read(path)

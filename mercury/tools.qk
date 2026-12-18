@@ -213,7 +213,7 @@ function called(t: tool.Tool, given: json.Value, use: tool.Use, keeps: ((given: 
     return dialog.result(use.id, cut(prompts.toolUseError(leased.message)), true)
   }
   if (decision.behavior != "allow") {
-    return dialog.result(use.id, cut(prompts.toolUseError(toolExecution.refusalWords(t, decision))), true)
+    return dialog.result(use.id, cut(prompts.toolUseError(toolExecution.refusalWords(t, given, decision))), true)
   }
   const final = decision.updatedInput ?? given
   if (keeps != null && !keeps(final)) {
