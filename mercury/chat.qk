@@ -232,6 +232,12 @@ door function flagsUsed(): string[] {
   return used
 }
 
+door function adviseShown(words: string) {
+  if (app != null) {
+    app.state.advise = words
+  }
+}
+
 door function unstashed() {
   if (app != null) {
     app.state.composer = useComposerKeybindings.popStash(app.state.composer)
