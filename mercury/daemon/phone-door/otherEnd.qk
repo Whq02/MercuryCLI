@@ -93,11 +93,89 @@ function holdersOnLinux(doorPort: int, remotePort: int): OtherEnd uses files, sh
   }
 }
 
+const TCP_STATE_LISTEN = 2
+const TCP_STATE_ESTABLISHED = 5
+const TCP_TABLE_OWNER_PID_ALL = 5
+const AF_INET = 2
+const ERROR_INSUFFICIENT_BUFFER = 122
+const LOOPBACK_WORD = 16777343
+const TCP_ROW_BYTES = 24
+
+type TcpRow = { state: int, localAddr: int, localPort: int, remoteAddr: int, remotePort: int, pid: int }
+
+type TcpTable = { rows: TcpRow[], fault: string | null }
+
+function portOf(word: int): int {
+  return ((word & 255) << 8) | ((word >> 8) & 255)
+}
+
+door function tcpTableOnWindows(): TcpTable uses shell {
+  let table = 0
+  let call = 0
+  try {
+    call = system.find(system.open("iphlpapi.dll"), "GetExtendedTcpTable")
+  } catch (e: system.Missing) {
+    return { rows: [], fault: `${e.name} could not be loaded` }
+  }
+  const size = system.memory(4)
+  let answer = system.call(call, "pppppp>u", [0, size, 0, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0])
+  let tries = 0
+  while (answer == ERROR_INSUFFICIENT_BUFFER && tries < 4) {
+    if (table != 0) {
+      system.release(table)
+    }
+    table = system.memory(system.word(size, 4))
+    answer = system.call(call, "pppppp>u", [table, size, 0, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0])
+    tries += 1
+  }
+  system.release(size)
+  if (answer != 0) {
+    if (table != 0) {
+      system.release(table)
+    }
+    return { rows: [], fault: `GetExtendedTcpTable answered ${answer}` }
+  }
+  let rows: TcpRow[] = []
+  const count = system.word(table, 4)
+  for (let i = 0; i < count; i += 1) {
+    const at = table + 4 + i * TCP_ROW_BYTES
+    rows.push({ state: system.word(at, 4), localAddr: system.word(at + 4, 4), localPort: portOf(system.word(at + 8, 4)), remoteAddr: system.word(at + 12, 4), remotePort: portOf(system.word(at + 16, 4)), pid: system.word(at + 20, 4) })
+  }
+  system.release(table)
+  return { rows, fault: null }
+}
+
+function holdersOnWindows(doorPort: int, remotePort: int): OtherEnd uses shell {
+  const table = tcpTableOnWindows()
+  const fault = table.fault
+  if (fault != null) {
+    return { kind: "unread", unread: unnamed(fault) }
+  }
+  const held = table.rows.find(row => row.state == TCP_STATE_ESTABLISHED && row.localAddr == LOOPBACK_WORD && row.localPort == remotePort && row.remoteAddr == LOOPBACK_WORD && row.remotePort == doorPort)
+  if (held == null) {
+    return { kind: "holders", holders: [] }
+  }
+  const started = shell.usage(held.pid)?.started
+  if (started == null) {
+    return { kind: "unread", unread: `process ${held.pid} ended before it could be read` }
+  }
+  return { kind: "holders", holders: [{ pid: held.pid, startedAtMs: started }] }
+}
+
+function listenerOnWindows(port: int): int | null uses shell {
+  const table = tcpTableOnWindows()
+  if (table.fault != null) {
+    return null
+  }
+  return table.rows.find(row => row.state == TCP_STATE_LISTEN && row.localAddr == LOOPBACK_WORD && row.localPort == port)?.pid ?? 0
+}
+
 function holdersOfOtherEnd(doorPort: int, remotePort: int): OtherEnd uses files, shell {
   const system = files.system()
   if (system == "macos") return holdersOnDarwin(doorPort, remotePort)
   if (system == "linux") return holdersOnLinux(doorPort, remotePort)
-  return { kind: "unread", unread: `Mercury names the process on the other end of a TCP connection only on macOS and Linux, and this is ${system}` }
+  if (system == "windows") return holdersOnWindows(doorPort, remotePort)
+  return { kind: "unread", unread: `Mercury names the process on the other end of a TCP connection only on macOS, Linux and Windows, and this is ${system}` }
 }
 
 function listenerOnDarwin(port: int): int | null uses files, shell {
@@ -136,5 +214,6 @@ function listenerOf(port: int): int | null uses files, shell {
   const system = files.system()
   if (system == "macos") return listenerOnDarwin(port)
   if (system == "linux") return listenerOnLinux(port)
+  if (system == "windows") return listenerOnWindows(port)
   return null
 }
