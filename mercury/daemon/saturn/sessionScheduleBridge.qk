@@ -1,6 +1,4 @@
-type ScheduleEditAnswer = wireMethods.ScheduleEditResult
-
-type ScheduleEditDoor = (edit: saturn.ScheduleOpRequestV1) => ScheduleEditAnswer uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError
+type ScheduleEditDoor = (edit: saturn.ScheduleOpRequestV1, deadlineMs: int) => wireMethods.ScheduleEditResult uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError | peer.PeerClosed | peer.PeerDeadline
 
 type ScheduleSubmitOutcome =
   | { road: "seat" }

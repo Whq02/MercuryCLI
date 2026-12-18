@@ -1,0 +1,64 @@
+type CreateOutput = {
+  submitted: bool, humanSchedule: string, recurring: bool, note: string, title: string | null, state: string,
+  id: string, cron: string | null, nextFireMs: int, nextFireLocal: string, nextFireUtc: string, timeZone: string, warnings: string[]
+}
+
+function scheduleRefusal(detail: string): string {
+  const marker = detail.indexOf("no-credential:")
+  if (marker != -1) {
+    let end = marker + 14
+    while (end < detail.length && detail[end] != " " && detail[end] != "\n" && detail[end] != "\t" && !detail.startsWith("\u{2014}", end)) {
+      end += 1
+    }
+    if (end > marker + 14) {
+      return prompts.cronDaemonRefused(detail, prompts.cronNoAccount(detail.slice(marker + 14, end)))
+    }
+  }
+  const next = detail.includes("unknown-family:") ? prompts.CRON_REFUSAL_NEXT[0]
+    : detail.includes("unreachable:local") ? prompts.CRON_REFUSAL_NEXT[1]
+    : detail.includes(`already holds ${secretRefusal.SATURN_SCHEDULE_CAP} schedules`) ? prompts.CRON_REFUSAL_NEXT[2]
+    : detail.includes("unknown-session:") ? prompts.CRON_REFUSAL_NEXT[3]
+    : detail.includes("could not mint an unused id") ? prompts.CRON_REFUSAL_NEXT[4]
+    : prompts.CRON_REFUSAL_NEXT[5]
+  return prompts.cronDaemonRefused(detail, next)
+}
+
+function scheduleWarnings(answer: wireMethods.ScheduleEditResult, recurring: bool): string[] uses files, shell {
+  const p = answer.preflight
+  if (p == null) {
+    return []
+  }
+  const family = answer.family ?? "schedule account"
+  if (p.state == "expiring") {
+    const expires = p.expires_at
+    return expires == null ? [] : [prompts.cronWarning("expiring", family, createTime.createLocalTime(expires), recurring)]
+  }
+  if (p.state == "expired" || p.state == "signed-out" || p.state == "unreachable") {
+    return [prompts.cronWarning(p.state, family, "", recurring)]
+  }
+  if (p.state == "rate-limited") {
+    const retry = p.retry_at
+    return [prompts.cronWarning("rate-limited", family, retry == null ? "" : createTime.createLocalTime(retry), recurring)]
+  }
+  return []
+}
+
+function createResultText(output: CreateOutput, now: int): string {
+  if (output.state == "queued") {
+    return output.note
+  }
+  const title = output.title
+  const named = title != null ? ` "${title}"` : ""
+  if (output.state != "scheduled") {
+    return prompts.cronSubmitted(output.recurring, named, output.humanSchedule, output.note)
+  }
+  const instant = `${output.nextFireLocal} (${output.nextFireUtc}), ${createTime.createUntil(output.nextFireMs, now)}`
+  const expr = output.cron ?? ""
+  const cadence = output.humanSchedule == expr ? `cron "${expr}"` : `${output.humanSchedule} (cron "${expr}")`
+  const first = output.recurring ? prompts.cronScheduledRecurring(output.id, named, cadence, output.timeZone, instant) : prompts.cronScheduledOnce(output.id, named, instant)
+  let lines = [first, output.note]
+  for (const w of output.warnings) {
+    lines.push(w)
+  }
+  return lines.join("\n")
+}

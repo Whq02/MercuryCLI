@@ -1,0 +1,12 @@
+function idOf(args: Map<string, json.Value>): string {
+  const v = args.get("id")
+  return v != null && v.kind == "string" ? v.string : ""
+}
+
+function cronDeleteCall(id: string): string fails tools.Refused {
+  const submitted = sessionScheduleBridge.submitSessionScheduleEdit({ op: "remove", scheduleId: id })
+  if (submitted.road == "refused") {
+    fail tools.Refused { why: prompts.cronDeleteRefused(submitted.reason) }
+  }
+  return prompts.CRON_REMOVAL_NOTE
+}

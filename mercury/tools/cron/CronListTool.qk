@@ -1,0 +1,62 @@
+const TOOL: tool.Tool = { name: namesCron.CRON_LIST_TOOL_NAME, description: prompts.CRON_LIST_DESCRIPTION, schema: prompts.CRON_LIST_SCHEMA, call, enabled: CronCreateTool.cronToolsMountable, deferred: true, searchHint: prompts.CRON_LIST_SEARCH_HINT }
+
+function rowLine(row: saturn.SaturnFactsRowV1, now: int): string {
+  const due = row.nextFireMs
+  const next = due == null ? (row.paused == true ? "paused" : "no future fire") : `${due <= now ? "due" : "next"} ${dates.format(due) ?? ""}`
+  return prompts.cronListRow(row.id, row.title ?? "", row.when, row.kind, next)
+}
+
+function shaped(listed: listCall.ListOutput): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  let rows: json.Value[] = []
+  for (const row of listed.schedules) {
+    let r: Map<string, json.Value> = new Map()
+    r.set("id", { kind: "string", string: row.id })
+    r.set("when", { kind: "string", string: row.when })
+    r.set("kind", { kind: "string", string: row.kind })
+    const due = row.nextFireMs
+    r.set("nextFireMs", due == null ? null : { kind: "int", int: due })
+    if (row.paused == true) {
+      r.set("paused", { kind: "bool", bool: true })
+    }
+    const title = row.title
+    if (title != null) {
+      r.set("title", { kind: "string", string: title })
+    }
+    rows.push({ kind: "map", map: r })
+  }
+  out.set("schedules", { kind: "list", list: rows })
+  out.set("rosterKnown", { kind: "bool", bool: listed.rosterKnown })
+  const pushed = listed.pushedAtMs
+  if (pushed != null) {
+    out.set("pushedAtMs", { kind: "int", int: pushed })
+  }
+  if (listed.pastDueHidden > 0) {
+    out.set("pastDueHidden", { kind: "int", int: listed.pastDueHidden })
+  }
+  return { kind: "map", map: out }
+}
+
+function text(listed: listCall.ListOutput, now: int): string {
+  if (!listed.rosterKnown) {
+    return prompts.CRON_LIST_NO_ROSTER
+  }
+  const pushedAt = listed.pushedAtMs
+  const pushed = pushedAt == null ? "" : prompts.cronListPushed(dates.format(pushedAt) ?? "")
+  const hidden = listed.pastDueHidden > 0 ? prompts.cronListHidden(listed.pastDueHidden) : ""
+  if (listed.schedules.length == 0) {
+    return prompts.cronListEmpty(pushed, hidden)
+  }
+  let lines: string[] = []
+  for (const row of listed.schedules) {
+    lines.push(rowLine(row, now))
+  }
+  const footer = pushed != "" || hidden != "" ? `\n${pushed.trimStart()}${hidden}` : ""
+  return `${lines.join("\n")}${footer}`
+}
+
+function call(_: json.Value, use: tool.Use): dialog.Part uses clock {
+  const now = clock.now()
+  const listed = listCall.cronListCall(use.history, now)
+  return { ...dialog.result(use.id, text(listed, now), false), toolUseResult: shaped(listed) }
+}

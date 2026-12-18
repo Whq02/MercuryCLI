@@ -1,0 +1,43 @@
+const TOOL: tool.Tool = { name: namesCron.CRON_CREATE_TOOL_NAME, description: prompts.CRON_CREATE_DESCRIPTION, schema: prompts.CRON_CREATE_SCHEMA, call, enabled: cronToolsMountable, deferred: true, searchHint: prompts.CRON_CREATE_SEARCH_HINT }
+
+function cronToolsMountable(): bool uses shell {
+  return namesCron.isSaturnSchedulingEnabled() && !processState.getIsSessionOneShotHeadless()
+}
+
+function shaped(o: createAnswer.CreateOutput): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("submitted", { kind: "bool", bool: o.submitted })
+  out.set("humanSchedule", { kind: "string", string: o.humanSchedule })
+  out.set("recurring", { kind: "bool", bool: o.recurring })
+  out.set("note", { kind: "string", string: o.note })
+  const title = o.title
+  if (title != null) {
+    out.set("title", { kind: "string", string: title })
+  }
+  out.set("state", { kind: "string", string: o.state })
+  if (o.state == "scheduled") {
+    out.set("id", { kind: "string", string: o.id })
+    const expr = o.cron
+    if (expr != null) {
+      out.set("cron", { kind: "string", string: expr })
+    }
+    out.set("nextFireMs", { kind: "int", int: o.nextFireMs })
+    out.set("nextFireLocal", { kind: "string", string: o.nextFireLocal })
+    out.set("nextFireUtc", { kind: "string", string: o.nextFireUtc })
+    out.set("timeZone", { kind: "string", string: o.timeZone })
+    if (o.warnings.length > 0) {
+      let list: json.Value[] = []
+      for (const w of o.warnings) {
+        list.push({ kind: "string", string: w })
+      }
+      out.set("warnings", { kind: "list", list })
+    }
+  }
+  return { kind: "map", map: out }
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const args = given != null && given.kind == "map" ? given.map : new Map()
+  const output = createCall.cronCreateCall(args)
+  return { ...dialog.result(use.id, createAnswer.createResultText(output, clock.now()), false), toolUseResult: shaped(output) }
+}

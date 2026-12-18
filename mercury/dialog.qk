@@ -47,6 +47,7 @@ type Turn = {
   contextGauge?: json.Value,
   at?: int,
   usage?: Usage,
+  origin?: json.Value,
 }
 
 type CacheControl = { type: string, ttl?: string }
