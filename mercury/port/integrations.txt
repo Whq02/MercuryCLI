@@ -257,3 +257,5 @@ src/integrations/mcp/kitStore.ts -> mercury/integrations/mcp/kitStore.qk
 src/integrations/mcp/presetStore.ts -> mercury/integrations/mcp/presetStore.qk
 src/integrations/extensions/validate.ts -> mercury/integrations/extensions/extensionValidate.qk
 docs/templates/extension-source-README.md -> mercury/integrations/extensions/extensionsCli.qk (README_TEMPLATE)
+src/integrations/mcp/auth.ts -> mercury/integrations/mcp/mcpOAuth.qk (the callback page is plain text until platform/network/signInPage lands; readClientSecret waits for the mcp add command)
+src/integrations/mcp/oauthPort.ts -> mercury/integrations/mcp/oauthPort.qk

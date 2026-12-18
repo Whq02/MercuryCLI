@@ -1,7 +1,7 @@
 const TOOLS_MAX_PAGES = 50
 const TOOLS_MAX_PER_SERVER = 1000
 
-function listAllTools(name: string): json.Value[] uses files, network, shell, clock, random fails mcpClient.Failed {
+function listAllTools(name: string): json.Value[] uses files, network, shell, clock, random, secrets fails mcpClient.Failed {
   let accumulated: json.Value[] = []
   let cursor = ""
   let seen: string[] = []

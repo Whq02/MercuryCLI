@@ -7,6 +7,11 @@ function tools(): tool.Tool[] {
       out.push(record(def))
     }
   }
+  for (const conn of mcpClient.connections()) {
+    if (conn.type == "needs-auth") {
+      out.push(McpAuthTool.createMcpAuthTool(conn.name, conn.config))
+    }
+  }
   return out.sorted((a, b) => tools.localeOrder(a.name, b.name))
 }
 

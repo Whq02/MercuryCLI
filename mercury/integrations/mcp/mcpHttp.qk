@@ -101,8 +101,16 @@ function headersFor(conn: mcpClient.Conn, message: string, handshake: bool): Map
   return headers
 }
 
-function post(conn: mcpClient.Conn, message: string, limitMs: int, handshake: bool): network.Stream uses files, shell, network, clock, random fails mcpClient.Failed {
-  const headers = headersFor(conn, message, handshake)
+door function post(conn: mcpClient.Conn, message: string, limitMs: int, handshake: bool): network.Stream uses files, shell, network, clock, random, secrets fails mcpClient.Failed {
+  let headers = headersFor(conn, message, handshake)
+  let named = false
+  for (const key of headers.keys()) {
+    named = named || key.toLowerCase() == "authorization"
+  }
+  const bearer = named ? "" : mcpOAuth.authorization(conn.name, conn.config)
+  if (bearer != "") {
+    headers.set("Authorization", bearer)
+  }
   try {
     return network.stream({ method: "POST", url: conn.config.url, headers, body: message, timeoutMs: limitMs })
   } catch (e: network.Unreachable) {
@@ -125,7 +133,7 @@ function header(s: network.Stream, name: string): string {
   return ""
 }
 
-function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses files, shell, network, clock, random {
+function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
   const handshake = message.includes("\"method\":\"initialize\"")
   try {
     let s = post(conn, message, limitMs, handshake)
@@ -138,6 +146,9 @@ function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: in
       }
     }
     if (s.status == 401 || s.status == 403) {
+      if (s.status == 403) {
+        mcpOAuth.markStepUpPending(conn.name, conn.config, header(s, "www-authenticate"))
+      }
       stopped(s)
       return { kind: "auth", frame: null, code: s.status, oversized: 0, status: s.status }
     }
@@ -200,7 +211,7 @@ function matched(body: json.Value, id: string): mcpClient.Answer {
   return { kind: "frame", frame: body, code: 0, oversized: 0, status: 200 }
 }
 
-function events(conn: mcpClient.Conn, s: network.Stream, id: string, seat: string): mcpClient.Answer uses files, shell, network, clock, random fails network.TimedOut | network.Closed {
+function events(conn: mcpClient.Conn, s: network.Stream, id: string, seat: string): mcpClient.Answer uses files, shell, network, clock, random, secrets fails network.TimedOut | network.Closed {
   let lines = s.lines
   let data: string[] = []
   while (true) {
@@ -230,7 +241,7 @@ function events(conn: mcpClient.Conn, s: network.Stream, id: string, seat: strin
   return { kind: "ended", frame: null, code: -1, oversized: 0, status: 200 }
 }
 
-function handle(conn: mcpClient.Conn, message: json.Value, id: string): mcpClient.Answer | null uses files, shell, network, clock, random {
+function handle(conn: mcpClient.Conn, message: json.Value, id: string): mcpClient.Answer | null uses files, shell, network, clock, random, secrets {
   if (message == null || message.kind != "map") {
     return null
   }
@@ -250,7 +261,7 @@ function handle(conn: mcpClient.Conn, message: json.Value, id: string): mcpClien
   return null
 }
 
-function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random {
+function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets {
   const transport = mcpServerRecords.transportOf(config)
   if (transport != "http") {
     mcpClient.keep(mcpClient.failedConn(name, config, `not built yet: the ${transport} transport (integrations/mcp/client/transports ${transport == "ws" ? "wsTransportFor" : transport == "sse" ? "sseTransportFor" : "proxyTransportFor"})`))
