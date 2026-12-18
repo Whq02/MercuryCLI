@@ -88,6 +88,12 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
   if (target.wire == "completions" || target.wire == "responses" || target.wire == "anthropic" || target.wire == "ollamachat" || target.wire == "connectwire") {
     wired.set("user-agent", PRODUCT)
   }
+  const extraHeaders = request.extraHeaders
+  if (extraHeaders != null) {
+    for (const name of extraHeaders.keys()) {
+      wired.set(name, extraHeaders.get(name) ?? "")
+    }
+  }
   if (target.family == "openrouter") {
     wired.set("HTTP-Referer", "https://mercury-cli.ai")
     wired.set("X-Title", "Mercury CLI")

@@ -16,3 +16,7 @@ function digest(text: string, digits: int): string {
 function mintCacheDomainKey(i: CacheDomainInputs): string {
   return `mercury-domain:${digest([`v${CACHE_DOMAIN_FORMAT_VERSION}`, i.providerScope, i.servedModel, digest(i.projectPath, 16), i.behaviorContractDigest, i.toolSchemaDigest, i.profileId].join("\0"), 24)}`
 }
+
+function mintConversationCacheKey(conversation: string): string {
+  return `mercury-conversation:${digest(`v${CACHE_DOMAIN_FORMAT_VERSION}\0${conversation}`, 24)}`
+}

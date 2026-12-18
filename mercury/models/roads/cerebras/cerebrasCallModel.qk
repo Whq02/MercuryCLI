@@ -1,0 +1,11 @@
+function buildCerebrasExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  const vocabulary = cerebrasPins.cerebrasEffortVocabulary(args.wireModel)
+  const effort = !args.thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : args.effortValue != null && vocabulary.length > 0 ? modelEffort.nearestSupportedWireEffort(args.effortValue, vocabulary) : null
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("stream_options", compatWire.includeUsage())
+  extras.set("prompt_cache_key", cacheDomain.digest(json.stringify([args.session, args.owner, args.wireModel]), 64))
+  if (effort != null) {
+    extras.set("reasoning_effort", effort)
+  }
+  return extras
+}

@@ -1,5 +1,0 @@
-const CEREBRAS_API_BASE = "https://api.cerebras.ai/v1"
-
-function cerebrasApiBase(): string {
-  return CEREBRAS_API_BASE
-}

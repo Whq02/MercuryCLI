@@ -11,4 +11,6 @@ type LaneRoad = {
   pinRows: () => compatRoadCatalogue.Row[],
   pin: (id: string) => compatRoadCatalogue.Pin | null,
   tally: bool,
+  replay?: bool,
+  headers?: (conversationKey: string) => Map<string, string>,
 }

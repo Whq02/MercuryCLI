@@ -53,6 +53,7 @@ type Request = {
   thinking?: string,
   betas?: string,
   extra?: string,
+  extraHeaders?: Map<string, string>,
 }
 
 type Usage = {

@@ -1,12 +1,4 @@
-type CerebrasLiveModel = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int }
-
-type CerebrasCatalogueSnapshot = { models: CerebrasLiveModel[], otherLines: int, fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
-
-type Listed = { models: CerebrasLiveModel[], otherLines: int, error: string, status: int }
-
-let models: CerebrasLiveModel[] = []
-
-function decodeCerebrasModel(raw: json.Value): CerebrasLiveModel | null {
+function decodeCerebrasModel(raw: json.Value): compatRoadCatalogue.Live | null {
   const id = wirecore.text(raw, "id")
   if (!cerebrasPins.isCerebrasTextModelId(id)) {
     return null
@@ -15,7 +7,7 @@ function decodeCerebrasModel(raw: json.Value): CerebrasLiveModel | null {
   return { id: id.trim(), created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), contextWindow: catalogueBody.positive(limits, "max_context_length"), outputMax: catalogueBody.positive(limits, "max_completion_tokens") }
 }
 
-function pinRank(id: string): int {
+function cerebrasRank(id: string): int {
   const wanted = id.toLowerCase()
   for (let index = 0; index < cerebrasPins.CEREBRAS_DISPLAY_PINS.length; index += 1) {
     if (cerebrasPins.CEREBRAS_DISPLAY_PINS[index].id == wanted) {
@@ -25,128 +17,20 @@ function pinRank(id: string): int {
   return cerebrasPins.CEREBRAS_DISPLAY_PINS.length
 }
 
-function order(a: CerebrasLiveModel, b: CerebrasLiveModel): int {
-  const rank = pinRank(a.id) - pinRank(b.id)
-  if (rank != 0) {
-    return rank
-  }
-  return a.created != b.created ? b.created - a.created : compatRoadCatalogue.ordered(a.id, b.id)
-}
-
-function fetchCerebrasLiveModels(): Listed uses files, shell, network, secrets {
-  const got = compatRoadCatalogue.fetchRoadModelsBody("cerebras", "Cerebras", `${cerebrasAccounts.cerebrasApiBase()}/models`)
-  if (got.error != "") {
-    return { models: [], otherLines: 0, error: got.error, status: got.status }
-  }
-  const data = wirecore.at(got.parsed, "data")
-  if (data == null || data.kind != "list") {
-    return { models: [], otherLines: 0, error: "Cerebras models endpoint returned no data array", status: got.status }
-  }
-  let seen: string[] = []
-  let read: CerebrasLiveModel[] = []
-  let otherLines = 0
-  for (const raw of data.list) {
-    const model = decodeCerebrasModel(raw)
-    if (model == null) {
-      otherLines += 1
-      continue
-    }
-    if (seen.includes(model.id.toLowerCase())) {
-      continue
-    }
-    seen.push(model.id.toLowerCase())
-    read.push(model)
-  }
-  return { models: read.sorted((a, b) => order(a, b)), otherLines, error: catalogueBody.checkCatalogueRows("cerebras", true, data.list.length, read.length), status: got.status }
-}
-
-door function kept(): CerebrasLiveModel[] {
-  return models
-}
-
-door function keep(next: CerebrasLiveModel[]): bool {
-  const changed = models != next
-  models = next
-  return changed
-}
-
-function getCachedCerebrasCatalogue(): CerebrasCatalogueSnapshot | null {
-  const reading = compatRoadCatalogue.reading("cerebras")
-  if (reading == null || !accountSlots.credentialed("cerebras")) {
-    return null
-  }
-  return { models: kept(), otherLines: reading.tally, fetchedAtMs: reading.fetchedAtMs, lastAttemptAtMs: reading.lastAttemptAtMs, lastError: reading.lastError }
-}
-
-function refreshCerebrasCatalogue(force: bool, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
-  if (!accountSlots.credentialed("cerebras") || !compatRoadCatalogue.due("cerebras", force, now)) {
-    return "idle"
-  }
-  const before = compatRoadCatalogue.reading("cerebras")
-  const listed = fetchCerebrasLiveModels()
-  let changed = false
-  if (listed.error == "") {
-    changed = keep(listed.models) && before != null && before.fetchedAtMs > 0
-    compatRoadCatalogue.landed("cerebras", listed.otherLines, now)
-  } else if (compatRoadCatalogue.failed("cerebras", listed.error, listed.status, now)) {
-    keep([])
-  }
-  catalogueEpoch.bumpCatalogueEpoch()
-  return changed ? "changed" : "read"
-}
-
-function cerebrasListedModel(snapshot: CerebrasCatalogueSnapshot | null, id: string): CerebrasLiveModel | null {
-  if (snapshot == null) {
-    return null
-  }
-  const wanted = cerebrasPins.cerebrasWireId(id).toLowerCase()
-  return snapshot.models.find(row => row.id.toLowerCase() == wanted)
-}
-
 function cerebrasPinRows(): compatRoadCatalogue.Row[] {
   return cerebrasPins.CEREBRAS_DISPLAY_PINS.map(pin => ({ id: cerebrasPins.cerebrasQualifiedId(pin.id), displayName: pin.displayName, observedAt: cerebrasPins.CEREBRAS_OBSERVED_AT, contextWindow: pin.contextWindow, listedLive: false }))
 }
 
-function cerebrasCatalogueRows(): compatRoadCatalogue.Rows {
-  const snapshot = getCachedCerebrasCatalogue()
-  if (snapshot == null) {
-    return { rows: [], source: compatRoadCatalogue.unread() }
-  }
-  const state = catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
-  if (state == "unread") {
-    return { rows: [], source: compatRoadCatalogue.unread() }
-  }
-  if (state == "pins") {
-    return { rows: cerebrasPinRows(), source: compatRoadCatalogue.pins() }
-  }
-  let rows: compatRoadCatalogue.Row[] = []
-  for (const model of snapshot.models) {
-    const pin = cerebrasPins.cerebrasDisplayPin(model.id)
-    rows.push({ id: cerebrasPins.cerebrasQualifiedId(model.id), displayName: cerebrasPins.cerebrasDisplayName(model.id), observedAt: pin != null ? cerebrasPins.CEREBRAS_OBSERVED_AT : compatRoadCatalogue.day(snapshot.fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true })
-  }
-  return { rows, source: compatRoadCatalogue.live(rows.length, snapshot.otherLines, snapshot.fetchedAtMs) }
+function cerebrasRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const pin = cerebrasPins.cerebrasDisplayPin(model.id)
+  return { id: cerebrasPins.cerebrasQualifiedId(model.id), displayName: cerebrasPins.cerebrasDisplayName(model.id), observedAt: pin != null ? cerebrasPins.CEREBRAS_OBSERVED_AT : compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
 }
 
-function cerebrasCatalogueSourceWords(): string | null {
-  const snapshot = getCachedCerebrasCatalogue()
-  const source = cerebrasCatalogueRows().source
-  const failed = snapshot?.lastError
-  if (source.kind == "pins") {
-    return `pinned list \u{2014} ${failed != null && failed != "" ? `the live list could not be read: ${failed}` : "the live list returned no text models"}`
-  }
-  if (failed != null && failed != "") {
-    return failed
-  }
-  if (source.kind != "live") {
-    return null
-  }
-  return `${source.count} text ${source.count == 1 ? "model" : "models"} live${source.tally > 0 ? ` \u{b7} ${source.tally} of other lines not listed` : ""}`
+function cerebrasPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = cerebrasPins.cerebrasDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
 }
 
-function cerebrasContextWindowFor(model: string): int | null {
-  return cerebrasListedModel(getCachedCerebrasCatalogue(), model)?.contextWindow ?? cerebrasPins.cerebrasDisplayPin(model)?.contextWindow
-}
-
-function cerebrasOutputMaxFor(model: string): int | null {
-  return cerebrasListedModel(getCachedCerebrasCatalogue(), model)?.outputMax ?? cerebrasPins.cerebrasDisplayPin(model)?.outputMax
+function cerebrasImages(id: string): bool {
+  return cerebrasPins.cerebrasDisplayPin(id)?.images ?? false
 }

@@ -19,7 +19,7 @@ function ollamaTagRows(body: json.Value): json.Value[] | null {
   return null
 }
 
-type LaneExtrasArgs = { wireModel: string, effortValue: string | null, thinkingEnabled: bool, maxOutputTokensOverride: int | null }
+type LaneExtrasArgs = { wireModel: string, effortValue: string | null, thinkingEnabled: bool, maxOutputTokensOverride: int | null, conversationKey: string, session: string, owner: string }
 
 function thinkingOffWireEffort(vocabulary: string[]): string | null {
   if (vocabulary.length == 0) {

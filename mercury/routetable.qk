@@ -19,8 +19,6 @@ const FAMILIES: route.Family[] = [
   { name: "cohere", choose: coherefamily.choose },
   { name: "melious", choose: meliousfamily.choose },
   { name: "orcarouter", choose: orcarouterfamily.choose },
-  { name: "cerebras", choose: cerebrasfamily.choose },
-  { name: "fireworks", choose: fireworksfamily.choose },
   { name: "qwen", choose: qwenfamily.choose, login: qwenfamily.login, account: qwenfamily.account, logins: qwenfamily.logins },
   { name: "devin", choose: devinfamily.choose },
   { name: "bedrock", choose: bedrockfamily.choose },
@@ -47,8 +45,6 @@ const ACCOUNTS = [
   ["cohere", "cohere", "api.cohere.ai", "COHERE_API_KEY"],
   ["melious", "melious", "api.melious.ai", "MELIOUS_API_KEY"],
   ["orcarouter", "orcarouter", "api.orcarouter.ai", "ORCAROUTER_API_KEY"],
-  ["cerebras", "cerebras", "api.cerebras.ai", "CEREBRAS_API_KEY"],
-  ["fireworks", "fireworks", "api.fireworks.ai", "FIREWORKS_API_KEY"],
   ["devin", "devin", "server.codeium.com", "WINDSURF_API_KEY"],
   ["bedrock", "bedrock", "bedrock-runtime.us-west-2.amazonaws.com", "AWS_BEARER_TOKEN_BEDROCK"],
 ]

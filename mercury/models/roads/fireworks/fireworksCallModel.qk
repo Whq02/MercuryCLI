@@ -1,0 +1,28 @@
+function buildFireworksExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  const vocabulary = fireworksPins.fireworksEffortVocabulary(args.wireModel)
+  const asked = args.effortValue
+  let requested: string | null = null
+  if (asked != null) {
+    requested = fireworksPins.fireworksWireEffort(args.wireModel, asked == "minimal" ? "low" : asked)
+  }
+  const effort = !args.thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : requested != null && vocabulary.length > 0 ? modelEffort.nearestSupportedWireEffort(requested, vocabulary) : null
+  let output: int | null = args.maxOutputTokensOverride
+  if (output == null) {
+    output = compatRoadCatalogue.outputMaxFor("fireworks", args.wireModel)
+  }
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("stream_options", compatWire.includeUsage())
+  if (effort != null) {
+    extras.set("reasoning_effort", effort)
+  }
+  if (output != null) {
+    extras.set("max_tokens", output)
+  }
+  return extras
+}
+
+function fireworksHeaders(conversationKey: string): Map<string, string> {
+  let headers: Map<string, string> = new Map()
+  headers.set("x-session-affinity", cacheDomain.mintConversationCacheKey(conversationKey))
+  return headers
+}

@@ -10,10 +10,10 @@ function landedWords(account: openaiCatalogue.OpenaiAccount): string {
 const KEY_ROADS = [["groq", "Groq"], ["cerebras", "Cerebras"], ["fireworks", "Fireworks"], ["cohere", "Cohere"], ["minimax", "MiniMax"], ["mistral", "Mistral"], ["meta", "Meta"], ["together", "Together AI"], ["melious", "Melious AI"], ["xai", "xAI"], ["deepseek", "DeepSeek"], ["zai", "Z.AI"], ["zen", "OpenCode Zen"]]
 
 function keyRoadRefreshed(lane: string, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
+  if (compatChatCallModel.road(lane) != null) {
+    return compatRoadCatalogue.refresh(lane, true, now)
+  }
   switch (lane) {
-    case "groq": return compatRoadCatalogue.refresh("groq", true, now)
-    case "cerebras": return cerebrasCatalogue.refreshCerebrasCatalogue(true, now)
-    case "fireworks": return fireworksCatalogue.refreshFireworksCatalogue(true, now)
     case "cohere": return cohereCatalogue.refreshCohereCatalogue(true, now)
     case "minimax": return minimaxCatalogue.refreshMinimaxCatalogue(true, now)
     case "mistral": return mistralCatalogue.refreshMistralCatalogue(true, now)
