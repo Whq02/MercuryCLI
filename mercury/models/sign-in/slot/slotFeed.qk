@@ -14,7 +14,7 @@ function signInFeedStands(id: string): "env" | "stored" | null uses files, shell
   return standing.state != "signed-in" ? null : standing.source == "env" ? "env" : "stored"
 }
 
-function signInFeed(id: string): Feed | null uses files, shell, network, clock, random, secrets {
+function signInFeed(id: string): Feed | null uses files, shell, network, clock, random, secrets, screen {
   const signIn = feeding(id)
   if (signIn == null) {
     return null
