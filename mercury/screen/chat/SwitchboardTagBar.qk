@@ -131,12 +131,15 @@ function FocusedSessionStatusRow(facts: useComposerState.Facts, columns: int): s
   const modelWords = modelWordsOf(facts)
   const held = facts.receipt
   const resting = held == "" && line == "ready"
-  const head = resting ? restingStatusWords(modelName, shownEffort) : modelWords
+  const signedOut = resting && crewmate == null ? sessionSignIn.signedOutStatusWords(facts.signIn) : null
+  const head = signedOut != null ? [signedOut, modelWords].filter(words => words != "").join(" \u{b7} ") : resting ? restingStatusWords(modelName, shownEffort) : modelWords
   const rest = held != "" ? held : resting ? "" : line
   const plan = statusRowPlan({ columns, head, rest, folder: facts.folder, branch: facts.branch, backHint })
-  let left = resting
-    ? color.paint(" ready", t.textInstruction) + color.paint(head.slice(5), t.textMuted)
-    : color.paint(` ${head}`, t.textMuted)
+  let left = signedOut != null
+    ? color.paint(` ${signedOut}`, t.warning) + color.paint(head.slice(signedOut.length), t.textMuted)
+    : resting
+      ? color.paint(" ready", t.textInstruction) + color.paint(head.slice(5), t.textMuted)
+      : color.paint(` ${head}`, t.textMuted)
   if (plan.rest != "") {
     left += (head != "" ? color.paint(" \u{b7} ", t.textMuted) : "") + color.paint(plan.rest, held != "" || resting ? t.textMuted : t.textInstruction)
   }
