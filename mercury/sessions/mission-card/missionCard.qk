@@ -89,3 +89,44 @@ function missionGoalBeside(transcriptPath: string): string | null uses files {
   const card = read.card
   return read.state == "ok" && card != null && (missionCardStands(card.state) || card.state == "met") ? card.goal : null
 }
+
+function migrateOrphanedMissionCard(conversationId: string, now: int): bool uses files, shell {
+  if (inspectMissionCard(conversationId).state != "absent") {
+    return false
+  }
+  const store = transcriptsPaths.activeProjectDir()
+  if (store == null) {
+    return false
+  }
+  const entries = files.list(missionCardsDir(store)) catch {
+    return false
+  }
+  let orphans: MissionCard[] = []
+  for (const entry of entries) {
+    if (!entry.name.endsWith(".json")) {
+      continue
+    }
+    const card = readMissionCard(entry.name.slice(0, entry.name.length - 5))
+    if (card == null || !missionCardStands(card.state)) {
+      continue
+    }
+    if (!recordBeside(store, card.sessionId)) {
+      orphans.push(card)
+    }
+  }
+  if (orphans.length != 1) {
+    return false
+  }
+  const orphan = orphans[0]
+  const at = dates.format(now) ?? "1970-01-01T00:00:00.000Z"
+  writeMissionCard({ ...orphan, sessionId: conversationId, updatedAt: at })
+  writeMissionCard({ ...orphan, state: "continued", nextStep: `continued in session ${conversationId}`, updatedAt: at })
+  return true
+}
+
+function recordBeside(store: string, sessionId: string): bool uses files {
+  files.stat(paths.join(gitRoot.style(), store, `${sessionId}.jsonl`)) catch {
+    return false
+  }
+  return true
+}

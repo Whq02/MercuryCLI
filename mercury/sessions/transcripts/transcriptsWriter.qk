@@ -9,8 +9,15 @@ type Kept = {
 type Tail = { ordinal: string, parent: string, source: string, turnId: string, setting: string, line: string, sessionId: string }
 
 function keep(record: string, line: string): bool uses files, shell, screen, clock, random {
-  const had = files.notes(record) catch (e) {
+  if (!kept(record, line)) {
     chat.say("cannot write the record")
+    return false
+  }
+  return true
+}
+
+function kept(record: string, line: string): bool uses files, shell, clock, random {
+  const had = files.notes(record) catch (e) {
     return false
   }
   let text = had ?? ""
@@ -19,12 +26,10 @@ function keep(record: string, line: string): bool uses files, shell, screen, clo
       continue
     }
     const written = recordsOf(record, text, note) catch (e) {
-      chat.say("cannot write the record")
       return false
     }
     for (const each of written) {
       files.note(record, each) catch (e) {
-        chat.say("cannot write the record")
         return false
       }
       text += `${each}\n`
@@ -259,6 +264,12 @@ function recordsOf(record: string, text: string, line: string): string[] uses fi
       fields.set("rules", json.parse(json.stringify(note.rules)))
       fields.set("sessionId", tail.sessionId)
       out.push(encoded(tail, meta("rules", fields), now))
+    case "fileHistory":
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("messageId", note.messageId)
+      fields.set("snapshot", note.snapshot)
+      fields.set("isSnapshotUpdate", note.update)
+      out.push(encoded(tail, meta("file-history-snapshot", fields), now))
     case "command":
       let chain = chainOf(tail, now)
       for (const entry of transcriptMessages.commandEntries(chain, note.at, note.echo, note.echoed, note.said, note.answered, note.caveat, note.asWritten)) {
@@ -535,4 +546,18 @@ function parts(given: dialog.Part[], mut out: string[]) {
 function text(name: string, value: string, mut out: string[]) {
   out.push(`,"${name}":`)
   json.quote(value, out)
+}
+
+function recordFileHistorySnapshot(messageId: string, snapshot: json.Value, update: bool) uses files, shell, clock, random {
+  const record = transcriptsPaths.getTranscriptPath()
+  if (record == null || messageId == "") {
+    return
+  }
+  files.stat(record) catch {
+    return
+  }
+  let out: string[] = [`{"kind":"fileHistory","at":${clock.now()}`]
+  text("messageId", messageId, out)
+  out.push(`,"snapshot":${json.stringify(snapshot)},"update":${update ? "true" : "false"}}`)
+  kept(record, out.join(""))
 }

@@ -133,9 +133,7 @@ function fileHistoryTrackEdit(filePath: string, messageId: string) uses files, s
     tracked.push(key)
   }
   putFileHistoryState({ ...next, snapshots, trackedFiles: tracked })
-  if (messageId == "") {
-    return
-  }
+  transcriptsWriter.recordFileHistorySnapshot(messageId, snapshotValue(latest), true)
 }
 
 function fileHistoryMakeSnapshot(messageId: string) uses files, shell, clock, random {
@@ -187,11 +185,78 @@ function fileHistoryMakeSnapshot(messageId: string) uses files, shell, clock, ra
       }
     }
   }
-  let snapshots = [...live.snapshots, { messageId, trackedFileBackups: backups, timestamp: now }]
+  const committed: FileHistorySnapshot = { messageId, trackedFileBackups: backups, timestamp: now }
+  let snapshots = [...live.snapshots, committed]
   if (snapshots.length > MAX_SNAPSHOTS) {
     snapshots = snapshots.slice(snapshots.length - MAX_SNAPSHOTS)
   }
   putFileHistoryState({ ...live, snapshots, snapshotSequence: live.snapshotSequence + 1 })
+  transcriptsWriter.recordFileHistorySnapshot(messageId, snapshotValue(committed), false)
+}
+
+function isoOf(ms: int): string {
+  return dates.format(ms) ?? "1970-01-01T00:00:00.000Z"
+}
+
+function snapshotValue(snapshot: FileHistorySnapshot): json.Value {
+  let backups: Map<string, json.Value> = new Map()
+  for (const [key, backup] of snapshot.trackedFileBackups) {
+    let row: Map<string, json.Value> = new Map()
+    const name = backup.backupFileName
+    row.set("backupFileName", name == null ? null : name)
+    row.set("version", backup.version)
+    row.set("backupTime", isoOf(backup.backupTime))
+    const size = backup.sourceSize
+    if (size != null) {
+      row.set("sourceSize", size)
+    }
+    const mtime = backup.sourceMtimeMs
+    if (mtime != null) {
+      row.set("sourceMtimeMs", mtime)
+    }
+    backups.set(key, entryCodec.value(row))
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("messageId", snapshot.messageId)
+  out.set("trackedFileBackups", entryCodec.value(backups))
+  out.set("timestamp", isoOf(snapshot.timestamp))
+  return entryCodec.value(out)
+}
+
+function msOf(v: json.Value): int {
+  if (v == null || v.kind != "string") {
+    return 0
+  }
+  const ms = dates.parse(v) catch {
+    return 0
+  }
+  return ms
+}
+
+function intOrNull(v: json.Value): int | null {
+  return v != null && v.kind == "int" ? v : null
+}
+
+function fileHistoryRestoreStateFromSnapshots(given: json.Value[]) uses files, shell, clock {
+  if (!fileHistoryEnabled()) {
+    return
+  }
+  let tracked: string[] = []
+  let snapshots: FileHistorySnapshot[] = []
+  for (const raw of given) {
+    let backups: Map<string, FileHistoryBackup> = new Map()
+    const rows = entryCodec.object(wirecore.at(raw, "trackedFileBackups")) ?? new Map()
+    for (const [key, row] of rows) {
+      const normalized = toTrackingKey(key)
+      if (!tracked.includes(normalized)) {
+        tracked.push(normalized)
+      }
+      const name = wirecore.at(row, "backupFileName")
+      backups.set(normalized, { backupFileName: name != null && name.kind == "string" ? name : null, version: intOrNull(wirecore.at(row, "version")) ?? 1, backupTime: msOf(wirecore.at(row, "backupTime")), sourceSize: intOrNull(wirecore.at(row, "sourceSize")), sourceMtimeMs: intOrNull(wirecore.at(row, "sourceMtimeMs")) })
+    }
+    snapshots.push({ messageId: wirecore.text(raw, "messageId"), trackedFileBackups: backups, timestamp: msOf(wirecore.at(raw, "timestamp")) })
+  }
+  putFileHistoryState({ snapshots, trackedFiles: tracked, snapshotSequence: snapshots.length, rewindUndo: null })
 }
 
 function resolveTargetBackup(state: FileHistoryState, trackedFileBackups: Map<string, FileHistoryBackup>, key: string): FileHistoryBackup | null {
