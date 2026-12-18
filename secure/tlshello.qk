@@ -97,8 +97,8 @@ function signatures(): int[] {
   return [0x0403, 0x0503, 0x0804, 0x0805]
 }
 
-function protocols(): int[] {
-  return vector(2, vector(1, text(PROTOCOL)))
+function protocols(protocol: string): int[] {
+  return vector(2, vector(1, text(protocol)))
 }
 
 function entry(kind: int, data: int[]): int[] {
@@ -106,7 +106,7 @@ function entry(kind: int, data: int[]): int[] {
   return [(kind >> 8) & 255, kind & 255, (n >> 8) & 255, n & 255, ...data]
 }
 
-function hello(name: string, randomBytes: int[], shares: int[], cookie: int[]): int[] | null {
+function hello(name: string, randomBytes: int[], shares: int[], cookie: int[], protocol: string): int[] | null {
   let cookies: int[] = []
   if (cookie.length > 0) {
     cookies = entry(44, vector(2, cookie))
@@ -116,7 +116,7 @@ function hello(name: string, randomBytes: int[], shares: int[], cookie: int[]): 
     ...entry(0, vector(2, [0, ...vector(2, text(name))])),
     ...entry(10, vector(2, pairs(groups()))),
     ...entry(13, vector(2, pairs(signatures()))),
-    ...entry(16, protocols()),
+    ...entry(16, protocols(protocol)),
     ...entry(43, vector(1, pairs([VERSION]))),
     ...cookies,
     ...entry(50, vector(2, pairs([...signatures(), 0x0401, 0x0501]))),
@@ -130,7 +130,7 @@ function hello(name: string, randomBytes: int[], shares: int[], cookie: int[]): 
   return [1, (size >> 16) & 255, (size >> 8) & 255, size & 255, ...head, (offers.length >> 8) & 255, offers.length & 255, ...offers]
 }
 
-function client(host: string, randomBytes: int[], hybridShare: int[], xShare: int[]): int[] | null {
+function client(host: string, randomBytes: int[], hybridShare: int[], xShare: int[], protocol: string): int[] | null {
   const name = certnames.host(host)
   if (name == null) {
     return null
@@ -139,10 +139,10 @@ function client(host: string, randomBytes: int[], hybridShare: int[], xShare: in
       !octets(randomBytes) || !octets(hybridShare) || !octets(xShare)) {
     return null
   }
-  return hello(name, randomBytes, [...entry(HYBRID, hybridShare), ...entry(X25519, xShare)], [])
+  return hello(name, randomBytes, [...entry(HYBRID, hybridShare), ...entry(X25519, xShare)], [], protocol)
 }
 
-function second(host: string, randomBytes: int[], pShare: int[], cookie: int[]): int[] | null {
+function second(host: string, randomBytes: int[], pShare: int[], cookie: int[], protocol: string): int[] | null {
   const name = certnames.host(host)
   if (name == null) {
     return null
@@ -151,7 +151,7 @@ function second(host: string, randomBytes: int[], pShare: int[], cookie: int[]):
       !octets(cookie) || pShare[0] != 4) {
     return null
   }
-  return hello(name, randomBytes, entry(P256, pShare), cookie)
+  return hello(name, randomBytes, entry(P256, pShare), cookie, protocol)
 }
 
 function framed(message: int[]): bool {
@@ -249,14 +249,29 @@ function listed(data: int[], start: int, end: int): bool {
   return n >= 2 && n % 2 == 0 && number(data, start, 2) == n
 }
 
-function extensions(message: int[]): bool {
+function chose(message: int[], protocol: string): bool {
+  let at = 6
+  while (at < message.length) {
+    const end = span(message, at)
+    if (end < 0) {
+      return false
+    }
+    if (number(message, at, 2) == 16) {
+      return same(message, at + 4, end, protocols(protocol))
+    }
+    at = end
+  }
+  return false
+}
+
+function extensions(message: int[], protocol: string): bool {
   if (message.length < 6 || !octets(message) || message[0] != 8 || number(message, 1, 3) != message.length - 4 ||
       number(message, 4, 2) != message.length - 6) {
     return false
   }
   let name = false
   let supported = false
-  let protocol = false
+  let named = false
   let at = 6
   while (at < message.length) {
     const end = span(message, at)
@@ -270,8 +285,8 @@ function extensions(message: int[]): bool {
       name = true
     } else if (kind == 10 && !supported && listed(message, start, end)) {
       supported = true
-    } else if (kind == 16 && !protocol && same(message, start, end, protocols())) {
-      protocol = true
+    } else if (kind == 16 && !named && same(message, start, end, protocols(protocol))) {
+      named = true
     } else {
       return false
     }
