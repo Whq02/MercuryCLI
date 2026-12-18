@@ -89,3 +89,5 @@ src/engine/context-window/contextTokenCount.ts -> mercury/engine/context-window/
 src/engine/turn-entry/stopHooks.ts -> mercury/engine/turn-entry/stopHooks.qk (the failure reminder waits for integrations/ide/txAutoCapture, the turn-end diagnostics for engine/attachments/diagnostics, the turn.answer hook rows for the hook attachment row)
 src/engine/tool-dispatch/toolResultStorage.ts -> mercury/engine/tool-dispatch/toolResultStorage.qk (getToolResultsDir, ensureToolResultsDir; the rest not ported yet)
 src/engine/turn-entry/filesReadInMessages.ts -> mercury/engine/turn-entry/filesReadInMessages.qk
+src/engine/rows/vocabulary.ts -> mercury/engine/rows/vocabulary.qk (missing: most row shapes are built as maps in project.qk)
+src/engine/rows/project.ts -> mercury/engine/rows/project.qk (missing: compaction, crewmate, ask, waiting, task and partial-block rows beyond those listed)
