@@ -125,3 +125,7 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
     liveList: false
   }
 }
+
+function route(_login: slotSignIn.Login, model: string): slotSignIn.Route | null {
+  return model.endsWith("-codex") ? { dialect: "responses" } : null
+}

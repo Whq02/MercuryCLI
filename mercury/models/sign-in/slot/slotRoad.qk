@@ -1,0 +1,127 @@
+type Shape = { id: string, login: slotSignIn.Login, headers: Map<string, string> }
+
+function wiredSignIn(name: string): signInList.SignIn | null {
+  const signIn = signInList.signInOf(name)
+  return signIn == null || !signIn.wired || signIn.into != null ? null : signIn
+}
+
+function readingOf(models: slotSignIn.SignInModel[]): compatProbe.Reading {
+  let contextWindows: Map<string, int> = new Map()
+  let efforts: Map<string, string[]> = new Map()
+  let capabilities: Map<string, compatProbe.Caps> = new Map()
+  for (const model of models) {
+    const window = model.contextWindow
+    if (window != null) {
+      contextWindows.set(model.id, window)
+    }
+    const levels = model.efforts
+    if (levels != null) {
+      efforts.set(model.id, levels.filter(gptPins.isRankedWireEffort))
+    }
+    const images = model.images
+    if (images != null) {
+      capabilities.set(model.id, { images })
+    }
+  }
+  return { models: models.map(model => model.id), contextWindows, efforts, capabilities }
+}
+
+function skipped(sources: string[], id: string): bool {
+  for (const source of sources) {
+    try {
+      if (regex.test(regex.compile(source, "i"), id)) {
+        return true
+      }
+    } catch {
+    }
+  }
+  return false
+}
+
+function withSeeds(wire: slotSignIn.SignInWire, listed: compatProbe.Reading): compatProbe.Reading {
+  const seeds = readingOf(wire.models)
+  const models = listed.models.filter(id => !skipped(wire.skip ?? [], id))
+  let capabilities = listed.capabilities
+  for (const [id, seeded] of seeds.capabilities) {
+    const read = listed.capabilities.get(id)
+    capabilities.set(id, read == null ? seeded : { images: read.images ?? seeded.images, tools: read.tools ?? seeded.tools, reasoning: read.reasoning ?? seeded.reasoning })
+  }
+  let contextWindows = seeds.contextWindows
+  for (const [id, window] of listed.contextWindows) {
+    contextWindows.set(id, window)
+  }
+  let efforts = seeds.efforts
+  for (const [id, levels] of listed.efforts) {
+    efforts.set(id, levels)
+  }
+  return { ...listed, models: models.length > 0 ? models : seeds.models, contextWindows, efforts, capabilities }
+}
+
+function signInReading(signIn: signInList.SignIn, endpoint: compatEndpoints.CompatEndpoint): compatProbe.Reading uses files, shell, network, clock, random, secrets fails compatProbe.ProbeFailed {
+  const fresh = slotRefresh.freshSignIn(signIn, false)
+  const login = fresh.login
+  if (fresh.refusal != "" || login == null) {
+    fail compatProbe.ProbeFailed { message: fresh.refusal, status: 0 }
+  }
+  const flows = slotRoster.flowsOf(signIn.id)
+  const wiring = flows.wire
+  if (wiring == null) {
+    fail compatProbe.ProbeFailed { message: `${signIn.label} has no wire`, status: 0 }
+  }
+  const wire = wiring(login)
+  if (!wire.liveList) {
+    return withSeeds(wire, readingOf([]))
+  }
+  const list = flows.list
+  if (list != null) {
+    slotScrub.holdLogin(login)
+    const run: slotSignIn.Run = { id: signIn.id, label: signIn.label, card: false, fields: login.fields ?? new Map() }
+    try {
+      return withSeeds(wire, readingOf(list(login, run)))
+    } catch (e: slotSignIn.Failed) {
+      fail compatProbe.ProbeFailed { message: slotScrub.clean(e.message), status: 0 }
+    } catch (e: slotSignIn.Stopped) {
+      fail compatProbe.ProbeFailed { message: slotSignIn.STOPPED_WORDS, status: 0 }
+    }
+  }
+  return withSeeds(wire, compatProbe.inspectCompatServer({ ...endpoint, baseUrl: wire.baseUrl, headers: wire.headers }, login.accessToken, false))
+}
+
+function routed(signIn: signInList.SignIn, model: string): slotSignIn.Route | null uses files, shell, secrets {
+  const route = slotRoster.flowsOf(signIn.id).route
+  const login = route == null ? null : slotStore.presentLogin(signIn)
+  return route == null || login == null ? null : route(login, model)
+}
+
+function turnShape(name: string): Shape | null uses files, shell, secrets {
+  const signIn = wiredSignIn(name)
+  if (signIn == null) {
+    return null
+  }
+  const wire = slotRoster.flowsOf(signIn.id).wire
+  const login = slotStore.presentLogin(signIn)
+  if (wire == null || login == null) {
+    return null
+  }
+  return { id: signIn.id, login, headers: wire(login).headers ?? new Map() }
+}
+
+function shaped(shape: Shape, method: string, url: string, body: string): slotSignIn.Shaped uses clock, random fails slotSignIn.Failed {
+  let headers = shape.headers
+  const hook = slotRoster.flowsOf(shape.id).shape
+  if (hook == null) {
+    return { body, headers }
+  }
+  const turned = hook(shape.login, method, url, body)
+  for (const [name, value] of turned.headers) {
+    headers.set(name, value)
+  }
+  return { body: turned.body, headers }
+}
+
+function shapedFor(shape: Shape, method: string, url: string, body: string): driver.Shaped uses clock, random {
+  const turned = shaped(shape, method, url, body) catch (e: slotSignIn.Failed) {
+    return { body, headers: new Map(), refused: e.message }
+  }
+  return { body: turned.body, headers: turned.headers, refused: "" }
+}

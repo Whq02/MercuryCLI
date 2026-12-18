@@ -190,3 +190,46 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
     liveList: true
   }
 }
+
+function awsKeysOf(login: slotSignIn.Login): bedrockMantleSigv4.AwsKeys | null {
+  const secretAccessKey = login.fields?.get("road") == "aws" ? login.secrets?.get("secretAccessKey") : null
+  if (secretAccessKey == null) {
+    return null
+  }
+  return { accessKeyId: login.accessToken, secretAccessKey, sessionToken: login.secrets?.get("sessionToken") }
+}
+
+function signed(login: slotSignIn.Login, method: string, url: string, body: string | null, nowMs: int): Map<string, string> | null {
+  const keys = awsKeysOf(login)
+  return keys == null ? null : bedrockMantleSigv4.signedHeaders(url, method, body, "", keys, regionOf(login.fields?.get("region")) ?? "", SERVICE, nowMs)
+}
+
+function shape(login: slotSignIn.Login, method: string, url: string, body: string): slotSignIn.Shaped uses clock {
+  return { body, headers: signed(login, method, url, body, clock.now()) ?? new Map() }
+}
+
+function gptModel(id: string): bool {
+  try {
+    return regex.test(regex.compile("^openai\\.gpt-\\d", ""), id)
+  } catch {
+    return false
+  }
+}
+
+function list(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.SignInModel[] uses files, network, clock, random fails slotSignIn.Failed | slotSignIn.Stopped {
+  const host = mantleHost(regionOf(login.fields?.get("region")) ?? "")
+  const url = `https://${host}/v1/models`
+  const answer = slotIo.fetch(run, "GET", url, signed(login, "GET", url, null, slotIo.now()) ?? { authorization: `Bearer ${login.accessToken}` }, "")
+  if (answer.status < 200 || answer.status >= 300) {
+    fail slotSignIn.Failed { message: `${host} answered HTTP ${answer.status} for its model list.` }
+  }
+  let models: slotSignIn.SignInModel[] = []
+  const data = wirecore.at(wirecore.parse(answer.text), "data")
+  for (const row of data != null && data.kind == "list" ? data.list : []) {
+    const id = wirecore.at(row, "id")
+    if (id != null && id.kind == "string" && gptModel(id.string)) {
+      models.push({ id: id.string })
+    }
+  }
+  return models
+}

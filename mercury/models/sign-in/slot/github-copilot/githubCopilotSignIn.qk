@@ -239,3 +239,59 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
     skip: ["^gemini-"]
   }
 }
+
+function route(_login: slotSignIn.Login, model: string): slotSignIn.Route | null {
+  return responses(model) ? { dialect: "responses" } : null
+}
+
+function said(row: json.Value, key: string): string {
+  const value = wirecore.at(row, key)
+  return value != null && value.kind == "string" ? value.string : ""
+}
+
+function initiatorOf(rows: json.Value[]): string {
+  let answered = -1
+  for (let i = 0; i < rows.length; i += 1) {
+    const role = said(rows[i], "role")
+    const kind = said(rows[i], "type")
+    if (role == "assistant" || kind == "function_call" || kind == "reasoning") {
+      answered = i
+    }
+  }
+  const since = rows.slice(answered + 1)
+  if (rows.length > 0 && since.length == 0) {
+    return "agent"
+  }
+  return since.some(row => said(row, "role") == "tool" || said(row, "type") == "function_call_output") ? "agent" : "user"
+}
+
+function carriesImage(value: json.Value): bool {
+  if (value != null && value.kind == "list") {
+    return value.list.some(item => carriesImage(item))
+  }
+  if (value == null || value.kind != "map") {
+    return false
+  }
+  const kind = said(value, "type")
+  return kind == "image_url" || kind == "input_image" || value.map.values().some(item => carriesImage(item))
+}
+
+function shape(_login: slotSignIn.Login, _method: string, _url: string, body: string): slotSignIn.Shaped {
+  let headers: Map<string, string> = new Map()
+  const parsed = json.parse(body) catch {
+    return { body, headers }
+  }
+  const messages = wirecore.at(parsed, "messages")
+  const input = wirecore.at(parsed, "input")
+  const rows = messages != null && messages.kind == "list" ? messages.list : input != null && input.kind == "list" ? input.list : null
+  if (rows == null) {
+    return { body, headers }
+  }
+  const initiator = initiatorOf(rows)
+  headers.set("x-initiator", initiator)
+  headers.set("x-interaction-type", `conversation-${initiator}`)
+  if (carriesImage({ kind: "list", list: rows })) {
+    headers.set("copilot-vision-request", "true")
+  }
+  return { body, headers }
+}

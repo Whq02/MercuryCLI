@@ -142,20 +142,11 @@ function skipped(sources: string[], id: string): bool {
   return false
 }
 
-function readEndpoint(endpoint: compatEndpoints.CompatEndpoint, key: string | null): compatProbe.Reading uses files, shell, network, secrets fails compatProbe.ProbeFailed {
+function readEndpoint(endpoint: compatEndpoints.CompatEndpoint, key: string | null): compatProbe.Reading uses files, shell, network, clock, random, secrets fails compatProbe.ProbeFailed {
   const host = keyHostOf(endpoint)
-  if (host == null && (endpoint.builtIn ?? false)) {
-    const wire = slotStore.standingWire(endpoint.name)
-    if (wire == null) {
-      return emptyReading()
-    }
-    const seeds = wireReading(wire)
-    if (!wire.liveList) {
-      return seeds
-    }
-    const read = compatProbe.inspectCompatServer({ ...endpoint, baseUrl: wire.baseUrl, headers: wire.headers }, key, false)
-    const kept = read.models.filter(id => !skipped(wire.skip ?? [], id))
-    return { ...read, models: kept.length > 0 ? kept : seeds.models }
+  const signIn = host == null && (endpoint.builtIn ?? false) ? slotRoad.wiredSignIn(endpoint.name) : null
+  if (signIn != null) {
+    return slotRoad.signInReading(signIn, endpoint)
   }
   if (host != null && !host.liveList) {
     return emptyReading()

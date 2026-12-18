@@ -7,12 +7,14 @@ type Flows = {
   ambient?: ((env: Map<string, string>) => slotStore.Ambient | null),
   paths?: ((env: Map<string, string>, home: string, windows: bool) => string[]),
   keep?: ((login: slotSignIn.Login) => string uses files, shell, clock, random, screen, secrets fails shell.NotStarted),
+  route?: ((login: slotSignIn.Login, model: string) => slotSignIn.Route | null),
+  shape?: ((login: slotSignIn.Login, method: string, url: string, body: string) => slotSignIn.Shaped uses clock, random fails slotSignIn.Failed),
 }
 
 function flowsOf(id: string): Flows {
   switch (id) {
     case "bedrock-mantle":
-      return { hosts: bedrockMantleSignIn.hosts, start: bedrockMantleSignIn.start, refresh: bedrockMantleSignIn.refresh, wire: bedrockMantleSignIn.wire, ambient: bedrockMantleSignIn.ambient, paths: bedrockMantleSignIn.paths }
+      return { hosts: bedrockMantleSignIn.hosts, start: bedrockMantleSignIn.start, refresh: bedrockMantleSignIn.refresh, wire: bedrockMantleSignIn.wire, list: bedrockMantleSignIn.list, ambient: bedrockMantleSignIn.ambient, paths: bedrockMantleSignIn.paths, shape: bedrockMantleSignIn.shape }
     case "cursor":
       return { hosts: cursorSignIn.hosts, start: cursorSignIn.start, refresh: cursorSignIn.refresh, wire: cursorSignIn.wire }
     case "azure":
@@ -24,11 +26,11 @@ function flowsOf(id: string): Flows {
     case "devin-cli":
       return { hosts: devinCliSignIn.hosts, start: devinCliSignIn.start, paths: devinCliSignIn.paths, keep: devinCliSignIn.keep }
     case "factory-droid":
-      return { hosts: factoryDroidSignIn.hosts, start: factoryDroidSignIn.start, refresh: factoryDroidSignIn.refresh, wire: factoryDroidSignIn.wire }
+      return { hosts: factoryDroidSignIn.hosts, start: factoryDroidSignIn.start, refresh: factoryDroidSignIn.refresh, wire: factoryDroidSignIn.wire, route: factoryDroidTurn.route, shape: factoryDroidTurn.shape }
     case "github-copilot":
-      return { hosts: githubCopilotSignIn.hosts, start: githubCopilotSignIn.start, wire: githubCopilotSignIn.wire, list: githubCopilotSignIn.list }
+      return { hosts: githubCopilotSignIn.hosts, start: githubCopilotSignIn.start, wire: githubCopilotSignIn.wire, list: githubCopilotSignIn.list, route: githubCopilotSignIn.route, shape: githubCopilotSignIn.shape }
     case "gitlab-duo":
-      return { hosts: gitlabDuoSignIn.hosts, start: gitlabDuoSignIn.start, refresh: gitlabDuoSignIn.refresh, wire: gitlabDuoSignIn.wire }
+      return { hosts: gitlabDuoSignIn.hosts, start: gitlabDuoSignIn.start, refresh: gitlabDuoSignIn.refresh, wire: gitlabDuoSignIn.wire, route: gitlabDuoSignIn.route }
     case "google-vertex":
       return { hosts: googleVertexSignIn.hosts, start: googleVertexSignIn.start, refresh: googleVertexSignIn.refresh, wire: googleVertexSignIn.wire, ambient: googleVertexSignIn.ambient, paths: googleVertexSignIn.adcPaths }
     case "kilo":
