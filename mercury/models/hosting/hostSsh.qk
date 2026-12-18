@@ -1,1 +1,35 @@
 type SshTarget = { host: string, user?: string, key?: string, port?: int, pinnedHostsFile?: string, extraKnownHostsFile?: string, strictHostKey?: bool }
+
+failure NotYet { asked: string }
+
+const BOX_INSPECTION_SCRIPT = "set -eu\nexport PATH=$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.lmstudio/bin:/Applications/Ollama.app/Contents/Resources\nprintf 'OS '; uname -s\nprintf 'ARCH '; uname -m\nprintf 'HOME %s\\n' \"$HOME\"\nprintf 'UID '; id -u\ncase \"$(uname -s)\" in\nDarwin) printf 'MEMORY '; sysctl -n hw.memsize; printf 'DISPLAYS '; system_profiler SPDisplaysDataType -json | tr '\\n' ' '; printf '\\n' ;;\nLinux) awk '/MemTotal:/ {printf \"MEMORY %.0f\\n\", $2 * 1024}' /proc/meminfo ;;\nesac\nif command -v nvidia-smi >/dev/null; then nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits | sed 's/^/GPU /'; fi\nif command -v docker >/dev/null && docker info >/dev/null 2>&1; then echo DOCKER_ENGINE_PRESENT; fi\nfor pair in ollama:ollama:11434 llamacpp:llama-server:30000 lmstudio:lms:1234 vllm:vllm:8000 sglang:sglang:30000; do\nkind=$(printf %s \"$pair\" | cut -d: -f1); bin=$(printf %s \"$pair\" | cut -d: -f2); port=$(printf %s \"$pair\" | cut -d: -f3)\npath=$(command -v \"$bin\" || true)\nif test -n \"$path\"; then out=$(\"$path\" --version 2>&1 || true); version=$(printf '%s\\n' \"$out\" | grep -i -m 1 'version' || printf '%s\\n' \"$out\" | head -n 1); printf 'ENGINE %s|%s|%s|%s\\n' \"$kind\" \"$path\" \"$(printf %s \"$version\" | tr '|' '/')\" \"$port\"; fi\ndone\nfor bank in \"$HOME/mercury-model-bank\" \"$HOME/models\" /Volumes/*/mercury-model-bank /mnt/*/mercury-model-bank; do\nif test -d \"$bank\"; then printf 'BANK %s\\n' \"$bank\"; fi\ndone"
+
+const WINDOWS_BOX_INSPECTION_SCRIPT = "$ErrorActionPreference = 'Stop'\n'OS windows'\n'ARCH ' + $env:PROCESSOR_ARCHITECTURE\n'HOME ' + $HOME\n'MEMORY ' + (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory\nif (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { & nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits | ForEach-Object { 'GPU ' + $_ } } else { Get-CimInstance Win32_VideoController | ForEach-Object { 'GPU ' + $_.Name + ', ' + ([double]$_.AdapterRAM / 1MB) } }\nforeach ($row in @(@('ollama','ollama',11434),@('llamacpp','llama-server',30000),@('lmstudio','lms',1234),@('vllm','vllm',8000),@('sglang','sglang',30000))) {\n$cmd = Get-Command $row[1] -ErrorAction SilentlyContinue\nif ($cmd) { $ErrorActionPreference = 'Continue'; $lines = @(& $cmd.Source --version 2>&1 | ForEach-Object { \"$_\" }); $ErrorActionPreference = 'Stop'; $version = @(@($lines | Where-Object { $_ -match 'version' }) + $lines) | Select-Object -First 1; 'ENGINE ' + $row[0] + '|' + $cmd.Source + '|' + (\"$version\" -replace '\\\\|','/') + '|' + $row[2] }\n}\nforeach ($path in @((Join-Path $HOME 'mercury-model-bank'),(Join-Path $HOME 'models'))) { if (Test-Path -LiteralPath $path -PathType Container) { 'BANK ' + $path } }"
+
+type BoxInspected = { ok: bool, text: string, said: string }
+
+function inspectBoxMachine(target: SshTarget | null, os: string | null): BoxInspected uses files, shell fails NotYet {
+  if (target != null) {
+    fail NotYet { asked: `the ssh arguments for ${target.host} (hosting/ssh sshArguments)` }
+  }
+  const windows = os == "windows" || files.system() == "windows"
+  let env = subprocessEnv.subprocessEnv(false)
+  let line = ""
+  if (windows) {
+    for (const key of env.keys()) {
+      if (key.toUpperCase() == "PSMODULEPATH") {
+        env.delete(key)
+      }
+    }
+    line = spawnPlan.commandLineOf(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", installPath.encodedPowerShell(WINDOWS_BOX_INSPECTION_SCRIPT)])
+  } else {
+    line = shellQuote.quote(["/bin/sh", "-c", BOX_INSPECTION_SCRIPT])
+  }
+  const ran = shell.run(line, { timeout: 60000, env }) catch (e) {
+    return { ok: false, text: "", said: `${windows ? "powershell.exe" : "/bin/sh"} timed out.` }
+  }
+  if (ran.code != 0) {
+    return { ok: false, text: ran.stdout, said: `${windows ? "powershell.exe" : "/bin/sh"} exited ${ran.code}. ${(ran.stdout + ran.stderr).slice(-2000)}` }
+  }
+  return { ok: true, text: ran.stdout, said: "" }
+}
