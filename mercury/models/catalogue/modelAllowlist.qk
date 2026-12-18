@@ -1,0 +1,141 @@
+const VENDOR_PREFIX = "claude-"
+
+function normalize(value: string): string {
+  const lowered = value.trim().toLowerCase()
+  const open = lowered.lastIndexOf("[")
+  if (open >= 0 && lowered.endsWith("m]") && lowered.length - open > 3 && lowered.slice(open + 1, lowered.length - 2).split("").every(ch => ch >= "0" && ch <= "9")) {
+    return lowered.slice(0, open)
+  }
+  return lowered
+}
+
+function resolvedOf(value: string): string {
+  return modelAliases.isModelAlias(value) ? normalize(engineModel.parseUserSpecifiedModel(value)) : value
+}
+
+function declaredStem(entry: string): bool {
+  return builtInModelTable.ALL_MODEL_CONFIGS.some(config => config.firstParty == entry || (config.canonical ?? config.firstParty) == entry)
+}
+
+function generationNamedBy(entry: string): string | null {
+  const parsed = builtInModelTable.parseFirstPartyGeneration(entry)
+  if (parsed == null) {
+    return null
+  }
+  return declaredStem(entry) || parsed.spelled == entry ? parsed.stem : null
+}
+
+function isFirstPartyFamilyWord(word: string): bool {
+  return modelFamilies.firstPartyFamilyWords().includes(word) || builtInModelTable.isMirrorFamilyWord(word)
+}
+
+function isRosterFamilyWord(word: string): bool {
+  return modelFamilies.isModelFamilyWord(word) || (!modelOptions.isProviderDisabled("anthropic") && builtInModelTable.isMirrorFamilyWord(word))
+}
+
+function isModelFromDisabledProvider(model: string | null): bool {
+  if (model == null || model.trim() == "") {
+    return false
+  }
+  const declared = routeLaw.declaredRouteOf(model)
+  return declared != null && modelOptions.isProviderDisabled(declared)
+}
+
+function inFamily(word: string, resolved: string): bool {
+  const family = modelFamilies.routeOfFamilyWord(word)
+  const declared = routeLaw.declaredRouteOf(resolved)
+  if (family != null) {
+    return declared == family
+  }
+  if (!isFirstPartyFamilyWord(word)) {
+    return false
+  }
+  return declared == "anthropic" && resolved.includes(word)
+}
+
+function hasMoreSpecificEntry(word: string, entries: string[]): bool {
+  return entries.some(entry => {
+    if (isRosterFamilyWord(entry)) {
+      return false
+    }
+    if (inFamily(word, resolvedOf(entry))) {
+      return true
+    }
+    return isFirstPartyFamilyWord(word) && (entry.includes(`${word}-`) || entry.endsWith(word))
+  })
+}
+
+function roster(): json.Value uses files, shell {
+  return wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "roster")
+}
+
+function prefixMatches(prefix: string, candidateResolved: string, asked: string | null): bool {
+  if (candidateResolved != prefix && !candidateResolved.startsWith(`${prefix}-`)) {
+    return false
+  }
+  const named = generationNamedBy(prefix)
+  return named == null || named == asked
+}
+
+function isModelAllowed(model: string): bool uses files, shell {
+  const candidate = normalize(pinnedModelIds.resolveOverriddenModel(model))
+  const candidateResolved = resolvedOf(candidate)
+  const familyRoute = modelFamilies.routeOfFamilyWord(candidate)
+  if ((familyRoute != null && modelOptions.isProviderDisabled(familyRoute)) || isModelFromDisabledProvider(candidateResolved) || isModelFromDisabledProvider(candidate)) {
+    return false
+  }
+  const raw = roster()
+  if (raw == null) {
+    return true
+  }
+  if (raw.kind != "list" || raw.list.length == 0) {
+    return false
+  }
+  const entries = raw.list.map(entry => normalize(entry != null && entry.kind == "string" ? entry.string : json.stringify(entry)))
+  for (const entry of entries) {
+    if (entry != candidate) {
+      continue
+    }
+    if (isRosterFamilyWord(candidate) && hasMoreSpecificEntry(candidate, entries)) {
+      break
+    }
+    return true
+  }
+  for (const entry of entries) {
+    if (isRosterFamilyWord(entry) && !hasMoreSpecificEntry(entry, entries) && inFamily(entry, candidateResolved)) {
+      return true
+    }
+  }
+  for (const entry of entries) {
+    if (modelAliases.isModelAlias(candidate) && candidateResolved == entry) {
+      return true
+    }
+    if (modelAliases.isModelAlias(entry) && !isRosterFamilyWord(entry) && normalize(engineModel.parseUserSpecifiedModel(entry)) == candidate) {
+      return true
+    }
+  }
+  const asked = builtInModelTable.parseFirstPartyGeneration(candidateResolved)?.stem
+  for (const entry of entries) {
+    if (isRosterFamilyWord(entry) || modelAliases.isModelAlias(entry)) {
+      continue
+    }
+    if (prefixMatches(entry, candidateResolved, asked)) {
+      return true
+    }
+    if (!entry.startsWith(VENDOR_PREFIX) && prefixMatches(`${VENDOR_PREFIX}${entry}`, candidateResolved, asked)) {
+      return true
+    }
+  }
+  return false
+}
+
+function rosterRefusal(model: string): string | null uses files, shell {
+  if (roster() == null || isModelAllowed(model)) {
+    return null
+  }
+  const candidate = normalize(pinnedModelIds.resolveOverriddenModel(model))
+  if (isModelFromDisabledProvider(resolvedOf(candidate)) || isModelFromDisabledProvider(candidate)) {
+    return null
+  }
+  return `'${model.trim()}' is outside this organization's engine.roster. Refused before any request \u{2014} the /model picker lists the models the roster permits.`
+}

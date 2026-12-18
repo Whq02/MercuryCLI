@@ -279,3 +279,7 @@ src/models/roads/signInRefusal.ts -> mercury/models/roads/signInRefusal.qk
 src/models/roads/openaicompat/compatAccounts.ts -> mercury/models/roads/openaicompat/compatAccounts.qk (NotYet inside: compatCatalogue's listed ids; a rented machine's words wait on hosting/store)
 src/models/sign-in/slot/store.ts -> mercury/models/sign-in/slot/slotStore.qk (NotYet inside: a stored or named slot login)
 src/models/sign-in/slot/switch.ts -> mercury/models/sign-in/slot/slotStore.qk
+src/models/catalogue/modelFamilies.ts -> mercury/models/catalogue/modelFamilies.qk
+src/models/catalogue/modelAllowlist.ts -> mercury/models/catalogue/modelAllowlist.qk
+src/models/facts/settingResolution.ts -> skipped (the allowlist calls engineModel.parseUserSpecifiedModel itself)
+src/models/catalogue/agyModel.ts -> mercury/models/catalogue/agyModel.qk (NotYet inside: agy's offered rows wait on integrations/antigravity)

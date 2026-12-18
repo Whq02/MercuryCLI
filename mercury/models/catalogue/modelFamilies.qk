@@ -1,0 +1,45 @@
+function firstPartyFamilyWords(): string[] {
+  return builtInModelTable.FAMILY_GENERATIONS.keys()
+}
+
+function routeOfFamilyWord(word: string): string | null {
+  const lowered = word.trim().toLowerCase()
+  if (lowered == "anthropic") {
+    return modelOptions.isProviderDisabled("anthropic") ? null : "anthropic"
+  }
+  for (const space of idSpaces.providerIdSpaces()) {
+    if (space.route == lowered || (space.bareAliases ?? []).includes(lowered) || space.qualifiedPrefix == `${lowered}/`) {
+      return modelOptions.isProviderDisabled(space.route) ? null : space.route
+    }
+  }
+  return null
+}
+
+function modelFamilyWords(): string[] {
+  let words: string[] = modelOptions.isProviderDisabled("anthropic") ? [] : ["anthropic"].concat(firstPartyFamilyWords())
+  for (const space of idSpaces.providerIdSpaces()) {
+    if (modelOptions.isProviderDisabled(space.route)) {
+      continue
+    }
+    words.push(space.route)
+    for (const alias of space.bareAliases ?? []) {
+      words.push(alias)
+    }
+    const prefix = space.qualifiedPrefix
+    if (prefix != null) {
+      words.push(prefix.slice(0, prefix.length - 1))
+    }
+  }
+  let unique: string[] = []
+  for (const word of words) {
+    if (!unique.includes(word)) {
+      unique.push(word)
+    }
+  }
+  return unique
+}
+
+function isModelFamilyWord(word: string): bool {
+  const lowered = word.trim().toLowerCase()
+  return routeOfFamilyWord(lowered) != null || (!modelOptions.isProviderDisabled("anthropic") && firstPartyFamilyWords().includes(lowered))
+}
