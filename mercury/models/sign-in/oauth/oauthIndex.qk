@@ -69,6 +69,10 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
     SignInFlow.say("Cannot update the sign-in store.")
     return 1
   }
+  let info: Map<string, json.Value> = new Map()
+  info.set("accountUuid", { kind: "string", string: tokens.accountUuid })
+  info.set("emailAddress", { kind: "string", string: tokens.email })
+  oauthLifecycle.storeOAuthAccountInfo(info)
   const who = tokens.email == "" ? "" : ` as ${tokens.email}`
   const plan = tokens.subscriptionType == "" ? "Claude subscription" : `Claude ${tokens.subscriptionType} subscription`
   authCodeListener.answer(got.fd, 200, `Signed in to your ${plan}${who}. Return to the terminal.`)
