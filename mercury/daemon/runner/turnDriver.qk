@@ -105,5 +105,13 @@ function sessionRow(live: runnerPorts.Live) uses files, shell, clock {
   for (const tool of tools.catalogue(live.selector, "")) {
     offered.push(tool.name)
   }
-  runnerRows.opened(live.sessionId, { version: product.MERCURY_VERSION, build: "", resumeOf: live.resumeOf, cwd: processState.getOriginalCwd(), model: live.selector, mode: live.mode, tools: offered, mcpServers: [], commands: [], agents: [], skills: [], extensions: [] }, clock.now())
+  const withheld = tools.toolsWithheldByDeny(permissionDoor.toolPermissionContext())
+  let toolsWithheld: json.Value[] = []
+  for (const entry of withheld) {
+    toolsWithheld.push({ kind: "map", map: { tool: { kind: "string", string: entry.tool }, rule: { kind: "string", string: ruleReason.ruleSpelling(entry.rule.ruleValue) }, source: { kind: "string", string: prompts.ruleSourceWords(entry.rule.source) } } })
+  }
+  runnerRows.opened(live.sessionId, { version: product.MERCURY_VERSION, build: "", resumeOf: live.resumeOf, cwd: processState.getOriginalCwd(), model: live.selector, mode: live.mode, tools: offered, mcpServers: [], commands: [], agents: [], skills: [], extensions: [], toolsWithheld }, clock.now())
+  for (const entry of withheld) {
+    runnerRows.noticed("warning", ruleReason.withheldByRuleWords(entry.tool, entry.rule), vocabulary.TOOL_WITHHELD_CODE, clock.now())
+  }
 }

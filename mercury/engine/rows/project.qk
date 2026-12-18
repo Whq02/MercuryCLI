@@ -1,6 +1,6 @@
 type RowScope = { session_id: string, turn: int, parent_call_id: string }
 
-type SessionFacts = { version: string, build: string, resumeOf: string, cwd: string, model: string, mode: string, tools: string[], mcpServers: json.Value[], commands: string[], agents: string[], skills: string[], extensions: json.Value[] }
+type SessionFacts = { version: string, build: string, resumeOf: string, cwd: string, model: string, mode: string, tools: string[], mcpServers: json.Value[], commands: string[], agents: string[], skills: string[], extensions: json.Value[], toolsWithheld?: json.Value[] }
 
 type OutcomeFacts = { turnId: string, status: vocabulary.OutcomeStatus, stopReason: string | null, answer: string | null, error: json.Value, steps: int, wallMs: int, apiMs: int, costUsd: float | null, usage: dialog.Usage, models: json.Value, denials: json.Value[], notices: json.Value[] }
 
@@ -66,6 +66,10 @@ function sessionRow(scope: RowScope, facts: SessionFacts): json.Value {
   fields.set("model", str(facts.model))
   fields.set("mode", str(facts.mode))
   fields.set("tools", texts(facts.tools))
+  const withheld = facts.toolsWithheld
+  if (withheld != null && withheld.length > 0) {
+    fields.set("tools_withheld", { kind: "list", list: withheld })
+  }
   fields.set("mcp_servers", { kind: "list", list: facts.mcpServers })
   fields.set("commands", texts(facts.commands))
   fields.set("agents", texts(facts.agents))
