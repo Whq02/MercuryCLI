@@ -14,6 +14,9 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
   if (target.family == "qwen") {
     return qwenCallModel.admit(target, now)
   }
+  if (target.family == "devin") {
+    return devinCallModel.admit(target, now)
+  }
   const line = route.lane(target.family)
   const lane = road(target.family)
   if (line == null || lane == null) {

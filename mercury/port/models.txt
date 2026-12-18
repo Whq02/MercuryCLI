@@ -525,3 +525,4 @@ src/models/sign-in/slot/bedrock-mantle/sigv4.ts -> mercury/models/sign-in/slot/b
 src/models/sign-in/slot/bedrock-mantle/sts.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSts.qk
 src/models/sign-in/slot/bedrock-mantle/sso.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSso.qk
 src/models/sign-in/slot/bedrock-mantle/awsFiles.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleAwsFiles.qk
+src/models/roads/devin/devinCallModel.ts -> mercury/models/roads/devin/devinCallModel.qk (admission: the list read, today's refusals, the listed uid sent, the list note; the chat stream is transport/driver with wires/connectwire, whose output ceiling is 64000 where today's takes the listed model's, and which sends parallel tool calls on where today's turns them off for a model that lists none; not yet seen on a stand-in: server.codeium.com takes no base override)
