@@ -1,7 +1,7 @@
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
   const input = WebSearchTool.readInput(given)
   const started = clock.now()
-  const walked = searchDoor.performWebSearch(WebSearchTool.requestOf(input), WebSearchTool.engineModelOf(use))
+  const walked = searchDoor.performWebSearch(WebSearchTool.requestOf(input), use.target, WebSearchTool.engineModelOf(use))
   const run = walked.run
   if (run == null) {
     return tool.failed(use, prompts.toolUseError(walked.failure))

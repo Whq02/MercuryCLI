@@ -2,6 +2,80 @@ function nativeBackendIdFor(family: nativeSearchRequest.NativeSearchFamily): met
   return family == "anthropic" ? "anthropic-native" : "openai-native"
 }
 
-function nativeSearch(family: nativeSearchRequest.NativeSearchFamily): searchContract.SearchOutcome {
-  return searchContract.searchFailure("no-backend", nativeBackendIdFor(family), "not built yet — waits for the session road's own web search (models/roads callModel with nativeWebSearch: the web_search server tool and its server_tool_use / web_search_tool_result blocks)")
+function queryOf(input: json.Value): string | null {
+  const query = wirecore.at(input, "query")
+  if (query == null || query.kind != "string") {
+    return null
+  }
+  const trimmed = query.string.trim()
+  return trimmed == "" ? null : trimmed
+}
+
+function nativeSearch(family: nativeSearchRequest.NativeSearchFamily, request: searchContract.SearchRequest, target: route.Target, model: string): searchContract.SearchOutcome uses files, shell, screen, network, clock, random, secrets {
+  const via = nativeBackendIdFor(family)
+  let search: dialog.NativeWebSearch = { maxUses: nativeSearchRequest.MAX_SEARCH_USES }
+  const allowed = request.allowedDomains
+  if (allowed != null && allowed.length > 0) {
+    search = { ...search, allowedDomains: allowed }
+  }
+  const blocked = request.blockedDomains
+  if (blocked != null && blocked.length > 0) {
+    search = { ...search, blockedDomains: blocked }
+  }
+  const asking: dialog.Request = { model, systemPrompt: ["You are an assistant performing a web-search tool use."], history: [{ role: "user", parts: [dialog.text(`Perform a web search for the query: ${request.query}`)] }], tools: [], maxOutput: 0, effort: "", querySource: "web_search_tool", thinking: "session", nativeWebSearch: search }
+  const reply = withRetry.receive(target, asking, false)
+  const fault = reply.fault
+  if (fault != null) {
+    return searchContract.searchFailure("provider-refused", via, fault.message == "" ? "unknown provider error" : fault.message)
+  }
+  let sequence: searchContract.SequenceEntry[] = []
+  let commentary: string[] = []
+  let allHits: searchContract.SearchHit[] = []
+  let queries: string[] = []
+  let seen: string[] = []
+  let pending = ""
+  for (const part of reply.parts) {
+    if (part.kind == "text") {
+      pending += part.text
+      continue
+    }
+    if (part.kind != "server") {
+      continue
+    }
+    if (pending.trim() != "") {
+      sequence.push({ kind: "text", text: pending.trim() })
+      commentary.push(pending.trim())
+    }
+    pending = ""
+    const block = wirecore.parse(part.block)
+    const type = wirecore.text(block, "type")
+    if (type == "server_tool_use" && wirecore.text(block, "name") == "web_search") {
+      const query = queryOf(wirecore.at(block, "input"))
+      if (query != null && !seen.includes(part.id)) {
+        seen.push(part.id)
+        queries.push(query)
+      }
+    } else if (type == "web_search_tool_result") {
+      const content = wirecore.at(block, "content")
+      if (content != null && content.kind == "list") {
+        let hits: searchContract.SearchHit[] = []
+        for (const item of content.list) {
+          hits.push({ title: wirecore.text(item, "title"), url: wirecore.text(item, "url"), snippet: "", source_type: "provider" })
+        }
+        const filtered = searchContract.filterHitsByDomain(hits, request.allowedDomains, request.blockedDomains)
+        allHits = allHits.concat(filtered)
+        sequence.push({ kind: "hits", toolUseId: wirecore.text(block, "tool_use_id"), hits: filtered })
+      } else {
+        const errorText = `Web search error: ${wirecore.text(content, "error_code")}`
+        debugLog.logForDebugging(errorText, "error")
+        sequence.push({ kind: "text", text: errorText })
+        commentary.push(errorText)
+      }
+    }
+  }
+  if (pending.trim() != "") {
+    sequence.push({ kind: "text", text: pending.trim() })
+    commentary.push(pending.trim())
+  }
+  return { success: { via, tier: "native", hits: searchContract.normaliseHits(allHits, request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS), commentary, queries, sequence, notes: null }, failure: null }
 }

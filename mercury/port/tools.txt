@@ -292,7 +292,7 @@ src/tools/engines/web-search/officialSearch.ts -> mercury/tools/engines/web-sear
 src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk
 src/tools/engines/web-search/nativeSearchFamily.ts -> mercury/tools/engines/web-search/nativeSearchFamily.qk
 src/tools/engines/web-search/nativeSearchRequest.ts -> mercury/tools/engines/web-search/nativeSearchRequest.qk
-src/tools/engines/web-search/nativeSearch.ts -> mercury/tools/engines/web-search/nativeSearch.qk (NotYet inside: waits for the road's native web search)
+src/tools/engines/web-search/nativeSearch.ts -> mercury/tools/engines/web-search/nativeSearch.qk (no live progress rows: the reply is read whole)
 src/tools/engines/web-search/perplexity.ts -> mercury/tools/engines/web-search/searchDoor.qk (NotYet inside: waits for models/sign-in/slot/feed)
 src/tools/engines/web-search/searchPacing.ts -> mercury/tools/engines/web-search/searchPacing.qk
 src/tools/kit/meta/webSearch.ts -> mercury/tools/kit/meta/metaWebSearch.qk
