@@ -37,10 +37,10 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
       refreshToken: response.refresh_token ?? "",
       expiresAt: clock.now() + response.expires_in * 1000,
       scopes: oauthShapesScopes.parseScopes(response.scope),
-      subscriptionType: profile?.subscriptionType ?? "",
-      rateLimitTier: profile?.rateLimitTier ?? "",
-      email: response.account?.email_address ?? profile?.email ?? "",
-      accountUuid: response.account?.uuid ?? profile?.accountUuid ?? ""
+      subscriptionType: profile?.normalized.subscriptionType ?? "",
+      rateLimitTier: profile?.normalized.rateLimitTier ?? "",
+      email: response.account?.email_address ?? profile?.profile.account.email ?? "",
+      accountUuid: response.account?.uuid ?? profile?.profile.account.uuid ?? ""
     }
   } catch (e: oauthClient.ExchangeFailed) {
     const why = e.why.endsWith(".") ? e.why : `${e.why}.`
@@ -73,7 +73,7 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
   let info: Map<string, json.Value> = new Map()
   info.set("accountUuid", { kind: "string", string: tokens.accountUuid })
   info.set("emailAddress", { kind: "string", string: tokens.email })
-  oauthLifecycle.storeOAuthAccountInfo(info)
+  oauthRefresh.storeOAuthAccountInfo(info)
   const who = tokens.email == "" ? "" : ` as ${tokens.email}`
   const plan = tokens.subscriptionType == "" ? "Claude subscription" : `Claude ${tokens.subscriptionType} subscription`
   authCodeListener.answer(got.fd, 200, `Signed in to your ${plan}${who}. Return to the terminal.`)

@@ -11,9 +11,11 @@ type OAuthTokenExchangeResponse = {
   organization?: OAuthTokenOrganization
 }
 
-type OAuthProfileAccount = { uuid: string, email: string, display_name?: string }
+type OAuthProfileAccount = { uuid: string, email: string, display_name?: string, created_at?: string, has_claude_max?: bool, has_claude_pro?: bool }
 
-type OAuthProfileOrganization = { uuid: string, organization_type?: string, rate_limit_tier?: string, billing_type?: string }
+type OAuthProfileOrganization = { uuid: string, organization_type?: string, rate_limit_tier?: string, billing_type?: string, subscription_created_at?: string }
+
+type UserRolesResponse = { organization_role?: string, workspace_role?: string, organization_name?: string }
 
 type OAuthProfileResponse = { account: OAuthProfileAccount, organization: OAuthProfileOrganization }
 
