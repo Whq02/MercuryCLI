@@ -30,7 +30,7 @@ function claimSession(params: wireMethods.ClaimParams): json.Value uses files, s
 function sessionFacts(sessionId: string, resumed: bool) uses files, shell, clock {
   const live = runnerPorts.state()
   let offered: string[] = []
-  for (const tool of tools.catalogue(live.selector)) {
+  for (const tool of tools.catalogue(live.selector, "")) {
     offered.push(tool.name)
   }
   runnerRows.opened(sessionId, { version: product.MERCURY_VERSION, build: "", resumeOf: resumed ? sessionId : "", cwd: processState.getOriginalCwd(), model: live.selector, mode: live.mode, tools: offered, mcpServers: [], commands: [], agents: [], skills: [], extensions: [] }, clock.now())
