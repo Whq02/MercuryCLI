@@ -1,0 +1,31 @@
+type ShellEngineArm = "pin" | "setting" | "no-bash" | "default"
+
+type ShellEngineRequest = { requested: "brush" | "system", arm: ShellEngineArm }
+
+function shellEngineRequest(pin: string | null, setting: string | null, bashAbsent: bool): ShellEngineRequest {
+  if (pin == "brush") {
+    return { requested: "brush", arm: "pin" }
+  }
+  if (pin == "system") {
+    return { requested: "system", arm: "pin" }
+  }
+  if (setting == "brush") {
+    return { requested: "brush", arm: "setting" }
+  }
+  if (setting == "system") {
+    return { requested: "system", arm: "setting" }
+  }
+  if (bashAbsent) {
+    return { requested: "brush", arm: "no-bash" }
+  }
+  return { requested: "system", arm: "default" }
+}
+
+function shellEngineArmWords(arm: ShellEngineArm): string {
+  return match (arm) {
+    "pin" => "the MERCURY_SHELL_ENGINE pin",
+    "setting" => "the Shell engine setting",
+    "no-bash" => "no bash.exe was found on this machine and this install carries no bash of its own",
+    "default" => "the default",
+  }
+}

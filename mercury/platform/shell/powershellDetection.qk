@@ -1,0 +1,109 @@
+const LINUX_NON_SNAP_CANDIDATES = ["/opt/microsoft/powershell/7/pwsh", "/usr/bin/pwsh"]
+
+let found = ""
+let looked = false
+
+function resolveLink(path: string): string uses files {
+  return files.realpath(path) catch {
+    return path
+  }
+}
+
+function isUnderSnap(path: string): bool uses files {
+  return path.startsWith("/snap/") || resolveLink(path).startsWith("/snap/")
+}
+
+function isFile(path: string): bool uses files {
+  try {
+    return files.stat(path).kind == "file"
+  } catch {
+    return false
+  }
+}
+
+function candidates(): string[] uses files, shell {
+  if (files.system() == "windows") {
+    const env = hostEnv.hostEnv()
+    let listed: string[] = []
+    for (const dir of (env.get("PATH") ?? "").split(";")) {
+      if (dir != "") {
+        listed.push(`${dir}\\pwsh.exe`)
+      }
+    }
+    listed.push(`${env.get("ProgramFiles") ?? "C:\\Program Files"}\\PowerShell\\7\\pwsh.exe`)
+    listed.push(`${env.get("SystemRoot") ?? "C:\\Windows"}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`)
+    let out: string[] = []
+    for (const exe of listed) {
+      if (!out.includes(exe) && isFile(exe)) {
+        out.push(exe)
+      }
+    }
+    return out
+  }
+  const pwsh = which.whichSync("pwsh")
+  const powershell = which.whichSync("powershell")
+  let out: string[] = []
+  if (pwsh != null && files.system() == "linux" && isUnderSnap(pwsh)) {
+    out = LINUX_NON_SNAP_CANDIDATES.filter(candidate => isFile(candidate) && !isUnderSnap(candidate))
+  }
+  if (pwsh != null) {
+    out.push(pwsh)
+  }
+  if (powershell != null) {
+    out.push(powershell)
+  }
+  return out
+}
+
+function starts(exe: string): bool uses files, shell {
+  const windows = files.system() == "windows"
+  const line = windows ? `"${exe}" -NoProfile -NonInteractive -Command exit` : shellQuote.quote([exe, "-NoProfile", "-NonInteractive", "-Command", "exit"])
+  try {
+    const child = shell.start(line)
+    shell.stop(child)
+    return true
+  } catch (e: shell.NotStarted) {
+    return false
+  }
+}
+
+door function remembered(): string | null {
+  return looked ? found : null
+}
+
+door function remember(path: string) {
+  looked = true
+  found = path
+}
+
+function powerShellPath(): string | null uses files, shell {
+  const had = remembered()
+  if (had != null) {
+    return had == "" ? null : had
+  }
+  let path = ""
+  for (const candidate of candidates()) {
+    if (path == "" && starts(candidate)) {
+      path = candidate
+    }
+  }
+  remember(path)
+  return path == "" ? null : path
+}
+
+function getPowerShellEdition(): string | null uses files, shell {
+  const path = powerShellPath()
+  if (path == null) {
+    return null
+  }
+  let base = path
+  const slash = max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
+  if (slash >= 0) {
+    base = path.slice(slash + 1)
+  }
+  base = base.toLowerCase()
+  if (base.endsWith(".exe")) {
+    base = base.slice(0, base.length - 4)
+  }
+  return base == "pwsh" ? "core" : "desktop"
+}

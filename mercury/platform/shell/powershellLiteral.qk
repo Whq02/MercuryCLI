@@ -1,0 +1,7 @@
+function escapeForPowershellSingleQuotes(text: string): string {
+  let out = ""
+  for (const ch of text) {
+    out += ch == "'" || ch == "\u{2018}" || ch == "\u{2019}" || ch == "\u{201a}" || ch == "\u{201b}" ? ch + ch : ch
+  }
+  return out
+}

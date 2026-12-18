@@ -250,3 +250,11 @@ src/platform/primitives/semver.ts -> mercury/platform/primitives/semver.qk (Bun.
 src/platform/host-os/vendors.ts -> mercury/platform/host-os/vendors.qk (chromeForTestingRelativePaths lives in integrations/browser/browserResolver)
 src/platform/shell/bashPack.ts -> mercury/platform/shell/bashPack.qk (the macOS arm64 pack, today's own bash 5.3.20 with its COPYING, SOURCE and manifest, is carried in the binary and laid out once under the home's vendor/bash; the other five packs are not carried yet: today's builds the Linux ones in docker and fetches the Windows ones from MSYS2, so those targets fall back to the system's bash as today's does without a pack)
 src/platform/shell/bash/sedEditParser.ts -> mercury/platform/shell/bash/sedEditParser.qk
+src/platform/shell/resolveDefaultShell.ts -> mercury/platform/shell/resolveDefaultShell.qk
+src/platform/shell/powershellLiteral.ts -> mercury/platform/shell/powershellLiteral.qk
+src/platform/shell/msysArgv.ts -> mercury/platform/shell/msysArgv.qk
+src/platform/shell/shellEngineArm.ts -> mercury/platform/shell/shellEngineArm.qk
+src/platform/shell/windowsBatchLine.ts -> mercury/platform/shell/windowsBatchLine.qk
+src/platform/shell/powershellDetection.ts -> mercury/platform/shell/powershellDetection.qk
+src/platform/shell/powershellProvider.ts -> mercury/platform/shell/powershellProvider.qk (the command, its preludes and trailer, the arguments and the environment; the PowerShell tool that runs it is tools/powershell, not on main)
+src/platform/shell/windowsBatchInvocation.ts -> not needed yet: today's road keeps MSYS bash from mangling a .cmd or .bat call; ours runs a Windows command under cmd, which starts one itself (windowsBatchLine.qk holds the line it would build)
