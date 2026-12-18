@@ -147,16 +147,16 @@ function startMcpServer(given: Map<string, string[]>) uses files, shell, screen,
       allowed.push(host)
     }
   }
-  if (bind != "127.0.0.1" && bind != "localhost") {
-    fail refused(`not built yet: listening on ${bind} waits for network.listen on an address other than the loopback one`)
-  }
-  if (port == 0) {
-    fail refused("not built yet: --port 0 waits for network.listen to take a port the system chooses")
-  }
-  const listener = network.listen(bind, port) catch (e: network.Taken | network.Untrusted) {
+  let listener = -1
+  try {
+    listener = network.listen(bind, port)
+  } catch (e: network.Taken) {
     fail refused(`listen EADDRINUSE: address already in use ${bind}:${port}`)
+  } catch (e: network.Untrusted) {
+    fail refused(listenWords(e.reason, bind, port))
   }
-  const localOrigin = `http://${bracketed}:${port}`
+  const bound = port == 0 ? network.port(listener) : port
+  const localOrigin = `http://${bracketed}:${bound}`
   let gateway: automationGateway.Gateway | null = null
   if (oauthClients.length > 0) {
     try {
@@ -177,6 +177,16 @@ function startMcpServer(given: Map<string, string[]>) uses files, shell, screen,
   }
   screen.error(`${localOrigin}/mcp`)
   serveHttp(listener, { allowed, localOrigin, publicOrigin, served, gateway })
+}
+
+function listenWords(reason: string, bind: string, port: int): string {
+  if (reason.startsWith("ENOTFOUND")) {
+    return `getaddrinfo ENOTFOUND ${bind}`
+  }
+  if (reason.startsWith("EACCES")) {
+    return `listen EACCES: permission denied ${bind}:${port}`
+  }
+  return `listen EADDRNOTAVAIL: address not available ${bind}:${port}`
 }
 
 function originOf(text: string): string {
