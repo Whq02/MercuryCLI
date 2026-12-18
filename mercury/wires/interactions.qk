@@ -16,9 +16,10 @@ function body(r: dialog.Request): string {
   let names: Map<string, string> = new Map()
   let gap = ""
   let open = ""
+  let linked: Linked = { at: 0, restFirst: false, items: [] }
   const note = native ? foldReloadNote(r.foldReloadNames ?? [], deferredNames) : null
   if (note != null) {
-    enter(out, open, gap, "user_input")
+    userItem(out, open, gap, linked)
     out.push("{\"type\":\"text\",\"text\":")
     json.quote(note, out)
     out.push("}")
@@ -34,7 +35,12 @@ function body(r: dialog.Request): string {
       switch (part.kind) {
         case "text":
           if (part.text != "") {
-            enter(out, open, gap, own)
+            if (own == "user_input") {
+              userItem(out, open, gap, linked)
+            } else {
+              settle(out, linked)
+              enter(out, open, gap, own)
+            }
             out.push("{\"type\":\"text\",\"text\":")
             json.quote(own == "user_input" && reminder != "" ? `${reminder}\n\n${part.text}` : part.text, out)
             out.push("}")
@@ -43,30 +49,43 @@ function body(r: dialog.Request): string {
             }
           }
         case "image":
-          enter(out, open, gap, "user_input")
+          const imageUri = part.uri ?? ""
+          if (imageUri != "") {
+            pinnedItem(out, open, gap, linked, `{"type":${part.media.startsWith("image/") ? "\"image\"" : "\"document\""},"uri":${json.stringify(imageUri)},"mime_type":${json.stringify(part.media)}}`)
+            continue
+          }
+          userItem(out, open, gap, linked)
           out.push(part.media.startsWith("image/") ? "{\"type\":\"image\",\"mime_type\":" : "{\"type\":\"document\",\"mime_type\":")
           json.quote(part.media, out)
           out.push(",\"data\":")
           json.quote(part.data, out)
           out.push("}")
         case "document":
-          enter(out, open, gap, "user_input")
+          const documentUri = part.uri ?? ""
+          if (documentUri != "") {
+            pinnedItem(out, open, gap, linked, `{"type":"document","uri":${json.stringify(documentUri)},"mime_type":${json.stringify(part.media)}}`)
+            continue
+          }
+          userItem(out, open, gap, linked)
           out.push("{\"type\":\"document\",\"mime_type\":")
           json.quote(part.media, out)
           out.push(",\"data\":")
           json.quote(part.data, out)
           out.push("}")
         case "thinking":
+          settle(out, linked)
           place(out, open, gap)
           out.push(part.text)
           shadow = part.id
         case "call":
           names.set(part.id, part.name)
           if (shadowed == "" || shadowed != part.id) {
+            settle(out, linked)
             place(out, open, gap)
             call(part.id, part.name, geminiImplicitCache.geminiInteractionsReplayArguments(r.model, part.text), geminiCodec.GEMINI_SKIP_SIGNATURE_VALIDATION, out)
           }
         case "result":
+          settle(out, linked)
           place(out, open, gap)
           out.push("{\"type\":\"function_result\",\"call_id\":")
           json.quote(part.id, out)
@@ -82,11 +101,12 @@ function body(r: dialog.Request): string {
     }
   }
   if (chat != null && chat.turn != "") {
-    enter(out, open, gap, "user_input")
+    userItem(out, open, gap, linked)
     out.push("{\"type\":\"text\",\"text\":")
     json.quote(chat.turn, out)
     out.push("}")
   }
+  settle(out, linked)
   if (open != "") {
     out.push("]}")
   }
@@ -171,6 +191,33 @@ function foldReloadNote(reloaded: string[], deferredNames: string[]): string | n
     return null
   }
   return `Tools loaded before the fold (${names.sorted().join(", ")}) are deferred again after compaction; search for each before calling it.`
+}
+
+type Linked = { at: int, restFirst: bool, items: string[] }
+
+function userItem(mut out: string[], mut open: string, mut gap: string, mut linked: Linked) {
+  const opening = open != "user_input"
+  enter(out, open, gap, "user_input")
+  if (opening) {
+    linked.at = out.length
+    linked.restFirst = true
+  }
+}
+
+function pinnedItem(mut out: string[], mut open: string, mut gap: string, mut linked: Linked, item: string) {
+  if (open != "user_input") {
+    enter(out, open, gap, "user_input")
+    linked.at = out.length
+    linked.restFirst = false
+  }
+  linked.items.push(item)
+}
+
+function settle(mut out: string[], mut linked: Linked) {
+  if (linked.items.length > 0) {
+    out = [...out.slice(0, linked.at), `${linked.items.join(",")}${linked.restFirst ? "," : ""}`, ...out.slice(linked.at)]
+    linked.items = []
+  }
 }
 
 function enter(mut out: string[], mut open: string, mut gap: string, kind: string) {

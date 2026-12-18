@@ -1,0 +1,162 @@
+const GEMINI_FILE_PIN_BYTES = 1048576
+const PINNED_MS = 165600000
+const REFUSED_MS = 600000
+const PIN_BUDGET_MS = 120000
+const PROCESSING_POLL_MS = 1000
+const FILE_PINS_MAX = 256
+const FILE_NAME = regex.compile("^files/[\\w-]+$", "")
+
+type FilePin = { kind: "pinned" | "inline", uri: string, why: string, until: int }
+
+type FilesAt = { origin: string, upload: string, api: string }
+
+let filePins: Map<string, FilePin> = new Map()
+let pinOrder: string[] = []
+
+function filesAt(target: route.Target): FilesAt | null {
+  if (!target.path.endsWith("/interactions")) {
+    return null
+  }
+  const root = target.path.slice(0, target.path.length - 13)
+  if (!root.startsWith("/")) {
+    return null
+  }
+  const origin = target.port == 443 ? `https://${target.host}` : `https://${target.host}:${target.port}`
+  return { origin, upload: `${origin}/upload${root}/files`, api: `${origin}${root}` }
+}
+
+function decodedLength(data: string): int {
+  const pad = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0
+  return data.length / 4 * 3 - pad
+}
+
+function pinnable(part: dialog.Part): bool {
+  return (part.kind == "image" || part.kind == "document") && decodedLength(part.data) >= GEMINI_FILE_PIN_BYTES
+}
+
+door function knownPin(key: string, now: int): FilePin | null {
+  const known = filePins.get(key)
+  if (known == null) {
+    return null
+  }
+  if (known.until <= now) {
+    filePins.delete(key)
+    pinOrder = pinOrder.filter(each => each != key)
+    return null
+  }
+  pinOrder = [...pinOrder.filter(each => each != key), key]
+  return known
+}
+
+door function rememberPin(key: string, pin: FilePin) {
+  filePins.set(key, pin)
+  pinOrder = [...pinOrder.filter(each => each != key), key]
+  while (pinOrder.length > FILE_PINS_MAX) {
+    filePins.delete(pinOrder[0])
+    pinOrder = pinOrder.slice(1)
+  }
+}
+
+function inline(why: string): FilePin {
+  return { kind: "inline", uri: "", why, until: 0 }
+}
+
+function left(deadline: int): int uses clock {
+  return max(1, deadline - clock.now())
+}
+
+function upload(bytes: string, mime: string, sha: string, at: FilesAt, apiKey: string, deadline: int): FilePin uses network, clock {
+  const agent = requestHeaders.getUserAgent(requestHeaders.getEntrypoint())
+  const started = fetchDeadline.fetchWithProviderDeadline("gemini", left(deadline), "POST", at.upload, { "x-goog-api-key": apiKey, "x-goog-upload-protocol": "resumable", "x-goog-upload-command": "start", "x-goog-upload-header-content-length": `${bytes.length}`, "x-goog-upload-header-content-type": mime, "content-type": "application/json", "user-agent": agent }, `{"file":{"display_name":"mercury-${sha.slice(0, 16)}"}}`)
+  if (started.status == 0) {
+    return unreached(deadline)
+  }
+  if (started.status < 200 || started.status > 299) {
+    return inline(`the upload start answered HTTP ${started.status}`)
+  }
+  const session = started.headers.get("x-goog-upload-url") ?? ""
+  const sessionAt = route.address(session)
+  if (sessionAt == null || sessionAt.plain || !session.startsWith(`${at.origin}/`)) {
+    return inline("the upload session is not on the API origin")
+  }
+  const finished = fetchDeadline.fetchWithProviderDeadline("gemini", left(deadline), "POST", session, { "x-goog-upload-offset": "0", "x-goog-upload-command": "upload, finalize", "user-agent": agent }, bytes)
+  if (finished.status == 0) {
+    return unreached(deadline)
+  }
+  if (finished.status < 200 || finished.status > 299) {
+    return inline(`the upload answered HTTP ${finished.status}`)
+  }
+  let file = wirecore.at(wirecore.parse(finished.body), "file")
+  while (wirecore.text(file, "state") == "PROCESSING") {
+    const name = wirecore.text(file, "name")
+    if (!regex.test(FILE_NAME, name)) {
+      return inline("the upload receipt names no file")
+    }
+    if (clock.now() + PROCESSING_POLL_MS >= deadline) {
+      return inline(`the Files API did not finish within ${PIN_BUDGET_MS / 1000}s`)
+    }
+    clock.sleep(PROCESSING_POLL_MS)
+    const polled = fetchDeadline.fetchWithProviderDeadline("gemini", left(deadline), "GET", `${at.api}/${name}`, { "x-goog-api-key": apiKey, "user-agent": agent }, "")
+    if (polled.status == 0) {
+      return unreached(deadline)
+    }
+    if (polled.status < 200 || polled.status > 299) {
+      return inline(`the file state answered HTTP ${polled.status}`)
+    }
+    file = wirecore.parse(polled.body)
+  }
+  const state = wirecore.text(file, "state")
+  const uri = wirecore.text(file, "uri")
+  return state == "ACTIVE" && uri != "" ? { kind: "pinned", uri, why: "", until: 0 } : inline(`the file is ${file == null || wirecore.at(file, "state") == null ? "undefined" : state}`)
+}
+
+function unreached(deadline: int): FilePin uses clock {
+  return clock.now() >= deadline ? inline(`the Files API did not finish within ${PIN_BUDGET_MS / 1000}s`) : inline("the Files API could not be reached (TypeError)")
+}
+
+function pinOf(key: string, bytes: string, mime: string, sha: string, at: FilesAt, apiKey: string) : FilePin uses files, shell, network, clock, random, screen {
+  const known = knownPin(key, clock.now())
+  if (known != null) {
+    return known
+  }
+  const pin = upload(bytes, mime, sha, at, apiKey, clock.now() + PIN_BUDGET_MS)
+  if (pin.kind == "inline") {
+    debugLog.logForDebugging(`[gemini files] ${mime} of ${bytes.length} bytes rides inline: ${pin.why}`, "debug")
+  }
+  const now = clock.now()
+  rememberPin(key, { ...pin, until: now + (pin.kind == "pinned" ? PINNED_MS : REFUSED_MS) })
+  return pin
+}
+
+function pinGeminiFiles(target: route.Target, request: dialog.Request, apiKey: string): dialog.Request uses files, shell, network, clock, random, screen {
+  const at = filesAt(target)
+  if (at == null || !request.history.some(turn => turn.role == "user" && turn.parts.some(pinnable))) {
+    return request
+  }
+  const fingerprint = credentialIdentity.credentialFingerprint(apiKey)
+  let history: dialog.Turn[] = []
+  for (const turn of request.history) {
+    if (turn.role != "user" || !turn.parts.some(pinnable)) {
+      history.push(turn)
+      continue
+    }
+    let parts: dialog.Part[] = []
+    for (const part of turn.parts) {
+      if ((part.kind != "image" && part.kind != "document") || !pinnable(part)) {
+        parts.push(part)
+        continue
+      }
+      const decoded = wirebase64.decode(part.data)
+      if (decoded == null) {
+        parts.push(part)
+        continue
+      }
+      const bytes = String.fromCharCode(...decoded)
+      const sha = hash.sha256Hex(bytes)
+      const pin = pinOf(`${fingerprint} ${at.origin} ${part.media} ${sha}`, bytes, part.media, sha, at, apiKey)
+      parts.push(pin.kind == "pinned" ? { ...part, uri: pin.uri } : part)
+    }
+    history.push({ ...turn, parts })
+  }
+  return { ...request, history }
+}

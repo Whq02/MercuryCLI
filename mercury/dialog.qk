@@ -47,8 +47,8 @@ type Part =
     effect?: ToolEffect,
     row?: string,
   }
-  | { kind: "image", media: string, data: string, row?: string }
-  | { kind: "document", media: string, data: string, row?: string }
+  | { kind: "image", media: string, data: string, row?: string, uri?: string }
+  | { kind: "document", media: string, data: string, row?: string, uri?: string }
 
 type ToolEffectOutcome = "succeeded" | "failed" | "no-change" | "indeterminate"
 

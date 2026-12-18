@@ -717,3 +717,4 @@ src/models/local-engine/inventory.ts -> mercury/models/local-engine/engineInvent
 src/models/local-engine/install.ts -> mercury/models/local-engine/engineInstall.qk
 src/models/local-engine/pull.ts -> mercury/models/local-engine/enginePull.qk
 src/models/local-engine/serve.ts -> mercury/models/local-engine/engineServe.qk
+src/models/roads/gemini/geminiFiles.ts -> mercury/models/roads/gemini/geminiFiles.qk (the pin is made in prepared, before the body; a pinned part carries its uri, which the interactions wire puts first in its user_input step; pinnedSources waits with the result-media nesting)
