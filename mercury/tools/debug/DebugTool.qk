@@ -8,10 +8,25 @@ function owner(seat: string): string {
   return seat == "" ? "main" : seat
 }
 
-door function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random {
+door function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const input = debugSchema.read(given)
   const startedAt = clock.now()
   const cwd = filesCwd.getCwd(use.seat)
+  if (input.op == "launch") {
+    const adapter = input.adapter ?? dapAdapters.inferAdapter(input.program ?? "", cwd)
+    if (dapAdapters.resolveAdapter(adapter, cwd) == null) {
+      try {
+        adapterInstallConsent.provisionDebugAdapter(adapter, TOOL, given, use)
+      } catch (e: optionalAdapters.AdapterInstall) {
+        const said = prompts.debugOpFailed(input.op, e.message)
+        let output: Map<string, json.Value> = new Map()
+        output.set("op", input.op)
+        output.set("result", said)
+        output.set("outcome", "failed")
+        return { kind: "result", id: use.id, text: said, failed: true, toolUseResult: output, effect: tool.effect("failed", `debug.${input.op}`, [], said, startedAt) }
+      }
+    }
+  }
   const allowed = toolExecution.liveAllowed(use.allowed, use.seat)
   const letter: debugCall.Letter = { input: given, owner: owner(use.seat), cwd, allowed, confined: toolExecution.confined() }
   const reply = dapActor.ask(owner(use.seat), json.stringify(letter), use.seat)

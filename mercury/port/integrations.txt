@@ -52,7 +52,7 @@ src/integrations/debugger/client/listener.ts -> mercury/integrations/debugger/da
 src/integrations/debugger/client/terminal.ts -> mercury/integrations/debugger/dapTerminal.qk (folded)
 src/integrations/debugger/dapTerminal.ts -> mercury/integrations/debugger/dapTerminal.qk
 src/integrations/debugger/client/adapters.ts -> mercury/integrations/debugger/dapAdapters.qk
-src/integrations/debugger/client/builtins.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; the bash and php rows wait for integrations/debugger/optionalAdapters)
+src/integrations/debugger/client/builtins.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; the php and bash adapters run under the node on PATH)
 src/integrations/debugger/client/probes.ts -> mercury/integrations/debugger/dapAdapters.qk (folded)
 src/integrations/debugger/debugpyResolver.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; no debugpy ships inside quicksilver, so only an installed one or MERCURY_DEBUGPY_VENDOR_DIR)
 src/integrations/debugger/jsDebugResolver.ts -> mercury/integrations/debugger/jsDebugResolver.qk
@@ -279,3 +279,5 @@ src/integrations/mcp/elicitationHandler.ts -> mercury/integrations/mcp/elicitati
 src/integrations/mcp/elicitationValidation.ts -> mercury/integrations/mcp/elicitationValidation.qk (the natural-language date retry runs on the model target its caller gives)
 src/integrations/mcp/dateTimeParser.ts -> mercury/integrations/mcp/dateTimeParser.qk (asks the caller's model target through oneShotCompletion; today's asks the utility model, which waits for models/catalogue/utilityModel)
 src/integrations/mcp/client/urlElicitation.ts -> mercury/integrations/mcp/elicitationHandler.qk (folded: urlElicitations and askUrl, the URL elicitation a tool call's -32042 error asks for, retried up to three times)
+src/integrations/debugger/optionalAdapters.ts -> mercury/integrations/debugger/optionalAdapters.qk (the pins are today's dap-adapters lock; the pinned download, the zip unpack and the tree record it takes from a shared install script are written here)
+src/integrations/debugger/adapterInstallConsent.ts -> mercury/integrations/debugger/adapterInstallConsent.qk

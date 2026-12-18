@@ -1,4 +1,6 @@
 const GDB_DAP_MIN_MAJOR = 14
+const XDEBUG_MODULE = regex.compile("^xdebug\\s*$", "im")
+const BASH_VERSION = regex.compile("version (\\d+)\\.", "")
 const PROBE_TIMEOUT_MS = 8000
 
 type Adapter = {
@@ -20,6 +22,8 @@ type Table = { rows: Map<string, Adapter>, errors: string[] }
 
 type Gdb = { viable: bool, version: string, reason: string }
 
+type ProbeMemo = { key: string, verdict: string }
+
 type Python = { ok: bool, command: string, args: string[], debuggee: string, hint: string, reason: string, remedy: string }
 
 let located: Map<string, string> = new Map()
@@ -30,6 +34,7 @@ let gdbMemo: Gdb | null = null
 let gdbKey = ""
 let pythonMemo: Python | null = null
 let pythonKey = ""
+let bashVersionMemo: ProbeMemo | null = null
 
 function row(command: string, args: string[]): Adapter {
   return { command, args, installHint: "", preflightError: "", connect: "stdio", fileTypes: [], rootMarkers: [], launchDefaults: new Map(), attachDefaults: new Map(), attachShape: "", startRequest: "", envShape: "" }
@@ -240,15 +245,49 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       a.installHint = found != "" ? prompts.dapLldbDapVia(find("lldb-dap") == "" ? "xcrun" : "path", found) : lldbDapInstallHint()
       return a
     }
+    case "bash": {
+      const bash = find("bash")
+      const bashdb = find("bashdb")
+      const bashAdapter = find("bash-debug-adapter")
+      const home = settings.home() ?? ""
+      const style = filesPath.style()
+      const bashEntry = paths.join(style, home, "adapters/bash/extension/out/bashDebug.js")
+      const node = find("node")
+      if (bash == "" || bashdb == "" || (bashAdapter == "" && (home == "" || node == "" || !filesFile.pathExists(bashEntry)))) {
+        return null
+      }
+      return bashDebugSpec(bashAdapter != "" ? bashAdapter : node, bashAdapter != "" ? [] : [bashEntry], bash, bashdb)
+    }
+    case "php": {
+      const phpDebug = optionalAdapters.installedOptionalAdapter("php")
+      const node = find("node")
+      if (phpDebug == null || node == "") {
+        return null
+      }
+      let a = row(node, [phpDebug])
+      a.fileTypes = [".php"]
+      a.rootMarkers = ["composer.json"]
+      a.installHint = prompts.DAP_PHP_HINT
+      a.preflightError = phpDebugPreflight()
+      let env: Map<string, json.Value> = new Map()
+      env.set("XDEBUG_MODE", "debug,develop")
+      env.set("XDEBUG_CONFIG", "client_host=127.0.0.1 client_port=${port}")
+      a.launchDefaults.set("hostname", "127.0.0.1")
+      a.launchDefaults.set("port", 0)
+      a.launchDefaults.set("runtimeArgs", { kind: "list", list: ["-dxdebug.start_with_request=yes"] })
+      a.launchDefaults.set("env", { kind: "map", map: env })
+      return a
+    }
     case "codelldb": {
-      const found = find("codelldb")
+      const onPath = find("codelldb")
+      const found = onPath != "" ? onPath : optionalAdapters.installedOptionalAdapter("codelldb") ?? ""
       if (found == "") {
         return null
       }
       let a = row(found, [])
       a.rootMarkers = ["Cargo.toml"]
       a.launchDefaults.set("terminal", "console")
-      a.installHint = prompts.DAP_CODELLDB_HINT
+      a.installHint = codelldbInstallHint()
       return a
     }
     case "go": {
@@ -354,12 +393,12 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
   return null
 }
 
-const BUILTIN_KEYS = ["python", "lldb", "codelldb", "go", "js", "dotnet", "ruby", "dart", "flutter", "kotlin", "elixir", "gdb"]
+const BUILTIN_KEYS = ["python", "lldb", "bash", "php", "codelldb", "go", "js", "dotnet", "ruby", "dart", "flutter", "kotlin", "elixir", "gdb"]
 
 function builtinKeys(cwd: string): string[] uses files, shell {
   let out: string[] = []
   for (const key of BUILTIN_KEYS) {
-    if (key == "python" || key == "lldb" || builtin(key, cwd) != null) {
+    if (key == "python" || key == "lldb" || present(key, cwd)) {
       out.push(key)
     }
   }
@@ -537,8 +576,14 @@ function dormantBuiltinAdapterHints(cwd: string): string[] uses files, shell {
   if (!keys.includes("js")) {
     out.push(`js — ${prompts.DAP_JS_DORMANT}`)
   }
+  if (!keys.includes("bash")) {
+    out.push(`bash — ${prompts.DAP_BASH_HINT}`)
+  }
+  if (!keys.includes("php")) {
+    out.push(`php — ${prompts.DAP_PHP_HINT}`)
+  }
   if (!keys.includes("codelldb")) {
-    out.push(`codelldb — ${prompts.DAP_CODELLDB_HINT}`)
+    out.push(`codelldb — ${codelldbInstallHint()}`)
   }
   if (!keys.includes("go")) {
     out.push(`go — ${prompts.DAP_GO_HINT}`)
@@ -575,7 +620,7 @@ function isDapToolCatalogEnabled(cwd: string): bool uses files, shell {
     return true
   }
   for (const key of BUILTIN_KEYS) {
-    if (key != "python" && key != "lldb" && builtin(key, cwd) != null) {
+    if (key != "python" && key != "lldb" && present(key, cwd)) {
       return true
     }
   }
@@ -710,4 +755,83 @@ function adapterSilenceMessage(base: string, adapterKey: string): string uses fi
     return base
   }
   return devToolsSecurity().toLowerCase().includes("disabled") ? `${base} — ${prompts.DAP_DEVTOOLS_SECURITY_OFF}` : base
+}
+
+function codelldbInstallHint(): string uses files, shell {
+  return `${prompts.DAP_CODELLDB_HINT}${optionalAdapters.optionalAdapterPlan("codelldb") != null ? prompts.DAP_CODELLDB_DOWNLOAD : ""}`
+}
+
+function programStamp(path: string): string uses files {
+  const seen = files.stat(path) catch {
+    return ""
+  }
+  return `${seen.modified}`
+}
+
+function phpDebugPreflight(): string uses files, shell {
+  const php = find("php")
+  if (php == "") {
+    return prompts.DAP_NO_PHP
+  }
+  const probe = catch shell.run(shellQuote.quote([php, "-m"]), { timeout: 5000, env: subprocessEnv.subprocessEnv(false) })
+  return probe.ok && probe.value.code == 0 && regex.test(XDEBUG_MODULE, probe.value.stdout) ? "" : prompts.DAP_PHP_NEEDS_XDEBUG
+}
+
+door function bashCompatible(bash: string): bool uses files, shell {
+  const key = `${bash}|${programStamp(bash)}`
+  const memo = bashVersionMemo
+  if (memo != null && memo.key == key) {
+    return memo.verdict == "yes"
+  }
+  const probe = catch shell.run(shellQuote.quote([bash, "--version"]), { timeout: 5000, env: subprocessEnv.subprocessEnv(false) })
+  let compatible = false
+  if (probe.ok && probe.value.code == 0) {
+    const m = regex.find(BASH_VERSION, probe.value.stdout, 0)
+    compatible = m != null && (int(regex.group(m, probe.value.stdout, 1) ?? "0") ?? 0) >= 4
+  }
+  bashVersionMemo = { key, verdict: compatible ? "yes" : "no" }
+  return compatible
+}
+
+function bashDebugSpec(command: string, args: string[], bash: string, bashdb: string): Adapter uses files, shell {
+  const style = filesPath.style()
+  let real = bashdb
+  try {
+    real = files.realpath(bashdb)
+  } catch {
+  }
+  const directory = paths.dirname(style, real)
+  let library = ""
+  for (const candidate of [directory, paths.join(style, directory, "../share/bashdb"), paths.join(style, directory, "../lib/bashdb")]) {
+    if (library == "" && filesFile.pathExists(paths.join(style, candidate, "dbg-main.sh"))) {
+      library = candidate
+    }
+  }
+  let a = row(command, args)
+  a.fileTypes = [".sh", ".bash"]
+  a.installHint = prompts.DAP_BASH_HINT
+  a.preflightError = !bashCompatible(bash) ? prompts.DAP_BASH_TOO_OLD : library == "" ? prompts.DAP_NO_BASHDB_LIBRARY : ""
+  const cat = find("cat")
+  const mkfifo = find("mkfifo")
+  const pkill = find("pkill")
+  a.launchDefaults.set("type", "bashdb")
+  a.launchDefaults.set("pathBash", bash)
+  a.launchDefaults.set("pathBashdb", bashdb)
+  if (library != "") {
+    a.launchDefaults.set("pathBashdbLib", library)
+  }
+  a.launchDefaults.set("pathCat", cat != "" ? cat : "cat")
+  a.launchDefaults.set("pathMkfifo", mkfifo != "" ? mkfifo : "mkfifo")
+  a.launchDefaults.set("pathPkill", files.system() == "macos" ? "/usr/bin/pkill" : pkill != "" ? pkill : "pkill")
+  a.launchDefaults.set("argsString", "")
+  a.launchDefaults.set("env", { kind: "map", map: new Map() })
+  a.launchDefaults.set("terminalKind", "debugConsole")
+  return a
+}
+
+function present(key: string, cwd: string): bool uses files, shell {
+  if (key == "php") {
+    return optionalAdapters.installedOptionalAdapter("php") != null && find("node") != ""
+  }
+  return builtin(key, cwd) != null
 }

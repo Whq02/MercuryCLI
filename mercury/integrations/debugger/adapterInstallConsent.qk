@@ -1,0 +1,15 @@
+function installPermission(plan: optionalAdapters.OptionalAdapterPlan): permissions.PermissionResult {
+  const message = prompts.adapterInstallAsk(plan.title, plan.version, projectBoundary.grouped(plan.bytes), plan.destination)
+  return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: true } }
+}
+
+function provisionDebugAdapter(key: string, debugTool: tool.Tool, given: json.Value, use: tool.Use) uses files, shell, screen, network, clock, random, secrets fails optionalAdapters.AdapterInstall {
+  if (processState.getIsNonInteractiveSession()) {
+    return
+  }
+  const plan = optionalAdapters.optionalAdapterPlan(key)
+  if (plan == null) {
+    return
+  }
+  optionalAdapters.installOptionalAdapter(plan, wanted => toolExecution.canUseTool({ ...debugTool, checkPermissions: (_given, _context, _seat) => installPermission(wanted) }, given, { ...use, id: `debug-install-${oauthLifecycle.uuid(random.bytes(16))}` }).behavior == "allow")
+}
