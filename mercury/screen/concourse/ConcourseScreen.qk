@@ -50,6 +50,8 @@ type Board = {
   mirrorSeen: int,
   exitUntil: int,
   chordPending: bool,
+  broadcastArmed: bool,
+  redirectIds: Map<string, string[]>,
   closeStageId: string,
   closeStageAt: int,
   reader: keys.Reader,
@@ -845,6 +847,73 @@ function rowControl(mut b: Board, sel: contracts.ConcourseRowV1 | null, letter: 
   rebuild(b, now)
 }
 
+function sendTo(mut b: Board, sessionId: string, text: string): contracts.ControlNote uses files, shell, network, clock, random {
+  const minted = b.redirectIds.get(sessionId)
+  const id = minted != null && minted[0] == text ? minted[1] : `concourse-redirect-${obligations.hex(random.bytes(16))}`
+  b.redirectIds.set(sessionId, [text, id])
+  const note = rowControls.redirectSession(sessionId, text, id)
+  if (note.state != "held") {
+    b.redirectIds.delete(sessionId)
+  }
+  return note
+}
+
+function sendLive(mut b: Board, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, network, clock, random, screen, secrets {
+  const text = b.liveDraft.text.trim()
+  if (text.length == 0) {
+    return
+  }
+  const ctx = b.composeContext
+  if (ctx.kind == "answer") {
+    notBuilt(b, "answering from the board", "screen/concourse/route/obligationControls.ts")
+    return
+  }
+  if (ctx.kind == "rename") {
+    noteControl(b, "strip:composer", sessionControls.renameSession(ctx.sessionId, text))
+    clearLiveDraft(b)
+    b.composeContext = { kind: "chat", obligationId: "", sessionId: "", title: "" }
+    rebuild(b, now)
+    return
+  }
+  const marked = rows.filter(r => b.markedIds.includes(r.sessionId))
+  if (marked.length >= 2) {
+    if (!b.broadcastArmed) {
+      b.broadcastArmed = true
+      return
+    }
+    b.broadcastArmed = false
+    let sent = 0
+    for (const row of marked) {
+      const gate = liveComposerGate(b, row)
+      if (gate == "") {
+        sendTo(b, row.sessionId, text)
+        noteControl(b, `board:row-control:${row.sessionId}`, { state: "applied", reason: "broadcast sent \u{2014} queued for its next turn" })
+        sent += 1
+      } else {
+        noteControl(b, `board:row-control:${row.sessionId}`, { state: "refused", reason: `skipped \u{2014} ${gate}` })
+      }
+    }
+    b.liveNote = { tone: sent > 0 ? "muted" : "warning", text: `sent to ${sent} of ${marked.length} \u{b7} ${marked.length - sent} skipped` }
+    clearLiveDraft(b)
+    rebuild(b, now)
+    return
+  }
+  const sel = selectedRow(b, rows)
+  const gate = liveComposerGate(b, sel)
+  if (sel == null || gate != "") {
+    b.liveNote = { tone: "muted", text: gate }
+    return
+  }
+  noteControl(b, "strip:composer", sendTo(b, sel.sessionId, text))
+  clearLiveDraft(b)
+  rebuild(b, now)
+}
+
+function clearLiveDraft(mut b: Board) {
+  b.liveDraft = { text: "", caret: 0 }
+  b.liveUndo = lineDraft.newDraftUndo()
+}
+
 function closeChordGesture(mut b: Board, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, network, clock, random, screen, secrets {
   const sel = selectedRow(b, rows)
   if (sel == null) {
@@ -913,7 +982,7 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
   }
   if (key.name == "enter") {
     if (b.liveDraft.text.trim().length > 0) {
-      notBuilt(b, "sending to a session", "screen/concourse/screen/useConcourseDraft.ts")
+      sendLive(b, rows, now)
       return true
     }
     if (b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID && newSessionLineNow(b, rows)) {
@@ -1022,7 +1091,7 @@ function liveKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
       }
       return
     }
-    notBuilt(b, "sending to a session", "screen/concourse/screen/useConcourseDraft.ts")
+    sendLive(b, rows, now)
     return
   }
   if (key.name == "text" && key.ctrl && key.text == "c" && b.liveDraft.text.length > 0) {
@@ -1293,6 +1362,8 @@ function start(now: int): Board uses files, shell, clock, random, secrets {
     mirrorSeen: 0,
     exitUntil: 0,
     chordPending: false,
+    broadcastArmed: false,
+    redirectIds: new Map(),
     closeStageId: "",
     closeStageAt: 0,
     reader: keys.start(PASTE),
@@ -1332,7 +1403,12 @@ function ConcourseScreen(): Landing uses files, shell, screen, network, clock, r
     }
     b.reader = reader
     for (const key of found) {
+      const draftBefore = b.liveDraft.text
+      const marksBefore = b.markedIds.join("\n")
       press(b, key, clock.now())
+      if (b.liveDraft.text != draftBefore || b.markedIds.join("\n") != marksBefore) {
+        b.broadcastArmed = false
+      }
       if (b.landing != null) {
         break
       }
