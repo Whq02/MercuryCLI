@@ -616,6 +616,27 @@ door function history(): dialog.Turn[] {
   return app == null ? [] : app.state.history
 }
 
+door function queuedWords(): string[] {
+  return app == null ? [] : app.state.queued
+}
+
+door function folded(): bool {
+  return app != null && app.state.fold != null
+}
+
+door function boardRows(): boardChat.ChatRow[] {
+  return app == null ? [] : CrewView.boardRows(app.state)
+}
+
+door function recordsSignature(): string {
+  if (app == null) {
+    return ""
+  }
+  const history = app.state.history
+  const last = history.length > 0 ? history[history.length - 1].parts.length : 0
+  return `${history.length}.${last}.${app.state.queued.length}.${app.state.boardLines.length}`
+}
+
 door function unpop(view: string) {
   if (app != null) {
     const open = app.state.composer.popup
