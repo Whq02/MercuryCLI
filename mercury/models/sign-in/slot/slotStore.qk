@@ -1,0 +1,67 @@
+failure NotYet { asked: string }
+
+function signInStorePath(id: string): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? ".", signInList.signInStoreName(id))
+}
+
+function signInOn(signIn: signInList.SignIn): bool uses files, shell {
+  const switched = signIn.offUnless
+  if (switched == null) {
+    return true
+  }
+  if (!settingSources.getEnabledSettingSources().includes("userSettings")) {
+    return false
+  }
+  let held = settings.getSettingsForSource("userSettings")
+  for (const part of switched.split(".")) {
+    held = wirecore.at(held, part)
+  }
+  return held != null && held.kind == "bool" && held.bool
+}
+
+function tokenNamed(signIn: signInList.SignIn): bool uses shell {
+  return (signIn.env ?? []).concat(signIn.sharedEnv ?? []).some(name => (shell.env(name) ?? "") != "")
+}
+
+function stored(id: string): bool uses files, shell {
+  const there = catch files.stat(signInStorePath(id))
+  return there.ok
+}
+
+function absent(signIn: signInList.SignIn): bool uses files, shell fails NotYet {
+  if (!signInOn(signIn) || (!stored(signIn.id) && !tokenNamed(signIn))) {
+    return true
+  }
+  fail NotYet { asked: `sign-in/slot/${signIn.id}/signIn: its stored or named login` }
+}
+
+function sharedVariableAlone(signIn: signInList.SignIn): string | null uses files, shell fails NotYet {
+  absent(signIn)
+  return null
+}
+
+function signInEndpoints(taken: (id: string) => bool): compatEndpoints.CompatEndpoint[] uses files, shell fails NotYet {
+  for (const signIn of signInList.signIns()) {
+    if ((stored(signIn.id) || tokenNamed(signIn)) && !taken(signIn.id)) {
+      absent(signIn)
+    }
+  }
+  return []
+}
+
+function signInDoor(id: string): string {
+  return `/logins compat/${id}`
+}
+
+function offWords(signIn: signInList.SignIn): string uses files, shell {
+  const note = signIn.offNote
+  return `${signIn.label} is off.${note == null ? "" : ` ${note}`} To turn it on at your own risk, set ${signIn.offUnless ?? ""} to true in ${paths.join(filesPath.style(), settings.home() ?? ".", "settings.json")}.`
+}
+
+function neededWords(signIn: signInList.SignIn, model: string): string uses files, shell {
+  if (!signInOn(signIn)) {
+    return `Model '${model}' is ${signIn.label}'s. ${offWords(signIn)}`
+  }
+  const named = (signIn.env ?? []).at(0)
+  return `Model '${model}' needs a sign-in to ${signIn.label}: ${signInDoor(signIn.id)} signs in${named == null ? "" : `, or export ${named}`}.`
+}

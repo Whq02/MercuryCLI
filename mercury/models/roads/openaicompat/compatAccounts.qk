@@ -1,0 +1,354 @@
+failure NotYet { asked: string }
+
+type CompatKey = { key: string, source: "env" | "stored", envName?: string }
+
+type CompatAccount = { kind: "api-key" | "keyless", label: string, keySource?: "env" | "stored" }
+
+type CompatModelNames = { inner: string, name?: string, wireId?: string }
+
+type CompatResolved = { endpoint: compatEndpoints.CompatEndpoint, wireId: string }
+
+type CompatShared = { alone: bool, endpoints: string[] }
+
+type CompatSlotConfig = { baseUrl: string, label: string, models: string[] }
+
+type CompatSharedSignIn = { id: string, label: string, variable: string | null }
+
+door function envValue(name: string): string | null uses secrets {
+  const value = (secrets.env(name) ?? "").trim()
+  return value == "" ? null : value
+}
+
+door function readStoredCompatApiKey(name: string): string | null uses secrets {
+  try {
+    const key = (secrets.get(`compat-${name}`) ?? "").trim()
+    return key == "" ? null : key
+  } catch {
+    return null
+  }
+}
+
+function keyHostEnvKey(host: keyHost.KeyHost): CompatKey | null uses secrets {
+  for (const name of host.keyEnv) {
+    const key = envValue(name)
+    if (key != null) {
+      return { key, source: "env", envName: name }
+    }
+  }
+  return null
+}
+
+function chosenHostAddress(host: keyHost.KeyHost, own: compatEndpoints.CompatEndpoint | null): string | null {
+  if (own == null || (host.addressIsYours ?? false)) {
+    return null
+  }
+  const bare = own.label == own.name && own.models.length == 0 && own.headers == null && own.keyCommand == null && own.hostPodId == null && own.sessionAffinityHeader == null && own.dialect == null
+  return bare && keyHost.keyHostAlsoAt(host, own.baseUrl) ? own.baseUrl : null
+}
+
+function builtInKeyHost(name: string): keyHost.KeyHost | null uses files, shell {
+  const host = keyHost.keyHostById(name)
+  if (host == null) {
+    return null
+  }
+  const endpoints = compatEndpoints.configuredCompatEndpoints() catch {
+    return null
+  }
+  if (endpoints.some(endpoint => !endpoint.named)) {
+    return null
+  }
+  if (host.addressIsYours ?? false) {
+    return host
+  }
+  const own = endpoints.find(endpoint => endpoint.name == name)
+  return own == null || chosenHostAddress(host, own) != null ? host : null
+}
+
+function builtInSignIn(name: string): signInList.SignIn | null uses files, shell {
+  const signIn = signInList.signInOf(name)
+  if (signIn == null) {
+    return null
+  }
+  const endpoints = compatEndpoints.configuredCompatEndpoints() catch {
+    return null
+  }
+  return endpoints.some(endpoint => !endpoint.named || endpoint.name == name) ? null : signIn
+}
+
+function compatKeyEnvName(name: string): string fails compatEndpoints.CompatSettingsError {
+  if (!compatProvider.matches(compatProvider.COMPAT_ENDPOINT_NAME, name)) {
+    fail compatEndpoints.CompatSettingsError { message: `compatProvider.${name}: endpoint names must match [a-z0-9-]{1,32}` }
+  }
+  return `MERCURY_COMPAT_${name.toUpperCase().split("-").join("_")}_API_KEY`
+}
+
+function storedCompatKeyNames(configured: compatEndpoints.CompatEndpoint[]): string[] uses secrets {
+  let names: string[] = []
+  for (const name of keyHost.keyHosts().map(host => host.id).concat(configured.map(endpoint => endpoint.name))) {
+    if (!names.includes(name) && readStoredCompatApiKey(name) != null) {
+      names.push(name)
+    }
+  }
+  return names
+}
+
+function configuredCompatEndpoints(): compatEndpoints.CompatEndpoint[] uses files, shell, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+  const configured = compatEndpoints.configuredCompatEndpoints()
+  if (configured.some(endpoint => !endpoint.named)) {
+    return configured
+  }
+  const stored = storedCompatKeyNames(configured)
+  let hosts: compatEndpoints.CompatEndpoint[] = []
+  let chosen: string[] = []
+  for (const host of keyHost.keyHosts()) {
+    const own = configured.find(endpoint => endpoint.name == host.id)
+    const address = chosenHostAddress(host, own)
+    if (address != null) {
+      chosen.push(host.id)
+    }
+    if (own != null && address == null) {
+      continue
+    }
+    if (!stored.includes(host.id) && keyHostEnvKey(host) == null && envValue(compatKeyEnvName(host.id)) == null) {
+      continue
+    }
+    let headers: Map<string, string> | null = null
+    const stated = host.headers
+    if (stated != null) {
+      let copy: Map<string, string> = new Map()
+      for (const row of stated) {
+        copy.set(row[0], row[1])
+      }
+      headers = copy
+    }
+    hosts.push({ name: host.id, named: true, builtIn: true, baseUrl: address ?? host.baseUrl, label: host.label, models: [], dialect: host.dialect, headers, sessionAffinityHeader: host.sessionAffinityHeader })
+  }
+  const signedIn = slotStore.signInEndpoints(id => configured.some(endpoint => endpoint.name == id))
+  if (hosts.length == 0 && chosen.length == 0 && signedIn.length == 0) {
+    return configured
+  }
+  return configured.filter(endpoint => !chosen.includes(endpoint.name)).concat(hosts).concat(signedIn)
+}
+
+function resolveCompatSlotConfig(name: string): CompatSlotConfig | null uses files, shell, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+  const endpoint = configuredCompatEndpoints().find(entry => entry.name == name)
+  return endpoint == null ? null : { baseUrl: endpoint.baseUrl, label: endpoint.label, models: endpoint.models }
+}
+
+function withoutMarks(model: string): string {
+  let out = ""
+  let at = 0
+  const raw = model.trim()
+  while (at < raw.length) {
+    const close = raw[at] == "[" ? raw.indexOf("]", at) : -1
+    const word = close < 0 ? "" : raw.slice(at + 1, close).toLowerCase()
+    if (word == "served" || (word.length > 1 && word.endsWith("m") && word.slice(0, word.length - 1).split("").every(ch => ch >= "0" && ch <= "9"))) {
+      at = close + 1
+      continue
+    }
+    out += raw[at]
+    at += 1
+  }
+  return out
+}
+
+function compatModelNames(model: string): CompatModelNames | null {
+  const raw = withoutMarks(model)
+  if (!raw.toLowerCase().startsWith(idSpaces.COMPAT_MODEL_PREFIX)) {
+    return null
+  }
+  const inner = raw.slice(idSpaces.COMPAT_MODEL_PREFIX.length)
+  const slash = inner.indexOf("/")
+  if (slash >= 1 && slash < inner.length - 1 && compatProvider.matches(compatProvider.COMPAT_ENDPOINT_NAME, inner.slice(0, slash))) {
+    return { inner, name: inner.slice(0, slash), wireId: inner.slice(slash + 1) }
+  }
+  return { inner }
+}
+
+function compatModelEndpointIn(model: string, endpoints: compatEndpoints.CompatEndpoint[]): CompatResolved | null {
+  const names = compatModelNames(model)
+  if (names == null) {
+    return null
+  }
+  const name = names.name
+  const wireId = names.wireId
+  if (name != null && wireId != null) {
+    const endpoint = endpoints.find(entry => entry.named && entry.name == name)
+    if (endpoint != null) {
+      return { endpoint, wireId }
+    }
+  }
+  const slot = endpoints.find(entry => !entry.named)
+  return slot != null && names.inner != "" ? { endpoint: slot, wireId: names.inner } : null
+}
+
+function compatModelEndpoint(model: string): CompatResolved | null uses files, shell, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+  return compatModelEndpointIn(model, configuredCompatEndpoints())
+}
+
+function compatChatCompletionsUrl(name: string): string | null uses files, shell, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+  const config = resolveCompatSlotConfig(name)
+  return config == null ? null : `${config.baseUrl}/chat/completions`
+}
+
+function resolveCompatApiKey(name: string): CompatKey | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+  if (name == "default") {
+    const slotKey = envValue("MERCURY_COMPAT_API_KEY")
+    if (slotKey != null) {
+      return { key: slotKey, source: "env", envName: "MERCURY_COMPAT_API_KEY" }
+    }
+  } else {
+    const signIn = builtInSignIn(name)
+    if (signIn != null) {
+      slotStore.absent(signIn)
+      return null
+    }
+  }
+  const envName = compatKeyEnvName(name)
+  const namedKey = envValue(envName)
+  if (namedKey != null) {
+    return { key: namedKey, source: "env", envName }
+  }
+  const host = name == "default" ? null : builtInKeyHost(name)
+  const hostKey = host == null ? null : keyHostEnvKey(host)
+  if (hostKey != null) {
+    return hostKey
+  }
+  const fromCommand = providerKeyCommand.resolveProviderKeyCommand(`compat:${name}`)
+  if (fromCommand != null) {
+    return { key: fromCommand, source: "stored" }
+  }
+  const stored = readStoredCompatApiKey(name)
+  return stored == null ? null : { key: stored, source: "stored" }
+}
+
+function compatEndpointAccount(endpoint: compatEndpoints.CompatEndpoint): CompatAccount | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+  const key = resolveCompatApiKey(endpoint.name)
+  if (key != null) {
+    return { kind: "api-key", label: key.source == "env" ? `${endpoint.label} \u{2014} ${key.envName ?? ""} (env)` : `${endpoint.label} \u{2014} API key (stored, auth-scoped)`, keySource: key.source }
+  }
+  if ((endpoint.builtIn ?? false) || providerKeyCommand.configuredProviderKeyCommand(`compat:${endpoint.name}`) != null) {
+    return null
+  }
+  return { kind: "keyless", label: `${endpoint.label} \u{2014} no key (local/auth-free endpoint)` }
+}
+
+function resolveCompatAccount(name: string | null): CompatAccount | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+  for (const endpoint of configuredCompatEndpoints()) {
+    if (name != null && endpoint.name != name) {
+      continue
+    }
+    const account = compatEndpointAccount(endpoint)
+    if (account != null) {
+      return account
+    }
+  }
+  return null
+}
+
+function compatOnSharedVariable(): CompatShared uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+  let shared: string[] = []
+  let others = 0
+  for (const endpoint of configuredCompatEndpoints()) {
+    const signIn = (endpoint.builtIn ?? false) ? builtInSignIn(endpoint.name) : null
+    if (signIn != null && slotStore.sharedVariableAlone(signIn) != null) {
+      shared.push(endpoint.name)
+    } else if (compatEndpointAccount(endpoint) != null) {
+      others += 1
+    }
+  }
+  return { alone: shared.length > 0 && others == 0, endpoints: shared }
+}
+
+function compatSharedHolds(shared: CompatShared, model: string): bool uses files, shell, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+  if (shared.endpoints.length == 0) {
+    return false
+  }
+  const found = compatModelEndpoint(model)
+  return found != null && shared.endpoints.includes(found.endpoint.name)
+}
+
+function compatSharedVariableSignIn(model: string): CompatSharedSignIn | null uses files, shell fails slotStore.NotYet {
+  const name = compatModelNames(model)?.name
+  const signIn = name == null ? null : builtInSignIn(name)
+  if (signIn == null || (signIn.sharedEnv ?? []).length == 0) {
+    return null
+  }
+  return { id: signIn.id, label: signIn.label, variable: slotStore.sharedVariableAlone(signIn) }
+}
+
+function isCompatEndpointCredentialed(endpoint: compatEndpoints.CompatEndpoint): bool uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+  return compatEndpointAccount(endpoint) != null
+}
+
+function isCompatModelCredentialed(model: string): bool uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+  const endpoints = configuredCompatEndpoints()
+  if (model == "openai-compat") {
+    for (const endpoint of endpoints) {
+      if (compatEndpointAccount(endpoint) != null) {
+        return true
+      }
+    }
+    return false
+  }
+  const resolved = compatModelEndpointIn(model, endpoints)
+  return resolved != null && compatEndpointAccount(resolved.endpoint) != null
+}
+
+function compatRefusalEndpoint(model: string | null): string | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+  const endpoints = configuredCompatEndpoints()
+  if (model != null && model != "openai-compat") {
+    const resolved = compatModelEndpointIn(model, endpoints)
+    return resolved != null && resolved.endpoint.named ? resolved.endpoint.name : null
+  }
+  for (const endpoint of endpoints) {
+    if (endpoint.named && compatEndpointAccount(endpoint) == null) {
+      return endpoint.name
+    }
+  }
+  return null
+}
+
+function compatSlotModelIds(): string[] uses files, shell, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet | NotYet {
+  let ids: string[] = []
+  for (const endpoint of configuredCompatEndpoints()) {
+    if (endpoint.models.length == 0) {
+      fail NotYet { asked: `roads/openaicompat/compatCatalogue.compatEndpointModelIds for ${endpoint.name}` }
+    }
+    for (const id of endpoint.models) {
+      ids.push(`${idSpaces.COMPAT_MODEL_PREFIX}${endpoint.named ? `${endpoint.name}/` : ""}${id}`)
+    }
+  }
+  return ids
+}
+
+function compatModelRefusal(model: string): string | null uses files, shell, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet | NotYet {
+  const resolved = compatModelEndpoint(model)
+  if (resolved == null) {
+    const inner = model.trim().toLowerCase().startsWith(idSpaces.COMPAT_MODEL_PREFIX) ? model.trim().slice(idSpaces.COMPAT_MODEL_PREFIX.length) : ""
+    const slash = inner.indexOf("/")
+    const named = slash >= 1 && slash < inner.length - 1 ? inner.slice(0, slash) : null
+    const host = named == null ? null : keyHost.keyHostById(named)
+    if (host != null && (host.addressIsYours ?? false)) {
+      return `Model '${model}' needs ${host.label} set up: /logins compat/${host.id} stores its key, or name its address in settings (compatProvider.${host.id}.baseUrl).`
+    }
+    if (host != null) {
+      return `Model '${model}' needs a key for ${host.label}: /logins compat/${host.id} stores one, or export ${host.keyEnv[0]}.`
+    }
+    const signIn = named == null ? null : signInList.signInOf(named)
+    if (signIn != null) {
+      return slotStore.neededWords(signIn, model)
+    }
+    return `Model '${model}' has no configured endpoint in compatProvider; mercury://models lists the available endpoint models.`
+  }
+  if (!resolved.endpoint.named) {
+    return null
+  }
+  if (resolved.endpoint.models.length > 0 && !resolved.endpoint.models.includes(resolved.wireId)) {
+    return `Model '${model}' is not listed by endpoint '${resolved.endpoint.name}'; mercury://models lists the available endpoint models.`
+  }
+  if (resolved.endpoint.models.length == 0) {
+    fail NotYet { asked: `roads/openaicompat/compatCatalogue.cachedCompatCatalogue for ${resolved.endpoint.name}` }
+  }
+  return null
+}
