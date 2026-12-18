@@ -31,7 +31,7 @@ door function begin(capture: bool, system: string, xtermJs: bool, keyboard: capa
   return true
 }
 
-door function dressed(state: AppStateStore.AppState, now: int) uses screen {
+door function dressed(state: AppStateStore.AppState, now: int) uses screen, clock {
   if (app != null) {
     app.state = state
     const print = pendingInput.fingerprint(state.composer)
@@ -76,7 +76,7 @@ door function popup(request: settingsPopup.SettingsPopupRequest): bool {
   return true
 }
 
-door function repaint(now: int) uses screen {
+door function repaint(now: int) uses screen, clock {
   if (app != null) {
     renderer.paint(app, now)
   }
@@ -412,7 +412,7 @@ door function explainRequest(): ExplainRequest | null {
   return { id, seed: { target, model: app.state.model, toolName: asking.ask.toolName, input: asking.ask.input ?? null, description: asking.ask.description, context: permissionExplainer.extractConversationContext(app.state.history) } }
 }
 
-door function explained(id: string, value: permissionExplainer.PermissionExplanation | null, now: int) uses screen {
+door function explained(id: string, value: permissionExplainer.PermissionExplanation | null, now: int) uses screen, clock {
   if (app == null) {
     return
   }
@@ -639,7 +639,7 @@ door function zen(on: bool) {
   }
 }
 
-door function metered(usage: providerUsage.ActiveSourceUsage | null, families: providerUsage.ProviderFamilyPresence[], now: int): string | null uses screen {
+door function metered(usage: providerUsage.ActiveSourceUsage | null, families: providerUsage.ProviderFamilyPresence[], now: int): string | null uses screen, clock {
   if (app == null) {
     return null
   }
@@ -651,7 +651,7 @@ door function metered(usage: providerUsage.ActiveSourceUsage | null, families: p
   return app.state.model
 }
 
-door function pass(bytes: string | null, now: int): int uses screen {
+door function pass(bytes: string | null, now: int): int uses screen, clock {
   if (app == null) {
     return -1
   }
@@ -704,7 +704,7 @@ door function relay(event: dialog.Event): bool uses screen, clock {
   return true
 }
 
-door function mirrored(history: dialog.Turn[], tail: string, busy: bool, startedAt: int, queued: string[], tools: string[], calls: Map<string, seatProjections.SessionCallV1>, now: int): bool uses screen {
+door function mirrored(history: dialog.Turn[], tail: string, busy: bool, startedAt: int, queued: string[], tools: string[], calls: Map<string, seatProjections.SessionCallV1>, now: int): bool uses screen, clock {
   if (app == null) {
     return false
   }
@@ -777,7 +777,7 @@ door function failed(text: string) uses screen {
   }
 }
 
-door function renewed(past: transcriptReader.Past, usage: providerUsage.ActiveSourceUsage, now: int) uses screen {
+door function renewed(past: transcriptReader.Past, usage: providerUsage.ActiveSourceUsage, now: int) uses screen, clock {
   if (app != null) {
     app.state.messages = Messages.start()
     app.state.notices = []
@@ -1126,13 +1126,13 @@ door function recorded(history: dialog.Turn[]) {
   }
 }
 
-door function settled(history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen {
+door function settled(history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen, clock {
   if (app != null) {
     finish(app, history, usage, now)
   }
 }
 
-function finish(mut s: Screen, history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen {
+function finish(mut s: Screen, history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen, clock {
   s.state.history = history
   s.state.contextUsedPct = contextUsageLive.getLiveContextUsage(history, s.state.model).usedPct
   s.state.usage = usage
