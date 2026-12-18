@@ -377,7 +377,7 @@ src/platform/update-channel/quietUpdateNotice.ts -> mercury/platform/update-chan
 src/platform/update-channel/nixInstallRoot.ts -> not needed: it recognises today's node bundle in a nix store, and ours ships no nix package
 src/platform/health/sections/settings/prompt.ts -> mercury/platform/health/sections/healthSettings.qk (folded) (NotYet inside: instruction-profile, request-context and memory-lifecycle wait)
 src/platform/health/sections/crew/crewmates.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside: permission-posture, agent-definitions, seats, swarm and spawn-switches wait)
-src/platform/health/sections/crew/daemon.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside: daemon-sign-ins, daemon-control-door and daemon wait)
+src/platform/health/sections/crew/daemon.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside: a live daemon's sign-in view waits for daemon/session-seat/signInView)
 src/platform/secure-storage/index.ts -> not needed: the secrets door is the credential store here (secrets.get, set and remove, one named secret a field, so removing one field keeps the rest and a failed read is secrets.Denied at the caller)
 src/platform/secure-storage/types.ts -> not needed: the secrets door's get, set and remove are the store's whole interface
 src/platform/secure-storage/fallbackStorage.ts -> not needed: there is one store, the secrets door, with nothing to fall back to

@@ -1,0 +1,81 @@
+type DaemonSnapshot = { state: "live" | "unavailable" | "off", reason: string, source: string }
+
+type DaemonRecord = { pid?: json.Value, version?: json.Value, startedAt?: json.Value, proto?: json.Value }
+
+type PingVerdict = { key: string, ok: bool, at: int }
+
+const PING_TIMEOUT_MS = 5000
+
+const PING_TTL_MS = 15000
+
+let pingVerdict: PingVerdict | null = null
+
+door function heldPing(): PingVerdict | null {
+  return pingVerdict
+}
+
+door function keepPing(next: PingVerdict | null) {
+  pingVerdict = next
+}
+
+function whole(v: json.Value | null): int | null {
+  return v != null && v.kind == "int" ? v.int : null
+}
+
+function versionNoteFor(proto: int | null): string uses files, shell {
+  if (proto == null) {
+    return " \u{b7} pre-handshake build \u{2014} /daemon restart when ready"
+  }
+  if (proto == protocol.MERCURY_DAEMON_PROTO) {
+    return ""
+  }
+  return ` \u{b7} protocol v${proto} (this Mercury speaks v${protocol.MERCURY_DAEMON_PROTO}) \u{2014} /daemon restart when ready`
+}
+
+function ping(key: string) uses files, shell, network, clock {
+  const reply = controlSocket.daemonControlRpc(controlSocket.request("ping"), { timeoutMs: PING_TIMEOUT_MS })
+  keepPing({ key, ok: reply.ok, at: clock.now() })
+}
+
+function daemonSnapshot(): DaemonSnapshot uses files, shell, network, clock {
+  const command = installPath.thisMercuryCommand()
+  let raw = ""
+  try {
+    raw = files.read(controlSocket.daemonStatePath())
+  } catch (e: files.NotFound) {
+  } catch (e: files.Denied) {
+    return { state: "unavailable", reason: `daemon state unreadable (EACCES: permission denied, open '${controlSocket.daemonStatePath()}')`, source: "daemon" }
+  }
+  let rec: DaemonRecord | null = null
+  if (raw != "") {
+    try {
+      rec = json.parse<DaemonRecord>(raw)
+    } catch (e: JsonError) {
+    }
+  }
+  const pid = rec == null ? null : whole(rec.pid ?? null)
+  if (rec != null && pid != null) {
+    if (pid > 1 && shell.alive(pid)) {
+      const version = rec.version
+      const ver = version != null && version.kind == "string" ? version.string : "?"
+      const startedAt = whole(rec.startedAt ?? null)
+      const now = clock.now()
+      const base = startedAt != null && startedAt > 0 ? `running \u{b7} pid ${pid} \u{b7} v${ver} (up ${Math.max(0, Math.round(float(`${now - startedAt}`) / 1000.0))}s)` : `running \u{b7} pid ${pid} \u{b7} v${ver}`
+      const key = `${pid}:${startedAt != null ? `${startedAt}` : ""}`
+      const verdict = heldPing()
+      const fresh = verdict != null && verdict.key == key && now - verdict.at <= PING_TTL_MS
+      if (fresh && verdict != null && !verdict.ok) {
+        return { state: "unavailable", reason: `pid ${pid} alive but control socket unresponsive \u{2014} wedged? (restart: \`${command} daemon\`)`, source: "daemon" }
+      }
+      const reason = `${fresh ? `${base} \u{b7} rpc \u{2713}` : `${base} \u{b7} verifying rpc\u{2026}`}${versionNoteFor(whole(rec.proto ?? null))}`
+      if (!fresh) {
+        ping(key)
+      }
+      return { state: "live", reason, source: "daemon" }
+    }
+    keepPing(null)
+    return { state: "unavailable", reason: `stale record \u{b7} pid ${pid} not running (run \`${command} daemon\` to restart)`, source: "daemon" }
+  }
+  keepPing(null)
+  return { state: "off", reason: namesCron.isSaturnSchedulingEnabled() ? `opt-in: run \`${command} daemon\` (cron substrate ready)` : `opt-in: run \`${command} daemon\``, source: "daemon" }
+}
