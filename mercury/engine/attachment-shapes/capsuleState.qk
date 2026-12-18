@@ -3,14 +3,8 @@ type CapsuleState = { generation: string, sentSkillNames: string[], suppressNext
 let states: Map<string, CapsuleState> = new Map()
 
 function capsuleGeneration(history: dialog.Turn[]): string {
-  for (let at = history.length - 1; at >= 0; at -= 1) {
-    for (const part of history[at].parts) {
-      if (part.kind == "text" && part.attachment == "compact_boundary") {
-        return part.id
-      }
-    }
-  }
-  return "initial"
+  const generation = systemMessages.foldGeneration(history)
+  return generation == "" ? "initial" : generation
 }
 
 door function capsuleStateFor(owner: string, generation: string): CapsuleState {

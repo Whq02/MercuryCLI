@@ -1,0 +1,26 @@
+function isFoldBoundaryMessage(turn: dialog.Turn): bool {
+  return ladder.isFoldCapsule(turn)
+}
+
+function findLastFoldBoundaryIndex(history: dialog.Turn[]): int {
+  for (let at = history.length - 1; at >= 0; at -= 1) {
+    if (isFoldBoundaryMessage(history[at])) {
+      return at
+    }
+  }
+  return -1
+}
+
+function getMessagesAfterFoldBoundary(history: dialog.Turn[]): dialog.Turn[] {
+  const at = findLastFoldBoundaryIndex(history)
+  return at < 0 ? history : history.slice(at)
+}
+
+function foldGeneration(history: dialog.Turn[]): string {
+  const at = findLastFoldBoundaryIndex(history)
+  if (at < 0) {
+    return ""
+  }
+  const first = history[at].parts[0]
+  return first.kind == "text" ? contextCapsule.sha12(first.text) : ""
+}

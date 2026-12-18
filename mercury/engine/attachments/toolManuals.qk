@@ -1,12 +1,5 @@
 function afterFoldBoundary(history: dialog.Turn[]): dialog.Turn[] {
-  for (let at = history.length - 1; at >= 0; at -= 1) {
-    for (const part of history[at].parts) {
-      if (part.kind == "text" && part.attachment == "compact_boundary") {
-        return history.slice(at)
-      }
-    }
-  }
-  return history
+  return systemMessages.getMessagesAfterFoldBoundary(history)
 }
 
 function deliveredHeads(history: dialog.Turn[]): string[] {

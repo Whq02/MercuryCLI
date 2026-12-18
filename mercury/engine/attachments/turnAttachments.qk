@@ -1,5 +1,5 @@
 function opening(history: dialog.Turn[]): bool {
-  return !history.some(turn => turn.role == "assistant" || turn.parts.some(part => part.kind == "text" && part.attachment == "compact_boundary"))
+  return !history.some(turn => turn.role == "assistant" || systemMessages.isFoldBoundaryMessage(turn))
 }
 
 function namesOf(value: json.Value): string[] {

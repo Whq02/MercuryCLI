@@ -88,10 +88,8 @@ function firstByteBudgetMs(cold: bool, promptTokens: int, idleMs: int | null, pr
 
 function coldPrefixOf(history: dialog.Turn[], model: string): bool {
   for (let index = history.length - 1; index >= 0; index -= 1) {
-    for (const part of history[index].parts) {
-      if (part.kind == "text" && part.attachment == "compact_boundary") {
-        return true
-      }
+    if (systemMessages.isFoldBoundaryMessage(history[index])) {
+      return true
     }
     if (history[index].role == "assistant") {
       const stamped = history[index].model ?? ""

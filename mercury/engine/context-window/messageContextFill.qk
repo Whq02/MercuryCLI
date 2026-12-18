@@ -11,15 +11,6 @@ function getTokenUsage(turn: dialog.Turn): dialog.Usage | null {
   return usage
 }
 
-function foldBoundaryIndex(turns: dialog.Turn[]): int {
-  for (let index = turns.length - 1; index >= 0; index -= 1) {
-    if (turns[index].parts.some(part => part.kind == "text" && part.attachment == "compact_boundary")) {
-      return index
-    }
-  }
-  return -1
-}
-
 function usageAnchorForeign(turn: dialog.Turn, model: string): bool {
   const stamped = turn.model ?? ""
   if (model == "" || stamped == "" || stamped == "<synthetic>") {
@@ -35,7 +26,7 @@ function messageContextFill(turns: dialog.Turn[]): ContextFill {
 }
 
 function messageContextFillFor(turns: dialog.Turn[], model: string): ContextFill {
-  const boundary = foldBoundaryIndex(turns)
+  const boundary = systemMessages.findLastFoldBoundaryIndex(turns)
   for (let index = turns.length - 1; index > boundary; index -= 1) {
     const usage = getTokenUsage(turns[index])
     if (usage != null) {

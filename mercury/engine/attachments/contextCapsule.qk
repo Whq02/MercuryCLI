@@ -17,12 +17,12 @@ function sha12(textIn: string): string {
 
 function visibleCapsule(history: dialog.Turn[]): Prior | null {
   for (let at = history.length - 1; at >= 0; at -= 1) {
+    if (systemMessages.isFoldBoundaryMessage(history[at])) {
+      return null
+    }
     const parts = history[at].parts
     for (let index = parts.length - 1; index >= 0; index -= 1) {
       const part = parts[index]
-      if (part.kind == "text" && part.attachment == "compact_boundary") {
-        return null
-      }
       if (part.kind == "text" && part.attachment == "context_capsule") {
         const at2 = part.text.lastIndexOf(DIGEST_MARK)
         if (at2 < 0) {
