@@ -376,6 +376,9 @@ function writeConfigFile(file: string, config: Map<string, json.Value>) uses fil
 }
 
 function updateGlobalConfig(updater: (config: Map<string, json.Value>) => Map<string, json.Value>): string uses files, shell, clock {
+  if (diagnosticReadOnly.isReadOnlyDiagnostic()) {
+    return ""
+  }
   const file = getGlobalMercuryFile()
   folders.make(paths.dirname(filesPath.style(), file)) catch {}
   backUpOutgoingConfig(file)
