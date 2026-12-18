@@ -5,10 +5,14 @@ function enabled(): bool {
 }
 
 function call(given: json.Value, use: tool.Use): dialog.Part {
-  const issues = toolErrors.checked("StructuredOutput", prompts.STRUCTURED_OUTPUT_SCHEMA, given)
-  if (issues.problem != "") {
-    const lines = issues.problem.split("\n")
-    return dialog.result(use.id, prompts.toolUseError(prompts.structuredSchemaMismatch(lines.slice(1).join(", "))), true)
+  const contract = crew.contractOf(use.seat)
+  const schema = json.parse(contract.schema) catch {
+    return dialog.result(use.id, prompts.STRUCTURED_OUTPUT_PROVIDED, false)
   }
-  return dialog.result(use.id, prompts.STRUCTURED_OUTPUT_PROVIDED, false)
+  const conformed = enumCase.conformEnumCase(schema, given)
+  const issues = jsonSchemaEngine.check(jsonSchemaEngine.compileJsonSchema(schema), conformed)
+  if (issues.length > 0) {
+    return dialog.result(use.id, prompts.toolUseError(prompts.structuredSchemaMismatch(jsonSchemaEngine.formatSchemaIssues(issues))), true)
+  }
+  return { kind: "result", id: use.id, text: prompts.STRUCTURED_OUTPUT_PROVIDED, failed: false, toolUseResult: conformed }
 }

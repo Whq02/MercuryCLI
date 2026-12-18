@@ -3,6 +3,8 @@ const TOOL = "StructuredOutput"
 
 type Yield = { status: "valid" | "repaired" | "missing" | "invalid", data: json.Value, issues: string, repairTurns: int }
 
+type Facts = { data: json.Value, error: string, mode: string, source: string, repairTurns: int }
+
 type Outcome = { outcome: string, summary: string, findings: string[], unresolved: string[], checks: string[], recommendedNextAction: string }
 
 function repairText(text: string): bool {
@@ -97,6 +99,10 @@ function settle(history: dialog.Turn[]): Yield {
           for (const answer of turns[j].parts) {
             if (answer.kind == "result" && answer.id == part.id) {
               if (!answer.failed) {
+                const delivered = answer.toolUseResult ?? null
+                if (delivered != null) {
+                  return { status: repairs > 0 ? "repaired" : "valid", data: delivered, issues: "", repairTurns: repairs }
+                }
                 const data = json.parse(part.text) catch {
                   return { status: "invalid", data: null, issues: "", repairTurns: repairs }
                 }
@@ -141,7 +147,7 @@ function endedOnAReply(history: dialog.Turn[]): bool {
   return false
 }
 
-function repairOwed(history: dialog.Turn[]): Yield | null {
+function repairOwed(history: dialog.Turn[], contract: structuredOutputContract.StructuredContract): Yield | null {
   if (!endedOnAReply(history)) {
     return null
   }
@@ -153,19 +159,56 @@ function repairOwed(history: dialog.Turn[]): Yield | null {
   for (const turn of stretchOf(history)) {
     called = called || calls(turn)
   }
-  return called ? settled : null
+  if (contract.source == "built-in" && contract.mode == "permissive" && !called) {
+    return null
+  }
+  return settled
 }
 
-function repairRow(settled: Yield, stands: bool): string {
+function repairRow(settled: Yield, contract: structuredOutputContract.StructuredContract, stands: bool): string {
   const turn = settled.repairTurns + 1
   const fault = settled.status == "invalid" ? (settled.issues == "" ? prompts.structuredRepairInvalid(TOOL) : prompts.structuredRepairInvalidIssues(TOOL, settled.issues)) : prompts.structuredRepairMissing(TOOL)
   const ask = settled.status == "invalid" ? prompts.structuredRepairAgain(TOOL) : prompts.structuredRepairNow(TOOL)
-  const report = stands ? prompts.STRUCTURED_REPORT_STANDS : prompts.STRUCTURED_SUMMARY_IS_REPORT
-  return prompts.structuredRepair(TOOL, turn, REPAIR_TURNS, fault, ask, report, turn >= REPAIR_TURNS)
+  const stakes = contract.mode == "strict" ? prompts.STRUCTURED_STRICT_STAKES : ""
+  const report = stands ? prompts.STRUCTURED_REPORT_STANDS : contract.source == "built-in" ? prompts.STRUCTURED_SUMMARY_IS_REPORT : prompts.STRUCTURED_NO_REPORT
+  return prompts.structuredRepair(TOOL, turn, REPAIR_TURNS, fault, ask, stakes, report, turn >= REPAIR_TURNS)
 }
 
-function contractLine(): string {
-  return prompts.structuredContractBuiltIn(TOOL)
+function contractLine(contract: structuredOutputContract.StructuredContract): string {
+  if (contract.source == "built-in") {
+    return prompts.structuredContractBuiltIn(TOOL, contract.mode == "strict" ? prompts.STRUCTURED_STRICT_STAKES : "")
+  }
+  return prompts.structuredContractDispatch(TOOL, contract.mode == "strict" ? prompts.STRUCTURED_STRICT_STAKES : prompts.STRUCTURED_PROSE_ACCEPTED)
+}
+
+function factsOf(settled: Yield, contract: structuredOutputContract.StructuredContract): Facts {
+  if (settled.status == "valid" || settled.status == "repaired") {
+    return { data: settled.data, error: "", mode: contract.mode, source: contract.source, repairTurns: settled.status == "repaired" ? settled.repairTurns : 0 }
+  }
+  const error = settled.status == "missing" ? prompts.noStructuredYield(TOOL) : settled.issues == "" ? prompts.failedStructuredYield(TOOL) : `${prompts.failedStructuredYield(TOOL)}: ${settled.issues}`
+  return { data: null, error, mode: contract.mode, source: contract.source, repairTurns: 0 }
+}
+
+function blockShown(facts: Facts): bool {
+  return !(facts.source == "built-in" && facts.mode == "permissive")
+}
+
+function structuredResultBlock(facts: Facts): string {
+  if (facts.error == "") {
+    return `<structured status="${facts.repairTurns > 0 ? "repaired" : "valid"}">\n${crewFrames.crewFrameJson(facts.data)}\n</structured>`
+  }
+  const head = prompts.failedStructuredYield(TOOL)
+  if (!facts.error.startsWith(head)) {
+    const words = facts.mode == "strict" ? prompts.structuredMissingStrict(TOOL) : prompts.structuredMissingPermissive(TOOL)
+    return `<structured status="missing">\n${crewFrames.proseForCaller(words)}\n</structured>`
+  }
+  let issues = facts.error.slice(head.length)
+  if (issues.startsWith(": ")) {
+    issues = issues.slice(2)
+  }
+  const failed = prompts.structuredFailedYour(TOOL, issues)
+  const words = facts.mode == "strict" ? prompts.structuredFailedStrict(failed, issues) : prompts.structuredFailedPermissive(failed, issues)
+  return `<structured status="invalid">\n${crewFrames.proseForCaller(words)}\n</structured>`
 }
 
 function outcomeOf(data: json.Value): Outcome | null {

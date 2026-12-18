@@ -73,8 +73,7 @@ function changedPaths(history: dialog.Turn[]): string[] {
   return changed
 }
 
-function envelopeBlock(outcome: crew.Outcome, history: dialog.Turn[], resultWhole: bool): string {
-  const declared = structuredResult.outcomeOf(structuredResult.settle(history).data)
+function envelopeBlock(outcome: crew.Outcome, history: dialog.Turn[], declared: structuredResult.Outcome | null, resultWhole: bool): string {
   const summary = declared == null ? "" : said(declared.summary, ENVELOPE_SUMMARY_CAP_CHARS)
   const prose = said(outcome.report, ENVELOPE_PROSE_SUMMARY_CAP_CHARS)
   let lines = [`<envelope v="${ENVELOPE_VERSION}" status="${outcome.status}">`]

@@ -13,6 +13,7 @@ type Notification = {
   toolUseId: string,
   outputFile: string,
   envelopeBlock: string,
+  structuredBlock: string,
   stopReason: string,
   statusWord: string,
   lastCalls: string[]
@@ -25,5 +26,5 @@ function crewmateNotification(n: Notification): string {
   const usage = `\n${crewFrames.crewElement("usage", `${crewFrames.crewElement("total_tokens", `${n.usage.totalTokens}`)}${crewFrames.crewElement("tool_uses", `${n.usage.toolUses}`)}${crewFrames.crewElement("duration_ms", `${n.usage.durationMs}`)}`)}`
   const lastCalls = n.lastCalls.length == 0 ? "" : `\n${crewFrames.crewElement("last_tool_calls", `\n${crewFrames.proseForCaller(n.lastCalls.join("\n"))}\n`)}`
   const envelope = n.envelopeBlock == "" ? "" : `\n${n.envelopeBlock}`
-  return `<task-notification>\n${crewFrames.crewElement("task-id", n.taskId)}${tool}\n${crewFrames.crewElement("output-file", n.outputFile)}\n${crewFrames.crewElement("status", n.statusWord == "" ? n.status : n.statusWord)}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(summary))}${result}${usage}${lastCalls}${envelope}\n</task-notification>`
+  return `<task-notification>\n${crewFrames.crewElement("task-id", n.taskId)}${tool}\n${crewFrames.crewElement("output-file", n.outputFile)}\n${crewFrames.crewElement("status", n.statusWord == "" ? n.status : n.statusWord)}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(summary))}${n.structuredBlock == "" ? "" : `\n${n.structuredBlock}`}${result}${usage}${lastCalls}${envelope}\n</task-notification>`
 }

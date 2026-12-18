@@ -2,7 +2,7 @@ const RESULT_WHOLE_CHARS = 100000
 
 type Launched = { agentId: string, agentName: string, modelNote: string, outputFile: string, canReadOutputFile: bool, backgroundReason: string }
 
-type Finished = { status: "completed" | "failed", oneShot: bool, agentId: string, prompt: string, content: string, error: string, totalTokens: int, toolUses: int, durationMs: int, envelope: string, envelopeWhole: string, lastCalls: string[] }
+type Finished = { status: "completed" | "failed", oneShot: bool, agentId: string, prompt: string, content: string, error: string, totalTokens: int, toolUses: int, durationMs: int, envelope: string, envelopeWhole: string, structuredBlock: string, lastCalls: string[] }
 
 function continuationHint(agentId: string, name: string): string {
   return prompts.crewmateContinuationHint(agentId, name)
@@ -49,11 +49,15 @@ function finishedPart(callId: string, f: Finished): dialog.Part {
     trailer.push(envelope)
   }
   const body = f.content != "" ? crewFrames.proseForCaller(f.content) : failed ? prompts.CREWMATE_FAILED_EMPTY : prompts.CREWMATE_FINISHED_EMPTY
-  if (!failed && f.oneShot) {
-    return { kind: "result", id: callId, text: body, failed, blocks: [{ kind: "text", text: body }], toolUseResult: finishedOutput(f) }
+  let blocks: dialog.Block[] = []
+  if (f.structuredBlock != "") {
+    blocks.push({ kind: "text", text: f.structuredBlock })
   }
-  const blocks: dialog.Block[] = [{ kind: "text", text: body }, { kind: "text", text: trailer.join("\n") }]
-  return { kind: "result", id: callId, text: `${body}\n${trailer.join("\n")}`, failed, blocks, toolUseResult: finishedOutput(f) }
+  blocks.push({ kind: "text", text: body })
+  if (failed || !f.oneShot) {
+    blocks.push({ kind: "text", text: trailer.join("\n") })
+  }
+  return { kind: "result", id: callId, text: blocks.map(block => block.kind == "text" ? block.text : "").join("\n"), failed, blocks, toolUseResult: finishedOutput(f) }
 }
 
 function finishedOutput(f: Finished): json.Value {
