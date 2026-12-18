@@ -2,7 +2,7 @@ const OUTPUT = 32000
 
 type Block = { kind: string, id: string, name: string, seal: string, pieces: string[] }
 
-type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string }
+type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string, id: string }
 
 function body(r: dialog.Request, road: anthropicClient.Road): string | null {
   let out: string[] = ["{\"model\":"]
@@ -57,18 +57,27 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
     out.push(",\"input_schema\":")
     if (!object(r.tools[i].schema)) return null
     out.push(r.tools[i].schema)
-    out.push("}")
+    out.push(r.tools[i].eager == true ? ",\"eager_input_streaming\":true}" : "}")
   }
   out.push("]")
-  if (signed) {
+  const metadata = r.metadata ?? ""
+  if (metadata != "") {
     out.push(",\"metadata\":{\"user_id\":")
-    json.quote(`{"account_uuid":${quote(road.account)},"session_id":${quote(road.session)}}`, out)
+    json.quote(metadata, out)
     out.push("}")
   }
   out.push(`,"max_tokens":${r.maxOutput == 0 ? OUTPUT : r.maxOutput}`)
   const thinking = r.thinking
   if (thinking != null && thinking != "") {
     out.push(`,"thinking":${thinking}`)
+  }
+  const temperature = r.temperature
+  if (temperature != null) {
+    out.push(`,"temperature":${temperature}`)
+  }
+  const diagnostics = r.diagnostics ?? ""
+  if (diagnostics != "") {
+    out.push(`,"diagnostics":${diagnostics}`)
   }
   if (r.effort != "") {
     out.push(",\"output_config\":{\"effort\":")
@@ -130,8 +139,28 @@ function wire(part: dialog.Part, role: string, leading: bool, mark: string, mut 
       }
       out.push("{\"type\":\"tool_result\",\"tool_use_id\":")
       json.quote(part.id, out)
+      const blocks = part.blocks ?? []
       const images = part.images ?? []
-      if (images.length > 0) {
+      if (blocks.length > 0) {
+        out.push(",\"content\":[")
+        for (let i = 0; i < blocks.length; i += 1) {
+          out.push(i == 0 ? "" : ",")
+          const block = blocks[i]
+          switch (block.kind) {
+            case "text":
+              out.push("{\"type\":\"text\",\"text\":")
+              json.quote(block.text, out)
+              out.push("}")
+            case "image":
+              out.push("{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":")
+              json.quote(block.media, out)
+              out.push(",\"data\":")
+              json.quote(block.data, out)
+              out.push("}}")
+          }
+        }
+        out.push("]")
+      } else if (images.length > 0) {
         out.push(",\"content\":[")
         if (part.text != "") {
           out.push("{\"type\":\"text\",\"text\":")
@@ -150,7 +179,7 @@ function wire(part: dialog.Part, role: string, leading: bool, mark: string, mut 
         out.push(",\"content\":")
         json.quote(part.text, out)
       }
-      out.push(`${part.failed ? ",\"is_error\":true" : ",\"is_error\":false"}${mark}}`)
+      out.push(`${part.failed ? ",\"is_error\":true" : part.statesError == true ? ",\"is_error\":false" : ""}${mark}}`)
     default:
       return false
   }
@@ -162,7 +191,7 @@ function quote(s: string): string {
 }
 
 function start(): Stream {
-  return { blocks: [], open: false, stop: "", done: false, usage: wirecore.unknown(), fault: null, served: "" }
+  return { blocks: [], open: false, stop: "", done: false, usage: wirecore.unknown(), fault: null, served: "", id: "" }
 }
 
 function feed(mut state: Stream, event: events.Event): dialog.Event[] {
@@ -183,6 +212,7 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
     case "message_start":
       const message = member(data, "message")
       const model = text(member(message, "model"))
+      state.id = text(member(message, "id"))
       let start: dialog.Event[] = []
       if (model != "") {
         state.served = model
@@ -331,6 +361,9 @@ function finish(state: Stream): dialog.Reply {
   let reply: dialog.Reply = { parts: [], stop: state.stop, usage: state.usage, fault: state.fault }
   if (state.served != "") {
     reply.served = state.served
+  }
+  if (state.id != "") {
+    reply.id = state.id
   }
   if (reply.fault == null && !state.done) {
     reply.fault = { kind: "cut_off", message: "the reply ended before the provider finished it", retryMs: -1 }

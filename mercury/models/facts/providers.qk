@@ -1,3 +1,20 @@
-function isFirstPartyAnthropicBaseUrl(): bool {
-  return route.resolve("anthropic", "claude-haiku-5-5")?.host == "api.anthropic.com"
+function isFirstPartyAnthropicBaseUrl(): bool uses shell {
+  const baseUrl = shell.env("ANTHROPIC_BASE_URL") ?? ""
+  if (baseUrl == "") {
+    return true
+  }
+  const at = baseUrl.indexOf("://")
+  if (at < 0) {
+    return false
+  }
+  let authority = baseUrl.slice(at + 3)
+  for (const end of ["/", "?", "#"]) {
+    const cut = authority.indexOf(end)
+    if (cut >= 0) {
+      authority = authority.slice(0, cut)
+    }
+  }
+  const scheme = baseUrl.slice(0, at).toLowerCase()
+  const lowered = authority.toLowerCase()
+  return lowered == "api.anthropic.com" || (scheme == "https" && lowered == "api.anthropic.com:443") || (scheme == "http" && lowered == "api.anthropic.com:80")
 }

@@ -1,6 +1,8 @@
-type Tool = { name: string, description: string, schema: string }
+type Tool = { name: string, description: string, schema: string, eager?: bool }
 
 type Picture = { media: string, data: string }
+
+type Block = { kind: "text", text: string } | { kind: "image", media: string, data: string }
 
 type Part =
   | { kind: "text", id: string, text: string }
@@ -13,12 +15,15 @@ type Part =
     failed: bool,
     images?: Picture[],
     toolUseResult?: json.Value,
+    blocks?: Block[],
+    statesError?: bool,
   }
   | { kind: "image", media: string, data: string }
 
 type Turn = {
   role: string,
   parts: Part[],
+  id?: string,
   at?: int,
   usage?: Usage,
 }
@@ -47,6 +52,9 @@ type Request = {
   thinking?: string,
   betas?: string,
   extra?: string,
+  metadata?: string,
+  diagnostics?: string,
+  temperature?: int,
 }
 
 type Usage = {
@@ -83,6 +91,7 @@ type Reply = {
   usage: Usage,
   fault: Fault | null,
   served?: string,
+  id?: string,
 }
 
 function instructions(r: Request): string {

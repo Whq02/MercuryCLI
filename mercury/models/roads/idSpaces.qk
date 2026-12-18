@@ -47,10 +47,7 @@ function qualifiedIdSpaceOf(model: string): ProviderIdSpace | null {
     if (prefix == null || !lowered.startsWith(prefix)) {
       continue
     }
-    const held = space.heldIds
-    if (held == null || held.includes(builtInModelTable.stripContextAnnotations(lowered)) || providers.isFirstPartyAnthropicBaseUrl()) {
-      return space
-    }
+    return space
   }
   return null
 }
