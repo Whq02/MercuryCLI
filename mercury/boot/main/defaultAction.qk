@@ -3,6 +3,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     screen.print(cli.versionLine())
     return 0
   }
+  agyFailures.liftAgySuspensionAtStart(main.stampedEntrypoint())
   const headless = runMode || !screen.isTerminal()
   if (headless) {
     settingsEnv.applyMergedConfigEnv()

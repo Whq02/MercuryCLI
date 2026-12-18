@@ -29,7 +29,7 @@ src/boot/settingsFlags.ts -> mercury/boot/settingsFlags.qk
 src/boot/entrypoints/projectRoot.ts -> mercury/boot/entrypoints/projectRoot.qk (called first in main.qk, as today's preflight does)
 src/boot/main/mcpConfigs.ts -> mercury/boot/main/mcpConfigs.qk (the servers it keeps reach the connection through serverConfigs.getAllMcpConfigs)
 src/boot/earlyInput.ts -> mercury/boot/earlyInput.qk (keys typed while the process boots wait in the terminal and reach the composer as keys; --draft is read as today's capture reads it and becomes the composer's first text)
-src/boot/sessionSetup.ts -> mercury/boot/sessionSetup.qk (the worktree road of -w and --multiplex; the other setup steps are where ours runs them at launch, but the Terminal.app backup recovery, recoverFoldsAtStart, the file-changed watcher, the API-key-helper prefetch, the sign-in freshness check and the root sovereign note, whose files are not on main)
+src/boot/sessionSetup.ts -> mercury/boot/sessionSetup.qk (the worktree road of -w and --multiplex; the other setup steps are where ours runs them at launch, but the Terminal.app backup recovery, the file-changed watcher, the API-key-helper prefetch, the sign-in freshness check and the root sovereign note, whose files are not on main)
 src/boot/App.tsx -> not needed: the React providers it nests are the screen library's own state
 src/boot/chatLauncher.tsx -> mercury/main.qk (folded: converse opens the chat with its launch facts)
 src/boot/dialogLaunchers.tsx -> mercury/main.qk (folded: the resume chooser is the boot face's; the invalid-settings dialog waits for boot/first-run/InvalidSettingsDialog)
