@@ -777,7 +777,7 @@ function checkBank(local: string, recipe: recipes.HostRecipe) uses files fails h
   }
 }
 
-function sendBank(target: SshTarget, given: string, dir: string, stopped: () => bool) uses files, shell, clock fails hostStore.HostFailed {
+function sendBank(target: SshTarget, given: string, dir: string, stopped: () => bool) uses files, shell, clock, random fails hostStore.HostFailed {
   const local = paths.isAbsolute(filesPath.style(), given) ? given : paths.join(filesPath.style(), processState.getOriginalCwd(), given)
   const allFiles = sshSend.collectLocalBankFiles(local)
   const sumsPath = paths.join(filesPath.style(), local, "SHA256SUMS")
@@ -802,7 +802,7 @@ function sendBank(target: SshTarget, given: string, dir: string, stopped: () => 
   sshSend.sendFilesOverSsh(target, local, `${dir}/weights`, checksums != null ? allFiles.filter(file => file != "SHA256SUMS") : allFiles, 12 * 3600000, checksums, (_transferred: int, _sent: int) => {}, () => {}, (_failed: string[]) => {}, stopped)
 }
 
-function startHostEngine(target: SshTarget, recipe: recipes.HostRecipe, docker: bool, pod: bool, bank: string | null, keptWeights: string | null, cluster: EngineCluster | null, engineCache: string | null, stopped: () => bool) uses files, shell, clock fails hostStore.HostFailed {
+function startHostEngine(target: SshTarget, recipe: recipes.HostRecipe, docker: bool, pod: bool, bank: string | null, keptWeights: string | null, cluster: EngineCluster | null, engineCache: string | null, stopped: () => bool) uses files, shell, clock, random fails hostStore.HostFailed {
   if (!pod && !docker && recipe.pythonInstall == null) {
     fail hostStore.HostFailed { message: "This recipe requires its preview Docker image. Install Docker with NVIDIA GPU access, or choose another recipe." }
   }
@@ -870,7 +870,7 @@ function waitHostEngine(target: SshTarget, recipe: recipes.HostRecipe, pauseMs: 
   const health = "curl -fsS --max-time 10 http://127.0.0.1:30000/health && curl -fsS --max-time 10 http://127.0.0.1:30000/v1/models"
   while (true) {
     if (stopped()) {
-      fail hostStore.HostFailed { message: "Stopped" }
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
     }
     if (!(clock.now() - started < timeoutMs || (progressed && clock.now() - progressedAt < ENGINE_PROGRESS_GRACE_MS))) {
       fail hostStore.HostFailed { message: `Engine not ready. The engine printed nothing new for ${waitWords(clock.now() - progressedAt)} after its ${waitWords(timeoutMs)} setup budget; it may still be loading on the machine. Last engine lines: ${last}` }
@@ -1010,7 +1010,7 @@ function openHostTunnel(id: string, target: SshTarget, preferredPort: int | null
   for (let tries = 0; tries < 100; tries += 1) {
     if (stopped()) {
       stopTunnel(key)
-      fail hostStore.HostFailed { message: "Stopped" }
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
     }
     const failed = tunnelFailure(key)
     if (failed != "") {

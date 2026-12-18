@@ -488,3 +488,155 @@ function recordBankFailure(recipe: recipes.HostRecipe, path: string, error: stri
   const previous = readBankRegistry().models.get(hostVolumes.volumeModel(recipe))
   patchBankedModel(recipe, { path, bytes: previous?.bytes ?? 0, error, failedAt: dates.format(now) ?? "" })
 }
+
+type BankReceipt = { sha256: string, bytes: int, files: int, check: "manifest" | "download", at: string }
+
+type BankHashed = { sha256: string, git: string, size: int }
+
+type BankProgress = (text: string) => void uses files, shell, clock, random
+
+function hashFile(path: string, git: bool): BankHashed uses files fails hostStore.HostFailed {
+  const before = files.lstat(path) catch {
+    fail hostStore.HostFailed { message: `Not a regular file: ${path}` }
+  }
+  if (before.kind != "file") {
+    fail hostStore.HostFailed { message: `Not a regular file: ${path}` }
+  }
+  const strong = files.digest(path) catch {
+    fail hostStore.HostFailed { message: `Not a regular file: ${path}` }
+  }
+  let blob = ""
+  if (git) {
+    const data = files.read(path) catch {
+      fail hostStore.HostFailed { message: `Not a regular file: ${path}` }
+    }
+    blob = hash.sha1Hex(`blob ${before.size}\u{0}${data}`)
+  }
+  const after = files.lstat(path) catch {
+    fail hostStore.HostFailed { message: `The file changed while it was being hashed: ${path}` }
+  }
+  if (after.size != before.size || after.modified != before.modified) {
+    fail hostStore.HostFailed { message: `The file changed while it was being hashed: ${path}` }
+  }
+  return { sha256: strong, git: blob, size: before.size }
+}
+
+function pinnedMismatch(file: BankFile, hashed: BankHashed): string | null {
+  const size = file.size
+  if (size != null && hashed.size != size) {
+    return "size differs from the pinned manifest"
+  }
+  const sha = file.sha256 ?? ""
+  if (sha != "" && hashed.sha256 != sha) {
+    return "hash differs from the pinned manifest"
+  }
+  const git = file.git ?? ""
+  if (git != "" && hashed.git != git) {
+    return "content differs from the pinned manifest"
+  }
+  return null
+}
+
+function recordReceipt(recipe: recipes.HostRecipe, path: string, receipt: BankReceipt) uses files, shell, clock, random fails hostStore.HostFailed {
+  patchBankedModel(recipe, { path, bytes: receipt.bytes, verifiedAt: receipt.at, sha256: receipt.sha256, check: receipt.check })
+}
+
+function verifyBank(recipe: recipes.HostRecipe, folder: string, progress: BankProgress, stopped: () => bool): BankReceipt uses files, shell, clock, random fails hostStore.HostFailed {
+  const path = bankModelPath(folder, recipe)
+  const listed = bankFiles(recipe, path)
+  if (listed.files.length == 0) {
+    fail hostStore.HostFailed { message: "This recipe names no weight files to verify." }
+  }
+  const sumsPath = join(path, "SHA256SUMS")
+  if (fileSize(sumsPath) == null) {
+    fail hostStore.HostFailed { message: `No SHA256SUMS in ${path} \u{b7} b banks the weights and seals one.` }
+  }
+  const sumsText = files.read(sumsPath) catch {
+    fail hostStore.HostFailed { message: `No SHA256SUMS in ${path} \u{b7} b banks the weights and seals one.` }
+  }
+  const sums = boxBank.parseBankSums(sumsText) catch (e: boxBank.BadSums) {
+    fail hostStore.HostFailed { message: e.message }
+  }
+  const uncovered = listed.files.find(file => !sums.has(file.path) && (file.git ?? "") == "")
+  if (uncovered != null) {
+    fail hostStore.HostFailed { message: `SHA256SUMS does not cover every model file: ${uncovered.path}` }
+  }
+  let bytes = 0
+  for (let index = 0; index < listed.files.length; index += 1) {
+    if (stopped()) {
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
+    }
+    const file = listed.files[index]
+    progress(`verifying ${index + 1}/${listed.files.length} \u{b7} ${paths.basename("posix", file.path)}`)
+    const target = join(path, file.path)
+    if (fileSize(target) == null) {
+      fail hostStore.HostFailed { message: `Missing from the bank: ${file.path}` }
+    }
+    const hashed = hashFile(target, (file.git ?? "") != "")
+    const mismatch = pinnedMismatch(file, hashed)
+    if (mismatch != null) {
+      fail hostStore.HostFailed { message: `${file.path} \u{b7} ${mismatch}` }
+    }
+    const summed = sums.get(file.path)
+    if (summed != null && hashed.sha256 != summed) {
+      fail hostStore.HostFailed { message: `${file.path} \u{b7} hash differs from SHA256SUMS` }
+    }
+    bytes += hashed.size
+  }
+  const receipt: BankReceipt = { sha256: hash.sha256Hex(sumsText), bytes, files: listed.files.length, check: listed.pinned && !listed.sealedByBank ? "manifest" : "download", at: dates.iso(clock.now()) }
+  recordReceipt(recipe, path, receipt)
+  return receipt
+}
+
+function sealBank(recipe: recipes.HostRecipe, folder: string, progress: BankProgress, stopped: () => bool): BankReceipt uses files, shell, clock, random fails hostStore.HostFailed {
+  const path = bankModelPath(folder, recipe)
+  const listed = bankFiles(recipe, path)
+  if (listed.files.length == 0) {
+    fail hostStore.HostFailed { message: "This recipe names no weight files to seal." }
+  }
+  let names: string[] = []
+  let rows: Map<string, string> = new Map()
+  const existing: string | null = files.read(join(path, "SHA256SUMS")) catch {
+    null
+  }
+  if (existing != null) {
+    const parsed: Map<string, string> | null = boxBank.parseBankSums(existing) catch {
+      null
+    }
+    if (parsed != null) {
+      for (const file of parsed.keys()) {
+        names.push(file)
+        rows.set(file, parsed.get(file) ?? "")
+      }
+    }
+  }
+  let bytes = 0
+  for (let index = 0; index < listed.files.length; index += 1) {
+    if (stopped()) {
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
+    }
+    const file = listed.files[index]
+    progress(`hashing ${index + 1}/${listed.files.length} \u{b7} ${paths.basename("posix", file.path)}`)
+    const target = join(path, file.path)
+    if (fileSize(target) == null) {
+      fail hostStore.HostFailed { message: `Missing after the download: ${file.path}` }
+    }
+    const hashed = hashFile(target, (file.git ?? "") != "")
+    const mismatch = pinnedMismatch(file, hashed)
+    if (mismatch != null) {
+      fail hostStore.HostFailed { message: `${file.path} \u{b7} ${mismatch}` }
+    }
+    if (!rows.has(file.path)) {
+      names.push(file.path)
+    }
+    rows.set(file.path, hashed.sha256)
+    bytes += hashed.size
+  }
+  const sumsText = `${names.map(file => `${rows.get(file) ?? ""}  ${file}`).join("\n")}\n`
+  fileStore.publishAtomicSync(join(path, "SHA256SUMS"), sumsText, { mode: 420 }) catch {
+    fail hostStore.HostFailed { message: `SHA256SUMS could not be written in ${path}` }
+  }
+  const receipt: BankReceipt = { sha256: hash.sha256Hex(sumsText), bytes, files: listed.files.length, check: listed.pinned && !listed.sealedByBank ? "manifest" : "download", at: dates.iso(clock.now()) }
+  recordReceipt(recipe, path, receipt)
+  return receipt
+}

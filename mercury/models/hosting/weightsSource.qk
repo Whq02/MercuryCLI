@@ -47,3 +47,102 @@ function weightsSourceWords(source: WeightsSource, recipe: recipes.HostRecipe, g
       return volume == null ? `volume ${source.volumeId}` : volumeWords(recipe, volume)
   }
 }
+
+const TOKEN_CLEANUP_MS = 60000
+const TOKEN_REVOKE_WORDS = "revoke the token at https://huggingface.co/settings/tokens if the machine is kept"
+const IMAGE_PATH = "if test -r /proc/1/environ; then image_path=\"$(tr '\\0' '\\n' < /proc/1/environ | sed -n 's/^PATH=//p')\"; if test -n \"$image_path\"; then export PATH=\"$image_path:$PATH\"; fi; fi\n"
+
+type PrivateRun = { docker: bool, pod: bool }
+
+function privateRepoDownloadScript(repo: string, patterns: string[] | null, bytes: float, recipe: recipes.HostRecipe, directory: string, tokenPath: string): string {
+  return `import json, os, pathlib, sys, threading, time
+from huggingface_hub import snapshot_download
+root = pathlib.Path(${json.stringify(directory)})
+root.mkdir(parents=True, exist_ok=True)
+token_path = pathlib.Path(${json.stringify(tokenPath)})
+token = token_path.read_text().strip()
+token_path.unlink()
+def progress(text):
+    print('MERCURY_STEP ' + text, flush=True)
+${download.downloadWatchScript(bytes, download.keptDownloadMinutes(recipe) * 60)}
+threading.Thread(target=watch_download, daemon=True).start()
+try:
+    snapshot_download(repo_id=${json.stringify(repo)}, allow_patterns=${patterns != null ? json.stringify(patterns) : "None"}, local_dir=str(root), token=token)
+except BaseException:
+    with gate:
+        done.set()
+    partial()
+    raise
+with gate:
+    done.set()
+print('MERCURY_PRIVATE_WEIGHTS ' + json.dumps({'repo': ${json.stringify(repo)}}), flush=True)
+`
+}
+
+function privateRepoDownloadCommand(repo: string, patterns: string[] | null, bytes: float, recipe: recipes.HostRecipe, directory: string, tokenPath: string, run: PrivateRun): string {
+  const venv = "/workspace/mercury-weights-hf"
+  const sh = boxExecution.shQuote
+  const python = "if python3 -c " + sh("import huggingface_hub") + " >/dev/null 2>&1; then py=python3; else py=" + sh(`${venv}/bin/python`) + "; if ! test -x \"$py\"; then if ! python3 -m venv " + sh(venv) + "; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv && python3 -m venv " + sh(venv) + "; fi; fi; " + sh(`${venv}/bin/pip`) + " install " + hfCli.HF_HUB_PIP_SPECS.map(sh).join(" ") + "; fi\n"
+  const script = "set -e\n" + (run.pod ? IMAGE_PATH : "") + python + "\"$py\" -c " + sh(privateRepoDownloadScript(repo, patterns, bytes, recipe, directory, tokenPath)) + "\n"
+  return run.docker && !run.pod ? "docker run --rm -v /workspace:/workspace -e HF_HOME=/workspace/huggingface --entrypoint bash " + sh(recipe.image) + " -c " + sh(script) : script
+}
+
+function scrubbed(text: string, token: string): string {
+  return token == "" ? text : text.split(token).join("[redacted]")
+}
+
+function flat(text: string): string {
+  return text.split("\n").join(" ").split(" ").filter(part => part != "").join(" ").slice(0, 240)
+}
+
+function removeToken(target: hostSsh.SshTarget, tokenPath: string): string | null uses files, shell {
+  const args = hostSsh.sshArguments(target) catch (e: hostStore.HostFailed) {
+    return e.message
+  }
+  hostSsh.hostRun("ssh", [...args, `rm -f ${boxExecution.shQuote(tokenPath)} && test ! -e ${boxExecution.shQuote(tokenPath)}`], TOKEN_CLEANUP_MS, null) catch (e: hostStore.HostFailed) {
+    return e.message
+  }
+  return null
+}
+
+function downloadPrivateRepoForRental(repo: string, patterns: string[] | null, sourceBytes: int | null, recipe: recipes.HostRecipe, token: string, target: hostSsh.SshTarget, mark: (step: string) => void uses files, shell, clock, random, screen, run: PrivateRun): string uses files, shell, clock, random, screen fails hostStore.HostFailed {
+  const base = `/workspace/mercury-host/${recipe.id}`
+  const directory = `${base}/private-weights`
+  const tokenPath = `${base}/hf-token`
+  const known: float = sourceBytes ?? 0
+  const weightsGb = known > 0.0 ? known / 1000000000.0 : recipe.weightsGb
+  const sized: recipes.HostRecipe = { ...recipe, weightsGb }
+  const unconfirmed = (error: string): string => `the Hugging Face sign-in file ${tokenPath} could not be confirmed removed from the machine (${flat(scrubbed(error, token))}) \u{b7} ${TOKEN_REVOKE_WORDS}`
+  mark("placing your Hugging Face sign-in on the machine")
+  let output = ""
+  let failure: string | null = null
+  const placed = catch sshSend.sendSecretOverSsh(target, tokenPath, token)
+  if (!placed.ok) {
+    failure = scrubbed(placed.failure.message, token)
+  } else {
+    const estimate = llmhostWords.hostSetupEstimate(sized.engine, sized.pythonInstall, sized.image, sized.diskGb, weightsGb, false).split(" \u{b7} ").find(part => part.startsWith("downloads")) ?? ""
+    mark(`downloading from ${repo} \u{b7} ${known > 0.0 ? hostBank.bytesWords(sourceBytes ?? 0) : hostBank.sizeWords(recipe.weightsGb)} \u{b7} ${estimate}`)
+    const args = hostSsh.sshArguments(target)
+    const fetched = catch hostSsh.hostRun("ssh", [...args, privateRepoDownloadCommand(repo, patterns, weightsGb * 1000000000.0, recipe, directory, tokenPath, run)], download.keptRunMs(recipe), null)
+    if (fetched.ok) {
+      output = fetched.value
+    } else {
+      failure = scrubbed(`${download.downloadFailure(scrubbed(fetched.failure.message, token), sized).words} \u{b7} from ${repo}`, token)
+    }
+  }
+  const cleanup = removeToken(target, tokenPath)
+  if (failure != null) {
+    if (cleanup == null) {
+      fail hostStore.HostFailed { message: failure }
+    }
+    fail hostStore.HostFailed { message: `${flat(failure)} \u{b7} ${unconfirmed(cleanup)}` }
+  }
+  if (cleanup != null) {
+    fail hostStore.HostFailed { message: `The download from ${repo} finished, but ${unconfirmed(cleanup)} \u{b7} nothing was started on the machine` }
+  }
+  if (!output.split("\n").some(line => line.startsWith("MERCURY_PRIVATE_WEIGHTS "))) {
+    fail hostStore.HostFailed { message: `The machine returned no download receipt for ${repo}.` }
+  }
+  mark(`private repository downloaded \u{b7} ${repo} \u{b7} sign-in file removed from the machine`)
+  return directory
+}
