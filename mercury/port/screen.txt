@@ -604,3 +604,4 @@ src/screen/routes/SurfaceRouter.tsx -> mercury/screen/routes/SurfaceRouter.qk (t
 src/screen/routes/SurfaceExitChord.tsx -> mercury/screen/concourse/ConcourseScreen.qk (folded: each surface's own ctrl+c twice)
 src/screen/routes/routeAliases.ts -> mercury/screen/routes/routeAliases.qk
 src/screen/concourse/RowPickModal.tsx -> mercury/screen/concourse/RowPickModal.qk (the effort pick; the model pick is commands/model's session picker)
+src/screen/chat/useChatAsks.tsx -> mercury/screen/chat/useChatAsks.qk (the ask queue, its card in place of the composer, a local ask's wait and a daemon session's asks; the permission-focus refusal and the interview card not yet)

@@ -44,6 +44,10 @@ function suggestionPicked(c: useComposerState.Composer, index: int, facts: useCo
 }
 
 function view(c: useComposerState.Composer, facts: useComposerState.Facts, width: int, height: int): View {
+  const asking = c.permission
+  if (asking != null) {
+    return { rows: useChatAsks.view(c, asking, facts, width, height), row: -1, column: 0, overlay: [], raised: null }
+  }
   const lead: string[] = facts.compact ? [] : [SwitchboardTagBar.FocusedSessionStatusRow(facts, width)]
   const surface = composerSurface.composerSurface(c, facts, width, height)
   if (surface != null) {
@@ -72,7 +76,7 @@ function commandPopped(c: useComposerState.Composer, on: bool): useComposerState
 }
 
 function covered(c: useComposerState.Composer): bool {
-  return c.picker != null || c.popup != null || c.surface != null || c.modal != null || c.model || c.command
+  return c.permission != null || c.picker != null || c.popup != null || c.surface != null || c.modal != null || c.model || c.command
 }
 
 function dismissed(c: useComposerState.Composer): useComposerState.Composer {
@@ -271,6 +275,9 @@ function remembered(before: useComposerState.Composer, after: useComposerState.C
 }
 
 function press(c: useComposerState.Composer, key: keys.Key, facts: useComposerState.Facts, columns: int, rows: int): Pressed {
+  if (c.permission != null && !(key.ctrl && key.name == "text" && (key.text == "c" || key.text == "d"))) {
+    return edited(useChatAsks.pressed(c, key, columns))
+  }
   const open = c.surface
   if (open != null && keyCapture.currentKeyCapture() != "") {
     return surfaced(c, composerSurface.press(open, key, facts, rows))

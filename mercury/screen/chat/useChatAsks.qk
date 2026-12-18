@@ -1,0 +1,88 @@
+const POLL_MS = 25
+
+function head(c: useComposerState.Composer): useComposerState.Composer {
+  const asking = c.permission
+  if (c.asks.length == 0) {
+    return asking == null ? c : { ...c, permission: null }
+  }
+  if (asking != null && asking.ask.id == c.asks[0].id) {
+    return c
+  }
+  return { ...c, permission: PermissionRequest.start(c.asks[0]) }
+}
+
+function queued(c: useComposerState.Composer, ask: PermissionRequest.Ask): useComposerState.Composer {
+  if (c.asks.some(held => held.id == ask.id)) {
+    return c
+  }
+  return head({ ...c, asks: [...c.asks, ask] })
+}
+
+function synced(c: useComposerState.Composer, session: PermissionRequest.Ask[]): useComposerState.Composer {
+  const waiting = c.answered.map(done => done.id)
+  const local = c.asks.filter(held => held.source == "local")
+  const kept = c.asks.filter(held => held.source == "session" && session.some(ask => ask.id == held.id))
+  const fresh = session.filter(ask => !waiting.includes(ask.id) && !c.asks.some(held => held.id == ask.id))
+  if (fresh.length == 0 && local.length + kept.length == c.asks.length) {
+    return c
+  }
+  return head({ ...c, asks: [...c.asks.filter(held => local.some(ask => ask.id == held.id) || kept.some(ask => ask.id == held.id)), ...fresh] })
+}
+
+function answeredWith(c: useComposerState.Composer, answer: PermissionRequest.Answer): useComposerState.Composer {
+  if (c.asks.length == 0) {
+    return c
+  }
+  const ask = c.asks[0]
+  return head({ ...c, asks: c.asks.slice(1), answered: [...c.answered, { id: ask.id, source: ask.source, answer }] })
+}
+
+function pressed(c: useComposerState.Composer, key: keys.Key, columns: int): useComposerState.Composer {
+  const asking = c.permission
+  if (asking == null) {
+    return c
+  }
+  const out = PermissionRequest.press(asking, key, columns)
+  const answer = out.answer
+  return answer == null ? { ...c, permission: out.state } : answeredWith(c, answer)
+}
+
+function queueOf(c: useComposerState.Composer): [int, int] | null {
+  return c.asks.length > 1 ? [1, c.asks.length] : null
+}
+
+function view(c: useComposerState.Composer, asking: PermissionRequest.State, facts: useComposerState.Facts, columns: int, termRows: int): string[] {
+  return [...PermissionRequest.PermissionRequest(asking, permissionMode.permissionModeFromString(facts.permissionMode), queueOf(c), columns, termRows), SwitchboardTagBar.FocusedSessionStatusRow(facts, columns)]
+}
+
+function wait(ask: PermissionRequest.Ask): PermissionRequest.Answer uses clock {
+  chat.asked(ask)
+  while (chat.alive()) {
+    const answer = chat.answerOf(ask.id)
+    if (answer != null) {
+      return answer
+    }
+    clock.sleep(POLL_MS)
+  }
+  return { outcome: "deny", feedback: "" }
+}
+
+function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask {
+  const projected = ask.ask
+  const shell = ask.toolName == "Bash" || ask.toolName == "Monitor"
+  const command = wirecore.text(projected.input, "command")
+  const described = projected.description ?? wirecore.text(projected.input, "description")
+  return {
+    id: ask.id,
+    source: "session",
+    toolName: ask.toolName,
+    kind: shell ? "shell" : "fallback",
+    title: ask.toolName == "Bash" ? "Bash command" : ask.toolName == "Monitor" ? "Monitor command" : "Tool use",
+    text: shell ? command : `${ask.toolName}(${json.stringify(projected.input)})`,
+    description: described,
+    folder: projected.cwd ?? "",
+    crewmate: "",
+    reason: projected.decisionReason ?? "",
+    alwaysName: shell ? "" : ask.toolName
+  }
+}

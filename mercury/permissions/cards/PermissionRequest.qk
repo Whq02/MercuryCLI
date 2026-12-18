@@ -14,6 +14,8 @@ type Ask = {
 
 type Answer = { outcome: "allow" | "allow-always" | "deny", feedback: string }
 
+type Answered = { id: string, source: "local" | "session", answer: Answer }
+
 type State = { ask: Ask, prompt: PermissionPrompt.State }
 
 type Pressed = { state: State, answer: Answer | null }

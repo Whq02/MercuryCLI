@@ -30,6 +30,11 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
         daemonConnector.interrupt(id, now)
       }
     }
+    chat.sessionAsks(daemonConnector.asks(id).map(ask => useChatAsks.ofSession(ask)))
+    for (const done of chat.sessionAnswers()) {
+      const feedback = done.answer.feedback == "" ? null : done.answer.feedback
+      daemonConnector.answerAsk(id, done.id, done.answer.outcome == "deny" ? { kind: "deny", feedback } : { kind: "allow", feedback }, clock.now())
+    }
     clock.sleep(NAP)
   }
   return 0
