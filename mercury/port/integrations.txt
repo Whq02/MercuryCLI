@@ -376,3 +376,4 @@ src/integrations/extension-services/bank.ts -> mercury/integrations/extension-se
 src/integrations/extension-services/complete.ts -> mercury/integrations/extension-services/complete.qk
 src/integrations/extension-services/compute.ts -> mercury/integrations/extension-services/compute.qk (vast's client is the hosting vendors' NotYet)
 src/integrations/voice/capture.ts -> mercury/integrations/voice/capture.qk (sox, arecord and ffmpeg on PATH on all three systems; the vendored backend, today's voice pack, is absent from this build, as a release without the pack, so its stream-error counts read clean; the five-minute bound is read by the take's own watch)
+src/integrations/voice/voiceSession.ts -> mercury/integrations/voice/voiceSession.qk (the snapshot is read by the screen as it paints, where today's publishes to listeners; a transcript lands through takeLanded/landedWords for the composer to append, today's pendingInput.append)
