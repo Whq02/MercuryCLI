@@ -1,4 +1,4 @@
-type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State } | { kind: "critter", critter: CritterSelect.State } | { kind: "skills", skills: SkillsMenu.State } | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string } | { kind: "atlas", atlas: MercuryInputAtlas.State, system: string }
+type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State } | { kind: "critter", critter: CritterSelect.State } | { kind: "skills", skills: SkillsMenu.State } | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string } | { kind: "atlas", atlas: MercuryInputAtlas.State, system: string } | { kind: "export", export: ExportDialog.Held }
 
 type Pressed = { modal: Modal | null, act: "none" | "stage" | "run" | "order", text: string }
 
@@ -28,6 +28,8 @@ function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int
       return pane(SessionSkillsDial.SessionSkillsDial(modal.dial, daemonConnector.skillsRoster(modal.session).skills, columns, termRows, slotRows, facts.compact))
     case "atlas":
       return MercuryInputAtlas.MercuryInputAtlas(modal.atlas, columns, termRows, !facts.compact, facts.compact, modal.system)
+    case "export":
+      return ExportDialog.ExportDialog(modal.export, columns)
   }
 }
 
@@ -60,6 +62,10 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
       const kept = managed.state
       const view: Modal | null = kept == null ? null : { kind: "sessions", sessions: kept }
       return managed.run != "" ? { modal: view, act: "run", text: managed.run } : { modal: view, act: managed.order == "" ? "none" : "order", text: managed.order == "" ? "" : `${sessionsCommand.ORDER}${managed.order}` }
+    case "export":
+      const exported = ExportDialog.press(modal.export, key)
+      const held = exported.held
+      return { modal: held == null ? null : { kind: "export", export: held }, act: exported.order == "" ? "none" : "order", text: exported.order }
     case "atlas":
       const atlased = MercuryInputAtlas.press(modal.atlas, key, modal.system, termRows, !facts.compact)
       const atlas = atlased.state
@@ -90,5 +96,7 @@ function clicked(modal: Modal, verb: string, index: int): Modal {
       return { kind: "sessionSkills", dial: SessionSkillsDial.clicked(index), session: modal.session }
     case "atlas":
       return { ...modal, atlas: MercuryInputAtlas.clicked(modal.atlas, index, modal.system) }
+    case "export":
+      return modal
   }
 }
