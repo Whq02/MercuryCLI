@@ -94,3 +94,31 @@ function buildTreeFields(): Map<string, string> uses files, shell {
   }
   return fields
 }
+
+function markConcourseWorkerActivity(runnerId: string, turnActive: bool, work: connectorTypes.WorkRowV1[] | null, waitingOnAgents: int, lastTurnAt: int | null) uses files, shell, clock, screen {
+  const current = concourseStore.readSessionWorkers().get(runnerId)
+  if (current == null || current.endedAt != null) {
+    return
+  }
+  const priorTurnAt = current.activity == null ? null : current.activity.lastTurnAt
+  const activity = concourseRecord.sessionActivityOf(turnActive, work, waitingOnAgents, lastTurnAt ?? priorTurnAt)
+  const prior = current.activity
+  if (prior != null && prior.state == activity.state && prior.subagents == activity.subagents && prior.description == activity.description && prior.lastTurnAt == activity.lastTurnAt) {
+    return
+  }
+  try {
+    concourseStore.updateConcourseWorkers(workers => {
+      let next = workers
+      const found = next.get(runnerId)
+      if (found != null && found.endedAt == null) {
+        let rec = found
+        const standing = rec.activity == null ? null : rec.activity.lastTurnAt
+        rec.activity = { state: activity.state, subagents: activity.subagents, description: activity.description, lastTurnAt: lastTurnAt ?? standing }
+        next.set(runnerId, rec)
+      }
+      return next
+    })
+  } catch {
+    return
+  }
+}

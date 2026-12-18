@@ -1,0 +1,63 @@
+type DoorFailure = { kind: "left" | "silent" | "older" | "refused", words: string }
+
+type Asked = { ok: bool, result: json.Value, failure: DoorFailure, id: int }
+
+type SeatVerbOutcome = { outcome: "applied" | "queued" | "noop" | "refused", detail: string, respawned: bool }
+
+type SeatVerbAnswer = { at: string, model: string, id: int, refused: string, silent: bool }
+
+const NO_DOOR_DETAIL = "the session has no live runner door"
+
+const SEAT_VERB_ANSWER_DEADLINE_MS = 5000
+
+function relayToLongLivedRunners(method: string): string[] uses files, shell, clock {
+  let told: string[] = []
+  for (const worker of roster.liveWorkerFacts()) {
+    if (worker.kind != "long-lived" || runnerConnection.closed(worker.short)) {
+      continue
+    }
+    runnerConnection.notify(worker.short, method, { kind: "map", map: new Map() })
+    told.push(worker.short)
+  }
+  return told
+}
+
+function seconds(ms: int): int {
+  return (ms + 500) / 1000
+}
+
+function askSeat(short: string, method: string, params: json.Value, verb: string, deadlineMs: int): Asked uses clock {
+  if (!roster.door(short) || runnerConnection.closed(short)) {
+    return { ok: false, result: null, failure: { kind: "left", words: NO_DOOR_DETAIL }, id: 0 }
+  }
+  const id = runnerConnection.send(short, method, params)
+  if (id == 0) {
+    return { ok: false, result: null, failure: { kind: "left", words: NO_DOOR_DETAIL }, id: 0 }
+  }
+  try {
+    return { ok: true, result: runnerConnection.answerOf(short, id, method, deadlineMs), failure: { kind: "refused", words: "" }, id }
+  } catch (e: peer.PeerClosed) {
+    return { ok: false, result: null, failure: { kind: "left", words: `the session's runner left before it answered the ${verb}` }, id }
+  } catch (e: peer.PeerDeadline) {
+    return { ok: false, result: null, failure: { kind: "silent", words: `the session's runner did not answer the ${verb} within ${seconds(deadlineMs)}s` }, id }
+  } catch (e: wireErrors.RpcError) {
+    if (e.code == wireErrors.RPC_METHOD_NOT_FOUND) {
+      return { ok: false, result: null, failure: { kind: "older", words: `the session's runner predates the ${verb}` }, id }
+    }
+    return { ok: false, result: null, failure: { kind: "refused", words: e.message != "" ? e.message : `the runner refused the ${verb}` }, id }
+  }
+}
+
+function runnerAnswered(asked: Asked): bool {
+  return asked.ok || (asked.failure.kind != "silent" && asked.failure.kind != "left")
+}
+
+function seatVerbAnswerOf(asked: Asked): SeatVerbAnswer {
+  if (asked.ok) {
+    return { at: wirecore.text(asked.result, "at"), model: wirecore.text(asked.result, "model"), id: asked.id, refused: "", silent: false }
+  }
+  if (asked.failure.kind == "left" || asked.failure.kind == "silent") {
+    return { at: "", model: "", id: asked.id, refused: "", silent: true }
+  }
+  return { at: "", model: "", id: asked.id, refused: asked.failure.words, silent: false }
+}
