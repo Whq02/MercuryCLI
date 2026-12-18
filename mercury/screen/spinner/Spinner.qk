@@ -7,6 +7,8 @@ const SHIMMER_ROLL_DURATION_MS = 1920
 const SHIMMER_ROLL_INTERVAL_MS = 19200
 const SHIMMER_BAND_RADIUS = 4
 const QUICKSILVER_SWING = [0, 0, 1, 2, 2, 3, 4, 5]
+const MID_STREAM_STILL_WAITING_MS = 10000
+const STILL_WAITING_MAX_INTENSITY = 50
 
 function glyphAt(frame: int, quicksilver: bool): string {
   const index = quicksilver ? (frame / QUICKSILVER_SWING.length) * 6 + QUICKSILVER_SWING[frame % QUICKSILVER_SWING.length] : frame
@@ -96,6 +98,20 @@ function lastToolKind(l: streamToScreen.Live): string {
   return ""
 }
 
+function attentionIntensity(l: streamToScreen.Live, now: int, reduced: bool): int {
+  if (l.mode != "responding" || l.grewAt == 0 || now - l.grewAt < MID_STREAM_STILL_WAITING_MS) {
+    return 0
+  }
+  if (reduced) {
+    return STILL_WAITING_MAX_INTENSITY
+  }
+  let left = 10000
+  for (let step = 0; step < min(100, (now - l.grewAt - MID_STREAM_STILL_WAITING_MS) / 50); step += 1) {
+    left = left * 9 / 10
+  }
+  return STILL_WAITING_MAX_INTENSITY * (10000 - left) / 10000
+}
+
 function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: int, columns: int, inWorkCapsule: bool, reduced: bool): string[] {
   const elapsedMs = l.began == 0 ? 0 : max(0, now - l.began)
   const active = activeTool(l)
@@ -129,8 +145,10 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
   }
   const showOtps = otps != "" && space > wrap.width(otps) + 3
   const frame = now / WORK_TICK_MS
-  const glyph = color.paint(`${reduced ? "\u{25cf}" : glyphAt(frame, spinnerVerbs.isQuicksilverLine(rawMessage))} `, messageColor)
-  const painted = reduced ? color.paint(message, messageColor) : l.mode == "tool-use" ? color.paint(message, themeTheme.lerpHex(messageColor, shimmerColor, flash(now))) : shimmer(message, messageColor, shimmerColor, shimmerIndex(elapsedMs, wrap.width(message), l.mode == "requesting"))
+  const attention = attentionIntensity(l, now, reduced)
+  const tinted = attention > 0 ? themeTheme.lerpHex(messageColor, theme.warning, attention) : messageColor
+  const glyph = color.paint(`${reduced ? "\u{25cf}" : glyphAt(frame, spinnerVerbs.isQuicksilverLine(rawMessage))} `, reduced ? messageColor : tinted)
+  const painted = attention > 0 ? color.paint(message, tinted) : reduced ? color.paint(message, messageColor) : l.mode == "tool-use" ? color.paint(message, themeTheme.lerpHex(messageColor, shimmerColor, flash(now))) : shimmer(message, messageColor, shimmerColor, shimmerIndex(elapsedMs, wrap.width(message), l.mode == "requesting"))
   let row = glyph + painted + " "
   if (shownSegments.length > 0 || showOtps) {
     let figures = `(${shownSegments.join(" \u{b7} ")}`

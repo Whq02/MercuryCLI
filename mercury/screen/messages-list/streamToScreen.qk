@@ -12,6 +12,7 @@ type Live = {
   began: int,
   mode: SpinnerMode,
   received: int,
+  grewAt: int,
   first: int,
   outputTokens: int,
   spentTokens: int,
@@ -32,7 +33,7 @@ type Live = {
 }
 
 function idle(): Live {
-  return { busy: false, began: 0, mode: "requesting", received: 0, first: 0, outputTokens: 0, spentTokens: 0, rate: 0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], starts: [], results: [], retry: null }
+  return { busy: false, began: 0, mode: "requesting", received: 0, grewAt: 0, first: 0, outputTokens: 0, spentTokens: 0, rate: 0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], starts: [], results: [], retry: null }
 }
 
 function start(at: int): Live {
@@ -87,6 +88,9 @@ function handle(mut l: Live, e: dialog.Event, now: int) {
   if (l.first == 0 && (e.kind == "thinking" || e.kind == "text" || e.kind == "arguments")) {
     l.first = now
     l.sampledAt = now
+  }
+  if (e.kind == "thinking" || e.kind == "text" || e.kind == "arguments") {
+    l.grewAt = now
   }
   const usage = e.usage
   if (usage != null && usage.output > 0) {
