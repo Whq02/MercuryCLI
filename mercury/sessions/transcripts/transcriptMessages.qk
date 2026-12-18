@@ -332,13 +332,16 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
   let blocks: json.Value[] = []
   let row = ""
   let attached: dialog.Part[] = []
+  const worded = turn.parts.some(part => part.kind != "text" || ((part.attachment ?? "") == "" && !(part.meta ?? false)))
   for (const part of turn.parts) {
     if (part.kind == "text") {
       const kind = part.attachment ?? ""
       if (kind == "operator_rules") {
         continue
       }
-      if (kind == "user_context" || (kind != "" && part.fields != null)) {
+      if (!worded && (kind == "user_context" || (kind != "" && part.fields != null))) {
+        out.push(attachmentEntry(chain, at, kind, part.text, part.fields, part.row ?? null))
+      } else if (kind == "user_context" || (kind != "" && part.fields != null)) {
         attached.push(part)
       } else if (kind != "" || (part.meta ?? false)) {
         said(chain, at, blocks, out, turn.origin, id, row)

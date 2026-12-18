@@ -25,6 +25,17 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - a turn that fails before any reply shows the user row and an API Error card · a 401 or 500 from the provider · screen/messages · equal (f0819835)
 - tool rows folded (`Ran 1 bash command`) and opened on a click · any tool turn · screen/messages · equal (lane check); fold marks are ▸ ▾
 - the thinking row · a model that thinks · screen/messages · a fix for hidden notes is pinned, not decided
+- /compact's summary ends with the fold ledger (`## Fold ledger` and its index) · /compact after a few tool calls · engine/compaction/foldLedger · differs: `records` reads one fewer, ours writes no bound_prefix row (ac620151)
+- after /compact the files read before come back, five at most, a long one cut to its first lines · read files, then /compact · engine/compaction/fold/foldAttachments · equal in which files and their order; not seen again since the last fix to their text
+- after /compact the next request lists deferred tools, MCP instructions, the project's instructions and the skills ahead of the command's own rows · /compact, then a prompt · engine/messages/apiPlan, fold/foldAttachments · equal (b7221841)
+- /compact's line counts rows (`folded 9 messages … last 5 messages kept verbatim`) · /compact · commands/compact · differs: one fewer folded, no bound_prefix row (b7221841)
+- a run that stops on an ask nobody can answer ends `Blocked on the operator: …` with exit 1 · `quicksilver run "…"` in default mode, a Bash call · engine/loop/agentLoop · equal (d4ec5dbc)
+- a crewmate type's standing rule rides each of its turns, and a crewmate gets its skills list after its first tool call · `.mercury/agents/x.md` with `standingRule:`, a Crewmate call with crewmate_type · engine/attachments/sessionNotices, turnAttachments · equal (d4ec5dbc)
+- a tool whose input changed mid-conversation is told once (`These tools take different input now…`) · an MCP server that changes a tool's schema · engine/attachments/toolSchemaDelta · not seen
+- warnings told once before a turn (settings faults, hidden characters, project changes, history not on this computer) · a broken settings file, then a prompt · screen/chat/useChatSession · not seen
+- a road's note (`… model list unavailable — using the dated pins …`) kept as the reply's first text · a Groq, Cerebras or Fireworks model with no list · engine/loop/agentLoop · differs: kept in the conversation, not drawn while the reply streams
+- a fold on a substantive run carries the run's continuation capsule · a long run with edits, then a fold · engine/compaction/foldConversation · not seen
+- a local model's system text holds no memory-at-start, lineage or scratchpad line: they ride the first turn · a local/<name> model · engine/system-prompt/defaultSystemPrompt · not seen
 
 ## Side cards and pop-ups
 
