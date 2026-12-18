@@ -36,7 +36,7 @@ src/commands/concourse/concourse.ts -> mercury/commands/concourse/concourseComma
 src/commands/concourse/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/copyedit/copyedit.tsx -> mercury/commands/copyedit/copyeditCommand.qk
 src/commands/copyedit/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/crew/index.ts -> mercury/commands/crew/crewCommand.qk (attach, detach, send, cancel, renegotiate, receipts, seats and activity as today's; the directory with no verb is NotYet inside: it waits for crew/crewmates/projection)
+src/commands/crew/index.ts -> mercury/commands/crew/crewCommand.qk (attach, detach, send, cancel, renegotiate, receipts, seats and activity as today's)
 src/commands/critter/critter.tsx -> mercury/commands/critter/critterCommand.qk (NotYet inside)
 src/commands/critter/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/daemon/daemon.tsx -> mercury/commands/daemon/daemonCommand.qk (NotYet inside)

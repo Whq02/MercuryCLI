@@ -126,6 +126,7 @@ function settle(claimed: Claimed): int uses files, shell, screen, network, clock
   let target = claimed.target
   let selector = claimed.selector
   runnerRows.claimed(claimed.sid)
+  crewIdentity.bootCrewIdentity(claimed.sid, filesCwd.getCwd(""))
   systemPromptSections.clearSystemPromptSections()
   if (claimed.resume) {
     const resumed = transcriptReader.past(claimed.record)

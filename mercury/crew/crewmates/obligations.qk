@@ -170,6 +170,7 @@ function mintRow(args: UpsertObligationArgs, ordinal: int, now: int, id: string)
 }
 
 function underLock<T>(scope: string | null, run: () => T uses files, shell, clock, random): T uses files, shell, clock, random fails storeLock.LockBusy {
+  ledger.ensured(crewStoreRoot())
   return storeLock.withDaemonStoreLock("the crew obligations", storePath(scope), run)
 }
 
