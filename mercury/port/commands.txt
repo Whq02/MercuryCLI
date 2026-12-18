@@ -244,3 +244,4 @@ src/commands/llmhost/LlmHostDialog.tsx -> mercury/commands/llmhost/LlmHostDialog
 src/commands/submodels/SubModelPicker.tsx -> mercury/commands/submodels/SubModelPicker.qk
 src/commands/restart/words.ts -> mercury/commands/restart/restartCommand.qk (folded)
 src/commands/localsetup/LocalSetupDialog.tsx -> mercury/commands/localsetup/LocalSetupDialog.qk
+src/commands/verbs/extensionApi.ts -> mercury/commands/verbs/extensionApi.qk (a refused request and unreadable JSON are told in plain words, not zod's issue list or V8's parse message; redact hides the credential values of the environment, the stored sign-ins wait for platform/secrets/redactSecrets sessionSecretValues)

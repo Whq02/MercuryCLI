@@ -3,6 +3,7 @@ function run(command: string, rest: string[], given: Map<string, string[]>): int
     case "daemon": return daemonMain.daemonMain(rest)
     case "desktop-host": return nativeHost.desktopHostMain(rest)
     case "extensions": return extensionsCli.extensionsMain(rest)
+    case "extension-api": return subcommands.runAlone(extensionApi.EXTENSION_API, rest)
     case "acp": return acpServer.acpCommand(rest)
     case "auth": return subcommands.runGroup(auth.GROUP, rest)
     case "bridge": return subcommands.runAlone(editorBridge.BRIDGE, rest)

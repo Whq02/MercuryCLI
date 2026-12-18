@@ -365,3 +365,6 @@ src/integrations/desktop/nativeDriver.ts -> mercury/integrations/desktop/nativeD
 src/integrations/desktop/companionWire.ts -> mercury/integrations/desktop/companionWire.qk (companionWire.json's version, limits and messages are written in it)
 src/integrations/desktop/companionData.ts -> mercury/integrations/desktop/companionData.qk
 src/integrations/desktop/companionScreen.ts -> mercury/integrations/desktop/companionScreen.qk
+src/integrations/extension-services/bank.ts -> mercury/integrations/extension-services/bank.qk (bank.register stops before the folder's check with a NotYet naming models/hosting/bank.ts verifyBank; a refused request is told in plain words, not zod's issue list)
+src/integrations/extension-services/complete.ts -> mercury/integrations/extension-services/complete.qk
+src/integrations/extension-services/compute.ts -> mercury/integrations/extension-services/compute.qk (vast's client is the hosting vendors' NotYet)
