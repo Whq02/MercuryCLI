@@ -46,7 +46,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "general": return generalCommand.call(args, chatting)
     case "goal": return missionCommand.call(args, chatting)
     case "health": return healthCommand.call()
-    case "hooks": return hooksCommand.call()
+    case "hooks": return hooksCommand.call(command)
     case "imagesetup": return imagesetupCommand.call(command, args, chatting)
     case "jev": return jevCommand.call()
     case "keysetup": return keysetupCommand.call(args, chatting)

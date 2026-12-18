@@ -975,3 +975,8 @@ src/screen/concourse-model/sessionWarmth.ts -> not needed: entering a session fr
 src/screen/shell-output/ExpandShellOutputContext.tsx -> mercury/screen/messages/Messages.qk (folded: latestShellOutput, the latest shell output drawn whole)
 src/screen/model-picker/useEngineModel.ts -> mercury/screen/model-picker/useEngineModel.qk
 src/screen/tips/tipHistory.ts -> mercury/screen/tips/tipHistory.qk
+src/screen/event-hooks-menu/HooksConfigMenu.tsx -> mercury/screen/event-hooks-menu/HooksConfigMenu.qk (the hooks are read when the menu opens)
+src/screen/event-hooks-menu/SelectEventMode.tsx -> mercury/screen/event-hooks-menu/SelectEventMode.qk
+src/screen/event-hooks-menu/SelectMatcherMode.tsx -> mercury/screen/event-hooks-menu/SelectMatcherMode.qk
+src/screen/event-hooks-menu/SelectHookMode.tsx -> mercury/screen/event-hooks-menu/SelectHookMode.qk
+src/screen/event-hooks-menu/ViewHookMode.tsx -> mercury/screen/event-hooks-menu/ViewHookMode.qk

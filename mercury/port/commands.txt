@@ -50,7 +50,7 @@ src/commands/extensions/index.ts -> mercury/commands/catalogue/commandList.qk (f
 src/commands/feedback/feedback.tsx -> mercury/commands/feedback/feedbackCommand.qk (NotYet inside)
 src/commands/feedback/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/health/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/hooks/hooks.tsx -> mercury/commands/hooks/hooksCommand.qk (NotYet inside)
+src/commands/hooks/hooks.tsx -> mercury/commands/hooks/hooksCommand.qk
 src/commands/hooks/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/imagesetup/imagesetup.tsx -> mercury/commands/imagesetup/ImageSetupDialog.qk (with imagesetupCommand.qk; t test image is NotYet inside: it waits for a permission card asked from a popup)
 src/commands/imagesetup/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
