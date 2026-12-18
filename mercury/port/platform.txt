@@ -113,3 +113,9 @@ src/platform/git/gitignore.ts -> mercury/platform/git/gitignore.qk
 src/platform/git/gitExe.ts -> mercury/platform/git/gitExe.qk
 src/platform/logs/slowOperations.ts -> mercury/platform/logs/slowOperations.qk
 src/platform/files/mercuryTempDir.ts -> mercury/platform/files/mercuryTempDir.qk
+src/platform/remote-file-target/target.ts -> mercury/platform/remote-file-target/target.qk (the permission rule forms wait for rules' filesystem checks)
+src/platform/remote-file-target/notice.ts -> mercury/platform/remote-file-target/notice.qk
+src/platform/remote-files/prelude.ts -> mercury/platform/remote-files/prelude.qk
+src/platform/remote-files/connection.ts -> mercury/platform/remote-files/connection.qk
+src/platform/remote-files/ops.ts -> mercury/platform/remote-files/ops.qk
+src/platform/remote-files/hosts.ts -> mercury/platform/remote-files/hosts.qk
