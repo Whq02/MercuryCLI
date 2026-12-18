@@ -207,7 +207,7 @@ src/screen/tool-views/kit/FallbackToolUseErrorMessage.tsx -> mercury/screen/tool
 src/screen/tool-views/kit/MessageResponse.tsx -> mercury/screen/tool-views/kit/MessageResponse.qk
 src/screen/widgets/EffortStrip.tsx -> mercury/screen/widgets/EffortStrip.qk
 src/screen/widgets/InteractiveRow.tsx -> mercury/screen/widgets/InteractiveRow.qk
-src/screen/widgets/LiveGlyphs.tsx -> mercury/screen/widgets/LiveGlyphs.qk (NotYet inside)
+src/screen/widgets/LiveGlyphs.tsx -> mercury/screen/widgets/LiveGlyphs.qk
 src/screen/widgets/PaletteView.tsx -> mercury/screen/widgets/PaletteView.qk
 src/screen/widgets/RailPanel.tsx -> mercury/screen/widgets/RailPanel.qk
 src/screen/widgets/assets.tsx -> mercury/screen/widgets/assets.qk
@@ -706,3 +706,7 @@ src/screen/composer/useComposerWiring.ts -> not needed: React hook wiring; compo
 src/screen/composer/useComposerCrewmateRefs.ts -> not needed: React refs to the viewed crewmate; useComposerState.Facts carries its name
 src/screen/messages/inVirtualListContext.ts -> not needed: the screen library draws this (CtrlOToExpand takes inVirtualList as an argument)
 src/screen/messages/ctrlOToExpandHint.ts -> mercury/screen/messages/CtrlOToExpand.qk (folded)
+src/screen/widgets/NavigablePanes.tsx -> mercury/screen/widgets/NavigablePanes.qk (regionChrome, loading, emptyState and onTypeToCompose not ported: no caller passes them)
+src/screen/widgets/navigable-panes/views.tsx -> mercury/screen/widgets/navigable-panes/navigablePanesViews.qk
+src/screen/widgets/useNavigablePanes.ts -> mercury/screen/widgets/useNavigablePanes.qk
+src/screen/widgets/useOpenEventGate.ts -> not needed: a pane opened by a key never sees that key

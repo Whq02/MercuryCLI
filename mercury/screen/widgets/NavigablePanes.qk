@@ -1,0 +1,374 @@
+type ColumnDef<Row> = { key: string, header: string, width: int | null, align: "left" | "right", cell: (row: Row) => string }
+
+type RowAction<Row> = { key: string, label: string, hint: string, when: (row: Row) => bool }
+
+type SectionDef<Row> = { id: string, label: string, count: int | null, rows: Row[], emptyHint: string }
+
+type State = { nav: useNavigablePanes.NavState, selKey: string | null, top: int, landedAt: int }
+
+type Pressed<Row> = { state: State, act: "none" | "close" | "activate" | "action" | "slotInput" | "slotEscape", row: Row | null, action: string }
+
+type Geometry = {
+  layout: navigablePanesViews.Layout,
+  showNav: bool,
+  innerWidth: int,
+  mainWidth: int,
+  detailWidth: int,
+  detailVisible: bool,
+  infoVisible: bool,
+  viewportBudget: int,
+  listHeight: int,
+  splitDetailHeight: int,
+  idleSlack: int,
+  footerHeadText: string,
+  footerTailText: string,
+  footerText: string,
+  footerRows: int
+}
+
+type Footer = { viewportBudget: int, listHeight: int, slackRows: int, footerTailText: string, footerText: string, footerRows: int }
+
+const COL_GAP = 2
+const NAV_WIDTH = 22
+const DETAIL_WIDTH_WIDE = 40
+const DETAIL_WIDTH_MID = 34
+const VIEWPORT_RESERVE = 11
+const FRAME_SPARE_ROWS = 4
+const COMPOSER_SLOT_RESERVE = 2
+const SELECTED_ROW_OFFSET = -2
+const SEP = " \u{b7} "
+
+function pickLayout(cols: int): navigablePanesViews.Layout {
+  if (cols >= 140) {
+    return "wide"
+  }
+  if (cols >= 120) {
+    return "mid"
+  }
+  if (cols >= 100) {
+    return "fold"
+  }
+  return "inline"
+}
+
+function joined(parts: string[]): string {
+  return parts.filter(part => part != "").join(SEP)
+}
+
+function roundedShare(total: int, part: int, whole: int): int {
+  if (whole <= 0) {
+    return 0
+  }
+  const scaled = total * part
+  return scaled >= 0 ? (2 * scaled + whole) / (2 * whole) : 0 - (0 - 2 * scaled + whole) / (2 * whole)
+}
+
+function flexWidths<Row>(columns: ColumnDef<Row>[], natural: int[], total: int): int[] {
+  const gaps = COL_GAP * max(0, columns.length - 1)
+  let fixed = 0
+  let basis = 0
+  let flexible = 0
+  for (let i = 0; i < columns.length; i += 1) {
+    const width = columns[i].width
+    if (width != null) {
+      fixed += width
+    } else {
+      basis += min(natural[i], max(0, total))
+      flexible += 1
+    }
+  }
+  const free = total - gaps - fixed - basis
+  let out: int[] = []
+  let seen = 0
+  let grown = 0
+  let before = 0
+  for (let i = 0; i < columns.length; i += 1) {
+    const width = columns[i].width
+    if (width != null) {
+      out.push(width)
+      continue
+    }
+    const own = min(natural[i], max(0, total))
+    seen += 1
+    grown += own
+    const reach = free >= 0 ? roundedShare(free, seen, flexible) : roundedShare(free, grown, basis)
+    out.push(max(0, own + reach - before))
+    before = reach
+  }
+  return out
+}
+
+function cellsRow<Row>(columns: ColumnDef<Row>[], cells: string[], total: int): string {
+  const widths = flexWidths(columns, cells.map(cell => wrap.width(cell)), total)
+  let parts: string[] = []
+  for (let i = 0; i < columns.length; i += 1) {
+    const width = widths[i]
+    const fitted = wrap.clip(cells[i], width, "\u{2026}")
+    const pad = compositor.spaces(max(0, width - wrap.width(fitted)))
+    parts.push(columns[i].align == "right" ? pad + fitted : fitted + pad)
+  }
+  return compositor.fit(parts.join(compositor.spaces(COL_GAP)), max(0, total))
+}
+
+function ColumnHeader<Row>(columns: ColumnDef<Row>[], totalWidth: int, tokens: mercuryTokens.Tokens): string {
+  return cellsRow(columns, columns.map(c => color.paint(c.header, tokens.textMuted)), totalWidth)
+}
+
+function PaneRow<Row>(row: Row, index: int, columns: ColumnDef<Row>[], selected: bool, totalWidth: int, landedAt: int, g: LiveGlyphs.Glyphs, tokens: mercuryTokens.Tokens): string {
+  const cursor = LiveGlyphs.CursorCell(selected, tokens.accent, landedAt, g)
+  const line = cursor + cellsRow(columns, columns.map(c => c.cell(row)), max(0, totalWidth - 2))
+  return InteractiveRow.InteractiveRow([line], totalWidth, InteractiveRow.row(selected, false), `panesrow ${index}`, tokens)[0]
+}
+
+function sectionCount<Row>(s: SectionDef<Row>): int {
+  return s.count ?? s.rows.length
+}
+
+function SectionNav<Row>(sections: SectionDef<Row>[], active: int, width: int, tokens: mercuryTokens.Tokens): string[] {
+  let out = [compositor.fit(color.paint("sections", tokens.textMuted), width)]
+  for (let i = 0; i < sections.length; i += 1) {
+    const on = i == active
+    const count = color.paint(` (${sectionCount(sections[i])})`, tokens.textMuted)
+    const label = `${on ? `${glyphs.GLYPH.cursor} ` : "  "}${i < 9 ? `${i + 1} ` : "  "}${sections[i].label}`
+    const text = color.paint(wrap.clip(label, max(0, width - wrap.width(count)), "\u{2026}"), on ? tokens.accent : tokens.textMuted) + count
+    out.push(InteractiveRow.InteractiveRow([text], width, { ...InteractiveRow.row(on, false), directActivate: true }, `panessection ${i}`, tokens)[0])
+  }
+  return out
+}
+
+function TabStrip<Row>(sections: SectionDef<Row>[], active: int, width: int, tokens: mercuryTokens.Tokens): string {
+  let out = ""
+  let used = 0
+  for (let i = 0; i < sections.length && used < width; i += 1) {
+    const on = i == active
+    const gap = i == 0 ? 0 : COL_GAP
+    const room = max(0, width - used - gap)
+    const words = wrap.clip(`${sections[i].label} (${sectionCount(sections[i])})`, room, "")
+    const tab = on ? color.bold(words, tokens.accent) : color.paint(words, tokens.textMuted)
+    out += compositor.spaces(min(gap, width - used)) + (room > 0 ? click.zone(tab, `panessection ${i}`) : "")
+    used += gap + wrap.width(words)
+  }
+  return compositor.fit(out, width)
+}
+
+function sectionRows<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, section: int): Row[] {
+  return section < p.sections.length ? p.sections[section].rows : []
+}
+
+function shapeOf<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, pageSize: int): useNavigablePanes.NavShape {
+  const slot = p.composerSlot
+  const slotActive = slot != null && slot.active
+  return { sectionIds: p.sections.map(s => s.id), rowKeys: p.sections.map(s => s.rows.map(p.rowKey)), pageSize, active: p.sections.length > 0 && !slotActive, activates: p.activates, escapeOwned: slotActive }
+}
+
+function seeded<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, initialSectionId: string | null, initialRowKey: string | null): State {
+  let section = 0
+  let sel = 0
+  let found = false
+  if (initialRowKey != null) {
+    for (let s = 0; s < p.sections.length && !found; s += 1) {
+      const rows = p.sections[s].rows
+      for (let i = 0; i < rows.length && !found; i += 1) {
+        if (p.rowKey(rows[i]) == initialRowKey) {
+          section = s
+          sel = i
+          found = true
+        }
+      }
+    }
+  }
+  if (!found && initialSectionId != null) {
+    for (let s = 0; s < p.sections.length && !found; s += 1) {
+      if (p.sections[s].id == initialSectionId) {
+        section = s
+        found = true
+      }
+    }
+  }
+  return settled(p, { nav: useNavigablePanes.useNavigablePanes(section, sel), selKey: null, top: max(0, sel + SELECTED_ROW_OFFSET), landedAt: 0 })
+}
+
+function settled<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: State): State {
+  const nav = useNavigablePanes.settled(s.nav, shapeOf(p, 1))
+  const rows = sectionRows(p, nav.section)
+  let sel = min(nav.sel, max(0, rows.length - 1))
+  const key = s.selKey
+  if (key != null && rows.length > 0 && p.rowKey(rows[sel]) != key) {
+    for (let i = 0; i < rows.length; i += 1) {
+      if (p.rowKey(rows[i]) == key) {
+        sel = i
+      }
+    }
+  }
+  return { ...s, nav: { ...nav, sel }, selKey: sel < rows.length ? p.rowKey(rows[sel]) : null }
+}
+
+function selectedRow<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: State): Row | null {
+  const rows = sectionRows(p, s.nav.section)
+  return s.nav.sel < rows.length ? rows[s.nav.sel] : null
+}
+
+function activeSectionId<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: State): string | null {
+  const nav = settled(p, s).nav
+  return nav.section < p.sections.length ? p.sections[nav.section].id : null
+}
+
+function selectedKey<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: State): string | null {
+  return settled(p, s).selKey
+}
+
+function hintOf<Row>(a: RowAction<Row>): string {
+  return a.hint != "" ? a.hint : `${a.key} ${a.label}`
+}
+
+function footerOf<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: State, reserved: int, termRows: int, innerWidth: int, layout: navigablePanesViews.Layout, detailVisible: bool, contentRows: int, head: string, hints: string): Footer {
+  const slot = p.composerSlot
+  const slotRows = slot != null && slot.node.length > 0 ? slot.rows ?? COMPOSER_SLOT_RESERVE : 0
+  const split = layout == "fold" || layout == "inline"
+  const detailBaseRows = s.nav.detailRows + 1
+  const viewportBudget = geometry.viewportRows(termRows, VIEWPORT_RESERVE + max(0, reserved - 1) + slotRows, 3, max(0, termRows))
+  const listCap = detailVisible && split ? geometry.viewportRows(viewportBudget, detailBaseRows + 1, 3, max(0, viewportBudget)) : viewportBudget
+  const listHeight = max(min(1, listCap), min(listCap, contentRows))
+  const slackRows = detailVisible && split ? max(0, viewportBudget - listHeight - detailBaseRows - 2) : 0
+  const resizeActive = split && slackRows == 0
+  const live = p.sections.length > 0
+  const tail = slot != null && slot.active ? "esc composer" : s.nav.level == "detail" ? joined(["\u{2191}\u{2193} select \u{b7} pgup/pgdn page", resizeActive ? "+/- size" : "", p.detailFooterHints, "\u{2190}/esc back"]) : joined([live && p.sections.length > 1 ? "tab/1-9 section" : "", p.footerHints, p.closeHint != "" ? p.closeHint : "esc close"])
+  const footerText = joined([head, hints, tail])
+  return { viewportBudget, listHeight, slackRows, footerTailText: tail, footerText, footerRows: wrap.lines(footerText, max(1, innerWidth)).length }
+}
+
+function geometryOf<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: State, cols: int, termRows: int): Geometry {
+  const layout = pickLayout(cols)
+  const showNav = p.sections.length > 1
+  const rows = sectionRows(p, s.nav.section)
+  const row = selectedRow(p, s)
+  const side = layout == "wide" || layout == "mid"
+  const split = !side
+  const detailVisible = s.nav.level == "detail" && row != null
+  const detailWidth = layout == "wide" ? DETAIL_WIDTH_WIDE : DETAIL_WIDTH_MID
+  const infoVisible = p.sideInfo != null && row != null && !detailVisible && side
+  const navW = showNav && (layout == "wide" || (layout == "mid" && !detailVisible && !infoVisible)) ? NAV_WIDTH + 2 : 0
+  const sideW = (side && detailVisible) || infoVisible ? detailWidth + 2 : 0
+  const innerWidth = geometry.innerWidth(cols, true, 1, 0)
+  const mainWidth = max(0, innerWidth - navW - sideW)
+  const contentRows = max(max(rows.length, showNav ? p.sections.length : 0), 1)
+  const slot = p.composerSlot
+  const listing = p.sections.length > 0 && !(slot != null && slot.active) && s.nav.level != "detail"
+  const hints = listing && row != null ? p.rowActions.filter(a => a.when(row)).map(a => hintOf(a)).join(SEP) : ""
+  const head = listing && rows.length > 0 ? `\u{2191}\u{2193} select \u{b7} pgup/pgdn page${SEP}\u{21b5}/\u{2192} view` : ""
+  let geo = footerOf(p, s, 1, termRows, innerWidth, layout, detailVisible, contentRows, head, hints)
+  if (geo.footerRows != 1) {
+    const next = footerOf(p, s, geo.footerRows, termRows, innerWidth, layout, detailVisible, contentRows, head, hints)
+    geo = next.footerRows != geo.footerRows ? footerOf(p, s, next.footerRows, termRows, innerWidth, layout, detailVisible, contentRows, head, hints) : next
+  }
+  const idleRows = !detailVisible && split && p.sideInfo != null ? max(0, geo.viewportBudget - geo.listHeight - 3) : 0
+  const lack = p.sideInfoLack
+  const paneLacks = idleRows >= 6 && row != null && lack != null ? lack(row, innerWidth - 4, idleRows - 2) : 0
+  const slotBorrows = slot != null && slot.node.length > 0 ? max(0, (slot.paints ?? 0) - (slot.rows ?? COMPOSER_SLOT_RESERVE)) : 0
+  const frameSpare = max(0, FRAME_SPARE_ROWS - (p.headerLine.length > 0 ? 2 : 0) - slotBorrows)
+  const spareTaken = min(paneLacks, frameSpare)
+  const listGives = min(paneLacks - spareTaken, max(0, geo.listHeight - 1))
+  return {
+    layout,
+    showNav,
+    innerWidth,
+    mainWidth,
+    detailWidth,
+    detailVisible,
+    infoVisible,
+    viewportBudget: geo.viewportBudget,
+    listHeight: geo.listHeight - listGives,
+    splitDetailHeight: s.nav.detailRows + 1 + geo.slackRows,
+    idleSlack: idleRows + spareTaken + listGives,
+    footerHeadText: head,
+    footerTailText: geo.footerTailText,
+    footerText: geo.footerText,
+    footerRows: geo.footerRows
+  }
+}
+
+function moved<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: State, nav: useNavigablePanes.NavState, cols: int, termRows: int, now: int): State {
+  const settledNav = useNavigablePanes.settled(nav, shapeOf(p, 1))
+  const rows = sectionRows(p, settledNav.section)
+  const sel = min(settledNav.sel, max(0, rows.length - 1))
+  let next: State = { ...s, nav: { ...settledNav, sel }, selKey: sel < rows.length ? p.rowKey(rows[sel]) : null }
+  const before = s.nav
+  if (before.section != settledNav.section || before.sel != sel || before.level != settledNav.level || before.detailRows != settledNav.detailRows) {
+    const geo = geometryOf(p, next, cols, termRows)
+    next.top = min(max(0, sel + SELECTED_ROW_OFFSET), max(0, rows.length - geo.listHeight))
+  }
+  next.landedAt = before.section != settledNav.section ? 0 : before.sel != sel ? now : s.landedAt
+  return next
+}
+
+function pressed<Row>(state: State, act: "none" | "close" | "activate" | "action" | "slotInput" | "slotEscape", row: Row | null, action: string): Pressed<Row> {
+  return { state, act, row, action }
+}
+
+function navigated<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: State, r: useNavigablePanes.NavPressed, cols: int, termRows: int, now: int): Pressed<Row> {
+  const nothing: Row | null = null
+  if (r.act == "escape") {
+    return pressed(s, "slotEscape", nothing, "")
+  }
+  if (r.act == "close") {
+    return pressed(s, "close", nothing, "")
+  }
+  const next = moved(p, s, r.state, cols, termRows, now)
+  if (r.act == "activate") {
+    const rows = sectionRows(p, r.state.section)
+    return pressed(next, "activate", rows.length > 0 ? rows[min(r.state.sel, rows.length - 1)] : nothing, "")
+  }
+  return pressed(next, "none", nothing, "")
+}
+
+function press<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, start: State, key: keys.Key, cols: int, termRows: int, now: int): Pressed<Row> {
+  const nothing: Row | null = null
+  const s = settled(p, start)
+  const shape = shapeOf(p, geometryOf(p, s, cols, termRows).listHeight)
+  const r = useNavigablePanes.press(s.nav, shape, key)
+  if (r.act != "pass") {
+    return navigated(p, s, r, cols, termRows, now)
+  }
+  const slot = p.composerSlot
+  if (slot != null && slot.active) {
+    return pressed(s, key.name == "escape" ? "none" : "slotInput", nothing, "")
+  }
+  const row = selectedRow(p, s)
+  const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  if (shape.active && s.nav.level != "detail" && row != null && typed != "") {
+    for (const a of p.rowActions) {
+      if (a.key.length == 1 && typed == a.key && a.when(row)) {
+        return pressed(s, "action", row, a.key)
+      }
+    }
+  }
+  return pressed(s, "none", nothing, "")
+}
+
+function clicked<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, start: State, verb: string, index: int, cols: int, termRows: int, now: int): Pressed<Row> {
+  const nothing: Row | null = null
+  const s = settled(p, start)
+  const shape = shapeOf(p, geometryOf(p, s, cols, termRows).listHeight)
+  if (verb == "panessection" && index >= 0 && index < p.sections.length) {
+    return navigated(p, s, { state: useNavigablePanes.setSection(s.nav, shape, index), act: "none" }, cols, termRows, now)
+  }
+  if (verb == "panesrow" && index >= 0 && index < sectionRows(p, s.nav.section).length) {
+    if (index == s.nav.sel) {
+      return navigated(p, s, useNavigablePanes.activateCurrent(s.nav, shape), cols, termRows, now)
+    }
+    return navigated(p, s, { state: useNavigablePanes.selectRow(s.nav, shape, index), act: "none" }, cols, termRows, now)
+  }
+  const row = selectedRow(p, s)
+  if (verb == "paneshint" && index >= 0 && index < p.rowActions.length && row != null && p.rowActions[index].when(row)) {
+    return pressed(s, "action", row, p.rowActions[index].key)
+  }
+  return pressed(s, "none", nothing, "")
+}
+
+function NavigablePanes<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, start: State, cols: int, termRows: int, compact: bool, g: LiveGlyphs.Glyphs): string[] {
+  const s = settled(p, start)
+  const geo = geometryOf(p, s, cols, termRows)
+  const tokens = useMercuryTokens.tokens()
+  const body = navigablePanesViews.panesBodyOf(p, s, geo, g, tokens)
+  return navigablePanesViews.panesFrameOf(p, s, geo, body, cols, termRows, compact, tokens)
+}
