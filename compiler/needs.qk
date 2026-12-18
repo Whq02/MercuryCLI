@@ -240,7 +240,15 @@ function publish(mut t: schema.Tree, mut b: schema.Table) {
     b.error = b.effectError
     b.lacks = b.effectLacks
   } else if (b.deferred >= 0 && b.inferred.size == 0) {
-    diag.reject(t, b, b.deferred, outcomes.EMPTY)
+    let found: string[] = []
+    for (const id of b.empties) {
+      b.error = ""
+      diag.reject(t, b, id, outcomes.EMPTY)
+      if (found.length < 12 && found.indexOf(b.error) < 0) {
+        found.push(b.error)
+      }
+    }
+    b.error = found.join("\n")
   }
 }
 

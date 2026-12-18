@@ -1,7 +1,7 @@
 const SPAN = 16777216
 
 function empty(): schema.Table {
-  return { symbols: new Map(), signatures: [], functions: [], initializers: [], mains: [], globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], wrote: 0, locals: [], idle: new Map(), divided: -1, escaping: new Map(), needed: [], callbacks: new Map(), forwards: new Map(), collected: new Map(), effectError: "", effectLacks: "", inferred: new Map(), deferred: -1, pending: [], misfit: -1, wanted: 0, open: -1, wide: -1, floating: new Map(), kept: [], spans: [], closing: false, rescued: new Map(), lacks: "", claims: false, error: "" }
+  return { symbols: new Map(), signatures: [], functions: [], initializers: [], mains: [], globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], wrote: 0, locals: [], idle: new Map(), divided: -1, escaping: new Map(), needed: [], callbacks: new Map(), forwards: new Map(), collected: new Map(), effectError: "", effectLacks: "", inferred: new Map(), deferred: -1, empties: [], pending: [], misfit: -1, wanted: 0, open: -1, wide: -1, floating: new Map(), kept: [], spans: [], closing: false, rescued: new Map(), lacks: "", claims: false, error: "" }
 }
 
 function root(mut t: schema.Tree, mut b: schema.Table, root: int, file: int) {
