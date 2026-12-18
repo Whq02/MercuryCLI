@@ -467,3 +467,229 @@ door function getModelChoice(): ModelChoice | null {
 door function setModelChoice(model: string, signOuts: int | null) {
   modelChoice = { model, signOuts }
 }
+
+type AskChannel = "operator" | "sdk" | "none"
+
+type InvokedSkillInfo = { skillName: string, skillPath: string, content: string, invokedAt: int, agentId: string | null }
+
+type LastApiRequest = { model: string, request: json.Value }
+
+let projectRoot = ""
+let sessionProjectDir: string | null = null
+let planSlugCache: Map<string, string> = new Map()
+let lastInteractionTime = 0
+let interactionDirty = false
+let sdkBetas: string[] | null = null
+let modelStrings: json.Value = null
+let clientType = "cli"
+let questionPreviewFormat: string | null = null
+let strictToolResultPairing = false
+let sessionPersistenceDisabled = false
+let lastMainRequestId: string | null = null
+let lastApiCompletionTimestamp: int | null = null
+let lastAPIRequest: json.Value = null
+let promptId: string | null = null
+let invokedSkills: Map<string, InvokedSkillInfo> = new Map()
+let registeredHooks: Map<string, json.Value[]> | null = null
+
+function getAskChannel(): AskChannel {
+  if (!runtimePosture.isSessionMarkedNonInteractive()) {
+    return "operator"
+  }
+  return runtimePosture.canAnswerAsks() ? "sdk" : "none"
+}
+
+function canAnswerAsks(): bool {
+  return getAskChannel() != "none"
+}
+
+function getSessionKind(): sessionKind.SessionKind {
+  return runtimePosture.sessionKindOf() == "oculus" ? "oculus" : "headless"
+}
+
+function getIsInteractive(): bool {
+  return !getIsNonInteractiveSession()
+}
+
+door function getSessionProjectDir(): string | null {
+  return sessionProjectDir
+}
+
+door function setSessionProjectDir(dir: string | null) {
+  sessionProjectDir = dir
+}
+
+door function knownProjectRoot(): string {
+  return projectRoot
+}
+
+door function setProjectRoot(next: string) {
+  projectRoot = unicodeNormalize.normalize(next, "NFC")
+}
+
+function getProjectRoot(): string uses files, shell {
+  const had = knownProjectRoot()
+  return had != "" ? had : getOriginalCwd()
+}
+
+function setOriginalCwd(next: string) {
+  filesCwd.keep(unicodeNormalize.normalize(next, "NFC"))
+}
+
+door function getPlanSlug(id: string): string | null {
+  return planSlugCache.get(id)
+}
+
+door function setPlanSlug(id: string, slug: string) {
+  planSlugCache.set(id, slug)
+}
+
+door function forgetPlanSlug(id: string) {
+  planSlugCache.delete(id)
+}
+
+door function updateLastInteractionTime(immediate: bool) uses clock {
+  if (immediate) {
+    lastInteractionTime = clock.now()
+    interactionDirty = false
+  } else {
+    interactionDirty = true
+  }
+}
+
+door function flushInteractionTime() uses clock {
+  if (interactionDirty) {
+    lastInteractionTime = clock.now()
+    interactionDirty = false
+  }
+}
+
+door function getLastInteractionTime(): int uses clock {
+  if (lastInteractionTime == 0) {
+    lastInteractionTime = clock.now()
+  }
+  return lastInteractionTime
+}
+
+door function getSdkBetas(): string[] | null {
+  return sdkBetas
+}
+
+door function setSdkBetas(betas: string[] | null) {
+  sdkBetas = betas
+}
+
+door function getModelStrings(): json.Value {
+  return modelStrings
+}
+
+door function setModelStrings(strings: json.Value) {
+  modelStrings = strings
+}
+
+door function setClientType(kind: string) {
+  clientType = kind
+}
+
+door function getClientType(): string {
+  return clientType
+}
+
+door function getStrictToolResultPairing(): bool {
+  return strictToolResultPairing
+}
+
+door function getQuestionPreviewFormat(): string | null {
+  return questionPreviewFormat
+}
+
+door function setQuestionPreviewFormat(format: string | null) {
+  questionPreviewFormat = format
+}
+
+function preferThirdPartyAuthentication(): bool {
+  return !getIsInteractive() && getClientType() != "mercury-editor"
+}
+
+door function setSessionPersistenceDisabled(value: bool) {
+  sessionPersistenceDisabled = value
+}
+
+door function isSessionPersistenceDisabled(): bool {
+  return sessionPersistenceDisabled
+}
+
+function getIsRemoteMode(): bool {
+  return false
+}
+
+door function getLastMainRequestId(): string | null {
+  return lastMainRequestId
+}
+
+door function setLastMainRequestId(requestId: string | null) {
+  lastMainRequestId = requestId
+}
+
+door function getLastApiCompletionTimestamp(): int | null {
+  return lastApiCompletionTimestamp
+}
+
+door function setLastApiCompletionTimestamp(timestamp: int | null) {
+  lastApiCompletionTimestamp = timestamp
+}
+
+door function setLastAPIRequest(request: json.Value) {
+  lastAPIRequest = request
+}
+
+door function getLastAPIRequest(): json.Value {
+  return lastAPIRequest
+}
+
+door function getPromptId(): string | null {
+  return promptId
+}
+
+door function setPromptId(id: string | null) {
+  promptId = id
+}
+
+door function addInvokedSkill(skillName: string, skillPath: string, content: string, agentId: string | null) uses clock {
+  invokedSkills.set(`${agentId ?? ""}:${skillName}`, { skillName, skillPath, content, invokedAt: clock.now(), agentId })
+}
+
+door function getInvokedSkillsForAgent(agentId: string | null): Map<string, InvokedSkillInfo> {
+  const out: Map<string, InvokedSkillInfo> = new Map()
+  for (const [key, skill] of invokedSkills) {
+    if (skill.agentId == agentId) {
+      out.set(key, skill)
+    }
+  }
+  return out
+}
+
+door function clearInvokedSkillsForAgent(agentId: string) {
+  for (const [key, skill] of invokedSkills.entries()) {
+    if (skill.agentId == agentId) {
+      invokedSkills.delete(key)
+    }
+  }
+}
+
+door function registerHookCallbacks(hooks: Map<string, json.Value[]>) {
+  let held = registeredHooks ?? new Map()
+  for (const [event, matchers] of hooks) {
+    const list = held.get(event) ?? []
+    held.set(event, list.concat(matchers))
+  }
+  registeredHooks = held
+}
+
+door function getRegisteredHooks(): Map<string, json.Value[]> | null {
+  return registeredHooks
+}
+
+door function clearRegisteredExtensionHooks() {
+  registeredHooks = null
+}
