@@ -1,5 +1,290 @@
-const ADAPTER: resourceContracts.ResourceAdapter = { kind: "git", describe: prompts.RESOURCE_GIT_DESCRIBE, resolve: (ref, _ctx) => waiting(ref) }
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "git", describe: prompts.RESOURCE_GIT_DESCRIBE, resolve: (ref, ctx) => resolveGit(ref, ctx) }
+const REGION_REF = regex.compile("^(gc-[a-f0-9]+)/(gr-[a-f0-9]+)$", "")
+const SOURCE_LINE = regex.compile("[^\\n]*\\n|[^\\n]+$", "g")
 
-function waiting(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult fails resourceContracts.NotYet {
-  fail resourceContracts.NotYet { asked: `${ref.canonical}: not built yet \u{2014} waits for platform/git-graph/contracts and plan` }
+function record(text: string): json.Value {
+  return wirecore.parse(text)
+}
+
+function unavailable(note: string): resourceContracts.ResourceResult {
+  return resourceContracts.missing("unavailable", note)
+}
+
+function denied(named: string, cwd: string): bool uses files, shell, random {
+  const verdict = referencePaths.repositoryReadDecision("Read", named, { kind: "map", map: new Map() }, permissionDoor.toolPermissionContext(), cwd)
+  return verdict != null && verdict.behavior == "deny"
+}
+
+function sourceLines(text: string): string[] {
+  return regex.all(SOURCE_LINE, text).map(m => text.slice(m.start, m.end))
+}
+
+function resolveGit(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, clock, random, screen {
+  if (!gitGraphContracts.gitGraphEnabled()) {
+    return unavailable("the git work graph is disabled (MERCURY_GIT_GRAPH=0)")
+  }
+  const parts = ref.id.split("/")
+  const sub = parts[0] ?? ""
+  const rest = parts.slice(1).join("/")
+  const root = ctx.cwd
+  if (sub == "status") {
+    const read = observe.gitStatus(root)
+    const s = read.status
+    if (s == null) {
+      return unavailable(read.unavailable?.note ?? "")
+    }
+    let structured: Map<string, json.Value> = new Map()
+    structured.set("branch", s.branch)
+    const upstream = s.upstream
+    if (upstream != null) {
+      structured.set("upstream", upstream)
+    } else {
+      structured.set("upstream", null)
+    }
+    structured.set("ahead", s.ahead)
+    structured.set("behind", s.behind)
+    structured.set("head", s.head)
+    structured.set("digest", s.digest)
+    structured.set("files", record(json.stringify(s.files.slice(0, 100))))
+    return resourceContracts.found({ ref: "mercury://git/status", kind: "git", title: `${s.branch} @ ${s.head.slice(0, 8)}`, summary: s.clean ? "clean" : `${s.files.length} changed file(s) \u{b7} digest ${s.digest}`, version: s.digest, mutable: true, structured: { kind: "map", map: structured } })
+  }
+  if (sub == "diff") {
+    const scope: "staged" | "worktree" = ref.selectors.child == "staged" ? "staged" : "worktree"
+    const read = observe.gitDiff(root, { scope })
+    const d = read.diff
+    if (d == null) {
+      return unavailable(read.unavailable?.note ?? "")
+    }
+    let hunks: json.Value[] = []
+    for (const h of d.hunks) {
+      let row: Map<string, json.Value> = new Map()
+      row.set("id", h.id)
+      row.set("file", h.file)
+      row.set("header", h.header)
+      row.set("additions", h.additions)
+      row.set("deletions", h.deletions)
+      hunks.push({ kind: "map", map: row })
+    }
+    let structured: Map<string, json.Value> = new Map()
+    structured.set("scope", scope)
+    structured.set("files", record(json.stringify(d.files)))
+    structured.set("hunks", hunks)
+    structured.set("truncated", d.truncated)
+    return resourceContracts.found({ ref: `mercury://git/diff${scope == "staged" ? "?child=staged" : ""}`, kind: "git", title: `${scope} diff`, summary: `${d.files.length} file(s) \u{b7} ${d.hunks.length} hunk(s)${d.truncated ? " \u{b7} TRUNCATED" : ""}`, mutable: true, structured: { kind: "map", map: structured } })
+  }
+  if (sub == "at") {
+    if (!rest.includes("/")) {
+      return resourceContracts.missing("absent", "git/at needs <ref>/<path>")
+    }
+    const split = observe.splitRefPath(root, rest, false)
+    if (split == null || split.path == "") {
+      return unavailable(`no ref prefix of '${rest}' resolves to a commit here`)
+    }
+    const read = observe.gitFileAtRef(root, split.ref, split.path)
+    const f = read.file
+    if (f == null) {
+      return unavailable(read.unavailable?.note ?? "")
+    }
+    return resourceContracts.found({ ref: `mercury://git/at/${split.ref}/${split.path}`, kind: "git", title: `${split.path} @ ${split.ref}`, summary: `${f.bytes} byte(s)${f.truncated ? " \u{b7} TRUNCATED at 400KB" : ""}${f.binary ? " \u{b7} BINARY (text not faithful)" : ""}`, version: split.ref, mutable: false, text: f.binary ? `(binary blob \u{2014} ${f.bytes} byte(s); content not rendered)` : f.text })
+  }
+  if (sub == "tree") {
+    const split = rest != "" ? observe.splitRefPath(root, rest, true) : null
+    if (split == null) {
+      return rest != "" ? unavailable(`no ref prefix of '${rest}' resolves to a commit here`) : resourceContracts.missing("absent", "git/tree needs <ref>[/<path>]")
+    }
+    const subPath = split.path
+    const read = observe.gitTreeAtRef(root, split.ref, subPath)
+    const whole = read.tree
+    if (whole == null) {
+      return unavailable(read.unavailable?.note ?? "")
+    }
+    const entries = whole.entries.filter(e => !denied(subPath != "" ? `${subPath}/${e.name}` : e.name, root))
+    let t = whole
+    t.entries = entries
+    let lines = entries.map(e => `${e.type}\t${e.name}${e.size != null ? `\t${e.size}` : ""}`)
+    lines = lines.concat(referencePaths.withheldLine(whole.entries.length - entries.length, "entry", "entries"))
+    return resourceContracts.found({ ref: `mercury://git/tree/${split.ref}${subPath != "" ? `/${subPath}` : ""}`, kind: "git", title: `${split.ref}${subPath != "" ? `:${subPath}` : ""}`, summary: `${entries.length} entr${entries.length == 1 ? "y" : "ies"}${t.truncated ? " \u{b7} TRUNCATED" : ""}`, version: split.ref, mutable: false, structured: record(json.stringify(t)), text: lines.join("\n") })
+  }
+  if (sub == "compare") {
+    const dots = rest.indexOf("...")
+    if (dots <= 0) {
+      return resourceContracts.missing("absent", "git/compare needs <base>...<head>")
+    }
+    const read = observe.gitCompare(root, rest.slice(0, dots), rest.slice(dots + 3))
+    const c = read.compare
+    if (c == null) {
+      return unavailable(read.unavailable?.note ?? "")
+    }
+    return resourceContracts.found({ ref: `mercury://git/compare/${rest}`, kind: "git", title: `${c.base}...${c.head}`, summary: `+${c.ahead} / -${c.behind} \u{b7} merge-base ${c.mergeBase.slice(0, 8)} \u{b7} ${c.files.length} file(s)`, mutable: false, structured: record(json.stringify(c)) })
+  }
+  if (sub == "file") {
+    if (rest == "") {
+      return resourceContracts.missing("absent", "git/file needs a path")
+    }
+    const read = observe.gitStatus(root)
+    const s = read.status
+    if (s == null) {
+      return unavailable(read.unavailable?.note ?? "")
+    }
+    const entry = s.files.find(f => f.path == rest)
+    const diffRead = observe.gitDiff(root, { scope: "worktree", paths: [rest] })
+    const hunks = diffRead.diff?.hunks ?? []
+    let hunkRows: json.Value[] = []
+    for (const h of hunks) {
+      let row: Map<string, json.Value> = new Map()
+      row.set("id", h.id)
+      row.set("header", h.header)
+      row.set("lines", record(json.stringify(h.lines)))
+      hunkRows.push({ kind: "map", map: row })
+    }
+    let structured: Map<string, json.Value> = new Map()
+    structured.set("state", entry == null ? null : record(json.stringify(entry)))
+    structured.set("hunks", hunkRows)
+    const summary = entry == null ? "unchanged in the work graph" : `${entry.kind}${entry.staged != "" ? ` staged:${entry.staged}` : ""}${entry.unstaged != "" ? ` unstaged:${entry.unstaged}` : ""} \u{b7} ${hunks.length} hunk(s)`
+    return resourceContracts.found({ ref: `mercury://git/file/${rest}`, kind: "git", title: rest, summary, mutable: true, structured: { kind: "map", map: structured } })
+  }
+  if (sub == "commit") {
+    if (rest == "") {
+      return resourceContracts.missing("absent", "git/commit needs a sha")
+    }
+    const read = observe.gitCommitMeta(root, rest)
+    const c = read.meta
+    if (c == null) {
+      return resourceContracts.missing("absent", read.unavailable?.note ?? "")
+    }
+    return resourceContracts.found({ ref: `mercury://git/commit/${c.sha}`, kind: "git", title: `${c.sha.slice(0, 8)} ${c.subject.slice(0, 60)}`, summary: `${c.author} \u{b7} ${c.date} \u{b7} ${c.files.length} file(s)`, version: c.sha, mutable: false, structured: record(json.stringify(c)) })
+  }
+  if (sub == "worktree") {
+    const read = observe.gitWorktrees(root)
+    const w = read.worktrees
+    if (w == null) {
+      return unavailable(read.unavailable?.note ?? "")
+    }
+    let structured: Map<string, json.Value> = new Map()
+    structured.set("worktrees", record(json.stringify(w)))
+    return resourceContracts.found({ ref: "mercury://git/worktree", kind: "git", title: "worktrees", summary: `${w.length} worktree(s)`, mutable: false, structured: { kind: "map", map: structured } })
+  }
+  if (sub == "conflict") {
+    return conflict(ref, ctx, rest)
+  }
+  if (sub == "plan") {
+    return plan(ref, ctx, rest)
+  }
+  return resourceContracts.missing("absent", `unknown git sub-resource '${sub}' \u{2014} status \u{b7} diff \u{b7} file/<path> \u{b7} commit/<sha> \u{b7} worktree \u{b7} conflict/<id> \u{b7} plan/<id>`)
+}
+
+function conflict(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext, rest: string): resourceContracts.ResourceResult uses files, shell, random {
+  const root = ctx.cwd
+  const read = observe.gitConflicts(root, ctx.owner)
+  const observed = read.conflicts
+  if (observed == null) {
+    return unavailable(read.unavailable?.note ?? "")
+  }
+  const all = observed.filter(c => !denied(c.path, root))
+  if (rest == "") {
+    return resourceContracts.found({ ref: "mercury://git/conflict", kind: "git", title: "conflicts", summary: `${all.length} unmerged path(s)`, mutable: true, children: all.map(c => ({ ref: `mercury://git/conflict/${c.id}`, title: c.path, summary: `ours ${c.ours.length}L \u{b7} theirs ${c.theirs.length}L` })) })
+  }
+  const regionMatches = regex.all(REGION_REF, rest)
+  if (regionMatches.length > 0) {
+    const matched = regionMatches[0]
+    const fileId = regex.group(matched, rest, 1) ?? ""
+    const regionId = regex.group(matched, rest, 2) ?? ""
+    const file = all.find(c => c.id == fileId)
+    const region = file?.regions?.find(r => r.id == regionId)
+    if (file == null || region == null) {
+      return resourceContracts.missing("absent", `region ${regionId} is absent or stale`)
+    }
+    const side = ref.selectors.child ?? ""
+    if (side != "" && !["ours", "theirs", "base"].includes(side)) {
+      return resourceContracts.missing("absent", `unknown region side '${side}'`)
+    }
+    const part = side == "ours" ? region.ours : side == "theirs" ? region.theirs : side == "base" ? region.base : { text: region.raw, line: region.startLine }
+    if (part == null) {
+      return resourceContracts.missing("absent", `region ${region.id} has no base section`)
+    }
+    const lines = sourceLines(part.text)
+    let numbered: string[] = []
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i]
+      const bare = line.endsWith("\r\n") ? line.slice(0, line.length - 2) : line.endsWith("\n") ? line.slice(0, line.length - 1) : line
+      numbered.push(`${part.line + i}\t${bare}`)
+    }
+    const view = resourceContracts.boundedTextView(numbered.join("\n"), ref.selectors, 80, false)
+    return resourceContracts.found({ ref: ref.canonical, kind: "git", title: `${file.path} ${region.id}${side != "" ? ` ${side}` : ""}`, summary: `source lines ${part.line}-${part.line + max(0, lines.length - 1)}`, mutable: true, text: view.text, page: view.page })
+  }
+  const hit = all.find(c => c.id == rest || observe.conflictId(rest) == c.id || c.path == rest)
+  if (hit == null) {
+    return resourceContracts.missing("absent", `no unmerged conflict '${rest}' here`)
+  }
+  let bare = hit
+  bare.regions = null
+  const view = resourceContracts.boundedTextView((hit.regions ?? []).map(r => `${r.id} lines ${r.startLine}-${r.endLine} \u{2014} mercury://git/conflict/${hit.id}/${r.id}`).join("\n"), ref.selectors, 80, false)
+  return resourceContracts.found({ ref: `mercury://git/conflict/${hit.id}`, kind: "git", title: hit.path, summary: `base ${hit.base.length}L \u{b7} ours ${hit.ours.length}L \u{b7} theirs ${hit.theirs.length}L (bounded heads)`, mutable: true, structured: record(json.stringify(bare)), text: view.text, page: view.page })
+}
+
+function plan(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext, rest: string): resourceContracts.ResourceResult {
+  if (rest == "") {
+    return resourceContracts.missing("absent", "git/plan needs an id (gp-\u{2026})")
+  }
+  const p = gitPlan.getPlan(ctx.owner, rest)
+  if (p == null) {
+    if (gitPlan.planExpired(ctx.owner, rest)) {
+      return resourceContracts.missing("expired", `plan '${rest}' fell off the bounded ring (16 kept) \u{2014} re-prepare`)
+    }
+    return resourceContracts.missing("absent", `no plan '${rest}' in this conversation`)
+  }
+  let structured: Map<string, json.Value> = new Map()
+  structured.set("state", p.state)
+  structured.set("head", p.head)
+  structured.set("digest", p.digest)
+  structured.set("groups", record(json.stringify(p.groups)))
+  const original = p.originalGroups
+  if (original != null) {
+    structured.set("originalGroups", record(json.stringify(original)))
+    structured.set("verification", "applicability/tree evidence only; checks recorded, not run")
+  }
+  const recovery = p.recovery
+  if (recovery != null) {
+    structured.set("recovery", record(json.stringify(recovery)))
+  }
+  structured.set("exclusions", record(json.stringify(p.exclusions)))
+  structured.set("ambiguous", record(json.stringify(p.ambiguous)))
+  const note = p.note
+  if (note != null) {
+    structured.set("note", note)
+  }
+  const commits = p.commits
+  if (commits != null) {
+    let rows: json.Value[] = []
+    for (const c of commits) {
+      let row: Map<string, json.Value> = new Map()
+      row.set("sha", c.sha)
+      row.set("message", c.message)
+      row.set("files", record(json.stringify(c.files)))
+      row.set("transactionRef", `mercury://transaction/${c.transactionId}`)
+      row.set("commitRef", `mercury://git/commit/${c.sha}`)
+      rows.push({ kind: "map", map: row })
+    }
+    structured.set("commits", rows)
+  }
+  let resource: resourceContracts.Resource = { ref: `mercury://git/plan/${p.id}`, kind: "git", title: `${p.id} [${p.state}]`, summary: `${p.groups.length} group(s) \u{b7} digest ${p.digest}${commits != null ? ` \u{b7} ${commits.length} commit(s)` : ""}`, mutable: p.state == "proposed", structured: { kind: "map", map: structured } }
+  if (original != null) {
+    let lines: string[] = []
+    for (let i = 0; i < p.groups.length; i += 1) {
+      const g = p.groups[i]
+      const depends = g.dependsOn ?? []
+      lines.push(`${i + 1}. [group ${original[i]}] ${g.message.split("\n")[0]} \u{2014} ${g.files.join(", ")}; depends on: ${depends.length > 0 ? depends.join(", ") : "(none)"}`)
+    }
+    lines.push("applicability/tree evidence only; checks recorded, not run")
+    for (const c of commits ?? []) {
+      lines.push(`${c.sha} ${c.message.split("\n")[0]}`)
+    }
+    if (recovery != null) {
+      lines.push(`first unapplied: ${recovery.firstUnapplied == null ? "(none)" : `group ${recovery.firstUnapplied}`}; blocked dependents: ${recovery.blockedDependents.length > 0 ? recovery.blockedDependents.join(", ") : "(none)"}; remaining: ${recovery.remainingGroups.length > 0 ? recovery.remainingGroups.join(", ") : "(none)"}`)
+    }
+    const view = resourceContracts.boundedTextView(lines.join("\n"), ref.selectors, 80, false)
+    resource.text = view.text
+    resource.page = view.page
+  }
+  return resourceContracts.found(resource)
 }
