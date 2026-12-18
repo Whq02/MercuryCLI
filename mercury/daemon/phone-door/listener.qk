@@ -270,12 +270,15 @@ function written(fd: int, a: Answer, method: string, now: int): bool uses networ
       headers.push(["Keep-Alive", `timeout=${KEEP_ALIVE_MS / 1000}`])
     }
   }
-  if (!headers.some(pair => pair[0].toLowerCase() == "content-length") && a.status != 204 && a.status != 304 && a.status != 101) {
-    headers.push(["Content-Length", String(a.body.length)])
+  const bodiless = a.status == 204 || a.status == 304 || a.status == 101
+  const chunked = !bodiless && !headers.some(pair => pair[0].toLowerCase() == "content-length")
+  if (chunked) {
+    headers.push(["Transfer-Encoding", "chunked"])
   }
   const head = headOf(a.status, headers)
+  const body = !chunked ? a.body : a.body.length == 0 ? "0\r\n\r\n" : `${a.body.bytes().length.toString(16)}\r\n${a.body}\r\n0\r\n\r\n`
   try {
-    network.send(fd, (method == "HEAD" || a.status == 204 || a.status == 304 ? head : head + a.body).bytes(), SEND_WITHIN_MS)
+    network.send(fd, (method == "HEAD" || bodiless ? head : head + body).bytes(), SEND_WITHIN_MS)
     return true
   } catch (e: Closed | TimedOut) {
     return false
