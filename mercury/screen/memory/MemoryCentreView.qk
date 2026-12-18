@@ -1,0 +1,210 @@
+type Detail = {
+  ref: memoryRefs.MemoryRef,
+  missing: bool,
+  lines: memoryCentreLayout.PageLine[],
+  pinned: bool,
+  asked: bool,
+  live: bool,
+  pendingTs: string | null,
+  pendingPinned: bool,
+  acts: bool,
+  correctText: string
+}
+
+type WantKind = "reload" | "open" | "maintenance" | "intake" | "pin" | "unpin" | "correct" | "retire" | "retire-pending" | "pin-pending" | "edit"
+
+type Want = { kind: WantKind, rowId: string, seq: int, ts: string, text: string }
+
+type Centre = {
+  view: centreRefs.View,
+  query: string,
+  searchFocus: bool,
+  detail: Detail | null,
+  page: centreRefs.Page | null,
+  pageOffset: int,
+  correcting: centreRefs.CentreCorrecting | null,
+  armed: string,
+  cameFrom: string | null,
+  rows: centreRefs.CentreRow[] | null,
+  loadError: string | null,
+  sel: int,
+  selKey: string | null,
+  top: bool,
+  at: string | null,
+  note: centreRefs.Note | null,
+  busy: bool,
+  pins: mnemeUsage.PinRecord[],
+  unread: string | null,
+  heading: string,
+  zone: localtime.Zone,
+  enabled: bool,
+  sessionId: string,
+  wants: Want[],
+  width: int,
+  rowBudget: int,
+  closed: bool,
+  editPath: string
+}
+
+type Done = { close: bool, load: bool }
+
+const VIEW = "memory"
+const ORDER = "memory-centre"
+const MEMORY_DEFAULT_INNER = 76
+const MEMORY_DEFAULT_ROWS = 30
+
+let centre: Centre | null = null
+
+function fresh(zone: localtime.Zone): Centre {
+  return { view: "overview", query: "", searchFocus: false, detail: null, page: null, pageOffset: 0, correcting: null, armed: "", cameFrom: null, rows: null, loadError: null, sel: 0, selKey: null, top: true, at: null, note: null, busy: false, pins: [], unread: null, heading: "", zone, enabled: true, sessionId: "", wants: [{ kind: "reload", rowId: "", seq: 0, ts: "", text: "" }], width: MEMORY_DEFAULT_INNER, rowBudget: MEMORY_DEFAULT_ROWS, closed: false, editPath: "" }
+}
+
+door function opening(zone: localtime.Zone, sessionId: string) {
+  centre = { ...fresh(zone), sessionId }
+}
+
+door function snapshot(): Centre {
+  return centre ?? fresh(localtime.utc())
+}
+
+door function kept(next: Centre) {
+  centre = next
+}
+
+door function measured(inner: int, rowBudget: int) {
+  if (centre != null) {
+    centre.width = inner
+    centre.rowBudget = rowBudget
+  }
+}
+
+function want(kind: WantKind): Want {
+  return { kind, rowId: "", seq: 0, ts: "", text: "" }
+}
+
+function instructionTexts(): memoryCentreLayout.InstructionText[] uses files, shell {
+  return instructionFiles.getInstructionFiles().map(file => ({ path: file.path, text: file.rawContent ?? file.content }))
+}
+
+function instructionFileFacts(): memoryCentreLayout.FileFacts uses files, shell {
+  const found = instructionFiles.getInstructionFiles()
+  return { count: found.length, profile: instructionFiles.getInstructionCompositionState().resolution.resolved }
+}
+
+function textWidthOf(c: Centre): int {
+  return max(8, max(20, c.width) - 2)
+}
+
+function listRoomOf(c: Centre): int {
+  const spacing = memoryCentreLayout.memoryBodySpacing(c.rowBudget)
+  const headerRows = c.view == "lineage" ? 2 : 1
+  return max(1, c.rowBudget - spacing.fixedRows - headerRows)
+}
+
+function maxRowsOf(c: Centre): int {
+  const room = listRoomOf(c)
+  const rows = c.rows ?? []
+  return rows.length > room ? max(1, room - 2) : room
+}
+
+function activeNote(c: Centre): centreRefs.Note | null {
+  const note = c.note
+  if (note != null) {
+    return note
+  }
+  const unread = c.unread
+  return unread != null ? { kind: "warn", text: unread } : null
+}
+
+function pageRowsOf(c: Centre): int {
+  const spacing = memoryCentreLayout.memoryBodySpacing(c.rowBudget)
+  return max(1, c.rowBudget - (spacing.roomy ? 2 : 1) - 6 - (activeNote(c) != null ? 2 : 0))
+}
+
+function openLinesOf(c: Centre): memoryCentreLayout.PageLine[] {
+  const page = c.page
+  if (page != null) {
+    return page.lines
+  }
+  const detail = c.detail
+  return detail != null ? detail.lines : []
+}
+
+function selectedOf(c: Centre): centreRefs.CentreRow | null {
+  const rows = c.rows ?? []
+  if (rows.length == 0) {
+    return null
+  }
+  return rows[min(max(0, c.sel), rows.length - 1)]
+}
+
+function settled(mut c: Centre, rows: centreRefs.CentreRow[]) {
+  if (c.top) {
+    c.top = false
+    c.sel = 0
+    c.selKey = null
+  }
+  const at = c.at
+  if (at != null) {
+    c.selKey = at
+    c.at = null
+  }
+  const key = c.selKey
+  if (key != null) {
+    for (let i = 0; i < rows.length; i += 1) {
+      if (rows[i].id == key) {
+        c.sel = i
+      }
+    }
+  }
+  c.sel = min(c.sel, max(0, rows.length - 1))
+  c.selKey = rows.length > 0 ? rows[c.sel].id : null
+  c.rows = rows
+  c.loadError = null
+}
+
+function obey(): processSlashCommand.Answer uses files, shell, clock {
+  let c = snapshot()
+  const wants = c.wants
+  c.wants = []
+  let reload = false
+  for (const w of wants) {
+    if (w.kind == "reload") {
+      reload = true
+      continue
+    }
+    centreActions.act(c, w)
+    reload = true
+  }
+  if (reload) {
+    settled(c, centreRows.buildCentreRows(c.view, c.query, c.zone, c.sessionId))
+  }
+  centreActions.refresh(c)
+  kept(c)
+  return "done"
+}
+
+door function pressed(key: keys.Key): Done {
+  let c = centre ?? fresh(localtime.utc())
+  const done = centreKeys.press(c, key)
+  centre = c
+  return done
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key, outside: bool): settingsPopup.Pressed {
+  if (outside) {
+    return { position: request.position, close: true }
+  }
+  const done = pressed(key)
+  if (done.load) {
+    state.order = ORDER
+  }
+  return { position: request.position, close: done.close }
+}
+
+function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  measured(geometry.inner, geometry.rowBudget)
+  const c = snapshot()
+  const drawn = centreViews.centreView(c, geometry.inner)
+  return { rows: drawn.rows, hint: drawn.footer }
+}
