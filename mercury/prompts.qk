@@ -2602,6 +2602,14 @@ function mediaInvalidArguments(tool: string, issues: string): string { return `M
 function mediaToolMissing(tool: string): string { return `MCP error -32602: Tool ${tool} not found` }
 const MEDIA_UNKNOWN_DEFAULT = "Unknown model for this kind. Choose one from media_models."
 const MEDIA_GIVE_PROMPT = "Give a prompt."
+function mediaMinimaxLicense(license: string): string { return `${license} \u{b7} Separate licence required in the US, EU, UK and South Korea. Commercial use in applicable territories requires MiniMax H3 attribution; above US$20 million yearly revenue requires written authorisation. https://platform.minimax.io/h3-license` }
+const MEDIA_CHOOSE_CATALOGUE = "Choose a model from the catalogue."
+const MEDIA_ADD_LOCAL_FILES = "Add local model files to the models folder, then reopen /imagesetup."
+const MEDIA_SETUP_UNREADABLE = "Media setup returned an unreadable response."
+const MEDIA_DOWNLOAD_FAILED = "Media download failed."
+const MEDIA_NO_PAUSE_RESULT = "Download did not return a pause result. Reopen /imagesetup."
+const MEDIA_SETUP_ABORTED = "This operation was aborted"
+function mediaSetupExited(code: int): string { return code < 0 ? "Media setup exited without a result." : `Media setup exited ${code}.` }
 const MEDIA_NAME_SOURCE = "Name a local checkpoint or a model download link."
 const MEDIA_SETUP_COMMANDS = "Use pull-runtime, pull-model <model>, verify, or status."
 const MEDIA_DOWNLOAD_RUNNING = "A media download is already running. Let it finish before starting another."
