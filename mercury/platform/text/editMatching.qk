@@ -1,0 +1,829 @@
+type FileEdit = { old_string: string, new_string: string, replace_all: bool }
+
+type Refused = { message: string }
+
+type Road = "exact" | "quotes" | "characters" | "whitespace" | "indentation" | "escapes"
+
+type MatchLines = { start: int, end: int }
+
+type ActualMatchOutcome =
+  | { kind: "found", actual: string, index: int, road: Road, startLine: int, endLine: int, feedback: string }
+  | { kind: "ambiguous", road: Road, count: int, matches: MatchLines[] }
+  | { kind: "none" }
+
+type Hit = { at: int, end: int, next: int }
+
+type Placement = { at: int, end: int, replacement: string }
+
+type Candidates = { exact: string, styled: string }
+
+const LETTER = regex.compile("\\p{L}", "u")
+
+function prefixed(text: string): bool {
+  let start = 0
+  while (start <= text.length) {
+    let i = start
+    while (i < text.length && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) {
+      i += 1
+    }
+    if (i > start) {
+      if (i < text.length && text.charCodeAt(i) == 35) {
+        let h = i + 1
+        while (h < text.length && h - i - 1 < 4 && hex(text.charCodeAt(h))) {
+          h += 1
+        }
+        if (h - i - 1 == 4 && h < text.length && text.charCodeAt(h) == 9) {
+          return true
+        }
+      } else if (i < text.length && text.charCodeAt(i) == 9) {
+        return true
+      }
+    }
+    const nl = text.indexOf("\n", start)
+    if (nl == -1) {
+      return false
+    }
+    start = nl + 1
+  }
+  return false
+}
+
+function hex(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 97 && c <= 102)
+}
+
+function anchoredPrefix(row: string): int {
+  let i = 0
+  while (i < row.length && row.charCodeAt(i) >= 48 && row.charCodeAt(i) <= 57) {
+    i += 1
+  }
+  if (i == 0 || i >= row.length || row.charCodeAt(i) != 35 || i + 6 > row.length) {
+    return -1
+  }
+  for (let h = i + 1; h < i + 5; h += 1) {
+    if (!hex(row.charCodeAt(h))) {
+      return -1
+    }
+  }
+  return row.charCodeAt(i + 5) == 9 ? i : -1
+}
+
+function stripSequentialReadPrefixes(text: string, referenceText: string, read: fileStateCache.FileState | null, search: bool): string fails Refused {
+  if (!prefixed(text) || referenceText.includes(text)) {
+    return text
+  }
+  if (read == null || !read.lineAnchors || read.isPartialView) {
+    fail Refused { message: prompts.UNVERIFIABLE_READ_PREFIXES }
+  }
+  const source = lineAnchors.anchorDomainLines(referenceText)
+  const seen = read.content.split("\n")
+  const offset = math.max(1, read.offset ?? 1)
+  let body = text
+  if (body.endsWith("\r\n")) {
+    body = body.slice(0, body.length - 2)
+  } else if (body.endsWith("\n")) {
+    body = body.slice(0, body.length - 1)
+  }
+  let previous = 0
+  let out: string[] = []
+  for (const raw of body.split("\n")) {
+    const row = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    const digits = anchoredPrefix(row)
+    if (digits < 0) {
+      fail Refused { message: prompts.UNVERIFIABLE_READ_PREFIXES }
+    }
+    const n = int(row.slice(0, digits)) ?? 0
+    const at = n - offset
+    if ((previous != 0 && n != previous + 1) || at < 0 || at >= seen.length || n - 1 >= source.length || source[n - 1] != seen[at] || row.slice(0, digits + 6) != `${lineAnchors.formatLineAnchor(n, seen[at])}\t`) {
+      fail Refused { message: prompts.UNVERIFIABLE_READ_PREFIXES }
+    }
+    previous = n
+    const line = row.slice(digits + 6)
+    if (search && line != seen[at]) {
+      fail Refused { message: prompts.UNVERIFIABLE_READ_PREFIXES }
+    }
+    out.push(line)
+  }
+  const stripped = out.join("\n") + (text.endsWith("\n") ? "\n" : "")
+  if (search && stripped == "") {
+    fail Refused { message: prompts.EMPTY_AFTER_READ_PREFIXES }
+  }
+  return stripped
+}
+
+function unescapeControlSequences(text: string): string {
+  if (!text.includes("\\n") && !text.includes("\\t") && !text.includes("\\r")) {
+    return text
+  }
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    const c = text[i]
+    const next = i + 1 < text.length ? text[i + 1] : ""
+    if (c == "\\" && (next == "n" || next == "t" || next == "r" || next == "\\")) {
+      out += next == "n" ? "\n" : next == "t" ? "\t" : next == "r" ? "\r" : "\\"
+      i += 2
+      continue
+    }
+    out += c
+    i += 1
+  }
+  return out
+}
+
+function leadingWhitespace(line: string): string {
+  let i = 0
+  while (i < line.length) {
+    const c = line.charCodeAt(i)
+    if (c == 32 || (c >= 9 && c <= 13)) {
+      i += 1
+    } else if (c >= 128 && unicodeSpace(utf8.point(line, i))) {
+      i = utf8.next(line, i)
+    } else {
+      break
+    }
+  }
+  return line.slice(0, i)
+}
+
+function unicodeSpace(point: int): bool {
+  return point == 160 || point == 5760 || (point >= 8192 && point <= 8202) || point == 8232 || point == 8233 || point == 8239 || point == 8287 || point == 12288 || point == 65279
+}
+
+function trimmedStart(line: string): string {
+  return line.slice(leadingWhitespace(line).length)
+}
+
+function trimmedEnd(line: string): string {
+  let end = line.length
+  while (end > 0) {
+    const start = utf8.start(line, end - 1)
+    const c = line.charCodeAt(start)
+    if (c == 32 || (c >= 9 && c <= 13) || (c >= 128 && unicodeSpace(utf8.point(line, start)))) {
+      end = start
+    } else {
+      break
+    }
+  }
+  return line.slice(0, end)
+}
+
+function trimmed(line: string): string {
+  return trimmedEnd(trimmedStart(line))
+}
+
+function units(whitespace: string): int {
+  let count = 0
+  let i = 0
+  while (i < whitespace.length) {
+    i = utf8.next(whitespace, i)
+    count += 1
+  }
+  return count
+}
+
+function describeIndentation(whitespace: string): string {
+  if (whitespace == "") {
+    return prompts.NO_INDENTATION
+  }
+  const tabs = whitespace.split("\t").length - 1
+  const spaces = whitespace.split(" ").length - 1
+  const length = units(whitespace)
+  if (length - tabs - spaces > 0) {
+    return prompts.whitespaceCharacters(length)
+  }
+  let parts: string[] = []
+  if (tabs > 0) {
+    parts.push(prompts.tabsCount(tabs))
+  }
+  if (spaces > 0) {
+    parts.push(prompts.spacesCount(spaces))
+  }
+  return parts.join(" and ")
+}
+
+function forgivenessFeedback(road: Road, actual: string, search: string, startLine: int, endLine: int): string {
+  if (road == "exact" || road == "quotes") {
+    return ""
+  }
+  const span = prompts.lineSpan(startLine, endLine)
+  if (road == "characters") {
+    return prompts.matchedCharacters(span)
+  }
+  if (road == "escapes") {
+    return prompts.matchedEscapes(span)
+  }
+  const actualLines = actual.split("\n")
+  const searchLines = search.split("\n")
+  let characters = false
+  for (let i = 0; i < actualLines.length; i += 1) {
+    if (trimmed(actualLines[i]) != trimmed(i < searchLines.length ? searchLines[i] : "")) {
+      characters = true
+    }
+  }
+  if (road == "whitespace") {
+    return prompts.matchedTrailingWhitespace(characters, span)
+  }
+  let differing = -1
+  for (let i = 0; i < actualLines.length && differing < 0; i += 1) {
+    if (leadingWhitespace(actualLines[i]) != leadingWhitespace(i < searchLines.length ? searchLines[i] : "")) {
+      differing = i
+    }
+  }
+  const at = math.max(differing, 0)
+  const fileIndent = leadingWhitespace(at < actualLines.length ? actualLines[at] : "")
+  const typedIndent = leadingWhitespace(at < searchLines.length ? searchLines[at] : "")
+  const file = fileIndent == "" ? prompts.HAS_NO_INDENTATION : prompts.indentsWith(describeIndentation(fileIndent))
+  return prompts.matchedIndentation(characters, span, file, describeIndentation(typedIndent))
+}
+
+function linesAt(fileContent: string, index: int, text: string): MatchLines {
+  let start = 1
+  let at = fileContent.indexOf("\n")
+  while (at != -1 && at < index) {
+    start += 1
+    at = fileContent.indexOf("\n", at + 1)
+  }
+  let body = text
+  if (body.endsWith("\n")) {
+    body = body.slice(0, body.length - 1)
+  }
+  return { start, end: start + body.split("\n").length - 1 }
+}
+
+function foundAt(fileContent: string, actual: string, index: int, road: Road, search: string): ActualMatchOutcome {
+  const lines = linesAt(fileContent, index, actual)
+  return { kind: "found", actual, index, road, startLine: lines.start, endLine: lines.end, feedback: forgivenessFeedback(road, actual, search, lines.start, lines.end) }
+}
+
+function locateByCharacters(fileContent: string, searchString: string, road: Road): ActualMatchOutcome | null {
+  const quotes = road == "quotes"
+  const plainContent = typography.plainMapped(fileContent, quotes)
+  const plainSearch = typography.plainMapped(searchString, quotes).text
+  const first = plainContent.text.indexOf(plainSearch)
+  if (first == -1) {
+    return null
+  }
+  const actual = fileContent.slice(plainContent.at[first], plainContent.at[first + plainSearch.length])
+  let positions = [first]
+  let differing = false
+  let at = plainContent.text.indexOf(plainSearch, first + 1)
+  while (at != -1) {
+    positions.push(at)
+    if (fileContent.slice(plainContent.at[at], plainContent.at[at + plainSearch.length]) != actual) {
+      differing = true
+    }
+    at = plainContent.text.indexOf(plainSearch, at + 1)
+  }
+  if (differing) {
+    let matches: MatchLines[] = []
+    for (const p of positions) {
+      matches.push(linesAt(fileContent, plainContent.at[p], searchString))
+    }
+    return { kind: "ambiguous", road, count: positions.length, matches }
+  }
+  return foundAt(fileContent, actual, plainContent.at[first], road, searchString)
+}
+
+function lineStarts(file: int[], query: int[], maxStart: int): int[] {
+  let failure = repeat(0, query.length)
+  let k = 0
+  for (let i = 1; i < query.length; i += 1) {
+    while (k > 0 && query[i] != query[k]) {
+      k = failure[k - 1]
+    }
+    if (query[i] == query[k]) {
+      k += 1
+    }
+    failure[i] = k
+  }
+  let hits: int[] = []
+  k = 0
+  for (let i = 0; i < maxStart + query.length && i < file.length; i += 1) {
+    while (k > 0 && file[i] != query[k]) {
+      k = failure[k - 1]
+    }
+    if (file[i] == query[k]) {
+      k += 1
+    }
+    if (k != query.length) {
+      continue
+    }
+    hits.push(i - k + 1)
+    k = failure[k - 1]
+  }
+  return hits
+}
+
+function idOf(mut ids: Map<string, int>, line: string): int {
+  const known = ids.get(line)
+  if (known != null) {
+    return known
+  }
+  const id = ids.size
+  ids.set(line, id)
+  return id
+}
+
+function locateByLines(fileContent: string, searchString: string): ActualMatchOutcome {
+  if (trimmed(searchString) == "") {
+    return { kind: "none" }
+  }
+  const trailingNewline = searchString.endsWith("\n")
+  const rawSearchLines = (trailingNewline ? searchString.slice(0, searchString.length - 1) : searchString).split("\n")
+  const m = rawSearchLines.length
+  const fileLines = fileContent.split("\n")
+  const maxStart = trailingNewline ? fileLines.length - m - 1 : fileLines.length - m
+  if (maxStart < 0) {
+    return { kind: "none" }
+  }
+  const plainFileLines = typography.plainTypography(fileContent).split("\n")
+  let plainSearchLines: string[] = []
+  for (const line of rawSearchLines) {
+    plainSearchLines.push(typography.plainTypography(line))
+  }
+  let ids: Map<string, int> = new Map()
+  for (const road of ["whitespace", "indentation"]) {
+    let fileIds: int[] = []
+    for (const line of plainFileLines) {
+      fileIds.push(idOf(ids, road == "whitespace" ? trimmedEnd(line) : trimmed(line)))
+    }
+    let searchIds: int[] = []
+    for (const line of plainSearchLines) {
+      searchIds.push(idOf(ids, road == "whitespace" ? trimmedEnd(line) : trimmed(line)))
+    }
+    const starts = lineStarts(fileIds, searchIds, maxStart)
+    if (starts.length == 0) {
+      continue
+    }
+    const firstSlice = fileLines.slice(starts[0], starts[0] + m).join("\n") + (trailingNewline ? "\n" : "")
+    if (starts.length > 1) {
+      let rawIds: int[] = []
+      for (const line of fileLines) {
+        rawIds.push(idOf(ids, line))
+      }
+      if (lineStarts(rawIds, rawIds.slice(starts[0], starts[0] + m), maxStart).length != starts.length) {
+        let matches: MatchLines[] = []
+        for (const start of starts) {
+          matches.push({ start: start + 1, end: start + m })
+        }
+        return { kind: "ambiguous", road: road == "whitespace" ? "whitespace" : "indentation", count: starts.length, matches }
+      }
+    }
+    let offset = 0
+    for (let k = 0; k < starts[0]; k += 1) {
+      offset += fileLines[k].length + 1
+    }
+    return foundAt(fileContent, firstSlice, offset, road == "whitespace" ? "whitespace" : "indentation", searchString)
+  }
+  return { kind: "none" }
+}
+
+function locateByEscapes(fileContent: string, searchString: string): ActualMatchOutcome | null {
+  const unescaped = unescapeControlSequences(searchString)
+  if (unescaped == searchString) {
+    return null
+  }
+  const first = fileContent.indexOf(unescaped)
+  if (first == -1) {
+    return null
+  }
+  let positions = [first]
+  let at = fileContent.indexOf(unescaped, first + unescaped.length)
+  while (at != -1) {
+    positions.push(at)
+    at = fileContent.indexOf(unescaped, at + unescaped.length)
+  }
+  if (positions.length > 1) {
+    let matches: MatchLines[] = []
+    for (const p of positions) {
+      matches.push(linesAt(fileContent, p, unescaped))
+    }
+    return { kind: "ambiguous", road: "escapes", count: positions.length, matches }
+  }
+  return foundAt(fileContent, unescaped, first, "escapes", searchString)
+}
+
+function locateActualString(fileContent: string, searchString: string): ActualMatchOutcome {
+  const exact = fileContent.indexOf(searchString)
+  if (exact != -1) {
+    return foundAt(fileContent, searchString, exact, "exact", searchString)
+  }
+  const located = locateByCharacters(fileContent, searchString, "quotes") ?? locateByCharacters(fileContent, searchString, "characters") ?? locateByLines(fileContent, searchString)
+  if (located.kind != "none") {
+    return located
+  }
+  return locateByEscapes(fileContent, searchString) ?? located
+}
+
+function findActualString(fileContent: string, searchString: string): string | null {
+  const outcome = locateActualString(fileContent, searchString)
+  return outcome.kind == "found" ? outcome.actual : null
+}
+
+function matchRoad(oldString: string, actualOldString: string): Road | null {
+  if (actualOldString == oldString) {
+    return "exact"
+  }
+  if (curlyQuotes.straightenQuotes(actualOldString) == curlyQuotes.straightenQuotes(oldString)) {
+    return "quotes"
+  }
+  if (typography.plainTypography(actualOldString) == typography.plainTypography(oldString)) {
+    return "characters"
+  }
+  if (unescapeControlSequences(oldString) == actualOldString) {
+    return "escapes"
+  }
+  const actualLines = actualOldString.split("\n")
+  const oldLines = oldString.split("\n")
+  if (actualLines.length != oldLines.length) {
+    return null
+  }
+  let whitespace = true
+  let indentation = true
+  for (let i = 0; i < actualLines.length; i += 1) {
+    const a = typography.plainTypography(actualLines[i])
+    const o = typography.plainTypography(oldLines[i])
+    if (trimmedEnd(a) != trimmedEnd(o)) {
+      whitespace = false
+    }
+    if (trimmed(a) != trimmed(o)) {
+      indentation = false
+    }
+  }
+  if (whitespace) {
+    return "whitespace"
+  }
+  return indentation ? "indentation" : null
+}
+
+function reindentLine(line: string, indents: Map<string, string>): string {
+  if (trimmed(line) == "") {
+    return line
+  }
+  const typed = leadingWhitespace(line)
+  const rest = line.slice(typed.length)
+  const known = indents.get(typed)
+  if (known != null) {
+    return known + rest
+  }
+  let best: string | null = null
+  for (const key of indents.keys()) {
+    if (typed.startsWith(key) && (best == null || key.length > best.length)) {
+      best = key
+    }
+  }
+  if (best == null) {
+    return line
+  }
+  return (indents.get(best) ?? "") + typed.slice(best.length) + rest
+}
+
+function respellWhitespace(oldString: string, actualOldString: string, newString: string): string {
+  if (newString == "") {
+    return ""
+  }
+  const oldLines = oldString.split("\n")
+  const actualLines = actualOldString.split("\n")
+  const newLines = newString.split("\n")
+  let indents: Map<string, string> = new Map()
+  const pairCount = math.min(oldLines.length, actualLines.length)
+  for (let i = 0; i < pairCount; i += 1) {
+    if (trimmed(oldLines[i]) == "") {
+      continue
+    }
+    const typed = leadingWhitespace(oldLines[i])
+    if (!indents.has(typed)) {
+      indents.set(typed, leadingWhitespace(actualLines[i]))
+    }
+  }
+  let out: string[] = []
+  let oldIndex = 0
+  let newIndex = 0
+  for (const change of difference.changes(oldLines, newLines)) {
+    while (oldIndex < change.before) {
+      out.push(oldIndex < actualLines.length ? actualLines[oldIndex] : newLines[newIndex])
+      oldIndex += 1
+      newIndex += 1
+    }
+    oldIndex += change.removed
+    for (let i = 0; i < change.added; i += 1) {
+      out.push(reindentLine(newLines[change.after + i], indents))
+    }
+    newIndex = change.after + change.added
+  }
+  while (newIndex < newLines.length) {
+    out.push(oldIndex < actualLines.length ? actualLines[oldIndex] : newLines[newIndex])
+    oldIndex += 1
+    newIndex += 1
+  }
+  return out.join("\n")
+}
+
+function points(text: string): int[] {
+  let out: int[] = []
+  let i = 0
+  while (i < text.length) {
+    out.push(utf8.point(text, i))
+    i = utf8.next(text, i)
+  }
+  return out
+}
+
+function written(cps: int[], from: int, to: int): string {
+  let out = ""
+  for (let i = from; i < to; i += 1) {
+    out += String.fromCodePoint(cps[i])
+  }
+  return out
+}
+
+function isOpeningPosition(text: int[], index: int): bool {
+  if (index == 0) {
+    return true
+  }
+  const previous = text[index - 1]
+  return previous == 32 || previous == 9 || previous == 10 || previous == 13 || previous == 40 || previous == 91 || previous == 123 || previous == 8212 || previous == 8211
+}
+
+function letter(point: int): bool {
+  return regex.test(LETTER, String.fromCodePoint(point))
+}
+
+function isContraction(text: int[], index: int): bool {
+  return index > 0 && index + 1 < text.length && letter(text[index - 1]) && letter(text[index + 1])
+}
+
+function lastNewline(cps: int[], from: int): int {
+  for (let i = from; i >= 0; i -= 1) {
+    if (cps[i] == 10) {
+      return i
+    }
+  }
+  return -1
+}
+
+function nextNewline(cps: int[], from: int): int {
+  for (let i = from; i < cps.length; i += 1) {
+    if (cps[i] == 10) {
+      return i
+    }
+  }
+  return -1
+}
+
+function preserveQuoteStyle(oldText: string, actualText: string, newText: string, styleQuotes: bool): string {
+  const oldString = points(oldText)
+  const actualOldString = points(actualText)
+  const newString = points(newText)
+  if (actualOldString.length != oldString.length) {
+    return newText
+  }
+  const limit = math.min(oldString.length, newString.length)
+  let head = 0
+  while (head < limit && oldString[head] == newString[head]) {
+    head += 1
+  }
+  let tail = 0
+  while (tail < limit - head && oldString[oldString.length - 1 - tail] == newString[newString.length - 1 - tail]) {
+    tail += 1
+  }
+  const lineStart = head == 0 ? 0 : lastNewline(actualOldString, head - 1) + 1
+  const lineEnd = nextNewline(actualOldString, actualOldString.length - tail)
+  let styled = false
+  for (let i = lineStart; i < (lineEnd == -1 ? actualOldString.length : lineEnd); i += 1) {
+    const p = actualOldString[i]
+    if (p == 8216 || p == 8217 || p == 8220 || p == 8221) {
+      styled = styleQuotes
+    }
+  }
+  const end = newString.length - tail
+  let result = written(actualOldString, 0, head)
+  for (let i = head; i < end; i += 1) {
+    const c = newString[i]
+    if (c == 34 && styled) {
+      result += isOpeningPosition(newString, i) ? curlyQuotes.LEFT_DOUBLE_CURLY_QUOTE : curlyQuotes.RIGHT_DOUBLE_CURLY_QUOTE
+      continue
+    }
+    if (c == 39 && styled) {
+      result += isContraction(newString, i) || !isOpeningPosition(newString, i) ? curlyQuotes.RIGHT_SINGLE_CURLY_QUOTE : curlyQuotes.LEFT_SINGLE_CURLY_QUOTE
+      continue
+    }
+    result += String.fromCodePoint(c)
+  }
+  return result + written(actualOldString, actualOldString.length - tail, actualOldString.length)
+}
+
+function preserveQuoteStyleCandidates(oldString: string, actualOldString: string, newString: string): Candidates {
+  const road = matchRoad(oldString, actualOldString)
+  if (road == "escapes") {
+    return preserveQuoteStyleCandidates(actualOldString, actualOldString, unescapeControlSequences(newString))
+  }
+  if (road == "whitespace" || road == "indentation") {
+    return preserveQuoteStyleCandidates(actualOldString, actualOldString, respellWhitespace(oldString, actualOldString, newString))
+  }
+  const plain = newString.split("\r\n").join("\n")
+  return { exact: preserveQuoteStyle(oldString, actualOldString, plain, false), styled: preserveQuoteStyle(oldString, actualOldString, plain, true) }
+}
+
+function exactEditHits(text: string, oldString: string, replaceAll: bool): Hit[] {
+  let hits: Hit[] = []
+  if (oldString == "") {
+    return hits
+  }
+  let at = text.indexOf(oldString)
+  while (at != -1) {
+    const end = at + oldString.length
+    const next = replaceAll ? text.indexOf(oldString, end) : -1
+    hits.push({ at, end, next: next < 0 ? text.length : next })
+    at = next
+  }
+  return hits
+}
+
+function deletionEnd(text: string, at: int, end: int, next: int): int {
+  if (at != 0 && text.charCodeAt(at - 1) != 10 && !(at == 3 && text.startsWith("\u{feff}"))) {
+    return end
+  }
+  const width = end < text.length && text.charCodeAt(end) == 10 ? 1 : text.startsWith("\r\n", end) ? 2 : 0
+  if (width == 0 || end + width > next || (end > 0 && text.charCodeAt(end - 1) == 10)) {
+    return end
+  }
+  for (let i = at; i < end; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c != 32 && c != 9) {
+      return end + width
+    }
+  }
+  return end
+}
+
+function singleEditPlacements(text: string, match: string, replacement: string, replaceAll: bool): Placement[] {
+  let out: Placement[] = []
+  for (const hit of exactEditHits(text, match, replaceAll)) {
+    out.push({ at: hit.at, end: replacement == "" ? deletionEnd(text, hit.at, hit.end, hit.next) : hit.end, replacement })
+  }
+  return out
+}
+
+function applyEditToFile(originalContent: string, oldString: string, newString: string, replaceAll: bool): string {
+  if (newString == "") {
+    let kept = ""
+    let cursor = 0
+    for (const placement of singleEditPlacements(originalContent, oldString, newString, replaceAll)) {
+      kept += originalContent.slice(cursor, placement.at)
+      cursor = placement.end
+    }
+    return kept + originalContent.slice(cursor)
+  }
+  if (replaceAll) {
+    return originalContent.split(oldString).join(newString)
+  }
+  const at = originalContent.indexOf(oldString)
+  return at == -1 ? originalContent : originalContent.slice(0, at) + newString + originalContent.slice(at + oldString.length)
+}
+
+function stripTrailingNewlines(s: string): string {
+  let end = s.length
+  while (end > 0 && s.charCodeAt(end - 1) == 10) {
+    end -= 1
+  }
+  return s.slice(0, end)
+}
+
+type PatchForEdits = { patch: diff.StructuredPatchHunk[], updatedFile: string }
+
+function getPatchForEdits(filePath: string, fileContents: string, edits: FileEdit[]): PatchForEdits fails Refused {
+  if (edits.length == 1 && edits[0].old_string == "" && edits[0].new_string == "" && fileContents == "") {
+    return { patch: [], updatedFile: "" }
+  }
+  let updatedFile = fileContents
+  let previousNewStrings: string[] = []
+  for (const edit of edits) {
+    if (edit.old_string != "") {
+      const strippedOld = stripTrailingNewlines(edit.old_string)
+      const needle = strippedOld != "" ? strippedOld : edit.old_string
+      for (const prev of previousNewStrings) {
+        if (prev.includes(needle)) {
+          fail Refused { message: prompts.EDIT_OF_EARLIER_EDIT }
+        }
+      }
+    }
+    const nextFile = edit.old_string == "" ? edit.new_string : applyEditToFile(updatedFile, edit.old_string, edit.new_string, edit.replace_all)
+    if (nextFile == updatedFile) {
+      fail Refused { message: prompts.EDIT_TEXT_ABSENT }
+    }
+    updatedFile = nextFile
+    previousNewStrings.push(edit.new_string)
+  }
+  if (updatedFile == fileContents) {
+    fail Refused { message: prompts.EDIT_LEFT_IDENTICAL }
+  }
+  const patch = diff.getPatchFromContents(filePath, filesFile.convertLeadingTabsToSpaces(fileContents), filesFile.convertLeadingTabsToSpaces(updatedFile), false)
+  return { patch, updatedFile }
+}
+
+function getPatchForEdit(filePath: string, fileContents: string, oldString: string, newString: string, replaceAll: bool): PatchForEdits fails Refused {
+  return getPatchForEdits(filePath, fileContents, [{ old_string: oldString, new_string: newString, replace_all: replaceAll }])
+}
+
+const TWO_FILE_SNIPPET_CONTEXT_LINES = 8
+const TWO_FILE_SNIPPET_MAX_BYTES = 8192
+
+function getSnippetForTwoFileDiff(a: string, b: string, startLine: int): string {
+  const made = patch.make("a", "b", a, b, TWO_FILE_SNIPPET_CONTEXT_LINES)
+  if (made.hunks.length == 0) {
+    return ""
+  }
+  const lineOffset = startLine - 1
+  let sections: string[] = []
+  for (const hunk of made.hunks) {
+    let kept: string[] = []
+    for (const line of hunk.lines) {
+      if (line.kind != "removed") {
+        kept.push(line.text.endsWith("\n") ? line.text.slice(0, line.text.length - 1) : line.text)
+      }
+    }
+    if (kept.length == 0) {
+      continue
+    }
+    const numbered = filesFile.addLineNumbers(kept.join("\n"), hunk.before + 1 + lineOffset)
+    if (numbered != "") {
+      sections.push(numbered)
+    }
+  }
+  if (sections.length == 0) {
+    return ""
+  }
+  const full = sections.join("\n...\n")
+  if (full.length <= TWO_FILE_SNIPPET_MAX_BYTES) {
+    return full
+  }
+  const lines = full.split("\n")
+  let keptLines: string[] = []
+  let bytes = 0
+  for (const line of lines) {
+    const lineBytes = line.length + (keptLines.length > 0 ? 1 : 0)
+    if (bytes + lineBytes > TWO_FILE_SNIPPET_MAX_BYTES) {
+      break
+    }
+    keptLines.push(line)
+    bytes += lineBytes
+  }
+  if (keptLines.length == 0) {
+    let end = math.min(TWO_FILE_SNIPPET_MAX_BYTES, lines[0].length)
+    while (end > 0 && end < lines[0].length && (lines[0].charCodeAt(end) & 192) == 128) {
+      end -= 1
+    }
+    return `${lines[0].slice(0, end)}\n\n${prompts.linesTruncated(lines.length)}`
+  }
+  return `${keptLines.join("\n")}\n\n${prompts.linesTruncated(lines.length - keptLines.length)}`
+}
+
+const DESANITIZATION_TABLE = [["<fnr>", "<function_results>"], ["<n>", "<name>"], ["</n>", "</name>"], ["<o>", "<output>"], ["</o>", "</output>"], ["<e>", "<error>"], ["</e>", "</error>"], ["<s>", "<system>"], ["</s>", "</system>"], ["<r>", "<result>"], ["</r>", "</result>"], ["< META_START >", "<META_START>"], ["< META_END >", "<META_END>"], ["< EOT >", "<EOT>"], ["< META >", "<META>"], ["< SOS >", "<SOS>"], ["\n\nH:", "\n\nHuman:"], ["\n\nA:", "\n\nAssistant:"]]
+
+function applyDesanitization(s: string): string {
+  let result = s
+  for (const pair of DESANITIZATION_TABLE) {
+    result = result.split(pair[0]).join(pair[1])
+  }
+  return result
+}
+
+function normalizeFileEdit(fileContent: string, edit: FileEdit): FileEdit {
+  if (fileContent.includes(edit.old_string)) {
+    return edit
+  }
+  const desanitizedOld = applyDesanitization(edit.old_string)
+  if (fileContent.includes(desanitizedOld)) {
+    return { old_string: desanitizedOld, new_string: applyDesanitization(edit.new_string), replace_all: edit.replace_all }
+  }
+  return edit
+}
+
+function editsLiterallyEqual(edits1: FileEdit[], edits2: FileEdit[]): bool {
+  if (edits1.length != edits2.length) {
+    return false
+  }
+  for (let i = 0; i < edits1.length; i += 1) {
+    if (edits1[i].old_string != edits2[i].old_string || edits1[i].new_string != edits2[i].new_string || edits1[i].replace_all != edits2[i].replace_all) {
+      return false
+    }
+  }
+  return true
+}
+
+function applyEditsOutcome(edits: FileEdit[], originalContent: string): string {
+  try {
+    return `+${getPatchForEdits("", originalContent, edits).updatedFile}`
+  } catch (e: Refused) {
+    return `-${e.message}`
+  }
+}
+
+function areFileEditsInputsEquivalent(path1: string, edits1: FileEdit[], path2: string, edits2: FileEdit[], originalContent: string): bool {
+  if (path1 != path2) {
+    return false
+  }
+  return editsLiterallyEqual(edits1, edits2) || applyEditsOutcome(edits1, originalContent) == applyEditsOutcome(edits2, originalContent)
+}

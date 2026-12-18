@@ -1,0 +1,162 @@
+const FAST_PATH_MAX_BYTES = 10485760
+const STREAM_BUFFER_SIZE = 524288
+
+type ReadFileRangeResult = { content: string, lineCount: int, totalLines: int, totalBytes: int, readBytes: int, mtimeMs: int, endsWithNewline: bool }
+
+type FileTooLarge = { sizeInBytes: int, maxSizeBytes: int, lineCount: int }
+
+type IsDirectory = { path: string }
+
+function formatFileTooLargeMessage(e: FileTooLarge): string {
+  const size = textFormat.formatFileSize(e.sizeInBytes)
+  const maxSize = textFormat.formatFileSize(e.maxSizeBytes)
+  if (e.lineCount < 0) {
+    return prompts.fileTooLarge(size, maxSize)
+  }
+  return prompts.fileTooLargeForRead(size, e.lineCount, maxSize)
+}
+
+function stripBom(text: string): string {
+  return text.startsWith("\u{feff}") ? text.slice(3) : text
+}
+
+function utf16(text: string): bool {
+  return text.length >= 2 && text.charCodeAt(0) == 255 && text.charCodeAt(1) == 254
+}
+
+function decodeUtf16le(bytes: string): string {
+  let out = ""
+  let i = 0
+  while (i + 1 < bytes.length) {
+    const unit = bytes.charCodeAt(i) | (bytes.charCodeAt(i + 1) << 8)
+    i += 2
+    if (unit >= 55296 && unit <= 56319 && i + 1 < bytes.length) {
+      const low = bytes.charCodeAt(i) | (bytes.charCodeAt(i + 1) << 8)
+      if (low >= 56320 && low <= 57343) {
+        out += String.fromCodePoint(65536 + ((unit - 55296) << 10) + (low - 56320))
+        i += 2
+        continue
+      }
+    }
+    out += unit >= 55296 && unit <= 57343 ? "\u{fffd}" : String.fromCodePoint(unit)
+  }
+  if (i < bytes.length) {
+    out += "\u{fffd}"
+  }
+  return out
+}
+
+function decodeWhole(bytes: string): string {
+  return utf16(bytes) ? decodeUtf16le(bytes) : utf8.repair(bytes)
+}
+
+function normalizeLine(line: string): string {
+  return line.endsWith("\r") ? line.slice(0, line.length - 1) : line
+}
+
+function wholeReadText(text: string): string {
+  let lines: string[] = []
+  for (const line of stripBom(text).split("\n")) {
+    lines.push(normalizeLine(line))
+  }
+  return lines.join("\n")
+}
+
+function fastPath(text: string, offset: int, maxLines: int, mtimeMs: int, totalBytes: int): ReadFileRangeResult {
+  const lines = stripBom(text).split("\n")
+  const totalLines = lines.length
+  const end = maxLines < 0 ? totalLines : math.min(offset + maxLines, totalLines)
+  let selected: string[] = []
+  for (let i = offset; i < end; i += 1) {
+    selected.push(normalizeLine(lines[i]))
+  }
+  const content = selected.join("\n")
+  return { content, lineCount: selected.length, totalLines, totalBytes, readBytes: content.length, mtimeMs, endsWithNewline: text.endsWith("\n") }
+}
+
+type Stream = { selected: string[], pending: string, line: int, bytes: int, endsWithNewline: bool, bomHandled: bool }
+
+function feed(mut s: Stream, raw: string, startOffset: int, endLine: int, maxBytes: int, statSize: int) fails FileTooLarge {
+  let text = raw
+  if (!s.bomHandled && text.length > 0) {
+    s.bomHandled = true
+    text = stripBom(text)
+  }
+  if (text.length == 0) {
+    return
+  }
+  s.bytes += text.length
+  if (maxBytes >= 0 && s.bytes > maxBytes) {
+    fail FileTooLarge { sizeInBytes: math.max(statSize, s.bytes), maxSizeBytes: maxBytes, lineCount: -1 }
+  }
+  s.endsWithNewline = text.charCodeAt(text.length - 1) == 10
+  let pos = 0
+  while (true) {
+    const nl = text.indexOf("\n", pos)
+    if (nl == -1) {
+      break
+    }
+    if (s.line >= startOffset && (endLine < 0 || s.line < endLine)) {
+      s.selected.push(normalizeLine(s.pending + text.slice(pos, nl)))
+    }
+    s.pending = ""
+    s.line += 1
+    pos = nl + 1
+  }
+  if (pos < text.length && s.line >= startOffset && (endLine < 0 || s.line < endLine)) {
+    s.pending += text.slice(pos)
+  }
+}
+
+function streamPath(path: string, startOffset: int, maxLines: int, maxBytes: int, mtimeMs: int, statSize: int): ReadFileRangeResult uses files fails FileTooLarge {
+  const endLine = maxLines < 0 ? -1 : startOffset + maxLines
+  let s: Stream = { selected: [], pending: "", line: 0, bytes: 0, endsWithNewline: false, bomHandled: false }
+  let position = 0
+  let carry = ""
+  let wide = false
+  while (true) {
+    const piece = files.part(path, position, STREAM_BUFFER_SIZE)
+    if (piece.length == 0) {
+      break
+    }
+    if (position == 0) {
+      wide = utf16(piece)
+    }
+    position += piece.length
+    const joined = carry + piece
+    if (wide) {
+      const even = joined.length - joined.length % 2
+      carry = joined.slice(even)
+      feed(s, decodeUtf16le(joined.slice(0, even)), startOffset, endLine, maxBytes, statSize)
+    } else {
+      const whole = joined.length - utf8.pending(joined)
+      carry = joined.slice(whole)
+      feed(s, utf8.repair(joined.slice(0, whole)), startOffset, endLine, maxBytes, statSize)
+    }
+  }
+  if (carry != "") {
+    feed(s, wide ? decodeUtf16le(carry) : utf8.repair(carry), startOffset, endLine, maxBytes, statSize)
+  }
+  if (s.line >= startOffset && (endLine < 0 || s.line < endLine)) {
+    s.selected.push(normalizeLine(s.pending))
+  }
+  const content = s.selected.join("\n")
+  return { content, lineCount: s.selected.length, totalLines: s.line + 1, totalBytes: s.bytes, readBytes: content.length, mtimeMs, endsWithNewline: s.endsWithNewline }
+}
+
+function readFileInRange(filePath: string, offset: int, maxLines: int, maxBytes: int): ReadFileRangeResult uses files fails FileTooLarge | IsDirectory | regularFile.NotARegularFile {
+  const startOffset = math.max(0, offset)
+  const stats = files.stat(filePath)
+  if (stats.kind == "folder") {
+    fail IsDirectory { path: filePath }
+  }
+  regularFile.refuseWhatIsNotAFile(filePath, stats)
+  if (maxBytes >= 0 && stats.size > maxBytes) {
+    fail FileTooLarge { sizeInBytes: stats.size, maxSizeBytes: maxBytes, lineCount: -1 }
+  }
+  const mtimeMs = stats.modified / 1000000
+  if (stats.size < FAST_PATH_MAX_BYTES) {
+    return fastPath(decodeWhole(files.read(filePath)), startOffset, maxLines, mtimeMs, stats.size)
+  }
+  return streamPath(filePath, startOffset, maxLines, maxBytes, mtimeMs, stats.size)
+}

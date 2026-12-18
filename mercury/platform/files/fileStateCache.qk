@@ -1,0 +1,113 @@
+const READ_FILE_STATE_CACHE_SIZE = 100
+const READ_FILE_STATE_MAX_BYTES = 26214400
+
+type Seen = { content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, lineAnchors: bool }
+
+type FileState = { content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, lineAnchors: bool, unseenByModel: bool, shownBefore: Seen | null }
+
+type Cache = { states: Map<string, FileState>, bytes: int }
+
+let caches: Map<string, Cache> = new Map()
+
+function seen(state: FileState): Seen {
+  return { content: state.content, timestamp: state.timestamp, offset: state.offset, limit: state.limit, isPartialView: state.isPartialView, lineAnchors: state.lineAnchors }
+}
+
+function held(content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, lineAnchors: bool): FileState {
+  return { content, timestamp, offset, limit, isPartialView, lineAnchors, unseenByModel: false, shownBefore: null }
+}
+
+function shownOf(state: FileState | null): FileState | null {
+  if (state == null || !state.unseenByModel) {
+    return state
+  }
+  const before = state.shownBefore
+  return before == null ? null : held(before.content, before.timestamp, before.offset, before.limit, before.isPartialView, before.lineAnchors)
+}
+
+function sameRead(shown: FileState | null, read: FileState): bool {
+  return shown != null && shown.timestamp == read.timestamp && shown.offset == read.offset && shown.limit == read.limit && shown.isPartialView == read.isPartialView && shown.content == read.content
+}
+
+function cacheKey(path: string): string uses files {
+  return paths.normalize(filesPath.style(), path)
+}
+
+function size(state: FileState): int {
+  const before = state.shownBefore
+  return math.max(1, state.content.length + (before == null ? 0 : before.content.length))
+}
+
+door function get(seat: string, path: string): FileState | null uses files {
+  const key = cacheKey(path)
+  const cache = caches.get(seat)
+  if (cache == null) {
+    return null
+  }
+  const state = cache.states.get(key)
+  if (state != null) {
+    cache.states.delete(key)
+    cache.states.set(key, state)
+    caches.set(seat, cache)
+  }
+  return state
+}
+
+function shown(seat: string, path: string): FileState | null uses files {
+  return shownOf(get(seat, path))
+}
+
+door function put(seat: string, path: string, state: FileState, program: bool) uses files {
+  const key = cacheKey(path)
+  let cache = caches.get(seat) ?? { states: new Map(), bytes: 0 }
+  const old = cache.states.get(key)
+  let next = state
+  if (program) {
+    const before = shownOf(old)
+    if (!sameRead(before, state)) {
+      next = { ...state, unseenByModel: true, shownBefore: before != null && before.timestamp == state.timestamp ? seen(before) : null }
+    }
+  }
+  if (old != null) {
+    cache.bytes -= size(old)
+    cache.states.delete(key)
+  }
+  cache.states.set(key, next)
+  cache.bytes += size(next)
+  while (cache.states.size > READ_FILE_STATE_CACHE_SIZE || (cache.bytes > READ_FILE_STATE_MAX_BYTES && cache.states.size > 1)) {
+    const oldest = cache.states.keys()[0]
+    const gone = cache.states.get(oldest)
+    if (gone != null) {
+      cache.bytes -= size(gone)
+    }
+    cache.states.delete(oldest)
+  }
+  caches.set(seat, cache)
+}
+
+function set(seat: string, path: string, state: FileState) uses files {
+  put(seat, path, state, false)
+}
+
+door function delete(seat: string, path: string) uses files {
+  const key = cacheKey(path)
+  const cache = caches.get(seat)
+  if (cache == null) {
+    return
+  }
+  const old = cache.states.get(key)
+  if (old != null) {
+    cache.bytes -= size(old)
+    cache.states.delete(key)
+    caches.set(seat, cache)
+  }
+}
+
+door function clear(seat: string) {
+  caches.delete(seat)
+}
+
+door function keys(seat: string): string[] {
+  const cache = caches.get(seat)
+  return cache == null ? [] : cache.states.keys()
+}

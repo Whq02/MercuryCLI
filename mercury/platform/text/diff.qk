@@ -1,0 +1,69 @@
+const CONTEXT_LINES = 3
+const DIFF_TIMEOUT_MS = 5000
+
+type StructuredPatchHunk = { oldStart: int, oldLines: int, newStart: int, newLines: int, lines: string[] }
+
+type DisplayEdit = { old_string: string, new_string: string, replace_all: bool }
+
+function prepare(content: string): string {
+  return content.split("\r\n").join("\n").split("\r").join("\n")
+}
+
+function hunksBetween(filePath: string, before: string, after: string, context: int): StructuredPatchHunk[] {
+  let out: StructuredPatchHunk[] = []
+  for (const hunk of patch.make(filePath, filePath, before, after, context).hunks) {
+    let lines: string[] = []
+    let oldLines = 0
+    let newLines = 0
+    for (const line of hunk.lines) {
+      const ended = line.text.endsWith("\n")
+      const text = ended ? line.text.slice(0, line.text.length - 1) : line.text
+      lines.push(`${line.kind == "kept" ? " " : line.kind == "removed" ? "-" : "+"}${text}`)
+      if (!ended) {
+        lines.push("\\ No newline at end of file")
+      }
+      if (line.kind != "added") {
+        oldLines += 1
+      }
+      if (line.kind != "removed") {
+        newLines += 1
+      }
+    }
+    out.push({ oldStart: hunk.before + 1, oldLines, newStart: hunk.after + 1, newLines, lines })
+  }
+  return out
+}
+
+function getPatchFromContents(filePath: string, oldContent: string, newContent: string, singleHunk: bool): StructuredPatchHunk[] {
+  return hunksBetween(filePath, prepare(oldContent), prepare(newContent), singleHunk ? 100000 : CONTEXT_LINES)
+}
+
+function applyDisplayEdit(text: string, edit: DisplayEdit): string {
+  const from = prepare(filesFile.convertLeadingTabsToSpaces(edit.old_string))
+  const to = prepare(filesFile.convertLeadingTabsToSpaces(edit.new_string))
+  if (edit.replace_all) {
+    return text.split(from).join(to)
+  }
+  const at = text.indexOf(from)
+  return at == -1 ? text : text.slice(0, at) + to + text.slice(at + from.length)
+}
+
+function getPatchForDisplay(filePath: string, fileContents: string, edits: DisplayEdit[]): StructuredPatchHunk[] {
+  const before = prepare(filesFile.convertLeadingTabsToSpaces(fileContents))
+  let after = before
+  for (const edit of edits) {
+    after = applyDisplayEdit(after, edit)
+  }
+  return hunksBetween(filePath, before, after, CONTEXT_LINES)
+}
+
+function adjustHunkLineNumbers(hunks: StructuredPatchHunk[], offset: int): StructuredPatchHunk[] {
+  if (offset == 0) {
+    return hunks
+  }
+  let out: StructuredPatchHunk[] = []
+  for (const hunk of hunks) {
+    out.push({ ...hunk, oldStart: hunk.oldStart + offset, newStart: hunk.newStart + offset })
+  }
+  return out
+}

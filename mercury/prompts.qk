@@ -1495,3 +1495,26 @@ function toolErrorUnexpected(key: string, standIn: string): string { return `The
 function toolErrorOneOf(name: string, values: string[]): string { return `Parameter \`${name}\` must be one of: ${values.join(", ")}` }
 function toolErrorBound(name: string, comparator: string, limit: string, unit: string): string { return `The parameter \`${name}\` must ${comparator} ${limit}${unit == "" ? "" : ` ${unit}`}` }
 function toolErrorInvalid(name: string, message: string): string { return name == "" ? message : `The parameter \`${name}\` is invalid: ${message}` }
+function fileTooLarge(size: string, maxSize: string): string { return `File content (${size}) exceeds the maximum allowed size (${maxSize}). Use offset and limit to read portions of the file, or search for content instead of reading the whole file.` }
+function fileTooLargeForRead(size: string, lineCount: int, maxSize: string): string { const linesWord = lineCount == 1 ? "1 line" : `${lineCount} lines`; const sliceAdvice = lineCount > 100 ? `Read(offset: 1, limit: 100) reads the first 100 lines, Read(offset: ${lineCount - 99}, limit: 100) the last 100` : `Read(offset: 1, limit: ${lineCount}) reads all of it, each line cut at 2000 characters`; return `File content (${size}, ${linesWord}) exceeds the maximum allowed size (${maxSize}) for a Read without a limit. Pass offset and limit to read a slice \u{2014} ${sliceAdvice} \u{2014} or search for content instead of reading the whole file.` }
+function notAFileKind(kind: string): string { return kind == "pipe" ? "a named pipe" : kind == "socket" ? "a socket" : "a device" }
+function notAFileRefusal(displayPath: string, kind: string): string { return `Reading ${displayPath} is not allowed: it is ${kind}, not a file or a folder, and reading it could hang or never end; use a shell command with a timeout or a byte limit instead.` }
+function notRegularFile(filePath: string, kind: string): string { return `${filePath} is ${kind}, not a regular file, and is not read` }
+const LOSSY_DECODE_MESSAGE = "File is not valid UTF-8 (or UTF-16LE): editing would rewrite the undecodable bytes as replacement characters (U+FFFD), destroying content the edit never touches. Convert it first (for example `iconv -f cp1252 -t utf-8`), or change it with a shell command that preserves its encoding."
+const UNVERIFIABLE_READ_PREFIXES = "These line numbers cannot be verified against an anchored Read of this file. Send the text without Read prefixes. Nothing was written."
+const EMPTY_AFTER_READ_PREFIXES = "An empty old_string after removing Read prefixes cannot name text. Nothing was written."
+const NO_INDENTATION = "no indentation"
+const HAS_NO_INDENTATION = "has no indentation"
+function whitespaceCharacters(n: int): string { return `${n} whitespace ${n == 1 ? "character" : "characters"}` }
+function tabsCount(n: int): string { return `${n} ${n == 1 ? "tab" : "tabs"}` }
+function spacesCount(n: int): string { return `${n} ${n == 1 ? "space" : "spaces"}` }
+function lineSpan(startLine: int, endLine: int): string { return startLine == endLine ? `line ${startLine}` : `lines ${startLine}-${endLine}` }
+function matchedCharacters(span: string): string { return `Matched with the file's dash/space characters at ${span}.` }
+function matchedEscapes(span: string): string { return `Matched at ${span} with the \\n, \\t and \\r sequences of old_string read as the characters they spell (the file carries the characters, not the sequences); new_string was read the same way.` }
+function matchedTrailingWhitespace(characters: bool, span: string): string { return `Matched with the file's trailing whitespace${characters ? " and dash/space characters" : ""} at ${span}.` }
+function indentsWith(description: string): string { return `indents with ${description}` }
+function matchedIndentation(characters: bool, span: string, file: string, typed: string): string { return `Matched with the file's indentation${characters ? " and dash/space characters" : ""} at ${span}: the file ${file} where old_string used ${typed}.` }
+const EDIT_OF_EARLIER_EDIT = "Cannot edit text that was introduced by a previous edit in the same batch. Apply the edits in a single change instead."
+const EDIT_TEXT_ABSENT = "The text to replace does not appear in the file \u{2014} the edit was not applied."
+const EDIT_LEFT_IDENTICAL = "The edit left the file byte-identical \u{2014} nothing was applied."
+function linesTruncated(n: int): string { return `[${n} ${n == 1 ? "line" : "lines"} truncated]` }
