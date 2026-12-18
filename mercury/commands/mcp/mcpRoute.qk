@@ -1,0 +1,59 @@
+function MCP_ORGAN_LINE(name: string): string {
+  return `MCP server "${name}" is Mercury's own organ \u{2014} never dialed.`
+}
+
+function mcpActionLine(name: string, receipt: connectorTypes.KitDialReceiptV1): string {
+  return receipt.detail ?? `${name}: ${receipt.outcome}`
+}
+
+function kitDialLine(receipt: connectorTypes.KitDialReceiptV1, asked: string): string {
+  switch (receipt.outcome) {
+    case "applied":
+      return `${asked} \u{2014} this session only; the boot menu sets the next session's.`
+    case "queued":
+      return `Queued \u{2014} ${receipt.detail ?? "the dials apply when this turn ends"}.`
+    case "noop":
+      return `No change \u{2014} ${receipt.detail ?? "the kit already reads so"}.`
+    case "refused":
+      return `The dial refused \u{2014} ${receipt.detail ?? "no detail"}.`
+  }
+}
+
+function mcpRosterRowsFailedFirst(clients: connectorTypes.McpRosterEntryV1[]): connectorTypes.McpRosterEntryV1[] {
+  return [...clients.filter(entry => entry.type == "failed"), ...clients.filter(entry => entry.type != "failed")]
+}
+
+function rosterOf(session: string): connectorTypes.McpRosterEntryV1[] {
+  return session != "" ? daemonConnector.mcpRoster(session).clients : mcpArms.roster()
+}
+
+function acted(session: string, name: string, action: string): connectorTypes.KitDialReceiptV1 uses files, network, shell, clock, random, secrets, screen {
+  if (session != "") {
+    return dials.mcpAction(session, name, action)
+  }
+  const result = mcpArms.mcpAction(name, action)
+  return { outcome: result.outcome, detail: result.detail }
+}
+
+function listed(session: string, name: string): connectorTypes.McpToolsV1 uses files, network, shell, clock, secrets {
+  return session != "" ? dials.mcpTools(session, name) : toolsAnswer.mcpToolsFromWire(mcpArms.mcpTools(name, engineModel.getEngineModel()))
+}
+
+function dialed(session: string, edits: Map<string, bool>): connectorTypes.KitDialReceiptV1 uses files, network, shell, clock, random, secrets, screen {
+  if (session != "") {
+    let list: json.Value[] = []
+    for (const [name, on] of edits) {
+      list.push({ kind: "map", map: { name: { kind: "string", string: name }, on: { kind: "bool", bool: on } } })
+    }
+    return dials.setKit(session, { kind: "map", map: { mcp: { kind: "list", list } } })
+  }
+  let applied = false
+  for (const [name, on] of edits) {
+    const receipt = mcpArms.dialMcpServer(name, on)
+    if (receipt.outcome == "refused") {
+      return receipt
+    }
+    applied = applied || receipt.outcome == "applied"
+  }
+  return { outcome: applied ? "applied" : "noop" }
+}

@@ -26,19 +26,6 @@ function noted(s: State, note: string): State {
   return { ...s, note }
 }
 
-function kitDialLine(receipt: connectorTypes.KitDialReceiptV1, asked: string): string {
-  switch (receipt.outcome) {
-    case "applied":
-      return `${asked} \u{2014} this session only; the boot menu sets the next session's.`
-    case "queued":
-      return `Queued \u{2014} ${receipt.detail ?? "the dials apply when this turn ends"}.`
-    case "noop":
-      return `No change \u{2014} ${receipt.detail ?? "the kit already reads so"}.`
-    case "refused":
-      return `The dial refused \u{2014} ${receipt.detail ?? "no detail"}.`
-  }
-}
-
 function rowCap(termRows: int): int {
   return max(3, termRows - 11)
 }

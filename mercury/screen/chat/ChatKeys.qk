@@ -279,7 +279,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
       case "route":
         s.routing = pressed.text
       case "command":
-        const due = CommandPopupSlot.pressed(key)
+        const due = CommandPopupSlot.pressed(key, s.popup, beyond)
         if (due != "") {
           s.state.order = due
         }

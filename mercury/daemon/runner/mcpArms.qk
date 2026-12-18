@@ -1,0 +1,82 @@
+const NOT_A_MEMBER = "the server is off, unapproved, denied by policy, or no longer configured"
+
+function roster(): connectorTypes.McpRosterEntryV1[] {
+  let out: connectorTypes.McpRosterEntryV1[] = []
+  for (const conn of mcpClient.connections()) {
+    out.push({ name: conn.name, type: conn.type, toolCount: conn.type == "connected" ? mcpClient.toolsOf(conn.name).length : null, error: conn.error })
+  }
+  return out
+}
+
+function mcpAction(name: string, action: string): wireMethods.McpActionResult uses files, network, shell, clock, random, secrets, screen {
+  const config = serverConfigs.getMcpConfigByName(name)
+  const live = mcpClient.connection(name)
+  if (config == null || !membership.recordMembership(name) || live != null && live.type == "disabled") {
+    return { outcome: "refused", detail: NOT_A_MEMBER }
+  }
+  const transport = mcpServerRecords.transportOf(config)
+  if (action == "authenticate") {
+    if (transport != "http" && transport != "sse") {
+      return { outcome: "refused", detail: "this server does not use browser sign-in" }
+    }
+    const begun = mcpOAuth.performMCPOAuthFlow(name, config, false)
+    return begun.error != "" ? { outcome: "refused", detail: begun.error } : { outcome: "applied", detail: `Signing in to ${name} (browser)` }
+  }
+  mcpClient.clearServerCache(name)
+  mcpClient.connectToServer(name, config)
+  mcpClient.discover(name)
+  const client = mcpClient.connection(name)
+  if (client != null && client.type == "connected") {
+    return { outcome: "applied", detail: `${name} connected` }
+  }
+  return { outcome: "refused", detail: client != null && client.type == "failed" ? (client.error ?? "connection failed") : `${name} needs sign-in` }
+}
+
+function mcpTools(name: string, model: string): wireMethods.McpToolsResult uses files, shell, clock {
+  const client = mcpClient.connection(name)
+  if (client == null) {
+    return toolsAnswer.mcpToolsUnlistedAnswer(name, null)
+  }
+  if (client.type != "connected") {
+    return toolsAnswer.mcpToolsUnlistedAnswer(name, { type: client.type, error: client.error })
+  }
+  let tools: toolsAnswer.McpToolFacts[] = []
+  for (const def of mcpClient.toolsOf(name)) {
+    const schema = def.schema
+    tools.push({
+      name: def.name,
+      registeredAs: def.wire,
+      description: toolCard.withoutMcpToolCardHeader(name, def.description, def.annotations).trim(),
+      inputSchema: schema != null && schema.kind == "map" ? schema.map : new Map(),
+      loading: toolSearchPrompt.isDeferredToolFor(MCPTool.record(def), model) ? "deferred" : "listed"
+    })
+  }
+  return toolsAnswer.mcpToolsAnswerOf(name, tools)
+}
+
+function dialMcpServer(name: string, on: bool): connectorTypes.KitDialReceiptV1 uses files, network, shell, clock, random, secrets {
+  const live = mcpClient.connection(name)
+  const config = live != null ? live.config : serverConfigs.getMcpConfigByName(name)
+  if (config == null) {
+    return { outcome: "refused", detail: "no configuration found for this server" }
+  }
+  if (!on) {
+    if (live != null && live.type == "disabled") {
+      return { outcome: "noop" }
+    }
+    mcpClient.clearServerCache(name)
+    mcpClient.keep(mcpClient.fresh(name, config, "disabled"))
+    return { outcome: "applied" }
+  }
+  if (live != null && live.type != "disabled") {
+    return { outcome: "noop" }
+  }
+  mcpClient.forget(name)
+  mcpClient.connectToServer(name, config)
+  mcpClient.discover(name)
+  const client = mcpClient.connection(name)
+  if (client != null && client.type == "failed") {
+    return { outcome: "refused", detail: client.error ?? "connection failed" }
+  }
+  return { outcome: "applied" }
+}

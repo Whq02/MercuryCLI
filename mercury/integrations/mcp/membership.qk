@@ -1,0 +1,19 @@
+const MERCURY_ORGAN_NAME = "mercury"
+
+function isMcpOrgan(name: string): bool uses shell {
+  return name == MERCURY_ORGAN_NAME && flagRegistry.flagEnabled("MERCURY_COORDINATION_MCP")
+}
+
+function recordMembership(name: string): bool uses files, shell {
+  return !serverConfigs.isMcpServerDisabled(name)
+}
+
+function kitMembership(kit: sessionKit.SessionKitV1 | null, name: string): bool uses files, shell {
+  if (kit == null) {
+    return recordMembership(name)
+  }
+  if (kit.resolved == false) {
+    return !(kit.deltas?.mcpOff ?? []).includes(name)
+  }
+  return kit.mcp.includes(name)
+}

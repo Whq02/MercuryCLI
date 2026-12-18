@@ -65,7 +65,7 @@ type ModelFactsV1 = {
   pendingSwitch: { setting: string | null } | null
 }
 
-type McpToolEntryV1 = { name: string, description?: string }
+type McpToolEntryV1 = { name: string, registeredAs: string, description: string, descriptionCut?: bool, inputSchema: Map<string, json.Value>, schemaWithheldBytes?: int, loading: string }
 
 type McpToolsV1 = { server: string, state: string, tools: McpToolEntryV1[], omitted: int, detail?: string }
 

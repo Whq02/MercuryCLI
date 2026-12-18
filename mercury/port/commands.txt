@@ -68,7 +68,7 @@ src/commands/localsetup/localsetup.tsx -> mercury/commands/localsetup/localsetup
 src/commands/lsp/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/lsp/lsp.ts -> mercury/commands/lsp/lspCommand.qk (NotYet inside)
 src/commands/mcp/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/mcp/mcp.tsx -> mercury/commands/mcp/mcpCommand.qk (NotYet inside)
+src/commands/mcp/mcp.tsx -> mercury/commands/mcp/mcpCommand.qk
 src/commands/memory/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/memory/memory.tsx -> mercury/commands/memory/memoryCommand.qk (NotYet inside)
 src/commands/mission/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -155,5 +155,6 @@ src/commands/model/picker/DefaultPicker.tsx -> mercury/commands/model/picker/Def
 src/commands/critter/critter.tsx -> mercury/commands/critter/critterCommand.qk
 src/commands/critter/CritterSelect.tsx -> mercury/commands/critter/CritterSelect.qk
 src/commands/skills/skills.tsx -> mercury/commands/skills/skillsCommand.qk
-src/commands/mcp/route.ts -> mercury/screen/skills/SessionSkillsDial.qk (kitDialLine only, folded; the rest waits with /mcp)
+src/commands/mcp/route.ts -> mercury/commands/mcp/mcpRoute.qk
 src/commands/model/picker/SessionPicker.tsx -> mercury/commands/model/picker/SessionPicker.qk (the catalogue refresh on open and a named compat row's retry wait with DefaultPicker's)
+src/commands/mcp/McpPopup.tsx -> mercury/commands/mcp/McpPopup.qk

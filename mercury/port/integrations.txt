@@ -264,3 +264,5 @@ src/integrations/extensions/load/language.ts -> mercury/integrations/extensions/
 src/integrations/ide/ideTransaction.ts -> mercury/integrations/ide/ideTransaction.qk
 src/integrations/ide/txAutoCapture.ts -> mercury/integrations/ide/txAutoCapture.qk (captures run in the call that caused them, so there is no lane to queue in)
 src/integrations/ide/pythonProject.ts -> mercury/integrations/ide/pythonProject.qk (findPythonProjectRoot only; the interpreter probe, test files and the profile are not ported yet)
+src/integrations/mcp/membership.ts -> mercury/integrations/mcp/membership.qk
+src/integrations/mcp/toolsAnswer.ts -> mercury/integrations/mcp/toolsAnswer.qk

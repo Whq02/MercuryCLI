@@ -1,3 +1,90 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "integrations/mcp/client" }
+function toggled(session: string, action: string, target: string): string uses files, network, shell, clock, random, secrets, screen {
+  const clients = mcpRoute.rosterOf(session)
+  const on = action == "enable"
+  let edits: Map<string, bool> = new Map()
+  let asked = `MCP server "${target}" ${action}d`
+  if (target == "all") {
+    for (const client of clients) {
+      if (!membership.isMcpOrgan(client.name) && (client.type == "disabled") == on) {
+        edits.set(client.name, on)
+      }
+    }
+    if (edits.size == 0) {
+      return `All MCP servers are already ${action}d.`
+    }
+    asked = `${on ? "Enabled" : "Disabled"} ${edits.size} MCP server${edits.size == 1 ? "" : "s"}`
+  } else {
+    if (membership.isMcpOrgan(target)) {
+      return mcpRoute.MCP_ORGAN_LINE(target)
+    }
+    if (!clients.some(client => client.name == target)) {
+      return `MCP server "${target}" not found.`
+    }
+    edits.set(target, on)
+  }
+  return mcpRoute.kitDialLine(mcpRoute.dialed(session, edits), asked)
+}
+
+function call(args: string, command: commands.Command): processSlashCommand.Answer uses files, network, shell, clock, random, secrets, screen {
+  const tokens = args.trim().split(" ").filter(token => token != "")
+  const session = focusedConnector.focusedSessionId()
+  const rest = tokens.slice(1).join(" ")
+  if (tokens.length > 1 && tokens[0] == "reconnect") {
+    chat.note(mcpRoute.mcpActionLine(rest, mcpRoute.acted(session, rest, "reconnect")))
+    return "done"
+  }
+  if (tokens.length > 0 && (tokens[0] == "enable" || tokens[0] == "disable")) {
+    chat.note(toggled(session, tokens[0], rest != "" ? rest : "all"))
+    return "done"
+  }
+  const token = commandPopup.claimCommandPopup(McpPopup.mcpPopupShapeFor(mcpRoute.rosterOf(session).length))
+  McpPopup.keep(McpPopup.opened(token, session, flagRegistry.flagEnabled("MERCURY_COORDINATION_MCP")))
+  if (!chat.commandPopped(true)) {
+    lowered(token)
+    chat.note(processSlashCommand.unavailableCommandLine(command))
+  }
+  return "done"
+}
+
+function lowered(token: int) {
+  commandPopup.releaseCommandPopup(token)
+  McpPopup.keep(null)
+  chat.commandPopped(false)
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, network, shell, clock, random, secrets, screen {
+  const h = McpPopup.kept()
+  if (h == null) {
+    return "done"
+  }
+  const space = order.indexOf(" ")
+  if (space < 0) {
+    lowered(h.token)
+    return "done"
+  }
+  const verb = order.slice(0, space)
+  const name = order.slice(space + 1)
+  if (verb == "tools") {
+    const result = mcpRoute.listed(h.session, name)
+    const reason = result.state == "connected" ? null : McpPopup.mcpToolsFailureWords(name, result.detail ?? `The server is ${result.state}`)
+    const view: McpPopup.ToolView = { server: name, tools: reason == null ? result.tools : [], omitted: reason == null ? result.omitted : 0, reason, tool: null }
+    McpPopup.keep({ ...h, busy: "", listing: "", view, detailScroll: 0, toolCursor: 0, toolFilter: "", toolFilterFocus: false })
+    commandPopup.growCommandPopup(h.token, McpPopup.MCP_TOOLS_ROWS)
+    return "done"
+  }
+  if (verb == "enable" || verb == "disable") {
+    let edits: Map<string, bool> = new Map()
+    edits.set(name, verb == "enable")
+    const receipt = mcpRoute.dialed(h.session, edits)
+    McpPopup.keep({ ...h, busy: "", signingIn: "", message: receipt.outcome != "applied" ? (receipt.detail ?? receipt.outcome) : "" })
+    return "done"
+  }
+  const receipt = mcpRoute.acted(h.session, name, verb)
+  if (receipt.outcome != "applied") {
+    McpPopup.keep({ ...h, busy: "", signingIn: "", message: receipt.detail ?? receipt.outcome })
+    return "done"
+  }
+  lowered(h.token)
+  chat.note(mcpRoute.mcpActionLine(name, receipt))
+  return "done"
 }
