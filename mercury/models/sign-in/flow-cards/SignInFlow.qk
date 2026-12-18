@@ -815,7 +815,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     said.push(color.paint(CONTINUE, tok.textMuted))
     return { rows: said.slice(max(0, said.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
   }
-  const spaced = view.way == "device" && (view.id == "nous" || view.id == "meta")
+  const spaced = view.way == "device" && (view.id == "nous" || view.id == "meta" || view.id == "orcarouter")
   const coded = view.way == "device" && (view.id == "moonshot" || view.id == "huggingface")
   const cardPad = view.id == "moonshot" || coded || spaced ? " " : ""
   for (const said of view.lines) {
@@ -824,7 +824,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     } else if (spaced && said == view.lines[0]) {
       rows.push(cardPad + color.bold(wrap.clip(said, inner - 2, "\u{2026}"), tok.accent))
     } else {
-      wrapped(rows, said, inner - cardPad.length, cardPad, spaced && view.id == "nous" ? tok.textPrimary : said.startsWith("https://") || said.startsWith("http://") ? tok.info : tok.textSecondary)
+      wrapped(rows, said, inner - cardPad.length, cardPad, spaced && view.id != "meta" ? tok.textPrimary : said.startsWith("https://") || said.startsWith("http://") ? tok.info : tok.textSecondary)
     }
   }
   if (spaced) {

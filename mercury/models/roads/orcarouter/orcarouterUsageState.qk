@@ -1,0 +1,122 @@
+const ORCAROUTER_BILLING_TIMEOUT_MS = 15000
+const UNLIMITED_USD = 100000000.0
+
+type BillingSnapshot = { observedAtMs: int, attemptedAtMs: int, usedUSD?: float, limitUSD?: float, unlimited?: bool, expiresAtMs?: int, error?: string }
+
+type Billing = { body: json.Value, error: string }
+
+let cache: Map<string, BillingSnapshot> = new Map()
+
+door function snapshotOf(id: string): BillingSnapshot | null {
+  return cache.get(id)
+}
+
+door function keep(id: string, snapshot: BillingSnapshot) {
+  cache.set(id, snapshot)
+}
+
+function unlimitedAt(limit: float): bool {
+  return !(limit < UNLIMITED_USD) && !(limit > UNLIMITED_USD)
+}
+
+function identityOf(key: string, base: string): string {
+  return `${credentialIdentity.credentialFingerprint(key)}:${base}`
+}
+
+function stated(body: json.Value, name: string): float | null {
+  const value = catalogueBody.amount(wirecore.at(body, name))
+  return value == null || Number.isNaN(value) || value < 0.0 ? null : value
+}
+
+function billing(base: string, key: string, path: string): Billing uses shell, network {
+  const answer = fetchDeadline.fetchWithProviderDeadline("orcarouter", ORCAROUTER_BILLING_TIMEOUT_MS, "GET", `${base}/dashboard/billing/${path}`, { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+  if (answer.status == 0) {
+    return { body: null, error: answer.error }
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    return { body: null, error: `OrcaRouter billing ${path} returned HTTP ${answer.status}` }
+  }
+  const parsed = wirecore.parse(answer.body)
+  if (parsed == null || parsed.kind != "map") {
+    return { body: null, error: `OrcaRouter billing ${path} returned no object` }
+  }
+  return { body: parsed, error: "" }
+}
+
+function refreshOrcarouterUsage(force: bool): bool uses files, shell, network, secrets, clock {
+  const resolved = compatRoadAccounts.resolveApiKey("orcarouter")
+  if (resolved == null || !catalogueGate.catalogueTrafficVerdict("orcarouter").allowed) {
+    return false
+  }
+  const base = compatRoadAccounts.apiBase("orcarouter")
+  const id = identityOf(resolved.key, base)
+  const previous = snapshotOf(id)
+  if (!force && previous != null && clock.now() - previous.attemptedAtMs < usageFreshness.USAGE_POLL_TTL_MS) {
+    return false
+  }
+  const usage = billing(base, resolved.key, "usage")
+  const subscription = usage.error == "" ? billing(base, resolved.key, "subscription") : usage
+  let failed = usage.error != "" ? usage.error : subscription.error
+  if (failed == "") {
+    const cents = stated(usage.body, "total_usage")
+    const limit = stated(subscription.body, "hard_limit_usd") ?? stated(subscription.body, "soft_limit_usd") ?? stated(subscription.body, "system_hard_limit_usd")
+    const expiry = stated(subscription.body, "access_until")
+    if (cents != null || limit != null) {
+      const now = clock.now()
+      keep(id, { observedAtMs: now, attemptedAtMs: now, usedUSD: cents == null ? null : cents / 100.0, limitUSD: limit != null && !unlimitedAt(limit) ? limit : null, unlimited: limit != null && unlimitedAt(limit) ? true : null, expiresAtMs: expiry != null && expiry > 0.0 ? Math.round(expiry * 1000.0) : null })
+      return true
+    }
+    failed = "OrcaRouter billing endpoints stated no usage or credit limit"
+  }
+  const said = failed.split(resolved.key).join("[redacted]")
+  keep(id, previous == null ? { observedAtMs: 0, attemptedAtMs: clock.now(), error: said } : { ...previous, attemptedAtMs: clock.now(), error: said })
+  return true
+}
+
+function usd(amount: float): string {
+  return `USD ${amount.toFixed(2)}`
+}
+
+function orcarouterUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets {
+  const resolved = compatRoadAccounts.resolveApiKey("orcarouter")
+  if (resolved == null) {
+    return { provider: "orcarouter", sourceKind: "none", label: "OrcaRouter usage", identity: "", shape: "none", windows: [], pools: [], spend: providerUsage.noSpend(), whyNot: "not connected \u{2014} /logins orcarouter adds a key" }
+  }
+  const reading = snapshotOf(identityOf(resolved.key, compatRoadAccounts.apiBase("orcarouter")))
+  const observedAtMs = reading?.observedAtMs
+  const freshForMs = usageFreshness.usageStaleAfterMs()
+  const used = reading?.usedUSD
+  const limit = reading?.limitUSD
+  const expires = reading?.expiresAtMs
+  let figures: providerUsage.UsageFigureView[] = []
+  if (used != null) {
+    figures.push({ key: "usage", label: "Total usage", value: usd(used), source: "endpoint", observedAtMs, freshForMs })
+  }
+  if (limit != null) {
+    figures.push({ key: "credit-limit", label: "Total credit limit", value: usd(limit), source: "endpoint", observedAtMs, freshForMs })
+  }
+  const unlimited = reading?.unlimited ?? false
+  if (unlimited) {
+    figures.push({ key: "credit-limit", label: "Key credit limit", value: "none set", source: "endpoint", observedAtMs, freshForMs })
+  }
+  if (expires != null) {
+    figures.push({ key: "expiry", label: "Key expires", value: dates.format(expires) ?? "", source: "endpoint", observedAtMs, freshForMs })
+  }
+  const display = limit != null && used != null ? `${usd(max(0.0, limit - used))} remaining credit` : null
+  const error = reading?.error
+  return {
+    provider: "orcarouter",
+    sourceKind: "api-key",
+    label: "API usage",
+    identity: "OrcaRouter API key",
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    spend: providerUsage.noSpend(),
+    tier: "API billing",
+    figures,
+    credits: display != null ? { state: "reported", display, compact: display, source: "endpoint", observedAtMs, freshForMs } : { state: "unreported", reason: unlimited ? "the key has no credit limit \u{2014} orcarouter.ai/console/billing shows the workspace wallet" : "not read \u{2014} /usage reads the billing endpoints", compact: unlimited ? "no key limit" : "not read" },
+    readerNote: error != null && error != "" ? error : null,
+    readerNoteCompact: error != null && error != "" ? error : null
+  }
+}

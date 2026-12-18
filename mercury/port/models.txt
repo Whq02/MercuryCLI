@@ -248,7 +248,7 @@ src/models/roads/anthropic/rateLimitMessages.ts -> mercury/models/roads/anthropi
 src/models/roads/anthropic/modelRefusal.ts -> mercury/models/roads/anthropic/modelRefusal.qk
 src/models/roads/anthropic/anthropicWorkspace.ts -> mercury/engine/requests/apiErrorRows.qk (folded: the fix words and their test)
 src/models/roads/xai/xaiLogin.ts -> mercury/models/roads/xai/xaiLogin.qk (the API key and the Grok device sign-in; the management key waits)
-src/models/roads/orcarouter/orcarouterLogin.ts -> mercury/models/roads/orcarouter/orcarouterLogin.qk (the API key; the device sign-in waits)
+src/models/roads/orcarouter/orcarouterLogin.ts -> mercury/models/roads/orcarouter/orcarouterLogin.qk
 src/models/roads/nous/nousUsageState.ts -> mercury/models/roads/nous/nousUsageState.qk
 src/models/roads/nous/nousCatalogue.ts -> mercury/models/roads/nous/nousCatalogue.qk
 src/models/roads/nous/nousCallModel.ts -> mercury/models/roads/nous/nousCallModel.qk
@@ -337,3 +337,5 @@ src/models/roads/meta/metaUsageState.ts -> mercury/models/roads/meta/metaUsageSt
 src/models/roads/provider-usage/meta.ts -> mercury/models/roads/provider-usage/providerUsageMeta.qk
 src/models/roads/account-slots/meta.ts -> mercury/signin.qk (slots) and mercury/models/roads/accountSlots.qk (folded)
 src/models/sign-in/flow-cards/MetaConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card, the rows that follow what is stored, ↵ makes a stored source active; folded)
+src/models/roads/orcarouter/OrcarouterConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card; folded)
+src/models/roads/orcarouter/orcarouterUsageState.ts -> mercury/models/roads/orcarouter/orcarouterUsageState.qk
