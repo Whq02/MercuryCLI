@@ -441,3 +441,7 @@ src/platform/update-channel/vendoredPython.ts -> not needed: it lays out the Pyt
 src/platform/update-channel/verifyArtifactStandalone.ts -> not needed: it is the payload's verify-artifact.mjs run by node from the launcher; ours verifies with its own binary and the install health rows show the verdict
 src/platform/environment/knownAgentClis.ts -> mercury/platform/environment/knownAgentClis.qk
 src/platform/native/file-index/index.ts -> mercury/platform/native/file-index/fileIndex.qk (loaded whole in the job that lists the files, so no async half-load)
+src/platform/environment/user.ts -> not needed: its one reader of the git email, the composer's example files, is not needed (screen.txt), and its other callers only clear its cache
+src/platform/environment/envProbes.ts -> not needed: its reader, the bug report, takes only env.terminal, which environmentEnv gives; its Docker and musl probes have no reader
+src/platform/host-os/host.ts -> not needed: files.system() is the system the binary was built for, which rememberedPlatform spells in node's words
+src/platform/host-os/publishTemp.ts -> missing: on Windows a 0o600 file is not made owner-only (today's ownerFileCreate); files.writeNew(path, text, 0o600) does it on macOS and Linux, and m-library has the Windows half
