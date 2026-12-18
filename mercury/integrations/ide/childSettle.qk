@@ -19,7 +19,7 @@ function commandLine(argv: string[], cwd: string): string uses files {
   if (files.system() == "windows") {
     return `cd /d ${hostSpawn.quoteForWindowsShell(cwd)} && ${argv.map(hostSpawn.quoteForWindowsShell).join(" ")} <NUL`
   }
-  return `cd ${shellQuote.quoteOne(cwd)} && exec ${shellQuote.quote(argv)} </dev/null`
+  return `cd ${shellRecord.quoted(cwd)} && exec ${argv.map(shellRecord.quoted).join(" ")} </dev/null`
 }
 
 function lineEnds(text: string): int {

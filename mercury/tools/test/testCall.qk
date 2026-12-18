@@ -1,0 +1,708 @@
+type Anchor = { from: string, root: string, selection: string | null, outside: bool }
+
+type Operation = { result: string, outcome: dialog.ToolEffectOutcome, record: pythonTests.TestRunRecord | null, comparison: runComparison.RunComparison | null }
+
+type Cases = (passed: string[], failed: string[]) => void uses files, shell, clock, random, screen
+
+type Input = { op: string, framework?: string, path?: string, node?: string, changed?: bool, profile?: string, session?: string, file?: string, lines?: int[], runId?: string, baseline?: string, name?: string }
+
+const PATH_SHAPED = regex.compile("\\A(?:[A-Za-z]:)?[\\\\/]|\\A\\.\\.?[\\\\/]|\\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|cs)\\z", "")
+const PYTHON_TEST_FILE = regex.compile("(\\A|/)(test_[^/]*|[^/]*_test)\\.py\\z", "")
+
+function style(): paths.Style uses files {
+  return filesPath.style()
+}
+
+function isUnder(target: string, root: string): bool uses files {
+  const rel = paths.relative(style(), paths.normalize(style(), root), paths.normalize(style(), target))
+  return rel != null && (rel == "" || (!rel.startsWith("..") && !paths.isAbsolute(style(), rel)))
+}
+
+function projectRootOf(dir: string): string uses files, shell {
+  return projectRunners.findRunnerRoot(dir) ?? pythonProject.findPythonProjectRoot(dir).root
+}
+
+function folder(path: string): bool uses files {
+  try {
+    return files.stat(path).kind == "folder"
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function anchorOf(path: string | null, here: string): Anchor uses files, shell {
+  if (path == null) {
+    return { from: here, root: projectRootOf(here), selection: null, outside: false }
+  }
+  const target = filesPath.expandPath(path, here)
+  const sessionRoot = projectRootOf(here)
+  if (isUnder(target, here) || isUnder(target, sessionRoot)) {
+    return { from: here, root: sessionRoot, selection: target, outside: false }
+  }
+  const dir = folder(target) ? target : paths.dirname(style(), target)
+  const root = projectRootOf(dir)
+  return { from: dir, root, selection: paths.normalize(style(), target) == paths.normalize(style(), root) ? null : target, outside: true }
+}
+
+function projectNoun(anchor: Anchor): string {
+  return anchor.outside ? anchor.root : "this project"
+}
+
+function ranIn(record: pythonTests.TestRunRecord, here: string): string uses files {
+  const there = paths.normalize(style(), record.cwd)
+  if (there == paths.normalize(style(), here)) {
+    return ""
+  }
+  const rel = paths.relative(style(), here, there)
+  return rel == null || rel.startsWith("..") || paths.isAbsolute(style(), rel) ? ` (in ${there})` : ` (in ${rel.split("\\").join("/")}/)`
+}
+
+function summarize(record: pythonTests.TestRunRecord, here: string): string uses files {
+  const c = record.counts
+  const counts = `${c.passed} passed \u{b7} ${c.failed} failed \u{b7} ${c.skipped} skipped \u{b7} ${c.errored} errored (${record.durationMs}ms, exit ${record.exitCode == null ? "null" : `${record.exitCode}`})`
+  const verdict = record.verdict
+  const noMatch = verdict == "no-match" || verdict == "zero-run"
+  const note = record.verdictNote
+  const head = verdict == "zero-run" ? note ?? `test files found, the ${record.framework} lane ran 0` : noMatch ? `${record.framework} ${note ?? `no test matched ${record.selection}`}` : `${record.framework} ${record.selection} \u{2014} ${counts}`
+  let failures: string[] = []
+  for (const x of record.cases) {
+    if (failures.length >= 10) {
+      break
+    }
+    if (x.outcome != "failed" && x.outcome != "errored") {
+      continue
+    }
+    const where = x.file != null ? ` (${x.file}${x.line != null ? `:${x.line}` : ""})` : ""
+    const said = (x.message ?? "").split("\n").filter(l => l.trim() != "")
+    failures.push(`  ${x.id}${where}\n    ${said.slice(max(0, said.length - 2), said.length).join(" \u{b7} ").slice(0, 200)}`)
+  }
+  let lines = [`ran: ${record.command.join(" ")}${ranIn(record, here)}`, head]
+  if (noMatch) {
+    lines.push(`counts: ${counts}`)
+  }
+  if (failures.length > 0) {
+    lines.push("failures:")
+    lines = lines.concat(failures)
+  }
+  if (note != null && note != "" && !noMatch) {
+    lines.push(`NOTE: ${note}`)
+  }
+  const diagnostics = record.diagnosticsNote
+  if (diagnostics != null && diagnostics != "") {
+    lines.push(`diagnostics: ${diagnostics}`)
+  }
+  const artifact = record.outputArtifactRef
+  lines.push(`record: mercury://test/run/${record.id}${artifact != null && artifact != "" ? ` \u{b7} full output: ${artifact}` : ""}`)
+  return lines.join("\n")
+}
+
+function outcomeOf(record: pythonTests.TestRunRecord, ran: dialog.ToolEffectOutcome): dialog.ToolEffectOutcome {
+  if (record.verdict == "zero-run") {
+    return "failed"
+  }
+  return record.verdict == "no-match" ? "no-change" : ran
+}
+
+function runnerRan(record: pythonTests.TestRunRecord): dialog.ToolEffectOutcome {
+  return record.counts.failed == 0 && record.counts.errored == 0 && record.exitCode == 0 ? "succeeded" : "failed"
+}
+
+function pythonRan(record: pythonTests.TestRunRecord): dialog.ToolEffectOutcome {
+  return record.failures.length == 0 && (record.verdictNote ?? "") == "" ? "succeeded" : "failed"
+}
+
+function subPackageList(packages: projectRunners.SubPackage[]): string {
+  return packages.map(s => {
+    const runners = projectRunners.subPackageTestRunners(s)
+    return `${s.dir}/ (${s.manifests.join(", ")}${runners.length > 0 ? `: ${runners.join(", ")}` : ", no test runner declared"})`
+  }).join(", ")
+}
+
+function subPackageWords(packages: projectRunners.SubPackage[], runner: string | null, anchor: Anchor): string {
+  return runner != null ? `${runner} is declared in more than one package below ${anchor.outside ? anchor.root : "this root"} \u{2014} ${subPackageList(packages)} \u{2014} run from the package` : `${projectNoun(anchor)} declares its manifests one level down \u{2014} ${subPackageList(packages)} \u{2014} pass framework: to pick one, or run from the package`
+}
+
+function runnerMissingWords(runner: string, below: projectRunners.SubPackage[] | null, anchor: Anchor): string uses files, shell {
+  const found = projectRunners.discoverRunnerProfiles(anchor.from)
+  const manifestError = found.manifestError
+  const note = manifestError != null ? ` \u{2014} ${manifestError}` : ""
+  const here = found.profiles.length > 0 ? ` \u{2014} discovered: ${found.profiles.map(p => `${p.runner}/${p.kind}`).join(", ")}` : ""
+  const under = below != null ? ` \u{2014} one level down: ${subPackageList(below)}` : ""
+  return `no ${runner} test profile in ${projectNoun(anchor)}'s manifests${note}${here}${under}`
+}
+
+function ambiguousWords(options: string[], anchor: Anchor): string {
+  return `${projectNoun(anchor)} declares multiple test runners: ${options.join(", ")} \u{2014} pass framework: to pick one`
+}
+
+function latestRunHere(from: string): pythonTests.TestRunRecord | null uses files, shell, clock, random, screen fails pythonTests.TestRecordFault {
+  const own = pythonTests.latestRun(from)
+  if (own != null || projectRunners.findRunnerRoot(from) != null) {
+    return own
+  }
+  let newest: pythonTests.TestRunRecord | null = null
+  for (const sub of projectRunners.discoverSubPackages(from)) {
+    const record = pythonTests.latestRun(paths.join(style(), from, sub.dir))
+    if (record != null && (newest == null || record.startedAt > newest.startedAt)) {
+      newest = record
+    }
+  }
+  return newest
+}
+
+function runHere(id: string, from: string): pythonTests.TestRunRecord | null uses files, shell, clock, random, screen fails pythonTests.TestRecordFault {
+  const own = pythonTests.getRun(id, from)
+  if (own != null || projectRunners.findRunnerRoot(from) != null) {
+    return own
+  }
+  for (const sub of projectRunners.discoverSubPackages(from)) {
+    const record = pythonTests.getRun(id, paths.join(style(), from, sub.dir))
+    if (record != null) {
+      return record
+    }
+  }
+  return null
+}
+
+function noRunWords(from: string): string uses files, shell, clock, random, screen {
+  const runs = pythonTests.listRuns(from)
+  return runs.length > 0 ? `no such run. recent: ${runs.map(r => r.id).slice(0, 8).join(", ")}` : "no recorded test runs yet \u{2014} op:\"run\" first"
+}
+
+function pinned(input: Input, anchor: Anchor, root: string): Map<string, string> uses files, shell, clock, random, screen {
+  let out: Map<string, string> = new Map()
+  if (input.op != "run" || input.changed == true) {
+    return out
+  }
+  const node = input.node
+  const named = node == null ? anchor.selection : node.includes("::") ? node.slice(0, node.indexOf("::")) : null
+  if (named == null) {
+    return out
+  }
+  try {
+    const file = paths.isAbsolute(style(), named) ? named : paths.join(style(), anchor.root, named)
+    if (files.stat(file).kind != "file") {
+      return out
+    }
+    const rel = paths.relative(style(), root, file) ?? file
+    out.set(rel.split("\\").join("/"), hash.sha256Hex(files.read(file)))
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  return out
+}
+
+function provenanceOf(input: Input, anchor: Anchor, seat: string, cases: Cases): pythonTests.TestRunProvenance uses random {
+  return {
+    owner: { sessionId: processState.getSessionId(), agentId: seat == "" ? "main" : seat },
+    tree: root => {
+      try {
+        return verificationState.computeWorkingTreeDigest(root, true)
+      } catch (e: shell.NotStarted) {
+        return null
+      }
+    },
+    sources: root => {
+      try {
+        return pinned(input, anchor, root)
+      } catch (e: shell.NotStarted) {
+        return new Map()
+      }
+    },
+    cases
+  }
+}
+
+function failedOp(result: string): Operation {
+  return { result, outcome: "failed", record: null, comparison: null }
+}
+
+function said(result: string, outcome: dialog.ToolEffectOutcome): Operation {
+  return { result, outcome, record: null, comparison: null }
+}
+
+function recorded(record: pythonTests.TestRunRecord, here: string, outcome: dialog.ToolEffectOutcome, suffix: string): Operation uses files {
+  return { result: `${summarize(record, here)}${suffix}`, outcome, record, comparison: null }
+}
+
+function runnerOutcome(out: projectRunners.RunnerRunOutcome, here: string, label: string): Operation uses files {
+  switch (out.state) {
+    case "unavailable":
+      return failedOp(`${label} unavailable: ${out.reason}\nremedy: ${out.remedy}`)
+    case "stale-profile":
+      return failedOp(label == "rerun" ? `rerun unavailable: ${out.reason}` : `stale profile: ${out.reason}`)
+    case "ok":
+      return recorded(out.record, here, outcomeOf(out.record, runnerRan(out.record)), "")
+  }
+}
+
+function runRunnerOp(input: Input, anchor: Anchor, profile: projectRunners.RunnerProfile, provenance: pythonTests.TestRunProvenance, here: string): Operation uses files, shell, clock, random, screen, network {
+  if (input.op == "discover") {
+    const rel = paths.relative(style(), paths.normalize(style(), anchor.from), paths.normalize(style(), profile.root)) ?? ""
+    const below = rel != "" && rel != "." && !rel.startsWith("..") && !paths.isAbsolute(style(), rel) ? `${rel.split("\\").join("/")}/` : null
+    const where = anchor.outside ? paths.normalize(style(), profile.root) : below
+    const found = projectRunners.discoverRunnerProfiles(below == null ? anchor.from : profile.root)
+    const lines = found.profiles.map(p => {
+      const availability = p.availability
+      const missing = availability.state == "unavailable" ? ` \u{2014} UNAVAILABLE: ${availability.reason} (remedy: ${availability.remedy})` : ""
+      return `${p.id} [${p.runner}/${p.kind}] ${p.title}${missing}${where == null ? "" : ` \u{2014} in ${where}`}`
+    })
+    const manifestError = found.manifestError
+    if (lines.length == 0) {
+      return said(manifestError ?? `no runner profiles discovered from ${projectNoun(anchor)}'s manifests`, "no-change")
+    }
+    const heading = where == null ? "manifest-driven" : below != null && !anchor.outside ? `one level down, in ${where}` : `in ${where}`
+    return said(`runner profiles (${heading}):\n${lines.join("\n")}${manifestError != null ? `\n${manifestError}` : ""}`, "no-change")
+  }
+  if (input.changed == true) {
+    const sel = projectRunners.changedRunnerSelection(profile)
+    if (sel.state == "unavailable") {
+      return failedOp(`changed-file selection unavailable: ${sel.reason}\nremedy: ${sel.remedy}`)
+    }
+    return runnerOutcome(projectRunners.runRunnerProfile("", profile, { from: anchor.from, argvOverride: sel.argv, selectionLabel: sel.label, provenance }), here, "test run")
+  }
+  const node = input.node
+  const selection = node ?? anchor.selection
+  const label = node != null ? `nodes:${node}` : anchor.selection != null ? `file:${input.path ?? ""}` : "all"
+  let opts: projectRunners.RunnerRunOptions = { from: anchor.from, provenance }
+  if (selection != null) {
+    opts.selection = selection
+    opts.selectionKind = node != null ? "node" : "path"
+    opts.selectionLabel = label
+  }
+  return runnerOutcome(projectRunners.runRunnerProfile("", profile, opts), here, "test run")
+}
+
+function pythonOutcome(out: pythonTests.TestRunOutcome, here: string, explicit: string | null, from: string): Operation uses files, shell, clock {
+  switch (out.state) {
+    case "unavailable":
+      return failedOp(`test run unavailable: ${out.reason}\nremedy: ${out.remedy}`)
+    case "ok":
+      return recorded(out.record, here, outcomeOf(out.record, pythonRan(out.record)), fallbackNoteSuffix(explicit, out.record.framework, from, out.record.verdict == null ? "" : `${out.record.verdict}`, null))
+  }
+}
+
+function fallbackNoteSuffix(explicit: string | null, resolved: string, from: string, verdict: string, uncollected: string[] | null): string uses files, shell, clock {
+  if (explicit != null || resolved != "unittest" || verdict == "zero-run" || verdict == "uncollected") {
+    return ""
+  }
+  const note = pythonTests.pytestFallbackNote(from, uncollected)
+  return note != null && note != "" ? `\n${note}` : ""
+}
+
+function pythonFramework(framework: string | null): pythonTests.TestFramework | null {
+  return framework == "pytest" ? "pytest" : framework == "unittest" ? "unittest" : null
+}
+
+function runOp(input: Input, here: string, seat: string, cases: Cases): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
+  const anchor = anchorOf(input.path, here)
+  const provenance = provenanceOf(input, anchor, seat, cases)
+  const profileId = input.profile
+  if (profileId != null && input.op == "run") {
+    const found = projectRunners.discoverRunnerProfiles(anchor.from)
+    const manifestError = found.manifestError
+    const profile = found.profiles.find(p => p.id == profileId)
+    if (profile == null) {
+      return failedOp(`no runner profile '${profileId}' in the current discovery${manifestError != null ? ` \u{2014} ${manifestError}` : ""}${found.profiles.length > 0 ? ` \u{2014} discovered: ${found.profiles.map(p => `${p.id} [${p.runner}/${p.kind}]`).join(", ")}` : ""}`)
+    }
+    if (profile.kind != "test") {
+      return failedOp(`profile '${profileId}' is a ${profile.kind} profile \u{2014} run builds/checks with the Launch tool`)
+    }
+    return runRunnerOp(input, anchor, profile, provenance, here)
+  }
+  const framework = input.framework ?? ""
+  const listing = input.op == "discover" || input.op == "run"
+  const lane = projectRunners.resolveTestLane(anchor.from, framework)
+  if (listing) {
+    switch (lane.lane) {
+      case "manifest-error":
+        return failedOp(lane.error)
+      case "ambiguous":
+        return said(ambiguousWords(lane.options, anchor), "no-change")
+      case "sub-packages":
+        return said(subPackageWords(lane.packages, lane.runner ?? null, anchor), "no-change")
+      case "runner-missing":
+        return failedOp(runnerMissingWords(lane.runner, lane.below ?? null, anchor))
+      case "runner":
+        return runRunnerOp(input, anchor, lane.profile, provenance, here)
+      default:
+    }
+  }
+  let pythonRecordBelow: string | null = null
+  if (input.op == "rerunFailed") {
+    const latest = latestRunHere(anchor.from)
+    if (latest != null && (latest.framework == "pytest" || latest.framework == "unittest") && paths.normalize(style(), latest.cwd) != paths.normalize(style(), anchor.from)) {
+      pythonRecordBelow = latest.cwd
+    }
+    if (latest != null && latest.framework != "pytest" && latest.framework != "unittest") {
+      if (latest.verdict == "no-match") {
+        return said(pythonTests.noMatchRerunNote(latest), "no-change")
+      }
+      const out = projectRunners.rerunRunnerFailures(latest, anchor.from, provenance)
+      switch (out.state) {
+        case "unavailable":
+          return failedOp(`rerun unavailable: ${out.reason}\nremedy: ${out.remedy}`)
+        case "stale-profile":
+          return failedOp(`rerun unavailable: ${out.reason}`)
+        case "ok":
+          return recorded(out.record, here, outcomeOf(out.record, out.record.counts.failed == 0 && out.record.exitCode == 0 ? "succeeded" : "failed"), "")
+      }
+    }
+  }
+  const explicit = pythonFramework(input.framework ?? null)
+  switch (input.op) {
+    case "discover": {
+      const out = pythonTests.discoverPythonTests(anchor.from, explicit)
+      if (out.state != "ok") {
+        return failedOp(`test discovery unavailable: ${out.reason}\nremedy: ${out.remedy}`)
+      }
+      const shown = out.tests.slice(0, 100)
+      const truncated = out.truncated ?? 0
+      let text = `${out.framework}: ${out.tests.length} test(s)${truncated > 0 ? ` (+${truncated} truncated)` : ""}${anchor.outside ? ` \u{2014} in ${pythonProject.findPythonProjectRoot(anchor.from).root}` : ""}`
+      text += fallbackNoteSuffix(input.framework ?? null, out.framework, anchor.from, "", out.uncollected ?? [])
+      if (out.collectErrors.length > 0) {
+        text += `\ncollect errors:\n${out.collectErrors.map(e => `  ${e}`).join("\n")}`
+      }
+      if (shown.length > 0) {
+        text += `\n${shown.join("\n")}${out.tests.length > shown.length ? `\n(+${out.tests.length - shown.length} more)` : ""}`
+      }
+      return said(text, "no-change")
+    }
+    case "run": {
+      if (input.changed == true) {
+        const read = observe.gitStatus(anchor.from)
+        const status = read.status
+        if (status == null) {
+          return failedOp(`changed-file selection unavailable: ${read.unavailable?.note ?? ""}`)
+        }
+        const testFiles = status.files.map(f => f.path).filter(p => regex.test(PYTHON_TEST_FILE, p))
+        if (testFiles.length == 0) {
+          return said(prompts.TEST_NO_CHANGED_PYTHON, "no-change")
+        }
+        let opts: pythonTests.RunOptions = { from: anchor.from, selection: testFiles, selectionLabel: `changed (${testFiles.length} file(s))`, provenance }
+        if (explicit != null) {
+          opts.framework = explicit
+        }
+        return pythonOutcome(pythonTests.runPythonTests(opts), here, input.framework ?? null, anchor.from)
+      }
+      const node = input.node
+      const selection = node != null ? [node] : anchor.selection != null ? [anchor.selection ?? ""] : []
+      const label = node != null ? `nodes:${node}` : anchor.selection != null ? `file:${input.path ?? ""}` : "all"
+      let opts: pythonTests.RunOptions = { from: anchor.from, selection, selectionLabel: label, provenance }
+      if (explicit != null) {
+        opts.framework = explicit
+      }
+      return pythonOutcome(pythonTests.runPythonTests(opts), here, input.framework ?? null, anchor.from)
+    }
+    case "rerunFailed": {
+      const out = pythonTests.rerunFailedTests(pythonRecordBelow ?? anchor.from, provenance)
+      switch (out.state) {
+        case "nothing-to-rerun":
+          return said(out.note, "no-change")
+        case "unavailable":
+          return failedOp(`rerun unavailable: ${out.reason}\nremedy: ${out.remedy}`)
+        case "ok":
+          return recorded(out.record, here, outcomeOf(out.record, pythonRan(out.record)), "")
+      }
+    }
+    case "debug":
+      return failedOp(prompts.notBuiltYet("Test's debug op, which stops on one test's first line (tools/test/call.ts debug)"))
+    default: {
+      const runId = input.runId
+      const record = runId != null ? runHere(runId, anchor.from) : latestRunHere(anchor.from)
+      if (record == null) {
+        return said(noRunWords(anchor.from), "no-change")
+      }
+      return { result: summarize(record, here), outcome: "no-change", record, comparison: null }
+    }
+  }
+}
+
+function stringList(items: string[]): json.Value {
+  let out: json.Value[] = []
+  for (const each of items) {
+    out.push(each)
+  }
+  return { kind: "list", list: out }
+}
+
+function selectionCall(framework: string, key: string, value: string): string {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("op", "run")
+  fields.set("framework", framework)
+  if (key != "") {
+    fields.set(key, value)
+  }
+  return `Test ${json.stringify({ kind: "map", map: fields })}`
+}
+
+function selectionFiles(cwd: string, framework: string, named: string[]): string[] uses files {
+  let seen: string[] = []
+  let out: string[] = []
+  for (const file of named) {
+    if (seen.includes(file)) {
+      continue
+    }
+    seen.push(file)
+    const rel = paths.relative(style(), cwd, paths.join(style(), cwd, file)) ?? file
+    out.push(selectionCall(framework, "path", (rel == "" ? "." : rel).split("\\").join("/")))
+  }
+  return out
+}
+
+function unique(items: string[]): string[] {
+  let out: string[] = []
+  for (const item of items) {
+    if (!out.includes(item)) {
+      out.push(item)
+    }
+  }
+  return out
+}
+
+function concreteSelections(input: Input, record: pythonTests.TestRunRecord, passed: string[], all: bool, here: string): string[] uses files, shell {
+  const framework = `${record.framework}`
+  const command = record.command
+  const cwd = record.cwd
+  if (all) {
+    return [selectionCall(framework, "", "")]
+  }
+  if (input.op == "run" && input.changed != true) {
+    const node = input.node ?? ""
+    if (node != "") {
+      const parts = node.split("::")
+      if (parts[0] != "" && paths.isAbsolute(style(), parts[0])) {
+        return [selectionCall(framework, "node", [paths.relative(style(), cwd, parts[0]) ?? parts[0], ...parts.slice(1, parts.length)].join("::"))]
+      }
+      return [selectionCall(framework, "node", node)]
+    }
+    const path = input.path ?? ""
+    if (path != "") {
+      return selectionFiles(cwd, framework, [filesPath.expandPath(path, here)])
+    }
+  }
+  if (framework == "node-test" && input.op == "rerunFailed") {
+    const pattern = command.indexOf("--test-name-pattern")
+    const node = pattern < 0 || pattern + 1 >= command.length ? "" : command[pattern + 1]
+    return node != "" ? [selectionCall(framework, "node", node)] : []
+  }
+  if (framework == "node-test" && input.changed == true) {
+    const first = command.indexOf("--test-reporter")
+    return first < 0 ? [] : selectionFiles(cwd, framework, command.slice(first + 2, command.length))
+  }
+  if (framework == "jest" || framework == "vitest" || (framework == "pytest" && input.changed == true)) {
+    if (passed.some(id => !id.includes("::"))) {
+      return []
+    }
+    return selectionFiles(cwd, framework, passed.map(id => id.split("::")[0]))
+  }
+  if (framework == "go") {
+    const dirs = command.filter(arg => arg == "." || arg.startsWith("./")).sort((a, b) => b.length - a.length)
+    let out: string[] = []
+    for (const id of passed) {
+      const parts = id.split("::")
+      const pkg = parts[0]
+      const test: string | null = parts.length > 1 ? parts[1] : null
+      const found = dirs.find(d => d != "." && d != "./..." && pkg.endsWith(d.slice(1, d.length)))
+      const dir = found ?? (dirs.includes(".") ? "." : "")
+      out.push(selectionCall(framework, "node", dir != "" && test != null && test != "" ? `${dir}::${test}` : test ?? id))
+    }
+    return unique(out)
+  }
+  return unique(passed.map(node => selectionCall(framework, "node", node)))
+}
+
+function checkOf(input: Input, op: Operation, names: pythonTests.CaseIdentities | null, here: string): json.Value uses files, shell {
+  const record = op.record
+  if (record == null || input.op == "report") {
+    return null
+  }
+  let check: Map<string, json.Value> = new Map()
+  if (op.outcome == "failed") {
+    check.set("verdict", "failed")
+  } else if (op.outcome == "succeeded" && record.counts.passed > 0) {
+    check.set("verdict", "passed")
+  } else {
+    return null
+  }
+  check.set("dir", record.cwd)
+  if (names != null) {
+    const all = record.selection == "all" || record.selection.startsWith("all (")
+    const selections = op.outcome == "succeeded" ? concreteSelections(input, record, names.passed, all, here) : []
+    let tests: Map<string, json.Value> = new Map()
+    tests.set("framework", record.framework)
+    tests.set("all", all)
+    tests.set("passed", stringList(names.passed))
+    tests.set("failed", stringList(names.failed))
+    if (selections.length > 0) {
+      tests.set("selections", stringList(selections))
+    }
+    tests.set("complete", names.passed.length == record.counts.passed && names.failed.length == record.counts.failed && record.counts.errored == 0 && record.exitCode != null)
+    check.set("tests", { kind: "map", map: tests })
+  }
+  return { kind: "map", map: check }
+}
+
+function compareCall(input: Input, here: string): Operation uses files, shell, clock, random, screen fails pythonTests.TestRecordFault {
+  const anchor = anchorOf(input.path, here)
+  const runId = input.runId
+  const later = runId != null ? runHere(runId, anchor.from) : latestRunHere(anchor.from)
+  if (later == null) {
+    return said(noRunWords(anchor.from), "no-change")
+  }
+  let baseline: pythonTests.TestRunRecord | null = null
+  const asked = input.baseline
+  if (asked == null) {
+    let recordedRuns: pythonTests.TestRunRecord[] = []
+    for (const row of pythonTests.listRuns(later.cwd)) {
+      const run = pythonTests.getRun(row.id, later.cwd)
+      if (run != null) {
+        recordedRuns.push(run)
+      }
+    }
+    const picked = runComparison.pickBaseline(later, recordedRuns)
+    if (picked.none != "") {
+      return said(`nothing to compare: ${picked.none}`, "no-change")
+    }
+    baseline = picked.baseline
+  } else {
+    baseline = runHere(asked, later.cwd)
+  }
+  if (baseline == null) {
+    return said(noRunWords(later.cwd), "no-change")
+  }
+  const comparison = runComparison.compareRuns(baseline, later)
+  return { result: runComparison.comparisonWords(comparison), outcome: "no-change", record: null, comparison }
+}
+
+function isPathShapedNode(node: string, here: string): bool uses files {
+  if (node.includes("::")) {
+    return false
+  }
+  if (regex.test(PATH_SHAPED, node)) {
+    return true
+  }
+  if (!node.includes("/") && !node.includes("\\")) {
+    return false
+  }
+  try {
+    files.stat(paths.join(style(), here, node))
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function parsed(given: json.Value): Input fails tools.Refused {
+  return json.parse<Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+}
+
+function validateInput(given: json.Value, use: tool.Use): string uses files, shell {
+  const input = parsed(given) catch (e: tools.Refused) {
+    return e.why
+  }
+  if (input.op == "debug" && (input.node ?? "") == "") {
+    return "debug requires node (the test id)"
+  }
+  const node = input.node
+  if (input.op == "run" && node != null && isPathShapedNode(node, filesCwd.getCwd(use.seat))) {
+    return `node is a test id from discover (file::name, or a bare test name), not a path \u{2014} '${node}' names a file or folder: drop node to run the whole profile, or pass it as path`
+  }
+  return ""
+}
+
+function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied {
+  const input = parsed(given) catch (e: tools.Refused) {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  if (input.op == "report" || input.op == "compare" || input.op == "reproduce") {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  let resolved = ""
+  if (input.op == "run") {
+    const anchor = anchorOf(input.path, filesCwd.getCwd(seat))
+    const found = projectRunners.discoverRunnerProfiles(anchor.from)
+    const profileId = input.profile
+    const lane: projectRunners.TestLane | null = profileId != null ? null : projectRunners.resolveTestLane(anchor.from, input.framework ?? "")
+    let profile: projectRunners.RunnerProfile | null = null
+    if (profileId != null) {
+      profile = found.profiles.find(p => p.id == profileId)
+    } else if (lane != null && lane.lane == "runner") {
+      profile = lane.profile
+    }
+    const where = anchor.outside ? ` (in ${profile != null ? paths.normalize(style(), profile.root) : anchor.root})` : ""
+    if (lane != null && lane.lane != "runner" && lane.lane != "python") {
+      resolved = ` (no single test runner at ${anchor.outside ? anchor.root : "this root"} \u{2014} the call names the options and runs nothing)`
+    } else if (profile != null) {
+      if (input.changed == true) {
+        resolved = ` \u{2014} will run: ${profile.command.join(" ")} + changed-file focus (targets resolve against the tree at execution)${where}`
+      } else {
+        const node = input.node
+        const extra = node != null ? profile.selection == "node-pattern" ? ` --test-name-pattern ${node}` : ` ${node}` : anchor.selection != null ? ` ${input.path ?? ""}` : ""
+        resolved = ` \u{2014} will run: ${profile.command.join(" ")}${extra}${where}`
+      }
+    } else if (profileId == null) {
+      resolved = ` (python lane: the shared project interpreter${where})`
+    }
+  }
+  const node = input.node
+  const path = input.path
+  const message = `Test ${input.op}${node != null ? `: ${node}` : path != null ? `: ${path}` : input.changed == true ? ": changed files" : ""}${resolved != "" ? resolved : " (runs project test code)"}`
+  return { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const input = parsed(given)
+  const startedAt = clock.now()
+  const here = filesCwd.getCwd(use.seat)
+  let names: pythonTests.CaseIdentities | null = null
+  let op: Operation = failedOp("")
+  try {
+    if (input.op == "compare") {
+      op = compareCall(input, here)
+    } else if (input.op == "reproduce") {
+      op = failedOp(prompts.notBuiltYet("Test's reproduce op, which writes a regression test from an example (tools/test/call.ts reproduce)"))
+    } else {
+      op = runOp(input, here, use.seat, (passed, failed) => {
+        names = { passed, failed }
+      })
+    }
+  } catch (e: pythonTests.TestRecordFault) {
+    op = failedOp(`${input.op} failed: ${e.message}`)
+  }
+  const record = op.record
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("op", input.op)
+  fields.set("result", op.result)
+  fields.set("outcome", op.outcome)
+  if (record != null) {
+    fields.set("record", wirecore.parse(json.stringify(record)))
+  }
+  const comparison = op.comparison
+  if (comparison != null) {
+    fields.set("comparison", wirecore.parse(json.stringify(comparison)))
+  }
+  const effectOutcome: dialog.ToolEffectOutcome = record != null && record.exitCode != null && record.counts.failed > 0 && record.counts.errored == 0 && (record.verdictNote ?? "") == "" ? "succeeded" : op.outcome
+  let effect = tool.effect(effectOutcome, `test.${input.op}`, [], op.result, startedAt)
+  const check = checkOf(input, op, names, here)
+  if (check != null) {
+    effect = { ...effect, check }
+  }
+  if (record != null) {
+    let run: Map<string, json.Value> = new Map()
+    run.set("id", record.id)
+    run.set("framework", record.framework)
+    let counts: Map<string, json.Value> = new Map()
+    counts.set("passed", record.counts.passed)
+    counts.set("failed", record.counts.failed)
+    counts.set("skipped", record.counts.skipped)
+    counts.set("errored", record.counts.errored)
+    run.set("counts", { kind: "map", map: counts })
+    run.set("failures", stringList(record.failures.slice(0, 20)))
+    let details: Map<string, json.Value> = new Map()
+    details.set("testRun", { kind: "map", map: run })
+    effect = { ...effect, details: { kind: "map", map: details } }
+  }
+  return { ...tool.answer(use, op.result), toolUseResult: { kind: "map", map: fields }, effect }
+}
