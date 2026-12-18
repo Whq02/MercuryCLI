@@ -407,7 +407,7 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
       }
     }
     case "debug":
-      return failedOp(prompts.notBuiltYet("Test's debug op, which stops on one test's first line (tools/test/call.ts debug)"))
+      return debugOp(input, anchor, here, seat, framework)
     default: {
       const runId = input.runId
       const record = runId != null ? runHere(runId, anchor.from) : latestRunHere(anchor.from)
@@ -415,6 +415,184 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
         return said(noRunWords(anchor.from), "no-change")
       }
       return { result: summarize(record, here), outcome: "no-change", record, comparison: null }
+    }
+  }
+}
+
+type Missing = { debuggerMissing: string, remedy: string }
+
+type RunnerDebugPlan = { runner: string, adapterKey: string, program: string, args: string[], cwd: string, stop: testDebugPlans.TestStop | null, note: string, launchExtras: Map<string, json.Value> | null }
+
+const DEBUGGER_WORDS: Map<string, string> = { python: "Python debugger (debugpy)", js: "js-debug adapter", go: "Go debugger (dlv)", lldb: "native debugger (lldb-dap or gdb 14+)", gdb: "native debugger (lldb-dap or gdb 14+)" }
+
+const DEBUG_SPLIT = " \u{2014} "
+
+function debuggerMissingLine(debuggerMissing: string, remedy: string): string {
+  return `no ${debuggerMissing} on this machine \u{2014} ${remedy}; the test ran without a stop`
+}
+
+function adapterUnavailable(message: string): Missing | null {
+  const head = "adapter '"
+  const tail = "' is unavailable: "
+  if (!message.startsWith(head)) {
+    return null
+  }
+  const close = message.indexOf(tail, head.length)
+  if (close < 0) {
+    return null
+  }
+  const key = message.slice(head.length, close)
+  if (key == "" || key.includes("'")) {
+    return null
+  }
+  const words = message.slice(close + tail.length)
+  const dash = words.lastIndexOf(DEBUG_SPLIT)
+  const remedy = (dash == -1 ? words : words.slice(dash + DEBUG_SPLIT.length)).trim()
+  const debuggerMissing = DEBUGGER_WORDS.get(key) ?? `${key} debug adapter`
+  const spelled = key == "python" && remedy.includes("pip install debugpy") && !remedy.includes("py -m pip") ? `${remedy} (or py -m pip install debugpy)` : remedy
+  return { debuggerMissing, remedy: spelled }
+}
+
+function debugOwner(seat: string): string {
+  return seat == "" ? "main" : seat
+}
+
+function lineSpecs(lines: int[]): dapClient.BreakSpec[] {
+  return lines.map(line => ({ line, condition: null, hitCondition: null, logMessage: null }))
+}
+
+function stopState(stop: dapSessions.StopOutcome, labelled: bool): string {
+  if (stop.state == "stopped") {
+    return `stopped${labelled ? ` in '${stop.label}'` : ""} \u{2014} reason ${stop.reason}${stop.threadId >= 0 ? `, threadId ${stop.threadId}` : ""}`
+  }
+  if (stop.state == "terminated") {
+    return `debuggee terminated before any stop (${stop.ended}) \u{2014} the test may have run to completion`
+  }
+  return "still running (no stop within 20s) \u{2014} inspect with the Debug tool"
+}
+
+function continueWords(session: string): string {
+  return `continue with the Debug tool (op:"stack"/"scopes"/"variables"/"continue"; finish with op:"disconnect", session "${session}")`
+}
+
+function ranWithoutStop(input: Input, here: string, seat: string, missing: Missing): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
+  const ran = runOp({ ...input, op: "run" }, here, seat, (_passed, _failed) => {})
+  return { ...ran, result: `${debuggerMissingLine(missing.debuggerMissing, missing.remedy)}\n${ran.result}` }
+}
+
+function launchRunnerDebug(plan: RunnerDebugPlan, input: Input, here: string, seat: string): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
+  const session = input.session ?? "test"
+  let breakpoints: Map<string, dapClient.BreakSpec[]> = new Map()
+  const file = input.file ?? ""
+  const lines = input.lines ?? []
+  const stop = plan.stop
+  if (file != "" && lines.length > 0) {
+    breakpoints.set(filesPath.expandPath(file, here), lineSpecs(lines))
+  } else if (stop != null) {
+    breakpoints.set(stop.file, lineSpecs([stop.line]))
+  }
+  let spec: dapSessions.SessionSpec = { owner: debugOwner(seat), id: session, adapterKey: plan.adapterKey, program: plan.program, args: plan.args, cwd: plan.cwd, stopOnEntry: breakpoints.size == 0, breakpoints, noDebug: false }
+  const extras = plan.launchExtras
+  if (extras != null) {
+    spec.launchExtras = extras
+  }
+  const created = dapActor.createSession(spec, seat)
+  if (!created.ok) {
+    const missing = adapterUnavailable(created.error)
+    return missing != null ? ranWithoutStop(input, here, seat, missing) : failedOp(`debug unavailable: ${created.error}`)
+  }
+  const stopped = dapActor.waitForStopOutcome(debugOwner(seat), session, 20000, seat)
+  return { result: `debugging ${input.node ?? ""} (${plan.runner}) in Debug session '${session}': ${stopState(stopped, true)}${stopped.state == "stopped" ? `\n${plan.note}` : ""}\n${continueWords(session)}`, outcome: stopped.state == "terminated" ? "failed" : "succeeded", record: null, comparison: null }
+}
+
+function sessionDebug(input: Input, here: string, seat: string, adapterKey: string, program: string, runtimeArgs: string[] | null, cwd: string, framework: string, labelled: bool): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
+  const session = input.session ?? "test"
+  let breakpoints: Map<string, dapClient.BreakSpec[]> = new Map()
+  const file = input.file ?? ""
+  const lines = input.lines ?? []
+  if (file != "" && lines.length > 0) {
+    breakpoints.set(filesPath.expandPath(file, here), lineSpecs(lines))
+  }
+  let spec: dapSessions.SessionSpec = { owner: debugOwner(seat), id: session, adapterKey, program, args: [], cwd, stopOnEntry: breakpoints.size == 0, breakpoints, noDebug: false }
+  if (runtimeArgs != null) {
+    spec.runtimeArgs = runtimeArgs
+  }
+  const created = dapActor.createSession(spec, seat)
+  if (!created.ok) {
+    const missing = adapterUnavailable(created.error)
+    return missing != null ? ranWithoutStop(input, here, seat, missing) : failedOp(`debug unavailable: ${created.error}`)
+  }
+  const stopped = dapActor.waitForStopOutcome(debugOwner(seat), session, 20000, seat)
+  return { result: `debugging ${input.node ?? ""} (${framework}) in Debug session '${session}': ${stopState(stopped, labelled)}\n${continueWords(session)}`, outcome: "succeeded", record: null, comparison: null }
+}
+
+function debugOp(input: Input, anchor: Anchor, here: string, seat: string, framework: string): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
+  const node = input.node ?? ""
+  if (node == "") {
+    return failedOp("debug needs node (the test id to debug)")
+  }
+  const lane = projectRunners.resolveTestLane(anchor.from, framework)
+  switch (lane.lane) {
+    case "manifest-error":
+      return failedOp(lane.error)
+    case "ambiguous":
+      return said(ambiguousWords(lane.options, anchor), "no-change")
+    case "sub-packages":
+      return said(subPackageWords(lane.packages, lane.runner ?? null, anchor), "no-change")
+    case "runner-missing":
+      return failedOp(runnerMissingWords(lane.runner, lane.below ?? null, anchor))
+    case "runner": {
+      const runner = lane.profile.runner
+      if (runner == "vitest" || runner == "jest") {
+        const shim = testDebugPlans.buildNodeRunnerDebugShim(runner, node, anchor.from)
+        switch (shim.state) {
+          case "unavailable":
+            return failedOp(`debug unavailable: ${shim.reason}\nremedy: ${shim.remedy}`)
+          case "ok":
+            return launchRunnerDebug({ runner, adapterKey: "js", program: shim.program, args: shim.args, cwd: shim.cwd, stop: shim.stop ?? null, note: shim.note, launchExtras: null }, input, here, seat)
+        }
+      }
+      if (runner == "go") {
+        const plan = testDebugPlans.buildGoTestDebugPlan(node, anchor.from)
+        switch (plan.state) {
+          case "unavailable": {
+            const missing = plan.debuggerMissing
+            return missing != null ? ranWithoutStop(input, here, seat, { debuggerMissing: missing, remedy: plan.remedy }) : failedOp(`debug unavailable: ${plan.reason}\nremedy: ${plan.remedy}`)
+          }
+          case "ok": {
+            let extras: Map<string, json.Value> = new Map()
+            extras.set("mode", plan.launchExtras.mode)
+            return launchRunnerDebug({ runner: "go", adapterKey: "go", program: plan.program, args: plan.args, cwd: plan.cwd, stop: plan.stop, note: plan.note, launchExtras: extras }, input, here, seat)
+          }
+        }
+      }
+      if (runner == "cargo") {
+        const plan = testDebugPlans.buildCargoTestDebugPlan(node, anchor.from)
+        switch (plan.state) {
+          case "unavailable": {
+            const missing = plan.debuggerMissing
+            return missing != null ? ranWithoutStop(input, here, seat, { debuggerMissing: missing, remedy: plan.remedy }) : failedOp(`debug unavailable: ${plan.reason}\nremedy: ${plan.remedy}`)
+          }
+          case "ok":
+            return launchRunnerDebug({ runner: "cargo", adapterKey: plan.adapterKey, program: plan.program, args: plan.args, cwd: plan.cwd, stop: plan.stop ?? null, note: plan.note, launchExtras: null }, input, here, seat)
+        }
+      }
+      const shim = projectRunners.buildNodeTestDebugShim(node, anchor.from)
+      switch (shim.state) {
+        case "unavailable":
+          return failedOp(`debug unavailable: ${shim.reason}\nremedy: ${shim.remedy}`)
+        case "ok":
+          return sessionDebug(input, here, seat, "js", shim.program, shim.runtimeArgs, shim.cwd, "node-test", true)
+      }
+    }
+    default: {
+      const shim = pythonTests.buildDebugTestShim(node, anchor.from, pythonFramework(input.framework ?? null))
+      switch (shim.state) {
+        case "unavailable":
+          return failedOp(`debug unavailable: ${shim.reason}\nremedy: ${shim.remedy}`)
+        case "ok":
+          return sessionDebug(input, here, seat, "python", shim.program, null, shim.cwd, `${shim.framework}`, false)
+      }
     }
   }
 }
