@@ -300,3 +300,4 @@ src/integrations/lsp/ropeRequest.py -> mercury/integrations/lsp/ropeLane.qk (fol
 src/integrations/acp/server/attach.ts -> mercury/integrations/acp/server/attach.qk (editorDoors is folded into the one dispatcher that forwards fs/* and terminal/* to the editor)
 src/integrations/acp/server/toolWire.ts -> mercury/integrations/acp/server/toolWire.qk
 src/integrations/skills/argumentHint.ts -> mercury/integrations/skills/argumentHint.qk (a command's menu description is its description here)
+src/integrations/mcp/client/wsTransport.ts -> mercury/integrations/mcp/client/wsTransport.qk (the socket is transport/websocket dial with the mcp subprotocol, read and written by one kept job per server; a refused opening reads "Unexpected server response: N" as ws words it, other failures in the socket library's words)

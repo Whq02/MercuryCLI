@@ -275,6 +275,9 @@ function exchange(conn: Conn, message: string, id: string, limitMs: int, seat: s
   if (mcpServerRecords.transportOf(conn.config) == "sse") {
     return mcpSse.exchange(conn, message, id, limitMs, seat)
   }
+  if (mcpServerRecords.transportOf(conn.config) == "ws") {
+    return wsTransport.exchange(conn, message, id, limitMs, seat)
+  }
   return mcpHttp.exchange(conn, message, id, limitMs, seat)
 }
 
@@ -454,6 +457,10 @@ function connectToServer(name: string, config: mcpServerRecords.ServerConfig) us
     mcpSse.connect(name, config)
     return
   }
+  if (transport == "ws") {
+    wsTransport.connect(name, config)
+    return
+  }
   mcpHttp.connect(name, config)
 }
 
@@ -556,6 +563,8 @@ function clearServerCache(name: string) uses files, network, shell, clock, rando
     stopStdio(name)
   } else if (found != null && mcpServerRecords.transportOf(found.config) == "sse") {
     mcpSse.close(name)
+  } else if (found != null && mcpServerRecords.transportOf(found.config) == "ws") {
+    wsTransport.close(name)
   } else if (found != null) {
     mcpSse.unlisten(name)
     mcpHttp.close(found)
@@ -567,7 +576,8 @@ function ensureConnectedClient(name: string, config: mcpServerRecords.ServerConf
   const found = connection(name)
   const lost = mcpActor.endedWhy(name)
   const stream = mcpSse.linkOf(name)
-  if (found == null || found.type != "connected" || lost != null && mcpServerRecords.transportOf(found.config) == "stdio" || stream != null && stream.ended && mcpServerRecords.transportOf(found.config) == "sse") {
+  const socket = wsTransport.linkOf(name)
+  if (found == null || found.type != "connected" || lost != null && mcpServerRecords.transportOf(found.config) == "stdio" || stream != null && stream.ended && mcpServerRecords.transportOf(found.config) == "sse" || socket != null && socket.ended && mcpServerRecords.transportOf(found.config) == "ws") {
     forget(name)
     connectToServer(name, config)
     discover(name)
