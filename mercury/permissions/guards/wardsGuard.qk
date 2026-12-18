@@ -231,10 +231,7 @@ function judge(sessionId: string, seat: string, rules: Engaged, call: guards.Too
   if (command == null) {
     refusal = wards.evaluateWards(wards.REFUSAL, pending)
   } else {
-    refusal = wardsRefusals.refusalOfShellCommand(pending, cwd) catch (e: wardsRefusals.NotYet) {
-      debugLog.logForDebugging(`wards: ${e.asked}`, "debug")
-      return judgeRules(sessionId, rules, call, pending, wards.ALLOWED, false)
-    }
+    refusal = wardsRefusals.refusalOfShellCommand(pending, cwd)
   }
   const refused = refusal.rule
   const lifted = refused != null && refused.name == "brokered-start" && call.operatorAllows.includes(`${pending.toolName}(${command ?? ""})`)

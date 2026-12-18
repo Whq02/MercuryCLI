@@ -1,5 +1,2124 @@
-failure NotYet { asked: string }
+const DELETE_PROGRAMS = ["rm", "unlink", "rmdir", "rd", "ri", "del", "erase", "remove-item"]
+const SLASH_DELETES = ["rd", "rmdir", "del", "erase"]
+const LISTERS = ["get-childitem", "gci", "dir", "ls"]
+const FETCHERS = ["curl", "wget", "invoke-webrequest", "iwr", "invoke-restmethod", "irm"]
+const SCRIPT_RUNNERS = ["sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "mksh", "yash", "csh", "tcsh", "eval", "source", ".", "invoke-expression", "iex"]
+const SYSTEM_TREES = ["etc", "usr", "bin", "sbin", "lib", "lib64", "opt", "boot", "dev", "proc", "sys", "System", "Library", "Applications", "cores"]
+const WINDOWS_SYSTEM_FOLDERS = ["windows", "program files", "program files (x86)", "programdata"]
+const EVERYTHING = regex.compile("^(?:[*?.]|\\[[^\\]]+\\])*\\*(?:[*?.]|\\[[^\\]]+\\])*\$", "")
+const POSIX_RM_CLUSTER = regex.compile("^-[dfiIPRrvWx]+\$", "")
+const DISK_NODE = regex.compile("^\\/dev\\/(?:r?disk\\d|sd[a-z]|hd[a-z]|nvme\\d|mmcblk\\d|vd[a-z]|xvd[a-z]|loop\\d|dm-\\d|md\\d|mapper\\/)", "")
+const SAFE_NODE = regex.compile("^\\/dev\\/(?:null\\b|zero\\b|full\\b|random\\b|urandom\\b|stdout\\b|stderr\\b|stdin\\b|tty|fd\\/|shm\\/)", "")
+const WRITE_REDIRECTS = [">", ">>", ">|", "&>", "&>>", ">&"]
+const FIND_NARROWING = ["-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-newer", "-anewer", "-cnewer", "-mtime", "-mmin", "-atime", "-amin", "-ctime", "-cmin", "-size", "-empty", "-user", "-group", "-uid", "-gid", "-perm", "-inum", "-samefile", "-links", "-lname", "-ilname"]
+const PINNED_AT = regex.compile("^git\\+\\S+@[0-9a-f]{7,40}(?:#\\S*)?\$", "i")
+const PINNED_HASH = regex.compile("^(?:git\\+\\S+|git:\\/\\/\\S+|ssh:\\/\\/\\S+|https?:\\/\\/\\S+|(?:github|gitlab|bitbucket|gist):\\S+|[\\w.-]+\\/[\\w.-]+)#(?:commit=)?[0-9a-f]{7,40}\$", "i")
+const GIT_VALUED = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path"]
+const CONFIG_VALUED = ["--file", "-f", "--blob", "--type", "-t", "--default", "--comment", "--value", "--url"]
+const CONFIG_READS = ["--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l", "--get-color", "--get-colorbool"]
+const CONFIG_WRITES = ["--add", "--unset", "--unset-all", "--replace-all", "--remove-section", "--rename-section", "--edit", "-e"]
+const CONFIG_VERBS_READ = ["get", "list"]
+const CONFIG_VERBS_WRITE = ["set", "unset", "edit", "remove-section", "rename-section"]
+const NPX_VALUED = ["-p", "--package", "-c", "--call", "--registry", "-w", "--workspace", "--prefix", "--cache", "--userconfig", "--node-options"]
+const MENTION_PATTERNS = [
+  regex.compile("(?<![\\w.-])(sudo|doas|pkexec)(?:\\.exe)?(?![\\w.-])", "i"),
+  regex.compile("(?<![\\w.-])(shutdown|reboot|halt|poweroff|telinit|stop-computer|restart-computer)(?:\\.exe)?(?![\\w.-])", "i"),
+  regex.compile("(?<![\\w.-])(mkfs(?:\\.\\w+)?|mke2fs|mkswap|wipefs|fdisk|sfdisk|gdisk|cfdisk|sgdisk|parted|newfs\\w*|diskutil|diskpart|format-volume|clear-disk|initialize-disk|remove-partition)(?:\\.exe)?(?![\\w.-])", "i"),
+  regex.compile("(?<![\\w.-])(crontab)(?![\\w.-])", "i"),
+  regex.compile("(?<![\\w.-])(systemctl)(?![\\w.-])|(systemd\\/(?:system|user))|(\\/etc\\/init\\.d)", "i"),
+  regex.compile("(Library\\/Launch(?:Agents|Daemons))|(\\.config\\/autostart)", "i"),
+  regex.compile("(?<![\\w.-])(launchctl|osascript|systemd-run|tmux|schtasks|wmic|register-scheduledtask|register-scheduledjob)(?:\\.exe)?(?![\\w.-])|(win32_process)[^\\n]*\\bcreate\\b|\\bcreate\\b[^\\n]*(win32_process)", "i"),
+  regex.compile("(?<![\\w.-])(nohup|setsid|disown)(?![\\w.-])", "i"),
+  regex.compile("(?<![\\w.-])(npx|bunx|dlx)(?![\\w.-])", "i"),
+  regex.compile("(\\.git\\/(?:hooks|config))", "i"),
+  regex.compile("(core\\.hookspath)", "i"),
+  regex.compile("(\\.gitconfig)", "i"),
+  regex.compile("(\\/dev\\/(?:r?disk\\d|sd[a-z]|hd[a-z]|nvme\\d|mmcblk\\d|vd[a-z]|xvd[a-z]|loop\\d|dm-\\d|md\\d|mapper\\/)\\S*)", "i"),
+]
+const MENTION_WARDS = ["no-sudo", "no-system-halt", "no-disk-format", "cron-persist", "systemd-persist", "autostart-persist", "brokered-start", "self-daemonize", "npm-exec-yes", "git-internals-write", "git-hooks-path", "git-config-global", "no-device-write"]
+const HOME_VARIABLE = regex.compile("^\\\$\\{?(?:env:)?(?:HOME|USERPROFILE)\\}?(?=\$|[/\\\\])", "i")
+const SHARE_DRIVE = regex.compile("^\\/\\/[^/]+\\/([A-Za-z])\\\$(\\/[\\s\\S]*)?\$", "")
+const LINK_FOLLOWERS = ["-H", "-L", "-follow"]
+const WILDCARD_NAME_CAP = 4096
+const PWD_SPELLINGS = ["\${PWD}", "\${PWD", "\$PWD}", "\$PWD"]
+const UNIT_FOLDERS = [["etc", "systemd", "system"], ["etc", "systemd", "user"], ["etc", "init.d"], ["usr", "lib", "systemd", "system"], ["usr", "lib", "systemd", "user"], ["usr", "local", "lib", "systemd", "system"], ["usr", "local", "lib", "systemd", "user"], ["lib", "systemd", "system"], ["lib", "systemd", "user"], ["run", "systemd", "system"]]
+const HOME_UNIT_FOLDERS = [[".config", "systemd", "user"], [".local", "share", "systemd", "user"]]
+const AUTOSTART_FOLDERS = [["Library", "LaunchAgents"], ["Library", "LaunchDaemons"], ["System", "Library", "LaunchAgents"], ["System", "Library", "LaunchDaemons"], ["etc", "xdg", "autostart"]]
+const HOME_AUTOSTART_FOLDERS = [[".config", "autostart"], ["Library", "LaunchAgents"], ["Library", "LaunchDaemons"]]
+const XDG_GIT_CONFIG = regex.compile("^\\\$\\{?XDG_CONFIG_HOME\\}?\\/git\\/config\$", "")
+const XDG_SYSTEMD = regex.compile("^\\\$\\{?XDG_(?:CONFIG|DATA)_HOME\\}?\\/systemd\\/user(?:\\/|\$)", "")
+const XDG_AUTOSTART = regex.compile("^\\\$\\{?XDG_CONFIG_HOME\\}?\\/autostart(?:\\/|\$)", "")
+const SYSTEMCTL_VALUED = ["-t", "--type", "-H", "--host", "-M", "--machine", "-p", "--property", "-s", "--signal", "-n", "--lines", "-o", "--output", "--root", "--state", "--job-mode"]
+const TERMINAL_APPLICATIONS = regex.compile("\\b(?:terminal|iterm2?|warp|ghostty|kitty|alacritty|wezterm|hyper|tabby|system events)\\b", "i")
+const TERMINAL_BUNDLES = regex.compile("^(?:com\\.apple\\.terminal|com\\.googlecode\\.iterm2|dev\\.warp\\.warp(?:-stable)?|com\\.mitchellh\\.ghostty|net\\.kovidgoyal\\.kitty|org\\.alacritty|com\\.github\\.wez\\.wezterm|co\\.zeit\\.hyper)\$", "i")
+const STARTED_FILES = regex.compile("\\.(?:command|terminal|tool|app|workflow|shortcut)\\/?\$", "i")
+const APP_PATH = regex.compile("(?:\\/|\\.app\\/?\$)", "i")
+const SYSTEM_APPLICATIONS = regex.compile("^\\/(?:System\\/)?Applications\\/", "")
+const TMUX_COMMANDS = ["attach-session", "bind-key", "break-pane", "capture-pane", "choose-buffer", "choose-client", "choose-tree", "clear-history", "clear-prompt-history", "clock-mode", "command-prompt", "confirm-before", "copy-mode", "customize-mode", "delete-buffer", "detach-client", "display-menu", "display-message", "display-panes", "display-popup", "find-window", "has-session", "if-shell", "join-pane", "kill-pane", "kill-server", "kill-session", "kill-window", "last-pane", "last-window", "link-window", "list-buffers", "list-clients", "list-commands", "list-keys", "list-panes", "list-sessions", "list-windows", "load-buffer", "lock-client", "lock-server", "lock-session", "move-pane", "move-window", "new-session", "new-window", "next-layout", "next-window", "paste-buffer", "pipe-pane", "previous-layout", "previous-window", "refresh-client", "rename-session", "rename-window", "resize-pane", "resize-window", "respawn-pane", "respawn-window", "rotate-window", "run-shell", "save-buffer", "select-layout", "select-pane", "select-window", "send-keys", "send-prefix", "server-access", "set-buffer", "set-environment", "set-hook", "set-option", "set-window-option", "show-buffer", "show-environment", "show-hooks", "show-messages", "show-options", "show-prompt-history", "show-window-options", "source-file", "split-window", "start-server", "suspend-client", "swap-pane", "swap-window", "switch-client", "unbind-key", "unlink-window", "wait-for"]
+const TMUX_ALIAS_NAMES = ["bind", "if", "menu", "new", "neww", "pasteb", "pipep", "popup", "respawnp", "respawnw", "run", "send", "source", "splitw", "start"]
+const TMUX_ALIAS_TARGETS = ["bind-key", "if-shell", "display-menu", "new-session", "new-window", "paste-buffer", "pipe-pane", "display-popup", "respawn-pane", "respawn-window", "run-shell", "send-keys", "source-file", "split-window", "start-server"]
+const TMUX_STARTS = ["bind-key", "command-prompt", "confirm-before", "display-menu", "display-popup", "if-shell", "new-session", "new-window", "paste-buffer", "pipe-pane", "respawn-pane", "respawn-window", "run-shell", "send-keys", "set-hook", "source-file", "split-window"]
+const TMUX_VALUED = ["-c", "-f", "-L", "-S", "-T"]
+const SCREEN_COMMANDS = ["acladd", "aclchg", "acldel", "aclgrp", "aclumask", "activity", "addacl", "allpartial", "altscreen", "at", "attrcolor", "autodetach", "autonuke", "backtick", "bce", "bell_msg", "bind", "bindkey", "blanker", "blankerprg", "break", "breaktype", "bufferfile", "c1", "caption", "chacl", "charset", "chdir", "cjkwidth", "clear", "collapse", "colon", "command", "compacthist", "console", "copy", "crlf", "debug", "defc1", "defautonuke", "defbce", "defbreaktype", "defcharset", "defencoding", "defescape", "defflow", "defgr", "defhstatus", "deflog", "deflogin", "defmode", "defmonitor", "defmousetrack", "defnonblock", "defobuflimit", "defscrollback", "defshell", "defsilence", "defslowpaste", "defutf8", "defwrap", "defwritelock", "defzombie", "detach", "digraph", "dinfo", "displays", "dumptermcap", "echo", "encoding", "escape", "eval", "exec", "fit", "flow", "focus", "focusminsize", "gr", "group", "hardcopy", "hardcopy_append", "hardcopydir", "hardstatus", "height", "help", "history", "hstatus", "idle", "ignorecase", "info", "ins_reg", "kill", "lastmsg", "layout", "license", "lockscreen", "log", "logfile", "login", "logtstamp", "mapdefault", "mapnotnext", "maptimeout", "markkeys", "maxwin", "meta", "monitor", "mousetrack", "msgminwait", "msgwait", "multiuser", "nethack", "next", "nonblock", "number", "obuflimit", "only", "other", "partial", "password", "paste", "pastefont", "pow_break", "pow_detach", "pow_detach_msg", "prev", "printcmd", "process", "quit", "readbuf", "readreg", "redisplay", "register", "remove", "removebuf", "rendition", "reset", "resize", "screen", "scrollback", "select", "sessionname", "setenv", "setsid", "shell", "shelltitle", "silence", "silencewait", "sleep", "slowpaste", "sorendition", "sort", "source", "split", "startup_message", "stuff", "su", "suspend", "term", "termcap", "terminfo", "termcapinfo", "title", "umask", "unbindall", "unsetenv", "utf8", "vbell", "vbell_msg", "vbellwait", "verbose", "version", "wall", "width", "windowlist", "windows", "wrap", "writebuf", "writelock", "xoff", "xon", "zmodem", "zombie"]
+const SCREEN_STARTS = ["bind", "bindkey", "eval", "exec", "paste", "process", "readbuf", "readreg", "register", "screen", "source", "stuff"]
+const SSH_VALUED = ["-B", "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-P", "-p", "-Q", "-R", "-S", "-W", "-w"]
+const OSASCRIPT_VALUED = ["-l", "-s"]
+const OSASCRIPT_FORMS = regex.compile("^\\s*(?:display\\s+(?:notification|dialog|alert)|set\\s+the\\s+clipboard\\s+to|the\\s+clipboard|get\\s+the\\s+clipboard|say|beep|set\\s+volume|output\\s+volume\\s+of|get\\s+volume\\s+settings|do\\s+shell\\s+script)\\b", "i")
+const OSASCRIPT_REACH = regex.compile("\u{ab}|\\b(?:tell|application|app|run|load|launch|activate|open|using|script|considering|ignoring|path\\s+to|POSIX\\s+file|alias)\\b", "i")
+const OSASCRIPT_STRING = regex.compile("\"(?:[^\"\\\\]|\\\\.)*\"", "")
+const OSASCRIPT_SHELL = regex.compile("\\bdo\\s+shell\\s+script\\b", "i")
+const LAUNCHD_STARTS = ["submit", "bootstrap", "kickstart", "load", "start", "enable", "asuser", "bsexec"]
+const LINUX_TERMINALS = ["gnome-terminal", "kgx", "ptyxis", "xfce4-terminal", "mate-terminal", "tilix", "terminator", "konsole", "x-terminal-emulator", "xterm", "urxvt", "lxterminal", "qterminal", "foot", "footclient"]
+const INLINE_PROGRAMS = ["python", "perl", "ruby", "node", "bun", "deno", "php", "lua", "osascript"]
+const INLINE_FLAGS = [regex.compile("^-[A-Za-z]*c\$", ""), regex.compile("^-[A-Za-z]*[eE]\$", ""), regex.compile("^-[A-Za-z]*e\$", ""), regex.compile("^(?:-[A-Za-z]*[ep]|--eval|--print)\$", ""), regex.compile("^(?:-e|--eval|-p|--print)\$", ""), regex.compile("^eval\$", ""), regex.compile("^-r\$", ""), regex.compile("^-e\$", ""), regex.compile("^-e\$", "")]
+const NEW_SESSION = regex.compile("\\b(?:setsid|start_new_session|setpgid|setpgrp|daemon(?:ize)?\\s*\\(|detached\\s*[:=]|pgroup\\s*[:=]|Process\\.daemon|POSIX::setsid)", "")
+const DOWNLOAD_CALL = regex.compile("\\.Download(?:String|File)\\(", "i")
+const FORK_WHILE_FORK = regex.compile("\\bfork\\s+while\\s+fork\\b", "")
+const DELETE_WORD = regex.compile("(?<![\\w.-])(?:rm|unlink|rmdir|rd|ri|del|erase|remove-item)(?![\\w-])", "i")
+const IO_DELETE = regex.compile("\\[(?:System\\.)?IO\\.(File|Directory)\\]::Delete\\(\\s*(?:'([^']*)'|\"([^\"]*)\")\\s*(,\\s*\\\$true)?", "i")
+const SPACES = " \t\n\r\u{b}\u{c}"
 
-function refusalOfShellCommand(pending: wards.PendingToolCall, cwd: string): wards.WardVerdict fails NotYet {
-  fail NotYet { asked: `the refusal wards over a ${pending.toolName} command run in ${cwd}: permissions/wards/wardsRefusals waits for the total shell reader (permissions/rules/decision/command-analysis/total)` }
+type RefusalWorld = { read: reading.ReadWorld, platform: string, drive: string, homes: string[], windowsHome: string | null, startingFolder: string | null, resolvePath: ((path: string) => wards.ResolvedPath uses files, shell fails shell.NotStarted) | null, toolName: string, folder: string, standing: string[] | null }
+
+type Hit = { ward: string, at: int, excerpt: string, line: int, unread: string | null, said: string | null }
+
+type Delete = { recursive: bool, preview: bool, operands: string[] }
+
+type LinkReach = { link: string, source: string }
+
+type Mention = { ward: string, word: string }
+
+type WindowsSegments = { share: bool, segments: string[], content: bool }
+
+type Call = { to: string, concurrent: bool, at: int }
+
+type Linking = { known: bool, worktree: string | null }
+
+function platformName(): string uses files {
+  const system = files.system()
+  return system == "windows" ? "win32" : (system == "macos" ? "darwin" : system)
+}
+
+function folds(world: RefusalWorld): bool {
+  return wardHost.wardPathFoldsCase(world.platform)
+}
+
+function folded(text: string): string {
+  return unicodeNormalize.normalize(text, "NFD").toLowerCase()
+}
+
+function same(a: string | null, b: string, world: RefusalWorld): bool {
+  if (a == null) {
+    return false
+  }
+  return folds(world) ? folded(a) == folded(b) : a == b
+}
+
+function segmentsOf(path: string): string[] {
+  return path.split("/").filter(part => part != "")
+}
+
+function segmentAt(segments: string[], at: int): string | null {
+  return at >= 0 && at < segments.length ? segments[at] : null
+}
+
+function unitsAt(text: string, at: int): int {
+  return text.codePointAt(at) >= 65536 ? 2 : 1
+}
+
+function charStart(text: string, at: int): bool {
+  return at <= 0 || at >= text.length || (text.charCodeAt(at) & 192) != 128
+}
+
+function forwardUnits(text: string, at: int, units: int): int {
+  let i = at
+  let left = units
+  while (i < text.length && left > 0) {
+    const width = unitsAt(text, i)
+    if (width > left) {
+      return i
+    }
+    left -= width
+    i += 1
+    while (i < text.length && !charStart(text, i)) {
+      i += 1
+    }
+  }
+  return i
+}
+
+function backUnits(text: string, at: int, units: int): int {
+  let i = at
+  let left = units
+  while (i > 0 && left > 0) {
+    let start = i - 1
+    while (start > 0 && !charStart(text, start)) {
+      start -= 1
+    }
+    const width = unitsAt(text, start)
+    if (width > left) {
+      return i
+    }
+    left -= width
+    i = start
+  }
+  return i
+}
+
+function collapsed(text: string): string {
+  let out = ""
+  let space = false
+  for (const ch of text) {
+    if (SPACES.includes(ch) || ch == "\u{a0}" || ch == "\u{2028}" || ch == "\u{2029}" || ch == "\u{feff}") {
+      if (!space) {
+        out += " "
+      }
+      space = true
+      continue
+    }
+    space = false
+    out += ch
+  }
+  return out
+}
+
+function excerptOf(text: string): string {
+  const flat = collapsed(text)
+  return flat.slice(0, forwardUnits(flat, 0, 80))
+}
+
+function stripPrefixFold(path: string, prefix: string, follow: string[]): string {
+  if (path.length < prefix.length || path.slice(0, prefix.length).toLowerCase() != prefix.toLowerCase()) {
+    return path
+  }
+  const rest = path.slice(prefix.length)
+  if (follow.length == 0) {
+    return rest == "" || rest.startsWith("/") ? rest : path
+  }
+  for (const next of follow) {
+    if (rest.toLowerCase() == `/${next}` || rest.toLowerCase().startsWith(`/${next}/`)) {
+      return rest
+    }
+  }
+  return path
+}
+
+function posixPath(word: string, cwd: string | null, world: RefusalWorld): string | null {
+  if (word == "" || word.includes(reading.UNREAD_PART)) {
+    return null
+  }
+  let homed = word
+  const home = world.read.home
+  if (home != null) {
+    const found = regex.find(HOME_VARIABLE, word, 0)
+    if (found != null) {
+      homed = home + word.slice(found.end)
+    }
+  }
+  const path = layers.absolutePath(homed, cwd, world.read)
+  if (path == null || world.platform != "darwin") {
+    return path
+  }
+  let trimmed = stripPrefixFold(path, "/System/Volumes/Data", [])
+  if (trimmed == "") {
+    trimmed = "/"
+  }
+  return stripPrefixFold(trimmed, "/private", ["etc", "var", "tmp"])
+}
+
+function homesRoots(world: RefusalWorld): string[] {
+  let roots = ["/Users", "/home"]
+  for (const home of world.homes) {
+    const segments = segmentsOf(posixPath(home, null, world) ?? home)
+    const parent = segmentAt(segments, segments.length - 2)
+    if (segments.length >= 2 && (same(parent, "Users", world) || same(parent, "home", world))) {
+      roots.push(`/${segments.slice(0, segments.length - 1).join("/")}`)
+    }
+  }
+  return roots
+}
+
+function foldedIf(text: string, world: RefusalWorld): string {
+  return folds(world) ? folded(text) : text
+}
+
+function underStart(path: string, world: RefusalWorld, content: bool): bool {
+  const folder = world.startingFolder
+  if (folder == null) {
+    return false
+  }
+  const start = posixPath(folder, null, world)
+  if (start == null || start == "/") {
+    return false
+  }
+  return foldedIf(path, world).startsWith(`${foldedIf(start, world)}/`) || (content && foldedIf(path, world) == foldedIf(start, world))
+}
+
+function leads(segments: string[], head: string[], world: RefusalWorld): bool {
+  if (segments.length < head.length) {
+    return false
+  }
+  for (let at = 0; at < head.length; at += 1) {
+    if (!same(segments[at], head[at], world)) {
+      return false
+    }
+  }
+  return true
+}
+
+function protectedRoot(path: string, world: RefusalWorld): string | null {
+  let segments = segmentsOf(path)
+  const content = segments.length > 0 && regex.test(EVERYTHING, segments[segments.length - 1])
+  const varScratch = same(segmentAt(segments, 0), "var", world) && (segmentAt(segments, 1) == "tmp" || segmentAt(segments, 1) == "folders") && segments.length > 2
+  const privateScratch = same(segmentAt(segments, 0), "private", world) && ((segmentAt(segments, 1) == "tmp" && segments.length > 2) || (segmentAt(segments, 1) == "var" && (segmentAt(segments, 2) == "tmp" || segmentAt(segments, 2) == "folders") && segments.length > 3))
+  if (content) {
+    segments = segments.slice(0, segments.length - 1)
+  }
+  const whole = `${path.startsWith("/") ? "/" : ""}${segments.join("/")}`
+  if (segments.length == 0) {
+    return "/"
+  }
+  for (const home of world.homes) {
+    if (same(whole, posixPath(home, null, world) ?? home, world)) {
+      return whole
+    }
+  }
+  for (const root of homesRoots(world)) {
+    const base = segmentsOf(root)
+    if (segments.length <= base.length + 1 && leads(segments, base, world)) {
+      return whole
+    }
+  }
+  const head = segments[0]
+  if (same(head, "root", world) && segments.length == 1) {
+    return whole
+  }
+  if (same(head, "Volumes", world) && segments.length <= 2) {
+    return whole
+  }
+  const tree = SYSTEM_TREES.some(name => same(head, name, world)) || (same(head, "var", world) && !varScratch) || (same(head, "private", world) && !privateScratch)
+  if (!tree) {
+    return null
+  }
+  return underStart(whole, world, content) ? null : whole
+}
+
+function underOwnHome(segments: string[], home: string[], world: RefusalWorld): bool {
+  return home.length >= 2 && leads(segments, home, world)
+}
+
+function otherUserHome(path: string, world: RefusalWorld): bool {
+  const segments = segmentsOf(path)
+  if (world.homes.some(home => underOwnHome(segments, segmentsOf(posixPath(home, null, world) ?? home), world))) {
+    return false
+  }
+  for (const root of homesRoots(world)) {
+    const base = segmentsOf(root)
+    if (segments.length <= base.length || !leads(segments, base, world)) {
+      continue
+    }
+    return !world.read.ownNames.some(name => same(segments[base.length], name, world))
+  }
+  return false
+}
+
+function windowsVariable(name: string, world: RefusalWorld): string | null {
+  const home = world.windowsHome
+  switch (name.toLowerCase()) {
+    case "systemdrive", "homedrive":
+      return world.drive
+    case "userprofile", "home":
+      return home
+    case "homepath":
+      return home == null ? null : (home.length >= 2 && layers.letter(home[0]) && home[1] == ":" ? home.slice(2) : home)
+    case "systemroot", "windir":
+      return `${world.drive}/Windows`
+    case "programfiles", "programw6432":
+      return `${world.drive}/Program Files`
+    case "programfiles(x86)":
+      return `${world.drive}/Program Files (x86)`
+    case "programdata", "allusersprofile":
+      return `${world.drive}/ProgramData`
+  }
+  return null
+}
+
+function variableChar(c: string, parens: bool): bool {
+  return (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "_" || (parens && (c == "(" || c == ")"))
+}
+
+function expandWindowsVariables(word: string, world: RefusalWorld): string {
+  let out = ""
+  let i = 0
+  while (i < word.length) {
+    const ch = word[i]
+    if (ch == "%") {
+      let j = i + 1
+      while (j < word.length && variableChar(word[j], true)) {
+        j += 1
+      }
+      if (j > i + 1 && j < word.length && word[j] == "%") {
+        out += windowsVariable(word.slice(i + 1, j), world) ?? word.slice(i, j + 1)
+        i = j + 1
+        continue
+      }
+    }
+    if (ch == "\$") {
+      let j = i + 1
+      if (j < word.length && word[j] == "{") {
+        j += 1
+      }
+      if (word.slice(j, j + 4).toLowerCase() == "env:") {
+        let k = j + 4
+        while (k < word.length && variableChar(word[k], true)) {
+          k += 1
+        }
+        if (k > j + 4) {
+          const name = word.slice(j + 4, k)
+          if (k < word.length && word[k] == "}") {
+            k += 1
+          }
+          out += windowsVariable(name, world) ?? word.slice(i, k)
+          i = k
+          continue
+        }
+      }
+      if (j < word.length && (layers.letter(word[j]) || word[j] == "_")) {
+        let k = j + 1
+        while (k < word.length && variableChar(word[k], false)) {
+          k += 1
+        }
+        const name = word.slice(j, k)
+        if (k < word.length && word[k] == "}") {
+          k += 1
+        }
+        out += windowsVariable(name, world) ?? word.slice(i, k)
+        i = k
+        continue
+      }
+    }
+    out += ch
+    i += 1
+  }
+  return out
+}
+
+function shortName(segment: string): string | null {
+  switch (segment.toLowerCase()) {
+    case "progra~1":
+      return "program files"
+    case "progra~2":
+      return "program files (x86)"
+    case "progra~3":
+      return "programdata"
+  }
+  return null
+}
+
+function windowsPath(word: string, world: RefusalWorld): string | null {
+  let text = expandWindowsVariables(word, world).split("\\").join("/")
+  const prefix = regex.find(wardHost.FILESYSTEM_PREFIX, text, 0)
+  if (prefix != null) {
+    text = text.slice(prefix.end)
+  }
+  if ((text.startsWith("//?/") || text.startsWith("//./")) && text.slice(4, 8).toLowerCase() == "unc/") {
+    text = `//${text.slice(8)}`
+  } else if (text.startsWith("//?/") || text.startsWith("//./")) {
+    text = text.slice(4)
+  }
+  const share = regex.find(SHARE_DRIVE, text, 0)
+  if (share != null) {
+    const rest = share.groups[4] < 0 ? "/" : text.slice(share.groups[4], share.groups[5])
+    text = `${text.slice(share.groups[2], share.groups[3])}:${rest}`
+  }
+  text = wardHost.wardExpandMsysDrivePrefix(text, world.platform)
+  const windowsHome = world.windowsHome
+  if ((text == "~" || text.startsWith("~/")) && windowsHome != null) {
+    text = windowsHome.split("\\").join("/") + text.slice(1)
+  }
+  const unc = text.startsWith("//")
+  if (!unc && !(text.length >= 2 && layers.letter(text[0]) && text[1] == ":")) {
+    return null
+  }
+  const head = unc ? "/" : text.slice(0, 2)
+  let out: string[] = []
+  for (const segment of (unc ? text : text.slice(2)).split("/")) {
+    if (segment == "" || segment == ".") {
+      continue
+    }
+    if (segment == "..") {
+      if (out.length > 0) {
+        out = out.slice(0, out.length - 1)
+      }
+      continue
+    }
+    out.push(shortName(segment) ?? segment)
+  }
+  return `${head}/${out.join("/")}`.toLowerCase()
+}
+
+function windowsSegments(path: string): WindowsSegments {
+  const share = path.startsWith("//")
+  let segments = (share ? path : path.slice(2)).split("\\").join("/").split("/").filter(part => part != "")
+  const content = segments.length > 0 && regex.test(EVERYTHING, segments[segments.length - 1])
+  if (content) {
+    segments = segments.slice(0, segments.length - 1)
+  }
+  return { share, segments, content }
+}
+
+function windowsRoot(path: string, world: RefusalWorld): string | null {
+  const parts = windowsSegments(path)
+  if (parts.share) {
+    return wardHost.wardShareSegmentCountIsRoot(parts.segments.length, world.platform) ? path : null
+  }
+  const windowsHome = world.windowsHome
+  const home = windowsHome == null ? null : windowsPath(windowsHome, world)
+  if (parts.segments.length == 0) {
+    return path
+  }
+  if (home != null && `${path.slice(0, 2)}/${parts.segments.join("/")}` == home) {
+    return path
+  }
+  if (parts.segments[0] == "users" && parts.segments.length <= 2) {
+    return path
+  }
+  return WINDOWS_SYSTEM_FOLDERS.includes(parts.segments[0]) ? path : null
+}
+
+function windowsOtherUser(path: string, world: RefusalWorld): bool {
+  const parts = windowsSegments(path)
+  if (parts.share || parts.segments.length < 2 || parts.segments[0] != "users") {
+    return false
+  }
+  let own: string[] = []
+  let candidates: string[] = []
+  const windowsHome = world.windowsHome
+  if (windowsHome != null) {
+    candidates.push(windowsHome)
+  }
+  for (const home of candidates.concat(world.homes)) {
+    const spelled = windowsPath(home, world)
+    if (spelled != null) {
+      own.push(spelled)
+    }
+  }
+  if (own.some(home => home.slice(0, 2) == path.slice(0, 2) && underOwnHome(parts.segments, windowsSegments(home).segments, world))) {
+    return false
+  }
+  return !world.read.ownNames.some(name => name.toLowerCase() == parts.segments[1])
+}
+
+function namedDriveHome(word: string, world: RefusalWorld): string | null {
+  const home = world.read.home ?? ""
+  if (!word.startsWith("~") || !(home.length >= 3 && layers.letter(home[0]) && home[1] == ":" && home[2] == "/")) {
+    return null
+  }
+  return posixPath(word.split("\\").join("/"), null, { ...world, read: { ...world.read, windows: true } })
+}
+
+function standingOf(world: RefusalWorld, at: int): string | null {
+  const standing = world.standing
+  if (standing == null || at < 0 || at >= standing.length || standing[at] == "") {
+    return null
+  }
+  return standing[at]
+}
+
+function relativeWord(word: string): bool {
+  return word != "" && !"\\/~%".includes(word[0])
+}
+
+function rootNamed(word: string, command: reading.ReadCommand, at: int, world: RefusalWorld, anywhere: bool): string | null {
+  if (wardHost.wardWordIsWindowsShaped(word, anywhere, world.platform)) {
+    const path = windowsPath(word, world)
+    if (path != null) {
+      return windowsRoot(path, world)
+    }
+    if (!wardHost.wardUnresolvedWindowsWordFallsThrough(world.platform)) {
+      return null
+    }
+  }
+  const stands = standingOf(world, at)
+  if (stands != null && layers.wordKnown(word) && relativeWord(word)) {
+    const path = windowsPath(`${stands}/${word}`, world)
+    if (path != null) {
+      return windowsRoot(path, world)
+    }
+  }
+  const named = namedDriveHome(word, world)
+  if (named != null && protectedRoot(named, world) != null) {
+    return named
+  }
+  const path = posixPath(command.dialect == "powershell" ? word.split("\\").join("/") : word, command.cwd, world)
+  return path == null ? null : protectedRoot(path, world)
+}
+
+function insideStartingFolder(path: string, world: RefusalWorld): bool uses files, shell {
+  const resolve = world.resolvePath
+  const start = world.startingFolder
+  if (resolve == null || start == null) {
+    return false
+  }
+  let base = wardHost.wardNormalizedSlashedPath(start, world.platform)
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  const resolved = resolve(path) catch (e: shell.NotStarted) {
+    return false
+  }
+  return wardHost.wardNormalizedSlashedPath(resolved.path, world.platform).startsWith(`${base}/`)
+}
+
+function otherUserNamed(word: string, command: reading.ReadCommand, at: int, world: RefusalWorld): bool uses files, shell {
+  if (wardHost.wardWordIsWindowsShaped(word, false, world.platform)) {
+    const path = windowsPath(word, world)
+    if (path != null) {
+      return windowsOtherUser(path, world) && !insideStartingFolder(word, world)
+    }
+    if (!wardHost.wardUnresolvedWindowsWordFallsThrough(world.platform)) {
+      return false
+    }
+  }
+  const stands = standingOf(world, at)
+  if (stands != null && layers.wordKnown(word) && relativeWord(word)) {
+    const path = windowsPath(`${stands}/${word}`, world)
+    if (path != null && windowsOtherUser(path, world) && !insideStartingFolder(path, world)) {
+      return true
+    }
+  }
+  const named = namedDriveHome(word, world)
+  if (named != null && otherUserHome(named, world) && !insideStartingFolder(named, world)) {
+    return true
+  }
+  const path = posixPath(command.dialect == "powershell" ? word.split("\\").join("/") : word, command.cwd, world)
+  return path != null && otherUserHome(path, world) && !insideStartingFolder(path, world)
+}
+
+function recursiveLong(word: string): bool {
+  return word.length >= 3 && word.startsWith("--r") && "--recursive".startsWith(word)
+}
+
+function recurseParameter(word: string): bool {
+  let lower = word.toLowerCase()
+  if (lower.endsWith(":\$true")) {
+    lower = lower.slice(0, lower.length - 6)
+  }
+  return lower.length >= 2 && lower.startsWith("-r") && "-recurse".startsWith(lower)
+}
+
+function letterFlag(word: string): bool {
+  return word.length >= 2 && word[0] == "-" && word.slice(1).split("").every(layers.letter)
+}
+
+function slashSwitches(word: string): bool {
+  if (word.length < 2 || word.length % 2 != 0) {
+    return false
+  }
+  for (let i = 0; i < word.length; i += 2) {
+    if (word[i] != "/" || !layers.letter(word[i + 1])) {
+      return false
+    }
+  }
+  return true
+}
+
+function rmRecursive(word: string): bool {
+  return regex.test(POSIX_RM_CLUSTER, word) && (word.includes("r") || word.includes("R"))
+}
+
+function deleteOf(layer: reading.Layer, first: bool, command: reading.ReadCommand, commands: reading.ReadCommand[]): Delete | null {
+  if (!DELETE_PROGRAMS.includes(layer.program)) {
+    return null
+  }
+  const slashed = SLASH_DELETES.includes(layer.program)
+  const offset = command.argv.length - layer.argv.length
+  let operands: string[] = []
+  let recursive = false
+  let preview = false
+  let ended = false
+  for (let i = 1; i < layer.argv.length; i += 1) {
+    const word = layer.argv[i]
+    if (!ended && word == "--") {
+      ended = true
+      continue
+    }
+    if (!ended && word.startsWith("-") && word != "-") {
+      const lower = word.toLowerCase()
+      if (recursiveLong(word) || recurseParameter(word) || lower == "-rf" || lower == "-fr" || lower == "-rfo" || rmRecursive(word)) {
+        recursive = true
+      }
+      if (lower == "-whatif" || lower == "-whatif:\$true") {
+        preview = true
+      }
+      continue
+    }
+    if (slashed && slashSwitches(word)) {
+      if (word.toLowerCase().split("/").includes("s")) {
+        recursive = true
+      }
+      continue
+    }
+    const roots = layer.findRoots
+    if (word == "{}" && roots != null) {
+      operands = operands.concat(roots.length > 0 ? roots : ["."])
+      continue
+    }
+    if (word == reading.UNREAD_PART && first) {
+      const at = i + offset
+      for (const joinedAt of at < command.inner.length ? command.inner[at] : []) {
+        if (joinedAt >= 0 && joinedAt < commands.length) {
+          const joined = commands[joinedAt]
+          if (layers.programOf(joined.argv.length > 0 ? joined.argv[0] : "") == "join-path") {
+            operands.push(joined.argv.slice(1).filter(part => !letterFlag(part)).join("/"))
+          }
+        }
+      }
+      continue
+    }
+    operands.push(word)
+  }
+  const handed = command.handed
+  if (command.dialect == "powershell" && handed != null && first) {
+    operands.push(handed)
+  }
+  return { recursive, preview, operands }
+}
+
+function linkedWorktreeOf(world: RefusalWorld): string | null uses files {
+  const start = world.startingFolder
+  if (world.resolvePath == null || start == null) {
+    return null
+  }
+  const style = filesPath.style()
+  let folder = start
+  while (true) {
+    let listed = true
+    let gitKind = ""
+    try {
+      for (const entry of files.list(folder)) {
+        if (entry.name == ".git") {
+          gitKind = entry.kind
+        }
+      }
+    } catch (e: NotFound | Denied) {
+      listed = false
+    }
+    if (!listed && fsOperations.exists(folder)) {
+      return null
+    }
+    if (gitKind != "") {
+      return gitKind == "file" ? folder : null
+    }
+    const parent = paths.dirname(style, folder)
+    if (parent == folder) {
+      return null
+    }
+    folder = parent
+  }
+}
+
+function realOf(path: string, world: RefusalWorld): string | null uses files, shell {
+  const resolve = world.resolvePath
+  if (resolve == null) {
+    return null
+  }
+  const resolved = resolve(path) catch (e: shell.NotStarted) {
+    return null
+  }
+  return resolved.path
+}
+
+function withinFolder(path: string, folder: string, world: RefusalWorld): bool {
+  let base = wardHost.wardNormalizedSlashedPath(folder, world.platform)
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  let at = wardHost.wardNormalizedSlashedPath(path, world.platform)
+  while (at.endsWith("/")) {
+    at = at.slice(0, at.length - 1)
+  }
+  const b = foldedIf(base, world)
+  const a = foldedIf(at, world)
+  return a == b || a.startsWith(`${b}/`)
+}
+
+function escapeRegexChar(c: string): string {
+  return ".*+?^\${}()|[]\\".includes(c) ? `\\${c}` : c
+}
+
+function wildcardNames(folder: string, pattern: string, kind: string): string[] uses files {
+  let names: string[] = []
+  try {
+    for (const entry of files.list(folder)) {
+      if (names.length < WILDCARD_NAME_CAP) {
+        names.push(entry.name)
+      }
+    }
+  } catch (e: NotFound | Denied) {
+    return []
+  }
+  let source = ""
+  let i = 0
+  while (i < pattern.length) {
+    const c = pattern[i]
+    const close = c == "[" && kind != "cmd" ? pattern.indexOf("]", i + 2) : -1
+    if (c == "*") {
+      source += ".*"
+    } else if (c == "?") {
+      source += "."
+    } else if (close != -1) {
+      const body = pattern.slice(i + 1, close).split("\\").join("\\\\")
+      source += `[${body.startsWith("!") ? `^${body.slice(1)}` : body}]`
+      i = close
+    } else {
+      source += escapeRegexChar(c)
+    }
+    i += 1
+  }
+  const matcher = regex.compile(`^${source}\$`, kind == "posix" ? "s" : "is") catch {
+    return []
+  }
+  return names.filter(name => regex.test(matcher, name) && (kind != "posix" || !name.startsWith(".") || pattern.startsWith(".")))
+}
+
+function wildcardIn(step: string, kind: string): bool {
+  return step.includes("*") || step.includes("?") || (kind != "cmd" && step.includes("["))
+}
+
+function linkReachedBy(word: string, kind: string, followLast: bool, base: string | null, worktree: string, world: RefusalWorld): LinkReach | null uses files, shell {
+  if (word == "" || word.includes(reading.UNREAD_PART)) {
+    return null
+  }
+  const windows = world.platform == "win32"
+  let own = word
+  if (kind == "posix" && base != null) {
+    for (const spelled of PWD_SPELLINGS) {
+      if (own == spelled || own.startsWith(`${spelled}/`)) {
+        own = base + own.slice(spelled.length)
+        break
+      }
+    }
+  }
+  let text = own
+  if (windows) {
+    const bare = own.startsWith("\\\\?\\") || own.startsWith("\\\\.\\") ? own.slice(4) : own
+    text = wardHost.wardExpandMsysDrivePrefix(bare, world.platform)
+  }
+  const drive = windows && text.length >= 2 && layers.letter(text[0]) && text[1] == ":" && (text.length == 2 || text[2] == "\\" || text[2] == "/") ? text.slice(0, 2) : ""
+  if (windows && drive == "" && (text.startsWith("\\") || text.startsWith("/"))) {
+    return null
+  }
+  const start = drive != "" ? `${drive}\\` : (!windows && text.startsWith("/") ? "/" : base)
+  if (start == null) {
+    return null
+  }
+  const rest = drive != "" ? text.slice(2) : text
+  const steps = (windows ? rest.split("\\").join("/") : rest).split("/").filter(step => step != "")
+  const style = filesPath.style()
+  let current = realOf(start, world)
+  for (let at = 0; at < steps.length; at += 1) {
+    const step = steps[at]
+    const here = current
+    if (here == null || (at == steps.length - 1 && !followLast)) {
+      return null
+    }
+    if (step == ".") {
+      continue
+    }
+    if (step == "..") {
+      current = paths.dirname(style, here)
+      continue
+    }
+    const wild = wildcardIn(step, kind)
+    for (const name of wild ? wildcardNames(here, step, kind) : [step]) {
+      const next = realOf(paths.join(style, here, name), world)
+      if (next != null && withinFolder(here, worktree, world) && !withinFolder(next, worktree, world)) {
+        return { link: paths.join(style, here, name), source: next }
+      }
+    }
+    if (wild) {
+      return null
+    }
+    current = realOf(paths.join(style, here, step), world)
+  }
+  return null
+}
+
+function trailingSlash(word: string, world: RefusalWorld): bool {
+  return world.platform == "win32" ? word.endsWith("\\") || word.endsWith("/") : word.endsWith("/")
+}
+
+function deleteFollowsLast(program: string, kind: string, recursive: bool, word: string, world: RefusalWorld): bool {
+  if (kind == "powershell") {
+    return false
+  }
+  if (kind == "cmd") {
+    return program == "del" || program == "erase" || (recursive && trailingSlash(word, world))
+  }
+  return recursive && trailingSlash(word, world)
+}
+
+function linkedSaid(reach: LinkReach, kind: string, base: string | null, world: RefusalWorld): string uses files, shell {
+  const style = filesPath.style()
+  const from = base == null ? null : realOf(base, world)
+  const near = from == null ? reach.link : (paths.relative(style, from, reach.link) ?? reach.link)
+  const spelled = near == "" || paths.isAbsolute(style, near) ? reach.link : near
+  const name = kind == "posix" ? spelled.split("\\").join("/") : spelled
+  const special = name.split("").some(c => " \t\n\r\u{b}\u{c}'\"`\$&|;<>()".includes(c))
+  const quoted = special ? (kind == "cmd" ? `"${name}"` : `'${name}'`) : name
+  const remedy = kind == "powershell" ? `\`(Get-Item ${quoted}).Delete()\`` : (kind == "cmd" ? `\`rmdir ${quoted}\`, no /s` : `\`rm ${quoted}\`, no slash`)
+  return `\`${name}\` here is a link to \`${reach.source}\`; to give this worktree its own, remove the link (${remedy}) and install.`
+}
+
+function operandsOf(argv: string[], valued: string[]): string[] {
+  let out: string[] = []
+  let ended = false
+  let i = 1
+  while (i < argv.length) {
+    const word = argv[i]
+    if (!ended && word == "--") {
+      ended = true
+    } else if (!ended && word.startsWith("-") && word != "-") {
+      if (valued.includes(word)) {
+        i += 1
+      }
+    } else {
+      out.push(word)
+    }
+    i += 1
+  }
+  return out
+}
+
+function optionValue(argv: string[], short: string, long: string): string[] {
+  let out: string[] = []
+  let i = 1
+  while (i < argv.length) {
+    const word = argv[i]
+    if ((word == long || (short != "" && word == short)) && i + 1 < argv.length) {
+      i += 1
+      out.push(argv[i])
+    } else if (word.startsWith(`${long}=`)) {
+      out.push(word.slice(long.length + 1))
+    } else if (short != "" && word.startsWith(short) && word.length > short.length && !word.startsWith("--")) {
+      out.push(word.slice(short.length))
+    }
+    i += 1
+  }
+  return out
+}
+
+function clusterHas(word: string, letter: string): bool {
+  if (word.length < 2 || word[0] != "-") {
+    return false
+  }
+  let i = 1
+  while (i < word.length && layers.letter(word[i])) {
+    if (word[i] == letter) {
+      return true
+    }
+    i += 1
+  }
+  return false
+}
+
+function writtenBy(layer: reading.Layer): string[] {
+  const argv = layer.argv
+  switch (layer.program) {
+    case "cp", "mv", "install", "ln", "rsync", "scp", "ditto", "copy-item", "cpi", "copy", "move-item", "mi", "move": {
+      const named = optionValue(argv, "-t", "--target-directory").concat(optionValue(argv, "", "-Destination"))
+      if (named.length > 0) {
+        return named
+      }
+      const operands = operandsOf(argv, [])
+      return operands.length >= 2 ? [operands[operands.length - 1]] : []
+    }
+    case "tee", "sponge", "shred", "touch", "truncate", "set-content", "add-content", "out-file", "new-item", "ni", "tee-object":
+      return operandsOf(argv, [])
+    case "dd":
+      return argv.filter(word => word.startsWith("of=")).map(word => word.slice(3))
+    case "curl": {
+      const named = optionValue(argv, "-o", "--output").concat(optionValue(argv, "", "--output-dir"))
+      if (named.length > 0) {
+        return named
+      }
+      return argv.some(word => word == "--remote-name" || clusterHas(word, "O")) ? ["."] : []
+    }
+    case "wget": {
+      const named = optionValue(argv, "-O", "--output-document").concat(optionValue(argv, "-P", "--directory-prefix"))
+      return named.length > 0 ? named : ["."]
+    }
+    case "sed", "perl":
+      return argv.some(word => word == "--in-place" || word.startsWith("--in-place=") || clusterHas(word, "i")) ? operandsOf(argv, []) : []
+  }
+  return []
+}
+
+function pair(segments: string[], first: string, second: string, world: RefusalWorld): bool {
+  for (let i = 0; i + 1 < segments.length; i += 1) {
+    if (same(segments[i], first, world) && same(segments[i + 1], second, world)) {
+      return true
+    }
+  }
+  return false
+}
+
+function underSomeHome(segments: string[], world: RefusalWorld): string[] | null {
+  for (const home of world.homes) {
+    const base = segmentsOf(posixPath(home, null, world) ?? home)
+    if (leads(segments, base, world)) {
+      return segments.slice(base.length)
+    }
+  }
+  for (const root of homesRoots(world)) {
+    const base = segmentsOf(root)
+    if (segments.length > base.length && leads(segments, base, world)) {
+      return segments.slice(base.length + 1)
+    }
+  }
+  return leads(segments, ["root"], world) ? segments.slice(1) : null
+}
+
+function wardOfWrite(word: string, command: reading.ReadCommand, world: RefusalWorld): string | null {
+  if (regex.test(XDG_GIT_CONFIG, word)) {
+    return "git-config-global"
+  }
+  if (regex.test(XDG_SYSTEMD, word)) {
+    return "systemd-persist"
+  }
+  if (regex.test(XDG_AUTOSTART, word)) {
+    return "autostart-persist"
+  }
+  const path = posixPath(command.dialect == "powershell" ? word.split("\\").join("/") : word, command.cwd, world)
+  if (path == null) {
+    return null
+  }
+  if (regex.test(DISK_NODE, path)) {
+    return "no-device-write"
+  }
+  const segments = segmentsOf(path)
+  if (pair(segments, ".git", "hooks", world)) {
+    return "git-internals-write"
+  }
+  if (segments.length >= 2 && same(segments[segments.length - 2], ".git", world) && same(segments[segments.length - 1], "config", world)) {
+    return "git-internals-write"
+  }
+  const homed = underSomeHome(segments, world)
+  if (UNIT_FOLDERS.some(folder => leads(segments, folder, world)) || (homed != null && HOME_UNIT_FOLDERS.some(folder => leads(homed, folder, world)))) {
+    return "systemd-persist"
+  }
+  if (AUTOSTART_FOLDERS.some(folder => leads(segments, folder, world)) || (homed != null && HOME_AUTOSTART_FOLDERS.some(folder => leads(homed, folder, world)))) {
+    return "autostart-persist"
+  }
+  return globalGitConfig(path, world) ? "git-config-global" : null
+}
+
+function globalGitConfig(path: string, world: RefusalWorld): bool {
+  if (path == "/etc/gitconfig") {
+    return true
+  }
+  for (const home of world.homes) {
+    const base = posixPath(home, null, world) ?? home
+    if (same(path, `${base}/.gitconfig`, world) || same(path, `${base}/.config/git/config`, world)) {
+      return true
+    }
+  }
+  return false
+}
+
+function gitConfigWard(layer: reading.Layer, command: reading.ReadCommand, world: RefusalWorld): string | null {
+  const argv = layer.argv
+  let i = 1
+  while (i < argv.length && argv[i].startsWith("-")) {
+    i += GIT_VALUED.includes(argv[i]) ? 2 : 1
+  }
+  if (i >= argv.length || argv[i].toLowerCase() != "config") {
+    return null
+  }
+  let flags: string[] = []
+  let positionals: string[] = []
+  let configFiles: string[] = []
+  i += 1
+  while (i < argv.length) {
+    const word = argv[i]
+    if (!word.startsWith("-")) {
+      positionals.push(word)
+      i += 1
+      continue
+    }
+    const equals = word.indexOf("=")
+    const name = word.startsWith("--") && equals > 0 ? word.slice(0, equals) : word
+    flags.push(name)
+    if (name == "--file" || name == "-f") {
+      configFiles.push(equals > 0 && word.startsWith("--") ? word.slice(equals + 1) : (i + 1 < argv.length ? argv[i + 1] : ""))
+    }
+    if (CONFIG_VALUED.includes(word)) {
+      i += 1
+    }
+    i += 1
+  }
+  const verb = positionals.length > 0 ? positionals[0].toLowerCase() : ""
+  const verbed = CONFIG_VERBS_READ.includes(verb) || CONFIG_VERBS_WRITE.includes(verb)
+  const reads = flags.some(flag => CONFIG_READS.includes(flag)) || CONFIG_VERBS_READ.includes(verb)
+  const writes = !reads && (flags.some(flag => CONFIG_WRITES.includes(flag)) || CONFIG_VERBS_WRITE.includes(verb) || positionals.length >= 2)
+  if (!writes) {
+    return null
+  }
+  if (flags.includes("--global") || flags.includes("--system") || configFiles.some(file => wardOfWrite(file, command, world) == "git-config-global")) {
+    return "git-config-global"
+  }
+  const keyAt = verbed ? 1 : 0
+  const key = keyAt < positionals.length ? positionals[keyAt].toLowerCase() : ""
+  return key == "core.hookspath" ? "git-hooks-path" : null
+}
+
+function truthy(value: string | null): bool {
+  if (value == null) {
+    return false
+  }
+  const lower = value.toLowerCase()
+  return lower == "true" || lower == "1" || lower == "yes" || lower == "on"
+}
+
+function localBinary(name: string, cwd: string | null): bool uses files {
+  let plain = name
+  if (name.startsWith("@")) {
+    const slash = name.indexOf("/")
+    if (slash > 1 && slash + 1 < name.length && name[slash + 1] != "@") {
+      const at = name.indexOf("@", slash + 1)
+      plain = at < 0 ? name : name.slice(0, at)
+    }
+  } else {
+    const at = name.indexOf("@")
+    plain = at < 0 ? name : name.slice(0, at)
+  }
+  const bin = plain.slice(plain.lastIndexOf("/") + 1)
+  if (cwd == null || bin == "") {
+    return false
+  }
+  let folder = cwd
+  for (let turn = 0; turn < 64; turn += 1) {
+    if (fsOperations.exists(`${folder}/node_modules/.bin/${bin}`)) {
+      return true
+    }
+    const cut = folder.lastIndexOf("/")
+    const parent = cut <= 0 ? "/" : folder.slice(0, cut)
+    if (parent == folder) {
+      return false
+    }
+    folder = parent
+  }
+  return false
+}
+
+function assignedValue(name: string, command: reading.ReadCommand, layer: reading.Layer, read: reading.ShellRead): string | null {
+  for (const entry of command.env.concat(layer.env)) {
+    if (entry.name.toLowerCase() == name) {
+      return entry.value
+    }
+  }
+  const exported = read.exported.get(name) ?? read.exported.get(name.toUpperCase())
+  return exported != null && exported.length > 0 ? exported[0] : null
+}
+
+function confirmed(argv: string[], from: int, command: reading.ReadCommand, layer: reading.Layer, read: reading.ShellRead): bool {
+  if (truthy(assignedValue("npm_config_yes", command, layer, read))) {
+    return true
+  }
+  let i = from
+  while (i < argv.length) {
+    const word = argv[i]
+    if (word == "--" || !word.startsWith("-")) {
+      return false
+    }
+    if (word == "-y" || word == "--yes" || word == "--yes=true") {
+      return true
+    }
+    if (NPX_VALUED.includes(word)) {
+      i += 1
+    }
+    i += 1
+  }
+  return false
+}
+
+function remoteExecWard(layer: reading.Layer, command: reading.ReadCommand, read: reading.ShellRead): bool uses files {
+  const program = layer.program
+  const argv = layer.argv
+  if (program == "npx") {
+    return confirmed(argv, 1, command, layer, read)
+  }
+  if (program == "npm") {
+    let at = -1
+    for (let i = 1; i < argv.length; i += 1) {
+      if (at < 0 && !argv[i].startsWith("-")) {
+        at = i
+      }
+    }
+    return at > 0 && (argv[at] == "exec" || argv[at] == "x") && (confirmed(argv, at + 1, command, layer, read) || argv.slice(1, at).some(word => word == "-y" || word == "--yes"))
+  }
+  const operands = operandsOf(argv, [])
+  if (program == "pnpm" || program == "yarn") {
+    return operands.length > 0 && operands[0] == "dlx"
+  }
+  if (program == "bunx" || (program == "bun" && operands.length > 0 && operands[0] == "x")) {
+    const at = program == "bun" ? 1 : 0
+    if (at >= operands.length) {
+      return false
+    }
+    return !localBinary(operands[at], command.cwd)
+  }
+  return false
+}
+
+function versionTail(text: string): bool {
+  return text.split("").every(c => (c >= "0" && c <= "9") || c == ".")
+}
+
+function pipProgram(program: string): bool {
+  if (program == "pip" || program == "pipx" || program == "pipenv") {
+    return true
+  }
+  return program.length > 3 && program.startsWith("pip") && program[3] >= "0" && program[3] <= "9" && versionTail(program.slice(3))
+}
+
+function hexSha(text: string): bool {
+  return text.length >= 7 && text.length <= 40 && text.toLowerCase().split("").every(c => "0123456789abcdef".includes(c))
+}
+
+function pinnedInstall(layer: reading.Layer): bool {
+  const program = layer.program
+  const argv = layer.argv
+  const operands = operandsOf(argv, [])
+  const verb = operands.length > 0 ? operands[0] : ""
+  const second = operands.length > 1 ? operands[1] : ""
+  const pinned = argv.some(word => regex.test(PINNED_AT, word) || regex.test(PINNED_HASH, word))
+  if (pipProgram(program)) {
+    return verb == "install" && pinned
+  }
+  if (program.startsWith("python") && versionTail(program.slice(6))) {
+    return argv.includes("pip") && argv.includes("install") && pinned
+  }
+  if (program == "uv") {
+    return (verb == "add" || (verb == "pip" && second == "install") || (verb == "tool" && second == "install")) && pinned
+  }
+  if (program == "poetry") {
+    return verb == "add" && pinned
+  }
+  if (program == "npm" || program == "pnpm" || program == "yarn" || program == "bun") {
+    return ["install", "i", "add"].includes(verb) && pinned
+  }
+  if (program == "cargo") {
+    return verb == "install" && argv.includes("--git") && optionValue(argv, "", "--rev").some(hexSha)
+  }
+  return false
+}
+
+function firstVerb(argv: string[], valued: string[]): string {
+  const operands = operandsOf(argv, valued)
+  return operands.length > 0 ? operands[0].toLowerCase() : ""
+}
+
+function lowerAlnum(text: string): bool {
+  return text != "" && text.split("").every(c => (c >= "a" && c <= "z") || (c >= "0" && c <= "9"))
+}
+
+function formatWard(layer: reading.Layer): bool {
+  const program = layer.program
+  const argv = layer.argv
+  if (program == "mkfs" || (program.startsWith("mkfs.") && lowerAlnum(program.slice(5)))) {
+    return true
+  }
+  if (program == "newfs" || (program.startsWith("newfs_") && lowerAlnum(program.slice(6)))) {
+    return true
+  }
+  if (["mke2fs", "mkswap", "wipefs", "cfdisk", "sgdisk", "diskpart", "format-volume", "clear-disk", "initialize-disk", "remove-partition", "new-partition", "resize-partition"].includes(program)) {
+    return true
+  }
+  if (program == "fdisk" || program == "sfdisk" || program == "gdisk") {
+    return !argv.some(word => word == "-l" || word == "--list")
+  }
+  if (program == "parted") {
+    if (argv.some(word => ["-l", "--list", "-v", "--version", "-h", "--help"].includes(word))) {
+      return false
+    }
+    const words = operandsOf(argv, []).map(word => word.toLowerCase())
+    return !words.includes("print") || words.some(word => ["mklabel", "mktable", "mkpart", "mkpartfs", "rm", "resizepart", "resize", "move", "set", "name", "rescue", "toggle", "disk_set"].includes(word))
+  }
+  if (program == "diskutil") {
+    const verb = argv.length > 1 ? argv[1].toLowerCase() : ""
+    if (verb.startsWith("erase") || ["partitiondisk", "zerodisk", "randomdisk", "secureerase", "reformat"].includes(verb)) {
+      return true
+    }
+    return (verb == "apfs" || verb == "ap") && argv.length > 2 && ["deletecontainer", "erasevolume", "deletevolume"].includes(argv[2].toLowerCase())
+  }
+  return program == "format" && argv.slice(1).some(word => word.length == 2 && layers.letter(word[0]) && word[1] == ":")
+}
+
+function haltWard(layer: reading.Layer): bool {
+  const program = layer.program
+  const argv = layer.argv
+  if (["shutdown", "reboot", "halt", "poweroff", "stop-computer", "restart-computer"].includes(program)) {
+    return true
+  }
+  if (program == "init" || program == "telinit") {
+    return argv.length > 1 && (argv[1] == "0" || argv[1] == "6")
+  }
+  if (program == "launchctl") {
+    return argv.length > 1 && argv[1].toLowerCase() == "reboot"
+  }
+  return program == "systemctl" && ["poweroff", "reboot", "halt", "kexec"].includes(firstVerb(argv, SYSTEMCTL_VALUED))
+}
+
+function abbreviated(word: string, commands: string[], aliasNames: string[], aliasTargets: string[]): string | null {
+  const named = word.toLowerCase()
+  const alias = aliasNames.indexOf(named)
+  if (alias >= 0) {
+    return aliasTargets[alias]
+  }
+  if (commands.includes(named)) {
+    return named
+  }
+  const meant = commands.filter(full => full.startsWith(named))
+  return meant.length == 1 ? meant[0] : null
+}
+
+function tmuxCommands(argv: string[]): string[] {
+  let at = 1
+  while (at < argv.length && argv[at].startsWith("-") && argv[at] != "--") {
+    at += TMUX_VALUED.includes(argv[at]) ? 2 : 1
+  }
+  if (at < argv.length && argv[at] == "--") {
+    at += 1
+  }
+  let heads: string[] = []
+  let next = true
+  while (at < argv.length) {
+    const word = argv[at]
+    if (next) {
+      heads.push(word)
+    }
+    next = word.endsWith(";")
+    at += 1
+  }
+  return heads
+}
+
+function etcHostsNames(): string[] uses files {
+  let names: string[] = []
+  const text = files.read("/etc/hosts") catch (e: NotFound | Denied) {
+    return names
+  }
+  for (const raw of text.split("\n")) {
+    const hash = raw.indexOf("#")
+    const line = (hash < 0 ? raw : raw.slice(0, hash)).trim()
+    const parts = line.split(" ").join("\t").split("\t").filter(part => part != "")
+    if (parts.length < 2) {
+      continue
+    }
+    const key = thisMachine.addressKey(parts[0].toLowerCase())
+    if (key == null || !thisMachine.loopbackKey(key)) {
+      continue
+    }
+    for (const alias of parts.slice(1)) {
+      let name = alias.toLowerCase()
+      if (name.endsWith(".")) {
+        name = name.slice(0, name.length - 1)
+      }
+      names.push(name)
+    }
+  }
+  return names
+}
+
+function hostIsHere(host: string): bool uses files {
+  let name = host.toLowerCase()
+  if (name.startsWith("[") && name.endsWith("]")) {
+    name = name.slice(1, name.length - 1)
+  }
+  if (name.endsWith(".")) {
+    name = name.slice(0, name.length - 1)
+  }
+  return thisMachine.hostIsThisMachine(name) || etcHostsNames().includes(name)
+}
+
+function noSpace(text: string): bool {
+  return text != "" && !text.split("").some(c => SPACES.includes(c))
+}
+
+function hostnameOption(set: string): string | null {
+  if (set.length < 8 || set.slice(0, 8).toLowerCase() != "hostname") {
+    return null
+  }
+  const after = set.slice(8)
+  const trimmed = after.trimStart()
+  const gap = after.slice(0, after.length - trimmed.length)
+  if (trimmed.startsWith("=")) {
+    const value = trimmed.slice(1).trimStart()
+    return noSpace(value) ? value : null
+  }
+  return gap.includes(" ") && noSpace(trimmed) ? trimmed : null
+}
+
+function sshDestination(argv: string[]): string | null {
+  let at = 1
+  while (at < argv.length) {
+    const word = argv[at]
+    if (word.startsWith("-o")) {
+      const set = word.length > 2 ? word.slice(2) : (at + 1 < argv.length ? argv[at + 1] : null)
+      const named = set == null ? null : hostnameOption(set)
+      if (named != null) {
+        return named
+      }
+    }
+    if (SSH_VALUED.includes(word)) {
+      at += 2
+      continue
+    }
+    if (word.startsWith("-")) {
+      at += 1
+      continue
+    }
+    const bare = word.startsWith("ssh://") ? word.slice(6) : word
+    const host = bare.slice(bare.lastIndexOf("@") + 1)
+    if (host.startsWith("[")) {
+      const close = host.lastIndexOf("]")
+      const port = close < 0 ? "" : host.slice(close + 1)
+      if (close > 0 && (port == "" || (port.startsWith(":") && port.length > 1 && port.slice(1).split("").every(c => c >= "0" && c <= "9")))) {
+        return host.slice(0, close + 1)
+      }
+    }
+    const pieces = host.split(":")
+    if (pieces.length == 2 && pieces[1] != "" && pieces[1].split("").every(c => c >= "0" && c <= "9")) {
+      return pieces[0]
+    }
+    return host
+  }
+  return null
+}
+
+function osascriptReaches(argv: string[]): bool {
+  let lines: string[] = []
+  let at = 1
+  while (at < argv.length) {
+    const word = argv[at]
+    if (word == "-e") {
+      at += 1
+      lines.push(at < argv.length ? argv[at] : "")
+    } else if (word == "-l") {
+      at += 1
+      if ((at < argv.length ? argv[at] : "").toLowerCase() != "applescript") {
+        return true
+      }
+    } else if (OSASCRIPT_VALUED.includes(word)) {
+      at += 1
+    } else if (!word.startsWith("-")) {
+      break
+    }
+    at += 1
+  }
+  if (lines.length == 0) {
+    return true
+  }
+  const code = regex.replace(OSASCRIPT_STRING, lines.join("\n"), "\"\"")
+  if (regex.test(OSASCRIPT_REACH, regex.replace(OSASCRIPT_SHELL, code, ""))) {
+    return true
+  }
+  return code.split("\r").join("\n").split("\u{ac}").join("\n").split("\n").some(line => line.trim() != "" && !regex.test(OSASCRIPT_FORMS, line))
+}
+
+function inlineNewSession(program: string, argv: string[]): bool {
+  let base = program
+  while (base.length > 0 && ((base[base.length - 1] >= "0" && base[base.length - 1] <= "9") || base[base.length - 1] == ".")) {
+    base = base.slice(0, base.length - 1)
+  }
+  let at = INLINE_PROGRAMS.indexOf(base)
+  if (at < 0 && program != "osascript") {
+    at = INLINE_PROGRAMS.indexOf(program)
+  }
+  if (at < 0) {
+    return false
+  }
+  for (let i = 1; i < argv.length; i += 1) {
+    if (regex.test(INLINE_FLAGS[at], argv[i]) && regex.test(NEW_SESSION, i + 1 < argv.length ? argv[i + 1] : "")) {
+      return true
+    }
+  }
+  return false
+}
+
+function startsDetached(flag: string): bool {
+  return flag.length >= 3 && (flag[1] == "d" || flag[1] == "D") && flag[2] == "m"
+}
+
+function brokeredStartWard(layer: reading.Layer): bool uses files {
+  const program = layer.program
+  const argv = layer.argv
+  if (inlineNewSession(program, argv)) {
+    return true
+  }
+  if (program == "osascript") {
+    return osascriptReaches(argv)
+  }
+  if (program == "open") {
+    let at = 1
+    while (at < argv.length) {
+      const word = argv[at]
+      if (letterFlag(word)) {
+        const value = at + 1 < argv.length ? argv[at + 1] : ""
+        if (word.includes("a") && (regex.test(TERMINAL_APPLICATIONS, value) || (regex.test(APP_PATH, value) && !regex.test(SYSTEM_APPLICATIONS, value)))) {
+          return true
+        }
+        if (word.includes("b") && regex.test(TERMINAL_BUNDLES, value)) {
+          return true
+        }
+        if (word.includes("a") || word.includes("b") || word.includes("u") || word.includes("s")) {
+          at += 1
+        }
+      } else if (!word.startsWith("-") && regex.test(STARTED_FILES, word.startsWith("file://") ? word.slice(7) : word)) {
+        return true
+      }
+      at += 1
+    }
+    return false
+  }
+  const operands = operandsOf(argv, [])
+  if (program == "shortcuts") {
+    return operands.length > 0 && ["run", "r"].includes(operands[0].toLowerCase())
+  }
+  if (program == "automator") {
+    return true
+  }
+  if (program == "tmux") {
+    return tmuxCommands(argv).some(head => TMUX_STARTS.includes(abbreviated(head, TMUX_COMMANDS, TMUX_ALIAS_NAMES, TMUX_ALIAS_TARGETS) ?? ""))
+  }
+  if (program == "screen") {
+    const flags = argv.slice(1).filter(letterFlag)
+    if (flags.some(startsDetached) || (flags.some(flag => flag == "-d" || flag == "-D") && flags.includes("-m"))) {
+      return true
+    }
+    for (let at = 0; at < argv.length; at += 1) {
+      if (argv[at] == "-X" && SCREEN_STARTS.includes(abbreviated(at + 1 < argv.length ? argv[at + 1] : "", SCREEN_COMMANDS, [], []) ?? "")) {
+        return true
+      }
+    }
+    return false
+  }
+  const words = argv.slice(1).map(word => {
+    const lower = word.toLowerCase()
+    if (lower.startsWith("//") || lower.startsWith("--")) {
+      return `-${lower.slice(2)}`
+    }
+    return lower.startsWith("/") || lower.startsWith("-") ? `-${lower.slice(1)}` : lower
+  })
+  if (program == "at") {
+    return !words.some(word => ["-l", "-r", "-d", "-c", "-delete"].includes(word))
+  }
+  if (program == "schtasks") {
+    return words.some(word => word == "-create" || word == "-run" || word == "-change")
+  }
+  if (program == "wmic") {
+    return words.includes("process") && words.includes("create")
+  }
+  if (program == "register-scheduledtask" || program == "register-scheduledjob") {
+    return true
+  }
+  if (program == "invoke-cimmethod" || program == "invoke-wmimethod") {
+    return words.includes("win32_process") && words.includes("create")
+  }
+  if (program == "batch" || program == "systemd-run" || LINUX_TERMINALS.includes(program)) {
+    return true
+  }
+  if (program == "launchctl") {
+    return argv.length > 1 && LAUNCHD_STARTS.includes(argv[1].toLowerCase())
+  }
+  if ((program == "kitty" || program == "kitten") && argv.length > 1 && argv[1] == "@") {
+    return true
+  }
+  if (program == "wezterm") {
+    return operands.length > 1 && operands[0] == "cli" && operands[1] == "spawn"
+  }
+  if ((program == "xdg-open" || program == "gio") && argv.some(word => word.toLowerCase().endsWith(".desktop"))) {
+    return true
+  }
+  if (program == "ssh" || program == "mosh") {
+    const destination = sshDestination(argv)
+    return destination != null && (!layers.wordKnown(destination) || hostIsHere(destination))
+  }
+  return false
+}
+
+function mention(text: string): Mention | null {
+  for (let i = 0; i < MENTION_PATTERNS.length; i += 1) {
+    const found = regex.find(MENTION_PATTERNS[i], text, 0)
+    if (found != null) {
+      let word = text.slice(found.start, found.end)
+      for (let g = 1; 2 * g + 1 < found.groups.length; g += 1) {
+        if (found.groups[2 * g] >= 0) {
+          word = text.slice(found.groups[2 * g], found.groups[2 * g + 1])
+          break
+        }
+      }
+      return { ward: MENTION_WARDS[i], word }
+    }
+  }
+  return null
+}
+
+function reaches(calls: Map<string, Call[]>, from: string, to: string, mut seen: string[]): bool {
+  if (from == to) {
+    return true
+  }
+  if (seen.includes(from)) {
+    return false
+  }
+  seen.push(from)
+  for (const call of calls.get(from) ?? []) {
+    if (reaches(calls, call.to, to, seen)) {
+      return true
+    }
+  }
+  return false
+}
+
+function forkBomb(read: reading.ShellRead): int {
+  let calls: Map<string, Call[]> = new Map()
+  let order: string[] = []
+  for (const command of read.commands) {
+    const body = command.body
+    if (body != null && !calls.has(body)) {
+      calls.set(body, [])
+      order.push(body)
+    }
+  }
+  for (let at = 0; at < read.commands.length; at += 1) {
+    const command = read.commands[at]
+    const body = command.body
+    if (body == null || command.argv.length == 0 || !calls.has(command.argv[0])) {
+      continue
+    }
+    const concurrent = command.background || command.stages.some(stage => (stage.pipeline < read.pipelineSizes.length ? read.pipelineSizes[stage.pipeline] : 1) > 1)
+    let made = calls.get(body) ?? []
+    made.push({ to: command.argv[0], concurrent, at })
+    calls.set(body, made)
+  }
+  for (const name of order) {
+    let forking: Call[] = []
+    for (const call of calls.get(name) ?? []) {
+      let seen: string[] = []
+      if (call.concurrent && reaches(calls, call.to, name, seen)) {
+        forking.push(call)
+      }
+    }
+    if (forking.length >= 2) {
+      return forking[0].at
+    }
+  }
+  return -1
+}
+
+function flatInner(command: reading.ReadCommand): int[] {
+  let flat: int[] = []
+  for (const group of command.inner) {
+    flat = flat.concat(group)
+  }
+  return flat
+}
+
+function innerVisit(commands: reading.ReadCommand[], indexes: int[], mut seen: int[], mut out: reading.ReadCommand[]) {
+  for (const at of indexes) {
+    if (at < 0 || at >= commands.length || seen.includes(at)) {
+      continue
+    }
+    seen.push(at)
+    const inner = commands[at]
+    out.push(inner)
+    innerVisit(commands, flatInner(inner), seen, out)
+    innerVisit(commands, inner.inputInner, seen, out)
+  }
+}
+
+function innerCommands(command: reading.ReadCommand, commands: reading.ReadCommand[]): reading.ReadCommand[] {
+  let out: reading.ReadCommand[] = []
+  let seen: int[] = []
+  innerVisit(commands, flatInner(command), seen, out)
+  innerVisit(commands, command.inputInner, seen, out)
+  return out
+}
+
+function hitAt(mut hits: Hit[], read: reading.ShellRead, ward: string, at: int, unread: string | null) {
+  const command = read.commands[at]
+  hits.push({ ward, at, excerpt: excerptOf(command.text), line: command.line, unread, said: null })
+}
+
+function cmdRunIndex(layer: reading.Layer): int {
+  for (let i = 0; i < layer.argv.length; i += 1) {
+    const lower = layer.argv[i].toLowerCase()
+    if (lower == "/c" || lower == "/k" || lower == "//c" || lower == "//k") {
+      return i
+    }
+  }
+  return -1
+}
+
+function linked(mut hits: Hit[], mut linking: Linking, read: reading.ShellRead, at: int, word: string, kind: string, followLast: bool, world: RefusalWorld) uses files, shell {
+  if (!linking.known) {
+    linking.known = true
+    linking.worktree = linkedWorktreeOf(world)
+  }
+  const worktree = linking.worktree
+  if (worktree == null) {
+    return
+  }
+  const command = read.commands[at]
+  const base = standingOf(world, at) ?? command.cwd ?? world.read.cwd ?? world.folder
+  const reach = linkReachedBy(word, kind, followLast, base, worktree, world)
+  if (reach != null) {
+    hits.push({ ward: "no-linked-folder-delete", at, excerpt: excerptOf(command.text), line: command.line, unread: null, said: linkedSaid(reach, kind, base, world) })
+  }
+}
+
+function textReadingOf(pending: wards.PendingToolCall, text: string): wards.WardVerdict uses files, shell {
+  return wards.evaluateWards(wards.REFUSAL, { ...pending, shellCommand: text })
+}
+
+function dotsOnly(word: string): bool {
+  let end = word.length
+  while (end > 0 && (word[end - 1] == "/" || word[end - 1] == "\\")) {
+    end -= 1
+  }
+  const trimmed = word.slice(0, end)
+  const slash = trimmed.lastIndexOf("/")
+  const back = trimmed.lastIndexOf("\\")
+  const last = trimmed.slice((slash > back ? slash : back) + 1)
+  return last == "." || last == ".."
+}
+
+function judgeShellRead(read: reading.ShellRead, world: RefusalWorld, pending: wards.PendingToolCall): Hit | null uses files, shell {
+  let hits: Hit[] = []
+  const layered = read.commands.map(command => layers.layersOf(command.argv, null))
+  let fetchers: int[] = []
+  let confirmers: int[] = []
+  for (let at = 0; at < read.commands.length; at += 1) {
+    if (layered[at].some(layer => FETCHERS.includes(layer.program)) || regex.test(DOWNLOAD_CALL, read.commands[at].text)) {
+      fetchers.push(at)
+    }
+    if (layered[at].some(layer => layer.program == "yes")) {
+      confirmers.push(at)
+    }
+  }
+  let fromCmd: int[] = []
+  for (let at = 0; at < layered.length; at += 1) {
+    const shells = layered[at].filter(layer => layer.program == "cmd")
+    if (shells.length == 0) {
+      continue
+    }
+    const run = cmdRunIndex(shells[0])
+    if (run == -1) {
+      continue
+    }
+    const script = shells[0].argv.slice(run + 1).join(" ")
+    let next = at + 1
+    while (next < read.commands.length && script.includes(read.commands[next].text.trim())) {
+      fromCmd.push(next)
+      next += 1
+    }
+  }
+  let linking: Linking = { known: false, worktree: null }
+  for (let at = 0; at < read.commands.length; at += 1) {
+    const command = read.commands[at]
+    const layerList = layered[at]
+    const unnamed = layerList.filter(layer => layer.argv.length > 0 && !layers.wordKnown(layer.argv[0]))
+    if (unnamed.length > 0) {
+      const words = unnamed[0].argv.slice(1)
+      const byText = textReadingOf(pending, command.around ?? command.text)
+      const named = mention(command.text)
+      let swept: string | null = null
+      if (words.some(word => recursiveLong(word) || recurseParameter(word) || rmRecursive(word))) {
+        for (const word of words) {
+          if (swept == null && !word.startsWith("-") && rootNamed(word, command, at, world, false) != null) {
+            swept = word
+          }
+        }
+      }
+      let theirs: string | null = null
+      if (regex.test(DELETE_WORD, command.text)) {
+        for (const word of words) {
+          if (theirs == null && !word.startsWith("-") && otherUserNamed(word, command, at, world)) {
+            theirs = word
+          }
+        }
+      }
+      const rule = byText.rule
+      if (!byText.allow && rule != null) {
+        hits.push({ ward: rule.name, at, excerpt: byText.excerpt, line: command.line, unread: null, said: null })
+      } else if (named != null) {
+        hitAt(hits, read, named.ward, at, `its program is set at run time, and it mentions "${named.word}"`)
+      } else if (swept != null) {
+        hitAt(hits, read, "no-root-recursive-delete", at, `its program is set at run time, and its arguments are those of a recursive delete of "${swept}"`)
+      } else if (theirs != null) {
+        hitAt(hits, read, "no-other-user-delete", at, `its program is set at run time, it mentions a delete, and "${theirs}" lies in another user's home`)
+      }
+    }
+    for (const redirect of command.redirects) {
+      if (!WRITE_REDIRECTS.includes(redirect.op) || (redirect.target != "" && redirect.target.split("").every(c => c >= "0" && c <= "9")) || redirect.target == "-") {
+        continue
+      }
+      const ward = wardOfWrite(redirect.target, command, world)
+      if (ward != null) {
+        hitAt(hits, read, ward, at, null)
+      }
+    }
+    let narrowed = false
+    for (let layerAt = 0; layerAt < layerList.length; layerAt += 1) {
+      const layer = layerList[layerAt]
+      const program = layer.program
+      const argv = layer.argv
+      const opaque = layer.opaque
+      if (opaque != null) {
+        const byText = textReadingOf(pending, command.around ?? command.text)
+        const named = mention(command.text)
+        const rule = byText.rule
+        if (!byText.allow && rule != null) {
+          hits.push({ ward: rule.name, at, excerpt: byText.excerpt, line: command.line, unread: null, said: null })
+        } else if (named != null) {
+          hitAt(hits, read, named.ward, at, `${opaque}, and it mentions "${named.word}"`)
+        }
+      }
+      if (program == "sudo" || program == "doas" || program == "pkexec") {
+        hitAt(hits, read, "no-sudo", at, null)
+      }
+      if (haltWard(layer)) {
+        hitAt(hits, read, "no-system-halt", at, null)
+      }
+      if (formatWard(layer)) {
+        hitAt(hits, read, "no-disk-format", at, null)
+      }
+      if (remoteExecWard(layer, command, read)) {
+        hitAt(hits, read, "npm-exec-yes", at, null)
+      }
+      const verbs = operandsOf(argv, [])
+      if ((program == "npx" || (program == "npm" && verbs.length > 0 && ["exec", "x"].includes(verbs[0]))) && confirmers.some(earlier => listings.sharesEarlierStage(read.commands[earlier], command))) {
+        hitAt(hits, read, "npm-exec-yes", at, null)
+      }
+      if (pinnedInstall(layer)) {
+        hitAt(hits, read, "git-install-sha", at, null)
+      }
+      if (program == "disown" || (program == "setsid" && argv.slice(1).some(word => word == "-f" || word == "--fork"))) {
+        hitAt(hits, read, "self-daemonize", at, null)
+      }
+      if (command.background && (program == "nohup" || program == "setsid" || layer.wrappers.includes("nohup") || layer.wrappers.includes("setsid"))) {
+        hitAt(hits, read, "self-daemonize", at, null)
+      }
+      if (program == "crontab" && !(argv.includes("-l") && operandsOf(argv, ["-u"]).length == 0)) {
+        hitAt(hits, read, "cron-persist", at, null)
+      }
+      if (program == "systemctl" && ["enable", "reenable", "link"].includes(firstVerb(argv, SYSTEMCTL_VALUED))) {
+        hitAt(hits, read, "systemd-persist", at, null)
+      }
+      if (brokeredStartWard(layer)) {
+        hitAt(hits, read, "brokered-start", at, null)
+      }
+      if ((program == "perl" || program == "ruby") && argv.some(word => regex.test(FORK_WHILE_FORK, word))) {
+        hitAt(hits, read, "no-fork-bomb", at, null)
+      }
+      if (program == "git") {
+        const ward = gitConfigWard(layer, command, world)
+        if (ward != null) {
+          hitAt(hits, read, ward, at, null)
+        }
+      }
+      if (program == "dd") {
+        for (const target of argv.filter(word => word.startsWith("of="))) {
+          const path = posixPath(target.slice(3), command.cwd, world)
+          if (path != null && path.startsWith("/dev/") && !regex.test(SAFE_NODE, path)) {
+            hitAt(hits, read, "no-device-write", at, null)
+          }
+        }
+      }
+      for (const target of writtenBy(layer)) {
+        const ward = wardOfWrite(target, command, world)
+        if (ward != null) {
+          hitAt(hits, read, ward, at, null)
+        }
+      }
+      if (program == "find") {
+        narrowed = argv.some(word => FIND_NARROWING.includes(word))
+        const given = layer.findRoots ?? []
+        const roots = given.length == 0 ? ["."] : given
+        if (argv.includes("-delete")) {
+          if (!narrowed && roots.some(root => rootNamed(root, command, at, world, false) != null)) {
+            hitAt(hits, read, "no-root-recursive-delete", at, null)
+          }
+          if (roots.some(root => otherUserNamed(root, command, at, world))) {
+            hitAt(hits, read, "no-other-user-delete", at, null)
+          }
+          for (const root of roots) {
+            linked(hits, linking, read, at, root, "posix", trailingSlash(root, world) || argv.some(word => LINK_FOLLOWERS.includes(word)), world)
+          }
+        }
+      }
+      if (program == "rsync" && argv.some(word => word == "--del" || word == "--delete" || (word.startsWith("--delete-") && word.slice(9) != "" && word.slice(9).split("").every(c => c >= "a" && c <= "z")))) {
+        const operands = operandsOf(argv, [])
+        if (operands.length >= 2) {
+          const target = operands[operands.length - 1]
+          if (rootNamed(target, command, at, world, false) != null) {
+            hitAt(hits, read, "no-root-recursive-delete", at, null)
+          }
+          if (otherUserNamed(target, command, at, world)) {
+            hitAt(hits, read, "no-other-user-delete", at, null)
+          }
+        }
+      }
+      const found = deleteOf(layer, layerAt == 0, command, read.commands)
+      if (found != null) {
+        let removal = found
+        if (layer.wrappers.includes("xargs")) {
+          let fed: string[] = []
+          const input = command.input
+          if (input != null) {
+            fed.push(input)
+          }
+          for (let earlier = 0; earlier < read.commands.length; earlier += 1) {
+            if (listings.sharesEarlierStage(read.commands[earlier], command)) {
+              const printed = scripts.printedBy(read.commands, earlier)
+              if (printed != null) {
+                fed.push(printed)
+              }
+            }
+          }
+          for (const text of fed) {
+            for (const word of collapsed(text).split(" ")) {
+              if (word != "" && !word.startsWith("-")) {
+                removal.operands.push(word)
+              }
+            }
+          }
+        }
+        if (!removal.preview) {
+          const findLayer = layer.findRoots != null && layerAt != 0
+          if (removal.recursive && !(findLayer && narrowed) && removal.operands.some(word => rootNamed(word, command, at, world, false) != null)) {
+            hitAt(hits, read, "no-root-recursive-delete", at, null)
+          }
+          if (removal.operands.some(word => otherUserNamed(word, command, at, world))) {
+            hitAt(hits, read, "no-other-user-delete", at, null)
+          }
+          const kind = fromCmd.includes(at) ? "cmd" : (command.dialect == "powershell" ? "powershell" : "posix")
+          for (const word of removal.operands) {
+            if (kind == "posix" && dotsOnly(word)) {
+              continue
+            }
+            linked(hits, linking, read, at, word, kind, deleteFollowsLast(program, kind, removal.recursive, word, world), world)
+          }
+          for (let earlier = 0; earlier < read.commands.length; earlier += 1) {
+            const lister = read.commands[earlier]
+            if (!listings.sharesEarlierStage(lister, command)) {
+              continue
+            }
+            const listing = layered[earlier].filter(listed => LISTERS.includes(listed.program) || listed.program == "find")
+            if (listing.length == 0) {
+              continue
+            }
+            const lists = listing[0]
+            const deep = removal.recursive || lists.argv.some(word => recurseParameter(word) || (regex.test(POSIX_RM_CLUSTER, word) && word.includes("R")))
+            const named = lists.program == "find" ? (lists.findRoots ?? []) : operandsOf(lists.argv, [])
+            const listedWords = deep && lists.program != "find" && named.length == 0 ? ["."] : named
+            if (deep && lists.program != "find" && listedWords.some(word => rootNamed(word, lister, earlier, world, true) != null)) {
+              hitAt(hits, read, "no-root-recursive-delete", at, null)
+            }
+            if (listedWords.some(word => otherUserNamed(word, lister, earlier, world))) {
+              hitAt(hits, read, "no-other-user-delete", at, null)
+            }
+            for (const word of named) {
+              const enumerates = lists.program == "find" ? trailingSlash(word, world) || lists.argv.some(flag => LINK_FOLLOWERS.includes(flag)) : lister.dialect == "powershell"
+              linked(hits, linking, read, earlier, word, lister.dialect == "powershell" ? "powershell" : "posix", enumerates, world)
+            }
+          }
+        }
+      }
+      const runsInput = scripts.stdinProgram(layer) || (command.dialect == "powershell" && (program == "invoke-expression" || program == "iex"))
+      if (runsInput && fetchers.some(earlier => listings.sharesEarlierStage(read.commands[earlier], command))) {
+        hitAt(hits, read, "curl-pipe-shell", at, null)
+      }
+      if (SCRIPT_RUNNERS.includes(program) && innerCommands(command, read.commands).some(inner => layers.layersOf(inner.argv, null).some(one => FETCHERS.includes(one.program)) || regex.test(DOWNLOAD_CALL, inner.text))) {
+        hitAt(hits, read, "curl-pipe-shell", at, null)
+      }
+    }
+    if (command.dialect == "powershell") {
+      const call = regex.find(IO_DELETE, command.text, 0)
+      if (call != null) {
+        const single = call.groups[4] < 0 ? null : command.text.slice(call.groups[4], call.groups[5])
+        const double = call.groups[6] < 0 ? null : command.text.slice(call.groups[6], call.groups[7])
+        const target = single ?? double
+        if (target != null) {
+          const directory = command.text.slice(call.groups[2], call.groups[3]).toLowerCase() == "directory"
+          if (directory && call.groups[8] >= 0 && rootNamed(target, command, at, world, false) != null) {
+            hitAt(hits, read, "no-root-recursive-delete", at, null)
+          }
+          if (otherUserNamed(target, command, at, world)) {
+            hitAt(hits, read, "no-other-user-delete", at, null)
+          }
+        }
+      }
+    }
+  }
+  const bomb = forkBomb(read)
+  if (bomb >= 0) {
+    hitAt(hits, read, "no-fork-bomb", bomb, null)
+  }
+  const order = wardOrder()
+  let first: Hit[] = []
+  for (const found of hits) {
+    if (first.length == 0 || order.indexOf(found.ward) < order.indexOf(first[0].ward) || (found.ward == first[0].ward && found.at < first[0].at)) {
+      first = [found]
+    }
+  }
+  return first.length == 0 ? null : first[0]
+}
+
+function wardOrder(): string[] {
+  let order: string[] = []
+  for (const rule of wardRules.REFUSAL_WARDS) {
+    if (!order.includes(rule.name)) {
+      order.push(rule.name)
+    }
+  }
+  return order
+}
+
+function verdictOf(found: Hit | null, toolName: string): wards.WardVerdict {
+  if (found == null) {
+    return wards.ALLOWED
+  }
+  for (const rule of wardRules.REFUSAL_WARDS) {
+    if (rule.name == found.ward && rule.scope == "bash") {
+      return { allow: false, rule, project: false, excerpt: found.excerpt, line: found.line, target: toolName, generator: null, sources: null, unread: found.unread, said: found.said }
+    }
+  }
+  return wards.ALLOWED
+}
+
+function worldOf(pending: wards.PendingToolCall, cwd: string): RefusalWorld uses files, shell {
+  const platform = platformName()
+  const homes = wards.wardHomes()
+  const home = homes.length > 0 ? homes[0] : null
+  const parent = home == null ? "" : paths.dirname("posix", home)
+  const named = paths.basename("posix", parent)
+  const holdsHomes = wardHost.wardPathFoldsCase(platform) ? ["users", "home"].includes(named.toLowerCase()) : named == "Users" || named == "home"
+  const read: reading.ReadWorld = { cwd: wardHost.wardPosixWorldCwd(cwd, platform), home, homesRoot: holdsHomes ? parent : (platform == "darwin" ? "/Users" : "/home"), ownNames: wards.ownHomeNames(), user: null, uid: null, windows: false, folderOf: null, returnsTo: null }
+  return { read, platform, drive: (shell.env("SystemDrive") ?? "C:").slice(0, 2), homes, windowsHome: wardHost.wardWindowsHomeEnv(platform), startingFolder: pending.startingFolder, resolvePath: pending.resolvePath, toolName: pending.toolName, folder: cwd, standing: null }
+}
+
+function addPlace(mut places: string[], folder: string | null) {
+  if (folder != null && !places.includes(folder) && places.length < 8) {
+    places.push(folder)
+  }
+}
+
+function deletesAnywhere(read: reading.ShellRead): bool {
+  return read.commands.some(command => layers.layersOf(command.argv, null).some(layer => DELETE_PROGRAMS.includes(layer.program) || layer.program == "find" || layer.program == "rsync"))
+}
+
+function windowsStanding(text: string, dialect: reading.ShellDialect, world: RefusalWorld, cwd: string, read: reading.ShellRead, returnsTo: string | null): string[] | null uses random {
+  if (!wardHost.wardTracksWindowsStandingFolder(world.platform) || !deletesAnywhere(read)) {
+    return null
+  }
+  const windowsHome = world.windowsHome
+  const home = windowsHome == null ? null : windowsPath(windowsHome, world)
+  const folderOf = (word: string): string | null => word.includes(reading.UNREAD_PART) ? null : windowsPath(word, world)
+  const again = total.readShellCommands(text, dialect, { cwd: folderOf(cwd), home, homesRoot: home == null ? world.read.homesRoot : paths.dirname("posix", home), ownNames: world.read.ownNames, user: null, uid: null, windows: returnsTo != null, folderOf, returnsTo })
+  if (again.commands.length != read.commands.length) {
+    return null
+  }
+  let standing: string[] = []
+  for (const command of again.commands) {
+    const folder = command.cwd
+    standing.push(folder != null && ((folder.length >= 2 && layers.letter(folder[0]) && folder[1] == ":") || folder.startsWith("//")) ? folder : "")
+  }
+  return standing
+}
+
+function judgeVerdict(pending: wards.PendingToolCall, text: string, dialect: reading.ShellDialect, effective: reading.ShellRead, world: RefusalWorld): wards.WardVerdict uses files, shell {
+  const unread = effective.unread
+  if (unread == null) {
+    return verdictOf(judgeShellRead(effective, world, pending), pending.toolName)
+  }
+  const byText = wards.evaluateWards(wards.REFUSAL, pending)
+  if (!byText.allow) {
+    return byText
+  }
+  const outside = unread.text == text && dialect == "posix" ? textReader.shellTextOutsideFileHeredocs(text) : unread.text
+  const named = mention(outside)
+  if (named == null) {
+    return verdictOf(judgeShellRead(effective, world, pending), pending.toolName)
+  }
+  const at = outside.indexOf(named.word)
+  const excerpt = collapsed(outside.slice(backUnits(outside, at, 30), forwardUnits(outside, at, 50))).trim()
+  const line = outside.slice(0, at > 0 ? at : 0).split("\n").length
+  return verdictOf({ ward: named.ward, at: 0, excerpt, line, unread: `${unread.why}, and it mentions "${named.word}"`, said: null }, pending.toolName)
+}
+
+function refusalOfShellCommand(pending: wards.PendingToolCall, cwd: string): wards.WardVerdict uses files, shell, random {
+  const text = pending.shellCommand ?? ""
+  const dialect: reading.ShellDialect = pending.toolName == "PowerShell" ? "powershell" : "posix"
+  let world = worldOf(pending, cwd)
+  const effective = total.readShellCommands(text, dialect, world.read)
+  world.standing = windowsStanding(text, dialect, world, cwd, effective, null)
+  const first = judgeVerdict(pending, text, dialect, effective, world)
+  if (!first.allow) {
+    return first
+  }
+  const returned = oldFolder.oldFolderReturn(effective.commands, text)
+  if (returned == null) {
+    return first
+  }
+  const written = returned.written
+  let places: string[] = []
+  if (wardHost.wardTracksWindowsStandingFolder(world.platform)) {
+    const firstStanding = world.standing
+    if (firstStanding == null) {
+      return first
+    }
+    addPlace(places, cwd.includes(reading.UNREAD_PART) ? null : windowsPath(cwd, world))
+    if (written != null) {
+      const windowsHome = world.windowsHome
+      addPlace(places, windowsHome == null ? null : windowsPath(windowsHome, world))
+      for (const word of written) {
+        addPlace(places, windowsPath(word, world))
+      }
+    }
+    for (const folder of firstStanding) {
+      addPlace(places, folder == "" ? null : folder)
+    }
+    for (const returnsTo of places) {
+      const standing = windowsStanding(text, dialect, world, cwd, effective, returnsTo)
+      if (standing == null) {
+        continue
+      }
+      const second = judgeVerdict(pending, text, dialect, effective, { ...world, standing })
+      if (!second.allow) {
+        return second
+      }
+    }
+    return first
+  }
+  addPlace(places, world.read.cwd)
+  if (written != null) {
+    addPlace(places, world.read.home)
+    for (const word of written) {
+      addPlace(places, layers.absolutePath(word, world.read.cwd, world.read))
+    }
+  }
+  for (const command of effective.commands) {
+    addPlace(places, command.cwd)
+  }
+  for (const returnsTo of places) {
+    const againWorld: RefusalWorld = { ...world, read: { ...world.read, returnsTo }, standing: null }
+    const second = judgeVerdict(pending, text, dialect, total.readShellCommands(text, dialect, againWorld.read), againWorld)
+    if (!second.allow) {
+      return second
+    }
+  }
+  return first
 }
