@@ -1030,3 +1030,5 @@ src/screen/highlighted-code/HighlightedCode.tsx -> mercury/screen/highlighted-co
 src/screen/structured-diff/StructuredDiff.tsx -> mercury/screen/structured-diff/StructuredDiff.qk (a hunk's lines are bounded and their tabs expanded, then drawn as ColorDiff draws them; the syntax colours wait for highlighted-code/cliHighlight.qk)
 src/screen/structured-diff/colorDiff.ts -> mercury/screen/structured-diff/StructuredDiff.qk (folded: ColorDiff is ours, structuredDiffFallback.qk; getSyntaxTheme waits for highlighted-code/cliHighlight.qk)
 src/screen/diff/reviewLayer.ts -> mercury/screen/diff/reviewLayer.qk (the /diff dialog's review keys, comment, resolve and send, are not drawn by screen/diff/DiffDialog.qk yet)
+src/screen/copyedit/copyeditFacts.ts -> mercury/screen/copyedit/copyeditFacts.qk
+src/screen/copyedit/copyeditRows.ts -> mercury/screen/copyedit/copyeditRows.qk
