@@ -72,7 +72,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 
 - file tools Read, Write, Edit, NotebookEdit, Glob, Grep · a model's call · tools/read, write, edit, notebook-edit, glob, grep · equal (07221691, 13 calls); Read on a sqlite view or SQL is missing
 - Bash · a model's call · tools/shell · differs: today's adds a line naming the node stamps it scrubbed; ours has none (07221691)
-- the code tool (today's Eval) · `quick` · codemode.qk · differs: a Quicksilver program, state through keep.set/get; no pipeline, no parallel over closures, no read_file bytes, no sample
+- the code tool (today's Eval) · `quick` · codemode.qk · differs: a Quicksilver program, state through keep.set/get; tool.read_bytes(path) for a file's bytes; no pipeline or parallel over closures (a job cannot start from an arrow that captures), no sample
 - Video · ToolSearch "select:Video" with a videoProvider in settings · tools/video, integrations/media-video · differs: held to MiniMax's live docs (c3616c94: H3 takes 480P, H3-Max 1080P); else equal (07221691, 12 calls)
 - ApolloReview · Apollo Mode's closing review · tools/apollo-review · equal: the review card (build, ask first, more questions with a note) and its result (fc1a8bed); the tool is equal (26fd74b2, 4 calls)
 - Service · a model starts a dev server · tools/service · equal (7bb033a5: 14 calls, and a project-lifecycle service on a pseudo-terminal stops with exit 241 as today's, without Python)
