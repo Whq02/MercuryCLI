@@ -149,7 +149,7 @@ function journal(linux: int, dir: int, name: int, first: bool): int {
 }
 
 function read(h: int, linux: int, root: int, relative: int): int {
-  const name = rt_heap.alloc(h, load(relative + layout.LENGTH) + 1)
+  const name = rt_heap.scratch(h, load(relative + layout.LENGTH) + 1)
   const parent = walk(h, linux, root, relative, name, 1)
   if (parent < 0) {
     return parent
@@ -179,8 +179,8 @@ function read(h: int, linux: int, root: int, relative: int): int {
 }
 
 function linked(h: int, fd: int, parent: int, name: int): bool {
-  const file = rt_heap.alloc(h, 4096)
-  const folder = rt_heap.alloc(h, 4096)
+  const file = rt_heap.scratch(h, 4096)
+  const folder = rt_heap.scratch(h, 4096)
   const size = retry(LINUX_READ_LINK, LINUX_HERE, proc(h, fd), file, 4096, 0)
   const base = retry(LINUX_READ_LINK, LINUX_HERE, proc(h, parent), folder, 4096, 0)
   const cut = base == 1 ? 0 : base
@@ -189,7 +189,7 @@ function linked(h: int, fd: int, parent: int, name: int): bool {
 }
 
 function proc(h: int, fd: int): int {
-  const path = rt_heap.alloc(h, 40)
+  const path = rt_heap.scratch(h, 40)
   store(path, 0x65732f636f72702f)
   store(path + 8, 0x2f64662f666c)
   let digits = 1
@@ -212,14 +212,14 @@ function settle(h: int, linux: int, dir: int): bool {
   if (listing < 0) {
     return false
   }
-  const page = rt_heap.alloc(h, 4104)
+  const page = rt_heap.scratch(h, 4104)
   const listed = retry(linux == 0 ? MAC_LISTING : LINUX_LISTING, listing, page, 4096, page + 4096, 0)
   rt_os.close(listing)
   return listed >= 0
 }
 
 function write(h: int, linux: int, root: int, relative: int, text: int, exclusive: bool): int {
-  const name = rt_heap.alloc(h, load(relative + layout.LENGTH) + 1)
+  const name = rt_heap.scratch(h, load(relative + layout.LENGTH) + 1)
   const parent = walk(h, linux, root, relative, name, 1)
   if (parent < 0) {
     return parent
@@ -259,7 +259,7 @@ function write(h: int, linux: int, root: int, relative: int, text: int, exclusiv
 }
 
 function list(h: int, linux: int, root: int, relative: int): int {
-  const fd = walk(h, linux, root, relative, rt_heap.alloc(h, load(relative + layout.LENGTH) + 1), 0)
+  const fd = walk(h, linux, root, relative, rt_heap.scratch(h, load(relative + layout.LENGTH) + 1), 0)
   if (fd < 0) {
     return fd
   }
@@ -271,13 +271,13 @@ function list(h: int, linux: int, root: int, relative: int): int {
   if (real < 0) {
     return real
   }
-  const state = rt_heap.alloc(h, rt_fileops.STATE)
+  const state = rt_heap.scratch(h, rt_fileops.STATE)
   store(state, real + 1)
   return rt_fileops.gather(h, 0, state)
 }
 
 function mkdir(h: int, linux: int, root: int, relative: int): int {
-  const name = rt_heap.alloc(h, load(relative + layout.LENGTH) + 1)
+  const name = rt_heap.scratch(h, load(relative + layout.LENGTH) + 1)
   const parent = walk(h, linux, root, relative, name, 1)
   if (parent < 0) {
     return parent
@@ -512,7 +512,7 @@ function hidden(h: int, path: int, size: int): bool {
 }
 
 function whereabouts(h: int, linux: int, fd: int, room: int): int {
-  const path = rt_heap.alloc(h, room)
+  const path = rt_heap.scratch(h, room)
   const size = linux != 0 ? retry(LINUX_READ_LINK, LINUX_HERE, proc(h, fd), path, room, 0) : retry(MAC_CONTROL, fd, MAC_GET_PATH, path, 0, 0) < 0 ? REFUSED : rt_bytes.strlen(path)
   if (size < 0 || size >= room) {
     return REFUSED
@@ -554,14 +554,14 @@ function base(path: int): int {
 }
 
 function parent(h: int, linux: int, path: int, cut: int): int {
-  const folder = rt_heap.alloc(h, cut + 2)
+  const folder = rt_heap.scratch(h, cut + 2)
   store8(folder, 46)
   rt_bytes.copy(folder, path + layout.TEXT, cut)
   return rooted(h, linux, folder)
 }
 
 function again(h: int, linux: int, dir: int): int {
-  const dot = rt_heap.alloc(h, 8)
+  const dot = rt_heap.scratch(h, 8)
   store(dot, 46)
   return spelled(linux, retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, dir, dot, linux == 0 ? MAC_ROOT : LINUX_DOT, 0, 0))
 }
@@ -608,7 +608,7 @@ function same(h: int, linux: int, fd: int, found: int): bool {
 }
 
 function look(h: int, linux: int, dir: int, name: int): int {
-  const buffer = rt_heap.alloc(h, STAT)
+  const buffer = rt_heap.scratch(h, STAT)
   const done = linux == 0 ? retry(MAC_LOOK, dir, name, buffer, MAC_NOFOLLOW, 0) : retry(LINUX_STATX, dir, name, LINUX_LOOK, LINUX_KIND, buffer)
   return done < 0 ? spelled(linux, done) : buffer
 }
@@ -625,7 +625,7 @@ function kind(h: int, linux: int, fd: int): int {
 }
 
 function describe(h: int, linux: int, fd: int): int {
-  const buffer = rt_heap.alloc(h, STAT)
+  const buffer = rt_heap.scratch(h, STAT)
   const done = linux == 0 ? retry(MAC_STAT, fd, buffer, 0, 0, 0) : retry(LINUX_STATX, fd, buffer + STAT - 8, LINUX_EMPTY, LINUX_TIMED, buffer)
   return done < 0 ? spelled(linux, done) : buffer
 }
@@ -651,7 +651,7 @@ function links(linux: int, found: int): int {
 }
 
 function stamp(h: int): int {
-  const temp = rt_heap.alloc(h, 32)
+  const temp = rt_heap.scratch(h, 32)
   if (rt_os.randomFill(temp + 24, 8) != 0) {
     return 0
   }
@@ -692,7 +692,7 @@ function retry(n: int, a: int, b: int, c: int, d: int, e: int): int {
 function reading(h: int, linux: int, path: int, size: int): int {
   const cut = base(path)
   const block = guard(h)
-  const folder = rt_heap.alloc(h, cut + 2)
+  const folder = rt_heap.scratch(h, cut + 2)
   store8(folder, 46)
   rt_bytes.copy(folder, path + layout.TEXT, cut)
   const there = cut < load(path + layout.LENGTH) ? seen(h, linux, folder, true) : MISSING
@@ -849,7 +849,7 @@ function alone(h: int, linux: int, found: int, dir: int, fd: int): bool {
   if (fd < 0 && dir <= 0) {
     return true
   }
-  const state = rt_heap.alloc(h, rt_fileops.STATE)
+  const state = rt_heap.scratch(h, rt_fileops.STATE)
   if (fd >= 0) {
     store(state, fd + 1)
   }
@@ -868,7 +868,7 @@ function alone(h: int, linux: int, found: int, dir: int, fd: int): bool {
 }
 
 function joined(h: int, dir: int, size: int, name: int, length: int): int {
-  const path = rt_heap.alloc(h, size + length + 2)
+  const path = rt_heap.scratch(h, size + length + 2)
   rt_bytes.copy(path, dir, size)
   store8(path + size, 47)
   rt_bytes.copy(path + size + 1, name, length)
@@ -876,13 +876,13 @@ function joined(h: int, dir: int, size: int, name: int, length: int): int {
 }
 
 function seen(h: int, linux: int, path: int, follow: bool): int {
-  const buffer = rt_heap.alloc(h, STAT)
+  const buffer = rt_heap.scratch(h, STAT)
   const done = linux == 0 ? retry(MAC_LOOK, -2, path, buffer, follow ? 0 : MAC_NOFOLLOW, 0) : retry(LINUX_STATX, LINUX_HERE, path, follow ? 0 : LINUX_LOOK, LINUX_TIMED, buffer)
   return done < 0 ? spelled(linux, done) : buffer
 }
 
 function append(h: int, linux: int, root: int, relative: int, text: int): int {
-  const name = rt_heap.alloc(h, load(relative + layout.LENGTH) + 1)
+  const name = rt_heap.scratch(h, load(relative + layout.LENGTH) + 1)
   const parent = walk(h, linux, root, relative, name, 1)
   if (parent < 0) {
     return parent

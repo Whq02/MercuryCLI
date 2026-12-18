@@ -4,7 +4,7 @@ type Stat = { kind: string, size: int, modified: int, mode: int, accessed: int, 
 const STATE = 8192
 
 function list(h: int, path: int): int {
-  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, true) ? rt_files.REFUSED : gather(h, path + layout.TEXT, rt_heap.alloc(h, STATE))
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, true) ? rt_files.REFUSED : gather(h, path + layout.TEXT, rt_heap.scratch(h, STATE))
 }
 
 function gather(h: int, path: int, state: int): int {
@@ -206,7 +206,7 @@ function copy(h: int, from: int, to: int): int {
   if (!plain(from) || !plain(to)) {
     return -2
   }
-  const size = rt_heap.alloc(h, 8)
+  const size = rt_heap.scratch(h, 8)
   store(size, -1)
   const source = rt_ospath.reading(h, from, size)
   if (source < 0) {
@@ -220,7 +220,7 @@ function copy(h: int, from: int, to: int): int {
     return target
   }
   let failed = rt_ospath.away(h, target, to) ? 0 : rt_files.REFUSED
-  const room = rt_heap.alloc(h, CHUNK)
+  const room = rt_heap.scratch(h, CHUNK)
   let got = failed < 0 ? 0 : rt_os.read(source, room, CHUNK)
   while (got > 0 && failed == 0) {
     failed = rt_stream.send(target, room, got)
@@ -234,7 +234,6 @@ function copy(h: int, from: int, to: int): int {
   if (failed == 0) {
     rt_os.mode(target, load(seen + layout.TEXT + 17))
   }
-  rt_heap.free(h, room)
   rt_os.close(source)
   const closed = rt_os.close(target)
   return failed < 0 ? failed : closed < 0 ? closed : seen
@@ -244,14 +243,14 @@ function digest(h: int, path: int): int {
   if (!plain(path)) {
     return -2
   }
-  const size = rt_heap.alloc(h, 8)
+  const size = rt_heap.scratch(h, 8)
   store(size, -1)
   const fd = rt_ospath.reading(h, path, size)
   if (fd < 0) {
     return fd
   }
-  const room = rt_heap.alloc(h, CHUNK + 192)
-  const state = rt_heap.alloc(h, 576)
+  const room = rt_heap.scratch(h, CHUNK + 192)
+  const state = rt_heap.scratch(h, 576)
   store(state, 0x6a09e667)
   store(state + 8, 0xbb67ae85)
   store(state + 16, 0x3c6ef372)
@@ -276,7 +275,6 @@ function digest(h: int, path: int): int {
   }
   rt_os.close(fd)
   if (got < 0) {
-    rt_heap.free(h, room)
     return got
   }
   store8(room + held, 0x80)
@@ -296,7 +294,6 @@ function digest(h: int, path: int): int {
     const digit = load(state + (i >> 3) * 8) >> (28 - 4 * (i & 7)) & 15
     store8(text + layout.TEXT + i, digit < 10 ? 48 + digit : 87 + digit)
   }
-  rt_heap.free(h, room)
   return text
 }
 
