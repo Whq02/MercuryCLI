@@ -26,7 +26,7 @@ function fullscreenFrame(a: Args): Shown {
   const facts = useComposerState.facts(a.state)
   const acting = Messages.actionsBar(a.state, a.columns)
   const below = a.state.messages.expanded && !composer.covered(a.state.composer) ? useChatSearch.view(a.state, a.columns) : acting.length > 0 ? { rows: [...(facts.compact ? [] : [SwitchboardTagBar.FocusedSessionStatusRow(facts, a.columns)]), ...acting], row: -1, column: 0, overlay: [], raised: null } : composer.view(a.state.composer, facts, a.columns, a.rows)
-  const foot = [...below.overlay, ...band, ...below.rows]
+  const foot = a.state.composer.permission != null ? [...below.rows, ...band, SwitchboardTagBar.FocusedSessionStatusRow(facts, a.columns)] : [...below.overlay, ...band, ...below.rows]
   const height = max(0, a.rows - foot.length)
   const lanesW = a.cockpit && a.plan.lanes ? a.plan.lanesW : 0
   const vitalsW = a.cockpit && a.plan.vitals ? a.plan.vitalsW : 0
