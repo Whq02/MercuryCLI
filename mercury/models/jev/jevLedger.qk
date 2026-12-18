@@ -1,0 +1,72 @@
+const JEV_PACE_WINDOW_MS = 60000
+
+type JevLedgerSnapshot = {
+  road: jevContract.JevRoad,
+  spendUsd: float,
+  lastCostUsd: float | null,
+  lastRequestId: string | null,
+  calls: int,
+  attempts: int,
+  inputTokens: int,
+  unconfirmedCharges: int,
+  attemptsThisMinute: int,
+  lastWire: jevLedgerState.JevWireRecord | null,
+  holdUntil: int,
+  refusals: int,
+  subagentAttempts: Map<string, int>,
+  lastAnsweredAt: int | null,
+  lastModel: string | null
+}
+
+type JevAdmission = { ok: bool, kind: jevContract.JevLocalRefusalKind, words: string, retryInMs?: int }
+
+function pruned(state: jevLedgerState.LedgerState, now: int): jevLedgerState.LedgerState {
+  const floor = now - JEV_PACE_WINDOW_MS
+  return { ...state, attemptTimes: state.attemptTimes.filter(t => t > floor), subagentAttemptTimes: state.subagentAttemptTimes.filter(t => t > floor) }
+}
+
+function jevLedgerSnapshot(now: int, road: jevContract.JevRoad): JevLedgerSnapshot {
+  const state = pruned(jevLedgerState.stateOf(road), now)
+  jevLedgerState.keepState(road, state)
+  return { road, spendUsd: state.spendUsd, lastCostUsd: state.lastCostUsd, lastRequestId: state.lastRequestId, calls: state.calls, attempts: state.attempts, inputTokens: state.inputTokens, unconfirmedCharges: state.unconfirmedCharges, attemptsThisMinute: state.attemptTimes.length + state.subagentAttemptTimes.length, lastWire: state.lastWire, holdUntil: state.holdUntil, refusals: state.refusals, subagentAttempts: state.subagentAttempts, lastAnsweredAt: state.lastAnsweredAt, lastModel: state.lastModel }
+}
+
+function jevAdmission(settings: jevSetting.JevSettings, now: int, agentId: string | null): JevAdmission {
+  const state = pruned(jevLedgerState.stateOf(settings.road), now)
+  jevLedgerState.keepState(settings.road, state)
+  if (state.spendUsd + jevContract.jevMaxCallUsd(settings.road) > settings.allowanceUsd) {
+    return { ok: false, kind: "allowance-hit", words: `allowance hit \u{2014} Mercury counts ${jevContract.jevUsdLabel(state.spendUsd)} of the ${jevContract.jevUsdLabel(settings.allowanceUsd)} session allowance and one more call could pass it; /clear resets the count, /jev raises the allowance` }
+  }
+  const ceiling = settings.requestCeiling
+  if (ceiling != null && state.attempts >= ceiling) {
+    return { ok: false, kind: "ceiling-hit", words: `request ceiling hit \u{2014} ${state.attempts} of ${ceiling} requests this session; /clear resets the count, /jev raises or clears the ceiling` }
+  }
+  if (agentId != null && (state.subagentAttempts.get(agentId) ?? 0) >= jevContract.JEV_CREWMATE_CALL_BUDGET) {
+    return { ok: false, kind: "subagent-budget-hit", words: `crewmate budget hit \u{2014} this crewmate has used its ${jevContract.JEV_CREWMATE_CALL_BUDGET} JEV calls; carry on unaided` }
+  }
+  const times = agentId == null ? state.attemptTimes : state.subagentAttemptTimes
+  const pace = agentId == null ? settings.pacePerMinute : jevContract.JEV_CREWMATE_PACE_PER_MINUTE
+  if (times.length >= pace) {
+    const retryInMs = max(1, times[0] + JEV_PACE_WINDOW_MS - now)
+    if (agentId == null) {
+      return { ok: false, kind: "pace-hit", words: `pace hit \u{2014} ${times.length} requests in the last minute is the pace set in /jev (${pace} a minute); the next is admitted in ${jevContract.jevWaitLabel(retryInMs)}`, retryInMs }
+    }
+    return { ok: false, kind: "subagent-pace-hit", words: `crewmate pace hit \u{2014} ${times.length} requests in the last minute is the shared crewmate pace (${pace} a minute per session); the next is admitted in ${jevContract.jevWaitLabel(retryInMs)}`, retryInMs }
+  }
+  return { ok: true, kind: "allowance-hit", words: "" }
+}
+
+function jevCreditHold(failure: jevLedgerState.JevWireRecord, road: jevContract.JevRoad): bool {
+  return failure.kind == "provider-credit" || failure.kind == "key-limit" || (road == "official" && failure.kind == "provider-refused" && jevContract.jevRefusalNamesCredit(failure.detail))
+}
+
+function noteJevKeyChanged(road: jevContract.JevRoad) {
+  let state = jevLedgerState.stateOf(road)
+  const wire = state.lastWire
+  if (wire != null && (wire.kind == "invalid-key" || jevCreditHold(wire, road))) {
+    state.lastWire = null
+    state.holdUntil = 0
+  }
+  state.notices = state.notices.filter(kind => kind != "invalid-key" && kind != "no-key" && kind != "provider-credit" && kind != "key-limit")
+  jevLedgerState.keepState(road, state)
+}

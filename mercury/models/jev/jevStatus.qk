@@ -1,0 +1,68 @@
+function quoted(detail: string): string {
+  const flat = SessionBrowser.collapseWhitespace(detail)
+  return json.stringify(flat.length > 160 ? `${flat.slice(0, 157)}...` : flat)
+}
+
+function jevSharedStatus(settings: jevSetting.JevSettings, key: jevKey.JevKeyPresence): jevContract.JevStatus {
+  if (!settings.enabled) {
+    return { kind: "off", words: `off \u{2014} the JEV switch is off; ${jevContract.jevRoadWords(settings.road)} road saved; /jev, /config or the Boot Menu turns it on` }
+  }
+  if (!key.present) {
+    return { kind: "no-key", words: settings.road == "openrouter" ? "no key \u{2014} on the OpenRouter road; no OpenRouter key: sign in at /logins or paste one there" : "no key \u{2014} no TypeSafe API key is stored; paste one in /jev (official; Mercury ships none)" }
+  }
+  return { kind: "ready", words: `ready \u{2014} ${jevContract.jevRoadWords(settings.road)} road` }
+}
+
+function resolveJevStatus(settings: jevSetting.JevSettings, key: jevKey.JevKeyPresence, ledger: jevLedger.JevLedgerSnapshot, now: int): jevContract.JevStatus uses files, shell {
+  if (!settings.enabled || !key.present) {
+    return jevSharedStatus(settings, key)
+  }
+  const wire = ledger.lastWire
+  const provider = settings.road == "openrouter" ? "OpenRouter" : "the provider"
+  if (wire != null && wire.kind == "invalid-key") {
+    return { kind: "invalid-key", words: `invalid key \u{2014} ${provider} answered ${wire.status ?? 401} at ${jevContract.jevClockLabel(wire.at)}; replace the key in ${settings.road == "openrouter" ? "/logins" : "/jev"}` }
+  }
+  if (wire != null && wire.kind == "model-not-served") {
+    return { kind: "model-not-served", words: `model not served \u{2014} OpenRouter answered 404 (${quoted(wire.detail)}); no more attempts this session` }
+  }
+  const admission = jevLedger.jevAdmission(settings, now, null)
+  if (!admission.ok) {
+    return { kind: admission.kind, words: admission.words, retryInMs: admission.retryInMs }
+  }
+  if (wire != null && ledger.holdUntil > now) {
+    const retryInMs = ledger.holdUntil - now
+    const at = jevContract.jevClockLabel(wire.at)
+    const next = `the next attempt is admitted in ${jevContract.jevWaitLabel(retryInMs)}`
+    const status = wire.status
+    if (wire.kind == "in-flight-budget") {
+      return { kind: "in-flight-budget", words: `in-flight budget wait \u{2014} OpenRouter's transient 402 at ${at}; ${next}; JEV stays on`, retryInMs }
+    }
+    if (wire.kind == "key-limit") {
+      return { kind: "key-limit", words: "key spend limit used up \u{2014} OpenRouter's key limit is used up; raise it there, then /clear or change the key at /logins" }
+    }
+    if (jevLedger.jevCreditHold(wire, settings.road)) {
+      return { kind: "provider-credit", words: `provider refused for credit \u{2014} ${settings.road == "openrouter" ? "OpenRouter" : "it"} said ${quoted(wire.detail)} (${status != null ? `${status}` : "no status"}) at ${at}; top up at the provider, then /clear or a new key admits the next attempt` }
+    }
+    if (wire.kind == "rate-limited") {
+      const after = wire.retryAfterMs
+      return { kind: "rate-limited", words: `rate limited by the provider \u{2014} 429 at ${at}, ${after != null ? `it asked for ${jevContract.jevWaitLabel(after)}` : "it named no wait"}; ${next}`, retryInMs }
+    }
+    if (wire.kind == "provider-down" || wire.kind == "parse-failed") {
+      const what = wire.kind == "parse-failed" ? `an answer Mercury could not read (${quoted(wire.detail)})` : `${status != null ? `${status} ` : ""}${quoted(wire.detail)}`
+      return { kind: "provider-down", words: `provider down \u{2014} ${what} at ${at}; ${next}`, retryInMs }
+    }
+    if (wire.kind == "provider-refused") {
+      return { kind: "provider-refused", words: `${settings.road == "openrouter" ? "refused by OpenRouter" : "provider refused"} \u{2014} ${status != null ? `${status}` : "no status"} ${quoted(wire.detail)} at ${at}; ${next}`, retryInMs }
+    }
+  }
+  return jevSharedStatus(settings, key)
+}
+
+function jevStatus(now: int): jevContract.JevStatus uses files, shell, secrets {
+  const settings = jevSetting.readJevSettings()
+  return resolveJevStatus(settings, jevKey.jevKeyPresence(settings.road), jevLedger.jevLedgerSnapshot(now, settings.road), now)
+}
+
+function jevStatusLine(status: jevContract.JevStatus): string {
+  return `JEV ${status.words}`
+}

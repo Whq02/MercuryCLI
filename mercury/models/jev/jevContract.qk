@@ -1,0 +1,167 @@
+const JEV_BASE_URL = "https://api.typesafe.ai"
+
+const JEV_SYSTEMONE_PATH = "/v1/systemone"
+
+const JEV_MODEL_PIN = "jev-1.13.0"
+
+const JEV_USD_PER_INPUT_TOKEN = 0.000000042
+
+const JEV_MAX_REQUEST_TOKENS = 64000
+
+const JEV_MAX_STATE_PLUS_QUESTION_TOKENS = 32000
+
+const JEV_MAX_CHOICE_OPTIONS = 255
+
+const JEV_MIN_SCORE_LEVELS = 2
+
+const JEV_MAX_SCORE_LEVELS = 10
+
+const JEV_TIMEOUT_MS = 10000
+
+const JEV_CREWMATE_CALL_BUDGET = 200
+
+const JEV_CREWMATE_PACE_PER_MINUTE = 50
+
+const JEV_PROVIDER_NAME = "TypeSafe"
+
+const JEV_OPENROUTER_MODEL_PIN = "typesafe/jev-1.13"
+
+type JevRoad = "official" | "openrouter"
+
+type JevUsage = { input_tokens: int, output_tokens: int, cost?: float }
+
+type JevWireFailureKind = "invalid-key" | "bad-request" | "rate-limited" | "provider-down" | "provider-refused" | "parse-failed" | "aborted" | "in-flight-budget" | "key-limit" | "provider-credit" | "model-not-served"
+
+type JevWireFailure = { kind: JevWireFailureKind, status?: int, detail: string, retryAfterMs?: int, requestId?: string, limitSource?: string, providerCode?: string }
+
+type JevLocalRefusalKind = "allowance-hit" | "pace-hit" | "ceiling-hit" | "subagent-budget-hit" | "subagent-pace-hit"
+
+type JevStatusKind = "ready" | "off" | "no-key" | "invalid-key" | "allowance-hit" | "pace-hit" | "ceiling-hit" | "subagent-budget-hit" | "subagent-pace-hit" | "rate-limited" | "provider-down" | "provider-credit" | "provider-refused" | "in-flight-budget" | "key-limit" | "model-not-served"
+
+type JevStatus = { kind: JevStatusKind, words: string, retryInMs?: int }
+
+function jevRoadWords(road: JevRoad): string {
+  return road == "openrouter" ? "OpenRouter" : "official"
+}
+
+function jevMaxRequestTokens(road: JevRoad): int {
+  return road == "openrouter" ? 32000 : JEV_MAX_REQUEST_TOKENS
+}
+
+function jevMaxCallUsd(road: JevRoad): float {
+  const tokens: float = jevMaxRequestTokens(road)
+  return tokens * JEV_USD_PER_INPUT_TOKEN
+}
+
+function jevChargeUsd(inputTokens: int): float {
+  const tokens: float = max(0, inputTokens)
+  return tokens * JEV_USD_PER_INPUT_TOKEN
+}
+
+function jevWireFailureKindForStatus(status: int, road: JevRoad, limitSource: string): JevWireFailureKind {
+  if (road == "openrouter") {
+    if (status == 402) {
+      if (limitSource == "openrouter_in_flight_budget") {
+        return "in-flight-budget"
+      }
+      if (limitSource == "openrouter_key_limit") {
+        return "key-limit"
+      }
+      if (limitSource == "openrouter_credits") {
+        return "provider-credit"
+      }
+    }
+    if (status == 403) {
+      return "provider-refused"
+    }
+    if (status == 404) {
+      return "model-not-served"
+    }
+    if (status == 408) {
+      return "provider-down"
+    }
+    if (status == 413) {
+      return "bad-request"
+    }
+  }
+  if (status == 401 || status == 403) {
+    return "invalid-key"
+  }
+  if (status == 400 || status == 422) {
+    return "bad-request"
+  }
+  if (status == 429) {
+    return "rate-limited"
+  }
+  if (status == 529 || status >= 500) {
+    return "provider-down"
+  }
+  return "provider-refused"
+}
+
+function jevRefusalNamesCredit(detail: string): bool {
+  const lower = detail.toLowerCase()
+  for (const word of ["credit", "credits", "balance", "funds", "insufficient", "topup", "top-up", "top up", "billing", "quota exceeded", "payment"]) {
+    let at = lower.indexOf(word)
+    while (at >= 0) {
+      const before = at == 0 ? " " : lower[at - 1]
+      const after = at + word.length >= lower.length ? " " : lower[at + word.length]
+      const edge = (c: string): bool => !((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "_")
+      if (edge(before) && edge(after)) {
+        return true
+      }
+      at = lower.indexOf(word, at + 1)
+    }
+  }
+  return false
+}
+
+function jevWaitLabel(ms: int): string {
+  const seconds = max(1, (ms + 999) / 1000)
+  if (seconds < 60) {
+    return `${seconds}s`
+  }
+  const minutes = seconds / 60
+  const rest = seconds % 60
+  return rest == 0 ? `${minutes}m` : `${minutes}m ${rest}s`
+}
+
+function jevClockLabel(at: int): string uses files, shell {
+  const c = dates.civil(localtime.local(localtime.load(), at))
+  if (c == null) {
+    return "--:--"
+  }
+  return `${c.hour < 10 ? "0" : ""}${c.hour}:${c.minute < 10 ? "0" : ""}${c.minute}`
+}
+
+function fixedDigits(value: float, digits: int): string {
+  let scale = 1
+  for (let i = 0; i < digits; i += 1) {
+    scale *= 10
+  }
+  const scaled: float = scale
+  const whole = Math.round(value * scaled)
+  const head = whole / scale
+  let tail = `${whole % scale}`
+  while (tail.length < digits) {
+    tail = `0${tail}`
+  }
+  return `${head}.${tail}`
+}
+
+function jevUsdLabel(usd: float): string {
+  if (usd == 0.0) {
+    return "$0.00"
+  }
+  if (usd < 0.01) {
+    let text = fixedDigits(usd, 6)
+    while (text.endsWith("0")) {
+      text = text.slice(0, text.length - 1)
+    }
+    if (text.endsWith(".")) {
+      text = text.slice(0, text.length - 1)
+    }
+    return `$${text}`
+  }
+  return `$${fixedDigits(usd, 2)}`
+}

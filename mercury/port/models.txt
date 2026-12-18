@@ -289,3 +289,9 @@ src/models/roads/orcarouter/orcarouterAdapter.ts -> mercury/models/roads/laneRoa
 src/models/roads/emptyStreamRetry.ts -> mercury/models/roads/emptyStreamRetry.qk
 src/models/roads/streamFaultPolicy.ts -> mercury/models/roads/streamFaultPolicy.qk (each road's policy, the arrival and the cut ladders; classifyStreamFault waits on the wires' fault kinds)
 src/models/roads/anthropic/stream-core/nonStreaming.ts -> mercury/engine/requests/withRetry.qk (the one-shot answer; its own notice words wait)
+src/models/jev/jevContract.ts -> mercury/models/jev/jevContract.qk (the request and answer shapes wait for models/jev/jevClient.ts)
+src/models/jev/jevLedgerState.ts -> mercury/models/jev/jevLedgerState.qk
+src/models/jev/jevLedger.ts -> mercury/models/jev/jevLedger.qk (snapshot, admission, credit hold, key change; the attempt and settle notes wait for models/jev/jevClient.ts)
+src/models/jev/jevKey.ts -> mercury/models/jev/jevKey.qk (presence and words over the secrets door; storing a key waits for /jev)
+src/models/jev/jevSetting.ts -> mercury/models/jev/jevSetting.qk (read, the on/off switch, words and the menu row; road, allowance, pace and ceiling setters wait for /jev)
+src/models/jev/jevStatus.ts -> mercury/models/jev/jevStatus.qk (the crewmate identity waits for models/jev/jevClient.ts)

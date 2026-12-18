@@ -807,3 +807,730 @@ function composeCompactFace(core: Core, cols: int, rows: int, opts: CompactOptio
   }
   return { lines, actions: moved, hero, wordRow: wordRow < 0 ? -1 : wordRow + placed.top, top: placed.top, framed }
 }
+
+const BOLD_UL = "\x1b[1;4m"
+
+const MENU_FLOOR_COLS = 64
+
+const MENU_FLOOR_ROWS = 13
+
+type MenuDetail = { controls: string, on: string[], off: string[] }
+
+type BootMenuEntry = { label: string, detailLabel: string | null, group: string, groupTitle: string | null, summary: string, valueLabel: string, valueIsDefault: bool, pinnedVal: string | null, detail: MenuDetail | null, detailExtra: string[], inert: bool, warn: string | null }
+
+type BootMenuSummaryRow = { key: string, value: string, tone: string }
+
+type BootMenuEnvironment = { model: string, critter: string, critterHue: int | null, dirBase: string, dirTail: string }
+
+type BootMenuSearch = { text: string, placeholder: string, focused: bool }
+
+type BootMenuData = {
+  entries: BootMenuEntry[],
+  selIdx: int,
+  summaryProfile: string,
+  summaryHarness: string,
+  environment: BootMenuEnvironment,
+  statusRight: string,
+  legend: string,
+  legendClassic: string | null,
+  legendMicro: string | null,
+  asking: string | null,
+  detailOverride: string[] | null,
+  detailOverrideConfirms: bool,
+  detailOverrideWhole: string | null,
+  detailOverrideOverList: bool,
+  glowWord: Phase | null,
+  title: string | null,
+  fitLabels: bool,
+  summaryRows: BootMenuSummaryRow[] | null,
+  noticeLine: string | null,
+  moreHint: string | null,
+  search: BootMenuSearch | null,
+  pointer: string | null,
+  steadyLeft: bool
+}
+
+type EntryLine = { entry: int, line: int }
+
+type BootMenuComposition = { lines: string[], entryLines: EntryLine[] }
+
+type DetailItem = { fixed: string | null, raw: string, tone: string }
+
+function bootMenuData(entries: BootMenuEntry[], selIdx: int, environment: BootMenuEnvironment, statusRight: string, legend: string): BootMenuData {
+  return { entries, selIdx, summaryProfile: "", summaryHarness: "", environment, statusRight, legend, legendClassic: null, legendMicro: null, asking: null, detailOverride: null, detailOverrideConfirms: false, detailOverrideWhole: null, detailOverrideOverList: false, glowWord: null, title: null, fitLabels: false, summaryRows: null, noticeLine: null, moreHint: null, search: null, pointer: null, steadyLeft: false }
+}
+
+function bootMenuMicro(cols: int, rowsAvail: int): bool {
+  return rowsAvail < 10 || cols < 48
+}
+
+function bootMenuAsks(cols: int, rowsAvail: int, asking: string): bool {
+  return rowsAvail >= 2 && vis(asking) <= cols
+}
+
+function menuBelowFloor(cols: int, rowsAvail: int): bool {
+  return cols < MENU_FLOOR_COLS || rowsAvail < MENU_FLOOR_ROWS
+}
+
+function menuWantsLine(cols: int, rowsAvail: int): string {
+  return `wants at least ${MENU_FLOOR_COLS}\u{d7}${MENU_FLOOR_ROWS} \u{b7} this window is ${cols}\u{d7}${rowsAvail}`
+}
+
+function menuSearchLine(core: Core, search: BootMenuSearch): string {
+  return (search.focused ? accentFg(core) : faint(core)) + "/ " + R + (search.text != "" ? ivory(core) + search.text : faint(core) + search.placeholder) + R
+}
+
+function wordsOf(text: string): string[] {
+  let out: string[] = []
+  let cur = ""
+  for (const ch of text.split("")) {
+    if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r") {
+      if (cur != "") {
+        out.push(cur)
+        cur = ""
+      }
+    } else {
+      cur += ch
+    }
+  }
+  if (cur != "") {
+    out.push(cur)
+  }
+  return out
+}
+
+function wrapWords(txt: string, w: int): string[] {
+  let lines: string[] = []
+  let cur = ""
+  for (const wd of wordsOf(txt)) {
+    if (cur != "" && (cur + " " + wd).length > w) {
+      lines.push(cur)
+      cur = wd
+    } else {
+      cur = cur != "" ? cur + " " + wd : wd
+    }
+  }
+  if (cur != "") {
+    lines.push(cur)
+  }
+  return lines
+}
+
+function graphemesOf(text: string): string[] {
+  let out: string[] = []
+  let at = 0
+  while (at < text.length) {
+    const end = wrap.step(text, at)
+    out.push(text.slice(at, end))
+    at = end
+  }
+  return out
+}
+
+function trimTrailingMarks(text: string): string {
+  let out = text
+  while (out.length > 0 && " \t\u{b7}\u{2014}\u{2013}/(-".includes(out[out.length - 1])) {
+    out = out.slice(0, out.length - 1)
+  }
+  return out
+}
+
+function clipWords(s: string, w: int): string {
+  if (vis(s) <= w) {
+    return s
+  }
+  if (w <= 1) {
+    return "\u{2026}"
+  }
+  let cut = ""
+  let width = 0
+  let used = 0
+  for (const ch of graphemesOf(s)) {
+    const cw = vis(ch)
+    if (width + cw > w - 1) {
+      break
+    }
+    cut += ch
+    width += cw
+    used += ch.length
+  }
+  if (used < s.length && s[used] == " ") {
+    const head = trimTrailingMarks(cut)
+    return (head != "" ? head : cut.trimEnd()) + "\u{2026}"
+  }
+  const lastSpace = cut.lastIndexOf(" ")
+  if (lastSpace > 0) {
+    const head = trimTrailingMarks(cut.slice(0, lastSpace))
+    return (head != "" ? head : cut.slice(0, lastSpace).trimEnd()) + "\u{2026}"
+  }
+  return cut + "\u{2026}"
+}
+
+function splitHardVis(word: string, w: int): string[] {
+  let parts: string[] = []
+  let cur = ""
+  let n = 0
+  for (const ch of graphemesOf(word)) {
+    const cw = vis(ch)
+    if (cur != "" && n + cw > w) {
+      parts.push(cur)
+      cur = ch
+      n = cw
+    } else {
+      cur += ch
+      n += cw
+    }
+  }
+  if (cur != "") {
+    parts.push(cur)
+  }
+  return parts
+}
+
+function endVis(word: string, w: int): string {
+  const reversed = graphemesOf(word).reverse().join("")
+  const parts = splitHardVis(reversed, w)
+  return parts.length == 0 ? "" : graphemesOf(parts[0]).reverse().join("")
+}
+
+function wrapDetailLine(raw: string, maxW: int, wrapW: int): string[] {
+  if (raw == "" || vis(raw) <= maxW) {
+    return [raw]
+  }
+  let indentN = 0
+  while (indentN < raw.length && raw[indentN] == " ") {
+    indentN += 1
+  }
+  const indent = raw.slice(0, indentN)
+  const body = raw.slice(indentN).trim()
+  if (body == "") {
+    return [raw.slice(0, maxW)]
+  }
+  const contIndent = indent.length + 2 < wrapW / 2 ? indent + "  " : indent
+  let out: string[] = []
+  let cur = indent
+  let curW = indent.length
+  let hasWord = false
+  for (const wd of wordsOf(body)) {
+    const wdW = vis(wd)
+    if (hasWord && curW + 1 + wdW > wrapW) {
+      out.push(cur)
+      cur = contIndent
+      curW = contIndent.length
+      hasWord = false
+    }
+    if (!hasWord && curW + wdW > wrapW) {
+      const firstAvail = max(1, wrapW - curW)
+      const contAvail = max(1, wrapW - contIndent.length)
+      let rest = wd
+      let first = true
+      while (vis(rest) > (first ? firstAvail : contAvail)) {
+        const piece = splitHardVis(rest, first ? firstAvail : contAvail)[0]
+        out.push(cur + piece)
+        rest = rest.slice(piece.length)
+        cur = contIndent
+        curW = contIndent.length
+        first = false
+      }
+      cur += rest
+      curW += vis(rest)
+      hasWord = true
+      continue
+    }
+    cur += hasWord ? " " + wd : wd
+    curW += (hasWord ? 1 : 0) + wdW
+    hasWord = true
+  }
+  if (hasWord || cur.trim() != "") {
+    out.push(cur)
+  }
+  return out
+}
+
+function zipCols(a: string[], b: string[], aW: int, gap: int): string[] {
+  let out: string[] = []
+  for (let i = 0; i < max(a.length, b.length); i += 1) {
+    out.push(padVis(i < a.length ? a[i] : "", aW) + spaces(gap) + (i < b.length ? b[i] : ""))
+  }
+  return out
+}
+
+function composeBootMenu(core: Core, cols: int, rowsAvail: int, m: BootMenuData): BootMenuComposition {
+  if (bootMenuMicro(cols, rowsAvail)) {
+    return composeBootMenuMicro(core, cols, rowsAvail, m)
+  }
+  if (cols >= 110 && !menuBelowFloor(cols, rowsAvail)) {
+    for (const withHead of [true, false]) {
+      const w = composeBootMenuWide(core, cols, rowsAvail, m, withHead)
+      if (w != null && w.lines.length <= rowsAvail) {
+        return w
+      }
+    }
+  }
+  return composeBootMenuClassic(core, cols, rowsAvail, m)
+}
+
+function composeBootMenuMicro(core: Core, cols: int, rowsAvail: int, m: BootMenuData): BootMenuComposition {
+  const fa = faint(core)
+  const red = accentFg(core)
+  const iv = ivory(core)
+  const mid = paint(core, MIDCREAM)
+  const clip = (s: string): string => vis(s) <= cols ? s : clipVis(s, cols)
+  const rows = max(1, rowsAvail)
+  if (rows == 1) {
+    const full = red + "(>_) " + iv + "menu" + R + fa + " \u{b7} esc back \u{b7} \u{21b5} cycles" + R
+    const noCycle = red + "(>_) " + iv + "menu" + R + fa + " \u{b7} esc back" + R
+    const exitOnly = fa + "esc back" + R
+    return { lines: [m.legendMicro == null && vis(full) <= cols ? full : vis(noCycle) <= cols ? noCycle : clip(exitOnly)], entryLines: [] }
+  }
+  let lines: string[] = []
+  let entryLines: EntryLine[] = []
+  lines.push(clip(red + "(>_) " + iv + (m.title ?? "boot menu") + R + fa + " \u{b7} " + menuWantsLine(cols, rowsAvail) + R))
+  const budget = rows - 2
+  if (budget >= 1 && m.entries.length > 0) {
+    const sel = max(0, min(m.selIdx, m.entries.length - 1))
+    const start = max(0, min(sel - budget / 2, m.entries.length - budget))
+    for (let i = start; i < min(m.entries.length, start + budget); i += 1) {
+      const r2 = m.entries[i]
+      const isSel = i == sel
+      const lead = isSel ? red + (m.pointer ?? "\u{276f}") + " " + R : "  "
+      const pinned = r2.pinnedVal
+      const rawVal = pinned != null ? `env=${pinned} wins` : r2.valueLabel
+      const labTxt = m.fitLabels ? clipWords(r2.label, max(1, cols - 2 - (rawVal != "" ? min(16, vis(rawVal) + 3) : 0))) : r2.label
+      const label = (isSel ? iv : r2.inert ? fa : mid) + labTxt + R
+      const valRem = m.fitLabels ? max(1, cols - 2 - vis(labTxt) - 3) : rawVal.length
+      const val = fa + " \u{b7} " + (m.fitLabels ? clipWords(rawVal, valRem) : rawVal) + R
+      entryLines.push({ entry: i, line: lines.length })
+      lines.push(clip(lead + label + val))
+    }
+  }
+  const asking = m.asking
+  lines.push(clip(asking != null && asking != "" ? paint(core, TEALC) + asking + R : fa + (m.legendMicro ?? "\u{2191}\u{2193} \u{b7} \u{21b5} cycles \u{b7} esc back") + R))
+  return { lines, entryLines }
+}
+
+function detailItemsOf(core: Core, m: BootMenuData, r2: BootMenuEntry, textW: int): DetailItem[] {
+  const fa = faint(core)
+  const red = accentFg(core)
+  const iv = ivory(core)
+  const mid = paint(core, MIDCREAM)
+  const cream = paint(core, CREAM)
+  const fixed = (s: string): DetailItem => ({ fixed: s, raw: "", tone: "" })
+  const pinned = r2.pinnedVal
+  let rows2: DetailItem[] = [fixed(" " + BOLD + iv + r2.label + R), fixed(""), fixed(" " + red + "What it controls" + R)]
+  const d2 = r2.detail
+  for (const l of wrapWords(d2 != null ? d2.controls : r2.summary, textW)) {
+    rows2.push(fixed(" " + mid + l + R))
+  }
+  const title = m.title ?? ""
+  const isBootMenu = title == "" || title == "boot menu"
+  if (!isBootMenu || pinned != null || r2.detailExtra.length > 0) {
+    rows2.push(fixed(""))
+    rows2.push(fixed(" " + red + "Current value" + R))
+    rows2.push(fixed(" " + cream + r2.valueLabel + R + (pinned != null ? fa + ` \u{b7} env=${pinned} wins` + R : "")))
+    for (const raw of r2.detailExtra) {
+      rows2.push({ fixed: null, raw, tone: "faint" })
+    }
+  }
+  if (d2 != null) {
+    for (const [head, items] of [["When on", d2.on], ["When off", d2.off]]) {
+      rows2.push(fixed(""))
+      rows2.push(fixed(" " + red + head + R))
+      for (const b of items) {
+        const wrapped = wrapWords(b, textW - 2)
+        for (let j = 0; j < wrapped.length; j += 1) {
+          rows2.push(fixed(" " + fa + (j == 0 ? "\u{25e6} " : "  ") + R + mid + wrapped[j] + R))
+        }
+      }
+    }
+  }
+  return rows2
+}
+
+function expandDetailRows(core: Core, items: DetailItem[], detailLineW: int, textW: int): string[][] {
+  let out: string[][] = []
+  for (const item of items) {
+    const kept = item.fixed
+    if (kept != null) {
+      out.push([kept])
+      continue
+    }
+    const ink = item.tone == "faint" ? faint(core) : paint(core, MIDCREAM)
+    out.push(wrapDetailLine(item.raw, detailLineW, textW).map(l => " " + ink + l + R))
+  }
+  return out
+}
+
+function flatRows(rows: string[][]): string[] {
+  let out: string[] = []
+  for (const r of rows) {
+    out = [...out, ...r]
+  }
+  return out
+}
+
+function composeBootMenuWide(core: Core, cols: int, rowsAvail: int, m: BootMenuData, withHead: bool): BootMenuComposition | null {
+  const fa = faint(core)
+  const red = accentFg(core)
+  const iv = ivory(core)
+  const mid = paint(core, MIDCREAM)
+  const cream = paint(core, CREAM)
+  const RIGHT_W = 46
+  const LEFT_W = min(66, cols - RIGHT_W - 4)
+  const row = m.selIdx >= 0 && m.selIdx < m.entries.length ? m.entries[m.selIdx] : null
+  const legendLines = vis(m.legend) <= cols ? [m.legend] : wrapWords(m.legend, max(1, cols))
+  let cRows: string[] = []
+  let cRowEntry: int[] = []
+  let selLine = 0
+  let selEnd = 0
+  let lastGroup: string | null = null
+  for (let i = 0; i < m.entries.length; i += 1) {
+    const r2 = m.entries[i]
+    if (r2.group != lastGroup) {
+      if (lastGroup != null) {
+        cRows.push("")
+        cRowEntry.push(-1)
+      }
+      cRows.push(" " + fa + (r2.groupTitle ?? r2.group.toUpperCase()) + R)
+      cRowEntry.push(-1)
+      lastGroup = r2.group
+    }
+    const sel = i == m.selIdx
+    const pinned = r2.pinnedVal
+    const valTxt = pinned != null ? `env=${pinned} wins` : r2.valueLabel
+    const valSGR = pinned != null || r2.inert || r2.valueIsDefault ? fa : cream
+    const innerW = LEFT_W - 2
+    if (m.fitLabels) {
+      const rowBudget = innerW - 1
+      const labelTxt = clipWords(r2.label, max(1, rowBudget - 3))
+      const valShown = valTxt == "" ? "" : clipWords(valTxt, max(1, rowBudget - 3))
+      const lab = sel ? red + (m.pointer ?? "\u{276f}") + " " + R + BOLD_UL + iv + labelTxt + R : "  " + (r2.inert ? fa : mid) + labelTxt + R
+      if (sel) {
+        selLine = cRows.length
+      }
+      if (valShown == "" || vis(" " + lab) + 1 + vis(valShown) <= rowBudget) {
+        const gap = valShown == "" ? 0 : max(1, rowBudget - vis(" " + lab) - vis(valShown))
+        cRowEntry.push(i)
+        cRows.push(valShown == "" ? " " + lab : " " + lab + spaces(gap) + valSGR + valShown + R)
+      } else {
+        cRowEntry.push(i)
+        cRows.push(" " + lab)
+        cRowEntry.push(-1)
+        cRows.push(spaces(max(3, rowBudget - vis(valShown))) + valSGR + valShown + R)
+      }
+    } else {
+      const lab = sel ? red + (m.pointer ?? "\u{276f}") + " " + R + BOLD_UL + iv + r2.label + R : "  " + (r2.inert ? fa : mid) + r2.label + R
+      const gap = max(1, innerW - vis(" " + lab) - valTxt.length - 1)
+      if (sel) {
+        selLine = cRows.length
+      }
+      cRowEntry.push(i)
+      cRows.push(" " + lab + spaces(gap) + valSGR + valTxt + R)
+    }
+    const warn = r2.warn
+    if (warn != null && warn != "") {
+      cRowEntry.push(-1)
+      cRows.push(" " + paint(core, AMBERC) + "\u{25b2} " + warn + R)
+    }
+    if (sel) {
+      selEnd = cRows.length - 1
+    }
+  }
+  const wordH = rasterHard(core, WORD, true, null).lines.length
+  const headH = withHead ? 1 + rasterHard(core, HEADSTD, false, null).lines.length : 0
+  const search = m.search
+  const searchRows = search != null ? [" " + menuSearchLine(core, search), ""] : []
+  const leftInteriorBudget = max(9, rowsAvail - headH - wordH - 8 - 2 - max(0, legendLines.length - 1)) - searchRows.length
+  let cShown = cRows
+  let cShownEntry = cRowEntry
+  if (cRows.length > leftInteriorBudget) {
+    let start = 0
+    let end = leftInteriorBudget - 1
+    if (selEnd < leftInteriorBudget - 1) {
+      start = 0
+      end = leftInteriorBudget - 1
+    } else if (selLine >= cRows.length - (leftInteriorBudget - 1)) {
+      end = cRows.length
+      start = cRows.length - (leftInteriorBudget - 1)
+    } else {
+      const visRows = leftInteriorBudget - 2
+      const lo = max(1, selEnd - visRows + 1)
+      const hi = min(selLine, cRows.length - visRows - 1)
+      start = max(lo, min(selLine - visRows / 2, hi))
+      end = start + visRows
+    }
+    cShown = [...(start > 0 ? [" " + fa + `\u{2026} ${start} more above` + R] : []), ...cRows.slice(start, end), ...(end < cRows.length ? [" " + fa + `\u{2026} ${cRows.length - end} more below` + R] : [])]
+    cShownEntry = [...(start > 0 ? [-1] : []), ...cRowEntry.slice(start, end), ...(end < cRows.length ? [-1] : [])]
+  }
+  const bc = paint(core, DUNE)
+  const leftInner = LEFT_W - 2
+  let leftPanel = [boxTop(core, leftInner, bc)]
+  for (const l of [...searchRows, ...cShown]) {
+    leftPanel.push(boxRow(core, clipVis(l, leftInner - 1), leftInner, bc))
+  }
+  leftPanel.push(boxBot(core, leftInner, bc))
+  const textW = RIGHT_W - 5
+  const detailLineW = RIGHT_W - 4
+  let detailHead = ""
+  if (row != null) {
+    detailHead = m.fitLabels ? clipWords(row.detailLabel ?? row.label, RIGHT_W - 6) : row.label
+  }
+  let dItems: DetailItem[] = []
+  const override = m.detailOverride
+  if (override != null) {
+    if (detailHead != "") {
+      dItems.push({ fixed: " " + BOLD + iv + detailHead + R, raw: "", tone: "" })
+      dItems.push({ fixed: "", raw: "", tone: "" })
+    }
+    for (const raw of override) {
+      dItems.push({ fixed: null, raw, tone: "mid" })
+    }
+  } else if (row != null) {
+    dItems = detailItemsOf(core, m, row, textW)
+  }
+  const kv = (k: string, v: string, tone: string | null): string => " " + fa + glyphs.padTo(k, 11) + R + (tone ?? mid) + v + R
+  const toneOf = (t: string): string | null => t == "cream" ? cream : t == "faint" ? fa : t == "teal" ? paint(core, TEALC) : t == "amber" ? paint(core, AMBERC) : t == "crimson" ? paint(core, CRIMSONC) : null
+  let sRows: string[] = []
+  const summaryRows = m.summaryRows
+  if (summaryRows != null) {
+    for (const r2 of summaryRows) {
+      sRows.push(kv(r2.key, r2.value, toneOf(r2.tone)))
+    }
+  } else {
+    sRows = [kv("Saved", m.summaryProfile, null), kv("Harness", m.summaryHarness, null)]
+  }
+  const summaryBlock = sRows.length > 0 ? ["", ...sRows] : []
+  const dirBudget = RIGHT_W - 2 - 1 - 1 - 11
+  const fullTail = m.environment.dirTail
+  const branchTail = fullTail.includes(" \u{b7} ") ? fullTail.slice(0, fullTail.indexOf(" \u{b7} ")) : fullTail
+  const dirBase = m.environment.dirBase
+  const dirTail = dirBase.length + fullTail.length <= dirBudget ? fullTail : dirBase.length + branchTail.length <= dirBudget ? branchTail : ""
+  const hue = m.environment.critterHue
+  const envBlock = ["", kv("Mercury", m.environment.model, null), kv("Critter", m.environment.critter, hue != null ? hexFg(core, hue) : accentFg(core)), kv("Dir", "", null) + iv + dirBase + R + fa + dirTail + R]
+  const dLines = expandDetailRows(core, dItems, detailLineW, textW)
+  const dRows = flatRows(dLines)
+  const word = rasterHard(core, WORD, true, m.glowWord)
+  const headLines = withHead ? rasterHard(core, HEADSTD, false, null).lines : null
+  const chromeRows = (headLines != null ? 1 + headLines.length : 0) + word.lines.length + 8 + max(0, legendLines.length - 1)
+  const geometryBudget = rowsAvail - chromeRows - summaryBlock.length - envBlock.length
+  let neededDetailRows = dRows.length
+  if (override == null) {
+    for (const r2 of m.entries) {
+      neededDetailRows = max(neededDetailRows, flatRows(expandDetailRows(core, detailItemsOf(core, m, r2, textW), detailLineW, textW)).length)
+    }
+  }
+  if (withHead && (cRows.length > leftInteriorBudget || geometryBudget < neededDetailRows)) {
+    return null
+  }
+  let effectiveDetailBudget = max(8, max(leftPanel.length - summaryBlock.length - envBlock.length, geometryBudget))
+  let keepSummary = true
+  let keepEnv = true
+  if (m.detailOverrideConfirms && dRows.length > effectiveDetailBudget) {
+    keepEnv = false
+    effectiveDetailBudget += envBlock.length
+    if (dRows.length > effectiveDetailBudget) {
+      keepSummary = false
+      effectiveDetailBudget += summaryBlock.length
+    }
+  }
+  if (m.detailOverrideWhole != null && dRows.length > effectiveDetailBudget) {
+    return null
+  }
+  const hintLines = wrapDetailLine(m.moreHint ?? "\u{2026} (the trail continues \u{2014} taller terminal)", detailLineW, textW).map(l => " " + fa + l + R)
+  const hintShown = hintLines.slice(0, max(1, effectiveDetailBudget))
+  let dShown = dRows
+  if (dRows.length > effectiveDetailBudget) {
+    const room = max(0, effectiveDetailBudget - hintShown.length)
+    let kept: string[] = []
+    if (m.detailOverrideConfirms) {
+      kept = dRows.slice(0, room)
+    } else {
+      for (const line of dLines) {
+        if (kept.length + line.length > room) {
+          break
+        }
+        kept = [...kept, ...line]
+      }
+    }
+    dShown = [...kept, ...hintShown]
+  }
+  let dPadded = dShown
+  while (dPadded.length < effectiveDetailBudget) {
+    dPadded.push("")
+  }
+  let lines: string[] = []
+  if (headLines != null) {
+    lines = ["", ...headLines]
+  }
+  lines = [...lines, "", dividerLine(core, word.width), "", ...word.lines, "", fa + (m.title ?? "boot menu") + R, ""]
+  const zipStart = lines.length
+  const rightCol = [...dPadded, ...(keepSummary ? summaryBlock : []), ...(keepEnv ? envBlock : [])].map(l => clipVis(l, RIGHT_W - 1))
+  const totalW = LEFT_W + 2 + RIGHT_W
+  for (const l of zipCols(leftPanel, rightCol, LEFT_W, 2)) {
+    lines.push(padVis(l, totalW))
+  }
+  lines.push(padVis(" " + fa + clipVis(m.statusRight, totalW - 1) + R, totalW))
+  const asking = m.asking
+  if (asking != null && asking != "" && m.detailOverrideConfirms && dRows.length > effectiveDetailBudget) {
+    lines.push(paint(core, TEALC) + clipVis(asking, totalW) + R)
+  } else {
+    for (const line of legendLines) {
+      lines.push(fa + line + R)
+    }
+  }
+  let blockW = 0
+  for (const l of lines) {
+    blockW = max(blockW, vis(l))
+  }
+  const left = max(0, (cols - blockW) / 2)
+  const centered = lines.map(l => {
+    const w = vis(l)
+    return spaces(left + (w < blockW ? max(0, (blockW - w) / 2) : 0)) + l
+  })
+  let entryLines: EntryLine[] = []
+  for (let k = 0; k < cShownEntry.length; k += 1) {
+    if (cShownEntry[k] >= 0) {
+      entryLines.push({ entry: cShownEntry[k], line: zipStart + 1 + searchRows.length + k })
+    }
+  }
+  return { lines: centered, entryLines }
+}
+
+function composeBootMenuClassic(core: Core, cols: int, rowsAvail: int, m: BootMenuData): BootMenuComposition {
+  const fa = faint(core)
+  const red = accentFg(core)
+  const iv = ivory(core)
+  let maxValRaw = 0
+  if (m.fitLabels) {
+    for (const r of m.entries) {
+      const pinned = r.pinnedVal
+      maxValRaw = max(maxValRaw, pinned != null ? vis(r.valueLabel) + vis(` \u{b7} env=${pinned} wins`) : vis(r.valueLabel))
+    }
+  }
+  const minLabelW = min(36, max(16, cols * 45 / 100))
+  const valReserve = maxValRaw == 0 ? 0 : min(max(0, cols - 4 - minLabelW), maxValRaw)
+  const maxLabelW = max(minLabelW, cols - 4 - valReserve)
+  const labels = m.fitLabels ? m.entries.map(r => clipWords(r.label, maxLabelW)) : m.entries.map(r => r.label)
+  let LW = 0
+  for (const l of labels) {
+    LW = max(LW, l.length)
+  }
+  const legend = m.legendClassic ?? m.legend
+  const legendLines = vis(legend) <= cols ? [legend] : wrapWords(legend, max(1, cols))
+  let listLines: string[] = []
+  let listEntry: int[] = []
+  let selPos = 0
+  let lastGroup: string | null = null
+  for (let i = 0; i < m.entries.length; i += 1) {
+    const row = m.entries[i]
+    if (row.group != lastGroup) {
+      listLines.push(fa + (row.groupTitle ?? row.group) + R)
+      listEntry.push(-1)
+      lastGroup = row.group
+    }
+    const sel = i == m.selIdx
+    const pinned = row.pinnedVal
+    const labelTxt = labels[i]
+    const valBudget = max(1, cols - 2 - LW - 2)
+    const valShown = m.fitLabels && row.valueLabel != "" ? clipWords(row.valueLabel, valBudget) : row.valueLabel
+    let line = (sel ? red + (m.pointer ?? "\u{276f}") + " " + R : "  ") + (sel ? BOLD_UL + iv + labelTxt + R : (row.inert ? fa : paint(core, MIDCREAM)) + labelTxt + R) + spaces(max(0, LW - labelTxt.length)) + "  " + (row.valueIsDefault ? fa : paint(core, CREAM)) + valShown + R
+    if (pinned != null) {
+      line += fa + " \u{b7} env=" + pinned + " wins" + R
+    }
+    if (sel) {
+      selPos = listLines.length
+    }
+    listEntry.push(i)
+    listLines.push(line)
+    const warn = row.warn
+    if (warn != null && warn != "") {
+      listEntry.push(-1)
+      listLines.push("  " + paint(core, AMBERC) + "\u{25b2} " + warn + R)
+    }
+  }
+  const override = m.detailOverride
+  const noticeText = m.detailOverrideWhole ?? (override != null && m.detailOverrideConfirms ? override.filter(s => s != "").join(" ") : m.noticeLine ?? "")
+  const noticeW = max(20, cols - 4)
+  const overList = m.detailOverrideOverList
+  const searchRows = m.search != null ? 1 : 0
+  const noticeRoom = max(1, rowsAvail - 4 - searchRows - (overList ? 0 : 5))
+  let cutToEnd: string[] = []
+  const noticeOver = (endOnly: bool): string[] => {
+    let out: string[] = []
+    for (const l of wrapWords(noticeText, noticeW)) {
+      if (vis(l) <= noticeW) {
+        out.push(l)
+      } else if (!endOnly) {
+        out = [...out, ...splitHardVis(l, noticeW)]
+      } else {
+        const kept = "\u{2026}" + endVis(l, noticeW - 1)
+        cutToEnd.push(kept)
+        out.push(kept)
+      }
+    }
+    return out
+  }
+  const noticeWhole = noticeText != "" ? noticeOver(false) : []
+  const noticeWrapped = noticeWhole.length <= noticeRoom ? noticeWhole : noticeOver(true)
+  const noticeBudget = min(noticeWrapped.length, noticeRoom)
+  const noticeClipped = noticeBudget < noticeWrapped.length
+  let noticeLines: string[] = []
+  for (let i = 0; i < noticeBudget; i += 1) {
+    const l = noticeWrapped[i]
+    const text = noticeClipped && i == noticeBudget - 1 && !cutToEnd.includes(l) ? clipVis(l, max(1, cols - 5)) + "\u{2026}" : l
+    noticeLines.push(paint(core, TEALC) + text + R)
+  }
+  const noticeBlank = noticeLines.length > 0 && rowsAvail - 4 - 5 - searchRows - noticeBudget >= 1
+  const chrome = noticeLines.length > 0 ? searchRows + 4 + noticeBudget + (noticeBlank ? 1 : 0) + 2 : 7
+  const asking = m.asking
+  const footLines = asking != null && asking != "" && noticeClipped ? [paint(core, TEALC) + clipVis(asking, cols) + R] : legendLines.map(line => fa + line + R)
+  const listFloor = overList ? max(0, min(5, rowsAvail - 4 - noticeBudget - max(0, footLines.length - 1))) : 5
+  const listBudget = max(listFloor, rowsAvail - chrome - max(0, footLines.length - 1))
+  let shownList = listLines
+  let shownEntry = listEntry
+  if (listLines.length > listBudget) {
+    const win = max(min(3, listFloor - 2), listBudget - 2)
+    const start = min(max(0, selPos - win / 2), listLines.length - win)
+    const end = start + win
+    shownList = win > 0 ? [fa + (start > 0 ? `\u{2191} ${start} more` : " ") + R, ...listLines.slice(start, end), fa + (end < listLines.length ? `\u{2193} ${listLines.length - end} more` : " ") + R] : []
+    shownEntry = win > 0 ? [-1, ...listEntry.slice(start, end), -1] : []
+  }
+  let lines = [iv + "MERCURY" + R + fa + " \u{b7} " + (m.title ?? "boot menu") + R]
+  const search = m.search
+  if (search != null) {
+    lines.push(menuSearchLine(core, search))
+  }
+  if (noticeLines.length > 0) {
+    lines = [...lines, ...noticeLines]
+    if (noticeBlank) {
+      lines.push("")
+    }
+  } else if (search == null) {
+    lines.push("")
+  }
+  const listStart = lines.length
+  lines = [...lines, ...shownList, ""]
+  const rowsW = cols - 4
+  const clamp = (s: string): string => m.fitLabels ? clipWords(s, rowsW) : s.length > rowsW ? s.slice(0, rowsW - 1) + "\u{2026}" : s
+  const summary = menuBelowFloor(cols, rowsAvail) ? `${m.title ?? "boot menu"} ${menuWantsLine(cols, rowsAvail)}` : m.selIdx >= 0 && m.selIdx < m.entries.length ? m.entries[m.selIdx].summary : ""
+  lines.push(fa + clamp(summary) + R)
+  lines = [...lines, ...footLines]
+  let blockW = 0
+  for (const l of lines) {
+    blockW = max(blockW, vis(l))
+  }
+  const left = m.steadyLeft ? 0 : max(0, (cols - blockW) / 2)
+  const legendAt = lines.length - footLines.length
+  let centered: string[] = []
+  for (let i = 0; i < lines.length; i += 1) {
+    const padded = spaces(left) + lines[i]
+    centered.push(i >= legendAt || vis(padded) <= cols ? padded : clipVis(padded, cols))
+  }
+  let entryLines: EntryLine[] = []
+  for (let k = 0; k < shownEntry.length; k += 1) {
+    if (shownEntry[k] >= 0) {
+      entryLines.push({ entry: shownEntry[k], line: listStart + k })
+    }
+  }
+  return { lines: centered, entryLines }
+}
