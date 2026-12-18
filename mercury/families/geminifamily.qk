@@ -5,14 +5,14 @@ function choose(model: string): route.Target | null {
     case "gemini-4-neon":
     case "gemini-4-hydrogen":
       return { family: "gemini", wire: "interactions", host: "generativelanguage.googleapis.com", port: 443, path: "/v1beta/interactions", model: id, auth: "x-goog-api-key", variant: "low+medium+high+xhigh" }
-    case "gemini-4-carbon":
+    case "gemini-4-carbon", "gemini-4-argon":
       return { family: "gemini", wire: "interactions", host: "generativelanguage.googleapis.com", port: 443, path: "/v1beta/interactions", model: id, auth: "x-goog-api-key", variant: "low+medium+high" }
-    case "gemini-3.8-flash":
+    case "gemini-3.8-flash", "gemini-3.7-flash", "gemini-2.5-pro":
     case "gemini-3.1-pro-preview":
     case "gemini-3.1-pro-preview-customtools":
       return { family: "gemini", wire: "generatecontent", host: "generativelanguage.googleapis.com", port: 443, path: `/v1beta/models/${id}:streamGenerateContent?alt=sse`, model: id, auth: "x-goog-api-key", variant: "low+medium+high" }
-    case "gemini-3.6-flash":
-    case "gemini-3.5-flash-lite":
+    case "gemini-3.6-flash", "gemini-3.5-flash":
+    case "gemini-3.5-flash-lite", "gemini-2.5-flash":
     case "gemini-3.1-flash-lite":
     case "gemini-3-flash-preview":
     case "gemini-robotics-er-2-preview":
