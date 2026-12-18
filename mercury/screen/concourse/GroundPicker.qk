@@ -1,0 +1,56 @@
+const ROW_CAP = 40
+
+const WINDOW_ROWS = 9
+
+const WIDTH = 74
+
+type GroundRow = { dir: string, base: string, isBoot: bool }
+
+function groundRows(bootGround: string, nowMs: int): GroundRow[] uses files, shell {
+  let out: GroundRow[] = [{ dir: bootGround, base: bootCardFacts.projectDisplayName(bootGround), isBoot: true }]
+  for (const p of bootCardFacts.workedInProjects("", nowMs)) {
+    if (!out.some(r => r.dir == p.dir)) {
+      out.push({ dir: p.dir, base: p.base, isBoot: false })
+    }
+  }
+  return out.slice(0, ROW_CAP)
+}
+
+function windowRows(popupRows: int): int {
+  return min(WINDOW_ROWS, max(1, popupRows - 6))
+}
+
+function GroundPicker(rows: GroundRow[], sel: int, currentGround: string, width: int, popupRows: int, hover: string, t: mercuryTokens.Tokens): string[] {
+  const inner = max(0, width - 4)
+  let body = [color.bold("REPO", t.infoText) + color.paint(" \u{2014} where new sessions launch; the whole harness follows", t.textMuted)]
+  const win = paneWindow.paneWindow(rows.length, sel, windowRows(popupRows))
+  if (win.above > 0) {
+    body.push(color.paint(`\u{2191} ${win.above} more`, t.textMuted))
+  }
+  for (let i = win.start; i < win.end; i += 1) {
+    const r = rows[i]
+    const selected = i == sel
+    const isCurrent = r.dir == currentGround
+    const zone = `ground-row:${i}`
+    const ink = isCurrent ? t.success : selected || hover == zone ? t.textPrimary : t.textSecondary
+    const name = `${isCurrent ? "\u{25cf} " : "  "}${r.base}`
+    const line = (selected ? color.bold(name, ink) : color.paint(name, ink)) + color.paint(`${r.isBoot ? " \u{b7} boot folder" : ""} \u{b7} ${r.dir}`, t.textMuted)
+    body.push(InteractiveRow.InteractiveRow([line], inner, { ...InteractiveRow.row(selected, false), renders: true }, zone, t)[0])
+  }
+  if (win.below > 0) {
+    body.push(color.paint(`\u{2193} ${win.below} more \u{2014} keep pressing \u{2193}`, t.textMuted))
+  }
+  body.push(color.paint("\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} launch here \u{b7} esc close", t.textMuted))
+  return roundBox(body, width, 1, t.info)
+}
+
+function roundBox(body: string[], width: int, padX: int, edge: int): string[] {
+  const inner = max(0, width - 2 - 2 * padX)
+  const pad = compositor.spaces(padX)
+  let out = [color.paint(`\u{256d}${repeat("\u{2500}", max(0, width - 2)).join("")}\u{256e}`, edge)]
+  for (const line of body) {
+    out.push(color.paint("\u{2502}", edge) + pad + glyphs.padTo(glyphs.truncateToWidth(line, inner), inner) + pad + color.paint("\u{2502}", edge))
+  }
+  out.push(color.paint(`\u{2570}${repeat("\u{2500}", max(0, width - 2)).join("")}\u{256f}`, edge))
+  return out
+}

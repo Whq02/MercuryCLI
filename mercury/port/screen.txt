@@ -591,3 +591,9 @@ src/screen/widgets/faces/sessionPickerModel.ts -> mercury/screen/widgets/faces/s
 src/screen/widgets/faces/SessionManagerView.tsx -> mercury/screen/widgets/faces/SessionManagerView.qk (d prune waits on sessions/transcripts/retentionSweep and daemon/switchboard/transcriptPruneDoor)
 src/screen/widgets/faces/session-manager/views.tsx -> mercury/screen/widgets/faces/SessionManagerView.qk (folded; the prune pane waits with d prune)
 src/screen/concourse/route/obligationControls.ts -> mercury/screen/concourse/route/obligationControls.qk (answerPermission waits for screen/concourse/GitOfferCard.tsx; claimObligation has no caller in today's screen)
+src/screen/concourse/GroundPicker.tsx -> mercury/screen/concourse/GroundPicker.qk
+src/screen/concourse/screen/modals.tsx -> mercury/screen/concourse/screen/modals.qk (gitOfferCardRows waits for screen/concourse/GitOfferCard.tsx)
+src/screen/concourse/screen/useConcourseAsks.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the repo choice is not yet written to the draft's seed overrides, which wait for screen/concourse/route/useConcourseDraftDispatch.ts, their reader)
+src/screen/concourse/screen/keys/modalKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded; the daemon offer waits for screen/concourse/route/useConcourseDraftDispatch.ts)
+src/screen/concourse/boardModalOwner.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: modalOwner; model-default, row-pick and git-offer wait for their modals)
+src/screen/concourse/splitView.ts -> mercury/screen/concourse/splitView.qk (splitAvailableAt; the toggle, ratio and geometry wait for screen/concourse/SplitChatPane.tsx)

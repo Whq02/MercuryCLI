@@ -1,0 +1,15 @@
+const BOARD_PANE_MIN_COLS = 80
+
+const CHAT_PANE_MIN_COLS = 40
+
+const SPLIT_MIN_ROWS = 22
+
+const SPLIT_DIVIDER_COLS = 1
+
+function splitMinCols(): int {
+  return BOARD_PANE_MIN_COLS + SPLIT_DIVIDER_COLS + CHAT_PANE_MIN_COLS
+}
+
+function splitAvailableAt(cols: int, rows: int): bool {
+  return cols >= splitMinCols() && rows >= SPLIT_MIN_ROWS
+}

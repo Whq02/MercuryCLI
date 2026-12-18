@@ -1,0 +1,103 @@
+type AtlasSection = { title: string, keys: controlManifest.Key[] }
+
+function optionLine(letter: string, words: string, zone: string, hover: string, ink: int, width: int, t: mercuryTokens.Tokens): string {
+  const fill = hover == zone
+  const line = color.bold(letter, ink) + color.paint(words, fill ? t.textPrimary : t.textSecondary)
+  return InteractiveRow.InteractiveRow([line], width, { ...InteractiveRow.row(false, false), directActivate: true, hoverStyle: "row-fill", renders: true }, zone, t)[0]
+}
+
+function TrustAskModal(cols: int, dir: string, hover: string, t: mercuryTokens.Tokens): string[] {
+  const width = min(70, max(44, cols - 8))
+  const inner = max(0, width - 6)
+  let body = [color.bold("UNTRUSTED FOLDER \u{2014} trust check", t.warning), ""]
+  for (const line of wrap.lines(`Mercury has not been trusted with ${dir} before. Sessions launched there run its code and read its settings.`, max(1, inner))) {
+    body.push(color.paint(line, t.textPrimary))
+  }
+  body.push("")
+  body.push(optionLine("y", " trust this folder \u{2014} switch to it", "trust-ask:allow", hover, t.warning, inner, t))
+  body.push(optionLine("n", " keep the current ground \u{2014} nothing changes", "trust-ask:decline", hover, t.warning, inner, t))
+  body.push("")
+  body.push(color.paint("esc keeps the current ground \u{b7} the grant persists in the trust ledger", t.textInstruction))
+  return GroundPicker.roundBox(body, PopupGutter.popupWidth(width, cols), 2, t.warning)
+}
+
+function CapacityAskModal(cols: int, hover: string, t: mercuryTokens.Tokens): string[] {
+  const width = min(64, max(44, cols - 8))
+  const inner = max(0, width - 6)
+  let body = [color.bold("FIRST BOOT \u{2014} capacity check", t.info), ""]
+  for (const line of wrap.lines("may I run a one-time check of this machine (cores, memory, other running agent CLIs) to size how many parallel sessions fit?", max(1, inner))) {
+    body.push(color.paint(line, t.textPrimary))
+  }
+  body.push("")
+  body.push(optionLine("y", " run it once", "capacity-ask:allow", hover, t.info, inner, t))
+  body.push(optionLine("n", " no probe \u{2014} the machine's own reading decides", "capacity-ask:decline", hover, t.info, inner, t))
+  body.push("")
+  body.push(color.paint("esc keeps the default \u{b7} asked once, never again", t.textInstruction))
+  return GroundPicker.roundBox(body, PopupGutter.popupWidth(width, cols), 2, t.info)
+}
+
+function stageOpts(selection: controlManifest.BoardSelectionClass | null, chatSession: bool): controlManifest.RegionOpts {
+  return { newSession: true, selection, parkedAs: null, chatSession, landing: false, olderBrowse: false, armed: false, liveDraftHeld: false, chordStaged: false, modelDefault: false, newlineShift: false }
+}
+
+function atlasSections(cols: int, rows: int, chat: bool, splitOn: bool, selection: controlManifest.BoardSelectionClass | null): AtlasSection[] {
+  const listSelection = selection != null && selection != "none" ? selection : null
+  let sections: AtlasSection[] = [
+    { title: "browse", keys: [...controlManifest.browseKeysFor(chat, null), controlManifest.CONCOURSE_HELP_KEY] },
+    { title: "needs you (rail)", keys: controlManifest.regionKeysFor("rail", stageOpts(null, false)) },
+    { title: "sessions (list)", keys: [...controlManifest.managerPaneKeysFor(true, selection == "paused"), ...controlManifest.withoutManagerPaneKeys(controlManifest.regionKeysFor("list", stageOpts(listSelection, false)))] },
+    { title: "live view (its composer)", keys: controlManifest.regionKeysFor("live", stageOpts(null, false)) }
+  ]
+  if (splitView.splitAvailableAt(cols, rows)) {
+    sections.push(splitOn ? { title: "split view (s toggles)", keys: controlManifest.regionKeysFor("chat", stageOpts(null, chat)) } : { title: "split view (s toggles)", keys: [{ keys: "s", label: "split view" }] })
+  }
+  return sections
+}
+
+function composedHeight(list: AtlasSection[], marker: bool): int {
+  let n = 0
+  for (const s of list) {
+    n += 1 + s.keys.length
+  }
+  return n + max(0, list.length - 1) + 3 + 2 + (marker ? 1 : 0)
+}
+
+type Atlas = { lines: string[], height: int, width: int }
+
+function ConcourseKeyAtlas(cols: int, rows: int, chat: bool, splitOn: bool, selection: controlManifest.BoardSelectionClass | null, system: string, t: mercuryTokens.Tokens): Atlas {
+  const sections = atlasSections(cols, rows, chat, splitOn, selection)
+  const maxHeight = max(7, rows - 2)
+  let shown = sections
+  let hidden = 0
+  while (shown.length > 1 && composedHeight(shown, hidden > 0) > maxHeight) {
+    shown = shown.slice(0, shown.length - 1)
+    hidden += 1
+  }
+  let keyCol = 12
+  for (const s of sections) {
+    for (const k of s.keys) {
+      keyCol = max(keyCol, wrap.width(keyHintLabel.keyHintLabel(k.keys, system)) + 1)
+    }
+  }
+  const width = 46 + (keyCol - 12)
+  let body = [color.bold("SESSION MANAGER \u{2014} keys", t.info)]
+  for (let si = 0; si < shown.length; si += 1) {
+    const s = shown[si]
+    if (si > 0) {
+      body.push("")
+    }
+    body.push(color.bold(s.title, t.infoText))
+    for (const k of s.keys) {
+      const label = keyHintLabel.keyHintLabel(k.keys, system)
+      body.push(color.paint(label, t.textPrimary) + compositor.spaces(max(0, keyCol - wrap.width(label))) + color.paint(k.label, t.textInstruction))
+    }
+  }
+  if (hidden > 0) {
+    body.push("")
+    body.push(color.paint(`\u{2026} ${hidden} more section${hidden == 1 ? "" : "s"} \u{2014} grow the window`, t.textMuted))
+  } else {
+    body.push("")
+  }
+  body.push(color.paint("esc close", t.textInstruction))
+  return { lines: GroundPicker.roundBox(body, PopupGutter.popupWidth(width, cols), 2, t.info), height: composedHeight(shown, hidden > 0) - 2, width }
+}

@@ -1,0 +1,29 @@
+let trueBootGround = ""
+
+door function bootGround(): string {
+  return trueBootGround
+}
+
+door function keepBootGround(dir: string) {
+  trueBootGround = dir
+}
+
+function applyHarnessGround(dir: string | null): string uses files, shell, screen {
+  if (bootGround() == "") {
+    keepBootGround(processState.getOriginalCwd())
+  }
+  const target = dir != null && dir.length > 0 ? dir : bootGround()
+  try {
+    files.chdir(target)
+  } catch (e: files.NotFound | files.Denied) {
+    return processState.getOriginalCwd()
+  }
+  filesCwd.keep(target)
+  filesCwd.settle("")
+  concurrentSessions.recordOwnFolder(target)
+  settings.resetSettingsCache()
+  instructionFiles.clearInstructionFileCaches()
+  requestContext.clearContexts()
+  focusedConnector.emitFocusedSessionConnectorChanged()
+  return target
+}

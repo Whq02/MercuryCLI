@@ -128,3 +128,4 @@ src/daemon/session-seat/spawnSwitch.ts -> mercury/daemon/session-seat/seatSpawnS
 src/daemon/session-seat/edges.ts -> mercury/daemon/session-seat/seatEdges.qk
 src/daemon/switchboard/bootBirthFacts.ts -> mercury/daemon/switchboard/bootBirthFacts.qk
 src/daemon/switchboard/bornSession.ts -> mercury/daemon/switchboard/bornSession.qk (missing: the settled refusals of the gemini, openrouter and huggingface catalogues)
+src/daemon/switchboard/harnessGround.ts -> mercury/daemon/switchboard/harnessGround.qk (the caches today's clears that ours keeps: settings, instruction files, request context; the rest hold none here)

@@ -50,6 +50,12 @@ type Board = {
   mirrorSeen: int,
   exitUntil: int,
   chordPending: bool,
+  groundPickerOpen: bool,
+  groundRows: GroundPicker.GroundRow[],
+  groundSel: int,
+  trustAsk: string,
+  capacityAsk: bool,
+  helpOpen: bool,
   broadcastArmed: bool,
   redirectIds: Map<string, string[]>,
   closeStageId: string,
@@ -576,7 +582,7 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
     splitOn: false,
     system: b.system,
     boardScroll: b.boardScroll,
-    groundPickerOpen: false,
+    groundPickerOpen: b.groundPickerOpen,
     newlineShift: b.newlineShift,
     hover: b.hover,
     glyphs: glyphsOf(b, now),
@@ -589,8 +595,34 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
   present(b, ConcourseLayout.ConcourseLayout(view, cols, termRows, now, t), cols, termRows, now)
 }
 
-function present(mut b: Board, drawn: string[], cols: int, termRows: int, now: int) uses screen {
+function overlay(under: string[], popup: string[], width: int, top: int, cols: int, termRows: int): string[] {
+  const host: PopupGutter.PopupBounds = { left: 0, top: 0, columns: cols, rows: termRows }
+  return PopupGutter.PopupGutter(under, popup, PopupGutter.popupGeometry(host, width, popup.length, top, true))
+}
+
+function withModals(b: Board, drawn: string[], cols: int, termRows: int): string[] uses files, shell {
+  const t = useMercuryTokens.tokens()
   let lines = drawn
+  if (b.helpOpen) {
+    const rows = sessionRowsOf(boardGroups(b))
+    const atlas = modals.ConcourseKeyAtlas(cols, termRows, focusedConnector.hasFocusedSession(), false, controlManifest.boardSelectionClassOf(selectedRow(b, rows)), b.system, t)
+    lines = overlay(lines, atlas.lines, atlas.width, (termRows - atlas.height) / 2, cols, termRows)
+  }
+  if (b.capacityAsk) {
+    lines = overlay(lines, modals.CapacityAskModal(cols, b.hover, t), min(64, max(44, cols - 8)), termRows / 2 - 5, cols, termRows)
+  }
+  if (b.groundPickerOpen) {
+    const width = PopupGutter.popupWidth(GroundPicker.WIDTH, cols)
+    lines = overlay(lines, GroundPicker.GroundPicker(b.groundRows, b.groundSel, filesCwd.getCwd(""), width, max(0, termRows - 2), b.hover, t), GroundPicker.WIDTH, termRows / 2 - 9, cols, termRows)
+  }
+  if (b.trustAsk != "") {
+    lines = overlay(lines, modals.TrustAskModal(cols, b.trustAsk, b.hover, t), min(70, max(44, cols - 8)), termRows / 2 - 5, cols, termRows)
+  }
+  return lines
+}
+
+function present(mut b: Board, drawn: string[], cols: int, termRows: int, now: int) uses screen, files, shell {
+  let lines = withModals(b, drawn, cols, termRows)
   if (b.exitUntil > now && termRows > 0) {
     lines[termRows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
   }
@@ -711,7 +743,11 @@ function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId:
   }
   const door = row?.door
   if (door != null) {
-    b.note = { tone: "muted", text: door.kind == "switch-project" ? "switching the board's ground is not built yet \u{2014} waits for screen/concourse/screen/useConcourseAsks.ts" : "the repo picker is not built yet \u{2014} waits for screen/concourse/GroundPicker.tsx" }
+    if (door.kind == "switch-project") {
+      pickGround(b, door.dir, now)
+    } else {
+      openGroundPicker(b, now)
+    }
     return
   }
   const parked = row != null && row.state == "parked"
@@ -917,6 +953,122 @@ function clearLiveDraft(mut b: Board) {
   b.liveUndo = lineDraft.newDraftUndo()
 }
 
+function modalOwner(b: Board): string {
+  return b.trustAsk != "" ? "trust-ask" : b.groundPickerOpen ? "ground-picker" : b.capacityAsk ? "capacity-ask" : b.helpOpen ? "help" : ""
+}
+
+function openGroundPicker(mut b: Board, now: int) uses files, shell {
+  b.groundRows = GroundPicker.groundRows(processState.getOriginalCwd(), now)
+  const current = filesCwd.getCwd("")
+  b.groundSel = 0
+  for (let i = 0; i < b.groundRows.length; i += 1) {
+    if (b.groundRows[i].dir == current) {
+      b.groundSel = i
+      break
+    }
+  }
+  b.groundPickerOpen = true
+}
+
+function applyGround(mut b: Board, dir: string | null, now: int) uses files, shell, screen {
+  const target = dir != null && dir.length > 0 ? dir : null
+  const applied = harnessGround.applyHarnessGround(target)
+  if (target != null && applied != target) {
+    noteControl(b, "strip:composer", { state: "failed", reason: `Could not switch to ${target} \u{2014} stayed in ${applied}; pick the repo again.` })
+  }
+  b.note = { tone: "muted", text: target == null ? "repo \u{2192} the boot folder \u{2014} new sessions launch there" : `repo \u{2192} ${paths.basename("posix", target)} \u{2014} new sessions launch there` }
+  rebuild(b, now)
+}
+
+function pickGround(mut b: Board, dir: string | null, now: int) uses files, shell, screen {
+  b.groundPickerOpen = false
+  if (dir != null && !trust.isPathTrusted(dir)) {
+    b.trustAsk = dir
+    return
+  }
+  applyGround(b, dir, now)
+}
+
+function answerTrustAsk(mut b: Board, trusted: bool, now: int) uses files, shell, screen, clock {
+  const dir = b.trustAsk
+  b.trustAsk = ""
+  if (dir == "") {
+    return
+  }
+  if (!trusted) {
+    const cwd = processState.getOriginalCwd()
+    const name = paths.basename("posix", cwd)
+    b.note = { tone: "muted", text: `kept on ${name != "" ? name : cwd} \u{2014} ${paths.basename("posix", dir)} stays untrusted` }
+    return
+  }
+  trust.setPathTrusted(dir)
+  applyGround(b, dir, now)
+}
+
+function answerCapacityAsk(mut b: Board, allowed: bool) uses files, shell, clock, random, screen {
+  b.capacityAsk = false
+  const decided = capacityCheck.recordCapacityDecision(allowed)
+  b.note = { tone: "muted", text: capacityCheck.capacityDecisionReceipt(allowed, decided.recommendedSeats) }
+}
+
+function deliberate(key: keys.Key, letter: string): bool {
+  return key.name == "text" && !key.ctrl && !key.alt && key.text.toLowerCase() == letter
+}
+
+function modalKeys(mut b: Board, owner: string, key: keys.Key, now: int) uses files, shell, screen, clock, random {
+  if (owner == "help") {
+    if (key.name == "escape" || key.name == "enter" || plainText(key, "?")) {
+      b.helpOpen = false
+    }
+    return
+  }
+  if (owner == "capacity-ask" || owner == "trust-ask") {
+    const answer = deliberate(key, "y") ? 1 : key.name == "escape" || deliberate(key, "n") ? 0 : -1
+    if (answer >= 0) {
+      if (owner == "capacity-ask") {
+        answerCapacityAsk(b, answer == 1)
+      } else {
+        answerTrustAsk(b, answer == 1, now)
+      }
+    }
+    return
+  }
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (action == "cancel") {
+    b.groundPickerOpen = false
+  } else if (action == "activate") {
+    if (b.groundSel < b.groundRows.length) {
+      const row = b.groundRows[b.groundSel]
+      pickGround(b, row.isBoot ? null : row.dir, now)
+    }
+  } else if (action != null) {
+    const target = navSemantics.applyNavMotion(action, b.groundSel, b.groundRows.length, 1, GroundPicker.windowRows(max(0, screen.rows() - 2)))
+    if (target != null) {
+      b.groundSel = target
+    }
+  }
+}
+
+function modalClick(mut b: Board, owner: string, action: string, now: int) uses files, shell, screen, clock, random {
+  match (action) {
+    "trust-ask:allow" => answerTrustAsk(b, true, now),
+    "trust-ask:decline" => answerTrustAsk(b, false, now),
+    "capacity-ask:allow" => answerCapacityAsk(b, true),
+    "capacity-ask:decline" => answerCapacityAsk(b, false),
+    _ => {
+      if (owner == "ground-picker" && action.startsWith("ground-row:")) {
+        const at = int(action.slice(11)) ?? 0
+        if (at == b.groundSel && at < b.groundRows.length) {
+          const row = b.groundRows[at]
+          pickGround(b, row.isBoot ? null : row.dir, now)
+        } else {
+          b.groundSel = at
+        }
+      }
+    }
+  }
+}
+
 function closeChordGesture(mut b: Board, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, network, clock, random, screen, secrets {
   const sel = selectedRow(b, rows)
   if (sel == null) {
@@ -1081,7 +1233,7 @@ function liveKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
     return
   }
   if (plainText(key, "?") && b.liveDraft.text.length == 0) {
-    notBuilt(b, "the key atlas", "screen/concourse/screen/modals.tsx")
+    b.helpOpen = true
     return
   }
   const gate = b.markedIds.length >= 2 || b.composeContext.kind != "chat" ? "" : liveComposerGate(b, sel)
@@ -1174,7 +1326,7 @@ function takeObligationDoor(mut b: Board, rows: contracts.ConcourseRowV1[], o: c
   const home = o.foreignProject
   if (home != null) {
     if (trust.isPathTrusted(home.dir)) {
-      notBuilt(b, "switching the board's ground", "daemon/switchboard/harnessGround.ts")
+      applyGround(b, home.dir, now)
     } else {
       const cwd = processState.getOriginalCwd()
       const name = paths.basename("posix", cwd)
@@ -1320,7 +1472,7 @@ function clicked(mut b: Board, action: string, rows: contracts.ConcourseRowV1[],
   match (action) {
     "new" | "new-tab" => b.landing = { kind: "new", record: "", dir: "" },
     "focus-list" => b.region = "list",
-    "ground" => notBuilt(b, "the repo picker", "screen/concourse/GroundPicker.tsx"),
+    "ground" => openGroundPicker(b, now),
     "mirror-enter" => enterSession(b, rows, b.boardSel ?? "", true, now),
     "mirror-newest" => b.mirrorScroll = 0,
     "retry" => rebuild(b, now),
@@ -1339,6 +1491,18 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
     return
   }
   const m = key.mouse
+  const owner = modalOwner(b)
+  if (owner != "") {
+    if (m == null) {
+      modalKeys(b, owner, key, now)
+    } else {
+      b.hover = click.hit(b.zones, m.row, m.column)
+      if (m.action == "press" && m.button == "left" && b.hover != "") {
+        modalClick(b, owner, b.hover, now)
+      }
+    }
+    return
+  }
   if (m != null) {
     b.hover = click.hit(b.zones, m.row, m.column)
     if (m.action == "wheelup" || m.action == "wheeldown") {
@@ -1370,7 +1534,7 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
     return
   }
   if (key.name == "text" && key.ctrl && key.text == "g") {
-    notBuilt(b, "the repo picker", "screen/concourse/GroundPicker.tsx")
+    openGroundPicker(b, now)
     return
   }
   if (key.name == "escape") {
@@ -1393,7 +1557,7 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
   }
   if (plainText(key, "?")) {
     if (b.region != "live") {
-      notBuilt(b, "the key atlas", "screen/concourse/screen/modals.tsx")
+      b.helpOpen = true
     }
     if (b.region != "live") {
       return
@@ -1450,6 +1614,12 @@ function start(now: int): Board uses files, shell, clock, random, secrets {
     mirrorSeen: 0,
     exitUntil: 0,
     chordPending: false,
+    groundPickerOpen: false,
+    groundRows: [],
+    groundSel: 0,
+    trustAsk: "",
+    capacityAsk: capacityCheck.needsCapacityAsk(),
+    helpOpen: false,
     broadcastArmed: false,
     redirectIds: new Map(),
     closeStageId: "",
