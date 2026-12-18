@@ -292,7 +292,6 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             heard(w, board, part.text, turn.at)
           } else if (text.operatorWordsOf(part.text) != null) {
             w.rows.push({ kind: "prompt", at: turn.at, text: text.operatorWordsOf(part.text) ?? "", drained: true })
-          } else if (part.meta == true) {
           } else if (UserCommandMessage.isCommand(part.text)) {
             const shown = UserCommandMessage.UserCommandMessage(part.text)
             if (shown != "") {

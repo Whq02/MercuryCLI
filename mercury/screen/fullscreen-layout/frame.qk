@@ -10,7 +10,8 @@ function centre(a: Args, width: int, height: int): Centre {
     const band = a.isCompact ? CompactIdentityBand.rows(a.state, width, a.rows) : []
     const room = max(0, height - band.length)
     const drawn = pane.draw(shown, width, room)
-    return { rows: [...compositor.block(band, width, min(band.length, height)), ...compositor.block(drawn.rows, width, room)], pane: pane.placed(drawn.pane, min(band.length, height), 0, 0), band: min(band.length, height) }
+    const lead = max(0, min(1, room - drawn.rows.length))
+    return { rows: [...compositor.block(band, width, min(band.length, height)), ...repeat("", lead), ...compositor.block(drawn.rows, width, room - lead)], pane: pane.placed(drawn.pane, min(band.length, height), 0, lead), band: min(band.length, height) }
   }
   const inner = max(0, height - 2)
   const drawn = pane.draw(shown, max(1, width - 4), inner)
