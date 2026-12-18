@@ -266,7 +266,10 @@ function granted(updates: permissions.PermissionUpdate[]) uses files, shell, clo
     return
   }
   permissionUpdate.persistPermissionUpdates(updates)
-  permissionDoor.setToolPermissionContext(permissionUpdate.applyPermissionUpdates(permissionDoor.toolPermissionContext(), updates, "permission-answer"))
+  const before = permissionDoor.toolPermissionContext()
+  const after = permissionUpdate.applyPermissionUpdates(before, updates, "permission-answer")
+  permissionDoor.setToolPermissionContext(after)
+  onChangeAppState.permissionModeChanged(before.mode, after.mode)
   for (const update of updates) {
     if (update.type == "setMode") {
       runtimePosture.noteOperatorMode(update.mode)
