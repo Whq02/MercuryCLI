@@ -92,18 +92,18 @@ function contentSize(questions: interviewContracts.InterviewQuestion[], rows: in
   return [max(MIN_CONTENT_HEIGHT, min(max(MIN_CONTENT_HEIGHT, rows - 15), height)), max(40, width)]
 }
 
-function context(s: State, questions: interviewContracts.InterviewQuestion[], index: int, mode: string, editor: string, columns: int, rows: int): QuestionView.Ctx {
+function context(s: State, questions: interviewContracts.InterviewQuestion[], index: int, editor: string, columns: int, rows: int): QuestionView.Ctx {
   const q = questions[index]
   const qs = s.session.questions.get(q.id)
   const size = contentSize(questions, rows)
-  return { question: q, questions, index, answers: answersOf(s.session, questions), state: qs == null ? questionState.empty() : questionState.projectQuestionState(qs), hideSubmitTab: hideSubmitTab(questions), contentHeight: size[0], contentWidth: size[1], apollo: mode == "apollo", inTextInput: s.inTextInput, editor, columns, rows }
+  return { question: q, questions, index, answers: answersOf(s.session, questions), state: qs == null ? questionState.empty() : questionState.projectQuestionState(qs), hideSubmitTab: hideSubmitTab(questions), contentHeight: size[0], contentWidth: size[1], inTextInput: s.inTextInput, editor, columns, rows }
 }
 
 function reviewOptions(s: State, questions: interviewContracts.InterviewQuestion[]): optionMap.SelectOption[] {
   return SubmitQuestionsView.optionsOf(questions, answersOf(s.session, questions), notesOf(s.session, questions))
 }
 
-function refreshed(s: State, mode: string, columns: int): State {
+function refreshed(s: State, columns: int): State {
   const focus = s.session.focus ?? ""
   if (focus == s.shown) {
     return s
@@ -115,7 +115,7 @@ function refreshed(s: State, mode: string, columns: int): State {
   if (focus == "review") {
     return { ...s, shown: focus, review: Select.start(reviewOptions(s, questions), 5, null, s.reviewFocus == "" ? null : s.reviewFocus) }
   }
-  const ctx = context(s, questions, currentIndex(s, questions), mode, "", columns, 0)
+  const ctx = context(s, questions, currentIndex(s, questions), "", columns, 0)
   const view = QuestionView.start(ctx)
   return { ...s, shown: focus, view, inTextInput: QuestionView.inText(view, ctx) }
 }
@@ -125,7 +125,7 @@ function start(): State {
   const empty = optionMap.navOptions([])
   const nav = useSelectNavigation.createNavigationState(empty, 5, -1)
   const blank: QuestionView.State = { key: "", footer: false, other: false, submitFocused: false, emptyOtherHint: false, wasSubmitFocused: false, single: { nav, value: null, inputs: new Map() }, multi: { nav, selected: [], inputs: new Map(), submitFocused: false }, preview: { focusedIndex: 0, footer: false, inNotes: false, notes: SelectInputOption.field("") } }
-  return refreshed({ session, ops: [], seq: 0, inTextInput: false, reviewFocus: "", editReturn: "", shown: "-", view: blank, review: { nav, value: null, inputs: new Map() } }, "", 0)
+  return refreshed({ session, ops: [], seq: 0, inTextInput: false, reviewFocus: "", editReturn: "", shown: "-", view: blank, review: { nav, value: null, inputs: new Map() } }, 0)
 }
 
 function eventOf(op: Op, eventId: string): interviewContracts.InterviewEvent {
@@ -245,7 +245,7 @@ function tabPrevious(s: State, questions: interviewContracts.InterviewQuestion[]
   return index <= 0 ? s : navigated(s, questions[index - 1].id)
 }
 
-function intended(s0: State, q: interviewContracts.InterviewQuestion, questions: interviewContracts.InterviewQuestion[], intents: QuestionView.Intent[], mode: string, columns: int): Pressed {
+function intended(s0: State, q: interviewContracts.InterviewQuestion, questions: interviewContracts.InterviewQuestion[], intents: QuestionView.Intent[], columns: int): Pressed {
   let s = s0
   for (const intent of intents) {
     if (intent.kind == "update") {
@@ -267,19 +267,19 @@ function intended(s0: State, q: interviewContracts.InterviewQuestion, questions:
     } else if (intent.kind == "textFocus") {
       s = { ...s, inTextInput: intent.on }
     } else if (intent.kind == "editor") {
-      return { state: refreshed(s, mode, columns), answer: null, edit: intent.text }
+      return { state: refreshed(s, columns), answer: null, edit: intent.text }
     }
   }
-  return { state: refreshed(s, mode, columns), answer: null, edit: null }
+  return { state: refreshed(s, columns), answer: null, edit: null }
 }
 
-function pressReview(s: State, questions: interviewContracts.InterviewQuestion[], key: keys.Key, mode: string, columns: int): Pressed {
+function pressReview(s: State, questions: interviewContracts.InterviewQuestion[], key: keys.Key, columns: int): Pressed {
   const tab = QuestionView.tabKey(key)
   if (tab == "tabNext") {
-    return { state: refreshed(tabNext(s, questions), mode, columns), answer: null, edit: null }
+    return { state: refreshed(tabNext(s, questions), columns), answer: null, edit: null }
   }
   if (tab == "tabPrevious") {
-    return { state: refreshed(tabPrevious(s, questions), mode, columns), answer: null, edit: null }
+    return { state: refreshed(tabPrevious(s, questions), columns), answer: null, edit: null }
   }
   const out = Select.press(s.review, SubmitQuestionsView.props(reviewOptions(s, questions)), key, columns)
   const next = { ...s, review: out.state }
@@ -292,24 +292,24 @@ function pressReview(s: State, questions: interviewContracts.InterviewQuestion[]
   if (out.event == "change") {
     for (const q of questions) {
       if (q.text == out.value) {
-        return { state: refreshed(navigated({ ...next, editReturn: q.text }, q.id), mode, columns), answer: null, edit: null }
+        return { state: refreshed(navigated({ ...next, editReturn: q.text }, q.id), columns), answer: null, edit: null }
       }
     }
   }
   return { state: next, answer: null, edit: null }
 }
 
-function press(s: State, key: keys.Key, mode: string, columns: int): Pressed {
+function press(s: State, key: keys.Key, columns: int): Pressed {
   const questions = questionsOf(s.session)
   if (questions.length == 0) {
     return { state: s, answer: null, edit: null }
   }
   if (isReview(s)) {
-    return pressReview(s, questions, key, mode, columns)
+    return pressReview(s, questions, key, columns)
   }
   const index = currentIndex(s, questions)
-  const out = QuestionView.press(s.view, context(s, questions, index, mode, "", columns, 0), key)
-  return intended({ ...s, view: out.state }, questions[index], questions, out.intents, mode, columns)
+  const out = QuestionView.press(s.view, context(s, questions, index, "", columns, 0), key)
+  return intended({ ...s, view: out.state }, questions[index], questions, out.intents, columns)
 }
 
 function edited(s: State, content: string): State {
@@ -318,11 +318,11 @@ function edited(s: State, content: string): State {
     return s
   }
   const index = currentIndex(s, questions)
-  const out = QuestionView.edited(s.view, context(s, questions, index, "", "", 0, 0), content)
-  return intended({ ...s, view: out.state }, questions[index], questions, out.intents, "", 0).state
+  const out = QuestionView.edited(s.view, context(s, questions, index, "", 0, 0), content)
+  return intended({ ...s, view: out.state }, questions[index], questions, out.intents, 0).state
 }
 
-function QuestionPermissionRequest(s: State, mode: string, editor: string, columns: int, rows: int): string[] {
+function QuestionPermissionRequest(s: State, editor: string, columns: int, rows: int): string[] {
   const questions = questionsOf(s.session)
   if (questions.length == 0) {
     return []
@@ -331,7 +331,7 @@ function QuestionPermissionRequest(s: State, mode: string, editor: string, colum
     const answers = answersOf(s.session, questions)
     return SubmitQuestionsView.SubmitQuestionsView(s.review, reviewOptions(s, questions), questions, answers, questions.every(q => answers.has(q.text)), contentSize(questions, rows)[0], columns)
   }
-  return QuestionView.QuestionView(s.view, context(s, questions, currentIndex(s, questions), mode, editor, columns, rows))
+  return QuestionView.QuestionView(s.view, context(s, questions, currentIndex(s, questions), editor, columns, rows))
 }
 
 function present(given: json.Value, toolUseId: string) uses files, shell, clock, random {

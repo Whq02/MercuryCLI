@@ -39,12 +39,12 @@ function answeredWith(c: useComposerState.Composer, answer: PermissionRequest.An
 
 type Asked = { composer: useComposerState.Composer, edit: string | null }
 
-function pressed(c: useComposerState.Composer, key: keys.Key, columns: int, mode: string, now: int): Asked {
+function pressed(c: useComposerState.Composer, key: keys.Key, columns: int, now: int): Asked {
   const asking = c.permission
   if (asking == null) {
     return { composer: c, edit: null }
   }
-  const out = PermissionRequest.press(asking, key, columns, mode, now, c.input.text)
+  const out = PermissionRequest.press(asking, key, columns, now, c.input.text)
   const answer = out.answer
   const wanted = out.explain == true ? asking.ask.id : c.explainWanted
   const seed = out.seed ?? ""
