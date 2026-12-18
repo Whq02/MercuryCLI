@@ -57,6 +57,12 @@ function installed(h: int): int {
   return syscall(SYSINFO, facts, 0, 0, 0, 0, 0) == 0 ? load(facts + 32) * (load(facts + 104) & 0xffffffff) : 0
 }
 
+function kernel(h: int): int {
+  const facts = rt_heap.alloc(h, 400)
+  const read = syscall(UNAME, facts, 0, 0, 0, 0, 0)
+  return rt_heap.freed(h, facts, rt_text.from(h, facts + 130, read < 0 ? 0 : rt_bytes.strlen(facts + 130)))
+}
+
 function available(h: int): int {
   const facts = h + layout.SCRATCH
   const text = pseudo(h, literal("/proc/meminfo"))

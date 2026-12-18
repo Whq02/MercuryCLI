@@ -19,6 +19,16 @@ function installed(h: int): int {
   return syscall(202, cell, 2, cell + 8, cell + 16, 0, 0) == 0 ? load(cell + 8) : 0
 }
 
+function kernel(h: int): int {
+  const named = rt_text.make(h, 256)
+  const cell = h + layout.SCRATCH
+  store(cell, 1 | 2 << 32)
+  store(cell + 8, 256)
+  const read = syscall(202, cell, 2, named + layout.TEXT, cell + 8, 0, 0)
+  store(named + layout.LENGTH, read == 0 ? rt_bytes.strlen(named + layout.TEXT) : 0)
+  return named
+}
+
 function available(h: int): int {
   return (counted(h, literal("vm.page_free_count")) + counted(h, literal("vm.page_speculative_count"))) * counted(h, literal("hw.pagesize"))
 }
@@ -1627,7 +1637,7 @@ function alive(h: int, pid: int): int {
 }
 
 function signal(h: int, pid: int, number: int): int {
-  const local = number == 10 ? 30 : number == 12 ? 31 : number == 18 ? 19 : number == 19 ? 17 : number
+  const local = number == 10 ? 30 : number == 12 ? 31 : number == 18 ? 19 : number == 19 ? 17 : number == 20 ? 18 : number
   return syscall(37, pid, local, 1, 0, 0, 0) == 0 ? 1 : 0
 }
 

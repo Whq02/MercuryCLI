@@ -364,7 +364,7 @@ function signal(h: int, pid: int, name: int): int {
   for (let i = size - 1; i >= skip && size - skip < 8; i -= 1) {
     word = word << 8 | load8(name + layout.TEXT + i)
   }
-  const number = word == 0x4d524554 ? 15 : word == 0x4c4c494b ? 9 : word == 0x544e49 ? 2 : word == 0x505548 ? 1 : word == 0x54495551 ? 3 : word == 0x31525355 ? 10 : word == 0x32525355 ? 12 : word == 0x504f5453 ? 19 : word == 0x544e4f43 ? 18 : 0
+  const number = word == 0x4d524554 ? 15 : word == 0x4c4c494b ? 9 : word == 0x544e49 ? 2 : word == 0x505548 ? 1 : word == 0x54495551 ? 3 : word == 0x31525355 ? 10 : word == 0x32525355 ? 12 : word == 0x504f5453 ? 19 : word == 0x544e4f43 ? 18 : word == 0x50545354 ? 20 : word == 0x4e495454 ? 21 : word == 0x554f5454 ? 22 : 0
   return number == 0 ? 0 : rt_os.signal(h, pid, number)
 }
 

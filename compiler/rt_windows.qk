@@ -74,6 +74,13 @@ function installed(h: int): int {
   return (syscall(MEMORY_STATUS, status, 0, 0, 0, 0, 0) & 0xffffffff) != 0 ? load(status + 8) : 0
 }
 
+function kernel(h: int): int {
+  const dot = literal(".")
+  const major = rt_num.text(h, load(0x7ffe026c) & 0xffffffff)
+  const minor = rt_num.text(h, load(0x7ffe0270) & 0xffffffff)
+  return rt_text.join(h, rt_text.join(h, major, dot), rt_text.join(h, rt_text.join(h, minor, dot), rt_num.text(h, load(0x7ffe0260) & 0xffffffff)))
+}
+
 function available(h: int): int {
   const status = h + layout.SCRATCH
   store(status, 64)
