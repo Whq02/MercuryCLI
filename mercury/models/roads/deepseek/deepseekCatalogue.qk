@@ -1,20 +1,8 @@
-type DeepseekLiveModel = { id: string, ownedBy?: string, displayName?: string, contextWindow?: int, outputMax?: int, images?: bool, efforts?: string[], defaultEffort?: string }
-
-type DeepseekCatalogueRow = { id: string, ownedBy?: string, displayName: string, contextWindow?: int, outputMax?: int, images?: bool, efforts?: string[], defaultEffort?: string, observedAt: string, listedLive: bool }
-
-type DeepseekCatalogueRows = { rows: DeepseekCatalogueRow[], source: compatRoadCatalogue.Source }
-
-type DeepseekCatalogueSnapshot = { models: DeepseekLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
-
-type Listed = { models: DeepseekLiveModel[], error: string, status: int }
-
-let models: DeepseekLiveModel[] = []
-
 function stated(value: json.Value): string | null {
   return value != null && value.kind == "string" && value.string.trim() != "" ? value.string : null
 }
 
-function decodeDeepseekModel(raw: json.Value): DeepseekLiveModel | null {
+function decodeDeepseekModel(raw: json.Value): compatRoadCatalogue.Live | null {
   if (raw == null || raw.kind != "map") {
     return null
   }
@@ -40,150 +28,56 @@ function decodeDeepseekModel(raw: json.Value): DeepseekLiveModel | null {
     images = modalities.list.some(value => value != null && value.kind == "string" && value.string == "image")
   }
   const defaultEffort = stated(wirecore.at(effort, "default_level"))
-  let name = stated(wirecore.at(raw, "name"))
-  if (name == null) {
-    name = stated(wirecore.at(raw, "display_name"))
-  }
-  let displayName: string | null = null
-  if (name != null) {
-    displayName = name.trim()
-  }
+  const name = stated(wirecore.at(raw, "name")) ?? stated(wirecore.at(raw, "display_name"))
   return {
-    id: id.trim(),
+    id: deepseekPins.deepseekCurrentModelId(id.trim().toLowerCase()),
+    created: 0,
     ownedBy: stated(wirecore.at(raw, "owned_by")),
-    displayName,
+    displayName: name == null ? null : name.trim(),
     contextWindow: catalogueBody.positive(raw, "context_window"),
     outputMax: catalogueBody.positive(raw, "max_output_tokens"),
-    images,
+    vision: images,
     efforts,
     defaultEffort: defaultEffort != null && efforts != null && efforts.includes(defaultEffort) ? defaultEffort : null
   }
 }
 
-function fetchDeepseekLiveModels(): Listed uses files, shell, network, secrets {
-  const got = compatRoadCatalogue.fetchRoadModelsBody("deepseek", "deepseek", `${deepseekAccounts.deepseekApiBase()}/models`)
-  if (got.error != "") {
-    return { models: [], error: got.error, status: 0 }
-  }
-  const data = wirecore.at(got.parsed, "data")
-  const listed = data != null && data.kind == "list"
-  let read: DeepseekLiveModel[] = []
-  for (const raw of wirecore.list(got.parsed, "data")) {
-    const model = decodeDeepseekModel(raw)
-    if (model != null) {
-      read.push(model)
+function deepseekRank(model: compatRoadCatalogue.Live): int {
+  for (let index = 0; index < deepseekPins.DEEPSEEK_DISPLAY_PINS.length; index += 1) {
+    if (deepseekPins.DEEPSEEK_DISPLAY_PINS[index].id == model.id) {
+      return index
     }
   }
-  return { models: read, error: catalogueBody.checkCatalogueRows("deepseek", listed, wirecore.list(got.parsed, "data").length, read.length), status: 0 }
+  return deepseekPins.DEEPSEEK_DISPLAY_PINS.length
 }
 
-door function kept(): DeepseekLiveModel[] {
-  return models
+function deepseekRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const pin = deepseekPins.deepseekDisplayPin(model.id)
+  const facts = model.displayName != null || model.contextWindow != null || model.outputMax != null || model.vision != null
+  return { id: model.id, displayName: model.displayName ?? pin?.displayName ?? deepseekPins.deepseekDisplayName(model.id), observedAt: pin != null && !facts ? pin.observedAt : compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
 }
 
-door function keep(next: DeepseekLiveModel[]): bool {
-  const changed = models != next
-  models = next
-  return changed
+function deepseekPinRows(): compatRoadCatalogue.Row[] {
+  return deepseekPins.DEEPSEEK_DISPLAY_PINS.map(pin => ({ id: pin.id, displayName: pin.displayName, observedAt: pin.observedAt, contextWindow: pin.contextWindow, listedLive: false }))
 }
 
-function getCachedDeepseekCatalogue(): DeepseekCatalogueSnapshot | null {
-  const reading = compatRoadCatalogue.reading("deepseek")
-  if (reading == null || !accountSlots.credentialed("deepseek")) {
-    return null
-  }
-  return { models: kept(), fetchedAtMs: reading.fetchedAtMs, lastAttemptAtMs: reading.lastAttemptAtMs, lastError: reading.lastError }
+function deepseekPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = deepseekPins.deepseekDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
 }
 
-function refreshDeepseekCatalogue(force: bool, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
-  if (!accountSlots.credentialed("deepseek") || !compatRoadCatalogue.due("deepseek", force, now)) {
-    return "idle"
-  }
-  const before = compatRoadCatalogue.reading("deepseek")
-  const listed = fetchDeepseekLiveModels()
-  let changed = false
-  if (listed.error == "") {
-    changed = keep(listed.models) && before != null && before.fetchedAtMs > 0
-    compatRoadCatalogue.landed("deepseek", 0, now)
-  } else if (compatRoadCatalogue.failed("deepseek", listed.error, listed.status, now)) {
-    keep([])
-  }
-  catalogueEpoch.bumpCatalogueEpoch()
-  return changed ? "changed" : "read"
+function deepseekWireId(id: string): string {
+  return deepseekPins.deepseekCurrentModelId(id.trim())
 }
 
-function deepseekLiveModel(id: string): DeepseekLiveModel | null {
-  const snapshot = getCachedDeepseekCatalogue()
-  if (snapshot == null) {
-    return null
-  }
-  const current = deepseekPins.deepseekCurrentModelId(id.trim().toLowerCase())
-  return snapshot.models.find(model => deepseekPins.deepseekCurrentModelId(model.id.trim().toLowerCase()) == current)
+function deepseekLiveModel(id: string): compatRoadCatalogue.Live | null {
+  return compatRoadCatalogue.listedModel("deepseek", compatRoadCatalogue.held("deepseek"), deepseekPins.deepseekCurrentModelId(id.trim().toLowerCase()))
 }
 
-function nothingUsable(snapshot: DeepseekCatalogueSnapshot | null): bool {
-  return snapshot == null || (snapshot.models.length == 0 && snapshot.lastError != null)
+function deepseekEfforts(id: string): string[] {
+  return deepseekPins.deepseekEfforts(id, deepseekLiveModel(id)?.efforts)
 }
 
-function kickDeepseekCatalogue(now: int): bool uses files, shell, network, secrets {
-  if (!nothingUsable(getCachedDeepseekCatalogue())) {
-    return false
-  }
-  return refreshDeepseekCatalogue(false, now) != "idle"
-}
-
-function pinRow(pin: deepseekPins.DeepseekDisplayPin, listedLive: bool): DeepseekCatalogueRow {
-  return { id: pin.id, displayName: pin.displayName, observedAt: pin.observedAt, contextWindow: pin.contextWindow, outputMax: pin.outputMax, images: pin.images, listedLive }
-}
-
-function deepseekCatalogueRows(): DeepseekCatalogueRows {
-  const snapshot = getCachedDeepseekCatalogue()
-  if (snapshot == null) {
-    return { rows: deepseekPins.DEEPSEEK_DISPLAY_PINS.map(pin => pinRow(pin, false)), source: compatRoadCatalogue.pins() }
-  }
-  const state = catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
-  if (state == "pins" || state == "unread") {
-    return { rows: deepseekPins.DEEPSEEK_DISPLAY_PINS.map(pin => pinRow(pin, false)), source: compatRoadCatalogue.pins() }
-  }
-  const fetchedOn = compatRoadCatalogue.day(snapshot.fetchedAtMs)
-  const listed = snapshot.models.map(model => deepseekPins.deepseekCurrentModelId(model.id.trim().toLowerCase()))
-  let rows: DeepseekCatalogueRow[] = []
-  let taken: string[] = []
-  for (const pin of deepseekPins.DEEPSEEK_DISPLAY_PINS) {
-    const live = deepseekLiveModel(pin.id)
-    if (!listed.includes(pin.id) || live == null) {
-      continue
-    }
-    const hasFacts = live.displayName != null || live.contextWindow != null || live.outputMax != null || live.images != null
-    rows.push({
-      id: pin.id,
-      ownedBy: live.ownedBy,
-      displayName: live.displayName ?? pin.displayName,
-      contextWindow: live.contextWindow ?? pin.contextWindow,
-      outputMax: live.outputMax ?? pin.outputMax,
-      images: live.images ?? pin.images,
-      efforts: live.efforts,
-      defaultEffort: live.defaultEffort,
-      observedAt: hasFacts ? fetchedOn : pin.observedAt,
-      listedLive: true
-    })
-    taken.push(pin.id)
-  }
-  for (const model of snapshot.models) {
-    const id = deepseekPins.deepseekCurrentModelId(model.id.trim().toLowerCase())
-    if (taken.includes(id)) {
-      continue
-    }
-    taken.push(id)
-    rows.push({ id, ownedBy: model.ownedBy, displayName: model.displayName ?? deepseekPins.deepseekDisplayName(id), contextWindow: model.contextWindow, outputMax: model.outputMax, images: model.images, efforts: model.efforts, defaultEffort: model.defaultEffort, observedAt: fetchedOn, listedLive: true })
-  }
-  return { rows, source: compatRoadCatalogue.live(rows.length, 0, snapshot.fetchedAtMs) }
-}
-
-function deepseekCatalogueSourceWords(): string | null {
-  const source = deepseekCatalogueRows().source
-  if (source.kind != "live") {
-    return null
-  }
-  return `${source.count} ${source.count == 1 ? "model" : "models"} live`
+function deepseekImages(id: string): bool {
+  return deepseekLiveModel(id)?.vision ?? deepseekPins.deepseekDisplayPin(id)?.images ?? false
 }
