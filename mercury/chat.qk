@@ -754,8 +754,25 @@ door function told(seat: string, text: string) uses screen {
   }
 }
 
+let hearing = false
+let heard: string[] = []
+
+door function listen() {
+  hearing = true
+  heard = []
+}
+
+door function listened(): string[] {
+  hearing = false
+  const out = heard
+  heard = []
+  return out
+}
+
 door function say(text: string) uses screen {
-  if (app == null) {
+  if (hearing) {
+    heard.push(text)
+  } else if (app == null) {
     screen.error(text)
   } else {
     app.state.status = text
@@ -763,7 +780,9 @@ door function say(text: string) uses screen {
 }
 
 door function note(text: string) uses screen {
-  if (app == null) {
+  if (hearing) {
+    heard.push(text)
+  } else if (app == null) {
     screen.error(text)
   } else {
     app.noted = text
@@ -805,6 +824,8 @@ door function show(text: string) uses screen {
     let live = app.state.live
     streamToScreen.output(live, text)
     app.state.live = live
+  } else if (hearing) {
+    heard.push(text)
   } else if (!wireStdoutGuard.divert(text)) {
     screen.write(text)
     if (!text.endsWith("\n")) {
@@ -827,6 +848,8 @@ door function view(text: string) uses screen {
     let live = app.state.live
     streamToScreen.viewed(live, text)
     app.state.live = live
+  } else if (hearing) {
+    heard.push(text)
   } else if (!wireStdoutGuard.divert(text)) {
     const plain = screen.isTerminal() ? text : wrap.plain(text)
     screen.write(plain.endsWith("\n") ? plain : `${plain}\n`)

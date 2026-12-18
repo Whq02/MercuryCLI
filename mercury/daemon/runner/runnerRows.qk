@@ -199,6 +199,13 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
   flight = null
 }
 
+door function commanded(command: string, text: string, now: int) {
+  const f = flight
+  if (armed && f != null) {
+    rows.push(project.stamp(project.commandOutputRow(scopeOf(session, f.turn), text, command), now))
+  }
+}
+
 door function inTurn(): bool {
   return flight != null
 }
