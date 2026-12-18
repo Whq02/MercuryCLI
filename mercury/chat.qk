@@ -131,12 +131,6 @@ door function toast(notice: notificationQueue.Notification, now: int) {
   }
 }
 
-door function untoast(key: string, now: int) {
-  if (app != null) {
-    app.state.composer.notifications = notificationQueue.removeNotification(app.state.composer.notifications, key, now)
-  }
-}
-
 door function hold(on: bool): bool {
   if (app == null) {
     return false
