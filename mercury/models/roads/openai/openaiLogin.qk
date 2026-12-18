@@ -1,21 +1,33 @@
 const WAIT = 600000
 const DEVICE_WAIT = 900000
 const OPENAI_DEVICE_NOTE = "Device code login must be on in ChatGPT's security settings; a workspace's admin turns it on in the workspace's permissions."
+const OPENAI_CONNECT_TITLE = "Connect OpenAI (ChatGPT subscription)"
+const OPENAI_BROWSER_WORDS = "A browser window should be opening for the OpenAI sign-in. Approve it and Mercury completes automatically via the loopback listener."
+const OPENAI_VISIT_WORDS = "If nothing opened, visit:"
+const OPENAI_EXCHANGING_WORDS = "Exchanging the authorization code\u{2026}"
+const OPENAI_DEVICE_CODE_WORDS = "On any signed-in browser, enter this one-time code:"
+const OPENAI_REQUESTING_WORDS = "Requesting a device code\u{2026}"
+const OPENAI_DEVICE_STOPPED_RECEIPT = "OpenAI device connect: stopped watching \u{2014} if you approve the code before it expires, the connection still lands (check /logins)."
+const OPENAI_CONNECT_STOPPED_RECEIPT = "OpenAI connect cancelled \u{2014} if the exchange was already completing, the subscription still lands; /accounts shows and removes it."
 
-function finishOpenaiSubscriptionConnect(tokens: openaiAccounts.OpenaiStoredTokens): string {
-  return `OpenAI connected: ${openaiAccounts.label(tokens.planType)}${tokens.accountId == "" ? "" : ` \u{b7} account ${tokens.accountId.slice(0, 8)}\u{2026}`}. Astra and the other GPT models now ride it; /logins shows the sign-in and quicksilver logout openai signs out.`
+function finishOpenaiSubscriptionConnect(tokens: openaiAccounts.OpenaiStoredTokens): string uses files, shell, network, secrets, clock {
+  openaiCatalogue.refreshOpenaiCatalogue("chatgpt-subscription", true, clock.now())
+  const snapshot = openaiCatalogue.getCachedOpenaiCatalogue("chatgpt-subscription")
+  const failed = snapshot?.lastError ?? ""
+  const listed = snapshot == null ? 0 : snapshot.models.length
+  const note = failed != "" ? ` \u{b7} catalogue: unavailable (${failed})` : listed > 0 ? ` \u{b7} live catalogue: ${listed} model(s)` : ""
+  return `OpenAI connected: ${openaiAccounts.label(tokens.planType)}${tokens.accountId == "" ? "" : ` \u{b7} account ${tokens.accountId.slice(0, 8)}\u{2026}`}${note}. Qualified GPT models now join /model and the Crewmate 'gpt' grammar; /logins shows readiness; /accounts signs out.`
 }
 
 function openaiConnectFailedReceipt(why: string, device: bool): string {
-  return device ? `OpenAI device connect failed: ${why}` : `OpenAI connect failed: ${why}. Retry with quicksilver login openai (OpenAI: ChatGPT subscription or API key, the subscription arm; quicksilver login openai --device uses a device code).`
+  return device ? `OpenAI device connect failed: ${why}` : `OpenAI connect failed: ${why}. Retry from /logins (OpenAI: ChatGPT subscription or API key, the subscription arm; press d while waiting to use a device code).`
 }
 
 door function settle(fd: int, exchanged: openaiAccounts.Exchanged, device: bool): int uses files, screen, shell, network, clock, secrets {
   const tokens = exchanged.tokens
   if (tokens == null) {
     authCodeListener.answer(fd, 200, `Sign-in failed: ${exchanged.error}. Return to the terminal.`)
-    SignInFlow.say(openaiConnectFailedReceipt(exchanged.error, device))
-    return 1
+    return SignInFlow.landed(openaiConnectFailedReceipt(exchanged.error, device), false)
   }
   const trouble = openaiAccounts.store(tokens, clock.now())
   if (trouble == "") {
@@ -28,13 +40,11 @@ door function settle(fd: int, exchanged: openaiAccounts.Exchanged, device: bool)
   }
   if (trouble != "") {
     authCodeListener.answer(fd, 200, "Sign-in was not saved. Return to the terminal.")
-    SignInFlow.say(openaiConnectFailedReceipt(trouble, device))
-    return 1
+    return SignInFlow.landed(openaiConnectFailedReceipt(trouble, device), false)
   }
   const who = tokens.email == "" ? openaiAccounts.label(tokens.planType) : tokens.email
   authCodeListener.answer(fd, 200, `Signed in to OpenAI as ${who}. Return to the terminal.`)
-  SignInFlow.say(finishOpenaiSubscriptionConnect(tokens))
-  return 0
+  return SignInFlow.landed(finishOpenaiSubscriptionConnect(tokens), true)
 }
 
 door function signIn(): int uses files, screen, shell, network, random, clock, secrets {
@@ -42,16 +52,17 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
   const state = crypto.generateState()
   const authorizeUrl = openaiAccounts.buildAuthorizeUrl(crypto.generateCodeChallenge(verifier), state)
   const listener = authCodeListener.listen(openaiAccounts.OPENAI_OAUTH_REDIRECT_PORT)
-  SignInFlow.say("Connect OpenAI (ChatGPT subscription)")
-  SignInFlow.say("A browser window should be opening for the OpenAI sign-in. Approve it and Quicksilver completes automatically via the loopback listener.")
-  if (listener.fd < 0) {
-    SignInFlow.say(`loopback listener unavailable (port ${openaiAccounts.OPENAI_OAUTH_REDIRECT_PORT} is taken) \u{2014} finish by pasting the redirected URL`)
-  }
+  const note = listener.fd < 0 ? `loopback listener unavailable (port ${openaiAccounts.OPENAI_OAUTH_REDIRECT_PORT} is taken) \u{2014} finish by pasting the redirected URL` : ""
   SignInFlow.offer(authorizeUrl)
-  SignInFlow.waited("waiting", "", authorizeUrl, 0, listener.fd < 0 ? `loopback listener unavailable (port ${openaiAccounts.OPENAI_OAUTH_REDIRECT_PORT} is taken) \u{2014} finish by pasting the redirected URL` : "")
-  SignInFlow.say("If nothing opened, visit:")
-  SignInFlow.say(authorizeUrl)
-  if (!SignInFlow.inScreen()) {
+  SignInFlow.waited("waiting", "", authorizeUrl, 0, note)
+  if (!SignInFlow.show(note == "" ? [OPENAI_CONNECT_TITLE, OPENAI_BROWSER_WORDS, OPENAI_VISIT_WORDS, authorizeUrl] : [OPENAI_CONNECT_TITLE, OPENAI_BROWSER_WORDS, note, OPENAI_VISIT_WORDS, authorizeUrl])) {
+    SignInFlow.say(OPENAI_CONNECT_TITLE)
+    SignInFlow.say(OPENAI_BROWSER_WORDS)
+    if (note != "") {
+      SignInFlow.say(note)
+    }
+    SignInFlow.say(OPENAI_VISIT_WORDS)
+    SignInFlow.say(authorizeUrl)
     SignInFlow.say("or paste the redirected URL here and press Enter. Quicksilver waits 10 minutes; quicksilver login openai --device uses a device code instead.")
   }
   authCodeListener.openBrowser(authorizeUrl)
@@ -62,7 +73,9 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
   if (got == null) {
     return 1
   }
-  SignInFlow.say("Exchanging the authorization code\u{2026}")
+  if (!SignInFlow.show([OPENAI_CONNECT_TITLE, OPENAI_EXCHANGING_WORDS])) {
+    SignInFlow.say(OPENAI_EXCHANGING_WORDS)
+  }
   SignInFlow.waited("exchanging", "", authorizeUrl, 0, "")
   return settle(got.fd, openaiAccounts.exchangeAuthorizationCode(got.code, verifier, openaiAccounts.OPENAI_OAUTH_REDIRECT_URI), false)
 }
@@ -80,15 +93,13 @@ function classifyOpenaiDevicePoll(status: int, code: string): string {
 }
 
 door function runOpenaiDeviceLogin(): int uses files, screen, shell, network, clock, secrets {
-  const base = openaiAccounts.OPENAI_AUTH_ISSUER
+  const base = openaiAccounts.openaiIssuerBase()
   const accountsBase = `${base}/api/accounts`
   const headers: Map<string, string> = { "content-type": "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
-  SignInFlow.say("Connect OpenAI (ChatGPT subscription)")
-  SignInFlow.say("Requesting a device code\u{2026}")
+  SignInFlow.show([OPENAI_CONNECT_TITLE, OPENAI_REQUESTING_WORDS])
   const started = fetchDeadline.fetchWithProviderDeadline("openai", openaiAccounts.LOGIN_EXCHANGE_TIMEOUT_MS, "POST", `${accountsBase}/deviceauth/usercode`, headers, `{"client_id":"${openaiAccounts.OPENAI_OAUTH_CLIENT_ID}"}`)
   if (started.status < 200 || started.status > 299) {
-    SignInFlow.say(openaiConnectFailedReceipt(started.status == 0 ? started.error : `openai device authorization unavailable (HTTP ${started.status})`, true))
-    return 1
+    return SignInFlow.landed(openaiConnectFailedReceipt(started.status == 0 ? started.error : `openai device authorization unavailable (HTTP ${started.status})`, true), false)
   }
   const begun = wirecore.parse(started.body)
   const userCode = wirecore.text(begun, "user_code") + (wirecore.text(begun, "user_code") == "" ? wirecore.text(begun, "usercode") : "")
@@ -96,23 +107,19 @@ door function runOpenaiDeviceLogin(): int uses files, screen, shell, network, cl
   const stated = wirecore.number(begun, "interval")
   const spoken = parseInt(wirecore.text(begun, "interval"))
   if (userCode == "") {
-    SignInFlow.say(openaiConnectFailedReceipt("openai device authorization returned no user code", true))
-    return 1
+    return SignInFlow.landed(openaiConnectFailedReceipt("openai device authorization returned no user code", true), false)
   }
-  SignInFlow.say("On any signed-in browser, enter this one-time code:")
-  SignInFlow.say(userCode)
-  SignInFlow.say(`${base}/codex/device \u{2192} sign in, then enter code ${userCode}`)
+  const hint = `${base}/codex/device \u{2192} sign in, then enter code ${userCode}`
   SignInFlow.offer(userCode)
-  SignInFlow.say(OPENAI_DEVICE_NOTE)
-  if (!SignInFlow.inScreen()) {
-    SignInFlow.say("Waiting for approval\u{2026} Ctrl-C stops watching.")
+  if (!SignInFlow.show([OPENAI_CONNECT_TITLE, OPENAI_DEVICE_CODE_WORDS, userCode, hint])) {
+    screen.print(hint)
+    screen.print(OPENAI_DEVICE_NOTE)
   }
   const deadline = clock.now() + DEVICE_WAIT
   let intervalMs = Math.max(1, stated > 0 ? stated : spoken != null && spoken > 0 ? spoken : 5) * 1000
   while (true) {
     if (clock.now() > deadline) {
-      SignInFlow.say(openaiConnectFailedReceipt("OpenAI sign-in expired before the code was approved \u{2014} retry with quicksilver login openai --device", true))
-      return 1
+      return SignInFlow.landed(openaiConnectFailedReceipt("OpenAI sign-in expired before the code was approved \u{2014} retry from /logins openai", true), false)
     }
     if (SignInFlow.closed(intervalMs)) {
       return 1
@@ -133,15 +140,12 @@ door function runOpenaiDeviceLogin(): int uses files, screen, shell, network, cl
         continue
       }
       if (verdict == "denied") {
-        SignInFlow.say(openaiConnectFailedReceipt(`openai device authorization denied (${code == "" ? `HTTP ${poll.status}` : code}: ${words}) \u{2014} the sign-in was refused; run the connect again to retry`, true))
-        return 1
+        return SignInFlow.landed(openaiConnectFailedReceipt(`openai device authorization denied (${code == "" ? `HTTP ${poll.status}` : code}: ${words}) \u{2014} the sign-in was refused; run the connect again to retry`, true), false)
       }
       if (verdict == "expired") {
-        SignInFlow.say(openaiConnectFailedReceipt(`OpenAI sign-in expired before the code was approved (${words}) \u{2014} retry with quicksilver login openai --device`, true))
-        return 1
+        return SignInFlow.landed(openaiConnectFailedReceipt(`OpenAI sign-in expired before the code was approved (${words}) \u{2014} retry from /logins openai`, true), false)
       }
-      SignInFlow.say(openaiConnectFailedReceipt(`openai device authorization failed (HTTP ${poll.status}: ${words}) \u{2014} run the connect again to retry`, true))
-      return 1
+      return SignInFlow.landed(openaiConnectFailedReceipt(`openai device authorization failed (HTTP ${poll.status}: ${words}) \u{2014} run the connect again to retry`, true), false)
     }
     const code = wirecore.text(body, "authorization_code")
     const verifier = wirecore.text(body, "code_verifier")
