@@ -1,0 +1,658 @@
+const CROSSREF_TERMS = "Crossref bibliographic metadata is publicly available without sign-up and may be used for any purpose; abstracts can carry publisher or author copyright. This tool requests bibliographic fields, not abstracts. https://www.crossref.org/documentation/retrieve-metadata/rest-api/"
+const CITATION_SCOPE = "Basic journal-article and book references, formatted locally; not a CSL processor. Preserve supplied title capitalisation. Chicago uses author-date; Harvard uses author-date. Check journal-specific requirements before submission."
+const ACCENT = regex.compile("\\\\([\"'`^~=.uvHck])\\{?([a-zA-Z])\\}?", "")
+const COMMAND = regex.compile("\\\\(?:textit|textbf|emph|url)\\s*", "")
+const ESCAPED = regex.compile("\\\\([&%_$#{}])", "")
+const NAME_TOKEN = regex.compile("^[\\w:./+-]+", "")
+const DIGITS = regex.compile("^\\d+$", "")
+const AND = regex.compile("^\\s+and\\s+", "i")
+const DOI = regex.compile("^10\\.\\d{4,9}\\/\\S+$", "i")
+const DOI_PREFIX = regex.compile("^https?:\\/\\/(?:dx\\.)?doi\\.org\\/", "i")
+const MD_SPECIAL = regex.compile("[\\\\`*_\\[\\]<>]", "")
+const PAGE_DASH = regex.compile("(\\d)-(\\d)", "")
+const SPACES = regex.compile(" +", "")
+const DOI_LINK = regex.compile("^https?:\\/\\/doi\\.org\\/", "i")
+
+type Keyed = { id: string, inText: string }
+
+type Record = { id: string, fields: Map<string, string> }
+
+type Bib = { source: string, at: int, macros: Map<string, string> }
+
+function source(style: string): string {
+  switch (style) {
+    case "ieee":
+      return "https://github.com/citation-style-language/styles/blob/master/ieee.csl"
+    case "chicago":
+      return "https://github.com/citation-style-language/styles/blob/master/chicago-author-date.csl"
+    case "harvard":
+      return "https://github.com/citation-style-language/styles/blob/master/harvard-cite-them-right.csl"
+  }
+  return "https://github.com/citation-style-language/styles/blob/master/apa.csl"
+}
+
+function replaceAll(text: string, re: regex.Regex, each: (m: regex.Match) => string): string {
+  let out = ""
+  let at = 0
+  for (const m of regex.all(re, text)) {
+    out += text.slice(at, m.groups[0]) + each(m)
+    at = m.groups[1]
+  }
+  return out + text.slice(at)
+}
+
+function combining(accent: string): string {
+  switch (accent) {
+    case "\"":
+      return "\u{308}"
+    case "'":
+      return "\u{301}"
+    case "`":
+      return "\u{300}"
+    case "^":
+      return "\u{302}"
+    case "~":
+      return "\u{303}"
+    case "=":
+      return "\u{304}"
+    case ".":
+      return "\u{307}"
+    case "u":
+      return "\u{306}"
+    case "v":
+      return "\u{30c}"
+    case "H":
+      return "\u{30b}"
+    case "c":
+      return "\u{327}"
+  }
+  return "\u{328}"
+}
+
+function cleanTex(value: string): string {
+  let text = replaceAll(value, ACCENT, m => unicodeNormalize.normalize(value.slice(m.groups[4], m.groups[5]) + combining(value.slice(m.groups[2], m.groups[3])), "NFC"))
+  text = replaceAll(text, COMMAND, _m => "")
+  text = replaceAll(text, ESCAPED, m => text.slice(m.groups[2], m.groups[3]))
+  return text.split("{").join("").split("}").join("").split("~").join(" ").split("--").join("\u{2013}").trim()
+}
+
+function splitNames(value: string): string[] {
+  let names: string[] = []
+  let depth = 0
+  let start = 0
+  let i = 0
+  while (i < value.length) {
+    const c = value[i]
+    if (c == "\\") {
+      i += 2
+      continue
+    }
+    if (c == "{") {
+      depth += 1
+    } else if (c == "}") {
+      depth -= 1
+    } else if (depth == 0) {
+      const m = regex.find(AND, value.slice(i), 0)
+      if (m != null) {
+        names.push(value.slice(start, i).trim())
+        i += m.groups[1]
+        start = i
+        continue
+      }
+    }
+    i += 1
+  }
+  names.push(value.slice(start).trim())
+  return names.filter(n => n != "")
+}
+
+function whitespace(mut b: Bib) {
+  while (b.at < b.source.length) {
+    const c = b.source[b.at]
+    if (c == " " || c == "\n" || c == "\t" || c == "\r") {
+      b.at += 1
+    } else if (c == "%") {
+      while (b.at < b.source.length && b.source[b.at] != "\n") {
+        b.at += 1
+      }
+    } else {
+      break
+    }
+  }
+}
+
+function token(mut b: Bib): string fails documentSchema.DocumentError {
+  whitespace(b)
+  const m = regex.find(NAME_TOKEN, b.source.slice(b.at), 0)
+  if (m == null) {
+    fail documentSchema.DocumentError { message: prompts.bibtexExpectedName(b.at) }
+  }
+  const name = b.source.slice(b.at, b.at + m.groups[1])
+  b.at += m.groups[1]
+  return name
+}
+
+function atom(mut b: Bib): string fails documentSchema.DocumentError {
+  whitespace(b)
+  const opening = b.at < b.source.length ? b.source[b.at] : ""
+  if (opening != "{" && opening != "\"") {
+    const name = token(b)
+    if (regex.test(DIGITS, name)) {
+      return name
+    }
+    const macro = b.macros.get(name.toLowerCase())
+    if (macro == null) {
+      fail documentSchema.DocumentError { message: prompts.bibtexUnknownString(name) }
+    }
+    return macro
+  }
+  b.at += 1
+  let depth = opening == "{" ? 1 : 0
+  let out = ""
+  while (b.at < b.source.length) {
+    const c = b.source[b.at]
+    b.at += 1
+    if (c == "\\") {
+      out += c + (b.at < b.source.length ? b.source[b.at] : "")
+      b.at += 1
+      continue
+    }
+    if (c == "{") {
+      depth += 1
+    }
+    if (c == "}") {
+      depth -= 1
+      if (opening == "{" && depth == 0) {
+        return out
+      }
+    }
+    if (c == "\"" && opening == "\"" && depth == 0) {
+      return out
+    }
+    out += c
+  }
+  fail documentSchema.DocumentError { message: prompts.BIBTEX_UNCLOSED_VALUE }
+}
+
+function value(mut b: Bib): string fails documentSchema.DocumentError {
+  let text = atom(b)
+  whitespace(b)
+  while (b.at < b.source.length && b.source[b.at] == "#") {
+    b.at += 1
+    text += atom(b)
+    whitespace(b)
+  }
+  return text
+}
+
+function char(b: Bib): string {
+  return b.at < b.source.length ? b.source[b.at] : ""
+}
+
+function parseBibtex(text: string): documentSchema.Reference[] fails documentSchema.DocumentError {
+  let macros: Map<string, string> = new Map()
+  for (const pair of [["jan", "January"], ["feb", "February"], ["mar", "March"], ["apr", "April"], ["may", "May"], ["jun", "June"], ["jul", "July"], ["aug", "August"], ["sep", "September"], ["oct", "October"], ["nov", "November"], ["dec", "December"]]) {
+    macros.set(pair[0], pair[1])
+  }
+  let b: Bib = { source: text, at: 0, macros }
+  let records: Record[] = []
+  while (b.at < b.source.length) {
+    whitespace(b)
+    if (b.at >= b.source.length) {
+      break
+    }
+    const at = b.at
+    b.at += 1
+    if (b.source[at] != "@") {
+      fail documentSchema.DocumentError { message: prompts.bibtexExpectedAt(at) }
+    }
+    const kind = token(b).toLowerCase()
+    whitespace(b)
+    const open = char(b)
+    b.at += 1
+    if (open != "{" && open != "(") {
+      fail documentSchema.DocumentError { message: prompts.BIBTEX_NEEDS_BRACES }
+    }
+    const close = open == "{" ? "}" : ")"
+    if (kind == "comment") {
+      let depth = 1
+      while (b.at < b.source.length && depth > 0) {
+        const c = b.source[b.at]
+        b.at += 1
+        if (c == "\\") {
+          b.at += 1
+        } else if (c == open) {
+          depth += 1
+        } else if (c == close) {
+          depth -= 1
+        }
+      }
+      if (depth > 0) {
+        fail documentSchema.DocumentError { message: prompts.BIBTEX_UNCLOSED_COMMENT }
+      }
+      continue
+    }
+    if (kind == "preamble") {
+      value(b)
+      whitespace(b)
+      const c = char(b)
+      b.at += 1
+      if (c != close) {
+        fail documentSchema.DocumentError { message: prompts.BIBTEX_UNCLOSED_PREAMBLE }
+      }
+      continue
+    }
+    if (kind == "string") {
+      const name = token(b)
+      whitespace(b)
+      const eq = char(b)
+      b.at += 1
+      if (eq != "=") {
+        fail documentSchema.DocumentError { message: prompts.BIBTEX_STRING_NEEDS_EQUALS }
+      }
+      b.macros.set(name.toLowerCase(), value(b))
+      if (char(b) == ",") {
+        b.at += 1
+      }
+      whitespace(b)
+      const c = char(b)
+      b.at += 1
+      if (c != close) {
+        fail documentSchema.DocumentError { message: prompts.BIBTEX_UNCLOSED_STRING }
+      }
+      continue
+    }
+    const id = token(b)
+    whitespace(b)
+    const comma = char(b)
+    b.at += 1
+    if (comma != ",") {
+      fail documentSchema.DocumentError { message: prompts.bibtexNeedsFields(id) }
+    }
+    let fields: Map<string, string> = new Map()
+    while (b.at < b.source.length) {
+      whitespace(b)
+      if (char(b) == close) {
+        b.at += 1
+        break
+      }
+      const key = token(b).toLowerCase()
+      whitespace(b)
+      const eq = char(b)
+      b.at += 1
+      if (eq != "=") {
+        fail documentSchema.DocumentError { message: prompts.bibtexFieldNeedsEquals(key) }
+      }
+      fields.set(key, value(b))
+      whitespace(b)
+      if (char(b) == ",") {
+        b.at += 1
+      } else if (char(b) != close) {
+        fail documentSchema.DocumentError { message: prompts.bibtexFieldNeedsComma(key) }
+      }
+    }
+    if (b.at == 0 || b.source[b.at - 1] != close) {
+      fail documentSchema.DocumentError { message: prompts.bibtexUnclosedEntry(id) }
+    }
+    records.push({ id, fields })
+  }
+  let refs: documentSchema.Reference[] = []
+  for (const record of records) {
+    const f = fieldsFor(records, record, [])
+    const title = f.get("title")
+    if (title == null) {
+      fail documentSchema.DocumentError { message: prompts.bibtexNoTitle(record.id) }
+    }
+    let authors: documentSchema.Author[] = []
+    for (const name of splitNames(f.get("author") ?? "")) {
+      if (name.startsWith("{") && name.endsWith("}")) {
+        authors.push({ family: cleanTex(name) })
+        continue
+      }
+      const comma = name.split(",").map(s => s.trim())
+      if (comma.length > 1) {
+        authors.push({ family: cleanTex(comma[0]), given: cleanTex(comma[comma.length - 1]) })
+        continue
+      }
+      let parts = name.trim().split(" ").filter(s => s != "")
+      let family = parts.length > 0 ? parts.pop() ?? "" : ""
+      while (parts.length > 0 && parts[parts.length - 1].length > 0 && parts[parts.length - 1].charCodeAt(0) >= 97 && parts[parts.length - 1].charCodeAt(0) <= 122) {
+        family = `${parts.pop() ?? ""} ${family}`
+      }
+      authors.push({ family: cleanTex(family), given: cleanTex(parts.join(" ")) })
+    }
+    let ref: documentSchema.Reference = { id: record.id, title: cleanTex(title), authors }
+    ref.year = optional(f, "year")
+    ref.container = optional(f, "journal") ?? optional(f, "booktitle")
+    ref.volume = optional(f, "volume")
+    ref.issue = optional(f, "number")
+    ref.pages = optional(f, "pages")
+    ref.publisher = optional(f, "publisher")
+    ref.doi = optional(f, "doi")
+    ref.url = optional(f, "url")
+    refs.push(ref)
+  }
+  return refs
+}
+
+function optional(f: Map<string, string>, key: string): string | null {
+  const v = f.get(key)
+  return v == null ? null : cleanTex(v)
+}
+
+function fieldsFor(records: Record[], record: Record, seen: string[]): Map<string, string> fails documentSchema.DocumentError {
+  if (seen.includes(record.id)) {
+    fail documentSchema.DocumentError { message: prompts.BIBTEX_CYCLIC }
+  }
+  const parentId = record.fields.get("crossref")
+  let out: Map<string, string> = new Map()
+  if (parentId != null) {
+    let parent: Record | null = null
+    for (const r of records) {
+      if (r.id == parentId) {
+        parent = r
+      }
+    }
+    if (parent == null) {
+      fail documentSchema.DocumentError { message: prompts.bibtexMissingCrossref(parentId) }
+    }
+    out = fieldsFor(records, parent, seen.concat([record.id]))
+  }
+  for (const [key, v] of record.fields) {
+    out.set(key, v)
+  }
+  return out
+}
+
+function stringField(m: Map<string, json.Value>, key: string): string | null {
+  const v = m.get(key)
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function firstString(v: json.Value | null): string | null {
+  if (v != null && v.kind == "list" && v.list.length > 0) {
+    const first = v.list[0]
+    return first != null && first.kind == "string" ? first.string : null
+  }
+  return null
+}
+
+function resolveDois(dois: string[]): documentSchema.Reference[] uses network fails documentSchema.DocumentError {
+  let refs: documentSchema.Reference[] = []
+  for (const raw of dois) {
+    const prefix = regex.find(DOI_PREFIX, raw, 0)
+    const doi = prefix == null ? raw : raw.slice(prefix.groups[1])
+    if (!regex.test(DOI, doi)) {
+      fail documentSchema.DocumentError { message: prompts.documentInvalidDoi(raw) }
+    }
+    let response: network.Response = { status: 0, headers: new Map(), body: "" }
+    try {
+      response = network.request({ method: "GET", url: `https://api.crossref.org/works/${webUrl.encodeURIComponent(doi)}`, headers: { Accept: "application/json", "User-Agent": "Mercury-Document/1.0 (https://mercury-cli.ai)" }, timeoutMs: 30000 })
+    } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed) {
+      fail documentSchema.DocumentError { message: prompts.FETCH_FAILED }
+    }
+    if (response.status >= 300 && response.status < 400) {
+      fail documentSchema.DocumentError { message: prompts.FETCH_FAILED }
+    }
+    if (response.status < 200 || response.status >= 300) {
+      const retry = fetchTransport.header(response.headers, "retry-after")
+      fail documentSchema.DocumentError { message: prompts.crossrefStatus(response.status, doi, retry) }
+    }
+    let body: json.Value = null
+    try {
+      body = json.parse(response.body)
+    } catch (e: json.BadJson) {
+      fail documentSchema.DocumentError { message: prompts.crossrefNoTitle(doi) }
+    }
+    const message = body != null && body.kind == "map" ? body.map.get("message") : null
+    if (message == null || message.kind != "map") {
+      fail documentSchema.DocumentError { message: prompts.crossrefNoTitle(doi) }
+    }
+    const m = message.map
+    const title = firstString(m.get("title"))
+    if (title == null) {
+      fail documentSchema.DocumentError { message: prompts.crossrefNoTitle(doi) }
+    }
+    let authors: documentSchema.Author[] = []
+    const people = m.get("author")
+    if (people != null && people.kind == "list") {
+      for (const a of people.list) {
+        if (a == null || a.kind != "map") {
+          continue
+        }
+        const family = stringField(a.map, "family") ?? stringField(a.map, "name") ?? ""
+        if (family == "") {
+          continue
+        }
+        authors.push({ family, given: stringField(a.map, "given") })
+      }
+    }
+    let ref: documentSchema.Reference = { id: doi, doi, title, authors }
+    const issued = m.get("issued")
+    if (issued != null && issued.kind == "map") {
+      const parts = issued.map.get("date-parts")
+      if (parts != null && parts.kind == "list" && parts.list.length > 0) {
+        const first = parts.list[0]
+        if (first != null && first.kind == "list" && first.list.length > 0 && first.list[0] != null && first.list[0].kind == "int") {
+          ref.year = `${first.list[0].int}`
+        }
+      }
+    }
+    ref.container = firstString(m.get("container-title"))
+    ref.volume = stringField(m, "volume")
+    ref.issue = stringField(m, "issue")
+    ref.publisher = stringField(m, "publisher")
+    ref.pages = stringField(m, "page")
+    refs.push(ref)
+  }
+  return refs
+}
+
+function yearSuffix(index: int): string {
+  let n = index + 1
+  let suffix = ""
+  while (n > 0) {
+    n -= 1
+    suffix = String.fromCharCode(97 + n % 26) + suffix
+    n = n / 26
+  }
+  return suffix
+}
+
+function initials(given: string): string {
+  let out: string[] = []
+  for (const part of given.split(" ").join("-").split("-")) {
+    if (part != "") {
+      out.push(`${part.slice(0, utf8.next(part, 0)).toUpperCase()}.`)
+    }
+  }
+  return out.join(" ")
+}
+
+function joinNames(names: string[], and: string): string {
+  if (names.length < 2) {
+    return names.join("")
+  }
+  if (names.length == 2) {
+    return names.join(` ${and} `)
+  }
+  return `${names.slice(0, names.length - 1).join(", ")}, ${and} ${names[names.length - 1]}`
+}
+
+function md(text: string): string {
+  const escaped = replaceAll(text, MD_SPECIAL, m => `\\${text.slice(m.groups[0], m.groups[1])}`)
+  let out = ""
+  let newline = false
+  for (let i = 0; i < escaped.length; i += 1) {
+    const c = escaped[i]
+    if (c == "\r" || c == "\n") {
+      if (!newline) {
+        out += " "
+      }
+      newline = true
+    } else {
+      out += c
+      newline = false
+    }
+  }
+  return out
+}
+
+function collapse(text: string): string {
+  return replaceAll(text, SPACES, _m => " ").trim()
+}
+
+function sortKey(text: string): string {
+  return unicodeNormalize.normalize(text, "NFD").toLowerCase()
+}
+
+function compare(a: string, b: string): int {
+  const x = sortKey(a)
+  const y = sortKey(b)
+  return x < y ? -1 : x > y ? 1 : 0
+}
+
+type Formatted = { markdown: string, keys: Keyed[] }
+
+function formatReferences(references: documentSchema.Reference[], style: string): Formatted fails documentSchema.DocumentError {
+  let seen: string[] = []
+  for (const r of references) {
+    if (r.id == "" || r.title == "" || seen.includes(r.id)) {
+      fail documentSchema.DocumentError { message: prompts.citeDuplicate(r.id) }
+    }
+    seen.push(r.id)
+  }
+  let ordered = references
+  if (style != "ieee") {
+    ordered = references.sorted((a, b) => {
+      const byAuthor = compare(a.authors.length > 0 ? a.authors[0].family : a.title, b.authors.length > 0 ? b.authors[0].family : b.title)
+      if (byAuthor != 0) {
+        return byAuthor
+      }
+      const ya = a.year ?? ""
+      const yb = b.year ?? ""
+      if (ya != yb) {
+        return ya < yb ? -1 : 1
+      }
+      return compare(a.title, b.title)
+    })
+  }
+  let groups: Map<string, string[]> = new Map()
+  for (const r of ordered) {
+    let families: string[] = []
+    for (const a of r.authors) {
+      families.push(a.family)
+    }
+    const key = `${families.join("|")}|${r.year ?? "n.d."}`
+    groups.set(key, (groups.get(key) ?? []).concat([r.id]))
+  }
+  let years: Map<string, string> = new Map()
+  for (const r of ordered) {
+    let families: string[] = []
+    for (const a of r.authors) {
+      families.push(a.family)
+    }
+    const group = groups.get(`${families.join("|")}|${r.year ?? "n.d."}`) ?? [r.id]
+    years.set(r.id, (r.year ?? "n.d.") + (group.length > 1 && style != "ieee" ? yearSuffix(group.indexOf(r.id)) : ""))
+  }
+  let keys: Keyed[] = []
+  let entries: string[] = []
+  for (let index = 0; index < ordered.length; index += 1) {
+    const r = ordered[index]
+    const year = years.get(r.id) ?? ""
+    const title = md(r.title)
+    const containerRaw = r.container
+    const container = containerRaw == null ? "" : md(containerRaw)
+    let family: string[] = []
+    let names: string[] = []
+    for (const a of r.authors) {
+      family.push(md(a.family))
+      const given = a.given ?? ""
+      names.push(`${md(a.family)}${given != "" ? `, ${initials(given)}` : ""}`)
+    }
+    const doi = r.doi ?? ""
+    const url = r.url ?? ""
+    const link = doi != "" ? `https://doi.org/${regex.test(DOI_LINK, doi) ? doi.slice(doi.indexOf("doi.org/") + 8) : doi}` : url != "" && (url.toLowerCase().startsWith("http://") || url.toLowerCase().startsWith("https://")) ? url : ""
+    const pagesRaw = r.pages
+    const pages = pagesRaw == null ? "" : replaceAll(pagesRaw.split("--").join("\u{2013}"), PAGE_DASH, m => `${pagesRaw.split("--").join("\u{2013}").slice(m.groups[2], m.groups[3])}\u{2013}${pagesRaw.split("--").join("\u{2013}").slice(m.groups[4], m.groups[5])}`)
+    const listed = joinNames(family, style == "apa" ? "&" : "and")
+    const short = family.length > 2 ? `${family[0]} et al.` : listed != "" ? listed : title
+    keys.push({ id: r.id, inText: style == "ieee" ? `[${index + 1}]` : `(${short}${style == "chicago" ? " " : ", "}${year})` })
+    const volume = r.volume ?? ""
+    const issue = r.issue ?? ""
+    const publisher = r.publisher ?? ""
+    if (style == "apa") {
+      const author = names.length > 20 ? `${names.slice(0, 19).join(", ")}, \u{2026} ${names[names.length - 1]}` : joinNames(names, "&")
+      const lead = author != "" ? author : title
+      const titled = author != "" ? (container != "" ? `${title}.` : `*${title}*.`) : ""
+      const where = container != "" ? `*${container}${volume != "" ? `, ${volume}` : ""}*${issue != "" ? `(${issue})` : ""}${pages != "" ? `, ${pages}` : ""}.` : publisher != "" ? `${md(publisher)}.` : ""
+      entries.push(collapse(`${lead} (${year}). ${titled} ${where}${link != "" ? ` ${link}` : ""}`))
+    } else if (style == "ieee") {
+      let authors: string[] = []
+      for (const a of r.authors) {
+        authors.push(`${initials(a.given ?? "")} ${md(a.family)}`.trim())
+      }
+      const author = authors.length > 6 ? `${authors[0]} et al.` : joinNames(authors, "and")
+      entries.push(`[${index + 1}] ${author != "" ? `${author}, ` : ""}${container != "" ? `\u{201c}${title},\u{201d} *${container}*` : `*${title}*`}${volume != "" ? `, vol. ${volume}` : ""}${issue != "" ? `, no. ${issue}` : ""}${pages != "" ? `, pp. ${pages}` : ""}${container == "" && publisher != "" ? `, ${md(publisher)}` : ""}, ${year}.${doi != "" ? ` doi: ${doi}.` : link != "" ? ` ${link}` : ""}`)
+    } else if (style == "chicago") {
+      let authors: string[] = []
+      for (let i = 0; i < r.authors.length; i += 1) {
+        const a = r.authors[i]
+        const given = a.given ?? ""
+        authors.push(i == 0 ? `${md(a.family)}${given != "" ? `, ${md(given)}` : ""}` : `${md(given)} ${md(a.family)}`.trim())
+      }
+      const lead = joinNames(authors, "and")
+      const titled = authors.length > 0 ? (container != "" ? `\u{201c}${title}.\u{201d}` : `*${title}*.`) : ""
+      const where = container != "" ? `*${container}*${volume != "" ? ` ${volume}` : ""}${issue != "" ? ` (${issue})` : ""}${pages != "" ? `: ${pages}` : ""}.` : publisher != "" ? `${md(publisher)}.` : ""
+      entries.push(collapse(`${lead != "" ? lead : title}. ${year}. ${titled} ${where}${link != "" ? ` ${link}.` : ""}`))
+    } else {
+      const lead = joinNames(names, "and")
+      const titled = names.length > 0 ? (container != "" ? `\u{2018}${title}\u{2019}, ` : `*${title}*. `) : ""
+      const where = container != "" ? `*${container}*${volume != "" ? `, ${volume}` : ""}${issue != "" ? `(${issue})` : ""}${pages != "" ? `, pp. ${pages}` : ""}.` : publisher != "" ? `${md(publisher)}.` : ""
+      entries.push(collapse(`${lead != "" ? lead : title} (${year}) ${titled}${where}${link != "" ? ` Available at: ${link}.` : ""}`))
+    }
+  }
+  return { markdown: `${entries.join("\n\n")}\n`, keys }
+}
+
+function citeDocument(input: documentSchema.Input, io: documentCreate.Io): documentSchema.Product uses files, network, shell, clock, random, secrets fails documentSchema.DocumentError {
+  const output = input.output
+  if (output != null && ![".md", ".html", ".docx"].includes(documentCreate.extensionOf(output))) {
+    fail documentSchema.DocumentError { message: prompts.CITE_OUTPUT_FORMATS }
+  }
+  let references = input.references ?? []
+  const bibtex = input.bibtex
+  if (bibtex != null && bibtex != "") {
+    references = references.concat(parseBibtex(bibtex))
+  }
+  const dois = input.dois ?? []
+  if (dois.length > 0) {
+    references = references.concat(resolveDois(dois))
+  }
+  if (references.length == 0) {
+    fail documentSchema.DocumentError { message: prompts.CITE_NEEDS }
+  }
+  const style = input.style ?? "apa"
+  const formatted = formatReferences(references, style)
+  let detail: Map<string, json.Value> = new Map()
+  detail.set("markdown", { kind: "string", string: formatted.markdown })
+  let keys: json.Value[] = []
+  for (const k of formatted.keys) {
+    let entry: Map<string, json.Value> = new Map()
+    entry.set("id", { kind: "string", string: k.id })
+    entry.set("inText", { kind: "string", string: k.inText })
+    keys.push({ kind: "map", map: entry })
+  }
+  detail.set("keys", { kind: "list", list: keys })
+  detail.set("style", { kind: "string", string: style })
+  detail.set("source", { kind: "string", string: source(style) })
+  detail.set("scope", { kind: "string", string: CITATION_SCOPE })
+  if (dois.length > 0) {
+    detail.set("crossref", { kind: "string", string: CROSSREF_TERMS })
+  }
+  if (output == null) {
+    return { files: [], road: "local bibliography", detail: { kind: "map", map: detail } }
+  }
+  const product = documentCreate.createDocument({ op: "create", output, markdown: formatted.markdown, metadata: input.metadata }, io)
+  return { ...product, road: `local bibliography to ${product.road}`, detail: { kind: "map", map: detail } }
+}

@@ -3408,3 +3408,26 @@ function mammothRunStyle(name: string, id: string): string { return `Unrecognise
 const DOCUMENT_INSPECT_SOURCE_ONLY = "inspect requires source and does not write an output"
 const DOCUMENT_DOCX_PAGINATION = "DOCX page count depends on layout; explicit page breaks are counted separately"
 function documentUnsupportedInspect(format: string): string { return `Unsupported inspect format: ${format}` }
+const BIBTEX_UNCLOSED_VALUE = "Unclosed BibTeX value"
+const BIBTEX_NEEDS_BRACES = "BibTeX entry requires braces or parentheses"
+const BIBTEX_UNCLOSED_COMMENT = "Unclosed BibTeX comment"
+const BIBTEX_UNCLOSED_PREAMBLE = "Unclosed BibTeX preamble"
+const BIBTEX_STRING_NEEDS_EQUALS = "BibTeX string requires ="
+const BIBTEX_UNCLOSED_STRING = "Unclosed BibTeX string"
+const BIBTEX_CYCLIC = "Cyclic BibTeX crossref"
+const CITE_OUTPUT_FORMATS = "cite output must be md, html or docx"
+const CITE_NEEDS = "cite requires references, bibtex or dois"
+const FETCH_FAILED = "fetch failed"
+function bibtexExpectedName(at: int): string { return `BibTeX expected a name at character ${at}` }
+function bibtexUnknownString(name: string): string { return `Unknown BibTeX string: ${name}` }
+function bibtexExpectedAt(at: int): string { return `BibTeX expected @ at character ${at}` }
+function bibtexNeedsFields(id: string): string { return `BibTeX ${id} requires fields` }
+function bibtexFieldNeedsEquals(key: string): string { return `BibTeX field ${key} requires =` }
+function bibtexFieldNeedsComma(key: string): string { return `BibTeX field ${key} requires a comma` }
+function bibtexUnclosedEntry(id: string): string { return `Unclosed BibTeX entry ${id}` }
+function bibtexNoTitle(id: string): string { return `BibTeX ${id} has no title` }
+function bibtexMissingCrossref(id: string): string { return `Missing BibTeX crossref: ${id}` }
+function documentInvalidDoi(raw: string): string { return `Invalid DOI: ${raw}` }
+function crossrefStatus(status: int, doi: string, retry: string): string { return `Crossref ${status} for ${doi}${retry != "" ? `; retry after ${retry}` : ""}` }
+function crossrefNoTitle(doi: string): string { return `Crossref returned no title for ${doi}` }
+function citeDuplicate(id: string): string { return `Missing title or duplicate reference id: ${id}` }
