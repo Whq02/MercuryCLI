@@ -1,0 +1,63 @@
+type ContextTransitionKind = "auto-compact" | "manual-compact" | "micro-compact" | "clear" | "resume"
+
+type ContextTransition = {
+  kind: ContextTransitionKind,
+  reason: string,
+  at: int,
+  tokensBefore: int | null,
+  tokensAfter: int | null,
+  preservedTailCount: int | null,
+}
+
+type CapsuleState = { version: int, state: "installed" | "degraded" | "none", reason: string }
+
+type ContextEpochState = {
+  epoch: int,
+  lastAppliedPlanDigest: string | null,
+  lastAppliedPlanAt: int | null,
+  lastTransition: ContextTransition | null,
+  capsule: CapsuleState,
+  degraded: string[],
+}
+
+let epochs: Map<string, ContextEpochState> = new Map()
+
+function created(): ContextEpochState {
+  return {
+    epoch: 0,
+    lastAppliedPlanDigest: null,
+    lastAppliedPlanAt: null,
+    lastTransition: null,
+    capsule: { version: 1, state: "none", reason: "no compaction yet" },
+    degraded: [],
+  }
+}
+
+door function getContextEpoch(owner: string): ContextEpochState {
+  const known = epochs.get(owner)
+  if (known != null) {
+    return known
+  }
+  const fresh = created()
+  epochs.set(owner, fresh)
+  return fresh
+}
+
+door function recordAppliedPlan(owner: string, digest: string, now: int) {
+  const s = epochs.get(owner) ?? created()
+  epochs.set(owner, { ...s, lastAppliedPlanDigest: digest, lastAppliedPlanAt: now })
+}
+
+door function advanceContextEpoch(owner: string, transition: ContextTransition, capsule: CapsuleState | null): int {
+  const s = epochs.get(owner) ?? created()
+  let next: ContextEpochState = { ...s, epoch: s.epoch + 1, lastTransition: transition }
+  if (capsule != null) {
+    next.capsule = capsule
+    if (capsule.state == "degraded") {
+      const kept = [...next.degraded, `epoch ${next.epoch}: ${capsule.reason}`]
+      next.degraded = kept.length > 8 ? kept.slice(kept.length - 8) : kept
+    }
+  }
+  epochs.set(owner, next)
+  return next.epoch
+}

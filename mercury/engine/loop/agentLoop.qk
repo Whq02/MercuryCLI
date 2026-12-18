@@ -13,6 +13,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         return 1
       }
       const asking = operatorRules.tailed(request, session.rules)
+      const gauge = boundGauge(target, request)
       const reply = session.crew.name == crew.LEAD ? withRetry.ask(target, asking) : withRetry.receive(target, asking, false)
       const fault = reply.fault
       if (fault != null) {
@@ -45,7 +46,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       if (summaries != null) {
         chat.warned(summaries, request.history.length)
       }
-      request.history.push({ role: "assistant", parts: reply.parts, at: clock.now(), usage: reply.usage, id: reply.id, model: reply.served ?? request.model, stop: reply.stop })
+      request.history.push({ role: "assistant", parts: reply.parts, at: clock.now(), usage: reply.usage, id: reply.id, model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply) })
       runnerRows.replied(reply.parts, reply.usage, reply.stop, clock.now())
       crew.replied(session.crew, reply.usage)
       crew.spoken(session.crew, request.history)
@@ -114,6 +115,17 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       return 1
     }
   }
+}
+
+function boundGauge(target: route.Target, request: dialog.Request): requestGauge.RequestGaugeView uses files, shell, random {
+  const key = contextCalibration.calibrationKeyFor(contextCalibration.calibrationRoute(target.family), request.model)
+  const seat = request.seat ?? ""
+  const epoch = contextEpochs.getContextEpoch(resolveOwner.processOwnerForLane(seat == "" ? null : seat)).epoch
+  let fixed: string[] = [...request.systemPrompt]
+  for (const tool of request.tools) {
+    fixed.push(`${tool.name}\n${tool.description}\n${tool.schema}`)
+  }
+  return requestGauge.bindRequestGauge(request.history, key, epoch, requestGauge.requestGaugeFixed(fixed.join("\n")), false)
 }
 
 function boarded(mut request: dialog.Request) {
