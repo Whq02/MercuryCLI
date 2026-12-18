@@ -145,6 +145,8 @@ type Fault = {
   failover?: string,
 }
 
+type InputTransformation = { type: string, path: string, reason: string }
+
 type Retry = { attempt: int, total: int, waitMs: int }
 
 type Event = {
@@ -169,6 +171,7 @@ type Reply = {
   via?: int,
   notes?: string[],
   thinkingPrefix?: string,
+  transformations?: InputTransformation[],
 }
 
 function instructions(r: Request): string {

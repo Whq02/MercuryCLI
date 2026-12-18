@@ -2,7 +2,7 @@ const OUTPUT = 32000
 
 type Block = { kind: string, id: string, name: string, seal: string, pieces: string[] }
 
-type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string, id: string }
+type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string, id: string, transformations: dialog.InputTransformation[] }
 
 function safeToolId(id: string): bool {
   for (let i = 0; i < id.length; i += 1) {
@@ -125,35 +125,121 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
   return out.join("")
 }
 
+type ToolEntry = { name: string, deferred: bool, description: string, schema: string, json: string }
+
+function toolJson(r: dialog.Request, tool: dialog.Tool, mut out: string[]): bool {
+  out.push("{\"name\":")
+  json.quote(tool.name, out)
+  out.push(",\"description\":")
+  json.quote(tool.description, out)
+  out.push(",\"input_schema\":")
+  if (!object(tool.schema)) {
+    return false
+  }
+  out.push(tool.schema)
+  out.push(tool.eager == true ? ",\"eager_input_streaming\":true" : "")
+  out.push(r.deferral == "block" && tool.deferred == true ? ",\"defer_loading\":true" : "")
+  out.push(tool.strict == true ? ",\"strict\":true}" : "}")
+  return true
+}
+
+function searchJson(search: dialog.NativeWebSearch, mut out: string[]) {
+  out.push("{\"type\":\"web_search_20250305\",\"name\":\"web_search\"")
+  const allowed = search.allowedDomains ?? []
+  if (allowed.length > 0) {
+    out.push(`,"allowed_domains":${json.stringify(allowed)}`)
+  }
+  const blocked = search.blockedDomains ?? []
+  if (blocked.length > 0) {
+    out.push(`,"blocked_domains":${json.stringify(blocked)}`)
+  }
+  out.push(`,"max_uses":${search.maxUses}}`)
+}
+
 function toolList(r: dialog.Request, mut out: string[]): bool {
   for (let i = 0; i < r.tools.length; i += 1) {
-    out.push(i == 0 ? "{\"name\":" : ",{\"name\":")
-    json.quote(r.tools[i].name, out)
-    out.push(",\"description\":")
-    json.quote(r.tools[i].description, out)
-    out.push(",\"input_schema\":")
-    if (!object(r.tools[i].schema)) {
+    out.push(i == 0 ? "" : ",")
+    if (!toolJson(r, r.tools[i], out)) {
       return false
     }
-    out.push(r.tools[i].schema)
-    out.push(r.tools[i].eager == true ? ",\"eager_input_streaming\":true" : "")
-    out.push(r.deferral == "block" && r.tools[i].deferred == true ? ",\"defer_loading\":true" : "")
-    out.push(r.tools[i].strict == true ? ",\"strict\":true}" : "}")
   }
   const search = r.nativeWebSearch
   if (search != null) {
-    out.push(r.tools.length > 0 ? ",{\"type\":\"web_search_20250305\",\"name\":\"web_search\"" : "{\"type\":\"web_search_20250305\",\"name\":\"web_search\"")
-    const allowed = search.allowedDomains ?? []
-    if (allowed.length > 0) {
-      out.push(`,"allowed_domains":${json.stringify(allowed)}`)
-    }
-    const blocked = search.blockedDomains ?? []
-    if (blocked.length > 0) {
-      out.push(`,"blocked_domains":${json.stringify(blocked)}`)
-    }
-    out.push(`,"max_uses":${search.maxUses}}`)
+    out.push(r.tools.length > 0 ? "," : "")
+    searchJson(search, out)
   }
   return true
+}
+
+function toolEntries(r: dialog.Request): ToolEntry[] {
+  let entries: ToolEntry[] = []
+  for (const tool of r.tools) {
+    let out: string[] = []
+    toolJson(r, tool, out)
+    entries.push({ name: tool.name, deferred: r.deferral == "block" && tool.deferred == true, description: tool.description, schema: tool.schema, json: out.join("") })
+  }
+  const search = r.nativeWebSearch
+  if (search != null) {
+    let out: string[] = []
+    searchJson(search, out)
+    entries.push({ name: "web_search", deferred: false, description: "", schema: "null", json: out.join("") })
+  }
+  return entries
+}
+
+type WireBlock = { kind: string, json: string, dead: bool }
+
+type WireMessage = { role: string, blocks: WireBlock[], fields: string, id: string | null }
+
+function blockKind(part: dialog.Part): string {
+  switch (part.kind) {
+    case "text":
+      return part.text.startsWith("<system-reminder>") ? "system-reminder" : "text"
+    case "call":
+      return "tool_use"
+    case "result":
+      return "tool_result"
+    case "thinking":
+      return wirecore.text(wirecore.parse(part.text), "type")
+    case "server":
+      return wirecore.text(wirecore.parse(part.block), "type")
+    case "image":
+      return "image"
+    case "document":
+      return "document"
+  }
+  return "block"
+}
+
+function wireMessages(r: dialog.Request): WireMessage[] {
+  let messages: WireMessage[] = []
+  for (const turn of normalizeAnthropicToolIds(r.history)) {
+    if (turn.parts.length > 0) {
+      let blocks: WireBlock[] = []
+      for (let i = 0; i < turn.parts.length; i += 1) {
+        const part = turn.parts[i]
+        let out: string[] = []
+        wire(part, turn.role, i == 0 || turn.parts[i - 1].kind == "result", "", r.deferral ?? "", out)
+        blocks.push({ kind: blockKind(part), json: out.join(""), dead: part.kind == "text" && part.text == prompts.DEAD_THINKING_PLACEHOLDER })
+      }
+      messages.push({ role: turn.role, blocks, fields: "", id: turn.role == "assistant" ? turn.id ?? null : null })
+    }
+  }
+  return messages
+}
+
+function fixedJson(system: dialog.TextBlockParam[], r: dialog.Request): string {
+  let out: string[] = ["{\"system\":["]
+  for (let i = 0; i < system.length; i += 1) {
+    out.push(i == 0 ? "{\"type\":\"text\",\"text\":" : ",{\"type\":\"text\",\"text\":")
+    json.quote(system[i].text, out)
+    const held = system[i].cacheControl
+    out.push(held == null ? "}" : `${control(held)}}`)
+  }
+  out.push("],\"tools\":[")
+  toolList(r, out)
+  out.push("]}")
+  return out.join("")
 }
 
 function prefixJson(system: dialog.TextBlockParam[], r: dialog.Request): string {
@@ -296,7 +382,7 @@ function quote(s: string): string {
 }
 
 function start(): Stream {
-  return { blocks: [], open: false, stop: "", done: false, usage: wirecore.unknown(), fault: null, served: "", id: "" }
+  return { blocks: [], open: false, stop: "", done: false, usage: wirecore.unknown(), fault: null, served: "", id: "", transformations: [] }
 }
 
 function feed(mut state: Stream, event: events.Event): dialog.Event[] {
@@ -367,6 +453,7 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       const message = member(data, "message")
       const model = text(member(message, "model"))
       state.id = text(member(message, "id"))
+      state.transformations = transformationsOf(member(message, "input_transformations"))
       let start: dialog.Event[] = state.id == "" ? [] : [said("message-id", -1, state.id, "", "")]
       if (model != "") {
         state.served = model
@@ -552,6 +639,20 @@ function stands(mut state: Stream, ended: string): bool {
   return true
 }
 
+function transformationsOf(list: json.Value | null): dialog.InputTransformation[] {
+  let out: dialog.InputTransformation[] = []
+  if (list == null || list.kind != "list") {
+    return out
+  }
+  for (const entry of list.list) {
+    const kind = member(entry, "type")
+    if (kind != null && kind.kind == "string") {
+      out.push({ type: kind.string, path: text(member(entry, "path")), reason: text(member(entry, "reason")) })
+    }
+  }
+  return out
+}
+
 function finish(state: Stream): dialog.Reply {
   let reply: dialog.Reply = { parts: [], stop: state.stop, usage: state.usage, fault: state.fault }
   if (state.served != "") {
@@ -559,6 +660,9 @@ function finish(state: Stream): dialog.Reply {
   }
   if (state.id != "") {
     reply.id = state.id
+  }
+  if (state.transformations.length > 0) {
+    reply.transformations = state.transformations
   }
   if (reply.fault == null && !state.done) {
     reply.fault = { kind: "cut_off", message: "the reply ended before the provider finished it", retryMs: -1, cut: { events: 0, blocks: state.blocks.length, silentMs: 0, words: "" } }
