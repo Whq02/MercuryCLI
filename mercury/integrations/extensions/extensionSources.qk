@@ -518,3 +518,88 @@ function copyTree(from: string, to: string) uses files fails files.NotFound | fi
   files.write(to, files.read(from))
   files.chmod(to, stat.mode & 0o777)
 }
+
+function refreshFailed(label: string, record: Map<string, json.Value>, reason: string): RefreshOutcome uses files, shell {
+  extensionRecords.updateSources(current => {
+    let next = current
+    let failed: Map<string, json.Value> = new Map()
+    for (const [key, value] of current.get(label) ?? record) {
+      failed.set(key, value)
+    }
+    failed.set("lastError", reason)
+    next.set(label, failed)
+    return next
+  })
+  return { ok: false, label, catalogue: null, updates: [], delisted: [], reason }
+}
+
+function refreshSource(label: string, progress: (line: string) => void uses screen): RefreshOutcome uses files, shell, network, clock, screen {
+  const record = extensionRecords.sourcesOrEmpty().get(label)
+  if (record == null) {
+    return { ok: false, label, catalogue: null, updates: [], delisted: [], reason: `no source named ${label}` }
+  }
+  const where = extensionRecords.textOr(record, "where")
+  const blocked = extensionBlocklist.matchBlock([label, where])
+  if (blocked != null) {
+    return { ok: false, label, catalogue: null, updates: [], delisted: [], reason: extensionBlocklist.blockReason(blocked, "board") }
+  }
+  const kind = extensionRecords.textOr(record, "kind")
+  let root = where
+  let commit = extensionRecords.text(record, "commit")
+  if (kind == "folder") {
+    if (!exists(where)) {
+      return refreshFailed(label, record, `folder missing \u{b7} ${where}`)
+    }
+  } else {
+    const format = archiveFormat(where)
+    const input: SourceInput = kind == "git" ? { kind: "git", where, ref: extensionRecords.text(record, "ref"), remote: true, format: "", reason: "" } : { kind: "archive", where, ref: null, remote: regex.test(REMOTE, where), format: format != "" ? format : "zip", reason: "" }
+    const staging = extensionPaths.joined(extensionPaths.getSourcesDir(), `.refreshing-${shell.self()}-${clock.now()}`)
+    progress(kind == "git" ? "fetching\u{2026}" : "downloading\u{2026}")
+    const made = materialise(input, staging)
+    if (!made.ok) {
+      bundledExtensions.removeTree(staging)
+      return refreshFailed(label, record, made.reason)
+    }
+    progress("validating catalogue\u{2026}")
+    const fresh = extensionCatalogue.readSourceRoot(made.root, false)
+    if (fresh.catalogue == null) {
+      bundledExtensions.removeTree(staging)
+      return refreshFailed(label, record, fresh.status == "none" ? fresh.reason : `catalogue invalid: ${fresh.errors.length > 0 ? fresh.errors[0] : "unknown"}`)
+    }
+    const cache = extensionPaths.getSourceCacheDir(label)
+    const old = `${cache}.previous`
+    bundledExtensions.removeTree(old)
+    try {
+      if (exists(cache)) {
+        files.rename(cache, old)
+      }
+      files.rename(staging, cache)
+    } catch (e: files.NotFound | files.Denied) {
+      return refreshFailed(label, record, `could not keep the source under ${cache}`)
+    }
+    bundledExtensions.removeTree(old)
+    root = cache
+    commit = made.commit
+  }
+  const read = extensionCatalogue.readSourceRoot(root, false)
+  const catalogue = read.catalogue
+  if (catalogue == null) {
+    return refreshFailed(label, record, read.status == "none" ? read.reason : `catalogue invalid: ${read.errors.length > 0 ? read.errors[0] : "unknown"}`)
+  }
+  const compared = compareWithCatalogue(label, catalogue)
+  let next: Map<string, json.Value> = new Map()
+  for (const [key, value] of record) {
+    next.set(key, value)
+  }
+  next.set("checkedAt", extensionInstall.nowIso())
+  next.set("commit", extensionCatalogue.textValue(commit))
+  next.set("lastError", null)
+  extensionRecords.updateSources(current => {
+    let all = current
+    all.set(label, next)
+    return all
+  })
+  const count = compared.updates.length
+  extensionRecords.logAct(`source checked: ${label} (${count} update${count == 1 ? "" : "s"})`)
+  return { ok: true, label, catalogue, updates: compared.updates, delisted: compared.delisted, reason: "" }
+}

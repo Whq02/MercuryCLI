@@ -86,3 +86,29 @@ function folderSize(root: string): int uses files {
   }
   return total
 }
+
+function scaled(bytes: int, unit: int, places: int): string {
+  const scale = 10 ** places
+  const whole = (bytes * scale * 2 + unit) / (2 * unit)
+  if (places == 0) {
+    return `${whole}`
+  }
+  let fraction = `${whole % scale}`
+  while (fraction.length < places) {
+    fraction = `0${fraction}`
+  }
+  return `${whole / scale}.${fraction}`
+}
+
+function formatBytes(bytes: int): string {
+  if (bytes < 1024) {
+    return `${bytes} B`
+  }
+  if (bytes < 1048576) {
+    return `${scaled(bytes, 1024, bytes < 10240 ? 1 : 0)} kB`
+  }
+  if (bytes < 1073741824) {
+    return `${scaled(bytes, 1048576, 1)} MB`
+  }
+  return `${scaled(bytes, 1073741824, 2)} GB`
+}

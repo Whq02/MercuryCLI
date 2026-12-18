@@ -1,6 +1,6 @@
-const WAITING = ["refresh", "update", "uninstall", "inspect", "scaffold"]
+const README_TEMPLATE = "# {{SOURCE_NAME}}\n\nA source of Mercury extensions.\n\n## What this source offers\n\n{{EXTENSION_LINES}}\n\n## Add it\n\n```sh\nmercury extensions add {{SOURCE_URL}}\n```\n\nThen open `/extensions` in Mercury (or run `mercury extensions list --source {{SOURCE_NAME}}`)\nto see what it offers, press `i` on an extension to read exactly what it will run on your\nmachine and what it adds to the model's reach, and approve it. Nothing runs until you approve.\n\n## What each extension needs\n\n{{NEEDS_LINES}}\n\n## Updates\n\nRefresh the source (`u` on its row, or `mercury extensions refresh {{SOURCE_NAME}}`) to learn of a\nnewer version; `U` on the extension's row (or `mercury extensions update <name>@{{SOURCE_NAME}}`)\napplies it. Mercury never updates on its own.\n\n## Maintained by\n\n{{MAINTAINER}}\n\n## Licence\n\n{{LICENSE}}\n"
 
-type Parsed = { verb: string, words: string[], json: bool, project: bool, source: string, label: string | null, andExtensions: bool, yes: bool }
+type Parsed = { verb: string, words: string[], json: bool, project: bool, source: string, label: string | null, andExtensions: bool, yes: bool, all: bool, previous: bool, keepData: bool, asSource: bool, dir: string | null }
 
 function pad(text: string, width: int): string {
   let out = text
@@ -161,15 +161,31 @@ function parse(rest: string[]): Parsed {
   let label: string | null = null
   let andExtensions = false
   let yes = false
+  let all = false
+  let previous = false
+  let keepData = false
+  let asSource = false
+  let dir: string | null = null
   for (let i = 1; i < rest.length; i += 1) {
     const word = rest[i]
     if (word == "--json") {
       json = true
     } else if (word == "--project") {
       project = true
+    } else if (word == "--source" && rest.length > 0 && rest[0] == "scaffold") {
+      asSource = true
     } else if (word == "--source" && i + 1 < rest.length) {
       source = rest[i + 1]
       i += 1
+    } else if (word == "--dir" && i + 1 < rest.length) {
+      dir = rest[i + 1]
+      i += 1
+    } else if (word == "--all") {
+      all = true
+    } else if (word == "--previous") {
+      previous = true
+    } else if (word == "--keep-data") {
+      keepData = true
     } else if (word == "--label" && i + 1 < rest.length) {
       label = rest[i + 1]
       i += 1
@@ -181,22 +197,44 @@ function parse(rest: string[]): Parsed {
       words.push(word)
     }
   }
-  return { verb: rest.length > 0 ? rest[0] : "", words, json, project, source, label, andExtensions, yes }
+  return { verb: rest.length > 0 ? rest[0] : "", words, json, project, source, label, andExtensions, yes, all, previous, keepData, asSource, dir }
 }
 
-function extensionsMain(rest: string[]): int uses files, shell, screen, network, clock, random {
+function extensionsMain(rest: string[]): int uses files, shell, screen, network, clock, random, secrets {
   const given = parse(rest)
   switch (given.verb) {
     case "list":
-      return given.source != "" ? sourceListVerb(given.source) : listVerb(given.json)
+      return given.source != "" ? sourceListVerb(given.source, given.json) : listVerb(given.json)
     case "sources":
-      return sourcesVerb()
+      return sourcesVerb(given.json)
+    case "refresh":
+      return checkVerb(given.words.length > 0 ? given.words[0] : null, given.json)
+    case "update":
+      return updateVerb(given.words.length > 0 ? given.words[0] : null, given.all, given.yes, given.previous)
+    case "uninstall":
+      if (given.words.length != 1) {
+        screen.error(`error: missing required argument 'id'`)
+        return 1
+      }
+      return uninstallVerb(given.words[0], given.keepData, given.yes)
+    case "inspect":
+      if (given.words.length != 1) {
+        screen.error(`error: missing required argument 'path'`)
+        return 1
+      }
+      return validateVerb(given.words[0], given.json)
+    case "scaffold":
+      if (given.words.length != 1) {
+        screen.error(`error: missing required argument 'name'`)
+        return 1
+      }
+      return initVerb(given.words[0], given.asSource, given.dir)
     case "add":
       if (given.words.length != 1) {
         screen.error(`error: missing required argument 'source'`)
         return 1
       }
-      return addVerb(given.words[0], given.label)
+      return addVerb(given.words[0], given.label, given.json)
     case "remove":
       if (given.words.length != 1) {
         screen.error(`error: missing required argument 'label'`)
@@ -222,18 +260,55 @@ function extensionsMain(rest: string[]): int uses files, shell, screen, network,
       }
       return fenceVerb(given.words[0], given.verb == "fence")
   }
-  if (WAITING.includes(given.verb)) {
-    screen.error(`extensions ${given.verb} is not built yet \u{2014} waits for integrations/extensions/${given.verb == "inspect" ? "validate" : given.verb == "scaffold" ? "cli" : given.verb == "refresh" ? "sources" : "install"}.ts`)
-    return 1
-  }
   return commandHelp.showCommandHelp(["extensions"])
 }
 
-function sourceListVerb(label: string): int uses files, shell, screen, clock {
+function sourceRowJson(row: extensionSources.SourceRow): json.Value uses files, shell {
+  const installed = extensionRecords.installedOrEmpty()
+  let out: Map<string, json.Value> = new Map()
+  out.set("label", row.label)
+  out.set("kind", extensionRecords.textOr(row.record, "kind"))
+  out.set("where", extensionRecords.textOr(row.record, "where"))
+  out.set("ref", text(extensionRecords.text(row.record, "ref")))
+  out.set("state", row.state)
+  out.set("reason", text(row.reason))
+  out.set("checkedAt", text(extensionRecords.text(row.record, "checkedAt")))
+  out.set("commit", text(extensionRecords.text(row.record, "commit")))
+  out.set("offered", row.offered)
+  out.set("installed", row.installed)
+  out.set("updates", row.updates)
+  const catalogue = row.catalogue
+  let entries: json.Value[] = []
+  for (const entry of catalogue != null ? catalogue.extensions : []) {
+    const record = installed.get(extensionManifest.extensionId(entry.name, row.label))
+    let shape: Map<string, json.Value> = new Map()
+    shape.set("name", entry.name)
+    shape.set("version", entry.version)
+    shape.set("description", entry.description)
+    shape.set("installed", record != null ? text(extensionRecords.textOr(record, "version")) : null)
+    shape.set("state", offeredState(record, entry.version))
+    entries.push({ kind: "map", map: shape })
+  }
+  out.set("extensions", { kind: "list", list: entries })
+  return { kind: "map", map: out }
+}
+
+function offeredState(record: Map<string, json.Value> | null, version: string): string {
+  if (record == null) {
+    return "\u{2014}"
+  }
+  return extensionRecords.textOr(record, "version") != version ? `\u{2191} ${version} available` : "installed"
+}
+
+function sourceListVerb(label: string, json: bool): int uses files, shell, screen, clock {
   const row = extensionSources.listSources(clock.now()).find(each => each.label == label)
   if (row == null) {
     screen.error(`no source named ${label}`)
     return 1
+  }
+  if (json) {
+    screen.print(slowOperations.jsonStringify(sourceRowJson(row), 2))
+    return 0
   }
   const catalogue = row.catalogue
   const offered = catalogue != null ? catalogue.extensions : []
@@ -242,15 +317,20 @@ function sourceListVerb(label: string): int uses files, shell, screen, clock {
   }
   const installed = extensionRecords.installedOrEmpty()
   for (const entry of offered) {
-    const record = installed.get(extensionManifest.extensionId(entry.name, label))
-    const state = record == null ? "\u{2014}" : extensionRecords.textOr(record, "version") != entry.version ? `\u{2191} ${entry.version} available` : "installed"
+    const state = offeredState(installed.get(extensionManifest.extensionId(entry.name, label)), entry.version)
     screen.print(`${pad(state, 20)} ${pad(entry.name, 24)} ${pad(entry.version, 10)} ${entry.description}`)
   }
   return 0
 }
 
-function sourcesVerb(): int uses files, shell, screen, clock {
+function sourcesVerb(json: bool): int uses files, shell, screen, clock {
   const rows = extensionSources.listSources(clock.now())
+  if (json) {
+    let whole: Map<string, json.Value> = new Map()
+    whole.set("sources", { kind: "list", list: rows.map(row => sourceRowJson(row)) })
+    screen.print(slowOperations.jsonStringify({ kind: "map", map: whole }, 2))
+    return 0
+  }
   if (rows.length == 0) {
     screen.print("no sources \u{2014} add a git URL, a folder or an archive: mercury extensions add <url|path>")
     return 0
@@ -267,12 +347,17 @@ function told(line: string) uses screen {
   screen.error(line)
 }
 
-function addVerb(text: string, label: string | null): int uses files, shell, screen, network, clock, random {
-  const outcome = extensionSources.addSource(text, label, told)
+function addVerb(given: string, label: string | null, json: bool): int uses files, shell, screen, network, clock, random {
+  const outcome = extensionSources.addSource(given, label, told)
   const catalogue = outcome.catalogue
   if (!outcome.ok || catalogue == null) {
     screen.error(`add failed at ${outcome.step}: ${outcome.reason}`)
     return 1
+  }
+  if (json) {
+    const row = extensionSources.listSources(clock.now()).find(each => each.label == outcome.label)
+    screen.print(row != null ? slowOperations.jsonStringify(sourceRowJson(row), 2) : "null")
+    return 0
   }
   const count = catalogue.extensions.length
   screen.print(`added ${outcome.label} (${extensionRecords.textOr(outcome.record, "kind")}) \u{2014} ${count} extension${count == 1 ? "" : "s"} offered; nothing installed`)
@@ -285,17 +370,13 @@ function addVerb(text: string, label: string | null): int uses files, shell, scr
   return 0
 }
 
-function removeVerb(label: string, andExtensions: bool): int uses files, shell, screen, clock {
+function removeVerb(label: string, andExtensions: bool): int uses files, shell, screen, clock, secrets {
   if (!extensionRecords.sourcesOrEmpty().has(label)) {
     screen.error(`no source named ${label}`)
     return 1
   }
-  if (andExtensions) {
-    screen.error("extensions remove --and-extensions is not built yet \u{2014} waits for integrations/extensions/install.ts")
-    return 1
-  }
   const installed = extensionSources.installedFromSource(label)
-  if (installed.length > 0) {
+  if (installed.length > 0 && !andExtensions) {
     screen.print(`${installed.length} installed from ${label}: ${installed.join(", ")} \u{2014} they keep working as copies and can no longer update (--and-extensions uninstalls them too)`)
   }
   const error = extensionSources.removeSource(label)
@@ -304,7 +385,58 @@ function removeVerb(label: string, andExtensions: bool): int uses files, shell, 
     return 1
   }
   screen.print(`removed source ${label}`)
+  if (andExtensions) {
+    for (const id of installed) {
+      const done = extensionInstall.uninstall(id, false)
+      screen.print(done.ok ? `uninstalled ${id}` : `${id}: ${done.reason}`)
+    }
+  }
   return 0
+}
+
+function checkVerb(label: string | null, json: bool): int uses files, shell, screen, network, clock {
+  const labels = label != null ? [label] : extensionRecords.sourcesOrEmpty().keys()
+  if (labels.length == 0) {
+    screen.print("no sources to check")
+    return 0
+  }
+  let exit = 0
+  let results: json.Value[] = []
+  for (const each of labels) {
+    const outcome = extensionSources.refreshSource(each, line => screen.error(`${each}: ${line}`))
+    const catalogue = outcome.catalogue
+    let shape: Map<string, json.Value> = new Map()
+    shape.set("label", each)
+    shape.set("ok", outcome.ok)
+    if (!outcome.ok || catalogue == null) {
+      exit = 1
+      shape.set("reason", outcome.reason)
+      results.push({ kind: "map", map: shape })
+      if (!json) {
+        screen.print(`\u{2715} ${each}: ${outcome.reason}`)
+      }
+      continue
+    }
+    shape.set("updates", { kind: "list", list: outcome.updates.map(u => { let m: Map<string, json.Value> = new Map(); m.set("id", u.id); m.set("from", u.from); m.set("to", u.to); const v: json.Value = { kind: "map", map: m }; return v }) })
+    shape.set("delisted", { kind: "list", list: outcome.delisted.map(d => text(d)) })
+    results.push({ kind: "map", map: shape })
+    if (!json) {
+      const count = outcome.updates.length
+      screen.print(`\u{25cf} ${each}: ${catalogue.extensions.length} offered${count > 0 ? ` \u{b7} ${count} update${count == 1 ? "" : "s"}` : ""}`)
+      for (const u of outcome.updates) {
+        screen.print(`  \u{2191} ${u.id}: ${u.from} \u{2192} ${u.to} available`)
+      }
+      for (const d of outcome.delisted) {
+        screen.print(`  ${d}: no longer offered by ${each}`)
+      }
+    }
+  }
+  if (json) {
+    let whole: Map<string, json.Value> = new Map()
+    whole.set("checked", { kind: "list", list: results })
+    screen.print(slowOperations.jsonStringify({ kind: "map", map: whole }, 2))
+  }
+  return exit
 }
 
 function consent(card: string[], yes: bool): bool uses screen {
@@ -318,7 +450,11 @@ function consent(card: string[], yes: bool): bool uses screen {
     screen.error("no terminal to ask on \u{2014} re-run with --yes to approve from a script")
     return false
   }
-  screen.write("approve? [y/N] ")
+  return ask("approve?")
+}
+
+function ask(question: string): bool uses screen {
+  screen.write(`${question} [y/N] `)
   const answer = (screen.readLine() ?? "").trim().toLowerCase()
   return answer == "y" || answer == "yes"
 }
@@ -345,7 +481,7 @@ function installVerb(target: string, yes: bool, project: bool): int uses files, 
     return 1
   }
   const source = extensionRecords.sourcesOrEmpty().get(label)
-  const card = extensionCard.approvalCardLines(installed.manifest, installed.root, "install", label, source != null ? extensionRecords.text(source, "where") : null, null)
+  const card = extensionCard.approvalCardLines(installed.manifest, installed.root, "install", label, source != null ? extensionRecords.text(source, "where") : null, null, null)
   const version = extensionRecords.textOr(installed.record, "version")
   if (!consent(card, yes)) {
     screen.print(`${installed.id} ${version} installed, off \u{2014} mercury extensions trust ${installed.id} --yes approves`)
@@ -379,7 +515,29 @@ function approveVerb(target: string, yes: bool, project: bool): int uses files, 
     return 1
   }
   const source = entry.source
-  const card = extensionCard.approvalCardLines(manifest, root, entry.home == "project" ? "project folder" : "install", entry.label, source != null ? extensionRecords.text(source, "where") : root, null)
+  const record = entry.record
+  const pending = record != null ? extensionRecords.sub(record, "pendingUpdate") : null
+  if (pending != null) {
+    const pendingPath = extensionRecords.textOr(pending, "path")
+    const next = extensionManifest.readManifest(pendingPath, false)
+    if (next.status == "ok") {
+      const pendingVersion = extensionRecords.textOr(pending, "version")
+      const updateCard = extensionCard.approvalCardLines(next.manifest, pendingPath, "update", entry.label, source != null ? extensionRecords.text(source, "where") : null, extensionRecords.text(pending, "commit"), { manifest, root, version: entry.version })
+      if (!consent(updateCard, yes)) {
+        extensionInstall.discardUpdate(entry.id)
+        screen.print(`${entry.id} stays at ${entry.version}; the fetched ${pendingVersion} was removed`)
+        return 1
+      }
+      const applied = extensionInstall.approveUpdate(entry.id)
+      if (!applied.ok) {
+        screen.error(applied.reason)
+        return 1
+      }
+      screen.print(`${entry.id} ${entry.version} \u{2192} ${pendingVersion} approved \u{2014} r reloads`)
+      return 0
+    }
+  }
+  const card = extensionCard.approvalCardLines(manifest, root, entry.home == "project" ? "project folder" : "install", entry.label, source != null ? extensionRecords.text(source, "where") : root, null, null)
   if (!consent(card, yes)) {
     return 1
   }
@@ -389,5 +547,185 @@ function approveVerb(target: string, yes: bool, project: bool): int uses files, 
     return 1
   }
   screen.print(`${entry.id} ${entry.version} approved and on (${project ? "this project" : "everywhere"}) \u{2014} r reloads`)
+  return 0
+}
+
+function updateVerb(target: string | null, all: bool, yes: bool, previous: bool): int uses files, shell, screen, network, clock {
+  if (previous) {
+    if (target == null) {
+      screen.error("--previous needs an id")
+      return 1
+    }
+    const swapped = extensionInstall.swapToPrevious(target)
+    if (!swapped.ok) {
+      screen.error(swapped.reason)
+      return 1
+    }
+    screen.print(`${target} swapped back to ${swapped.to} \u{2014} r reloads`)
+    return 0
+  }
+  const ids = all ? extensionRecords.installedOrEmpty().keys().filter(id => !id.endsWith("@mercury") && !id.endsWith("@project")) : target != null ? [target] : []
+  if (ids.length == 0) {
+    screen.error("say which: mercury extensions update <id> | --all")
+    return 1
+  }
+  let exit = 0
+  for (const id of ids) {
+    const outcome = extensionInstall.update(id, line => screen.error(`${id}: ${line}`))
+    if (!outcome.ok) {
+      if (!all) {
+        exit = 1
+      }
+      screen.error(`${id}: ${outcome.reason}`)
+      continue
+    }
+    if (outcome.outcome == "current") {
+      screen.print(`${id}: already current`)
+      continue
+    }
+    if (outcome.outcome == "carried") {
+      screen.print(`${id}: ${outcome.from} \u{2192} ${outcome.to} (approval carried over) \u{2014} r reloads`)
+      continue
+    }
+    const pending = extensionRecords.sub(outcome.record, "pendingUpdate") ?? new Map()
+    const label = extensionRecords.textOr(outcome.record, "label")
+    const source = extensionRecords.sourcesOrEmpty().get(label)
+    const oldManifest = outcome.oldManifest
+    const recordPath = extensionRecords.textOr(outcome.record, "path")
+    const card = extensionCard.approvalCardLines(outcome.newManifest, extensionRecords.textOr(pending, "path"), "update", label, source != null ? extensionRecords.text(source, "where") : null, extensionRecords.text(pending, "commit"), oldManifest != null && recordPath != "" ? { manifest: oldManifest, root: recordPath, version: outcome.from } : null)
+    if (all && !yes && !screen.canAsk()) {
+      screen.print(`${id}: ${outcome.from} \u{2192} ${outcome.to} needs approval \u{2014} mercury extensions trust ${id} --yes`)
+      continue
+    }
+    if (!consent(card, yes)) {
+      extensionInstall.discardUpdate(id)
+      screen.print(`${id} stays at ${outcome.from}; the fetched ${outcome.to} was removed`)
+      exit = all ? exit : 1
+      continue
+    }
+    const applied = extensionInstall.approveUpdate(id)
+    if (!applied.ok) {
+      screen.error(applied.reason)
+      exit = 1
+      continue
+    }
+    screen.print(`${id}: ${outcome.from} \u{2192} ${outcome.to} approved \u{2014} r reloads`)
+  }
+  return exit
+}
+
+function uninstallVerb(id: string, keepData: bool, yes: bool): int uses files, shell, screen, clock, secrets {
+  const preview = extensionInstall.uninstallPreview(id)
+  if (preview == null) {
+    screen.error(`${id} is not installed`)
+    return 1
+  }
+  screen.print(`uninstall ${id} ${preview.version} (${preview.label})${preview.dataBytes > 0 ? ` \u{b7} data ${extensionTree.formatBytes(preview.dataBytes)} ${keepData ? "kept" : "deleted"}` : ""}`)
+  if (!yes && screen.canAsk() && !ask("uninstall?")) {
+    return 1
+  }
+  const outcome = extensionInstall.uninstall(id, keepData)
+  if (!outcome.ok) {
+    screen.error(outcome.reason)
+    return 1
+  }
+  for (const step of outcome.steps) {
+    screen.print(`  ${step}`)
+  }
+  screen.print(`${id} uninstalled \u{2014} r reloads`)
+  return 0
+}
+
+function validateVerb(path: string, json: bool): int uses files, shell, screen {
+  const style = filesPath.style()
+  const report = extensionValidate.validatePath(paths.join(style, filesCwd.getCwd(""), path))
+  if (json) {
+    screen.print(slowOperations.jsonStringify(extensionValidate.reportJson(report), 2))
+    return report.ok ? 0 : 1
+  }
+  screen.print(`${report.kind == "none" ? "nothing" : report.kind} at ${report.path}: ${report.ok ? "valid" : "invalid"}`)
+  for (const line of report.summary) {
+    screen.print(`  ${line}`)
+  }
+  for (const error of report.errors) {
+    screen.print(`  error: ${error}`)
+  }
+  for (const warning of report.warnings) {
+    screen.print(`  ${warning}`)
+  }
+  return report.ok ? 0 : 1
+}
+
+function fillReadmeTemplate(name: string, url: string, extensions: string[], wanted: string[], maintainer: string, license: string): string {
+  return README_TEMPLATE
+    .split("{{SOURCE_NAME}}").join(name)
+    .split("{{SOURCE_URL}}").join(url)
+    .split("{{EXTENSION_LINES}}").join(extensions.length > 0 ? extensions.map(e => `- ${e}`).join("\n") : "- (list each extension: `name` \u{2014} one line)")
+    .split("{{NEEDS_LINES}}").join(wanted.length > 0 ? wanted.map(n => `- ${n}`).join("\n") : "- (name the binaries, environment variables and options each one needs)")
+    .split("{{MAINTAINER}}").join(maintainer)
+    .split("{{LICENSE}}").join(license)
+}
+
+function quoted(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function writeExtensionScaffold(root: string, name: string, description: string) uses files {
+  const style = filesPath.style()
+  extensionRecords.makeFolder(paths.join(style, paths.join(style, root, "skills"), name))
+  let manifest: Map<string, json.Value> = new Map()
+  manifest.set("name", name)
+  manifest.set("version", "0.1.0")
+  manifest.set("description", description)
+  let contributes: Map<string, json.Value> = new Map()
+  contributes.set("skills", { kind: "list", list: [quoted("./skills")] })
+  manifest.set("contributes", { kind: "map", map: contributes })
+  let wanted: Map<string, json.Value> = new Map()
+  wanted.set("binaries", { kind: "list", list: [] })
+  wanted.set("env", { kind: "list", list: [] })
+  manifest.set("needs", { kind: "map", map: wanted })
+  files.write(paths.join(style, root, extensionPaths.MANIFEST_FILE), `${slowOperations.jsonStringify({ kind: "map", map: manifest }, 2)}\n`)
+  files.write(paths.join(style, paths.join(style, paths.join(style, root, "skills"), name), "SKILL.md"), `---\nname: ${name}\ndescription: ${description}\n---\nSay what this skill does. Its folder is \${MERCURY_EXTENSION_ROOT}/skills/${name}.\n`)
+  files.write(paths.join(style, root, "README.md"), `# ${name}\n\n${description}\n\nAdd this folder to a project as \`${projectConfig.MERCURY_PROJECT_DIR}/${extensionPaths.PROJECT_EXTENSIONS_DIR}/${name}/\` and approve it from \`/extensions\`, or publish it as its own repository and add the URL as a source.\n`)
+}
+
+function initVerb(name: string, asSource: bool, dir: string | null): int uses files, shell, screen {
+  if (!regex.test(extensionManifest.NAME_PATTERN, name)) {
+    screen.error(`"${name}" \u{2014} lowercase letters, digits and hyphens, 1\u{2013}40 characters`)
+    return 1
+  }
+  const style = filesPath.style()
+  const base = paths.join(style, filesCwd.getCwd(""), dir ?? ".")
+  const root = paths.join(style, base, name)
+  if (extensionRoster.exists(root)) {
+    screen.error(`${root} already exists`)
+    return 1
+  }
+  try {
+    if (asSource) {
+      const example = paths.join(style, root, "example-extension")
+      extensionRecords.makeFolder(paths.join(style, paths.join(style, example, "skills"), "example"))
+      let entry: Map<string, json.Value> = new Map()
+      entry.set("name", "example-extension")
+      entry.set("version", "0.1.0")
+      entry.set("description", "an example extension; replace it")
+      entry.set("path", "./example-extension")
+      let catalogue: Map<string, json.Value> = new Map()
+      catalogue.set("name", name)
+      catalogue.set("description", `${name} \u{2014} extensions for Mercury`)
+      catalogue.set("extensions", { kind: "list", list: [{ kind: "map", map: entry }] })
+      files.write(paths.join(style, root, extensionPaths.CATALOGUE_FILE), `${slowOperations.jsonStringify({ kind: "map", map: catalogue }, 2)}\n`)
+      writeExtensionScaffold(example, "example-extension", "an example extension; replace it")
+      files.write(paths.join(style, root, "README.md"), fillReadmeTemplate(name, "<the URL of this repository>", ["`example-extension` \u{2014} an example extension; replace it"], ["`example-extension` needs nothing"], "<who maintains this source>", "<the licence>"))
+      screen.print(`source scaffolded at ${root}: ${extensionPaths.CATALOGUE_FILE}, README.md, example-extension/`)
+    } else {
+      writeExtensionScaffold(root, name, `${name} \u{2014} say what it adds in one line`)
+      screen.print(`extension scaffolded at ${root}: ${extensionPaths.MANIFEST_FILE}, README.md, skills/`)
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    screen.error(`EACCES: permission denied, open '${e.path}'`)
+    return 1
+  }
+  screen.print(`validate it: mercury extensions inspect ${root}`)
   return 0
 }

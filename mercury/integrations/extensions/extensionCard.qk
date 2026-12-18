@@ -2,6 +2,8 @@ const ROOT_PLACEHOLDER = "<root>"
 
 type Line = { text: string, mark: string }
 
+type CardPrevious = { manifest: json.Value, root: string, version: string }
+
 function short(commandLine: string, root: string): string {
   return commandLine.split(root).join(ROOT_PLACEHOLDER)
 }
@@ -93,25 +95,57 @@ function needsLines(manifest: json.Value, id: string): Line[] uses files, shell 
   return lines
 }
 
+function diff(previous: Line[], next: Line[]): Line[] {
+  const before = previous.map(l => l.text)
+  const after = next.map(l => l.text)
+  let out: Line[] = []
+  for (const line of next) {
+    out.push(before.includes(line.text) ? line : { ...line, mark: "+" })
+  }
+  for (const line of previous) {
+    if (!after.includes(line.text)) {
+      out.push({ ...line, mark: "\u{2212}" })
+    }
+  }
+  return out
+}
+
+function counted(lines: Line[], word: string): string {
+  const added = lines.filter(l => l.mark == "+").length
+  const removed = lines.filter(l => l.mark == "\u{2212}").length
+  if (added == 0 && removed == 0) {
+    return `${word} unchanged`
+  }
+  return `${added > 0 ? `+${added}` : ""}${added > 0 && removed > 0 ? "/" : ""}${removed > 0 ? `\u{2212}${removed}` : ""} ${word}`
+}
+
 function render(lines: Line[], indent: string): string[] {
   return lines.map(l => `${indent}${l.mark != "" ? l.mark : " "} ${l.text}`)
 }
 
-function approvalCardLines(manifest: json.Value, root: string, kind: string, label: string, where: string | null, commit: string | null): string[] uses files, shell {
+function approvalCardLines(manifest: json.Value, root: string, kind: string, label: string, where: string | null, commit: string | null, previous: CardPrevious | null): string[] uses files, shell {
   const name = extensionManifest.textOf(manifest, "name")
   const version = extensionManifest.textOf(manifest, "version")
   const id = `${name}@${label}`
   const options = extensionManifest.entries(extensionManifest.needsOf(manifest).get("options"))
   const resolution = extensionContributions.resolveContributions(manifest, root, id, options, null)
-  let out: string[] = [`approve ${name} ${version}  (${kind})`]
+  let out: string[] = [kind == "update" && previous != null ? `approve ${name} ${previous.version} \u{2192} ${version}  (${kind})` : `approve ${name} ${version}  (${kind})`]
   out.push(`from      ${label}${where != null ? ` \u{b7} ${where}` : ""}${commit != null ? ` \u{b7} commit ${commit.slice(0, 7)}` : ""}`)
   const description = extensionManifest.textOf(manifest, "description")
   if (description != "") {
     out.push(`about     ${description}`)
   }
-  const runs = runsLines(manifest, root, resolution)
-  const reach = reachLines(manifest, resolution)
-  const needed = needsLines(manifest, id)
+  let runs = runsLines(manifest, root, resolution)
+  let reach = reachLines(manifest, resolution)
+  let needed = needsLines(manifest, id)
+  if (kind == "update" && previous != null) {
+    const prevOptions = extensionManifest.entries(extensionManifest.needsOf(previous.manifest).get("options"))
+    const prevResolution = extensionContributions.resolveContributions(previous.manifest, previous.root, id, prevOptions, null)
+    runs = diff(runsLines(previous.manifest, previous.root, prevResolution), runs)
+    reach = diff(reachLines(previous.manifest, prevResolution), reach)
+    needed = diff(needsLines(previous.manifest, id), needed)
+    out.push(`changes   ${[counted(runs, "runs"), counted(reach, "reaches"), counted(needed, "needs")].join(" \u{b7} ")}`)
+  }
   out.push("")
   out.push("runs on your machine")
   out = out.concat(runs.length > 0 ? render(runs, "  ") : ["    nothing \u{2014} no hooks, servers or language servers"])
