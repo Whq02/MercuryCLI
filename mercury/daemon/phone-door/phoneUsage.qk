@@ -25,7 +25,7 @@ function str(text: string): json.Value {
   return { kind: "string", string: text }
 }
 
-function sourceOf(family: string): providerUsage.ActiveSourceUsage | null uses files, shell, secrets {
+function sourceOf(family: string): providerUsage.ActiveSourceUsage | null uses files, screen, shell, clock, random, secrets {
   return providerUsage.usageForProvider(family, "")
 }
 

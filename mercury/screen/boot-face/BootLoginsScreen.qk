@@ -44,7 +44,7 @@ function focusedValue(l: Logins): string {
   return l.sel >= 0 && l.sel < shown.length ? shown[l.sel].row.value : ""
 }
 
-function refreshFacts(mut l: Logins, now: int) uses files, shell, clock, secrets {
+function refreshFacts(mut l: Logins, now: int) uses files, screen, shell, clock, random, secrets {
   const kept = focusedValue(l)
   l.facts = loginsFacts.collectLoginsScreenFacts(now)
   const shown = arms(l)
@@ -95,7 +95,7 @@ function startSignIn(mut l: Logins, id: string) uses files, shell, screen, netwo
   l.flow = loginsFlowLines.signinFlow(id)
 }
 
-function settleSignIn(mut l: Logins, now: int) uses files, shell, clock, secrets {
+function settleSignIn(mut l: Logins, now: int) uses files, screen, shell, clock, random, secrets {
   const flow = l.flow
   if (flow == null || flow.kind != "signin") {
     return
@@ -274,7 +274,7 @@ function submitKey(mut l: Logins, leg: string, now: int) uses files, shell, scre
   refreshFacts(l, now)
 }
 
-function settleRun(mut l: Logins, now: int) uses files, shell, clock, secrets {
+function settleRun(mut l: Logins, now: int) uses files, screen, shell, clock, random, secrets {
   const flow = l.flow
   if (flow == null || flow.kind != "run") {
     return

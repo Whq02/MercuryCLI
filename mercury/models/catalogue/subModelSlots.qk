@@ -73,7 +73,7 @@ function subModelConnectHome(route: string): SubModelConnect {
   return { command: "/logins", note: "sign in \u{2014} /logins" }
 }
 
-function composeSubModelRegistry(): SubModelRegistry uses files, shell, secrets {
+function composeSubModelRegistry(): SubModelRegistry uses files, screen, shell, clock, random, secrets {
   const providers = modelRegistry.buildProviderSnapshot().map(row => row.id)
   const presences = providerUsage.providerFamilyPresences(providers, "")
   const credentialed = (route: string): bool => presences.some(presence => presence.id == route && presence.usage.sourceKind != "none")
@@ -130,7 +130,7 @@ function composeSubModelRegistry(): SubModelRegistry uses files, shell, secrets 
   return { entries, families }
 }
 
-function setSubModel(container: string, modelId: string | null): SubModelSetResult uses files, shell, clock, secrets {
+function setSubModel(container: string, modelId: string | null): SubModelSetResult uses files, screen, shell, clock, random, secrets {
   if ((flagRegistry.flagEnv(SUB_MODEL_ENV_VAR) ?? "").trim() != "") {
     return { ok: false, receipt: "", reason: `${container} is pinned by ${SUB_MODEL_ENV_VAR} this session \u{2014} unset it to pick here` }
   }

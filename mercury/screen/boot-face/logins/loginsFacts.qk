@@ -38,7 +38,7 @@ function unavailableReasonWords(reason: string): string {
   return reason
 }
 
-function collectLoginsScreenFacts(now: int): LoginsScreenFacts uses files, shell, clock, secrets {
+function collectLoginsScreenFacts(now: int): LoginsScreenFacts uses files, screen, shell, clock, random, secrets {
   let usability = providerUsability.resolveProviderUsability(now)
   let refusals: Map<string, signInRefusal.SignInRefusal> = new Map()
   for (const family of [...usability.keys()]) {

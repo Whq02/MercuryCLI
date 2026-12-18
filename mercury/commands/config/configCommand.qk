@@ -1,4 +1,4 @@
-function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, shell, secrets, memory {
+function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, screen, shell, clock, random, secrets, memory{
   const model = chatting.target.model
   const route = chatting.target.family
   const past = transcriptReader.past(chatting.kept.record)
@@ -16,7 +16,7 @@ function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, she
   }
 }
 
-function call(command: commands.Command, chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets, memory {
+function call(command: commands.Command, chatting: chat.Chatting): processSlashCommand.Answer uses files, screen, shell, clock, random, secrets, memory{
   const stored = settings.getInitialSettings()
   let config: Map<string, json.Value> = new Map()
   if (stored != null && stored.kind == "map") {

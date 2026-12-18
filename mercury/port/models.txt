@@ -519,3 +519,4 @@ src/models/sign-in/slot/cursor/signIn.ts -> mercury/models/sign-in/slot/cursor/c
 src/models/sign-in/slot/cursor/identity.ts -> mercury/models/sign-in/slot/cursor/cursorIdentity.qk
 src/models/roads/qwen/qwenLogin.ts -> mercury/models/roads/qwen/qwenLogin.qk
 src/models/roads/qwen/qwenUsageState.ts -> mercury/models/roads/qwen/qwenUsageState.qk (the key command is not run for the view; a key it gives shows when a turn has bound it)
+src/models/roads/devin/devinUsageState.ts -> mercury/models/roads/devin/devinUsageState.qk

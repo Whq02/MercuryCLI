@@ -259,7 +259,7 @@ function laneRow(family: string, rows: modelOptions.ModelOption[]): LaneRowVerdi
   return pickerRowFor(family, rows)
 }
 
-function readComputedDefaultCatalogue() uses files, screen, shell, network, clock, random, secrets{
+function readComputedDefaultCatalogue() uses files, screen, shell, network, clock, random, secrets {
   if (engineModel.getUserSpecifiedModelSetting() != null) {
     return
   }

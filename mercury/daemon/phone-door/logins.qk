@@ -60,7 +60,7 @@ function bySignIn(family: string, providers: modelRegistry.ProviderRow[]): bool 
   return kind == "chatgpt-login" || kind == "provider-oauth" || kind == "oauth" || kind == "subscription"
 }
 
-function offeredByThisHome(daemonDir: string, now: int): Offered uses files, shell, random, secrets {
+function offeredByThisHome(daemonDir: string, now: int): Offered uses files, screen, shell, clock, random, secrets {
   const providers = modelRegistry.buildProviderSnapshot()
   const signIns = computedDefault.recentSignIns()
   const families = signIns.map(signIn => signIn.family)
@@ -106,7 +106,7 @@ function loginsKeptIn(daemonDir: string): json.Value[] uses files {
   return kept != null && kept.kind == "list" ? sound.soundLogins(kept.list, path) : []
 }
 
-function keepLoginsOfThisHome(daemonDir: string, now: int) uses files, shell, random, secrets {
+function keepLoginsOfThisHome(daemonDir: string, now: int) uses files, screen, shell, clock, random, secrets {
   const path = record.joined(daemonDir, LOGINS_KEPT)
   const offered = offeredByThisHome(daemonDir, now)
   const text = `${json.stringify({ kind: "list", list: offered.logins })}\n`
@@ -125,7 +125,7 @@ door function keep(offered: Offered, now: int) {
   heldAt = now
 }
 
-function offeredFor(profile: directory.Profile, runs: Runs[], now: int): Offered uses files, shell, random, secrets {
+function offeredFor(profile: directory.Profile, runs: Runs[], now: int): Offered uses files, screen, shell, clock, random, secrets {
   const offered = heldFor(now, 30000) ?? offeredByThisHome(profile.daemonDir, now)
   keep(offered, now)
   const accountsKept = accounts.accountsKeptIn(profile.daemonDir)

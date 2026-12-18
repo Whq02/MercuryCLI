@@ -171,7 +171,7 @@ function getUpsellMessage(shouldShowUpsell: bool): string | null {
   return shouldShowUpsell ? "Switch accounts with /logins to keep working past this window." : null
 }
 
-function composeAnthropicWallRemedies(carry: string | null): string uses files, shell, clock, secrets {
+function composeAnthropicWallRemedies(carry: string | null): string uses files, screen, shell, clock, random, secrets {
   const appendix = slotSwitch.slotWallAppendix("anthropic").trim()
   const slotRemedy: string | null = appendix == "" ? null : appendix
   const upsell = getUpsellMessage(oauthLifecycle.subscribed())
@@ -186,7 +186,7 @@ function composeAnthropicWallRemedies(carry: string | null): string uses files, 
   return lines.length == 0 ? "" : `\n${lines.join("\n")}`
 }
 
-function crossFamilyLaneRemedy(home: string): string | null uses files, shell, clock, secrets {
+function crossFamilyLaneRemedy(home: string): string | null uses files, screen, shell, clock, random, secrets {
   const target = capFailover.liveCapFailoverTarget(home)
   if (target == null) {
     return null

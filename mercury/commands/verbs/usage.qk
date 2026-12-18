@@ -23,7 +23,7 @@ function daysInvalid(value: string): string {
   return regex.test(DAYS, value) && value.length < 16 ? "" : "Days must be a positive integer."
 }
 
-function usageAction(_operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, secrets {
+function usageAction(_operands: string[], given: Map<string, string[]>): int uses files, screen, shell, network, clock, random, secrets {
   const history = commandLine.on(given, "history")
   if ((given.has("days") || commandLine.on(given, "project")) && !history) {
     screen.error("--days and --project require --history.")
@@ -215,7 +215,7 @@ function signInReading(presence: providerUsage.FamilyPresence): json.Value uses 
   return fields
 }
 
-function usageCli(asJson: bool) uses files, shell, screen, network, clock, secrets {
+function usageCli(asJson: bool) uses files, screen, shell, network, clock, random, secrets {
   const now = clock.now()
   const model = engineModel.getEngineModel()
   const zone = localtime.load()

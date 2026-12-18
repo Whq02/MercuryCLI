@@ -213,7 +213,7 @@ function anthropicWireCredential(model: string, status: int | null): credentialW
   return wireCredentialSource() == "none" ? null : "key"
 }
 
-function composeRateLimitErrorMessage(fault: dialog.Fault, model: string, message: string, nonInteractive: bool, isWindow: bool, nowMs: int): ApiErrorRow uses files, shell, clock, secrets {
+function composeRateLimitErrorMessage(fault: dialog.Fault, model: string, message: string, nonInteractive: bool, isWindow: bool, nowMs: int): ApiErrorRow uses files, screen, shell, clock, random, secrets {
   const headers = fault.headers
   const claim = retryAfter.headerValue(headers, "anthropic-ratelimit-unified-representative-claim")
   const overageStatus = retryAfter.headerValue(headers, "anthropic-ratelimit-unified-overage-status")
@@ -261,7 +261,7 @@ function composeAuthFailureMessage(status: int, model: string, message: string, 
   return { content: nonInteractive ? `Authentication failed. ${evidence}` : `Run /logins. ${evidence}`, error: "authentication_failed" }
 }
 
-function composeAssistantMessageFromError(fault: dialog.Fault, model: string, nonInteractive: bool, nowMs: int): ApiErrorRow uses files, shell, clock, secrets {
+function composeAssistantMessageFromError(fault: dialog.Fault, model: string, nonInteractive: bool, nowMs: int): ApiErrorRow uses files, screen, shell, clock, random, secrets {
   const message = fault.wire ?? fault.message
   const status = fault.status
   if (fault.kind == "timeout") {
@@ -376,7 +376,7 @@ function homeFailoverCauseOf(fault: dialog.Fault, row: ApiErrorRow): string | nu
   return null
 }
 
-function getAssistantMessageFromError(fault: dialog.Fault, model: string, nonInteractive: bool, nowMs: int): ApiErrorRow uses files, shell, clock, secrets {
+function getAssistantMessageFromError(fault: dialog.Fault, model: string, nonInteractive: bool, nowMs: int): ApiErrorRow uses files, screen, shell, clock, random, secrets {
   let row = composeAssistantMessageFromError(fault, model, nonInteractive, nowMs)
   row.failover = homeFailoverCauseOf(fault, row)
   if (row.error == "authentication_failed" && credentialWall.classifyCredentialWall(fault.status, fault.wire ?? fault.message, null) != "key-limit") {
