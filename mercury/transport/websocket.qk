@@ -6,6 +6,9 @@ const LOOPBACK = "127.0.0.1"
 const CAP = 30000
 const STEP = 16384
 
+let parked: Map<int, Socket> = new Map()
+let minted = 0
+
 function open(host: string, port: int, path: string, headers: Map<string, string>, limitMs: int, local: bool): Socket uses clock, network, secrets {
   const began = clock.now()
   const name = certnames.host(host)
@@ -234,6 +237,43 @@ function keep(mut s: Socket, c: secureio.Connection) {
   s.tls = c
   s.done = c.done
   s.error = c.error
+}
+
+door function park(s: Socket): int uses network {
+  const t = s.tls
+  const conn = t == null ? s.fd : t.fd
+  if (s.done || conn < 0) {
+    return 0
+  }
+  let resting = s
+  wired(resting, network.keep(conn))
+  minted += 1
+  parked.set(minted, resting)
+  return minted
+}
+
+door function resume(token: int): Socket | null uses network {
+  const found = parked.get(token)
+  if (found == null) {
+    return null
+  }
+  parked.delete(token)
+  let s = found
+  const t = s.tls
+  const conn = network.take(t == null ? s.fd : t.fd)
+  wired(s, conn)
+  return conn < 0 ? null : s
+}
+
+function wired(mut s: Socket, conn: int) {
+  const t = s.tls
+  if (t == null) {
+    s.fd = conn
+  } else {
+    let c = t
+    c.fd = conn
+    s.tls = c
+  }
 }
 
 function next(mut s: Socket): string[] uses clock, network, random {
