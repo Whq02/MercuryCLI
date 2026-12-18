@@ -202,8 +202,8 @@ function bank(_action: string, _recipe: recipes.HostRecipe, _ask: llmHost.LlmHos
   return waits("fastLoad.ts (the Bank)")
 }
 
-function startBox(_box: hostDoorList.DoorBox, _recipe: string, _ask: llmHost.LlmHostAsk, _emit: llmHost.LlmHostEmit): llmHost.LlmHostResult {
-  return waits("boxRoad.ts")
+function startBox(box: hostDoorList.DoorBox, recipe: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
+  return boxRoad.runBoxRoad(ask, emit, { "boxes": box.name, "box-controls": "model", "box-recipes": recipe })
 }
 
 function watch(recipe: recipes.HostRecipe, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult | null uses files, shell, network, clock, random, screen, secrets {
@@ -291,7 +291,7 @@ function legacyRoad(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost
     return llmHost.runLlmHost(ask, emit)
   }
   if (door == "boxes") {
-    return waits("boxRoad.ts")
+    return boxRoad.runBoxRoad(ask, emit, new Map())
   }
   if (door == "fast-load") {
     return waits("fastLoad.ts (the Bank)")
