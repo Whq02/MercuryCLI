@@ -28,6 +28,8 @@ function partQuarterTokens(part: dialog.Part): int {
       return textQuarterTokens(part.text)
     case "call":
       return textQuarterTokens(part.name) + textQuarterTokens(part.text)
+    case "server":
+      return textQuarterTokens(part.block)
     case "image", "document":
       return MEDIA_BLOCK_TOKENS * 4
   }

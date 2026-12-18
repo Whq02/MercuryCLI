@@ -9,6 +9,8 @@ type Tool = {
 
 type StrictAsk = { name: string, schema: string }
 
+type NativeWebSearch = { maxUses: int, allowedDomains?: string[], blockedDomains?: string[] }
+
 type Picture = { media: string, data: string }
 
 type HookRow = { outcome: string, event: string, name: string, words: string, notice?: string, row?: string }
@@ -28,6 +30,7 @@ type Part =
   }
   | { kind: "thinking", id: string, binding: string, text: string }
   | { kind: "call", id: string, name: string, text: string }
+  | { kind: "server", id: string, name: string, block: string }
   | {
     kind: "result",
     id: string,
@@ -87,6 +90,7 @@ type Request = {
   chatSystem?: ChatSystem,
   strictTool?: StrictAsk,
   toolChoice?: string,
+  nativeWebSearch?: NativeWebSearch,
   toolChoiceWire?: string,
   enablePromptCaching?: bool,
   skipCacheWrite?: bool,
@@ -168,6 +172,10 @@ function text(value: string): Part {
 
 function thinking(id: string, rawText: string): Part {
   return { kind: "thinking", id: id, binding: "", text: rawText }
+}
+
+function server(id: string, name: string, rawBlock: string): Part {
+  return { kind: "server", id: id, name: name, block: rawBlock }
 }
 
 function call(id: string, name: string, arguments: string): Part {

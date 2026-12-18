@@ -79,6 +79,8 @@ function partJson(part: dialog.Part): string {
       return `{"type":"thinking","thinking":${json.stringify(part.text)}}`
     case "call":
       return `{"type":"tool_use","id":${json.stringify(part.id)},"name":${json.stringify(part.name)},"input":${part.text == "" ? "{}" : part.text}}`
+    case "server":
+      return part.block
     case "result":
       return `{"type":"tool_result","tool_use_id":${json.stringify(part.id)},"content":${json.stringify(part.text)},"is_error":${part.failed}}`
     case "image":
