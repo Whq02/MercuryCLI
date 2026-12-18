@@ -34,7 +34,7 @@ type LocalFitLoad = {
   promptCacheMaxMib?: int,
   externalMargin?: bool,
   measured?: LocalFitMeasured,
-  projections?: Map<string, localEngineProjection.LlamaProjection>,
+  projected?: (seat: ProjectionSeat) => localEngineProjection.LlamaProjection | null,
   reserved?: LocalFitReserved,
   backendPolicy?: LocalFitBackendPolicy
 }
@@ -105,13 +105,9 @@ function computeKvBytes(kv: LocalFitKv, window: int, slots: int, cacheType: stri
   return Math.round(kvShareOf(cacheType) * ((kv.bytesPerToken ?? 0) * window * Math.max(1, slots)))
 }
 
-function projectionKey(seat: ProjectionSeat): string {
-  const placed = seat.placement
-  return `${seat.backend}|${seat.cacheType}|${placed == null ? "" : placed}|${seat.fitTargetMib ?? 0}`
-}
-
 function projectedOf(load: LocalFitLoad, seat: ProjectionSeat): localEngineProjection.LlamaProjection | null {
-  return load.projections?.get(projectionKey(seat))
+  const projected = load.projected
+  return projected == null ? null : projected(seat)
 }
 
 function freeMemoryGapWords(needBytes: int, freeBytes: int): string {

@@ -5,7 +5,7 @@ type EngineBackend = "metal" | "cuda" | "vulkan" | "cpu"
 const GIB = 1073741824
 const ENGINE_AGENT_FLOOR = 65536
 
-type GgufSource = { repo: string, file: string, quant: string, revision: string, sha256: string, bytes: int }
+type GgufSource = hfCache.GgufSource
 
 type EngineOnGpu = { weightsBytes: int, contextBytes: int, computeBytes: int, computeBytesPerToken: int, computeBytesPerTokenByKv?: Map<string, int> }
 
@@ -54,4 +54,102 @@ function engineGgufOf(repo: string): GgufSource | null {
 
 function ggufWords(point: EngineCheckpoint): string {
   return `${point.gguf.repo} \u{b7} ${point.gguf.file} (${point.gguf.quant})`
+}
+
+type EngineGpu = { backend: "metal" | "cuda" | "vulkan", name: string, totalBytes: int, usableBytes: int, freeBytes: int, estimated?: bool, contextAllowanceBytes?: int }
+
+type EngineParts = { weights: int, cache: int, promptCache: int, runtime: int }
+
+type EnginePlacement = { backend: EngineBackend, placement: localFitEvaluate.LocalPlacement, fitTargetMib?: int, gpuAllocatedBytes?: int, hostMemoryBytes?: int, baseMemoryBytes: int, promptCacheGib: float, kv: EngineKv, draft?: EngineDraft, needBytes: int, limitBytes: int, memoryBytes: int, parts: EngineParts, fits: bool, refused?: bool, cpuFallback?: bool, estimatedGpu?: bool, contextAllowanceBytes?: int }
+
+type EngineSeat = { backend: EngineBackend, placement?: localFitEvaluate.LocalPlacement, fitTargetMib?: int, kv: EngineKv, draft?: EngineDraft }
+
+type EngineLimitsGpu = { backend: "metal" | "cuda" | "vulkan", usableBytes: int, name?: string, totalBytes?: int, freeBytes?: int, estimated?: bool, contextAllowanceBytes?: int }
+
+type EngineLimits = { cpuBytes: int, availableRamBytes?: int, promptCacheExplicit?: bool, gpu?: EngineLimitsGpu, llamaBuild?: int, projected?: (seat: EngineSeat) => localEngineProjection.LlamaProjection | null }
+
+type EngineLoad = { weightsBytes: int, kvBytesPerToken: int, onGpu: EngineOnGpu, kvCache: EngineKv[], promptCacheGib: int, draft?: EngineDraft }
+
+const MIB = 1048576
+const ENGINE_ADMISSION_SHARE = 0.7
+const ENGINE_BACKEND_WORDS: Map<string, string> = { metal: "Metal", cuda: "CUDA", vulkan: "Vulkan", cpu: "CPU" }
+const ALL_MEMORY = 4611686018427387904
+
+function onCard(backend: EngineBackend | null): bool {
+  return backend == "cuda" || backend == "vulkan"
+}
+
+function engineStartNeed(fits: bool, backend: EngineBackend, placement: localFitEvaluate.LocalPlacement, baseMemoryBytes: int): localFitEvaluate.LocalStartNeed {
+  return { needBytes: baseMemoryBytes, onDiscreteCard: fits && onCard(backend) && placement != "gpu-cpu" }
+}
+
+function loadOf(point: EngineCheckpoint): EngineLoad {
+  return { weightsBytes: point.weightsBytes, kvBytesPerToken: point.kvBytesPerToken, onGpu: point.onGpu, kvCache: point.kvCache, promptCacheGib: point.promptCacheGib, draft: point.draft }
+}
+
+function kvOf(cacheType: string): EngineKv {
+  return cacheType == "q8_0" ? "q8_0" : "f16"
+}
+
+function engineFitLoad(load: EngineLoad, window: int, draft: EngineDraft | null, cacheTypes: EngineKv[], projected: ((seat: EngineSeat) => localEngineProjection.LlamaProjection | null) | null, promptCacheExplicit: bool): localFitEvaluate.LocalFitLoad {
+  let fitDraft: localFitEvaluate.LocalFitDraft | null = null
+  if (draft != null && draft.type == "draft-mtp") {
+    fitDraft = { weightsBytes: draft.weightsBytes, contextBytes: draft.contextBytes, kvBytesPerToken: draft.kvBytesPerToken, extraCompute: true }
+  } else if (draft != null && draft.type == "draft-dflash2") {
+    fitDraft = { weightsBytes: draft.weightsBytes, kvBytes: draft.kvBytes }
+  }
+  const promptMib = load.promptCacheGib * 1024
+  let fit: localFitEvaluate.LocalFitLoad = { weightsBytes: load.weightsBytes, kv: { bytesPerToken: load.kvBytesPerToken }, window, cacheTypes: cacheTypes.map(kv => { const name: string = kv; return name }), gpu: { weightsBytes: load.onGpu.weightsBytes, contextBytes: load.onGpu.contextBytes, computeBytes: load.onGpu.computeBytes, computeBytesPerToken: load.onGpu.computeBytesPerToken, computeBytesPerTokenByKv: load.onGpu.computeBytesPerTokenByKv }, draft: fitDraft }
+  if (promptCacheExplicit) {
+    fit.promptCacheMib = promptMib
+  } else {
+    fit.promptCacheMaxMib = promptMib
+  }
+  if (projected != null) {
+    fit.projected = seat => seat.backend == "cpu" ? null : projected({ backend: seat.backend, placement: seat.placement, fitTargetMib: seat.fitTargetMib, kv: kvOf(seat.cacheType), draft: draft != null && seat.placement != "gpu-cpu" ? draft : null })
+  }
+  return fit
+}
+
+function seatMachine(gpuInput: EngineLimitsGpu | null, cpuBytes: int, availableRamBytes: int | null): localFitMachine.LocalMachine {
+  const ramBytes = Math.round(cpuBytes / ENGINE_ADMISSION_SHARE)
+  if (gpuInput == null) {
+    return localFitMachine.machineOf({ ramBytes, ramUsableBytes: cpuBytes, availableRamBytes, gpuState: "none" }, "", ramBytes, "")
+  }
+  const gpu = gpuInput.backend == "metal" ? localFitMachine.unifiedGpuOf(gpuInput.name ?? "Metal", gpuInput.usableBytes, "llama.cpp") : localFitMachine.discreteGpuOf(gpuInput.backend, gpuInput.name ?? "GPU", gpuInput.totalBytes ?? gpuInput.usableBytes, gpuInput.freeBytes ?? gpuInput.usableBytes, gpuInput.estimated == true ? "system" : "llama.cpp", { usableBytes: gpuInput.usableBytes, estimated: gpuInput.estimated == true ? true : null, contextAllowanceBytes: gpuInput.contextAllowanceBytes })
+  return localFitMachine.machineOf({ ramBytes, ramUsableBytes: cpuBytes, availableRamBytes, gpuState: "present", gpu }, "", ramBytes, "")
+}
+
+function seatFit(load: EngineLoad, window: int, seat: EngineSeat): localFitEvaluate.LocalFitResult {
+  let gpu: EngineLimitsGpu | null = null
+  const backend = seat.backend
+  if (backend == "metal" || backend == "cuda" || backend == "vulkan") {
+    gpu = { backend, usableBytes: ALL_MEMORY }
+  }
+  const machine = seatMachine(gpu, ALL_MEMORY, null)
+  return localFitEvaluate.evaluateLocalFit(machine, { ...engineFitLoad(load, window, seat.draft, [seat.kv], null, true), backendPolicy: seat.backend == "cpu" ? "cpu-only" : "gpu-only" })
+}
+
+function engineDeviceBytes(load: EngineLoad, window: int, seat: EngineSeat): int {
+  return seatFit(load, window, seat).deviceNeedBytes
+}
+
+function engineMemoryBytes(load: EngineLoad, window: int, seat: EngineSeat): int {
+  return seatFit(load, window, seat).totalMemoryBytes
+}
+
+function placeEngine(load: EngineLoad, window: int, limits: EngineLimits): EnginePlacement {
+  const wanted = load.draft
+  const draft = wanted != null && (limits.llamaBuild ?? 0) >= wanted.sinceBuild ? wanted : null
+  const machine = seatMachine(limits.gpu, limits.cpuBytes, limits.availableRamBytes)
+  const projected = limits.projected
+  const res = localFitEvaluate.evaluateLocalFit(machine, engineFitLoad(load, window, draft, load.kvCache, projected, limits.promptCacheExplicit == true))
+  const kv = kvOf(res.cacheType)
+  const seatDraft = res.placement == "gpu" ? draft : null
+  const said = res.backend == "cpu" || projected == null ? null : projected({ backend: res.backend, placement: res.placement, fitTargetMib: res.fitTargetMib, kv, draft: seatDraft })
+  const refused = said != null && localEngineProjection.llamaProjectionRefuses(said)
+  const fits = (res.verdict == "fits" || res.verdict == "close-apps") && !refused
+  const estimated = res.estimatedGpu == true
+  const promptGib: float = res.promptCacheMib
+  return { backend: res.backend, placement: res.placement, fitTargetMib: res.fitTargetMib, gpuAllocatedBytes: res.gpuAllocatedBytes, hostMemoryBytes: res.placement == "gpu-cpu" ? res.hostBytes : null, baseMemoryBytes: res.baseMemoryBytes, promptCacheGib: promptGib / 1024.0, kv, draft: seatDraft, needBytes: res.deviceNeedBytes, limitBytes: res.limitBytes, memoryBytes: res.totalMemoryBytes, parts: { weights: res.parts.weightsBytes + res.parts.draftBytes, cache: res.parts.cacheBytes, promptCache: res.parts.promptCacheBytes, runtime: res.parts.computeBytes }, fits, refused: refused ? true : null, cpuFallback: res.cpuFallback ? true : null, estimatedGpu: estimated ? true : null, contextAllowanceBytes: estimated ? res.contextAllowanceBytes : null }
 }
