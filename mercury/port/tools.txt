@@ -109,3 +109,13 @@ src/tools/write/call/checks.ts -> mercury/tools/write/writeCall.qk (folded)
 src/tools/write/call/schema.ts -> mercury/tools/write/writeCall.qk (folded)
 src/tools/kit/names/write.ts -> mercury/tools/kit/names/namesWrite.qk
 src/tools/edit/otherSession.ts -> mercury/tools/edit/otherSession.qk
+src/tools/engines/change-transaction/changeSetContracts.ts -> mercury/tools/engines/change-transaction/changeSetContracts.qk
+src/tools/engines/change-transaction/changeSetPlan.ts -> mercury/tools/engines/change-transaction/changeSetPlan.qk
+src/tools/engines/change-transaction/changeSetCommit.ts -> mercury/tools/engines/change-transaction/changeSetCommit.qk
+src/tools/engines/change-transaction/changeSetStore.ts -> mercury/tools/engines/change-transaction/changeSetStore.qk
+src/tools/engines/change-transaction/diffBudget.ts -> mercury/tools/engines/change-transaction/diffBudget.qk
+src/tools/engines/change-transaction/snapshotRing.ts -> mercury/tools/engines/change-transaction/snapshotRing.qk
+src/tools/engines/change-transaction/stalePatchRecovery.ts -> mercury/tools/engines/change-transaction/stalePatchRecovery.qk
+src/tools/engines/change-transaction/hunks.ts -> mercury/platform/text/editHunks.qk (folded)
+src/tools/engines/change-transaction/lineAnchors.ts -> mercury/platform/text/lineAnchors.qk (folded)
+src/tools/engines/change-transaction/snapshotAnchor.ts -> mercury/platform/text/snapshotAnchor.qk (folded)

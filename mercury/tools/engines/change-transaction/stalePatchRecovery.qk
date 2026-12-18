@@ -1,0 +1,122 @@
+const RELOCATION_CONTEXT_LINES = 2
+
+type Relocated = { hunks: editHunks.EditHunkInput[], freshAnchor: string, note: string }
+
+type Recovery = { ok: bool, hunks: editHunks.EditHunkInput[], warnings: string[], reason: string }
+
+type Moved = { hunk: editHunks.EditHunkInput, note: string, newStart: int, newEnd: int }
+
+function staleEditRecoveryEnabled(): bool uses shell {
+  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_EDIT_STALE_RECOVERY"))
+}
+
+function linesOf(text: string): string[] {
+  let lines = text.split("\n")
+  if (text.endsWith("\n")) {
+    lines.pop()
+  }
+  return lines
+}
+
+function findBlockOccurrences(haystack: string[], needle: string[]): int[] {
+  let hits: int[] = []
+  if (needle.length == 0 || needle.length > haystack.length) {
+    return hits
+  }
+  for (let i = 0; i + needle.length <= haystack.length; i += 1) {
+    if (haystack[i] != needle[0]) {
+      continue
+    }
+    let match = true
+    for (let j = 1; j < needle.length; j += 1) {
+      if (haystack[i + j] != needle[j]) {
+        match = false
+        break
+      }
+    }
+    if (match) {
+      hits.push(i)
+      if (hits.length > 2) {
+        return hits
+      }
+    }
+  }
+  return hits
+}
+
+function refusedRecovery(reason: string): Recovery {
+  return { ok: false, hunks: [], warnings: [], reason }
+}
+
+function recoverStaleHunks(staleAnchor: string, snapshotContent: string, currentContent: string, hunks: editHunks.EditHunkInput[], displayPath: string): Recovery {
+  const parsed = snapshotAnchor.parseAnchor(staleAnchor)
+  if (parsed == null) {
+    return refusedRecovery("the stale anchor does not parse")
+  }
+  const snapshotBase = parsed.kind == "range" ? parsed.startLine : 1
+  const snapLines = linesOf(snapshotContent)
+  const curLines = linesOf(currentContent)
+  let relocated: Moved[] = []
+  for (let i = 0; i < hunks.length; i += 1) {
+    const h = hunks[i]
+    const span = editHunks.parseHunkRange(h.lines)
+    if (span == null) {
+      return refusedRecovery(`hunk ${i + 1}: '${h.lines}' does not parse`)
+    }
+    const relStart = span.start - snapshotBase
+    const relEnd = span.end - snapshotBase
+    if (relStart < 0 || relEnd >= snapLines.length) {
+      return refusedRecovery(`hunk ${i + 1}: lines ${h.lines} fall outside the recorded snapshot`)
+    }
+    const ctxAbove = min(RELOCATION_CONTEXT_LINES, relStart)
+    const ctxBelow = min(RELOCATION_CONTEXT_LINES, snapLines.length - 1 - relEnd)
+    const needle = snapLines.slice(relStart - ctxAbove, relEnd + ctxBelow + 1)
+    if (findBlockOccurrences(snapLines, needle).length != 1) {
+      return refusedRecovery(`hunk ${i + 1} (lines ${h.lines}): the anchored text is not unique in the original snapshot — re-read before editing`)
+    }
+    const hits = findBlockOccurrences(curLines, needle)
+    if (hits.length == 0) {
+      return refusedRecovery(`hunk ${i + 1} (lines ${h.lines}): the anchored text no longer appears in ${displayPath}; the content changed`)
+    }
+    if (hits.length > 1) {
+      return refusedRecovery(`hunk ${i + 1} (lines ${h.lines}): the anchored text appears ${hits.length > 2 ? "more than twice" : "twice"} in ${displayPath} — relocation is ambiguous`)
+    }
+    const newStart = hits[0] + ctxAbove + 1
+    const newEnd = newStart + (relEnd - relStart)
+    const spelling = newStart == newEnd ? `${newStart}` : `${newStart}-${newEnd}`
+    relocated.push({ hunk: { ...h, lines: spelling }, note: `lines ${h.lines} → ${spelling}`, newStart, newEnd })
+  }
+  const sorted = relocated.sorted((a, b) => a.newStart - b.newStart)
+  for (let i = 1; i < sorted.length; i += 1) {
+    if (sorted[i].newStart <= sorted[i - 1].newEnd) {
+      return refusedRecovery("relocated hunks would overlap — relocation is ambiguous")
+    }
+  }
+  for (let i = 1; i < relocated.length; i += 1) {
+    if (relocated[i].newStart < relocated[i - 1].newStart) {
+      return refusedRecovery("relocation would reorder the hunks — refused")
+    }
+  }
+  let moved: editHunks.EditHunkInput[] = []
+  let warnings: string[] = []
+  for (const r of relocated) {
+    moved.push(r.hunk)
+    warnings.push(`stale anchor recovered: ${r.note} (${displayPath})`)
+  }
+  return { ok: true, hunks: moved, warnings, reason: "" }
+}
+
+function relocateStaleHunksFromRing(owner: string, staleAnchor: string, currentBody: string, hunks: editHunks.EditHunkInput[], displayPath: string): Relocated | null uses shell {
+  if (!staleEditRecoveryEnabled()) {
+    return null
+  }
+  const recalled = snapshotRing.recallAnchoredSnapshot(owner, staleAnchor)
+  if (recalled == null) {
+    return null
+  }
+  const outcome = recoverStaleHunks(staleAnchor, recalled.content, currentBody, hunks, displayPath)
+  if (!outcome.ok) {
+    return null
+  }
+  return { hunks: outcome.hunks, freshAnchor: snapshotAnchor.mintFileAnchor(currentBody), note: outcome.warnings.join("; ") }
+}

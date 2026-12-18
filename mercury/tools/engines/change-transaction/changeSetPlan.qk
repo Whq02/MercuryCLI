@@ -1,0 +1,629 @@
+type ExactTarget = { canonicalPath: string, requestedPath: string, expectedAnchor: string | null, content: string }
+
+type EvidenceTarget = { canonicalPath: string, requestedPath: string, expectedAnchor: string | null, content: string, hunks: editHunks.EditHunkInput[], matched: changeSetContracts.MatchedEdit[] | null }
+
+type Verdict = { ok: bool, message: string }
+
+type PlanContext = {
+  ownerKey: string,
+  cwd: string,
+  hunkRead: ((requested: string, canonical: string) => fileStateCache.FileState | null uses files) | null,
+  exactEdit: (target: ExactTarget, edit: changeSetContracts.ChangeSetMemberEdit) => changeSetContracts.ExactEditOutcome uses files, shell,
+  readEvidence: (target: EvidenceTarget) => Verdict uses files, shell,
+  scopeCheck: ((canonicalPath: string) => string | null uses files, shell) | null,
+  lastRead: ((canonicalPath: string, requestedPath: string) => string | null uses files) | null,
+  seenLinesCheck: ((canonicalPath: string, requestedPath: string, spans: editHunks.HunkSpan[]) => Verdict uses files, shell) | null
+}
+
+type Resolved = { member: changeSetContracts.ChangeSetMemberInput, canonical: string, destination: string | null }
+
+type Placement = { edit: int, at: int, end: int, replacement: string }
+
+type Placed = { placements: Placement[], matched: changeSetContracts.MatchedEdit[], failures: string[] }
+
+type Resolution = { resolved: Resolved[], refusal: changeSetContracts.ChangeSetRefusal | null }
+
+function canonicalPathKey(canonical: string): string uses files {
+  return files.system() == "linux" ? canonical : canonical.toLowerCase()
+}
+
+function kindOf(path: string): string uses files {
+  try {
+    return files.stat(path).kind
+  } catch (e: files.NotFound) {
+    return ""
+  } catch (e: files.Denied) {
+    return "denied"
+  }
+}
+
+function canonicalize(requested: string, cwd: string): string uses files, shell {
+  return filesPath.expandPath(requested, cwd)
+}
+
+function stillPlannedFile(canonical: string) : bool uses files {
+  return kindOf(canonical) == "file"
+}
+
+function freeDestination(requested: string, cwd: string): string | null uses files, shell {
+  const path = canonicalize(requested, cwd)
+  return kindOf(path) == "" ? path : null
+}
+
+function refusal(code: string, message: string, recovery: string, failures: changeSetContracts.ChangeSetMemberFailure[]): changeSetContracts.ChangeSetRefusal {
+  return { code, message, failures, recovery }
+}
+
+function formatChangeSetRefusal(r: changeSetContracts.ChangeSetRefusal): string {
+  let lines = [`ChangeSet refused (${r.code}): ${r.message}`]
+  for (const f of r.failures) {
+    lines.push(`  ${f.path}: [${f.code}] ${f.message}`)
+  }
+  lines.push(`Nothing was written. ${r.recovery}`)
+  return lines.join("\n")
+}
+
+function lineStartsOf(body: string): int[] {
+  let starts = [0]
+  let at = body.indexOf("\n")
+  while (at != -1) {
+    starts.push(at + 1)
+    at = body.indexOf("\n", at + 1)
+  }
+  return starts
+}
+
+function lineAtOffset(starts: int[], offset: int): int {
+  let low = 0
+  let high = starts.length - 1
+  while (low < high) {
+    const mid = (low + high + 1) >> 1
+    if (starts[mid] <= offset) {
+      low = mid
+    } else {
+      high = mid - 1
+    }
+  }
+  return low + 1
+}
+
+function placeEdits(body: string, edits: changeSetContracts.ChangeSetMemberEdit[], ctx: PlanContext, target: ExactTarget): Placed uses files, shell {
+  let placements: Placement[] = []
+  let matched: changeSetContracts.MatchedEdit[] = []
+  let failures: string[] = []
+  for (let i = 0; i < edits.length; i += 1) {
+    const edit = edits[i]
+    const outcome = ctx.exactEdit(target, edit)
+    if (!outcome.ok) {
+      failures.push(`edit ${i + 1}: ${outcome.message}`)
+      continue
+    }
+    matched.push({ actual: outcome.actual, replaceAll: edit.replace_all == true })
+    for (const hit of editMatching.exactEditHits(body, outcome.actual, edit.replace_all == true)) {
+      placements.push({ edit: i + 1, at: hit.at, end: hit.end, replacement: outcome.replacement })
+    }
+  }
+  placements.sort((a, b) => a.at != b.at ? a.at - b.at : a.edit - b.edit)
+  for (let i = 0; i < placements.length; i += 1) {
+    if (placements[i].replacement == "") {
+      placements[i].end = editMatching.deletionEnd(body, placements[i].at, placements[i].end, i + 1 < placements.length ? placements[i + 1].at : body.length)
+    }
+  }
+  const starts = lineStartsOf(body)
+  const spell = (p: Placement): string => {
+    const start = lineAtOffset(starts, p.at)
+    const end = lineAtOffset(starts, p.end - 1)
+    return start == end ? `${start}` : `${start}-${end}`
+  }
+  if (placements.length > 0) {
+    let reach = placements[0]
+    for (let k = 1; k < placements.length; k += 1) {
+      const cur = placements[k]
+      if (cur.at < reach.end) {
+        failures.push(`edit ${reach.edit} and edit ${cur.edit} overlap (lines ${spell(reach)} vs ${spell(cur)}) — edits must address disjoint text`)
+      }
+      if (cur.end > reach.end) {
+        reach = cur
+      }
+    }
+  }
+  return { placements, matched, failures }
+}
+
+function splicePlacements(body: string, placements: Placement[]): string {
+  let out = body
+  for (let k = placements.length - 1; k >= 0; k -= 1) {
+    const p = placements[k]
+    out = out.slice(0, p.at) + p.replacement + out.slice(p.end)
+  }
+  return out
+}
+
+function spansOfPlacements(body: string, placements: Placement[]): editHunks.HunkSpan[] {
+  const starts = lineStartsOf(body)
+  const lineCount = editHunks.countLines(body)
+  let spans: editHunks.HunkSpan[] = []
+  let i = 0
+  while (i < placements.length) {
+    const startLine = lineAtOffset(starts, placements[i].at)
+    let endLine = lineAtOffset(starts, placements[i].end - 1)
+    let j = i + 1
+    while (true) {
+      while (j < placements.length && lineAtOffset(starts, placements[j].at) <= endLine) {
+        endLine = max(endLine, lineAtOffset(starts, placements[j].end - 1))
+        j += 1
+      }
+      const regionStart = starts[startLine - 1]
+      const regionEnd = endLine < starts.length ? starts[endLine] : body.length
+      let text = ""
+      let cursor = regionStart
+      for (let k = i; k < j; k += 1) {
+        text += body.slice(cursor, placements[k].at) + placements[k].replacement
+        cursor = placements[k].end
+      }
+      text += body.slice(cursor, regionEnd)
+      if (text != "" && !text.endsWith("\n") && regionEnd > 0 && body[regionEnd - 1] == "\n" && endLine < lineCount) {
+        endLine += 1
+        continue
+      }
+      spans.push({ index: spans.length + 1, start: startLine, end: endLine, replace: text })
+      break
+    }
+    i = j
+  }
+  return spans
+}
+
+function landedAnchorOf(given: string | null, spans: editHunks.HunkSpan[], plannedContent: string): string | null {
+  const shown = snapshotAnchor.parseAnchor(given ?? "")
+  if (shown == null) {
+    return null
+  }
+  if (shown.kind == "full") {
+    return snapshotAnchor.mintFileAnchor(plannedContent)
+  }
+  const last = shown.startLine + shown.lineCount - 1
+  for (const span of spans) {
+    if (span.start < shown.startLine || span.end > last) {
+      return null
+    }
+  }
+  let count = shown.lineCount
+  for (const change of editHunks.hunkEndingChanges(spans)) {
+    count += change.added - change.removed
+  }
+  if (count < 1) {
+    return null
+  }
+  const rows = snapshotAnchor.normalizeForAnchor(plannedContent).split("\n").slice(shown.startLine - 1, shown.startLine - 1 + count)
+  return snapshotAnchor.mintRangeAnchor(rows.join("\n"), shown.startLine, count)
+}
+
+function wellFormed(text: string): bool {
+  return utf8.valid(text)
+}
+
+function memberBoundsRefusal(members: changeSetContracts.ChangeSetMemberInput[]): changeSetContracts.ChangeSetRefusal | null {
+  if (members.length == 0) {
+    return refusal("schema", "changes is empty — provide at least one file member", "Add one or more { file_path, expected_anchor, hunks or edits } members.", [])
+  }
+  if (members.length > changeSetContracts.CHANGESET_MAX_FILES) {
+    return refusal("bounds", `the set names ${members.length} files — the limit is ${changeSetContracts.CHANGESET_MAX_FILES} files per change set`, `Split the change into ${(members.length + changeSetContracts.CHANGESET_MAX_FILES - 1) / changeSetContracts.CHANGESET_MAX_FILES} sets of at most ${changeSetContracts.CHANGESET_MAX_FILES} files.`, [])
+  }
+  let suppliedHunks = 0
+  for (const m of members) {
+    let invalid = filesPath.controlCharacterPathRefusal(m.file_path)
+    if (invalid == null && m.op == "move") {
+      invalid = filesPath.controlCharacterPathRefusal(m.new_path)
+    }
+    if (invalid != null) {
+      return refusal("schema", invalid, "Use a regular file path.", [])
+    }
+    if (m.op == "create") {
+      const content = m.content ?? ""
+      if (content.includes("\0")) {
+        return refusal("binary", `${m.file_path}: content contains NUL bytes`, "Create only text files.", [])
+      }
+      if (!wellFormed(content)) {
+        return refusal("encoding", `${m.file_path}: content cannot be encoded as UTF-8`, "Supply valid text.", [])
+      }
+      continue
+    }
+    const op = m.op ?? "edit"
+    const anchor = m.expected_anchor ?? ""
+    if ((op == "move" || op == "delete") && !anchor.startsWith("fa:")) {
+      return refusal("schema", `${m.file_path}: ${op} needs a full-file anchor (fa:…)`, "Read the whole file and pass its fa:… anchor.", [])
+    }
+    const hunks = m.hunks ?? []
+    const edits = m.edits ?? []
+    const carried = hunks.length > 0 ? "hunks" : "edits"
+    if (hunks.length > 0 && edits.length > 0) {
+      return refusal("schema", `${m.file_path}: hunks and edits are mutually exclusive — use one edit mode per member`, "Keep the hunks or the edits, not both.", [])
+    }
+    if (hunks.length > 0 && m.expected_anchor == null) {
+      return refusal("schema", `${m.file_path}: hunks address the lines of a read snapshot and need its expected_anchor — only exact-string edits go without one`, "Pass the anchor a Read of those lines returned, or send the change as edits.", [])
+    }
+    if (op == "delete" && (hunks.length > 0 || edits.length > 0)) {
+      return refusal("schema", `${m.file_path}: a delete member carries ${carried} — deleting a file discards its edits`, `Drop the ${carried} or split the edit into its own member.`, [])
+    }
+    if (op == "delete" && m.new_path != null) {
+      return refusal("schema", `${m.file_path}: a delete member carries new_path — delete and move are different ops`, "Use op \"move\" to rename, or drop new_path.", [])
+    }
+    if (op == "move" && (m.new_path ?? "") == "") {
+      return refusal("schema", `${m.file_path}: a move member needs new_path`, "Name the destination path.", [])
+    }
+    if (op == "edit" && m.new_path != null) {
+      return refusal("schema", `${m.file_path}: new_path is only meaningful on a move member`, "Set op: \"move\" or drop new_path.", [])
+    }
+    if (op == "edit" && hunks.length == 0 && edits.length == 0) {
+      return refusal("schema", `${m.file_path}: hunks and edits are empty — every edit member needs at least one hunk or edit`, "Drop the empty member or give it a hunk or an edit.", [])
+    }
+    for (let i = 0; i < edits.length; i += 1) {
+      if (edits[i].old_string == "") {
+        return refusal("schema", `${m.file_path}: edit ${i + 1} has an empty old_string — use op "create" with content for a new file`, "Give the edit the text to replace, as the file spells it.", [])
+      }
+    }
+    if (hunks.length + edits.length > changeSetContracts.CHANGESET_MAX_HUNKS_PER_FILE) {
+      return refusal("bounds", `${m.file_path}: ${hunks.length + edits.length} ${carried} — the limit is ${changeSetContracts.CHANGESET_MAX_HUNKS_PER_FILE} ${carried} per file`, `Merge adjacent ${carried}${carried == "hunks" ? " into range hunks" : ""}, or split the file across two change sets.`, [])
+    }
+    suppliedHunks += hunks.length + edits.length
+  }
+  if (suppliedHunks > changeSetContracts.CHANGESET_MAX_HUNKS_TOTAL) {
+    return refusal("bounds", `the set carries ${suppliedHunks} hunks — the limit is ${changeSetContracts.CHANGESET_MAX_HUNKS_TOTAL} hunks per change set`, "Split the change into smaller sets.", [])
+  }
+  return null
+}
+
+function resolveMembers(members: changeSetContracts.ChangeSetMemberInput[], cwd: string): Resolution uses files, shell {
+  let resolved: Resolved[] = []
+  let failures: changeSetContracts.ChangeSetMemberFailure[] = []
+  for (const m of members) {
+    if (m.op == "create") {
+      const canonical = freeDestination(m.file_path, cwd)
+      if (canonical == null) {
+        failures.push({ path: m.file_path, code: "destination", message: "already exists — read it and send an edit instead" })
+      } else if (canonical.endsWith(".ipynb")) {
+        failures.push({ path: m.file_path, code: "notebook", message: "Jupyter notebooks stay with the NotebookEdit tool" })
+      } else {
+        resolved.push({ member: m, canonical, destination: null })
+      }
+      continue
+    }
+    const canonical = canonicalize(m.file_path, cwd)
+    const kind = kindOf(canonical)
+    if (kind == "") {
+      failures.push({ path: m.file_path, code: "missing", message: "file does not exist — use op \"create\" with content for a new file" })
+    } else if (kind == "denied") {
+      failures.push({ path: m.file_path, code: "io", message: `unreadable — EACCES: permission denied, realpath '${canonical}'` })
+    } else if (kind == "folder") {
+      failures.push({ path: m.file_path, code: "directory", message: "path is a directory — ChangeSet edits text files" })
+    } else if (canonical.endsWith(".ipynb")) {
+      failures.push({ path: m.file_path, code: "notebook", message: "Jupyter notebooks stay with the NotebookEdit tool" })
+    } else {
+      resolved.push({ member: m, canonical, destination: null })
+    }
+  }
+  if (failures.length > 0) {
+    return { resolved: [], refusal: refusal(failures[0].code, `${failures.length} member(s) name targets this tool does not own`, "Correct each named member, then re-plan the set.", failures) }
+  }
+  return { resolved, refusal: null }
+}
+
+function destinationRefusal(mut resolved: Resolved[], cwd: string): changeSetContracts.ChangeSetRefusal | null uses files, shell {
+  let seen: Map<string, string> = new Map()
+  for (const r of resolved) {
+    const key = canonicalPathKey(r.canonical)
+    const prior = seen.get(key)
+    if (prior != null) {
+      return refusal("duplicate-path", `'${r.member.file_path}' and '${prior}' resolve to the same file — one member per file`, "Merge the two members into one member with disjoint hunks.", [])
+    }
+    seen.set(key, r.member.file_path)
+  }
+  let destinations: Map<string, string> = new Map()
+  for (let i = 0; i < resolved.length; i += 1) {
+    const r = resolved[i]
+    if (r.member.op != "move") {
+      continue
+    }
+    const newPath = r.member.new_path ?? ""
+    const canonicalDest = freeDestination(newPath, cwd)
+    if (canonicalDest == null) {
+      return refusal("destination", `${r.member.file_path}: move destination '${newPath}' already exists — nothing is overwritten by a move`, "Pick a free destination path, or delete the existing file first (explicitly).", [])
+    }
+    if (canonicalDest.endsWith(".ipynb")) {
+      return refusal("destination", `${r.member.file_path}: move destination '${newPath}' is a notebook path — notebooks stay with NotebookEdit`, "Pick a non-notebook destination.", [])
+    }
+    const destKey = canonicalPathKey(canonicalDest)
+    const collides = seen.get(destKey)
+    if (collides != null) {
+      return refusal("destination", `${r.member.file_path}: move destination collides with member '${collides}'`, "A destination cannot also be an edited/deleted source in the same set.", [])
+    }
+    const priorDest = destinations.get(destKey)
+    if (priorDest != null) {
+      return refusal("destination", `'${r.member.file_path}' and '${priorDest}' move to the same destination`, "Give each move its own destination.", [])
+    }
+    destinations.set(destKey, r.member.file_path)
+    resolved[i].destination = canonicalDest
+  }
+  const system = filesPath.style()
+  let all: Map<string, string> = new Map()
+  for (const [k, v] of seen) {
+    all.set(k, v)
+  }
+  for (const [k, v] of destinations) {
+    all.set(k, v)
+  }
+  for (const [file, requested] of all) {
+    let parent = paths.dirname(system, file)
+    while (parent != paths.dirname(system, parent)) {
+      if (all.has(parent)) {
+        return refusal("destination", `${requested} needs ${parent} as a directory and as a file`, "Choose separate paths.", [])
+      }
+      parent = paths.dirname(system, parent)
+    }
+  }
+  return null
+}
+
+function sizeRefusal(file: string): changeSetContracts.ChangeSetRefusal {
+  return refusal("bounds", `the set stages more than ${changeSetContracts.CHANGESET_MAX_STAGED_BYTES / 1000000}MB of content (at ${file})`, "Split the change into smaller sets, or edit the largest file with the Edit tool directly.", [])
+}
+
+function refused(r: changeSetContracts.ChangeSetRefusal): changeSetContracts.ChangeSetPlanResult {
+  return { ok: false, plan: null, bytes: new Map(), refusal: r }
+}
+
+function emptyDiff(): diffBudget.BoundedDiff {
+  return { hunks: [], omittedHunks: 0, added: 0, removed: 0 }
+}
+
+function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: PlanContext, now: int): changeSetContracts.ChangeSetPlanResult uses files, shell {
+  const bounds = memberBoundsRefusal(members)
+  if (bounds != null) {
+    return refused(bounds)
+  }
+  const resolution = resolveMembers(members, ctx.cwd)
+  const resolutionRefused = resolution.refusal
+  if (resolutionRefused != null) {
+    return refused(resolutionRefused)
+  }
+  let resolved = resolution.resolved
+  const destination = destinationRefusal(resolved, ctx.cwd)
+  if (destination != null) {
+    return refused(destination)
+  }
+  let failures: changeSetContracts.ChangeSetMemberFailure[] = []
+  let targets: changeSetContracts.ChangeSetTargetPlan[] = []
+  let bytes: Map<string, changeSetContracts.ChangeSetTargetBytes> = new Map()
+  let originalContentByPath: Map<string, string> = new Map()
+  let stagedBytes = 0
+  for (const r of resolved) {
+    const member = r.member
+    const canonical = r.canonical
+    const scopeCheck = ctx.scopeCheck
+    if (scopeCheck != null) {
+      const scopeErr = scopeCheck(canonical)
+      if (scopeErr != null) {
+        failures.push({ path: member.file_path, code: "scope", message: scopeErr })
+        continue
+      }
+      const dest = r.destination
+      if (dest != null) {
+        const destErr = scopeCheck(dest)
+        if (destErr != null) {
+          failures.push({ path: member.file_path, code: "scope", message: `destination ${dest}: ${destErr}` })
+          continue
+        }
+      }
+    }
+    if (member.op == "create") {
+      const content = member.content ?? ""
+      stagedBytes += content.length
+      if (stagedBytes > changeSetContracts.CHANGESET_MAX_STAGED_BYTES) {
+        return refused(sizeRefusal(member.file_path))
+      }
+      targets.push({ requestedPath: member.file_path, canonicalPath: canonical, expectedAnchor: null, observedAnchor: null, landedAnchor: snapshotAnchor.mintFileAnchor(content), originalDigest: hash.sha256Hex(""), plannedDigest: hash.sha256Hex(content), originalByteLength: 0, plannedByteLength: content.length, encoding: "utf8", lineEndings: syncFileRead.detectLineEndingsForString(content), finalNewline: content.endsWith("\n"), hunkSpans: [], plannedContent: content, diskContent: null, diff: emptyDiff(), changed: true, fileOp: "create", newPath: null, staleRecovery: null })
+      bytes.set(canonical, { canonicalPath: canonical, originalBytes: "", plannedBytes: content })
+      continue
+    }
+    const memberOp = member.op ?? "edit"
+    let raw = ""
+    try {
+      raw = files.read(canonical)
+    } catch (e: files.NotFound | files.Denied) {
+      failures.push({ path: member.file_path, code: "io", message: `unreadable — ENOENT: no such file or directory, open '${canonical}'` })
+      continue
+    }
+    const encoding = syncFileRead.detectEncodingOf(raw)
+    if (encoding == "utf8" && raw.slice(0, 4096).includes("\0")) {
+      failures.push({ path: member.file_path, code: "binary", message: "content is binary (NUL bytes) — ChangeSet edits text files only; binary edits have no text owner" })
+      continue
+    }
+    if (encoding == "utf16le" || !utf8.valid(raw)) {
+      failures.push({ path: member.file_path, code: "encoding", message: prompts.LOSSY_DECODE_MESSAGE })
+      continue
+    }
+    const lineEndings = syncFileRead.detectLineEndingsForString(raw.slice(0, 4096))
+    const content = raw.split("\r\n").join("\n")
+    const bom = content.startsWith("\u{feff}") ? "\u{feff}" : ""
+    const body = content.slice(bom.length)
+    let memberHunks = member.hunks ?? []
+    const hunkRead = ctx.hunkRead
+    if (hunkRead != null && memberHunks.length > 0) {
+      const read = hunkRead(member.file_path, canonical)
+      let stripped: editHunks.EditHunkInput[] = []
+      let strippedFailure = ""
+      for (const h of memberHunks) {
+        try {
+          stripped.push({ ...h, replace: editMatching.stripSequentialReadPrefixes(h.replace, content, read, false) })
+        } catch (e: editMatching.Refused) {
+          strippedFailure = e.message
+          break
+        }
+      }
+      if (strippedFailure != "") {
+        failures.push({ path: member.file_path, code: "hunks", message: strippedFailure })
+        continue
+      }
+      memberHunks = stripped
+    }
+    const memberEdits = member.edits ?? []
+    let memberAnchor = member.expected_anchor
+    let staleRecovery: string | null = null
+    const exactTarget: ExactTarget = { canonicalPath: canonical, requestedPath: member.file_path, expectedAnchor: member.expected_anchor, content: body }
+    let placed: Placed | null = null
+    if (memberEdits.length > 0) {
+      placed = placeEdits(body, memberEdits, ctx, exactTarget)
+    }
+    const ev = ctx.readEvidence({ canonicalPath: canonical, requestedPath: member.file_path, expectedAnchor: member.expected_anchor, content, hunks: memberHunks, matched: placed == null ? null : placed.matched })
+    if (!ev.ok) {
+      failures.push({ path: member.file_path, code: "not-read", message: ev.message })
+      continue
+    }
+    const expected = member.expected_anchor
+    if (expected != null) {
+      const anchorCheck = snapshotAnchor.checkAnchor(expected, content, member.file_path)
+      if (!anchorCheck.ok) {
+        let recovery: stalePatchRecovery.Relocated | null = null
+        if (memberOp == "edit" && anchorCheck.reason != "malformed" && memberHunks.length > 0) {
+          recovery = stalePatchRecovery.relocateStaleHunksFromRing(ctx.ownerKey, expected, body, memberHunks, member.file_path)
+        }
+        if (recovery == null) {
+          const lastRead = ctx.lastRead
+          let lastText: string | null = null
+          if (lastRead != null) {
+            lastText = lastRead(canonical, member.file_path)
+          }
+          const unchangedSinceRead = lastText != null && snapshotAnchor.normalizeForAnchor(lastText) == snapshotAnchor.normalizeForAnchor(content)
+          const message = unchangedSinceRead ? `expected_anchor '${expected}' is not the anchor of ${member.file_path} as read this session; the file is unchanged since that read and its anchor is ${snapshotAnchor.mintFileAnchor(content)} — pass that value` : anchorCheck.reason == "malformed" ? anchorCheck.rereadHint : `stale anchor — the file no longer matches the read; ${anchorCheck.rereadHint}`
+          failures.push({ path: member.file_path, code: anchorCheck.reason == "malformed" ? "malformed-anchor" : "stale-anchor", message })
+          continue
+        }
+        memberHunks = recovery.hunks
+        memberAnchor = recovery.freshAnchor
+        staleRecovery = recovery.note
+      }
+    }
+    let hunkSpans: editHunks.HunkSpan[] = []
+    let plannedContent = content
+    let endingChanges: filesFile.EndingChange[] = []
+    if (memberOp == "delete") {
+      plannedContent = ""
+    } else if (placed != null) {
+      if (placed.failures.length > 0) {
+        for (const message of placed.failures) {
+          failures.push({ path: member.file_path, code: "edits", message })
+        }
+        continue
+      }
+      hunkSpans = spansOfPlacements(body, placed.placements)
+      plannedContent = bom + splicePlacements(body, placed.placements)
+      let simple: editMatching.Placement[] = []
+      for (const p of placed.placements) {
+        simple.push({ at: p.at, end: p.end, replacement: p.replacement })
+      }
+      endingChanges = filesFile.exactEndingChanges(body, simple)
+    } else if (memberHunks.length > 0) {
+      const hunkPlan = editHunks.planHunks(body, memberHunks, memberAnchor)
+      if (!hunkPlan.ok) {
+        failures.push({ path: member.file_path, code: "hunks", message: hunkPlan.message })
+        continue
+      }
+      hunkSpans = hunkPlan.spans
+      plannedContent = bom + editHunks.applyHunks(body, hunkPlan)
+      for (const change of editHunks.hunkEndingChanges(hunkSpans)) {
+        endingChanges.push({ start: change.start, removed: change.removed, added: change.added })
+      }
+    }
+    const seenLinesCheck = ctx.seenLinesCheck
+    if (seenLinesCheck != null && hunkSpans.length > 0) {
+      const seen = seenLinesCheck(canonical, member.file_path, hunkSpans)
+      if (!seen.ok) {
+        failures.push({ path: member.file_path, code: "not-read", message: seen.message })
+        continue
+      }
+    }
+    const diskContent = filesFile.preserveUntouchedLineEndings(raw, plannedContent, lineEndings, endingChanges)
+    if (!utf8.valid(diskContent)) {
+      failures.push({ path: member.file_path, code: "encoding", message: "The result cannot be encoded as UTF-8. Supply valid text." })
+      continue
+    }
+    stagedBytes += raw.length + diskContent.length
+    if (stagedBytes > changeSetContracts.CHANGESET_MAX_STAGED_BYTES) {
+      return refused(sizeRefusal(member.file_path))
+    }
+    const fileOp: "" | "create" | "delete" | "move" = memberOp == "delete" ? "delete" : memberOp == "move" ? "move" : ""
+    targets.push({
+      requestedPath: member.file_path,
+      canonicalPath: canonical,
+      expectedAnchor: memberAnchor,
+      observedAnchor: snapshotAnchor.mintFileAnchor(content),
+      landedAnchor: memberOp == "delete" || member.relocated == true || staleRecovery != null ? null : landedAnchorOf(member.expected_anchor, hunkSpans, plannedContent),
+      originalDigest: hash.sha256Hex(raw),
+      plannedDigest: hash.sha256Hex(diskContent),
+      originalByteLength: raw.length,
+      plannedByteLength: diskContent.length,
+      encoding,
+      lineEndings,
+      finalNewline: content.endsWith("\n"),
+      hunkSpans,
+      plannedContent,
+      diskContent: diskContent != plannedContent ? diskContent : null,
+      diff: emptyDiff(),
+      changed: memberOp != "edit" || plannedContent != content,
+      fileOp,
+      newPath: r.destination,
+      staleRecovery
+    })
+    bytes.set(canonical, { canonicalPath: canonical, originalBytes: raw, plannedBytes: diskContent })
+    originalContentByPath.set(canonical, content)
+  }
+  if (failures.length > 0) {
+    return refused(refusal(failures[0].code, `${failures.length} of ${members.length} member(s) failed preflight — the whole set is refused`, "Fix every named member (re-read for fresh anchors where stale), then re-plan. The valid subset was NOT written.", failures))
+  }
+  targets.sort((a, b) => a.canonicalPath < b.canonicalPath ? -1 : a.canonicalPath > b.canonicalPath ? 1 : 0)
+  let diffBudgetLeft = changeSetContracts.CHANGESET_MAX_DIFF_LINES
+  for (let i = 0; i < targets.length; i += 1) {
+    const t = targets[i]
+    if (!t.changed) {
+      continue
+    }
+    const oldContent = originalContentByPath.get(t.canonicalPath) ?? ""
+    const fileBudget = min(80, diffBudgetLeft)
+    if (fileBudget <= 0) {
+      const counted = diffBudget.buildDiffHunks(t.requestedPath, oldContent, t.plannedContent, 0)
+      targets[i].diff = { hunks: [], omittedHunks: t.fileOp == "create" ? counted.omittedHunks : t.hunkSpans.length, added: counted.added, removed: counted.removed }
+      continue
+    }
+    const built = diffBudget.buildDiffHunks(t.requestedPath, oldContent, t.plannedContent, fileBudget)
+    targets[i].diff = built
+    for (const h of built.hunks) {
+      diffBudgetLeft -= h.lines.length
+    }
+  }
+  let changedPaths: string[] = []
+  let noChangePaths: string[] = []
+  let material: string[] = []
+  let totalHunks = 0
+  for (const t of targets) {
+    if (t.changed) {
+      changedPaths.push(t.canonicalPath)
+      const moved = t.newPath
+      if (t.fileOp == "move" && moved != null) {
+        changedPaths.push(moved)
+      }
+    } else {
+      noChangePaths.push(t.canonicalPath)
+    }
+    let spans: string[] = []
+    for (const s of t.hunkSpans) {
+      const insert: string = s.insert == null ? "" : s.insert
+      spans.push(json.stringify([json.stringify(s.start), json.stringify(s.end), insert, s.replace]))
+    }
+    material.push(json.stringify([t.canonicalPath, t.expectedAnchor ?? "", t.originalDigest, t.plannedDigest, spans.join(","), t.fileOp, t.newPath ?? ""]))
+    totalHunks += t.hunkSpans.length
+  }
+  const digest = hash.sha256Hex(`{"v":${changeSetContracts.CHANGESET_CONTRACT_VERSION},"targets":[${material.join(",")}]}`)
+  const plan: changeSetContracts.ChangeSetPlan = { version: changeSetContracts.CHANGESET_CONTRACT_VERSION, id: `cs-${digest.slice(0, 12)}`, digest, ownerKey: ctx.ownerKey, createdAt: now, expiresAt: now + changeSetContracts.CHANGESET_PLAN_TTL_MS, state: "prepared", targets, changedPaths, noChangePaths, totalHunks, note: null, appliedAt: null, operationId: null }
+  return { ok: true, plan, bytes, refusal: null }
+}
