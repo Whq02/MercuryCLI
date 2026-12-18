@@ -13,7 +13,6 @@ type AgyFailure = { kind: AgyFailureKind, text: string, resetsIn?: string }
 
 failure AgyFailureError { failure: AgyFailure }
 
-failure NotYet { asked: string }
 
 const FAILURE_WORDS: Record<AgyFailureKind, string> = {
   suspended: "Google has disabled Antigravity on this account; Mercury sends agy nothing more this run",
@@ -126,11 +125,32 @@ function agySuspension(): AgyFailure | null uses files, shell {
   return stop != null && stop.generation != agyRunGeneration.agyExemptGeneration() ? stop.failure : null
 }
 
-function noteAgyFailure(given: AgyFailure) uses files, shell fails NotYet {
+function noteAgyFailure(given: AgyFailure) uses files, shell, clock, random, screen fails pidLock.PidLockBusyError | durablePublish.DurablePublishError {
   if (given.kind != "suspended") {
     return
   }
-  fail NotYet { asked: `the suspension record ${suspensionRecordPath()} waits for platform/substrate/pidLock (acquirePidLockWithRetry)` }
+  const path = suspensionRecordPath()
+  folders.make(paths.dirname(filesPath.style(), path)) catch {}
+  const lockPath = `${path}.lock`
+  const owner = `agy-stop ${uuid.randomUUID()}`
+  pidLock.acquirePidLockWithRetry(lockPath, owner, "assume-alive")
+  const outcome = catch recordSuspension(path, given)
+  pidLock.noteLockRelease(`agy suspension lock ${lockPath}`, pidLock.releasePidLock(lockPath, owner))
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+}
+
+function recordSuspension(path: string, given: AgyFailure) uses files, shell, clock, random fails durablePublish.DurablePublishError {
+  if (agySuspension() != null) {
+    return
+  }
+  let record: Map<string, json.Value> = new Map()
+  record.set("kind", given.kind)
+  record.set("text", given.text)
+  record.set("generation", uuid.randomUUID())
+  record.set("at", dates.format(clock.now()) ?? "")
+  fileStore.publishAtomicSync(path, json.stringify({ kind: "map", map: record }), { mode: 384 })
 }
 
 function liftAgySuspensionAtStart(selfWritten: bool) uses files, shell {
