@@ -36,6 +36,7 @@ let launches: Map<string, Launch> = new Map()
 let leading = ""
 let opening: Map<string, string[]> = new Map()
 let definitions: Map<string, agentDefinition.AgentDefinition> = new Map()
+let reconciled = ""
 
 door function defined(name: string, definition: agentDefinition.AgentDefinition) {
   definitions.set(name, definition)
@@ -190,6 +191,55 @@ function blank(name: string) uses files {
   } catch (e: NotFound | Denied) {
     return
   }
+}
+
+type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string }
+
+function seatMetaFile(record: string, name: string): string {
+  return `${crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)}.json`
+}
+
+function writeSeatMeta(name: string, running: bool, status: string) uses files {
+  const record = attached()
+  const agent = agentNamed(name)
+  const kept = current(name)
+  if (record == "" || agent == null || kept == null) {
+    return
+  }
+  const meta: SeatMeta = { agentId: agent.id, name, description: agent.description, agentType: agent.agentType, selector: kept.on.selector, effort: kept.wanted, worktreePath: agent.worktreePath, gitRoot: agent.gitRoot, toolUseId: agent.toolUseId, launchedAt: agent.began, running, status }
+  files.write(seatMetaFile(record, name), json.stringify(meta)) catch {
+    return
+  }
+}
+
+function seatMetas(record: string): SeatMeta[] uses files {
+  const folder = paths.dirname(gitRoot.style(), record)
+  const head = `${paths.basename(gitRoot.style(), record)}.`
+  const entries = files.list(folder) catch {
+    return []
+  }
+  let found: SeatMeta[] = []
+  for (const entry of entries) {
+    if (!entry.name.startsWith(head) || !entry.name.endsWith(".seat.json")) {
+      continue
+    }
+    const text = files.read(paths.join(gitRoot.style(), folder, entry.name)) catch {
+      continue
+    }
+    const meta: SeatMeta = json.parse(text) catch {
+      continue
+    }
+    found.push(meta)
+  }
+  return found.sort((a, b) => a.launchedAt - b.launchedAt)
+}
+
+door function firstTurnOf(record: string): bool {
+  if (reconciled == record) {
+    return false
+  }
+  reconciled = record
+  return true
 }
 
 door function outputFile(name: string): string {

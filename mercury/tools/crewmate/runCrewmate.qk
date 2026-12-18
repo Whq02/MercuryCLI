@@ -24,6 +24,7 @@ function oneTurn(name: string, text: string): int uses files, shell, screen, net
   const spentBefore = facts == null ? 0 : facts.spent
   const toolsBefore = facts == null ? 0 : facts.tools
   boardSeam.running(agent.id, name)
+  crew.writeSeatMeta(name, true, "running")
   const ungranted = leaseDoor.takeLaunchLeases(agent.id, agent.worktreePath != "" ? agent.worktreePath : filesCwd.getCwd(name), agent.leases, agent.strictLeases, name, false)
   if (ungranted != "") {
     crew.blame(name, ungranted)
@@ -193,7 +194,9 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
     if (agent.gitRoot != "") {
       worktree.unlockCrewmateWorktree(agent.worktreePath, agent.gitRoot)
     }
-    crewWorktreeReminder.noteCrewWorktreeLeftover(crewWorktreeReminder.crewWorktreeLeftoverOf(agent.name, agent.worktreePath, agent.worktreeBranch == "" ? null : agent.worktreeBranch, agent.gitRoot == "" ? null : agent.gitRoot, now))
+    if (agent.resumed != true) {
+      crewWorktreeReminder.noteCrewWorktreeLeftover(crewWorktreeReminder.crewWorktreeLeftoverOf(agent.name, agent.worktreePath, agent.worktreeBranch == "" ? null : agent.worktreeBranch, agent.gitRoot == "" ? null : agent.gitRoot, now))
+    }
   }
   const contract = crew.contractOf(name)
   const yielded = structuredResult.settle(history)
@@ -212,6 +215,8 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   const settledOutcome = { ...outcome, envelope: agentResultsNormalize.envelopeBlock(agent.id, outcome, history, declared, false), envelopeWhole: agentResultsNormalize.envelopeBlock(agent.id, outcome, history, declared, true) }
   chat.crewed(crew.change(name, completed ? { state: "idle", doing: "", last: crew.brief(report == "" ? prompts.NO_REPORT : report), ended: now } : status == 130 ? { state: "stopped", doing: "", last: crew.INTERRUPTED, ended: now, reason: settledOutcome.stopReason } : { state: "failed", doing: "", last: crew.brief(settledOutcome.error), ended: now }))
   crew.ended(name, settledOutcome.status)
+  crew.writeSeatMeta(name, false, settledOutcome.status)
+  boardSeam.saved()
   boardSeam.settled(agent.id, name, settledOutcome.status, report)
   leaseDoor.finished(agent.id, status == 130)
   if (status == 130 && crew.queuedFor(name)) {

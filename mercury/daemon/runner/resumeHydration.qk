@@ -1,4 +1,8 @@
 function hydrateResumedRun(history: dialog.Turn[]) uses files, shell, clock, random, screen {
+  if (crew.attached() != "") {
+    boardSeam.kept()
+    launchReceipts.reconcileBackgroundLaunchesOnResume(crew.attached())
+  }
   const liveIds = shellTaskState.all().map(task => task.id)
   const launches = taskLaunchLedger.reconcileTaskLaunchesOnResume(processState.getSessionId(), liveIds)
   if (launches.endedPids.length > 0) {

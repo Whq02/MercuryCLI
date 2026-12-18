@@ -3,3 +3,42 @@ type RunnerRestartReason = "crash" | "stop" | "settings" | "relaunch" | "update"
 function coerceRestartReason(value: string | null): RunnerRestartReason | null {
   return value == "crash" ? "crash" : value == "stop" ? "stop" : value == "settings" ? "settings" : value == "relaunch" ? "relaunch" : value == "update" ? "update" : value == "ended" ? "ended" : null
 }
+
+const RECORDED_DESCRIPTION_MAX = 200
+
+function recordedDescription(value: string): string {
+  let words: string[] = []
+  for (const word of wrap.plain(value).split("\n").join(" ").split("\t").join(" ").split("\r").join(" ").split(" ")) {
+    if (word != "") {
+      words.push(word)
+    }
+  }
+  const line = words.join(" ")
+  return line.length > RECORDED_DESCRIPTION_MAX ? `${line.slice(0, RECORDED_DESCRIPTION_MAX - 1)}\u{2026}` : line
+}
+
+function restartBecause(reason: RunnerRestartReason | null): string {
+  return reason == "crash" ? " after a crash" : reason == "stop" ? " after a stop" : reason == "settings" ? " after a settings change" : reason == "relaunch" ? " after a relaunch" : reason == "update" ? " after an update" : reason == "ended" ? " after it ended around an update" : ""
+}
+
+function restartStopSummary(description: string, reason: RunnerRestartReason | null): string {
+  return `Crewmate "${recordedDescription(description)}" was stopped \u{2014} the session's runner restarted${restartBecause(reason)} before it finished, so nothing it started will be delivered; relaunch it if the result is still wanted`
+}
+
+function reconcileBackgroundLaunchesOnResume(record: string): crew.SeatMeta[] uses files, shell, random {
+  const reason = coerceRestartReason(flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON"))
+  let orphans: crew.SeatMeta[] = []
+  for (const meta of crew.seatMetas(record)) {
+    if (!meta.running || crew.agentNamed(meta.name) != null) {
+      continue
+    }
+    orphans.push(meta)
+    const stopped: crew.SeatMeta = { ...meta, running: false, status: "stopped" }
+    files.write(crew.seatMetaFile(record, meta.name), json.stringify(stopped)) catch {
+      continue
+    }
+    const tool = meta.toolUseId == "" ? "" : `\n${crewFrames.crewElement("tool-use-id", meta.toolUseId)}`
+    crew.notify(`<task-notification>\n${crewFrames.crewElement("task-id", meta.agentId)}${tool}\n${crewFrames.crewElement("output-file", diskOutput.getTaskOutputPath(meta.agentId))}\n${crewFrames.crewElement("status", "killed")}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(restartStopSummary(meta.description, reason)))}\n</task-notification>`)
+  }
+  return orphans
+}

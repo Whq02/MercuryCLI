@@ -43,6 +43,9 @@ function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses c
     }
   }
   if (seat == "") {
+    for (const note of crew.noted()) {
+      parts.push(dialog.text(text.wrapInSystemReminder(text.wrapCommandText(note, "task-notification"))))
+    }
     chat.drained(words, queuedTexts(), clock.now())
   }
   return parts
