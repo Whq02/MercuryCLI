@@ -375,3 +375,16 @@ src/platform/substrate/serialGeneration.ts -> not needed: it coalesces async com
 src/platform/health/sections/settings/prompt.ts -> mercury/platform/health/sections/healthSettings.qk (folded) (NotYet inside: instruction-profile, request-context and memory-lifecycle wait)
 src/platform/health/sections/crew/crewmates.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside: permission-posture, agent-definitions, seats, swarm and spawn-switches wait)
 src/platform/health/sections/crew/daemon.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside: daemon-sign-ins, daemon-control-door and daemon wait)
+src/platform/secure-storage/index.ts -> not needed: the secrets door is the credential store here (secrets.get, set and remove, one named secret a field, so removing one field keeps the rest and a failed read is secrets.Denied at the caller)
+src/platform/secure-storage/types.ts -> not needed: the secrets door's get, set and remove are the store's whole interface
+src/platform/secure-storage/fallbackStorage.ts -> not needed: there is one store, the secrets door, with nothing to fall back to
+src/platform/secure-storage/fileStorage.ts -> not needed: the secrets door keeps each value in a file of its own under its store
+src/platform/secure-storage/plainTextStorage.ts -> not needed: the secrets door's store on macOS and Linux is a folder only its owner may enter (~/.quicksilver/secrets), where today's writes .credentials.json at 0600
+src/platform/secure-storage/sealedFileStorage.ts -> not needed: on Windows the secrets door seals each value to the user itself
+src/platform/secure-storage/sealedRecord.ts -> not needed: on Windows the secrets door seals each value to the user itself
+src/platform/secure-storage/sealedStoreStart.ts -> not needed: on Windows the secrets door seals each value to the user itself
+src/platform/secure-storage/systemProtector.ts -> not needed: on Windows the secrets door seals each value to the user itself
+src/platform/secure-storage/windowsDpapiProtector.ts -> not needed: on Windows the secrets door seals each value to the user (%LOCALAPPDATA%\Quicksilver\Secrets)
+src/platform/secure-storage/macOsKeychainStorage.ts -> not needed: credentials live in the secrets door's owner-only folder on macOS too, not the login keychain (held for the user: keychain or the door)
+src/platform/secure-storage/keychainPrefetch.ts -> not needed: it warms node's keychain read of the legacy API key at boot; there is no keychain read here
+src/platform/secure-storage/otherBuildsRegistry.ts -> not needed: a registration hook that breaks node's import cycle; nothing here asks another build whether it is alive through it
