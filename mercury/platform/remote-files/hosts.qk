@@ -91,7 +91,7 @@ function includedFiles(pattern: string, base: string, mut unread: string[]): str
   return found
 }
 
-function remoteHostNames(mayRead: (file: string) => bool, mut unread: string[]): string[] uses files, shell {
+function remoteHostNames(mayRead: ((file: string) => bool uses files, shell, random), mut unread: string[]): string[] uses files, shell, random {
   let names: string[] = []
   let opened: string[] = []
   let pending: string[][] = []

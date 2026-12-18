@@ -183,3 +183,4 @@ src/platform/files/sqliteTargetPreview.ts -> mercury/platform/files/sqliteTarget
 src/platform/primitives/uuid.ts -> mercury/platform/primitives/uuid.qk
 src/platform/product/artifactIdentity.ts -> mercury/platform/product/artifactIdentity.qk
 src/platform/files/scratchpad.ts -> mercury/platform/files/scratchpad.qk (sweepScratchpadDir added)
+src/platform/remote-files/bridge.ts -> mercury/platform/remote-files/bridge.qk (a mirror's matching, pull and rename are functions over the mirror record; remoteLeadLooks and remoteCopy hand back the private file with a Done call to remove it)
