@@ -407,7 +407,7 @@ src/models/roads/anthropic/anthropicAdapter.ts -> mercury/models/roads/modelRegi
 src/models/roads/openai/openaiAdapter.ts -> mercury/models/roads/openai/openaiAdapter.qk (DEPRECATED_GPT_IDS for the crew's dispatch; the provider row is modelRegistry's, the catalogue rows openaiCatalogue's)
 src/models/roads/anthropic/prefixRecordStore.ts -> mercury/models/roads/anthropic/prefixRecordStore.qk (sweepPrefixRecords takes the live session ids and the clock's now)
 src/models/sign-in/slot/github-copilot/signIn.ts -> mercury/models/sign-in/slot/github-copilot/githubCopilotSignIn.qk (the surface retry, another integration id on a refusal, is not built)
-src/models/sign-in/slot/factory-droid/signIn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidSignIn.qk (a Gemini model's turn waits for factory-droid/gemini.ts)
+src/models/sign-in/slot/factory-droid/signIn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidSignIn.qk
 src/models/sign-in/slot/xiaomi/signIn.ts -> mercury/models/sign-in/slot/xiaomi/xiaomiSignIn.qk
 src/models/sign-in/slot/otari/signIn.ts -> mercury/models/sign-in/slot/otari/otariSignIn.qk
 src/models/sign-in/slot/azure/signIn.ts -> mercury/models/sign-in/slot/azure/azureSignIn.qk
@@ -681,3 +681,4 @@ src/models/sign-in/agy-connect/agyConnectRow.ts -> mercury/models/sign-in/agy-co
 src/models/sign-in/slot/kiro/turn.ts -> mercury/wires/kirowire.qk (folded: the turn rides the kirowire wire at the runtime's root; the conversation id, the profile and Kiro's service headers are the kiro sign-in's shape, kiroSignIn.shape)
 src/models/sign-in/slot/kiro/request.ts -> mercury/wires/kirowire.qk (folded: the request's body; kiroSignIn.shape adds the conversation id and the profile in today's order)
 src/models/sign-in/slot/kiro/eventStream.ts -> mercury/transport/awsevents.qk (folded: the AWS event stream's frames)
+src/models/sign-in/slot/factory-droid/gemini.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidGemini.qk (the turn rides the generatecontent wire at Factory's Gemini address; the session id is a fresh one each turn, the generatecontent body carrying no prompt cache key)

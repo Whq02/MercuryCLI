@@ -204,7 +204,10 @@ function signed(login: slotSignIn.Login, method: string, url: string, body: stri
   return keys == null ? null : bedrockMantleSigv4.signedHeaders(url, method, body, "", keys, regionOf(login.fields?.get("region")) ?? "", SERVICE, nowMs)
 }
 
-function shape(login: slotSignIn.Login, method: string, url: string, body: string, _system: string): slotSignIn.Shaped uses clock {
+function shape(login: slotSignIn.Login, sent: slotSignIn.Sent): slotSignIn.Shaped uses clock {
+  const method = sent.method
+  const url = sent.url
+  const body = sent.body
   return { body, headers: signed(login, method, url, body, clock.now()) ?? new Map() }
 }
 

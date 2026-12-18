@@ -270,7 +270,9 @@ function route(_login: slotSignIn.Login, _model: string): slotSignIn.Route | nul
   return { dialect: "kiro" }
 }
 
-function shape(login: slotSignIn.Login, _method: string, _url: string, body: string, system: string): slotSignIn.Shaped uses random fails slotSignIn.Failed {
+function shape(login: slotSignIn.Login, sent: slotSignIn.Sent): slotSignIn.Shaped uses random fails slotSignIn.Failed {
+  const body = sent.body
+  const system = sent.system
   const sent = wirecore.parse(body)
   if (sent == null || sent.kind != "map") {
     fail slotSignIn.Failed { message: "Kiro's request could not be read back" }
