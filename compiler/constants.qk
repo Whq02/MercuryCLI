@@ -49,11 +49,17 @@ function failing(t: schema.Tree, b: schema.Table, id: int, mut found: int[]) {
 }
 
 function refusal(t: schema.Tree, b: schema.Table, unit: int, wrong: int, fixed: bool): string {
-  const shape = `a top-level ${fixed ? "const" : "let"} ${fixed ? "is" : "starts as"} a literal, ${fixed ? "another" : "a"} top-level const, or a call of a named function that uses no door${fixed ? "" : " and fails nothing"}`
+  const shape = `a top-level ${fixed ? "const" : "let"} ${fixed ? "is made of literals, other top-level consts and calls of named functions that use no door" : "starts as a literal, a top-level const, or a call of a named function that uses no door"}${fixed ? "" : " and fails nothing"}`
   const said = t.nodes[wrong].tag == tag.CALL ? t.nodes[wrong].kids[0] : wrong
   const from = t.nodes[said].tag == tag.MEMBER ? t.nodes[said].kids[0] : -1
   if (from >= 0 && t.nodes[from].tag == tag.NAME && bindings.meant(t, from) < 0 && !t.doors.spaces.has(t.nodes[from].text)) {
     return bindings.stray(t, t.nodes[from].text)
+  }
+  if (from >= 0 && t.nodes[from].tag == tag.NAME && t.doors.spaces.has(t.nodes[from].text)) {
+    return `work this out inside a function that uses ${t.nodes[from].text}, and call it where the value is wanted: ${shape}`
+  }
+  if (t.nodes[wrong].tag == tag.ARROW) {
+    return `call a named function that does this here: ${shape}, and an arrow handed to a method runs while the const is made`
   }
   if (t.nodes[wrong].tag != tag.CALL) {
     return `write a literal, a top-level const or a call of a named function here: ${shape}`
@@ -120,10 +126,15 @@ function settle(mut t: schema.Tree, mut b: schema.Table, mut state: Map<int, int
   out.push(id)
 }
 
+function worked(t: schema.Tree, id: int): bool {
+  const kind = t.nodes[t.nodes[id].kids[1]].tag
+  return (kind == tag.TEMPLATE || kind == tag.UNARY || kind == tag.BINARY || kind == tag.TERNARY || kind == tag.MEMBER || kind == tag.INDEX) && !typekey.scalar(t.nodes[id].ty)
+}
+
 function number(mut t: schema.Tree, b: schema.Table) {
   let count = 0
   for (const id of b.initializers) {
-    if (t.nodes[id].tag == tag.GLOBAL && table(t, t.nodes[id].kids[1])) {
+    if (t.nodes[id].tag == tag.GLOBAL && (table(t, t.nodes[id].kids[1]) || worked(t, id))) {
       ast.locate(t, id, count)
       count += 1
     }

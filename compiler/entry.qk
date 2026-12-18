@@ -80,19 +80,38 @@ function literal(mut t: schema.Tree, b: schema.Table, unit: int, id: int, fixed:
   if (kind == tag.ARROW || decl >= 0 && (constants.callable(t, decl) || t.nodes[decl].tag == tag.GLOBAL)) {
     return -1
   }
+  let first = 0
   if (kind == tag.CALL) {
-    const callee = constants.named(t, b, unit, t.nodes[id].kids[0])
-    if (callee < 0 && t.nodes[t.nodes[id].kids[0]].tag == tag.NAME && t.nodes[t.nodes[id].kids[0]].text == "carried") {
+    const said = t.nodes[id].kids[0]
+    const callee = constants.named(t, b, unit, said)
+    if (callee < 0 && t.nodes[said].tag == tag.NAME && t.nodes[said].text == "carried") {
       return -1
     }
-    if (callee < 0 || constants.reaching(t, callee) != "" || !fixed && needs.failures(t, callee).length > 0) {
+    const on = t.nodes[said].tag == tag.MEMBER ? t.nodes[said].kids[0] : -1
+    if (fixed && callee < 0 && on >= 0 && !(t.nodes[on].tag == tag.NAME && (bindings.meant(t, on) >= 0 || t.doors.spaces.has(t.nodes[on].text)))) {
+      for (let k = 1; k < t.nodes[id].kids.length; k += 1) {
+        if (t.nodes[t.nodes[id].kids[k]].tag == tag.ARROW) {
+          return t.nodes[id].kids[k]
+        }
+      }
+      const wrong = literal(t, b, unit, on, fixed)
+      if (wrong >= 0) {
+        return wrong
+      }
+    } else if (callee < 0 || constants.reaching(t, callee) != "" || !fixed && needs.failures(t, callee).length > 0) {
       return id
     }
-  } else if ((kind < tag.INTEGER || kind > tag.MAP_LIT) && kind != tag.FLOAT_LIT) {
+    first = 1
+  } else if (kind == tag.UNARY && fixed) {
+    const word = t.nodes[id].text
+    if (word == "spawn" || word == "await" || word == "catch" || word == "arena") {
+      return id
+    }
+  } else if (!(fixed && (kind == tag.TEMPLATE || kind == tag.BINARY || kind == tag.TERNARY || kind == tag.MEMBER || kind == tag.INDEX)) && (kind < tag.INTEGER || kind > tag.MAP_LIT) && kind != tag.FLOAT_LIT) {
     return id
   }
   const kids = t.nodes[id].kids
-  for (let k = kind == tag.CALL ? 1 : 0; k < kids.length; k += 1) {
+  for (let k = first; k < kids.length; k += 1) {
     const wrong = literal(t, b, unit, kids[k], fixed)
     if (wrong >= 0) {
       return wrong
