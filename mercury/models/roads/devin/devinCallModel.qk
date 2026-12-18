@@ -1,0 +1,25 @@
+const DEVIN_AUTH_REMEDY = "sign in again with /logins devin, or set a valid WINDSURF_API_KEY."
+
+function admit(target: route.Target, _now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+  const account = devinAccounts.resolveDevinAccount()
+  if (account == null) {
+    return { refusal: "", kind: "", target }
+  }
+  catalogueOnDemand.readCatalogueIfPending("devin", false) catch { }
+  const snapshot = devinCatalogue.getCachedDevinCatalogue()
+  const wire = devinPins.devinWireId(target.model)
+  const listed = devinCatalogue.devinListedModel(snapshot, wire)
+  const expired = account.kind == "sign-in" ? devinAccounts.readDevinSignIn()?.expiredMessage : null
+  const refusedNow = expired ?? (snapshot?.credentialRefused == true ? snapshot?.lastError : null)
+  if (refusedNow != null) {
+    return { refusal: `${refusedNow} \u{2014} ${DEVIN_AUTH_REMEDY}`, kind: "auth", target }
+  }
+  if (wire == "") {
+    return { refusal: `'${target.model.trim()}' names no model inside the devin/ namespace \u{2014} /model lists the live Devin rows.`, kind: "bad_request", target }
+  }
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && listed == null) {
+    return { refusal: catalogueAdmission.modelNotOfferedByCatalogue(wire, account.label, snapshot.models.map(row => row.uid)), kind: "bad_request", target }
+  }
+  const unread = snapshot == null || snapshot.fetchedAtMs == 0
+  return { refusal: "", kind: "", target: { ...target, model: listed?.uid ?? wire }, notes: unread ? [`Devin model list unavailable \u{2014} the named id '${wire}' is sent for Devin to decide.`] : null }
+}
