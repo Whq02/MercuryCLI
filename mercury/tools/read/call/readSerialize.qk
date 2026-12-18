@@ -1,9 +1,10 @@
 function serializeTextResult(file: readSchema.TextFile, shown: readSchema.Shown): string {
   const resolvedNote = shown.resolvedName != "" ? prompts.resolvedNearMiss(shown.resolvedName) : ""
   const anchorSuffix = file.anchor != "" ? `\n(anchor: ${file.anchor})` : ""
+  const queryHint = partialJson(file) ? `\n${readQueryTarget.jsonQueryDiscovery(file.filePath)}` : ""
   const preRendered = shown.preRendered
   if (preRendered != null) {
-    return `${resolvedNote}${preRendered}${anchorSuffix}`
+    return `${resolvedNote}${preRendered}${anchorSuffix}${queryHint}`
   }
   if (file.content == "") {
     if (file.totalLines == 0) {
@@ -19,7 +20,25 @@ function serializeTextResult(file: readSchema.TextFile, shown: readSchema.Shown)
   const numbered = outline ?? windowText.numberedWindow(file, shown.lineAnchors)
   const lower = file.filePath.toLowerCase()
   const profileHint = !shown.withoutProfileHint && (lower.endsWith(".cpuprofile") || lower.endsWith(".sample.txt")) ? prompts.profileHint(json.stringify({ kind: "string", string: `${file.filePath}#read?view=profile` })) : ""
-  return `${resolvedNote}${capNote}${numbered}${conflictMark(file.content)}${windowText.cutMark(file, outline != null)}${anchorSuffix}${profileHint}`
+  return `${resolvedNote}${capNote}${numbered}${conflictMark(file.content)}${windowText.cutMark(file, outline != null)}${anchorSuffix}${queryHint}${profileHint}`
+}
+
+function partialJson(file: readSchema.TextFile): bool {
+  if (!readQueryTarget.jsonQueryName(file.filePath)) {
+    return false
+  }
+  if (file.startLine > 1 || file.startLine + file.numLines - 1 < file.totalLines || file.overCap != null) {
+    return true
+  }
+  if (file.lossless) {
+    return false
+  }
+  for (const line of file.content.split("\n")) {
+    if (line.length > windowText.MAX_DISPLAY_LINE_CHARS) {
+      return true
+    }
+  }
+  return false
 }
 
 function conflictOpen(line: string, mark: string): bool {

@@ -1,0 +1,79 @@
+type ReadQueryTarget = { source: string, suffix: string, parameters: Map<string, string> }
+
+const TERMINAL_KEYS = ["q", "query", "sql", "compare"]
+const MODIFIERS = ["raw", "compact", "offset", "limit", "source", "view", "table", "order", "where"]
+const SCHEME = regex.compile("^[a-zA-Z][a-zA-Z0-9+.-]*:\\/\\/", "")
+const JSON_NAME = regex.compile("\\.(?:json|jsonl|ndjson)(?:(?:\\.(?:bak|backup|old|orig|save|tmp|\\d+))|~)*$", "i")
+
+function literalExists(raw: string, cwd: string): bool uses files, shell {
+  if (files.system() == "windows") {
+    return false
+  }
+  const path = raw.trim()
+  const full = path.startsWith("/") ? path : path.startsWith("~/") ? `${filesPath.homedir()}/${path.slice(2)}` : `${cwd}/${path}`
+  try {
+    files.stat(full)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function parseReadQueryTarget(raw: string, cwd: string): ReadQueryTarget | null uses files, shell {
+  let at = raw.indexOf("#read?")
+  if (at <= 0) {
+    return null
+  }
+  if (!regex.test(SCHEME, raw)) {
+    if (literalExists(raw, cwd)) {
+      return null
+    }
+    let candidate = raw.lastIndexOf("#read?")
+    while (candidate > at) {
+      if (literalExists(raw.slice(0, candidate), cwd)) {
+        at = candidate
+        break
+      }
+      candidate = raw.slice(0, candidate).lastIndexOf("#read?")
+    }
+  }
+  const source = raw.slice(0, at)
+  const suffix = raw.slice(at)
+  let parameters: Map<string, string> = new Map()
+  let remaining = suffix.slice(6)
+  let recognized = false
+  while (remaining != "") {
+    const equal = remaining.indexOf("=")
+    if (equal < 0) {
+      break
+    }
+    const amp = remaining.indexOf("&")
+    if (amp >= 0 && amp < equal) {
+      remaining = remaining.slice(amp + 1)
+      continue
+    }
+    const key = remaining.slice(0, equal)
+    if (TERMINAL_KEYS.includes(key)) {
+      parameters.set(key, remaining.slice(equal + 1))
+      recognized = true
+      break
+    }
+    if (MODIFIERS.includes(key)) {
+      parameters.set(key, amp < 0 ? remaining.slice(equal + 1) : remaining.slice(equal + 1, amp))
+      recognized = true
+    }
+    if (amp < 0) {
+      break
+    }
+    remaining = remaining.slice(amp + 1)
+  }
+  return recognized ? { source, suffix, parameters } : null
+}
+
+function jsonQueryName(path: string): bool {
+  return regex.test(JSON_NAME, path)
+}
+
+function jsonQueryDiscovery(path: string): string {
+  return prompts.jsonQueryDiscovery(json.stringify({ kind: "string", string: `${path}#read?q=<jq filter>` }))
+}
