@@ -8,7 +8,7 @@ const VIA_LAUNCH = "launch"
 const VIA_REPLY = "reply"
 const VIA_MESSAGE = "message"
 
-type Line = { from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string }
+type Line = { from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
 type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
@@ -1015,7 +1015,11 @@ function boardLines(): Line[] uses files, shell {
     if (!parked && event.authorRole != "owner" && !(shown && chat.on && party.partyAdmits(event, chat))) {
       continue
     }
-    out.push({ from: event.authorName, to: event.addresses, kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: event.post.lifecycle.kind == "parked" ? VIA_REPLY : "" })
+    let line: Line = { from: event.authorName, to: event.addresses, kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: event.post.lifecycle.kind == "parked" ? VIA_REPLY : "" }
+    if (event.authorRole == "cloud") {
+      line.cloud = event.target ?? ""
+    }
+    out.push(line)
   }
   return out
 }
