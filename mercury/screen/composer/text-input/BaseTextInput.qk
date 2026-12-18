@@ -1,5 +1,7 @@
 type Drawn = { rows: string[], row: int, column: int }
 
+const OWN_INK = -1
+
 function argumentHintText(value: string, argumentHint: string): string {
   if (argumentHint == "" || value == "" || !value.startsWith("/")) {
     return ""
