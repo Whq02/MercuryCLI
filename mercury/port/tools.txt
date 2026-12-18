@@ -387,3 +387,4 @@ src/tools/shell/quotedScripts.ts -> mercury/platform/shell/bash/quotedScripts.qk
 src/tools/shell/pathValidation.ts -> mercury/platform/shell/bash/bashPathValidation.qk (a re-export)
 src/tools/shell/readOnlyValidation.ts -> mercury/platform/shell/bash/readOnlyValidation.qk (a re-export)
 src/tools/read/outline.ts -> mercury/tools/read/outline.qk
+src/tools/read/call/resourceTarget.ts -> mercury/tools/read/call/resourceTarget.qk
