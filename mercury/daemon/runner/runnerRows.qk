@@ -15,11 +15,35 @@ let fold: foldStatus.FoldStatus | null = null
 let foldOpen = ""
 let foldTrigger: foldStatus.FoldTrigger = "auto"
 let foldStampedAt = 0
+let hookRowsArmed = false
 
 door function arm(sessionId: string, partialRows: bool) {
   armed = true
   partial = partialRows
   session = sessionId
+}
+
+door function claimHookRows(): bool {
+  if (hookRowsArmed) {
+    return false
+  }
+  hookRowsArmed = true
+  return true
+}
+
+door function hookTask(event: hookEvents.HookExecutionEvent, now: int) {
+  if (!armed || flight != null) {
+    return
+  }
+  rows.push(project.stamp(hookRows.hookTaskRow(scopeOf(session, 0), event), now))
+}
+
+function armHookRows() uses files, shell, clock, random, screen {
+  if (claimHookRows()) {
+    hookEvents.subscribeHookExecutionEvents(event => {
+      hookTask(event, clock.now())
+    })
+  }
 }
 
 door function claimed(sessionId: string) {
