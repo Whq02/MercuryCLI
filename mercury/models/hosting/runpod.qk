@@ -1,0 +1,25 @@
+type HostSshDirect = { host: string, port: int, username: string }
+
+type HostPodSsh = { direct?: HostSshDirect }
+
+type HostVolumeMount = { volumeId: string }
+
+type HostPodMounts = { network?: HostVolumeMount[], global?: HostVolumeMount[] }
+
+type HostClusterMember = { id: string, rank: int | null, ip?: string }
+
+type HostClusterCompute = { gpuTypeId: string, gpuCountPerPod: int, podCount: int }
+
+type HostClusterPrimary = { podId: string, status: string }
+
+type HostCluster = { id: string, name: string, type: "APPLICATION" | "TRAINING" | "SLURM" | "RAY", compute: HostClusterCompute, createdAt: string, primary?: HostClusterPrimary }
+
+type HostClusterPod = { id: string, name: string, status: string, cost: float, createdAt: string, startedAt?: string, ssh?: HostPodSsh, mounts?: HostPodMounts, cluster: HostClusterMember, cudaVersion?: string }
+
+type HostPod = { id: string, name: string, status: string, cost: float, createdAt: string, startedAt?: string, ssh?: HostPodSsh, mounts?: HostPodMounts, family?: HostCluster, nodes?: HostClusterPod[] }
+
+type HostOffer = { recipe: recipes.HostRecipe, gpuId: string, price: float, dataCenter?: string, availability?: string, hostingType?: "datacenter" | "community host" | "host", machineId?: int }
+
+function stockRank(value: string | null): int {
+  return value == "HIGH" ? 3 : value == "MEDIUM" ? 2 : value == "LOW" ? 1 : 0
+}

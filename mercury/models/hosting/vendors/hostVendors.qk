@@ -1,0 +1,3 @@
+type HostVendorId = "runpod" | "vast" | "lambda" | "huggingface" | "hyperstack" | "verda" | "digitalocean" | "modal"
+
+const HOST_VENDORS: HostVendorId[] = ["runpod", "vast", "lambda", "huggingface", "hyperstack", "verda", "digitalocean", "modal"]
