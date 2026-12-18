@@ -148,14 +148,21 @@ function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     if (local) {
       closures.wrote(t, b, captured, arg)
     }
-    const handed = local ? captured : t.nodes[arg].ref
-    if (t.shared.size > 0 && handed >= 0 && b.error == "" && closures.shared(t, param)) {
-      closures.share(t, b, closures.origin(t, handed), arg)
+    const inside = t.nodes[arg].tag != tag.NAME
+    const from = emitcall.root(t, b, arg)
+    const handed = local ? captured : inside ? -1 : t.nodes[arg].ref
+    if (t.shared.size > 0 && b.error == "" && closures.shared(t, param)) {
+      if (handed >= 0) {
+        closures.share(t, b, closures.origin(t, handed), arg)
+      } else if (inside) {
+        const name = t.nodes[param].text
+        diag.reject(t, b, arg, `copy this into a let and pass the let: a function kept for later shares ${name}, and such a function shares a let, not a field or an element`)
+      }
     }
-    if (t.nodes[param].ty == typekey.STRING && b.error == "" && t.nodes[arg].ref >= 0) {
+    if (t.nodes[param].ty == typekey.STRING && b.error == "" && !inside && t.nodes[arg].ref >= 0) {
       ast.convert(t, t.nodes[arg].ref, builtin.SHARED)
     }
-    if (given == 0 && t.nodes[arg].tag == tag.NAME && t.changing.has(t.nodes[param].tok)) {
+    if (given == 0 && t.changing.has(t.nodes[param].tok)) {
       place.infer(t, s, arg)
     }
     const lent = given != t.nodes[param].ty && nulls.lends(t, s, arg, given, t.nodes[param].ty)
@@ -163,14 +170,18 @@ function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       diag.reject(t, b, arg, "pass a let or mut " + t.types[t.nodes[param].ty] + " to " + t.nodes[param].text)
     }
     for (let k = 0; k < at; k += 1) {
-      if (t.nodes[params[k]].tag == tag.MUT_PARAM && t.nodes[t.nodes[id].kids[k + 1]].ref == t.nodes[arg].ref) {
-        diag.reject(t, b, arg, "pass " + (captured >= 0 ? t.nodes[captured].text : t.nodes[arg].text) + " to only one mut parameter")
+      if (t.nodes[params[k]].tag == tag.MUT_PARAM && place.overlaps(t, b, t.nodes[id].kids[k + 1], arg)) {
+        diag.reject(t, b, arg, "pass " + (captured >= 0 ? t.nodes[captured].text : from >= 0 ? t.nodes[from].text : t.nodes[arg].text) + " to only one mut parameter")
       }
     }
     lend(t, b, s, id, params, at + 1)
-    nulls.forget(s, t.nodes[arg].ref)
+    if (inside) {
+      nulls.loosen(t, s, arg)
+    } else {
+      nulls.forget(s, t.nodes[arg].ref)
+    }
     if (lent) {
-      s.narrow.set(t.nodes[arg].ref, t.nodes[param].ty)
+      s.narrow.set(inside ? nulls.key(t, s, arg) : t.nodes[arg].ref, t.nodes[param].ty)
     }
     return
   }

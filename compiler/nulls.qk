@@ -39,7 +39,7 @@ function declared(t: schema.Tree, id: int): int {
 }
 
 function lends(t: schema.Tree, s: schema.Scope, arg: int, given: int, wanted: int): bool {
-  const narrowed = s.narrow.get(t.nodes[arg].ref)
+  const narrowed = s.narrow.get(t.nodes[arg].tag == tag.NAME ? t.nodes[arg].ref : key(t, s, arg))
   return given == t.nulls[wanted] && !typekey.scalar(wanted) && narrowed != null && narrowed == wanted
 }
 
