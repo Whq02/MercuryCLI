@@ -22,6 +22,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order == CostThresholdDialog.ORDER) return CostThresholdDialog.obey()
   if (order == MemoryCentreView.ORDER) return MemoryCentreView.obey()
   if (order == CapabilityManagerView.ORDER) return capabilitiesCommand.obey()
+  if (order == DaemonView.ORDER) return daemonCommand.obey()
   if (order.startsWith(caching.ORDER)) return caching.obey(order.slice(caching.ORDER.length))
   if (order.startsWith(RulesView.ORDER)) return rulesCommand.obey(order.slice(RulesView.ORDER.length), chatting)
   if (order.startsWith(LocalSetupDialog.ORDER)) return localsetupCommand.obey(order.slice(LocalSetupDialog.ORDER.length), chatting)

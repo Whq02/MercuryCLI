@@ -2,6 +2,8 @@ type State = { status: status.MercuryDaemonStatus, rows: daemonRows.DaemonRows, 
 
 type Pressed = { state: State | null, reprobe: bool }
 
+const ORDER = "daemon:reprobe"
+
 const MAX_ROWS = 12
 const COCKPIT_POLL_MS = 4000
 const NOTE_EXPIRE_MS = 2500

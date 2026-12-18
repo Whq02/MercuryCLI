@@ -272,6 +272,7 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     if (chat.suspendAsked()) {
       instanceStopContinue.stopChatForSuspend()
     }
+    daemonCommand.tick(clock.now())
     if (chat.backgroundAsked()) {
       const receipt = focusedConnector.backgroundShell()
       if (receipt.outcome != "applied") {
