@@ -19,6 +19,12 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   if (chooseAModel.isChooseAModel(target.model)) {
     return problem("auth", chooseAModel.CHOOSE_A_MODEL_DOOR)
   }
+  if (target.family == "anthropic") {
+    const refusal = homeLaneAdmission.homeLaneAdmissionRefusal(request.model) ?? catalogueAdmission.anthropicCatalogueRefusal(request.model)
+    if (refusal != null) {
+      return problem("bad_request", `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${refusal}`)
+    }
+  }
   const admitted = compatChatCallModel.admit(target, request, clock.now())
   if (admitted.refusal != "") {
     return problem(admitted.kind, apiErrorPrefix.startsWithApiErrorPrefix(admitted.refusal) ? admitted.refusal : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${admitted.refusal}`)

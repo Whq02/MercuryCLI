@@ -165,7 +165,7 @@ function pick(model: string): Target | null {
       return resolve(space[1], model)
     }
   }
-  return null
+  return lowered.includes("claude-") ? resolve("anthropic", model) : null
 }
 
 function bare(family: string, model: string): string {
