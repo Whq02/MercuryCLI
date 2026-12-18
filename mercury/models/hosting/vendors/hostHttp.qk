@@ -1,0 +1,415 @@
+const REQUEST_TIMEOUT_MS = 30000
+const REQUEST_GAP_MS = 1000
+const LAUNCH_GAP_MS = 12000
+const UNCERTAIN_CREATE_MS = 120000
+const READ_BACK_PAUSE_MS = 2500
+
+failure HostCreateError { message: string, outcome: "refused" | "ambiguous", instanceId?: string, status?: int, code?: string }
+
+failure HostVendorShapeError { message: string }
+
+failure HostVendorHttpError { message: string, status: int, retryAfterSeconds?: float }
+
+failure HostVendorNetworkError { message: string, reason: string }
+
+type VendorApi = { label: string, key: string, base: string, origin: string, account: string, allowedPaths: string[], refusals: int[], paced: bool, headers?: Map<string, string>, secrets: string[], textResponses: bool }
+
+type Gate = { nextRequest: int, nextLaunch: int, blockedUntil: int }
+
+let gates: Map<string, Gate> = new Map()
+let policies: Map<string, string> = new Map()
+let busy: string[] = []
+let uncertain: Map<string, Map<string, int>> = new Map()
+
+door function gateOf(account: string): Gate {
+  return gates.get(account) ?? { nextRequest: 0, nextLaunch: 0, blockedUntil: 0 }
+}
+
+door function gateTaken(account: string, launch: bool, now: int) {
+  const gate = gates.get(account) ?? { nextRequest: 0, nextLaunch: 0, blockedUntil: 0 }
+  gates.set(account, { ...gate, nextRequest: now + REQUEST_GAP_MS, nextLaunch: launch ? now + LAUNCH_GAP_MS : gate.nextLaunch })
+}
+
+door function throttled(account: string, until: int) {
+  const gate = gates.get(account) ?? { nextRequest: 0, nextLaunch: 0, blockedUntil: 0 }
+  gates.set(account, { ...gate, blockedUntil: max(gate.blockedUntil, until) })
+}
+
+door function notePolicy(account: string, policy: string) {
+  policies.set(account, policy)
+}
+
+door function policyOf(account: string): string | null {
+  return policies.get(account)
+}
+
+door function claimSerial(account: string): bool {
+  if (busy.includes(account)) {
+    return false
+  }
+  busy.push(account)
+  return true
+}
+
+door function releaseSerial(account: string) {
+  busy = busy.filter(each => each != account)
+}
+
+door function pendingCreates(account: string): Map<string, int> {
+  return uncertain.get(account) ?? new Map()
+}
+
+door function keepPending(account: string, pending: Map<string, int>) {
+  uncertain.set(account, pending)
+}
+
+function originOf(url: webUrl.Url): string {
+  return webUrl.origin(url)
+}
+
+function vendorApi(label: string, key: string, base: string, official: string[], refusals: int[], paced: bool, headers: Map<string, string> | null, secrets: string[], textResponses: bool): VendorApi fails hostStore.HostFailed {
+  const url = webUrl.parse(base)
+  if (url == null) {
+    fail hostStore.HostFailed { message: `${label} needs a valid API URL.` }
+  }
+  let allowedPaths: string[] = []
+  let fits = false
+  for (const each of official) {
+    const allowed = webUrl.parse(each)
+    if (allowed == null) {
+      continue
+    }
+    allowedPaths.push(allowed.pathname)
+    let path = url.pathname
+    while (path.endsWith("/")) {
+      path = path.slice(0, path.length - 1)
+    }
+    const local = url.protocol == "http:" && (url.hostname == "127.0.0.1" || url.hostname == "[::1]")
+    fits = fits || (path == allowed.pathname && (originOf(url) == originOf(allowed) || local))
+  }
+  if (url.username != "" || url.password != "" || url.search != "" || url.hash != "" || !fits) {
+    fail hostStore.HostFailed { message: `${label} uses its official API URL only.` }
+  }
+  if (key.trim() == "") {
+    fail hostStore.HostFailed { message: `${label} needs an API key.` }
+  }
+  const trimmed = base.endsWith("/") ? base.slice(0, base.length - 1) : base
+  const first = webUrl.parse(official.at(0) ?? base)
+  return { label, key, base: trimmed, origin: originOf(url), account: json.stringify([`${first == null ? "" : originOf(first)}${first?.pathname ?? ""}`, key]), allowedPaths, refusals, paced, headers, secrets, textResponses }
+}
+
+function redact(api: VendorApi, text: string): string {
+  let out = text
+  for (const secret of [api.key, ...api.secrets]) {
+    if (secret == "") {
+      continue
+    }
+    for (const form of [secret, webUrl.encodeURIComponent(secret), json.stringify(secret).slice(1, json.stringify(secret).length - 1)]) {
+      if (form != "") {
+        out = out.split(form).join("[redacted]")
+      }
+    }
+  }
+  return out
+}
+
+function policy(api: VendorApi): string | null {
+  return policyOf(api.account)
+}
+
+function ambiguous(api: VendorApi, status: int | null): HostCreateError {
+  return { message: `${api.label} instance may exist; no second create was sent. Check the instance list in the ${api.label} console before renting again.`, outcome: "ambiguous", status }
+}
+
+function created(api: VendorApi, id: string, reason: string): HostCreateError {
+  return { message: redact(api, `${api.label} created instance ${id}, but ${reason}; it is billing. No second create was sent; manage it in the ${api.label} instance list.`), outcome: "ambiguous", instanceId: id }
+}
+
+function retryAfterSeconds(value: string | null, now: int): float | null {
+  const text = (value ?? "").trim()
+  if (text == "") {
+    return null
+  }
+  const seconds = float(text)
+  if (seconds != null) {
+    return seconds > 0.0 ? seconds : null
+  }
+  const at = catch dates.parse(text)
+  if (!at.ok) {
+    return null
+  }
+  const wait = (at.value - now) / 1000
+  return wait > 0 ? wait * 1.0 : null
+}
+
+function take(api: VendorApi, launch: bool) uses clock {
+  if (!api.paced) {
+    return
+  }
+  while (true) {
+    const gate = gateOf(api.account)
+    const wait = max(max(gate.nextRequest, gate.blockedUntil), launch ? gate.nextLaunch : 0) - clock.now()
+    if (wait <= 0) {
+      break
+    }
+    clock.sleep(min(wait, 1000))
+  }
+  gateTaken(api.account, launch, clock.now())
+}
+
+function throttle(api: VendorApi, retryAfter: string | null, now: int) {
+  const text = (retryAfter ?? "").trim()
+  const seconds = float(text)
+  let until = now + 1000
+  if (text != "" && seconds == null) {
+    const at = catch dates.parse(text)
+    until = at.ok ? at.value : now + 1000
+  } else if (seconds != null && seconds > 0.0) {
+    until = now + Math.round(seconds * 1000.0)
+  }
+  throttled(api.account, until)
+}
+
+function serial<T, D, F>(api: VendorApi, work: () => T uses D fails F): T uses clock, D fails F {
+  while (!claimSerial(api.account)) {
+    clock.sleep(50)
+  }
+  const outcome = catch work()
+  releaseSerial(api.account)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value
+}
+
+function remember(api: VendorApi, name: string, now: int) {
+  let pending = pendingCreates(api.account)
+  pending.set(name, now)
+  keepPending(api.account, pending)
+}
+
+function reconcile(api: VendorApi, rows: runpod.HostPod[], now: int) fails HostCreateError {
+  let pending = pendingCreates(api.account)
+  if (pending.size == 0) {
+    return
+  }
+  for (const name of pending.keys()) {
+    const at = pending.get(name) ?? 0
+    const found = rows.find(row => row.name == name)
+    if (found != null) {
+      pending.delete(name)
+      keepPending(api.account, pending)
+      fail HostCreateError { message: redact(api, `${api.label} created ${name} (ID ${found.id}) from the earlier unanswered request; it is billing. No new rental was sent; manage that instance in the ${api.label} instance list.`), outcome: "refused" }
+    }
+    if (now - at < UNCERTAIN_CREATE_MS) {
+      fail HostCreateError { message: redact(api, `The earlier ${api.label} request for ${name} got no clear answer and the instance list does not show it yet; no new rental was sent. Check the instance list again in a minute.`), outcome: "refused" }
+    }
+    pending.delete(name)
+  }
+  keepPending(api.account, pending)
+}
+
+function readBack<D, F>(api: VendorApi, id: string, read: () => runpod.HostPod uses D fails F): runpod.HostPod uses clock, D fails HostCreateError {
+  let attempt = 0
+  while (true) {
+    const got = catch read()
+    if (got.ok) {
+      return got.value
+    }
+    attempt += 1
+    if (attempt >= 3) {
+      fail created(api, id, "reading it back failed")
+    }
+    clock.sleep(READ_BACK_PAUSE_MS)
+  }
+}
+
+function keyMaterial(key: string): string {
+  return key.trim().split(" ").filter(part => part != "").slice(0, 2).join(" ")
+}
+
+function base64Body(text: string): bool {
+  let end = text.length
+  let pads = 0
+  while (end > 0 && text[end - 1] == "=" && pads < 3) {
+    end -= 1
+    pads += 1
+  }
+  if (end == 0) {
+    return false
+  }
+  for (let i = 0; i < end; i += 1) {
+    const c = text[i]
+    if (!((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "+" || c == "/")) {
+      return false
+    }
+  }
+  return true
+}
+
+function isOpenSshKey(key: string): bool {
+  const text = key.trim()
+  if (text.includes("\r") || text.includes("\n") || text.includes("\u{0}")) {
+    return false
+  }
+  const parts = text.split(" ")
+  if (parts.length < 2) {
+    return false
+  }
+  const kind = parts[0]
+  return (kind == "ssh-ed25519" || kind == "ssh-rsa" || (kind.startsWith("ecdsa-sha2-") && kind.length > 11)) && base64Body(parts[1])
+}
+
+function cleanWords(text: string, limit: int): string {
+  let out = ""
+  let space = false
+  for (const ch of text) {
+    const c = ch.codePointAt(0)
+    if (c < 32 || (c >= 127 && c <= 159) || c == 8203 || c == 65279) {
+      space = true
+      continue
+    }
+    if (space) {
+      out += " "
+      space = false
+    }
+    out += ch
+  }
+  return out.trim().slice(0, limit)
+}
+
+function shapeWords(body: json.Value): string {
+  if (body != null && body.kind == "list") {
+    const first = body.list.at(0)
+    let keys: string[] = []
+    if (first != null && first.kind == "map") {
+      for (const key of first.map.keys()) {
+        if (keys.length < 6) {
+          keys.push(key)
+        }
+      }
+    }
+    return `an array of ${body.list.length}${keys.length > 0 ? ` with ${keys.join(", ")}` : ""}`
+  }
+  if (body != null && body.kind == "map") {
+    let keys: string[] = []
+    for (const key of body.map.keys()) {
+      if (keys.length < 8) {
+        keys.push(key)
+      }
+    }
+    return `an object with ${keys.join(", ")}`
+  }
+  return body == null ? "undefined" : body.kind == "string" ? "string" : body.kind == "bool" ? "boolean" : "number"
+}
+
+function shapeError(api: VendorApi, method: string, path: string, status: int, answer: json.Value): HostVendorShapeError {
+  return { message: redact(api, `${api.label} ${method} ${path.split("?")[0]} answered HTTP ${status} in a shape Mercury does not read (${shapeWords(answer)}); Mercury needs an update \u{2014} nothing was changed by this read. Check the ${api.label} console.`) }
+}
+
+function problemWords(text: string): string[] {
+  const problem = wirecore.parse(text)
+  if (problem == null || problem.kind != "map") {
+    return [text.trimStart().startsWith("<") ? "" : text, ""]
+  }
+  const error = wirecore.at(problem, "error")
+  const first = (key: string): string => {
+    const value = wirecore.at(problem, key)
+    return value == null ? "" : value.kind == "string" ? value.string : json.stringify(value)
+  }
+  let detail = first("msg")
+  if (detail == "") {
+    detail = first("message")
+  }
+  if (detail == "") {
+    detail = first("detail")
+  }
+  if (detail == "" && error != null) {
+    detail = error.kind == "string" ? error.string : wirecore.text(error, "message")
+  }
+  const code = error == null ? "" : error.kind == "string" ? error.string : wirecore.text(error, "code")
+  return [detail, code]
+}
+
+function codeWord(text: string): string {
+  let out = ""
+  for (let i = 0; i < text.length && out.length < 80; i += 1) {
+    const c = text[i]
+    if ((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_" || c == "." || c == "/" || c == "-") {
+      out += c
+    }
+  }
+  return out
+}
+
+function request(api: VendorApi, path: string, method: string, body: json.Value, paid: bool): json.Value uses clock, network fails HostCreateError | HostVendorHttpError | HostVendorShapeError | HostVendorNetworkError | hostStore.HostFailed {
+  take(api, paid)
+  const address = path.startsWith("/api/") ? `${api.origin}${path}` : `${api.base}${path}`
+  const url = webUrl.parse(address)
+  if (url == null || originOf(url) != api.origin || url.username != "" || url.password != "" || url.hash != "" || !api.allowedPaths.some(prefix => url.pathname.startsWith(`${prefix}/`))) {
+    if (paid) {
+      fail HostCreateError { message: `${api.label} request was not sent; nothing was rented.`, outcome: "refused" }
+    }
+    fail hostStore.HostFailed { message: redact(api, `${api.label} ${method} ${path.split("?")[0]} failed or returned an unreadable response. Check the ${api.label} console.`) }
+  }
+  const fresh = method != "GET" && !url.pathname.endsWith("/bundles/")
+  let headers: Map<string, string> = new Map()
+  const own = api.headers
+  if (own != null) {
+    for (const name of own.keys()) {
+      headers.set(name, own.get(name) ?? "")
+    }
+  } else {
+    headers.set("Authorization", `Bearer ${api.key}`)
+  }
+  headers.set("Content-Type", "application/json")
+  if (fresh) {
+    headers.set("Connection", "close")
+  }
+  const answer = fetchDeadline.fetchWithProviderDeadline(api.label, REQUEST_TIMEOUT_MS, method, address, headers, body == null ? "" : json.stringify(body))
+  if (answer.status == 0) {
+    if (paid) {
+      fail ambiguous(api, null)
+    }
+    const reason = cleanWords(redact(api, answer.error), 180)
+    fail HostVendorNetworkError { message: redact(api, `${api.label} ${method} ${path.split("?")[0]} failed \u{b7} ${reason}`), reason }
+  }
+  const stated = answer.headers.get("ratelimit-policy")
+  if (stated != null) {
+    notePolicy(api.account, stated)
+  }
+  if (answer.status == 429) {
+    throttle(api, answer.headers.get("retry-after"), clock.now())
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    const words = problemWords(answer.body)
+    const detail = cleanWords(redact(api, words[0]), 240)
+    const code = codeWord(redact(api, words[1]))
+    if (paid && !api.refusals.includes(answer.status)) {
+      fail ambiguous(api, answer.status)
+    }
+    const lowered = detail.toLowerCase()
+    const retired = api.label == "Vast.ai" && answer.status == 410 && (lowered.includes("deprecated") || lowered.includes("retired"))
+    const message = retired ? redact(api, `Vast.ai retired this route (${detail != "" ? detail : path.split("?")[0]}); Mercury needs an update \u{2014} nothing was rented${paid ? "." : " by this request. Check existing instances in the Vast.ai console."}`) : redact(api, `${api.label} ${method} ${path.split("?")[0]} returned HTTP ${answer.status}${detail != "" ? ` \u{b7} ${detail}` : ""}${paid ? ` \u{b7} ${api.label} refused it; nothing was rented.` : ""}`)
+    if (paid) {
+      fail HostCreateError { message, outcome: "refused", status: answer.status, code: code != "" ? code : null }
+    }
+    fail HostVendorHttpError { message, status: answer.status, retryAfterSeconds: retryAfterSeconds(answer.headers.get("retry-after"), clock.now()) }
+  }
+  if (api.textResponses) {
+    const text = answer.body.trim()
+    if (text == "") {
+      return null
+    }
+    const parsed = wirecore.parse(text)
+    return parsed ?? text
+  }
+  const parsed = wirecore.parse(answer.body)
+  if (parsed == null && answer.body.trim() != "null") {
+    if (paid) {
+      fail ambiguous(api, null)
+    }
+    fail shapeError(api, method, path, answer.status, parsed)
+  }
+  return parsed
+}
