@@ -11,6 +11,8 @@ let said = ""
 let unopenedWhy = ""
 let ended = false
 let loginsKeptAt = 0
+let loginsWanted = false
+let recordSeen = ""
 
 function str(text: string): json.Value {
   return { kind: "string", string: text }
@@ -48,11 +50,27 @@ door function hasEnded(): bool {
   return ended
 }
 
+door function wantLogins() {
+  loginsWanted = !ended
+}
+
 door function loginsDue(now: int): bool {
-  if (now - loginsKeptAt < LOGINS_KEPT_EVERY_MS) {
+  if (!loginsWanted || now - loginsKeptAt < LOGINS_KEPT_EVERY_MS) {
     return false
   }
+  loginsWanted = false
+  return true
+}
+
+door function loginsKept(now: int) {
   loginsKeptAt = now
+}
+
+door function recordMoved(stamp: string): bool {
+  if (stamp == recordSeen) {
+    return false
+  }
+  recordSeen = stamp
   return true
 }
 
@@ -267,7 +285,7 @@ function opened(held: record.HeldDoorLock, agreed: bool, app: string | null, por
     return answered({ kind: "map", map: m }, null)
   }
   record.writeDoorRecord(held, { on: "on" })
-  keepLogins(clock.now())
+  wantLogins()
   let m = openAt()
   m.set("reach", str(looked.address))
   m.set("setUp", str(door.setUpAddress()))
@@ -517,14 +535,44 @@ function settle(startsServing: bool) uses files, shell, screen, network, clock, 
   say(`the phone\u{2019}s door is on and could not open: ${why}`)
 }
 
+function recordStamp(): string uses files, shell {
+  try {
+    const found = files.stat(record.doorRecordPath(folder()))
+    return `${found.modified}:${found.size}:${found.inode}`
+  } catch (e: files.NotFound | files.Denied) {
+    return ""
+  }
+}
+
 function follow() uses files, shell, screen, network, clock, random, secrets {
+  hold.opened()
+  recordMoved(recordStamp())
   settle(true)
 }
 
-function keepLogins(now: int) uses files, shell, random, secrets {
-  if (record.agreedOn(folder()) && loginsDue(now)) {
+function beat(now: int) uses files, shell, screen, network, clock, random, secrets {
+  if (hasEnded()) {
+    return
+  }
+  if (recordMoved(recordStamp())) {
+    settle(false)
+  }
+  if (loginsDue(now) && record.agreedOn(folder())) {
+    loginsKept(now)
     logins.keepLoginsOfThisHome(controlSocket.daemonDir(), now)
   }
+}
+
+function factsPublished(sessionId: string) uses files, shell {
+  if (hasEnded()) {
+    return
+  }
+  const dir = controlSocket.daemonDir()
+  const read = seatProjections.readSessionFacts(sessionId, dir)
+  if (read != null) {
+    phoneUsage.noted(dir, sessionId, read.usage)
+  }
+  wantLogins()
 }
 
 function keepsTheDaemon(): bool {
@@ -533,5 +581,7 @@ function keepsTheDaemon(): bool {
 
 function end() uses files, shell, screen, network, clock, random, secrets {
   leaving()
+  phoneUsage.forget()
+  hold.finish()
   for (const sentence of stop("daemon-leaves", null)) say(sentence)
 }

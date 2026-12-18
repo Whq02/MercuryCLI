@@ -71,6 +71,10 @@ function settleAfterAWindow(gone: int | null, signal: string, by: string) uses f
     daemonLogStamp.say(`[daemon] the window that owned this daemon (pid ${gone ?? 0}) is gone (${signal}) \u{2014} ownership passes to the open window pid ${next}; the daemon stays up`)
     return
   }
+  if (phoneDoor.keepsTheDaemon()) {
+    daemonLogStamp.say(`[daemon] no window is open (${signal}) \u{2014} the phone\u{2019}s door is open with a phone paired, so the daemon stays up`)
+    return
+  }
   daemonLogStamp.say(`[daemon] ${gone == null ? "no window is open" : `the last window (pid ${gone}) is gone`} (${signal}) \u{2014} every session is parked and the daemon leaves`)
   daemonRunState.askToLeave(signal)
 }
@@ -91,7 +95,7 @@ function sessionlessBeat(now: int) uses files, shell, screen, clock {
   const births = daemonRunState.births()
   const state = daemonRunState.sessionlessNow()
   const superseded = planeRecords.supersededByLivePlaneOwnerSync() != null
-  const persists = boot.persist || daemonRunState.ownerPid() == null
+  const persists = boot.persist || daemonRunState.ownerPid() == null || phoneDoor.keepsTheDaemon()
   const candidate = live == 0 && births == 0 && (state.hosted || superseded) && !boot.foreground && (superseded || !persists)
   const scheduled = candidate && !superseded && concourseStore.readSessionWorkers().values().some(rec => rec.endedAt == null && ((rec.schedules ?? []).length > 0 || (rec.heldFires ?? []).length > 0))
   const verdict = sessionlessExit.decideSessionlessExit(state, { live, birthsInFlight: births, superseded, persist: persists, foreground: boot.foreground, scheduled, now })
