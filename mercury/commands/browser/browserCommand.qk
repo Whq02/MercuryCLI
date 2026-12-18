@@ -42,7 +42,7 @@ function buildId(token: string): bool {
   return true
 }
 
-function install(parts: string[]): string uses files, shell fails command.NotYet {
+function install(parts: string[]): string uses files, shell, network, clock {
   let confirming = false
   let pinned: string | null = null
   for (const token of parts.slice(1)) {
@@ -54,22 +54,35 @@ function install(parts: string[]): string uses files, shell fails command.NotYet
       return `unrecognized install argument '${token}' \u{2014} usage: /browser install [build-id] [confirm]`
     }
   }
-  if (confirming && pinned == null) {
-    fail command.NotYet { asked: "integrations/browser/browserInstall.readPersistedInstallPlan" }
-  }
   try {
-    if (confirming && pinned != null) {
-      const result = browserInstall.installManagedBrowser(pinned)
+    if (confirming) {
+      let chosen = pinned ?? ""
+      if (pinned == null) {
+        const persisted = browserInstall.readPersistedInstallPlan()
+        if (persisted == null) {
+          return "no install plan recorded \u{2014} run /browser install first"
+        }
+        if (persisted.expired) {
+          browserInstall.clearPersistedInstallPlan()
+          return "the recorded install plan EXPIRED (older than 10 minutes) \u{2014} run /browser install again"
+        }
+        chosen = persisted.buildId
+      }
+      browserInstall.clearPersistedInstallPlan()
+      const result = browserInstall.installManagedBrowser(chosen)
       return `installed Chrome for Testing ${result.buildId} \u{2014} ${megabytes(result.sizeBytes)} MB on disk\n  ${result.executablePath}\nremove any time: /browser remove ${result.buildId}`
     }
     const plan = browserInstall.planBrowserInstall(pinned)
+    browserInstall.persistInstallPlan(plan.buildId)
     return `install plan (nothing downloaded yet):\n  ${plan.consentLine}\nconfirm with: /browser install confirm  (or: /browser install ${plan.buildId} confirm)`
-  } catch (e: browserInstall.NotYet) {
-    fail command.NotYet { asked: e.asked }
+  } catch (e: failures.Failed) {
+    return e.message
+  } catch (e: files.NotFound | files.Denied) {
+    return `${e.path}`
   }
 }
 
-function answer(arg: string): string uses files, shell fails command.NotYet {
+function answer(arg: string): string uses files, shell, network, clock fails command.NotYet {
   const parts = arg.trim().split(" ").filter(part => part != "")
   const verb = parts.length > 0 ? parts[0] : "status"
   if (verb == "status") {
@@ -87,7 +100,7 @@ function answer(arg: string): string uses files, shell fails command.NotYet {
   return `unknown verb '${verb}' \u{2014} usage: /browser [status | install [build-id] [confirm] | remove build-id]`
 }
 
-function call(args: string): processSlashCommand.Answer uses files, shell, screen fails command.NotYet {
+function call(args: string): processSlashCommand.Answer uses files, shell, screen, network, clock fails command.NotYet {
   chat.show(answer(args))
   return "done"
 }

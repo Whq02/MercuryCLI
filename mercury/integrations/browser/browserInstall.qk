@@ -1,29 +1,298 @@
-failure NotYet { asked: string }
-
 type InstallPlan = { buildId: string, cacheDir: string, pinned: bool, downloadBytes: int, consentLine: string }
 
 type InstallResult = { buildId: string, executablePath: string, sizeBytes: int }
 
+type PersistedPlan = { buildId: string, plannedAt: int, expired: bool }
+
+type Planned = { buildId: string, plannedAt: int }
+
+const STABLE_BUILD_DEADLINE_MS = 12000
+const INSTALL_PLAN_TTL_MS = 600000
+const VERSIONS_URL = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json"
+const DOWNLOAD_BASE = "https://storage.googleapis.com/chrome-for-testing-public"
+
+function detectBrowserPlatform(): string uses files {
+  const target = files.target()
+  switch (files.system()) {
+    case "macos":
+      return target.endsWith("arm64") ? "mac_arm" : "mac"
+    case "linux":
+      return target.endsWith("arm64") ? "linux_arm" : "linux"
+    case "windows":
+      return "win64"
+  }
+  return ""
+}
+
+function requirePlatform(): string uses files fails failures.Failed {
+  const platform = detectBrowserPlatform()
+  if (platform == "") {
+    fail failures.Failed { message: prompts.BROWSER_UNSUPPORTED_PLATFORM }
+  }
+  return platform
+}
+
+function compareVersions(a: string, b: string): int {
+  const left = a.split(".")
+  const right = b.split(".")
+  for (let i = 0; i < left.length || i < right.length; i += 1) {
+    const x = i < left.length ? parseInt(left[i]) ?? 0 : 0
+    const y = i < right.length ? parseInt(right[i]) ?? 0 : 0
+    if (x != y) {
+      return x < y ? -1 : 1
+    }
+  }
+  return 0
+}
+
+function folder(platform: string, buildId: string): string {
+  switch (platform) {
+    case "linux_arm":
+      return compareVersions(buildId, "153.0.8001.0") < 0 ? "linux64" : "linux-arm64"
+    case "linux":
+      return "linux64"
+    case "mac_arm":
+      return "mac-arm64"
+    case "mac":
+      return "mac-x64"
+    case "win32":
+      return "win32"
+  }
+  return "win64"
+}
+
+function downloadUrl(platform: string, buildId: string): string {
+  const name = folder(platform, buildId)
+  return `${DOWNLOAD_BASE}/${buildId}/${name}/chrome-${name}.zip`
+}
+
+function relativeExecutablePath(platform: string, buildId: string): string uses files {
+  const sep = browserResolver.separator()
+  const top = `chrome-${folder(platform, buildId)}`
+  if (platform == "mac" || platform == "mac_arm") {
+    return [top, "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"].join(sep)
+  }
+  if (platform == "win32" || platform == "win64") {
+    return [top, "chrome.exe"].join(sep)
+  }
+  return [top, "chrome"].join(sep)
+}
+
 function downloadSizeWords(bytes: int, pinned: bool): string {
   if (bytes >= 0) {
     const size: float = bytes
-    return `a ${Math.round(size / 1048576)} MB download`
+    return prompts.browserDownloadSize(Math.round(size / 1048576))
   }
-  return pinned ? "download size not checked for a pinned build" : "download size unknown (the archive did not answer a size)"
+  return pinned ? prompts.BROWSER_PINNED_SIZE_UNCHECKED : prompts.BROWSER_SIZE_UNKNOWN
 }
 
 function installPlanLines(plan: InstallPlan): string[] {
-  return [
-    `Chrome for Testing ${plan.buildId} (${plan.pinned ? "pinned build" : "current stable"}) \u{2014} ${downloadSizeWords(plan.downloadBytes, plan.pinned)}`,
-    `It unpacks to roughly twice that on disk, under ${plan.cacheDir}`,
-    `Remove any time with /browser remove ${plan.buildId}`
-  ]
+  return prompts.browserInstallPlanLines(plan.buildId, plan.pinned, downloadSizeWords(plan.downloadBytes, plan.pinned), plan.cacheDir)
 }
 
-function planBrowserInstall(pinnedBuildId: string | null): InstallPlan fails NotYet {
-  fail NotYet { asked: `planning the Chrome for Testing install${pinnedBuildId == null ? "" : ` of ${pinnedBuildId}`}` }
+function stableBuildId(): string uses network fails failures.Failed {
+  let answer: network.Response = { status: 0, headers: {}, body: "" }
+  try {
+    answer = network.request({ method: "GET", url: VERSIONS_URL, timeoutMs: STABLE_BUILD_DEADLINE_MS })
+  } catch (e: network.TimedOut) {
+    fail failures.Failed { message: prompts.browserStableDeadline(STABLE_BUILD_DEADLINE_MS) }
+  } catch (e: network.Unreachable | network.Closed | network.Untrusted) {
+    fail failures.Failed { message: prompts.browserNotFoundHost("googlechromelabs.github.io") }
+  }
+  if (answer.status >= 400) {
+    fail failures.Failed { message: prompts.browserGotStatus(answer.status) }
+  }
+  const data = json.parse(answer.body) catch {
+    fail failures.Failed { message: prompts.browserVersionsUnreadable(VERSIONS_URL) }
+  }
+  const channels = cdp.field(data, "channels")
+  if (channels != null && channels.kind == "map") {
+    for (const key of channels.map.keys()) {
+      if (key.toLowerCase() == "stable") {
+        const version = cdp.text(channels.map.get(key), "version")
+        if (version != "") {
+          return version
+        }
+      }
+    }
+  }
+  fail failures.Failed { message: prompts.BROWSER_NO_STABLE_BUILD }
 }
 
-function installManagedBrowser(buildId: string): InstallResult fails NotYet {
-  fail NotYet { asked: `installing Chrome for Testing ${buildId}` }
+function probeDownloadBytes(platform: string, buildId: string): int uses network {
+  try {
+    const head = network.request({ method: "HEAD", url: downloadUrl(platform, buildId), timeoutMs: 6000 })
+    const length = parseInt(head.headers.get("content-length") ?? "") ?? 0
+    return head.status >= 200 && head.status <= 299 && length > 0 ? length : -1
+  } catch (e: network.TimedOut | network.Unreachable | network.Closed | network.Untrusted) {
+    return -1
+  }
+}
+
+function planBrowserInstall(pinnedBuildId: string | null): InstallPlan uses files, shell, network fails failures.Failed {
+  const platform = requirePlatform()
+  let buildId = ""
+  if (pinnedBuildId != null) {
+    buildId = pinnedBuildId
+  } else {
+    buildId = stableBuildId()
+  }
+  const pinned = pinnedBuildId != null
+  const downloadBytes = pinned ? -1 : probeDownloadBytes(platform, buildId)
+  const cacheDir = browserResolver.browserCacheDir()
+  return { buildId, cacheDir, pinned, downloadBytes, consentLine: prompts.browserInstallConsent(buildId, pinned, downloadSizeWords(downloadBytes, pinned), cacheDir) }
+}
+
+function installPlanPath(): string uses files, shell {
+  return `${browserResolver.browserPlanDir()}${browserResolver.separator()}.install-plan.json`
+}
+
+function persistInstallPlan(buildId: string) uses files, shell, clock fails files.NotFound | files.Denied {
+  browserTransfers.makeFolders(browserResolver.browserPlanDir())
+  files.write(installPlanPath(), `{"buildId":${cdp.quote(buildId)},"plannedAt":${clock.now()}}`)
+}
+
+function readPersistedInstallPlan(): PersistedPlan | null uses files, shell, clock {
+  const text = files.read(installPlanPath()) catch {
+    return null
+  }
+  const raw = json.parse(text) catch {
+    return null
+  }
+  const buildId = cdp.field(raw, "buildId")
+  const plannedAt = cdp.field(raw, "plannedAt")
+  if (buildId == null || buildId.kind != "string" || plannedAt == null || plannedAt.kind != "int" && plannedAt.kind != "decimal") {
+    return null
+  }
+  const at = cdp.whole(raw, "plannedAt")
+  return { buildId: buildId.string, plannedAt: at, expired: clock.now() - at > INSTALL_PLAN_TTL_MS }
+}
+
+function clearPersistedInstallPlan() uses files, shell {
+  browserTransfers.removeQuietly(installPlanPath())
+}
+
+function removeIfEmptyDir(dir: string) uses files {
+  try {
+    if (files.stat(dir).kind == "folder") {
+      files.remove(dir)
+    }
+  } catch (e: files.NotFound | files.Denied) {
+  }
+}
+
+function download(url: string, archivePath: string) uses files, shell fails failures.Failed {
+  const quotedUrl = owners.shellQuoted(url)
+  const quotedPath = owners.shellQuoted(archivePath)
+  const windows = files.system() == "windows"
+  const got = shell.run(windows ? `curl.exe -sSL -o ${quotedPath} -w "%{http_code}" ${quotedUrl}` : `curl -sSL -o ${quotedPath} -w '%{http_code}' ${quotedUrl}`)
+  const status = parseInt(got.stdout.trim()) ?? 0
+  if (got.code == 0 && status == 200) {
+    return
+  }
+  browserTransfers.removeQuietly(archivePath)
+  if (got.code == 0) {
+    fail failures.Failed { message: prompts.browserDownloadStatus(status, url) }
+  }
+  if (got.code == 6) {
+    const host = owners.parseUrl(url)
+    fail failures.Failed { message: prompts.browserNotFoundHost(host == null ? url : host.host) }
+  }
+  fail failures.Failed { message: got.stderr.trim() == "" ? prompts.browserDownloadStatus(status, url) : got.stderr.trim() }
+}
+
+function unpackArchive(archivePath: string, folderPath: string) uses files, shell fails failures.Failed {
+  browserTransfers.makeFolders(folderPath)
+  const archive = owners.shellQuoted(archivePath)
+  const into = owners.shellQuoted(folderPath)
+  if (files.system() != "windows") {
+    const got = shell.run(`unzip -o ${archive} -d ${into}`)
+    if (got.code == 127) {
+      fail failures.Failed { message: prompts.BROWSER_NO_ARCHIVER }
+    }
+    if (got.code != 0) {
+      fail failures.Failed { message: prompts.browserExtractionFailed(got.stderr.trim() == "" ? `Command failed: unzip -o ${archivePath} -d ${folderPath}` : got.stderr) }
+    }
+    return
+  }
+  const root = shell.env("SystemRoot") ?? shell.env("SYSTEMROOT") ?? "C:\\Windows"
+  if (shell.run(`"${root}\\System32\\tar.exe" -xf ${archive} -C ${into}`).code == 0) {
+    return
+  }
+  const expand = `-NoProfile -NonInteractive -Command "& { Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force }" ${archive} ${into}`
+  if (shell.run(`powershell.exe ${expand}`).code == 0) {
+    return
+  }
+  const last = shell.run(`pwsh.exe ${expand}`)
+  if (last.code == 9009) {
+    fail failures.Failed { message: prompts.BROWSER_NO_ARCHIVER }
+  }
+  if (last.code != 0) {
+    fail failures.Failed { message: prompts.browserExtractionFailed(last.stderr.trim()) }
+  }
+}
+
+function runSetup(platform: string, executablePath: string) uses files, shell {
+  if (platform != "win32" && platform != "win64") {
+    return
+  }
+  const dir = executablePath.slice(0, executablePath.lastIndexOf("\\"))
+  if (!browserResolver.exists(`${dir}\\setup.exe`)) {
+    return
+  }
+  shell.run(`${owners.shellQuoted(`${dir}\\setup.exe`)} --configure-browser-in-directory=${owners.shellQuoted(dir)}`)
+}
+
+function install(platform: string, buildId: string, cacheDir: string, buildDir: string, executablePath: string) uses files, shell fails failures.Failed {
+  const sep = browserResolver.separator()
+  const browserRoot = `${cacheDir}${sep}chrome`
+  const url = downloadUrl(platform, buildId)
+  const archivePath = `${browserRoot}${sep}${buildId}-${url.slice(url.lastIndexOf("/") + 1)}`
+  browserTransfers.makeFolders(browserRoot)
+  try {
+    if (browserResolver.exists(buildDir)) {
+      if (!browserResolver.exists(executablePath)) {
+        fail failures.Failed { message: prompts.browserIncompleteInstallation(buildDir, executablePath) }
+      }
+      runSetup(platform, executablePath)
+      return
+    }
+    if (!browserResolver.exists(archivePath)) {
+      download(url, archivePath)
+    }
+    unpackArchive(archivePath, buildDir)
+    runSetup(platform, executablePath)
+  } catch (e: failures.Failed) {
+    browserTransfers.removeQuietly(archivePath)
+    fail failures.Failed { message: prompts.browserAllProvidersFailed(buildId, e.message) }
+  }
+  browserTransfers.removeQuietly(archivePath)
+}
+
+function installManagedBrowser(buildId: string): InstallResult uses files, shell fails failures.Failed {
+  const platform = requirePlatform()
+  const cacheDir = browserResolver.browserCacheDir()
+  const sep = browserResolver.separator()
+  const buildDir = `${cacheDir}${sep}chrome${sep}${platform}-${buildId}`
+  const executablePath = `${buildDir}${sep}${relativeExecutablePath(platform, buildId)}`
+  removeIfEmptyDir(buildDir)
+  if (browserResolver.exists(buildDir) && !browserResolver.exists(executablePath)) {
+    fail failures.Failed { message: prompts.browserIncompleteBuild(buildId, buildDir) }
+  }
+  try {
+    install(platform, buildId, cacheDir, buildDir, executablePath)
+  } catch (e: failures.Failed) {
+    removeIfEmptyDir(buildDir)
+    fail failures.Failed { message: browserLibraries.installFailure(e.message) }
+  }
+  let sizeBytes = -1
+  for (const m of browserResolver.listManagedBrowsers()) {
+    if (m.buildId == buildId) {
+      sizeBytes = m.sizeBytes
+    }
+  }
+  if (sizeBytes < 0) {
+    sizeBytes = browserResolver.dirSizeBytes(`${cacheDir}${sep}chrome`)
+  }
+  return { buildId, executablePath, sizeBytes }
 }

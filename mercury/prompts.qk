@@ -1936,3 +1936,20 @@ function dapUnknownAdapter(envError: string, key: string, known: string, dormant
 function dapUnknownExceptionFilters(unknown: string, known: string): string { return `unknown exception filter(s): ${unknown} — available: ${known}` }
 function dapUnsupportedReverse(command: string): string { return `unsupported reverse request '${command}'` }
 function dapValidateMemoryReference(op: string): string { return `${op} requires memoryReference (a stack frame's [ip …])` }
+const BROWSER_UNSUPPORTED_PLATFORM = "unsupported platform for the managed browser cache"
+function browserDownloadSize(megabytes: int): string { return `a ${megabytes} MB download` }
+const BROWSER_PINNED_SIZE_UNCHECKED = "download size not checked for a pinned build"
+const BROWSER_SIZE_UNKNOWN = "download size unknown (the archive did not answer a size)"
+function browserInstallPlanLines(buildId: string, pinned: bool, size: string, cacheDir: string): string[] { return [`Chrome for Testing ${buildId} (${pinned ? "pinned build" : "current stable"}) \u{2014} ${size}`, `It unpacks to roughly twice that on disk, under ${cacheDir}`, `Remove any time with /browser remove ${buildId}`] }
+function browserInstallConsent(buildId: string, pinned: bool, size: string, cacheDir: string): string { return `Chrome for Testing ${buildId} (${pinned ? "pinned build" : "current stable"}): ${size}, unpacking to roughly twice that on disk under ${cacheDir}; remove any time with /browser remove ${buildId}` }
+function browserStableDeadline(ms: int): string { return `resolving the current stable Chrome-for-Testing build exceeded its ${ms}ms deadline (offline, or a filtered network?)` }
+function browserGotStatus(status: int): string { return `Got status code ${status}` }
+function browserVersionsUnreadable(url: string): string { return `Could not parse JSON from ${url}` }
+const BROWSER_NO_STABLE_BUILD = "Cannot read properties of undefined (reading 'version')"
+function browserDownloadStatus(status: int, url: string): string { return `Download failed: server returned code ${status}. URL: ${url}` }
+function browserNotFoundHost(host: string): string { return `getaddrinfo ENOTFOUND ${host}` }
+const BROWSER_NO_ARCHIVER = "Extraction failed: no zip archiver is available. Install `unzip` (or `tar.exe`/Powershell on Windows), or add the optional `yauzl` dependency."
+function browserExtractionFailed(detail: string): string { return `Extraction failed: ${detail}` }
+function browserIncompleteInstallation(outputPath: string, executablePath: string): string { return `The browser folder (${outputPath}) exists but the executable (${executablePath}) is missing. An earlier install of this build probably did not finish. Delete ${outputPath} and install the browser again.` }
+function browserIncompleteBuild(buildId: string, buildDir: string): string { return `incomplete Chrome for Testing ${buildId} build at ${buildDir} (executable missing) \u{2014} run /browser remove ${buildId}, then provision again` }
+function browserAllProvidersFailed(buildId: string, message: string): string { return `All providers failed for chrome ${buildId}:\n  - DefaultProvider: ${message}` }
