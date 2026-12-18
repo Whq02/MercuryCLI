@@ -173,20 +173,6 @@ door function startPopulateOAuthAccountInfo() uses files, shell, clock, random, 
   jobs.kept(spawn populateOAuthAccountInfoIfNeeded(clock.now()))
 }
 
-const REVOKE_TIMEOUT_MS = 5000
-
-function revokeOAuthToken(token: string, clientId: string | null) uses files, shell, network, clock, random, screen {
-  let body: string[] = ["{\"token\":"]
-  json.quote(token, body)
-  body.push(",\"token_type_hint\":\"refresh_token\",\"client_id\":")
-  json.quote(clientId ?? oauth.CLIENT_ID, body)
-  body.push("}")
-  const r = fetchDeadline.fetchWithProviderDeadline("anthropic", REVOKE_TIMEOUT_MS, "POST", `${oauth.TOKEN_URL}/revoke`, oauthRefresh.tokenHeaders(), body.join(""))
-  if (r.status < 200 || r.status > 299) {
-    errorLog.logError(`Warning: server-side OAuth token revocation failed (${r.status == 0 ? "a network failure" : `status ${r.status}`}); local logout continues`)
-  }
-}
-
 door function revokeInBackground(token: string): int uses files, shell, network, clock, random, screen {
   return jobs.kept(spawn revokeOAuthToken(token, null))
 }
