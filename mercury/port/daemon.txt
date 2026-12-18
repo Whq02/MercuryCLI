@@ -122,3 +122,6 @@ src/daemon/session-seat/sessionStateHooks.ts -> mercury/daemon/session-seat/sess
 src/daemon/session-seat/verbs.ts -> mercury/daemon/session-seat/seatVerbs.qk (quiesceSessionRunner is runner-link/runnerQuiescence.qk)
 src/daemon/session-seat/model.ts -> mercury/daemon/session-seat/seatModel.qk (NotYet inside: restarting a gone runner on another model, waits for concourse-workers/revive)
 src/daemon/session-seat/effort.ts -> mercury/daemon/session-seat/seatEffort.qk
+src/daemon/session-seat/kit.ts -> mercury/daemon/session-seat/seatKit.qk
+src/daemon/session-seat/sessionKitOp.ts -> mercury/daemon/session-seat/seatKit.qk (folded)
+src/daemon/session-seat/spawnSwitch.ts -> mercury/daemon/session-seat/seatSpawnSwitch.qk

@@ -1,0 +1,169 @@
+function parkSpawnSwitch(rec: concourseRecord.ConcourseWorkerRecordV1, kind: spawnSwitches.SpawnSwitchKind, on: bool, by: string) uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const w = workers.get(rec.runnerId)
+    if (w != null && w.endedAt == null) {
+      workers.set(rec.runnerId, { ...w, pendingSpawnSwitches: (w.pendingSpawnSwitches ?? []).filter(p => p.kind != kind).concat([{ kind, on, by }]) })
+    }
+    return workers
+  })
+}
+
+function unparkSpawnSwitch(rec: concourseRecord.ConcourseWorkerRecordV1, kind: spawnSwitches.SpawnSwitchKind) uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const w = workers.get(rec.runnerId)
+    if (w != null && w.endedAt == null) {
+      const rest = (w.pendingSpawnSwitches ?? []).filter(p => p.kind != kind)
+      workers.set(rec.runnerId, { ...w, pendingSpawnSwitches: rest.length > 0 ? rest : null })
+    }
+    return workers
+  })
+}
+
+function dropHeldSpawnSwitch(short: string, kind: spawnSwitches.SpawnSwitchKind, requestId: int) {
+  let seat = seatState.seatOf(short)
+  const held = seat.heldSpawnSwitches.get(kind)
+  if (held == null || held.requestId != requestId) {
+    return
+  }
+  seat.heldSpawnSwitches.delete(kind)
+  seatState.putSeat(seat)
+}
+
+function landSpawnSwitchOnRecord(rec: concourseRecord.ConcourseWorkerRecordV1, kind: spawnSwitches.SpawnSwitchKind, on: bool, delivered: bool): seatDoor.SeatVerbOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const w = workers.get(rec.runnerId)
+    if (w != null && w.endedAt == null) {
+      const rest = (w.pendingSpawnSwitches ?? []).filter(p => p.kind != kind)
+      workers.set(rec.runnerId, { ...w, spawnSwitches: { ...(w.spawnSwitches ?? {}), subagents: on ? "on" : "off" }, pendingSpawnSwitches: rest.length > 0 ? rest : null })
+    }
+    return workers
+  })
+  daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("setSpawnSwitch")} applied: ${rec.runnerId} \u{2192} ${kind} ${on ? "on" : "off"}${delivered ? "" : " (no live runner door; the record holds it)"}`)
+  seatFacts.publishSeatFacts(rec.runnerId)
+  seatFacts.requestSessionFacts(rec.runnerId, true)
+  const receipt = spawnSwitches.spawnSwitchToggleReceipt(kind, on, "applied", null)
+  return { outcome: "applied", detail: delivered ? receipt : `${receipt} \u{2014} no live runner door; the record holds the switch and the session's next boot applies it`, respawned: false }
+}
+
+function toggleParams(kind: spawnSwitches.SpawnSwitchKind, on: bool): json.Value {
+  let params: Map<string, json.Value> = new Map()
+  params.set("switch", { kind: "string", string: kind })
+  params.set("on", { kind: "bool", bool: on })
+  return { kind: "map", map: params }
+}
+
+function forwardSpawnSwitchToBoundary(rec: concourseRecord.ConcourseWorkerRecordV1, kind: spawnSwitches.SpawnSwitchKind, on: bool, by: string, parked: bool): seatDoor.SeatVerbOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const queued: seatDoor.SeatVerbOutcome = { outcome: "queued", detail: spawnSwitches.spawnSwitchToggleReceipt(kind, on, "queued", null), respawned: false }
+  const action = sessionVerbs.daemonAction("setSpawnSwitch")
+  if (!roster.door(rec.runnerId) || runnerConnection.closed(rec.runnerId)) {
+    return parked ? queued : landSpawnSwitchOnRecord(rec, kind, on, false)
+  }
+  const id = runnerConnection.send(rec.runnerId, sessionVerbs.runnerName("setSpawnSwitch"), toggleParams(kind, on))
+  let seat = seatState.seatOf(rec.runnerId)
+  seat.heldSpawnSwitches.set(kind, { requestId: id, value: on ? "on" : "off" })
+  seatState.putSeat(seat)
+  const reply = seatDoor.awaitSeat(rec.runnerId, id, sessionVerbs.runnerName("setSpawnSwitch"), "spawn-switch", seatDoor.SEAT_VERB_ANSWER_DEADLINE_MS)
+  if (seatDoor.runnerAnswered(reply)) {
+    seatFacts.requestSessionFacts(rec.runnerId, true)
+  }
+  const word = seatDoor.seatVerbAnswerOf(reply)
+  if (reply.ok && word.at == "turn_end") {
+    if (!parked) {
+      parkSpawnSwitch(rec, kind, on, by)
+      seatFacts.publishSeatFacts(rec.runnerId)
+    }
+    debugLog.logForDebugging(`[daemon] seat ${action} held by the runner for its turn boundary: ${rec.runnerId} \u{2192} ${kind} ${on ? "on" : "off"}`, "debug")
+    return queued
+  }
+  dropHeldSpawnSwitch(rec.runnerId, kind, id)
+  if (!reply.ok && !word.silent) {
+    if (parked) {
+      unparkSpawnSwitch(rec, kind)
+      seatFacts.publishSeatFacts(rec.runnerId)
+    }
+    return { outcome: "refused", detail: spawnSwitches.spawnSwitchToggleReceipt(kind, on, "refused", word.refused), respawned: false }
+  }
+  if (word.silent && parked) {
+    return queued
+  }
+  return landSpawnSwitchOnRecord(rec, kind, on, true)
+}
+
+function setSessionSpawnSwitch(sessionId: string, kind: spawnSwitches.SpawnSwitchKind, on: bool, by: string): seatDoor.SeatVerbOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const rec = seatState.liveRecordBySession(sessionId)
+  if (rec == null) {
+    return { outcome: "refused", detail: "unknown-session: no live worker record owns this session", respawned: false }
+  }
+  const parkedForKind = (rec.pendingSpawnSwitches ?? []).filter(p => p.kind == kind)
+  const effectiveOn = parkedForKind.length > 0 ? parkedForKind[parkedForKind.length - 1].on : spawnSwitches.spawnSwitchOfRecord(rec, kind).on
+  if (effectiveOn == on) {
+    return { outcome: "noop", detail: spawnSwitches.spawnSwitchToggleReceipt(kind, on, "noop", null), respawned: false }
+  }
+  if (seatState.seatBusy(rec.runnerId)) {
+    parkSpawnSwitch(rec, kind, on, by)
+    daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("setSpawnSwitch")} parked (the session is mid-turn): ${rec.runnerId} \u{2192} ${kind} ${on ? "on" : "off"}`)
+    seatFacts.publishSeatFacts(rec.runnerId)
+    return forwardSpawnSwitchToBoundary(rec, kind, on, by, true)
+  }
+  return forwardSpawnSwitchToBoundary(rec, kind, on, by, false)
+}
+
+door function reforwardLater(short: string, params: json.Value): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn reforward(short, params))
+}
+
+function reforward(short: string, params: json.Value): int uses files, shell, screen, network, clock, random, secrets {
+  try {
+    runnerConnection.request(short, sessionVerbs.runnerName("setSpawnSwitch"), params, seatDoor.SEAT_VERB_ANSWER_DEADLINE_MS)
+  } catch (e: peer.PeerClosed) {
+    return 0
+  } catch (e: peer.PeerDeadline) {
+    debugLog.logForDebugging(`[daemon] seat spawn-switch re-forward for ${short}: ${e.method}: no answer within ${e.deadlineMs} ms`, "debug")
+  } catch (e: wireErrors.RpcError) {
+    debugLog.logForDebugging(`[daemon] seat spawn-switch re-forward for ${short}: ${e.message}`, "debug")
+  }
+  return 0
+}
+
+function forwardRecordSpawnSwitches(short: string) uses files, shell, screen, network, clock, random, secrets {
+  const held = seatState.liveRecordByShort(short)?.spawnSwitches?.subagents
+  if (held != null && roster.door(short) && !runnerConnection.closed(short)) {
+    reforwardLater(short, toggleParams("subagents", held == "on"))
+  }
+}
+
+door function boundaryLater(short: string, on: bool, by: string): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn boundary(short, on, by))
+}
+
+function boundary(short: string, on: bool, by: string): int uses files, shell, screen, network, clock, random, secrets {
+  const fresh = seatState.liveRecordByShort(short)
+  if (fresh == null) {
+    return 0
+  }
+  try {
+    forwardSpawnSwitchToBoundary(fresh, "subagents", on, by, true)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    debugLog.logForDebugging(`[daemon] seat spawn-switch for ${short}: ${e.words}`, "debug")
+  }
+  return 0
+}
+
+function drainPendingSpawnSwitches(short: string) uses files, shell, screen, network, clock, random, secrets {
+  const rec = seatState.liveRecordByShort(short)
+  if (rec == null) {
+    return
+  }
+  const seat = seatState.seatOf(short)
+  const parked = (rec.pendingSpawnSwitches ?? []).filter(p => p.kind == "subagents" && !seat.heldSpawnSwitches.has(p.kind))
+  if (parked.length == 0) {
+    return
+  }
+  daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("setSpawnSwitch")} applying ${parked.length} parked toggle${parked.length == 1 ? "" : "s"} at the turn's end: ${short}`)
+  for (const entry of parked) {
+    boundaryLater(short, entry.on, entry.by)
+  }
+}

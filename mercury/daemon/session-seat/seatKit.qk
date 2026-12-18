@@ -1,0 +1,151 @@
+type KitOpOutcome = { outcome: "applied" | "noop" | "refused", detail: string }
+
+const KIT_DIAL_QUEUED_DETAIL = "the dials apply when this turn ends"
+
+function describeEdit(edit: sessionKit.SessionKitEditV1): string {
+  let words: string[] = []
+  for (const dial of edit.mcp ?? []) {
+    words.push(`mcp ${dial.name} ${dial.on ? "on" : "off"}`)
+  }
+  for (const dial of edit.skills ?? []) {
+    words.push(`skill ${dial.name} ${dial.state}`)
+  }
+  for (const dial of edit.extensions ?? []) {
+    words.push(`extension ${dial.name} ${dial.on ? "on" : "off"}`)
+  }
+  const known = edit.mcpKnown
+  if (known != null) {
+    words.push(`configured MCPs: ${known.length == 0 ? "none" : known.join(", ")}`)
+  }
+  return words.join(" \u{b7} ")
+}
+
+function kitOf(rec: concourseRecord.ConcourseWorkerRecordV1): sessionKit.SessionKitV1 | null {
+  if (rec.kit == null) {
+    return null
+  }
+  const verdict = sessionKit.validateSessionKit(rec.kit)
+  return verdict.ok ? verdict.kit : null
+}
+
+function applyConcourseKitOp(sessionId: string, edit: sessionKit.SessionKitEditV1, by: string): KitOpOutcome uses files, shell, clock, random, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let out: KitOpOutcome = { outcome: "refused", detail: "unknown-session: no live worker record owns this session" }
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const found = workers.values().find(r => r.sessionId == sessionId && r.endedAt == null)
+    if (found == null) {
+      return workers
+    }
+    let rec = found
+    const carried = kitOf(rec)
+    const materialized = carried == null
+    const standing = carried ?? sessionKit.materializedKitForWorkspace(rec.workspaceId)
+    const next = sessionKit.applyKitEdit(standing, edit)
+    const same = sessionKit.sameKit(next, standing)
+    if (same && !materialized) {
+      out = { outcome: "noop", detail: `the kit already reads so (${describeEdit(edit)})` }
+      return workers
+    }
+    sessionKit.setSessionKit(rec, same ? sessionKit.cloneSessionKit(standing) : next)
+    workers.set(rec.runnerId, rec)
+    const deltasReadError = standing.deltasReadError
+    const unreadTail = materialized && deltasReadError != null ? ` \u{2014} ${sessionKit.kitDeltasUnreadNote(deltasReadError)}` : ""
+    out = { outcome: "applied", detail: `${describeEdit(edit)}${materialized ? " \u{2014} the kit was materialized from this session's whole-config reality first (a pre-kit record); the dial edits it" : ""}${unreadTail}` }
+    let details: Map<string, json.Value> = new Map()
+    details.set("by", { kind: "string", string: by })
+    details.set("dials", { kind: "string", string: describeEdit(edit) })
+    if (materialized) {
+      details.set("materialized", { kind: "bool", bool: true })
+    }
+    sessionKit.kitReceipt(rec.workspaceId, rec.sessionId, by, `kit dial: ${out.detail}`, { kind: "map", map: details }, "dial")
+    return workers
+  })
+  return out
+}
+
+door function forwardLater(short: string, params: json.Value): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn forwardNow(short, params))
+}
+
+function forwardNow(short: string, params: json.Value): int uses files, shell, screen, network, clock, random, secrets {
+  try {
+    runnerConnection.request(short, sessionVerbs.runnerName("setKit"), params, null)
+    seatFacts.requestSessionFacts(short, true)
+  } catch (e: peer.PeerClosed) {
+    return 0
+  } catch (e: peer.PeerDeadline) {
+    debugLog.logForDebugging(`[daemon] seat ${sessionVerbs.daemonAction("setKit")} for ${short}: ${e.method}: no answer within ${e.deadlineMs} ms`, "debug")
+  } catch (e: wireErrors.RpcError) {
+    debugLog.logForDebugging(`[daemon] seat ${sessionVerbs.daemonAction("setKit")} for ${short}: ${e.message}`, "debug")
+  }
+  return 0
+}
+
+function forwardSessionKit(short: string): bool uses files, shell, screen, network, clock, random, secrets {
+  const rec = seatState.liveRecordByShort(short)
+  if (rec == null || rec.kit == null || !roster.door(short) || runnerConnection.closed(short)) {
+    return false
+  }
+  let params: Map<string, json.Value> = new Map()
+  params.set("kit", seatWire.sessionKitToWire(rec.kit))
+  forwardLater(short, { kind: "map", map: params })
+  return true
+}
+
+function setSessionKitDial(sessionId: string, edit: sessionKit.SessionKitEditV1, raw: json.Value, by: string): seatDoor.SeatVerbOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const rec = seatState.liveRecordBySession(sessionId)
+  if (rec == null) {
+    return { outcome: "refused", detail: "unknown-session: no live worker record owns this session", respawned: false }
+  }
+  if (seatState.seatBusy(rec.runnerId)) {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      const w = workers.get(rec.runnerId)
+      if (w != null && w.endedAt == null) {
+        workers.set(rec.runnerId, { ...w, pendingKitEdits: (w.pendingKitEdits ?? []).concat([{ edit: raw, by }]) })
+      }
+      return workers
+    })
+    daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("setKit")} parked (the session is mid-turn): ${rec.runnerId}`)
+    seatFacts.publishSeatFacts(rec.runnerId)
+    return { outcome: "queued", detail: KIT_DIAL_QUEUED_DETAIL, respawned: false }
+  }
+  const out = applyConcourseKitOp(sessionId, edit, by)
+  if (out.outcome != "applied") {
+    return { outcome: out.outcome, detail: out.detail, respawned: false }
+  }
+  const forwarded = forwardSessionKit(rec.runnerId)
+  seatFacts.publishSeatFacts(rec.runnerId)
+  seatFacts.requestSessionFacts(rec.runnerId, true)
+  if (forwarded) {
+    return { outcome: "applied", detail: out.detail, respawned: false }
+  }
+  return { outcome: "applied", detail: `${out.detail == "" ? "applied" : out.detail} \u{2014} no live runner door; the record holds the kit and the session's next boot applies it`, respawned: false }
+}
+
+function drainPendingKitDials(short: string) uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const rec = seatState.liveRecordByShort(short)
+  if (rec == null) {
+    return
+  }
+  const parked = rec.pendingKitEdits ?? []
+  if (parked.length == 0) {
+    return
+  }
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const w = workers.get(short)
+    if (w != null && w.endedAt == null) {
+      workers.set(short, { ...w, pendingKitEdits: null })
+    }
+    return workers
+  })
+  daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("setKit")} applying ${parked.length} parked dial${parked.length == 1 ? "" : "s"} at the turn's end: ${short}`)
+  for (const entry of parked) {
+    const verdict = sessionKit.validateSessionKitEdit(entry.edit)
+    if (verdict.ok) {
+      applyConcourseKitOp(rec.sessionId, verdict.edit, entry.by)
+    }
+  }
+  forwardSessionKit(short)
+}
