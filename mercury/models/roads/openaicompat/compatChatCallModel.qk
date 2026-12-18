@@ -15,11 +15,11 @@ function admit(target: route.Target, now: int): Admitted uses files, shell, netw
   if (!lane.textModel(id)) {
     return { refusal: `${label} requires a text model qualified as ${target.family}/<id>; /model lists the available text models.`, kind: "bad_request", target }
   }
-  if (!accountSlots.credentialed(target.family)) {
+  if (!compatRoadAccounts.keyed(target.family)) {
     return { refusal: "", kind: "", target: { ...target, model: id } }
   }
   compatRoadCatalogue.readIfPending(target.family, now)
-  const snapshot = compatRoadCatalogue.getCached(target.family)
+  const snapshot = compatRoadCatalogue.held(target.family)
   const listed = compatRoadCatalogue.listedModel(target.family, snapshot, id)
   const lastError = snapshot?.lastError ?? ""
   const refused = lastError.includes("refused the credential")

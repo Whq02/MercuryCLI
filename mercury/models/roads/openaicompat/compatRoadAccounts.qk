@@ -16,3 +16,16 @@ function apiBase(lane: string): string uses shell {
 function chatCompletionsUrl(lane: string): string uses shell {
   return `${apiBase(lane)}/chat/completions`
 }
+
+door function keyed(lane: string): bool uses secrets {
+  try {
+    for (const name of route.lane(lane)?.envKeys ?? []) {
+      if (secrets.env(name) != null) {
+        return true
+      }
+    }
+    return secrets.get(lane) != null
+  } catch {
+    return false
+  }
+}

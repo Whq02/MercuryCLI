@@ -157,12 +157,12 @@ function held(lane: string): Snapshot | null {
   return { models: kept(lane), tally: read.tally, fetchedAtMs: read.fetchedAtMs, lastAttemptAtMs: read.lastAttemptAtMs, lastError: read.lastError }
 }
 
-function getCached(lane: string): Snapshot | null uses files, shell, secrets {
+function getCached(lane: string): Snapshot | null {
   return accountSlots.credentialed(lane) ? held(lane) : null
 }
 
 function refresh(lane: string, force: bool, now: int): Refreshed uses files, shell, network, secrets {
-  if (!accountSlots.credentialed(lane) || !due(lane, force, now)) {
+  if (!compatRoadAccounts.keyed(lane) || !due(lane, force, now)) {
     return "idle"
   }
   const before = reading(lane)
@@ -198,7 +198,7 @@ function pinOf(lane: string, id: string): Pin | null {
   return road == null ? null : road.pin(id)
 }
 
-function rows(lane: string): Rows uses files, shell, secrets {
+function rows(lane: string): Rows {
   const snapshot = getCached(lane)
   if (snapshot == null) {
     return { rows: [], source: unread() }
@@ -221,7 +221,7 @@ function rows(lane: string): Rows uses files, shell, secrets {
   return { rows: out, source: live(out.length, snapshot.tally, snapshot.fetchedAtMs) }
 }
 
-function sourceWords(lane: string): string | null uses files, shell, secrets {
+function sourceWords(lane: string): string | null {
   const snapshot = getCached(lane)
   const source = rows(lane).source
   const failedWith = snapshot?.lastError

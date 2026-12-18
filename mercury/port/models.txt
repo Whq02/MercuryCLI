@@ -61,8 +61,9 @@ src/models/roads/fetchDeadline.ts -> mercury/models/roads/fetchDeadline.qk
 src/models/roads/fireworks/fireworksAccounts.ts -> mercury/models/roads/fireworks/fireworksAccounts.qk
 src/models/roads/fireworks/fireworksCatalogue.ts -> mercury/models/roads/fireworks/fireworksCatalogue.qk
 src/models/roads/gemini/geminiCatalogue.ts -> mercury/models/roads/gemini/geminiCatalogue.qk (NotYet inside)
-src/models/roads/groq/groqAccounts.ts -> mercury/models/roads/groq/groqAccounts.qk
+src/models/roads/groq/groqAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
 src/models/roads/groq/groqCatalogue.ts -> mercury/models/roads/groq/groqCatalogue.qk
+src/models/roads/openaicompat/compatRoadAccounts.ts -> mercury/models/roads/openaicompat/compatRoadAccounts.qk
 src/models/roads/huggingface/huggingfaceCatalogue.ts -> mercury/models/roads/huggingface/huggingfaceCatalogue.qk (NotYet inside)
 src/models/roads/idSpaces.ts -> mercury/models/roads/idSpaces.qk
 src/models/roads/local/helperModel.ts -> mercury/models/roads/local/helperModel.qk (NotYet inside)
