@@ -106,7 +106,7 @@ function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Ta
         if (refused != null) {
           return refused
         }
-        return toolHooks.around(part, checked.value, seat, allowed ? "sovereign" : "default", given => called(t, given, { id: part.id, seat, allowed, target, model, offered, history }))
+        return toolHooks.around(part, checked.value, seat, allowed ? "sovereign" : "default", given => offeredCall(t, part, checked.value, given, { id: part.id, seat, allowed, target, model, offered, history }))
       } catch (e: json.BadJson) {
         return dialog.result(part.id, prompts.unreadable(e.at), true)
       }
@@ -126,6 +126,20 @@ function observable(name: string, input: json.Value, seat: string): json.Value u
   let filled = input.map
   filled.set("file_path", target.isRemotePath(given.string) ? target.remoteIdentity(given.string) : filesPath.expandPath(given.string, filesCwd.getCwd(seat)))
   return { kind: "map", map: filled }
+}
+
+function offeredCall(t: tool.Tool, part: dialog.Part, asked: json.Value, given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  const reading = offeredInput.readOfferedInput(t, asked, given)
+  if (reading.behavior == "deny") {
+    return dialog.result(part.id, prompts.toolUseError(reading.message), true)
+  }
+  if (offeredInput.isChangedInput(given, asked)) {
+    const refused = guardRefusal(part, reading.input, use.seat, use.offered, use.history)
+    if (refused != null) {
+      return refused
+    }
+  }
+  return called(t, reading.input, use)
 }
 
 function guardRefusal(part: dialog.Part, input: json.Value, seat: string, offered: string[], history: dialog.Turn[]): dialog.Part | null uses files, shell, screen, network, clock, random, secrets {

@@ -1,0 +1,22 @@
+type OfferedInputReading = { behavior: "deny", message: string } | { behavior: "read", input: json.Value }
+
+function isChangedInput(offered: json.Value, asked: json.Value): bool {
+  return offered != null && loopGuard.canonicalArguments(offered) != loopGuard.canonicalArguments(asked)
+}
+
+function changedCallRefusal(toolName: string, words: string): OfferedInputReading {
+  return { behavior: "deny", message: prompts.changedCallRefused(toolName, words) }
+}
+
+function readOfferedInput(t: tool.Tool, asked: json.Value, offered: json.Value): OfferedInputReading uses files, shell {
+  if (!isChangedInput(offered, asked)) {
+    return { behavior: "read", input: offered }
+  }
+  const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.shape(t), offered) catch {
+    return changedCallRefusal(t.name, "its input schema could not be read")
+  }
+  if (checked.problem != "") {
+    return changedCallRefusal(t.name, checked.problem)
+  }
+  return { behavior: "read", input: checked.value }
+}
