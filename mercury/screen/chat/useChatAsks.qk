@@ -18,10 +18,10 @@ function queued(c: useComposerState.Composer, ask: PermissionRequest.Ask, now: i
   return head({ ...c, asks: [...c.asks, ask] }, now)
 }
 
-function synced(c: useComposerState.Composer, session: PermissionRequest.Ask[], now: int): useComposerState.Composer {
+function synced(c: useComposerState.Composer, session: PermissionRequest.Ask[], source: "session" | "seat", now: int): useComposerState.Composer {
   const waiting = c.answered.map(done => done.id)
-  const local = c.asks.filter(held => held.source == "local")
-  const kept = c.asks.filter(held => held.source == "session" && session.some(ask => ask.id == held.id))
+  const local = c.asks.filter(held => held.source != source)
+  const kept = c.asks.filter(held => held.source == source && session.some(ask => ask.id == held.id))
   const fresh = session.filter(ask => !waiting.includes(ask.id) && !c.asks.some(held => held.id == ask.id))
   if (fresh.length == 0 && local.length + kept.length == c.asks.length) {
     return c
@@ -130,3 +130,27 @@ function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses
     card
   }
 }
+
+let seatAsksShown = -1
+
+door function seatAsksTick() {
+  if (seatAsksShown < 0) {
+    seatBridge.askConsumerJoined()
+  }
+  const version = seatBridge.externalSeatAsksVersion()
+  if (version != seatAsksShown) {
+    seatAsksShown = version
+    chat.seatAsks(seatBridge.listExternalSeatAsks().map(ask => PermissionRequest.ofSeat(ask)))
+  }
+  for (const done of chat.answersOf("seat")) {
+    seatBridge.answerExternalSeatAsk(done.id, done.answer.effect ?? "")
+  }
+}
+
+door function seatAsksLeft() {
+  if (seatAsksShown >= 0) {
+    seatAsksShown = -1
+    seatBridge.askConsumerLeft()
+  }
+}
+

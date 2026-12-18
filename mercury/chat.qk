@@ -470,17 +470,23 @@ door function answerOf(id: string): PermissionRequest.Answer | null {
 
 door function sessionAsks(asks: PermissionRequest.Ask[]) {
   if (app != null) {
-    app.state.composer = useChatAsks.synced(app.state.composer, asks, app.state.now)
+    app.state.composer = useChatAsks.synced(app.state.composer, asks, "session", app.state.now)
   }
 }
 
-door function sessionAnswers(): PermissionRequest.Answered[] {
+door function seatAsks(asks: PermissionRequest.Ask[]) {
+  if (app != null) {
+    app.state.composer = useChatAsks.synced(app.state.composer, asks, "seat", app.state.now)
+  }
+}
+
+door function answersOf(source: "session" | "seat"): PermissionRequest.Answered[] {
   if (app == null) {
     return []
   }
-  const done = app.state.composer.answered.filter(held => held.source == "session")
+  const done = app.state.composer.answered.filter(held => held.source == source)
   if (done.length > 0) {
-    app.state.composer.answered = app.state.composer.answered.filter(held => held.source != "session")
+    app.state.composer.answered = app.state.composer.answered.filter(held => held.source != source)
   }
   return done
 }
