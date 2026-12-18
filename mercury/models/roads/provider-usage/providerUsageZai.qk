@@ -1,0 +1,78 @@
+const ZAI_GENERAL_KEY_ABSENCE_NOTE = "No usage road for a general Z.AI key \u{2014} https://z.ai/manage-apikey/billing is the view"
+
+const ZAI_NO_PLAN_NOTE = "usage: not on a coding plan"
+
+function zaiQuotaWindowViews(quota: zaiUsageState.ZaiObservedQuota | null): providerUsage.UsageWindowView[] {
+  if (quota == null) {
+    return []
+  }
+  const credit = quota.windows.filter(w => w.kind == "credit").sorted((a, b) => {
+    const left = a.windowMinutes
+    const right = b.windowMinutes
+    if (left == null) {
+      return right == null ? 0 : 1
+    }
+    return right == null ? -1 : left - right
+  })
+  let seen: Map<string, int> = new Map()
+  let views: providerUsage.UsageWindowView[] = []
+  for (const w of credit) {
+    const minutes = w.windowMinutes
+    const label = minutes == 10080 ? "7d" : providerUsage.usageWindowLabel(minutes == null ? null : float(`${minutes}`))
+    const count = (seen.get(label) ?? 0) + 1
+    seen.set(label, count)
+    views.push({ key: count == 1 ? label : `${label}#${count}`, label, state: "live", usedPct: w.usedPct, resetsAtMs: w.resetsAtMs, observedAtMs: quota.observedAtMs, source: "endpoint" })
+  }
+  return views
+}
+
+function zaiQuotaFigures(quota: zaiUsageState.ZaiObservedQuota | null): providerUsage.UsageFigureView[] {
+  if (quota == null) {
+    return []
+  }
+  let figures: providerUsage.UsageFigureView[] = []
+  for (const w of quota.windows) {
+    if (w.kind != "tool-calls") {
+      continue
+    }
+    const used = w.used
+    const limit = w.limit
+    figures.push({ key: "tool-calls", label: "MCP tool calls this month", value: used != null && limit != null ? `${used} of ${limit}` : `${Math.round(w.usedPct)}% used`, resetsAtMs: w.resetsAtMs, observedAtMs: quota.observedAtMs, source: "endpoint", freshForMs: usageFreshness.usageStaleAfterMs() })
+  }
+  return figures
+}
+
+function zaiUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets {
+  if (compatRoadAccounts.resolveApiKey("zai") == null) {
+    return providerUsageShared.unconnected("zai", "Z.AI usage")
+  }
+  const unreported: providerUsage.UsageCreditsView = { state: "unreported", reason: providerUsage.CREDITS_UNREPORTED_WORDS, compact: "not reported" }
+  if (zaiCatalogue.zaiPlan().plan != "coding") {
+    return { provider: "zai", sourceKind: "api-key", label: "Z.AI usage", identity: "Z.AI API key", shape: "api-spend", windows: [], pools: [], spend: providerUsage.noSpend(), tier: providerUsageShared.API_BILLING_TIER, absence: ZAI_GENERAL_KEY_ABSENCE_NOTE, credits: unreported }
+  }
+  const quota = zaiUsageState.zaiObservedQuota()
+  const failure = zaiUsageState.zaiLastQuotaFailure()
+  if (quota == null && failure != null && zaiUsageState.isZaiNoPlanFailure(failure)) {
+    return { provider: "zai", sourceKind: "api-key", label: "Z.AI usage", identity: "GLM Coding Plan key", shape: "api-spend", windows: [], pools: [], spend: providerUsage.noSpend(), tier: providerUsageShared.API_BILLING_TIER, absence: ZAI_NO_PLAN_NOTE, credits: unreported }
+  }
+  const figures = zaiQuotaFigures(quota)
+  let note: string | null = null
+  if (failure != null && (quota == null || failure.atMs > quota.observedAtMs)) {
+    note = zaiUsageState.zaiQuotaFailureWords(failure)
+  }
+  const level = quota?.level
+  return {
+    provider: "zai",
+    sourceKind: "api-key",
+    label: "GLM Coding Plan usage",
+    identity: "GLM Coding Plan key",
+    shape: "subscription-windows",
+    windows: zaiQuotaWindowViews(quota),
+    pools: [],
+    spend: providerUsage.noSpend(),
+    tier: level != null && level != "" ? "GLM Coding " + providerUsageShared.planWord(level) : "GLM Coding Plan",
+    figures: figures.length > 0 ? figures : null,
+    readerNote: note,
+    readerNoteCompact: note
+  }
+}
