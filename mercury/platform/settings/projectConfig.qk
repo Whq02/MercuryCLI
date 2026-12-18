@@ -1,7 +1,7 @@
 const MERCURY_PROJECT_DIR = ".quicksilver"
 const PROJECT_CONFIG_DIR_NAMES = [".quicksilver", ".mercury"]
 const SHARED_SKILL_HOMES = [".agents", ".claude"]
-const SKILL_HOMES = [".quicksilver", ".agents", ".claude"]
+const SKILL_HOMES = [".quicksilver", ".mercury", ".agents", ".claude"]
 
 function projectConfigDirs(root: string): string[] uses files {
   return PROJECT_CONFIG_DIR_NAMES.map(home => paths.join(gitRoot.style(), root, home))
