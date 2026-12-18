@@ -66,12 +66,12 @@ function login(name: string): string | null {
   return find(name) == null ? null : `compat-${name}`
 }
 
-function account(host: string, path: string, variant: string): string | null {
+function account(target: route.Target): string | null {
   let found = ""
   for (const s of SLOTS) {
     for (const entry of s.models) {
-      const t = s.host == host && ("+" + s.flags + "+").includes("+coding+") == ("+" + variant + "+").includes("+coding+") ? offer(s, entry.split("+")[0]) : null
-      if (t != null && t.path == path && found != s.name) {
+      const t = s.host == target.host && ("+" + s.flags + "+").includes("+coding+") == ("+" + target.variant + "+").includes("+coding+") ? offer(s, entry.split("+")[0]) : null
+      if (t != null && t.path == target.path && found != s.name) {
         if (found != "") {
           return null
         }

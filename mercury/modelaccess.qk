@@ -10,53 +10,7 @@ function loginName(id: string): string {
 }
 
 function variable(id: string): string | null {
-  switch (id) {
-    case "anthropic":
-      return "ANTHROPIC_API_KEY"
-    case "devin":
-      return "WINDSURF_API_KEY"
-    case "openai":
-      return "OPENAI_API_KEY"
-    case "zai":
-      return "ZAI_API_KEY"
-    case "deepseek":
-      return "DEEPSEEK_API_KEY"
-    case "xai":
-      return "XAI_API_KEY"
-    case "meta":
-      return "META_API_KEY"
-    case "openrouter":
-      return "OPENROUTER_API_KEY"
-    case "gemini":
-      return "GEMINI_API_KEY"
-    case "huggingface":
-      return "HF_TOKEN"
-    case "mistral":
-      return "MISTRAL_API_KEY"
-    case "nous":
-      return "NOUS_API_KEY"
-    case "zen":
-      return "OPENCODE_API_KEY"
-    case "minimax":
-      return "MINIMAX_API_KEY"
-    case "together":
-      return "TOGETHER_API_KEY"
-    case "cohere":
-      return "COHERE_API_KEY"
-    case "groq":
-      return "GROQ_API_KEY"
-    case "melious":
-      return "MELIOUS_API_KEY"
-    case "orcarouter":
-      return "ORCAROUTER_API_KEY"
-    case "cerebras":
-      return "CEREBRAS_API_KEY"
-    case "fireworks":
-      return "FIREWORKS_API_KEY"
-    case "bedrock":
-      return "AWS_BEARER_TOKEN_BEDROCK"
-  }
-  return null
+  return route.variable(id)
 }
 
 type Unsigned = { why: string }
