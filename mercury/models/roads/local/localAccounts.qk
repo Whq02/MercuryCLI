@@ -7,7 +7,7 @@ const LOCAL_UNREACHABLE_REMEDY = "no local server discovered \u{2014} start Olla
 
 type LocalAccountRef = { kind: "keyless" | "api-key", label: string, keySource?: "env" | "stored", serverCount: int, modelCount: int }
 
-function localRoadBesideSignIn(): string uses files, shell, clock, random, screen, secrets {
+function localRoadBesideSignIn(): string uses files, shell, secrets {
   const account = resolveLocalAccount()
   if (account != null && account.modelCount > 0) {
     return `or run a local model with --model local/<name> (${account.label})`
@@ -15,7 +15,7 @@ function localRoadBesideSignIn(): string uses files, shell, clock, random, scree
   return `or run a local model \u{2014} ${LOCAL_SETUP_WORDS}`
 }
 
-function resolveLocalAccount(): LocalAccountRef | null uses files, shell, clock, random, screen, secrets {
+function resolveLocalAccount(): LocalAccountRef | null uses files, shell, secrets {
   const snapshot = localDiscovery.getCachedLocalDiscovery()
   if (snapshot == null || snapshot.servers.length == 0) {
     return null
@@ -26,9 +26,9 @@ function resolveLocalAccount(): LocalAccountRef | null uses files, shell, clock,
   }
   const listed = snapshot.servers.map(server => `${server.label} (${server.models.length})`).join(" \u{b7} ")
   const servers = modelCount == 0 ? `${listed} \u{b7} ${LOCAL_NO_MODEL_REMEDY}` : listed
-  const key = localApiKey.resolveLocalApiKey()
-  if (key == null) {
+  const source = localApiKey.localKeySource()
+  if (source == null) {
     return { kind: "keyless", label: servers, serverCount: snapshot.servers.length, modelCount }
   }
-  return { kind: "api-key", label: `${servers} \u{b7} key (${key.source})`, keySource: key.source, serverCount: snapshot.servers.length, modelCount }
+  return { kind: "api-key", label: `${servers} \u{b7} key (${source})`, keySource: source, serverCount: snapshot.servers.length, modelCount }
 }

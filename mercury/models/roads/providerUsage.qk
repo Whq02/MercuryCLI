@@ -589,6 +589,9 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "qwen") {
     return qwenUsageState.qwenUsageView(noSpend())
   }
+  if (provider == "local") {
+    return providerUsageLocal.localUsageView(noSpend())
+  }
   if (provider == "openai-compat") {
     return providerUsageDeepseek.compatEndpointUsageView()
   }

@@ -17,3 +17,17 @@ function resolveLocalApiKey(): LocalKey | null uses files, shell, clock, random,
   const stored = providerSecrets.readStoredLocalApiKey()
   return stored == null ? null : { key: stored, source: "stored" }
 }
+
+function localKeySource(): "env" | "stored" | null uses files, shell, secrets {
+  if (envKey() != null) {
+    return "env"
+  }
+  if (providerSecrets.readStoredLocalApiKey() != null) {
+    return "stored"
+  }
+  try {
+    return providerKeyCommand.configuredProviderKeyCommand("local") != null ? "stored" : null
+  } catch {
+    return null
+  }
+}
