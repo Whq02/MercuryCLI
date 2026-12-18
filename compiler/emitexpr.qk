@@ -9,6 +9,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (convert == builtin.TESTED && found(t, id) >= 0) {
     return
   }
+  if (convert == builtin.UNSET) {
+    ilist.data(p, t.nodes[ast.tail(t, id, 1)[0]].text)
+    ilist.call(p, "rt_fail.unset", 2)
+  }
   if (fresh.bare(t, id) && !early(kind)) {
     holds.made(p)
   }
@@ -145,10 +149,6 @@ function transform(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
   if (convert == builtin.BOX || convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX) {
     box(p)
     holds.made(p)
-  }
-  if (convert == builtin.UNSET) {
-    ilist.data(p, t.nodes[ast.tail(t, id, 1)[0]].text)
-    ilist.call(p, "rt_fail.unset", 2)
   }
   if (convert == builtin.COPY) {
     copy(t, b, p, ty, ast.home(t, id))
