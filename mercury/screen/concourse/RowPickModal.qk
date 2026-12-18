@@ -1,0 +1,33 @@
+type RowPick = { kind: "effort", sessionId: string, title: string, at: int }
+
+function options(): string[] {
+  return effortLadder.EFFORT_LEVELS
+}
+
+function windowSpan(rows: int): int {
+  return max(3, min(10, rows - 10))
+}
+
+function width(cols: int): int {
+  return min(64, max(40, cols - 8))
+}
+
+function RowPickModal(pick: RowPick, cols: int, rows: int, hover: string, t: mercuryTokens.Tokens): string[] {
+  const all = options()
+  const selected = max(0, min(pick.at, all.length - 1))
+  const win = paneWindow.paneWindow(all.length, selected, windowSpan(rows))
+  const inner = max(0, width(cols) - 6)
+  let body = [color.bold(`EFFORT \u{2014} ${pick.title}`, t.info), ""]
+  for (let i = win.start; i < win.end; i += 1) {
+    const on = i == selected
+    const zone = `row-pick:${all[i]}`
+    const line = color.paint(on ? "\u{25b8} " : "  ", on ? t.info : t.textMuted) + (on ? color.bold(all[i], t.textPrimary) : color.paint(all[i], hover == zone ? t.textPrimary : t.textSecondary))
+    body.push(InteractiveRow.InteractiveRow([line], inner, { ...InteractiveRow.row(false, false), directActivate: true, hoverStyle: "row-fill", renders: true }, zone, t)[0])
+  }
+  if (all.length > win.end - win.start) {
+    body.push(color.paint(`+${all.length - (win.end - win.start)} more`, t.textMuted))
+  }
+  body.push("")
+  body.push(color.paint("\u{2191}\u{2193} choose \u{b7} \u{21b5} sets this session's effort \u{b7} esc keeps it", t.textInstruction))
+  return GroundPicker.roundBox(body, PopupGutter.popupWidth(width(cols), cols), 2, t.info)
+}
