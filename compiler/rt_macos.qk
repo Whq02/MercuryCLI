@@ -77,8 +77,8 @@ function openRead(path: int): int {
   return linux(retry(5, path, 0x1000000, 0))
 }
 
-function openNew(h: int, path: int): int {
-  return linux(retry(5, path, 0x1000a01, 0x180))
+function openNew(h: int, path: int, bits: int): int {
+  return linux(retry(5, path, 0x1000a01, bits & 0x180))
 }
 
 function fresh(h: int): int {
