@@ -1,3 +1,5 @@
+const PR_STATUS_POLL_MS = 60000
+const PR_STATUS_IDLE_MS = 1000
 const NAP = 20
 const LISTEN = 500
 const METER = 250
@@ -82,6 +84,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   watch()
   follow()
   index()
+  pullRequests()
   hint()
   quietUpdateNotice.scheduleQuietUpdateNotice()
   recents(focusedConnector.conversationIdHere())
@@ -430,6 +433,7 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.terminal = shell.env("TERM_PROGRAM") == "vscode" ? "vscode" : ""
   state.shiftEnter = composerConfig.supportsShiftEnter()
   state.commands = commands.getCommands(filesCwd.getOriginalCwd())
+  state.prFooter = globalConfig.getGlobalConfig().prStatusFooterEnabled != false
   state.advise = adviseWords()
   state.depth = compositor.depth()
   messagesMarkdown.detect()
@@ -536,6 +540,48 @@ function hinting(): int uses shell, screen, clock {
   if (words != null) {
     chat.toast({ key: "tmux-mouse-hint", text: words, priority: "low", timeoutMs: chat.RECEIPT }, clock.now())
     chat.repaint(clock.now())
+  }
+  return 0
+}
+
+door function pullRequests(): int uses files, shell, screen, clock {
+  return jobs.kept(spawn pacingPullRequests())
+}
+
+function pacingPullRequests(): int uses files, shell, screen, clock {
+  const cwd = processState.getOriginalCwd()
+  let askedFor = ""
+  let askedAt = -1
+  let shown: ghPrStatus.PrStatus | null = null
+  while (chat.alive()) {
+    if (!chat.prWanted()) {
+      clock.sleep(PR_STATUS_IDLE_MS)
+      continue
+    }
+    const here = gitFilesystem.getCachedBranch(cwd)
+    if (here != askedFor) {
+      askedFor = here
+      if (shown != null || askedAt >= 0) {
+        askedAt = -1
+        shown = null
+        chat.prSeen(null)
+        chat.repaint(clock.now())
+      }
+    }
+    if (askedAt < 0 || clock.now() - askedAt >= PR_STATUS_POLL_MS) {
+      askedAt = clock.now()
+      const found = ghPrStatus.fetchPrStatus(cwd)
+      if (gitFilesystem.getCachedBranch(cwd) != here) {
+        askedAt = -1
+        continue
+      }
+      if ((shown == null ? -1 : shown.number) != (found == null ? -1 : found.number) || (shown == null ? "" : shown.reviewState) != (found == null ? "" : found.reviewState)) {
+        shown = found
+        chat.prSeen(found)
+        chat.repaint(clock.now())
+      }
+    }
+    clock.sleep(PR_STATUS_IDLE_MS)
   }
   return 0
 }
