@@ -1,0 +1,91 @@
+type WireEdit = { index: int, key: string }
+
+type SettledWireEdits = { turns: dialog.Turn[], firstEdited: int }
+
+type AppliedEdit = { lastAssistantRow: string | null }
+
+let appliedByOwner: Map<string, Map<string, AppliedEdit>> = new Map()
+
+function lastAssistantRowOf(turns: dialog.Turn[]): string | null {
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    const row = turns[index].row
+    if (turns[index].role == "assistant" && row != null) {
+      return row
+    }
+  }
+  return null
+}
+
+function conversationEditKey(owner: string, turns: dialog.Turn[]): string {
+  for (const turn of turns) {
+    const row = turn.row
+    if ((turn.role == "user" || turn.role == "assistant") && row != null) {
+      return `${owner}|${row}`
+    }
+  }
+  return `${owner}|`
+}
+
+function withoutThinking(turn: dialog.Turn): dialog.Turn {
+  if (turn.role != "assistant") {
+    return turn
+  }
+  const kept = turn.parts.filter(part => part.kind != "thinking")
+  return kept.length == turn.parts.length ? turn : { ...turn, parts: kept }
+}
+
+door function appliedEdit(conversation: string, key: string): AppliedEdit | null {
+  const applied = appliedByOwner.get(conversation)
+  return applied == null ? null : applied.get(key) ?? null
+}
+
+door function noteAppliedEdit(conversation: string, key: string, lastAssistantRow: string | null) {
+  let applied = appliedByOwner.get(conversation) ?? new Map()
+  applied.set(key, { lastAssistantRow })
+  appliedByOwner.set(conversation, applied)
+}
+
+function settleWireEdits(owner: string | null, turns: dialog.Turn[], edits: WireEdit[]): SettledWireEdits {
+  if (edits.length == 0) {
+    return { turns, firstEdited: -1 }
+  }
+  if (owner == null) {
+    let first = edits[0].index
+    for (const edit of edits) {
+      first = min(first, edit.index)
+    }
+    return { turns, firstEdited: first }
+  }
+  const conversation = conversationEditKey(owner, turns)
+  const end = lastAssistantRowOf(turns)
+  let firstEdited = -1
+  let dead: int[] = []
+  for (const edit of edits) {
+    const known = appliedEdit(conversation, edit.key)
+    const last = known == null ? null : known.lastAssistantRow
+    const until = known == null || last == null ? -2 : turns.findIndex(turn => turn.row == last)
+    if (known == null || until == -1) {
+      noteAppliedEdit(conversation, edit.key, end)
+      if (firstEdited == -1 || edit.index < firstEdited) {
+        firstEdited = edit.index
+      }
+      continue
+    }
+    if (until == -2) {
+      continue
+    }
+    for (let index = edit.index; index <= until; index += 1) {
+      if (!dead.includes(index)) {
+        dead.push(index)
+      }
+    }
+  }
+  if (dead.length == 0) {
+    return { turns, firstEdited }
+  }
+  let copy: dialog.Turn[] = []
+  for (let index = 0; index < turns.length; index += 1) {
+    copy.push(dead.includes(index) ? withoutThinking(turns[index]) : turns[index])
+  }
+  return { turns: copy, firstEdited }
+}
