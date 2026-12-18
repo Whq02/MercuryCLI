@@ -134,3 +134,4 @@ src/sessions/mission/goalJudge.ts -> mercury/sessions/mission/goalJudge.qk
 src/sessions/mission/sentinel.ts -> mercury/sessions/mission/sentinel.qk
 src/sessions/mission/served.ts -> mercury/sessions/mission/served.qk
 src/sessions/mission-card/missionCard.ts -> mercury/sessions/mission-card/missionCard.qk
+src/sessions/transcripts/transcriptReader.ts -> mercury/sessions/transcripts/transcriptReader.qk (a record is read whole through files.notes, so there is no reader cache, growth read or chain cursor; a line that does not parse is passed over with today's degraded-load words, said once)
