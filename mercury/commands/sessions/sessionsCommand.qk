@@ -80,5 +80,8 @@ function obey(order: string): processSlashCommand.Answer uses files, shell, scre
     chat.hopTo(log.fullPath)
     return "close"
   }
+  if (order == SessionManagerView.PRUNE) {
+    chat.note(cli.notBuilt("d prune", "daemon/switchboard/transcriptPruneDoor"))
+  }
   return "done"
 }
