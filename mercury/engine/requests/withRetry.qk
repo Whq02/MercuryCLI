@@ -91,6 +91,8 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   return reply
 }
 
+const MAX_NON_STREAMING_TOKENS = 64000
+
 function overflowed(target: route.Target, fault: dialog.Fault): bool {
   return fault.kind == "context_length" || overflowSignal.classifyOverflowFault({ family: target.family, status: fault.status ?? null, code: "", message: fault.message, measured: null }) != null
 }
@@ -248,7 +250,16 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     if (fault == null || reply.parts.length > 0 || stopped(request)) {
       return reply
     }
-    if (fault.kind == "cut_off" && (fault.status ?? 0) == 0) {
+    if (target.wire == "anthropic" && asking.oneShot != true && (fault.status ?? 0) == 0 && ((fault.kind == "cut_off" && reply.id != null) || fault.kind == "overloaded" || fault.kind == "rate_limit")) {
+      if (envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_DISABLE_NONSTREAMING_FALLBACK"))) {
+        return reply
+      }
+      const asked = asking.maxOutput == 0 ? factsCapabilities.getModelMaxOutputTokens(target.model).byDefault : asking.maxOutput
+      asking = { ...asking, oneShot: true, maxOutput: min(asked, MAX_NON_STREAMING_TOKENS) }
+      notice(fault, 0, 1, 1, show, request)
+      continue
+    }
+    if (fault.kind == "cut_off" && (fault.status ?? 0) == 0 && reply.id == null) {
       if (streamFaultPolicy.roadStreamFaultPolicy(target.family).empty200 == "stop") {
         return reply
       }

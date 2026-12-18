@@ -243,7 +243,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
     if (fault != null) {
       return stop(s, refusal(s, p, fault))
     }
-    if (p.code == 200 && p.media == "application/json" && p.framed && s.target.wire == "completions") {
+    if (p.code == 200 && p.media == "application/json" && p.framed && (s.target.wire == "completions" || s.target.wire == "anthropic")) {
       s.size = 0
     } else if (p.code != 200 || p.media != media(s.target.wire)) {
       return stop(s, { kind: "protocol", message: "the provider answered in a format this wire does not read", retryMs: -1 })
@@ -322,6 +322,12 @@ function deliver(mut s: Stream, p: Pull): dialog.Event[] uses clock, network, ra
     }
     if (!p.done || p.error != "") {
       return []
+    }
+    if (s.target.wire == "anthropic") {
+      let a = s.anthropic
+      const answered = anthropic.finite(a, s.whole.join(""))
+      s.anthropic = a
+      return answered
     }
     let c = s.completions
     const said = completions.finite(c, s.whole.join(""))
