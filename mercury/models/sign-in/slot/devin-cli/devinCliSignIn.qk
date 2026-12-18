@@ -1,0 +1,51 @@
+function hosts(_fields: Map<string, string>): string[] {
+  return []
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  let env: Map<string, string> = new Map()
+  for (const name of ["APPDATA", "XDG_DATA_HOME"]) {
+    const value = shell.env(name)
+    if (value != null) {
+      env.set(name, value)
+    }
+  }
+  const named = devinCliCredentials.credentialPaths(env, slotIo.home(), slotIo.windows())
+  for (const file of named) {
+    let text: string | null = null
+    try {
+      text = slotIo.readFile(run, file)
+    } catch (e: slotSignIn.Failed) {
+      fail slotSignIn.Failed { message: `Mercury cannot read the Devin CLI's login at ${file} (${e.message}).` }
+    }
+    if (text == null) {
+      continue
+    }
+    const found = devinCliCredentials.topLevelStrings(text ?? "")
+    if (found == null) {
+      fail slotSignIn.Failed { message: `The Devin CLI's login at ${file} is not TOML that Mercury can read.` }
+    }
+    const key = (found.get("windsurf_api_key") ?? "").trim()
+    if (key == "") {
+      fail slotSignIn.Failed { message: `The Devin CLI's login at ${file} has no windsurf_api_key in it: run \`devin auth login\`, then choose this again.` }
+    }
+    const server = found.get("api_server_url") ?? ""
+    if (server != "") {
+      const url = webUrl.parse(server)
+      const host = url == null ? "" : url.port == "" ? url.hostname : `${url.hostname}:${url.port}`
+      if (!devinCliCredentials.DEVIN_API_HOSTS.includes(host)) {
+        fail slotSignIn.Failed { message: `The Devin CLI's login at ${file} is for the API server ${server}; Mercury takes it only for ${devinCliCredentials.DEVIN_API_HOSTS.join(" or ")}.` }
+      }
+    }
+    return { accessToken: key }
+  }
+  fail slotSignIn.Failed { message: `Mercury found no Devin CLI login in ${named.join(", ")}: run \`devin auth login\`, then choose this again.` }
+}
+
+function paths(env: Map<string, string>, home: string, windows: bool): string[] {
+  return devinCliCredentials.credentialPaths(env, home, windows)
+}
+
+function keep(login: slotSignIn.Login): string uses files, shell, clock, random, screen, secrets fails shell.NotStarted {
+  return signin.kept("devin", login.accessToken)
+}

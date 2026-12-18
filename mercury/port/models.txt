@@ -170,7 +170,7 @@ src/models/sign-in/slot/card.ts -> mercury/models/sign-in/slot/slotCard.qk
 src/models/sign-in/slot/run.ts -> mercury/models/sign-in/slot/slotRun.qk
 src/models/sign-in/slot/flows.ts -> mercury/models/sign-in/slot/slotFlows.qk (the browser's page after the loopback is plain words until platform/network/signInResultSlot lands)
 src/models/sign-in/slot/renewals.ts -> mercury/models/sign-in/slot/slotRenewals.qk
-src/models/sign-in/slot/io.ts -> mercury/models/sign-in/slot/slotIo.qk (the socket and the kept values wait for cursor and kiro; readFile waits for devin-cli)
+src/models/sign-in/slot/io.ts -> mercury/models/sign-in/slot/slotIo.qk (the socket and the kept values wait for cursor and kiro)
 src/models/sign-in/slot/reach.ts -> mercury/models/sign-in/slot/slotReach.qk (the socket waits for cursor and kiro; signedFetch for bedrock-mantle)
 src/models/sign-in/slot/scrub.ts -> mercury/models/sign-in/slot/slotScrub.qk
 src/models/sign-in/slot/words.ts -> mercury/models/sign-in/slot/slotWords.qk
@@ -410,3 +410,6 @@ src/models/sign-in/slot/azure/signIn.ts -> mercury/models/sign-in/slot/azure/azu
 src/models/sign-in/slot/zai-coding-plan/signIn.ts -> mercury/models/sign-in/slot/zai-coding-plan/zaiCodingPlanSignIn.qk
 src/models/sign-in/slot/cloudflare-ai-gateway/signIn.ts -> mercury/models/sign-in/slot/cloudflare-ai-gateway/cloudflareAiGatewaySignIn.qk
 src/models/sign-in/slot/cloudflare-workers-ai/signIn.ts -> mercury/models/sign-in/slot/cloudflare-workers-ai/cloudflareWorkersAiSignIn.qk
+src/models/sign-in/slot/devin-cli/signIn.ts -> mercury/models/sign-in/slot/devin-cli/devinCliSignIn.qk
+src/models/sign-in/slot/devin-cli/credentials.ts -> mercury/models/sign-in/slot/devin-cli/devinCliCredentials.qk
+src/models/sign-in/slot/perplexity/signIn.ts -> mercury/models/sign-in/slot/perplexity/perplexitySignIn.qk (the emailed code and the authenticator step; web search reads it when slot/feed lands)
