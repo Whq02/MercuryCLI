@@ -661,7 +661,8 @@ function finish(state: Stream): dialog.Reply {
     }
   }
   const said = state.items.some(item => (item.kind == "message" || item.kind == "reasoning") && item.pieces.join("") != "" || (item.kind == "function_call" || item.kind == "web_search_call") && item.done)
-  reply.ended = { reason: state.stop, detail: state.incomplete, refused: state.refused, unknown: state.unknown, said }
+  const tail = state.items.length == 0 ? null : state.items[state.items.length - 1]
+  reply.ended = { reason: state.stop, detail: state.incomplete, refused: state.refused, unknown: state.unknown, said, settled: tail != null && tail.kind == "message" && tail.done }
   const searches = state.items.filter(item => item.kind == "web_search_call" && item.done)
   if (sound && searches.length > 0) {
     for (const call of searches) {
