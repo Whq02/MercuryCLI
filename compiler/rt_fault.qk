@@ -30,17 +30,21 @@ function thrown(h: int, what: int, at: int): int {
   const state = load(h + rt_job.STATE)
   const buf = state == 0 ? 0 : load(state + rt_job.LAND)
   if (buf == 0 || able() == 0 || load(state + rt_job.FAULTS) == 0 || load(state + rt_job.CURRENT) == load(state + rt_job.ROOT)) {
-    rt_screen.cooked(h)
-    tell(what)
-    if (load(at + layout.LENGTH) > 0) {
-      tell(literal(" at "))
-      tell(at)
-    }
-    tell(literal("\n"))
-    return rt_os.leave(70)
+    return ended(h, what, at)
   }
   rt_job.faulted(h, state, what, at)
   return land(buf, 1)
+}
+
+function ended(h: int, what: int, at: int): int {
+  rt_screen.cooked(h)
+  tell(what)
+  if (load(at + layout.LENGTH) > 0) {
+    tell(literal(" at "))
+    tell(at)
+  }
+  tell(literal("\n"))
+  return rt_os.leave(70)
 }
 
 function tell(text: int): int {
