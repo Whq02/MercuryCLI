@@ -436,8 +436,8 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
     raised = learned(b, typekey.texts(t, sig.failures), source(t, id))
   } else if (callee >= 0) {
     opened = uses(t, callee)
-  } else if (called.name != "") {
-    opened = called.name == "screen.readHiddenConnecting" ? ["screen", "network"] : called.call.startsWith("rt_handles.") && called.name.startsWith("jobs.") ? [] : [doorFor(t, target)]
+  } else {
+    opened = opens(t, target)
   }
   let missing = ""
   for (const door of opened) {
@@ -481,7 +481,7 @@ function lacking(t: schema.Tree, id: int, allowed: Map<string, bool>, mut all: s
   }
   if (t.nodes[id].tag == tag.CALL) {
     const decl = t.nodes[id].ref
-    const doors = decl >= 0 && t.nodes[decl].tag == tag.FN ? uses(t, decl) : [doorFor(t, t.nodes[id].target)]
+    const doors = decl >= 0 && t.nodes[decl].tag == tag.FN ? uses(t, decl) : opens(t, t.nodes[id].target)
     for (const door of doors) {
       if (door != "" && !allowed.has(door) && all.indexOf(door) < 0) {
         all.push(door)
@@ -491,6 +491,14 @@ function lacking(t: schema.Tree, id: int, allowed: Map<string, bool>, mut all: s
   for (const kid of t.nodes[id].kids) {
     lacking(t, kid, allowed, all)
   }
+}
+
+function opens(t: schema.Tree, target: string): string[] {
+  const called = doortable.called(t.doors, target)
+  if (called.name == "" || called.call.startsWith("rt_handles.") && called.name.startsWith("jobs.")) {
+    return []
+  }
+  return called.name == "screen.readHiddenConnecting" ? ["screen", "network"] : [doorFor(t, target)]
 }
 
 function uses(t: schema.Tree, fn: int): string[] {
