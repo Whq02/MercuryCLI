@@ -540,3 +540,8 @@ src/models/hosting/boxes.ts -> mercury/models/hosting/hostBoxes.qk (boxFacts; th
 src/models/local-engine/server/identity.ts -> mercury/models/local-engine/server/localEngineIdentity.qk (ENGINE_BUNDLE is not needed: the engine is this binary run with --local-engine)
 src/models/hosting/cluster.ts -> mercury/models/hosting/hostCluster.qk (NotYet inside: starting a cluster's engines waits for ssh.ts; a cluster read that fails comes back as words beside the pods, as today's onIncomplete)
 src/models/hosting/volumes.ts -> mercury/models/hosting/hostVolumes.qk (a kept record that does not read stops with today's words, naming the record only; the creation lock is files.lock)
+src/models/local-fit/evaluate.ts -> mercury/models/local-fit/localFitEvaluate.qk (a load's llama.cpp projections come as a map by seat, read before the fit)
+src/models/local-fit/machine.ts -> mercury/models/local-fit/localFitMachine.qk
+src/models/local-fit/promptCache.ts -> mercury/models/local-fit/localFitPromptCache.qk
+src/models/local-fit/index.ts -> not needed: each local-fit file is named where it is used
+src/models/local-engine/server/projection.ts -> mercury/models/local-engine/server/localEngineProjection.qk

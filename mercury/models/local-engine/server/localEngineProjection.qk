@@ -1,0 +1,216 @@
+type LlamaProjection = { device: string, memory?: "shared" | "own", totalBytes: int, freeBytes: int, projectedBytes: int, targetBytes: int, meetsTarget: bool }
+
+type ProjectionNeeds = { needBytes: int, limitBytes: int }
+
+type ProjectionServer = { path: string, build?: string, commit?: string }
+
+const MIB = 1048576
+const LLAMA_PROJECTION_ARGS = ["-lv", "4"]
+const LLAMA_PROJECTION_WAIT_MS = 20000
+const FIT_TARGET_BYTES = 1073741824
+const CARD_KEPT_SHARE = 10
+const PROJECTIONS_KEPT = 512
+const PROJECTION_READING = "to the fit result"
+const BREAKDOWN_HEAD = regex.compile("memory breakdown \\[MiB\\]", "")
+const DEVICE_ROW = regex.compile("\\|\\s+- (\\S+) \\((.*)\\)\\s*\\|\\s*(\\d+) =\\s*(\\d+) \\+ \\(", "")
+const PROJECTED = regex.compile("projected to use (\\d+) MiB of device memory vs\\. (\\d+) MiB of free device memory", "")
+const MEETS_TARGET = regex.compile("will leave \\d+ >= (\\d+) MiB of free device memory", "")
+const MISSES_TARGET = regex.compile("cannot meet free memory target of (\\d+) MiB", "")
+const PAST_THE_FIT = regex.compile("fitting params to free memory took|load_tensors:", "")
+const FIT_SUCCEEDED = regex.compile("successfully fit params to free device memory", "")
+const FITTED_ROW = regex.compile("- \\S+ \\(.*?\\): +\\d+ layers(?: \\( *\\d+ overflowing\\))?, +(\\d+) MiB used, +-?\\d+ MiB free", "")
+const SHARED_MEMORY = regex.compile("^MTL", "")
+const OWN_MEMORY = regex.compile("^(CUDA|Vulkan)", "")
+
+function memoryOf(tags: string[]): string | null {
+  if (tags.length > 0 && tags.every(tag => regex.test(SHARED_MEMORY, tag))) {
+    return "shared"
+  }
+  if (tags.length > 0 && tags.every(tag => regex.test(OWN_MEMORY, tag))) {
+    return "own"
+  }
+  return null
+}
+
+function groupInt(re: regex.Regex, text: string, k: int): int | null {
+  const m = regex.find(re, text, 0)
+  return m == null ? null : int(regex.group(m, text, k) ?? "")
+}
+
+function parseLlamaProjection(text: string): LlamaProjection | null {
+  const lines = text.split("\n").map(line => line.endsWith("\r") ? line.slice(0, line.length - 1) : line)
+  const projectedMib = groupInt(PROJECTED, text, 1)
+  const freeMib = groupInt(PROJECTED, text, 2)
+  const meets = groupInt(MEETS_TARGET, text, 1)
+  const target = meets ?? groupInt(MISSES_TARGET, text, 1)
+  const head = lines.findIndex(line => regex.test(BREAKDOWN_HEAD, line))
+  if (projectedMib == null || freeMib == null || target == null || head < 0) {
+    return null
+  }
+  let tags: string[] = []
+  let devices: string[] = []
+  let totalMib = 0
+  for (const line of lines.slice(head + 1)) {
+    if (regex.test(BREAKDOWN_HEAD, line) || regex.test(PROJECTED, line)) {
+      break
+    }
+    const row = regex.find(DEVICE_ROW, line, 0)
+    if (row != null) {
+      tags.push(regex.group(row, line, 1) ?? "")
+      devices.push(regex.group(row, line, 2) ?? "")
+      totalMib += int(regex.group(row, line, 3) ?? "") ?? 0
+    }
+  }
+  if (tags.length == 0) {
+    return null
+  }
+  let fittedMib = 0
+  let fitted = 0
+  if (regex.test(FIT_SUCCEEDED, text)) {
+    for (const m of regex.all(FITTED_ROW, text)) {
+      fittedMib += int(regex.group(m, text, 1) ?? "") ?? 0
+      fitted += 1
+    }
+  }
+  const memory = memoryOf(tags)
+  return { device: devices.join(" + "), memory: memory == "shared" ? "shared" : memory == "own" ? "own" : null, totalBytes: totalMib * MIB, freeBytes: freeMib * MIB, projectedBytes: (fitted > 0 ? fittedMib : projectedMib) * MIB, targetBytes: target * MIB, meetsTarget: meets != null || fitted > 0 }
+}
+
+function llamaCardKeptBytes(totalBytes: int): int {
+  return Math.min(FIT_TARGET_BYTES, (totalBytes + CARD_KEPT_SHARE / 2) / CARD_KEPT_SHARE)
+}
+
+function llamaProjectionNeeds(projection: LlamaProjection): ProjectionNeeds {
+  if (projection.memory == "shared") {
+    return { needBytes: projection.projectedBytes + projection.targetBytes, limitBytes: projection.freeBytes }
+  }
+  if (projection.memory == "own") {
+    return { needBytes: projection.projectedBytes + Math.max(0, projection.targetBytes - FIT_TARGET_BYTES) + llamaCardKeptBytes(projection.totalBytes), limitBytes: Math.min(projection.totalBytes, projection.freeBytes) }
+  }
+  return { needBytes: projection.projectedBytes, limitBytes: projection.totalBytes }
+}
+
+function llamaProjectionRefuses(projection: LlamaProjection): bool {
+  if (projection.memory == "shared") {
+    return !projection.meetsTarget
+  }
+  const needs = llamaProjectionNeeds(projection)
+  return projection.memory == "own" && needs.needBytes > needs.limitBytes
+}
+
+function llamaProjectionsFile(configHome: string): string uses files, shell {
+  return paths.join(filesPath.style(), configHome, "local-setup/fit-projections.json")
+}
+
+function readLlamaProjections(file: string): Map<string, LlamaProjection> uses files {
+  let rows: Map<string, LlamaProjection> = new Map()
+  const text = files.read(file) catch {
+    return rows
+  }
+  let parsed: json.Value = null
+  try {
+    parsed = json.parse(text)
+  } catch (e: json.BadJson) {
+    return rows
+  }
+  if (parsed == null || parsed.kind != "map") {
+    return rows
+  }
+  for (const [key, row] of parsed.map) {
+    if (row is LlamaProjection) {
+      rows.set(key, row)
+    }
+  }
+  return rows
+}
+
+function keepLlamaProjection(file: string, key: string, projection: LlamaProjection) uses files, shell, clock, random {
+  let rows = readLlamaProjections(file)
+  rows.delete(key)
+  rows.set(key, projection)
+  const keys = rows.keys()
+  let kept: Map<string, LlamaProjection> = new Map()
+  for (const k of keys.slice(Math.max(0, keys.length - PROJECTIONS_KEPT))) {
+    kept.set(k, rows.get(k) ?? projection)
+  }
+  try {
+    fileStore.publishAtomicSync(file, json.stringify(kept) + "\n", { mode: 0o600 })
+  } catch (e: durablePublish.DurablePublishError) {
+  }
+}
+
+function hexOf(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (const b of bytes) {
+    out += digits[(b >> 4) & 15]
+    out += digits[b & 15]
+  }
+  return out
+}
+
+function llamaProjectionKey(server: ProjectionServer, deviceBytes: int, paths: string[], args: string[]): string | null uses files {
+  let stats: json.Value[] = []
+  for (const path of paths) {
+    try {
+      const seen = files.stat(path)
+      stats.push([path, seen.size, seen.modified / 1000000])
+    } catch (e: files.NotFound) {
+      return null
+    }
+  }
+  const key = `[${json.stringify(PROJECTION_READING)},${json.stringify(server.path)},${json.stringify(server.build ?? "")},${json.stringify(server.commit ?? "")},${deviceBytes},[${stats.map(row => json.stringify(row)).join(",")}],[${args.map(arg => json.stringify(arg)).join(",")}]]`
+  return hexOf(shash256.digest(key.bytes()))
+}
+
+function freePort(): int | null uses network, random {
+  for (let tries = 0; tries < 64; tries += 1) {
+    const b = random.bytes(2)
+    const port = 49152 + ((b[0] << 8 | b[1]) % 16383)
+    try {
+      const listener = network.listen("127.0.0.1", port)
+      network.close(listener)
+      return port
+    } catch (e: network.Taken | network.Untrusted | network.Closed) {
+    }
+  }
+  return null
+}
+
+function answered(said: string): bool {
+  return regex.test(PAST_THE_FIT, said) || parseLlamaProjection(said)?.meetsTarget == true
+}
+
+function askLlamaProjection(command: string, args: string[], env: Map<string, string> | null) : LlamaProjection | null uses files, shell, network, clock, random {
+  const port = freePort()
+  const at = args.indexOf("--port")
+  const asked = at < 0 || port == null ? args.slice() : [...args.slice(0, at + 1), `${port}`, ...args.slice(at + 2)]
+  const line = spawnPlan.commandLineOf([command, ...asked, ...LLAMA_PROJECTION_ARGS])
+  const child = shell.start(line, { env: env ?? subprocessEnv.subprocessEnv(false) }) catch {
+    return null
+  }
+  const until = clock.now() + LLAMA_PROJECTION_WAIT_MS
+  let said = ""
+  let cut = false
+  while (true) {
+    const left = until - clock.now()
+    if (left <= 0) {
+      cut = true
+      break
+    }
+    try {
+      const piece = shell.read(child, { timeout: left })
+      said += piece.stdout + piece.stderr
+      if (piece.code >= 0 || answered(said)) {
+        break
+      }
+    } catch (e: shell.TimedOut) {
+      cut = true
+      break
+    } catch (e: shell.Closed) {
+      break
+    }
+  }
+  shell.stop(child)
+  return cut && !answered(said) ? null : parseLlamaProjection(said)
+}
