@@ -34,6 +34,9 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allow
         if (part.name == "Browser") {
           return BrowserTool.call(part, allowed, seat)
         }
+        if (part.name == "Monitor") {
+          return MonitorTool.call(part, seat, target)
+        }
         return tools.invoke(part, seat)
       } catch (e: Interrupted) {
         return dialog.result(part.id, prompts.interrupted(tool.name), true)

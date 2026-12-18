@@ -45,3 +45,7 @@ src/tools/browser/ops/upload.ts -> mercury/tools/browser/ops/upload.qk (NotYet i
 src/tools/browser/ops/validate.ts -> mercury/tools/browser/ops/opsValidate.qk
 src/tools/browser/ops/viewportOps.ts -> mercury/tools/browser/ops/viewportOps.qk
 src/tools/kit/names/browser.ts -> mercury/tools/kit/names/namesBrowser.qk
+src/tools/monitor/MonitorTool.ts -> mercury/tools/monitor/MonitorTool.qk
+src/tools/monitor/call.ts -> mercury/tools/monitor/monitorCall.qk
+src/tools/monitor/watchMailbox.ts -> mercury/tools/monitor/watchMailbox.qk
+src/tools/monitor/laneWall.ts -> mercury/tools/monitor/laneWall.qk (the Anthropic window; no other road here says when its window closes)
