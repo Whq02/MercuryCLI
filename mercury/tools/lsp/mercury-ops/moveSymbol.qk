@@ -4,7 +4,7 @@ function failedMove(result: string, evidence: string): opsTypes.OpOutput {
   return out
 }
 
-function opMoveSymbol(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: string): opsTypes.OpOutput uses files, network, clock, shell, screen, random fails lspServerManager.LspError | mercuryOps.NotYet {
+function opMoveSymbol(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: string): opsTypes.OpOutput uses files, network, clock, shell, screen, random fails lspServerManager.LspError {
   const input = env.input
   const display = opsShared.displayPathFor(env.cwd, env.absolutePath)
   const rawTarget = (input.targetPath ?? "").trim()
