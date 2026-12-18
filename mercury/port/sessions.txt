@@ -99,3 +99,4 @@ src/sessions/transcripts/fileHistory.ts -> mercury/tools/engines/change-transact
 src/sessions/transcripts/listedSessions.ts -> mercury/sessions/transcripts/listedSessions.qk
 src/sessions/transcripts/clearedSessions.ts -> mercury/sessions/transcripts/clearedSessions.qk (a held map is not ridden out on Windows: ours publishes once)
 src/sessions/transcripts/mirrorRecord.ts -> mercury/sessions/transcripts/mirrorRecord.qk
+src/sessions/saved-prompts/savedPromptsStore.ts -> mercury/sessions/saved-prompts/savedPromptsStore.qk (read on demand: no subscription, and the file carries no store revision)
