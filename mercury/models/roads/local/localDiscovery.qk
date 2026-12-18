@@ -59,6 +59,7 @@ const DEFAULT_LOCAL_PROBE_TARGETS: ProbeTarget[] = [
   { kind: "llamacpp", root: "http://127.0.0.1:8080" }
 ]
 const LOCAL_PROBE_TIMEOUT_MS = 900
+const LOCAL_LOAD_TIMEOUT_MS = 180000
 const OLLAMA_SHOW_BOUND = 32
 const LOCAL_DISCOVERY_TTL_MS = 60000
 const LOOPBACK = "http://127.0.0.1:"
@@ -128,6 +129,10 @@ function loopbackPort(url: string): int | null {
 }
 
 function askJson(url: string, method: string, body: string): Asked | null uses network {
+  return askJsonWithin(url, method, body, LOCAL_PROBE_TIMEOUT_MS)
+}
+
+function askJsonWithin(url: string, method: string, body: string, timeoutMs: int): Asked | null uses network {
   const port = loopbackPort(url)
   if (port == null) {
     return null
@@ -138,7 +143,7 @@ function askJson(url: string, method: string, body: string): Asked | null uses n
   if (body != "") {
     headers.set("content-type", "application/json")
   }
-  let c = loophttp.request(port, method, slash < 0 ? "/" : rest.slice(slash), headers, body, LOCAL_PROBE_TIMEOUT_MS)
+  let c = loophttp.request(port, method, slash < 0 ? "/" : rest.slice(slash), headers, body, timeoutMs)
   let parts: string[] = []
   while (!c.done) {
     const piece = loophttp.next(c)
@@ -331,6 +336,9 @@ function probeOllama(root: string, tags: json.Value): LocalServerRecord | null u
       record.modelMaxContext = num(info, `${arch}.context_length`)
     }
     record.weightsBytes = num(m, "size")
+    if (info != null && info.kind == "map") {
+      record.geometry = localServerMemory.kvGeometryOf(info)
+    }
     if (capabilities != null) {
       record.toolsDeclared = capabilities.includes("tools")
       record.thinkingDeclared = capabilities.includes("thinking")
@@ -359,9 +367,13 @@ function lmStudioInstancesOf(model: json.Value): LmStudioInstance[] {
   return out
 }
 
-function lmStudioInstanceInUse(id: string, instances: LmStudioInstance[]): LmStudioInstance | null {
-  const own = instances.find(instance => instance.id == id && instance.tokens != null)
-  return own != null ? own : instances.find(instance => instance.tokens != null)
+function lmStudioInstanceInUse(root: string, id: string, instances: LmStudioInstance[]): LmStudioInstance | null {
+  const mine = lmStudioOwnInstance(root, id, instances)
+  if (mine != null) {
+    return mine
+  }
+  const named = instances.find(instance => instance.id == id && instance.tokens != null)
+  return named != null ? named : instances.find(instance => instance.tokens != null)
 }
 
 function probeLmStudio(root: string): LocalServerRecord | null uses network {
@@ -375,7 +387,7 @@ function probeLmStudio(root: string): LocalServerRecord | null uses network {
         continue
       }
       const instances = lmStudioInstancesOf(m)
-      const using = lmStudioInstanceInUse(id, instances)
+      const using = lmStudioInstanceInUse(root, id, instances)
       const servedCtx = using?.tokens
       const modelMax = num(m, "max_context_length")
       const caps = wirecore.at(m, "capabilities")
@@ -756,4 +768,354 @@ function localModelRecord(wireId: string): LocalModelRecord | null {
 function residentServedWindow(record: LocalModelRecord): int | null {
   const window = record.contextWindow
   return (record.loaded ?? false) && window != null && window.source == "served" ? window.tokens : null
+}
+
+type LmStudioOwn = { instanceId: string, tokens: int, asked: int | null, refused: bool, refusedAt: int | null }
+
+type ServedRead = { state: "served" | "not-served" | "unknown", served?: OllamaServed, instanceId?: string }
+
+type LmStudioAnswer = { answered: bool, ok: bool, body: json.Value }
+
+type LmStudioFresh = { instanceId: string, tokens: int }
+
+type LmStudioLoad = { answer: LmStudioAnswer, after: LmStudioInstance[] | null, fresh?: LmStudioFresh }
+
+type LmStudioSettled = { read: ServedRead, refused?: string, note?: string }
+
+type LmStudioEnsured = { refused?: string, note?: string }
+
+const LMSTUDIO_HELD_WINDOW_WORDS = "the window LM Studio serves it at"
+
+let lmStudioOwn: Map<string, LmStudioOwn> = new Map()
+
+function lmStudioKey(root: string, id: string): string {
+  return `${root} ${id}`
+}
+
+door function lmStudioOwnOf(key: string): LmStudioOwn | null {
+  return lmStudioOwn.get(key)
+}
+
+door function keepLmStudioOwn(key: string, own: LmStudioOwn | null) {
+  if (own == null) {
+    lmStudioOwn.delete(key)
+  } else {
+    lmStudioOwn.set(key, own)
+  }
+}
+
+function serverRoot(baseUrl: string): string {
+  return baseUrl.endsWith("/v1") ? baseUrl.slice(0, baseUrl.length - 3) : baseUrl
+}
+
+function lmStudioOwnInstance(root: string, id: string, instances: LmStudioInstance[]): LmStudioInstance | null {
+  const own = lmStudioOwnOf(lmStudioKey(root, id))
+  return own == null ? null : instances.find(instance => instance.id == own.instanceId && instance.tokens == own.tokens)
+}
+
+function lmStudioInstanceIsAnothers(record: LocalModelRecord): bool {
+  if (record.server != "lmstudio" || record.loaded != true) {
+    return false
+  }
+  const own = lmStudioOwnOf(lmStudioKey(serverRoot(record.baseUrl), record.id))
+  return own == null || own.instanceId != record.instanceId
+}
+
+function sameRecord(a: LocalModelRecord, b: LocalModelRecord): bool {
+  return a.server == b.server && a.baseUrl == b.baseUrl && a.id == b.id
+}
+
+door function keepRecord(record: LocalModelRecord) {
+  if (cached == null) {
+    return
+  }
+  let snapshot = cached
+  for (let s = 0; s < snapshot.servers.length; s += 1) {
+    for (let m = 0; m < snapshot.servers[s].models.length; m += 1) {
+      if (sameRecord(snapshot.servers[s].models[m], record)) {
+        snapshot.servers[s].models[m] = record
+      }
+    }
+  }
+  cached = snapshot
+}
+
+function servedFrom(server: LocalServerRecord | null, id: string): ServedRead {
+  const model = server == null ? null : server.models.find(m => m.id == id)
+  const window = model?.contextWindow
+  if (model == null || window == null || window.source != "served") {
+    return { state: "unknown" }
+  }
+  return { state: "served", served: { tokens: window.tokens, bytes: model.servedBytes } }
+}
+
+function ollamaLoadBody(id: string, numCtx: int | null, numBatch: int | null): string {
+  let options: Map<string, json.Value> = new Map()
+  if (numCtx != null) {
+    options.set("num_ctx", numCtx)
+  }
+  if (numBatch != null) {
+    options.set("num_batch", numBatch)
+  }
+  let body: Map<string, json.Value> = { model: id }
+  if (options.size > 0) {
+    body.set("options", options)
+  }
+  return json.stringify(body)
+}
+
+function loadOllama(root: string, id: string, numCtx: int | null, numBatch: int | null, probeOnly: bool): ServedRead uses network {
+  const resident = ollamaServedMap(probeJson(`${root}/api/ps`)).get(id)
+  if (resident != null) {
+    return { state: "served", served: resident }
+  }
+  if (probeOnly) {
+    return { state: "unknown" }
+  }
+  askJsonWithin(`${root}/api/generate`, "POST", ollamaLoadBody(id, numCtx, numBatch), LOCAL_LOAD_TIMEOUT_MS)
+  const loaded = ollamaServedMap(probeJson(`${root}/api/ps`)).get(id)
+  return loaded == null ? { state: "unknown" } : { state: "served", served: loaded }
+}
+
+function readLmStudioInstances(root: string, id: string): LmStudioInstance[] | null uses network {
+  const listed = wirecore.list(probeJson(`${root}/api/v1/models`), "models")
+  const entry = listed.find(m => field(m, "key") == id)
+  return entry == null ? null : lmStudioInstancesOf(entry)
+}
+
+function lmStudioServed(root: string, id: string, instances: LmStudioInstance[]): ServedRead {
+  if (instances.length == 0) {
+    return { state: "not-served" }
+  }
+  const using = lmStudioInstanceInUse(root, id, instances)
+  const tokens = using?.tokens
+  return tokens == null ? { state: "unknown" } : { state: "served", served: { tokens }, instanceId: using?.id }
+}
+
+function lmStudioLoadWhy(answer: LmStudioAnswer): string {
+  if (!answer.answered) {
+    return "the load did not answer"
+  }
+  const error = wirecore.at(answer.body, "error")
+  return field(error, "message") ?? text(error) ?? field(answer.body, "message") ?? "the load was refused without a reason"
+}
+
+function lmStudioWindowWords(numCtx: int | null): string {
+  return numCtx != null ? `a ${numCtx}-token window` : "LM Studio's own window"
+}
+
+function lmStudioLoadRefusal(id: string, numCtx: int | null, answer: LmStudioAnswer): string {
+  return `LM Studio did not load ${id} at ${lmStudioWindowWords(numCtx)}: ${lmStudioLoadWhy(answer)}. Nothing of it is loaded, so the request was not sent. ${numCtx != null ? "Choose a smaller window in /config \u{2192} Local model window, or load the model in LM Studio." : "Load the model in LM Studio, then send again."}`
+}
+
+function lmStudioLoadBody(id: string, numCtx: int | null): string {
+  let body: Map<string, json.Value> = { model: id }
+  if (numCtx != null) {
+    body.set("context_length", numCtx)
+  }
+  return json.stringify(body)
+}
+
+function loadLmStudioInstance(root: string, id: string, numCtx: int | null, known: LmStudioInstance[]): LmStudioLoad uses network {
+  const asked = askJsonWithin(`${root}/api/v1/models/load`, "POST", lmStudioLoadBody(id, numCtx), LOCAL_LOAD_TIMEOUT_MS)
+  const answer: LmStudioAnswer = asked == null ? { answered: false, ok: false, body: null } : { answered: true, ok: asked.ok, body: asked.body }
+  const after = readLmStudioInstances(root, id)
+  const instanceId = answer.ok ? field(answer.body, "instance_id") : null
+  if (instanceId == null || known.some(instance => instance.id == instanceId)) {
+    return { answer, after }
+  }
+  const tokens = after?.find(instance => instance.id == instanceId)?.tokens
+  if (tokens == null) {
+    return { answer, after }
+  }
+  keepLmStudioOwn(lmStudioKey(root, id), { instanceId, tokens, asked: numCtx, refused: false, refusedAt: null })
+  return { answer, after, fresh: { instanceId, tokens } }
+}
+
+function freshRead(fresh: LmStudioFresh): ServedRead {
+  return { state: "served", served: { tokens: fresh.tokens }, instanceId: fresh.instanceId }
+}
+
+function unloadLmStudio(root: string, instanceId: string | null): bool uses network {
+  return askJson(`${root}/api/v1/models/unload`, "POST", json.stringify({ instance_id: instanceId })) != null
+}
+
+function settleLmStudio(root: string, id: string, numCtx: int | null): LmStudioSettled uses network {
+  const before = readLmStudioInstances(root, id)
+  if (before == null) {
+    return { read: { state: "unknown" } }
+  }
+  const key = lmStudioKey(root, id)
+  const mine = lmStudioOwnInstance(root, id, before)
+  const own = mine == null ? null : lmStudioOwnOf(key)
+  if (own == null) {
+    keepLmStudioOwn(key, null)
+  }
+  const replaced: LmStudioInstance[] = mine == null ? [] : [mine]
+  if (before.length > replaced.length || (own != null && (own.asked == numCtx || (own.refused && own.refusedAt == numCtx)))) {
+    return { read: lmStudioServed(root, id, before) }
+  }
+  const beside = loadLmStudioInstance(root, id, numCtx, before)
+  const fresh = beside.fresh
+  if (fresh != null) {
+    for (const old of replaced) {
+      unloadLmStudio(root, old.id)
+    }
+    return { read: freshRead(fresh) }
+  }
+  const after = beside.after
+  if (after == null) {
+    return { read: { state: "unknown" } }
+  }
+  if (after.length == 0) {
+    return { read: { state: "not-served" }, refused: lmStudioLoadRefusal(id, numCtx, beside.answer) }
+  }
+  const kept: LmStudioSettled = { read: lmStudioServed(root, id, after) }
+  if (own == null || mine == null) {
+    return kept
+  }
+  keepLmStudioOwn(key, { ...own, refused: true, refusedAt: numCtx })
+  if (after.length > 1 || lmStudioOwnInstance(root, id, after) == null) {
+    return kept
+  }
+  if (!unloadLmStudio(root, mine.id)) {
+    return kept
+  }
+  keepLmStudioOwn(key, null)
+  const alone = loadLmStudioInstance(root, id, numCtx, [])
+  const aloneFresh = alone.fresh
+  if (aloneFresh != null) {
+    return { read: freshRead(aloneFresh) }
+  }
+  const left = alone.after ?? readLmStudioInstances(root, id)
+  if (left == null) {
+    return { read: { state: "unknown" } }
+  }
+  if (left.length > 0) {
+    return { read: lmStudioServed(root, id, left) }
+  }
+  const back = loadLmStudioInstance(root, id, own.asked, [])
+  const backFresh = back.fresh
+  if (backFresh != null) {
+    keepLmStudioOwn(key, { instanceId: backFresh.instanceId, tokens: backFresh.tokens, asked: own.asked, refused: true, refusedAt: numCtx })
+    return { read: freshRead(backFresh), note: `LM Studio did not load ${id} at ${lmStudioWindowWords(numCtx)}: ${lmStudioLoadWhy(alone.answer)}. It is loaded again at ${backFresh.tokens} tokens, the window it had, and this turn runs on that.` }
+  }
+  const backAfter = back.after
+  if (backAfter == null) {
+    return { read: { state: "unknown" } }
+  }
+  if (backAfter.length > 0) {
+    return { read: lmStudioServed(root, id, backAfter) }
+  }
+  return { read: { state: "not-served" }, refused: `LM Studio did not load ${id} at ${lmStudioWindowWords(numCtx)}: ${lmStudioLoadWhy(alone.answer)}. Loading it back at ${lmStudioWindowWords(own.asked)} failed too: ${lmStudioLoadWhy(back.answer)}. Nothing of it is loaded, so the request was not sent. Load the model in LM Studio, or choose a smaller window in /config \u{2192} Local model window.` }
+}
+
+function ensureLmStudioWindow(record: LocalModelRecord, numCtx: int | null, now: int): LmStudioEnsured uses network {
+  const settled = settleLmStudio(serverRoot(record.baseUrl), record.id, numCtx)
+  noteRead(record, settled.read, now)
+  return { refused: settled.refused, note: settled.note }
+}
+
+function readServed(record: LocalModelRecord, numCtx: int | null, numBatch: int | null, probeOnly: bool): ServedRead uses network {
+  const root = serverRoot(record.baseUrl)
+  switch (record.server) {
+    case "ollama":
+      return loadOllama(root, record.id, numCtx, numBatch, probeOnly)
+    case "lmstudio":
+      const instances = readLmStudioInstances(root, record.id)
+      return instances == null ? { state: "unknown" } : lmStudioServed(root, record.id, instances)
+    case "vllm":
+      return servedFrom(probeVllm(root, probeJson(`${root}/v1/models`)), record.id)
+    case "llamacpp":
+      return servedFrom(probeLlamaCpp(root).record, record.id)
+    case "mercury":
+      return servedFrom(probeMercuryEngine(root, engineModelList(probeJson(`${root}/v1/models`))), record.id)
+    case "openai-compatible":
+      return { state: "unknown" }
+  }
+}
+
+door function probedAt(): int {
+  return cached == null ? 0 : cached.probedAtMs
+}
+
+function servedWindowIsCurrent(record: LocalModelRecord, now: int): bool {
+  const window = record.contextWindow
+  if (window == null || window.source != "served") {
+    return false
+  }
+  return now - Math.max(probedAt(), record.servedReadAtMs ?? 0) < LOCAL_DISCOVERY_TTL_MS
+}
+
+function noteServedWindow(record: LocalModelRecord, served: OllamaServed, instanceId: string | null, now: int): LocalModelRecord {
+  const before = record.contextWindow
+  let next = record
+  next.contextWindow = { tokens: served.tokens, source: "served" }
+  next.servedBytes = served.bytes
+  next.instanceId = instanceId
+  next.loaded = true
+  next.servedReadAtMs = now
+  keepRecord(next)
+  if (before == null || before.source != "served" || before.tokens != served.tokens) {
+    catalogueEpoch.bumpCatalogueEpoch()
+  }
+  return next
+}
+
+function noteNotServed(record: LocalModelRecord): LocalModelRecord {
+  const was = record.loaded
+  let next = record
+  next.loaded = false
+  next.instanceId = null
+  next.servedBytes = null
+  const window = next.contextWindow
+  if (window != null && window.source == "served") {
+    const max = next.modelMaxContext
+    next.contextWindow = max != null ? { tokens: max, source: "model-max" } : null
+  }
+  keepRecord(next)
+  if (was != false) {
+    catalogueEpoch.bumpCatalogueEpoch()
+  }
+  return next
+}
+
+function noteRead(record: LocalModelRecord, read: ServedRead, now: int): LocalModelRecord {
+  const served = read.served
+  if (read.state == "not-served") {
+    return noteNotServed(record)
+  }
+  if (read.state == "served" && served != null) {
+    return noteServedWindow(record, served, read.instanceId, now)
+  }
+  return record
+}
+
+function unloaded(record: LocalModelRecord): LocalModelRecord {
+  let next = record
+  next.loaded = false
+  keepRecord(next)
+  return next
+}
+
+function ensureServedWindow(record: LocalModelRecord, numCtx: int | null, numBatch: int | null, probeOnly: bool, now: int): LocalModelRecord uses network {
+  const window = record.contextWindow
+  if (servedWindowIsCurrent(record, now) && (numCtx == null || (window != null && window.tokens == numCtx))) {
+    return record
+  }
+  const read = readServed(record, numCtx, numBatch, probeOnly)
+  if (read.state == "unknown" && record.server == "ollama" && probeOnly) {
+    return unloaded(record)
+  }
+  return noteRead(record, read, now)
+}
+
+function confirmServedWindow(record: LocalModelRecord, now: int): int | null uses network {
+  const read = readServed(record, null, null, true)
+  if (read.state == "unknown" && record.server == "ollama") {
+    unloaded(record)
+    return null
+  }
+  noteRead(record, read, now)
+  return read.served?.tokens
 }
