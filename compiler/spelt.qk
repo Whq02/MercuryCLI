@@ -309,3 +309,19 @@ function gathered<T>(xs: T[]): Map<T, bool> {
   }
   return found
 }
+
+function ran<T, D, F>(run: () => T uses D fails F): T uses D fails F {
+  return run()
+}
+
+function ran1<A, T, D, F>(run: (a: A) => T uses D fails F, a: A): T uses D fails F {
+  return run(a)
+}
+
+function ran2<A, B, T, D, F>(run: (a: A, b: B) => T uses D fails F, a: A, b: B): T uses D fails F {
+  return run(a, b)
+}
+
+function ran3<A, B, C, T, D, F>(run: (a: A, b: B, c: C) => T uses D fails F, a: A, b: B, c: C): T uses D fails F {
+  return run(a, b, c)
+}
