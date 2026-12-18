@@ -1,0 +1,71 @@
+const RECURRING_CLEANUP_INTERVAL_MS = 86400000
+
+const SLOW_OPS_DELAY_MS = 600000
+
+const STALE_CLEANUP_CATCHUP_DELAY_MS = 5000
+
+const CLEANUP_SENTINEL_FRESH_WINDOW_MS = 86400000
+
+function sentinelPath(): string | null uses files, shell {
+  const home = envUtils.getMercuryHome()
+  return home == null ? null : paths.join(filesPath.style(), home, ".last-cleanup")
+}
+
+function isLastCleanupSentinelFresh(): bool uses files, shell, clock {
+  const path = sentinelPath()
+  if (path == null) {
+    return false
+  }
+  const stat = files.stat(path) catch {
+    return false
+  }
+  return clock.now() - stat.modified / 1000000 < CLEANUP_SENTINEL_FRESH_WINDOW_MS
+}
+
+function stampSentinel() uses files, shell, clock {
+  const path = sentinelPath()
+  if (path != null) {
+    files.write(path, dates.format(clock.now()) ?? "") catch { }
+  }
+}
+
+function runCleanupCycle(): bool uses files, shell, clock, random, screen {
+  const legacy = retentionSweep.sweepOldMessageFilesInBackground()
+  debugLog.logForDebugging(`[housekeeping] retention sweep: ${legacy.messages} removed, ${legacy.errors} failed; the lifecycle pass waits for platform/substrate/stateLifecycle`, "debug")
+  return false
+}
+
+function runLifecycleVerbOpportunity(verb: string) uses files, shell, clock, random, screen {
+  if (isLastCleanupSentinelFresh()) {
+    return
+  }
+  if (runCleanupCycle()) {
+    stampSentinel()
+    debugLog.logForDebugging(`[housekeeping] cleanup cycle completed on the ${verb} verb \u{2014} sentinel advanced`, "debug")
+  } else {
+    debugLog.logForDebugging(`[housekeeping] cleanup cycle on the ${verb} verb finished with failures \u{2014} sentinel withheld`, "debug")
+  }
+}
+
+function cleanupLoop(): int uses files, shell, clock, random, screen {
+  clock.sleep(STALE_CLEANUP_CATCHUP_DELAY_MS)
+  while (true) {
+    if (processState.getIsInteractive() && processState.getLastInteractionTime() > clock.now() - 60000) {
+      clock.sleep(SLOW_OPS_DELAY_MS)
+      continue
+    }
+    if (!isLastCleanupSentinelFresh()) {
+      if (runCleanupCycle()) {
+        stampSentinel()
+      } else {
+        debugLog.logForDebugging("[housekeeping] cleanup cycle finished with failures \u{2014} sentinel withheld; retrying on the recurring cadence", "debug")
+      }
+    }
+    clock.sleep(RECURRING_CLEANUP_INTERVAL_MS)
+  }
+  return 0
+}
+
+door function startBackgroundHousekeeping() uses files, shell, clock, random, screen {
+  jobs.kept(spawn cleanupLoop())
+}
