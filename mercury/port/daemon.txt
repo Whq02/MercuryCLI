@@ -66,7 +66,7 @@ src/daemon/runner/runnerMethods.ts -> mercury/daemon/runner/runnerMethods.qk
 src/daemon/runner/runnerArms.ts -> mercury/daemon/runner/runnerArms.qk (missing: project/query, mcp, kit, pause gate, screen companion, board post, agent stop and resume, shell background, send now, spawn switch, credentials and extensions changed)
 src/daemon/runner/claimSession.ts -> mercury/daemon/runner/claimSession.qk (missing: the session writer lock, restored listing state and briefs, the openai catalogue prime)
 src/daemon/runner/controlHandlers.ts -> mercury/daemon/runner/controlHandlers.qk
-src/daemon/runner/sessionFactsArm.ts -> mercury/daemon/runner/sessionFactsArm.qk (missing: the account's identity, the skills and MCP rosters, the work roster, the kit, provider windows and limit warnings, jev, the mission, samples, the box, advisor, swarm and lsp facts)
+src/daemon/runner/sessionFactsArm.ts -> mercury/daemon/runner/sessionFactsArm.qk (missing: the account's identity, the skills and MCP rosters, the kit, provider windows and limit warnings, jev, the mission, samples, the box, advisor, swarm and lsp facts)
 src/daemon/runner/runnerAsks.ts -> mercury/daemon/runner/runnerAsks.qk (the host canUseTool is toolExecution.canUseTool: the decision door, then the runner's host, the chat's card, or the ask left standing; missing: the permission.ask hook race, the ask clock and its ask rows, elicitation, holder liveness, re-checking held asks)
 src/daemon/runner/model.ts -> mercury/daemon/runner/runnerModel.qk
 src/daemon/runner/interruptArm.ts -> mercury/daemon/runner/interruptArm.qk

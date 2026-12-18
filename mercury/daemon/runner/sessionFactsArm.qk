@@ -77,7 +77,7 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
   const cwd = processState.getOriginalCwd()
   out.set("workspace", { kind: "map", map: { cwd: str(filesCwd.getCwd("")), originalCwd: str(cwd), projectRoot: str(cwd) } })
   out.set("queue", { kind: "list", list: queue })
-  out.set("work", { kind: "list", list: [] })
+  out.set("work", valueOf(json.stringify(workRoster.projectWorkRoster())))
   out.set("pauseGate", { kind: "map", map: { paused: { kind: "bool", bool: false }, parked: num(0) } })
   out.set("notices", valueOf(json.stringify(unreadLedger.noticeRows())))
   const edits = sessionScheduleBridge.takePendingScheduleEdits()

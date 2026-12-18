@@ -1,0 +1,85 @@
+const MAX_NAME = 120
+const MAX_ERROR = 200
+const MAX_COMMAND = 4000
+
+function agentRow(agent: crew.Agent): connectorTypes.WorkRowV1 {
+  let row: connectorTypes.WorkRowV1 = { id: agent.id, agentId: agent.id, kind: "agent", name: strings.clipWithEllipsis(agent.description != "" ? agent.description : agent.agentType, MAX_NAME), status: agent.status, startTime: agent.began }
+  if (agent.stopReason != "") {
+    row.stopReason = strings.clipWithEllipsis(agent.stopReason, MAX_ERROR)
+  }
+  if (agent.toolUseId != "") {
+    row.toolUseId = agent.toolUseId
+  }
+  if (agent.agentType != "") {
+    row.agentType = agent.agentType
+  }
+  if (agent.worktreePath != "") {
+    row.cwd = agent.worktreePath
+    row.worktree = agent.worktreePath
+  }
+  const outcome = crew.outcomeOf(agent.id)
+  if (outcome != null && outcome.error != "") {
+    row.error = strings.clipWithEllipsis(outcome.error, MAX_ERROR)
+  }
+  const seat = crew.seatFacts(agent.name)
+  if (seat == null) {
+    return row
+  }
+  if (seat.ended > 0) {
+    row.endTime = seat.ended
+  }
+  if (seat.selector != "") {
+    row.model = seat.selector
+  }
+  row.toolUses = seat.tools
+  if (seat.doing != "") {
+    row.activity = strings.clipWithEllipsis(seat.doing, MAX_NAME)
+  }
+  if (seat.wait != "") {
+    row.wait = seat.wait
+  }
+  if (seat.input + seat.output > 0) {
+    row.inputTokens = seat.input
+    row.outputTokens = seat.output
+    row.totalTokens = seat.input + seat.output
+  }
+  const unread = unreadLedger.unreadNoticeCount(agent.id)
+  if (unread > 0) {
+    row.unreadNotices = unread
+  }
+  return row
+}
+
+function shellRow(task: shellTaskState.LocalShellTaskState): connectorTypes.WorkRowV1 {
+  let row: connectorTypes.WorkRowV1 = { id: task.id, kind: "shell", name: strings.clipWithEllipsis(task.command, MAX_NAME), status: task.status, startTime: task.startTime, command: strings.clipWithEllipsis(task.command, MAX_COMMAND), outputFile: task.outputFile }
+  if (task.endTime > 0) {
+    row.endTime = task.endTime
+    row.exitCode = task.code
+  }
+  if (task.toolUseId != "") {
+    row.toolUseId = task.toolUseId
+  }
+  if (task.description != "") {
+    row.description = strings.clipWithEllipsis(task.description, MAX_NAME)
+  }
+  if (task.verifyCwd != "") {
+    row.cwd = task.verifyCwd
+  }
+  if (!task.backgrounded && task.status == "running") {
+    row.foreground = true
+  }
+  return row
+}
+
+function projectWorkRoster(): connectorTypes.WorkRowV1[] {
+  let rows: connectorTypes.WorkRowV1[] = []
+  for (const agent of crew.everyAgent()) {
+    if (agent.agentType != "main-session") {
+      rows.push(agentRow(agent))
+    }
+  }
+  for (const task of shellTaskState.all()) {
+    rows.push(shellRow(task))
+  }
+  return rows.sorted((a, b) => a.startTime != b.startTime ? b.startTime - a.startTime : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+}
