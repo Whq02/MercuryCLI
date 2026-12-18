@@ -128,6 +128,14 @@ function firstTurnUserContext(request: dialog.Request, input: string | null): st
   return out
 }
 
+function withFirstTurnContext(request: dialog.Request): dialog.Request uses files, shell, clock, screen, random {
+  if (request.history.length == 0 || userContext.latestUserContextBody(request.history) != null) {
+    return request
+  }
+  const body = userContextReminder.userContextReminderBody(firstTurnUserContext(request, null))
+  return body == null ? request : { ...request, history: [{ role: "user", parts: [{ kind: "text", id: "", text: body, meta: true }] }, ...request.history] }
+}
+
 function workingSet(request: dialog.Request, seat: string, input: string | null): contextCapsule.Raw[] uses files, shell, clock, random, screen {
   if (!opening(request.history)) {
     return []

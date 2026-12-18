@@ -26,7 +26,7 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       }
       const tailed = operatorRules.tailed(request, session.rules)
       const override = state.maxOutputTokensOverride
-      const asking = override == null ? tailed : { ...tailed, maxOutput: override }
+      const asking = turnAttachments.withFirstTurnContext(override == null ? tailed : { ...tailed, maxOutput: override })
       const gauge = boundGauge(target, request)
       const received = session.crew.name == crew.LEAD ? withRetry.ask(target, asking) : withRetry.receive(target, asking, false)
       const fault = received.fault

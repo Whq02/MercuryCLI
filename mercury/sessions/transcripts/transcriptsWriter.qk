@@ -539,6 +539,11 @@ function parts(given: dialog.Part[], mut out: string[]) {
           out.push(",\"images\":")
           out.push(json.stringify(images))
         }
+        const blocks = p.blocks ?? []
+        if (blocks.length > 0) {
+          out.push(",\"blocks\":")
+          out.push(json.stringify(blocks))
+        }
         const shaped = p.toolUseResult
         if (shaped != null) {
           out.push(",\"toolUseResult\":")
