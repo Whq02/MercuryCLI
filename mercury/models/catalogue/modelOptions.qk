@@ -82,9 +82,9 @@ type KeyLaneListState = { kind: "live" | "pin" | "unread", count: int, reading: 
 
 type KeyLaneRead = { pins: KeyLanePin[], state?: KeyLaneListState }
 
-type Custom = { value: string, name: string, description: string, disabled: string[] }
+type Custom = { value: string, name: string, description: string, disabled: string[], roster: string[] | null, pins: string[][], refused: string[][] }
 
-let custom: Custom = { value: "", name: "", description: "", disabled: [] }
+let custom: Custom = { value: "", name: "", description: "", disabled: [], roster: null, pins: [], refused: [] }
 
 door function noted(next: Custom) {
   custom = next
@@ -94,14 +94,43 @@ door function stated(): Custom {
   return custom
 }
 
-function read() uses files, shell {
+function standingRefusals(): string[][] uses files, shell, secrets {
+  const door = modelRefusal.activeModelRefusalDoor()
+  let rows: string[][] = []
+  if (door == null) {
+    return rows
+  }
+  for (const row of modelRefusal.standingModelRefusals()) {
+    if (row.door == door && !rows.some(kept => kept[0] == row.id)) {
+      rows.push([row.id, row.words])
+    }
+  }
+  return rows
+}
+
+function withRefusalWords(options: ModelOption[]): ModelOption[] {
+  const refused = stated().refused
+  if (refused.length == 0) {
+    return options
+  }
+  return options.map(option => {
+    if (option.group != null || isSentinelValue(option.value) || option.unavailable != null) {
+      return option
+    }
+    const wanted = modelRefusal.modelRefusalId(stripContext1m(resolveWithSuffix(stripContext1m(option.value), false)))
+    const words = refused.find(row => row[0] == wanted)
+    return words == null ? option : { ...option, unavailable: words[1] }
+  })
+}
+
+function read() uses files, shell, secrets {
   let disabled: string[] = []
   for (const item of wirecore.list(wirecore.at(settings.getInitialSettings(), "engine"), "disabledProviders")) {
     if (item != null && item.kind == "string" && item.string.trim() != "") {
       disabled.push(item.string.trim().toLowerCase())
     }
   }
-  noted({ value: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION") ?? "", name: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION_NAME") ?? "", description: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION_DESCRIPTION") ?? "", disabled })
+  noted({ value: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION") ?? "", name: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION_NAME") ?? "", description: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION_DESCRIPTION") ?? "", disabled , roster: modelAllowlist.rosterEntries(), pins: pinnedModelIds.readOverrides(), refused: standingRefusals() })
 }
 
 function anthropicNotSignedInReason(): string {
@@ -596,7 +625,12 @@ function isProviderDisabled(provider: string | null): bool {
 }
 
 function applyModelAllowlist(options: ModelOption[]): ModelOption[] {
-  return options.filter(opt => !isProviderDisabled(providerOfModelOption(opt)))
+  const held = stated()
+  const offered = options.filter(opt => !isProviderDisabled(providerOfModelOption(opt)))
+  if (held.roster == null) {
+    return offered
+  }
+  return offered.filter(opt => isProviderActionRow(opt.value) || modelAllowlist.allowedIn(opt.value, held.roster, held.pins))
 }
 
 function sectionRank(opt: ModelOption): int {
@@ -609,7 +643,7 @@ function getModelOptions(): ModelOption[] {
   if (own.value != "") {
     pushIfAbsent(options, { value: own.value, label: own.name != "" ? own.name : own.value, description: own.description })
   }
-  options = mergeAnthropicLiveRows(options, anthropicCatalogue.anthropicLiveUnion())
+  options = withRefusalWords(mergeAnthropicLiveRows(options, anthropicCatalogue.anthropicLiveUnion()))
   for (const gpt of getQualifiedGptOptions()) {
     pushIfAbsent(options, gpt)
   }

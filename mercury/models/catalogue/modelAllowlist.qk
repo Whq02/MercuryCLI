@@ -65,8 +65,24 @@ function hasMoreSpecificEntry(word: string, entries: string[]): bool {
   })
 }
 
-function roster(): json.Value uses files, shell {
-  return wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "roster")
+function rosterEntries(): string[] | null uses files, shell {
+  const raw = wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "roster")
+  if (raw == null) {
+    return null
+  }
+  if (raw.kind != "list") {
+    return []
+  }
+  return raw.list.map(entry => normalize(entry != null && entry.kind == "string" ? entry.string : json.stringify(entry)))
+}
+
+function overridden(id: string, overrides: string[][]): string {
+  for (const row of overrides) {
+    if (row[1] == id) {
+      return row[0]
+    }
+  }
+  return id
 }
 
 function prefixMatches(prefix: string, candidateResolved: string, asked: string | null): bool {
@@ -77,21 +93,19 @@ function prefixMatches(prefix: string, candidateResolved: string, asked: string 
   return named == null || named == asked
 }
 
-function isModelAllowed(model: string): bool uses files, shell {
-  const candidate = normalize(pinnedModelIds.resolveOverriddenModel(model))
+function allowedIn(model: string, entries: string[] | null, overrides: string[][]): bool {
+  const candidate = normalize(overridden(model, overrides))
   const candidateResolved = resolvedOf(candidate)
   const familyRoute = modelFamilies.routeOfFamilyWord(candidate)
   if ((familyRoute != null && modelOptions.isProviderDisabled(familyRoute)) || isModelFromDisabledProvider(candidateResolved) || isModelFromDisabledProvider(candidate)) {
     return false
   }
-  const raw = roster()
-  if (raw == null) {
+  if (entries == null) {
     return true
   }
-  if (raw.kind != "list" || raw.list.length == 0) {
+  if (entries.length == 0) {
     return false
   }
-  const entries = raw.list.map(entry => normalize(entry != null && entry.kind == "string" ? entry.string : json.stringify(entry)))
   for (const entry of entries) {
     if (entry != candidate) {
       continue
@@ -129,8 +143,12 @@ function isModelAllowed(model: string): bool uses files, shell {
   return false
 }
 
+function isModelAllowed(model: string): bool uses files, shell {
+  return allowedIn(model, rosterEntries(), pinnedModelIds.readOverrides())
+}
+
 function rosterRefusal(model: string): string | null uses files, shell {
-  if (roster() == null || isModelAllowed(model)) {
+  if (rosterEntries() == null || isModelAllowed(model)) {
     return null
   }
   const candidate = normalize(pinnedModelIds.resolveOverriddenModel(model))
