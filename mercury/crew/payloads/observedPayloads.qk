@@ -4,6 +4,10 @@ function clip(text: string, limit: int): string {
   return text.length <= limit ? text : `${text.slice(0, limit - 1)}\u{2026}`
 }
 
+function passedOnRecordsOf(_agentId: string): json.Value[] {
+  return []
+}
+
 function observedLeaseHandoffs(transfer: LeaseHandoffFact): crewPayloads.LeaseHandoff[] {
   let groups: string[][] = []
   let open: string[] = []

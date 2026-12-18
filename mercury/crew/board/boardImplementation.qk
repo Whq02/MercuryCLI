@@ -217,7 +217,7 @@ function press(mut state: State, all: boardChat.ChatRow[], key: keys.Key, width:
   return false
 }
 
-type Input = { op: string, seat?: string, team?: string, clientOpId?: string, kind?: string, corrects?: string, text?: string, threadId?: string, replyTo?: string, taskId?: string, about?: string, mentions?: string[], to?: string[], relatedTasks?: string[], files?: string[], refs?: boardStore.Ref[], payloads?: string[], urgent?: bool, since?: int, snapshot?: int, thread?: string, task?: string, mentioned?: string, acknowledge?: string[] }
+type Input = { op: string, seat?: string, team?: string, clientOpId?: string, kind?: string, corrects?: string, text?: string, threadId?: string, replyTo?: string, taskId?: string, about?: string, mentions?: string[], to?: string[], relatedTasks?: string[], files?: string[], refs?: boardStore.Ref[], urgent?: bool, since?: int, snapshot?: int, thread?: string, task?: string, mentioned?: string, acknowledge?: string[] }
 
 type Answer = { text: string, failed: bool }
 
@@ -233,13 +233,12 @@ function validated(given: json.Value, _use: tool.Use): string {
   const input = json.parse<Input>(json.stringify(given)) catch {
     return ""
   }
-  if (input.payloads != null && input.op != "post") {
+  const payloads = wirecore.at(given, "payloads")
+  if (payloads != null && input.op != "post") {
     return prompts.BOARD_PAYLOADS_ON_POST
   }
-  if (input.payloads != null && input.payloads.length > 0) {
-    return prompts.CREW_PAYLOADS_NOT_YET
-  }
-  return ""
+  const written = payloadContracts.writtenPayloads(payloads, "payloads")
+  return written.ok ? "" : `${written.reason}. Nothing was posted.`
 }
 
 function call(given: json.Value, seat: string, callId: string): Answer uses files, shell, screen, network, clock, random, secrets {
@@ -279,10 +278,14 @@ function call(given: json.Value, seat: string, callId: string): Answer uses file
     if (input.urgent == true && urgent.length == 0) {
       return failed(p.agent != boardStore.LEAD ? prompts.BOARD_URGENT_LEAD_ONLY : prompts.BOARD_URGENT_NAMED)
     }
+    const sent = payloadContracts.sentPayloads(wirecore.at(given, "payloads"), seat, "payloads")
+    if (!sent.ok) {
+      return answered({ ok: false, reason: `${sent.reason}. Nothing was posted.` })
+    }
     const receipt = boardSeam.post(p, {
       clientOpId: input.clientOpId ?? `call:${callId}`, kind: input.kind ?? "", text: input.text ?? "", threadId: input.threadId ?? "", replyTo: input.replyTo ?? "",
       corrects: input.corrects ?? "", taskId: input.taskId ?? "", about: input.about ?? "", mentions: (input.mentions ?? []).concat(input.to ?? []),
-      relatedTasks: input.relatedTasks ?? [], files: input.files ?? [], refs: input.refs ?? [], lifecycle: boardStore.noLifecycle()
+      relatedTasks: input.relatedTasks ?? [], files: input.files ?? [], refs: input.refs ?? [], lifecycle: boardStore.noLifecycle(), payloads: sent.payloads.length == 0 ? null : sent.payloads
     }, false)
     if (!receipt.ok) {
       return failed(receipt.reason)

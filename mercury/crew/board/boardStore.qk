@@ -11,7 +11,7 @@ type Wait = { eventId: string, seq: int, version: int, predicate: Predicate, sta
 type Seat = { agent: string, name: string, team: string, captain: bool, state: "running" | "parked", wait: Wait | null }
 type Principal = { agent: string, name: string }
 type Lifecycle = { kind: "" | "launched" | "joined" | "parked" | "done", event: string, result: string }
-type Post = { clientOpId: string, kind: string, text: string, threadId: string, replyTo: string, corrects: string, taskId: string, about: string, mentions: string[], relatedTasks: string[], files: string[], refs: Ref[], lifecycle: Lifecycle, payloads?: crewPayloads.CrewPayload[] }
+type Post = { clientOpId: string, kind: string, text: string, threadId: string, replyTo: string, corrects: string, taskId: string, about: string, mentions: string[], relatedTasks: string[], files: string[], refs: Ref[], lifecycle: Lifecycle, payloads?: json.Value[] }
 type Event = {
   post: Post,
   seq: int,
@@ -800,7 +800,7 @@ function packetText(e: Event): string {
     return `${envelope}\n${OWNER_HEAD}: ${crewFrames.proseForCaller(text)}`
   }
   const payloads = e.post.payloads ?? []
-  return `${envelope}\n${crewFrames.proseForCaller(`[${seatName({ name: e.authorName == "" ? e.agent : e.authorName, captain: e.captain })}]${e.team == "" ? "" : ` [${e.team}]`} [${e.post.kind}]: ${text}`)}${payloads.length == 0 ? "" : `\n${crewPayloads.renderCrewPayloads(payloads)}`}`
+  return `${envelope}\n${crewFrames.proseForCaller(`[${seatName({ name: e.authorName == "" ? e.agent : e.authorName, captain: e.captain })}]${e.team == "" ? "" : ` [${e.team}]`} [${e.post.kind}]: ${text}`)}${payloads.length == 0 ? "" : `\n${payloadContracts.renderCrewPayloads(payloads)}`}`
 }
 
 function cutPost(text: string, seq: int): string {

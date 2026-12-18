@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "Crewmate", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: prompts.CREWMATE_WIRE_DESCRIPTION, schema: prompts.CREWMATE_SCHEMA, call: crewmateCall.call, checkPermissions: crewmateCall.checkPermissions, enabled: crewmateCall.enabled, manual, searchHint: prompts.CREWMATE_SEARCH_HINT, searchKeywords: ["swarm", "agents", "seats", "team", "launch", "wave", "delegate", "crew", "subagent"] }
+const TOOL: tool.Tool = { name: "Crewmate", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: prompts.CREWMATE_WIRE_DESCRIPTION, schema: prompts.CREWMATE_SCHEMA, payloadRecords: true, call: crewmateCall.call, checkPermissions: crewmateCall.checkPermissions, enabled: crewmateCall.enabled, manual, searchHint: prompts.CREWMATE_SEARCH_HINT, searchKeywords: ["swarm", "agents", "seats", "team", "launch", "wave", "delegate", "crew", "subagent"] }
 
 function offered(): agentDefinition.AgentDefinition[] uses files, shell, clock {
   const found = loadAgentsDir.getAgentDefinitionsWithOverrides(filesCwd.getOriginalCwd(), processState.getIsNonInteractiveSession())
