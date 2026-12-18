@@ -1,0 +1,103 @@
+const RPC_TIMEOUT_MS = 15000
+
+function carrierRpc(request: Map<string, json.Value>, timeoutMs: int): protocol.DaemonReply uses files, shell, network, clock {
+  return controlSocket.daemonControlRpc(request, { timeoutMs })
+}
+
+function said(reply: protocol.DaemonReply, key: string): string {
+  return protocol.text(reply.fields, key)
+}
+
+function saidOr(reply: protocol.DaemonReply, key: string, otherwise: string): string {
+  const value = protocol.text(reply.fields, key)
+  return value != "" ? value : otherwise
+}
+
+function yes(reply: protocol.DaemonReply, key: string): bool {
+  return protocol.flag(reply.fields, key)
+}
+
+function errorOr(reply: protocol.DaemonReply, otherwise: string): string {
+  return reply.error != "" ? reply.error : otherwise
+}
+
+function registeredControlAction(key: string): string | null {
+  const row = sessionVerbs.verb(key)
+  const face = row.daemon
+  if (face == null || face.op != sessionVerbs.daemonOp("sessionControl") || face.action == null || face.action == "") {
+    return null
+  }
+  return face.action
+}
+
+function registeredEmptyDetailAction(key: string): string | null {
+  const row = sessionVerbs.verb(key)
+  if (row.carrier != "empty-detail") {
+    return null
+  }
+  const runner = row.runner
+  if (runner == null || runner.from != "host" || runner.kind != "request") {
+    return null
+  }
+  return registeredControlAction(key)
+}
+
+function controlFrame(key: string, sessionId: string, fields: Map<string, json.Value>): Map<string, json.Value> {
+  let frame: Map<string, json.Value> = new Map()
+  frame.set("op", sessionVerbs.daemonOp("sessionControl"))
+  frame.set("action", registeredControlAction(key) ?? "")
+  frame.set("sessionId", sessionId)
+  frame.set("by", "operator")
+  for (const [k, v] of fields) {
+    frame.set(k, v)
+  }
+  return frame
+}
+
+function sendControlReceipt(sessionId: string, key: string, fields: Map<string, json.Value>): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  if (registeredControlAction(key) == null) {
+    return { outcome: "refused", detail: `unregistered control verb: ${key}` }
+  }
+  const reply = carrierRpc(controlFrame(key, sessionId, fields), RPC_TIMEOUT_MS)
+  if (!reply.ok) {
+    return { outcome: "refused", detail: errorOr(reply, "the daemon refused the verb") }
+  }
+  const detail = said(reply, "detail")
+  const words: string | null = detail != "" ? detail : null
+  if (said(reply, "outcome") == "applied") {
+    return { outcome: "applied", detail: words }
+  }
+  return { outcome: "refused", detail: words ?? `unexpected outcome ${saidOr(reply, "outcome", "undefined")}` }
+}
+
+function sendEmptyDetailControl(sessionId: string, key: string): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  if (registeredEmptyDetailAction(key) == null) {
+    return { outcome: "refused", detail: `unregistered control verb: ${key}` }
+  }
+  return sendControlReceipt(sessionId, key, new Map())
+}
+
+type Dialed = { receipt: connectorTypes.KitDialReceiptV1, settled: bool }
+
+function sendDialReceipt(sessionId: string, key: string, fields: Map<string, json.Value>, refused: string, unreachable: string): Dialed uses files, shell, network, clock, random, screen {
+  if (registeredControlAction(key) == null) {
+    return { receipt: { outcome: "refused", detail: `unregistered control verb: ${key}` }, settled: false }
+  }
+  const reply = carrierRpc(controlFrame(key, sessionId, fields), RPC_TIMEOUT_MS)
+  if (reply.code == "ENOCONN") {
+    debugLog.logForDebugging(`[engine-connector] daemon ${registeredControlAction(key) ?? key} failed: ${reply.error}`, "debug")
+    return { receipt: { outcome: "refused", detail: unreachable }, settled: false }
+  }
+  if (!reply.ok) {
+    return { receipt: { outcome: "refused", detail: errorOr(reply, refused) }, settled: false }
+  }
+  const detail = said(reply, "detail")
+  const words: string | null = detail != "" ? detail : null
+  return match (said(reply, "outcome")) {
+    "applied" => { receipt: { outcome: "applied", detail: words }, settled: true },
+    "queued" => { receipt: { outcome: "queued", detail: words }, settled: true },
+    "noop" => { receipt: { outcome: "noop", detail: words }, settled: true },
+    "refused" => { receipt: { outcome: "refused", detail: words }, settled: true },
+    _ => { receipt: { outcome: "refused", detail: `unexpected outcome ${saidOr(reply, "outcome", "undefined")}` }, settled: false },
+  }
+}

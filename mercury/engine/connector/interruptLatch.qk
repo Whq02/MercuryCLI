@@ -1,0 +1,11 @@
+type InterruptLatchReleaseV1 = "idle" | "later-turn"
+
+function interruptLatchRelease(pressedAtMs: int, inFlight: bool, turnStartedAtMs: int | null): InterruptLatchReleaseV1 | null {
+  if (!inFlight) {
+    return "idle"
+  }
+  if (turnStartedAtMs != null && turnStartedAtMs >= pressedAtMs) {
+    return "later-turn"
+  }
+  return null
+}

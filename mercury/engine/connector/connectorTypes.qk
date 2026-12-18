@@ -5,9 +5,75 @@ type SendReceiptV1 =
   | { state: "pending", detail: string }
   | { state: "refused", detail: string }
 
+type SendWordsOptions = {
+  mode?: string,
+  pastedContents?: Map<int, configSchema.PastedContent>,
+  fromKeybinding?: bool,
+  metaFrom?: string,
+  clientMessageId?: string
+}
+
+type EngineConnectorV1 = { carrier: EngineCarrierKind, sessionId: string }
+
 type RecallableSendV1 = { clientMessageId: string, text: string }
 
+type WithdrawReceiptV1 = {
+  withdrawn: bool,
+  text?: string,
+  mode?: string,
+  pastedContents?: Map<int, configSchema.PastedContent>,
+  reason?: "taken" | "unknown" | "refused",
+  detail?: string,
+  retired?: bool
+}
+
+type SessionAskV1 = {
+  id: string,
+  ask: seatProjections.SessionAskProjectionV1,
+  toolName: string,
+  agentId?: string,
+  askedAt: int,
+  limitMs?: int
+}
+
+type AskAnswerV1 =
+  | { kind: "allow", updatedInput?: json.Value, permissionUpdates?: permissions.PermissionUpdate[], feedback?: string, contentBlocks?: json.Value[] }
+  | { kind: "deny", feedback?: string, contentBlocks?: json.Value[] }
+  | { kind: "abort" }
+
 type AskReceiptV1 = { ok: bool, detail?: string }
+
+type BoardPostReceiptV1 = {
+  ok: bool,
+  eventId?: string,
+  seq?: int,
+  replay?: bool,
+  address?: string,
+  recipients?: string[],
+  reason?: string,
+  candidates?: string[]
+}
+
+type ModelFactsV1 = {
+  effective: string,
+  effectiveSource?: "live" | "record" | "ambient",
+  main: string,
+  setting: string | null,
+  sessionPin: string | null,
+  effort?: string | null,
+  effortSent?: string | null,
+  pendingSwitch: { setting: string | null } | null
+}
+
+type McpToolEntryV1 = { name: string, description?: string }
+
+type McpToolsV1 = { server: string, state: string, tools: McpToolEntryV1[], omitted: int, detail?: string }
+
+type CheckpointFactsV1 = { capture: "on" | "off" | "unknown", restorable: string[], files?: string[], undo?: string }
+
+type RewindRequestV1 = { userMessageId: string, mode: string, dryRun?: bool, filePath?: string, undo?: bool }
+
+type RewindReceiptV1 = { outcome: string, mode: string, refusal?: string, detail?: string, dryRun?: bool, code?: string, conversation?: json.Value }
 
 type CrewmateControlReceiptV1 = { outcome: "applied" | "refused", detail?: string }
 

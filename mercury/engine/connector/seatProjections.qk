@@ -202,7 +202,7 @@ function safeName(sessionId: string): string {
 }
 
 function daemonDirOr(dir: string | null): string uses files, shell {
-  return dir ?? concourseStore.daemonHome() ?? "daemon"
+  return dir ?? controlSocket.daemonDir()
 }
 
 function sessionFactsDir(dir: string | null): string uses files, shell {

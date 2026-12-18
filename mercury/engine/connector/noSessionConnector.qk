@@ -1,0 +1,86 @@
+const NO_CHAT_OPEN = "no chat is open \u{2014} \u{21b5} New Session on the boot menu starts one"
+
+const REFUSED_NO_CHAT: connectorTypes.SendReceiptV1 = { state: "refused", detail: NO_CHAT_OPEN }
+
+const ZERO_USAGE: connectorTypes.UsageFactsV1 = {
+  totalCostUSD: 0.0,
+  totalAPIDurationMs: 0,
+  totalDurationMs: 0,
+  totalLinesAdded: 0,
+  totalLinesRemoved: 0,
+  totalInputTokens: 0,
+  totalOutputTokens: 0,
+  totalCacheReadInputTokens: 0,
+  totalCacheCreationInputTokens: 0,
+  hasUnknownModelCost: false
+}
+
+const NO_IDENTITY: connectorTypes.SeatIdentityV1 = { firstPartyApi: false, consoleBilling: false, claudeAiBilling: false, accountEmail: null }
+
+const NO_SPAWN_SWITCHES: seatProjections.SpawnSwitchFactsV1 = { subagents: { on: true, source: "default" }, workflows: { on: true, source: "default" } }
+
+const NO_CHECKPOINTS: connectorTypes.CheckpointFactsV1 = { capture: "off", restorable: [] }
+
+const EMPTY_WORK: connectorTypes.WorkRosterV1 = { rows: [], mission: [] }
+
+function noSessionConnector(): connectorTypes.EngineConnectorV1 {
+  return { carrier: "daemon", sessionId: "" }
+}
+
+function sendWords(): connectorTypes.SendReceiptV1 {
+  return REFUSED_NO_CHAT
+}
+
+function sendAgentNote(): connectorTypes.SendReceiptV1 {
+  return REFUSED_NO_CHAT
+}
+
+function dispatchSlash(): connectorTypes.SendReceiptV1 {
+  return REFUSED_NO_CHAT
+}
+
+function answerAsk(): connectorTypes.AskReceiptV1 {
+  return { ok: false, detail: NO_CHAT_OPEN }
+}
+
+function withdrawSend(): connectorTypes.WithdrawReceiptV1 {
+  return { withdrawn: false, reason: "refused", detail: NO_CHAT_OPEN }
+}
+
+function controlRefused(): connectorTypes.CrewmateControlReceiptV1 {
+  return { outcome: "refused", detail: NO_CHAT_OPEN }
+}
+
+function postBoard(): connectorTypes.BoardPostReceiptV1 {
+  return { ok: false, reason: NO_CHAT_OPEN }
+}
+
+function modelFacts(): connectorTypes.ModelFactsV1 uses files, shell, secrets {
+  const main = engineModel.getEngineModel()
+  return { effective: main, main, setting: null, sessionPin: null, pendingSwitch: null }
+}
+
+function setModel(): connectorTypes.ModelSwitchReceiptV1 {
+  return { state: "refused", detail: NO_CHAT_OPEN }
+}
+
+function kitRefused(): connectorTypes.KitDialReceiptV1 {
+  return { outcome: "refused", detail: NO_CHAT_OPEN }
+}
+
+function mcpTools(serverName: string): connectorTypes.McpToolsV1 {
+  return { server: serverName, state: "unavailable", tools: [], omitted: 0, detail: NO_CHAT_OPEN }
+}
+
+function rewind(req: connectorTypes.RewindRequestV1): connectorTypes.RewindReceiptV1 {
+  return { outcome: "refused", mode: req.mode, refusal: "no-chat", detail: NO_CHAT_OPEN }
+}
+
+function setPermissionMode(): connectorTypes.PermissionModeReceiptV1 {
+  return { outcome: "noop", detail: "no session is focused" }
+}
+
+function workspace(): connectorTypes.WorkspaceFactsV1 uses files, shell {
+  const cwd = filesCwd.getCwd("")
+  return { cwd, originalCwd: cwd, projectRoot: cwd }
+}

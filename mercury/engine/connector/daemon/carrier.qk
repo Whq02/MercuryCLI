@@ -1,0 +1,79 @@
+const BUSY_STALL_MS = 45000
+const CARRIER_GONE_TICKS = 3
+const CARRIER_GONE_WORDS = "the background daemon ended \u{2014} the next prompt starts a new one"
+
+type Verdict = "alive" | "gone" | "unknown"
+
+type State = {
+  busyStallSinceMs: int | null,
+  goneTicks: int,
+  goneAtFactsMs: int | null,
+  seen: bool
+}
+
+function fresh(): State {
+  return { busyStallSinceMs: null, goneTicks: 0, goneAtFactsMs: null, seen: false }
+}
+
+function gone(s: State): bool {
+  return s.goneAtFactsMs != null
+}
+
+function noteAlive(mut s: State) {
+  s.seen = true
+}
+
+function armBusyStall(mut s: State, now: int) {
+  s.busyStallSinceMs = now
+}
+
+function disarmBusyStall(mut s: State) {
+  s.busyStallSinceMs = null
+}
+
+function busyStalled(s: State, now: int): bool {
+  const since = s.busyStallSinceMs
+  return since != null && now - since >= BUSY_STALL_MS
+}
+
+function carrierVerdict(mut s: State): Verdict uses files, shell {
+  const state = controlSocket.readDaemonState()
+  if (state == null) {
+    return s.seen ? "gone" : "unknown"
+  }
+  if (state.state == "stopping" || !ownerWatch.isProcessAlive(state.pid)) {
+    return "gone"
+  }
+  s.seen = true
+  return "alive"
+}
+
+function probed(mut s: State, verdict: Verdict, factsAtMs: int): bool {
+  if (s.goneAtFactsMs != null) {
+    return false
+  }
+  if (verdict != "gone") {
+    s.goneTicks = 0
+    return false
+  }
+  s.goneTicks += 1
+  if (s.goneTicks < CARRIER_GONE_TICKS) {
+    return false
+  }
+  s.goneAtFactsMs = factsAtMs
+  s.busyStallSinceMs = null
+  return true
+}
+
+function factsFromCarrier(mut s: State, next: seatProjections.SessionFactsV1): seatProjections.SessionFactsV1 {
+  const goneAt = s.goneAtFactsMs
+  if (goneAt == null) {
+    return next
+  }
+  if (next.atMs != goneAt) {
+    s.goneAtFactsMs = null
+    s.goneTicks = 0
+    return next
+  }
+  return daemonFacts.stripped(next)
+}
