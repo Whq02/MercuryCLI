@@ -1,0 +1,164 @@
+const LABEL_CELLS = 10
+
+function DebugRow(label: string, rows: string[]): string[] {
+  const shown = glyphs.truncateToWidth(label, LABEL_CELLS)
+  const head = ThemedText.dimColor(`${repeat(" ", LABEL_CELLS - wrap.width(shown)).join("")}${shown}`)
+  const blank = repeat(" ", LABEL_CELLS).join("")
+  return rows.length == 0 ? [head] : rows.map((row, i) => `${i == 0 ? head : blank} ${row}`)
+}
+
+function ruleValuesOf(updates: permissions.PermissionUpdate[]): permissions.PermissionRuleValue[] {
+  let values: permissions.PermissionRuleValue[] = []
+  for (const update of updates) {
+    if (update.type == "addRules") {
+      for (const rule of update.rules) {
+        values.push(rule)
+      }
+    }
+  }
+  return values
+}
+
+function lastModeOf(updates: permissions.PermissionUpdate[]): permissionMode.PermissionMode | null {
+  let mode: permissionMode.PermissionMode | null = null
+  for (const update of updates) {
+    if (update.type == "setMode") {
+      mode = update.mode
+    }
+  }
+  return mode
+}
+
+function behaviorStatus(behavior: "allow" | "deny" | "ask" | "passthrough"): StatusIcon.StatusIconStatus {
+  switch (behavior) {
+    case "allow":
+      return "success"
+    case "deny":
+      return "error"
+    case "ask":
+      return "warning"
+    case "passthrough":
+      return "info"
+  }
+}
+
+function bold(text: string): string {
+  return style.paint(text, { ...style.plain(), bold: true })
+}
+
+function leaseJson(reason: string, refusal: permissions.LeaseRefusal): string {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("kind", { kind: "string", string: refusal.kind })
+  fields.set("target", { kind: "string", string: refusal.target })
+  const leasedPath = refusal.leasedPath
+  if (leasedPath != null) {
+    fields.set("leasedPath", { kind: "string", string: leasedPath })
+  }
+  const holder = refusal.holder
+  if (holder != null) {
+    fields.set("holder", { kind: "string", string: holder })
+  }
+  const holderSeat = refusal.holderSeat
+  if (holderSeat != null) {
+    fields.set("holderSeat", { kind: "string", string: holderSeat })
+  }
+  fields.set("remedy", { kind: "string", string: refusal.remedy })
+  fields.set("message", { kind: "string", string: refusal.message })
+  let top: Map<string, json.Value> = new Map()
+  top.set("type", { kind: "string", string: "lease" })
+  top.set("reason", { kind: "string", string: reason })
+  top.set("refusal", { kind: "map", map: fields })
+  return json.stringify({ kind: "map", map: top })
+}
+
+function indented(rows: string[]): string[] {
+  return rows.map(row => `  ${row}`)
+}
+
+function DecisionReasonView(reason: permissions.PermissionDecisionReason | null, nested: bool, width: int): string[] {
+  if (reason == null) {
+    return [ThemedText.dimColor("undefined")]
+  }
+  switch (reason.type) {
+    case "rule":
+      return [glyphs.truncateMiddleToWidth(`the rule ${bold(permissionRuleParser.permissionRuleValueToString(reason.rule.ruleValue))} ${prompts.ruleSourceWords(reason.rule.source)}`, width)]
+    case "mode":
+      return [permissionMode.permissionModeTitle(reason.mode)]
+    case "workingDir":
+      return [glyphs.truncateMiddleToWidth(reason.reason, width)]
+    case "safetyCheck":
+      return [glyphs.truncateMiddleToWidth(reason.reason, width)]
+    case "other":
+      return [glyphs.truncateMiddleToWidth(reason.reason, width)]
+    case "guard":
+      return [glyphs.truncateMiddleToWidth(reason.reason, width)]
+    case "asyncAgent":
+      return [glyphs.truncateMiddleToWidth(reason.reason, width)]
+    case "bypassedAsk":
+      return [glyphs.truncateMiddleToWidth(`${permissionMode.permissionModeTitle(reason.mode)} allowed it; ${permissions.bypassedAskRoadWords(reason.road)} would have asked:`, width), ...indented(DecisionReasonView(reason.cause, true, max(1, width - 2)))]
+    case "permissionPromptTool":
+      return [glyphs.truncateMiddleToWidth(`${bold(reason.permissionPromptToolName ?? "unknown")} permission prompt tool`, width)]
+    case "hook":
+      return [glyphs.truncateMiddleToWidth(`${bold(reason.hookName)} hook${reason.reason != "" ? `: ${reason.reason}` : ""}`, width)]
+    case "subcommandResults": {
+      const theme = useMercuryTokens.theme()
+      let rows: string[] = []
+      for (const [subcommand, result] of reason.reasons) {
+        const subRules = result.behavior == "ask" || result.behavior == "passthrough" ? ruleValuesOf(result.suggestions ?? []) : []
+        rows.push(`${StatusIcon.StatusIcon(theme, behaviorStatus(result.behavior), false)} ${glyphs.truncateToWidth(subcommand, max(1, width - 2))}`)
+        for (const row of DecisionReasonView(result.decisionReason ?? null, true, max(1, width - 2))) {
+          rows.push(`  ${row}`)
+        }
+        if (!nested && subRules.length > 0) {
+          rows.push(`  ${ThemedText.dimColor(glyphs.truncateToWidth(`suggested rules: ${bold(subRules.map(permissionRuleParser.permissionRuleValueToString).join(", "))}`, max(1, width - 2)))}`)
+        }
+      }
+      return rows
+    }
+    case "lease":
+      return [glyphs.truncateMiddleToWidth(leaseJson(reason.reason, reason.refusal), width)]
+  }
+}
+
+function PermissionDecisionDebugInfo(decided: permissions.PermissionResult, toolName: string, width: int): string[] {
+  const inner = max(1, width - LABEL_CELLS - 1)
+  const suggestions = decided.behavior == "ask" || decided.behavior == "passthrough" ? decided.suggestions ?? [] : []
+  const suggestedRules = ruleValuesOf(suggestions)
+  const suggestedMode = lastModeOf(suggestions)
+  const suggestedToolNames = suggestedRules.map(rule => rule.toolName)
+  const unreachableRules = shadowedRuleDetection.detectUnreachableRules(permissionDoor.toolPermissionContext()).filter(item => suggestedToolNames.length > 0 ? suggestedToolNames.includes(item.rule.ruleValue.toolName) : toolName != "" && item.rule.ruleValue.toolName == toolName)
+  let rows = DebugRow("Behavior", [decided.behavior])
+  if (decided.behavior != "allow" && decided.message != "") {
+    rows = [...rows, ...DebugRow("Message", [glyphs.truncateMiddleToWidth(decided.message, inner)])]
+  }
+  rows = [...rows, ...DebugRow("Reason", DecisionReasonView(decided.decisionReason ?? null, false, inner))]
+  let offered: string[] = []
+  if (suggestedRules.length == 0 && suggestedMode == null) {
+    offered.push(ThemedText.dimColor("None"))
+  }
+  if (suggestedRules.length > 0) {
+    offered.push("Rules")
+    for (const rule of suggestedRules) {
+      offered.push(` - ${permissionRuleParser.permissionRuleValueToString(rule)}`)
+    }
+  }
+  if (suggestedMode != null) {
+    offered.push(`Mode: ${permissionMode.permissionModeTitle(suggestedMode)}`)
+  }
+  rows = [...rows, ...DebugRow("Suggestions", offered)]
+  if (unreachableRules.length > 0) {
+    const t = useMercuryTokens.tokens()
+    rows.push("")
+    rows.push(color.paint(`${widgetsTheme.stateStyleOf(t, "gated").glyph} Unreachable rules (${unreachableRules.length})`, useMercuryTokens.theme().warning))
+    for (const item of unreachableRules) {
+      rows.push(`  ${bold(permissionRuleParser.permissionRuleValueToString(item.rule.ruleValue))}`)
+      for (const line of wrap.lines(item.reason, max(1, width - 2))) {
+        rows.push(`  ${ThemedText.dimColor(line)}`)
+      }
+      for (const line of wrap.lines(`Fix: ${item.fix}`, max(1, width - 2))) {
+        rows.push(`  ${ThemedText.dimColor(line)}`)
+      }
+    }
+  }
+  return rows
+}

@@ -216,11 +216,6 @@ function askedCall(t: tool.Tool, given: json.Value, use: tool.Use, decided: perm
   return settle == null ? decided : settle(given, decided, use.seat) ?? decided
 }
 
-function reasonType(decided: permissions.PermissionResult): string {
-  const reason = decided.decisionReason
-  return reason == null ? "" : `${reason.type}`
-}
-
 door function waited(seat: string, ms: int) {
   askWaits.set(seat, (askWaits.get(seat) ?? 0) + ms)
 }
@@ -294,7 +289,7 @@ function answeredByHost(t: tool.Tool, given: json.Value, use: tool.Use, decided:
 }
 
 function answeredOnCard(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random {
-  const answer = QuestionPermissionRequest.settle(useChatAsks.wait(PermissionRequest.askFor(t, given, use, decided, askReason(decided), reasonType(decided))), given)
+  const answer = QuestionPermissionRequest.settle(useChatAsks.wait(PermissionRequest.askFor(t, given, use, decided)), given)
   if (answer.outcome == "deny") {
     const message = rejection(use.seat, answer.feedback)
     return { behavior: "deny", message, decisionReason: { type: "permissionPromptTool", permissionPromptToolName: t.name, toolResult: answerWire("deny", message) } }

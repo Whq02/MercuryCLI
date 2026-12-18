@@ -8,7 +8,8 @@ type Ask = {
   description: string,
   folder: string,
   crewmate: string,
-  reason: string,
+  decided: permissions.PermissionResult,
+  debugHint: bool,
   input?: json.Value,
   shell?: ShellFacts,
   file?: FilePermissionDialog.FileFacts,
@@ -31,7 +32,7 @@ type Seed = { prefix: string | null, hadWildcard: bool }
 
 type Answered = { id: string, source: "local" | "session", answer: Answer }
 
-type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool, question: QuestionPermissionRequest.State | null, expanded: bool, explaining: bool, explained: Explained }
+type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool, question: QuestionPermissionRequest.State | null, expanded: bool, explaining: bool, explained: Explained, debug: bool }
 
 type Pressed = { state: State, answer: Answer | null, edit?: string, explain?: bool }
 
@@ -113,22 +114,22 @@ function powershellSeed(command: string): Seed {
 
 function start(ask: Ask): State {
   if (ask.toolName == QuestionPermissionRequest.ASK_USER_QUESTION) {
-    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: QuestionPermissionRequest.start(), expanded: false, explaining: false, explained: UNEXPLAINED }
+    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: QuestionPermissionRequest.start(), expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
   }
   const facts = ask.shell
   if (facts == null || facts.suggestions.length == 0) {
-    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: null, expanded: false, explaining: false, explained: UNEXPLAINED }
+    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
   }
   if (ask.toolName == POWERSHELL_TOOL_NAME) {
     const seeded = powershellSeed(ask.text)
     const text = seeded.prefix
     const editable = text != null && editableCanRepresent(facts.suggestions, POWERSHELL_TOOL_NAME)
-    return { ask, prompt: PermissionPrompt.seeded(editable ? (text ?? "") : ""), canEdit: editable, hadWildcard: seeded.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED }
+    return { ask, prompt: PermissionPrompt.seeded(editable ? (text ?? "") : ""), canEdit: editable, hadWildcard: seeded.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
   }
   const seed = seedEditablePrefix(ask.text, facts.suggestions, facts.reasonType)
   const prefix = seed.prefix
   const canEdit = prefix != null && editableCanRepresent(facts.suggestions, SHELL_TOOL_NAME) && (facts.reasonType != "subcommandResults" || suggestedBashRuleContents(facts.suggestions).length <= 1)
-  return { ask, prompt: PermissionPrompt.seeded(canEdit ? (prefix ?? "") : ""), canEdit, hadWildcard: seed.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED }
+  return { ask, prompt: PermissionPrompt.seeded(canEdit ? (prefix ?? "") : ""), canEdit, hadWildcard: seed.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
 }
 
 function options(s: State): PermissionPrompt.Option[] {
@@ -168,6 +169,9 @@ function press(s: State, key: keys.Key, columns: int, mode: string): Pressed {
   }
   if (key.name == "text" && key.ctrl && key.text == "f" && !key.alt) {
     return { state: { ...s, expanded: !s.expanded }, answer: null }
+  }
+  if (key.name == "text" && key.ctrl && key.text == "d" && !key.alt && s.ask.kind == "shell") {
+    return { state: { ...s, debug: !s.debug }, answer: null }
   }
   const shellFacts = s.ask.shell
   if (key.name == "text" && key.ctrl && key.text == "e" && !key.alt && shellFacts != null && shellFacts.explainable) {
@@ -299,24 +303,34 @@ function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null,
   const ask = s.ask
   const file = ask.file
   if (file != null) {
-    return FilePermissionDialog.FilePermissionDialog(file, s.prompt, ask.crewmate, queue, mode, s.expanded, columns, termRows)
+    return FilePermissionDialog.FilePermissionDialog(file, s.prompt, ask.crewmate, queue, mode, s.expanded, PermissionRuleExplanation.PermissionRuleExplanation(ask.decided, mode, PermissionDialog.contentWidth(columns)), columns, termRows)
   }
   const width = PermissionDialog.contentWidth(columns)
   const choices = options(s)
-  const reason: string[] = ask.reason == "" ? [] : wrap.lines(ask.reason, width)
   if (ask.kind == "shell") {
     const explainable = ask.shell != null && ask.shell.explainable
+    const theme = useMercuryTokens.theme()
+    const command = ConsentBodyText(ask.text, " (the whole command runs)", "", width, termRows, s.expanded).map(row => s.explaining ? ThemedText.dimColor(row) : row)
+    const warning = ask.shell == null ? "" : ask.shell.warning
+    const besideTheReason = command.length + (s.explaining || ask.description == "" ? 0 : consentReasonBudget.drawnRows(ask.description, width)) + (ask.folder == "" ? 0 : consentReasonBudget.drawnRows(`in ${ask.folder}`, width)) + (ask.crewmate == "" ? 0 : 1) + (warning == "" ? 0 : consentReasonBudget.drawnRows(warning, width)) + choices.length
+    const cutReason = consentReasonBudget.reasonCutToFit(ask.decided.decisionReason ?? null, width, termRows - consentReasonBudget.ROWS_ROUND_THE_CARD_TEXT - besideTheReason)
+    const explained = cutReason == null ? ask.decided : { ...ask.decided, decisionReason: cutReason }
     const body = [
-      ...ConsentBodyText(ask.text, " (the whole command runs)", "", width, termRows, s.expanded).map(row => s.explaining ? ThemedText.dimColor(row) : row),
+      ...command,
       ...(s.explaining ? [] : dimmed(ask.description, width)),
       ...dimmed(ask.folder == "" ? "" : `in ${ask.folder}`, width),
       ...explanationRows(s, ask.description, width, now),
-      ...(ask.shell == null || ask.shell.warning == "" ? [] : wrap.lines(ask.shell.warning, width).map(row => color.paint(row, useMercuryTokens.theme().warning))),
-      ...reason,
-      style.paint(PermissionPrompt.QUESTION, { ...style.plain(), bold: true }),
-      ...PermissionPrompt.rows(s.prompt, choices, width, t)
+      ...(s.debug ? PermissionDecisionDebugInfo.PermissionDecisionDebugInfo(ask.decided, ask.toolName, width) : [
+        ...(warning == "" ? [] : wrap.lines(warning, width).map(row => color.paint(row, theme.warning))),
+        ...PermissionRuleExplanation.PermissionRuleExplanation(explained, mode, width),
+        style.paint(PermissionPrompt.QUESTION, { ...style.plain(), bold: true }),
+        ...PermissionPrompt.rows(s.prompt, choices, width, t)
+      ])
     ]
-    return [...PermissionDialog.PermissionDialog(ask.title, "", ask.crewmate, queue, mode, body, columns), "", color.paint(`esc cancel${PermissionPrompt.canAmend(s.prompt, choices) ? " \u{b7} tab amend" : ""}${explainable ? ` \u{b7} ctrl+e ${s.explaining ? "hide" : "explain"}` : ""}`, useMercuryTokens.theme().subtle)]
+    const hints = `esc cancel${PermissionPrompt.canAmend(s.prompt, choices) ? " \u{b7} tab amend" : ""}${explainable ? ` \u{b7} ctrl+e ${s.explaining ? "hide" : "explain"}` : ""}`
+    const debugHint = ask.debugHint ? "ctrl+d debug" : ""
+    const gap = max(1, columns - wrap.width(hints) - wrap.width(debugHint))
+    return [...PermissionDialog.PermissionDialog(ask.title, "", ask.crewmate, queue, mode, body, columns), "", color.paint(debugHint == "" ? hints : `${hints}${repeat(" ", gap).join("")}${debugHint}`, theme.subtle)]
   }
   const card = ask.card
   if (card == null) {
@@ -333,7 +347,7 @@ function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null,
     ...card.lines.flatMap(line => wrap.lines(line, width)),
     ...(card.lead == "" ? nothing : wrap.lines(card.lead, width)),
     ...dimmed(card.description, width),
-    ...(card.unexplained == true ? nothing : reason),
+    ...(card.unexplained == true ? nothing : PermissionRuleExplanation.PermissionRuleExplanation(ask.decided, mode, width)),
     ...(card.prompt ? PermissionPrompt.PermissionPrompt(card.question, s.prompt, choices, width, t) : [style.paint(card.question, { ...style.plain(), bold: true }), ...PermissionPrompt.rows(s.prompt, choices, width, t)])
   ]
   return PermissionDialog.PermissionDialog(card.title, "", ask.crewmate, queue, mode, body, columns)
@@ -501,7 +515,8 @@ function sentOrStarted(toolName: string, given: json.Value, command: string | nu
   return out
 }
 
-function askFor(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult, reason: string, reasonType: string): Ask uses files, shell, screen, clock, random {
+function askFor(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): Ask uses files, shell, screen, clock, random {
+  const reasonType = reasonTypeOf(decided.decisionReason ?? null)
   const shellOf = t.shellCommandOf
   const command = shellOf == null ? null : shellOf(given)
   const shell = shellCard(t.name) && command != null
@@ -513,5 +528,5 @@ function askFor(t: tool.Tool, given: json.Value, use: tool.Use, decided: permiss
   }
   const file = shell ? null : FilePermissionDialog.factsFor(t, given, use.seat)
   const card = shell || file != null ? null : cardFor({ toolName: t.name, given, description: describedFor(t.name, given, t.description), command, seat: use.seat, suggestions: decided.suggestions ?? [], reasonType: reasonTypeOf(decided.decisionReason ?? null), reasonText: reasonTextOf(decided.decisionReason ?? null), message: decided.message })
-  return { id: use.id, source: "local", toolName: t.name, kind: shell ? "shell" : file != null ? "file" : "card", title: shell ? `${t.name} command` : "Tool use", text: shell ? command ?? "" : "", description: shell ? shellDescription(t.name, given) : "", folder, crewmate: use.seat, reason, input: given, shell: shell ? shellFacts(t.name, command ?? "", offered, reasonType, filesCwd.getOriginalCwd()) : null, file, card }
+  return { id: use.id, source: "local", toolName: t.name, kind: shell ? "shell" : file != null ? "file" : "card", title: shell ? `${t.name} command` : "Tool use", text: shell ? command ?? "" : "", description: shell ? shellDescription(t.name, given) : "", folder, crewmate: use.seat, decided, debugHint: debugLog.isDebugMode(), input: given, shell: shell ? shellFacts(t.name, command ?? "", offered, reasonType, filesCwd.getOriginalCwd()) : null, file, card }
 }
