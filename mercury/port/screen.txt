@@ -968,3 +968,4 @@ src/screen/chat/useSovereignKillswitch.ts -> mercury/screen/chat/Chat.qk (folded
 src/screen/chat/useSessionTitleMint.ts -> mercury/screen/chat/Chat.qk (waits for screen/concourse-model/sessionTitleMint.ts, whose watch the window starts at open)
 src/screen/concourse-model/sessionTitle.ts -> mercury/screen/concourse-model/sessionTitle.qk
 src/screen/concourse-model/closeChordSlot.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the board reads its own ⌃x ⌃x, so no slot hands the chord to it)
+src/screen/mcp/elicitation-dialog/form.tsx -> mercury/screen/mcp/elicitation-dialog/elicitationForm.qk (a date-time value reads as the locale writes the date until intl has today's date-time style)
