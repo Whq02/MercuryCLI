@@ -983,3 +983,8 @@ src/screen/concourse/workerTranscriptFold.ts -> mercury/screen/concourse/Session
 src/screen/concourse/screen/stage.tsx -> mercury/screen/concourse/ConcourseScreen.qk (folded: paint, paintCompact and withModals)
 src/screen/frame-rate/fpsTracker.ts -> mercury/screen/frame-rate/fpsTracker.qk
 src/screen/frame-rate/fpsMetrics.tsx -> mercury/screen/frame-rate/fpsTracker.qk (folded: no React context; the renderer records each frame and the cost save reads it)
+src/screen/event-hooks-menu/HooksConfigMenu.tsx -> mercury/screen/event-hooks-menu/HooksConfigMenu.qk (the hooks are read when the menu opens)
+src/screen/event-hooks-menu/SelectEventMode.tsx -> mercury/screen/event-hooks-menu/SelectEventMode.qk
+src/screen/event-hooks-menu/SelectMatcherMode.tsx -> mercury/screen/event-hooks-menu/SelectMatcherMode.qk
+src/screen/event-hooks-menu/SelectHookMode.tsx -> mercury/screen/event-hooks-menu/SelectHookMode.qk
+src/screen/event-hooks-menu/ViewHookMode.tsx -> mercury/screen/event-hooks-menu/ViewHookMode.qk
