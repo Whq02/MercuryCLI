@@ -1,0 +1,278 @@
+type Capabilities = { holds_asks: bool, elicitation: bool, partial_rows: bool, fs_read_text_file?: bool, fs_write_text_file?: bool, terminal?: bool, models?: bool }
+
+type FileCheckpointsFact = { capture: bool, source: "interactive" | "seat" | "initialize" | "setting" | "headless" }
+
+type HostName = { name: string, version: string }
+
+type InitializeParams = { protocol: int, host: HostName, capabilities: Capabilities, schema?: Map<string, json.Value>, file_checkpoints?: bool }
+
+type RunnerName = { version: string, pid: int }
+
+type ModelOffer = { value: string, name: string }
+
+type InitializeResult = { protocol: int, runner: RunnerName, session_id: string | null, file_checkpoints?: FileCheckpointsFact, model?: string, models?: ModelOffer[] }
+
+type PermissionRequestParams = { kind: "tool", tool_use_id: string, tool_name: string, input: Map<string, json.Value>, title?: string, display_name?: string, description?: string, suggestions?: json.Value[], blocked_path?: string, cwd?: string, reason?: string, reason_detail?: json.Value, agent_id?: string, mode?: string, request_id?: string, virtual?: bool }
+
+type PermissionAnswer = { outcome: "allow", input?: Map<string, json.Value>, rules?: json.Value[], by?: string } | { outcome: "deny", message?: string, stop?: bool, by?: string }
+
+type ElicitationRequestParams = { server: string, message: string, mode?: "form" | "url", url?: string, elicitation_id?: string, schema?: Map<string, json.Value>, title?: string }
+
+type ElicitationAnswer = { action: "accept" | "decline" | "cancel", content?: Map<string, json.Value> }
+
+type CloudSeatCard = { title: string, subtitle: string, lines: string[], yesLabel: string, cancelLabel: string, legend: string }
+
+type CloudSeatAskParams = { card: CloudSeatCard }
+
+type CloudSeatAskResult = { outcome: "approved" } | { outcome: "declined", reason: string } | { outcome: "no-screen", reason: string }
+
+type ClaimParams = { session_id: string, model?: string, model_sign_outs?: int, agy_generation?: string, mode?: string, effort?: string, resume?: bool, restart_reason?: string, title?: string, openai_catalogue?: json.Value }
+
+type ClaimResult = { session_id: string }
+
+type ProjectQueryParams = { op: "sessions" | "rows" | "send" | "recall" | "resources" | "resource", session_id?: string, limit?: int, before?: int, sender?: string, message?: string, message_id?: string, query?: string, ref?: string }
+
+type Applied = "now" | "turn_end"
+
+type SetModelParams = { model?: string, words?: string, replaced_default?: string }
+
+type SetModelResult = { model: string, at: Applied }
+
+type SetEffortParams = { effort: string }
+
+type SetEffortResult = { effort: string, at: Applied }
+
+type SetModeParams = { mode: string }
+
+type SetModeResult = { mode: string }
+
+type SpawnSwitch = "subagents" | "workflows"
+
+type SetSpawnSwitchParams = { on: bool }
+
+type SetSpawnSwitchResult = { on: bool, at: Applied }
+
+type McpActionParams = { name: string, action: "authenticate" | "reconnect" | "cancel-auth" }
+
+type McpActionResult = { outcome: "applied" | "refused", detail?: string }
+
+type McpToolsParams = { name: string }
+
+type McpToolEntry = { name: string, registered_as: string, description: string, description_cut?: bool, input_schema: Map<string, json.Value>, schema_withheld_bytes?: int, loading: "deferred" | "listed" | "held" }
+
+type McpToolsResult = { server: string, state: "connected" | "needs-auth" | "failed" | "disabled" | "pending" | "absent", tools: McpToolEntry[], omitted: int, detail?: string }
+
+type SetKitParams = { kit: json.Value }
+
+type SetKitResult = { applied: bool, connected: string[], disconnected: string[], errors: Map<string, string> }
+
+type RewindParams = { user_message_id: string, mode: "code" | "conversation" | "both", dry_run?: bool }
+
+type FileRestoreParams = { action: "restore", user_message_id: string, file_path: string, dry_run?: bool } | { action: "undo", user_message_id: string, dry_run?: bool }
+
+type PauseGateParams = { paused: bool }
+
+type PauseGateResult = { paused: bool, parked: int, changed: bool }
+
+type ScreenCompanionParams = { took: int[] }
+
+type BoardPostParams = { client_op_id: string, channel: "general" | "team" | "whisper", target?: string, text: string }
+
+type QuiesceParams = { action: "prepare" | "commit" | "cancel", token: string }
+
+type QuiesceResult = { token: string, phase: string }
+
+type LeaveResult = { ledger: "closed" | "absent", note?: "stored" | "skipped" | "none" }
+
+type WithdrawParams = { id: string }
+
+type WithdrawTaken = { withdrawn: bool, text?: string, reason?: "taken" | "unknown" }
+
+type InterruptParams = { hard?: bool, op_id?: string, turn_id?: string }
+
+type InterruptResult = { interrupted: bool }
+
+type AgentParams = { agent_id: string, note?: string }
+
+type BackgroundShellResult = { taken: int }
+
+type SendNowResult = { queued: int, released: int, crewmates: int, shells: int }
+
+type ScheduleEditParams = { edit: json.Value }
+
+type Preflight = { state: string, expires_at?: int, before_fire?: bool, retry_at?: int }
+
+type ScheduleEditResult = { outcome: "applied" | "noop" | "refused", detail?: string, schedule_id?: string, next_fire_ms?: int, time_zone?: string, family?: string, preflight?: Preflight }
+
+type ScheduleRosterParams = { schedules: json.Value }
+
+type CancelRequestParams = { request_id: int, reason?: string }
+
+type FsReadParams = { path: string, line?: int, limit?: int }
+
+type FsReadResult = { content: string }
+
+type FsWriteParams = { path: string, content: string }
+
+type EnvPair = { name: string, value: string }
+
+type TerminalCreateParams = { command: string, args?: string[], env?: EnvPair[], cwd?: string, output_byte_limit?: int }
+
+type TerminalCreateResult = { terminal_id: string }
+
+type TerminalIdParams = { terminal_id: string }
+
+type ExitStatus = { exit_code?: int, signal?: string }
+
+type TerminalOutputResult = { output: string, truncated: bool, exit_status?: ExitStatus }
+
+type SessionAppliedParams = { request_id: int, verb: "set_model" | "set_effort" | "set_spawn_switch", model?: string, effort?: string, on?: bool }
+
+type ElicitationCompleteParams = { server: string, elicitation_id: string }
+
+type QueueAck = { accepted: bool, reason?: string }
+
+function methodOf(name: string): sessionVerbs.RunnerFaceSpec | null {
+  for (const row of sessionVerbs.SESSION_VERBS) {
+    const face = row.runner
+    if (face != null && face.name == name) {
+      return face
+    }
+  }
+  return null
+}
+
+function isMethodName(name: string): bool {
+  return methodOf(name) != null
+}
+
+function methodsFrom(sender: "host" | "runner", kind: sessionVerbs.MethodKind | null): sessionVerbs.RunnerFaceSpec[] {
+  let out: sessionVerbs.RunnerFaceSpec[] = []
+  for (const row of sessionVerbs.SESSION_VERBS) {
+    const face = row.runner
+    if (face != null && (face.from == sender || face.from == "both") && (kind == null || face.kind == kind)) {
+      out.push(face)
+    }
+  }
+  return out
+}
+
+function scopeOf(name: string): sessionVerbs.MethodScope {
+  return methodOf(name)?.scope ?? "none"
+}
+
+function deadlineOf(name: string): int | null {
+  return methodOf(name)?.deadlineMs
+}
+
+function given(params: json.Value): json.Value {
+  return params == null ? { kind: "map", map: new Map() } : params
+}
+
+function object(value: json.Value): bool {
+  return value != null && value.kind == "map"
+}
+
+function positive(value: json.Value, key: string): bool {
+  const found = wirecore.at(value, key)
+  return found != null && found.kind == "int" && found.int > 0
+}
+
+function nonEmpty(value: json.Value, key: string, most: int): bool {
+  const found = wirecore.at(value, key)
+  return found != null && found.kind == "string" && found.string.length >= 1 && found.string.length <= most
+}
+
+function rowShaped(value: json.Value): bool {
+  return object(value) && wirecore.at(value, "type") != null && wirecore.at(value, "type")?.kind == "string"
+}
+
+function paramsFit(name: string, params: json.Value): bool {
+  const v = given(params)
+  switch (name) {
+    case "initialize": return v is InitializeParams
+    case "session/claim": return v is ClaimParams
+    case "project/query": return v is ProjectQueryParams
+    case "session/facts": return object(v)
+    case "session/set_model": return v is SetModelParams
+    case "session/set_effort": return v is SetEffortParams
+    case "session/set_mode": return v is SetModeParams
+    case "session/set_spawn_switch": return spawnSwitch(v, false) && v is SetSpawnSwitchParams
+    case "mcp/action": return nonEmpty(v, "name", 200) && v is McpActionParams
+    case "mcp/tools": return nonEmpty(v, "name", 200) && v is McpToolsParams
+    case "session/set_kit": return v is SetKitParams
+    case "session/rewind": return v is RewindParams
+    case "session/file_restore": return v is FileRestoreParams
+    case "session/pause_gate": return v is PauseGateParams
+    case "session/screen_companion": return v is ScreenCompanionParams
+    case "session/board_post": return nonEmpty(v, "client_op_id", 160) && nonEmpty(v, "text", 1073741824) && v is BoardPostParams
+    case "session/quiesce": return v is QuiesceParams
+    case "session/leave": return object(v)
+    case "queue/add": return rowShaped(v)
+    case "queue/withdraw": return v is WithdrawParams
+    case "turn/interrupt": return v is InterruptParams
+    case "agent/stop": return v is AgentParams
+    case "agent/resume": return v is AgentParams
+    case "shell/background": return object(v)
+    case "session/send_now": return object(v)
+    case "schedule/edit": return v is ScheduleEditParams
+    case "schedule/roster": return v is ScheduleRosterParams
+    case "credentials/changed": return object(v)
+    case "extensions/changed": return object(v)
+    case "$/cancel_request": return positive(v, "request_id") && v is CancelRequestParams
+    case "permission/request": return v is PermissionRequestParams
+    case "elicitation/request": return v is ElicitationRequestParams
+    case "cloud_seat/ask": return v is CloudSeatAskParams
+    case "fs/read_text_file": return v is FsReadParams
+    case "fs/write_text_file": return v is FsWriteParams
+    case "terminal/create": return v is TerminalCreateParams
+    case "terminal/output": return v is TerminalIdParams
+    case "terminal/wait_for_exit": return v is TerminalIdParams
+    case "terminal/kill": return v is TerminalIdParams
+    case "terminal/release": return v is TerminalIdParams
+    case "row": return rowShaped(v)
+    case "session/applied": return positive(v, "request_id") && spawnSwitch(v, true) && v is SessionAppliedParams
+    case "elicitation/complete": return v is ElicitationCompleteParams
+  }
+  return false
+}
+
+function resultFits(name: string, result: json.Value): bool {
+  const v = given(result)
+  switch (name) {
+    case "initialize": return v is InitializeResult
+    case "session/claim": return v is ClaimResult
+    case "session/set_model": return v is SetModelResult
+    case "session/set_effort": return v is SetEffortResult
+    case "session/set_mode": return v is SetModeResult
+    case "session/set_spawn_switch": return spawnSwitch(v, false) && v is SetSpawnSwitchResult
+    case "mcp/action": return v is McpActionResult
+    case "mcp/tools": return v is McpToolsResult
+    case "session/set_kit": return v is SetKitResult
+    case "session/pause_gate": return v is PauseGateResult
+    case "session/quiesce": return v is QuiesceResult
+    case "session/leave": return v is LeaveResult
+    case "queue/add": return v is QueueAck
+    case "queue/withdraw": return v is WithdrawTaken
+    case "turn/interrupt": return v is InterruptResult
+    case "shell/background": return v is BackgroundShellResult
+    case "session/send_now": return v is SendNowResult
+    case "schedule/edit": return v is ScheduleEditResult
+    case "permission/request": return v is PermissionAnswer
+    case "elicitation/request": return v is ElicitationAnswer
+    case "cloud_seat/ask": return v is CloudSeatAskResult
+    case "fs/read_text_file": return v is FsReadResult
+    case "terminal/create": return v is TerminalCreateResult
+    case "terminal/output": return v is TerminalOutputResult
+    case "terminal/wait_for_exit": return v is ExitStatus
+  }
+  return object(v)
+}
+
+function spawnSwitch(value: json.Value, optional: bool): bool {
+  const found = wirecore.at(value, "switch")
+  if (found == null) {
+    return optional
+  }
+  return found.kind == "string" && (found.string == "subagents" || found.string == "workflows")
+}

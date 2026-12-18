@@ -1,0 +1,65 @@
+const RPC_PARSE_ERROR = -32700
+const RPC_INVALID_REQUEST = -32600
+const RPC_METHOD_NOT_FOUND = -32601
+const RPC_INVALID_PARAMS = -32602
+const RPC_INTERNAL_ERROR = -32603
+const RPC_NOT_INITIALIZED = -32002
+const RPC_REFUSED = -32010
+const RPC_CANCELLED = -32800
+
+type RefusalKind = "protocol" | "claim" | "model" | "effort" | "mode" | "spawn-switch" | "kit" | "rewind" | "pause-gate" | "quiesce" | "queue" | "agent" | "no-shell" | "nothing-to-resume" | "already-initialized" | "capability" | "trust" | "project"
+
+const REFUSAL_KINDS: RefusalKind[] = ["protocol", "claim", "model", "effort", "mode", "spawn-switch", "kit", "rewind", "pause-gate", "quiesce", "queue", "agent", "no-shell", "nothing-to-resume", "already-initialized", "capability", "trust", "project"]
+
+const BAD_LINE_LIMIT = 3
+const MAX_LINE_BYTES = 33554432
+
+type RpcErrorShape = { code: int, message: string, data?: json.Value }
+
+type RpcError = { code: int, message: string, data: json.Value }
+
+function shapeOf(error: RpcError): RpcErrorShape {
+  return { code: error.code, message: error.message, data: error.data }
+}
+
+function written(error: RpcErrorShape): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("code", { kind: "int", int: error.code })
+  out.set("message", { kind: "string", string: error.message })
+  if (error.data != null) {
+    out.set("data", error.data)
+  }
+  return { kind: "map", map: out }
+}
+
+function refused(message: string, kind: RefusalKind, extra: Map<string, json.Value>): RpcError {
+  let data: Map<string, json.Value> = new Map()
+  data.set("kind", { kind: "string", string: kind })
+  for (const [key, value] of extra) {
+    data.set(key, value)
+  }
+  return { code: RPC_REFUSED, message, data: { kind: "map", map: data } }
+}
+
+function methodNotFound(method: string): RpcError {
+  return { code: RPC_METHOD_NOT_FOUND, message: `unknown method ${method}`, data: { kind: "map", map: { method: { kind: "string", string: method } } } }
+}
+
+function invalidParams(method: string, issues: json.Value): RpcError {
+  return { code: RPC_INVALID_PARAMS, message: `invalid params for ${method}`, data: { kind: "map", map: { method: { kind: "string", string: method }, issues } } }
+}
+
+function notInitialized(method: string): RpcError {
+  return { code: RPC_NOT_INITIALIZED, message: "not initialized: initialize must be answered before any other request", data: { kind: "map", map: { method: { kind: "string", string: method } } } }
+}
+
+function cancelled(reason: string | null): RpcError {
+  if (reason == null) {
+    return { code: RPC_CANCELLED, message: "request cancelled", data: null }
+  }
+  return { code: RPC_CANCELLED, message: reason, data: { kind: "map", map: { reason: { kind: "string", string: reason } } } }
+}
+
+function internal(message: string): RpcError {
+  return { code: RPC_INTERNAL_ERROR, message, data: null }
+}
