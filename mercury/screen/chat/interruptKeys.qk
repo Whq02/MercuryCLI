@@ -13,3 +13,21 @@ function interrupt(mut state: AppStateStore.AppState): bool {
   crewmateInterrupt.interruptCrewmate(state, viewedId)
   return true
 }
+
+function shellRunning(state: AppStateStore.AppState): bool {
+  for (const block of state.live.blocks) {
+    if (block.kind == "call" && block.name == "Bash" && state.live.running.includes(block.id)) {
+      return true
+    }
+  }
+  return false
+}
+
+function backgroundShellKey(key: keys.Key, system: string): bool {
+  let asked = key
+  if (key.name == "text" && key.text.length == 1 && key.text >= "A" && key.text <= "Z" && !key.ctrl && !key.alt) {
+    asked = { ...key, shift: true }
+  }
+  const found = keysResolver.resolveKeyWithChordState(asked, ["Chat"], KeybindingProviderSetup.bindings(system), [])
+  return found.type == "match" && found.action == "chat:backgroundShell"
+}

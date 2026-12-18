@@ -54,6 +54,7 @@ function lined(allowCommands: bool, mut chatting: chat.Chatting): int uses files
 function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   useMercuryTokens.loadTheme()
   sessionAccentState.loadSessionCritter()
+  healthCertSnapshot.refreshHealthCertSnapshot()
   derived.loadCopyOnSelect()
   promptHistory.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   promptDraft.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())

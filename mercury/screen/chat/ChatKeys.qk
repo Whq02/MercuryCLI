@@ -186,7 +186,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
       interruptKeys.interrupt(state)
       s.state = state
     }
-    if (!covered && !viewing && key.name == "text" && key.ctrl && key.text == "b" && !key.alt && s.state.live.running.length > 0 && composer.emptyPlainPrompt(s.state.composer)) {
+    if (!covered && !viewing && s.state.busy && interruptKeys.shellRunning(s.state) && composer.emptyPlainPrompt(s.state.composer) && interruptKeys.backgroundShellKey(key, s.system)) {
       s.backgrounding = true
       continue
     }

@@ -91,7 +91,10 @@ function statusLine(facts: useComposerState.Facts): string {
 }
 
 function escBackHint(facts: useComposerState.Facts): string {
-  return escRung.escRungHint(escRung.escRungOf(facts.busy, false, false))
+  const rung = escRung.escRungOf(facts.busy, false, false)
+  const hint = escRung.escRungHint(rung)
+  const background = facts.shellRunning && rung == "in-flight" ? keyHintLabel.keyHintLabel("\u{21e7}b backgrounds", facts.system) : ""
+  return hint != "" && background != "" ? `${hint} \u{b7} ${background}` : hint + background
 }
 
 function FocusedSessionStatusRow(facts: useComposerState.Facts, columns: int): string {
