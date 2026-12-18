@@ -1,0 +1,37 @@
+type AttentionBucket = "needs-you" | "ready-to-review" | "stalled" | "working" | "completed"
+
+type AttentionOwner = "command-queue" | "work-queue" | "review-queue" | "run-manifest" | "roster" | "collab" | "agent-results" | "steering" | "tasks" | "obligations"
+
+type AttentionReasonCode = "permission-orphaned" | "permission-pending" | "question-pending" | "ticket-decision" | "collab-decision" | "review-queued" | "run-paused" | "run-failed" | "run-killed" | "run-wedged" | "run-orphaned" | "crewmate-dead" | "dependency-blocked" | "retries-exhausted" | "run-live" | "turn-active" | "run-completed" | "ticket-decided" | "settled"
+
+type AttentionItem = { subjectId: string, owner: AttentionOwner, sourceEventId: string, bucket: AttentionBucket, reasonCode: AttentionReasonCode, reasonLabel: string, sinceMs: int, atMs: int, urgency: int, title: string }
+
+type AttentionState = { items: Map<string, AttentionItem> }
+
+const ATTENTION_BUCKETS: AttentionBucket[] = ["needs-you", "ready-to-review", "stalled", "working", "completed"]
+
+function emptyAttentionState(): AttentionState {
+  return { items: new Map() }
+}
+
+function foldAttention(state: AttentionState, facts: AttentionItem[]): AttentionState {
+  let items = state.items
+  for (const f of facts) {
+    const prev = items.get(f.subjectId)
+    if (prev != null && ((prev.sourceEventId == f.sourceEventId && prev.bucket == f.bucket) || f.atMs < prev.atMs)) {
+      continue
+    }
+    items.set(f.subjectId, f)
+  }
+  return { items }
+}
+
+function bucketItems(state: AttentionState, bucket: AttentionBucket): AttentionItem[] {
+  let out: AttentionItem[] = []
+  for (const item of state.items.values()) {
+    if (item.bucket == bucket) {
+      out.push(item)
+    }
+  }
+  return out.sort((a, b) => a.urgency != b.urgency ? a.urgency - b.urgency : a.sinceMs != b.sinceMs ? a.sinceMs - b.sinceMs : a.subjectId < b.subjectId ? -1 : a.subjectId > b.subjectId ? 1 : 0)
+}

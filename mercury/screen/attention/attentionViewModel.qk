@@ -1,0 +1,6 @@
+type AttentionViewV1 = { v: int, version: int, atMs: int, attention: attentionContracts.AttentionState, relations: attentionRelations.RelationState, needsYou: int }
+
+function cachedAttentionView(now: int): AttentionViewV1 {
+  const store = attentionStore.cachedAttentionStore()
+  return { v: 1, version: store.version, atMs: now, attention: store.attention, relations: store.relations, needsYou: attentionContracts.bucketItems(store.attention, "needs-you").length }
+}
