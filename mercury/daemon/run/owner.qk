@@ -1,0 +1,30 @@
+function settleAfterAWindow(gone: int, signal: string) uses screen, clock {
+  if (daemonRunState.isShuttingDown() || daemonRunState.facts().persist) {
+    return
+  }
+  daemonLogStamp.say(`[daemon] the last window (pid ${gone}) is gone (${signal}) \u{2014} every session is parked and the daemon leaves`)
+  daemonRunState.askToLeave(signal)
+}
+
+function sessionlessBeat(now: int) uses files, shell, screen, clock {
+  if (daemonRunState.restartsAfterTeardown()) {
+    return
+  }
+  const boot = daemonRunState.facts()
+  const live = daemonRoster.liveWorkers().live
+  const births = daemonRunState.births()
+  const state = daemonRunState.sessionlessNow()
+  const superseded = planeRecords.supersededByLivePlaneOwnerSync() != null
+  const persists = boot.persist || daemonRunState.ownerPid() == null
+  const candidate = live == 0 && births == 0 && (state.hosted || superseded) && !boot.foreground && (superseded || !persists)
+  const verdict = sessionlessExit.decideSessionlessExit(state, { live, birthsInFlight: births, superseded, persist: persists, foreground: boot.foreground, scheduled: false, now })
+  daemonRunState.sessionlessBecame(verdict.state)
+  if (!verdict.exit) {
+    if (candidate && !verdict.words.startsWith("empty for") && daemonRunState.heldBy(verdict.words)) {
+      daemonLogStamp.say(`[daemon] no session is hosted here \u{2014} held by: ${verdict.words}`)
+    }
+    return
+  }
+  daemonLogStamp.say(`[daemon] ${verdict.words} \u{2014} shutting down`)
+  daemonRunState.askToLeave("sessionless")
+}

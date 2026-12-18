@@ -1,0 +1,32 @@
+type LockRecord = { id: string, startedAt: int, owner: string, pid: int, acquiredAt: int, procStart: string }
+
+type PlaneOwnerV1 = { pid: int, buildTree: string | null, alive: bool }
+
+function lockHeldByLivePidSync(): int | null uses files, shell {
+  const text = files.read(controlSocket.daemonLockPath()) catch {
+    return null
+  }
+  const holder = json.parse<LockRecord>(text) catch {
+    return null
+  }
+  if (holder.pid <= 0 || !shell.alive(holder.pid)) {
+    return null
+  }
+  return holder.pid
+}
+
+function readPlaneOwnerSync(): PlaneOwnerV1 | null uses files, shell {
+  const state = controlSocket.readDaemonState()
+  if (state == null || state.pid <= 0) {
+    return null
+  }
+  return { pid: state.pid, buildTree: state.buildTree, alive: shell.alive(state.pid) }
+}
+
+function supersededByLivePlaneOwnerSync(): PlaneOwnerV1 | null uses files, shell {
+  const owner = readPlaneOwnerSync()
+  if (owner == null || owner.pid == shell.self() || !owner.alive) {
+    return null
+  }
+  return owner
+}

@@ -3,7 +3,7 @@ const COMMANDS: commandLine.Term[] = [
   { term: "auth", words: "Manage authentication", waits: "commands/verbs (auth)" },
   { term: "bridge <action>", words: "Install, check or remove the VS Code extension: install | status | uninstall", waits: "commands/verbs (bridge)" },
   { term: "cloud [subcommand]", words: "Run a command or an agent on a Linux computer you rent or own: mode | ci | agent | ls | logs | attach | down", waits: "commands/cloud" },
-  { term: "daemon [subcommand]", words: "The background process that hosts your sessions and runs scheduled jobs (the daemon): run | status | stop | restart", waits: "daemon/control/main" },
+  { term: "daemon [subcommand]", words: "The background process that hosts your sessions and runs scheduled jobs (the daemon): run | status | stop | restart" },
   { term: "extension-api [options]", words: "JSON operations for external programs", waits: "integrations/extensions" },
   { term: "extensions", words: "Install extensions and manage their sources", waits: "integrations/extensions" },
   { term: "godot [verb] [args...]", words: "Godot engine jobs, each on a copy of the project taken the moment the job is submitted (a frozen project): run | check | capture | frames | profile | tour | jobs | cancel | result", waits: "integrations/godot" },

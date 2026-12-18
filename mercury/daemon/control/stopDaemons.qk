@@ -1,0 +1,7 @@
+type DaemonsStopped = { reply: protocol.DaemonReply, stayed: string[] }
+
+function stopEveryDaemon(timeoutMs: int): DaemonsStopped uses files, shell, network, clock {
+  let stop = controlSocket.request("shutdown")
+  stop.set("reapWorkers", { kind: "bool", bool: true })
+  return { reply: controlSocket.daemonControlRpc(stop, { timeoutMs }), stayed: [] }
+}

@@ -1,0 +1,27 @@
+const LOG_ROTATE_BYTES = 5242880
+
+function rotateLog(logPath: string) uses files {
+  try {
+    if (files.stat(logPath).size > LOG_ROTATE_BYTES) {
+      files.rename(logPath, `${logPath}.1`)
+    }
+  } catch (e: NotFound | Denied) {
+    return
+  }
+}
+
+function spawnOwnedDaemon(projectDir: string): int | null uses files, shell {
+  const dir = controlSocket.daemonDir()
+  const logPath = `${dir}/daemon.log`
+  daemonHome.ensureDaemonHomeDir(dir)
+  rotateLog(logPath)
+  let env: Map<string, string> = new Map()
+  for (const [name, value] of shell.environ()) {
+    env.set(name, value)
+  }
+  env.set(ownerWatch.OWNER_PID_ENV, `${shell.self()}`)
+  const pid = shell.detach(`cd ${shellQuote.quote([projectDir])} && exec ${shellQuote.quote([shell.program(), "daemon", "run", projectDir])} >>${shellQuote.quote([logPath])} 2>&1`, { env }) catch {
+    return null
+  }
+  return pid
+}

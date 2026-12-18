@@ -1,0 +1,37 @@
+const SESSIONLESS_EXIT_GRACE_MS = 30000
+
+const SESSIONLESS_EXIT_BEAT_MS = 5000
+
+type SessionlessFactsV1 = { live: int, birthsInFlight: int, superseded: bool, persist: bool, foreground: bool, scheduled: bool, now: int }
+
+type SessionlessStateV1 = { hosted: bool, emptySince: int | null }
+
+type SessionlessVerdictV1 = { exit: bool, state: SessionlessStateV1, words: string }
+
+function decideSessionlessExit(state: SessionlessStateV1, facts: SessionlessFactsV1): SessionlessVerdictV1 {
+  const hosted = state.hosted || facts.live > 0 || facts.superseded
+  const held: SessionlessStateV1 = { hosted, emptySince: null }
+  if (facts.live > 0 || facts.birthsInFlight > 0) {
+    return { exit: false, state: held, words: facts.live > 0 ? `${facts.live} live worker(s)` : `${facts.birthsInFlight} birth(s) in flight` }
+  }
+  if (facts.foreground) {
+    return { exit: false, state: held, words: "runs on a terminal" }
+  }
+  if (!hosted) {
+    return { exit: false, state: held, words: "never hosted a session" }
+  }
+  if (facts.superseded) {
+    return { exit: true, state: { hosted, emptySince: facts.now }, words: "the plane is served by a newer daemon and the last session this daemon held has exited" }
+  }
+  if (facts.persist) {
+    return { exit: false, state: held, words: "persists by its own posture" }
+  }
+  if (facts.scheduled) {
+    return { exit: false, state: held, words: "a session schedule or held wake waits on this daemon" }
+  }
+  const emptySince = state.emptySince ?? facts.now
+  if (facts.now - emptySince < SESSIONLESS_EXIT_GRACE_MS) {
+    return { exit: false, state: { hosted, emptySince }, words: `empty for ${(facts.now - emptySince + 500) / 1000}s of the ${SESSIONLESS_EXIT_GRACE_MS / 1000}s grace` }
+  }
+  return { exit: true, state: { hosted, emptySince }, words: `the last session this daemon hosted has exited (empty for ${SESSIONLESS_EXIT_GRACE_MS / 1000}s)` }
+}

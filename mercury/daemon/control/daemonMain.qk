@@ -1,0 +1,247 @@
+const SUCCESSOR_LOCK_WAIT_MS = 10000
+const MAX_INFLIGHT = 4
+const ACCEPT_BEAT_MS = 100
+const ANSWERS_OUT_MS = 250
+
+function freeThePlaneWords(): string {
+  return `\`${product.binaryName()} daemon stop\` asks the daemon that holds this home to leave (it answers over the control pipe from any Mercury build); if it does not answer, end its pid by hand, then start again`
+}
+
+function daemonMain(args: string[]): int uses files, shell, screen, network, clock, random, secrets {
+  const verb = verbs.parseDaemonVerb(args)
+  const name = product.binaryName()
+  switch (verb.kind) {
+    case "status":
+      screen.print(status.formatMercuryDaemonStatus(status.getMercuryDaemonStatus(), shell.env("PWD") ?? ""))
+      return 0
+    case "stop":
+      return daemonStopCmd()
+    case "restart":
+      screen.error(cli.notBuilt(`${name} daemon restart`, "daemon/control/handover"))
+      return 1
+    case "help":
+      screen.print(verbs.usage())
+      return 0
+    case "unknown":
+      screen.error(`${name} daemon: unknown verb '${verb.word}'\n${verbs.usage()}`)
+      return 1
+    case "unknown-flag":
+      screen.error(verb.verb == "stop" ? `${name} daemon stop: unknown flag '${verb.word}' \u{2014} stop takes no flags: it ends the daemon and every session process it runs (every worker) stops with it. Run \`${name} daemon stop\` bare, or \`${name} daemon restart\` to re-execute the daemon once its live sessions finish\n${verbs.usage()}` : `${name} daemon ${verb.verb}: unknown flag '${verb.word}'\n${verbs.usage()}`)
+      return 1
+  }
+  return daemonRun(verb.args)
+}
+
+function daemonStopCmd(): int uses files, shell, screen, network, clock {
+  const stopped = stopDaemons.stopEveryDaemon(12000)
+  const reply = stopped.reply
+  let code = 0
+  for (const line of stopped.stayed) {
+    screen.error(`[daemon] ${line}`)
+    code = 1
+  }
+  if (reply.ok) {
+    screen.error(`[daemon] shutdown acknowledged \u{2014} reaped ${protocol.number(reply.fields, "reaped") ?? 0} worker(s)`)
+    return code
+  }
+  if (reply.code != "ENOCONN") {
+    screen.error(`[daemon] stop failed: ${reply.code} ${reply.error}`)
+    return code
+  }
+  const stale = controlSocket.readDaemonState()
+  if (stale != null && !shell.alive(stale.pid)) {
+    controlSocket.clearDeadDaemonRecords()
+    screen.error(`[daemon] no running daemon to stop \u{2014} swept the stale record of pid ${stale.pid} (control socket unreachable, process gone)`)
+    return code
+  }
+  if (stale != null) {
+    const verdict = verbs.daemonRecordIdentity(stale.startToken, ownerWatch.getProcessStartToken(stale.pid))
+    if (verdict == "not-recorded-process") {
+      controlSocket.clearDeadDaemonRecords()
+      screen.error(`[daemon] no running daemon to stop \u{2014} swept the stale record of pid ${stale.pid} (the pid was recycled: its live process is not the recorded daemon)`)
+      return code
+    }
+    screen.error(verdict == "same-process" ? `[daemon] control socket unreachable but pid ${stale.pid} is alive and IS the recorded daemon \u{2014} it may still be binding; retry in a moment, or end that process by hand` : `[daemon] control socket unreachable and pid ${stale.pid}'s identity could not be read \u{2014} retry in a moment`)
+    return 1
+  }
+  const lockPath = controlSocket.daemonLockPath()
+  try {
+    files.stat(lockPath)
+  } catch (e: NotFound | Denied) {
+    screen.error("[daemon] no running daemon to stop (control socket unreachable)")
+    return code
+  }
+  const holder = planeRecords.lockHeldByLivePidSync()
+  if (holder == null) {
+    controlSocket.clearDeadDaemonRecords()
+    screen.error("[daemon] no running daemon to stop \u{2014} swept a lock-only leftover (daemon.lock with no record, its holder gone or not the recorded process)")
+    return code
+  }
+  screen.error(`[daemon] no running daemon to stop \u{2014} but daemon.lock is held by live pid ${holder} with no record beside it; if that pid is not a Mercury daemon, end it and re-run, or remove ${lockPath} by hand`)
+  return 1
+}
+
+function planeAnswer(): planeBoot.Standing | null uses files, shell, network, clock {
+  let hello = controlSocket.request("hello")
+  hello.set("proto", { kind: "int", int: protocol.MERCURY_DAEMON_PROTO })
+  hello.set("clientVersion", { kind: "string", string: controlSocket.currentVersion() })
+  const reply = controlSocket.daemonControlRpc(hello, { timeoutMs: 1500, protoRetry: false })
+  const pid = protocol.number(reply.fields, "pid")
+  if (!reply.ok || pid == null) {
+    return null
+  }
+  const tree = protocol.text(reply.fields, "buildTree")
+  let standing: planeBoot.Standing = { pid, buildTree: null }
+  if (tree != "") {
+    standing.buildTree = tree
+  }
+  return standing
+}
+
+function planeBootFacts(successorOf: int | null, handoverFrom: int | null): planeBoot.PlaneBootFactsV1 uses files, shell, network, clock {
+  const owner = planeRecords.readPlaneOwnerSync()
+  let record: planeBoot.Standing | null = null
+  if (owner != null && owner.alive) {
+    record = { pid: owner.pid, buildTree: owner.buildTree }
+  }
+  return { selfPid: shell.self(), selfBuildTree: null, successorOf, handoverFrom, lockHolder: planeRecords.lockHeldByLivePidSync(), record, plane: planeAnswer() }
+}
+
+function handoverPid(name: string): int | null uses shell {
+  const pid = parseInt((shell.env(name) ?? "").trim())
+  if (pid == null || pid <= 0) {
+    return null
+  }
+  return pid
+}
+
+function daemonRun(args: string[]): int uses files, shell, screen, network, clock, random, secrets {
+  const named = args.find(each => !each.startsWith("-"))
+  let dir = shell.env("PWD") ?? "."
+  if (named != null) {
+    dir = named
+    try {
+      dir = files.realpath(named)
+    } catch (e: NotFound | Denied) {
+      dir = named
+    }
+  }
+  const foreground = screen.isTerminal("out") || screen.isTerminal("error")
+  screen.error(daemonLogStamp.stampDaemonLogLine(`[mercury-daemon] engaged v${product.MERCURY_VERSION} pid ${shell.self()} dir ${dir}`, clock.now()))
+  if (!foreground) {
+    daemonLogStamp.installStampedDaemonLog()
+  }
+  daemonLogStamp.say(`[daemon] build unstamped at ${shell.program()} (no manifest beside the bundle)`)
+  const home = controlSocket.daemonDir()
+  const stays = daemonHome.standInDaemonHome(home)
+  if (stays != null) {
+    daemonLogStamp.say(`[daemon] this daemon stays in ${shell.env("PWD") ?? "."}, the folder it was started in, and holds it for as long as it runs: ${stays}`)
+  }
+  headlessRun.scrubDaemonRoleEnv()
+  const limit = headlessRun.getRunTimeoutMs()
+  daemonLogStamp.say(`[daemon] starting daemon for ${dir} (per-run cap ${limit % 60000 == 0 ? `${limit / 60000}m` : `${limit / 1000}s`}; Ctrl-C to stop)`)
+  const successorOf = handoverPid("MERCURY_DAEMON_SUCCESSOR_OF")
+  const handoverFrom = handoverPid("MERCURY_DAEMON_HANDOVER_FROM")
+  const stamp = successorOf != null ? `successor of pid ${successorOf}` : handoverFrom != null ? `handover from pid ${handoverFrom}` : "boot"
+  const startedAt = clock.now()
+  daemonRunState.makeDaemonRunState({ dir, bootBuildTree: null, foreground, maxInflight: MAX_INFLIGHT, persist: envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_DAEMON_PERSIST")), startedAt }, ownerWatch.parseOwnerPid())
+  let lock: int | null = null
+  let waitingFor = ""
+  while (true) {
+    let decision = planeBoot.decidePlaneBoot(planeBootFacts(successorOf, handoverFrom))
+    if (decision.road == "serve") {
+      lock = controlSocket.acquireDaemonLock(startedAt)
+      if (lock != null) {
+        break
+      }
+      decision = planeBoot.decidePlaneBoot(planeBootFacts(successorOf, handoverFrom))
+      if (decision.road == "serve") {
+        decision = { road: successorOf == null ? "refuse" : "wait-lock", from: 0, why: "the daemon lock could not be taken though no live holder was found" }
+      }
+    }
+    if (decision.road == "stand-down") {
+      daemonLogStamp.say(`[daemon] ${stamp}: ${decision.why} \u{2014} standing down`)
+      return 0
+    }
+    if (decision.road == "handover") {
+      daemonLogStamp.say(`[daemon] ${stamp}: ${cli.notBuilt("taking the plane from a daemon of another build", "daemon/control/handover")} (${decision.why})`)
+      return 1
+    }
+    if (decision.road == "wait-lock" && clock.now() - startedAt < SUCCESSOR_LOCK_WAIT_MS) {
+      waitingFor = decision.why
+      clock.sleep(100)
+      continue
+    }
+    daemonLogStamp.say(`[daemon] ${stamp}: ${decision.road == "wait-lock" ? `after ${SUCCESSOR_LOCK_WAIT_MS / 1000}s: ${waitingFor}` : decision.why} (${home}) \u{2014} refusing to start so the live one is not clobbered \u{b7} ${freeThePlaneWords()}`)
+    return 1
+  }
+  daemonRunState.atBootStep("the control key")
+  daemonRunState.keyed(controlSocket.mintControlKey())
+  daemonRunState.atBootStep("the control server")
+  let plane = ""
+  let listener = 0
+  try {
+    plane = controlSocket.controlSockPath()
+    listener = controlServer.startControlServer(plane)
+  } catch (e: controlSocket.ControlFolder) {
+    return giveHomeBack(lock, e.words)
+  } catch (e: network.Taken | network.Untrusted) {
+    return giveHomeBack(lock, `the control socket ${plane} could not be opened`)
+  }
+  daemonRunState.atBootStep("the daemon record")
+  const ownedBy = daemonRunState.ownerPid()
+  const startToken = ownerWatch.getProcessStartToken(shell.self())
+  controlSocket.writeDaemonState({ pid: shell.self(), version: controlSocket.currentVersion(), origin: "transient", startedAt, dir, controlSock: plane, proto: protocol.MERCURY_DAEMON_PROTO, buildTree: null, script: shell.program(), ownerPid: ownedBy, foreground, startToken, persist: daemonRunState.facts().persist })
+  daemonHome.armDaemonHomeWatch(home)
+  daemonRunState.markDaemonReady()
+  daemonLogStamp.say("[daemon] control socket up \u{2014} RPC: list/has/status/dispatch/reply/kill/shutdown")
+  shell.asked()
+  let watch: ownerWatch.OwnerWatch | null = null
+  if (ownedBy != null && !daemonRunState.facts().persist) {
+    watch = ownerWatch.startOwnerWatch(ownedBy, ownerWatch.getProcessStartToken(ownedBy))
+  }
+  let nextSessionless = startedAt + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS
+  let nextOwner = startedAt + ownerWatch.OWNER_WATCH_INTERVAL_MS
+  while (true) {
+    const signal = shell.asked()
+    if (signal != null) {
+      daemonRunState.askToLeave(`SIG${signal}`)
+    }
+    if (!daemonHome.daemonHomeStands("the daemon's beat")) {
+      daemonRunState.askToLeave(`home-gone: the daemon directory ${home} is gone, noticed at ${daemonHome.homeGoneAt()}; the world ended and nothing more is written`)
+    }
+    const leaving = daemonRunState.asked()
+    if (leaving != "") {
+      const until = clock.now() + ANSWERS_OUT_MS
+      while (daemonRunState.answeringNow() > 0 && clock.now() < until) {
+        clock.sleep(5)
+      }
+      shutdown.shutdownDaemon(listener, lock, leaving)
+      return 0
+    }
+    controlServer.serveOne(listener, ACCEPT_BEAT_MS)
+    const now = clock.now()
+    if (now >= nextSessionless) {
+      owner.sessionlessBeat(now)
+      nextSessionless = now + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS
+    }
+    if (watch != null && now >= nextOwner) {
+      const why = ownerWatch.beat(watch)
+      if (why != "") {
+        owner.settleAfterAWindow(watch.ownerPid, why)
+      }
+      nextOwner = now + ownerWatch.OWNER_WATCH_INTERVAL_MS
+    }
+  }
+  return 0
+}
+
+function giveHomeBack(lock: int | null, why: string): int uses files, shell, screen, clock {
+  daemonLogStamp.say(`[daemon] \u{25b2} control layer FAILED to start at "${daemonRunState.bootStepNow()}": ${why}`)
+  daemonHome.removed(controlSocket.controlKeyPath())
+  if (lock != null) {
+    files.unlock(lock)
+    daemonHome.removed(controlSocket.daemonLockPath())
+  }
+  return 1
+}

@@ -1,0 +1,143 @@
+const DAEMON_DIR_MODE = 0o700
+const DAEMON_FILE_MODE = 0o600
+
+type DaemonState = {
+  pid: int,
+  version: string,
+  origin: string,
+  startedAt: int,
+  dir: string,
+  controlSock: string,
+  proto?: int,
+  buildTree?: string | null,
+  script?: string,
+  ownerPid?: int | null,
+  foreground?: bool,
+  startToken?: string | null,
+  persist?: bool,
+  state?: string,
+  stoppingAt?: int,
+}
+
+let watched = ""
+let gone = false
+let goneAt = ""
+
+function daemonDir(): string uses files, shell {
+  return `${settings.home() ?? ""}/daemon`
+}
+
+function daemonStatePath(): string uses files, shell {
+  return `${daemonDir()}/daemon.json`
+}
+
+function ensureDaemonHomeDir(dir: string) uses files {
+  let at = ""
+  for (const part of dir.split("/")) {
+    if (part == "") {
+      continue
+    }
+    at = `${at}/${part}`
+    try {
+      files.mkdir(at)
+    } catch (e: NotFound | Denied) {
+      continue
+    }
+  }
+  try {
+    files.chmod(dir, DAEMON_DIR_MODE)
+  } catch (e: NotFound | Denied) {
+    return
+  }
+}
+
+function standInDaemonHome(dir: string): string | null uses files {
+  if (!dir.startsWith("/")) {
+    return `its own folder ${dir} is named from the folder it was started in`
+  }
+  try {
+    ensureDaemonHomeDir(dir)
+    files.chdir(dir)
+  } catch (e: NotFound) {
+    return `its own folder ${dir} could not be entered (ENOENT)`
+  } catch (e: Denied) {
+    return `its own folder ${dir} could not be entered (EACCES)`
+  }
+  return null
+}
+
+door function armDaemonHomeWatch(dir: string) {
+  watched = dir
+  gone = false
+  goneAt = ""
+}
+
+door function homeWatched(): string {
+  return watched
+}
+
+door function homeGoneAt(): string {
+  return gone ? goneAt : ""
+}
+
+door function tripHomeGone(where: string) {
+  if (!gone) {
+    gone = true
+    goneAt = where
+  }
+}
+
+function daemonHomeStands(where: string): bool uses files {
+  const dir = homeWatched()
+  if (dir == "") {
+    return true
+  }
+  if (homeGoneAt() != "") {
+    return false
+  }
+  try {
+    files.stat(dir)
+  } catch (e: NotFound | Denied) {
+    tripHomeGone(where)
+    return false
+  }
+  return true
+}
+
+function publishInDaemonHome(where: string, path: string, contents: string): bool uses files, shell {
+  if (homeWatched() == "") {
+    ensureDaemonHomeDir(path.slice(0, path.lastIndexOf("/")))
+  } else if (!daemonHomeStands(where)) {
+    return false
+  }
+  const pending = `${path}.${shell.self()}.tmp`
+  try {
+    files.write(pending, contents)
+    files.chmod(pending, DAEMON_FILE_MODE)
+    files.rename(pending, path)
+  } catch (e: NotFound | Denied) {
+    if (homeWatched() != "") {
+      tripHomeGone(where)
+    }
+    return false
+  }
+  return true
+}
+
+function readDaemonState(): DaemonState | null uses files, shell {
+  const text = files.read(daemonStatePath()) catch {
+    return null
+  }
+  const state = json.parse<DaemonState>(text) catch {
+    return null
+  }
+  return state
+}
+
+function removed(path: string) uses files {
+  try {
+    files.remove(path)
+  } catch (e: NotFound | Denied) {
+    return
+  }
+}

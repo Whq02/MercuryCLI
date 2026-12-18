@@ -1,0 +1,371 @@
+const SUN_PATH_SAFE_MAX = 100
+
+failure ControlFolder { words: string }
+
+type RpcOptions = { timeoutMs?: int, path?: string, protoRetry?: bool, probe?: bool }
+
+type Served = { serves: bool, working: int | null }
+
+let keyMemo = ""
+let negotiated = 0
+let lastUnreachable = 0
+
+function daemonDir(): string uses files, shell {
+  return daemonHome.daemonDir()
+}
+
+function daemonStatePath(): string uses files, shell {
+  return daemonHome.daemonStatePath()
+}
+
+function readDaemonState(): daemonHome.DaemonState | null uses files, shell {
+  return daemonHome.readDaemonState()
+}
+
+function currentVersion(): string {
+  return product.MERCURY_VERSION
+}
+
+function hex(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (const b of bytes) {
+    out += digits[b >> 4]
+    out += digits[b & 15]
+  }
+  return out
+}
+
+function controlTempFolder(): string uses files, shell fails ControlFolder {
+  const folder = `${mercuryTempDir.defaultMercuryTempBase()}/${mercuryTempDir.mercuryTempDirName()}`
+  try {
+    files.lstat(folder)
+  } catch (e: NotFound) {
+    try {
+      files.mkdir(folder)
+      files.chmod(folder, 0o700)
+    } catch (e: NotFound | Denied) {
+      fail ControlFolder { words: `Cannot prepare the control socket folder ${folder}: it could not be made` }
+    }
+  } catch (e: Denied) {
+    fail ControlFolder { words: `Cannot prepare the control socket folder ${folder}: EACCES` }
+  }
+  const entry = files.lstat(folder) catch {
+    fail ControlFolder { words: `Cannot prepare the control socket folder ${folder}: it could not be read` }
+  }
+  if (entry.kind != "folder") {
+    fail ControlFolder { words: `Cannot use the control socket folder ${folder}: it must be a real directory, not a link or a file.` }
+  }
+  if (entry.owner != shell.uid()) {
+    fail ControlFolder { words: `Cannot use the control socket folder ${folder}: it belongs to another user.` }
+  }
+  if ((entry.mode & 0o022) != 0) {
+    fail ControlFolder { words: `Cannot use the control socket folder ${folder}: other users can write to it.` }
+  }
+  return folder
+}
+
+function controlPathIn(dir: string): string uses files, shell fails ControlFolder {
+  const preferred = `${dir}/control.sock`
+  if (preferred.length <= SUN_PATH_SAFE_MAX) {
+    return preferred
+  }
+  return `${controlTempFolder()}/hermes-daemon-${hex(shaone.digest(dir.bytes())).slice(0, 12)}.sock`
+}
+
+function controlSockPath(): string uses files, shell fails ControlFolder {
+  return controlPathIn(daemonDir())
+}
+
+function controlConnectPath(): string uses files, shell fails ControlFolder {
+  const state = readDaemonState()
+  if (state != null && state.controlSock.startsWith("/") && state.pid > 0 && shell.alive(state.pid)) {
+    return state.controlSock
+  }
+  return controlSockPath()
+}
+
+function controlKeyPath(): string uses files, shell {
+  return `${daemonDir()}/control.key`
+}
+
+function daemonLockPath(): string uses files, shell {
+  return `${daemonDir()}/daemon.lock`
+}
+
+function recordText(state: daemonHome.DaemonState): string {
+  const value = json.parse(json.stringify(state)) catch {
+    return json.stringify(state)
+  }
+  if (value.kind == "map") {
+    for (const key of value.map.keys()) {
+      if (value.map.get(key) == null && key != "buildTree" && key != "ownerPid" && key != "startToken") {
+        value.map.delete(key)
+      }
+    }
+  }
+  return slowOperations.jsonStringify(value, 2)
+}
+
+function writeDaemonState(state: daemonHome.DaemonState) uses files, shell {
+  if (daemonHome.daemonHomeStands("the daemon record")) {
+    daemonHome.publishInDaemonHome("the daemon record", daemonStatePath(), recordText(state))
+  }
+}
+
+function ownsControlPlaneSync(): bool uses files, shell {
+  return readDaemonState()?.pid == shell.self()
+}
+
+function markDaemonStoppingSync(now: int): bool uses files, shell {
+  const current = readDaemonState()
+  if (current == null || current.pid != shell.self() || !daemonHome.daemonHomeStands("the daemon record")) {
+    return false
+  }
+  return daemonHome.publishInDaemonHome("the daemon record", daemonStatePath(), recordText({ ...current, state: "stopping", stoppingAt: now }))
+}
+
+function clearDaemonState() uses files, shell {
+  if (ownsControlPlaneSync()) {
+    daemonHome.removed(daemonStatePath())
+  }
+}
+
+function clearControlKey() uses files, shell {
+  if (ownsControlPlaneSync()) {
+    daemonHome.removed(controlKeyPath())
+  }
+}
+
+function clearDeadDaemonRecords() uses files, shell {
+  daemonHome.removed(daemonStatePath())
+  daemonHome.removed(daemonLockPath())
+  daemonHome.removed(controlKeyPath())
+}
+
+function mintControlKey(): string uses files, shell, random {
+  const key = hex(random.bytes(32))
+  daemonHome.ensureDaemonHomeDir(daemonDir())
+  daemonHome.publishInDaemonHome("the control key", controlKeyPath(), key)
+  return key
+}
+
+function readLiveControlKey(): string | null uses files, shell {
+  const key = files.read(controlKeyPath()) catch {
+    return null
+  }
+  if (key.trim() == "") {
+    return null
+  }
+  return key.trim()
+}
+
+door function rememberedKey(): string {
+  return keyMemo
+}
+
+door function rememberKey(key: string) {
+  keyMemo = key
+}
+
+function controlKeyForStamp(): string uses files, shell {
+  const known = rememberedKey()
+  if (known != "") {
+    return known
+  }
+  const key = readLiveControlKey() ?? ""
+  rememberKey(key)
+  return key
+}
+
+function verifyControlAuth(presented: string, serverKey: string): bool {
+  if (presented == "" || serverKey == "" || presented.length != serverKey.length) {
+    return false
+  }
+  let diff = 0
+  for (let i = 0; i < serverKey.length; i += 1) {
+    diff = diff | (presented.charCodeAt(i) ^ serverKey.charCodeAt(i))
+  }
+  return diff == 0
+}
+
+door function noteDaemonProto(proto: int) {
+  if (proto >= protocol.MIN_PROTO) {
+    negotiated = proto
+  }
+}
+
+door function negotiatedDaemonProto(): int {
+  return negotiated
+}
+
+door function noteUnreachable(now: int) {
+  lastUnreachable = now
+}
+
+door function daemonLastUnreachableAt(): int {
+  return lastUnreachable
+}
+
+function protoToStamp(): int {
+  const known = negotiatedDaemonProto()
+  return known == 0 || known > protocol.MERCURY_DAEMON_PROTO ? protocol.MERCURY_DAEMON_PROTO : known
+}
+
+function stamped(op: string): bool {
+  for (const row of sessionVerbs.SESSION_VERBS) {
+    const face = row.daemon
+    if (face != null && face.caller != "anyone" && (face.op == op || face.legacyOp == op)) {
+      return true
+    }
+  }
+  return false
+}
+
+function request(op: string): Map<string, json.Value> {
+  let frame: Map<string, json.Value> = new Map()
+  frame.set("op", { kind: "string", string: op })
+  return frame
+}
+
+function framed(frame: Map<string, json.Value>): string {
+  return json.stringify({ kind: "map", map: frame })
+}
+
+function unreachable(path: string): protocol.DaemonReply uses files {
+  try {
+    files.lstat(path)
+  } catch (e: NotFound) {
+    return protocol.refused("ENOCONN", "daemon unreachable (ENOENT)")
+  } catch (e: Denied) {
+    return protocol.refused("ENOCONN", "daemon unreachable (EACCES)")
+  }
+  return protocol.refused("ENOCONN", "daemon unreachable (ECONNREFUSED)")
+}
+
+function daemonServes(timeoutMs: int, path: string): Served uses files, shell, network, clock {
+  let ping = request("ping")
+  ping.set("proto", { kind: "int", int: protoToStamp() })
+  const reply = rpcOnce(framed(ping), timeoutMs, path, true)
+  return { serves: reply.ok, working: protocol.number(reply.fields, "working") }
+}
+
+function rpcOnce(line: string, timeoutMs: int, path: string, probe: bool): protocol.DaemonReply uses files, shell, network, clock {
+  const started = clock.now()
+  const conn = network.connect(path, timeoutMs) catch {
+    return unreachable(path)
+  }
+  let written = false
+  let collected: int[] = []
+  try {
+    network.send(conn, `${line}\n`.bytes(), timeoutMs)
+    written = true
+    let wait = timeoutMs
+    while (true) {
+      const chunk = network.receive(conn, 65536, wait) catch {
+        TimedOut => {
+          let pong: Served = { serves: false, working: null }
+          if (!probe) {
+            pong = daemonServes(timeoutMs, path)
+          }
+          const left = timeoutMs - (clock.now() - started)
+          const working = pong.working
+          if (!pong.serves || working == 0 || (working == null && left <= 0)) {
+            network.close(conn)
+            return { ...protocol.refused("ETIMEOUT", `daemon did not answer within ${clock.now() - started}ms (ETIMEOUT)`), frameWritten: written }
+          }
+          wait = working == null && left < timeoutMs ? left : timeoutMs
+          continue
+        }
+      }
+      if (chunk.length == 0) {
+        break
+      }
+      for (const b of chunk) {
+        collected.push(b)
+      }
+      if (chunk.includes(10)) {
+        break
+      }
+    }
+  } catch (e: Closed | TimedOut) {
+    network.close(conn)
+    return { ...protocol.refused("ENOCONN", "daemon unreachable (ECONNRESET)"), frameWritten: written }
+  }
+  network.close(conn)
+  const end = collected.indexOf(10)
+  if (end < 0) {
+    return { ...protocol.refused("ENOCONN", "daemon closed without reply"), frameWritten: written }
+  }
+  return protocol.read(String.fromCharCode(...collected.slice(0, end)))
+}
+
+function daemonControlRpc(asked: Map<string, json.Value>, opts: RpcOptions): protocol.DaemonReply uses files, shell, network, clock {
+  const timeoutMs = opts.timeoutMs ?? 2000
+  const op = protocol.text(asked, "op")
+  const action = protocol.text(asked, "action")
+  let path = opts.path ?? ""
+  if (path == "") {
+    path = controlConnectPath() catch (e: ControlFolder) {
+      return protocol.refused("ENOCONN", e.words)
+    }
+  }
+  let outbound = asked
+  const authed = stamped(op)
+  if (authed || !outbound.has("proto")) {
+    outbound.set("proto", { kind: "int", int: protoToStamp() })
+  }
+  if (authed) {
+    const key = controlKeyForStamp()
+    if (key != "") {
+      outbound.set("auth", { kind: "string", string: key })
+    }
+  }
+  let reply = rpcOnce(framed(outbound), timeoutMs, path, opts.probe == true)
+  if (!reply.ok && reply.code == "ENOCONN") {
+    noteUnreachable(clock.now())
+  }
+  if (authed && !reply.ok && reply.code == "EAUTH") {
+    const stale = rememberedKey()
+    rememberKey("")
+    const fresh = controlKeyForStamp()
+    if (fresh != "" && fresh != stale) {
+      outbound.set("auth", { kind: "string", string: fresh })
+      reply = rpcOnce(framed(outbound), timeoutMs, path, opts.probe == true)
+    }
+  }
+  const serverProto = protocol.number(reply.fields, "serverProto")
+  if (opts.protoRetry != false && !reply.ok && reply.code == "EPROTO" && serverProto != null && serverProto >= protocol.MIN_PROTO && serverProto < protoToStamp()) {
+    noteDaemonProto(serverProto)
+    outbound.set("proto", { kind: "int", int: serverProto })
+    reply = rpcOnce(framed(outbound), timeoutMs, path, opts.probe == true)
+  }
+  if (!reply.ok && reply.code == "EUNKNOWN" && reply.error.startsWith("unknown op") && negotiatedDaemonProto() < protocol.verbBornAt(op, action)) {
+    const known = negotiatedDaemonProto()
+    const who = known == 0 ? "the daemon is an older build" : `the daemon is an older build (protocol ${known}; this Mercury speaks ${protocol.MERCURY_DAEMON_PROTO})`
+    return { ...reply, error: `${who}: \`${action == "" ? op : `${op} ${action}`}\` needs protocol ${protocol.verbBornAt(op, action)} \u{b7} ${restartDaemonWords()}` }
+  }
+  return reply
+}
+
+function restartDaemonWords(): string {
+  return `restart the daemon: \`${product.binaryName()} daemon restart\``
+}
+
+function acquireDaemonLock(now: int): int | null uses files, shell, random {
+  daemonHome.ensureDaemonHomeDir(daemonDir())
+  const held = files.lock(daemonLockPath()) catch {
+    return null
+  }
+  const owner = `hermes-daemon-${oauthLifecycle.uuid(random.bytes(16))}`
+  const record: planeRecords.LockRecord = { id: owner, startedAt: now, owner, pid: shell.self(), acquiredAt: now, procStart: ownerWatch.getProcessStartToken(shell.self()) ?? "" }
+  try {
+    files.write(daemonLockPath(), json.stringify(record))
+    files.chmod(daemonLockPath(), daemonHome.DAEMON_FILE_MODE)
+  } catch (e: NotFound | Denied) {
+    files.unlock(held)
+    return null
+  }
+  return held
+}
+

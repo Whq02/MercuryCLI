@@ -1,0 +1,89 @@
+const MERCURY_DAEMON_PROTO = 24
+
+const MIN_PROTO = 1
+
+const CONTROL_FRAME_CAP = 1048576
+
+type DaemonReply = { ok: bool, code: string, error: string, fields: Map<string, json.Value>, frameWritten: bool }
+
+function verbBornAt(op: string, action: string): int {
+  return sessionVerbs.DAEMON_VERB_BORN_AT.get(action == "" ? op : `${op}/${action}`) ?? sessionVerbs.DAEMON_VERB_BORN_AT.get(op) ?? MIN_PROTO
+}
+
+function refused(code: string, error: string): DaemonReply {
+  return { ok: false, code, error, fields: new Map(), frameWritten: false }
+}
+
+function refusalFields(code: string, error: string): Map<string, json.Value> {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("ok", { kind: "bool", bool: false })
+  fields.set("code", { kind: "string", string: code })
+  fields.set("error", { kind: "string", string: error })
+  return fields
+}
+
+function refusal(code: string, error: string): string {
+  return json.stringify({ kind: "map", map: refusalFields(code, error) })
+}
+
+function protoRefusal(clientProto: int | null, serverVersion: string): string {
+  let fields = refusalFields("EPROTO", `proto mismatch (server=${MERCURY_DAEMON_PROTO}, client=${clientProto ?? -1}) \u{2014} daemon and CLI versions differ; restart Mercury`)
+  fields.set("serverProto", { kind: "int", int: MERCURY_DAEMON_PROTO })
+  fields.set("serverVersion", { kind: "string", string: serverVersion })
+  return json.stringify({ kind: "map", map: fields })
+}
+
+function read(line: string): DaemonReply {
+  const parsed = json.parse(line) catch {
+    return refused("EBADMSG", "malformed daemon reply")
+  }
+  if (parsed.kind != "map") {
+    return refused("EBADMSG", "malformed daemon reply")
+  }
+  const ok = parsed.map.get("ok")
+  return { ok: ok != null && ok.kind == "bool" && ok.bool, code: text(parsed.map, "code"), error: text(parsed.map, "error"), fields: parsed.map, frameWritten: true }
+}
+
+function text(fields: Map<string, json.Value>, key: string): string {
+  const found = fields.get(key)
+  return found != null && found.kind == "string" ? found.string : ""
+}
+
+function number(fields: Map<string, json.Value>, key: string): int | null {
+  const found = fields.get(key)
+  if (found != null && found.kind == "int") {
+    return found.int
+  }
+  return null
+}
+
+function flag(fields: Map<string, json.Value>, key: string): bool {
+  const found = fields.get(key)
+  return found != null && found.kind == "bool" && found.bool
+}
+
+function numbers(fields: Map<string, json.Value>, key: string): int[] {
+  let all: int[] = []
+  const found = fields.get(key)
+  if (found != null && found.kind == "list") {
+    for (const each of found.list) {
+      if (each.kind == "int") {
+        all.push(each.int)
+      }
+    }
+  }
+  return all
+}
+
+function rows(fields: Map<string, json.Value>, key: string): Map<string, json.Value>[] {
+  let all: Map<string, json.Value>[] = []
+  const found = fields.get(key)
+  if (found != null && found.kind == "list") {
+    for (const each of found.list) {
+      if (each.kind == "map") {
+        all.push(each.map)
+      }
+    }
+  }
+  return all
+}

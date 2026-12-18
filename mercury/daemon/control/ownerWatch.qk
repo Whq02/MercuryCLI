@@ -1,0 +1,61 @@
+const OWNER_PID_ENV = "MERCURY_DAEMON_OWNER_PID"
+const OWNER_WATCH_INTERVAL_MS = 4000
+const OWNER_WATCH_GRACE_CHECKS = 2
+
+type OwnerWatch = { ownerPid: int, baselineToken: string | null, deadStreak: int, stopped: bool, reaped: string }
+
+function isProcessAlive(pid: int): bool uses shell {
+  return shell.alive(pid)
+}
+
+function getProcessStartToken(pid: int): string | null uses shell {
+  const probed = shell.run(`LC_ALL=C ps -o lstart= -p ${pid}`, 2000) catch {
+    return null
+  }
+  if (probed.code != 0) {
+    return ""
+  }
+  return probed.stdout.trim()
+}
+
+function getProcessStartInstant(pid: int): string | null uses shell {
+  return getProcessStartToken(pid)
+}
+
+function parseOwnerPid(): int | null uses shell {
+  const pid = parseInt((shell.env(OWNER_PID_ENV) ?? "").trim())
+  if (pid == null || pid <= 0) {
+    return null
+  }
+  return pid
+}
+
+function decideOrphanShutdown(ownerPid: int | null, ownerAlive: bool, deadStreak: int, graceChecks: int, persist: bool): bool {
+  return !persist && ownerPid != null && !ownerAlive && deadStreak >= graceChecks
+}
+
+function startOwnerWatch(ownerPid: int, baselineToken: string | null): OwnerWatch {
+  return { ownerPid, baselineToken, deadStreak: 0, stopped: false, reaped: "" }
+}
+
+function beat(mut watch: OwnerWatch): string uses shell {
+  if (watch.stopped) {
+    return ""
+  }
+  let why = "owner-gone"
+  let ownerAlive = isProcessAlive(watch.ownerPid)
+  if (ownerAlive && watch.deadStreak > 0 && watch.baselineToken != null && watch.baselineToken != "") {
+    const token = getProcessStartToken(watch.ownerPid)
+    if (token != null && token != watch.baselineToken) {
+      ownerAlive = false
+      why = "owner-replaced"
+    }
+  }
+  watch.deadStreak = ownerAlive ? 0 : watch.deadStreak + 1
+  if (decideOrphanShutdown(watch.ownerPid, ownerAlive, watch.deadStreak, OWNER_WATCH_GRACE_CHECKS, false)) {
+    watch.stopped = true
+    watch.reaped = why
+    return why
+  }
+  return ""
+}

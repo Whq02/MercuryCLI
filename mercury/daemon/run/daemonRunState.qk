@@ -1,0 +1,131 @@
+type Boot = { dir: string, bootBuildTree: string | null, foreground: bool, maxInflight: int, persist: bool, startedAt: int }
+
+let boot: Boot = { dir: "", bootBuildTree: null, foreground: false, maxInflight: 4, persist: false, startedAt: 0 }
+let bootStep = "the plane decision"
+let ready = false
+let restartArmed = false
+let restartAfterTeardown = false
+let sessionless: sessionlessExit.SessionlessStateV1 = { hosted: false, emptySince: null }
+let birthsInFlight = 0
+let currentOwnerPid = 0
+let askedToLeave = ""
+let shuttingDown = false
+let controlKey = ""
+let answering = 0
+let lastHold = ""
+
+door function makeDaemonRunState(facts: Boot, owner: int | null) {
+  boot = facts
+  bootStep = "the plane decision"
+  ready = false
+  currentOwnerPid = owner ?? 0
+}
+
+door function facts(): Boot {
+  return boot
+}
+
+door function atBootStep(name: string) {
+  bootStep = name
+}
+
+door function bootStepNow(): string {
+  return bootStep
+}
+
+door function markDaemonReady() {
+  ready = true
+}
+
+door function isReady(): bool {
+  return ready
+}
+
+door function ownerPid(): int | null {
+  if (currentOwnerPid == 0) {
+    return null
+  }
+  return currentOwnerPid
+}
+
+door function keyed(key: string) {
+  controlKey = key
+}
+
+door function key(): string {
+  return controlKey
+}
+
+door function askToLeave(signal: string) {
+  if (askedToLeave == "") {
+    askedToLeave = signal
+  }
+}
+
+door function asked(): string {
+  return askedToLeave
+}
+
+door function beginShutdown(): bool {
+  if (shuttingDown) {
+    return false
+  }
+  shuttingDown = true
+  return true
+}
+
+door function isShuttingDown(): bool {
+  return shuttingDown
+}
+
+door function isRestartArmed(): bool {
+  return restartArmed
+}
+
+door function restartsAfterTeardown(): bool {
+  return restartAfterTeardown
+}
+
+door function markHosted() {
+  sessionless.hosted = true
+}
+
+door function sessionlessNow(): sessionlessExit.SessionlessStateV1 {
+  return sessionless
+}
+
+door function sessionlessBecame(next: sessionlessExit.SessionlessStateV1) {
+  sessionless = next
+}
+
+door function births(): int {
+  return birthsInFlight
+}
+
+door function birthBegan() {
+  birthsInFlight += 1
+}
+
+door function birthEnded() {
+  birthsInFlight -= 1
+}
+
+door function answeringNow(): int {
+  return answering
+}
+
+door function answerBegan() {
+  answering += 1
+}
+
+door function answerEnded() {
+  answering -= 1
+}
+
+door function heldBy(words: string): bool {
+  if (words == lastHold) {
+    return false
+  }
+  lastHold = words
+  return true
+}

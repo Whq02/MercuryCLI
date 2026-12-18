@@ -1,0 +1,21 @@
+function shutdownDaemon(listener: int, lock: int | null, signal: string) uses files, shell, screen, network, clock {
+  if (!daemonRunState.beginShutdown()) {
+    return
+  }
+  controlSocket.markDaemonStoppingSync(clock.now())
+  daemonLogStamp.say(`[daemon] ${signal} \u{2014} shutting down`)
+  network.close(listener)
+  if (controlSocket.ownsControlPlaneSync()) {
+    try {
+      daemonHome.removed(controlSocket.controlSockPath())
+    } catch (e: controlSocket.ControlFolder) {
+      daemonLogStamp.say(`[daemon] ${e.words}`)
+    }
+  }
+  controlSocket.clearControlKey()
+  controlSocket.clearDaemonState()
+  if (lock != null) {
+    files.unlock(lock)
+    daemonHome.removed(controlSocket.daemonLockPath())
+  }
+}

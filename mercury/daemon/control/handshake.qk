@@ -1,0 +1,109 @@
+type ClientVersionFacts = { proto: int, version: string, buildTree: string | null }
+
+type DaemonVersionFacts = { proto: int, version: string, buildTree: string | null, pid: int | null, startedAt: int | null, ownerPid: int | null, foreground: bool, ready: bool, restartArmed: bool, predecessorPids: int[], preHandshake: bool }
+
+type HandshakeState = "absent" | "starting" | "matched" | "rebuilt" | "older" | "newer"
+
+type HandshakeHeal = "none" | "wait" | "spawn" | "restart-when-idle" | "operator" | "reopen"
+
+type DaemonHandshakeVerdict = { state: HandshakeState, daemon: DaemonVersionFacts | null, client: ClientVersionFacts, live: int, liveSessions: int, heal: HandshakeHeal, healState: string, line: string | null, at: int }
+
+function clientVersionFacts(): ClientVersionFacts {
+  return { proto: protocol.MERCURY_DAEMON_PROTO, version: controlSocket.currentVersion(), buildTree: null }
+}
+
+function liveNoun(v: DaemonHandshakeVerdict): string {
+  return `${v.live} live ${v.liveSessions == v.live ? "session" : "worker"}${v.live == 1 ? "" : "s"}`
+}
+
+function honestLine(v: DaemonHandshakeVerdict): string | null {
+  const d = v.daemon
+  if (d == null || (v.state != "older" && v.state != "newer")) {
+    return null
+  }
+  let who = `daemon v${d.version}`
+  if (v.state == "newer") {
+    who = d.version == v.client.version ? `daemon v${d.version} (protocol ${d.proto}, newer than this Mercury's ${v.client.proto})` : `daemon v${d.version} (newer than this Mercury v${v.client.version})`
+  }
+  const wait = v.state == "newer" ? "this Mercury's features wait until it restarts" : "new features wait until it restarts"
+  if (v.live > 0) {
+    return `${who} running with ${liveNoun(v)} \u{2014} ${wait} \u{b7} /daemon restart when ready`
+  }
+  if (v.heal == "operator") {
+    return `${who} running with nothing live \u{2014} ${wait} \u{b7} /daemon restart`
+  }
+  return null
+}
+
+function healWords(v: DaemonHandshakeVerdict): string {
+  if (v.heal == "restart-when-idle") {
+    return v.live > 0 ? `it restarts onto this build once its ${liveNoun(v)} ${v.live == 1 ? "finishes" : "finish"}` : "it restarts onto this build now"
+  }
+  if (v.heal == "reopen") {
+    return "close this window and open Mercury again"
+  }
+  return "/daemon restart moves it"
+}
+
+function decideHandshake(reply: protocol.DaemonReply, client: ClientVersionFacts, now: int): DaemonHandshakeVerdict {
+  if (!reply.ok) {
+    const absent = reply.code == "ENOCONN"
+    return { state: absent ? "absent" : "starting", daemon: null, client, live: 0, liveSessions: 0, heal: absent ? "spawn" : "wait", healState: "none", line: null, at: now }
+  }
+  if (protocol.text(reply.fields, "op") != "hello") {
+    return { state: "starting", daemon: null, client, live: 0, liveSessions: 0, heal: "wait", healState: "none", line: null, at: now }
+  }
+  const r = reply.fields
+  const tree = protocol.text(r, "buildTree")
+  const daemon: DaemonVersionFacts = {
+    proto: protocol.number(r, "proto") ?? protocol.MIN_PROTO, version: protocol.text(r, "version"), buildTree: tree == "" ? null : tree, pid: protocol.number(r, "pid"), startedAt: protocol.number(r, "startedAt"),
+    ownerPid: protocol.number(r, "ownerPid"), foreground: protocol.flag(r, "foreground"), ready: protocol.flag(r, "ready"), restartArmed: protocol.flag(r, "restartArmed"), predecessorPids: protocol.numbers(r, "predecessorPids"), preHandshake: false
+  }
+  const live = protocol.number(r, "live") ?? 0
+  const liveSessions = protocol.number(r, "liveSessions") ?? 0
+  if (!daemon.ready) {
+    return { state: "starting", daemon, client, live, liveSessions, heal: "wait", healState: "none", line: null, at: now }
+  }
+  if (daemon.proto == client.proto) {
+    return { state: "matched", daemon, client, live, liveSessions, heal: "none", healState: "none", line: null, at: now }
+  }
+  const skewed: DaemonHandshakeVerdict = { state: daemon.proto < client.proto ? "older" : "newer", daemon, client, live, liveSessions, heal: "restart-when-idle", healState: daemon.restartArmed ? "armed" : "none", line: null, at: now }
+  return { ...skewed, line: honestLine(skewed) }
+}
+
+function daemonHandshakeEvidence(v: DaemonHandshakeVerdict | null): string {
+  if (v == null) {
+    return "version handshake not run"
+  }
+  const c = `this Mercury v${v.client.version} \u{b7} protocol ${v.client.proto}`
+  const d = v.daemon
+  if (v.state == "absent" || d == null) {
+    return v.state == "absent" ? `no daemon answering (${c})` : `daemon starting (${c})`
+  }
+  if (v.state == "starting") {
+    return `daemon v${d.version} starting (${c})`
+  }
+  if (v.state == "matched") {
+    return `version matched \u{2014} daemon v${d.version} \u{b7} protocol ${d.proto}${d.buildTree == null ? "" : ` \u{b7} tree ${d.buildTree}`}`
+  }
+  if (v.state == "rebuilt") {
+    return `daemon v${d.version} is another build of protocol ${d.proto} (tree ${d.buildTree} vs ${v.client.buildTree} of this Mercury v${v.client.version}) \u{2014} ${healWords(v)}`
+  }
+  if (v.state == "older") {
+    return `daemon v${d.version} \u{b7} protocol ${d.proto}${d.preHandshake ? " (pre-handshake)" : ""} vs ${c} \u{2014} ${healWords(v)}`
+  }
+  return `daemon v${d.version} \u{b7} protocol ${d.proto} is newer than ${c} \u{2014} ${healWords(v)}`
+}
+
+function handshakeDaemon(timeoutMs: int): DaemonHandshakeVerdict uses files, shell, network, clock {
+  const client = clientVersionFacts()
+  let hello = controlSocket.request("hello")
+  hello.set("proto", { kind: "int", int: client.proto })
+  hello.set("clientVersion", { kind: "string", string: client.version })
+  const reply = controlSocket.daemonControlRpc(hello, { timeoutMs, protoRetry: false })
+  const daemonProto = protocol.number(reply.fields, "proto")
+  if (reply.ok && daemonProto != null) {
+    controlSocket.noteDaemonProto(daemonProto)
+  }
+  return decideHandshake(reply, client, clock.now())
+}

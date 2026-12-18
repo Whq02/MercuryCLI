@@ -1,0 +1,54 @@
+type Standing = { pid: int, buildTree: string | null }
+
+type PlaneBootFactsV1 = { selfPid: int, selfBuildTree: string | null, successorOf: int | null, handoverFrom: int | null, lockHolder: int | null, record: Standing | null, plane: Standing | null }
+
+type PlaneBootDecisionV1 = { road: "serve" | "handover" | "wait-lock" | "stand-down" | "refuse", from: int, why: string }
+
+function sameBuildTree(a: string | null, b: string | null): bool {
+  return a != null && b != null && a != "" && b != "" && a.slice(0, 12) == b.slice(0, 12)
+}
+
+function other(pid: int | null, self: int): int {
+  return pid != null && pid > 0 && pid != self ? pid : 0
+}
+
+function decidePlaneBoot(facts: PlaneBootFactsV1): PlaneBootDecisionV1 {
+  const plane = facts.plane
+  const record = facts.record
+  const planePid = plane == null ? 0 : other(plane.pid, facts.selfPid)
+  const serverPid = planePid != 0 ? planePid : record == null ? 0 : other(record.pid, facts.selfPid)
+  let serverBuild: string | null = null
+  if (planePid != 0 && plane != null) {
+    serverBuild = plane.buildTree
+  } else if (record != null) {
+    serverBuild = record.buildTree
+  }
+  const lockHolder = other(facts.lockHolder, facts.selfPid)
+  const handoverFrom = facts.handoverFrom
+  const successorOf = facts.successorOf
+  if (serverPid != 0) {
+    if (handoverFrom != null) {
+      if (handoverFrom != serverPid) {
+        return { road: "stand-down", from: 0, why: `the plane moved to pid ${serverPid} since the handover from pid ${handoverFrom} was asked` }
+      }
+      if (sameBuildTree(serverBuild, facts.selfBuildTree)) {
+        return { road: "stand-down", from: 0, why: `the predecessor pid ${serverPid} already runs this build \u{2014} nothing to move` }
+      }
+      return { road: "handover", from: serverPid, why: `the predecessor pid ${serverPid} serves the plane on another build` }
+    }
+    if (successorOf != null) {
+      if (successorOf == serverPid) {
+        return { road: "wait-lock", from: serverPid, why: `the predecessor pid ${serverPid} still answers while it leaves` }
+      }
+      return { road: "stand-down", from: 0, why: `the plane is served by pid ${serverPid}` }
+    }
+    return { road: "refuse", from: 0, why: `pid ${serverPid} serves this config home` }
+  }
+  if (lockHolder == 0) {
+    return { road: "serve", from: 0, why: "nothing serves the plane and the daemon lock is free" }
+  }
+  if (successorOf == lockHolder) {
+    return { road: "wait-lock", from: lockHolder, why: `the predecessor pid ${lockHolder} still holds the daemon lock while it leaves` }
+  }
+  return { road: "handover", from: lockHolder, why: `pid ${lockHolder} holds the daemon lock but serves no plane \u{2014} it keeps what it holds` }
+}

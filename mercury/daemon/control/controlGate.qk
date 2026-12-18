@@ -1,0 +1,42 @@
+type GateVerdict = { admit: bool, code: string, error: string }
+
+function callerOf(op: string, action: string): string {
+  let whole = ""
+  for (const row of sessionVerbs.SESSION_VERBS) {
+    const face = row.daemon
+    if (face == null || (face.op != op && face.legacyOp != op)) {
+      continue
+    }
+    if (face.action == null) {
+      whole = face.caller
+    } else if (face.action == action) {
+      return face.caller
+    }
+  }
+  return whole
+}
+
+function isServedOp(op: string): bool {
+  return sessionVerbs.SESSION_VERBS.some(row => row.daemon != null && row.daemon?.action == null && (row.daemon?.op == op || row.daemon?.legacyOp == op))
+}
+
+function canonicalOp(op: string): string {
+  for (const row of sessionVerbs.SESSION_VERBS) {
+    const face = row.daemon
+    if (face != null && face.legacyOp == op) {
+      return face.op
+    }
+  }
+  return op
+}
+
+function gateControlRequest(controlKey: string, op: string, raw: Map<string, json.Value>): GateVerdict {
+  const caller = callerOf(op, protocol.text(raw, "action"))
+  if (caller == "" || caller == "anyone") {
+    return { admit: true, code: "", error: "" }
+  }
+  if (!controlSocket.verifyControlAuth(protocol.text(raw, "auth"), controlKey)) {
+    return { admit: false, code: "EAUTH", error: `${op} rejected: this client didn't present the daemon control key` }
+  }
+  return { admit: true, code: "", error: "" }
+}

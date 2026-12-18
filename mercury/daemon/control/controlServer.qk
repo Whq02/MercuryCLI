@@ -1,0 +1,205 @@
+const ESTARTING_HOLD_MS = 4000
+const SOCKET_IDLE_MS = 30000
+
+type Ping = { ok: bool, op: string, version: string, proto: int, working: int }
+
+type Hello = {
+  ok: bool,
+  op: string,
+  proto: int,
+  minProto: int,
+  ready: bool,
+  version: string,
+  buildTree: string | null,
+  pid: int,
+  startedAt: int,
+  ownerPid: int | null,
+  foreground: bool,
+  live: int,
+  liveSessions: int,
+  warm: int,
+  restartArmed: bool,
+  predecessorPid: int | null,
+  predecessorPids: int[],
+}
+
+type Nudge = { ok: bool, op: string, restarting: bool, version: string }
+
+type Leases = { ok: bool, op: string, clients: string[] }
+
+type Shutdown = { ok: bool, op: string, reaped: int, workers: daemonRoster.WireRosterEntry[] }
+
+type Listed = { ok: bool, op: string, jobs: daemonRoster.WireRosterEntry[] }
+
+type Has = { ok: bool, op: string, present: bool }
+
+type WireStatus = { pid: int, version: string, startedAt: int, uptimeSec: int, dir: string, workersLive: int, workersTotal: int, maxInflight: int, leaseCount: int, proto: int, degraded: bool, warmRunners: int }
+
+type Status = { ok: bool, op: string, status: WireStatus }
+
+let serving: Map<int, int> = new Map()
+let settled: int[] = []
+let served = 0
+
+function startControlServer(path: string): int uses files, network fails network.Taken | network.Untrusted {
+  return network.listen(path)
+}
+
+function readControlFrame(conn: int): string | null uses network {
+  let collected: int[] = []
+  while (collected.length <= protocol.CONTROL_FRAME_CAP) {
+    const chunk = network.receive(conn, 65536, SOCKET_IDLE_MS) catch {
+      return ""
+    }
+    if (chunk.length == 0) {
+      return ""
+    }
+    const end = chunk.indexOf(10)
+    for (const b of end < 0 ? chunk : chunk.slice(0, end)) {
+      collected.push(b)
+    }
+    if (end >= 0) {
+      return String.fromCharCode(...collected)
+    }
+  }
+  return null
+}
+
+function sent(conn: int, reply: string) uses network {
+  try {
+    network.send(conn, `${reply}\n`.bytes(), SOCKET_IDLE_MS)
+  } catch (e: Closed | TimedOut) {
+    return
+  }
+}
+
+function answered(conn: int, id: int): int uses files, shell, screen, network, clock, random, secrets {
+  const line = readControlFrame(conn)
+  if (line != "") {
+    daemonRunState.answerBegan()
+    sent(conn, line == null ? protocol.refusal("ETOOLARGE", `request exceeds ${protocol.CONTROL_FRAME_CAP >> 20}MB \u{2014} shorten the prompt or send in parts`) : routeControlRequest(line))
+    daemonRunState.answerEnded()
+  }
+  network.close(conn)
+  settle(id)
+  return id
+}
+
+door function serve(conn: int) uses files, shell, screen, network, clock, random, secrets {
+  served += 1
+  serving.set(served, jobs.kept(spawn answered(conn, served)))
+}
+
+door function settle(id: int) {
+  settled.push(id)
+}
+
+door function settledTokens(): int[] {
+  let tokens: int[] = []
+  for (const id of settled) {
+    const token = serving.get(id)
+    if (token != null) {
+      tokens.push(token)
+      serving.delete(id)
+    }
+  }
+  settled = []
+  return tokens
+}
+
+door function ended(token: int) uses files, shell, screen, network, clock, random, secrets {
+  const job: Job<int> | null = jobs.taken(token)
+  if (job != null) {
+    await job
+  }
+}
+
+function reap() uses files, shell, screen, network, clock, random, secrets {
+  for (const token of settledTokens()) {
+    ended(token)
+  }
+}
+
+function serveOne(listener: int, limitMs: int) uses files, shell, screen, network, clock, random, secrets {
+  try {
+    serve(network.accept(listener, limitMs))
+  } catch (e: TimedOut | Closed) {
+    reap()
+    return
+  }
+  reap()
+}
+
+function routeControlRequest(line: string): string uses files, shell, screen, network, clock, random, secrets {
+  const parsed = json.parse(line) catch {
+    return protocol.refusal("EUNKNOWN", "bad json")
+  }
+  if (parsed.kind != "map") {
+    return protocol.refusal("EUNKNOWN", "bad json")
+  }
+  const raw = parsed.map
+  const op = controlGate.canonicalOp(protocol.text(raw, "op"))
+  if (!controlGate.isServedOp(op)) {
+    return protocol.refusal("EUNKNOWN", `unknown op: ${op == "" ? "undefined" : op}`)
+  }
+  const boot = daemonRunState.facts()
+  const live = daemonRoster.liveWorkers()
+  if (op == "ping") {
+    const pong: Ping = { ok: true, op: "ping", version: controlSocket.currentVersion(), proto: protocol.MERCURY_DAEMON_PROTO, working: daemonRunState.answeringNow() - 1 }
+    return json.stringify(pong)
+  }
+  if (op == "hello") {
+    daemonLogStamp.say(`[daemon] hello from client v${protocol.text(raw, "clientVersion") == "" ? "?" : protocol.text(raw, "clientVersion")} proto ${protocol.number(raw, "proto") ?? -1} (this daemon v${controlSocket.currentVersion()} proto ${protocol.MERCURY_DAEMON_PROTO})`)
+    const hello: Hello = {
+      ok: true, op: "hello", proto: protocol.MERCURY_DAEMON_PROTO, minProto: protocol.MIN_PROTO, ready: daemonRunState.isReady(), version: controlSocket.currentVersion(), buildTree: boot.bootBuildTree,
+      pid: shell.self(), startedAt: boot.startedAt, ownerPid: daemonRunState.ownerPid(), foreground: boot.foreground, live: live.live, liveSessions: live.liveSessions, warm: daemonRoster.warmRunnerCount(),
+      restartArmed: daemonRunState.isRestartArmed(), predecessorPid: null, predecessorPids: []
+    }
+    return json.stringify(hello)
+  }
+  if (op == "nudge") {
+    const nudged: Nudge = { ok: true, op: "nudge", restarting: false, version: controlSocket.currentVersion() }
+    return json.stringify(nudged)
+  }
+  if (op == "leases") {
+    const leases: Leases = { ok: true, op: "leases", clients: [] }
+    return json.stringify(leases)
+  }
+  const proto = protocol.number(raw, "proto")
+  if (proto == null || proto < protocol.MIN_PROTO || proto > protocol.MERCURY_DAEMON_PROTO) {
+    return protocol.protoRefusal(proto, controlSocket.currentVersion())
+  }
+  const verdict = controlGate.gateControlRequest(daemonRunState.key(), op, raw)
+  if (!verdict.admit) {
+    return protocol.refusal(verdict.code, verdict.error)
+  }
+  if (op == "shutdown") {
+    const stopped: Shutdown = { ok: true, op: "shutdown", reaped: 0, workers: [] }
+    daemonRunState.askToLeave("control:shutdown")
+    return json.stringify(stopped)
+  }
+  if (!daemonRunState.isReady()) {
+    return protocol.refusal("ESTARTING", op == "list" || op == "has" || op == "status" || op == "sessionList" ? "daemon starting (adoption / lock acquisition in progress)" : `daemon starting (adoption / lock acquisition in progress) \u{2014} held ${ESTARTING_HOLD_MS}ms for readiness; retry`)
+  }
+  if (op == "list") {
+    const listed: Listed = { ok: true, op: "list", jobs: daemonRoster.list() }
+    return json.stringify(listed)
+  }
+  if (op == "has") {
+    const had: Has = { ok: true, op: "has", present: daemonRoster.has(protocol.text(raw, "short")) }
+    return json.stringify(had)
+  }
+  if (op == "status") {
+    const now = clock.now()
+    const status: Status = { ok: true, op: "status", status: {
+      pid: shell.self(), version: controlSocket.currentVersion(), startedAt: boot.startedAt, uptimeSec: (now - boot.startedAt) / 1000, dir: boot.dir, workersLive: live.live,
+      workersTotal: daemonRoster.list().filter(row => row.warm != true).length, maxInflight: boot.maxInflight, leaseCount: 0, proto: protocol.MERCURY_DAEMON_PROTO, degraded: false, warmRunners: daemonRoster.warmRunnerCount()
+    } }
+    return json.stringify(status)
+  }
+  try {
+    return controlOps.answer(op, raw)
+  } catch (e: controlOps.NotYet) {
+    return protocol.refusal("EUNKNOWN", `daemon error \u{2014} ${e.asked} is not built yet`)
+  }
+}

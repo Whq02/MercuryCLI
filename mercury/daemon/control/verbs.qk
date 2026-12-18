@@ -1,0 +1,73 @@
+type DaemonVerb = { kind: "run" | "status" | "stop" | "restart" | "help" | "unknown" | "unknown-flag", args: string[], word: string, verb: string }
+
+function usage(): string {
+  const name = product.binaryName()
+  return [
+    `Usage: ${name} daemon [options] [command]`,
+    "",
+    "The background process that hosts your sessions and runs scheduled jobs",
+    `(the daemon); bare \`${name} daemon\` is \`run\``,
+    "",
+    "Options:",
+    "  -h, --help  Show help",
+    "",
+    "Commands:",
+    "  run [dir]   Start the daemon for dir (default: the current folder)",
+    "  status      Probe the running daemon and print its state",
+    "  stop        Ask the daemon to shut down; every session process it runs",
+    "              (every worker) stops with it",
+    "  restart     Re-execute the daemon, once idle, as the Mercury build now",
+    "              installed (the deployed build)"
+  ].join("\n")
+}
+
+function looksLikeDirectoryArg(word: string): bool uses files {
+  if (word.startsWith("-")) {
+    return false
+  }
+  if (word.startsWith("/") || word.includes("/") || word.includes("\\") || (word.length > 2 && word[1] == ":")) {
+    return true
+  }
+  const found = files.stat(word) catch {
+    return false
+  }
+  return found.kind == "folder"
+}
+
+function parseDaemonVerb(args: string[]): DaemonVerb uses files {
+  if (args.length == 0) {
+    return { kind: "run", args: [], word: "", verb: "" }
+  }
+  const first = args[0]
+  const second = args.at(1)
+  const named = first == "run" || first == "status" || first == "stop" || first == "restart"
+  if (named && (second == "help" || second == "--help" || second == "-h")) {
+    return { kind: "help", args: [], word: "", verb: "" }
+  }
+  if (first == "run") {
+    return second != null && second.startsWith("-") ? { kind: "unknown-flag", args: [], word: second, verb: "run" } : { kind: "run", args: args.slice(1), word: "", verb: "" }
+  }
+  if (named && second != null) {
+    return { kind: "unknown-flag", args: [], word: second, verb: first }
+  }
+  if (first == "status") {
+    return { kind: "status", args: [], word: "", verb: "" }
+  }
+  if (first == "stop") {
+    return { kind: "stop", args: [], word: "", verb: "" }
+  }
+  if (first == "restart") {
+    return { kind: "restart", args: [], word: "", verb: "" }
+  }
+  if (first == "help" || first == "--help" || first == "-h") {
+    return { kind: "help", args: [], word: "", verb: "" }
+  }
+  return looksLikeDirectoryArg(first) ? { kind: "run", args, word: "", verb: "" } : { kind: "unknown", args: [], word: first, verb: "" }
+}
+
+function daemonRecordIdentity(startToken: string | null, liveToken: string | null): "same-process" | "not-recorded-process" | "unknown" {
+  if (startToken == null || startToken == "" || liveToken == null) {
+    return "unknown"
+  }
+  return liveToken == startToken ? "same-process" : "not-recorded-process"
+}
