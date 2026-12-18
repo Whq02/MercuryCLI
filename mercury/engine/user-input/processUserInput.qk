@@ -1,0 +1,14 @@
+type TurnStart = { blocked: string, stopped: bool, contexts: dialog.Part[], shown: string[] }
+
+function turnStartHooks(prompt: string, turnId: string, seat: string): TurnStart uses files, shell, clock, random {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("turn_id", turnId)
+  fields.set("prompt", prompt)
+  const result = hookFire.fireHooks("turn.start", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode: "", crewmateType: "" })
+  const shown = toolHooks.hookLines(result)
+  const block = result.answer.block
+  if (block != null) {
+    return { blocked: `${block}\n\nThe prompt was: ${prompt}`, stopped: false, contexts: [], shown }
+  }
+  return { blocked: "", stopped: result.answer.stop != null, contexts: toolHooks.hookContexts(result), shown }
+}

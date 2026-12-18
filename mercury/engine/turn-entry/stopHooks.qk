@@ -1,0 +1,28 @@
+type StopOutcome = { preventContinuation: bool, blocking: dialog.Part[], shown: string[] }
+
+function handleStopHooks(answer: string, again: bool, turnId: string, seat: string): StopOutcome uses files, shell, clock, random {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("turn_id", turnId)
+  if (answer.trim() != "") {
+    fields.set("answer", answer.trim())
+  }
+  fields.set("again", again)
+  const result = hookFire.fireHooks("turn.answer", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode: "", crewmateType: "" })
+  const shown = toolHooks.hookLines(result)
+  if (result.outcomes.length == 0) {
+    return { preventContinuation: false, blocking: [], shown }
+  }
+  if (result.answer.stop != null) {
+    return { preventContinuation: true, blocking: [], shown }
+  }
+  const block = result.answer.block
+  let blocking: dialog.Part[] = []
+  for (const context of result.answer.contexts) {
+    blocking.push(dialog.text(block == null ? prompts.systemReminder(context) : context))
+  }
+  if (block == null) {
+    return { preventContinuation: false, blocking: [], shown }
+  }
+  blocking.push(dialog.text(block))
+  return { preventContinuation: false, blocking, shown }
+}
