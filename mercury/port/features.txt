@@ -76,6 +76,12 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - Grok sign-in · /logins xai · models/roads/xai/xaiLogin · equal (000dab54)
 - Kimi, Nous Portal, Hugging Face sign-ins · /logins moonshot, nous, huggingface · models/roads/* · equal (0f4ef00f, 00c59e70, 30942809)
 - OpenRouter sign-in, headless and browser · /logins openrouter · models/roads/openrouter · equal (05b0bb17: headless card, receipt); the browser leg not seen
+- a turn on a key road (Groq, Cerebras, Cohere, Fireworks, Meta, MiniMax, Mistral, Together, Melious, Z.AI, DeepSeek, xAI, Hugging Face, OrcaRouter, OpenCode Zen) · --model <road>/<id> with its key · models/roads/<road>, wires/completions · equal (d25f6e22, 1ba1bbfb: same request but the environment's own words)
+- a turn on OpenRouter · --model openrouter/<vendor>/<model> · models/roads/openrouter, wires/responses · equal (357d6e58: list read, /responses with tool search, /key read)
+- a Groq rate limit or a blocked key · a 429 or 403 from Groq · models/roads/groq · equal (a32e671a)
+- a GPT usage limit · a 429 usage_limit_reached · engine/requests/withRetry · equal (a0d29aac)
+- a crewmate's StructuredOutput sent strict to Claude · a crewmate with a structured contract · models/roads/anthropic/strictTools · not seen (the crew sets dialog.Request.strictTool)
+- a Gemini turn on a key · --model gemini-4-argon · families/geminifamily · differs: ours says Unknown model; today's routes argon to gemini-4-carbon
 - OpenRouter models · /model, type openrouter · models/roads/openrouter/openrouterCatalogue · differs: the effort row (05b0bb17); rows and heading equal
 - Gemini models with an API key · /model with GEMINI_API_KEY · models/roads/gemini/geminiCatalogue · differs: the effort row (5bce3b3d); rows equal
 - Kilo Gateway and Qwen Portal sign-ins · /logins compat/kilo, /logins compat/qwen-portal · models/sign-in/slot · equal (card, code, receipt and the stored facts, against a stand-in)
