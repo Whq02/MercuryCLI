@@ -18,6 +18,8 @@ type Act = { kind: "none" | "submit" | "board" | "order" | "close", text: string
 
 let app: Screen | null = null
 
+let hop = ""
+
 door function begin(capture: bool, system: string, xtermJs: bool): bool uses screen {
   if (!screen.isTerminal() || !screen.raw(pointer.POINTER_SHAPE_RESET + keys.scrollOff() + keys.mouseOff() + keys.focusOff() + paste.off() + compositor.leave() + osc.CLEAR_TERMINAL_TITLE)) {
     return false
@@ -261,6 +263,44 @@ door function surface(open: composerSurface.Open): bool {
   }
   app.state.composer = { ...app.state.composer, surface: open, picker: null, popup: null, modal: null, help: false }
   return true
+}
+
+door function sessionsOpen(): bool {
+  const open = app == null ? null : app.state.composer.modal
+  return open != null && open.kind == "sessions"
+}
+
+door function sessionsListed(project: sessionPickerModel.Projected, all: sessionPickerModel.Projected, pendingMore: int, readNotice: string | null) {
+  if (app != null) {
+    const open = app.state.composer.modal
+    if (open != null && open.kind == "sessions") {
+      app.state.composer.modal = { kind: "sessions", sessions: SessionManagerView.listed(open.sessions, project, all, pendingMore, readNotice) }
+    }
+  }
+}
+
+door function sessionsTarget(index: int): transcriptEntries.SessionListing | null {
+  const open = app == null ? null : app.state.composer.modal
+  return open != null && open.kind == "sessions" ? SessionManagerView.target(open.sessions, index) : null
+}
+
+door function sessionsFailed(message: string) {
+  if (app != null) {
+    const open = app.state.composer.modal
+    if (open != null && open.kind == "sessions") {
+      app.state.composer.modal = { kind: "sessions", sessions: SessionManagerView.failed(open.sessions, message) }
+    }
+  }
+}
+
+door function hopTo(record: string) {
+  hop = record
+}
+
+door function takeHop(): string {
+  const record = hop
+  hop = ""
+  return record
 }
 
 door function atlasNoticed(text: string) {

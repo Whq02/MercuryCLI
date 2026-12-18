@@ -149,3 +149,4 @@ src/screen/composer/vim/useVimInput.ts -> mercury/screen/composer/vim/useVimInpu
 src/screen/composer/vim/textCursor.ts -> mercury/screen/composer/vim/textCursor.qk
 src/screen/composer/text-input/VimTextInput.tsx -> mercury/screen/composer/composer.qk (folded)
 src/screen/composer/text-input/inputRange.ts -> mercury/screen/composer/vim/textCursor.qk (folded)
+src/commands/sessions/sessions.tsx -> mercury/commands/sessions/sessionsCommand.qk (a switch opens the picked record in this process's chat: chat.hopTo, main.converse)

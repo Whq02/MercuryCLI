@@ -1,0 +1,292 @@
+type OwnSessionStateWords = { glyph: string, state: string, tail: string, parked: bool }
+
+type State = {
+  scope: sessionPickerModel.SessionScope,
+  loaded: bool,
+  pendingMore: int,
+  readNotice: string | null,
+  project: sessionPickerModel.Projected,
+  all: sessionPickerModel.Projected,
+  selKey: string,
+  sel: int,
+  confirmingKey: string | null,
+  switching: string | null,
+  own: OwnSessionStateWords
+}
+
+type Pressed = { state: State | null, order: string, run: string }
+
+const WINDOW = 8
+const SWAPPING = "swapping"
+const CARD_WIDTH = 26
+const SWITCH = "switch "
+
+function shellInteriorWidth(columns: int): int {
+  return max(40, columns - 4)
+}
+
+function ownSessionStateWords(rec: concourseRecord.ConcourseWorkerRecordV1 | null): OwnSessionStateWords {
+  const parkedAt = rec == null ? null : rec.parkedAt
+  if (rec != null && rec.endedAt == null && parkedAt != null) {
+    const reason = (rec.parkReason ?? "").trim()
+    return { glyph: "\u{25cc}", state: reason != "" ? olderChats.sanitizeLabel(reason) : "parked", tail: " \u{b7} the next prompt resumes it \u{b7} browsing never closes it", parked: true }
+  }
+  return { glyph: "\u{25cf}", state: "active", tail: " \u{b7} browsing never closes it \u{b7} switching pauses the current, state kept", parked: false }
+}
+
+function ownSessionRecord(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell {
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.sessionId == sessionId && rec.endedAt == null) {
+      return rec
+    }
+  }
+  return null
+}
+
+function computeSessionWindow(sel: int, total: int, size: int): [int, int] {
+  if (total <= size) {
+    return [0, total]
+  }
+  const clampedSel = max(0, min(sel, total - 1))
+  const start = max(0, min(clampedSel - (size - 2), total - size))
+  return [start, start + size]
+}
+
+function start(own: OwnSessionStateWords, initialScope: sessionPickerModel.SessionScope): State {
+  return { scope: initialScope, loaded: false, pendingMore: 0, readNotice: null, project: { flat: [], elsewhereCount: 0 }, all: { flat: [], elsewhereCount: 0 }, selKey: "", sel: 0, confirmingKey: null, switching: null, own }
+}
+
+function shown(s: State): sessionPickerModel.Projected {
+  return s.scope == "project" ? s.project : s.all
+}
+
+function navKey(f: sessionPickerModel.SessionPickerFlatRow): string {
+  return `s:${sessionListings.sessionIdOfListing(f.row.log) ?? `${f.project}:${f.row.label}`}`
+}
+
+function settled(s: State): State {
+  const flat = shown(s).flat
+  let sel = max(0, min(s.sel, max(0, flat.length - 1)))
+  for (let i = 0; i < flat.length; i += 1) {
+    if (navKey(flat[i]) == s.selKey) {
+      sel = i
+    }
+  }
+  const confirming = s.confirmingKey
+  const armed = confirming != null && flat.some(f => navKey(f) == confirming)
+  return { ...s, sel, selKey: sel < flat.length ? navKey(flat[sel]) : "", confirmingKey: armed ? confirming : null }
+}
+
+function listed(s: State, project: sessionPickerModel.Projected, all: sessionPickerModel.Projected, pendingMore: int, readNotice: string | null): State {
+  return settled({ ...s, loaded: true, project, all, pendingMore, readNotice })
+}
+
+function failed(s: State, message: string): State {
+  return { ...s, switching: message }
+}
+
+function confirming(s: State): int {
+  const key = s.confirmingKey
+  if (key == null) {
+    return -1
+  }
+  const flat = shown(s).flat
+  for (let i = 0; i < flat.length; i += 1) {
+    if (navKey(flat[i]) == key) {
+      return i
+    }
+  }
+  return -1
+}
+
+function target(s: State, index: int): transcriptEntries.SessionListing | null {
+  const flat = shown(s).flat
+  return index >= 0 && index < flat.length ? flat[index].row.log : null
+}
+
+function moveTo(s: State, i: int): State {
+  const flat = shown(s).flat
+  const sel = max(0, min(i, max(0, flat.length - 1)))
+  return { ...s, sel, selKey: sel < flat.length ? navKey(flat[sel]) : "", confirmingKey: null }
+}
+
+function kept(s: State): Pressed {
+  return { state: s, order: "", run: "" }
+}
+
+function closed(): Pressed {
+  return { state: null, order: "", run: "" }
+}
+
+function press(s: State, key: keys.Key): Pressed {
+  const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  const switching = s.switching
+  if (switching != null) {
+    if (key.name == "escape" || (switching != SWAPPING && key.name == "left")) {
+      return switching == SWAPPING ? closed() : kept({ ...s, switching: null, confirmingKey: null })
+    }
+    return kept(s)
+  }
+  const armed = confirming(s)
+  if (armed >= 0) {
+    if (key.name == "escape" || typed == "n") {
+      return kept({ ...s, confirmingKey: null })
+    }
+    if (key.name == "enter") {
+      return { state: { ...s, switching: SWAPPING }, order: `${SWITCH}${armed}`, run: "" }
+    }
+    return kept(s)
+  }
+  const navLen = shown(s).flat.length
+  const paged = popupList.usePopupListPaging(key, s.sel, navLen, WINDOW)
+  if (paged != null) {
+    return kept(moveTo(s, paged))
+  }
+  const action = navSemantics.decodeNavKey(key, { orientation: "grid", hierarchy: false, leftCloses: false, spaceToggles: false, pageKeys: false, tabFocus: false })
+  if (action == "cancel") {
+    return closed()
+  }
+  if (action == "moveLeft") {
+    return s.sel > 0 ? kept(moveTo(s, s.sel - 1)) : closed()
+  }
+  if (action == "moveRight" || action == "moveNext") {
+    return kept(moveTo(s, s.sel + 1))
+  }
+  if (action == "movePrevious") {
+    return kept(moveTo(s, s.sel - 1))
+  }
+  if (action == "first") {
+    return kept(moveTo(s, 0))
+  }
+  if (action == "last") {
+    return kept(moveTo(s, navLen - 1))
+  }
+  if (key.name == "enter" && navLen > 0) {
+    return kept({ ...s, confirmingKey: navKey(shown(s).flat[min(s.sel, navLen - 1)]) })
+  }
+  if (typed == "n") {
+    return { state: null, order: "", run: "/clear" }
+  }
+  if (typed == "a") {
+    return kept(moveTo({ ...s, scope: s.scope == "project" ? "all" : "project" }, 0))
+  }
+  return kept(s)
+}
+
+function clicked(s: State, index: int): State {
+  if (s.switching != null || index < 0 || index >= shown(s).flat.length) {
+    return s
+  }
+  if (index != s.sel) {
+    return moveTo(s, index)
+  }
+  return { ...s, confirmingKey: navKey(shown(s).flat[index]) }
+}
+
+function card(f: sessionPickerModel.SessionPickerFlatRow, on: bool, pending: bool, index: int): string[] {
+  const def = critterVariant.critterForKey(sessionListings.sessionIdOfListing(f.row.log) ?? f.row.label)
+  const seen = (f.row.cleared ?? false) ? `${f.row.seen} \u{b7} cleared` : f.row.seen
+  let lines = [
+    color.bold(glyphs.truncateToWidth(f.project, 15), def.hue) + (on ? color.paint(" \u{25b8}", mercuryPalette.TEAL) : ""),
+    color.paint(glyphs.truncateToWidth(f.row.label, 22), on ? mercuryPalette.IVORY : mercuryPalette.SECOND),
+    color.paint(glyphs.truncateToWidth(seen, 22), mercuryPalette.FAINT)
+  ]
+  if (pending) {
+    lines.push(color.paint("are you sure? \u{21b5} yes", mercuryPalette.AMBER))
+  }
+  const boxed = compositor.box(lines, CARD_WIDTH, lines.length + 2, color.ink(pending ? mercuryPalette.AMBER : on ? def.hue : mercuryPalette.DUNE), 1)
+  return boxed.map(row => click.zone(row, `sessions ${index}`) + " ")
+}
+
+function cards(s: State, from: int, to: int, width: int): string[] {
+  const flat = shown(s).flat
+  const armed = confirming(s)
+  const perRow = max(1, width / (CARD_WIDTH + 1))
+  let out: string[] = []
+  for (let at = from; at < to; at += perRow) {
+    let drawn: string[][] = []
+    let height = 0
+    for (let i = at; i < min(to, at + perRow); i += 1) {
+      const one = card(flat[i], i == s.sel, armed == i, i)
+      height = max(height, one.length)
+      drawn.push(one)
+    }
+    for (let line = 0; line < height; line += 1) {
+      out.push(drawn.map(one => line < one.length ? one[line] : compositor.spaces(CARD_WIDTH + 1)).join(""))
+    }
+    out.push("")
+  }
+  return out
+}
+
+function listBody(s: State, columns: int, now: int, reducedMotion: bool, t: mercuryTokens.Tokens): string[] {
+  const W = shellInteriorWidth(columns)
+  const accent = sessionAccentState.getSessionAccent().accent
+  const view = shown(s)
+  const flat = view.flat
+  const window = computeSessionWindow(s.sel, flat.length, WINDOW)
+  const armed = confirming(s)
+  let body = [
+    "",
+    color.paint("\u{25a3} ", accent) + color.bold("this session", mercuryPalette.IVORY) + color.paint(` ${s.own.glyph} ${s.own.state}`, s.own.parked ? mercuryPalette.AMBER : mercuryPalette.TEAL) + color.paint(s.own.tail, mercuryPalette.FAINT),
+    "",
+    widgetsComponents.SectionHeader(`${s.scope == "project" ? "Switch to" : "Full history \u{2014} every project, cleared included"}${s.pendingMore > 0 ? ` \u{b7} loading ${s.pendingMore} more\u{2026}` : ""}`, flat.length, W, t)
+  ]
+  const readNotice = s.readNotice
+  if (readNotice != null && readNotice != "") {
+    for (const line of wrap.lines(color.paint(readNotice, mercuryPalette.AMBER), W)) {
+      body.push(line)
+    }
+  }
+  if (!s.loaded || (flat.length == 0 && s.pendingMore > 0)) {
+    body.push(Spinner.Spinner(now, reducedMotion) + color.paint(" Loading sessions\u{2026}", mercuryPalette.SECOND))
+  } else if (flat.length == 0) {
+    const elsewhere = s.scope == "project" && view.elsewhereCount > 0
+    for (const line of widgetsComponents.EmptyStateWith("\u{29bf}", s.scope == "project" ? "No other sessions in this project" : "No other sessions anywhere", elsewhere ? `n starts a fresh session in-place \u{b7} ${view.elsewhereCount} in other projects \u{2014} a shows them` : "n starts a fresh session in-place \u{b7} this is the only open session", "idle", t)) {
+      body.push(line)
+    }
+  } else {
+    if (window[0] > 0) {
+      body.push(color.paint(`  \u{2191} +${window[0]} newer \u{2014} \u{2191} scrolls`, mercuryPalette.FAINT))
+    }
+    body.push("")
+    for (const line of cards(s, window[0], window[1], W)) {
+      body.push(line)
+    }
+  }
+  if (flat.length - window[1] > 0) {
+    body.push(color.paint(`  \u{2193} +${flat.length - window[1]} older \u{2014} \u{2193} scrolls`, mercuryPalette.FAINT))
+  }
+  if (s.scope == "project" && flat.length > 0 && view.elsewhereCount > 0) {
+    body.push(color.paint(`  +${view.elsewhereCount} in other projects \u{2014} a shows all history`, mercuryPalette.FAINT))
+  }
+  body.push("")
+  if (armed >= 0) {
+    body.push(color.bold("are you sure? ", mercuryPalette.AMBER) + color.paint(glyphs.truncateToWidth(`switch to "${flat[armed].row.label}" \u{2014} this session pauses (state preserved). \u{21b5} yes \u{b7} esc cancel`, W - 16), mercuryPalette.SECOND))
+  } else {
+    body.push(color.paint(glyphs.truncateToWidth("\u{21b5} arms a confirm, then swaps in-place \u{2014} both sessions keep their state; switch back any time", W - 2), mercuryPalette.FAINT))
+  }
+  return body
+}
+
+function SessionManagerView(s: State, columns: int, rows: int, isCompact: bool, now: int, reducedMotion: bool): string[] {
+  const t = useMercuryTokens.tokens()
+  const switching = s.switching
+  let footer = ""
+  let body: string[] = []
+  if (switching != null && switching != SWAPPING) {
+    footer = "esc / \u{2190} back"
+    body = ["", ...widgetsComponents.EmptyState(switching, "esc / \u{2190} back", "gated", t)]
+  } else if (switching != null) {
+    footer = "switching \u{2014} the swap keeps going \u{b7} esc back to the chat"
+    body = ["", Spinner.Spinner(now, reducedMotion) + color.paint(" Switching session\u{2026}", mercuryPalette.SECOND)]
+  } else {
+    const navLen = shown(s).flat.length
+    const scopeHint = s.scope == "project" ? "a all history" : "a this project"
+    footer = confirming(s) >= 0 ? "\u{21b5} yes, switch \u{b7} esc / n cancel" : navLen > 0 ? `\u{2191}\u{2193} / click browse \u{b7} pgup/pgdn page \u{b7} \u{21b5} switch \u{b7} n new \u{b7} d prune \u{b7} ${scopeHint} \u{b7} esc / \u{2190} close` : `n new \u{b7} d prune \u{b7} ${scopeHint} \u{b7} esc / \u{2190} close`
+    body = listBody(s, columns, now, reducedMotion, t)
+  }
+  const center: widgetsComponents.Center = { view: "sessions", subtitle: "", footer, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  const inner = isCompact ? max(1, columns) : max(1, columns - 4)
+  return widgetsComponents.CommandCenter(center, body.map(line => wrap.clip(line, inner, "\u{2026}")), columns, rows, isCompact, t)
+}

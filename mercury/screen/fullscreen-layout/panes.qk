@@ -1,6 +1,6 @@
-type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker }
+type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State }
 
-type Pressed = { modal: Modal | null, act: "none" | "stage" | "run", text: string }
+type Pressed = { modal: Modal | null, act: "none" | "stage" | "run" | "order", text: string }
 
 function help(): Modal {
   return { kind: "help", help: Help.open() }
@@ -16,6 +16,8 @@ function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int
       return Help.Help(modal.help, facts, columns, termRows, slotRows, exitNotice)
     case "palette":
       return picker.pane(modal.palette, columns, slotRows, facts.compact)
+    case "sessions":
+      return SessionManagerView.SessionManagerView(modal.sessions, columns, slotRows, facts.compact, facts.now, facts.reducedMotion)
   }
 }
 
@@ -29,6 +31,11 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
       const chosen = picker.press(modal.palette, key)
       const open = chosen.picker
       return { modal: open == null ? null : { kind: "palette", palette: open }, act: chosen.run == "" ? "none" : "run", text: chosen.run }
+    case "sessions":
+      const managed = SessionManagerView.press(modal.sessions, key)
+      const kept = managed.state
+      const view: Modal | null = kept == null ? null : { kind: "sessions", sessions: kept }
+      return managed.run != "" ? { modal: view, act: "run", text: managed.run } : { modal: view, act: managed.order == "" ? "none" : "order", text: managed.order == "" ? "" : `${sessionsCommand.ORDER}${managed.order}` }
   }
 }
 
@@ -38,5 +45,7 @@ function clicked(modal: Modal, verb: string, index: int): Modal {
       return { kind: "help", help: Help.clicked(modal.help, verb, index) }
     case "palette":
       return modal
+    case "sessions":
+      return { kind: "sessions", sessions: SessionManagerView.clicked(modal.sessions, index) }
   }
 }

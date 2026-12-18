@@ -1,0 +1,76 @@
+type SessionScope = "project" | "all"
+
+type SessionPickerRow = { project: string, label: string, seen: string, log: transcriptEntries.SessionListing, cleared: bool | null }
+
+type SessionPickerFlatRow = { project: string, head: bool, row: SessionPickerRow }
+
+type Projected = { flat: SessionPickerFlatRow[], elsewhereCount: int }
+
+const ENRICH_BATCH = 50
+
+function workerTitlesBySession(): Map<string, string> uses files, shell {
+  let out: Map<string, string> = new Map()
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.endedAt != null) {
+      continue
+    }
+    const title = (rec.title ?? "").trim()
+    if (title.length > 0) {
+      out.set(rec.sessionId, title)
+    }
+  }
+  return out
+}
+
+function rowLabel(log: transcriptEntries.SessionListing, workerTitle: string, projectDir: string): string {
+  const project = log.projectPath ?? ""
+  return olderChats.sanitizeLabel(listedSessions.listedSessionName(log, workerTitle) ?? sessionNaming.newSessionTitle(project != "" ? project : projectDir))
+}
+
+function rowProject(log: transcriptEntries.SessionListing, projectDir: string): string {
+  const given = log.projectPath ?? ""
+  const p = given != "" ? given : projectDir
+  let end = p.length
+  while (end > 0 && (p[end - 1] == "/" || p[end - 1] == "\\")) {
+    end -= 1
+  }
+  const trimmed = p.slice(0, end)
+  const cut = max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"))
+  const last = trimmed.slice(cut + 1)
+  return last != "" ? last : p
+}
+
+function resumableNewestFirst(all: transcriptEntries.SessionListing[], currentSessionId: string): transcriptEntries.SessionListing[] {
+  return transcriptEntries.sortSessionListings(listedSessions.listedSessionsOf(all, currentSessionId))
+}
+
+function projectSessionPickerRows(logs: transcriptEntries.SessionListing[], scope: SessionScope, projectDir: string, boardHomed: string[], filterDir: string | null, nowMs: int): Projected uses files, shell {
+  const titles = workerTitlesBySession()
+  const operatorLogs = logs.filter(l => !boardHomed.includes(sessionListings.sessionIdOfListing(l) ?? ""))
+  let inProject = operatorLogs
+  let elsewhereCount = 0
+  if (scope == "project") {
+    let open: transcriptEntries.SessionListing[] = []
+    for (const l of operatorLogs) {
+      if (!clearedSessions.isSessionCleared(sessionListings.sessionIdOfListing(l) ?? "")) {
+        open.push(l)
+      }
+    }
+    const parted = sessionFilter.partitionByProject(open, projectDir, nowMs)
+    inProject = parted[0]
+    elsewhereCount = parted[1].length
+  }
+  const viewed = filterDir != null ? sessionFilter.partitionByProject(inProject, filterDir, nowMs)[0] : inProject
+  let flat: SessionPickerFlatRow[] = []
+  for (const log of viewed) {
+    const id = sessionListings.sessionIdOfListing(log) ?? ""
+    const project = rowProject(log, projectDir)
+    const cleared: bool | null = scope == "all" ? clearedSessions.isSessionCleared(id) : null
+    flat.push({
+      project,
+      head: flat.length == 0 || flat[flat.length - 1].project != project,
+      row: { project, label: rowLabel(log, titles.get(id) ?? "", projectDir), seen: textFormat.formatRelativeTimeAgo(log.lastUsedAt ?? log.modified, nowMs, "short"), log, cleared }
+    })
+  }
+  return { flat, elsewhereCount }
+}
