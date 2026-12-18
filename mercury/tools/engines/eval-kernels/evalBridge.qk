@@ -185,18 +185,26 @@ function row(mut b: Bridge, name: string, a: Answer) {
   b.calls.push({ seq: b.calls.length + 1, name, target: a.target, ok: a.ok, error: a.ok ? "" : (a.error == "" ? "failed" : a.error).slice(0, 160), code: a.code })
 }
 
-function rawRead(t: tool.Tool, given: json.Value, use: tool.Use, path: string): dialog.Part uses files, shell, screen, clock, random, secrets, network {
+function rawRead(t: tool.Tool, given: json.Value, use: tool.Use, path: string, bytes: bool): dialog.Part uses files, shell, screen, clock, random, secrets, network {
   const decision = toolExecution.canUseTool(t, given, use)
   if (decision.behavior != "allow") {
     return dialog.result(use.id, tools.cut(toolExecution.refusalWords(t, given, decision)), true)
   }
   try {
     const raw = files.read(path)
+    if (bytes) {
+      return { kind: "result", id: use.id, text: prompts.readIntoProgram(path, raw.length), failed: false, toolUseResult: wirebase64.encode(raw.bytes()) }
+    }
     fileStateCache.put(use.seat, path, fileStateCache.held(readFileInRange.wholeReadText(raw), files.stat(path).modified / 1000000, 0, null, false, false), true)
     return { kind: "result", id: use.id, text: prompts.readIntoProgram(path, raw.length), failed: false, toolUseResult: raw }
   } catch (e: files.NotFound | files.Denied) {
     return dialog.result(use.id, prompts.toolUseError(`${path} could not be read`), true)
   }
+}
+
+function bytesWanted(p: Map<string, json.Value>): bool {
+  const asked = p.get("bytes")
+  return asked != null && asked.kind == "bool" && asked.bool
 }
 
 function readFile(mut b: Bridge, p: Map<string, json.Value>): Answer uses files, shell, screen, network, clock, random, secrets {
@@ -218,7 +226,7 @@ function readFile(mut b: Bridge, p: Map<string, json.Value>): Answer uses files,
   }
   const use: tool.Use = { ...b.use, id: callId() }
   const began = clock.now()
-  const result = toolHooks.around(dialog.call(use.id, t.name, json.stringify(input)), input, use.seat, permissionDoor.toolPermissionContext().mode, given => rawRead(t, given, use, path))
+  const result = toolHooks.around(dialog.call(use.id, t.name, json.stringify(input)), input, use.seat, permissionDoor.toolPermissionContext().mode, given => rawRead(t, given, use, path, bytesWanted(p)))
   const target = callTargetOf(input)
   const ok = result.kind == "result" && !result.failed
   b.made.push({ tool: t.name, target, outcome: ok ? "ok" : "error", ms: clock.now() - began })
@@ -230,7 +238,12 @@ function readFile(mut b: Bridge, p: Map<string, json.Value>): Answer uses files,
     return { ...refused(said == "" ? "the Read call failed" : said, "error"), target }
   }
   const raw = result.toolUseResult
-  return { ...answered(raw != null && raw.kind == "string" && result.text == prompts.readIntoProgram(path, raw.string.length) ? raw.string : result.text), target }
+  if (raw == null || raw.kind != "string") {
+    return { ...answered(result.text), target }
+  }
+  const decoded = bytesWanted(p) ? wirebase64.decode(raw.string) : null
+  const size = decoded != null ? decoded.length : raw.string.length
+  return { ...answered(result.text == prompts.readIntoProgram(path, size) ? raw.string : result.text), target }
 }
 
 function display(mut b: Bridge, p: Map<string, json.Value>): Answer {
