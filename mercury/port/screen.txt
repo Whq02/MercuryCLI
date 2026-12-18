@@ -558,3 +558,4 @@ src/screen/tasks/background-tasks/context.ts -> mercury/screen/tasks/BackgroundT
 src/screen/tasks/BackgroundTask.tsx -> mercury/screen/tasks/BackgroundTask.qk
 src/screen/tasks/taskStatus.tsx -> mercury/screen/tasks/taskStatus.qk
 src/screen/tasks/ShellProgress.tsx -> mercury/screen/tasks/taskStatus.qk (folded)
+src/screen/concourse/route/useConcourseEntry.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: ↵↵ on a live row hops into it through daemon/switchboard/hopIntoSession.qk and opens its chat; the waiting room, queued-stack drain and entry warmth wait for screen/concourse/SessionWaitingRoom.tsx and screen/concourse-model/sessionWarmth.ts)

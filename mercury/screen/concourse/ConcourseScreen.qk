@@ -666,7 +666,7 @@ function unfoldOlderList(mut b: Board, row: contracts.ConcourseRowV1, rows: cont
   b.olderList = { entries: census.entries, total: census.total, at: 0 }
 }
 
-function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId: string, pointer: bool, now: int) uses files, shell, screen {
+function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId: string, pointer: bool, now: int) uses files, shell, screen, network, clock, random, secrets {
   const row = rows.find(r => r.sessionId == sessionId)
   if (sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
     const open = b.olderList
@@ -708,14 +708,25 @@ function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId:
       return
     }
   }
-  noteControl(b, "board:open", { state: "failed", reason: "entering a live session is not built yet", next: "waits for engine/connector/focusedConnector.ts" })
+  noteControl(b, "board:open", { state: "pending", reason: "opening\u{2026}" })
+  const hop = catch hopIntoSession.hopIntoBoardSession(sessionId)
+  if (!hop.ok) {
+    noteControl(b, "board:open", { state: "failed", reason: "the session could not be opened", next: "\u{21b5} retries" })
+    return
+  }
+  if (!hop.value.ok) {
+    noteControl(b, "board:open", { state: "refused", reason: hop.value.reason })
+    return
+  }
+  noteControl(b, "board:open", { state: "applied" })
+  openRecord(b, row?.transcriptPath ?? daemonConnector.recordPathOf(sessionId), row?.workspaceDir ?? "")
 }
 
 function notBuilt(mut b: Board, what: string, waits: string) {
   b.note = { tone: "muted", text: `${what} is not built yet \u{2014} waits for ${waits}` }
 }
 
-function compactSteerOrEnter(mut b: Board, rows: contracts.ConcourseRowV1[], sel: contracts.ConcourseRowV1, now: int) uses files, shell, screen {
+function compactSteerOrEnter(mut b: Board, rows: contracts.ConcourseRowV1[], sel: contracts.ConcourseRowV1, now: int) uses files, shell, screen, network, clock, random, secrets {
   enterSession(b, rows, sel.sessionId, false, now)
 }
 
@@ -817,7 +828,7 @@ function rowControl(mut b: Board, sel: contracts.ConcourseRowV1 | null, letter: 
   rebuild(b, now)
 }
 
-function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[], now: int): bool uses files, shell, screen, network, clock, random {
+function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[], now: int): bool uses files, shell, screen, network, clock, random, secrets {
   if (b.region != "list") {
     return false
   }
@@ -915,7 +926,7 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
   return false
 }
 
-function liveKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, screen {
+function liveKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, screen, network, clock, random, secrets {
   const sel = selectedRow(b, rows)
   if ((key.name == "up" || key.name == "down") && !b.liveDraft.text.includes("\n")) {
     const open = b.olderList
@@ -1053,7 +1064,7 @@ function wheel(mut b: Board, m: keys.Mouse, rows: contracts.ConcourseRowV1[]) us
   }
 }
 
-function clicked(mut b: Board, action: string, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, screen {
+function clicked(mut b: Board, action: string, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, screen, network, clock, random, secrets {
   if (action.startsWith("row:")) {
     const id = action.slice(4)
     b.region = "list"
@@ -1096,7 +1107,7 @@ function clicked(mut b: Board, action: string, rows: contracts.ConcourseRowV1[],
   }
 }
 
-function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen, network, clock, random {
+function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen, network, clock, random, secrets {
   const rows = sessionRowsOf(boardGroups(b))
   if (key.name == "text" && key.ctrl && key.text == "c" && !key.alt && !(b.region == "live" && b.liveDraft.text.length > 0)) {
     if (b.exitUntil > now) {
