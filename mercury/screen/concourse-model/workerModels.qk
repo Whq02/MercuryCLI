@@ -1,0 +1,394 @@
+const WORKER_MODEL_LEGACY_KEY_NAMES = ["opus", "sonnet", "fable", "fable51"]
+const LOGINS_FAMILY_WORDS = ["anthropic", "openai", "openrouter", "gemini", "huggingface", "moonshot", "zai", "deepseek", "xai", "meta", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+const NO_ACCOUNT_REFUSAL = "no-credential:any"
+const NO_ACCOUNT_DETAIL = "no provider is signed in on this account"
+const NO_ACCOUNT_ACTION = "/logins to choose an account or connect an API key"
+
+type WorkerDispatchArm = "session" | "crew"
+
+type WorkerArmAvailabilityV1 = { availability: "available" | "refused", refusal?: string, detail?: string, action?: string }
+
+type WorkerModelEntryV1 = { modelId: string, displayName: string, session: WorkerArmAvailabilityV1, crew: WorkerArmAvailabilityV1, effort?: "high", isOperatorDefault?: bool, isNeutralDefault?: bool, namedOnly?: bool }
+
+type WorkerModelRegistryV1 = { schema: int, entries: WorkerModelEntryV1[] }
+
+type WorkerModelValidation = { ok: bool, entry?: WorkerModelEntryV1, keyless?: bool, spareDefault?: string, note?: string, reason?: string, detail?: string, action?: string }
+
+type SeatFamilyChoiceV1 = { family: string, setting: string, row: string }
+
+type Arms = { session: WorkerArmAvailabilityV1, crew: WorkerArmAvailabilityV1 }
+
+type CompatRead = { ok: bool, detail: string, credentialed: bool, refusalEndpoint: string | null }
+
+type Note = { detail: string, action: string }
+
+function loginsActionFor(family: string, compatEndpoint: string | null): string {
+  if (LOGINS_FAMILY_WORDS.includes(family)) {
+    return `ask the operator to run /logins ${family}`
+  }
+  if (family == "openai-compat") {
+    if (compatEndpoint != null) {
+      const named = catch compatAccounts.compatKeyEnvName(compatEndpoint)
+      return `the endpoint '${compatEndpoint}' needs a key: /logins compat/${compatEndpoint} (or set ${named.ok ? named.value : ""})`
+    }
+    return "ask the operator to start an OpenAI-compatible endpoint with /llmhost, or pick another model with /model"
+  }
+  if (family == "local") {
+    return "ask the operator to start a local server, or set MERCURY_LOCAL_BASE_URL"
+  }
+  return "ask the operator to run /logins"
+}
+
+function isSeatFamilyWord(word: string): bool {
+  return LOGINS_FAMILY_WORDS.includes(word) || word == "openai-compat" || word == "local"
+}
+
+function neutralSeatDefault(): SeatFamilyChoiceV1 | null uses files, shell, secrets {
+  const decision = computedDefault.computedDefault()
+  const provider = decision.provider
+  if (decision.source == "keyless" || provider == null) {
+    return null
+  }
+  return { family: provider, setting: decision.setting, row: decision.row }
+}
+
+function seatFamilyChoices(): SeatFamilyChoiceV1[] uses files, shell, secrets {
+  let out: SeatFamilyChoiceV1[] = []
+  for (const considered of computedDefault.computedDefault().considered) {
+    if (considered.verdict.usable) {
+      out.push({ family: considered.family, setting: considered.verdict.setting, row: considered.verdict.row })
+    }
+  }
+  return out
+}
+
+function familySeatSetting(family: string): string | null uses files, shell, secrets {
+  return seatFamilyChoices().find(c => c.family == family)?.setting
+}
+
+function familyHoldsNoCredentialWords(family: string): string {
+  return `the ${family} family holds no credential on this account`
+}
+
+function noCredentialAction(family: string, compatEndpoint: string | null): string uses files, shell, secrets {
+  const door = loginsActionFor(family, compatEndpoint)
+  const other = seatFamilyChoices().find(c => c.family != family)
+  if (other == null) {
+    return door
+  }
+  return `${door} \u{2014} or ${routeLaw.providerDisplayName(other.family)} is signed in: leave the model out for its newest row (${other.row}), or name '${other.family}' to pick that family`
+}
+
+function defaultProviderDriftNote(refusal: string, configuredProvider: string | null, credentials: Map<string, bool>): Note | null {
+  if (!refusal.startsWith("no-credential:")) {
+    return null
+  }
+  const fellTo = refusal.slice(14)
+  if (configuredProvider == null || configuredProvider == fellTo || credentials.get(configuredProvider) == true) {
+    return null
+  }
+  return {
+    detail: `the operator's default provider is ${routeLaw.providerDisplayName(configuredProvider)}, which holds no credential on this account any more, so the unnamed launch fell to the ${fellTo} family \u{2014} which holds none either`,
+    action: `${loginsActionFor(configuredProvider, null)} (their default provider), or /defaultprovider picks another`
+  }
+}
+
+function readCredentialPresences(): Map<string, bool> uses files, shell, secrets {
+  let map: Map<string, bool> = new Map()
+  for (const presence of providerUsage.familyPresences()) {
+    map.set(presence.id, presence.credentialed)
+  }
+  return map
+}
+
+function compatRead(modelId: string | null): CompatRead uses files, shell, clock, random, screen, secrets {
+  try {
+    const credentialed = modelId != null && compatAccounts.isCompatModelCredentialed(modelId)
+    return { ok: true, detail: "", credentialed, refusalEndpoint: credentialed ? null : compatAccounts.compatRefusalEndpoint(modelId) }
+  } catch (e: compatEndpoints.CompatSettingsError) {
+    debugLog.logForDebugging(`[worker-models] compat credential read failed: ${e.message}`, "debug")
+    return { ok: false, detail: e.message, credentialed: false, refusalEndpoint: null }
+  } catch (e: slotStore.NotYet) {
+    debugLog.logForDebugging(`[worker-models] compat credential read failed: ${e.asked}`, "debug")
+    return { ok: false, detail: e.asked, credentialed: false, refusalEndpoint: null }
+  }
+}
+
+function unrecognisedRefusalAction(): string {
+  const plain = "pick a listed row from the model picker"
+  const examples = modelSpellingFold.catalogueSpellingExamples(3)
+  if (examples.length > 0) {
+    return `${plain} \u{2014} spellings like ${examples.map(e => `'${e}'`).join(", ")} resolve, display names and ids both`
+  }
+  return plain
+}
+
+function both(refused: WorkerArmAvailabilityV1): Arms {
+  return { session: refused, crew: refused }
+}
+
+function composeArms(modelId: string, credentials: Map<string, bool>, road: string): Arms uses files, shell, clock, random, screen, secrets {
+  if (chooseAModel.isChooseAModel(modelId)) {
+    return both({ availability: "refused", refusal: NO_ACCOUNT_REFUSAL, detail: NO_ACCOUNT_DETAIL, action: NO_ACCOUNT_ACTION })
+  }
+  if (road == "unrecognised") {
+    return both({ availability: "refused", refusal: "not-runnable:unrecognised", detail: `no provider family declares '${modelId}'`, action: unrecognisedRefusalAction() })
+  }
+  let credentialed = credentials.get(road) == true
+  let compatEndpoint: string | null = null
+  if (road == "openai-compat") {
+    const compat = compatRead(modelId)
+    if (!compat.ok) {
+      return both({ availability: "refused", refusal: "not-runnable:compat-error", detail: compat.detail })
+    }
+    credentialed = compat.credentialed
+    compatEndpoint = compat.refusalEndpoint
+  }
+  if (credentialed) {
+    return both({ availability: "available" })
+  }
+  if (road == "local") {
+    return both({ availability: "refused", refusal: "unreachable:local", detail: "no local server is discovered on this box", action: loginsActionFor(road, null) })
+  }
+  return both({
+    availability: "refused",
+    refusal: `no-credential:${road}`,
+    detail: compatEndpoint != null ? `the endpoint '${compatEndpoint}' (${road} family) holds no credential on this account` : familyHoldsNoCredentialWords(road),
+    action: noCredentialAction(road, compatEndpoint)
+  })
+}
+
+function foldLegacyWorkerModelKey(idOrKey: string): string uses files, shell, secrets {
+  if (WORKER_MODEL_LEGACY_KEY_NAMES.includes(idOrKey)) {
+    return engineModel.parseUserSpecifiedModel(idOrKey)
+  }
+  if (isSeatFamilyWord(idOrKey)) {
+    return familySeatSetting(idOrKey) ?? idOrKey
+  }
+  return idOrKey
+}
+
+function canonicalModelId(value: string): string {
+  const parsed = engineModel.parseUserSpecifiedModel(value)
+  return parsed.endsWith("[1m]") ? parsed.slice(0, parsed.length - 4) : parsed
+}
+
+function canonicalWorkerModelId(idOrKey: string): string uses files, shell, secrets {
+  return canonicalModelId(foldLegacyWorkerModelKey(idOrKey))
+}
+
+function entryOf(modelId: string, displayName: string, arms: Arms): WorkerModelEntryV1 {
+  let entry: WorkerModelEntryV1 = { modelId, displayName, session: arms.session, crew: arms.crew }
+  if (arms.session.availability == "available") {
+    entry.effort = "high"
+  }
+  return entry
+}
+
+function composeWorkerModelRegistry(): WorkerModelRegistryV1 uses files, shell, clock, random, screen, secrets {
+  modelOptions.read()
+  const options = modelOptions.getModelOptions()
+  const credentials = readCredentialPresences()
+  const namedOnly = providerUsage.namedOnlyFamilies()
+  let entries: WorkerModelEntryV1[] = []
+  let seen: string[] = []
+  const operatorDefaultId = canonicalWorkerModelId(engineModel.getEngineModel())
+  const neutral = neutralSeatDefault()
+  const neutralDefaultId = neutral == null ? null : canonicalWorkerModelId(neutral.setting)
+  for (const o of options) {
+    if (o.value == "" || o.value.startsWith("__")) {
+      continue
+    }
+    const modelId = canonicalWorkerModelId(o.value)
+    if (seen.includes(modelId)) {
+      continue
+    }
+    seen.push(modelId)
+    const road = routeLaw.declaredRouteOf(modelId) ?? "unrecognised"
+    let entry = entryOf(modelId, o.label != "" ? o.label : modelId, composeArms(modelId, credentials, road))
+    if (modelId == operatorDefaultId) {
+      entry.isOperatorDefault = true
+    }
+    if (modelId == neutralDefaultId) {
+      entry.isNeutralDefault = true
+    }
+    if (namedOnly.includes(road)) {
+      entry.namedOnly = true
+    }
+    entries.push(entry)
+  }
+  if (neutralDefaultId != null && !seen.includes(neutralDefaultId)) {
+    const road = routeLaw.declaredRouteOf(neutralDefaultId) ?? "unrecognised"
+    let entry = entryOf(neutralDefaultId, neutral?.row ?? neutralDefaultId, composeArms(neutralDefaultId, credentials, road))
+    entry.isNeutralDefault = true
+    if (neutralDefaultId == operatorDefaultId) {
+      entry.isOperatorDefault = true
+    }
+    if (namedOnly.includes(road)) {
+      entry.namedOnly = true
+    }
+    entries = [entry].concat(entries)
+    seen.push(neutralDefaultId)
+  }
+  if (!seen.includes(operatorDefaultId)) {
+    const road = routeLaw.declaredRouteOf(operatorDefaultId) ?? "unrecognised"
+    let entry = entryOf(operatorDefaultId, chooseAModel.isChooseAModel(operatorDefaultId) ? chooseAModel.CHOOSE_A_MODEL_WORDS : `${operatorDefaultId} \u{b7} default`, composeArms(operatorDefaultId, credentials, road))
+    entry.isOperatorDefault = true
+    if (namedOnly.includes(road)) {
+      entry.namedOnly = true
+    }
+    entries = [entry].concat(entries)
+  }
+  return { schema: 1, entries }
+}
+
+function armOf(entry: WorkerModelEntryV1, arm: WorkerDispatchArm): WorkerArmAvailabilityV1 {
+  return arm == "session" ? entry.session : entry.crew
+}
+
+function defaultWorkerModelId(registry: WorkerModelRegistryV1, arm: WorkerDispatchArm): string uses files, shell, secrets {
+  const operatorDefault = registry.entries.find(e => e.isOperatorDefault == true && armOf(e, arm).availability == "available")
+  if (operatorDefault != null) {
+    return operatorDefault.modelId
+  }
+  const neutralDefault = registry.entries.find(e => e.isNeutralDefault == true && armOf(e, arm).availability == "available")
+  if (neutralDefault != null) {
+    return neutralDefault.modelId
+  }
+  const firstAvailable = registry.entries.find(e => armOf(e, arm).availability == "available" && e.namedOnly != true)
+  if (firstAvailable != null) {
+    return firstAvailable.modelId
+  }
+  const operatorRow = registry.entries.find(e => e.isOperatorDefault == true)
+  if (operatorRow != null) {
+    return operatorRow.modelId
+  }
+  return registry.entries.at(0)?.modelId ?? foldLegacyWorkerModelKey("fable")
+}
+
+function admissionNamesKeyedFamily(idOrKey: string): string | null {
+  if (catalogueOnDemand.isKeyedCatalogueFamily(idOrKey)) {
+    return idOrKey
+  }
+  const road = routeLaw.declaredRouteOf(idOrKey)
+  return road != null && catalogueOnDemand.isKeyedCatalogueFamily(road) ? road : null
+}
+
+function readPending(family: string) uses files, shell, network, clock, secrets {
+  catalogueOnDemand.readCatalogueIfPending(family, false) catch {
+    return
+  }
+}
+
+function readLocalDiscoveryIfUnlisted(idOrKey: string): bool uses files, shell, network, clock, random, screen {
+  if (idOrKey != "local" && routeLaw.declaredRouteOf(idOrKey) != "local") {
+    return false
+  }
+  const listed = idOrKey == "local" ? (localDiscovery.getCachedLocalDiscovery()?.servers ?? []).some(server => server.models.length > 0) : localCatalogue.localRecordFor(idOrKey) != null
+  if (listed) {
+    return false
+  }
+  localDiscovery.refreshLocalDiscovery(true, clock.now())
+  const targets = localDiscovery.localProbeTargets().map(target => `${target.kind}=${target.root}`).join(", ")
+  const answered = (localDiscovery.getCachedLocalDiscovery()?.servers ?? []).map(server => `${server.kind} ${server.root} (${server.models.length})`).join(", ")
+  debugLog.logForDebugging(`[local admission] ${idOrKey} unlisted \u{2192} re-probed ${targets == "" ? "no targets" : targets} \u{2192} ${answered == "" ? "no server answered" : answered}`, "debug")
+  return true
+}
+
+function refusedBy(verdict: WorkerArmAvailabilityV1): WorkerModelValidation {
+  return { ok: false, reason: verdict.refusal, detail: verdict.detail, action: verdict.action }
+}
+
+function compact(text: string): string {
+  return text.toLowerCase().split("").filter(ch => (ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9")).join("")
+}
+
+function unseatedFamily(word: string): WorkerModelValidation | null uses files, shell, clock, random, screen, secrets {
+  if (!isSeatFamilyWord(word) || familySeatSetting(word) != null) {
+    return null
+  }
+  if (word == "local") {
+    return { ok: false, reason: "unreachable:local", detail: "no local server is discovered on this box", action: loginsActionFor(word, null) }
+  }
+  let endpoint: string | null = null
+  if (word == "openai-compat") {
+    const compat = compatRead(null)
+    if (!compat.ok) {
+      return { ok: false, reason: "not-runnable:compat-error", detail: compat.detail }
+    }
+    endpoint = compat.refusalEndpoint
+  }
+  return { ok: false, reason: `no-credential:${word}`, detail: `the ${word} family holds no usable sign-in on this account`, action: noCredentialAction(word, endpoint) }
+}
+
+function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchArm): WorkerModelValidation uses files, shell, network, clock, random, screen, secrets {
+  if (idOrKey != null && agyModel.isAgyModel(idOrKey)) {
+    const crew: WorkerArmAvailabilityV1 = { availability: "refused", refusal: "not-runnable:agy-agent", detail: "Google's agy runs a session as its own agent; /crew attach antigravity makes it a crew seat" }
+    if (arm == "session") {
+      return { ok: true, entry: { modelId: idOrKey, displayName: idOrKey, session: { availability: "available" }, crew } }
+    }
+    return { ok: false, reason: crew.refusal, detail: crew.detail }
+  }
+  if (idOrKey != null) {
+    const family = admissionNamesKeyedFamily(idOrKey)
+    if (family != null) {
+      readPending(family)
+    }
+    readLocalDiscoveryIfUnlisted(idOrKey)
+  }
+  const refused = idOrKey == null ? null : unseatedFamily(idOrKey)
+  if (refused != null) {
+    return refused
+  }
+  const registry = composeWorkerModelRegistry()
+  const defaultId = canonicalWorkerModelId(defaultWorkerModelId(registry, arm))
+  const id = idOrKey == null ? defaultId : canonicalWorkerModelId(idOrKey)
+  const defaultEntry = registry.entries.find(e => e.modelId == defaultId)
+  const defaultDispatches = defaultEntry != null && armOf(defaultEntry, arm).availability == "available"
+  const spare: string | null = arm == "session" && defaultDispatches ? defaultId : null
+  const unnamed = idOrKey == null || (id == defaultId && defaultDispatches)
+  let entry = registry.entries.find(e => e.modelId == id)
+  if (entry == null) {
+    const want = compact(idOrKey ?? "")
+    const candidates = want.length >= 4 ? registry.entries.filter(e => compact(e.modelId) == want || compact(e.modelId) == `claude${want}` || compact(e.modelId).endsWith(want)) : []
+    if (candidates.length == 1) {
+      entry = candidates[0]
+    } else {
+      const road = routeLaw.declaredRouteOf(id)
+      if (road == null) {
+        return { ok: false, reason: "not-runnable:unrecognised", detail: `no provider family declares '${id}'`, action: unrecognisedRefusalAction() }
+      }
+      if (!modelAllowlist.isModelAllowed(id)) {
+        return { ok: false, reason: "not-runnable:not-allowed", detail: `'${id}' is outside this organization's engine.roster`, action: unrecognisedRefusalAction() }
+      }
+      const arms = composeArms(id, readCredentialPresences(), road)
+      const verdict = arm == "session" ? arms.session : arms.crew
+      if (verdict.availability != "available") {
+        return refusedBy(verdict)
+      }
+      return { ok: true, entry: entryOf(id, id, arms), spareDefault: spare }
+    }
+  }
+  const verdict = armOf(entry, arm)
+  if (verdict.availability != "available") {
+    const refusal = verdict.refusal ?? ""
+    if (unnamed) {
+      const decision = computedDefault.computedDefault()
+      if (refusal.startsWith("no-credential:") && decision.provider == null && !providerUsage.anyProviderSignedIn()) {
+        if (arm == "session" && idOrKey == null) {
+          return { ok: true, entry: { ...entry, displayName: computedDefault.NO_SIGN_IN_ROW }, keyless: true }
+        }
+        return { ok: false, reason: NO_ACCOUNT_REFUSAL, detail: NO_ACCOUNT_DETAIL, action: NO_ACCOUNT_ACTION }
+      }
+      if (arm == "session" && idOrKey == null && decision.source == "keyless" && decision.considered.length > 0) {
+        return { ok: true, entry: { ...entry, displayName: computedDefault.NO_USABLE_ROW }, keyless: true, note: `${computedDefault.NO_USABLE_ROW} \u{2014} ${computedDefault.keylessReason(decision)}` }
+      }
+      const drift = defaultProviderDriftNote(refusal, decision.provider, readCredentialPresences())
+      if (drift != null) {
+        return { ok: false, reason: refusal, detail: drift.detail, action: drift.action }
+      }
+    }
+    return refusedBy(verdict)
+  }
+  return { ok: true, entry, spareDefault: spare }
+}

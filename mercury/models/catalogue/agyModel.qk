@@ -1,0 +1,16 @@
+failure NotYet { asked: string }
+
+const AGY_MODEL = "agy"
+const AGY_MODEL_GROUP = "Google's agy"
+
+function isAgyModel(model: string): bool {
+  return model == AGY_MODEL || model.startsWith(`${AGY_MODEL}/`)
+}
+
+function agyModelValueOf(model: string): string | null {
+  return model.startsWith(`${AGY_MODEL}/`) ? model.slice(AGY_MODEL.length + 1) : null
+}
+
+function getAgyModelOptions(): modelOptions.ModelOption[] fails NotYet {
+  fail NotYet { asked: "integrations/antigravity/agyBinary.agyCandidates" }
+}
