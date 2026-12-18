@@ -1,8 +1,8 @@
-type Tool = { name: string, description: string, schema: string, eager?: bool }
 type Tool = {
   name: string,
   description: string,
   schema: string,
+  eager?: bool,
   deferred?: bool,
 }
 
