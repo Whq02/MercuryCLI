@@ -1,0 +1,206 @@
+const EDITOR_CLIS = ["code", "code-insiders", "cursor", "codium", "windsurf"]
+const DARWIN_BUNDLE_CLIS: Map<string, string> = {
+  code: "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code",
+  "code-insiders": "/Applications/Visual Studio Code - Insiders.app/Contents/Resources/app/bin/code-insiders",
+  cursor: "/Applications/Cursor.app/Contents/Resources/app/bin/cursor",
+  codium: "/Applications/VSCodium.app/Contents/Resources/app/bin/codium",
+  windsurf: "/Applications/Windsurf.app/Contents/Resources/app/bin/windsurf"
+}
+const WIN32_EDITOR_CANDIDATES = ["code.cmd", "code", "code.exe", "code-insiders.cmd", "cursor.cmd", "codium.cmd", "windsurf.cmd"]
+
+type EditorCandidates = { candidates: string[], execShell: bool }
+
+type BrowserFamily = { darwin: string[], win32: string[], linuxBinaries: string[] }
+
+type BrowserCandidates = { kind: "paths", candidates: string[] } | { kind: "binaries", binaries: string[] }
+
+type OllamaPlaces = { apps: string[], bins: string[] }
+
+type AsepriteWindowsInstallCandidate = { candidate: string, source: "program-files" | "itch" }
+
+function styleFor(platform: string): paths.Style {
+  return platform == "windows" ? "windows" : "posix"
+}
+
+function joinAll(platform: string, parts: string[]): string {
+  let out = parts[0] ?? ""
+  for (const part of parts.slice(1)) {
+    out = paths.join(styleFor(platform), out, part)
+  }
+  return out
+}
+
+function envOf(name: string): string uses shell {
+  return shell.env(name) ?? ""
+}
+
+function editorCliCandidates(): EditorCandidates uses files {
+  const platform = files.system()
+  if (platform == "windows") {
+    return { candidates: WIN32_EDITOR_CANDIDATES.slice(), execShell: true }
+  }
+  let candidates: string[] = []
+  for (const cli of EDITOR_CLIS) {
+    candidates.push(cli, `/usr/local/bin/${cli}`, `/opt/homebrew/bin/${cli}`)
+    if (platform == "macos") {
+      candidates.push(DARWIN_BUNDLE_CLIS[cli])
+    }
+  }
+  return { candidates, execShell: false }
+}
+
+function blenderUserConfigBase(version: string, home: string): string uses files, shell {
+  const platform = files.system()
+  if (platform == "macos") {
+    return joinAll(platform, [home, "Library", "Application Support", "Blender", version])
+  }
+  if (platform == "windows") {
+    const appData = envOf("APPDATA")
+    return joinAll(platform, [appData != "" ? appData : joinAll(platform, [home, "AppData", "Roaming"]), "Blender Foundation", "Blender", version])
+  }
+  const config = envOf("XDG_CONFIG_HOME")
+  return joinAll(platform, [config != "" ? config : joinAll(platform, [home, ".config"]), "blender", version])
+}
+
+function browserDiscoveryCandidates(family: BrowserFamily, platform: string): BrowserCandidates {
+  if (platform == "macos") {
+    return { kind: "paths", candidates: family.darwin }
+  }
+  if (platform == "windows") {
+    return { kind: "paths", candidates: family.win32 }
+  }
+  return { kind: "binaries", binaries: family.linuxBinaries }
+}
+
+function ollamaFixedPlaces(home: string, platform: string): OllamaPlaces {
+  return { apps: ["/Applications/Ollama.app", joinAll(platform, [home, "Applications", "Ollama.app"])], bins: ["/usr/local/bin/ollama", "/usr/bin/ollama"] }
+}
+
+function ollamaWindowsExeCandidate(windowsExePath: string, platform: string): string | null {
+  return platform == "windows" ? windowsExePath : null
+}
+
+function godotWellKnownRootsForPlatform(platform: string): string[] uses shell {
+  let roots: string[] = []
+  function add(parts: string[]) {
+    if (parts.some(p => p == "")) {
+      return
+    }
+    const root = joinAll(platform, parts)
+    if (!roots.includes(root)) {
+      roots.push(root)
+    }
+  }
+  if (platform == "windows") {
+    const home = envOf("USERPROFILE")
+    const scoop = envOf("SCOOP") != "" ? envOf("SCOOP") : home != "" ? joinAll(platform, [home, "scoop"]) : ""
+    const chocolatey = envOf("ChocolateyInstall") != "" ? envOf("ChocolateyInstall") : envOf("ProgramData") != "" ? joinAll(platform, [envOf("ProgramData"), "chocolatey"]) : ""
+    add([envOf("LOCALAPPDATA"), "Programs", "Godot"])
+    add([envOf("ProgramFiles"), "Godot"])
+    add([envOf("ProgramFiles(x86)"), "Godot"])
+    add([envOf("ProgramFiles(x86)"), "Steam", "steamapps", "common", "Godot Engine"])
+    add([envOf("ProgramFiles"), "Steam", "steamapps", "common", "Godot Engine"])
+    add([envOf("LOCALAPPDATA"), "Microsoft", "WinGet", "Links"])
+    add([envOf("LOCALAPPDATA"), "Microsoft", "WinGet", "Packages"])
+    add([scoop, "shims"])
+    add([scoop, "apps", "godot", "current"])
+    add([chocolatey, "bin"])
+    return roots
+  }
+  const home = envOf("HOME")
+  if (platform == "macos") {
+    add(["/Applications"])
+    add([home, "Applications"])
+    add([home, "Library", "Application Support", "Steam", "steamapps", "common", "Godot Engine"])
+    add(["/opt/homebrew/bin"])
+    add(["/usr/local/bin"])
+    return roots
+  }
+  add([home, ".local", "bin"])
+  add(["/usr/local/bin"])
+  add(["/usr/bin"])
+  add(["/var/lib/flatpak/exports/bin"])
+  add([home, ".local", "share", "flatpak", "exports", "bin"])
+  add([home, ".steam", "steam", "steamapps", "common", "Godot Engine"])
+  add([home, ".local", "share", "Steam", "steamapps", "common", "Godot Engine"])
+  add([home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam", "steamapps", "common", "Godot Engine"])
+  return roots
+}
+
+function isWinGetGodotPackageDir(lowerName: string, platform: string): bool {
+  return platform == "windows" && lowerName.startsWith("godotengine.")
+}
+
+function godotBinaryNeedsExeSuffix(lowerName: string, platform: string): bool {
+  return platform == "windows" && !lowerName.endsWith(".exe")
+}
+
+function asepriteSteamInstallCandidates(platform: string): string[] uses files, shell {
+  const home = filesPath.homedir()
+  const tail = ["steamapps", "common", "Aseprite"]
+  if (platform == "macos") {
+    return [joinAll(platform, [home, "Library", "Application Support", "Steam", ...tail, "Aseprite.app", "Contents", "MacOS", "aseprite"])]
+  }
+  if (platform == "windows") {
+    const pf86 = envOf("ProgramFiles(x86)") != "" ? envOf("ProgramFiles(x86)") : "C:\\Program Files (x86)"
+    const pf = envOf("ProgramFiles") != "" ? envOf("ProgramFiles") : "C:\\Program Files"
+    return [joinAll(platform, [pf86, "Steam", ...tail, "Aseprite.exe"]), joinAll(platform, [pf, "Steam", ...tail, "Aseprite.exe"])]
+  }
+  return [joinAll(platform, [home, ".steam", "steam", ...tail, "aseprite"]), joinAll(platform, [home, ".local", "share", "Steam", ...tail, "aseprite"])]
+}
+
+function asepriteWindowsInstallCandidates(platform: string): AsepriteWindowsInstallCandidate[] uses files, shell {
+  if (platform != "windows") {
+    return []
+  }
+  const pf = envOf("ProgramFiles") != "" ? envOf("ProgramFiles") : "C:\\Program Files"
+  const pf86 = envOf("ProgramFiles(x86)") != "" ? envOf("ProgramFiles(x86)") : "C:\\Program Files (x86)"
+  const localAppData = envOf("LOCALAPPDATA") != "" ? envOf("LOCALAPPDATA") : joinAll(platform, [filesPath.homedir(), "AppData", "Local"])
+  return [
+    { candidate: joinAll(platform, [pf, "Aseprite", "Aseprite.exe"]), source: "program-files" },
+    { candidate: joinAll(platform, [pf86, "Aseprite", "Aseprite.exe"]), source: "program-files" },
+    { candidate: joinAll(platform, [localAppData, "itch", "apps", "aseprite", "Aseprite.exe"]), source: "itch" }
+  ]
+}
+
+function blenderProgramFilesRoot(platform: string): string | null uses shell {
+  if (platform != "windows") {
+    return null
+  }
+  return joinAll(platform, [envOf("ProgramFiles") != "" ? envOf("ProgramFiles") : "C:\\Program Files", "Blender Foundation"])
+}
+
+function unityHubEditorRoots(platform: string): string[] uses files, shell {
+  if (platform == "macos") {
+    return ["/Applications/Unity/Hub/Editor"]
+  }
+  if (platform == "windows") {
+    return [joinAll(platform, [envOf("ProgramFiles") != "" ? envOf("ProgramFiles") : "C:\\Program Files", "Unity", "Hub", "Editor"])]
+  }
+  return [joinAll(platform, [filesPath.homedir(), "Unity", "Hub", "Editor"])]
+}
+
+function unityEditorExecutablePath(versionDir: string, platform: string): string {
+  if (platform == "macos") {
+    return joinAll(platform, [versionDir, "Unity.app", "Contents", "MacOS", "Unity"])
+  }
+  if (platform == "windows") {
+    return joinAll(platform, [versionDir, "Editor", "Unity.exe"])
+  }
+  return joinAll(platform, [versionDir, "Editor", "Unity"])
+}
+
+function agyProgramName(platform: string): string {
+  return platform == "windows" ? "agy.exe" : "agy"
+}
+
+function agyDefaultPlace(home: string, localAppData: string, platform: string): string {
+  if (platform == "windows") {
+    return joinAll(platform, [localAppData != "" ? localAppData : joinAll(platform, [home, "AppData", "Local"]), "agy", "bin", "agy.exe"])
+  }
+  return joinAll(platform, [home, ".local", "bin", "agy"])
+}
+
+function agyInstallCommand(): string uses files {
+  return files.system() == "windows" ? "irm https://antigravity.google/cli/install.ps1 | iex" : "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+}

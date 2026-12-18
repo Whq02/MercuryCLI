@@ -1,0 +1,163 @@
+const TASK_TIMEOUT_MS = 300000
+const TASK_TAIL_BYTES = 65536
+const SHELL_OPERATORS = regex.compile("[|&;<>()$`\\\\\"'*?~\\n]", "")
+
+type PreLaunchTask = { label: string, type?: "shell" | "process" | "npm", argv?: string[], cwd?: string, env?: Map<string, string>, matcherIgnored?: bool, refused?: string }
+
+type TasksRead = { tasks: json.Value[], missing: bool, error: string }
+
+type PreLaunchTaskOutcome = { ran: bool, label: string, argv: string[], matcherIgnored: bool, reason: string }
+
+function readTasksJson(root: string): TasksRead uses files {
+  const file = paths.join(filesPath.style(), root, ".vscode/tasks.json")
+  const raw = files.read(file) catch {
+    return { tasks: [], missing: true, error: "" }
+  }
+  const parsed = json.parse(vscodeText.stripJsonc(raw)) catch {
+    return { tasks: [], missing: false, error: `tasks.json unparseable: ${jsonfault.message(vscodeText.stripJsonc(raw)) ?? "Unexpected end of JSON input"}` }
+  }
+  const tasks = parsed?.tasks
+  return { tasks: tasks != null && tasks.kind == "list" ? tasks.list : [], missing: false, error: "" }
+}
+
+function argText(arg: json.Value): string | null {
+  if (arg != null && arg.kind == "string") {
+    return arg.string
+  }
+  const value = arg?.value
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function refused(label: string, why: string): PreLaunchTask {
+  return { label, refused: why }
+}
+
+function resolvePreLaunchTask(label: string, root: string): PreLaunchTask uses files, shell {
+  const read = readTasksJson(root)
+  if (read.missing) {
+    return refused(label, "no .vscode/tasks.json beside launch.json")
+  }
+  if (read.error != "") {
+    return refused(label, read.error)
+  }
+  let task: json.Value = null
+  for (const t of read.tasks) {
+    const named = t?.label
+    if (task == null && named != null && named.kind == "string" && named.string == label) {
+      task = t
+    }
+  }
+  if (task == null || task.kind != "map") {
+    return refused(label, `no task labelled '${label}' in .vscode/tasks.json`)
+  }
+  const dependsOn = task.map.get("dependsOn")
+  if (dependsOn != null && (dependsOn.kind != "list" || dependsOn.list.length > 0)) {
+    return refused(label, `task '${label}' has dependsOn \u{2014} Mercury runs one plain task, not a chain`)
+  }
+  const matcher = task.map.get("problemMatcher")
+  const ignored = matcher != null && !(matcher.kind == "list" && matcher.list.length == 0)
+  const typed = task.map.get("type")
+  const type = typed != null && typed.kind == "string" ? typed.string : "process"
+  const options = task.map.get("options")
+  const rawCwd = options?.cwd
+  let cwd = root
+  if (rawCwd != null) {
+    if (rawCwd.kind != "string") {
+      return refused(label, `task '${label}': options.cwd is not a string`)
+    }
+    const expanded = vscodeText.expandVsCodeVar(rawCwd.string, root)
+    if (expanded == null) {
+      return refused(label, `task '${label}': options.cwd carries a macro Mercury does not expand: ${rawCwd.string}`)
+    }
+    cwd = paths.isAbsolute(filesPath.style(), expanded) ? expanded : paths.join(filesPath.style(), root, expanded)
+  }
+  let env: Map<string, string> | null = null
+  const rawEnv = options?.env
+  if (rawEnv != null) {
+    if (rawEnv.kind != "map") {
+      return refused(label, `task '${label}': options.env is not an object`)
+    }
+    let named: Map<string, string> = new Map()
+    for (const [key, value] of rawEnv.map) {
+      if (value == null || value.kind != "string") {
+        return refused(label, `task '${label}': options.env ${key} is not a string`)
+      }
+      const expanded = vscodeText.expandVsCodeVar(value.string, root)
+      if (expanded == null) {
+        return refused(label, `task '${label}': options.env ${key} carries a macro Mercury does not expand: ${value.string}`)
+      }
+      named.set(key, expanded)
+    }
+    env = named
+  }
+  if (type == "npm") {
+    const script = task.map.get("script")
+    if (script == null || script.kind != "string" || script.string == "") {
+      return refused(label, `task '${label}' is an npm task without a script`)
+    }
+    const pm = projectRunners.detectPackageManager(root)
+    if (pm.missing != "") {
+      return refused(label, `task '${label}' is an npm task but ${pm.missing}`)
+    }
+    return { label, type: "npm", argv: [pm.bin, "run", script.string], cwd, env, matcherIgnored: ignored ? true : null }
+  }
+  if (type != "shell" && type != "process") {
+    return refused(label, `task type '${type}' is not one Mercury runs (shell, process, npm)`)
+  }
+  const command = argText(task.map.get("command"))
+  if (command == null || command.trim() == "") {
+    return refused(label, `task '${label}' has no command`)
+  }
+  const rawArgs = task.map.get("args")
+  if (rawArgs != null && rawArgs.kind != "list") {
+    return refused(label, `task '${label}': args is not a list`)
+  }
+  let argv: string[] = []
+  let pieces: json.Value[] = [command]
+  if (rawArgs != null && rawArgs.kind == "list") {
+    pieces = [command, ...rawArgs.list]
+  }
+  for (let k = 0; k < pieces.length; k += 1) {
+    const text = argText(pieces[k])
+    if (text == null) {
+      return refused(label, `task '${label}': an argument is not a string`)
+    }
+    const expanded = vscodeText.expandVsCodeVar(text, root)
+    if (expanded == null) {
+      return refused(label, `task '${label}': ${k == 0 ? "command" : "an argument"} carries a macro Mercury does not expand: ${text}`)
+    }
+    argv.push(expanded)
+  }
+  if (type == "shell" && regex.test(SHELL_OPERATORS, argv[0])) {
+    return refused(label, `task '${label}' is a shell command line (${argv[0].slice(0, 60)}) \u{2014} Mercury runs tasks argv-only; spell it as command + args`)
+  }
+  return { label, type: type == "shell" ? "shell" : "process", argv, cwd, env, matcherIgnored: ignored ? true : null }
+}
+
+function runPreLaunchTask(task: PreLaunchTask): PreLaunchTaskOutcome uses files, shell, clock {
+  const why = task.refused
+  const argv = task.argv ?? []
+  if (why != null || argv.length == 0) {
+    return { ran: false, label: task.label, argv: [], matcherIgnored: false, reason: `preLaunchTask '${task.label}' cannot be run by Mercury: ${why ?? "no command"}` }
+  }
+  let env = subprocessEnv.subprocessEnv(false)
+  env.set("NO_COLOR", "1")
+  for (const [k, v] of task.env ?? new Map()) {
+    env.set(k, v)
+  }
+  const run = childSettle.settleChildRun({ argv, cwd: task.cwd ?? filesCwd.getCwd(""), env, timeoutMs: TASK_TIMEOUT_MS, headCap: 0, tailCap: TASK_TAIL_BYTES, apart: false })
+  const kept = run.tail.length > TASK_TAIL_BYTES ? run.tail.slice(run.tail.length - TASK_TAIL_BYTES) : run.tail
+  const cut = run.dropped > 0 || run.tail.length > TASK_TAIL_BYTES
+  const trimmed = (cut ? kept.slice(kept.indexOf("\n") + 1) : kept).trim().split("\n")
+  const tail = trimmed.slice(trimmed.length > 8 ? trimmed.length - 8 : 0).join("\n")
+  if (run.spawnError != null) {
+    return { ran: false, label: task.label, argv, matcherIgnored: false, reason: `preLaunchTask '${task.label}' could not start: ${run.spawnError}` }
+  }
+  if (run.timedOut) {
+    return { ran: false, label: task.label, argv, matcherIgnored: false, reason: `preLaunchTask '${task.label}' timed out after ${TASK_TIMEOUT_MS / 1000}s \u{2014} the launch did not start${tail != "" ? `\n${tail}` : ""}` }
+  }
+  if (run.code != 0) {
+    return { ran: false, label: task.label, argv, matcherIgnored: false, reason: `preLaunchTask '${task.label}' failed (exit ${run.code == null ? "null" : String(run.code)}${run.signal != null ? `, ${run.signal}` : ""}) \u{2014} the launch did not start${tail != "" ? `\n${tail}` : ""}` }
+  }
+  return { ran: true, label: task.label, argv, matcherIgnored: task.matcherIgnored == true, reason: "" }
+}
