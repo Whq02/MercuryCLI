@@ -11,6 +11,7 @@ type Note =
   | { kind: "title", at: int, title: string }
   | { kind: "agentName", at: int, name: string }
   | { kind: "rules", at: int, rules: operatorRules.Rule[] }
+  | { kind: "fileHistory", at: int, messageId: string, snapshot: json.Value, update: bool }
   | { kind: "command", at: int, echo: string, echoed: "user" | "system", said: string, answered: "user" | "system", caveat: bool, asWritten: bool }
 
 type SessionListing = {

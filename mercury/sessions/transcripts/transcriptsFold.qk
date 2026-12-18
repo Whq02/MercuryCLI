@@ -38,6 +38,7 @@ function fold(text: string): Folded fails json.BadJson | json.Mismatch {
   let asking: Ask | null = null
   let turns = 0
   let ownLast = false
+  let snapshots: Map<string, Map<string, json.Value>> = new Map()
   for (const entry of transcriptDecode.decodeTranscriptBuffer(text).entries) {
     const kind = rowGraph.typeOf(entry)
     const fields = own(entry)
@@ -98,6 +99,8 @@ function fold(text: string): Folded fails json.BadJson | json.Mismatch {
         prunes.push(replaced)
       case "fold-merge":
         foldResult.rejoined(past, rowGraph.str(entry.get("text")))
+      case "file-history-snapshot":
+        snapshots.set(rowGraph.str(entry.get("messageId")), entry)
     }
   }
   let g = rowGraph.build(rows, order)
@@ -110,6 +113,7 @@ function fold(text: string): Folded fails json.BadJson | json.Mismatch {
   if (!ownLast) {
     chain = conversationRecovery.deserializeMessages(chain)
   }
+  past.fileHistorySnapshots = fileHistorySnapshotChain(snapshots, chain)
   let history = transcriptMessages.turnsOfRows(chain)
   const summary = chain.find(row => rowGraph.typeOf(row) == "user" && !entryCodec.yes(row.get("isVirtual")))
   if (past.entries.length > 0 && history.length > 0 && summary != null && entryCodec.yes(summary.get("isCompactSummary")) && history[0].parts.length > 0) {
@@ -124,4 +128,27 @@ function fold(text: string): Folded fails json.BadJson | json.Mismatch {
 
 function recall(before: string): transcriptReader.Past fails json.BadJson | json.Mismatch {
   return fold(before).past
+}
+
+function fileHistorySnapshotChain(snapshots: Map<string, Map<string, json.Value>>, conversation: Map<string, json.Value>[]): json.Value[] {
+  let out: json.Value[] = []
+  let indexByMessageId: Map<string, int> = new Map()
+  for (const row of conversation) {
+    const entry = snapshots.get(rowGraph.uuidOf(row))
+    if (entry == null) {
+      continue
+    }
+    const snapshot = entry.get("snapshot")
+    const messageId = rowGraph.str(wirecore.at(snapshot, "messageId"))
+    if (entryCodec.yes(entry.get("isSnapshotUpdate"))) {
+      const existing = indexByMessageId.get(messageId)
+      if (existing != null) {
+        out[existing] = snapshot
+        continue
+      }
+    }
+    indexByMessageId.set(messageId, out.length)
+    out.push(snapshot)
+  }
+  return out
 }

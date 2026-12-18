@@ -14,6 +14,7 @@ type Past = {
   now: string,
   closes: string,
   asked: Asked[],
+  fileHistorySnapshots: json.Value[],
 }
 
 function empty(): Past {
@@ -29,6 +30,7 @@ function empty(): Past {
     now: "",
     closes: "",
     asked: [],
+    fileHistorySnapshots: [],
   }
 }
 

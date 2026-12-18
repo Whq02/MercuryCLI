@@ -94,3 +94,5 @@ src/sessions/project-intel/impact.ts -> mercury/sessions/project-intel/impact.qk
 src/sessions/project-intel/split.ts -> mercury/sessions/project-intel/split.qk
 src/sessions/project-intel/steering.ts -> mercury/sessions/project-intel/steering.qk
 src/tools/engines/eval-kernels/oneShotCompletion.ts -> mercury/tools/engines/eval-kernels/oneShotCompletion.qk
+src/sessions/resume/sessionRestore.ts -> mercury/sessions/resume/sessionRestore.qk (file history, cost and the mission card on a chat's resume; restoreAgentFromSession and restoreConversationModel come with the daemon's runner, which calls them; the last reply's time for the cache notice waits on processState keeping it)
+src/sessions/transcripts/fileHistory.ts -> mercury/tools/engines/change-transaction/fileHistory.qk (the snapshot shapes live with the change transaction's own types)

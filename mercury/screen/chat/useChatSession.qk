@@ -27,7 +27,7 @@ function offered(chatting: chat.Chatting): dialog.Request uses shell, random, fi
 function joined(record: string, selector: string) uses files, shell, clock, random, secrets {
   const past = transcriptReader.past(record)
   processState.switchSession(transcriptsPaths.sessionIdOf(record) ?? processState.sessionIdFor(`${record}#${past.began}`))
-  sessionCost.restoreCostStateForSession(processState.getSessionId(), record)
+  sessionRestore.restoreSessionStateFromListing(record, past, selector)
   useCostSummary.useCostSummary()
   const lines = past.history.length > 0 ? transcriptReader.sent(record) : []
   lineage.join(record, past.began, selector, past.history.length > 0, lines.length > 0 ? lines[lines.length - 1] : "", clock.now())

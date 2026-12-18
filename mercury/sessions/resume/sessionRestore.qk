@@ -1,0 +1,14 @@
+function restoreSessionStateFromListing(record: string, past: transcriptReader.Past, selector: string) uses files, shell, clock, random, secrets {
+  if (past.fileHistorySnapshots.length > 0) {
+    fileHistory.fileHistoryRestoreStateFromSnapshots(past.fileHistorySnapshots)
+  }
+  const adopted = processState.getSessionId()
+  sessionCost.restoreCostStateForSession(adopted, record)
+  restoreMissionContinuity(adopted, selector)
+}
+
+function restoreMissionContinuity(adopted: string, selector: string): bool uses files, shell, clock {
+  missionCard.migrateOrphanedMissionCard(adopted, clock.now())
+  const target = route.pick(selector)
+  return target != null && mission.rearmMissionFromCard(adopted, target, selector)
+}
