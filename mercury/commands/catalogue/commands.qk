@@ -78,16 +78,22 @@ function skillCommand(skill: loadSkillsDir.Skill): Command {
 
 function getCommands(cwd: string): Command[] uses files, shell {
   const builtin = builtInCommandNames()
-  const prompt = bundledSkills.getBundledSkills().concat(loadSkillsDir.getSkillDirCommands(cwd), extensionCommands.getExtensionCommands(), extensionCommands.getExtensionSkills()).filter(skill => !builtin.includes(skill.name))
+  const bundled = bundledSkills.getBundledSkills()
+  const prompt = bundled.concat(loadSkillsDir.getSkillDirCommands(cwd), extensionCommands.getExtensionCommands(), extensionCommands.getExtensionSkills()).filter(skill => !builtin.includes(skill.name))
+  const kit = sessionKitPin.sessionKitOf()
+  if (kit != null) {
+    kitGovernance.noteBootSkillRoster(bundled.filter(skill => builtin.includes(skill.name)).concat(prompt).filter(skill => kitGovernance.isKitGovernedSkillCommand(skill)).map(skill => skill.name))
+  }
+  const ready = (skills: loadSkillsDir.Skill[]): Command[] => skills.filter(skill => !kitGovernance.kitDropsCommand(kit, skill)).map(skill => skillCommand(kitGovernance.withKitSkillMark(kit, skill)))
   let base: Command[] = []
   let names: string[] = []
-  for (const command of prompt.map(skillCommand).concat(commandList.COMMANDS)) {
+  for (const command of ready(prompt).concat(commandList.COMMANDS)) {
     if (!names.includes(command.name)) {
       names.push(command.name)
       base.push(command)
     }
   }
-  const survivors = loadSkillsDir.getDynamicSkills().filter(skill => !names.includes(skill.name) && !builtin.includes(skill.name)).map(skillCommand)
+  const survivors = ready(loadSkillsDir.getDynamicSkills().filter(skill => !names.includes(skill.name) && !builtin.includes(skill.name)))
   if (survivors.length == 0) {
     return base
   }
