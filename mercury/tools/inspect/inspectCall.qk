@@ -1,0 +1,51 @@
+function inspectCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const raw = tools.field(given.map, "ref")
+  if (!raw.startsWith(resourceContracts.MERCURY_REF_SCHEME)) {
+    fail tools.Refused { why: prompts.inspectNotARef(raw.slice(0, 40)) }
+  }
+  const resolved = resourceRegistry.resolveResource(raw, { owner: use.seat == "" ? "main" : use.seat, cwd: filesCwd.getCwd(use.seat), engineModel: use.model, seat: use.seat })
+  const result = resolved.result
+  let out: Map<string, json.Value> = new Map()
+  const r = result.resource
+  if (r == null) {
+    const text = `${result.state.toUpperCase()}: ${result.note}`
+    out.set("ref", tasks.words(raw))
+    out.set("state", tasks.words(result.state))
+    out.set("result", tasks.words(text))
+    return { kind: "result", id: use.id, text, failed: false, toolUseResult: { kind: "map", map: out } }
+  }
+  const v = r.version ?? ""
+  let lines = [`${r.title} [${r.kind}${v != "" ? ` \u{b7} v ${v}` : ""}]`, r.summary]
+  const children = r.children ?? []
+  if (children.length > 0) {
+    lines.push("")
+    lines.push(`children (${children.length}):`)
+    for (const c of children) {
+      lines.push(`  ${c.ref} \u{2014} ${c.title} (${c.summary})`)
+    }
+  }
+  const text = r.text ?? ""
+  if (text != "") {
+    lines.push("")
+    lines.push(text)
+  }
+  const page = r.page
+  if (page != null) {
+    const total = page.total
+    lines.push("")
+    lines.push(prompts.inspectPage(page.cursor, total == null ? "" : ` of ${total} lines`, page.hasMore ? ` \u{2014} more available: ?cursor=${page.cursor + (text == "" ? 0 : text.split("\n").length)}` : " \u{2014} end"))
+  }
+  const answer = lines.join("\n")
+  out.set("ref", tasks.words(r.ref))
+  out.set("state", tasks.words("ok"))
+  out.set("result", tasks.words(answer))
+  out.set("kind", tasks.words(r.kind))
+  out.set("title", tasks.words(r.title))
+  if (v != "") {
+    out.set("version", tasks.words(v))
+  }
+  return { kind: "result", id: use.id, text: answer, failed: false, toolUseResult: { kind: "map", map: out } }
+}

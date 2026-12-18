@@ -1,0 +1,166 @@
+failure NotYet { asked: string }
+
+const MERCURY_REF_SCHEME = "mercury://"
+
+type Lines = { start: int, end: int }
+
+type Selectors = { lines?: Lines, q?: string, cursor?: int, limit?: int, child?: string }
+
+type ParsedRef = { kind: string, id: string, selectors: Selectors, canonical: string, raw: string }
+
+type ResourceContext = { owner: string, cwd: string, engineModel: string | null, seat: string }
+
+type ResourceChild = { ref: string, title: string, summary: string }
+
+type Page = { cursor: int, hasMore: bool, total: int | null }
+
+type Resource = {
+  ref: string,
+  kind: string,
+  title: string,
+  summary: string,
+  version?: string,
+  mutable: bool,
+  children?: ResourceChild[],
+  text?: string,
+  structured?: json.Value,
+  sourceRefs?: string[],
+  page?: Page,
+}
+
+type ResourceState = "ok" | "absent" | "expired" | "unavailable" | "busy"
+
+type ResourceResult = { state: ResourceState, resource: Resource | null, note: string }
+
+type ResourceAdapter = {
+  kind: string,
+  describe: string,
+  resolve: ((ref: ParsedRef, ctx: ResourceContext) => ResourceResult uses files, shell, clock, random fails NotYet | FileError | ShellError),
+}
+
+type TextView = { text: string, page: Page }
+
+function found(resource: Resource): ResourceResult {
+  return { state: "ok", resource, note: "" }
+}
+
+function missing(state: ResourceState, note: string): ResourceResult {
+  return { state, resource: null, note }
+}
+
+function mercuryRefsEnabled(): bool uses shell {
+  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_REFS"))
+}
+
+function formatRef(kind: string, id: string): string {
+  return `${MERCURY_REF_SCHEME}${kind}${id != "" ? `/${id}` : ""}`
+}
+
+function isMercuryRef(value: string): bool {
+  return value.startsWith(MERCURY_REF_SCHEME)
+}
+
+function kindShaped(kind: string): bool {
+  if (kind == "") {
+    return false
+  }
+  for (let i = 0; i < kind.length; i += 1) {
+    const c = kind.charCodeAt(i)
+    const lower = c >= 97 && c <= 122
+    if (i == 0 ? !lower : !(lower || (c >= 48 && c <= 57) || c == 45)) {
+      return false
+    }
+  }
+  return true
+}
+
+function digitsOnly(text: string): bool {
+  if (text == "") {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 48 || c > 57) {
+      return false
+    }
+  }
+  return true
+}
+
+function parseMercuryRef(raw: string): ParsedRef | null {
+  if (!isMercuryRef(raw)) {
+    return null
+  }
+  const body = raw.slice(MERCURY_REF_SCHEME.length)
+  const qIdx = body.indexOf("?")
+  const pathPart = qIdx == -1 ? body : body.slice(0, qIdx)
+  const queryPart = qIdx == -1 ? "" : body.slice(qIdx + 1)
+  const slash = pathPart.indexOf("/")
+  const kind = slash == -1 ? pathPart : pathPart.slice(0, slash)
+  const id = slash == -1 ? "" : pathPart.slice(slash + 1)
+  if (!kindShaped(kind)) {
+    return null
+  }
+  let selectors: Selectors = {}
+  if (queryPart != "") {
+    for (const pair of queryPart.split("&")) {
+      const eq = pair.indexOf("=")
+      if (eq == -1) {
+        continue
+      }
+      const key = pair.slice(0, eq)
+      const value = webUrl.decodeURIComponent(pair.slice(eq + 1)) ?? pair.slice(eq + 1)
+      if (key == "lines") {
+        const dash = value.indexOf("-")
+        if (dash > 0 && digitsOnly(value.slice(0, dash)) && digitsOnly(value.slice(dash + 1))) {
+          const start = Number(value.slice(0, dash))
+          const end = Number(value.slice(dash + 1))
+          if (start >= 1 && end >= start) {
+            selectors.lines = { start, end }
+          }
+        }
+      } else if (key == "q") {
+        if (value.length > 0) {
+          selectors.q = value.slice(0, 200)
+        }
+      } else if (key == "cursor") {
+        if (digitsOnly(value)) {
+          selectors.cursor = Number(value)
+        }
+      } else if (key == "limit") {
+        if (digitsOnly(value) && Number(value) >= 1) {
+          selectors.limit = min(Number(value), 500)
+        }
+      } else if (key == "child") {
+        if (value.length > 0) {
+          selectors.child = value.slice(0, 100)
+        }
+      }
+    }
+  }
+  return { kind, id, selectors, canonical: formatRef(kind, id), raw }
+}
+
+function boundedTextView(fullText: string, selectors: Selectors, defaultLimit: int, defaultToTail: bool): TextView {
+  let lines = fullText.split("\n")
+  const range = selectors.lines
+  if (range != null) {
+    lines = lines.slice(range.start - 1, range.end)
+  }
+  const q = selectors.q
+  if (q != null) {
+    const needle = q.toLowerCase()
+    lines = lines.filter(l => l.toLowerCase().includes(needle))
+  }
+  const total = lines.length
+  const limit = selectors.limit ?? defaultLimit
+  const cursor = selectors.cursor ?? (defaultToTail && range == null ? max(0, total - limit) : 0)
+  return { text: lines.slice(cursor, cursor + limit).join("\n"), page: { cursor, hasMore: cursor + limit < total, total } }
+}
+
+function pageHint(page: Page, shown: int): string | null {
+  if (page.cursor == 0 && !page.hasMore) {
+    return null
+  }
+  return prompts.resourcePageHint(page.cursor + 1, page.cursor + shown, page.total ?? 0)
+}

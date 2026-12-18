@@ -1,0 +1,32 @@
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "health", describe: prompts.RESOURCE_HEALTH_DESCRIBE, resolve: (ref, _ctx) => resolveHealth(ref) }
+
+function resolveHealth(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult uses files, shell fails resourceContracts.NotYet | FileError {
+  if (ref.id != "" && ref.id != "cert" && ref.id != "box") {
+    return resourceContracts.missing("absent", prompts.RESOURCE_HEALTH_FORMS)
+  }
+  if (ref.id == "box") {
+    fail resourceContracts.NotYet { asked: "mercury://health/box: not built yet \u{2014} waits for platform/storage/boxLock" }
+  }
+  let text = ""
+  try {
+    text = files.read(healthReport.lastCertPath())
+  } catch (e: NotFound) {
+    return resourceContracts.missing("absent", prompts.RESOURCE_NO_CERT)
+  }
+  const summary = healthCertCore.decodeLastCertSummary(text)
+  if (summary == null) {
+    return resourceContracts.missing("absent", prompts.RESOURCE_NO_CERT)
+  }
+  let counted: string[] = []
+  for (const [key, n] of summary.counts) {
+    if (n > 0) {
+      counted.push(`${key} ${n}`)
+    }
+  }
+  const counts = counted.join(" \u{b7} ")
+  const sha = summary.head.sha ?? "?"
+  const structured = json.parse(text) catch {
+    return resourceContracts.missing("absent", prompts.RESOURCE_NO_CERT)
+  }
+  return resourceContracts.found({ ref: "mercury://health/cert", kind: "health", title: `certificate: ${summary.verdict}`, summary: `${summary.verdict} \u{b7} issued ${summary.ranAt} @ ${sha == "?" ? "?" : sha.slice(0, 8)} \u{b7} ${counts}`, version: `${sha}-${summary.ranAt}`, mutable: false, structured, text: [`verdict: ${summary.verdict}`, `issued: ${summary.ranAt}`, `head: ${sha}${summary.head.dirty ? " (dirty tree)" : ""}`, `counts: ${counts}`, "", prompts.RESOURCE_HEALTH_RERUN].join("\n") })
+}
