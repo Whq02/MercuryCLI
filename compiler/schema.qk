@@ -112,6 +112,7 @@ type Table = {
   owedAt: Map<int, int>,
   gives: int,
   giver: int,
+  more: string[],
   inferred: Map<int, string>,
   deferred: int,
   empties: int[],
