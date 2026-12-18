@@ -139,3 +139,9 @@ src/platform/health/sections/coding-loop-fast.ts -> mercury/platform/health/sect
 src/platform/health/sections/tool-capability-fast.ts -> mercury/platform/health/sections/healthToolCapabilityFast.qk (NotYet inside)
 src/platform/shell/bash/bashParser.ts -> mercury/platform/shell/bash/bashParser.qk
 src/platform/shell/bash/parser.ts -> mercury/platform/shell/bash/parser.qk (tree-sitter-bash's grammar written out, as no wasm runs here; preparedCommandRoot and withBashParseScope come with ast)
+src/platform/remote-file-target/target.ts -> mercury/platform/remote-file-target/target.qk (the permission rule forms wait for rules' filesystem checks)
+src/platform/remote-file-target/notice.ts -> mercury/platform/remote-file-target/notice.qk
+src/platform/remote-files/prelude.ts -> mercury/platform/remote-files/prelude.qk
+src/platform/remote-files/connection.ts -> mercury/platform/remote-files/connection.qk
+src/platform/remote-files/ops.ts -> mercury/platform/remote-files/ops.qk
+src/platform/remote-files/hosts.ts -> mercury/platform/remote-files/hosts.qk

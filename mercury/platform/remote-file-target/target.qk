@@ -1,0 +1,334 @@
+const REMOTE_RULE_ROOT = "ssh://"
+const REMOTE_FILE_NOT_FOUND = "There is no file at that path on"
+const GENERATIONS_KEPT = 4096
+
+type RemoteAuthority = { user: string | null, host: string, port: int | null }
+
+type RemoteTarget = { authority: RemoteAuthority, home: string | null, path: string, folder: bool }
+
+type RemoteAuthorityFacts = { hostname: string, user: string | null, port: int | null }
+
+type Parts = { user: string | null, host: string, port: string | null }
+
+failure RemotePathError { message: string }
+
+let generations: Map<string, string> = new Map()
+let resolvedAuthorities: Map<string, RemoteAuthorityFacts> = new Map()
+
+function isRemotePath(value: string): bool {
+  return value.trimStart().toLowerCase().startsWith("ssh://")
+}
+
+function afterScheme(text: string): string {
+  return text.toLowerCase().startsWith("ssh://") ? text.slice(6) : text
+}
+
+function control(text: string): bool {
+  for (const c of text) {
+    if (c.length == 1 && (c.charCodeAt(0) < 32 || c.charCodeAt(0) == 127)) {
+      return true
+    }
+  }
+  return false
+}
+
+function anyOf(text: string, chars: string): bool {
+  for (const c of text) {
+    if (chars.includes(c)) {
+      return true
+    }
+  }
+  return false
+}
+
+function blank(text: string): bool {
+  return anyOf(text, " \t\n\r\x0b\x0c")
+}
+
+function hexDigit(c: string): int {
+  const at = "0123456789abcdef".indexOf(c.toLowerCase())
+  return c.length == 1 ? at : -1
+}
+
+function decodeOnce(text: string, whole: string): string fails RemotePathError {
+  if (!text.includes("%")) {
+    return text
+  }
+  let out = ""
+  let at = 0
+  while (at < text.length) {
+    if (text[at] == "%" && at + 2 < text.length + 0 && at + 2 <= text.length - 1 + 1 && hexDigit(text.charAt(at + 1)) >= 0 && hexDigit(text.charAt(at + 2)) >= 0) {
+      out += String.fromCharCode(hexDigit(text[at + 1]) * 16 + hexDigit(text[at + 2]))
+      at += 3
+      continue
+    }
+    out += text[at]
+    at += 1
+  }
+  if (!utf8.valid(out)) {
+    fail RemotePathError { message: `${whole} holds an escape that is not UTF-8 text.` }
+  }
+  return out
+}
+
+function splitAuthority(text: string): Parts {
+  const at = text.lastIndexOf("@")
+  let user: string | null = null
+  if (at != -1) {
+    user = text.slice(0, at)
+  }
+  const rest = at == -1 ? text : text.slice(at + 1)
+  const close = rest.startsWith("[") ? rest.indexOf("]") : -1
+  if (close != -1) {
+    const after = rest.slice(close + 1)
+    let port: string | null = null
+    if (after != "") {
+      port = after.startsWith(":") ? after.slice(1) : after
+    }
+    return { user, host: rest.slice(1, close), port }
+  }
+  const colon = rest.lastIndexOf(":")
+  if (colon == -1 || rest.indexOf(":") != colon) {
+    return { user, host: rest, port: null }
+  }
+  return { user, host: rest.slice(0, colon), port: rest.slice(colon + 1) }
+}
+
+function nameFault(host: string, user: string | null, whole: string): string | null {
+  if (host == "" || host.startsWith(".") || blank(host) || host.includes("/") || host.includes("@") || control(host)) {
+    return `${whole} names no host.`
+  }
+  if (user != null && (user == "" || control(user))) {
+    return `${whole} names no user before the @.`
+  }
+  if (host.startsWith("-") || (user != null && user.startsWith("-"))) {
+    return `${whole} begins a host or a user with a dash, which ssh would read as an option.`
+  }
+  if (anyOf(host, "'`\"$\\;&<>|(){},*?[]") || (user != null && (anyOf(user, "'`\"$;&<>|(){}*?[]") || user.endsWith("\\") || dashAfterBlank(user)))) {
+    return `${whole} has a character in its host or its user that a shell would act on.`
+  }
+  return null
+}
+
+function dashAfterBlank(text: string): bool {
+  for (let i = 1; i < text.length; i += 1) {
+    if (text[i] == "-" && blank(text[i - 1])) {
+      return true
+    }
+  }
+  return false
+}
+
+function allDigits(text: string): bool {
+  if (text == "") {
+    return false
+  }
+  for (const c of text) {
+    if (c < "0" || c > "9") {
+      return false
+    }
+  }
+  return true
+}
+
+function withoutPassword(whole: string): string {
+  const start = whole.length - afterScheme(whole).length
+  const slash = whole.indexOf("/", start)
+  const authority = whole.slice(start, slash == -1 ? whole.length : slash)
+  const at = authority.lastIndexOf("@")
+  const colon = authority.indexOf(":")
+  if (colon == -1) {
+    return whole
+  }
+  if (at > colon) {
+    return `${whole.slice(0, start + colon)}${whole.slice(start + at)}`
+  }
+  const later = whole.lastIndexOf("@")
+  return at == -1 && later > start + colon && !(authority.slice(colon + 1) == "" || allDigits(authority.slice(colon + 1))) ? `${whole.slice(0, start + colon)}${whole.slice(later)}` : whole
+}
+
+function passwordWords(whole: string): string {
+  return `${withoutPassword(whole)} was written with a password; ssh signs in with your keys and agent, so leave it out.`
+}
+
+function parseAuthority(text: string, whole: string): RemoteAuthority fails RemotePathError {
+  const parts = splitAuthority(text)
+  const writtenUser = parts.user
+  if (writtenUser != null && writtenUser.includes(":")) {
+    fail RemotePathError { message: passwordWords(whole) }
+  }
+  let user: string | null = null
+  if (writtenUser != null) {
+    user = decodeOnce(writtenUser, whole)
+  }
+  const host = decodeOnce(parts.host, whole)
+  const fault = nameFault(host, user, whole)
+  if (fault != null) {
+    fail RemotePathError { message: fault }
+  }
+  const writtenPort = parts.port
+  if (writtenPort == null) {
+    return { user, host, port: null }
+  }
+  const port = writtenPort.length <= 5 && allDigits(writtenPort) ? parseInt(writtenPort, 10) ?? 0 : 0
+  if (port < 1 || port > 65535) {
+    fail RemotePathError { message: withoutPassword(whole) == whole ? `${whole} has a port that is not a number from 1 to 65535.` : passwordWords(whole) }
+  }
+  return { user, host, port }
+}
+
+function homeForm(written: string): int {
+  if (!written.startsWith("/~")) {
+    return -1
+  }
+  let i = 2
+  while (i < written.length && (written[i] == "." || written[i] == "_" || written[i] == "-" || (written[i] >= "a" && written[i] <= "z") || (written[i] >= "A" && written[i] <= "Z") || (written[i] >= "0" && written[i] <= "9"))) {
+    i += 1
+  }
+  if (i == written.length) {
+    return i
+  }
+  return written[i] == "/" ? i + 1 : -1
+}
+
+function parseRemotePath(raw: string): RemoteTarget | null fails RemotePathError {
+  const whole = raw.trim()
+  const rest = afterScheme(whole)
+  if (rest == "" || rest == "/") {
+    return null
+  }
+  if (rest.startsWith("/")) {
+    fail RemotePathError { message: `${whole} names no host: write ssh://<host>${rest}.` }
+  }
+  const slash = rest.indexOf("/")
+  const authority = parseAuthority(slash == -1 ? rest : rest.slice(0, slash), whole)
+  const written = slash == -1 ? "/~" : rest.slice(slash)
+  const formEnd = homeForm(written)
+  const decoded = decodeOnce(formEnd == -1 ? written : written.slice(formEnd), whole)
+  if (decoded.includes("\x00")) {
+    fail RemotePathError { message: `${whole} holds a null byte.` }
+  }
+  const segments = decoded.split("/").filter(segment => segment != "" && segment != ".")
+  const folder = written.length > 1 && written.endsWith("/")
+  if (formEnd == -1) {
+    return { authority, home: null, path: `/${segments.join("/")}`, folder }
+  }
+  const name = written.slice(2, written[formEnd - 1] == "/" ? formEnd - 1 : formEnd)
+  return { authority, home: name, path: segments.join("/"), folder }
+}
+
+function escapeBytes(text: string, chars: string): string {
+  let out = ""
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i)
+    if (chars.includes(text[i]) || code < 32 || code == 127) {
+      out += `%${"0123456789ABCDEF"[code >> 4]}${"0123456789ABCDEF"[code & 15]}`
+    } else {
+      out += text[i]
+    }
+  }
+  return out
+}
+
+function encodePath(text: string): string {
+  const escaped = escapeBytes(text, "%")
+  return escaped.endsWith(" ") ? `${escaped.slice(0, escaped.length - 1)}%20` : escaped
+}
+
+function encodeName(text: string): string {
+  return escapeBytes(text, "%@:/[] ")
+}
+
+function hostText(host: string): string {
+  return host.includes(":") ? `[${host}]` : encodeName(host)
+}
+
+function authorityText(authority: RemoteAuthority): string {
+  const user = authority.user
+  const port = authority.port
+  return `${user == null ? "" : `${encodeName(user)}@`}${hostText(authority.host)}${port == null ? "" : `:${port}`}`
+}
+
+function remoteAuthorityFault(authority: RemoteAuthority): string | null {
+  return nameFault(authority.host, authority.user, `ssh://${authorityText(authority)}`)
+}
+
+function formatRemotePath(target: RemoteTarget): string {
+  const head = `ssh://${authorityText(target.authority)}`
+  const home = target.home
+  if (home != null) {
+    return `${head}/~${home}${target.path == "" ? "" : `/${encodePath(target.path)}`}`
+  }
+  const path = encodePath(target.path)
+  return `${head}${path.startsWith("/~") ? `/%7E${path.slice(2)}` : path}`
+}
+
+function remoteIdentity(path: string): string {
+  const target = parseRemotePath(path) catch (e: RemotePathError) {
+    return withoutPassword(path.trim())
+  }
+  return target == null ? REMOTE_RULE_ROOT : formatRemotePath(target)
+}
+
+door function noteRemoteGeneration(path: string, generation: string | null) {
+  const key = remoteIdentity(path)
+  generations.delete(key)
+  generations.set(key, generation ?? "")
+  if (generations.size > GENERATIONS_KEPT) {
+    generations.delete(generations.keys()[0])
+  }
+}
+
+door function remoteGeneration(path: string): string | null {
+  if (!isRemotePath(path)) {
+    return null
+  }
+  const known = generations.get(remoteIdentity(path))
+  return known == null || known == "" ? null : known
+}
+
+function remoteChild(target: RemoteTarget, name: string): RemoteTarget {
+  const base = target.home == null ? (target.path == "/" ? "" : target.path) : target.path
+  return { ...target, path: base == "" && target.home != null ? name : `${base}/${name}`, folder: false }
+}
+
+door function noteResolvedAuthority(authority: RemoteAuthority, facts: RemoteAuthorityFacts) {
+  resolvedAuthorities.set(authorityText(authority), { ...facts, hostname: facts.hostname.toLowerCase() })
+}
+
+door function resolvedAuthority(authority: RemoteAuthority): RemoteAuthorityFacts | null {
+  return resolvedAuthorities.get(authorityText(authority))
+}
+
+function remoteShellPath(path: string): { host: string, path: string } | null {
+  if (!isRemotePath(path)) {
+    return null
+  }
+  const target = parseRemotePath(path) catch (e: RemotePathError) {
+    return null
+  }
+  if (target == null) {
+    return null
+  }
+  const home = target.home
+  if (home == null) {
+    return { host: authorityText(target.authority), path: target.path }
+  }
+  const named = home == "" ? "$HOME" : `~${home}`
+  return { host: authorityText(target.authority), path: target.path == "" ? named : `${named}/${target.path}` }
+}
+
+function remoteHostLabel(path: string): string | null {
+  if (!isRemotePath(path)) {
+    return null
+  }
+  const target = parseRemotePath(path) catch (e: RemotePathError) {
+    return null
+  }
+  return target == null ? null : authorityText(target.authority)
+}
+
+function remoteSessionRule(path: string): string | null {
+  const host = remoteHostLabel(path)
+  return host == null ? null : `ssh://${host}/**`
+}

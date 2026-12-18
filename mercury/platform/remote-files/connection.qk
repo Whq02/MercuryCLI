@@ -1,0 +1,446 @@
+const SHELLS = ["sh", "bash", "zsh"]
+const CONNECT_DEADLINE_MS = 30000
+const QUIET_DEADLINE_MS = 60000
+const BEATS_A_QUIET_TIME = 4
+const RESOLVE_DEADLINE_MS = 10000
+const RESOLVE_FRESH_MS = 2000
+const NOISE_KEPT = 1048576
+const WORDS_KEPT = 16384
+const GLANCE_MS = 1
+const PAUSE_MS = 2
+
+type RemoteReply = { stdout: string, stderr: string, status: int }
+
+type RemoteRequest = { script: string, payload: string | null, quietMs: int, once: bool }
+
+type Live = { child: int, shellToken: string, beatMs: int }
+
+type Ask = { serial: int, key: string, authority: target.RemoteAuthority, script: string, payload: string | null, ack: string, quietMs: int, once: bool, env: Map<string, string> }
+
+type Answer = { reply: RemoteReply | null, failure: string, message: string, answered: bool }
+
+type Opened = { live: Live | null, refused: Answer }
+
+type World = { lives: Map<string, Live>, refused: Map<string, Answer> }
+
+failure RemoteConnectionError { failure: string, message: string, answered: bool }
+
+let asks: Ask[] = []
+let answers: Map<int, Answer> = new Map()
+let serials = 0
+let actorLive = false
+let openings: Map<string, int> = new Map()
+let opened = 0
+let resolvedAt: Map<string, int> = new Map()
+
+door function post(ask: Ask): int {
+  serials += 1
+  asks.push({ ...ask, serial: serials })
+  return serials
+}
+
+door function take(): Ask | null {
+  if (asks.length == 0) {
+    return null
+  }
+  const first = asks[0]
+  asks = asks.slice(1)
+  return first
+}
+
+door function answer(serial: int, given: Answer) {
+  answers.set(serial, given)
+}
+
+door function collect(serial: int): Answer | null {
+  const given = answers.get(serial)
+  if (given != null) {
+    answers.delete(serial)
+  }
+  return given
+}
+
+door function summoned(): bool {
+  if (actorLive) {
+    return false
+  }
+  actorLive = true
+  return true
+}
+
+door function noteOpening(key: string): int {
+  opened += 1
+  openings.set(key, opened)
+  return opened
+}
+
+door function dropOpening(key: string) {
+  openings.delete(key)
+}
+
+door function openingOf(key: string): int {
+  return openings.get(key) ?? 0
+}
+
+door function freshResolve(key: string, now: int): bool {
+  return now - (resolvedAt.get(key) ?? 0) < RESOLVE_FRESH_MS
+}
+
+door function noteResolved(key: string, now: int) {
+  resolvedAt.set(key, now)
+}
+
+door function summon() uses files, shell, clock, random {
+  jobs.kept(spawn actor())
+}
+
+function sshOptions(): string[] {
+  return ["-T", "-x", "-oBatchMode=yes", "-oForwardAgent=no", "-oPermitLocalCommand=no", "-oClearAllForwardings=yes", "-oRemoteCommand=none", "-oControlMaster=no"]
+}
+
+function sshDestination(authority: target.RemoteAuthority): string[] {
+  let out: string[] = []
+  const user = authority.user
+  if (user != null) {
+    out.push("-l")
+    out.push(user)
+  }
+  const port = authority.port
+  if (port != null) {
+    out.push(`-oPort=${port}`)
+  }
+  out.push("--")
+  out.push(authority.host)
+  return out
+}
+
+function sshLine(words: string[]): string {
+  return `exec ssh ${words.map(word => shellQuote.quote([word])).join(" ")}`
+}
+
+function sshEnv(): Map<string, string> uses files, shell {
+  return subprocessEnv.subprocessEnv(true)
+}
+
+function lastWords(text: string): string {
+  const lines = text.split("\n").map(line => line.trim()).filter(line => line != "" && !line.startsWith("Warning: Permanently added"))
+  return lines.slice(max(0, lines.length - 3)).join(" ")
+}
+
+function withoutBeats(text: string): string {
+  return text.split("\x07").join("")
+}
+
+function hex(n: int): string uses random {
+  let out = ""
+  for (const byte of random.bytes(n)) {
+    out += `${"0123456789abcdef"[byte >> 4]}${"0123456789abcdef"[byte & 15]}`
+  }
+  return out
+}
+
+function lastBytes(text: string, most: int): string {
+  return text.length > most ? text.slice(text.length - most) : text
+}
+
+function quietLimit(beatMs: int, quietMs: int): int {
+  return max(beatMs * BEATS_A_QUIET_TIME, quietMs)
+}
+
+function readPiece(child: int, limitMs: int): shell.Output | null uses shell, clock {
+  const until = clock.now() + limitMs
+  while (true) {
+    const piece = shell.read(child, GLANCE_MS) catch (e: shell.TimedOut) {
+      if (clock.now() >= until) {
+        return null
+      }
+      clock.sleep(PAUSE_MS)
+      continue
+    }
+    return piece
+  }
+  return null
+}
+
+function failed(failure: string, message: string, answered: bool): Answer {
+  return { reply: null, failure, message, answered }
+}
+
+function refusedWith(failure: string, message: string): Opened {
+  return { live: null, refused: failed(failure, message, false) }
+}
+
+function started(authority: target.RemoteAuthority, remoteShell: string, beatSeconds: int, env: Map<string, string>): Opened uses shell, clock, random {
+  const host = target.authorityText(authority)
+  const shellToken = hex(16)
+  const ready = hex(16)
+  const child = shell.start(sshLine([...sshOptions(), ...sshDestination(authority), remoteShell]), { env }) catch (e: shell.NotStarted) {
+    return refusedWith("ssh", "ssh could not start: the shell did not start")
+  }
+  try {
+    shell.write(child, prelude.remotePrelude(shellToken, ready, beatSeconds))
+  } catch (e: shell.Closed) {
+  }
+  const mark = `${ready}\n`
+  let out = ""
+  let err = ""
+  const deadline = clock.now() + CONNECT_DEADLINE_MS
+  while (true) {
+    const piece = readPiece(child, max(0, deadline - clock.now())) catch (e: shell.Closed) {
+      return refusedWith("ssh", `ssh could not reach ${host}: it gave no reason.`)
+    }
+    if (piece == null) {
+      shell.stop(child)
+      return refusedWith("timeout", `${host} did not answer within ${CONNECT_DEADLINE_MS / 1000} seconds.`)
+    }
+    if (piece.code >= 0) {
+      const words = lastWords(err)
+      if (piece.code == 127 && (err.includes("ssh: not found") || err.includes("ssh: command not found"))) {
+        return refusedWith("ssh", "ssh was not found on this machine; a path that begins ssh:// needs the OpenSSH client.")
+      }
+      if (piece.code == 255) {
+        return refusedWith("ssh", `ssh could not reach ${host}: ${words == "" ? "it gave no reason." : words}`)
+      }
+      return refusedWith("shell", `${host} has no POSIX shell that answers${words == "" ? "" : ` (${words})`}; a path that begins ssh:// needs sh, bash or zsh on the remote machine.`)
+    }
+    out = lastBytes(out + piece.stdout, NOISE_KEPT)
+    err = lastBytes(err + piece.stderr, NOISE_KEPT)
+    if (out.includes(mark) && err.includes(mark)) {
+      return { live: { child, shellToken, beatMs: beatSeconds * 1000 }, refused: failed("", "", false) }
+    }
+  }
+  return refusedWith("ssh", "")
+}
+
+function open(authority: target.RemoteAuthority, key: string, quietMs: int, env: Map<string, string>): Opened uses shell, clock, random {
+  const beatSeconds = max(1, quietMs / (BEATS_A_QUIET_TIME * 1000))
+  let first: Opened | null = null
+  for (const remoteShell of SHELLS) {
+    const tried = started(authority, remoteShell, beatSeconds, env)
+    if (tried.live != null) {
+      noteOpening(key)
+      return tried
+    }
+    if (tried.refused.failure != "shell") {
+      return tried
+    }
+    if (first == null) {
+      first = tried
+    }
+  }
+  return first ?? refusedWith("shell", "")
+}
+
+function exchange(live: Live, host: string, ask: Ask, marker: string): Answer uses shell, clock {
+  const child = live.child
+  const head = `\n${marker} `
+  const ackLine = `${ask.ack}\n`
+  const errEnd = `${marker}\n`
+  const quietMs = quietLimit(live.beatMs, ask.quietMs)
+  const payload = ask.payload
+  const line = payload == null ? `{ ${ask.script}; } </dev/null` : ask.script
+  let out = ""
+  let held = ""
+  let errText = ""
+  let errDone = false
+  let status = -1
+  let answered = false
+  let awaitingAck = payload != null
+  try {
+    shell.write(child, `${live.shellToken} ${line}; m_end ${marker}\n`)
+  } catch (e: shell.Closed) {
+    return failed("lost", `The connection to ${host} was lost.`, false)
+  }
+  while (status < 0 || !errDone) {
+    const piece = readPiece(child, quietMs) catch (e: shell.Closed) {
+      return failed("lost", `The connection to ${host} was lost.`, answered)
+    }
+    if (piece == null) {
+      shell.stop(child)
+      return failed("timeout", `${host} did not answer for ${quietMs / 1000} seconds.`, answered)
+    }
+    if (piece.code >= 0) {
+      const said = lastWords(errText)
+      return failed("lost", `The connection to ${host} was lost${said == "" ? "." : `: ${said}`}`, answered)
+    }
+    if (piece.stderr != "" && !errDone) {
+      errText += withoutBeats(piece.stderr)
+      const at = errText.indexOf(errEnd)
+      if (at == -1) {
+        if (errText.length > 2 * WORDS_KEPT) {
+          errText = errText.slice(errText.length - WORDS_KEPT)
+        }
+      } else {
+        errText = errText.slice(0, at)
+        errDone = true
+      }
+    }
+    if (piece.stdout != "") {
+      answered = true
+      if (status >= 0) {
+        shell.stop(child)
+        return failed("lost", `The connection to ${host} went out of step and was closed.`, true)
+      }
+      let joined = held + piece.stdout
+      held = ""
+      if (awaitingAck) {
+        if (joined.length < ackLine.length && ackLine.startsWith(joined)) {
+          held = joined
+          continue
+        }
+        awaitingAck = false
+        if (joined.startsWith(ackLine)) {
+          joined = joined.slice(ackLine.length)
+          if (payload != null && payload != "") {
+            try {
+              shell.write(child, payload)
+            } catch (e: shell.Closed) {
+              return failed("lost", `The connection to ${host} was lost.`, true)
+            }
+          }
+        }
+      }
+      const at = joined.indexOf(head)
+      if (at == -1) {
+        const keep = min(joined.length, head.length - 1)
+        out += joined.slice(0, joined.length - keep)
+        held = joined.slice(joined.length - keep)
+        continue
+      }
+      out += joined.slice(0, at)
+      const lineEnd = joined.indexOf("\n", at + head.length)
+      if (lineEnd == -1) {
+        held = joined.slice(at)
+        continue
+      }
+      const code = parseInt(joined.slice(at + head.length, lineEnd), 10)
+      if (lineEnd + 1 < joined.length || code == null) {
+        shell.stop(child)
+        return failed("lost", `The connection to ${host} went out of step and was closed.`, true)
+      }
+      status = code
+    }
+  }
+  return { reply: { stdout: out, stderr: errText, status }, failure: "", message: "", answered: true }
+}
+
+function serve(mut world: World, ask: Ask) : Answer uses shell, clock, random {
+  const host = target.authorityText(ask.authority)
+  for (let round = 0; round < 2; round += 1) {
+    let live = world.lives.get(ask.key)
+    if (live == null) {
+      const refused = world.refused.get(ask.key)
+      if (refused != null) {
+        world.refused.delete(ask.key)
+        return refused
+      }
+      const tried = open(ask.authority, ask.key, ask.quietMs, ask.env)
+      const fresh = tried.live
+      if (fresh == null) {
+        world.refused.set(ask.key, tried.refused)
+        return tried.refused
+      }
+      world.refused.delete(ask.key)
+      world.lives.set(ask.key, fresh)
+      live = fresh
+    }
+    const given = exchange(live, host, ask, hex(16))
+    if (given.reply != null) {
+      return given
+    }
+    shell.stop(live.child)
+    world.lives.delete(ask.key)
+    dropOpening(ask.key)
+    const retry = given.failure == "lost" && !given.answered && ask.payload == null && !ask.once && round == 0
+    if (!retry) {
+      return given
+    }
+  }
+  return failed("lost", `The connection to ${host} was lost.`, false)
+}
+
+function actor(): int uses files, shell, clock, random {
+  if (!summoned()) {
+    return 0
+  }
+  let world: World = { lives: new Map(), refused: new Map() }
+  while (true) {
+    const ask = take()
+    if (ask == null) {
+      clock.sleep(PAUSE_MS)
+      continue
+    }
+    answer(ask.serial, serve(world, ask))
+  }
+  return 0
+}
+
+function remoteRun(authority: target.RemoteAuthority, request: RemoteRequest): RemoteReply uses files, shell, clock, random fails target.RemotePathError | RemoteConnectionError {
+  const fault = target.remoteAuthorityFault(authority)
+  if (fault != null) {
+    fail target.RemotePathError { message: fault }
+  }
+  const ack = hex(16)
+  const serial = post({ serial: 0, key: target.authorityText(authority), authority, script: request.payload == null ? request.script : `${request.script} ${ack}`, payload: request.payload, ack, quietMs: request.quietMs, once: request.once, env: sshEnv() })
+  summon()
+  while (true) {
+    const given = collect(serial)
+    if (given != null) {
+      const reply = given.reply
+      if (reply == null) {
+        fail RemoteConnectionError { failure: given.failure, message: given.message, answered: given.answered }
+      }
+      return reply
+    }
+    clock.sleep(PAUSE_MS)
+  }
+  fail RemoteConnectionError { failure: "lost", message: "", answered: false }
+}
+
+function remoteOpening(authority: target.RemoteAuthority): int {
+  return openingOf(target.authorityText(authority))
+}
+
+function configured(authority: target.RemoteAuthority): target.RemoteAuthorityFacts | null uses files, shell {
+  const said = shell.run({ command: `${sshLine(["-G", ...sshDestination(authority)])} </dev/null 2>/dev/null`, timeout: RESOLVE_DEADLINE_MS, env: sshEnv() }) catch {
+    return null
+  }
+  if (said.code != 0) {
+    return null
+  }
+  let hostname: string | null = null
+  let user: string | null = null
+  let port: int | null = null
+  for (const line of said.stdout.split("\n")) {
+    if (line.startsWith("hostname ")) {
+      hostname = line.slice(9).trim()
+    } else if (line.startsWith("user ")) {
+      user = line.slice(5).trim()
+    } else if (line.startsWith("port ")) {
+      const n = parseInt(line.slice(5).trim(), 10)
+      if (n != null && n > 0) {
+        port = n
+      }
+    }
+  }
+  if (hostname == null) {
+    return null
+  }
+  return { hostname, user, port }
+}
+
+function resolveRemoteAuthority(authority: target.RemoteAuthority) uses files, shell, clock fails target.RemotePathError {
+  const fault = target.remoteAuthorityFault(authority)
+  if (fault != null) {
+    fail target.RemotePathError { message: fault }
+  }
+  const key = target.authorityText(authority)
+  if (target.resolvedAuthority(authority) != null && freshResolve(key, clock.now())) {
+    return
+  }
+  const facts = configured(authority)
+  if (facts != null) {
+    target.noteResolvedAuthority(authority, facts)
+    noteResolved(key, clock.now())
+  }
+}

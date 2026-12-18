@@ -1,0 +1,189 @@
+const INCLUDE_DEPTH = 16
+
+type Rendered = { content: string, numLines: int }
+
+function homeDir(): string uses shell {
+  return shell.env("HOME") ?? ""
+}
+
+function sshUserConfigPath(): string uses shell {
+  return `${homeDir()}/.ssh/config`
+}
+
+function sshSystemConfigPath(): string uses files, shell {
+  return files.system() == "windows" ? `${shell.env("PROGRAMDATA") ?? "C:\\ProgramData"}\\ssh\\ssh_config` : "/etc/ssh/ssh_config"
+}
+
+function blank(c: string): bool {
+  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\x0b" || c == "\x0c"
+}
+
+function wordsOf(text: string): string[] {
+  let words: string[] = []
+  let at = 0
+  while (at < text.length) {
+    while (at < text.length && blank(text[at])) {
+      at += 1
+    }
+    if (at >= text.length || text[at] == "#") {
+      break
+    }
+    let word = ""
+    while (at < text.length && !blank(text[at])) {
+      if (text[at] != "\"") {
+        word += text[at]
+        at += 1
+        continue
+      }
+      const close = text.indexOf("\"", at + 1)
+      word += text.slice(at + 1, close == -1 ? text.length : close)
+      at = close == -1 ? text.length : close + 1
+    }
+    words.push(word)
+  }
+  return words
+}
+
+function isHostName(name: string): bool {
+  if (name == "" || name.startsWith("!") || name.includes("*") || name.includes("?")) {
+    return false
+  }
+  const parsed = target.parseRemotePath(`ssh://${target.authorityText({ user: null, host: name, port: null })}/`) catch (e: target.RemotePathError) {
+    return false
+  }
+  return parsed != null && parsed.authority.host == name
+}
+
+function wild(text: string): bool {
+  return text.includes("*") || text.includes("?") || text.includes("[")
+}
+
+function includedFiles(pattern: string, base: string, mut unread: string[]): string[] uses files, shell {
+  const home = pattern == "~" || pattern.startsWith("~/") ? `${homeDir()}${pattern.slice(1)}` : pattern
+  const whole = home.startsWith("/") ? home : `${base}/${home}`
+  if (!wild(whole)) {
+    return [whole]
+  }
+  let found: string[] = ["/"]
+  for (const segment of whole.split("/").filter(part => part != "")) {
+    if (!wild(segment)) {
+      found = found.map(folder => folder == "/" ? `/${segment}` : `${folder}/${segment}`)
+      continue
+    }
+    const matches = glob.compile(segment, { braces: false, dot: false })
+    let next: string[] = []
+    for (const folder of found) {
+      const names = files.list(folder) catch {
+        NotFound => continue
+        Denied => {
+          unread.push(`${folder} (EACCES: permission denied, scandir '${folder}')`)
+          continue
+        }
+      }
+      for (const entry of names) {
+        if (glob.matches(matches, entry.name, 0, false)) {
+          next.push(folder == "/" ? `/${entry.name}` : `${folder}/${entry.name}`)
+        }
+      }
+    }
+    found = next
+  }
+  return found
+}
+
+function remoteHostNames(mayRead: (file: string) => bool, mut unread: string[]): string[] uses files, shell {
+  let names: string[] = []
+  let opened: string[] = []
+  let pending: string[][] = []
+  const user = sshUserConfigPath()
+  const system = sshSystemConfigPath()
+  for (const start of [user, system]) {
+    pending = [[start, start.slice(0, start.lastIndexOf("/")), "0"]]
+    while (pending.length > 0) {
+      const next = pending[0]
+      pending = pending.slice(1)
+      const file = next[0]
+      const base = next[1]
+      const depth = parseInt(next[2], 10) ?? 0
+      if (depth > INCLUDE_DEPTH || opened.includes(file)) {
+        continue
+      }
+      opened.push(file)
+      if (!mayRead(file)) {
+        continue
+      }
+      const kind = files.stat(file) catch {
+        NotFound => continue
+        Denied => {
+          unread.push(`${file} (EACCES: permission denied, open '${file}')`)
+          continue
+        }
+      }
+      if (kind.kind != "file") {
+        continue
+      }
+      const text = files.read(file) catch {
+        NotFound => continue
+        Denied => {
+          unread.push(`${file} (EACCES: permission denied, open '${file}')`)
+          continue
+        }
+      }
+      let included: string[][] = []
+      for (const raw of text.split("\n")) {
+        const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+        let at = 0
+        while (at < line.length && blank(line[at])) {
+          at += 1
+        }
+        let end = at
+        while (end < line.length && ((line[end] >= "a" && line[end] <= "z") || (line[end] >= "A" && line[end] <= "Z"))) {
+          end += 1
+        }
+        if (end == at) {
+          continue
+        }
+        let rest = end
+        while (rest < line.length && blank(line[rest])) {
+          rest += 1
+        }
+        if (rest < line.length && line[rest] == "=") {
+          rest += 1
+          while (rest < line.length && blank(line[rest])) {
+            rest += 1
+          }
+        } else if (rest == end && end < line.length) {
+          continue
+        }
+        const keyword = line.slice(at, end).toLowerCase()
+        if (keyword == "host") {
+          for (const name of wordsOf(line.slice(rest))) {
+            if (isHostName(name) && !names.includes(name)) {
+              names.push(name)
+            }
+          }
+        } else if (keyword == "include") {
+          for (const pattern of wordsOf(line.slice(rest))) {
+            for (const inner of includedFiles(pattern, base, unread)) {
+              included.push([inner, base, `${depth + 1}`])
+            }
+          }
+        }
+      }
+      pending = [...included, ...pending]
+    }
+  }
+  return names
+}
+
+function renderRemoteHosts(names: string[], unread: string[]): Rendered {
+  let lines: string[] = [`(target: ssh hosts · owner: Read · ${names.length} from the ssh configuration)`]
+  for (const name of names) {
+    lines.push(`ssh://${target.authorityText({ user: null, host: name, port: null })}/`)
+  }
+  for (const words of unread) {
+    lines.push(`Not read, so its hosts are not listed: ${words} — make it readable to list them.`)
+  }
+  lines.push("Any destination ssh accepts is a path too: ssh://user@host:port/absolute/path.")
+  return { content: lines.join("\n"), numLines: lines.length }
+}
