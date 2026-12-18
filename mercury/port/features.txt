@@ -57,12 +57,13 @@ Use his words for the name where he has used some. Add a line when a piece lands
 - ApolloReview · Apollo Mode's closing review · tools/apollo-review · differs: its review card (build, ask first, more questions) is missing; the tool is equal (26fd74b2, 4 calls)
 - Service · a model starts a dev server · tools/service · equal (7bb033a5: 14 calls, and a project-lifecycle service on a pseudo-terminal stops with exit 241 as today's, without Python)
 - Git, AstSearch, Structure, Document, Inspect, Transaction, Skill, Recall, Journey, Sleep · ToolSearch then a call · tools/* · equal (07221691, 1-2 calls each)
+- Git's host ops (reviewContext, hostSearch, prDiff, runs, runWatch, reviewRecord) · a model's call · tools/git over platform/repo-host · differs: reviewContext's diagnostics clause names no live provider where today's counts pending LSP diagnostics; the other five equal (6ccb5ecf)
 - ContextLeft, Checkpoint · ToolSearch then a call · tools/context-left, checkpoint · differs: their counts read each side's own transcript (07221691)
 - ChangeSet, AstEdit, Rewind, Monitor, Debug, WebFetch, WebSearch, ProviderSearch, Browser, RecordConvention, Lsp tools, MCP tools · a model's call · tools/* · not seen
 - LspRead and LspRequest on C with clangd (definition, hover, references, symbols, callers, callees, type definition, diagnostics, serverStatus) · a model's call · integrations/lsp, tools/lsp · differs: serverStatus lists no mercury-ts, mercury-pyright or mercury-web (they ship node inside today's), check and impact wait for tools/lsp/workspace; the other 14 calls equal (78e0a97f)
-- Test, Launch · ToolSearch · tools/test, tools/launch · missing
+- Test · ToolSearch "select:Test" then a call · tools/test · differs: debug and reproduce say not built yet; discover, run, rerunFailed, report and compare equal (2bfb8293: 16 calls on a unittest project, 11 on a node --test package)
+- Launch · ToolSearch · tools/launch · missing
 - Computer · ToolSearch · tools/computer · missing
-- JevEval, Copyedit, AskAdvisor, Journal, PowerShell, Godot, Unity, Blender, Aseprite · gated in today's (provider, flag, Windows, the app) · missing
 - Meta sign-in (Muse Code) · /logins meta · models/roads/meta · equal (b6842afd: card, code, receipt; its /usage card 78ca39e4)
 - OrcaRouter sign-in · /logins orcarouter · models/roads/orcarouter · equal (649cc291: card, receipt, /usage card)
 - ChatGPT sign-in, browser and device code · /logins openai, d for the code · models/roads/openai/openaiLogin · equal (2dc92219)
@@ -75,7 +76,7 @@ Use his words for the name where he has used some. Add a line when a piece lands
 - Sign in with Google (Gemini), Devin, and the other sign-ins in the list (Kiro, Cursor, GitHub Copilot, Xiaomi, Otari, Azure, Cloudflare, Z.AI Coding Plan, Snowflake, GitLab Duo, Perplexity, Vertex, Factory, Bedrock Mantle) · /logins · models/sign-in · missing
 - the usage card per provider · /usage · screen/settings/usage · differs: Anthropic, OpenAI, xAI, Meta, OrcaRouter as today's; OpenRouter, Gemini, Hugging Face, Local, Moonshot, MiniMax, Zen, Z.AI cards missing
 - JevEval · ToolSearch "select:JevEval" with JEV on in /jev and a TypeSafe or OpenRouter key · tools/jev-eval · equal (d1e2feb6, 8 calls, the requests byte for byte)
-- Copyedit, AskAdvisor, Journal, PowerShell, Godot, Unity, Blender, Aseprite · gated in today's (local engine, advisor, memory, Windows, the app) · missing
+- Copyedit, AskAdvisor, Journal, PowerShell · gated in today's (local engine, advisor, memory, Windows) · missing
 - (the models lanes keep one line a provider: equal, or what differs; fold it in here)
 
 ## Command line, settings, updates

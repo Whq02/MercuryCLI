@@ -222,7 +222,7 @@ src/integrations/extensions/sources.ts -> mercury/integrations/extensions/extens
 src/integrations/extensions/card.ts -> mercury/integrations/extensions/extensionCard.qk
 src/integrations/resources/contracts.ts -> mercury/integrations/resources/resourceContracts.qk
 src/integrations/resources/jsonPointer.ts -> mercury/integrations/resources/jsonPointer.qk
-src/integrations/resources/referencePaths.ts -> mercury/integrations/resources/referencePaths.qk (the read decisions wait on rules wiring filesystem.checkReadPermissionForTool into the tools; git paths on platform/git-graph)
+src/integrations/resources/referencePaths.ts -> mercury/integrations/resources/referencePaths.qk (repositoryDenied is not ported: nothing of ours reads it yet)
 src/integrations/resources/kinds.ts -> mercury/integrations/resources/resourceKinds.qk
 src/integrations/resources/registry.ts -> mercury/integrations/resources/resourceRegistry.qk
 src/integrations/resources/adapters/agentStatusWord.ts -> mercury/integrations/resources/adapters/agentStatusWord.qk

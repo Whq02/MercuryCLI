@@ -117,3 +117,4 @@ src/permissions/cards/filesystem/FilesystemPermissionRequest.tsx -> mercury/perm
 src/permissions/cards/web-fetch/WebFetchPermissionRequest.tsx -> mercury/permissions/cards/web-fetch/WebFetchPermissionRequest.qk
 src/permissions/cards/skill/SkillPermissionRequest.tsx -> mercury/permissions/cards/skill/SkillPermissionRequest.qk (the skill's description is read from the skill list, where today's carries it on the ask)
 src/permissions/cards/git/GitPermissionRequest.tsx -> mercury/permissions/cards/git/GitPermissionRequest.qk
+src/permissions/rules/serviceInputHistory.ts -> mercury/permissions/rules/serviceInputHistory.qk (stateStatements is synchronous here, so serviceInputAsSent is serviceInputSoFar)
