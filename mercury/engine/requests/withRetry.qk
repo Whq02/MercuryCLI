@@ -433,7 +433,9 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
   const startedAtMs = clock.now()
   let attempt = 1
   while (true) {
+    const attemptStartedAtMs = clock.now()
     const reply = passed(target, asking, show, account, typed, road, attempt)
+    apiCallLogging.logAPIDuration(attemptStartedAtMs, startedAtMs)
     const fault = reply.fault
     if (fault == null && target.family == "openai" && asking.effort != "") {
       qualificationStore.noteWireEffortAccepted(target.model, road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key", asking.effort)

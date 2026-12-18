@@ -213,14 +213,6 @@ function anthropicWireCredential(model: string, status: int | null): credentialW
   return wireCredentialSource() == "none" ? null : "key"
 }
 
-function connectionWords(fault: dialog.Fault): string {
-  const reason = fault.message
-  if (reason.includes("timed out") || reason.includes("timeout")) {
-    return "The request timed out. Check your internet connection and proxy settings."
-  }
-  return "Connection failed. Check your internet connection."
-}
-
 function composeRateLimitErrorMessage(fault: dialog.Fault, model: string, message: string, nonInteractive: bool, isWindow: bool, nowMs: int): ApiErrorRow uses files, shell, clock, secrets {
   const headers = fault.headers
   const claim = retryAfter.headerValue(headers, "anthropic-ratelimit-unified-representative-claim")
@@ -356,7 +348,7 @@ function composeAssistantMessageFromError(fault: dialog.Fault, model: string, no
     return { content: `Model ${model} was not found or is not accessible (HTTP 404, request_id: ${requestIdOf(fault)}). Run \`${nonInteractive ? "--model" : "/model"}\` to pick another model.`, error: "invalid_request" }
   }
   if (status == null && (fault.kind == "transport" || fault.kind == "unreachable")) {
-    return { content: `${PREFIX}: ${connectionWords(fault)}`, error: "unknown" }
+    return { content: `${PREFIX}: ${apiErrorDetails.formatAPIError(fault)}`, error: "unknown" }
   }
   if (status != null && status >= 400 && status <= 499) {
     const detail = extractProviderDetail(status, message)
