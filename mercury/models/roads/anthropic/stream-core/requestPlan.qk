@@ -7,7 +7,7 @@ type PlannedRequest = {
   system: dialog.TextBlockParam[]
 }
 
-function wireRequestOf(request: dialog.Request, model: string, road: anthropicClient.Road, rosterOwnerKey: string, offered: dialog.Request, disabled: bool): PlannedRequest uses shell {
+function wireRequestOf(request: dialog.Request, model: string, road: anthropicClient.Road, rosterOwnerKey: string, offered: dialog.Request, disabled: bool): PlannedRequest uses shell, clock {
   const print = fingerprint.computeFingerprintFromMessages(request.history)
   const rosterKey = toolEconomy.conversationRosterKey(rosterOwnerKey, request.history, model)
   const prefixKey = codeMode.codeModeInPrompt(request.systemPrompt) ? `${rosterKey}|code-mode` : rosterKey
@@ -17,8 +17,9 @@ function wireRequestOf(request: dialog.Request, model: string, road: anthropicCl
   const system = cacheAndUsage.buildTurnSystemBlocks(attributionLine, request.systemPrompt, enablePromptCaching)
   const current = thinkingPolicy.thinkingCarryRides() ? thinkingBinding.thinkingPrefixDigest(system, offered) : null
   const carried = thinkingBinding.stripThinkingFromOtherModels(disabled ? thinkingBinding.stripThinkingFromIndex(request.history, 0) : request.history, model, current, new Map())
+  const retired = screenshotRetention.retireOlderScreenshots(carried.filter(turn => turn.parts.length > 0), rosterOwnerKey, null)
   return {
-    messagesForAPI: carried.filter(turn => turn.parts.length > 0),
+    messagesForAPI: retired.firstEdited == -1 ? retired.turns : thinkingBinding.stripThinkingFromIndex(retired.turns, retired.firstEdited),
     fingerprint: print,
     prefixKey,
     turnOwning,
