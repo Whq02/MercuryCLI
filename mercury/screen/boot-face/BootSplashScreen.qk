@@ -463,7 +463,7 @@ function start(now: int, overChat: bool): Face uses files, shell, random, secret
 }
 
 function BootSplashScreen(): Landing uses files, shell, screen, network, clock, random, secrets {
-  if (!screen.isTerminal() || !screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
+  if (!screen.isTerminal() || !screen.raw(shutdownRestoration.cleanupTerminalModes())) {
     return { kind: "new", record: "", dir: "" }
   }
   screen.write(compositor.enter() + keys.mouseOn() + paste.on())

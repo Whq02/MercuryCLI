@@ -1,0 +1,7 @@
+const SYNC_END = "\x1b[?2026l"
+
+const SHOW_CURSOR = "\x1b[?25h"
+
+function cleanupTerminalModes(): string {
+  return keys.mouseOff() + SYNC_END + compositor.leave() + keys.mouseOff() + keys.scrollOff() + keys.focusOff() + paste.off() + SHOW_CURSOR
+}
