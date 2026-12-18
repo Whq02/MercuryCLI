@@ -564,3 +564,4 @@ src/models/hosting/hfRecipes.ts -> mercury/models/hosting/hfRecipes.qk (NotYet i
 src/models/hosting/doorList.ts -> mercury/models/hosting/hostDoorList.qk (a machine read carries its pod as a field beside its vendor and state words)
 src/models/roads/local/toolDialect.ts -> mercury/models/roads/local/toolDialect.qk (the history is rendered from the chat turns before the wire maps them)
 src/models/local-engine/hfCache.ts -> mercury/models/local-engine/hfCache.qk
+src/models/roads/localPromptProfile.ts -> mercury/models/roads/localPromptProfile.qk
