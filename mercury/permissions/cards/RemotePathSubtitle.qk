@@ -1,0 +1,8 @@
+function RemotePathSubtitle(path: string, width: int): string {
+  const cut = path.indexOf("/", path.indexOf("://") + 3)
+  if (cut == -1) {
+    return glyphs.truncateToWidth(path, width)
+  }
+  const host = glyphs.truncateToWidth(path.slice(0, cut), width)
+  return host + truncate.truncateStartToWidth(path.slice(cut), max(0, width - wrap.width(host)))
+}
