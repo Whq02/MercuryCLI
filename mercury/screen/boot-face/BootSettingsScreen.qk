@@ -263,6 +263,7 @@ function press(mut m: Menu, key: keys.Key, now: int) uses files, shell, network,
   } else if (plain && key.text == "a") {
     m.apply = m.apply.phase == "closed" ? readApply(m.ctx.path) : { phase: "closed", workers: [], error: null }
   } else if (plain && key.text == "o" && fullscreen.isFullscreenEnvEnabled() && !surfaceRoute.chatBootMarked()) {
+    settingsLayerDeepLink.armBootSettingsLayerDeepLink()
     m.concourse = true
     m.done = true
   }

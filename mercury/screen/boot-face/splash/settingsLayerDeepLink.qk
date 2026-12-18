@@ -1,0 +1,11 @@
+let settingsLayerDeepLink = false
+
+door function armBootSettingsLayerDeepLink() {
+  settingsLayerDeepLink = true
+}
+
+door function consumeBootSettingsLayerDeepLink(): bool {
+  const armed = settingsLayerDeepLink
+  settingsLayerDeepLink = false
+  return armed
+}
