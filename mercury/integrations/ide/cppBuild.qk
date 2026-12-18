@@ -1,0 +1,198 @@
+const OUTPUT_TAIL_LINES = 40
+const OUTPUT_MAX_BYTES = 2097152
+const DEFAULT_TIMEOUT_MS = 300000
+const CMAKE_PROBE_TTL_MS = 30000
+
+type CppBuildOp = "configure-preset" | "configure-conventional" | "build" | "clean"
+
+type CppBuildRun = { op: CppBuildOp, ok: bool, argv: string[], exitCode: int | null, signal?: string, durationMs: int, outputTail: string[], artifactRef?: string, compileDb?: string, compileDbVisibleToClangd?: bool, detail: string }
+
+type CMakePresetListing = { state: "ok" | "no-presets" | "error", presetsFile?: string, configurePresets: cppProjectProfile.CppCmakePreset[], buildPresets: string[], detail: string }
+
+type CompileDbTruth = { compileDb?: string, compileDbVisibleToClangd?: bool }
+
+type CmakeCall = { op: CppBuildOp, cmakePath: string, args: string[], cwd: string, from: string, expectDbDir?: string, timeoutMs?: int }
+
+type BuildOptions = { target?: string, preset?: string, from?: string, timeoutMs?: int }
+
+type CmakeProbe = { at: int, key: string, path: string | null }
+
+let cmakeCache: CmakeProbe | null = null
+
+door function cachedCmake(key: string, now: int): CmakeProbe | null {
+  const held = cmakeCache
+  return held != null && held.key == key && now - held.at < CMAKE_PROBE_TTL_MS ? held : null
+}
+
+door function keepCmake(probe: CmakeProbe) {
+  cmakeCache = probe
+}
+
+function probeCmake(): string | null uses files, shell, clock {
+  const key = shell.env("PATH") ?? ""
+  const held = cachedCmake(key, clock.now())
+  if (held != null) {
+    return held.path
+  }
+  const found = which.whichSync("cmake")
+  keepCmake({ at: clock.now(), key, path: found })
+  return found
+}
+
+function cmakeRemedy(): string uses files {
+  const system = files.system()
+  return prompts.cppBuildNoCmake(system == "macos" ? "brew install cmake" : system == "windows" ? "winget install Kitware.CMake" : "apt install cmake")
+}
+
+function refusal(op: CppBuildOp, detail: string): CppBuildRun {
+  return { op, ok: false, argv: [], exitCode: null, durationMs: 0, outputTail: [], detail }
+}
+
+function spillOutput(op: CppBuildOp, lines: string[]): string | null uses files, shell, clock, random {
+  if (lines.length <= OUTPUT_TAIL_LINES) {
+    return null
+  }
+  const stored = artifactStore.storeArtifact({ scope: "ide-cpp", name: `cmake-${op}`, content: lines.join("\n"), kind: "build-output" })
+  return stored.id != null ? `mercury://artifact/ide-cpp/${stored.id}` : null
+}
+
+function compileDbTruth(candidateDir: string | null, from: string): CompileDbTruth uses files, shell {
+  if (candidateDir == null || candidateDir == "") {
+    return {}
+  }
+  const style = filesPath.style()
+  const db = paths.join(style, candidateDir, "compile_commands.json")
+  if (!cppProjectProfile.exists(db)) {
+    return {}
+  }
+  const verdict = cppProjectProfile.cppCompileDbVerdict(from)
+  const cwd = filesCwd.getCwd("")
+  return { compileDb: db, compileDbVisibleToClangd: verdict.state == "ok" && filesPath.expandPath(verdict.path, cwd) == filesPath.expandPath(db, cwd) }
+}
+
+function outputLines(text: string): string[] {
+  let lines: string[] = []
+  for (const raw of text.split("\n")) {
+    const line = raw.trimEnd()
+    if (line != "") {
+      lines.push(line)
+    }
+  }
+  return lines
+}
+
+function runCmake(call: CmakeCall): CppBuildRun uses files, shell, clock, random {
+  const argv = [call.cmakePath, ...call.args]
+  const startedAt = clock.now()
+  const timeoutMs = call.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const run = childSettle.settleChildRun({ argv, cwd: call.cwd, env: subprocessEnv.subprocessEnv(false), timeoutMs, headCap: OUTPUT_MAX_BYTES, tailCap: 0, apart: false })
+  let lines = outputLines(run.head)
+  let exitCode: int | null = run.code
+  let signal: string | null = run.signal
+  const spawnError = run.spawnError
+  if (spawnError != null) {
+    lines.push(prompts.cppBuildSpawnError(spawnError))
+    exitCode = null
+    signal = null
+  } else if (run.timedOut) {
+    exitCode = null
+    signal = "SIGKILL"
+  }
+  if (run.head.length > OUTPUT_MAX_BYTES || run.tail != "" || run.dropped > 0) {
+    lines.push(prompts.cppBuildTruncated(OUTPUT_MAX_BYTES))
+  }
+  const artifactRef = spillOutput(call.op, lines)
+  const ok = exitCode == 0
+  const truth: CompileDbTruth = ok ? compileDbTruth(call.expectDbDir, call.from) : {}
+  const detail = run.timedOut ? prompts.cppBuildTimedOut(call.args[0] ?? "", timeoutMs) : ok ? prompts.cppBuildExitedZero(truth.compileDb, truth.compileDbVisibleToClangd == true) : prompts.cppBuildExitedWith(exitCode != null ? `${exitCode}` : `null (${signal ?? "spawn failure"})`, artifactRef)
+  return { op: call.op, ok, argv, exitCode, signal, durationMs: clock.now() - startedAt, outputTail: lines.slice(lines.length > OUTPUT_TAIL_LINES ? lines.length - OUTPUT_TAIL_LINES : 0), artifactRef, compileDb: truth.compileDb, compileDbVisibleToClangd: truth.compileDbVisibleToClangd, detail }
+}
+
+function listCMakePresets(from: string): CMakePresetListing uses files, shell, clock {
+  const profile = cppProjectProfile.buildCppProjectProfile(from)
+  const parsed = cppProjectProfile.parseCMakePresets(profile.projectRoot)
+  const presetsError = parsed.presetsError
+  if (presetsError != null) {
+    return { state: "error", presetsFile: parsed.presetsFile, configurePresets: parsed.presets, buildPresets: parsed.buildPresets, detail: prompts.cppPresetsUnparsed(presetsError) }
+  }
+  if (parsed.presetsFile == null) {
+    return { state: "no-presets", configurePresets: [], buildPresets: [], detail: prompts.CPP_NO_PRESETS }
+  }
+  return { state: "ok", presetsFile: parsed.presetsFile, configurePresets: parsed.presets, buildPresets: parsed.buildPresets, detail: prompts.cppPresetCounts(parsed.presets.length, parsed.buildPresets.length) }
+}
+
+function configurePreset(name: string, from: string): CppBuildRun uses files, shell, clock, random {
+  const profile = cppProjectProfile.buildCppProjectProfile(from)
+  const listing = listCMakePresets(from)
+  const found = listing.configurePresets.filter(p => p.name == name)
+  if (found.length == 0) {
+    const known = listing.configurePresets.map(p => p.name)
+    return refusal("configure-preset", known.length > 0 ? prompts.cppUnknownConfigurePreset(name, known.join(", ")) : prompts.cppNoConfigurePresets(listing.detail))
+  }
+  const cmakePath = probeCmake()
+  if (cmakePath == null) {
+    return refusal("configure-preset", cmakeRemedy())
+  }
+  const binaryDir = found[0].binaryDir
+  return runCmake({ op: "configure-preset", cmakePath, args: ["--preset", name], cwd: profile.projectRoot, from, expectDbDir: binaryDir != null && binaryDir != "" && !binaryDir.includes("${") ? binaryDir : paths.join(filesPath.style(), profile.projectRoot, "build") })
+}
+
+function configureConventional(from: string): CppBuildRun uses files, shell, clock, random {
+  const profile = cppProjectProfile.buildCppProjectProfile(from)
+  const listing = listCMakePresets(from)
+  if (listing.configurePresets.length > 0) {
+    return refusal("configure-conventional", prompts.cppPresetsDeclared(listing.configurePresets.map(p => p.name).join(", ")))
+  }
+  if (listing.state == "error") {
+    return refusal("configure-conventional", prompts.cppPresetsBroken(listing.detail))
+  }
+  const lists = profile.cmake.lists
+  if (lists == null || lists == "") {
+    return refusal("configure-conventional", prompts.CPP_NO_CMAKE_LISTS)
+  }
+  const cmakePath = probeCmake()
+  if (cmakePath == null) {
+    return refusal("configure-conventional", cmakeRemedy())
+  }
+  let run = runCmake({ op: "configure-conventional", cmakePath, args: ["-B", "build", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"], cwd: profile.projectRoot, from, expectDbDir: paths.join(filesPath.style(), profile.projectRoot, "build") })
+  if (files.system() == "windows" && run.ok && run.compileDb == null) {
+    run.detail = `${run.detail} \u{2014} ${clangdLane.compileDbRemedy({ cmakeLists: lists })}`
+  }
+  return run
+}
+
+function firstConfiguredBuildDir(profile: cppProjectProfile.CppProjectProfile): string | null {
+  for (const d of profile.buildDirs) {
+    if (d.configured) {
+      return d.path
+    }
+  }
+  return null
+}
+
+function buildTarget(options: BuildOptions): CppBuildRun uses files, shell, clock, random {
+  const from = options.from ?? filesCwd.getCwd("")
+  const profile = cppProjectProfile.buildCppProjectProfile(from)
+  const targetArgs = options.target != null && options.target != "" ? ["--target", options.target] : []
+  const preset = options.preset
+  if (preset != null && preset != "") {
+    const listing = listCMakePresets(from)
+    if (!listing.buildPresets.includes(preset)) {
+      return refusal("build", listing.buildPresets.length > 0 ? prompts.cppUnknownBuildPreset(preset, listing.buildPresets.join(", ")) : prompts.CPP_NO_BUILD_PRESETS)
+    }
+    const cmakePath = probeCmake()
+    if (cmakePath == null) {
+      return refusal("build", cmakeRemedy())
+    }
+    return runCmake({ op: "build", cmakePath, args: ["--build", "--preset", preset, ...targetArgs], cwd: profile.projectRoot, from, timeoutMs: options.timeoutMs })
+  }
+  const buildDir = firstConfiguredBuildDir(profile)
+  if (buildDir == null) {
+    return refusal("build", prompts.CPP_NO_BUILD_DIR)
+  }
+  const cmakePath = probeCmake()
+  if (cmakePath == null) {
+    return refusal("build", cmakeRemedy())
+  }
+  return runCmake({ op: "build", cmakePath, args: ["--build", buildDir, ...targetArgs], cwd: profile.projectRoot, from, expectDbDir: buildDir, timeoutMs: options.timeoutMs })
+}
