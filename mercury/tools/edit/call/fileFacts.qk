@@ -4,12 +4,12 @@ function isFullReadEntry(entry: fileStateCache.FileState): bool {
 }
 
 function readStillMatches(entry: fileStateCache.FileState, currentContent: string): bool {
+  const body = splitLeadingBom(currentContent)
   if (isFullReadEntry(entry)) {
-    return entry.content == currentContent
+    return entry.content == body || entry.content == currentContent
   }
-  const start = math.max(1, entry.offset ?? 1)
-  const count = entry.content.split("\n").length
-  return currentContent.split("\n").slice(start - 1, start - 1 + count).join("\n") == entry.content
+  const start = math.max(0, (entry.offset ?? 1) - 1)
+  return body.split("\n").slice(start, start + (entry.limit ?? namesRead.MAX_LINES_TO_READ)).join("\n") == entry.content
 }
 
 const ONE_GIB = 1073741824

@@ -107,31 +107,6 @@ function touchedLines(given: Input, mode: fileFacts.EditMode, content: string): 
   return mode == "hunks" ? exactMatch.linesOfHunks(given.hunks) : null
 }
 
-function covered(ranges: readThrough.LineRange[], lineCount: int): bool {
-  return lineCount == 0 || readThrough.linesOutside([{ start: 1, end: lineCount }], ranges).length == 0
-}
-
-function authoredLinesOf(hunks: diff.StructuredPatchHunk[]): readThrough.LineRange[] {
-  let ranges: readThrough.LineRange[] = []
-  for (const hunk of hunks) {
-    let newLine = hunk.newStart
-    for (const line of hunk.lines) {
-      const mark = line.slice(0, 1)
-      if (mark == "+") {
-        if (ranges.length > 0 && ranges[ranges.length - 1].end == newLine - 1) {
-          ranges[ranges.length - 1].end = newLine
-        } else {
-          ranges.push({ start: newLine, end: newLine })
-        }
-        newLine += 1
-      } else if (mark == " ") {
-        newLine += 1
-      }
-    }
-  }
-  return ranges
-}
-
 function edit(raw: Input, use: tool.Use): Edited uses files, shell, clock, random fails Refusal {
   const seat = use.seat
   const cwd = filesCwd.getCwd(seat)
@@ -151,12 +126,14 @@ function edit(raw: Input, use: tool.Use): Edited uses files, shell, clock, rando
     fail Refusal { message: denied }
   }
   let fileExists = true
+  let generationAtStat: string | null = null
   let meta: syncFileRead.FileWithMetadata = { content: "", rawContent: "", encoding: "utf8", lineEndings: "LF", losslessDecode: true }
   try {
     const stats = files.stat(expandedPath)
     if (stats.size > fileFacts.ONE_GIB) {
       fail Refusal { message: fileFacts.tooLargeToEdit(stats.size) }
     }
+    generationAtStat = seenLines.fileGeneration(expandedPath)
     meta = syncFileRead.readFileSyncWithMetadata(expandedPath)
   } catch (e: files.NotFound) {
     fileExists = false
@@ -185,14 +162,15 @@ function edit(raw: Input, use: tool.Use): Edited uses files, shell, clock, rando
   if (fileExists && expandedPath.toLowerCase().endsWith(".ipynb") && !(mode == "exact" && oldString == "")) {
     fail Refusal { message: prompts.USE_NOTEBOOK_EDIT }
   }
-  let gaps: readThrough.LineRange[] = []
-  let carrying = false
+  let hunkInput = given.hunks
+  let hunkAnchor = given.expected_anchor
   if (fileExists && !(mode == "exact" && oldString == "")) {
     const located = mode == "exact" ? editMatching.locateActualString(content, oldString) : { kind: "none" }
     const touched = touchedLines(given, mode, content)
     if (mode != "append") {
       const missing = mode == "section" ? prompts.MISSING_SECTION : mode == "hunks" ? prompts.MISSING_HUNK : prompts.MISSING_OLD_STRING
-      const knowledge = readKnowledge.carriedWhereReadIsFree(readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, true, false, touched, missing, mode == "hunks", true), expandedPath, content, oldString)
+      const asked: readKnowledge.CarryAsk = { generation: generationAtStat, oldString: mode == "exact" ? (located.kind == "found" ? located.actual : oldString) : null }
+      const knowledge = readKnowledge.carriedWhereReadIsFree(readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "read", { lines: touched, missing, hunks: mode == "hunks" }, asked), expandedPath, content, oldString)
       const refusedUnread = knowledge.verdict == "refused" && knowledge.unread
       if (located.kind != "none" && !refusedUnread) {
         const notUnique = exactMatch.notUniqueRefusal(content, oldString, given.replace_all, located)
@@ -204,19 +182,20 @@ function edit(raw: Input, use: tool.Use): Edited uses files, shell, clock, rando
         const words = located.kind == "none" && !knowledge.unread ? readKnowledge.noMatchWords(seat, expandedPath, given.file_path, given.expected_anchor, content, oldString, newString) : ""
         fail Refusal { message: `${knowledge.message}${words}` }
       }
-      if (knowledge.verdict == "carry") {
-        gaps = knowledge.gaps
-        carrying = true
-      }
       const entry = fileStateCache.get(seat, expandedPath)
-      if (entry != null && !entry.isPartialView && !fileFacts.readStillMatches(entry, fileFacts.splitLeadingBom(content)) && readKnowledge.readKnowledgeRefusal(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, false) != "") {
+      if (entry != null && !entry.isPartialView && !fileFacts.readStillMatches(entry, content) && readKnowledge.readKnowledgeRefusal(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "none") != "") {
         fail Refusal { message: otherSession.modifiedSinceReadMessage() }
       }
     }
     if (given.expected_anchor != "" && lineAnchors.changeTransactionEnabled()) {
       const check = snapshotAnchor.checkAnchor(given.expected_anchor, content, given.file_path)
       if (!check.ok) {
-        fail Refusal { message: snapshotAnchor.formatAnchorFailure(check, given.expected_anchor) }
+        const recovery = check.reason != "malformed" && mode == "hunks" ? stalePatchRecovery.relocateStaleHunksFromRing(seat, given.expected_anchor, fileFacts.splitLeadingBom(content), given.hunks, given.file_path) : null
+        if (recovery == null) {
+          fail Refusal { message: snapshotAnchor.formatAnchorFailure(check, given.expected_anchor) }
+        }
+        hunkInput = recovery.hunks
+        hunkAnchor = recovery.freshAnchor
       }
     }
     if (mode == "exact" && located.kind != "found") {
@@ -225,48 +204,130 @@ function edit(raw: Input, use: tool.Use): Edited uses files, shell, clock, rando
   }
   tools.parents(paths.dirname(filesPath.style(), expandedPath))
   fileHistory.fileHistoryTrackEdit(expandedPath, use.id)
-  const plan = planEdit(given, mode, content, meta.rawContent, expandedPath, fileExists)
-  const before = knowledgeOf(seat, expandedPath, given, content, fileExists)
+  let sameCall: readKnowledge.Knowledge | null = null
+  if (fileExists && mode != "append") {
+    sameCall = sameCallKnowledge(seat, given, mode, expandedPath, content)
+  }
+  const plan = planEdit({ ...given, hunks: hunkInput, expected_anchor: hunkAnchor }, mode, content, meta.rawContent, expandedPath, fileExists)
+  let through: editResult.ReadThroughPart | null = null
+  let throughText = ""
+  if (sameCall != null) {
+    const same = readKnowledge.sameCallReadThrough(sameCall.gaps, content, plan.updatedFile, plan.patch, expandedPath)
+    through = { sentence: same.sentence, windows: same.ranges }
+    throughText = same.text
+  }
   if (plan.rawUpdated == null ? plan.updatedFile == content : plan.rawUpdated == meta.rawContent) {
     const noChange = prompts.editNoChange(expandedPath)
-    return { text: carrying ? `${noChange}\n\n${readKnowledge.sameCallReadThrough(gaps, content, content, [], expandedPath).text}` : noChange, result: output(expandedPath, plan, content, given.replace_all) }
+    return { text: throughText != "" ? `${noChange}\n\n${throughText}` : noChange, result: output(expandedPath, plan, content, given.replace_all, true) }
   }
   const reconciled = plan.rawUpdated ?? (fileExists ? filesFile.preserveUntouchedLineEndings(meta.rawContent, plan.updatedFile, meta.lineEndings, plan.endingChanges) : plan.updatedFile)
   if (meta.encoding == "utf8" && !utf8.valid(reconciled)) {
     fail Refusal { message: prompts.NOT_UTF8_RESULT }
   }
+  const cutsBeforeWrite = seenLines.columnCutsOf(seat, expandedPath, seenLines.fileGeneration(expandedPath))
+  let knownBeforeWrite: readThrough.LineRange[] = []
+  if (fileExists) {
+    knownBeforeWrite = readKnowledge.knowledgeBeforeWrite(seat, expandedPath, given.file_path, content, given.expected_anchor, seenLines.fileGeneration(expandedPath), seenLines.seenLinesOf(seat, expandedPath, null))
+  }
   filesFile.writeTextContent(expandedPath, reconciled, meta.encoding, fileExists ? "LF" : meta.lineEndings, false)
   const writtenAt = files.stat(expandedPath).modified / 1000000
-  let through: editResult.ReadThroughPart | null = null
-  if (carrying) {
-    const same = readKnowledge.sameCallReadThrough(gaps, content, plan.updatedFile, plan.patch, expandedPath)
-    through = { sentence: same.sentence, windows: same.ranges }
-  }
+  const writtenGeneration = seenLines.generationOfWrittenBytes(expandedPath, writtenBytesOf(expandedPath, reconciled, meta.encoding))
+  readKnowledge.stampOwnEditAsSeen(seat, expandedPath, writtenGeneration, knownBeforeWrite, plan.patch, plan.updatedFile)
   const built = editResult.buildEditedLines(plan.updatedFile, plan.patch, plan.what, plan.occurrences, expandedPath, through, plan.freshLineAnchors)
-  const lineCount = built.editedLines.lineCount
-  let seen = plan.patch.length == 0 ? before : readKnowledge.mapRangesThroughPatch(before, plan.patch, math.max(1, lineCount))
-  seen = seen.concat(authoredLinesOf(plan.patch))
-  for (const window of built.windows) {
-    seen.push({ start: window.start, end: window.end })
+  const readBack = built.editedLines.readBack
+  const shownGeneration = readBack == "same" ? writtenGeneration : readBack == "differs" ? seenLines.fileGeneration(expandedPath) : null
+  if (shownGeneration != null) {
+    readKnowledge.recordCarry(seat, expandedPath, shownGeneration, built.windows)
   }
-  const whole = plan.updatedFile == "" || covered(readThrough.coalesceLineRanges(seen), lineCount)
-  fileStateCache.set(seat, expandedPath, fileStateCache.held(plan.updatedFile, writtenAt, null, null, !whole, false))
-  return { text: answer(expandedPath, plan, content, built.editedLines), result: output(expandedPath, plan, content, given.replace_all) }
+  if (writtenGeneration != null && cutsBeforeWrite.length > 0) {
+    seenLines.retainColumnCuts(seat, expandedPath, writtenGeneration, shiftedCuts(cutsBeforeWrite, mode, content, plan, given.replace_all, built.windows))
+  }
+  const covered = plan.updatedFile == "" || seenLines.wholeFileSeen(seat, expandedPath, plan.updatedFile)
+  fileStateCache.set(seat, expandedPath, fileStateCache.held(plan.updatedFile, writtenAt, null, null, !covered, false))
+  return { text: answer(expandedPath, plan, content, built.editedLines), result: output(expandedPath, plan, content, given.replace_all, false) }
+}
+
+function sameCallKnowledge(seat: string, given: Input, mode: fileFacts.EditMode, expandedPath: string, content: string): readKnowledge.Knowledge | null uses files, shell, clock, random fails Refusal {
+  const touched = touchedLines(given, mode, content)
+  let oldString: string | null = null
+  if (mode == "exact") {
+    oldString = editMatching.findActualString(content, given.old_string ?? "") ?? given.old_string
+  }
+  const clipped = readKnowledge.clippedReadRefusal(seat, expandedPath, given.file_path, content, touched, oldString)
+  if (clipped != "") {
+    fail Refusal { message: clipped }
+  }
+  const entry = fileStateCache.get(seat, expandedPath)
+  const intact = entry != null && readKnowledge.readCoversRanges(entry, touched) && fileFacts.readStillMatches(entry, content)
+  if (intact) {
+    return null
+  }
+  const asked: readKnowledge.CarryAsk = { generation: seenLines.fileGeneration(expandedPath), oldString: null }
+  const knowledge = readKnowledge.carriedWhereReadIsFree(readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "content", null, asked), expandedPath, content, given.old_string ?? "")
+  if (knowledge.verdict == "refused") {
+    fail Refusal { message: otherSession.modifiedSinceReadMessage() }
+  }
+  const carry = knowledge.carry
+  if (knowledge.verdict == "carry" && carry != null) {
+    readKnowledge.recordCarry(seat, expandedPath, carry.generation, carry.windows)
+    return knowledge
+  }
+  return null
+}
+
+function writtenBytesOf(expandedPath: string, content: string, encoding: syncFileRead.Encoding): string uses files {
+  const marked = filesFile.needsPowerShellBom(expandedPath) && encoding == "utf8" && !content.startsWith("\u{feff}") ? `\u{feff}${content}` : content
+  return encoding == "utf16le" ? filesFile.encodeUtf16le(marked) : marked
+}
+
+function shiftedCuts(cuts: seenLines.ColumnCut[], mode: fileFacts.EditMode, content: string, plan: Planned, replaceAll: bool, windows: readThrough.CarriedWindow[]): seenLines.ColumnCut[] {
+  const oldLines = content.split("\n")
+  const reportedOld = plan.reportedOldString
+  const reportedNew = plan.reportedNewString
+  let out: seenLines.ColumnCut[] = []
+  for (const cut of cuts) {
+    let moved: seenLines.ColumnCut = { line: readKnowledge.postLineAtOrAfter(cut.line, plan.patch), visibleChars: cut.visibleChars }
+    if (mode == "exact") {
+      let hiddenAt = cut.visibleChars
+      for (let k = 0; k < cut.line - 1 && k < oldLines.length; k += 1) {
+        hiddenAt += oldLines[k].length + 1
+      }
+      let delta = 0
+      if (reportedOld != "") {
+        let at = content.indexOf(reportedOld)
+        while (at >= 0 && at + reportedOld.length <= hiddenAt) {
+          delta += reportedNew.length - reportedOld.length
+          if (!replaceAll) {
+            break
+          }
+          at = content.indexOf(reportedOld, at + reportedOld.length)
+        }
+      }
+      const prefix = plan.updatedFile.slice(0, math.max(0, math.min(hiddenAt + delta, plan.updatedFile.length))).split("\n")
+      moved = { line: prefix.length, visibleChars: prefix[prefix.length - 1].length }
+    }
+    let shown = false
+    for (const window of windows) {
+      if (window.start <= moved.line && window.end >= moved.line) {
+        shown = true
+      }
+    }
+    if (!shown) {
+      out.push(moved)
+    }
+  }
+  return out
 }
 
 function quoted(value: string): string {
   return json.stringify({ kind: "string", string: value })
 }
 
-function output(expandedPath: string, plan: Planned, original: string, replaceAll: bool): json.Value {
-  const value = json.parse(`{"filePath":${quoted(expandedPath)},"oldString":${quoted(plan.reportedOldString)},"newString":${quoted(plan.reportedNewString)},"originalFile":${quoted(original)},"structuredPatch":${diff.hunksJson(plan.patch)},"userModified":false,"replaceAll":${replaceAll}}`) catch {
+function output(expandedPath: string, plan: Planned, original: string, replaceAll: bool, noChange: bool): json.Value {
+  const value = json.parse(`{"filePath":${quoted(expandedPath)},"oldString":${quoted(plan.reportedOldString)},"newString":${quoted(plan.reportedNewString)},"originalFile":${quoted(original)},"structuredPatch":${noChange ? "[]" : diff.hunksJson(plan.patch)},"userModified":false,"replaceAll":${replaceAll}${noChange ? ',"noChange":true' : ""}}`) catch {
     return null
   }
   return value
-}
-
-function knowledgeOf(seat: string, expandedPath: string, given: Input, content: string, fileExists: bool): readThrough.LineRange[] uses files {
-  return fileExists ? readKnowledge.knowledgeBeforeWrite(seat, expandedPath, given.file_path, content, given.expected_anchor) : []
 }
 
 function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBefore: string, expandedPath: string, fileExists: bool): Planned uses shell fails Refusal {

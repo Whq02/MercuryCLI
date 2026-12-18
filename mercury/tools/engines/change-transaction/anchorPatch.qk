@@ -1,0 +1,3 @@
+function anchorPatchEnabled(): bool uses shell {
+  return changeSetContracts.changeSetEnabled() && envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_ANCHOR_PATCH"))
+}

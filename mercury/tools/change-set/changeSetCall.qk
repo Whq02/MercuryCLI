@@ -32,7 +32,7 @@ function planContext(use: tool.Use, cwd: string): changeSetPlan.PlanContext {
       }
       let refused = ""
       for (const path of [target.canonicalPath, filesPath.expandPath(target.requestedPath, cwd)]) {
-        const verdict = readKnowledge.readKnowledgeRefusal(seat, path, target.requestedPath, target.content, target.expectedAnchor ?? "", touched, true)
+        const verdict = readKnowledge.readKnowledgeRefusal(seat, path, target.requestedPath, target.content, target.expectedAnchor ?? "", touched, matched == null ? "read" : "current")
         if (verdict == "") {
           return { ok: true, message: "" }
         }
@@ -187,7 +187,7 @@ function displayPaths(list: string[]): string uses files, shell {
   return shown.join(", ")
 }
 
-function runPreview(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, shell, clock {
+function runPreview(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, shell, clock, random {
   const planned = changeSetPlan.planChangeSet(input.changes ?? [], planContext(use, cwd), clock.now())
   const plan = planned.plan
   const refusal = planned.refusal

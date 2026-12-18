@@ -92,7 +92,7 @@ function unchanged(entry: fileStateCache.FileState | null, given: readSchema.Inp
   }
 }
 
-function readCall(given: json.Value, seat: string, model: string): readSchema.Output uses files, shell fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readCall(given: json.Value, seat: string, model: string): readSchema.Output uses files, shell, clock fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const cwd = filesCwd.getCwd(seat)
   let request = input(given)
   try {
@@ -163,7 +163,7 @@ function readCall(given: json.Value, seat: string, model: string): readSchema.Ou
   }
 }
 
-function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   files.stat(resolvedPath)
   const image = readCallTarget.IMAGE_EXTENSIONS.includes(ext) || (ext == "" && readCallTarget.hasImageSignature(resolvedPath))
   if (ext != "" && binaryExtensions.hasBinaryExtension(rawPath) && ext != "pdf" && !image) {

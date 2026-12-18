@@ -1,4 +1,6 @@
-function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+type Displayed = { start: int, content: string }
+
+function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   if (readSource.utf16be(resolvedPath)) {
     fail textLane.Failed { message: prompts.UTF16_BE_REFUSAL }
   }
@@ -33,6 +35,8 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
   let rawPieces: string[] = []
   let totalShownLines = 0
   let firstStartLine = 1
+  const generation = seenLines.fileGeneration(resolvedPath)
+  let displayed: Displayed[] = []
   for (let i = 0; i < parsedRanges.length; i += 1) {
     const sel = parsedRanges[i]
     let slice: readFileInRange.ReadFileRangeResult = { content: "", lineCount: 0, totalLines: 0, totalBytes: 0, readBytes: 0, mtimeMs, endsWithNewline: false }
@@ -70,6 +74,9 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
       const numbered = windowText.numberedWindow(sliceFile, anchored)
       const mark = startLine <= 1 && startLine + shown.count - 1 >= totalLines && parsedRanges.length > 1 ? prompts.cutMarkEnd(windowText.windowSpan(sliceFile), totalLines) : windowText.cutMark(sliceFile, false)
       blocks.push(`${numbered}${mark}`)
+      if (shown.count > 0) {
+        displayed.push({ start: startLine, content: shown.content })
+      }
     }
   }
   const joinedContent = rawPieces.join("\n")
@@ -90,7 +97,15 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
     combinedRendered = `${windowText.overCapWords(capped, window.note, false)}\n${windowText.numberedReadContent(window.shown.content, firstStartLine, anchored, input.lossless, "")}`
     totalShownLines = window.shown.lineCount
   }
+  if (overCap == null && generation != null) {
+    for (const piece of displayed) {
+      seenLines.recordDisplayedLines(seat, resolvedPath, generation, piece.start, piece.content, input.lossless ? textLane.LOSSLESS_WIDTH : windowText.MAX_DISPLAY_LINE_CHARS)
+    }
+  }
   fileStateCache.set(seat, keyPath, fileStateCache.held(joinedContent, mtimeMs, firstStartLine, totalShownLines, parsedRanges.length > 1, anchored))
+  if (anchor != "" && counted != null && (anchorPatch.anchorPatchEnabled() || stalePatchRecovery.staleEditRecoveryEnabled())) {
+    snapshotRing.rememberAnchoredSnapshot(seat, anchor, counted.content, resolvedPath, clock.now())
+  }
   let file = readSchema.textFile(resolvedPath, joinedContent != "" ? joinedContent : blocks.join("\n"), totalShownLines, firstStartLine, totalLines)
   file.anchor = anchor
   file.overCap = overCap

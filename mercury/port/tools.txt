@@ -203,3 +203,4 @@ src/tools/checkpoint/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/rewind/RewindTool.ts -> mercury/tools/rewind/RewindTool.qk
 src/tools/rewind/call.ts -> mercury/tools/rewind/rewindCall.qk
 src/tools/rewind/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/engines/change-transaction/anchorPatch.ts -> mercury/tools/engines/change-transaction/anchorPatch.qk (anchorPatchEnabled only; the patch language is not ported yet)

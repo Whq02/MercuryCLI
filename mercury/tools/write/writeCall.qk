@@ -43,23 +43,25 @@ function lineTotal(content: string): int {
   return content == "" ? 0 : content.split("\n").length - (content.endsWith("\n") ? 1 : 0)
 }
 
-function unreadRefusal(filePath: string, entry: fileStateCache.FileState | null, body: string) fails Refusal {
+function unreadRefusal(owner: string, expandedPath: string, filePath: string, generation: string | null, body: string, content: string) uses files, shell, random fails Refusal {
   const end = lineTotal(body)
-  if (entry == null || entry.isPartialView || end == 0) {
-    fail Refusal { message: otherSession.unreadExistingWriteMessage() }
+  let unread: seenLines.SeenRange[] = []
+  if (generation != null && end != 0) {
+    const verdict = seenLines.checkSeenLines(owner, expandedPath, generation, [{ index: 0, start: 1, end, replace: content }], null)
+    if (!verdict.ok) {
+      unread = verdict.unseen
+    }
   }
-  const start = math.max(1, entry.offset ?? 1)
-  const count = entry.limit ?? entry.content.split("\n").length
-  if (!fileFacts.readStillMatches(entry, body)) {
-    fail Refusal { message: otherSession.unreadExistingWriteMessage() }
-  }
-  const unread = readThrough.linesOutside([{ start: 1, end }], [{ start, end: start + count - 1 }])
   if (unread.length == 0 || (unread[0].start == 1 && unread[0].end == end)) {
     fail Refusal { message: otherSession.unreadExistingWriteMessage() }
   }
   const first = unread[0]
   const one = unread.length == 1 && first.start == first.end
-  fail Refusal { message: prompts.unreadBeforeReplacement(readThrough.spellLineRanges(unread), one, unread.length == 1, json.stringify({ kind: "string", string: filePath }), first.start, first.end - first.start + 1) }
+  let ranges: readThrough.LineRange[] = []
+  for (const range of unread) {
+    ranges.push({ start: range.start, end: range.end })
+  }
+  fail Refusal { message: prompts.unreadBeforeReplacement(readThrough.spellLineRanges(ranges), one, unread.length == 1, json.stringify({ kind: "string", string: filePath }), first.start, first.end - first.start + 1) }
 }
 
 function write(filePath: string, given: string, use: tool.Use): Written uses files, shell, clock, random fails Refusal {
@@ -98,18 +100,28 @@ function write(filePath: string, given: string, use: tool.Use): Written uses fil
     return { text: prompts.writeNoChange(expandedPath), result: output("no-change", expandedPath, given, "[]", quoted(meta.content)) }
   }
   if (fileExists) {
+    const generation = seenLines.fileGeneration(expandedPath)
+    const clipped = seenLines.clippedLinesRefusal(seat, expandedPath, filePath, generation, null)
+    if (clipped != null) {
+      fail Refusal { message: clipped }
+    }
     const entry = fileStateCache.get(seat, expandedPath)
-    const normalized = meta.content.startsWith("\u{feff}") ? meta.content.slice(3) : meta.content
-    const fullRead = entry != null && !entry.isPartialView && fileFacts.isFullReadEntry(entry) && entry.content == normalized
-    if (!fullRead) {
-      if (entry != null && !entry.isPartialView && fileFacts.isFullReadEntry(entry) && files.stat(expandedPath).modified / 1000000 > entry.timestamp) {
+    const fullRead = entry != null && !entry.isPartialView && fileFacts.isFullReadEntry(entry) && entry.content == fileFacts.splitLeadingBom(meta.content)
+    if (!seenLines.wholeFileSeen(seat, expandedPath, meta.content)) {
+      if (entry != null && !entry.isPartialView && files.stat(expandedPath).modified / 1000000 > entry.timestamp && !fullRead) {
         fail Refusal { message: otherSession.modifiedSinceReadMessage() }
       }
-      unreadRefusal(filePath, entry, normalized)
+      if (!fullRead) {
+        unreadRefusal(seat, expandedPath, filePath, generation, meta.content, content)
+      }
     }
   }
   filesFile.writeTextContent(expandedPath, shaped, meta.encoding, "LF", hadBom)
   const writtenContent = shaped.split("\r\n").join("\n")
+  const writtenGeneration = seenLines.generationOfWrittenBytes(expandedPath, meta.encoding == "utf16le" ? filesFile.encodeUtf16le(producedContent) : producedContent)
+  if (writtenGeneration != null) {
+    seenLines.recordWholeFileSeen(seat, expandedPath, writtenGeneration, writtenContent)
+  }
   fileStateCache.set(seat, expandedPath, fileStateCache.held(writtenContent, files.stat(expandedPath).modified / 1000000, null, null, false, false))
   const head = fileExists ? prompts.writeUpdated(expandedPath) : prompts.writeCreated(expandedPath)
   const text = `${head}\n(anchor: ${snapshotAnchor.mintFileAnchor(writtenContent)})`

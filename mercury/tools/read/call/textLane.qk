@@ -1,6 +1,8 @@
 type Failed = { message: string }
 
-function readTextLane(resolvedPath: string, keyPath: string, input: readSchema.Input, ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell fails Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+const LOSSLESS_WIDTH = 9007199254740991
+
+function readTextLane(resolvedPath: string, keyPath: string, input: readSchema.Input, ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock fails Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const rawOffset = input.offset
   let lineOffset = rawOffset != null && rawOffset > 0 ? rawOffset - 1 : 0
   let maxLines = input.limit ?? namesRead.MAX_LINES_TO_READ
@@ -65,8 +67,18 @@ function readTextLane(resolvedPath: string, keyPath: string, input: readSchema.I
   const readContent = coveredWholeFile && range.endsWithNewline ? `${shown.content}\n` : range.content
   fileStateCache.set(seat, keyPath, fileStateCache.held(readContent, range.mtimeMs, coveredWholeFile ? 0 : lineOffset + 1, coveredWholeFile ? null : shown.count, false, anchored))
   let anchor = ""
+  const anchoredContent = coveredWholeFile ? readContent : shown.content
   if (lineAnchors.changeTransactionEnabled() && (coveredWholeFile || (range.content.length > 0 && shown.count > 0))) {
-    anchor = coveredWholeFile ? snapshotAnchor.mintFileAnchor(readContent) : snapshotAnchor.mintRangeAnchor(shown.content, lineOffset + 1, shown.count)
+    anchor = coveredWholeFile ? snapshotAnchor.mintFileAnchor(anchoredContent) : snapshotAnchor.mintRangeAnchor(anchoredContent, lineOffset + 1, shown.count)
+  }
+  if (shown.count > 0) {
+    const generation = seenLines.fileGeneration(resolvedPath)
+    if (generation != null) {
+      seenLines.recordDisplayedLines(seat, resolvedPath, generation, lineOffset + 1, shown.content, input.lossless ? LOSSLESS_WIDTH : windowText.MAX_DISPLAY_LINE_CHARS)
+    }
+    if (anchor != "" && (anchorPatch.anchorPatchEnabled() || stalePatchRecovery.staleEditRecoveryEnabled())) {
+      snapshotRing.rememberAnchoredSnapshot(seat, anchor, anchoredContent, resolvedPath, clock.now())
+    }
   }
   let file = readSchema.textFile(resolvedPath, range.content, shown.count, lineOffset + 1, totalLines)
   file.anchor = anchor

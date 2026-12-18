@@ -8,7 +8,7 @@ function inputSchema(): string uses shell {
   return prompts.readSchema(lineAnchors.lineAnchorsEnabled())
 }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell fails tools.Refused {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock fails tools.Refused {
   try {
     const output = readCall.readCall(given, use.seat, "")
     const answer = readCall.answer(output)

@@ -8,8 +8,8 @@ type PlanContext = {
   ownerKey: string,
   cwd: string,
   hunkRead: ((requested: string, canonical: string) => fileStateCache.FileState | null uses files) | null,
-  exactEdit: (target: ExactTarget, edit: changeSetContracts.ChangeSetMemberEdit) => changeSetContracts.ExactEditOutcome uses files, shell fails ShellError,
-  readEvidence: (target: EvidenceTarget) => Verdict uses files, shell fails ShellError,
+  exactEdit: (target: ExactTarget, edit: changeSetContracts.ChangeSetMemberEdit) => changeSetContracts.ExactEditOutcome uses files, shell, random fails ShellError,
+  readEvidence: (target: EvidenceTarget) => Verdict uses files, shell, random fails ShellError,
   scopeCheck: ((canonicalPath: string) => string | null uses files, shell fails ShellError) | null,
   lastRead: ((canonicalPath: string, requestedPath: string) => string | null uses files) | null,
   seenLinesCheck: ((canonicalPath: string, requestedPath: string, spans: editHunks.HunkSpan[]) => Verdict uses files, shell fails ShellError) | null
@@ -87,7 +87,7 @@ function lineAtOffset(starts: int[], offset: int): int {
   return low + 1
 }
 
-function placeEdits(body: string, edits: changeSetContracts.ChangeSetMemberEdit[], ctx: PlanContext, target: ExactTarget): Placed uses files, shell {
+function placeEdits(body: string, edits: changeSetContracts.ChangeSetMemberEdit[], ctx: PlanContext, target: ExactTarget): Placed uses files, shell, random {
   let placements: Placement[] = []
   let matched: changeSetContracts.MatchedEdit[] = []
   let failures: string[] = []
@@ -377,7 +377,7 @@ function emptyDiff(): diffBudget.BoundedDiff {
   return { hunks: [], omittedHunks: 0, added: 0, removed: 0 }
 }
 
-function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: PlanContext, now: int): changeSetContracts.ChangeSetPlanResult uses files, shell {
+function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: PlanContext, now: int): changeSetContracts.ChangeSetPlanResult uses files, shell, random {
   const bounds = memberBoundsRefusal(members)
   if (bounds != null) {
     return refused(bounds)
