@@ -225,7 +225,8 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
   const focus = named.length == 0 ? "" : named[0] == "console" ? "anthropic" : named[0] == "kimi" ? "moonshot/global" : named[0] == "glm" ? "zai" : named[0]
   legs()
   SignInFlow.chipped(chips())
-  SignInFlow.opened(focus != "" ? focus : loginFamilyRows.loginFamilyFocusFor(computedDefault.mostRecentSignInFamily() ?? ""), states(), slots(), bedrockLogin.bedrockKeyStoreLine(), moonshotAccounts.moonshotLoginRegion())
+  const asked = loginFamilyRows.loginFamilyRows().some(row => row.value == focus) ? focus : ""
+  SignInFlow.opened(asked != "" ? asked : loginFamilyRows.loginFamilyFocusFor(computedDefault.mostRecentSignInFamily() ?? ""), states(), slots(), bedrockLogin.bedrockKeyStoreLine(), moonshotAccounts.moonshotLoginRegion())
   if (!chat.popup({ ...settingsPopup.request("logins", "", "esc or click outside closes", 100, 29), bodyOwnsEscape: true })) {
     chatting.status = 1
     chat.note(processSlashCommand.unavailableCommandLine(command))
