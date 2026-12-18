@@ -8,6 +8,16 @@ function foldBeforeHooks(trigger: string, instructions: string, tokens: int, sea
   return hookFire.fireHooks("compaction.before", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode: "", crewmateType: "" })
 }
 
+function mergeHookInstructions(userInstructions: string, hookInstructions: string | null): string uses files, shell, random {
+  const user = userInstructions.trim()
+  const words = (hookInstructions ?? "").trim()
+  const hook = words == "" ? "" : contextBound.boundHookContext(words, "compaction-before-instructions").text
+  if (user != "" && hook != "") {
+    return `${user}\n\n${hook}`
+  }
+  return user != "" ? user : hook
+}
+
 function foldAfterHooks(method: string, trigger: string, tokensBefore: int, tokensAfter: int, summary: string, seat: string): dialog.Part[] uses files, shell, clock, random {
   let fields: Map<string, json.Value> = new Map()
   fields.set("method", method)
