@@ -102,12 +102,17 @@ function tokensFromExchange(idToken: string, accessToken: string, refreshToken: 
   }
 }
 
-function buildAuthorizeUrl(challenge: string, state: string): string {
-  return `${OPENAI_AUTH_ISSUER}/oauth/authorize?${percent.query([["response_type", "code"], ["client_id", OPENAI_OAUTH_CLIENT_ID], ["redirect_uri", OPENAI_OAUTH_REDIRECT_URI], ["scope", OPENAI_OAUTH_SCOPE], ["code_challenge", challenge], ["code_challenge_method", "S256"], ["id_token_add_organizations", "true"], ["codex_cli_simplified_flow", "true"], ["state", state], ["originator", "mercury"]])}`
+function openaiIssuerBase(): string uses shell {
+  const pinned = (flagRegistry.flagEnv("MERCURY_OPENAI_AUTH_BASE") ?? "").trim()
+  return pinned != "" ? pinned : OPENAI_AUTH_ISSUER
 }
 
-function postTokenEndpoint(body: string, oldIdToken: string, oldRefreshToken: string): Exchanged uses network {
-  const url = `${OPENAI_AUTH_ISSUER}/oauth/token`
+function buildAuthorizeUrl(challenge: string, state: string): string uses shell {
+  return `${openaiIssuerBase()}/oauth/authorize?${percent.query([["response_type", "code"], ["client_id", OPENAI_OAUTH_CLIENT_ID], ["redirect_uri", OPENAI_OAUTH_REDIRECT_URI], ["scope", OPENAI_OAUTH_SCOPE], ["code_challenge", challenge], ["code_challenge_method", "S256"], ["id_token_add_organizations", "true"], ["codex_cli_simplified_flow", "true"], ["state", state], ["originator", "mercury"]])}`
+}
+
+function postTokenEndpoint(body: string, oldIdToken: string, oldRefreshToken: string): Exchanged uses shell, network {
+  const url = `${openaiIssuerBase()}/oauth/token`
   const r = fetchDeadline.fetchWithProviderDeadline("openai", LOGIN_EXCHANGE_TIMEOUT_MS, "POST", url, { "content-type": "application/x-www-form-urlencoded", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, body)
   if (r.status == 0) {
     return { error: `openai token endpoint unreachable (${url}): ${r.error}`, dead: false, tokens: null }
@@ -127,7 +132,7 @@ function postTokenEndpoint(body: string, oldIdToken: string, oldRefreshToken: st
   return { error: "", dead: false, tokens: tokensFromExchange(id == "" ? oldIdToken : id, access, refresh == "" ? oldRefreshToken : refresh) }
 }
 
-function exchangeAuthorizationCode(code: string, verifier: string, redirect: string): Exchanged uses network {
+function exchangeAuthorizationCode(code: string, verifier: string, redirect: string): Exchanged uses network, shell {
   return postTokenEndpoint(percent.query([["grant_type", "authorization_code"], ["code", code], ["redirect_uri", redirect], ["client_id", OPENAI_OAUTH_CLIENT_ID], ["code_verifier", verifier]]), "", "")
 }
 
