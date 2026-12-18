@@ -457,7 +457,7 @@ src/tools/kit/meta/askUserQuestion.ts -> mercury/tools/kit/meta/metaAskUserQuest
 src/tools/apollo-review/ApolloReviewTool.ts -> not in this port: the mode was removed by the user
 src/tools/apollo-review/call.ts -> not in this port: the mode was removed by the user
 src/tools/apollo-review/prompt.ts -> not in this port: the mode was removed by the user
-src/tools/kit/names/apolloReview.ts -> mercury/tools/kit/names/namesApolloReview.qk
+src/tools/kit/names/apolloReview.ts -> not in this port: the mode was removed by the user
 src/tools/kit/meta/apolloReview.ts -> not in this port: the mode was removed by the user
 src/tools/jev-eval/JevEvalTool.ts -> mercury/tools/jev-eval/JevEvalTool.qk (offered when JEV is on and the road has its key; the enabled check has no seat, so a crewmate whose Crewmates row is off sees the tool and gets today's "off" answer)
 src/tools/jev-eval/call.ts -> mercury/tools/jev-eval/jevEvalCall.qk
