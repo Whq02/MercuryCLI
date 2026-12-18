@@ -45,6 +45,7 @@ type Board = {
   liveNote: ConcourseStrips.Note | null,
   composeContext: ComposeContext,
   controlNotes: Map<string, contracts.ControlNote>,
+  controlNotesAt: Map<string, int>,
   hover: string,
   zones: click.Zone[],
   fold: SessionMirror.Fold | null,
@@ -98,6 +99,7 @@ function stampOf(): string uses files, shell {
     const st = catch files.stat(path)
     parts.push(st.ok ? `${st.value.modified}:${st.value.size}` : "-")
   }
+  parts.push(`${focusedConnector.focusChanges()}`)
   return parts.join("|")
 }
 
@@ -832,8 +834,24 @@ function moveBoardSelection(mut b: Board, rows: contracts.ConcourseRowV1[], dir:
   }
 }
 
-function noteControl(mut b: Board, control: string, note: contracts.ControlNote) {
+function noteControl(mut b: Board, control: string, note: contracts.ControlNote) uses clock {
   b.controlNotes.set(control, note)
+  b.controlNotesAt.set(control, clock.now())
+}
+
+function settleControlNotes(mut b: Board, now: int) {
+  let gone: string[] = []
+  for (const [control, note] of b.controlNotes) {
+    const at = b.controlNotesAt.get(control) ?? now
+    const lasts = note.state == "refused" || note.state == "failed" ? contracts.CONTROL_NOTE_REFUSED_MS : contracts.CONTROL_NOTE_SETTLED_MS
+    if (note.state != "pending" && now - at >= lasts) {
+      gone.push(control)
+    }
+  }
+  for (const control of gone) {
+    b.controlNotes.delete(control)
+    b.controlNotesAt.delete(control)
+  }
 }
 
 function newSession(mut b: Board, now: int) uses files, shell, network, clock, random, screen, secrets {
@@ -1988,6 +2006,7 @@ function start(now: int): Board uses files, shell, clock, random, secrets, scree
     liveNote: null,
     composeContext: { kind: "chat", obligationId: "", sessionId: "", title: "" },
     controlNotes: new Map(),
+    controlNotesAt: new Map(),
     hover: "",
     zones: [],
     fold: null,
@@ -2080,6 +2099,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       }
     }
     const after = clock.now()
+    settleControlNotes(b, after)
     if (after - b.stampAt >= STAMP_EVERY_MS) {
       const stamp = stampOf()
       b.stampAt = after
