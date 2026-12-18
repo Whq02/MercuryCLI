@@ -15,7 +15,7 @@ function cohereToolRefusal(model: string): string {
   return cohereCatalogue.cohereModelFacts(model).tools == false ? `Cohere model '${model}' does not support tool calls.` : ""
 }
 
-function cohereAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null, account: string): compatChatCallModel.Verdict {
+function cohereAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets {
   const listed = compatRoadCatalogue.listedModel("cohere", snapshot, asked)
   const model = asked.trim().toLowerCase() == "cohere" ? compatRoadCatalogue.newest("cohere") : listed?.id ?? asked
   const lastError = snapshot?.lastError ?? ""
@@ -34,7 +34,7 @@ function cohereAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | nul
     return { refusal: `Cohere model '${model}' is not on the chat-completions road; the embed, rerank and classify endpoints are not supported here.`, kind, model }
   }
   if (snapshot != null && snapshot.models.length > 0 && compatRoadCatalogue.listedModel("cohere", snapshot, model) == null) {
-    return { refusal: catalogueAdmission.modelNotOfferedByCatalogue(model, account, snapshot.models.map(row => row.id)), kind, model }
+    return { refusal: compatChatCallModel.notOffered("cohere", model, snapshot.models.map(row => row.id)), kind, model }
   }
   return { refusal: "", kind: "", model }
 }

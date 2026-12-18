@@ -1,0 +1,27 @@
+function buildMeliousExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  const vocabulary = meliousCatalogue.meliousEfforts(args.wireModel)
+  const asked = args.effortValue
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("stream_options", compatWire.includeUsage())
+  if (!args.thinkingEnabled) {
+    extras.set("reasoning_effort", "none")
+  } else if (asked != null && vocabulary.length > 0) {
+    const effort = modelEffort.nearestSupportedWireEffort(asked, vocabulary)
+    if (effort != null) {
+      extras.set("reasoning_effort", effort)
+    }
+  }
+  const output = args.maxOutputTokensOverride
+  if (output != null) {
+    extras.set("max_tokens", output)
+  }
+  return extras
+}
+
+function meliousAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict {
+  const lastError = snapshot?.lastError ?? ""
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && lastError == "" && compatRoadCatalogue.listedModel("melious", snapshot, asked) == null) {
+    return { refusal: `Melious AI model '${asked}' is not on the available chat list; /model refreshes it.`, kind: "bad_request", model: asked }
+  }
+  return { refusal: "", kind: "", model: asked }
+}

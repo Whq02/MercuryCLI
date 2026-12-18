@@ -19,7 +19,7 @@ function mistralToolRefusal(model: string): string {
   return mistralCatalogue.mistralModelFacts(model).tools == false ? `Mistral model '${model}' does not support tool calls.` : ""
 }
 
-function mistralAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null, account: string): compatChatCallModel.Verdict {
+function mistralAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets {
   const model = asked.trim().toLowerCase() == "mistral" ? compatRoadCatalogue.newest("mistral") : compatRoadCatalogue.listedModel("mistral", snapshot, asked)?.id ?? asked
   const lastError = snapshot?.lastError ?? ""
   const refused = lastError.includes("refused the credential")
@@ -34,7 +34,7 @@ function mistralAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | nu
     return { refusal: `Mistral model '${model}' is not on the chat-completions road; embedding, OCR, moderation and audio endpoints are not supported here.`, kind, model }
   }
   if (snapshot != null && snapshot.fetchedAtMs > 0 && compatRoadCatalogue.listedModel("mistral", snapshot, model) == null) {
-    return { refusal: catalogueAdmission.modelNotOfferedByCatalogue(model, account, snapshot.models.map(row => row.id)), kind, model }
+    return { refusal: compatChatCallModel.notOffered("mistral", model, snapshot.models.map(row => row.id)), kind, model }
   }
   return { refusal: "", kind: "", model }
 }
