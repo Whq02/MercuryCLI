@@ -876,3 +876,11 @@ src/screen/cockpit/composerSeed.ts -> mercury/screen/cockpit/composerSeed.qk (th
 src/screen/cockpit/warmBackground.ts -> mercury/screen/cockpit/warmBackground.qk
 src/screen/cockpit/deviceHeadroom.ts -> mercury/screen/cockpit/deviceHeadroom.qk
 src/screen/cockpit/turnSignals.ts -> mercury/screen/cockpit-gauges/critterSleep.qk (folded: the turn's liveness reaches the critter as observe(active, now) from the chat's state each paint)
+src/screen/cockpit-gauges/agentStateSnapshot.ts -> mercury/screen/cockpit-gauges/agentStateSnapshot.qk
+src/screen/cockpit-gauges/permissionsSnapshot.ts -> mercury/screen/cockpit-gauges/permissionsSnapshot.qk
+src/screen/cockpit-gauges/fleetGauge.ts -> mercury/screen/cockpit-gauges/fleetGauge.qk
+src/screen/cockpit-gauges/daemonRosterSnapshot.ts -> mercury/screen/cockpit-gauges/daemonRosterSnapshot.qk (the roster is asked when the verdict is older than its 30 s, in the call)
+src/screen/cockpit-gauges/mcpGauge.ts -> mercury/screen/cockpit-gauges/mcpGauge.qk (publishMcpConnections is not needed: the gauge reads mcpClient.connections() when it is drawn)
+src/screen/cockpit-gauges/substrateSnapshot.ts -> mercury/screen/cockpit-gauges/substrateSnapshot.qk
+src/screen/cockpit-gauges/harnessMap.ts -> mercury/screen/cockpit-gauges/harnessMap.qk
+src/screen/cockpit-gauges/index.ts -> not needed: a barrel; each gauge is named by its own module
