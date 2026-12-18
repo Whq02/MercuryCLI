@@ -348,10 +348,41 @@ door function pollFileView(): int uses files, shell, clock, random, screen {
   return jobs.kept(spawn filePoll())
 }
 
+function nearestExistingDir(dir: string): string uses files {
+  let target = dir
+  while (target != paths.dirname(filesPath.style(), target) && !fsOperations.exists(target)) {
+    target = paths.dirname(filesPath.style(), target)
+  }
+  return target
+}
+
+function claimWatch(dir: string): watchRoot.WatchedRoot | null uses files {
+  const watched = watchRoot.watchDirectory(nearestExistingDir(dir), false) catch {
+    return null
+  }
+  return watched
+}
+
 function filePoll(): int uses files, shell, clock, random, screen {
+  const dir = controlSocket.daemonDir()
+  let watched = claimWatch(dir)
   while (heldFileView().polling) {
     readFileView()
-    clock.sleep(DESKTOP_CLAIM_POLL_MS)
+    const current = watched
+    if (current == null) {
+      clock.sleep(DESKTOP_CLAIM_POLL_MS)
+      watched = claimWatch(dir)
+      continue
+    }
+    const seen = watchRoot.readWatch(current, DESKTOP_CLAIM_POLL_MS)
+    if (seen.gone || (current.root != dir && nearestExistingDir(dir).length > current.root.length)) {
+      watchRoot.stopWatch(current)
+      watched = claimWatch(dir)
+    }
+  }
+  const last = watched
+  if (last != null) {
+    watchRoot.stopWatch(last)
   }
   return 0
 }
