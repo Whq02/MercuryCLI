@@ -51,3 +51,8 @@ src/tools/engines/project-services/ptyHost.ts -> mercury/tools/engines/project-s
 src/tools/engines/project-services/terminalText.ts -> mercury/tools/engines/project-services/terminalText.qk
 src/tools/engines/eval-kernels/runnerCache.ts -> mercury/tools/engines/eval-kernels/runnerCache.qk
 src/tools/engines/eval-kernels/interpreters.ts -> mercury/tools/engines/eval-kernels/interpreters.qk
+src/tools/service/ServiceTool.ts -> mercury/tools/service/ServiceTool.qk
+src/tools/service/call.ts -> mercury/tools/service/serviceCall.qk
+src/tools/kit/names/service.ts -> mercury/tools/kit/names/namesService.qk
+src/tools/kit/meta/service.ts -> mercury/tools/kit/meta/metaService.qk
+src/tools/kit/waitCeiling.ts -> mercury/tools/kit/waitCeiling.qk

@@ -1,0 +1,16 @@
+const SERVICE_MUTATING_OPS = ["start", "stop", "restart", "input"]
+
+function userFacingName(): string {
+  return "Service"
+}
+
+function getToolUseSummary(op: string | null, name: string | null): string | null {
+  if (op == null || op == "") {
+    return null
+  }
+  return `${op}${name != null && name != "" ? ` ${name}` : ""}`
+}
+
+function isReadOnly(op: string | null): bool {
+  return !(op != null && SERVICE_MUTATING_OPS.includes(op))
+}
