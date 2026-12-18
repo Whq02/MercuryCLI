@@ -71,11 +71,8 @@ function notFolded(priorFailures: int | null, measuredRawTokenCount: int | null,
   return { result: null, consecutiveFailures: priorFailures, consecutiveRapidRefills: null, rapidRefillBreakerTripped: false, measuredRawTokenCount, refusal, paused: false }
 }
 
-function foldModelFor(seated: string): string {
-  const helper = helperModel.helperFoldModelId() catch (e: helperModel.NotYet) {
-    return seated
-  }
-  return helper ?? seated
+function foldModelFor(seated: string): string uses files, shell, secrets {
+  return helperModel.helperFoldModelId() ?? seated
 }
 
 function detectFixedPrefixOverflow(history: dialog.Turn[], s: autoFoldWindow.Seated, snipTokensFreed: int, fixedTokens: int): FixedPrefixOverflow | null {
