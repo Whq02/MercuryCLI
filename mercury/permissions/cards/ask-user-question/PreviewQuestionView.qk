@@ -102,7 +102,7 @@ function optionRows(s: State, ctx: QuestionView.Ctx): string[] {
     const label = ctx.question.options[i].label
     const isFocused = !s.footer && !s.inNotes && index == i
     const isSelected = ctx.state.single == label
-    const ordinal = ctx.apollo && i < apolloLetters.APOLLO_OPTION_LETTERS.length ? apolloLetters.APOLLO_OPTION_LETTERS[i] : `${i + 1}`
+    const ordinal = `${i + 1}`
     const ink: int | null = isSelected ? theme.success : isFocused ? theme.suggestion : null
     const words = ` ${label}`
     const shown = ink == null ? (isFocused ? style.paint(words, { ...style.plain(), bold: true }) : words) : style.paint(words, { ...color.ink(ink), bold: isFocused })

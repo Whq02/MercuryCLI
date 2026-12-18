@@ -1,6 +1,6 @@
 type Intent = { kind: "update", labels: string[] | null, text: string | null } | { kind: "answer", labels: string[], multi: bool, text: string | null, advance: bool } | { kind: "tabNext" } | { kind: "tabPrevious" } | { kind: "cancel" } | { kind: "discuss" } | { kind: "textFocus", on: bool } | { kind: "editor", text: string }
 
-type Ctx = { question: interviewContracts.InterviewQuestion, questions: interviewContracts.InterviewQuestion[], index: int, answers: Map<string, string>, state: questionState.QuestionState, hideSubmitTab: bool, contentHeight: int, contentWidth: int, apollo: bool, inTextInput: bool, editor: string, columns: int, rows: int }
+type Ctx = { question: interviewContracts.InterviewQuestion, questions: interviewContracts.InterviewQuestion[], index: int, answers: Map<string, string>, state: questionState.QuestionState, hideSubmitTab: bool, contentHeight: int, contentWidth: int, inTextInput: bool, editor: string, columns: int, rows: int }
 
 type State = { key: string, footer: bool, other: bool, submitFocused: bool, emptyOtherHint: bool, wasSubmitFocused: bool, single: Select.State, multi: SelectMulti.State, preview: PreviewQuestionView.State }
 
@@ -15,9 +15,9 @@ function optionsOf(ctx: Ctx): optionMap.SelectOption[] {
   let out: optionMap.SelectOption[] = []
   for (let i = 0; i < q.options.length; i += 1) {
     const option = q.options[i]
-    out.push({ ...optionMap.textOption(option.label, option.label, option.description), indexLabel: ctx.apollo ? apolloLetters.apolloIndexLabel(i) : "" })
+    out.push({ ...optionMap.textOption(option.label, option.label, option.description), indexLabel: "" })
   }
-  out.push({ ...optionMap.inputOption(questionState.OTHER_OPTION_VALUE, "Other", q.multiSelect ? "Type something" : "Type something.", ctx.state.textInputValue), indexLabel: ctx.apollo ? apolloLetters.apolloCustomIndexLabel() : "" })
+  out.push({ ...optionMap.inputOption(questionState.OTHER_OPTION_VALUE, "Other", q.multiSelect ? "Type something" : "Type something.", ctx.state.textInputValue), indexLabel: "" })
   return out
 }
 
