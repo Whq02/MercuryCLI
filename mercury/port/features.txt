@@ -89,3 +89,4 @@ Use his words for the name where he has used some. Add a line when a piece lands
 - `quicksilver roster` · command line · commands/verbs/agents.qk · equal
 - `quicksilver lsp` list and install · command line · commands/verbs/lspVerb.qk · equal (refusals, list, already-installed, missing tool)
 - `quicksilver version`, `quicksilver acp --help`, `quicksilver health <topic>` refusals · command line · commands/verbs · equal; `health processes` missing (waits on daemon/process-sweep/processSweepRun)
+- `quicksilver bridge` install, status, uninstall (the VS Code extension) · command line · commands/verbs/editorBridge.qk · differs: no mercury-vscode.vsix is carried, so status reads `vsix: NOT FOUND` and install stops there; refusals and the editor CLI search equal
