@@ -4,6 +4,15 @@ const PARENT_STOP_WORDS = "the workflow that ran this crewmate stopped"
 type TurnCutKind = "operator" | "idle-timeout" | "parent-stop" | "cut"
 type TurnCut = { kind: TurnCutKind, detail: string }
 
+const OPERATOR_CUT_REASONS = ["interrupt", "crew-stop", "operator-interrupt", "user-skip", "user-retry", "user-kill"]
+
+type HolderThatLeft = { words: string, stopped: string }
+
+const WINDOW_CLOSED: HolderThatLeft = { words: "the window closed", stopped: "stopped: window closed" }
+const PHONE_DOOR_CLOSED: HolderThatLeft = { words: "the phone\u{2019}s door closed", stopped: "stopped: phone\u{2019}s door closed" }
+const PHONE_UNPAIRED: HolderThatLeft = { words: "the phone was unpaired", stopped: "stopped: phone unpaired" }
+const HOLDERS_THAT_LEFT: HolderThatLeft[] = [WINDOW_CLOSED, PHONE_DOOR_CLOSED, PHONE_UNPAIRED]
+
 function interruptedToolsLine(toolNames: string[]): string {
   let names: string[] = []
   for (const name of toolNames) {
@@ -13,6 +22,38 @@ function interruptedToolsLine(toolNames: string[]): string {
   }
   const list = names.length == 0 ? "the running tool" : names.join(", ")
   return `the interrupt ended ${list} \u{2014} the turn is over`
+}
+
+function holderLeftOf(cut: TurnCut): HolderThatLeft | null {
+  if (cut.kind != "cut") {
+    return null
+  }
+  for (const left of HOLDERS_THAT_LEFT) {
+    if (left.words == cut.detail) {
+      return left
+    }
+  }
+  return null
+}
+
+function holderStoppedAs(label: string | null): HolderThatLeft | null {
+  for (const left of HOLDERS_THAT_LEFT) {
+    if (left.stopped == label) {
+      return left
+    }
+  }
+  return null
+}
+
+function holderLeftUnanswered(left: HolderThatLeft): string {
+  return prompts.holderLeftUnanswered(left.words)
+}
+
+function turnCutOf(reason: string | null): TurnCut {
+  if (reason == null || OPERATOR_CUT_REASONS.includes(reason)) {
+    return { kind: "operator", detail: "" }
+  }
+  return { kind: "cut", detail: reason }
 }
 
 function turnCutWhy(cut: TurnCut): string {
@@ -35,6 +76,30 @@ function turnCutLine(cut: TurnCut, toolUse: bool): string {
   }
   const during = toolUse ? " during tool use" : ""
   return cut.kind == "idle-timeout" ? `[Request cut off${during} by ${why}]` : `[Request cut off${during}: ${why}]`
+}
+
+function interruptedResultText(toolName: string): string {
+  return prompts.interruptedResultText(toolName == "" ? "this tool call" : `this ${toolName} call`)
+}
+
+function isInterruptedResultText(text: string): bool {
+  return text == prompts.INTERRUPTED_RESULT_LEAD || text.startsWith(`${prompts.INTERRUPTED_RESULT_LEAD}: `)
+}
+
+function turnCutResultText(cut: TurnCut, toolName: string): string {
+  const why = turnCutWhy(cut)
+  if (why == "") {
+    return interruptedResultText(toolName)
+  }
+  const left = holderLeftOf(cut)
+  if (left != null) {
+    return prompts.holderLeftCutOff(left.words)
+  }
+  return cut.kind == "idle-timeout" ? `${prompts.CUT_OFF_BY}${why}` : `${prompts.CUT_OFF_WITH}${why}`
+}
+
+function isCutResultText(text: string): bool {
+  return text.startsWith(prompts.CUT_OFF_WITH) || text.startsWith(prompts.CUT_OFF_BY)
 }
 
 function turnCutOfText(text: string): TurnCut | null {

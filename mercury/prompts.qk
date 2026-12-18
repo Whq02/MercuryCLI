@@ -44,7 +44,6 @@ function interrupted(tool: string): string { return `${tool} was interrupted. Ou
 
 const UNKNOWN_TOOL = "No tool by that name was offered."
 
-const STOPPED_BEFORE = "The user stopped the turn before this tool ran."
 
 const REFUSED = "The user refused this command, so it did not run."
 
@@ -1354,6 +1353,13 @@ function unansweredAskRejectMessage(toolName: string, cause: string): string { r
 const NO_RESPONSE_REQUESTED = "No response requested."
 const SYNTHETIC_TOOL_RESULT_PLACEHOLDER = "No result was recorded for this tool call. It is unknown whether it started or completed. Retry only if it is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly."
 const ENDED_RUN_TOOL_RESULT = "The previous run ended before this call returned a result; whether the call started or finished is not known."
+const INTERRUPTED_RESULT_LEAD = "Interrupted by user"
+const INTERRUPTED_RESULT_FACTS = "An aborted command may have partially executed (check before re-running it), and any background task or process it launched keeps running unless it was stopped."
+const CUT_OFF_BY = "Cut off by "
+const CUT_OFF_WITH = "Cut off: "
+function interruptedResultText(call: string): string { return `${INTERRUPTED_RESULT_LEAD}: the operator stopped ${call} on purpose.\n${INTERRUPTED_RESULT_FACTS}` }
+function holderLeftUnanswered(words: string): string { return `${CUT_OFF_WITH}${words} before this was answered. It did not run; ask again if you still want it.` }
+function holderLeftCutOff(words: string): string { return `${CUT_OFF_WITH}${words} before this command finished. Check before running it again.` }
 const RESUME_PROMPT = "The previous run ended before its turn finished \u{2014} stopped from outside or crashed; continue from where you left off."
 function groundWorktreeNote(mark: string, branch: string | null, name: string): string { return `${mark}You work in your own git worktree${branch != null ? ` on branch ${branch}` : ""} — your own copy of ${name}.\nCommit and push your work here; never touch the base checkout — folding back is the operator's move, not yours.` }
 function groundReadOnlyNote(mark: string, name: string): string { return `${mark}You hold a READ-ONLY lease on the shared folder ${name} — others may edit the same files while you read.\nWrite nothing here; report what you find instead.` }

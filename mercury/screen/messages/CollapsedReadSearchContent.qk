@@ -92,7 +92,7 @@ function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme
   for (const member of group.members) {
     if (member.call.kind == "call" && member.call.name == "Bash" && collapsedReadSearchViews.isDenied(member)) {
       bashDenied += 1
-      if (collapsedReadSearchViews.isUserInterruptResultText(collapsedReadSearchViews.memberResultText(member))) {
+      if (rejectionText.isUserInterruptResultText(collapsedReadSearchViews.memberResultText(member))) {
         bashInterrupted += 1
       }
     }

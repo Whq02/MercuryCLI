@@ -266,6 +266,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots: new Map(), thoughts: 0 }
   let tally = turnReceipt.emptyCounts()
   let noticed = 0
+  let called: string[] = []
   for (let at = 0; at < history.length; at += 1) {
     const turn = history[at]
     while (noticed < notices.length && notices[noticed].at <= at) {
@@ -273,11 +274,16 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       noticed += 1
     }
     if (turn.role == "user") {
-      if (isTurnBoundary(turn)) {
+      let settled = isTurnBoundary(turn)
+      if (settled) {
         settle(w, tally)
         w.anchored = true
       }
       for (const part of turn.parts) {
+        if (part.kind == "text" && part.text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
+          w.rows.push({ kind: "notice", level: "warning", text: turnCut.interruptedToolsLine(called) })
+          continue
+        }
         if (part.kind == "text" && part.meta == true) {
           const fields = part.fields
           if (part.attachment == "queued_command" && fields != null) {
@@ -291,7 +297,12 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           }
           continue
         }
-        if (part.kind == "text" && part.text != prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE && userText(w, board, part.text, part.asWritten ?? false, turn.at)) {
+        if (!settled && part.kind == "text" && typedPrompt(part.text)) {
+          settle(w, tally)
+          w.anchored = true
+          settled = true
+        }
+        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, turn.at)) {
           w.rows.push({ kind: "fold", text: part.text, landing: landing(history) })
           break
         }
@@ -306,6 +317,12 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       const prompt = turnReceipt.promptTokensOf(turn.usage)
       if (prompt >= 0) {
         w.turnPrompt = prompt
+      }
+      called = []
+      for (const part of turn.parts) {
+        if (part.kind == "call") {
+          called.push(part.name)
+        }
       }
       for (const part of turn.parts) {
         if (part.kind == "thinking") {
@@ -528,6 +545,10 @@ function kept(history: dialog.Turn[], turn: dialog.Turn): bool {
     }
   }
   return false
+}
+
+function typedPrompt(said: string): bool {
+  return said.trim() != "" && turnCut.turnCutOfText(said) == null && !said.startsWith(prompts.TURNOVER_INTRO) && !said.startsWith(prompts.BACKGROUND_FINISHED_HEAD) && !said.startsWith("<system-reminder>") && !said.startsWith("<task-notification>")
 }
 
 function isTurnBoundary(turn: dialog.Turn): bool {

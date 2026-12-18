@@ -3,16 +3,12 @@ function memberResultText(member: collapseReadSearch.Member): string {
   return result != null && result.kind == "result" ? result.text : ""
 }
 
-function isUserInterruptResultText(text: string): bool {
-  return text == prompts.STOPPED_BEFORE || text == prompts.CANCELLED
-}
-
 function isDenied(member: collapseReadSearch.Member): bool {
   const result = member.result
   if (result == null || result.kind != "result" || !result.failed) {
     return false
   }
-  return isUserInterruptResultText(result.text) || result.text == prompts.REFUSED || result.text == prompts.NO_TERMINAL
+  return rejectionText.isDenialResultText(result.text) || result.text == prompts.REFUSED || result.text == prompts.NO_TERMINAL
 }
 
 function isErrored(member: collapseReadSearch.Member): bool {
