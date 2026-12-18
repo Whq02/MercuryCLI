@@ -265,3 +265,5 @@ src/models/sign-in/account-ledger/providerSecrets.ts -> mercury/models/sign-in/a
 src/models/roads/huggingface/huggingfaceCatalogue.ts -> mercury/models/roads/huggingface/huggingfaceCatalogue.qk
 src/models/roads/huggingface/huggingfaceCallModel.ts -> mercury/models/roads/huggingface/huggingfaceCallModel.qk
 src/models/roads/huggingface/huggingfaceAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/huggingface/huggingfaceLogin.ts -> mercury/models/roads/huggingface/huggingfaceLogin.qk (the token; the device sign-in waits)
+src/models/roads/huggingface/huggingfaceAccounts.ts -> mercury/models/roads/huggingface/huggingfaceAccounts.qk (hub base, whoami, the token's identity in the auth file; the device sign-in and OAuth tokens wait)

@@ -1,0 +1,20 @@
+function storeHuggingfaceTokenLogin(token: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const probe = huggingfaceAccounts.fetchHuggingfaceIdentity(token)
+  if (probe.state == "refused") {
+    return { ok: false, stored: false, receipt: `The Hub refused this token (HTTP ${probe.status}) \u{2014} it is not a valid Hugging Face token; check huggingface.co/settings/tokens and paste again.` }
+  }
+  const identity = probe.state == "confirmed" ? probe.identity : null
+  try {
+    huggingfaceAccounts.writeHuggingfaceTokenIdentity(token, identity)
+  } catch (e: Denied | NotFound) {
+    return { ok: false, stored: false, receipt: `Could not store the token: ${e}` }
+  }
+  const trouble = signin.kept("huggingface", token)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the token: ${trouble}` }
+  }
+  if (identity != null) {
+    return { ok: true, stored: true, receipt: `Hugging Face token stored for ${identity.username} (auth-scoped, mode 600). Requests bill your Hugging Face credits, then pay-as-you-go.` }
+  }
+  return { ok: true, stored: true, receipt: `Hugging Face token stored UNVERIFIED (auth-scoped, mode 600) \u{2014} the Hub could not be reached to confirm it${probe.state == "unreachable" ? ` (${probe.message})` : ""}; the first turn refuses if the token is wrong.` }
+}
