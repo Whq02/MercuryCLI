@@ -57,7 +57,7 @@ function withSeeds(wire: slotSignIn.SignInWire, listed: compatProbe.Reading): co
   return { ...listed, models: models.length > 0 ? models : seeds.models, contextWindows, efforts, capabilities }
 }
 
-function signInReading(signIn: signInList.SignIn, endpoint: compatEndpoints.CompatEndpoint): compatProbe.Reading uses files, shell, network, clock, random, secrets fails compatProbe.ProbeFailed {
+function signInReading(signIn: signInList.SignIn, endpoint: compatEndpoints.CompatEndpoint): compatProbe.Reading uses files, shell, network, clock, random, secrets, screen fails compatProbe.ProbeFailed {
   const fresh = slotRefresh.freshSignIn(signIn, false)
   const login = fresh.login
   if (fresh.refusal != "" || login == null) {
