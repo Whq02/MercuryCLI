@@ -117,7 +117,7 @@ function homeDir(): string uses files, shell {
 }
 
 function mercuryHome(): string uses files, shell {
-  return envUtils.getMercuryHome() ?? envUtils.defaultMercuryHome()
+  return envUtils.getMercuryHome() ?? ""
 }
 
 function expand(path: string): string uses files, shell {

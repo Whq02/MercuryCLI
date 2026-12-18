@@ -29,7 +29,7 @@ function sessionComputerGrant(now: int): ComputerGrantRecord {
 }
 
 function writeComputerGrant(sessionId: string, record: ComputerGrantRecord) uses files, shell fails files.NotFound | files.Denied {
-  const path = computerGrantPath(sessionId, envUtils.getMercuryHome() ?? envUtils.defaultMercuryHome())
+  const path = computerGrantPath(sessionId, envUtils.getMercuryHome() ?? "")
   folders.make(paths.dirname(filesPath.style(), path)) catch {}
   const temporary = `${path}.${shell.self()}.tmp`
   files.write(temporary, `${json.stringify(record)}\n`)
@@ -63,7 +63,7 @@ function recordOf(raw: string): ComputerGrantRecord | null {
 
 function readComputerGrant(sessionId: string): ComputerGrantRecord | null uses files, shell, clock, random, screen {
   const now = clock.now()
-  const path = computerGrantPath(sessionId, envUtils.getMercuryHome() ?? envUtils.defaultMercuryHome())
+  const path = computerGrantPath(sessionId, envUtils.getMercuryHome() ?? "")
   const raw = files.read(path) catch {
     return null
   }

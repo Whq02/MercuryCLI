@@ -10,12 +10,13 @@ let mergedCache: Parsed | null = null
 let mergedStamps: Stamp[] = []
 
 function home(): string | null uses files, shell {
+  const user = filesPath.homedir()
   if (files.system() == "windows") {
-    const local = shell.env("LOCALAPPDATA")
-    return local == null || local == "" ? null : `${local}\\Quicksilver`
+    const local = shell.env("LOCALAPPDATA") ?? ""
+    const base = local != "" ? local : user == "" ? "" : `${user}\\AppData\\Local`
+    return base == "" ? null : `${base}\\Quicksilver`
   }
-  const base = shell.env("HOME")
-  return base == null || base == "" ? null : `${base}/.quicksilver`
+  return user == "" ? null : `${user}/.quicksilver`
 }
 
 function settingsPath(): string | null uses files, shell {

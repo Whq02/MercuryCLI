@@ -33,7 +33,7 @@ function folderIdentityKey(dir: string): string uses files, shell {
 function isConfigHomeFolder(root: string): bool uses files, shell {
   const folderKey = folderIdentityKey(projectFolderPath(root, []))
   const home = envUtils.getMercuryHome()
-  return folderKey == folderIdentityKey(envUtils.defaultMercuryHome()) || folderKey == folderIdentityKey(paths.join(filesPath.style(), projectBoundary.homeDirectory(), projectConfig.MERCURY_PROJECT_DIR)) || (home != null && folderKey == folderIdentityKey(home))
+  return envUtils.homesGuarded().some(guarded => folderKey == folderIdentityKey(guarded)) || folderKey == folderIdentityKey(paths.join(filesPath.style(), projectBoundary.homeDirectory(), projectConfig.MERCURY_PROJECT_DIR)) || (home != null && folderKey == folderIdentityKey(home))
 }
 
 function isFolder(path: string): bool uses files {

@@ -5,7 +5,7 @@ function inside(path: string, root: string): bool {
 
 function runtimeRoots(cwd: string): string[] uses files, shell {
   let roots: string[] = []
-  for (const home of [envUtils.getMercuryHome() ?? "", envUtils.defaultMercuryHome()]) {
+  for (const home of envUtils.homesGuarded()) {
     if (home != "") {
       roots = roots.concat(protectedPaths.protectedPathForms(paths.join(filesPath.style(), home, "runtime"), cwd))
     }

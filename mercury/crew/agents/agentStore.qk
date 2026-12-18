@@ -20,7 +20,7 @@ type ListedDraft = { path: string, draft: AgentDraft }
 type DraftListing = { drafts: ListedDraft[], error: string }
 
 function mercuryHome(): string uses files, shell {
-  return envUtils.getMercuryHome() ?? envUtils.defaultMercuryHome()
+  return envUtils.getMercuryHome() ?? ""
 }
 
 function join(a: string, b: string): string uses files {

@@ -216,7 +216,7 @@ function credentialStorePath(path: string, cwd: string): string | null uses file
     return own
   }
   let consent: string[] = []
-  for (const home of [envUtils.getMercuryHome() ?? "", envUtils.defaultMercuryHome()]) {
+  for (const home of envUtils.homesGuarded()) {
     if (home != "") {
       consent = consent.concat(protectedPathForms(projectConsent.projectConsentFolder(home), cwd))
     }
@@ -246,7 +246,7 @@ function credentialStorePath(path: string, cwd: string): string | null uses file
 
 function mercurySecretReadIgnores(): HomeIgnores[] uses files, shell {
   let out: HomeIgnores[] = []
-  for (const home of [envUtils.getMercuryHome() ?? "", envUtils.defaultMercuryHome()]) {
+  for (const home of envUtils.homesGuarded()) {
     if (home == "") {
       continue
     }

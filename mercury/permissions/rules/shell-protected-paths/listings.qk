@@ -574,7 +574,7 @@ function namesNoSecret(patterns: string[], homes: string[]): bool uses files, sh
   for (const home of homes) {
     secrets = secrets.concat(regex.split(PATH_BREAK, home))
   }
-  secrets.push(paths.basename("posix", envUtils.defaultMercuryHome().split("\\").join("/")))
+  secrets = secrets.concat(envUtils.guardedHomeNames())
   const lowered = secrets.filter(name => name != "").map(name => name.toLowerCase())
   if (patterns.length == 0) {
     return false
