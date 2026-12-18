@@ -274,6 +274,9 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
     }
     reply = step.reply
   }
+  if (target.family == "openai" && target.wire == "responses") {
+    reply = attemptSettle.settledReply(reply)
+  }
   streamEvents.observeStreamEnd(sent.cacheRequest, reply, sent.turnOwning, sent.prefixKey)
   if (sent.turnOwning && (reply.headers?.size ?? 0) > 0) {
     prefixLedger.noteRequestOnWire(sent.prefixOwner)

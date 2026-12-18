@@ -1,0 +1,37 @@
+const FINISH_TO_STOP: Map<string, string> = { completed: "end_turn", tool_calls: "tool_use", max_output_tokens: "max_tokens", content_filter: "refusal", "other-incomplete": "end_turn" }
+
+function note(text: string): dialog.Part {
+  return { kind: "text", id: "", text, roadNote: true }
+}
+
+function settledReply(reply: dialog.Reply): dialog.Reply uses files, shell, clock, random, screen {
+  const ending = reply.ended
+  if (reply.fault != null || ending == null) {
+    return reply
+  }
+  const mapped = ending.refused ? "refusal" : FINISH_TO_STOP.get(ending.reason) ?? "end_turn"
+  const calls = reply.parts.some(part => part.kind == "call")
+  const stop = calls ? "tool_use" : mapped == "tool_use" ? "end_turn" : mapped
+  let added: dialog.Part[] = []
+  if (ending.reason == "content_filter" && !ending.refused) {
+    added.push(note("[openai] the provider ended this response under its content filter \u{2014} the turn is incomplete by provider policy."))
+  }
+  if (ending.reason == "other-incomplete") {
+    added.push(note(`[openai] the provider ended this response INCOMPLETE (${ending.detail != "" ? ending.detail : "no reason stated"}) \u{2014} the turn was cut short by the provider, not finished; continue or retry as needed.`))
+  }
+  if (ending.unknown.length > 0) {
+    added.push(note(`[openai] the provider returned output item types Mercury does not decode yet (${ending.unknown.join(", ")}); recorded here.`))
+  }
+  if (!ending.said && added.length == 0 && (reply.notes ?? []).length == 0) {
+    const kind: emptyReply.EmptyReplyKind = ending.reason == "max_output_tokens" ? "cap" : ending.reason == "completed" && reply.parts.length > 0 ? "silence" : "empty"
+    const said = emptyReply.emptyReplyNote("openai", kind, reply.usage.reasoning >= 0 ? reply.usage.reasoning : null)
+    if (kind == "silence") {
+      debugLog.logForDebugging(said, "debug")
+    }
+    const shown = emptyReply.emptyReplyChatText(kind, said)
+    if (shown != "") {
+      added.push(note(shown))
+    }
+  }
+  return { ...reply, stop, parts: [...reply.parts, ...added] }
+}

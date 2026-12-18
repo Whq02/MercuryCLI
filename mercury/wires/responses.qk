@@ -5,7 +5,7 @@ const USER = "{\"type\":\"message\",\"role\":\"user\",\"content\":["
 
 type Item = { kind: string, id: string, call: string, name: string, pieces: string[], seal: string, done: bool }
 
-type Stream = { items: Item[], identity: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, cited: string[], citedUrls: string[] }
+type Stream = { items: Item[], identity: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, cited: string[], citedUrls: string[], refused: bool, incomplete: string, unknown: string[] }
 
 function encode(r: dialog.Request, variant: string, family: string): string | null {
   const first = family == "openai"
@@ -350,7 +350,7 @@ function put(mut out: string[], before: string, value: string) {
 }
 
 function start(): Stream {
-  return { items: [], identity: "", stop: "", done: false, usage: wirecore.unknown(), fault: null, cited: [], citedUrls: [] }
+  return { items: [], identity: "", stop: "", done: false, usage: wirecore.unknown(), fault: null, cited: [], citedUrls: [], refused: false, incomplete: "", unknown: [] }
 }
 
 function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Event[] {
@@ -371,8 +371,10 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
       return [proxy ? wirecore.event("served-model", -1, "", "", key) : wirecore.event("response-id", -1, key, "", "")]
     case "response.output_item.added":
       return begin(state, data, proxy)
-    case "response.output_text.delta":
     case "response.refusal.delta":
+      state.refused = state.refused || wirecore.text(data, "delta") != ""
+      return grow(state, data, "message", "text", wirecore.text(data, "delta"))
+    case "response.output_text.delta":
     case "response.content_part.delta":
       return grow(state, data, "message", "text", wirecore.text(data, "delta"))
     case "response.function_call_arguments.delta":
@@ -424,6 +426,7 @@ function ended(mut state: Stream, data: json.Value, family: string, proxy: bool,
       return settle(state, data, proxy, proxy ? "stop" : "completed")
     case "incomplete":
       const reason = wirecore.text(wirecore.at(response, "incomplete_details"), "reason")
+      state.incomplete = reason == "" ? "no reason stated" : reason
       if (proxy) {
         return settle(state, data, proxy, reason == "max_output_tokens" ? "length" : reason == "content_filter" ? reason : "other")
       }
@@ -489,6 +492,7 @@ function conclude(mut state: Stream, data: json.Value, proxy: bool): dialog.Even
       let words: string[] = []
       for (const part of wirecore.list(item, "content")) {
         words.push(wirecore.text(part, "text") + wirecore.text(part, "refusal"))
+        state.refused = state.refused || wirecore.text(part, "refusal") != ""
       }
       const final = words.join("")
       state.items[index].seal = wirecore.text(item, "phase")
@@ -513,6 +517,13 @@ function conclude(mut state: Stream, data: json.Value, proxy: bool): dialog.Even
       }
       const shown = thought.join("\n\n")
       return streamed != "" || shown == "" ? [] : [wirecore.event("thinking", index, "", "", shown)]
+    case "tool_search_call":
+    case "tool_search_output":
+      return []
+  }
+  const kind = state.items[index].kind
+  if (!state.unknown.includes(kind)) {
+    state.unknown.push(kind)
   }
   return []
 }
@@ -613,6 +624,8 @@ function finish(state: Stream): dialog.Reply {
       reply.parts.push(dialog.thinking(item.id, item.seal))
     }
   }
+  const said = state.items.some(item => (item.kind == "message" || item.kind == "reasoning") && item.pieces.join("") != "" || (item.kind == "function_call" || item.kind == "web_search_call") && item.done)
+  reply.ended = { reason: state.stop, detail: state.incomplete, refused: state.refused, unknown: state.unknown, said }
   const searches = state.items.filter(item => item.kind == "web_search_call" && item.done)
   if (sound && searches.length > 0) {
     for (const call of searches) {
