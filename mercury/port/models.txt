@@ -664,3 +664,5 @@ src/models/roads/openai/streamCutForensics.ts -> mercury/models/roads/openai/str
 src/models/roads/slotSwitchReceipt.ts -> mercury/screen/composer/composerModelDoorsParts.qk (folded: paintSlotSwitchReceipt)
 src/models/roads/slotSwitchReceipt.ts -> mercury/models/roads/slotSwitchReceipt.qk (the receipt rides the seat receipts the focused chat draws)
 src/models/catalogue/utilityModel.ts -> mercury/models/catalogue/utilityModel.qk (labelCallFor's pick on a road waits for providerFrontier labelModelOnRoute)
+src/models/roads/anthropic/documentCount.ts -> mercury/models/roads/anthropic/anthropicDocumentCount.qk (named apart from models/roads/documentCount.qk)
+src/models/roads/openai/documentCount.ts -> mercury/models/roads/openai/openaiDocumentCount.qk (named apart from models/roads/documentCount.qk)
