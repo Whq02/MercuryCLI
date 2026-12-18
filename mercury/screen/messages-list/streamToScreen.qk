@@ -31,11 +31,12 @@ type Live = {
   starts: int[],
   results: dialog.Part[],
   retry: Retrying | null,
-  prompt: int
+  prompt: int,
+  tip: string
 }
 
 function idle(): Live {
-  return { busy: false, began: 0, mode: "requesting", received: 0, grewAt: 0, first: 0, outputTokens: 0, spentTokens: 0, rate: 0, smoothed: 0.0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], starts: [], results: [], retry: null, prompt: -1 }
+  return { busy: false, began: 0, mode: "requesting", received: 0, grewAt: 0, first: 0, outputTokens: 0, spentTokens: 0, rate: 0, smoothed: 0.0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], starts: [], results: [], retry: null, prompt: -1, tip: "" }
 }
 
 function start(at: int): Live {

@@ -127,8 +127,9 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
   } else {
     rows.push(wrap.clip(head + (plan.segBVisible ? figures : ""), columns, "\u{2026}"))
   }
-  if (elapsedMs > LONG_TURN_TIP_MS) {
-    for (const line of wrap.lines(ThemedText.dimColor(LONG_TURN_TIP), columns)) {
+  const tip = elapsedMs > LONG_TURN_TIP_MS && tipScheduler.tipsEnabled() ? LONG_TURN_TIP : l.tip
+  if (tip != "") {
+    for (const line of wrap.lines(ThemedText.dimColor(tip), columns)) {
       rows.push(line)
     }
   }

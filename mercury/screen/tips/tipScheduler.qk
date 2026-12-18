@@ -1,0 +1,71 @@
+const SHORTEST_TIP_WAIT_MS = 300000
+const LONGEST_TIP_WAIT_MS = 900000
+
+let waitEndsAt = 0
+let tipsOn = true
+
+door function paced(at: int) {
+  waitEndsAt = at
+}
+
+door function waitEnds(): int {
+  return waitEndsAt
+}
+
+door function noteTipsOn(on: bool) {
+  tipsOn = on
+}
+
+door function tipsEnabled(): bool {
+  return tipsOn
+}
+
+function drawWait(): int uses random {
+  const b = random.bytes(4)
+  const draw = (b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]
+  return SHORTEST_TIP_WAIT_MS + (draw * (LONGEST_TIP_WAIT_MS - SHORTEST_TIP_WAIT_MS)) / 4294967296
+}
+
+function longer(sessions: int | null, than: int | null): bool {
+  if (sessions == null) {
+    return than != null
+  }
+  return than != null && sessions > than
+}
+
+function selectTipWithLongestTimeSinceShown(tips: tipRegistry.Tip[]): tipRegistry.Tip | null uses files, shell {
+  if (tips.length == 0) {
+    return null
+  }
+  let selected = tips[0]
+  let maxSessions = tipHistory.getSessionsSinceLastShown(selected.id)
+  for (let i = 1; i < tips.length; i += 1) {
+    const sessions = tipHistory.getSessionsSinceLastShown(tips[i].id)
+    if (longer(sessions, maxSessions)) {
+      selected = tips[i]
+      maxSessions = sessions
+    }
+  }
+  return selected
+}
+
+function tipPacing(startedAt: int) uses random {
+  paced(startedAt + drawWait())
+}
+
+function turnTip(now: int): string uses files, shell, screen, secrets, clock, random {
+  const enabled = wirecore.at(wirecore.at(wirecore.at(settings.getInitialSettings(), "activity"), "tips"), "enabled")
+  const off = enabled != null && enabled.kind == "bool" && !enabled.bool
+  noteTipsOn(!off)
+  if (now < waitEnds() || off) {
+    return ""
+  }
+  const tip = selectTipWithLongestTimeSinceShown(tipRegistry.getRelevantTips())
+  if (tip == null) {
+    return ""
+  }
+  const content = tipRegistry.tipContent(tip)
+  paced(now + drawWait())
+  tipHistory.recordTipShown(tip.id)
+  return content
+}

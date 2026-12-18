@@ -20,6 +20,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 
 ## Chat
 
+- the tip under the spinner (`/help lists every active command…`, once every 5 to 15 minutes, a different one each time) · a turn that starts after the wait · screen/tips · not seen
 - the blinking cursor in the input box · type in a chat · screen/composer · equal (cc07f4da)
 - the words under the input (`esc interrupt`, a pasted picture's hint line) · mid-turn, paste a picture · screen footer · equal (lane check, 18 Dec)
 - a turn that fails before any reply shows the user row and an API Error card · a 401 or 500 from the provider · screen/messages · equal (f0819835)
