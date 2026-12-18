@@ -5,17 +5,9 @@ function seat(name: string, home: string): string { return `You are one of Mercu
 const QUICK_DESCRIPTION = "Build a Quicksilver program from its text and run it in the project folder, answering its status, stdout and stderr, or why it did not build. It is one file with `function main(): int uses screen`; main may use the screen, clock, random, files, shell and network doors, as a program of the user's own does. It is stopped once timeoutMs milliseconds have passed.\n\n- `tool.<Name>({...})` / `tool.call(\"<Name>\", {...})` — call any session tool from code, with one input object. A call obeys the session's permission mode exactly like your direct calls — one that asks the operator waits. It fails `tool.Failed` whenever the tool's result is an error — a refusal, a denied permission or a failed call; `tool.attempt(\"<Name>\", {...})` returns that error as a value.\n- `tool.Bash({command})` — a command that ran returns `{code, stdout, stderr}` whatever it exited. A non-zero exit is a value, never a failure.\n- `agent.run(prompt, {...})` — run one crewmate (options: agentType, label, schema, strict, worktree); returns its final text, or the validated JSON when you pass a JSON schema.\n- `completion.run(prompt, {...})` — a stateless, tool-free model call (options: system, model, tier: 'main'|'fast', schema); a schema failure fails.\n- `keep.set(name, value)` / `keep.get(name)` — JSON values that survive to your next program, kept per agent and working directory and reaped after 15 minutes idle."
 const QUICK_SCHEMA = '{"type":"object","properties":{"program":{"type":"string","minLength":1},"timeoutMs":{"type":"integer","minimum":1,"maximum":600000}},"required":["program","timeoutMs"],"additionalProperties":false}'
 
-
-
-
-
-
-
 const SCHEDULE_DESCRIPTION = `Keep a message for this project's model to get later as a turn of its own: once at at, an RFC 3339 UTC instant such as 2026-12-17T09:00:00Z, every everyMinutes minutes from it, or at each instant cron names: five fields in UTC, minute hour day month weekday, such as "30 9 * * 1-5". Without at, the first turn is the runner's next look. {} lists the schedules and {"cancel":"ID"} removes one. A schedule runs only while the schedule runner runs in this project.`
 
 function scheduleSchema(year: int): string { return `{"type":"object","properties":{"text":{"type":"string","minLength":1},"at":{"type":"string"},"everyMinutes":{"type":"integer","minimum":1,"maximum":${year}},"cron":{"type":"string"},"cancel":{"type":"string"}},"additionalProperties":false}` }
-
-
 
 const GREP_DESCRIPTION = 'Searches file contents with ripgrep and returns the matching paths, lines or counts. PDFs and office, EPUB and RTF documents are searched as their extracted text, with page or section labels.'
 
@@ -111,10 +103,6 @@ function noFolder(path: string): string { return `no folder for ${path}` }
 function cannotCreate(path: string): string { return `cannot create ${path}: the name is taken or the folder is not writable. No file was replaced.` }
 
 function cannotWrite(path: string): string { return `cannot write ${path}` }
-
-
-
-
 
 function plural(n: int, word: string, pluralWord: string): string { return n == 1 ? word : pluralWord }
 
@@ -428,13 +416,6 @@ function downloadFailed(fault: string): string { return `its download failed: ${
 function downloadStatus(status: int): string { return `its download answered HTTP ${status}` }
 
 const NOT_MP4 = "its download is not an MP4 video"
-
-
-
-
-
-
-
 
 const BROWSER_DESCRIPTION = "Drive one isolated browser session per agent through the bundled driver. Returns page observations, action results and screenshots. Opening a new origin or first acting on a crossed-to origin asks; reads never ask. attach joins the user's own Chromium, where an origin's first read asks too. Grants belong to this agent and end with its session."
 
@@ -1122,42 +1103,6 @@ function browserViewportAnswer(viewport: string, where: string, reloaded: bool):
 function browserTyped(chars: int, desc: string, enter: bool, valueLength: int, where: string): string { return `type: ${chars} chars into ${desc}${enter ? " + Enter" : ""}${valueLength < 0 ? "" : ` (value now ${valueLength} chars)`} at ${where}` }
 
 function browserCredentialWhy(kind: string, value: string): string { switch (kind) { case "password": return "type=password"; case "autocomplete": return `autocomplete=${value}`; case "soft": return `name/label matches "${value}"` }; return "" }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function ruleRefused(file: string, line: int, verb: string, pattern: string): string { return `refused by the rule at ${file}:${line}: deny ${verb} ${pattern}` }
 
@@ -2416,3 +2361,51 @@ const BUNDLED_RESEARCH_SKILL_MD = "---\ndescription: Use when researching papers
 const BUNDLED_RESEARCH_FILES: [string, string][] = []
 const BUNDLED_SKILL_FORGE_SKILL_MD = "---\nname: skill-forge\ndescription: Use when writing or fixing a Mercury SKILL.md and its discovery rules. Not for /skillify session capture or extension packaging.\nargument-hint: \"<skill name or path> [purpose]\"\n---\n# Skill forge\n\nStart from observed tasks. Write only what those tasks require; put optional depth in one-level \`references/\` files with one-line when-to-read pointers, without duplicating text across both.\n\nPlace \`SKILL.md\` in \`.mercury/skills/<name>/\` (project) or \`<config-home>/skills/<name>/\` (personal). Mercury also loads \`.agents/skills/<name>/\` and \`.claude/skills/<name>/\` from the project chain and from the home folder (\`src/platform/settings/projectConfig.ts\`, CODE inspected 2026-12-14). The first copy of a name wins: home before project, the nearest folder first, \`.mercury\` before \`.agents\` before \`.claude\`; built-in and bundled names win over all of them. Prefer lowercase hyphenated directory names.\n\nFrontmatter:\n- \`description\`: start with the trigger (\`Use when \u{2026}\`) and sibling boundary (\`Not for \u{2026}\`), fitting whole within \`MAX_LISTING_DESC_CHARS\` (250 in \`src/tools/kit/names/skill.ts\`; \`when-to-use\`, if set, joins as \`description - when-to-use\` under that 250-char cap).\n- \`argument-hint\`: leading \`<\` requires an argument (bare \`/name\` prints usage); \`[optional]\` or omitted runs bare.\n- \`disable-model-invocation: true\` reserves invocation for the user; \`user-invocable: false\` hides/refuses \`/name\` while allowing the model. Neither grants permissions; omit \`allowed-tools\` when only \`Read\`, \`Grep\` or \`Glob\` are used.\n\nDisk skills prepend their base directory and expand declared \`\$name\` (\`arguments\`), \`\$ARGUMENTS[n]\`, \`\$n\`, \`\$ARGUMENTS\`, \`\${MERCURY_SKILL_DIR}\` and \`\${MERCURY_SESSION_ID}\`. Generated bundled skills append arguments after the body and supply a base directory when bundled companion files, such as references or helper scripts, are extracted (never use disk substitution tokens there). CODE inspected 2026-11-13: \`src/integrations/skills/loadSkillsDir.ts\`, \`src/integrations/skills/argumentHint.ts\`, \`src/tools/skill/prompt.ts\`, \`scripts/skills/gen-bundled.ts\`, \`src/integrations/skills/bundledSkills.ts\`.\n\nRefresh versioned or external API claims from dated primary sources rather than copying moving catalogues. Method: **LIVE page read 2026-11-13**, [Skill authoring best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices); Mercury's loader defines frontmatter rules.\n"
 const BUNDLED_SKILL_FORGE_FILES: [string, string][] = []
+
+const CHECKPOINT_DESCRIPTION = "Marks the current conversation state for a later rewind before an exploratory detour (echoing goal back at rewind). Only one checkpoint may be active at a time; ending a run with one active emits a settle warning. Context-only: files, git state and the operator's visible transcript are untouched."
+
+const CHECKPOINT_SCHEMA = '{"type":"object","properties":{"goal":{"type":"string","minLength":1,"description":"What the exploration sets out to learn or attempt; echoed back at the rewind."}},"required":["goal"],"additionalProperties":false}'
+
+const CHECKPOINT_SEARCH_HINT = "mark the conversation state before an exploration, for a later rewind"
+
+function contextOnlyRefusal(reason: string): string { return `refused: ${reason}` }
+
+function checkpointNested(goal: string): string { return `a checkpoint is already active${goal == "" ? "" : ` (goal: ${goal})`} \u{2014} Rewind { report } first; nested checkpoints are not supported.` }
+
+function checkpointTaken(count: int): string { return `Checkpoint taken (${count} messages). Rewind { report } restores this context state; files and git are never touched.` }
+
+const REWIND_DESCRIPTION = "Restores model context to the active checkpoint at turn end: the next call sees pre-checkpoint context plus report, dropping intermediate messages from model context while keeping them in the operator's transcript (files and git untouched)."
+
+const REWIND_SCHEMA = '{"type":"object","properties":{"report":{"type":"string","description":"Non-empty handoff surviving the rewind: findings, decisions, exact paths, next steps."}},"required":["report"],"additionalProperties":false}'
+
+const REWIND_SEARCH_HINT = "rewind context to the checkpoint, carry a report back"
+
+const REWIND_EMPTY_REPORT = "the report is empty — the report is the one artifact that survives the rewind; write the findings before rewinding."
+
+const REWIND_NO_CHECKPOINT = "no active checkpoint — Checkpoint { goal } takes one before an exploration; a checkpoint already rewound cannot be rewound again."
+
+function rewindAccepted(abandoned: int): string { return `Rewind accepted \u{2014} applies at the end of this turn. The next model call sees the pre-exploration context (${abandoned} message(s) leave the model context; the operator's transcript keeps them; files/git untouched).` }
+
+const SLEEP_DESCRIPTION = "Waits seconds without holding a shell, returning early on user interrupt, new input, or tracked crewmate/background-command completion (reporting why and elapsed time). Periodic <tick> nudges may arrive during waits; each wake costs a model call, and prompt cache lapses after 5m idle."
+
+function sleepWorkerLimitNote(max: int): string { return ` Waits over ${max}s are refused in this worker environment.` }
+
+const SLEEP_SCHEMA = '{"type":"object","properties":{"seconds":{"description":"Seconds to wait (min 1, max 3600; clamped outside bounds).","type":"number","minimum":0}},"required":["seconds"],"additionalProperties":false}'
+
+const SLEEP_SEARCH_HINT = "wait for a number of seconds without holding a shell"
+
+const SLEEP_WORKER_LEAD_REFUSAL = "refused: this background session must not hold its turn open — ending the turn IS idling here; the switchboard wakes it on the next delivery. Use waits under 300s only for real short backoffs."
+
+function sleepWorkerCrewmateRefusal(max: int): string { return `refused: Sleep waits in this worker environment are capped at ${max}s; use waits of ${max}s or less (tracked background commands still wake Sleep early when they finish).` }
+
+const SLEEP_NEW_INPUT_REASON = "new input arrived for this turn (it follows this result)"
+
+const SLEEP_TRACKED_SETTLE_MODEL_TAIL = " Mercury tracks crewmate tasks and your own background commands for you; their completion arrives on its own, so a wait never needs to run its full duration to poll one."
+
+function sleepInterrupted(seconds: int): string { return `Sleep interrupted after ${seconds}s` }
+
+function sleepInterruptedBy(seconds: int, reason: string): string { return `Sleep interrupted after ${seconds}s: ${reason}` }
+
+function sleepSettledEarly(seconds: int): string { return `Returned after ${seconds}s \u{2014} the tracked work you were waiting on finished.${SLEEP_TRACKED_SETTLE_MODEL_TAIL}` }
+
+function sleptFor(seconds: int): string { return `Slept for ${seconds}s` }

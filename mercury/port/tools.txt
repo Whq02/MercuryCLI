@@ -190,3 +190,16 @@ src/tools/notebook-edit/notebookText.ts -> mercury/tools/notebook-edit/notebookT
 src/tools/kit/meta/notebookEdit.ts -> mercury/tools/kit/meta/metaNotebookEdit.qk
 src/tools/kit/names/notebookEdit.ts -> mercury/tools/kit/names/namesNotebookEdit.qk
 src/tools/kit/names/cron.ts -> mercury/tools/kit/names/namesCron.qk
+src/tools/sleep/SleepTool.ts -> mercury/tools/sleep/SleepTool.qk
+src/tools/sleep/call.ts -> mercury/tools/sleep/sleepCall.qk
+src/tools/sleep/newInputWatch.ts -> mercury/tools/sleep/newInputWatch.qk
+src/tools/sleep/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/kit/names/sleep.ts -> mercury/tools/kit/names/namesSleep.qk
+src/tools/kit/meta/sleep.ts -> mercury/tools/kit/meta/metaSleep.qk
+src/tools/checkpoint/CheckpointTool.ts -> mercury/tools/checkpoint/CheckpointTool.qk
+src/tools/checkpoint/call.ts -> mercury/tools/checkpoint/checkpointCall.qk
+src/tools/checkpoint/contextOnlyTool.ts -> mercury/tools/checkpoint/contextOnlyTool.qk
+src/tools/checkpoint/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/rewind/RewindTool.ts -> mercury/tools/rewind/RewindTool.qk
+src/tools/rewind/call.ts -> mercury/tools/rewind/rewindCall.qk
+src/tools/rewind/prompt.ts -> mercury/prompts.qk (folded)

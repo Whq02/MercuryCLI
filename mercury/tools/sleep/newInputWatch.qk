@@ -1,0 +1,8 @@
+function newInputForTurn(seat: string): bool {
+  for (const cmd of attachmentDrain.selectDrainableCommands(commandQueue.getDrainableCommands(commandQueue.getCommandQueue(), false), seat)) {
+    if (cmd.mode == "prompt" && commandQueue.isOperatorLine(cmd)) {
+      return true
+    }
+  }
+  return false
+}

@@ -1,0 +1,1 @@
+const TOOL: tool.Tool = { name: rewind.REWIND_TOOL_NAME, description: prompts.REWIND_DESCRIPTION, schema: prompts.REWIND_SCHEMA, deferred: true, searchHint: prompts.REWIND_SEARCH_HINT, call: (given, use) => rewindCall.rewindCall(given, use) }

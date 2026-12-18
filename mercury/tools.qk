@@ -96,7 +96,7 @@ function records(names: string[]): tool.Tool[] {
   return found
 }
 
-function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[]): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[]): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   for (const t of all()) {
     if (t.name == part.name) {
       try {
@@ -104,7 +104,7 @@ function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Ta
         if (checked.problem != "") {
           return dialog.result(part.id, cut(prompts.toolUseError(checked.problem)), true)
         }
-        return toolHooks.around(part, checked.value, seat, allowed ? "sovereign" : "default", given => called(t, given, { id: part.id, seat, allowed, target, model, offered }))
+        return toolHooks.around(part, checked.value, seat, allowed ? "sovereign" : "default", given => called(t, given, { id: part.id, seat, allowed, target, model, offered, history }))
       } catch (e: json.BadJson) {
         return dialog.result(part.id, prompts.unreadable(e.at), true)
       }
