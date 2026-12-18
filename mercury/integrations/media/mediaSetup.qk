@@ -253,6 +253,17 @@ function mediaPullPlan(snapshot: MediaSnapshot, id: string | null): MediaPullPla
   return { args: ["pull-model", id ?? ""], title: id ?? "", bytes: row.pullBytes, license: mediaLicenseWords(row.model), source: sources.join(", "), root: snapshot.root, destination: snapshot.location }
 }
 
+function pullMedia(plan: MediaPullPlan, consent: (plan: MediaPullPlan) => bool uses files, shell, network, clock, random, screen, secrets, run: (args: string[], onProgress: (event: MediaProgress) => void uses files, shell, clock, random, screen, stopped: () => bool uses files, shell, clock, random, screen) => void uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed | SetupPaused | mediaHost.NotYet | files.Denied | files.NotFound | shell.NotStarted | Fault, onProgress: (event: MediaProgress) => void uses files, shell, clock, random, screen, stopped: () => bool uses files, shell, clock, random, screen): bool uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed | SetupPaused | mediaHost.NotYet {
+  if (!consent(plan)) {
+    return false
+  }
+  if (stopped()) {
+    fail failed(prompts.MEDIA_SETUP_ABORTED)
+  }
+  run(plan.args, onProgress, stopped)
+  return true
+}
+
 function mediaAddSource(args: string): string | null fails mediaSettings.MediaFailed {
   if (args.trim() == "") {
     return null
