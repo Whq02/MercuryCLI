@@ -213,6 +213,8 @@ function keep() uses files fails NotFound | Denied {
   files.rename(next, ".mercury/quick.src")
 }
 
+type Pull = { from: string, at: int, name: string, to: string, behind: int }
+
 function stands(runtime: string, host: schema.Target): bool uses files, screen, clock fails NotFound | Denied {
   const list = ".mercury/models.list"
   const stamp = ".mercury/models.stamp"
@@ -225,41 +227,147 @@ function stands(runtime: string, host: schema.Target): bool uses files, screen, 
   for (const path of sources()) {
     tree.set(inputs.stem(path), path)
   }
-  let paths = reached(listed.split("\n"), root)
-  let fresh = paths.length == 1
-  let settled = false
-  const before = paths.length
-  let cause = ""
-  while (!settled) {
-    files.write(list, paths.join("\n"))
-    const door = build.read([], new Map(), host, runtime, "models. ", false, true, false, times.start(false))
-    const more = lacking(door.error, tree, paths)
-    if (door.error == "") {
-      settled = true
-    } else if (more.length > 0) {
-      cause = cause == "" ? door.error.split("\n")[0] : cause
-      paths = paths.concat(more)
-    } else if (!fresh) {
-      paths = [root]
-      fresh = true
-    } else {
-      files.write(list, "")
-      screen.error(`${grown(before, paths.length, cause)}library/models.qk and what it stands on: ${door.error}`)
+  const old = reached(listed.split("\n"), root)
+  let paths = old
+  let pulls: Pull[] = []
+  files.write(list, paths.join("\n"))
+  let door = build.read([], new Map(), host, runtime, "models. ", false, true, false, times.start(false))
+  if (door.error != "") {
+    const whole = build.links(sources(), host, runtime, "models. ")
+    if (whole.error != "") {
+      screen.error(whole.error)
       return false
     }
+    const links = whole.links ?? []
+    paths = closed(links, root)
+    pulls = pulled(links, old, paths)
+    files.write(list, paths.join("\n"))
+    door = build.read([], new Map(), host, runtime, "models. ", false, true, false, times.start(false))
   }
-  if (paths.length > before) {
-    screen.error(grown(before, paths.length, cause).trim())
+  while (door.error != "") {
+    const more = lacking(door.error, tree, paths)
+    if (more.length == 0) {
+      files.write(list, "")
+      screen.error(`${grown(old.length, paths.length, pulls)}library/models.qk and what it stands on: ${door.error}`)
+      return false
+    }
+    paths = paths.concat(more)
+    files.write(list, paths.join("\n"))
+    door = build.read([], new Map(), host, runtime, "models. ", false, true, false, times.start(false))
+  }
+  if (paths.length > old.length) {
+    screen.error(grown(old.length, paths.length, pulls).trim())
   }
   files.write(stamp, marks(paths))
   return true
 }
 
-function grown(before: int, now: int, cause: string): string {
-  if (before < 2 || now <= before || cause == "") {
+function grown(before: int, now: int, pulls: Pull[]): string uses files {
+  if (before < 2 || now <= before) {
     return ""
   }
-  return `library/models.qk stood on ${before} files and now stands on ${now}, which every program that calls a model carries. It began at ${cause}\n`
+  let lines = [`library/models.qk stood on ${before} files and now stands on ${now}, which every program that calls a model carries:`]
+  for (const pull of pulls.slice(0, 12)) {
+    lines.push(`  ${pull.from}:${place(pull.from, pull.at)} names ${pull.name}: ${pull.to}${pull.behind == 0 ? "" : pull.behind == 1 ? " and 1 file behind it" : ` and ${pull.behind} files behind it`}`)
+  }
+  if (pulls.length > 12) {
+    lines.push(`  and ${pulls.length - 12} more names`)
+  }
+  return lines.join("\n") + "\n"
+}
+
+function place(path: string, at: int): string uses files {
+  const text = kept(path)
+  let line = 1
+  let start = 0
+  for (let i = 0; i < at && i < text.length; i += 1) {
+    if (text.charCodeAt(i) == 10) {
+      line += 1
+      start = i + 1
+    }
+  }
+  return `${line}:${at - start + 1}`
+}
+
+function stops(path: string): bool {
+  return path.startsWith("compiler/") || inputs.library().includes(path)
+}
+
+function closed(links: string[], root: string): string[] {
+  let outs: Map<string, string[]> = new Map()
+  let home = ""
+  for (const link of links) {
+    const parts = link.split("\t")
+    const known = outs.get(parts[0])
+    if (known == null) {
+      outs.set(parts[0], [link])
+    } else {
+      known.push(link)
+      outs.set(parts[0], known)
+    }
+    if (parts[1] == root) {
+      home = parts[0]
+    }
+  }
+  let paths = [root]
+  let seen: Map<string, bool> = new Map()
+  seen.set(home, true)
+  let queue = [home]
+  for (let i = 0; i < queue.length; i += 1) {
+    for (const link of outs.get(queue[i]) ?? []) {
+      const parts = link.split("\t")
+      if (!seen.has(parts[2]) && !stops(parts[3])) {
+        seen.set(parts[2], true)
+        queue.push(parts[2])
+        paths.push(parts[3])
+      }
+    }
+  }
+  return paths
+}
+
+function pulled(links: string[], old: string[], now: string[]): Pull[] {
+  let had: Map<string, bool> = new Map()
+  for (const path of old) {
+    had.set(path, true)
+  }
+  let fresh: Map<string, bool> = new Map()
+  for (const path of now) {
+    if (!had.has(path)) {
+      fresh.set(path, true)
+    }
+  }
+  let outs: Map<string, string[]> = new Map()
+  let pulls: Pull[] = []
+  let owner: Map<string, int> = new Map()
+  let queue: string[] = []
+  for (const link of links) {
+    const parts = link.split("\t")
+    if (fresh.has(parts[1])) {
+      const known = outs.get(parts[1])
+      if (known == null) {
+        outs.set(parts[1], [parts[3]])
+      } else {
+        known.push(parts[3])
+        outs.set(parts[1], known)
+      }
+    } else if (had.has(parts[1]) && fresh.has(parts[3]) && !owner.has(parts[3])) {
+      owner.set(parts[3], pulls.length)
+      queue.push(parts[3])
+      pulls.push({ from: parts[1], at: Number(parts[4]), name: parts[5].includes(".") ? parts[5] : `${inputs.stem(parts[3])}.${parts[5]}`, to: parts[3], behind: 0 })
+    }
+  }
+  for (let i = 0; i < queue.length; i += 1) {
+    const mine = owner.get(queue[i]) ?? 0
+    for (const next of outs.get(queue[i]) ?? []) {
+      if (fresh.has(next) && !owner.has(next)) {
+        owner.set(next, mine)
+        pulls[mine].behind += 1
+        queue.push(next)
+      }
+    }
+  }
+  return pulls
 }
 
 function reached(listed: string[], root: string): string[] uses files {
@@ -302,7 +410,7 @@ function lacking(error: string, tree: Map<string, string>, paths: string[]): str
     const c = i < error.length ? error.charCodeAt(i) : 0
     if (!(c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95)) {
       const path = i > start && (c == 46 || start == named + 9 && named >= 0) ? tree.get(error.slice(start, i)) : null
-      if (path != null && !paths.includes(path) && !found.includes(path)) {
+      if (path != null && !stops(path) && !paths.includes(path) && !found.includes(path)) {
         found.push(path)
       }
       start = i + 1

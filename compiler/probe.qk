@@ -1,4 +1,4 @@
-type Ask = { path: string, at: int }
+type Ask = { path: string, at: int, links?: bool }
 
 type Found = { path: string, at: int, shown: string }
 
@@ -57,6 +57,40 @@ function answer(t: schema.Tree, ask: Ask): Found {
   }
   const home = syntax.unit(t, t.nodes[target].tok)
   return { path: t.files[home].path, at: (t.nodes[target].tok >> 3) - t.starts[home], shown: shown(t, target, use) }
+}
+
+function links(t: schema.Tree): string[] {
+  let seen: Map<int, bool> = new Map()
+  let found: string[] = []
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    const ref = t.nodes[id].ref
+    if (ref >= 0 && ref < t.nodes.length && ref != id && (declares(t.nodes[ref].tag) || t.nodes[ref].tag == tag.GENERIC)) {
+      link(t, seen, found, id, syntax.unit(t, t.nodes[ref].tok), t.nodes[ref].text)
+    }
+    if (t.nodes[id].tag == tag.TYPE_NAME || t.nodes[id].tag == tag.CALL && t.nodes[id].text != "") {
+      const text = t.nodes[id].text
+      let start = 0
+      for (let i = 0; i <= text.length; i += 1) {
+        if (i == text.length || !word(text.charCodeAt(i))) {
+          const space = i > start && i + 1 < text.length && text.charCodeAt(i) == 46 && word(text.charCodeAt(i + 1)) ? t.spaces.get(text.slice(start, i)) : null
+          if (space != null) {
+            link(t, seen, found, id, space, text)
+          }
+          start = i + 1
+        }
+      }
+    }
+  }
+  return found
+}
+
+function link(t: schema.Tree, mut seen: Map<int, bool>, mut found: string[], id: int, to: int, name: string) {
+  const from = syntax.unit(t, t.nodes[id].tok)
+  const key = from * 1048576 + to
+  if (from != to && !seen.has(key)) {
+    seen.set(key, true)
+    found.push(String(from) + "\t" + t.files[from].path + "\t" + String(to) + "\t" + t.files[to].path + "\t" + String((t.nodes[id].tok >> 3) - t.starts[from]) + "\t" + name)
+  }
 }
 
 function word(c: int): bool {

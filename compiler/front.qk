@@ -1,4 +1,4 @@
-type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], found?: probe.Found }
+type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], found?: probe.Found, links?: string[] }
 
 type Outcome = { pieces: schema.Piece[], whole: bool, claims: bool }
 
@@ -193,6 +193,9 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   if (b.error != "" || check) {
     if (ask.path != "") {
       return last(t, { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [], found: probe.answer(tree, ask) })
+    }
+    if (ask.links == true && b.error == "") {
+      return last(t, { program: program, error: "", lacks: "", claims: b.claims, meter: timing, doors: [], links: probe.links(tree) })
     }
     return last(t, { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [] })
   }
