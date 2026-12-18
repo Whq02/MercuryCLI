@@ -14,6 +14,7 @@ type LaneRoad = {
   pin?: (id: string) => compatRoadCatalogue.Pin | null,
   tally: bool,
   replay?: bool,
+  details?: bool,
   replays?: (id: string) => bool,
   headers?: ((conversationKey: string) => Map<string, string> uses shell, random fails shell.NotStarted),
   admit?: ((id: string, snapshot: compatRoadCatalogue.Snapshot | null) => compatChatCallModel.Verdict uses shell, secrets fails shell.NotStarted),

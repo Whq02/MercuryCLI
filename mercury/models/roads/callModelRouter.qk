@@ -107,6 +107,7 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   }
   let headers: Map<string, string> = new Map()
   let sender = connectwire.empty()
+  let bound = target
   const way = roadList.way(road.kind)
   if (target.wire == "anthropic") {
     headers = anthropicClientFactory.defaultHeaders(road, request.betas ?? "")
@@ -125,6 +126,9 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     }
   } else {
     const key = typed == null ? signin.credential(account) : typed
+    if (target.family == "openrouter") {
+      bound = { ...target, account: credentialIdentity.credentialFingerprint(key) }
+    }
     if (target.auth == "bearer") {
       headers.set("authorization", `Bearer ${key}`)
     } else if (target.auth == "basic") {
@@ -161,7 +165,7 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     return driver.openWith({ ...planned, systemText: zenResponsesTransport.zenSystemText(contract, target.model) }, target, headers, streamWindows(target, request), sender, road, bases)
   }
   const chatSystem = target.wire == "completions" || target.wire == "generatecontent" ? prepare.chatSystemOf(contract, target.family, false) : null
-  return driver.openWith({ ...planned, chatSystem }, target, headers, streamWindows(target, request), sender, road, bases)
+  return driver.openWith({ ...planned, chatSystem }, bound, headers, streamWindows(target, request), sender, road, bases)
 }
 
 function spelt(wire: string, forced: toolRules.SettledChoice): string | null {

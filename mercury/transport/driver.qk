@@ -207,7 +207,8 @@ function permits(target: route.Target, effort: string): bool {
 }
 
 function binding(t: route.Target): string {
-  return `${t.wire}/${t.family}/${t.model}`
+  const account = t.account
+  return account == null ? `${t.wire}/${t.family}/${t.model}` : `${t.wire}/${t.family}/${t.model}@${t.host}:${t.port}${t.path}#${account}`
 }
 
 function media(wire: string): string {
