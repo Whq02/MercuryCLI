@@ -1,4 +1,4 @@
-type CommandSuggestionItem = { id: string, commandInput: string, displayText: string, description: string, name: string }
+type CommandSuggestionItem = { id: string, commandInput: string, displayText: string, description: string, name: string, command: commands.Command }
 
 type Ranked = { command: commands.Command, tier: int, tieBreak: int, score: float, order: int }
 
@@ -29,7 +29,12 @@ function formatCommand(name: string): string {
 }
 
 function suggestionIdentifier(command: commands.Command): string {
-  return `${commands.getCommandName(command)}-${command.type}`
+  const name = commands.getCommandName(command)
+  if (command.type == "prompt") {
+    const repository = command.extensionName ?? ""
+    return `${name}-${command.source ?? "builtin"}${repository != "" ? `-${repository}` : ""}`
+  }
+  return `${name}-${command.type}`
 }
 
 function toSuggestionItem(command: commands.Command, typedQuery: string, commandInput: string): CommandSuggestionItem {
@@ -41,7 +46,9 @@ function toSuggestionItem(command: commands.Command, typedQuery: string, command
       aliasSuffix = ` (${matchedAlias})`
     }
   }
-  return { id: suggestionIdentifier(command), commandInput, displayText: `/${name}${aliasSuffix}`, description: commands.formatDescriptionWithSource(command), name }
+  const argNames = command.argNames ?? []
+  const description = commands.formatDescriptionWithSource(command) + (command.type == "prompt" && argNames.length > 0 ? ` (arguments: ${argNames.join(", ")})` : "")
+  return { id: suggestionIdentifier(command), commandInput, displayText: `/${name}${aliasSuffix}`, description, name, command }
 }
 
 function ratio(a: int, b: int): float {
@@ -219,10 +226,7 @@ function isNameAnchoredSuggestion(input: string, suggestion: CommandSuggestionIt
   if (fragment == "") {
     return true
   }
-  const command = commands.findCommand(suggestion.name, commands.builtinCommands())
-  if (command == null) {
-    return false
-  }
+  const command = suggestion.command
   const name = commands.getCommandName(command).toLowerCase()
   if (name.startsWith(fragment) || nameParts(name).some(part => part.startsWith(fragment))) {
     return true

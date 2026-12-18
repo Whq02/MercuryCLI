@@ -421,6 +421,7 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.system = files.system()
   state.terminal = shell.env("TERM_PROGRAM") == "vscode" ? "vscode" : ""
   state.shiftEnter = composerConfig.supportsShiftEnter()
+  state.commands = commands.getCommands(filesCwd.getOriginalCwd())
   state.depth = compositor.depth()
   messagesMarkdown.detect()
   SystemAPIErrorMessage.detect()

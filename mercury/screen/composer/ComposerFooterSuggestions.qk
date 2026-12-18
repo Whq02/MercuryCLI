@@ -1,11 +1,11 @@
 const OVERLAY_MAX_ITEMS = 5
 
-function StandardRow(item: commandSuggestions.CommandSuggestionItem, columns: int, nameColumn: int, selected: bool, tokens: mercuryTokens.Tokens, theme: themeTheme.Theme): string {
+function StandardRow(displayText: string, description: string, columns: int, nameColumn: int, selected: bool, tokens: mercuryTokens.Tokens, theme: themeTheme.Theme): string {
   const nameLimit = max(0, nameColumn - 2)
-  const trimmedName = glyphs.displayWidth(item.displayText) > nameLimit ? glyphs.truncateToWidth(item.displayText, nameLimit) : item.displayText
+  const trimmedName = glyphs.displayWidth(displayText) > nameLimit ? glyphs.truncateToWidth(displayText, nameLimit) : displayText
   const paddedName = glyphs.padTo(trimmedName, max(nameColumn, glyphs.displayWidth(trimmedName)))
   const descriptionBudget = max(0, columns - nameColumn - 4)
-  const collapsed = item.description.split("\n").join(" ").trim()
+  const collapsed = description.split("\n").join(" ").trim()
   const descriptionText = collapsed != "" && descriptionBudget > 0 ? glyphs.truncateToWidth(collapsed, descriptionBudget) : ""
   const quiet = ThemedText.dim()
   if (!selected) {
@@ -34,7 +34,7 @@ function ComposerFooterSuggestions(suggestions: commandSuggestions.CommandSugges
   const nameColumn = min(columns * 2 / 5, widestName + 5)
   let rows: string[] = []
   for (let i = start; i < min(suggestions.length, start + visibleCount); i += 1) {
-    rows.push(click.bare(" \u{258f}" + StandardRow(suggestions[i], columns, nameColumn, i == selected, tokens, theme), `type ${commandSuggestions.formatCommand(suggestions[i].name)}`))
+    rows.push(click.bare(" \u{258f}" + StandardRow(suggestions[i].displayText, suggestions[i].description, columns, nameColumn, i == selected, tokens, theme), `type ${commandSuggestions.formatCommand(suggestions[i].name)}`))
   }
   if (hasOverflow) {
     const counterIndex = min(max(1, selected + 1), suggestions.length)
@@ -72,7 +72,7 @@ function UnifiedSuggestions(suggestions: fileSuggestions.SuggestionItem[], selec
   let rows: string[] = []
   for (let i = start; i < min(suggestions.length, start + visibleCount); i += 1) {
     const item = suggestions[i]
-    const drawn = item.id.startsWith("file-") ? UnifiedRow(item, columns, i == selected, tokens, theme) : StandardRow({ id: item.id, commandInput: "", displayText: item.displayText, description: item.description, name: "" }, columns, nameColumn, i == selected, tokens, theme)
+    const drawn = item.id.startsWith("file-") ? UnifiedRow(item, columns, i == selected, tokens, theme) : StandardRow(item.displayText, item.description, columns, nameColumn, i == selected, tokens, theme)
     rows.push(click.zone(" \u{258f}" + drawn, `suggest ${i}`))
   }
   if (hasOverflow) {
