@@ -1,0 +1,395 @@
+type CrashOrigin = "app-root" | "message-boundary" | "boot" | "surface" | "uncaught-exception" | "unhandled-rejection" | "settings-popup"
+
+type CrashConversation = { sessionId: string, transcriptPath: string | null }
+
+type CrashReportFile = {
+  origin: string,
+  at: string,
+  message: string,
+  stack: string | null,
+  componentStack: string | null,
+  component: string | null,
+  version: string | null,
+  platform: string,
+  sessionId: string | null,
+  transcriptPath: string | null,
+  cwd: string | null,
+  surface: string | null,
+  pid: int,
+  argv1: string | null
+}
+
+type CrashReportRead = { origin?: string, at?: string, message?: string, component?: string, sessionId?: string, cwd?: string, pid?: int, transcriptPath?: string }
+
+type CrashReportSummary = { file: string, origin: string, at: string, message: string, component: string | null, sessionId: string | null, cwd: string | null, pid: int | null, transcriptPath: string | null }
+
+type CrashTranscriptRoad = "recorded" | "report" | "registry" | "moved" | "project"
+
+type CrashTranscriptResolution = { sessionId: string, transcriptPath: string, road: CrashTranscriptRoad }
+
+type CrashTranscriptOptions = {
+  projectDirOf: (cwd: string) => string | null uses files, shell,
+  currentCwd: string,
+  excludeSessionIds: string[],
+  clearedAt: (sessionId: string) => int | null uses files, shell,
+  notAfterMs: int | null,
+  sessionsDir: string | null
+}
+
+type TranscriptCandidate = { sessionId: string, transcriptPath: string, mtimeMs: int, bornMs: int }
+
+type RegistryRecord = { pid?: int, sessionId?: string, cwd?: string }
+
+const KEEP = 20
+
+const NOTICE_MARKER = ".boot-noticed"
+
+const TRANSCRIPT_NAME = regex.compile("^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\.jsonl$", "i")
+
+const COMPONENT_LINE = regex.compile("^(?:in|at)\\s+([A-Za-z0-9_$.]+)", "")
+
+let lastReportPath: string | null = null
+
+let lastReportRefusal: string | null = null
+
+let conversationLocator: (() => CrashConversation | null uses files, shell, random) | null = null
+
+door function lastCrashReportPath(): string | null {
+  return lastReportPath
+}
+
+door function lastCrashReportRefusal(): string | null {
+  return lastReportRefusal
+}
+
+door function setCrashConversationLocator(locator: (() => CrashConversation | null uses files, shell, random) | null) {
+  conversationLocator = locator
+}
+
+door function crashConversationLocator(): (() => CrashConversation | null uses files, shell, random) | null {
+  return conversationLocator
+}
+
+door function noteWritten(file: string) {
+  lastReportPath = file
+  lastReportRefusal = null
+}
+
+door function noteRefused(why: string) {
+  lastReportRefusal = why
+}
+
+function style(): paths.Style uses files {
+  return filesPath.style()
+}
+
+function crashReportDir(): string uses files, shell {
+  return paths.join(style(), settings.home() ?? "", "crashes")
+}
+
+function crashReportDirDisplay(): string uses files, shell {
+  const dir = crashReportDir()
+  const home = filesPath.homedir()
+  const sep = style() == "windows" ? "\\" : "/"
+  return home != "" && dir.startsWith(`${home}${sep}`) ? `~${dir.slice(home.length, dir.length)}` : dir
+}
+
+function failingComponentOf(componentStack: string | null): string | null {
+  if (componentStack == null || componentStack == "") {
+    return null
+  }
+  for (const line of componentStack.split("\n")) {
+    const text = line.trim()
+    const m = regex.find(COMPONENT_LINE, text, 0)
+    const name = m != null ? regex.group(m, text, 1) : null
+    if (name != null && name != "") {
+      return name
+    }
+  }
+  return null
+}
+
+function locateConversation(): CrashConversation | null uses files, shell, random {
+  const locator = crashConversationLocator()
+  if (locator == null) {
+    return null
+  }
+  const located = locator()
+  return located != null && located.sessionId != "" ? located : null
+}
+
+function persistCrashReport(what: string, where: string, origin: CrashOrigin, surface: string | null = null, componentStack: string | null = null) uses files, shell, clock, random, screen {
+  const dir = crashReportDir()
+  const now = clock.now()
+  const conversation = locateConversation()
+  const report: CrashReportFile = {
+    origin,
+    at: dates.format(now) ?? "",
+    message: what,
+    stack: where == "" ? null : `${what}\n    at ${where}`,
+    componentStack,
+    component: failingComponentOf(componentStack),
+    version: product.MERCURY_VERSION,
+    platform: `${files.target()} quicksilver`,
+    sessionId: conversation?.sessionId ?? processState.getSessionId(),
+    transcriptPath: conversation?.transcriptPath ?? null,
+    cwd: filesCwd.getCwd(""),
+    surface,
+    pid: shell.self(),
+    argv1: debugLog.givenArgs().at(0) ?? null
+  }
+  const file = paths.join(style(), dir, `crash-${now}-${origin}.json`)
+  try {
+    folders.make(dir)
+    files.write(file, slowOperations.jsonStringify(json.parse(json.stringify(report)), 2))
+  } catch (e) {
+    noteRefused(`${e}`)
+    return
+  }
+  noteWritten(file)
+  let all: string[] = []
+  try {
+    for (const entry of files.list(dir)) {
+      if (entry.name.startsWith("crash-")) {
+        all.push(entry.name)
+      }
+    }
+  } catch (listErr) {
+    debugLog.logForDebugging(`[crashReport] prune listing failed: ${listErr}`, "debug")
+    return
+  }
+  all.sort()
+  for (const stale of all.slice(0, Math.max(0, all.length - KEEP))) {
+    files.remove(paths.join(style(), dir, stale)) catch (pruneErr) {
+      debugLog.logForDebugging(`[crashReport] prune failed for ${stale}: ${pruneErr}`, "debug")
+    }
+  }
+}
+
+function summaryOf(file: string): CrashReportSummary uses files {
+  const unreadable: CrashReportSummary = { file, origin: "unknown", at: "unknown", message: "(unreadable report)", component: null, sessionId: null, cwd: null, pid: null, transcriptPath: null }
+  const text = files.read(file) catch {
+    return unreadable
+  }
+  const parsed = json.parse<CrashReportRead>(text) catch {
+    return unreadable
+  }
+  const pid = parsed.pid
+  return {
+    file,
+    origin: parsed.origin ?? "unknown",
+    at: parsed.at ?? "unknown",
+    message: parsed.message ?? "(no message)",
+    component: parsed.component ?? null,
+    sessionId: parsed.sessionId != null && parsed.sessionId != "" ? parsed.sessionId : null,
+    cwd: parsed.cwd != null && parsed.cwd != "" ? parsed.cwd : null,
+    pid: pid != null && pid > 0 ? pid : null,
+    transcriptPath: parsed.transcriptPath != null && parsed.transcriptPath != "" ? parsed.transcriptPath : null
+  }
+}
+
+function readCrashReportsStrict(limit: int): CrashReportSummary[] uses files, shell fails files.Denied {
+  const dir = crashReportDir()
+  const entries = files.list(dir) catch (e: files.NotFound) {
+    return []
+  }
+  let names: string[] = []
+  for (const entry of entries) {
+    if (entry.name.startsWith("crash-") && entry.name.endsWith(".json")) {
+      names.push(entry.name)
+    }
+  }
+  names.sort()
+  names.reverse()
+  return names.slice(0, limit).map(name => summaryOf(paths.join(style(), dir, name)))
+}
+
+function listCrashReports(limit: int = 20): CrashReportSummary[] uses files, shell {
+  return readCrashReportsStrict(limit) catch {
+    return []
+  }
+}
+
+function transcriptIfPresent(dir: string, sessionId: string): string | null uses files {
+  const candidate = paths.join(style(), dir, `${sessionId}.jsonl`)
+  const s = files.stat(candidate) catch {
+    return null
+  }
+  return s.kind == "file" ? candidate : null
+}
+
+function transcriptIfPresentAt(path: string): bool uses files {
+  const s = files.stat(path) catch {
+    return false
+  }
+  return s.kind == "file"
+}
+
+function projectDirsOf(cwd: string | null, opts: CrashTranscriptOptions): string[] uses files, shell {
+  let dirs: string[] = []
+  for (const at of [cwd ?? "", opts.currentCwd]) {
+    if (at == "") {
+      continue
+    }
+    const dir = opts.projectDirOf(at)
+    if (dir != null && !dirs.includes(dir)) {
+      dirs.push(dir)
+    }
+  }
+  return dirs
+}
+
+function transcriptsIn(dir: string, opts: CrashTranscriptOptions): TranscriptCandidate[] uses files {
+  let out: TranscriptCandidate[] = []
+  const names = files.list(dir) catch {
+    return out
+  }
+  for (const entry of names) {
+    const m = regex.find(TRANSCRIPT_NAME, entry.name, 0)
+    const id = m != null ? regex.group(m, entry.name, 1) : null
+    if (id == null || opts.excludeSessionIds.includes(id)) {
+      continue
+    }
+    const path = paths.join(style(), dir, entry.name)
+    const st = files.stat(path) catch {
+      continue
+    }
+    if (st.kind != "file" || st.size == 0) {
+      continue
+    }
+    const mtimeMs = st.modified / 1000000
+    const bornMs = st.created > 0 ? Math.min(st.created / 1000000, mtimeMs) : mtimeMs
+    if (opts.notAfterMs != null && bornMs > opts.notAfterMs) {
+      continue
+    }
+    out.push({ sessionId: id, transcriptPath: path, mtimeMs, bornMs })
+  }
+  return out
+}
+
+function registrySession(pid: int, opts: CrashTranscriptOptions): RegistryRecord | null uses files, shell {
+  const file = paths.join(style(), opts.sessionsDir ?? paths.join(style(), settings.home() ?? "", "sessions"), `${pid}.json`)
+  const text = files.read(file) catch {
+    return null
+  }
+  const record = json.parse<RegistryRecord>(text) catch {
+    return null
+  }
+  if (record.pid != pid || record.sessionId == null || record.sessionId == "") {
+    return null
+  }
+  return { pid, sessionId: record.sessionId, cwd: record.cwd != null && record.cwd != "" ? record.cwd : null }
+}
+
+function resolveCrashTranscript(report: CrashReportSummary, opts: CrashTranscriptOptions): CrashTranscriptResolution | null uses files, shell {
+  const recorded = report.transcriptPath
+  const reportedId = report.sessionId
+  if (recorded != null && reportedId != null && !opts.excludeSessionIds.includes(reportedId)) {
+    if (transcriptIfPresentAt(recorded)) {
+      return { sessionId: reportedId, transcriptPath: recorded, road: "recorded" }
+    }
+  }
+  const dirs = projectDirsOf(report.cwd, opts)
+  let cleared: CrashTranscriptResolution | null = null
+  if (reportedId != null && !opts.excludeSessionIds.includes(reportedId)) {
+    const clearedAtMs = opts.clearedAt(reportedId)
+    for (const dir of dirs) {
+      const path = transcriptIfPresent(dir, reportedId)
+      if (path == null) {
+        continue
+      }
+      const found: CrashTranscriptResolution = { sessionId: reportedId, transcriptPath: path, road: "report" }
+      if (clearedAtMs == null) {
+        return found
+      }
+      cleared = found
+      break
+    }
+    if (clearedAtMs != null) {
+      let fromId = reportedId
+      let fromMs = clearedAtMs
+      let moved: TranscriptCandidate | null = null
+      for (let hop = 0; hop < 12; hop += 1) {
+        let next: TranscriptCandidate | null = null
+        for (const dir of dirs) {
+          const later = transcriptsIn(dir, opts).filter(c => c.sessionId != fromId && c.bornMs >= fromMs - 1000).sorted((a, b) => a.bornMs - b.bornMs)
+          if (later.length > 0) {
+            next = later[0]
+            break
+          }
+        }
+        if (next == null) {
+          break
+        }
+        moved = next
+        const nextMs = opts.clearedAt(next.sessionId)
+        if (nextMs == null) {
+          break
+        }
+        fromId = next.sessionId
+        fromMs = nextMs
+      }
+      if (moved != null) {
+        return { sessionId: moved.sessionId, transcriptPath: moved.transcriptPath, road: "moved" }
+      }
+      if (cleared != null) {
+        return cleared
+      }
+    }
+  }
+  const pid = report.pid
+  if (pid != null) {
+    const registered = registrySession(pid, opts)
+    const registeredId = registered?.sessionId
+    if (registered != null && registeredId != null && !opts.excludeSessionIds.includes(registeredId)) {
+      const registryDirs = registered.cwd != null ? projectDirsOf(registered.cwd, opts) : dirs
+      for (const dir of registryDirs.concat(dirs)) {
+        const path = transcriptIfPresent(dir, registeredId)
+        if (path != null) {
+          return { sessionId: registeredId, transcriptPath: path, road: "registry" }
+        }
+      }
+    }
+  }
+  const crashProject = report.cwd != null ? projectDirsOf(report.cwd, { ...opts, currentCwd: report.cwd }) : dirs
+  let crashedAtMs = -1
+  try {
+    crashedAtMs = dates.parse(report.at)
+  } catch (e: dates.BadDate) {
+  }
+  for (const dir of crashProject) {
+    const newest = transcriptsIn(dir, opts).filter(c => crashedAtMs < 0 || c.bornMs <= crashedAtMs + 60000).sorted((a, b) => b.mtimeMs - a.mtimeMs)
+    if (newest.length > 0) {
+      return { sessionId: newest[0].sessionId, transcriptPath: newest[0].transcriptPath, road: "project" }
+    }
+  }
+  return null
+}
+
+function unnoticedCrashReports(): CrashReportSummary[] uses files, shell fails files.Denied {
+  const dir = crashReportDir()
+  let noticedAt = 0
+  try {
+    noticedAt = files.stat(paths.join(style(), dir, NOTICE_MARKER)).modified
+  } catch (e: files.NotFound) {
+  }
+  let out: CrashReportSummary[] = []
+  for (const report of readCrashReportsStrict(KEEP)) {
+    try {
+      if (files.stat(report.file).modified > noticedAt) {
+        out.push(report)
+      }
+    } catch (e: files.NotFound) {
+    }
+  }
+  return out
+}
+
+function markCrashReportsNoticed() uses files, shell, clock {
+  const dir = crashReportDir()
+  try {
+    folders.make(dir)
+    files.write(paths.join(style(), dir, NOTICE_MARKER), dates.format(clock.now()) ?? "")
+  } catch {
+  }
+}

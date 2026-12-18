@@ -391,6 +391,7 @@ function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, 
   try {
     landing = await board
   } catch (e: Fault) {
+    crashReport.persistCrashReport(e.what, e.at, "surface", "concourse")
     f.note = `sessions stopped: ${e.what} at ${e.at}`
   }
   f.previous = compositor.start()

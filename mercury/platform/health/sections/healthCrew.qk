@@ -138,6 +138,14 @@ function configHome(): healthReport.CheckResult uses files, shell {
   if (!globalFile.startsWith(home)) {
     problems.push(`global config ${globalFile} lives OUTSIDE the resolved home \u{2014} config identity split`)
   }
+  const dDir = controlSocket.daemonDir()
+  if (!dDir.startsWith(home)) {
+    problems.push(`daemon dir ${dDir} outside the resolved home \u{2014} daemon-plane split`)
+  }
+  const crashDir = crashReport.crashReportDir()
+  if (!crashDir.startsWith(home)) {
+    problems.push(`crash dir ${crashDir} outside the resolved home \u{2014} forensics split`)
+  }
   if (problems.length > 0) {
     return { status: "fail", evidence: problems.join(" \u{b7} "), fix: "The config home resolved two ways \u{2014} report this with `mercury health --json`." }
   }
