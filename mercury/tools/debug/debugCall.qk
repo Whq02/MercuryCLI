@@ -2,6 +2,7 @@ const READ_MEMORY_MAX_BYTES = 4096
 const READ_MEMORY_DEFAULT_BYTES = 256
 const DISASSEMBLE_MAX_INSTRUCTIONS = 64
 const DISASSEMBLE_DEFAULT_INSTRUCTIONS = 16
+const CONSOLE_COMMAND = regex.compile("^\\s*`?\\s*!\\s*(?=\\S)([\\s\\S]+)$", "")
 const DEBUGGEE_TEXT_FIELDS = ["expression", "value", "condition", "hitCondition", "logMessage"]
 
 type Letter = { input: json.Value, owner: string, cwd: string, allowed: bool, confined: bool, env?: Map<string, string>, module?: string }
@@ -593,24 +594,8 @@ function customRequestArguments(body: string | null): json.Value {
 }
 
 function consoleCommand(text: string): string | null {
-  let i = 0
-  while (i < text.length && " \t\n\r\f\u{b}".includes(text[i])) {
-    i += 1
-  }
-  if (i < text.length && text[i] == "`") {
-    i += 1
-  }
-  while (i < text.length && " \t\n\r\f\u{b}".includes(text[i])) {
-    i += 1
-  }
-  if (i >= text.length || text[i] != "!") {
-    return null
-  }
-  i += 1
-  while (i < text.length && " \t\n\r\f\u{b}".includes(text[i])) {
-    i += 1
-  }
-  return i < text.length ? text.slice(i) : null
+  const taken = regex.find(CONSOLE_COMMAND, text, 0)
+  return taken == null ? null : regex.group(taken, text, 1)
 }
 
 function launchedCommand(given: json.Value): string | null {
