@@ -20,6 +20,7 @@ const WINDOW = 8
 const SWAPPING = "swapping"
 const CARD_WIDTH = 26
 const SWITCH = "switch "
+const PRUNE = "prune"
 
 function shellInteriorWidth(columns: int): int {
   return max(40, columns - 4)
@@ -169,6 +170,9 @@ function press(s: State, key: keys.Key): Pressed {
   }
   if (typed == "a") {
     return kept(moveTo({ ...s, scope: s.scope == "project" ? "all" : "project" }, 0))
+  }
+  if (typed == "d") {
+    return { state: s, order: PRUNE, run: "" }
   }
   return kept(s)
 }
