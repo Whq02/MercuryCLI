@@ -240,10 +240,10 @@ function parseAgentFromJson(name: string, definition: json.Value, source: agentD
   }
   const modeRaw = wirecore.at(definition, "permissionMode")
   if (modeRaw != null) {
-    if (modeRaw.kind != "string" || !permissions.PERMISSION_MODES.some(mode => mode == modeRaw.string)) {
+    if (modeRaw.kind != "string" || !(permissionMode.isRemovedMode(modeRaw.string) || permissions.PERMISSION_MODES.some(mode => mode == modeRaw.string))) {
       return null
     }
-    fields.permissionMode = modeRaw.string
+    fields.permissionMode = permissionMode.permissionModeFromString(modeRaw.string)
   }
   const turns = wirecore.at(definition, "maxTurns")
   if (turns != null) {

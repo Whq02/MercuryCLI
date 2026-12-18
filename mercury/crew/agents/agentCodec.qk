@@ -272,8 +272,8 @@ function extractFields(frontmatter: Map<string, json.Value>, mut diagnostics: ag
   }
   if (frontmatter.has("permissionMode")) {
     const modeRaw = frontmatter.get("permissionMode") ?? null
-    if (modeRaw != null && modeRaw.kind == "string" && permissions.PERMISSION_MODES.some(mode => mode == modeRaw.string)) {
-      fields.permissionMode = modeRaw.string
+    if (modeRaw != null && modeRaw.kind == "string" && (permissionMode.isRemovedMode(modeRaw.string) || permissions.PERMISSION_MODES.some(mode => mode == modeRaw.string))) {
+      fields.permissionMode = permissionMode.permissionModeFromString(modeRaw.string)
     } else {
       diag(diagnostics, entries, lines, "error", "invalid-permission-mode", "permissionMode", `Invalid permissionMode '${text(modeRaw)}'. Valid options: ${permissions.PERMISSION_MODES.join(", ")}`)
     }
