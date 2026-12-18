@@ -1,0 +1,45 @@
+type AppliedFix = { id: string, label: string, plan: string, remedyClass: "safe" | "destructive", applied: healthCertCore.RemedyOutcome, verified: healthCertCore.RemedyOutcome | null }
+
+type Skipped = { id: string, reason: string }
+
+type HeadlessFixResult = { fixes: AppliedFix[], skipped: Skipped[] }
+
+function healthFixEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_HEALTH_FIX")
+}
+
+function applyRemedy(check: healthCertCore.HealthCheck): AppliedFix uses files, shell, clock {
+  const remedy = check.remedy
+  if (remedy == null) {
+    return { id: check.id, label: check.label, plan: "(no remedy attached)", remedyClass: "safe", applied: { ok: false, note: "check carries no executable remedy" }, verified: null }
+  }
+  const applied = remedy.apply()
+  const verified = applied.ok ? remedy.verify() : null
+  return { id: check.id, label: check.label, plan: remedy.plan, remedyClass: remedy.class, applied, verified }
+}
+
+function runHeadlessFix(cert: healthCertCore.HealthCertificate, only: string | null, yes: bool): HeadlessFixResult uses files, shell, clock {
+  let result: HeadlessFixResult = { fixes: [], skipped: [] }
+  if (!healthFixEnabled()) {
+    result.skipped.push({ id: "*", reason: "MERCURY_HEALTH_FIX=0 \u{2014} diagnose-only" })
+    return result
+  }
+  for (const check of healthCertCore.flattenChecks(cert.sections)) {
+    if (only != null && check.id != only) {
+      continue
+    }
+    const remedy = check.remedy
+    if (!healthCertCore.isFixable(check) || remedy == null) {
+      if (only != null) {
+        result.skipped.push({ id: check.id, reason: `not fixable (status ${check.status}${remedy != null ? "" : ", no remedy"})` })
+      }
+      continue
+    }
+    if (!healthCertCore.remedyPermitted(remedy, yes)) {
+      result.skipped.push({ id: check.id, reason: "destructive \u{2014} requires --yes" })
+      continue
+    }
+    result.fixes.push(applyRemedy(check))
+  }
+  return result
+}
