@@ -414,3 +414,12 @@ src/tools/ast-search/call.ts -> mercury/tools/ast-search/astSearchCall.qk
 src/tools/ast-search/prompt.ts -> mercury/tools/ast-search/astSearchPrompt.qk
 src/tools/kit/names/astSearch.ts -> mercury/tools/kit/names/namesAstSearch.qk
 src/tools/write/parseCheck.ts -> mercury/tools/write/parseCheck.qk
+src/tools/engines/structure/astPatterns.ts -> mercury/tools/engines/structure/astPatterns.qk
+src/tools/engines/structure/ast-patterns/rewriteParts.ts -> mercury/tools/engines/structure/ast-patterns/astRewriteParts.qk
+src/tools/engines/structure/ast-patterns/singleRewrite.ts -> mercury/tools/engines/structure/ast-patterns/astSingleRewrite.qk (releaseCompiled has nothing to free here)
+src/tools/engines/structure/ast-patterns/batchRewrite.ts -> mercury/tools/engines/structure/ast-patterns/astBatchRewrite.qk
+src/tools/engines/structure/transform.ts -> mercury/tools/engines/structure/structureTransform.qk (Edit, digestOf, lineExtendedRange, applyEdits; Structure's transforms come with the Structure tool)
+src/tools/ast-edit/AstEditTool.ts -> mercury/tools/ast-edit/AstEditTool.qk
+src/tools/ast-edit/call.ts -> mercury/tools/ast-edit/astEditCall.qk
+src/tools/ast-edit/prompt.ts -> mercury/prompts.qk (astEditDescription)
+src/tools/kit/names/astEdit.ts -> mercury/tools/kit/names/namesAstEdit.qk

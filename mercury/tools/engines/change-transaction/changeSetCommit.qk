@@ -363,3 +363,13 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
   }
   return { ...outcome("indeterminate"), reason: failure, divergedPaths: unrestored, landedPaths }
 }
+
+type VerbatimCommitFile = { canonicalPath: string, originalText: string, plannedText: string }
+
+function runVerbatimTextCommit(ownerKey: string, source: string, files: VerbatimCommitFile[]): CommitOutcome uses files, shell, clock, random {
+  let targets: CommitTarget[] = []
+  for (const f of files) {
+    targets.push({ canonicalPath: f.canonicalPath, originalDigest: hash.sha256Hex(f.originalText), plannedDigest: hash.sha256Hex(f.plannedText), originalBytes: f.originalText, plannedBytes: f.plannedText, kind: "write" })
+  }
+  return runTextChangeSetCommit({ ownerKey, source, planDigest: commitPlanDigest(targets), targets })
+}

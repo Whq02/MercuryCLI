@@ -1,0 +1,333 @@
+const WHITESPACE = regex.compile("\\s+", "")
+const OUT_REFERENCES = regex.compile("^out references ", "")
+
+type RewriteAsk = { pattern: string, rewrite: string, rules: astRewriteParts.AstRewriteRule[] | null }
+
+type Planned = { plan: astRewriteParts.AstRewritePlan | null, refused: string }
+
+let grammarEngine: grammarFacility.LoadedEngine | null = null
+
+door function planAstRewrite(scope: astScope.AstScope, ask: RewriteAsk): astRewriteParts.AstRewritePlan uses files fails astScope.AstRefused {
+  if (grammarEngine == null) {
+    grammarEngine = grammarFacility.loadGrammarEngine() catch (e: grammarFacility.Unavailable) {
+      fail astScope.AstRefused { refused: e.note }
+    }
+  }
+  const rules = ask.rules
+  const planned = rules != null ? astBatchRewrite.planAstBatchRewrite(grammarEngine, scope, rules) : planSingle(grammarEngine, scope, ask.pattern, ask.rewrite)
+  const plan = planned.plan
+  if (plan == null) {
+    fail astScope.AstRefused { refused: planned.refused }
+  }
+  return plan
+}
+
+function refused(words: string): Planned {
+  return { plan: null, refused: words }
+}
+
+function squeezed(text: string): string {
+  return regex.replace(WHITESPACE, text, "")
+}
+
+function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.AstScope, singlePattern: string, singleRewrite: string): Planned uses files {
+  if (regex.test(astRewriteParts.ANON_IN_REWRITE, singleRewrite)) {
+    return refused(prompts.AST_REWRITE_ANONYMOUS)
+  }
+  const search = astPatternSearch.searchWith(engine, scope, { pattern: singlePattern, matchCap: astLanguages.AST_BOUNDS.editMaxMatches + 1, recover: true, retainSource: true, recoveredApart: true })
+  const bounds = astLanguages.AST_BOUNDS
+  let damaged: string[] = []
+  for (const file of search.recovered) {
+    damaged.push(file.rel)
+  }
+  let order: string[] = []
+  let byFile: Map<string, astPatternSearch.AstMatch[]> = new Map()
+  let parsedMatches = 0
+  for (const m of search.matches) {
+    if (!byFile.has(m.rel)) {
+      order.push(m.rel)
+    }
+    let list = byFile.get(m.rel) ?? []
+    list.push(m)
+    byFile.set(m.rel, list)
+    if (!damaged.includes(m.rel)) {
+      parsedMatches += 1
+    }
+  }
+  if (parsedMatches > bounds.editMaxMatches) {
+    return refused(prompts.astTooManyMatches(bounds.editMaxMatches, "pattern"))
+  }
+  let parsedFiles = 0
+  for (const rel of order) {
+    if (!damaged.includes(rel)) {
+      parsedFiles += 1
+    }
+  }
+  if (parsedFiles > bounds.editMaxFiles) {
+    return refused(prompts.astTooManyFiles(parsedFiles, bounds.editMaxFiles))
+  }
+  let pastNote = ""
+  let pastRefusal = ""
+  if (search.matches.length > bounds.editMaxMatches) {
+    pastNote = prompts.astPastMatches(bounds.editMaxMatches)
+    pastRefusal = prompts.astTooManyMatches(bounds.editMaxMatches, "pattern")
+  } else if (order.length > bounds.editMaxFiles) {
+    pastNote = prompts.astPastFiles(bounds.editMaxFiles)
+    pastRefusal = prompts.astTooManyFiles(order.length, bounds.editMaxFiles)
+  }
+  let patternCache: Map<string, polyglotQuery.Compiled> = new Map()
+  let rewriteCache: Map<string, polyglotQuery.Compiled> = new Map()
+  let shapeByLang: Map<string, astSingleRewrite.ShapeSlot> = new Map()
+  let terminatorByLang: Map<string, bool> = new Map()
+  const encodedPattern = structurePattern.encodePattern(singlePattern)
+  const encodedRewrite = structurePattern.encodePattern(singleRewrite)
+  let rewritten: astRewriteParts.AstRewriteFile[] = []
+  let leftOut: astRender.LeftOut[] = []
+  let leftOutMatches = 0
+  let unchangedMatches = 0
+  let inPlaceMatches = 0
+  for (const rel of order.sorted((a, b) => polyglotQuery.localeCompare(a, b))) {
+    let list = byFile.get(rel) ?? []
+    const first = list[0]
+    let lang: grammarRegistry.GrammarRegistryEntry | null = null
+    for (const f of scope.files) {
+      if (lang == null && f.rel == rel) {
+        lang = f.lang
+      }
+    }
+    if (lang == null) {
+      lang = grammarFacility.patternLanguageForFile(first.abs)
+    }
+    if (lang == null) {
+      return refused(prompts.astNoGrammarForFile(rel))
+    }
+    let recovery: astPatternSearch.Recovered | null = null
+    for (const r of search.recovered) {
+      if (recovery == null && r.rel == rel) {
+        recovery = r
+      }
+    }
+    if (recovery != null && pastNote != "") {
+      leftOut.push({ rel, note: pastNote, refusal: pastRefusal })
+      leftOutMatches += list.length
+      continue
+    }
+    let spans: grammarFacility.ParseErrorRegion[] = []
+    if (recovery != null) {
+      spans = recovery.errors
+    }
+    let before = ""
+    const retained = recovery == null ? null : recovery.source
+    if (retained != null) {
+      before = retained
+    } else {
+      try {
+        before = files.read(first.abs)
+      } catch (e: files.NotFound) {
+        return refused(prompts.astFileUnreadable(rel, polyglotQuery.nodeFailure(false, "open", first.abs)))
+      } catch (e: files.Denied) {
+        return refused(prompts.astFileUnreadable(rel, polyglotQuery.nodeFailure(true, "open", first.abs)))
+      }
+    }
+    list.sort((a, b) => a.startIndex != b.startIndex ? a.startIndex - b.startIndex : b.endIndex - a.endIndex)
+    let nested: astRender.LeftOut | null = null
+    for (let i = 1; i < list.length && nested == null; i += 1) {
+      const prev = list[i - 1]
+      const cur = list[i]
+      if (cur.startIndex < prev.endIndex) {
+        const refusal = prompts.astNestedMatch(rel, cur.startLine, prev.startLine, json.stringify(cur.text.split("\n")[0].slice(0, 60)), json.stringify(prev.text.split("\n")[0].slice(0, 60)))
+        if (recovery == null) {
+          return refused(refusal)
+        }
+        nested = { rel, note: prompts.astNestedNote(cur.startLine, cur.startCol, prev.startLine), refusal }
+      }
+    }
+    if (nested != null) {
+      leftOut.push(nested)
+      leftOutMatches += list.length
+      continue
+    }
+    if (recovery != null) {
+      let dirty: astPatternSearch.AstMatch | null = null
+      for (const match of list) {
+        if (dirty != null) {
+          continue
+        }
+        let touches = match.hasSyntaxError || spans.length == 0
+        for (const error of spans) {
+          if (astRewriteParts.touchesParseError(match.startIndex, match.endIndex, error)) {
+            touches = true
+          }
+        }
+        if (touches) {
+          dirty = match
+        }
+      }
+      if (dirty != null) {
+        leftOut.push({ rel, note: prompts.astTouchesNote(dirty.startLine, dirty.startCol), refusal: prompts.astTouchesError(rel, dirty.startLine, dirty.startCol, "") })
+        leftOutMatches += list.length
+        continue
+      }
+    }
+    const shape = astSingleRewrite.shapeFor(engine, shapeByLang, singleRewrite, encodedPattern, encodedRewrite, patternCache, rewriteCache, lang)
+    const keepsTerminator = astSingleRewrite.spansTerminator(engine, terminatorByLang, encodedPattern, patternCache, lang)
+    let tree: treesitter.Tree | null = null
+    if (shape != null) {
+      try {
+        const parsed = grammarFacility.parsePolyglot(engine, lang, before, false)
+        if (parsed.parseErrors.length == 0 || recovery != null) {
+          tree = parsed.tree
+        }
+      } catch (e: grammarFacility.Unavailable) {
+      }
+    }
+    let edits: structureTransform.Edit[] = []
+    let unchangedInFile = 0
+    let inPlaceInFile = 0
+    for (const m of list) {
+      let captureNames: string[] = []
+      let captures: structurePattern.CaptureSpan[] = []
+      for (const c of m.captures) {
+        captureNames.push(c.key)
+        captures.push({ key: c.key, startIndex: 0, endIndex: 0, text: c.text })
+      }
+      const substituted = structurePattern.substituteRewrite(singleRewrite, captures, captureNames.length > 0 ? captureNames : search.captureNamesByLang.get(lang.name) ?? [])
+      const refuse = substituted.refuse
+      if (refuse != null) {
+        return refused(prompts.astRewriteUncaptured(rel, m.startLine, regex.replace(OUT_REFERENCES, refuse, "references ")))
+      }
+      const codeLength = before.slice(m.startIndex, m.endIndex).trimEnd().length
+      const codeEnd = codeLength > 0 ? m.startIndex + codeLength : m.endIndex
+      if (substituted.text == "") {
+        const r = structureTransform.lineExtendedRange(before, m.startIndex, codeEnd)
+        edits.push({ start: r.start, end: r.end, newText: "" })
+        continue
+      }
+      const parsedTree = tree
+      if (shape != null && parsedTree != null) {
+        const codeNode = astRewriteParts.locateMatchNode(parsedTree, m, before)
+        let local: structureTransform.Edit[] = []
+        if (codeNode >= 0 && astRewriteParts.alignEdits(shape, shape.pat, shape.rw, parsedTree, codeNode, m.captures, local)) {
+          local.sort((a, b) => a.start - b.start)
+          const nodeText = before.slice(m.startIndex, m.endIndex)
+          let guardEdits: structureTransform.Edit[] = []
+          for (const e of local.concat(astRewriteParts.uncapturedCommentSpans(parsedTree, codeNode, m.captures))) {
+            guardEdits.push({ start: e.start - m.startIndex, end: e.end - m.startIndex, newText: e.newText })
+          }
+          guardEdits.sort((a, b) => a.start - b.start)
+          let overlapping = false
+          for (let i = 1; i < guardEdits.length; i += 1) {
+            if (guardEdits[i].start < guardEdits[i - 1].end) {
+              overlapping = true
+            }
+          }
+          if (!overlapping && squeezed(structureTransform.applyEdits(nodeText, guardEdits)) == squeezed(substituted.text)) {
+            if (local.length == 0) {
+              unchangedMatches += 1
+              unchangedInFile += 1
+            } else {
+              inPlaceMatches += 1
+              inPlaceInFile += 1
+            }
+            edits = edits.concat(local)
+            continue
+          }
+        }
+      }
+      let replacedEnd = codeEnd
+      if (keepsTerminator && before.slice(codeEnd - 1, codeEnd) == ";" && !substituted.text.trimEnd().endsWith(";")) {
+        replacedEnd = m.startIndex + before.slice(m.startIndex, codeEnd - 1).trimEnd().length
+      }
+      const replacement = replacedEnd < m.endIndex ? substituted.text.trimEnd() : substituted.text
+      if (replacement == before.slice(m.startIndex, replacedEnd)) {
+        unchangedMatches += 1
+        unchangedInFile += 1
+        continue
+      }
+      edits.push({ start: m.startIndex, end: replacedEnd, newText: replacement })
+    }
+    edits.sort((a, b) => a.start - b.start)
+    let sharing: astRender.LeftOut | null = null
+    for (let i = 1; i < edits.length && sharing == null; i += 1) {
+      if (edits[i].start < edits[i - 1].end) {
+        const refusal = prompts.astSharedLineSingle(rel)
+        if (recovery == null) {
+          return refused(refusal)
+        }
+        let match = first
+        let found = false
+        for (const m of list) {
+          if (!found && edits[i].start <= m.endIndex && edits[i].end >= m.startIndex) {
+            match = m
+            found = true
+          }
+        }
+        sharing = { rel, note: prompts.astSharingNote(match.startLine, match.startCol), refusal }
+      }
+    }
+    if (sharing != null) {
+      leftOut.push(sharing)
+      leftOutMatches += list.length - unchangedInFile
+      inPlaceMatches -= inPlaceInFile
+      continue
+    }
+    if (recovery != null) {
+      let touching: structureTransform.Edit | null = null
+      for (const edit of edits) {
+        for (const error of spans) {
+          if (touching == null && astRewriteParts.touchesParseError(edit.start, edit.end, error)) {
+            touching = edit
+          }
+        }
+      }
+      if (touching != null) {
+        let match = first
+        let found = false
+        for (const m of list) {
+          if (!found && touching.start <= m.endIndex && touching.end >= m.startIndex) {
+            match = m
+            found = true
+          }
+        }
+        leftOut.push({ rel, note: prompts.astTouchesNote(match.startLine, match.startCol), refusal: prompts.astTouchesError(rel, match.startLine, match.startCol, "") })
+        leftOutMatches += list.length - unchangedInFile
+        inPlaceMatches -= inPlaceInFile
+        continue
+      }
+    }
+    const after = structureTransform.applyEdits(before, edits)
+    if (after == before) {
+      continue
+    }
+    let reparsed: grammarFacility.PolyglotParse = { tree: { text: "", nodes: [] }, parseErrors: [], errorRegions: [] }
+    try {
+      reparsed = grammarFacility.parsePolyglot(engine, lang, after, recovery != null)
+    } catch (e: grammarFacility.Unavailable) {
+      return refused(prompts.astReparseUnavailable(rel, e.note))
+    }
+    const broken = reparsed.parseErrors.length > 0
+    if (recovery != null && broken && reparsed.errorRegions.length > 0) {
+      const introduced = astRewriteParts.introducedParseError(before, after, edits, spans, reparsed.errorRegions)
+      if (introduced != null) {
+        leftOut.push({ rel, note: prompts.astIntroducedNote(introduced.line, introduced.column, introduced.missing, introduced.type), refusal: prompts.astIntroducedError(rel, introduced.line, introduced.column, introduced.missing, introduced.type) })
+        leftOutMatches += list.length - unchangedInFile
+        inPlaceMatches -= inPlaceInFile
+        continue
+      }
+    } else if (broken) {
+      return refused(prompts.astLeavesUnparsable(rel, lang.name, reparsed.parseErrors[0]))
+    }
+    const shown = astRewriteParts.unifiedDiff(rel, before, after, bounds.diffLinesPerFile)
+    const bounded = diffBudget.buildDiffHunks(rel, before, after, diffBudget.HUNK_LINE_BUDGET)
+    rewritten.push({ rel, abs: first.abs, lang: lang.name, matchCount: list.length - unchangedInFile, before, after, digestBefore: structureTransform.digestOf(before), digestAfter: structureTransform.digestOf(after), diff: shown.text, diffOmittedLines: shown.omittedLines, hunks: bounded.hunks, omittedHunks: bounded.omittedHunks, changedLines: astRewriteParts.countChangedLines(before, after, edits), edits })
+  }
+  if (rewritten.length == 0 && leftOut.length > 0 && unchangedMatches == 0) {
+    return refused(leftOut[0].refusal)
+  }
+  let leftRels: string[] = []
+  for (const f of leftOut) {
+    leftRels.push(f.rel)
+  }
+  const token = astRewriteParts.rewritePlanToken(singlePattern, singleRewrite, rewritten, leftRels)
+  return { plan: { token, files: rewritten, matchCount: search.matches.length - unchangedMatches - leftOutMatches, unchangedMatches, inPlaceMatches, search, batch: null, leftOut }, refused: "" }
+}

@@ -1,0 +1,29 @@
+type ShapeSlot = { shape: astRewriteParts.Shape | null }
+
+function spansTerminator(mut engine: grammarFacility.LoadedEngine, mut terminatorByLang: Map<string, bool>, encodedPattern: string, mut patternCache: Map<string, polyglotQuery.Compiled>, lang: grammarRegistry.GrammarRegistryEntry): bool {
+  const cached = terminatorByLang.get(lang.name)
+  if (cached != null) {
+    return cached
+  }
+  const pat = polyglotQuery.compileFor(engine, lang, encodedPattern, patternCache).pattern
+  const spans = pat != null && pat.spansTerminator
+  terminatorByLang.set(lang.name, spans)
+  return spans
+}
+
+function shapeFor(mut engine: grammarFacility.LoadedEngine, mut shapeByLang: Map<string, ShapeSlot>, rewrite: string, encodedPattern: string, encodedRewrite: string, mut patternCache: Map<string, polyglotQuery.Compiled>, mut rewriteCache: Map<string, polyglotQuery.Compiled>, lang: grammarRegistry.GrammarRegistryEntry): astRewriteParts.Shape | null {
+  const cached = shapeByLang.get(lang.name)
+  if (cached != null) {
+    return cached.shape
+  }
+  let shape: astRewriteParts.Shape | null = null
+  if (rewrite.trim() != "") {
+    const pat = polyglotQuery.compileFor(engine, lang, encodedPattern, patternCache).pattern
+    const rw = polyglotQuery.compileFor(engine, lang, encodedRewrite, rewriteCache).pattern
+    if (pat != null && rw != null && !pat.tagMetavars && !rw.tagMetavars && astRewriteParts.sameShape(pat.tree, pat.root, rw.tree, rw.root, pat.standIn, rw.standIn)) {
+      shape = { pt: pat.tree, pat: pat.root, rt: rw.tree, rw: rw.root, standIn: pat.standIn }
+    }
+  }
+  shapeByLang.set(lang.name, { shape })
+  return shape
+}

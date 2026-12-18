@@ -1,0 +1,379 @@
+const WHITESPACE = regex.compile("\\s+", "")
+
+type Input = { pattern: string | null, rewrite: string | null, rules: astRewriteParts.AstRewriteRule[] | null, path: string | null, glob: string | null, lang: string | null, apply: bool, plan: string | null }
+
+type Planned = { scope: astScope.AstScope, plan: astRewriteParts.AstRewritePlan }
+
+function text(args: Map<string, json.Value>, key: string): string | null {
+  const v = args.get(key)
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function read(given: json.Value): Input fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const args = given.map
+  let rules: astRewriteParts.AstRewriteRule[] | null = null
+  const listed = args.get("rules")
+  if (listed != null && listed.kind == "list") {
+    let made: astRewriteParts.AstRewriteRule[] = []
+    for (const item of listed.list) {
+      made.push({ pattern: wirecore.text(item, "pattern"), rewrite: wirecore.text(item, "rewrite") })
+    }
+    rules = made
+  }
+  const apply = args.get("apply")
+  return { pattern: text(args, "pattern"), rewrite: text(args, "rewrite"), rules, path: text(args, "path"), glob: text(args, "glob"), lang: text(args, "lang"), apply: apply != null && apply.kind == "bool" && apply.bool, plan: text(args, "plan") }
+}
+
+function validateInput(input: Input, cwd: string) uses files, shell fails tools.Refused {
+  const pathRefusal = filesPath.controlCharacterPathRefusal(input.path)
+  if (pathRefusal != null) {
+    fail tools.Refused { why: pathRefusal }
+  }
+  const rules = input.rules
+  const rewrite = input.rewrite
+  const pattern = input.pattern
+  if (rules != null) {
+    if (rules.length == 0 || pattern != null || (rewrite != null && rewrite != "")) {
+      fail tools.Refused { why: prompts.AST_EDIT_EXCLUSIVE_FORMS }
+    }
+    for (let i = 0; i < rules.length; i += 1) {
+      if (rules[i].pattern.trim() == "") {
+        fail tools.Refused { why: prompts.astRulePatternEmpty(i) }
+      }
+    }
+  } else {
+    if (pattern == null || rewrite == null) {
+      fail tools.Refused { why: prompts.AST_EDIT_EXCLUSIVE_FORMS }
+    }
+    if (pattern.trim() == "") {
+      fail tools.Refused { why: prompts.AST_EDIT_PATTERN_EMPTY }
+    }
+  }
+  const lang = input.lang
+  if (lang != null && lang.trim() != "") {
+    const resolved = astLanguages.resolveAstLanguage(lang)
+    if (resolved == null) {
+      fail tools.Refused { why: prompts.astUnknownLanguage(lang, astLanguages.astLanguageNames().join(", ")) }
+    }
+    if (!astLanguages.isCarried(resolved)) {
+      fail tools.Refused { why: astLanguages.uncarriedRefusal(resolved, `lang "${lang}"`) }
+    }
+  }
+  const plan = input.plan
+  if (input.apply && (plan == null || plan.trim() == "")) {
+    fail tools.Refused { why: prompts.AST_EDIT_APPLY_NEEDS_PLAN }
+  }
+  if (!input.apply && plan != null && plan.trim() != "") {
+    fail tools.Refused { why: prompts.AST_EDIT_PLAN_WITHOUT_APPLY }
+  }
+  const path = input.path
+  if (path != null) {
+    if (path.startsWith("\\\\") || path.startsWith("//")) {
+      return
+    }
+    const expanded = filesPath.expandPath(path, cwd)
+    try {
+      files.stat(expanded)
+    } catch (e: files.NotFound) {
+      const suggestion = filesFile.suggestPathUnderCwd(expanded, cwd)
+      fail tools.Refused { why: prompts.pathDoesNotExist(path, cwd, suggestion != "" ? suggestion : filesFile.findSimilarFile(expanded)) }
+    } catch (e: files.Denied) {
+      return
+    }
+  }
+}
+
+function planFor(input: Input, cwd: string): Planned uses files, shell, random fails tools.Refused {
+  const context = permissionDoor.toolPermissionContext()
+  const path = input.path
+  let scope: astScope.AstScope = astScope.resolveAstScope(path == null ? null : filesPath.expandPath(path, cwd), input.glob, input.lang, cwd, astSearchCall.readableFor(cwd), filesystem.ruleMatcherFor(context, "read", "deny", null) != null) catch (e: astScope.AstRefused) {
+    fail tools.Refused { why: e.refused }
+  }
+  scope.display = path == null || path == "" ? "." : path
+  const plan = astPatterns.planAstRewrite(scope, { pattern: input.pattern ?? "", rewrite: input.rewrite ?? "", rules: input.rules }) catch (e: astScope.AstRefused) {
+    fail tools.Refused { why: e.refused }
+  }
+  if (input.rules == null && astPatternSearch.patternRefusedEverywhere(scope, plan.search)) {
+    fail tools.Refused { why: astPatternSearch.patternErrorText(input.pattern ?? "", plan.search) }
+  }
+  return { scope, plan }
+}
+
+function joined(values: int[], sep: string): string {
+  let parts: string[] = []
+  for (const v of values) {
+    parts.push(`${v}`)
+  }
+  return parts.join(sep)
+}
+
+function squeezedClip(text: string): string {
+  return json.stringify(strings.clipWithEllipsis(regex.replace(WHITESPACE, text, " "), 50))
+}
+
+function renderBatchSummaryLines(plan: astRewriteParts.AstRewritePlan): string[] {
+  const batch = plan.batch
+  if (batch == null) {
+    return []
+  }
+  let lines = ["Rules:"]
+  for (const r of batch.rules) {
+    lines.push(prompts.astRuleSummary(r.ruleIndex, squeezedClip(r.pattern), squeezedClip(r.rewrite), r.changedMatches, r.filesChanged, r.unchangedMatches))
+  }
+  let unmatched: string[] = []
+  for (const i of batch.unmatchedRules) {
+    unmatched.push(`rule ${i}`)
+  }
+  lines.push(prompts.astMatchedNothing(unmatched.join(", ")))
+  if (batch.coalesced.length > 0) {
+    let shown: string[] = []
+    for (const c of batch.coalesced.slice(0, 20)) {
+      shown.push(`${c.rel}:${c.line}:${c.col} [rules ${joined(c.ruleIndices, ", ")}]`)
+    }
+    lines.push(prompts.astCoalesced(batch.coalesced.length, shown.join("; "), batch.coalesced.length > 20 ? batch.coalesced.length - 20 : 0))
+  } else {
+    lines.push(prompts.AST_COALESCED_NONE)
+  }
+  return lines
+}
+
+function dryRunText(scope: astScope.AstScope, plan: astRewriteParts.AstRewritePlan): string {
+  const batch = plan.batch
+  let lines = [prompts.astDryRunHead(plan.matchCount, plan.files.length, batch == null ? 0 : batch.rules.length, plan.unchangedMatches)]
+  lines = lines.concat(renderBatchSummaryLines(plan))
+  for (const f of plan.files) {
+    if (batch != null) {
+      const changes = batch.fileChanges.get(f.rel) ?? []
+      let shown: string[] = []
+      for (const c of changes.slice(0, 30)) {
+        shown.push(`${c.line}:${c.col} [rule${c.ruleIndices.length > 1 ? "s" : ""} ${joined(c.ruleIndices, "+")}]`)
+      }
+      lines.push("")
+      lines.push(prompts.astRuleAttribution(f.rel, shown.join(", "), changes.length > 30 ? changes.length - 30 : 0))
+      lines.push(f.diff)
+    } else {
+      lines.push("")
+      lines.push(f.diff)
+    }
+    if (f.diffOmittedLines > 0) {
+      lines.push(prompts.astDiffOmitted(f.diffOmittedLines, f.rel))
+    }
+  }
+  lines.push("")
+  lines.push(prompts.astPlanLine(plan.token))
+  return lines.concat(astRender.renderSearchTrailer(scope, plan.search)).concat(astRender.renderLeftOut(plan.leftOut)).join("\n")
+}
+
+function hunkJson(h: diff.StructuredPatchHunk): json.Value {
+  let lines: json.Value[] = []
+  for (const line of h.lines) {
+    lines.push({ kind: "string", string: line })
+  }
+  let map: Map<string, json.Value> = new Map()
+  map.set("oldStart", { kind: "int", int: h.oldStart })
+  map.set("oldLines", { kind: "int", int: h.oldLines })
+  map.set("newStart", { kind: "int", int: h.newStart })
+  map.set("newLines", { kind: "int", int: h.newLines })
+  map.set("lines", { kind: "list", list: lines })
+  return { kind: "map", map }
+}
+
+function changeViewOf(plan: astRewriteParts.AstRewritePlan, state: string): json.Value {
+  let filesView: json.Value[] = []
+  let hunkCount = 0
+  for (const f of plan.files) {
+    let hunks: json.Value[] = []
+    for (const h of f.hunks) {
+      hunks.push(hunkJson(h))
+    }
+    let file: Map<string, json.Value> = new Map()
+    file.set("file", { kind: "string", string: f.rel })
+    file.set("hunks", { kind: "list", list: hunks })
+    if (f.omittedHunks > 0) {
+      file.set("omittedHunks", { kind: "int", int: f.omittedHunks })
+    }
+    file.set("changedLines", { kind: "int", int: f.changedLines })
+    filesView.push({ kind: "map", map: file })
+    hunkCount += f.hunks.length + f.omittedHunks
+  }
+  let view: Map<string, json.Value> = new Map()
+  view.set("state", { kind: "string", string: state })
+  view.set("action", { kind: "string", string: "rewrite" })
+  view.set("files", { kind: "list", list: filesView })
+  view.set("matchCount", { kind: "int", int: plan.matchCount })
+  view.set("hunkCount", { kind: "int", int: hunkCount })
+  view.set("refs", { kind: "list", list: [] })
+  return { kind: "map", map: view }
+}
+
+function relOf(plan: astRewriteParts.AstRewritePlan, path: string): string {
+  for (const f of plan.files) {
+    if (f.abs == path) {
+      return f.rel
+    }
+  }
+  return path
+}
+
+function relsOf(plan: astRewriteParts.AstRewritePlan, paths: string[]): string {
+  let rels: string[] = []
+  for (const p of paths) {
+    rels.push(relOf(plan, p))
+  }
+  return rels.join(", ")
+}
+
+function answered(use: tool.Use, input: Input, scope: astScope.AstScope, plan: astRewriteParts.AstRewritePlan, state: string, body: string, token: string | null, changedPaths: string[], view: json.Value, effect: dialog.ToolEffect): dialog.Part {
+  const rules = input.rules
+  let patterns: string[] = []
+  let rewrites: string[] = []
+  for (const r of rules ?? []) {
+    patterns.push(r.pattern)
+    rewrites.push(r.rewrite)
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("pattern", { kind: "string", string: rules != null ? patterns.join(" ; ") : input.pattern ?? "" })
+  out.set("rewrite", { kind: "string", string: rules != null ? rewrites.join(" ; ") : input.rewrite ?? "" })
+  out.set("scope", { kind: "string", string: scope.display })
+  out.set("matchCount", { kind: "int", int: plan.matchCount })
+  out.set("fileCount", { kind: "int", int: plan.files.length })
+  out.set("state", { kind: "string", string: state })
+  out.set("text", { kind: "string", string: body })
+  if (token != null) {
+    out.set("plan", { kind: "string", string: token })
+  }
+  let paths: json.Value[] = []
+  for (const p of changedPaths) {
+    paths.push({ kind: "string", string: p })
+  }
+  out.set("changedPaths", { kind: "list", list: paths })
+  if (view != null) {
+    out.set("changeView", view)
+  }
+  return { kind: "result", id: use.id, text: tools.cut(body), failed: false, toolUseResult: { kind: "map", map: out }, effect }
+}
+
+function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random, screen fails tools.Refused {
+  const startedAt = clock.now()
+  const input = read(given)
+  const cwd = filesCwd.getCwd(use.seat)
+  validateInput(input, cwd)
+  const planned = planFor(input, cwd)
+  const scope = planned.scope
+  const plan = planned.plan
+  const rules = input.rules
+  if (plan.files.length == 0) {
+    const already = plan.unchangedMatches > 0
+    const emptyScope = scope.files.length == 0
+    const targetLabel = rules != null ? `${rules.length} ${rules.length == 1 ? "rule" : "rules"}` : json.stringify(input.pattern ?? "")
+    const glob = scope.glob ?? ""
+    const lang = scope.lang
+    const where = `${scope.singleFile ? scope.display : `under ${scope.display}`}${glob != "" ? ` matching ${glob}` : ""}${lang != null ? ` in ${lang.name}` : ""}`
+    const head = emptyScope ? prompts.astNothingToRewrite(where) : already ? prompts.astAlreadyRewritten(plan.unchangedMatches, targetLabel) : prompts.astNoMatchesToRewrite(targetLabel)
+    const trailer = astRender.renderSearchTrailer(scope, plan.search)
+    const body = [head].concat(renderBatchSummaryLines(plan)).concat(emptyScope ? trailer.slice(1) : trailer).concat(astRender.renderLeftOut(plan.leftOut)).join("\n")
+    return answered(use, input, scope, plan, already ? "no-change" : "no-matches", body, null, [], null, { outcome: "no-change", operation: "ast.preview", changedPaths: [], evidence: already ? `${plan.unchangedMatches} match(es) already in the rewritten form` : `no structural matches in ${scope.files.length} file(s)`, startedAt, completedAt: clock.now() })
+  }
+  if (!input.apply) {
+    return answered(use, input, scope, plan, "dry-run", dryRunText(scope, plan), plan.token, [], changeViewOf(plan, "proposed"), { outcome: "succeeded", operation: "ast.preview", changedPaths: [], evidence: `dry run: ${plan.matchCount} match(es) in ${plan.files.length} file(s), plan ${plan.token}`, startedAt, completedAt: clock.now() })
+  }
+  const givenPlan = input.plan ?? ""
+  if (givenPlan.trim() != plan.token) {
+    fail tools.Refused { why: prompts.astPlanMismatch(givenPlan, plan.token, rules != null, dryRunText(scope, plan)) }
+  }
+  const context = permissionDoor.toolPermissionContext()
+  let denied: string[] = []
+  let ruled = false
+  for (const f of plan.files) {
+    const decision = filesystem.checkWritePermissionForTool({ name: namesAstEdit.AST_EDIT_TOOL_NAME, path: f.abs }, { kind: "map", map: { file_path: { kind: "string", string: f.abs } } }, context, null)
+    if (decision.behavior == "deny") {
+      const leased = filesystem.isLeaseDenial(decision)
+      ruled = ruled || !leased
+      denied.push(`  ${f.rel} \u{2014} ${leased ? decision.message : "denied by a rule"}`)
+    }
+  }
+  if (denied.length > 0) {
+    fail tools.Refused { why: prompts.astApplyRefused(denied, ruled) }
+  }
+  for (const f of plan.files) {
+    fileHistory.fileHistoryTrackEdit(f.abs, use.id)
+  }
+  const owner = use.seat
+  let commits: changeSetCommit.VerbatimCommitFile[] = []
+  for (const f of plan.files) {
+    commits.push({ canonicalPath: f.abs, originalText: f.before, plannedText: f.after })
+  }
+  const outcome = changeSetCommit.runVerbatimTextCommit(owner, "ast-edit", commits)
+  if (outcome.kind == "stale") {
+    fail tools.Refused { why: prompts.astStale(relsOf(plan, outcome.stalePaths)) }
+  }
+  if (outcome.kind == "cancelled") {
+    fail tools.Refused { why: prompts.AST_CANCELLED }
+  }
+  if (outcome.kind == "in-flight") {
+    fail tools.Refused { why: prompts.astInFlight(outcome.operationId) }
+  }
+  if (outcome.kind == "failed-restored") {
+    fail tools.Refused { why: prompts.astApplyFailed(outcome.reason) }
+  }
+  if (outcome.kind == "indeterminate") {
+    fail tools.Refused { why: prompts.astApplyIndeterminate(outcome.reason, relsOf(plan, outcome.divergedPaths)) }
+  }
+  if (outcome.kind == "replayed") {
+    return answered(use, input, scope, plan, "no-change", prompts.astReplayed(plan.token, outcome.changedPaths.length), plan.token, [], changeViewOf(plan, "applied"), { outcome: "no-change", operation: "file.astEdit", changedPaths: [], evidence: `replayed committed plan ${plan.token}`, startedAt, completedAt: clock.now() })
+  }
+  let writes: afterWrite.Write[] = []
+  for (const f of plan.files) {
+    writes.push({ absolutePath: f.abs, newText: f.after, before: f.before })
+  }
+  const servers = lspActor.landed(writes, [], owner)
+  let syncFailures: string[] = []
+  let anchors: Map<string, string> = new Map()
+  for (let i = 0; i < plan.files.length; i += 1) {
+    const f = plan.files[i]
+    let modified = clock.now()
+    try {
+      modified = files.stat(f.abs).modified / 1000000
+    } catch (e: files.NotFound | files.Denied) {
+    }
+    fileStateCache.set(owner, f.abs, fileStateCache.held(f.after, modified, null, null, false, false))
+    if (!target.isRemotePath(f.abs)) {
+      nestedInstructions.trigger(owner, f.abs)
+    }
+    if (i < servers.syncs.length && !servers.syncs[i].ok) {
+      syncFailures.push(`${f.rel}: ${servers.syncs[i].reason}`)
+    }
+    const anchor = snapshotAnchor.mintFileAnchor(f.after)
+    anchors.set(f.abs, anchor)
+    snapshotRing.rememberAnchoredSnapshot(owner, anchor, f.after, f.abs, clock.now())
+    seenLines.dropSeenLines(owner, f.abs)
+  }
+  const withAnchors = lineAnchors.changeTransactionEnabled()
+  let lines = [prompts.astApplied(plan.matchCount, plan.files.length)]
+  const batch = plan.batch
+  for (const f of plan.files) {
+    const anchor = withAnchors ? anchors.get(f.abs) ?? "" : ""
+    if (batch != null) {
+      let ruleSet: int[] = []
+      for (const c of batch.fileChanges.get(f.rel) ?? []) {
+        for (const ri of c.ruleIndices) {
+          if (!ruleSet.includes(ri)) {
+            ruleSet.push(ri)
+          }
+        }
+      }
+      ruleSet.sort((a, b) => a - b)
+      lines.push(prompts.astAppliedRow(f.rel, f.matchCount, ` (rule${ruleSet.length == 1 ? "" : "s"} ${joined(ruleSet, ", ")})`, anchor))
+    } else {
+      lines.push(prompts.astAppliedRow(f.rel, f.matchCount, "", anchor))
+    }
+  }
+  lines = lines.concat(renderBatchSummaryLines(plan)).concat(astRender.renderLeftOut(plan.leftOut))
+  if (syncFailures.length > 0) {
+    lines.push(prompts.astSyncFailed(syncFailures.join("; ")))
+  }
+  return answered(use, input, scope, plan, "applied", lines.join("\n"), plan.token, outcome.changedPaths, changeViewOf(plan, "applied"), { outcome: syncFailures.length > 0 ? "indeterminate" : "succeeded", operation: "file.astEdit", changedPaths: outcome.changedPaths, evidence: syncFailures.length > 0 ? `wrote ${outcome.changedPaths.length} file(s), re-read verified; editor sync failed for ${syncFailures.length}` : `applied ${plan.matchCount} structural rewrite(s) in ${plan.files.length} file(s), re-read verified`, startedAt, completedAt: clock.now() })
+}
