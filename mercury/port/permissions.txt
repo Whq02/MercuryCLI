@@ -126,3 +126,5 @@ src/permissions/cards/notebook-edit/NotebookEditPermissionRequest.tsx -> mercury
 src/permissions/cards/notebook-edit/NotebookEditDiff.tsx -> mercury/permissions/cards/notebook-edit/NotebookEditPermissionRequest.qk (folded; a new or deleted cell's code shows without syntax colours, which wait for screen/highlighted-code)
 src/permissions/cards/record-convention/RecordConventionPermissionRequest.tsx -> mercury/permissions/cards/record-convention/RecordConventionPermissionRequest.qk
 src/permissions/cards/sed-edit/SedEditPermissionRequest.tsx -> not ported: today's screen asks for a sed command's parse made earlier in its own process, and a chat's commands are parsed in its runner, so a `sed -i` asks on the Bash card there; ours asks on the Bash card too
+src/permissions/cards/powershell/PowerShellPermissionRequest.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded into the shell card: PowerShell command, no folder line, the PowerShell seed for the rule to keep; ctrl+e explain and the ctrl+d decision view wait as on the Bash card)
+src/permissions/cards/powershell/powershellAskOptions.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded)

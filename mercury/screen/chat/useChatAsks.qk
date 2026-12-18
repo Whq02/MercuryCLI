@@ -95,12 +95,12 @@ function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses
     kind: shell ? "shell" : file != null ? "file" : "card",
     title: shell ? `${ask.toolName} command` : "Tool use",
     text: shell ? command : "",
-    description: shell ? projected.description ?? wirecore.text(projected.input, "description") : "",
+    description: shell ? projected.description ?? PermissionRequest.shellDescription(ask.toolName, projected.input) : "",
     folder: projected.cwd ?? "",
     crewmate: "",
     reason: projected.decisionReason ?? "",
     input: projected.input,
-    shell: shell ? PermissionRequest.shellFacts(command, projected.suggestions ?? [], wirecore.text(projected.decisionReasonDetail, "type"), filesCwd.getOriginalCwd()) : null,
+    shell: shell ? PermissionRequest.shellFacts(ask.toolName, command, projected.suggestions ?? [], wirecore.text(projected.decisionReasonDetail, "type"), filesCwd.getOriginalCwd()) : null,
     file,
     card
   }

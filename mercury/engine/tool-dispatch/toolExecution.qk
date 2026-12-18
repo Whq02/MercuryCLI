@@ -274,14 +274,14 @@ function answeredOnCard(t: tool.Tool, given: json.Value, use: tool.Use, decided:
   const command = shellOf == null ? null : shellOf(given)
   const shell = PermissionRequest.shellCard(t.name) && command != null
   const cwd = wirecore.text(given, "cwd")
-  const folder = shell ? filesPath.toTildePath(shellExec.resolveShellCwd(cwd == "" ? null : cwd, use.seat)) : ""
+  const folder = shell && t.name != "PowerShell" ? filesPath.toTildePath(shellExec.resolveShellCwd(cwd == "" ? null : cwd, use.seat)) : ""
   const offered = decided.behavior == "ask" && permissionsLoader.shouldShowAlwaysAllowOptions() ? (decided.suggestions ?? []) : []
   if (t.name == QuestionPermissionRequest.ASK_USER_QUESTION) {
     QuestionPermissionRequest.present(given, use.id)
   }
   const file = shell ? null : FilePermissionDialog.factsFor(t, given, use.seat)
   const card = shell || file != null ? null : PermissionRequest.cardFor({ toolName: t.name, given, description: PermissionRequest.describedFor(t.name, given, t.description), command, seat: use.seat, suggestions: decided.suggestions ?? [], reasonType: PermissionRequest.reasonTypeOf(decided.decisionReason ?? null), reasonText: PermissionRequest.reasonTextOf(decided.decisionReason ?? null) })
-  const answer = QuestionPermissionRequest.settle(useChatAsks.wait({ id: use.id, source: "local", toolName: t.name, kind: shell ? "shell" : file != null ? "file" : "card", title: shell ? `${t.name} command` : "Tool use", text: shell ? command ?? "" : "", description: shell ? wirecore.text(given, "description") : "", folder, crewmate: use.seat, reason: askReason(decided), input: given, shell: shell ? PermissionRequest.shellFacts(command ?? "", offered, reasonType(decided), filesCwd.getOriginalCwd()) : null, file, card }), given)
+  const answer = QuestionPermissionRequest.settle(useChatAsks.wait({ id: use.id, source: "local", toolName: t.name, kind: shell ? "shell" : file != null ? "file" : "card", title: shell ? `${t.name} command` : "Tool use", text: shell ? command ?? "" : "", description: shell ? PermissionRequest.shellDescription(t.name, given) : "", folder, crewmate: use.seat, reason: askReason(decided), input: given, shell: shell ? PermissionRequest.shellFacts(t.name, command ?? "", offered, reasonType(decided), filesCwd.getOriginalCwd()) : null, file, card }), given)
   if (answer.outcome == "deny") {
     const message = rejection(use.seat, answer.feedback)
     return { behavior: "deny", message, decisionReason: { type: "permissionPromptTool", permissionPromptToolName: t.name, toolResult: answerWire("deny", message) } }
