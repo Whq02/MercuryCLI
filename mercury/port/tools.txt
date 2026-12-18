@@ -163,7 +163,6 @@ src/tools/crewmate/agentRoster.ts -> mercury/prompts.qk (folded)
 src/tools/crewmate/built-in/mercuryCrewAgent.ts -> mercury/prompts.qk (folded)
 src/tools/crewmate/call/schema.ts -> mercury/prompts.qk (folded)
 src/tools/crewmate/call/call.ts -> mercury/tools/crewmate/call/crewmateCall.qk (NotYet inside)
-src/tools/crewmate/call/cwd.ts -> mercury/tools/crewmate/call/crewmateCall.qk (NotYet inside)
 src/tools/crewmate/call/resultBlock.ts -> mercury/tools/crewmate/call/crewmateResultBlock.qk
 src/tools/crewmate/foregroundExecution.ts -> mercury/tools/crewmate/call/crewmateCall.qk (folded)
 src/tools/crewmate/crewmateLifecycle.ts -> mercury/tools/crewmate/runCrewmate.qk (folded)

@@ -27,7 +27,7 @@ src/permissions/rules/decision/decisionDoor.ts -> mercury/permissions/rules/deci
 src/permissions/capability/contract.ts -> mercury/permissions/capability/capabilityContract.qk
 src/permissions/capability/declarations.ts -> mercury/permissions/capability/declarations.qk
 src/permissions/capability/manifest.ts -> mercury/permissions/capability/manifest.qk
-src/permissions/rules/filesystem.ts -> mercury/permissions/rules/filesystem.qk (credentialStoreWriteRefusal and the program lease checks come with Bash's shell paths)
+src/permissions/rules/filesystem.ts -> mercury/permissions/rules/filesystem.qk (credentialStoreWriteRefusal comes with Bash's shell paths)
 src/permissions/rules/protectedPaths.ts -> mercury/permissions/rules/protectedPaths.qk
 src/permissions/rules/windowsPath.ts -> mercury/permissions/rules/windowsPath.qk
 src/permissions/rules/uncPath.ts -> mercury/permissions/rules/uncPath.qk (its options are a value: uncPath.PLAIN where today's passes none)
