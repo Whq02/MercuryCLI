@@ -2,15 +2,16 @@ function CompactWorkSummary(c: useComposerState.Composer, facts: useComposerStat
   const tokens = useMercuryTokens.tokens()
   const noticeText = Notifications.noticeRowText(c.notifications.current)
   const rung = facts.viewedLive == null ? escRung.escRungOf(facts.busy, false, false) : facts.viewedLive ? "in-flight" : "idle"
-  const hint = compactModeChip.compactSummaryHint(false, false, escRung.escRungHint(rung), "")
+  const focused = c.workFocus == "summary"
+  const hint = compactModeChip.compactSummaryHint(focused, false, escRung.escRungHint(rung), "")
   const hintWidth = hint == "" ? 0 : glyphs.displayWidth(hint) + 1
   const noticeColumns = noticeText != "" && hint != "" ? max(0, columns - hintWidth - 1) : max(0, columns - hintWidth)
   const left = noticeText != ""
     ? wrap.clip(noticeText, noticeColumns, "\u{2026}")
-    : color.paint(glyphs.truncateToWidth(useFocusedWork.compactWorkSummaryText(useFocusedWork.compactWorkCounts(facts.seats), noticeColumns), noticeColumns), tokens.textMuted)
+    : style.paint(glyphs.truncateToWidth(useFocusedWork.compactWorkSummaryText(useFocusedWork.compactWorkCounts(facts.seats), noticeColumns), noticeColumns), focused ? { ...color.ink(tokens.textPrimary), bold: true, bg: { kind: "rgb", value: tokens.selectionBand } } : color.ink(tokens.textMuted))
   if (hint == "") {
     return left
   }
   const gap = max(1, columns - glyphs.displayWidth(left) - glyphs.displayWidth(hint))
-  return left + repeat(" ", gap).join("") + color.paint(hint, tokens.textMuted)
+  return left + repeat(" ", gap).join("") + color.paint(hint, focused ? tokens.textSecondary : tokens.textMuted)
 }

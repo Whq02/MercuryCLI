@@ -81,6 +81,7 @@ type Composer = {
   deferredSpace: bool,
   pasting: bool,
   vim: useVimInput.Vim,
+  workFocus: useComposerCompactFocus.CompactWorkFocus,
 }
 
 function create(): Composer {
@@ -100,6 +101,7 @@ function create(): Composer {
     deferredSpace: false,
     pasting: false,
     vim: useVimInput.start(false),
+    workFocus: "composer",
     mode: "prompt",
     help: false,
     exit: useDoublePress.idle(),

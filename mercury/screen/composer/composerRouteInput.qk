@@ -1,0 +1,49 @@
+type Route = "yield" | "consume" | "edit" | "edit-and-consume" | "detail"
+
+type Routed = { composer: useComposerState.Composer, route: Route }
+
+function composerRouteInput(c: useComposerState.Composer, key: keys.Key, action: string, facts: useComposerState.Facts): Routed {
+  if (c.surface != null || c.modal != null || c.search.searching || c.permission != null) {
+    return { composer: c, route: "yield" }
+  }
+  if (key.name == "paste" && c.workFocus != "summary") {
+    return { composer: c, route: action == "app:toggleTasks" ? "consume" : "yield" }
+  }
+  if (facts.compact && action == "app:toggleTasks") {
+    return { composer: useComposerCompactFocus.toggleSummary(c, facts), route: "consume" }
+  }
+  if (c.workFocus != "summary") {
+    return { composer: c, route: "yield" }
+  }
+  const composerFocus = { ...c, workFocus: "composer" }
+  if (!facts.compact) {
+    return { composer: composerFocus, route: "edit" }
+  }
+  const plain = key.name == "text" && !key.ctrl && !key.alt && key.text != ""
+  if (key.name == "paste" || plain) {
+    return { composer: composerFocus, route: "edit-and-consume" }
+  }
+  if (key.name == "escape") {
+    return { composer: composerFocus, route: "consume" }
+  }
+  if (key.name == "enter" && !key.shift && !key.ctrl && !key.alt) {
+    return { composer: composerFocus, route: "detail" }
+  }
+  if (key.name == "pageup" || key.name == "pagedown" || (key.name == "mouse" && key.mouse != null && (key.mouse.action == "wheelup" || key.mouse.action == "wheeldown"))) {
+    return { composer: c, route: "yield" }
+  }
+  if (key.name == "text" && key.ctrl && (key.text == "c" || key.text == "d")) {
+    return { composer: composerFocus, route: "edit" }
+  }
+  if (key.name == "up" || key.name == "down" || key.name == "left" || key.name == "right" || key.name == "tab") {
+    return { composer: composerFocus, route: "consume" }
+  }
+  return { composer: c, route: "consume" }
+}
+
+function composerHistoryDown(c: useComposerState.Composer, facts: useComposerState.Facts, suggestionCount: int): useComposerState.Composer {
+  if (suggestionCount == 0 && facts.compact && useComposerCompactFocus.canFocusSummary(c, facts)) {
+    return { ...c, workFocus: "summary" }
+  }
+  return c
+}

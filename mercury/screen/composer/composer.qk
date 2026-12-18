@@ -320,6 +320,14 @@ function press(c: useComposerState.Composer, key: keys.Key, facts: useComposerSt
   if (!covered(c) && (chord.action == "chat:undo" || chord.action == "chat:redo")) {
     return rewound(c, chord.action == "chat:undo", facts.now)
   }
+  const routed = composerRouteInput.composerRouteInput(useComposerCompactFocus.settled(c, facts), key, chord.kind == "action" ? chord.action : "", facts)
+  c = routed.composer
+  switch (routed.route) {
+    case "consume":
+      return edited(c)
+    case "detail":
+      return { composer: c, act: "order", text: `${BackgroundTasksDialog.ORDER}${runsCommand.SUMMARY}` }
+  }
   const out = chord.kind == "action" ? acted(c, chord.action, facts) : keyed(c, key, chord.action, facts, columns, rows)
   if (out.act == "submit" && out.composer.input.text != c.input.text) {
     return { ...out, composer: { ...out.composer, buffer: useInputUndo.clearBuffer() } }
@@ -472,7 +480,13 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
     case "historyUp":
       return edited(c.input.text.includes("\n") && c.input.at > c.input.text.indexOf("\n") ? c : recalled(c, useArrowKeyHistory.onHistoryUp(c.recall, c.input.text, c.pastedContents, c.mode, useComposerHistory.recallWidth(columns, facts.compact)), facts))
     case "historyDown":
-      return edited(c.input.text.includes("\n") && c.input.at <= c.input.text.lastIndexOf("\n") ? c : recalled(c, useArrowKeyHistory.onHistoryDown(c.recall, useComposerHistory.recallWidth(columns, facts.compact)), facts))
+      if (c.input.text.includes("\n") && c.input.at <= c.input.text.lastIndexOf("\n")) {
+        return edited(c)
+      }
+      if (c.recall.historyIndex == 0) {
+        return edited(composerRouteInput.composerHistoryDown(c, facts, 0))
+      }
+      return edited(recalled(c, useArrowKeyHistory.onHistoryDown(c.recall, useComposerHistory.recallWidth(columns, facts.compact)), facts))
     case "edit":
       const next = changed(c, { ...c.input, text: typedIn.text, at: typedIn.offset, goal: -1 })
       return edited(typedIn.cleared ? { ...next, mode: "prompt", help: false } : next)

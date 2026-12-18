@@ -850,3 +850,5 @@ src/screen/composer/usePrStatus.ts -> mercury/screen/chat/Chat.qk (folded: pacin
 src/screen/renderer/terminal-session/terminalProfile.ts -> mercury/screen/renderer/terminal-session/terminalProfile.qk (the 24-bit check's answered-at-start branch comes with the terminal querier)
 src/screen/widgets/parity/CapabilityManagerView.tsx -> mercury/screen/widgets/parity/CapabilityManagerView.qk (the report is held beside the view; r rescans through the command's order)
 src/screen/composer/ThinkingToggle.tsx -> mercury/screen/composer/ThinkingToggle.qk
+src/screen/composer/composerRouteInput.ts -> mercury/screen/composer/composerRouteInput.qk (the detail is the /runs dialog, opened by order; ctrl+t outside the compact chrome waits on the expanded tasks view)
+src/screen/composer/useComposerCompactFocus.ts -> mercury/screen/composer/useComposerCompactFocus.qk
