@@ -10,6 +10,10 @@ function open(target: route.Target | null, selector: string, allowed: bool, reco
       return null
     }
   }
+  restoreInvokedSkills(found.text)
+  if (found.text.includes("\"bound_prefix\"")) {
+    boundPrefixRecord.restoreBoundPrefixFromMessages(transcriptReader.past(record).history, {})
+  }
   const kept: transcriptsWriter.Kept = { record: record, setting: setting, status: found.status, last: found.last, effort: "" }
   const path = `${record}.turn`
   const present = transcriptsWriter.entries(path) catch (e) {
@@ -63,6 +67,34 @@ function open(target: route.Target | null, selector: string, allowed: bool, reco
     return null
   }
   return transcriptsWriter.lose(kept, note.turn, note.line, `Turn ${note.turn} was in flight when this chat stopped, under another build of mercury or other options. It was interrupted: its outcome is unknown and it was not repeated. Its record is kept as ${moved}.`)
+}
+
+function restoreInvokedSkills(text: string) uses clock {
+  for (const line of text.split("\n")) {
+    if (!line.includes("\"invoked_skills\"")) {
+      continue
+    }
+    const parsed = json.parse(line) catch {
+      continue
+    }
+    const rec = entryCodec.object(parsed)
+    if (rec == null) {
+      continue
+    }
+    const entry = entryCodec.recordToEntry(rec)
+    const attachment = entry.get("attachment") ?? null
+    if (rowGraph.typeOf(entry) != "attachment" || wirecore.text(attachment, "type") != "invoked_skills") {
+      continue
+    }
+    for (const skill of wirecore.list(attachment, "skills")) {
+      const name = wirecore.text(skill, "name")
+      const path = wirecore.text(skill, "path")
+      const content = wirecore.text(skill, "content")
+      if (name != "" && path != "" && content != "") {
+        processState.addInvokedSkill(name, path, content, null)
+      }
+    }
+  }
 }
 
 function lastRowSession(text: string): string | null {
