@@ -357,6 +357,33 @@ function completion(b: Bridge, payload: Map<string, json.Value>): Answer uses fi
   return applySchemaToReply(text, options, true)
 }
 
+type Served = { reply: string, bridge: Bridge }
+
+function serveAlone(b: Bridge, kind: string, payload: json.Value): Served uses files, shell, screen, network, clock, random, secrets {
+  let own = b
+  const reply = serve(own, kind, payload)
+  return { reply, bridge: own }
+}
+
+function merge(mut b: Bridge, from: Bridge, base: Bridge) {
+  for (const made of from.made.slice(base.made.length)) {
+    b.made.push(made)
+  }
+  for (const call of from.calls.slice(base.calls.length)) {
+    b.calls.push({ ...call, seq: b.calls.length + 1 })
+  }
+  b.reads += from.reads - base.reads
+  b.readsFailed += from.readsFailed - base.readsFailed
+  b.dropped += from.dropped - base.dropped
+  for (const d of from.displays.slice(base.displays.length)) {
+    if (b.displays.length < evalContracts.MAX_DISPLAYS_PER_CELL) {
+      b.displays.push(d)
+    } else {
+      b.dropped += 1
+    }
+  }
+}
+
 function serve(mut b: Bridge, kind: string, payload: json.Value): string uses files, shell, screen, network, clock, random, secrets {
   if (payload == null || payload.kind != "map") {
     return replyLine(refused(`bad ${kind} payload: expected an object`, "error"))
