@@ -145,14 +145,17 @@ function commandPathOf(roots: LayoutRoots, version: string): string uses files {
   return join(versionDir(roots, version), releaseTarget.commandFileFor(files.target()))
 }
 
-function installPayload(roots: LayoutRoots, stagedBinary: string, version: string, sha256: string): InstallOutcome uses files, shell {
+function installPayload(roots: LayoutRoots, stagedBinary: string, version: string, sha256: string, signing: json.Value): InstallOutcome uses files, shell {
   const dir = versionDir(roots, version)
   try {
     folders.make(dir) catch {}
     const target = commandPathOf(roots, version)
     files.rename(stagedBinary, target)
     files.chmod(target, 0o755)
-    const manifest: Map<string, json.Value> = { schema: 1, version, target: files.target(), sha256 }
+    let manifest: Map<string, json.Value> = { schema: 1, version, target: files.target(), sha256 }
+    if (signing != null) {
+      manifest.set("signing", signing)
+    }
     files.write(join(dir, VERSION_MANIFEST), `${json.stringify(manifest)}\n`)
   } catch (e: files.NotFound | files.Denied) {
     return { state: "failed", note: `${e.path} could not be written` }

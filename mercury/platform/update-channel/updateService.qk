@@ -12,7 +12,7 @@ type Smoke = { state: "ok" | "failed", note: string }
 
 const NOTHING_ACTIVATED_WORDS = "nothing was activated \u{2014} the active installation was not changed"
 
-const SIGNATURE_REMEDY = "nothing was activated \u{2014} the active installation was not changed; require the Mercury release key in this build's compiled-in trusted roster (src/platform/update-channel/signingTrust.ts); download the official release again, and report an unexpected verdict through the repository's Security tab"
+const SIGNATURE_REMEDY = "nothing was activated \u{2014} the active installation was not changed; require the Mercury release key in this build's compiled-in trusted roster (mercury/platform/update-channel/signingTrust.qk); download the official release again, and report an unexpected verdict through the repository's Security tab"
 
 const ARCHIVE_MAX_BYTES = 1073741824
 
@@ -188,7 +188,8 @@ function activate(roots: installLayout.LayoutRoots, progress: Progress, check: C
   if (staged.state != "ok") {
     return refused("staged-smoke", `staged smoke failed: ${staged.note}`, `${NOTHING_ACTIVATED_WORDS}; report this build`, false)
   }
-  const installed = installLayout.installPayload(roots, archivePath, check.version, actual)
+  const signing = signature != null && signature.state == "listed" ? wirecore.parse(filesFile.readFileSafe(paths.join(filesPath.style(), staging, signature.name)) ?? "") : null
+  const installed = installLayout.installPayload(roots, archivePath, check.version, actual, signing)
   if (installed.state == "failed") {
     return refused("staging", `staging into the versions directory failed: ${installed.note}`, `${NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${rerun()}\``, false)
   }

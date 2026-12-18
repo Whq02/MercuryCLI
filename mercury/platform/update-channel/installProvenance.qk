@@ -1,0 +1,163 @@
+type InstallProvenanceKind = "managed" | "development" | "unknown"
+
+type CoResident = { root: string, current: string | null }
+
+type InstallProvenanceV1 = {
+  kind: InstallProvenanceKind,
+  version: string,
+  activeRoot: string,
+  invokedPath: string,
+  updateOwner: "private-channel" | "source-build" | "none-known",
+  evidence: string[],
+  disagreements: string[],
+  managedCoResident: CoResident | null
+}
+
+type Pointer = { value: string | null, state: "ok" | "missing" | "unreadable" }
+
+type InstallProbeFacts = {
+  invokedPath: string,
+  entryVersionDir: string | null,
+  entryVersion: string | null,
+  currentPointer: Pointer,
+  pointerTargetExists: bool,
+  entryManifestPresent: bool,
+  devCheckoutRoot: string | null,
+  managedCoResident: CoResident | null,
+  version: string
+}
+
+let memoized: InstallProvenanceV1 | null = null
+
+door function remembered(): InstallProvenanceV1 | null {
+  return memoized
+}
+
+door function remember(p: InstallProvenanceV1) {
+  memoized = p
+}
+
+function classifyInstallProvenance(f: InstallProbeFacts): InstallProvenanceV1 uses files {
+  const dirOf = paths.dirname(style(), f.invokedPath)
+  const versionDir = f.entryVersionDir
+  if (versionDir != null) {
+    if (!f.entryManifestPresent) {
+      return { kind: "unknown", version: f.version, activeRoot: versionDir, invokedPath: f.invokedPath, updateOwner: "none-known", evidence: [`entry runs inside a versions layout (${versionDir})`, "payload manifest.json is MISSING beside the bundle \u{2014} conflicting evidence"], disagreements: ["versions layout without its payload manifest"], managedCoResident: null }
+    }
+    let disagreements: string[] = []
+    const pointer = f.currentPointer
+    if (pointer.state == "missing") {
+      disagreements.push("no current.txt pointer beside the versions layout")
+    } else if (pointer.state == "unreadable") {
+      disagreements.push("current.txt is unreadable")
+    } else if (pointer.value != null && pointer.value != f.entryVersion) {
+      disagreements.push(`direct versioned invocation: running ${f.entryVersion ?? "?"} while current.txt names ${pointer.value}`)
+    }
+    if (pointer.state == "ok" && !f.pointerTargetExists) {
+      disagreements.push(`stale pointer: current.txt names ${pointer.value ?? ""} but its version dir is missing`)
+    }
+    let evidence = [`entry bound to the versions layout at ${versionDir} (IP-18: the running path, not pointer presence)`, "payload manifest present beside the bundle"]
+    if (pointer.state == "ok" && pointer.value == f.entryVersion) {
+      evidence.push(`current.txt confirms ${pointer.value ?? ""}`)
+    }
+    return { kind: "managed", version: f.version, activeRoot: versionDir, invokedPath: f.invokedPath, updateOwner: "private-channel", evidence, disagreements, managedCoResident: null }
+  }
+  const checkout = f.devCheckoutRoot
+  if (checkout != null) {
+    return { kind: "development", version: f.version, activeRoot: checkout, invokedPath: f.invokedPath, updateOwner: "source-build", evidence: ["build + mercury/ + .git above the entry \u{2014} a confirmed source checkout (IP-04)"], disagreements: [], managedCoResident: null }
+  }
+  return { kind: "unknown", version: f.version, activeRoot: f.invokedPath != "" ? dirOf : "", invokedPath: f.invokedPath, updateOwner: "none-known", evidence: [f.invokedPath != "" ? "no managed layout, no dev markers, no complete release payload beside the entry" : "no entry path to classify"], disagreements: [], managedCoResident: f.managedCoResident }
+}
+
+function style(): paths.Style uses files {
+  return filesPath.style()
+}
+
+function realpathSafe(path: string): string uses files {
+  return files.realpath(path) catch {
+    return path
+  }
+}
+
+function present(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function readPointer(path: string): Pointer uses files {
+  try {
+    const raw = files.read(path).trim()
+    return raw != "" ? { value: raw, state: "ok" } : { value: null, state: "unreadable" }
+  } catch (e: NotFound) {
+    return { value: null, state: "missing" }
+  } catch (e: Denied) {
+    return { value: null, state: "unreadable" }
+  }
+}
+
+function gatherInstallProbeFacts(): InstallProbeFacts uses files, shell {
+  const s = style()
+  const strip = (p: string) => windowsPaths.stripExtendedLengthPrefix(p)
+  const invokedPath = strip(realpathSafe(strip(shell.program())))
+  const entryDir = invokedPath != "" ? paths.dirname(s, invokedPath) : ""
+  const versionsDir = strip(realpathSafe(strip(installLayout.resolveLayoutRoots().versionsDir)))
+  let entryVersionDir: string | null = null
+  let entryVersion: string | null = null
+  const rel = invokedPath != "" ? paths.relative(s, versionsDir, invokedPath) : null
+  if (rel != null && rel != "" && paths.within(s, versionsDir, invokedPath)) {
+    const seg = paths.parse(s, rel).names.at(0) ?? ""
+    if (seg != "" && seg != ".." && seg != "current.txt" && seg != "previous.txt") {
+      entryVersion = seg
+      entryVersionDir = paths.join(s, versionsDir, seg)
+    }
+  }
+  const pointer = readPointer(paths.join(s, versionsDir, "current.txt"))
+  const target = pointer.value
+  const pointerTargetExists = pointer.state == "ok" && target != null && present(paths.join(s, versionsDir, target))
+  let devCheckoutRoot: string | null = null
+  if (entryDir != "" && paths.basename(s, entryDir) == "bin" && paths.basename(s, paths.dirname(s, entryDir)) == ".mercury") {
+    const root = paths.dirname(s, paths.dirname(s, entryDir))
+    if (present(paths.join(s, root, "build")) && present(paths.join(s, root, "mercury")) && present(paths.join(s, root, ".git"))) {
+      devCheckoutRoot = root
+    }
+  }
+  let managedCoResident: CoResident | null = null
+  if (entryVersionDir == null && pointer.state == "ok" && target != null && pointerTargetExists) {
+    managedCoResident = { root: versionsDir, current: target }
+  }
+  return { invokedPath, entryVersionDir, entryVersion, currentPointer: pointer, pointerTargetExists, entryManifestPresent: entryDir != "" && present(paths.join(s, entryDir, "manifest.json")), devCheckoutRoot, managedCoResident, version: product.MERCURY_VERSION }
+}
+
+function resolveInstallProvenance(): InstallProvenanceV1 uses files, shell {
+  const known = remembered()
+  if (known != null) {
+    return known
+  }
+  const p = classifyInstallProvenance(gatherInstallProbeFacts())
+  remember(p)
+  return p
+}
+
+function isSourceCheckout(p: InstallProvenanceV1): bool {
+  return p.kind == "development"
+}
+
+function provenanceGuidance(p: InstallProvenanceV1): string {
+  const cli = product.binaryName()
+  return match (p.kind) {
+    "managed" => `update with \`${cli} update\` (check: \`${cli} update --check\`; rollback: \`${cli} update --rollback\`)`,
+    "development" => "rebuild with `git pull && ./build`",
+    "unknown" => `installation shape unrecognized \u{2014} adopt the managed layout with \`${cli} install\` for update support`
+  }
+}
+
+function provenanceLine(p: InstallProvenanceV1): string {
+  const co = p.managedCoResident
+  const coWords = co != null ? ` \u{b7} co-resident managed install: ${co.current ?? "null"} at ${paths.basename(co.root.includes("\\") ? "windows" : "posix", co.root)}` : ""
+  const dis = p.disagreements.length > 0 ? ` \u{b7} ${p.disagreements.join(" \u{b7} ")}` : ""
+  return `${p.kind} ${p.version} at ${p.activeRoot}${coWords}${dis}`
+}
