@@ -2,7 +2,7 @@ const VIEW = "runs"
 const ORDER = "runs:"
 const STOP_ARM_MS = 3000
 
-type Model = { selectedId: string | null, mission: tasks.Task[], armed: string, armedAt: int }
+type Model = { selectedId: string | null, mission: tasks.Task[], armed: string, armedAt: int, detail: string | null, skipList: bool, tail: ShellDetailDialog.Tail | null }
 
 let held: Model | null = null
 
@@ -58,10 +58,25 @@ function runs(item: rows.BoardItem): bool {
 
 function open() uses files, shell, random, clock {
   const mission = tasks.listSessionMission() catch {
-    keep({ selectedId: null, mission: [], armed: "", armedAt: 0 })
+    keep({ selectedId: null, mission: [], armed: "", armedAt: 0, detail: null, skipList: true, tail: null })
     return
   }
-  keep({ selectedId: null, mission, armed: "", armedAt: 0 })
+  keep({ selectedId: null, mission, armed: "", armedAt: 0, detail: null, skipList: true, tail: null })
+}
+
+function detailOf(model: Model, items: rows.BoardItem[]): rows.BoardItem | null {
+  const wanted = model.detail ?? (model.skipList && items.length == 1 ? items[0].id : null)
+  for (const item of items) {
+    if (item.id == wanted) {
+      return item
+    }
+  }
+  return null
+}
+
+function shellOf(model: Model): shellTaskState.LocalShellTaskState | null {
+  const id = model.detail
+  return id == null ? null : shellTaskState.look(id)
 }
 
 function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
@@ -69,7 +84,30 @@ function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPop
   if (model == null) {
     return { rows: [] }
   }
-  return backgroundTasksViews.boardListView(useMercuryTokens.tokens(), state, model, itemsOf(state), geometry)
+  const items = itemsOf(state)
+  const detail = detailOf(model, items)
+  const shell = detail?.shell
+  if (shell != null) {
+    const g: LiveGlyphs.Glyphs = { level: motionGovernor.idleMotionLevel(state.motion, "glyphs", true), reducedMotion: state.motion.reducedMotion, typing: false, now: state.now }
+    const found = ShellDetailDialog.ShellDetailDialog(useMercuryTokens.tokens(), shell, model.tail ?? ShellDetailDialog.freshTail(shell.outputFile), g, geometry.inner, geometry.rowBudget)
+    return { ...found, view: shell.pump ? "monitor" : "shell" }
+  }
+  return backgroundTasksViews.boardListView(useMercuryTokens.tokens(), state, model, items, geometry)
+}
+
+function refresh(): bool uses files {
+  const model = kept()
+  const shell = model == null || !chat.popupOpen(VIEW) ? null : shellOf(model)
+  if (model == null || shell == null) {
+    return false
+  }
+  const prior = model.tail
+  const next = ShellDetailDialog.readTail(prior != null && prior.path == shell.outputFile ? prior : ShellDetailDialog.freshTail(shell.outputFile))
+  if (prior != null && prior.content == next.content && prior.totalLines == next.totalLines && prior.present == next.present) {
+    return false
+  }
+  keep({ ...model, tail: next })
+  return true
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
@@ -78,11 +116,33 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     return { position: request.position, close: true }
   }
   const items = itemsOf(state)
+  const detail = detailOf(model, items)
+  if (detail != null) {
+    const shell = detail.shell
+    if (key.name == "escape" || key.name == "text" && key.text == " ") {
+      return { position: request.position, close: true }
+    }
+    if (key.name == "left") {
+      if (model.skipList && items.length <= 1) {
+        return { position: request.position, close: true }
+      }
+      keep({ ...model, detail: null, skipList: false, tail: null })
+    } else if (key.name == "text" && key.text == "x" && shell != null && (shell.status == "running" || shell.status == "starting")) {
+      state.order = `${ORDER}${shell.id}`
+    } else if (model.detail == null) {
+      keep({ ...model, detail: detail.id })
+    }
+    return { position: request.position }
+  }
   const at = selectedIndexOf(items, model)
   const select = (index: int) => keep({ ...model, selectedId: items.length == 0 ? null : items[max(0, min(items.length - 1, index))].id, armed: "" })
   switch (key.name) {
     case "escape":
       return { position: request.position, close: true }
+    case "enter":
+      if (items.length > 0 && items[at].shell != null) {
+        keep({ ...model, selectedId: items[at].id, detail: items[at].id, skipList: false, tail: null })
+      }
     case "up":
       select(at - 1)
     case "down":

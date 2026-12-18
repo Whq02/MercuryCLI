@@ -1,0 +1,113 @@
+const TAIL_BYTES = 8192
+const COUNT_CHUNK_BYTES = 65536
+const OUTPUT_LINES = 10
+const FRAME_ROWS = 12
+const FRAME_ROWS_FLOOR = 3
+const CARD_CHROME_ROWS = 11
+const LABEL_WIDTH = 8
+const OUTPUT_ABSENT = "output file not found on this box"
+
+type Tail = { path: string, content: string, totalBytes: int, totalLines: int, present: bool, scanned: int, open: bool }
+
+function freshTail(path: string): Tail {
+  return { path, content: "", totalBytes: 0, totalLines: 0, present: true, scanned: 0, open: false }
+}
+
+function readTail(prior: Tail) : Tail uses files {
+  const size = shellProcess.sized(prior.path)
+  if (size == 0 && !filesFile.pathExists(prior.path)) {
+    return { ...prior, content: "", totalBytes: 0, totalLines: 0, present: false }
+  }
+  let scanned = size < prior.scanned ? 0 : prior.scanned
+  let lines = size < prior.scanned ? 0 : prior.totalLines - (prior.open ? 1 : 0)
+  let open = size < prior.scanned ? false : prior.open
+  while (scanned < size) {
+    const chunk = files.part(prior.path, scanned, min(COUNT_CHUNK_BYTES, size - scanned)) catch {
+      break
+    }
+    if (chunk == "") {
+      break
+    }
+    for (let i = 0; i < chunk.length; i += 1) {
+      if (chunk.charCodeAt(i) == 10) {
+        lines += open ? 1 : 0
+        open = false
+      } else {
+        open = true
+      }
+    }
+    scanned += chunk.length
+  }
+  const from = max(0, size - TAIL_BYTES)
+  const content = files.part(prior.path, from, size - from) catch {
+    return { ...prior, present: false }
+  }
+  return { path: prior.path, content, totalBytes: size, totalLines: lines + (open ? 1 : 0), present: true, scanned, open }
+}
+
+function stateWord(status: string): string {
+  switch (status) {
+    case "completed":
+      return "done"
+    case "killed":
+      return "killed"
+    case "failed":
+      return "failed"
+  }
+  return "running"
+}
+
+function ShellDetailDialog(tok: mercuryTokens.Tokens, shell: shellTaskState.LocalShellTaskState, tail: Tail, g: LiveGlyphs.Glyphs, width: int, rows: int): settingsPopup.Body {
+  const running = shell.status == "running" || shell.status == "starting" || shell.status == "pending"
+  const ended = shell.endTime > 0 ? shell.endTime : g.now
+  const elapsed = textFormat.formatDuration(max(0, ended - shell.startTime), false)
+  const commandWidth = max(20, width - LABEL_WIDTH)
+  const command = wrap.flowed(ThemedText.dimColor(wrap.plain(shell.command)), commandWidth)
+  let out: string[] = []
+  for (let i = 0; i < command.length; i += 1) {
+    out.push(ThemedText.dimColor(glyphs.padTo(i == 0 ? (shell.pump ? "script" : "command") : "", LABEL_WIDTH)) + command[i])
+  }
+  const cwd = shell.seat == "" ? filesCwd.known() : ""
+  if (cwd != "") {
+    out.push(ThemedText.dimColor(glyphs.padTo("cwd", LABEL_WIDTH)) + ThemedText.dimColor(DiffDetailView.middleTruncatePath(wrap.plain(cwd), commandWidth)))
+  }
+  if (running) {
+    out.push(`${LiveGlyphs.WorkingGlyph(tok.success, true, g)} running \u{b7} ${elapsed}`)
+  } else {
+    const tone = shell.status == "completed" ? tok.success : shell.status == "killed" ? tok.warning : tok.failure
+    out.push(color.paint(`${stateWord(shell.status)}${shell.status != "running" ? ` (exit ${shell.code})` : ""}`, tone) + ThemedText.dimColor(` \u{b7} ${elapsed}`))
+  }
+  out.push("")
+  out.push(widgetsComponents.SectionHeader("Output", -1, width, tok))
+  const frameRows = max(FRAME_ROWS_FLOOR, min(FRAME_ROWS, rows - command.length - (cwd != "" ? 1 : 0) - CARD_CHROME_ROWS))
+  const maxLines = min(OUTPUT_LINES, frameRows - 2)
+  const frameWidth = max(20, width - 2)
+  const visible = wrap.plain(tail.content).split("\n").filter(line => line != "").slice(-maxLines)
+  const inner = max(1, frameWidth - 4)
+  let framed: string[] = []
+  if (!tail.present) {
+    framed.push(ThemedText.dimColor(OUTPUT_ABSENT))
+  } else if (visible.length == 0) {
+    framed.push(ThemedText.dimColor(running ? "no output yet" : "no output"))
+  } else {
+    framed = visible.map(line => glyphs.truncateToWidth(line, inner))
+  }
+  const edge = ThemedText.dim()
+  out.push(style.paint(`\u{256d}${repeat("\u{2500}", frameWidth - 2).join("")}\u{256e}`, edge))
+  for (let i = 0; i < frameRows - 2; i += 1) {
+    const line = i < framed.length ? framed[i] : ""
+    out.push(style.paint("\u{2502} ", edge) + line + glyphs.padTo("", max(0, inner - wrap.width(line))) + style.paint(" \u{2502}", edge))
+  }
+  out.push(style.paint(`\u{2570}${repeat("\u{2500}", frameWidth - 2).join("")}\u{256f}`, edge))
+  const shownCount = tail.present ? visible.length : 0
+  out.push(style.paint(`${shownCount} of ${tail.totalLines} ${tail.totalLines == 1 ? "line" : "lines"} shown${tail.totalBytes > TAIL_BYTES ? ` \u{b7} ${textFormat.formatFileSize(tail.totalBytes)} total` : ""}`, { ...style.plain(), dim: true, italic: true }))
+  out.push("")
+  let keys: string[] = []
+  if (running) {
+    keys.push(KeyboardShortcutHint.KeyboardShortcutHint("x", "stop", false))
+  }
+  keys.push(KeyboardShortcutHint.KeyboardShortcutHint("\u{2190}", "back", false))
+  keys.push(KeyboardShortcutHint.KeyboardShortcutHint("Esc", "close", false))
+  out.push(ThemedText.dimColor(keys.join(" \u{b7} ")))
+  return { rows: out, subtitle: shell.description }
+}

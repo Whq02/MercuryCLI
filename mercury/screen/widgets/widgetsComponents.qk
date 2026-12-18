@@ -17,7 +17,7 @@ function Panel(children: string[], width: int, accentBorder: bool, t: mercuryTok
 }
 
 function SectionHeader(children: string, count: int, width: int, t: mercuryTokens.Tokens): string {
-  const head = color.bold(children, t.textPrimary) + color.paint(` (${count})`, t.textMuted)
+  const head = color.bold(children, t.textPrimary) + (count >= 0 ? color.paint(` (${count})`, t.textMuted) : "")
   const rule = max(0, width - wrap.width(head) - 1)
   return head + " " + color.paint(repeat("\u{2500}", rule).join(""), t.borderSubtle)
 }

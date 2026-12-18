@@ -72,7 +72,7 @@ function boardListView(tok: mercuryTokens.Tokens, state: AppStateStore.AppState,
   }
   let footer: string[] = []
   if (items.length > 0) {
-    footer.push("\u{2191}\u{2193} select", "pgup/pgdn page")
+    footer.push("\u{2191}\u{2193} select", "pgup/pgdn page", "\u{21b5} open")
   }
   const armed = selected != null && model.armed == selected.id && now - model.armedAt <= BackgroundTasksDialog.STOP_ARM_MS
   if (!armed && selected != null && BackgroundTasksDialog.runs(selected)) {

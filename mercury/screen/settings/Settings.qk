@@ -32,7 +32,7 @@ function laid(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
 }
 
 function head(request: settingsPopup.SettingsPopupRequest, body: settingsPopup.Body, geometry: SettingsPopupSlot.SettingsPopupPlacement, plain: bool, tok: mercuryTokens.Tokens): string {
-  const lockup = widgetsComponents.ProductLockup(request.view, body.subtitle ?? "", " \u{b7} ", plain, tok)
+  const lockup = widgetsComponents.ProductLockup(body.view ?? request.view, body.subtitle ?? "", " \u{b7} ", plain, tok)
   if (!compactOf(geometry)) {
     return lockup
   }

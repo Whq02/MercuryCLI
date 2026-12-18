@@ -563,3 +563,4 @@ src/screen/composer/Notifications.tsx -> mercury/screen/composer/Notifications.q
 src/screen/composer/footerLeftSideView.tsx -> mercury/screen/composer/footerLeftSideView.qk (the tasks pill waits on screen/tasks/BackgroundTaskStatus, the PR badge on usePrStatus)
 src/screen/composer/ComposerFooterLeftSide.tsx -> mercury/screen/composer/ComposerFooterLeftSide.qk (the voice and desktop-driving rows wait on their state reaching the composer)
 src/screen/composer/ComposerFooter.tsx -> mercury/screen/composer/ComposerFooter.qk (MercuryMissionIndicator not drawn yet)
+src/screen/tasks/ShellDetailDialog.tsx -> mercury/screen/tasks/ShellDetailDialog.qk

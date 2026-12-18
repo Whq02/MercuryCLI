@@ -224,6 +224,9 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       chat.externallyEdited(draft, promptEditor.editPromptInEditor(draft), clock.now())
       chat.repaint(clock.now())
     }
+    if (BackgroundTasksDialog.refresh()) {
+      chat.repaint(clock.now())
+    }
     const order = chat.ordered()
     if (order != "") {
       crew.obey(order)
