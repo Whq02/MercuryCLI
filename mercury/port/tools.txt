@@ -249,7 +249,7 @@ src/tools/lsp/schemas.ts -> mercury/tools/lsp/lspSchemas.qk
 src/tools/lsp/call.ts -> mercury/tools/lsp/lspCall.qk (NotYet inside: LspRead check and impact wait for tools/lsp/workspace)
 src/tools/lsp/formatters.ts -> mercury/tools/lsp/lspFormatters.qk
 src/tools/lsp/symbolAtPosition.ts -> mercury/tools/lsp/symbolAtPosition.qk
-src/tools/lsp/mercuryOps.ts -> mercury/tools/lsp/mercuryOps.qk (NotYet inside: workspaceDiagnostics, pathRename and moveSymbol wait for their mercury-ops files)
+src/tools/lsp/mercuryOps.ts -> mercury/tools/lsp/mercuryOps.qk (NotYet inside: pathRename and moveSymbol wait for their mercury-ops files)
 src/tools/lsp/mercury-ops/types.ts -> mercury/tools/lsp/mercury-ops/opsTypes.qk
 src/tools/lsp/mercury-ops/shared.ts -> mercury/tools/lsp/mercury-ops/opsShared.qk
 src/tools/lsp/mercury-ops/serverStatus.ts -> mercury/tools/lsp/mercury-ops/serverStatus.qk
@@ -318,3 +318,4 @@ src/tools/cron/prompt.ts -> mercury/prompts.qk (folded: CRON_* and cron* lines; 
 src/tools/kit/meta/cron.ts -> mercury/tools/cron/CronCreateTool.qk (folded)
 src/tools/lsp/mercury-ops/codeActions.ts -> mercury/tools/lsp/mercury-ops/opsCodeActions.qk (NotYet inside: Python refactors wait for tools/lsp/mercury-ops/pythonRefactor, Go moves for tools/lsp/mercury-ops/goRefactor, naming an extraction for tools/lsp/mercury-ops/refactorSyntax)
 src/tools/lsp/mercury-ops/format.ts -> mercury/tools/lsp/mercury-ops/opsFormat.qk
+src/tools/lsp/mercury-ops/workspaceDiagnostics.ts -> mercury/tools/lsp/mercury-ops/workspaceDiagnostics.qk

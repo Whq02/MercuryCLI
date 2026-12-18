@@ -1666,6 +1666,26 @@ function lspNoServerCovers(extension: string): string { return `No built-in or c
 function lspNoSuchFile(syscall: string, path: string): string { return `ENOENT: no such file or directory, ${syscall} '${path}'` }
 function lspNoSymbolsFor(query: string): string { return `No symbols found for "${query}" (the server returned no result).` }
 function lspNotBuiltYet(operation: string, waits: string): string { return `${operation} is not built yet — waits for ${waits}` }
+const LSP_WORKSPACE_ALL_CLEAN = " — all clean."
+const LSP_WORKSPACE_NO_PATHS = "no paths were given"
+const LSP_WORKSPACE_NONE_FOUND = " — no diagnostics in the files checked."
+function lspWorkspaceBatched(count: int): string { return `TypeScript project: ${count} file(s) checked in batches.` }
+function lspWorkspaceCursorInvalid(count: int): string { return `Partial: 0 checked, ${count} not checked. The file set changed or the cursor is invalid; repeat without cursor.` }
+function lspWorkspaceLeft(remaining: int, cursor: string): string { return `${remaining} left; repeat these paths with cursor:"${cursor}"` }
+function lspWorkspaceNoReportFrom(names: string): string { return `no report from ${names}` }
+function lspWorkspaceNotChecked(parts: string): string { return `Not checked: ${parts}.` }
+function lspWorkspaceNotClaimed(count: int, list: string): string { return `${count} not claimed by any language server (${list})` }
+function lspWorkspaceNothingChecked(count: int, reasons: string): string { return `Partial: 0 checked, ${count} not checked. Nothing was checked: ${reasons}` }
+function lspWorkspaceNotReadable(count: int, list: string): string { return `${count} not found or unreadable (${list})` }
+function lspWorkspaceRowIndeterminate(display: string, detail: string): string { return `indeterminate: ${display} — ${detail}` }
+function lspWorkspaceRowNoClaimant(display: string): string { return `indeterminate: ${display} — no language server claims this extension (nothing to pull)` }
+function lspWorkspaceRowNotChecked(display: string, what: string): string { return `not checked: ${display} — ${what}` }
+function lspWorkspaceRowPartly(display: string, what: string): string { return `partly checked: ${display} — ${what}` }
+function lspWorkspaceRowPushOnly(display: string, names: string[]): string { return `indeterminate: ${display} — ${names.join(", ")} publish${names.length == 1 ? "es" : ""} diagnostics instead of answering requests, and no report arrived within 5 s` }
+function lspWorkspaceSummary(complete: bool, answered: int, partly: int, notSeen: int, start: int, attempted: int, errors: int, warnings: int, withFindings: int, indeterminate: int, failedFiles: int): string { return `${complete ? "" : `Partial: ${answered - partly} checked, ${notSeen} not checked${partly > 0 ? `, ${partly} partly checked` : ""}${start > 0 ? `, ${start} earlier files not repeated` : ""}. `}${answered} of ${attempted} file(s) checked${partly > 0 ? ` (${partly} of them partly)` : ""} — ${errors} error(s), ${warnings} warning(s) in ${withFindings} file(s)${indeterminate > 0 ? `, ${indeterminate} indeterminate` : ""}${failedFiles > 0 ? `, ${failedFiles} not checked` : ""}` }
+function lspWorkspaceUnclaimed(extension: string, list: string, remedy: string): string { return `no language server claims '${extension}' files in this session (${list}) — ${remedy}` }
+function lspWorkspaceUnreadable(list: string): string { return `${list}: not found or unreadable` }
+function lspWorkspaceWhatHelps(remedies: string): string { return `What helps: ${remedies}.` }
 const LSP_ACTION_NEITHER = "the selected action has neither an edit nor a server command"
 const LSP_CAPTURE_REASON = "Captured for transactional preview"
 const LSP_CODE_ACTION_RERUN_HINT = "Re-run with apply: true and actionId to apply one (actionIndex is the positional selector from this listing)."
