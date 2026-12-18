@@ -2,9 +2,63 @@ function opening(history: dialog.Turn[]): bool {
   return !history.some(turn => turn.role == "assistant")
 }
 
-function getAttachmentParts(history: dialog.Turn[], seat: string): dialog.Part[] uses files, shell, clock {
-  if (seat != "") {
+function announcedDeferred(history: dialog.Turn[]): string[] {
+  let announced: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "deferred_tools_delta") {
+        let removing = false
+        for (const line of part.text.split("\n")) {
+          if (line.startsWith(prompts.DEFERRED_TOOLS_REMOVED_HEAD)) {
+            removing = true
+          } else if (line != "" && !line.startsWith("<system-reminder>") && !line.startsWith("</system-reminder>") && !line.startsWith(prompts.DEFERRED_TOOLS_ANNOUNCEMENT_HEAD)) {
+            const name = line.split(" — ")[0]
+            if (removing) {
+              announced = announced.filter(each => each != name)
+            } else if (!announced.includes(name)) {
+              announced.push(name)
+            }
+          }
+        }
+      }
+    }
+  }
+  return announced
+}
+
+function deferredToolsDelta(request: dialog.Request): contextCapsule.Raw[] uses shell {
+  const delta = toolSearch.getDeferredToolsDelta(request.tools, request.history, request.model, announcedDeferred(request.history), runtimePosture.isUnattendedRun())
+  if (delta == null) {
     return []
   }
-  return userContext.getUserContextAttachment(history, requestContext.getUserContext(), opening(history))
+  const rendered = attachmentText.deferredToolsDelta(delta.addedLines, delta.removedNames)
+  return rendered == null ? [] : [{ type: "deferred_tools_delta", text: rendered }]
+}
+
+function skillListingAttachment(request: dialog.Request, seat: string): contextCapsule.Raw[] uses files, shell {
+  const generation = capsuleState.capsuleGeneration(request.history)
+  let state = capsuleState.capsuleStateFor(seat, generation)
+  const suppress = state.suppressNextSkills || state.sentSkillNames.length == 0 && !opening(request.history)
+  const listing = skillListing.getSkillListingAttachments(state.sentSkillNames, seat, factsCapabilities.getContextWindowForModel(request.model), suppress)
+  if (listing == null) {
+    return []
+  }
+  capsuleState.keepCapsuleState(seat, { ...state, sentSkillNames: listing.sentNames, suppressNextSkills: false })
+  return listing.text == "" ? [] : [{ type: "skill_listing", text: attachmentText.reminder(listing.text) }]
+}
+
+function getAttachmentParts(request: dialog.Request, seat: string): dialog.Part[] uses files, shell, clock {
+  let collected: contextCapsule.Raw[] = [...deferredToolsDelta(request), ...skillListingAttachment(request, seat)]
+  if (seat == "") {
+    for (const part of userContext.getUserContextAttachment(request.history, requestContext.getUserContext(), opening(request.history))) {
+      if (part.kind == "text") {
+        collected.push({ type: "user_context", text: part.text })
+      }
+    }
+  }
+  let parts: dialog.Part[] = []
+  for (const each of contextCapsule.foldAttachmentsIntoCapsule(collected, request.history)) {
+    parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type })
+  }
+  return parts
 }

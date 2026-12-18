@@ -1,0 +1,30 @@
+type CapsuleKind = { section: string, cadence: "state" | "event" }
+
+const CAPSULE_KINDS: string[][] = [
+  ["file", "Files", "event"],
+  ["already_read_file", "Files", "event"],
+  ["edited_text_file", "Files", "event"],
+  ["edited_image_file", "Files", "event"],
+  ["pdf_reference", "Files", "event"],
+  ["dropped_image_file", "Files", "event"],
+  ["compact_file_reference", "Files", "event"],
+  ["directory", "Mentions", "event"],
+  ["agent_mention", "Mentions", "event"],
+  ["samples_road", "Mentions", "event"],
+  ["mcp_resource", "Mentions", "event"],
+  ["nested_memory", "Instructions", "state"],
+  ["skill_listing", "Skills", "state"],
+  ["dynamic_skill", "Skills", "state"],
+  ["diagnostics", "Diagnostics", "event"],
+  ["task_reminder", "Reminders", "event"],
+  ["date_change", "Date", "state"]
+]
+
+function capsuleKind(kind: string): CapsuleKind | null {
+  for (const row of CAPSULE_KINDS) {
+    if (row[0] == kind) {
+      return { section: row[1], cadence: row[2] == "event" ? "event" : "state" }
+    }
+  }
+  return null
+}

@@ -1,0 +1,92 @@
+type Section = { name: string, kinds: string[], content: string[] }
+
+function reminder(body: string): string {
+  return text.wrapInSystemReminder(body)
+}
+
+function changedLists(groups: string[][][]): string | null {
+  let pieces: string[] = []
+  for (const group of groups) {
+    const items = group[0]
+    if (items.length > 0) {
+      pieces.push(group[1][0] + items.join(group[2][0]))
+    }
+  }
+  return pieces.length == 0 ? null : reminder(pieces.join("\n\n"))
+}
+
+function deferredToolsDelta(addedLines: string[], removedNames: string[]): string | null {
+  return changedLists([[addedLines, [`${prompts.DEFERRED_TOOLS_ANNOUNCEMENT_HEAD}\n`], ["\n"]], [removedNames, [`${prompts.DEFERRED_TOOLS_REMOVED_HEAD}\n`], ["\n"]]])
+}
+
+function mcpInstructionsDelta(addedBlocks: string[], removedNames: string[]): string | null {
+  return changedLists([[addedBlocks, [`${prompts.MCP_INSTRUCTIONS_HEAD}\n\n`], ["\n\n"]], [removedNames, [`${prompts.MCP_INSTRUCTIONS_REMOVED_HEAD}\n`], ["\n"]]])
+}
+
+function capsule(markdown: string, digest: string, delta: string, sections: Section[]): string {
+  let out = `<system-reminder>\n${text.withoutReminderEdges(markdown == "" ? prompts.WORKING_SET_HEADING : markdown)}`
+  if (markdown != "") {
+    out += `\n\n${prompts.WORKING_SET_GUIDANCE}`
+  }
+  for (const section of sections) {
+    out += `\n\n## ${text.withoutReminderEdges(section.name)}`
+    for (const body of section.content) {
+      out += `\n\n${text.withoutReminderEdges(body)}`
+    }
+  }
+  out += `\n\n${prompts.capsuleDigestLine(text.withoutReminderEdges(digest))}`
+  if (delta != "") {
+    out += `\n${prompts.workingSetDeltaLine(text.withoutReminderEdges(delta))}`
+  }
+  return `${out}\n</system-reminder>`
+}
+
+function strings(value: json.Value): string[] {
+  let out: string[] = []
+  if (value != null && value.kind == "list") {
+    for (const item of value.list) {
+      if (item != null && item.kind == "string") {
+        out.push(item.string)
+      }
+    }
+  }
+  return out
+}
+
+function sectionsOf(value: json.Value): Section[] {
+  let out: Section[] = []
+  for (const each of wirecore.list(value, "sections")) {
+    let content: string[] = []
+    for (const block of wirecore.list(each, "content")) {
+      if (wirecore.text(block, "type") == "text") {
+        content.push(wirecore.text(block, "text"))
+      }
+    }
+    out.push({ name: wirecore.text(each, "name"), kinds: strings(wirecore.at(each, "kinds")), content })
+  }
+  return out
+}
+
+function attachmentPart(kind: string, fields: json.Value): string | null {
+  switch (kind) {
+    case "user_context":
+      const body = wirecore.text(fields, "body")
+      return body == "" ? null : body
+    case "skill_listing":
+      const truncation = wirecore.at(fields, "truncation")
+      const listed = prompts.skillListing(wirecore.text(fields, "content"), wirecore.number(truncation, "nameOnly"), wirecore.number(truncation, "withheld"), strings(wirecore.at(fields, "removedNames")))
+      return listed == "" ? null : reminder(listed)
+    case "deferred_tools_delta":
+      const given = wirecore.text(fields, "body")
+      return given != "" ? reminder(given) : deferredToolsDelta(strings(wirecore.at(fields, "addedLines")), strings(wirecore.at(fields, "removedNames")))
+    case "mcp_instructions_delta":
+      return mcpInstructionsDelta(strings(wirecore.at(fields, "addedBlocks")), strings(wirecore.at(fields, "removedNames")))
+    case "context_capsule":
+      if (wirecore.at(fields, "sections") == null) {
+        const delta = wirecore.text(fields, "delta")
+        return reminder(`${wirecore.text(fields, "markdown")}\n\n${prompts.WORKING_SET_GUIDANCE}\n${prompts.capsuleDigestLine(wirecore.text(fields, "digest"))}${delta == "" ? "" : `\n${prompts.workingSetDeltaLine(delta)}`}`)
+      }
+      return capsule(wirecore.text(fields, "markdown"), wirecore.text(fields, "digest"), wirecore.text(fields, "delta"), sectionsOf(fields))
+  }
+  return null
+}

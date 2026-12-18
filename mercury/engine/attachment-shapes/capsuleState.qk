@@ -1,0 +1,36 @@
+type CapsuleState = { generation: string, sentSkillNames: string[], suppressNextSkills: bool, lastDate: string }
+
+let states: Map<string, CapsuleState> = new Map()
+
+function capsuleGeneration(history: dialog.Turn[]): string {
+  for (let at = history.length - 1; at >= 0; at -= 1) {
+    for (const part of history[at].parts) {
+      if (part.kind == "text" && part.attachment == "compact_boundary") {
+        return part.id
+      }
+    }
+  }
+  return "initial"
+}
+
+door function capsuleStateFor(owner: string, generation: string): CapsuleState {
+  const known = states.get(owner)
+  if (known != null && known.generation == generation) {
+    return known
+  }
+  const fresh: CapsuleState = { generation, sentSkillNames: [], suppressNextSkills: false, lastDate: "" }
+  states.set(owner, fresh)
+  return fresh
+}
+
+door function keepCapsuleState(owner: string, state: CapsuleState) {
+  states.set(owner, state)
+}
+
+door function resetCapsuleSkillNames() {
+  let next: Map<string, CapsuleState> = new Map()
+  for (const [owner, state] of states) {
+    next.set(owner, { ...state, sentSkillNames: [], suppressNextSkills: false })
+  }
+  states = next
+}

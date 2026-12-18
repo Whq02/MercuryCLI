@@ -39,7 +39,7 @@ function once(target: route.Target, selector: string, allowCommands: bool, text:
   runtimePosture.markSessionNonInteractive("run", "")
   let request = composed(crew.offer(bare(selector)), null)
   let session: chat.Session = { user: 0, model: 0, crew: crew.lead(target, selector, allowCommands), rules: "", fold: makeRequest.unrecorded() }
-  request.history.push({ role: "user", parts: [...turnAttachments.getAttachmentParts(request.history, ""), dialog.text(text)] })
+  request.history.push({ role: "user", parts: [...turnAttachments.getAttachmentParts(request, ""), dialog.text(text)] })
   makeRequest.opened(session, request.history)
   const status = agentLoop.answer(target, request, session, allowCommands)
   crew.close()
@@ -63,7 +63,7 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
     for (const raw of ended) {
       parts.push({ kind: "text", id: "", text: prompts.backgroundFinished(raw), meta: true, attachment: "queued_command" })
     }
-    request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request.history, ""), ...note.parts], at: clock.now() })
+    request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request, ""), ...note.parts], at: clock.now() })
     makeRequest.opened(session, request.history)
     status = agentLoop.answer(target, request, session, allowed)
     if (status != 0 && request.history.length == session.fold.recorded + 1 && session.fold.openerAt == session.fold.recorded) {

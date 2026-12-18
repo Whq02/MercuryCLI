@@ -2109,3 +2109,10 @@ function lineEndingsChanged(count: int): string { return `line endings changed a
 const REFUSAL_HEADLESS = "The model ended the response early (stop_reason: refusal). Try rephrasing the request or a different approach."
 const REFUSAL_INTERACTIVE = "The model ended the response early (stop_reason: refusal). Use /rewind (or shift+up) to edit your last message, or start a new session."
 function refusalLighter(model: string): string { return `If refusals repeat, try /model ${model}.` }
+const DEFERRED_TOOLS_REMOVED_HEAD = "The following deferred tools are no longer available in this session (their server disconnected or the operator turned them off). Do not search for them — ToolSearch will return no match:"
+const MCP_INSTRUCTIONS_HEAD = "# MCP server instructions\n\nEach server below says how its tools and resources are used:"
+const MCP_INSTRUCTIONS_REMOVED_HEAD = "MCP servers gone from this session; their instructions above no longer hold:"
+const WORKING_SET_GUIDANCE = "These are evidence-ranked STARTING POINTS (exact task names > active work > import adjacency > current changes), not a complete file list — dereference to read, verify before relying, and explore beyond them when the task needs it."
+const WORKING_SET_HEADING = "# Working set"
+function capsuleDigestLine(digest: string): string { return `capsule-digest:${digest}` }
+function workingSetDeltaLine(delta: string): string { return `Working-set delta vs the previous capsule: ${delta}` }

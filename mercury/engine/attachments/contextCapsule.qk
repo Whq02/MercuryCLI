@@ -1,0 +1,106 @@
+type Raw = { type: string, text: string }
+
+type Prior = { digest: string }
+
+const DIGEST_MARK = "\n\ncapsule-digest:"
+
+function sha12(textIn: string): string {
+  const digest = shash256.digest(textIn.bytes())
+  const hex = "0123456789abcdef"
+  let out = ""
+  for (let i = 0; i < 6; i += 1) {
+    out += hex[digest[i] >> 4]
+    out += hex[digest[i] & 15]
+  }
+  return out
+}
+
+function visibleCapsule(history: dialog.Turn[]): Prior | null {
+  for (let at = history.length - 1; at >= 0; at -= 1) {
+    const parts = history[at].parts
+    for (let index = parts.length - 1; index >= 0; index -= 1) {
+      const part = parts[index]
+      if (part.kind == "text" && part.attachment == "compact_boundary") {
+        return null
+      }
+      if (part.kind == "text" && part.attachment == "context_capsule") {
+        const at2 = part.text.lastIndexOf(DIGEST_MARK)
+        if (at2 < 0) {
+          return null
+        }
+        const rest = part.text.slice(at2 + DIGEST_MARK.length)
+        const end = rest.indexOf("\n")
+        return { digest: end < 0 ? rest : rest.slice(0, end) }
+      }
+    }
+  }
+  return null
+}
+
+function capsuleBody(textIn: string): string {
+  const open = "<system-reminder>\n"
+  const close = "\n</system-reminder>"
+  return textIn.startsWith(open) && textIn.endsWith(close) ? textIn.slice(open.length, textIn.length - close.length) : textIn
+}
+
+function quoted(value: string): string {
+  return json.stringify(value)
+}
+
+function sectionsJson(sections: attachmentText.Section[]): string {
+  let out: string[] = []
+  for (const section of sections) {
+    let kinds: string[] = []
+    for (const kind of section.kinds) {
+      kinds.push(quoted(kind))
+    }
+    let content: string[] = []
+    for (const body of section.content) {
+      content.push(`{"type":"text","text":${quoted(body)}}`)
+    }
+    out.push(`{"name":${quoted(section.name)},"kinds":[${kinds.join(",")}],"content":[${content.join(",")}]}`)
+  }
+  return `[${out.join(",")}]`
+}
+
+function foldAttachmentsIntoCapsule(attachments: Raw[], history: dialog.Turn[]): Raw[] {
+  let sections: attachmentText.Section[] = []
+  let members: int[] = []
+  for (let index = 0; index < attachments.length; index += 1) {
+    const kind = capsuleKinds.capsuleKind(attachments[index].type)
+    if (kind != null) {
+      const last = sections.length - 1
+      if (last < 0 || sections[last].name != kind.section) {
+        sections.push({ name: kind.section, kinds: [], content: [] })
+      }
+      const at = sections.length - 1
+      sections[at].kinds.push(attachments[index].type)
+      sections[at].content.push(capsuleBody(attachments[index].text))
+      members.push(index)
+    }
+  }
+  if (sections.length == 0) {
+    return attachments
+  }
+  const generation = capsuleState.capsuleGeneration(history)
+  const sectionDigest = sha12(`{"generation":${quoted(generation)},"sections":${sectionsJson(sections)},"workingSet":[]}`)
+  const digest = sha12(`{"baseDigest":"","sectionDigest":${quoted(sectionDigest)}}`)
+  let kept: Raw[] = []
+  for (let index = 0; index < attachments.length; index += 1) {
+    if (!members.includes(index)) {
+      kept.push(attachments[index])
+    }
+  }
+  const prior = visibleCapsule(history)
+  if (prior != null && prior.digest == digest) {
+    return kept
+  }
+  const made: Raw = { type: "context_capsule", text: attachmentText.capsule("", digest, "", sections) }
+  let before = 0
+  for (let index = 0; index < members[0]; index += 1) {
+    if (!members.includes(index)) {
+      before += 1
+    }
+  }
+  return [...kept.slice(0, before), made, ...kept.slice(before)]
+}
