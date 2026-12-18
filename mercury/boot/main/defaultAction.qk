@@ -78,6 +78,14 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     }
     resumed = { ...resumed, record: picked }
   }
+  if (commandLine.on(opts, "fork") && resumed.record != "") {
+    const forked = transcriptsWriter.forkRecord(resumed.record, oauthLifecycle.uuid(random.bytes(16)))
+    if (forked == null) {
+      screen.error(`cannot fork the record ${resumed.record}`)
+      return 1
+    }
+    resumed = { ...resumed, record: forked }
+  }
   const request = main.launch(opts)
   if (!headless) {
     if (prompt != null) {
