@@ -1,4 +1,4 @@
-function booted(given: Map<string, string[]>): bool uses files, shell, screen, network, clock, random, secrets, memory {
+function booted(given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
   const sovereign = commandLine.on(given, "sovereign")
   budgetGuard.armedBy(given, clock.now())
   const mode = sovereign ? "sovereign" : commandLine.text(given, "mode") ?? "default"
@@ -15,7 +15,7 @@ function booted(given: Map<string, string[]>): bool uses files, shell, screen, n
     screen.error(callModelRouter.words(e))
   }
   if (!main.enroll()) {
-    return false
+    return 1
   }
   const refused = sessionChoices.resolvePermissions(given, true)
   if (refused != "") {
@@ -31,12 +31,13 @@ function booted(given: Map<string, string[]>): bool uses files, shell, screen, n
   concurrentSessions.registerSession("headless")
   runnerPorts.chose(target, selector, effortWord, mode, allowed)
   runnerPorts.booted(commandLine.text(given, "model") != null, sovereign)
-  return true
+  return 0
 }
 
 function rows(given: Map<string, string[]>, prompt: string | null, record: string, resumedRun: bool): int uses files, shell, screen, network, clock, random, secrets, memory {
-  if (!booted(given)) {
-    return 1
+  const refused = booted(given)
+  if (refused != 0) {
+    return refused
   }
   const sid = transcriptsPaths.sessionIdOf(record)
   if (sid == null) {
@@ -48,9 +49,8 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   if (resumedRun) {
     runnerPorts.resumed(sid)
     runnerRows.resumedAt(claimSession.priorTurnCount(transcriptReader.past(record).history))
-  } else {
-    sessionStart.runSessionStartHooks("new", sid, runnerPorts.state().selector)
   }
+  sessionStart.runSessionStartHooks(resumedRun ? "resumed" : "new", sid, runnerPorts.state().selector)
   runnerPorts.seated(sid, record, (commandLine.text(given, "title") ?? "").trim())
   runnerRows.arm(sid, commandLine.on(given, "partial"))
   const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
@@ -70,8 +70,9 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
 }
 
 function runLaunch(given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
-  if (!booted(given)) {
-    return 1
+  const refused = booted(given)
+  if (refused != 0) {
+    return refused
   }
   let pinned = commandLine.text(given, "sessionId")
   if (pinned == null) {
@@ -86,7 +87,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
     ledger.ensured(paths.dirname(gitRoot.style(), record))
     processState.switchSession(pinned)
     runnerPorts.seated(pinned, record, commandLine.text(given, "title") ?? "")
-    sessionStart.runSessionStartHooks(transcriptReader.past(record).history.length > 0 ? "resumed" : "new", pinned, selector)
+    sessionStart.runSessionStartHooks(transcriptReader.past(record).history.length > 0 ? "resumed" : "new", pinned, runnerPorts.state().selector)
   }
   const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
   runnerPorts.opened(p)
