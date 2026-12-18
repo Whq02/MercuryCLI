@@ -14,3 +14,4 @@ src/integrations/browser/session/owners.ts -> mercury/integrations/browser/sessi
 src/integrations/browser/session/sessionCap.ts -> mercury/integrations/browser/session/sessionCap.qk
 src/integrations/browser/session/stealth.ts -> mercury/integrations/browser/session/stealth.qk
 src/integrations/browser/session/wiring.ts -> mercury/integrations/browser/session/wiring.qk
+src/integrations/skills/loadSkillsDir.ts -> mercury/integrations/skills/loadSkillsDir.qk

@@ -37,3 +37,6 @@ src/platform/text/cutOutput.ts -> mercury/platform/text/cutOutput.qk
 src/platform/text/fuzzyMatch.ts -> mercury/platform/text/fuzzyMatch.qk
 src/platform/text/normaliseForMatch.ts -> mercury/platform/text/normaliseForMatch.qk (NotYet inside)
 src/platform/text/truncate.ts -> mercury/platform/text/truncate.qk
+src/platform/storage/yaml.ts -> mercury/platform/storage/yaml.qk
+src/platform/text/frontmatterParser.ts -> mercury/platform/text/frontmatterParser.qk
+src/platform/settings/markdownConfigLoader.ts -> mercury/platform/settings/markdownConfigLoader.qk (NotYet inside)

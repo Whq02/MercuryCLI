@@ -1,0 +1,136 @@
+function extractDescriptionFromMarkdown(content: string, defaultDescription: string): string {
+  for (const rawLine of content.split("\n")) {
+    const line = rawLine.trim()
+    if (line == "") {
+      continue
+    }
+    let at = 0
+    while (at < line.length && line[at] == "#") {
+      at += 1
+    }
+    let withoutHeading = line
+    if (at > 0 && at < line.length && line[at] == " ") {
+      let rest = at
+      while (rest < line.length && line[rest] == " ") {
+        rest += 1
+      }
+      withoutHeading = line.slice(rest)
+    }
+    if (withoutHeading.length > 100) {
+      return `${withoutHeading.slice(0, 97)}...`
+    }
+    return withoutHeading
+  }
+  return defaultDescription
+}
+
+function toToolStrings(value: json.Value): string[] | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "string") {
+    return [value.string]
+  }
+  if (value.kind == "list") {
+    let out: string[] = []
+    for (const item of value.list) {
+      if (item != null && item.kind == "string") {
+        out.push(item.string)
+      }
+    }
+    return out
+  }
+  return null
+}
+
+function parseAgentToolsFromFrontmatter(value: json.Value, given: bool): string[] | null {
+  if (!given || (value != null && value.kind == "bool" && value.bool)) {
+    return null
+  }
+  if (value == null || (value.kind == "bool" && !value.bool) || (value.kind == "string" && value.string == "")) {
+    return []
+  }
+  let names: string[] = []
+  if (value.kind == "map") {
+    for (const key of value.map.keys()) {
+      if (key.trim() != "") {
+        names.push(key)
+      }
+    }
+  } else {
+    names = toToolStrings(value) ?? []
+  }
+  if (names.length == 0) {
+    return []
+  }
+  const parsed = permissionSetup.parseToolListFromCLI(names)
+  return parsed.includes("*") ? null : parsed
+}
+
+function parseSlashCommandToolsFromFrontmatter(value: json.Value): string[] {
+  const raw = toToolStrings(value)
+  if (raw == null) {
+    return []
+  }
+  const parsed = permissionSetup.parseToolListFromCLI(raw)
+  return parsed.includes("*") ? ["*"] : parsed
+}
+
+function folder(path: string): bool uses files {
+  try {
+    return files.stat(path).kind == "folder"
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function insideTree(path: string, root: string): bool {
+  return path == root || path.startsWith(`${root}/`)
+}
+
+function getProjectDirsUpToHome(subdir: string, cwd: string, homes: string[]): string[] uses files, shell {
+  const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  let level = paths.normalize(style, cwd)
+  const home = paths.normalize(style, filesPath.homedir())
+  let boundary = gitRoot.findGitRoot(cwd)
+  if (boundary != null) {
+    const outer = gitRoot.findGitRoot(filesCwd.getOriginalCwd())
+    if (outer != null && paths.normalize(style, outer) != paths.normalize(style, boundary) && insideTree(boundary, outer)) {
+      const innerRoot = git.findCanonicalGitRoot(boundary)
+      const outerRoot = git.findCanonicalGitRoot(outer)
+      if (innerRoot != null && outerRoot != null && paths.normalize(style, innerRoot) != paths.normalize(style, outerRoot)) {
+        boundary = outer
+      }
+    }
+  }
+  const limit = boundary == null ? "" : paths.normalize(style, boundary)
+  let dirs: string[] = []
+  while (true) {
+    if (level == home) {
+      break
+    }
+    for (const name of homes) {
+      const path = paths.join(style, level, `${name}/${subdir}`)
+      if (folder(path)) {
+        dirs.push(path)
+      }
+    }
+    if (level == limit) {
+      break
+    }
+    const parent = paths.dirname(style, level)
+    if (parent == level) {
+      break
+    }
+    level = parent
+  }
+  return dirs
+}
+
+failure NotYet { asked: string }
+
+type MarkdownFile = { filePath: string, baseDir: string, frontmatter: Map<string, json.Value>, content: string, rawContent: string, source: string, parseError: string | null }
+
+function loadMarkdownFilesForSubdir(subdir: string, cwd: string): MarkdownFile[] fails NotYet {
+  fail NotYet { asked: `the markdown estate walk of ${subdir} from ${cwd} (managed, user and project folders, deduplicated by file identity)` }
+}
