@@ -115,7 +115,14 @@ function currentHelmRow(h: Helm, pane: RailPane): HelmRow | null {
   return rail.cursor < rail.rows.length ? rail.rows[rail.cursor] : null
 }
 
+function gestureName(row: HelmRow): string {
+  return row.kind == "command" ? row.command : "that surface"
+}
+
 function activated(mut state: AppStateStore.AppState, row: HelmRow, now: int): string {
+  if (permissionFocus.refuseGestureWhileModal(state, gestureName(row), now)) {
+    return ""
+  }
   return useComposerHelm.activate(state, row, now)
 }
 
