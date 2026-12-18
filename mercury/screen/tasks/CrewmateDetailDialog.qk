@@ -1,0 +1,25 @@
+function CrewmateDetailDialog(tok: mercuryTokens.Tokens, facts: crewFacts.CrewmateFacts, now: int): settingsPopup.Body {
+  const tokens = facts.tokens
+  const count = tokens == null ? 0 : tokens.total
+  let out = [style.paint(wrap.plain(facts.name), { ...style.plain(), bold: true }) + ThemedText.dimColor(` \u{b7} ${wrap.plain(facts.description ?? "background task")}`)]
+  out.push(ThemedText.dimColor(`${crewFacts.crewTimeWords(facts, now)}${count > 0 ? ` \u{b7} ${count} tokens` : ""}`))
+  const activity = facts.activity
+  if (facts.running && activity != null && activity != "") {
+    out.push("")
+    out.push(style.paint("Progress", { ...style.plain(), bold: true }))
+    out.push(`\u{25b8} ${wrap.plain(activity)}`)
+  }
+  const error = facts.error
+  if (facts.status == "failed" && error != null && error != "") {
+    out.push("")
+    out.push(color.paint(wrap.plain(error), tok.failure))
+  }
+  out.push("")
+  let keys = [KeyboardShortcutHint.KeyboardShortcutHint("f", "foreground", false), KeyboardShortcutHint.KeyboardShortcutHint("m", "message", false)]
+  if (facts.running) {
+    keys.push(KeyboardShortcutHint.KeyboardShortcutHint("x", "stop", false))
+  }
+  keys.push(KeyboardShortcutHint.KeyboardShortcutHint("\u{2190}", "back", false), KeyboardShortcutHint.KeyboardShortcutHint("space", "close", false))
+  out.push(ThemedText.dimColor(keys.join(" \u{b7} ")))
+  return { rows: out, view: `crewmate \u{203a} ${facts.description ?? facts.name}` }
+}

@@ -565,3 +565,4 @@ src/screen/composer/ComposerFooterLeftSide.tsx -> mercury/screen/composer/Compos
 src/screen/composer/ComposerFooter.tsx -> mercury/screen/composer/ComposerFooter.qk (MercuryMissionIndicator not drawn yet)
 src/screen/tasks/ShellDetailDialog.tsx -> mercury/screen/tasks/ShellDetailDialog.qk
 src/screen/concourse/liveTiles.ts -> mercury/screen/concourse/liveTiles.qk (read each paint, held a second, in place of the folder watch)
+src/screen/tasks/CrewmateDetailDialog.tsx -> mercury/screen/tasks/CrewmateDetailDialog.qk

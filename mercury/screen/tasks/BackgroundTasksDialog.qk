@@ -92,6 +92,10 @@ function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPop
     const found = ShellDetailDialog.ShellDetailDialog(useMercuryTokens.tokens(), shell, model.tail ?? ShellDetailDialog.freshTail(shell.outputFile), g, geometry.inner, geometry.rowBudget)
     return { ...found, view: shell.pump ? "monitor" : "shell" }
   }
+  const crew = detail?.crew
+  if (crew != null) {
+    return CrewmateDetailDialog.CrewmateDetailDialog(useMercuryTokens.tokens(), crew, state.now)
+  }
   return backgroundTasksViews.boardListView(useMercuryTokens.tokens(), state, model, items, geometry)
 }
 
@@ -129,6 +133,11 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
       keep({ ...model, detail: null, skipList: false, tail: null })
     } else if (key.name == "text" && key.text == "x" && shell != null && (shell.status == "running" || shell.status == "starting")) {
       state.order = `${ORDER}${shell.id}`
+    } else if (key.name == "text" && key.text == "x" && detail.crew != null && runs(detail)) {
+      crewmateInterrupt.interruptCrewmate(state, detail.id)
+    } else if (key.name == "text" && (key.text == "f" || key.text == "m") && detail.crew != null) {
+      crewmateView.enterCrewmateView(state, detail.id)
+      return { position: request.position, close: true }
     } else if (model.detail == null) {
       keep({ ...model, detail: detail.id })
     }
@@ -140,7 +149,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     case "escape":
       return { position: request.position, close: true }
     case "enter":
-      if (items.length > 0 && items[at].shell != null) {
+      if (items.length > 0) {
         keep({ ...model, selectedId: items[at].id, detail: items[at].id, skipList: false, tail: null })
       }
     case "up":
