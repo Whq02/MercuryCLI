@@ -1,5 +1,11 @@
 const LIVE_CHARS_PER_TOKEN = 4
 
+const READING_PHASE_WORD = "reading the prompt"
+
+const LOADING_PHASE_WORD = "loading the model"
+
+const RETRY_PHASE_WORD = "retrying"
+
 type LiveCounterWords = { count: string, clock: string, phase: string }
 
 function formatDuration(ms: int): string {

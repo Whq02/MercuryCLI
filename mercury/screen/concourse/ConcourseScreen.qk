@@ -182,7 +182,7 @@ function liveComposerGate(b: Board, sel: contracts.ConcourseRowV1 | null): strin
   return ""
 }
 
-function selectedRowLineOf(b: Board, sel: contracts.ConcourseRowV1 | null, nowCellWidth: int): RowLine | null {
+function selectedRowLineOf(b: Board, sel: contracts.ConcourseRowV1 | null, nowCellWidth: int): RowLine | null uses files, shell, clock {
   if (sel == null) {
     return null
   }
@@ -205,6 +205,10 @@ function selectedRowLineOf(b: Board, sel: contracts.ConcourseRowV1 | null, nowCe
   const refusal = sel.nowLabel ?? ""
   if (refusal.startsWith(concourseSnapshot.PARK_REFUSED_NOW_LEAD) && wrap.width(refusal) > nowCellWidth) {
     return { glyph: "\u{2715}", words: refusal, tone: "failure" }
+  }
+  const chip = liveTiles.useWorkChip(sel.sessionId, sel.workspaceDir != null && sel.state != "parked", clock.now())
+  if (chip != null) {
+    return { glyph: "\u{25cf}", words: chip, tone: "warning" }
   }
   return null
 }
@@ -232,7 +236,7 @@ function rowLineWidths(b: Board, groups: contracts.GroupV1[], rows: contracts.Co
   return [max(16, pane - rowLine.ROW_LINE_INSET), rowLine.rowNowCellWidth(bare.constrained ? bare.interior : pane - 4)]
 }
 
-function geometryOf(b: Board, groups: contracts.GroupV1[], rows: contracts.ConcourseRowV1[], cols: int, termRows: int): ConcourseLayout.Geometry uses screen {
+function geometryOf(b: Board, groups: contracts.GroupV1[], rows: contracts.ConcourseRowV1[], cols: int, termRows: int): ConcourseLayout.Geometry uses screen, files, shell, clock {
   const lineShown = newSessionLineNow(b, rows)
   let groupCount = 0
   for (const g of groups) {
@@ -401,7 +405,7 @@ function olderPeekRows(older: OlderList, rows: int, width: int, now: int, t: mer
   return out
 }
 
-function peekRows(b: Board, sel: contracts.ConcourseRowV1 | null, rows: int, width: int, now: int, t: mercuryTokens.Tokens): string[] {
+function peekRows(b: Board, sel: contracts.ConcourseRowV1 | null, rows: int, width: int, now: int, t: mercuryTokens.Tokens): string[] uses files, shell, clock {
   if (sel == null || rows <= 0) {
     return []
   }
@@ -1033,7 +1037,7 @@ function railKeys(mut b: Board, key: keys.Key): bool {
   return false
 }
 
-function wheel(mut b: Board, m: keys.Mouse, rows: contracts.ConcourseRowV1[]) uses screen {
+function wheel(mut b: Board, m: keys.Mouse, rows: contracts.ConcourseRowV1[]) uses screen, files, shell, clock {
   const geo = geometryOf(b, boardGroups(b), rows, screen.columns(), screen.rows())
   const y = m.row + 1
   const x = m.column + 1

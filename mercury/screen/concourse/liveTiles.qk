@@ -1,0 +1,143 @@
+const ASK_TILE_WAIT_WORDS = "waiting for your answer"
+
+const TAIL_FRESH_MS = 10000
+
+const HEARTBEAT_MS = 1000
+
+type LiveTileNow = { kind: "streaming" | "tool" | "phase" | "settled" | "still", line: string }
+
+type Held = { at: int, now: LiveTileNow }
+
+let tiles: Map<string, Held> = new Map()
+
+let chips: Map<string, Held> = new Map()
+
+door function heldTile(key: string, now: int): LiveTileNow | null {
+  const held = tiles.get(key)
+  return held != null && now - held.at < HEARTBEAT_MS ? held.now : null
+}
+
+door function keepTile(key: string, at: int, now: LiveTileNow) {
+  tiles.set(key, { at, now })
+}
+
+door function heldChip(key: string, now: int): LiveTileNow | null {
+  const held = chips.get(key)
+  return held != null && now - held.at < HEARTBEAT_MS ? held.now : null
+}
+
+door function keepChip(key: string, at: int, now: LiveTileNow) {
+  chips.set(key, { at, now })
+}
+
+function askTileCopy(title: string, question: string): string {
+  const lead = `"${title}" asks to `
+  return question.startsWith(lead) ? question.slice(lead.length) : question
+}
+
+function still(): LiveTileNow {
+  return { kind: "still", line: "" }
+}
+
+function liveTilePhase(tail: seatProjections.SessionTailV1 | null): string | null {
+  if (tail == null) {
+    return null
+  }
+  if (tail.stateWord == "compacting") {
+    return "compacting"
+  }
+  if (tail.stateWord == "waiting-on-agents") {
+    const n = tail.waitingOnAgents ?? 1
+    return `waiting on ${n} ${n == 1 ? "crewmate" : "crewmates"}`
+  }
+  const wait = tail.wait
+  if (wirecore.text(wait, "kind") == "first-byte") {
+    return wirecore.text(wait, "phase") == "loading" ? liveCounterWords.LOADING_PHASE_WORD : liveCounterWords.READING_PHASE_WORD
+  }
+  if (wirecore.text(wait, "kind") == "retry") {
+    return liveCounterWords.RETRY_PHASE_WORD
+  }
+  if (tail.streamBlock == "thinking") {
+    return "thinking"
+  }
+  if (tail.streamBlock == "text" || tail.streamBlock == "tool_use") {
+    return "writing"
+  }
+  return null
+}
+
+function lastLineOf(text: string): string {
+  const lines = sentinel.withoutMissionMetSentinel(text).split("\n")
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const flat = olderChats.collapseSpace(lines[i]).trim()
+    if (flat.length > 0) {
+      const chars = splashCore.graphemesOf(flat)
+      return olderChats.sanitizeLabel(chars.slice(max(0, chars.length - 56)).join(""))
+    }
+  }
+  return ""
+}
+
+function readLiveTile(sessionId: string, workspaceId: string, now: int): LiveTileNow uses files, shell {
+  const tail = seatProjections.readSessionTail(sessionId, null)
+  if (tail != null) {
+    const text = tail.text
+    if (text != null && now - tail.atMs < TAIL_FRESH_MS) {
+      const line = lastLineOf(text)
+      if (line.length > 0) {
+        return { kind: "streaming", line }
+      }
+    }
+  }
+  const phase = liveTilePhase(tail)
+  if (phase != null) {
+    return { kind: "phase", line: phase }
+  }
+  const act = concourseSnapshot.tailActivity(sessionId, workspaceId)
+  if (act != null && act.label.length > 0) {
+    if (act.kind == "tool") {
+      return act.settled ? { kind: "phase", line: concourseSnapshot.MODEL_TURN_NOW_WORD } : { kind: "tool", line: act.label }
+    }
+    return { kind: "settled", line: act.label }
+  }
+  return still()
+}
+
+function useLiveTile(sessionId: string, workspaceId: string | null, live: bool, now: int): LiveTileNow uses files, shell {
+  if (!live || workspaceId == null || sessionId.startsWith("dispatch:")) {
+    return still()
+  }
+  const held = heldTile(sessionId, now)
+  if (held != null) {
+    return held
+  }
+  const read = readLiveTile(sessionId, workspaceId, now)
+  keepTile(sessionId, now, read)
+  return read
+}
+
+function workChipTextOf(facts: seatProjections.SessionFactsV1 | null): string | null {
+  if (facts == null) {
+    return null
+  }
+  const work = facts.work
+  if (work == null) {
+    return workCounts.WORK_UNREPORTED_MARK
+  }
+  const line = workCounts.workChipLine(workCounts.workCounts(work))
+  return line == null ? null : `${line} running`
+}
+
+function useWorkChip(sessionId: string, active: bool, now: int): string | null uses files, shell {
+  if (!active || sessionId == "" || sessionId.startsWith("dispatch:")) {
+    return null
+  }
+  let tile = heldChip(sessionId, now)
+  if (tile == null) {
+    const facts = seatProjections.readSessionFacts(sessionId, null)
+    const line = facts != null && now - facts.atMs < TAIL_FRESH_MS ? workChipTextOf(facts) : null
+    tile = line == null ? still() : { kind: "streaming", line }
+    keepChip(sessionId, now, tile)
+  }
+  return tile.kind == "still" ? null : tile.line
+}

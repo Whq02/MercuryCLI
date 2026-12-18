@@ -1,10 +1,3 @@
-const ASK_TILE_WAIT_WORDS = "waiting for your answer"
-
-function askTileCopy(title: string, question: string): string {
-  const lead = `"${title}" asks to `
-  return question.startsWith(lead) ? question.slice(lead.length) : question
-}
-
 function leads(row: contracts.ConcourseRowV1, brief: bool, trail: bool, now: int, t: mercuryTokens.Tokens): string {
   const hasWorkflows = row.workflowsAllowed == true && !brief
   const next = row.scheduleNextFireMs
@@ -22,13 +15,26 @@ function leads(row: contracts.ConcourseRowV1, brief: bool, trail: bool, now: int
   return out
 }
 
-function LiveNowCell(row: contracts.ConcourseRowV1, ask: string | null, brief: bool, now: int, t: mercuryTokens.Tokens): string {
+function LiveNowCell(row: contracts.ConcourseRowV1, ask: string | null, brief: bool, width: int, now: int, t: mercuryTokens.Tokens): string uses files, shell {
+  const live = row.state == "working" || row.state == "needs-you" || row.state == "starting"
+  const tile = liveTiles.useLiveTile(row.sessionId, row.workspaceDir, live && !brief, now)
   if (row.state == "queued") {
-    return leads(row, brief, true, now, t) + color.paint(contracts.concourseWaitCopy(row.waitReason, row.waitDetail), t.textMuted)
+    return glyphs.truncateToWidth(leads(row, brief, true, now, t) + color.paint(contracts.concourseWaitCopy(row.waitReason, row.waitDetail), t.textMuted), width)
   }
   if (ask != null && ask.length > 0) {
-    return leads(row, brief, true, now, t) + color.paint(`${ASK_TILE_WAIT_WORDS} \u{b7} ${askTileCopy(row.title, ask)}`, t.warning)
+    return glyphs.truncateToWidth(leads(row, brief, true, now, t) + color.paint(`${liveTiles.ASK_TILE_WAIT_WORDS} \u{b7} ${liveTiles.askTileCopy(row.title, ask)}`, t.warning), width)
   }
   const label = row.nowLabel ?? ""
-  return leads(row, brief, label != "", now, t) + color.paint(label, row.state == "needs-you" ? t.warning : t.textMuted)
+  if (row.state == "needs-you") {
+    return glyphs.truncateToWidth(leads(row, brief, label != "", now, t) + color.paint(label, t.warning), width)
+  }
+  if (tile.kind != "still") {
+    const lead = leads(row, brief, true, now, t)
+    const words = tile.kind == "tool" ? `running ${tile.line}` : tile.line
+    if (tile.kind == "streaming") {
+      return lead + color.paint(truncate.truncateStartToWidth(words, max(0, width - wrap.width(lead))), t.textMuted)
+    }
+    return glyphs.truncateToWidth(lead + color.paint(words, t.textMuted), width)
+  }
+  return glyphs.truncateToWidth(leads(row, brief, label != "", now, t) + color.paint(label, t.textMuted), width)
 }

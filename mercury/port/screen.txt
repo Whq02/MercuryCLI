@@ -308,7 +308,7 @@ src/screen/concourse/layout/shared.ts -> mercury/screen/concourse/ConcourseLayou
 src/screen/concourse/layout/listPane.tsx -> mercury/screen/concourse/ConcourseLayout.qk (folded)
 src/screen/concourse/layout/livePane.tsx -> mercury/screen/concourse/ConcourseLayout.qk (folded)
 src/screen/concourse/NeedsYouRail.tsx -> mercury/screen/concourse/NeedsYouRail.qk
-src/screen/concourse/LiveNowCell.tsx -> mercury/screen/concourse/LiveNowCell.qk (the live tile waits for screen/concourse/liveTiles.ts)
+src/screen/concourse/LiveNowCell.tsx -> mercury/screen/concourse/LiveNowCell.qk
 src/screen/concourse/ConcourseStrips.tsx -> mercury/screen/concourse/ConcourseStrips.qk (the status rail in ConcourseLayout.qk)
 src/screen/concourse/SessionMirror.tsx -> mercury/screen/concourse/SessionMirror.qk
 src/screen/concourse/mirrorHeader.ts -> mercury/screen/concourse/SessionMirror.qk (folded)
@@ -333,7 +333,7 @@ src/screen/memory/memoryCentreLayout.ts -> mercury/screen/memory/memoryCentreLay
 src/screen/concourse/route/rowControls.ts -> mercury/screen/concourse/route/rowControls.qk (pause, resume, interrupt, stop and archive over controlSocket.daemonControlRpc; set-model and set-effort wait for screen/concourse/RowPickModal.tsx)
 src/screen/concourse/route/receipts.ts -> mercury/screen/concourse/route/rowControls.qk (folded)
 src/screen/concourse/screen/rowControls.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
-src/screen/concourse/screen/useConcourseRowLine.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded; the close-chord hint and work chip wait for screen/concourse-model/closeChordStage.ts and screen/concourse/liveTiles.ts)
+src/screen/concourse/screen/useConcourseRowLine.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded; the close-chord hint waits for screen/concourse-model/closeChordStage.ts)
 src/screen/renderer/reconciler.ts -> not needed: no React; a view returns its rows
 src/screen/renderer/dom.ts -> not needed: no React; a view returns its rows
 src/screen/renderer/jsx-intrinsics.d.ts -> not needed: no React; a view returns its rows
@@ -564,3 +564,4 @@ src/screen/composer/footerLeftSideView.tsx -> mercury/screen/composer/footerLeft
 src/screen/composer/ComposerFooterLeftSide.tsx -> mercury/screen/composer/ComposerFooterLeftSide.qk (the voice and desktop-driving rows wait on their state reaching the composer)
 src/screen/composer/ComposerFooter.tsx -> mercury/screen/composer/ComposerFooter.qk (MercuryMissionIndicator not drawn yet)
 src/screen/tasks/ShellDetailDialog.tsx -> mercury/screen/tasks/ShellDetailDialog.qk
+src/screen/concourse/liveTiles.ts -> mercury/screen/concourse/liveTiles.qk (read each paint, held a second, in place of the folder watch)

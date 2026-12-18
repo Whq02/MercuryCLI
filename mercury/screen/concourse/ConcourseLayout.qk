@@ -435,7 +435,7 @@ function groupInk(id: string, t: mercuryTokens.Tokens): int {
   }
 }
 
-function sessionRowLine(v: View, r: contracts.ConcourseRowV1, width: int, colProject: int, colAge: int, nowWidth: int, ask: string | null, now: int, t: mercuryTokens.Tokens): string {
+function sessionRowLine(v: View, r: contracts.ConcourseRowV1, width: int, colProject: int, colAge: int, nowWidth: int, ask: string | null, now: int, t: mercuryTokens.Tokens): string uses files, shell {
   const inner = width - 2
   const isSel = r.sessionId == v.boardSel
   const base = stateGlyphOf(r.state)
@@ -468,12 +468,12 @@ function sessionRowLine(v: View, r: contracts.ConcourseRowV1, width: int, colPro
   const titleW = inner - tailW
   let text = lineOf(glyphs.truncateToWidth(lead, max(0, titleW - 1)), titleW)
   if (operatorCell) {
-    text += lineOf(LiveNowCell.LiveNowCell(r, ask, true, now, t), colProject + colAge)
+    text += lineOf(LiveNowCell.LiveNowCell(r, ask, true, colProject + colAge, now, t), colProject + colAge)
   } else {
     const branch = r.worktreeBranch != null ? color.paint(glyphs.branchChip(""), t.info) : ""
     text += lineOf(glyphs.truncateToWidth(branch + color.paint(r.projectLabel, t.textSecondary), colProject - 1), colProject)
     if (nowWidth > 0) {
-      text += lineOf(glyphs.truncateToWidth(LiveNowCell.LiveNowCell(r, ask, false, now, t), nowWidth - 1), nowWidth)
+      text += lineOf(LiveNowCell.LiveNowCell(r, ask, false, nowWidth - 1, now, t), nowWidth)
     }
     const age = r.state == "queued" ? "waits" : r.ageLabel ?? "\u{2014}"
     text += glyphs.padStartTo(color.paint(glyphs.padStartTo(age, 5), t.textInstruction), colAge)
@@ -482,7 +482,7 @@ function sessionRowLine(v: View, r: contracts.ConcourseRowV1, width: int, colPro
   return " " + InteractiveRow.InteractiveRow([text], inner, spec, `row:${r.sessionId}`, t)[0] + " "
 }
 
-function boardRowsOf(v: View, width: int, now: int, t: mercuryTokens.Tokens): string[] {
+function boardRowsOf(v: View, width: int, now: int, t: mercuryTokens.Tokens): string[] uses files, shell {
   const inner = width - 2
   const columns = rowLine.listColumns(listInnerOf(v.geo))
   if (v.sessionRows.length == 0 && v.filter.text.trim().length == 0) {
@@ -615,7 +615,7 @@ function boxed(rows: string[], width: int, height: int, edge: int): string[] {
   return out
 }
 
-function listPaneRows(v: View, now: int, t: mercuryTokens.Tokens): string[] {
+function listPaneRows(v: View, now: int, t: mercuryTokens.Tokens): string[] uses files, shell {
   const geo = v.geo
   const width = rightWidthOf(geo)
   const height = bandRows(geo.listBand)
@@ -749,7 +749,7 @@ function statusRail(v: View, t: mercuryTokens.Tokens): string {
   return lineOf(click.bare(glyphs.truncateToWidth(project, leftW), "ground"), leftW) + " " + seats
 }
 
-function ConcourseLayout(v: View, cols: int, rows: int, now: int, t: mercuryTokens.Tokens): string[] {
+function ConcourseLayout(v: View, cols: int, rows: int, now: int, t: mercuryTokens.Tokens): string[] uses files, shell {
   const geo = v.geo
   if (geo.constrained) {
     return constrainedRows(v, rows, t)
