@@ -4,6 +4,8 @@ type Operation = { result: string, outcome: dialog.ToolEffectOutcome, record: py
 
 type Cases = (passed: string[], failed: string[]) => void uses files, shell, clock, random, screen
 
+type TestOperation = { result: string, outcome: dialog.ToolEffectOutcome, record: pythonTests.TestRunRecord | null, check: json.Value }
+
 type Input = { op: string, framework?: string, path?: string, node?: string, changed?: bool, profile?: string, session?: string, file?: string, lines?: int[], runId?: string, baseline?: string, name?: string }
 
 const PATH_SHAPED = regex.compile("\\A(?:[A-Za-z]:)?[\\\\/]|\\A\\.\\.?[\\\\/]|\\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|cs)\\z", "")
@@ -652,24 +654,36 @@ function checkPermissions(given: json.Value, _context: permissions.ToolPermissio
   return { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
 }
 
+function runTestOperation(input: Input, here: string, seat: string): TestOperation uses files, shell, clock, random, screen, network {
+  let names: pythonTests.CaseIdentities | null = null
+  try {
+    const op = runOp(input, here, seat, (passed, failed) => {
+      names = { passed, failed }
+    })
+    return { result: op.result, outcome: op.outcome, record: op.record, check: checkOf(input, op, names, here) }
+  } catch (e: pythonTests.TestRecordFault) {
+    return { result: `${input.op} failed: ${e.message}`, outcome: "failed", record: null, check: null }
+  }
+}
+
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const input = parsed(given)
   const startedAt = clock.now()
   const here = filesCwd.getCwd(use.seat)
-  let names: pythonTests.CaseIdentities | null = null
   let op: Operation = failedOp("")
-  try {
-    if (input.op == "compare") {
+  let check: json.Value = null
+  if (input.op == "compare") {
+    try {
       op = compareCall(input, here)
-    } else if (input.op == "reproduce") {
-      op = failedOp(prompts.notBuiltYet("Test's reproduce op, which writes a regression test from an example (tools/test/call.ts reproduce)"))
-    } else {
-      op = runOp(input, here, use.seat, (passed, failed) => {
-        names = { passed, failed }
-      })
+    } catch (e: pythonTests.TestRecordFault) {
+      op = failedOp(`${input.op} failed: ${e.message}`)
     }
-  } catch (e: pythonTests.TestRecordFault) {
-    op = failedOp(`${input.op} failed: ${e.message}`)
+  } else if (input.op == "reproduce") {
+    op = failedOp(prompts.notBuiltYet("Test's reproduce op, which writes a regression test from an example (tools/test/call.ts reproduce)"))
+  } else {
+    const ran = runTestOperation(input, here, use.seat)
+    op = { result: ran.result, outcome: ran.outcome, record: ran.record, comparison: null }
+    check = ran.check
   }
   const record = op.record
   let fields: Map<string, json.Value> = new Map()
@@ -685,7 +699,6 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   }
   const effectOutcome: dialog.ToolEffectOutcome = record != null && record.exitCode != null && record.counts.failed > 0 && record.counts.errored == 0 && (record.verdictNote ?? "") == "" ? "succeeded" : op.outcome
   let effect = tool.effect(effectOutcome, `test.${input.op}`, [], op.result, startedAt)
-  const check = checkOf(input, op, names, here)
   if (check != null) {
     effect = { ...effect, check }
   }

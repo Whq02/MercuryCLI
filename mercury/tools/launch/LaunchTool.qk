@@ -1,0 +1,15 @@
+type Input = { op: string, profile?: string, session?: string, file?: string, lines?: int[] }
+
+type Last = { at: int, summary: string }
+
+let lastActions: Map<string, Last> = new Map()
+
+const TOOL: tool.Tool = { name: namesLaunch.LAUNCH_TOOL_NAME, maxResultSizeChars: 60000, description: prompts.LAUNCH_PROMPT, schema: prompts.LAUNCH_SCHEMA, deferred: true, searchHint: prompts.LAUNCH_SEARCH_HINT, isReadOnly: (given, _seat) => metaLaunch.isReadOnly(wirecore.text(given, "op")), isConcurrencySafe: (_given, _seat) => false, validateInput: launchCall.validateInput, checkPermissions: launchCall.checkPermissions, call: launchCall.call }
+
+door function noteLast(owner: string, at: int, summary: string) {
+  lastActions.set(owner, { at, summary })
+}
+
+door function lastOf(owner: string): Last | null {
+  return lastActions.get(owner)
+}
