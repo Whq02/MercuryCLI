@@ -1,0 +1,118 @@
+const CPUPROFILE = regex.compile("\\.cpuprofile$", "i")
+
+const SAMPLE_TXT = regex.compile("\\.sample\\.txt$", "i")
+
+const ANALYSIS = regex.compile("^Analysis of sampling ", "")
+
+const GRAPH_ROW = regex.compile("^([\\s+|!:]*)(\\d+)\\s+(.+)$", "")
+
+const HIT_COUNT_NOTE = "Sample/time-delta pairs are unavailable; timing is estimated from hit counts, not measured per frame."
+
+function wanted(path: string[]): string {
+  const p = profileJson.relative(path)
+  if (p.length == 1 && (p[0] == "samples" || p[0] == "timeDeltas")) {
+    return "array"
+  }
+  return (p.length == 2 && (p[0] == "nodes" || p[0] == "samples" || p[0] == "timeDeltas")) || (p.length == 1 && (p[0] == "startTime" || p[0] == "endTime")) ? "value" : ""
+}
+
+function loadV8(path: string): profileModel.ProfileReading | null uses files fails profileJson.ProfileSyntax {
+  let nodes: json.Value[] = []
+  let start: json.Value = null
+  let end: json.Value = null
+  let samples: json.Value[] = []
+  let deltas: json.Value[] = []
+  let hasSamples = false
+  let hasDeltas = false
+  let wrapped = false
+  for (const item of profileJson.profileJsonValues(path, wanted)) {
+    const outer = item.path.length > 0 && item.path[0] == "profile"
+    if (outer && !wrapped) {
+      wrapped = true
+      nodes = []
+      start = null
+      end = null
+      samples = []
+      deltas = []
+      hasSamples = false
+      hasDeltas = false
+    }
+    if (wrapped && !outer) {
+      continue
+    }
+    const p = profileJson.relative(item.path)
+    const head = p.length > 0 ? p[0] : ""
+    if (head == "nodes" && p.length == 2) {
+      nodes.push(item.value)
+    } else if (head == "startTime") {
+      start = item.value
+    } else if (head == "endTime") {
+      end = item.value
+    } else if (head == "samples") {
+      if (p.length == 1) {
+        hasSamples = item.value != null && item.value.kind == "list"
+      } else {
+        samples.push(item.value)
+      }
+    } else if (head == "timeDeltas") {
+      if (p.length == 1) {
+        hasDeltas = item.value != null && item.value.kind == "list"
+      } else {
+        deltas.push(item.value)
+      }
+    }
+  }
+  let raw: Map<string, json.Value> = new Map()
+  raw.set("nodes", { kind: "list", list: nodes })
+  raw.set("startTime", start)
+  raw.set("endTime", end)
+  const parsed = profileParse.parseV8Profile({ kind: "map", map: raw })
+  if (parsed == null || !hasSamples || !hasDeltas || samples.length == 0) {
+    return parsed
+  }
+  let reading = parsed
+  reading.weighting = "sample/time-delta weights (streamed passes)"
+  reading.quality = reading.quality.filter(line => line != HIT_COUNT_NOTE)
+  for (const id of reading.order) {
+    const node = reading.nodes.get(id)
+    if (node != null) {
+      reading.nodes.set(id, { ...node, self: 0.0 })
+    }
+  }
+  profileParse.weigh(reading, samples, deltas)
+  return reading
+}
+
+function streamProfile(path: string, source: string): profileModel.ProfileReading | null uses files {
+  if (regex.test(CPUPROFILE, source)) {
+    return loadV8(path) catch {
+      return null
+    }
+  }
+  if (!regex.test(SAMPLE_TXT, source)) {
+    return null
+  }
+  const text = files.read(path) catch {
+    return null
+  }
+  let report: string[] = []
+  let graph = false
+  for (const raw of text.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    if (regex.test(ANALYSIS, line)) {
+      report.push(line)
+    }
+    if (line.startsWith("Call graph:")) {
+      graph = true
+      report.push(line)
+      continue
+    }
+    if (graph && line != "" && line[0] != " " && line[0] != "\t" && line.trim() != "") {
+      break
+    }
+    if (graph && regex.test(GRAPH_ROW, line)) {
+      report.push(line)
+    }
+  }
+  return profileParse.parseSampleProfile(report.join("\n"))
+}

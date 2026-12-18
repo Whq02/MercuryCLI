@@ -1,0 +1,171 @@
+type ProfileSyntax = { message: string }
+
+type Picked = { path: string[], value: json.Value }
+
+type Frame = { kind: string, path: string[], tracked: bool, state: string, key: string, index: int }
+
+type Capture = { path: string[], depth: int, parts: string[] }
+
+type Walk = { stack: Frame[], root: bool, capture: Capture[], picked: Picked[] }
+
+const FIELDS = ["nodes", "samples", "timeDeltas", "startTime", "endTime"]
+
+const PRIMITIVE = regex.compile("^(?:true|false|null|-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[Ee][+-]?\\d+)?)$", "")
+
+const CHUNK = 16384
+
+function parsed(text: string): json.Value fails ProfileSyntax {
+  return json.parse(text) catch {
+    fail ProfileSyntax { message: "Unreadable JSON value" }
+  }
+}
+
+function relative(path: string[]): string[] {
+  return path.length > 0 && path[0] == "profile" ? path.slice(1) : path
+}
+
+function consume(mut w: Walk, text: string, wanted: (path: string[]) => string) fails ProfileSyntax {
+  if (w.capture.length > 0) {
+    w.capture[0].parts.push(text)
+  }
+  const top = w.stack.length - 1
+  const state = top >= 0 ? w.stack[top].state : ""
+  if (state == "key" || state == "keyOrEnd") {
+    if (text == "}" && state == "keyOrEnd") {
+      w.stack.pop()
+    } else {
+      if (text[0] != "\"") {
+        fail ProfileSyntax { message: "Expected an object key" }
+      }
+      const key = parsed(text)
+      w.stack[top].key = key != null && key.kind == "string" ? key.string : ""
+      w.stack[top].state = "colon"
+      return
+    }
+  } else if (state == "colon") {
+    if (text != ":") {
+      fail ProfileSyntax { message: "Expected a colon" }
+    }
+    w.stack[top].state = "value"
+    return
+  } else if (state == "commaOrEnd") {
+    if (text == ",") {
+      w.stack[top].state = w.stack[top].kind == "object" ? "key" : "value"
+      return
+    }
+    if (text != (w.stack[top].kind == "object" ? "}" : "]")) {
+      fail ProfileSyntax { message: "Expected a comma or closing delimiter" }
+    }
+    w.stack.pop()
+  } else if (state == "valueOrEnd" && text == "]") {
+    w.stack.pop()
+  } else {
+    if (top < 0 && w.root) {
+      fail ProfileSyntax { message: "More than one JSON value" }
+    }
+    w.root = true
+    let path: string[] = []
+    let tracked = true
+    if (top >= 0) {
+      tracked = w.stack[top].tracked
+      if (tracked) {
+        path = w.stack[top].path.concat([w.stack[top].kind == "object" ? w.stack[top].key : `${w.stack[top].index}`])
+      }
+      if (w.stack[top].kind == "array") {
+        w.stack[top].index += 1
+      }
+      w.stack[top].state = "commaOrEnd"
+    }
+    const selected = w.capture.length == 0 && tracked ? wanted(path) : ""
+    if (text == "{" || text == "[") {
+      if (selected == "value") {
+        w.capture = [{ path, depth: w.stack.length, parts: [text] }]
+      }
+      const rel = relative(path)
+      const deeper = tracked && (path.length == 0 || (path.length == 1 && path[0] == "profile") || FIELDS.includes(rel[0] ?? ""))
+      w.stack.push({ kind: text == "{" ? "object" : "array", path, tracked: deeper, state: text == "{" ? "keyOrEnd" : "valueOrEnd", key: "", index: 0 })
+      if (selected == "array" && text == "[") {
+        w.picked.push({ path, value: { kind: "list", list: [] } })
+      }
+      return
+    }
+    if (text[0] != "\"" && !regex.test(PRIMITIVE, text)) {
+      fail ProfileSyntax { message: "Expected a JSON value" }
+    }
+    if (selected != "") {
+      w.picked.push({ path, value: parsed(text) })
+    }
+    return
+  }
+  if (w.capture.length > 0 && w.stack.length == w.capture[0].depth) {
+    const done = w.capture[0]
+    w.capture = []
+    w.picked.push({ path: done.path, value: parsed(done.parts.join("")) })
+  }
+}
+
+function delimiter(c: string): bool {
+  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "{" || c == "}" || c == "[" || c == "]" || c == "," || c == ":"
+}
+
+function profileJsonValues(path: string, wanted: (path: string[]) => string): Picked[] uses files fails ProfileSyntax {
+  let w: Walk = { stack: [], root: false, capture: [], picked: [] }
+  let buffer = ""
+  let at = 0
+  let offset = 0
+  while (true) {
+    const chunk = files.part(path, offset, CHUNK) catch {
+      fail ProfileSyntax { message: "Unreadable report" }
+    }
+    if (chunk == "") {
+      break
+    }
+    offset += chunk.length
+    buffer = buffer.slice(at) + chunk
+    at = 0
+    while (at < buffer.length) {
+      const c = buffer[at]
+      if (c == " " || c == "\t" || c == "\n" || c == "\r") {
+        at += 1
+        continue
+      }
+      const start = at
+      if ("{}[],:".includes(c)) {
+        at += 1
+      } else if (c == "\"") {
+        let end = at + 1
+        let escaped = false
+        while (end < buffer.length) {
+          const d = buffer[end]
+          if (d == "\"" && !escaped) {
+            break
+          }
+          escaped = d == "\\" && !escaped
+          end += 1
+        }
+        if (end == buffer.length) {
+          break
+        }
+        at = end + 1
+      } else {
+        let end = at
+        while (end < buffer.length && !delimiter(buffer[end])) {
+          end += 1
+        }
+        if (end == buffer.length) {
+          break
+        }
+        at = end
+      }
+      consume(w, buffer.slice(start, at), wanted)
+    }
+  }
+  const tail = buffer.slice(at).trim()
+  if (tail != "") {
+    consume(w, tail, wanted)
+  }
+  if (!w.root || w.stack.length > 0 || w.capture.length > 0) {
+    fail ProfileSyntax { message: "Incomplete JSON report" }
+  }
+  return w.picked
+}
