@@ -233,3 +233,4 @@ src/platform/secure-storage/macOsKeychainHelpers.ts -> mercury/platform/secure-s
 src/platform/shell/windowsShellRoad.ts -> mercury/platform/shell/windowsShellRoad.qk (windowsShellRoadActive; the bash road on Windows comes with the shell)
 src/platform/git-graph/plan.ts -> mercury/platform/git-graph/gitPlan.qk
 src/platform/git-graph/conflictRegions.ts -> mercury/platform/git-graph/conflictRegions.qk
+src/platform/verification/checkCoverage.ts -> mercury/platform/verification/checkCoverage.qk
