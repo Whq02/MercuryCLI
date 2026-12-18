@@ -95,6 +95,25 @@ function elsewhere(target: route.Target, reply: dialog.Reply): route.Target | nu
   return other == null || fault == null || reply.parts.length > 0 ? null : other(target, fault)
 }
 
+function observed(target: route.Target, reply: dialog.Reply, now: int): dialog.Reply uses shell, secrets {
+  const lane = road(target.family)
+  if (lane == null) {
+    return reply
+  }
+  const fault = reply.fault
+  const headers = fault?.headers ?? reply.headers ?? new Map()
+  const seen = lane.seen
+  const key = compatRoadAccounts.resolveApiKey(target.family)
+  if (seen != null && key != null) {
+    seen(headers, fault == null ? 200 : fault.status ?? 0, key.key, compatRoadAccounts.chatCompletionsUrl(target.family), now)
+  }
+  const refault = lane.refault
+  if (fault == null || refault == null) {
+    return reply
+  }
+  return { ...reply, fault: refault(fault, headers) }
+}
+
 function settled(target: route.Target) {
   const own = road(target.family)?.settled
   if (own != null) {

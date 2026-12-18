@@ -143,6 +143,7 @@ type Reply = {
   fault: Fault | null,
   served?: string,
   id?: string,
+  headers?: Map<string, string>,
 }
 
 function instructions(r: Request): string {

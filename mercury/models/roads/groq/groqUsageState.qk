@@ -1,0 +1,133 @@
+type GroqRateWindow = { key: string, label: string, limit?: float, remaining?: float, resetsAtMs?: int }
+
+type GroqRateObservation = { observedAtMs: int, windows: GroqRateWindow[] }
+
+let readings: Map<string, GroqRateObservation> = new Map()
+
+function durationMs(value: string | null): float | null {
+  if (value == null || value == "") {
+    return null
+  }
+  let total = 0.0
+  let i = 0
+  while (i < value.length) {
+    const start = i
+    while (value.charAt(i) >= "0" && value.charAt(i) <= "9" && value.charAt(i) != "") {
+      i += 1
+    }
+    if (i == start) {
+      return null
+    }
+    if (value.charAt(i) == ".") {
+      i += 1
+      const fraction = i
+      while (value.charAt(i) >= "0" && value.charAt(i) <= "9" && value.charAt(i) != "") {
+        i += 1
+      }
+      if (i == fraction) {
+        return null
+      }
+    }
+    const amount = parseNumber(value.slice(start, i))
+    if (amount == null) {
+      return null
+    }
+    let unit = 0.0
+    if (value.startsWith("ms", i)) {
+      unit = 1.0
+      i += 2
+    } else {
+      unit = match (value.charAt(i)) {
+        "s" => 1000.0,
+        "m" => 60000.0,
+        "h" => 3600000.0,
+        "d" => 86400000.0,
+        _ => 0.0
+      }
+      if (unit == 0.0) {
+        return null
+      }
+      i += 1
+    }
+    total += amount * unit
+  }
+  return Number.isNaN(total) || total - total != 0.0 ? null : total
+}
+
+door function groqRecordHeaders(headers: Map<string, string>, _status: int, key: string, url: string, now: int) {
+  let windows: GroqRateWindow[] = []
+  for (const name of ["requests", "tokens"]) {
+    const limit = providerUsageShared.stateNumber(headers, `x-ratelimit-limit-${name}`)
+    const remaining = providerUsageShared.stateNumber(headers, `x-ratelimit-remaining-${name}`)
+    const resetMs = durationMs(retryAfter.headerValue(headers, `x-ratelimit-reset-${name}`))
+    if (limit == null && remaining == null && resetMs == null) {
+      continue
+    }
+    windows.push({ key: name, label: name == "requests" ? "Requests per day" : "Tokens per minute", limit, remaining, resetsAtMs: resetMs == null ? null : now + Math.round(resetMs) })
+  }
+  if (windows.length > 0) {
+    readings.set(providerUsageShared.laneIdentity(key, url.endsWith("/chat/completions") ? url.slice(0, url.length - "/chat/completions".length) : url), { observedAtMs: now, windows })
+  }
+}
+
+door function groqObserved(id: string): GroqRateObservation | null {
+  return readings.get(id)
+}
+
+function groqHeaderWaitMs(headers: Map<string, string>): int | null {
+  let wait: float | null = null
+  for (const name of ["requests", "tokens"]) {
+    const remaining = providerUsageShared.stateNumber(headers, `x-ratelimit-remaining-${name}`)
+    if (remaining == null || remaining > 0.0) {
+      continue
+    }
+    const ms = durationMs(retryAfter.headerValue(headers, `x-ratelimit-reset-${name}`))
+    if (ms != null && (wait == null || ms > wait)) {
+      wait = ms
+    }
+  }
+  return wait == null ? null : Math.round(wait)
+}
+
+function groqUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets {
+  const resolved = compatRoadAccounts.resolveApiKey("groq")
+  if (resolved == null) {
+    return providerUsageShared.unconnected("groq", "Groq usage")
+  }
+  const observation = groqObserved(providerUsageShared.laneIdentity(resolved.key, compatRoadAccounts.apiBase("groq")))
+  let windows: providerUsage.UsageWindowView[] = []
+  let figures: providerUsage.UsageFigureView[] = []
+  if (observation != null) {
+    for (const window of observation.windows) {
+      const limit = window.limit
+      const remaining = window.remaining
+      let usedPct: float | null = null
+      if (limit != null && limit > 0.0 && remaining != null) {
+        usedPct = Math.min(100.0, Math.max(0.0, (1.0 - remaining / limit) * 100.0))
+      }
+      windows.push({ key: window.key, label: window.label, state: "live", usedPct, resetsAtMs: window.resetsAtMs, observedAtMs: observation.observedAtMs, source: "headers", freshForMs: providerUsageShared.FRESH_HEADERS_MS })
+      let said: string[] = []
+      if (remaining != null) {
+        said.push(`${remaining} remaining`)
+      }
+      if (limit != null) {
+        said.push(`limit ${limit}`)
+      }
+      figures.push({ key: window.key, label: window.label, value: said.length > 0 ? said.join(" / ") : "reset stated", resetsAtMs: window.resetsAtMs, observedAtMs: observation.observedAtMs, source: "headers", freshForMs: providerUsageShared.FRESH_HEADERS_MS })
+    }
+  }
+  return {
+    provider: "groq",
+    sourceKind: "api-key",
+    label: "API usage",
+    identity: "Groq API key",
+    shape: "api-spend",
+    windows,
+    pools: [],
+    figures,
+    spend: providerUsage.noSpend(),
+    tier: providerUsageShared.API_BILLING_TIER,
+    credits: { state: "unreported", reason: "account spend is shown at console.groq.com/dashboard/usage", compact: "console only" },
+    absence: "The session ledger counts this key\u{2019}s tokens and spend; rate limits are last observed from response headers. Account spend is shown at console.groq.com/dashboard/usage."
+  }
+}

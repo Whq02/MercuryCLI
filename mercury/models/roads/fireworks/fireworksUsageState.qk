@@ -1,0 +1,53 @@
+type FireworksReading = { at: int, figures: providerUsage.UsageFigureView[], limited: bool, retryAt?: int }
+
+const LIMITS = [["x-ratelimit-limit-tokens-prompt", "Total prompt TPM limit"], ["x-ratelimit-limit-tokens-uncached-prompt", "Uncached prompt TPM limit"], ["x-ratelimit-limit-tokens-cache-adjusted-prompt", "Cache-adjusted prompt TPM limit"], ["x-ratelimit-limit-tokens-generated", "Generated TPM limit"]]
+
+let readings: Map<string, FireworksReading> = new Map()
+
+door function fireworksRecordHeaders(headers: Map<string, string>, status: int, key: string, url: string, now: int) {
+  let figures: providerUsage.UsageFigureView[] = []
+  for (const [name, label] of LIMITS) {
+    const value = providerUsageShared.stateNumber(headers, name)
+    if (value != null) {
+      figures.push({ key: name, label, value: `${value}`, observedAtMs: now, source: "headers", freshForMs: providerUsageShared.FRESH_HEADERS_MS })
+    }
+  }
+  const wait = status == 429 ? retryAfter.retryAfterHeaderMs(retryAfter.headerValue(headers, "retry-after"), now) : null
+  if (figures.length > 0 || status == 429 || (status >= 200 && status < 300)) {
+    readings.set(providerUsageShared.laneIdentity(key, url), { at: now, figures, limited: status == 429, retryAt: wait == null ? null : now + wait })
+  }
+}
+
+door function fireworksObserved(id: string): FireworksReading | null {
+  return readings.get(id)
+}
+
+function fireworksUsageView(): providerUsage.ActiveSourceUsage uses files, shell, secrets {
+  const resolved = compatRoadAccounts.resolveApiKey("fireworks")
+  if (resolved == null) {
+    return providerUsageShared.unconnected("fireworks", "Fireworks usage")
+  }
+  const reading = fireworksObserved(providerUsageShared.laneIdentity(resolved.key, compatRoadAccounts.chatCompletionsUrl("fireworks")))
+  let figures: providerUsage.UsageFigureView[] = reading?.figures ?? []
+  const retryAt = reading?.retryAt
+  if (reading != null && retryAt != null) {
+    figures.push(providerUsageShared.retryFigure(retryAt, reading.at))
+  }
+  const limited = reading != null && reading.limited
+  return {
+    provider: "fireworks",
+    sourceKind: "api-key",
+    label: "API usage",
+    identity: "Fireworks API key",
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    figures,
+    spend: providerUsage.noSpend(),
+    tier: providerUsageShared.API_BILLING_TIER,
+    credits: { state: "unreported", reason: "account credits are not read on this connection \u{2014} app.fireworks.ai/account/billing shows them", compact: "console only" },
+    readerNote: limited ? "The latest Fireworks response was rate limited; a retry asks the provider again." : null,
+    readerNoteCompact: limited ? "last response: rate limited" : null,
+    absence: "The session ledger counts tokens and spend. TPM limits come from response headers; account credits and rated costs are shown at app.fireworks.ai/account/billing."
+  }
+}

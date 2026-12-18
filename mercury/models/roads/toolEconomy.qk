@@ -43,8 +43,6 @@ function admittedNames(history: dialog.Turn[]): string[] {
             names.push(name)
           }
         }
-      } else if (part.kind == "call" && !names.includes(part.name)) {
-        names.push(part.name)
       }
     }
   }

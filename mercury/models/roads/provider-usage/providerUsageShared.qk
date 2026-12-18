@@ -1,0 +1,38 @@
+const API_BILLING_TIER = "API billing"
+
+const FRESH_HEADERS_MS = 60000
+
+function planWord(plan: string): string {
+  return plan.length > 0 ? plan[0].toUpperCase() + plan.slice(1) : plan
+}
+
+function polledBalanceCredits(display: string | null, observedAtMs: int): providerUsage.UsageCreditsView {
+  if (display == null) {
+    return { state: "unreported", reason: "not read yet \u{2014} /usage samples the balance endpoint", compact: "not read yet" }
+  }
+  return { state: "reported", display, compact: display, source: "endpoint", observedAtMs, freshForMs: usageFreshness.usageStaleAfterMs() }
+}
+
+function laneIdentity(key: string, url: string): string {
+  return `${credentialIdentity.credentialFingerprint(key)}:${url}`
+}
+
+function stateNumber(headers: Map<string, string>, name: string): float | null {
+  const value = retryAfter.headerValue(headers, name)
+  if (value == null || value.trim() == "") {
+    return null
+  }
+  const number = parseNumber(value.trim())
+  if (number == null || Number.isNaN(number) || number - number != 0.0 || number < 0.0) {
+    return null
+  }
+  return number
+}
+
+function unconnected(provider: string, label: string): providerUsage.ActiveSourceUsage {
+  return { provider, sourceKind: "none", label, identity: "", shape: "none", windows: [], pools: [], spend: providerUsage.noSpend(), whyNot: `not connected \u{2014} /logins ${provider} adds a key` }
+}
+
+function retryFigure(retryAt: int, at: int): providerUsage.UsageFigureView uses files, shell {
+  return { key: "retry", label: "Requested retry time", value: usageLines.localeString(retryAt, localtime.load()), resetsAtMs: retryAt, observedAtMs: at, source: "headers", freshForMs: FRESH_HEADERS_MS }
+}

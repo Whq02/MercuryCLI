@@ -177,7 +177,7 @@ function refusalWords(target: route.Target, model: string): string uses shell, r
 function passed(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   const sent = wireParams.wireParamsFor(target, request, road, true)
   const started = clock.now()
-  const reply = readStream.attempt(target, compatChatCallModel.prepared(target, sent.request), show, account, typed, road)
+  const reply = compatChatCallModel.observed(target, readStream.attempt(target, compatChatCallModel.prepared(target, sent.request), show, account, typed, road), clock.now())
   streamEvents.observeStreamEnd(sent.cacheRequest, reply, sent.turnOwning, sent.prefixKey)
   sessionCost.recordReply(request.model, reply, started)
   if (reply.parts.length > 0 || crew.halted(request.seat ?? "") || !thinkingDisplay.thinkingSummaryRefusedBy(sent.display, reply.fault)) {
