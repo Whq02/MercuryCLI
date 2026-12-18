@@ -209,7 +209,7 @@ function settleRequestGauge(view: RequestGaugeView, reply: dialog.Reply): json.V
   if (reply.stop == "" || reply.fault != null) {
     return null
   }
-  const measured = reply.usage.input
+  const measured = reply.usage.context ?? reply.usage.input
   if (measured <= 0) {
     return null
   }

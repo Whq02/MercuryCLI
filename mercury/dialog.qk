@@ -123,6 +123,7 @@ type Usage = {
   written5m?: int,
   written1h?: int,
   stated?: string,
+  context?: int,
 }
 
 type SystemText = { instructions: string, developer: string, developerCacheBreakpoint: bool, sessionText: string, sessionRole: "developer" | "user" }

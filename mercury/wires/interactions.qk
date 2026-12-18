@@ -1,6 +1,6 @@
 type Step = { kind: string, id: string, name: string, seal: string, pieces: string[], open: bool }
 
-type Stream = { steps: Step[], status: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
+type Stream = { steps: Step[], status: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, asked: int, promptTokens: int }
 
 function body(r: dialog.Request): string {
   const native = (r.deferral ?? "") == "gemini-native"
@@ -190,8 +190,8 @@ function place(mut out: string[], mut open: string, mut gap: string) {
   gap = ","
 }
 
-function start(): Stream {
-  return { steps: [], status: "", done: false, usage: wirecore.unknown(), fault: null }
+function startFor(asked: int, promptTokens: int): Stream {
+  return { steps: [], status: "", done: false, usage: wirecore.unknown(), fault: null, asked, promptTokens }
 }
 
 function feed(mut state: Stream, e: events.Event): dialog.Event[] {
@@ -315,15 +315,7 @@ function complete(mut state: Stream, mut out: dialog.Event[], interaction: json.
 
 function tally(mut state: Stream, mut out: dialog.Event[], usage: json.Value) {
   if (usage != null && usage.kind == "map") {
-    const output = wirecore.number(usage, "total_output_tokens")
-    const reasoning = later(wirecore.number(usage, "total_thought_tokens"), state.usage.reasoning)
-    state.usage = {
-      input: later(wirecore.number(usage, "total_input_tokens"), state.usage.input),
-      output: output < 0 ? state.usage.output : output + (reasoning < 0 ? 0 : reasoning),
-      cached: later(wirecore.number(usage, "total_cached_tokens"), state.usage.cached),
-      reasoning: reasoning,
-      total: wirecore.number(usage, "total_tokens"), written: -1
-    }
+    state.usage = geminiInteractionsUsage.geminiInteractionsUsage(usage, state.steps.map(step => step.kind), state.asked, state.promptTokens)
     out.push({ kind: "usage", index: -1, id: "", name: "", text: "", usage: state.usage, fault: null })
   }
 }
