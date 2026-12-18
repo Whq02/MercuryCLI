@@ -1,0 +1,26 @@
+function shown(value: json.Value): string {
+  if (value == null) {
+    return ""
+  }
+  return value.kind == "string" ? value.string : json.stringify(value)
+}
+
+function renderToolUseMessage(name: string, input: json.Value): string {
+  if (input == null || input.kind != "map") {
+    return ""
+  }
+  switch (name) {
+    case "Retain": {
+      const items = wirecore.at(input, "items")
+      return items != null && items.kind == "list" ? `${items.list.length} fact(s)` : ""
+    }
+    case "Recall": {
+      const query = wirecore.at(input, "query")
+      return shown(query != null ? query : wirecore.at(input, "read"))
+    }
+    case "Reflect":
+      return shown(wirecore.at(input, "query"))
+    default:
+      return `${shown(wirecore.at(input, "op"))} ${shown(wirecore.at(input, "id"))}`
+  }
+}

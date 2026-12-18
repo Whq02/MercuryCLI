@@ -665,3 +665,4 @@ src/screen/tool-views/kit/EditDiff.tsx -> mercury/screen/tool-views/kit/EditDiff
 src/screen/tool-views/apolloReview.tsx -> mercury/screen/tool-views/toolViewsApolloReview.qk
 src/screen/cockpit/realConversation.ts -> mercury/screen/cockpit/realConversation.qk
 src/screen/tool-views/kit/FileEditToolUseRejectedMessage.tsx -> missing: the view of an interrupted Write or Edit (Operator rejected … with the file's diff); a declined card's row is drawn by FallbackToolUseErrorMessage, as today's draws it
+src/screen/tool-views/memory.tsx -> mercury/screen/tool-views/toolViewsMemory.qk (the call rows; the result rows wait for Retain, Recall, Reflect and Correct to hand the screen their structured output)
