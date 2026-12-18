@@ -57,6 +57,48 @@ function settled(current: callModelRouter.Opened, next: callModelRouter.Opened, 
   return { message: `Model set to ${label}${crossProviderNote(current.target, next.target)}${effortParenthetical(next, requested)}`, changed: true, opened: next }
 }
 
+function focusedSwitchSentence(receipt: connectorTypes.ModelSwitchReceiptV1, label: string, saved: string): string {
+  switch (receipt.state) {
+    case "applied": {
+      const note = receipt.note
+      return `Model set to ${label}${saved} \u{2014} this session's next message runs it${note != null ? ` (${note})` : ""}`
+    }
+    case "queued":
+      return `Model switch queued: ${label}${saved} \u{2014} takes effect when this session's turn settles, the running turn keeps its model`
+    case "no-op":
+      return saved == "" ? `Already on ${label} \u{2014} nothing to change.` : `Already on ${label}${saved}.`
+    case "refused":
+      return `The model switch was refused: ${receipt.detail}`
+  }
+}
+
+function seated(session: string, opened: callModelRouter.Opened, words: string | null, effort: string): string uses files, shell, screen, network, clock, secrets, random {
+  const before = focusedConnector.modelFacts()
+  const messagesBefore = focusedConnector.records()
+  const target = opened.selector
+  const label = renderModelLabel(opened)
+  const now = clock.now()
+  const choice = persistModelChoice.persistModelChoice(target)
+  const receipt = dials.setModel(session, target, words, choice.replacedDefault, now)
+  if (receipt.state == "refused") {
+    persistModelChoice.restoreModelChoice(choice)
+    return focusedSwitchSentence(receipt, label, "")
+  }
+  const base = focusedSwitchSentence(receipt, label, choice.sentence)
+  if (receipt.state == "no-op") {
+    return base
+  }
+  const cross = modelTransition.providerFamilyOfSetting(before.effective) != modelTransition.providerFamilyOfSetting(target) ? modelTransition.crossProviderNote(target) : ""
+  const lossNote = transitionPreview.transitionPlanSummary(transitionPreview.previewForSelection(messagesBefore, before.effective, target, now))
+  return `${base}${cross}${lossNote}${effortParenthetical(opened, effort)}`
+}
+
+function seatReadout(): string uses files, shell, secrets {
+  const facts = focusedConnector.modelFacts()
+  const pending = facts.pendingSwitch
+  return `Current model: ${engineModel.renderModelName(facts.effective)}${pending != null ? ` (switching to ${engineModel.renderModelName(pending.setting ?? engineModel.getEngineModel())} when this turn ends)` : ""}`
+}
+
 function current(chatting: chat.Chatting): callModelRouter.Opened {
   const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
   return { target: chatting.target, selector: chatting.selector, effort: truth.wire, label: truth.supportsEffort ? truth.label : "", adjustedFrom: truth.adjustedFrom }
@@ -74,6 +116,10 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   if (trimmed == "" && mercuryModel.call(chatting, null)) {
     return "done"
   }
+  const session = focusedConnector.focusedSessionId()
+  if (session != "" && COMMON_INFO_ARGS.includes(lowered)) {
+    return processSlashCommand.closed("model", args, seatReadout(), "user", false, chatting)
+  }
   if (trimmed == "" || COMMON_INFO_ARGS.includes(lowered)) {
     return processSlashCommand.closed("model", args, trimmed == "" ? `${readout(current(chatting), chatting.effort)} \u{b7} /model <modelName> sets the model` : readout(current(chatting), chatting.effort), "user", false, chatting)
   }
@@ -90,7 +136,11 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   }
   const said = matched != null && matched.kind == "match" ? `${matched.said}\n` : ""
   try {
-    const result = settled(current(chatting), callModelRouter.open(matched != null && (matched.kind == "exact" || matched.kind == "match") ? matched.id : trimmed, chatting.effort), chatting.effort)
+    const next = callModelRouter.open(matched != null && (matched.kind == "exact" || matched.kind == "match") ? matched.id : trimmed, chatting.effort)
+    if (session != "") {
+      return processSlashCommand.closed("model", args, `${said}${seated(session, next, matched != null && matched.kind == "match" ? trimmed : null, chatting.effort)}`, "user", false, chatting)
+    }
+    const result = settled(current(chatting), next, chatting.effort)
     if (result.changed) {
       chatting.target = result.opened.target
       chatting.selector = result.opened.selector

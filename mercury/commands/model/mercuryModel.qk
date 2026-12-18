@@ -288,7 +288,17 @@ function switched(chatting: chat.Chatting) uses files, shell, secrets {
   chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
 }
 
-function applySelection(now: Held, mut chatting: chat.Chatting, value: string, id: string, door: string | null) uses files, shell, screen, clock, secrets {
+function applySelection(now: Held, mut chatting: chat.Chatting, value: string, id: string, door: string | null) uses files, shell, screen, network, clock, secrets, random {
+  const session = focusedConnector.focusedSessionId()
+  if (session != "") {
+    const seated = pickerApply.applyOnSeat(session, value, pickerRows.pickLabelOf(now.options, id), { flip: false, door }, clock.now())
+    if (seated.refused) {
+      say(seated.words)
+    } else {
+      done(seated.words)
+    }
+    return
+  }
   const applied = pickerApply.applyLocally(chatting, value, pickerRows.pickLabelOf(now.options, id), { flip: false, door }, transcriptReader.history(chatting.kept.record), clock.now())
   if (applied.refused) {
     say(applied.words)
