@@ -75,3 +75,6 @@ src/tools/engines/eval-kernels/jsKernelWords.ts -> not needed: code mode's langu
 src/tools/engines/eval-kernels/procKernel.ts -> not needed: code mode's language is Quicksilver here
 src/tools/engines/eval-kernels/kernelEnv.ts -> not needed: code mode's language is Quicksilver here
 src/tools/engines/eval-kernels/bridgeProgress.ts -> not needed: code mode's language is Quicksilver here
+src/tools/skill/SkillTool.ts -> mercury/tools/skill/SkillTool.qk
+src/tools/skill/call.ts -> mercury/tools/skill/skillCall.qk
+src/tools/skill/prompt.ts -> mercury/prompts.qk (folded)
