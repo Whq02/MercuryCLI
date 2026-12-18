@@ -439,3 +439,4 @@ src/tools/read/jsonQueryRuntime.ts -> mercury/tools/read/jsonQueryRuntime.qk (wi
 src/tools/read/jsonQueryOutput.ts -> mercury/tools/read/jsonQueryOutput.qk
 src/tools/read/jsonQuerySource.ts -> mercury/tools/read/jsonQuerySource.qk (a remote source waits for platform/remote-files/bridge remoteCopy)
 src/tools/read/jsonQueryProvenance.ts -> mercury/tools/read/jsonQueryProvenance.qk
+src/tools/crewmate/resultFile.ts -> mercury/tools/crewmate/resultFile.qk (missing: payloads, which wait for crew/payloads; road.strict's flagged, plain and resend ledger, which waits for models/roads/toolRules; publishCrewmateResult of run/repair.ts folded in)

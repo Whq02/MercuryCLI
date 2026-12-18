@@ -1,0 +1,102 @@
+const STATUSES = ["valid", "repaired", "missing", "invalid"]
+
+type AcceptedOutcome = { status: string, data: json.Value, acceptedAt: string }
+
+function crewmateResultFilePath(record: string, agentId: string): string {
+  return `${record}.${agentId}.json`
+}
+
+function writeCrewmateResultFile(record: string, agentId: string, file: Map<string, json.Value>) uses files, shell, clock, random fails durablePublish.DurablePublishError {
+  fileStore.publishAtomic(crewmateResultFilePath(record, agentId), json.stringify({ kind: "map", map: file }))
+}
+
+function readCrewmateResultFile(record: string, agentId: string): Map<string, json.Value> | null uses files {
+  const content = files.read(crewmateResultFilePath(record, agentId)) catch {
+    return null
+  }
+  const parsed = json.parse(content) catch {
+    return null
+  }
+  const file = entryCodec.object(parsed)
+  if (file == null || transcriptMessages.number(file.get("schema") ?? null) != 1 || !STATUSES.includes(entryCodec.str(file.get("status") ?? null))) {
+    return null
+  }
+  return file
+}
+
+function acceptedOutcomeOf(record: string, agentId: string): AcceptedOutcome | null uses files {
+  const file = readCrewmateResultFile(record, agentId)
+  if (file == null) {
+    return null
+  }
+  const status = entryCodec.str(file.get("status") ?? null)
+  if (status != "valid" && status != "repaired") {
+    return null
+  }
+  const acceptedAt = entryCodec.str(file.get("acceptedAt") ?? null)
+  return { status, data: file.get("data") ?? null, acceptedAt: acceptedAt != "" ? acceptedAt : entryCodec.str(file.get("settledAt") ?? null) }
+}
+
+function roadOf(model: string, schema: string): json.Value {
+  const route = apiErrorRows.routeOfModel(model)
+  let road: Map<string, json.Value> = new Map()
+  road.set("route", { kind: "string", string: route })
+  road.set("model", { kind: "string", string: model })
+  let why = "strict tool arguments are not sent on this road until its live probe passes; the call is checked here"
+  let strict = false
+  if (route == "openai") {
+    const form = toolSchemaDialect.toOpenaiStrictToolSchema(wirecore.parse(schema))
+    strict = form.strict
+    why = `the schema cannot be made strict (${form.reason})`
+  }
+  road.set("strictArguments", { kind: "bool", bool: strict })
+  if (!strict) {
+    road.set("unconstrainedWhy", { kind: "string", string: why })
+  }
+  return { kind: "map", map: road }
+}
+
+function publishCrewmateResult(record: string, agentId: string, agentType: string, model: string, contract: structuredOutputContract.StructuredContract, settled: structuredResult.Yield, ended: "completed" | "stopped" | "failed") uses files, shell, screen, clock, random {
+  const settledAt = transcriptMessages.iso(clock.now())
+  const accepted = settled.status == "valid" || settled.status == "repaired"
+  const kept = accepted ? null : acceptedOutcomeOf(record, agentId)
+  let file: Map<string, json.Value> = new Map()
+  file.set("schema", { kind: "int", int: 1 })
+  file.set("agentId", { kind: "string", string: agentId })
+  file.set("agentType", { kind: "string", string: agentType })
+  if (kept != null) {
+    file.set("status", { kind: "string", string: kept.status })
+    if (kept.data != null) {
+      file.set("data", kept.data)
+    }
+    file.set("acceptedAt", { kind: "string", string: kept.acceptedAt })
+  } else {
+    file.set("status", { kind: "string", string: settled.status })
+    if (settled.data != null) {
+      file.set("data", settled.data)
+    }
+    if (settled.issues != "") {
+      file.set("issues", { kind: "string", string: settled.issues })
+    }
+    if (accepted) {
+      file.set("acceptedAt", { kind: "string", string: settledAt })
+    }
+  }
+  file.set("contract", { kind: "map", map: { source: { kind: "string", string: contract.source }, mode: { kind: "string", string: contract.mode } } })
+  file.set("road", roadOf(model, contract.schema))
+  file.set("repair", { kind: "map", map: { turns: { kind: "int", int: settled.repairTurns } } })
+  let run: Map<string, json.Value> = new Map()
+  run.set("ended", { kind: "string", string: ended })
+  run.set("yielded", { kind: "string", string: settled.status })
+  if (kept != null && settled.issues != "") {
+    run.set("issues", { kind: "string", string: settled.issues })
+  }
+  file.set("run", { kind: "map", map: run })
+  file.set("payloads", { kind: "list", list: [] })
+  file.set("settledAt", { kind: "string", string: settledAt })
+  try {
+    writeCrewmateResultFile(record, agentId, file)
+  } catch (e: durablePublish.DurablePublishError) {
+    debugLog.logForDebugging(`runAgent: the result file of crewmate ${agentId} could not be written: ${e.message}`, "error")
+  }
+}

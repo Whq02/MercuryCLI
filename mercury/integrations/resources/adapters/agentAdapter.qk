@@ -84,6 +84,42 @@ function words(text: string): json.Value {
   return { kind: "string", string: text }
 }
 
+function typedResultField(agentId: string, pointer: string, ref: resourceContracts.ParsedRef, file: Map<string, json.Value> | null, task: TaskRow | null): resourceContracts.ResourceResult {
+  const prose = `its prose report is at mercury://agent/${agentId}?child=report`
+  if (file == null) {
+    return resourceContracts.missing("absent", task != null && task.status == "running" ? `crewmate '${agentId}' is still running: its typed result is written when its run ends` : `crewmate '${agentId}' has no typed result on disk; ${prose}`)
+  }
+  const status = entryCodec.str(file.get("status") ?? null)
+  const data = file.get("data") ?? null
+  if (data == null) {
+    const issues = entryCodec.str(file.get("issues") ?? null)
+    return resourceContracts.missing("absent", `crewmate '${agentId}' ended with no checked result (status ${status}${issues == "" ? "" : `: ${issues}`}); ${prose}`)
+  }
+  const read = jsonPointer.readPointer(data, pointer)
+  if (!read.found) {
+    const top = jsonPointer.fieldsOf(data)
+    const there = read.stoppedAt == "" ? "" : ` Under '${read.stoppedAt}' there ${read.fieldsThere.length > 0 ? `is ${read.fieldsThere.join(", ")}` : "are no fields"}.`
+    return resourceContracts.missing("absent", `no field '${pointer}' in the checked result of crewmate '${agentId}'. Its top-level fields are ${top.length > 0 ? top.join(", ") : "(none)"}.${there}`)
+  }
+  const value = read.value
+  const view = resourceContracts.boundedTextView(value != null && value.kind == "string" ? value.string : slowOperations.jsonStringify(value, 2), ref.selectors, 200, false)
+  const hint = resourceContracts.pageHint(view.page, view.text == "" ? 0 : view.text.split("\n").length)
+  const acceptedAt = entryCodec.str(file.get("acceptedAt") ?? null)
+  const run = file.get("run") ?? null
+  const yielded = wirecore.text(run, "yielded")
+  const source = wirecore.text(file.get("contract") ?? null, "source")
+  let structured: Map<string, json.Value> = new Map()
+  structured.set("id", words(agentId))
+  structured.set("pointer", words(pointer))
+  structured.set("status", words(status))
+  structured.set("value", value)
+  return resourceContracts.found({
+    ref: ref.canonical, kind: "agent", title: `${agentId} \u{2014} ${pointer == "" ? "checked result" : pointer}`,
+    summary: `${status} \u{b7} ${source == "" ? "no" : source} contract \u{b7} ${wirecore.text(file.get("road") ?? null, "route")}${yielded == status ? "" : ` \u{b7} accepted ${acceptedAt}; the latest run ${wirecore.text(run, "ended")} and yielded ${yielded}`}`,
+    version: `${status}-${acceptedAt != "" ? acceptedAt : entryCodec.str(file.get("settledAt") ?? null)}`, mutable: false, text: `${view.text}${hint == null ? "" : `\n${hint}`}`, structured: { kind: "map", map: structured }
+  })
+}
+
 function resolveAgent(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult uses files, shell, clock, random fails resourceContracts.NotYet {
   const tasks = tasksNow()
   if (ref.id == "") {
@@ -98,14 +134,15 @@ function resolveAgent(ref: resourceContracts.ParsedRef): resourceContracts.Resou
   if (!referencePaths.recordIdNamesNoPath(agentId)) {
     return resourceContracts.missing("absent", prompts.resourceNoAgent(agentId))
   }
-  if (slash >= 0) {
-    fail resourceContracts.NotYet { asked: `${ref.canonical}: not built yet \u{2014} waits for tools/crewmate/resultFile, which tools/crewmate/run/repair writes with models/roads/toolRules` }
-  }
   let task: TaskRow | null = null
   for (const row of tasks) {
     if (row.id == agentId) {
       task = row
     }
+  }
+  const typed = crew.attached() == "" ? null : resultFile.readCrewmateResultFile(crew.attached(), agentId)
+  if (slash >= 0) {
+    return typedResultField(agentId, ref.id.slice(slash + 1), ref, typed, task)
   }
   const contentPath = contentPathFor(agentId, task)
   if (ref.selectors.child == "report") {
@@ -157,6 +194,13 @@ function resolveAgent(ref: resourceContracts.ParsedRef): resourceContracts.Resou
     const view = contentPath == null ? null : crewmateTranscriptReader.readCrewmateTranscript(contentPath)
     status = crewmateTranscriptReader.transcriptEndWords(view == null ? null : view.end)
   }
+  const reportChild: resourceContracts.ResourceChild = { ref: `${ref.canonical}?child=report`, title: prompts.RESOURCE_AGENT_REPORT_CHILD_TITLE, summary: prompts.RESOURCE_AGENT_REPORT_CHILD_SUMMARY }
+  let checked: resourceContracts.ResourceChild | null = null
+  if (typed != null) {
+    const data = typed.get("data") ?? null
+    const said = entryCodec.str(typed.get("status") ?? null)
+    checked = { ref: `${ref.canonical}/`, title: "checked result", summary: data == null ? said : `${said} \u{b7} fields ${jsonPointer.fieldsOf(data).join(", ")} \u{b7} one field via ${ref.canonical}/<field>` }
+  }
   let structured: Map<string, json.Value> = new Map()
   structured.set("id", words(agentId))
   structured.set("type", words(task != null ? task.type : "agent"))
@@ -182,7 +226,7 @@ function resolveAgent(ref: resourceContracts.ParsedRef): resourceContracts.Resou
   }
   return resourceContracts.found({
     ref: ref.canonical, kind: "agent", title: task != null ? `${task.id} (${task.type})` : `${agentId} (agent)`, summary, version, mutable: false, text: outputTail,
-    children: [{ ref: `${ref.canonical}?child=report`, title: prompts.RESOURCE_AGENT_REPORT_CHILD_TITLE, summary: prompts.RESOURCE_AGENT_REPORT_CHILD_SUMMARY }],
+    children: checked == null ? [reportChild] : [reportChild, checked],
     structured: { kind: "map", map: structured }
   })
 }

@@ -95,7 +95,12 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
     crewWorktreeReminder.noteCrewWorktreeLeftover(crewWorktreeReminder.crewWorktreeLeftoverOf(agent.name, agent.worktreePath, agent.worktreeBranch == "" ? null : agent.worktreeBranch, agent.gitRoot == "" ? null : agent.gitRoot, now))
   }
   const contract = crew.contractOf(name)
-  const facts = structuredResult.factsOf(structuredResult.settle(history), contract)
+  const yielded = structuredResult.settle(history)
+  const facts = structuredResult.factsOf(yielded, contract)
+  const seated = crew.current(name)
+  if (crew.attached() != "" && seated != null) {
+    resultFile.publishCrewmateResult(crew.attached(), agent.id, agent.agentType, seated.on.selector, contract, yielded, status == 0 ? "completed" : status == 130 ? "stopped" : "failed")
+  }
   const schemaFailed = status == 0 && facts.error != "" && facts.mode == "strict"
   const completed = status == 0 && !schemaFailed
   const report = structuredResult.reportOf(history, completed)
