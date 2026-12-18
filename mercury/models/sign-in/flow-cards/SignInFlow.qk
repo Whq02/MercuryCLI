@@ -208,6 +208,14 @@ function keyPageOf(name: string): string {
   return page == "" ? "" : `https://${page}`
 }
 
+function slotOf(value: string): string {
+  if (value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE) {
+    return "src/models/sign-in/flow-cards/CompatAddConnect.tsx"
+  }
+  const signIn = value.startsWith("compat/") ? signInList.signInOf(value.slice(7)) : value.startsWith("sign-in/") ? signInList.signInOf(value.slice(8)) : null
+  return signIn == null ? "" : `src/models/sign-in/slot/${signIn.id}/signIn.ts`
+}
+
 function pageRun(page: string): settingsPopup.Pressed {
   return page == "" ? { position: 0 } : { position: 0, run: PAGE_LINE }
 }
@@ -319,7 +327,7 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
       if (rows.length > 0) {
         const row = rows[max(0, min(flow.cursor, rows.length - 1))]
         const held = flow.slots.get(row.id) ?? []
-        const level = held.length > 0 ? "account" : armsOf(row.value).length > 0 ? "legs" : "key"
+        const level = held.length > 0 ? "account" : armsOf(row.value).length > 0 ? "legs" : slotOf(row.value) != "" ? "slot" : "key"
         const page = level == "key" ? keyPageOf(row.value) : ""
         flow = { ...flow, name: row.value, id: row.id, leg: 0, way: "", field: "", note: "", armed: "", level, page, opened: "" }
         return pageRun(page)
@@ -411,6 +419,12 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
     }
     if (erase || typed != "") {
       flow.field = erase ? flow.field.slice(0, grapheme.previous(flow.field, flow.field.length)) : flow.field + typed
+    }
+    return { position: 0 }
+  }
+  if (flow.level == "slot") {
+    if (key.name == "escape") {
+      flow = { ...flow, level: flow.name.startsWith("sign-in/") ? "legs" : "idle", note: "" }
     }
     return { position: 0 }
   }
@@ -651,6 +665,20 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   }
   if (view.level == "key") {
     keyCard(rows, view, inner, tok)
+    return { rows, line: "", hint: KEY_CARD_HINT }
+  }
+  if (view.level == "slot") {
+    const signIn = view.name.startsWith("compat/") ? signInList.signInOf(view.name.slice(7)) : view.name.startsWith("sign-in/") ? signInList.signInOf(view.name.slice(8)) : null
+    rows.push(" " + color.bold(wrap.clip(signIn == null ? loginFamilyRows.ADD_ENDPOINT_TITLE : `${signIn.label} \u{2014} ${signIn.how}`, inner - 2, "\u{2026}"), tok.accent))
+    rows.push("")
+    const note = signIn?.note
+    if (signIn != null && note != null) {
+      plainWrapped(rows, `${signIn.label} \u{2014} ${note}`, inner - 2, " ")
+      rows.push("")
+    }
+    wrapped(rows, `not built yet \u{2014} waits for ${slotOf(view.name)}`, inner - 2, " ", tok.warning)
+    rows.push("")
+    rows.push(" " + color.paint("esc stop", tok.textMuted))
     return { rows, line: "", hint: KEY_CARD_HINT }
   }
   if (view.level == "receipt") {
