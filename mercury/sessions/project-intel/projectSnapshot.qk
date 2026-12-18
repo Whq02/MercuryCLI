@@ -1,0 +1,116 @@
+const CHANGED_CAP = 200
+const NO_DIGEST_TTL_MS = 30000
+const SNAPSHOTS_KEPT = 8
+const FOREVER = 0x3fffffffffffffff
+
+type GitFactsRead = { facts: projectIntelContracts.GitFacts, headSha: string | null, branch: string | null }
+
+let cache: Map<string, projectIntelContracts.ProjectIntelSnapshot> = new Map()
+
+door function held(owner: string): projectIntelContracts.ProjectIntelSnapshot | null {
+  return cache.get(owner)
+}
+
+door function keep(owner: string, snapshot: projectIntelContracts.ProjectIntelSnapshot) {
+  cache.delete(owner)
+  if (cache.size >= SNAPSHOTS_KEPT) {
+    cache.delete(cache.keys()[0])
+  }
+  cache.set(owner, snapshot)
+}
+
+function exists(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function join(base: string, parts: string[]): string uses files {
+  let out = base
+  for (const part of parts) {
+    out = paths.join(filesPath.style(), out, part)
+  }
+  return out
+}
+
+function gitFacts(workspace: string): GitFactsRead uses files, shell {
+  const read = observe.gitStatus(workspace)
+  const status = read.status
+  if (status == null) {
+    const unavailable = read.unavailable
+    return { facts: { state: "unavailable", note: unavailable == null ? null : unavailable.note, changed: [], changedTruncated: false, ahead: 0, behind: 0 }, headSha: null, branch: null }
+  }
+  return {
+    facts: { state: "ok", note: null, changed: status.files.slice(0, CHANGED_CAP).map(f => ({ path: f.path, kind: f.kind })), changedTruncated: status.files.length > CHANGED_CAP, ahead: status.ahead, behind: status.behind },
+    headSha: status.head == "(unborn)" ? null : status.head,
+    branch: status.branch,
+  }
+}
+
+function instructionFacts(workspace: string): projectIntelContracts.InstructionFacts uses files {
+  const style = filesPath.style()
+  return {
+    mercuryMd: exists(join(workspace, ["MERCURY.md"])),
+    agentsMd: exists(join(workspace, ["AGENTS.md"])),
+    configHomes: projectConfig.projectConfigDirs(workspace).filter(dir => exists(dir)).map(dir => paths.basename(style, dir)),
+  }
+}
+
+function buildSnapshot(workspace: string): projectIntelContracts.ProjectIntelSnapshot uses files, shell, clock, random, screen {
+  const t0 = clock.now()
+  const treeDigest = verificationState.computeWorkingTreeDigest(workspace, false)
+  const surface = repoSurfaceMap.scanRepoSurface(workspace)
+  const git = gitFacts(workspace)
+  let omissions: string[] = []
+  if (surface != null && surface.truncated) {
+    omissions.push("surface scan capped (large tree \u{2014} map partial)")
+  }
+  if (git.facts.changedTruncated) {
+    omissions.push(`changed paths capped at ${CHANGED_CAP}`)
+  }
+  if (treeDigest == null) {
+    omissions.push("no tree digest (not a git repo or git unavailable)")
+  }
+  return {
+    schema: 1,
+    workspace,
+    generation: { treeDigest, headSha: git.headSha, branch: git.branch, scannedAtMs: clock.now(), validatedAtMs: null, buildMs: clock.now() - t0 },
+    surface,
+    git: git.facts,
+    instructions: instructionFacts(workspace),
+    knowledge: { wikiIndex: exists(join(workspace, ["docs", "wiki", "INDEX.md"])) },
+    caps: { surfaceTruncated: surface != null && surface.truncated, changedCap: CHANGED_CAP, omissions },
+  }
+}
+
+function getProjectSnapshot(workspace: string, maxStaleMs: int | null): projectIntelContracts.SnapshotRead | null uses files, shell, clock, random, screen {
+  if (!projectIntelContracts.projectIntelEnabled()) {
+    return null
+  }
+  const owner = executionOwner.projectOwner(workspace)
+  let kept = held(owner)
+  if (kept != null) {
+    const gen = kept.generation
+    const validated = gen.validatedAtMs ?? 0
+    const currentAsOf = gen.scannedAtMs > validated ? gen.scannedAtMs : validated
+    if (maxStaleMs != null && clock.now() - currentAsOf < (maxStaleMs > 0 ? maxStaleMs : 0)) {
+      return { snapshot: kept, from: "cache-ttl" }
+    }
+    if (gen.treeDigest != null) {
+      const current = verificationState.computeWorkingTreeDigest(workspace, false)
+      if (current != null && current == gen.treeDigest) {
+        kept.generation.validatedAtMs = clock.now()
+        keep(owner, kept)
+        return { snapshot: kept, from: "cache-validated" }
+      }
+    } else if (clock.now() - currentAsOf < NO_DIGEST_TTL_MS) {
+      return { snapshot: kept, from: "cache-ttl" }
+    }
+  }
+  const snapshot = buildSnapshot(workspace)
+  keep(owner, snapshot)
+  return { snapshot, from: "fresh" }
+}
