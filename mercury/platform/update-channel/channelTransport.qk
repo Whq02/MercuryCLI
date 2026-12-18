@@ -1,0 +1,331 @@
+type ChannelRoad = { road: "gh", ghState: string, ghNote: string } | { road: "anonymous", ghState: "gh-missing" | "not-signed-in" | "not-asked", ghNote: string }
+
+type ChannelAccess = { state: "ok" | "no-repo-access" | "not-visible" | "rate-limited" | "unreachable" | "malformed-listing", road: "gh" | "anonymous", note: string, remedy: string, resetMinutes: int | null }
+
+type ChannelListing = { state: "ok", road: "gh" | "anonymous", releases: channelCore.ChannelRelease[] } | { state: "refused", access: ChannelAccess }
+
+type ChannelAsset = { name: string, url: string | null, maxBytes: int }
+
+type Got = { state: "ok", response: network.Response } | { state: "unreachable", note: string }
+
+const DEFAULT_API_BASE_URL = "https://api.github.com"
+
+const DEFAULT_WEB_BASE_URL = "https://github.com"
+
+const LISTING_SILENCE_MS = 30000
+
+const LATEST_SILENCE_MS = 5000
+
+const DOWNLOAD_SILENCE_MS = 90000
+
+const MAX_LISTING_BYTES = 20971520
+
+const MOST_REDIRECTS = 5
+
+const RAISE_LIMIT_REMEDY = "sign in the GitHub CLI to raise the limit (install gh, then `gh auth login`), or retry after the reset"
+
+const HTTP_BASE = regex.compile("^https?://", "")
+
+const TAG_OF_LOCATION = regex.compile("/releases/tag/([^/?#]+)$", "")
+
+function channelRepo(): channelCore.ChannelRepo uses shell {
+  return channelCore.resolveChannelRepo(flagRegistry.flagEnv("MERCURY_UPDATE_CHANNEL_REPO"), product.PACKAGE_URL)
+}
+
+function channelRepoSlug(): string uses shell {
+  return channelRepo().slug
+}
+
+function pinnedChannelBaseUrl(): string | null uses shell {
+  let pinned = (flagRegistry.flagEnv("MERCURY_UPDATE_API_BASE_URL") ?? "").trim()
+  if (pinned == "" || !regex.test(HTTP_BASE, pinned)) {
+    return null
+  }
+  while (pinned.endsWith("/")) {
+    pinned = pinned.slice(0, pinned.length - 1)
+  }
+  return pinned
+}
+
+function channelApiBaseUrl(): string uses shell {
+  return pinnedChannelBaseUrl() ?? DEFAULT_API_BASE_URL
+}
+
+function channelWebBaseUrl(): string uses shell {
+  return pinnedChannelBaseUrl() ?? DEFAULT_WEB_BASE_URL
+}
+
+function resolveChannelRoad(): ChannelRoad uses files, shell {
+  if (channelRepo().source != "override") {
+    return { road: "anonymous", ghState: "not-asked", ghNote: "the public home needs no sign-in" }
+  }
+  return ghRoadOrAnonymous()
+}
+
+function ghRoadOrAnonymous(): ChannelRoad uses files, shell {
+  const signIn = ghRelease.ghSignIn()
+  if (signIn.state == "ok") {
+    return { road: "gh", ghState: "ok", ghNote: "" }
+  }
+  return { road: "anonymous", ghState: signIn.state == "gh-missing" ? "gh-missing" : "not-signed-in", ghNote: signIn.note }
+}
+
+function roadAfterRefusal(road: ChannelRoad, access: ChannelAccess): ChannelRoad | null uses files, shell {
+  if (road.road != "anonymous" || road.ghState != "not-asked") {
+    return null
+  }
+  if (access.state != "not-visible" && access.state != "rate-limited") {
+    return null
+  }
+  return ghRoadOrAnonymous()
+}
+
+function describeChannelRoad(road: string): string {
+  return road == "gh" ? "read through your signed-in GitHub CLI" : "read anonymously \u{2014} no sign-in needed"
+}
+
+function headerOf(headers: Map<string, string>, name: string): string | null {
+  for (const [key, value] of headers) {
+    if (key.toLowerCase() == name) {
+      return value
+    }
+  }
+  return null
+}
+
+function rateLimited(headers: Map<string, string>, nowMs: int): ChannelAccess {
+  const resetMinutes = channelCore.rateLimitResetMinutes(headerOf(headers, "x-ratelimit-reset"), headerOf(headers, "retry-after"), nowMs)
+  const when = resetMinutes == null ? "within the hour" : `in ${resetMinutes} minute${resetMinutes == 1 ? "" : "s"}`
+  return { state: "rate-limited", road: "anonymous", note: `GitHub's anonymous request limit for this address is used up \u{2014} it resets ${when}`, remedy: RAISE_LIMIT_REMEDY, resetMinutes }
+}
+
+function isRateLimitStatus(response: network.Response): bool {
+  return response.status == 429 || (response.status == 403 && (headerOf(response.headers, "x-ratelimit-remaining") == "0" || headerOf(response.headers, "retry-after") != null))
+}
+
+function notVisible(slug: string, road: ChannelRoad): ChannelAccess {
+  return { state: "not-visible", road: "anonymous", note: `${slug} is not visible without a sign-in \u{2014} a private channel, or a repository that does not exist (${road.ghNote})`, remedy: "install the GitHub CLI and run `gh auth login` with an account that can see it, then retry; check MERCURY_UPDATE_CHANNEL_REPO if you set one", resetMinutes: null }
+}
+
+function unreachable(what: string, why: string): ChannelAccess {
+  return { state: "unreachable", road: "anonymous", note: `GitHub could not be reached for the ${what}: ${why}`, remedy: `check your network (and any proxy) and rerun \`${product.binaryName()} update\``, resetMinutes: null }
+}
+
+function anonymousHeaders(accept: string): Map<string, string> {
+  return { accept, "user-agent": `${product.binaryName()}/${product.MERCURY_VERSION}`, "x-github-api-version": "2022-11-28" }
+}
+
+function anonymousGet(url: string, accept: string, limitMs: int, follow: bool): Got uses network {
+  let at = url
+  for (let hop = 0; hop <= MOST_REDIRECTS; hop += 1) {
+    const got = catch network.request({ method: "GET", url: at, headers: anonymousHeaders(accept), timeoutMs: limitMs })
+    if (!got.ok) {
+      return { state: "unreachable", note: `${got.failure}` }
+    }
+    const status = got.value.status
+    if (follow && status >= 300 && status < 400) {
+      const next = headerOf(got.value.headers, "location")
+      if (next == null || next == "") {
+        return { state: "ok", response: got.value }
+      }
+      at = next
+      continue
+    }
+    return { state: "ok", response: got.value }
+  }
+  return { state: "unreachable", note: `more than ${MOST_REDIRECTS} redirects` }
+}
+
+function anonymousListReleases(slug: string, road: ChannelRoad): ChannelListing uses shell, network, clock {
+  const got = anonymousGet(`${channelApiBaseUrl()}/repos/${slug}/releases?per_page=50`, "application/vnd.github+json", LISTING_SILENCE_MS, true)
+  if (got.state != "ok") {
+    return { state: "refused", access: unreachable("release listing", got.note) }
+  }
+  const response = got.response
+  if (isRateLimitStatus(response)) {
+    return { state: "refused", access: rateLimited(response.headers, clock.now()) }
+  }
+  if (response.status == 404) {
+    return { state: "refused", access: notVisible(slug, road) }
+  }
+  if (response.status != 200) {
+    return { state: "refused", access: { state: "unreachable", road: "anonymous", note: `GitHub answered HTTP ${response.status} for the release listing of ${slug}`, remedy: "retry in a moment; if it repeats, report it", resetMinutes: null } }
+  }
+  if (response.body.length > MAX_LISTING_BYTES) {
+    return { state: "refused", access: unreachable("release listing", `the release listing exceeds ${MAX_LISTING_BYTES} bytes`) }
+  }
+  let raw: json.Value = null
+  try {
+    raw = json.parse(response.body)
+  } catch {
+  }
+  const releases = channelCore.projectReleases(raw)
+  if (releases == null) {
+    return { state: "refused", access: { state: "malformed-listing", road: "anonymous", note: `the release listing for ${slug} is not a release array`, remedy: "retry; if it repeats, report it", resetMinutes: null } }
+  }
+  return { state: "ok", road: "anonymous", releases }
+}
+
+function ok(road: "gh" | "anonymous"): ChannelAccess {
+  return { state: "ok", road, note: "", remedy: "", resetMinutes: null }
+}
+
+function checkChannelAccess(slug: string, installed: channelCore.PrivateVersion | null): ChannelAccess uses files, shell, network, clock {
+  const road = resolveChannelRoad()
+  if (road.road == "gh") {
+    return ghChannelAccess(slug)
+  }
+  if (installed != null && latestFullRelease(slug, installed) != null) {
+    return ok("anonymous")
+  }
+  const probed = anonymousChannelAccess(slug, road)
+  if (probed.state == "ok") {
+    return probed
+  }
+  const retry = roadAfterRefusal(road, probed)
+  if (retry == null) {
+    return probed
+  }
+  if (retry.road == "gh") {
+    return ghChannelAccess(slug)
+  }
+  return probed.state == "not-visible" ? notVisible(slug, retry) : probed
+}
+
+function ghChannelAccess(slug: string): ChannelAccess uses files, shell {
+  const repo = ghRelease.ghRepoAccess(slug)
+  return repo.state == "ok" ? ok("gh") : { state: "no-repo-access", road: "gh", note: repo.note, remedy: repo.remedy, resetMinutes: null }
+}
+
+function anonymousChannelAccess(slug: string, road: ChannelRoad): ChannelAccess uses shell, network, clock {
+  const got = anonymousGet(`${channelApiBaseUrl()}/repos/${slug}`, "application/vnd.github+json", LISTING_SILENCE_MS, true)
+  if (got.state != "ok") {
+    return unreachable("channel probe", got.note)
+  }
+  const response = got.response
+  if (isRateLimitStatus(response)) {
+    return rateLimited(response.headers, clock.now())
+  }
+  if (response.status == 404) {
+    return notVisible(slug, road)
+  }
+  if (response.status != 200) {
+    return { state: "unreachable", road: "anonymous", note: `GitHub answered HTTP ${response.status} for ${slug}`, remedy: "retry in a moment; if it repeats, report it", resetMinutes: null }
+  }
+  return ok("anonymous")
+}
+
+function latestFullRelease(slug: string, installed: channelCore.PrivateVersion): channelCore.ByTag | null uses shell, network {
+  if (installed.label != "") {
+    return null
+  }
+  const releases = `${channelWebBaseUrl()}/${slug}/releases`
+  const got = anonymousGet(`${releases}/latest`, "*/*", LATEST_SILENCE_MS, false)
+  if (got.state != "ok") {
+    return null
+  }
+  const location = headerOf(got.response.headers, "location") ?? ""
+  const m = regex.find(TAG_OF_LOCATION, location, 0)
+  if (m == null) {
+    return null
+  }
+  const latest = channelCore.releaseByItsTag(regex.group(m, location, 1) ?? "", `${releases}/download`)
+  return latest != null && latest.version.label == "" ? latest : null
+}
+
+function listChannelReleases(slug: string, installed: channelCore.PrivateVersion): ChannelListing uses files, shell, network, clock {
+  const road = resolveChannelRoad()
+  const latest = road.road == "anonymous" ? latestFullRelease(slug, installed) : null
+  if (latest != null && channelCore.comparePrivateVersions(latest.version, installed) <= 0) {
+    return { state: "ok", road: "anonymous", releases: [latest.release] }
+  }
+  const listed = listReleaseRecords(slug, road)
+  return listed.state == "refused" && latest != null ? { state: "ok", road: "anonymous", releases: [latest.release] } : listed
+}
+
+function listReleaseRecords(slug: string, road: ChannelRoad): ChannelListing uses files, shell, network, clock {
+  if (road.road == "anonymous") {
+    const listed = anonymousListReleases(slug, road)
+    if (listed.state == "ok") {
+      return listed
+    }
+    const retry = roadAfterRefusal(road, listed.access)
+    if (retry == null) {
+      return listed
+    }
+    if (retry.road == "anonymous") {
+      return listed.access.state == "not-visible" ? { state: "refused", access: notVisible(slug, retry) } : listed
+    }
+  }
+  const repo = ghRelease.ghRepoAccess(slug)
+  if (repo.state != "ok") {
+    return { state: "refused", access: { state: "no-repo-access", road: "gh", note: repo.note, remedy: repo.remedy, resetMinutes: null } }
+  }
+  const listed = ghRelease.listReleases(slug)
+  if (listed.state != "ok") {
+    return { state: "refused", access: { state: "unreachable", road: "gh", note: listed.note, remedy: listed.remedy, resetMinutes: null } }
+  }
+  return { state: "ok", road: "gh", releases: listed.releases }
+}
+
+function overCeiling(asset: ChannelAsset, destDir: string): ghRelease.DownloadResult uses files {
+  try {
+    files.remove(paths.join(filesPath.style(), destDir, asset.name))
+  } catch {
+  }
+  return { state: "failed", note: `download of ${asset.name} stopped: it holds more than ${asset.maxBytes} bytes, the most this release file may hold`, remedy: "report the release as malformed \u{2014} nothing was activated" }
+}
+
+function anonymousDownloadAsset(asset: ChannelAsset, destDir: string): ghRelease.DownloadResult uses files, shell, network, clock {
+  const url = asset.url
+  if (url == null) {
+    return { state: "failed", note: `the release record names no download URL for ${asset.name}`, remedy: "the release publication is incomplete \u{2014} report it; nothing was activated" }
+  }
+  const rerun = `check your network and rerun \`${product.binaryName()} update\` \u{2014} nothing was activated`
+  const got = anonymousGet(url, "application/octet-stream", DOWNLOAD_SILENCE_MS, true)
+  if (got.state != "ok") {
+    return { state: "failed", note: `download of ${asset.name} failed: GitHub could not be reached: ${got.note}`, remedy: rerun }
+  }
+  const response = got.response
+  if (isRateLimitStatus(response)) {
+    const limited = rateLimited(response.headers, clock.now())
+    return { state: "failed", note: `download of ${asset.name} refused: ${limited.note}`, remedy: limited.remedy }
+  }
+  if (response.status != 200) {
+    return { state: "failed", note: `download of ${asset.name} answered HTTP ${response.status}`, remedy: `the release publication may be incomplete \u{2014} rerun \`${product.binaryName()} update\`; if it repeats, report it` }
+  }
+  if (response.body.length > asset.maxBytes) {
+    return overCeiling(asset, destDir)
+  }
+  try {
+    files.write(paths.join(filesPath.style(), destDir, asset.name), response.body)
+  } catch (e: files.NotFound | files.Denied) {
+    return { state: "failed", note: `download of ${asset.name} failed: ${e.path} could not be written`, remedy: rerun }
+  }
+  return { state: "ok" }
+}
+
+function downloadChannelAssets(road: "gh" | "anonymous", slug: string, tag: string, assets: ChannelAsset[], destDir: string): ghRelease.DownloadResult uses files, shell, network, clock {
+  if (road == "gh") {
+    const fetched = ghRelease.downloadReleaseAssets(slug, tag, assets.map(a => a.name), destDir)
+    if (fetched.state != "ok") {
+      return fetched
+    }
+    for (const asset of assets) {
+      const stat = files.stat(paths.join(filesPath.style(), destDir, asset.name)) catch {
+        continue
+      }
+      if (stat.size > asset.maxBytes) {
+        return overCeiling(asset, destDir)
+      }
+    }
+    return fetched
+  }
+  for (const asset of assets) {
+    const one = anonymousDownloadAsset(asset, destDir)
+    if (one.state != "ok") {
+      return one
+    }
+  }
+  return { state: "ok" }
+}

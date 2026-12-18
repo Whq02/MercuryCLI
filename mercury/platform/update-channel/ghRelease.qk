@@ -83,3 +83,35 @@ function ghRepoAccess(slug: string): GhRepoAccess uses files, shell {
   }
   return { state: "ok", note: "", remedy: "" }
 }
+
+type ReleaseListResult = { state: "ok", releases: channelCore.ChannelRelease[] } | { state: "unavailable", note: string, remedy: string }
+
+type DownloadResult = { state: "ok" } | { state: "failed", note: string, remedy: string }
+
+function listReleases(slug: string): ReleaseListResult uses files, shell {
+  const res = gh(["api", `repos/${slug}/releases?per_page=50`], {})
+  if (res.state == "error") {
+    return { state: "unavailable", note: `could not list releases for ${slug}: ${res.stderr.slice(0, 200)}`, remedy: "check `gh auth status` and your access to the repository" }
+  }
+  const raw = json.parse(res.stdout) catch {
+    return { state: "unavailable", note: "gh returned unparseable release data", remedy: "upgrade gh or retry" }
+  }
+  const releases = channelCore.projectReleases(raw)
+  if (releases == null) {
+    return { state: "unavailable", note: "gh returned unparseable release data", remedy: "upgrade gh or retry" }
+  }
+  return { state: "ok", releases }
+}
+
+function downloadReleaseAssets(slug: string, tag: string, assetNames: string[], destDir: string): DownloadResult uses files, shell {
+  let args = ["release", "download", tag, "--repo", slug, "--dir", destDir]
+  for (const name of assetNames) {
+    args.push("--pattern")
+    args.push(name)
+  }
+  const res = gh(args, { timeoutMs: DOWNLOAD_TIMEOUT_MS })
+  if (res.state == "error") {
+    return { state: "failed", note: `download of ${assetNames.join(" + ")} from ${tag} failed: ${res.stderr.slice(0, 200)}`, remedy: `check your network and \`gh auth status\`, then rerun \`${product.binaryName()} update\` \u{2014} nothing was activated` }
+  }
+  return { state: "ok" }
+}
