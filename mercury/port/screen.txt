@@ -972,3 +972,4 @@ src/screen/mcp/elicitation-dialog/form.tsx -> mercury/screen/mcp/elicitation-dia
 src/screen/chat/useChatScroll.ts -> mercury/screen/chat/useChatScroll.qk (the scroll is held in lines from the bottom, so the pin and the flip's restore are screen/mouse/pane's hold; the unseen count and divider are drawn by pane.draw; a prompt sent repins to the bottom from chat.pass)
 src/screen/concourse-model/sessionTitleMint.ts -> mercury/screen/concourse-model/sessionTitleMint.qk (a local helper's ask is not cut when a turn starts: the sweep skips while the session's turn runs, so the server is free for it)
 src/screen/concourse-model/sessionWarmth.ts -> not needed: entering a session from the board reads its record before the chat paints, so there is no loading gap for the mirror's warm rows to fill
+src/screen/shell-output/ExpandShellOutputContext.tsx -> mercury/screen/messages/Messages.qk (folded: latestShellOutput, the latest shell output drawn whole)
