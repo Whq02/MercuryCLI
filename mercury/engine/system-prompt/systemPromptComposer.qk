@@ -16,7 +16,7 @@ type PromptParts = {
   antiSycSections: string[]
 }
 
-function composeSystemPrompt(parts: PromptParts, sessionId: string): string[] {
+function composeSystemPrompt(parts: PromptParts, sessionId: string): string[] uses files, clock, shell, screen, random {
   const contract = behaviourContract.buildBehaviourContract(parts, sessionId)
   behaviourContract.registerComposedContract(contract)
   const composed = behaviourContract.renderAnthropicSections(contract)

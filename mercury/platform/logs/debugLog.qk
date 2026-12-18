@@ -1,7 +1,275 @@
-failure NotYet { asked: string }
-
 type DebugLogLevel = "verbose" | "debug" | "info" | "warn" | "error"
 
-function logForDebugging(message: string, level: DebugLogLevel) fails NotYet {
-  fail NotYet { asked: `the debug log, for a line at level ${level} of ${message.length} characters` }
+const LEVEL_ORDER: DebugLogLevel[] = ["verbose", "debug", "info", "warn", "error"]
+
+const MIN_DEBUG_LOG_LEVEL: DebugLogLevel = "debug"
+
+const MAX_DEBUG_LOG_BYTES = 10485760
+
+let launchArgs: string[] = []
+let runtimeToggleEnabled = false
+let trackedLogSize = -1
+let trackedLogPath = ""
+let latestSymlinkRefreshed = false
+let currentLogDirectory = ""
+
+door function noteLaunchArgs(args: string[]) {
+  launchArgs = args
+}
+
+door function givenArgs(): string[] {
+  return launchArgs
+}
+
+door function toggledOn(): bool {
+  return runtimeToggleEnabled
+}
+
+door function toggleOn() {
+  runtimeToggleEnabled = true
+}
+
+door function folderMade(directory: string): bool {
+  if (currentLogDirectory == directory) {
+    return true
+  }
+  currentLogDirectory = directory
+  return false
+}
+
+door function needsMeasure(path: string): bool {
+  return trackedLogSize < 0 || trackedLogPath != path
+}
+
+door function grownBy(path: string, added: int, measured: int): int {
+  if (trackedLogSize < 0 || trackedLogPath != path) {
+    trackedLogPath = path
+    trackedLogSize = measured
+  } else {
+    trackedLogSize += added
+  }
+  return trackedLogSize
+}
+
+door function rotated() {
+  trackedLogSize = 0
+}
+
+door function latestRefreshedOnce(): bool {
+  if (latestSymlinkRefreshed) {
+    return true
+  }
+  latestSymlinkRefreshed = true
+  return false
+}
+
+function sessionOption(args: string[], name: string): string | null {
+  let value: string | null = null
+  let i = 0
+  while (i < args.length) {
+    const token = args[i]
+    if (token == "--") {
+      return value
+    }
+    const equal = token.indexOf("=")
+    const flag = equal < 0 ? token : token.slice(0, equal)
+    if (flag == name) {
+      if (equal >= 0) {
+        value = token.slice(equal + 1)
+      } else if (i + 1 < args.length) {
+        value = args[i + 1]
+      } else {
+        value = ""
+      }
+    }
+    i += 1
+  }
+  return value
+}
+
+function isDebugToStdErr(): bool {
+  return sessionOption(givenArgs(), "--log-stderr") != null
+}
+
+function getDebugFilePath(): string | null {
+  const value = sessionOption(givenArgs(), "--log-file")
+  if (value == null || value == "") {
+    return null
+  }
+  return value
+}
+
+function isDebugMode(): bool uses shell {
+  const args = givenArgs()
+  return toggledOn() || envUtils.isEnvTruthy(shell.env("DEBUG")) || args.includes("--debug") || args.includes("-d") || isDebugToStdErr() || args.some(arg => arg.startsWith("--debug=")) || getDebugFilePath() != null
+}
+
+function enableDebugLogging(): bool uses shell {
+  const wasActive = isDebugMode()
+  toggleOn()
+  return wasActive
+}
+
+function getDebugFilter(): debugFilter.DebugFilter | null {
+  for (const arg of givenArgs()) {
+    if (arg.startsWith("--debug=")) {
+      return debugFilter.parseDebugFilter(arg.slice("--debug=".length))
+    }
+  }
+  return null
+}
+
+function style(): paths.Style uses files {
+  return files.system() == "windows" ? "windows" : "posix"
+}
+
+function getDebugLogPath(): string uses files, shell, random {
+  const explicit = getDebugFilePath()
+  if (explicit != null) {
+    return explicit
+  }
+  return paths.join(style(), paths.join(style(), settings.home() ?? ".", "debug"), `${processState.getSessionId()}.txt`)
+}
+
+function makeFolders(path: string) uses files {
+  const parent = paths.dirname(style(), path)
+  if (parent != path && parent != "") {
+    try {
+      files.stat(parent)
+    } catch (e: NotFound) {
+      makeFolders(parent)
+    } catch (e: Denied) {
+    }
+  }
+  try {
+    files.mkdir(path)
+  } catch (e: NotFound | Denied) {
+  }
+}
+
+function linkLatest(target: string, latest: string, symbolic: bool) uses shell {
+  const words = symbolic ? ["ln", "-s", target, latest] : ["ln", target, latest]
+  try {
+    shell.run(shellQuote.quote(words))
+  } catch (e: shell.NotStarted) {
+  }
+}
+
+function latestNamesThisLog(logPath: string): bool uses files {
+  const latestPath = paths.join(style(), paths.dirname(style(), logPath), "latest")
+  try {
+    const latest = files.lstat(latestPath)
+    const log = files.stat(logPath)
+    return latest.kind != "link" && latest.inode == log.inode && latest.device == log.device
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function relinkLatest(logPath: string) uses files, shell {
+  const latest = paths.join(style(), paths.dirname(style(), logPath), "latest")
+  try {
+    files.append(logPath, "")
+    files.remove(latest)
+  } catch (e: NotFound | Denied) {
+    return
+  }
+  linkLatest(logPath, latest, false)
+}
+
+function refreshLatestSymlink(logPath: string, logDir: string) uses files, shell {
+  if (latestRefreshedOnce()) {
+    return
+  }
+  const latest = paths.join(style(), logDir, "latest")
+  try {
+    files.remove(latest)
+  } catch (e: NotFound | Denied) {
+  }
+  linkLatest(logPath, latest, true)
+  try {
+    files.lstat(latest)
+  } catch (e: NotFound | Denied) {
+    linkLatest(logPath, latest, false)
+  }
+}
+
+function maybeRotateDebugLog(path: string, addedBytes: int) uses files, shell {
+  let measured = 0
+  if (needsMeasure(path)) {
+    try {
+      measured = files.stat(path).size
+    } catch (e: NotFound | Denied) {
+      measured = 0
+    }
+  }
+  if (grownBy(path, addedBytes, measured) <= MAX_DEBUG_LOG_BYTES) {
+    return
+  }
+  const rotatedPath = path.endsWith(".txt") ? `${path.slice(0, path.length - ".txt".length)}.1.txt` : `${path}.1`
+  const relink = latestNamesThisLog(path)
+  try {
+    files.rename(path, rotatedPath)
+  } catch (e: Denied) {
+    try {
+      files.remove(rotatedPath)
+    } catch (e: NotFound | Denied) {
+    }
+    try {
+      files.rename(path, rotatedPath)
+    } catch (again: NotFound | Denied) {
+      try {
+        files.remove(path)
+      } catch (e: NotFound | Denied) {
+      }
+    }
+  } catch (e: NotFound) {
+  }
+  rotated()
+  if (relink) {
+    relinkLatest(path)
+  }
+}
+
+function appendToDebugLog(content: string) uses files, shell, random {
+  if (!isDebugMode()) {
+    return
+  }
+  const path = getDebugLogPath()
+  const directory = paths.dirname(style(), path)
+  if (!folderMade(directory)) {
+    makeFolders(directory)
+  }
+  try {
+    files.append(path, content)
+  } catch (e: NotFound | Denied) {
+    return
+  }
+  if (getDebugFilePath() != null) {
+    return
+  }
+  maybeRotateDebugLog(path, content.length)
+  refreshLatestSymlink(path, directory)
+}
+
+function levelAt(level: DebugLogLevel): int {
+  return LEVEL_ORDER.indexOf(level)
+}
+
+function logForDebugging(message: string, level: DebugLogLevel) uses files, shell, clock, random, screen {
+  if (levelAt(level) < levelAt(MIN_DEBUG_LOG_LEVEL)) {
+    return
+  }
+  if (!isDebugMode()) {
+    return
+  }
+  if (!debugFilter.shouldShowDebugMessage(message, getDebugFilter())) {
+    return
+  }
+  const line = `${dates.format(clock.now()) ?? ""} [${level.toUpperCase()}] ${message.trim()}`
+  if (isDebugToStdErr()) {
+    screen.error(line)
+    return
+  }
+  appendToDebugLog(`${line}\n`)
 }

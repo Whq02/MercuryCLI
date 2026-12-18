@@ -53,7 +53,7 @@ function promptCache1hEligibility(): Eligibility uses secrets {
   return { eligible: false, reason: "no claude.ai sign-in is stored for this home \u{2014} the 1h tier rides a claude.ai subscription; MERCURY_CACHE_TTL=1h pins it as billing consent" }
 }
 
-function startCacheRequest(ownerKey: string, prefixKey: string | null, model: string): CacheRequest uses files, shell, clock, random, secrets {
+function startCacheRequest(ownerKey: string, prefixKey: string | null, model: string): CacheRequest uses files, clock, shell, screen, random, secrets {
   const startedAt = clock.now()
   const eligibility = promptCache1hEligibility()
   const ttl = cacheClock.cacheClockTtlDecision({ eligible: eligibility.eligible, ineligible: eligibility.reason, ownerKey, prefixKey, now: startedAt })

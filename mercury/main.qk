@@ -78,6 +78,7 @@ function rootPage(): commandLine.Page {
 }
 
 function main(argv: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  debugLog.noteLaunchArgs(argv)
   startupMenu.applyBootMenuEnv()
   memoryLimit.apply()
   const parsed = commandLine.parse(rootOptions.OPTIONS.concat(OWN), commandHelp.names(), argv)
@@ -152,7 +153,7 @@ function scheduled(rest: string[], given: Map<string, string[]>): int uses files
   return ended(talk(args, args[0] == "chat", { ...launch(given), starting, scheduling: true, at, fixed }))
 }
 
-function ended(status: int): int uses files, shell, clock, random {
+function ended(status: int): int uses files, clock, shell, screen, random {
   cleanupRegistry.runCleanupFunctions()
   return status
 }
