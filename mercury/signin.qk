@@ -165,7 +165,7 @@ door function save(name: string): int uses files, screen, clock, secrets, networ
   return store(id, key)
 }
 
-type Slot = { kind: string, label: string, identity: string, active: bool }
+type Slot = { kind: string, label: string, identity: string, active: bool, tail?: string }
 
 type Outcome = { note: string, mutated: bool }
 
@@ -177,20 +177,22 @@ door function unselect(id: string) {
 
 door function slots(id: string): Slot[] uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
   const variable = modelaccess.variable(id)
-  const env = variable != null && secrets.env(variable) != null
-  const saved = secrets.get(id) != null
+  const named = variable == null ? null : secrets.env(variable)
+  const env = named != null
+  const stored = secrets.get(id)
+  const saved = stored != null
   const plan = id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null
   const keyFirst = saved && (!plan || selected == id || (id == "anthropic" ? oauthLifecycle.preferred() : openaiAccounts.preferred()))
   let found: Slot[] = []
   if (env && variable != null) {
-    found.push({ kind: "env", label: variable, identity: "set in the environment", active: true })
+    found.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named) })
   }
   if (plan) {
     const file = openaiAccounts.readAuthFile()
     found.push({ kind: "subscription", label: id == "anthropic" ? "Claude subscription" : openaiAccounts.label(file.planType ?? ""), identity: id == "openai" ? file.email ?? "" : "", active: !env && !keyFirst })
   }
   if (saved) {
-    found.push({ kind: "api-key", label: "API key", identity: "", active: !env && keyFirst })
+    found.push({ kind: "api-key", label: "API key", identity: "", active: !env && keyFirst, tail: credentialIdentity.maskedKeyTail(stored) })
   }
   return found
 }
