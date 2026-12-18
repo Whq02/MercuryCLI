@@ -42,7 +42,7 @@ function familyOfStore(id: string): string {
 
 function keySlot(family: string, id: string, slot: signin.Slot): AccountSlot {
   const env = slot.kind == "env"
-  return { family, id: `${id}:api-key`, name: "api-key", kind: "api-key", kindLabel: env ? "API key \u{b7} env" : "API key", identity: [env ? `${slot.label} (env)` : "stored key (auth-scoped)", slot.tail ?? ""].filter(part => part != "").join(" "), active: slot.active, envPinned: env, signedIn: true, stateNote: slot.note }
+  return { family, id: `${id}:api-key`, name: "api-key", kind: "api-key", kindLabel: `${family == "huggingface" ? "token" : "API key"}${env ? " \u{b7} env" : ""}`, identity: [env ? `${slot.label} (env)` : "stored key (auth-scoped)", slot.tail ?? ""].filter(part => part != "").join(" "), active: slot.active, envPinned: env, signedIn: true, stateNote: slot.note }
 }
 
 function slotsOfStore(family: string, id: string, plan: string, email: string): AccountSlot[] uses files, shell, secrets {

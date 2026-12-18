@@ -70,6 +70,11 @@ function keyLabel(source: string): string {
   return source == "env-google" ? "Gemini API key (GOOGLE_API_KEY env)" : source == "env-gemini" ? "Gemini API key (GEMINI_API_KEY env)" : "Gemini API key (stored)"
 }
 
+door function keyLabelNow(): string | null uses secrets {
+  const key = resolveGeminiApiKey()
+  return key == null ? null : keyLabel(key.source)
+}
+
 function geminiApiBase(): string uses shell {
   const pinned = (flagRegistry.flagEnv("MERCURY_GEMINI_API_BASE") ?? "").trim()
   return pinned != "" ? pinned : GEMINI_API_BASE

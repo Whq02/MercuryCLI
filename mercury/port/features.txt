@@ -73,7 +73,7 @@ Use his words for the name where he has used some. Add a line when a piece lands
 - Gemini models with an API key · /model with GEMINI_API_KEY · models/roads/gemini/geminiCatalogue · differs: the effort row (5bce3b3d); rows equal
 - Kilo Gateway and Qwen Portal sign-ins · /logins compat/kilo, /logins compat/qwen-portal · models/sign-in/slot · equal (card, code, receipt and the stored facts, against a stand-in)
 - Sign in with Google (Gemini), Devin, and the other sign-ins in the list (Kiro, Cursor, GitHub Copilot, Xiaomi, Otari, Azure, Cloudflare, Z.AI Coding Plan, Snowflake, GitLab Duo, Perplexity, Vertex, Factory, Bedrock Mantle) · /logins · models/sign-in · missing
-- the usage card per provider · /usage · screen/settings/usage · differs: Anthropic, OpenAI, xAI, Meta, OrcaRouter as today's; OpenRouter, Gemini, Hugging Face, Local, Moonshot, MiniMax, Zen, Z.AI cards missing
+- the usage card per provider · /usage · screen/settings/usage · differs: Anthropic, OpenAI, xAI, Meta, OrcaRouter, Moonshot, Z.AI, OpenCode Zen, MiniMax, OpenRouter, Hugging Face, DeepSeek, Mistral cards as today's (seen with keys, the readers failing); Gemini's footer and OpenRouter's key-endpoint words wait on their readers; the Local models and rented-machine cards are missing; signed-in cards come in another order
 - JevEval · ToolSearch "select:JevEval" with JEV on in /jev and a TypeSafe or OpenRouter key · tools/jev-eval · equal (d1e2feb6, 8 calls, the requests byte for byte)
 - Copyedit, AskAdvisor, Journal, PowerShell, Godot, Unity, Blender, Aseprite · gated in today's (local engine, advisor, memory, Windows, the app) · missing
 - (the models lanes keep one line a provider: equal, or what differs; fold it in here)
