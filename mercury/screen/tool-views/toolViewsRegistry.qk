@@ -309,6 +309,18 @@ function isResultTruncated(name: string, output: json.Value, text: string): bool
   return false
 }
 
+function activityDescription(name: string, input: json.Value): string {
+  if (name == "Bash") {
+    const command = field(input, "command")
+    if (command == "") {
+      return "Running a shell command"
+    }
+    const description = wirecore.at(input, "description")
+    return `Running ${description != null && description.kind == "string" ? description.string : command.length > 100 ? command.slice(0, utf8.start(command, 100)) : command}`
+  }
+  return toolVerbFor(name, input)
+}
+
 function toolVerbFor(name: string, input: json.Value): string {
   switch (name) {
     case "Bash": {

@@ -289,7 +289,7 @@ function activity(call: dialog.Part): string {
   if (given == null || given.kind != "map") {
     return call.name
   }
-  const verb = toolViewsRegistry.toolVerbFor(call.name, given)
+  const verb = toolViewsRegistry.activityDescription(call.name, given)
   if (verb != "") {
     return verb
   }
@@ -503,6 +503,16 @@ door function ended(name: string, status: string) {
   if (agent != null) {
     agents.set(name, { ...agent, status })
   }
+}
+
+door function seatOfCall(callId: string): string {
+  for (const name of agents.keys()) {
+    const agent = agents.get(name)
+    if (agent != null && agent.toolUseId == callId) {
+      return name
+    }
+  }
+  return ""
 }
 
 door function agentNamed(name: string): Agent | null {

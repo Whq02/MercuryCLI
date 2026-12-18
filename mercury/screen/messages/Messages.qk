@@ -448,6 +448,19 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   return collapseReadSearch.collapseReadSearchGroups(verbose ? w.rows : foldShellNotices(w.rows))
 }
 
+function crewmateOfCall(state: AppStateStore.AppState, callId: string): crewFacts.CrewmateFacts | null {
+  const seat = crew.seatOfCall(callId)
+  if (seat == "") {
+    return null
+  }
+  for (const facts of crewFacts.crewmatesOf(state.crew)) {
+    if (facts.seat == seat) {
+      return facts
+    }
+  }
+  return null
+}
+
 function foldShellNotices(list: Row[]): Row[] {
   let out: Row[] = []
   let i = 0
@@ -767,7 +780,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     }
     case "call": {
       const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
-      body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running, queued: false, startedAt: row.started, now, sessionModel: state.model }, plate, expanded, width)
+      body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running, queued: false, startedAt: row.started, now, sessionModel: state.model, crewmate: row.call.name == "Crewmate" && row.running ? crewmateOfCall(state, row.call.id) : null }, plate, expanded, width)
       skip = wrap.width(plate) + 2
       const result = row.result
       if (result != null) {

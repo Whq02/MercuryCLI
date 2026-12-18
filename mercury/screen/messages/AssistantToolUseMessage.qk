@@ -2,7 +2,7 @@ const ELAPSED_VISIBLE_MS = 10000
 const INLINE_SUMMARY_MAX_CELLS = 32
 const HEAD_RESERVATION_CELLS = 38
 
-type ToolUse = { call: dialog.Part, result: dialog.Part | null, running: bool, queued: bool, startedAt: int, now: int, sessionModel: string }
+type ToolUse = { call: dialog.Part, result: dialog.Part | null, running: bool, queued: bool, startedAt: int, now: int, sessionModel: string, crewmate: crewFacts.CrewmateFacts | null }
 
 function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, use: ToolUse, plate: string, verbose: bool, width: int): string[] {
   const call = use.call
@@ -74,7 +74,7 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       rows.push(`  ${row}`)
     }
   } else if (use.running) {
-    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(call.name == "Crewmate" ? toolViewsCrewmate.INITIALIZING_WORDS : toolViewsRegistry.progressWords(call.name)), max(1, width - 2), 1)) {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(call.name == "Crewmate" ? toolViewsCrewmate.CrewmateFactsOrInitialising(use.crewmate, use.now) : toolViewsRegistry.progressWords(call.name)), max(1, width - 2), 1)) {
       rows.push(`  ${row}`)
     }
   }

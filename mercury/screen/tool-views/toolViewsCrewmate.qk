@@ -1,6 +1,22 @@
 const LAUNCHED_WORDS = "Crewmate launched in the background"
 const INITIALIZING_WORDS = "Initializing crewmate\u{2026}"
 
+function CrewmateFactsOrInitialising(facts: crewFacts.CrewmateFacts | null, now: int): string {
+  if (facts == null) {
+    return INITIALIZING_WORDS
+  }
+  let parts = [crewFacts.crewModelLabel(facts), crewFacts.crewTimeWords(facts, now)]
+  const tokens = crewFacts.crewTokensSummary(facts)
+  if (tokens != "") {
+    parts.push(tokens)
+  }
+  const activity = facts.activity
+  if (activity != null && activity != "") {
+    parts.push(activity)
+  }
+  return parts.join(" \u{b7} ")
+}
+
 function ExpandHint(parens: bool): string {
   return KeyboardShortcutHint.KeyboardShortcutHint("ctrl+o", "expand", parens)
 }
