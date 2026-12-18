@@ -1,3 +1,49 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "crew/board/seam" }
+const USAGE = "usage: /swarmchat [on|off|all|team <name>|main] \u{2014} /swarmchat alone toggles board messages in the chat"
+
+function hiddenWords(): string uses files, shell {
+  return boardSeam.swarmMasterEnabled() ? "" : " \u{2014} hidden while Swarm is off in /config (the Swarm row)."
+}
+
+function call(args: string): processSlashCommand.Answer uses files, shell, screen, random {
+  chat.note(runSwarmchatCommand(args))
+  chat.boarded(crew.boardLines())
+  return "done"
+}
+
+function runSwarmchatCommand(raw: string): string uses files, shell, random {
+  let words: string[] = []
+  for (const word of raw.trim().split("\t").join(" ").split("\n").join(" ").split(" ")) {
+    if (word != "") {
+      words.push(word)
+    }
+  }
+  const verb = words.length > 0 ? words[0] : ""
+  if (!["", "on", "off", "all", "team", "main"].includes(verb) || words.length > (verb == "team" ? 2 : 1) || (verb == "team" && words.length < 2)) {
+    return USAGE
+  }
+  boardSeam.opened()
+  const current = boardStore.chat()
+  if (verb == "" || verb == "on" || verb == "off") {
+    const on = verb == "" ? !current.on : verb == "on"
+    if (on != current.on) {
+      boardStore.setChat({ ...current, on })
+    }
+    return on ? `Swarm chat on${hiddenWords()}` : "Swarm chat off"
+  }
+  if (verb == "team") {
+    let labels: string[] = []
+    for (const seat of boardStore.seats()) {
+      if (seat.team != "" && !labels.includes(seat.team)) {
+        labels.push(seat.team)
+      }
+    }
+    const found = labels.filter(label => label.toLowerCase() == words[1].toLowerCase())
+    if (found.length == 0) {
+      return `No team ${words[1]} on the board${labels.length > 0 ? ` \u{2014} teams: ${labels.join(", ")}` : ""}.`
+    }
+    boardStore.setChat({ on: true, filter: "team", team: found[0] })
+    return `Swarm chat \u{b7} team ${found[0]}${hiddenWords()}`
+  }
+  boardStore.setChat({ on: true, filter: verb == "all" ? "all" : "main", team: "" })
+  return `Swarm chat \u{b7} ${verb}${hiddenWords()}`
 }

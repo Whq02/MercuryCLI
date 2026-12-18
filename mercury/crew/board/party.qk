@@ -21,3 +21,21 @@ function boardLabelKey(label: string): string {
 function named(code: int): bool {
   return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code == 45
 }
+
+function partyAdmits(event: boardStore.Event, chat: boardStore.Chat): bool {
+  if (!boardStore.PUBLIC_KINDS.includes(event.post.kind)) {
+    return false
+  }
+  if (chat.filter == "all") {
+    return true
+  }
+  const addresses = event.addresses.map(address => address.toLowerCase())
+  if (chat.filter == "main") {
+    return event.authorRole == "owner" || addresses.includes("main")
+  }
+  const team = chat.team.toLowerCase()
+  if (event.team.toLowerCase() == team) {
+    return true
+  }
+  return addresses.includes("all") || addresses.includes(team) || event.recipients.some(seat => seat.team.toLowerCase() == team && (addresses.includes(seat.name.toLowerCase()) || addresses.includes(seat.agent.toLowerCase())))
+}

@@ -103,7 +103,7 @@ src/commands/submodels/submodels.tsx -> mercury/commands/submodels/submodelsComm
 src/commands/swarm/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/swarm/swarm.ts -> mercury/commands/swarm/swarmCommand.qk (NotYet inside)
 src/commands/swarmchat/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/swarmchat/swarmchat.ts -> mercury/commands/swarmchat/swarmchatCommand.qk (NotYet inside)
+src/commands/swarmchat/swarmchat.ts -> mercury/commands/swarmchat/swarmchatCommand.qk
 src/commands/team/index.ts -> mercury/commands/team/teamCommand.qk (NotYet inside)
 src/commands/trace/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/trace/trace.tsx -> mercury/commands/trace/traceCommand.qk (NotYet inside)
