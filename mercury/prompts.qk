@@ -2780,3 +2780,10 @@ const DIRECT_RESUMPTION = "Pick the work up exactly where it stopped, with no qu
 function systemReminder(text: string): string {
   return `<system-reminder>\n${text}\n</system-reminder>`
 }
+function toolErrorIssues(tool: string, lines: string[]): string { return `${tool} failed (${lines.length == 1 ? "issue" : "issues"}):\n${lines.join("\n")}` }
+function toolErrorExpectsType(name: string, expected: string, received: string): string { return `Parameter \`${name}\` expects type ${expected}, got ${received}` }
+function toolErrorMissing(name: string): string { return `The required parameter \`${name}\` is missing` }
+function toolErrorUnexpected(key: string, standIn: string): string { return `The parameter \`${key}\` was not expected${standIn == "" ? "" : ` \u{2014} ${standIn}`}` }
+function toolErrorOneOf(name: string, values: string[]): string { return `Parameter \`${name}\` must be one of: ${values.join(", ")}` }
+function toolErrorBound(name: string, comparator: string, limit: string, unit: string): string { return `The parameter \`${name}\` must ${comparator} ${limit}${unit == "" ? "" : ` ${unit}`}` }
+function toolErrorInvalid(name: string, message: string): string { return name == "" ? message : `The parameter \`${name}\` is invalid: ${message}` }
