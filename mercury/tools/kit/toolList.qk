@@ -5,6 +5,7 @@ const TOOLS: tool.Tool[] = [
   GrepTool.TOOL,
   MonitorTool.TOOL,
   SkillTool.TOOL,
+  ServiceTool.TOOL,
   TaskStopTool.TOOL,
   codemode.TOOL,
   debug.TOOL,

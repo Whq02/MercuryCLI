@@ -174,11 +174,13 @@ function runOp(input: ServiceTool.Input, sessionId: string, owner: string): Serv
   }
 }
 
-function serviceCall(given: json.Value, seat: string): string uses files, shell, network, clock, random fails json.Mismatch {
-  const input = json.parse<ServiceTool.Input>(json.stringify(given))
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
+  const input = json.parse<ServiceTool.Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
   try {
-    return runOp(input, processState.getSessionId(), seat).result
+    return tool.answer(use, runOp(input, processState.getSessionId(), use.seat).result)
   } catch (e: Needs) {
-    return `${input.op} failed: ${input.op} needs ${e.field}`
+    return tool.answer(use, `${input.op} failed: ${input.op} needs ${e.field}`)
   }
 }
