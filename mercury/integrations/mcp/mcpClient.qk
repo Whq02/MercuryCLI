@@ -600,6 +600,17 @@ function connectConfigured() uses files, network, shell, clock, random, secrets 
   }
 }
 
+function connectedInBackground(): int uses files, network, shell, clock, random, secrets {
+  connectConfigured()
+  return 0
+}
+
+door function startConnecting() uses files, network, shell, clock, random, secrets {
+  if (!begun) {
+    jobs.kept(spawn connectedInBackground())
+  }
+}
+
 function configOf(name: string): mcpServerRecords.ServerConfig | null {
   const found = connection(name)
   return found == null ? null : found.config

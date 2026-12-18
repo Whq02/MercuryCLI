@@ -259,6 +259,9 @@ function talk(args: string[], remote: bool, request: Launch): int uses files, sh
 function converse(target: route.Target, selector: string, record: string, setting: string, request: Launch): int uses files, shell, screen, network, clock, random, secrets, memory {
   receipts.installChangeReceiptObserver()
   const message = request.message
+  if (message == null) {
+    mcpClient.startConnecting()
+  }
   if (message != null) {
     requestHeaders.setEntrypoint("headless")
     processState.setHeadlessOneShot(true)
