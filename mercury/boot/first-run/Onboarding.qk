@@ -1,0 +1,346 @@
+type Board = {
+  steps: string[],
+  index: int,
+  themeSel: int,
+  trustSel: int,
+  familySel: int,
+  reader: keys.Reader,
+  previous: compositor.Frame,
+  fed: int,
+  exitKey: string,
+  exitUntil: int,
+  ending: string,
+  depth: style.Depth,
+}
+
+const THEME_ROWS = [["dark", "Oasis dark \u{b7} Oasis background"], ["true-black", "True Black \u{b7} the same palette on a pure black background"], ["mono", "Black and white \u{b7} no colour at all"]]
+
+const THEME_BUBBLE = "Choose your theme"
+
+const THEME_TAGLINE = "Your theme applies throughout Mercury. Status colours stay the same in the two colour themes; Black and white paints none."
+
+const THEME_FILE = "helm.tsx"
+
+const FITTING_PATCH: diff.StructuredPatchHunk = { oldStart: 1, newStart: 1, oldLines: 3, newLines: 3, lines: [" export function bootHelm() {", "-  render(<Splash theme=\"plain\" />)", "+  render(<Helm critter=\"crab\" />)", " }"] }
+
+const GUARDRAILS_TITLE = "Guardrails"
+
+const RAIL_LABELS: Map<string, string> = { theme: "theme", provider: "sign in", guardrails: "guardrails", trust: "trust" }
+
+const FOOTERS: Map<string, string> = { theme: "\u{2191}\u{2193} preview \u{b7} \u{21b5} keep \u{b7} esc exits", provider: "\u{2191}\u{2193} select \u{b7} \u{21b5} choose \u{b7} s skip \u{b7} esc back", guardrails: "\u{21b5} continue \u{b7} esc back", trust: "\u{2191}\u{2193} move \u{b7} \u{21b5} select \u{b7} esc exit" }
+
+const TICK = 80
+const IDLE = 500
+const HELD = 30
+const PASTE = 1048576
+const EXIT_CHORD_MS = 2000
+
+function oauthEnabled(): bool uses files, shell, secrets {
+  for (const provider of modelRegistry.buildProviderSnapshot()) {
+    if (provider.id != "local" && provider.available && provider.account.kind != "none") {
+      return false
+    }
+  }
+  return true
+}
+
+function railSteps(b: Board): MercurySetupFrame.SetupRailStep[] {
+  let steps: MercurySetupFrame.SetupRailStep[] = []
+  for (let i = 0; i < b.steps.length; i += 1) {
+    const id = b.steps[i]
+    steps.push({ key: id, label: RAIL_LABELS.get(id) ?? id, state: i < b.index ? "done" : i == b.index ? "current" : "pending" })
+  }
+  return steps
+}
+
+function bubble(t: mercuryTokens.Tokens): string[] {
+  const width = THEME_BUBBLE.length + 4
+  return [` ${color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, t.textMuted)}`, `${color.paint("\u{2500}\u{2502}", t.textMuted)} ${style.paint(THEME_BUBBLE, { ...color.ink(t.textSecondary), italic: true })} ${color.paint("\u{2502}", t.textMuted)}`, ` ${color.paint(`\u{2570}${"\u{2500}".repeat(width - 2)}\u{256f}`, t.textMuted)}`]
+}
+
+function themeBody(b: Board, inner: int, rows: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const accent = sessionAccentState.getSessionAccent().accent
+  let lines: string[] = []
+  const said = bubble(t)
+  if (rows >= 29) {
+    const art = CritterArt.CritterArt(critterData.critterDefForKey(sessionAccentState.getSessionAccent().key), CritterArt.still())
+    const artWidth = art.reduce((most: int, line: string): int => max(most, wrap.width(line)), 0)
+    const top = max(0, (art.length - said.length) / 2)
+    for (let i = 0; i < max(art.length, said.length + top); i += 1) {
+      const left = art.at(i) ?? ""
+      const right = i >= top && i - top < said.length ? said[i - top] : ""
+      lines.push(`${left}${" ".repeat(max(0, artWidth - wrap.width(left)))} ${right}`)
+    }
+  } else {
+    for (const line of said) {
+      lines.push(line)
+    }
+  }
+  for (const line of wrap.lines(THEME_TAGLINE, inner)) {
+    lines.push(color.paint(line, t.textSecondary))
+  }
+  lines.push("")
+  for (let i = 0; i < THEME_ROWS.length; i += 1) {
+    const on = i == b.themeSel
+    lines.push(`${color.paint(on ? " \u{25b8} " : "   ", on ? accent : t.textMuted)}${color.paint(THEME_ROWS[i][1], on ? t.textPrimary : t.textSecondary)}`)
+  }
+  lines.push("")
+  const rule = color.paint("\u{254c}".repeat(inner), t.textMuted)
+  lines.push(rule)
+  lines.push(color.paint(THEME_FILE, t.textSecondary))
+  for (const line of StructuredDiffList.StructuredDiffList(useMercuryTokens.theme(), [FITTING_PATCH], false, min(inner, 92))) {
+    lines.push(line)
+  }
+  lines.push(rule)
+  lines.push(color.paint("syntax \u{b7} off", t.textMuted))
+  return lines
+}
+
+function families(): loginFamilyRows.LoginFamilyRow[] uses files, shell {
+  return loginFamilyRows.firstRunLoginFamilyRows(loginFamilyRows.loginFamilyRows())
+}
+
+function providerBody(b: Board, inner: int, rows: int): string[] uses files, shell {
+  const t = useMercuryTokens.tokens()
+  const width = inner - 4
+  let content = [color.bold("Sign in", t.textPrimary), ""]
+  for (const line of wrap.lines(`Use a Claude or OpenAI subscription, usage-based billing, or connect one of the ${loginFamilyRows.connectableLoginFamilyCount()} other providers listed below.`, width)) {
+    content.push(line)
+  }
+  content.push("")
+  const listed = families()
+  const room = max(1, MercurySetupFrame.setupFrameBodyRows(rows) - content.length - 2)
+  const first = min(max(0, b.familySel - room + 1), max(0, listed.length - room))
+  for (let i = first; i < min(listed.length, first + room); i += 1) {
+    content.push(i == b.familySel ? color.paint(`\u{276f} ${listed[i].label}`, t.accent) : `  ${listed[i].label}`)
+  }
+  let boxed = [color.paint(`\u{256d}${"\u{2500}".repeat(inner - 2)}\u{256e}`, t.textMuted)]
+  for (const line of content) {
+    const fitted = wrap.width(line) > width ? wrap.clip(line, width, "\u{2026}") : line
+    boxed.push(`${color.paint("\u{2502}", t.textMuted)} ${fitted}${" ".repeat(max(0, width - wrap.width(fitted)))} ${color.paint("\u{2502}", t.textMuted)}`)
+  }
+  boxed.push(color.paint(`\u{2570}${"\u{2500}".repeat(inner - 2)}\u{256f}`, t.textMuted))
+  return boxed
+}
+
+function guardrailsBody(): string[] {
+  const t = useMercuryTokens.tokens()
+  const mark = t.cardBrown
+  return [
+    color.bold(GUARDRAILS_TITLE, t.textPrimary),
+    "",
+    `${color.paint(`${glyphs.GLYPH.warn} `, mark)}${color.paint("Mercury can be wrong.", t.textPrimary)}${color.paint(" Check its edits, and read a command before you run it.", t.textSecondary)}`,
+    `${color.paint(`${glyphs.GLYPH.warn} `, mark)}${color.paint("What Mercury reads can carry instructions for the model.", t.textPrimary)}${color.paint(" Work in folders you know.", t.textSecondary)}`,
+    "",
+    color.paint(" \u{25b8} continue", t.textPrimary),
+  ]
+}
+
+function trustBody(b: Board, inner: int, rows: int): string[] uses files, shell {
+  const cwd = filesCwd.getOriginalCwd()
+  let lines = [""]
+  for (const line of TrustDialog.TrustDialog(inner, rows, b.trustSel, useMercuryTokens.tokens().cardBrown, cwd, configProjectConfig.getProjectPathForConfig())) {
+    lines.push(line)
+  }
+  return lines
+}
+
+function paint(mut b: Board) uses files, shell, screen {
+  const columns = screen.columns()
+  const rows = screen.rows()
+  if (columns < 1 || rows < 1) {
+    return
+  }
+  const inner = MercurySetupFrame.innerWidth(columns)
+  const id = b.steps[b.index]
+  const body = id == "theme" ? themeBody(b, inner, rows) : id == "provider" ? providerBody(b, inner, rows) : id == "guardrails" ? guardrailsBody() : trustBody(b, inner, rows)
+  const footer = b.exitKey != "" ? ExitChordNotice.exitChordNoticeText(b.exitKey) : FOOTERS.get(id) ?? ""
+  const tag = `${RAIL_LABELS.get(id) ?? id} \u{b7} ${b.index + 1}/${b.steps.length}`
+  const placed = MercurySetupFrame.frame("first run", tag, railSteps(b), id == "trust", footer, body, columns, rows)
+  let lines: string[] = []
+  for (let i = 0; i < rows; i += 1) {
+    lines.push(i >= placed.top && i - placed.top < placed.lines.length ? placed.lines[i - placed.top] : "")
+  }
+  const tokens = useMercuryTokens.tokens()
+  const next = compositor.frame(lines, columns, rows, -1, 0, mercuryTokens.estateGroundBg(tokens, b.depth), b.depth)
+  const changed = compositor.draw(b.previous, next)
+  if (changed != "") {
+    screen.write(changed)
+  }
+  b.previous = next
+}
+
+function advance(mut b: Board) {
+  if (b.index < b.steps.length - 1) {
+    b.index += 1
+  } else {
+    b.ending = "done"
+  }
+}
+
+function back(mut b: Board) {
+  if (b.index > 0) {
+    b.index -= 1
+  }
+}
+
+function signIn(mut b: Board) uses files, shell, screen, network, clock, random, secrets {
+  const tokens = useMercuryTokens.tokens()
+  const accent: splashCore.Accent = { ...splashCore.crab(), main: tokens.accent, soft: tokens.accentSoft, ramp: tokens.focalRamp, t256deep: 95 }
+  const motion = motionGovernor.readMotion()
+  const core = splashCore.create(false, accent, splashCore.groundOf(useMercuryTokens.themeName()))
+  const moving = !motion.reducedMotion && motionGovernor.idleMotionLevel(motion, "glyphs", true) != "off"
+  const listed = families()
+  const family = b.familySel < listed.length ? listed[b.familySel].value : ""
+  BootLoginsScreen.BootLoginsScreen(core, moving, family, BootSettingsScreen.gitTail(processState.getOriginalCwd()))
+  b.previous = compositor.start()
+  b.reader = keys.start(PASTE)
+  advance(b)
+}
+
+function keepTheme(mut b: Board) uses files, shell, clock {
+  const value = THEME_ROWS[b.themeSel][0]
+  useMercuryTokens.chooseTheme(value)
+  globalConfig.saveGlobalConfig("theme", value)
+  advance(b)
+}
+
+function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen, network, clock, random, secrets {
+  if (key.ctrl && (key.text == "c" || key.text == "d")) {
+    const name = key.text == "d" ? "Ctrl-D" : "Ctrl-C"
+    if (b.exitKey == name && now < b.exitUntil) {
+      b.ending = b.steps[b.index] == "trust" ? "stopped" : "exit"
+      return
+    }
+    b.exitKey = name
+    b.exitUntil = now + EXIT_CHORD_MS
+    return
+  }
+  const id = b.steps[b.index]
+  if (id == "theme") {
+    if (key.name == "up" || key.name == "down") {
+      b.themeSel = (b.themeSel + (key.name == "up" ? THEME_ROWS.length - 1 : 1)) % THEME_ROWS.length
+      useMercuryTokens.chooseTheme(THEME_ROWS[b.themeSel][0])
+    } else if (key.name == "enter") {
+      keepTheme(b)
+    } else if (key.name == "escape") {
+      b.ending = "exit"
+    }
+    return
+  }
+  if (id == "provider") {
+    if (key.name == "up" || key.name == "down") {
+      const count = families().length
+      b.familySel = count == 0 ? 0 : (b.familySel + (key.name == "up" ? count - 1 : 1)) % count
+    } else if (key.name == "enter") {
+      signIn(b)
+    } else if (key.name == "text" && key.text == "s") {
+      advance(b)
+    } else if (key.name == "escape") {
+      back(b)
+    }
+    return
+  }
+  if (id == "guardrails") {
+    if (key.name == "enter") {
+      advance(b)
+    } else if (key.name == "escape") {
+      back(b)
+    }
+    return
+  }
+  if (key.name == "up" || key.name == "down") {
+    b.trustSel = 1 - b.trustSel
+  } else if (key.name == "text" && (key.text == "1" || key.text == "2")) {
+    b.trustSel = key.text == "1" ? 0 : 1
+    chooseTrust(b)
+  } else if (key.name == "enter") {
+    chooseTrust(b)
+  } else if (key.name == "escape" || key.name == "text" && key.text == "n") {
+    b.ending = "stopped"
+  }
+}
+
+function chooseTrust(mut b: Board) uses files, shell, clock {
+  if (b.trustSel == 1) {
+    b.ending = "stopped"
+    return
+  }
+  TrustDialog.trustHere(filesCwd.getOriginalCwd())
+  advance(b)
+}
+
+function needsOnboarding(): bool uses files, shell {
+  const config = globalConfig.getGlobalConfigRaw()
+  const theme = config.get("theme")
+  const done = config.get("hasCompletedOnboarding")
+  return theme == null || theme.kind != "string" || theme.string == "" || done == null || done.kind != "bool" || !done.bool
+}
+
+function completeOnboarding() uses files, shell, clock {
+  globalConfig.saveGlobalConfig("hasCompletedOnboarding", true)
+  globalConfig.saveGlobalConfig("lastOnboardingVersion", product.MERCURY_VERSION)
+}
+
+function Onboarding(withTrust: bool, onboarding: bool): string uses files, shell, screen, network, clock, random, secrets {
+  let steps: string[] = []
+  if (onboarding) {
+    steps.push("theme")
+    if (oauthEnabled()) {
+      steps.push("provider")
+    }
+    steps.push("guardrails")
+  }
+  if (withTrust) {
+    steps.push("trust")
+  }
+  if (steps.length == 0) {
+    return "done"
+  }
+  useMercuryTokens.loadTheme()
+  let selected = 0
+  for (let i = 0; i < THEME_ROWS.length; i += 1) {
+    if (THEME_ROWS[i][0] == useMercuryTokens.themeSetting()) {
+      selected = i
+    }
+  }
+  const now = clock.now()
+  let b: Board = { steps, index: 0, themeSel: selected, trustSel: 0, familySel: 0, reader: keys.start(PASTE), previous: compositor.start(), fed: now, exitKey: "", exitUntil: 0, ending: "", depth: compositor.depth() }
+  paint(b)
+  while (b.ending == "") {
+    const at = clock.now()
+    if (b.exitKey != "" && at >= b.exitUntil) {
+      b.exitKey = ""
+      paint(b)
+    }
+    const bytes = screen.keys(b.reader.pending != "" ? HELD : b.exitKey != "" ? TICK : IDLE)
+    if (bytes == null) {
+      b.ending = "exit"
+      break
+    }
+    let reader = b.reader
+    let found: keys.Key[] = []
+    if (bytes != "") {
+      found = keys.feed(reader, bytes)
+      b.fed = clock.now()
+    } else if (clock.now() - b.fed >= HELD) {
+      found = keys.flush(reader)
+    }
+    b.reader = reader
+    const wasOnboarding = b.steps[b.index] != "trust"
+    for (const key of found) {
+      press(b, key, clock.now())
+      if (b.ending != "") {
+        break
+      }
+    }
+    if (onboarding && wasOnboarding && (b.ending == "done" || b.steps[b.index] == "trust")) {
+      completeOnboarding()
+    }
+    if (b.ending == "") {
+      paint(b)
+    }
+  }
+  return b.ending
+}
