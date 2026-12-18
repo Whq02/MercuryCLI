@@ -140,12 +140,12 @@ function factsOf(set: activeExtensions.ActiveSet, pending: bool): ExtensionsBoar
   return { entries: set.roster.entries, health, problems: set.roster.problems, sources, pending, blocked, subtitle: paths.basename(filesPath.style(), cwd()), now }
 }
 
-function heldFacts(): ExtensionsBoard.Facts uses files, shell, clock, random {
+function heldFacts(): ExtensionsBoard.Facts uses files, shell, clock, random, secrets {
   const held = activeExtensions.held()
   return factsOf(held ?? activeExtensions.computeActiveSet(cwd()), extensionBoot.isExtensionsPending())
 }
 
-function refreshed(s: ExtensionsBoard.State): ExtensionsBoard.State uses files, shell, clock, random {
+function refreshed(s: ExtensionsBoard.State): ExtensionsBoard.State uses files, shell, clock, random, secrets {
   let next: ExtensionsBoard.State = { ...s, facts: factsOf(activeExtensions.computeActiveSet(cwd()), extensionBoot.isExtensionsPending()) }
   if (next.view.kind == "ext") {
     const entry = ExtensionsBoard.entryOf(next, next.view.id)
@@ -163,7 +163,7 @@ function refreshed(s: ExtensionsBoard.State): ExtensionsBoard.State uses files, 
   return next
 }
 
-function opened(s: ExtensionsBoard.State, spec: extensionBoardShapes.CardSpec): ExtensionsBoard.State uses files, shell {
+function opened(s: ExtensionsBoard.State, spec: extensionBoardShapes.CardSpec): ExtensionsBoard.State uses files, shell, secrets {
   return { ...s, view: { kind: "card", card: spec }, card: ApprovalCardView.built(spec), scroll: 0 }
 }
 
@@ -172,7 +172,7 @@ function whereOf(entry: extensionRoster.RosterEntry): string | null {
   return source == null ? null : extensionRecords.text(source, "where")
 }
 
-function openCardForEntry(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry, back: extensionBoardShapes.BoardSeed): ExtensionsBoard.State uses files, shell {
+function openCardForEntry(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry, back: extensionBoardShapes.BoardSeed): ExtensionsBoard.State uses files, shell, secrets {
   const proposal = entry.proposal
   if (entry.home == "proposal" && proposal != null) {
     return { ...s, slot: { kind: "fetch", id: entry.id, name: entry.name, url: proposal.source, ref: proposal.ref != "" ? proposal.ref : null } }
@@ -189,7 +189,7 @@ function openCardForEntry(s: ExtensionsBoard.State, entry: extensionRoster.Roste
   return opened(s, { id: entry.id, cardKind: entry.home == "project" ? "project folder" : "install", root, label: entry.label, where: whereOf(entry) ?? (entry.home == "project" ? root : null), commit: record == null ? null : extensionRecords.text(record, "commit"), previous: null, back })
 }
 
-function installedCard(s: ExtensionsBoard.State, out: extensionInstall.InstallOutcome, label: string, back: extensionBoardShapes.BoardSeed): ExtensionsBoard.State uses files, shell, clock, random {
+function installedCard(s: ExtensionsBoard.State, out: extensionInstall.InstallOutcome, label: string, back: extensionBoardShapes.BoardSeed): ExtensionsBoard.State uses files, shell, clock, random, secrets {
   if (!out.ok) {
     return ExtensionsBoard.noted(s, out.reason)
   }
@@ -227,7 +227,7 @@ function doReload(s: ExtensionsBoard.State, after: string | null): ExtensionsBoa
   return { ...s, busy: true }
 }
 
-function startOptionsWalk(s: ExtensionsBoard.State, id: string, root: string): ExtensionsBoard.State | null uses files, shell {
+function startOptionsWalk(s: ExtensionsBoard.State, id: string, root: string): ExtensionsBoard.State | null uses files, shell, secrets {
   const read = extensionManifest.readManifest(root, false)
   if (read.status != "ok") {
     return null
@@ -248,7 +248,7 @@ function startOptionsWalk(s: ExtensionsBoard.State, id: string, root: string): E
   return { ...s, slot: { kind: "option", id, schema, keys, index: 0, text: "" } }
 }
 
-function cardApprove(s: ExtensionsBoard.State, card: extensionBoardShapes.CardSpec, scope: "everywhere" | "project"): ExtensionsBoard.State uses files, shell, clock, random {
+function cardApprove(s: ExtensionsBoard.State, card: extensionBoardShapes.CardSpec, scope: "everywhere" | "project"): ExtensionsBoard.State uses files, shell, clock, random, secrets {
   if (card.cardKind == "update") {
     const out = extensionInstall.approveUpdate(card.id)
     if (!out.ok) {
@@ -272,7 +272,7 @@ function backOf(card: extensionBoardShapes.CardSpec): extensionBoardShapes.Board
   return card.back.row != null ? card.back : { section: "installed", row: `ext:${card.id}` }
 }
 
-function cardKeep(s: ExtensionsBoard.State, card: extensionBoardShapes.CardSpec): ExtensionsBoard.State uses files, shell, clock, random {
+function cardKeep(s: ExtensionsBoard.State, card: extensionBoardShapes.CardSpec): ExtensionsBoard.State uses files, shell, clock, random, secrets {
   let note = `${card.id} kept installed, off`
   if (card.cardKind == "update") {
     const refused = extensionInstall.discardUpdate(card.id)
@@ -281,7 +281,7 @@ function cardKeep(s: ExtensionsBoard.State, card: extensionBoardShapes.CardSpec)
   return ExtensionsBoard.toBoard(refreshed(ExtensionsBoard.noted(s, note)), backOf(card))
 }
 
-function cardEsc(s: ExtensionsBoard.State, card: extensionBoardShapes.CardSpec): ExtensionsBoard.State uses files, shell, clock, random {
+function cardEsc(s: ExtensionsBoard.State, card: extensionBoardShapes.CardSpec): ExtensionsBoard.State uses files, shell, clock, random, secrets {
   if (card.cardKind != "update") {
     return ExtensionsBoard.toBoard(s, backOf(card))
   }
@@ -316,7 +316,7 @@ function openUninstallConfirm(s: ExtensionsBoard.State, entry: extensionRoster.R
   return { ...s, slot: { kind: "uninstall", id: entry.id, name: entry.name, version: preview?.version ?? entry.version, label: entry.label, dataBytes: preview?.dataBytes ?? 0, inPlace: entry.home == "project" } }
 }
 
-function toggleRow(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry, describeOn: bool): ExtensionsBoard.State uses files, shell, clock, random {
+function toggleRow(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry, describeOn: bool): ExtensionsBoard.State uses files, shell, clock, random, secrets {
   if (!entry.approved || entry.changedSinceApproval) {
     return openCardForEntry(s, entry, { section: "installed", row: `ext:${entry.id}` })
   }
@@ -328,7 +328,7 @@ function toggleRow(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry,
   return refreshed(ExtensionsBoard.noted(s, entry.switchedOn || !describeOn || description == "" ? null : description))
 }
 
-function toggleBlockEntry(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, clock, random {
+function toggleBlockEntry(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, clock, random, secrets {
   if (entry.blockedBy == "policy") {
     return ExtensionsBoard.noted(s, "blocked by policy \u{2014} ask your administrator")
   }
@@ -356,7 +356,7 @@ function sourceRowOf(s: ExtensionsBoard.State, label: string): extensionSources.
   return null
 }
 
-function toggleBlockSource(s: ExtensionsBoard.State, label: string): ExtensionsBoard.State uses files, shell, clock, random {
+function toggleBlockSource(s: ExtensionsBoard.State, label: string): ExtensionsBoard.State uses files, shell, clock, random, secrets {
   const row = sourceRowOf(s, label)
   if (row == null) {
     return s
@@ -426,7 +426,7 @@ function runFetchProposal(s: ExtensionsBoard.State, id: string, name: string, ur
   return { ...s, busy: true, slot: null }
 }
 
-function doSwapPrevious(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, clock, random {
+function doSwapPrevious(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, clock, random, secrets {
   const out = extensionInstall.swapToPrevious(entry.id)
   if (!out.ok) {
     return ExtensionsBoard.noted(s, out.reason)
@@ -452,14 +452,14 @@ function optionSaved(s: ExtensionsBoard.State): ExtensionsBoard.State uses files
   return refreshed({ ...s, slot: null, note: "options saved" })
 }
 
-function toggledKind(s: ExtensionsBoard.State, kind: string, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, clock, random {
+function toggledKind(s: ExtensionsBoard.State, kind: string, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, clock, random, secrets {
   if (entry.record == null) {
     return s
   }
   return extensionInstall.setKindSwitch(entry.id, kind, !ExtensionView.switchOn(entry, kind)) == "" ? refreshed(s) : s
 }
 
-function viewed(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell {
+function viewed(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, secrets {
   return { ...s, view: { kind: "ext", id: entry.id }, ext: ExtensionView.gathered(entry), scroll: 0 }
 }
 
@@ -553,7 +553,7 @@ function obeyed(s: ExtensionsBoard.State, order: string): ExtensionsBoard.State 
   return s
 }
 
-function updated(s: ExtensionsBoard.State, out: extensionInstall.UpdateOutcome, id: string, back: extensionBoardShapes.BoardSeed): ExtensionsBoard.State uses files, shell, clock, random {
+function updated(s: ExtensionsBoard.State, out: extensionInstall.UpdateOutcome, id: string, back: extensionBoardShapes.BoardSeed): ExtensionsBoard.State uses files, shell, clock, random, secrets {
   if (!out.ok) {
     return ExtensionsBoard.noted(s, out.reason)
   }
@@ -573,7 +573,7 @@ function updated(s: ExtensionsBoard.State, out: extensionInstall.UpdateOutcome, 
   return opened(ExtensionsBoard.noted(next, null), { id, cardKind: "update", root: extensionRecords.textOr(pending, "path"), label: entry?.label ?? "", where: entry == null ? null : whereOf(entry), commit: extensionRecords.text(pending, "commit"), previous: { root: extensionRecords.textOr(out.record, "path"), version: out.from }, back })
 }
 
-function applied(start: ExtensionsBoard.State, done: Done): ExtensionsBoard.State uses files, shell, clock, random, screen {
+function applied(start: ExtensionsBoard.State, done: Done): ExtensionsBoard.State uses files, shell, clock, random, screen, secrets {
   const s: ExtensionsBoard.State = { ...start, busy: false }
   switch (done.kind) {
     case "reload": {

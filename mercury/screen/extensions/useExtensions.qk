@@ -4,11 +4,11 @@ type LoadOutcome = { loaded: Loaded | null, detail: string }
 
 let loading = -1
 
-door function useExtensions() uses files, shell, clock, random {
+door function useExtensions() uses files, shell, clock, random, secrets {
   loading = jobs.kept(spawn loaded())
 }
 
-function loaded(): Loaded uses files, shell, clock, random {
+function loaded(): Loaded uses files, shell, clock, random, secrets {
   const set = extensionBoot.ensureExtensionsLoaded()
   extensionBoot.watchExtensionSwitches()
   let broken = 0

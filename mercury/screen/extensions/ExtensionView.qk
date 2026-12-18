@@ -117,7 +117,7 @@ function declaredOf(r: extensionContributions.Resolution): string[] {
   return kinds
 }
 
-function gathered(entry: extensionRoster.RosterEntry): Facts uses files, shell {
+function gathered(entry: extensionRoster.RosterEntry): Facts uses files, shell, secrets {
   const needs = extensionManifest.needsOf(entry.manifest)
   const schema = extensionManifest.entries(needs.get("options"))
   const root = entry.root

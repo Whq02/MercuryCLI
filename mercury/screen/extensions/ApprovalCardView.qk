@@ -6,7 +6,7 @@ type Built = { lines: string[], error: string | null, title: string, version: st
 
 type Pressed = { act: "none" | "order", text: string, scroll: int }
 
-function built(card: extensionBoardShapes.CardSpec): Built uses files, shell {
+function built(card: extensionBoardShapes.CardSpec): Built uses files, shell, secrets {
   const read = extensionManifest.readManifest(card.root, false)
   if (read.status != "ok") {
     return { lines: [], error: read.status == "missing" ? `no mercury-extension.json at ${card.root}` : `manifest invalid: ${read.errors.at(0) ?? "unknown"}`, title: card.id, version: null }
