@@ -61,7 +61,12 @@ function serve(mut w: lspServerManager.World, owner: string, body: string): stri
     output = failed(readOp, prompts.lspNotBuiltYet(readOp, readOp == "impact" ? "tools/lsp/workspace/impact" : "tools/lsp/workspace/check"), readOp == "impact" ? own.filePath ?? "" : "")
   } else {
     const operation = metaLsp.lspEngineOperation(letter.tool, own.operation ?? "", own.paths, own.line, own.organizeImports)
-    output = runLspOperation(w, letter, own, operation)
+    let engineInput = own
+    if (letter.tool == "LspFormat" && operation == "formatRange") {
+      engineInput.character = 1
+      engineInput.endCharacter = endLineUnits(filesPath.expandPath(own.filePath ?? "", letter.cwd), own.endLine ?? 1) + 1
+    }
+    output = runLspOperation(w, letter, engineInput, operation)
     if (letter.tool == "LspRead") {
       output.set("operation", readOp)
     }
@@ -70,6 +75,22 @@ function serve(mut w: lspServerManager.World, owner: string, body: string): stri
   const outcome = output.get("outcome") ?? null
   const answer: Answer = { result: result != null && result.kind == "string" ? result : "", outcome: outcome != null && outcome.kind == "string" ? outcome : "", output }
   return json.stringify(answer)
+}
+
+function endLineUnits(path: string, endLine: int): int uses files {
+  let text = ""
+  try {
+    text = files.read(path)
+  } catch (e: FileError) {
+    return 0
+  }
+  const lines = text.split("\n")
+  if (endLine < 1 || endLine > lines.length) {
+    return 0
+  }
+  const line = lines[endLine - 1]
+  const own = line.endsWith("\r") ? line.slice(0, line.length - 1) : line
+  return workspaceEditApply.bytesToUnits(own, 0, own.length)
 }
 
 function startFailure(w: lspServerManager.World, e: lspServerManager.LspError, operation: string, filePath: string, path: string, cwd: string): Map<string, json.Value> | null uses files {

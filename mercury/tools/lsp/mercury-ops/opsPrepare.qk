@@ -1,15 +1,44 @@
 type Prepared = { ok: bool, files: workspaceEditApply.FileEdits[], snapshots: Map<string, string>, reason: string }
 
+type EditRequest = { kind: string, server: string, method: string, params: string, uri: string, title: string, actionKind: string, command: string }
+
 function refusedPrepare(reason: string): Prepared {
   return { ok: false, files: [], snapshots: new Map(), reason }
 }
 
-function prepareApply(mut w: lspServerManager.World, env: opsTypes.OpEnv, method: string, params: string, allowCreate: bool): Prepared uses files, shell, network, clock fails lspServerManager.LspError {
+function managerRequest(method: string, params: string): EditRequest {
+  return { kind: "manager", server: "", method, params, uri: "", title: "", actionKind: "", command: "" }
+}
+
+function requestEdit(mut w: lspServerManager.World, env: opsTypes.OpEnv, req: EditRequest, snapshots: Map<string, string>): json.Value uses files, shell, network, clock, random fails lspServerManager.LspError {
+  if (req.kind == "manager") {
+    return lspServerManager.sendRequest(w, env.absolutePath, req.method, req.params).value
+  }
+  if (req.kind == "edits") {
+    const edits = lspServerInstance.sendRequest(w, lspServerManager.find(w, req.server), req.method, req.params)
+    const wrapped = json.parse(`{"changes":{${json.stringify(req.uri)}:${edits == null ? "[]" : json.stringify(edits)}}}`) catch {
+      return null
+    }
+    return wrapped
+  }
+  if (req.kind == "organize") {
+    return opsFormat.organizeImportsEdit(w, req)
+  }
+  if (req.kind == "action") {
+    return opsCodeActions.refreshedActionEdit(w, env, req)
+  }
+  return confinedCodeAction.confinedEdit(w, env, req, snapshots)
+}
+
+function prepareApply(mut w: lspServerManager.World, env: opsTypes.OpEnv, req: EditRequest, allowCreate: bool, synced: string): Prepared uses files, shell, network, clock, random fails lspServerManager.LspError {
   let snapshots: Map<string, string> = new Map()
+  if (synced != "") {
+    snapshots.set(env.absolutePath, synced)
+  }
   for (let round = 0; round < opsShared.PREPARE_ROUNDS; round += 1) {
     let edit: json.Value = null
     try {
-      edit = lspServerManager.sendRequest(w, env.absolutePath, method, params).value
+      edit = requestEdit(w, env, req, snapshots)
     } catch (e: lspServerManager.LspError) {
       if (e.aborted) {
         fail e

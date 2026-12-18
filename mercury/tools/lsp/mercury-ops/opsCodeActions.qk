@@ -1,0 +1,431 @@
+type Resolution = { edit: json.Value, command: json.Value, resolveFailure: string }
+
+function commandOf(action: json.Value): json.Value {
+  const own = wirecore.at(action, "command")
+  let value: json.Value = own
+  if (own != null && own.kind == "string") {
+    value = action
+  }
+  const command = wirecore.at(value, "command")
+  if (value == null || value.kind != "map" || command == null || command.kind != "string") {
+    return null
+  }
+  const args = wirecore.at(value, "arguments")
+  if (value.has("arguments") && (args == null || args.kind != "list")) {
+    return null
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("command", command)
+  if (value.has("arguments")) {
+    out.set("arguments", args)
+  }
+  return out
+}
+
+function actionShape(action: json.Value): string {
+  if (wirecore.at(action, "edit") != null) {
+    return "edit"
+  }
+  if (wirecore.at(action, "command") != null) {
+    return "command-only"
+  }
+  return "lazy"
+}
+
+function actionIdentity(action: json.Value): string {
+  let parts: string[] = [json.stringify(wirecore.text(action, "title")), json.stringify(wirecore.text(action, "kind")), json.stringify(actionShape(action))]
+  if (wirecore.at(action, "edit") == null && wirecore.at(action, "command") != null) {
+    const command = commandOf(action)
+    parts.push(command == null ? "null" : json.stringify(command))
+  }
+  return `ca-${hash.sha256Hex(`[${parts.join(",")}]`).slice(0, 8)}`
+}
+
+function rangeJson(range: workspaceEditApply.Range): string {
+  return json.stringify(workspaceEditApply.rangeJson(range))
+}
+
+function actionParams(uri: string, range: workspaceEditApply.Range, diagnostics: json.Value[], only: string): string {
+  let context = `"diagnostics":${json.stringify(diagnostics)}`
+  if (only != "") {
+    context = `${context},"only":[${json.stringify(only)}]`
+  }
+  return `{"textDocument":{"uri":${json.stringify(uri)}},"range":${rangeJson(range)},"context":{${context}}}`
+}
+
+function fetchCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, params: string, via: string): json.Value[] uses files, shell, network, clock fails lspServerManager.LspError {
+  let response: json.Value = null
+  if (via == "") {
+    response = lspServerManager.sendRequest(w, env.absolutePath, "textDocument/codeAction", params).value
+  } else {
+    response = confinedCodeAction.request(w, via, "textDocument/codeAction", params)
+  }
+  if (response == null || response.kind != "list") {
+    return []
+  }
+  let out: json.Value[] = []
+  for (const action of response) {
+    const title = wirecore.at(action, "title")
+    if (action != null && action.kind == "map" && title != null && title.kind == "string") {
+      out.push(action)
+    }
+  }
+  return out
+}
+
+function resolveActionEdit(mut w: lspServerManager.World, env: opsTypes.OpEnv, action: json.Value, via: string): Resolution uses files, shell, network, clock fails lspServerManager.LspError {
+  const edit = wirecore.at(action, "edit")
+  if (edit != null) {
+    return { edit, command: null, resolveFailure: "" }
+  }
+  const i = via == "" ? lspServerManager.getServerForFile(w, env.absolutePath) : lspServerManager.find(w, via)
+  let resolveProvider = false
+  if (i >= 0) {
+    const provider = wirecore.at(w.servers[i].capabilities, "codeActionProvider")
+    resolveProvider = provider != null && provider.kind == "map" && serverStatus.truthy(wirecore.at(provider, "resolveProvider"))
+  }
+  const own = wirecore.at(action, "command")
+  if (!resolveProvider || own != null && own.kind == "string") {
+    return { edit: null, command: commandOf(action), resolveFailure: "" }
+  }
+  try {
+    let resolved: json.Value = null
+    if (via == "") {
+      resolved = lspServerManager.sendRequest(w, env.absolutePath, "codeAction/resolve", json.stringify(action)).value
+    } else {
+      resolved = confinedCodeAction.request(w, via, "codeAction/resolve", json.stringify(action))
+    }
+    const resolvedEdit = wirecore.at(resolved, "edit")
+    if (resolvedEdit != null) {
+      return { edit: resolvedEdit, command: null, resolveFailure: "" }
+    }
+    return { edit: null, command: commandOf(resolved != null ? resolved : action), resolveFailure: "" }
+  } catch (e: lspServerManager.LspError) {
+    if (e.aborted) {
+      fail e
+    }
+    const command = commandOf(action)
+    return command != null ? { edit: null, command, resolveFailure: "" } : { edit: null, command: null, resolveFailure: e.message }
+  }
+}
+
+function inputRange(input: lspSchemas.Input): workspaceEditApply.Range {
+  const line = input.line ?? 1
+  const character = input.character ?? 1
+  return { start: { line: line - 1, character: character - 1 }, end: { line: (input.endLine ?? line) - 1, character: (input.endCharacter ?? character) - 1 } }
+}
+
+function lineRangesOverlap(a: json.Value, b: workspaceEditApply.Range): bool {
+  const start = wirecore.number(wirecore.at(wirecore.at(a, "range"), "start"), "line")
+  const end = wirecore.number(wirecore.at(wirecore.at(a, "range"), "end"), "line")
+  return start <= b.end.line && end >= b.start.line
+}
+
+function formatActionRows(actions: json.Value[]): string {
+  let rows: string[] = []
+  for (let i = 0; i < actions.length; i += 1) {
+    const kind = wirecore.text(actions[i], "kind")
+    rows.push(`  [${i}] id:${actionIdentity(actions[i])} ${wirecore.text(actions[i], "title")}${kind != "" ? ` (${kind})` : ""} — ${actionShape(actions[i])}`)
+  }
+  return rows.join("\n")
+}
+
+function refuse(reason: string): opsTypes.OpOutput {
+  let out = opsTypes.out(prompts.lspRefactorRefused(reason), 0, 0, "failed")
+  out.applied = 0
+  return out
+}
+
+function failedApply(result: string): opsTypes.OpOutput {
+  let out = opsTypes.out(result, 0, 0, "failed")
+  out.applied = 0
+  return out
+}
+
+function tweakOf(action: json.Value): string {
+  const command = commandOf(action)
+  if (command == null || wirecore.text(command, "command") != "clangd.applyTweak") {
+    return ""
+  }
+  const args = wirecore.list(command, "arguments")
+  return args.length > 0 ? wirecore.text(args[0], "tweakID") : ""
+}
+
+function clangSelection(action: json.Value, intent: string): bool {
+  const tweak = tweakOf(action)
+  if (intent == "extractVariable") {
+    return tweak == "ExtractVariable"
+  }
+  if (intent == "extractFunction") {
+    return tweak == "ExtractFunction"
+  }
+  if (intent == "moveSymbol") {
+    return tweak == "DefineInline" || tweak == "DefineOutline" && wirecore.text(action, "title").startsWith("Move ")
+  }
+  return false
+}
+
+function rustSelection(action: json.Value, intent: string): bool {
+  const kind = wirecore.text(action, "kind")
+  const title = wirecore.text(action, "title")
+  if (intent == "extractVariable") {
+    return kind == "refactor.extract" && title == "Extract into variable"
+  }
+  if (intent == "extractMethod" || intent == "extractFunction") {
+    return kind == "refactor.extract" && title == "Extract into function"
+  }
+  if (intent == "inline") {
+    return kind == "refactor.inline" && (title == "Inline variable" || title == "Inline into all callers" || title.startsWith("Inline `") && title.endsWith("`") && title.length > 9 && !title.slice(8, title.length - 1).includes("`"))
+  }
+  return false
+}
+
+function goSelection(action: json.Value, intent: string): bool {
+  const kind = wirecore.text(action, "kind")
+  if (intent == "extractVariable") {
+    return kind == "refactor.extract.variable"
+  }
+  if (intent == "extractMethod") {
+    return kind == "refactor.extract.method"
+  }
+  if (intent == "extractFunction") {
+    return kind == "refactor.extract.function"
+  }
+  if (intent == "inline") {
+    return kind == "refactor.inline.call" || kind == "refactor.inline.variable"
+  }
+  if (intent == "removeParameter") {
+    return kind == "refactor.rewrite.removeUnusedParam"
+  }
+  if (intent == "moveParameterLeft") {
+    return kind == "refactor.rewrite.moveParamLeft"
+  }
+  if (intent == "moveParameterRight") {
+    return kind == "refactor.rewrite.moveParamRight"
+  }
+  return false
+}
+
+function identifier(name: string): bool {
+  if (name == "") {
+    return false
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name.charCodeAt(i)
+    const letter = c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95
+    if (!(letter || i > 0 && c >= 48 && c <= 57)) {
+      return false
+    }
+  }
+  return true
+}
+
+function refreshedActionEdit(mut w: lspServerManager.World, env: opsTypes.OpEnv, req: opsPrepare.EditRequest): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
+  const fresh = fetchCodeActions(w, env, req.params, "")
+  let matches: json.Value[] = []
+  for (const action of fresh) {
+    if (wirecore.text(action, "title") == req.title && wirecore.text(action, "kind") == req.actionKind) {
+      matches.push(action)
+    }
+  }
+  if (matches.length > 1) {
+    const fault = lspServerManager.failure(prompts.lspActionAmbiguous(req.title, matches.length))
+    fail fault
+  }
+  if (matches.length == 0) {
+    return null
+  }
+  const disabled = wirecore.at(matches[0], "disabled")
+  if (disabled != null) {
+    const fault = lspServerManager.failure(wirecore.text(disabled, "reason"))
+    fail fault
+  }
+  return resolveActionEdit(w, env, matches[0], "").edit
+}
+
+function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, target: string, useId: string): opsTypes.OpOutput uses files, shell, network, clock, random fails lspServerManager.LspError | mercuryOps.NotYet {
+  const input = env.input
+  const display = opsShared.displayPathFor(env.cwd, env.absolutePath)
+  const intent = target != "" ? "moveSymbol" : input.refactor ?? ""
+  const extension = lspServerManager.extensionOf(env.absolutePath)
+  const primary = lspServerManager.getServerForFile(w, env.absolutePath)
+  let language = ""
+  if (primary >= 0) {
+    for (const [key, value] of w.servers[primary].config.extensionToLanguage) {
+      if (key == extension) {
+        language = value
+      }
+    }
+  }
+  if (language == "" && intent != "") {
+    return refuse(opsPull.remedyForUnclaimedExtension(extension, env.cwd))
+  }
+  if (intent == "" && (input.newName != null || input.value != null)) {
+    return refuse(prompts.LSP_REFACTOR_NEEDS_NAMED)
+  }
+  const clang = language == "cpp" || language == "c"
+  const newName = input.newName ?? ""
+  if (intent != "") {
+    if (input.kind != null || input.actionId != null || input.actionIndex != null) {
+      return refuse(prompts.LSP_REFACTOR_OR_SELECTOR)
+    }
+    if (target == "" && intent == "moveSymbol") {
+      return refuse(prompts.LSP_REFACTOR_USE_MOVE_SYMBOL)
+    }
+    if (clang && !["extractFunction", "extractVariable", "moveSymbol"].includes(intent)) {
+      return refuse(prompts.LSP_REFACTOR_CLANGD_LIMITS)
+    }
+    if (!clang && language != "rust" && language != "go" && language != "python") {
+      return refuse(prompts.LSP_REFACTOR_NOT_HERE)
+    }
+    const adding = language == "python" && intent == "addParameter"
+    if (!adding && (input.value != null || input.newName != null && !intent.startsWith("extract"))) {
+      return refuse(prompts.LSP_REFACTOR_NEW_NAME_ONLY)
+    }
+    if (adding && ((input.value ?? "").trim() == "" || newName == "")) {
+      return refuse(prompts.LSP_REFACTOR_PYTHON_ADD_PARAMETER)
+    }
+    if (language == "rust" && intent.endsWith("Parameter")) {
+      return refuse(prompts.LSP_REFACTOR_RUST_SIGNATURE)
+    }
+    if (language == "go" && intent == "addParameter") {
+      return refuse(prompts.LSP_REFACTOR_GO_ADD_PARAMETER)
+    }
+    if (input.newName != null && !identifier(newName)) {
+      return refuse(prompts.LSP_REFACTOR_IDENTIFIER)
+    }
+  }
+  const source = opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
+  const range = inputRange(input)
+  if (intent != "" && language == "python") {
+    fail mercuryOps.NotYet { operation: `Python ${intent}`, waits: "tools/lsp/mercury-ops/pythonRefactor" }
+  }
+  if (target != "" && language == "go") {
+    fail mercuryOps.NotYet { operation: "Go moveSymbol", waits: "tools/lsp/mercury-ops/goRefactor" }
+  }
+  let kind = ""
+  if (intent != "") {
+    kind = "refactor"
+  } else {
+    kind = (input.kind ?? "").trim()
+  }
+  const where = `${display}:${input.line ?? 1}:${input.character ?? 1}${kind != "" ? ` for kind ${kind}` : ""}`
+  let contextDiagnostics: json.Value[] = []
+  if (intent == "") {
+    try {
+      const pulled = opsPull.pullFileDiagnostics(w, env.absolutePath, false, -1)
+      if (pulled.kind == "fresh" || pulled.kind == "unchanged") {
+        for (const item of pulled.items) {
+          if (lineRangesOverlap(item, range)) {
+            contextDiagnostics.push(item)
+          }
+        }
+      }
+    } catch (e: lspServerManager.LspError) {
+      if (e.aborted) {
+        fail e
+      }
+    }
+  }
+  const uri = hostPaths.documentUri(env.absolutePath)
+  const params = actionParams(uri, range, contextDiagnostics, kind)
+  const actions = fetchCodeActions(w, env, params, "")
+  let named: json.Value = null
+  if (intent != "") {
+    let matches: json.Value[] = []
+    for (const action of actions) {
+      const accepted = clang ? clangSelection(action, intent) : language == "go" ? goSelection(action, intent) : rustSelection(action, intent)
+      if (accepted) {
+        matches.push(action)
+      }
+    }
+    if (matches.length != 1) {
+      const reason = matches.length > 0 ? prompts.LSP_REFACTOR_MANY_MATCH : clang ? prompts.LSP_REFACTOR_CLANGD_NO_TWEAK : prompts.LSP_REFACTOR_NO_MATCH
+      return refuse(`${intent} at ${where}: ${reason}${actions.length > 0 ? `\n${formatActionRows(actions)}` : ""}`)
+    }
+    named = matches[0]
+  }
+  if (actions.length == 0) {
+    return opsTypes.out(prompts.lspNoCodeActions(where), 0, 0, "no-change")
+  }
+  const selecting = named != null || input.apply == true || input.actionId != null || input.actionIndex != null
+  if (!selecting) {
+    return opsTypes.out(prompts.lspCodeActionsListed(actions.length, where, formatActionRows(actions)), actions.length, 1, "succeeded")
+  }
+  let selected: json.Value = null
+  const actionId = input.actionId
+  const actionIndex = input.actionIndex
+  if (named != null) {
+    selected = named
+  } else if (actionId == null && actionIndex == null && kind != "" && actions.length == 1) {
+    selected = actions[0]
+  } else if (actionId != null) {
+    let matches: json.Value[] = []
+    for (const action of actions) {
+      if (actionIdentity(action) == actionId) {
+        matches.push(action)
+      }
+    }
+    if (matches.length == 0) {
+      return failedApply(prompts.lspActionIdVanished(actionId, formatActionRows(actions)))
+    }
+    if (matches.length > 1) {
+      return failedApply(prompts.lspActionIdAmbiguous(actionId, matches.length))
+    }
+    selected = matches[0]
+    if (actionIndex != null) {
+      if (actionIndex < 0 || actionIndex >= actions.length || actionIdentity(actions[actionIndex]) != actionId) {
+        return failedApply(prompts.lspActionSelectorsDisagree(actionId, actionIndex))
+      }
+    }
+  } else {
+    if (actionIndex == null || actionIndex < 0 || actionIndex >= actions.length) {
+      return failedApply(prompts.lspActionNeedsSelector(actions.length - 1, kind, actions.length, formatActionRows(actions)))
+    }
+    selected = actions[actionIndex]
+  }
+  const title = wirecore.text(selected, "title")
+  const identity = actionIdentity(selected)
+  const resolution = resolveActionEdit(w, env, selected, "")
+  if (resolution.resolveFailure != "") {
+    return failedApply(prompts.lspActionResolveFailed(title, resolution.resolveFailure))
+  }
+  let prepared = opsPrepare.refusedPrepare("")
+  const disabled = wirecore.at(selected, "disabled")
+  if (disabled != null) {
+    prepared = opsPrepare.refusedPrepare(wirecore.text(disabled, "reason"))
+  } else if (resolution.edit == null) {
+    const server = primary >= 0 ? w.servers[primary].name : ""
+    if (resolution.command == null || server == "") {
+      prepared = opsPrepare.refusedPrepare(prompts.LSP_ACTION_NEITHER)
+    } else {
+      const req: opsPrepare.EditRequest = { kind: "confined", server, method: clang ? "clang" : "", params, uri: target, title: identity, actionKind: "", command: json.stringify(resolution.command) }
+      prepared = opsPrepare.prepareApply(w, env, req, false, source)
+    }
+  } else {
+    const req: opsPrepare.EditRequest = { kind: "action", server: "", method: "", params, uri: "", title, actionKind: wirecore.text(selected, "kind"), command: "" }
+    prepared = opsPrepare.prepareApply(w, env, req, false, named != null ? source : "")
+  }
+  if (!prepared.ok) {
+    return failedApply(prompts.lspActionPrepareFailed(input.apply == true, title, prepared.reason))
+  }
+  if (target != "" && clang) {
+    let hit = false
+    for (const file of prepared.files) {
+      hit = hit || opsShared.uriToFilePath(file.uri) == target
+    }
+    if (!hit) {
+      return refuse(prompts.LSP_REFACTOR_CLANGD_TARGET)
+    }
+  }
+  const operation = target != "" ? "moveSymbol" : "codeActions"
+  if (named != null && input.newName != null) {
+    fail mercuryOps.NotYet { operation: "naming an extraction", waits: "tools/lsp/mercury-ops/refactorSyntax" }
+  }
+  if (input.apply != true) {
+    let preview = opsPreview.previewOf(env, operation, prepared.files, prepared.snapshots, named != null ? prompts.LSP_PURPOSE_SAME_REFACTOR : prompts.lspPurposeActionId(identity))
+    preview.result = `${prompts.lspActionHeading(title, identity)}\n${preview.result}`
+    return preview
+  }
+  return opsApply.applyPrepared(w, env, operation, prepared.files, prepared.snapshots, `${prompts.lspActionHeading(title, identity)}\n`, useId)
+}

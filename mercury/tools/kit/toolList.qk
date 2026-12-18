@@ -30,6 +30,8 @@ const TOOLS: tool.Tool[] = [
   DebugTool.TOOL,
   lspTools.LSP_READ,
   lspTools.LSP_RENAME,
+  lspTools.LSP_CODE_ACTION,
+  lspTools.LSP_FORMAT,
   lspTools.LSP_REQUEST,
   CronCreateTool.TOOL,
   CronDeleteTool.TOOL,

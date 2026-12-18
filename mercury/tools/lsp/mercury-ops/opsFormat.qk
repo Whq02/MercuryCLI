@@ -1,0 +1,143 @@
+type Owner = { owner: string, refusal: string }
+
+function advertisesWant(capabilities: json.Value, want: string): bool {
+  if (want == "formatDocument") {
+    return serverStatus.truthy(wirecore.at(capabilities, "documentFormattingProvider"))
+  }
+  if (want == "formatRange") {
+    return serverStatus.truthy(wirecore.at(capabilities, "documentRangeFormattingProvider"))
+  }
+  const provider = wirecore.at(capabilities, "codeActionProvider")
+  if (provider == null || provider.kind != "map") {
+    return false
+  }
+  for (const kind of wirecore.list(provider, "codeActionKinds")) {
+    if (kind != null && kind.kind == "string" && (kind == "source.organizeImports" || kind.startsWith("source.organizeImports."))) {
+      return true
+    }
+  }
+  return false
+}
+
+function resolveFormatOwner(mut w: lspServerManager.World, env: opsTypes.OpEnv, want: string): Owner uses files, shell, network, clock fails lspServerManager.LspError {
+  let names: string[] = []
+  for (const i of lspServerManager.getServersForFile(w, env.absolutePath)) {
+    names.push(w.servers[i].name)
+  }
+  if (names.length == 0) {
+    return { owner: "", refusal: prompts.lspNoServerClaims(opsShared.displayPathFor(env.cwd, env.absolutePath)) }
+  }
+  let reports: string[] = []
+  for (const name of names) {
+    if (w.servers[lspServerManager.find(w, name)].state != "running") {
+      try {
+        if (w.servers[lspServerManager.find(w, name)].state == "stopping") {
+          lspServerInstance.stop(w, lspServerManager.find(w, name))
+        }
+        lspServerInstance.start(w, lspServerManager.find(w, name))
+      } catch (e: lspServerManager.LspError) {
+        if (e.aborted) {
+          fail e
+        }
+        reports.push(prompts.lspFormatClaimantDidNotStart(name, e.message))
+        continue
+      }
+    }
+    if (advertisesWant(w.servers[lspServerManager.find(w, name)].capabilities, want)) {
+      return { owner: name, refusal: "" }
+    }
+    reports.push(prompts.lspFormatClaimantLacks(name, prompts.lspFormatCapabilityName(want)))
+  }
+  const extension = lspServerManager.extensionOf(env.absolutePath)
+  let rows: string[] = []
+  for (const line of reports) {
+    rows.push(`  ${line}`)
+  }
+  return { owner: "", refusal: prompts.lspNoFormatClaimant(want, rows.join("\n"), extension == ".py" || extension == ".pyi") }
+}
+
+function organizeImportsEdit(mut w: lspServerManager.World, req: opsPrepare.EditRequest): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
+  let wholeFileText = ""
+  try {
+    wholeFileText = files.read(opsShared.uriToFilePath(req.uri))
+  } catch (e: FileError) {
+    const fault = lspServerManager.failure(`${e}`)
+    fail fault
+  }
+  const lines = wholeFileText.split("\n")
+  const last = lines[lines.length - 1]
+  const end: workspaceEditApply.Position = { line: lines.length - 1, character: workspaceEditApply.bytesToUnits(last, 0, last.length) }
+  const range: workspaceEditApply.Range = { start: { line: 0, character: 0 }, end }
+  const k = lspServerManager.find(w, req.server)
+  const params = `{"textDocument":{"uri":${json.stringify(req.uri)}},"range":${json.stringify(workspaceEditApply.rangeJson(range))},"context":{"diagnostics":[],"only":["source.organizeImports"]}}`
+  const actions = lspServerInstance.sendRequest(w, k, "textDocument/codeAction", params)
+  let action: json.Value = null
+  if (actions != null && actions.kind == "list") {
+    for (const candidate of actions) {
+      const title = wirecore.at(candidate, "title")
+      const kind = wirecore.text(candidate, "kind")
+      if (action == null && candidate != null && candidate.kind == "map" && title != null && title.kind == "string" && (kind == "source.organizeImports" || kind.startsWith("source.organizeImports"))) {
+        action = candidate
+      }
+    }
+  }
+  const empty = json.parse("{\"changes\":{}}") catch {
+    return null
+  }
+  if (action == null) {
+    return empty
+  }
+  const edit = wirecore.at(action, "edit")
+  if (edit != null) {
+    return edit
+  }
+  const at = lspServerManager.find(w, req.server)
+  const provider = wirecore.at(w.servers[at].capabilities, "codeActionProvider")
+  if (provider != null && provider.kind == "map" && serverStatus.truthy(wirecore.at(provider, "resolveProvider"))) {
+    const resolved = lspServerInstance.sendRequest(w, at, "codeAction/resolve", json.stringify(action))
+    const resolvedEdit = wirecore.at(resolved, "edit")
+    if (resolvedEdit != null) {
+      return resolvedEdit
+    }
+  }
+  return empty
+}
+
+function opFormatFamily(mut w: lspServerManager.World, env: opsTypes.OpEnv, want: string, useId: string): opsTypes.OpOutput uses files, shell, network, clock, random fails lspServerManager.LspError {
+  const input = env.input
+  const display = opsShared.displayPathFor(env.cwd, env.absolutePath)
+  if (want == "formatRange" && (input.line == null || input.character == null || input.endLine == null || input.endCharacter == null)) {
+    return opsTypes.out(prompts.LSP_FORMAT_RANGE_FIELDS, 0, 0, "failed")
+  }
+  const resolved = resolveFormatOwner(w, env, want)
+  if (resolved.refusal != "") {
+    return opsTypes.out(resolved.refusal, 0, 0, "no-change")
+  }
+  const owner = resolved.owner
+  const uri = hostPaths.pathToFileURL(env.absolutePath)
+  let req: opsPrepare.EditRequest = { kind: "organize", server: owner, method: "", params: "", uri, title: "", actionKind: "", command: "" }
+  if (want != "organizeImports") {
+    let params = `{"textDocument":{"uri":${json.stringify(uri)}},"options":{"tabSize":4,"insertSpaces":true}`
+    if (want == "formatRange") {
+      const range: workspaceEditApply.Range = { start: { line: (input.line ?? 1) - 1, character: (input.character ?? 1) - 1 }, end: { line: (input.endLine ?? 1) - 1, character: (input.endCharacter ?? 1) - 1 } }
+      params = `${params},"range":${json.stringify(workspaceEditApply.rangeJson(range))}`
+    }
+    req = { kind: "edits", server: owner, method: want == "formatDocument" ? "textDocument/formatting" : "textDocument/rangeFormatting", params: `${params}}`, uri, title: "", actionKind: "", command: "" }
+  }
+  opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
+  const prepared = opsPrepare.prepareApply(w, env, req, false, "")
+  if (!prepared.ok) {
+    if (prepared.reason.includes("edit set is empty")) {
+      let unchanged = opsTypes.out(want == "organizeImports" ? prompts.lspImportsAlreadyOrganized(owner, display) : prompts.lspAlreadyFormatted(owner, display), 0, 0, "no-change")
+      unchanged.applied = 0
+      return unchanged
+    }
+    let failedFormat = opsTypes.out(prompts.lspFormatFailed(prepared.reason), 0, 0, "failed")
+    failedFormat.applied = 0
+    return failedFormat
+  }
+  if (input.apply != true) {
+    return opsPreview.previewOf(env, want, prepared.files, prepared.snapshots, prompts.lspFormattingOwner(owner))
+  }
+  return opsApply.applyPrepared(w, env, want, prepared.files, prepared.snapshots, "", useId)
+}

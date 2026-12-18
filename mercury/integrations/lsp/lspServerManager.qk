@@ -31,7 +31,11 @@ type Server = {
   replies: Map<string, json.Value>,
   stderrTail: string[],
   rust: bool,
-  quiescent: bool
+  quiescent: bool,
+  confined: bool,
+  capturing: bool,
+  captures: int,
+  captured: json.Value
 }
 
 type Revalidation = { checked: int, resynced: string[], closed: string[], failed: string[] }
@@ -108,7 +112,11 @@ function fresh(name: string, config: lspTypes.ServerConfig): Server {
     replies: new Map(),
     stderrTail: [],
     rust: name == "catalogue:rust-analyzer",
-    quiescent: false
+    quiescent: false,
+    confined: false,
+    capturing: false,
+    captures: 0,
+    captured: null
   }
 }
 

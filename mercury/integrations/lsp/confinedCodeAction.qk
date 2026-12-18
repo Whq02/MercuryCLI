@@ -1,0 +1,238 @@
+const DEFAULT_REQUEST_MS = 30000
+const DEFAULT_STARTUP_MS = 10000
+
+function sessionName(server: string): string {
+  return `${server}:code-action`
+}
+
+function within(mut w: lspServerManager.World, name: string, method: string, params: string, label: string, ms: int): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
+  let k = lspServerManager.find(w, name)
+  lspClient.requireConnection(w, k)
+  const id = lspClient.post(w, k, method, params)
+  const deadline = clock.now() + ms
+  while (true) {
+    k = lspServerManager.find(w, name)
+    const reply = lspClient.taken(w, k, id)
+    if (reply != null) {
+      const error = wirecore.at(reply, "error")
+      if (error != null) {
+        const fault = lspServerManager.failure(wirecore.text(error, "message"))
+        fail fault
+      }
+      return wirecore.at(reply, "result")
+    }
+    if (w.servers[k].channel.ended) {
+      lspClient.exited(w, k)
+      const fault = lspServerManager.failure(w.servers[k].startError)
+      fail fault
+    }
+    if (clock.now() >= deadline) {
+      const fault = lspServerManager.failure(prompts.lspConfinedTimedOut(label, ms))
+      fail fault
+    }
+    if (lspServerInstance.halted(w)) {
+      let cut = lspServerManager.failure(prompts.LSP_OPERATION_ABORTED)
+      cut.aborted = true
+      fail cut
+    }
+    lspClient.pump(w, k, lspClient.STEP_MS)
+  }
+}
+
+function request(mut w: lspServerManager.World, name: string, method: string, params: string): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
+  const k = lspServerManager.find(w, name)
+  const budget = w.servers[k].config.requestTimeout > 0 ? w.servers[k].config.requestTimeout : DEFAULT_REQUEST_MS
+  return within(w, name, method, params, method, budget)
+}
+
+function initializeConfined(mut w: lspServerManager.World, name: string, root: string) uses files, shell, network, clock fails lspServerManager.LspError {
+  const k = lspServerManager.find(w, name)
+  const config = w.servers[k].config
+  const base = initializeParams.buildInitializeParams(root, config.initializationOptions, false)
+  const params = base.split("\"workspace\":{").join("\"workspace\":{\"applyEdit\":true,\"workspaceEdit\":{\"documentChanges\":true,\"resourceOperations\":[\"create\"]},")
+  const budget = config.startupTimeout > 0 ? config.startupTimeout : DEFAULT_STARTUP_MS
+  let result: json.Value = null
+  try {
+    result = within(w, name, "initialize", params, "server initialization", budget)
+  } catch (e: lspServerManager.LspError) {
+    const refusal = files.system() == "linux" ? readOnlyLspLaunch.classifyBwrapStartFailure(e.message) : ""
+    if (refusal != "") {
+      const fault = lspServerManager.failure(refusal)
+      fail fault
+    }
+    fail e
+  }
+  const at = lspServerManager.find(w, name)
+  w.servers[at].capabilities = wirecore.at(result, "capabilities")
+  lspClient.notify(w, at, "initialized", "{}")
+  w.servers[at].initialized = true
+  w.servers[at].state = "running"
+}
+
+function capture(mut w: lspServerManager.World, name: string, command: json.Value): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
+  const commandName = wirecore.text(command, "command")
+  const k = lspServerManager.find(w, name)
+  let advertised = false
+  for (const c of wirecore.list(wirecore.at(w.servers[k].capabilities, "executeCommandProvider"), "commands")) {
+    advertised = advertised || c != null && c.kind == "string" && c == commandName
+  }
+  if (!advertised) {
+    const fault = lspServerManager.failure(prompts.lspConfinedNotAdvertised(commandName))
+    fail fault
+  }
+  w.servers[k].capturing = true
+  w.servers[k].captures = 0
+  w.servers[k].captured = null
+  try {
+    request(w, name, "workspace/executeCommand", json.stringify(command))
+  } catch (e: lspServerManager.LspError) {
+    const at = lspServerManager.find(w, name)
+    if (w.servers[at].captures == 0 || !e.message.includes(prompts.LSP_CAPTURE_REASON)) {
+      w.servers[at].capturing = false
+      fail e
+    }
+  }
+  const at = lspServerManager.find(w, name)
+  w.servers[at].capturing = false
+  if (w.servers[at].captures > 1) {
+    const fault = lspServerManager.failure(prompts.lspConfinedMultipleEdits(commandName))
+    fail fault
+  }
+  const edit = w.servers[at].captured
+  if (edit == null) {
+    const fault = lspServerManager.failure(prompts.lspConfinedNoEdit(commandName))
+    fail fault
+  }
+  return edit
+}
+
+function languageIdOf(config: lspTypes.ServerConfig, abs: string): string uses files {
+  const ext = lspServerManager.extensionOf(abs)
+  for (const [key, language] of config.extensionToLanguage) {
+    if (key == ext) {
+      return language
+    }
+  }
+  return ""
+}
+
+function run(mut w: lspServerManager.World, env: opsTypes.OpEnv, req: opsPrepare.EditRequest, snapshots: Map<string, string>, name: string): json.Value uses files, shell, network, clock, random fails lspServerManager.LspError {
+  const config = w.servers[lspServerManager.find(w, name)].config
+  for (const [abs, text] of snapshots) {
+    const languageId = languageIdOf(config, abs)
+    if (languageId != "") {
+      lspClient.notify(w, lspServerManager.find(w, name), "textDocument/didOpen", `{"textDocument":{"uri":${json.stringify(hostPaths.pathToFileURL(abs))},"languageId":${json.stringify(languageId)},"version":1,"text":${json.stringify(text)}}}`)
+    }
+  }
+  const fresh = opsCodeActions.fetchCodeActions(w, env, req.params, name)
+  let matches: json.Value[] = []
+  for (const action of fresh) {
+    if (opsCodeActions.actionIdentity(action) == req.title) {
+      matches.push(action)
+    }
+  }
+  if (matches.length != 1 || wirecore.at(matches[0], "disabled") != null) {
+    const fault = lspServerManager.failure(prompts.LSP_CONFINED_NOT_OFFERED)
+    fail fault
+  }
+  const command = opsCodeActions.resolveActionEdit(w, env, matches[0], name).command
+  if (command == null || json.stringify(command) != req.command) {
+    const fault = lspServerManager.failure(prompts.LSP_CONFINED_COMMAND_CHANGED)
+    fail fault
+  }
+  const edit = capture(w, name, command)
+  const normalized = workspaceEditApply.normalizeWorkspaceEdit(edit, false)
+  if (!normalized.ok) {
+    const fault = lspServerManager.failure(normalized.reason)
+    fail fault
+  }
+  if (req.uri != "" && req.method == "clang") {
+    let touched: string[] = []
+    for (const file of normalized.files) {
+      const path = opsShared.uriToFilePath(file.uri)
+      if (!touched.includes(path)) {
+        touched.push(path)
+      }
+    }
+    if (touched.length != 2 || !touched.includes(env.absolutePath) || !touched.includes(req.uri)) {
+      const fault = lspServerManager.failure(prompts.LSP_CONFINED_CLANGD_FILES)
+      fail fault
+    }
+  }
+  for (const entry of wirecore.list(edit, "documentChanges")) {
+    const version = wirecore.at(wirecore.at(entry, "textDocument"), "version")
+    if (version != null && (version.kind != "int" || version != 1 || !snapshots.has(opsShared.uriToFilePath(wirecore.text(wirecore.at(entry, "textDocument"), "uri"))))) {
+      const fault = lspServerManager.failure(prompts.LSP_CONFINED_VERSION)
+      fail fault
+    }
+  }
+  const tool: filesystem.ToolLike = { name: req.uri != "" ? "LspMoveSymbol" : "LspCodeAction", path: null }
+  for (const file of normalized.files) {
+    const path = opsShared.uriToFilePath(file.uri)
+    let input: Map<string, json.Value> = new Map()
+    input.set("filePath", path)
+    const decision = filesystem.checkReadPermissionForTool({ ...tool, path }, input, permissionDoor.toolPermissionContext())
+    if (decision.behavior == "deny" || decision.behavior != "allow" && path != env.absolutePath) {
+      const fault = lspServerManager.failure(prompts.lspConfinedReadNotGranted(path))
+      fail fault
+    }
+  }
+  return edit
+}
+
+function finish(mut w: lspServerManager.World, name: string, index: bool, cache: string, filter: string) uses files, shell, network, clock {
+  const k = lspServerManager.find(w, name)
+  if (k >= 0) {
+    w.servers[k].capturing = false
+    if (index) {
+      let c = w.servers[k].channel
+      rpcChild.close(c)
+      w.servers[k].channel = c
+    } else {
+      lspClient.stopClient(w, k, w.servers[k].config.shutdownTimeout)
+    }
+    let kept: lspServerManager.Server[] = []
+    for (const s of w.servers) {
+      if (s.name != name) {
+        kept.push(s)
+      }
+    }
+    w.servers = kept
+  }
+  for (const folder of [cache, filter]) {
+    if (folder != "") {
+      owners.removeTree(folder)
+    }
+  }
+}
+
+function confinedEdit(mut w: lspServerManager.World, env: opsTypes.OpEnv, req: opsPrepare.EditRequest, snapshots: Map<string, string>): json.Value uses files, shell, network, clock, random fails lspServerManager.LspError {
+  const config = w.servers[lspServerManager.find(w, req.server)].config
+  const root = config.workspaceFolder != "" ? config.workspaceFolder : env.cwd
+  const index = req.server == "catalogue:gopls"
+  const name = sessionName(req.server)
+  let session = lspServerManager.fresh(name, config)
+  session.confined = true
+  session.state = "starting"
+  w.servers.push(session)
+  let cache = ""
+  let filter = ""
+  try {
+    if (index) {
+      cache = readOnlyLspLaunch.tempFolder("gopls-index-")
+    }
+    if (lspServerInstance.halted(w)) {
+      let cut = lspServerManager.failure(prompts.LSP_OPERATION_ABORTED)
+      cut.aborted = true
+      fail cut
+    }
+    filter = readOnlyLspLaunch.startReadOnly(w, lspServerManager.find(w, name), root, cache)
+    initializeConfined(w, name, root)
+    const edit = run(w, env, req, snapshots, name)
+    finish(w, name, index, cache, filter)
+    return edit
+  } catch (e: lspServerManager.LspError) {
+    finish(w, name, index, cache, filter)
+    fail e
+  }
+}
