@@ -49,6 +49,9 @@ type Board = {
   mirrorScroll: int,
   mirrorSeen: int,
   exitUntil: int,
+  chordPending: bool,
+  closeStageId: string,
+  closeStageAt: int,
   reader: keys.Reader,
   previous: compositor.Frame,
   fed: int,
@@ -182,9 +185,19 @@ function liveComposerGate(b: Board, sel: contracts.ConcourseRowV1 | null): strin
   return ""
 }
 
+function closeStaged(b: Board, sessionId: string | null, now: int): bool {
+  return sessionId != null && b.closeStageId == sessionId && now - b.closeStageAt < controlManifest.CLOSE_CHORD_STAGE_WINDOW_MS
+}
+
 function selectedRowLineOf(b: Board, sel: contracts.ConcourseRowV1 | null, nowCellWidth: int): RowLine | null uses files, shell, clock {
   if (sel == null) {
     return null
+  }
+  if (b.chordPending) {
+    const hint = controlManifest.closeChordHintOf(controlManifest.closeChordRungOf(controlManifest.boardSelectionClassOf(sel), closeStaged(b, sel.sessionId, clock.now())), sel.newborn == true)
+    if (hint != null) {
+      return { glyph: "\u{21c4}", words: keyHintLabel.keyHintLabel(hint, b.system), tone: "info" }
+    }
   }
   const note = b.controlNotes.get(`board:row-control:${sel.sessionId}`)
   if (note != null) {
@@ -424,7 +437,7 @@ function peekRows(b: Board, sel: contracts.ConcourseRowV1 | null, rows: int, wid
     let out: string[] = []
     const shown = whole ? lines : [line.words]
     for (let i = 0; i < shown.length; i += 1) {
-      out.push(color.paint(i == 0 ? `${line.glyph} ` : "  ", ink) + glyphs.truncateToWidth(color.paint(shown[i], ink), max(0, width - 2)))
+      out.push((i == 0 ? color.paint(`${line.glyph} `, ink) : "  ") + glyphs.truncateToWidth(color.paint(shown[i], ink), max(0, width - 2)))
     }
     return out
   }
@@ -552,7 +565,7 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
     rowPeekOpen: b.rowPeekOpen,
     olderRows: b.olderList == null ? 0 : geo.peekRows,
     armed: b.armed != null,
-    chordStaged: false,
+    chordStaged: closeStaged(b, b.boardSel, now),
     markedIds: b.markedIds,
     newSessionNote: b.controlNotes.get("board:new-session"),
     degraded: b.failing,
@@ -829,6 +842,53 @@ function rowControl(mut b: Board, sel: contracts.ConcourseRowV1 | null, letter: 
     _ => sessionControls.archiveSession(sel.sessionId, sessionRowsOf(boardGroups(b)), b.system, now)
   }
   noteControl(b, letter == "x" || letter == "a" ? "strip:composer" : control, note)
+  rebuild(b, now)
+}
+
+function closeChordGesture(mut b: Board, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, network, clock, random, screen, secrets {
+  const sel = selectedRow(b, rows)
+  if (sel == null) {
+    return
+  }
+  if (sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+    b.note = { tone: "muted", text: "the older chats stay \u{2014} \u{21b5} opens them; clear one at a time from there" }
+    return
+  }
+  const door = sel.door
+  if (door != null) {
+    b.note = { tone: "muted", text: door.kind == "switch-project" ? `a door \u{2014} \u{21b5} switches the board to ${sel.projectLabel}; nothing to close here` : "a door \u{2014} \u{21b5} opens the repo picker; nothing to close here" }
+    return
+  }
+  const rung = controlManifest.closeChordRungOf(controlManifest.boardSelectionClassOf(sel), closeStaged(b, sel.sessionId, now))
+  const receipt = controlManifest.closeChordReceiptOf(rung)
+  switch (rung) {
+    case "withdraw":
+      noteControl(b, "strip:composer", sessionControls.removeSession(sel.sessionId, rows, b.system, now))
+    case "stop":
+      b.closeStageId = sel.sessionId
+      b.closeStageAt = now
+      noteControl(b, "strip:composer", sessionControls.stopSession(sel.sessionId, b.system))
+    case "resend-stop":
+      if (receipt != null) {
+        b.note = { tone: "muted", text: keyHintLabel.keyHintLabel(receipt, b.system) }
+      }
+      noteControl(b, "strip:composer", sessionControls.stopSession(sel.sessionId, b.system))
+    case "archive":
+      b.closeStageId = sel.sessionId
+      b.closeStageAt = now
+      noteControl(b, "strip:composer", sessionControls.archiveSession(sel.sessionId, rows, b.system, now))
+    case "arm-delete":
+      b.closeStageId = sel.sessionId
+      b.closeStageAt = now
+      if (receipt != null) {
+        b.note = { tone: "muted", text: keyHintLabel.keyHintLabel(receipt, b.system) }
+      }
+    case "delete":
+      b.closeStageId = ""
+      b.closeStageAt = 0
+      noteControl(b, "strip:composer", sessionControls.removeSession(sel.sessionId, rows, b.system, now))
+    case "none":
+  }
   rebuild(b, now)
 }
 
@@ -1131,6 +1191,22 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
     }
     return
   }
+  const ctrlX = key.name == "text" && key.ctrl && key.text == "x" && !key.alt
+  const boardOwnsChord = !b.filtering && (b.region == "list" || (b.region == "live" && b.liveDraft.text.length == 0))
+  if (b.chordPending) {
+    b.chordPending = false
+    if (ctrlX && boardOwnsChord) {
+      b.note = null
+      closeChordGesture(b, rows, now)
+      return
+    }
+    if (key.name == "escape") {
+      return
+    }
+  } else if (ctrlX && boardOwnsChord) {
+    b.chordPending = true
+    return
+  }
   b.note = null
   b.liveNote = null
   if (filterKeys(b, key)) {
@@ -1216,6 +1292,9 @@ function start(now: int): Board uses files, shell, clock, random, secrets {
     mirrorScroll: 0,
     mirrorSeen: 0,
     exitUntil: 0,
+    chordPending: false,
+    closeStageId: "",
+    closeStageAt: 0,
     reader: keys.start(PASTE),
     previous: compositor.start(),
     fed: now,

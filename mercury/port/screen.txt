@@ -333,7 +333,7 @@ src/screen/memory/memoryCentreLayout.ts -> mercury/screen/memory/memoryCentreLay
 src/screen/concourse/route/rowControls.ts -> mercury/screen/concourse/route/rowControls.qk (pause, resume and interrupt over controlSocket.daemonControlRpc; set-model and set-effort wait for screen/concourse/RowPickModal.tsx)
 src/screen/concourse/route/receipts.ts -> mercury/screen/concourse/route/rowControls.qk (folded)
 src/screen/concourse/screen/rowControls.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
-src/screen/concourse/screen/useConcourseRowLine.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded; the close-chord hint waits for screen/concourse-model/closeChordStage.ts)
+src/screen/concourse/screen/useConcourseRowLine.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
 src/screen/renderer/reconciler.ts -> not needed: no React; a view returns its rows
 src/screen/renderer/dom.ts -> not needed: no React; a view returns its rows
 src/screen/renderer/jsx-intrinsics.d.ts -> not needed: no React; a view returns its rows
@@ -567,3 +567,5 @@ src/screen/tasks/ShellDetailDialog.tsx -> mercury/screen/tasks/ShellDetailDialog
 src/screen/concourse/liveTiles.ts -> mercury/screen/concourse/liveTiles.qk (read each paint, held a second, in place of the folder watch)
 src/screen/tasks/CrewmateDetailDialog.tsx -> mercury/screen/tasks/CrewmateDetailDialog.qk
 src/screen/concourse/route/sessionControls.ts -> mercury/screen/concourse/route/sessionControls.qk (the prompt-prefix record removal waits for models/roads/anthropic/prefixRecordStore.ts)
+src/screen/concourse/screen/useConcourseCloseChord.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse-model/closeChordStage.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the stage is the board's closeStageId and closeStageAt)
