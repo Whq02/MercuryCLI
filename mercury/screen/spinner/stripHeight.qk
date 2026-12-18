@@ -1,0 +1,15 @@
+type StripHeightLatch = { epoch: int, lines: int }
+
+let turnLatch: StripHeightLatch = { epoch: 0, lines: 1 }
+
+door function turnStripLines(epoch: int, wanted: int): int {
+  const lines = max(1, wanted)
+  if (turnLatch.epoch != epoch) {
+    turnLatch = { epoch, lines }
+    return lines
+  }
+  if (lines > turnLatch.lines) {
+    turnLatch.lines = lines
+  }
+  return turnLatch.lines
+}

@@ -1,4 +1,4 @@
-const RATE_WINDOW_MS = 1000
+const RATE_WINDOW_MS = 250
 const LIVE_CHARS_PER_TOKEN = 4
 
 type SpinnerMode = "requesting" | "thinking" | "responding" | "tool-input" | "tool-use"
@@ -17,6 +17,7 @@ type Live = {
   outputTokens: int,
   spentTokens: int,
   rate: int,
+  smoothed: float,
   sampledAt: int,
   sampled: int,
   round: int,
@@ -34,7 +35,7 @@ type Live = {
 }
 
 function idle(): Live {
-  return { busy: false, began: 0, mode: "requesting", received: 0, grewAt: 0, first: 0, outputTokens: 0, spentTokens: 0, rate: 0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], starts: [], results: [], retry: null, prompt: -1 }
+  return { busy: false, began: 0, mode: "requesting", received: 0, grewAt: 0, first: 0, outputTokens: 0, spentTokens: 0, rate: 0, smoothed: 0.0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], starts: [], results: [], retry: null, prompt: -1 }
 }
 
 function start(at: int): Live {
@@ -101,7 +102,11 @@ function handle(mut l: Live, e: dialog.Event, now: int) {
     l.prompt = usage.input
   }
   if (now - l.sampledAt >= RATE_WINDOW_MS && l.sampledAt > 0) {
-    l.rate = (l.received - l.sampled) * 1000 / LIVE_CHARS_PER_TOKEN / (now - l.sampledAt)
+    const chars: float = l.received - l.sampled
+    const seconds: float = now - l.sampledAt
+    const perToken: float = LIVE_CHARS_PER_TOKEN
+    l.smoothed = l.smoothed * 0.6 + chars / perToken / (seconds / 1000.0) * 0.4
+    l.rate = Math.round(l.smoothed)
     l.sampledAt = now
     l.sampled = l.received
   }

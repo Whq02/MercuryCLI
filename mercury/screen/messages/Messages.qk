@@ -118,7 +118,7 @@ function working(state: AppStateStore.AppState, width: int): string[] {
   if (!state.chrome.cockpit) {
     return Spinner.SpinnerWithVerb(state.live, theme, state.now, width, false, reduced)
   }
-  const band = Spinner.textActive(state.live) && !reduced ? [Spinner.StreamingHoldRow(state.live, state.now, width)] : Spinner.SpinnerWithVerb(state.live, theme, state.now, width, true, reduced)
+  const band = Spinner.textActive(state.live) && !reduced ? Spinner.StreamingHoldRow(state.live, state.now, width) : Spinner.SpinnerWithVerb(state.live, theme, state.now, width, true, reduced)
   return [...band, color.paint(repeat("\u{2500}", width).join(""), useMercuryTokens.tokens().borderStrong)]
 }
 
