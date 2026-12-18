@@ -11,7 +11,7 @@ const KEY_ROADS = [["groq", "Groq"], ["cerebras", "Cerebras"], ["fireworks", "Fi
 
 function keyRoadRefreshed(lane: string, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
   switch (lane) {
-    case "groq": return groqCatalogue.refreshGroqCatalogue(true, now)
+    case "groq": return compatRoadCatalogue.refresh("groq", true, now)
     case "cerebras": return cerebrasCatalogue.refreshCerebrasCatalogue(true, now)
     case "fireworks": return fireworksCatalogue.refreshFireworksCatalogue(true, now)
     case "cohere": return cohereCatalogue.refreshCohereCatalogue(true, now)

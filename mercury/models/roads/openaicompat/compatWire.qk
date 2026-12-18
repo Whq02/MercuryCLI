@@ -18,3 +18,18 @@ function ollamaTagRows(body: json.Value): json.Value[] | null {
   }
   return null
 }
+
+type LaneExtrasArgs = { wireModel: string, effortValue: string | null, thinkingEnabled: bool, maxOutputTokensOverride: int | null }
+
+function thinkingOffWireEffort(vocabulary: string[]): string | null {
+  if (vocabulary.length == 0) {
+    return null
+  }
+  return modelEffort.nearestSupportedWireEffort("none", vocabulary)
+}
+
+function includeUsage(): json.Value {
+  let usage: Map<string, json.Value> = new Map()
+  usage.set("include_usage", true)
+  return usage
+}

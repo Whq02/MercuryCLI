@@ -32,7 +32,7 @@ function storesOf(family: string): string[] {
 }
 
 function familyOfStore(id: string): string {
-  for (const row of routetable.ACCOUNTS) {
+  for (const row of route.accounts()) {
     if (row[0] == id) {
       return row[1]
     }
@@ -72,7 +72,7 @@ function sendingSlot(slots: AccountSlot[]): AccountSlot | null {
 
 door function readAccounts(claudePlan: string, claudeEmail: string) uses files, shell, secrets {
   let groups: FamilySlotGroup[] = []
-  for (const family of routetable.FAMILIES.map(each => each.name)) {
+  for (const family of route.families()) {
     let slots: AccountSlot[] = []
     const plan = family == "openai" ? openaiAccounts.readAuthFile().planType ?? "" : ""
     for (const id of storesOf(family)) {

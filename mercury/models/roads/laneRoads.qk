@@ -1,0 +1,3 @@
+const LANE_ROADS: laneRoad.LaneRoad[] = [
+  { lane: "groq", textModel: groqPins.isGroqTextModelId, wireId: groqPins.groqWireId, efforts: groqPins.groqEffortVocabulary, images: groqCatalogue.groqImages, extras: groqCallModel.buildGroqExtras, decode: groqCatalogue.decodeGroqModel, rank: groqCatalogue.groqRank, row: groqCatalogue.groqRow, pinRows: groqCatalogue.groqPinRows, pin: groqCatalogue.groqPin, tally: true },
+]

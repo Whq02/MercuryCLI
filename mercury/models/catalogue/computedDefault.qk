@@ -159,7 +159,7 @@ function computedDefault(): ComputedDefault uses files, shell, secrets {
   }
   let rows: modelOptions.ModelOption[] | null = null
   let considered: ConsideredCredential[] = []
-  for (const credential of orderCredentials(credentials, routetable.FAMILIES.map(each => each.name))) {
+  for (const credential of orderCredentials(credentials, route.families())) {
     let verdict: LaneRowVerdict | null = null
     if (credential.family == "anthropic") {
       verdict = liveFirstPartyRow()

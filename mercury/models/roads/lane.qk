@@ -1,0 +1,11 @@
+type Lane = {
+  lane: string,
+  baseFlag: string,
+  baseUrl: string,
+  moreBases?: string[][],
+  label?: string,
+  envKeys?: string[],
+  credentialHint?: string,
+  authRemedy?: string,
+  billingRemedy?: string,
+}

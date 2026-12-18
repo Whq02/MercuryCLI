@@ -8,6 +8,10 @@ function vocabulary(target: route.Target): string[] {
   if (target.family == "local") {
     return target.wire == "responses" ? effortLadder.EFFORT_LEVELS : []
   }
+  const road = compatChatCallModel.road(target.family)
+  if (road != null) {
+    return road.efforts(target.model)
+  }
   let words: string[] = []
   for (const word of target.variant.split("+")) {
     if (WIRE_EFFORTS.includes(word)) {
