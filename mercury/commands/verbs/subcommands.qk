@@ -17,7 +17,7 @@ function groupPage(group: Group): commandLine.Page {
 }
 
 function subPage(group: Group, sub: Sub): commandLine.Page {
-  return { usage: `${product.binaryName()} ${group.name} ${sub.name} [options]${sub.args == "" ? "" : ` ${sub.args}`}`, words: sub.words, arguments: sub.arguments ?? [], options: sub.options, commands: [] }
+  return { usage: `${product.binaryName()}${group.name == "" ? "" : ` ${group.name}`} ${sub.name} [options]${sub.args == "" ? "" : ` ${sub.args}`}`, words: sub.words, arguments: sub.arguments ?? [], options: sub.options, commands: [] }
 }
 
 function subPageText(group: Group, sub: Sub): string uses screen {
@@ -126,6 +126,16 @@ function runGroup(group: Group, rest: string[]): int uses files, shell, screen, 
     return 2
   }
   return own(parsed.operands, parsed.given)
+}
+
+const ALONE: Group = { name: "", words: "", options: [], subs: [] }
+
+function alonePage(sub: Sub): commandLine.Page {
+  return subPage(ALONE, sub)
+}
+
+function runAlone(sub: Sub, rest: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  return runSub(ALONE, sub, rest)
 }
 
 function groupNamed(name: string): Group | null {
