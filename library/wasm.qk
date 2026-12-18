@@ -554,6 +554,14 @@ function plain(mut m: Machine, mut c: Cursor, op: int, dead: bool, globals: int[
     }
     return 1
   }
+  if (op == 0x43) {
+    c.at += 4
+    if (!dead) {
+      m.code.push(CONST)
+      m.code.push(c.data.charCodeAt(c.at - 4) | c.data.charCodeAt(c.at - 3) << 8 | c.data.charCodeAt(c.at - 2) << 16 | c.data.charCodeAt(c.at - 1) << 24)
+    }
+    return 1
+  }
   if (op >= 0x28 && op <= 0x3e) {
     unsigned(c)
     const offset = unsigned(c)
@@ -642,10 +650,10 @@ function plain(mut m: Machine, mut c: Cursor, op: int, dead: bool, globals: int[
       made = SHR
   }
   if (made < 0) {
-    if (op < 0x50 || op > 0xc4 || op >= 0x5b && op <= 0x60 || op >= 0x8b && op <= 0x98 || op >= 0xa8 && op <= 0xa9 || op >= 0xae && op <= 0xaf || op >= 0xb2 && op <= 0xb6 || op == 0xbb || op == 0xbc || op == 0xbe) {
+    if (op < 0x50 || op > 0xc4) {
       return 99
     }
-    const one = op == 0x50 || op >= 0x67 && op <= 0x69 || op >= 0x79 && op <= 0x7b || op >= 0x99 && op <= 0x9f || op >= 0xa7
+    const one = op == 0x50 || op >= 0x67 && op <= 0x69 || op >= 0x79 && op <= 0x7b || op >= 0x8b && op <= 0x91 || op >= 0x99 && op <= 0x9f || op >= 0xa7
     made = (one ? UNARY : BINARY) + op
     delta = one ? 0 : -1
   }
@@ -1035,7 +1043,7 @@ function run(mut m: Machine): int fails Trap {
     } else if (op == LOADS) {
       const kind = code[pc + 1]
       const a = m.stack[sp - 1] + code[pc + 2]
-      const bytes = kind == 0x29 || kind == 0x2b ? 8 : kind == 0x2c || kind == 0x30 || kind == 0x31 ? 1 : kind == 0x34 || kind == 0x35 ? 4 : 2
+      const bytes = kind == 0x29 || kind == 0x2b ? 8 : kind == 0x2c || kind == 0x30 || kind == 0x31 ? 1 : kind == 0x34 || kind == 0x35 || kind == 0x2a ? 4 : 2
       const raw = read(m.mem, a, bytes)
       const turn = 64 - bytes * 8
       const wide = kind == 0x2c || kind == 0x2e || kind == 0x30 || kind == 0x32 || kind == 0x34 ? raw << turn >> turn : raw
@@ -1125,6 +1133,20 @@ function unary(op: int, a: int): int fails Trap {
       return count(a, 32, op - 0x67)
     case 0x79, 0x7a, 0x7b:
       return count(a, 64, op - 0x79)
+    case 0x8b:
+      return a & 0x7fffffff
+    case 0x8c:
+      return a ^ SIGN
+    case 0x8d:
+      return single(0.0 + Math.ceil(double(a)))
+    case 0x8e:
+      return single(0.0 + Math.floor(double(a)))
+    case 0x8f:
+      return single(0.0 + Math.trunc(double(a)))
+    case 0x90:
+      return single(0.0 + Math.round(double(a)))
+    case 0x91:
+      return single(Math.sqrt(double(a)))
     case 0x99:
       return a & 0x7fffffffffffffff
     case 0x9a:
@@ -1141,6 +1163,20 @@ function unary(op: int, a: int): int fails Trap {
       return float.bits(Math.sqrt(float.of(a)))
     case 0xa7, 0xad:
       return a & WORD
+    case 0xa8, 0xa9, 0xd0, 0xd1:
+      return Math.trunc(double(a)) & WORD
+    case 0xae, 0xaf, 0xd4, 0xd5:
+      return Math.trunc(double(a))
+    case 0xb2:
+      return single(0.0 + wide(a))
+    case 0xb3, 0xb4, 0xb5:
+      return single(0.0 + a)
+    case 0xb6:
+      return single(float.of(a))
+    case 0xbb:
+      return float.bits(double(a))
+    case 0xbc, 0xbe:
+      return a
     case 0xaa, 0xab, 0xd2, 0xd3:
       return Math.trunc(float.of(a)) & WORD
     case 0xac, 0xc4:
@@ -1187,6 +1223,32 @@ function binary(op: int, a: int, b: int): int fails Trap {
       return a >= b ? 1 : 0
     case 0x5a:
       return below(a, b) ? 0 : 1
+    case 0x5b:
+      return double(a) == double(b) ? 1 : 0
+    case 0x5c:
+      return double(a) != double(b) ? 1 : 0
+    case 0x5d:
+      return double(a) < double(b) ? 1 : 0
+    case 0x5e:
+      return double(a) > double(b) ? 1 : 0
+    case 0x5f:
+      return double(a) <= double(b) ? 1 : 0
+    case 0x60:
+      return double(a) >= double(b) ? 1 : 0
+    case 0x92:
+      return single(double(a) + double(b))
+    case 0x93:
+      return single(double(a) - double(b))
+    case 0x94:
+      return single(double(a) * double(b))
+    case 0x95:
+      return single(double(a) / double(b))
+    case 0x96:
+      return double(a) < double(b) ? a : b
+    case 0x97:
+      return double(a) > double(b) ? a : b
+    case 0x98:
+      return a & 0x7fffffff | b & SIGN
     case 0x61:
       return float.of(a) == float.of(b) ? 1 : 0
     case 0x62:
@@ -1261,4 +1323,58 @@ function binary(op: int, a: int, b: int): int fails Trap {
       return a & 0x7fffffffffffffff | b & LOW
   }
   fail Trap { reason: `an instruction this machine does not run: ${op}` }
+}
+
+function double(bits: int): float {
+  const power = bits >> 23 & 255
+  const part = bits & 0x7fffff
+  const sign = (bits >> 31 & 1) << 63
+  if (power == 255) {
+    return float.of(sign | 0x7ff << 52 | part << 29)
+  }
+  if (power != 0) {
+    return float.of(sign | (power + 896) << 52 | part << 29)
+  }
+  if (part == 0) {
+    return float.of(sign)
+  }
+  let shift = 0
+  while ((part << shift & 0x800000) == 0) {
+    shift += 1
+  }
+  return float.of(sign | (897 - shift) << 52 | (part << shift & 0x7fffff) << 29)
+}
+
+function single(x: float): int {
+  const bits = float.bits(x)
+  const sign = (bits >> 63 & 1) << 31
+  const power = bits >> 52 & 0x7ff
+  const part = bits & 0xfffffffffffff
+  if (power == 0x7ff) {
+    return sign | 0xff << 23 | part >> 29 | (part != 0 && part >> 29 == 0 ? 1 : 0)
+  }
+  if (power == 0) {
+    return sign
+  }
+  const whole = 1 << 52 | part
+  const scale = power - 1023
+  const shift = scale >= -126 ? 29 : 29 + (-126 - scale)
+  if (shift > 54) {
+    return sign
+  }
+  let kept = whole >> shift
+  const rest = whole & ((1 << shift) - 1)
+  const half = 1 << (shift - 1)
+  if (rest > half || rest == half && (kept & 1) == 1) {
+    kept += 1
+  }
+  if (scale < -126) {
+    return sign | kept
+  }
+  const up = kept >> 24
+  const fitted = scale + up
+  if (fitted > 127) {
+    return sign | 0xff << 23
+  }
+  return sign | (fitted + 127) << 23 | (kept >> up & 0x7fffff)
 }
