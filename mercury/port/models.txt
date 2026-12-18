@@ -198,3 +198,8 @@ src/models/facts/pins/huggingfacePins.ts -> mercury/models/facts/pins/huggingfac
 src/models/facts/pins/qwenPins.ts -> mercury/models/facts/pins/qwenPins.qk
 src/models/facts/pins/qwenTemplate.ts -> mercury/models/facts/pins/qwenTemplate.qk
 src/models/facts/pins/geminiPins.ts -> mercury/models/facts/pins/geminiPins.qk
+src/models/roads/betas.ts -> mercury/models/roads/betas.qk
+src/models/roads/busyRetry.ts -> mercury/models/roads/busyRetry.qk
+src/models/roads/anthropic/thinkingPolicy.ts -> mercury/models/roads/anthropic/thinkingPolicy.qk
+src/models/roads/anthropic/cacheDiagnostics.ts -> mercury/models/roads/anthropic/cacheDiagnostics.qk
+src/models/roads/anthropic/anthropicClientFactory.ts -> mercury/models/roads/anthropic/anthropicClientFactory.qk
