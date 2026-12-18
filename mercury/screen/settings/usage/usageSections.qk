@@ -47,7 +47,71 @@ function OpenaiUsageSection(family: providerUsage.ProviderFamilyPresence, look: 
   return rows
 }
 
+function XaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  const family = section.family
+  const usage = family.usage
+  const subscription = usage.sourceKind == "subscription-oauth"
+  const connected = usagePlan.credentialed(section)
+  let rows = [style.paint("xAI usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, look), "", usageLines.SlotHeading("Grok subscription", look.tok)]
+  if (subscription) {
+    for (const row of usageLines.dim(family.subscriptionLabel ?? usage.label, look)) {
+      rows.push(row)
+    }
+    for (const row of usageLines.SlotSpend(true, usage.spend, false, look)) {
+      rows.push(row)
+    }
+    const absence = usage.absence
+    const note = usage.readerNote
+    if (absence != null) {
+      for (const row of usageLines.dim(absence, look)) {
+        rows.push(row)
+      }
+    } else if (usage.windows.length > 0) {
+      for (const w of usage.windows) {
+        for (const row of usageLines.ObservedWindowMeter(w, w.label == "wk" ? "Current week" : `Window (${w.label})`, look)) {
+          rows.push(row)
+        }
+      }
+      if (note != null) {
+        for (const row of usageLines.dim(note, look)) {
+          rows.push(row)
+        }
+      }
+    } else {
+      for (const row of usageLines.dim(note ?? "Included pool: not yet observed \u{2014} the Grok pool endpoint is asked on this tab.", look)) {
+        rows.push(row)
+      }
+    }
+    const full = usageLines.fullWindowLine(usage, look)
+    if (full != null) {
+      for (const row of usageLines.dim(full, look)) {
+        rows.push(row)
+      }
+    }
+  } else {
+    for (const row of usageLines.dim(usageLines.absentSlotLine("/logins xai signs in with a device code"), look)) {
+      rows.push(row)
+    }
+  }
+  for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", usage.spend, null, look)) {
+    rows.push(row)
+  }
+  const keyed = usage.readerNote
+  if (!subscription && connected && keyed != null) {
+    for (const row of usageLines.dim(keyed, look)) {
+      rows.push(row)
+    }
+  }
+  for (const row of usageLines.dim(!connected ? `Not connected \u{2014} ${section.connect}.` : subscription ? section.limitsNote : (usage.absence ?? section.limitsNote), look)) {
+    rows.push(row)
+  }
+  return rows
+}
+
 function EngineUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  if (section.id == "xai") {
+    return XaiUsageSection(section, look)
+  }
   const usage = section.family.usage
   if (section.id == "openai" && usagePlan.credentialed(section)) {
     return OpenaiUsageSection(section.family, look)
