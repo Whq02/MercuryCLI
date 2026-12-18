@@ -1,0 +1,279 @@
+const QX = 0
+const QY = 5
+const QZ = 10
+const QT = 15
+const BASE = 20
+const KEY = 40
+const TWO_D = 60
+const D = 65
+const ROOT = 70
+const NIL = 75
+const E = 80
+const F = 85
+const G = 90
+const H = 95
+const S = 100
+const U = 105
+const A = 110
+const B = 115
+const C = 120
+const SIZE = 125
+const ORDER = [0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10]
+const ORDER_LIMBS = [0x2631a5cf5d3ed, 0x3d45ef39acb02, 0x537be7, 0, 0x1000000000000]
+
+function verify(publicKey: int[], message: int[], signature: int[]): bool {
+  if (publicKey.length != 32 || signature.length != 64) {
+    return false
+  }
+  let combined = 0
+  for (const byte of publicKey) {
+    combined = combined | byte
+  }
+  for (const byte of signature) {
+    combined = combined | byte
+  }
+  if ((combined >> 8) != 0 || !below(signature)) {
+    return false
+  }
+  let w: int[] = []
+  for (let i = 0; i < SIZE; i += 1) {
+    w.push(0)
+  }
+  place(w, BASE, [0x62d608f25d51a, 0x412a4b4f6592a, 0x75b7171a4b31d, 0x1ff60527118fe, 0x216936d3cd6e5])
+  place(w, BASE + 5, [0x6666666666658, 0x4cccccccccccc, 0x1999999999999, 0x3333333333333, 0x6666666666666])
+  place(w, BASE + 15, [0x68ab3a5b7dda3, 0xeea2a5eadbb, 0x2af8df483c27e, 0x332b375274732, 0x67875f0fd78b7])
+  place(w, TWO_D, [0x69b9426b2f159, 0x35050762add7a, 0x3cf44c0038052, 0x6738cc7407977, 0x2406d9dc56dff])
+  place(w, D, [0x34dca135978a3, 0x1a8283b156ebd, 0x5e7a26001c029, 0x739c663a03cbb, 0x52036cee2b6ff])
+  place(w, ROOT, [0x61b274a0ea0b0, 0xd5a5fc8f189d, 0x7ef5e9cbd0c60, 0x78595a6804c9e, 0x2b8324804fc1d])
+  w[BASE + 10] = 1
+  w[QY] = 1
+  w[QZ] = 1
+  if (!point(w, KEY, publicKey)) {
+    return false
+  }
+  less(w, KEY, NIL, KEY)
+  less(w, KEY + 15, NIL, KEY + 15)
+  const h = reduced(shash512.digest(signature.slice(0, 32).concat(publicKey, message)))
+  for (let i = 252; i >= 0; i -= 1) {
+    double(w)
+    if (((signature[32 + (i >> 3)] >> (i & 7)) & 1) == 1) {
+      join(w, BASE)
+    }
+    if (((h[i / 51] >> (i % 51)) & 1) == 1) {
+      join(w, KEY)
+    }
+  }
+  climb(w, QZ)
+  x25519.power(w, S, B, 5, C)
+  x25519.power(w, E, QX, 0, S)
+  x25519.power(w, F, QY, 0, S)
+  x25519.canonical(w, E)
+  x25519.canonical(w, F)
+  let diff = 0
+  let buf = 0
+  let bits = 0
+  let pos = 0
+  for (let i = 0; i < 5; i += 1) {
+    buf = buf | (w[F + i] << bits)
+    bits += 51
+    while (bits >= 8) {
+      diff = diff | (buf & 255) ^ signature[pos]
+      buf = buf >> 8
+      bits -= 8
+      pos += 1
+    }
+  }
+  return (diff | (buf | (w[E] & 1) << 7) ^ signature[31]) == 0
+}
+
+function key(spki: int[]): int[] | null {
+  const outer = der.read(spki, 0, spki.length)
+  if (outer == null || outer.tag != 0x30 || outer.end != spki.length) {
+    return null
+  }
+  const algorithm = der.read(spki, outer.start, outer.end)
+  if (algorithm == null || algorithm.tag != 0x30) {
+    return null
+  }
+  const named = der.read(spki, algorithm.start, algorithm.end)
+  const held = der.read(spki, algorithm.end, outer.end)
+  if (named == null || held == null || named.end != algorithm.end || der.oid(spki, named) != "1.3.101.112") {
+    return null
+  }
+  if (held.tag != 3 || held.end != outer.end || held.end - held.start != 33 || spki[held.start] != 0) {
+    return null
+  }
+  return spki.slice(held.start + 1, held.end)
+}
+
+function below(signature: int[]): bool {
+  for (let i = 31; i >= 0; i -= 1) {
+    if (signature[32 + i] != ORDER[i]) {
+      return signature[32 + i] < ORDER[i]
+    }
+  }
+  return false
+}
+
+function reduced(hash: int[]): int[] {
+  let r = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  for (let i = 511; i >= 0; i -= 1) {
+    let carry = (hash[i >> 3] >> (i & 7)) & 1
+    for (let k = 0; k < 5; k += 1) {
+      const limb = (r[k] << 1) | carry
+      r[k] = limb & x25519.MASK
+      carry = limb >> 51
+    }
+    let borrow = 0
+    for (let k = 0; k < 5; k += 1) {
+      const limb = r[k] - ORDER_LIMBS[k] - borrow
+      r[5 + k] = limb & x25519.MASK
+      borrow = limb < 0 ? 1 : 0
+    }
+    if (borrow == 0) {
+      for (let k = 0; k < 5; k += 1) {
+        r[k] = r[5 + k]
+      }
+    }
+  }
+  return r
+}
+
+function point(mut w: int[], p: int, bytes: int[]): bool {
+  let bits = 0
+  let buf = 0
+  let pos = 0
+  for (let i = 0; i < 5; i += 1) {
+    while (bits < 51) {
+      buf = buf | (bytes[pos] << bits)
+      bits += 8
+      pos += 1
+    }
+    w[p + 5 + i] = buf & x25519.MASK
+    w[S + i] = w[p + 5 + i]
+    buf = buf >> 51
+    bits -= 51
+  }
+  x25519.canonical(w, S)
+  for (let i = 0; i < 5; i += 1) {
+    if (w[S + i] != w[p + 5 + i]) {
+      return false
+    }
+  }
+  w[p + 10] = 1
+  x25519.power(w, S, p + 5, 0, p + 5)
+  less(w, U, S, p + 10)
+  x25519.power(w, H, S, 0, D)
+  sum(w, H, H, p + 10)
+  x25519.power(w, G, H, 1, H)
+  x25519.power(w, F, G, 1, H)
+  x25519.power(w, F, F, 0, U)
+  climb(w, F)
+  x25519.power(w, E, B, 2, F)
+  x25519.power(w, E, E, 0, G)
+  x25519.power(w, E, E, 0, U)
+  x25519.power(w, F, E, 1, H)
+  less(w, S, F, U)
+  if (!zero(w, S)) {
+    sum(w, S, F, U)
+    if (!zero(w, S)) {
+      return false
+    }
+    x25519.power(w, E, E, 0, ROOT)
+  }
+  x25519.canonical(w, E)
+  if ((w[E] & 1) != buf) {
+    if (zero(w, E)) {
+      return false
+    }
+    less(w, E, NIL, E)
+  }
+  for (let i = 0; i < 5; i += 1) {
+    w[p + i] = w[E + i]
+  }
+  x25519.power(w, p + 15, p, 0, p + 5)
+  return true
+}
+
+function double(mut w: int[]) {
+  x25519.power(w, S, QX, 0, QX)
+  x25519.power(w, U, QY, 0, QY)
+  sum(w, H, S, U)
+  less(w, G, S, U)
+  sum(w, E, QX, QY)
+  x25519.power(w, E, E, 0, E)
+  less(w, E, H, E)
+  x25519.power(w, F, QZ, 0, QZ)
+  sum(w, F, F, F)
+  sum(w, F, F, G)
+  x25519.power(w, QX, E, 0, F)
+  x25519.power(w, QY, G, 0, H)
+  x25519.power(w, QT, E, 0, H)
+  x25519.power(w, QZ, F, 0, G)
+}
+
+function join(mut w: int[], p: int) {
+  less(w, S, QY, QX)
+  less(w, U, p + 5, p)
+  x25519.power(w, S, S, 0, U)
+  sum(w, U, QY, QX)
+  sum(w, H, p + 5, p)
+  x25519.power(w, U, U, 0, H)
+  x25519.power(w, G, QT, 0, p + 15)
+  x25519.power(w, G, G, 0, TWO_D)
+  x25519.power(w, F, QZ, 0, p + 10)
+  sum(w, F, F, F)
+  less(w, E, U, S)
+  sum(w, H, U, S)
+  less(w, S, F, G)
+  sum(w, G, F, G)
+  x25519.power(w, QX, E, 0, S)
+  x25519.power(w, QY, G, 0, H)
+  x25519.power(w, QT, E, 0, H)
+  x25519.power(w, QZ, S, 0, G)
+}
+
+function climb(mut w: int[], z: int) {
+  x25519.power(w, A, z, 0, z)
+  x25519.power(w, B, A, 2, z)
+  x25519.power(w, C, B, 0, A)
+  x25519.power(w, A, C, 1, B)
+  x25519.power(w, B, A, 5, A)
+  x25519.power(w, A, B, 10, B)
+  x25519.power(w, A, A, 20, A)
+  x25519.power(w, A, A, 10, B)
+  x25519.power(w, B, A, 50, A)
+  x25519.power(w, B, B, 100, B)
+  x25519.power(w, B, B, 50, A)
+}
+
+function sum(mut w: int[], dst: int, a: int, b: int) {
+  let carry = 0
+  for (let i = 0; i < 5; i += 1) {
+    const limb = w[a + i] + w[b + i] + carry
+    w[dst + i] = limb & x25519.MASK
+    carry = limb >> 51
+  }
+  w[dst] = w[dst] + 19 * carry
+}
+
+function less(mut w: int[], dst: int, a: int, b: int) {
+  let carry = 0
+  for (let i = 0; i < 5; i += 1) {
+    const limb = w[a + i] + (i == 0 ? x25519.LOW : x25519.TWICE) - w[b + i] + carry
+    w[dst + i] = limb & x25519.MASK
+    carry = limb >> 51
+  }
+  w[dst] = w[dst] + 19 * carry
+}
+
+function zero(mut w: int[], at: int): bool {
+  x25519.canonical(w, at)
+  return (w[at] | w[at + 1] | w[at + 2] | w[at + 3] | w[at + 4]) == 0
+}
+
+function place(mut w: int[], at: int, limbs: int[]) {
+  for (let i = 0; i < 5; i += 1) {
+    w[at + i] = limbs[i]
+  }
+}
