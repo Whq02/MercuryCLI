@@ -13,7 +13,7 @@ const COMMANDS: commandLine.Term[] = [
   { term: "image [options] <image>", words: "Render an image to the terminal", waits: "commands/verbs (image)" },
   { term: "install [options]", words: "Install the release archive this command runs from, for your user only (a stable `quicksilver` command and its managed launcher shims); a build tree is refused", waits: "platform/update" },
   { term: "lsp", words: "Language servers: list the ones Mercury knows (the catalogue), install one", waits: "integrations/lsp" },
-  { term: "mcp", words: "Manage MCP servers", waits: "integrations/mcp" },
+  { term: "mcp", words: "Manage MCP servers" },
   { term: "mcp-server [options]", words: "Serve Mercury tools over MCP (stdio or authenticated HTTP)", waits: "integrations/mcp" },
   { term: "models [options]", words: "Print the models the signed-in accounts reach (the mercury://models reference)", waits: "models/catalogue" },
   { term: "roster [options]", words: "Print the agent inventory", waits: "tools/crewmate/agentRoster" },

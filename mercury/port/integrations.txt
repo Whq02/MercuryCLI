@@ -297,3 +297,4 @@ src/integrations/ide/godotSession.ts -> mercury/integrations/ide/godotSession.qk
 src/integrations/ide/blenderDebug.ts -> mercury/integrations/ide/blenderDebug.qk
 src/integrations/vulcan/godotConfigSection.ts -> mercury/integrations/vulcan/godotConfigSection.qk
 src/integrations/vulcan/vulcanGates.ts -> mercury/integrations/vulcan/vulcanGates.qk (NotYet inside: vulcanToolCatalogEnabled and godotToolWithholding, with MERCURY_GODOT_TOOLS on, wait for integrations/vulcan/portabilityHealth godotExecutablePresence)
+src/integrations/mcp/mcpServer.ts -> mercury/integrations/mcp/mcpServer.qk (mcp serve: initialize and the 2026 server/discover, tools/list and tools/call over stdio, each call through validateInput, the guards and the permission decision with no asks; a result's toolUseResult is the JSON today's writes from result.data)

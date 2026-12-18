@@ -1,0 +1,254 @@
+const COMPUTER_TOOL_NAME = "Computer"
+const READ_NAP_MOST = 20
+const SERVER_INFO_META_KEY = "io.modelcontextprotocol/serverInfo"
+
+type ServedCall = { result: json.Value, error: json.Value }
+
+function serverInfo(): json.Value {
+  let info: Map<string, json.Value> = new Map()
+  info.set("name", "mercury")
+  info.set("version", requestHeaders.VERSION)
+  return info
+}
+
+function capabilities(): json.Value {
+  let caps: Map<string, json.Value> = new Map()
+  caps.set("tools", { kind: "map", map: new Map() })
+  return caps
+}
+
+function describeToolError(message: string): string {
+  const trimmed = message.trim()
+  return trimmed == "" ? "Error" : trimmed
+}
+
+function servePermissionContext(): permissions.ToolPermissionContext uses files, shell, clock, random, screen {
+  return permissionDoor.applyPermissionRulesToPermissionContext(permissions.getEmptyToolPermissionContext(), permissionsLoader.loadAllPermissionRulesFromDisk())
+}
+
+function servedPool(): tool.Tool[] uses files, shell, clock, random, screen {
+  const context = servePermissionContext()
+  permissionDoor.setToolPermissionContext(context)
+  let pool: tool.Tool[] = []
+  for (const t of tools.all()) {
+    if (t.mcpInfo != null || t.name == COMPUTER_TOOL_NAME || !tools.settled(t, context, false)) {
+      continue
+    }
+    const enabled = tool.on(t, "") catch {
+      continue
+    }
+    if (enabled && !capabilityGate.isToolKilled(toolExecution.permissionToolOf(t, "", ""), null)) {
+      pool.push(t)
+    }
+  }
+  return pool
+}
+
+function listed(): json.Value uses files, shell, clock, random, screen {
+  let rows: json.Value[] = []
+  for (const t of servedPool()) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("name", t.name)
+    const description = tool.describe(t, "") catch {
+      continue
+    }
+    row.set("description", description)
+    row.set("inputSchema", wirecore.parse(tool.shape(t)) ?? { kind: "map", map: new Map() })
+    rows.push(row)
+  }
+  let result: Map<string, json.Value> = new Map()
+  result.set("tools", rows)
+  return result
+}
+
+function protocolError(code: int, message: string): ServedCall {
+  let error: Map<string, json.Value> = new Map()
+  error.set("code", code)
+  error.set("message", message)
+  return { result: null, error }
+}
+
+function textResult(text: string, isError: bool): ServedCall {
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", "text")
+  block.set("text", text)
+  let result: Map<string, json.Value> = new Map()
+  if (isError) {
+    result.set("isError", true)
+  }
+  result.set("content", [{ kind: "map", map: block }])
+  return { result, error: null }
+}
+
+function called(params: json.Value, callId: string): ServedCall uses files, shell, screen, network, clock, random, secrets {
+  const name = wirecore.text(params, "name")
+  let found: tool.Tool | null = null
+  for (const t of servedPool()) {
+    if (found == null && t.name == name) {
+      found = t
+    }
+  }
+  if (found == null) {
+    return protocolError(-32602, `Tool ${name} not found`)
+  }
+  const t = found
+  const raw = wirecore.at(params, "arguments")
+  if (raw != null && raw.kind != "map") {
+    return protocolError(-32602, `Tool ${t.name} takes an object of arguments`)
+  }
+  const args: json.Value = raw ?? { kind: "map", map: new Map() }
+  const checked = toolErrors.checked(t.name, tool.parsing(t), args)
+  if (checked.problem != "") {
+    return protocolError(-32602, checked.problem)
+  }
+  const given = checked.value
+  const target: route.Target = { family: "", wire: "", host: "", port: 0, path: "", model: "", auth: "", variant: "" }
+  const use: tool.Use = { id: callId, seat: "", allowed: false, target, model: "", offered: [], history: [] }
+  const validate = t.validateInput
+  if (validate != null) {
+    try {
+      const invalid = validate(given, use)
+      if (invalid != "") {
+        return textResult(`Tool ${t.name} input validation failed: ${invalid}`, true)
+      }
+    } catch (e: FileError | ShellError | NetError) {
+      return textResult(`Tool ${t.name} input validation failed: invalid input`, true)
+    }
+  }
+  const sessionId = processState.getSessionId()
+  wardsGuard.registerWardsGuard(sessionId, "")
+  const judgement = guards.judgeToolCall(guards.guardKeysOf(sessionId, null), { tool: t.name, input: given, callId, seat: "", history: [], offeredTools: [], operatorAllows: [], asksAnswerable: false })
+  if (judgement.refused) {
+    return textResult(`PermissionRefused: ${t.name} \u{2014} ${judgement.reason}`, true)
+  }
+  const decision = toolExecution.canUseTool(t, given, use)
+  if (decision.behavior != "allow") {
+    return textResult(`PermissionRefused: ${t.name} \u{2014} ${toolExecution.refusalWords(t, decision)}`, true)
+  }
+  try {
+    const part = t.call(decision.updatedInput ?? given, use)
+    if (part.kind != "result") {
+      return textResult("", false)
+    }
+    const data = part.toolUseResult
+    if (part.failed) {
+      return textResult(describeToolError(part.text), true)
+    }
+    return textResult(data != null ? json.stringify(data) : part.text, false)
+  } catch (e: tools.Refused) {
+    return textResult(describeToolError(e.why), true)
+  } catch (e: FileError | ShellError | NetError) {
+    return textResult("Error", true)
+  }
+}
+
+function modern(params: json.Value): bool {
+  return wirecore.at(wirecore.at(params, "_meta"), protocolClient.PROTOCOL_VERSION_META_KEY) != null
+}
+
+function stamped(result: json.Value, params: json.Value): json.Value {
+  if (!modern(params) || result == null || result.kind != "map") {
+    return result
+  }
+  let fields = result.map
+  let meta: Map<string, json.Value> = new Map()
+  const given = fields.get("_meta")
+  if (given != null && given.kind == "map") {
+    meta = given.map
+  }
+  meta.set(SERVER_INFO_META_KEY, serverInfo())
+  fields.set("_meta", { kind: "map", map: meta })
+  return { kind: "map", map: fields }
+}
+
+function initialized(params: json.Value): json.Value {
+  const asked = wirecore.text(params, "protocolVersion")
+  let result: Map<string, json.Value> = new Map()
+  result.set("protocolVersion", protocolClient.SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : protocolClient.LATEST_PROTOCOL_VERSION)
+  result.set("capabilities", capabilities())
+  result.set("serverInfo", serverInfo())
+  return result
+}
+
+function discovered(): json.Value {
+  let result: Map<string, json.Value> = new Map()
+  result.set("supportedVersions", [protocolClient.MODERN_PROTOCOL_VERSION])
+  result.set("capabilities", capabilities())
+  return result
+}
+
+function answer(id: json.Value, served: ServedCall) uses screen {
+  let reply: Map<string, json.Value> = new Map()
+  reply.set("jsonrpc", "2.0")
+  reply.set("id", id)
+  if (served.error != null) {
+    reply.set("error", served.error)
+  } else {
+    reply.set("result", served.result)
+  }
+  screen.print(json.stringify({ kind: "map", map: reply }))
+}
+
+function handled(line: string) uses files, shell, screen, network, clock, random, secrets {
+  const message = wirecore.parse(line)
+  if (message == null || message.kind != "map") {
+    answer(null, protocolError(-32700, "Parse error"))
+    return
+  }
+  const id = message.map.get("id")
+  const method = wirecore.text(message, "method")
+  if (id == null || method == "") {
+    return
+  }
+  const params = wirecore.at(message, "params")
+  switch (method) {
+    case "initialize":
+      answer(id, { result: initialized(params), error: null })
+    case "server/discover":
+      answer(id, { result: stamped(discovered(), params), error: null })
+    case "ping":
+      answer(id, { result: stamped({ kind: "map", map: new Map() }, params), error: null })
+    case "tools/list":
+      answer(id, { result: stamped(listed(), params), error: null })
+    case "tools/call": {
+      const served = called(params, oauthLifecycle.uuid(random.bytes(16)))
+      answer(id, { result: stamped(served.result, params), error: served.error })
+    }
+    default:
+      answer(id, protocolError(-32601, "Method not found"))
+  }
+}
+
+function startMCPServer(cwd: string) uses files, shell, screen, network, clock, random, secrets {
+  filesCwd.seatIn("", cwd)
+  wardsGuard.registerWardsGuard(processState.getSessionId(), "")
+  let nap = 1
+  while (true) {
+    if (!screen.ready()) {
+      clock.sleep(nap)
+      nap = nap * 2 > READ_NAP_MOST ? READ_NAP_MOST : nap * 2
+      continue
+    }
+    nap = 1
+    const line = screen.readLine()
+    if (line == null) {
+      break
+    }
+    if (line.trim() != "") {
+      handled(line.trim())
+    }
+  }
+}
+
+function mcpCommand(given: string[]): int uses files, shell, screen, network, clock, random, secrets {
+  const verb = given[0] ?? ""
+  if (verb == "serve") {
+    if (!main.enroll()) {
+      return 1
+    }
+    startMCPServer(filesCwd.getOriginalCwd())
+    return 0
+  }
+  screen.error(`mercury mcp ${verb} is not built yet \u{2014} waits for commands/verbs/mcp (add, add-json, add-from-claude-desktop, remove, list, get, reset-project-choices)`)
+  return 1
+}
