@@ -1,0 +1,63 @@
+const SHOWN_NAME = regex.compile("^[A-Za-z0-9][\\w./-]{0,99}$", "")
+const COMMIT = regex.compile("^[0-9a-f]{40}(?:[0-9a-f]{24})?$", "")
+
+function foldQueueStands(from: string): bool uses files {
+  const gitDir = gitFilesystem.resolveGitDir(from)
+  if (gitDir == null) {
+    return false
+  }
+  const style = gitRoot.style()
+  const file = paths.join(style, paths.join(style, gitFilesystem.getCommonDir(gitDir) ?? gitDir, foldContracts.FOLD_STORE_FOLDER), foldContracts.FOLD_STORE_FILE)
+  files.stat(file) catch {
+    return false
+  }
+  return true
+}
+
+function settledLine(verdict: foldContracts.FoldVerdict): string {
+  if (verdict.next == foldContracts.FOREIGN_RECORD_WORDS) {
+    return "- A queue row that names a worktree, file or commit that is not this repository's own was set aside; nothing it names was touched."
+  }
+  const named = regex.test(SHOWN_NAME, verdict.laneId)
+  const lane = named ? `Lane ${verdict.laneId}` : "A lane"
+  const target = regex.test(SHOWN_NAME, verdict.target) ? verdict.target : "its target"
+  const commitSha = verdict.commitSha
+  if (verdict.status == "landed") {
+    return `- ${lane} landed on ${target}${commitSha != null && regex.test(COMMIT, commitSha) ? ` at ${commitSha.slice(0, 12)}` : ""}.`
+  }
+  const kept = named && verdict.laneBranch == foldContracts.laneBranchOf(verdict.laneId) ? ` Its work is on ${verdict.laneBranch}; fold it again.` : ""
+  const reason = verdict.reason
+  return `- ${lane} was ${verdict.status == "merge_blocked" ? "blocked" : "set aside"}${reason != null ? ` (${reason})` : ""}; ${target} did not move.${kept}`
+}
+
+function settleWhatEndedLeft(cwd: string) uses files, shell, clock, random, screen {
+  try {
+    if (!foldQueueStands(cwd)) {
+      return
+    }
+    const settled = foldQueue.foldRecover(cwd)
+    if (settled.length == 0) {
+      return
+    }
+    commandQueue.enqueuePendingNotification({
+      value: `An earlier Mercury process ended in the middle of folding ${settled.length == 1 ? "a lane" : `${settled.length} lanes`} in this repository. This session settled what it left before its first turn:\n${settled.map(verdict => settledLine(verdict)).join("\n")}`,
+      mode: "task-notification",
+      priority: "next"
+    }, clock.now())
+  } catch (e: foldContracts.Stopped) {
+    debugLog.logForDebugging(`fold queue: what an ended process left could not be settled at start: ${e.words}`, "debug")
+  } catch (e) {
+    debugLog.logForDebugging(`fold queue: what an ended process left could not be settled at start: ${e}`, "debug")
+  }
+}
+
+function recoverFoldsAtStart(cwd: string) uses files, shell, clock, random, screen {
+  if (trust.untrustedWorkspaceHeadless()) {
+    return
+  }
+  if (!processState.getIsNonInteractiveSession() && !trust.checkHasTrustDialogAccepted()) {
+    processState.holdStepForTrust(() => settleWhatEndedLeft(cwd))
+    return
+  }
+  settleWhatEndedLeft(cwd)
+}

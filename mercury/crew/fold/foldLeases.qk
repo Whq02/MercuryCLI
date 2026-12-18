@@ -13,17 +13,13 @@ function outside(root: string, leases: string[], given: string[]): string[] uses
 }
 
 function heldElsewhere(ports: foldContracts.FoldPorts, root: string, given: string[], holder: leaseHolders.LeaseHolder | null): Held | null uses files, shell, clock, random {
-  let acting = leaseHolders.acting(ports.seat ?? "")
-  const as = holder ?? (ports.leases == "lane" ? holderOf(ports) : null)
-  if (as != null) {
-    acting.holder = as
-  }
+  const named = holder ?? (ports.leases == "lane" ? holderOf(ports) : null)
   let refused: string[] = []
   let holders: string[] = []
   let words = ""
   let unowned = true
   for (const path of given) {
-    const refusal = leaseGate.leaseRefusalFor(root, [path], acting)
+    const refusal = named != null ? leaseGate.leaseRefusalForHolder(root, [path], named) : leaseGate.leaseRefusalFor(root, [path], leaseHolders.acting(ports.seat ?? ""))
     if (refusal == null) {
       continue
     }
@@ -34,9 +30,9 @@ function heldElsewhere(ports: foldContracts.FoldPorts, root: string, given: stri
     if (refusal.kind != "unowned") {
       unowned = false
     }
-    const named = refusal.holderSeat
-    if (named != null && !holders.includes(named)) {
-      holders.push(named)
+    const by = refusal.holderSeat
+    if (by != null && !holders.includes(by)) {
+      holders.push(by)
     }
   }
   return refused.length == 0 ? null : { unowned, paths: refused, words, holders }

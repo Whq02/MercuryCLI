@@ -28,7 +28,11 @@ type ReconcileConflict = { path: string, regions: Region[], lane?: string[], tar
 
 type ReconcileRequest = { laneId: string, worktreePath: string, target: string, paths: string[], failure?: string, conflicts: ReconcileConflict[], verifyCmd?: string }
 
-type FoldPorts = { recordRoot?: string, seat?: string, reconciling?: bool, leases?: "lane" | "session", agentId?: string, noting?: bool }
+type Launcher = { target: route.Target, allowed: bool, callId: string }
+
+type FoldPorts = { recordRoot?: string, seat?: string, reconciler?: Launcher, leases?: "lane" | "session", agentId?: string }
+
+type Folded = { verdict: FoldVerdict, checked: FoldVerification | null }
 
 type QueueRow = { seq: int, laneId: string, state: "queued" | "running" | "settled", step: string, ownerPid: int, enqueuedAt: int, startedAt: int | null, settledAt: int | null, verdict: FoldVerdict | null }
 

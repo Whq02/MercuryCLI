@@ -77,25 +77,8 @@ function foldStoreFolder(commonDir: string): string uses files {
 }
 
 function folderMade(dir: string) uses files fails foldContracts.Stopped {
-  const parent = paths.dirname(gitRoot.style(), dir)
-  try {
-    if (files.stat(dir).kind == "folder") {
-      return
-    }
-  } catch (e: files.NotFound | files.Denied) {
-  }
-  if (parent != dir) {
-    folderMade(parent)
-  }
-  try {
-    files.mkdir(dir)
-  } catch (e: files.NotFound | files.Denied) {
-    const there = files.stat(dir) catch {
-      fail foldContracts.Stopped { words: `${dir} could not be made` }
-    }
-    if (there.kind != "folder") {
-      fail foldContracts.Stopped { words: `${dir} could not be made` }
-    }
+  folders.make(dir) catch {
+    fail foldContracts.Stopped { words: `${dir} could not be made` }
   }
 }
 

@@ -1,0 +1,132 @@
+const CONFLICTS_DESCRIBED = 12
+const SYMBOLS_NAMED = 8
+
+type LiveConflict = { path: string, regions: int }
+
+type Reconciled = { kind: "commit", commit: string, whole: string } | { kind: "failed", failed: string, paths: string[] }
+
+type Round = { repository: string, facts: foldGit.WorktreeFacts, targetHead: string, laneTip: string, message: string, conflicts: foldGit.Conflict[], live: LiveConflict[], before: string, request: foldContracts.ReconcileRequest }
+
+function textAt(root: string, path: string): string | null uses files fails foldContracts.Stopped {
+  const file = paths.join(gitRoot.style(), root, path)
+  try {
+    if (files.stat(file).kind != "file") {
+      return null
+    }
+    return files.read(file)
+  } catch (e: files.NotFound) {
+    return null
+  } catch (e: files.Denied) {
+    fail foldContracts.Stopped { words: `${file} could not be read` }
+  }
+}
+
+function leaveConflictLive(facts: foldGit.WorktreeFacts, branch: string | null, laneTip: string, targetHead: string, stood: foldStore.OlderCopies): LiveConflict[] uses files, shell fails foldContracts.Stopped {
+  const standing = foldGit.mergeHeads(facts).includes(targetHead) && foldGit.commitOf(facts.root, "HEAD") == laneTip
+  if (!standing) {
+    foldGit.forgetMerge(facts)
+    foldGit.placeHome(facts, branch, laneTip)
+    foldGit.mergeInto(facts, targetHead)
+    if (foldGit.mergeHeads(facts).includes(targetHead)) {
+      foldGit.settleFrom(facts, targetHead, stood.target)
+      foldGit.settleFrom(facts, laneTip, stood.lane)
+    }
+  }
+  let live: LiveConflict[] = []
+  for (const path of foldGit.unmergedPaths(facts.root, null)) {
+    live.push({ path, regions: conflictRegions.conflictBlockLines(textAt(facts.root, path) ?? "").length })
+  }
+  if (live.length == 0) {
+    foldGit.forgetMerge(facts)
+    foldGit.placeHome(facts, branch, laneTip)
+  }
+  return live
+}
+
+function changedBy(path: string, base: string | null, side: string | null): string[] {
+  if (side == null) {
+    return []
+  }
+  const before = symbols.symbolsOf(path, base ?? "")
+  const after = symbols.symbolsOf(path, side)
+  if (before == null || after == null) {
+    return []
+  }
+  return symbols.symbolChanges(before, after).slice(0, SYMBOLS_NAMED).map(change => `${change.action} ${change.kind} ${change.name}`)
+}
+
+function blobTextOf(repository: string, blob: string | null): string | null uses files, shell {
+  return blob == null ? null : foldGit.blobText(repository, blob)
+}
+
+function conflictFacts(repository: string, root: string, conflicts: foldGit.Conflict[], live: LiveConflict[]): foldContracts.ReconcileConflict[] uses files, shell fails foldContracts.Stopped {
+  let told: foldContracts.ReconcileConflict[] = []
+  for (const held of live.slice(0, CONFLICTS_DESCRIBED)) {
+    let regions: foldContracts.Region[] = []
+    for (const lines of conflictRegions.conflictBlockLines(textAt(root, held.path) ?? "")) {
+      regions.push({ startLine: lines[0], endLine: lines[1] })
+    }
+    const conflict = conflicts.find(one => one.path == held.path)
+    const base = blobTextOf(repository, conflict?.base)
+    const byLane = changedBy(held.path, base, blobTextOf(repository, conflict?.theirs))
+    const byTarget = changedBy(held.path, base, blobTextOf(repository, conflict?.ours))
+    told.push({ path: held.path, regions, lane: byLane.length > 0 ? byLane : null, target: byTarget.length > 0 ? byTarget : null })
+  }
+  return told
+}
+
+function sideText(repository: string, blob: string | null): string | null uses files, shell {
+  return blob == null ? "" : foldGit.blobText(repository, blob)
+}
+
+function tokensHeld(repository: string, root: string, conflict: foldGit.Conflict): string | null uses files, shell fails foldContracts.Stopped {
+  const merged = textAt(root, conflict.path)
+  const base = sideText(repository, conflict.base)
+  const ours = sideText(repository, conflict.ours)
+  const theirs = sideText(repository, conflict.theirs)
+  if (merged == null || base == null || ours == null || theirs == null) {
+    return null
+  }
+  const faults = foldTokens.tokenFaults(base, ours, theirs, merged)
+  if (faults.dropped.length > 0) {
+    return `${conflict.path} lost what both sides kept (${faults.dropped.join(", ")})`
+  }
+  if (faults.returned.length > 0) {
+    return `${conflict.path} brought back what both sides deleted (${faults.returned.join(", ")})`
+  }
+  return null
+}
+
+function reconcileRound(ports: foldContracts.FoldPorts, round: Round): Reconciled uses files, shell, screen, network, clock, random, secrets fails foldContracts.Stopped {
+  const facts = round.facts
+  try {
+    foldReconcilerLaunch.reconciled(ports, round.request)
+  } catch (e: foldContracts.Stopped) {
+    return { kind: "failed", failed: `the reconciler did not finish: ${e.words}`, paths: round.live.map(conflict => conflict.path) }
+  }
+  let marked: string[] = []
+  for (const held of round.live) {
+    if (conflictRegions.conflictBlockLines(textAt(facts.root, held.path) ?? "").length > 0) {
+      marked.push(held.path)
+    }
+  }
+  if (marked.length > 0) {
+    return { kind: "failed", failed: "the reconciler left conflict markers", paths: marked }
+  }
+  const after = foldCapture.laneSnapshot(facts, null)
+  const inside = round.live.map(conflict => conflict.path)
+  const strayed = foldGit.changesBetween(round.repository, round.before, after.tree).map(change => change.path).filter(path => !inside.includes(path))
+  if (strayed.length > 0) {
+    return { kind: "failed", failed: "the reconciler changed files outside the conflict", paths: strayed }
+  }
+  for (const conflict of round.conflicts) {
+    if (!inside.includes(conflict.path)) {
+      continue
+    }
+    const fault = tokensHeld(round.repository, facts.root, conflict)
+    if (fault != null) {
+      return { kind: "failed", failed: fault, paths: [conflict.path] }
+    }
+  }
+  return { kind: "commit", commit: foldGit.commitTree(round.repository, after.tree, [round.targetHead, round.laneTip], round.message), whole: after.whole }
+}

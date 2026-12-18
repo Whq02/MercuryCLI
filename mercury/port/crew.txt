@@ -55,3 +55,10 @@ src/crew/fold/carried.ts -> mercury/crew/fold/foldCarried.qk
 src/crew/fold/batch.ts -> mercury/crew/fold/foldBatch.qk
 src/crew/fold/ownRecord.ts -> mercury/crew/fold/foldOwnRecord.qk
 src/crew/fold/verify.ts -> mercury/crew/fold/foldVerify.qk (the command is started, then waited for in glances so a stop ends it)
+src/crew/fold/publish.ts -> mercury/crew/fold/foldPublish.qk
+src/crew/fold/reconcile.ts -> mercury/crew/fold/foldReconcile.qk
+src/crew/fold/reconcilerLaunch.ts -> mercury/crew/fold/foldReconcilerLaunch.qk
+src/crew/fold/queue.ts -> mercury/crew/fold/foldQueue.qk
+src/crew/fold/door.ts -> mercury/crew/fold/foldDoor.qk
+src/crew/fold/atStart.ts -> mercury/crew/fold/foldAtStart.qk
+src/crew/agent-results/symbols.ts -> mercury/crew/agent-results/symbols.qk (TypeScript and JavaScript read from the tree-sitter tree the Structure tool reads, where today's asks the project's TypeScript compiler)
