@@ -30,6 +30,14 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     }
     account = id
   }
+  if (target.family == "bedrock") {
+    const where = bedrockAccounts.bedrockRegion()
+    const refusal = where.refusal
+    if (refusal != null) {
+      return problem("bad_request", `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${refusal}`)
+    }
+    target = { ...target, host: `bedrock-runtime.${where.region}.amazonaws.com` }
+  }
   let typed: string | null = null
   if (joining != "") {
     typed = signin.read(joining, target)
