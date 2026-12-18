@@ -172,6 +172,9 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
     daemonLogStamp.say(`[daemon] this daemon stays in ${shell.env("PWD") ?? "."}, the folder it was started in, and holds it for as long as it runs: ${stays}`)
   }
   headlessRun.scrubDaemonRoleEnv()
+  for (const err of recoveryOrchestrator.runBootRecovery("daemon").errors) {
+    debugLog.logForDebugging(`[daemon] boot recovery: ${err}`, "debug")
+  }
   const limit = headlessRun.getRunTimeoutMs()
   daemonLogStamp.say(`[daemon] starting daemon for ${dir} (per-run cap ${limit % 60000 == 0 ? `${limit / 60000}m` : `${limit / 1000}s`}; Ctrl-C to stop)`)
   const successorOf = handoverPid("MERCURY_DAEMON_SUCCESSOR_OF")

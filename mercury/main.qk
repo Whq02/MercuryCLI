@@ -310,6 +310,7 @@ function converse(target: route.Target, selector: string, record: string, settin
   txAutoCapture.installTxAutoCapture()
   const message = request.message
   if (message == null) {
+    recoveryOrchestrator.runBootRecovery("session")
     mcpClient.startConnecting()
     deferredPrefetches.startDeferredPrefetches()
     processSweepRun.startCockpitRegistry()

@@ -1,10 +1,130 @@
 function durabilityChecks(): healthReport.CheckSpec[] {
   return [
-    healthReport.waitsFor("durable-journals", "Operation journals", "platform/substrate/operationJournal.ts"),
-    healthReport.waitsFor("store-quarantines", "Store quarantines", "platform/substrate/storeRecovery.ts"),
+    { id: "durable-journals", label: "Operation journals", run: () => durableJournals() },
+    { id: "store-quarantines", label: "Store quarantines", run: () => storeQuarantines() },
     healthReport.waitsFor("interview-persistence", "Interview settlement", "tools/engines/interview/interviewStore.ts"),
-    healthReport.waitsFor("publish-retry-budget", "Publish retry budget", "platform/substrate/durablePublish.ts"),
-    healthReport.waitsFor("orphan-temps", "Orphan publish temps", "platform/substrate/durablePublish.ts"),
-    healthReport.waitsFor("boot-recovery", "Boot reconciliation", "platform/substrate/recoveryOrchestrator.ts"),
+    { id: "publish-retry-budget", label: "Publish retry budget", run: () => publishRetryBudget() },
+    { id: "orphan-temps", label: "Orphan publish temps", run: () => orphanTemps() },
+    { id: "boot-recovery", label: "Boot reconciliation", run: () => bootRecovery() },
   ]
+}
+
+function durableJournals(): healthReport.CheckResult uses files, shell {
+  let terminal = 0
+  let inFlight = 0
+  let awaitingRecovery = 0
+  for (const op of changeSetCommit.listJournal()) {
+    if (op.state == "committed" || op.state == "compensated") {
+      terminal += 1
+    } else if (shell.alive(op.writerPid)) {
+      inFlight += 1
+    } else {
+      awaitingRecovery += 1
+    }
+  }
+  const evidence = `${terminal} terminal \u{b7} ${inFlight} in flight (live writers) \u{b7} ${awaitingRecovery} interrupted awaiting recovery (the change-set journal)`
+  if (awaitingRecovery > 0) {
+    return { status: "warn", evidence, fix: "A process died mid-operation. The next Mercury boot reconciles it; the journal files are the evidence." }
+  }
+  return { status: "ok", evidence }
+}
+
+function storeQuarantines(): healthReport.CheckResult uses files, shell, clock, random, screen {
+  const events = storeRecovery.readStoreRecoveryEvents()
+  const dayAgo = clock.now() - 86400000
+  let recent: storeRecovery.StoreRecoveryEvent[] = []
+  for (const e of events) {
+    const t = dates.parse(e.ts) catch {
+      continue
+    }
+    if (t >= dayAgo) {
+      recent.push(e)
+    }
+  }
+  const last = recent.at(-1)
+  if (last != null) {
+    const quarantined = last.quarantinePath
+    const preservation = last.kind == "read-degrade" ? ", bytes left in place (read-path degrade; the next mutation quarantines them)" : last.kind == "refused" ? ", bytes left in place" : quarantined != null ? `, bytes preserved at ${quarantined}` : ", preservation FAILED (recorded)"
+    return {
+      status: "warn",
+      evidence: `${recent.length} damaged-store event(s) in the last 24h (${events.length} on the ledger) \u{2014} latest: ${last.store} (${last.reason})${preservation}`,
+      fix: last.kind == "refused" ? "A durable file did not read as what it should be; the runtime left its bytes in place and read on without it. Repair or remove the file; recurring events point at disk or crash-loop trouble." : "A store held unreadable bytes; the runtime kept a quarantined copy and moved on. Recurring events point at disk or crash-loop trouble."
+    }
+  }
+  return { status: "ok", evidence: events.length == 0 ? "no damaged-store recoveries on the ledger" : `no events in the last 24h (${events.length} historical on the ledger)` }
+}
+
+function later<T>(a: T | null, b: T | null, at: (x: T) => int): T | null {
+  if (a == null) {
+    return b
+  }
+  if (b == null) {
+    return a
+  }
+  return at(b) >= at(a) ? b : a
+}
+
+function daemonPublishHealth(): durablePublish.DurablePublishHealth | null uses files, shell, network, clock {
+  if (controlSocket.readDaemonState() == null) {
+    return null
+  }
+  const reply = controlSocket.daemonControlRpc(controlSocket.request("status"), { timeoutMs: 2000 })
+  const s = reply.fields.get("status")
+  if (!reply.ok || s == null || s.kind != "map") {
+    return null
+  }
+  const held = s.map.get("publishHealth")
+  if (held == null) {
+    return null
+  }
+  return json.parse<durablePublish.DurablePublishHealth>(json.stringify(held)) catch {
+    return null
+  }
+}
+
+function publishRetryBudget(): healthReport.CheckResult uses files, shell, network, clock {
+  const local = durablePublish.durablePublishHealth()
+  const remote = daemonPublishHealth()
+  const h: durablePublish.DurablePublishHealth = remote == null ? local : {
+    budgetExhausted: { count: local.budgetExhausted.count + remote.budgetExhausted.count, last: later(local.budgetExhausted.last, remote.budgetExhausted.last, e => e.atMs) },
+    retriedSuccesses: { count: local.retriedSuccesses.count + remote.retriedSuccesses.count, last: later(local.retriedSuccesses.last, remote.retriedSuccesses.last, e => e.atMs) }
+  }
+  const exhausted = h.budgetExhausted.last
+  if (h.budgetExhausted.count > 0 && exhausted != null) {
+    return {
+      status: "warn",
+      evidence: `${h.budgetExhausted.count} publication(s) exhausted the win32 transient-retry ladder \u{2014} latest ${exhausted.path} (${exhausted.fsCode ?? "transient"} through ${exhausted.attempts} attempts over ${exhausted.elapsedMs}ms)`,
+      fix: "Another program held the destination past the retry budget (an antivirus scanner, a search indexer, an open handle). Exclude the config home from scanners if it recurs."
+    }
+  }
+  const retried = h.retriedSuccesses.last
+  if (h.retriedSuccesses.count > 0 && retried != null) {
+    return { status: "info", evidence: `the transient-retry ladder saved ${h.retriedSuccesses.count} publication(s) \u{2014} latest ${retried.path} on attempt ${retried.attempts}` }
+  }
+  return { status: "ok", evidence: "no transient rename contention observed this session" }
+}
+
+function orphanTemps(): healthReport.CheckResult uses files, shell, clock {
+  const counted = recoveryOrchestrator.countOrphanDurableTemps()
+  if (counted.stale > 0) {
+    return { status: "info", evidence: `${counted.stale} stale temp(s) across ${counted.dirs} durable dir(s) \u{2014} self-healing (swept at next boot / next publish into the dir)` }
+  }
+  return { status: "ok", evidence: `no stale publish temps across ${counted.dirs} durable dir(s)` }
+}
+
+function bootRecovery(): healthReport.CheckResult {
+  const s = recoveryOrchestrator.getBootRecovery()
+  if (s.phase == "pending") {
+    return { status: "info", evidence: "not run in this process \u{2014} the pass runs at interactive and daemon boot, before any projection is built" }
+  }
+  const r = s.report
+  if (s.phase == "running" || r == null) {
+    return { status: "info", evidence: "reconciliation in flight right now" }
+  }
+  const line = recoveryOrchestrator.bootRecoveryStatusLine(s)
+  const notes = r.notes.length > 0 ? ` \u{2014} ${r.notes.join("; ")}` : ""
+  return {
+    status: line?.tone == "warn" ? "warn" : "ok",
+    evidence: line != null ? `${line.text} (${r.durationMs}ms)${notes}` : `clean boot \u{2014} nothing to reconcile (${r.orphanTemps.dirsSwept} dir(s) swept, ${r.changeSetJournal?.scanned ?? 0} journal op(s) scanned, ${r.durationMs}ms)${notes}`
+  }
 }
