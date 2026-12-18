@@ -3,7 +3,7 @@ const TOP = 1000000000
 
 type State = { scroll: int, expanded: bool, cursor: string }
 
-type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", text: string }
+type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", text: string, advisor?: noticeRows.AdvisorOrigin }
 
 type Row =
   | { kind: "prompt", at: int | null, text: string, drained?: bool }
@@ -32,6 +32,7 @@ type Row =
   | { kind: "folding", status: foldStatus.FoldStatus }
   | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool }
   | { kind: "task", at: int | null, delivered: int | null, block: noticeRows.TaskNotice }
+  | { kind: "advisor", at: int | null, origin: noticeRows.AdvisorOrigin, lines: string[] }
   | { kind: "crewgroup", at: int | null, members: CrewCall[], withheld: bool }
 
 type CrewCall = { call: dialog.Part, result: dialog.Part }
@@ -137,7 +138,7 @@ function keyOf(list: Row[], index: int): string {
       return row.seq < 0 ? "" : `thinking:${row.seq}`
     case "prompt", "reply":
       return `row:${index}`
-    case "task":
+    case "task", "advisor":
       return `task:${index}`
   }
   return ""
@@ -308,7 +309,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   for (let at = 0; at < history.length; at += 1) {
     const turn = history[at]
     while (noticed < notices.length && notices[noticed].at <= at) {
-      w.rows.push({ kind: "notice", level: notices[noticed].level, text: notices[noticed].text })
+      w.rows.push(noticeRow(notices[noticed]))
       noticed += 1
     }
     if (turn.role == "user") {
@@ -324,7 +325,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         }
         if (part.kind == "text" && part.meta == true) {
           const fields = part.fields
-          if (part.attachment == "queued_command" && fields != null) {
+          const advisor = part.attachment == "queued_command" && fields != null ? noticeRows.advisorOriginOf(wirecore.at(fields, "origin")) : null
+          if (advisor != null) {
+            w.rows.push({ kind: "advisor", at: turn.at, origin: advisor, lines: noticeRows.advisorPromptLines(AttachmentMessage.queuedPrompt(fields, true) ?? "") })
+          } else if (part.attachment == "queued_command" && fields != null) {
             const queued = AttachmentMessage.queuedPrompt(fields, verbose)
             if (queued != null && userText(w, board, queued, false, transcriptMessages.sentAtOf(fields) ?? turn.at)) {
               w.rows.push({ kind: "fold", text: queued, landing: landing(history) })
@@ -434,7 +438,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       enlistRound = block.round
     }
     while (noticed < notices.length && notices[noticed].at <= history.length + 2 * block.round) {
-      w.rows.push({ kind: "notice", level: notices[noticed].level, text: notices[noticed].text })
+      w.rows.push(noticeRow(notices[noticed]))
       noticed += 1
     }
     if (block.kind == "thinking") {
@@ -549,6 +553,17 @@ function foldShellNotices(list: Row[]): Row[] {
     }
   }
   return out
+}
+
+function noticeRow(notice: Notice): Row {
+  const advisor = notice.advisor
+  if (advisor == null) {
+    return { kind: "notice", level: notice.level, text: notice.text }
+  }
+  const at = dates.parse(advisor.at) catch {
+    return { kind: "advisor", at: null, origin: advisor, lines: noticeRows.noticeLines(notice.text) }
+  }
+  return { kind: "advisor", at, origin: advisor, lines: noticeRows.noticeLines(notice.text) }
 }
 
 function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null): bool {
@@ -938,6 +953,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       const at: int | null = row.at == null && facts != null ? facts.startedAt : row.at
       body = CrewChatRow.CrewChatRow(tok, zone, { at, name: row.name, slot: row.slot, content: row.words, blocker: row.blocker }, facts, now, state.columns, width)
     }
+    case "advisor":
+      body = UserNoticeMessage.AdvisorNotice(zone, row.at, row.origin, row.lines, width)
     case "task":
       body = UserCrewmateNotificationMessage.UserCrewmateNotificationMessage(tok, zone, row.block, row.at, row.delivered, expanded, width)
       clickable = !verbose && row.block.lines.length > 0

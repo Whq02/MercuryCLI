@@ -94,6 +94,32 @@ function advisorFirstLine(origin: AdvisorOrigin): string {
   return `${origin.model} \u{b7} ${advisorMinutesWords(origin.minutes)}`
 }
 
+function advisorPlate(origin: AdvisorOrigin): string {
+  return `[advisor] \u{b7} ${advisorFirstLine(origin)}`
+}
+
+function advisorOriginOf(origin: json.Value): AdvisorOrigin | null {
+  const minutes = wirecore.at(origin, "minutes")
+  const model = wirecore.at(origin, "model")
+  const at = wirecore.at(origin, "at")
+  if (wirecore.text(origin, "kind") != "advisor" || model == null || model.kind != "string" || minutes == null || minutes.kind != "int" || at == null || at.kind != "string") {
+    return null
+  }
+  return { kind: "advisor", model: model.string, minutes: minutes.int, at: at.string }
+}
+
+function advisorPromptLines(text: string): string[] {
+  let body = text
+  if (body.startsWith(prompts.ADVISOR_NOTE_HEAD)) {
+    body = body.slice(prompts.ADVISOR_NOTE_HEAD.length)
+  }
+  const tailAt = body.lastIndexOf(prompts.ADVISOR_NOTE_TAIL)
+  if (tailAt >= 0 && body.slice(tailAt + prompts.ADVISOR_NOTE_TAIL.length).trim() == "") {
+    body = body.slice(0, tailAt)
+  }
+  return noticeLines(body)
+}
+
 type SaturnOrigin = { kind: "saturn", fire: "wake" | "cron", firedAt: string, scheduleId?: string, title?: string, spelling?: string, reason?: string, heldSince?: string, heldWhy?: "window" | "parked" }
 
 const WAKE_SPELLING = regex.compile("^in ~(\\d+)s$", "")
