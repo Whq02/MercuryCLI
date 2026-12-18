@@ -20,7 +20,7 @@ function watched(id: string): int uses files, shell, clock {
     shellTaskState.settle(id, 1, "unstarted", clock.now())
     return 0
   }
-  shellTaskState.running(id)
+  shellTaskState.running(id, shell.pid(child))
   let code = -1
   let killedBy = ""
   let checked = clock.now()

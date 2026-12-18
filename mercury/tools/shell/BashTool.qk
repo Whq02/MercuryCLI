@@ -1,17 +1,19 @@
-const TOOL: tool.Tool = { name: "Bash", description: "", schema: "", call: toolExecution.guarded, prompt: () => prompts.bashDescription(outputLimits.getMaxOutputLength(), profileClause()), inputSchema: () => prompts.bashSchema(timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs()), searchHint: prompts.BASH_SEARCH_HINT }
+const TOOL: tool.Tool = { name: "Bash", description: "", schema: "", call: toolExecution.guarded, prompt: description, inputSchema: () => prompts.bashSchema(timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength(), outputLimits.getMinOutputLength()), searchHint: prompts.BASH_SEARCH_HINT }
 
-function profileClause(): string {
-  const words = shellRecord.profileShellWords(shellRecord.shellRecordNow())
-  return shellRecord.loginFilesNotCarried() == null ? `each call starts from your profile (${words})` : `no call carries the aliases, functions or options of your profile (${words}) in this session`
-}
-
-type Input = { command: string, timeout: GrepTool.Count, description: string, run_in_background: bool }
+type Input = { command: string, cwd: string | null, timeout: GrepTool.Count, description: string, run_in_background: bool, inherit_session_env: bool, max_output_chars: GrepTool.Count }
 
 type Out = {
   stdout: string, stderr: string,
-  backgroundTaskId: string, backgroundOutputPath: string, backgroundLifetime: string, stopOffered: bool,
+  backgroundTaskId: string, backgroundOutputPath: string, backgroundPid: int, backgroundLifetime: string,
+  stopOffered: bool, serviceOffered: bool, sleepOffered: bool,
   backgroundOutputIsTail: bool, backgroundedByUser: bool, timeoutAutoBackgroundedAfterMs: int,
-  exitNote: string, timeoutClampNotice: string, persistedOutputPath: string, persistedOutputSize: int
+  exitNote: string, timeoutClampNotice: string, outputBudgetNotice: string, outputCopyNotice: string, persistedOutputPath: string, persistedOutputSize: int,
+  sessionEnvNotice: string
+}
+
+function description(): string uses shell {
+  const record = shellRecord.shellRecordNow()
+  return prompts.bashDescription(outputLimits.getMaxOutputLength(), cutOutput.PERSISTED_PREVIEW_CHARS, shellRecord.profileShellWords(record), shellRecord.loginFilesNotCarried() == null)
 }
 
 function read(given: json.Value): Input fails tools.Refused {
@@ -20,17 +22,30 @@ function read(given: json.Value): Input fails tools.Refused {
   }
   const args = given.map
   for (const key of args.keys()) {
-    if (!["command", "timeout", "description", "run_in_background"].includes(key)) {
+    if (!["command", "cwd", "timeout", "description", "run_in_background", "inherit_session_env", "max_output_chars"].includes(key)) {
       fail tools.Refused { why: prompts.FIELDS }
     }
   }
   const command = tools.field(args, "command")
+  const cwd = args.has("cwd") ? tools.field(args, "cwd") : null
+  const refusal = filesPath.controlCharacterPathRefusal(cwd)
+  if (refusal != null) {
+    fail tools.Refused { why: refusal }
+  }
   if (command.trim() == "") {
     fail tools.Refused { why: prompts.EMPTY_COMMAND_REFUSAL }
   }
-  return { command, timeout: GrepTool.semanticNumber(args, "timeout"), description: GrepTool.optional(args, "description"), run_in_background: GrepTool.semanticBoolean(args, "run_in_background", false) }
+  return {
+    command, cwd, timeout: GrepTool.semanticNumber(args, "timeout"), description: GrepTool.optional(args, "description"),
+    run_in_background: GrepTool.semanticBoolean(args, "run_in_background", false), inherit_session_env: GrepTool.semanticBoolean(args, "inherit_session_env", false),
+    max_output_chars: GrepTool.semanticNumber(args, "max_output_chars")
+  }
 }
 
 function blank(): Out {
-  return { stdout: "", stderr: "", backgroundTaskId: "", backgroundOutputPath: "", backgroundLifetime: "", stopOffered: false, backgroundOutputIsTail: false, backgroundedByUser: false, timeoutAutoBackgroundedAfterMs: 0, exitNote: "", timeoutClampNotice: "", persistedOutputPath: "", persistedOutputSize: 0 }
+  return {
+    stdout: "", stderr: "", backgroundTaskId: "", backgroundOutputPath: "", backgroundPid: 0, backgroundLifetime: "",
+    stopOffered: false, serviceOffered: false, sleepOffered: false, backgroundOutputIsTail: false, backgroundedByUser: false, timeoutAutoBackgroundedAfterMs: 0,
+    exitNote: "", timeoutClampNotice: "", outputBudgetNotice: "", outputCopyNotice: "", persistedOutputPath: "", persistedOutputSize: 0, sessionEnvNotice: ""
+  }
 }

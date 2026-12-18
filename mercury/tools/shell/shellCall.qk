@@ -1,6 +1,12 @@
 const QUIET_WINDOW_MS = 2000
+const MAX_OUTPUT_BYTES = 67108864
+const COPY_PIECE_BYTES = 1048576
 
-type Plan = { id: string, output: string, folder: string, effective: int, clamp: string, auto: bool, lifetime: string, stopOffered: bool, launched: int, seat: string, windows: bool, prepared: shellExec.Prepared | null }
+type Plan = {
+  id: string, command: string, output: string, folder: string, effective: int, clamp: string, auto: bool, lifetime: string,
+  stopOffered: bool, serviceOffered: bool, sleepOffered: bool, launched: int, seat: string, windows: bool,
+  prepared: shellExec.Prepared | null, budget: outputLimits.OutputBudget, scrubbed: string[]
+}
 
 type Seen = { stdout: string, isTail: bool }
 
@@ -24,7 +30,7 @@ function dropped(path: string) uses files {
   }
 }
 
-function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat: string, stopOffered: bool): dialog.Part uses files, shell, clock, random {
+function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat: string, offered: string[]): dialog.Part uses files, shell, clock, random {
   const windows = files.system() == "windows"
   const cap = timeouts.getMaxBashTimeoutMs()
   const asked = input.timeout
@@ -33,30 +39,35 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
   const id = taskBase.generateTaskId("b")
   const output = diskOutput.getTaskOutputPath(id)
   let prepared: shellExec.Prepared | null = null
-  let folder = filesCwd.getCwd(seat)
+  let folder = input.cwd == null ? filesCwd.getCwd(seat) : shellExec.resolveShellCwd(input.cwd, seat)
   let line = windowsFrame(input.command, folder)
   let env: Map<string, string> | null = null
   let markFile = ""
+  let scrubbed: string[] = []
   if (!windows) {
-    const ready = shellExec.prepare(input.command, id, { cwd: null, preventCwdChanges: false, inheritSessionEnv: false, closing: null, output, onStdout: false, seat })
+    const ready = shellExec.prepare(input.command, id, { cwd: input.cwd, preventCwdChanges: seat != "" || input.cwd != null, inheritSessionEnv: input.inherit_session_env, closing: null, output, onStdout: false, seat })
     if (ready.refused != "") {
-      return dialog.result(toolUseId, failure(1, ready.refused, false), true)
+      return dialog.result(toolUseId, failure(1, ready.refused, false, ""), true)
     }
     prepared = ready
     folder = ready.folder
     line = ready.line
     env = ready.env
     markFile = ready.built.cwdFilePath
+    scrubbed = ready.scrubbed
   }
   const p: Plan = {
-    id, output, folder, effective: wanted < cap ? wanted : cap, clamp,
-    auto: firstCommandWord(input.command, windows) != "sleep", lifetime: seat != "" ? "crewmate" : shellTaskState.lives(), stopOffered, launched: clock.now(), seat, windows, prepared
+    id, command: input.command, output, folder, effective: wanted < cap ? wanted : cap, clamp,
+    auto: firstCommandWord(input.command, windows) != "sleep", lifetime: seat != "" ? "crewmate" : shellTaskState.lives(),
+    stopOffered: offered.includes("TaskStop"), serviceOffered: offered.includes("Service"), sleepOffered: offered.includes("Sleep"),
+    launched: clock.now(), seat, windows, prepared,
+    budget: outputLimits.resolveOutputBudget(input.max_output_chars.given ? input.max_output_chars.whole : null), scrubbed
   }
   shellTaskState.enrol({
     id, command: input.command, description: input.description == "" ? input.command : input.description, seat, toolUseId,
     frame: line, env, confined, pump: windows, outputFile: output, markFile,
     status: "starting", backgrounded: false, notified: false, startTime: p.launched, endTime: 0, code: 0,
-    timeout: p.effective, capAt: 0, stop: "", killedBy: ""
+    timeout: p.effective, capAt: 0, stop: "", killedBy: "", pid: 0
   })
   shellProcess.begin(id)
   if (input.run_in_background) {
@@ -66,10 +77,15 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
       state = shellTaskState.glance(id)
     }
     if (shellTaskState.background(id, 0)) {
-      return dialog.result(toolUseId, resultBlock.mapResultToBlock(moved(p, "", false, false, 0)), false)
+      return answered(toolUseId, moved(p, "", false, false, 0), p)
     }
   }
-  return awaited(toolUseId, input.command, p)
+  return awaited(toolUseId, p)
+}
+
+function answered(toolUseId: string, out: BashTool.Out, p: Plan): dialog.Part {
+  const notice = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
+  return { ...dialog.result(toolUseId, resultBlock.mapResultToBlock({ ...out, sessionEnvNotice: notice }), false), statesError: true }
 }
 
 function moved(p: Plan, stdout: string, isTail: bool, byUser: bool, afterMs: int): BashTool.Out {
@@ -77,8 +93,11 @@ function moved(p: Plan, stdout: string, isTail: bool, byUser: bool, afterMs: int
   out.stdout = stdout
   out.backgroundTaskId = p.id
   out.backgroundOutputPath = p.output
+  out.backgroundPid = shellTaskState.look(p.id)?.pid ?? 0
   out.backgroundLifetime = p.lifetime
   out.stopOffered = p.stopOffered
+  out.serviceOffered = p.serviceOffered
+  out.sleepOffered = p.sleepOffered
   out.backgroundOutputIsTail = isTail
   out.backgroundedByUser = byUser
   out.timeoutAutoBackgroundedAfterMs = afterMs
@@ -86,14 +105,14 @@ function moved(p: Plan, stdout: string, isTail: bool, byUser: bool, afterMs: int
   return out
 }
 
-function awaited(toolUseId: string, command: string, p: Plan): dialog.Part uses files, shell, clock {
+function awaited(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random {
   if (p.seat == "") {
     chat.backgroundAsked()
   }
   while (true) {
     const state = shellTaskState.glance(p.id)
     if (state == null || taskBase.isTerminalTaskStatus(state.status)) {
-      return finished(toolUseId, command, p)
+      return finished(toolUseId, p)
     }
     const now = clock.now()
     const elapsed = now - p.launched
@@ -101,24 +120,23 @@ function awaited(toolUseId: string, command: string, p: Plan): dialog.Part uses 
       if (!p.auto) {
         shellTaskState.stopping(p.id, "timeout")
       } else if (shellTaskState.background(p.id, now + shellProcess.HARD_CAP_MULTIPLIER * p.effective)) {
-        const seen = readOutputSoFar(p.output)
-        return dialog.result(toolUseId, resultBlock.mapResultToBlock(moved(p, seen.stdout, seen.isTail, false, p.effective)), false)
+        const seen = readOutputSoFar(p.output, p.budget.effective)
+        return answered(toolUseId, moved(p, seen.stdout, seen.isTail, false, p.effective), p)
       }
     } else if (p.seat == "" && chat.backgroundAsked()) {
       if (shellTaskState.background(p.id, 0)) {
-        return dialog.result(toolUseId, resultBlock.mapResultToBlock(moved(p, readOutputSoFar(p.output).stdout, false, true, 0)), false)
+        return answered(toolUseId, moved(p, readOutputSoFar(p.output, p.budget.effective).stdout, false, true, 0), p)
       }
     } else if (elapsed >= QUIET_WINDOW_MS && crew.halted(p.seat)) {
       if (shellTaskState.background(p.id, 0)) {
-        return dialog.result(toolUseId, resultBlock.mapResultToBlock(moved(p, readOutputSoFar(p.output).stdout, false, false, 0)), false)
+        return answered(toolUseId, moved(p, readOutputSoFar(p.output, p.budget.effective).stdout, false, false, 0), p)
       }
     }
     clock.sleep(elapsed < 100 ? 1 : elapsed < 2000 ? 5 : 25)
   }
 }
 
-function readOutputSoFar(path: string): Seen uses files, shell {
-  const cap = outputLimits.getMaxOutputLength()
+function readOutputSoFar(path: string, cap: int): Seen uses files, shell {
   const size = shellProcess.sized(path)
   if (size == 0) {
     return { stdout: "", isTail: false }
@@ -131,9 +149,8 @@ function readOutputSoFar(path: string): Seen uses files, shell {
   }
 }
 
-function failure(code: int, text: string, windowed: bool): string {
-  const headline = prompts.shellCommandFailed(code)
-  const combined = (text == "" ? headline : `${headline}\n${text}`).trim()
+function failure(code: int, text: string, windowed: bool, notice: string): string {
+  const combined = [prompts.shellCommandFailed(code), text, notice].filter(part => part != "").join("\n").trim()
   if (combined.length <= cutOutput.ERROR_SPILL_THRESHOLD_CHARS || windowed) {
     return prompts.toolUseError(combined)
   }
@@ -142,14 +159,49 @@ function failure(code: int, text: string, windowed: bool): string {
   return prompts.toolUseError(cutOutput.cut(combined, o).text)
 }
 
-function finished(toolUseId: string, command: string, p: Plan): dialog.Part uses files, shell {
+type Kept = { path: string, why: string }
+
+function scratchCopy(source: string, size: int, id: string): Kept uses files, shell, random {
+  const destination = paths.join(gitRoot.style(), scratchpad.ensureScratchpadDir(null), `${id}.output`)
+  dropped(destination)
+  const keep = size > MAX_OUTPUT_BYTES ? MAX_OUTPUT_BYTES : size
+  try {
+    files.write(destination, "")
+    let at = 0
+    while (at < keep) {
+      const piece = keep - at > COPY_PIECE_BYTES ? COPY_PIECE_BYTES : keep - at
+      files.append(destination, files.part(source, at, piece))
+      at += piece
+    }
+    return { path: destination, why: "" }
+  } catch (e: NotFound) {
+    return { path: "", why: `ENOENT: no such file or directory, open '${e.path}'` }
+  } catch (e: Denied) {
+    return { path: "", why: `EACCES: permission denied, open '${e.path}'` }
+  }
+}
+
+function scratchWrite(text: string, id: string): Kept uses files, shell, random {
+  const destination = paths.join(gitRoot.style(), scratchpad.ensureScratchpadDir(null), `${id}.output`)
+  try {
+    files.write(destination, text)
+    return { path: destination, why: "" }
+  } catch (e: NotFound) {
+    return { path: "", why: `ENOENT: no such file or directory, open '${e.path}'` }
+  } catch (e: Denied) {
+    return { path: "", why: `EACCES: permission denied, open '${e.path}'` }
+  }
+}
+
+function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, random {
   const task = shellTaskState.forget(p.id)
   const prepared = p.prepared
   if (task == null || task.killedBy == "unstarted") {
     if (prepared != null) {
       shellExec.afterTheCommand(prepared, 1, true, false)
     }
-    return dialog.result(toolUseId, failure(1, prompts.NOT_STARTED, false), true)
+    dropped(p.output)
+    return dialog.result(toolUseId, failure(1, prompts.NOT_STARTED, false, ""), true)
   }
   let code = task.code
   let own: string[] = []
@@ -167,7 +219,7 @@ function finished(toolUseId: string, command: string, p: Plan): dialog.Part uses
   const cap = outputLimits.getMaxOutputLength()
   const size = shellProcess.sized(p.output)
   let stdout = ""
-  let kept = false
+  let spilled = false
   try {
     if (size > cap) {
       const tail = max(4096, cap * (100 - outputLimits.OUTPUT_HEAD_SHARE) / 100)
@@ -176,54 +228,69 @@ function finished(toolUseId: string, command: string, p: Plan): dialog.Part uses
       o.path = p.output
       o.totalBytes = size
       stdout = cutOutput.cutFileHeadAndTail(files.part(p.output, 0, cap), files.part(p.output, size - tail, tail), o).text
-      kept = true
+      spilled = true
     } else if (size > 0) {
       stdout = files.read(p.output)
     }
   } catch (e: NotFound | Denied) {
   }
-  const said = own.join("\n")
   let out = `${stdout.trimEnd()}\n`
-  if (said != "") {
-    out += `${said}\n`
+  for (const note of own) {
+    out += `${note}\n`
+  }
+  const login = shellRecord.loginFilesLineOnce(p.seat == "" ? "main" : p.seat)
+  if (login != null) {
+    out += `${login}\n`
   }
   if (task.killedBy == "timeout") {
     out += `${prompts.SLEEP_TIMEOUT_WHY}\n`
   }
-  const read = commandSemantics.interpretCommandResult(command, code, p.windows)
+  const read = commandSemantics.interpretCommandResult(p.command, code, p.windows)
   if (read.isError) {
-    out += `\n${commandSemantics.exitLine(code, said == "", !p.windows)}`
+    out += `\n${commandSemantics.exitLine(code, own.length == 0, !p.windows)}`
   }
-  let persisted = kept
-  if (!kept && read.isError && out.length > cutOutput.ERROR_SPILL_THRESHOLD_CHARS) {
-    try {
-      files.write(p.output, out)
-      persisted = true
-    } catch (e: NotFound | Denied) {
-    }
+  const windowed = !spilled
+  const clause = shellOutput.outputBudgetClause(p.budget) ?? ""
+  let persistedPath = ""
+  let persistedSize = 0
+  let copyNotice = ""
+  if (spilled) {
+    const kept = scratchCopy(p.output, size, p.id)
+    persistedPath = kept.path
+    persistedSize = size > MAX_OUTPUT_BYTES ? MAX_OUTPUT_BYTES : size
+    copyNotice = kept.why == "" ? "" : prompts.outputNotKept(kept.why)
+  } else if (read.isError && out.length > cutOutput.ERROR_SPILL_THRESHOLD_CHARS) {
+    const kept = scratchWrite(out, p.id)
+    persistedPath = kept.path
+    persistedSize = out.length
+    copyNotice = kept.why == "" ? "" : prompts.errorOutputNotKept(kept.why)
   }
-  if (!persisted) {
-    dropped(p.output)
-  }
-  const bytes = kept ? size : out.length
+  dropped(p.output)
   if (read.isError) {
-    if (!persisted) {
-      return dialog.result(toolUseId, failure(code, out, false), true)
+    const notice = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
+    let thrown = out
+    if (p.budget.requested != null) {
+      thrown = windowed ? shellOutput.formatOutput(out, false, p.budget.effective) : shellOutput.formatExcerpt(out, p.budget.effective)
+    } else if (persistedPath != "") {
+      let o = cutOutput.options(cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.PERSISTED_PREVIEW_HEAD_SHARE)
+      o.maxLineChars = cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS
+      o.totalBytes = persistedSize
+      o.noun = "error output"
+      o.path = persistedPath
+      thrown = prompts.fullOutputSaved(persistedPath, cutOutput.readFileCall(persistedPath, { bytes: persistedSize }), cutOutput.cut(out, o).text)
     }
-    let o = cutOutput.options(cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.PERSISTED_PREVIEW_HEAD_SHARE)
-    o.maxLineChars = cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS
-    o.totalBytes = bytes
-    o.noun = "error output"
-    o.path = p.output
-    return dialog.result(toolUseId, failure(code, prompts.fullOutputSaved(p.output, cutOutput.readFileCall(p.output, {}), cutOutput.cut(out, o).text), true), true)
+    const text = [thrown, clause, copyNotice].filter(part => part != "").join("\n")
+    return dialog.result(toolUseId, failure(code, text, p.budget.requested != null || persistedPath != "", notice), true)
   }
   let result = BashTool.blank()
-  result.stdout = shellOutput.formatOutput(shellOutput.stripEmptyLines(out), kept, cap)
+  result.stdout = shellOutput.formatOutput(shellOutput.stripEmptyLines(out), spilled, p.budget.effective)
   result.exitNote = code != 0 && read.message != "" ? prompts.exitNote(read.message, code) : ""
   result.timeoutClampNotice = p.clamp
-  if (kept) {
-    result.persistedOutputPath = p.output
-    result.persistedOutputSize = size
+  result.outputBudgetNotice = windowed ? clause : ""
+  if (persistedPath != "") {
+    result.persistedOutputPath = persistedPath
+    result.persistedOutputSize = persistedSize
   }
-  return dialog.result(toolUseId, resultBlock.mapResultToBlock(result), false)
+  result.outputCopyNotice = copyNotice
+  return answered(toolUseId, result, p)
 }

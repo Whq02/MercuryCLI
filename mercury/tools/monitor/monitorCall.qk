@@ -88,7 +88,7 @@ function monitorCall(given: json.Value, toolUseId: string, seat: string, route: 
     id, command, description, seat, toolUseId,
     frame, env, confined, pump: true, outputFile, markFile,
     status: "starting", backgrounded: true, notified: false, startTime: now, endTime: 0, code: 0,
-    timeout: 0, capAt: 0, stop: "", killedBy: ""
+    timeout: 0, capAt: 0, stop: "", killedBy: "", pid: 0
   })
   begin({ id, description, outputFile, seat, toolUseId, route, timeoutMs: deadline.timeoutMs, persistent, began: now })
   return { taskId: id, timeoutMs: deadline.timeoutMs, shown: deadline.shown, persistent, clamped: deadline.clamped }
@@ -168,7 +168,7 @@ function watching(w: Watch): int uses files, shell, clock {
     shellTaskState.settle(w.id, 1, "unstarted", clock.now())
     return 0
   }
-  shellTaskState.running(w.id)
+  shellTaskState.running(w.id, shell.pid(child))
   let box = watchMailbox.create(w.outputFile, w.route)
   let rate: Rate = { tokens: 0.0 + RATE_BURST, lastRefill: w.began, suppressedCount: 0, suppressedSince: -1, admitted: 0 }
   let stopped = false

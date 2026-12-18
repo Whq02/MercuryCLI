@@ -1,0 +1,24 @@
+let shownTo: string[] = []
+
+door function firstNoticeFor(seat: string): bool {
+  if (shownTo.includes(seat)) {
+    return false
+  }
+  shownTo.push(seat)
+  return true
+}
+
+door function resetSessionEnvNoticeOnFold(seat: string) {
+  shownTo = shownTo.filter(s => s != seat)
+}
+
+function sessionEnvNoticeForResult(scrubbed: string[], commandText: string, seat: string): string {
+  if (scrubbed.length == 0) {
+    return ""
+  }
+  if (firstNoticeFor(seat)) {
+    return prompts.sessionEnvScrubbed(scrubbed)
+  }
+  const named = scrubbed.filter(name => commandText.includes(name))
+  return named.length == 0 ? "" : prompts.sessionEnvScrubbedShort(named)
+}

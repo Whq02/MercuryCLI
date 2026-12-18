@@ -3,7 +3,7 @@ type LocalShellTaskState = {
   frame: string, env: Map<string, string> | null, confined: bool, pump: bool, outputFile: string, markFile: string,
   status: string, backgrounded: bool, notified: bool,
   startTime: int, endTime: int, code: int,
-  timeout: int, capAt: int, stop: string, killedBy: string
+  timeout: int, capAt: int, stop: string, killedBy: string, pid: int
 }
 
 type Glance = { status: string, backgrounded: bool, code: int, killedBy: string, stop: string, capAt: int, notified: bool }
@@ -36,10 +36,10 @@ door function glance(id: string): Glance | null {
   return { status: task.status, backgrounded: task.backgrounded, code: task.code, killedBy: task.killedBy, stop: task.stop, capAt: task.capAt, notified: task.notified }
 }
 
-door function running(id: string) {
+door function running(id: string, pid: int) {
   const task = tasks.get(id)
   if (task != null && task.status == "starting") {
-    tasks.set(id, { ...task, status: "running" })
+    tasks.set(id, { ...task, status: "running", pid })
   }
 }
 

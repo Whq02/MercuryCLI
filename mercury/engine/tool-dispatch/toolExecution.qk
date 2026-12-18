@@ -37,7 +37,7 @@ door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files,
     if (refusal != "") {
       return dialog.result(use.id, refusal, true)
     }
-    return shellCall.bashCall(use.id, input, confined(), use.seat, use.offered.includes("TaskStop"))
+    return shellCall.bashCall(use.id, input, confined(), use.seat, use.offered)
   } catch (e: tools.Refused) {
     return dialog.result(use.id, prompts.toolUseError(e.why), true)
   }

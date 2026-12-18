@@ -9,7 +9,7 @@ function mapResultToBlock(output: BashTool.Out): string {
     stdout = prompts.persistedOutput(textFormat.formatFileSize(output.persistedOutputSize), output.persistedOutputPath, cutOutput.readFileCall(output.persistedOutputPath, { bytes: output.persistedOutputSize }), cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.cut(stdout, o).text)
   }
   let parts: string[] = []
-  for (const part of [stdout, wrap.plain(output.stderr).trimEnd(), output.exitNote, output.timeoutClampNotice, output.backgroundTaskId == "" ? "" : backgroundNoticeFor(output)]) {
+  for (const part of [stdout, wrap.plain(output.stderr).trimEnd(), output.exitNote, output.timeoutClampNotice, output.outputBudgetNotice, output.outputCopyNotice, output.backgroundTaskId == "" ? "" : backgroundNoticeFor(output), output.sessionEnvNotice]) {
     if (part != "") {
       parts.push(part)
     }
@@ -27,5 +27,5 @@ function backgroundNoticeFor(output: BashTool.Out): string {
     const after = output.timeoutAutoBackgroundedAfterMs
     return prompts.movedByTimeout(textFormat.formatTimeLimit(after), id, output.stdout.trim() != "", output.backgroundOutputIsTail, outputPath, shellProcess.HARD_CAP_MULTIPLIER, textFormat.formatTimeLimit(shellProcess.HARD_CAP_MULTIPLIER * after), output.stopOffered, output.backgroundLifetime)
   }
-  return prompts.runningInBackground(id, outputPath, output.stopOffered, output.backgroundLifetime)
+  return prompts.runningInBackground(id, outputPath, output.backgroundPid, output.stopOffered, output.serviceOffered, output.sleepOffered, output.backgroundLifetime)
 }

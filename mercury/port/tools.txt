@@ -272,3 +272,7 @@ src/tools/kit/ocr.ts -> mercury/tools/kit/ocr.qk (Tesseract road; the native roa
 src/tools/structured-output/contract.ts -> mercury/tools/structured-output/structuredOutputContract.qk
 src/tools/structured-output/enumCase.ts -> mercury/tools/structured-output/enumCase.qk
 src/tools/structured-output/schemaBound.ts -> mercury/tools/structured-output/structuredOutputCall.qk (folded)
+src/tools/shell/prompt.ts -> mercury/tools/shell/BashTool.qk (folded: its words are prompts.bashDescription and bashSchema; the editor-terminal paragraph waits on the ide bridge)
+src/tools/shell/maxOutputChars.ts -> mercury/tools/shell/BashTool.qk (folded: the schema check is toolErrors')
+src/tools/shell/call.ts -> mercury/tools/shell/shellCall.qk (the web-content notice waits on platform/shell/bash/ast; the result redactor on platform/secrets' createShellResultRedactor)
+src/tools/kit/sessionEnvNotice.ts -> mercury/tools/kit/sessionEnvNotice.qk
