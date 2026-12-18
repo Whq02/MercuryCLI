@@ -175,6 +175,10 @@ function opened(mut c: MemoryCentreView.Centre, rowId: string, lib: centreRows.L
       openDetail(c, ref, false)
       return
     }
+    const own = mnemePaths.mnemeLibraryDir()
+    if (own != null) {
+      mnemeUsage.bumpUsage([live.entry.seq], own, clock.now(), true)
+    }
     const state = memoryRefs.factMemoryState(live.entry, lib.pins, lib.usage, clock.now(), null)
     openDetail(c, { ...ref, status: state.status, confidence: state.confidence, confirmedAt: state.confirmedAt, missingPaths: state.missingPaths }, false)
     return
@@ -222,6 +226,26 @@ function runMaintenanceOf(mut c: MemoryCentreView.Centre) uses files, shell, clo
   c.note = out.ran ? { text: `${glyphs.GLYPH.check} maintenance: ${out.reason}${out.entries > 0 ? ` \u{2014} ${out.entries} entr${out.entries == 1 ? "y" : "ies"} consolidated` : ""}`, kind: "ok" } : { text: `maintenance skipped: ${out.reason}`, kind: "warn" }
 }
 
+function togglePinOf(mut c: MemoryCentreView.Centre, seq: int, pin: bool) uses files, shell, clock {
+  const dir = mnemePaths.mnemeLibraryDir()
+  if (dir == null) {
+    return
+  }
+  if (pin) {
+    mnemeUsage.pinFact(seq, dir, clock.now(), true, null)
+  } else {
+    mnemeUsage.unpinFact(seq, dir)
+  }
+  mnemeMaintenance.runDueMaintenance("operator", true) catch (e: mnemeMaintenance.NotYet) {
+    c.note = notBuilt("republishing the front page", e.asked)
+    return
+  }
+  const status = centreRows.pinnedStatusHere()
+  const over = status != null && status.over ? ` \u{2014} the shelf is over its limit (${mnemeUsage.formatTextSize(status.used)} of ${mnemeUsage.formatTextSize(status.limit)}); every rule still loads` : ""
+  const undo = pin ? "u unpins it again" : "p pins it again"
+  c.note = { text: `${glyphs.GLYPH.check} seq ${seq} ${pin ? "pinned word for word, asked for by you" : "unpinned"} \u{b7} ${undo} \u{b7} ${centreRefs.NEXT_SESSION_WORDS}${over}`, kind: over != "" ? "warn" : "ok" }
+}
+
 function act(mut c: MemoryCentreView.Centre, w: MemoryCentreView.Want) uses files, shell, clock {
   switch (w.kind) {
     case "open": {
@@ -236,8 +260,12 @@ function act(mut c: MemoryCentreView.Centre, w: MemoryCentreView.Want) uses file
       c.note = notBuilt("taking the notes in", "sessions/mneme/mnemeConsolidate")
       return
     }
-    case "pin", "unpin", "pin-pending": {
-      c.note = notBuilt("pinning", "sessions/mneme/mnemeUsage's writes")
+    case "pin", "unpin": {
+      togglePinOf(c, w.seq, w.kind == "pin")
+      return
+    }
+    case "pin-pending": {
+      c.note = notBuilt("pinning", "sessions/mneme/mnemeCorrect")
       return
     }
     case "correct", "retire", "retire-pending": {
