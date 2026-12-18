@@ -79,9 +79,12 @@ function acceptInputRow(row: json.Value): json.Value uses files, shell, screen, 
     return accepted(runnerPorts.enqueue({ id, kind: "shell", text: `!${command}`, parts: [], priority, at: now }))
   }
   if (kind == "outside-report") {
+    if (!runnerPorts.fresh(id)) {
+      return accepted(false)
+    }
     const sentBy = wirecore.at(row, "sentBy")
-    const text = outsideReport.outsideReportText(wirecore.text(row, "content"), { sender: wirecore.text(row, "sender"), sentBy: sentBy != null && sentBy.kind == "string" ? sentBy.string : null })
-    return accepted(runnerPorts.enqueue({ id, kind: "prompt", text, parts: [dialog.text(text)], priority: "next", at: now }))
+    commandQueue.enqueue({ value: wirecore.text(row, "content"), mode: "task-notification", origin: "outside-report", sender: wirecore.text(row, "sender"), sentBy: sentBy != null && sentBy.kind == "string" ? sentBy.string : null, priority: "next", ridesNextWords: true, skipSlashCommands: true, uuid: id == "" ? null : id, sentAt: now }, now)
+    return accepted(true)
   }
   if (kind == "note") {
     const text = wirecore.text(row, "content")
