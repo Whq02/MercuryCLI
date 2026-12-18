@@ -71,3 +71,10 @@ src/permissions/rules/bashRuleVerdict.ts -> mercury/permissions/rules/bashRuleVe
 src/permissions/rules/pathValidation.ts -> mercury/permissions/rules/pathValidation.qk
 src/permissions/rules/shell-commands/sedValidation.ts -> mercury/permissions/rules/shell-commands/sedValidation.qk
 src/permissions/rules/shell-commands/readOnlyCommandValidation.ts -> mercury/permissions/rules/shell-commands/readOnlyCommandValidation.qk (a rule's form and operand check are named, not functions: fitsForm and operandsRead)
+src/permissions/cards/PermissionDialog.tsx -> mercury/permissions/cards/PermissionDialog.qk
+src/permissions/cards/PermissionRequestTitle.tsx -> mercury/permissions/cards/PermissionDialog.qk (folded)
+src/permissions/cards/PermissionPrompt.tsx -> mercury/permissions/cards/PermissionPrompt.qk
+src/permissions/cards/FallbackPermissionRequest.tsx -> mercury/permissions/cards/PermissionRequest.qk (the body is the tool's name and input; each tool's own use message waits on its view)
+src/permissions/cards/bash/ShellPermissionRequest.tsx -> mercury/permissions/cards/PermissionRequest.qk (the suggestion and edited-prefix options, the reason line, the destructive warning, ctrl+e explain and ctrl+d debug wait on permissions/rules' decision door)
+src/permissions/cards/bash/shellAskOptions.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded: Yes and No; the suggestion options wait as above)
+src/permissions/cards/ConsentBodyText.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded; ctrl+f expand not wired)

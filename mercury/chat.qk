@@ -273,6 +273,42 @@ door function surface(open: composerSurface.Open): bool {
   return true
 }
 
+door function asked(ask: PermissionRequest.Ask) {
+  if (app != null) {
+    app.state.composer = useChatAsks.queued(app.state.composer, ask)
+  }
+}
+
+door function answerOf(id: string): PermissionRequest.Answer | null {
+  if (app == null) {
+    return null
+  }
+  for (const done of app.state.composer.answered) {
+    if (done.id == id) {
+      app.state.composer.answered = app.state.composer.answered.filter(held => held.id != id)
+      return done.answer
+    }
+  }
+  return null
+}
+
+door function sessionAsks(asks: PermissionRequest.Ask[]) {
+  if (app != null) {
+    app.state.composer = useChatAsks.synced(app.state.composer, asks)
+  }
+}
+
+door function sessionAnswers(): PermissionRequest.Answered[] {
+  if (app == null) {
+    return []
+  }
+  const done = app.state.composer.answered.filter(held => held.source == "session")
+  if (done.length > 0) {
+    app.state.composer.answered = app.state.composer.answered.filter(held => held.source != "session")
+  }
+  return done
+}
+
 door function seated(model: string, effort: string, mode: permissionMode.PermissionMode | null) {
   if (app != null) {
     if (model != "") {
