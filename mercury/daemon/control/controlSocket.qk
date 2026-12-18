@@ -93,18 +93,30 @@ function daemonLockPath(): string uses files, shell {
   return `${daemonDir()}/daemon.lock`
 }
 
+type Written = {
+  pid: int,
+  version: string,
+  origin: string,
+  startedAt: int,
+  dir: string,
+  controlSock: string,
+  proto?: int,
+  buildTree: string | null,
+  script?: string,
+  ownerPid: int | null,
+  foreground?: bool,
+  startToken: string | null,
+  persist?: bool,
+  state?: string,
+  stoppingAt?: int,
+}
+
 function recordText(state: daemonHome.DaemonState): string {
-  const value = json.parse(json.stringify(state)) catch {
-    return json.stringify(state)
+  const written: Written = {
+    pid: state.pid, version: state.version, origin: state.origin, startedAt: state.startedAt, dir: state.dir, controlSock: state.controlSock, proto: state.proto, buildTree: state.buildTree,
+    script: state.script, ownerPid: state.ownerPid, foreground: state.foreground, startToken: state.startToken, persist: state.persist, state: state.state, stoppingAt: state.stoppingAt
   }
-  if (value.kind == "map") {
-    for (const key of value.map.keys()) {
-      if (value.map.get(key) == null && key != "buildTree" && key != "ownerPid" && key != "startToken") {
-        value.map.delete(key)
-      }
-    }
-  }
-  return slowOperations.jsonStringify(value, 2)
+  return json.stringify(written, 2)
 }
 
 function writeDaemonState(state: daemonHome.DaemonState) uses files, shell {
