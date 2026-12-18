@@ -68,11 +68,15 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.heap(p)
       if (target == builtin.TO_REAL) { subject(t, b, p, id) } else { operands(t, b, p, id) }
       runtime(p, "rt_real", target == builtin.MAYBE_REAL ? "maybe" : target == builtin.DECIMAL ? "whole" : "parse", 2)
+    case builtin.BITS:
+    case builtin.OF:
+      operands(t, b, p, id)
     case builtin.FLOOR:
     case builtin.ROUND:
     case builtin.TRUNC:
+    case builtin.CEIL:
       operands(t, b, p, id)
-      ilist.number(p, target == builtin.ROUND ? 2 : target == builtin.FLOOR ? 1 : 0)
+      ilist.number(p, target == builtin.ROUND ? 2 : target == builtin.FLOOR ? 1 : target == builtin.CEIL ? 3 : 0)
       runtime(p, "rt_num", "whole", 2)
     case builtin.NAN:
       operands(t, b, p, id)

@@ -437,12 +437,9 @@ function foreign(key: string): string {
   }
   if (key.slice(0, dot) == "math") {
     switch (name) {
-      case "abs": return `write x < 0 ? -x : x: there is no Math.abs`
-      case "pow": return `write a ** b: there is no Math.pow`
-      case "ceil": return `write -Math.floor(-x): there is no Math.ceil`
       case "random": return `take random.bytes(n) in a function that uses random: there is no Math.random`
     }
-    return `call Math.floor, Math.round, Math.trunc, Math.max or Math.min: there is no Math.${name}`
+    return `there is no Math.${name}: LANGUAGE.md lists what Math has`
   }
   switch (name) {
     case "console":

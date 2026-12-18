@@ -1,7 +1,713 @@
-function max(a: int, b: int): int {
+const PI = 3.141592653589793
+const E = 2.718281828459045
+const LN2 = 0.6931471805599453
+const LN10 = 2.302585092994046
+const LOG2E = 1.4426950408889634
+const LOG10E = 0.4342944819032518
+const SQRT2 = 1.4142135623730951
+const SQRT1_2 = 0.7071067811865476
+const TURNS = [0x0000000000000001, 0x45f306dc9c882a53, 0xf84eafa3ea69bb81, 0xb6c52b3278872083, 0xfca2c757bd778ac3, 0x6e48dc74849ba5c0, 0x0c925dd413a32439, 0xfc3bd63962534e7d, 0xd1046bea5d768909, 0xd338e04d68befc82, 0x7323ac7306a673e9, 0x3908bf177bf25076, 0x3ff12fffbc0b301f, 0xde5e2316b414da3e, 0xda6cfd9e4f96136e, 0x9e8c7ecd3cbfd45a, 0xea4f758fd7cbe2f6, 0x7a0e73ef14a525d4, 0xd7f6bf623f1aba10, 0xac06608df8f6d757]
+
+function max<T>(a: T, b: T): T {
   return a > b ? a : b
 }
 
-function min(a: int, b: int): int {
+function min<T>(a: T, b: T): T {
   return a < b ? a : b
+}
+
+function abs<T>(x: T): T {
+  return x < 0 ? 0 - x : x
+}
+
+function sign<T>(x: T): int {
+  return x > 0 ? 1 : x < 0 ? -1 : 0
+}
+
+function highWord(x: float): int {
+  return float.bits(x) >> 32 & 0x7fffffff
+}
+
+function nan(): float {
+  return float.of(0x7ff8000000000000)
+}
+
+function infinity(): float {
+  return float.of(0x7ff0000000000000)
+}
+
+function magnitude(x: float): float {
+  return float.of(float.bits(x) & 0x7fffffffffffffff)
+}
+
+function scale(x: float, by: int): float {
+  let y = x
+  let n = by
+  if (n > 1023) {
+    y = y * float.of(0x7fe0000000000000)
+    n -= 1023
+    if (n > 1023) {
+      y = y * float.of(0x7fe0000000000000)
+      n -= 1023
+      if (n > 1023) {
+        n = 1023
+      }
+    }
+  } else if (n < -1022) {
+    y = y * float.of(0x0360000000000000)
+    n += 969
+    if (n < -1022) {
+      y = y * float.of(0x0360000000000000)
+      n += 969
+      if (n < -1022) {
+        n = -1022
+      }
+    }
+  }
+  return y * float.of((0x3ff + n) << 52)
+}
+
+function sqrt(x: float): float {
+  const bits = float.bits(x)
+  if (x != x || bits == 0 || bits == 0x8000000000000000 || bits == 0x7ff0000000000000) {
+    return x
+  }
+  if (bits < 0) {
+    return nan()
+  }
+  let e = bits >> 52
+  let m = bits & 0xfffffffffffff
+  if (e == 0) {
+    while (m < 0x10000000000000) {
+      m = m << 1
+      e -= 1
+    }
+    e += 1
+  } else {
+    m = m | 0x10000000000000
+  }
+  e -= 1023
+  if ((e & 1) != 0) {
+    m = m << 1
+  }
+  const half = e >> 1
+  let rest = 0
+  let root = 0
+  for (let i = 53; i >= 0; i -= 1) {
+    rest = (rest << 2) | (i >= 27 ? (m >> (2 * (i - 27))) & 3 : 0)
+    const trial = (root << 2) | 1
+    root = root << 1
+    if (rest >= trial) {
+      rest -= trial
+      root = root | 1
+    }
+  }
+  return float.of(((half + 1023) << 52) + ((root >> 1) + (root & 1) - 0x10000000000000))
+}
+
+function hypot(a: float, b: float): float {
+  const x = magnitude(a)
+  const y = magnitude(b)
+  if (float.bits(x) == 0x7ff0000000000000 || float.bits(y) == 0x7ff0000000000000) {
+    return infinity()
+  }
+  if (x != x || y != y) {
+    return nan()
+  }
+  const most = x > y ? x : y
+  if (most == 0) {
+    return 0.0
+  }
+  const first = x / most
+  const second = y / most
+  return sqrt(first * first + second * second) * most
+}
+
+function exp(x: float): float {
+  if (x != x) {
+    return x
+  }
+  if (x > float.of(0x40862e42fefa39ef)) {
+    return infinity()
+  }
+  if (x < float.of(0xc0874910d52d3051)) {
+    return 0.0
+  }
+  const hx = highWord(x)
+  let hi = x
+  let lo = 0.0
+  let k = 0
+  if (hx > 0x3fd62e42) {
+    if (hx < 0x3ff0a2b2) {
+      if (x == 1) {
+        return E
+      }
+      k = x < 0 ? -1 : 1
+    } else {
+      k = Math.trunc(float.of(0x3ff71547652b82fe) * x + (x < 0 ? -0.5 : 0.5))
+    }
+    hi = x - k * float.of(0x3fe62e42fee00000)
+    lo = k * float.of(0x3dea39ef35793c76)
+  } else if (hx < 0x3e300000) {
+    return 1.0 + x
+  }
+  const r = hi - lo
+  const t = r * r
+  const c = r - t * (float.of(0x3fc555555555553e) + t * (float.of(0xbf66c16c16bebd93) + t * (float.of(0x3f11566aaf25de2c) + t * (float.of(0xbebbbd41c5d26bf1) + t * float.of(0x3e66376972bea4d0)))))
+  if (k == 0) {
+    return 1.0 - (r * c / (c - 2.0) - r)
+  }
+  return scale(1.0 - (lo - r * c / (2.0 - c) - hi), k)
+}
+
+function series(f: float): float {
+  const s = f / (2.0 + f)
+  const z = s * s
+  const w = z * z
+  const even = w * (float.of(0x3fd999999997fa04) + w * (float.of(0x3fcc71c51d8e78af) + w * float.of(0x3fc39a09d078c69f)))
+  const odd = z * (float.of(0x3fe5555555555593) + w * (float.of(0x3fd2492494229359) + w * (float.of(0x3fc7466496cb03de) + w * float.of(0x3fc2f112df3e5244))))
+  return odd + even
+}
+
+function log(x: float): float {
+  let bits = float.bits(x)
+  if (x != x || bits == 0x7ff0000000000000) {
+    return x
+  }
+  if (x == 0) {
+    return float.of(0xfff0000000000000)
+  }
+  if (bits < 0) {
+    return nan()
+  }
+  let k = 0
+  if (bits >> 52 == 0) {
+    k = -54
+    bits = float.bits(x * float.of(0x4350000000000000))
+  }
+  k += (bits >> 52) - 1023
+  const hx = (bits >> 32) & 0xfffff
+  const i = (hx + 0x95f64) & 0x100000
+  const f = float.of(((hx | (i ^ 0x3ff00000)) << 32) | (bits & 0xffffffff)) - 1.0
+  k += i >> 20
+  const hi = float.of(0x3fe62e42fee00000)
+  const lo = float.of(0x3dea39ef35793c76)
+  if ((0xfffff & (2 + hx)) < 3) {
+    if (f == 0) {
+      return k == 0 ? 0.0 : k * hi + k * lo
+    }
+    const small = f * f * (0.5 - float.of(0x3fd5555555555555) * f)
+    return k == 0 ? f - small : k * hi - (small - k * lo - f)
+  }
+  const s = f / (2.0 + f)
+  const R = series(f)
+  if (((hx - 0x6147a) | (0x6b851 - hx)) > 0) {
+    const hfsq = 0.5 * f * f
+    return k == 0 ? f - (hfsq - s * (hfsq + R)) : k * hi - (hfsq - (s * (hfsq + R) + k * lo) - f)
+  }
+  return k == 0 ? f - s * (f - R) : k * hi - (s * (f - R) - k * lo - f)
+}
+
+function log2(x: float): float {
+  let bits = float.bits(x)
+  if (x != x || bits == 0x7ff0000000000000) {
+    return x
+  }
+  if (x == 0) {
+    return float.of(0xfff0000000000000)
+  }
+  if (bits < 0) {
+    return nan()
+  }
+  if (bits == 0x3ff0000000000000) {
+    return 0.0
+  }
+  let k = 0
+  if (bits >> 52 == 0) {
+    k = -54
+    bits = float.bits(x * float.of(0x4350000000000000))
+  }
+  const hx = (bits >> 32) + 0x95f62
+  k += (hx >> 20) - 0x3ff
+  const f = float.of((((hx & 0xfffff) + 0x3fe6a09e) << 32) | (bits & 0xffffffff)) - 1.0
+  const hfsq = 0.5 * f * f
+  const r = f / (2.0 + f) * (hfsq + series(f))
+  const hi = float.of(float.bits(f - hfsq) & 0xffffffff00000000)
+  const lo = f - hi - hfsq + r
+  const head = hi * float.of(0x3ff7154765200000)
+  const tail = (lo + hi) * float.of(0x3de705fc2eefa200) + lo * float.of(0x3ff7154765200000)
+  const y = 0.0 + k
+  const w = y + head
+  return tail + (y - w + head) + w
+}
+
+function log10(x: float): float {
+  let bits = float.bits(x)
+  if (x != x || bits == 0x7ff0000000000000) {
+    return x
+  }
+  if (x == 0) {
+    return float.of(0xfff0000000000000)
+  }
+  if (bits < 0) {
+    return nan()
+  }
+  let k = 0
+  if (bits >> 52 == 0) {
+    k = -54
+    bits = float.bits(x * float.of(0x4350000000000000))
+  }
+  k += (bits >> 52) - 1023
+  const i = k < 0 ? 1 : 0
+  const y = 0.0 + (k + i)
+  const m = float.of(((((bits >> 32) & 0xfffff) | ((0x3ff - i) << 20)) << 32) | (bits & 0xffffffff))
+  const z = y * float.of(0x3d59fef311f12b36) + float.of(0x3fdbcb7b1526e50e) * log(m)
+  return z + y * float.of(0x3fd34413509f6000)
+}
+
+function pow(x: float, y: float): float {
+  if (y == 0 || x == 1) {
+    return 1.0
+  }
+  if (y == 1) {
+    return x
+  }
+  if (x != x || y != y) {
+    return nan()
+  }
+  const whole = magnitude(y)
+  const large = whole >= float.of(0x43e0000000000000)
+  const count = large ? 0 : Math.trunc(whole)
+  const odd = !large && whole < float.of(0x4340000000000000) && whole == count && (count & 1) == 1
+  if (x == 0) {
+    if (y < 0) {
+      return float.bits(x) < 0 && odd ? float.of(0xfff0000000000000) : infinity()
+    }
+    return float.bits(x) < 0 && odd ? x : 0.0
+  }
+  if (float.bits(whole) == 0x7ff0000000000000) {
+    if (x == -1) {
+      return 1.0
+    }
+    return (magnitude(x) < 1) == (y > 0) ? 0.0 : infinity()
+  }
+  if (float.bits(magnitude(x)) == 0x7ff0000000000000) {
+    if (x < 0) {
+      return pow(1.0 / x, 0.0 - y)
+    }
+    return y < 0 ? 0.0 : infinity()
+  }
+  if (y == 0.5) {
+    return sqrt(x)
+  }
+  if (y == -0.5) {
+    return 1.0 / sqrt(x)
+  }
+  if (x < 0 && (large ? false : whole != count)) {
+    return nan()
+  }
+  const minus = x < 0 && odd
+  const ax = magnitude(x)
+  const ix = highWord(ax)
+  const iy = highWord(y)
+  const up = infinity()
+  let t1 = 0.0
+  let t2 = 0.0
+  if (iy > 0x41e00000) {
+    if (ix < 0x3fefffff) {
+      return y < 0 ? (minus ? 0.0 - up : up) : 0.0
+    }
+    if (ix > 0x3ff00000) {
+      return y > 0 ? (minus ? 0.0 - up : up) : 0.0
+    }
+    const t = ax - 1.0
+    const w = t * t * (0.5 - t * (float.of(0x3fd5555555555555) - t * 0.25))
+    const u = float.of(0x3ff7154760000000) * t
+    const v = t * float.of(0x3e54ae0bf85ddf44) - w * float.of(0x3ff71547652b82fe)
+    t1 = float.of(float.bits(u + v) & 0xffffffff00000000)
+    t2 = v - (t1 - u)
+  } else {
+    let n = 0
+    let scaled = ax
+    let hx = ix
+    if (hx < 0x100000) {
+      scaled = ax * float.of(0x4340000000000000)
+      n = -53
+      hx = highWord(scaled)
+    }
+    n += (hx >> 20) - 0x3ff
+    const j = hx & 0xfffff
+    hx = j | 0x3ff00000
+    let k = 0
+    if (j > 0x3988e) {
+      if (j < 0xbb67a) {
+        k = 1
+      } else {
+        n += 1
+        hx -= 0x100000
+      }
+    }
+    scaled = float.of((hx << 32) | (float.bits(scaled) & 0xffffffff))
+    const bp = k == 0 ? 1.0 : 1.5
+    const u = scaled - bp
+    const v = 1.0 / (scaled + bp)
+    const ss = u * v
+    const sh = float.of(float.bits(ss) & 0xffffffff00000000)
+    const th = float.of((((hx >> 1) | 0x20000000) + 0x80000 + (k << 18)) << 32)
+    const tl = scaled - (th - bp)
+    const sl = v * (u - sh * th - sh * tl)
+    let s2 = ss * ss
+    let r = s2 * s2 * (float.of(0x3fe3333333333303) + s2 * (float.of(0x3fdb6db6db6fabff) + s2 * (float.of(0x3fd55555518f264d) + s2 * (float.of(0x3fd17460a91d4101) + s2 * (float.of(0x3fcd864a93c9db65) + s2 * float.of(0x3fca7e284a454eef))))))
+    r += sl * (sh + ss)
+    s2 = sh * sh
+    const high = float.of(float.bits(3.0 + s2 + r) & 0xffffffff00000000)
+    const low = r - (high - 3.0 - s2)
+    const product = sh * high
+    const rest = sl * high + low * ss
+    const ph = float.of(float.bits(product + rest) & 0xffffffff00000000)
+    const pl = rest - (ph - product)
+    const zh = float.of(0x3feec709e0000000) * ph
+    const dh = k == 0 ? 0.0 : float.of(0x3fe2b80340000000)
+    const zl = float.of(0xbe3e2fe0145b01f5) * ph + pl * float.of(0x3feec709dc3a03fd) + (k == 0 ? 0.0 : float.of(0x3e4cfdeb43cfd006))
+    const t = 0.0 + n
+    t1 = float.of(float.bits(zh + zl + dh + t) & 0xffffffff00000000)
+    t2 = zl - (t1 - t - dh - zh)
+  }
+  const y1 = float.of(float.bits(y) & 0xffffffff00000000)
+  const pl = (y - y1) * t1 + y * t2
+  let ph = y1 * t1
+  let z = pl + ph
+  const j = float.bits(z) >> 32
+  const i = float.bits(z) & 0xffffffff
+  if (z >= 1024) {
+    if (((j - 0x40900000) | i) != 0 || pl + float.of(0x3c971547652b82fe) > z - ph) {
+      return minus ? 0.0 - up : up
+    }
+  } else if ((j & 0x7fffffff) >= 0x4090cc00 && z < 0) {
+    if (z < -1075 || pl <= z - ph) {
+      return minus ? -0.0 : 0.0
+    }
+  }
+  const top = j & 0x7fffffff
+  let k = (top >> 20) - 0x3ff
+  let n = 0
+  if (top > 0x3fe00000) {
+    n = (j & 0xffffffff) + (0x100000 >> (k + 1))
+    k = ((n & 0x7fffffff) >> 20) - 0x3ff
+    const t = float.of((n & 0xffffffff & (-1 ^ (0xfffff >> k))) << 32)
+    n = ((n & 0xfffff) | 0x100000) >> (20 - k)
+    if (z < 0) {
+      n = 0 - n
+    }
+    ph -= t
+  }
+  const t = float.of(float.bits(pl + ph) & 0xffffffff00000000)
+  const u = t * float.of(0x3fe62e4300000000)
+  const v = (pl - (t - ph)) * float.of(0x3fe62e42fefa39ef) + t * float.of(0xbe205c610ca86c39)
+  z = u + v
+  const w = v - (z - u)
+  const tt = z * z
+  const tail = z - tt * (float.of(0x3fc555555555553e) + tt * (float.of(0xbf66c16c16bebd93) + tt * (float.of(0x3f11566aaf25de2c) + tt * (float.of(0xbebbbd41c5d26bf1) + tt * float.of(0x3e66376972bea4d0)))))
+  const r = z * tail / (tail - 2.0) - (w + z * w)
+  z = scale(1.0 - (r - z), n)
+  return minus ? 0.0 - z : z
+}
+
+function kernelSin(x: float, y: float, tailed: bool): float {
+  if (highWord(x) < 0x3e400000 && Math.trunc(x) == 0) {
+    return x
+  }
+  const z = x * x
+  const v = z * x
+  const r = float.of(0x3f8111111110f8a6) + z * (float.of(0xbf2a01a019c161d5) + z * (float.of(0x3ec71de357b1fe7d) + z * (float.of(0xbe5ae5e68a2b9ceb) + z * float.of(0x3de5d93a5acfd57c))))
+  if (!tailed) {
+    return x + v * (float.of(0xbfc5555555555549) + z * r)
+  }
+  return x - (z * (0.5 * y - v * r) - y - v * float.of(0xbfc5555555555549))
+}
+
+function kernelCos(x: float, y: float): float {
+  const ix = highWord(x)
+  if (ix < 0x3e400000 && Math.trunc(x) == 0) {
+    return 1.0
+  }
+  const z = x * x
+  const r = z * (float.of(0x3fa555555555554c) + z * (float.of(0xbf56c16c16c15177) + z * (float.of(0x3efa01a019cb1590) + z * (float.of(0xbe927e4f809c52ad) + z * (float.of(0x3e21ee9ebdb4b1c4) + z * float.of(0xbda8fae9be8838d4))))))
+  if (ix < 0x3fd33333) {
+    return 1.0 - (0.5 * z - (z * r - x * y))
+  }
+  const qx = ix > 0x3fe90000 ? 0.28125 : float.of((ix - 0x200000) << 32)
+  const hz = 0.5 * z - qx
+  return 1.0 - qx - (hz - (z * r - x * y))
+}
+
+function wide(x: float, part: int): float {
+  const bits = float.bits(x)
+  const power = ((bits >> 52) & 0x7ff) - 1075
+  const ix = (bits & 0xfffffffffffff) | 0x10000000000000
+  const digit = (power + 61) >> 6
+  const turn = (power + 61) & 63
+  const back = 64 - turn
+  const mask = turn == 0 ? 0 : (1 << turn) - 1
+  const last = digit + 4 < TURNS.length ? TURNS[digit + 4] : 0
+  const z0 = turn == 0 ? TURNS[digit] : (TURNS[digit] << turn) | ((TURNS[digit + 1] >> back) & mask)
+  const z1 = turn == 0 ? TURNS[digit + 1] : (TURNS[digit + 1] << turn) | ((TURNS[digit + 2] >> back) & mask)
+  const z2 = turn == 0 ? TURNS[digit + 2] : (TURNS[digit + 2] << turn) | ((TURNS[digit + 3] >> back) & mask)
+  const z3 = turn == 0 ? TURNS[digit + 3] : (TURNS[digit + 3] << turn) | ((last >> back) & mask)
+  const sign = 0x8000000000000000
+  const z2lo = z2 * ix
+  const third = z2lo + umulh(z3, ix)
+  const z1lo = z1 * ix
+  const middle = z1lo + umulh(z2, ix)
+  const second = middle + ((third ^ sign) < (z2lo ^ sign) ? 1 : 0)
+  const carried = ((middle ^ sign) < (z1lo ^ sign) ? 1 : 0) + (second == 0 && middle != 0 ? 1 : 0)
+  const first = z0 * ix + umulh(z1, ix) + carried
+  let octant = (first >> 61) & 7
+  let a = (first << 3) | ((second >> 61) & 7)
+  let b = (second << 3) | ((third >> 61) & 7)
+  let c = third << 3
+  const odd = (octant & 1) == 1
+  if (odd) {
+    octant = (octant + 1) & 7
+    c = 0 - c
+    b = (b ^ -1) + (c == 0 ? 1 : 0)
+    a = (a ^ -1) + (c == 0 && b == 0 ? 1 : 0)
+  }
+  let skipped = 0
+  while (a == 0 && skipped < 128) {
+    a = b
+    b = c
+    c = 0
+    skipped += 64
+  }
+  let zeros = 0
+  while (zeros < 63 && (a << zeros) >= 0) {
+    zeros += 1
+  }
+  const whole = zeros == 0 ? a : (a << zeros) | ((b >> (64 - zeros)) & ((1 << zeros) - 1))
+  const z = a == 0 ? 0.0 : float.of(((whole >> 11) & 0xfffffffffffff) | ((1022 - zeros - skipped) << 52))
+  if (part == 0) {
+    return 0.0 + (octant >> 1)
+  }
+  const turned = z * (part == 1 ? float.of(0x3fe921fb54442d18) : float.of(0x3c81a62633145c07))
+  return odd ? 0.0 - turned : turned
+}
+
+function turned(x: float, which: int): float {
+  const ix = highWord(x)
+  if (ix >= 0x7ff00000) {
+    return nan()
+  }
+  let n = 0
+  let y = x
+  let tail = 0.0
+  if (ix > 0x3fe921fb) {
+    const t = magnitude(x)
+    if (ix > 0x413921fb) {
+      n = Math.trunc(wide(t, 0))
+      y = wide(t, 1)
+      tail = wide(t, 2)
+    } else {
+      n = Math.trunc(t * float.of(0x3fe45f306dc9c883) + 0.5)
+      let r = t - n * float.of(0x3ff921fb54400000)
+      let w = n * float.of(0x3dd0b4611a626331)
+      const j = ix >> 20
+      y = r - w
+      if (j - ((highWord(y) >> 20) & 0x7ff) > 16) {
+        const before = r
+        w = n * float.of(0x3dd0b4611a600000)
+        r = before - w
+        w = n * float.of(0x3ba3198a2e037073) - (before - r - w)
+        y = r - w
+        if (j - ((highWord(y) >> 20) & 0x7ff) > 49) {
+          const earlier = r
+          w = n * float.of(0x3ba3198a2e000000)
+          r = earlier - w
+          w = n * float.of(0x397b839a252049c1) - (earlier - r - w)
+          y = r - w
+        }
+      }
+      tail = r - y - w
+    }
+    if (x < 0) {
+      n = 0 - n
+      y = 0.0 - y
+      tail = 0.0 - tail
+    }
+  }
+  const tailed = ix > 0x3fe921fb
+  const quarter = n & 3
+  if (which == 2) {
+    const s = kernelSin(y, tail, tailed)
+    const c = kernelCos(y, tail)
+    return (quarter & 1) == 0 ? s / c : 0.0 - c / s
+  }
+  const turn = (quarter + which) & 3
+  if (turn == 0) {
+    return kernelSin(y, tail, tailed)
+  }
+  if (turn == 1) {
+    return kernelCos(y, tail)
+  }
+  if (turn == 2) {
+    return 0.0 - kernelSin(y, tail, tailed)
+  }
+  return 0.0 - kernelCos(y, tail)
+}
+
+function sin(x: float): float {
+  return turned(x, 0)
+}
+
+function cos(x: float): float {
+  return turned(x, 1)
+}
+
+function tan(x: float): float {
+  return turned(x, 2)
+}
+
+function atan(x: float): float {
+  const ix = highWord(x)
+  const negative = float.bits(x) < 0
+  if (ix >= 0x44100000) {
+    if (x != x) {
+      return x
+    }
+    const most = float.of(0x3ff921fb54442d18) + float.of(0x3c91a62633145c07)
+    return negative ? 0.0 - most : most
+  }
+  let id = -1
+  let t = x
+  if (ix < 0x3fdc0000) {
+    if (ix < 0x3e200000) {
+      return x
+    }
+  } else {
+    t = magnitude(x)
+    if (ix < 0x3ff30000) {
+      if (ix < 0x3fe60000) {
+        id = 0
+        t = (2.0 * t - 1.0) / (2.0 + t)
+      } else {
+        id = 1
+        t = (t - 1.0) / (t + 1.0)
+      }
+    } else if (ix < 0x40038000) {
+      id = 2
+      t = (t - 1.5) / (1.0 + 1.5 * t)
+    } else {
+      id = 3
+      t = -1.0 / t
+    }
+  }
+  const z = t * t
+  const w = z * z
+  const s1 = z * (float.of(0x3fd555555555550d) + w * (float.of(0x3fc24924920083ff) + w * (float.of(0x3fb745cdc54c206e) + w * (float.of(0x3fb10d66a0d03d51) + w * (float.of(0x3fa97b4b24760deb) + w * float.of(0x3f90ad3ae322da11))))))
+  const s2 = w * (float.of(0xbfc999999998ebc4) + w * (float.of(0xbfbc71c6fe231671) + w * (float.of(0xbfb3b0f2af749a6d) + w * (float.of(0xbfadde2d52defd9a) + w * float.of(0xbfa2b4442c6a6c2f)))))
+  if (id < 0) {
+    return t - t * (s1 + s2)
+  }
+  const high = id == 0 ? float.of(0x3fddac670561bb4f) : id == 1 ? float.of(0x3fe921fb54442d18) : id == 2 ? float.of(0x3fef730bd281f69b) : float.of(0x3ff921fb54442d18)
+  const low = id == 0 ? float.of(0x3c7a2b7f222f65e2) : id == 1 ? float.of(0x3c81a62633145c07) : id == 2 ? float.of(0x3c7007887af0cbbd) : float.of(0x3c91a62633145c07)
+  const found = high - (t * (s1 + s2) - low - t)
+  return negative ? 0.0 - found : found
+}
+
+function atan2(y: float, x: float): float {
+  if (x != x || y != y) {
+    return nan()
+  }
+  if (x == 1) {
+    return atan(y)
+  }
+  const pi = float.of(0x400921fb54442d18)
+  const low = float.of(0x3ca1a62633145c07)
+  const right = float.of(0x3ff921fb54442d18)
+  const below = float.bits(y) < 0
+  const left = float.bits(x) < 0
+  if (y == 0) {
+    return !left ? y : below ? 0.0 - pi : pi
+  }
+  if (x == 0) {
+    return below ? 0.0 - right : right
+  }
+  if (float.bits(magnitude(x)) == 0x7ff0000000000000) {
+    if (float.bits(magnitude(y)) == 0x7ff0000000000000) {
+      const corner = left ? 3.0 * float.of(0x3fe921fb54442d18) : float.of(0x3fe921fb54442d18)
+      return below ? 0.0 - corner : corner
+    }
+    const flat = left ? pi : 0.0
+    return below ? 0.0 - flat : flat
+  }
+  if (float.bits(magnitude(y)) == 0x7ff0000000000000) {
+    return below ? 0.0 - right : right
+  }
+  const k = (highWord(y) - highWord(x)) >> 20
+  let z = 0.0
+  let mirrored = left
+  if (k > 60) {
+    z = right + 0.5 * low
+    mirrored = false
+  } else if (!left || k >= -60) {
+    z = atan(magnitude(y / x))
+  }
+  if (!mirrored) {
+    return below ? 0.0 - z : z
+  }
+  return below ? z - low - pi : pi - (z - low)
+}
+
+function asin(x: float): float {
+  if (x != x || x > 1 || x < -1) {
+    return nan()
+  }
+  return atan2(x, sqrt((1.0 - x) * (1.0 + x)))
+}
+
+function acos(x: float): float {
+  if (x != x || x > 1 || x < -1) {
+    return nan()
+  }
+  return atan2(sqrt((1.0 - x) * (1.0 + x)), x)
+}
+
+function sinh(x: float): float {
+  const t = magnitude(x)
+  if (t < 0.3) {
+    const z = x * x
+    return x + x * z * (float.of(0x3fc5555555555555) + z * (float.of(0x3f81111111111111) + z * (float.of(0x3f2a01a01a01a01a) + z * (float.of(0x3ec71de3a556c734) + z * (float.of(0x3e5ae64567f544e4) + z * float.of(0x3de6124613a86d09))))))
+  }
+  const e = exp(t)
+  const found = t > 22 ? 0.5 * e : 0.5 * (e - 1.0 / e)
+  return x < 0 ? 0.0 - found : found
+}
+
+function cosh(x: float): float {
+  const e = exp(magnitude(x))
+  return 0.5 * (e + 1.0 / e)
+}
+
+function tanh(x: float): float {
+  const t = magnitude(x)
+  if (t < 0.3) {
+    return sinh(x) / cosh(x)
+  }
+  if (t > 22) {
+    return x < 0 ? -1.0 : 1.0
+  }
+  const e = exp(2.0 * t)
+  const found = 1.0 - 2.0 / (e + 1.0)
+  return x < 0 ? 0.0 - found : found
+}
+
+function cbrt(x: float): float {
+  if (x != x || x == 0 || float.bits(magnitude(x)) == 0x7ff0000000000000) {
+    return x
+  }
+  const t = magnitude(x)
+  let guess = exp(log(t) / 3.0)
+  guess = guess - (guess - t / (guess * guess)) / 3.0
+  guess = guess - (guess - t / (guess * guess)) / 3.0
+  return x < 0 ? 0.0 - guess : guess
 }

@@ -82,8 +82,14 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (owner == "float" && name == "parse") {
       return apply(t, b, s, id, "float.parse", [typekey.STRING], builtin.REAL, typekey.FLOAT)
     }
-    if ((owner == "Math" || owner == "math") && (name == "floor" || name == "round" || name == "trunc")) {
-      return apply(t, b, s, id, "Math." + name, [typekey.FLOAT], name == "floor" ? builtin.FLOOR : name == "round" ? builtin.ROUND : builtin.TRUNC, typekey.INT)
+    if ((owner == "Math" || owner == "math") && (name == "floor" || name == "round" || name == "trunc" || name == "ceil")) {
+      return apply(t, b, s, id, "Math." + name, [typekey.FLOAT], name == "floor" ? builtin.FLOOR : name == "round" ? builtin.ROUND : name == "ceil" ? builtin.CEIL : builtin.TRUNC, typekey.INT)
+    }
+    if (owner == "float" && name == "bits") {
+      return apply(t, b, s, id, "float.bits", [typekey.FLOAT], builtin.BITS, typekey.INT)
+    }
+    if (owner == "float" && name == "of") {
+      return apply(t, b, s, id, "float.of", [typekey.INT], builtin.OF, typekey.FLOAT)
     }
     const word = bindings.receiver(t, b, s.module, receiver)
     if (word != owner) {
