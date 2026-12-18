@@ -69,55 +69,5 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     chat.note(command.name == "model" ? crewmateCommands.setModel(seat, args.trim()) : crewmateCommands.setEffort(seat, args.trim()))
     return "done"
   }
-  switch (command.name) {
-    case "clear":
-      return clearCommand.call(chatting)
-    case "compact":
-      return compactCommand.call(args, chatting)
-    case "config":
-      return configCommand.call(command, chatting)
-    case "crewmates":
-      return crewmatesCommand.call(command, args, chatting)
-    case "handoff":
-      return handoffCommand.call(chatting)
-    case "copy":
-      return copyCommand.call(args, chatting)
-    case "context":
-      return contextCommand.call(chatting)
-    case "effort":
-      return effortCommand.call(args, chatting)
-    case "zen":
-      return zenCommand.call(args)
-    case "exit":
-      return "close"
-    case "help":
-      return help.call(command)
-    case "keybindings":
-      return keybindingsCommand.call()
-    case "keys":
-      return keysCommand.call(command)
-    case "model":
-      return modelCommand.call(args, chatting)
-    case "title":
-      return titleCommand.call(args, chatting)
-    case "rules":
-      return rulesCommand.call(chatting)
-    case "caching":
-      return caching.call()
-    case "usage":
-      return usageCommand.call(command, chatting)
-    case "permissions":
-      return unbuilt(command)
-    case "export":
-      return exportCommand.call(command, args, chatting)
-    case "logout":
-      return logoutCommand.call(chatting)
-    case "logins":
-      return loginCommand.call(args, chatting, command)
-    case "mouse":
-      return captured(args)
-    case "palette":
-      return palette.call(command)
-  }
-  return unbuilt(command)
+  return commandList.call(command, args, chatting)
 }

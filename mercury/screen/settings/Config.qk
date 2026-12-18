@@ -251,8 +251,9 @@ function settled(found: Drained) uses files, shell, screen, memory {
   }
 }
 
-function obey() uses files, shell, screen, memory {
+function obey(): processSlashCommand.Answer uses files, shell, screen, memory {
   settled(drained())
+  return "done"
 }
 
 door function watch(): int uses files, shell, screen, clock, memory {

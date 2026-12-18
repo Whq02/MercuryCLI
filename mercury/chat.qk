@@ -455,30 +455,6 @@ function lined(allowCommands: bool, mut chatting: Chatting): int uses files, she
   }
 }
 
-function obeyed(order: string, mut chatting: Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
-  if (order == mercuryModel.ORDER) {
-    return mercuryModel.obey(chatting)
-  }
-  if (order == EffortPopup.EFFORT_POPUP_VIEW) {
-    return effortCommand.obey(chatting)
-  }
-  if (order.startsWith(ExportDialog.ORDER)) {
-    return exportCommand.obey(order.slice(ExportDialog.ORDER.length), chatting)
-  }
-  if (order.startsWith(keysCommand.ORDER)) {
-    keysCommand.obey(order.slice(keysCommand.ORDER.length))
-    return "done"
-  }
-  if (order == Config.ORDER) {
-    Config.obey()
-    return "done"
-  }
-  if (order.startsWith(caching.ORDER)) {
-    return caching.obey(order.slice(caching.ORDER.length))
-  }
-  return rulesCommand.obey(order.slice(RulesView.ORDER.length), chatting)
-}
-
 function commanded(mut chatting: Chatting, line: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
   if (written(line) || line == "/image" || line.startsWith("/image ") || line == "/voice" || line.startsWith("/voice ") || line == "/speak" || line.startsWith("/speak ")) {
     return "raw"
@@ -517,7 +493,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
       words = promptHistory.expandPastedTextRefs(act.text, resolved.pastedContents)
       images = imageParts(resolved.pastedContents)
     }
-    const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? obeyed(words, chatting) : commanded(chatting, words)
+    const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? commandList.obey(words, chatting) : commanded(chatting, words)
     if (ran == "close") {
       const last = draftDue(clock.now(), true)
       if (last != null) {
