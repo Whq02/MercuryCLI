@@ -4,6 +4,9 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     return 0
   }
   const headless = runMode || !screen.isTerminal()
+  if (headless) {
+    settingsEnv.applyMergedConfigEnv()
+  }
   if (!runMode && headless && screen.canAsk()) {
     screen.error("stdout is not attached to a terminal, so this run is non-interactive. Pass run to silence this note, or attach a terminal to get the interactive session.")
   }

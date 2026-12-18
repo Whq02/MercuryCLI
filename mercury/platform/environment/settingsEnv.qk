@@ -1,0 +1,94 @@
+const TRUSTED_SOURCES_BEFORE_POLICY: settingSources.SettingSource[] = ["userSettings", "flagSettings"]
+
+type EnvEntry = { key: string, value: string }
+
+function envText(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  if (value.kind == "string") {
+    return value.string
+  }
+  if (value.kind == "list") {
+    return value.list.map(item => item == null ? "" : envText(item)).join(",")
+  }
+  if (value.kind == "map") {
+    return "[object Object]"
+  }
+  return json.stringify(value)
+}
+
+function environmentValues(settings: json.Value): EnvEntry[] {
+  const top = entryCodec.object(settings)
+  const environment = top == null ? null : top.get("environment") ?? null
+  const holder = entryCodec.object(environment)
+  const fields = entryCodec.object(holder == null ? null : holder.get("values") ?? null)
+  if (fields == null) {
+    return []
+  }
+  let out: EnvEntry[] = []
+  for (const key of fields.keys()) {
+    out.push({ key, value: envText(fields.get(key) ?? null) })
+  }
+  return out
+}
+
+function filterProviderManaged(env: EnvEntry[]): EnvEntry[] uses shell {
+  if (!envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_PROVIDER_MANAGED_BY_HOST"))) {
+    return env
+  }
+  return env.filter(entry => !managedEnvVars.isProviderManagedEnvVar(entry.key))
+}
+
+function applyFiltered(env: EnvEntry[]) uses shell {
+  for (const entry of filterProviderManaged(env)) {
+    shell.setenv(entry.key, entry.value)
+  }
+}
+
+function applySafeConfigEnvironmentVariables() uses files, shell {
+  for (const source of TRUSTED_SOURCES_BEFORE_POLICY) {
+    if (settingSources.isSettingSourceEnabled(source)) {
+      applyFiltered(environmentValues(settings.getSettingsForSource(source)))
+    }
+  }
+  applyFiltered(environmentValues(settings.getSettingsForSource("policySettings")))
+  applyFiltered(environmentValues(settings.getInitialSettings()).filter(entry => managedEnvVars.isSafeEnvVar(entry.key)))
+}
+
+function settingsEnvironmentValues(): EnvEntry[] uses files, shell {
+  let values = environmentValues(settings.getInitialSettings()).filter(entry => !managedEnvVars.isOwnSourceEnvVar(entry.key))
+  let sources = TRUSTED_SOURCES_BEFORE_POLICY.filter(source => settingSources.isSettingSourceEnabled(source))
+  sources.push("policySettings")
+  for (const source of sources) {
+    for (const entry of environmentValues(settings.getSettingsForSource(source))) {
+      if (managedEnvVars.isOwnSourceEnvVar(entry.key)) {
+        values = values.filter(kept => kept.key != entry.key)
+        values.push(entry)
+      }
+    }
+  }
+  return values
+}
+
+function applyConfigEnvironmentVariables() uses files, shell {
+  applyFiltered(settingsEnvironmentValues())
+}
+
+function applyStartupConfigEnvironment() uses files, shell {
+  applySafeConfigEnvironmentVariables()
+  if (trust.checkHasTrustDialogAccepted()) {
+    applyConfigEnvironmentVariables()
+  }
+}
+
+function configEnvironmentIsApplied(): bool uses files, shell {
+  const env = subprocessEnv.subprocessEnv(false)
+  return settingsEnvironmentValues().every(entry => env.get(entry.key) == entry.value)
+}
+
+function applyMergedConfigEnv() uses files, shell {
+  for (const entry of settingsEnvironmentValues()) {
+    shell.setenv(entry.key, entry.value)
+  }
+}
