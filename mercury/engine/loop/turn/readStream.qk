@@ -1,4 +1,3 @@
-const DEADLINE = 300000
 const GLANCE = 100
 
 function display(text: string) uses screen {
@@ -17,45 +16,10 @@ function display(text: string) uses screen {
   }
 }
 
-function cacheKey(request: dialog.Request, road: anthropicClient.Road): string uses shell {
-  let schemas: string[] = []
-  for (const tool of request.tools) {
-    schemas.push(`${tool.name}\0${tool.description}\0${tool.schema}`)
-  }
-  return cacheDomain.mintCacheDomainKey({
-    providerScope: `openai:${road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key"}`,
-    servedModel: request.model,
-    projectPath: shell.env("PWD") ?? "",
-    behaviorContractDigest: cacheDomain.digest(dialog.instructions(request), 16),
-    toolSchemaDigest: cacheDomain.digest(schemas.join("\0"), 16),
-    profileId: ""
-  })
-}
-
 door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
-  let headers: Map<string, string> = new Map()
-  let sender = connectwire.empty()
-  if (target.family != "local") {
-    try {
-      const way = roadList.way(road.kind)
-      if (way != null) {
-        headers = way.sign()
-      } else {
-        const key = typed == null ? signin.credential(account) : typed
-        if (target.auth == "bearer") {
-          headers.set("authorization", `Bearer ${key}`)
-        } else if (target.auth == "basic") {
-          sender = connectwire.client(files.target(), key, random.bytes(16))
-          headers.set("authorization", `Basic ${key}-${key}`)
-        } else {
-          headers.set(target.auth, key)
-        }
-      }
-    } catch (e: modelaccess.Unsigned) {
-      return withRetry.problem("auth", e.why)
-    }
+  let stream = callModelRouter.routedCallModel(target, request, account, typed, road) catch (e: modelaccess.Unsigned) {
+    return withRetry.problem("auth", e.why)
   }
-  let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(target.family == "openai" ? { ...request, cacheKey: cacheKey(request, road) } : request, target, headers, DEADLINE, sender, road, route.bases())
   let newline = false
   const bounded = request.querySource == "compact"
   while (!stream.done && !acp.stopped() && !crew.halted(request.seat ?? "") && !(bounded && foldBound.expired(request.seat ?? "", clock.now()))) {

@@ -65,3 +65,43 @@ function words(refused: Refused): string {
   }
   return ""
 }
+
+const DEADLINE = 300000
+
+function cacheKey(request: dialog.Request, road: anthropicClient.Road): string uses shell {
+  let schemas: string[] = []
+  for (const tool of request.tools) {
+    schemas.push(`${tool.name}\0${tool.description}\0${tool.schema}`)
+  }
+  return cacheDomain.mintCacheDomainKey({
+    providerScope: `openai:${road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key"}`,
+    servedModel: request.model,
+    projectPath: shell.env("PWD") ?? "",
+    behaviorContractDigest: cacheDomain.digest(dialog.instructions(request), 16),
+    toolSchemaDigest: cacheDomain.digest(schemas.join("\0"), 16),
+    profileId: ""
+  })
+}
+
+door function routedCallModel(target: route.Target, request: dialog.Request, account: string, typed: string | null, road: anthropicClient.Road): driver.Stream uses files, shell, network, clock, random, secrets fails modelaccess.Unsigned {
+  if (target.family == "local") {
+    return driver.local(request, target, DEADLINE)
+  }
+  let headers: Map<string, string> = new Map()
+  let sender = connectwire.empty()
+  const way = roadList.way(road.kind)
+  if (way != null) {
+    headers = way.sign()
+  } else {
+    const key = typed == null ? signin.credential(account) : typed
+    if (target.auth == "bearer") {
+      headers.set("authorization", `Bearer ${key}`)
+    } else if (target.auth == "basic") {
+      sender = connectwire.client(files.target(), key, random.bytes(16))
+      headers.set("authorization", `Basic ${key}-${key}`)
+    } else {
+      headers.set(target.auth, key)
+    }
+  }
+  return driver.open(target.family == "openai" ? { ...request, cacheKey: cacheKey(request, road) } : request, target, headers, DEADLINE, sender, road, route.bases())
+}
