@@ -1048,3 +1048,5 @@ src/screen/structured-diff/colorDiff.ts -> mercury/screen/structured-diff/Struct
 src/screen/diff/reviewLayer.ts -> mercury/screen/diff/reviewLayer.qk (the /diff dialog's review keys, comment, resolve and send, are not drawn by screen/diff/DiffDialog.qk yet)
 src/screen/copyedit/copyeditFacts.ts -> mercury/screen/copyedit/copyeditFacts.qk
 src/screen/copyedit/copyeditRows.ts -> mercury/screen/copyedit/copyeditRows.qk
+src/screen/cockpit-gauges/helm-lanes-model/sections.ts -> mercury/screen/cockpit-gauges/helm-lanes-model/helmLanesModelSections.qk
+src/screen/cockpit-gauges/helm-lanes-model/types.ts -> mercury/screen/cockpit-gauges/helm-lanes-model/helmLanesModelTypes.qk (the crew rows come from the board's seats, today's from the crew ledger)

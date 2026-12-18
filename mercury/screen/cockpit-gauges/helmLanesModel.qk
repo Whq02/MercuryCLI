@@ -6,7 +6,9 @@ type LanesModel = {
   sections: helmLanesModelTypes.LanesSectionSpec[],
   shed: string[],
   paintedRows: int,
-  pointer: string | null
+  pointer: string | null,
+  rows: helmFocus.HelmRow[],
+  runsLive: int
 }
 
 function blank(c: int): bool {
@@ -160,11 +162,123 @@ function costOf(s: helmLanesModelTypes.LanesSectionSpec, chrome: int): int {
   return n
 }
 
-function soloOf(input: helmLanesModelTypes.LanesInput): bool {
-  return input.crew.length == 0 && input.viewingCrewmateTaskId == null && input.mainChatTaskId == null
+const CREW_ROWS = 6
+
+const RUNS_ROWS = 4
+
+function runsOf(tasks: helmLanesModelTypes.RunRow[], roster: connectorTypes.WorkRowV1[]): helmLanesModelTypes.RunRow[] {
+  let all: helmLanesModelTypes.RunRow[] = [...tasks]
+  for (const row of roster) {
+    if (!tasks.some(t => t.id == row.id) && (row.kind == "shell" || row.kind == "monitor") && workCounts.workRowRuns(row)) {
+      all.push({ id: row.id, title: row.name, status: row.status == "pending" ? "pending" : "running", kind: row.kind == "monitor" ? "monitor" : "shell", startedAtMs: row.startTime })
+    }
+  }
+  const live = all.filter(r => r.status == "running").sort((a, b) => a.startedAtMs - b.startedAtMs)
+  const rest = all.filter(r => r.status != "running").sort((a, b) => a.startedAtMs - b.startedAtMs)
+  return [...live, ...rest]
 }
 
-const CREW_ROWS = 6
+function planningObjectiveOf(snap: runKernel.RunSnapshot | null): string | null {
+  if (snap == null || !snap.substantive || runKernel.isTerminalLifecycle(snap.lifecycle) || snap.deliverables.length < 2 || snap.deliverables.some(d => d.state == "done")) {
+    return null
+  }
+  return snap.objective
+}
+
+function workDigestOf(snap: runKernel.RunSnapshot | null, ledger: helmLanesModelTypes.WorkLedgerRow[], rowW: int, planningObjective: string | null, tok: mercuryTokens.Tokens): helmLanesModelTypes.WorkDigest | null {
+  if (snap == null || !snap.substantive || snap.lifecycle == "cancelled") {
+    return null
+  }
+  const w = max(8, rowW - 2)
+  const cont = max(6, w - 2)
+  let rows: helmLanesModelTypes.WorkLine[] = []
+  const pushWrapped = (prefix: string, text: string, color: int, maxRows: int) => {
+    const parts = wrapRailRows(text, cont, maxRows)
+    for (let i = 0; i < parts.length; i += 1) {
+      rows.push({ text: i == 0 ? `${prefix}${parts[i]}` : `  ${parts[i]}`, color })
+    }
+  }
+  pushWrapped("", snap.objective, tok.textPrimary, 3)
+  const doneCount = snap.deliverables.filter(d => d.state == "done").length
+  const terminal = snap.lifecycle == "completed"
+  let statusBits = [terminal ? "done" : snap.phase]
+  if (snap.deliverables.length > 0) {
+    statusBits.push(`${doneCount}/${snap.deliverables.length}`)
+  }
+  if (snap.unresolvedBadEffects > 0) {
+    statusBits.push(`${snap.unresolvedBadEffects}!`)
+  }
+  rows.push({ text: glyphs.truncateToWidth(statusBits.join(" "), w), color: tok.textSecondary })
+  if (planningObjective != null && snap.objective == planningObjective) {
+    pushWrapped("", "plan: edit /runs or steer by typing", tok.textMuted, 2)
+  }
+  const active = snap.deliverables.find(d => d.state == "in-progress")
+  if (active != null && !terminal) {
+    pushWrapped(`${glyphs.GLYPH.busy} `, active.title != "" ? active.title : active.id, tok.success, 2)
+  }
+  const blocker = snap.blocker
+  if (blocker != null) {
+    pushWrapped(`${glyphs.GLYPH.circledBullet} `, `${blocker.ownedBy}: ${blocker.description}`, tok.warning, 2)
+  } else if (snap.nextAction != "") {
+    pushWrapped("\u{2192} ", snap.nextAction, tok.success, 3)
+  }
+  const vState = snap.verification.state
+  const vColor = vState == "verified" ? tok.success : vState == "failed" ? tok.failure : tok.warning
+  if (snap.changedPaths.length > 0) {
+    const first = paths.basename(files.system() == "windows" ? "windows" : "posix", snap.changedPaths[0])
+    const extra = snap.totalChangedPaths - 1
+    rows.push({ text: glyphs.truncateToWidth(`\u{b1} ${first}${extra > 0 ? ` +${extra}` : ""}`, w), color: tok.textSecondary })
+    rows.push({ text: glyphs.truncateToWidth(`checks: ${vState}`, w), color: vColor })
+  } else if (terminal || vState != "unverified") {
+    rows.push({ text: glyphs.truncateToWidth(`checks: ${vState}`, w), color: vColor })
+  }
+  const openIds = ledger.filter(t => t.status != "completed").map(t => t.id)
+  const isDepBlocked = (id: string): bool => {
+    for (const t of ledger) {
+      if (t.id == id) {
+        return t.blockedBy.some(b => openIds.includes(b))
+      }
+    }
+    return false
+  }
+  if (!terminal) {
+    const queued = snap.deliverables.find(d => d.state == "open" && !isDepBlocked(d.id))
+    if (queued != null) {
+      pushWrapped(`${glyphs.GLYPH.pending} `, queued.title != "" ? queued.title : queued.id, tok.textSecondary, 2)
+    }
+    const activeId = active?.id ?? ""
+    const depBlocked = snap.deliverables.find(d => (d.state == "open" || d.state == "in-progress") && d.id != activeId && isDepBlocked(d.id))
+    if (depBlocked != null) {
+      pushWrapped(`${glyphs.GLYPH.circledBullet} `, depBlocked.title != "" ? depBlocked.title : depBlocked.id, tok.warning, 2)
+    }
+  }
+  if (terminal && snap.nextAction == "") {
+    rows.push({ text: glyphs.truncateToWidth("review: /diff", w), color: tok.success })
+  }
+  return { rows, doneCount, total: snap.deliverables.length, terminal }
+}
+
+function soloOf(input: helmLanesModelTypes.LanesInput): bool {
+  return input.crew.length == 0 && input.viewingCrewmateTaskId == null && input.mainChatTaskId == null && runsOf(input.tasks, input.roster).length == 0
+}
+
+function cursorSectionOf(sections: helmLanesModelTypes.LanesSectionSpec[], cursorRow: helmFocus.HelmRow | null): string | null {
+  if (cursorRow == null) {
+    return null
+  }
+  const sig = helmFocus.helmRowSig(cursorRow)
+  for (const s of sections) {
+    for (const r of s.rows) {
+      if (r.kind != "text") {
+        const row = r.row
+        if (row != null && helmFocus.helmRowSig(row) == sig) {
+          return s.key
+        }
+      }
+    }
+  }
+  return null
+}
 
 function crewRowsOf(sessionCrew: helmLanesModelTypes.CrewSeat[]): helmLanesModelTypes.CrewRow[] {
   return crewFacts.crewmatesOf(sessionCrew).map(facts => ({ id: facts.id, label: facts.name, status: facts.status, facts }))
@@ -190,7 +304,8 @@ function orderCrew(crewRows: helmLanesModelTypes.CrewRow[], keptIds: string[]): 
 
 function ordered(facts: helmLanesModelSections.SectionFacts): helmLanesModelTypes.LanesSectionSpec[] {
   let built: helmLanesModelTypes.LanesSectionSpec[] = []
-  for (const s of [helmLanesModelSections.crewSection(facts), helmLanesModelSections.recentSection(facts), helmLanesModelSections.workbenchSection(facts), helmLanesModelSections.nextSection(facts), helmLanesModelSections.filesSection(facts), helmLanesModelSections.phoneSection(facts), helmLanesModelSections.glanceSection(facts)]) {
+  const solo = facts.solo ? [helmLanesModelSections.workSection(facts), helmLanesModelSections.recentSection(facts), helmLanesModelSections.missionSection(facts), helmLanesModelSections.workbenchSection(facts), helmLanesModelSections.nextSection(facts), helmLanesModelSections.filesSection(facts), helmLanesModelSections.saturnSection(facts), helmLanesModelSections.phoneSection(facts), helmLanesModelSections.glanceSection(facts)] : [helmLanesModelSections.crewSection(facts), helmLanesModelSections.workSection(facts), helmLanesModelSections.runsSection(facts), helmLanesModelSections.workbenchSection(facts), helmLanesModelSections.filesSection(facts), helmLanesModelSections.saturnSection(facts), helmLanesModelSections.phoneSection(facts), helmLanesModelSections.glanceSection(facts)]
+  for (const s of solo) {
     if (s != null) {
       built.push(s)
     }
@@ -217,8 +332,13 @@ function buildLanesModel(input: helmLanesModelTypes.LanesInput): LanesModel {
   }
   const crewEntries: helmLanesModelTypes.CrewEntry[] = orderCrew(crewRowsOf(input.crew), keptIds).map(row => ({ kind: "task", row }))
   const crewShown = crewEntries.slice(0, CREW_ROWS)
+  const runsAll = runsOf(input.tasks, input.roster)
+  const runsShown = runsAll.slice(0, RUNS_ROWS)
+  const runsLive = runsAll.filter(r => r.status == "running").length
+  const work = workDigestOf(input.workRunSnap, input.ledger, rowW, planningObjectiveOf(input.workRunSnap), tok)
   const facts: helmLanesModelSections.SectionFacts = {
     input, tok, accent: input.accent, nowMs: input.nowMs, keptIds, crewEntries, crewShown, crewMore: crewEntries.length - crewShown.length,
+    runsShown, runsMore: runsAll.length - runsShown.length, runsLive, work,
     viewingChild: viewing != null, mainChatTint: themeTheme.lerpHex(tok.success, tok.surface1, 78),
     workbenchRows, solo, mission: input.missionCondition, hintCap: helmDensity.hintBudget(density)
   }
@@ -226,6 +346,10 @@ function buildLanesModel(input: helmLanesModelTypes.LanesInput): LanesModel {
   const chrome = boxed ? 3 : 2
   const shedCeiling = input.availRows
   let mustKeep: string[] = helmDensity.HELM_DENSITY_FLOOR.concat(density.keep)
+  const cursorSection = cursorSectionOf(built, input.cursorRow)
+  if (cursorSection != null) {
+    mustKeep.push(cursorSection)
+  }
   let shedSet: string[] = []
   let spent = 0
   for (const s of built) {
@@ -265,5 +389,16 @@ function buildLanesModel(input: helmLanesModelTypes.LanesInput): LanesModel {
       pointer = words
     }
   }
-  return { boxed, rowW, solo, density, sections, shed: shedSet, paintedRows, pointer }
+  let rows: helmFocus.HelmRow[] = []
+  for (const section of sections) {
+    for (const r of section.rows) {
+      if (r.kind != "text") {
+        const row = r.row
+        if (row != null) {
+          rows.push(row)
+        }
+      }
+    }
+  }
+  return { boxed, rowW, solo, density, sections, shed: shedSet, paintedRows, pointer, rows, runsLive }
 }

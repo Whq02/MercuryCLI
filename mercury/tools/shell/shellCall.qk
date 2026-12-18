@@ -64,6 +64,7 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
     web: webContent.shellWebContentNotice(input.command)
   }
   shellTaskState.enrol({
+    kind: "bash",
     id, command: input.command, description: input.description == "" ? input.command : input.description, seat, toolUseId,
     frame: line, env, confined, pump: windows, outputFile: output, markFile,
     status: "starting", backgrounded: false, notified: false, startTime: p.launched, endTime: 0, code: 0,

@@ -3,9 +3,19 @@ type CrewSeat = {
   selector: string, input: int, output: int, spent: int, phase: crewmateWait.CrewmateWaitV1 | null, reason: string, wait: string, next: string, description: string, cleared: bool, recent?: renderToolActivity.ToolActivity[]
 }
 
+type RunKind = "shell" | "monitor" | "run"
+
+type RunRow = { id: string, title: string, status: string, kind: RunKind, startedAtMs: int }
+
 type CrewRow = { id: string, label: string, status: string, facts: crewFacts.CrewmateFacts }
 
 type CrewEntry = { kind: "task", row: CrewRow }
+
+type WorkLedgerRow = { id: string, status: string, blockedBy: string[] }
+
+type WorkLine = { text: string, color: int }
+
+type WorkDigest = { rows: WorkLine[], doneCount: int, total: int, terminal: bool }
 
 type GlanceReads = {
   sessionModel: string,
@@ -33,14 +43,20 @@ type LanesInput = {
   mergedVitals: bool,
   availRows: int,
   activity: helmDensity.ActivityState,
+  cursorRow: helmFocus.HelmRow | null,
   crew: CrewSeat[],
   viewingCrewmateTaskId: string | null,
   mainChatTaskId: string | null,
+  tasks: RunRow[],
+  roster: connectorTypes.WorkRowV1[],
+  workRunSnap: runKernel.RunSnapshot | null,
+  ledger: WorkLedgerRow[],
   lastSentPrompt: string | null,
   recent: transcriptEntries.SessionListing[] | null,
   filesOff: bool,
   filesFolder: string,
   missionCondition: string | null,
+  wakeGlance: saturn.SaturnWakeGlanceV1 | null,
   phone: phoneDoorGlance.PhoneReach | null,
   glance: GlanceReads | null,
   nowMs: int,
