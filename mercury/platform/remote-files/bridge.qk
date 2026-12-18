@@ -9,7 +9,7 @@ failure RemoteRefused { message: string }
 
 type Validation = { result: bool, message: string, errorCode: int }
 
-type RemoteAsk = ((path: string) => permissions.PermissionResult uses files, shell, clock, random, screen) | null
+type RemoteAsk = ((path: string) => permissions.PermissionResult uses files, shell, clock, random, screen, secrets, network) | null
 
 type Gated = { here: bool, spellings: string[][] }
 
@@ -179,7 +179,7 @@ function narrowingDenial(decision: permissions.PermissionResult): bool {
   return decision.behavior == "deny" && rule != null && rule.ruleBehavior == "allow"
 }
 
-function asked(decision: permissions.PermissionResult, form: string, mut answered: string[], ask: RemoteAsk) uses files, shell, clock, random, screen fails RemoteRefused {
+function asked(decision: permissions.PermissionResult, form: string, mut answered: string[], ask: RemoteAsk) uses files, shell, clock, random, screen, secrets, network fails RemoteRefused {
   const rule = ruleOf(decision)
   if (decision.behavior != "ask" || rule == null || answered.includes(ruleKey(rule))) {
     return
@@ -191,7 +191,7 @@ function asked(decision: permissions.PermissionResult, form: string, mut answere
   }
 }
 
-function gate(toolName: string, t: target.RemoteTarget, toolType: string, rules: permissions.ToolPermissionContext, ask: RemoteAsk): Gated uses files, shell, clock, random, screen fails RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
+function gate(toolName: string, t: target.RemoteTarget, toolType: string, rules: permissions.ToolPermissionContext, ask: RemoteAsk): Gated uses files, shell, clock, random, screen, secrets, network fails RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
   const written = target.formatRemotePath(t)
   let answered = filesystem.matchingRulesForInput(written, rules, toolType, "ask").map(ruleKey)
   resolveNames(rules, t.authority)
@@ -344,7 +344,7 @@ function hostsRead(rules: permissions.ToolPermissionContext): RemoteRead uses fi
   return { kind: "hosts", path: target.REMOTE_RULE_ROOT, content: rendered.content, numLines: rendered.numLines, names: null, failure: "", size: 0, lead: "", ranges: null }
 }
 
-function remoteReadTarget(written: string, selector: { path: string, ranges: string[] } | null, rules: permissions.ToolPermissionContext, ask: RemoteAsk, listFolders: bool): RemoteRead uses files, shell, clock, random, screen fails RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
+function remoteReadTarget(written: string, selector: { path: string, ranges: string[] } | null, rules: permissions.ToolPermissionContext, ask: RemoteAsk, listFolders: bool): RemoteRead uses files, shell, clock, random, screen, secrets, network fails RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
   let t = target.parseRemotePath(written)
   if (t == null) {
     return hostsRead(rules)
@@ -564,7 +564,7 @@ function joinedLocal(base: string, pieces: string[]): string uses files {
   return out
 }
 
-function remoteMirror(toolName: string, written: string, rules: permissions.ToolPermissionContext, ask: RemoteAsk, depth: int, names: string[] | null, within: string): RemoteMirror uses files, shell, clock, random, screen fails RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
+function remoteMirror(toolName: string, written: string, rules: permissions.ToolPermissionContext, ask: RemoteAsk, depth: int, names: string[] | null, within: string): RemoteMirror uses files, shell, clock, random, screen, secrets, network fails RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
   const given = target.parseRemotePath(written)
   if (given == null) {
     fail RemoteRefused { message: HOSTS_ONLY_IN_READ }
@@ -882,7 +882,7 @@ function remoteEntryRefusal(rawPath: string): string | null {
   return rich == null || rich.subtarget == "" ? null : `${rawPath} names an entry inside an archive or a database on another machine, which Write and Edit do not change.`
 }
 
-function remoteWriteTarget(toolName: string, written: string, rules: permissions.ToolPermissionContext, ask: RemoteAsk): RemoteWriteTarget uses files, shell, clock, random, screen fails RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
+function remoteWriteTarget(toolName: string, written: string, rules: permissions.ToolPermissionContext, ask: RemoteAsk): RemoteWriteTarget uses files, shell, clock, random, screen, secrets, network fails RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
   const t = target.parseRemotePath(written)
   if (t == null) {
     fail RemoteRefused { message: HOSTS_NOT_A_FILE }

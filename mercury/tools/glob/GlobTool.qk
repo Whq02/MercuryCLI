@@ -1,6 +1,4 @@
-const TOOL: tool.Tool = { validateInput: validated, name: "Glob", description: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: globAnswer, isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "path"), checkPermissions: (given, context, seat) => checkPermissions(given, context, seat), maxResultSizeChars: 100000 }
-
-const DEFAULT_RESULT_LIMIT = 100
+const TOOL: tool.Tool = { validateInput: validated, name: "Glob", description: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: globCall.globCall, isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "path"), checkPermissions: (given, context, seat) => checkPermissions(given, context, seat), maxResultSizeChars: 100000 }
 
 type Input = { pattern: string, path: string }
 
@@ -57,29 +55,6 @@ function validated(given: json.Value, use: tool.Use): string uses files, shell {
     return e.why
   }
   return ""
-}
-
-function globAnswer(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock fails tools.Refused {
-  const start = clock.now()
-  const input = read(given)
-  const cwd = filesCwd.getCwd(use.seat)
-  const root = searchRootFor(input, cwd)
-  const found = globSearch.glob(input.pattern, root, DEFAULT_RESULT_LIMIT, 0, use.seat)
-  let filenames: string[] = []
-  for (const file of found.files) {
-    filenames.push(filesPath.toRelativePath(file, cwd))
-  }
-  let content = filenames.length == 0 ? prompts.NO_FILES_FOUND : filenames.join("\n") + (found.truncated ? `\n${prompts.GLOB_TRUNCATED}` : "")
-  if (found.ignored > 0) {
-    content += `\n${prompts.ignoredPathsLine(found.ignored)}`
-  }
-  if (found.incomplete != "") {
-    content += `\n${prompts.incompleteSearch(found.incomplete)}`
-  }
-  const shown = json.parse(json.stringify({ durationMs: clock.now() - start, numFiles: filenames.length, filenames, truncated: found.truncated })) catch {
-    return tool.answer(use, tools.cut(content))
-  }
-  return { kind: "result", id: use.id, text: tools.cut(content), failed: false, toolUseResult: shown }
 }
 
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {

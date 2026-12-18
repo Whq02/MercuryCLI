@@ -1,0 +1,100 @@
+const DEFAULT_RESULT_LIMIT = 100
+
+const MAGIC = regex.compile("[*?[\\]{}\\\\]", "")
+
+type Split = { within: string, remainder: string }
+
+function splitRemotePrefix(pattern: string): Split uses files {
+  const parts = globPattern.normalizeGlobPattern(pattern).split("/")
+  let count = 0
+  while (count < parts.length - 1) {
+    const part = parts[count]
+    if (part == "" || part == "." || part == ".." || regex.test(MAGIC, part)) {
+      break
+    }
+    count += 1
+  }
+  return { within: parts.slice(0, count).join("/"), remainder: parts.slice(count).join("/") }
+}
+
+function output(start: int, filenames: string[], found: globSearch.Globbed): json.Value uses clock {
+  let out: Map<string, json.Value> = new Map()
+  out.set("durationMs", clock.now() - start)
+  out.set("numFiles", filenames.length)
+  out.set("filenames", entryCodec.list(filenames.map(name => { const v: json.Value = name; return v })))
+  out.set("truncated", found.truncated)
+  if (found.ignored > 0) {
+    out.set("ignored", found.ignored)
+  }
+  if (found.incomplete != "") {
+    out.set("incomplete", found.incomplete)
+  }
+  return out
+}
+
+function content(filenames: string[], found: globSearch.Globbed): string {
+  let text = filenames.length == 0 ? prompts.NO_FILES_FOUND : filenames.join("\n") + (found.truncated ? `\n${prompts.GLOB_TRUNCATED}` : "")
+  if (found.ignored > 0) {
+    text += `\n${prompts.ignoredPathsLine(found.ignored)}`
+  }
+  if (found.incomplete != "") {
+    text += `\n${prompts.incompleteSearch(found.incomplete)}`
+  }
+  return text
+}
+
+function remoteCall(start: int, pattern: string, root: string, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, secrets, network fails tools.Refused {
+  const split = splitRemotePrefix(pattern)
+  const names = bridge.remoteSearchNames([split.remainder])
+  const depth = names == null ? 0 : globPattern.globSearchDepth([split.remainder]) ?? 0
+  const ask: bridge.RemoteAsk = path => {
+    let input: Map<string, json.Value> = new Map()
+    input.set("pattern", pattern)
+    input.set("path", path)
+    return toolExecution.canUseTool(GlobTool.TOOL, input, { ...use, id: `${use.id}-resolved` })
+  }
+  let mirror: bridge.RemoteMirror | null = null
+  try {
+    mirror = bridge.remoteMirror("Glob", root, permissionDoor.toolPermissionContext(), ask, depth, names, split.within)
+  } catch (e: bridge.RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
+    fail tools.Refused { why: e.message }
+  }
+  if (mirror == null) {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  try {
+    const found = globSearch.glob(mirror.deeper ? split.remainder : pattern, mirror.dir, DEFAULT_RESULT_LIMIT, 0, use.seat, mirror.rules)
+    const shown = bridge.mirrorRename(mirror, output(start, found.files, found))
+    let filenames: string[] = []
+    const listed = shown != null && shown.kind == "map" ? shown.map.get("filenames") : null
+    if (listed != null && listed.kind == "list") {
+      for (const item of listed.list) {
+        if (item != null && item.kind == "string") {
+          filenames.push(item.string)
+        }
+      }
+    }
+    bridge.mirrorClose(mirror)
+    return { kind: "result", id: use.id, text: tools.cut(content(filenames, found)), failed: false, toolUseResult: shown }
+  } catch (e: tools.Refused) {
+    bridge.mirrorClose(mirror)
+    fail e
+  }
+}
+
+function globCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, secrets, network fails tools.Refused {
+  const start = clock.now()
+  const input = GlobTool.read(given)
+  const remote = target.remoteSearchRoot(input.path == "" ? null : input.path, input.pattern)
+  if (remote != null) {
+    return remoteCall(start, remote.pattern, remote.root, use)
+  }
+  const cwd = filesCwd.getCwd(use.seat)
+  const root = GlobTool.searchRootFor(input, cwd)
+  const found = globSearch.glob(input.pattern, root, DEFAULT_RESULT_LIMIT, 0, use.seat)
+  let filenames: string[] = []
+  for (const file of found.files) {
+    filenames.push(filesPath.toRelativePath(file, cwd))
+  }
+  return { kind: "result", id: use.id, text: tools.cut(content(filenames, found)), failed: false, toolUseResult: output(start, filenames, found) }
+}

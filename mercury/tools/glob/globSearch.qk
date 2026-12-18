@@ -77,7 +77,7 @@ function answered(args: string[], target: string, seat: string): ripgrep.Ripgrep
   }
 }
 
-function glob(filePattern: string, cwd: string, limit: int, offset: int, seat: string): Globbed uses files, shell, clock fails tools.Refused {
+function glob(filePattern: string, cwd: string, limit: int, offset: int, seat: string, rules?: permissions.ToolPermissionContext): Globbed uses files, shell, clock fails tools.Refused {
   const system = filesPath.style()
   let searchDir = cwd
   let rawPattern = filePattern
@@ -117,7 +117,7 @@ function glob(filePattern: string, cwd: string, limit: int, offset: int, seat: s
   }
   const matchAnswer = answered([...matchArgs, ...sharedExcludes], searchDir, seat)
   const universeAnswer = answered([...sharedPrefix, ...sharedExcludes], searchDir, seat)
-  const denial = filesystem.readDenial(permissionDoor.toolPermissionContext(), searchDir)
+  const denial = filesystem.readDenial(rules ?? permissionDoor.toolPermissionContext(), searchDir)
   let readableUniverse: Map<string, bool> = new Map()
   for (const file of universeAnswer.lines) {
     if (!filesystem.readDeniedBy(denial, file)) {
