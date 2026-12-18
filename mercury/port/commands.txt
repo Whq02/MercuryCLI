@@ -178,3 +178,4 @@ src/commands/verbs/usageHistory.ts -> mercury/commands/verbs/usage.qk (folded: m
 src/commands/verbs/auth.ts -> mercury/commands/verbs/auth.qk (login runs ours' sign-in flows; mint waits for the setup-token mode of SignInFlow)
 src/commands/verbs/providerAuth.ts -> mercury/commands/verbs/auth.qk (folded)
 src/commands/verbs/status.tsx -> mercury/commands/verbs/auth.qk (folded: the account and API-provider lines of auth status)
+src/commands/verbs/verbActions.ts -> mercury/commands/verbs/verbActions.qk (the image verb's showAction too)

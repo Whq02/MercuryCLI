@@ -10,6 +10,7 @@ function run(command: string, rest: string[], given: Map<string, string[]>): int
     case "help": return commandHelp.showCommandHelp(rest)
     case "lsp": return subcommands.runGroup(lspVerb.GROUP, rest)
     case "mcp": return subcommands.runGroup(mcp.GROUP, rest)
+    case "image": return subcommands.runAlone(verbActions.IMAGE, rest)
     case "local": return main.ended(main.talk(["local"].concat(rest), false, main.launch(given)))
     case "login": return main.signIn(["login"].concat(rest))
     case "logout": return rest.length == 1 ? signin.remove(rest[0]) : main.invalid()
