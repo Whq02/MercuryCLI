@@ -1,0 +1,5 @@
+type RunnerRestartReason = "crash" | "stop" | "settings" | "relaunch" | "update" | "ended"
+
+function coerceRestartReason(value: string | null): RunnerRestartReason | null {
+  return value == "crash" ? "crash" : value == "stop" ? "stop" : value == "settings" ? "settings" : value == "relaunch" ? "relaunch" : value == "update" ? "update" : value == "ended" ? "ended" : null
+}

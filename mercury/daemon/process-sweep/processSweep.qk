@@ -1,0 +1,51 @@
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+const YEAR = regex.compile("^\\d{4}$", "")
+const CLOCK_TIME = regex.compile("^\\d{1,2}:\\d{2}:\\d{2}$", "")
+const DAY = regex.compile("^\\d{1,2}$", "")
+
+function parseProcessStartToken(token: string): int | null uses files, shell {
+  if (ownerWatch.isProcessStartInstant(token)) {
+    return dates.parse(token.trim()) catch {
+      return null
+    }
+  }
+  const parts = token.trim().split(" ").filter(part => part != "")
+  const year = parts.find(part => regex.test(YEAR, part))
+  const time = parts.find(part => regex.test(CLOCK_TIME, part))
+  let month = -1
+  for (let i = 0; i < parts.length && month < 0; i += 1) {
+    if (MONTHS.includes(parts[i].toLowerCase())) {
+      month = i
+    }
+  }
+  let day: string | null = null
+  for (let i = 0; i < parts.length && day == null; i += 1) {
+    if (regex.test(DAY, parts[i]) && i != month && parts[i] != year) {
+      day = parts[i]
+    }
+  }
+  if (year == null || time == null || month < 0 || day == null) {
+    return null
+  }
+  const clockParts = time.split(":")
+  const civil = dates.instant({ year: parseInt(year) ?? 0, month: MONTHS.indexOf(parts[month].toLowerCase()) + 1, day: parseInt(day) ?? 0, hour: parseInt(clockParts[0]) ?? 0, minute: parseInt(clockParts[1]) ?? 0, second: parseInt(clockParts[2]) ?? 0, milli: 0 })
+  if (civil == null) {
+    return null
+  }
+  return civil - localtime.offset(localtime.load(), civil) * 1000
+}
+
+function tokenBinding(recorded: string | null, observed: string | null): "bound" | "stranger" | "uncertain" uses files, shell {
+  if (recorded == null || recorded.trim() == "" || observed == null || observed.trim() == "") {
+    return "uncertain"
+  }
+  if (recorded == observed) {
+    return "bound"
+  }
+  const left = parseProcessStartToken(recorded)
+  const right = parseProcessStartToken(observed)
+  if (left == null || right == null) {
+    return "uncertain"
+  }
+  return left == right ? "bound" : "stranger"
+}

@@ -136,6 +136,7 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
   shellTaskState.live("turn")
   crew.attach(record)
   joined(record, selector)
+  resumeHydration.hydrateResumedRun(transcriptReader.past(record).history)
   sessionStart.runSessionStartHooks(transcriptReader.past(record).history.length > 0 ? "resumed" : "new", processState.getSessionId(), selector)
   const hooked = sessionStart.takeFirstPrompt()
   let chatting: chat.Chatting = { target, selector, allowed: allowCommands, kept: opened, status: 0, pending: null, effort: effortCommand.session(), prompted: [] }

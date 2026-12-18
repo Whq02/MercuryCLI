@@ -11,11 +11,12 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   if (opened == null) {
     return 70
   }
-  runCoordinator.foldResumedRunForBoot(resolveOwner.processMainOwner())
   runtimePosture.markSessionNonInteractive("oculus", "")
   let chatting: chat.Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null, effort: effortCommand.session(), prompted: [] }
   crew.attach(record)
   useChatSession.joined(record, selector)
+  runCoordinator.foldResumedRunForBoot(resolveOwner.processMainOwner())
+  resumeHydration.hydrateResumedRun(transcriptReader.past(record).history)
   sessionStart.runSessionStartHooks(transcriptReader.past(record).history.length > 0 ? "resumed" : "new", processState.getSessionId(), selector)
   const opening = first != "" ? first : sessionStart.takeFirstPrompt() ?? ""
   if (chat.begin(mouseCapture.isMouseCaptureEnabled(), files.system(), shell.env("TERM_PROGRAM") == "vscode")) {

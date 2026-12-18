@@ -61,7 +61,7 @@ function quoted(text: string): string {
   return json.stringify({ kind: "string", string: text })
 }
 
-function monitorCall(given: json.Value, toolUseId: string, seat: string, route: string, confined: bool): Output uses files, shell, clock, random fails tools.Refused {
+function monitorCall(given: json.Value, toolUseId: string, seat: string, route: string, confined: bool): Output uses files, shell, clock, random, screen fails tools.Refused {
   const args = given != null && given.kind == "map" ? given.map : new Map()
   const description = text(args.get("description"))
   const command = text(args.get("command"))
@@ -100,7 +100,7 @@ function answer(output: Output): string {
   return prompts.monitorStarted(output.taskId, schedule)
 }
 
-door function begin(w: Watch): int uses files, shell, clock {
+door function begin(w: Watch): int uses files, shell, clock, random, screen {
   return jobs.kept(spawn watching(w))
 }
 
@@ -156,7 +156,7 @@ function appended(path: string, piece: string) uses files {
   }
 }
 
-function watching(w: Watch): int uses files, shell, clock {
+function watching(w: Watch): int uses files, shell, clock, random, screen {
   const task = shellTaskState.look(w.id)
   if (task == null) {
     return 0
@@ -170,6 +170,7 @@ function watching(w: Watch): int uses files, shell, clock {
     return 0
   }
   shellTaskState.running(w.id, shell.pid(child))
+  shellTask.recordLaunch(w.id, "monitor", w.persistent)
   let box = watchMailbox.create(w.outputFile, w.route)
   let rate: Rate = { tokens: 0.0 + RATE_BURST, lastRefill: w.began, suppressedCount: 0, suppressedSince: -1, admitted: 0 }
   let stopped = false
@@ -223,9 +224,13 @@ function watching(w: Watch): int uses files, shell, clock {
   return 0
 }
 
-function ended(id: string) {
+function ended(id: string) uses files, shell, clock, random, screen {
   const task = shellTaskState.look(id)
-  if (task == null || !shellTaskState.notify(id)) {
+  if (task == null) {
+    return
+  }
+  shellTask.recordEnded(task, "monitor")
+  if (!shellTaskState.notify(id)) {
     return
   }
   const status = task.status == "killed" ? "stopped" : task.code == 0 ? "completed" : "failed"

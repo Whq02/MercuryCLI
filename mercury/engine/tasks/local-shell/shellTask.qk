@@ -61,9 +61,64 @@ function flat(text: string): string {
   return words.join(" ")
 }
 
+function recordLaunch(id: string, kind: taskLaunchLedger.TaskLaunchKind, persistent: bool) uses files, shell, clock, random, screen {
+  const task = shellTaskState.look(id)
+  if (task == null) {
+    return
+  }
+  taskLaunchLedger.recordTaskLaunch(processState.getSessionId(), { v: 0, taskId: id, kind, toolUseId: task.toolUseId, description: task.description, command: task.command, persistent, outputPath: kind == "monitor" ? null : task.outputFile, pid: task.pid > 0 ? task.pid : null, startToken: null, armedAt: task.startTime })
+}
+
+function backgroundTask(id: string, capAt: int): bool uses files, shell, clock, random, screen {
+  if (!shellTaskState.background(id, capAt)) {
+    return false
+  }
+  recordLaunch(id, "shell", false)
+  return true
+}
+
+function artifactPathFor(task: shellTaskState.LocalShellTaskState): string uses files, shell, random {
+  if (task.toolUseId != "") {
+    const durable = toolResultStorage.getToolResultPath(task.toolUseId, false)
+    if (durable != null && fsOperations.exists(durable)) {
+      return durable
+    }
+  }
+  return task.outputFile
+}
+
+function recordEnded(task: shellTaskState.LocalShellTaskState, kind: string | null) uses files, shell, clock, random, screen {
+  const sessionId = processState.getSessionId()
+  const interrupted = task.killedBy == "interrupt"
+  const outcome = taskOutcomeEnvelope.shellOutcomeState(task.code, interrupted, task.killedBy)
+  taskLaunchLedger.settleTaskLaunch(sessionId, task.id)
+  let envelope: taskOutcomeEnvelope.TaskOutcomeEnvelope = { v: 0, taskId: task.id, taskType: "local_bash", command: task.command, spawnedAs: "confirmed", state: outcome.state, exitCode: task.code, interrupted, startTime: task.startTime, endTime: task.endTime, durationMs: 0, output: { artifactPath: artifactPathFor(task) } }
+  if (kind != null) {
+    envelope.kind = kind
+  }
+  if (task.description != "") {
+    envelope.description = task.description
+  }
+  const reason = outcome.terminationReason
+  if (reason != null) {
+    envelope.terminationReason = reason
+  }
+  if (task.seat != "") {
+    envelope.agentId = task.seat
+  }
+  if (task.verifyCwd != "") {
+    envelope.cwd = task.verifyCwd
+  }
+  taskOutcomeEnvelope.recordTaskOutcome(sessionId, envelope)
+}
+
 function settleEndedShell(id: string) uses files, shell, clock, random, screen {
   const task = shellTaskState.look(id)
-  if (task == null || !shellTaskState.notify(id)) {
+  if (task == null) {
+    return
+  }
+  recordEnded(task, null)
+  if (!shellTaskState.notify(id)) {
     return
   }
   const stopped = task.status == "killed"

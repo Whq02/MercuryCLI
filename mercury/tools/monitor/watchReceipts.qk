@@ -1,0 +1,348 @@
+const COMMAND_WORDS_MAX = 200
+const LABEL_WORDS_MAX = 60
+const NAMED_MAX = 6
+const WATCH_STARTED_LINE = "Monitor started (task "
+const STARTED_TASK = regex.compile("^Monitor started \\(task (\\S+?)[,)]", "")
+const MONITOR_BLOCK = regex.compile("<monitor task=(\"(?:[^\"\\\\]|\\\\.)*\")[^>]*>([\\s\\S]*?)</monitor>", "")
+const ENDED_WORDS = ["[Monitor \"", "[Monitor stopped"]
+const SHELL_TOOL_NAMES = ["Bash", "PowerShell"]
+const STARTED_BACKGROUND_SHELL = regex.compile("(?:Running in the background \\(ID: (\\S+?)\\)|moved this command to the background as task (\\S+?)[;.]|moved to the background with ID: (\\S+?)[;.])", "")
+const SHELL_OUTPUT_PATH = regex.compile("Output: (\\S+\\.output)", "")
+const DEAD_SHELL = regex.compile("\\[Background shell (\\S+?)(?: \"[^\"\\n]*\")? did not survive", "")
+const DEAD_SHELLS = regex.compile("\\[Background shells (\\S+?(?:, \\S+?)*) did not survive", "")
+const TASK_ID_IN_TAG = regex.compile("<task-id>([\\s\\S]*?)</task-id>", "")
+const TOOL_USE_ID_IN_TAG = regex.compile("<tool-use-id>([\\s\\S]*?)</tool-use-id>", "")
+const SPACES = regex.compile("\\s+", "")
+
+type WatchReceipt = { toolUseId: string, taskId: string, description: string, command: string, persistent: bool, armedAt: int, process?: taskLaunchLedger.OrphanProcessFate }
+
+type BackgroundShellReceipt = { toolUseId: string, taskId: string, description: string, command: string, outputPath: string | null, armedAt: int, process?: taskLaunchLedger.OrphanProcessFate }
+
+type Launch = { description: string, command: string, persistent: bool, armedAt: int }
+
+function clampWords(text: string, max: int): string {
+  let count = 0
+  let cut = -1
+  const bytes = text.bytes()
+  for (let i = 0; i < bytes.length; i += 1) {
+    if ((bytes[i] & 192) != 128) {
+      if (count == max - 1) {
+        cut = i
+      }
+      count += 1
+    }
+  }
+  return count > max && cut >= 0 ? `${text.slice(0, cut)}\u{2026}` : text
+}
+
+function commandWords(command: string): string uses shell {
+  return clampWords(redactSecrets.redact(redactSecrets.createSecretRedactor([]), regex.replace(SPACES, command, " ").trim()), COMMAND_WORDS_MAX)
+}
+
+function labelWords(description: string): string {
+  return clampWords(regex.replace(SPACES, description, " ").split("\"").join("'").trim(), LABEL_WORDS_MAX)
+}
+
+function launchOf(part: dialog.Part, at: int, fallbackDescription: string): Launch {
+  const input = wirecore.parse(part.kind == "call" ? part.text : "{}")
+  const description = wirecore.at(input, "description")
+  const command = wirecore.at(input, "command")
+  const persistent = wirecore.at(input, "persistent")
+  return {
+    description: description != null && description.kind == "string" ? description.string : fallbackDescription,
+    command: command != null && command.kind == "string" ? command.string : "",
+    persistent: persistent != null && ((persistent.kind == "bool" && persistent.bool) || (persistent.kind == "string" && persistent.string == "true")),
+    armedAt: at,
+  }
+}
+
+function watchReceipts(history: dialog.Turn[], now: int): WatchReceipt[] {
+  let launches: Map<string, Launch> = new Map()
+  let receipts: WatchReceipt[] = []
+  for (const turn of history) {
+    if (turn.role == "assistant") {
+      for (const part of turn.parts) {
+        if (part.kind == "call" && part.name == MonitorTool.MONITOR_TOOL_NAME && part.id != "") {
+          launches.set(part.id, launchOf(part, turn.at ?? now, "monitor"))
+        }
+      }
+      continue
+    }
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind != "result") {
+        continue
+      }
+      const launch = launches.get(part.id)
+      if (launch == null || !part.text.startsWith(WATCH_STARTED_LINE)) {
+        continue
+      }
+      const m = regex.find(STARTED_TASK, part.text, 0)
+      const taskId = m == null ? null : regex.group(m, part.text, 1)
+      if (taskId != null) {
+        receipts.push({ toolUseId: part.id, taskId, description: launch.description, command: launch.command, persistent: launch.persistent, armedAt: launch.armedAt })
+      }
+    }
+  }
+  return receipts
+}
+
+function backgroundShellReceipts(history: dialog.Turn[], now: int): BackgroundShellReceipt[] {
+  let launches: Map<string, Launch> = new Map()
+  let receipts: BackgroundShellReceipt[] = []
+  let seenTaskIds: string[] = []
+  for (const turn of history) {
+    if (turn.role == "assistant") {
+      for (const part of turn.parts) {
+        if (part.kind == "call" && SHELL_TOOL_NAMES.includes(part.name) && part.id != "") {
+          launches.set(part.id, launchOf(part, turn.at ?? now, ""))
+        }
+      }
+      continue
+    }
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind != "result") {
+        continue
+      }
+      const launch = launches.get(part.id)
+      if (launch == null) {
+        continue
+      }
+      const m = regex.find(STARTED_BACKGROUND_SHELL, part.text, 0)
+      if (m == null) {
+        continue
+      }
+      const taskId = regex.group(m, part.text, 1) ?? regex.group(m, part.text, 2) ?? regex.group(m, part.text, 3)
+      if (taskId == null || seenTaskIds.includes(taskId)) {
+        continue
+      }
+      seenTaskIds.push(taskId)
+      const path = regex.find(SHELL_OUTPUT_PATH, part.text, 0)
+      receipts.push({ toolUseId: part.id, taskId, description: launch.description, command: launch.command, outputPath: path == null ? null : regex.group(path, part.text, 1), armedAt: launch.armedAt })
+    }
+  }
+  return receipts
+}
+
+function readSettled(text: string, mut settled: string[]) {
+  if (text.includes(`<${messageTags.TASK_NOTIFICATION_TAG}>`)) {
+    for (const m of regex.all(TASK_ID_IN_TAG, text)) {
+      const taskId = (regex.group(m, text, 1) ?? "").trim()
+      if (taskId != "") {
+        settled.push(taskId)
+      }
+    }
+    for (const m of regex.all(TOOL_USE_ID_IN_TAG, text)) {
+      const toolUseId = (regex.group(m, text, 1) ?? "").trim()
+      if (toolUseId != "") {
+        settled.push(toolUseId)
+      }
+    }
+  }
+  for (const m of regex.all(MONITOR_BLOCK, text)) {
+    const body = regex.group(m, text, 2) ?? ""
+    if (!ENDED_WORDS.some(words => body.includes(words))) {
+      continue
+    }
+    const quoted = wirecore.parse(regex.group(m, text, 1) ?? "")
+    if (quoted != null && quoted.kind == "string" && quoted.string != "") {
+      settled.push(quoted.string)
+    }
+  }
+  for (const m of regex.all(DEAD_SHELL, text)) {
+    const taskId = regex.group(m, text, 1)
+    if (taskId != null && taskId != "") {
+      settled.push(taskId)
+    }
+  }
+  for (const m of regex.all(DEAD_SHELLS, text)) {
+    for (const taskId of (regex.group(m, text, 1) ?? "").split(", ")) {
+      if (taskId != "") {
+        settled.push(taskId)
+      }
+    }
+  }
+}
+
+function settledWatchIds(history: dialog.Turn[]): string[] {
+  let settled: string[] = []
+  for (const turn of history) {
+    if (turn.role == "assistant") {
+      for (const part of turn.parts) {
+        if (part.kind != "call" || part.name != "TaskStop") {
+          continue
+        }
+        const input = wirecore.parse(part.text)
+        for (const key of ["task_id", "shell_id"]) {
+          const id = wirecore.text(input, key)
+          if (id != "") {
+            settled.push(id)
+          }
+        }
+      }
+      continue
+    }
+    if (turn.role == "user") {
+      let texts: string[] = []
+      for (const part of turn.parts) {
+        if (part.kind == "text") {
+          texts.push(part.text)
+        }
+      }
+      readSettled(texts.join("\n"), settled)
+    }
+  }
+  return settled
+}
+
+function fatesOf(ledger: taskLaunchLedger.OrphanedLaunch[], ended: string[]): Map<string, taskLaunchLedger.OrphanProcessFate> {
+  let fates: Map<string, taskLaunchLedger.OrphanProcessFate> = new Map()
+  for (const taskId of ended) {
+    fates.set(taskId, "gone")
+  }
+  for (const orphan of ledger) {
+    fates.set(orphan.record.taskId, orphan.process)
+  }
+  return fates
+}
+
+function orphanedWatches(history: dialog.Turn[], liveTaskIds: string[], ledger: taskLaunchLedger.OrphanedLaunch[], ended: string[], now: int): WatchReceipt[] {
+  const settled = settledWatchIds(history)
+  const fates = fatesOf(ledger, ended)
+  let found: WatchReceipt[] = []
+  for (const receipt of watchReceipts(history, now)) {
+    if (settled.includes(receipt.taskId) || liveTaskIds.includes(receipt.taskId)) {
+      continue
+    }
+    const fate = fates.get(receipt.taskId)
+    found.push(fate == null ? receipt : { ...receipt, process: fate })
+  }
+  const named = found.map(receipt => receipt.taskId)
+  for (const orphan of ledger) {
+    const record = orphan.record
+    if (record.kind == "monitor" && !named.includes(record.taskId) && !liveTaskIds.includes(record.taskId)) {
+      found.push({ toolUseId: record.toolUseId, taskId: record.taskId, description: record.description, command: record.command, persistent: record.persistent, armedAt: record.armedAt, process: orphan.process })
+    }
+  }
+  return found.sort((a, b) => a.armedAt - b.armedAt)
+}
+
+function orphanedBackgroundShells(history: dialog.Turn[], liveTaskIds: string[], ledger: taskLaunchLedger.OrphanedLaunch[], ended: string[], now: int): BackgroundShellReceipt[] {
+  const settled = settledWatchIds(history)
+  const fates = fatesOf(ledger, ended)
+  let found: BackgroundShellReceipt[] = []
+  for (const receipt of backgroundShellReceipts(history, now)) {
+    if (settled.includes(receipt.taskId) || settled.includes(receipt.toolUseId) || liveTaskIds.includes(receipt.taskId)) {
+      continue
+    }
+    const fate = fates.get(receipt.taskId)
+    found.push(fate == null ? receipt : { ...receipt, process: fate })
+  }
+  const named = found.map(receipt => receipt.taskId)
+  for (const orphan of ledger) {
+    const record = orphan.record
+    if (record.kind == "shell" && !named.includes(record.taskId) && !liveTaskIds.includes(record.taskId)) {
+      found.push({ toolUseId: record.toolUseId, taskId: record.taskId, description: record.description, command: record.command, outputPath: record.outputPath, armedAt: record.armedAt, process: orphan.process })
+    }
+  }
+  return found.sort((a, b) => a.armedAt - b.armedAt)
+}
+
+function processFateWords(fate: taskLaunchLedger.OrphanProcessFate | null): string {
+  return fate == "ended" ? "its process had outlived the session and was ended just now" : fate == "gone" ? "its process ended with the session" : fate == "unconfirmed" ? "a process still runs under its pid but could not be confirmed as this one and was left alone" : "its process is no longer attached to this chat"
+}
+
+function restartEndedWords(reason: launchReceipts.RunnerRestartReason | null): string {
+  return reason == "crash" ? "the session's restart after a crash" : reason == "stop" ? "the session's restart after a stop" : reason == "settings" ? "the session's restart after a settings change" : reason == "relaunch" ? "the session's restart after a relaunch" : reason == "update" ? "the session's restart after an update" : reason == "ended" ? "the session's restart after it ended around an update" : "the session's pause"
+}
+
+function deadWatchLine(receipt: WatchReceipt, reason: launchReceipts.RunnerRestartReason | null): string uses shell {
+  const cmd = commandWords(receipt.command)
+  return `[Monitor "${receipt.description}" (task ${receipt.taskId}) did not survive ${restartEndedWords(reason)}: ${processFateWords(receipt.process ?? null)}, so nothing it would have reported since then is known. Start it again by calling Monitor with the same command${cmd != "" ? ` (${cmd})` : ""} if the watch is still wanted.]`
+}
+
+function deadShellLine(receipt: BackgroundShellReceipt, reason: launchReceipts.RunnerRestartReason | null): string uses shell {
+  const cmd = commandWords(receipt.command)
+  const desc = labelWords(receipt.description)
+  const path = receipt.outputPath
+  const kept = path != null ? `; what it printed until then stays in ${path}` : ""
+  return `[Background shell ${receipt.taskId}${desc != "" ? ` "${desc}"` : ""} did not survive ${restartEndedWords(reason)}: ${processFateWords(receipt.process ?? null)}${kept}. Start it again by running Bash with the same command${cmd != "" ? ` (${cmd})` : ""} if it is still wanted.]`
+}
+
+function moreShellsLine(receipts: BackgroundShellReceipt[], reason: launchReceipts.RunnerRestartReason | null): string {
+  return `[Background shells ${receipts.map(r => r.taskId).join(", ")} did not survive ${restartEndedWords(reason)} either (${receipts.length} more, named here by task id only). Restart any that is still wanted by running Bash again with its command.]`
+}
+
+function composeRestartLine(reason: "update" | "ended", build: string, watches: WatchReceipt[], shells: BackgroundShellReceipt[]): string uses shell {
+  let items: string[] = []
+  for (const w of watches) {
+    const cmd = commandWords(w.command)
+    items.push(`Monitor \u{ab}${labelWords(w.description)}\u{bb}${cmd != "" ? ` (${cmd})` : ""}`)
+  }
+  for (const s of shells) {
+    const cmd = commandWords(s.command)
+    const desc = labelWords(s.description)
+    items.push(`background shell \u{ab}${s.taskId}\u{bb}${desc != "" ? ` "${desc}"` : ""}${cmd != "" ? ` (${cmd})` : ""}`)
+  }
+  const shown = items.slice(0, NAMED_MAX)
+  const more = items.length - shown.length
+  const endedText = items.length == 0 ? "none (0)" : `${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""} (${items.length})`
+  return reason == "update" ? `Mercury updated to ${build} \u{b7} this chat restarted \u{b7} ended by the restart: ${endedText} \u{b7} restart any watches or background commands you still need` : `This chat's process ended around an update to ${build} \u{2014} the cause is not known \u{b7} ended with it: ${endedText} \u{b7} restart any watches or background commands you still need`
+}
+
+type WorkRow = { id: string, kind: string, name: string, status: string, description?: string, command?: string }
+
+function endingWorkWords(rows: WorkRow[]): string uses shell {
+  let items: string[] = []
+  for (const row of rows) {
+    if (row.status != "running" && row.status != "pending") {
+      continue
+    }
+    const cmd = commandWords(row.command ?? row.name)
+    const desc = labelWords(row.description ?? "")
+    if (row.kind == "monitor") {
+      items.push(`Monitor \u{ab}${desc != "" ? desc : row.id}\u{bb}${cmd != "" ? ` (${cmd})` : ""}`)
+    } else if (row.kind == "shell") {
+      items.push(`background shell \u{ab}${row.id}\u{bb}${desc != "" ? ` "${desc}"` : ""}${cmd != "" ? ` (${cmd})` : ""}`)
+    }
+  }
+  if (items.length == 0) {
+    return "no watches or background shells"
+  }
+  const shown = items.slice(0, NAMED_MAX)
+  const more = items.length - shown.length
+  return `${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""} (${items.length})`
+}
+
+function composeBuildBehindLine(installedTree: string, runningTree: string, newer: bool): string {
+  return `${newer ? "A newer" : "Another"} Mercury build is installed (${installedTree}). This chat still uses ${runningTree}. /restart switches to it; watches and background shells will stop and be listed.`
+}
+
+function reconcileWatchesOnResume(history: dialog.Turn[], liveTaskIds: string[], reason: launchReceipts.RunnerRestartReason | null, ledger: taskLaunchLedger.OrphanedLaunch[], ended: string[]): WatchReceipt[] uses files, shell, clock, random {
+  const now = clock.now()
+  const orphans = orphanedWatches(history, liveTaskIds, ledger, ended, now)
+  for (const receipt of orphans) {
+    commandQueue.enqueuePendingNotification({ value: monitorCall.monitorNoticeBlock(receipt.taskId, receipt.description, deadWatchLine(receipt, reason), 1, ""), mode: "task-notification", priority: "next" }, now)
+  }
+  return orphans
+}
+
+function reconcileBackgroundShellsOnResume(history: dialog.Turn[], liveTaskIds: string[], reason: launchReceipts.RunnerRestartReason | null, ledger: taskLaunchLedger.OrphanedLaunch[], ended: string[]): BackgroundShellReceipt[] uses files, shell, clock, random {
+  const now = clock.now()
+  const orphans = orphanedBackgroundShells(history, liveTaskIds, ledger, ended, now)
+  const named = orphans.slice(max(0, orphans.length - NAMED_MAX))
+  const rest = orphans.slice(0, orphans.length - named.length)
+  let lines = named.map(receipt => deadShellLine(receipt, reason))
+  if (rest.length > 0) {
+    lines.push(moreShellsLine(rest, reason))
+  }
+  for (const line of lines) {
+    commandQueue.enqueuePendingNotification({ value: text.wrapInSystemReminder(line), mode: "task-notification", priority: "next" }, now)
+  }
+  return orphans
+}

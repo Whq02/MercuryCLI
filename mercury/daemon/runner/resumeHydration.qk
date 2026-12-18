@@ -1,0 +1,13 @@
+function hydrateResumedRun(history: dialog.Turn[]) uses files, shell, clock, random, screen {
+  const liveIds = shellTaskState.all().map(task => task.id)
+  const launches = taskLaunchLedger.reconcileTaskLaunchesOnResume(processState.getSessionId(), liveIds)
+  if (launches.endedPids.length > 0) {
+    debugLog.logForDebugging(`[session-runner] resume: ${launches.endedPids.length} background process(es) had outlived the runner and were ended \u{2014} pids ${launches.endedPids.map(pid => String(pid)).join(", ")}`, "debug")
+  }
+  const reason = launchReceipts.coerceRestartReason(null)
+  const deadWatches = watchReceipts.reconcileWatchesOnResume(history, liveIds, reason, launches.orphans, launches.settledTaskIds)
+  const deadShells = watchReceipts.reconcileBackgroundShellsOnResume(history, liveIds, reason, launches.orphans, launches.settledTaskIds)
+  if (deadWatches.length > 0 || deadShells.length > 0) {
+    debugLog.logForDebugging(`[session-runner] resume: ${deadWatches.length} watch(es) and ${deadShells.length} background shell(s) without a live process \u{2014} dead notices written`, "debug")
+  }
+}

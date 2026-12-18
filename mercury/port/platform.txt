@@ -237,3 +237,4 @@ src/platform/verification/checkCoverage.ts -> mercury/platform/verification/chec
 src/platform/storage/projectHomeStores.ts -> mercury/platform/storage/projectHomeStores.qk
 src/platform/profiles/profiles.ts -> mercury/platform/profiles/profiles.qk (list and rename; a new profile and removal wait: a profile home pinned by its own command (settings.home() honouring the config dir) and that command written beside quicksilver on the PATH)
 src/platform/verification/projectGates.ts -> mercury/platform/verification/projectGates.qk
+src/platform/processes/processGroup.ts -> mercury/platform/processes/processGroup.qk (endProcessTree: the posix road, and taskkill /T /F on Windows; the guarded trees, the msys road, endProcessTreeSurvivors and treeEndsSettled wait for their callers)
