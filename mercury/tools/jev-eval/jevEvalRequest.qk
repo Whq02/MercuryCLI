@@ -1,0 +1,59 @@
+const BYTES_PER_TOKEN = 4
+const ESCAPE_OPTION = "none"
+
+type ItemRequest = { item: jevEvalEvidence.Item, state: Map<string, string> }
+
+type Assembly = { items: ItemRequest[], questions: jevClient.Question[], order: string[], sources: jevEvalEvidence.Source[] }
+
+function tokenEstimate(text: string): int {
+  return (text.length + BYTES_PER_TOKEN - 1) / BYTES_PER_TOKEN
+}
+
+function wireQuestion(question: jevEvalSchema.Question): jevClient.Question {
+  if (question.kind == "noul") {
+    return { id: question.id, type: "noul", instructions: question.ask, options: [], levels: [] }
+  }
+  if (question.kind == "choice") {
+    let criteria: [string, string | null][] = []
+    for (const each of question.options ?? []) {
+      criteria.push(each)
+    }
+    if (question.allowNone == true) {
+      criteria.push([ESCAPE_OPTION, question.noneMeans ?? prompts.JEV_EVAL_ESCAPE_MEANS])
+    }
+    return { id: question.id, type: "choice", instructions: question.ask, options: criteria, levels: [] }
+  }
+  return { id: question.id, type: "score", instructions: question.ask, options: [], levels: question.levels ?? [] }
+}
+
+function assembleJevEvalRequest(input: jevEvalSchema.Input, road: jevContract.JevRoad, cwd: string): Assembly uses files, shell fails jevEvalEvidence.Refused {
+  const maxRequestTokens = jevContract.jevMaxRequestTokens(road)
+  const questions = input.questions.map(wireQuestion)
+  const order = questions.map(q => q.id)
+  let questionTotal = 0
+  let longestId = order.length > 0 ? order[0] : ""
+  let longestTokens = -1
+  for (const q of questions) {
+    const tokens = tokenEstimate(jevClient.questionText(q))
+    questionTotal += tokens
+    if (tokens > longestTokens) {
+      longestTokens = tokens
+      longestId = q.id
+    }
+  }
+  const expanded = jevEvalEvidence.expand(input.evidence, cwd)
+  let items: ItemRequest[] = []
+  for (const item of expanded.items) {
+    const stateTokens = tokenEstimate(jevClient.stateText(item.state))
+    const totalTokens = stateTokens + questionTotal
+    const name = `evidence[${item.index}] (${item.origin != "" ? `${item.origin}, ` : ""}${item.label})`
+    if (stateTokens + longestTokens > jevContract.JEV_MAX_STATE_PLUS_QUESTION_TOKENS) {
+      fail jevEvalEvidence.Refused { reason: prompts.jevEvalItemTooLong(name, longestId, stateTokens + longestTokens, jevContract.JEV_MAX_STATE_PLUS_QUESTION_TOKENS) }
+    }
+    if (totalTokens > maxRequestTokens) {
+      fail jevEvalEvidence.Refused { reason: prompts.jevEvalRequestTooLong(name, order.length, totalTokens, maxRequestTokens, longestId, longestTokens) }
+    }
+    items.push({ item, state: item.state })
+  }
+  return { items, questions, order, sources: expanded.sources }
+}

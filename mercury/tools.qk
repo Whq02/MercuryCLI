@@ -41,7 +41,7 @@ function settled(t: tool.Tool, context: permissions.ToolPermissionContext, bare:
   return wholeToolDenyRuleFor(t, context) == null
 }
 
-function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell, clock {
+function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell, clock, secrets {
   let pool: tool.Tool[] = []
   const context = permissionDoor.toolPermissionContext()
   const bare = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))

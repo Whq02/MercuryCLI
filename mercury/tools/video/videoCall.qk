@@ -16,17 +16,29 @@ function asked(given: json.Value, prompt: string, provider: string): json.Value 
   return { kind: "map", map: fields }
 }
 
-function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied {
-  const allowed: permissions.PermissionResult = { behavior: "allow", message: "", updatedInput: given }
+function validateInput(given: json.Value, use: tool.Use): string uses files, shell, clock {
   const input = parsed(given) catch (e: tools.Refused) {
-    return allowed
+    return e.why
   }
   const prompt = input.prompt.trim()
   if (prompt == "") {
-    return allowed
+    return toolErrors.issues(namesVideo.VIDEO_TOOL_NAME, [prompts.toolErrorBound("prompt", "have a minimum of", "1", "character")])
   }
+  try {
+    videoGenerate.prepareVideo({ ...input, prompt }, filesCwd.getCwd(use.seat))
+  } catch (e: minimaxVideo.Failed) {
+    return e.message
+  }
+  return ""
+}
+
+function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied {
+  const input = parsed(given) catch (e: tools.Refused) {
+    return { behavior: "deny", message: e.why, decisionReason: { type: "other", reason: e.why } }
+  }
+  const prompt = input.prompt.trim()
   const plan = videoGenerate.prepareVideo({ ...input, prompt }, filesCwd.getCwd(seat)) catch (e: minimaxVideo.Failed) {
-    return allowed
+    return { behavior: "deny", message: e.message, decisionReason: { type: "other", reason: e.message } }
   }
   const leased = filesystem.leaseDenialForWrite([paths.join(filesPath.style(), plan.outputDir, "video.mp4")], seat)
   if (leased != null) {
@@ -94,15 +106,7 @@ function fieldsOf(data: videoShapes.VideoOutput): json.Value {
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const input = parsed(given)
   const prompt = input.prompt.trim()
-  if (prompt == "") {
-    fail tools.Refused { why: toolErrors.issues(namesVideo.VIDEO_TOOL_NAME, [prompts.toolErrorBound("prompt", "have a minimum of", "1", "character")]) }
-  }
   const project = filesCwd.getCwd(use.seat)
-  try {
-    videoGenerate.prepareVideo({ ...input, prompt }, project)
-  } catch (e: minimaxVideo.Failed) {
-    fail tools.Refused { why: e.message }
-  }
   const startedAt = clock.now()
   let data = videoGenerate.generateVideo({ ...input, prompt }, project, use.seat)
   const framePath = data.framePath

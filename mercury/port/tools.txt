@@ -460,3 +460,13 @@ src/tools/apollo-review/call.ts -> mercury/tools/apollo-review/apolloReviewCall.
 src/tools/apollo-review/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/kit/names/apolloReview.ts -> mercury/tools/kit/names/namesApolloReview.qk
 src/tools/kit/meta/apolloReview.ts -> mercury/tools/kit/meta/metaApolloReview.qk
+src/tools/jev-eval/JevEvalTool.ts -> mercury/tools/jev-eval/JevEvalTool.qk (offered when JEV is on and the road has its key; the enabled check has no seat, so a crewmate whose Crewmates row is off sees the tool and gets today's "off" answer)
+src/tools/jev-eval/call.ts -> mercury/tools/jev-eval/jevEvalCall.qk
+src/tools/jev-eval/constants.ts -> mercury/tools/jev-eval/jevEvalEvidence.qk (folded, with jevEvalRequest.qk, jevEvalResult.qk and the words in prompts.qk)
+src/tools/jev-eval/jevEvalEvidence.ts -> mercury/tools/jev-eval/jevEvalEvidence.qk
+src/tools/jev-eval/jevEvalRequest.ts -> mercury/tools/jev-eval/jevEvalRequest.qk
+src/tools/jev-eval/jevEvalResult.ts -> mercury/tools/jev-eval/jevEvalResult.qk
+src/tools/jev-eval/jevEvalSchema.ts -> mercury/tools/jev-eval/jevEvalSchema.qk (the wire schema is today's; zod's refinements are checked here in today's words)
+src/tools/jev-eval/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/kit/names/jevEval.ts -> mercury/tools/kit/names/namesJevEval.qk
+src/tools/kit/meta/jevEval.ts -> mercury/tools/kit/meta/metaJevEval.qk

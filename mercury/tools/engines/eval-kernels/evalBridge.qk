@@ -185,7 +185,7 @@ function row(mut b: Bridge, name: string, a: Answer) {
   b.calls.push({ seq: b.calls.length + 1, name, target: a.target, ok: a.ok, error: a.ok ? "" : (a.error == "" ? "failed" : a.error).slice(0, 160), code: a.code })
 }
 
-function rawRead(t: tool.Tool, given: json.Value, use: tool.Use, path: string): dialog.Part uses files, shell, screen, clock, random {
+function rawRead(t: tool.Tool, given: json.Value, use: tool.Use, path: string): dialog.Part uses files, shell, screen, clock, random, secrets {
   const decision = toolExecution.canUseTool(t, given, use)
   if (decision.behavior != "allow") {
     return dialog.result(use.id, tools.cut(toolExecution.refusalWords(t, decision)), true)

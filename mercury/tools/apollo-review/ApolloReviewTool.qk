@@ -4,7 +4,7 @@ type Input = { summary: string, blockers?: string[], specFiles?: string[], runNo
 
 type Output = { summary: string, blockers: string[], specFiles: string[], runNote?: string, buildStarted: bool, buildMode?: string, buildModeTitle?: string, interviewContinues?: bool, refineNote?: string }
 
-const TOOL: tool.Tool = { name: namesApolloReview.APOLLO_REVIEW_TOOL_NAME, maxResultSizeChars: RESULT_SIZE_CAP, description: prompts.APOLLO_REVIEW_TOOL_PROMPT, schema: prompts.APOLLO_REVIEW_SCHEMA, parseSchema: prompts.APOLLO_REVIEW_PARSE_SCHEMA, deferred: true, searchHint: prompts.APOLLO_REVIEW_SEARCH_HINT, isConcurrencySafe: (_given, _seat) => false, isReadOnly: (_given, _seat) => metaApolloReview.isReadOnly(), requiresUserInteraction: _ => true, checkPermissions: apolloReviewCall.checkPermissions, call: apolloReviewCall.call }
+const TOOL: tool.Tool = { name: namesApolloReview.APOLLO_REVIEW_TOOL_NAME, maxResultSizeChars: RESULT_SIZE_CAP, description: prompts.APOLLO_REVIEW_TOOL_PROMPT, schema: prompts.APOLLO_REVIEW_SCHEMA, parseSchema: prompts.APOLLO_REVIEW_PARSE_SCHEMA, deferred: true, searchHint: prompts.APOLLO_REVIEW_SEARCH_HINT, isConcurrencySafe: (_given, _seat) => false, isReadOnly: (_given, _seat) => metaApolloReview.isReadOnly(), requiresUserInteraction: _ => true, validateInput: apolloReviewCall.validateInput, checkPermissions: apolloReviewCall.checkPermissions, call: apolloReviewCall.call }
 
 function apolloReviewRefusal(mode: permissionMode.PermissionMode): string uses clock {
   const now = permissionMode.permissionModeTitle(mode)

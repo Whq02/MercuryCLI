@@ -132,7 +132,7 @@ door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files,
   }
 }
 
-function permissionToolOf(t: tool.Tool, model: string, seat: string): permissions.PermissionTool uses files, clock, shell, screen, random {
+function permissionToolOf(t: tool.Tool, model: string, seat: string): permissions.PermissionTool uses files, clock, shell, screen, random, secrets {
   let made: permissions.PermissionTool = { name: t.name, aliases: [], capability: toolSearchCall.capabilityToolOf(t, model) }
   const info = t.mcpInfo
   if (info != null) {
@@ -161,13 +161,13 @@ function followShownMode() uses files, shell, clock, random, screen {
   }
 }
 
-function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random {
+function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets {
   return decidedCall(t, given, use) catch {
     return { behavior: "deny", message: "Tool permission request failed: the permission check could not run", decisionReason: { type: "other", reason: "permission request failed" } }
   }
 }
 
-function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random {
+function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets {
   const call: wrapper.Call = { tool: permissionToolOf(t, use.model, use.seat), input: given, toolUseID: use.id, seat: use.seat, agentType: use.seat == "" ? processState.getMainThreadAgentType() : crew.agentTypeOf(use.seat) }
   const decided = decisionDoor.hasPermissionsToUseTool(call, permissionDoor.toolPermissionContext)
   if (decided.behavior != "ask") {

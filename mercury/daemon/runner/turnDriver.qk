@@ -100,7 +100,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   runnerModel.applyHeld()
 }
 
-function sessionRow(live: runnerPorts.Live) uses files, shell, clock {
+function sessionRow(live: runnerPorts.Live) uses files, shell, clock, secrets {
   let offered: string[] = []
   for (const tool of tools.catalogue(live.selector, "")) {
     offered.push(tool.name)
