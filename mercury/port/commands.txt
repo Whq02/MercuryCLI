@@ -151,3 +151,4 @@ src/screen/composer/text-input/VimTextInput.tsx -> mercury/screen/composer/compo
 src/screen/composer/text-input/inputRange.ts -> mercury/screen/composer/vim/textCursor.qk (folded)
 src/commands/sessions/sessions.tsx -> mercury/commands/sessions/sessionsCommand.qk (a switch opens the picked record in this process's chat: chat.hopTo, main.converse)
 src/engine/message-shapes/toolSchemaDialect.ts -> mercury/engine/message-shapes/toolSchemaDialect.qk
+src/commands/model/picker/DefaultPicker.tsx -> mercury/commands/model/picker/DefaultPicker.qk (the next-session facts it clears wait for daemon/switchboard/bootBirthFacts.ts's setNextSessionFacts; the catalogue refresh on open and a named compat row's retry wait for the picker's roads)

@@ -33,6 +33,9 @@ type Face = {
   concourse: bool,
   menu: bool,
   logins: bool,
+  loginsFamily: string,
+  picker: DefaultPicker.DefaultPick | null,
+  pickerZones: click.Zone[],
   overChat: bool,
   landing: Landing | null
 }
@@ -158,10 +161,20 @@ function paint(mut f: Face, now: int) uses screen {
     }
     lines.push(placed)
   }
+  const picker = f.picker
+  if (picker != null) {
+    const placed = pickerGeometry()
+    const drawn = DefaultPicker.drawn({ ...picker, slot: { rows: placed.rows, columns, width: placed.width } }, useMercuryTokens.tokens())
+    if (drawn != null) {
+      lines = PopupGutter.PopupGutter(lines, drawn.rows, placed)
+    }
+  }
   if (f.exitUntil > now && rows > 0) {
     lines[rows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
   }
-  const next = compositor.frame(lines, columns, rows, -1, 0, f.ground, f.depth)
+  const read = click.read(lines)
+  f.pickerZones = read.zones
+  const next = compositor.frame(read.rows, columns, rows, -1, 0, f.ground, f.depth)
   const changed = compositor.draw(f.previous, next)
   if (changed != "") {
     screen.write(changed)
@@ -217,7 +230,43 @@ function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell, scr
   }
 }
 
-function press(mut f: Face, key: keys.Key, now: int) uses files, shell, screen {
+function pickerGeometry(): PopupGutter.PopupGeometry uses screen {
+  return ModelPickerPopupSlot.modelPickerPopupGeometry({ left: 0, top: 0, columns: screen.columns(), rows: screen.rows() }, screen.rows(), true)
+}
+
+function pickerSlot(): MercuryModelPicker.Slot uses screen {
+  const placed = pickerGeometry()
+  return { rows: placed.rows, columns: screen.columns(), width: placed.width }
+}
+
+function pressPicker(mut f: Face, mut picker: DefaultPicker.DefaultPick, key: keys.Key, now: int) uses files, shell, screen, clock, secrets {
+  const m = key.mouse
+  if (m == null) {
+    DefaultPicker.press(picker, key, useMercuryTokens.tokens(), now)
+  } else if (m.action == "press" && m.button == "left") {
+    const action = click.hit(f.pickerZones, m.row, m.column)
+    if (action != "") {
+      DefaultPicker.clicked(picker, action, now)
+    }
+  }
+  if (!picker.done) {
+    f.picker = picker
+    return
+  }
+  f.picker = null
+  f.chips = chipsOf(processState.getOriginalCwd())
+  if (picker.signInAsked) {
+    f.loginsFamily = picker.signIn ?? ""
+    f.logins = true
+  }
+}
+
+function press(mut f: Face, key: keys.Key, now: int) uses files, shell, screen, clock, secrets, random {
+  const picker = f.picker
+  if (picker != null) {
+    pressPicker(f, picker, key, now)
+    return
+  }
   if (key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {
     if (f.exitUntil > now) {
       f.landing = { kind: "quit", record: "", dir: "" }
@@ -278,7 +327,7 @@ function press(mut f: Face, key: keys.Key, now: int) uses files, shell, screen {
     f.concourse = true
   } else if (key.text == "m") {
     if (f.modelDefaultDoor) {
-      f.note = "the model-default picker is not built yet \u{2014} waits for commands/model/mercuryModel.tsx"
+      f.picker = DefaultPicker.open(pickerSlot())
     } else {
       f.menu = true
     }
@@ -310,7 +359,8 @@ function grounded(mut f: Face, dir: string): bool uses files, shell, screen {
 
 function visitLogins(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
   f.logins = false
-  BootLoginsScreen.BootLoginsScreen(f.basic ?? f.core, f.motion, "", BootSettingsScreen.gitTail(processState.getOriginalCwd()))
+  BootLoginsScreen.BootLoginsScreen(f.basic ?? f.core, f.motion, f.loginsFamily, BootSettingsScreen.gitTail(processState.getOriginalCwd()))
+  f.loginsFamily = ""
   f.previous = compositor.start()
   f.reader = keys.start(PASTE)
   f.facts = bootCardFacts.scanBootFaceFacts(processState.getOriginalCwd(), processState.getSessionId(), clock.now())
@@ -375,6 +425,9 @@ function start(now: int, overChat: bool): Face uses files, shell, random, secret
     concourse: false,
     menu: false,
     logins: false,
+    loginsFamily: "",
+    picker: null,
+    pickerZones: [],
     overChat,
     landing: null
   }
