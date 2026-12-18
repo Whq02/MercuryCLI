@@ -1,0 +1,162 @@
+type PruneCandidate = { sessionId: string, transcriptPath: string, receiptsPath: string, snapshotPath: string, bytes: int, modified: int }
+
+type PruneOffer = { scopeLabel: string, windowDays: int, candidates: PruneCandidate[], totalBytes: int, oldestModified: int | null, newestModified: int | null }
+
+type PruneReceipt = { deleted: int, failed: int, bytesFreed: int, at: int, deletedSessionIds: string[], receiptsDeleted: int, snapshotsDeleted: int }
+
+type DeletedRow = { sessionId: string, fullPath: string, fileSize: int, modified: int }
+
+const DAY_MS = 86400000
+
+function snapshotPathFor(transcriptPath: string): string {
+  return `${transcriptPath}.resume-snapshot.json`
+}
+
+function candidateOf(sessionId: string, fullPath: string, bytes: int, modified: int): PruneCandidate {
+  return { sessionId, transcriptPath: fullPath, receiptsPath: sessionReceipts.receiptsPathBesideTranscript(fullPath), snapshotPath: snapshotPathFor(fullPath), bytes, modified }
+}
+
+function buildPruneOffer(rows: transcriptEntries.SessionListing[], scopeLabel: string, windowDays: int, activeSessionId: string | null, liveSessionIds: string[], now: int): PruneOffer {
+  const cutoffMs = now - windowDays * DAY_MS
+  let candidates: PruneCandidate[] = []
+  for (const row of rows) {
+    const sessionId = row.sessionId ?? ""
+    if (sessionId == "" || row.fullPath == "") {
+      continue
+    }
+    if (sessionId == activeSessionId || liveSessionIds.includes(sessionId) || row.modified >= cutoffMs) {
+      continue
+    }
+    candidates.push(candidateOf(sessionId, row.fullPath, row.fileSize ?? 0, row.modified))
+  }
+  candidates.sort((a, b) => a.modified - b.modified)
+  let totalBytes = 0
+  for (const c of candidates) {
+    totalBytes += c.bytes
+  }
+  return {
+    scopeLabel,
+    windowDays,
+    candidates,
+    totalBytes,
+    oldestModified: candidates.length > 0 ? candidates[0].modified : null,
+    newestModified: candidates.length > 0 ? candidates[candidates.length - 1].modified : null,
+  }
+}
+
+function buildSessionDeleteOffer(row: DeletedRow, scopeLabel: string, liveSessionIds: string[]): PruneOffer | null {
+  if (liveSessionIds.includes(row.sessionId)) {
+    return null
+  }
+  return { scopeLabel, windowDays: 0, candidates: [candidateOf(row.sessionId, row.fullPath, row.fileSize, row.modified)], totalBytes: row.fileSize, oldestModified: row.modified, newestModified: row.modified }
+}
+
+function safeSessionDir(transcriptPath: string, sessionId: string): string | null uses files {
+  if (sessionId == "" || sessionId == "." || sessionId == ".." || sessionId.includes("/") || sessionId.includes("\\")) {
+    return null
+  }
+  const style = filesPath.style()
+  return paths.join(style, paths.dirname(style, transcriptPath), sessionId)
+}
+
+function settleParkedRecordsOf(sessionId: string) uses files, shell, clock, screen {
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.sessionId == sessionId && rec.parkedAt != null && rec.endedAt == null) {
+      settle.settleConcourseWorker(rec.runnerId) catch { }
+    }
+  }
+}
+
+function folderBytes(path: string): int uses files {
+  let total = 0
+  const names = files.list(path) catch {
+    return 0
+  }
+  for (const entry of names) {
+    const file = `${path}/${entry.name}`
+    if (entry.kind == "folder") {
+      total += folderBytes(file)
+    } else if (entry.kind == "file") {
+      const facts = files.lstat(file) catch {
+        continue
+      }
+      total += facts.size
+    }
+  }
+  return total
+}
+
+function kindOf(path: string): string uses files {
+  const facts = files.lstat(path) catch {
+    return ""
+  }
+  return facts.kind
+}
+
+function removeTree(path: string) uses files {
+  if (kindOf(path) == "folder") {
+    const entries = files.list(path) catch {
+      return
+    }
+    for (const entry of entries) {
+      removeTree(`${path}/${entry.name}`)
+    }
+  }
+  files.remove(path) catch { }
+}
+
+function sideFileBytes(path: string): int uses files {
+  const facts = files.stat(path) catch {
+    return -1
+  }
+  files.remove(path) catch {
+    return -1
+  }
+  return facts.size
+}
+
+function pruneOne(candidate: PruneCandidate, mut receipt: PruneReceipt) uses files, shell, clock, random, screen fails historyParts.HistoryChanged | files.NotFound | files.Denied {
+  const parts = historyParts.ownedHistoryParts(candidate.transcriptPath)
+  files.remove(candidate.transcriptPath)
+  if (parts != null) {
+    for (const part of parts.files) {
+      files.remove(part)
+    }
+    files.remove(parts.dir) catch { }
+  }
+  receipt.deleted += 1
+  receipt.bytesFreed += candidate.bytes + (parts == null ? 0 : parts.bytes)
+  receipt.deletedSessionIds.push(candidate.sessionId)
+  prefixRecordStore.removePrefixRecord(candidate.sessionId)
+  settleParkedRecordsOf(candidate.sessionId)
+  const receiptsBytes = sideFileBytes(candidate.receiptsPath)
+  if (receiptsBytes >= 0) {
+    receipt.receiptsDeleted += 1
+    receipt.bytesFreed += receiptsBytes
+  }
+  const snapBytes = sideFileBytes(candidate.snapshotPath)
+  if (snapBytes >= 0) {
+    receipt.snapshotsDeleted += 1
+    receipt.bytesFreed += snapBytes
+  }
+  const sessionDir = safeSessionDir(candidate.transcriptPath, candidate.sessionId)
+  if (sessionDir != null) {
+    const subagentsDir = `${sessionDir}/subagents`
+    if (kindOf(subagentsDir) == "folder") {
+      const subagentsBytes = folderBytes(subagentsDir)
+      removeTree(subagentsDir)
+      receipt.bytesFreed += subagentsBytes
+      files.remove(sessionDir) catch { }
+    }
+  }
+}
+
+function operatorPruneTranscripts(offer: PruneOffer): PruneReceipt uses files, shell, clock, random, screen {
+  let receipt: PruneReceipt = { deleted: 0, failed: 0, bytesFreed: 0, at: clock.now(), deletedSessionIds: [], receiptsDeleted: 0, snapshotsDeleted: 0 }
+  for (const candidate of offer.candidates) {
+    pruneOne(candidate, receipt) catch {
+      receipt.failed += 1
+    }
+  }
+  return receipt
+}

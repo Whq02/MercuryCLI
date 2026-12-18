@@ -29,7 +29,7 @@ function listAction(_operands: string[], given: Map<string, string[]>): int uses
   return sessionsListCli(commandLine.on(given, "all"), limitText == null ? null : int(limitText.trim()))
 }
 
-function deleteAction(operands: string[], given: Map<string, string[]>): int uses screen {
+function deleteAction(operands: string[], given: Map<string, string[]>): int uses files, shell, clock, random, screen {
   return sessionsDeleteCli(operands[0], commandLine.on(given, "yes"))
 }
 
@@ -67,12 +67,83 @@ function sessionsListCli(all: bool, limitGiven: int | null): int uses files, she
   return 0
 }
 
-function sessionsDeleteCli(given: string, yes: bool): int uses screen {
+type SavedSession = { row: transcriptPruneDoor.DeletedRow, store: string }
+
+function savedSessionNamed(sessionId: string, projectStore: string): SavedSession | null uses files, shell fails files.NotFound | files.Denied {
+  const style = filesPath.style()
+  const projectsDir = transcriptsPaths.getProjectsDir() ?? ""
+  let stores = [projectStore]
+  const entries = files.list(projectsDir) catch {
+    files.NotFound => return null
+    e => fail e
+  }
+  for (const entry of entries) {
+    const store = paths.join(style, projectsDir, entry.name)
+    if (entry.kind == "folder" && store != projectStore) {
+      stores.push(store)
+    }
+  }
+  for (const store of stores) {
+    const fullPath = paths.join(style, store, `${sessionId}.jsonl`)
+    const facts = files.stat(fullPath) catch {
+      files.NotFound => continue
+      e => fail e
+    }
+    if (facts.kind == "file") {
+      return { row: { sessionId, fullPath, fileSize: facts.size, modified: facts.modified / 1000000 }, store }
+    }
+  }
+  return null
+}
+
+function sessionsDeleteCli(given: string, yes: bool): int uses files, shell, clock, random, screen {
+  const cli = product.binaryName()
   const sessionId = uuid.validateUuid(given.trim())
   if (sessionId == null) {
-    screen.error(`${product.binaryName()} sessions delete needs a session id (a UUID): ${json.stringify(given)} is not one.`)
+    screen.error(`${cli} sessions delete needs a session id (a UUID): ${json.stringify(given)} is not one.`)
     return 2
   }
-  screen.error(cli.notBuilt(`${product.binaryName()} sessions delete${yes ? " --yes" : ""}`, "daemon/switchboard/transcriptPruneDoor"))
-  return 1
+  const projectStore = sessionStoragePortable.getProjectDir(filesCwd.getOriginalCwd()) ?? ""
+  const saved = savedSessionNamed(sessionId, projectStore) catch {
+    e => {
+      screen.error(`${cli} sessions delete: ${e.path} could not be read.`)
+      return 1
+    }
+  }
+  if (saved == null) {
+    screen.error(`No saved session ${sessionId}: nothing in this project's sessions (${projectStore}) or the other project stores under ${transcriptsPaths.getProjectsDir() ?? ""}.`)
+    screen.error(`The roster is /sessions inside ${cli}; a session's id is the UUID in its .jsonl file name.`)
+    return 1
+  }
+  const offer = transcriptPruneDoor.buildSessionDeleteOffer(saved.row, `session ${sessionId}`, queries.boardHomedSessionIds())
+  if (offer == null) {
+    screen.error(`Session ${sessionId} is live: the background process that hosts your sessions (the daemon) runs it now. Stop it first, then delete it.`)
+    return 1
+  }
+  const where = saved.store == projectStore ? "this project's sessions" : `another project's sessions (${saved.store})`
+  screen.print(`Session ${sessionId} \u{2014} ${saved.row.fullPath} (${kib(saved.row.fileSize)}, modified ${dates.format(saved.row.modified) ?? ""}), in ${where}.`)
+  if (!yes) {
+    if (!(screen.isTerminal("in") && screen.isTerminal("out"))) {
+      screen.error(`No terminal to ask on: pass --yes to delete session ${sessionId} without the question.`)
+      return 2
+    }
+    if (!subcommands.askYes("Delete it, with the records kept beside it (receipts, resume snapshot)?")) {
+      screen.print("Nothing deleted.")
+      return 0
+    }
+  }
+  const receipt = transcriptPruneDoor.operatorPruneTranscripts(offer)
+  if (receipt.deleted != 1) {
+    screen.error(`Session ${sessionId} was not deleted: its transcript could not be removed (${saved.row.fullPath}).`)
+    return 1
+  }
+  let sidecars: string[] = []
+  if (receipt.receiptsDeleted > 0) {
+    sidecars.push("its receipts")
+  }
+  if (receipt.snapshotsDeleted > 0) {
+    sidecars.push("its resume snapshot")
+  }
+  screen.print(`Deleted session ${sessionId}: the transcript${sidecars.length > 0 ? ` and ${sidecars.join(" and ")}` : ""} \u{2014} ${kib(receipt.bytesFreed)} freed.`)
+  return 0
 }

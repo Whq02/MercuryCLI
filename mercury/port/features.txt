@@ -100,7 +100,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - (q-platform: the verbs, settings, how an update reaches him)
 - Mercury's tools served to another program · `quicksilver mcp serve` · integrations/mcp/mcpServer.qk · differs: tools/list also carries ProviderSearch and the Lsp tools (6d346d4d)
 - `quicksilver mcp` add, import, get, list, remove, trust-reset, serve · command line · commands/verbs/mcp.qk · differs: a server that cannot start reads "failed to connect" with our own reason where today's says "connection error"; pages, refusals, add, import, get, remove and trust-reset equal
-- `quicksilver sessions` list · command line · commands/verbs/sessionsVerb.qk · equal; `sessions delete` missing (waits on daemon/switchboard/transcriptPruneDoor)
+- `quicksilver sessions` list and delete · command line · commands/verbs/sessionsVerb.qk · list equal; delete not seen beside today's
 - `quicksilver roster` · command line · commands/verbs/agents.qk · equal
 - `quicksilver lsp` list and install · command line · commands/verbs/lspVerb.qk · equal (refusals, list, already-installed, missing tool)
 - `quicksilver version`, `quicksilver acp --help`, `quicksilver health <topic>` refusals · command line · commands/verbs · equal; `health processes` missing (waits on daemon/process-sweep/processSweepRun)

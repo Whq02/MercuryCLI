@@ -90,3 +90,33 @@ function historyRange(head: HistoryExtent, start: int, end: int): string uses fi
   }
   return out
 }
+
+type OwnedHistory = { dir: string, files: string[], bytes: int }
+
+failure HistoryChanged { path: string }
+
+function ownedHistoryParts(file: string): OwnedHistory | null uses files fails HistoryChanged | files.NotFound | files.Denied {
+  const style = filesPath.style()
+  const dir = historyPartDir(file)
+  files.lstat(dir) catch {
+    files.NotFound => return null
+    e => fail e
+  }
+  const name = paths.basename(style, file)
+  const expected = paths.join(style, paths.join(style, files.realpath(paths.dirname(style, file)), name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : name), "history")
+  if (files.realpath(dir) != expected) {
+    fail HistoryChanged { path: dir }
+  }
+  let parts: string[] = []
+  let bytes = 0
+  for (const entry of files.list(dir)) {
+    const part = paths.join(style, dir, entry.name)
+    const facts = files.lstat(part)
+    if (facts.kind != "file") {
+      fail HistoryChanged { path: part }
+    }
+    parts.push(part)
+    bytes += facts.size
+  }
+  return { dir, files: parts, bytes }
+}
