@@ -667,3 +667,5 @@ src/models/catalogue/utilityModel.ts -> mercury/models/catalogue/utilityModel.qk
 src/models/roads/anthropic/documentCount.ts -> mercury/models/roads/anthropic/anthropicDocumentCount.qk (named apart from models/roads/documentCount.qk)
 src/models/roads/openai/documentCount.ts -> mercury/models/roads/openai/openaiDocumentCount.qk (named apart from models/roads/documentCount.qk)
 src/models/sign-in/credentials/authPortable.ts -> mercury/models/sign-in/credentials/authPortable.qk (the async and sync removals are one function here)
+src/models/local-engine/remembered.ts -> mercury/models/local-engine/localEngineRemembered.qk
+src/models/local-engine/refusal.ts -> mercury/models/local-engine/localEngineRefusal.qk
