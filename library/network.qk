@@ -14,6 +14,8 @@ type Held =
 
 type Target = { secure: bool, host: string, port: int, path: string, bare: bool }
 
+type Downloaded = { status: int, bytes: int, sha256: string, whole: bool }
+
 type Parked = { cut: linecut.Cut, live: Held | null }
 
 const LIMIT = 300000
@@ -35,6 +37,72 @@ door function request(r: Request): Response uses network fails Unreachable | Tim
     }
   }
   return { status: code(h), headers: heads(h), body: parts.join(""), id: mint() }
+}
+
+function download(url: string, path: string, deadlineMs: int, maxBytes: int): Downloaded uses network, files fails Unreachable | TimedOut | Untrusted | Closed | NotFound | Denied {
+  const until = network.now() + deadlineMs
+  let from = url
+  for (let hop = 0; hop <= 20; hop += 1) {
+    const left = until - network.now()
+    if (left <= 0) {
+      fail TimedOut { ms: deadlineMs }
+    }
+    let h = dial(target(from), { method: "GET", url: from, timeoutMs: left }, true)
+    files.write(path, "")
+    let bytes = 0
+    while (!h.ended && bytes <= maxBytes && (code(h) == 0 || code(h) >= 200 && code(h) < 300)) {
+      const got = pull(h)
+      if (got.length > 0 && code(h) >= 200 && code(h) < 300) {
+        bytes += got.length
+        if (bytes <= maxBytes) {
+          files.append(path, String.fromCharCode(...got))
+        }
+      }
+    }
+    const status = code(h)
+    const next = heads(h).get("location")
+    release(h)
+    if (next == null || status < 301 || status > 308 || status == 304) {
+      const whole = bytes <= maxBytes
+      return { status, bytes, sha256: whole && status >= 200 && status < 300 ? files.digest(path) : "", whole }
+    }
+    from = toward(from, next)
+  }
+  fail Unreachable { host: url, code: "ERR_TOO_MANY_REDIRECTS" }
+}
+
+function toward(from: string, next: string): string {
+  if (next.startsWith("http://") || next.startsWith("https://")) {
+    return next
+  }
+  const origin = from.indexOf("/", from.indexOf("://") + 3)
+  const base = origin < 0 ? from : from.slice(0, origin)
+  if (next.startsWith("//")) {
+    return from.slice(0, from.indexOf("://") + 1) + next
+  }
+  if (next.startsWith("/")) {
+    return base + next
+  }
+  let folder = origin < 0 ? "/" : from.slice(origin, from.length)
+  for (const stop of ["#", "?"]) {
+    const cut = folder.indexOf(stop)
+    if (cut >= 0) {
+      folder = folder.slice(0, cut)
+    }
+  }
+  const mark = next.indexOf("?") < 0 ? next.indexOf("#") : next.indexOf("?")
+  const tail = mark < 0 ? "" : next.slice(mark, next.length)
+  let kept: string[] = []
+  for (const part of (folder.slice(0, folder.lastIndexOf("/") + 1) + (mark < 0 ? next : next.slice(0, mark))).split("/")) {
+    if (part == "..") {
+      if (kept.length > 1) {
+        kept.pop()
+      }
+    } else if (part != ".") {
+      kept.push(part)
+    }
+  }
+  return base + kept.join("/") + tail
 }
 
 function get(url: string): Response uses network fails Unreachable | TimedOut | Untrusted | Closed {
