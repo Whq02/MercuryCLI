@@ -17,7 +17,7 @@ type PermissionUpdate =
   | { type: "addRules", rules: PermissionRuleValue[], behavior: PermissionBehavior, destination: PermissionRuleSource }
   | { type: "replaceRules", rules: PermissionRuleValue[], behavior: PermissionBehavior, destination: PermissionRuleSource }
   | { type: "removeRules", rules: PermissionRuleValue[], behavior: PermissionBehavior, destination: PermissionRuleSource }
-  | { type: "setMode", mode: ExternalPermissionMode, destination: PermissionRuleSource }
+  | { type: "setMode", mode: permissionMode.PermissionMode, destination: PermissionRuleSource }
 
 type BypassedAskRoad = "toolAskRule" | "contentAskRule" | "orgAskCeiling" | "safetyCheckAsk"
 

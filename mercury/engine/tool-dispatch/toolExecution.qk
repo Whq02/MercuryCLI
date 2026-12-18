@@ -267,6 +267,14 @@ function granted(updates: permissions.PermissionUpdate[]) uses files, shell, clo
   }
   permissionUpdate.persistPermissionUpdates(updates)
   permissionDoor.setToolPermissionContext(permissionUpdate.applyPermissionUpdates(permissionDoor.toolPermissionContext(), updates, "permission-answer"))
+  for (const update of updates) {
+    if (update.type == "setMode") {
+      runtimePosture.noteOperatorMode(update.mode)
+      chat.moded(update.mode)
+      runnerPorts.moded(update.mode)
+      runnerRows.moded(update.mode, clock.now())
+    }
+  }
 }
 
 function answerWire(outcome: string, message: string): json.Value {

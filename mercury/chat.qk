@@ -485,6 +485,12 @@ door function sessionAnswers(): PermissionRequest.Answered[] {
   return done
 }
 
+door function moded(mode: permissionMode.PermissionMode) {
+  if (app != null) {
+    app.state.permissionMode = mode
+  }
+}
+
 door function seated(model: string, effort: string, mode: permissionMode.PermissionMode | null) {
   if (app != null) {
     if (model != "") {

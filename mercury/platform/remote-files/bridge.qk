@@ -722,7 +722,7 @@ function remoteMirror(toolName: string, written: string, rules: permissions.Tool
   mirror.shown = shown.endsWith("/") ? shown.slice(0, shown.length - 1) : shown
   mirror.ripgrep = ops.remoteHasRipgrep(t.authority)
   let grants: string[] = []
-  for (const update of filesystem.generateSuggestions(paths.join(filesPath.style(), base, "x"), "read", null)) {
+  for (const update of filesystem.generateSuggestions(paths.join(filesPath.style(), base, "x"), "read", permissions.getEmptyToolPermissionContext(), null)) {
     if (update.type == "addRules") {
       for (const rule of update.rules) {
         grants.push(`${rule.toolName}(${rule.ruleContent ?? ""})`)

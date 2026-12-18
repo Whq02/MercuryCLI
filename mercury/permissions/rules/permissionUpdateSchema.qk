@@ -37,7 +37,7 @@ function permissionUpdateOf(value: json.Value): permissions.PermissionUpdate | n
       return null
     }
     const named = mode.string
-    if (!(named is permissions.ExternalPermissionMode)) {
+    if (!(named is permissionMode.PermissionMode)) {
       return null
     }
     return { type: "setMode", mode: named, destination: where }

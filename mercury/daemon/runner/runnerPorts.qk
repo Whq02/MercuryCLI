@@ -78,6 +78,11 @@ door function chose(target: route.Target | null, selector: string, effort: strin
   live.allowed = allowed
 }
 
+door function moded(mode: string) {
+  live.mode = mode
+  live.allowed = mode == "sovereign" || mode == "dontAsk"
+}
+
 door function seated(sessionId: string, record: string, title: string) {
   live.sessionId = sessionId
   live.record = record

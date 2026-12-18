@@ -1021,7 +1021,7 @@ function checkRemotePermission(path: string, input: json.Value, context: permiss
     return allowed(input, { type: "rule", rule: allowedRule })
   }
   const local = thisMachine.remoteLocalForms(path, false)
-  return { behavior: "ask", message: `Permission to ${toolType == "read" ? "read from" : "write to"} ${path} has not been granted.`, decisionReason: { type: "workingDir", reason: local == null ? "the path is on another machine" : "the path is reached over ssh on this machine" }, suggestions: generateSuggestions(path, toolType == "read" ? "read" : "write", null) }
+  return { behavior: "ask", message: `Permission to ${toolType == "read" ? "read from" : "write to"} ${path} has not been granted.`, decisionReason: { type: "workingDir", reason: local == null ? "the path is on another machine" : "the path is reached over ssh on this machine" }, suggestions: generateSuggestions(path, toolType == "read" ? "read" : "write", context, null) }
 }
 
 function envFileAsk(subject: string): permissions.PermissionResult {
@@ -1131,7 +1131,7 @@ function checkReadPermissionForTool(tool: ToolLike, input: json.Value, context: 
   if (allowRule != null) {
     return allowed(input, { type: "rule", rule: allowRule })
   }
-  return { behavior: "ask", message: `Permission to read from ${path} has not been granted.`, decisionReason: { type: "workingDir", reason: "the path is outside the starting folder" }, suggestions: generateSuggestions(path, "read", resolutionSet) }
+  return { behavior: "ask", message: `Permission to read from ${path} has not been granted.`, decisionReason: { type: "workingDir", reason: "the path is outside the starting folder" }, suggestions: generateSuggestions(path, "read", context, resolutionSet) }
 }
 
 function exactCredentialStoreGrant(path: string, credential: string, context: permissions.ToolPermissionContext): permissions.PermissionRule | null uses files, shell {
@@ -1274,7 +1274,7 @@ function writeRuleDecision(tool: ToolLike, input: json.Value, context: permissio
       return estateGrant
     }
     const message = `Permission to write ${path} is required: this file steers every later session.`
-    return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: context.mode == "flow" }, suggestions: generateSuggestions(path, "write", resolutionSet) }
+    return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: context.mode == "flow" }, suggestions: generateSuggestions(path, "write", context, resolutionSet) }
   }
   const internal = checkEditableInternalPath(expand(path), input)
   if (internal.behavior != "passthrough") {
@@ -1287,7 +1287,7 @@ function writeRuleDecision(tool: ToolLike, input: json.Value, context: permissio
   const safety = checkPathSafetyForAutoEdit(path, resolutionSet, context)
   if (!safety.safe) {
     const skill = getSkillScope(path)
-    const suggestions = skill != null ? [narrowedSkillGrant(skill.pattern)] : generateSuggestions(path, "write", resolutionSet)
+    const suggestions = skill != null ? [narrowedSkillGrant(skill.pattern)] : generateSuggestions(path, "write", context, resolutionSet)
     return { behavior: "ask", message: safety.message, decisionReason: { type: "safetyCheck", reason: safety.message, operatorOnly: safety.operatorOnly }, suggestions }
   }
   for (const resolved of resolutionSet) {
@@ -1300,7 +1300,7 @@ function writeRuleDecision(tool: ToolLike, input: json.Value, context: permissio
   if (allowRule != null) {
     return allowed(input, { type: "rule", rule: allowRule })
   }
-  let ask: permissions.PermissionResult = { behavior: "ask", message: `Permission to write to ${path} has not been granted.`, suggestions: generateSuggestions(path, "write", resolutionSet) }
+  let ask: permissions.PermissionResult = { behavior: "ask", message: `Permission to write to ${path} has not been granted.`, suggestions: generateSuggestions(path, "write", context, resolutionSet) }
   if (!pathInAllowedWorkingPath(path, resolutionSet)) {
     ask.decisionReason = { type: "workingDir", reason: "the path is outside the starting folder" }
   }
@@ -1402,11 +1402,11 @@ function getDirectoryForPath(path: string): string uses files, shell {
   return seen.kind == "folder" ? expanded : paths.dirname(system, expanded)
 }
 
-function generateSuggestions(filePath: string, operationType: string, precomputed: string[] | null): permissions.PermissionUpdate[] uses files, shell {
+function generateSuggestions(filePath: string, operationType: string, context: permissions.ToolPermissionContext, precomputed: string[] | null): permissions.PermissionUpdate[] uses files, shell {
   const remote = target.remoteSessionRule(filePath)
   if (remote != null) {
     const grant: permissions.PermissionUpdate = { type: "addRules", rules: [{ toolName: operationType == "read" ? "Read" : "Edit", ruleContent: remote }], behavior: "allow", destination: "session" }
-    return [grant]
+    return operationType == "read" ? [grant] : modeSuggestion(context).concat([grant])
   }
   if (target.isRemotePath(filePath)) {
     return []
@@ -1424,9 +1424,9 @@ function generateSuggestions(filePath: string, operationType: string, precompute
       }
       return suggestions
     }
-    return []
+    return modeSuggestion(context)
   }
-  let suggestions: permissions.PermissionUpdate[] = []
+  let suggestions = modeSuggestion(context)
   if (outside) {
     const grant = permissionUpdate.createEditRuleSuggestion(parent, "session")
     if (grant != null) {
@@ -1434,6 +1434,13 @@ function generateSuggestions(filePath: string, operationType: string, precompute
     }
   }
   return suggestions
+}
+
+function modeSuggestion(context: permissions.ToolPermissionContext): permissions.PermissionUpdate[] {
+  if (context.mode == "default") {
+    return [{ type: "setMode", mode: "flow", destination: "session" }]
+  }
+  return []
 }
 
 function getFileReadIgnorePatterns(context: permissions.ToolPermissionContext): Map<string, string[]> uses files, shell {
