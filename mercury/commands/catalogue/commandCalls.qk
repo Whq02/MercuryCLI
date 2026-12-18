@@ -36,7 +36,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "codemode": return codemodeCommand.call(args, chatting)
     case "concourse": return concourseCommand.call()
     case "copyedit": return copyeditCommand.call()
-    case "crew": return crewCommand.call()
+    case "crew": return crewCommand.call(args, chatting)
     case "critter": return critterCommand.call(args)
     case "daemon": return daemonCommand.call(command)
     case "defaultprovider": return defaultproviderCommand.call()
