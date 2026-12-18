@@ -1,0 +1,32 @@
+const REPLY_ADDRESS_LEAD = "answering your"
+
+function clockOf(mark: json.Value, zone: localtime.Zone): string | null {
+  const at = wirecore.text(mark, "at")
+  if (at == "") {
+    return null
+  }
+  const ms = dates.parse(at) catch {
+    return null
+  }
+  return TranscriptNameplate.formatClock(zone, ms)
+}
+
+function replyAddressLine(marks: json.Value, zone: localtime.Zone): string | null {
+  if (marks == null || marks.kind != "list" || marks.list.length == 0) {
+    return null
+  }
+  let clocks: string[] = []
+  for (const mark of marks.list) {
+    const clock = clockOf(mark, zone)
+    if (clock != null && !clocks.includes(clock)) {
+      clocks.push(clock)
+    }
+  }
+  if (clocks.length == 0) {
+    return `${REPLY_ADDRESS_LEAD} message`
+  }
+  if (clocks.length == 1) {
+    return `${REPLY_ADDRESS_LEAD} ${clocks[0]} message`
+  }
+  return `${REPLY_ADDRESS_LEAD} ${clocks.slice(0, clocks.length - 1).join(", ")} and ${clocks[clocks.length - 1]} messages`
+}

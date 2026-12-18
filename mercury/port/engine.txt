@@ -245,3 +245,4 @@ src/engine/requests/reconnectLadder.ts -> mercury/engine/requests/reconnectLadde
 src/engine/compaction/foldReceipt.ts -> mercury/screen/messages/FoldBoundaryMessage.qk (folded: roundWords, foldReceiptWords; missing: `no summary taken`; the memory words are held with the memory system)
 src/engine/compaction/foldTransaction.ts -> mercury/engine/compaction/fold/foldAttachments.qk (folded: heldReads and restoreReadState put the read state and the nested instructions back when a fold fails)
 src/engine/compaction/fold/summariserInput.ts -> mercury/engine/compaction/fold/hooks.qk (folded: mergeHookInstructions; the rest is fold/summariserFit.qk and fold/ladder.qk)
+src/engine/message-shapes/replyAddress.ts -> mercury/engine/message-shapes/replyAddress.qk (formatClock is screen/messages/TranscriptNameplate.qk's)

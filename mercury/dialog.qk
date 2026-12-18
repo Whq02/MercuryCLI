@@ -65,6 +65,7 @@ type Turn = {
   origin?: json.Value,
   apiError?: bool,
   row?: string,
+  inReplyTo?: json.Value,
 }
 
 type CacheControl = { type: string, ttl?: string }

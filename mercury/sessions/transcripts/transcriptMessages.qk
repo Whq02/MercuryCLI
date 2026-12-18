@@ -228,6 +228,10 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   if (turn.apiError == true) {
     extra.set("isApiErrorMessage", true)
   }
+  const inReplyTo = turn.inReplyTo
+  if (inReplyTo != null) {
+    extra.set("inReplyTo", inReplyTo)
+  }
   let entry = annotated(chain, turn.at ?? null, uuid, extra)
   entry.set("type", "assistant")
   entry.set("message", value(m))
@@ -807,6 +811,10 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
         const gauge = row.get("contextGauge")
         if (gauge != null) {
           turn.contextGauge = gauge
+        }
+        const replyTo = row.get("inReplyTo")
+        if (replyTo != null) {
+          turn.inReplyTo = replyTo
         }
       }
       if (usage != null) {
