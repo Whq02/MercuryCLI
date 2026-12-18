@@ -1,5 +1,10 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const operand = t.nodes[id].kids[0]
+  if (t.nodes[id].target == builtin.SURE) {
+    emitexpr.value(t, b, p, operand)
+    holds.keep(t, p, operand)
+    return
+  }
   if (t.nodes[id].text == "await") {
     emitexpr.value(t, b, p, operand)
     p.ops.push(opcode.AWAIT)

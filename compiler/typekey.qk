@@ -434,7 +434,24 @@ function record(mut t: schema.Tree, mut b: schema.Table, node: int, module: stri
     diag.reject(t, b, node, "give the record a declared type here")
     return 0
   }
+  if (ast.typeDeclArms(t, decl).length > 1) {
+    return either(t, b, module, decl)
+  }
   const arm = ast.typeDeclArms(t, decl)[0]
+  const key = shaped(t, b, arm, module)
+  if (key == "") {
+    return 0
+  }
+  const made = id(t, b, key)
+  if (!b.symbols.has(key)) {
+    bindings.declare(t, b, key, decl)
+    t.nodes[decl].ty = made
+    t.nodes[arm].ty = made
+  }
+  return made
+}
+
+function shaped(mut t: schema.Tree, mut b: schema.Table, arm: int, module: string): string {
   const fields = t.nodes[arm].kids
   unique(t, b, fields, "field")
   let parts: string[] = []
@@ -442,17 +459,39 @@ function record(mut t: schema.Tree, mut b: schema.Table, node: int, module: stri
     const typeNode = t.nodes[field].kids[0]
     const ty = resolve(t, b, typeNode, module)
     if (ty == 0) {
-      return 0
+      return ""
     }
     t.nodes[field].ty = ty
     parts.push(t.nodes[field].text + ":" + (t.nodes[typeNode].tag == tag.KIND_TYPE ? syntax.quote(t.nodes[typeNode].text) : t.types[ty]))
   }
-  const key = "{" + syntax.sorted(parts).join(",") + "}"
+  return "{" + syntax.sorted(parts).join(",") + "}"
+}
+
+function either(mut t: schema.Tree, mut b: schema.Table, module: string, decl: int): int {
+  let parts: string[] = []
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    if (t.nodes[arm].tag == tag.KIND_TYPE) {
+      parts.push(syntax.quote(t.nodes[arm].text))
+    } else if (declparse.aliased(t, arm)) {
+      const ty = resolve(t, b, t.nodes[t.nodes[arm].kids[1]].kids[0], module)
+      if (ty == 0) {
+        return 0
+      }
+      parts.push(t.types[ty])
+    } else {
+      const key = shaped(t, b, arm, module)
+      if (key == "") {
+        return 0
+      }
+      parts.push(key)
+    }
+  }
+  const key = "{" + syntax.sorted(parts).join("|") + "}"
   const made = id(t, b, key)
   if (!b.symbols.has(key)) {
     bindings.declare(t, b, key, decl)
     t.nodes[decl].ty = made
-    t.nodes[arm].ty = made
+    declareType(t, b, decl, module)
   }
   return made
 }

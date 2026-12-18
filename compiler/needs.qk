@@ -328,7 +328,7 @@ function scan(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<str
     } else if (kind == tag.CALL) {
       inspect(t, b, fn, allowed, id, t.nodes[id].ref, !caught)
     } else if (!caught) {
-      escape(t, b, fn, allowed, id, kind == tag.FAIL_STMT ? failing(t, b, id) : awaited(b, learned(b, jobtypes.failures(t.types[t.nodes[t.nodes[id].kids[0]].ty]), source(t, id))))
+      escape(t, b, fn, allowed, id, kind == tag.FAIL_STMT ? failing(t, b, id) : t.nodes[id].target == builtin.SURE ? [] : awaited(b, learned(b, jobtypes.failures(t.types[t.nodes[t.nodes[id].kids[0]].ty]), source(t, id))))
     }
   }
 }

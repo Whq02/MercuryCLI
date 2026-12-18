@@ -15,6 +15,16 @@ function typeName(mut t: schema.Tree): int {
 }
 
 function declaration(mut t: schema.Tree): int {
+  while (syntax.kind(t) == tokenkind.ID && (syntax.text(t) == "export" || syntax.text(t) == "default" && t.cursor > 0 && syntax.at(t, t.cursor - 1) == "export" || syntax.text(t) == "async" && (t.tokens[t.cursor + 1] & 16777215) == lex.FUNCTION)) {
+    syntax.advance(t, 1)
+  }
+  if (syntax.text(t) == "interface" && ((t.tokens[t.cursor + 1] >> 24) & 7) == tokenkind.ID) {
+    syntax.advance(t, 1)
+    const at = syntax.name(t)
+    let typeParams = generics(t)
+    const decl = ast.at(t, tag.TYPE_DECL, syntax.at(t, at), at, [fields(t, false)])
+    return generic(t, at, decl, typeParams)
+  }
   if (syntax.sees(t, lex.DOOR)) {
     const marker = syntax.take(t)
     syntax.want(t, lex.FUNCTION)
@@ -137,8 +147,6 @@ function fields(mut t: schema.Tree, params: bool): int {
       const end = syntax.at(t, t.cursor + 2)
       const given = end == ")" || end == "," ? syntax.at(t, t.cursor + 1) : "the default"
       diag.bad(t, t.cursor, `take ${syntax.at(t, at)}: ${t.nodes[ty].text.split("|").join(" | ")} | null and read ${syntax.at(t, at)} ?? ${given}: a parameter has no default`)
-    } else if (t.error == "" && !params && syntax.sees(t, lex.SEMI)) {
-      diag.bad(t, t.cursor, "separate fields with , not ;")
     }
     if (absent) {
       t.nodes[ty].text = syntax.optional(t.nodes[ty].text)
@@ -157,7 +165,7 @@ function fields(mut t: schema.Tree, params: bool): int {
       t.nodes[made].target = typekey.OMITTED
     }
     items.push(made)
-    if (!syntax.eat(t, lex.COMMA)) {
+    if (!syntax.eat(t, lex.COMMA) && (params || !syntax.eat(t, lex.SEMI) && (syntax.sees(t, close) || !syntax.fresh(t)))) {
       syntax.want(t, close)
       break
     }
@@ -198,6 +206,21 @@ function typeDecl(mut t: schema.Tree): int {
   syntax.want(t, lex.ASSIGN)
   syntax.eat(t, lex.OR)
   let arms: int[] = []
+  const nullable = alternatives(t, arms)
+  if (arms.length == 0) {
+    diag.bad(t, at, `give ${syntax.at(t, at)} a type besides null`)
+  }
+  if (nullable) {
+    arms.push(-1)
+  }
+  const decl = ast.at(t, tag.TYPE_DECL, syntax.at(t, at), at, arms)
+  if (t.error == "" && arms.length == (nullable ? 2 : 1) && aliased(t, arms[0])) {
+    t.nodes[decl].target = typekey.ALIAS
+  }
+  return generic(t, at, decl, typeParams)
+}
+
+function alternatives(mut t: schema.Tree, mut arms: int[]): bool {
   let nullable = false
   let going = true
   while (going && t.error == "") {
@@ -213,17 +236,24 @@ function typeDecl(mut t: schema.Tree): int {
     }
     going = syntax.eat(t, lex.OR)
   }
-  if (arms.length == 0) {
-    diag.bad(t, at, `give ${syntax.at(t, at)} a type besides null`)
+  let named = false
+  for (const each of arms) {
+    named = named || t.error == "" && aliased(t, each)
   }
-  if (nullable) {
-    arms.push(-1)
+  for (let k = 0; named && k < arms.length; k += 1) {
+    const each = arms[k]
+    let plain = t.nodes[each].tag == tag.ARM && !aliased(t, each)
+    for (const field of t.nodes[each].kids) {
+      plain = plain && t.nodes[t.nodes[field].kids[0]].tag != tag.KIND_TYPE
+    }
+    if (plain) {
+      const site = t.nodes[each].tok
+      const label = "record" + String(k)
+      const spelling = "{" + String(ast.add(t, tag.TYPE_DECL, "", site, [each])) + "}"
+      arms[k] = ast.add(t, tag.ARM, "", site, [ast.add(t, tag.FIELD, "kind", site, [ast.add(t, tag.KIND_TYPE, label, site, t.emptyKids)]), ast.add(t, tag.FIELD, label, site, [ast.add(t, tag.TYPE_NAME, spelling, site, t.emptyKids)])])
+    }
   }
-  const decl = ast.at(t, tag.TYPE_DECL, syntax.at(t, at), at, arms)
-  if (t.error == "" && arms.length == (nullable ? 2 : 1) && aliased(t, arms[0])) {
-    t.nodes[decl].target = typekey.ALIAS
-  }
-  return generic(t, at, decl, typeParams)
+  return nullable
 }
 
 function aliased(t: schema.Tree, arm: int): bool {
@@ -282,14 +312,21 @@ function binding(mut t: schema.Tree, kind: int): int {
 }
 
 function spell(mut t: schema.Tree): string {
+  const start = t.cursor
   const spelling = plain(t)
-  if (!syntax.eat(t, lex.OR)) {
+  if (!syntax.sees(t, lex.OR)) {
     return spelling
   }
-  if (!syntax.eat(t, lex.NONE)) {
-    syntax.want(t, lex.NULL)
+  const next = t.tokens[t.cursor + 1] & 16777215
+  if ((next == lex.NULL || next == lex.NONE) && (t.tokens[t.cursor + 2] & 16777215) != lex.OR) {
+    syntax.advance(t, 2)
+    return syntax.optional(spelling)
   }
-  return syntax.optional(spelling)
+  t.cursor = start
+  let arms: int[] = []
+  const nullable = alternatives(t, arms)
+  const made = t.error == "" && arms.length == 1 && aliased(t, arms[0]) ? t.nodes[t.nodes[t.nodes[arms[0]].kids[1]].kids[0]].text : "{" + String(ast.add(t, tag.TYPE_DECL, "", t.tokens[start] >> 24, arms)) + "}"
+  return nullable ? syntax.optional(made) : made
 }
 
 function plain(mut t: schema.Tree): string {
@@ -328,11 +365,14 @@ function plain(mut t: schema.Tree): string {
   } else {
     const first = syntax.name(t)
     const word = syntax.at(t, first)
-    spelling = word == "number" && t.floated.size > 0 && t.floated.has((t.tokens[first] >> 24)) ? syntax.FLOAT : word == "number" || word == "duration" ? syntax.INT : word == "boolean" ? syntax.BOOL : word
+    spelling = word == "number" && t.floated.size > 0 && t.floated.has((t.tokens[first] >> 24)) ? syntax.FLOAT : word == "number" || word == "duration" ? syntax.INT : word == "boolean" ? syntax.BOOL : word == "unknown" || word == "any" ? "json.Value" : word
     if ((word == "Map" || word == "Record") && syntax.eat(t, lex.LT)) {
       const keyType = spell(t)
       syntax.want(t, lex.COMMA)
       spelling = syntax.map(keyType, spell(t))
+      close(t)
+    } else if ((word == "Array" || word == "ReadonlyArray" || word == "Promise") && syntax.eat(t, lex.LT)) {
+      spelling = word == "Promise" ? spell(t) : syntax.list(spell(t))
       close(t)
     } else {
       if (syntax.eat(t, lex.DOT)) {

@@ -392,13 +392,10 @@ function quote(text: string): string {
 
 function foreign(word: string): string {
   switch (word) {
-    case "interface": return "write type Name = { field: type }: there is no interface"
     case "enum": return `write type Color = "red" | "green", a label type: there is no enum`
     case "class": return "write a type for the fields and functions that take one: there are no classes"
-    case "export": return "remove export: every file sees the others by base name, as lexer.scan"
     case "import":
     case "require": return `remove the ${word}: every file sees the others by base name, as lexer.scan, and nothing outside the tree can be named`
-    case "async": return "remove async: spawn f(x) runs a call as a job, and await takes its result"
     case "var": return "write let, or const for a value that never changes: there is no var"
     case "declare": return "remove declare: nothing outside the tree can be named"
     case "namespace":

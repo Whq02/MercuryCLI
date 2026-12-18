@@ -29,6 +29,10 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     const chosen = tagged.chosen(t, b, id, ty)
     return chosen == 0 ? 0 : literal(t, b, s, id, chosen)
   }
+  const inside = wrapped(t, b, id, ty)
+  if (inside != 0) {
+    return literal(t, b, s, id, inside)
+  }
   const arms = armsOf(t, b, id, ty)
   const map = valued(t, b, ty, typekey.MAP)
   const arm = choose(t, b, s.fn, id, arms, ty, map != 0 && typekey.key(t, map) == typekey.STRING)
@@ -106,6 +110,26 @@ function keyed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     return 0
   }
   return ty == 0 ? typekey.map(t, key, item) : ty
+}
+
+function wrapped(t: schema.Tree, b: schema.Table, id: int, ty: int): int {
+  const decl = b.symbols.get(t.types[ty])
+  if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL) {
+    return 0
+  }
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    const field = wrapper(t, arm)
+    const inner = field < 0 ? 0 : t.nodes[field].ty
+    const record = inner == 0 ? -1 : only(t, b, inner)
+    let covered = record >= 0
+    for (const entry of t.nodes[id].kids) {
+      covered = covered && find(t, t.nodes[record].kids, t.nodes[entry].text) >= 0
+    }
+    if (covered) {
+      return inner
+    }
+  }
+  return 0
 }
 
 function update(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, entries: int[], expected: int): int {
@@ -400,7 +424,7 @@ function held(t: schema.Tree, b: schema.Table, expected: int, actual: int): int 
   const label = syntax.label(t.types[actual])
   for (const arm of ast.typeDeclArms(t, decl)) {
     const field = wrapper(t, arm)
-    if (field >= 0 && t.nodes[field].text == label && t.nodes[field].ty == actual) {
+    if (field >= 0 && t.nodes[field].ty == actual && (t.nodes[field].text == label || t.types[actual].startsWith("{"))) {
       return arm
     }
   }

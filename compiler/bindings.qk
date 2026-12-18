@@ -413,9 +413,6 @@ function typed(name: string, text: string): string {
   const open = text.indexOf("<")
   const inner = open >= 0 && text.endsWith(">") ? text.slice(open + 1, text.length - 1) : "T"
   switch (name) {
-    case "Array":
-    case "ReadonlyArray":
-      return `write ${inner}[]: there is no ${name} type`
     case "Set":
     case "ReadonlySet":
       return `write Map<${inner}, bool> and test with .has(x): there is no Set type`
@@ -462,8 +459,6 @@ function foreign(key: string): string {
     case "Array": return `copy a list with xs.slice(), or make one with repeat(x, n) or range(n): Array gives only Array.isArray`
     case "Error": return `declare a failure of your own, as in type Broken = { message: string }, and fail Broken { message }: there is no Error`
     case "Promise": return `spawn f(x) gives a Job<T>, and await gives its T; for Promise.all, spawn each call into a list of jobs and await each one: there is no Promise`
-    case "any":
-    case "unknown":
     case "object": return `name the type the value has, or json.Value for any JSON: there is no ${name}`
     case "fetch": return `call network.get(url) in a function that uses network: there is no fetch`
   }
