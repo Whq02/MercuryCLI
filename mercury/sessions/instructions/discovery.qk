@@ -1,0 +1,577 @@
+const MAX_INCLUDE_DEPTH = 5
+
+type HeldInstructionLink = { link: string, target: string, inConfigFolder: bool }
+
+type HeldShare = { path: string, parent: string }
+
+type External = "yes" | "no" | "hold"
+
+type Walk = {
+  processed: Map<string, bool>,
+  diagnostics: contracts.InstructionDiagnostic[],
+  heldShares: HeldShare[],
+}
+
+type RulesDir = {
+  convention: contracts.InstructionConvention,
+  rulesDir: string,
+  type: instructionFileType.InstructionFileType,
+  external: External,
+  conditionalRule: bool,
+  every: bool,
+}
+
+let heldLinks: Map<string, HeldInstructionLink> = new Map()
+let toldLinks: Map<string, bool> = new Map()
+
+function walk(): Walk {
+  return { processed: new Map(), diagnostics: [], heldShares: [] }
+}
+
+function normalizePathForComparison(filePath: string): string uses files {
+  const system = fsOperations.style()
+  const normal = paths.normalize(system, filePath)
+  return system == "windows" ? normal.toLowerCase() : normal
+}
+
+function folded(path: string): string uses files {
+  let out = fsOperations.style() == "windows" ? path.split("\\").join("/") : path
+  if (out.startsWith("/private/var/")) {
+    out = `/var/${out.slice(13)}`
+  }
+  if (out == "/private/tmp" || out.startsWith("/private/tmp/")) {
+    out = `/tmp${out.slice(12)}`
+  }
+  return out.toLowerCase()
+}
+
+function pathInWorkingPath(path: string, workingPath: string): bool uses files {
+  const inner = folded(path).split("/").filter(part => part != "")
+  const outer = folded(workingPath).split("/").filter(part => part != "")
+  if (outer.length > inner.length) {
+    return false
+  }
+  for (let i = 0; i < outer.length; i += 1) {
+    if (inner[i] != outer[i]) {
+      return false
+    }
+  }
+  return true
+}
+
+function shareRooted(path: string): bool uses files {
+  return fsOperations.style() == "windows" && (path.startsWith("\\\\") || path.startsWith("//") || path.startsWith("\\/") || path.startsWith("/\\"))
+}
+
+function withinInstructionDir(path: string, dir: string): bool uses files {
+  return shareRooted(path) == shareRooted(dir) && pathInWorkingPath(path, dir)
+}
+
+function pathInInstructionRoots(path: string): bool uses files, shell {
+  return withinInstructionDir(fsOperations.safeResolvePath(path).resolvedPath, fsOperations.safeResolvePath(processState.getOriginalCwd()).resolvedPath)
+}
+
+door function holdLink(resolved: fsOperations.Resolved, link: HeldInstructionLink) {
+  if (resolved.isSymlink) {
+    heldLinks.set(link.link, link)
+  }
+}
+
+door function heldInstructionLinks(): HeldInstructionLink[] {
+  return heldLinks.values()
+}
+
+door function freshHeldLinks(): HeldInstructionLink[] {
+  let fresh: HeldInstructionLink[] = []
+  for (const held of heldLinks.values()) {
+    const key = `${held.link}\0${held.target}`
+    if (!toldLinks.has(key)) {
+      toldLinks.set(key, true)
+      fresh.push(held)
+    }
+  }
+  return fresh
+}
+
+function untoldHeldInstructionLinkLines(): string[] uses files, shell {
+  const cwd = processState.getOriginalCwd()
+  const shown = (path: string): string => {
+    const relative = paths.relative(fsOperations.style(), cwd, path)
+    return hiddenCodePoints.escapeControlCharacters(relative == null || relative == "" ? path : relative, false)
+  }
+  const fresh = freshHeldLinks()
+  let lines = fresh.filter(held => held.inConfigFolder).map(held => `Instruction file not read \u{b7} ${shown(held.link)} links into Mercury\u{2019}s config folder \u{b7} never read as project instructions`)
+  const outside = fresh.filter(held => !held.inConfigFolder)
+  if (outside.length == 1) {
+    lines.push(`Instruction file not read \u{b7} ${shown(outside[0].link)} links outside this project, to ${hiddenCodePoints.escapeControlCharacters(outside[0].target, false)} \u{b7} approve in a terminal: mercury trust`)
+  }
+  if (outside.length > 1) {
+    lines.push(`${outside.length} instruction files not read \u{b7} ${outside.map(held => shown(held.link)).join(", ")} link outside this project \u{b7} approve in a terminal: mercury trust`)
+  }
+  return lines
+}
+
+function configHomes(): string[] uses files, shell {
+  let homes = nativeSource.userHomes()
+  for (const home of [settings.home(), envUtils.getMercuryHome()]) {
+    if (home != null && home != "" && !homes.includes(home)) {
+      homes.push(home)
+    }
+  }
+  return homes
+}
+
+function instructionPathHeld(filePath: string, resolved: fsOperations.Resolved, fileType: instructionFileType.InstructionFileType, external: External, mut w: Walk): bool uses files, shell {
+  if (fileType == "User" || fileType == "Managed") {
+    return false
+  }
+  const resolvedPath = resolved.resolvedPath
+  for (const home of configHomes()) {
+    if (withinInstructionDir(resolvedPath, fsOperations.safeResolvePath(home).resolvedPath)) {
+      w.diagnostics.push({ kind: "external-import-blocked", path: resolvedPath, parent: filePath, detail: "inside the Mercury config folder \u{2014} never composed as project instructions" })
+      holdLink(resolved, { link: filePath, target: resolvedPath, inConfigFolder: true })
+      return true
+    }
+  }
+  if (external == "yes" || !resolved.isSymlink) {
+    return false
+  }
+  const ownFolder = fsOperations.safeResolvePath(paths.dirname(fsOperations.style(), filePath)).resolvedPath
+  if (pathInInstructionRoots(resolvedPath) || withinInstructionDir(resolvedPath, ownFolder)) {
+    return false
+  }
+  w.diagnostics.push({ kind: "external-import-blocked", path: resolvedPath, parent: filePath, detail: "outside the instruction roots \u{2014} composed only after operator approval" })
+  holdLink(resolved, { link: filePath, target: resolvedPath, inConfigFolder: false })
+  if (external == "hold" && !w.heldShares.some(row => row.path == resolvedPath)) {
+    w.heldShares.push({ path: resolvedPath, parent: filePath })
+  }
+  return true
+}
+
+function kindOf(path: string): string uses files {
+  try {
+    return files.stat(path).kind
+  } catch (e: NotFound | Denied) {
+    return ""
+  }
+}
+
+function readInstructionText(filePath: string, fileType: instructionFileType.InstructionFileType, resolved: fsOperations.Resolved, external: External, mut w: Walk): string | null uses files, shell {
+  if (!resolved.isCanonical && !fsOperations.isUncLikePath(filePath)) {
+    return null
+  }
+  if (instructionPathHeld(filePath, resolved, fileType, external, w)) {
+    return null
+  }
+  if (!(resolved.isCanonical && !resolved.isSymlink) && kindOf(resolved.resolvedPath) != "file") {
+    return null
+  }
+  try {
+    const bytes = files.read(resolved.resolvedPath)
+    return syncFileRead.detectEncodingOf(bytes) == "utf16le" ? readFileInRange.decodeUtf16le(bytes) : bytes
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function normalizeExcludePattern(raw: string): string uses files, shell {
+  const slashed = raw.split("\\").join("/")
+  const home = filesPath.homedir().split("\\").join("/")
+  if (slashed == "~") {
+    return home
+  }
+  if (slashed.startsWith("~/")) {
+    return home + slashed.slice(1)
+  }
+  return slashed
+}
+
+function globMatches(patterns: string[], path: string): bool uses files {
+  const caseless = fsOperations.style() == "windows"
+  for (const pattern of patterns) {
+    const compiled = glob.compile(caseless ? pattern.toLowerCase() : pattern, { braces: true, dot: true })
+    if (compiled.error == "" && glob.matches(compiled, caseless ? path.toLowerCase() : path, 0, false)) {
+      return true
+    }
+  }
+  return false
+}
+
+function firstGlobIndex(pattern: string): int {
+  for (let i = 0; i < pattern.length; i += 1) {
+    if ("*?{[".includes(pattern[i])) {
+      return i
+    }
+  }
+  return -1
+}
+
+function canonicalExcludeTwin(pattern: string): string | null uses files {
+  let root = ""
+  if (pattern.startsWith("/")) {
+    root = "/"
+  } else if (fsOperations.style() == "windows" && pattern.length >= 3 && pattern[1] == ":" && pattern[2] == "/") {
+    root = pattern.slice(0, 3)
+  } else {
+    return null
+  }
+  const globIndex = firstGlobIndex(pattern)
+  let staticPrefix = pattern
+  let tail = ""
+  if (globIndex != -1) {
+    const lastSlash = pattern.lastIndexOf("/", globIndex)
+    if (lastSlash < root.length) {
+      staticPrefix = root
+      tail = pattern.slice(root.length)
+    } else {
+      staticPrefix = pattern.slice(0, lastSlash)
+      tail = pattern.slice(lastSlash)
+    }
+  }
+  const resolved = fsOperations.safeResolvePath(staticPrefix).resolvedPath.split("\\").join("/")
+  if (resolved == staticPrefix) {
+    return null
+  }
+  if (tail == "") {
+    return resolved
+  }
+  if (tail.startsWith("/")) {
+    return (resolved.endsWith("/") ? resolved.slice(0, resolved.length - 1) : resolved) + tail
+  }
+  return (resolved.endsWith("/") ? resolved : `${resolved}/`) + tail
+}
+
+function matchesInstructionExcludes(filePath: string, patterns: string[]): bool uses files, shell {
+  const normalized = patterns.map(pattern => normalizeExcludePattern(pattern)).filter(pattern => pattern != "")
+  if (normalized.length == 0) {
+    return false
+  }
+  const lexical = filePath.split("\\").join("/")
+  if (globMatches(normalized, lexical)) {
+    return true
+  }
+  let twins: string[] = []
+  for (const pattern of normalized) {
+    const twin = canonicalExcludeTwin(pattern)
+    if (twin != null) {
+      twins.push(twin)
+    }
+  }
+  if (twins.length > 0 && globMatches(twins, lexical)) {
+    return true
+  }
+  const canonical = fsOperations.safeResolvePath(filePath).resolvedPath.split("\\").join("/")
+  return canonical != lexical && globMatches([...normalized, ...twins], canonical)
+}
+
+function importedRuleAnchorOf(owner: string): string uses files, shell {
+  const cwd = processState.getOriginalCwd()
+  const resolvedOwner = fsOperations.safeResolvePath(owner).resolvedPath
+  const resolvedCwd = fsOperations.safeResolvePath(cwd).resolvedPath
+  return withinInstructionDir(resolvedCwd, resolvedOwner) || withinInstructionDir(resolvedOwner, resolvedCwd) ? owner : cwd
+}
+
+function withoutTrailingSeparators(path: string): string {
+  let end = path.length
+  while (end > 0 && (path[end - 1] == "/" || path[end - 1] == "\\")) {
+    end -= 1
+  }
+  return end == 0 ? path : path.slice(0, end)
+}
+
+function tryImportRecognizedRule(includePath: string, parentPath: string, external: External, fileType: instructionFileType.InstructionFileType, mut w: Walk): contracts.InstructionSourceEntry[] | null uses files, shell {
+  const cleanPath = withoutTrailingSeparators(includePath)
+  let matchedFormat: contracts.InstructionConvention | null = null
+  let matchedLoc: nativeSource.RulePlace | null = null
+  for (const format of compositionOrder.sharedRuleFormats()) {
+    const loc = nativeSource.ruleAt(format, cleanPath)
+    if (loc != null) {
+      matchedFormat = format
+      matchedLoc = loc
+      break
+    }
+  }
+  if (matchedFormat == null || matchedLoc == null) {
+    return null
+  }
+  const kind = kindOf(cleanPath)
+  if (kind == "") {
+    return null
+  }
+  let rawEntries: contracts.InstructionSourceEntry[] = []
+  const fromFolder = kind == "folder"
+  if (fromFolder) {
+    if (!matchedLoc.source) {
+      return null
+    }
+    let visited: Map<string, bool> = new Map()
+    rawEntries = processRulesDir({ convention: matchedFormat, rulesDir: cleanPath, type: fileType, external: "no", conditionalRule: false, every: true }, visited, w)
+  } else {
+    rawEntries = processRuleFile(matchedFormat, cleanPath, fileType, matchedLoc.source, external, w)
+  }
+  let survivors: contracts.InstructionSourceEntry[] = []
+  for (const entry of rawEntries) {
+    const dormant = entry.dormant
+    if (fromFolder ? dormant != null : dormant != null && dormant != "manual") {
+      continue
+    }
+    let kept: contracts.InstructionSourceEntry = { ...entry, parent: parentPath, dormant: null }
+    if (kept.globs != null) {
+      kept.anchor = importedRuleAnchorOf(matchedLoc.owner)
+    }
+    survivors.push(kept)
+  }
+  return survivors
+}
+
+function processInstructionFile(convention: contracts.InstructionConvention, filePath: string, fileType: instructionFileType.InstructionFileType, external: External, depth: int, parent: string | null, ancestors: string[], mut w: Walk): contracts.InstructionSourceEntry[] uses files, shell {
+  const normalizedPath = normalizePathForComparison(filePath)
+  if (w.processed.has(normalizedPath) || depth >= MAX_INCLUDE_DEPTH || nativeSource.isProjectInstructionExcluded(filePath, fileType)) {
+    return []
+  }
+  w.processed.set(normalizedPath, true)
+  const resolved = fsOperations.safeResolvePath(filePath)
+  const resolvedPath = resolved.resolvedPath
+  if (resolved.isSymlink) {
+    const normalizedResolved = normalizePathForComparison(resolvedPath)
+    if (normalizedResolved != normalizedPath && w.processed.has(normalizedResolved)) {
+      return []
+    }
+    w.processed.set(normalizedResolved, true)
+  }
+  const content = readInstructionText(filePath, fileType, resolved, external, w)
+  if (content == null) {
+    return []
+  }
+  const parsed = sourceText.parseInstructionFileContent(content, filePath, fileType, resolvedPath)
+  const read = parsed.info
+  if (read == null || read.content.trim() == "") {
+    return []
+  }
+  hiddenCharacterFindings.recordHiddenCharacters("instruction", filePath, read.rawContent ?? read.content, null)
+  let info: contracts.InstructionSourceEntry = { ...read, convention: convention.id }
+  if (parent != null) {
+    info.parent = parent
+  }
+  let results = [info]
+  let nextAncestors = [...ancestors, normalizedPath]
+  if (resolved.isSymlink) {
+    nextAncestors.push(normalizePathForComparison(resolvedPath))
+  }
+  const holderDir = paths.dirname(fsOperations.style(), resolvedPath)
+  const existingBarePaths = parsed.bareMentionPaths.filter(barePath => fsOperations.exists(barePath))
+  for (const includePath of [...parsed.includePaths, ...existingBarePaths]) {
+    const normalizedInclude = normalizePathForComparison(includePath)
+    const targetResolved = fsOperations.safeResolvePath(includePath).resolvedPath
+    if (nextAncestors.includes(normalizedInclude) || nextAncestors.includes(normalizePathForComparison(targetResolved))) {
+      w.diagnostics.push({ kind: "import-cycle", path: includePath, parent: filePath, detail: "the @import names one of its own ancestors" })
+      continue
+    }
+    const isExternal = !pathInInstructionRoots(targetResolved) && !withinInstructionDir(targetResolved, holderDir)
+    if (isExternal) {
+      const share = fsOperations.isUncLikePath(includePath) || fsOperations.isUncLikePath(targetResolved)
+      if (external == "no" || (external == "hold" && share)) {
+        w.diagnostics.push({ kind: "external-import-blocked", path: includePath, parent: filePath, detail: "outside the instruction roots \u{2014} composed only after operator approval" })
+        if (external == "hold" && !w.heldShares.some(entry => entry.path == includePath)) {
+          w.heldShares.push({ path: includePath, parent: filePath })
+        }
+        continue
+      }
+    }
+    if (depth + 1 >= MAX_INCLUDE_DEPTH) {
+      w.diagnostics.push({ kind: "import-depth-exceeded", path: includePath, parent: filePath, detail: `include depth limit is ${MAX_INCLUDE_DEPTH}` })
+      continue
+    }
+    const recognized = tryImportRecognizedRule(includePath, filePath, external, fileType, w)
+    if (recognized != null) {
+      results = results.concat(recognized)
+      continue
+    }
+    const ext = paths.extname(fsOperations.style(), includePath).toLowerCase()
+    const unsupportedExt = ext != "" && !sourceText.textExtension(ext)
+    if (!w.processed.has(normalizedInclude)) {
+      const kind = kindOf(includePath)
+      if (kind == "folder") {
+        w.diagnostics.push({ kind: "import-target-is-directory", path: includePath, parent: filePath, detail: "the @import names a directory, not a file \u{2014} an instruction file inside it must be named" })
+        continue
+      }
+      if (kind == "" && !fsOperations.exists(includePath)) {
+        w.diagnostics.push({ kind: "missing-import-target", path: includePath, parent: filePath, detail: "the @import target does not exist" })
+        continue
+      }
+      if (kind != "" && unsupportedExt) {
+        w.diagnostics.push({ kind: "unsupported-import-type", path: includePath, parent: filePath, detail: `the @import target exists but '${ext}' is not a composable text type \u{2014} nothing was composed` })
+        continue
+      }
+    }
+    if (unsupportedExt) {
+      continue
+    }
+    results = results.concat(processInstructionFile(convention, includePath, fileType, external, depth + 1, filePath, nextAncestors, w))
+  }
+  return results
+}
+
+function vendorGlobMatches(globs: string[], spelling: string): bool uses files {
+  return globMatches(globs, spelling.split(nativeSource.sep()).join("/"))
+}
+
+function targetSpellingUnder(anchor: string, targetPath: string): string | null uses files {
+  const system = fsOperations.style()
+  const spelling = paths.isAbsolute(system, targetPath) ? paths.relative(system, anchor, targetPath) ?? targetPath : targetPath
+  const judgeable = spelling != "" && !spelling.startsWith("..") && !paths.isAbsolute(system, spelling)
+  return judgeable ? spelling : null
+}
+
+function importedRuleGoverns(entry: contracts.InstructionSourceEntry, targetPath: string): bool uses files {
+  const anchor = entry.anchor
+  const globs = entry.globs
+  if (anchor == null || globs == null) {
+    return false
+  }
+  const spelling = targetSpellingUnder(anchor, targetPath)
+  return spelling != null && vendorGlobMatches(globs, spelling)
+}
+
+function processRuleFile(convention: contracts.InstructionConvention, filePath: string, fileType: instructionFileType.InstructionFileType, alone: bool, external: External, mut w: Walk): contracts.InstructionSourceEntry[] uses files, shell {
+  const format = convention.rules
+  if (format == null) {
+    return []
+  }
+  const normalizedPath = normalizePathForComparison(filePath)
+  if (w.processed.has(normalizedPath) || nativeSource.isProjectInstructionExcluded(filePath, fileType)) {
+    return []
+  }
+  w.processed.set(normalizedPath, true)
+  const resolved = fsOperations.safeResolvePath(filePath)
+  if (resolved.isSymlink) {
+    const normalizedResolved = normalizePathForComparison(resolved.resolvedPath)
+    if (normalizedResolved != normalizedPath && w.processed.has(normalizedResolved)) {
+      return []
+    }
+    w.processed.set(normalizedResolved, true)
+  }
+  const rawText = readInstructionText(filePath, fileType, resolved, external, w)
+  if (rawText == null) {
+    return []
+  }
+  const source = sourceText.readRuleSource(rawText, filePath, fileType, format, alone)
+  const reading = source.reading
+  if (source.unreadable) {
+    w.diagnostics.push({ kind: "unreadable-rule-header", path: filePath, detail: `the header between the --- lines is not YAML: the rule ${reading == null ? "is not loaded" : "loads whole, as its tool loads it"}` })
+  } else if (reading != null && reading.kind == "unsupported") {
+    w.diagnostics.push({ kind: "unsupported-rule-activation", path: filePath, detail: reading.detail })
+  }
+  if (source.info.content.trim() == "") {
+    return []
+  }
+  if (source.info.dormant == null) {
+    hiddenCharacterFindings.recordHiddenCharacters("instruction", filePath, rawText, null)
+  }
+  return [{ ...source.info, convention: convention.id }]
+}
+
+function matchesConditionSplit(entry: contracts.InstructionSourceEntry, conditionalRule: bool): bool {
+  const globs = entry.globs
+  const hasGlobs = globs != null && globs.length > 0
+  return conditionalRule ? hasGlobs : !hasGlobs
+}
+
+function listing(dir: string): files.Entry[] | null uses files {
+  try {
+    return files.list(dir)
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function processRulesDir(asked: RulesDir, mut visited: Map<string, bool>, mut w: Walk): contracts.InstructionSourceEntry[] uses files, shell {
+  const convention = asked.convention
+  const rulesDir = asked.rulesDir
+  const normalizedDir = normalizePathForComparison(rulesDir)
+  if (visited.has(normalizedDir)) {
+    return []
+  }
+  visited.set(normalizedDir, true)
+  const resolvedDir = fsOperations.safeResolvePath(rulesDir)
+  if (resolvedDir.isCanonical && instructionPathHeld(rulesDir, resolvedDir, asked.type, asked.external, w)) {
+    return []
+  }
+  if (resolvedDir.isSymlink) {
+    const normalizedResolvedDir = normalizePathForComparison(resolvedDir.resolvedPath)
+    if (normalizedResolvedDir != normalizedDir && visited.has(normalizedResolvedDir)) {
+      return []
+    }
+    visited.set(normalizedResolvedDir, true)
+  }
+  const format = convention.rules
+  const entries = kindOf(rulesDir) == "folder" ? listing(rulesDir) : null
+  if (entries == null) {
+    if (format != null && kindOf(rulesDir) == "file") {
+      const read = processRuleFile(convention, rulesDir, asked.type, true, asked.external, w)
+      return asked.every ? read : read.filter(entry => entry.dormant == null && matchesConditionSplit(entry, asked.conditionalRule))
+    }
+    return []
+  }
+  let results: contracts.InstructionSourceEntry[] = []
+  for (const dirent of entries) {
+    const entryPath = nativeSource.join(rulesDir, [dirent.name])
+    let isDir = dirent.kind == "folder"
+    let isFile = dirent.kind == "file"
+    let targetPath = entryPath
+    if (dirent.kind == "link") {
+      const resolvedEntry = fsOperations.safeResolvePath(entryPath)
+      if (instructionPathHeld(entryPath, resolvedEntry, asked.type, asked.external, w)) {
+        continue
+      }
+      targetPath = resolvedEntry.resolvedPath
+      const kind = kindOf(targetPath)
+      if (kind == "") {
+        continue
+      }
+      isDir = kind == "folder"
+      isFile = kind == "file"
+    }
+    if (isDir) {
+      results = results.concat(processRulesDir({ ...asked, rulesDir: targetPath }, visited, w))
+    } else if (isFile && format != null) {
+      if (!format.accepts(dirent.name)) {
+        continue
+      }
+      const loaded = processRuleFile(convention, targetPath, asked.type, false, asked.external, w)
+      results = results.concat(asked.every ? loaded : loaded.filter(entry => entry.dormant == null && matchesConditionSplit(entry, asked.conditionalRule)))
+    } else if (isFile && dirent.name.endsWith(".md")) {
+      const loaded = processInstructionFile(convention, targetPath, asked.type, asked.external, 0, null, [], w)
+      results = results.concat(loaded.filter(entry => matchesConditionSplit(entry, asked.conditionalRule)))
+    }
+  }
+  return results
+}
+
+function ruleAnchorOf(convention: contracts.InstructionConvention, fileType: instructionFileType.InstructionFileType, rulesDir: string): string uses files, shell {
+  if (fileType != "Project") {
+    return processState.getOriginalCwd()
+  }
+  const system = fsOperations.style()
+  return nativeSource.ruleAnchor(convention, rulesDir) ?? paths.dirname(system, paths.dirname(system, rulesDir))
+}
+
+function ruleGoverns(convention: contracts.InstructionConvention, globs: string[] | null, spelling: string): bool uses files {
+  if (globs == null || globs.length == 0) {
+    return false
+  }
+  if (convention.rules == null) {
+    return ignore.ignored([ignore.parse(globs.join("\n"), "")], spelling, false)
+  }
+  return vendorGlobMatches(globs, spelling)
+}
+
+function processConditionedRules(convention: contracts.InstructionConvention, targetPath: string, rulesDir: string, fileType: instructionFileType.InstructionFileType, external: External, mut w: Walk): contracts.InstructionSourceEntry[] uses files, shell {
+  let visited: Map<string, bool> = new Map()
+  const entries = processRulesDir({ convention, rulesDir, type: fileType, external, conditionalRule: true, every: false }, visited, w)
+  const spelling = targetSpellingUnder(ruleAnchorOf(convention, fileType, rulesDir), targetPath)
+  if (spelling == null) {
+    return []
+  }
+  return entries.filter(entry => ruleGoverns(convention, entry.globs, spelling))
+}

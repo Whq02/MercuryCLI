@@ -1,0 +1,43 @@
+const MAX_PASSES = 10
+
+const PROPERTY_CLASS_STRIP = regex.compile("[\\p{Cf}\\p{Co}\\p{Cn}]", "gu")
+
+const EXPLICIT_RANGE_STRIP = regex.compile("[\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF\\uE000-\\uF8FF]", "gu")
+
+failure DidNotConverge { begins: string }
+
+function partiallySanitizeUnicode(prompt: string): string fails DidNotConverge {
+  let current = prompt
+  for (let pass = 0; pass < MAX_PASSES; pass += 1) {
+    const cleaned = regex.replace(EXPLICIT_RANGE_STRIP, regex.replace(PROPERTY_CLASS_STRIP, unicodeNormalize.normalize(current, "NFKC"), ""), "")
+    if (cleaned == current) {
+      return current
+    }
+    current = cleaned
+  }
+  fail DidNotConverge { begins: prompt.slice(0, 100) }
+}
+
+function recursivelySanitizeUnicode(value: json.Value): json.Value fails DidNotConverge {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "string") {
+    return { kind: "string", string: partiallySanitizeUnicode(value.string) }
+  }
+  if (value.kind == "list") {
+    let items: json.Value[] = []
+    for (const item of value.list) {
+      items.push(recursivelySanitizeUnicode(item))
+    }
+    return { kind: "list", list: items }
+  }
+  if (value.kind == "map") {
+    let map: Map<string, json.Value> = new Map()
+    for (const key of value.map.keys()) {
+      map.set(partiallySanitizeUnicode(key), recursivelySanitizeUnicode(value.map.get(key)))
+    }
+    return { kind: "map", map }
+  }
+  return value
+}

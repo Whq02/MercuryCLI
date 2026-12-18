@@ -1,0 +1,109 @@
+type Own = { start: string, home: string }
+
+function isFile(path: string): bool uses files {
+  return discovery.kindOf(path) == "file"
+}
+
+function resolvedSpelling(path: string): string uses files {
+  return discovery.normalizePathForComparison(fsOperations.safeResolvePath(path).resolvedPath)
+}
+
+function isPersonalGuide(convention: contracts.InstructionConvention, path: string): bool uses files, shell {
+  return nativeSource.userFiles(convention).some(personal => resolvedSpelling(path) == resolvedSpelling(personal))
+}
+
+function projectGuidesAt(convention: contracts.InstructionConvention, dir: string): string[] uses files, shell {
+  return nativeSource.projectDirFiles(convention, dir).filter(path => isFile(path) && !isPersonalGuide(convention, path))
+}
+
+function hasPrimaryProjectFile(conventions: contracts.InstructionConvention[], dirs: string[]): bool uses files, shell {
+  return conventions.some(convention => !convention.fallback && dirs.some(dir => projectGuidesAt(convention, dir).length > 0))
+}
+
+function folderSources(start: string): Own uses files, shell {
+  return { start, home: fsOperations.safeResolvePath(filesPath.homedir()).resolvedPath }
+}
+
+function reachOf(own: Own, convention: contracts.InstructionConvention, dir: string): string uses files {
+  const names = nativeSource.entryNames(convention)
+  if (names == null) {
+    return "all"
+  }
+  const sep = nativeSource.sep()
+  const personal = discovery.pathInWorkingPath(own.home, dir) || own.home.startsWith(dir.endsWith(sep) ? dir : `${dir}${sep}`)
+  const held = names.some(name => fsOperations.exists(nativeSource.join(dir, [name])))
+  if ((personal && dir != own.start) || !held) {
+    return "none"
+  }
+  return personal ? "own" : "all"
+}
+
+function kept(own: Own, convention: contracts.InstructionConvention, dir: string, found: string[]): string[] uses files {
+  const reaches = reachOf(own, convention, dir)
+  if (reaches == "none") {
+    return []
+  }
+  return reaches == "own" ? found.filter(path => paths.dirname(fsOperations.style(), path) == dir) : found
+}
+
+function reads(own: Own, convention: contracts.InstructionConvention, dir: string): bool uses files {
+  return reachOf(own, convention, dir) != "none"
+}
+
+function guides(own: Own, convention: contracts.InstructionConvention, dir: string): string[] uses files {
+  return kept(own, convention, dir, nativeSource.projectDirFiles(convention, dir))
+}
+
+function rules(own: Own, convention: contracts.InstructionConvention, dir: string): string[] uses files {
+  return kept(own, convention, dir, nativeSource.projectRulesDirs(convention, dir))
+}
+
+function within(own: Own, convention: contracts.InstructionConvention, dir: string, found: string[]): string[] uses files {
+  return kept(own, convention, dir, found)
+}
+
+function chainOf(dir: string): string[] uses files {
+  const system = fsOperations.style()
+  let dirs: string[] = []
+  let current = paths.normalize(system, dir)
+  while (paths.dirname(system, current) != current) {
+    dirs.push(current)
+    current = paths.dirname(system, current)
+  }
+  return dirs
+}
+
+function decidingGuideOf(start: string): string | null uses files, shell {
+  const primary = compositionOrder.conventionsForProfile(profile.resolveRequestedInstructionProfile().profile).filter(c => !c.fallback)
+  for (const dir of chainOf(start)) {
+    for (const convention of primary) {
+      const found = projectGuidesAt(convention, dir)
+      if (found.length > 0) {
+        return found[0]
+      }
+    }
+  }
+  return null
+}
+
+function composedGuideFilesAt(dir: string): string[] uses files, shell {
+  const conventions = compositionOrder.conventionsForProfile(profile.resolveRequestedInstructionProfile().profile)
+  const primary = conventions.filter(c => !c.fallback)
+  let present: string[] = []
+  for (const convention of primary) {
+    present = present.concat(projectGuidesAt(convention, dir))
+  }
+  if (present.length > 0) {
+    return present
+  }
+  if (hasPrimaryProjectFile(primary, chainOf(dir))) {
+    return []
+  }
+  const at = paths.normalize(fsOperations.style(), dir)
+  const own = folderSources(at)
+  let out: string[] = []
+  for (const convention of conventions.filter(c => c.fallback)) {
+    out = out.concat([...guides(own, convention, at), ...rules(own, convention, at)].filter(path => isFile(path) && !nativeSource.isProjectInstructionExcluded(path, "Project")))
+  }
+  return out
+}

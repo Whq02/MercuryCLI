@@ -1,0 +1,35 @@
+let sessionProfile: contracts.InstructionProfile | null = null
+
+type Requested = { profile: contracts.InstructionProfile, origin: contracts.InstructionProfileOrigin }
+
+function isInstructionProfile(value: string | null): bool {
+  return value != null && contracts.INSTRUCTION_PROFILES.includes(value)
+}
+
+door function setSessionInstructionProfile(profile: contracts.InstructionProfile | null) {
+  sessionProfile = profile
+}
+
+door function sessionInstructionProfile(): contracts.InstructionProfile | null {
+  return sessionProfile
+}
+
+function profileOf(value: string): contracts.InstructionProfile {
+  return value == "native" ? "native" : "auto"
+}
+
+function resolveRequestedInstructionProfile(): Requested uses files, shell {
+  const envCarrier = flagRegistry.flagEnv("MERCURY_INSTRUCTION_PROFILE")
+  if (envCarrier != null && isInstructionProfile(envCarrier)) {
+    return { profile: profileOf(envCarrier), origin: "agent" }
+  }
+  const session = sessionInstructionProfile()
+  if (session != null) {
+    return { profile: session, origin: "session" }
+  }
+  const durable = wirecore.text(wirecore.at(settings.getInitialSettings(), "briefs"), "profile")
+  if (isInstructionProfile(durable)) {
+    return { profile: profileOf(durable), origin: "session" }
+  }
+  return { profile: "auto", origin: "default" }
+}

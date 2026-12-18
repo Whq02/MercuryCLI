@@ -1,0 +1,197 @@
+function listedPatterns(raw: json.Value): string[] {
+  let listed: string[] = []
+  if (raw != null && raw.kind == "list") {
+    for (const entry of raw.list) {
+      if (entry != null && entry.kind == "string") {
+        listed.push(entry.string)
+      }
+    }
+  } else if (raw != null && raw.kind == "string") {
+    listed.push(raw.string)
+  }
+  let patterns: string[] = []
+  for (const entry of listed) {
+    let depth = 0
+    let current = ""
+    for (let i = 0; i < entry.length; i += 1) {
+      const c = entry[i]
+      if (c == "{") {
+        depth += 1
+      } else if (c == "}") {
+        depth = max(0, depth - 1)
+      }
+      if (c == "," && depth == 0) {
+        patterns.push(current)
+        current = ""
+      } else {
+        current += c
+      }
+    }
+    patterns.push(current)
+  }
+  return patterns
+}
+
+function vendorPatterns(raw: json.Value): string[] {
+  let out: string[] = []
+  for (const listed of listedPatterns(raw)) {
+    let pattern = listed.trim()
+    if (pattern.startsWith("./")) {
+      pattern = pattern.slice(2)
+    } else if (pattern.startsWith("/")) {
+      pattern = pattern.slice(1)
+    }
+    if (pattern != "") {
+      out.push(pattern.endsWith("/") ? `${pattern}**` : pattern)
+    }
+  }
+  return out
+}
+
+function scopeOf(patterns: string[]): contracts.InstructionRuleReading {
+  if (patterns.every(pattern => pattern == "**" || pattern == "**/*")) {
+    return { kind: "always" }
+  }
+  return { kind: "scoped", globs: patterns }
+}
+
+function describedBy(frontmatter: Map<string, json.Value>): string {
+  const description = frontmatter.get("description")
+  return description != null && description.kind == "string" ? description.string.trim() : ""
+}
+
+function spelledOf(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  if (value.kind == "string") {
+    return value.string
+  }
+  return json.stringify(value)
+}
+
+function threeFields(frontmatter: Map<string, json.Value>): contracts.InstructionRuleReading | null {
+  const always = frontmatter.get("alwaysApply")
+  if (always != null && always.kind == "bool" && always.bool) {
+    return { kind: "always" }
+  }
+  const patterns = vendorPatterns(frontmatter.get("globs"))
+  if (patterns.length > 0) {
+    return scopeOf(patterns)
+  }
+  const description = describedBy(frontmatter)
+  if (description == "") {
+    return null
+  }
+  return { kind: "offered", description }
+}
+
+function triggered(frontmatter: Map<string, json.Value>): contracts.InstructionRuleReading | null {
+  const trigger = frontmatter.get("trigger")
+  if (trigger == null) {
+    return null
+  }
+  const word = spelledOf(trigger)
+  if (trigger.kind == "string" && word == "always_on") {
+    return { kind: "always" }
+  }
+  if (trigger.kind == "string" && word == "manual") {
+    return { kind: "manual" }
+  }
+  if (trigger.kind == "string" && word == "glob") {
+    const patterns = vendorPatterns(frontmatter.get("globs"))
+    if (patterns.length > 0) {
+      return scopeOf(patterns)
+    }
+    return { kind: "unsupported", detail: "trigger: glob with no globs: the rule is not loaded" }
+  }
+  if (trigger.kind == "string" && (word == "model_decision" || word == "agent")) {
+    const description = describedBy(frontmatter)
+    if (description == "") {
+      return { kind: "unsupported", detail: `trigger: ${word} with no description: the rule is not loaded` }
+    }
+    return { kind: "offered", description }
+  }
+  return { kind: "unsupported", detail: `trigger: ${word} is not a word Mercury reads: the rule is not loaded`, row: `its trigger "${word}" is not one Mercury reads` }
+}
+
+function acceptsMd(name: string): bool {
+  return name.endsWith(".md")
+}
+
+function acceptsMdOrMdc(name: string): bool {
+  return name.endsWith(".md") || name.endsWith(".mdc")
+}
+
+function acceptsInstructionsMd(name: string): bool {
+  return name.endsWith(".instructions.md")
+}
+
+function always(): contracts.InstructionRuleReading {
+  return { kind: "always" }
+}
+
+function manual(): contracts.InstructionRuleReading {
+  return { kind: "manual" }
+}
+
+function agentFoldersRead(frontmatter: Map<string, json.Value>, _alone: bool): contracts.InstructionRuleReading | null {
+  return triggered(frontmatter) ?? threeFields(frontmatter) ?? always()
+}
+
+function pathsRead(frontmatter: Map<string, json.Value>, emptyIsOff: bool): contracts.InstructionRuleReading {
+  const listed = frontmatter.get("paths")
+  if (listed == null) {
+    return { kind: "always" }
+  }
+  if (emptyIsOff && listed.kind == "list" && listed.list.length == 0) {
+    return { kind: "off" }
+  }
+  const patterns = vendorPatterns(listed)
+  if (patterns.length > 0) {
+    return scopeOf(patterns)
+  }
+  return { kind: "unsupported", detail: "paths holds no pattern: the rule is not loaded" }
+}
+
+function claudeRead(frontmatter: Map<string, json.Value>, _alone: bool): contracts.InstructionRuleReading | null {
+  return pathsRead(frontmatter, false)
+}
+
+function clineRead(frontmatter: Map<string, json.Value>, _alone: bool): contracts.InstructionRuleReading | null {
+  return pathsRead(frontmatter, true)
+}
+
+function copilotRead(frontmatter: Map<string, json.Value>, _alone: bool): contracts.InstructionRuleReading | null {
+  const applyTo = frontmatter.get("applyTo")
+  const patterns = vendorPatterns(applyTo)
+  if (patterns.length > 0) {
+    return scopeOf(patterns)
+  }
+  if (applyTo != null) {
+    return { kind: "unsupported", detail: "applyTo holds no pattern: the rule is not loaded" }
+  }
+  const description = describedBy(frontmatter)
+  if (description == "") {
+    return { kind: "manual" }
+  }
+  return { kind: "offered", description }
+}
+
+function cursorRead(frontmatter: Map<string, json.Value>, alone: bool): contracts.InstructionRuleReading | null {
+  if (alone) {
+    return { kind: "always" }
+  }
+  return threeFields(frontmatter) ?? manual()
+}
+
+function windsurfRead(frontmatter: Map<string, json.Value>, alone: bool): contracts.InstructionRuleReading | null {
+  if (alone) {
+    return { kind: "always" }
+  }
+  return triggered(frontmatter) ?? threeFields(frontmatter) ?? always()
+}
+
+function sharedFormat(id: string, label: string, guides: string[], locals: string[], ruleSources: string[], rules: contracts.InstructionRuleFormat | null, nearestOnly: bool): contracts.InstructionConvention {
+  return { id, family: "shared", fallback: true, label, belowHome: true, nearestOnly, guides, locals, ruleSources, instructionFileNames: [], rules }
+}

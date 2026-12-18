@@ -1,0 +1,360 @@
+const MIN_INSTRUCTION_FILE_CHARACTER_COUNT = 40000
+
+const MAX_INSTRUCTION_FILE_CHARACTER_COUNT = 40000
+
+type NamedRules = { convention: contracts.InstructionConvention, rulesDir: string, by: string, guides: string[] }
+
+type InstructionCompositionState = {
+  resolution: contracts.InstructionProfileResolution,
+  adapterId: string,
+  fallbackComposed: bool,
+  nearestHolders: Map<string, string>,
+  importedScoped: contracts.InstructionSourceEntry[],
+  namedRules: NamedRules[],
+  skippedDuplicates: contracts.SkippedDuplicate[],
+  diagnostics: contracts.InstructionDiagnostic[],
+  loadReason: string,
+}
+
+type Walked = {
+  entries: contracts.InstructionSourceEntry[],
+  fallbackComposed: bool,
+  nearestHolders: Map<string, string>,
+  importedScoped: contracts.InstructionSourceEntry[],
+  namedRules: NamedRules[],
+  heldShares: discovery.HeldShare[],
+  skippedDuplicates: contracts.SkippedDuplicate[],
+  diagnostics: contracts.InstructionDiagnostic[],
+  digests: Map<string, bool>,
+}
+
+type ExternalInstructionInclude = { path: string, parent: string }
+
+type Slice = { instructionPrompt: string | null, bundle: contracts.InstructionBundle }
+
+let lastComposition: InstructionCompositionState | null = null
+let loaded: contracts.InstructionSourceEntry[] | null = null
+let heldBeside: discovery.HeldShare[] = []
+let nextEagerLoadReason = "session_start"
+let nextLoadIsEager = true
+
+function getMaxInstructionFileCharacterCount(model: string): int {
+  const limit = factsCapabilities.getContextWindowForModel(model)
+  const contextTokens = limit > 0 ? limit : 200000
+  return max(MIN_INSTRUCTION_FILE_CHARACTER_COUNT, contextTokens / 5)
+}
+
+function resolveEffectiveProfile(requested: contracts.InstructionProfile, requestedOrigin: contracts.InstructionProfileOrigin): contracts.InstructionProfileResolution {
+  return { requested, requestedOrigin, resolved: requested }
+}
+
+function initialComposition(): InstructionCompositionState {
+  return { resolution: { requested: "auto", requestedOrigin: "default", resolved: "auto" }, adapterId: "mercury", fallbackComposed: false, nearestHolders: new Map(), importedScoped: [], namedRules: [], skippedDuplicates: [], diagnostics: [], loadReason: "session_start" }
+}
+
+door function getInstructionCompositionState(): InstructionCompositionState {
+  return lastComposition ?? initialComposition()
+}
+
+door function cachedFiles(): contracts.InstructionSourceEntry[] | null {
+  return loaded
+}
+
+door function remember(files: contracts.InstructionSourceEntry[], held: discovery.HeldShare[], state: InstructionCompositionState, eager: bool) {
+  if (eager) {
+    loaded = files
+    heldBeside = held
+  }
+  lastComposition = state
+}
+
+door function consumeNextEagerLoadReason(): string | null {
+  if (!nextLoadIsEager) {
+    return null
+  }
+  nextLoadIsEager = false
+  const reason = nextEagerLoadReason
+  nextEagerLoadReason = "session_start"
+  return reason
+}
+
+door function forget(reason: string | null) {
+  loaded = null
+  heldBeside = []
+  if (reason != null) {
+    nextEagerLoadReason = reason
+    nextLoadIsEager = true
+  }
+}
+
+door function sharesHeldBeside(): discovery.HeldShare[] {
+  return heldBeside
+}
+
+function activeConventions(): contracts.InstructionConvention[] uses files, shell {
+  return compositionOrder.conventionsForProfile(profile.resolveRequestedInstructionProfile().profile)
+}
+
+function push(mut out: Walked, found: contracts.InstructionSourceEntry[], family: contracts.InstructionFamily, origin: contracts.InstructionOrigin, root: string | null) {
+  for (const each of found) {
+    let f: contracts.InstructionSourceEntry = { ...each, family, origin }
+    if (root != null) {
+      f.root = root
+    }
+    if (f.anchor != null) {
+      out.importedScoped.push(f)
+      continue
+    }
+    const digest = hash.sha256Hex(f.content)
+    if (out.digests.has(digest)) {
+      out.skippedDuplicates.push({ path: f.path, family })
+      out.diagnostics.push({ kind: "duplicate-content", path: f.path, detail: "identical bytes already composed; this copy was dropped" })
+      continue
+    }
+    out.digests.set(digest, true)
+    out.entries.push(f)
+  }
+}
+
+function rulesOf(convention: contracts.InstructionConvention, rulesDir: string, fileType: instructionFileType.InstructionFileType, external: discovery.External, mut w: discovery.Walk): contracts.InstructionSourceEntry[] uses files, shell {
+  let visited: Map<string, bool> = new Map()
+  return discovery.processRulesDir({ convention, rulesDir, type: fileType, external, conditionalRule: false, every: false }, visited, w)
+}
+
+function composeNamed(set: contracts.InstructionConvention[], chain: string[], mut out: Walked, mut w: discovery.Walk) uses files, shell {
+  if (!settingSources.isSettingSourceEnabled("userSettings")) {
+    return
+  }
+  for (const convention of set) {
+    const named = nativeSource.named(convention)
+    if (named == null) {
+      continue
+    }
+    const onChain = chain.map(dir => discovery.normalizePathForComparison(dir))
+    let seenFolders: string[] = []
+    for (const each of named.folders) {
+      const identity = discovery.normalizePathForComparison(fsOperations.safeResolvePath(each.folder).resolvedPath)
+      if (onChain.includes(identity) || seenFolders.includes(identity)) {
+        continue
+      }
+      seenFolders.push(identity)
+      for (const guide of each.guides) {
+        push(out, discovery.processInstructionFile(convention, guide, "User", "yes", 0, null, [], w).map(entry => ({ ...entry, namedBy: named.by })), convention.family, "user", null)
+      }
+      for (const rulesDir of each.rules) {
+        out.namedRules.push({ convention, rulesDir, by: named.by, guides: each.guides })
+        push(out, rulesOf(convention, rulesDir, "User", "yes", w).map(entry => ({ ...entry, namedBy: named.by })), convention.family, "user-rules", null)
+      }
+    }
+  }
+}
+
+function walkRootChain(conventions: contracts.InstructionConvention[], root: string, external: discovery.External, mut out: Walked, mut w: discovery.Walk) uses files, shell {
+  const fallback = conventions.filter(c => c.fallback)
+  const primary = conventions.filter(c => !c.fallback)
+  if (checkoutInstructions.checkoutInstructionsHeld()) {
+    composeNamed(fallback, [], out, w)
+    return
+  }
+  const chainRoot = paths.normalize(fsOperations.style(), root)
+  const dirs = adaptersIndex.chainOf(chainRoot)
+  const gitTop = gitRoot.findGitRoot(chainRoot)
+  const canonicalRoot = git.findCanonicalGitRoot(chainRoot)
+  const isNestedWorktree = gitTop != null && canonicalRoot != null && discovery.normalizePathForComparison(gitTop) != discovery.normalizePathForComparison(canonicalRoot) && discovery.pathInWorkingPath(gitTop, canonicalRoot)
+  const own = adaptersIndex.folderSources(chainRoot)
+  const composeFallback = fallback.length > 0 && !adaptersIndex.hasPrimaryProjectFile(primary, dirs)
+  if (composeFallback) {
+    out.fallbackComposed = true
+    for (const convention of fallback.filter(c => c.nearestOnly)) {
+      const holder = dirs.find(dir => [...adaptersIndex.guides(own, convention, dir), ...adaptersIndex.rules(own, convention, dir)].some(path => fsOperations.exists(path)))
+      if (holder != null) {
+        out.nearestHolders.set(convention.id, holder)
+      }
+    }
+    composeNamed(fallback, dirs, out, w)
+  }
+  const set = composeFallback ? [...fallback, ...primary] : primary
+  const projectOn = checkoutInstructions.checkoutInstructionsOn("projectSettings")
+  const localOn = checkoutInstructions.checkoutInstructionsOn("localSettings")
+  for (let at = dirs.length - 1; at >= 0; at -= 1) {
+    const dir = dirs[at]
+    const skipProject = isNestedWorktree && canonicalRoot != null && gitTop != null && discovery.pathInWorkingPath(dir, canonicalRoot) && !discovery.pathInWorkingPath(dir, gitTop)
+    if (projectOn && !skipProject) {
+      for (const convention of set) {
+        if (!adaptersIndex.reads(own, convention, dir) || (convention.nearestOnly && out.nearestHolders.get(convention.id) != dir)) {
+          continue
+        }
+        for (const projectPath of adaptersIndex.guides(own, convention, dir)) {
+          push(out, discovery.processInstructionFile(convention, projectPath, "Project", external, 0, null, [], w), convention.family, "project-walk", chainRoot)
+        }
+        for (const rulesDir of adaptersIndex.rules(own, convention, dir)) {
+          push(out, rulesOf(convention, rulesDir, "Project", external, w), convention.family, "project-walk", chainRoot)
+        }
+      }
+    }
+    if (localOn) {
+      for (const convention of set) {
+        if (!adaptersIndex.reads(own, convention, dir)) {
+          continue
+        }
+        for (const localPath of adaptersIndex.within(own, convention, dir, nativeSource.localDirFiles(convention, dir))) {
+          push(out, discovery.processInstructionFile(convention, localPath, "Local", external, 0, null, [], w), convention.family, "project-walk", chainRoot)
+        }
+      }
+    }
+  }
+}
+
+function walkConventions(conventions: contracts.InstructionConvention[], forceIncludeExternal: bool): Walked uses files, shell {
+  let out: Walked = { entries: [], fallbackComposed: false, nearestHolders: new Map(), importedScoped: [], namedRules: [], heldShares: [], skippedDuplicates: [], diagnostics: [], digests: new Map() }
+  let w = discovery.walk()
+  const approved = configProjectConfig.getCurrentProjectConfig().get("hasExternalIncludesApproved")
+  const external: discovery.External = approved != null && approved.kind == "bool" && approved.bool ? "yes" : forceIncludeExternal ? "hold" : "no"
+  for (const convention of conventions) {
+    const managedFile = nativeSource.managedFile(convention)
+    if (managedFile != null) {
+      push(out, discovery.processInstructionFile(convention, managedFile, "Managed", external, 0, null, [], w), convention.family, "managed", null)
+    }
+    const managedRulesDir = nativeSource.managedRulesDir(convention)
+    if (managedRulesDir != null) {
+      push(out, rulesOf(convention, managedRulesDir, "Managed", external, w), convention.family, "managed-rules", null)
+    }
+  }
+  if (settingSources.isSettingSourceEnabled("userSettings")) {
+    for (const convention of conventions) {
+      for (const userFile of nativeSource.userFiles(convention)) {
+        push(out, discovery.processInstructionFile(convention, userFile, "User", "yes", 0, null, [], w), convention.family, "user", null)
+      }
+      for (const userRulesDir of nativeSource.userRulesDirs(convention)) {
+        push(out, rulesOf(convention, userRulesDir, "User", "yes", w), convention.family, "user-rules", null)
+      }
+    }
+  }
+  walkRootChain(conventions, processState.getOriginalCwd(), external, out, w)
+  out.heldShares = w.heldShares
+  out.diagnostics = out.diagnostics.concat(w.diagnostics)
+  return out
+}
+
+function getInstructionFilesWith(forceIncludeExternal: bool): contracts.InstructionSourceEntry[] uses files, shell {
+  if (!forceIncludeExternal) {
+    const known = cachedFiles()
+    if (known != null) {
+      return known
+    }
+  }
+  const asked = profile.resolveRequestedInstructionProfile()
+  const resolution = resolveEffectiveProfile(asked.profile, asked.origin)
+  const walked = walkConventions(compositionOrder.conventionsForProfile(resolution.resolved), forceIncludeExternal)
+  const eagerLoadReason = forceIncludeExternal ? null : consumeNextEagerLoadReason()
+  remember(walked.entries, walked.heldShares, { resolution, adapterId: "mercury", fallbackComposed: walked.fallbackComposed, nearestHolders: walked.nearestHolders, importedScoped: walked.importedScoped, namedRules: walked.namedRules, skippedDuplicates: walked.skippedDuplicates, diagnostics: walked.diagnostics, loadReason: eagerLoadReason ?? (forceIncludeExternal ? "external-check" : "cache-refresh") }, !forceIncludeExternal)
+  return walked.entries
+}
+
+function getInstructionFiles(): contracts.InstructionSourceEntry[] uses files, shell {
+  return getInstructionFilesWith(false)
+}
+
+function clearInstructionFileCaches() {
+  forget(null)
+  hiddenCharacterFindings.forgetHiddenCharacters("instruction", null, null)
+}
+
+function resetInstructionFilesCache(reason: string) {
+  forget(reason)
+  hiddenCharacterFindings.forgetHiddenCharacters("instruction", null, null)
+}
+
+function getLargeInstructionFiles(found: contracts.InstructionSourceEntry[], model: string): contracts.InstructionSourceEntry[] {
+  const cap = getMaxInstructionFileCharacterCount(model)
+  return found.filter(file => file.content.length > cap)
+}
+
+function filterInjectedInstructionFiles(found: contracts.InstructionSourceEntry[]): contracts.InstructionSourceEntry[] {
+  return found
+}
+
+function composeInstructionPrompt(memoryFiles: contracts.InstructionSourceEntry[]): string {
+  let sections: string[] = []
+  let offeredPointers: string[] = []
+  for (const entry of memoryFiles) {
+    if (entry.content == "") {
+      continue
+    }
+    if (entry.offered != null) {
+      offeredPointers.push(entry.content)
+      continue
+    }
+    sections.push(prompts.instructionFileSection(entry.path, entry.type, entry.content.trim()))
+  }
+  if (offeredPointers.length > 0) {
+    sections.push(attachedText.offeredRulesText(offeredPointers))
+  }
+  return sections.join("\n\n")
+}
+
+function getExternalInstructionIncludes(found: contracts.InstructionSourceEntry[]): ExternalInstructionInclude[] uses files, shell {
+  let includes: ExternalInstructionInclude[] = []
+  for (const file of found) {
+    const parent = file.parent
+    if (file.type == "User" || parent == null || parent == "" || discovery.pathInInstructionRoots(file.path)) {
+      continue
+    }
+    includes.push({ path: file.path, parent })
+  }
+  return includes
+}
+
+function shouldShowExternalInstructionIncludesWarning(): bool uses files, shell {
+  const config = configProjectConfig.getCurrentProjectConfig()
+  for (const key of ["hasExternalIncludesApproved", "hasExternalIncludesWarningShown"]) {
+    const value = config.get(key)
+    if (value != null && value.kind == "bool" && value.bool) {
+      return false
+    }
+  }
+  const walked = walkConventions(activeConventions(), true)
+  return getExternalInstructionIncludes(walked.entries).length > 0 || walked.heldShares.length > 0
+}
+
+function isInstructionFilePath(filePath: string): bool uses files, shell {
+  const active = activeConventions()
+  const state = getInstructionCompositionState()
+  const normalized = discovery.normalizePathForComparison(filePath)
+  if (state.importedScoped.some(entry => discovery.normalizePathForComparison(entry.path) == normalized)) {
+    return true
+  }
+  const system = fsOperations.style()
+  const primary = active.filter(c => !c.fallback)
+  const name = paths.basename(system, filePath)
+  for (const convention of active) {
+    const folder = convention.instructionFileNames.includes(name) ? paths.dirname(system, filePath) : nativeSource.folderOf(convention, filePath)
+    if (folder != null) {
+      if (!convention.fallback || (state.fallbackComposed && !adaptersIndex.hasPrimaryProjectFile(primary, [folder]))) {
+        return true
+      }
+    }
+    if (name.endsWith(".md") && nativeSource.rulesPathMarkers(convention).some(marker => filePath.includes(marker))) {
+      return true
+    }
+  }
+  return false
+}
+
+function buildInstructionBundle(found: contracts.InstructionSourceEntry[], resolution: contracts.InstructionProfileResolution, adapterId: string, skippedDuplicates: contracts.SkippedDuplicate[], diagnostics: contracts.InstructionDiagnostic[]): contracts.InstructionBundle {
+  const entries: contracts.InstructionBundleEntry[] = found.map(f => ({ path: f.path, type: f.type, family: f.family ?? "native", origin: f.origin ?? "project-walk", contentDigest: hash.sha256Hex(f.content), contentLength: f.content.length, parent: f.parent, globs: f.globs, root: f.root, convention: f.convention }))
+  return { resolution, adapterId, entries, bundleDigest: hash.sha256Hex(entries.map(e => `${e.path}\n${e.contentDigest}`).join("\n")), composedCount: entries.filter(e => e.contentLength > 0).length, skippedDuplicates, diagnostics }
+}
+
+function getInstructionBundle(): contracts.InstructionBundle uses files, shell {
+  const found = getInstructionFiles()
+  const state = getInstructionCompositionState()
+  return buildInstructionBundle(found, state.resolution, state.adapterId, state.skippedDuplicates, state.diagnostics)
+}
+
+function getInstructionSliceForProfile(asked: contracts.InstructionProfile): Slice uses files, shell {
+  const resolution = resolveEffectiveProfile(asked, "agent")
+  const walked = walkConventions(compositionOrder.conventionsForProfile(resolution.resolved), false)
+  const composed = composeInstructionPrompt(walked.entries)
+  return { instructionPrompt: composed == "" ? null : composed, bundle: buildInstructionBundle(walked.entries, resolution, "mercury", walked.skippedDuplicates, walked.diagnostics) }
+}

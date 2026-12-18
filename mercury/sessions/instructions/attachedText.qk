@@ -1,0 +1,29 @@
+type AttachedInstruction = { path: string, convention: string | null, globs: string[] | null }
+
+let attached: Map<string, AttachedInstruction> = new Map()
+
+door function attachedInstructions(): AttachedInstruction[] {
+  return attached.values()
+}
+
+door function instructionAttached(path: string): bool {
+  return attached.has(path)
+}
+
+door function attach(entry: AttachedInstruction) {
+  attached.set(entry.path, entry)
+}
+
+function offeredRulesText(pointers: string[]): string {
+  return `${prompts.OFFERED_RULES_HEAD}\n${pointers.join("\n")}`
+}
+
+function attachedInstructionText(entry: contracts.InstructionSourceEntry): string {
+  if (entry.offered != null) {
+    return offeredRulesText([entry.content])
+  }
+  const globs = entry.globs
+  const scoped = globs != null && compositionOrder.sharedRuleFormatOf(entry.convention) != null
+  attach({ path: entry.path, convention: entry.convention, globs })
+  return prompts.attachedInstruction(entry.path, scoped && globs != null ? globs.join(", ") : "", entry.content)
+}

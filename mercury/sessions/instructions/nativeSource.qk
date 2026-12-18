@@ -1,0 +1,204 @@
+const NATIVE_INSTRUCTION_FILE_NAMES = ["MERCURY.md", "MERCURY.local.md"]
+
+const NATIVE: contracts.InstructionConvention = { id: "mercury-native", family: "native", fallback: false, label: "", belowHome: false, nearestOnly: false, guides: [], locals: [], ruleSources: [], instructionFileNames: ["MERCURY.md", "MERCURY.local.md"], rules: null }
+
+function join(base: string, parts: string[]): string uses files {
+  let out = base
+  for (const part of parts) {
+    out = paths.join(fsOperations.style(), out, part)
+  }
+  return out
+}
+
+function under(dir: string, relative: string): string uses files {
+  return join(dir, relative.split("/"))
+}
+
+function sep(): string uses files {
+  return fsOperations.style() == "windows" ? "\\" : "/"
+}
+
+function spelled(relative: string): string uses files {
+  return relative.split("/").join(sep())
+}
+
+function projectConfigDirs(root: string): string[] uses files {
+  return [join(root, [projectConfig.MERCURY_PROJECT_DIR])]
+}
+
+function userHomes(): string[] uses files, shell {
+  let homes = [profiles.firstProfileHome()]
+  const today = envUtils.getMercuryHome()
+  if (today != null) {
+    const stands = profiles.standingOf(today)
+    const first = stands.kind == "profile" ? stands.first : today
+    if (!homes.includes(first)) {
+      homes.push(first)
+    }
+  }
+  return homes.filter(home => home != "")
+}
+
+function projectDirFiles(convention: contracts.InstructionConvention, dir: string): string[] uses files {
+  if (convention.family == "native") {
+    return [join(dir, ["MERCURY.md"]), ...projectConfigDirs(dir).map(home => join(home, ["MERCURY.md"]))]
+  }
+  return convention.guides.map(guide => under(dir, guide))
+}
+
+function projectRulesDirs(convention: contracts.InstructionConvention, dir: string): string[] uses files {
+  if (convention.family == "native") {
+    return projectConfigDirs(dir).map(home => join(home, ["rules"]))
+  }
+  const sources = convention.ruleSources.map(source => under(dir, source))
+  if (convention.id == "windsurf" && fsOperations.exists(under(dir, compositionOrder.WINDSURF_PREFERRED_GLOBAL))) {
+    const legacy = under(dir, compositionOrder.WINDSURF_LEGACY_GLOBAL)
+    return sources.filter(source => source != legacy)
+  }
+  return sources
+}
+
+function localDirFiles(convention: contracts.InstructionConvention, dir: string): string[] uses files {
+  if (convention.family == "native") {
+    return [join(dir, ["MERCURY.local.md"]), ...projectConfigDirs(dir).map(home => join(home, ["MERCURY.local.md"]))]
+  }
+  return convention.locals.map(local => under(dir, local))
+}
+
+function userFiles(convention: contracts.InstructionConvention): string[] uses files, shell {
+  return convention.family == "native" ? userHomes().map(home => join(home, ["MERCURY.md"])) : []
+}
+
+function userRulesDirs(convention: contracts.InstructionConvention): string[] uses files, shell {
+  return convention.family == "native" ? userHomes().map(home => join(home, ["rules"])) : []
+}
+
+function managedFile(convention: contracts.InstructionConvention): string | null uses files, shell {
+  return convention.family == "native" ? join(managedPath.getManagedFilePath(), ["MERCURY.md"]) : null
+}
+
+function managedRulesDir(convention: contracts.InstructionConvention): string | null uses files, shell {
+  return convention.family == "native" ? join(managedPath.getManagedFilePath(), [projectConfig.MERCURY_PROJECT_DIR, "rules"]) : null
+}
+
+function rulesPathMarkers(convention: contracts.InstructionConvention): string[] uses files {
+  return convention.family == "native" ? [`${sep()}${projectConfig.MERCURY_PROJECT_DIR}${sep()}rules${sep()}`] : []
+}
+
+function entryNames(convention: contracts.InstructionConvention): string[] | null {
+  if (!convention.belowHome) {
+    return null
+  }
+  let names: string[] = []
+  for (const relative of [...convention.guides, ...convention.locals, ...convention.ruleSources]) {
+    const first = relative.split("/")[0]
+    if (!names.includes(first)) {
+      names.push(first)
+    }
+  }
+  return names
+}
+
+function named(convention: contracts.InstructionConvention): contracts.InstructionNamedFolders | null uses files, shell {
+  if (convention.id != "copilot") {
+    return null
+  }
+  const by = "COPILOT_CUSTOM_INSTRUCTIONS_DIRS"
+  let folders: string[] = []
+  for (const raw of (shell.env(by) ?? "").split(",")) {
+    const entry = raw.trim()
+    if (entry == "") {
+      continue
+    }
+    const folder = filesPath.expandPath(entry, processState.getOriginalCwd())
+    if (!folders.includes(folder)) {
+      folders.push(folder)
+    }
+  }
+  if (folders.length == 0) {
+    return null
+  }
+  return { by, folders: folders.map(folder => ({ folder, guides: [join(folder, ["AGENTS.md"])], rules: [join(folder, [".github", "instructions"])] })) }
+}
+
+function folderHolding(filePath: string, relative: string): string | null uses files {
+  const ending = `${sep()}${spelled(relative)}`
+  return filePath.endsWith(ending) ? filePath.slice(0, filePath.length - ending.length) : null
+}
+
+function folderAbove(filePath: string, relative: string): string | null uses files {
+  const at = filePath.indexOf(`${sep()}${spelled(relative)}${sep()}`)
+  return at == -1 ? null : filePath.slice(0, at)
+}
+
+function ownerOf(convention: contracts.InstructionConvention, source: string): string | null uses files {
+  for (const relative of convention.ruleSources) {
+    const folder = folderHolding(source, relative)
+    if (folder != null) {
+      return folder
+    }
+  }
+  return null
+}
+
+type RulePlace = { owner: string, source: bool }
+
+function ruleAt(convention: contracts.InstructionConvention, path: string): RulePlace | null uses files {
+  if (!convention.belowHome) {
+    return null
+  }
+  const owner = ownerOf(convention, path)
+  if (owner != null) {
+    return { owner, source: true }
+  }
+  const rules = convention.rules
+  if (rules == null || !rules.accepts(paths.basename(fsOperations.style(), path))) {
+    return null
+  }
+  for (const relative of convention.ruleSources) {
+    const folder = folderAbove(path, relative)
+    if (folder != null) {
+      return { owner: folder, source: false }
+    }
+  }
+  return null
+}
+
+function ruleAnchor(convention: contracts.InstructionConvention, source: string): string | null uses files {
+  if (!convention.belowHome) {
+    return null
+  }
+  return ownerOf(convention, source) ?? paths.dirname(fsOperations.style(), source)
+}
+
+function folderOf(convention: contracts.InstructionConvention, filePath: string): string | null uses files {
+  if (!convention.belowHome) {
+    return null
+  }
+  for (const guide of [...convention.guides, ...convention.locals]) {
+    const folder = folderHolding(filePath, guide)
+    if (folder != null) {
+      return folder
+    }
+  }
+  const place = ruleAt(convention, filePath)
+  return place == null ? null : place.owner
+}
+
+function excludePatterns(value: json.Value): string[] {
+  let out: string[] = []
+  for (const entry of wirecore.list(wirecore.at(value, "briefs"), "exclude")) {
+    if (entry != null && entry.kind == "string") {
+      out.push(entry.string)
+    }
+  }
+  return out
+}
+
+function isProjectInstructionExcluded(filePath: string, fileType: instructionFileType.InstructionFileType): bool uses files, shell {
+  if (fileType != "User" && fileType != "Project" && fileType != "Local") {
+    return false
+  }
+  const patterns = fileType == "User" ? [...excludePatterns(settings.getSettingsForSource("userSettings")), ...excludePatterns(settings.getSettingsForSource("policySettings")), ...excludePatterns(settings.getSettingsForSource("flagSettings"))] : excludePatterns(settings.getInitialSettings())
+  return discovery.matchesInstructionExcludes(filePath, patterns)
+}
