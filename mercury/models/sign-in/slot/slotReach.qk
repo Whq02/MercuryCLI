@@ -48,7 +48,7 @@ function hostOf(url: webUrl.Url): string {
 }
 
 function hostsOf(signIn: signInList.SignIn, fields: Map<string, string>): string[] {
-  const hosts = signIn.hosts
+  const hosts = slotRoster.flowsOf(signIn.id).hosts
   return hosts == null ? [] : hosts(fields)
 }
 

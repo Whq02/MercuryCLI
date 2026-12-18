@@ -494,3 +494,4 @@ src/models/sign-in/slot/kiro/signIn.ts -> mercury/models/sign-in/slot/kiro/kiroS
 src/models/sign-in/slot/kiro/addresses.ts -> mercury/models/sign-in/slot/kiro/kiroAddresses.qk
 src/models/sign-in/slot/kiro/identity.ts -> mercury/models/sign-in/slot/kiro/kiroIdentity.qk
 src/models/sign-in/slot/kiro/management.ts -> mercury/models/sign-in/slot/kiro/kiroManagement.qk
+src/models/sign-in/slot/all.ts -> mercury/models/sign-in/slot/slotRoster.qk (each sign-in's flows by id, apart from signInList's data so the families and wires that read the list carry no flow)

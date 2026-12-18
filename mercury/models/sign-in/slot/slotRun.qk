@@ -7,7 +7,7 @@ function repaint() uses clock, screen {
 }
 
 function ownEndpointRefusal(signIn: signInList.SignIn): string | null uses files, shell, secrets {
-  if (signIn.wire == null) {
+  if (!signIn.wired) {
     return null
   }
   try {
@@ -78,7 +78,8 @@ function runSignIn(signIn: signInList.SignIn): Outcome uses files, shell, networ
   if (refusal != null) {
     return { ok: false, stopped: false, words: refusal }
   }
-  const start = signIn.start
+  const flows = slotRoster.flowsOf(signIn.id)
+  const start = flows.start
   if (start == null) {
     return { ok: false, stopped: false, words: `${signIn.label} is not built yet \u{2014} waits for src/models/sign-in/slot/${signIn.id}/signIn.ts` }
   }
@@ -94,12 +95,12 @@ function runSignIn(signIn: signInList.SignIn): Outcome uses files, shell, networ
       fail slotSignIn.Failed { message: `${signIn.label} finished with no token; nothing was stored.` }
     }
     slotScrub.holdLogin(login)
-    const wire = signIn.wire
+    const wire = flows.wire
     const elsewhere = wire == null ? null : slotReach.addressRefusal(signIn, login.fields ?? new Map(), wire(login).baseUrl, "https:")
     if (elsewhere != null) {
       fail slotSignIn.Failed { message: elsewhere }
     }
-    const keep = signIn.keep
+    const keep = flows.keep
     const trouble = keep != null ? keep(login) : slotStore.writeSignIn(signIn.id, login, slotIo.borrowed())
     if (trouble != "") {
       fail slotSignIn.Failed { message: trouble }

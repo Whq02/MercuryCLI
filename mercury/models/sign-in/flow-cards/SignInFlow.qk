@@ -336,7 +336,8 @@ function slotNamed(value: string): signInList.SignIn | null {
 }
 
 function slotStarts(value: string): bool {
-  return slotNamed(value)?.start != null
+  const signIn = slotNamed(value)
+  return signIn != null && slotRoster.flowsOf(signIn.id).start != null
 }
 
 function slotOf(value: string): string {

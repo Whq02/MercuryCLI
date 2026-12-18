@@ -193,7 +193,7 @@ function refreshCompatCatalogues(force: bool, name: string | null, now: int) use
 
 function wiredSignIn(name: string): signInList.SignIn | null {
   const signIn = signInList.signInOf(name)
-  return signIn == null || signIn.wire == null || signIn.into != null ? null : signIn
+  return signIn == null || !signIn.wired || signIn.into != null ? null : signIn
 }
 
 function hostOf(baseUrl: string): string {
