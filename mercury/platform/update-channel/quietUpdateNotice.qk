@@ -1,0 +1,172 @@
+const UPDATE_NOTICE_CACHE_FILE = "update-notice.json"
+const UPDATE_NOTICE_DAILY_MS = 86400000
+const UPDATE_NOTICE_FIRST_DELAY_MS = 8000
+const UPDATE_NOTICE_KEY = "update-available"
+const UPDATE_NOTICE_STAY_MS = 300000
+
+type Available = { version: string, tag: string }
+
+type UpdateNoticeCacheV1 = { checkedAtMs: int, runningVersion: string, available: Available | null, faceAnnounced: string | null }
+
+type QuietCheckDecision = { action: "notify-from-cache", available: Available } | { action: "skip" } | { action: "check" }
+
+function decideQuietCheck(cache: UpdateNoticeCacheV1 | null, nowMs: int, runningVersion: string, installedVersion: string | null): QuietCheckDecision {
+  if (cache == null || cache.runningVersion != runningVersion) {
+    return { action: "check" }
+  }
+  const fresh = nowMs - cache.checkedAtMs >= 0 && nowMs - cache.checkedAtMs < UPDATE_NOTICE_DAILY_MS
+  if (!fresh) {
+    return { action: "check" }
+  }
+  const available = cache.available
+  if (available != null && updateVersionStillAvailable(available.version, runningVersion, installedVersion)) {
+    return { action: "notify-from-cache", available }
+  }
+  return { action: "skip" }
+}
+
+function updateNoticeText(version: string): string {
+  return `v${version} available \u{2014} ${product.binaryName()} update`
+}
+
+function faceUpdateNoticeText(version: string): string {
+  return `v${version} available \u{b7} ${product.binaryName()} update`
+}
+
+function newerThanRunning(available: string, runningVersion: string): bool {
+  const a = channelCore.parsePrivateVersion(available)
+  const r = channelCore.parsePrivateVersion(runningVersion)
+  return a != null && r != null ? channelCore.comparePrivateVersions(a, r) > 0 : available != runningVersion
+}
+
+function updateVersionStillAvailable(available: string, runningVersion: string, installedVersion: string | null): bool {
+  if (!newerThanRunning(available, runningVersion)) {
+    return false
+  }
+  return installedVersion == null || newerThanRunning(available, installedVersion)
+}
+
+function decideFaceNotice(cache: UpdateNoticeCacheV1 | null, runningVersion: string, installedVersion: string | null): string | null {
+  const available = cache?.available
+  if (cache == null || cache.runningVersion != runningVersion || available == null) {
+    return null
+  }
+  if (!updateVersionStillAvailable(available.version, runningVersion, installedVersion) || cache.faceAnnounced == available.version) {
+    return null
+  }
+  return available.version
+}
+
+function takeFaceUpdateNotice(): string | null uses files, shell, clock, random, screen {
+  if (!flagRegistry.flagEnabled("MERCURY_UPDATE_NOTICE")) {
+    return null
+  }
+  const cache = readUpdateNoticeCache()
+  const version = decideFaceNotice(cache, product.MERCURY_VERSION, installLayout.readCurrentVersion(installLayout.resolveLayoutRoots()))
+  if (version == null || cache == null) {
+    return null
+  }
+  writeUpdateNoticeCache({ ...cache, faceAnnounced: version })
+  return faceUpdateNoticeText(version)
+}
+
+function updateNoticeCachePath(): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : paths.join(filesPath.style(), home, UPDATE_NOTICE_CACHE_FILE)
+}
+
+function readUpdateNoticeCache(): UpdateNoticeCacheV1 | null uses files, shell {
+  const path = updateNoticeCachePath()
+  const raw = path == null ? null : wirecore.parse(filesFile.readFileSafe(path) ?? "")
+  if (raw == null || raw.kind != "map") {
+    return null
+  }
+  const schema = raw.map.get("schema")
+  const checkedAtMs = raw.map.get("checkedAtMs")
+  const runningVersion = raw.map.get("runningVersion")
+  if (schema == null || schema.kind != "int" || schema.int != 1 || checkedAtMs == null || checkedAtMs.kind != "int" || runningVersion == null || runningVersion.kind != "string") {
+    return null
+  }
+  const available = raw.map.get("available")
+  const version = wirecore.at(available, "version")
+  const tag = wirecore.at(available, "tag")
+  const face = raw.map.get("faceAnnounced")
+  return {
+    checkedAtMs: checkedAtMs.int,
+    runningVersion: runningVersion.string,
+    available: version != null && version.kind == "string" && tag != null && tag.kind == "string" ? { version: version.string, tag: tag.string } : null,
+    faceAnnounced: face != null && face.kind == "string" && face.string != "" ? face.string : null,
+  }
+}
+
+function writeUpdateNoticeCache(cache: UpdateNoticeCacheV1) uses files, shell, clock, random, screen {
+  const path = updateNoticeCachePath()
+  if (path == null) {
+    return
+  }
+  let record: Map<string, json.Value> = { schema: 1, checkedAtMs: cache.checkedAtMs, runningVersion: cache.runningVersion }
+  const available = cache.available
+  if (available != null) {
+    record.set("available", { version: available.version, tag: available.tag })
+  }
+  if (cache.faceAnnounced != null) {
+    record.set("faceAnnounced", cache.faceAnnounced)
+  }
+  const tmp = `${path}.tmp-${shell.self()}`
+  try {
+    folders.make(paths.dirname(filesPath.style(), path))
+    files.write(tmp, json.stringify(record))
+    files.rename(tmp, path)
+  } catch (e: NotFound | Denied) {
+    debugLog.logForDebugging(`update notice: cache write failed: ${e.path}`, "debug")
+  }
+}
+
+function runQuietUpdateCheck(roots: installLayout.LayoutRoots, runningVersion: string): string | null uses files, shell, network, clock, random, screen {
+  const cache = readUpdateNoticeCache()
+  const installed = installLayout.readCurrentVersion(roots)
+  const carried = cache?.faceAnnounced ?? null
+  const decision = decideQuietCheck(cache, clock.now(), runningVersion, installed)
+  if (decision.action == "skip") {
+    return null
+  }
+  if (decision.action == "notify-from-cache") {
+    return decision.available.version
+  }
+  const outcome = updateService.checkForUpdate(roots, (_state: string, _detail: string) => {})
+  const checkedAtMs = clock.now()
+  if (outcome.state == "update-available" && updateVersionStillAvailable(outcome.version, runningVersion, installed)) {
+    writeUpdateNoticeCache({ checkedAtMs, runningVersion, available: { version: outcome.version, tag: outcome.tag }, faceAnnounced: carried })
+    return outcome.version
+  }
+  if (outcome.state == "update-available" || outcome.state == "current" || outcome.state == "no-releases") {
+    writeUpdateNoticeCache({ checkedAtMs, runningVersion, available: null, faceAnnounced: carried })
+    return null
+  }
+  debugLog.logForDebugging(`update notice: check unavailable (${outcome.state}) \u{2014} silent`, "debug")
+  return null
+}
+
+function quietUpdateCheckArmed(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_UPDATE_NOTICE") && privacyLevel.getEssentialTrafficOnlyReason() == null
+}
+
+door function scheduleQuietUpdateNotice(): int uses files, shell, network, clock, random, screen {
+  return jobs.kept(spawn noticing())
+}
+
+function noticing(): int uses files, shell, network, clock, random, screen {
+  if (!quietUpdateCheckArmed()) {
+    return 0
+  }
+  clock.sleep(UPDATE_NOTICE_FIRST_DELAY_MS)
+  if (!chat.alive()) {
+    return 0
+  }
+  const version = runQuietUpdateCheck(installLayout.resolveLayoutRoots(), product.MERCURY_VERSION)
+  if (version != null && chat.alive()) {
+    chat.toast({ key: UPDATE_NOTICE_KEY, text: updateNoticeText(version), priority: "high", color: "warning", timeoutMs: notificationQueue.STANDS }, clock.now())
+    chat.repaint(clock.now())
+  }
+  return 0
+}

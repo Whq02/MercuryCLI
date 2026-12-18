@@ -149,6 +149,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 ## Command line, settings, updates
 
 - (q-platform: the verbs, settings, how an update reaches him)
+- the quiet update notice (`vX available — quicksilver update` in the chat, `· quicksilver update` on the boot face for five minutes) · a newer release on the channel · platform/update-channel/quietUpdateNotice.qk · equal in the chat beside today's on a stand-in channel (same two requests, same cache); the boot face's line not seen; it does not leave when another process installs the release
 - `quicksilver update` checks a release archive's signature · command line · platform/update-channel/artifactSigning.qk · not seen beside today's; today's own v1.1.9 macos-arm64 signature reads signed, a renamed archive tampered
 - Mercury's tools served to another program · `quicksilver mcp serve` · integrations/mcp/mcpServer.qk · differs: tools/list also carries ProviderSearch and the Lsp tools (6d346d4d)
 - `quicksilver mcp` add, import, get, list, remove, trust-reset, serve · command line · commands/verbs/mcp.qk · differs: a server that cannot start reads "failed to connect" with our own reason where today's says "connection error"; pages, refusals, add, import, get, remove and trust-reset equal

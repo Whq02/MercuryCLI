@@ -364,3 +364,5 @@ src/platform/substrate/pidLock.ts -> mercury/platform/substrate/pidLock.qk (a lo
 src/platform/health/sections/crew/appends.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside)
 src/platform/substrate/bootBeacon.ts -> mercury/platform/substrate/bootBeacon.qk (the enter screen is the boot face the binary draws: an attempt is stamped when it hands over and cleared when the chat opens; the warning names no MERCURY_SPLASH=off, as no splash runs before the binary)
 src/platform/health/sections/crew/boot.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside: invocation-trace waits for observability/invocationTrace)
+src/platform/update-channel/quietUpdateNotice.ts -> mercury/platform/update-channel/quietUpdateNotice.qk (the chat's notice leaving when another process installs the release waits for a files watch; the silent check is held by the channel's own request limits, not a 20 s ceiling of its own; a profile's shared versions folder waits on profiles)
+src/platform/update-channel/nixInstallRoot.ts -> not needed: it recognises today's node bundle in a nix store, and ours ships no nix package
