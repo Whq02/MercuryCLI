@@ -8,6 +8,26 @@ type ParsedRanges = { ranges: ParsedLineRange[], invalid: string, tooMany: bool 
 
 type SplitTarget = { rawPath: string, expandedPath: string, ranges: string[] }
 
+function remoteRangeSelector(rawPath: string): string | null {
+  const colon = rawPath.lastIndexOf(":")
+  const slash = rawPath.indexOf("/", rawPath.indexOf("://") + 3)
+  if (slash == -1 || colon < slash) {
+    return null
+  }
+  const suffix = rawPath.slice(colon + 1)
+  if (!selectorSuffix(suffix)) {
+    return null
+  }
+  const parsed = parseLineRangesList([suffix])
+  return parsed.invalid != "" || parsed.ranges.length == 0 ? null : rawPath.slice(0, colon)
+}
+
+function remoteAlso(rawPath: string): string | null {
+  const slash = rawPath.indexOf("/", rawPath.indexOf("://") + 3)
+  const rich = slash == -1 ? null : sqliteTargetPreview.parseRichFormatTarget(rawPath.slice(slash))
+  return rich != null && rich.subtarget != "" ? `${rawPath.slice(0, slash)}${rich.containerPath}` : remoteRangeSelector(rawPath)
+}
+
 function isBlockingDevicePath(path: string): bool {
   if (BLOCKED_DEVICE_PATHS.includes(path)) {
     return true

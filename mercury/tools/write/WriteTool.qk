@@ -1,1 +1,1 @@
-const TOOL: tool.Tool = { name: namesWrite.WRITE_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.WRITE_DESCRIPTION, schema: prompts.WRITE_SCHEMA, call: writeCall.call }
+const TOOL: tool.Tool = { name: namesWrite.WRITE_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.WRITE_DESCRIPTION, schema: prompts.WRITE_SCHEMA, call: writeCall.call, getPath: given => wirecore.text(given, "file_path"), checkPermissions: (given, context, seat) => writeCall.checkPermissions(given, context, seat) }

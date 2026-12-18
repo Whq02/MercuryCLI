@@ -76,7 +76,7 @@ src/tools/read/readTarget.ts -> mercury/tools/read/readTarget.qk
 src/tools/read/regularFile.ts -> mercury/platform/files/regularFile.qk (folded)
 src/tools/read/call/call.ts -> mercury/tools/read/call/readCall.qk
 src/tools/read/call/callParts.ts -> mercury/tools/read/call/readCall.qk (folded)
-src/tools/read/call/checks.ts -> mercury/tools/read/call/readValidate.qk (folded)
+src/tools/read/call/checks.ts -> mercury/tools/read/call/readValidate.qk (folded: validateInput and checkPermissions; a mercury://git reference waits for platform/git-graph)
 src/tools/read/call/fileReadLimits.ts -> mercury/tools/read/call/fileReadLimits.qk
 src/tools/read/call/multiRangeLane.ts -> mercury/tools/read/call/multiRangeLane.qk
 src/tools/read/call/notebook.ts -> mercury/tools/read/call/readNotebook.qk

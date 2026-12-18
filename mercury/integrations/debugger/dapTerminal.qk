@@ -35,7 +35,7 @@ function command(args: string[], cwd: string, env: Map<string, json.Value>): str
   return `(cd ${word(cwd)} && ${quoted.join(" ")})`
 }
 
-function runInTerminal(mut w: dapClient.World, i: int, m: json.Value) uses files, shell, network {
+function runInTerminal(mut w: dapClient.World, i: int, m: json.Value) uses files, network, clock, shell, screen, random {
   const args = wirecore.at(m, "arguments")
   const argv = wirecore.at(args, "args")
   let words: string[] = []
@@ -75,12 +75,12 @@ function runInTerminal(mut w: dapClient.World, i: int, m: json.Value) uses files
   }
   const cwd = filesPath.expandPath(cwdGiven != null && cwdGiven.kind == "string" ? cwdGiven : ".", w.sessions[i].cwd)
   const line = command(words, cwd, changes)
-  const check = ruleBook.command(line)
-  if (check.refusal != "") {
-    refuse(w, i, m, check.refusal)
+  const check = bashPermissions.bashToolHasPermission({ kind: "map", map: { command: { kind: "string", string: line } } }, permissionDoor.toolPermissionContext(), w.owner == "main" ? "" : w.owner)
+  if (check.behavior == "deny") {
+    refuse(w, i, m, check.message)
     return
   }
-  if (!w.allowed && !check.granted) {
+  if (!w.allowed && check.behavior != "allow") {
     refuse(w, i, m, prompts.DAP_TERMINAL_NOT_AUTHORISED)
     return
   }

@@ -1518,32 +1518,49 @@ function ownSecretName(name: string): bool {
   return OWN_SECRET_NAMES.some(secret => name.includes(secret)) || name.endsWith("-auth.json")
 }
 
-function readDenied(context: permissions.ToolPermissionContext, root: string, file: string): bool uses files, shell {
+type ReadDenial = { denies: RuleMatcher | null, allows: RuleMatcher | null, narrowed: bool, root: string, rootForms: string[], cwd: string }
+
+function seatPath(path: string, seat: string): string uses files, shell {
+  return seat == "" ? path : filesPath.expandPath(path, filesCwd.getCwd(seat))
+}
+
+function readDenial(context: permissions.ToolPermissionContext, root: string): ReadDenial uses files, shell {
+  const working = cwdForms()
+  const denies = ruleMatcherFor(context, "read", "deny", working)
+  const narrowing = readNarrowing(context, "read")
+  const allows = narrowing == null ? null : ruleMatcherFor(narrowing.narrowed, "read", "allow", working)
+  return { denies, allows, narrowed: narrowing != null, root, rootForms: denies == null && narrowing == null ? [] : fsOperations.getPathsForPermissionCheck(root, null), cwd: cwd() }
+}
+
+function readDeniedBy(denial: ReadDenial, file: string): bool uses files, shell {
   let cut = 0
   for (let i = 0; i < file.length; i += 1) {
     if (file[i] == "/" || file[i] == "\\") {
       cut = i + 1
     }
   }
-  const name = file.slice(cut)
-  if (ownSecretName(name) && protectedPaths.mercurySecretPath(file, cwd()) != null) {
+  if (ownSecretName(file.slice(cut)) && protectedPaths.mercurySecretPath(file, denial.cwd) != null) {
     return true
   }
-  const working = cwdForms()
-  const denies = ruleMatcherFor(context, "read", "deny", working)
-  const narrowing = readNarrowing(context, "read")
-  if (denies == null && narrowing == null) {
+  const denies = denial.denies
+  if (denies == null && !denial.narrowed) {
     return false
   }
-  const forms = readFormsOf(root, file)
+  const base = trimmedFolder(denial.root)
+  const next = file.length > base.length ? file[base.length] : ""
+  const forms = file == denial.root || file == base ? denial.rootForms : !file.startsWith(base) || (next != "/" && next != "\\") ? fsOperations.getPathsForPermissionCheck(file, null) : denial.rootForms.map(form => `${trimmedFolder(form)}${file.slice(base.length)}`)
   if (denies != null && forms.some(form => matchRules(denies, form, false).length > 0)) {
     return true
   }
-  if (narrowing == null) {
+  if (!denial.narrowed) {
     return false
   }
-  const allows = ruleMatcherFor(narrowing.narrowed, "read", "allow", working)
+  const allows = denial.allows
   return !(allows != null && forms.length > 0 && forms.every(form => matchRules(allows, form, false).length > 0))
+}
+
+function readDenied(context: permissions.ToolPermissionContext, root: string, file: string): bool uses files, shell {
+  return readDeniedBy(readDenial(context, root), file)
 }
 
 function trimmedFolder(path: string): string {
@@ -1552,17 +1569,4 @@ function trimmedFolder(path: string): string {
     base = base.slice(0, base.length - 1)
   }
   return base
-}
-
-function readFormsOf(root: string, file: string): string[] uses files, shell {
-  const rootForms = fsOperations.getPathsForPermissionCheck(root, null)
-  const base = trimmedFolder(root)
-  if (file == root || file == base) {
-    return rootForms
-  }
-  const next = file.length > base.length ? file[base.length] : ""
-  if (!file.startsWith(base) || (next != "/" && next != "\\")) {
-    return fsOperations.getPathsForPermissionCheck(file, null)
-  }
-  return rootForms.map(form => `${trimmedFolder(form)}${file.slice(base.length)}`)
 }

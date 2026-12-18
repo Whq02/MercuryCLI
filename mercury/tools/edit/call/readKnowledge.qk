@@ -300,7 +300,7 @@ function carriedWhereReadIsFree(knowledge: Knowledge, expandedPath: string, cont
   if (actual == null || editResult.matchRangesOf(content, actual).length != 1) {
     return knowledge
   }
-  if (ruleBook.judge("read", expandedPath) != "") {
+  if (filesystem.matchingRuleForInput(expandedPath, permissionDoor.toolPermissionContext(), "read", "deny") != null) {
     return knowledge
   }
   return { ...knowledge, verdict: "carry", message: "" }

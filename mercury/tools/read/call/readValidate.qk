@@ -76,11 +76,33 @@ function validateReadInput(input: readSchema.Input, cwd: string) uses files, she
     return
   }
   const split = readCallTarget.splitPathRangeSelector(input.file_path, filesPath.expandPath(input.file_path, cwd), cwd)
-  const refusal = ruleBook.judge("read", split.expandedPath)
-  if (refusal != "") {
-    fail Refusal { message: refusal }
+  const rich = sqliteTargetPreview.parseRichFormatTarget(split.rawPath)
+  const readDeny = filesystem.matchingRuleForInput(rich == null ? split.expandedPath : filesPath.expandPath(rich.containerPath, cwd), permissionDoor.toolPermissionContext(), "read", "deny")
+  if (readDeny != null) {
+    fail Refusal { message: ruleReason.ruleSentence(`Reading ${rich == null ? split.rawPath : rich.containerPath}`, "deny", readDeny) }
   }
   if (readCallTarget.isBlockingDevicePath(split.expandedPath)) {
     fail Refusal { message: prompts.deviceRefusal(split.rawPath) }
   }
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const filePath = wirecore.text(given, "file_path")
+  const query = readQueryTarget.parseReadQueryTarget(filePath, filesCwd.getCwd(seat))
+  if (query != null && given != null && given.kind == "map") {
+    let asked = given.map
+    asked.set("file_path", query.source)
+    const verdict = checkPermissions({ kind: "map", map: asked }, context, seat)
+    return verdict.behavior == "allow" ? { ...verdict, updatedInput: given } : verdict
+  }
+  if (target.isRemotePath(filePath)) {
+    return bridge.remotePermission(namesRead.READ_TOOL_NAME, filePath, readCallTarget.remoteAlso(filePath.trim()), given, context, "read")
+  }
+  if (readTarget.readTargetsEnabled() && readTarget.classifyReadTarget(filePath) == "resource") {
+    const decision = referencePaths.referenceReadDecision(namesRead.READ_TOOL_NAME, filePath.trim(), given, context, filesCwd.getCwd(seat)) catch {
+      return { behavior: "allow", message: "", updatedInput: given }
+    }
+    return decision ?? { behavior: "allow", message: "", updatedInput: given }
+  }
+  return filesystem.checkReadPermissionForTool({ name: namesRead.READ_TOOL_NAME, path: filesystem.seatPath(filePath, seat) }, given, context)
 }

@@ -97,7 +97,7 @@ function followReads(seat: string, oldPath: string, newPath: string, isDirectory
   }
 }
 
-function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: string): opsTypes.OpOutput uses files, shell, network, clock, random fails lspServerManager.LspError {
+function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: string): opsTypes.OpOutput uses files, network, clock, shell, screen, random fails lspServerManager.LspError {
   const input = env.input
   const oldPath = env.absolutePath
   const display = opsShared.displayPathFor(env.cwd, oldPath)
@@ -187,8 +187,9 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
     return pathRenamePreviewOf(env, given, snapshots, display, newDisplay, supportNote, notesBlock)
   }
   for (const endpoint of [oldPath, newPath]) {
-    if (ruleBook.judge("write", endpoint) != "") {
-      return moveFailed(prompts.lspMoveFileDenied(opsShared.displayPathFor(env.cwd, endpoint)), "endpoint denied \u{2014} nothing moved")
+    const decision = filesystem.checkWritePermissionForTool({ name: "LspMoveFile", path: endpoint }, null, permissionDoor.toolPermissionContext(), null)
+    if (decision.behavior == "deny") {
+      return moveFailed(filesystem.isLeaseDenial(decision) ? `LspMoveFile refused: ${decision.message} Nothing moved.` : prompts.lspMoveFileDenied(opsShared.displayPathFor(env.cwd, endpoint)), "endpoint denied \u{2014} nothing moved")
     }
   }
   let editedPaths: string[] = []

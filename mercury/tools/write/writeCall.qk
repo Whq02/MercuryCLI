@@ -27,9 +27,9 @@ function validateInput(filePath: string, expanded: string) uses files, shell fai
   if (pathRefusal != null) {
     fail Refusal { message: pathRefusal }
   }
-  const denied = ruleBook.judge("write", expanded)
-  if (denied != "") {
-    fail Refusal { message: denied }
+  const editDeny = filesystem.matchingRuleForInput(expanded, permissionDoor.toolPermissionContext(), "edit", "deny")
+  if (editDeny != null) {
+    fail Refusal { message: ruleReason.ruleSentence(`Writing to ${filePath}`, "deny", editDeny) }
   }
   const memoryRefusal = memoryFileDetection.memoryWriteRefusal(expanded)
   if (memoryRefusal != null) {
@@ -75,7 +75,7 @@ function details(produced: string): json.Value {
   return { kind: "map", map }
 }
 
-function write(filePath: string, given: string, use: tool.Use): Written uses files, shell, clock, random, network fails Refusal {
+function write(filePath: string, given: string, use: tool.Use): Written uses files, network, clock, shell, screen, random fails Refusal {
   const startedAt = clock.now()
   const seat = use.seat
   const cwd = filesCwd.getCwd(seat)
@@ -149,7 +149,7 @@ function write(filePath: string, given: string, use: tool.Use): Written uses fil
   return { text, result: output("update", expandedPath, writtenContent, diff.hunksJson(patch), quoted(meta.content), parseError), effect: { outcome: "succeeded", operation: "file.write", changedPaths: [expandedPath], evidence: `overwrote ${expandedPath} (${given.length} bytes)`, startedAt, completedAt: clock.now(), details: details(producedContent) } }
 }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, network fails tools.Refused {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random fails tools.Refused {
   try {
     const written = write(text(given, "file_path"), text(given, "content"), use)
     return { kind: "result", id: use.id, text: written.text, failed: false, toolUseResult: written.result, effect: written.effect }
@@ -167,4 +167,16 @@ function output(kind: string, filePath: string, content: string, patch: string, 
     return null
   }
   return value
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const filePath = wirecore.text(given, "file_path")
+  if (target.isRemotePath(filePath)) {
+    return bridge.remotePermission(namesWrite.WRITE_TOOL_NAME, filePath, null, given, context, "edit")
+  }
+  const editDeny = filesystem.matchingRuleForInput(filesPath.expandPath(filePath, filesCwd.getCwd(seat)), context, "edit", "deny")
+  if (editDeny != null) {
+    return { behavior: "deny", message: ruleReason.ruleSentence(`Writing to ${filePath}`, "deny", editDeny), decisionReason: { type: "rule", rule: editDeny } }
+  }
+  return filesystem.checkWritePermissionForTool({ name: namesWrite.WRITE_TOOL_NAME, path: filesystem.seatPath(filePath, seat) }, given, context, null)
 }

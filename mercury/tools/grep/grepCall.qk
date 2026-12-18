@@ -27,7 +27,8 @@ function restoreSeparator(file: string, rest: string, numbered: bool): string {
   return numbered ? `${file}${number.mark}${rest}` : `${file}${number.mark}${rest.slice(number.size)}`
 }
 
-function withoutDeniedFiles(lines: string[], mode: string, seat: string): string[] uses files, shell {
+function withoutDeniedFiles(lines: string[], mode: string, root: string): string[] uses files, shell {
+  const denial = filesystem.readDenial(permissionDoor.toolPermissionContext(), root)
   let verdicts: Map<string, bool> = new Map()
   let kept: string[] = []
   for (const line of lines) {
@@ -46,10 +47,10 @@ function withoutDeniedFiles(lines: string[], mode: string, seat: string): string
     } else if (mode == "count" && counted(line)) {
       file = line.slice(0, line.lastIndexOf(":"))
     }
-    if (file != "" && ruleBook.active()) {
+    if (file != "") {
       let verdict = verdicts.get(file)
       if (verdict == null) {
-        verdict = tools.unreadable(file, seat)
+        verdict = filesystem.readDeniedBy(denial, file)
         verdicts.set(file, verdict)
       }
       if (verdict) {
@@ -411,7 +412,6 @@ function validateGrepInput(input: GrepTool.Input, seat: string): string uses fil
 
 function grepCall(input: GrepTool.Input, seat: string): GrepTool.Output uses files, shell, clock, random fails tools.Refused {
   const searchRoot = validateGrepInput(input, seat)
-  tools.searchable(searchRoot, seat)
   const base = filesCwd.getCwd(seat)
   const mode = input.output_mode == "" ? "files_with_matches" : input.output_mode
   const args = buildArgs(input, searchRoot)
@@ -436,7 +436,7 @@ function grepCall(input: GrepTool.Input, seat: string): GrepTool.Output uses fil
   out.engine = native.engine
   out.incomplete = native.answer.complete ? "" : native.answer.reason ?? prompts.SEARCH_DID_NOT_FINISH
   out.withheld = docs.note
-  const lines = withoutDeniedFiles([...native.answer.lines, ...docs.lines], mode, seat)
+  const lines = withoutDeniedFiles([...native.answer.lines, ...docs.lines], mode, searchRoot)
   const numbered = input.numbered
   if (mode == "content") {
     const afterSpan = input.context.given ? input.context.whole : input.around.given ? input.around.whole : numberOf(input.after, 0)
@@ -526,4 +526,36 @@ function grepCall(input: GrepTool.Input, seat: string): GrepTool.Output uses fil
   out.appliedLimit = page.appliedLimit
   out.appliedOffset = page.appliedOffset
   return out
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const path = wirecore.text(given, "path")
+  if (path != "" && target.isRemotePath(path)) {
+    return bridge.remotePermission("Grep", path, null, given, context, "read")
+  }
+  const cwd = filesCwd.getCwd(seat)
+  const base = path == "" ? cwd : filesPath.expandPath(path, cwd)
+  const glob = wirecore.text(given, "glob")
+  if (glob != "") {
+    const literalDecision = filesystem.checkReadPermissionForTool({ name: "Grep", path: filesPath.expandPath(glob, base) }, given, context)
+    if (literalDecision.behavior == "deny") {
+      return literalDecision
+    }
+    let firstNonAllow: permissions.PermissionResult | null = null
+    for (const field of globPattern.splitGrepGlobField(glob)) {
+      for (const envTarget of filesystem.envFileTargetsInGlob(field)) {
+        const decision = filesystem.checkReadPermissionForTool({ name: "Grep", path: filesPath.expandPath(envTarget, base) }, given, context)
+        if (decision.behavior == "deny") {
+          return decision
+        }
+        if (decision.behavior != "allow" && firstNonAllow == null) {
+          firstNonAllow = decision
+        }
+      }
+    }
+    if (firstNonAllow != null) {
+      return firstNonAllow
+    }
+  }
+  return filesystem.checkReadPermissionForTool({ name: "Grep", path: base }, given, context)
 }

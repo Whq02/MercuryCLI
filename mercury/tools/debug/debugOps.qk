@@ -1,6 +1,6 @@
 type Picked = { root: int, target: int }
 
-function resolveThreadId(mut w: dapClient.World, i: int, explicit: int | null): int uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function resolveThreadId(mut w: dapClient.World, i: int, explicit: int | null): int uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   if (explicit != null) {
     return explicit
   }
@@ -16,7 +16,7 @@ function resolveThreadId(mut w: dapClient.World, i: int, explicit: int | null): 
   return first
 }
 
-function formatStackTop(mut w: dapClient.World, i: int, threadId: int, depth: int): string uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function formatStackTop(mut w: dapClient.World, i: int, threadId: int, depth: int): string uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const frames = wirecore.list(dapClient.request(w, i, "stackTrace", `{"threadId":${threadId},"startFrame":0,"levels":${depth}}`, dapClient.REQUEST_TIMEOUT_MS), "stackFrames")
   if (frames.length == 0) {
     return prompts.DAP_NO_FRAMES
@@ -41,7 +41,7 @@ function duration(ms: int): string {
   return ms % 1000 == 0 ? `${ms / 1000}s` : `${ms}ms`
 }
 
-function reportStop(mut w: dapClient.World, rootSerial: int, label: string, since: int, timeoutMs: int): debugSchema.Result uses files, shell, network, clock fails dapClient.DapCancelled {
+function reportStop(mut w: dapClient.World, rootSerial: int, label: string, since: int, timeoutMs: int): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapCancelled {
   const root = dapClient.find(w, rootSerial)
   const state = dapClient.waitForStop(w, root, timeoutMs, since)
   let r = dapClient.find(w, rootSerial)
@@ -93,7 +93,7 @@ function verdictText(v: dapClient.Verdict | null): string {
   return `${v.verified ? "verified" : "UNVERIFIED"}${v.message != "" ? ` (${v.message})` : ""}`
 }
 
-function threadsOp(mut w: dapClient.World, r: Picked): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function threadsOp(mut w: dapClient.World, r: Picked): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const threads = wirecore.list(dapClient.request(w, r.target, "threads", "{}", dapClient.REQUEST_TIMEOUT_MS), "threads")
   let lines: string[] = []
   for (const t of threads) {
@@ -104,7 +104,7 @@ function threadsOp(mut w: dapClient.World, r: Picked): debugSchema.Result uses f
   return debugSchema.result(lines.length > 0 ? lines.join("\n") : prompts.DAP_NO_THREADS_LISTED, "no-change")
 }
 
-function scopesOp(mut w: dapClient.World, r: Picked, frameId: int): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function scopesOp(mut w: dapClient.World, r: Picked, frameId: int): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const scopes = wirecore.list(dapClient.request(w, r.target, "scopes", `{"frameId":${frameId}}`, dapClient.REQUEST_TIMEOUT_MS), "scopes")
   let lines: string[] = []
   for (const s of scopes) {
@@ -115,7 +115,7 @@ function scopesOp(mut w: dapClient.World, r: Picked, frameId: int): debugSchema.
   return debugSchema.result(lines.length > 0 ? lines.join("\n") : prompts.DAP_NO_SCOPES, "no-change")
 }
 
-function variablesOp(mut w: dapClient.World, r: Picked, reference: int): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function variablesOp(mut w: dapClient.World, r: Picked, reference: int): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const vars = wirecore.list(dapClient.request(w, r.target, "variables", `{"variablesReference":${reference}}`, dapClient.REQUEST_TIMEOUT_MS), "variables")
   let lines: string[] = []
   for (const v of vars) {
@@ -130,7 +130,7 @@ function variablesOp(mut w: dapClient.World, r: Picked, reference: int): debugSc
   return debugSchema.result(lines.length > 0 ? lines.join("\n") : prompts.DAP_NO_VARIABLES, "no-change")
 }
 
-function evaluateOp(mut w: dapClient.World, r: Picked, expression: string, context: string, frameId: int): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function evaluateOp(mut w: dapClient.World, r: Picked, expression: string, context: string, frameId: int): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const rootSerial = w.sessions[r.root].serial
   const body = dapClient.request(w, r.target, "evaluate", `{"expression":${json.stringify(expression)},"frameId":${frameId},"context":${json.stringify(context)}}`, dapClient.REQUEST_TIMEOUT_MS)
   const root = dapClient.find(w, rootSerial)
@@ -207,7 +207,7 @@ function statusOp(w: dapClient.World, owner: string, cwd: string): debugSchema.R
   return debugSchema.result(blocks.join("\n"), "no-change")
 }
 
-function loadedSourcesOp(mut w: dapClient.World, r: Picked): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function loadedSourcesOp(mut w: dapClient.World, r: Picked): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const sources = wirecore.list(dapClient.request(w, r.target, "loadedSources", "{}", dapClient.REQUEST_TIMEOUT_MS), "sources")
   let lines: string[] = []
   for (let n = 0; n < sources.length && n < 100; n += 1) {
@@ -224,7 +224,7 @@ function loadedSourcesOp(mut w: dapClient.World, r: Picked): debugSchema.Result 
   return debugSchema.result(lines.join("\n") + (sources.length > 100 ? `\n(+${sources.length - 100} more)` : ""), "no-change")
 }
 
-function modulesOp(mut w: dapClient.World, r: Picked): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function modulesOp(mut w: dapClient.World, r: Picked): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const modules = wirecore.list(dapClient.request(w, r.target, "modules", "{\"startModule\":0,\"moduleCount\":100}", dapClient.REQUEST_TIMEOUT_MS), "modules")
   let lines: string[] = []
   for (const m of modules) {
@@ -235,7 +235,7 @@ function modulesOp(mut w: dapClient.World, r: Picked): debugSchema.Result uses f
   return debugSchema.result(lines.length > 0 ? lines.join("\n") : prompts.DAP_NO_MODULES, "no-change")
 }
 
-function sourceOp(mut w: dapClient.World, r: Picked, reference: int): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function sourceOp(mut w: dapClient.World, r: Picked, reference: int): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const body = dapClient.request(w, r.target, "source", `{"sourceReference":${reference},"source":{"sourceReference":${reference}}}`, dapClient.REQUEST_TIMEOUT_MS)
   const given = wirecore.at(body, "content")
   const content = given == null ? "" : given.kind == "string" ? given : json.stringify(given)
@@ -245,7 +245,7 @@ function sourceOp(mut w: dapClient.World, r: Picked, reference: int): debugSchem
   return debugSchema.result(content.length > 20000 ? `${content.slice(0, 20000)}\n… (${content.length - 20000} more chars truncated)` : content, "no-change")
 }
 
-function completionsOp(mut w: dapClient.World, r: Picked, text: string, frameId: int | null): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function completionsOp(mut w: dapClient.World, r: Picked, text: string, frameId: int | null): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const frame = frameId == null ? "" : `,"frameId":${frameId}`
   const targets = wirecore.list(dapClient.request(w, r.target, "completions", `{"text":${json.stringify(text)},"column":${text.length + 1}${frame}}`, dapClient.REQUEST_TIMEOUT_MS), "targets")
   let lines: string[] = []
@@ -262,7 +262,7 @@ function completionsOp(mut w: dapClient.World, r: Picked, text: string, frameId:
   return debugSchema.result(lines.join("\n") + (targets.length > 50 ? `\n(+${targets.length - 50} more)` : ""), "no-change")
 }
 
-function breakpointsOp(mut w: dapClient.World, i: int, file: string, requested: dapClient.BreakSpec[]): debugSchema.Result uses files, shell, network, clock fails dapClient.DapCancelled {
+function breakpointsOp(mut w: dapClient.World, i: int, file: string, requested: dapClient.BreakSpec[]): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapCancelled {
   const label = w.sessions[i].label
   const verified = dapLaunch.setBreakpointsTree(w, i, filesPath.expandPath(file, w.sessions[i].cwd), requested)
   if (requested.length == 0) {
@@ -275,7 +275,7 @@ function breakpointsOp(mut w: dapClient.World, i: int, file: string, requested: 
   return debugSchema.result(`breakpoints on ${file}: ${parts.length > 0 ? parts.join(", ") : "(none reported)"}`, "succeeded")
 }
 
-function functionBreakpointsOp(mut w: dapClient.World, i: int, specs: dapClient.FunctionSpec[]): debugSchema.Result uses files, shell, network, clock fails dapClient.DapCancelled {
+function functionBreakpointsOp(mut w: dapClient.World, i: int, specs: dapClient.FunctionSpec[]): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapCancelled {
   const label = w.sessions[i].label
   const verified = dapLaunch.setFunctionBreakpointsTree(w, i, specs)
   if (specs.length == 0) {
@@ -295,7 +295,7 @@ function functionBreakpointsOp(mut w: dapClient.World, i: int, specs: dapClient.
   return debugSchema.result(`function breakpoints: ${parts.join(", ")}`, "succeeded")
 }
 
-function dataBreakpointsOp(mut w: dapClient.World, r: Picked, wanted: debugSchema.DataWant[]): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function dataBreakpointsOp(mut w: dapClient.World, r: Picked, wanted: debugSchema.DataWant[]): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   let resolved: string[] = []
   let names: string[] = []
   let kinds: string[] = []
@@ -345,7 +345,7 @@ function dataBreakpointsOp(mut w: dapClient.World, r: Picked, wanted: debugSchem
   return debugSchema.result(`data breakpoints: ${detail.join(", ")}`, "succeeded")
 }
 
-function instructionBreakpointsOp(mut w: dapClient.World, r: Picked, specs: debugSchema.InstructionSpec[]): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function instructionBreakpointsOp(mut w: dapClient.World, r: Picked, specs: debugSchema.InstructionSpec[]): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   let rows: string[] = []
   for (const s of specs) {
     rows.push(`{"instructionReference":${json.stringify(s.instructionReference)}${s.offset != null ? `,"offset":${s.offset}` : ""}${dapLaunch.conditions(s.condition, s.hitCondition)}}`)
@@ -358,7 +358,7 @@ function instructionBreakpointsOp(mut w: dapClient.World, r: Picked, specs: debu
   return debugSchema.result(`instruction breakpoints: ${detail.join(", ")}`, "succeeded")
 }
 
-function exceptionBreakpointsOp(mut w: dapClient.World, r: Picked, filters: string[] | null): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function exceptionBreakpointsOp(mut w: dapClient.World, r: Picked, filters: string[] | null): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const caps = w.sessions[r.target].capabilities
   let offered: json.Value = null
   if (caps != null) {
@@ -396,7 +396,7 @@ function exceptionBreakpointsOp(mut w: dapClient.World, r: Picked, filters: stri
   return debugSchema.result(filters.length > 0 ? `exception breakpoints armed: ${filters.join(", ")}` : prompts.DAP_EXCEPTIONS_DISARMED, "succeeded")
 }
 
-function disassembleOp(mut w: dapClient.World, r: Picked, reference: string, offset: int, count: int): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function disassembleOp(mut w: dapClient.World, r: Picked, reference: string, offset: int, count: int): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const instructions = wirecore.list(dapClient.request(w, r.target, "disassemble", `{"memoryReference":${json.stringify(reference)},"offset":${offset},"instructionOffset":0,"instructionCount":${count},"resolveSymbols":true}`, dapClient.REQUEST_TIMEOUT_MS), "instructions")
   let lines: string[] = []
   for (const ins of instructions) {
@@ -429,7 +429,7 @@ function hex2(b: int): string {
   return `${digits[(b >> 4) & 15]}${digits[b & 15]}`
 }
 
-function readMemoryOp(mut w: dapClient.World, r: Picked, reference: string, offset: int, count: int): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function readMemoryOp(mut w: dapClient.World, r: Picked, reference: string, offset: int, count: int): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const body = dapClient.request(w, r.target, "readMemory", `{"memoryReference":${json.stringify(reference)},"offset":${offset},"count":${count}}`, dapClient.REQUEST_TIMEOUT_MS)
   const encoded = wirecore.at(body, "data")
   const data: int[] = encoded != null && encoded.kind == "string" ? wirebase64.decode(encoded) ?? [] : []
@@ -461,7 +461,7 @@ function readMemoryOp(mut w: dapClient.World, r: Picked, reference: string, offs
   return debugSchema.result(`memory at ${address} (${data.length} bytes${unreadable != 0 ? `, ${unreadable} unreadable` : ""}):\n${rows.join("\n")}`, "no-change")
 }
 
-function writeMemoryOp(mut w: dapClient.World, r: Picked, reference: string, bytes: int[], offset: int | null, allowPartial: bool | null): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function writeMemoryOp(mut w: dapClient.World, r: Picked, reference: string, bytes: int[], offset: int | null, allowPartial: bool | null): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   let args = [`"memoryReference":${json.stringify(reference)}`, `"data":${json.stringify(wirebase64.encode(bytes))}`]
   if (offset != null) {
     args.push(`"offset":${offset}`)
@@ -479,7 +479,7 @@ function writeMemoryOp(mut w: dapClient.World, r: Picked, reference: string, byt
   return { result: `writeMemory at ${where}: ${count} [debuggee state mutated]`, outcome: "succeeded", debuggee: w.sessions[r.target].lastStopped != null ? "stopped" : "running" }
 }
 
-function setVariableOp(mut w: dapClient.World, r: Picked, reference: int, name: string, value: string): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function setVariableOp(mut w: dapClient.World, r: Picked, reference: int, name: string, value: string): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const body = dapClient.request(w, r.target, "setVariable", `{"variablesReference":${reference},"name":${json.stringify(name)},"value":${json.stringify(value)}}`, dapClient.REQUEST_TIMEOUT_MS)
   const given = wirecore.at(body, "value")
   const kind = wirecore.at(body, "type")
@@ -488,7 +488,7 @@ function setVariableOp(mut w: dapClient.World, r: Picked, reference: int, name: 
   return { result: `${name} = ${shown}${typed != "" ? ` (${typed})` : ""} [debuggee state mutated]`, outcome: "succeeded", debuggee: w.sessions[r.target].lastStopped != null ? "stopped" : "running" }
 }
 
-function stepOp(mut w: dapClient.World, r: Picked, op: string, threadId: int | null, wantsInstruction: bool, timeoutMs: int): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function stepOp(mut w: dapClient.World, r: Picked, op: string, threadId: int | null, wantsInstruction: bool, timeoutMs: int): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const rootSerial = w.sessions[r.root].serial
   const targetSerial = w.sessions[r.target].serial
   const thread = resolveThreadId(w, r.target, threadId)
@@ -498,13 +498,13 @@ function stepOp(mut w: dapClient.World, r: Picked, op: string, threadId: int | n
   return reportStop(w, rootSerial, wantsInstruction ? `${op} (instruction)` : op, since, timeoutMs)
 }
 
-function customRequestOp(mut w: dapClient.World, i: int, method: string, args: string): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function customRequestOp(mut w: dapClient.World, i: int, method: string, args: string): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const text = jsonPretty.pretty(dapClient.request(w, i, method, args, dapClient.REQUEST_TIMEOUT_MS))
   const clipped = text.length > 20000
   return debugSchema.result(`${method}:\n${clipped ? `${text.slice(0, 20000)}\n… (${text.length - 20000} more chars)` : text}`, "succeeded")
 }
 
-function disconnectOp(mut w: dapClient.World, owner: string, id: string): debugSchema.Result uses files, shell, network, clock {
+function disconnectOp(mut w: dapClient.World, owner: string, id: string): debugSchema.Result uses files, network, clock, shell, screen, random {
   const i = dapClient.named(w, owner, id)
   if (i < 0) {
     return debugSchema.result(`no session '${id}' to disconnect`, "no-change")

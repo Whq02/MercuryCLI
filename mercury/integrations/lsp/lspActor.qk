@@ -13,7 +13,7 @@ type Settled = { syncs: afterWrite.Sync[], covered: bool[] }
 type Wrote = { path: string, before: string | null, after: string, seat: string }
 const IDLE_STEP_MS = 40
 
-door function summon(): int uses files, shell, network, clock, random {
+door function summon(): int uses files, network, clock, shell, screen, random {
   return jobs.kept(spawn run())
 }
 
@@ -38,7 +38,7 @@ function step(mut w: lspServerManager.World) uses files, shell, network, clock {
   lspServerInstance.idle(w)
 }
 
-function run(): int uses files, shell, network, clock, random {
+function run(): int uses files, network, clock, shell, screen, random {
   if (!rpcMail.enlist(ACTOR)) {
     return 0
   }
@@ -66,7 +66,7 @@ function run(): int uses files, shell, network, clock, random {
   return 0
 }
 
-function ask(owner: string, body: string, seat: string): string uses files, shell, network, clock, random {
+function ask(owner: string, body: string, seat: string): string uses files, network, clock, shell, screen, random {
   const serial = rpcMail.post(ACTOR, owner, body)
   if (!rpcMail.alive(ACTOR)) {
     summon()
@@ -163,7 +163,7 @@ function settled(mut w: lspServerManager.World, owner: string, body: string): Se
   return out
 }
 
-function landed(writes: afterWrite.Write[], closes: string[], seat: string): Settled uses files, shell, network, clock, random {
+function landed(writes: afterWrite.Write[], closes: string[], seat: string): Settled uses files, network, clock, shell, screen, random {
   let unsynced: Settled = { syncs: [], covered: [] }
   for (let i = 0; i < writes.length; i += 1) {
     unsynced.syncs.push({ ok: true, reason: "" })
@@ -179,7 +179,7 @@ function landed(writes: afterWrite.Write[], closes: string[], seat: string): Set
   }
 }
 
-function wrote(path: string, before: string | null, after: string, seat: string): bool uses files, shell, network, clock, random {
+function wrote(path: string, before: string | null, after: string, seat: string): bool uses files, network, clock, shell, screen, random {
   if (!lspFacts.isLspToolMounted()) {
     return false
   }
