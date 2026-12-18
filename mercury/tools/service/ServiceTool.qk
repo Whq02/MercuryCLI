@@ -1,0 +1,34 @@
+const WAIT_DEFAULT_MS = 30000
+const WAIT_MIN_MS = 100
+const WAIT_MAX_MS = 300000
+const INPUT_WAIT_DEFAULT_MS = 500
+const INPUT_WAIT_MIN_MS = 100
+const INPUT_WAIT_MAX_MS = 30000
+
+type Op = "start" | "list" | "describe" | "wait" | "logs" | "input" | "stop" | "restart"
+
+type Input = {
+  op: Op,
+  name?: string,
+  command?: string,
+  args?: string[],
+  cwd?: string,
+  env?: Map<string, string>,
+  readiness?: serviceContracts.ReadinessCondition[],
+  readinessMode?: "all" | "any",
+  restart?: serviceContracts.RestartPolicy,
+  lifecycle?: serviceContracts.ServiceLifecycle,
+  pty?: bool,
+  mode?: serviceContracts.ServiceInputMode,
+  timeoutMs?: int,
+  cursor?: int,
+  limitLines?: int,
+  filterRegex?: string,
+  text?: string
+}
+
+type Output = { op: Op, result: string, state: string, name: string }
+
+function runOf(pid: int | null, startedAt: int | null): string {
+  return `${pid == null ? "" : `${pid}`}:${startedAt == null ? "" : `${startedAt}`}`
+}
