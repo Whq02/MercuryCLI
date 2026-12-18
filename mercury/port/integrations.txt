@@ -159,3 +159,49 @@ src/integrations/lsp/publishedDiagnostics.ts -> mercury/integrations/lsp/publish
 src/integrations/lsp/LSPDiagnosticRegistry.ts -> mercury/integrations/lsp/lspDiagnosticRegistry.qk
 src/integrations/lsp/diagnosticTracking.ts -> mercury/integrations/lsp/diagnosticTracking.qk
 src/integrations/lsp/workspaceEditApply.ts -> mercury/integrations/lsp/workspaceEditApply.qk
+src/integrations/extensions/paths.ts -> mercury/integrations/extensions/extensionPaths.qk
+src/integrations/extensions/types.ts -> mercury/integrations/extensions/extensionRoster.qk (folded)
+src/integrations/extensions/manifest.ts -> mercury/integrations/extensions/extensionManifest.qk
+src/integrations/extensions/records.ts -> mercury/integrations/extensions/extensionRecords.qk
+src/integrations/extensions/tree.ts -> mercury/integrations/extensions/extensionTree.qk (formatBytes not ported yet)
+src/integrations/extensions/blocklist.ts -> mercury/integrations/extensions/extensionBlocklist.qk
+src/integrations/extensions/options.ts -> mercury/integrations/extensions/extensionOptions.qk (sensitive options wait on platform/secure-storage; saveOptionValues and deleteOptionValues not ported yet)
+src/integrations/extensions/health.ts -> mercury/integrations/extensions/extensionHealth.qk (runtime server and language facts and summariseHealth not ported yet)
+src/integrations/extensions/roster.ts -> mercury/integrations/extensions/extensionRoster.qk (catalogue updates wait on sources.ts; rosterSummary not ported yet)
+src/integrations/extensions/active.ts -> mercury/integrations/extensions/activeExtensions.qk
+src/integrations/extensions/install.ts -> mercury/integrations/extensions/extensionInstall.qk (readSwitch, setSwitch and the bundled approvals; approve, uninstall and updates not ported yet)
+src/integrations/extensions/installConsent.ts -> mercury/integrations/extensions/installConsent.qk (the craft_install consent wrapper waits on mcp tool permissions)
+src/integrations/extensions/load/contributions.ts -> mercury/integrations/extensions/load/extensionContributions.qk
+src/integrations/extensions/load/commands.ts -> mercury/integrations/extensions/load/extensionCommands.qk
+src/integrations/extensions/load/hooks.ts -> mercury/integrations/extensions/load/extensionHooks.qk
+src/integrations/extensions/load/servers.ts -> mercury/integrations/extensions/load/extensionServers.qk (mercury-media waits on integrations/media)
+src/integrations/extensions/bundled/index.ts -> mercury/integrations/extensions/bundled/bundledExtensions.qk
+src/integrations/extensions/bundled/payload.ts -> mercury/integrations/extensions/bundled/bundledContent.qk (folded: payloads packed at the port)
+src/integrations/extensions/bundled/content.generated.ts -> mercury/integrations/extensions/bundled/bundledContent.qk
+src/integrations/extensions/bundled/filmcraft/mercury-extension.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/filmcraft/server/notices.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/filmcraft/server/filmcraft-cli.lock.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/filmcraft/server/install.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/filmcraft/server/filmcraft.lock.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/filmcraft/server/bridge.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/filmcraft/skills/filmcraft/SKILL.md -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/lightcraft/mercury-extension.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/lightcraft/server/lightcraft.lock.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/lightcraft/server/install.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/lightcraft/server/bridge.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/lightcraft/server/lightcraft-cli.lock.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/lightcraft/skills/lightcraft/SKILL.md -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/photocraft/mercury-extension.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/photocraft/server/photocraft.lock.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/photocraft/server/install.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/photocraft/server/bridge.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/photocraft/skills/photocraft/SKILL.md -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/computerpilot/mercury-extension.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/shared/install.d.mts -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/shared/launch.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/shared/powershell.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/shared/install.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/shared/control.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/shared/bootstrap.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/paraphrase/mercury-extension.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/paraphrase/skills/paraphrase/SKILL.md -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)

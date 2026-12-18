@@ -1,0 +1,79 @@
+type ActiveExtension = {
+  entry: extensionRoster.RosterEntry,
+  manifest: json.Value,
+  root: string,
+  health: extensionHealth.Health,
+  resolution: extensionContributions.Resolution,
+  switches: Map<string, json.Value>,
+  options: Map<string, json.Value>,
+}
+
+type HealthById = { id: string, health: extensionHealth.Health | null }
+
+type ActiveSet = { roster: extensionRoster.RosterResult, healthById: HealthById[], active: ActiveExtension[], servers: extensionServers.Loaded, computedAt: int }
+
+let current: ActiveSet | null = null
+
+function computeActiveSet(cwd: string): ActiveSet uses files, shell, clock, random {
+  const roster = extensionRoster.computeRoster(cwd, processState.getSessionExtensions())
+  let healthById: HealthById[] = []
+  let active: ActiveExtension[] = []
+  const contributing = extensionRoster.activeEntries(roster.entries).map(e => e.id)
+  for (const entry of roster.entries) {
+    const record = entry.record
+    const approvalOnFile = (record != null && extensionRecords.sub(record, "approval") != null) || entry.home == "session"
+    const wantsHealth = contributing.includes(entry.id) || (entry.switchedOn && entry.blockedBy == null && entry.shadowedBy == null && approvalOnFile && !entry.changedSinceApproval)
+    if (!wantsHealth) {
+      healthById.push({ id: entry.id, health: null })
+      continue
+    }
+    const computed = extensionHealth.computeHealth(entry)
+    healthById.push({ id: entry.id, health: computed.health })
+    const resolution = computed.resolution
+    const root = entry.root
+    if (!contributing.includes(entry.id) || computed.health.outcome == "broken" || resolution == null || entry.manifest == null || root == null) {
+      continue
+    }
+    let switches = extensionRecords.defaultSwitches()
+    if (record != null) {
+      switches = extensionRecords.sub(record, "switches") ?? switches
+    }
+    active.push({
+      entry,
+      manifest: entry.manifest,
+      root,
+      health: computed.health,
+      resolution,
+      switches,
+      options: extensionOptions.loadOptionValues(entry.id, extensionManifest.entries(extensionManifest.needsOf(entry.manifest).get("options"))),
+    })
+  }
+  return { roster, healthById, active, servers: extensionServers.loadExtensionMcpServers(active), computedAt: clock.now() }
+}
+
+door function held(): ActiveSet | null {
+  return current
+}
+
+door function publishActiveSet(next: ActiveSet | null) {
+  current = next
+}
+
+function ensureExtensionsLoaded(): ActiveSet uses files, shell, clock, random {
+  const kept = held()
+  if (kept != null) {
+    return kept
+  }
+  const fresh = computeActiveSet(filesCwd.getOriginalCwd())
+  publishActiveSet(fresh)
+  return fresh
+}
+
+function activeFor(kind: string): ActiveExtension[] {
+  const kept = held()
+  return kept == null ? [] : kept.active.filter(ext => extensionRecords.flag(ext.switches, kind))
+}
+
+function hasActiveSet(): bool {
+  return held() != null
+}

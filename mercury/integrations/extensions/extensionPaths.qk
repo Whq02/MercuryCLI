@@ -1,0 +1,81 @@
+const MANIFEST_FILE = "mercury-extension.json"
+const CATALOGUE_FILE = "mercury-extensions.json"
+const PROJECT_EXTENSIONS_DIR = "extensions"
+const SOURCES_FILE = "sources.json"
+const INSTALLED_FILE = "installed.json"
+
+failure VersionFolderTraversalError { version: string }
+
+function joined(base: string, name: string): string uses files {
+  return paths.join(filesPath.style(), base, name)
+}
+
+function getExtensionsRoot(): string uses files, shell {
+  return joined(settings.home() ?? filesPath.homedir(), "extensions")
+}
+
+function getSourcesFile(): string uses files, shell {
+  return joined(getExtensionsRoot(), SOURCES_FILE)
+}
+
+function getInstalledFile(): string uses files, shell {
+  return joined(getExtensionsRoot(), INSTALLED_FILE)
+}
+
+function getSourcesDir(): string uses files, shell {
+  return joined(getExtensionsRoot(), "sources")
+}
+
+function getInstalledDir(): string uses files, shell {
+  return joined(getExtensionsRoot(), "installed")
+}
+
+function getDataDir(): string uses files, shell {
+  return joined(getExtensionsRoot(), "data")
+}
+
+function getBundledDir(): string uses files, shell {
+  return joined(getExtensionsRoot(), "bundled")
+}
+
+function getExtensionsLog(): string uses files, shell {
+  return joined(getExtensionsRoot(), "extensions.log")
+}
+
+function folded(text: string, keep: string): string {
+  let out = ""
+  for (const c of text) {
+    const code = c.charCodeAt(0)
+    const ok = c.length == 1 && ((code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || keep.includes(c))
+    out += ok ? c : "_"
+  }
+  return out
+}
+
+function versionFolderName(version: string): string fails VersionFolderTraversalError {
+  const name = folded(version, "._-")
+  if (name == "" || name == "." || name == "..") {
+    fail VersionFolderTraversalError { version }
+  }
+  return name
+}
+
+function idFolderName(id: string): string {
+  return folded(id, "@._-")
+}
+
+function getSourceCacheDir(label: string): string uses files, shell {
+  return joined(getSourcesDir(), idFolderName(label))
+}
+
+function getInstalledVersionDir(id: string, version: string): string uses files, shell fails VersionFolderTraversalError {
+  return joined(joined(getInstalledDir(), idFolderName(id)), versionFolderName(version))
+}
+
+function getInstalledIdDir(id: string): string uses files, shell {
+  return joined(getInstalledDir(), idFolderName(id))
+}
+
+function getExtensionDataDir(id: string): string uses files, shell {
+  return joined(getDataDir(), idFolderName(id))
+}

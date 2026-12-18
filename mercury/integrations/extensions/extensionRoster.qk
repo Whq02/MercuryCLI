@@ -1,0 +1,381 @@
+type Proposal = { source: string, ref: string }
+
+type Previous = { version: string, path: string }
+
+type RosterEntry = {
+  id: string,
+  name: string,
+  version: string,
+  description: string,
+  label: string,
+  home: "installed" | "project" | "session" | "bundled" | "proposal",
+  root: string | null,
+  manifest: json.Value,
+  manifestWarnings: string[],
+  manifestErrors: string[],
+  record: Map<string, json.Value> | null,
+  source: Map<string, json.Value> | null,
+  contributionsHash: string | null,
+  approved: bool,
+  changedSinceApproval: bool,
+  switchedOn: bool,
+  switchScope: "everywhere" | "project" | "off",
+  untrustedFolder: bool,
+  blockedBy: string | null,
+  shadowedBy: string | null,
+  pending: string | null,
+  availableVersion: string | null,
+  noLongerOffered: bool,
+  sourceRemoved: bool,
+  changedOnDisk: bool,
+  proposal: Proposal | null,
+  previous: Previous | null,
+  bundledUpdatedWith: string | null,
+}
+
+type RosterResult = { entries: RosterEntry[], problems: string[] }
+
+function blank(id: string, name: string, label: string, home: "installed" | "project" | "session" | "bundled" | "proposal"): RosterEntry {
+  return {
+    id, name, version: "", description: "", label, home, root: null, manifest: null, manifestWarnings: [], manifestErrors: [], record: null, source: null,
+    contributionsHash: null, approved: false, changedSinceApproval: false, switchedOn: false, switchScope: "off", untrustedFolder: false, blockedBy: null,
+    shadowedBy: null, pending: null, availableVersion: null, noLongerOffered: false, sourceRemoved: false, changedOnDisk: false, proposal: null, previous: null,
+    bundledUpdatedWith: null,
+  }
+}
+
+function exists(path: string): bool uses files {
+  const found = catch files.stat(path)
+  return found.ok
+}
+
+function readFolder(mut entry: RosterEntry, root: string) uses files {
+  const read = extensionManifest.readManifest(root, false)
+  entry.root = root
+  if (read.status == "ok") {
+    entry.manifest = read.manifest
+    entry.manifestWarnings = read.warnings
+    entry.version = extensionManifest.textOf(read.manifest, "version")
+    entry.description = extensionManifest.textOf(read.manifest, "description")
+    entry.contributionsHash = extensionManifest.contributionsHash(read.manifest, root)
+  } else if (read.status == "invalid") {
+    entry.manifestErrors = read.errors
+    entry.manifestWarnings = read.warnings
+  } else {
+    entry.manifestErrors = ["manifest missing"]
+  }
+}
+
+function applyApproval(mut entry: RosterEntry, record: Map<string, json.Value> | null) {
+  entry.record = record
+  if (record == null) {
+    return
+  }
+  const approval = extensionRecords.sub(record, "approval")
+  if (approval == null || entry.contributionsHash == null) {
+    return
+  }
+  if (extensionRecords.textOr(approval, "contributionsHash") == entry.contributionsHash) {
+    entry.approved = true
+  } else {
+    entry.changedSinceApproval = true
+  }
+}
+
+function heldByUntrustedFolder(entry: RosterEntry): bool uses files, shell {
+  if (!entry.approved || entry.switchedOn || entry.id == "mercury-media@mercury") {
+    return false
+  }
+  const local = extensionBlocklist.at(settings.getSettingsForSource("localSettings"), ["extensions", "enabled", entry.id])
+  if (settingSources.isCheckoutSourceHeldForTrust("localSettings") && local != null && local.kind == "bool" && local.bool) {
+    return true
+  }
+  const project = extensionBlocklist.at(settings.getSettingsForSource("projectSettings"), ["extensions", "enabled", entry.id])
+  return entry.id != "paraphrase@mercury" && entry.switchScope == "off" && settingSources.isCheckoutSourceHeldForTrust("projectSettings") && project != null && project.kind == "bool" && project.bool
+}
+
+function applySwitch(mut entry: RosterEntry, defaultOn: bool | null) uses files, shell {
+  const now = extensionInstall.readSwitch(entry.id)
+  if (now.scope != "off") {
+    entry.switchedOn = now.on
+    entry.switchScope = now.scope
+    entry.untrustedFolder = heldByUntrustedFolder(entry)
+    return
+  }
+  const committed = now.committedProposal
+  if (committed != null && entry.approved) {
+    entry.switchedOn = committed
+    entry.switchScope = "project"
+    entry.untrustedFolder = false
+    return
+  }
+  if (defaultOn != null) {
+    entry.switchedOn = defaultOn
+    entry.switchScope = defaultOn ? "everywhere" : "off"
+  }
+  entry.untrustedFolder = heldByUntrustedFolder(entry)
+}
+
+function applyBlock(mut entry: RosterEntry, source: Map<string, json.Value> | null) uses files, shell {
+  const proposal = entry.proposal
+  const found = extensionBlocklist.matchBlock([entry.id, entry.label, source != null ? extensionRecords.text(source, "where") : null, proposal != null ? proposal.source : null])
+  entry.blockedBy = found != null ? found.by : null
+}
+
+function isActiveByRecords(entry: RosterEntry): bool {
+  return entry.approved && entry.switchedOn && entry.blockedBy == null && entry.manifest != null && !entry.changedSinceApproval
+}
+
+function switchNow(entry: RosterEntry): string {
+  return entry.switchedOn ? entry.switchScope : "off"
+}
+
+function trustStateOf(entry: RosterEntry): string {
+  if (entry.blockedBy != null) {
+    return "blocked"
+  }
+  if (entry.home == "proposal" || (entry.home == "project" && entry.record == null)) {
+    return "found"
+  }
+  if (entry.pending != null) {
+    return "pending"
+  }
+  if (isActiveByRecords(entry) && entry.shadowedBy == null) {
+    return "on"
+  }
+  const record = entry.record
+  if (entry.switchedOn && entry.shadowedBy == null && entry.manifest == null && record != null && extensionRecords.sub(record, "approval") != null && !entry.changedSinceApproval) {
+    return "on"
+  }
+  return "off"
+}
+
+function homeRank(home: string): int {
+  return match (home) {
+    "session" => 0,
+    "project" => 1,
+    "installed" => 2,
+    "proposal" => 3,
+    _ => 4,
+  }
+}
+
+function stateRank(state: string): int {
+  return match (state) {
+    "on" => 0,
+    "pending" => 1,
+    "off" => 2,
+    "found" => 3,
+    "blocked" => 4,
+    _ => 5,
+  }
+}
+
+function compareEntries(a: RosterEntry, b: RosterEntry): int {
+  const ra = stateRank(trustStateOf(a))
+  const rb = stateRank(trustStateOf(b))
+  if (ra != rb) {
+    return ra - rb
+  }
+  if (a.name != b.name) {
+    return a.name < b.name ? -1 : 1
+  }
+  return a.label < b.label ? -1 : a.label > b.label ? 1 : 0
+}
+
+function computeRoster(cwd: string, sessionPaths: string[]): RosterResult uses files, shell, clock, random {
+  let problems: string[] = []
+  let entries: RosterEntry[] = []
+  const bundled = bundledExtensions.bundledRoster()
+  const now = extensionInstall.nowIso()
+  const installedRead = extensionRecords.readRosterInstalled(current => extensionInstall.withBundledApprovals(current, bundled, now))
+  const installed = installedRead.data
+  if (!installedRead.ok) {
+    problems.push(`installed.json unreadable (${installedRead.error}) \u{2014} shipped extensions are off until you repair or remove the file`)
+  }
+  if (installedRead.problem != "") {
+    problems.push(`${installedRead.problem} \u{2014} shipped extensions needing approval are off until Mercury can update the file`)
+  }
+  const sourcesRead = extensionRecords.readSources()
+  const sources = sourcesRead.data
+  if (!sourcesRead.ok) {
+    problems.push(`sources.json unreadable (${sourcesRead.error}) \u{2014} sources read empty until it is fixed or removed`)
+  }
+  const style = filesPath.style()
+  const projectDir = paths.join(style, paths.join(style, cwd, projectConfig.MERCURY_PROJECT_DIR), extensionPaths.PROJECT_EXTENSIONS_DIR)
+
+  for (const [id, record] of installed) {
+    const label = extensionRecords.textOr(record, "label")
+    if (label == "mercury" || label == "project") {
+      continue
+    }
+    const source = sources.get(label)
+    let entry = blank(id, extensionRecords.textOr(record, "name"), label, "installed")
+    entry.version = extensionRecords.textOr(record, "version")
+    entry.source = source
+    const path = extensionRecords.textOr(record, "path")
+    if (exists(path)) {
+      readFolder(entry, path)
+    } else {
+      entry.root = null
+      entry.manifestErrors = [`folder missing: ${path}`]
+    }
+    entry.version = extensionRecords.textOr(record, "version")
+    applyApproval(entry, record)
+    applySwitch(entry, null)
+    applyBlock(entry, source)
+    const previous = extensionRecords.sub(record, "previous")
+    entry.previous = previous != null ? { version: extensionRecords.textOr(previous, "version"), path: extensionRecords.textOr(previous, "path") } : null
+    entry.sourceRemoved = source == null
+    const pendingUpdate = extensionRecords.sub(record, "pendingUpdate")
+    if (pendingUpdate != null) {
+      entry.availableVersion = extensionRecords.textOr(pendingUpdate, "version")
+    }
+    entries.push(entry)
+  }
+
+  if (exists(projectDir)) {
+    let names: string[] = []
+    try {
+      for (const listed of files.list(projectDir)) {
+        const entryPath = paths.join(style, projectDir, listed.name)
+        const stat = files.stat(entryPath) catch {
+          NotFound => continue
+          e => {
+            problems.push(`${entryPath} unreadable (EACCES: permission denied, stat '${entryPath}')`)
+            continue
+          }
+        }
+        if (stat.kind == "folder") {
+          names.push(listed.name)
+        }
+      }
+    } catch (e: files.Denied) {
+      problems.push(`${projectDir} unreadable (EACCES: permission denied, scandir '${projectDir}')`)
+    }
+    names.sort()
+    for (const name of names) {
+      const root = paths.join(style, projectDir, name)
+      const id = extensionManifest.extensionId(name, "project")
+      let entry = blank(id, name, "project", "project")
+      readFolder(entry, root)
+      const declaredName = extensionManifest.textOf(entry.manifest, "name")
+      if (entry.manifest != null && declaredName != name) {
+        entry.manifestErrors = [`folder ${name} holds an extension named ${declaredName} \u{2014} the folder must be named after the extension`]
+        entry.manifest = null
+        entry.contributionsHash = null
+      }
+      const record = installed.get(id)
+      applyApproval(entry, record != null && paths.normalize(style, extensionRecords.textOr(record, "path")) == paths.normalize(style, root) ? record : null)
+      applySwitch(entry, null)
+      applyBlock(entry, null)
+      entries.push(entry)
+    }
+  }
+
+  for (const path of sessionPaths) {
+    const root = paths.join(style, cwd, path)
+    const name = paths.basename(style, root)
+    let entry = blank(extensionManifest.extensionId(name, "session"), name, "session", "session")
+    readFolder(entry, root)
+    if (entry.manifest != null) {
+      entry.name = extensionManifest.textOf(entry.manifest, "name")
+      entry.id = extensionManifest.extensionId(entry.name, "session")
+    }
+    entry.approved = entry.manifest != null
+    entry.switchedOn = true
+    entry.switchScope = "everywhere"
+    applyBlock(entry, null)
+    entries.push(entry)
+  }
+
+  const wanted = extensionBlocklist.at(settings.getSettingsForSource("projectSettings"), ["extensions", "wanted"])
+  if (wanted != null && wanted.kind == "list") {
+    for (const raw of wanted.list) {
+      if (raw == null || raw.kind != "map") {
+        continue
+      }
+      const name = extensionRecords.text(raw.map, "name")
+      const where = extensionRecords.text(raw.map, "source")
+      if (name == null || where == null) {
+        continue
+      }
+      const here = entries.some(e => e.name == name && (e.home == "project" || (e.home == "installed" && sourceWhere(e) == where)))
+      if (here) {
+        continue
+      }
+      let fromSource = false
+      for (const [_, record] of installed) {
+        const recordSource = sources.get(extensionRecords.textOr(record, "label"))
+        if (extensionRecords.textOr(record, "name") == name && extensionRecords.textOr(record, "label") != "project" && recordSource != null && extensionRecords.text(recordSource, "where") == where) {
+          fromSource = true
+        }
+      }
+      if (fromSource) {
+        continue
+      }
+      let entry = blank(extensionManifest.extensionId(name, "project"), name, "project", "proposal")
+      entry.proposal = { source: where, ref: extensionRecords.textOr(raw.map, "ref") }
+      entry.description = `proposed from ${where}`
+      applyBlock(entry, null)
+      entries.push(entry)
+    }
+  }
+
+  for (const def of bundled) {
+    const id = extensionManifest.extensionId(def.name, "mercury")
+    let entry = blank(id, def.name, "mercury", "bundled")
+    entry.root = def.root
+    entry.manifest = bundledExtensions.declaredManifest(def.metadata)
+    entry.version = extensionManifest.textOf(entry.manifest, "version")
+    entry.description = extensionManifest.textOf(entry.manifest, "description")
+    entry.contributionsHash = def.metadata.contributionsHash
+    const record = installed.get(id)
+    applyApproval(entry, record)
+    applySwitch(entry, def.defaultOn)
+    applyBlock(entry, null)
+    if (entry.approved && entry.switchedOn && entry.blockedBy == null) {
+      const problem = bundledExtensions.materialize(def)
+      if (problem != "") {
+        problems.push(problem)
+      }
+    }
+    entry.bundledUpdatedWith = record != null ? extensionRecords.text(record, "bundledNote") : null
+    entries.push(entry)
+  }
+
+  let winners: Map<string, RosterEntry> = new Map()
+  for (const entry of entries) {
+    if (!isActiveByRecords(entry)) {
+      continue
+    }
+    const current = winners.get(entry.name)
+    if (current == null || homeRank(entry.home) < homeRank(current.home)) {
+      winners.set(entry.name, entry)
+    }
+  }
+  let shadowed: RosterEntry[] = []
+  for (const entry of entries) {
+    const winner = winners.get(entry.name)
+    if (winner != null && winner.id != entry.id && isActiveByRecords(entry)) {
+      shadowed.push({ ...entry, shadowedBy: winner.id })
+    } else {
+      shadowed.push(entry)
+    }
+  }
+  shadowed.sort(compareEntries)
+  return { entries: shadowed, problems }
+}
+
+function activeEntries(entries: RosterEntry[]): RosterEntry[] {
+  return entries.filter(e => isActiveByRecords(e) && e.shadowedBy == null)
+}
+
+function findEntry(entries: RosterEntry[], idOrName: string): RosterEntry | null {
+  return entries.find(e => e.id == idOrName) ?? entries.find(e => e.name == idOrName)
+}
+
+function sourceWhere(entry: RosterEntry): string | null {
+  const source = entry.source
+  return source == null ? null : extensionRecords.text(source, "where")
+}

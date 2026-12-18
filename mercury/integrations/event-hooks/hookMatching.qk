@@ -112,7 +112,7 @@ function hooksFor(event: string, scope: sessionHooks.HookScope): hooksConfigSnap
   if (hooksConfigSnapshot.managedHooksOnly()) {
     return hooks
   }
-  return hooks.concat(sessionHooks.sessionHooksFor(scope, event))
+  return hooks.concat(extensionHooks.extensionHooksFor(event), sessionHooks.sessionHooksFor(scope, event))
 }
 
 function hasHooksFor(event: string, scope: sessionHooks.HookScope): bool uses files, shell {

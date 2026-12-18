@@ -384,6 +384,7 @@ function getMercuryMcpConfigs(): Resolved uses files, shell {
     }
   }
   let merged: Map<string, mcpServerRecords.ServerConfig> = new Map()
+  merge(merged, extensionServers.getExtensionMcpServers())
   merge(merged, user.servers)
   merge(merged, approvedProject)
   merge(merged, local.servers)
