@@ -47,7 +47,7 @@ function rewind(id: string, req: connectorTypes.RewindRequestV1, now: int): conn
   return receipt
 }
 
-function sendAgentNote(id: string, agentId: string, text: string): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random {
+function sendAgentNote(id: string, agentId: string, text: string): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, secrets {
   const trimmed = text.trim()
   if (trimmed == "" || agentId == "") {
     return daemonShared.REFUSED_EMPTY

@@ -145,14 +145,19 @@ function buildRunnerInvocation(spec: RunnerChildSpec, respawn: bool): RunnerInvo
   return { program: shell.program(), argv, env, capabilities: daemonCapabilities(spec) }
 }
 
-function commandLine(program: string, argv: string[], cwd: string): string {
-  return `cd ${shellQuote.quote([cwd])} && exec ${shellQuote.quote([program].concat(argv))}`
+door function selfStart(): string[] uses shell, secrets {
+  const store = secrets.store()
+  return store == "" ? [shell.program()] : [shell.program(), "--secrets", store]
 }
 
-function spawnRunnerChild(spec: RunnerChildSpec, respawn: bool): RunnerChild uses files, shell fails shell.NotStarted {
+function commandLine(argv: string[], cwd: string): string uses shell, secrets {
+  return `cd ${shellQuote.quote([cwd])} && exec ${shellQuote.quote(selfStart().concat(argv))}`
+}
+
+function spawnRunnerChild(spec: RunnerChildSpec, respawn: bool): RunnerChild uses files, shell, secrets fails shell.NotStarted {
   let invocation = buildRunnerInvocation(spec, respawn)
   invocation.env.set(WORKER_PARENT_PID_ENV, `${shell.self()}`)
   invocation.env.set(SPAWNED_BY_ENV, `daemon-${spec.role.toLowerCase()}:${spec.agentId}#${shell.self()}`)
-  const child = shell.start(commandLine(invocation.program, invocation.argv, spec.cwd), { env: invocation.env })
+  const child = shell.start(commandLine(invocation.argv, spec.cwd), { env: invocation.env })
   return { child, pid: shell.pid(child), argv: invocation.argv, env: invocation.env, capabilities: invocation.capabilities }
 }

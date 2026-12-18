@@ -41,7 +41,7 @@ function armedRestartBeat() uses files, shell, screen, clock {
   daemonRunState.askToLeave("restart-when-idle:armed")
 }
 
-function spawnSuccessorDaemon(workspace: string): int | null uses files, shell, screen, clock {
+function spawnSuccessorDaemon(workspace: string): int | null uses files, shell, screen, clock, secrets {
   let env: Map<string, string> = new Map()
   for (const [name, value] of shell.environ()) {
     if (name != "MERCURY_DAEMON_HANDOVER_FROM") {
@@ -51,7 +51,7 @@ function spawnSuccessorDaemon(workspace: string): int | null uses files, shell, 
   env.set("MERCURY_DAEMON_SUCCESSOR_OF", `${shell.self()}`)
   const logPath = `${controlSocket.daemonDir()}/daemon.log`
   try {
-    const pid = shell.detach(`exec ${shellQuote.quote([shell.program(), "daemon", "run", workspace])} >>${shellQuote.quote([logPath])} 2>&1`, { env })
+    const pid = shell.detach(`exec ${shellQuote.quote(headlessRun.selfStart().concat(["daemon", "run", workspace]))} >>${shellQuote.quote([logPath])} 2>&1`, { env })
     daemonLogStamp.say(`[daemon] successor spawned \u{2014} pid ${pid} runs ${shell.program()} (this same build, v${controlSocket.currentVersion()})`)
     return pid
   } catch (e: shell.NotStarted) {
