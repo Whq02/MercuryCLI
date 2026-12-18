@@ -550,3 +550,11 @@ src/screen/boot-face/settings/detailLines.ts -> mercury/screen/boot-face/setting
 src/screen/boot-face/settings/rows.tsx -> mercury/screen/boot-face/BootSettingsScreen.qk (folded)
 src/screen/boot-face/bootEnvironment.ts -> mercury/screen/boot-face/bootEnvironment.qk
 src/screen/boot-face/useBootComposition.ts -> mercury/screen/boot-face/BootSettingsScreen.qk (folded)
+src/screen/tasks/BackgroundTasksDialog.tsx -> mercury/screen/tasks/BackgroundTasksDialog.qk
+src/screen/tasks/background-tasks/views.tsx -> mercury/screen/tasks/background-tasks/backgroundTasksViews.qk
+src/screen/tasks/background-tasks/rows.tsx -> mercury/screen/tasks/background-tasks/rows.qk
+src/screen/tasks/background-tasks/actions.ts -> mercury/screen/tasks/BackgroundTasksDialog.qk (folded: press)
+src/screen/tasks/background-tasks/context.ts -> mercury/screen/tasks/BackgroundTasksDialog.qk (folded)
+src/screen/tasks/BackgroundTask.tsx -> mercury/screen/tasks/BackgroundTask.qk
+src/screen/tasks/taskStatus.tsx -> mercury/screen/tasks/taskStatus.qk
+src/screen/tasks/ShellProgress.tsx -> mercury/screen/tasks/taskStatus.qk (folded)

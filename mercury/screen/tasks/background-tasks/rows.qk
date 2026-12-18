@@ -1,0 +1,29 @@
+const WINDOW = 10
+const MISSION_IN_PROGRESS_CAP = 4
+const MISSION_PENDING_CAP = 6
+
+type BoardItem = { id: string, kind: "shell" | "monitor" | "agent", shell: shellTaskState.LocalShellTaskState | null, crew: crewFacts.CrewmateFacts | null }
+
+function elapsedOf(item: BoardItem, now: int): int | null {
+  const shell = item.shell
+  const crew = item.crew
+  const started = shell != null ? shell.startTime : crew != null ? crew.startedAt : 0
+  if (started <= 0) {
+    return null
+  }
+  const ended = shell != null ? shell.endTime : crew != null ? crew.endedAt ?? 0 : 0
+  return max(0, (ended > 0 ? ended : now) - started)
+}
+
+function AgeCell(item: BoardItem, now: int): string {
+  const elapsed = elapsedOf(item, now)
+  return elapsed == null ? glyphs.padTo("", 9) : ThemedText.dimColor(glyphs.padStartTo(textFormat.formatDuration(elapsed, false), 9))
+}
+
+function WorkRowLine(tok: mercuryTokens.Tokens, crew: crewFacts.CrewmateFacts, g: LiveGlyphs.Glyphs): string {
+  const failed = crew.status == "failed" || crew.status == "killed"
+  const pending = crew.status == "pending"
+  const lead = crew.running ? LiveGlyphs.WorkingGlyph(tok.success, true, g) : color.paint(failed ? glyphs.GLYPH.failed : pending ? glyphs.GLYPH.pending : glyphs.GLYPH.done, failed ? tok.failure : pending ? tok.warning : tok.textMuted)
+  const tokens = crewFacts.crewTokensLabel(crew)
+  return `${lead} ${wrap.plain(crew.name)}${color.paint(` \u{b7} ${crewFacts.crewStatusWords(crew)}`, tok.textMuted)}${color.paint(` \u{b7} ${crewFacts.crewModelLabel(crew)}${tokens != null ? ` \u{b7} ${tokens}` : ""}`, tok.textMuted)}`
+}

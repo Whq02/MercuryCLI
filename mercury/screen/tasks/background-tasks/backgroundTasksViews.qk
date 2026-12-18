@@ -1,0 +1,90 @@
+function boardListView(tok: mercuryTokens.Tokens, state: AppStateStore.AppState, model: BackgroundTasksDialog.Model, items: rows.BoardItem[], geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const now = state.now
+  const width = geometry.inner
+  const g: LiveGlyphs.Glyphs = { level: motionGovernor.idleMotionLevel(state.motion, "glyphs", true), reducedMotion: state.motion.reducedMotion, typing: false, now }
+  const selectedIndex = BackgroundTasksDialog.selectedIndexOf(items, model)
+  const selected = items.length == 0 ? null : items[selectedIndex]
+  const runningCount = items.filter(item => BackgroundTasksDialog.runs(item)).length
+  const inProgress = model.mission.filter(task => task.status == "in_progress")
+  const pending = model.mission.filter(task => task.status == "pending")
+  const done = model.mission.filter(task => task.status == "completed")
+  const ledgerOpen = inProgress.length + pending.length
+  const subtitle = `${runningCount} active${ledgerOpen > 0 ? ` \u{b7} ${ledgerOpen} mission` : ""}`
+  let out: string[] = []
+  if (model.mission.length > 0) {
+    out.push(widgetsComponents.SectionHeader("Mission", ledgerOpen, width, tok))
+    for (const task of inProgress.slice(0, rows.MISSION_IN_PROGRESS_CAP)) {
+      out.push(`${LiveGlyphs.WorkingGlyph(tok.success, true, g)} ${wrap.plain(task.activeForm ?? task.subject)}`)
+    }
+    if (inProgress.length > rows.MISSION_IN_PROGRESS_CAP) {
+      out.push(ThemedText.dimColor(`+${inProgress.length - rows.MISSION_IN_PROGRESS_CAP} more in progress`))
+    }
+    for (const task of pending.slice(0, rows.MISSION_PENDING_CAP)) {
+      out.push(ThemedText.dimColor(`\u{25cb} ${wrap.plain(task.subject)}`))
+    }
+    if (pending.length > rows.MISSION_PENDING_CAP) {
+      out.push(ThemedText.dimColor(`+${pending.length - rows.MISSION_PENDING_CAP} more pending`))
+    }
+    if (done.length > 0) {
+      out.push(ThemedText.dimColor(`${done.length} done`))
+    }
+  }
+  if (items.length == 0) {
+    if (model.mission.length > 0) {
+      out.push("")
+    }
+    out.push(ThemedText.dimColor(ledgerOpen == 0 && model.mission.length == 0 ? "no mission tasks and no background runs" : "no background runs"))
+  } else {
+    out.push(`${runningCount} running${color.paint(" \u{b7} ", tok.textMuted)}0 pending`)
+    const total = items.length
+    const start = total <= rows.WINDOW ? 0 : max(0, min(selectedIndex - (rows.WINDOW - 2), total - rows.WINDOW))
+    const end = min(total, start + rows.WINDOW)
+    if (start > 0) {
+      out.push(ThemedText.dimColor(`\u{2191} ${start} more above`))
+    }
+    const activityWidth = max(30, width + 2 - 26)
+    for (const section of [["shell", "Shells"], ["monitor", "Monitors"], ["agent", "Crewmates"]]) {
+      const members = items.filter(item => item.kind == section[0])
+      if (members.length == 0) {
+        continue
+      }
+      out.push("")
+      out.push(widgetsComponents.SectionHeader(section[1], members.length, width, tok))
+      for (let i = start; i < end; i += 1) {
+        const item = items[i]
+        if (item.kind != section[0]) {
+          continue
+        }
+        const isSelected = selected != null && item.id == selected.id
+        const pointer = style.paint(isSelected ? "\u{276f} " : "  ", isSelected ? { ...color.ink(tok.textPrimary), bold: true } : style.plain())
+        const shell = item.shell
+        const crew = item.crew
+        const line = shell != null ? BackgroundTask.ShellLine(tok, shell, activityWidth) : crew != null ? rows.WorkRowLine(tok, crew, g) : ""
+        const age = rows.AgeCell(item, now)
+        const room = max(1, width - 2 - wrap.width(age))
+        const kept = glyphs.truncateToWidth(line, room)
+        out.push(pointer + kept + glyphs.padTo("", max(0, room - wrap.width(kept))) + age)
+      }
+    }
+    if (end < total) {
+      out.push(ThemedText.dimColor(`\u{2193} ${total - end} more`))
+    }
+  }
+  let footer: string[] = []
+  if (items.length > 0) {
+    footer.push("\u{2191}\u{2193} select", "pgup/pgdn page")
+  }
+  const armed = selected != null && model.armed == selected.id && now - model.armedAt <= BackgroundTasksDialog.STOP_ARM_MS
+  if (!armed && selected != null && BackgroundTasksDialog.runs(selected)) {
+    footer.push(selected.kind == "agent" ? "x x stop" : "x stop")
+  }
+  if (items.some(item => item.kind == "agent" && BackgroundTasksDialog.runs(item))) {
+    footer.push("X stop all")
+  }
+  footer.push("esc close")
+  const crew = selected?.crew
+  if (armed && crew != null) {
+    return { rows: out, subtitle, hint: footer.join(" \u{b7} "), warning: crewStopChord.crewStopHint(crew.name) }
+  }
+  return { rows: out, subtitle, hint: footer.join(" \u{b7} ") }
+}

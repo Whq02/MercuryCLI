@@ -10,6 +10,7 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
     case "config": return Config.body(geometry, state.messages.expanded)
     case "memory": return MemoryCentreView.body(geometry)
     case "diff": return DiffDialog.body(state, geometry)
+    case "runs": return BackgroundTasksDialog.body(state, geometry)
   }
   return { rows: [] }
 }
@@ -27,6 +28,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     case "files": return MercuryFilesMenu.press(request, state, key, outside)
     case "memory": return MemoryCentreView.press(request, state, key, outside)
     case "diff": return DiffDialog.press(request, state, geometry, key)
+    case "runs": return BackgroundTasksDialog.press(request, state, key)
   }
   return { position: request.position }
 }

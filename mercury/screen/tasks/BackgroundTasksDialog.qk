@@ -1,0 +1,123 @@
+const VIEW = "runs"
+const ORDER = "runs:"
+const STOP_ARM_MS = 3000
+
+type Model = { selectedId: string | null, mission: tasks.Task[], armed: string, armedAt: int }
+
+let held: Model | null = null
+
+door function keep(model: Model) {
+  held = model
+}
+
+door function kept(): Model | null {
+  return held
+}
+
+function byRunning(aRunning: bool, aStart: int, bRunning: bool, bStart: int): int {
+  if (aRunning != bRunning) {
+    return aRunning ? -1 : 1
+  }
+  return bStart - aStart
+}
+
+function itemsOf(state: AppStateStore.AppState): rows.BoardItem[] {
+  const shells = shellTaskState.all().filter(task => task.backgrounded || task.pump).sort((a, b) => byRunning(a.status == "running", a.startTime, b.status == "running", b.startTime))
+  const crew = crewFacts.crewmatesOf(state.crew).sort((a, b) => byRunning(a.running, a.startedAt, b.running, b.startedAt))
+  let items: rows.BoardItem[] = []
+  for (const shell of shells) {
+    if (!shell.pump) {
+      items.push({ id: shell.id, kind: "shell", shell, crew: null })
+    }
+  }
+  for (const shell of shells) {
+    if (shell.pump) {
+      items.push({ id: shell.id, kind: "monitor", shell, crew: null })
+    }
+  }
+  for (const facts of crew) {
+    items.push({ id: facts.id, kind: "agent", shell: null, crew: facts })
+  }
+  return items
+}
+
+function selectedIndexOf(items: rows.BoardItem[], model: Model): int {
+  for (let i = 0; i < items.length; i += 1) {
+    if (items[i].id == model.selectedId) {
+      return i
+    }
+  }
+  return 0
+}
+
+function runs(item: rows.BoardItem): bool {
+  const shell = item.shell
+  const crew = item.crew
+  return shell != null ? shell.status == "running" || shell.status == "starting" : crew != null && crew.running
+}
+
+function open() uses files, shell, random, clock {
+  const mission = tasks.listSessionMission() catch {
+    keep({ selectedId: null, mission: [], armed: "", armedAt: 0 })
+    return
+  }
+  keep({ selectedId: null, mission, armed: "", armedAt: 0 })
+}
+
+function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const model = kept()
+  if (model == null) {
+    return { rows: [] }
+  }
+  return backgroundTasksViews.boardListView(useMercuryTokens.tokens(), state, model, itemsOf(state), geometry)
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
+  const model = kept()
+  if (model == null) {
+    return { position: request.position, close: true }
+  }
+  const items = itemsOf(state)
+  const at = selectedIndexOf(items, model)
+  const select = (index: int) => keep({ ...model, selectedId: items.length == 0 ? null : items[max(0, min(items.length - 1, index))].id, armed: "" })
+  switch (key.name) {
+    case "escape":
+      return { position: request.position, close: true }
+    case "up":
+      select(at - 1)
+    case "down":
+      select(at + 1)
+    case "pageup":
+      select(at - rows.WINDOW)
+    case "pagedown":
+      select(at + rows.WINDOW)
+    case "text": {
+      if (items.length == 0) {
+        return { position: request.position }
+      }
+      const item = items[at]
+      if (key.text == "x" && runs(item)) {
+        if (item.kind == "agent" && (model.armed != item.id || state.now - model.armedAt > STOP_ARM_MS)) {
+          keep({ ...model, armed: item.id, armedAt: state.now })
+        } else if (item.kind == "agent") {
+          crewmateInterrupt.interruptCrewmate(state, item.id)
+          keep({ ...model, armed: "" })
+        } else {
+          state.order = `${ORDER}${item.id}`
+          keep({ ...model, armed: "" })
+        }
+      } else if (key.text == "X") {
+        for (const candidate of items) {
+          if (candidate.kind == "agent" && runs(candidate)) {
+            crewmateInterrupt.interruptCrewmate(state, candidate.id)
+          }
+        }
+      }
+    }
+  }
+  return { position: request.position }
+}
+
+function obey(id: string) uses files, shell, clock {
+  killShellTasks.killTask(id, "operator")
+}

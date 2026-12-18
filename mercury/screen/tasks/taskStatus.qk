@@ -1,0 +1,29 @@
+function shellStatusWord(status: string): string {
+  switch (status) {
+    case "completed":
+      return "done"
+    case "failed":
+      return "error"
+    case "killed":
+      return "stopped"
+  }
+  return "running"
+}
+
+function statusColor(tok: mercuryTokens.Tokens, status: string): int | null {
+  switch (status) {
+    case "completed":
+      return tok.success
+    case "failed":
+      return tok.failure
+    case "killed":
+      return tok.warning
+  }
+  return null
+}
+
+function TaskStatusText(tok: mercuryTokens.Tokens, status: string, label: string, suffix: string): string {
+  const text = `(${label}${suffix != "" ? ` ${suffix}` : ""})`
+  const ink = statusColor(tok, status)
+  return ink == null ? ThemedText.dimColor(text) : style.paint(text, { ...color.ink(ink), dim: true })
+}

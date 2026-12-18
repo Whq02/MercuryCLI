@@ -83,6 +83,10 @@ door function notify(id: string): bool {
   return true
 }
 
+door function all(): LocalShellTaskState[] {
+  return [...tasks.values()]
+}
+
 door function owned(seat: string): string[] {
   let found: string[] = []
   for (const task of tasks.values()) {

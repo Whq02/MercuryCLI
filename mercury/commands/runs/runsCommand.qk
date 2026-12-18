@@ -1,3 +1,12 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "screen/tasks/BackgroundTasksDialog" }
+function call(): processSlashCommand.Answer uses files, shell, random, clock, screen {
+  BackgroundTasksDialog.open()
+  if (!chat.popup({ ...settingsPopup.request(BackgroundTasksDialog.VIEW, "", "", 999, 999), bodyOwnsEscape: true })) {
+    chat.note("/runs opens in the chat screen.")
+  }
+  return "done"
+}
+
+function obey(id: string): processSlashCommand.Answer uses files, shell, clock {
+  BackgroundTasksDialog.obey(id)
+  return "done"
 }

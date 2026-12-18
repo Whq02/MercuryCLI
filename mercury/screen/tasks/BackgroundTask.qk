@@ -1,0 +1,4 @@
+function ShellLine(tok: mercuryTokens.Tokens, shell: shellTaskState.LocalShellTaskState, width: int): string {
+  const body = shell.pump ? shell.description : shell.command
+  return `${truncate.truncateToWidth(wrap.plain(body), width)} ${taskStatus.TaskStatusText(tok, shell.status, taskStatus.shellStatusWord(shell.status), "")}`
+}
