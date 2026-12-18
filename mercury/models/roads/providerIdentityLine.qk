@@ -1,0 +1,76 @@
+const NO_ACCOUNT_WORDS = "no account"
+const SIGNED_IN_AS_WORDS = "Signed in as"
+
+type ProviderIdentityLine = { kind: "account" | "label" | "none", text: string }
+
+function isKeySlot(slot: accountSlots.AccountSlot): bool {
+  return slot.kind == "api-key" || slot.kindLabel == "OAuth-minted key"
+}
+
+function doorWord(slot: accountSlots.AccountSlot): string {
+  const bare = providerUsage.doorWordOf(slot)
+  return bare == "OAuth-minted key" ? "OAuth key" : bare
+}
+
+function providerIdentityLineOf(presence: providerUsage.FamilyPresence, slots: accountSlots.AccountSlot[], shown: bool): ProviderIdentityLine {
+  if (!presence.credentialed) {
+    return { kind: "none", text: NO_ACCOUNT_WORDS }
+  }
+  const identity = (presence.identity ?? "").trim()
+  if (identity != "") {
+    return shown ? { kind: "account", text: identity } : { kind: "label", text: identityWords.familyAccountWord(presence.id) ?? "signed in" }
+  }
+  const active = accountSlots.sendingSlot(slots)
+  if (active != null && isKeySlot(active)) {
+    const tail = providerUsage.keyTailOf(active.identity)
+    if (tail != "") {
+      return { kind: "label", text: shown ? `${doorWord(active)} \u{b7} ${tail}` : doorWord(active) }
+    }
+  }
+  const words = providerUsage.presenceIdentityWords(presence, shown) ?? (shown ? active?.identity : null) ?? active?.kindLabel ?? "signed in"
+  return { kind: "label", text: words }
+}
+
+function providerIdentityLine(family: string): ProviderIdentityLine uses files, shell, secrets {
+  const presence = providerUsage.familyPresences().find(each => each.id == family)
+  if (presence == null) {
+    return { kind: "none", text: NO_ACCOUNT_WORDS }
+  }
+  return providerIdentityLineOf(presence, accountSlots.familySlotGroup(family)?.slots ?? [], identityWords.accountIdentityShown())
+}
+
+function providerIdentitySentence(line: ProviderIdentityLine): string {
+  return line.kind == "account" ? `${SIGNED_IN_AS_WORDS} ${line.text}` : line.text
+}
+
+function providerDoorAccount(slot: accountSlots.AccountSlot, identity: string | null): string | null uses files, shell {
+  if (!identityWords.accountIdentityShown()) {
+    return null
+  }
+  if (slot.kind != "api-key" && identity != null) {
+    return identity
+  }
+  const email = slot.signInEmail
+  if (email != null) {
+    return email
+  }
+  if (slot.identity.includes("@")) {
+    return slot.identity
+  }
+  const tail = providerUsage.keyTailOf(slot.identity)
+  return tail == "" ? null : tail
+}
+
+function shownIdentityWords(family: string, words: string): string uses files, shell, secrets {
+  if (identityWords.accountIdentityShown()) {
+    return words
+  }
+  let bare = words
+  const tail = providerUsage.keyTailOf(words)
+  if (tail != "") {
+    bare = words.slice(0, words.length - tail.length).trimEnd()
+  }
+  const identity = (providerUsage.familyPresences().find(each => each.id == family)?.identity ?? "").trim()
+  const carries = bare.includes("@") || (identity != "" && bare.includes(identity))
+  return carries ? identityWords.familyAccountWord(family) ?? "signed in" : bare
+}
