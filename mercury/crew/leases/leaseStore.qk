@@ -286,7 +286,9 @@ function summaries(leases: leaseDb.ProjectLease[]): LeaseHolderSummary[] {
       }
     }
     if (at < 0) {
-      rows.push({ holder: lease.holder, count: 1, under: "" })
+      const bare: leaseHolders.LeaseHolder = { sessionId: lease.holder.sessionId, agentId: lease.holder.agentId, pid: lease.holder.pid }
+      const start = lease.holder.procStart
+      rows.push({ holder: start == null ? bare : { ...bare, procStart: start }, count: 1, under: "" })
       firsts.push(lease.path)
       lasts.push(lease.path)
     } else {

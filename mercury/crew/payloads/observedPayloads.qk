@@ -1,0 +1,24 @@
+type LeaseHandoffFact = { record: string, paths: string[], fromAgent: string, toAgent: string, commitSha: string | null }
+
+function clip(text: string, limit: int): string {
+  return text.length <= limit ? text : `${text.slice(0, limit - 1)}\u{2026}`
+}
+
+function observedLeaseHandoffs(transfer: LeaseHandoffFact): crewPayloads.LeaseHandoff[] {
+  let groups: string[][] = []
+  let open: string[] = []
+  for (const path of transfer.paths) {
+    if (open.length == 0 || open.length >= crewPayloads.PATHS_BOUND || json.stringify(open.concat([path])).length > crewPayloads.PAYLOAD_BYTES / 2) {
+      if (open.length > 0) {
+        groups.push(open)
+      }
+      open = [path]
+    } else {
+      open.push(path)
+    }
+  }
+  if (open.length > 0) {
+    groups.push(open)
+  }
+  return groups.map(paths => ({ schema: crewPayloads.CREW_PAYLOAD_SCHEMA, kind: "lease_handoff", paths, fromAgent: transfer.fromAgent, toAgent: transfer.toAgent, commitSha: transfer.commitSha, origin: "observed", source: [clip(transfer.record, 200)] }))
+}

@@ -37,3 +37,6 @@ src/crew/leases/leaseKeys.ts -> mercury/crew/leases/leaseKeys.qk
 src/crew/leases/leaseRoutes.ts -> mercury/crew/leases/leaseRoutes.qk
 src/crew/leases/store.ts -> mercury/crew/leases/leaseStore.qk
 src/tools/crewmate/laneSettle.ts -> mercury/crew/leases/leaseDoor.qk (folded: the launch's leases; the lane's fold and its worktree's settling wait for crew/fold)
+src/crew/payloads/contracts.ts -> mercury/crew/payloads/crewPayloads.qk (the lease_handoff record, its groups and its rendering; the other five kinds and a sender's declared records are not ported yet, and CrewBoard and ResumeCrewmate refuse payloads until they are)
+src/crew/payloads/observed.ts -> mercury/crew/payloads/observedPayloads.qk (observedLeaseHandoffs; the other observed records are not ported yet)
+src/crew/agent-results/announce.ts -> mercury/crew/agent-results/announce.qk (the board post; the crewmate's own ledger of observed records waits for crew/agent-results/observedLedger)
