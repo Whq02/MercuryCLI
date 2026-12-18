@@ -1,0 +1,60 @@
+function modeInk(mode: permissionMode.PermissionMode): int {
+  const theme = useMercuryTokens.theme()
+  switch (permissionMode.getModeColor(mode)) {
+    case "text":
+      return theme.text
+    case "permission":
+      return theme.permission
+    case "autoAccept":
+      return theme.autoAccept
+    case "error":
+      return theme.error
+    case "warning":
+      return theme.warning
+    case "success":
+      return theme.success
+  }
+}
+
+function contentWidth(columns: int): int {
+  return max(1, columns - 6)
+}
+
+function PermissionRequestTitle(title: string, subtitle: string, shade: int, width: int): string[] {
+  const head = color.bold(title, shade)
+  if (subtitle == "") {
+    return [head]
+  }
+  const plain = wrap.plain(subtitle)
+  const room = max(1, width)
+  const cut = glyphs.displayWidth(plain) <= room ? plain : `\u{2026}${plain.slice(utf8.start(plain, max(0, plain.length - room + 1)))}`
+  return [head, color.paint(cut, useMercuryTokens.theme().subtle)]
+}
+
+function PermissionDialog(title: string, subtitle: string, crewmate: string, queue: [int, int] | null, mode: permissionMode.PermissionMode | null, children: string[], columns: int): string[] {
+  const theme = useMercuryTokens.theme()
+  const modeActive = mode != null && !permissionMode.isDefaultMode(mode)
+  const cardColor = mode != null && modeActive ? modeInk(mode) : theme.warning
+  const width = contentWidth(columns)
+  let right: string[] = []
+  if (queue != null && queue[1] > 1) {
+    right.push(ThemedText.dimColor(`${queue[0]}/${queue[1]}`))
+  }
+  if (mode != null && modeActive) {
+    const symbol = permissionMode.permissionModeSymbol(mode)
+    right.push(color.paint(`${symbol != "" ? `${symbol} ` : ""}${permissionMode.permissionModeTitle(mode).toLowerCase()}`, modeInk(mode)))
+  }
+  const chips = right.join("  ")
+  const titled = PermissionRequestTitle(title, subtitle, theme.warning, width - (chips == "" ? 0 : wrap.width(chips) + 2))
+  let body: string[] = []
+  for (let i = 0; i < titled.length; i += 1) {
+    body.push(i == 0 && chips != "" ? glyphs.padTo(titled[i], max(0, width - wrap.width(chips))) + chips : titled[i])
+  }
+  if (crewmate != "") {
+    body.push(ThemedText.dimColor(wrap.clip(crewmate, width, "\u{2026}")))
+  }
+  for (const row of children) {
+    body.push(row)
+  }
+  return ["", ...compositor.box(body, columns, body.length + 2, color.ink(cardColor), 2)]
+}

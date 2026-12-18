@@ -1,0 +1,103 @@
+type Ask = {
+  id: string,
+  source: "local" | "session",
+  toolName: string,
+  kind: "shell" | "fallback",
+  title: string,
+  text: string,
+  description: string,
+  folder: string,
+  crewmate: string,
+  reason: string,
+  alwaysName: string
+}
+
+type Answer = { outcome: "allow" | "allow-always" | "deny", feedback: string }
+
+type State = { ask: Ask, prompt: PermissionPrompt.State }
+
+type Pressed = { state: State, answer: Answer | null }
+
+const CONSENT_CHROME_ROWS = 21
+const CONSENT_BODY_MIN_ROWS = 6
+const NO_LABEL = "No, and tell Mercury what to do differently (esc)"
+
+function start(ask: Ask): State {
+  return { ask, prompt: PermissionPrompt.start() }
+}
+
+function consentBodyBudget(termRows: int): int {
+  return max(CONSENT_BODY_MIN_ROWS, termRows - CONSENT_CHROME_ROWS)
+}
+
+function options(ask: Ask): PermissionPrompt.Option[] {
+  let list: PermissionPrompt.Option[] = [{ value: "yes", label: "Yes", feedback: "accept" }]
+  if (ask.kind == "fallback" && ask.alwaysName != "") {
+    list.push({ value: "yes-dont-ask-again", label: `Yes, and don't ask again for ${style.paint(ask.alwaysName, { ...style.plain(), bold: true })} in this project`, feedback: "" })
+  }
+  list.push({ value: "no", label: NO_LABEL, feedback: "reject" })
+  return list
+}
+
+function press(s: State, key: keys.Key, columns: int): Pressed {
+  const pressed = PermissionPrompt.press(s.prompt, options(s.ask), key, "no", PermissionDialog.contentWidth(columns))
+  const next: State = { ask: s.ask, prompt: pressed.state }
+  if (pressed.chosen == "") {
+    return { state: next, answer: null }
+  }
+  return { state: next, answer: { outcome: pressed.chosen == "yes" ? "allow" : pressed.chosen == "yes-dont-ask-again" ? "allow-always" : "deny", feedback: pressed.feedback } }
+}
+
+function ConsentBodyText(text: string, tail: string, width: int, termRows: int): string[] {
+  let budget = consentBodyBudget(termRows)
+  const lines = text.split("\n")
+  let out: string[] = []
+  let hidden = 0
+  for (let i = 0; i < lines.length; i += 1) {
+    const drawn = wrap.lines(lines[i], width)
+    if (drawn.length <= budget) {
+      for (const row of drawn) {
+        out.push(row)
+      }
+      budget -= drawn.length
+      continue
+    }
+    hidden = lines.length - i
+    if (budget > 0) {
+      for (let k = 0; k < budget; k += 1) {
+        out.push(k + 1 == budget ? wrap.clip(drawn[k], max(1, width - 1), "") + "\u{2026}" : drawn[k])
+      }
+    }
+    break
+  }
+  if (hidden > 0) {
+    out.push(ThemedText.dimColor(`\u{2026} +${hidden} more line${hidden == 1 ? "" : "s"} \u{b7} ctrl+f expands${tail}`))
+  }
+  return out
+}
+
+function dimmed(text: string, width: int): string[] {
+  return text == "" ? [] : wrap.lines(text, width).map(row => ThemedText.dimColor(row))
+}
+
+function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null, queue: [int, int] | null, columns: int, termRows: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const ask = s.ask
+  const width = PermissionDialog.contentWidth(columns)
+  const choices = options(ask)
+  const reason: string[] = ask.reason == "" ? [] : wrap.lines(ask.reason, width)
+  if (ask.kind == "shell") {
+    const body = [
+      ...ConsentBodyText(ask.text, " (the whole command runs)", width, termRows),
+      ...dimmed(ask.description, width),
+      ...dimmed(ask.folder == "" ? "" : `in ${ask.folder}`, width),
+      ...reason,
+      style.paint(PermissionPrompt.QUESTION, { ...style.plain(), bold: true }),
+      ...PermissionPrompt.rows(s.prompt, choices, width, t)
+    ]
+    return [...PermissionDialog.PermissionDialog(ask.title, "", ask.crewmate, queue, mode, body, columns), "", color.paint(`esc cancel${PermissionPrompt.canAmend(s.prompt, choices) ? " \u{b7} tab amend" : ""}`, useMercuryTokens.theme().subtle)]
+  }
+  const described = ask.description.split("\n").slice(0, 3).join("\n")
+  const body = [...ConsentBodyText(ask.text, "", width, termRows), ...dimmed(described, width), ...reason, ...PermissionPrompt.PermissionPrompt(PermissionPrompt.QUESTION, s.prompt, choices, width, t)]
+  return PermissionDialog.PermissionDialog(ask.title, "", ask.crewmate, queue, mode, body, columns)
+}
