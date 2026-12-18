@@ -165,13 +165,7 @@ function lose(mut a: schema.Code, mut s: arm64.Stack) {
     const r = arm64.value(a, s, item, 0)
     const code = site(LOSE, r, 31, 0, 0, arm64.busy(s) & arm64.POOL)
     note(a, s, code)
-    arm64.word(a, 0xb40000e0 | r)
-    field(a, 0xf9400010, layout.SHARED, r)
-    arm64.word(a, 0xf1000610)
-    arm64.word(a, 0x54000065)
     arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x94000000)
-    arm64.word(a, 0x14000002)
-    field(a, 0xf9000010, layout.SHARED, r)
   }
   arm64.hold(s, arm64.NUMBER)
 }
@@ -299,6 +293,12 @@ function stub(mut a: schema.Code, code: int) {
     return
   }
   if (kind == LOSE) {
+    arm64.word(a, 0xb40000a0 | l)
+    field(a, 0xf9400010, layout.SHARED, l)
+    arm64.word(a, 0xf1000610)
+    arm64.word(a, 0x54000064)
+    field(a, 0xf9000010, layout.SHARED, l)
+    arm64.word(a, 0xd65f03c0)
     arm64.word(a, 0xb100061f)
     arm64.word(a, 0x54000040)
     arm64.word(a, 0xd65f03c0)
