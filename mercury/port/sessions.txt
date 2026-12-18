@@ -75,3 +75,5 @@ src/sessions/transcripts/sessionListings.ts -> mercury/sessions/transcripts/sess
 src/sessions/transcripts/resumeMiss.ts -> mercury/sessions/transcripts/resumeMiss.qk
 src/sessions/mneme/lastSession.ts -> mercury/sessions/mneme/lastSession.qk
 src/sessions/mneme/lineageSession.ts -> mercury/sessions/mneme/lineage.qk (noteRetained, noteCorrected, noteFileTouched, noteSessionEngine beside the session's open and close; reconciling interrupted entries waits on the daemon's worker files)
+src/sessions/mneme/mnemeSignal.ts -> mercury/sessions/mneme/mnemeSignal.qk (offered, opened and cited per turn in ours' signals.json; each query's scoring features come with the signal ranking)
+src/sessions/mneme/memoryCitations.ts -> mercury/sessions/mneme/memoryCitations.qk

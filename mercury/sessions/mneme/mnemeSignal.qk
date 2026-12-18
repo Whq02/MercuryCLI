@@ -1,0 +1,100 @@
+type SignalQuery = { query: string, offered: string[] }
+
+type Draft = { dir: string, queries: SignalQuery[], opened: string[] }
+
+const SIGNAL_TURN_LIMIT = 512
+const VALID_ID = regex.compile("^(?:seq:[1-9]\\d*|ledger:[1-9]\\d*|doc:(?:archive/)?[a-z0-9-]+|pending:\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?Z)$", "")
+
+let drafts: Draft[] = []
+
+function cleanIds(ids: string[]): string[] {
+  let out: string[] = []
+  for (const id of ids) {
+    if (regex.test(VALID_ID, id) && !out.includes(id)) {
+      out.push(id)
+    }
+  }
+  return out
+}
+
+door function noteMemoryOffered(query: string, ids: string[], dir: string) {
+  const offered = cleanIds(ids)
+  if (offered.length == 0) {
+    return
+  }
+  const id = hash.sha256Hex(query)
+  for (let i = 0; i < drafts.length; i += 1) {
+    if (drafts[i].dir == dir) {
+      drafts[i].queries.push({ query: id, offered })
+      return
+    }
+  }
+  drafts.push({ dir, queries: [{ query: id, offered }], opened: [] })
+}
+
+door function noteMemoryOpened(ids: string[], dir: string) {
+  const opened = cleanIds(ids)
+  for (let i = 0; i < drafts.length; i += 1) {
+    if (drafts[i].dir == dir) {
+      for (const id of opened) {
+        if (!drafts[i].opened.includes(id)) {
+          drafts[i].opened.push(id)
+        }
+      }
+      return
+    }
+  }
+  if (opened.length > 0) {
+    drafts.push({ dir, queries: [], opened })
+  }
+}
+
+door function takeDrafts(): Draft[] {
+  const out = drafts
+  drafts = []
+  return out
+}
+
+function finishMemorySignal(answer: string) uses files, shell {
+  const own = mnemePaths.mnemeLibraryDir()
+  const citations = memoryCitations.pointerCitations(answer)
+  for (const draft of takeDrafts()) {
+    if (own == null || draft.dir != own || (draft.queries.length == 0 && draft.opened.length == 0)) {
+      continue
+    }
+    const path = paths.join(gitRoot.style(), draft.dir, "signals.json")
+    let turns: json.Value[] = []
+    turns = turnsIn(path)
+    let queries: json.Value[] = []
+    for (const query of draft.queries) {
+      let row: Map<string, json.Value> = new Map()
+      row.set("query", query.query)
+      row.set("offered", entryCodec.list(query.offered.map(id => idValue(id))))
+      row.set("features", entryCodec.value(new Map()))
+      queries.push(entryCodec.value(row))
+    }
+    let turn: Map<string, json.Value> = new Map()
+    turn.set("queries", entryCodec.list(queries))
+    turn.set("opened", entryCodec.list(draft.opened.map(id => idValue(id))))
+    turn.set("cited", entryCodec.list(draft.opened.filter(id => citations.includes(id)).map(id => idValue(id))))
+    turns.push(entryCodec.value(turn))
+    let file: Map<string, json.Value> = new Map()
+    file.set("version", 1)
+    file.set("turns", entryCodec.list(turns.slice(turns.length > SIGNAL_TURN_LIMIT ? turns.length - SIGNAL_TURN_LIMIT : 0)))
+    mnemeUsage.publishLibraryFile(path, json.stringify(entryCodec.value(file)))
+  }
+}
+
+function idValue(id: string): json.Value {
+  return id
+}
+
+function turnsIn(path: string): json.Value[] uses files {
+  const raw = files.read(path) catch {
+    return []
+  }
+  const parsed = json.parse(raw) catch {
+    return []
+  }
+  return wirecore.number(parsed, "version") == 1 ? wirecore.list(parsed, "turns") : []
+}
