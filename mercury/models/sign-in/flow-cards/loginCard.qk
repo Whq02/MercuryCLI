@@ -11,4 +11,5 @@ type Card = {
   pickIntro?: string,
   picks?: string[][],
   store?: ((key: string) => compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen fails shell.NotStarted),
+  storePlan?: ((key: string, plan: string) => compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen fails shell.NotStarted),
 }

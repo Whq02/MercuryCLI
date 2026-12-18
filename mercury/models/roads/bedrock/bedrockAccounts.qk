@@ -1,0 +1,54 @@
+const BEDROCK_DEFAULT_REGION = "us-west-2"
+const BEDROCK_ENV_KEY = "AWS_BEARER_TOKEN_BEDROCK"
+const BEDROCK_REGION_NAMES = ["MERCURY_BEDROCK_REGION", "AWS_REGION", "AWS_DEFAULT_REGION"]
+
+type Region = { region: string, refusal?: string }
+
+function regionName(value: string): bool {
+  const parts = value.split("-")
+  if (parts.length < 3 || parts[0].length < 2) {
+    return false
+  }
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]
+    if (part == "") {
+      return false
+    }
+    for (let j = 0; j < part.length; j += 1) {
+      const c = part.charCodeAt(j)
+      const letter = c >= 97 && c <= 122
+      const digit = c >= 48 && c <= 57
+      if (i == parts.length - 1 ? !digit : !letter) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+function bedrockRegion(): Region uses shell {
+  for (const name of BEDROCK_REGION_NAMES) {
+    const value = (shell.env(name) ?? "").trim().toLowerCase()
+    if (value == "") {
+      continue
+    }
+    if (regionName(value)) {
+      return { region: value }
+    }
+    return { region: "", refusal: `${name} is '${value}', which is no AWS Region name such as ${BEDROCK_DEFAULT_REGION}: correct it, or set MERCURY_BEDROCK_REGION to the Region the Amazon Bedrock key works in.` }
+  }
+  return { region: BEDROCK_DEFAULT_REGION }
+}
+
+function bedrockChatCompletionsUrl(region: string): string {
+  return `https://bedrock-runtime.${region}.amazonaws.com/openai/v1/chat/completions`
+}
+
+function withoutKey(text: string, key: string): string {
+  const quoted = json.stringify({ kind: "string", string: key })
+  return text.split(key).join("[redacted]").split(quoted.slice(1, quoted.length - 1)).join("[redacted]")
+}
+
+door function bedrockEnvKey(): string | null uses secrets {
+  return (secrets.env(BEDROCK_ENV_KEY) ?? "").trim() != "" ? BEDROCK_ENV_KEY : null
+}

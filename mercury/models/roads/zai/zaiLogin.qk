@@ -1,0 +1,26 @@
+function zaiPlanLabel(plan: zaiCatalogue.ZaiApiPlan): string {
+  return plan == "coding" ? "GLM Coding Plan key" : "Z.AI API key (general)"
+}
+
+function storeZaiApiKeyLogin(typed: string, chosen: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const plan: zaiCatalogue.ZaiApiPlan = chosen == "coding" ? "coding" : "general"
+  const key = typed.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: `Paste a non-empty ${zaiPlanLabel(plan)}.` }
+  }
+  const base = plan == "coding" ? zaiCatalogue.ZAI_CODING_API_BASE_URL : zaiCatalogue.ZAI_API_BASE_URL
+  const host = base.startsWith("https://") ? base.slice(8) : base
+  const probe = zaiCatalogue.probeZaiKey(key, plan)
+  if (probe.state == "refused") {
+    const otherPlan = plan == "coding" ? "a general key is refused on the Coding Plan base" : "a GLM Coding Plan key is refused on the general base"
+    return { ok: false, stored: false, receipt: `Z.AI refused this key on ${host} (HTTP ${probe.status}${probe.said != null ? ` \u{2014} ${probe.said}` : ""}) \u{2014} nothing stored; ${otherPlan}, so pick the plan the key was minted under, or make a key at z.ai/manage-apikey and paste again.` }
+  }
+  const trouble = signin.kept("zai", key)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${trouble.split(key).join("[redacted]")}` }
+  }
+  zaiCatalogue.remember(plan)
+  const shadowNote = signin.shadowOf(["ZAI_API_KEY"]) != "" ? " (ZAI_API_KEY is set in the environment and overrides the stored key this session; its plan is ZAI_KEY_PLAN, or read from its own models list.)" : ""
+  const proof = probe.state == "accepted" ? `${probe.models} GLM ${probe.models == 1 ? "model" : "models"} listed for the key` : `UNVERIFIED \u{2014} the models list could not confirm the key (${probe.message}); the first turn proves it`
+  return { ok: true, stored: true, receipt: `${zaiPlanLabel(plan)} stored (auth-scoped, mode 600). Requests ride ${host}${plan == "coding" ? " (the Coding Plan base)" : " under usage-based billing"}; the GLM rows join /model; ${proof}.${shadowNote}` }
+}
