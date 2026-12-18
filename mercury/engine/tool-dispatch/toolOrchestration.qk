@@ -16,3 +16,32 @@ function batchesOf(calls: ClaimedCall[]): CallBatch[] {
   }
   return batches
 }
+
+let ends: Map<string, string[]> = new Map()
+
+door function end(seat: string, id: string) {
+  ends.set(seat, [...(ends.get(seat) ?? []), id])
+}
+
+door function ended(seat: string): string[] {
+  const order = ends.get(seat) ?? []
+  ends.delete(seat)
+  return order
+}
+
+function inEndOrder(landed: dialog.Part[], order: string[]): dialog.Part[] {
+  let out: dialog.Part[] = []
+  for (const id of order) {
+    for (const result of landed) {
+      if (result.id == id) {
+        out.push(result)
+      }
+    }
+  }
+  for (const result of landed) {
+    if (!order.includes(result.id)) {
+      out.push(result)
+    }
+  }
+  return out
+}
