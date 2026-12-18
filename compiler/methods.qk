@@ -457,6 +457,12 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       case "map":
         const want = expressions.shaped(t, expected, typekey.LIST)
         return typekey.list(t, closures.each(t, b, s, id, builtin.MAP, item, want == 0 ? 0 : typekey.element(t, want)))
+      case "flatMap":
+        const flat = closures.each(t, b, s, id, builtin.FLATMAP, item, expressions.shaped(t, expected, typekey.LIST))
+        if (t.forms[flat] != typekey.LIST && b.error == "") {
+          diag.reject(t, b, id, `give a list from the arrow, not ${t.types[flat]}: flatMap joins the lists it gives`)
+        }
+        return flat
       case "reduce":
         return fold.method(t, b, s, id, item, expected)
       case "filter":
@@ -506,7 +512,7 @@ function missing(t: schema.Tree, receiver: int, name: string, ty: int): string {
     case typekey.STRING:
       return `${head}: call slice, at, charAt, charCodeAt, codePointAt, bytes, startsWith, endsWith, includes, indexOf, lastIndexOf, split, trim, trimStart, trimEnd, toLowerCase, toUpperCase, toNumber or toFloat`
     case typekey.LIST:
-      return `${head}: call push, pop, at, slice, concat, join, indexOf, includes, sort, sorted, reverse, map, filter, reduce, find, some or every`
+      return `${head}: call push, pop, at, slice, concat, join, indexOf, includes, sort, sorted, reverse, map, flatMap, filter, reduce, find, some or every`
     case typekey.MAP:
       return `${head}: call get, set, has, delete, keys or values`
   }

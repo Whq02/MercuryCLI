@@ -153,7 +153,8 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const params = t.nodes[t.nodes[arrow].kids[0]].kids
   const target = t.nodes[id].target
   const keep = target == builtin.FILTER
-  const ask = !keep && target != builtin.MAP
+  const flat = target == builtin.FLATMAP
+  const ask = !keep && !flat && target != builtin.MAP
   const list = ilist.temp(p)
   const index = ilist.temp(p)
   const out = ilist.temp(p)
@@ -200,6 +201,12 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     }
     ilist.save(p, out)
     ilist.jump(p, done)
+  } else if (flat) {
+    ilist.heap(p)
+    ilist.load(p, out)
+    apply(t, b, p, arrow, env, t.nodes[id].ty)
+    ilist.call(p, "rt_list.extend", 3)
+    ilist.drop(p)
   } else {
     ilist.heap(p)
     ilist.load(p, out)
