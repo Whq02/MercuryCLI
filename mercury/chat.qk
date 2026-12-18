@@ -232,6 +232,16 @@ door function flagsUsed(): string[] {
   return used
 }
 
+door function prSeen(status: ghPrStatus.PrStatus | null) {
+  if (app != null) {
+    app.state.prStatus = status
+  }
+}
+
+door function prWanted(): bool {
+  return app != null && app.state.prFooter && app.state.chrome.cockpit
+}
+
 door function adviseShown(words: string) {
   if (app != null) {
     app.state.advise = words
