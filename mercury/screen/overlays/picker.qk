@@ -213,3 +213,12 @@ function pane(p: Picker, columns: int, slotRows: int, isCompact: bool): string[]
   const center: widgetsComponents.Center = { view: p.view, subtitle: "", footer: count > 0 ? "\u{2191}\u{2193} select \u{b7} \u{21b5} run \u{b7} type to filter" : "type to filter \u{b7} backspace to widen", footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
   return widgetsComponents.CommandCenter(center, inside(p, isCompact ? max(1, columns) : max(1, columns - 4), max(1, slotRows - 5), tok), columns, slotRows, isCompact, tok)
 }
+
+function panePressed(modal: panes.Modal, key: keys.Key): panes.Pressed {
+  if (modal.kind != "palette") {
+    return { modal, act: "none", text: "" }
+  }
+  const chosen = press(modal.palette, key)
+  const open = chosen.picker
+  return { modal: open == null ? null : { kind: "palette", palette: open }, act: chosen.run == "" ? "none" : "run", text: chosen.run }
+}

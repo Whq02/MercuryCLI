@@ -87,3 +87,12 @@ function press(h: Held, key: keys.Key): Pressed {
   const typed: keys.Key = key.name == "paste" ? { ...key, text: key.text.split("\n").join(" ") } : key
   return { held: { ...h, field: input.apply(h.field, typed, 1 << 20, BaseTextInput.look("", "", 1, -1)).input }, order: "" }
 }
+
+function panePressed(modal: panes.Modal, key: keys.Key): panes.Pressed {
+  if (modal.kind != "export") {
+    return { modal, act: "none", text: "" }
+  }
+  const exported = press(modal.export, key)
+  const held = exported.held
+  return { modal: held == null ? null : { kind: "export", export: held }, act: exported.order == "" ? "none" : "order", text: exported.order }
+}

@@ -263,3 +263,12 @@ function MercuryInputAtlas(s: State, columns: int, termRows: int, cockpit: bool,
   const footer = s.mode == "lookup" ? "press the chord you want explained \u{b7} esc back" : s.mode == "rebind" ? "press the chord to assign \u{b7} esc cancel" : `${found.filtered.length} of ${found.rows.length} \u{b7} tab context \u{b7} ${lookupChord} look up \u{b7} ${rebindChord} rebind`
   return atlasView.atlasViewOf(s, found, sel, winStart, shown, current, footer, columns, termRows, isCompact, system)
 }
+
+function panePressed(modal: panes.Modal, key: keys.Key, facts: useComposerState.Facts, termRows: int): panes.Pressed {
+  if (modal.kind != "atlas") {
+    return { modal, act: "none", text: "" }
+  }
+  const atlased = press(modal.atlas, key, modal.system, termRows, !facts.compact)
+  const atlas = atlased.state
+  return { modal: atlas == null ? null : { ...modal, atlas }, act: atlased.order == "" ? "none" : "order", text: atlased.order }
+}

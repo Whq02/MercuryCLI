@@ -396,3 +396,12 @@ function ExtensionsBoard(s: State, cols: int, termRows: int, compact: bool, g: L
   const seed = s.seed
   return NavigablePanes.NavigablePanes(p, seed != null ? NavigablePanes.seeded(p, seed.section, seed.row) : s.panes, cols, termRows, compact, g)
 }
+
+function panePressed(modal: panes.Modal, key: keys.Key, facts: useComposerState.Facts, columns: int, termRows: int): panes.Pressed {
+  if (modal.kind != "extensions") {
+    return { modal, act: "none", text: "" }
+  }
+  const boarded = press(modal.extensions, key, facts.now, columns, termRows)
+  const board = boarded.state
+  return { modal: board == null ? null : { kind: "extensions", extensions: board }, act: boarded.act, text: boarded.text }
+}

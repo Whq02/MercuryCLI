@@ -335,3 +335,12 @@ function AccountView(s: State, columns: int, slotRows: int, isCompact: bool): st
   const top = widgetsComponents.followed(s.top, laid.from, laid.to, widgetsComponents.commandCenterBodyRows(centerOf(s, 0), columns, slotRows, isCompact), laid.body.length)
   return widgetsComponents.CommandCenter(centerOf(s, top), laid.body, columns, slotRows, isCompact, useMercuryTokens.tokens())
 }
+
+function panePressed(modal: panes.Modal, key: keys.Key, facts: useComposerState.Facts, columns: int, slotRows: int): panes.Pressed {
+  if (modal.kind != "accounts") {
+    return { modal, act: "none", text: "" }
+  }
+  const accounted = press(modal.accounts, key, facts.now, columns, slotRows, facts.compact)
+  const accounts = accounted.state
+  return { modal: accounts == null ? null : { kind: "accounts", accounts }, act: accounted.act, text: accounted.text }
+}

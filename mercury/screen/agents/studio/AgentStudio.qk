@@ -470,3 +470,13 @@ function TrashView(s: State, width: int, tok: mercuryTokens.Tokens): string[] {
   }
   return ["", widgetsComponents.SectionHeader("Deleted agents (restorable)", entries.length, width, tok)].concat(popupList.PopupListViewport(body, width, win.above, win.below))
 }
+
+function panePressed(modal: panes.Modal, key: keys.Key): panes.Pressed {
+  if (modal.kind != "agents") {
+    return { modal, act: "none", text: "" }
+  }
+  const studio = press(modal.agents, key)
+  const still = studio.state
+  const shown: panes.Modal | null = still == null ? null : { kind: "agents", agents: still }
+  return studio.stage != "" ? { modal: shown, act: "stage", text: studio.stage } : { modal: shown, act: studio.order == "" ? "none" : "order", text: studio.order }
+}

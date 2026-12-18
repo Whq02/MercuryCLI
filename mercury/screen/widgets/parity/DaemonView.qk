@@ -155,3 +155,12 @@ function DaemonView(start: State, columns: int, slotRows: int, isCompact: bool, 
   const center: widgetsComponents.Center = { view: "daemon", subtitle: "daemon + workers", footer, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
   return widgetsComponents.CommandCenter(center, body.map(line => wrap.clip(line, inner, "\u{2026}")), columns, slotRows, isCompact, t)
 }
+
+function panePressed(modal: panes.Modal, key: keys.Key): panes.Pressed {
+  if (modal.kind != "daemon") {
+    return { modal, act: "none", text: "" }
+  }
+  const probing = press(modal.daemon, key)
+  const daemon = probing.state
+  return { modal: daemon == null ? null : { kind: "daemon", daemon }, act: probing.reprobe ? "order" : "none", text: probing.reprobe ? ORDER : "" }
+}

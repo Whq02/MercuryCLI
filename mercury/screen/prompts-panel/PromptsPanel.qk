@@ -215,3 +215,21 @@ function PromptsPanel(s: State, columns: int, termRows: int, compact: bool, g: L
   }
   return NavigablePanes.NavigablePanes(propsOf(s, columns), s.panes, columns, termRows, compact, g)
 }
+
+function panePressed(modal: panes.Modal, key: keys.Key, facts: useComposerState.Facts): panes.Pressed {
+  if (modal.kind != "workbench") {
+    return { modal, act: "none", text: "" }
+  }
+  const worked = press(modal.workbench, key, facts.now)
+  const workbench = worked.state
+  return { modal: workbench == null ? null : { kind: "workbench", workbench }, act: worked.act, text: worked.text }
+}
+
+function paneTapped(modal: panes.Modal, verb: string, index: int, now: int): panes.Pressed {
+  if (modal.kind != "workbench") {
+    return { modal, act: "none", text: "" }
+  }
+  const worked = clicked(modal.workbench, verb, index, now)
+  const workbench = worked.state
+  return { modal: workbench == null ? null : { kind: "workbench", workbench }, act: worked.act, text: worked.text }
+}

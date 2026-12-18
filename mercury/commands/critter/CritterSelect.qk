@@ -107,3 +107,12 @@ function CritterSelect(s: State, motion: motionGovernor.Motion, now: int, column
   const center: widgetsComponents.Center = { view: "critter", subtitle: "", footer: `${hints(s)} \u{b7} \u{2191}\u{2193} / click move`, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
   return widgetsComponents.CommandCenter(center, body.map(line => wrap.clip(line, inner, "\u{2026}")), columns, rows, isCompact, t)
 }
+
+function panePressed(modal: panes.Modal, key: keys.Key): panes.Pressed {
+  if (modal.kind != "critter") {
+    return { modal, act: "none", text: "" }
+  }
+  const picked = press(modal.critter, key)
+  const shown = picked.state
+  return { modal: shown == null ? null : { kind: "critter", critter: shown }, act: picked.order == "" ? "none" : "order", text: picked.order }
+}

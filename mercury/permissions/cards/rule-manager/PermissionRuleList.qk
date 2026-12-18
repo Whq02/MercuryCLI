@@ -277,3 +277,12 @@ function PermissionRuleList(s: State, columns: int, exitNotice: string): string[
   ]
   return Pane.Pane(body, columns, true, theme.permission, t)
 }
+
+function panePressed(modal: panes.Modal, key: keys.Key, columns: int): panes.Pressed {
+  if (modal.kind != "permissions") {
+    return { modal, act: "none", text: "" }
+  }
+  const ruled = press(modal.permissions, key, columns)
+  const shown = ruled.state
+  return { modal: shown == null ? null : { kind: "permissions", permissions: shown }, act: ruled.order == "" ? "none" : "order", text: ruled.order }
+}

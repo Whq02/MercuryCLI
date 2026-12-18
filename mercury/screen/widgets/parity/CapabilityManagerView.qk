@@ -218,3 +218,12 @@ function CapabilityManagerView(s: State, columns: int, termRows: int, slotRows: 
   const center: widgetsComponents.Center = { view: "capabilities", subtitle: "", footer: "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} 1-6 section \u{b7} / filter \u{b7} \u{21b5} detail \u{b7} r refresh", footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
   return widgetsComponents.CommandCenter(center, body.map(line => wrap.clip(line, inner, "\u{2026}")), columns, slotRows, isCompact, t)
 }
+
+function panePressed(modal: panes.Modal, key: keys.Key, facts: useComposerState.Facts, columns: int, termRows: int): panes.Pressed {
+  if (modal.kind != "capabilities") {
+    return { modal, act: "none", text: "" }
+  }
+  const checked = press(modal.capabilities, key, columns, termRows, facts.now)
+  const capabilities = checked.state
+  return { modal: capabilities == null ? null : { kind: "capabilities", capabilities }, act: checked.rescan ? "order" : "none", text: checked.rescan ? ORDER : "" }
+}
