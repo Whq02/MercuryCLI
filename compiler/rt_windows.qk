@@ -871,10 +871,11 @@ function resize(h: int, process: int, cols: int, rows: int): int {
   return -38
 }
 
-function start(h: int, command: int, env: int, boxed: int): int {
+function start(h: int, command: int, env: int, boxed: int, folder: int): int {
   if ((boxed & 4) != 0) {
     return -38
   }
+  const place = folder == 0 ? 0 : widen(h, folder)
   const confined = boxed & 1
   const shielded = shield(h)
   if (shielded < 0) {
@@ -937,7 +938,7 @@ function start(h: int, command: int, env: int, boxed: int): int {
     }
     const flags = (ours ? 4 : 0x8000004) | (vars == 0 ? 0 : 0x400)
     const image = parts > 0 ? 0 : app
-    const made = token == 0 ? syscall(CREATE_PROCESS, image, line, 0, 0, 1, flags, vars, 0, cell + 24, cell + 128) : syscall(CREATE_PROCESS_AS, token, image, line, 0, 0, 1, flags, vars, 0, cell + 24, cell + 128)
+    const made = token == 0 ? syscall(CREATE_PROCESS, image, line, 0, 0, 1, flags, vars, place, cell + 24, cell + 128) : syscall(CREATE_PROCESS_AS, token, image, line, 0, 0, 1, flags, vars, place, cell + 24, cell + 128)
     ok = (made & 0xffffffff) != 0
   }
   let failed = ok ? 0 : failure()
@@ -1943,7 +1944,7 @@ function signalled(h: int): int {
   return 0
 }
 
-function detach(h: int, command: int, env: int, parts: int): int {
+function detach(h: int, command: int, env: int, parts: int, folder: int): int {
   const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, command, -1, 0, 0) & 0xffffffff
   if (units == 0) {
     return failure()
@@ -1974,7 +1975,7 @@ function detach(h: int, command: int, env: int, parts: int): int {
     store(cell + at, 0)
   }
   store(cell, 104)
-  const made = syscall(CREATE_PROCESS, parts > 0 ? 0 : app, line, 0, 0, 0, vars == 0 ? 0x8000200 : 0x8000600, vars, 0, cell, cell + 104)
+  const made = syscall(CREATE_PROCESS, parts > 0 ? 0 : app, line, 0, 0, 0, vars == 0 ? 0x8000200 : 0x8000600, vars, folder == 0 ? 0 : widen(h, folder), cell, cell + 104)
   const failed = (made & 0xffffffff) != 0 ? 0 : failure()
   if (given != 0 && vars == 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), prior == 0 ? 0 : widen(h, prior + layout.TEXT), 0, 0, 0, 0)

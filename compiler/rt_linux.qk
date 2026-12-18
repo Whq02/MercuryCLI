@@ -785,7 +785,7 @@ function terminal(h: int, process: int, cols: int, rows: int): int {
   return rt_heap.freed(h, cell, high(slave))
 }
 
-function start(h: int, command: int, env: int, confined: int): int {
+function start(h: int, command: int, env: int, confined: int, folder: int): int {
   const shielded = shield(h)
   const guard = shielded < 0 ? shielded : watch(h)
   if (guard < 0) {
@@ -844,6 +844,9 @@ function start(h: int, command: int, env: int, confined: int): int {
     if (load(h + layout.ASKED) != 0) {
       store(words + 72, 0)
       syscall(SIGNAL_MASK, 2, words + 72, 0, 8, 0, 0)
+    }
+    if (load(words + 64) == 0 && folder != 0) {
+      store(words + 64, syscall(SETTLE, folder, 0, 0, 0, 0, 0))
     }
     if (load(words + 64) == 0) {
       store(words + 64, syscall(EXECUTE, parts > 0 ? found : words, parts > 0 ? words + 80 : words + 16, vars, 0, 0, 0))
@@ -1629,7 +1632,7 @@ function signalled(h: int): int {
   return got == 128 ? load(cell + 8) & 0xffffffff : 0
 }
 
-function detach(h: int, command: int, env: int, parts: int): int {
+function detach(h: int, command: int, env: int, parts: int, folder: int): int {
   const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
   const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
   if (found < 0) {
@@ -1662,7 +1665,10 @@ function detach(h: int, command: int, env: int, parts: int): int {
       syscall(MOVE, sink, 2, 0, 0, 0, 0)
       syscall(CLOSE_ALL, 3, 0x7fffffff, 0, 0, 0, 0)
       syscall(SIGNAL_MASK, 2, words + 80, 0, 8, 0, 0)
-      store(words + 64, syscall(EXECUTE, parts > 0 ? found : words, parts > 0 ? words + 96 : words + 16, vars, 0, 0, 0))
+      store(words + 64, folder == 0 ? 0 : syscall(SETTLE, folder, 0, 0, 0, 0, 0))
+      if (load(words + 64) == 0) {
+        store(words + 64, syscall(EXECUTE, parts > 0 ? found : words, parts > 0 ? words + 96 : words + 16, vars, 0, 0, 0))
+      }
       syscall(EXIT, 127, 0, 0, 0, 0, 0)
     }
     store(words + 72, second)
