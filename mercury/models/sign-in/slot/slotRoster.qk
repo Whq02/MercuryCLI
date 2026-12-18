@@ -1,0 +1,48 @@
+type Flows = {
+  hosts?: ((fields: Map<string, string>) => string[]),
+  start?: ((run: slotSignIn.Run) => slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped | shell.NotStarted),
+  refresh?: ((login: slotSignIn.Login, run: slotSignIn.Run) => slotSignIn.Login uses files, shell, network, clock, random fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped | shell.NotStarted),
+  wire?: ((login: slotSignIn.Login) => slotSignIn.SignInWire),
+  list?: ((login: slotSignIn.Login, run: slotSignIn.Run) => slotSignIn.SignInModel[] uses files, network, clock, random fails slotSignIn.Failed | slotSignIn.Stopped),
+  ambient?: ((env: Map<string, string>) => slotStore.Ambient | null),
+  paths?: ((env: Map<string, string>, home: string, windows: bool) => string[]),
+  keep?: ((login: slotSignIn.Login) => string uses files, shell, clock, random, screen, secrets fails shell.NotStarted),
+}
+
+function flowsOf(id: string): Flows {
+  switch (id) {
+    case "azure":
+      return { hosts: azureSignIn.hosts, start: azureSignIn.start, wire: azureSignIn.wire, ambient: azureSignIn.ambient }
+    case "cloudflare-ai-gateway":
+      return { hosts: cloudflareAiGatewaySignIn.hosts, start: cloudflareAiGatewaySignIn.start, wire: cloudflareAiGatewaySignIn.wire, ambient: cloudflareAiGatewaySignIn.ambient }
+    case "cloudflare-workers-ai":
+      return { hosts: cloudflareAiGatewaySignIn.hosts, start: cloudflareWorkersAiSignIn.start, wire: cloudflareWorkersAiSignIn.wire, ambient: cloudflareWorkersAiSignIn.ambient }
+    case "devin-cli":
+      return { hosts: devinCliSignIn.hosts, start: devinCliSignIn.start, paths: devinCliSignIn.paths, keep: devinCliSignIn.keep }
+    case "factory-droid":
+      return { hosts: factoryDroidSignIn.hosts, start: factoryDroidSignIn.start, refresh: factoryDroidSignIn.refresh, wire: factoryDroidSignIn.wire }
+    case "github-copilot":
+      return { hosts: githubCopilotSignIn.hosts, start: githubCopilotSignIn.start, wire: githubCopilotSignIn.wire, list: githubCopilotSignIn.list }
+    case "gitlab-duo":
+      return { hosts: gitlabDuoSignIn.hosts, start: gitlabDuoSignIn.start, refresh: gitlabDuoSignIn.refresh, wire: gitlabDuoSignIn.wire }
+    case "google-vertex":
+      return { hosts: googleVertexSignIn.hosts, start: googleVertexSignIn.start, refresh: googleVertexSignIn.refresh, wire: googleVertexSignIn.wire, ambient: googleVertexSignIn.ambient, paths: googleVertexSignIn.adcPaths }
+    case "kilo":
+      return { hosts: kiloSignIn.hosts, start: kiloSignIn.start, wire: kiloSignIn.wire }
+    case "kiro":
+      return { hosts: kiroSignIn.hosts, start: kiroSignIn.start, refresh: kiroSignIn.refresh, wire: kiroSignIn.wire, list: kiroSignIn.list, ambient: kiroSignIn.ambient }
+    case "otari":
+      return { hosts: otariSignIn.hosts, start: otariSignIn.start, wire: otariSignIn.wire, list: otariSignIn.list, ambient: otariSignIn.ambient }
+    case "perplexity":
+      return { hosts: perplexitySignIn.hosts, start: perplexitySignIn.start }
+    case "qwen-portal":
+      return { hosts: qwenPortalSignIn.hosts, start: qwenPortalSignIn.start, refresh: qwenPortalSignIn.refresh, wire: qwenPortalSignIn.wire }
+    case "snowflake":
+      return { hosts: snowflakeSignIn.hosts, start: snowflakeSignIn.start, refresh: snowflakeSignIn.refresh, wire: snowflakeSignIn.wire, ambient: snowflakeSignIn.ambient }
+    case "xiaomi":
+      return { hosts: xiaomiSignIn.hosts, start: xiaomiSignIn.start, wire: xiaomiSignIn.wire }
+    case "zai-coding-plan":
+      return { hosts: zaiCodingPlanSignIn.hosts, start: zaiCodingPlanSignIn.start, keep: zaiCodingPlanSignIn.keep }
+  }
+  return {}
+}

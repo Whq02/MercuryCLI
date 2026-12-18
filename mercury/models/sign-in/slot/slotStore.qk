@@ -168,7 +168,7 @@ function ambientSignIn(signIn: signInList.SignIn): Ambient | null uses shell {
     return null
   }
   const declared = declaredEnv(signIn)
-  const own = signIn.ambient
+  const own = slotRoster.flowsOf(signIn.id).ambient
   if (own != null) {
     return own(declared)
   }
@@ -192,7 +192,7 @@ function storedStanding(signIn: signInList.SignIn): Standing uses files, shell, 
   }
   const login = stored.login
   const lasts = login.expiresAtMs ?? 0
-  const spent = login.refreshToken == "" || (signIn.refresh == null && lasts > 0 && lasts <= clock.now())
+  const spent = login.refreshToken == "" || (slotRoster.flowsOf(signIn.id).refresh == null && lasts > 0 && lasts <= clock.now())
   return { state: spent ? "ended" : "signed-in", source: "stored", login, borrowed: stored.borrowed, since: stored.since, envName: "", unusedEnv: "", unusedLacks: "" }
 }
 
@@ -233,7 +233,7 @@ function signedInWords(signIn: signInList.SignIn, login: slotSignIn.Login, borro
 }
 
 function wireOf(signIn: signInList.SignIn): slotSignIn.SignInWire | null uses files, shell, secrets {
-  const wire = signIn.wire
+  const wire = slotRoster.flowsOf(signIn.id).wire
   if (wire == null || signIn.into != null) {
     return null
   }

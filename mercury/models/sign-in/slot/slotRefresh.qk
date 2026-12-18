@@ -29,7 +29,7 @@ function renewed(signIn: signInList.SignIn, standing: slotSignIn.Login, force: b
   if (!force && again != null && fresh(login, clock.now())) {
     return { login, trouble: "", dead: "" }
   }
-  const exchange = signIn.refresh
+  const exchange = slotRoster.flowsOf(signIn.id).refresh
   if (exchange == null) {
     return { login, trouble: "", dead: "" }
   }
@@ -66,7 +66,7 @@ function freshSignIn(signIn: signInList.SignIn, force: bool): Fresh uses files, 
   if (standing.state == "ended") {
     return refused(slotWords.endedWords(signIn, ""))
   }
-  if (standing.source == "env" || signIn.refresh == null || (!force && fresh(login, clock.now()))) {
+  if (standing.source == "env" || slotRoster.flowsOf(signIn.id).refresh == null || (!force && fresh(login, clock.now()))) {
     return { login, source: standing.source, trouble: "", refusal: "" }
   }
   let outcome: Renewal = { login, trouble: "another Mercury is renewing it", dead: "" }

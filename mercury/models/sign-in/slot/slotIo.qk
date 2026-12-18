@@ -108,7 +108,7 @@ function windows(): bool uses files {
 
 function readFile(run: slotSignIn.Run, path: string): string | null uses files, shell fails slotSignIn.Failed {
   const signIn = signInOf(run)
-  const paths = signIn.paths
+  const paths = slotRoster.flowsOf(signIn.id).paths
   let present: Map<string, string> = new Map()
   for (const name of declared(signIn)) {
     const value = shell.env(name)
