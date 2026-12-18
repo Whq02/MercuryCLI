@@ -1,0 +1,38 @@
+const PROVIDER_ORDER = ["anthropic", "openai", "zai", "openrouter", "gemini", "moonshot", "deepseek", "xai", "meta", "openai-compat", "huggingface", "local", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+
+type ProviderAccount = { kind: "none" | "oauth" | "subscription" | "api-key", label: string }
+
+type ProviderRow = { id: string, available: bool, reason?: string, account: ProviderAccount, identity?: string }
+
+function accountOf(family: string, slot: accountSlots.AccountSlot | null): ProviderAccount uses secrets {
+  if (slot == null) {
+    return { kind: "none", label: route.lane(family)?.credentialHint ?? `no ${routeLaw.providerDisplayName(family)} account detected` }
+  }
+  if (family == "anthropic") {
+    const plan = accountSlots.claudePlan()
+    return { kind: slot.kind, label: slot.kind == "api-key" ? "Anthropic API key" : `Claude subscription${plan == "" ? "" : ` (${plan})`}` }
+  }
+  if (slot.kind != "api-key") {
+    return { kind: slot.kind, label: `ChatGPT ${slot.kindLabel}` }
+  }
+  return { kind: "api-key", label: route.lane(family) != null ? compatRoadAccounts.accountLabel(family) : `${routeLaw.providerDisplayName(family)} API key` }
+}
+
+function buildProviderSnapshot(): ProviderRow[] uses files, shell, secrets {
+  accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.anthropicAccountEmail())
+  let providers: ProviderRow[] = []
+  for (const id of PROVIDER_ORDER) {
+    const group = accountSlots.familySlotGroup(id)
+    const slot = accountSlots.activeSlot(id)
+    const disabled = modelOptions.isProviderDisabled(id)
+    const available = !disabled && (id == "anthropic" || slot != null)
+    let row: ProviderRow = { id, available, account: accountOf(id, slot), identity: group?.identity }
+    if (disabled) {
+      row.reason = `disabled:${id}`
+    } else if (!available) {
+      row.reason = `no-api-key:${id}`
+    }
+    providers.push(row)
+  }
+  return providers
+}

@@ -28,3 +28,19 @@ const FAMILY_NAMES: Map<string, string> = {
 function connectToBrowseReason(family: string): string {
   return `connect ${FAMILY_NAMES.get(family) ?? family} to browse its models`
 }
+
+type CatalogueGateVerdict = { allowed: bool, exempt?: "local-endpoint", why?: "no-credential" | "traffic-off", reason?: string }
+
+function catalogueTrafficVerdict(family: string): CatalogueGateVerdict uses files, shell, secrets {
+  if (family == "local") {
+    return { allowed: true, exempt: "local-endpoint" }
+  }
+  if (!providerUsage.familyPresence(family).credentialed) {
+    return { allowed: false, why: "no-credential", reason: `${connectToBrowseReason(family)} \u{2014} /logins connects` }
+  }
+  const trafficOff = privacyLevel.getEssentialTrafficOnlyReason()
+  if (trafficOff != null) {
+    return { allowed: false, why: "traffic-off", reason: `catalogue traffic is off (${trafficOff}) \u{2014} unset it to browse live models` }
+  }
+  return { allowed: true }
+}

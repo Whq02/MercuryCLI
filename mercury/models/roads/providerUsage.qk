@@ -754,3 +754,50 @@ function savedDefaultWithdrawn(setting: string): bool uses files, shell, secrets
   }
   return counted != null && signedOutSinceChoice(counted, signInLedger.defaultPickCount(counted.name))
 }
+
+type FamilyPresence = { id: string, available: bool, reason?: string, credentialed: bool, credentialLabel?: string, identity?: string }
+
+function presenceIdentityWords(presence: FamilyPresence, shown: bool): string | null {
+  if (!presence.credentialed) {
+    return null
+  }
+  if (shown || presence.identity == null) {
+    return presence.identity ?? presence.credentialLabel
+  }
+  return identityWords.familyAccountWord(presence.id) ?? "signed in"
+}
+
+function familyPresences(): FamilyPresence[] uses files, shell, secrets {
+  let presences: FamilyPresence[] = []
+  for (const provider of modelRegistry.buildProviderSnapshot()) {
+    const credentialed = provider.account.kind != "none"
+    presences.push({ id: provider.id, available: provider.available, reason: provider.reason, credentialed, credentialLabel: credentialed ? provider.account.label : null, identity: credentialed ? provider.identity : null })
+  }
+  return presences
+}
+
+function familyPresence(family: string): FamilyPresence uses files, shell, secrets {
+  return familyPresences().find(presence => presence.id == family) ?? { id: family, available: false, credentialed: false }
+}
+
+function presenceSignedIn(presence: FamilyPresence): bool uses files, shell, secrets {
+  if (!presence.credentialed) {
+    return false
+  }
+  if (presence.id == "openai-compat") {
+    return true
+  }
+  return !credentialEnvSpellings.keyInSharedVariable(presence.id) || userWordStands(presence.id)
+}
+
+function signedInPresences(): FamilyPresence[] uses files, shell, secrets {
+  return familyPresences().filter(presence => presenceSignedIn(presence))
+}
+
+function namedOnlyFamilies(): string[] uses files, shell, secrets {
+  return familyPresences().filter(presence => presence.credentialed && !presenceSignedIn(presence)).map(presence => presence.id)
+}
+
+function anyProviderSignedIn(): bool uses files, shell, secrets {
+  return signedInPresences().length > 0
+}
