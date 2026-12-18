@@ -1,0 +1,22 @@
+type UncPathRisk = { risky: bool, host: string, form: string, line?: string }
+
+failure NotYet { asked: string }
+
+function uncPathRisk(input: string): UncPathRisk uses files {
+  if (files.system() != "windows") {
+    return { risky: false, host: "", form: "" }
+  }
+  const risk = windowsUncPathRisk(input) catch (e: NotYet) {
+    return { risky: true, host: "(unspecified)", form: "unc", line: `${input} (${e.asked})` }
+  }
+  return risk
+}
+
+function windowsUncPathRisk(input: string): UncPathRisk fails NotYet {
+  fail NotYet { asked: `reading a Windows UNC path waits for permissions/rules/uncPath (${input.length} characters)` }
+}
+
+function uncPathMessage(input: string, risk: UncPathRisk): string {
+  const host = risk.host == "(unspecified)" ? "a remote host" : `the remote host ${risk.host}`
+  return `${risk.line ?? input} may reach ${host} over SMB/WebDAV; a UNC path can leak this machine's login \u{2014} Mercury does not open it without explicit permission.`
+}

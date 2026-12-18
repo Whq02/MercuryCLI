@@ -1,0 +1,326 @@
+const HOME_TREES = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".config/gh", ".config/gcloud", "library/keychains", ".local/share/keyrings"]
+const HOME_FILES = [".netrc", ".pgpass", ".npmrc", ".pypirc", ".git-credentials"]
+const SYSTEM_TREES = ["/etc/sudoers.d", "/etc/systemd", "/library/keychains"]
+const SYSTEM_FILES = ["/etc/sudoers", "/etc/passwd", "/etc/shadow"]
+const MERCURY_SECRET_PATTERNS = [".credentials.json", ".provider-secrets.json", "*-auth.json", "browser-secrets.json", ".credentials.json.corrupt.*", ".provider-secrets.json.corrupt.*"]
+
+type HomeIgnores = { home: string, patterns: string[] }
+
+function slashed(path: string): string {
+  return path.trim().split("\\").join("/")
+}
+
+function atWordEnd(word: string, length: int): bool {
+  return word.length == length || word[length] == "/"
+}
+
+function swapLead(word: string, lead: string, folded: bool, replacement: string): string | null {
+  const head = word.slice(0, lead.length)
+  if ((folded ? head.toLowerCase() == lead.toLowerCase() : head == lead) && atWordEnd(word, lead.length)) {
+    return `${replacement}${word.slice(lead.length)}`
+  }
+  return null
+}
+
+function homeOf(): string uses files, shell {
+  const env = shell.env("HOME") ?? ""
+  if (env != "") {
+    return env
+  }
+  const profile = shell.env("USERPROFILE") ?? ""
+  return profile != "" ? profile : filesPath.homedir()
+}
+
+function ownTilde(word: string): string uses files, shell {
+  const user = shell.env("USER") ?? ""
+  const home = filesPath.homedir()
+  if (user == "" || home == "") {
+    return word
+  }
+  return swapLead(word, `~${user}`, false, slashed(home)) ?? word
+}
+
+function homed(word: string): string uses files, shell {
+  const home = slashed(homeOf())
+  const profileEnv = shell.env("USERPROFILE") ?? ""
+  const profile = profileEnv != "" ? slashed(profileEnv) : home
+  let text = ownTilde(word)
+  text = swapLead(text, "~", false, home) ?? text
+  for (const lead of ["\${HOME}", "\$HOME", "%HOME%"]) {
+    text = swapLead(text, lead, true, home) ?? text
+  }
+  for (const lead of ["%USERPROFILE%", "\${env:USERPROFILE}", "\${USERPROFILE}", "\$env:USERPROFILE}", "\$env:USERPROFILE", "\$USERPROFILE}", "\$USERPROFILE", "\${env:USERPROFILE", "\${USERPROFILE"]) {
+    text = swapLead(text, lead, true, profile) ?? text
+  }
+  const mercuryHome = slashed(envUtils.getMercuryHome() ?? "")
+  for (const lead of ["\${MERCURY_CONFIG_DIR}", "\$MERCURY_CONFIG_DIR", "%MERCURY_CONFIG_DIR%", "\$env:MERCURY_CONFIG_DIR"]) {
+    text = swapLead(text, lead, true, mercuryHome) ?? text
+  }
+  return text
+}
+
+function letter(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
+}
+
+function nameChar(c: string): bool {
+  return letter(c) || (c >= "0" && c <= "9") || c == "_" || c == "."
+}
+
+function withoutFilesystemLead(text: string): string {
+  let at = 0
+  const marker = text.toLowerCase().indexOf("filesystem::")
+  if (marker < 0) {
+    return text
+  }
+  if (marker > 0) {
+    if (text[marker - 1] != "/") {
+      return text
+    }
+    for (let i = 0; i < marker - 1; i += 1) {
+      if (!nameChar(text[i])) {
+        return text
+      }
+    }
+    if (marker - 1 == 0) {
+      return text
+    }
+  }
+  at = marker + "filesystem::".length
+  const next = text.slice(at, at + 2)
+  const opens = (next.length == 2 && letter(next[0]) && next[1] == ":") || (next.length > 0 && (next[0] == "/" || next[0] == "~" || next[0] == "\$" || next[0] == "%"))
+  return opens ? text.slice(at) : text
+}
+
+function withoutDevicePrefix(text: string): string {
+  let i = 0
+  while (i < text.length && text[i] == "/") {
+    i += 1
+  }
+  if (i == 0) {
+    return text
+  }
+  let j = i
+  if (text.startsWith("/?", j) || text.startsWith("/.", j)) {
+    j += 2
+  } else if (text.startsWith("??", j)) {
+    j += 2
+  } else {
+    return text
+  }
+  let k = j
+  while (k < text.length && text[k] == "/") {
+    k += 1
+  }
+  if (k == j || k + 1 >= text.length || !letter(text[k]) || text[k + 1] != ":") {
+    return text
+  }
+  return text.slice(k)
+}
+
+function withDriveLetter(text: string): string {
+  if (!text.startsWith("/")) {
+    return text
+  }
+  let rest = text.slice(1)
+  for (const lead of ["mnt/", "cygdrive/", "proc/cygdrive/"]) {
+    if (rest.toLowerCase().startsWith(lead)) {
+      rest = rest.slice(lead.length)
+      break
+    }
+  }
+  if (rest.length == 0 || !letter(rest[0]) || !(rest.length == 1 || rest[1] == "/")) {
+    return text
+  }
+  return `${rest[0]}:/${rest.slice(rest.length == 1 ? 1 : 2)}`
+}
+
+function spelling(path: string): string uses files, shell {
+  return withDriveLetter(withoutDevicePrefix(homed(withoutFilesystemLead(slashed(path)))))
+}
+
+function comparable(path: string): string uses files, shell {
+  let normal = paths.normalize("posix", spelling(path))
+  if (normal.endsWith("/") && normal.length > 1) {
+    normal = normal.slice(0, normal.length - 1)
+  }
+  return unicodeNormalize.normalize(normal, "NFC").toLowerCase()
+}
+
+function driveAbsolute(word: string): bool {
+  return word.length >= 3 && letter(word[0]) && word[1] == ":" && word[2] == "/"
+}
+
+function protectedPathForms(path: string, cwd: string): string[] uses files, shell {
+  let starts: string[] = []
+  for (const word of [spelling(path), homed(slashed(path))]) {
+    const start = word.startsWith("/") || driveAbsolute(word) ? word : paths.join(filesPath.style(), cwd, word)
+    if (!starts.includes(start)) {
+      starts.push(start)
+    }
+  }
+  let forms: string[] = []
+  for (const start of starts) {
+    for (const form of fsOperations.getPathsForPermissionCheck(start, null)) {
+      const folded = comparable(form)
+      if (!forms.includes(folded)) {
+        forms.push(folded)
+      }
+    }
+  }
+  return forms
+}
+
+function inside(path: string, base: string): bool {
+  return path == base || path.startsWith(`${base}/`)
+}
+
+function conventionalHome(candidate: string): string | null {
+  for (const lead of ["/users/", "/home/"]) {
+    if (candidate.startsWith(lead)) {
+      const end = candidate.indexOf("/", lead.length)
+      const name = end < 0 ? candidate.slice(lead.length) : candidate.slice(lead.length, end)
+      return name == "" ? null : candidate.slice(0, lead.length + name.length)
+    }
+  }
+  if (candidate == "/root" || candidate.startsWith("/root/")) {
+    return "/root"
+  }
+  if (driveAbsolute(candidate) && candidate.slice(3).startsWith("users/")) {
+    const after = 3 + "users/".length
+    const end = candidate.indexOf("/", after)
+    const name = end < 0 ? candidate.slice(after) : candidate.slice(after, end)
+    return name == "" ? null : candidate.slice(0, after + name.length)
+  }
+  return null
+}
+
+function homesOf(cwd: string): string[] uses files, shell {
+  let homes: string[] = []
+  for (const p of [shell.env("HOME") ?? "", shell.env("USERPROFILE") ?? "", filesPath.homedir()]) {
+    if (p == "") {
+      continue
+    }
+    for (const form of protectedPathForms(p, cwd)) {
+      if (!homes.includes(form)) {
+        homes.push(form)
+      }
+    }
+  }
+  return homes
+}
+
+function credentialStorePath(path: string, cwd: string): string | null uses files, shell {
+  const own = mercurySecretPath(path, cwd)
+  if (own != null) {
+    return own
+  }
+  let consent: string[] = []
+  for (const home of [envUtils.getMercuryHome() ?? "", envUtils.defaultMercuryHome()]) {
+    if (home != "") {
+      consent = consent.concat(protectedPathForms(projectConsent.projectConsentFolder(home), cwd))
+    }
+  }
+  const candidates = protectedPathForms(path, cwd)
+  for (const candidate of candidates) {
+    if (consent.some(folder => inside(candidate, folder))) {
+      return candidate
+    }
+  }
+  const homes = homesOf(cwd)
+  for (const candidate of candidates) {
+    const system = candidate.startsWith("/private/etc") && atWordEnd(candidate, "/private/etc".length) ? `/etc${candidate.slice("/private/etc".length)}` : candidate
+    if (SYSTEM_FILES.includes(system) || SYSTEM_TREES.some(base => inside(system, base))) {
+      return candidate
+    }
+    const conventional = conventionalHome(candidate)
+    const tried = conventional == null ? homes : homes.concat([conventional])
+    for (const home of tried) {
+      if (HOME_FILES.some(file => candidate == `${home}/${file}`) || HOME_TREES.some(dir => inside(candidate, `${home}/${dir}`))) {
+        return candidate
+      }
+    }
+  }
+  return null
+}
+
+function mercurySecretReadIgnores(): HomeIgnores[] uses files, shell {
+  let out: HomeIgnores[] = []
+  for (const home of [envUtils.getMercuryHome() ?? "", envUtils.defaultMercuryHome()]) {
+    if (home == "") {
+      continue
+    }
+    for (const form of fsOperations.getPathsForPermissionCheck(spelling(home), null)) {
+      out.push({ home: form, patterns: MERCURY_SECRET_PATTERNS })
+    }
+  }
+  return out
+}
+
+function decodedPercent(text: string): string {
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    if (text[i] == "%" && i + 2 < text.length) {
+      const hi = hexValue(text[i + 1])
+      const lo = hexValue(text[i + 2])
+      if (hi >= 0 && lo >= 0) {
+        out += String.fromCharCode(hi * 16 + lo)
+        i += 3
+        continue
+      }
+    }
+    out += text[i]
+    i += 1
+  }
+  return out
+}
+
+function hexValue(c: string): int {
+  const at = "0123456789abcdef".indexOf(c.toLowerCase())
+  return at
+}
+
+function withoutLineSuffix(text: string): string {
+  let i = text.length
+  while (i > 0 && (text[i - 1] == "-" || text[i - 1] == "+" || text[i - 1] == "," || (text[i - 1] >= "0" && text[i - 1] <= "9"))) {
+    i -= 1
+  }
+  return i > 0 && i < text.length && text[i - 1] == ":" ? text.slice(0, i - 1) : text
+}
+
+function secretName(name: string): bool {
+  for (const base of [".credentials.json", ".provider-secrets.json"]) {
+    if (name == base || (name.startsWith(`${base}.corrupt.`) && name.length > base.length + 9 && !name.slice(base.length + 9).includes("/"))) {
+      return true
+    }
+  }
+  return (name.endsWith("-auth.json") && name.length > "-auth.json".length) || name == "browser-secrets.json"
+}
+
+function mercurySecretPath(path: string, cwd: string): string | null uses files, shell {
+  const trimmed = path.trim()
+  let target = trimmed
+  if (trimmed.toLowerCase().startsWith("mercury://file/")) {
+    const raw = trimmed.slice("mercury://file/".length).split("?")[0]
+    target = decodedPercent(raw)
+  }
+  const plain = withoutLineSuffix(target)
+  let homes: string[] = []
+  for (const entry of mercurySecretReadIgnores()) {
+    homes.push(comparable(entry.home))
+  }
+  for (const candidate of protectedPathForms(plain, cwd)) {
+    const parent = paths.dirname("posix", candidate)
+    const name = paths.basename("posix", candidate)
+    const home = conventionalHome(parent)
+    const conventional = home != null && parent == `${home}/.mercury`
+    if (!conventional && !homes.includes(parent)) {
+      continue
+    }
+    if (secretName(name)) {
+      return candidate
+    }
+  }
+  return null
+}

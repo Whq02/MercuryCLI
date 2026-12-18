@@ -332,3 +332,143 @@ function remoteSessionRule(path: string): string | null {
   const host = remoteHostLabel(path)
   return host == null ? null : `ssh://${host}/**`
 }
+
+type RuleParts = { authority: string, rest: string }
+
+function ruleParts(pattern: string): RuleParts | null {
+  if (!pattern.toLowerCase().startsWith("ssh://")) {
+    return null
+  }
+  const body = pattern.slice(6)
+  const slash = body.indexOf("/")
+  return slash == -1 ? { authority: body, rest: "" } : { authority: body.slice(0, slash), rest: body.slice(slash) }
+}
+
+function remoteRuleAuthority(pattern: string): RemoteAuthority | null {
+  const parts = ruleParts(pattern)
+  if (parts == null || parts.authority == "" || parts.authority.includes("*") || parts.authority.includes("?")) {
+    return null
+  }
+  const authority = parseAuthority(parts.authority, pattern) catch (e: RemotePathError) {
+    return null
+  }
+  return authority
+}
+
+function authorityKey(text: string): string {
+  let out = ""
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    out += c >= "A" && c <= "Z" ? `^${c.toLowerCase()}` : c
+  }
+  return out
+}
+
+function spelledAuthority(host: string, user: string | null, port: int | null): string {
+  return `${user == null ? "" : `${user}@`}${host}${port == null ? "" : `:${port}`}`
+}
+
+function rulePatternFor(authority: string, rest: string): string {
+  let escaped = ""
+  for (const c of authorityKey(authority).split("")) {
+    escaped += c == "\\" || c == "[" || c == "]" ? `\\${c}` : c
+  }
+  return `/${escaped}${rest}`
+}
+
+function remoteRulePattern(pattern: string): string | null {
+  const parts = ruleParts(pattern)
+  if (parts == null) {
+    return null
+  }
+  if (parts.authority.startsWith("=")) {
+    return rulePatternFor(parts.authority, parts.rest)
+  }
+  const strict = remoteRuleAuthority(pattern)
+  if (strict == null) {
+    return rulePatternFor(parts.authority == "" ? "*" : parts.authority, parts.rest)
+  }
+  const host = strict.host.includes(":") ? `[${strict.host}]` : strict.host
+  return rulePatternFor(spelledAuthority(host, strict.user, strict.port), parts.rest)
+}
+
+function remoteRuleEndpointForms(pattern: string): string[] {
+  const parts = ruleParts(pattern)
+  const strict = remoteRuleAuthority(pattern)
+  if (parts == null || strict == null) {
+    return []
+  }
+  const facts = resolvedAuthority(strict)
+  if (facts == null) {
+    return []
+  }
+  return [`ssh://${spelledAuthority(`=${facts.hostname}`, strict.user, strict.port)}${parts.rest}`]
+}
+
+function rulePathForms(target: RemoteTarget, behavior: string): string[] {
+  const home = target.home
+  const base: string[] = home == null ? [] : [`~${home}`]
+  let segments: string[] = []
+  if (home == null) {
+    segments = target.path.split("/").filter(part => part != "")
+  } else if (target.path != "") {
+    segments = target.path.split("/")
+  }
+  const spelled = base.concat(segments).join("/")
+  if (!segments.includes("..")) {
+    return [spelled]
+  }
+  if (behavior == "allow") {
+    return []
+  }
+  let kept: string[] = []
+  for (const segment of segments) {
+    if (segment != "..") {
+      kept.push(segment)
+    } else if (kept.length > 0) {
+      kept = kept.slice(0, kept.length - 1)
+    } else if (home != null) {
+      return [spelled]
+    }
+  }
+  const folded = base.concat(kept).join("/")
+  return folded == spelled ? [spelled] : [spelled, folded]
+}
+
+function remoteRuleCandidates(path: string, behavior: string): string[] | null {
+  if (!isRemotePath(path)) {
+    return null
+  }
+  const target = parseRemotePath(path) catch (e: RemotePathError) {
+    return []
+  }
+  if (target == null) {
+    return []
+  }
+  const facts = resolvedAuthority(target.authority)
+  const user = target.authority.user ?? (facts == null ? null : facts.user)
+  const port = target.authority.port ?? (facts == null ? null : facts.port)
+  const written = target.authority.host.includes(":") ? `[${target.authority.host}]` : target.authority.host
+  const hosts = facts == null ? [written] : [written, `=${facts.hostname}`]
+  let authorities: string[] = []
+  for (const host of hosts) {
+    authorities.push(host)
+    if (user != null) {
+      authorities.push(spelledAuthority(host, user, null))
+    }
+    if (port != null) {
+      authorities.push(spelledAuthority(host, null, port))
+    }
+    if (user != null && port != null) {
+      authorities.push(spelledAuthority(host, user, port))
+    }
+  }
+  const forms = rulePathForms(target, behavior)
+  let out: string[] = []
+  for (const authority of authorities) {
+    for (const spelled of forms) {
+      out.push(spelled == "" ? authorityKey(authority) : `${authorityKey(authority)}/${spelled}`)
+    }
+  }
+  return out
+}
