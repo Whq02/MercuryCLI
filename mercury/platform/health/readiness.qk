@@ -54,10 +54,12 @@ function toolRecords(): ReadinessRecord[] uses files, shell, clock, random, scre
   const said = shellRecord.shellRowNow()
   records.push(record("tool:shell", "tool", "Bash tool shell", road.absent ? "unavailable" : road.road == "system" || road.unasked ? "configured" : "ready", said.evidence, "Windows shell road", said.fix != "" ? said.fix : null))
   records.push(computerToolRecord())
-  if (!videoRegistry.videoToolEnabled()) {
-    const readError = videoRegistry.videoProviderReadError()
-    const why = readError != null ? `the videoProvider setting could not be read (${readError}) \u{2014} fix it in settings` : "no valid videoProvider entry in settings"
-    records.push(record("tool:withheld:video", "tool", "Video tool", "unavailable", `withheld from the catalog \u{2014} ${strings.collapseAndClip(why, 180)}`, "catalog withholding census", strings.collapseAndClip(prompts.VIDEO_SETUP, 240)))
+  for (const withheld of healthToolCapabilityFast.withheldTools()) {
+    if (withheld.tool == "Computer") {
+      continue
+    }
+    const remedy = withheld.remedy
+    records.push(record(`tool:withheld:${withheld.tool.toLowerCase()}`, "tool", `${withheld.tool} tool`, "unavailable", `withheld from the catalog \u{2014} ${strings.collapseAndClip(withheld.why, 180)}`, "catalog withholding census", remedy != null ? strings.collapseAndClip(remedy, 240) : null))
   }
   let pairs: string[] = []
   for (const [agentType, tools] of capabilityGate.listCapabilityKills()) {

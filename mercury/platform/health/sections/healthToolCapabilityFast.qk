@@ -1,7 +1,11 @@
+type WithheldTool = { tool: string, dependency: string, why: string, remedy: string | null }
+
+const CATALOG_MACHINE_DEPENDENCIES = "a debug adapter (Debug), the desktop driver (Computer), the search binary (Grep and Glob)"
+
 function toolCapabilityFastChecks(): healthReport.CheckSpec[] {
   return [
     { id: "skills-refused", label: "Skill files", run: () => skillsRefused() },
-    healthReport.waitsFor("tools-withheld", "Tools withheld", "tools/kit/toolList.ts"),
+    { id: "tools-withheld", label: "Tools withheld", run: () => toolsWithheld() },
     healthReport.waitsFor("capability-search", "Capability search", "tools/tool-search/capabilityIndex.ts"),
   ]
 }
@@ -15,4 +19,60 @@ function skillsRefused(): healthReport.CheckResult uses files, shell {
   }
   const rows = refusals.map(r => `${healthSettings.relativeToCwd(cwd, r.path)} (${r.source}): ${r.error}`)
   return { status: "warn", evidence: `${refusals.length} skill file${refusals.length == 1 ? "" : "s"} refused \u{2014} ${rows.join(" \u{b7} ")}`, fix: "Fix the named frontmatter (YAML between the --- fences) and save; the catalogue reloads on the change." }
+}
+
+function debugToolWithholding(cwd: string): WithheldTool | null uses files, shell {
+  if (!dapAdapters.mercuryDapEnabled() || dapAdapters.reachableDapAdapterKeys(cwd).length > 0) {
+    return null
+  }
+  let hints = ["python: pip install debugpy beside a python on PATH (or a build carrying the vendored adapter)", `lldb: ${dapAdapters.lldbDapInstallHint()}`]
+  for (const h of dapAdapters.dormantBuiltinAdapterHints(cwd)) {
+    const at = h.indexOf(" \u{2014} ")
+    hints.push(at < 0 ? h : `${h.slice(0, at)}: ${h.slice(at + 5, h.length)}`)
+  }
+  const baseWhy = "no debug adapter is reachable on this machine \u{2014} none of debugpy beside a python, lldb-dap, gdb, dlv, js-debug, rdbg, netcoredbg, dart, flutter, codelldb, php-debug, bash-debug-adapter or a configured adapter table \u{2014} so no launch could work"
+  const envError = dapAdapters.envAdapterTableError()
+  return { tool: "Debug", dependency: "a debug adapter", why: envError != "" ? `${envError} \u{2014} ${baseWhy}` : baseWhy, remedy: `arm one \u{2014} ${hints.join(" \u{b7} ")} \u{2014} then start a new session or /clear for the tool to join` }
+}
+
+function withheldTools(): WithheldTool[] uses files, shell {
+  let out: WithheldTool[] = []
+  if (!videoRegistry.videoToolEnabled()) {
+    const readError = videoRegistry.videoProviderReadError()
+    out.push({ tool: "Video", dependency: "a configured video provider", why: readError != null ? `the videoProvider setting could not be read (${readError}) \u{2014} fix it in settings` : "no valid videoProvider entry in settings", remedy: prompts.VIDEO_SETUP })
+  }
+  const debug = debugToolWithholding(filesCwd.getCwd(""))
+  if (debug != null) {
+    out.push(debug)
+  }
+  if (flagRegistry.flagEnabled("MERCURY_COMPUTER_USE")) {
+    const driver = resolveDriver.resolveDesktopDriver()
+    if (driver.state == "unavailable") {
+      out.push({ tool: "Computer", dependency: "the desktop driver", why: driver.note, remedy: driver.remedy })
+    }
+  }
+  return out
+}
+
+function withheldToolsLine(list: WithheldTool[]): string {
+  if (list.length == 0) {
+    return `no tool is withheld \u{2014} every machine dependency the catalog checks is present: ${CATALOG_MACHINE_DEPENDENCIES}`
+  }
+  return `${list.length} withheld from the catalog: ${list.map(w => `${w.tool} \u{2014} ${w.why}`).join(" \u{b7} ")}`
+}
+
+function toolsWithheld(): healthReport.CheckResult uses files, shell {
+  const list = withheldTools()
+  if (list.length == 0) {
+    return { status: "ok", evidence: withheldToolsLine(list) }
+  }
+  let remedies: string[] = []
+  for (const w of list) {
+    const remedy = w.remedy
+    if (remedy != null) {
+      remedies.push(`${w.tool}: ${remedy}`)
+    }
+  }
+  const detail = list.map(w => `${w.tool} \u{2014} needs ${w.dependency}: ${w.why}`).join("\n")
+  return remedies.length > 0 ? { status: "info", evidence: withheldToolsLine(list), detail, fix: remedies.join(" \u{b7} ") } : { status: "info", evidence: withheldToolsLine(list), detail }
 }
