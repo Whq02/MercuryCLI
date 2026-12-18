@@ -1,6 +1,6 @@
 type Refusal = { message: string }
 
-type Written = { text: string, result: json.Value }
+type Written = { text: string, result: json.Value, effect: dialog.ToolEffect }
 
 function text(given: json.Value, name: string): string {
   if (given == null || given.kind != "map") {
@@ -68,7 +68,15 @@ function unreadRefusal(owner: string, expandedPath: string, filePath: string, ge
   fail Refusal { message: prompts.unreadBeforeReplacement(readThrough.spellLineRanges(ranges), one, unread.length == 1, json.stringify({ kind: "string", string: filePath }), first.start, first.end - first.start + 1) }
 }
 
+function details(produced: string): json.Value {
+  let map: Map<string, json.Value> = new Map()
+  map.set("digest", { kind: "string", string: hash.sha256Hex(produced).slice(0, 16) })
+  map.set("bytes", { kind: "int", int: produced.length })
+  return { kind: "map", map }
+}
+
 function write(filePath: string, given: string, use: tool.Use): Written uses files, shell, clock, random, network fails Refusal {
+  const startedAt = clock.now()
   const seat = use.seat
   const cwd = filesCwd.getCwd(seat)
   const expandedPath = filesPath.expandPath(filePath, cwd)
@@ -101,7 +109,7 @@ function write(filePath: string, given: string, use: tool.Use): Written uses fil
     fail Refusal { message: prompts.NOT_UTF8_RESULT }
   }
   if (fileExists && meta.rawContent == producedContent) {
-    return { text: prompts.writeNoChange(expandedPath), result: output("no-change", expandedPath, given, "[]", quoted(meta.content), null) }
+    return { text: prompts.writeNoChange(expandedPath), result: output("no-change", expandedPath, given, "[]", quoted(meta.content), null), effect: { outcome: "no-change", operation: "file.write", changedPaths: [], evidence: "the file already holds exactly the produced bytes; nothing was written", startedAt, completedAt: clock.now() } }
   }
   if (fileExists) {
     const generation = seenLines.fileGeneration(expandedPath)
@@ -134,17 +142,17 @@ function write(filePath: string, given: string, use: tool.Use): Written uses fil
   const head = fileExists ? prompts.writeUpdated(expandedPath) : prompts.writeCreated(expandedPath)
   const text = `${head}\n(anchor: ${snapshotAnchor.mintFileAnchor(writtenContent)})${parseError == null ? "" : `\n${parseError}`}`
   if (!fileExists) {
-    return { text, result: output("create", expandedPath, writtenContent, "[]", "null", parseError) }
+    return { text, result: output("create", expandedPath, writtenContent, "[]", "null", parseError), effect: { outcome: "succeeded", operation: "file.write", changedPaths: [expandedPath], evidence: `created ${expandedPath} (${given.length} bytes)`, startedAt, completedAt: clock.now(), details: details(producedContent) } }
   }
   const shownBefore = hadBom ? meta.content.slice(3) : meta.content
   const patch = diff.getPatchForDisplay(expandedPath, shownBefore, [{ old_string: shownBefore, new_string: writtenContent, replace_all: false }])
-  return { text, result: output("update", expandedPath, writtenContent, diff.hunksJson(patch), quoted(meta.content), parseError) }
+  return { text, result: output("update", expandedPath, writtenContent, diff.hunksJson(patch), quoted(meta.content), parseError), effect: { outcome: "succeeded", operation: "file.write", changedPaths: [expandedPath], evidence: `overwrote ${expandedPath} (${given.length} bytes)`, startedAt, completedAt: clock.now(), details: details(producedContent) } }
 }
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, network fails tools.Refused {
   try {
     const written = write(text(given, "file_path"), text(given, "content"), use)
-    return { kind: "result", id: use.id, text: written.text, failed: false, toolUseResult: written.result }
+    return { kind: "result", id: use.id, text: written.text, failed: false, toolUseResult: written.result, effect: written.effect }
   } catch (e: Refusal) {
     fail tools.Refused { why: e.message }
   }

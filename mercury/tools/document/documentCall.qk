@@ -98,6 +98,7 @@ function render(input: documentSchema.Input, io: documentCreate.Io): documentSch
 }
 
 function documentCall(given: json.Value, use: tool.Use): dialog.Part uses files, network, shell, clock, random, secrets fails tools.Refused {
+  const startedAt = clock.now()
   const cwd = filesCwd.getCwd(use.seat)
   let input: documentSchema.Input = documentSchema.blank()
   try {
@@ -120,7 +121,7 @@ function documentCall(given: json.Value, use: tool.Use): dialog.Part uses files,
       const source = input.source ?? ""
       fail documentSchema.DocumentError { message: source != "" && !e.message.includes(source) ? `${source}: ${e.message}` : e.message }
     }
-    documentFiles.commitDocuments(product, targets)
+    const changedPaths = documentFiles.commitDocuments(product, targets)
     let written: json.Value[] = []
     for (const file of product.files) {
       let entry: Map<string, json.Value> = new Map()
@@ -138,7 +139,7 @@ function documentCall(given: json.Value, use: tool.Use): dialog.Part uses files,
       data.set("detail", detail)
     }
     const value: json.Value = { kind: "map", map: data }
-    return { kind: "result", id: use.id, text: json.stringify(value, null, 2), failed: false, toolUseResult: value }
+    return { kind: "result", id: use.id, text: json.stringify(value, null, 2), failed: false, toolUseResult: value, effect: { outcome: "succeeded", operation: `document.${input.op}`, changedPaths, evidence: json.stringify({ kind: "list", list: written }), startedAt, completedAt: clock.now() } }
   } catch (e: documentSchema.DocumentError) {
     fail tools.Refused { why: e.message }
   }
