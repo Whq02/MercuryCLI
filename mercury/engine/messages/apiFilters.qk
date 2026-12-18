@@ -34,6 +34,55 @@ function withoutRefusedTurns(history: dialog.Turn[]): dialog.Turn[] {
   return history.filter(turn => turn.role != "assistant" || turn.stop != "refusal" || turn.parts.some(part => part.kind == "call"))
 }
 
+function isLocalCommandCaveat(part: dialog.Part): bool {
+  return part.kind == "text" && part.meta == true && part.text.trimStart().startsWith(`<${messageTags.LOCAL_COMMAND_CAVEAT_TAG}>`)
+}
+
+function isAttachmentPart(part: dialog.Part): bool {
+  return part.kind == "text" && (part.attachment ?? "") != ""
+}
+
+function caveatIsOrphan(history: dialog.Turn[], at: int, index: int): bool {
+  const parts = history[at].parts
+  for (let next = index + 1; next < parts.length; next += 1) {
+    if (!isAttachmentPart(parts[next])) {
+      return parts[next].kind == "result" || isLocalCommandCaveat(parts[next])
+    }
+  }
+  for (let turn = at + 1; turn < history.length; turn += 1) {
+    if (history[turn].role != "user") {
+      return true
+    }
+    for (const part of history[turn].parts) {
+      if (!isAttachmentPart(part)) {
+        return part.kind == "result" || isLocalCommandCaveat(part)
+      }
+    }
+  }
+  return true
+}
+
+function withoutOrphanCaveats(history: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (let at = 0; at < history.length; at += 1) {
+    const turn = history[at]
+    if (turn.role != "user" || !turn.parts.some(isLocalCommandCaveat)) {
+      out.push(turn)
+      continue
+    }
+    let kept: dialog.Part[] = []
+    for (let index = 0; index < turn.parts.length; index += 1) {
+      if (!isLocalCommandCaveat(turn.parts[index]) || !caveatIsOrphan(history, at, index)) {
+        kept.push(turn.parts[index])
+      }
+    }
+    if (kept.length > 0) {
+      out.push({ ...turn, parts: kept })
+    }
+  }
+  return out
+}
+
 function filterOrphanedThinkingOnlyMessages(history: dialog.Turn[]): dialog.Turn[] {
   let carried = repliesCutWhileThinking(history)
   for (const turn of history) {
