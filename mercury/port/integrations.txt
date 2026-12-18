@@ -286,3 +286,5 @@ src/integrations/debugger/client/launch.ts -> mercury/integrations/debugger/dapL
 src/integrations/ide/vscodeText.ts -> mercury/integrations/ide/vscodeText.qk
 src/integrations/ide/launchTasks.ts -> mercury/integrations/ide/launchTasks.qk (a task is one record with optional fields where today's has two arms; an interrupted task is stopped with its call)
 src/integrations/ide/cppProjectProfile.ts -> mercury/integrations/ide/cppProjectProfile.qk
+src/integrations/unity-protocol/unityProject.ts -> mercury/integrations/unity-protocol/unityProject.qk
+src/integrations/blender-protocol/blenderProject.ts -> mercury/integrations/blender-protocol/blenderProject.qk
