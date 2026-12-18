@@ -6,7 +6,7 @@ type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: ma
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: transcriptsWriter.Kept, status: int, pending: dialog.Part | null, effort: string, prompted: dialog.Part[], sendId?: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: useComposerSubmit.Line[], closing: bool, stopping: bool, sendingNow: bool, backgrounding: bool, suspending: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, keyboard: capabilities.KeyboardModes, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, used: string[], imaging: Imaging | null, clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null, interacted: int, focusSeen: bool, pingAt: int, routing: string }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: useComposerSubmit.Line[], closing: bool, stopping: bool, sendingNow: bool, backgrounding: bool, suspending: bool, continued: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, keyboard: capabilities.KeyboardModes, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, used: string[], imaging: Imaging | null, clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null, interacted: int, focusSeen: bool, pingAt: int, routing: string }
 
 type Completing = { input: string, at: int }
 
@@ -22,12 +22,16 @@ let hop = ""
 
 let chatTarget: route.Target | null = null
 
+function entered(keyboard: capabilities.KeyboardModes, capture: bool, system: string): string {
+  return compositor.enter() + paste.on() + keys.focusOn() + keyboard.on + mouseCapture.armScrollInput(capture, system)
+}
+
 door function begin(capture: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): bool uses screen {
   if (!screen.isTerminal() || !screen.raw(pointer.POINTER_SHAPE_RESET + keyboard.off + shutdownRestoration.cleanupTerminalModes() + terminalWrite.tabRingLeave() + (terminalExperience.titles() ? osc.CLEAR_TERMINAL_TITLE : ""))) {
     return false
   }
-  screen.write(compositor.enter() + paste.on() + keys.focusOn() + keyboard.on + mouseCapture.armScrollInput(capture, system))
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, suspending: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: false, editing: null, used: [], imaging: null, clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "" }
+  screen.write(entered(keyboard, capture, system))
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: false, editing: null, used: [], imaging: null, clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "" }
   return true
 }
 
@@ -99,7 +103,7 @@ door function suspend(): bool uses screen {
 
 door function resume() uses screen {
   if (app != null && screen.raw(pointer.POINTER_SHAPE_RESET + app.keyboard.off + shutdownRestoration.cleanupTerminalModes() + terminalWrite.tabRingLeave() + (terminalExperience.titles() ? osc.CLEAR_TERMINAL_TITLE : ""))) {
-    screen.write(compositor.enter() + paste.on() + keys.focusOn() + app.keyboard.on + mouseCapture.armScrollInput(app.capture, app.system))
+    screen.write(entered(app.keyboard, app.capture, app.system))
     app.previous = compositor.start()
     app.mark = ""
     app.shape = ""
@@ -660,7 +664,16 @@ door function pass(bytes: string | null, now: int): int uses screen, clock {
     app.stopping = true
     return -1
   }
-  return ChatKeys.advance(app, bytes, now)
+  const wait = ChatKeys.advance(app, bytes, now)
+  if (app.continued) {
+    app.continued = false
+    screen.write(entered(app.keyboard, app.capture, app.system))
+    app.previous = compositor.start()
+    app.mark = ""
+    app.shape = ""
+    renderer.paint(app, now)
+  }
+  return wait
 }
 
 door function queue(line: string) {

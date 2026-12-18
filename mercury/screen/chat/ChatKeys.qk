@@ -85,6 +85,10 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
       }
       continue
     }
+    if (heard.name == "continue") {
+      s.continued = true
+      continue
+    }
     if (rootStopContinue.isSuspendKey(heard, s.system)) {
       s.suspending = true
       continue
