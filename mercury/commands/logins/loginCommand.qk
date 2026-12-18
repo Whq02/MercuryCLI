@@ -1,8 +1,5 @@
 const CLOSED = "/logins closed \u{2014} no credential changed"
 const OPENAI_KEY_RECEIPT = "OpenAI API key stored (auth-scoped, mode 600). Requests ride api.openai.com under usage-based billing."
-function loginSuccessReceipt(email: string): string {
-  return email.trim() != "" ? `Login successful \u{2014} signed in as ${email.trim()}` : "Login successful"
-}
 
 door function states(): Map<string, string> uses secrets {
   let found: Map<string, string> = new Map()
@@ -154,14 +151,14 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
     } else if (want.way == "key" && want.id == "anthropic") {
       const outcome = anthropicLogin.storeAnthropicApiKeyLogin(want.key, want.plan == "key" ? "" : want.plan)
       if (outcome.stored) {
-        SignInFlow.settled(loginSuccessReceipt(""))
+        SignInFlow.settled(loginReceipt.loginSuccessReceipt(null))
         SignInFlow.ended(0, states(), slots())
       } else {
         SignInFlow.keyRefused(outcome.receipt, outcome.needsWorkspace, want.key)
       }
     } else if (want.way == "key") {
       const status = signin.keep(want.id, want.key)
-      SignInFlow.settled(status != 0 ? "" : want.id == "openai" ? OPENAI_KEY_RECEIPT : loginSuccessReceipt(""))
+      SignInFlow.settled(status != 0 ? "" : want.id == "openai" ? OPENAI_KEY_RECEIPT : loginReceipt.loginSuccessReceipt(null))
       SignInFlow.ended(status, states(), slots())
     } else if (want.way == "add") {
       const move = compatCardWords.addEndpointSubmit(SignInFlow.addShot(), want.key)

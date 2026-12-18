@@ -35,5 +35,5 @@ function storeKey(leg: string, value: string): compatRoadLogin.Stored uses files
   if (status != 0) {
     return { ok: false, stored: false, receipt: said.length > 0 ? said[said.length - 1] : "the key was not stored" }
   }
-  return { ok: true, stored: true, receipt: id == "openai" ? loginCommand.OPENAI_KEY_RECEIPT : loginCommand.loginSuccessReceipt("") }
+  return { ok: true, stored: true, receipt: id == "openai" ? loginCommand.OPENAI_KEY_RECEIPT : loginReceipt.loginSuccessReceipt(null) }
 }

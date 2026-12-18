@@ -580,3 +580,11 @@ src/models/sign-in/slot/cursor/models.ts -> mercury/models/sign-in/slot/cursor/c
 src/models/sign-in/slot/gitlab-duo-agent/signIn.ts -> mercury/models/sign-in/slot/gitlab-duo-agent/gitlabDuoAgentSignIn.qk (the turn waits for workflow.ts's workflow socket)
 src/models/sign-in/slot/gitlab-duo-agent/workflow.ts -> mercury/models/sign-in/slot/gitlab-duo-agent/gitlabDuoAgentWorkflow.qk (NotYet inside: the group, project and model list are read as today's; the workflow socket a turn takes is not built)
 src/models/roads/account-slots/compat.ts -> mercury/models/roads/account-slots/accountSlotsCompat.qk
+src/models/sign-in/account-ledger/loginReceipt.ts -> mercury/models/sign-in/account-ledger/loginReceipt.qk
+src/models/sign-in/account-ledger/useSignInEpoch.ts -> not needed: the screen draws each frame and reads signInLedger.signInLedgerEpoch() where it needs it
+src/models/sign-in/credentials/loginShadow.ts -> mercury/models/sign-in/credentials/loginShadow.qk
+src/models/sign-in/credentials/authFileDescriptor.ts -> mercury/models/sign-in/credentials/authFileDescriptor.qk
+src/models/sign-in/signInCopy.ts -> mercury/models/sign-in/signInCopy.qk
+src/models/sign-in/oauth-shapes/scopes.ts -> mercury/models/sign-in/oauth-shapes/oauthShapesScopes.qk
+src/models/sign-in/oauth-shapes/types.ts -> mercury/models/sign-in/oauth-shapes/oauthShapesTypes.qk
+src/models/sign-in/oauth/auth-code-listener.ts -> mercury/models/sign-in/oauth/authCodeListener.qk
