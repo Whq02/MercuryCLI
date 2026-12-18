@@ -501,6 +501,11 @@ function folds(text: string, line: string, mut tail: Tail, now: int, mut out: st
     compact.set("ledger", ledger)
     own.delete("ledger")
   }
+  const memory = own.get("memory")
+  if (memory != null) {
+    compact.set("memory", memory)
+    own.delete("memory")
+  }
   const kept = note.ledger
   const uuid = kept == null ? transcriptMessages.mint() : kept.boundary
   boundary.set("uuid", uuid)

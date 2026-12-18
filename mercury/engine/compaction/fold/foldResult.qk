@@ -54,6 +54,10 @@ function foldNote(at: int, result: FoldResult): string {
   if (capsule != null) {
     transcriptsWriter.text("capsule", capsule, out)
   }
+  const retired = result.entries.length > 0 ? result.entries[result.entries.length - 1].retired ?? null : null
+  if (retired != null) {
+    out.push(`,"memory":${json.stringify(retired)}`)
+  }
   const work = result.entries.length > 0 ? result.entries[result.entries.length - 1].work : null
   if (work != null) {
     out.push(`,"work":${json.stringify(work)}`)
@@ -78,7 +82,8 @@ function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note)
   const tail = verbatimTail.withFoldedResults(past.history.slice(max(0, past.history.length - note.kept)), replaced).map(turn => ledger == null ? verbatimTail.carried(turn) : transcriptMessages.rekeyed(verbatimTail.carried(turn), ledger.boundary))
   past.ledger = ledger
   const parts = foldEntries.split(note.summary)
-  past.entries = [{ from: note.from ?? "", to: note.to ?? "", text: parts.entry, work: note.work, capsule: note.capsule }]
+  const retired = note.memory ?? null
+  past.entries = [{ from: note.from ?? "", to: note.to ?? "", text: parts.entry, work: note.work, capsule: note.capsule, memory: retired == null ? null : foldRetirement.renderFoldMemory(retired), retired }]
   if (parts.now != "") {
     past.now = parts.now
   }
