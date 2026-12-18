@@ -4,6 +4,46 @@ type Block = { kind: string, id: string, name: string, seal: string, pieces: str
 
 type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string, id: string }
 
+function safeToolId(id: string): bool {
+  for (let i = 0; i < id.length; i += 1) {
+    const c = id.charCodeAt(i)
+    if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 45)) {
+      return false
+    }
+  }
+  return id != ""
+}
+
+function normalizeAnthropicToolIds(history: dialog.Turn[]): dialog.Turn[] {
+  let ids: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if ((part.kind == "call" || part.kind == "result") && !ids.includes(part.id)) {
+        ids.push(part.id)
+      }
+    }
+  }
+  let replacements: Map<string, string> = new Map()
+  for (const id of ids.sorted((a, b) => a < b ? -1 : a > b ? 1 : 0)) {
+    if (id == "" || safeToolId(id)) {
+      continue
+    }
+    const base = `toolu_${hash.sha256Hex(id)}`
+    let safe = base
+    let suffix = 0
+    while (ids.includes(safe)) {
+      suffix += 1
+      safe = `${base}_${suffix}`
+    }
+    ids.push(safe)
+    replacements.set(id, safe)
+  }
+  if (replacements.size == 0) {
+    return history
+  }
+  return history.map(turn => ({ ...turn, parts: turn.parts.map(part => part.kind == "call" || part.kind == "result" ? { ...part, id: replacements.get(part.id) ?? part.id } : part) }))
+}
+
 function body(r: dialog.Request, road: anthropicClient.Road): string | null {
   let out: string[] = ["{\"model\":"]
   json.quote(r.model, out)
@@ -12,7 +52,7 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
   const marker: dialog.CacheMarker | null = prefix == null ? null : prefix.marker
   let gap = ""
   let sent = 0
-  for (const turn of r.history) {
+  for (const turn of normalizeAnthropicToolIds(r.history)) {
     if (turn.parts.length > 0) {
       out.push(`${gap}{"role":"${turn.role}","content":[`)
       gap = ","
