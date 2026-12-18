@@ -4,7 +4,7 @@ type BadImage = { reason: string }
 
 type Decoder = { data: string, at: int, bits: int, count: int, run: int, bad: string, width: int, height: int, progressive: bool, parts: int, ids: int[], across: int[], down: int[], tables: int[], starts: int[], widest: int, tallest: int, wide: int, tall: int, quant: int[], fast: int[], least: int[], last: int[], first: int[], values: int[], restart: int, before: int[], planes: int[], coefficients: int[], work: int[], adobe: int, jfif: bool }
 
-type Writer = { out: int[], bits: int, count: int }
+type Writer = { out: int[], used: int, parts: string[], bits: int, count: int }
 
 const UNZIG = [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63]
 const QUANT = [16, 11, 12, 14, 12, 10, 16, 14, 13, 14, 18, 17, 16, 19, 24, 40, 26, 24, 22, 22, 24, 49, 35, 37, 29, 40, 58, 51, 61, 60, 57, 51, 56, 55, 64, 72, 92, 78, 64, 68, 87, 69, 55, 56, 80, 109, 81, 87, 95, 98, 103, 104, 103, 62, 77, 113, 121, 112, 100, 120, 92, 101, 103, 99, 17, 18, 18, 24, 21, 24, 47, 26, 26, 47, 99, 66, 56, 66, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99]
@@ -674,7 +674,7 @@ function encode(width: int, height: int, rgba: string, quality: int): string {
   book(codes, sizes, 256, AC_LUMA_COUNTS, AC_LUMA_VALUES)
   book(codes, sizes, 512, DC_CHROMA_COUNTS, DC_CHROMA_VALUES)
   book(codes, sizes, 768, AC_CHROMA_COUNTS, AC_CHROMA_VALUES)
-  let w: Writer = { out: [], bits: 0, count: 0 }
+  let w: Writer = { out: repeat(0, 65536), used: 0, parts: [String.fromCharCode(...head)], bits: 0, count: 0 }
   let light = repeat(0, 64)
   let blue = repeat(0, 64)
   let red = repeat(0, 64)
@@ -719,7 +719,9 @@ function encode(width: int, height: int, rgba: string, quality: int): string {
   if (w.count > 0) {
     put(w, (1 << (8 - w.count)) - 1, 8 - w.count)
   }
-  return String.fromCharCode(...head) + String.fromCharCode(...w.out) + "\xff\xd9"
+  w.parts.push(String.fromCharCode(...w.out.slice(0, w.used)))
+  w.parts.push("\xff\xd9")
+  return w.parts.join("")
 }
 
 function book(mut codes: int[], mut sizes: int[], at: int, counts: int[], values: int[]) {
@@ -791,12 +793,21 @@ function put(mut w: Writer, code: int, size: int) {
   while (w.count >= 8) {
     w.count -= 8
     const value = w.bits >> w.count & 255
-    w.out.push(value)
+    store(w, value)
     if (value == 255) {
-      w.out.push(0)
+      store(w, 0)
     }
   }
   w.bits = w.bits & ((1 << w.count) - 1)
+}
+
+function store(mut w: Writer, value: int) {
+  w.out[w.used] = value
+  w.used += 1
+  if (w.used == w.out.length) {
+    w.parts.push(String.fromCharCode(...w.out))
+    w.used = 0
+  }
 }
 
 function forward(mut b: int[], at: int, step: int, first: bool) {

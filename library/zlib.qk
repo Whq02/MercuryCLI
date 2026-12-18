@@ -1,10 +1,10 @@
 type BadData = { at: int }
 
-type Reader = { data: string, at: int, bits: int, count: int, bad: bool }
+type Reader = { data: string, at: int, bits: int, count: int, bad: bool, window: int[], made: int, parts: string[] }
 
 type Table = { fast: int[], counts: int[], symbols: int[] }
 
-type Writer = { out: int[], bits: int, count: int }
+type Writer = { out: int[], used: int, parts: string[], bits: int, count: int }
 
 type Code = { lengths: int[], codes: int[] }
 
@@ -17,6 +17,7 @@ const CRC = crcTable()
 const WINDOW = 32768
 const CHAIN = 128
 const BLOCK = 32768
+const ROOM = 65536
 
 function crcTable(): int[] {
   let table: int[] = []
@@ -31,7 +32,11 @@ function crcTable(): int[] {
 }
 
 function crc32(data: string): int {
-  let c = 0xffffffff
+  return crc32After(0, data)
+}
+
+function crc32After(before: int, data: string): int {
+  let c = before ^ 0xffffffff
   for (let i = 0; i < data.length; i += 1) {
     c = CRC[(c ^ data.charCodeAt(i)) & 255] ^ (c >> 8)
   }
@@ -59,7 +64,7 @@ function inflate(data: string): string fails BadData {
   if (data.length < 6 || (data.charCodeAt(0) & 15) != 8 || (data.charCodeAt(0) * 256 + data.charCodeAt(1)) % 31 != 0 || (data.charCodeAt(1) & 32) != 0) {
     fail BadData { at: 0 }
   }
-  let r: Reader = { data, at: 2, bits: 0, count: 0, bad: false }
+  let r = reader(data, 2)
   const out = expand(r)
   const end = r.at - (r.count >> 3)
   if (r.bad || end + 4 > data.length) {
@@ -72,7 +77,7 @@ function inflate(data: string): string fails BadData {
 }
 
 function inflateRaw(data: string): string fails BadData {
-  let r: Reader = { data, at: 0, bits: 0, count: 0, bad: false }
+  let r = reader(data, 0)
   const out = expand(r)
   if (r.bad) {
     fail BadData { at: r.at }
@@ -104,7 +109,7 @@ function gunzip(data: string): string fails BadData {
     if (at <= 0 || at > data.length) {
       fail BadData { at: data.length }
     }
-    let r: Reader = { data, at, bits: 0, count: 0, bad: false }
+    let r = reader(data, at)
     const piece = expand(r)
     const end = r.at - (r.count >> 3)
     if (r.bad || end + 8 > data.length) {
@@ -117,6 +122,18 @@ function gunzip(data: string): string fails BadData {
     at = end + 8
   }
   return out
+}
+
+function reader(data: string, at: int): Reader {
+  return { data, at, bits: 0, count: 0, bad: false, window: repeat(0, WINDOW), made: 0, parts: [] }
+}
+
+function give(mut r: Reader, value: int) {
+  r.window[r.made & (WINDOW - 1)] = value
+  r.made += 1
+  if ((r.made & (WINDOW - 1)) == 0) {
+    r.parts.push(String.fromCharCode(...r.window))
+  }
 }
 
 function word(data: string, at: int, big: bool): int {
@@ -223,7 +240,6 @@ function symbol(mut r: Reader, t: Table): int {
 }
 
 function expand(mut r: Reader): string {
-  let out: int[] = []
   let fixedLengths: int[] = []
   for (let i = 0; i < 288; i += 1) {
     fixedLengths.push(i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8)
@@ -246,12 +262,12 @@ function expand(mut r: Reader): string {
         r.bad = true
       } else {
         for (let i = 0; i < size; i += 1) {
-          out.push(r.data.charCodeAt(r.at + i))
+          give(r, r.data.charCodeAt(r.at + i))
         }
         r.at += size
       }
     } else if (kind == 1) {
-      codes(r, out, table(fixedLengths, 0, 288), table(fixedLengths, 288, 30))
+      codes(r, table(fixedLengths, 0, 288), table(fixedLengths, 288, 30))
     } else if (kind == 2) {
       const literals = take(r, 5) + 257
       const distances = take(r, 5) + 1
@@ -281,20 +297,24 @@ function expand(mut r: Reader): string {
         r.bad = true
       }
       if (!r.bad) {
-        codes(r, out, table(lengths, 0, literals), table(lengths, literals, distances))
+        codes(r, table(lengths, 0, literals), table(lengths, literals, distances))
       }
     } else {
       r.bad = true
     }
   }
-  return String.fromCharCode(...out)
+  const rest = r.made & (WINDOW - 1)
+  if (rest != 0) {
+    r.parts.push(String.fromCharCode(...r.window.slice(0, rest)))
+  }
+  return r.parts.join("")
 }
 
-function codes(mut r: Reader, mut out: int[], literal: Table, distance: Table) {
+function codes(mut r: Reader, literal: Table, distance: Table) {
   while (!r.bad) {
     const s = symbol(r, literal)
     if (s < 256) {
-      out.push(s)
+      give(r, s)
     } else if (s == 256) {
       return
     } else if (s > 285) {
@@ -307,47 +327,41 @@ function codes(mut r: Reader, mut out: int[], literal: Table, distance: Table) {
         return
       }
       const back = DISTANCE_BASE[d] + take(r, DISTANCE_EXTRA[d])
-      let from = out.length - back
-      if (from < 0) {
+      if (back > r.made) {
         r.bad = true
         return
       }
       for (let k = 0; k < length; k += 1) {
-        out.push(out[from])
-        from += 1
+        give(r, r.window[(r.made - back) & (WINDOW - 1)])
       }
     }
   }
 }
 
 function deflate(data: string): string {
-  let w: Writer = { out: [0x78, 0x9c], bits: 0, count: 0 }
+  let w = writer()
+  store(w, 0x78)
+  store(w, 0x9c)
   squeeze(w, data)
-  const sum = adler32(data)
-  let out = String.fromCharCode(...w.out)
-  let tail: int[] = []
-  four(tail, sum, true)
-  out += String.fromCharCode(...tail)
-  return out
+  tail(w, adler32(data), true)
+  return text(w)
 }
 
 function deflateRaw(data: string): string {
-  let w: Writer = { out: [], bits: 0, count: 0 }
+  let w = writer()
   squeeze(w, data)
-  return String.fromCharCode(...w.out)
+  return text(w)
 }
 
 function gzip(data: string): string {
-  let w: Writer = { out: [31, 139, 8, 0, 0, 0, 0, 0, 0, 255], bits: 0, count: 0 }
+  let w = writer()
+  for (const value of [31, 139, 8, 0, 0, 0, 0, 0, 0, 255]) {
+    store(w, value)
+  }
   squeeze(w, data)
-  const sum = crc32(data)
-  const size = data.length
-  let out = String.fromCharCode(...w.out)
-  let tail: int[] = []
-  four(tail, sum, false)
-  four(tail, size, false)
-  out += String.fromCharCode(...tail)
-  return out
+  tail(w, crc32(data), false)
+  tail(w, data.length, false)
+  return text(w)
 }
 
 function four(mut out: int[], value: int, big: bool) {
@@ -356,11 +370,38 @@ function four(mut out: int[], value: int, big: bool) {
   }
 }
 
+function writer(): Writer {
+  return { out: repeat(0, ROOM), used: 0, parts: [], bits: 0, count: 0 }
+}
+
+function store(mut w: Writer, value: int) {
+  w.out[w.used] = value
+  w.used += 1
+  if (w.used == ROOM) {
+    w.parts.push(String.fromCharCode(...w.out))
+    w.used = 0
+  }
+}
+
+function tail(mut w: Writer, value: int, big: bool) {
+  for (let k = 0; k < 4; k += 1) {
+    store(w, (value >> (big ? 24 - 8 * k : 8 * k)) & 255)
+  }
+}
+
+function text(mut w: Writer): string {
+  if (w.used > 0) {
+    w.parts.push(String.fromCharCode(...w.out.slice(0, w.used)))
+    w.used = 0
+  }
+  return w.parts.join("")
+}
+
 function put(mut w: Writer, value: int, n: int) {
   w.bits = w.bits | value << w.count
   w.count += n
   while (w.count >= 8) {
-    w.out.push(w.bits & 255)
+    store(w, w.bits & 255)
     w.bits = w.bits >> 8
     w.count -= 8
   }
@@ -370,7 +411,8 @@ function squeeze(mut w: Writer, data: string) {
   const size = data.length
   let head = repeat(-1, 32768)
   let prev = repeat(-1, WINDOW)
-  let tokens: int[] = []
+  let tokens = repeat(0, BLOCK + 300)
+  let n = 0
   let start = 0
   let at = 0
   let held = -1
@@ -409,12 +451,14 @@ function squeeze(mut w: Writer, data: string) {
     if (held >= 0) {
       const earlier = held & 511
       if (best > earlier) {
-        tokens.push(data.charCodeAt(heldAt))
+        tokens[n] = data.charCodeAt(heldAt)
+        n += 1
         held = best | where << 9
         heldAt = at
         at += 1
       } else {
-        tokens.push(held | 1 << 30)
+        tokens[n] = held | 1 << 30
+        n += 1
         const end = heldAt + earlier
         at += 1
         while (at < end) {
@@ -432,19 +476,21 @@ function squeeze(mut w: Writer, data: string) {
       heldAt = at
       at += 1
     } else {
-      tokens.push(data.charCodeAt(at))
+      tokens[n] = data.charCodeAt(at)
+      n += 1
       at += 1
     }
-    if (tokens.length >= BLOCK && held < 0) {
-      block(w, data, start, at, tokens, false)
-      tokens = []
+    if (n >= BLOCK && held < 0) {
+      block(w, data, start, at, tokens, n, false)
+      n = 0
       start = at
     }
   }
   if (held >= 0) {
-    tokens.push(held | 1 << 30)
+    tokens[n] = held | 1 << 30
+    n += 1
   }
-  block(w, data, start, size, tokens, true)
+  block(w, data, start, size, tokens, n, true)
   if (w.count > 0) {
     put(w, 0, 8 - w.count)
   }
@@ -466,10 +512,11 @@ function distanceSymbol(distance: int): int {
   return s
 }
 
-function block(mut w: Writer, data: string, start: int, end: int, tokens: int[], last: bool) {
+function block(mut w: Writer, data: string, start: int, end: int, tokens: int[], n: int, last: bool) {
   let literalCount = repeat(0, 286)
   let distanceCount = repeat(0, 30)
-  for (const t of tokens) {
+  for (let i = 0; i < n; i += 1) {
+    const t = tokens[i]
     if ((t >> 30) == 0) {
       literalCount[t] += 1
     } else {
@@ -555,12 +602,12 @@ function block(mut w: Writer, data: string, start: int, end: int, tokens: int[],
       put(w, 0, 8 - w.count)
     }
     const size = end - start
-    w.out.push(size & 255)
-    w.out.push(size >> 8)
-    w.out.push((size ^ 0xffff) & 255)
-    w.out.push((size ^ 0xffff) >> 8)
+    store(w, size & 255)
+    store(w, size >> 8)
+    store(w, (size ^ 0xffff) & 255)
+    store(w, (size ^ 0xffff) >> 8)
     for (let k = start; k < end; k += 1) {
-      w.out.push(data.charCodeAt(k))
+      store(w, data.charCodeAt(k))
     }
     return
   }
@@ -570,7 +617,7 @@ function block(mut w: Writer, data: string, start: int, end: int, tokens: int[],
     for (let s = 0; s < 288; s += 1) {
       lengths.push(s < 144 ? 8 : s < 256 ? 9 : s < 280 ? 7 : 8)
     }
-    write(w, tokens, { lengths, codes: assign(lengths, 15) }, { lengths: repeat(5, 30), codes: assign(repeat(5, 30), 15) })
+    write(w, tokens, n, { lengths, codes: assign(lengths, 15) }, { lengths: repeat(5, 30), codes: assign(repeat(5, 30), 15) })
     return
   }
   put(w, (last ? 1 : 0) | 4, 3)
@@ -587,11 +634,12 @@ function block(mut w: Writer, data: string, start: int, end: int, tokens: int[],
       put(w, run >> 8, s == 16 ? 2 : s == 17 ? 3 : 7)
     }
   }
-  write(w, tokens, literal, distance)
+  write(w, tokens, n, literal, distance)
 }
 
-function write(mut w: Writer, tokens: int[], literal: Code, distance: Code) {
-  for (const t of tokens) {
+function write(mut w: Writer, tokens: int[], n: int, literal: Code, distance: Code) {
+  for (let i = 0; i < n; i += 1) {
+    const t = tokens[i]
     if ((t >> 30) == 0) {
       put(w, literal.codes[t], literal.lengths[t])
     } else {
@@ -629,46 +677,42 @@ function code(counts: int[], limit: int): Code {
     lengths[live[0]] = 1
     return { lengths, codes: assign(lengths, limit) }
   }
-  let weight: int[] = []
-  let parent: int[] = []
-  let heap: int[] = []
-  for (const s of live) {
-    weight.push(counts[s])
-    parent.push(-1)
-    heap.push(weight.length - 1)
+  const count = live.length
+  let weight = repeat(0, count * 2)
+  let parent = repeat(-1, count * 2)
+  let heap = repeat(0, count)
+  for (let k = 0; k < count; k += 1) {
+    weight[k] = counts[live[k]]
+    heap[k] = k
   }
   heap.sort((a, b) => weight[a] - weight[b])
   let leaves = 0
-  let made = live.length
-  let nodes = live.length
-  while (live.length - leaves + nodes - made > 1) {
-    let pair: int[] = []
+  let made = count
+  let nodes = count
+  while (count - leaves + nodes - made > 1) {
+    let sum = 0
     for (let k = 0; k < 2; k += 1) {
-      if (leaves < live.length && (made >= nodes || weight[heap[leaves]] <= weight[made])) {
-        pair.push(heap[leaves])
-        leaves += 1
-      } else {
-        pair.push(made)
-        made += 1
-      }
+      const leaf = leaves < count && (made >= nodes || weight[heap[leaves]] <= weight[made])
+      const pick = leaf ? heap[leaves] : made
+      leaves += leaf ? 1 : 0
+      made += leaf ? 0 : 1
+      sum += weight[pick]
+      parent[pick] = nodes
     }
-    weight.push(weight[pair[0]] + weight[pair[1]])
-    parent.push(-1)
-    parent[pair[0]] = nodes
-    parent[pair[1]] = nodes
+    weight[nodes] = sum
     nodes += 1
   }
   let tally = repeat(0, 64)
-  let depths: int[] = []
-  for (let k = 0; k < live.length; k += 1) {
-    let depth = 0
+  let depths = repeat(0, count)
+  let order = repeat(0, count)
+  for (let k = 0; k < count; k += 1) {
     let node = k
     while (parent[node] >= 0) {
       node = parent[node]
-      depth += 1
+      depths[k] += 1
     }
-    depths.push(depth)
-    tally[depth] += 1
+    order[k] = k
+    tally[depths[k]] += 1
   }
   for (let d = 63; d > limit; d -= 1) {
     tally[limit] += tally[d]
@@ -687,10 +731,6 @@ function code(counts: int[], limit: int): Code {
     tally[d + 1] += 2
     tally[limit] -= 1
     total -= 1
-  }
-  let order: int[] = []
-  for (let k = 0; k < live.length; k += 1) {
-    order.push(k)
   }
   order.sort((a, b) => depths[a] != depths[b] ? depths[a] - depths[b] : weight[b] - weight[a])
   let at = 0
@@ -715,18 +755,15 @@ function assign(lengths: int[], limit: int): int[] {
     c = (c + counts[n - 1]) << 1
     next[n] = c
   }
-  let codes: int[] = []
-  for (const n of lengths) {
-    let turned = 0
-    if (n != 0) {
-      let value = next[n]
-      next[n] += 1
-      for (let k = 0; k < n; k += 1) {
-        turned = turned << 1 | value & 1
-        value = value >> 1
-      }
+  let codes = repeat(0, lengths.length)
+  for (let i = 0; i < lengths.length; i += 1) {
+    const n = lengths[i]
+    let value = n == 0 ? 0 : next[n]
+    next[n] += 1
+    for (let k = 0; k < n; k += 1) {
+      codes[i] = codes[i] << 1 | value & 1
+      value = value >> 1
     }
-    codes.push(turned)
   }
   return codes
 }
