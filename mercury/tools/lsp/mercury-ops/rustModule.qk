@@ -1024,12 +1024,8 @@ function identifierSpelling(name: string): bool uses files, shell {
   const tree = refactorSyntax.parsed("rust", `fn check() { ${name}; }`) catch {
     return false
   }
-  const top = namedKids(tree, 0)
-  if (top.length == 0) {
-    return false
-  }
   let block = -1
-  for (const child of namedKids(tree, top[0])) {
+  for (const child of namedKids(tree, namedKids(tree, 0)[0] ?? -1)) {
     if (block < 0 && tree.nodes[child].type == "block") {
       block = child
     }
