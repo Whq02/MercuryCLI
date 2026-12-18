@@ -1,0 +1,81 @@
+type Mark = { name: string, at: int, used: int }
+
+const BANNER = "================================================================"
+
+let marks: Mark[] = []
+let began = 0
+let reported = false
+
+door function noted(mark: Mark) {
+  if (marks.length == 0) {
+    began = mark.at
+  }
+  marks.push(mark)
+}
+
+door function recorded(): Mark[] {
+  return marks
+}
+
+door function startedAt(): int {
+  return began
+}
+
+door function claimReport(): bool {
+  const first = !reported
+  reported = true
+  return first
+}
+
+function profileCheckpoint(name: string) uses shell, clock, memory {
+  if (flagRegistry.flagEnv("MERCURY_PROFILE_STARTUP") != "1") {
+    return
+  }
+  noted({ name, at: clock.now(), used: memory.used() })
+}
+
+function pad(text: string, width: int): string {
+  return text.length >= width ? text : `${" ".repeat(width - text.length)}${text}`
+}
+
+function reportText(): string {
+  const all = recorded()
+  let lines = [BANNER, "STARTUP PROFILING REPORT", BANNER, ""]
+  if (all.length == 0) {
+    lines.push("No checkpoints were recorded.")
+  } else {
+    let before = 0
+    for (const mark of all) {
+      const total = mark.at - startedAt()
+      lines.push(`[${pad(`+${total}.000ms`, 8)}] (${pad(`+${total - before}.000ms`, 7)}) ${mark.name}  [used ${textFormat.formatFileSize(mark.used)}]`)
+      before = total
+    }
+    lines.push("")
+    lines.push(`Total startup time: ${before}.000ms`)
+  }
+  lines.push(BANNER)
+  return lines.join("\n")
+}
+
+function profileReport() uses files, shell, random, clock, screen {
+  if (!claimReport() || flagRegistry.flagEnv("MERCURY_PROFILE_STARTUP") != "1") {
+    return
+  }
+  const report = reportText()
+  const home = envUtils.getMercuryHome()
+  if (home != null) {
+    const style = filesPath.style()
+    const folder = paths.join(style, home, "startup-perf")
+    try {
+      try {
+        files.stat(folder)
+      } catch (e: files.NotFound) {
+        files.mkdir(folder)
+      }
+      files.write(paths.join(style, folder, `${processState.getSessionId()}.txt`), report)
+    } catch {
+    }
+  }
+  debugLog.logForDebugging("Startup profiling report:", "debug")
+  debugLog.logForDebugging(report, "debug")
+}

@@ -30,3 +30,31 @@ src/boot/entrypoints/projectRoot.ts -> mercury/boot/entrypoints/projectRoot.qk (
 src/boot/main/mcpConfigs.ts -> mercury/boot/main/mcpConfigs.qk (the servers it keeps reach the connection through serverConfigs.getAllMcpConfigs)
 src/boot/earlyInput.ts -> mercury/boot/earlyInput.qk (keys typed while the process boots wait in the terminal and reach the composer as keys; --draft is read as today's capture reads it and becomes the composer's first text)
 src/boot/sessionSetup.ts -> mercury/boot/sessionSetup.qk (the worktree road of -w and --multiplex; the other setup steps are where ours runs them at launch, but the Terminal.app backup recovery, recoverFoldsAtStart, the file-changed watcher, the API-key-helper prefetch, the sign-in freshness check and the root sovereign note, whose files are not on main)
+src/boot/App.tsx -> not needed: the React providers it nests are the screen library's own state
+src/boot/chatLauncher.tsx -> mercury/main.qk (folded: converse opens the chat with its launch facts)
+src/boot/dialogLaunchers.tsx -> mercury/main.qk (folded: the resume chooser is the boot face's; the invalid-settings dialog waits for boot/first-run/InvalidSettingsDialog)
+src/boot/doors/registerDoors.ts -> not needed: every call names its file, so no door is registered late
+src/boot/entrypoints/app.ts -> not needed: lazy module loaders; the program is one binary
+src/boot/entrypoints/cli.tsx -> mercury/main.qk (folded: --version, help and the start-folder rule; --local-engine is models/local-engine's, --tool-shell-parent is platform/shell's)
+src/boot/entrypoints/daemon.ts -> not needed: lazy module loaders
+src/boot/entrypoints/daemonDispatch.ts -> mercury/boot/main/cliList.qk (folded: daemon goes to daemonMain)
+src/boot/entrypoints/dispatch.ts -> mercury/boot/main/cliList.qk (folded: acp and its --login refusal in integrations/acp/acpServer.qk; host and cloud are commands/host and commands/cloud; the language-server sidecars are the built-in typescript server's, held; the host job is models/hosting's)
+src/boot/entrypoints/dispatchStart.ts -> mercury/main.qk (folded: the settings environment is applied before any verb; the built-in command names are the catalogue's own list)
+src/boot/entrypoints/init.ts -> mercury/main.qk (folded: settings environment, project root, boot menu, memory limit; the CA certificates, proxy and mTLS wait for platform/network; the scratchpad sweep for platform/files/scratchpad)
+src/boot/entrypoints/localEngine.ts -> not needed: the local engine is its own verb of models/local-engine
+src/boot/entrypoints/noStartFolderLookup.ts -> mercury/main.qk (folded: NoDefaultCurrentDirectoryInExePath on Windows)
+src/boot/entrypoints/preflight.ts -> mercury/main.qk (folded: --project first, then the verb; the node compile cache and the splash process are node's)
+src/boot/entrypoints/runner.ts -> not needed: lazy module loaders
+src/boot/entrypoints/sessionDispatch.ts -> mercury/boot/sessionSetup.qk (folded: -w with --multiplex; --lean is rootOptions')
+src/boot/entrypoints/sessionJobHold.ts -> not needed: a re-export of platform/processes/holdSessionJob
+src/boot/entrypoints/shellParentGuard.ts -> not needed: the entry of platform/shell/parentGuard
+src/boot/entrypoints/startupFailure.ts -> not needed: a fault that escapes boot prints its file and line and the terminal is given back, by the language
+src/boot/entrypoints/window.ts -> not needed: lazy module loaders
+src/boot/githubRepoPathMapping.ts -> mercury/boot/githubRepoPathMapping.qk (run in the deferred prefetches once the folder is trusted)
+src/boot/main.tsx -> mercury/main.qk (folded: the entrypoint stamp, the --extension path check, the boot menu; the debugger refusal and the warning handler are node's)
+src/boot/main/eventLoopStallDetector.ts -> not needed: there is no event loop to stall; a stuck job is stopped by its own deadline
+src/boot/main/heapClimb.ts -> not needed: QUICKSILVER_MEMORY bounds the process and names the limit when it is reached
+src/boot/process-state/runtime/stats-handle.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/sinks.ts -> mercury/main.qk (folded: the error log sink waits for platform/logs/errorLogSink)
+src/boot/startupProfiler.ts -> mercury/boot/startupProfiler.qk (MERCURY_PROFILE_STARTUP=1 writes the report under the home's startup-perf)
+src/boot/warningHandler.ts -> not needed: node's process warnings
