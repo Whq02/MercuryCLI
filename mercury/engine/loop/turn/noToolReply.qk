@@ -225,7 +225,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     noted(session, "warning", ANNOUNCED_STEP_AGAIN_NOTICE)
   }
 
-  const settled = stopHooks.handleStopHooks(request.history, said, state.stopHookActive, turnId, seat)
+  const settled = stopHooks.handleStopHooks(request.history, request.tools, said, state.stopHookActive, turnId, seat)
   for (const note of settled.notes) {
     noted(session, note.level, note.text)
   }

@@ -179,6 +179,70 @@ function armAwaitingWrite(mut w: lspServerManager.World, lane: string, fileKey: 
   w.awaiting.set(fileKey, { owner: lane, docVersion, at: clock.now(), pull })
 }
 
+function writesAwaitingReport(mut w: lspServerManager.World, seat: string): string[] uses clock {
+  const lane = laneOf(seat)
+  const now = clock.now()
+  let paths: string[] = []
+  let stale: string[] = []
+  for (const [fileKey, entry] of w.awaiting) {
+    if (entry.pull != "due" && now - entry.at > AWAITING_WRITE_MAX_AGE_MS) {
+      stale.push(fileKey)
+    } else if (entry.owner == lane) {
+      paths.push(fileKey)
+    }
+  }
+  for (const fileKey of stale) {
+    w.awaiting.delete(fileKey)
+  }
+  return paths
+}
+
+function settleWritesAwaitingReport(mut w: lspServerManager.World, seat: string, paths: string[]) uses files, shell {
+  const lane = laneOf(seat)
+  for (const path of paths) {
+    const fileKey = hostPaths.documentPath(path)
+    const entry = w.awaiting.get(fileKey) ?? null
+    if (entry != null && entry.owner == lane) {
+      w.awaiting.delete(fileKey)
+    }
+  }
+}
+
+function newestReport(w: lspServerManager.World, serverName: string, fileKey: string): int {
+  const report = w.reports.get(reportKey(serverName, fileKey)) ?? null
+  return report == null ? 0 : report.serial
+}
+
+function newestReportOf(w: lspServerManager.World, fileKey: string): int {
+  let newest = 0
+  for (const report of w.reports.values()) {
+    if (report.uri == fileKey && report.serial > newest) {
+      newest = report.serial
+    }
+  }
+  return newest
+}
+
+function pullDue(mut w: lspServerManager.World, fileKey: string): Awaiting | null {
+  const write = w.awaiting.get(fileKey) ?? null
+  if (write == null || write.pull != "due") {
+    return null
+  }
+  const asked: Awaiting = { ...write, pull: "asked" }
+  w.awaiting.set(fileKey, asked)
+  return asked
+}
+
+function landPulledReport(mut w: lspServerManager.World, serverName: string, fileKey: string, write: Awaiting, asked: int, diagnostics: diagnosticTracking.Diagnostic[]) uses clock {
+  const now = w.awaiting.get(fileKey) ?? null
+  if (now == null || now.at != write.at || now.docVersion != write.docVersion || now.pull != "asked" || newestReport(w, serverName, fileKey) != asked) {
+    return
+  }
+  const file: diagnosticTracking.DiagnosticFile = { uri: fileKey, diagnostics }
+  recordPublishedReport(w, serverName, file, -1)
+  registerPendingLSPDiagnostic(w, serverName, [file], -1)
+}
+
 function armPullAfterSync(mut w: lspServerManager.World, path: string, docVersion: int, seat: string) uses files, shell, clock {
   armAwaitingWrite(w, laneOf(seat), hostPaths.documentPath(path), docVersion, "due")
 }

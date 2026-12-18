@@ -113,6 +113,11 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
       return capsule(wirecore.text(fields, "markdown"), wirecore.text(fields, "digest"), wirecore.text(fields, "delta"), workingSetOf(fields), sectionsOf(fields))
     case "critical_system_reminder":
       return reminder(wirecore.text(fields, "content"))
+    case "diagnostics":
+      const found: diagnosticTracking.DiagnosticFile[] = json.parse(json.stringify(wirecore.at(fields, "files"))) catch (e) {
+        return null
+      }
+      return found.length == 0 ? null : reminder(prompts.newDiagnostics(diagnosticTracking.formatDiagnosticsSummary(found)))
     case "hook":
       const outcome = wirecore.text(fields, "outcome")
       const event = wirecore.text(fields, "event")

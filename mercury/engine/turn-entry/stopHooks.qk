@@ -2,7 +2,7 @@ type StopNote = { level: "info" | "warning" | "suggestion", text: string }
 
 type StopOutcome = { preventContinuation: bool, blocking: bool, interrupted: bool, rows: dialog.Part[], notes: StopNote[], shown: string[] }
 
-function handleStopHooks(history: dialog.Turn[], answer: string, again: bool, turnId: string, seat: string): StopOutcome uses files, shell, screen, network, clock, random, secrets {
+function handleStopHooks(history: dialog.Turn[], offered: dialog.Tool[], answer: string, again: bool, turnId: string, seat: string): StopOutcome uses files, shell, screen, network, clock, random, secrets {
   if (seat == "") {
     mnemeMaintenance.scheduleMnemeMaintenance("turn-end")
   }
@@ -17,6 +17,11 @@ function handleStopHooks(history: dialog.Turn[], answer: string, again: bool, tu
     rows.push(metaRow(hold.words))
     if (!hold.silent) {
       notes.push({ level: "info", text: `${hold.guard} held the turn: ${hold.words.split("\n")[0]}` })
+    }
+  }
+  if (!loadSkillsDir.isBareMode() && !crew.halted(seat) && !again) {
+    for (const found of diagnostics.getLSPDiagnosticAttachments(offered, seat)) {
+      rows.push({ kind: "text", id: "", text: found.text, meta: true, attachment: found.type, fields: found.fields })
     }
   }
   const settled = rows.length > 0

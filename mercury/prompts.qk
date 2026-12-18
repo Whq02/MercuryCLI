@@ -1406,6 +1406,7 @@ const BACKGROUND_HOOK_CANNOT_BLOCK = "a background hook cannot block; `wake` let
 function hookWokeBlocked(name: string, event: string, words: string): string { return `hook ${name} (${event}) blocked: ${words}` }
 function hookBlockedNotice(name: string, event: string, words: string): string { return `hook ${name} blocked ${event}: ${words}` }
 function backgroundHookAnsweredStranger(fields: string, field: string): string { return `a background hook may answer ${fields} only; it answered \`${field}\`` }
+function newDiagnostics(summary: string): string { return `<new-diagnostics>New diagnostics from the language server:\n\n${summary}</new-diagnostics>` }
 function hookContextNotice(name: string, event: string, words: string): string { return systemReminder(`hook ${name} (${event}): ${words}`) }
 function hookObjected(name: string, event: string, words: string): string { return systemReminder(`hook ${name} objected to this ${event} call: ${words}`) }
 function hookStoppedTool(stop: string): string { return `Tool execution was stopped by a pre-tool hook${stop == "" ? "" : `: ${stop}`}` }

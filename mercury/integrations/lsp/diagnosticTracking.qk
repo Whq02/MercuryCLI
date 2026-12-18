@@ -7,7 +7,7 @@ type DiagnosticFile = { uri: string, diagnostics: Diagnostic[] }
 
 function getSeveritySymbol(severity: string): string {
   if (severity == "Error") {
-    return "✖"
+    return "✘"
   }
   if (severity == "Warning") {
     return "⚠"
