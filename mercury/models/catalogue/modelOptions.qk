@@ -514,7 +514,7 @@ function listStateOf(source: compatRoadCatalogue.Source, failed: string | null):
   return { kind: "unread", count: 0, reading: failed == null, error: failed }
 }
 
-function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails qwenCatalogue.NotYet | devinCatalogue.NotYet {
+function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails qwenCatalogue.NotYet {
   if (compatChatCallModel.road(provider) != null && provider != "together") {
     const lane = compatRoadCatalogue.rows(provider)
     const pinned = compatChatCallModel.road(provider)?.pin != null
@@ -526,7 +526,10 @@ function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails qw
       const togetherRead = compatRoadCatalogue.getCached("together")
       return { pins: together.rows.map(row => ({ id: row.id, displayName: (row.free ?? false) && !row.displayName.endsWith("(free)") ? `${row.displayName} (free)` : row.displayName, observedAt: row.observedAt, contextWindow: row.contextWindow, listedLive: row.listedLive, liveUnknown: togetherPins.togetherDisplayPin(row.id) == null ? true : null })), state: listStateOf(together.source, togetherRead?.lastError) }
     case "qwen": return { pins: qwenCatalogue.qwenCatalogueRows(credentialed) }
-    case "devin": return { pins: devinCatalogue.devinCatalogueRows(credentialed) }
+    case "devin":
+      const devin = devinCatalogue.devinCatalogueRows()
+      const devinError = devinCatalogue.getCachedDevinCatalogue()?.lastError
+      return { pins: devin.rows, state: devin.source.kind == "live" ? { kind: "live", count: devin.source.count ?? 0, reading: false } : { kind: "unread", count: 0, reading: devinError == null, error: devinError } }
     case "bedrock": return { pins: bedrockCatalogue.bedrockCatalogueRows(), state: { kind: "pin", count: 0, reading: false } }
   }
   return { pins: [] }

@@ -1,0 +1,44 @@
+const DEVIN_MODEL_PREFIX = "devin/"
+
+function isDevinModelId(model: string): bool {
+  return model.trim().toLowerCase().startsWith(DEVIN_MODEL_PREFIX)
+}
+
+function tagged(inner: string): bool {
+  if (inner == "served") {
+    return true
+  }
+  if (inner.length < 2 || !inner.endsWith("m")) {
+    return false
+  }
+  for (const c of inner.slice(0, inner.length - 1).bytes()) {
+    if (c < 48 || c > 57) {
+      return false
+    }
+  }
+  return true
+}
+
+function untagged(model: string): string {
+  let out = ""
+  let at = 0
+  while (at < model.length) {
+    const close = model[at] == "[" ? model.indexOf("]", at) : -1
+    if (close > at && tagged(model.slice(at + 1, close).toLowerCase())) {
+      at = close + 1
+    } else {
+      out += model[at]
+      at += 1
+    }
+  }
+  return out
+}
+
+function devinWireId(model: string): string {
+  const trimmed = untagged(model.trim())
+  return isDevinModelId(trimmed) ? trimmed.slice(DEVIN_MODEL_PREFIX.length) : trimmed
+}
+
+function devinQualifiedId(id: string): string {
+  return `${DEVIN_MODEL_PREFIX}${devinWireId(id)}`
+}

@@ -1,0 +1,180 @@
+const DEVIN_CLI_VERSION = "3000.15.14"
+const DEVIN_CATALOGUE_VERSION = "0.0.0-dev"
+const DEVIN_CLIENT = "chisel"
+const DEVIN_CATALOGUE_DISPLAYS = [3, 4, 6, 7, 8]
+const DEVIN_HIDDEN_DISPLAYS = [4, 6]
+const DEVIN_ROUTER_DISPLAY = 3
+const DEVIN_IMAGE_BLIND_UIDS = ["swe-1-6", "swe-1-6-fast"]
+
+type DevinModelConfig = { uid: string, label: string, contextWindow: int, maxOutputTokens: int, images: bool, parallelToolCalls: bool, accountDefault: bool }
+
+type Decoded = { config: DevinModelConfig, shown: bool }
+
+type DevinQuotaWindow = { remainingPercent: int, resetsAtMs: int }
+
+type DevinUserStatus = { email: string, planName: string, daily?: DevinQuotaWindow, weekly?: DevinQuotaWindow }
+
+failure Undecodable { what: string }
+
+function str(field: int, text: string): string {
+  return text == "" ? "" : protobuf.text(field, text)
+}
+
+function hostOsFamily(): string uses files {
+  const system = files.target()
+  return system.startsWith("windows-") ? "windows" : system.startsWith("macos-") ? "darwin" : "linux"
+}
+
+function devinMetadata(token: string, identity: "cli" | "catalogue"): string uses files {
+  const cli = identity == "cli"
+  const version = cli ? DEVIN_CLI_VERSION : DEVIN_CATALOGUE_VERSION
+  const last = cli ? str(28, DEVIN_CLIENT) : protobuf.message(30, DEVIN_CATALOGUE_DISPLAYS.map(value => protobuf.base128(value)).join(""))
+  return str(1, cli ? "devin-cli" : DEVIN_CLIENT) + str(2, version) + str(3, devinAccounts.devinWireCredential(token)) + str(4, "en") + str(5, hostOsFamily()) + str(7, version) + str(12, DEVIN_CLIENT) + last
+}
+
+function devinUnaryRequest(token: string, identity: "cli" | "catalogue"): string uses files {
+  return protobuf.message(1, devinMetadata(token, identity))
+}
+
+function fieldsOf(payload: string, what: string): protobuf.Field[] fails Undecodable {
+  const read = protobuf.fields(payload)
+  if (read == null) {
+    fail Undecodable { what }
+  }
+  return read
+}
+
+function decodeModelConfig(payload: string): Decoded | null fails Undecodable {
+  let config: DevinModelConfig = { uid: "", label: "", contextWindow: 0, maxOutputTokens: 0, images: false, parallelToolCalls: false, accountDefault: false }
+  let disabled = false
+  let display = 0
+  let harnesses = 0
+  let routes = false
+  for (const field of fieldsOf(payload, "a model config")) {
+    if (field.field == 1) {
+      config.label = field.data.trim()
+    } else if (field.field == 4) {
+      disabled = field.value != 0
+    } else if (field.field == 5) {
+      config.images = field.value != 0
+    } else if (field.field == 18) {
+      config.contextWindow = field.value
+    } else if (field.field == 22) {
+      config.uid = field.data.trim()
+    } else if (field.field == 23 && field.wire == 2) {
+      let window = 0
+      for (const info of fieldsOf(field.data, "a model's details")) {
+        if (info.field == 4) {
+          window = info.value
+        } else if (info.field == 13) {
+          config.maxOutputTokens = info.value
+        } else if (info.field == 20) {
+          harnesses += 1
+        } else if (info.field == 22) {
+          display = info.value
+        } else if (info.field == 25) {
+          routes = info.value != 0
+        } else if (info.field == 6 && info.wire == 2) {
+          let images = false
+          let parallel = false
+          for (const feature of fieldsOf(info.data, "a model's features")) {
+            if (feature.field == 11) {
+              images = feature.value != 0
+            } else if (feature.field == 21) {
+              parallel = feature.value != 0
+            }
+          }
+          config.images = images
+          config.parallelToolCalls = parallel
+        }
+      }
+      if (config.contextWindow == 0) {
+        config.contextWindow = window
+      }
+    }
+  }
+  if (config.uid == "") {
+    return null
+  }
+  const pairing = config.uid.startsWith("fusion-") && config.uid.indexOf("-sidekick-") > "fusion-".length
+  const shown = !disabled && !DEVIN_HIDDEN_DISPLAYS.includes(display) && !pairing && !((display == DEVIN_ROUTER_DISPLAY || routes) && harnesses == 0)
+  return { config: { ...config, label: config.label == "" ? config.uid : config.label, images: config.images && !DEVIN_IMAGE_BLIND_UIDS.includes(config.uid) }, shown }
+}
+
+function decodeDevinModelConfigs(payload: string): DevinModelConfig[] fails Undecodable {
+  let seen: string[] = []
+  let configs: DevinModelConfig[] = []
+  let accountDefault = ""
+  for (const field of fieldsOf(payload, "the model list")) {
+    if (field.wire != 2) {
+      continue
+    }
+    if (field.field == 3) {
+      for (const inner of fieldsOf(field.data, "the account default")) {
+        if (inner.field == 3) {
+          accountDefault = inner.data.trim()
+        }
+      }
+      continue
+    }
+    if (field.field != 1) {
+      continue
+    }
+    const decoded = decodeModelConfig(field.data)
+    if (decoded == null || !decoded.shown || seen.includes(decoded.config.uid)) {
+      continue
+    }
+    seen.push(decoded.config.uid)
+    configs.push(decoded.config)
+  }
+  return configs.map(config => config.uid == accountDefault ? { ...config, accountDefault: true } : config)
+}
+
+function decodePlanStatus(payload: string, mut status: DevinUserStatus) fails Undecodable {
+  let dailyPercent = 0
+  let weeklyPercent = 0
+  let dailyReset = 0
+  let weeklyReset = 0
+  for (const field of fieldsOf(payload, "the plan status")) {
+    if (field.field == 14) {
+      dailyPercent = field.value
+    } else if (field.field == 15) {
+      weeklyPercent = field.value
+    } else if (field.field == 17) {
+      dailyReset = field.value
+    } else if (field.field == 18) {
+      weeklyReset = field.value
+    }
+  }
+  if (dailyReset > 0) {
+    status.daily = { remainingPercent: dailyPercent, resetsAtMs: dailyReset * 1000 }
+  }
+  if (weeklyReset > 0) {
+    status.weekly = { remainingPercent: weeklyPercent, resetsAtMs: weeklyReset * 1000 }
+  }
+}
+
+function decodeDevinUserStatus(payload: string): DevinUserStatus fails Undecodable {
+  let status: DevinUserStatus = { email: "", planName: "" }
+  for (const field of fieldsOf(payload, "the user status")) {
+    if (field.wire != 2) {
+      continue
+    }
+    if (field.field == 1) {
+      for (const inner of fieldsOf(field.data, "the user")) {
+        if (inner.field == 7) {
+          status.email = inner.data
+        } else if (inner.field == 13 && inner.wire == 2) {
+          decodePlanStatus(inner.data, status)
+        }
+      }
+    } else if (field.field == 2) {
+      for (const inner of fieldsOf(field.data, "the plan")) {
+        if (inner.field == 2) {
+          status.planName = inner.data
+        }
+      }
+    }
+  }
+  return status
+}

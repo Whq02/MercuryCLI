@@ -271,7 +271,7 @@ function admissionNamesKeyedFamily(idOrKey: string): string | null {
   return road != null && catalogueOnDemand.isKeyedCatalogueFamily(road) ? road : null
 }
 
-function readPending(family: string) uses files, shell, network, clock, secrets {
+function readPending(family: string) uses files, screen, shell, network, clock, random, secrets{
   catalogueOnDemand.readCatalogueIfPending(family, false) catch {
     return
   }
