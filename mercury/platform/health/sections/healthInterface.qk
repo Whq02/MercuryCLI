@@ -7,7 +7,7 @@ function interfaceChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("iface-computer-use", "Computer use", "integrations/computer-use/computerUseReadiness.ts"),
     healthReport.waitsFor("iface-samples", "Samples", "integrations/samples/samplesState.ts"),
     healthReport.waitsFor("iface-ocr", "OCR", "tools/kit/ocr.ts"),
-    healthReport.waitsFor("iface-image-processor", "Image processor", "platform/images/imageProcessorJs.ts"),
+    { id: "iface-image-processor", label: "Image processor", run: () => ({ status: "ok", evidence: "native image processor \u{2014} in the binary: PNG, GIF, BMP and JPEG decoded, PNG and JPEG written; WebP not built yet" }) },
     healthReport.waitsFor("iface-shell-engine", "Shell engine", "platform/shell/engineSession.ts"),
   ]
 }

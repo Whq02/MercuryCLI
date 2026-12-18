@@ -3,11 +3,11 @@ function settingsChecks(): healthReport.CheckSpec[] {
     { id: "managed-policy", label: "Managed policy", run: () => managedPolicy() },
     { id: "settings", label: "Settings", run: () => settingsRow() },
     { id: "env-limits", label: "Env output limits", run: () => envLimits() },
-    healthReport.waitsFor("keybindings", "Keybindings", "screen/keys/loadUserBindings.ts"),
+    { id: "keybindings", label: "Keybindings", run: () => keybindings() },
     { id: "model", label: "Model pins", run: () => modelPins() },
     healthReport.waitsFor("frontier", "Default model", "models/catalogue/frontierPolicy.ts"),
     healthReport.waitsFor("instruction-profile", "Instruction profile", "sessions/instruction-profile/instructionProfile.ts"),
-    healthReport.waitsFor("hidden-characters", "Hidden characters", "platform/text/hiddenCharacterFindings.ts"),
+    { id: "hidden-characters", label: "Hidden characters", run: () => hiddenCharacters() },
     healthReport.waitsFor("request-context", "Request context", "engine/requests/requestContext.ts"),
     { id: "flags", label: "Env overrides", run: () => envOverrides() },
     healthReport.waitsFor("kills", "Killed tools", "tools/kit/capabilityGate.ts"),
@@ -15,6 +15,57 @@ function settingsChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("wards", "Content wards", "permissions/wards/wards.ts"),
     healthReport.waitsFor("memory-lifecycle", "Memory lifecycle", "sessions/mneme/mnemeLifecycle.ts"),
   ]
+}
+
+function keybindings(): healthReport.CheckResult uses files, shell {
+  const warnings = loadUserBindings.loadKeybindingsSyncWithWarnings().warnings
+  if (warnings.length == 0) {
+    return { status: "ok", evidence: "no keybinding-file warnings this session" }
+  }
+  return { status: "warn", evidence: `${warnings.length} keybinding warning(s) \u{2014} first: ${warnings[0].message.slice(0, 140)}`, fix: "Fix the named binding in the keybindings settings file." }
+}
+
+function hiddenCharacters(): healthReport.CheckResult uses files, shell {
+  instructionFiles.getInstructionBundle()
+  loadSkillsDir.getSkillDirCommands(filesCwd.getCwd(""))
+  allErrors.getSettingsWithAllErrors()
+  const counts = hiddenCharacterFindings.hiddenCharacterScanCounts()
+  const scanned = `${counts.instruction} instruction file(s) \u{b7} ${counts.skill} skill(s) \u{b7} ${counts.settings} settings file(s) read as written \u{b7} ${counts.mcp} MCP tool definition(s) stripped at discovery`
+  const found = hiddenCharacterFindings.currentHiddenCharacterFindings()
+  if (found.length == 0) {
+    return { status: "ok", evidence: `no hidden characters \u{b7} ${scanned}` }
+  }
+  const cwd = filesCwd.getCwd("")
+  let characters = 0
+  let fileCount = 0
+  let mcpRead = false
+  let named: string[] = []
+  let detail: string[] = []
+  for (const record of found) {
+    characters += record.findings.length
+    if (record.source != "mcp") {
+      fileCount += 1
+    } else if (!record.removed) {
+      mcpRead = true
+    }
+    const points = hiddenCodePoints.summarizeHiddenCodePoints(record.findings)
+    named.push(record.source == "mcp" ? `MCP tool ${record.path} (${points}${record.removed ? ", removed before the model read it" : ""})` : `${relativeToCwd(cwd, record.path)} line ${record.findings[0].line} (${points})`)
+    detail.push(...hiddenCharacterFindings.hiddenCharacterDetailLines(record))
+  }
+  return {
+    status: "warn",
+    evidence: `${characters} hidden character${characters == 1 ? "" : "s"} in ${found.length} place${found.length == 1 ? "" : "s"} \u{2014} ${named.join(" \u{b7} ")} \u{b7} ${scanned}`,
+    detail: detail.join("\n"),
+    fix: fileCount > 0 ? "Open each named line in an editor that shows invisible characters and delete what you did not write; a direction override or zero-width character in an instruction file is read by the model and seen by nobody. Mercury loaded the files as written and changed nothing." : `The MCP server sent hidden characters in a tool definition; consider whether you trust that server. ${mcpRead ? "Variation selectors survive the discovery strip, so the model reads them as sent." : "Mercury stripped them before the model read the definition."}`
+  }
+}
+
+function relativeToCwd(cwd: string, filePath: string): string {
+  if (!filePath.startsWith(cwd)) {
+    return filePath
+  }
+  const rest = filePath.slice(cwd.length, filePath.length)
+  return rest.startsWith("/") || rest.startsWith("\\") ? rest.slice(1, rest.length) : rest
 }
 
 function managedPolicy(): healthReport.CheckResult uses files, shell {

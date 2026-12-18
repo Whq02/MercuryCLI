@@ -372,3 +372,5 @@ src/platform/substrate/splashBeside.ts -> not needed: no splash process plays be
 src/platform/substrate/launcherFrame.ts -> not needed: no launcher paints a saved frame before the binary starts; the binary is the command
 src/platform/substrate/groupCommit.ts -> not needed: it batches the writes made in one turn of node's event loop; here each write takes its lock, reads, applies and publishes in the call that makes it
 src/platform/substrate/serialGeneration.ts -> not needed: it coalesces async commits on node's event loop; here a commit runs whole in the call that makes it
+src/platform/health/sections/settings/prompt.ts -> mercury/platform/health/sections/healthSettings.qk (folded) (NotYet inside: instruction-profile, request-context and memory-lifecycle wait)
+src/platform/health/sections/crew/crewmates.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside: permission-posture, agent-definitions, seats, swarm and spawn-switches wait)
