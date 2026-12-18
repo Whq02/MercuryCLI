@@ -235,3 +235,4 @@ src/commands/saturn/index.ts -> mercury/commands/catalogue/commandList.qk (folde
 src/commands/crewmates/spawnSwitch.ts -> mercury/commands/crewmates/crewmatesCommand.qk (folded: today's receipts through crew.flip)
 src/commands/verbs/update.ts -> mercury/commands/verbs/update.qk (a Homebrew or npm install's own upgrade and the daemon's move after an update are not built yet)
 src/commands/verbs/tuneDoor.ts -> mercury/commands/verbs/tuneDoor.qk (mercury-tune runs under the node on PATH, on this terminal)
+src/commands/verbs/mcpServer.ts -> mercury/commands/verbs/mcpServerVerb.qk (NotYet inside: an oauth client waits for integrations/mcp/automationGateway; --bind off the loopback address and --port 0 wait for network.listen)

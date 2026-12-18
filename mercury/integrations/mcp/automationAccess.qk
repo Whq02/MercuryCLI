@@ -1,0 +1,478 @@
+const UUID_PATTERN = "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+const NAME_PATTERN = "^[^\\x00-\\x1f\\x7f]+$"
+const SECRET_PATTERN = "^[A-Za-z0-9._~+\\/-]{32,}={0,2}$"
+const CLIENT_ID_PATTERN = "^[\\x21-\\x7e]+$"
+
+type OAuthEntry = { client_id: string, client_secret: string | null, redirect_uris: string[] }
+
+type Grant = { name: string, token: string | null, oauth: OAuthEntry | null, run: bool, send: string[] }
+
+type Reach = { name: string, run: bool, send: string[] }
+
+type OAuthClient = { name: string, run: bool, send: string[], client_id: string, client_secret: string | null, redirect_uris: string[] }
+
+type Owned = { client: string, mode: string }
+
+failure Refusal { message: string }
+
+failure Invalid { message: string }
+
+failure NotYet { asked: string }
+
+function matches(source: string, text: string): bool {
+  const re = regex.compile(source, "") catch {
+    return false
+  }
+  return regex.test(re, text)
+}
+
+function isUuid(text: string): bool {
+  return matches(UUID_PATTERN, text)
+}
+
+function pathValue(path: json.Value[]): json.Value {
+  return { kind: "list", list: path }
+}
+
+function received(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  switch (value.kind) {
+    case "string": return "string"
+    case "int": return "number"
+    case "decimal": return "number"
+    case "bool": return "boolean"
+    case "list": return "array"
+  }
+  return "object"
+}
+
+function typeIssue(mut issues: json.Value[], expected: string, path: json.Value[], value: json.Value | null, missing: bool) {
+  let issue: Map<string, json.Value> = new Map()
+  issue.set("expected", expected)
+  issue.set("code", "invalid_type")
+  issue.set("path", pathValue(path))
+  issue.set("message", `Invalid input: expected ${expected}, received ${missing ? "undefined" : received(value)}`)
+  issues.push({ kind: "map", map: issue })
+}
+
+function sizeIssue(mut issues: json.Value[], origin: string, big: bool, bound: int, path: json.Value[]) {
+  let issue: Map<string, json.Value> = new Map()
+  issue.set("origin", origin)
+  issue.set("code", big ? "too_big" : "too_small")
+  issue.set(big ? "maximum" : "minimum", bound)
+  issue.set("inclusive", true)
+  issue.set("path", pathValue(path))
+  const unit = origin == "array" ? "items" : "characters"
+  issue.set("message", `${big ? "Too big" : "Too small"}: expected ${origin} to have ${big ? "<=" : ">="}${bound} ${unit}`)
+  issues.push({ kind: "map", map: issue })
+}
+
+function patternIssue(mut issues: json.Value[], source: string, path: json.Value[]) {
+  let issue: Map<string, json.Value> = new Map()
+  issue.set("origin", "string")
+  issue.set("code", "invalid_format")
+  issue.set("format", "regex")
+  issue.set("pattern", `/${source}/`)
+  issue.set("path", pathValue(path))
+  issue.set("message", `Invalid string: must match pattern /${source}/`)
+  issues.push({ kind: "map", map: issue })
+}
+
+function formatIssue(mut issues: json.Value[], format: string, message: string, path: json.Value[]) {
+  let issue: Map<string, json.Value> = new Map()
+  issue.set("origin", "string")
+  issue.set("code", "invalid_format")
+  issue.set("format", format)
+  if (format == "uuid") {
+    issue.set("pattern", `/${UUID_PATTERN}/`)
+  }
+  issue.set("path", pathValue(path))
+  issue.set("message", message)
+  issues.push({ kind: "map", map: issue })
+}
+
+function customIssue(mut issues: json.Value[], message: string, path: json.Value[]) {
+  let issue: Map<string, json.Value> = new Map()
+  issue.set("code", "custom")
+  issue.set("path", pathValue(path))
+  issue.set("message", message)
+  issues.push({ kind: "map", map: issue })
+}
+
+function unknownKeys(mut issues: json.Value[], fields: Map<string, json.Value>, known: string[], path: json.Value[]) {
+  let extra: json.Value[] = []
+  for (const key of fields.keys()) {
+    if (!known.includes(key)) {
+      extra.push(key)
+    }
+  }
+  if (extra.length == 0) {
+    return
+  }
+  let quoted: string[] = []
+  for (const key of extra) {
+    quoted.push(json.stringify(key))
+  }
+  let issue: Map<string, json.Value> = new Map()
+  issue.set("code", "unrecognized_keys")
+  issue.set("keys", { kind: "list", list: extra })
+  issue.set("path", pathValue(path))
+  issue.set("message", `Unrecognized key${extra.length == 1 ? "" : "s"}: ${quoted.join(", ")}`)
+  issues.push({ kind: "map", map: issue })
+}
+
+function at(path: json.Value[], step: json.Value): json.Value[] {
+  let out: json.Value[] = []
+  for (const part of path) {
+    out.push(part)
+  }
+  out.push(step)
+  return out
+}
+
+function stringOf(mut issues: json.Value[], value: json.Value | null, missing: bool, path: json.Value[]): string | null {
+  if (missing || value == null || value.kind != "string") {
+    typeIssue(issues, "string", path, value, missing)
+    return null
+  }
+  return value.string
+}
+
+function secretOf(mut issues: json.Value[], fields: Map<string, json.Value>, key: string, path: json.Value[]): string | null {
+  if (!fields.has(key)) {
+    return null
+  }
+  const text = stringOf(issues, fields.get(key), false, at(path, key))
+  if (text != null && !matches(SECRET_PATTERN, text)) {
+    patternIssue(issues, SECRET_PATTERN, at(path, key))
+  }
+  return text
+}
+
+type Url = { valid: bool, protocol: string, hostname: string, credentials: bool, hash: bool, path: string, search: bool }
+
+function urlOf(text: string): Url {
+  let out: Url = { valid: false, protocol: "", hostname: "", credentials: false, hash: false, path: "/", search: false }
+  const colon = text.indexOf(":")
+  if (colon <= 0 || !matches("^[A-Za-z][A-Za-z0-9+.-]*$", text.slice(0, colon))) {
+    return out
+  }
+  out.protocol = `${text.slice(0, colon).toLowerCase()}:`
+  let rest = text.slice(colon + 1)
+  const mark = rest.indexOf("#")
+  if (mark >= 0) {
+    out.hash = mark + 1 < rest.length
+    rest = rest.slice(0, mark)
+  }
+  const question = rest.indexOf("?")
+  if (question >= 0) {
+    out.search = question + 1 < rest.length
+    rest = rest.slice(0, question)
+  }
+  if (!rest.startsWith("//")) {
+    out.valid = out.protocol != "http:" && out.protocol != "https:"
+    out.path = rest
+    return out
+  }
+  rest = rest.slice(2)
+  const slash = rest.indexOf("/")
+  let authority = slash < 0 ? rest : rest.slice(0, slash)
+  out.path = slash < 0 ? "/" : rest.slice(slash)
+  const userAt = authority.lastIndexOf("@")
+  if (userAt >= 0) {
+    out.credentials = userAt > 0
+    authority = authority.slice(userAt + 1)
+  }
+  let host = authority
+  if (host.startsWith("[")) {
+    const close = host.indexOf("]")
+    if (close < 0) {
+      return out
+    }
+    const tail = host.slice(close + 1)
+    if (tail != "" && !matches("^:[0-9]*$", tail)) {
+      return out
+    }
+    host = host.slice(0, close + 1)
+  } else {
+    const portAt = host.indexOf(":")
+    if (portAt >= 0) {
+      if (!matches("^[0-9]*$", host.slice(portAt + 1))) {
+        return out
+      }
+      host = host.slice(0, portAt)
+    }
+  }
+  out.hostname = host.toLowerCase()
+  out.valid = out.hostname != "" && !matches("[\\x00-\\x20#%/:<>?@\\[\\\\\\]^|]", out.hostname.startsWith("[") ? "" : out.hostname)
+  return out
+}
+
+function redirectAllowed(text: string): bool {
+  const url = urlOf(text)
+  const loopback = url.hostname == "127.0.0.1" || url.hostname == "localhost" || url.hostname == "[::1]"
+  return !url.hash && !url.credentials && (url.protocol == "https:" || url.protocol == "http:" && loopback)
+}
+
+function oauthOf(mut issues: json.Value[], value: json.Value | null, path: json.Value[]): OAuthEntry | null {
+  if (value == null || value.kind != "map") {
+    typeIssue(issues, "object", path, value, false)
+    return null
+  }
+  const fields = value.map
+  const before = issues.length
+  const id = stringOf(issues, fields.get("client_id"), !fields.has("client_id"), at(path, "client_id"))
+  if (id != null && id.length < 1) {
+    sizeIssue(issues, "string", false, 1, at(path, "client_id"))
+  } else if (id != null && id.length > 200) {
+    sizeIssue(issues, "string", true, 200, at(path, "client_id"))
+  } else if (id != null && !matches(CLIENT_ID_PATTERN, id)) {
+    patternIssue(issues, CLIENT_ID_PATTERN, at(path, "client_id"))
+  }
+  const secret = secretOf(issues, fields, "client_secret", path)
+  let uris: string[] = []
+  const given = fields.get("redirect_uris")
+  if (given == null || given.kind != "list") {
+    typeIssue(issues, "array", at(path, "redirect_uris"), given, !fields.has("redirect_uris"))
+  } else {
+    for (let i = 0; i < given.list.length; i += 1) {
+      const where = at(at(path, "redirect_uris"), i)
+      const text = stringOf(issues, given.list[i], false, where)
+      if (text == null) {
+        continue
+      }
+      if (!urlOf(text).valid) {
+        formatIssue(issues, "url", "Invalid URL", where)
+      } else if (!redirectAllowed(text)) {
+        customIssue(issues, "A redirect URI must be HTTPS, or HTTP on the loopback address, without a fragment or credentials", where)
+      } else {
+        uris.push(text)
+      }
+    }
+    if (given.list.length < 1) {
+      sizeIssue(issues, "array", false, 1, at(path, "redirect_uris"))
+    }
+  }
+  unknownKeys(issues, fields, ["client_id", "client_secret", "redirect_uris"], path)
+  if (issues.length > before || id == null) {
+    return null
+  }
+  return { client_id: id, client_secret: secret, redirect_uris: uris }
+}
+
+function grantOf(mut issues: json.Value[], value: json.Value, path: json.Value[]): Grant | null {
+  if (value == null || value.kind != "map") {
+    typeIssue(issues, "object", path, value, false)
+    return null
+  }
+  const fields = value.map
+  const before = issues.length
+  const raw = stringOf(issues, fields.get("name"), !fields.has("name"), at(path, "name"))
+  const name = raw == null ? null : raw.trim()
+  if (name != null && name.length < 1) {
+    sizeIssue(issues, "string", false, 1, at(path, "name"))
+  }
+  if (name != null && name.length > 200) {
+    sizeIssue(issues, "string", true, 200, at(path, "name"))
+  }
+  if (name != null && !matches(NAME_PATTERN, name)) {
+    patternIssue(issues, NAME_PATTERN, at(path, "name"))
+  }
+  const token = secretOf(issues, fields, "token", path)
+  const oauth = fields.has("oauth") ? oauthOf(issues, fields.get("oauth"), at(path, "oauth")) : null
+  let run = false
+  const runValue = fields.get("run")
+  if (fields.has("run") && (runValue == null || runValue.kind != "bool")) {
+    typeIssue(issues, "boolean", at(path, "run"), runValue, false)
+  } else if (runValue != null && runValue.kind == "bool") {
+    run = runValue.bool
+  }
+  let send: string[] = []
+  const sendValue = fields.get("send")
+  if (fields.has("send") && (sendValue == null || sendValue.kind != "list")) {
+    typeIssue(issues, "array", at(path, "send"), sendValue, false)
+  } else if (sendValue != null && sendValue.kind == "list") {
+    for (let i = 0; i < sendValue.list.length; i += 1) {
+      const where = at(at(path, "send"), i)
+      const target = stringOf(issues, sendValue.list[i], false, where)
+      if (target == null) {
+        continue
+      }
+      if (target == "coordinator") {
+        customIssue(issues, "The 'coordinator' send role was removed with the Session Manager coordinator; list the session's id instead", where)
+      } else if (target != "lead" && !isUuid(target)) {
+        customIssue(issues, `A send target is 'lead' or a session id, not ${json.stringify(target)}`, where)
+      } else {
+        send.push(target)
+      }
+    }
+  }
+  unknownKeys(issues, fields, ["name", "token", "oauth", "run", "send"], path)
+  if (issues.length > before || name == null) {
+    return null
+  }
+  if ((fields.has("token") && token != null) == (fields.has("oauth") && oauth != null)) {
+    customIssue(issues, "Each client needs either a token or an oauth entry", path)
+    return null
+  }
+  return { name, token: fields.has("token") ? token : null, oauth, run, send }
+}
+
+function parseAccess(text: string): Grant[] fails Invalid {
+  const parsed = json.parse(text) catch {
+    fail Invalid { message: `Unexpected token in JSON: ${json.stringify(text.slice(0, 32))} is not valid JSON` }
+  }
+  let issues: json.Value[] = []
+  let grants: Grant[] = []
+  if (parsed == null || parsed.kind != "map") {
+    typeIssue(issues, "object", [], parsed, false)
+  } else {
+    const clients = parsed.map.get("clients")
+    if (clients == null || clients.kind != "list") {
+      typeIssue(issues, "array", ["clients"], clients, !parsed.map.has("clients"))
+    } else {
+      for (let i = 0; i < clients.list.length; i += 1) {
+        const grant = grantOf(issues, clients.list[i], ["clients", i])
+        if (grant != null) {
+          grants.push(grant)
+        }
+      }
+      if (clients.list.length < 1) {
+        sizeIssue(issues, "array", false, 1, ["clients"])
+      }
+    }
+    unknownKeys(issues, parsed.map, ["clients"], [])
+  }
+  if (issues.length == 0) {
+    let names: string[] = []
+    let tokens: string[] = []
+    let ids: string[] = []
+    let shared = false
+    for (const grant of grants) {
+      const token = grant.token
+      const oauth = grant.oauth
+      shared = shared || names.includes(grant.name) || token != null && tokens.includes(token) || oauth != null && ids.includes(oauth.client_id)
+      names.push(grant.name)
+      if (token != null) {
+        tokens.push(token)
+      }
+      if (oauth != null) {
+        ids.push(oauth.client_id)
+      }
+    }
+    if (shared) {
+      customIssue(issues, "Each client needs its own name, token and client id", [])
+    }
+  }
+  if (issues.length > 0) {
+    fail Invalid { message: json.stringify({ kind: "list", list: issues }, 2) }
+  }
+  return grants
+}
+
+function sessionIdOf(text: string): string fails Invalid {
+  if (isUuid(text)) {
+    return text
+  }
+  let issues: json.Value[] = []
+  formatIssue(issues, "uuid", "Invalid UUID", [])
+  fail Invalid { message: json.stringify({ kind: "list", list: issues }, 2) }
+}
+
+function clientReach(grant: Grant, lead: string | null): Reach fails Invalid {
+  let send: string[] = []
+  for (const target of grant.send) {
+    if (target != "lead") {
+      send.push(target)
+    } else if (lead == null) {
+      fail Invalid { message: "The lead session must be named at server startup" }
+    } else {
+      send.push(sessionIdOf(lead))
+    }
+  }
+  return { name: grant.name, run: grant.run, send }
+}
+
+function launchingSession(cwd: string): string | null uses files, shell, clock fails NotYet {
+  let workers: concourseRecord.ConcourseWorkerRecordV1[] = []
+  for (const row of concourseStore.readSessionWorkers().values()) {
+    if (row.endedAt == null && row.workspaceId == cwd) {
+      workers.push(row)
+    }
+  }
+  if (files.system() == "windows") {
+    fail NotYet { asked: "the session that launched this server on Windows waits for platform/processes/sessionJob (sessionJobsHolding, sessionJobMaker); name it with --lead" }
+  }
+  if (!processes.posixProcessTableSupported() || workers.length == 0) {
+    return null
+  }
+  const table = operatorCaller.processTable()
+  if (table == null) {
+    return null
+  }
+  let seen: int[] = []
+  let pid = table.get(shell.self())?.ppid
+  while (pid != null && pid > 0 && !seen.includes(pid)) {
+    seen.push(pid)
+    for (const row of workers) {
+      if (row.pid == pid && queries.sessionOwnedByLiveWorker(row.sessionId) != null) {
+        return row.sessionId
+      }
+    }
+    pid = table.get(pid)?.ppid
+  }
+  return null
+}
+
+function modeWithinCeiling(mode: string, ceiling: string): bool {
+  if (mode == ceiling || ceiling == "sovereign") {
+    return true
+  }
+  if (mode == "apollo") {
+    return true
+  }
+  if (ceiling == "implement") {
+    return mode == "default" || mode == "dontAsk"
+  }
+  return ceiling == "default" && mode == "dontAsk"
+}
+
+function ownershipFolder(): string uses files, shell {
+  return paths.join(gitRoot.style(), paths.join(gitRoot.style(), envUtils.getMercuryHome() ?? "", "mcp-server"), "sessions")
+}
+
+function ownershipPath(id: string): string uses files, shell fails Invalid {
+  return paths.join(gitRoot.style(), ownershipFolder(), `${sessionIdOf(id)}.json`)
+}
+
+function owned(cwd: string, id: string): Owned | null uses files, shell {
+  try {
+    const value = wirecore.parse(files.read(ownershipPath(id)))
+    const client = wirecore.at(value, "client")
+    const mode = wirecore.at(value, "mode")
+    if (wirecore.text(value, "cwd") == cwd && client != null && client.kind == "string" && mode != null && mode.kind == "string" && mode.string != "") {
+      return { client: client.string, mode: mode.string }
+    }
+  } catch (e: FileError | Invalid) {
+  }
+  return null
+}
+
+function recordOwner(cwd: string, id: string, client: string, mode: string) uses files, shell fails Invalid | FileError {
+  const path = ownershipPath(id)
+  const folder = ownershipFolder()
+  files.mkdir(folder)
+  files.chmod(folder, 448)
+  const taken = catch files.stat(path)
+  if (taken.ok) {
+    fail files.Denied { path }
+  }
+  let record: Map<string, json.Value> = new Map()
+  record.set("cwd", cwd)
+  record.set("client", client)
+  record.set("mode", mode)
+  files.write(path, json.stringify({ kind: "map", map: record }))
+  files.chmod(path, 384)
+}

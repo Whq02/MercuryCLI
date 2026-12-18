@@ -1,0 +1,432 @@
+const UUID_PROPERTY = "{\"type\":\"string\",\"format\":\"uuid\",\"pattern\":\"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$\"}"
+const SCHEMA_HEAD = "{\"type\":\"object\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"properties\":"
+const MODES = ["default", "dontAsk", "implement", "sovereign", "flow", "apollo"]
+const TEMPLATE = "mercury://{+path}"
+
+type Field = { name: string, kind: "string" | "uuid" | "int" | "mode", min: int, max: int, required: bool }
+
+type ToolSpec = { name: string, description: string, schema: string, annotations: string, fields: Field[] }
+
+type Served = { result: json.Value, error: json.Value, status: int }
+
+type Server = { options: automationBridge.Options, reach: automationAccess.Reach }
+
+function toolSpecs(): ToolSpec[] {
+  return [
+    {
+      name: "mercury_run",
+      description: "Read an outside report in a client-owned session, only when this client may run. Never joins an operator session or grants permission. Returns SDK rows.",
+      schema: `${SCHEMA_HEAD}{"prompt":{"type":"string","minLength":1},"session_id":${UUID_PROPERTY},"title":{"type":"string","minLength":1},"model":{"type":"string","minLength":1},"mode":{"type":"string","enum":["default","dontAsk","implement","sovereign","flow","apollo"]}},"required":["prompt"],"additionalProperties":false}`,
+      annotations: "{\"readOnlyHint\":false,\"destructiveHint\":true,\"openWorldHint\":true}",
+      fields: [{ name: "prompt", kind: "string", min: 1, max: -1, required: true }, { name: "session_id", kind: "uuid", min: -1, max: -1, required: false }, { name: "title", kind: "string", min: 1, max: -1, required: false }, { name: "model", kind: "string", min: 1, max: -1, required: false }, { name: "mode", kind: "mode", min: -1, max: -1, required: false }],
+    },
+    {
+      name: "mercury_session_rows",
+      description: "Read the last rows of a session within this client\u{2019}s reach; before pages backwards.",
+      schema: `${SCHEMA_HEAD}{"session_id":${UUID_PROPERTY},"limit":{"type":"integer","minimum":1,"maximum":200},"before":{"type":"integer","minimum":0,"maximum":9007199254740991}},"required":["session_id"],"additionalProperties":false}`,
+      annotations: "{\"readOnlyHint\":true}",
+      fields: [{ name: "session_id", kind: "uuid", min: -1, max: -1, required: true }, { name: "limit", kind: "int", min: 1, max: 200, required: false }, { name: "before", kind: "int", min: 0, max: -1, required: false }],
+    },
+    {
+      name: "mercury_sessions",
+      description: "List saved project sessions within this client\u{2019}s reach.",
+      schema: `${SCHEMA_HEAD}{},"additionalProperties":false}`,
+      annotations: "{\"readOnlyHint\":true}",
+      fields: [],
+    },
+    {
+      name: "mercury_send",
+      description: "Deliver an untrusted outside report from this client to an allowed session. Does not start a turn or answer as the operator. Reuse message_id when retrying.",
+      schema: `${SCHEMA_HEAD}{"session_id":${UUID_PROPERTY},"sender":{"type":"string","minLength":1,"maxLength":200},"message":{"type":"string","minLength":1},"message_id":${UUID_PROPERTY}},"required":["session_id","sender","message"],"additionalProperties":false}`,
+      annotations: "{\"readOnlyHint\":false,\"destructiveHint\":false}",
+      fields: [{ name: "session_id", kind: "uuid", min: -1, max: -1, required: true }, { name: "sender", kind: "string", min: 1, max: 200, required: true }, { name: "message", kind: "string", min: 1, max: -1, required: true }, { name: "message_id", kind: "uuid", min: -1, max: -1, required: false }],
+    },
+    {
+      name: "mercury_recall",
+      description: "Search project memory for pointers to facts, rulings and session notes.",
+      schema: `${SCHEMA_HEAD}{"query":{"type":"string","minLength":1},"limit":{"type":"integer","minimum":1,"maximum":20}},"required":["query"],"additionalProperties":false}`,
+      annotations: "{\"readOnlyHint\":true}",
+      fields: [{ name: "query", kind: "string", min: 1, max: -1, required: true }, { name: "limit", kind: "int", min: 1, max: 20, required: false }],
+    },
+  ]
+}
+
+function str(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function object(fields: Map<string, json.Value>): json.Value {
+  return { kind: "map", map: fields }
+}
+
+function serverInfo(): json.Value {
+  let info: Map<string, json.Value> = new Map()
+  info.set("name", str("mercury"))
+  info.set("title", str("Mercury CLI"))
+  info.set("version", str(product.MERCURY_VERSION))
+  info.set("websiteUrl", str("https://mercury-cli.ai"))
+  return object(info)
+}
+
+function capabilities(): json.Value {
+  let listed: Map<string, json.Value> = new Map()
+  listed.set("listChanged", { kind: "bool", bool: true })
+  let caps: Map<string, json.Value> = new Map()
+  caps.set("tools", object(listed))
+  caps.set("resources", object(listed))
+  return object(caps)
+}
+
+function typeName(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  switch (value.kind) {
+    case "string": return "string"
+    case "int": return "number"
+    case "decimal": return "number"
+    case "bool": return "boolean"
+    case "list": return "array"
+  }
+  return "object"
+}
+
+function fieldIssue(field: Field, value: json.Value): string {
+  if (field.kind == "mode") {
+    if (value != null && value.kind == "string" && MODES.includes(value.string)) {
+      return ""
+    }
+    return `Invalid option: expected one of ${MODES.map(m => json.stringify(str(m))).join("|")}`
+  }
+  if (field.kind == "int") {
+    if (value == null || value.kind != "int" && value.kind != "decimal") {
+      return `Invalid input: expected number, received ${typeName(value)}`
+    }
+    if (value.kind == "decimal") {
+      return "Invalid input: expected int, received number"
+    }
+    if (field.min >= 0 && value.int < field.min) {
+      return `Too small: expected number to be >=${field.min}`
+    }
+    if (field.max >= 0 && value.int > field.max) {
+      return `Too big: expected number to be <=${field.max}`
+    }
+    return ""
+  }
+  if (value == null || value.kind != "string") {
+    return `Invalid input: expected string, received ${typeName(value)}`
+  }
+  if (field.kind == "uuid") {
+    return automationAccess.isUuid(value.string) ? "" : "Invalid UUID"
+  }
+  if (field.min >= 0 && value.string.length < field.min) {
+    return `Too small: expected string to have >=${field.min} characters`
+  }
+  if (field.max >= 0 && value.string.length > field.max) {
+    return `Too big: expected string to have <=${field.max} characters`
+  }
+  return ""
+}
+
+function validate(spec: ToolSpec, args: Map<string, json.Value>): string {
+  let issues: string[] = []
+  for (const field of spec.fields) {
+    if (!args.has(field.name)) {
+      if (field.required) {
+        issues.push(`${field.name}: Invalid input: expected ${field.kind == "int" ? "number" : "string"}, received undefined`)
+      }
+      continue
+    }
+    const issue = fieldIssue(field, args.get(field.name))
+    if (issue != "") {
+      issues.push(`${field.name}: ${issue}`)
+    }
+  }
+  let extra: string[] = []
+  for (const key of args.keys()) {
+    if (!spec.fields.some(field => field.name == key)) {
+      extra.push(json.stringify(str(key)))
+    }
+  }
+  if (extra.length > 0) {
+    issues.push(`Unrecognized key${extra.length == 1 ? "" : "s"}: ${extra.join(", ")}`)
+  }
+  return issues.join(", ")
+}
+
+function listed(): json.Value {
+  let rows: json.Value[] = []
+  for (const spec of toolSpecs()) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("name", str(spec.name))
+    row.set("description", str(spec.description))
+    row.set("inputSchema", wirecore.parse(spec.schema))
+    row.set("annotations", wirecore.parse(spec.annotations))
+    rows.push(object(row))
+  }
+  let result: Map<string, json.Value> = new Map()
+  result.set("tools", { kind: "list", list: rows })
+  return object(result)
+}
+
+function templates(): json.Value {
+  let row: Map<string, json.Value> = new Map()
+  row.set("name", str("project-records"))
+  row.set("uriTemplate", str(TEMPLATE))
+  row.set("description", str("Read-only Mercury project records, using the same references as Inspect."))
+  row.set("mimeType", str("application/json"))
+  let result: Map<string, json.Value> = new Map()
+  result.set("resourceTemplates", { kind: "list", list: [object(row)] })
+  return object(result)
+}
+
+function errorOf(code: int, message: string, data: json.Value, status: int): Served {
+  let error: Map<string, json.Value> = new Map()
+  error.set("code", { kind: "int", int: code })
+  error.set("message", str(message))
+  if (data != null) {
+    error.set("data", data)
+  }
+  return { result: null, error: object(error), status }
+}
+
+function answered(result: json.Value): Served {
+  return { result, error: null, status: 200 }
+}
+
+function toolText(text: string, structured: json.Value, isError: bool): Served {
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", str("text"))
+  block.set("text", str(text))
+  let result: Map<string, json.Value> = new Map()
+  result.set("content", { kind: "list", list: [object(block)] })
+  if (structured != null) {
+    result.set("structuredContent", structured)
+  }
+  if (isError) {
+    result.set("isError", { kind: "bool", bool: true })
+  }
+  return answered(object(result))
+}
+
+function wordsOf(e: automationBridge.Failed): string {
+  return e.issues.length > 0 ? `${e.message}: ${e.issues.join("; ")}` : e.message
+}
+
+function refusal(message: string): Served {
+  let structured: Map<string, json.Value> = new Map()
+  structured.set("code", str("permission_denied"))
+  structured.set("message", str(message))
+  return toolText(message, object(structured), true)
+}
+
+function withOp(op: string, args: Map<string, json.Value>): Map<string, json.Value> {
+  let input: Map<string, json.Value> = new Map()
+  input.set("op", str(op))
+  for (const [key, value] of args) {
+    input.set(key, value)
+  }
+  return input
+}
+
+function call(s: Server, params: json.Value): Served uses files, shell, screen, network, clock, random, secrets {
+  const name = wirecore.text(params, "name")
+  let spec: ToolSpec | null = null
+  for (const tool of toolSpecs()) {
+    if (tool.name == name) {
+      spec = tool
+    }
+  }
+  if (spec == null) {
+    return errorOf(-32602, `Tool ${name} not found`, null, 200)
+  }
+  const raw = wirecore.at(params, "arguments")
+  if (raw != null && raw.kind != "map") {
+    let issue: Map<string, json.Value> = new Map()
+    issue.set("expected", str("record"))
+    issue.set("code", str("invalid_type"))
+    issue.set("path", { kind: "list", list: [str("params"), str("arguments")] })
+    issue.set("message", str(`Invalid input: expected record, received ${typeName(raw)}`))
+    return errorOf(-32602, `Invalid tools/call request: ${json.stringify({ kind: "list", list: [object(issue)] }, 2)}`, null, 200)
+  }
+  const args: Map<string, json.Value> = raw == null ? new Map() : raw.map
+  const problem = validate(spec, args)
+  if (problem != "") {
+    return toolText(`Input validation error: Invalid arguments for tool ${spec.name}: ${problem}`, null, true)
+  }
+  try {
+    let value: json.Value = null
+    switch (spec.name) {
+      case "mercury_run": value = automationBridge.run(s.options, s.reach, args)
+      case "mercury_session_rows": value = automationBridge.query(s.options, s.reach, withOp("rows", args))
+      case "mercury_sessions": value = automationBridge.query(s.options, s.reach, withOp("sessions", args))
+      case "mercury_send": value = automationBridge.query(s.options, s.reach, withOp("send", args))
+      case "mercury_recall": value = automationBridge.query(s.options, s.reach, withOp("recall", args))
+    }
+    return toolText(json.stringify(value), value, false)
+  } catch (e: automationAccess.Refusal) {
+    return refusal(e.message)
+  } catch (e: automationBridge.Failed) {
+    return toolText(wordsOf(e), null, true)
+  }
+}
+
+function resourcesListed(s: Server): Served uses files, shell, screen, network, clock, random, secrets {
+  let ask: Map<string, json.Value> = new Map()
+  ask.set("op", str("resources"))
+  try {
+    const result = automationBridge.query(s.options, s.reach, ask)
+    let rows: json.Value[] = []
+    for (const row of wirecore.list(result, "resources")) {
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("description", wirecore.at(row, "description") ?? str("Read-only Mercury project records, using the same references as Inspect."))
+      fields.set("mimeType", wirecore.at(row, "mimeType") ?? str("application/json"))
+      if (row != null && row.kind == "map") {
+        for (const [key, value] of row.map) {
+          fields.set(key, value)
+        }
+      }
+      rows.push(object(fields))
+    }
+    let out: Map<string, json.Value> = new Map()
+    out.set("resources", { kind: "list", list: rows })
+    return answered(object(out))
+  } catch (e: automationAccess.Refusal) {
+    return errorOf(-32603, e.message, null, 200)
+  } catch (e: automationBridge.Failed) {
+    return errorOf(-32603, wordsOf(e), null, 200)
+  }
+}
+
+function resourceRead(s: Server, params: json.Value): Served uses files, shell, screen, network, clock, random, secrets {
+  const uri = wirecore.text(params, "uri")
+  if (!uri.startsWith("mercury://")) {
+    let data: Map<string, json.Value> = new Map()
+    data.set("uri", str(uri))
+    return errorOf(-32602, `Resource not found: ${uri}`, object(data), 200)
+  }
+  let ask: Map<string, json.Value> = new Map()
+  ask.set("op", str("resource"))
+  ask.set("ref", str(uri))
+  try {
+    const result = automationBridge.query(s.options, s.reach, ask)
+    let content: Map<string, json.Value> = new Map()
+    content.set("uri", str(uri))
+    content.set("mimeType", str("application/json"))
+    content.set("text", str(json.stringify(result)))
+    let out: Map<string, json.Value> = new Map()
+    out.set("contents", { kind: "list", list: [object(content)] })
+    return answered(object(out))
+  } catch (e: automationAccess.Refusal) {
+    return errorOf(-32603, e.message, null, 200)
+  } catch (e: automationBridge.Failed) {
+    return errorOf(-32603, wordsOf(e), null, 200)
+  }
+}
+
+function claimedVersion(params: json.Value): string | null {
+  const meta = wirecore.at(params, "_meta")
+  const claimed = wirecore.at(meta, protocolClient.PROTOCOL_VERSION_META_KEY)
+  return claimed != null && claimed.kind == "string" ? claimed.string : null
+}
+
+function envelopeIssue(params: json.Value): Served | null {
+  const meta = wirecore.at(params, "_meta")
+  const version = claimedVersion(params) ?? "unknown"
+  if (version != protocolClient.MODERN_PROTOCOL_VERSION) {
+    let data: Map<string, json.Value> = new Map()
+    data.set("supported", { kind: "list", list: [str(protocolClient.MODERN_PROTOCOL_VERSION)] })
+    data.set("requested", str(version))
+    return errorOf(-32602, `Unsupported protocol version: ${version} (supported versions: ${protocolClient.MODERN_PROTOCOL_VERSION})`, object(data), 400)
+  }
+  const capabilitiesKey = "io.modelcontextprotocol/clientCapabilities"
+  if (wirecore.at(meta, capabilitiesKey) == null) {
+    let issue: Map<string, json.Value> = new Map()
+    issue.set("key", str(capabilitiesKey))
+    issue.set("problem", str("missing"))
+    let data: Map<string, json.Value> = new Map()
+    data.set("envelope", object(issue))
+    return errorOf(-32602, `Invalid _meta envelope for protocol revision ${protocolClient.MODERN_PROTOCOL_VERSION}: ${capabilitiesKey}: missing`, object(data), 400)
+  }
+  return null
+}
+
+const CACHEABLE = ["tools/list", "prompts/list", "resources/list", "resources/templates/list", "resources/read", "server/discover"]
+
+function stamped(served: Served, method: string): Served {
+  const result = served.result
+  if (result == null || result.kind != "map") {
+    return served
+  }
+  let fields = result.map
+  fields.set("resultType", str("complete"))
+  if (CACHEABLE.includes(method)) {
+    fields.set("ttlMs", { kind: "int", int: 0 })
+    fields.set("cacheScope", str("private"))
+  }
+  let meta: Map<string, json.Value> = new Map()
+  meta.set(mcpServer.SERVER_INFO_META_KEY, serverInfo())
+  fields.set("_meta", object(meta))
+  return { result: object(fields), error: null, status: served.status }
+}
+
+function initialized(params: json.Value): json.Value {
+  const asked = wirecore.text(params, "protocolVersion")
+  let result: Map<string, json.Value> = new Map()
+  result.set("protocolVersion", str(protocolClient.SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : protocolClient.LATEST_PROTOCOL_VERSION))
+  result.set("capabilities", capabilities())
+  result.set("serverInfo", serverInfo())
+  return object(result)
+}
+
+function discovered(): json.Value {
+  let result: Map<string, json.Value> = new Map()
+  result.set("supportedVersions", { kind: "list", list: [str(protocolClient.MODERN_PROTOCOL_VERSION)] })
+  result.set("capabilities", capabilities())
+  return object(result)
+}
+
+function served(s: Server, method: string, params: json.Value): Served uses files, shell, screen, network, clock, random, secrets {
+  switch (method) {
+    case "initialize": return answered(initialized(params))
+    case "ping": return answered(object(new Map()))
+    case "tools/list": return answered(listed())
+    case "tools/call": return call(s, params)
+    case "resources/list": return resourcesListed(s)
+    case "resources/templates/list": return answered(templates())
+    case "resources/read": return resourceRead(s, params)
+  }
+  return errorOf(-32601, "Method not found", null, 404)
+}
+
+function serve(s: Server, method: string, params: json.Value): Served uses files, shell, screen, network, clock, random, secrets {
+  if (claimedVersion(params) == null) {
+    return served(s, method, params)
+  }
+  const issue = envelopeIssue(params)
+  if (issue != null) {
+    return issue
+  }
+  if (method == "server/discover") {
+    return stamped(answered(discovered()), method)
+  }
+  if (method == "initialize" || method == "ping") {
+    return errorOf(-32601, "Method not found", null, 404)
+  }
+  const out = served(s, method, params)
+  return out.error != null ? out : stamped(out, method)
+}
+
+function reply(id: json.Value, out: Served): string {
+  let line: Map<string, json.Value> = new Map()
+  if (out.error != null) {
+    line.set("jsonrpc", str("2.0"))
+    line.set("id", id)
+    line.set("error", out.error)
+  } else {
+    line.set("result", out.result)
+    line.set("jsonrpc", str("2.0"))
+    line.set("id", id)
+  }
+  return json.stringify(object(line))
+}

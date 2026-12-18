@@ -1,0 +1,450 @@
+const READ_NAP_MOST = 20
+const ACCEPT_GLANCE_MS = 250
+const KEEP_ALIVE_MS = 5000
+const BODY_CAP = 4194304
+const DEFAULT_PORT = 8787
+
+const MCP_SERVER: subcommands.Sub = {
+  name: "mcp-server",
+  args: "",
+  words: "Serve Mercury tools over MCP (stdio or authenticated HTTP)",
+  options: [
+    { flags: "--allow-sovereign", words: "Let the session switch into running without permission prompts (sovereign mode) later; it does not start there" },
+    { flags: "--bind <address>", words: "HTTP listen address (default: 127.0.0.1)" },
+    { flags: "--client <name>", words: "Choose the stdio client named in the token file" },
+    { flags: "--effort <level>", words: "Reasoning effort level (low, medium, high, xhigh, max)" },
+    { flags: "--lead <session-id>", words: "The session addressed by lead" },
+    { flags: "--max-mode <mode>", words: "Permission ceiling for client-owned sessions", choices: ["default", "dontAsk", "implement", "sovereign", "flow", "apollo"] },
+    { flags: "--model <model>", words: "The model for the session" },
+    { flags: "--origin <url>", words: "Allow this HTTPS tunnel origin" },
+    { flags: "--port <port>", words: "HTTP listen port (default: 8787)" },
+    { flags: "--token-file <file>", words: "Read client tokens and their reach from a private JSON file" },
+    { flags: "--transport <transport>", words: "stdio or HTTP", choices: ["stdio", "http"], initial: "stdio" },
+  ],
+  run: mcpServerAction,
+}
+
+type Served = { name: string, expected: string, server: automationServer.Server }
+
+type Http = { allowed: string[], localOrigin: string, publicOrigin: string, served: Served[] }
+
+failure Refused { message: string }
+
+function refused(message: string): Refused {
+  return { message }
+}
+
+function mcpServerAction(_operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+  try {
+    startMcpServer(given)
+    return 0
+  } catch (e: Refused) {
+    screen.error(e.message)
+    return 2
+  }
+}
+
+function realpathOf(path: string): string uses files fails Refused {
+  return files.realpath(path) catch {
+    fail refused(`ENOENT: no such file or directory, realpath '${path}'`)
+  }
+}
+
+function grantsOf(cwd: string, tokenFile: string | null): automationAccess.Grant[] uses files, shell, random fails Refused {
+  if (tokenFile == null) {
+    return [{ name: "mcp-client", token: crypto.base64url(random.bytes(32)), oauth: null, run: false, send: [] }]
+  }
+  const location = paths.relative(gitRoot.style(), cwd, realpathOf(tokenFile)) ?? ""
+  if (location != ".." && !location.startsWith("../") && !location.startsWith("..\\") && !paths.isAbsolute(gitRoot.style(), location)) {
+    fail refused("Keep --token-file outside the project served by MCP")
+  }
+  const info = files.stat(tokenFile) catch {
+    fail refused(`ENOENT: no such file or directory, stat '${tokenFile}'`)
+  }
+  if (info.kind != "file" || files.system() != "windows" && (info.mode & 63) != 0) {
+    fail refused("--token-file must be a private file (chmod 600)")
+  }
+  const text = files.read(tokenFile) catch {
+    fail refused(`EACCES: permission denied, open '${tokenFile}'`)
+  }
+  return automationAccess.parseAccess(text) catch (e: automationAccess.Invalid) {
+    fail refused(e.message)
+  }
+}
+
+function startMcpServer(given: Map<string, string[]>) uses files, shell, screen, network, clock, random, secrets fails Refused {
+  const cwd = realpathOf(processState.getOriginalCwd())
+  if (!trust.isPathTrusted(cwd)) {
+    fail refused("Trust this folder in Mercury before starting mcp-server")
+  }
+  const transport = commandLine.text(given, "transport") ?? "stdio"
+  const bindGiven = commandLine.text(given, "bind")
+  const portGiven = commandLine.text(given, "port")
+  const originGiven = commandLine.text(given, "origin")
+  if (transport == "stdio" && (bindGiven != null || portGiven != null || originGiven != null)) {
+    fail refused("--bind, --port and --origin require --transport http")
+  }
+  const resolved = permissionSetup.initialPermissionModeFromCLI(commandLine.text(given, "maxMode"), false)
+  const notification = resolved.notification
+  if (notification != null) {
+    fail refused(notification)
+  }
+  const grants = grantsOf(cwd, commandLine.text(given, "tokenFile"))
+  let lead = commandLine.text(given, "lead")
+  if (lead == null && grants.some(grant => grant.send.includes("lead"))) {
+    lead = automationAccess.launchingSession(cwd) catch (e: automationAccess.NotYet) {
+      fail refused(`not built yet: ${e.asked}`)
+    }
+  }
+  const options: automationBridge.Options = { cwd, mode: resolved.mode, model: commandLine.text(given, "model") ?? "", effort: commandLine.text(given, "effort") ?? "", allowSovereign: commandLine.on(given, "allowSovereign") }
+  let served: Served[] = []
+  let oauthClients: automationAccess.OAuthClient[] = []
+  for (const grant of grants) {
+    const reach = automationAccess.clientReach(grant, lead) catch (e: automationAccess.Invalid) {
+      fail refused(e.message)
+    }
+    const token = grant.token
+    served.push({ name: grant.name, expected: token == null ? "" : `Bearer ${token}`, server: { options, reach } })
+    const oauth = grant.oauth
+    if (oauth != null) {
+      oauthClients.push({ name: grant.name, run: grant.run, send: reach.send, client_id: oauth.client_id, client_secret: oauth.client_secret, redirect_uris: oauth.redirect_uris })
+    }
+  }
+  if (transport == "stdio") {
+    const named = commandLine.text(given, "client")
+    let selected: Served | null = null
+    for (const entry of served) {
+      if (named != null ? entry.name == named : served.length == 1) {
+        selected = entry
+      }
+    }
+    if (selected == null) {
+      fail refused("Choose a client from --token-file with --client")
+    }
+    serveStdio(selected.server)
+    automationBridge.closeAll()
+    return
+  }
+  const bind = bindGiven ?? "127.0.0.1"
+  const port = portGiven == null ? DEFAULT_PORT : int(portGiven) ?? -1
+  if (port < 0 || port > 65535 || portGiven != null && String(port) != portGiven.trim()) {
+    fail refused("--port must be an integer from 0 to 65535")
+  }
+  let publicOrigin = ""
+  let publicHost = ""
+  if (originGiven != null) {
+    const url = automationAccess.urlOf(originGiven)
+    if (!url.valid || url.protocol != "https:" || url.credentials || url.path != "/" || url.search || url.hash || originGiven.includes("?") || originGiven.includes("#")) {
+      fail refused("--origin must be an HTTPS origin, without a path or credentials")
+    }
+    publicHost = url.hostname
+    publicOrigin = originOf(originGiven)
+  }
+  const bracketed = bind.includes(":") ? `[${bind}]` : bind
+  let allowed: string[] = []
+  for (const host of ["127.0.0.1", "localhost", bracketed, publicHost]) {
+    if (host != "" && !allowed.includes(host)) {
+      allowed.push(host)
+    }
+  }
+  if (bind != "127.0.0.1" && bind != "localhost") {
+    fail refused(`not built yet: listening on ${bind} waits for network.listen on an address other than the loopback one`)
+  }
+  if (port == 0) {
+    fail refused("not built yet: --port 0 waits for network.listen to take a port the system chooses")
+  }
+  if (oauthClients.length > 0) {
+    fail refused("not built yet: an oauth client waits for integrations/mcp/automationGateway")
+  }
+  const listener = network.listen(bind, port) catch (e: network.Taken | network.Untrusted) {
+    fail refused(`listen EADDRINUSE: address already in use ${bind}:${port}`)
+  }
+  const localOrigin = `http://${bracketed}:${port}`
+  if (commandLine.text(given, "tokenFile") == null) {
+    const token = grants[0].token ?? ""
+    screen.error(`Bearer token: ${token}`)
+  }
+  screen.error(`${localOrigin}/mcp`)
+  serveHttp(listener, { allowed, localOrigin, publicOrigin, served })
+}
+
+function originOf(text: string): string {
+  const url = automationAccess.urlOf(text)
+  const scheme = text.indexOf("://")
+  let authority = scheme < 0 ? "" : text.slice(scheme + 3)
+  const slash = authority.indexOf("/")
+  if (slash >= 0) {
+    authority = authority.slice(0, slash)
+  }
+  const colon = authority.lastIndexOf(":")
+  const port = colon >= 0 && !authority.endsWith("]") ? authority.slice(colon + 1) : ""
+  return `${url.protocol}//${url.hostname}${port != "" && port != "443" ? `:${port}` : ""}`
+}
+
+function serveStdio(server: automationServer.Server) uses files, shell, screen, network, clock, random, secrets {
+  let nap = 1
+  while (true) {
+    if (!screen.ready()) {
+      clock.sleep(nap)
+      nap = nap * 2 > READ_NAP_MOST ? READ_NAP_MOST : nap * 2
+      continue
+    }
+    nap = 1
+    const line = screen.readLine()
+    if (line == null) {
+      return
+    }
+    if (line.trim() != "") {
+      answerLater(server, line.trim())
+    }
+  }
+}
+
+door function answerLater(server: automationServer.Server, line: string) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn answerLine(server, line))
+}
+
+function answerLine(server: automationServer.Server, line: string): int uses files, shell, screen, network, clock, random, secrets {
+  const message = wirecore.parse(line)
+  if (message == null || message.kind != "map") {
+    return 0
+  }
+  const id = message.map.get("id")
+  const method = wirecore.text(message, "method")
+  if (id == null || method == "") {
+    return 0
+  }
+  screen.print(automationServer.reply(id, automationServer.serve(server, method, wirecore.at(message, "params"))))
+  return 0
+}
+
+function serveHttp(listener: int, http: Http) uses files, shell, screen, network, clock, random, secrets {
+  while (true) {
+    let fd = -1
+    try {
+      fd = network.accept(listener, ACCEPT_GLANCE_MS)
+    } catch (e: network.TimedOut) {
+      continue
+    } catch (e: network.Closed) {
+      return
+    }
+    connected(fd, http)
+  }
+}
+
+door function connected(fd: int, http: Http) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn conversation(fd, http))
+}
+
+function conversation(fd: int, http: Http): int uses files, shell, screen, network, clock, random, secrets {
+  let w = listener.wire(fd)
+  while (true) {
+    const read = listener.readRequest(w, KEEP_ALIVE_MS, BODY_CAP)
+    if (read.kind == "ended") {
+      break
+    }
+    if (read.kind == "bad") {
+      listener.written(fd, { status: read.status, headers: [], body: "", close: true }, "GET", clock.now())
+      break
+    }
+    const r = read.request
+    let answer = respond(http, r)
+    answer.close = answer.close || r.close
+    if (!listener.written(fd, answer, r.method, clock.now()) || answer.close) {
+      break
+    }
+  }
+  network.close(fd)
+  return 0
+}
+
+function plain(status: int, text: string, extra: [string, string][]): listener.Answer {
+  let headers: [string, string][] = [["content-type", "text/plain"]]
+  for (const pair of extra) {
+    headers.push(pair)
+  }
+  return { status, headers, body: text, close: false }
+}
+
+function rpcFailure(status: int, code: int, message: string, id: json.Value, extra: [string, string][]): listener.Answer {
+  let error: Map<string, json.Value> = new Map()
+  error.set("code", { kind: "int", int: code })
+  error.set("message", { kind: "string", string: message })
+  let body: Map<string, json.Value> = new Map()
+  body.set("jsonrpc", { kind: "string", string: "2.0" })
+  body.set("error", { kind: "map", map: error })
+  body.set("id", id)
+  let headers: [string, string][] = []
+  for (const pair of extra) {
+    headers.push(pair)
+  }
+  headers.push(["content-type", "application/json"])
+  return { status, headers, body: json.stringify({ kind: "map", map: body }), close: false }
+}
+
+function hostnameOf(host: string): string {
+  if (host.startsWith("[")) {
+    const close = host.indexOf("]")
+    return close < 0 ? "" : host.slice(0, close + 1).toLowerCase()
+  }
+  const colon = host.indexOf(":")
+  return (colon < 0 ? host : host.slice(0, colon)).toLowerCase()
+}
+
+function same(a: string, b: string): bool {
+  if (a.length != b.length) {
+    return false
+  }
+  let diff = 0
+  for (let i = 0; i < a.length; i += 1) {
+    diff = diff | a.charCodeAt(i) ^ b.charCodeAt(i)
+  }
+  return diff == 0
+}
+
+function respond(http: Http, r: listener.Request): listener.Answer uses files, shell, screen, network, clock, random, secrets {
+  const host = listener.one(r, "host")
+  if (host == null || !http.allowed.includes(hostnameOf(host))) {
+    return plain(403, "Host not allowed", [])
+  }
+  const origin = listener.one(r, "origin")
+  if (origin != null && origin != http.localOrigin && (http.publicOrigin == "" || origin != http.publicOrigin)) {
+    return plain(403, "Origin not allowed", [])
+  }
+  if (!r.target.startsWith("/") || r.target.startsWith("//")) {
+    return plain(404, "Not found", [])
+  }
+  if (r.target != "/mcp") {
+    return plain(404, "Not found", [])
+  }
+  const authorization = listener.one(r, "authorization") ?? ""
+  let selected: Served | null = null
+  for (const entry of http.served) {
+    if (entry.expected != "" && same(authorization, entry.expected)) {
+      selected = entry
+    }
+  }
+  if (selected == null) {
+    return plain(401, "Bearer token required", [["www-authenticate", "Bearer"]])
+  }
+  return handled(selected.server, r)
+}
+
+function mediaType(value: string | null): string {
+  if (value == null) {
+    return ""
+  }
+  const semi = value.indexOf(";")
+  return (semi < 0 ? value : value.slice(0, semi)).trim().toLowerCase()
+}
+
+function accepts(r: listener.Request): bool {
+  let json = false
+  let stream = false
+  for (const value of listener.all(r, "accept")) {
+    for (const part of value.split(",")) {
+      const kind = mediaType(part)
+      json = json || kind == "application/json"
+      stream = stream || kind == "text/event-stream"
+    }
+  }
+  return json && stream
+}
+
+function mismatch(id: json.Value, body: string, header: string): listener.Answer {
+  let detail: Map<string, json.Value> = new Map()
+  detail.set("header", { kind: "string", string: header })
+  detail.set("body", { kind: "string", string: body })
+  let data: Map<string, json.Value> = new Map()
+  data.set("mismatch", { kind: "map", map: detail })
+  let error: Map<string, json.Value> = new Map()
+  error.set("code", { kind: "int", int: -32020 })
+  error.set("message", { kind: "string", string: `Bad Request: the request headers and body disagree: ${body}` })
+  error.set("data", { kind: "map", map: data })
+  let out: Map<string, json.Value> = new Map()
+  out.set("jsonrpc", { kind: "string", string: "2.0" })
+  out.set("error", { kind: "map", map: error })
+  out.set("id", id)
+  return { status: 400, headers: [["content-type", "application/json"]], body: json.stringify({ kind: "map", map: out }), close: false }
+}
+
+function modern(server: automationServer.Server, r: listener.Request, message: json.Value, claimed: string): listener.Answer uses files, shell, screen, network, clock, random, secrets {
+  const id = wirecore.at(message, "id")
+  const method = wirecore.text(message, "method")
+  const params = wirecore.at(message, "params")
+  const version = listener.one(r, "mcp-protocol-version")
+  if (version == null) {
+    return mismatch(id, `the body envelope names protocol version ${claimed} but the required MCP-Protocol-Version header is absent`, "(missing)")
+  }
+  if (version != claimed) {
+    return mismatch(id, `the body envelope names protocol version ${claimed} but the MCP-Protocol-Version header names ${version}`, version)
+  }
+  const named = listener.one(r, "mcp-method")
+  if (named == null) {
+    return mismatch(id, `the body names method ${method} but the required Mcp-Method header is absent`, "(missing)")
+  }
+  if (named != method) {
+    return mismatch(id, `the body names method ${method} but the Mcp-Method header names ${named}`, named)
+  }
+  const field = method == "tools/call" || method == "prompts/get" ? "name" : method == "resources/read" ? "uri" : ""
+  const carried = wirecore.at(params, field)
+  if (field != "" && id != null && carried != null && carried.kind == "string") {
+    const header = listener.one(r, "mcp-name")
+    if (header == null) {
+      return mismatch(id, `the body carries params.${field}="${carried.string}" but the required Mcp-Name header is absent`, "(missing)")
+    }
+    const given = header.trim()
+    let decoded: string | null = given
+    if (given.startsWith("=?base64?") && given.endsWith("?=") && given.length >= 11) {
+      const bytes = wirebase64.decode(given.slice(9, given.length - 2))
+      decoded = bytes == null ? null : String.fromCharCode(...bytes)
+    }
+    if (decoded == null) {
+      return mismatch(id, "the Mcp-Name header carries an invalid Base64 sentinel value", given)
+    }
+    if (decoded != carried.string) {
+      return mismatch(id, `the body carries params.${field}="${carried.string}" but the Mcp-Name header names "${decoded}"`, given)
+    }
+  }
+  if (id == null) {
+    return { status: 202, headers: [], body: "", close: false }
+  }
+  const out = automationServer.serve(server, method, params)
+  return { status: out.status, headers: [["content-type", "application/json"]], body: automationServer.reply(id, out), close: false }
+}
+
+function handled(server: automationServer.Server, r: listener.Request): listener.Answer uses files, shell, screen, network, clock, random, secrets {
+  if (r.method != "POST") {
+    return rpcFailure(405, -32000, "Method not allowed.", null, [["allow", "POST"]])
+  }
+  if (mediaType(listener.one(r, "content-type")) != "application/json") {
+    return rpcFailure(415, -32000, "Unsupported Media Type: Content-Type must be application/json", null, [])
+  }
+  if (r.oversize) {
+    return rpcFailure(413, -32000, `Request body too large: the limit is ${BODY_CAP} bytes`, null, [])
+  }
+  const message = wirecore.parse(r.body)
+  const claimed = message != null && message.kind == "map" ? automationServer.claimedVersion(wirecore.at(message, "params")) : null
+  if (claimed != null) {
+    return modern(server, r, message, claimed)
+  }
+  if (!accepts(r)) {
+    return rpcFailure(406, -32000, "Not Acceptable: Client must accept both application/json and text/event-stream", null, [])
+  }
+  if (message == null) {
+    return rpcFailure(400, -32700, "Parse error: Invalid JSON", null, [])
+  }
+  const batch = message.kind == "list" ? message.list : [message]
+  let events: string[] = []
+  for (const each of batch) {
+    const id = wirecore.at(each, "id")
+    const method = wirecore.text(each, "method")
+    if (id != null && method != "") {
+      events.push(`event: message\ndata: ${automationServer.reply(id, automationServer.serve(server, method, wirecore.at(each, "params")))}\n\n`)
+    }
+  }
+  if (events.length == 0) {
+    return { status: 202, headers: [], body: "", close: false }
+  }
+  return { status: 200, headers: [["cache-control", "no-cache, no-transform"], ["content-type", "text/event-stream"], ["x-accel-buffering", "no"]], body: events.join(""), close: false }
+}

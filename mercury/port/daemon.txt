@@ -213,3 +213,4 @@ src/daemon/concourse-workers/sessionKind.ts -> mercury/daemon/concourse-workers/
 src/daemon/concourse-workers/workerIdentity.ts -> mercury/daemon/concourse-workers/workerIdentity.qk (askWorkerPidStarts not needed: a start token is read when it is asked, with no cache to warm)
 src/daemon/switchboard/sessionReceipts.ts -> mercury/daemon/switchboard/sessionReceipts.qk (missing: the /clear model and note receipts)
 src/daemon/saturn/saturnAccount.ts -> mercury/daemon/saturn/saturnAccount.qk
+src/daemon/runner/projectQuery.ts -> mercury/daemon/runner/projectQuery.qk (NotYet inside: a saved session's rows wait for sessions/transcripts/transcriptReader readTranscriptChainSince)

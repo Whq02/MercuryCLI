@@ -13,7 +13,7 @@ const COMMANDS: commandLine.Term[] = [
   { term: "install [options]", words: "Install the release archive this command runs from, for your user only (a stable `quicksilver` command and its managed launcher shims); a build tree is refused", waits: "platform/update" },
   { term: "lsp", words: "Language servers: list the ones Mercury knows (the catalogue), install one", page: lspPage },
   { term: "mcp", words: "Manage MCP servers", page: mcpPage },
-  { term: "mcp-server [options]", words: "Serve Mercury tools over MCP (stdio or authenticated HTTP)", waits: "integrations/mcp/automationServer, automationBridge, automationAccess and automationGateway" },
+  { term: "mcp-server [options]", words: "Serve Mercury tools over MCP (stdio or authenticated HTTP)", page: mcpServerPage },
   { term: "models [options]", words: "Print the models the signed-in accounts reach (the mercury://models reference)", waits: "integrations/resources/adapters/modelsAdapter (mercury://models)" },
   { term: "roster [options]", words: "Print the agent inventory", page: rosterPage },
   { term: "run [options] [prompt]", words: "Run a prompt without a terminal UI; use only in directories you trust", page: sessionDoors.runPage },
@@ -39,6 +39,10 @@ function mcpPage(): commandLine.Page {
 
 function sessionsPage(): commandLine.Page {
   return subcommands.groupPage(sessionsVerb.GROUP)
+}
+
+function mcpServerPage(): commandLine.Page {
+  return subcommands.alonePage(mcpServerVerb.MCP_SERVER)
 }
 
 function rosterPage(): commandLine.Page {
