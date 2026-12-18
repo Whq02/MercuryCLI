@@ -87,11 +87,11 @@ function note(h: int, path: int, line: int): int {
   if (had < 0) {
     return fd < 0 ? fd : closed(h, fd, had)
   }
-  const end = finished(had)
+  const end = finished(rt_heap.noted(h, had))
   if (end < 0) {
     return closed(h, fd, REFUSED)
   }
-  const ending = rt_text.make(h, 1)
+  const ending = rt_heap.noted(h, rt_text.make(h, 1))
   store8(ending + layout.TEXT, 10)
   if ((end != load(had + layout.LENGTH) && rt_os.jobTrim(fd, end) != 0) || rt_stream.send(fd, line + layout.TEXT, load(line + layout.LENGTH)) != 0 || rt_stream.send(fd, ending + layout.TEXT, 1) != 0 || rt_os.jobSync(fd) != 0) {
     return closed(h, fd, REFUSED)
