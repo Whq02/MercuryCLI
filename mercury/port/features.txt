@@ -249,3 +249,4 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - a GPT tool call with its reasoning replayed · a GPT turn with a tool call · wires/responses, models/roads/openai · equal (gptcall on the stand-in, eef592040; the craft apps' tools differ as not in this port)
 - GPT's notes after a reply (content filter, INCOMPLETE, unknown items, empty reply) · a GPT reply that ends so · models/roads/openai/call-model/attemptSettle · not seen
 - Amazon Bedrock refusals (not on the list, region, key, access, quota) · a bedrock/ model · models/roads/bedrock/bedrockCallModel · not seen
+- a crewmate that goes silent is stopped · MERCURY_AGENT_IDLE_MINUTES (15), a crewmate with no event for that long fails with `no progress for …` · tools/crewmate/crewmateWatch.qk · equal beside today's for a tool that hangs (the count of progress events differs: ours counts its own stream events); the request sent once more not seen

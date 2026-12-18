@@ -28,6 +28,7 @@ function faulted(name: string, what: string): int uses files, shell, screen, net
   if (agent == null || kept == null) {
     return 1
   }
+  crewmateWatch.disarmed(name)
   crew.blame(name, what)
   governor.releaseSeat(name)
   settle(name, agent, 1, kept.history, clock.now(), 0, 0)
@@ -52,6 +53,7 @@ function oneTurn(name: string, text: string, opening: dialog.Part[]): int uses f
     settle(name, agent, 1, first.history, began, 0, 0)
     return 1
   }
+  crewmateWatch.guarded(name, crewmateWatch.armed(name, crewmateWatch.crewmateIdleLimitMs(), began))
   let request = crew.asked(first.on.selector, name, first.on.effort)
   request.history = first.history
   let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "", fold: makeRequest.unrecorded() }
@@ -73,6 +75,10 @@ function oneTurn(name: string, text: string, opening: dialog.Part[]): int uses f
   killShellTasks.killShellTasksForCrewmate(name)
   crew.spoken(session.crew, request.history)
   const after = crew.seatFacts(name)
+  const watched = crewmateWatch.disarmed(name)
+  if (watched != null && watched.stalled) {
+    status = 1
+  }
   settle(name, agent, status, request.history, began, after == null ? 0 : after.spent - spentBefore, after == null ? 0 : after.tools - toolsBefore)
   return status
 }
