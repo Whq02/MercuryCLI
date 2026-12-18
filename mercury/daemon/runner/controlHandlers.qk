@@ -6,13 +6,85 @@ function refusedRewind(mode: string, refusal: string, detail: string): json.Valu
   return { kind: "map", map: { outcome: str("refused"), mode: str(mode), refusal: str(refusal), detail: str(detail) } }
 }
 
-function operatorTurnIn(record: string, messageId: string): bool uses files {
-  for (const turn of transcriptReader.history(record)) {
-    if (turn.role == "user" && turn.id == messageId) {
-      return true
+function operatorTurnAt(history: dialog.Turn[], messageId: string): int {
+  for (let i = 0; i < history.length; i += 1) {
+    const turn = history[i]
+    if (turn.role == "user" && turn.id == messageId && turn.parts.some(part => part.kind == "image" || part.kind == "document" || (part.kind == "text" && part.meta != true))) {
+      return i
     }
   }
-  return false
+  return -1
+}
+
+function flagged(params: json.Value, key: string): bool {
+  const flag = wirecore.at(params, key)
+  return flag != null && flag.kind == "bool" && flag.bool
+}
+
+function codeOf(result: fileHistory.RestoreResult): json.Value {
+  return { kind: "map", map: { files_changed: { kind: "list", list: result.changed.map(p => str(p)) }, insertions: { kind: "int", int: result.insertions }, deletions: { kind: "int", int: result.deletions } } }
+}
+
+function handleRewindSession(params: json.Value): json.Value uses files, shell, clock, random {
+  const live = runnerPorts.state()
+  const mode = wirecore.text(params, "mode")
+  const id = wirecore.text(params, "user_message_id")
+  const dryRun = flagged(params, "dry_run")
+  if (live.inFlight) {
+    return refusedRewind(mode, "turn-active", "a turn is running in this session \u{2014} press esc to stop it, then /rewind again")
+  }
+  const history: dialog.Turn[] = live.record == "" ? [] : transcriptReader.history(live.record)
+  const turnIndex = operatorTurnAt(history, id)
+  if (turnIndex == -1) {
+    return refusedRewind(mode, "not-found", "that point is not in this session's conversation")
+  }
+  const wantsCode = mode == "code" || mode == "both"
+  const wantsConversation = mode == "conversation" || mode == "both"
+  if (wantsConversation) {
+    const boundary = systemMessages.findLastFoldBoundaryIndex(history)
+    if (boundary != -1 && turnIndex <= boundary) {
+      return refusedRewind(mode, "before-compaction", "that point lies before the last compaction fold \u{2014} its summary cannot be unpicked; pick a later point or /clear")
+    }
+  }
+  let receipt: Map<string, json.Value> = new Map()
+  receipt.set("outcome", str("applied"))
+  receipt.set("mode", str(mode))
+  if (dryRun) {
+    receipt.set("dry_run", { kind: "bool", bool: true })
+  }
+  let restoredFiles = -1
+  if (wantsCode) {
+    if (!fileHistory.fileHistoryEnabled()) {
+      const why = fileHistory.fileCheckpointSource() == "headless" ? "a hosted run asks for them with file_checkpoints on initialize" : "Settings \u{203a} File checkpointing"
+      return refusedRewind(mode, "capture-off", `file checkpoints are off for this session (${why}) \u{2014} the conversation can still be restored`)
+    }
+    if (!fileHistory.fileHistoryCanRestore(id)) {
+      return refusedRewind(mode, "no-checkpoint", "no saved files at this point \u{2014} the checkpoint store holds nothing for it")
+    }
+    const restored = fileHistory.fileHistoryRestore(id, { dryRun, ownerKey: `rewind:${id}`, seat: "", filePath: null, undo: false })
+    if (!restored.ok) {
+      return refusedRewind(mode, restored.kind == "" ? "restore-failed" : restored.kind, restored.detail)
+    }
+    receipt.set("code", codeOf(restored))
+    restoredFiles = restored.changed.length
+    if (!wantsConversation && restoredFiles == 0) {
+      receipt.set("outcome", str("noop"))
+      receipt.set("detail", str("the files already match this point \u{2014} nothing to restore"))
+      return { kind: "map", map: receipt }
+    }
+  }
+  if (wantsConversation) {
+    const removed = history.length - turnIndex
+    const conversation: json.Value = { kind: "map", map: { turn_uuid: str(id), removed: { kind: "int", int: removed } } }
+    if (!dryRun && !transcriptsWriter.kept(live.record, transcriptsWriter.rewound(id, [checkpointRewind.createOperatorRewindRecordMessage(id, removed, clock.now())]))) {
+      receipt.set("outcome", str("refused"))
+      receipt.set("refusal", str("restore-failed"))
+      receipt.set("detail", str(`${restoredFiles < 0 ? "" : `the files were restored (${restoredFiles}); `}the conversation boundary could not be written to the transcript \u{2014} try again`))
+      return { kind: "map", map: receipt }
+    }
+    receipt.set("conversation", conversation)
+  }
+  return { kind: "map", map: receipt }
 }
 
 function handleFileRestoreSession(params: json.Value): json.Value uses files, shell, clock, random {
@@ -29,11 +101,10 @@ function handleFileRestoreSession(params: json.Value): json.Value uses files, sh
   if (undo && (standing == null || standing.messageId != id)) {
     return refusedRewind("code", "no-checkpoint", "there is no rewind to undo before this prompt")
   }
-  if (!undo && (live.record == "" || !operatorTurnIn(live.record, id))) {
+  if (!undo && (live.record == "" || operatorTurnAt(transcriptReader.history(live.record), id) == -1)) {
     return refusedRewind("code", "not-found", "that point is not in this session's conversation")
   }
-  const dry = wirecore.at(params, "dry_run")
-  const dryRun = dry != null && dry.kind == "bool" && dry.bool
+  const dryRun = flagged(params, "dry_run")
   const path = wirecore.text(params, "file_path")
   const result = fileHistory.fileHistoryRestore(id, { dryRun, ownerKey: `rewind:${id}`, seat: "", filePath: undo || path == "" ? null : path, undo })
   if (!result.ok) {
@@ -45,7 +116,7 @@ function handleFileRestoreSession(params: json.Value): json.Value uses files, sh
   if (result.dryRun) {
     out.set("dry_run", { kind: "bool", bool: true })
   }
-  out.set("code", { kind: "map", map: { files_changed: { kind: "list", list: result.changed.map(p => str(p)) }, insertions: { kind: "int", int: result.insertions }, deletions: { kind: "int", int: result.deletions } } })
+  out.set("code", codeOf(result))
   return { kind: "map", map: out }
 }
 

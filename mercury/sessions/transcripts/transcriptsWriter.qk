@@ -241,6 +241,9 @@ function recordsOf(record: string, text: string, line: string): string[] uses fi
       out.push(encoded(tail, meta("clear", fields), now))
     case "fold":
       folds(text, line, tail, now, out)
+    case "rewound":
+      tail.parent = note.turn
+      messagesOf(tail, note.turns, now, out)
     case "merge":
       let fields: Map<string, json.Value> = new Map()
       fields.set("at", note.at)
@@ -438,6 +441,15 @@ function aside(path: string, suffix: string): string uses files fails NotFound |
 
 function partNote(turn: int, turns: dialog.Turn[], user: int, model: int): string {
   let out: string[] = [`{"kind":"part","turn":${turn},"user":${user},"model":${model},"turns":[`]
+  turned(turns, out)
+  out.push("]}")
+  return out.join("")
+}
+
+function rewound(turn: string, turns: dialog.Turn[]): string {
+  let out: string[] = ["{\"kind\":\"rewound\""]
+  text("turn", turn, out)
+  out.push(",\"turns\":[")
   turned(turns, out)
   out.push("]}")
   return out.join("")

@@ -1,3 +1,5 @@
+const QUOTED = regex.compile("[\"\\p{Cc}]", "u")
+
 const ASK = 5s
 
 let standing = ""
@@ -81,4 +83,12 @@ door function seatFolder(seat: string): string {
 function getCwd(seat: string): string uses files, shell {
   const folder = seat == "" ? "" : seatFolder(seat)
   return folder == "" ? getOriginalCwd() : folder
+}
+
+function shellDirectoryLeftByCd(seat: string): string | null uses files, shell {
+  const directory = shellExec.shellCwdLeftByCd(seat)
+  if (directory == null) {
+    return null
+  }
+  return `The shell's working directory is still where an earlier cd left it: ${regex.test(QUOTED, directory) ? json.stringify({ kind: "string", string: directory }) : directory}`
 }

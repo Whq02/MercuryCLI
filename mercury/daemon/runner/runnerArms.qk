@@ -18,9 +18,13 @@ function initialize(params: json.Value): json.Value uses files, shell, screen, n
   }
   runnerMethods.checkProtocol(params.protocol)
   runnerPorts.capable(params.capabilities)
+  const checkpoints = params.file_checkpoints
+  if (checkpoints != null) {
+    fileHistory.requestFileCheckpoints(checkpoints)
+  }
   runnerRows.arm(runnerPorts.state().sessionId, params.capabilities.partial_rows)
   const live = runnerPorts.state()
-  const answer = runnerMethods.initializeResultOf(live.awaitingClaim ? null : live.sessionId, { capture: false, source: "headless" }, product.MERCURY_VERSION, shell.self())
+  const answer = runnerMethods.initializeResultOf(live.awaitingClaim ? null : live.sessionId, { capture: fileHistory.fileHistoryEnabled(), source: fileHistory.fileCheckpointSource() }, product.MERCURY_VERSION, shell.self())
   if (offer == null || offer.kind != "bool" || !offer.bool || answer == null || answer.kind != "map") {
     return answer
   }
@@ -133,10 +137,11 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "session/set_mode": return setMode(asked.params)
     case "session/leave": return leave()
     case "session/quiesce": return quiesce(asked.params)
+    case "session/rewind": return controlHandlers.handleRewindSession(asked.params)
     case "session/file_restore": return controlHandlers.handleFileRestoreSession(asked.params)
   }
   const refusal = wireErrors.methodNotFound(method)
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/set_model", "session/set_effort", "session/set_mode", "session/leave", "session/quiesce", "session/file_restore"]
+const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/set_model", "session/set_effort", "session/set_mode", "session/leave", "session/quiesce", "session/rewind", "session/file_restore"]

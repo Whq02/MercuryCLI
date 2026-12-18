@@ -179,3 +179,7 @@ function buildRewindRecordIfSettled(round: dialog.Turn[], calls: dialog.Part[], 
 function createSettleGuardWarning(active: ActiveCheckpoint): dialog.Part {
   return { kind: "text", id: "", text: prompts.checkpointSettleWarning(active.goal), meta: true }
 }
+
+function createOperatorRewindRecordMessage(turnUuid: string, removed: int, at: int): dialog.Turn uses files, shell {
+  return { role: "user", parts: [{ kind: "text", id: "", text: prompts.operatorRewindRecord(turnUuid, removed, filesCwd.shellDirectoryLeftByCd("")), meta: true }], at }
+}

@@ -128,6 +128,7 @@ function fold(text: string): Folded fails json.BadJson | json.Mismatch {
     chain = conversationRecovery.deserializeMessages(chain, turnEnd, turnOpen)
   }
   past.fileHistorySnapshots = fileHistorySnapshotChain(snapshots, chain)
+  chain = withoutOperatorRewinds(chain)
   let history = transcriptMessages.turnsOfRows(chain)
   const summary = chain.find(row => rowGraph.typeOf(row) == "user" && !entryCodec.yes(row.get("isVirtual")))
   if (past.entries.length > 0 && history.length > 0 && summary != null && entryCodec.yes(summary.get("isCompactSummary")) && history[0].parts.length > 0) {
@@ -138,6 +139,41 @@ function fold(text: string): Folded fails json.BadJson | json.Mismatch {
   }
   past.history = history
   return { past, own: ownLast }
+}
+
+function withoutOperatorRewinds(chain: Map<string, json.Value>[]): Map<string, json.Value>[] {
+  let excluded: int[] = []
+  for (let at = 0; at < chain.length; at += 1) {
+    if (rowGraph.typeOf(chain[at]) != "user" || !entryCodec.yes(chain[at].get("isMeta"))) {
+      continue
+    }
+    const said = transcriptMessages.turnsOfRows([chain[at]])
+    const record = said.length == 0 ? "" : checkpointRewind.textOf(said[0])
+    const turnId = record.startsWith(`<${prompts.REWIND_RECORD_TAG}`) ? checkpointRewind.attributeOf(record, "turn") : ""
+    if (turnId == "") {
+      continue
+    }
+    let from = at
+    for (let i = 0; i < at; i += 1) {
+      if (rowGraph.uuidOf(chain[i]) == turnId) {
+        from = i
+        break
+      }
+    }
+    for (let i = from; i <= at; i += 1) {
+      excluded.push(i)
+    }
+  }
+  if (excluded.length == 0) {
+    return chain
+  }
+  let kept: Map<string, json.Value>[] = []
+  for (let i = 0; i < chain.length; i += 1) {
+    if (!excluded.includes(i)) {
+      kept.push(chain[i])
+    }
+  }
+  return kept
 }
 
 function recall(before: string): transcriptReader.Past fails json.BadJson | json.Mismatch {

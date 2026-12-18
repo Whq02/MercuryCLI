@@ -85,6 +85,17 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
     out.set("pendingScheduleEdits", valueOf(json.stringify(edits)))
   }
   out.set("streamIdleTimeoutMs", num(streamIdleBudget.streamIdleTimeoutMsForRoute(routeLaw.declaredRouteOf(live.selector), null)))
+  const checkpoints = fileHistory.fileHistoryState()
+  let fileCheckpoints: Map<string, json.Value> = new Map()
+  fileCheckpoints.set("capture", { kind: "bool", bool: fileHistory.fileHistoryEnabled() })
+  fileCheckpoints.set("source", str(fileHistory.fileCheckpointSource()))
+  fileCheckpoints.set("restorable", { kind: "list", list: checkpoints.snapshots.map(snapshot => str(snapshot.messageId)) })
+  fileCheckpoints.set("files", { kind: "list", list: checkpoints.trackedFiles.sorted((a, b) => a < b ? -1 : a > b ? 1 : 0).map(path => str(path)) })
+  const undo = checkpoints.rewindUndo
+  if (undo != null) {
+    fileCheckpoints.set("undo", str(undo.messageId))
+  }
+  out.set("fileCheckpoints", { kind: "map", map: fileCheckpoints })
   const tree = artifactIdentity.runningBuildTree()
   if (tree != null) {
     out.set("buildTree", str(tree))

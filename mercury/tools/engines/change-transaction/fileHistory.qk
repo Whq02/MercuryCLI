@@ -24,11 +24,34 @@ door function putFileHistoryState(next: FileHistoryState) {
   history = next
 }
 
-function fileHistoryEnabled(): bool uses files, shell, clock {
-  if (processState.getIsNonInteractiveSession()) {
-    return false
+let requested = false
+
+door function requestFileCheckpoints(on: bool) {
+  requested = on
+}
+
+door function fileCheckpointsRequested(): bool {
+  return requested
+}
+
+type FileCheckpointSource = "interactive" | "seat" | "initialize" | "setting" | "headless"
+
+function fileCheckpointSource(): FileCheckpointSource uses files, shell, clock {
+  if (!processState.getIsNonInteractiveSession()) {
+    return globalConfig.getGlobalConfig().fileCheckpointingEnabled == false ? "setting" : "interactive"
   }
-  return globalConfig.getGlobalConfig().fileCheckpointingEnabled != false
+  if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" && !fileCheckpointsRequested()) {
+    return "headless"
+  }
+  if (globalConfig.getGlobalConfig().fileCheckpointingEnabled == false) {
+    return "setting"
+  }
+  return flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1" ? "seat" : "initialize"
+}
+
+function fileHistoryEnabled(): bool uses files, shell, clock {
+  const source = fileCheckpointSource()
+  return source == "interactive" || source == "seat" || source == "initialize"
 }
 
 function toTrackingKey(filePath: string): string uses files, shell {

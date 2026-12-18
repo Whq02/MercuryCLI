@@ -34,12 +34,12 @@ function rewind(id: string, req: connectorTypes.RewindRequestV1, now: int): conn
   }
   const refusal = controlCarrier.said(reply, "refusal")
   const detail = controlCarrier.said(reply, "detail")
-  const code = controlCarrier.said(reply, "code")
+  const code = reply.fields.get("code")
   let receipt: connectorTypes.RewindReceiptV1 = { outcome, mode: req.mode }
   receipt.refusal = refusal != "" ? refusal : null
   receipt.detail = detail != "" ? detail : null
   receipt.dryRun = controlCarrier.yes(reply, "dryRun") ? true : null
-  receipt.code = code != "" ? code : null
+  receipt.code = code == null ? null : json.stringify(code)
   receipt.conversation = reply.fields.get("conversation")
   if (outcome == "applied" && receipt.conversation != null && receipt.dryRun != true) {
     daemonConnector.beat(id, now)
