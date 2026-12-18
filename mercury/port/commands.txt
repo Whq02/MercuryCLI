@@ -62,7 +62,7 @@ src/commands/kill/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/kill/kill.ts -> mercury/commands/kill/killCommand.qk
 src/commands/kill/unkill.ts -> mercury/commands/kill/unkillCommand.qk
 src/commands/llmhost/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/llmhost/llmhost.tsx -> mercury/commands/llmhost/llmhostCommand.qk (NotYet inside)
+src/commands/llmhost/llmhost.tsx -> mercury/commands/llmhost/llmhostCommand.qk (the road runs as a kept job beside the popup)
 src/commands/localsetup/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/localsetup/localsetup.tsx -> mercury/commands/localsetup/localsetupCommand.qk (NotYet inside)
 src/commands/lsp/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -240,3 +240,4 @@ src/commands/verbs/installVerb.ts -> mercury/commands/verbs/installVerb.qk (a re
 src/commands/cloud/words.ts -> mercury/commands/cloud/cloudWords.qk
 src/commands/cloud/vendorKeys.ts -> mercury/commands/cloud/vendorKeys.qk (no vendor needs a tool of its own installed here, Modal included, so there is no setup step before the key)
 src/commands/model/picker/ChoicePicker.tsx -> mercury/commands/model/picker/ChoicePicker.qk (a named compat row's retry waits with DefaultPicker's)
+src/commands/llmhost/LlmHostDialog.tsx -> mercury/commands/llmhost/LlmHostDialog.qk (a list question draws the framed model picker; the road asks by polling the dialog's answer and answers WOKEN when its reads change; the Hugging Face sign-in card waits for models/sign-in/flow-cards/HuggingfaceConnect)
