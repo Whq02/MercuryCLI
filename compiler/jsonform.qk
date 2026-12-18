@@ -446,7 +446,8 @@ function out(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: str
 
 function cases(t: schema.Tree, b: schema.Table, ty: string): int[] {
   const decl = bindings.found(b, ty)
-  const arms = decl >= 0 && t.nodes[decl].tag == tag.TYPE_DECL && (ty.startsWith("{") || t.files[syntax.unit(t, t.nodes[decl].tok)].supplied) ? ast.typeDeclArms(t, decl) : []
+  const file = decl < 0 ? -1 : syntax.unit(t, t.nodes[decl].tok)
+  const arms = decl >= 0 && t.nodes[decl].tag == tag.TYPE_DECL && (ty.startsWith("{") || t.files[file].supplied || !t.files[file].path.startsWith("compiler/")) ? ast.typeDeclArms(t, decl) : []
   const field = arms.length > 0 ? records.discriminant(t, arms[0]) : ""
   let labels: Map<string, bool> = new Map()
   for (const arm of arms) {
