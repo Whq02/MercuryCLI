@@ -129,36 +129,20 @@ function declaredIds(): string[] {
   return [...DISPLAY_NAMES.keys()]
 }
 
-function getDefaultHaikuModel(): string uses shell {
-  const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_HAIKU_MODEL")
-  if (pin != null && pin != "") {
-    return pin
-  }
-  return ALIASES.get("haiku") ?? ""
+function getDefaultHaikuModel(): string uses files, shell {
+  return modelNames.getDefaultHaikuModel()
 }
 
-function getDefaultSonnetModel(): string uses shell {
-  const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_SONNET_MODEL")
-  if (pin != null && pin != "") {
-    return pin
-  }
-  return ALIASES.get("sonnet") ?? ""
+function getDefaultSonnetModel(): string uses files, shell {
+  return modelNames.getDefaultSonnetModel()
 }
 
-function getDefaultOpusModel(): string uses shell {
-  const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_OPUS_MODEL")
-  if (pin != null && pin != "") {
-    return pin
-  }
-  return ALIASES.get("opus") ?? ""
+function getDefaultOpusModel(): string uses files, shell {
+  return modelNames.getDefaultOpusModel()
 }
 
-function getDefaultFableModel(): string uses shell {
-  const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_FABLE_MODEL")
-  if (pin != null && pin != "") {
-    return pin
-  }
-  return ALIASES.get("fable") ?? ""
+function getDefaultFableModel(): string uses files, shell {
+  return modelNames.getDefaultFableModel()
 }
 
 function getDefaultEngineModelSetting(): string uses files, shell, secrets {

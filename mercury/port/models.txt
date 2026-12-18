@@ -756,3 +756,5 @@ src/models/facts/check1mAccess.ts -> mercury/models/facts/check1mAccess.qk
 src/models/facts/deadThinkingPlaceholder.ts -> mercury/prompts.qk (folded: DEAD_THINKING_PLACEHOLDER; its readers compare a text part with it)
 src/models/facts/providerRoute.ts -> mercury/route.qk (folded: a route is a target's family string; routeLaw names each)
 src/models/facts/tokenEstimation.ts -> mercury/models/facts/tokenEstimation.qk (the rough estimates are engine/context-window/roughTokenEstimation's; the count request is anthropicDocumentCount.countTokensAnswer; the create probe goes through withRetry.receive, which records its cost)
+src/models/facts/modelNames.ts -> mercury/models/facts/modelNames.qk (engineModel's default models call it; factsCapabilities.getCanonicalName keeps its own copy without the pins' overrides)
+src/models/facts/pinnedModelIds.ts -> mercury/models/facts/pinnedModelIds.qk

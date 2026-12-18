@@ -72,7 +72,7 @@ function buildProviderSnapshot(): ProviderRow[] uses files, shell, secrets {
 
 type ProviderModelRef = { provider: string, model: string, modelClass: string, effort: string, contextWindow: int }
 
-function anthropicClassDefaultModel(modelClass: string): string uses shell {
+function anthropicClassDefaultModel(modelClass: string): string uses shell, files {
   if (modelClass == "opus") {
     return engineModel.getDefaultOpusModel()
   }

@@ -4,7 +4,7 @@ type Eligibility = { eligible: bool, reason: string | null }
 
 type CacheRequest = { ownerKey: string, startedAt: int, ttl: cacheClockCore.TtlChoice | null, model: string }
 
-function getPromptCachingEnabled(model: string): bool uses shell {
+function getPromptCachingEnabled(model: string): bool uses shell, files {
   if (!flagRegistry.flagEnabled("MERCURY_PROMPT_CACHING")) {
     return false
   }
