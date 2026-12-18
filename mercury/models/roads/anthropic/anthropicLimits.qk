@@ -36,6 +36,7 @@ let rawUtilization: Map<string, RawWindow> = new Map()
 let windowsAtMs = -1
 let endpointExtraUsage: AnthropicExtraUsageRecord | null = null
 let verdict: Verdict | null = null
+let localOmissions: Map<string, int> = new Map()
 
 function getRateLimitDisplayName(claim: string): string {
   switch (claim) {
@@ -329,8 +330,25 @@ door function foldUtilizationFromEndpoint(text: string, observedAtMs: int): bool
     rawUtilization = merged.windows
     windowsAtMs = max(windowsAtMs, observedAtMs)
   }
-  endpointExtraUsage = decodeAnthropicExtraUsage(u, observedAtMs)
+  const extra = decodeAnthropicExtraUsage(u, observedAtMs)
+  endpointExtraUsage = extra
+  for (const claim of WINDOW_CLAIMS) {
+    if (!next.has(claim) && wirecore.at(u, claim) == null) {
+      localOmissions.set(claim, observedAtMs)
+    }
+  }
+  if (!extra.stated) {
+    localOmissions.set("overage", observedAtMs)
+  }
   return true
+}
+
+door function anthropicWarningWithdrawn(claim: string | null, observedAtMs: int | null): bool {
+  if (claim == null || observedAtMs == null) {
+    return false
+  }
+  const omittedAtMs = localOmissions.get(claim)
+  return omittedAtMs != null && omittedAtMs > observedAtMs
 }
 
 door function isUsingOverage(): bool {
@@ -339,6 +357,7 @@ door function isUsingOverage(): bool {
 }
 
 door function resetLimitsForCredentialSwitch() {
+  localOmissions = new Map()
   rawUtilization = new Map()
   windowsAtMs = -1
   endpointExtraUsage = null

@@ -94,6 +94,16 @@ function providerLimitWarning(model: string, now: int): LimitWarningView | null 
   return providerLimitWarningFacts(model, now)?.view
 }
 
+function preferSessionLimitWarning(fromSession: LimitWarningView | null, local: LimitWarningView | null): LimitWarningView | null {
+  if (fromSession?.provider == "openai" && openaiLimitState.openaiWindowsRead(openaiLimitState.openaiObservedUsage())) {
+    return local
+  }
+  if (fromSession?.provider == "anthropic" && anthropicLimits.anthropicWarningWithdrawn(fromSession.claim ?? null, fromSession.observedAtMs ?? null)) {
+    return local
+  }
+  return fromSession ?? local
+}
+
 function usageWarningEmissionKey(warning: LimitWarningView): string | null {
   const key = warning.key
   if (key != null) {

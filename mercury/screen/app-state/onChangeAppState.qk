@@ -1,0 +1,13 @@
+function permissionModeChanged(oldMode: permissionMode.PermissionMode, newMode: permissionMode.PermissionMode) uses files, shell, clock, random, screen {
+  if (newMode == oldMode) {
+    return
+  }
+  modeTransitions.auditModeChange(oldMode, newMode)
+  rootNotice.noteRootSovereign(newMode)
+}
+
+function settingsChanged() uses files, shell {
+  if (!settingsEnv.configEnvironmentIsApplied()) {
+    settingsEnv.applyConfigEnvironmentVariables()
+  }
+}

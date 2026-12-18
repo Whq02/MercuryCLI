@@ -16,6 +16,9 @@ function applySettingsChange(_source: settingSources.SettingSource, priorEngineE
   if (context.mode == "flow") {
     context = permissionSetup.stripDangerousPermissionsForFlow(context)
   }
+  const before = permissionDoor.toolPermissionContext().mode
   permissionDoor.setToolPermissionContext(context)
+  onChangeAppState.permissionModeChanged(before, context.mode)
+  onChangeAppState.settingsChanged()
   return { engineEffort, effortValue: engineEffort != null && engineEffort != priorEngineEffort ? engineEffort : null }
 }

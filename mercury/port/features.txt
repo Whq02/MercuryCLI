@@ -20,6 +20,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 
 ## Chat
 
+- the notices over the input: `2 settings issues — /health for details`, `✕ 1 MCP server failed — /mcp for details`, `✕ LSP failed for …`, a retired model's warning · a broken settings file, a failing MCP or language server, a retired model · screen/notifications · not seen
 - the tip under the spinner (`/help lists every active command…`, once every 5 to 15 minutes, a different one each time) · a turn that starts after the wait · screen/tips · not seen
 - the blinking cursor in the input box · type in a chat · screen/composer · equal (cc07f4da)
 - the words under the input (`esc interrupt`, a pasted picture's hint line) · mid-turn, paste a picture · screen footer · equal (lane check, 18 Dec)

@@ -55,7 +55,10 @@ function consultHeadlessPermissionHooks(call: Call, read: engine.ContextRead, pe
   const updates = permissionUpdateSchema.permissionUpdatesOf(answer.rules ?? [])
   if (updates.length > 0) {
     permissionUpdate.persistPermissionUpdates(updates)
-    permissionDoor.setToolPermissionContext(permissionUpdate.applyPermissionUpdates(permissionDoor.toolPermissionContext(), updates, "permission-answer"))
+    const before = permissionDoor.toolPermissionContext()
+    const after = permissionUpdate.applyPermissionUpdates(before, updates, "permission-answer")
+    permissionDoor.setToolPermissionContext(after)
+    onChangeAppState.permissionModeChanged(before.mode, after.mode)
   }
   return { behavior: "allow", message: "", updatedInput: finalInput, decisionReason: { type: "hook", hookName: names, reason: "" } }
 }
