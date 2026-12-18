@@ -419,3 +419,4 @@ src/models/sign-in/slot/zai-coding-plan/signIn.ts -> mercury/models/sign-in/slot
 src/models/sign-in/slot/cloudflare-ai-gateway/signIn.ts -> mercury/models/sign-in/slot/cloudflare-ai-gateway/cloudflareAiGatewaySignIn.qk
 src/models/sign-in/slot/cloudflare-workers-ai/signIn.ts -> mercury/models/sign-in/slot/cloudflare-workers-ai/cloudflareWorkersAiSignIn.qk
 src/models/roads/chatToolCallSlots.ts -> mercury/wires/completions.qk (folded: take() places each tool-call delta as today's toolCallSlot does: by id, by its index unless a closed call under that index meets a new id, else onto the open last call)
+src/models/roads/disabledProviders.ts -> mercury/models/roads/disabledProviders.qk (isModelFromDisabledProvider and the health summary; the reading and the provider test were already modelOptions')
