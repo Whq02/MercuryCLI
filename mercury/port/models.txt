@@ -475,3 +475,7 @@ src/models/hosting/tune.ts -> mercury/models/hosting/hostTune.qk (the preference
 src/models/hosting/weightsSource.ts -> mercury/models/hosting/weightsSource.qk (the source shape; choosing it waits)
 src/commands/llmhost/words.ts -> mercury/commands/llmhost/llmhostWords.qk
 
+src/models/roads/anthropic/anthropicLogin.ts -> mercury/models/roads/anthropic/anthropicLogin.qk
+src/models/roads/anthropic/anthropicWorkspace.ts -> mercury/models/roads/anthropic/anthropicWorkspace.qk
+src/models/sign-in/flow-cards/AnthropicKeyLeg.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the key, then the workspace ID when the key asks for one)
+src/models/sign-in/credentials/auth.ts -> mercury/models/sign-in/credentials/credentialsAuth.qk (the key's workspace: getAnthropicApiKeyWorkspaceId, anthropicApiKeyHeaders, its save; the rest of auth.ts is where signin.qk, modelaccess and oauthLifecycle hold it)

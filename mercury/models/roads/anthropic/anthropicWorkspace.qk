@@ -1,0 +1,7 @@
+const ANTHROPIC_WORKSPACE_PROMPT = "Enter your Anthropic workspace ID from Console \u{2192} Settings \u{2192} Workspaces."
+const ANTHROPIC_WORKSPACE_FIX = "Open /logins \u{2192} Anthropic \u{2192} API key and enter the key\u{2019}s workspace ID from Console \u{2192} Settings \u{2192} Workspaces."
+
+function needsAnthropicWorkspace(message: string): bool {
+  const lowered = message.toLowerCase()
+  return lowered.includes("anthropic-workspace-id") && (lowered.includes("not scoped") || lowered.includes("must include") || lowered.includes("required"))
+}

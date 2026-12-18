@@ -34,7 +34,7 @@ type Wanted = { way: string, id: string, name: string, key: string, plan: string
 
 type Shot = {
   opened: string, receipt: string, level: string, name: string, id: string, filter: string, searching: bool, cursor: int, offset: int, leg: int, way: string,
-  lines: string[], offered: string, typed: string, note: string, running: bool, status: int, states: Map<string, string>, slots: signin.Slot[], regionLine: string, arms: string[][]
+  lines: string[], offered: string, typed: string, note: string, running: bool, status: int, states: Map<string, string>, slots: signin.Slot[], regionLine: string, arms: string[][], held: int
 }
 
 let legRows: Map<string, string[][]> = new Map()
@@ -44,6 +44,13 @@ type Guide = { step: int, note: string, field: string, clientId: string, back: s
 type Entered = { flow: Flow, guide: Guide, pressed: settingsPopup.Pressed }
 
 let guide: Guide = { step: 1, note: "", field: "id", clientId: "", back: "step4", gateAt: 0, gatePresses: 0 }
+
+let anthropicHeld = ""
+
+door function keyRefused(receipt: string, needsWorkspace: bool, key: string) {
+  anthropicHeld = needsWorkspace ? key : ""
+  flow = { ...flow, running: false, level: "key", note: receipt, field: needsWorkspace ? "" : key }
+}
 
 door function geminiClientId(clientId: string) {
   guide.clientId = clientId
@@ -267,7 +274,11 @@ door function asked(): Asked {
 }
 
 door function wanted(): Wanted {
-  const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.name, key: flow.pending == "key" || flow.pending == "stored" || flow.pending == "client" ? flow.field : "", plan: flow.pending == "client" ? guide.clientId : flow.way }
+  const held = flow.pending == "key" ? anthropicHeld : ""
+  const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.name, key: held != "" ? held : flow.pending == "key" || flow.pending == "stored" || flow.pending == "client" ? flow.field : "", plan: held != "" ? flow.field : flow.pending == "client" ? guide.clientId : flow.way }
+  if (flow.pending == "key") {
+    anthropicHeld = ""
+  }
   if (want.way == "stored") {
     flow = { ...flow, pending: "", running: true }
     return want
@@ -401,7 +412,7 @@ door function shot(): Shot {
   const masked = flow.level == "key" || (flow.level == "card" && (flow.id == "anthropic" || flow.id == "gemini"))
   return {
     opened: flow.opened, receipt: flow.receipt, level: flow.level, name: flow.name, id: flow.id, filter: flow.filter, searching: flow.searching, cursor: flow.cursor, offset: flow.offset, leg: flow.leg, way: flow.way,
-    lines: [...flow.lines], offered: flow.offered, typed: masked ? maskLine(flow.field) : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, states: flow.states, slots: flow.slots.get(flow.id) ?? [], regionLine: flow.regionLine, arms: legRows.get(flow.name) ?? armsOf(flow.name)
+    lines: [...flow.lines], offered: flow.offered, typed: masked && anthropicHeld == "" ? maskLine(flow.field) : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, states: flow.states, slots: flow.slots.get(flow.id) ?? [], regionLine: flow.regionLine, arms: legRows.get(flow.name) ?? armsOf(flow.name), held: anthropicHeld.length
   }
 }
 
@@ -577,6 +588,7 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
   }
   if (flow.level == "key") {
     if (key.name == "escape") {
+      anthropicHeld = ""
       flow = { ...flow, level: home, field: "", note: "" }
       return { position: 0 }
     }
@@ -909,7 +921,11 @@ function keyCard(mut rows: string[], view: Shot, inner: int, tok: mercuryTokens.
       rows.push("")
     }
   }
-  rows.push(pad + keyField("Key: ", view.typed, inner - 2, !view.running))
+  if (view.held > 0) {
+    rows.push(pad + "Key: " + repeat("*", min(view.held, 48)).join(""))
+    rows.push("")
+  }
+  rows.push(pad + keyField(view.held > 0 ? "Workspace ID: " : "Key: ", view.typed, inner - 2, !view.running))
   rows.push("")
   const storing = loginFamilyRows.cardOf(view.name)?.storing ?? ""
   if (view.running && storing != "") {

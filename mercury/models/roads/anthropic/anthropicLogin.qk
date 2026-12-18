@@ -1,0 +1,55 @@
+type AnthropicKeyLoginOutcome = { ok: bool, stored: bool, receipt: string, needsWorkspace: bool }
+
+function collapsed(text: string): string {
+  let out: string[] = []
+  for (const part of text.split("\n").join(" ").split("\t").join(" ").split("\r").join(" ").split(" ")) {
+    if (part != "") {
+      out.push(part)
+    }
+  }
+  return out.join(" ")
+}
+
+function storeAnthropicApiKeyLogin(raw: string, workspace: string): AnthropicKeyLoginOutcome uses files, shell, network, secrets, clock, random, screen {
+  const key = raw.trim()
+  const workspaceId = workspace.trim()
+  const refused = (receipt: string, needs: bool): AnthropicKeyLoginOutcome => ({ ok: false, stored: false, receipt: collapsed(key == "" ? receipt : receipt.split(key).join("[redacted]")), needsWorkspace: needs })
+  if (!credentialsAuth.keyShaped(key)) {
+    return { ok: false, stored: false, receipt: "Paste your Anthropic API key.", needsWorkspace: false }
+  }
+  if (workspaceId != "" && !credentialsAuth.keyShaped(workspaceId)) {
+    return refused("Enter a valid Anthropic workspace ID.", true)
+  }
+  let headers: Map<string, string> = { "x-api-key": key, "anthropic-version": "2023-06-01", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
+  if (workspaceId != "") {
+    headers.set("anthropic-workspace-id", workspaceId)
+  }
+  let base = oauth.BASE_API_URL
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  const answer = fetchDeadline.fetchWithProviderDeadline("anthropic", 15000, "GET", `${base}/v1/models?limit=1`, headers, "")
+  if (answer.status == 0) {
+    return refused(answer.error != "" ? answer.error : "Anthropic did not answer. Try again.", false)
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    const body = wirecore.parse(answer.body)
+    const inner = wirecore.at(wirecore.at(body, "error"), "message")
+    const outer = wirecore.at(body, "message")
+    const said = inner != null && inner.kind == "string" ? inner.string : outer != null && outer.kind == "string" ? outer.string : `Anthropic refused this key (HTTP ${answer.status}).`
+    return anthropicWorkspace.needsAnthropicWorkspace(said) ? refused(anthropicWorkspace.ANTHROPIC_WORKSPACE_PROMPT, true) : refused(said, false)
+  }
+  let trouble = ""
+  try {
+    trouble = signin.kept("anthropic", key)
+  } catch (e: shell.NotStarted) {
+    trouble = `${e.command} could not start`
+  }
+  if (trouble == "") {
+    trouble = credentialsAuth.saveAnthropicApiKeyWorkspace(key, workspaceId)
+  }
+  if (trouble != "") {
+    return refused(trouble, false)
+  }
+  return { ok: true, stored: true, receipt: "Anthropic API key saved.", needsWorkspace: false }
+}
