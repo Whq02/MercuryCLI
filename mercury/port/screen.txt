@@ -278,3 +278,4 @@ src/screen/tool-views/debug.tsx -> mercury/screen/tool-views/toolViewsDebug.qk
 src/screen/tool-views/toolSearch.tsx -> mercury/screen/tool-views/toolViewsRegistry.qk (folded: no row)
 src/screen/widgets/toolCardGrammar.ts -> mercury/screen/widgets/toolCardGrammar.qk
 src/screen/messages/UserNoticeMessage.tsx -> mercury/screen/messages/UserNoticeMessage.qk
+src/screen/cockpit/gitSnapshot.ts -> mercury/screen/cockpit/gitSnapshot.qk

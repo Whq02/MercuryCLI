@@ -1,0 +1,315 @@
+type GitHead = { type: "branch", name: string } | { type: "detached", sha: string }
+
+const REMOTE_REFS = "refs/remotes/"
+
+function readText(path: string): string | null uses files {
+  const found = files.read(path) catch {
+    return null
+  }
+  return found
+}
+
+function under(base: string, tail: string): string uses files {
+  return paths.join(gitRoot.style(), base, tail)
+}
+
+function resolveGitDir(startPath: string): string | null uses files {
+  const root = gitRoot.findGitRoot(git.resolved(startPath, "."))
+  if (root == null) {
+    return null
+  }
+  const dotGit = under(root, ".git")
+  try {
+    if (files.stat(dotGit).kind != "file") {
+      return dotGit
+    }
+    const content = files.read(dotGit).trim()
+    if (content.startsWith("gitdir:")) {
+      const target = content.slice(7).trim()
+      if (target != "") {
+        return git.resolved(root, target)
+      }
+    }
+    return dotGit
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function hexChar(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 97 && c <= 102)
+}
+
+function isValidSha(value: string): bool {
+  if (value.length != 40 && value.length != 64) {
+    return false
+  }
+  for (let i = 0; i < value.length; i += 1) {
+    if (!hexChar(value.charCodeAt(i))) {
+      return false
+    }
+  }
+  return true
+}
+
+function refChar(c: int): bool {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 47 || c == 46 || c == 95 || c == 43 || c == 64 || c == 45
+}
+
+function isSafeRefName(name: string): bool {
+  if (name == "" || name.startsWith("-") || name.startsWith("/") || name.includes("..")) {
+    return false
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    if (!refChar(name.charCodeAt(i))) {
+      return false
+    }
+  }
+  return !name.split("/").some(part => part == "" || part == ".")
+}
+
+function readGitHead(gitDir: string): GitHead | null uses files {
+  const text = readText(under(gitDir, "HEAD"))
+  if (text == null) {
+    return null
+  }
+  const raw = text.trim()
+  if (raw.startsWith("ref:")) {
+    const target = raw.slice(4).trim()
+    if (!isSafeRefName(target)) {
+      return null
+    }
+    if (target.startsWith("refs/heads/")) {
+      const name = target.slice(11)
+      return isSafeRefName(name) ? { type: "branch", name } : null
+    }
+    return { type: "detached", sha: resolveRef(gitDir, target) ?? "" }
+  }
+  return isValidSha(raw) ? { type: "detached", sha: raw } : null
+}
+
+function getCommonDir(gitDir: string): string | null uses files {
+  const raw = (readText(under(gitDir, "commondir")) ?? "").trim()
+  return raw == "" ? null : git.resolved(gitDir, raw)
+}
+
+function resolveRefInDir(dir: string, ref: string, mut visited: string[]): string | null uses files {
+  if (!isSafeRefName(ref) || visited.includes(ref)) {
+    return null
+  }
+  visited.push(ref)
+  const loose = readText(under(dir, ref))
+  if (loose != null) {
+    const raw = loose.trim()
+    if (raw.startsWith("ref:")) {
+      const target = raw.slice(4).trim()
+      return isSafeRefName(target) ? resolveRefInDir(dir, target, visited) : null
+    }
+    return isValidSha(raw) ? raw : null
+  }
+  const packed = readText(under(dir, "packed-refs"))
+  if (packed == null) {
+    return null
+  }
+  for (const line of packed.split("\n")) {
+    const trimmed = line.trim()
+    if (trimmed == "" || trimmed.startsWith("#") || trimmed.startsWith("^")) {
+      continue
+    }
+    const space = trimmed.indexOf(" ")
+    if (space < 0) {
+      continue
+    }
+    const sha = trimmed.slice(0, space)
+    if (trimmed.slice(space + 1) == ref && isValidSha(sha)) {
+      return sha
+    }
+  }
+  return null
+}
+
+function resolveRef(gitDir: string, ref: string): string | null uses files {
+  if (!isSafeRefName(ref)) {
+    return null
+  }
+  let seen: string[] = []
+  const direct = resolveRefInDir(gitDir, ref, seen)
+  if (direct != null) {
+    return direct
+  }
+  const commonDir = getCommonDir(gitDir)
+  if (commonDir != null && commonDir != gitDir) {
+    let again: string[] = []
+    return resolveRefInDir(commonDir, ref, again)
+  }
+  return null
+}
+
+function readRawSymref(gitDir: string, refPath: string, branchPrefix: string): string | null uses files {
+  if (!isSafeRefName(refPath)) {
+    return null
+  }
+  const raw = (readText(under(gitDir, refPath)) ?? "").trim()
+  if (!raw.startsWith("ref:")) {
+    return null
+  }
+  const target = raw.slice(4).trim()
+  if (!target.startsWith(branchPrefix)) {
+    return null
+  }
+  const suffix = target.slice(branchPrefix.length)
+  return isSafeRefName(suffix) ? suffix : null
+}
+
+function branchConfigValue(gitDir: string, commonDir: string | null, branch: string, key: string): string | null uses files {
+  const own = gitConfigParser.parseGitConfigValue(gitDir, "branch", branch, key)
+  if (own != null || commonDir == null || commonDir == gitDir) {
+    return own
+  }
+  return gitConfigParser.parseGitConfigValue(commonDir, "branch", branch, key)
+}
+
+function getCachedBranch(cwd: string): string uses files {
+  const gitDir = resolveGitDir(cwd)
+  if (gitDir == null) {
+    return "HEAD"
+  }
+  const head = readGitHead(gitDir)
+  return head != null && head.type == "branch" ? head.name : "HEAD"
+}
+
+function getCachedHead(cwd: string): string uses files {
+  const gitDir = resolveGitDir(cwd)
+  if (gitDir == null) {
+    return ""
+  }
+  const head = readGitHead(gitDir)
+  if (head == null) {
+    return ""
+  }
+  if (head.type == "detached") {
+    return head.sha
+  }
+  return resolveRef(gitDir, `refs/heads/${head.name}`) ?? ""
+}
+
+function getCachedRemoteUrl(cwd: string): string | null uses files {
+  const gitDir = resolveGitDir(cwd)
+  if (gitDir == null) {
+    return null
+  }
+  const fromGitDir = gitConfigParser.parseGitConfigValue(gitDir, "remote", "origin", "url")
+  if (fromGitDir != null) {
+    return fromGitDir
+  }
+  const commonDir = getCommonDir(gitDir)
+  return commonDir != null && commonDir != gitDir ? gitConfigParser.parseGitConfigValue(commonDir, "remote", "origin", "url") : null
+}
+
+function getCachedDefaultBranch(cwd: string): string uses files {
+  const gitDir = resolveGitDir(cwd)
+  if (gitDir == null) {
+    return "main"
+  }
+  const refsDir = getCommonDir(gitDir) ?? gitDir
+  const symref = readRawSymref(refsDir, "refs/remotes/origin/HEAD", "refs/remotes/origin/")
+  if (symref != null) {
+    return symref
+  }
+  for (const candidate of ["main", "master"]) {
+    let seen: string[] = []
+    if (resolveRefInDir(refsDir, `refs/remotes/origin/${candidate}`, seen) != null) {
+      return candidate
+    }
+  }
+  return "main"
+}
+
+function branchIsOnARemote(cwd: string): bool uses files {
+  const gitDir = resolveGitDir(cwd)
+  if (gitDir == null) {
+    return false
+  }
+  const head = readGitHead(gitDir)
+  if (head == null || head.type != "branch") {
+    return false
+  }
+  const branch = head.name
+  const commonDir = getCommonDir(gitDir)
+  const remote = branchConfigValue(gitDir, commonDir, branch, "remote")
+  if (remote != null && remote != "." && branchConfigValue(gitDir, commonDir, branch, "merge") != null) {
+    return true
+  }
+  const refsDir = commonDir ?? gitDir
+  const remotes = files.list(under(refsDir, "refs/remotes")) catch {
+    return packedHasRemoteBranch(refsDir, branch)
+  }
+  for (const entry of remotes) {
+    try {
+      if (files.stat(under(refsDir, `refs/remotes/${entry.name}/${branch}`)).kind == "file") {
+        return true
+      }
+    } catch (e: NotFound | Denied) {
+    }
+  }
+  return packedHasRemoteBranch(refsDir, branch)
+}
+
+function packedHasRemoteBranch(refsDir: string, branch: string): bool uses files {
+  const packed = readText(under(refsDir, "packed-refs")) ?? ""
+  return packed.split("\n").some(line => {
+    const ref = line.slice(line.indexOf(" ") + 1).trim()
+    const branchAt = ref.indexOf("/", REMOTE_REFS.length)
+    return ref.startsWith(REMOTE_REFS) && branchAt >= 0 && ref.slice(branchAt + 1) == branch
+  })
+}
+
+function headPlace(cwd: string): string uses files {
+  const gitDir = resolveGitDir(cwd)
+  if (gitDir == null) {
+    return cwd
+  }
+  const head = readGitHead(gitDir)
+  const at = head == null ? "" : head.type == "branch" ? `refs/heads/${head.name}` : head.sha
+  return `${gitDir}\n${at}`
+}
+
+function readWorktreeHeadSha(worktreePath: string): string | null uses files {
+  const dotGit = under(worktreePath, ".git")
+  try {
+    if (files.stat(dotGit).kind != "file") {
+      return null
+    }
+    const content = files.read(dotGit).trim()
+    if (!content.startsWith("gitdir:")) {
+      return null
+    }
+    const target = content.slice(7).trim()
+    if (target == "") {
+      return null
+    }
+    const gitDir = git.resolved(worktreePath, target)
+    const head = readGitHead(gitDir)
+    if (head == null) {
+      return null
+    }
+    if (head.type == "detached") {
+      return head.sha == "" ? null : head.sha
+    }
+    return resolveRef(gitDir, `refs/heads/${head.name}`)
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function getWorktreeCountFromFs(cwd: string): int uses files {
+  const gitDir = resolveGitDir(cwd)
+  if (gitDir == null) {
+    return 0
+  }
+  const adminDir = getCommonDir(gitDir) ?? gitDir
+  const linked = files.list(under(adminDir, "worktrees")) catch {
+    return 1
+  }
+  return 1 + linked.length
+}

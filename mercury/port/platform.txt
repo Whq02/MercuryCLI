@@ -147,3 +147,10 @@ src/platform/remote-files/connection.ts -> mercury/platform/remote-files/connect
 src/platform/remote-files/ops.ts -> mercury/platform/remote-files/ops.qk
 src/platform/remote-files/hosts.ts -> mercury/platform/remote-files/hosts.qk
 src/platform/files/fsOperations.ts -> mercury/platform/files/fsOperations.qk (getPathsForPermissionCheck and safeResolvePath: the rest of today's file is node's fs wrapper, which the files door is)
+src/platform/git/gitShapes.ts -> mercury/platform/git/gitShapes.qk
+src/platform/git/gitConfigParser.ts -> mercury/platform/git/gitConfigParser.qk
+src/platform/git/gitFilesystem.ts -> mercury/platform/git/gitFilesystem.qk (each read goes to .git afresh, so nothing polls it for changes)
+src/platform/git/spawnArgs.ts -> mercury/platform/git/spawnArgs.qk
+src/platform/git/worktrees.ts -> mercury/platform/git/worktrees.qk
+src/platform/git/detectRepository.ts -> mercury/platform/git/detectRepository.qk
+src/platform/git/ghPrStatus.ts -> mercury/platform/git/ghPrStatus.qk

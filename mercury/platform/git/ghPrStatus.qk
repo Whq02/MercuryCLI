@@ -1,0 +1,43 @@
+type PrReviewState = "approved" | "pending" | "changes_requested" | "draft" | "merged" | "closed"
+
+type PrStatus = { reviewState: PrReviewState, url: string, number: int }
+
+function fetchPrStatus(cwd: string): PrStatus | null uses files, shell {
+  if (!git.getIsGit(cwd)) {
+    return null
+  }
+  const branch = gitFilesystem.getCachedBranch(cwd)
+  const defaultBranch = gitFilesystem.getCachedDefaultBranch(cwd)
+  if (branch == defaultBranch || !gitFilesystem.branchIsOnARemote(cwd)) {
+    return null
+  }
+  const asked = git.execGit(cwd, ["gh", "pr", "view", "--json", "number,url,reviewDecision,isDraft,headRefName,state"], subprocessEnv.subprocessEnv(false), 5000)
+  if (asked.fault != null || asked.status != 0 || asked.stdout.trim() == "") {
+    return null
+  }
+  const pr = wirecore.parse(asked.stdout)
+  if (pr == null || pr.kind != "map") {
+    return null
+  }
+  const head = wirecore.text(pr, "headRefName")
+  const state = wirecore.text(pr, "state")
+  if (head == defaultBranch || head == "main" || head == "master" || state == "MERGED" || state == "CLOSED") {
+    return null
+  }
+  const number = wirecore.at(pr, "number")
+  const url = wirecore.at(pr, "url")
+  if (number == null || number.kind != "int" || url == null || url.kind != "string") {
+    return null
+  }
+  const draft = wirecore.at(pr, "isDraft")
+  const decision = wirecore.text(pr, "reviewDecision")
+  let reviewState: PrReviewState = "pending"
+  if (draft != null && draft.kind == "bool" && draft.bool) {
+    reviewState = "draft"
+  } else if (decision == "APPROVED") {
+    reviewState = "approved"
+  } else if (decision == "CHANGES_REQUESTED") {
+    reviewState = "changes_requested"
+  }
+  return { number: number.int, url: url.string, reviewState }
+}

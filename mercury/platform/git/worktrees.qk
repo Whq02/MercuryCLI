@@ -1,0 +1,85 @@
+type AsyncProbe = { out: string | null, failure: string | null }
+
+type RepoProbe = { repo: bool, failure: string | null }
+
+function tryGitAsync(root: string, args: string[]): AsyncProbe uses files, shell {
+  let env = subprocessEnv.subprocessEnv(false)
+  env.set("GIT_OPTIONAL_LOCKS", "0")
+  const run = git.execGit(root, ["git", ...spawnArgs.gitArgs(args, root)], env, git.PROBE_TIMEOUT_MS)
+  if (run.fault != null) {
+    return { out: null, failure: run.fault }
+  }
+  return run.status == 0 ? { out: run.stdout, failure: null } : { out: null, failure: null }
+}
+
+function notARepoNote(failure: string | null): gitShapes.GitUnavailable {
+  return { state: "unavailable", note: `not a git repository (or git is not installed) \u{2014} the work graph needs one${failure != null && failure != "" ? ` (git probe failed: ${failure})` : ""}` }
+}
+
+function isGitRepoAsync(root: string): RepoProbe uses files, shell {
+  const probe = tryGitAsync(root, ["rev-parse", "--is-inside-work-tree"])
+  if (probe.out == null) {
+    return { repo: false, failure: probe.failure }
+  }
+  return { repo: probe.out.trim() == "true", failure: null }
+}
+
+function classifyAsyncFailure(root: string, failure: string | null, note: string): gitShapes.GitUnavailable uses files, shell {
+  const probe = isGitRepoAsync(root)
+  const mechanism = probe.failure ?? failure
+  if (!probe.repo) {
+    const plain = notARepoNote(mechanism)
+    if (mechanism == null) {
+      return plain
+    }
+    return { ...plain, failure: mechanism }
+  }
+  if (failure == null) {
+    return { state: "unavailable", note }
+  }
+  return { state: "unavailable", note: failure != "" ? `${note} (${failure})` : note, failure }
+}
+
+function parseWorktreeList(raw: string): gitShapes.GitWorktreeInfo[] {
+  let out: gitShapes.GitWorktreeInfo[] = []
+  let path: string | null = null
+  let head = ""
+  let branch: string | null = null
+  let isMain = false
+  for (const line of raw.split("\n")) {
+    if (line.startsWith("worktree ")) {
+      path = line.slice(9)
+      head = ""
+      branch = null
+      isMain = out.length == 0
+    } else if (line.startsWith("HEAD ")) {
+      head = line.slice(5)
+    } else if (line.startsWith("branch ")) {
+      const ref = line.slice(7)
+      const at = ref.indexOf("refs/heads/")
+      branch = at < 0 ? ref : ref.slice(0, at) + ref.slice(at + 11)
+    } else if (line == "") {
+      if (path != null && path != "") {
+        out.push({ path, head, branch, isMain })
+      }
+      path = null
+      head = ""
+      branch = null
+      isMain = false
+    }
+  }
+  if (path != null && path != "") {
+    out.push({ path, head, branch, isMain })
+  }
+  return out
+}
+
+type Lanes = { lanes: gitShapes.GitWorktreeInfo[], unavailable: gitShapes.GitUnavailable | null }
+
+function gitWorktreesAsync(root: string): Lanes uses files, shell {
+  const list = tryGitAsync(root, ["worktree", "list", "--porcelain"])
+  if (list.out == null) {
+    return { lanes: [], unavailable: classifyAsyncFailure(root, list.failure, "git worktree list failed") }
+  }
+  return { lanes: parseWorktreeList(list.out), unavailable: null }
+}
