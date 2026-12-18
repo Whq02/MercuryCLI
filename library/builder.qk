@@ -30,9 +30,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     }
     return said(shell.run(again))
   }
-  const door = build.read([], new Map(), host, runtime, "models. ", false, true, false, times.start(false))
-  if (door.error != "") {
-    screen.error(`compiler/inputs.qk: name in models() every file the models door stands on: ${door.error}`)
+  if (!stands(runtime, host)) {
     return 1
   }
   if (!ready) {
@@ -213,6 +211,64 @@ function keep() uses files fails NotFound | Denied {
   }
   clear(".mercury/quick.src")
   files.rename(next, ".mercury/quick.src")
+}
+
+function stands(runtime: string, host: schema.Target): bool uses files, screen, clock fails NotFound | Denied {
+  const list = ".mercury/models.list"
+  const stamp = ".mercury/models.stamp"
+  let paths: string[] = []
+  let moved = false
+  for (const path of kept(list).split("\n")) {
+    if (path != "" && kept(path) != "") {
+      paths.push(path)
+    } else if (path != "") {
+      moved = true
+    }
+  }
+  if (paths.length == 0) {
+    paths.push("library/models.qk")
+    moved = true
+  }
+  if (!moved && marks(paths) == kept(stamp)) {
+    return true
+  }
+  let tree: Map<string, string> = new Map()
+  for (const path of sources()) {
+    tree.set(inputs.stem(path), path)
+  }
+  let settled = false
+  while (!settled) {
+    files.write(list, paths.join("\n"))
+    const door = build.read([], new Map(), host, runtime, "models. ", false, true, false, times.start(false))
+    const named = door.error.lastIndexOf("is named ")
+    const more = named < 0 ? null : tree.get(door.error.slice(named + 9).split("\n")[0])
+    if (door.error == "") {
+      settled = true
+    } else if (more == null || paths.includes(more)) {
+      screen.error(`library/models.qk and what it stands on: ${door.error}`)
+      return false
+    } else {
+      paths.push(more)
+    }
+  }
+  files.write(stamp, marks(paths))
+  return true
+}
+
+function kept(path: string): string uses files {
+  const text = files.read(path) catch {
+    return ""
+  }
+  return text
+}
+
+function marks(paths: string[]): string uses files {
+  let found: string[] = []
+  for (const path of paths) {
+    found.push(path)
+    found.push(kept(path))
+  }
+  return found.join("\n")
 }
 
 function made(path: string, paths: string[], runtime: string, target: schema.Target, carrying: bool): bool uses files, screen, clock fails NotFound | Denied {

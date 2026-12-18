@@ -50,6 +50,11 @@ function failing(t: schema.Tree, b: schema.Table, id: int, mut found: int[]) {
 
 function refusal(t: schema.Tree, b: schema.Table, unit: int, wrong: int): string {
   const shape = "a top-level const is a literal, another top-level const, or a call of a named function that uses no door"
+  const said = t.nodes[wrong].tag == tag.CALL ? t.nodes[wrong].kids[0] : wrong
+  const from = t.nodes[said].tag == tag.MEMBER ? t.nodes[said].kids[0] : -1
+  if (from >= 0 && t.nodes[from].tag == tag.NAME && bindings.meant(t, from) < 0 && !t.doors.spaces.has(t.nodes[from].text)) {
+    return bindings.stray(t, t.nodes[from].text)
+  }
   if (t.nodes[wrong].tag != tag.CALL) {
     return `write a literal, a top-level const or a call of a named function here: ${shape}`
   }
