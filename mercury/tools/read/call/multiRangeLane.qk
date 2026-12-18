@@ -88,7 +88,7 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
       fail textLane.Failed { message: prompts.losslessOverBudget(declared.maxTokens) }
     }
     const synth: readFileInRange.ReadFileRangeResult = { content: joinedContent, lineCount: totalShownLines, totalLines, totalBytes: stats.size, readBytes: joinedContent.length, mtimeMs, endsWithNewline: false }
-    const window = readWindow.firstWindowUnderCap(synth, totalShownLines, totalLines, combinedRendered, firstStartLine - 1, resolvedPath, ext, declared, tokens)
+    const window = readWindow.firstWindowUnderCap(synth, totalShownLines, totalLines, combinedRendered, firstStartLine - 1, resolvedPath, ext, declared, tokens, null)
     if (window == null) {
       fail textLane.Failed { message: prompts.maxTokensExceeded(tokens, declared.maxTokens, prompts.noLinesReturned(totalLines, prompts.overCapNextWords(false, firstStartLine, 1), false)) }
     }

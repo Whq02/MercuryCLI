@@ -46,7 +46,7 @@ function readRichFormatLane(resolvedContainerPath: string, subtarget: string, in
     const tokens = readWindow.tokensOverCap(combinedRendered, "txt", declared.maxTokens)
     if (tokens >= 0) {
       const synth: readFileInRange.ReadFileRangeResult = { content: joinedContent, lineCount: totalShownLines, totalLines, totalBytes, readBytes: joinedContent.length, mtimeMs, endsWithNewline: false }
-      const window = readWindow.firstWindowUnderCap(synth, totalShownLines, totalLines, combinedRendered, firstStartLine - 1, displayPath, "txt", declared, tokens)
+      const window = readWindow.firstWindowUnderCap(synth, totalShownLines, totalLines, combinedRendered, firstStartLine - 1, displayPath, "txt", declared, tokens, null)
       if (window == null) {
         fail textLane.Failed { message: overBudget(tokens, declared.maxTokens, totalLines, firstStartLine, 1) }
       }
@@ -76,7 +76,7 @@ function readRichFormatLane(resolvedContainerPath: string, subtarget: string, in
   const rendered = windowText.numberedReadContent(shown.content, lineOffset + 1, anchored, false, "")
   const tokens = readWindow.tokensOverCap(rendered, "txt", declared.maxTokens)
   if (tokens >= 0) {
-    const window = readWindow.firstWindowUnderCap(range, shown.count, totalLines, rendered, lineOffset, displayPath, "txt", declared, tokens)
+    const window = readWindow.firstWindowUnderCap(range, shown.count, totalLines, rendered, lineOffset, displayPath, "txt", declared, tokens, null)
     if (window == null) {
       fail textLane.Failed { message: overBudget(tokens, declared.maxTokens, totalLines, lineOffset + 1, 1) }
     }

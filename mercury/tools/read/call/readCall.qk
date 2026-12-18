@@ -208,9 +208,6 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
   if (richTarget != null) {
     return richFormatLane.readRichFormatLane(resolvedPath, richTarget.subtarget, request, parsedRanges, seat, declared, richFormatLane.renderTarget(resolvedPath, richTarget))
   }
-  if (request.outline) {
-    fail textLane.Failed { message: prompts.browserNotYet("an outline read (tools/read/outline, platform/grammars)") }
-  }
   if (parsedRanges.length > 0) {
     return multiRangeLane.readMultiRangeTextLane(resolvedPath, resolvedPath, request, parsedRanges, ext, seat, declared)
   }

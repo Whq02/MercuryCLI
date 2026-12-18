@@ -3,10 +3,14 @@ type Failed = { message: string }
 const LOSSLESS_WIDTH = 9007199254740991
 
 function readTextLane(resolvedPath: string, keyPath: string, input: readSchema.Input, ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock fails Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+  return readTextLaneWithin(resolvedPath, keyPath, input, ext, seat, declared, input.outline && input.limit == null && input.offset == null ? outline.outlineReach(resolvedPath) : null)
+}
+
+function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSchema.Input, ext: string, seat: string, declared: fileReadLimits.FileReadingLimits, reach: outline.Reach | null): readSchema.Output uses files, shell, clock fails Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const rawOffset = input.offset
   let lineOffset = rawOffset != null && rawOffset > 0 ? rawOffset - 1 : 0
-  let maxLines = input.limit ?? namesRead.MAX_LINES_TO_READ
-  const maxBytes = input.limit == null ? declared.maxSizeBytes : -1
+  let maxLines = input.limit ?? (reach == null ? namesRead.MAX_LINES_TO_READ : reach.lines)
+  const maxBytes = input.limit == null ? (reach == null ? declared.maxSizeBytes : reach.bytes) : -1
   if (readSource.utf16be(resolvedPath)) {
     fail Failed { message: prompts.UTF16_BE_REFUSAL }
   }
@@ -40,13 +44,18 @@ function readTextLane(resolvedPath: string, keyPath: string, input: readSchema.I
   const totalLines = readSource.realLineTotal(range)
   let shown = readSource.shownWindow(range, lineOffset)
   const anchored = lineAnchors.lineAnchorsEnabled() && input.line_anchors
-  const rendered = windowText.numberedReadContent(shown.content, lineOffset + 1, anchored, input.lossless, resolvedPath)
+  const elided = input.outline ? outline.buildOutlineNumberedWindow(resolvedPath, shown.content, lineOffset + 1, shown.count, totalLines, anchored) : null
+  if (reach != null && elided == null) {
+    return readTextLaneWithin(resolvedPath, keyPath, input, ext, seat, declared, null)
+  }
+  let outlineBody: string | null = elided == null ? null : elided.body
+  const rendered = outlineBody ?? windowText.numberedReadContent(shown.content, lineOffset + 1, anchored, input.lossless, resolvedPath)
   const tokens = readWindow.tokensOverCap(rendered, ext, limits.maxTokens)
   if (tokens >= 0) {
     if (input.lossless) {
       fail Failed { message: prompts.losslessOverBudget(limits.maxTokens) }
     }
-    const window = readWindow.firstWindowUnderCap(range, shown.count, totalLines, rendered, lineOffset, resolvedPath, ext, limits, tokens)
+    const window = readWindow.firstWindowUnderCap(range, shown.count, totalLines, rendered, lineOffset, resolvedPath, ext, limits, tokens, elided)
     if (window == null) {
       const next = prompts.overCapNextWords(false, lineOffset + 1, 1)
       fail Failed { message: prompts.maxTokensExceeded(tokens, limits.maxTokens, prompts.noLinesReturned(totalLines, next, true)) }
@@ -54,6 +63,9 @@ function readTextLane(resolvedPath: string, keyPath: string, input: readSchema.I
     range = window.shown
     shown = { content: range.content, count: range.lineCount }
     overCap = window.note
+    if (elided != null) {
+      outlineBody = outline.outlineThrough(elided, lineOffset + shown.count)
+    }
   }
   const widest = input.lossless ? -1 : windowText.MAX_DISPLAY_LINE_CHARS
   const rows = shown.content.split("\n").slice(0, shown.count)
@@ -63,18 +75,22 @@ function readTextLane(resolvedPath: string, keyPath: string, input: readSchema.I
       narrow = false
     }
   }
-  const coveredWholeFile = overCap == null && lineOffset == 0 && shown.count >= totalLines && narrow
+  const coveredWholeFile = outlineBody == null && overCap == null && lineOffset == 0 && shown.count >= totalLines && narrow
   const readContent = coveredWholeFile && range.endsWithNewline ? `${shown.content}\n` : range.content
-  fileStateCache.set(seat, keyPath, fileStateCache.held(readContent, range.mtimeMs, coveredWholeFile ? 0 : lineOffset + 1, coveredWholeFile ? null : shown.count, false, anchored))
+  const existing = fileStateCache.get(seat, keyPath)
+  const keepFullRead = outlineBody != null && existing != null && !existing.isPartialView && existing.timestamp == range.mtimeMs
+  if (!keepFullRead) {
+    fileStateCache.set(seat, keyPath, fileStateCache.held(readContent, range.mtimeMs, coveredWholeFile ? 0 : lineOffset + 1, coveredWholeFile ? null : shown.count, outlineBody != null, anchored))
+  }
   if (!target.isRemotePath(keyPath)) {
     nestedInstructions.trigger(seat, keyPath)
   }
   let anchor = ""
   const anchoredContent = coveredWholeFile ? readContent : shown.content
-  if (lineAnchors.changeTransactionEnabled() && (coveredWholeFile || (range.content.length > 0 && shown.count > 0))) {
+  if (outlineBody == null && lineAnchors.changeTransactionEnabled() && (coveredWholeFile || (range.content.length > 0 && shown.count > 0))) {
     anchor = coveredWholeFile ? snapshotAnchor.mintFileAnchor(anchoredContent) : snapshotAnchor.mintRangeAnchor(anchoredContent, lineOffset + 1, shown.count)
   }
-  if (shown.count > 0) {
+  if (outlineBody == null && shown.count > 0) {
     const generation = seenLines.fileGeneration(resolvedPath)
     if (generation != null) {
       seenLines.recordDisplayedLines(seat, resolvedPath, generation, lineOffset + 1, shown.content, input.lossless ? LOSSLESS_WIDTH : windowText.MAX_DISPLAY_LINE_CHARS)
@@ -87,5 +103,5 @@ function readTextLane(resolvedPath: string, keyPath: string, input: readSchema.I
   file.anchor = anchor
   file.lossless = input.lossless
   file.overCap = overCap
-  return { type: "text", file, shown: { ...readSchema.plain(), lineAnchors: anchored && shown.count > 0 } }
+  return { type: "text", file, shown: { ...readSchema.plain(), lineAnchors: anchored && shown.count > 0, outlineBody } }
 }
