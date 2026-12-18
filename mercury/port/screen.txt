@@ -525,3 +525,5 @@ src/screen/session-chooser/TagTabs.tsx -> mercury/screen/session-chooser/TagTabs
 src/screen/session-chooser/sessionFilter.ts -> mercury/screen/session-chooser/sessionFilter.qk
 src/screen/session-chooser/crossProjectResume.ts -> mercury/screen/session-chooser/crossProjectResume.qk
 src/screen/chat/ResumeSession.tsx -> mercury/screen/chat/ResumeSession.qk (a picked session opens in this process's chat; the daemon's hop waits for daemon/switchboard/hopIntoSession.ts)
+src/screen/messages/UserBashInputMessage.tsx -> mercury/screen/messages/UserBashInputMessage.qk
+src/screen/messages/UserBashOutputMessage.tsx -> mercury/screen/messages/UserBashOutputMessage.qk

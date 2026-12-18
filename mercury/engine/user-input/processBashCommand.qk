@@ -1,11 +1,4 @@
 function command(line: string, id: string): dialog.Part | null {
-  if (line.startsWith("!")) {
-    if (line.length == 1) {
-      return null
-    }
-    const quoted = json.stringify({ kind: "string", string: line.slice(1) })
-    return dialog.call(id, "Bash", `{"command":${quoted}}`)
-  }
   if (line.length <= 6) {
     return null
   }
@@ -16,10 +9,42 @@ function command(line: string, id: string): dialog.Part | null {
   return dialog.call(id, line.slice(6, end), line.slice(end + 1))
 }
 
+function outputText(stdout: string, stderr: string, code: int | null, durationMs: int, backgroundTaskId: string): string {
+  const exit = code == null ? "" : `${factories.tagged(messageTags.BASH_EXIT_CODE_TAG, `${code}`)}${factories.tagged(messageTags.BASH_DURATION_MS_TAG, `${durationMs}`)}`
+  const background = backgroundTaskId == "" ? "" : factories.tagged(messageTags.BASH_BACKGROUND_TASK_TAG, xml.escapeXml(backgroundTaskId))
+  return `${factories.tagged(messageTags.BASH_STDOUT_TAG, stdout)}${factories.tagged(messageTags.BASH_STDERR_TAG, xml.escapeXml(stderr))}${exit}${background}`
+}
+
+function processBashCommand(line: string, mut request: dialog.Request, mut session: chat.Session, allowed: bool, target: route.Target): int uses files, shell, screen, network, clock, random, secrets {
+  const input = line.slice(1)
+  const at = clock.now()
+  session.user += 1
+  request.history.push({ role: "user", parts: [{ kind: "text", id: "", text: factories.tagged(messageTags.LOCAL_COMMAND_CAVEAT_TAG, prompts.LOCAL_COMMAND_CAVEAT), meta: true }, dialog.text(factories.tagged(messageTags.BASH_INPUT_TAG, input))], at })
+  const quoted = json.stringify({ kind: "string", string: input })
+  const result = toolExecution.invoke(dialog.call(`user-${session.user}`, "Bash", `{"command":${quoted}}`), request.tools, allowed, target, request.model, "", request.history)
+  if (result.kind != "result") {
+    return 1
+  }
+  if (result.text.includes(prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) || result.text.includes(prompts.INTERRUPT_MESSAGE)) {
+    request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE)], at: clock.now() })
+    return 1
+  }
+  const out = result.toolUseResult ?? null
+  const given = wirecore.at(out, "code")
+  const code: int | null = given != null && given.kind == "int" ? given.int : null
+  const stdout = out != null ? wirecore.text(out, "stdout") : result.failed ? "" : result.text
+  const stderr = out != null ? wirecore.text(out, "stderr") : result.failed ? result.text : ""
+  request.history.push({ role: "user", parts: [dialog.text(outputText(stdout, stderr, code, max(0, clock.now() - at), out != null ? wirecore.text(out, "backgroundTaskId") : ""))], at: clock.now() })
+  return result.failed ? 1 : 0
+}
+
 function direct(line: string, mut request: dialog.Request, mut session: chat.Session, allowed: bool, target: route.Target): int uses files, shell, screen, network, clock, random, secrets {
+  if (line.startsWith("!")) {
+    return line.length == 1 ? 2 : processBashCommand(line, request, session, allowed, target)
+  }
   const part = command(line, `user-${session.user + 1}`)
   if (part == null) {
-    chat.note("usage: /tool NAME JSON or !COMMAND")
+    chat.note("usage: /tool NAME JSON")
     return 2
   }
   session.user += 1

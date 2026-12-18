@@ -1,0 +1,26 @@
+function bashExitWords(code: string | null, durationMs: string | null, backgroundTaskId: string | null): string | null {
+  if (backgroundTaskId != null && backgroundTaskId != "") {
+    return `moved to the background as task ${xml.unescapeXml(backgroundTaskId)} \u{2014} see /runs`
+  }
+  if (code == null || code == "" || !code.split("").every(c => c >= "0" && c <= "9")) {
+    return null
+  }
+  const ms = durationMs != null && durationMs != "" && durationMs.split("").every(c => c >= "0" && c <= "9") ? int(durationMs) ?? -1 : -1
+  const took = ms < 0 ? "" : ms < 1000 ? `${ms}ms` : textFormat.formatSecondsShort(ms, false, false)
+  return took == "" ? `exit ${code}` : `exit ${code} \u{b7} ${took}`
+}
+
+function UserBashOutputMessage(theme: themeTheme.Theme, content: string, verbose: bool, width: int): string[] {
+  let stdout = UserCommandMessage.extractTag(content, messageTags.BASH_STDOUT_TAG) ?? ""
+  const stderr = xml.unescapeXml(UserCommandMessage.extractTag(content, messageTags.BASH_STDERR_TAG) ?? "")
+  const persisted = UserCommandMessage.extractTag(stdout, "persisted-output")
+  if (persisted != null) {
+    stdout = persisted
+  }
+  const words = bashExitWords(UserCommandMessage.extractTag(content, messageTags.BASH_EXIT_CODE_TAG), UserCommandMessage.extractTag(content, messageTags.BASH_DURATION_MS_TAG), UserCommandMessage.extractTag(content, messageTags.BASH_BACKGROUND_TASK_TAG))
+  let rows = BashToolResultMessage.BashToolResultMessage(theme, { stdout, stderr, isImage: false, backgroundTaskId: "", noOutputExpected: false, returnCodeInterpretation: "", persistedOutputSize: -1 }, verbose, width)
+  if (words != null) {
+    rows = rows.concat(MessageResponse.MessageResponse(ThemedText.dimColor(color.paint(words, mercuryPalette.FAINT)), width, 1))
+  }
+  return rows
+}
