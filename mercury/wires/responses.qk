@@ -734,3 +734,21 @@ function usageLimit(body: string, headers: Map<string, string>): dialog.Fault | 
   const stated = wirecore.text(value, "error_type") != "" ? wirecore.text(value, "error_type") : wirecore.text(error, "error_type")
   return { kind: isWindow ? "usage-limit" : "rate_limit", message: `${words} \u{2014} ${wireMessage}`, retryMs: waitMs, status: 429, code: named != "" ? `openai-${named}` : "http-429", headers, retryable: temporaryStreamError.isTemporaryStreamError([code, kind, stated], wireMessage, 429) }
 }
+
+function carriesInputImage(history: dialog.Turn[]): bool {
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      switch (part.kind) {
+        case "image":
+          if (turn.role == "user") {
+            return true
+          }
+        case "result":
+          if ((part.references ?? []).length == 0 && ((part.images ?? []).length > 0 || (part.blocks ?? []).some(block => block.kind == "image"))) {
+            return true
+          }
+      }
+    }
+  }
+  return false
+}

@@ -333,8 +333,8 @@ src/models/roads/openai/call-model/turnEffort.ts -> mercury/models/roads/openai/
 src/models/catalogue/agentModelPicker.ts -> mercury/models/catalogue/agentModelPicker.qk
 src/models/roads/temporaryStreamError.ts -> mercury/models/roads/temporaryStreamError.qk
 src/models/roads/openai/qualificationStore.ts -> mercury/models/roads/openai/qualificationStore.qk
-src/models/roads/openai/call-model/faults.ts -> mercury/models/roads/openai/call-model/openaiFaults.qk (named apart from compiler/faults.qk; overflowOf and apiErrorMessage's row fields wait)
-src/models/roads/openai/call-model/faultReissue.ts -> mercury/models/roads/openai/call-model/faultReissue.qk (reissueAtServedEffort; trimResumedTranscript waits with resumeTrim.ts)
+src/models/roads/openai/call-model/faults.ts -> mercury/models/roads/openai/call-model/openaiFaults.qk (named apart from compiler/faults.qk; apiErrorMessage's row fields wait)
+src/models/roads/openai/call-model/faultReissue.ts -> mercury/models/roads/openai/call-model/faultReissue.qk (trimResumedTranscript runs once in withRetry.receive after the turn's own retries, as today's reissues the turn)
 src/models/roads/openai/openaiCallModel.ts -> mercury/models/roads/openai/openaiCallModel.qk (the words a spent fault ends in; the loop itself is engine/requests/withRetry.qk; the rejected request's capture file and its `(request captured: …)` words wait)
 src/models/roads/moonshot/moonshotAccounts.ts -> mercury/models/roads/moonshot/moonshotAccounts.qk (the tokens live in the secrets store; region, expiry and the served-model table in moonshot-auth.json; MOONSHOT key by providerKeyCommand waits)
 src/models/roads/moonshot/moonshotLogin.ts -> mercury/models/roads/moonshot/moonshotLogin.qk
@@ -709,3 +709,4 @@ src/models/local-setup/ggufServer.ts -> mercury/models/local-setup/ggufServer.qk
 src/models/local-setup/ggufSizing.ts -> mercury/models/local-setup/ggufSizing.qk (missing: stubGgufModel, the sparse stand-in files that size a hub model before its pull, waits for files.truncate and the blocks of files.Stat, asked of m-library)
 src/models/catalogue/providerFrontier.ts -> mercury/models/catalogue/providerFrontier.qk (the Anthropic bearer door's label candidates wait for anthropicCatalogue's bearer door)
 src/models/catalogue/utilityModel.ts -> mercury/models/catalogue/utilityModel.qk
+src/models/roads/openai/call-model/resumeTrim.ts -> mercury/models/roads/openai/call-model/resumeTrim.qk (a conversation is keyed by its first timed turn; the prior 4xx is the in-process ledger's, and reading it off a reloaded record's error row waits for the turn to carry the row's error class; no unpaired surrogate reaches the wire, json.quote writes ill-formed UTF-8 as U+FFFD, so there is none to sanitize)

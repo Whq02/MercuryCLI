@@ -61,3 +61,7 @@ function openaiFaultToTypedError(fault: dialog.Fault): TypedError {
   }
   return "server_error"
 }
+
+function overflowOf(fault: dialog.Fault): overflowSignal.OverflowSignal | null {
+  return overflowSignal.classifyOverflowFault({ family: "openai", status: fault.status ?? null, code: fault.code ?? "", message: fault.said ?? fault.message, measured: null })
+}
