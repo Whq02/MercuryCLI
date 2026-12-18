@@ -34,7 +34,7 @@ function describeTokenSource(source: string): string uses files, shell, secrets 
   return source == "claude.ai" ? `your ${credentialsAuth.getSubscriptionName()} login` : source
 }
 
-function largeInstructionFiles(context: StatusNoticeContext): instructionContracts.InstructionSourceEntry[] {
+function largeInstructionFiles(context: StatusNoticeContext): instructionContracts.InstructionSourceEntry[] uses files, shell {
   return instructionFiles.getLargeInstructionFiles(context.memoryFiles, context.model)
 }
 
