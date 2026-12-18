@@ -30,6 +30,21 @@ function helperValue(size: helperModel.HelperModelSetting, compaction: bool): js
   return value
 }
 
+function keepLocalWindow(mut s: Config.ConfigState, model: string, setting: localWindow.LocalWindowSetting | null) {
+  const record = localCatalogue.localRecordFor(model)
+  if (record == null) {
+    return
+  }
+  const windows = settings.valueAt(s.config, ["localModelWindows"])
+  const legacy = windows != null && windows.kind == "map" && windows.map.has(localWindow.localSettingBeforeEndpoints(record))
+  const path = ["localModelWindows", localWindow.localWindowSettingKey(record)]
+  const value: json.Value = setting != null ? localWindow.settingValue(setting) : legacy ? "auto" : null
+  let config = s.config
+  settings.setAt(config, path, value, false)
+  s.config = config
+  s.writes.push({ path, value, prune: false, source: "global" })
+}
+
 function localOf(facts: configItems.ConfigFacts): localDiscovery.LocalModelRecord | null {
   return facts.route == "local" ? localCatalogue.localRecordFor(facts.model) : null
 }

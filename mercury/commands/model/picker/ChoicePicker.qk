@@ -1,6 +1,8 @@
 type ChoicePick = { props: MercuryModelPicker.Props, state: MercuryModelPicker.State, slot: MercuryModelPicker.Slot }
 
-type Outcome = { closed: bool, selected: string | null, signIn: string | null }
+type Window = { model: string, setting: localWindow.LocalWindowSetting | null }
+
+type Outcome = { closed: bool, selected: string | null, signIn: string | null, window: Window | null }
 
 function MercuryModelChoicePicker(leading: modelPickerChoice.ModelChoice[], current: string, facts: mercuryModel.Facts, slot: MercuryModelPicker.Slot): ChoicePick {
   let catalogue: modelPickerChoice.ModelChoice[] = []
@@ -37,7 +39,7 @@ function MercuryModelChoicePicker(leading: modelPickerChoice.ModelChoice[], curr
 }
 
 function settled(events: MercuryModelPicker.Event[]): Outcome {
-  let out: Outcome = { closed: false, selected: null, signIn: null }
+  let out: Outcome = { closed: false, selected: null, signIn: null, window: null }
   for (const event of events) {
     switch (event.kind) {
       case "close":
@@ -51,9 +53,10 @@ function settled(events: MercuryModelPicker.Event[]): Outcome {
         } else {
           out.selected = event.id
         }
+      case "window":
+        out.window = { model: event.model, setting: event.setting }
       case "effort":
       case "engine":
-      case "window":
       case "truth":
     }
   }
@@ -66,7 +69,7 @@ function press(mut p: ChoicePick, key: keys.Key, tokens: mercuryTokens.Tokens): 
     p.state = out.state
     return settled(out.events)
   } catch (e: engineRows.NotYet) {
-    return { closed: false, selected: null, signIn: null }
+    return { closed: false, selected: null, signIn: null, window: null }
   }
 }
 
@@ -76,7 +79,7 @@ function clicked(mut p: ChoicePick, action: string): Outcome {
     p.state = out.state
     return settled(out.events)
   } catch (e: engineRows.NotYet) {
-    return { closed: false, selected: null, signIn: null }
+    return { closed: false, selected: null, signIn: null, window: null }
   }
 }
 
