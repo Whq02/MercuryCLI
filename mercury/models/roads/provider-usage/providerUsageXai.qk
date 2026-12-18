@@ -1,0 +1,79 @@
+const XAI_POOL_NOT_READ_WORDS = "not read yet \u{2014} /usage samples the Grok pool endpoint"
+const XAI_POOL_UNSTATED_WORDS = "the Grok pool endpoint stated no included usage for this period"
+const NOT_READ_SEE_NOTE = "not read \u{2014} see the usage reader note"
+
+function xaiSubscriptionWindowViews(pool: xaiUsageState.XaiSubscriptionCredits | null): providerUsage.UsageWindowView[] {
+  const used = pool?.usedPercent
+  if (pool == null || used == null) {
+    return []
+  }
+  const period = pool.period
+  const startMs = period?.startMs
+  const endMs = period?.endMs
+  const kind = period?.type ?? ""
+  let span: float | null = null
+  if (startMs != null && endMs != null && endMs > startMs) {
+    const minute: float = 60000
+    span = (endMs - startMs) / minute
+  } else if (kind.endsWith("WEEKLY")) {
+    span = 7 * 24 * 60
+  } else if (kind.endsWith("MONTHLY")) {
+    span = 30 * 24 * 60
+  }
+  const label = providerUsage.usageWindowLabel(span)
+  const hundred: float = 100
+  const zero: float = 0
+  return [{ key: label, label, state: "live", usedPct: min(hundred, max(zero, used)), resetsAtMs: endMs, observedAtMs: pool.observedAtMs, source: "endpoint", freshForMs: usageFreshness.usageStaleAfterMs() }]
+}
+
+function xaiSubscriptionCredits(pool: xaiUsageState.XaiSubscriptionCredits | null, failed: bool): providerUsage.UsageCreditsView {
+  if (pool == null) {
+    return { state: "unreported", reason: failed ? NOT_READ_SEE_NOTE : XAI_POOL_NOT_READ_WORDS, compact: failed ? "not read" : "not read yet" }
+  }
+  const balance = pool.prepaidBalanceUsd
+  if (balance == null) {
+    return { state: "unreported", reason: "the Grok pool endpoint stated no purchased-credits balance", compact: "not stated" }
+  }
+  const amount = `USD ${spendSpelling.fixed(balance, 2)}`
+  return { state: "reported", display: `${amount} purchased credits`, compact: `${amount} purchased`, source: "endpoint", observedAtMs: pool.observedAtMs, freshForMs: usageFreshness.usageStaleAfterMs() }
+}
+
+function xaiPurchasedCreditsCarry(pool: xaiUsageState.XaiSubscriptionCredits | null, failed: bool): providerUsage.UsageCarryView {
+  if (pool == null) {
+    return { state: "unstated", display: failed ? NOT_READ_SEE_NOTE : XAI_POOL_NOT_READ_WORDS, compact: failed ? "not read" : "not read yet" }
+  }
+  const balance = pool.prepaidBalanceUsd
+  const freshForMs = usageFreshness.usageStaleAfterMs()
+  if (balance == null) {
+    return { state: "unstated", display: "the Grok pool endpoint stated no purchased-credits balance", compact: providerUsage.CARRY_UNSTATED_COMPACT, source: "endpoint", observedAtMs: pool.observedAtMs, freshForMs }
+  }
+  const amount = `USD ${spendSpelling.fixed(balance, 2)}`
+  if (balance <= 0.0) {
+    return { state: "nothing", display: `purchased credits ${amount} \u{2014} ${providerUsage.CARRY_NOTHING_TAIL}`, compact: `purchased credits ${amount}`, source: "endpoint", observedAtMs: pool.observedAtMs, freshForMs }
+  }
+  return { state: "carries", display: `on purchased credits \u{b7} ${amount} left`, compact: `on purchased credits ${amount}`, source: "endpoint", observedAtMs: pool.observedAtMs, freshForMs }
+}
+
+function grokSubscriptionUsage(): providerUsage.ActiveSourceUsage uses files, shell {
+  const read = xaiUsageState.xaiObservedSubscriptionCredits()
+  const pool = read.credits
+  const failure = read.failure
+  const windows = xaiSubscriptionWindowViews(pool)
+  const note = failure == null ? null : xaiUsageState.xaiUsageFailureWords(failure)
+  const email = xaiOauth.readAuthFile().email ?? ""
+  return {
+    provider: "xai",
+    sourceKind: "subscription-oauth",
+    label: xaiAccounts.GROK_SUBSCRIPTION_LABEL,
+    identity: email != "" ? email : pool?.tier ?? xaiAccounts.GROK_SUBSCRIPTION_LABEL,
+    shape: "subscription-windows",
+    windows,
+    pools: [],
+    credits: xaiSubscriptionCredits(pool, failure != null),
+    carry: xaiPurchasedCreditsCarry(pool, failure != null),
+    spend: providerUsage.noSpend(),
+    readerNote: note,
+    readerNoteCompact: note,
+    absence: pool != null && windows.length == 0 ? XAI_POOL_UNSTATED_WORDS : null
+  }
+}
