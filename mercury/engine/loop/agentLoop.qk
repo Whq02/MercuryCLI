@@ -1,6 +1,7 @@
 function answer(target: route.Target, mut request: dialog.Request, mut session: chat.Session, allowed: bool): int uses files, shell, screen, network, clock, random, secrets {
   const turnId = oauthLifecycle.uuid(random.bytes(16))
   let state = turnState.fresh()
+  let rounds = 0
   while (true) {
     try {
       crew.parked(session.crew, "")
@@ -55,6 +56,10 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       if (!halted) {
         crew.launching(reply.parts, session.crew)
       }
+      const seat = request.seat ?? ""
+      rounds += 1
+      const roundID = `${turnId}:${rounds}`
+      let ordinal = 0
       for (const part of reply.parts) {
         if (part.kind == "call") {
           session.model += 1
@@ -64,14 +69,22 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
             crew.parked(session.crew, part.name)
             crew.running(session.crew, part)
             runnerRows.running(part, clock.now())
-            const result = toolExecution.invoke(part, request.tools, allowed, target, request.model, request.seat ?? "", request.history)
+            let result = toolExecution.invoke(part, request.tools, allowed, target, request.model, seat, request.history)
             crew.finished(session.crew, result)
             runnerRows.finished(result, clock.now())
+            const args = wirecore.parse(part.text)
+            const pointer = loopGuard.repeatedResultPointer(seat, turnId, roundID, part.name, part.id, args, result)
+            if (pointer != null && result.kind == "result") {
+              result = { ...result, text: pointer.words }
+            }
+            loopGuard.recordToolCall(seat, turnId, roundID, ordinal, part.name, part.id, args, result)
+            ordinal += 1
             results.push(result)
           }
         }
       }
       results = results.concat(toolExecution.takenMessages(request.seat ?? ""))
+      const guarded = loopGuard.closeRound(seat, roundID, seat != "" || noToolReply.runLeftAlone(""), loopGuard.isLoopGuardStopEnabled())
       if (results.length == 0) {
         if (halted) {
           request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE)], at: clock.now() })
@@ -104,8 +117,32 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       for (const packet of boardSeam.boundaryParts(request.seat ?? "")) {
         results.push(dialog.text(packet))
       }
+      if (guarded.endTurn) {
+        let fields: Map<string, json.Value> = new Map()
+        fields.set("toolUseID", guarded.stopToolUseID)
+        let cycle: json.Value[] = []
+        const detected = guarded.cycle
+        if (detected != null) {
+          for (const tool of detected.tools) {
+            cycle.push(tool)
+          }
+        }
+        fields.set("cycle", { kind: "list", list: cycle })
+        fields.set("message", guarded.stopText)
+        results.push({ kind: "text", id: "", text: text.wrapInSystemReminder(guarded.stopText), meta: true, attachment: "loop_stopped", fields: { kind: "map", map: fields } })
+      } else if (guarded.reminder != "") {
+        let fields: Map<string, json.Value> = new Map()
+        fields.set("content", guarded.reminder)
+        results.push({ kind: "text", id: "", text: attachmentText.reminder(guarded.reminder), meta: true, attachment: "critical_system_reminder", fields: { kind: "map", map: fields } })
+      }
+      if (guarded.row != "" && session.crew.name == crew.LEAD) {
+        chat.noticed(guarded.rowLevel, guarded.row)
+      }
       request.history.push({ role: "user", parts: results, at: clock.now() })
       crew.spoken(session.crew, request.history)
+      if (guarded.endTurn) {
+        return 0
+      }
       if (cut) {
         request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE)], at: clock.now() })
         return 130

@@ -186,7 +186,11 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     }
     if (chantEnds != null) {
       noted(session, "warning", chantGuard.chantNoticeLine(chant, `the reply repeated itself again after the loop notice; the turn is ended (${chantEnds})`))
-      pushed(request, session, [{ kind: "text", id: "", text: text.wrapInSystemReminder(chantGuard.chantStopText(chant)), meta: true, attachment: "loop_stopped" }])
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("toolUseID", "")
+      fields.set("cycle", { kind: "list", list: ["reply"] })
+      fields.set("message", chantGuard.chantStopText(chant))
+      pushed(request, session, [{ kind: "text", id: "", text: text.wrapInSystemReminder(chantGuard.chantStopText(chant)), meta: true, attachment: "loop_stopped", fields: { kind: "map", map: fields } }])
       return STANDS
     }
     noted(session, "warning", chantGuard.chantNoticeLine(chant, `the reply repeated itself again after the loop notice; the reply stands, and the loop guard ends no turn without ${loopGuard.LOOP_GUARD_STOP_SETTING}`))
