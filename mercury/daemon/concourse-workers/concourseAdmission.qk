@@ -1,5 +1,9 @@
 const CONCOURSE_SHORT_PREFIX = "concourse-w"
 
+function canonicalWorkspaceId(dir: string): string uses files {
+  return projectStoreIdentity.resolveDirectoryIdentity(dir).canonical
+}
+
 type WorkspaceIsolation = "exclusive" | "shared" | "worktree-isolated" | "read-only"
 
 type WorkspaceClaim = { workspaceId: string, isolation?: WorkspaceIsolation, title?: string }
@@ -9,6 +13,10 @@ type ConcourseMoveV1 = { verb: "worktree" | "read-only" | "queue" | "pause-holde
 type AdmissionDecision =
   | { kind: "admit" }
   | { kind: "refuse", reason: string, code: "runtime-ceiling" | "workspace-collision", moves?: ConcourseMoveV1[] }
+
+type DefaultedAdmissionResolution =
+  | { kind: "decision", decision: AdmissionDecision, effectiveIsolation: WorkspaceIsolation, gitOfferRefused?: projectBoundary.GitInitRefusal, gitCheckError?: string }
+  | { kind: "git-offer", code: "no-repository", error: string, moves: ConcourseMoveV1[] }
 
 const QUEUE_MOVE: ConcourseMoveV1 = { verb: "queue", label: "it queues and starts when a seat frees" }
 
@@ -49,12 +57,12 @@ function seatHoldersWords(live: WorkspaceClaim[], ceiling: int): string {
   return `${live.length} live session${live.length == 1 ? "" : "s"} hold${live.length == 1 ? "s" : ""} the ${ceiling} seat${ceiling == 1 ? "" : "s"}${holders}`
 }
 
-function evaluateConcourseAdmission(live: WorkspaceClaim[], req: WorkspaceClaim, ceiling: int, reading: string): AdmissionDecision {
+function evaluateConcourseAdmission(live: WorkspaceClaim[], req: WorkspaceClaim, ceiling: int): AdmissionDecision uses files, shell, clock {
   if (live.length >= ceiling) {
     return {
       kind: "refuse",
       code: "runtime-ceiling",
-      reason: `every seat is taken: ${seatHoldersWords(live, ceiling)} (${reading})`,
+      reason: `every seat is taken: ${seatHoldersWords(live, ceiling)} (${capacityCheck.describeSeatReading(ceiling)})`,
       moves: [QUEUE_MOVE, ...SEAT_FREEING_MOVES]
     }
   }
@@ -81,4 +89,40 @@ function evaluateConcourseAdmission(live: WorkspaceClaim[], req: WorkspaceClaim,
     }
   }
   return { kind: "admit" }
+}
+
+function effectiveSeatCeiling(): int uses files, shell, clock {
+  return capacityCheck.resolveSeatCeiling()
+}
+
+function resolveDefaultedAdmission(live: WorkspaceClaim[], claim: WorkspaceClaim, seatCeiling: int): DefaultedAdmissionResolution uses files, shell, clock {
+  const requested: WorkspaceIsolation = claim.isolation ?? "exclusive"
+  let decision = evaluateConcourseAdmission(live, { workspaceId: claim.workspaceId, isolation: requested }, seatCeiling)
+  let effectiveIsolation = requested
+  if (decision.kind == "refuse" && decision.code == "workspace-collision" && claim.isolation == null) {
+    const inspected = concourseWorktrees.inspectWorkspaceKind(claim.workspaceId)
+    if (inspected.kind == "git") {
+      const retry = evaluateConcourseAdmission(live, { workspaceId: claim.workspaceId, isolation: "worktree-isolated" }, seatCeiling)
+      if (retry.kind == "admit") {
+        effectiveIsolation = "worktree-isolated"
+      }
+      decision = retry
+    } else {
+      const checkError = inspected.gitCheckError
+      if (checkError != null) {
+        return { kind: "decision", decision: { ...decision, reason: `${decision.reason} \u{2014} ${concourseWorktrees.workspaceGitCheckNote(claim.workspaceId, checkError)}` }, effectiveIsolation, gitCheckError: checkError }
+      }
+      const refusal = projectBoundary.gitInitRefusal(claim.workspaceId)
+      if (refusal != null) {
+        return {
+          kind: "decision",
+          decision: { kind: "refuse", code: "workspace-collision", reason: `two sessions here would need git, and Mercury will not start a repository in ${claim.workspaceId} \u{2014} ${refusal.words}; kept without git: this one starts when the folder frees`, moves: [{ verb: "queue", label: "it waits \u{2014} it starts when the folder frees" }] },
+          effectiveIsolation,
+          gitOfferRefused: refusal
+        }
+      }
+      return { kind: "git-offer", code: "no-repository", error: "two sessions here need git \u{2014} say yes to the git offer and this one forks on its own", moves: [{ verb: "init-git", label: "say yes to the git offer \u{2014} it forks and starts by itself" }] }
+    }
+  }
+  return { kind: "decision", decision, effectiveIsolation }
 }

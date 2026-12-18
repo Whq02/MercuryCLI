@@ -141,3 +141,32 @@ function removed(path: string) uses files {
     return
   }
 }
+
+function ensureDirInDaemonHome(where: string, path: string): bool uses files {
+  const dir = homeWatched()
+  if (dir == "") {
+    ensureDaemonHomeDir(path)
+    return true
+  }
+  if (homeGoneAt() != "") {
+    return false
+  }
+  if (path == dir) {
+    tripHomeGone(where)
+    return false
+  }
+  try {
+    files.mkdir(path)
+    files.chmod(path, DAEMON_DIR_MODE)
+    return true
+  } catch (e: Denied) {
+    try {
+      return files.stat(path).kind == "folder"
+    } catch (gone: NotFound | Denied) {
+      return false
+    }
+  } catch (e: NotFound) {
+    tripHomeGone(where)
+    return false
+  }
+}
