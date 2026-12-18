@@ -532,6 +532,53 @@ function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails qw
   return { pins: [] }
 }
 
+type CompatHeld = { named: ModelOption[], slot: compatAccounts.CompatSlotConfig | null, keyPresent: bool }
+
+let compatHeld: CompatHeld = { named: [], slot: null, keyPresent: false }
+
+door function holdCompat(named: ModelOption[], slot: compatAccounts.CompatSlotConfig | null, keyPresent: bool): bool {
+  const changed = json.stringify(compatHeld.named) != json.stringify(named) || json.stringify(compatHeld.slot) != json.stringify(slot) || compatHeld.keyPresent != keyPresent
+  compatHeld = { named, slot, keyPresent }
+  return changed
+}
+
+door function heldCompat(): CompatHeld {
+  return compatHeld
+}
+
+function compatRows(): ModelOption[] {
+  const held = heldCompat()
+  if (held.named.length > 0) {
+    return held.named
+  }
+  const slot = held.slot
+  if (slot == null) {
+    return [{
+      value: keyConnectValue("compat"),
+      label: "Custom endpoint \u{2014} configure",
+      description: "OpenAI-compatible slot (vLLM \u{b7} LM Studio \u{b7} Ollama \u{b7} proxies) \u{2014} MERCURY_COMPAT_BASE_URL configures it",
+      descriptionForModel: "The OpenAI-compatible endpoint slot is unconfigured \u{2014} the operator sets MERCURY_COMPAT_BASE_URL (plus MERCURY_COMPAT_MODELS / an optional key) to light it.",
+      group: COMPAT_MODEL_GROUP
+    }]
+  }
+  if (slot.models.length == 0) {
+    return [{
+      value: keyConnectValue("compat"),
+      label: `${slot.label} \u{2014} name models`,
+      description: "endpoint configured, no models named \u{2014} MERCURY_COMPAT_MODELS lists them (dispatch also accepts exact compat/<id>)",
+      descriptionForModel: `The ${slot.label} endpoint is configured but names no models \u{2014} the operator lists vendor ids via MERCURY_COMPAT_MODELS; exact compat/<id> spellings dispatch directly.`,
+      group: COMPAT_MODEL_GROUP
+    }]
+  }
+  return slot.models.map(id => ({
+    value: `compat/${id}`,
+    label: id,
+    description: "",
+    descriptionForModel: `${id} \u{2014} an operator-named model on the ${slot.label} OpenAI-compatible endpoint (${held.keyPresent ? "billed to the attached key" : "auth-free endpoint"}).`,
+    group: COMPAT_MODEL_GROUP
+  }))
+}
+
 function keyLaneProviderRows(): ModelOption[] {
   let out: ModelOption[] = []
   for (const lane of keyLanes()) {
@@ -550,14 +597,8 @@ function keyLaneProviderRows(): ModelOption[] {
     } catch {
     }
   }
-  if (!accountSlots.credentialed("openai-compat")) {
-    out.push({
-      value: keyConnectValue("compat"),
-      label: "Custom endpoint \u{2014} configure",
-      description: "OpenAI-compatible slot (vLLM \u{b7} LM Studio \u{b7} Ollama \u{b7} proxies) \u{2014} MERCURY_COMPAT_BASE_URL configures it",
-      descriptionForModel: "The OpenAI-compatible endpoint slot is unconfigured \u{2014} the operator sets MERCURY_COMPAT_BASE_URL (plus MERCURY_COMPAT_MODELS / an optional key) to light it.",
-      group: COMPAT_MODEL_GROUP
-    })
+  for (const row of compatRows()) {
+    out.push(row)
   }
   return out
 }
