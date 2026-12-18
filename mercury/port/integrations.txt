@@ -348,3 +348,4 @@ src/integrations/desktop/screenshotRetention.ts -> mercury/integrations/desktop/
 src/integrations/skills/kitGovernance.ts -> mercury/integrations/skills/kitGovernance.qk
 src/integrations/mcp/kitDial.ts -> mercury/integrations/mcp/kitDial.qk (dropMcpServerFromAppState is mcpClient's: a server dialled off is kept as disabled and its tools, prompts and resources go with it)
 src/integrations/mcp/kitCompletion.ts -> mercury/integrations/mcp/kitCompletion.qk
+src/integrations/desktop/webEngine.ts -> mercury/integrations/desktop/webEngine.qk
