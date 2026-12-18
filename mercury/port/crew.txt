@@ -45,3 +45,4 @@ src/crew/payloads/contracts.ts -> mercury/crew/payloads/payloadContracts.qk (the
 src/crew/fold/contracts.ts -> mercury/crew/fold/foldContracts.qk (the verdict with observedMergeVerdict's fitting, the request, the steps, the queue row; the ports are data: the seat whose stop ends a fold, a lease door named lane or session, a reconciler asked for; today's structuralMerge port has no caller and is left out)
 src/crew/fold/git.ts -> mercury/crew/fold/foldGit.qk (whole; nothing calls it yet: the fold queue that drives it is not ported)
 src/crew/fold/store.ts -> mercury/crew/fold/foldStore.qk (the queue is one file of our own, mercury-fold/queue.json, changed under files.lock and written by rename, where today's is a sqlite table)
+src/crew/board/chat.ts -> mercury/crew/board/boardChat.qk
