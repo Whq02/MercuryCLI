@@ -115,18 +115,15 @@ function normalizeSubtype(name: string): string {
   return name == "jpg" ? "jpeg" : name
 }
 
-function attempt(source: string, sourceSubtype: string, target: Size | null, encoding: Encoding): string fails NotYet {
-  const produced = processed(source, sourceSubtype, target, encoding) catch (e: imageProcessor.ProcessorFault) {
+function attempt(image: imageProcessor.Pixels, sourceSubtype: string, target: Size | null, encoding: Encoding): string fails NotYet {
+  const produced = processed(image, sourceSubtype, target, encoding) catch (e: imageProcessor.ProcessorFault) {
     fail NotYet { asked: e.message }
   }
   return produced
 }
 
-function processed(source: string, sourceSubtype: string, target: Size | null, encoding: Encoding): string fails imageProcessor.ProcessorFault {
-  let image = imageProcessor.decodeImage(source)
-  if (target != null) {
-    image = imageProcessor.resizeInside(image, target.width, target.height)
-  }
+function processed(source: imageProcessor.Pixels, sourceSubtype: string, target: Size | null, encoding: Encoding): string fails imageProcessor.ProcessorFault {
+  const image = target == null ? source : imageProcessor.resizeInside(source, target.width, target.height)
   const kind = encoding.kind == "source" ? sourceSubtype : encoding.kind
   if (kind == "png" || kind == "gif") {
     return imageProcessor.encodePng(image, encoding.kind == "png" && encoding.palette)
@@ -138,6 +135,13 @@ function processed(source: string, sourceSubtype: string, target: Size | null, e
     return imageProcessor.encodeWebp(image, encoding.kind == "webp" ? encoding.quality : 85)
   }
   return imageProcessor.encodePng(image, false)
+}
+
+function decoded(source: string): imageProcessor.Pixels fails NotYet {
+  const image = imageProcessor.decodeImage(source) catch (e: imageProcessor.ProcessorFault) {
+    fail NotYet { asked: e.message }
+  }
+  return image
 }
 
 function scaled(width: int, height: int, factor: float): Size {
@@ -251,9 +255,16 @@ function maybeResizeAndDownsampleImageBuffer(imageBuffer: string, originalSize: 
   }
   candidates.push({ target: { width: math.max(1, baseWidth / 10), height: math.max(1, baseHeight / 10) }, encoding: { kind: "png", palette: false, quality: 0 } })
   let firstError = ""
+  let image: imageProcessor.Pixels = { width: 0, height: 0, rgba: [] }
+  try {
+    image = decoded(imageBuffer)
+  } catch (e: NotYet) {
+    firstError = e.asked
+    candidates = []
+  }
   for (const candidate of candidates) {
     try {
-      const produced = attempt(imageBuffer, sourceSubtype, candidate.target, candidate.encoding)
+      const produced = attempt(image, sourceSubtype, candidate.target, candidate.encoding)
       if (produced.length <= caps.rawBytes) {
         const outHeader = imageProcessorJs.imageDimensionsFromHeader(produced)
         const target = candidate.target
@@ -290,9 +301,15 @@ function compressImageBuffer(imageBuffer: string, maxBytes: int, originalMediaTy
   steps.push({ target: { width: 800, height: 800 }, encoding: { kind: "png", palette: true, quality: 0 } })
   steps.push({ target: { width: 600, height: 600 }, encoding: { kind: "jpeg", palette: false, quality: 50 } })
   steps.push({ target: { width: 400, height: 400 }, encoding: { kind: "jpeg", palette: false, quality: 20 } })
+  let image: imageProcessor.Pixels = { width: 0, height: 0, rgba: [] }
+  try {
+    image = decoded(imageBuffer)
+  } catch (e: NotYet) {
+    steps = []
+  }
   for (const step of steps) {
     try {
-      const produced = attempt(imageBuffer, sourceSub, step.target, step.encoding)
+      const produced = attempt(image, sourceSub, step.target, step.encoding)
       if (produced.length <= maxBytes) {
         return { base64: wirebase64.encode(produced.bytes()), mediaType: detectImageFormatFromBuffer(produced), originalSize }
       }

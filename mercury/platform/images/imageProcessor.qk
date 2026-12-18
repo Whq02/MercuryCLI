@@ -346,13 +346,7 @@ function clampByte(v: float): int {
 function lanczosResize(p: Pixels, width: int, height: int): Pixels {
   const across = taps(p.width, width)
   const down = taps(p.height, height)
-  let premultiplied: float[] = []
-  for (let i = 0; i < p.rgba.length; i += 4) {
-    const a: float = p.rgba[i + 3]
-    const f = a / 255.0
-    premultiplied.push(p.rgba[i] * f, p.rgba[i + 1] * f, p.rgba[i + 2] * f, a)
-  }
-  let wide: float[] = []
+  let wide: int[] = []
   for (let y = 0; y < p.height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       let r = 0.0
@@ -363,13 +357,15 @@ function lanczosResize(p: Pixels, width: int, height: int): Pixels {
       const start = (y * p.width + across.first[x]) * 4
       for (let k = 0; k < row.length; k += 1) {
         const o = start + k * 4
+        const alpha = p.rgba[o + 3]
         const w = row[k]
-        r += premultiplied[o] * w
-        g += premultiplied[o + 1] * w
-        b += premultiplied[o + 2] * w
-        a += premultiplied[o + 3] * w
+        const wa = w * alpha / 255.0
+        r += p.rgba[o] * wa
+        g += p.rgba[o + 1] * wa
+        b += p.rgba[o + 2] * wa
+        a += alpha * w
       }
-      wide.push(r, g, b, a)
+      wide.push(clampByte(r), clampByte(g), clampByte(b), clampByte(a))
     }
   }
   let out: int[] = []
