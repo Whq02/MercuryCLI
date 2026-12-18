@@ -1,0 +1,665 @@
+const MAC_APP_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+const TAILSCALE_UNREAD = "Check that Tailscale is installed, running and signed in, then type /phone on again."
+const EARLIER_DOOR = "Tailscale still points this computer\u{2019}s address at an earlier phone door: type /phone off, then /phone on again."
+const SERVE_FILE = "serve.json"
+const ADDRESS = regex.compile("^https://[a-z0-9-]+\\.[a-z0-9-]+\\.ts\\.net(?::[0-9]+)?$", "")
+const TARGET = regex.compile("^http://127\\.0\\.0\\.1:\\d+$", "")
+const DIGEST = regex.compile("^[a-f0-9]{64}$", "")
+const DNS = regex.compile("^[a-z0-9-]+\\.[a-z0-9-]+\\.ts\\.net$", "")
+const NAME = regex.compile("^[a-z0-9-]{1,63}$", "")
+const CONSENT = regex.compile("https://(?:login|console)\\.tailscale\\.com/[^\\s]+", "")
+const CERTS_OFF = regex.compile("\\bhttps(?: cert(?:ificate)?s?)? (?:is |are )?(?:disabled|off|not enabled)\\b", "i")
+
+type Self = { address: string, login: string, addresses: string[], id: string }
+
+type Serve = { address: string, login: string, addresses: string[], id: string, kind: "web" | "tcp" }
+
+type Owned = { kind: string, login: string, address: string, target: string }
+
+type Status = { state: "off" | "on" | "busy" | "unavailable" | "consent" | "lacking" | "lost", address: string, reason: string, consent: string, lacks: string }
+
+type Occupied = { description: string, remedy: string, holdsPhone: bool }
+
+type Mapping = { kind: "free" } | { kind: "web" } | { kind: "tcp" } | { kind: "occupied", occupied: Occupied }
+
+type Ran = { code: int, stdout: string, stderr: string, timedOut: bool }
+
+type Forwarder = { kind: "none" } | { kind: "web" } | { kind: "self" } | { kind: "retry" } | { kind: "refused" } | { kind: "device", id: string, name: string, login: string | null }
+
+failure Lacking { lacks: string, why: string }
+
+let active: Serve | null = null
+let transport = ""
+let localId = ""
+let owner = ""
+let enabled = false
+let ended = true
+let last: phoneDoorGlance.PhoneGlance | null = null
+let busy = false
+let idleAt = 0
+let folder = ""
+let localOrigin = ""
+let servePort = 443
+
+function status(state: string, reason: string): Status {
+  return { state: state == "on" || state == "busy" || state == "unavailable" || state == "consent" || state == "lacking" || state == "lost" ? state : "off", address: "", reason, consent: "", lacks: "" }
+}
+
+function reachAtGlance(s: Status): phoneDoorGlance.PhoneReach {
+  if (s.state == "on") return "ready"
+  if (s.state == "consent") return "consent"
+  if (s.state == "off") return "off"
+  return "unreachable"
+}
+
+function tailscaleProgram(): string uses files, shell fails Lacking {
+  const found = which.whichSync("tailscale")
+  if (found != null) {
+    return found
+  }
+  if (files.system() == "macos" && record.there(MAC_APP_CLI)) {
+    return MAC_APP_CLI
+  }
+  if (files.system() == "windows") {
+    const program = `${shell.env("ProgramFiles") ?? "C:\\Program Files"}\\Tailscale\\tailscale.exe`
+    if (record.there(program)) {
+      return program
+    }
+  }
+  fail Lacking { lacks: "app", why: "Tailscale is not installed." }
+}
+
+function run(args: string[], timeout: int): Ran uses files, shell fails Lacking {
+  const program = tailscaleProgram()
+  const words = [program].concat(args).map(word => shellQuote.quote([word])).join(" ")
+  try {
+    const out = shell.run(`TAILSCALE_BE_CLI=1 ${words} < /dev/null`, timeout)
+    return { code: out.code, stdout: out.stdout, stderr: out.stderr, timedOut: out.timedOut }
+  } catch (e: shell.NotStarted) {
+    return { code: -1, stdout: "", stderr: "", timedOut: false }
+  }
+}
+
+function statusOf(args: string[]): json.Value uses files, shell fails Lacking {
+  const result = run(args.concat(["status", "--json"]), 900)
+  if (result.code != 0) {
+    fail Lacking { lacks: "running", why: "Tailscale is not running." }
+  }
+  return json.parse(result.stdout) catch {
+    fail Lacking { lacks: "running", why: "Tailscale is not running." }
+  }
+}
+
+function tailscaleStatus(): json.Value uses files, shell fails Lacking {
+  return statusOf([])
+}
+
+function tailscaleRunning(): bool uses files, shell {
+  try {
+    return wirecore.text(tailscaleStatus(), "BackendState") == "Running"
+  } catch (e: Lacking) {
+    return false
+  }
+}
+
+function loginOf(read: json.Value, user: int): string {
+  return wirecore.text(wirecore.at(wirecore.at(read, "User"), String(user)), "LoginName")
+}
+
+function selfOf(port: int): Self uses files, shell fails Lacking {
+  const read = tailscaleStatus()
+  const backend = wirecore.text(read, "BackendState")
+  if (backend == "NeedsMachineAuth") fail Lacking { lacks: "approval", why: "Tailscale needs approval for this computer." }
+  if (backend == "NeedsLogin") fail Lacking { lacks: "sign-in", why: "Tailscale is not signed in." }
+  if (backend != "Running") fail Lacking { lacks: "running", why: "Tailscale is not connected." }
+  const me = wirecore.at(read, "Self")
+  const user = wirecore.at(me, "UserID")
+  const dnsName = wirecore.at(me, "DNSName")
+  const ips = wirecore.at(me, "TailscaleIPs")
+  if (me == null || user == null || user.kind != "int" || dnsName == null || dnsName.kind != "string" || ips == null || ips.kind != "list") {
+    fail Lacking { lacks: "running", why: "Tailscale is not connected." }
+  }
+  let dns = dnsName.string.toLowerCase()
+  if (dns.endsWith(".")) dns = dns.slice(0, dns.length - 1)
+  const login = loginOf(read, user.int)
+  if (login == "" || !regex.test(DNS, dns)) {
+    fail Lacking { lacks: "names", why: "Tailscale gives this computer no name a phone can reach." }
+  }
+  let addresses: string[] = []
+  for (const ip of ips.list) {
+    if (ip != null && ip.kind == "string") addresses.push(ip.string)
+  }
+  return { address: `https://${dns}${port == 443 ? "" : `:${port}`}`, login, addresses, id: wirecore.text(me, "ID") }
+}
+
+function identify(sourcePort: int): Forwarder uses files, shell {
+  if (sourcePort <= 0 || sourcePort > 65535) {
+    return { kind: "refused" }
+  }
+  try {
+    const reply = run(["whois", "--json", "--proto=tcp", `127.0.0.1:${sourcePort}`], 900)
+    if (reply.timedOut) {
+      return { kind: "retry" }
+    }
+    if (reply.code != 0) {
+      return { kind: "none" }
+    }
+    const read = json.parse(reply.stdout) catch {
+      return { kind: "refused" }
+    }
+    const node = wirecore.at(read, "Node")
+    const stable = wirecore.text(node, "StableID")
+    const nameValue = wirecore.at(node, "Name")
+    if (stable == "" || nameValue == null || nameValue.kind != "string") {
+      return { kind: "refused" }
+    }
+    const name = nameValue.string.split(".")[0].toLowerCase()
+    const tags = wirecore.at(node, "Tags")
+    const tagged = tags != null && tags.kind == "list" && tags.list.length > 0
+    const profile = wirecore.at(read, "UserProfile")
+    const login = tagged ? null : profile == null ? "" : wirecore.text(profile, "LoginName")
+    if (name == "" || !regex.test(NAME, name) || login == "") {
+      return { kind: "refused" }
+    }
+    return { kind: "device", id: stable, name, login }
+  } catch (e: Lacking) {
+    return { kind: "refused" }
+  }
+}
+
+function blockedOn(o: Occupied): Status {
+  return status("busy", `${o.description} Mercury left it alone. ${o.remedy}`)
+}
+
+function leftAlone(o: Occupied, recorded: bool): Status {
+  if (o.holdsPhone) return status("busy", "The phone\u{2019}s address is still published, but another service answers there, so Mercury left it alone.")
+  return recorded ? status("busy", `${o.description} Mercury left it alone.`) : status("off", "")
+}
+
+function destination(forward: string): string {
+  let rest = forward
+  const scheme = rest.indexOf("://")
+  if (scheme >= 0) rest = rest.slice(scheme + 3)
+  const slash = rest.indexOf("/")
+  if (slash >= 0) rest = rest.slice(0, slash)
+  return rest == "" ? "another service" : rest
+}
+
+function hostOfUrl(url: string): string {
+  let rest = url.slice(url.indexOf("://") + 3)
+  const slash = rest.indexOf("/")
+  return slash >= 0 ? rest.slice(0, slash) : rest
+}
+
+function hostnameOfUrl(url: string): string {
+  const host = hostOfUrl(url)
+  const colon = host.lastIndexOf(":")
+  return colon >= 0 ? host.slice(0, colon) : host
+}
+
+function portOfUrl(url: string): string {
+  const host = hostOfUrl(url)
+  const colon = host.lastIndexOf(":")
+  return colon >= 0 ? host.slice(colon + 1) : ""
+}
+
+function occupied(description: string, remedy: string, holdsPhone: bool): Mapping {
+  return { kind: "occupied", occupied: { description, remedy, holdsPhone } }
+}
+
+function keysOf(v: json.Value): string[] {
+  return v != null && v.kind == "map" ? v.map.keys() : []
+}
+
+function serviceOf(part: json.Value, port: string, url: string | null, target: string, where: string): Mapping {
+  const web = wirecore.at(part, "Web")
+  const names = keysOf(web).filter(name => name.endsWith(`:${port}`))
+  const tcp = wirecore.at(wirecore.at(part, "TCP"), port)
+  if (tcp == null && names.length == 0) {
+    return { kind: "free" }
+  }
+  const forward = wirecore.text(tcp, "TCPForward")
+  const terminate = wirecore.text(tcp, "TerminateTLS")
+  const elsewhere = (to: string, flag: string): Mapping => occupied(`Tailscale forwards ${where} to ${destination(to)}.`, `If you no longer need that service, run tailscale serve --${flag}=${port} off, then type /phone on.`, false)
+  if (forward != "" && names.length == 0 && keysOf(tcp).length == (terminate != "" ? 2 : 1)) {
+    if (terminate != "" && (url == null || terminate == hostnameOfUrl(url)) && forward == hostOfUrl(target)) {
+      return { kind: "tcp" }
+    }
+    return elsewhere(forward, terminate != "" ? "tls-terminated-tcp" : "tcp")
+  }
+  const host = url != null ? `${hostnameOfUrl(url)}:${port}` : names[0] ?? ""
+  const site = host == "" ? null : wirecore.at(web, host)
+  const handlers = wirecore.at(site, "Handlers")
+  const root = wirecore.at(handlers, "/")
+  const proxy = wirecore.text(root, "Proxy")
+  const https = wirecore.at(tcp, "HTTPS")
+  if (https != null && https.kind == "bool" && https.bool && keysOf(tcp).length == 1 && names.length == 1 && site != null && keysOf(site).length == 1 && keysOf(handlers).length == 1 && proxy != "" && keysOf(root).length == 1) {
+    return proxy == target ? { kind: "web" } : elsewhere(proxy, "https")
+  }
+  return occupied(`Tailscale has more than one setting or a different service on ${where}.`, "Run tailscale serve status to see what uses the address and stop it before typing /phone on.", false)
+}
+
+function funnels(part: json.Value, port: string): bool {
+  const allow = wirecore.at(part, "AllowFunnel")
+  for (const name of keysOf(allow)) {
+    const on = wirecore.at(allow, name)
+    if (on != null && on.kind == "bool" && on.bool && name.endsWith(`:${port}`)) {
+      return true
+    }
+  }
+  return false
+}
+
+function mapping(address: string | null, target: string): Mapping uses files, shell fails Lacking {
+  const read = statusOf(["serve"])
+  if (read == null || read.kind != "map") {
+    return { kind: "free" }
+  }
+  const port = address == null ? "443" : portOfUrl(address) == "" ? "443" : portOfUrl(address)
+  const where = address ?? "this computer\u{2019}s Tailscale address"
+  const foreground = wirecore.at(read, "Foreground")
+  let parts: json.Value[] = []
+  for (const key of keysOf(foreground)) parts.push(wirecore.at(foreground, key))
+  if (funnels(read, port) || parts.some(part => funnels(part, port))) {
+    return occupied(`Tailscale Funnel uses ${where}.`, "Stop that Funnel where you started it, then type /phone on.", false)
+  }
+  for (const part of parts) {
+    const held = serviceOf(part, port, address, target, where)
+    if (held.kind != "free") {
+      return occupied(`A foreground Tailscale service uses ${where}.`, "Press Ctrl+C in the terminal running it, then type /phone on.", held.kind == "tcp" || held.kind == "web")
+    }
+  }
+  return serviceOf(read, port, address, target, where)
+}
+
+function serveCommand(kind: string, address: string, target: string, remove: bool): string[] {
+  const port = portOfUrl(address) == "" ? "443" : portOfUrl(address)
+  if (kind == "web") {
+    return remove ? ["serve", "--bg", `--https=${port}`, target, "off"] : ["serve", "--bg", `--https=${port}`, target]
+  }
+  const tls = `--tls-terminated-tcp=${port}`
+  return remove ? ["serve", tls, "off"] : ["serve", "--bg", tls, `tcp://${hostOfUrl(target)}`]
+}
+
+function ownedOf(value: json.Value): Owned | null {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  const kind = wirecore.text(value, "kind")
+  const login = wirecore.text(value, "login")
+  const address = wirecore.text(value, "address")
+  const target = wirecore.text(value, "target")
+  if ((kind != "" && kind != "tcp") || (login != "" && !regex.test(DIGEST, login)) || !regex.test(ADDRESS, address) || !regex.test(TARGET, target)) {
+    return null
+  }
+  return { kind, login, address, target }
+}
+
+function savedIn(at: string): Owned | null uses files {
+  try {
+    return ownedOf(phoneState.readAway(at, SERVE_FILE))
+  } catch (e: phoneState.Unreadable) {
+    return null
+  }
+}
+
+function saveIn(at: string, owned: Owned | null) uses files, shell fails phoneState.Unwritten {
+  if (owned == null) {
+    phoneState.writeAway(at, SERVE_FILE, null)
+    return
+  }
+  let m: Map<string, json.Value> = new Map()
+  if (owned.kind != "") m.set("kind", { kind: "string", string: owned.kind })
+  if (owned.login != "") m.set("login", { kind: "string", string: owned.login })
+  m.set("address", { kind: "string", string: owned.address })
+  m.set("target", { kind: "string", string: owned.target })
+  phoneState.writeAway(at, SERVE_FILE, { kind: "map", map: m })
+}
+
+function removeMapping(at: string, vacantPort: int): Status uses files, shell, network {
+  const previous = savedIn(at)
+  if (previous == null && vacantPort <= 0) {
+    return status("off", "")
+  }
+  let address = previous?.address ?? ""
+  try {
+    const target = previous?.target ?? `http://${doorPlace.DOOR_HOST}:${vacantPort}`
+    if (address == "") {
+      const candidate = mapping(null, target)
+      if (candidate.kind == "free") return status("off", "")
+      if (candidate.kind == "occupied") return leftAlone(candidate.occupied, false)
+      address = selfOf(443).address
+    }
+    const current = mapping(address, target)
+    if (current.kind == "occupied") return leftAlone(current.occupied, previous != null)
+    if (previous == null && current.kind == "free") return status("off", "")
+    if (current.kind != "free") {
+      if (previous == null && vacantPort > 0 && doorPlace.listensAt(vacantPort)) {
+        return status("busy", `The phone\u{2019}s address is still published, but another program answers on port ${vacantPort}, so Mercury left it alone.`)
+      }
+      const answer = run(serveCommand(current.kind, address, target, true), 900)
+      const remaining = mapping(address, target)
+      if (remaining.kind != "free") {
+        if (remaining.kind == "occupied") return leftAlone(remaining.occupied, previous != null)
+        if (remaining.kind != current.kind) return status("busy", `The service on ${address} changed. Check tailscale serve status, then type /phone off again.`)
+        const subject = answer.code != 0 && !answer.timedOut ? `Tailscale refused to remove ${address}. It` : `The address ${address}`
+        return { ...status("unavailable", `${subject} is still published and points at the closed door. Type /phone off again to remove it.`), address }
+      }
+    }
+    if (previous == null) {
+      return status("off", `The phone\u{2019}s address ${address} was still published from an earlier Mercury home and is now taken down.`)
+    }
+    saveIn(at, null)
+    return status("off", "")
+  } catch (e: Lacking) {
+    if (address == "") return status("off", "")
+    if (e.lacks == "running") return { ...status("unavailable", `Tailscale could not be reached to remove ${address}. Start Tailscale, then type /phone off.`), address }
+    return { ...status("unavailable", ""), address }
+  } catch (e: phoneState.Unwritten) {
+    return address == "" ? status("off", "") : { ...status("unavailable", ""), address }
+  }
+}
+
+function rememberedPhoneReach(at: string): string | null uses files {
+  return savedIn(at)?.address ?? null
+}
+
+function closePhoneReach(at: string, vacantPort: int): string uses files, shell, network {
+  const result = removeMapping(at, vacantPort)
+  if (result.state == "off" || result.state == "busy") {
+    return result.reason
+  }
+  const reason = result.reason != "" ? result.reason : `Mercury could not confirm whether Tailscale removed ${result.address}. Check Tailscale, then type /phone off again.`
+  return `The door is closed on this computer. ${reason}`
+}
+
+function loginDigest(login: string): string {
+  return phoneApp.hex(shash256.digest(login.bytes()))
+}
+
+door function begin(at: string, origin: string, port: int) {
+  folder = at
+  localOrigin = origin
+  servePort = port
+  active = null
+  transport = ""
+  localId = ""
+  owner = ""
+  enabled = false
+  ended = false
+  last = null
+  busy = false
+  idleAt = 0
+}
+
+door function seed(saved: Owned | null) {
+  transport = saved == null ? "" : saved.kind == "" ? "web" : saved.kind
+  owner = saved?.login ?? ""
+  enabled = saved != null
+}
+
+door function finish() {
+  ended = true
+  idleAt = 0
+}
+
+door function current(): Serve | null {
+  return active
+}
+
+door function facts(): { folder: string, origin: string, port: int, transport: string, localId: string, owner: string, enabled: bool, ended: bool } {
+  return { folder, origin: localOrigin, port: servePort, transport, localId, owner, enabled, ended }
+}
+
+door function take(): bool {
+  if (busy) {
+    return false
+  }
+  busy = true
+  return true
+}
+
+door function give() {
+  busy = false
+}
+
+door function lastGlance(): phoneDoorGlance.PhoneGlance | null {
+  return last
+}
+
+door function note(changes: { transport?: string, localId?: string, owner?: string, enabled?: bool, clearOwner?: bool }) {
+  if (changes.transport != null) transport = changes.transport ?? ""
+  if (changes.localId != null) localId = changes.localId ?? ""
+  if (changes.owner != null) owner = changes.owner ?? ""
+  if (changes.clearOwner == true) owner = ""
+  if (changes.enabled != null) enabled = changes.enabled ?? false
+}
+
+door function settled(glance: phoneDoorGlance.PhoneGlance, now: int) {
+  last = glance
+  idleAt = !ended && enabled ? now + phoneDoorGlance.PHONE_IDLE_MS : 0
+}
+
+door function idleDue(now: int): bool {
+  if (idleAt > 0 && now >= idleAt) {
+    idleAt = 0
+    return true
+  }
+  return false
+}
+
+door function swapped(next: Serve | null): Serve | null {
+  const was = active
+  if (was != null && next != null && was.address == next.address && was.login == next.login && was.kind == next.kind && was.id == next.id) {
+    active = { ...was, addresses: next.addresses }
+    return null
+  }
+  active = next
+  return was ?? { address: "", login: "", addresses: [], id: "", kind: "web" }
+}
+
+function switchTo(next: Serve | null) uses files, shell, clock, random, network {
+  const was = swapped(next)
+  if (was == null) {
+    return
+  }
+  if (was.address != "") {
+    requests.dropOrigin(was.address)
+    pairing.disconnected()
+  }
+  if (next != null) {
+    requests.ownOrigin(next.address, next.kind, next.id, next.login)
+  }
+}
+
+function forwarderOf(sourcePort: int): Forwarder uses files, shell {
+  const now = facts()
+  if (now.transport == "") return { kind: "none" }
+  if (now.transport != "tcp") return { kind: "web" }
+  const peer = identify(sourcePort)
+  return peer.kind == "device" && peer.id == now.localId ? { kind: "self" } : peer
+}
+
+function update(action: "on" | "off" | "look"): Status uses files, shell, clock, random, network fails Lacking | phoneState.Unwritten {
+  const at = facts()
+  if (action == "off") {
+    return removeMapping(at.folder, 0)
+  }
+  const previous = savedIn(at.folder)
+  if (action == "look" && (!at.enabled || previous == null)) {
+    return status("off", "")
+  }
+  const node = selfOf(at.port)
+  note({ localId: node.id })
+  const login = loginDigest(node.login)
+  if (previous != null && previous.address != node.address) {
+    return status("busy", `Tailscale no longer points ${previous.address} at the phone\u{2019}s door: type /phone off, then /phone on again.`)
+  }
+  if (at.owner != "" && at.owner != login) {
+    return status("busy", "Tailscale is signed in to a different account: sign back in, or type /phone off and then /phone on to use the new account.")
+  }
+  const target = previous?.target ?? at.origin
+  const now = mapping(node.address, target)
+  if (now.kind == "occupied") return blockedOn(now.occupied)
+  if (now.kind != "free" && target != at.origin) return status("busy", EARLIER_DOOR)
+  if (action == "look" && now.kind == "free") return status("lost", "Tailscale no longer publishes the phone\u{2019}s address: type /phone on again.")
+  if ((action == "on" || now.kind == "tcp") && node.id == "") return status("unavailable", TAILSCALE_UNREAD)
+  let kind: "web" | "tcp" = now.kind == "web" ? "web" : "tcp"
+  if (action == "on" && now.kind != "tcp") {
+    const address = node.address
+    const local = at.origin
+    if (now.kind == "web") {
+      switchTo(null)
+      note({ transport: "" })
+      run(serveCommand("web", address, local, true), 900)
+      const left = mapping(address, local)
+      if (left.kind != "free") {
+        if (left.kind == "occupied") return blockedOn(left.occupied)
+        return left.kind == "web" ? webRemains(previous, node, login, at.origin) : status("busy", "The address changed. Type /phone on again.")
+      }
+    }
+    note({ transport: "tcp" })
+    const result = run(serveCommand("tcp", address, local, false), 5000)
+    const published = mapping(address, local)
+    if (published.kind != "tcp") {
+      if (published.kind == "free" && now.kind == "web") {
+        run(serveCommand("web", address, local, false), 5000)
+        if (mapping(address, local).kind == "web") return webRemains(previous, node, login, at.origin)
+      }
+      const message = `${result.stdout}\n${result.stderr}`
+      const consent = regex.find(CONSENT, message, 0)
+      if (consent != null) {
+        return { ...status("consent", ""), consent: message.slice(consent.start, consent.end) }
+      }
+      if (regex.test(CERTS_OFF, message)) {
+        return status("unavailable", "HTTPS certificates are off for this Tailscale network. On the DNS page of the Tailscale admin console, under HTTPS Certificates, select Enable HTTPS, then type /phone on again.")
+      }
+      return published.kind == "occupied" ? blockedOn(published.occupied) : status("unavailable", "Tailscale did not publish the phone\u{2019}s address: type /phone on again in a moment.")
+    }
+    kind = "tcp"
+  }
+  if (action == "on" && (now.kind != "tcp" || previous == null || previous.login == "")) {
+    saveIn(at.folder, { kind: "tcp", login, address: node.address, target: at.origin })
+  }
+  note({ transport: kind, owner: login })
+  if (facts().ended) {
+    return status("off", "")
+  }
+  switchTo({ address: node.address, login: node.login, addresses: node.addresses, id: node.id, kind })
+  return { ...status("on", ""), address: node.address }
+}
+
+function webRemains(previous: Owned | null, node: Self, login: string, origin: string): Status uses files, shell, clock, random, network fails phoneState.Unwritten {
+  if (previous == null) {
+    saveIn(facts().folder, { kind: "", login, address: node.address, target: origin })
+  }
+  note({ transport: "web" })
+  switchTo({ address: node.address, login: node.login, addresses: node.addresses, id: node.id, kind: "web" })
+  return { ...status("on", "The earlier address still works. Each browser needs its own code until Tailscale can identify the phone."), address: node.address }
+}
+
+function request(action: "on" | "off" | "look"): Status uses files, shell, clock, random, network {
+  while (!take()) {
+    clock.sleep(20)
+  }
+  if (facts().ended) {
+    give()
+    return status("off", "")
+  }
+  if (action == "off") {
+    note({ enabled: false, transport: "" })
+    switchTo(null)
+  }
+  let state = status("unavailable", TAILSCALE_UNREAD)
+  try {
+    state = update(action)
+  } catch (e: Lacking) {
+    state = { ...status("lacking", e.why), lacks: e.lacks }
+  } catch (e: phoneState.Unwritten) {
+    state = status("unavailable", TAILSCALE_UNREAD)
+  }
+  if (state.state == "busy" || state.state == "lost") switchTo(null)
+  const at = facts().folder
+  if (action == "on") {
+    note({ enabled: savedIn(at) != null })
+    if (state.state != "on") switchTo(null)
+  }
+  if (action == "off" && savedIn(at) == null) note({ clearOwner: true })
+  settled({ at: clock.now(), reach: reachAtGlance(state) }, clock.now())
+  give()
+  return state
+}
+
+function glance(): phoneDoorGlance.PhoneGlance | null uses files, shell, clock, random, network {
+  const seen = lastGlance()
+  const now = clock.now()
+  if (seen == null || now < seen.at || now - seen.at >= phoneDoorGlance.PHONE_GLANCE_MS) {
+    request("look")
+  }
+  return lastGlance()
+}
+
+function approach(host: string) uses files, shell, clock, random, network {
+  const at = facts()
+  const previous = savedIn(at.folder)
+  if (!at.enabled || previous == null || previous.target != at.origin || hostOfUrl(previous.address) != host) {
+    return
+  }
+  glance()
+}
+
+function startReach(at: string, origin: string, port: int) uses files, shell, clock, random, network {
+  begin(at, origin, port)
+  seed(savedIn(at))
+  refresh()
+}
+
+function endReach(why: string): string uses files, shell, clock, random, network {
+  finish()
+  while (!take()) {
+    clock.sleep(20)
+  }
+  switchTo(null)
+  give()
+  return why == "off" ? closePhoneReach(facts().folder, 0) : ""
+}
+
+function refresh(): Serve | null uses files, shell, clock, random, network {
+  if (!facts().enabled) {
+    return null
+  }
+  const state = request("look")
+  return state.state == "on" ? current() : null
+}
+
+function confirmPairing(): bool uses files, shell, clock, random, network {
+  const expected = current()
+  if (expected == null) {
+    return false
+  }
+  try {
+    const node = selfOf(facts().port)
+    const same = node.address == expected.address && node.login == expected.login && node.id == expected.id && mapping(node.address, facts().origin).kind == expected.kind
+    const now = current()
+    if (now == null || now.address != expected.address || now.kind != expected.kind) {
+      return false
+    }
+    switchTo(same ? { address: node.address, login: node.login, addresses: node.addresses, id: node.id, kind: expected.kind } : null)
+    return same
+  } catch (e: Lacking) {
+    return false
+  }
+}
+
+function forSetup(): phoneDoorGlance.PhoneReach | null uses clock {
+  const at = facts()
+  if (!at.enabled) {
+    return "off"
+  }
+  const seen = lastGlance()
+  const now = clock.now()
+  if (seen != null && now >= seen.at && now - seen.at < phoneDoorGlance.PHONE_GLANCE_MS) {
+    return seen.reach
+  }
+  return null
+}

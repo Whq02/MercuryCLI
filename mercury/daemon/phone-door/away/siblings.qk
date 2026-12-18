@@ -1,0 +1,90 @@
+const MACHINE_PATH = "/phone/machine"
+const DOOR_ANSWER_MS = 3000
+const FIRST_ANSWER_MS = 500
+const RECENT_MISS_MS = 180000
+const TAIL = regex.compile("^[a-z0-9-]+\\.([a-z0-9-]+\\.ts\\.net)\\.?$", "")
+
+type SiblingDoor = { id: string, origin: string, online: bool }
+
+let missedUntil: Map<string, int> = new Map()
+
+door function patienceFor(owner: string, peer: SiblingDoor, known: bool, now: int): int {
+  if (known) {
+    return DOOR_ANSWER_MS
+  }
+  const until = missedUntil.get(`${owner}:${peer.id}`) ?? 0
+  return now < until ? 0 : FIRST_ANSWER_MS
+}
+
+door function answeredWithin(owner: string, peer: SiblingDoor, answered: bool, now: int) {
+  const key = `${owner}:${peer.id}`
+  if (missedUntil.has(key)) {
+    missedUntil.set(key, answered ? 0 : now + RECENT_MISS_MS)
+  }
+}
+
+door function heard(current: Map<string, int>) {
+  let next: Map<string, int> = new Map()
+  for (const key of current.keys()) {
+    next.set(key, missedUntil.get(key) ?? 0)
+  }
+  missedUntil = next
+}
+
+function tailOf(name: string): string | null {
+  const m = regex.find(TAIL, name, 0)
+  return m == null ? null : regex.group(m, name, 1)
+}
+
+function untagged(node: json.Value): bool {
+  const tags = wirecore.at(node, "Tags")
+  return tags == null || tags.kind != "list" || tags.list.length == 0
+}
+
+function siblingDoors(port: int, login: string | null): SiblingDoor[] uses files, shell {
+  const read = reach.tailscaleStatus() catch {
+    return []
+  }
+  if (wirecore.text(read, "BackendState") != "Running") {
+    return []
+  }
+  const me = wirecore.at(read, "Self")
+  const user = wirecore.at(me, "UserID")
+  if (user == null || user.kind != "int") {
+    return []
+  }
+  const ownerName = reach.loginOf(read, user.int)
+  const tail = tailOf(wirecore.text(me, "DNSName").toLowerCase())
+  if (ownerName == "" || tail == null || !untagged(me)) {
+    return []
+  }
+  const digest = reach.loginDigest(ownerName)
+  if (login != null && digest != login) {
+    return []
+  }
+  let current: Map<string, int> = new Map()
+  let siblings: SiblingDoor[] = []
+  const peers = wirecore.at(read, "Peer")
+  for (const key of reach.keysOf(peers)) {
+    const value = wirecore.at(peers, key)
+    const id = wirecore.text(value, "ID")
+    const peerUser = wirecore.at(value, "UserID")
+    const online = wirecore.at(value, "Online")
+    const dns = wirecore.at(value, "DNSName")
+    if (id == "" || peerUser == null || peerUser.kind != "int" || online == null || online.kind != "bool" || dns == null || dns.kind != "string") {
+      continue
+    }
+    if (id == wirecore.text(me, "ID") || peerUser.int != user.int || !untagged(value)) {
+      continue
+    }
+    let host = dns.string.toLowerCase()
+    if (host.endsWith(".")) host = host.slice(0, host.length - 1)
+    if (tailOf(host) != tail) {
+      continue
+    }
+    current.set(`${digest}:${id}`, 0)
+    siblings.push({ id, origin: `https://${host}${port == 443 ? "" : `:${port}`}`, online: online.bool })
+  }
+  heard(current)
+  return siblings
+}

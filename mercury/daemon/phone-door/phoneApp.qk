@@ -1,0 +1,54 @@
+const APP = carried("mercury/daemon/phone-door/phoneApp.json")
+const LICENSES = "/LICENSES.txt"
+
+type BuiltFile = { path: string, bytes: string, size: int, tag: string }
+
+let opened: Map<string, BuiltFile> = new Map()
+let parsed: json.Value = null
+
+function hex(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (const b of bytes) {
+    out += digits[b >> 4]
+    out += digits[b & 15]
+  }
+  return out
+}
+
+function built(path: string, bytes: string): BuiltFile {
+  return { path, bytes, size: bytes.length, tag: `"${hex(shash256.digest(bytes.bytes()))}"` }
+}
+
+door function bundledPhoneFile(path: string): BuiltFile | null {
+  const cached = opened.get(path)
+  if (cached != null) {
+    return cached
+  }
+  if (parsed == null) {
+    parsed = json.parse(APP) catch {
+      return null
+    }
+  }
+  let file: BuiltFile | null = null
+  if (path == LICENSES) {
+    file = built(path, wirecore.text(parsed, "notices"))
+  } else {
+    const packed = wirecore.at(wirecore.at(parsed, "files"), path)
+    if (packed == null || packed.kind != "string") {
+      return null
+    }
+    const raw = wirebase64.decode(packed.string)
+    if (raw == null) {
+      return null
+    }
+    const bytes = brotli.decompress(String.fromCharCode(...raw)) catch {
+      return null
+    }
+    file = built(path, bytes)
+  }
+  if (file != null) {
+    opened.set(path, file)
+  }
+  return file
+}

@@ -1,0 +1,480 @@
+const LISTED_WITHIN_MS = 10000
+const LISTED_LOOK_MS = 25
+const REFUSED_BEFORE_READ = ["ETOOLARGE", "EPROTO", "ESTARTING", "EAUTH", "EOPERATOR"]
+const NOT_DELIVERED = "Not delivered."
+const NOT_STARTED = "Chat not started."
+
+type Reply = { ok: bool, code: string, error: string, fields: Map<string, json.Value> }
+
+type Picture = { blocks: json.Value[], words: string, why: string, image: int, admitted: bool, images: phoneImages.PhoneImage[] }
+
+type Staged = { content: json.Value[] | null, made: stagedImages.StagedImageBlock[], words: string }
+
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function rpc(op: string, raw: Map<string, json.Value>): Reply uses files, shell, screen, network, clock, random, secrets {
+  let line = ""
+  try {
+    line = controlOps.answer(op, raw)
+  } catch (e: controlOps.NotYet) {
+    return { ok: false, code: "EUNKNOWN", error: `daemon error \u{2014} ${e.asked} is not built yet`, fields: new Map() }
+  }
+  const read = json.parse(line) catch {
+    return { ok: false, code: "EUNKNOWN", error: "bad json", fields: new Map() }
+  }
+  const fields = read != null && read.kind == "map" ? read.map : new Map()
+  const ok = fields.get("ok") ?? null
+  return { ok: ok != null && ok.kind == "bool" && ok.bool, code: wirecore.text(read, "code"), error: wirecore.text(read, "error"), fields }
+}
+
+function text(r: Reply, key: string): string {
+  return wirecore.text({ kind: "map", map: r.fields }, key)
+}
+
+function receipt(from: machine.Conn, op: string, told: json.Value) uses files, shell {
+  machine.receipt(from.id, op, told)
+}
+
+function refused(why: string): json.Value {
+  return { kind: "map", map: { to: str("refused"), why: str(why) } }
+}
+
+function notDelivered(words: string): json.Value {
+  return { kind: "map", map: { to: str("not_delivered"), words: str(words) } }
+}
+
+function by(from: machine.Conn): string {
+  return `phone:${from.device}`
+}
+
+function once(from: machine.Conn, op: string): string {
+  return phoneApp.hex(shash256.digest(`${from.device}\n${op}`.bytes()))
+}
+
+function nothingReached(reply: Reply): string | null {
+  if (reply.ok) {
+    return null
+  }
+  return REFUSED_BEFORE_READ.includes(reply.code) ? reply.error : null
+}
+
+function failedSend(reply: Reply, profileName: string, act: string, pictures: int): string | null {
+  const result = act == "start" ? NOT_STARTED : NOT_DELIVERED
+  if (!reply.ok && reply.code == "EOPERATOR") {
+    return `${result} Mercury could not verify the request from this phone for ${profileName}.`
+  }
+  if (!reply.ok && reply.code == "EPROTO" && pictures > 0) {
+    return `${result} Mercury for ${profileName} on the computer is an older version that takes no pictures from the phone. Restart it there.`
+  }
+  return nothingReached(reply)
+}
+
+function issuesOfPrompt(prompt: json.Value): string {
+  const content = wirecore.at(prompt, "content")
+  if (content == null || (content.kind != "string" && content.kind != "list")) {
+    return "content Invalid input"
+  }
+  if (content.kind == "list") {
+    for (let i = 0; i < content.list.length; i += 1) {
+      const block = content.list[i]
+      const type = wirecore.text(block, "type")
+      if (type == "text" && wirecore.at(block, "text")?.kind == "string") continue
+      if (type == "image" && wirecore.at(block, "media_type")?.kind == "string" && wirecore.at(block, "data")?.kind == "string") continue
+      return `content.${i} Invalid input`
+    }
+  }
+  return ""
+}
+
+function picturesOf(prompt: json.Value): phoneImages.PhoneBlock[] {
+  let out: phoneImages.PhoneBlock[] = []
+  for (const block of wirecore.at(prompt, "content")?.list ?? []) {
+    if (wirecore.text(block, "type") == "image") {
+      out.push({ media_type: wirecore.text(block, "media_type"), data: wirecore.text(block, "data") })
+    }
+  }
+  return out
+}
+
+function admission(from: machine.Conn, op: string, prompt: json.Value): phoneImages.Admission | null uses files, shell {
+  const issues = issuesOfPrompt(prompt)
+  if (issues != "") {
+    receipt(from, op, notDelivered(`a prompt Mercury does not take: ${issues}`))
+    return null
+  }
+  const pictures = phoneImages.admitPhoneImages(picturesOf(prompt))
+  if (!pictures.admitted) {
+    receipt(from, op, { kind: "map", map: { to: str("not_delivered"), words: str(pictures.words), why: str(pictures.why), image: { kind: "int", int: pictures.image } } })
+    return null
+  }
+  return pictures
+}
+
+function staged(home: string, prompt: json.Value, images: phoneImages.PhoneImage[]): Staged uses files, random {
+  const content = wirecore.at(prompt, "content")
+  if (content == null || content.kind == "string") {
+    return { content: null, made: [], words: "" }
+  }
+  const id = wirecore.text(prompt, "id")
+  let blocks: json.Value[] = []
+  let made: stagedImages.StagedImageBlock[] = []
+  let next = 0
+  for (const block of content.list) {
+    if (wirecore.text(block, "type") == "text") {
+      blocks.push(block)
+      continue
+    }
+    const picture = images[next]
+    next += 1
+    try {
+      const kept = stagedImages.stageImage(home, id, { type: picture.type, bytes: picture.bytes })
+      blocks.push({ kind: "map", map: { type: str(kept.block.type), source: { kind: "map", map: { type: str(kept.block.source.type), media_type: str(kept.block.source.media_type), sha256: str(kept.block.source.sha256) } } } })
+      if (kept.made) made.push(kept.block)
+    } catch (e: files.NotFound | files.Denied) {
+      stagedImages.dropStagedImages(home, id, made)
+      return { content: null, made: [], words: `Not delivered. The computer could not keep the pictures of this message (${e.path}).` }
+    }
+  }
+  return { content: blocks, made, words: "" }
+}
+
+function dispatched(from: machine.Conn, home: string, prompt: json.Value, kept: Staged, target: Map<string, json.Value>, proved: chatLines.ReadTo | null): Reply uses files, shell, screen, network, clock, random, secrets {
+  const words = chatEntries.wordsAloneOf(prompt)
+  const id = wirecore.text(prompt, "id")
+  chatLines.said(id, from.device, proved)
+  let raw: Map<string, json.Value> = new Map()
+  raw.set("op", str(sessionVerbs.daemonOp("sendWords")))
+  raw.set("clientMessageId", str(id))
+  raw.set("prompt", str(words == "" ? "(attachment)" : words))
+  raw.set("workspaceDir", str(""))
+  for (const [key, value] of target) raw.set(key, value)
+  raw.set("by", str(`operator:${by(from)}`))
+  raw.set("sentAt", wirecore.at(prompt, "sent_at"))
+  const content = kept.content
+  if (content != null) raw.set("content", { kind: "list", list: content })
+  const reply = rpc(sessionVerbs.daemonOp("sendWords"), raw)
+  if (!reply.ok && REFUSED_BEFORE_READ.includes(reply.code)) {
+    stagedImages.dropStagedImages(home, id, kept.made)
+  }
+  return reply
+}
+
+function listed(chat: string): bool uses files, shell, clock {
+  const until = clock.now() + LISTED_WITHIN_MS
+  while (directory.place(chat) == null && clock.now() < until) {
+    clock.sleep(LISTED_LOOK_MS)
+  }
+  return directory.place(chat) != null
+}
+
+function takenByTheOwner(line: string): concourseDispatch.ConcourseDispatchRecordV1 | null uses files, shell {
+  return concourseDispatch.readConcourseDispatches().get(line)
+}
+
+function unconfirmed(taken: concourseDispatch.ConcourseDispatchRecordV1 | null): bool {
+  return taken != null && (taken.state == "starting" || (taken.state == "failed" && taken.deliveredAt != null))
+}
+
+function leftUnanswered(what: string, why: string) uses screen, clock {
+  daemonLogStamp.say(`[daemon] the phone\u{2019}s door left ${what} unanswered and sent nothing on: ${why}, so it cannot know whether this was delivered before. The phone gets no answer and sends the same again.`)
+}
+
+function startAct(from: machine.Conn, op: string, profile: string, folder: string, prompt: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  const placed = directory.workspaceOf(folder)
+  const own = directory.profileOf(1)
+  if (placed == null || String(placed.profile) != profile || own == null) {
+    receipt(from, op, refused("no_such_folder"))
+    return
+  }
+  const pictures = admission(from, op, prompt)
+  if (pictures == null) {
+    return
+  }
+  const id = wirecore.text(prompt, "id")
+  const begunBefore = chatWatch.begunBy(placed.profile, id)
+  if (begunBefore != null) {
+    receipt(from, op, { kind: "map", map: { to: str("start"), chat: str(begunBefore) } })
+    return
+  }
+  const kept = staged(own.home, prompt, pictures.images)
+  if (kept.words != "") {
+    receipt(from, op, notDelivered(kept.words))
+    return
+  }
+  const begun = hold.begin()
+  const reply = dispatched(from, own.home, prompt, kept, { workspaceDir: str(placed.workspace) }, null)
+  const session = text(reply, "sessionId")
+  if (reply.ok && session != "") {
+    if (!reply.fields.has("replay")) {
+      hold.started(begun, session)
+    }
+    shown(from, op, placed.profile, session)
+    return
+  }
+  const unreached = failedSend(reply, own.name, "start", pictures.images.length)
+  if (unreached != null) {
+    const taken = takenByTheOwner(id)
+    if (unconfirmed(taken)) {
+      leftUnanswered(`a chat begun in ${own.name}`, "its daemon was not reached and the earlier start is unconfirmed")
+      return
+    }
+    if (taken == null || taken.state == "failed") {
+      receipt(from, op, notDelivered(unreached))
+      return
+    }
+    const known = taken.sessionId
+    if (known != null) {
+      shown(from, op, placed.profile, known)
+      return
+    }
+    debugLog.logForDebugging(`[phone-door] a chat begun in ${placed.workspace} is held by its daemon, which did not take this sending of it: no receipt`, "debug")
+    return
+  }
+  if (reply.ok || reply.code != "EREFUSED") {
+    debugLog.logForDebugging(`[phone-door] a chat begun in ${placed.workspace} was not confirmed: ${reply.ok ? "no session was named" : reply.error}`, "debug")
+    return
+  }
+  if (reply.fields.has("heldReason")) {
+    const back = rpc(sessionVerbs.daemonOp("concourseWithdraw"), { op: str(sessionVerbs.daemonOp("concourseWithdraw")), clientMessageId: str(id) })
+    const withdrawn = back.fields.get("withdrawn") ?? null
+    if (!back.ok || withdrawn == null || withdrawn.kind != "bool" || !withdrawn.bool) {
+      debugLog.logForDebugging(`[phone-door] a chat begun in ${placed.workspace} is held and was not taken back: ${reply.error}`, "debug")
+      return
+    }
+  }
+  receipt(from, op, notDelivered(reply.error))
+}
+
+function shown(from: machine.Conn, op: string, profile: int, session: string) uses files, shell, screen, clock, random {
+  const chat = `${profile}.${session}`
+  directory.chatChanged()
+  if (listed(chat)) {
+    receipt(from, op, { kind: "map", map: { to: str("start"), chat: str(chat) } })
+    return
+  }
+  debugLog.logForDebugging(`[phone-door] the chat begun is ${session} and the list does not hold it yet: no receipt`, "debug")
+}
+
+function reached(chat: string): chatWatch.ChatName | null uses files, shell {
+  const name = chatWatch.chatNameOf(chat)
+  return name == null || directory.profileOf(name.profile) == null || directory.place(chat) == null ? null : name
+}
+
+function sayAct(from: machine.Conn, op: string, chat: string, prompt: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  const name = reached(chat)
+  const own = directory.profileOf(1)
+  if (name == null || own == null) {
+    receipt(from, op, refused("no_such_chat"))
+    return
+  }
+  const pictures = admission(from, op, prompt)
+  if (pictures == null) {
+    return
+  }
+  const id = wirecore.text(prompt, "id")
+  const spoke = chatWatch.spoke(chat, id)
+  if (spoke != null && spoke.held != null) {
+    receipt(from, op, saidBefore())
+    return
+  }
+  const taken = takenByTheOwner(id)
+  const proved: chatLines.ReadTo | null = spoke != null && spoke.held == null && (spoke.from == 0 || chatLines.notSentBefore(id, chat, spoke.from)) ? { chat, readTo: spoke.to } : null
+  if (proved == null && taken == null) {
+    const unread = spoke == null ? "the session\u{2019}s transcript cannot be read whole" : "the session\u{2019}s older history is not on this computer, the door\u{2019}s own record of the lines it sent on cannot show that this one was not sent before what is here begins,"
+    leftUnanswered(`a line for session ${name.session}`, `${unread} and its daemon\u{2019}s record of lines does not hold this line`)
+    return
+  }
+  const kept = staged(own.home, prompt, pictures.images)
+  if (kept.words != "") {
+    receipt(from, op, notDelivered(kept.words))
+    return
+  }
+  const line = hold.line(name.session)
+  const reply = dispatched(from, own.home, prompt, kept, { targetSessionId: str(name.session) }, proved)
+  if (reply.ok ? !reply.fields.has("replay") : reply.code == "EUNCONFIRMED") {
+    hold.taken(line)
+  } else {
+    hold.dropped(line)
+  }
+  if (reply.ok) {
+    receipt(from, op, reply.fields.has("replay") ? saidBefore() : { kind: "map", map: { to: str("say"), result: { kind: "map", map: { accepted: { kind: "bool", bool: true } } } } })
+    return
+  }
+  const unreached = failedSend(reply, own.name, "say", pictures.images.length)
+  if (unreached != null) {
+    if (unconfirmed(taken)) {
+      leftUnanswered(`a line for session ${name.session}`, "its daemon was not reached and the earlier send is unconfirmed")
+      return
+    }
+    receipt(from, op, taken == null || taken.state == "failed" ? notDelivered(unreached) : saidBefore())
+    return
+  }
+  if (reply.code != "EREFUSED" || reply.fields.has("heldReason")) {
+    debugLog.logForDebugging(`[phone-door] a line for ${name.session} waits or did not reach the session: ${reply.error}`, "debug")
+    return
+  }
+  receipt(from, op, stopped(name.session) ? refused("ended") : notDelivered(reply.error))
+}
+
+function saidBefore(): json.Value {
+  return { kind: "map", map: { to: str("say"), result: { kind: "map", map: { accepted: { kind: "bool", bool: false }, reason: str("duplicate") } } } }
+}
+
+function stopped(session: string): bool uses files, shell {
+  return concourseStore.readSessionWorkers().values().some(rec => rec.sessionId == session && rec.endedAt == null && rec.stoppedAt != null)
+}
+
+function control(from: machine.Conn, action: string, session: string, more: Map<string, json.Value>): Reply uses files, shell, screen, network, clock, random, secrets {
+  let raw: Map<string, json.Value> = new Map()
+  raw.set("op", str("sessionControl"))
+  raw.set("action", str(action))
+  raw.set("sessionId", str(session))
+  raw.set("by", str(by(from)))
+  for (const [key, value] of more) raw.set(key, value)
+  return rpc("sessionControl", raw)
+}
+
+function doneBefore(session: string, action: string, id: string): concourseDispatch.ConcourseControlOpRecordV1 | null uses files, shell {
+  const done = concourseDispatch.readConcourseControlOps().get(id)
+  return done != null && done.action == action && done.sessionId == session ? done : null
+}
+
+function withdrawAct(from: machine.Conn, op: string, chat: string, id: string) uses files, shell, screen, network, clock, random, secrets {
+  const name = reached(chat)
+  if (name == null) {
+    receipt(from, op, refused("no_such_chat"))
+    return
+  }
+  const spoke = chatWatch.spoke(chat, id)?.held ?? null
+  if (spoke != null && spoke.fate == "taken_back") {
+    receipt(from, op, { kind: "map", map: { to: str("withdraw"), result: { kind: "map", map: { withdrawn: { kind: "bool", bool: true }, text: str(spoke.text) } } } })
+    return
+  }
+  if (spoke != null && spoke.fate == "taken") {
+    receipt(from, op, { kind: "map", map: { to: str("withdraw"), result: { kind: "map", map: { withdrawn: { kind: "bool", bool: false }, reason: str("taken") } } } })
+    return
+  }
+  const reply = control(from, sessionVerbs.daemonAction("withdrawSend"), name.session, { clientMessageId: str(id) })
+  const withdrawn = reply.fields.get("withdrawn") ?? null
+  if (reply.ok && withdrawn != null && withdrawn.kind == "bool" && withdrawn.bool) {
+    receipt(from, op, { kind: "map", map: { to: str("withdraw"), result: { kind: "map", map: { withdrawn: { kind: "bool", bool: true }, text: str(text(reply, "text")) } } } })
+    return
+  }
+  if (reply.ok && withdrawn != null && withdrawn.kind == "bool" && !withdrawn.bool && reply.fields.has("reason")) {
+    receipt(from, op, { kind: "map", map: { to: str("withdraw"), result: { kind: "map", map: { withdrawn: { kind: "bool", bool: false }, reason: reply.fields.get("reason") ?? null } } } })
+    return
+  }
+  const unreached = nothingReached(reply)
+  if (unreached != null) {
+    receipt(from, op, notDelivered(unreached))
+    return
+  }
+  debugLog.logForDebugging(`[phone-door] a take-back in ${name.session} was not answered: ${reply.ok ? text(reply, "detail") : reply.error}`, "debug")
+}
+
+function interruptAct(from: machine.Conn, op: string, chat: string, turn: string) uses files, shell, screen, network, clock, random, secrets {
+  const name = reached(chat)
+  if (name == null) {
+    receipt(from, op, refused("no_such_chat"))
+    return
+  }
+  const action = sessionVerbs.daemonAction("interrupt")
+  const reply = control(from, action, name.session, { turnId: str(turn), clientOpId: str(once(from, op)) })
+  const done = reply.ok ? null : doneBefore(name.session, action, once(from, op))
+  const outcome: string = reply.ok ? text(reply, "outcome") : done == null ? "" : done.outcome
+  receipt(from, op, { kind: "map", map: { to: str("interrupt"), result: { kind: "map", map: { interrupted: { kind: "bool", bool: outcome == "applied" } } } } })
+}
+
+function answerAct(from: machine.Conn, op: string, chat: string, ask: string, answer: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  const name = reached(chat)
+  if (name == null) {
+    receipt(from, op, refused("no_such_chat"))
+    return
+  }
+  const outcome = wirecore.text(answer, "outcome")
+  chatWatch.readFromItsTranscript(chat)
+  const missing = chatWatch.missingInput(chat, ask)
+  if (missing != null && outcome == "allow") {
+    receipt(from, op, { kind: "map", map: { to: str("not_answered"), words: str(chatEntries.MISSING_INPUT) } })
+    return
+  }
+  const action = sessionVerbs.daemonAction("answerAsk")
+  const read = seatProjections.readSessionAsks(name.session, null)
+  const standing = read?.asks.find(one => one.requestId == ask) ?? null
+  if (missing == null && standing == null) {
+    receipt(from, op, { kind: "map", map: { to: str("answer"), taken: { kind: "bool", bool: doneBefore(name.session, action, once(from, op))?.outcome == "applied" } } })
+    return
+  }
+  const toolName = missing ?? standing?.toolName ?? ""
+  const shownInput = missing == null ? standing?.input ?? null : { kind: "map", map: new Map() }
+  if (outcome == "allow" && missing == null && standing != null && standing.named == true && standing.agentId != null) {
+    const seen = chatWatch.shownChildCall(from.id, from.device, chat, ask)
+    if (seen == null || wirecore.text(seen, "agent_id") != (standing.agentId ?? "") || wirecore.text(seen, "tool_use_id") != standing.toolUseId || wirecore.text(seen, "tool_name") != standing.toolName || json.stringify(wirecore.at(seen, "input")) != json.stringify(standing.input)) {
+      receipt(from, op, { kind: "map", map: { to: str("not_answered"), words: str("This request cannot be allowed from the phone. Answer it at the computer or deny it here.") } })
+      return
+    }
+  }
+  const built = chatAnswers.answerFor(toolName, shownInput, standing?.suggestions ?? [], answer)
+  if (!built.ok) {
+    receipt(from, op, { kind: "map", map: { to: str("not_answered"), words: str(built.words) } })
+    return
+  }
+  const reply = control(from, action, name.session, { requestId: str(ask), allow: { kind: "bool", bool: outcome == "allow" }, answer: built.answer, clientOpId: str(once(from, op)) })
+  const done = reply.ok ? null : doneBefore(name.session, action, once(from, op))
+  const taken: string = reply.ok ? text(reply, "outcome") : done == null ? "" : done.outcome
+  if (taken != "") {
+    receipt(from, op, { kind: "map", map: { to: str("answer"), taken: { kind: "bool", bool: taken == "applied" } } })
+    return
+  }
+  receipt(from, op, { kind: "map", map: { to: str("not_answered"), words: str(nothingReached(reply) ?? "Mercury did not say whether it took this answer. The chat shows the request as answered once it has.") } })
+}
+
+function setModelAct(from: machine.Conn, op: string, chat: string, model: string) uses files, shell, screen, network, clock, random, secrets {
+  const name = reached(chat)
+  if (name == null) {
+    receipt(from, op, refused("no_such_chat"))
+    return
+  }
+  const action = sessionVerbs.daemonAction("setModel")
+  const id = once(from, op)
+  const switched = (at: string): json.Value => ({ kind: "map", map: { to: str("set_model"), result: { kind: "map", map: { model: str(model), at: str(at) } } } })
+  const before = chatLines.switchedBefore(id, chat, model)
+  if (before != null) {
+    receipt(from, op, switched(before))
+    return
+  }
+  const reply = control(from, action, name.session, { model: str(model), clientOpId: str(id) })
+  const done = reply.ok ? null : doneBefore(name.session, action, id)
+  let outcome = ""
+  if (done != null) {
+    if (done.outcome == "refused") {
+      receipt(from, op, { kind: "map", map: { to: str("not_switched"), words: str(done.detail ?? "") } })
+      return
+    }
+    outcome = done.outcome
+  } else {
+    const unreached = nothingReached(reply)
+    if (unreached != null) {
+      receipt(from, op, { kind: "map", map: { to: str("not_switched"), words: str(unreached) } })
+      return
+    }
+    if (!reply.ok) {
+      debugLog.logForDebugging(`[phone-door] a model switch in ${name.session} was not answered: ${reply.error}`, "debug")
+      return
+    }
+    if (text(reply, "outcome") == "refused") {
+      receipt(from, op, { kind: "map", map: { to: str("not_switched"), words: str(text(reply, "detail")) } })
+      return
+    }
+    outcome = text(reply, "outcome")
+  }
+  const at = outcome == "queued" ? "turn_end" : "now"
+  try {
+    chatLines.switched(id, chat, model, at)
+  } catch (e: Denied) {
+    debugLog.logForDebugging(`[phone-door] the switch of ${name.session} to ${model} was not kept: ${e.path}`, "debug")
+  }
+  receipt(from, op, switched(at))
+}

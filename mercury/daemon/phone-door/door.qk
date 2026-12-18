@@ -1,0 +1,422 @@
+const FRAME_CAP_BYTES = 16777216
+const ACCEPT_BEAT_MS = 250
+const SOCKET_BEAT_MS = 20
+const DOOR_BEAT_MS = 250
+const HOLDS_LOOK_MS = 1000
+const FIRST_DIRECTORY_WITHIN_MS = 3000
+const JUDGED_AT_ONCE = 4
+const WAITING_AT_MOST = 32
+const SEND_WITHIN_MS = 30000
+const NOT_FINISHED = "A part of the phone\u{2019}s door did not finish closing."
+
+type Machine = { id: string, name: string }
+
+type Opened = { kind: "opened", port: int } | { kind: "taken", port: int } | { kind: "failed", why: string }
+
+let running = false
+let ending = false
+let port = 0
+let listener = -1
+let folder = ""
+let id = ""
+let name = "This computer"
+let origin = ""
+let paired = 0
+let judging = 0
+let waiting = 0
+let openedAt = 0
+let lastHoldsLook = 0
+let serving: Map<int, int> = new Map()
+let finished: int[] = []
+let served = 0
+let lost = ""
+
+door function begin(at: string, recordId: string, machineName: string, listening: int, onPort: int, now: int) {
+  running = true
+  ending = false
+  folder = at
+  id = recordId
+  name = machineName
+  listener = listening
+  port = onPort
+  origin = `http://${doorPlace.DOOR_HOST}:${onPort}`
+  paired = 0
+  judging = 0
+  waiting = 0
+  openedAt = now
+  lastHoldsLook = now
+  serving = new Map()
+  finished = []
+  lost = ""
+}
+
+door function isOpen(): bool {
+  return running && !ending
+}
+
+door function stopping(): bool {
+  return ending || !running
+}
+
+door function stop() {
+  ending = true
+}
+
+door function closed() {
+  running = false
+  ending = false
+  listener = -1
+}
+
+door function listenerOf(): int {
+  return listener
+}
+
+door function portOf(): int {
+  return port
+}
+
+door function folderOf(): string {
+  return folder
+}
+
+door function originOf(): string {
+  return origin
+}
+
+door function machine(): Machine {
+  return { id, name }
+}
+
+door function localMachine(): machines.ListedMachine {
+  return { id, name, door: requests.DOOR_PATH, reachable: true }
+}
+
+door function epoch(): string {
+  return `${id}.${chatEntries.LOG_VERSION}`
+}
+
+door function phonesPaired(count: int) {
+  paired = count
+}
+
+door function pairedCount(): int {
+  return paired
+}
+
+door function settle(serial: int) {
+  finished.push(serial)
+}
+
+door function settledTokens(): int[] {
+  let out: int[] = []
+  for (const serial of finished) {
+    const token = serving.get(serial)
+    if (token != null) {
+      out.push(token)
+      serving.delete(serial)
+    }
+  }
+  finished = []
+  return out
+}
+
+door function allTokens(): int[] {
+  const out = serving.values()
+  serving = new Map()
+  finished = []
+  return out
+}
+
+door function lostBecause(why: string) {
+  if (lost == "") {
+    lost = why
+  }
+}
+
+door function lostWhy(): string {
+  return lost
+}
+
+door function judgeTurn(): "judge" | "wait" | "busy" {
+  if (judging < JUDGED_AT_ONCE) {
+    judging += 1
+    return "judge"
+  }
+  if (waiting >= WAITING_AT_MOST) {
+    return "busy"
+  }
+  waiting += 1
+  return "wait"
+}
+
+door function waitedTurn(): bool {
+  if (judging < JUDGED_AT_ONCE) {
+    judging += 1
+    waiting -= 1
+    return true
+  }
+  return false
+}
+
+door function judged() {
+  judging -= 1
+}
+
+door function holdsDue(now: int): bool {
+  if (now - lastHoldsLook >= HOLDS_LOOK_MS) {
+    lastHoldsLook = now
+    return true
+  }
+  return false
+}
+
+door function spawnConnection(fd: int, doorPort: int) uses files, shell, screen, network, clock, random, secrets {
+  served += 1
+  serving.set(served, jobs.kept(spawn connection(fd, doorPort, served)))
+}
+
+door function spawnBeat() uses files, shell, screen, network, clock, random, secrets {
+  served += 1
+  serving.set(served, jobs.kept(spawn beat()))
+}
+
+door function spawnAccept(listening: int) uses files, shell, screen, network, clock, random, secrets {
+  served += 1
+  serving.set(served, jobs.kept(spawn accepting(listening)))
+}
+
+door function reaped(token: int) uses files, shell, screen, network, clock, random, secrets {
+  const job: Job<int> | null = jobs.taken(token)
+  if (job != null) {
+    try {
+      await job
+    } catch (e: Fault) {
+      debugLog.logForDebugging(`[phone-door] a connection failed: ${e.what} at ${e.at}`, "warn")
+    }
+  }
+}
+
+function reap() uses files, shell, screen, network, clock, random, secrets {
+  for (const token of settledTokens()) {
+    reaped(token)
+  }
+}
+
+function accepting(listening: int): int uses files, shell, screen, network, clock, random, secrets {
+  const doorPort = portOf()
+  while (isOpen()) {
+    try {
+      spawnConnection(network.accept(listening, ACCEPT_BEAT_MS), doorPort)
+    } catch (e: network.TimedOut) {
+      reap()
+    } catch (e: network.Closed) {
+      if (isOpen()) {
+        lostBecause("the listener closed")
+      }
+      break
+    }
+    reap()
+  }
+  return 0
+}
+
+function beat(): int uses files, shell, screen, network, clock, random, secrets {
+  while (isOpen()) {
+    const now = clock.now()
+    if (now - openedSince() >= FIRST_DIRECTORY_WITHIN_MS || chatWatch.ready()) {
+      machine.firstDirectory()
+    }
+    directory.beat(now)
+    if (reach.idleDue(now)) {
+      reach.glance()
+    }
+    if (holdsDue(now)) {
+      hold.look()
+    }
+    clock.sleep(DOOR_BEAT_MS)
+  }
+  return 0
+}
+
+door function openedSince(): int {
+  return openedAt
+}
+
+function judgedConnection(fd: int, doorPort: int): requests.Admitted | null uses files, shell, screen, network, clock, random, secrets {
+  const peer = network.peer(fd)
+  let turn = judgeTurn()
+  if (turn == "busy") {
+    listener.refuse(fd, "503 Service Unavailable", "the door is busy", peer.port)
+    return null
+  }
+  while (turn == "wait") {
+    clock.sleep(5)
+    if (waitedTurn()) {
+      turn = "judge"
+    }
+  }
+  const verdict = doorFence.judge(doorPort, peer.port)
+  judged()
+  if (verdict.kind == "refused") {
+    listener.refuse(fd, "403 Forbidden", verdict.words, peer.port)
+    return null
+  }
+  return { forwarder: reach.forwarderOf(peer.port), unnamed: verdict.unnamed }
+}
+
+function connection(fd: int, doorPort: int, serial: int): int uses files, shell, screen, network, clock, random, secrets {
+  const admitted = judgedConnection(fd, doorPort)
+  if (admitted == null) {
+    settle(serial)
+    return serial
+  }
+  let w = listener.wire(fd)
+  while (isOpen()) {
+    const read = listener.readRequest(w, listener.KEEP_ALIVE_MS, requests.BODY_CAP_BYTES)
+    if (read.kind == "ended") {
+      break
+    }
+    if (read.kind == "bad") {
+      listener.written(fd, { status: read.status, headers: [["Connection", "close"]], body: "", close: true }, "GET", clock.now())
+      break
+    }
+    const r = read.request
+    if ((listener.one(r, "upgrade") ?? "").toLowerCase() == "websocket" || listener.present(r, "upgrade")) {
+      upgraded(w, r, admitted)
+      break
+    }
+    let answer = requests.answer(r, admitted)
+    if (r.close) {
+      answer.close = true
+    }
+    if (!listener.written(fd, answer, r.method, clock.now()) || answer.close) {
+      break
+    }
+  }
+  network.close(fd)
+  settle(serial)
+  return serial
+}
+
+function upgraded(w: listener.Wire, r: listener.Request, admitted: requests.Admitted) uses files, shell, screen, network, clock, random, secrets {
+  const refusal = doorSocket.refusalOf(r)
+  if (refusal != null) {
+    try {
+      network.send(w.fd, doorSocket.refusalBytes(refusal).bytes(), SEND_WITHIN_MS)
+    } catch (e: Closed | TimedOut) {
+      return
+    }
+    return
+  }
+  const taken = requests.admitUpgrade(r, admitted)
+  if (taken.kind == "refused") {
+    try {
+      network.send(w.fd, taken.bytes.bytes(), SEND_WITHIN_MS)
+    } catch (e: Closed | TimedOut) {
+      return
+    }
+    return
+  }
+  try {
+    network.send(w.fd, doorSocket.upgradeBytes(listener.one(r, "sec-websocket-key") ?? "").bytes(), SEND_WITHIN_MS)
+  } catch (e: Closed | TimedOut) {
+    return
+  }
+  phoneLoop(doorSocket.opened(w, FRAME_CAP_BYTES), taken.paired, taken.helloDevice)
+}
+
+function phoneLoop(socketIn: doorSocket.Socket, pairedAs: string | null, helloDevice: string | null) uses files, shell, screen, network, clock, random, secrets {
+  let s = socketIn
+  const id = machine.taken(pairedAs, helloDevice)
+  while (!s.wire.ended) {
+    for (const heard of doorSocket.heardWithin(s, SOCKET_BEAT_MS)) {
+      if (heard.kind == "text") {
+        machine.heard(id, heard.text)
+      } else if (heard.kind == "binary") {
+        machine.closeWith(id, machine.UNREADABLE, "the door reads text frames")
+      } else if (heard.kind == "close") {
+        doorSocket.sendClose(s, heard.code == 1005 ? 1005 : heard.code, "")
+        s.wire.ended = true
+      } else {
+        doorSocket.sendClose(s, heard.code, heard.reason)
+        s.wire.ended = true
+      }
+    }
+    chatWatch.pump(id)
+    const out = machine.drained(id)
+    for (const text of out.frames) {
+      if (!doorSocket.sendText(s.wire.fd, text, SEND_WITHIN_MS)) {
+        s.wire.ended = true
+        break
+      }
+    }
+    if (out.drop || stopping()) {
+      break
+    }
+    if (out.closeCode != 0) {
+      doorSocket.sendClose(s, out.closeCode, out.closeReason)
+      const until = clock.now() + doorSocket.CLOSE_WAIT_MS
+      while (!s.heardClose && !s.wire.ended && clock.now() < until) {
+        doorSocket.heardWithin(s, SOCKET_BEAT_MS)
+      }
+      break
+    }
+  }
+  machine.ended(id)
+}
+
+function opened(at: string, recordId: string, doorPort: int, app: string | null): Opened uses files, shell, screen, network, clock, random, secrets {
+  record.made(at)
+  let listening = -1
+  try {
+    listening = network.listen(doorPlace.DOOR_HOST, doorPort)
+  } catch (e: network.Taken) {
+    return { kind: "taken", port: doorPort }
+  } catch (e: network.Untrusted) {
+    return { kind: "failed", why: "the phone\u{2019}s door could not listen on this computer" }
+  }
+  begin(at, recordId, machines.machineName(), listening, doorPort, clock.now())
+  requests.serving(originOf(), app)
+  machine.opened()
+  pairing.begin(at)
+  phonesPaired(pairing.phoneCount())
+  notices.begin()
+  chatPart.begin(at)
+  directory.start(at, clock.now())
+  reach.startReach(at, originOf(), 443)
+  spawnAccept(listening)
+  spawnBeat()
+  return { kind: "opened", port: doorPort }
+}
+
+function setUpAddress(): string uses files, shell, clock, random, network {
+  const fragment = pairing.setUpFragment()
+  return `${originOf()}/${record.SET_UP_PAGE}${fragment == null ? "" : `#${fragment}`}`
+}
+
+function ended(why: string): string[] uses files, shell, screen, network, clock, random, secrets {
+  if (!isOpen()) {
+    return []
+  }
+  stop()
+  machine.closeAll()
+  const listening = listenerOf()
+  if (listening >= 0) {
+    network.close(listening)
+  }
+  for (const token of allTokens()) {
+    reaped(token)
+  }
+  directory.stop()
+  chatPart.end()
+  pairing.closed()
+  notices.end()
+  let left: string[] = []
+  const reachLeft = reach.endReach(why)
+  if (reachLeft != "") {
+    left.push(reachLeft)
+  }
+  closed()
+  return left
+}

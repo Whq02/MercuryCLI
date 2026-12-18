@@ -1,0 +1,371 @@
+const PLAN_SEEN_BY_ITS_WINDOWS = ["minimax", "zen"]
+const FEEDS = ["endpoint", "headers"]
+const HISTORY_HELD_MS = 30000
+const WINDOW = "window:"
+const POOL = "pool:"
+const SPAN = regex.compile("^([1-9][0-9]*)([mhd])$", "")
+const SEVEN_DAY_POOL = regex.compile("^seven_day_([a-z]+)$", "")
+
+type Seen = { group: "window" | "pool", key: string, usedPct: float | null, resetsAtMs: int | null, observedAtMs: int, source: string | null }
+
+type Readings = { meters: json.Value[], limitedUntil: string | null }
+
+type Asked = { family: string, by: string, source: providerUsage.ActiveSourceUsage | null, accounts: accounts.KeptAccounts, account: string | null, since: int | null }
+
+let history: usageHistory.UsageObservation[] = []
+let historyAt = -1
+let facts: Map<string, connectorTypes.UsageFactsV1> = new Map()
+let factsDir = ""
+
+function iso(ms: int | null): string | null {
+  return ms == null ? null : dates.format(ms)
+}
+
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function sourceOf(family: string): providerUsage.ActiveSourceUsage | null uses files, shell, secrets {
+  return providerUsage.usageForProvider(family, "")
+}
+
+function billingOf(source: providerUsage.ActiveSourceUsage, planWindowsSeen: bool): string | null {
+  if (source.shape == "subscription-windows") return "plan"
+  if (source.tier != providerUsageShared.API_BILLING_TIER) return null
+  if (!PLAN_SEEN_BY_ITS_WINDOWS.includes(source.provider)) return "metered"
+  return planWindowsSeen ? "plan" : null
+}
+
+door function noted(dir: string, sessionId: string, usage: connectorTypes.UsageFactsV1) {
+  if (factsDir == dir) {
+    facts.set(sessionId, usage)
+  }
+}
+
+door function forget() {
+  factsDir = ""
+  facts = new Map()
+}
+
+door function known(dir: string): Map<string, connectorTypes.UsageFactsV1> {
+  if (factsDir != dir) {
+    factsDir = dir
+    facts = new Map()
+  }
+  return facts
+}
+
+door function keepKnown(next: Map<string, connectorTypes.UsageFactsV1>) {
+  facts = next
+}
+
+function factsOfThisHome(daemonDir: string): connectorTypes.UsageFactsV1[] uses files, shell {
+  let held = known(daemonDir)
+  let names: string[] = []
+  for (const entry of record.listed(seatProjections.sessionFactsDir(daemonDir))) {
+    if (entry.name.endsWith(".json")) names.push(entry.name.slice(0, entry.name.length - 5))
+  }
+  for (const session of held.keys()) {
+    if (!names.includes(session)) held.delete(session)
+  }
+  for (const session of names) {
+    if (held.has(session)) continue
+    const read = seatProjections.readSessionFacts(session, daemonDir)
+    if (read != null) held.set(session, read.usage)
+  }
+  keepKnown(held)
+  return held.values()
+}
+
+door function historyKept(now: int, rows: usageHistory.UsageObservation[] | null): usageHistory.UsageObservation[] {
+  if (rows != null) {
+    history = rows
+    historyAt = now
+  }
+  return history
+}
+
+door function historyFresh(now: int): bool {
+  return historyAt >= 0 && now - historyAt < HISTORY_HELD_MS && now >= historyAt
+}
+
+function observationsKept(now: int): usageHistory.UsageObservation[] uses files, shell {
+  if (historyFresh(now)) {
+    return historyKept(now, null)
+  }
+  return historyKept(now, usageHistory.usageObservationsKept())
+}
+
+function seenInHistory(asked: Asked, now: int): Seen[] uses files, shell {
+  const source = asked.source
+  if (source == null) {
+    return []
+  }
+  const account = usageHistory.usageObservationAccountOf(asked.family, providerUsage.usageObservationAccount(asked.family, source))
+  let seen: Seen[] = []
+  for (const row of observationsKept(now)) {
+    if (row.provider != asked.family || row.account != account) continue
+    const used = row.usedPct ?? -1.0
+    const resets = row.resetsAtMs ?? -1
+    const feed = row.source ?? ""
+    seen.push({ group: anthropicLimits.WEEKLY_POOL_CLAIMS.includes(row.window) ? "pool" : "window", key: row.window, usedPct: row.state == "live" && used >= 0.0 ? used : null, resetsAtMs: resets >= 0 ? resets : null, observedAtMs: row.observedAtMs, source: FEEDS.includes(feed) ? feed : null })
+  }
+  return seen
+}
+
+function anthropicSeen(window: connectorTypes.AnthropicObservedWindowV1 | null, group: "window" | "pool", key: string, since: int | null): Seen[] {
+  if (window == null || window.utilization < 0.0 || window.resetsAt < 0 || window.observedAtMs < 0 || (since != null && window.observedAtMs < since)) {
+    return []
+  }
+  return [{ group, key, usedPct: window.utilization * 100.0, resetsAtMs: window.resetsAt * 1000, observedAtMs: window.observedAtMs, source: window.source ?? null }]
+}
+
+function seenByAnthropic(usage: connectorTypes.UsageFactsV1, owner: string, since: int | null): Seen[] {
+  const observed = usage.anthropicObserved
+  if (observed == null || observed.owner != owner) {
+    return []
+  }
+  return anthropicSeen(observed.fiveHour ?? null, "window", "5h", since).concat(anthropicSeen(observed.sevenDay ?? null, "window", "7d", since), anthropicSeen(observed.sevenDayFable ?? null, "pool", "seven_day_fable", since), anthropicSeen(observed.sevenDayOpus ?? null, "pool", "seven_day_opus", since), anthropicSeen(observed.sevenDaySonnet ?? null, "pool", "seven_day_sonnet", since))
+}
+
+function seenByOpenai(usage: connectorTypes.UsageFactsV1): Seen[] {
+  const observed = usage.openaiObserved
+  let seen: Seen[] = []
+  for (const band of [observed?.primary ?? null, observed?.secondary ?? null]) {
+    if (band == null) continue
+    const used = band.usedPct ?? -1.0
+    if (used < 0.0 || band.observedAtMs < 0) continue
+    const resets = band.resetsAtMs ?? -1
+    const minutes = band.windowMinutes
+    seen.push({ group: "window", key: providerUsage.usageWindowLabel(minutes == null ? null : float(String(minutes))), usedPct: used, resetsAtMs: resets >= 0 ? resets : null, observedAtMs: band.observedAtMs, source: band.source ?? "headers" })
+  }
+  return seen
+}
+
+function labelOf(key: string): string {
+  const colon = key.indexOf(":")
+  const named = colon < 0 ? key : key.slice(0, colon)
+  const model = colon < 0 ? null : key.slice(colon + 1)
+  const hash = named.indexOf("#")
+  const name = hash < 0 ? named : named.slice(0, hash)
+  const nth = hash < 0 ? null : named.slice(hash + 1)
+  const pool = regex.find(SEVEN_DAY_POOL, name, 0)
+  const span = regex.find(SPAN, name, 0)
+  let said = name
+  if (pool != null) {
+    const word = regex.group(pool, name, 1) ?? ""
+    said = `${word.slice(0, 1).toUpperCase()}${word.slice(1)} weekly`
+  } else if (name == "wk" || name == "7d") {
+    said = "Weekly"
+  } else if (name == "mo") {
+    said = "Monthly"
+  } else if (span != null) {
+    const many = int(regex.group(span, name, 1) ?? "") ?? 0
+    const letter = regex.group(span, name, 2) ?? ""
+    const unit = letter == "m" ? "minute" : letter == "h" ? "hour" : "day"
+    said = `${many} ${unit}${many == 1 ? "" : "s"}`
+  } else if (name == "cap") {
+    said = "Credit cap"
+  } else if (name == "quota") {
+    said = "Quota"
+  } else if (name == "win") {
+    said = "Usage window"
+  }
+  let parts: string[] = []
+  if (model != null && model != "") parts.push(model)
+  if (said != "") parts.push(said)
+  if (nth != null && nth != "") parts.push(`(${nth})`)
+  return parts.join(" ")
+}
+
+function minutesOf(key: string): int | null {
+  if (key == "wk") {
+    return 10080
+  }
+  const span = regex.find(SPAN, key, 0)
+  if (span == null) {
+    return null
+  }
+  const many = int(regex.group(span, key, 1) ?? "") ?? 0
+  const letter = regex.group(span, key, 2) ?? ""
+  return many * (letter == "m" ? 1 : letter == "h" ? 60 : 1440)
+}
+
+function freshUntil(family: string, at: int, source: string | null, resetsAtMs: int | null): string | null {
+  const feed: usageFreshness.UsageFeed | null = source == "endpoint" ? "endpoint" : source == "headers" ? "headers" : null
+  const horizon = family == "anthropic" && feed != null ? usageFreshness.usageStaleAfterMs() : usageFreshness.usageFreshHorizonMs(feed)
+  const freshFor = resetsAtMs == null ? horizon : min(horizon, resetsAtMs - at - 1)
+  return iso(at + max(0, freshFor))
+}
+
+function meterOf(family: string, seen: Seen): json.Value {
+  let m: Map<string, json.Value> = new Map()
+  m.set("key", str(`${seen.group == "pool" ? POOL : WINDOW}${seen.key}`))
+  m.set("label", str(labelOf(seen.key)))
+  const used = seen.usedPct
+  m.set("value", used == null ? { kind: "map", map: { kind: str("unknown") } } : { kind: "map", map: { kind: str("percent"), used_pct: sessionCost.amount(used) } })
+  const resets = iso(seen.resetsAtMs)
+  if (resets != null) m.set("resets", str(resets))
+  const until = freshUntil(family, seen.observedAtMs, seen.source, seen.resetsAtMs)
+  if (until != null) m.set("fresh_until", str(until))
+  const asOf = iso(seen.observedAtMs)
+  if (asOf != null) m.set("as_of", str(asOf))
+  return { kind: "map", map: m }
+}
+
+function creditsOf(counting: connectorTypes.UsageFactsV1[]): json.Value[] {
+  let stated: connectorTypes.OpenaiCreditsV1 | null = null
+  for (const usage of counting) {
+    const credits = usage.openaiObserved?.credits ?? null
+    if (credits != null && (stated == null || credits.observedAtMs > (stated?.observedAtMs ?? 0))) stated = credits
+  }
+  if (stated == null) {
+    return []
+  }
+  const credits = providerUsage.openaiSubscriptionCredits({ hasCredits: stated.hasCredits, unlimited: stated.unlimited, balance: stated.balance, observedAtMs: stated.observedAtMs })
+  const display = credits.display
+  const observed = credits.observedAtMs
+  if (credits.state != "reported" || display == null || observed == null) {
+    return []
+  }
+  let m: Map<string, json.Value> = new Map()
+  m.set("key", str("credits"))
+  m.set("label", str("Credits"))
+  m.set("value", { kind: "map", map: { kind: str("figure"), display: str(display) } })
+  const freshFor = credits.freshForMs
+  const until = freshFor == null ? null : iso(observed + freshFor)
+  if (until != null) m.set("fresh_until", str(until))
+  const asOf = iso(observed)
+  if (asOf != null) m.set("as_of", str(asOf))
+  return [{ kind: "map", map: m }]
+}
+
+function limitedUntil(asked: Asked, counting: connectorTypes.UsageFactsV1[], owner: string, now: int): string | null {
+  if (asked.family == "anthropic") {
+    let fact: connectorTypes.AnthropicWindowFactV1 | null = null
+    for (const usage of counting) {
+      const window = usage.anthropicWindow
+      if (window != null && window.owner == owner && (fact == null || window.observedAtMs > (fact?.observedAtMs ?? 0))) fact = window
+    }
+    const since = asked.since
+    if (fact == null || (since != null && fact.observedAtMs < since)) {
+      return null
+    }
+    const claim = fact.claim
+    return claim != null && anthropicLimits.WEEKLY_POOL_CLAIMS.includes(anthropicLimits.rateLimitTypeOfClaim(claim)) ? null : iso(anthropicLimits.anthropicWindowClosedUntil({ status: fact.status, observedAtMs: fact.observedAtMs, resetsAtMs: fact.resetsAtMs, onExtraUsage: fact.onExtraUsage }, now))
+  }
+  if (asked.family != "openai" || asked.by != "oauth") {
+    return null
+  }
+  let fact: connectorTypes.OpenaiWindowFactV1 | null = null
+  for (const usage of counting) {
+    const window = usage.openaiWindow
+    if (window != null && window.source == "chatgpt-subscription" && (fact == null || window.observedAtMs > (fact?.observedAtMs ?? 0))) fact = window
+  }
+  return fact == null || fact.state == "clear" || fact.resetsAtMs <= now ? null : iso(fact.resetsAtMs)
+}
+
+function readingsOfThisHome(asked: Asked, all: connectorTypes.UsageFactsV1[], now: int): Readings uses files, shell, secrets {
+  const owner = asked.family == "anthropic" ? anthropicLimits.anthropicUsageOwner() : ""
+  const counting = asked.family == "anthropic" ? all : asked.account == null ? [] : all.filter(each => accounts.accountThatSent(asked.accounts, each.modelSpend ?? [], asked.family) == asked.account)
+  let seen = seenInHistory(asked, now)
+  for (const each of counting) {
+    seen = seen.concat(asked.family == "anthropic" ? seenByAnthropic(each, owner, asked.since) : asked.family == "openai" ? seenByOpenai(each) : [])
+  }
+  let newest: Map<string, Seen> = new Map()
+  for (const each of seen) {
+    const at = `${each.group}:${each.key}`
+    const held = newest.get(at)
+    if (held == null || held.observedAtMs < each.observedAtMs) newest.set(at, each)
+  }
+  let ordered = newest.values()
+  ordered.sort((one, other) => one.group == other.group ? 0 : one.group == "window" ? -1 : 1)
+  let meters = ordered.map(each => meterOf(asked.family, each))
+  if (asked.family == "openai") {
+    meters = meters.concat(creditsOf(counting))
+  }
+  return { meters, limitedUntil: limitedUntil(asked, counting, owner, now) }
+}
+
+function percents(login: json.Value, prefix: string): providerUsage.UsageWindowView[] {
+  let out: providerUsage.UsageWindowView[] = []
+  for (const meter of wirecore.at(login, "meters")?.list ?? []) {
+    const key = wirecore.text(meter, "key")
+    const value = wirecore.at(meter, "value")
+    const used = wirecore.at(value, "used_pct")
+    if (key.startsWith(prefix) && wirecore.text(value, "kind") == "percent" && used != null) {
+      out.push({ key: key.slice(prefix.length), label: wirecore.text(meter, "label"), state: "live", usedPct: used.kind == "int" ? float(String(used.int)) : parseFloat(json.stringify(used)) })
+    }
+  }
+  return out
+}
+
+function bindingOf(login: json.Value, model: string): string | null uses files, shell, secrets {
+  const windows = percents(login, WINDOW)
+  const pools = percents(login, POOL)
+  const shape: providerUsage.ActiveUsageShape = wirecore.text(login, "billing") == "plan" ? "subscription-windows" : "api-spend"
+  const view: providerUsage.ActiveSourceUsage = { provider: wirecore.text(login, "id"), sourceKind: "none", label: "", identity: "", shape, windows, pools, spend: { inputTokens: 0, outputTokens: 0, costUSD: 0.0, models: 0 } }
+  const bound = providerUsage.bindingWindowOf(view, model)?.window ?? null
+  if (bound == null) {
+    return null
+  }
+  return `${pools.some(pool => pool.key == bound.key) ? POOL : WINDOW}${bound.key}`
+}
+
+function msOf(text: string): int {
+  return siblingPairing.instantMs(text) ?? 0
+}
+
+function meterNow(meter: json.Value, now: int): json.Value {
+  const resets = wirecore.at(meter, "resets")
+  const fresh = wirecore.at(meter, "fresh_until")
+  const asOf = wirecore.at(meter, "as_of")
+  const over = resets != null && resets.kind == "string" && msOf(resets.string) <= now
+  const stale = fresh != null && fresh.kind == "string" && msOf(fresh.string) < now
+  let m: Map<string, json.Value> = new Map()
+  m.set("key", wirecore.at(meter, "key"))
+  m.set("label", wirecore.at(meter, "label"))
+  m.set("value", over ? { kind: "map", map: { kind: str("unknown") } } : wirecore.at(meter, "value"))
+  if (!over && resets != null) m.set("resets", resets)
+  if (fresh != null) m.set("fresh_until", fresh)
+  if (stale) m.set("stale", { kind: "bool", bool: true })
+  if (asOf != null) m.set("as_of", asOf)
+  return { kind: "map", map: m }
+}
+
+function windowsOf(meters: json.Value[]): json.Value[] {
+  let out: json.Value[] = []
+  for (const meter of meters) {
+    const key = wirecore.text(meter, "key")
+    const minutes = key.startsWith(WINDOW) ? minutesOf(key.slice(WINDOW.length)) : null
+    const value = wirecore.at(meter, "value")
+    const stale = wirecore.at(meter, "stale")
+    if (minutes == null || wirecore.text(value, "kind") != "percent" || (stale != null && stale.kind == "bool" && stale.bool)) continue
+    out.push({ kind: "map", map: { minutes: { kind: "int", int: minutes }, used_pct: wirecore.at(value, "used_pct"), resets: wirecore.at(meter, "resets") } })
+  }
+  return out
+}
+
+function loginsNow(logins: json.Value[], now: int): json.Value[] {
+  let out: json.Value[] = []
+  for (const login of logins) {
+    const limited = wirecore.at(login, "limited_until")
+    const kept = wirecore.at(login, "meters")
+    if ((kept == null && limited == null) || login == null || login.kind != "map") {
+      out.push(login)
+      continue
+    }
+    let m: Map<string, json.Value> = new Map()
+    for (const [key, value] of login.map) {
+      if (key != "limited_until" && key != "meters") m.set(key, value)
+    }
+    if (limited != null && limited.kind == "string" && msOf(limited.string) > now) m.set("limited_until", limited)
+    if (kept != null && kept.kind == "list") {
+      const meters = kept.list.map(meter => meterNow(meter, now))
+      m.set("meters", { kind: "list", list: meters })
+      m.set("windows", { kind: "list", list: windowsOf(meters) })
+    }
+    out.push({ kind: "map", map: m })
+  }
+  return out
+}

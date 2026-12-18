@@ -1,0 +1,297 @@
+const RESTS_AFTER_LOOKS = 3
+
+type Hold = { rested: int, provisional: bool }
+
+type Token = { session: string, mine: int, home: int, open: bool }
+
+type Settled = { stopped: string[], unanswered: string[] }
+
+type Released = { stopped: string[], unanswered: string[], heldElsewhere: int }
+
+let held: Map<string, Hold> = new Map()
+let inFlight: Map<string, int> = new Map()
+let releases = 0
+let ended = true
+
+door function opened() {
+  held = new Map()
+  inFlight = new Map()
+  ended = false
+}
+
+door function finish() {
+  ended = true
+}
+
+door function releasesNow(): int {
+  return releases
+}
+
+door function live(mine: int): bool {
+  return !ended && mine == releases
+}
+
+door function holding(session: string): bool {
+  return held.has(session)
+}
+
+door function provisional(session: string): bool {
+  return held.get(session)?.provisional == true
+}
+
+door function keepHold(session: string, provisional: bool) {
+  held.set(session, { rested: 0, provisional })
+}
+
+door function forgetHold(session: string) {
+  held.delete(session)
+}
+
+door function enter(session: string) {
+  inFlight.set(session, (inFlight.get(session) ?? 0) + 1)
+}
+
+door function leaveFlight(session: string): int {
+  const others = (inFlight.get(session) ?? 1) - 1
+  if (others > 0) {
+    inFlight.set(session, others)
+  } else {
+    inFlight.delete(session)
+  }
+  return others
+}
+
+door function flying(session: string): bool {
+  return inFlight.has(session)
+}
+
+door function heldSessions(): string[] {
+  return held.keys()
+}
+
+door function rested(session: string, rests: bool): int {
+  const was = held.get(session)
+  if (was == null) {
+    return 0
+  }
+  const next = rests ? was.rested + 1 : 0
+  held.set(session, { ...was, rested: next })
+  return next
+}
+
+door function released(): int {
+  releases += 1
+  return releases
+}
+
+door function anyHeld(): bool {
+  return !ended && held.size > 0
+}
+
+function releasesOfTheHome(): int | null uses files, shell, screen, clock {
+  try {
+    return record.readDoorRecord(door.folderOf())?.releases ?? 0
+  } catch (e: record.Unreadable) {
+    daemonLogStamp.say(`[daemon] a line said on a phone is not held, because the door\u{2019}s record could not be read: ${e.words}`)
+    return null
+  }
+}
+
+function sessionOf(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>, session: string): concourseRecord.ConcourseWorkerRecordV1 | null {
+  return workers.values().find(rec => rec.sessionId == session && rec.endedAt == null)
+}
+
+function written(session: string, what: string, change: (rec: concourseRecord.ConcourseWorkerRecordV1) => concourseRecord.ConcourseWorkerRecordV1 | null uses shell): bool uses files, shell, clock, screen {
+  let done = false
+  try {
+    concourseStore.updateConcourseWorkers(workers => {
+      let next = workers
+      const rec = sessionOf(workers, session)
+      if (rec != null) {
+        const changed = change(rec)
+        if (changed != null) {
+          next.set(rec.runnerId, changed)
+          done = true
+        }
+      }
+      return next
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] the phone\u{2019}s hold on session ${session} was not ${what} its record: ${e}`)
+  }
+  return done
+}
+
+function markAsOurs(session: string, unlessHeldElsewhere: bool, asOfRelease: int): bool uses files, shell, clock, screen {
+  const own = shell.self()
+  const fields = concourseMarks.pidFieldsOf(own, ownerWatch.getProcessStartToken(own))
+  const now = clock.now()
+  const home = releasesOfTheHome()
+  return written(session, "written to", rec => {
+    if (home != asOfRelease) {
+      return null
+    }
+    const other = rec.phoneHold
+    if (unlessHeldElsewhere && other != null && other.pid != own && other.letGo == null && shell.alive(other.pid)) {
+      return null
+    }
+    return { ...rec, phoneHold: { pid: own, procStart: fields.procStart, at: now } }
+  })
+}
+
+function unmark(session: string) uses files, shell, clock, screen {
+  const own = shell.self()
+  written(session, "taken off", rec => rec.phoneHold?.pid == own ? { ...rec, phoneHold: null } : null)
+}
+
+function seen(session: string): string uses files, shell {
+  const rec = sessionOf(concourseStore.readSessionWorkers(), session)
+  const hold = rec?.phoneHold ?? null
+  if (rec == null || hold == null || hold.pid != shell.self()) {
+    return "gone"
+  }
+  const letGo = hold.letGo
+  if (letGo != null) {
+    return letGo
+  }
+  if (rec.parkedAt != null || rec.stoppedAt != null || (rec.crash?.respawning != true && !workerIdentity.workerPidAlive(rec))) {
+    return "rests"
+  }
+  return concourseWindowHold.sessionRests(rec) ? "rests" : "works"
+}
+
+function token(session: string): Token uses files, shell, screen, clock {
+  const mine = releasesNow()
+  const home = releasesOfTheHome()
+  return { session, mine, home: home ?? -1, open: home != null && live(mine) }
+}
+
+function mark(t: Token, unlessHeldElsewhere: bool): bool uses files, shell, clock, screen {
+  return t.home >= 0 && live(t.mine) && markAsOurs(t.session, unlessHeldElsewhere, t.home)
+}
+
+function line(session: string): Token uses files, shell, clock, screen {
+  let t = token(session)
+  if (t.open) {
+    enter(session)
+    if (!holding(session) && mark(t, true)) {
+      keepHold(session, true)
+    }
+  }
+  return t
+}
+
+function closeLine(t: Token, took: bool) uses files, shell, clock, screen {
+  if (!t.open) {
+    return
+  }
+  const others = leaveFlight(t.session)
+  if (took && mark(t, false)) {
+    keepHold(t.session, false)
+  } else if (others == 0 && provisional(t.session)) {
+    forgetHold(t.session)
+    unmark(t.session)
+  }
+}
+
+function taken(t: Token) uses files, shell, clock, screen {
+  closeLine(t, true)
+}
+
+function dropped(t: Token) uses files, shell, clock, screen {
+  closeLine(t, false)
+}
+
+function begin(): Token uses files, shell, screen, clock {
+  return token("")
+}
+
+function started(t: Token, session: string) uses files, shell, clock, screen {
+  if (mark({ ...t, session }, false)) {
+    keepHold(session, false)
+  }
+}
+
+function letGo(why: string, sessions: string[]): Settled uses files, shell, screen, network, clock, random, secrets {
+  for (const session of sessions) {
+    forgetHold(session)
+    unmark(session)
+  }
+  return owner.thePhoneLetGo(why, sessions)
+}
+
+function look() uses files, shell, screen, network, clock, random, secrets {
+  let ends: Map<string, string[]> = new Map()
+  for (const session of heldSessions()) {
+    if (flying(session)) {
+      rested(session, false)
+      continue
+    }
+    const now = seen(session)
+    if (now == "gone") {
+      forgetHold(session)
+      continue
+    }
+    const looks = rested(session, now == "rests")
+    const why = now == "works" ? null : now == "rests" ? (looks >= RESTS_AFTER_LOOKS ? "idle" : null) : now
+    if (why != null) {
+      ends.set(why, (ends.get(why) ?? []).concat([session]))
+    }
+  }
+  for (const [why, sessions] of ends) {
+    letGo(why, sessions)
+  }
+}
+
+function tellTheOthers(why: string): int uses files, shell, clock, screen {
+  const own = shell.self()
+  let told = 0
+  try {
+    concourseStore.updateConcourseWorkers(workers => {
+      let next = workers
+      told = 0
+      for (const rec of workers.values()) {
+        const hold = rec.phoneHold
+        if (hold == null || hold.pid == own || hold.letGo != null) {
+          continue
+        }
+        if (rec.endedAt == null && rec.parkedAt == null && shell.alive(hold.pid)) {
+          told += 1
+        }
+        next.set(rec.runnerId, { ...rec, phoneHold: { ...hold, letGo: why == "unpaired" ? "unpaired" : "door-closed" } })
+      }
+      return next
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] the daemons that hold other sessions for the phone were not told to let them go: ${e}`)
+  }
+  return told
+}
+
+function countRelease() uses files, shell, clock, random, screen {
+  const folder = door.folderOf()
+  const lock = record.familyDoorLock(folder)
+  if (lock == null) {
+    daemonLogStamp.say("[daemon] the door\u{2019}s record could not count this letting-go, so a line another daemon of this home still has out may be held when it is answered: another Mercury daemon of this computer held its lock throughout")
+    return
+  }
+  try {
+    const now = record.readDoorRecord(folder)
+    if (now != null) {
+      record.writeDoorRecord(lock, { releases: now.releases + 1 })
+    }
+  } catch (e: record.Unreadable) {
+    daemonLogStamp.say(`[daemon] the door\u{2019}s record could not count this letting-go, so a line another daemon of this home still has out may be held when it is answered: ${e.words}`)
+  } catch (e: durablePublish.DurablePublishError) {
+    daemonLogStamp.say("[daemon] the door\u{2019}s record could not count this letting-go, so a line another daemon of this home still has out may be held when it is answered: it could not be written")
+  }
+  record.releaseDoorLock(lock)
+}
+
+function release(why: string): Released uses files, shell, screen, network, clock, random, secrets {
+  released()
+  countRelease()
+  const heldElsewhere = tellTheOthers(why)
+  const settled = letGo(why, heldSessions())
+  return { stopped: settled.stopped, unanswered: settled.unanswered, heldElsewhere }
+}

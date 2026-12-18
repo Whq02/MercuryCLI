@@ -156,3 +156,43 @@ src/daemon/runner/sdkEventQueue.ts -> mercury/daemon/runner/runnerRows.qk (folde
 src/daemon/runner/boot/watchCrew.ts -> mercury/daemon/runner/turnDriver.qk (folded: the lead woken by the board and by crewmate notices; the party feed and the board's own resumes wait for crew/board)
 src/daemon/runner/runLaunchDoor.ts -> mercury/daemon/runner/runLaunch.qk (folded: the rows door of `run --format rows`; `--format json` not built)
 src/daemon/switchboard/transcriptPruneDoor.ts -> mercury/daemon/switchboard/transcriptPruneDoor.qk (snapshotPathFor and folderBytes folded in)
+src/daemon/phone-door/listener.ts -> mercury/daemon/phone-door/listener.qk (HTTP/1.1 read and written in Quicksilver over network.listen)
+src/daemon/phone-door/door.ts -> mercury/daemon/phone-door/door.qk (the accept loop, each connection and each phone's socket are kept jobs)
+src/daemon/phone-door/away/index.ts -> mercury/daemon/phone-door/door.qk (folded)
+src/daemon/phone-door/requests.ts -> mercury/daemon/phone-door/requests.qk
+src/daemon/phone-door/machine.ts -> mercury/daemon/phone-door/machine.qk (the websocket frames are read and written in doorSocket.qk)
+src/daemon/phone-door/seam.ts -> mercury/daemon/phone-door/chat/chatWatch.qk (folded)
+src/daemon/phone-door/turns.ts -> mercury/daemon/phone-door/chat/chatPart.qk (folded)
+src/daemon/phone-door/phoneApp.ts -> mercury/daemon/phone-door/phoneApp.qk (the app's brotli is decoded by library/brotli.qk)
+src/daemon/phone-door/phoneApp.json -> mercury/daemon/phone-door/phoneApp.json
+src/daemon/phone-door/glance.ts -> mercury/daemon/phone-door/phoneDoorGlance.qk
+src/daemon/phone-door/directory.ts -> mercury/daemon/phone-door/directory.qk (one home: the profile listed is this home's)
+src/daemon/phone-door/logins.ts -> mercury/daemon/phone-door/logins.qk
+src/daemon/phone-door/accounts.ts -> mercury/daemon/phone-door/accounts.qk
+src/daemon/phone-door/usage.ts -> mercury/daemon/phone-door/phoneUsage.qk
+src/daemon/phone-door/sound.ts -> mercury/daemon/phone-door/sound.qk
+src/daemon/phone-door/hold.ts -> mercury/daemon/phone-door/hold.qk
+src/daemon/phone-door/keeper.ts -> mercury/daemon/phone-door/keeper.qk
+src/daemon/phone-door/otherEnd.ts -> mercury/daemon/phone-door/otherEnd.qk (NotYet inside: the Windows half)
+src/daemon/phone-door/fence.ts -> mercury/daemon/phone-door/doorFence.qk
+src/daemon/phone-door/away/state.ts -> mercury/daemon/phone-door/away/phoneState.qk
+src/daemon/phone-door/away/reach.ts -> mercury/daemon/phone-door/away/reach.qk
+src/daemon/phone-door/away/siblings.ts -> mercury/daemon/phone-door/away/siblings.qk
+src/daemon/phone-door/away/siblingPairing.ts -> mercury/daemon/phone-door/away/siblingPairing.qk
+src/daemon/phone-door/away/machines.ts -> mercury/daemon/phone-door/away/machines.qk
+src/daemon/phone-door/away/pairing.ts -> mercury/daemon/phone-door/away/pairing.qk
+src/daemon/phone-door/away/webPush.ts -> mercury/daemon/phone-door/away/webPush.qk (VAPID's ES256 and aes128gcm in Quicksilver, on secure/p256)
+src/daemon/phone-door/away/notices.ts -> mercury/daemon/phone-door/away/notices.qk
+src/daemon/phone-door/chat/index.ts -> mercury/daemon/phone-door/chat/chatPart.qk
+src/daemon/phone-door/chat/journal.ts -> mercury/daemon/phone-door/chat/chatJournal.qk
+src/daemon/phone-door/chat/records.ts -> mercury/daemon/phone-door/chat/chatRecords.qk
+src/daemon/phone-door/chat/lines.ts -> mercury/daemon/phone-door/chat/chatLines.qk
+src/daemon/phone-door/chat/entries.ts -> mercury/daemon/phone-door/chat/chatEntries.qk
+src/daemon/phone-door/chat/known.ts -> mercury/daemon/phone-door/chat/chatKnown.qk
+src/daemon/phone-door/chat/log.ts -> mercury/daemon/phone-door/chat/chatLog.qk
+src/daemon/phone-door/chat/tail.ts -> mercury/daemon/phone-door/chat/chatTail.qk
+src/daemon/phone-door/chat/watch.ts -> mercury/daemon/phone-door/chat/chatWatch.qk
+src/daemon/phone-door/chat/acts.ts -> mercury/daemon/phone-door/chat/chatActs.qk
+src/daemon/phone-door/chat/answers.ts -> mercury/daemon/phone-door/chat/chatAnswers.qk
+src/daemon/phone-door/chat/archive.ts -> mercury/daemon/phone-door/chat/chatArchive.qk
+src/daemon/run/phoneDoor.ts -> mercury/daemon/run/phoneDoor.qk (one home: no other profile's daemon keeps the door, so nothing is handed to a keeper elsewhere)

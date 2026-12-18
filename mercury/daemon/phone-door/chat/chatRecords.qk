@@ -1,0 +1,133 @@
+const AGENT_ID = regex.compile("^a(?:[0-9a-z]{8}|(?:.+-)?[0-9a-f]{16})$", "")
+const UUID = regex.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "i")
+
+type ChildCall = { agentId: string, tool: string, input: json.Value }
+
+type StoredRecord = { at: string, row: Map<string, json.Value>, start: int, bytes: int, childCall: ChildCall | null }
+
+type TranscriptRead = { records: StoredRecord[], next: int, more: bool, there: bool, first: int, ended: bool, whole: bool }
+
+function recordOf(line: string, start: int): StoredRecord | null {
+  const parsed = json.parse(line) catch {
+    return null
+  }
+  const checked = fabricValidate.validateRecord(parsed)
+  if (!checked.ok || fabricValidate.bodyShapeIssue(checked.record) != null) {
+    return null
+  }
+  const occurred = checked.record.get("occurredAt") ?? null
+  return { at: occurred != null && occurred.kind == "string" ? occurred.string : "", row: entryCodec.recordToEntry(checked.record), start, bytes: line.length, childCall: null }
+}
+
+function text(m: Map<string, json.Value>, key: string): string {
+  const v = m.get(key) ?? null
+  return v != null && v.kind == "string" ? v.string : ""
+}
+
+function crewmateTranscriptBeside(parent: string, agentId: string): string {
+  const dir = paths.dirname("posix", parent)
+  const base = paths.basename("posix", parent)
+  const name = base.endsWith(".jsonl") ? base.slice(0, base.length - 6) : base
+  return paths.join("posix", dir, `${name}/subagents/agent-${agentId}.jsonl`)
+}
+
+function recordedCrewmateCall(file: string, agentId: string, messageUuid: string, callId: string): ChildCall | null uses files {
+  const head = historyParts.historyHead(file)
+  const whole = historyParts.historyRange(head, 0, head.before + head.end - head.start)
+  for (const line of whole.split("\n")) {
+    if (!line.includes(messageUuid)) {
+      continue
+    }
+    const stored = recordOf(line, 0)
+    if (stored == null) {
+      continue
+    }
+    const row = stored.row
+    const sidechain = row.get("isSidechain") ?? null
+    if (text(row, "type") != "assistant" || text(row, "uuid") != messageUuid || sidechain == null || sidechain.kind != "bool" || !sidechain.bool || text(row, "agentId") != agentId) {
+      continue
+    }
+    const content = wirecore.at(row.get("message") ?? null, "content")
+    for (const block of content?.list ?? []) {
+      const input = wirecore.at(block, "input")
+      if (wirecore.text(block, "type") == "tool_use" && wirecore.text(block, "id") == callId && input != null && input.kind == "map") {
+        return { agentId, tool: wirecore.text(block, "name"), input }
+      }
+    }
+  }
+  return null
+}
+
+function childCallOf(parent: string, row: Map<string, json.Value>): ChildCall | null uses files {
+  const child = row.get("child") ?? null
+  const agent = wirecore.text(child, "agentId")
+  const agentId = agent != "" && !agent.includes("/") && !agent.includes("\\") && regex.test(AGENT_ID, agent) ? agent : null
+  const messageUuid = wirecore.text(child, "messageUuid")
+  const callId = text(row, "callId")
+  const tool = row.get("tool") ?? null
+  if (agentId == null || callId == "" || tool == null || tool.kind != "string") {
+    return null
+  }
+  if (regex.test(UUID, messageUuid)) {
+    const call = recordedCrewmateCall(crewmateTranscriptBeside(parent, agentId), agentId, messageUuid, callId)
+    if (call != null) {
+      return call
+    }
+  }
+  return { agentId, tool: tool.string, input: null }
+}
+
+function readTranscript(file: string, from: int, budgetBytes: int): TranscriptRead uses files {
+  const head = historyParts.historyHead(file)
+  const there = record.there(file)
+  const sealed = historyParts.sealedExtents(head)
+  const first = sealed.length > 0 ? sealed[0].before : head.before
+  const start = max(from, first)
+  const end = head.before + head.end - head.start
+  let records: StoredRecord[] = []
+  let next = start
+  while (next < end) {
+    const piece = historyParts.historyRange(head, next, min(end, next + budgetBytes + 65536))
+    let at = 0
+    let advanced = false
+    while (at < piece.length) {
+      const nl = piece.indexOf("\n", at)
+      if (nl < 0) {
+        break
+      }
+      const line = piece.slice(at, nl + 1)
+      advanced = true
+      const stored = recordOf(line.slice(0, line.length - 1), next)
+      if (stored != null) {
+        if (text(stored.row, "type") == "ask" && text(stored.row, "step") == "raised" && stored.row.has("child")) {
+          const call = childCallOf(file, stored.row)
+          if (call != null) {
+            records.push({ ...stored, bytes: line.length, childCall: call })
+          }
+        } else {
+          records.push({ ...stored, bytes: line.length })
+        }
+      }
+      next += line.length
+      at = nl + 1
+      if (next - start >= budgetBytes) {
+        return { records, next, more: true, there, first, ended: false, whole: false }
+      }
+    }
+    if (!advanced) {
+      break
+    }
+  }
+  const ended = there && next == end
+  return { records, next, more: false, there, first, ended, whole: ended && first == 0 }
+}
+
+function recordAt(file: string, start: int, bytes: int): StoredRecord | null uses files {
+  const head = historyParts.historyHead(file)
+  const line = historyParts.historyRange(head, start, start + bytes)
+  if (line.length != bytes || !line.endsWith("\n")) {
+    return null
+  }
+  const stored = recordOf(line.slice(0, line.length - 1), start)
+  return stored == null ? null : { ...stored, bytes }
+}

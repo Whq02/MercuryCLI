@@ -1,0 +1,320 @@
+const KNOWN = "facts.json"
+const VERSION_WHEN_NONE_IS_NAMED = "3"
+const SINCE_IN_TEXT = regex.compile("\"since\"\\s*:\\s*\"([^\"\\\\]+)\"", "")
+const CUTS_TRIED = 64
+
+type ReplyPlace = { record: int, bytes: int, reply: int }
+
+type LastPlace = { at: string, said: chatEntries.Said }
+
+type ReadThrough = { size: int, ino: int, mtime: float, journal: int, before: int, first: string | null, last: LastPlace | null }
+
+type Known = { mark: int, seen: ReplyPlace | null, head: int, unread: int, read: ReadThrough | null }
+
+type Carried = { seen: ReplyPlace | null, every: bool, as: json.Value }
+
+type Kept = { since: string | null, chats: Map<string, Known>, moved: Map<string, Carried>, damage: string | null }
+
+let path = ""
+let since = ""
+let known: Map<string, Known> = new Map()
+let moved: Map<string, Carried> = new Map()
+
+function counted(v: json.Value): bool {
+  return v != null && v.kind == "int" && v.int >= 0
+}
+
+function placeOf(v: json.Value): ReplyPlace | null {
+  if (v == null || v.kind != "map") {
+    return null
+  }
+  const record = wirecore.at(v, "record")
+  const bytes = wirecore.at(v, "bytes")
+  const reply = wirecore.at(v, "reply")
+  return counted(record) && counted(bytes) && counted(reply) ? { record: record?.int ?? 0, bytes: bytes?.int ?? 0, reply: reply?.int ?? 0 } : null
+}
+
+function placeValid(v: json.Value): bool {
+  return v == null || placeOf(v) != null
+}
+
+function saidOf(v: json.Value): chatEntries.Said | null {
+  const record = wirecore.at(v, "record")
+  const bytes = wirecore.at(v, "bytes")
+  if (!counted(record) || !counted(bytes)) {
+    return null
+  }
+  const first = wirecore.at(v, "first")
+  if (first != null && first.kind == "bool") {
+    return { record: record?.int ?? 0, bytes: bytes?.int ?? 0, reply: -1, prompt: true, first: first.bool }
+  }
+  const reply = wirecore.at(v, "reply")
+  return counted(reply) ? { record: record?.int ?? 0, bytes: bytes?.int ?? 0, reply: reply?.int ?? 0, prompt: false, first: false } : null
+}
+
+function readThroughOf(v: json.Value): ReadThrough | null {
+  const size = wirecore.at(v, "size")
+  const ino = wirecore.at(v, "ino")
+  const mtime = wirecore.at(v, "mtime")
+  const journal = wirecore.at(v, "journal")
+  const before = wirecore.at(v, "before")
+  const first = wirecore.at(v, "first")
+  if (!counted(size) || !counted(ino) || mtime == null || (mtime.kind != "int" && mtime.kind != "decimal") || !counted(journal) || !counted(before) || (first != null && first.kind != "string")) {
+    return null
+  }
+  const lastValue = wirecore.at(v, "last")
+  let last: LastPlace | null = null
+  if (lastValue != null) {
+    const at = wirecore.at(lastValue, "at")
+    const said = saidOf(wirecore.at(lastValue, "said"))
+    if (!wireShape.isInstant(at) || said == null) {
+      return null
+    }
+    last = { at: at?.string ?? "", said }
+  }
+  return { size: size?.int ?? 0, ino: ino?.int ?? 0, mtime: mtime.kind == "int" ? float(String(mtime.int)) ?? 0.0 : parseFloat(mtime.literal), journal: journal?.int ?? 0, before: before?.int ?? 0, first: first?.string ?? null, last }
+}
+
+function knownOf(v: json.Value): Known | null {
+  if (v == null || v.kind != "map") {
+    return null
+  }
+  const version = wirecore.at(v, "version")
+  const named = version != null && version.kind == "string" ? version.string : VERSION_WHEN_NONE_IS_NAMED
+  const mark = wirecore.at(v, "mark")
+  const head = wirecore.at(v, "head")
+  const unread = wirecore.at(v, "unread")
+  if (named != chatEntries.LOG_VERSION || !counted(mark) || !counted(head) || !counted(unread)) {
+    return null
+  }
+  return { mark: mark?.int ?? 0, seen: placeOf(wirecore.at(v, "seen")), head: head?.int ?? 0, unread: unread?.int ?? 0, read: readThroughOf(wirecore.at(v, "read")) }
+}
+
+function carriedOf(v: json.Value): Carried | null {
+  if (v == null || v.kind != "map") {
+    return null
+  }
+  const seenValue = wirecore.at(v, "seen")
+  const seen = placeOf(seenValue)
+  const every = seen == null && !(v.map.has("seen") && seenValue == null)
+  return { seen, every, as: v }
+}
+
+function wholePartOf(text: string): json.Value {
+  let cut = text.lastIndexOf("}")
+  let tried = 0
+  while (cut >= 0 && tried < CUTS_TRIED) {
+    for (const closed of ["", "}", "}}"]) {
+      try {
+        return json.parse(`${text.slice(0, cut + 1)}${closed}`)
+      } catch (e: json.BadJson) {
+        tried += 0
+      }
+    }
+    cut = cut == 0 ? -1 : text.lastIndexOf("}", cut - 1)
+    tried += 1
+  }
+  return null
+}
+
+function keptIn(text: string): Kept {
+  let whole: json.Value = null
+  let parsed = true
+  try {
+    whole = json.parse(text)
+  } catch (e: json.BadJson) {
+    parsed = false
+  }
+  const read = parsed ? whole : wholePartOf(text)
+  const sinceValue = wirecore.at(read, "since")
+  let named: string | null = sinceValue != null && sinceValue.kind == "string" ? sinceValue.string : null
+  if (named == null) {
+    const m = regex.find(SINCE_IN_TEXT, text, 0)
+    named = m == null ? null : regex.group(m, text, 1)
+  }
+  const at = named != null && siblingPairing.instantMs(named) != null ? named : null
+  const chatsValue = wirecore.at(read, "chats")
+  const listed = chatsValue != null && chatsValue.kind == "map"
+  let chats: Map<string, Known> = new Map()
+  let carried: Map<string, Carried> = new Map()
+  let unkept = 0
+  if (chatsValue != null && chatsValue.kind == "map") {
+    for (const [chat, value] of chatsValue.map) {
+      const one = knownOf(value)
+      const kept = one == null ? carriedOf(value) : null
+      if (one != null) {
+        chats.set(chat, one)
+      } else if (kept != null) {
+        carried.set(chat, kept)
+      } else {
+        unkept += 1
+      }
+    }
+  }
+  const damage = !parsed ? "it does not read as JSON" : at == null ? "it does not say when the door was first on" : read != null && read.kind == "map" && read.map.has("chats") && !listed ? "its chats are not kept as a record" : unkept > 0 ? `${unkept} of its chats are not kept as a record` : null
+  return { since: at, chats, moved: carried, damage }
+}
+
+function keptAside(file: string, why: string, found: Kept | null) uses files, shell, screen, clock {
+  const marks = (found?.chats.size ?? 0) + (found?.moved.size ?? 0)
+  const kept = `${marks} chat(s) keep their read marks${found == null || found.since == null ? ", and as the time the door was first on is lost with it, every other chat counts what it holds now as read" : " and the time the door was first on is kept"}`
+  const aside = `${file}.corrupt.${clock.now()}`
+  try {
+    files.rename(file, aside)
+    daemonLogStamp.say(`[daemon] ${file}: what the phone\u{2019}s door kept of the chats could not be used whole (${why}); the file is kept aside at ${aside} as it stood, ${kept}`)
+  } catch (e: NotFound | Denied) {
+    daemonLogStamp.say(`[daemon] ${file}: what the phone\u{2019}s door kept of the chats could not be used whole (${why}) and could not be kept aside (${e}); ${kept}`)
+  }
+}
+
+door function opened(at: string, first: string, chats: Map<string, Known>, carried: Map<string, Carried>) {
+  path = at
+  since = first
+  known = chats
+  moved = carried
+}
+
+door function sinceOf(): string {
+  return since
+}
+
+door function of(chat: string): Known | null {
+  return known.get(chat)
+}
+
+door function movedOf(chat: string): Carried | null {
+  return moved.get(chat)
+}
+
+door function snapshot(): { path: string, since: string, chats: Map<string, Known>, moved: Map<string, Carried> } {
+  return { path, since, chats: known, moved }
+}
+
+door function kept(chat: string, facts: Known): bool {
+  const was = known.get(chat)
+  const next = was == null || was.mark <= facts.mark ? facts : { ...facts, mark: was.mark, seen: was.seen }
+  const carried = moved.delete(chat)
+  if (!carried && was != null && json.stringify(knownJson(was)) == json.stringify(knownJson(next))) {
+    return false
+  }
+  known.set(chat, next)
+  return true
+}
+
+door function dropped(chat: string): bool {
+  const gone = known.delete(chat)
+  return moved.delete(chat) || gone
+}
+
+door function advanced(chat: string, ahead: Known) {
+  const facts = known.get(chat)
+  if (facts != null && ahead.mark > facts.mark) {
+    known.set(chat, { ...facts, mark: ahead.mark, seen: ahead.seen })
+  }
+}
+
+function placeJson(place: ReplyPlace | null): json.Value {
+  return place == null ? null : { kind: "map", map: { record: { kind: "int", int: place.record }, bytes: { kind: "int", int: place.bytes }, reply: { kind: "int", int: place.reply } } }
+}
+
+function saidJson(said: chatEntries.Said): json.Value {
+  if (said.prompt) {
+    return { kind: "map", map: { record: { kind: "int", int: said.record }, bytes: { kind: "int", int: said.bytes }, first: { kind: "bool", bool: said.first } } }
+  }
+  return { kind: "map", map: { record: { kind: "int", int: said.record }, bytes: { kind: "int", int: said.bytes }, reply: { kind: "int", int: said.reply } } }
+}
+
+function readJson(read: ReadThrough | null): json.Value {
+  if (read == null) {
+    return null
+  }
+  const last = read.last
+  let m: Map<string, json.Value> = new Map()
+  m.set("size", { kind: "int", int: read.size })
+  m.set("ino", { kind: "int", int: read.ino })
+  m.set("mtime", { kind: "decimal", literal: String(read.mtime) })
+  m.set("journal", { kind: "int", int: read.journal })
+  m.set("before", { kind: "int", int: read.before })
+  m.set("first", read.first == null ? null : { kind: "string", string: read.first ?? "" })
+  m.set("last", last == null ? null : { kind: "map", map: { at: { kind: "string", string: last.at }, said: saidJson(last.said) } })
+  return { kind: "map", map: m }
+}
+
+function knownJson(facts: Known): json.Value {
+  let m: Map<string, json.Value> = new Map()
+  m.set("version", { kind: "string", string: chatEntries.LOG_VERSION })
+  m.set("mark", { kind: "int", int: facts.mark })
+  m.set("seen", placeJson(facts.seen))
+  m.set("head", { kind: "int", int: facts.head })
+  m.set("unread", { kind: "int", int: facts.unread })
+  m.set("read", readJson(facts.read))
+  return { kind: "map", map: m }
+}
+
+function publish() uses files, shell, clock, random {
+  const now = snapshot()
+  if (now.path == "") {
+    return
+  }
+  const there = accounts.textIn(now.path) ?? ""
+  const onDisk = there == "" ? null : keptIn(there)
+  if (onDisk != null) {
+    for (const [chat, ahead] of onDisk.chats) {
+      advanced(chat, ahead)
+    }
+  }
+  const after = snapshot()
+  let chats: Map<string, json.Value> = new Map()
+  for (const [chat, carried] of after.moved) {
+    chats.set(chat, carried.as)
+  }
+  for (const [chat, facts] of after.chats) {
+    chats.set(chat, knownJson(facts))
+  }
+  const first = onDisk?.since ?? after.since
+  record.made(paths.dirname(gitRoot.style(), now.path))
+  try {
+    fileStore.publishAtomicSync(now.path, `${json.stringify({ kind: "map", map: { since: { kind: "string", string: first }, chats: { kind: "map", map: chats } } })}\n`, { mode: 0o600 })
+  } catch (e: durablePublish.DurablePublishError) {
+    return
+  }
+}
+
+function knownFacts(folder: string) uses files, shell, screen, clock, random {
+  const file = record.joined(record.joined(folder, "chat"), KNOWN)
+  let text: string | null = null
+  let unreadable: string | null = null
+  try {
+    text = files.read(file)
+  } catch (e: NotFound) {
+    text = null
+  } catch (e: Denied) {
+    unreadable = `it could not be read: EACCES: permission denied, open '${file}'`
+  }
+  const found = text == null ? null : keptIn(text ?? "")
+  const damage = unreadable ?? found?.damage ?? null
+  if (damage != null) {
+    keptAside(file, damage, found)
+  }
+  const first = found?.since ?? dates.format(clock.now()) ?? ""
+  opened(file, first, found?.chats ?? new Map(), found?.moved ?? new Map())
+  const unplaced = (found?.moved.values() ?? []).filter(carried => carried.every).length
+  if (unplaced > 0) {
+    daemonLogStamp.say(`[daemon] the phone\u{2019}s door found in ${file} the read marks of ${unplaced} chat(s) kept by another version of the log without a place in their transcripts, so each of those chats counts what it holds now as read`)
+  }
+  if (text == null || damage != null) {
+    publish()
+  }
+}
+
+function keep(chat: string, facts: Known) uses files, shell, clock, random {
+  if (kept(chat, facts)) {
+    publish()
+  }
+}
+
+function drop(chat: string) uses files, shell, clock, random {
+  if (dropped(chat)) {
+    publish()
+  }
+}

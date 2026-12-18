@@ -1,0 +1,667 @@
+const SLICE_BYTES = 1048576
+const TEXTS_KEPT = 256
+const LEAST_AT_MOST = 1000
+const BY_PHONE = "phone:"
+
+type Logged = { n: int, at: string, entry: json.Value }
+
+type Placed = { after: int, at: string, entry: json.Value }
+
+type LineFate = { fate: "waits" | "taken_back" | "taken" | "lost", text: string }
+
+type LiveAsk = { chat: string, id: string, since: string, expires: string | null, request: json.Value }
+
+type AsksHeard = { open: LiveAsk[], settled: seatProjections.SessionAskSettlementV1[], unwaited: string[] }
+
+type Within = { turn: string, n: int, at: string }
+
+type WindowStart = { first: int, within: Within | null }
+
+type Spoken = { line: json.Value, said: chatEntries.Said }
+
+type Stat = { size: int, ino: int, mtime: float }
+
+type ReadSpan = { from: int, to: int }
+
+type ChatLog = {
+  session: string,
+  chat: string,
+  transcript: string,
+  order: string,
+  daemonDir: string,
+  whole: bool,
+  since: int,
+  known: chatKnown.Known | null,
+  projection: chatEntries.Projection,
+  entries: Logged[],
+  journal: Placed[] | null,
+  openAsks: Map<string, int>,
+  waitingLines: Map<string, int>,
+  leadIns: int[],
+  turnStarts: int[],
+  turns: Within[],
+  outcomes: int[],
+  rested: int[],
+  callsOpen: string[],
+  answers: int[],
+  answerSaid: chatKnown.ReplyPlace[],
+  lines: Map<string, LineFate>,
+  inputMissing: Map<string, string>,
+  waiting: Map<string, LiveAsk>,
+  unnamedOpen: string[],
+  unnamedKnown: string[],
+  texts: string[],
+  placed: int,
+  fromTranscript: int,
+  offset: int,
+  count: int,
+  before: int,
+  last: Spoken | null,
+  stat: Stat | null,
+  standing: chatKnown.Known | null,
+  stale: bool,
+  readWhole: bool,
+  runFrom: int,
+  readFrom: int,
+  active: bool,
+  caughtUp: bool,
+  heardEarly: AsksHeard | null,
+  heardHere: AsksHeard | null,
+  unwaited: string[],
+}
+
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function openChatLog(chat: string, session: string, transcript: string, order: string, daemonDir: string, whole: bool, since: string, known: chatKnown.Known | null): ChatLog {
+  return {
+    session, chat, transcript, order, daemonDir, whole, since: siblingPairing.instantMs(since) ?? 0, known,
+    projection: chatEntries.createProjection(session),
+    entries: [], journal: null, openAsks: new Map(), waitingLines: new Map(), leadIns: [], turnStarts: [], turns: [], outcomes: [], rested: [], callsOpen: [], answers: [], answerSaid: [],
+    lines: new Map(), inputMissing: new Map(), waiting: new Map(), unnamedOpen: [], unnamedKnown: [], texts: [],
+    placed: 0, fromTranscript: 0, offset: 0, count: 0, before: 0, last: null, stat: null, standing: null, stale: false, readWhole: false, runFrom: -1, readFrom: -1, active: false, caughtUp: false, heardEarly: null, heardHere: null, unwaited: [],
+  }
+}
+
+function statOf(path: string): Stat | null uses files {
+  try {
+    const found = files.stat(path)
+    return { size: found.size, ino: found.inode, mtime: float(String(found.modified)) ?? 0.0 }
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function sameStat(one: Stat | null, other: Stat | null): bool {
+  return one != null && other != null && one.size == other.size && one.ino == other.ino && one.mtime == other.mtime
+}
+
+function lastLine(from: string, text: string, at: string): json.Value {
+  return { kind: "map", map: { from: str(from), text: str(text), at: str(at) } }
+}
+
+function youSaid(prompt: json.Value, said: chatEntries.Said): Spoken {
+  return { line: lastLine("you", wireSession.wordsOf(prompt), wirecore.text(prompt, "sent_at")), said }
+}
+
+function mercurySaid(text: string, at: string, said: chatEntries.Said): Spoken {
+  return { line: lastLine("mercury", text, at), said }
+}
+
+function later(place: chatKnown.ReplyPlace, than: chatKnown.ReplyPlace): bool {
+  return place.record > than.record || (place.record == than.record && place.reply > than.reply)
+}
+
+function placedOf(line: string): Placed | null {
+  const row = json.parse(line) catch {
+    return null
+  }
+  const read = wireShape.readValue(wireSession.entry(), wirecore.at(row, "entry"), true, "entry")
+  const is = wirecore.text(read.value, "is")
+  const after = wirecore.at(row, "after")
+  const at = wirecore.at(row, "at")
+  if (!read.ok || (is != "ask" && is != "settled") || after == null || after.kind != "int" || at == null || at.kind != "string") {
+    return null
+  }
+  return { after: after.int, at: at.string, entry: read.value }
+}
+
+function placedIn(order: string): Placed[] uses files {
+  let found: Placed[] = []
+  try {
+    for (const line of chatJournal.wholeLinesOf(order)) {
+      const placed = placedOf(line)
+      if (placed != null) found.push(placed)
+    }
+  } catch (e: Denied) {
+    return found
+  }
+  return found
+}
+
+function journal(mut log: ChatLog): Placed[] uses files {
+  const read = log.journal
+  if (read != null) {
+    return read
+  }
+  const loaded = placedIn(log.order)
+  log.journal = loaded
+  return loaded
+}
+
+function countAtMost(ascending: int[], limit: int): int {
+  let low = 0
+  let high = ascending.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (ascending[middle] <= limit) {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+  return low
+}
+
+function lastAtMost(ascending: int[], limit: int): int {
+  const k = countAtMost(ascending, limit)
+  return k > 0 ? ascending[k - 1] : 0
+}
+
+function settledEntry(ask: string, how: seatProjections.SessionAskSettlementV1 | null): json.Value {
+  const said: string = how == null ? "" : how.how
+  const who = how?.by ?? ""
+  const device = said == "answered" && who.startsWith(BY_PHONE) ? who.slice(BY_PHONE.length) : ""
+  let by: json.Value = { kind: "map", map: { kind: str("terminal") } }
+  if (how == null || said == "withdrawn") {
+    by = { kind: "map", map: { kind: str("turn_end") } }
+  } else if (said == "expired") {
+    by = { kind: "map", map: { kind: str("timeout") } }
+  } else if (device != "") {
+    by = { kind: "map", map: { kind: str("phone"), device: str(device) } }
+  }
+  let answer: Map<string, json.Value> = new Map()
+  answer.set("outcome", str(how?.allow == true ? "allow" : "deny"))
+  const message = how?.message ?? null
+  if (how?.allow != true && message != null) {
+    answer.set("message", str(message))
+  }
+  return { kind: "map", map: { is: str("settled"), ask: str(ask), by, answer: { kind: "map", map: answer } } }
+}
+
+function shaped(entry: json.Value): json.Value {
+  const read = wireShape.readValue(wireSession.entry(), entry, true, "entry")
+  return read.ok ? read.value : entry
+}
+
+function keptOnDisk(entry: json.Value): json.Value {
+  const is = wirecore.text(entry, "is")
+  if (entry == null || entry.kind != "map") {
+    return entry
+  }
+  let m = entry.map
+  if (is == "ask") {
+    const request = wirecore.at(entry, "request")
+    let r: Map<string, json.Value> = new Map()
+    r.set("kind", wirecore.at(request, "kind"))
+    r.set("tool_use_id", wirecore.at(request, "tool_use_id"))
+    r.set("tool_name", wirecore.at(request, "tool_name"))
+    r.set("input", { kind: "map", map: new Map() })
+    const agent = wirecore.at(request, "agent_id")
+    if (agent != null) r.set("agent_id", agent)
+    m.set("request", { kind: "map", map: r })
+    return { kind: "map", map: m }
+  }
+  if (is == "settled") {
+    m.set("answer", { kind: "map", map: { outcome: wirecore.at(wirecore.at(entry, "answer"), "outcome") } })
+    return { kind: "map", map: m }
+  }
+  return entry
+}
+
+function turned(mut log: ChatLog, n: int, at: string, row: json.Value) {
+  const type = wirecore.text(row, "type")
+  if (type == "tool_call") log.callsOpen.push(wirecore.text(row, "call_id"))
+  if (type == "tool_result") log.callsOpen = log.callsOpen.filter(one => one != wirecore.text(row, "call_id"))
+  if (type == "outcome") log.outcomes.push(n)
+  if (type == "turn" && wirecore.text(row, "state") == "started") {
+    let leadIn = n
+    while (leadIn > 1 && wirecore.text(log.entries[leadIn - 2].entry, "is") != "row") {
+      leadIn -= 1
+    }
+    log.leadIns.push(leadIn)
+    log.turnStarts.push(n)
+    log.turns.push({ turn: wirecore.text(row, "turn_id"), n, at })
+  }
+  if (type == "outcome" || type == "turn") log.callsOpen = []
+}
+
+function append(mut log: ChatLog, at: string, entry: json.Value, said: chatEntries.Said | null) {
+  log.count += 1
+  const n = log.count
+  if ((siblingPairing.instantMs(at) ?? 0) <= log.since) {
+    log.before = n
+  }
+  const is = wirecore.text(entry, "is")
+  const prompt = wirecore.at(entry, "prompt")
+  if (is == "prompt" && said != null && said.prompt) {
+    log.last = youSaid(prompt, said)
+  }
+  if (is == "queued") log.lines.set(wirecore.text(prompt, "id"), { fate: "waits", text: chatEntries.wordsAloneOf(prompt) })
+  if (is == "prompt") log.lines.set(wirecore.text(prompt, "id"), { fate: "taken", text: "" })
+  if (is == "withdrawn") {
+    const id = wirecore.text(entry, "id")
+    const was = log.lines.get(id)
+    log.lines.set(id, wirecore.text(entry, "why") == "taken_back" ? { fate: "taken_back", text: was != null && was.fate == "waits" ? was.text : "" } : { fate: "lost", text: "" })
+  }
+  const row = wirecore.at(entry, "row")
+  const answer = said != null && !said.prompt && is == "row" && wirecore.text(row, "type") == "text" && wirecore.at(row, "parent_call_id") == null
+  if (answer && said != null) {
+    log.last = mercurySaid(wirecore.text(row, "text"), at, said)
+    log.answers.push(n)
+    log.answerSaid.push({ record: said.record, bytes: said.bytes, reply: said.reply })
+  }
+  if (!log.whole) {
+    return
+  }
+  log.entries.push({ n, at, entry })
+  if (is == "ask") log.openAsks.set(wirecore.text(entry, "id"), n)
+  if (is == "settled") log.openAsks.delete(wirecore.text(entry, "ask"))
+  if (is == "queued") log.waitingLines.set(wirecore.text(prompt, "id"), n)
+  if (is == "withdrawn") log.waitingLines.delete(wirecore.text(entry, "id"))
+  if (is == "prompt") log.waitingLines.delete(wirecore.text(prompt, "id"))
+  if (is == "row") turned(log, n, at, row)
+  if (log.callsOpen.length == 0) log.rested.push(n)
+  if (!answer) {
+    return
+  }
+  log.texts.push(`${wirecore.number(row, "block")} ${wirecore.text(row, "message_id")}`)
+  if (log.texts.length > TEXTS_KEPT) log.texts = log.texts.slice(1)
+}
+
+function jsonOf(text: string): json.Value {
+  try {
+    return json.parse(text)
+  } catch (e: json.BadJson) {
+    return null
+  }
+}
+
+function liveAskOf(chat: string, ask: seatProjections.SessionAskProjectionV1): LiveAsk {
+  let request: Map<string, json.Value> = new Map()
+  request.set("kind", str("tool"))
+  request.set("tool_use_id", str(ask.toolUseId))
+  request.set("tool_name", str(ask.toolName))
+  request.set("input", ask.input)
+  const description = ask.description
+  if (description != null) request.set("description", str(description))
+  const suggestions = ask.suggestions
+  if (suggestions != null) request.set("suggestions", jsonOf(json.stringify(suggestions)))
+  const blocked = ask.blockedPath
+  if (blocked != null) request.set("blocked_path", str(blocked))
+  const cwd = ask.cwd
+  if (cwd != null) request.set("cwd", str(cwd))
+  const reason = ask.decisionReason
+  if (reason != null) request.set("reason", str(reason))
+  const detail = ask.decisionReasonDetail
+  if (detail != null) request.set("reason_detail", detail)
+  const agent = ask.agentId
+  if (agent != null) request.set("agent_id", str(agent))
+  const limit = ask.limitMs
+  return { chat, id: ask.requestId, since: dates.format(ask.askedAt) ?? "", expires: limit == null ? null : dates.format(ask.askedAt + limit), request: { kind: "map", map: request } }
+}
+
+function asksHeard(chat: string, read: seatProjections.SessionAsksV1 | null): AsksHeard {
+  let open: LiveAsk[] = []
+  let unwaited: string[] = []
+  for (const ask of read?.asks ?? []) {
+    if (ask.named == true) continue
+    open.push(liveAskOf(chat, ask))
+    if (ask.virtual == true) unwaited.push(ask.requestId)
+  }
+  return { open, settled: read?.settled ?? [], unwaited }
+}
+
+function heardNow(log: ChatLog): AsksHeard uses files, shell {
+  return asksHeard(log.chat, log.daemonDir == "" ? null : seatProjections.readSessionAsks(log.session, log.daemonDir))
+}
+
+function heardOnce(mut log: ChatLog): AsksHeard uses files, shell {
+  const held = log.heardHere
+  if (held != null) {
+    return held
+  }
+  const heard = heardNow(log)
+  log.heardHere = heard
+  return heard
+}
+
+function fromTheOwner(mut log: ChatLog, entry: json.Value): json.Value uses files, shell {
+  const is = wirecore.text(entry, "is")
+  if (is == "settled") {
+    const ask = wirecore.text(entry, "ask")
+    const told = heardOnce(log).settled.find(settled => settled.requestId == ask)
+    return told == null ? entry : shaped(settledEntry(ask, told))
+  }
+  if (is != "ask" || entry == null || entry.kind != "map") {
+    return entry
+  }
+  const request = wirecore.at(entry, "request")
+  const input = chatEntries.inputOf(log.projection, wirecore.text(request, "tool_use_id"))
+  let m = entry.map
+  if (input != null && request != null && request.kind == "map") {
+    let r = request.map
+    r.set("input", input)
+    m.set("request", { kind: "map", map: r })
+    return { kind: "map", map: m }
+  }
+  const id = wirecore.text(entry, "id")
+  const live = heardOnce(log).open.find(ask => ask.id == id)
+  if (live != null) {
+    m.set("request", live.request)
+    return shaped({ kind: "map", map: m })
+  }
+  log.inputMissing.set(id, wirecore.text(request, "tool_name"))
+  if (request != null && request.kind == "map") {
+    let r = request.map
+    r.set("description", str(chatEntries.MISSING_INPUT))
+    m.set("request", { kind: "map", map: r })
+  }
+  return { kind: "map", map: m }
+}
+
+function place(mut log: ChatLog) uses files, shell {
+  let lines = journal(log)
+  while (log.placed < lines.length && lines[log.placed].after <= log.fromTranscript) {
+    const line = lines[log.placed]
+    log.placed += 1
+    append(log, line.at, fromTheOwner(log, line.entry), null)
+    const is = wirecore.text(line.entry, "is")
+    if (is == "ask") {
+      const id = wirecore.text(line.entry, "id")
+      log.unnamedOpen.push(id)
+      log.unnamedKnown.push(id)
+    }
+    if (is == "settled") {
+      log.unnamedOpen = log.unnamedOpen.filter(one => one != wirecore.text(line.entry, "ask"))
+    }
+    lines = journal(log)
+  }
+}
+
+function write(mut log: ChatLog, entry: json.Value, now: int): bool uses files, shell {
+  const text = json.stringify({ kind: "map", map: { after: { kind: "int", int: log.fromTranscript }, at: str(dates.format(now) ?? ""), entry: keptOnDisk(entry) } })
+  const read = placedOf(text)
+  if (read == null) {
+    return false
+  }
+  try {
+    chatJournal.addWholeLine(log.order, text)
+  } catch (e: Denied) {
+    return false
+  }
+  let lines = journal(log)
+  lines.push(read)
+  log.journal = lines
+  place(log)
+  return true
+}
+
+function admit(mut log: ChatLog, now: int) uses files, shell {
+  for (const [id, ask] of log.waiting) {
+    if (wirecore.at(ask.request, "agent_id") == null && !log.unwaited.includes(id) && !chatEntries.holdsCall(log.projection, wirecore.text(ask.request, "tool_use_id"))) {
+      continue
+    }
+    log.waiting.delete(id)
+    write(log, { kind: "map", map: { is: str("ask"), id: str(ask.id), expires: ask.expires == null ? null : str(ask.expires ?? ""), request: ask.request } }, now)
+  }
+}
+
+function asked(mut log: ChatLog, heard: AsksHeard, now: int): int uses files, shell {
+  if (!log.caughtUp || log.standing != null) {
+    log.heardEarly = heard
+    log.stale = log.stale || (log.standing != null && heard.open.length > 0)
+    return 0
+  }
+  const was = log.count
+  log.heardHere = heard
+  log.unwaited = heard.unwaited
+  for (const id of log.unnamedOpen.slice()) {
+    if (!heard.open.some(ask => ask.id == id)) {
+      write(log, settledEntry(id, heard.settled.find(told => told.requestId == id)), now)
+    }
+  }
+  for (const [id, ask] of log.waiting) {
+    if (heard.open.some(one => one.id == id)) {
+      continue
+    }
+    log.waiting.delete(id)
+    const told = heard.settled.find(one => one.requestId == id)
+    if (told != null && write(log, { kind: "map", map: { is: str("ask"), id: str(ask.id), expires: ask.expires == null ? null : str(ask.expires ?? ""), request: ask.request } }, now)) {
+      write(log, settledEntry(id, told), now)
+    }
+  }
+  for (const ask of heard.open) {
+    if (!log.unnamedKnown.includes(ask.id) && !log.waiting.has(ask.id)) {
+      log.waiting.set(ask.id, ask)
+    }
+  }
+  admit(log, now)
+  log.heardHere = null
+  return log.count - was
+}
+
+function spokenAgain(log: ChatLog, last: chatKnown.LastPlace): Spoken | null uses files {
+  const stored = chatRecords.recordAt(log.transcript, last.said.record, last.said.bytes)
+  if (stored == null) {
+    return null
+  }
+  if (last.said.prompt) {
+    const prompt = chatEntries.promptAgain(log.session, stored, last.said, last.at)
+    return prompt == null ? null : youSaid(prompt, last.said)
+  }
+  const text = chatEntries.replyAgain(stored, last.said)
+  return text == null ? null : mercurySaid(text, last.at, last.said)
+}
+
+function standIn(mut log: ChatLog): bool uses files, shell {
+  const known = log.known
+  const kept = known?.read ?? null
+  if (known == null || kept == null) {
+    return false
+  }
+  const now = statOf(log.transcript)
+  if (!sameStat(now, { size: kept.size, ino: kept.ino, mtime: kept.mtime }) || journal(log).length != kept.journal || (log.heardEarly ?? heardNow(log)).open.length > 0) {
+    return false
+  }
+  const lastPlace = kept.last
+  const spoken = lastPlace == null ? null : spokenAgain(log, lastPlace)
+  if (lastPlace != null && spoken == null) {
+    return false
+  }
+  log.standing = known
+  log.heardEarly = null
+  log.stat = now
+  log.count = known.head
+  log.before = kept.before
+  log.last = spoken
+  return true
+}
+
+function through(log: ChatLog): chatKnown.ReadThrough | null {
+  const standing = log.standing
+  if (standing != null) {
+    return standing.read
+  }
+  const stat = log.stat
+  if (!log.caughtUp || !log.readWhole || stat == null || log.unnamedOpen.length > 0 || log.waiting.size > 0 || chatEntries.asking(log.projection)) {
+    return null
+  }
+  const last = log.last
+  return { size: stat.size, ino: stat.ino, mtime: stat.mtime, journal: log.journal?.length ?? 0, before: log.before, first: log.projection.firstLine, last: last == null ? null : { at: wirecore.text(last.line, "at"), said: last.said } }
+}
+
+type Facts = { head: int, last: json.Value, unread: int }
+
+function factsAt(mut log: ChatLog, mark: int): Facts | null {
+  const standing = log.standing
+  if (standing == null) {
+    return log.caughtUp ? { head: log.count, last: log.last?.line ?? null, unread: log.answers.length - countAtMost(log.answers, mark) } : null
+  }
+  if (mark == standing.mark) {
+    return { head: log.count, last: log.last?.line ?? null, unread: standing.unread }
+  }
+  log.stale = true
+  return null
+}
+
+function kept(mut log: ChatLog, mark: int): chatKnown.Known | null {
+  const facts = factsAt(log, mark)
+  if (facts == null) {
+    return null
+  }
+  const standing = log.standing
+  const k = countAtMost(log.answers, mark)
+  const seen = standing != null ? standing.seen : k > 0 ? log.answerSaid[k - 1] : null
+  return { mark, seen, head: facts.head, unread: facts.unread, read: through(log) }
+}
+
+function rebased(log: ChatLog, seen: chatKnown.ReplyPlace | null): int {
+  let low = 0
+  let high = log.answerSaid.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (seen == null || later(log.answerSaid[middle], seen)) {
+      high = middle
+    } else {
+      low = middle + 1
+    }
+  }
+  return low < log.answers.length ? log.answers[low] - 1 : log.count
+}
+
+function readAll(mut log: ChatLog, now: int): int uses files, shell {
+  if (log.standing != null) {
+    if (!log.stale && sameStat(statOf(log.transcript), log.stat)) {
+      return 0
+    }
+    log.standing = null
+    log.stale = false
+    log.active = true
+    log.caughtUp = false
+    log.count = 0
+    log.before = 0
+    log.last = null
+  }
+  if (!log.caughtUp && !log.whole && !log.active && standIn(log)) {
+    log.caughtUp = true
+    return log.count
+  }
+  const was = log.count
+  log.heardHere = null
+  log.stat = statOf(log.transcript)
+  place(log)
+  while (true) {
+    const read = chatRecords.readTranscript(log.transcript, log.offset, SLICE_BYTES)
+    if (log.runFrom < 0 || read.first > log.offset) {
+      log.runFrom = max(log.offset, read.first)
+    }
+    log.offset = read.next
+    for (const stored of read.records) {
+      for (const entered of chatEntries.take(log.projection, stored)) {
+        log.fromTranscript += 1
+        append(log, entered.at, entered.entry, entered.said)
+        place(log)
+      }
+    }
+    if (!read.more) {
+      log.readWhole = (read.whole && log.runFrom == 0) || (!read.there && (log.known?.head ?? 0) == 0 && journal(log).length == 0)
+      log.readFrom = read.ended && read.first >= log.runFrom ? log.runFrom : log.readWhole ? 0 : -1
+      break
+    }
+  }
+  if (log.caughtUp) {
+    admit(log, now)
+  } else {
+    log.caughtUp = true
+    const heard = log.heardEarly ?? heardNow(log)
+    log.heardEarly = null
+    asked(log, heard, now)
+  }
+  log.heardHere = null
+  return log.count - was
+}
+
+function firstOf(log: ChatLog, last: int, askedLeast: int): int {
+  const least = min(LEAST_AT_MOST, max(1, askedLeast))
+  const near = max(1, last - least + 1)
+  const far = max(1, last - 2 * least + 1)
+  const betweenTurns = lastAtMost(log.leadIns, near)
+  if (betweenTurns >= far) return betweenTurns
+  if (far == 1) return 1
+  const atRest = lastAtMost(log.rested, near - 1) + 1
+  return atRest >= far ? atRest : near
+}
+
+function startAt(log: ChatLog, first: int): WindowStart {
+  const k = countAtMost(log.turnStarts, first - 1)
+  const begun = k > 0 ? log.turns[k - 1] : null
+  return begun == null || lastAtMost(log.outcomes, first - 1) > begun.n ? { first, within: null } : { first, within: begun }
+}
+
+function windowOf(log: ChatLog, least: int, waiting: string[]): WindowStart {
+  let first = firstOf(log, log.count, least)
+  for (const n of log.openAsks.values()) {
+    first = min(first, n)
+  }
+  for (const [line, n] of log.waitingLines) {
+    if (waiting.includes(line)) first = min(first, n)
+  }
+  return startAt(log, first)
+}
+
+function page(log: ChatLog, until: int, least: int): WindowStart {
+  return startAt(log, until <= 1 ? 1 : firstOf(log, until - 1, least))
+}
+
+function entry(log: ChatLog, n: int): Logged | null {
+  return n >= 1 && n <= log.entries.length ? log.entries[n - 1] : null
+}
+
+function openAsk(log: ChatLog, requestId: string): Logged | null {
+  const n = log.openAsks.get(requestId)
+  return n == null ? null : entry(log, n)
+}
+
+function missingInput(log: ChatLog, requestId: string): string | null {
+  return chatEntries.missingInput(log.projection, requestId) ?? log.inputMissing.get(requestId)
+}
+
+function holdsText(log: ChatLog, message: string, block: int): bool {
+  return log.texts.includes(`${block} ${message}`)
+}
+
+function fromItsTranscript(mut log: ChatLog): bool {
+  if (log.caughtUp && log.standing == null) {
+    return true
+  }
+  log.active = true
+  log.stale = log.standing != null
+  return false
+}
+
+function readThrough(log: ChatLog): ReadSpan | null {
+  return log.caughtUp && log.standing == null && log.readFrom >= 0 ? { from: log.readFrom, to: log.offset } : null
+}
+
+function line(log: ChatLog, id: string): LineFate | null {
+  return log.lines.get(id)
+}
+
+function begunBy(log: ChatLog): string | null {
+  if (log.caughtUp && log.standing == null && log.readWhole) {
+    return log.projection.firstLine
+  }
+  return log.known?.read?.first ?? null
+}

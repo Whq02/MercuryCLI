@@ -105,3 +105,34 @@ function sessionlessBeat(now: int) uses files, shell, screen, clock {
   daemonLogStamp.say(`[daemon] ${verdict.words} \u{2014} shutting down`)
   daemonRunState.askToLeave("sessionless")
 }
+
+function titled(rec: concourseRecord.ConcourseWorkerRecordV1): string uses files, shell {
+  return olderChats.sanitizeLabel(directory.chatTitleOf(rec))
+}
+
+function thePhoneLetGo(why: string, sessions: string[]): hold.Settled uses files, shell, screen, network, clock, random, secrets {
+  const by = `daemon:phone-${why}`
+  const held = whatNoWindowHolds(null, true, null).filter(rec => sessions.includes(rec.sessionId))
+  if (why == "idle") {
+    for (const rec of held) {
+      park.parkConcourseSession(rec.sessionId, by, null, false)
+    }
+    return { stopped: [], unanswered: [] }
+  }
+  let stopped: string[] = []
+  let unanswered: string[] = []
+  for (const rec of held) {
+    const work = concourseWindowHold.workOfASessionNow(rec, SESSIONS_SAY_WHAT_RUNS_WITHIN_MS)
+    if (work == "runs") {
+      stopped.push(titled(rec))
+    } else if (work == "unanswered") {
+      unanswered.push(titled(rec))
+    }
+  }
+  stopWhatNoWindowHolds(by, null, true, null, why == "unpaired" ? turnCut.PHONE_UNPAIRED : turnCut.PHONE_DOOR_CLOSED)
+  if (!daemonRunState.isShuttingDown() && !daemonRunState.facts().persist && concourseWindowHold.openWindows(null).length == 0 && !phoneDoor.keepsTheDaemon()) {
+    daemonLogStamp.say(`[daemon] no window is open (phone-${why}) \u{2014} every session is parked and the daemon leaves`)
+    daemonRunState.askToLeave(`phone-${why}`)
+  }
+  return { stopped, unanswered }
+}
