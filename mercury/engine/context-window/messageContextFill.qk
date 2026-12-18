@@ -11,13 +11,40 @@ function getTokenUsage(turn: dialog.Turn): dialog.Usage | null {
   return usage
 }
 
-function messageContextFill(turns: dialog.Turn[]): ContextFill {
+function foldBoundaryIndex(turns: dialog.Turn[]): int {
   for (let index = turns.length - 1; index >= 0; index -= 1) {
+    if (turns[index].parts.some(part => part.kind == "text" && part.attachment == "compact_boundary")) {
+      return index
+    }
+  }
+  return -1
+}
+
+function usageAnchorForeign(turn: dialog.Turn, model: string): bool {
+  const stamped = turn.model ?? ""
+  if (model == "" || stamped == "" || stamped == "<synthetic>") {
+    return false
+  }
+  const stampedFamily = routeLaw.declaredRouteOf(stamped)
+  const seatedFamily = routeLaw.declaredRouteOf(model)
+  return stampedFamily != null && seatedFamily != null && stampedFamily != seatedFamily
+}
+
+function messageContextFill(turns: dialog.Turn[]): ContextFill {
+  return messageContextFillFor(turns, "")
+}
+
+function messageContextFillFor(turns: dialog.Turn[], model: string): ContextFill {
+  const boundary = foldBoundaryIndex(turns)
+  for (let index = turns.length - 1; index > boundary; index -= 1) {
     const usage = getTokenUsage(turns[index])
     if (usage != null) {
+      if (usageAnchorForeign(turns[index], model)) {
+        break
+      }
       const tail = roughTokenEstimation.roughTokenCountEstimationForMessages(turns.slice(index + 1))
       return { tokens: usage.input + max(0, usage.output) + tail, source: "usage" }
     }
   }
-  return { tokens: roughTokenEstimation.roughTokenCountEstimationForMessages(turns), source: "estimate" }
+  return { tokens: roughTokenEstimation.roughTokenCountEstimationForMessages(boundary < 0 ? turns : turns.slice(boundary)), source: "estimate" }
 }

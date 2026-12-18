@@ -21,6 +21,18 @@ function thinkingParam(model: string, effort: string, config: thinking.ThinkingC
   return `{"budget_tokens":${min(budget, maxTokens - 1)},"type":"enabled"${shown}}`
 }
 
+function fixedTokens(system: dialog.TextBlockParam[], tools: dialog.Tool[]): int {
+  let blocks: string[] = []
+  for (const block of system) {
+    blocks.push(`{"type":"text","text":${json.stringify(block.text)}}`)
+  }
+  let schemas: string[] = []
+  for (const tool of tools) {
+    schemas.push(`{"name":${json.stringify(tool.name)},"description":${json.stringify(tool.description)},"input_schema":${tool.schema}}`)
+  }
+  return roughTokenEstimation.estimateContentTokens(`{"system":[${blocks.join(",")}],"tools":[${schemas.join(",")}]}`)
+}
+
 function outsideMarkedPrefix(messages: dialog.Turn[]): int {
   if (messages.length == 0) {
     return 0
@@ -40,10 +52,16 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   const request = { ...given, history: apiPlan.requestConversationPlan(driver.kept(given.history, target)) }
   const config = request.thinking == "" ? thinking.disabled() : thinking.sessionThinkingConfig()
   const display = thinkingDisplay.applyThinkingDisplay(target, road, config, summaries)
-  const maxTokens = request.maxOutput == 0 ? factsCapabilities.getModelMaxOutputTokens(target.model).byDefault : request.maxOutput
   const model = engineModel.parseUserSpecifiedModel(request.model)
   const rosterOwnerKey = resolveOwner.processOwnerForLane(request.seat ?? null)
   const planned = requestPlan.wireRequestOf(request, model, target, road, rosterOwnerKey)
+  const asked = request.maxOutput == 0 ? factsCapabilities.getModelMaxOutputTokens(target.model).byDefault : request.maxOutput
+  const plannedBudget = config.type != "disabled" && factsCapabilities.modelSupportsThinking(target.model) && !factsCapabilities.modelSupportsAdaptiveThinking(target.model) ? (config.type == "enabled" ? config.budgetTokens : factsCapabilities.getMaxThinkingTokensForModel(target.model)) : 0
+  const fit = outputFit.fitOutputTokensForRequest(asked, given.history, target.model, fixedTokens(planned.system, request.tools), plannedBudget + 1)
+  if (fit.clamped) {
+    debugLog.logForDebugging(outputFit.outputFitWords(fit, target.model), "debug")
+  }
+  const maxTokens = fit.tokens
   const enablePromptCaching = request.enablePromptCaching ?? requestParams.getPromptCachingEnabled(model)
   const cacheRequest: requestParams.CacheRequest | null = enablePromptCaching ? requestParams.startCacheRequest(rosterOwnerKey, planned.turnOwning ? planned.prefixKey : null, model) : null
   const cacheControl = requestParams.getCacheControl(cacheRequest == null ? null : cacheRequest.ttl)
