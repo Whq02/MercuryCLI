@@ -120,15 +120,15 @@ function route(mut program: schema.Program) {
   let scoped = false
   for (let i = 0; i < program.functions.length; i += 1) {
     const name = program.functions[i].name
-    if (name == "rt_heap.alloc") { heap = i }
-    if (name == "rt_arena.grow") { scoped = true }
+    if (name == "rt_heap.grow") { heap = i }
+    if (name == "rt_arena.region") { scoped = true }
   }
   if (scoped && heap >= 0) {
     for (let k = 0; k < program.functions[heap].ops.length; k += 1) {
       const word = program.functions[heap].ops[k]
       const at = word >> 8 & 0xffffff
-      if ((word & 127) == opcode.CALL && program.functions[heap].texts[at] == "rt_heap.grow") {
-        program.functions[heap].texts[at] = "rt_arena.grow"
+      if ((word & 127) == opcode.CALL && program.functions[heap].texts[at] == "rt_heap.region") {
+        program.functions[heap].texts[at] = "rt_arena.region"
       }
     }
   }
