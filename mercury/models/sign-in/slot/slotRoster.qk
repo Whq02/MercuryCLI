@@ -8,7 +8,7 @@ type Flows = {
   paths?: ((env: Map<string, string>, home: string, windows: bool) => string[]),
   keep?: ((login: slotSignIn.Login) => string uses files, shell, clock, random, screen, secrets fails shell.NotStarted),
   route?: ((login: slotSignIn.Login, model: string) => slotSignIn.Route | null),
-  shape?: ((login: slotSignIn.Login, method: string, url: string, body: string, system: string) => slotSignIn.Shaped uses clock, random fails slotSignIn.Failed),
+  shape?: ((login: slotSignIn.Login, sent: slotSignIn.Sent) => slotSignIn.Shaped uses clock, random fails slotSignIn.Failed),
 }
 
 function flowsOf(id: string): Flows {

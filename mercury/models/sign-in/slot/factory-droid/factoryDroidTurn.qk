@@ -167,23 +167,33 @@ function routingHeaders(upstream: string, session: string, answered: bool): Map<
   return headers
 }
 
-function route(_login: slotSignIn.Login, model: string): slotSignIn.Route | null {
+function route(login: slotSignIn.Login, model: string): slotSignIn.Route | null {
+  if (geminiModel(model)) {
+    return { baseUrl: `${factoryDroidSignIn.apiOf(login.fields?.get("residency"))}/api/llm/g/v1/generate`, dialect: "generatecontent" }
+  }
   return responsesModel(model) ? { dialect: "responses" } : null
 }
 
-function shape(login: slotSignIn.Login, _method: string, _url: string, text: string, _system: string): slotSignIn.Shaped uses clock, random fails slotSignIn.Failed {
+function shape(login: slotSignIn.Login, sent: slotSignIn.Sent): slotSignIn.Shaped uses clock, random fails slotSignIn.Failed {
+  const text = sent.body
   const unchanged: slotSignIn.Shaped = { body: text, headers: new Map() }
   const parsed = json.parse(text) catch {
     return unchanged
   }
-  const model = textAt(parsed, "model")
-  if (model == null || parsed == null || parsed.kind != "map") {
+  if (parsed == null || parsed.kind != "map") {
     return unchanged
   }
-  if (geminiModel(model)) {
-    fail slotSignIn.Failed { message: `Factory's ${model} is not ported yet: its turn waits for factory-droid/gemini.ts.` }
-  }
   const region = factoryDroidSignIn.regionOf(login.fields?.get("inference") ?? (login.fields?.get("residency") == "eu" ? "eu" : null))
+  const gemini = parsed.map.has("contents") ? sent.model : null
+  if (gemini != null) {
+    const upstream = upstreamOf(gemini, region)
+    const session = sessionOf(null)
+    return { body: json.stringify({ kind: "map", map: factoryDroidGemini.droidBody(parsed.map, gemini, factoryDroidGemini.effortOf(parsed.map)) }), headers: routingHeaders(upstream, session, factoryDroidGemini.answered(parsed.map)) }
+  }
+  const model = textAt(parsed, "model")
+  if (model == null) {
+    return unchanged
+  }
   const upstream = upstreamOf(model, region)
   const session = sessionOf(textAt(parsed, "prompt_cache_key"))
   const messages = wirecore.at(parsed, "messages")

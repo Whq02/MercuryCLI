@@ -134,7 +134,8 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
   }
   const responses = road.dialect == "responses"
   const kiro = road.dialect == "kiro"
-  const at = route.address(`${road.baseUrl}${kiro ? "/" : responses ? "/responses" : "/chat/completions"}`)
+  const gemini = road.dialect == "generatecontent"
+  const at = route.address(`${road.baseUrl}${gemini ? "" : kiro ? "/" : responses ? "/responses" : "/chat/completions"}`)
   if (at == null) {
     return refused(`${slotHint()} Model '${modelId}' cannot run.`, "auth", target)
   }
@@ -145,6 +146,9 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
   if (preservedReasoning(road)) {
     words.push("replay")
   }
+  if (gemini) {
+    words.push(...(compatCatalogue.cachedCompatCatalogue(road.endpoint)?.efforts.get(road.wireId) ?? []))
+  }
   let idSlot: int | null = null
   if (road.dialect == "llamacpp") {
     const total = compatProbe.resolveLlamacppTotalSlots(road.endpoint, key.key, road.wireId)
@@ -152,7 +156,7 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
     idSlot = total == null ? null : compatSlots.assignLlamacppSlot(road.endpoint.baseUrl, resolveOwner.processOwnerForLane(seat), total, seat != null)
   }
   keepTurned(`${road.endpoint.name}|${road.wireId}`, { idSlot, prefill: compatPrefill.readCompatPrefillSpeed(road.endpoint, road.wireId, key.key, now), dialect: road.dialect })
-  return { refusal: "", kind: "", target: { family: "openai-compat", wire: kiro ? "kirowire" : responses ? "responses" : "completions", host: at.host, port: at.port, path: at.path, model: road.wireId, auth: key.key == null ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: road.endpoint.name } }
+  return { refusal: "", kind: "", target: { family: "openai-compat", wire: kiro ? "kirowire" : gemini ? "generatecontent" : responses ? "responses" : "completions", host: at.host, port: at.port, path: at.path, model: road.wireId, auth: key.key == null ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: road.endpoint.name } }
 }
 
 function outputCeiling(road: Road, modelId: string): int | null uses files, shell, secrets {
@@ -231,7 +235,7 @@ function credential(target: route.Target): string | null uses files, shell, netw
 
 function signInShape(target: route.Target): slotRoad.Shape | null uses files, shell, secrets {
   const name = target.endpoint
-  return name == null ? null : slotRoad.turnShape(name)
+  return name == null ? null : slotRoad.turnShape(name, target.model)
 }
 
 function remedy(target: route.Target): compatChatCallModel.Remedy uses files, shell, secrets {
