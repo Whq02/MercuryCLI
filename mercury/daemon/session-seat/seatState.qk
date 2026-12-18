@@ -1,0 +1,159 @@
+type HeldVerb = { requestId: int, value: string }
+
+type ModelSettle = { from: string, to: string, atMs: int }
+
+type SeatState = {
+  short: string,
+  lastAnswer: json.Value,
+  generation: int,
+  debounceArmed: bool,
+  workPollArmed: bool,
+  lastBusy: bool,
+  lastFactsAtMs: int,
+  sessionId: string | null,
+  tail: string | null,
+  tailMessageId: string | null,
+  tailBlock: int | null,
+  tailBlockAt: int,
+  tailPhase: string | null,
+  tailWithdrawn: string | null,
+  tailDue: int,
+  tailDirty: bool,
+  streamedThisTurn: bool,
+  turnChars: int,
+  turnOutputTokens: int | null,
+  messageOutputTokens: int,
+  turnThinkingChars: int,
+  turnThinkingBlocks: int,
+  firstByteAtMs: int | null,
+  stateWord: string | null,
+  waitingOnAgents: int,
+  fold: json.Value,
+  wait: json.Value,
+  progress: Map<string, json.Value>,
+  started: Map<string, int>,
+  progressDue: int,
+  progressDirty: bool,
+  lastModelSettle: ModelSettle | null,
+  heldModel: HeldVerb | null,
+  heldEffort: HeldVerb | null,
+  heldSpawnSwitches: Map<string, HeldVerb>,
+  lastEventAtMs: int | null,
+  streamBlock: string | null,
+  blockSinceMs: int | null,
+  livenessDue: int,
+  livenessDirty: bool,
+}
+
+let seats: Map<string, SeatState> = new Map()
+let seatGenerations: Map<string, int> = new Map()
+
+function freshSeat(short: string, generation: int): SeatState {
+  return { short, lastAnswer: null, generation, debounceArmed: false, workPollArmed: false, lastBusy: false, lastFactsAtMs: 0, sessionId: null, tail: null, tailMessageId: null, tailBlock: null, tailBlockAt: 0, tailPhase: null, tailWithdrawn: null, tailDue: 0, tailDirty: false, streamedThisTurn: false, turnChars: 0, turnOutputTokens: null, messageOutputTokens: 0, turnThinkingChars: 0, turnThinkingBlocks: 0, firstByteAtMs: null, stateWord: null, waitingOnAgents: 0, fold: null, wait: null, progress: new Map(), started: new Map(), progressDue: 0, progressDirty: false, lastModelSettle: null, heldModel: null, heldEffort: null, heldSpawnSwitches: new Map(), lastEventAtMs: null, streamBlock: null, blockSinceMs: null, livenessDue: 0, livenessDirty: false }
+}
+
+door function seatOf(short: string): SeatState {
+  const found = seats.get(short)
+  if (found != null) {
+    return found
+  }
+  const made = freshSeat(short, seatGenerations.get(short) ?? 0)
+  seats.set(short, made)
+  return made
+}
+
+door function putSeat(seat: SeatState) {
+  seats.set(seat.short, seat)
+}
+
+door function hasSeat(short: string): bool {
+  return seats.has(short)
+}
+
+door function dropSeat(short: string) {
+  seats.delete(short)
+}
+
+door function seatShorts(): string[] {
+  let out: string[] = []
+  for (const short of seats.keys()) {
+    out.push(short)
+  }
+  return out
+}
+
+door function generationOf(short: string): int {
+  return seatGenerations.get(short) ?? 0
+}
+
+door function setGeneration(short: string, generation: int) {
+  seatGenerations.set(short, generation)
+}
+
+function liveRecordByShort(short: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell {
+  const rec = concourseStore.readSessionWorkers().get(short)
+  return rec != null && rec.endedAt == null ? rec : null
+}
+
+function liveRecordBySession(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell {
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.sessionId == sessionId && rec.endedAt == null) {
+      return rec
+    }
+  }
+  return null
+}
+
+function rosterRow(short: string): rosterTypes.WireRosterEntry | null uses shell, clock {
+  for (const row of roster.list()) {
+    if (row.short == short) {
+      return row
+    }
+  }
+  return null
+}
+
+function seatTurnOpen(row: rosterTypes.WireRosterEntry | null): bool {
+  if (row == null || row.outcome != null) {
+    return false
+  }
+  if (row.turnActive == true) {
+    return true
+  }
+  return row.busy == true
+}
+
+function seatBusy(short: string): bool uses shell, clock {
+  return seatTurnOpen(rosterRow(short))
+}
+
+function workOf(answer: json.Value): connectorTypes.WorkRowV1[] | null {
+  const work = wirecore.at(answer, "work")
+  if (work == null || work.kind != "list") {
+    return null
+  }
+  let rows: connectorTypes.WorkRowV1[] = []
+  for (const each of work.list) {
+    const row = json.parse<connectorTypes.WorkRowV1>(json.stringify(each)) catch {
+      continue
+    }
+    rows.push(row)
+  }
+  return rows
+}
+
+function publishActivity(short: string, lastTurnAt: int | null) uses files, shell, clock, screen {
+  const seat = seatOf(short)
+  concourseMarks.markConcourseWorkerActivity(short, seatBusy(short), workOf(seat.lastAnswer), seat.waitingOnAgents, lastTurnAt)
+}
+
+function switchAppliesWhileAgentsHold(turnOpen: bool, stateWord: string | null): bool {
+  if (!turnOpen) {
+    return true
+  }
+  return stateWord == "waiting-on-agents"
+}
+
+function seatBusyForSwitch(short: string): bool uses shell, clock {
+  return !switchAppliesWhileAgentsHold(seatBusy(short), seatOf(short).stateWord)
+}

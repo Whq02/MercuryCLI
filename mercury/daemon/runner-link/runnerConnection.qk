@@ -352,3 +352,16 @@ function capabilitiesValue(c: wireMethods.Capabilities): json.Value {
   out.set("partial_rows", { kind: "bool", bool: c.partial_rows })
   return { kind: "map", map: out }
 }
+
+function send(short: string, method: string, params: json.Value): int {
+  const c = connectionOf(short)
+  return c == null || c.closed ? 0 : peer.send(c.peer, method, params, false)
+}
+
+function answerOf(short: string, id: int, method: string, deadlineMs: int | null): json.Value uses clock fails peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError {
+  const c = connectionOf(short)
+  if (c == null || id == 0) {
+    fail peer.PeerClosed { method, reason: "no runner holds this seat", frameWritten: false }
+  }
+  return peer.answerOf(c.peer, id, method, deadlineMs, false)
+}
