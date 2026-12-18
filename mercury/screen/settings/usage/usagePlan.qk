@@ -129,6 +129,21 @@ function credentialed(section: UsageSection): bool {
   return section.family.usage.sourceKind != "none"
 }
 
+function byRecency(families: providerUsage.ProviderFamilyPresence[], recency: string[]): providerUsage.ProviderFamilyPresence[] {
+  const last = recency.length
+  return families.sorted((a, b) => {
+    const ra = recency.indexOf(a.id)
+    const rb = recency.indexOf(b.id)
+    const ka = ra < 0 ? last : ra
+    const kb = rb < 0 ? last : rb
+    return ka < kb ? -1 : ka > kb ? 1 : 0
+  })
+}
+
+function liveSignInRecency(): string[] uses files, shell, secrets {
+  return computedDefault.recentSignIns().map(fact => fact.family)
+}
+
 function orderUsageSections(plan: UsageSection[], sessionFamily: string | null): UsageSection[] {
   let lead: UsageSection[] = []
   let signedIn: UsageSection[] = []

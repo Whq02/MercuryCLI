@@ -1,5 +1,5 @@
 function call(command: commands.Command, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, screen, shell, clock, random, secrets {
-  const line = chat.surveyed(providerUsage.providerFamilyPresences(usagePlan.USAGE_FAMILIES, chatting.selector), clock.now())
+  const line = chat.surveyed(usagePlan.byRecency(providerUsage.providerFamilyPresences(usagePlan.USAGE_FAMILIES, chatting.selector), usagePlan.liveSignInRecency()), clock.now())
   if (line == null) {
     chat.note(processSlashCommand.unavailableCommandLine(command))
     return "done"

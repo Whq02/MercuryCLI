@@ -13,7 +13,19 @@ function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, scr
     initialThinking: thinking.shouldEnableThinkingByDefault(),
     advisorModel: advisorSettings.resolveAdvisorModel(),
     thinking: configRowFacts.thinkingRowApplicability(model, route),
-    memory: memoryLimit.facts()
+    memory: memoryLimit.facts(),
+    seats: capacityCheck.seatCeilingFacts(),
+    motion: motionSetting.readMotionSetting(),
+    motionWords: motionSetting.motionValueWords(motionSetting.readMotionSetting()),
+    motionDetail: motionSetting.motionDetailLines(),
+    ddg: searchSetting.duckduckgoScrapingEnabled(),
+    ddgPinned: searchSetting.duckduckgoScrapingPinned(),
+    jev: jevSetting.readJevSettings(),
+    jevStatus: jevStatus.jevStatusLine(jevStatus.jevStatus(clock.now(), null)),
+    chatBoot: surfaceRoute.chatBootMarked(),
+    fullscreen: fullscreen.isFullscreenEnvEnabled(),
+    chatOpen: chat.alive(),
+    checkpoints: daemonConnector.checkpointFacts(processState.getSessionId())
   }
 }
 

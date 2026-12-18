@@ -77,7 +77,7 @@ function change(mut s: ConfigState, id: string, direction: int, kit: configItems
   if (configRowsView.changeFold(id, direction, s, kit, now)) {
     return
   }
-  if (configRowsView.changeView(id, s)) {
+  if (configRowsView.changeView(id, direction, s)) {
     return
   }
   if (configRowsEngine.changeEngine(id, direction, s)) {
@@ -124,7 +124,7 @@ function keyed(mut s: ConfigState, key: keys.Key, geometry: settingsPopup.Settin
     const chosen = ConfigViews.subMenuKeys(s, key, kit.themeSetting)
     if (chosen != "") {
       useMercuryTokens.chooseTheme(chosen)
-      s.writes.push({ path: ["theme"], value: chosen, prune: false })
+      s.writes.push({ path: ["theme"], value: chosen, prune: false, source: "userSettings" })
     }
     return
   }
@@ -170,7 +170,7 @@ door function clickedOption(index: int): Pressed {
   if (index >= 0 && index < options.length) {
     view.subMenu = ""
     useMercuryTokens.chooseTheme(options[index])
-    view.writes.push({ path: ["theme"], value: options[index], prune: false })
+    view.writes.push({ path: ["theme"], value: options[index], prune: false, source: "userSettings" })
   }
   return { close: false, order: view.writes.length > 0, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]) }
 }
@@ -203,7 +203,7 @@ door function abandoned(): Drained {
   let s = view
   if (s.windowHeld) {
     const rested = s.windowValue
-    s.writes.push({ path: ["autoCompactWindow"], value: usePendingWindow.heldValue(rested), prune: false })
+    s.writes.push({ path: ["autoCompactWindow"], value: usePendingWindow.heldValue(rested), prune: false, source: "global" })
   }
   view = null
   return { writes: s.writes, receipt: "", closed: true }

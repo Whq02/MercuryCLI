@@ -547,7 +547,7 @@ function metering(): int uses files, screen, shell, network, clock, random, secr
   while (model != null) {
     const reason = anthropicUsageState.claimed()
     if (reason != null && providerUsage.refreshProviderUsage(model, reason)) {
-      chat.metered(providerUsage.activeSourceUsage(model), providerUsage.providerFamilyPresences(usagePlan.USAGE_FAMILIES, model), clock.now())
+      chat.metered(providerUsage.activeSourceUsage(model), usagePlan.byRecency(providerUsage.providerFamilyPresences(usagePlan.USAGE_FAMILIES, model), usagePlan.liveSignInRecency()), clock.now())
     }
     clock.sleep(METER)
     model = chat.metered(null, [], clock.now())

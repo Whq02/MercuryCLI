@@ -4,7 +4,7 @@ type ItemKind = "boolean" | "enum" | "managed-enum" | "info"
 
 type SettingsItem = { id: string, label: string, searchText: string, kind: ItemKind, value: string, warning: string | null, open: SubMenu, setByYou: bool, changes: bool }
 
-type ConfigFacts = { model: string, route: string, pointer: string, seated: autoFoldWindow.Seated, providers: configRowFacts.ConfigProviderRow[], folder: string, assistantTurn: bool, initialThinking: bool, advisorModel: subModelSlots.SubModelResolution, thinking: configRowFacts.Applicability, memory: memoryLimit.Facts }
+type ConfigFacts = { model: string, route: string, pointer: string, seated: autoFoldWindow.Seated, providers: configRowFacts.ConfigProviderRow[], folder: string, assistantTurn: bool, initialThinking: bool, advisorModel: subModelSlots.SubModelResolution, thinking: configRowFacts.Applicability, memory: memoryLimit.Facts, seats: capacityCheck.SeatCeilingFacts, motion: string, motionWords: string, motionDetail: string[], ddg: bool, ddgPinned: bool, jev: jevSetting.JevSettings, jevStatus: string, chatBoot: bool, fullscreen: bool, chatOpen: bool, checkpoints: connectorTypes.CheckpointFactsV1 }
 
 type ConfigRowKit = { config: Map<string, json.Value>, facts: ConfigFacts, tokens: mercuryTokens.Tokens, verbose: bool, thinkingWarning: bool, windowHeld: bool, windowRests: int | null, themeSetting: string }
 
