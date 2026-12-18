@@ -82,16 +82,6 @@ function scalarOf(text: string): int[] | null {
   return null
 }
 
-function freshScalar(): int[] uses random {
-  while (true) {
-    const d = random.bytes(32)
-    if (p256.inRange(d, p256.curve().n, 1)) {
-      return d
-    }
-  }
-  return []
-}
-
 door function loaded(folder: string, d: int[], key: string) {
   loadedFrom = folder
   secret = d
@@ -131,7 +121,7 @@ function ensure(folder: string) uses files, shell, random {
     d = null
   }
   if (d == null) {
-    const made = freshScalar()
+    const made = p256sign.scalar()
     const point = p256.publicKey(made) ?? []
     try {
       phoneState.writeAway(folder, KEY_FILE, { kind: "string", string: pem(PKCS8_HEAD.concat(made, PKCS8_MIDDLE, point)) })
@@ -149,61 +139,6 @@ function publicKeyIn(folder: string): string uses files, shell, random {
   return keyOf().publicKey
 }
 
-function addMod(a: int[], b: int[], n: int[]): int[] {
-  let sum = repeat(0, 32)
-  let carry = 0
-  for (let i = 31; i >= 0; i -= 1) {
-    const digit = a[i] + b[i] + carry
-    sum[i] = digit & 255
-    carry = digit >> 8
-  }
-  let less = repeat(0, 32)
-  let borrow = 0
-  for (let i = 31; i >= 0; i -= 1) {
-    const digit = sum[i] - n[i] - borrow
-    less[i] = digit & 255
-    borrow = digit < 0 ? 1 : 0
-  }
-  return carry == 1 || borrow == 0 ? less : sum
-}
-
-function signDigest(d: int[], digest: int[]): int[] uses random {
-  const c = p256.curve()
-  const n = c.n
-  const z = p256.reduce(digest, n)
-  while (true) {
-    const k = freshScalar()
-    const point = p256.publicKey(k)
-    if (point == null || point.length != 65) {
-      continue
-    }
-    const r = p256.reduce(point.slice(1, 33), n)
-    if (r.length != 32 || r.every(b => b == 0)) {
-      continue
-    }
-    const f = p256.field(n)
-    let w: int[] = []
-    p256.init(w, f, p256.T2 + 1)
-    if (!p256verify.inverse(w, f, n, k)) {
-      continue
-    }
-    p256.put(w, f, p256.T0, r)
-    p256.put(w, f, p256.T2, d)
-    p256.mul(w, f, p256.T0, p256.T0, p256.T2)
-    let rd: int[] = []
-    p256.encode(w, f, p256.T0, rd)
-    p256.put(w, f, p256.T0, addMod(rd, z, n))
-    p256.mul(w, f, p256.T0, p256.T0, p256.T1)
-    let s: int[] = []
-    p256.encode(w, f, p256.T0, s)
-    if (s.every(b => b == 0)) {
-      continue
-    }
-    return r.concat(s)
-  }
-  return []
-}
-
 function authorization(aud: string, now: int): string uses random {
   const held = tokenFor(aud, now)
   if (held != null) {
@@ -214,14 +149,14 @@ function authorization(aud: string, now: int): string uses random {
   const header = wirebase64.url(json.stringify({ kind: "map", map: { typ: { kind: "string", string: "JWT" }, alg: { kind: "string", string: "ES256" } } }).bytes())
   const claims = wirebase64.url(json.stringify({ kind: "map", map: { aud: { kind: "string", string: aud }, exp: { kind: "int", int: exp }, sub: { kind: "string", string: SUBJECT } } }).bytes())
   const jwt = `${header}.${claims}`
-  const signature = signDigest(key.secret, shash256.digest(jwt.bytes()))
+  const signature = p256sign.sign(key.secret, shash256.digest(jwt.bytes()))
   const said = `vapid t=${jwt}.${wirebase64.url(signature)}, k=${key.publicKey}`
   keepToken({ aud, authorization: said, exp })
   return said
 }
 
 function encrypt(to: Subscription, message: string): int[] | null uses random {
-  const sender = freshScalar()
+  const sender = p256sign.scalar()
   const point = p256.publicKey(sender)
   const shared = p256.shared(sender, to.p256dh)
   if (point == null || shared == null) {
