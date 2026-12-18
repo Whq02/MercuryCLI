@@ -348,3 +348,5 @@ src/integrations/desktop/screenshotRetention.ts -> mercury/integrations/desktop/
 src/integrations/skills/kitGovernance.ts -> mercury/integrations/skills/kitGovernance.qk
 src/integrations/mcp/kitDial.ts -> mercury/integrations/mcp/kitDial.qk (dropMcpServerFromAppState is mcpClient's: a server dialled off is kept as disabled and its tools, prompts and resources go with it)
 src/integrations/mcp/kitCompletion.ts -> mercury/integrations/mcp/kitCompletion.qk
+src/integrations/mcp/liveConfig.ts -> mercury/integrations/mcp/liveConfig.qk (watches the settings and the global config by their stamps each second; a new project server still waiting for approval is skipped for the session where today's asks on a card; a hosted worker's kit edit is applied to the process's own kit, not sent to the daemon)
+src/integrations/mcp/dynamicMcpSeed.ts -> mercury/boot/main/mcpConfigs.qk (folded: the --mcp servers and --only-mcp are kept there)

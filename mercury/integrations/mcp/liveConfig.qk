@@ -1,0 +1,159 @@
+const LIVE_WATCH_STEP_MS = 1000
+const CONFIGURED_SCOPES = ["user", "local", "project", "enterprise"]
+
+let watching = false
+let previous: Map<string, mcpServerRecords.ServerConfig> = new Map()
+let refused: string[] = []
+let added: Map<string, int> = new Map()
+
+door function begin(initial: Map<string, mcpServerRecords.ServerConfig>): bool {
+  if (watching) {
+    return false
+  }
+  watching = true
+  previous = initial
+  return true
+}
+
+door function previousConfigs(): Map<string, mcpServerRecords.ServerConfig> {
+  return previous
+}
+
+door function keepPrevious(next: Map<string, mcpServerRecords.ServerConfig>) {
+  previous = next
+}
+
+door function refuse(name: string) {
+  if (!refused.includes(name)) {
+    refused.push(name)
+  }
+}
+
+door function refusedNames(): string[] {
+  return refused
+}
+
+door function noteAdded(names: string[], at: int) {
+  for (const name of names) {
+    added.set(name, at)
+  }
+}
+
+door function addedAt(): Map<string, int> {
+  return added
+}
+
+function written(config: mcpServerRecords.ServerConfig): string {
+  return json.stringify(mcpServerRecords.configJson(config))
+}
+
+function refresh() uses files, network, shell, clock, random, secrets {
+  if (mcpConfigs.onlyMcp()) {
+    return
+  }
+  const kit = sessionKitPin.sessionKitOf()
+  let known: string[] = []
+  if (kit != null && kit.mcpKnown != null) {
+    known = kit.mcpKnown ?? []
+  } else {
+    known = (kit?.mcp ?? []).concat(disabledRecord.disabledMcpServerNamesIn(configProjectConfig.getCurrentProjectConfig()))
+  }
+  const before = previousConfigs()
+  if (trust.checkHasTrustDialogAccepted() && !serverConfigs.doesEnterpriseMcpConfigExist()) {
+    for (const [name, config] of serverConfigs.filterMcpServersByPolicy(serverConfigs.getProjectMcpConfigs().servers)) {
+      if (refusedNames().includes(name) || mcpUtils.getProjectMcpServerStatus(name, config) != "pending") {
+        continue
+      }
+      const was = before.get(name)
+      if (known.includes(name) && was != null && was.scope == "project" && written(was) == written(config)) {
+        continue
+      }
+      refuse(name)
+    }
+  }
+  let merged = serverConfigs.getMercuryMcpConfigs().servers
+  for (const [name, config] of mcpConfigs.dynamicMcpConfig()) {
+    merged.set(name, config)
+  }
+  let next: Map<string, mcpServerRecords.ServerConfig> = new Map()
+  for (const [name, config] of serverConfigs.filterMcpServersByPolicy(merged)) {
+    if (config.scope != "project" || !refusedNames().includes(name)) {
+      next.set(name, config)
+    }
+  }
+  let names: string[] = []
+  for (const name of next.keys()) {
+    if (sessionKit.isKitMcpName(name) && !membership.isMcpOrgan(name)) {
+      names.push(name)
+    }
+  }
+  const members = kit?.mcp ?? []
+  const born = names.filter(name => !known.includes(name))
+  const gone = known.filter(name => !names.includes(name))
+  if (born.length > 0 || gone.length > 0 || kit == null || kit.mcpKnown == null) {
+    let dials: sessionKit.McpDial[] = []
+    for (const name of born) {
+      dials.push({ name, on: true })
+    }
+    for (const name of gone) {
+      if (members.includes(name)) {
+        dials.push({ name, on: false })
+      }
+    }
+    const reply = sessionKitPin.applyProcessSessionKitEdit({ mcpKnown: names, mcp: dials }, disabledRecord.disabledMcpServerNamesIn(configProjectConfig.getCurrentProjectConfig()))
+    if (reply.outcome == "refused") {
+      return
+    }
+    noteAdded(born, clock.now())
+  }
+  reconcile(next, before)
+  keepPrevious(next)
+}
+
+function reconcile(next: Map<string, mcpServerRecords.ServerConfig>, before: Map<string, mcpServerRecords.ServerConfig>) uses files, network, shell, clock, random, secrets {
+  for (const row of mcpClient.connections()) {
+    const configured = CONFIGURED_SCOPES.includes(row.config.scope) || before.has(row.name)
+    if (!configured || next.has(row.name)) {
+      continue
+    }
+    mcpClient.clearServerCache(row.name)
+    mcpClient.forget(row.name)
+  }
+  for (const [name, config] of next) {
+    if (!membership.isMcpCatalogueMember(name)) {
+      continue
+    }
+    const row = mcpClient.connection(name)
+    if (row != null && written(row.config) == written(config)) {
+      continue
+    }
+    mcpClient.clearServerCache(name)
+    mcpClient.forget(name)
+    mcpClient.connectToServer(name, config)
+    mcpClient.discover(name)
+  }
+}
+
+function fingerprint(): string uses files, shell {
+  return `${changeDetector.currentGeneration()}\t${globalConfig.stampOf(globalConfig.getGlobalMercuryFile())}`
+}
+
+function watch(): int uses files, network, shell, clock, random, secrets {
+  let seen = fingerprint()
+  refresh()
+  while (true) {
+    clock.sleep(LIVE_WATCH_STEP_MS)
+    const now = fingerprint()
+    if (now != seen) {
+      seen = now
+      refresh()
+    }
+  }
+  return 0
+}
+
+door function watchLiveMcpConfig(initial: Map<string, mcpServerRecords.ServerConfig>) uses files, network, shell, clock, random, secrets {
+  if (begin(initial)) {
+    jobs.kept(spawn watch())
+  }
+}
