@@ -710,3 +710,4 @@ src/screen/widgets/NavigablePanes.tsx -> mercury/screen/widgets/NavigablePanes.q
 src/screen/widgets/navigable-panes/views.tsx -> mercury/screen/widgets/navigable-panes/navigablePanesViews.qk
 src/screen/widgets/useNavigablePanes.ts -> mercury/screen/widgets/useNavigablePanes.qk
 src/screen/widgets/useOpenEventGate.ts -> not needed: a pane opened by a key never sees that key
+src/screen/widgets/signInPageLook.ts -> mercury/screen/widgets/signInPageLook.qk

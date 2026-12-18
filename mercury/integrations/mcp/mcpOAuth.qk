@@ -197,7 +197,7 @@ function saveClientInformation(p: Provider, info: mcpOAuthSdk.ClientInformation)
   writeEntry(p.serverKey, entry)
 }
 
-function saveTokens(p: Provider, tokens: mcpOAuthSdk.Tokens, now: int) uses secrets {
+function saveTokens(p: Provider, tokens: mcpOAuthSdk.Tokens, now: int): bool uses secrets {
   let entry = readEntry(p.serverKey) ?? newEntry(p.serverName, p.config.url)
   entry.stepUpScope = null
   entry.accessToken = tokens.access_token
@@ -205,7 +205,7 @@ function saveTokens(p: Provider, tokens: mcpOAuthSdk.Tokens, now: int) uses secr
   entry.expiresAt = now + (tokens.expires_in ?? DEFAULT_TOKEN_LIFETIME_S) * 1000
   entry.scope = tokens.scope
   entry.tokenIssuer = tokens.issuer
-  writeEntry(p.serverKey, entry)
+  return writeEntry(p.serverKey, entry)
 }
 
 function stepUpPending(entry: StoredOAuthEntry): bool {
@@ -480,8 +480,15 @@ function prepared(p: Provider, port: int, stepUpScope: string | null, resourceMe
   return { provider: p, port, authorizationServerUrl, metadata, client, codeVerifier: started.codeVerifier, resource, issuer, authorizationUrl: started.authorizationUrl }
 }
 
-function answerPage(fd: int, status: int, text: string) uses network {
-  authCodeListener.answer(fd, status, text)
+function hostBadge(url: string): string | null {
+  const parsed = webUrl.parse(url)
+  return parsed == null ? null : `${parsed.hostname}${parsed.port == "" ? "" : `:${parsed.port}`}`
+}
+
+function finished(mut slot: signInResultSlot.Slot, fd: int) uses network, clock, random {
+  signInResultSlot.end(slot)
+  signInResultSlot.lingered(slot, fd)
+  network.close(fd)
 }
 
 function awaited(pending: Pending): int uses files, shell, network, clock, random, secrets, screen {
@@ -491,10 +498,13 @@ function awaited(pending: Pending): int uses files, shell, network, clock, rando
     log(p.serverName, `Port ${pending.port} is already in use — another process may be holding it.`)
     return 1
   }
+  let slot = signInResultSlot.open({ roadKind: "mcp-oauth", look: signInPageLook.signInPageLook(), providerName: p.serverName, hostBadge: hostBadge(p.config.url), keyExchange: false, callbackPath: CALLBACK_PATH, checksState: true, expectedState: p.state })
   const until = clock.now() + FLOW_TIMEOUT_MS
   while (true) {
     const left = until - clock.now()
     if (left <= 0) {
+      signInResultSlot.release(slot)
+      signInResultSlot.lingered(slot, listener.fd)
       network.close(listener.fd)
       log(p.serverName, "Authentication timed out")
       return 1
@@ -505,40 +515,36 @@ function awaited(pending: Pending): int uses files, shell, network, clock, rando
     } catch (e: network.TimedOut | network.Closed) {
       continue
     }
-    const target = authCodeListener.asked(fd)
-    const mark = target.indexOf("?")
-    if ((mark < 0 ? target : target.slice(0, mark)) != CALLBACK_PATH) {
-      answerPage(fd, 404, "Not found.")
+    const asked = signInResultSlot.handle(slot, fd, false)
+    if (asked.kind == "served") {
       continue
     }
-    const fields = authCodeListener.query(mark < 0 ? "" : target.slice(mark + 1))
-    const refused = fields.get("error")
-    if (refused != null) {
-      answerPage(fd, 200, `${p.serverName} did not authorize Mercury. Return to your terminal and run /mcp.`)
-      network.close(listener.fd)
-      const description = fields.get("error_description")
-      log(p.serverName, `OAuth error: ${refused}${description != null && description != "" ? ` — ${description}` : ""}`)
+    if (asked.kind == "refused") {
+      const error = requestUrl.value(asked.query, "error") ?? asked.word
+      const description = requestUrl.value(asked.query, "error_description") ?? ""
+      const errorUri = requestUrl.value(asked.query, "error_uri") ?? ""
+      signInResultSlot.end(slot)
+      signInResultSlot.refusedPage(slot, asked.fd, asked.word, asked.query, { stillWaiting: false, reasonDetail: null, nextStep: null })
+      finished(slot, listener.fd)
+      log(p.serverName, `OAuth error: ${error}${description != "" ? ` — ${description}` : ""}${errorUri != "" ? ` (${errorUri})` : ""}`)
       return 1
     }
-    const code = fields.get("code")
-    if (code == null || code == "" || fields.get("state") != p.state) {
-      answerPage(fd, 400, "This reply does not belong to the sign-in Mercury started. Return to your terminal and run /mcp.")
-      continue
-    }
-    network.close(listener.fd)
     try {
-      const tokens = mcpOAuthSdk.exchangeAuthorization(p.fetcher, pending.authorizationServerUrl, pending.metadata, pending.client, code, fields.get("iss"), pending.codeVerifier, p.redirectUri, pending.resource)
-      saveTokens(p, { ...tokens, issuer: pending.issuer }, clock.now())
-      answerPage(fd, 200, `${p.serverName} is connected. You can close this tab and return to your terminal.`)
+      const tokens = mcpOAuthSdk.exchangeAuthorization(p.fetcher, pending.authorizationServerUrl, pending.metadata, pending.client, asked.code, requestUrl.value(asked.query, "iss"), pending.codeVerifier, p.redirectUri, pending.resource)
+      const stored = saveTokens(p, { ...tokens, issuer: pending.issuer }, clock.now())
+      signInResultSlot.settled(slot, asked.fd, { outcome: "connected", accountLabel: null, planBadge: null, credentialsSaved: stored })
+      finished(slot, listener.fd)
     } catch (e: mcpOAuthSdk.OAuthError) {
       if (e.code == "invalid_client") {
         invalidateCredentials(p, "client")
       }
-      answerPage(fd, 200, `${p.serverName} could not be connected: ${e.message}. Return to your terminal and run /mcp.`)
+      signInResultSlot.settled(slot, asked.fd, { outcome: "exchange-failed", failure: { message: e.message, code: e.code, httpStatus: null, deadline: false }, stillWaiting: false })
+      finished(slot, listener.fd)
       log(p.serverName, `OAuth error ${e.code}`)
       return 1
     } catch (e: mcpOAuthSdk.AuthFailed) {
-      answerPage(fd, 200, `${p.serverName} could not be connected: ${e.message}. Return to your terminal and run /mcp.`)
+      signInResultSlot.settled(slot, asked.fd, { outcome: "exchange-failed", failure: { message: e.message, code: null, httpStatus: null, deadline: false }, stillWaiting: false })
+      finished(slot, listener.fd)
       log(p.serverName, e.message)
       return 1
     }

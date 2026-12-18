@@ -358,3 +358,4 @@ src/platform/substrate/stateLifecycle.ts -> mercury/platform/substrate/stateLife
 src/platform/processes/peerProcess.ts -> mercury/platform/processes/peerProcess.qk (the process and its start from network.peer and ps or /proc; a command's arguments and home are read in operatorCaller.qk; unread on Windows: waits for network.peer on a pipe)
 src/platform/update-channel/artifactSigning.ts -> mercury/platform/update-channel/artifactSigning.qk (a release archive's detached signature; the payload manifest's signing block and the signer belong to a release that carries a manifest, and ours' release is one binary)
 src/platform/update-channel/signingTrust.ts -> mercury/platform/update-channel/signingTrust.qk
+src/platform/network/signInResultSlot.ts -> mercury/platform/network/signInResultSlot.qk (each request is answered on its own connection; a second callback while the code is being exchanged waits for the exchange and reads late, where today's reads in progress)

@@ -1,0 +1,18 @@
+function colour(rgb: int): string {
+  const digits = "0123456789ABCDEF"
+  let out = "#"
+  for (let shift = 20; shift >= 0; shift -= 4) {
+    out += digits[rgb >> shift & 15]
+  }
+  return out
+}
+
+function signInPageLook(): signInPage.SignInPageLook | null uses files, shell {
+  const stored = globalConfig.getGlobalConfig().theme
+  const theme = systemTheme.resolveThemeSetting(storedThemeSetting.initialThemeSetting(flagRegistry.flagEnv("MERCURY_THEME_PIN"), stored == "" ? null : stored))
+  if (!mercuryTokens.isDarkThemeFamily(theme)) {
+    return null
+  }
+  const head = sessionAccentState.getSessionAccent()
+  return { band: colour(head.accent), bandDeep: colour(head.accentDeep) }
+}

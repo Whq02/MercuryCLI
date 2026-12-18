@@ -1,0 +1,333 @@
+const RESULT_PATH = "/done"
+const FAVICON_PATH = "/favicon.ico"
+const LINGER_MS = 5000
+const KEPT_PAGES = 32
+const READ_IDLE_MS = 10000
+const READ_CAP = 65536
+const ACCEPT_GLANCE_MS = 250
+const STILL_WAITING = "Still waiting; retry or paste the redirected URL"
+const OAUTH_WORD = regex.compile("^[a-z][a-z0-9_]{2,63}$", "")
+const SAID_STATUS = regex.compile("\\b(?:HTTP|status) (\\d{3})\\b", "")
+const HTTP_WORD = regex.compile("\\bHTTP \\d{3} \\(([a-z][a-z0-9_]{2,63})\\)", "")
+const UNANSWERED = regex.compile("\\b(?:unreachable|timed out)\\b", "")
+
+type Options = {
+  roadKind: signInPage.SignInRoadKind,
+  look: signInPage.SignInPageLook | null,
+  providerName: string,
+  authorityName?: string,
+  hostBadge?: string,
+  keyExchange: bool,
+  callbackPath: string,
+  checksState: bool,
+  expectedState: string | null,
+}
+
+type Failure = { message: string, code: string | null, httpStatus: int | null, deadline: bool }
+
+type Verdict =
+  | { outcome: "connected", accountLabel: string | null, planBadge: string | null, credentialsSaved: bool }
+  | { outcome: "exchange-failed", failure: Failure, stillWaiting: bool }
+  | { outcome: "unsaved" }
+  | { outcome: "late", saved: bool }
+
+type RefusalAnswer = { stillWaiting: bool, reasonDetail: string | null, nextStep: signInPage.SignInNextStep | null }
+
+type Slot = { options: Options, pages: Map<string, signInPage.SignInPageResponse>, owed: string[], last: string, ended: bool, shut: bool, lingerUntil: int }
+
+type Asked =
+  | { kind: "served" }
+  | { kind: "code", fd: int, code: string, query: requestUrl.Pairs }
+  | { kind: "refused", fd: int, word: string, query: requestUrl.Pairs }
+
+function open(options: Options): Slot {
+  return { options, pages: new Map(), owed: [], last: "", ended: false, shut: false, lingerUntil: -1 }
+}
+
+function road(s: Slot, outcome: signInPage.SignInOutcome): signInPage.SignInPageInput {
+  const o = s.options
+  let input: signInPage.SignInPageInput = { roadKind: o.roadKind, look: o.look, providerName: o.providerName, outcome }
+  if (o.authorityName != null) {
+    input.authorityName = o.authorityName
+  }
+  if (o.roadKind == "mcp-oauth" && o.hostBadge != null) {
+    input.planBadge = o.hostBadge
+  }
+  return input
+}
+
+function waitingStep(s: Slot): signInPage.SignInNextStep {
+  return { beforeCommand: "Close this tab, finish in the tab Mercury opened, or run", command: s.options.roadKind == "mcp-oauth" ? "/mcp" : "/logins", afterCommand: "to retry." }
+}
+
+function shutWhenDelivered(mut s: Slot) {
+  if (s.ended && s.owed.length == 0) {
+    s.shut = true
+  }
+}
+
+function send(fd: int, status: int, headers: [string, string][], body: string, method: string) uses network, clock {
+  listener.written(fd, { status, headers, body, close: true }, method, clock.now())
+  network.close(fd)
+}
+
+function bare(fd: int, status: int, extra: [string, string][]) uses network, clock {
+  let headers: [string, string][] = [["Cache-Control", "no-store"], ["Content-Length", "0"]]
+  for (const pair of extra) {
+    headers.push(pair)
+  }
+  send(fd, status, headers, "", "GET")
+}
+
+function hex(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (const b of bytes) {
+    out = out + digits[b >> 4] + digits[b & 15]
+  }
+  return out
+}
+
+function redirect(mut s: Slot, fd: int, input: signInPage.SignInPageInput, terminal: bool) uses network, clock, random {
+  const page = signInPage.renderSignInPage(input)
+  const path = `${RESULT_PATH}/${hex(random.bytes(8))}`
+  if (terminal && s.last == "") {
+    s.last = path
+  }
+  s.pages.set(path, page)
+  for (const stale of s.pages.keys()) {
+    if (s.pages.size <= KEPT_PAGES) {
+      break
+    }
+    if (stale != s.last) {
+      s.pages.delete(stale)
+      s.owed = s.owed.filter(each => each != stale)
+    }
+  }
+  const lingers = terminal || !s.ended
+  if (terminal) {
+    s.ended = true
+  }
+  s.owed.push(path)
+  if (lingers) {
+    s.lingerUntil = clock.now() + LINGER_MS
+  }
+  let headers: [string, string][] = [["Location", path]]
+  for (const [name, value] of signInPage.signInSharedHeaders()) {
+    headers.push([name, value])
+  }
+  headers.push(["Content-Length", "0"])
+  send(fd, 303, headers, "", "GET")
+}
+
+function result(mut s: Slot, fd: int, path: string, method: string) uses network, clock {
+  const page = s.pages.get(path) ?? signInPage.renderSignInPage(road(s, "late"))
+  let headers: [string, string][] = []
+  for (const [name, value] of page.headers) {
+    headers.push([name, value])
+  }
+  send(fd, page.status, headers, page.body, method)
+  if (method != "HEAD") {
+    s.owed = s.owed.filter(each => each != path)
+    shutWhenDelivered(s)
+  }
+}
+
+function stateMatches(s: Slot, got: string | null): bool {
+  if (!s.options.checksState) {
+    return true
+  }
+  const expected = s.options.expectedState
+  if (expected == null || got == null || expected.length != got.length) {
+    return false
+  }
+  let diff = 0
+  for (let i = 0; i < got.length; i += 1) {
+    diff = diff | expected.charCodeAt(i) ^ got.charCodeAt(i)
+  }
+  return diff == 0
+}
+
+function exchangeFault(mut input: signInPage.SignInPageInput, failure: Failure) {
+  const said = regex.find(SAID_STATUS, failure.message, 0)
+  const status = failure.httpStatus ?? (said == null ? null : int(regex.group(said, failure.message, 1) ?? ""))
+  const named = failure.code != null && regex.test(OAUTH_WORD, failure.code) ? failure.code : null
+  const inMessage = regex.find(HTTP_WORD, failure.message, 0)
+  const word = named ?? (inMessage == null ? "" : regex.group(inMessage, failure.message, 1) ?? "")
+  if (word != "") {
+    input.reasonCode = word
+  }
+  if (word == "invalid_grant" || word == "" && status != null && status >= 400 && status < 500) {
+    input.reasonDetail = `The authorization code expired or was already used${status == null ? "" : ` (HTTP ${status})`}.`
+    return
+  }
+  if (status != null) {
+    input.reasonDetail = `The token endpoint answered HTTP ${status}.`
+    if (status >= 500) {
+      input.upstream = true
+    }
+    return
+  }
+  if (failure.deadline || regex.test(UNANSWERED, failure.message)) {
+    input.reasonDetail = "The token endpoint did not answer."
+    input.upstream = true
+  }
+}
+
+function pageOf(s: Slot, verdict: Verdict): signInPage.SignInPageInput {
+  const mcp = s.options.roadKind == "mcp-oauth"
+  switch (verdict.outcome) {
+    case "connected": {
+      let input = road(s, "connected")
+      const label = verdict.accountLabel
+      if (label != null) {
+        input.accountLabel = label
+      }
+      const plan = verdict.planBadge
+      if (!mcp && plan != null) {
+        input.planBadge = `${plan.slice(0, 1).toUpperCase()}${plan.slice(1)}`
+      }
+      if (!verdict.credentialsSaved) {
+        input.credentialsSaved = false
+      }
+      return input
+    }
+    case "unsaved": return road(s, "unsaved")
+    case "late": {
+      let input = road(s, "late")
+      if (verdict.saved) {
+        input.effect = "Credentials were saved by this request"
+        input.terminalStatus = "Cancelled in terminal after exchange started; credentials were saved"
+        input.nextStep = { beforeCommand: "Close this tab and run", command: mcp ? "/mcp" : "/logins", afterCommand: "in Mercury to verify or sign out." }
+      }
+      return input
+    }
+    case "exchange-failed": {
+      let input = road(s, "exchange-failed")
+      exchangeFault(input, verdict.failure)
+      if (verdict.stillWaiting) {
+        input.terminalStatus = STILL_WAITING
+        input.nextStep = waitingStep(s)
+      }
+      return input
+    }
+  }
+}
+
+function callback(mut s: Slot, fd: int, query: requestUrl.Pairs, exchanging: bool): Asked uses network, clock, random {
+  const code = requestUrl.value(query, "code") ?? ""
+  const error = requestUrl.value(query, "error") ?? ""
+  if (s.ended) {
+    redirect(s, fd, road(s, "late"), false)
+    return { kind: "served" }
+  }
+  if (!stateMatches(s, requestUrl.value(query, "state")) || code == "" && error == "") {
+    redirect(s, fd, road(s, "mismatch"), false)
+    return { kind: "served" }
+  }
+  if (exchanging) {
+    let input = road(s, "in-progress")
+    if (s.options.keyExchange) {
+      input.terminalStatus = "Finishing key exchange"
+    }
+    redirect(s, fd, input, false)
+    return { kind: "served" }
+  }
+  if (error != "") {
+    return { kind: "refused", fd, word: signInPage.signInReasonCode(error), query }
+  }
+  return { kind: "code", fd, code, query }
+}
+
+function handle(mut s: Slot, fd: int, exchanging: bool): Asked uses network, clock, random {
+  let w = listener.wire(fd)
+  const read = listener.readRequest(w, READ_IDLE_MS, READ_CAP)
+  if (read.kind != "request") {
+    network.close(fd)
+    return { kind: "served" }
+  }
+  const r = read.request
+  const target = r.target == "" ? "/" : r.target
+  if (!target.startsWith("/") && !target.startsWith("http://") && !target.startsWith("https://")) {
+    bare(fd, 400, [])
+    return { kind: "served" }
+  }
+  const path = requestUrl.path(target)
+  if (path != s.options.callbackPath && path != RESULT_PATH && !path.startsWith(`${RESULT_PATH}/`) && path != FAVICON_PATH) {
+    bare(fd, 404, [])
+    return { kind: "served" }
+  }
+  const head = r.method == "HEAD"
+  if (r.method != "GET" && !head) {
+    bare(fd, 405, [["Allow", "GET, HEAD"]])
+    return { kind: "served" }
+  }
+  if (path == FAVICON_PATH) {
+    send(fd, 200, [["Content-Type", "image/svg+xml; charset=utf-8"], ["Cache-Control", "no-store"], ["X-Content-Type-Options", "nosniff"]], signInPageArt.SIGN_IN_PAGE_FAVICON, r.method)
+    return { kind: "served" }
+  }
+  if (path != s.options.callbackPath) {
+    result(s, fd, path, r.method)
+    return { kind: "served" }
+  }
+  if (head) {
+    bare(fd, 200, [])
+    return { kind: "served" }
+  }
+  return callback(s, fd, requestUrl.pairs(requestUrl.query(target)), exchanging)
+}
+
+function refusedPage(mut s: Slot, fd: int, word: string, query: requestUrl.Pairs, answer: RefusalAnswer) uses network, clock, random {
+  let input = road(s, "refused")
+  input.reasonCode = word
+  const detail = requestUrl.value(query, "error_description") ?? answer.reasonDetail
+  if (detail != null) {
+    input.reasonDetail = detail
+  }
+  if (answer.stillWaiting) {
+    input.terminalStatus = STILL_WAITING
+    input.nextStep = waitingStep(s)
+  }
+  const step = answer.nextStep
+  if (step != null) {
+    input.nextStep = step
+  }
+  redirect(s, fd, input, !answer.stillWaiting)
+}
+
+function settled(mut s: Slot, fd: int, verdict: Verdict) uses network, clock, random {
+  redirect(s, fd, pageOf(s, verdict), !(verdict.outcome == "exchange-failed" && verdict.stillWaiting))
+}
+
+function end(mut s: Slot) {
+  s.ended = true
+  shutWhenDelivered(s)
+}
+
+function release(mut s: Slot) {
+  s.ended = true
+  s.owed = s.owed.filter(each => each == s.last)
+  if (s.last == "" || !s.owed.includes(s.last)) {
+    s.shut = true
+  }
+}
+
+function lingered(mut s: Slot, fd: int) uses network, clock, random {
+  while (!s.shut) {
+    const left = s.lingerUntil - clock.now()
+    if (left <= 0) {
+      s.owed = []
+      shutWhenDelivered(s)
+      return
+    }
+    let taken = -1
+    try {
+      taken = network.accept(fd, left < ACCEPT_GLANCE_MS ? left : ACCEPT_GLANCE_MS)
+    } catch (e: network.TimedOut) {
+      continue
+    } catch (e: network.Closed) {
+      return
+    }
+    handle(s, taken, false)
+  }
+}
