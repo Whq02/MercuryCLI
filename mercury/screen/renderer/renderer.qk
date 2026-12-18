@@ -75,7 +75,7 @@ function paint(mut s: chat.Screen, now: int) uses screen, clock {
   s.columns = columns
   s.rows = rows
   s.painted = now
-  const mark = s.state.busy ? osc.TITLE_FRAMES[(now / osc.TITLE_INTERVAL_MS) % osc.TITLE_FRAMES.length] : glyphs.GLYPH.spark
+  const mark = useChatTitle.titleMark(useChatTitle.titleAnimating(s.state.busy, useChatTitle.focusedInputDialogOf(s.state)), s.state.pointer.focused, now)
   if (mark != s.mark && terminalExperience.titles()) {
     s.mark = mark
     screen.write(osc.setTitle(mark, s.title))

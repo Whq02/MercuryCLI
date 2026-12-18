@@ -601,6 +601,10 @@ function markParkedCleared(sessionId: string, now: int) uses files, shell {
   markDraftMap("parkedCleared", sessionId, now, PARKED_CLEARED_CAP)
 }
 
+function markSessionSeen(sessionId: string, now: int) uses files, shell {
+  markDraftMap("sessionSeenAt", sessionId, now, PARKED_CLEARED_CAP)
+}
+
 type HeldDispatch = { clientMessageId: string, envelopeKey: string, prompt: string | null, op: Map<string, json.Value> }
 
 type HeldDelivery = { clientMessageId: string, text: string }
