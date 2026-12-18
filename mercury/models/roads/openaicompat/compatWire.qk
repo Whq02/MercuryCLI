@@ -42,7 +42,7 @@ function openrouterExtras(args: LaneExtrasArgs, vocabulary: string[]): Map<strin
   if (!args.thinkingEnabled) {
     effort = thinkingOffWireEffort(vocabulary)
   } else if (asked != null && vocabulary.length > 0) {
-    effort = vocabulary.includes(asked) ? asked : modelEffort.nearestSupportedWireEffort(asked, vocabulary)
+    effort = vocabulary.includes(asked) ? asked : gptPins.nearestSupportedWireEffort(asked, vocabulary)
   }
   let extras: Map<string, json.Value> = new Map()
   extras.set("stream_options", includeUsage())
