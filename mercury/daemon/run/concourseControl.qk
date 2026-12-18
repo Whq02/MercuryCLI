@@ -1,6 +1,6 @@
 failure NotYet { asked: string }
 
-type ControlResult = { outcome: "applied" | "noop" | "refused" | "queued" | "draining", detail: string }
+type ControlResult = { outcome: "applied" | "noop" | "refused" | "queued" | "draining", detail: string, more?: Map<string, json.Value> }
 
 const BASE_ADVERTISED = [
   "pause", "resume", "interrupt", "attach", "detach", "grantWorkflows", "revokeWorkflows", "answerAsk", "answerCloudSeatAsk", "stop", "setModel", "setPermissionMode", "sessionFacts", "setTitle",
@@ -227,5 +227,132 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     }
     return { outcome: out.outcome, detail: out.outcome == "applied" ? `${action} ${rec.runnerId}` : out.reason }
   }
-  fail NotYet { asked: `the session's ${action} (waits for daemon/session-seat)` }
+  if (action == sessionVerbs.daemonAction("setSchedule")) {
+    const scheduleEdit = raw.get("scheduleEdit")
+    if (scheduleEdit == null) {
+      return { outcome: "refused", detail: `${action} requires { scheduleEdit: { op, schedule? | scheduleId? } }` }
+    }
+    const out = seatFacts.applySeatScheduleControl(sessionId, scheduleEdit, by, true)
+    return { outcome: out.outcome, detail: out.detail ?? "" }
+  }
+  if (action == sessionVerbs.daemonAction("mcpAction")) {
+    const asked = raw.get("mcpAction")
+    if (asked == null || asked.kind != "map") {
+      return { outcome: "refused", detail: "the MCP action or runner is unavailable" }
+    }
+    return seated(seatVerbs.actOnSessionMcp(sessionId, protocol.text(asked.map, "name"), protocol.text(asked.map, "action")))
+  }
+  if (action == sessionVerbs.daemonAction("mcpTools")) {
+    const server = protocol.text(raw, "mcpServer")
+    if (server == "") {
+      return { outcome: "refused", detail: "the MCP server or runner is unavailable" }
+    }
+    return seated(seatVerbs.listSessionMcpTools(sessionId, server))
+  }
+  if (action == sessionVerbs.daemonAction("setKit")) {
+    const kitEdit = raw.get("kitEdit")
+    const verdict = kitEdit == null ? null : sessionKit.validateSessionKitEdit(kitEdit)
+    if (kitEdit == null || verdict == null || !verdict.ok) {
+      return { outcome: "refused", detail: `${action} requires { kitEdit: { mcp?, skills?, extensions? } }` }
+    }
+    return doored(seatKit.setSessionKitDial(sessionId, verdict.edit, kitEdit, by))
+  }
+  if (action == sessionVerbs.daemonAction("setModel")) {
+    const model = protocol.text(raw, "model")
+    if (model == "") {
+      return { outcome: "refused", detail: `${action} requires model` }
+    }
+    const words = protocol.text(raw, "words")
+    const replacedDefault = protocol.text(raw, "replacedDefault")
+    try {
+      return doored(seatModel.setSessionModel(sessionId, model, words == "" ? null : words, replacedDefault == "" ? null : replacedDefault))
+    } catch (e: seatModel.NotYet) {
+      fail NotYet { asked: e.asked }
+    }
+  }
+  if (action == sessionVerbs.daemonAction("setEffort")) {
+    const effort = protocol.text(raw, "effort").slice(0, 32)
+    if (effort == "") {
+      return { outcome: "refused", detail: `${action} requires effort` }
+    }
+    return doored(seatEffort.setSessionEffort(sessionId, effort))
+  }
+  if (action == sessionVerbs.daemonAction("setSpawnSwitch")) {
+    const toggle = raw.get("spawnSwitch")
+    if (toggle == null || toggle.kind != "map") {
+      return { outcome: "refused", detail: `${action} requires { spawnSwitch: { kind: subagents|workflows, on } }` }
+    }
+    if (protocol.text(toggle.map, "kind") == "workflows") {
+      return { outcome: "noop", detail: "" }
+    }
+    return doored(seatSpawnSwitch.setSessionSpawnSwitch(sessionId, "subagents", protocol.flag(toggle.map, "on"), by))
+  }
+  if (action == sessionVerbs.daemonAction("setPermissionMode")) {
+    const mode = protocol.text(raw, "mode").slice(0, 64)
+    if (mode == "") {
+      return { outcome: "refused", detail: `${action} requires mode` }
+    }
+    return seated(seatVerbs.setSessionPermissionMode(sessionId, mode))
+  }
+  if (action == sessionVerbs.daemonAction("sessionFacts")) {
+    return seated(seatVerbs.refreshSessionFacts(sessionId))
+  }
+  if (action == sessionVerbs.daemonAction("stopAgent") || action == sessionVerbs.daemonAction("resumeAgent")) {
+    const agentId = protocol.text(raw, "agentId").slice(0, 128)
+    if (agentId == "") {
+      return { outcome: "refused", detail: `${action} requires agentId` }
+    }
+    const note = protocol.text(raw, "note").slice(0, 4000)
+    return seated(seatVerbs.controlSessionCrewmate(sessionId, agentId, action, note == "" ? null : note))
+  }
+  if (action == sessionVerbs.daemonAction("withdrawSend")) {
+    const clientMessageId = protocol.text(raw, "clientMessageId").slice(0, 128)
+    if (clientMessageId == "") {
+      return { outcome: "refused", detail: `${action} requires clientMessageId` }
+    }
+    return seated(seatVerbs.withdrawSessionSend(sessionId, clientMessageId))
+  }
+  if (seatVerbs.isGenericSeatVerb(action)) {
+    return seated(seatVerbs.forwardGenericSeatVerb(sessionId, action))
+  }
+  if (action == sessionVerbs.daemonAction("postBoard")) {
+    const post = raw.get("boardPost")
+    if (post == null || post.kind != "map") {
+      return { outcome: "refused", detail: `${action} requires { boardPost: { clientOpId, channel, target?, text } }` }
+    }
+    const target = protocol.text(post.map, "target").slice(0, 200)
+    return seated(seatVerbs.postSessionBoard(sessionId, protocol.text(post.map, "clientOpId"), protocol.text(post.map, "channel"), post.map.has("target") ? target : null, protocol.text(post.map, "text")))
+  }
+  if (action == sessionVerbs.daemonAction("screenCompanion")) {
+    const companion = raw.get("companion")
+    const took = companion != null && companion.kind == "map" ? companion.map.get("took") : null
+    if (took == null) {
+      return { outcome: "refused", detail: `${action} requires companion` }
+    }
+    return seated(seatVerbs.tellSessionCompanion(sessionId, took))
+  }
+  if (action == sessionVerbs.daemonAction("pauseGate")) {
+    const paused = raw.get("paused")
+    if (paused == null || paused.kind != "bool") {
+      return { outcome: "refused", detail: `${action} requires paused` }
+    }
+    return seated(seatVerbs.pauseSessionGate(sessionId, paused.bool))
+  }
+  if (action == sessionVerbs.daemonAction("archiveIdle")) {
+    fail NotYet { asked: "archiving an idle session (waits for concourse-workers/archive and the runner's retirement)" }
+  }
+  fail NotYet { asked: `the session's ${action} (waits for daemon/concourse-workers/revive)` }
+}
+
+function seated(reply: seatVerbs.SeatVerbReply): ControlResult {
+  return { outcome: reply.outcome, detail: reply.detail, more: reply.more.size == 0 ? null : reply.more }
+}
+
+function doored(reply: seatDoor.SeatVerbOutcome): ControlResult {
+  if (!reply.respawned) {
+    return { outcome: reply.outcome, detail: reply.detail }
+  }
+  let more: Map<string, json.Value> = new Map()
+  more.set("respawned", { kind: "bool", bool: true })
+  return { outcome: reply.outcome, detail: reply.detail, more }
 }

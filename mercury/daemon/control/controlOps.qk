@@ -1,11 +1,108 @@
 failure NotYet { asked: string }
 
+const TTY_PATH = regex.compile("^/dev/[A-Za-z0-9/_]+$", "")
+
+function controlRefusal(action: string, raw: Map<string, json.Value>): string | null {
+  for (const [key, named] of [["model", "the model id"], ["words", "the typed model"], ["replacedDefault", "the replaced default"]]) {
+    const value = protocol.text(raw, key)
+    if (value.length > runnerArgv.RUNNER_ARGV_TOKEN_MAX) {
+      return `${named} is ${value.length} characters, longer than the ${runnerArgv.RUNNER_ARGV_TOKEN_MAX} a model id may be`
+    }
+  }
+  if (action == sessionVerbs.daemonAction("postBoard")) {
+    const post = raw.get("boardPost")
+    const p = post != null && post.kind == "map" ? post.map : new Map()
+    const channel = protocol.text(p, "channel")
+    const clientOpId = protocol.text(p, "clientOpId")
+    const target = p.get("target")
+    if ((channel != "general" && channel != "team" && channel != "whisper") || clientOpId == "" || clientOpId.length > 160 || protocol.text(p, "text") == "" || (target != null && target.kind != "string")) {
+      return "board-post requires { boardPost: { clientOpId, channel, target?, text } }"
+    }
+  }
+  if (action == sessionVerbs.daemonAction("screenCompanion")) {
+    const companion = raw.get("companion")
+    const took = companion != null && companion.kind == "map" ? companion.map.get("took") : null
+    if (took == null || took.kind != "list" || took.list.length < 1 || took.list.length > 64 || !took.list.every(at => at != null && (at.kind == "int" || at.kind == "decimal"))) {
+      return "screen-companion requires { companion: { took: [1 to 64 times] } }"
+    }
+  }
+  const toggle = raw.get("spawnSwitch")
+  if (raw.has("spawnSwitch")) {
+    const kind = toggle != null && toggle.kind == "map" ? protocol.text(toggle.map, "kind") : ""
+    const on = toggle != null && toggle.kind == "map" ? toggle.map.get("on") : null
+    if ((kind != "subagents" && kind != "workflows") || on == null || on.kind != "bool") {
+      return "spawnSwitch refused \u{2014} { kind: subagents|workflows, on: boolean }"
+    }
+  }
+  if (action == sessionVerbs.daemonAction("mcpAction")) {
+    const m = raw.get("mcpAction")
+    const name = m != null && m.kind == "map" ? protocol.text(m.map, "name") : ""
+    const verb = m != null && m.kind == "map" ? protocol.text(m.map, "action") : ""
+    if (name == "" || name.length > 200 || !["authenticate", "reconnect", "cancel-auth"].includes(verb)) {
+      return "mcp-action requires { name, action: authenticate|reconnect|cancel-auth }"
+    }
+  }
+  if (action == sessionVerbs.daemonAction("mcpTools")) {
+    const server = protocol.text(raw, "mcpServer")
+    if (server == "" || server.length > 200) {
+      return "mcp-tools requires { mcpServer }"
+    }
+  }
+  if (raw.has("kitEdit")) {
+    const verdict = sessionKit.validateSessionKitEdit(raw.get("kitEdit"))
+    if (!verdict.ok) {
+      return `kitEdit refused \u{2014} ${verdict.reason}`
+    }
+  }
+  if (raw.has("scheduleEdit")) {
+    const edit = raw.get("scheduleEdit")
+    const op = edit != null && edit.kind == "map" ? protocol.text(edit.map, "op") : ""
+    if (edit == null || edit.kind != "map" || !["add", "remove", "pause", "resume"].includes(op)) {
+      return "scheduleEdit refused \u{2014} op must be add|remove|pause|resume"
+    }
+    if (op == "add") {
+      const verdict = saturn.validateSaturnSubmission(edit.map.get("schedule"))
+      if (verdict.kind == "no") {
+        return `scheduleEdit refused \u{2014} ${verdict.reason}`
+      }
+    } else if (!regex.test(secretRefusal.SATURN_ID, protocol.text(edit.map, "scheduleId"))) {
+      return "scheduleEdit refused \u{2014} scheduleId must be eight hex characters"
+    }
+  }
+  if (raw.has("terminalApplication")) {
+    if (action != sessionVerbs.daemonAction("focus")) {
+      return "terminalApplication belongs to focus only"
+    }
+    const candidate = raw.get("terminalApplication")
+    if (candidate != null) {
+      const identity = candidate.kind == "map" ? protocol.text(candidate.map, "identity") : ""
+      const name = candidate.kind == "map" ? protocol.text(candidate.map, "name") : ""
+      if (candidate.kind != "map" || identity == "" || identity.length > 512 || name == "" || name.length > 512) {
+        return "terminalApplication requires nonempty identity and name strings"
+      }
+      const windowId = candidate.map.get("windowId")
+      if (windowId != null && (windowId.kind != "string" || windowId.string == "" || windowId.string.length > 128)) {
+        return "terminalApplication.windowId requires a nonempty string of at most 128 characters or null"
+      }
+      const tty = candidate.map.get("tty")
+      if (tty != null && (tty.kind != "string" || tty.string.length > 1024 || !regex.test(TTY_PATH, tty.string))) {
+        return "terminalApplication.tty requires a terminal device path or null"
+      }
+    }
+  }
+  return null
+}
+
 function controlled(raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
   const action = protocol.text(raw, "action")
   const sessionId = protocol.text(raw, "sessionId")
   const by = protocol.text(raw, "by")
   if (!concourseControl.isSessionControlAction(action) || sessionId == "" || by == "") {
     return protocol.refusal("EUNKNOWN", concourseControl.unknownControlActionError())
+  }
+  const refusal = controlRefusal(action, raw)
+  if (refusal != null) {
+    return protocol.refusal("EUNKNOWN", refusal)
   }
   let fields: Map<string, json.Value> = new Map()
   fields.set("ok", { kind: "bool", bool: true })
@@ -15,6 +112,9 @@ function controlled(raw: Map<string, json.Value>): string uses files, shell, scr
     fields.set("outcome", { kind: "string", string: result.outcome })
     if (result.detail != "") {
       fields.set("detail", { kind: "string", string: result.detail })
+    }
+    for (const [key, value] of result.more ?? new Map()) {
+      fields.set(key, value)
     }
   } catch (e: concourseControl.NotYet) {
     fail NotYet { asked: e.asked }
