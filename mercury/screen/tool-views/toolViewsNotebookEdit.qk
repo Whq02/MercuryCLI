@@ -1,0 +1,54 @@
+const VERBOSE_SOURCE_PREVIEW_CHARS = 30
+const BODY_INSET = 12
+
+function renderToolUseMessage(input: json.Value, verbose: bool): string | null {
+  const path = wirecore.text(input, "notebook_path")
+  if (path == "" || wirecore.at(input, "new_source") == null || wirecore.text(input, "cell_type") == "") {
+    return null
+  }
+  const cell = wrap.plain(wirecore.text(input, "cell_id"))
+  if (!verbose) {
+    return `${FilePathLink.FilePathLink(path, wrap.plain(FilePathLink.getDisplayPath(path)))}@${cell}`
+  }
+  const mode = wirecore.text(input, "edit_mode")
+  return `${FilePathLink.FilePathLink(path, wrap.plain(path))}@${cell}, content: ${wrap.plain(wirecore.text(input, "new_source").slice(0, VERBOSE_SOURCE_PREVIEW_CHARS))}\u{2026}, cell_type: ${wrap.plain(wirecore.text(input, "cell_type"))}, edit_mode: ${mode == "" ? "replace" : wrap.plain(mode)}`
+}
+
+function codeRows(code: string, width: int): string[] {
+  let rows: string[] = []
+  for (const line of wrap.plain(code).split("\n")) {
+    rows = rows.concat(wrap.flowed(line == "" ? " " : line, max(1, width)))
+  }
+  return rows
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, width: int): string[] {
+  const error = wirecore.text(output, "error")
+  if (error != "") {
+    return MessageResponse.MessageResponse(color.paint(wrap.plain(error), tok.failure), width, 1)
+  }
+  const code = codeRows(wirecore.text(output, "new_source"), max(1, width - 6)).map(row => `  ${row}`)
+  return MessageResponse.MessageResponse([`Updated cell ${style.paint(wrap.plain(wirecore.text(output, "cell_id")), { ...style.plain(), bold: true })}:`, ...code].join("\n"), width, 0)
+}
+
+function renderToolUseErrorMessage(tok: mercuryTokens.Tokens, result: string, verbose: bool, width: int): string[] {
+  if (!verbose && !rejectionText.isDenialResultText(result) && UserCommandMessage.extractTag(result, "tool_use_error") != null) {
+    return MessageResponse.MessageResponse(color.paint("Error editing notebook", tok.failure), width, 1)
+  }
+  return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result, verbose, tok, width)
+}
+
+function renderToolUseRejectedMessage(input: json.Value, verbose: bool, width: int): string[] {
+  const path = wirecore.text(input, "notebook_path")
+  const cwd = filesCwd.known()
+  const relative = cwd == "" ? null : paths.relative("posix", cwd, path)
+  const shown = verbose || relative == null ? path : relative
+  const mode = wirecore.text(input, "edit_mode")
+  const cell = wirecore.text(input, "cell_id")
+  const operation = mode == "delete" ? "delete" : `${mode == "" ? "replace" : mode} cell in`
+  let rows = MessageResponse.MessageResponse(ThemedText.dimColor(`Operator rejected ${wrap.plain(operation)} ${style.paint(wrap.plain(shown), { ...style.plain(), bold: true })} (cell ${cell == "" ? "?" : wrap.plain(cell)})`), width, 1)
+  if (mode != "delete") {
+    rows = rows.concat(MessageResponse.MessageResponse(codeRows(wirecore.text(input, "new_source"), max(1, width + 2 - BODY_INSET)).join("\n"), width, 0))
+  }
+  return rows
+}

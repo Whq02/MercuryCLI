@@ -1,0 +1,78 @@
+function renderToolUseMessage(input: json.Value): string | null {
+  const op = wirecore.text(input, "op")
+  if (op == "") {
+    return null
+  }
+  let parts = [op]
+  const changes = wirecore.list(input, "changes")
+  const patch = wirecore.text(input, "patch")
+  if (changes.length > 0) {
+    parts.push(`${changes.length} file${changes.length == 1 ? "" : "s"}`)
+    let hunks = 0
+    let edits = 0
+    let creations = 0
+    let moves = 0
+    let deletions = 0
+    for (const change of changes) {
+      const kind = wirecore.text(change, "op")
+      if (kind != "create") {
+        hunks += wirecore.list(change, "hunks").length
+        edits += wirecore.list(change, "edits").length
+      }
+      creations += kind == "create" ? 1 : 0
+      moves += kind == "move" ? 1 : 0
+      deletions += kind == "delete" ? 1 : 0
+    }
+    const counts = [hunks, edits, creations, moves, deletions]
+    const words = [["hunk", "hunks"], ["edit", "edits"], ["creation", "creations"], ["move", "moves"], ["deletion", "deletions"]]
+    for (let i = 0; i < counts.length; i += 1) {
+      if (counts[i] > 0) {
+        parts.push(`${counts[i]} ${words[i][counts[i] == 1 ? 0 : 1]}`)
+      }
+    }
+  } else if (patch != "") {
+    let files: string[] = []
+    let ops = 0
+    for (const line of patch.split("\n")) {
+      const words = line.split(" ").filter(word => word != "")
+      const head = line.split(" ")[0].split("\t")[0]
+      if ((head == "file" || head == "create") && words.length > 1 && !files.includes(words[1])) {
+        files.push(words[1])
+      }
+      if (["create", "replace", "replace-block", "insert", "insert-after-block", "prepend", "delete", "cut", "paste", "move-to", "delete-file"].includes(head)) {
+        ops += 1
+      }
+    }
+    parts.push(files.length > 0 ? `patch \u{b7} ${files.length} file${files.length == 1 ? "" : "s"}` : "patch")
+    if (ops > 0) {
+      parts.push(`${ops} op${ops == 1 ? "" : "s"}`)
+    }
+  }
+  const plan = wirecore.text(input, "plan_id")
+  if (plan != "") {
+    parts.push(plan)
+  }
+  return wrap.plain(parts.join(" \u{b7} "))
+}
+
+function renderToolUseRejectedMessage(): string[] {
+  return [color.paint("change set not applied \u{2014} the aggregate decision was declined; nothing was written", mercuryPalette.FAINT)]
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, output: json.Value, verbose: bool, width: int): string[] {
+  const view = wirecore.at(output, "changeView")
+  if (view != null && view.kind == "map") {
+    let rows: string[] = []
+    for (const file of wirecore.list(output, "creations")) {
+      rows.push(wrap.plain(file != null && file.kind == "string" ? file.string : ""))
+    }
+    for (const error of wirecore.list(output, "parseErrors")) {
+      rows.push(wrap.plain(error != null && error.kind == "string" ? error.string : ""))
+    }
+    return rows.concat(InlineChangeView.InlineChangeView(tok, theme, view, verbose, width))
+  }
+  const outcome = wirecore.text(output, "outcome")
+  const tone = toolCardGrammar.cardToneOf(tok, outcome)
+  const head = color.paint(`${tone.glyph} `, tone.tone) + color.paint(`changeset ${wirecore.text(output, "op")}`, mercuryPalette.FAINT) + color.paint(` ${outcome}`, tone.tone)
+  return [head].concat(toolViewsService.resultLines(wirecore.text(output, "result"), verbose, "", width, tok.textMuted))
+}

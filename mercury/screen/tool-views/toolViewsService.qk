@@ -1,9 +1,9 @@
 const SHOWN_LINES = 12
 
-function renderToolUseMessage(input: json.Value): string {
+function renderToolUseMessage(input: json.Value): string | null {
   const op = wirecore.text(input, "op")
   if (op == "") {
-    return ""
+    return null
   }
   let parts = [op]
   const name = wirecore.text(input, "name")

@@ -1,0 +1,62 @@
+function renderToolUseMessage(input: json.Value, verbose: bool): string | null {
+  const query = wirecore.text(input, "query")
+  if (query == "") {
+    return null
+  }
+  let lines = [`"${wrap.plain(query)}"`]
+  if (verbose) {
+    const allowed = strings(wirecore.list(input, "allowed_domains"))
+    if (allowed.length > 0) {
+      lines.push(`allowed domains: ${allowed.join(", ")}`)
+    }
+    const blocked = strings(wirecore.list(input, "blocked_domains"))
+    if (blocked.length > 0) {
+      lines.push(`blocked domains: ${blocked.join(", ")}`)
+    }
+  }
+  return lines.join("\n")
+}
+
+function strings(values: json.Value[]): string[] {
+  let out: string[] = []
+  for (const value of values) {
+    if (value != null && value.kind == "string") {
+      out.push(wrap.plain(value.string))
+    }
+  }
+  return out
+}
+
+function formatDuration(seconds: float): string {
+  return seconds >= 1.0 ? `${Math.round(seconds)}s` : `${Math.round(seconds * 1000.0)}ms`
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, output: json.Value, width: int): string[] {
+  let searchCount = 0
+  let hitCount = 0
+  for (const entry of wirecore.list(output, "results")) {
+    if (entry != null && entry.kind == "map") {
+      searchCount += 1
+      hitCount += wirecore.list(entry, "content").length
+    }
+  }
+  const given = wirecore.at(output, "durationSeconds")
+  const seconds: float = given == null ? 0.0 : given.kind == "decimal" ? float(given.literal) : given.kind == "int" ? float(`${given.int}`) : 0.0
+  let meta = [formatDuration(seconds)]
+  if (hitCount > 0) {
+    meta.push(`${hitCount} ${hitCount == 1 ? "result" : "results"}`)
+  }
+  const via = wirecore.text(output, "via")
+  const tier = wirecore.text(output, "tier")
+  if (via != "" && tier != "" && via is metaWebSearch.SearchBackendId && tier is metaWebSearch.SearchTier) {
+    meta.push(metaWebSearch.viaChip(via, tier))
+  }
+  const cached = wirecore.at(output, "cached")
+  const fromCache = cached != null && cached.kind == "bool" && cached.bool ? " \u{b7} from the session cache" : ""
+  let rows = MessageResponse.MessageResponse(`Did ${color.bold(`${searchCount}`, theme.text)} ${searchCount == 1 ? "search" : "searches"}${SearchResultSummary.ToolCardMeta(theme, `${meta.join(" \u{b7} ")}${fromCache}`)}`, width, 1)
+  const hint = wirecore.text(output, "hint")
+  if (hint != "") {
+    rows = rows.concat(MessageResponse.MessageResponse(color.paint(wrap.plain(hint), tok.textMuted), width, 1))
+  }
+  return rows
+}

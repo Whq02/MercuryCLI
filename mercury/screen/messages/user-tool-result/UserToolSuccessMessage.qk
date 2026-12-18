@@ -1,6 +1,10 @@
 function hunksOf(output: json.Value): diff.StructuredPatchHunk[] {
+  return hunksFrom(wirecore.list(output, "structuredPatch"))
+}
+
+function hunksFrom(given: json.Value[]): diff.StructuredPatchHunk[] {
   let hunks: diff.StructuredPatchHunk[] = []
-  for (const hunk of wirecore.list(output, "structuredPatch")) {
+  for (const hunk of given) {
     let lines: string[] = []
     for (const line of wirecore.list(hunk, "lines")) {
       lines.push(line != null && line.kind == "string" ? line.string : "")
@@ -24,6 +28,9 @@ function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.The
   }
   if (call.name == "Crewmate") {
     return toolViewsCrewmate.renderToolResultMessage(theme, input, isTranscriptMode, width)
+  }
+  if (call.name == "ResumeCrewmate") {
+    return toolViewsResumeCrewmate.renderToolResultMessage(output ?? toolViewsRegistry.parsed(part.text), part.text, width)
   }
   if (output == null) {
     return call.name != "Bash" || part.text.trim() == "" ? [] : OutputLine.OutputLine(part.text, verbose || isTranscriptMode, -1, width)

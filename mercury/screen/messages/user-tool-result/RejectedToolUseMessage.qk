@@ -1,0 +1,3 @@
+function RejectedToolUseMessage(width: int): string[] {
+  return MessageResponse.MessageResponse(ThemedText.dimColor("Tool use rejected"), width, 1)
+}

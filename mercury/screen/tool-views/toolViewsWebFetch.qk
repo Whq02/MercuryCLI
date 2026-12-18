@@ -1,0 +1,21 @@
+function renderToolUseMessage(input: json.Value, verbose: bool): string | null {
+  const url = wrap.plain(wirecore.text(input, "url"))
+  if (url == "") {
+    return null
+  }
+  if (!verbose) {
+    return url
+  }
+  const prompt = wirecore.text(input, "prompt")
+  return prompt == "" ? `url: ${url}` : `url: ${url}\nprompt: ${wrap.plain(prompt)}`
+}
+
+function renderToolResultMessage(theme: themeTheme.Theme, output: json.Value, verbose: bool, width: int): string[] {
+  const code = wirecore.number(output, "code")
+  const codeText = wirecore.text(output, "codeText")
+  const summary = MessageResponse.MessageResponse(`Received ${color.bold(textFormat.formatFileSize(wirecore.number(output, "bytes")), theme.text)}${SearchResultSummary.ToolCardMeta(theme, codeText != "" ? `${code} ${codeText}` : `${code}`)}`, width, 0)
+  if (!verbose) {
+    return summary
+  }
+  return summary.concat(wrap.flowed(wrap.plain(wirecore.text(output, "result")), max(1, width)))
+}

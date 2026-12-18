@@ -439,3 +439,8 @@ function standIn(tool: string, key: string): string {
   }
   return ""
 }
+
+function isSchemaValidationRefusal(toolName: string, value: string): bool {
+  const text = value.startsWith("<tool_use_error>") && value.endsWith("</tool_use_error>") ? value.slice("<tool_use_error>".length, value.length - "</tool_use_error>".length) : value
+  return text.startsWith(`${toolName} failed (issue):\n`) || text.startsWith(`${toolName} failed (issues):\n`)
+}

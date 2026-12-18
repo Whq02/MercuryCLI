@@ -1,0 +1,38 @@
+function killReason(kill: json.Value): string {
+  const blocked = `blocked \u{b7} ${wrap.plain(wirecore.text(kill, "kind"))}`
+  const pattern = wirecore.at(kill, "killPattern")
+  return pattern != null && pattern.kind == "string" ? `${blocked} \u{b7} killed by MERCURY_KILL=${wrap.plain(pattern.string)}` : blocked
+}
+
+function KilledToolRow(kill: json.Value, width: int): string[] {
+  const target = wirecore.text(kill, "target")
+  const head = color.paint(`${glyphs.GLYPH.failed} `, mercuryPalette.CRIMSON) + color.paint(wrap.plain(wirecore.text(kill, "tool")), mercuryPalette.IVORY) + (target != "" ? color.paint(`  ${wrap.plain(target)}`, mercuryPalette.SECOND) : "")
+  return MessageResponse.MessageResponse(`${head}\n${color.paint(`${rowGlyphs.OUTPUT_CONNECTOR}${killReason(kill)}`, mercuryPalette.FAINT)}`, width, 0)
+}
+
+function hermesKillOf(toolUseResult: json.Value): json.Value {
+  const kill = wirecore.at(toolUseResult, "hermesKill")
+  if (kill == null || kill.kind != "map") {
+    return null
+  }
+  const kind = wirecore.at(kill, "kind")
+  const tool = wirecore.at(kill, "tool")
+  return kind != null && kind.kind == "string" && tool != null && tool.kind == "string" ? kill : null
+}
+
+function UserToolErrorMessage(tok: mercuryTokens.Tokens, name: string, text: string, toolUseResult: json.Value, verbose: bool, isTranscriptMode: bool, width: int): string[] {
+  const kill = hermesKillOf(toolUseResult)
+  if (kill != null) {
+    return KilledToolRow(kill, width)
+  }
+  if (text.includes(prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE)) {
+    return MessageResponse.MessageResponse(InterruptedByUser.InterruptedByUser(""), width, 1)
+  }
+  if (text.startsWith(prompts.REJECT_MESSAGE_WITH_REASON_PREFIX)) {
+    return RejectedToolUseMessage.RejectedToolUseMessage(width)
+  }
+  if (!verbose && !isTranscriptMode && toolErrors.isSchemaValidationRefusal(name, text)) {
+    return []
+  }
+  return toolViewsRegistry.renderToolUseErrorMessage(tok, name, text, verbose, width)
+}

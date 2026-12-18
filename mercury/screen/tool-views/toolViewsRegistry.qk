@@ -28,6 +28,14 @@ function userFacingName(name: string, input: json.Value): string {
       return "Search"
     case "Crewmate":
       return metaCrewmate.GENERIC_CREWMATE_LABEL
+    case "WebFetch":
+      return "Fetch"
+    case "WebSearch":
+      return metaWebSearch.webSearchUserFacingName()
+    case "ProviderSearch":
+      return metaWebSearch.providerSearchUserFacingName()
+    case "NotebookEdit":
+      return "Edit Notebook"
   }
   return name
 }
@@ -51,7 +59,7 @@ function oneLineCommandDisplay(command: string): string {
   return folded
 }
 
-function renderToolUseMessage(name: string, input: json.Value, verbose: bool): string {
+function renderToolUseMessage(name: string, input: json.Value, verbose: bool): string | null {
   switch (name) {
     case "Bash": {
       const command = wrap.plain(field(input, "command"))
@@ -81,6 +89,22 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
       return toolViewsDebug.renderToolUseMessage(input, verbose)
     case "Browser":
       return toolViewsBrowser.renderToolUseMessage(input)
+    case "WebFetch":
+      return toolViewsWebFetch.renderToolUseMessage(input, verbose)
+    case "WebSearch", "ProviderSearch":
+      return toolViewsWebSearch.renderToolUseMessage(input, verbose)
+    case "ChangeSet":
+      return toolViewsChangeSet.renderToolUseMessage(input)
+    case "NotebookEdit":
+      return toolViewsNotebookEdit.renderToolUseMessage(input, verbose)
+    case "StructuredOutput":
+      return toolViewsStructuredOutput.renderToolUseMessage(input)
+    case "CrewBoard":
+      return field(input, "op") == "" ? null : wrap.plain(field(input, "op"))
+    case "ResumeCrewmate":
+      return null
+    case "Sleep":
+      return toolViewsSleep.paintedSleepWait(input) ?? ""
   }
   if (input == null || input.kind != "map") {
     return ""
@@ -128,7 +152,7 @@ function updatedHead(verb: string, output: json.Value): SettledHead | null {
 
 function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser":
+    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep":
       return true
   }
   return false
@@ -158,8 +182,38 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       return toolViewsDebug.renderToolResultMessage(tok, output, verbose, width)
     case "Browser":
       return toolViewsBrowser.renderToolResultMessage(tok, output, verbose, width)
+    case "WebFetch":
+      return toolViewsWebFetch.renderToolResultMessage(theme, output, verbose, width)
+    case "WebSearch", "ProviderSearch":
+      return toolViewsWebSearch.renderToolResultMessage(tok, theme, output, width)
+    case "ChangeSet":
+      return toolViewsChangeSet.renderToolResultMessage(tok, theme, output, verbose, width)
+    case "NotebookEdit":
+      return toolViewsNotebookEdit.renderToolResultMessage(tok, output, width)
+    case "StructuredOutput":
+      return output != null && output.kind == "string" ? wrap.flowed(wrap.plain(output.string), max(1, width)) : []
+    case "CrewBoard":
+      return toolViewsCrewBoard.renderToolResultMessage(output)
+    case "Sleep":
+      return toolViewsSleep.renderToolResultMessage(tok, output)
   }
   return []
+}
+
+function renderToolUseRejectedMessage(name: string, input: json.Value, verbose: bool, width: int): string[] | null {
+  switch (name) {
+    case "ChangeSet":
+      return toolViewsChangeSet.renderToolUseRejectedMessage()
+    case "NotebookEdit":
+      return toolViewsNotebookEdit.renderToolUseRejectedMessage(input, verbose, width)
+    case "StructuredOutput":
+      return ["Structured output rejected"]
+  }
+  return null
+}
+
+function progressWords(name: string): string {
+  return name == "WebFetch" ? "Fetching\u{2026}" : "Running\u{2026}"
 }
 
 function renderToolUseErrorMessage(tok: mercuryTokens.Tokens, name: string, result: string, verbose: bool, width: int): string[] {
@@ -172,6 +226,10 @@ function renderToolUseErrorMessage(tok: mercuryTokens.Tokens, name: string, resu
       return toolViewsEdit.renderToolUseErrorMessage(tok, result, verbose, width)
     case "Write":
       return toolViewsWrite.renderToolUseErrorMessage(tok, result, verbose, width)
+    case "NotebookEdit":
+      return toolViewsNotebookEdit.renderToolUseErrorMessage(tok, result, verbose, width)
+    case "StructuredOutput":
+      return [color.paint("Structured output failed", tok.failure)]
   }
   return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result, verbose, tok, width)
 }

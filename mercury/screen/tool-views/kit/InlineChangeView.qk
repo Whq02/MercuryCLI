@@ -1,0 +1,142 @@
+function stateToneKey(state: string): string {
+  switch (state) {
+    case "proposed", "prepared":
+      return "queued"
+    case "applied", "recovered":
+      return "succeeded"
+    case "no-change":
+      return "ok"
+    case "stale", "expired":
+      return "expired"
+    case "failed":
+      return "failed"
+    case "indeterminate":
+      return "indeterminate"
+    case "discarded":
+      return "cancelled"
+  }
+  return state
+}
+
+function shortAge(ms: int): string {
+  if (ms < 60000) {
+    return `${max(1, (ms + 500) / 1000)}s`
+  }
+  if (ms < 3600000) {
+    return `${(ms + 30000) / 60000}m`
+  }
+  return `${(ms + 1800000) / 3600000}h`
+}
+
+function diagnosticsText(d: json.Value): string | null {
+  if (d == null || d.kind != "map") {
+    return null
+  }
+  if (d.map.has("planned")) {
+    const planned = wirecore.number(d, "planned")
+    return planned > 0 ? `diagnostics planned: ${planned} file${planned == 1 ? "" : "s"}` : null
+  }
+  const failed = wirecore.number(d, "failed")
+  return `diagnostics: ${wirecore.number(d, "clean")} clean${failed > 0 ? ` \u{b7} ${failed} FAILED` : ""}`
+}
+
+function texts(values: json.Value[]): string[] {
+  let out: string[] = []
+  for (const value of values) {
+    if (value != null && value.kind == "string") {
+      out.push(wrap.plain(value.string))
+    }
+  }
+  return out
+}
+
+function InlineChangeView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, data: json.Value, verbose: bool, width: int): string[] {
+  const files = wirecore.list(data, "files")
+  let additions = 0
+  let removals = 0
+  for (const file of files) {
+    for (const hunk of wirecore.list(file, "hunks")) {
+      for (const line of texts(wirecore.list(hunk, "lines"))) {
+        additions += line.startsWith("+") ? 1 : 0
+        removals += line.startsWith("-") ? 1 : 0
+      }
+    }
+  }
+  const state = wirecore.text(data, "state")
+  const tone = toolCardGrammar.cardToneOf(tok, stateToneKey(state))
+  const diagnostics = wirecore.at(data, "diagnostics")
+  const diag = diagnosticsText(diagnostics)
+  const noChange = texts(wirecore.list(data, "noChangePaths"))
+  const counted = (n: int) => color.bold(`${n}`, theme.text)
+  let summary = color.paint(`${tone.glyph} `, tone.tone) + color.paint(`${wirecore.text(data, "action")} `, mercuryPalette.FAINT) + color.paint(state, tone.tone)
+  summary += ` \u{b7} ${counted(files.length)} file${files.length == 1 ? "" : "s"}`
+  const matches = wirecore.at(data, "matchCount")
+  if (matches != null && matches.kind == "int") {
+    summary += ` \u{b7} ${counted(matches.int)} match${matches.int == 1 ? "" : "es"}`
+  }
+  const hunkCount = wirecore.at(data, "hunkCount")
+  if (hunkCount != null && hunkCount.kind == "int") {
+    summary += ` \u{b7} ${counted(hunkCount.int)} hunk${hunkCount.int == 1 ? "" : "s"}`
+  }
+  summary += ` \u{b7} ${color.bold(`+${additions}`, theme.text)}/${color.bold(`\u{2212}${removals}`, theme.text)}`
+  if (noChange.length > 0) {
+    summary += color.paint(` \u{b7} ${noChange.length} already satisfied`, mercuryPalette.FAINT)
+  }
+  if (diag != null && wirecore.number(diagnostics, "failed") > 0) {
+    summary += color.paint(` \u{b7} ${diag}`, tok.failure)
+  }
+  const next = wrap.plain(wirecore.text(data, "nextAction"))
+  if (!verbose) {
+    let rows = wrap.flowed(summary + ThemedText.dimColor(" (ctrl+o expands)"), max(1, width))
+    if (next != "") {
+      rows = rows.concat(wrap.flowed(`  ${color.paint(`\u{2192} ${next}`, tone.tone)}`, max(1, width)))
+    }
+    return rows
+  }
+  const columns = width + 2
+  const railed = columns > 80
+  const inner = railed ? max(1, columns - 14) : columns - 12
+  let body = [summary]
+  for (const file of files) {
+    const hunks = UserToolSuccessMessage.hunksFrom(wirecore.list(file, "hunks"))
+    if (hunks.length == 0) {
+      continue
+    }
+    const path = wirecore.text(file, "file")
+    const diff = StructuredDiffList.StructuredDiffList(theme, hunks, false, inner)
+    if (railed) {
+      body = body.concat(EditUpdatedMessage.boxed(theme, ` diff \u{b7} ${EditUpdatedMessage.basename(path)} `, diff, inner))
+    } else {
+      body.push(color.paint(wrap.plain(path), mercuryPalette.FAINT))
+      body = body.concat(diff)
+    }
+    const omitted = wirecore.number(file, "omittedHunks")
+    if (omitted > 0) {
+      body.push(ThemedText.dimColor(`\u{2026} +${omitted} hunk${omitted == 1 ? "" : "s"} not shown \u{2014} full detail at the record below`))
+    }
+  }
+  if (diag != null) {
+    body.push(color.paint(diag, mercuryPalette.FAINT))
+  }
+  if (noChange.length > 0) {
+    body.push(color.paint(`already satisfied (not written): ${noChange.map(p => EditUpdatedMessage.basename(p)).join(", ")}`, mercuryPalette.FAINT))
+  }
+  const plan = wirecore.at(data, "planMeta")
+  if (plan != null && plan.kind == "map") {
+    const expires = wirecore.at(plan, "expiresInMs")
+    const expiry = expires == null || expires.kind != "int" ? "" : expires.int > 0 ? ` \u{b7} expires in ${shortAge(expires.int)}` : " \u{b7} EXPIRED"
+    body.push(ThemedText.dimColor(`plan ${wrap.plain(wirecore.text(plan, "id"))} \u{b7} digest ${wrap.plain(wirecore.text(plan, "digest12"))} \u{b7} age ${shortAge(wirecore.number(plan, "ageMs"))}${expiry}`))
+  }
+  if (next != "") {
+    body.push(color.paint(`\u{2192} ${next}`, tone.tone))
+  }
+  for (const ref of texts(wirecore.list(data, "refs"))) {
+    body.push(ThemedText.dimColor(ref))
+  }
+  const connector = ThemedText.dimColor(`  ${rowGlyphs.OUTPUT_CONNECTOR}`)
+  let out: string[] = []
+  for (let i = 0; i < body.length; i += 1) {
+    out.push((i == 0 ? connector : "    ") + body[i])
+  }
+  return out
+}

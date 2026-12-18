@@ -20,6 +20,9 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   const rawResult: json.Value = result != null && result.kind == "result" ? result.toolUseResult ?? null : null
   const showCompactMeta = resolved && !errored && !verbose && rawResult != null
   const target = toolViewsRegistry.renderToolUseMessage(call.name, input, verbose)
+  if (target == null) {
+    return []
+  }
   const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(resolved, errored, false))
   const settled = showCompactMeta ? toolViewsRegistry.settledToolUseHead(call.name, input, rawResult) : null
   let head = style.paint(settled != null ? settled.verb : displayName, { ...style.plain(), bold: true })
@@ -71,7 +74,7 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       rows.push(`  ${row}`)
     }
   } else if (use.running) {
-    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(call.name == "Crewmate" ? toolViewsCrewmate.INITIALIZING_WORDS : "Running\u{2026}"), max(1, width - 2), 1)) {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(call.name == "Crewmate" ? toolViewsCrewmate.INITIALIZING_WORDS : toolViewsRegistry.progressWords(call.name)), max(1, width - 2), 1)) {
       rows.push(`  ${row}`)
     }
   }

@@ -1,0 +1,36 @@
+function boardReachWords(reach: json.Value): string {
+  const running = wirecore.list(reach, "running").length
+  const wakes = wirecore.list(reach, "wakes").length
+  const held = wirecore.list(reach, "held").length
+  const parked = wirecore.number(reach, "parked")
+  let parts: string[] = []
+  if (running > 0) {
+    parts.push(`${running} running`)
+  }
+  if (wakes > 0) {
+    parts.push(`${wakes} ${wakes == 1 ? "wake" : "wakes"}`)
+  }
+  if (held > 0) {
+    parts.push(`${held} held`)
+  }
+  return parts.length > 0 ? parts.join(" \u{b7} ") : `nobody running, no wake${parked > 0 ? ` \u{b7} ${parked} parked` : ""}`
+}
+
+function renderToolResultMessage(output: json.Value): string[] {
+  if (output == null || output.kind != "map") {
+    return []
+  }
+  if (output.map.has("reason")) {
+    const reason = wirecore.at(output, "reason")
+    return [wrap.plain(reason == null ? "" : reason.kind == "string" ? reason.string : json.stringify(reason))]
+  }
+  const events = wirecore.at(output, "events")
+  if (events != null && events.kind == "list") {
+    return [`${events.list.length} posts`]
+  }
+  const reach = wirecore.at(output, "reach")
+  if (reach != null && reach.kind == "map") {
+    return [`Posted \u{b7} ${boardReachWords(reach)}`]
+  }
+  return ["Posted"]
+}

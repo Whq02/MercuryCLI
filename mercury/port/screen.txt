@@ -474,3 +474,22 @@ src/screen/app-state/mailbox.tsx -> not needed: no React context
 src/screen/renderer/termio/notifyPing.ts -> mercury/screen/renderer/termio/notifyPing.qk
 src/screen/chat/useTurnEndPing.ts -> mercury/screen/chat/useTurnEndPing.qk
 src/screen/chat/useChatFocusedSeat.ts -> mercury/screen/chat/useChatFocusedSeat.qk
+src/screen/tool-views/webFetch.tsx -> mercury/screen/tool-views/toolViewsWebFetch.qk
+src/screen/tool-views/webSearch.tsx -> mercury/screen/tool-views/toolViewsWebSearch.qk
+src/screen/tool-views/changeSet.tsx -> mercury/screen/tool-views/toolViewsChangeSet.qk
+src/screen/tool-views/notebookEdit.tsx -> mercury/screen/tool-views/toolViewsNotebookEdit.qk
+src/screen/tool-views/kit/NotebookEditRejectedMessage.tsx -> mercury/screen/tool-views/toolViewsNotebookEdit.qk (folded)
+src/screen/tool-views/structuredOutput.tsx -> mercury/screen/tool-views/toolViewsStructuredOutput.qk
+src/screen/tool-views/crewBoard.tsx -> mercury/screen/tool-views/toolViewsCrewBoard.qk
+src/screen/tool-views/resumeCrewmate.tsx -> mercury/screen/tool-views/toolViewsResumeCrewmate.qk
+src/screen/tool-views/sleep.tsx -> mercury/screen/tool-views/toolViewsSleep.qk
+src/screen/tool-views/taskStop.tsx -> mercury/screen/tool-views/toolViewsTaskStop.qk
+src/screen/tool-views/registry.ts -> mercury/screen/tool-views/toolViewsRegistry.qk
+src/screen/tool-views/contract.ts -> mercury/screen/tool-views/toolViewsRegistry.qk (folded)
+src/screen/tool-views/bash.tsx -> mercury/screen/tool-views/toolViewsRegistry.qk (folded; BashToolResultMessage draws the result)
+src/screen/tool-views/kit/InlineChangeView.tsx -> mercury/screen/tool-views/kit/InlineChangeView.qk
+src/screen/tool-views/kit/FallbackToolUseRejectedMessage.tsx -> mercury/screen/tool-views/kit/FallbackToolUseRejectedMessage.qk
+src/screen/messages/user-tool-result/UserToolErrorMessage.tsx -> mercury/screen/messages/user-tool-result/UserToolErrorMessage.qk
+src/screen/messages/user-tool-result/UserToolRejectMessage.tsx -> mercury/screen/messages/user-tool-result/UserToolRejectMessage.qk
+src/screen/messages/user-tool-result/RejectedToolUseMessage.tsx -> mercury/screen/messages/user-tool-result/RejectedToolUseMessage.qk
+src/screen/messages-list/chatRowOrder.ts -> mercury/screen/messages/Messages.qk (folded: hook rows under their call, one retry row)

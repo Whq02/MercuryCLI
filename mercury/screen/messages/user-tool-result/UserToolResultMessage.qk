@@ -2,8 +2,14 @@ function UserToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Them
   if (result.kind != "result" || call.kind != "call") {
     return []
   }
+  if (result.text.startsWith(prompts.CANCEL_MESSAGE)) {
+    return FallbackToolUseRejectedMessage.FallbackToolUseRejectedMessage(width)
+  }
+  if (result.text.startsWith(prompts.REJECT_MESSAGE) || result.text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
+    return UserToolRejectMessage.UserToolRejectMessage(call.name, toolViewsRegistry.parsed(call.text), verbose, width)
+  }
   if (result.failed) {
-    return toolViewsRegistry.renderToolUseErrorMessage(tok, call.name, result.text, verbose, width)
+    return UserToolErrorMessage.UserToolErrorMessage(tok, call.name, result.text, result.toolUseResult ?? null, verbose, isTranscriptMode, width)
   }
   return UserToolSuccessMessage.UserToolSuccessMessage(tok, theme, call, result, verbose, isTranscriptMode, width)
 }

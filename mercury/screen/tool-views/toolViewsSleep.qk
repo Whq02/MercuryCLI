@@ -1,0 +1,17 @@
+function paintedSleepWait(input: json.Value): string | null {
+  const given = wirecore.at(input, "seconds")
+  if (given == null || given.kind != "int" && given.kind != "decimal") {
+    return null
+  }
+  const seconds = given.kind == "int" ? given.int : Math.round(float(given.literal))
+  const wait = waitCeiling.clampWait("seconds", seconds, metaSleep.MIN_SLEEP_SECONDS, metaSleep.MAX_SLEEP_SECONDS, "s")
+  const label = `${wait.value}s`
+  return wait.clause == null ? label : `${label} \u{b7} ${wait.clause}`
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value): string[] {
+  const message = wirecore.text(output, "message")
+  const shown = message.endsWith(prompts.SLEEP_TRACKED_SETTLE_MODEL_TAIL) ? message.slice(0, message.length - prompts.SLEEP_TRACKED_SETTLE_MODEL_TAIL.length) : message
+  const interrupted = wirecore.at(output, "interrupted")
+  return interrupted != null && interrupted.kind == "bool" && interrupted.bool ? [color.paint(wrap.plain(shown), tok.warning)] : [ThemedText.dimColor(wrap.plain(shown))]
+}

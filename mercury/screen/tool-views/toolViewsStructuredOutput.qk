@@ -1,0 +1,17 @@
+const HEADER_PAIRS = 3
+
+function renderToolUseMessage(input: json.Value): string {
+  if (input == null || input.kind != "map" || input.map.size == 0) {
+    return ""
+  }
+  let keys: string[] = []
+  let pairs: string[] = []
+  for (const [key, value] of input.map) {
+    keys.push(key)
+    pairs.push(`${key}: ${json.stringify(value)}`)
+  }
+  if (keys.length > HEADER_PAIRS) {
+    return wrap.plain(`${keys.length} fields: ${keys.slice(0, HEADER_PAIRS).join(", ")}\u{2026}`)
+  }
+  return wrap.plain(pairs.join(", "))
+}

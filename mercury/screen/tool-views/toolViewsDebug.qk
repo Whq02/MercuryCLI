@@ -1,7 +1,7 @@
-function renderToolUseMessage(input: json.Value, verbose: bool): string {
+function renderToolUseMessage(input: json.Value, verbose: bool): string | null {
   const op = wirecore.text(input, "op")
   if (op == "") {
-    return ""
+    return null
   }
   let parts = [op]
   const program = wirecore.text(input, "program")
