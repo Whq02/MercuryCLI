@@ -14,7 +14,7 @@ function crewChecks(): healthReport.CheckSpec[] {
     { id: "history", label: "Prompt history appends", run: () => historyAppends() },
     { id: "boot-beacon", label: "Boots complete", run: () => bootBeaconCheck() },
     { id: "invocation-trace", label: "Trace appends", run: () => traceAppends() },
-    healthReport.waitsFor("cache-clock", "Usage metering", "platform/cache-clock/cacheClock.ts"),
+    { id: "cache-clock", label: "Usage metering", run: () => usageMetering() },
     { id: "pid-lock-release", label: "Lock releases", run: () => pidLockRelease() },
     healthReport.waitsFor("permission-posture", "Sovereign mode", "permissions/rules/permissionSetup.ts"),
     { id: "lifecycle-collection", label: "State cleanup", run: () => lifecycleCollection() },
@@ -143,6 +143,26 @@ function scratchLeases(): healthReport.CheckResult uses files, shell, clock, ran
 function daemonControlDoor(): healthReport.CheckResult uses files {
   const read = peerProcess.peerReadingFault()
   return { status: read.status, evidence: read.words, link: "/daemon" }
+}
+
+function usageMetering(): healthReport.CheckResult uses shell, clock, secrets {
+  const snap = cacheClock.cacheClockSnapshot()
+  if (!snap.engaged && snap.reason == cacheClock.NO_REQUEST_YET) {
+    const gate = requestParams.promptCache1hEligibility()
+    return { status: "off", evidence: `clock not engaged in this process: ${cacheClock.cacheClockGateWords({ eligible: gate.eligible, reason: gate.reason })}` }
+  }
+  if (!snap.engaged) {
+    return { status: "off", evidence: `clock not engaged this session: ${snap.reason ?? "the session is not eligible for the 1h tier"}` }
+  }
+  const c = cacheClock.getCacheClockFlushHealth()
+  if (c.streak >= 3) {
+    return { status: "warn", evidence: `session rollup writes failing \u{2014} streak ${c.streak}: ${c.lastFailure?.message ?? "unknown"}`, fix: "Check the project store (projects/<key>/cache-clock/sessions) for permissions/AV holds; metering state is safe in memory and rewrites whole on the next flush." }
+  }
+  const okAt = c.lastRollupOkAt
+  const age = okAt != null ? `last rollup ${Math.max(0, Math.round(float(`${clock.now() - okAt}`) / 1000.0))}s ago` : "no rollup written yet (flushes at 3 requests, then on cadence)"
+  const ttl = snap.ttl
+  const cls = snap.cls
+  return { status: "ok", evidence: `ttl ${ttl != null ? `${ttl}` : "?"} (${cls != null ? `${cls}` : "?"}) \u{b7} ${age}` }
 }
 
 function bootBeaconCheck(): healthReport.CheckResult uses files, shell, clock {
