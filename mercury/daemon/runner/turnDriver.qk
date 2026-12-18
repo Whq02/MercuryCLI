@@ -1,6 +1,6 @@
 const IDLE_NAP = 10
 
-function drive(p: int): int uses files, shell, screen, network, clock, random, secrets {
+function drive(p: int): int uses files, shell, screen, network, clock, random, secrets, memory {
   while (true) {
     const next = runnerPorts.dequeue()
     if (next == null) {
@@ -49,7 +49,7 @@ function noticed(): string[] uses files {
   return ended.length == 0 ? [] : [ended.join("\n")]
 }
 
-function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, clock, random, secrets {
+function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, clock, random, secrets, memory {
   const turnId = oauthLifecycle.uuid(random.bytes(16))
   runnerPorts.flying(turnId)
   const live = runnerPorts.state()
@@ -84,7 +84,25 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   if (item.kind == "prompt") {
     fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId)
   }
-  const ran = startTurn.run(target, live.selector, live.allowed, kept, item.text, item.parts, item.kind == "prompt" ? item.id : "")
+  let asked = item.parts
+  if (item.kind == "prompt" && item.text.startsWith("/")) {
+    let chatting: chat.Chatting = { target, selector: live.selector, allowed: live.allowed, kept, status: 0, pending: null, effort: live.effort, prompted: [] }
+    chat.listen()
+    const answer = submitLine.commanded(chatting, item.text)
+    const said = wrap.plain(chat.listened().join("\n")).trim()
+    if (answer != "raw") {
+      runnerRows.commanded(item.text.split(" ")[0], said, clock.now())
+      runnerRows.settled(chatting.status == 0 ? "completed" : "failed", chatting.status == 0 ? null : project.outcomeError(said, "command"), clock.now())
+      runnerPorts.landed()
+      runnerModel.applyHeld()
+      return
+    }
+    kept = chatting.kept
+    if (chatting.prompted.length > 0) {
+      asked = processSlashCommand.promptParts(chatting.prompted, [])
+    }
+  }
+  const ran = startTurn.run(target, live.selector, live.allowed, kept, item.text, asked, item.kind == "prompt" ? item.id : "")
   const status = ran == null ? 70 : ran.status
   const limit = budgetGuard.reachedLimit()
   if (limit != null) {

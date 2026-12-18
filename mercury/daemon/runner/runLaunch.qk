@@ -39,6 +39,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   if (refused != 0) {
     return refused
   }
+  runtimePosture.markSessionPosture("run")
   const sid = transcriptsPaths.sessionIdOf(record)
   if (sid == null) {
     screen.error("No conversation could be loaded from: " + record)
