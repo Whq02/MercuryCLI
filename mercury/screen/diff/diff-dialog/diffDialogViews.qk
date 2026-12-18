@@ -1,0 +1,202 @@
+type Strip = { hasLeft: bool, hasRight: bool, visible: int[], labels: string[] }
+
+function sourceStripOf(sources: diffSources.WorkspaceDiffSource[], columns: int, sourceIndex: int): Strip | null {
+  if (sources.length <= 1) {
+    return null
+  }
+  const labels = sources.map(source => diffSources.sourceLabel(source))
+  const budget = max(24, columns - 18)
+  let chosen = [sourceIndex]
+  let used = labels[sourceIndex].length + 4
+  let left = sourceIndex - 1
+  let right = sourceIndex + 1
+  let toggle = true
+  while (left >= 0 || right < sources.length) {
+    const candidate = toggle && left >= 0 ? left : right < sources.length ? right : left
+    if (candidate < 0 || candidate >= sources.length) {
+      break
+    }
+    const cost = labels[candidate].length + 3
+    if (used + cost > budget) {
+      break
+    }
+    chosen.push(candidate)
+    used += cost
+    if (candidate == left) {
+      left -= 1
+    } else {
+      right += 1
+    }
+    toggle = !toggle
+  }
+  const visible = chosen.sort((a, b) => a - b)
+  return { hasLeft: visible[0] > 0, hasRight: visible[visible.length - 1] < sources.length - 1, visible, labels }
+}
+
+function columnsOf(geometry: settingsPopup.SettingsPopupGeometry): int {
+  return geometry.inner + 4
+}
+
+function bodyBudgetOf(geometry: settingsPopup.SettingsPopupGeometry): int {
+  return max(4, geometry.rowBudget - 2 - (columnsOf(geometry) >= DiffDialog.SUMMARY_SIDE_BY_SIDE_MIN_COLS ? 0 : 7))
+}
+
+function listRowsOf(geometry: settingsPopup.SettingsPopupGeometry): int {
+  return bodyBudgetOf(geometry)
+}
+
+function footerOf(model: DiffDialog.Model, now: DiffDialog.Seen): string {
+  let parts: string[] = []
+  const files = now.data.files
+  if (model.viewMode == "list") {
+    if (now.sources.length > 1) {
+      parts.push("\u{2190}\u{2192} source")
+    }
+    if (files.length > 1) {
+      parts.push("\u{2191}\u{2193} file", "pgup/pgdn page")
+    }
+    if (files.length > 0) {
+      parts.push("\u{21b5} view", "c copy path")
+    }
+    if (files.length > 0 && model.editorConfigured) {
+      parts.push("o open")
+    }
+  } else {
+    parts.push("\u{2190} back")
+    if (now.hunks.length > 1) {
+      parts.push("n/p hunk")
+    }
+    if (files.length > 1) {
+      parts.push("[/] file")
+    }
+    if (now.hunks.length > 0) {
+      parts.push("c copy")
+    }
+    if (model.editorConfigured) {
+      parts.push("o open")
+    }
+  }
+  return parts.join(" \u{b7} ")
+}
+
+function summaryCardOf(tok: mercuryTokens.Tokens, model: DiffDialog.Model, now: DiffDialog.Seen, file: useDiffData.DiffFile, width: int): string[] {
+  const inner = max(1, width - 4)
+  let lines = [style.paint(glyphs.truncateToWidth(wrap.plain(file.path), inner), { ...style.plain(), bold: true })]
+  if (!file.isBinary && !file.isUntracked) {
+    lines.push(ThemedText.dimColor("lines ") + color.paint(`+${file.linesAdded}`, tok.success) + ThemedText.dimColor(" / ") + color.paint(`-${file.linesRemoved}`, tok.failure))
+  }
+  if (now.hunks.length > 0) {
+    lines.push(ThemedText.dimColor("hunks ") + `${now.hunks.length}`)
+  }
+  let posture: string[] = []
+  if (file.isUntracked) {
+    posture.push("untracked")
+  }
+  if (file.isBinary) {
+    posture.push("binary")
+  }
+  if (file.isLargeFile) {
+    posture.push("large")
+  }
+  if (file.isTruncated) {
+    posture.push("truncated")
+  }
+  if (posture.length > 0) {
+    lines.push(ThemedText.dimColor("posture ") + posture.join(" \u{b7} "))
+  }
+  lines.push(ThemedText.dimColor("source ") + wrap.plain(diffSources.sourceSummaryValue(now.source)))
+  const note = model.note
+  if (note != null && model.viewMode == "list") {
+    lines.push(color.paint(wrap.plain(note), tok.info))
+  }
+  const edge = ThemedText.dim()
+  let rows = [style.paint(`\u{256d}${repeat("\u{2500}", max(0, width - 2)).join("")}\u{256e}`, edge)]
+  for (const line of lines) {
+    const kept = glyphs.truncateToWidth(line, inner)
+    rows.push(style.paint("\u{2502} ", edge) + kept + glyphs.padTo("", max(0, inner - wrap.width(kept))) + style.paint(" \u{2502}", edge))
+  }
+  rows.push(style.paint(`\u{2570}${repeat("\u{2500}", max(0, width - 2)).join("")}\u{256f}`, edge))
+  return rows
+}
+
+function emptyMessageOf(now: DiffDialog.Seen): string {
+  const data = now.data
+  if (data.error != "") {
+    return `Git diff could not be loaded (${data.error}) \u{2014} try again.`
+  }
+  switch (now.source.type) {
+    case "turn":
+      return "This turn changed no files."
+  }
+  const stats = data.stats
+  if (stats != null && stats.filesCount > 0) {
+    return "Stats report changes, but the details were suppressed (too many files)."
+  }
+  switch (now.source.type) {
+    case "staged":
+      return "Nothing is staged."
+    case "branch":
+      return "This branch is identical to its base."
+  }
+  return "The working tree is clean."
+}
+
+function diffDialogViewOf(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, model: DiffDialog.Model, now: DiffDialog.Seen, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const columns = columnsOf(geometry)
+  const files = now.data.files
+  const stats = now.data.stats
+  let statsParts: string[] = []
+  if (stats != null && files.length > 0) {
+    statsParts.push(`${files.length} ${files.length == 1 ? "file" : "files"}`)
+    if (stats.linesAdded > 0) {
+      statsParts.push(`+${stats.linesAdded}`)
+    }
+    if (stats.linesRemoved > 0) {
+      statsParts.push(`-${stats.linesRemoved}`)
+    }
+  }
+  const title = diffSources.sourceTitle(now.source)
+  let rows = [style.paint(wrap.plain(title.title), { ...style.plain(), bold: true }) + ThemedText.dimColor(` ${wrap.plain(title.subtitle)}`)]
+  const strip = sourceStripOf(now.sources, columns, now.sourceIndex)
+  if (strip != null) {
+    let line = strip.hasLeft ? ThemedText.dimColor("\u{2039} ") : ""
+    for (const index of strip.visible) {
+      const label = ` ${wrap.plain(strip.labels[index])} `
+      line += index == now.sourceIndex ? style.paint(label, { ...style.plain(), inverse: true }) : ThemedText.dimColor(label)
+    }
+    rows.push(line + (strip.hasRight ? ThemedText.dimColor(" \u{203a}") : ""))
+  }
+  const budget = bodyBudgetOf(geometry)
+  const wide = columns >= DiffDialog.SUMMARY_SIDE_BY_SIDE_MIN_COLS
+  const innerWidth = max(40, columns - 6)
+  const summaryWidth = wide ? min(44, max(32, columns * 32 / 100)) : innerWidth
+  const listWidth = wide ? max(28, innerWidth - summaryWidth - 2) : innerWidth
+  if (files.length == 0) {
+    const message = emptyMessageOf(now)
+    rows.push(now.data.error != "" ? color.paint(message, tok.failure) : ThemedText.dimColor(message))
+    for (let i = 1; i < budget; i += 1) {
+      rows.push("")
+    }
+  } else if (model.viewMode == "list") {
+    let list = DiffFileList.DiffFileList(tok, files, now.selectedIndex, listRowsOf(geometry), listWidth)
+    while (list.length < budget) {
+      list.push("")
+    }
+    const card = summaryCardOf(tok, model, now, files[now.selectedIndex], summaryWidth)
+    if (wide) {
+      for (let i = 0; i < max(list.length, card.length); i += 1) {
+        const left = i < list.length ? list[i] : ""
+        rows.push(left + glyphs.padTo("", max(0, listWidth - wrap.width(left)) + 2) + (i < card.length ? card[i] : ""))
+      }
+    } else {
+      rows = rows.concat(list, card)
+    }
+  } else {
+    rows = rows.concat(DiffDetailView.DiffDetailView(tok, theme, files[now.selectedIndex], now.hunks, now.hunkIndex, columns - 4))
+    const note = model.note
+    if (note != null) {
+      rows.push(color.paint(wrap.plain(note), tok.info))
+    }
+  }
+  return { rows, subtitle: statsParts.join(" "), hint: footerOf(model, now) }
+}

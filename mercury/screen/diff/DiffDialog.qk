@@ -1,0 +1,263 @@
+const VIEW = "diff"
+const ORDER = "diff:"
+const SUMMARY_SIDE_BY_SIDE_MIN_COLS = 100
+
+type Loaded = { key: string, data: useDiffData.DiffData }
+
+type Model = { here: string, loaded: Loaded[], extras: diffSources.WorkspaceDiffSource[], sourceIndex: int, selectedPath: string | null, lastIndex: int, viewMode: "list" | "detail", hunkIndex: int, note: string | null, editorConfigured: bool }
+
+let held: Model | null = null
+
+door function keep(model: Model) {
+  held = model
+}
+
+door function kept(): Model | null {
+  return held
+}
+
+function hunkPatchText(path: string, hunk: diff.StructuredPatchHunk): string {
+  return [`--- a/${path}`, `+++ b/${path}`, `@@ -${hunk.oldStart - (hunk.oldLines == 0 ? 1 : 0)},${hunk.oldLines} +${hunk.newStart - (hunk.newLines == 0 ? 1 : 0)},${hunk.newLines} @@`, ...hunk.lines].join("\n") + "\n"
+}
+
+function displayPathFor(here: string, filePath: string): string {
+  if (!filePath.startsWith("/")) {
+    return filePath
+  }
+  const rel = paths.relative("posix", here, filePath)
+  return rel == null || rel.startsWith("..") ? filePath : rel
+}
+
+function turnDiffToDiffData(here: string, turn: useTurnDiffs.TurnDiff): useDiffData.DiffData {
+  let files: useDiffData.DiffFile[] = []
+  let hunks: Map<string, diff.StructuredPatchHunk[]> = new Map()
+  let added = 0
+  let removed = 0
+  for (const entry of turn.files) {
+    const path = displayPathFor(here, entry.filePath)
+    files.push({ path, linesAdded: entry.linesAdded, linesRemoved: entry.linesRemoved, isBinary: false, isLargeFile: false, isTruncated: false, isUntracked: false })
+    hunks.set(path, entry.hunks)
+    added += entry.linesAdded
+    removed += entry.linesRemoved
+  }
+  return { stats: { filesCount: files.length, linesAdded: added, linesRemoved: removed }, files: files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0), hunks, loading: false, error: "" }
+}
+
+function sourcesOf(model: Model, history: dialog.Turn[]): diffSources.WorkspaceDiffSource[] {
+  let sources: diffSources.WorkspaceDiffSource[] = [{ type: "current" }, { type: "unstaged" }, { type: "staged" }]
+  const turns = useTurnDiffs.useTurnDiffs(history)
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    sources.push({ type: "turn", turn: turns[i] })
+  }
+  return sources.concat(model.extras)
+}
+
+function dataOf(model: Model, source: diffSources.WorkspaceDiffSource): useDiffData.DiffData {
+  if (source.type == "turn") {
+    return turnDiffToDiffData(model.here, source.turn)
+  }
+  const key = diffSources.sourceKey(source)
+  for (const entry of model.loaded) {
+    if (entry.key == key) {
+      return entry.data
+    }
+  }
+  return useDiffData.loading()
+}
+
+type Seen = { sources: diffSources.WorkspaceDiffSource[], source: diffSources.WorkspaceDiffSource, sourceIndex: int, data: useDiffData.DiffData, selectedIndex: int, hunks: diff.StructuredPatchHunk[], hunkIndex: int }
+
+function seen(model: Model, history: dialog.Turn[]): Seen {
+  const sources = sourcesOf(model, history)
+  const sourceIndex = min(model.sourceIndex, max(0, sources.length - 1))
+  const source = sources[sourceIndex]
+  const data = dataOf(model, source)
+  const files = data.files
+  let selectedIndex = files.length == 0 ? 0 : min(model.lastIndex, files.length - 1)
+  const selected = model.selectedPath
+  if (selected != null) {
+    for (let i = 0; i < files.length; i += 1) {
+      if (files[i].path == selected) {
+        selectedIndex = i
+      }
+    }
+  }
+  const nothing: diff.StructuredPatchHunk[] = []
+  const hunks = files.length == 0 ? nothing : data.hunks.get(files[selectedIndex].path) ?? nothing
+  return { sources, source, sourceIndex, data, selectedIndex, hunks, hunkIndex: hunks.length > 0 ? min(model.hunkIndex, hunks.length - 1) : 0 }
+}
+
+function load(here: string, sources: diffSources.WorkspaceDiffSource[]): Loaded[] uses files, shell {
+  let loaded: Loaded[] = []
+  for (const source of sources) {
+    const spec = diffSources.sourceGitSpec(source)
+    if (spec != null) {
+      loaded.push({ key: diffSources.sourceKey(source), data: useDiffData.useDiffData(spec, here) })
+    }
+  }
+  return loaded
+}
+
+function open(initialPath: string | null) uses files, shell {
+  const here = filesCwd.getCwd("")
+  const extras = diffSources.enumerateExtraSources(here)
+  const fixed: diffSources.WorkspaceDiffSource[] = [{ type: "current" }, { type: "unstaged" }, { type: "staged" }]
+  keep({ here, loaded: load(here, fixed.concat(extras)), extras, sourceIndex: 0, selectedPath: initialPath == null ? null : displayPathFor(here, initialPath), lastIndex: 0, viewMode: "list", hunkIndex: 0, note: null, editorConfigured: externalEditor.getExternalEditor() != null })
+}
+
+function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const model = kept()
+  if (model == null) {
+    return { rows: [] }
+  }
+  return diffDialogViews.diffDialogViewOf(useMercuryTokens.tokens(), useMercuryTokens.theme(), model, seen(model, state.history), geometry)
+}
+
+function actionFor(key: keys.Key): string {
+  switch (key.name == "text" ? key.text : key.name) {
+    case "escape":
+      return "diff:dismiss"
+    case "left":
+      return "diff:previousSource"
+    case "right":
+      return "diff:nextSource"
+    case "up":
+      return "diff:previousFile"
+    case "down":
+      return "diff:nextFile"
+    case "enter":
+      return "diff:viewDetails"
+    case "n":
+      return "diff:nextHunk"
+    case "p":
+      return "diff:previousHunk"
+    case "]":
+      return "diff:nextFileDetail"
+    case "[":
+      return "diff:previousFileDetail"
+    case "c":
+      return "diff:copy"
+    case "o":
+      return "diff:openFile"
+  }
+  return ""
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+  const model = kept()
+  if (model == null) {
+    return { position: request.position, close: true }
+  }
+  const now = seen(model, state.history)
+  const files = now.data.files
+  const action = actionFor(key)
+  let next = { ...model, lastIndex: now.selectedIndex }
+  const stepFile = (delta: int) => {
+    if (files.length > 0) {
+      next.selectedPath = files[(now.selectedIndex + delta + files.length) % files.length].path
+      next.hunkIndex = 0
+      next.note = null
+    }
+  }
+  switch (action) {
+    case "diff:dismiss": {
+      next.note = null
+      if (model.viewMode == "detail") {
+        next.viewMode = "list"
+      } else {
+        return { position: request.position, close: true }
+      }
+    }
+    case "diff:previousSource": {
+      next.note = null
+      if (model.viewMode == "detail") {
+        next.viewMode = "list"
+      } else if (now.sources.length > 1) {
+        next.sourceIndex = (now.sourceIndex - 1 + now.sources.length) % now.sources.length
+        next.hunkIndex = 0
+      }
+    }
+    case "diff:nextSource":
+      if (model.viewMode == "list" && now.sources.length > 1) {
+        next.note = null
+        next.sourceIndex = (now.sourceIndex + 1) % now.sources.length
+        next.hunkIndex = 0
+      }
+    case "diff:viewDetails":
+      if (model.viewMode == "list" && files.length > 0) {
+        next.note = null
+        next.hunkIndex = 0
+        next.viewMode = "detail"
+      }
+    case "diff:previousFile":
+      if (model.viewMode == "list") {
+        stepFile(-1)
+      }
+    case "diff:nextFile":
+      if (model.viewMode == "list") {
+        stepFile(1)
+      }
+    case "diff:previousFileDetail":
+      if (model.viewMode == "detail") {
+        stepFile(-1)
+      }
+    case "diff:nextFileDetail":
+      if (model.viewMode == "detail") {
+        stepFile(1)
+      }
+    case "diff:previousHunk":
+      if (model.viewMode == "detail" && now.hunks.length > 0) {
+        next.hunkIndex = max(0, now.hunkIndex - 1)
+        next.note = null
+      }
+    case "diff:nextHunk":
+      if (model.viewMode == "detail" && now.hunks.length > 0) {
+        next.hunkIndex = min(now.hunks.length - 1, now.hunkIndex + 1)
+        next.note = null
+      }
+    case "diff:copy", "diff:openFile":
+      if (files.length > 0) {
+        state.order = `${ORDER}${action == "diff:copy" ? "copy" : "open"}`
+      }
+  }
+  if (key.name == "pageup" || key.name == "pagedown") {
+    if (model.viewMode == "list" && files.length > 0) {
+      const page = max(1, diffDialogViews.listRowsOf(geometry))
+      next.selectedPath = files[max(0, min(files.length - 1, now.selectedIndex + (key.name == "pageup" ? -page : page)))].path
+      next.hunkIndex = 0
+      next.note = null
+    }
+  }
+  keep(next)
+  return { position: request.position }
+}
+
+function obey(order: string, history: dialog.Turn[]) uses files, shell, screen, clock {
+  const model = kept()
+  if (model == null) {
+    return
+  }
+  const now = seen(model, history)
+  if (now.data.files.length == 0) {
+    return
+  }
+  const file = now.data.files[now.selectedIndex]
+  const hunk = now.hunks.length > 0 ? now.hunks[now.hunkIndex] : null
+  let note = ""
+  if (order == "copy") {
+    if (model.viewMode == "detail" && hunk != null) {
+      screen.write(osc.setClipboardWithReceipt(hunkPatchText(file.path, hunk), files.system()).sequence)
+      note = `copied hunk ${now.hunkIndex + 1}/${now.hunks.length} of ${file.path}`
+    } else {
+      screen.write(osc.setClipboardWithReceipt(file.path, files.system()).sequence)
+      note = `copied ${file.path}`
+    }
+  } else if (!model.editorConfigured) {
+    note = "no editor configured \u{2014} set $VISUAL or $EDITOR"
+  } else {
+    const line: int | null = model.viewMode == "detail" && hunk != null ? hunk.newStart : null
+    const full = file.path.startsWith("/") ? file.path : `${model.here}/${file.path}`
+    note = !externalEditor.openFileInExternalEditor(full, line) ? "the editor failed to launch" : line != null ? `opened ${file.path}:${line}` : `opened ${file.path}`
+  }
+  keep({ ...model, note })
+}

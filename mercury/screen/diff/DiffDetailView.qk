@@ -1,0 +1,42 @@
+function middleTruncatePath(path: string, most: int): string {
+  if (glyphs.displayWidth(path) <= most) {
+    return path
+  }
+  const name = path.slice(max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1)
+  if (glyphs.displayWidth(name) + 2 >= most) {
+    return truncate.truncateToWidth(name, most)
+  }
+  let head = truncate.truncateToWidth(path.slice(0, path.length - name.length), most - glyphs.displayWidth(name) - 2)
+  if (head.endsWith("\u{2026}")) {
+    head = head.slice(0, head.length - "\u{2026}".length)
+  }
+  return `${head}\u{2026}/${name}`
+}
+
+function DiffDetailView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, file: useDiffData.DiffFile, hunks: diff.StructuredPatchHunk[], hunkIndex: int, columns: int): string[] {
+  const bold = { ...style.plain(), bold: true }
+  const position = hunks.length > 1 ? `hunk ${min(hunkIndex, hunks.length - 1) + 1}/${hunks.length}` : ""
+  const totals = !file.isBinary && !file.isUntracked ? `+${file.linesAdded}/-${file.linesRemoved}` : ""
+  const tailWidth = (totals != "" ? glyphs.displayWidth(totals) + 2 : 0) + (position != "" ? glyphs.displayWidth(position) + 3 : 0)
+  const rule = Divider.Divider(columns, null, "\u{2500}", 4, "")
+  if (file.isUntracked) {
+    return [style.paint(middleTruncatePath(wrap.plain(file.path), max(16, columns - 16)), bold) + ThemedText.dimColor(" (untracked)"), rule, style.paint("New file not yet staged.", { ...style.plain(), dim: true, italic: true }), style.paint(`Run \`git add ${wrap.plain(file.path)}\` to see line counts.`, { ...style.plain(), dim: true, italic: true })]
+  }
+  const header = style.paint(middleTruncatePath(wrap.plain(file.path), max(16, columns - 6 - tailWidth)), bold) + (totals != "" ? color.paint(`  ${totals}`, tok.textSecondary) : "") + (position != "" ? color.paint(` \u{b7} ${position}`, tok.textMuted) : "") + (file.isTruncated ? ThemedText.dimColor(" (truncated)") : "")
+  if (file.isBinary) {
+    return [header, rule, style.paint("Binary file - cannot display diff", { ...style.plain(), dim: true, italic: true })]
+  }
+  if (file.isLargeFile) {
+    return [header, rule, style.paint("Large file - diff exceeds 1 MB limit", { ...style.plain(), dim: true, italic: true })]
+  }
+  let rows = [header, rule]
+  if (hunks.length == 0) {
+    rows.push(ThemedText.dimColor("No diff content"))
+  } else {
+    rows = rows.concat(structuredDiffFallback.StructuredDiffFallback(theme, hunks[min(hunkIndex, hunks.length - 1)], false, max(1, columns - 4)))
+  }
+  if (file.isTruncated) {
+    rows.push(style.paint("\u{2026} diff truncated (exceeded 400 line limit)", { ...style.plain(), dim: true, italic: true }))
+  }
+  return rows
+}

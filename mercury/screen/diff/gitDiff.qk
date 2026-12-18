@@ -1,0 +1,204 @@
+const GIT_TIMEOUT_MS = 5000
+const MAX_DETAIL_FILES = 200
+const MAX_FILE_CHUNK_CHARS = 500000
+const MAX_LINES_PER_FILE = 400
+
+type GitDiffStats = { filesCount: int, linesAdded: int, linesRemoved: int }
+
+type GitDiffPerFileStats = { linesAdded: int, linesRemoved: int, isBinary: bool, isUntracked: bool }
+
+type GitDiffResult = { stats: GitDiffStats, perFileStats: Map<string, GitDiffPerFileStats>, order: string[] }
+
+type GitDiffSpec = { args: string[], cwd: string | null, includeUntracked: bool | null }
+
+const HUNK_HEAD = regex.compile("^@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@", "")
+const SHORTSTAT = regex.compile("(\\d+) files? changed(?:, (\\d+) insertions?\\(\\+\\))?(?:, (\\d+) deletions?\\(-\\))?", "")
+
+const HEADER_SKIPS = ["--- ", "+++ ", "index ", "old mode ", "new mode ", "deleted file mode ", "new file mode ", "copy from ", "copy to ", "rename from ", "rename to ", "similarity index ", "dissimilarity index ", "Binary files ", "GIT binary patch"]
+
+function runGit(cwd: string, args: string[]): git.ProbeOutcome uses files, shell {
+  return git.execGit(cwd, [gitExe.gitExe(), ...args], subprocessEnv.subprocessEnv(false), GIT_TIMEOUT_MS)
+}
+
+function isTransientStateIn(cwd: string): bool uses files, shell {
+  const result = runGit(cwd, ["rev-parse", "--git-dir"])
+  const raw = result.stdout.trim()
+  if (result.status != 0 || raw == "") {
+    return false
+  }
+  const gitDir = raw.startsWith("/") ? raw : `${cwd}/${raw}`
+  for (const marker of ["MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"]) {
+    if (filesFile.pathExists(`${gitDir}/${marker}`)) {
+      return true
+    }
+  }
+  return false
+}
+
+function number(text: string | null, otherwise: int): int {
+  return text == null ? otherwise : int(text) ?? otherwise
+}
+
+function parseGitDiff(stdout: string): Map<string, diff.StructuredPatchHunk[]> {
+  let result: Map<string, diff.StructuredPatchHunk[]> = new Map()
+  const chunks = ("\n" + stdout).split("\ndiff --git ")
+  for (let chunkIndex = 1; chunkIndex < chunks.length && result.size < MAX_DETAIL_FILES; chunkIndex += 1) {
+    const chunk = chunks[chunkIndex]
+    if (chunk == "" || chunk.length > MAX_FILE_CHUNK_CHARS) {
+      continue
+    }
+    const lines = chunk.split("\n")
+    const header = lines[0]
+    const split = header.indexOf(" b/")
+    let filePath = header.startsWith("a/") && split > 0 ? header.slice(split + 3) : ""
+    let hunks: diff.StructuredPatchHunk[] = []
+    let open = false
+    let storedLines = 0
+    for (let i = 1; i < lines.length; i += 1) {
+      const line = lines[i]
+      if (!open) {
+        if (line.startsWith("+++ b/")) {
+          filePath = line.slice("+++ b/".length)
+          continue
+        }
+        if (HEADER_SKIPS.some(head => line.startsWith(head))) {
+          continue
+        }
+      }
+      if (line.startsWith("@@ ")) {
+        const m = regex.find(HUNK_HEAD, line, 0)
+        if (m == null) {
+          continue
+        }
+        const oldLines = number(regex.group(m, line, 2), 1)
+        const newLines = number(regex.group(m, line, 4), 1)
+        const rawOldStart = number(regex.group(m, line, 1), 0)
+        const rawNewStart = number(regex.group(m, line, 3), 0)
+        hunks.push({ oldStart: oldLines == 0 ? rawOldStart + 1 : rawOldStart, oldLines, newStart: newLines == 0 ? rawNewStart + 1 : rawNewStart, newLines, lines: [] })
+        open = true
+        continue
+      }
+      if (!open || line.startsWith("\\")) {
+        continue
+      }
+      if ((line.startsWith(" ") || line.startsWith("+") || line.startsWith("-") || line == "" && i < lines.length - 1) && storedLines < MAX_LINES_PER_FILE) {
+        hunks[hunks.length - 1].lines.push(line)
+        storedLines += 1
+      }
+    }
+    if (filePath != "" && hunks.length > 0) {
+      result.set(filePath, hunks)
+    }
+  }
+  return result
+}
+
+function parseShortstat(stdout: string): GitDiffStats | null {
+  const m = regex.find(SHORTSTAT, stdout, 0)
+  if (m == null) {
+    return null
+  }
+  return { filesCount: number(regex.group(m, stdout, 1), 0), linesAdded: number(regex.group(m, stdout, 2), 0), linesRemoved: number(regex.group(m, stdout, 3), 0) }
+}
+
+function listUntracked(cwd: string): string[] | null uses files, shell {
+  const result = runGit(cwd, ["ls-files", "--others", "--exclude-standard"])
+  return result.status != 0 ? null : result.stdout.split("\n").filter(line => line != "")
+}
+
+function fetchDiffCore(spec: GitDiffSpec, checkRepository: bool, here: string): GitDiffResult | null uses files, shell {
+  const cwd = spec.cwd ?? here
+  if (checkRepository && !git.getIsGit(cwd) || isTransientStateIn(cwd)) {
+    return null
+  }
+  const shortstatResult = runGit(cwd, ["diff", "--shortstat", ...spec.args])
+  if (spec.cwd != null && shortstatResult.status != 0) {
+    return null
+  }
+  const shortstat = shortstatResult.status == 0 ? parseShortstat(shortstatResult.stdout) : null
+  if (shortstat != null && shortstat.filesCount > MAX_DETAIL_FILES) {
+    return { stats: shortstat, perFileStats: new Map(), order: [] }
+  }
+  const numstat = runGit(cwd, ["diff", "--numstat", ...spec.args])
+  if (numstat.status != 0) {
+    return null
+  }
+  let perFileStats: Map<string, GitDiffPerFileStats> = new Map()
+  let order: string[] = []
+  let totalAdded = 0
+  let totalRemoved = 0
+  for (const line of numstat.stdout.split("\n")) {
+    const firstTab = line.indexOf("\t")
+    const secondTab = firstTab < 0 ? -1 : line.indexOf("\t", firstTab + 1)
+    const filePath = secondTab < 0 ? "" : line.slice(secondTab + 1)
+    if (filePath == "") {
+      continue
+    }
+    const addedRaw = line.slice(0, firstTab)
+    const removedRaw = line.slice(firstTab + 1, secondTab)
+    const isBinary = addedRaw == "-" || removedRaw == "-"
+    const linesAdded = isBinary ? 0 : number(addedRaw, 0)
+    const linesRemoved = isBinary ? 0 : number(removedRaw, 0)
+    totalAdded += linesAdded
+    totalRemoved += linesRemoved
+    if (perFileStats.size < MAX_DETAIL_FILES) {
+      perFileStats.set(filePath, { linesAdded, linesRemoved, isBinary, isUntracked: false })
+      order.push(filePath)
+    }
+  }
+  let stats: GitDiffStats = shortstat ?? { filesCount: perFileStats.size, linesAdded: totalAdded, linesRemoved: totalRemoved }
+  if (spec.includeUntracked ?? spec.cwd == null) {
+    for (const filePath of listUntracked(cwd) ?? []) {
+      if (perFileStats.has(filePath)) {
+        continue
+      }
+      stats.filesCount += 1
+      if (perFileStats.size < MAX_DETAIL_FILES) {
+        perFileStats.set(filePath, { linesAdded: 0, linesRemoved: 0, isBinary: false, isUntracked: true })
+        order.push(filePath)
+      }
+    }
+  }
+  return { stats, perFileStats, order }
+}
+
+function fetchHunksCore(spec: GitDiffSpec, checkRepository: bool, here: string): Map<string, diff.StructuredPatchHunk[]> uses files, shell {
+  const cwd = spec.cwd ?? here
+  if (checkRepository && !git.getIsGit(cwd) || isTransientStateIn(cwd)) {
+    return new Map()
+  }
+  const result = runGit(cwd, ["diff", ...spec.args])
+  return result.status != 0 ? new Map() : parseGitDiff(result.stdout)
+}
+
+function fetchGitDiffFor(spec: GitDiffSpec, here: string): GitDiffResult | null uses files, shell {
+  return fetchDiffCore(spec, spec.cwd == null, here)
+}
+
+function fetchGitDiffHunksFor(spec: GitDiffSpec, here: string): Map<string, diff.StructuredPatchHunk[]> uses files, shell {
+  return fetchHunksCore(spec, spec.cwd == null, here)
+}
+
+function headSpec(): GitDiffSpec {
+  return { args: ["HEAD"], cwd: null, includeUntracked: null }
+}
+
+type BranchSpec = { spec: GitDiffSpec, base: string }
+
+function branchDiffSpec(here: string): BranchSpec | null uses files, shell {
+  if (!git.getIsGit(here)) {
+    return null
+  }
+  const defaultBranch = git.getDefaultBranch(here)
+  if (defaultBranch == "") {
+    return null
+  }
+  for (const base of [`origin/${defaultBranch}`, defaultBranch]) {
+    const mergeBase = runGit(here, ["merge-base", base, "HEAD"])
+    const sha = mergeBase.stdout.trim()
+    if (mergeBase.status == 0 && sha != "") {
+      return { spec: { args: [`${sha}...HEAD`], cwd: null, includeUntracked: null }, base }
+    }
+  }
+  return null
+}

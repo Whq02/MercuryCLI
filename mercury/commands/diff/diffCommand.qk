@@ -1,3 +1,12 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "screen/diff/DiffDialog" }
+function call(): processSlashCommand.Answer uses files, shell, screen {
+  DiffDialog.open(null)
+  if (!chat.popup({ ...settingsPopup.request(DiffDialog.VIEW, "", "", 999, 999), bodyOwnsEscape: true })) {
+    chat.note("/diff opens in the chat screen.")
+  }
+  return "done"
+}
+
+function obey(order: string, history: dialog.Turn[]): processSlashCommand.Answer uses files, shell, screen, clock {
+  DiffDialog.obey(order, history)
+  return "done"
 }

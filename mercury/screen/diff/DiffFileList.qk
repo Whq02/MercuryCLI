@@ -1,0 +1,53 @@
+function plural(count: int, word: string): string {
+  return count == 1 ? word : `${word}s`
+}
+
+function fileStats(tok: mercuryTokens.Tokens, file: useDiffData.DiffFile, selected: bool): string {
+  const ink = (text: string, tone: int | null, bold: bool, italic: bool, dim: bool): string => style.paint(text, { ...(tone == null ? style.plain() : color.ink(tone)), bold, italic, dim: dim && !selected, inverse: selected })
+  if (file.isUntracked) {
+    return ink("untracked", null, false, true, true)
+  }
+  if (file.isBinary) {
+    return ink("Binary file", null, false, true, true)
+  }
+  if (file.isLargeFile) {
+    return ink("Large file modified", null, false, true, true)
+  }
+  let out = ""
+  if (file.linesAdded > 0) {
+    out += ink(`+${file.linesAdded}`, selected ? null : tok.success, selected, false, false)
+  }
+  if (file.linesAdded > 0 && file.linesRemoved > 0) {
+    out += ink(" ", null, false, false, false)
+  }
+  if (file.linesRemoved > 0) {
+    out += ink(`-${file.linesRemoved}`, selected ? null : tok.failure, selected, false, false)
+  }
+  if (file.isTruncated) {
+    out += ink(" (truncated)", null, false, false, true)
+  }
+  return out
+}
+
+function DiffFileList(tok: mercuryTokens.Tokens, files: useDiffData.DiffFile[], selectedIndex: int, visibleRows: int, listWidth: int): string[] {
+  if (files.length == 0) {
+    return [ThemedText.dimColor("No changed files")]
+  }
+  const win = paneWindow.paneWindow(files.length, selectedIndex, visibleRows)
+  const maxPathWidth = max(20, listWidth - 16 - 3 - 4)
+  let rows: string[] = []
+  if (win.above > 0) {
+    rows.push(color.paint(` \u{2191} ${win.above} more ${plural(win.above, "file")}`, tok.textMuted))
+  }
+  for (let i = win.start; i < win.end; i += 1) {
+    const file = files[i]
+    const selected = i == selectedIndex
+    const name = style.paint(`${selected ? "\u{276f} " : "  "}${truncate.truncateStartToWidth(wrap.plain(file.path), maxPathWidth)}`, { ...style.plain(), bold: selected, inverse: selected })
+    const stats = fileStats(tok, file, selected)
+    rows.push(name + glyphs.padTo("", max(1, listWidth - wrap.width(name) - wrap.width(stats))) + stats)
+  }
+  if (win.below > 0) {
+    rows.push(color.paint(` \u{2193} ${win.below} more ${plural(win.below, "file")}`, tok.textMuted))
+  }
+  return rows
+}

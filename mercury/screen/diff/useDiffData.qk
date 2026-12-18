@@ -1,0 +1,32 @@
+const TRUNCATION_LINE_LIMIT = 400
+
+type DiffFile = { path: string, linesAdded: int, linesRemoved: int, isBinary: bool, isLargeFile: bool, isTruncated: bool, isUntracked: bool }
+
+type DiffData = { stats: gitDiff.GitDiffStats | null, files: DiffFile[], hunks: Map<string, diff.StructuredPatchHunk[]>, loading: bool, error: string }
+
+function classify(result: gitDiff.GitDiffResult, hunks: Map<string, diff.StructuredPatchHunk[]>): DiffFile[] {
+  let found: DiffFile[] = []
+  for (const path of result.order) {
+    const stats = result.perFileStats.get(path)
+    if (stats == null) {
+      continue
+    }
+    const fileHunks = hunks.get(path) ?? []
+    const isLargeFile = !stats.isUntracked && !stats.isBinary && fileHunks.length == 0
+    found.push({ path, linesAdded: stats.linesAdded, linesRemoved: stats.linesRemoved, isBinary: stats.isBinary, isLargeFile, isTruncated: !isLargeFile && !stats.isBinary && stats.linesAdded + stats.linesRemoved > TRUNCATION_LINE_LIMIT, isUntracked: stats.isUntracked })
+  }
+  return found.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+}
+
+function loading(): DiffData {
+  return { stats: null, files: [], hunks: new Map(), loading: true, error: "" }
+}
+
+function useDiffData(spec: gitDiff.GitDiffSpec, here: string): DiffData uses files, shell {
+  const result = gitDiff.fetchGitDiffFor(spec, here)
+  if (result == null) {
+    return { stats: null, files: [], hunks: new Map(), loading: false, error: "" }
+  }
+  const hunks = gitDiff.fetchGitDiffHunksFor(spec, here)
+  return { stats: result.stats, files: classify(result, hunks), hunks, loading: false, error: "" }
+}

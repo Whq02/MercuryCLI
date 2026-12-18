@@ -1,0 +1,109 @@
+const PREVIEW_MAX_CHARS = 30
+
+type TurnFile = { filePath: string, hunks: diff.StructuredPatchHunk[], isNewFile: bool, linesAdded: int, linesRemoved: int }
+
+type TurnDiff = { turnIndex: int, userPromptPreview: string, timestamp: int, files: TurnFile[], filesChanged: int, linesAdded: int, linesRemoved: int }
+
+function previewPrompt(turn: dialog.Turn): string {
+  let said = ""
+  for (const part of turn.parts) {
+    if (part.kind == "text" && part.meta != true) {
+      said = part.text
+    }
+  }
+  const collapsed = said.trim().split("\n").join(" ").split("\t").join(" ").split(" ").filter(word => word != "").join(" ")
+  return collapsed.length <= PREVIEW_MAX_CHARS ? collapsed : `${collapsed.slice(0, utf8.start(collapsed, PREVIEW_MAX_CHARS - 1))}\u{2026}`
+}
+
+function countHunkLines(hunks: diff.StructuredPatchHunk[]): [int, int] {
+  let added = 0
+  let removed = 0
+  for (const hunk of hunks) {
+    for (const line of hunk.lines) {
+      added += line.startsWith("+") ? 1 : 0
+      removed += line.startsWith("-") ? 1 : 0
+    }
+  }
+  return [added, removed]
+}
+
+function extractFileEdit(result: json.Value): TurnFile | null {
+  const filePath = wirecore.at(result, "filePath")
+  if (filePath == null || filePath.kind != "string") {
+    return null
+  }
+  const patch = UserToolSuccessMessage.hunksOf(result)
+  const content = wirecore.at(result, "content")
+  const created = wirecore.text(result, "type") == "create" && content != null && content.kind == "string" ? content.string : null
+  const hunks = patch.length > 0 ? patch : created != null ? [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: created.split("\n").length, lines: created.split("\n").map(line => `+${line}`) }] : []
+  return hunks.length == 0 ? null : { filePath: filePath.string, hunks, isNewFile: created != null, linesAdded: 0, linesRemoved: 0 }
+}
+
+function finalized(turnIndex: int, preview: string, at: int, files: TurnFile[]): TurnDiff {
+  let added = 0
+  let removed = 0
+  for (const file of files) {
+    added += file.linesAdded
+    removed += file.linesRemoved
+  }
+  return { turnIndex, userPromptPreview: preview, timestamp: at, files, filesChanged: files.length, linesAdded: added, linesRemoved: removed }
+}
+
+function useTurnDiffs(history: dialog.Turn[]): TurnDiff[] {
+  let done: TurnDiff[] = []
+  let counter = 0
+  let open = false
+  let preview = ""
+  let at = 0
+  let files: TurnFile[] = []
+  for (const turn of history) {
+    if (turn.role != "user") {
+      continue
+    }
+    const results = turn.parts.filter(part => part.kind == "result")
+    if (results.length == 0) {
+      if (turn.parts.every(part => part.kind == "text" && part.meta == true)) {
+        continue
+      }
+      if (open && files.length > 0) {
+        done.push(finalized(counter, preview, at, files))
+      }
+      counter += 1
+      open = true
+      preview = previewPrompt(turn)
+      at = turn.at ?? 0
+      files = []
+      continue
+    }
+    if (!open) {
+      continue
+    }
+    for (const part of results) {
+      const extracted = part.kind == "result" ? extractFileEdit(part.toolUseResult ?? null) : null
+      if (extracted == null) {
+        continue
+      }
+      const [added, removed] = countHunkLines(extracted.hunks)
+      let known = -1
+      for (let i = 0; i < files.length && known < 0; i += 1) {
+        known = files[i].filePath == extracted.filePath ? i : -1
+      }
+      if (known >= 0) {
+        files[known].hunks = files[known].hunks.concat(extracted.hunks)
+        files[known].linesAdded += added
+        files[known].linesRemoved += removed
+        files[known].isNewFile = files[known].isNewFile || extracted.isNewFile
+      } else {
+        files.push({ ...extracted, linesAdded: added, linesRemoved: removed })
+      }
+    }
+  }
+  let result: TurnDiff[] = []
+  if (open && files.length > 0) {
+    result.push(finalized(counter, preview, at, files))
+  }
+  for (let i = done.length - 1; i >= 0; i -= 1) {
+    result.push(done[i])
+  }
+  return result
+}

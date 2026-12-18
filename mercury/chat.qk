@@ -272,6 +272,10 @@ door function atlasNoticed(text: string) {
   }
 }
 
+door function history(): dialog.Turn[] {
+  return app == null ? [] : app.state.history
+}
+
 door function popupOpen(view: string): bool {
   if (app == null) {
     return false

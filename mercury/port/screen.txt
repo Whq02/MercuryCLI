@@ -534,3 +534,11 @@ src/screen/messages/UserImageMessage.tsx -> mercury/screen/messages/UserImageMes
 src/screen/messages/UserTextMessage.tsx -> mercury/screen/messages/Messages.qk (folded: userText dispatches a user line to its row)
 src/screen/effects/useBlink.ts -> mercury/screen/effects/useBlink.qk
 src/screen/cockpit/repoSurfaceMap.ts -> mercury/screen/cockpit/repoSurfaceMap.qk
+src/screen/diff/DiffDialog.tsx -> mercury/screen/diff/DiffDialog.qk
+src/screen/diff/diff-dialog/views.tsx -> mercury/screen/diff/diff-dialog/diffDialogViews.qk
+src/screen/diff/gitDiff.ts -> mercury/screen/diff/gitDiff.qk
+src/screen/diff/diffSources.ts -> mercury/screen/diff/diffSources.qk
+src/screen/diff/useTurnDiffs.ts -> mercury/screen/diff/useTurnDiffs.qk
+src/screen/diff/DiffFileList.tsx -> mercury/screen/diff/DiffFileList.qk
+src/screen/diff/DiffDetailView.tsx -> mercury/screen/diff/DiffDetailView.qk
+src/screen/diff/useDiffData.ts -> mercury/screen/diff/useDiffData.qk

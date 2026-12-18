@@ -6,6 +6,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order == Config.ORDER) return Config.obey()
   if (order == exitCommand.ORDER) return exitCommand.quit()
   if (order.startsWith(healthCommand.ORDER)) return healthCommand.obey(order.slice(healthCommand.ORDER.length))
+  if (order.startsWith(DiffDialog.ORDER)) return diffCommand.obey(order.slice(DiffDialog.ORDER.length), chat.history())
   if (order == MercuryFilesMenu.ORDER) return MercuryFilesMenu.obey()
   if (order == MemoryCentreView.ORDER) return MemoryCentreView.obey()
   if (order.startsWith(caching.ORDER)) return caching.obey(order.slice(caching.ORDER.length))
