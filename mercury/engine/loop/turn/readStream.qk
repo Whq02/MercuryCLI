@@ -29,7 +29,8 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
     chat.crewed(crew.asking(crewmate, streamIdleBudget.firstByteBudgetMs(cold, promptTokens, streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null), null), clock.now()))
   }
   let headed = crewmate == ""
-  let stream = callModelRouter.routedCallModel(target, request, account, typed, road) catch (e: modelaccess.Unsigned) {
+  const dumpDir = dumpPrompts.wireDumpDir()
+  let stream = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
     runnerRows.waited(clock.now())
     return withRetry.problem("auth", e.why)
   }
@@ -76,6 +77,10 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   providerUsage.recordRateHeaders(road.kind, stream.headers, clock.now())
   const reply = driver.finish(stream)
   driver.close(stream)
+  const tapped = stream.dump
+  if (dumpDir != null && tapped != null) {
+    dumpPrompts.recordWireRequest(dumpDir, tapped, stream.fault, clock.now())
+  }
   if (newline) {
     screen.print("")
   }
