@@ -490,3 +490,4 @@ src/tools/lsp/workspace/toml.ts -> mercury/tools/lsp/workspace/tomlRead.qk
 src/tools/crewmate/call/cwd.ts -> mercury/tools/crewmate/call/crewmateCall.qk (folded: the folder check and the ask before a crewmate starts outside the session folder)
 src/tools/lsp/mercury-ops/pythonRefactor.ts -> mercury/tools/lsp/mercury-ops/pythonRefactor.qk
 src/tools/lsp/mercury-ops/refactorSyntax.ts -> mercury/tools/lsp/mercury-ops/refactorSyntax.qk
+src/tools/lsp/mercury-ops/fixDiagnostic.ts -> not needed: no tool reaches it in today's (lspEngineOperation never names fixDiagnostic)
