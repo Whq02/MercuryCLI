@@ -4,7 +4,7 @@ function road(lane: string): laneRoad.LaneRoad | null {
   return laneRoads.LANE_ROADS.find(each => each.lane == lane)
 }
 
-function admit(target: route.Target, now: int): Admitted uses files, shell, network, secrets {
+function admit(target: route.Target, request: dialog.Request, now: int): Admitted uses files, shell, network, secrets {
   const line = route.lane(target.family)
   const lane = road(target.family)
   if (line == null || lane == null) {
@@ -12,25 +12,43 @@ function admit(target: route.Target, now: int): Admitted uses files, shell, netw
   }
   const label = line.label ?? target.family
   const id = lane.wireId(target.model)
-  if (!lane.textModel(id)) {
+  const own = lane.admit
+  if (own == null && !lane.textModel(id)) {
     return { refusal: `${label} requires a text model qualified as ${target.family}/<id>; /model lists the available text models.`, kind: "bad_request", target }
   }
-  const variant = flags(lane, id)
   if (!compatRoadAccounts.keyed(target.family)) {
-    return { refusal: "", kind: "", target: { ...target, model: id, variant } }
+    return { refusal: "", kind: "", target: { ...target, model: id, variant: flags(lane, id) } }
   }
   compatRoadCatalogue.readIfPending(target.family, now)
   const snapshot = compatRoadCatalogue.held(target.family)
-  const listed = compatRoadCatalogue.listedModel(target.family, snapshot, id)
+  const verdict = own == null ? pinned(target.family, label, lane, id, snapshot) : own(id, snapshot, compatRoadAccounts.accountLabel(target.family))
+  if (verdict.refusal != "") {
+    return { refusal: verdict.refusal, kind: verdict.kind, target }
+  }
+  const tools = lane.toolRefusal
+  const refused = tools == null || request.tools.length == 0 ? "" : tools(verdict.model)
+  if (refused != "") {
+    return { refusal: refused, kind: "bad_request", target }
+  }
+  return { refusal: "", kind: "", target: { ...target, model: verdict.model, variant: flags(lane, verdict.model) } }
+}
+
+type Verdict = { refusal: string, kind: string, model: string }
+
+function pinned(family: string, label: string, lane: laneRoad.LaneRoad, id: string, snapshot: compatRoadCatalogue.Snapshot | null): Verdict {
+  const listed = compatRoadCatalogue.listedModel(family, snapshot, id)
   const lastError = snapshot?.lastError ?? ""
   const refused = lastError.includes("refused the credential")
-  const empty = snapshot != null && catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError) == "empty"
-  const pinned = lane.pin(id)
-  const known = snapshot != null && snapshot.fetchedAtMs > 0 ? listed != null : pinned != null
+  const pin = lane.pin(id)
+  const known = snapshot != null && snapshot.fetchedAtMs > 0 ? listed != null : pin != null
   if (refused || !known) {
-    return { refusal: empty ? catalogueBody.EMPTY_CATALOGUE : refused ? `${lastError} \u{2014} /logins ${target.family} replaces the key.` : `${label} model '${id}' is not on the available text list; /model refreshes it.`, kind: refused ? "auth" : "bad_request", target }
+    return { refusal: empty(snapshot) ? catalogueBody.EMPTY_CATALOGUE : refused ? `${lastError} \u{2014} /logins ${family} replaces the key.` : `${label} model '${id}' is not on the available text list; /model refreshes it.`, kind: refused ? "auth" : "bad_request", model: id }
   }
-  return { refusal: "", kind: "", target: { ...target, model: listed?.id ?? pinned?.id ?? id, variant } }
+  return { refusal: "", kind: "", model: listed?.id ?? pin?.id ?? id }
+}
+
+function empty(snapshot: compatRoadCatalogue.Snapshot | null): bool {
+  return snapshot != null && catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError) == "empty"
 }
 
 function flags(lane: laneRoad.LaneRoad, id: string): string {
@@ -52,7 +70,6 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
   const conversationKey = toolEconomy.conversationRosterKey(owner, request.history, target.model)
   const extras = lane.extras({ wireModel: target.model, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.effort != "none", maxOutputTokensOverride: request.maxOutput > 0 ? request.maxOutput : null, conversationKey, session: processState.getSessionId(), owner })
-  const written = json.stringify(extras)
   const headers = lane.headers
-  return { ...request, extra: written.slice(1, written.length - 1), extraHeaders: headers == null ? null : headers(conversationKey) }
+  return { ...request, extra: json.stringify(extras), extraHeaders: headers == null ? null : headers(conversationKey) }
 }

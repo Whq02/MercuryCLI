@@ -5,6 +5,7 @@ type Lane = {
   moreBases?: string[][],
   label?: string,
   envKeys?: string[],
+  storedLabel?: string,
   credentialHint?: string,
   authRemedy?: string,
   billingRemedy?: string,

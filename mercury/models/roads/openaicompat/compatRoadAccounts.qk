@@ -29,3 +29,13 @@ door function keyed(lane: string): bool uses secrets {
     return false
   }
 }
+
+door function accountLabel(lane: string): string uses secrets {
+  const line = route.lane(lane)
+  for (const name of line?.envKeys ?? []) {
+    if (secrets.env(name) != null) {
+      return `${name} (env)`
+    }
+  }
+  return line?.storedLabel ?? lane
+}

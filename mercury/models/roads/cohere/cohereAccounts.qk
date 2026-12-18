@@ -1,5 +1,0 @@
-const COHERE_API_BASE = "https://api.cohere.ai/compatibility/v1"
-
-function cohereApiBase(): string {
-  return COHERE_API_BASE
-}

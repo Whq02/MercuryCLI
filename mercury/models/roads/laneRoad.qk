@@ -13,4 +13,6 @@ type LaneRoad = {
   tally: bool,
   replay?: bool,
   headers?: (conversationKey: string) => Map<string, string>,
+  admit?: (id: string, snapshot: compatRoadCatalogue.Snapshot | null, account: string) => compatChatCallModel.Verdict,
+  toolRefusal?: (model: string) => string,
 }
