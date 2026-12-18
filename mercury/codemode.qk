@@ -4,6 +4,8 @@ const TOOL: tool.Tool = { name: "quick", description: prompts.QUICK_DESCRIPTION,
 
 const GLANCE = 100
 
+type Asked = { job: Job<evalBridge.Served fails Closed | files.Denied | files.Exists | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted> | null, reply: string }
+
 type Ran = { status: "ok" | "error" | "cancelled", code: int, stdout: evalContracts.EvalStreamCapture, stderr: evalContracts.EvalStreamCapture, displays: evalContracts.EvalDisplay[], annotations: string[], runtimeMs: int, bridgeMs: int, spillPath?: string, bridgeTools: { calls: int, elapsedMs: int, made: evalContracts.EvalBridgeCall[] } }
 
 function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
@@ -88,32 +90,50 @@ door function launch(id: string, image: string, path: string, confined: bool, li
       outputSink.push(err, seen.stderr)
       pending += seen.stdout
       let nl = pending.indexOf("\n")
+      let queue: Asked[] = []
       while (nl >= 0) {
         const line = pending.slice(0, nl)
         pending = pending.slice(nl + 1)
         if (line.startsWith(mark)) {
-          const from = clock.now()
-          const waited = toolExecution.askedMs(use.seat)
-          let reply = ""
           try {
             const frame = json.parse(line.slice(mark.length))
             if (frame != null && frame.kind == "map") {
               const kind = frame.map.get("kind")
-              reply = evalBridge.serve(bridge, kind != null && kind.kind == "string" ? kind.string : "", frame.map.get("payload"))
+              queue.push({ job: spawn evalBridge.serveAlone(bridge, kind != null && kind.kind == "string" ? kind.string : "", frame.map.get("payload")), reply: "" })
+            } else {
+              queue.push({ job: null, reply: "" })
             }
           } catch (e: json.BadJson) {
-            reply = evalBridge.replyLine(evalBridge.refused("the bridge frame was not JSON", "error"))
-          }
-          bridgeMs += clock.now() - from
-          askMs += toolExecution.askedMs(use.seat) - waited
-          try {
-            shell.write(child, `${reply}\n`)
-          } catch (e: shell.Closed) {
+            queue.push({ job: null, reply: evalBridge.replyLine(evalBridge.refused("the bridge frame was not JSON", "error")) })
           }
         } else {
           outputSink.push(out, `${line}\n`)
         }
         nl = pending.indexOf("\n")
+      }
+      if (queue.length > 0) {
+        const from = clock.now()
+        const waited = toolExecution.askedMs(use.seat)
+        const base = bridge
+        for (const asked of queue) {
+          let reply = asked.reply
+          const job = asked.job
+          if (job != null) {
+            try {
+              const served = await job
+              evalBridge.merge(bridge, served.bridge, base)
+              reply = served.reply
+            } catch (e: Fault) {
+              reply = evalBridge.replyLine(evalBridge.refused(`${e.what} at ${e.at}`, "error"))
+            }
+          }
+          try {
+            shell.write(child, `${reply}\n`)
+          } catch (e: shell.Closed) {
+          }
+        }
+        bridgeMs += clock.now() - from
+        askMs += toolExecution.askedMs(use.seat) - waited
       }
       code = seen.code
     } catch (e: shell.TimedOut) {
