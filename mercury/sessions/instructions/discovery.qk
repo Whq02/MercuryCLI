@@ -34,37 +34,12 @@ function normalizePathForComparison(filePath: string): string uses files {
   return system == "windows" ? normal.toLowerCase() : normal
 }
 
-function folded(path: string): string uses files {
-  let out = fsOperations.style() == "windows" ? path.split("\\").join("/") : path
-  if (out.startsWith("/private/var/")) {
-    out = `/var/${out.slice(13)}`
-  }
-  if (out == "/private/tmp" || out.startsWith("/private/tmp/")) {
-    out = `/tmp${out.slice(12)}`
-  }
-  return out.toLowerCase()
-}
-
-function pathInWorkingPath(path: string, workingPath: string): bool uses files {
-  const inner = folded(path).split("/").filter(part => part != "")
-  const outer = folded(workingPath).split("/").filter(part => part != "")
-  if (outer.length > inner.length) {
-    return false
-  }
-  for (let i = 0; i < outer.length; i += 1) {
-    if (inner[i] != outer[i]) {
-      return false
-    }
-  }
-  return true
-}
-
 function shareRooted(path: string): bool uses files {
   return fsOperations.style() == "windows" && (path.startsWith("\\\\") || path.startsWith("//") || path.startsWith("\\/") || path.startsWith("/\\"))
 }
 
 function withinInstructionDir(path: string, dir: string): bool uses files {
-  return shareRooted(path) == shareRooted(dir) && pathInWorkingPath(path, dir)
+  return shareRooted(path) == shareRooted(dir) && filesystem.pathInWorkingPath(path, dir)
 }
 
 function pathInInstructionRoots(path: string): bool uses files, shell {

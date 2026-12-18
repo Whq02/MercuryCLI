@@ -75,3 +75,5 @@ src/sessions/transcripts/sessionListings.ts -> mercury/sessions/transcripts/sess
 src/sessions/transcripts/resumeMiss.ts -> mercury/sessions/transcripts/resumeMiss.qk
 src/sessions/mneme/lastSession.ts -> mercury/sessions/mneme/lastSession.qk
 src/sessions/mneme/lineageSession.ts -> mercury/sessions/mneme/lineage.qk (noteRetained, noteCorrected, noteFileTouched, noteSessionEngine beside the session's open and close; reconciling interrupted entries waits on the daemon's worker files)
+src/sessions/instructions/instructionFiles.ts -> mercury/sessions/instructions/instructionFiles.qk
+src/sessions/instructions/listing.ts -> mercury/sessions/instructions/listing.qk

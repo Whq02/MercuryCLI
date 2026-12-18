@@ -160,7 +160,7 @@ function walkRootChain(conventions: instructionContracts.InstructionConvention[]
   const dirs = adaptersIndex.chainOf(chainRoot)
   const gitTop = gitRoot.findGitRoot(chainRoot)
   const canonicalRoot = git.findCanonicalGitRoot(chainRoot)
-  const isNestedWorktree = gitTop != null && canonicalRoot != null && discovery.normalizePathForComparison(gitTop) != discovery.normalizePathForComparison(canonicalRoot) && discovery.pathInWorkingPath(gitTop, canonicalRoot)
+  const isNestedWorktree = gitTop != null && canonicalRoot != null && discovery.normalizePathForComparison(gitTop) != discovery.normalizePathForComparison(canonicalRoot) && filesystem.pathInWorkingPath(gitTop, canonicalRoot)
   const own = adaptersIndex.folderSources(chainRoot)
   const composeFallback = fallback.length > 0 && !adaptersIndex.hasPrimaryProjectFile(primary, dirs)
   if (composeFallback) {
@@ -178,7 +178,7 @@ function walkRootChain(conventions: instructionContracts.InstructionConvention[]
   const localOn = checkoutInstructions.checkoutInstructionsOn("localSettings")
   for (let at = dirs.length - 1; at >= 0; at -= 1) {
     const dir = dirs[at]
-    const skipProject = isNestedWorktree && canonicalRoot != null && gitTop != null && discovery.pathInWorkingPath(dir, canonicalRoot) && !discovery.pathInWorkingPath(dir, gitTop)
+    const skipProject = isNestedWorktree && canonicalRoot != null && gitTop != null && filesystem.pathInWorkingPath(dir, canonicalRoot) && !filesystem.pathInWorkingPath(dir, gitTop)
     if (projectOn && !skipProject) {
       for (const convention of set) {
         if (!adaptersIndex.reads(own, convention, dir) || (convention.nearestOnly && out.nearestHolders.get(convention.id) != dir)) {
@@ -357,4 +357,129 @@ function getInstructionSliceForProfile(asked: instructionContracts.InstructionPr
   const walked = walkConventions(compositionOrder.conventionsForProfile(resolution.resolved), false)
   const composed = composeInstructionPrompt(walked.entries)
   return { instructionPrompt: composed == "" ? null : composed, bundle: buildInstructionBundle(walked.entries, resolution, "mercury", walked.skippedDuplicates, walked.diagnostics) }
+}
+
+function getManagedAndUserConditionalInstructionRules(targetPath: string, mut processedPaths: Map<string, bool>): instructionContracts.InstructionSourceEntry[] uses files, shell {
+  getInstructionFiles()
+  const conventions = activeConventions()
+  let w = discovery.walk()
+  w.processed = processedPaths
+  let results: instructionContracts.InstructionSourceEntry[] = []
+  for (const convention of conventions) {
+    const managedRulesDir = nativeSource.managedRulesDir(convention)
+    if (managedRulesDir != null) {
+      results = results.concat(discovery.processConditionedRules(convention, targetPath, managedRulesDir, "Managed", "no", w))
+    }
+  }
+  if (settingSources.isSettingSourceEnabled("userSettings")) {
+    for (const convention of conventions) {
+      for (const userRulesDir of nativeSource.userRulesDirs(convention)) {
+        results = results.concat(discovery.processConditionedRules(convention, targetPath, userRulesDir, "User", "yes", w))
+      }
+    }
+  }
+  const state = getInstructionCompositionState()
+  for (const named of state.namedRules) {
+    results = results.concat(discovery.processConditionedRules(named.convention, targetPath, named.rulesDir, "User", "yes", w).map(entry => ({ ...entry, namedBy: named.by })))
+  }
+  for (const entry of state.importedScoped) {
+    const normalized = discovery.normalizePathForComparison(entry.path)
+    if (!w.processed.has(normalized) && discovery.importedRuleGoverns(entry, targetPath)) {
+      w.processed.set(normalized, true)
+      results.push(entry)
+    }
+  }
+  processedPaths = w.processed
+  return results
+}
+
+function getInstructionFilesForNestedDirectory(dir: string, targetPath: string, mut processedPaths: Map<string, bool>): instructionContracts.InstructionSourceEntry[] uses files, shell {
+  if (checkoutInstructions.checkoutInstructionsHeld()) {
+    return []
+  }
+  getInstructionFiles()
+  const state = getInstructionCompositionState()
+  const conventions = activeConventions()
+  const primary = conventions.filter(c => !c.fallback)
+  const fallback = conventions.filter(c => c.fallback)
+  const useFallback = state.fallbackComposed && fallback.length > 0 && !adaptersIndex.hasPrimaryProjectFile(primary, [dir])
+  const selected = useFallback ? [...fallback, ...primary] : primary
+  const own = adaptersIndex.folderSources(paths.normalize(fsOperations.style(), processState.getOriginalCwd()))
+  const approved = configProjectConfig.getCurrentProjectConfig().get("hasExternalIncludesApproved")
+  const external: discovery.External = approved != null && approved.kind == "bool" && approved.bool ? "yes" : "no"
+  const projectOn = checkoutInstructions.checkoutInstructionsOn("projectSettings")
+  let w = discovery.walk()
+  w.processed = processedPaths
+  let results: instructionContracts.InstructionSourceEntry[] = []
+  for (const convention of selected) {
+    if (!adaptersIndex.reads(own, convention, dir)) {
+      continue
+    }
+    let convEntries: instructionContracts.InstructionSourceEntry[] = []
+    if (projectOn) {
+      for (const projectPath of adaptersIndex.guides(own, convention, dir)) {
+        convEntries = convEntries.concat(discovery.processInstructionFile(convention, projectPath, "Project", external, 0, null, [], w))
+      }
+    }
+    if (checkoutInstructions.checkoutInstructionsOn("localSettings")) {
+      for (const localPath of adaptersIndex.within(own, convention, dir, nativeSource.localDirFiles(convention, dir))) {
+        convEntries = convEntries.concat(discovery.processInstructionFile(convention, localPath, "Local", external, 0, null, [], w))
+      }
+    }
+    if (projectOn) {
+      let seen = discovery.walk()
+      for (const key of w.processed.keys()) {
+        seen.processed.set(key, true)
+      }
+      for (const rulesDir of adaptersIndex.rules(own, convention, dir)) {
+        convEntries = convEntries.concat(rulesOf(convention, rulesDir, "Project", "no", seen))
+        convEntries = convEntries.concat(discovery.processConditionedRules(convention, targetPath, rulesDir, "Project", "no", w))
+      }
+      for (const key of seen.processed.keys()) {
+        w.processed.set(key, true)
+      }
+      w.diagnostics = w.diagnostics.concat(seen.diagnostics)
+    }
+    for (const entry of convEntries) {
+      if (entry.anchor == null || discovery.importedRuleGoverns(entry, targetPath)) {
+        results.push(entry)
+      }
+    }
+  }
+  processedPaths = w.processed
+  return results
+}
+
+function getConditionalInstructionRulesForCwdLevelDirectory(dir: string, targetPath: string, mut processedPaths: Map<string, bool>): instructionContracts.InstructionSourceEntry[] uses files, shell {
+  if (checkoutInstructions.checkoutInstructionsHeld()) {
+    return []
+  }
+  getInstructionFiles()
+  if (!checkoutInstructions.checkoutInstructionsOn("projectSettings")) {
+    return []
+  }
+  const state = getInstructionCompositionState()
+  const system = fsOperations.style()
+  const resolvedDir = paths.normalize(system, dir)
+  const own = adaptersIndex.folderSources(paths.normalize(system, processState.getOriginalCwd()))
+  let w = discovery.walk()
+  w.processed = processedPaths
+  let seenDigests: string[] = []
+  let results: instructionContracts.InstructionSourceEntry[] = []
+  for (const convention of activeConventions()) {
+    if ((convention.fallback && !state.fallbackComposed) || !adaptersIndex.reads(own, convention, resolvedDir) || (convention.nearestOnly && state.nearestHolders.get(convention.id) != resolvedDir)) {
+      continue
+    }
+    for (const rulesDir of adaptersIndex.rules(own, convention, resolvedDir)) {
+      for (const entry of discovery.processConditionedRules(convention, targetPath, rulesDir, "Project", "no", w)) {
+        const digest = hash.sha256Hex(entry.content)
+        if (!seenDigests.includes(digest)) {
+          seenDigests.push(digest)
+          results.push(entry)
+        }
+      }
+    }
+  }
+  processedPaths = w.processed
+  return results
 }

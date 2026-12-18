@@ -30,7 +30,7 @@ function reachOf(own: Own, convention: instructionContracts.InstructionConventio
     return "all"
   }
   const sep = nativeSource.sep()
-  const personal = discovery.pathInWorkingPath(own.home, dir) || own.home.startsWith(dir.endsWith(sep) ? dir : `${dir}${sep}`)
+  const personal = filesystem.pathInWorkingPath(own.home, dir) || own.home.startsWith(dir.endsWith(sep) ? dir : `${dir}${sep}`)
   const held = names.some(name => fsOperations.exists(nativeSource.join(dir, [name])))
   if ((personal && dir != own.start) || !held) {
     return "none"
