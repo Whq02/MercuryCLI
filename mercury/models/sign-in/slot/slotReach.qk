@@ -1,5 +1,3 @@
-const FETCH_DEFAULTS: string[][] = [["accept", "*/*"], ["accept-language", "*"], ["sec-fetch-mode", "cors"]]
-
 const REDIRECT_STATUSES = [301, 302, 303, 307, 308]
 const REDIRECT_CEILING = 5
 const CARRIED_TO_ANOTHER_ORIGIN = ["accept", "accept-language", "user-agent"]
@@ -101,18 +99,13 @@ function signInFetch(signIn: signInList.SignIn, fields: Map<string, string>, met
       fail slotSignIn.Failed { message: refusal }
     }
     let wire: Map<string, string> = new Map()
-    let named: string[] = []
+    let agent = false
     for (const name in sent) {
       wire.set(name, sent.get(name) ?? "")
-      named.push(name.toLowerCase())
+      agent = agent || name.toLowerCase() == "user-agent"
     }
-    if (!named.includes("user-agent")) {
+    if (!agent) {
       wire.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
-    }
-    for (const [name, value] of FETCH_DEFAULTS) {
-      if (!named.includes(name)) {
-        wire.set(name, value)
-      }
     }
     const answer = fetchDeadline.fetchWithProviderDeadline(signIn.label, deadlineMs, asked, at, wire, carried)
     const location = REDIRECT_STATUSES.includes(answer.status) ? answer.headers.get("location") : null
