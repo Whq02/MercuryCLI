@@ -1,0 +1,130 @@
+type Option = { value: string, label: string, feedback: "" | "accept" | "reject" }
+
+type State = { focused: int, accept: input.Input, reject: input.Input, acceptInputMode: bool, rejectInputMode: bool }
+
+type Pressed = { state: State, chosen: string, feedback: string }
+
+const ACCEPT_PLACEHOLDER = "tell Mercury what to do next"
+const REJECT_PLACEHOLDER = "tell Mercury what to do differently"
+const QUESTION = "Do you want to proceed?"
+
+function start(): State {
+  return { focused: 0, accept: input.create(history.create(0)), reject: input.create(history.create(0)), acceptInputMode: false, rejectInputMode: false }
+}
+
+function inInput(s: State, option: Option): bool {
+  return (option.feedback == "accept" && s.acceptInputMode) || (option.feedback == "reject" && s.rejectInputMode)
+}
+
+function focusedInInputMode(s: State, options: Option[]): bool {
+  return s.focused < options.length && inInput(s, options[s.focused])
+}
+
+function canAmend(s: State, options: Option[]): bool {
+  return s.focused < options.length && options[s.focused].feedback != "" && !inInput(s, options[s.focused])
+}
+
+function hint(s: State, options: Option[]): string {
+  return `\u{2191}\u{2193} choose \u{b7} \u{21b5} confirm \u{b7} esc cancel${canAmend(s, options) ? " \u{b7} tab amend" : ""}`
+}
+
+function focus(s: State, options: Option[], to: int): State {
+  const focused = max(0, min(to, options.length - 1))
+  const next = focused < options.length ? options[focused].feedback : ""
+  return {
+    ...s,
+    focused,
+    acceptInputMode: next != "accept" && s.accept.text.trim() == "" ? false : s.acceptInputMode,
+    rejectInputMode: next != "reject" && s.reject.text.trim() == "" ? false : s.rejectInputMode
+  }
+}
+
+function open(s: State): Pressed {
+  return { state: s, chosen: "", feedback: "" }
+}
+
+function select(s: State, option: Option): Pressed {
+  const raw = option.feedback == "accept" ? s.accept.text : option.feedback == "reject" ? s.reject.text : ""
+  return { state: s, chosen: option.value, feedback: raw.trim() }
+}
+
+function cancel(s: State, options: Option[], cancelValue: string): Pressed {
+  for (const option of options) {
+    if (option.value == cancelValue) {
+      return select(s, option)
+    }
+  }
+  return { state: s, chosen: cancelValue, feedback: "" }
+}
+
+function press(s: State, options: Option[], key: keys.Key, cancelValue: string, width: int): Pressed {
+  if (options.length == 0) {
+    return open(s)
+  }
+  const option = options[max(0, min(s.focused, options.length - 1))]
+  if (key.name == "escape") {
+    return cancel(s, options, cancelValue)
+  }
+  if (key.name == "tab" && !key.shift) {
+    if (option.feedback == "accept") {
+      return open({ ...s, acceptInputMode: !s.acceptInputMode })
+    }
+    if (option.feedback == "reject") {
+      return open({ ...s, rejectInputMode: !s.rejectInputMode })
+    }
+    return open(s)
+  }
+  const typed = key.name == "text" && !key.alt ? key.text : ""
+  if (key.name == "down" || (key.ctrl && typed == "n")) {
+    return open(focus(s, options, s.focused + 1))
+  }
+  if (key.name == "up" || (key.ctrl && typed == "p")) {
+    return open(focus(s, options, s.focused - 1))
+  }
+  if (key.name == "enter") {
+    return select(s, option)
+  }
+  if (inInput(s, option)) {
+    const look = BaseTextInput.look(option.feedback == "accept" ? ACCEPT_PLACEHOLDER : REJECT_PLACEHOLDER, "", 1, 0)
+    if (option.feedback == "accept") {
+      return open({ ...s, accept: input.apply(s.accept, key, width, look).input })
+    }
+    return open({ ...s, reject: input.apply(s.reject, key, width, look).input })
+  }
+  if (typed != "" && !key.ctrl) {
+    const ordinal = parseInt(typed)
+    if (ordinal != null && ordinal >= 1 && ordinal <= options.length) {
+      return select(focus(s, options, ordinal - 1), options[ordinal - 1])
+    }
+    if (typed == "j") {
+      return open(focus(s, options, s.focused + 1))
+    }
+    if (typed == "k") {
+      return open(focus(s, options, s.focused - 1))
+    }
+  }
+  return open(s)
+}
+
+function rows(s: State, options: Option[], width: int, t: mercuryTokens.Tokens): string[] {
+  let out: string[] = []
+  for (let i = 0; i < options.length; i += 1) {
+    const option = options[i]
+    const focused = i == s.focused
+    const lead = `${focused ? glyphs.GLYPH.prompt : " "} ${i + 1}. `
+    if (focused && inInput(s, option)) {
+      const field = option.feedback == "accept" ? s.accept : s.reject
+      const drawn = BaseTextInput.BaseTextInput(field.text, field.at, max(1, width - lead.length), 1, option.feedback == "accept" ? ACCEPT_PLACEHOLDER : REJECT_PLACEHOLDER, "", t.textPrimary, true, null, [], null)
+      out.push(color.ground(glyphs.padTo(color.paint(lead, t.accent) + (drawn.rows.length > 0 ? drawn.rows[0] : ""), width), t.selectionBand))
+    } else if (focused) {
+      out.push(color.ground(glyphs.padTo(color.paint(lead + wrap.plain(option.label), t.accent), width), t.selectionBand))
+    } else {
+      out.push(lead + option.label)
+    }
+  }
+  return out
+}
+
+function PermissionPrompt(question: string, s: State, options: Option[], width: int, t: mercuryTokens.Tokens): string[] {
+  return [style.paint(question, { ...style.plain(), bold: true }), ...rows(s, options, width, t), "", color.paint(hint(s, options), useMercuryTokens.theme().subtle)]
+}
