@@ -11,6 +11,9 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
   if (target.family == "local") {
     return localCallModel.admit(target, now)
   }
+  if (target.family == "qwen") {
+    return qwenCallModel.admit(target, now)
+  }
   const line = route.lane(target.family)
   const lane = road(target.family)
   if (line == null || lane == null) {
@@ -112,6 +115,9 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   if (target.family == "local") {
     return localCallModel.prepared(target, request)
   }
+  if (target.family == "qwen") {
+    return qwenCallModel.prepared(target, request)
+  }
   const lane = road(target.family)
   if (lane == null) {
     return request
@@ -171,12 +177,15 @@ function settled(target: route.Target) {
 
 type Remedy = { auth?: string, billing?: string }
 
-function remedyOf(target: route.Target, signInAuth: string | null): Remedy uses files, shell, secrets {
+function remedyOf(target: route.Target, signInAuth: string | null): Remedy uses files, shell, clock, random, screen, secrets {
   if (target.family == "openai-compat") {
     return compatCallModel.remedy(target)
   }
   if (target.family == "local") {
     return localCallModel.remedy()
+  }
+  if (target.family == "qwen") {
+    return qwenCallModel.remedy()
   }
   const own = road(target.family)?.remedy
   const stated = own == null ? null : own()
@@ -189,6 +198,9 @@ function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy): dial
   }
   if (target.family == "local") {
     return compatWorded(target, fault, remedy, localCallModel.label(target), null)
+  }
+  if (target.family == "qwen") {
+    return compatWorded(target, fault, remedy, "Qwen", null)
   }
   const line = route.lane(target.family)
   const code = fault.code

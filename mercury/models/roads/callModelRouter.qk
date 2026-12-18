@@ -36,7 +36,7 @@ function resolve(model: string, effort: string): Opened fails Refused {
 }
 
 door function signedIn(target: route.Target): string uses secrets {
-  if (target.family == "local" || target.family == "openai-compat") {
+  if (target.family == "local" || target.family == "openai-compat" || target.family == "qwen") {
     return ""
   }
   const id = route.account(target)
@@ -123,8 +123,8 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     if (road.kind == "grok") {
       headers.set("x-grok-model-override", target.model)
     }
-  } else if (target.family == "openai-compat" || target.family == "local") {
-    const key = typed ?? (target.family == "local" ? localCallModel.credential() : compatCallModel.credential(target))
+  } else if (target.family == "openai-compat" || target.family == "local" || target.family == "qwen") {
+    const key = typed ?? (target.family == "local" ? localCallModel.credential() : target.family == "qwen" ? qwenCallModel.credential() : compatCallModel.credential(target))
     if (key != null) {
       headers.set("authorization", `Bearer ${key}`)
     }

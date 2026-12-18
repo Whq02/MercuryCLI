@@ -1,0 +1,283 @@
+const QWEN_ENV_KEY = "DASHSCOPE_API_KEY"
+const QWEN_BASE_OVERRIDE_ENV = "DASHSCOPE_BASE_URL"
+const QWEN_WORKSPACE_ENV = "DASHSCOPE_WORKSPACE_ID"
+const QWEN_CODING_PLAN_KEY_PREFIX = "sk-sp-"
+const QWEN_CONSOLES = "QwenCloud or Model Studio"
+
+type QwenEndpoint = { id: string, label: string, plan: "pay-as-you-go" | "coding-plan" | "token-plan", baseUrl: string }
+
+type QwenKey = { key: string, source: "env" | "stored" }
+
+type QwenAccountRef = { kind: "api-key", label: string, keySource: "env" | "stored" }
+
+type QwenPlanLabel = { kind: "Coding Plan" | "QwenCloud Token Plan", endpoint: string }
+
+const QWEN_SHARED_ENDPOINTS: QwenEndpoint[] = [
+  { id: "singapore", label: "International (Singapore)", plan: "pay-as-you-go", baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1" },
+  { id: "beijing", label: "China (Beijing)", plan: "pay-as-you-go", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1" },
+  { id: "hongkong", label: "China (Hong Kong)", plan: "pay-as-you-go", baseUrl: "https://cn-hongkong.dashscope.aliyuncs.com/compatible-mode/v1" },
+  { id: "qwencloud-token-plan", label: "QwenCloud Token Plan", plan: "token-plan", baseUrl: "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1" },
+  { id: "qwencloud", label: "QwenCloud (pay-as-you-go)", plan: "pay-as-you-go", baseUrl: "https://maas.qwencloudapi.com/compatible-mode/v1" },
+  { id: "coding-intl", label: "Coding Plan (international)", plan: "coding-plan", baseUrl: "https://coding-intl.dashscope.aliyuncs.com/v1" },
+  { id: "coding-cn", label: "Coding Plan (China)", plan: "coding-plan", baseUrl: "https://coding.dashscope.aliyuncs.com/v1" },
+  { id: "token-plan-intl", label: "Token Plan (Singapore)", plan: "token-plan", baseUrl: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1" },
+  { id: "token-plan-cn", label: "Token Plan (Beijing)", plan: "token-plan", baseUrl: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1" },
+]
+
+const WORKSPACE_REGIONS = [
+  ["workspace-singapore", "International (Singapore) workspace", "ap-southeast-1"],
+  ["workspace-virginia", "US (Virginia) workspace", "us-east-1"],
+  ["workspace-beijing", "China (Beijing) workspace", "cn-beijing"],
+  ["workspace-hongkong", "China (Hong Kong) workspace", "cn-hongkong"],
+  ["workspace-frankfurt", "Germany (Frankfurt) workspace", "eu-central-1"],
+  ["workspace-tokyo", "Japan (Tokyo) workspace", "ap-northeast-1"],
+]
+
+let boundBases: Map<string, string> = new Map()
+
+door function boundFor(identity: string): string | null {
+  return boundBases.get(identity)
+}
+
+door function bindFor(identity: string, baseUrl: string) {
+  boundBases.set(identity, baseUrl)
+}
+
+function untrailed(text: string): string {
+  let out = text
+  while (out.endsWith("/")) {
+    out = out.slice(0, out.length - 1)
+  }
+  return out
+}
+
+function nameFits(text: string, longest: int): bool {
+  if (text == "" || text.length > longest) {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    const ok = (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || (c == "-" && i > 0)
+    if (!ok) {
+      return false
+    }
+  }
+  return true
+}
+
+function qwenWorkspaceId(): string | null uses shell {
+  const raw = (shell.env(QWEN_WORKSPACE_ENV) ?? "").trim().toLowerCase()
+  return nameFits(raw, 64) ? raw : null
+}
+
+function qwenEndpointBase(endpoint: QwenEndpoint): string uses shell {
+  const base = untrailed((flagRegistry.flagEnv("MERCURY_QWEN_API_BASE") ?? "").trim())
+  return base != "" ? `${base}/${endpoint.id}` : endpoint.baseUrl
+}
+
+function qwenProbeEndpoints(): QwenEndpoint[] uses shell {
+  const workspace = qwenWorkspaceId()
+  let endpoints: QwenEndpoint[] = []
+  if (workspace != null) {
+    for (const row of WORKSPACE_REGIONS) {
+      endpoints.push({ id: row[0], label: row[1], plan: "pay-as-you-go", baseUrl: `https://${workspace}.${row[2]}.maas.aliyuncs.com/compatible-mode/v1` })
+    }
+  }
+  return endpoints.concat(QWEN_SHARED_ENDPOINTS)
+}
+
+function qwenKeyIsCodingPlan(key: string): bool {
+  return key.trim().toLowerCase().startsWith(QWEN_CODING_PLAN_KEY_PREFIX)
+}
+
+function qwenProbeLane(key: string): QwenEndpoint[] uses shell {
+  const coding = qwenKeyIsCodingPlan(key)
+  return qwenProbeEndpoints().filter(endpoint => (endpoint.id == "qwencloud-token-plan" || endpoint.plan == "coding-plan") == coding)
+}
+
+function qwenEndpointForBase(baseUrl: string): QwenEndpoint | null uses shell {
+  const wanted = untrailed(baseUrl)
+  const listed = qwenProbeEndpoints().find(endpoint => qwenEndpointBase(endpoint) == wanted)
+  if (listed != null) {
+    return listed
+  }
+  const prefix = "https://"
+  const suffix = ".maas.aliyuncs.com/compatible-mode/v1"
+  if (!wanted.startsWith(prefix) || !wanted.endsWith(suffix)) {
+    return null
+  }
+  const host = wanted.slice(prefix.length, wanted.length - suffix.length)
+  const dot = host.indexOf(".")
+  if (dot < 0 || !nameFits(host.slice(0, dot), 64)) {
+    return null
+  }
+  const region = host.slice(dot + 1)
+  for (const row of WORKSPACE_REGIONS) {
+    if (row[2] == region) {
+      return { id: row[0], label: row[1], plan: "pay-as-you-go", baseUrl: wanted }
+    }
+  }
+  return null
+}
+
+function qwenListAnswersEveryCaller(baseUrl: string): bool uses shell {
+  return qwenEndpointForBase(baseUrl)?.plan == "coding-plan"
+}
+
+function bareHost(baseUrl: string): string {
+  const rest = baseUrl.startsWith("https://") ? baseUrl.slice(8) : baseUrl.startsWith("http://") ? baseUrl.slice(7) : baseUrl
+  return untrailed(rest)
+}
+
+function qwenEndpointLabelOf(baseUrl: string): string uses shell {
+  return qwenEndpointForBase(baseUrl)?.label ?? bareHost(baseUrl)
+}
+
+function qwenEndpointConsole(endpoint: QwenEndpoint): string {
+  return endpoint.id == "qwencloud" || endpoint.id == "qwencloud-token-plan" ? "QwenCloud" : "Model Studio"
+}
+
+function qwenConsoleOfBase(baseUrl: string | null): string | null uses shell {
+  const endpoint = baseUrl == null ? null : qwenEndpointForBase(baseUrl)
+  return endpoint == null ? null : qwenEndpointConsole(endpoint)
+}
+
+function qwenConsoleWords(origin: string | null): string {
+  return origin ?? QWEN_CONSOLES
+}
+
+function qwenConsolePage(origin: string | null): string {
+  if (origin == "QwenCloud") {
+    return "qwencloud.com"
+  }
+  if (origin == "Model Studio") {
+    return "modelstudio.console.alibabacloud.com (Usage & Billing)"
+  }
+  return "qwencloud.com or modelstudio.console.alibabacloud.com (Usage & Billing)"
+}
+
+function qwenEndpointWhere(baseUrl: string): string uses shell {
+  const endpoint = qwenEndpointForBase(baseUrl)
+  if (endpoint == null) {
+    return bareHost(baseUrl)
+  }
+  return qwenEndpointConsole(endpoint) == "QwenCloud" ? endpoint.label : `Model Studio ${endpoint.label}`
+}
+
+function qwenBaseOverride(): string | null uses shell {
+  const raw = (shell.env(QWEN_BASE_OVERRIDE_ENV) ?? "").trim()
+  if (raw == "" || !compatProvider.baseUrlFits(raw)) {
+    return null
+  }
+  return untrailed(raw)
+}
+
+function qwenBaseOverrideSkipped(): string | null uses shell {
+  const raw = (shell.env(QWEN_BASE_OVERRIDE_ENV) ?? "").trim()
+  if (raw == "" || qwenBaseOverride() != null) {
+    return null
+  }
+  return route.address(raw) == null ? "Invalid URL" : "an http(s) URL without credentials, query or fragment is needed"
+}
+
+door function qwenEnvKey(): string | null uses secrets {
+  const key = (secrets.env(QWEN_ENV_KEY) ?? "").trim()
+  return key == "" ? null : key
+}
+
+function resolveQwenApiKey(): QwenKey | null uses files, shell, clock, random, screen, secrets {
+  const env = qwenEnvKey()
+  if (env != null) {
+    return { key: env, source: "env" }
+  }
+  const fromCommand = providerKeyCommand.resolveProviderKeyCommand("qwen")
+  if (fromCommand != null) {
+    return { key: fromCommand, source: "stored" }
+  }
+  const stored = providerSecrets.readStoredQwenApiKey()
+  return stored == null ? null : { key: stored, source: "stored" }
+}
+
+function qwenBindingIdentity(key: string): string {
+  return credentialIdentity.credentialFingerprint(key)
+}
+
+function rememberQwenBoundBase(key: string, baseUrl: string) {
+  bindFor(qwenBindingIdentity(key), untrailed(baseUrl))
+}
+
+function qwenBoundBase(): string | null uses files, shell, clock, random, screen, secrets {
+  const override = qwenBaseOverride()
+  if (override != null) {
+    return override
+  }
+  const key = resolveQwenApiKey()
+  if (key == null) {
+    return null
+  }
+  const remembered = boundFor(qwenBindingIdentity(key.key))
+  if (remembered != null) {
+    return remembered
+  }
+  if (key.source == "stored" && providerSecrets.readStoredQwenApiKey() == key.key) {
+    return providerSecrets.readStoredQwenKeyBase()
+  }
+  return null
+}
+
+function qwenChatCompletionsUrl(): string uses files, shell, clock, random, screen, secrets {
+  return `${qwenBoundBase() ?? qwenEndpointBase(QWEN_SHARED_ENDPOINTS[0])}/chat/completions`
+}
+
+function qwenPricingRegion(): string | null uses files, shell, clock, random, screen, secrets {
+  const base = qwenBoundBase()
+  const endpoint = base == null ? null : qwenEndpointForBase(base)
+  if (endpoint == null || endpoint.plan != "pay-as-you-go") {
+    return null
+  }
+  const region = endpoint.id.startsWith("workspace-") ? endpoint.id.slice(10) : endpoint.id
+  return ["singapore", "beijing", "hongkong", "frankfurt", "virginia", "tokyo"].includes(region) ? region : null
+}
+
+function qwenBoundEndpointLabel(): string | null uses files, shell, clock, random, screen, secrets {
+  const base = qwenBoundBase()
+  return base == null ? null : qwenEndpointLabelOf(base)
+}
+
+function qwenBoundConsole(): string | null uses files, shell, clock, random, screen, secrets {
+  return qwenConsoleOfBase(qwenBoundBase())
+}
+
+function qwenBoundPlanLabel(): QwenPlanLabel | null uses files, shell, clock, random, screen, secrets {
+  const base = qwenBoundBase()
+  if (base == null) {
+    return null
+  }
+  const endpoint = qwenEndpointForBase(base)
+  if (endpoint?.plan == "coding-plan") {
+    return { kind: "Coding Plan", endpoint: endpoint.label }
+  }
+  if (endpoint?.id == "qwencloud-token-plan") {
+    return { kind: "QwenCloud Token Plan", endpoint: endpoint.label }
+  }
+  return null
+}
+
+function resolveQwenAccount(): QwenAccountRef | null uses files, shell, clock, random, screen, secrets {
+  const key = resolveQwenApiKey()
+  if (key == null) {
+    return null
+  }
+  const plan = qwenBoundPlanLabel()
+  const label = key.source == "env" ? `${QWEN_ENV_KEY} (env${plan != null ? `, ${plan.kind}` : ""})` : plan?.kind == "QwenCloud Token Plan" ? "QwenCloud Token Plan key (stored, auth-scoped)" : plan != null ? `Model Studio ${plan.kind} key (stored, auth-scoped)` : `${qwenConsoleWords(qwenBoundConsole())} API key (stored, auth-scoped)`
+  return { kind: "api-key", label, keySource: key.source }
+}
+
+function qwenEndpointListWords(key: string | null): string uses shell {
+  return (key == null ? qwenProbeEndpoints() : qwenProbeLane(key)).map(endpoint => endpoint.label).join(" \u{b7} ")
+}
+
+function qwenUnboundKeyRefusal(key: string | null): string uses shell {
+  const lane = key == null ? "" : qwenKeyIsCodingPlan(key) ? ` (a key beginning ${QWEN_CODING_PLAN_KEY_PREFIX} is a Token Plan or Coding Plan key, read on the QwenCloud Token Plan and the Coding Plan endpoints)` : ` (a Coding Plan key begins ${QWEN_CODING_PLAN_KEY_PREFIX}; this one does not, so the Coding Plan endpoints were not asked)`
+  return `this key belongs to no ${QWEN_CONSOLES} region or plan Mercury knows \u{2014} it was minted for none of: ${qwenEndpointListWords(key)}${lane}; ${QWEN_BASE_OVERRIDE_ENV} names the endpoint it was minted for (a workspace-dedicated domain needs ${QWEN_WORKSPACE_ENV} or the full URL)`
+}

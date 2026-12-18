@@ -1,71 +1,8 @@
-const ROADS = [
-  ["", "dashscope-intl.aliyuncs.com", "/compatible-mode/v1", "payg"],
-  ["beijing/", "dashscope.aliyuncs.com", "/compatible-mode/v1", "payg"],
-  ["hongkong/", "cn-hongkong.dashscope.aliyuncs.com", "/compatible-mode/v1", "payg"],
-  ["qwencloud/", "maas.qwencloudapi.com", "/compatible-mode/v1", "payg"],
-  ["qwencloud-token-plan/", "token-plan.maas.qwencloudapi.com", "/compatible-mode/v1", "token"],
-  ["coding-intl/", "coding-intl.dashscope.aliyuncs.com", "/v1", "coding"],
-  ["coding-cn/", "coding.dashscope.aliyuncs.com", "/v1", "coding"],
-  ["token-plan-intl/", "token-plan.ap-southeast-1.maas.aliyuncs.com", "/compatible-mode/v1", "token"],
-  ["token-plan-cn/", "token-plan.cn-beijing.maas.aliyuncs.com", "/compatible-mode/v1", "token"]]
-
 function choose(model: string): route.Target | null {
-  const name = model.toLowerCase()
-  const cut = name.indexOf("/")
-  const plan = name.slice(0, cut + 1)
-  const id = name.slice(cut + 1, name.length)
-  for (const road of ROADS) {
-    if (road[0] == plan) {
-      for (const fit of [
-        ["qwen4-max", "payg token", "replay+low+high+xhigh"],
-        ["qwen4-35b-a3b", "payg", "max_tokens+noeffort"],
-        ["qwen3.8-max", "payg token", "replay+low+medium+xhigh"],
-        ["qwen3.8-flash", "payg token", "replay+low+medium+xhigh"],
-        ["qwen3.8-omni-flash", "payg", "max_tokens+replay+low+medium+xhigh"],
-        ["qwen3.7-max", "payg token", "noimage+noeffort"],
-        ["qwen3.7-plus", "payg coding token", "noeffort"],
-        ["qwen3.7-flash", "payg", "noeffort"],
-        ["qwen3.6-flash", "payg token", "noeffort"],
-        ["qwen3-coder-flash", "payg", "max_tokens+noimage+noeffort"],
-        ["auto", "token", "max_tokens+noimage+noeffort"]]) {
-        if (fit[0] == id && fit[1].indexOf(road[3]) >= 0) {
-          return { family: "qwen", wire: "completions", host: road[1], port: 443, path: `${road[2]}/chat/completions`, model: id, auth: "bearer", variant: cut < 0 ? `autotool+${fit[2]}` : `${name.slice(0, cut)}+autotool+${fit[2]}` }
-        }
-      }
-    }
-  }
-  return null
+  const id = model.trim()
+  return id == "" ? null : { family: "qwen", wire: "completions", host: "", port: 0, path: "", model: id, auth: "bearer", variant: "" }
 }
 
-function logins(): string[][] {
-  let rows: string[][] = []
-  for (const road of ROADS) {
-    const id = named(road[1])
-    if (id != null) {
-      rows.push([id, road[1]])
-    }
-  }
-  return rows
-}
-
-function login(name: string): string | null {
-  for (const road of ROADS) {
-    if (named(road[1]) == `qwen-${name}`) {
-      return `qwen-${name}`
-    }
-  }
-  return null
-}
-
-function account(target: route.Target): string | null {
-  return named(target.host)
-}
-
-function named(host: string): string | null {
-  for (const road of ROADS) {
-    if (road[1] == host) {
-      return road[0] == "" ? "qwen-intl" : `qwen-${road[0].slice(0, road[0].length - 1)}`
-    }
-  }
-  return null
+function account(_target: route.Target): string | null {
+  return "qwen"
 }

@@ -1,8 +1,337 @@
-failure NotYet { asked: string }
+const QWEN_BINDING_NOTICE = "For a Qwen Coding Plan key, use /logins qwen or set DASHSCOPE_BASE_URL to the plan endpoint."
+const STALE_MS = 300000
+const FETCH_MS = 15000
 
-function qwenCatalogueRows(credentialed: bool): modelOptions.KeyLanePin[] fails NotYet {
-  if (credentialed) {
-    fail NotYet { asked: "the live model list of a connected Qwen account" }
+type QwenLiveModel = { id: string, created: int, ownedBy?: string }
+
+type Listed = { models: QwenLiveModel[], otherLines: int, fetchedAtMs: int }
+
+type Snapshot = { identity: string, keySource: string, baseUrl?: string, endpointLabel?: string, models: QwenLiveModel[], otherLines: int, fetchedAtMs: int, needsBinding?: bool, lastAttemptAtMs?: int, lastError?: string }
+
+type Probe = { kind: "bound" | "refused" | "unreachable" | "needs-binding", endpoint?: qwenAccounts.QwenEndpoint, baseUrl?: string, models: QwenLiveModel[], otherLines: int, words: string, tried: int }
+
+type Row = { id: string, displayName: string, observedAt: string, contextWindow?: int, listedLive: bool }
+
+type Facts = { contextWindow?: int, outputMax?: int, thinking: string, preservesThinking: bool, efforts: string[], images?: bool }
+
+failure QwenHttp { status: int, refused: bool, said: string, message: string }
+
+failure QwenUnread { message: string }
+
+let latest: Snapshot | null = null
+
+door function held(): Snapshot | null {
+  return latest
+}
+
+door function keep(snapshot: Snapshot | null) {
+  latest = snapshot
+}
+
+function decodeQwenModel(raw: json.Value): QwenLiveModel | null {
+  const id = wirecore.at(raw, "id")
+  if (raw == null || raw.kind != "map" || id == null || id.kind != "string" || !qwenPins.isQwenTextModelId(id.string)) {
+    return null
   }
-  return []
+  const created = wirecore.number(raw, "created")
+  const owner = wirecore.at(raw, "owned_by")
+  let model: QwenLiveModel = { id: id.string.trim(), created: created < 0 ? 0 : created }
+  if (owner != null && owner.kind == "string") {
+    model.ownedBy = owner.string
+  }
+  return model
+}
+
+function isQwenUnpurchasedCode(code: string | null): bool {
+  return code != null && code.includes("Unpurchased")
+}
+
+function httpFailure(status: int, endpointLabel: string, road: string, words: catalogueBody.ServiceWords, key: string): QwenHttp {
+  const refused = status == 401 || (status == 403 && !isQwenUnpurchasedCode(words.code)) || (status == 400 && catalogueBody.wordsNameTheKey(words))
+  const raw = words.message ?? words.code ?? ""
+  const said = key == "" ? raw : raw.split(key).join("[redacted]")
+  const head = refused ? `${endpointLabel} refused the credential (HTTP ${status})` : `${endpointLabel} ${road == "chat" ? "chat" : "models"} endpoint returned HTTP ${status}`
+  return { status, refused, said, message: `${head}${said != "" ? ` \u{2014} ${said}` : ""}` }
+}
+
+function pinRank(id: string, payg: bool): int {
+  if (payg && id.toLowerCase() == "qwen4-max") {
+    return -1
+  }
+  const index = qwenPins.QWEN_DISPLAY_PINS.findIndex(pin => pin.id == id.toLowerCase())
+  return index < 0 ? qwenPins.QWEN_DISPLAY_PINS.length : index
+}
+
+function ranked(a: QwenLiveModel, b: QwenLiveModel, payg: bool): int {
+  const rank = pinRank(a.id, payg) - pinRank(b.id, payg)
+  if (rank != 0) {
+    return rank
+  }
+  return b.created != a.created ? b.created - a.created : a.id.localeCompare(b.id)
+}
+
+function fetchQwenLiveModels(baseUrl: string, key: string, now: int): Listed uses shell, network fails QwenHttp, QwenUnread {
+  const label = qwenAccounts.qwenEndpointWhere(baseUrl)
+  let headers: Map<string, string> = new Map()
+  headers.set("accept", "application/json")
+  headers.set("authorization", `Bearer ${key}`)
+  headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
+  const got = fetchDeadline.fetchWithProviderDeadline("qwen", FETCH_MS, "GET", `${qwenAccounts.untrailed(baseUrl)}/models`, headers, "")
+  if (got.status == 0) {
+    fail QwenUnread { message: got.error.startsWith("timed out after") ? got.error : catalogueBody.modelsEndpointUnreachable(got.error) }
+  }
+  if (got.status < 200 || got.status > 299) {
+    const failed = httpFailure(got.status, label, "models", catalogueBody.serviceWordsOf(wirecore.parse(got.body)), key)
+    fail QwenHttp { status: failed.status, refused: failed.refused, said: failed.said, message: failed.message }
+  }
+  const parsed = wirecore.parse(got.body)
+  if (parsed == null) {
+    fail QwenUnread { message: catalogueBody.MODELS_ENDPOINT_NOT_JSON }
+  }
+  const data = wirecore.at(parsed, "data")
+  if (data == null || data.kind != "list") {
+    fail QwenUnread { message: `${label} models endpoint returned no data array` }
+  }
+  let seen: string[] = []
+  let models: QwenLiveModel[] = []
+  let otherLines = 0
+  for (const raw of data.list) {
+    const model = decodeQwenModel(raw)
+    if (model == null) {
+      otherLines += 1
+      continue
+    }
+    if (seen.includes(model.id.toLowerCase())) {
+      continue
+    }
+    seen.push(model.id.toLowerCase())
+    models.push(model)
+  }
+  const payg = (qwenAccounts.qwenEndpointForBase(baseUrl)?.plan ?? "pay-as-you-go") == "pay-as-you-go"
+  if (!qwenAccounts.qwenListAnswersEveryCaller(baseUrl)) {
+    const problem = catalogueBody.checkCatalogueRows("Qwen", true, data.list.length, models.length)
+    if (problem != "") {
+      fail QwenUnread { message: problem }
+    }
+  }
+  models.sort((a, b) => ranked(a, b, payg))
+  return { models, otherLines, fetchedAtMs: now }
+}
+
+function probeQwenEndpoints(key: string, signIn: ((baseUrl: string) => Listed uses shell, network fails QwenHttp, QwenUnread) | null, now: int): Probe uses shell, network {
+  const endpoints = qwenAccounts.qwenProbeLane(key)
+  let faults: string[] = []
+  let refusalWords: string[] = []
+  let refusals = 0
+  for (const endpoint of endpoints) {
+    const baseUrl = qwenAccounts.qwenEndpointBase(endpoint)
+    if (signIn == null && qwenAccounts.qwenListAnswersEveryCaller(baseUrl)) {
+      return { kind: "needs-binding", models: [], otherLines: 0, words: QWEN_BINDING_NOTICE, tried: faults.length + refusals }
+    }
+    try {
+      const result = signIn == null ? fetchQwenLiveModels(baseUrl, key, now) : signIn(baseUrl)
+      return { kind: "bound", endpoint, baseUrl, models: result.models, otherLines: result.otherLines, words: "", tried: faults.length + refusals + 1 }
+    } catch (e: QwenHttp) {
+      if (e.refused) {
+        refusals += 1
+        let said = e.said
+        while (said.endsWith(".")) {
+          said = said.slice(0, said.length - 1)
+        }
+        if (said != "" && !refusalWords.includes(said)) {
+          refusalWords.push(said)
+        }
+        continue
+      }
+      faults.push(`${endpoint.label}: ${e.message.split(key).join("[redacted]")}`)
+    } catch (e: QwenUnread) {
+      faults.push(`${endpoint.label}: ${e.message.split(key).join("[redacted]")}`)
+    }
+  }
+  const tried = refusals + faults.length
+  if (faults.length == 0) {
+    return { kind: "refused", models: [], otherLines: 0, words: `${qwenAccounts.qwenUnboundKeyRefusal(key)}${refusalWords.length > 0 ? `; the service said: ${refusalWords.join(" / ")}` : ""}`, tried }
+  }
+  return { kind: "unreachable", models: [], otherLines: 0, words: `${refusals} of ${endpoints.length} QwenCloud and Model Studio endpoints refused the key and ${faults.length} could not be read (${faults.join("; ")})`, tried }
+}
+
+function identityOf(): string uses files, shell, clock, random, screen, secrets {
+  const key = qwenAccounts.resolveQwenApiKey()
+  return key == null ? "none" : `${key.source}:${credentialIdentity.credentialFingerprint(key.key)}:${qwenAccounts.qwenBaseOverride() ?? "bound"}`
+}
+
+function getCachedQwenCatalogue(): Snapshot | null uses files, shell, clock, random, screen, secrets {
+  const snapshot = held()
+  return snapshot != null && snapshot.identity == identityOf() ? snapshot : null
+}
+
+function unmarked(id: string): string {
+  const lowered = id.trim().toLowerCase().split("[served]").join("")
+  const open = lowered.lastIndexOf("[")
+  return open > 0 && lowered.endsWith("m]") && lowered.slice(open + 1, lowered.length - 2).split("").every(c => c >= "0" && c <= "9") ? lowered.slice(0, open) : lowered
+}
+
+function qwenListedModel(snapshot: Snapshot | null, id: string): QwenLiveModel | null {
+  const wanted = unmarked(id)
+  return snapshot == null ? null : snapshot.models.find(row => row.id.toLowerCase() == wanted)
+}
+
+function credentialed(): bool uses files, shell, secrets {
+  if (qwenAccounts.qwenEnvKey() != null || providerSecrets.readStoredQwenApiKey() != null) {
+    return true
+  }
+  try {
+    return providerKeyCommand.configuredProviderKeyCommand("qwen") != null
+  } catch {
+    return false
+  }
+}
+
+function refreshQwenCatalogue(force: bool, now: int): Snapshot | null uses files, shell, network, clock, random, screen, secrets {
+  const key = qwenAccounts.resolveQwenApiKey()
+  const identity = identityOf()
+  const cached = getCachedQwenCatalogue()
+  if (key == null || !catalogueGate.catalogueTrafficVerdict("qwen").allowed) {
+    return cached
+  }
+  const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
+  if (!force && cached != null && now - anchor < STALE_MS) {
+    return cached
+  }
+  let snapshot: Snapshot = { identity, keySource: key.source, models: [], otherLines: 0, fetchedAtMs: 0, lastAttemptAtMs: now }
+  const bound = qwenAccounts.qwenBoundBase()
+  try {
+    if (bound != null) {
+      const result = fetchQwenLiveModels(bound, key.key, now)
+      snapshot = { identity, keySource: key.source, baseUrl: bound, endpointLabel: qwenAccounts.qwenEndpointLabelOf(bound), models: result.models, otherLines: result.otherLines, fetchedAtMs: now }
+    } else {
+      const probe = probeQwenEndpoints(key.key, null, now)
+      const endpoint = probe.endpoint
+      const baseUrl = probe.baseUrl
+      if (probe.kind == "bound" && endpoint != null && baseUrl != null) {
+        qwenAccounts.rememberQwenBoundBase(key.key, baseUrl)
+        snapshot = { identity, keySource: key.source, baseUrl, endpointLabel: endpoint.label, models: probe.models, otherLines: probe.otherLines, fetchedAtMs: now }
+      } else {
+        snapshot.lastError = probe.kind == "refused" ? `No ${qwenAccounts.QWEN_CONSOLES} endpoint accepted the credential: ${probe.words}` : probe.words
+        if (probe.kind == "needs-binding") {
+          snapshot.needsBinding = true
+        }
+      }
+    }
+  } catch (e: QwenHttp) {
+    snapshot = { identity, keySource: key.source, baseUrl: cached?.baseUrl, endpointLabel: cached?.endpointLabel, models: e.refused ? [] : cached?.models ?? [], otherLines: cached?.otherLines ?? 0, fetchedAtMs: e.refused ? 0 : cached?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: e.message.split(key.key).join("[redacted]") }
+  } catch (e: QwenUnread) {
+    snapshot = { identity, keySource: key.source, baseUrl: cached?.baseUrl, endpointLabel: cached?.endpointLabel, models: cached?.models ?? [], otherLines: cached?.otherLines ?? 0, fetchedAtMs: cached?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: e.message.split(key.key).join("[redacted]") }
+  }
+  keep(snapshot)
+  catalogueEpoch.bumpCatalogueEpoch()
+  return snapshot
+}
+
+function scopeOf(baseUrl: string | null): string uses shell {
+  if (baseUrl == null) {
+    return "pay-as-you-go"
+  }
+  return qwenAccounts.qwenEndpointForBase(baseUrl)?.plan ?? "pay-as-you-go"
+}
+
+function qwenPinScope(snapshot: Snapshot | null): string uses files, shell, clock, random, screen, secrets {
+  return scopeOf(snapshot?.baseUrl ?? qwenAccounts.qwenBoundBase())
+}
+
+function pinRow(pin: qwenPins.QwenDisplayPin, listedLive: bool): Row {
+  return { id: pin.id, displayName: pin.displayName, observedAt: pin.observedAt ?? qwenPins.QWEN_OBSERVED_AT, contextWindow: pin.contextWindow, listedLive }
+}
+
+function qwenPinRows(scope: string): Row[] {
+  return qwenPins.qwenPinsFor(scope).map(pin => pinRow(pin, false))
+}
+
+function rowsOf(snapshot: Snapshot | null, scope: string): Row[] {
+  if (snapshot == null || (snapshot.needsBinding ?? false)) {
+    return []
+  }
+  if (scope == "coding-plan" && snapshot.fetchedAtMs > 0) {
+    return qwenPinRows(scope)
+  }
+  const state = catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
+  if (state == "unread") {
+    return []
+  }
+  if (state == "pins") {
+    return qwenPinRows(scope)
+  }
+  let rows: Row[] = []
+  for (const model of snapshot.models) {
+    const pin = qwenPins.qwenDisplayPin(model.id)
+    rows.push(pin != null ? pinRow(pin, true) : { id: model.id, displayName: qwenPins.qwenDisplayName(model.id), observedAt: cacheClock.iso(snapshot.fetchedAtMs).slice(0, 10), listedLive: true })
+  }
+  if (scope == "pay-as-you-go") {
+    return rows
+  }
+  const live = rows.length
+  for (const pin of qwenPins.qwenPinsFor(scope)) {
+    if ((pin.codingPlanOnly ?? false) && !rows.some(row => row.id == pin.id) && live > 0) {
+      rows.push(pinRow(pin, false))
+    }
+  }
+  return rows
+}
+
+function qwenRows(): Row[] uses files, shell, clock, random, screen, secrets {
+  const snapshot = getCachedQwenCatalogue()
+  return rowsOf(snapshot, qwenPinScope(snapshot))
+}
+
+function qwenCatalogueRows(credentialed: bool): modelOptions.KeyLanePin[] {
+  if (!credentialed) {
+    return []
+  }
+  return rowsOf(held(), "pay-as-you-go").map(row => ({ id: row.id, displayName: row.displayName, observedAt: row.observedAt, contextWindow: row.contextWindow, listedLive: row.listedLive }))
+}
+
+function newestQwenModel(): string | null uses files, shell, clock, random, screen, secrets {
+  const rows = qwenRows()
+  return rows.length == 0 ? null : rows[0].id
+}
+
+function qwenWireId(model: string): string uses files, shell, clock, random, screen, secrets {
+  const asked = model.trim()
+  const listed = qwenListedModel(getCachedQwenCatalogue(), asked)
+  if (listed != null) {
+    return listed.id
+  }
+  return qwenPins.qwenDisplayPin(asked) != null ? qwenPins.qwenPinWireId(asked) : asked
+}
+
+function qwenCatalogueSourceWords(): string | null uses files, shell, clock, random, screen, secrets {
+  const snapshot = getCachedQwenCatalogue()
+  if (snapshot == null || (snapshot.needsBinding ?? false)) {
+    return null
+  }
+  if (qwenPinScope(snapshot) == "coding-plan" && snapshot.fetchedAtMs > 0) {
+    return `the Coding Plan's documented models on ${snapshot.endpointLabel ?? "the Coding Plan endpoint"} \u{2014} its model list answers every caller and is not the plan's list`
+  }
+  const state = catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
+  const error = snapshot.lastError ?? ""
+  if (state == "pins") {
+    return `pinned list \u{2014} ${error != "" ? `the live list could not be read: ${error}` : "the live list returned no text models"}`
+  }
+  if (error != "") {
+    return error
+  }
+  if (state != "live" && state != "empty") {
+    return null
+  }
+  const count = snapshot.models.length
+  return `${count} text ${count == 1 ? "model" : "models"} live on ${snapshot.endpointLabel ?? qwenAccounts.QWEN_CONSOLES}${snapshot.otherLines > 0 ? ` \u{b7} ${snapshot.otherLines} of other lines not listed` : ""}`
+}
+
+function qwenModelFacts(id: string): Facts {
+  const pin = qwenPins.qwenDisplayPin(id)
+  return { contextWindow: pin?.contextWindow, outputMax: pin?.outputMax, images: pin?.images, thinking: qwenPins.qwenThinkingDial(id), preservesThinking: qwenPins.qwenPreservesThinking(id), efforts: qwenPins.qwenEffortVocabulary(id) }
+}
+
+function forgetQwenCatalogue() {
+  keep(null)
 }
