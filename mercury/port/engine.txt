@@ -188,3 +188,4 @@ src/engine/tool-dispatch/toolResultStorage.ts -> mercury/engine/tool-dispatch/to
 src/engine/tool-dispatch/toolBatching.ts -> mercury/engine/tool-dispatch/toolBatching.qk (a tool's prepare runs inside its call here)
 src/engine/tool-dispatch/toolOrchestration.ts -> mercury/engine/tool-dispatch/toolOrchestration.qk (batches; a batch's calls are jobs started and awaited in agentLoop; the round's result room waits for engine/run/resultRoom, early starts for earlyStarts, the Computer call that stops a message for tools/computer)
 src/engine/tool-dispatch/schemaNotSentHint.ts -> mercury/engine/tool-dispatch/schemaNotSentHint.qk (tools.invoke adds it to a refused input; the unknown-tool road keeps prompts.noSuchToolDeferredNear)
+src/engine/tool-dispatch/offeredInput.ts -> mercury/engine/tool-dispatch/offeredInput.qk (the changed input's rule check is tools.guardRefusal again; an ask it raises is the tool's own, as Bash's)
