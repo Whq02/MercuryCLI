@@ -272,6 +272,9 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
     reply = step.reply
   }
   streamEvents.observeStreamEnd(sent.cacheRequest, reply, sent.turnOwning, sent.prefixKey)
+  if (sent.turnOwning && (reply.headers?.size ?? 0) > 0) {
+    prefixLedger.noteRequestOnWire(sent.prefixOwner)
+  }
   const faulted = reply.fault
   if (faulted != null && target.wire != "anthropic" && reply.usage.input < 0 && reply.usage.output < 0 && (reply.parts.length > 0 || reply.stop != "")) {
     sessionCost.recordReply(request.model, { ...reply, usage: faultUsageEstimate.estimateFaultedRequestUsage(target.family, target.model, json.stringify(asked.history.map(turn => turn.parts.map(part => part.kind == "text" || part.kind == "result" || part.kind == "call" || part.kind == "thinking" ? part.text : "").join(""))).length + dialog.instructions(asked).length, reply, faulted.code ?? faulted.kind) }, started, request.workload ?? null)

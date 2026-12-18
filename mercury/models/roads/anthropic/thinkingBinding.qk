@@ -89,3 +89,768 @@ function stripThinkingFromOtherModels(history: dialog.Turn[], target: string, pr
     return turn.role == "assistant" && model != "" && !carriesThinking(turn, target, prefix, dropped) ? withoutThinking(turn, NOT_CARRIED) : turn
   })
 }
+
+const SETTING_LABELS: Map<string, string> = { mode: "the permission mode", code: "Code mode", profile: "the response profile" }
+
+const DROP_KINDS = ["none", "first", "lawful", "recurrent"]
+
+const DROP_PATH = regex.compile("^messages\\.(\\d+)\\.content\\.(\\d+)$", "")
+
+const WIRE_MESSAGE = regex.compile("^messages\\.(\\d+)\\.", "")
+
+const THINKING_DROP_NOTICE_MS = 3600000
+
+type PrefixMark = {
+  firstRow: string | null,
+  compactBoundary: string | null,
+  modelTransition: string | null,
+  rosterTransition: string | null,
+  rosterChange: string | null,
+  model: string,
+  settings: string,
+  build?: string,
+  buildTree?: string,
+  thinkingClearActive: bool,
+  contextEditActive: bool
+}
+
+type DropOutcome = {
+  kind: "none" | "first" | "lawful" | "recurrent",
+  lawful: string | null,
+  detail: string | null,
+  rosterChange: string | null,
+  consecutive: int,
+  count: int,
+  path: string | null,
+  reason: string | null,
+  paint: bool,
+  part: string | null,
+  behind?: int
+}
+
+type OwnerDropState = { mark: PrefixMark, kind: string, consecutive: int, defectNoticed: bool, editNoticed: bool }
+
+type DeadThinkingMark = { messageId: string, blockIndex: int }
+
+type LedgerLast = {
+  at: string,
+  kind: string,
+  lawful: string | null,
+  detail?: string,
+  reason: string | null,
+  path: string | null,
+  count: int,
+  consecutive: int,
+  model: string,
+  part?: string,
+  behind?: int
+}
+
+type LedgerSession = { id: string, drops: int, accountSwitches?: int, lawfulDrops?: int, notice: string | null }
+
+type ThinkingDropLedger = { last: LedgerLast, longestRun: int, session?: LedgerSession }
+
+type PreservedThinkingRow = { status: "ok" | "info" | "warn", evidence: string, detail?: string, fix?: string }
+
+type ForeignThinking = { count: int, models: string[] }
+
+type Receipt = { key: string, text: string }
+
+let dropStates: Map<string, OwnerDropState> = new Map()
+let rewriteNoticed: Set<string> = new Set()
+let droppedMarks: Map<string, int[]> = new Map()
+let switchReceipts: Set<string> = new Set()
+
+door function firstReceipt(key: string): bool {
+  if (switchReceipts.has(key)) {
+    return false
+  }
+  switchReceipts.add(key)
+  return true
+}
+
+function describeInputTransformations(list: dialog.InputTransformation[]): string | null {
+  if (list.length == 0) {
+    return null
+  }
+  const dropped = list.filter(entry => entry.type == "thinking_dropped")
+  const count = dropped.length > 0 ? dropped.length : list.length
+  const first = list[0]
+  let reasons: string[] = []
+  for (const entry of list) {
+    if (!reasons.includes(entry.reason)) {
+      reasons.push(entry.reason)
+    }
+  }
+  const noun = count == 1 ? "thinking block" : "thinking blocks"
+  const only = reasons.length == 1 ? reasons[0] : ""
+  if (only == "prefix_binding_mismatch") {
+    return `Preserved thinking: the API dropped ${count} ${noun} \u{2014} the history before ${first.path} changed since they were written (a client-side edit); the model re-plans without that reasoning this turn.`
+  }
+  if (only == "model_binding_mismatch") {
+    return `Preserved thinking: the API dropped ${count} ${noun} written by another model (the conversation switched models); the model re-plans without them this turn.`
+  }
+  if (only == "organization_binding_mismatch" || only == "end_user_binding_mismatch") {
+    return `Preserved thinking: the API dropped ${count} ${noun} written under another sign-in or account (this model's thinking stays with the sign-in that wrote it); the model re-plans without them this turn.`
+  }
+  return `Preserved thinking: the API dropped ${count} ${noun} (${reasons.join(", ")}; first at ${first.path}); the model re-plans without that reasoning this turn.`
+}
+
+function describeBuildMove(previous: string | null, current: string): string {
+  return previous == null || previous == current ? `the update to ${current}` : `the update from ${previous} to ${current}`
+}
+
+function spellOperatorSettings(permissionMode: string | null, codeMode: bool | null, responseProfile: string | null): string {
+  const code = codeMode == null ? "?" : codeMode ? "on" : "off"
+  return `mode=${permissionMode ?? "?"};profile=${responseProfile ?? "?"};code=${code}`
+}
+
+function parseSettings(spelled: string): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  for (const part of spelled.split(";")) {
+    if (part != "") {
+      const at = part.indexOf("=")
+      out.set(at < 0 ? part : part.slice(0, at), at < 0 ? "" : part.slice(at + 1))
+    }
+  }
+  return out
+}
+
+function describeSettingsMove(previous: string, current: string): string | null {
+  const before = parseSettings(previous)
+  let moved: string[] = []
+  for (const [key, value] of parseSettings(current)) {
+    const was = before.get(key)
+    if (was == null || was == "?" || value == "?" || was == value) {
+      continue
+    }
+    moved.push(`${SETTING_LABELS.get(key) ?? key} (${was} \u{2192} ${value})`)
+  }
+  return moved.length == 0 ? null : moved.join(" and ")
+}
+
+function prefixMarkOf(history: dialog.Turn[], model: string, settings: string, buildTree: string | null): PrefixMark {
+  let firstRow: string | null = null
+  for (const turn of history) {
+    if (turn.role == "user" || turn.role == "assistant") {
+      firstRow = turn.row ?? turn.id ?? ""
+      break
+    }
+  }
+  return { firstRow, compactBoundary: null, modelTransition: null, rosterTransition: null, rosterChange: null, model, settings, build: product.MERCURY_VERSION, buildTree, thinkingClearActive: false, contextEditActive: false }
+}
+
+door function heldDropState(owner: string): OwnerDropState | null {
+  return dropStates.get(owner)
+}
+
+door function keepDropState(owner: string, state: OwnerDropState) {
+  dropStates.set(owner, state)
+}
+
+door function takeRewriteNoticeOnce(owner: string): bool {
+  if (rewriteNoticed.has(owner)) {
+    return false
+  }
+  rewriteNoticed.add(owner)
+  return true
+}
+
+door function markDropped(marks: DeadThinkingMark[]) {
+  for (const mark of marks) {
+    let held = droppedMarks.get(mark.messageId) ?? []
+    if (!held.includes(mark.blockIndex)) {
+      held.push(mark.blockIndex)
+      droppedMarks.set(mark.messageId, held)
+    }
+  }
+}
+
+door function droppedThinkingMarks(): Map<string, int[]> {
+  return droppedMarks
+}
+
+function priorDropState(owner: string): OwnerDropState | null uses files, shell, clock, random, screen {
+  const held = heldDropState(owner)
+  if (held != null) {
+    return held
+  }
+  const stored = prefixLedger.persistedDropState(owner)
+  if (stored == null) {
+    return null
+  }
+  const revived = json.parse<OwnerDropState>(json.stringify(stored)) catch {
+    return null
+  }
+  if (!DROP_KINDS.includes(revived.kind)) {
+    return null
+  }
+  keepDropState(owner, revived)
+  return revived
+}
+
+function holdDropState(owner: string, state: OwnerDropState) uses files, shell, clock, random, screen {
+  keepDropState(owner, state)
+  const value = json.parse(json.stringify(state)) catch {
+    return
+  }
+  prefixLedger.rememberDropState(owner, value)
+}
+
+function classifyThinkingDrops(owner: string, list: dialog.InputTransformation[], mark: PrefixMark, byteMoved: bool): DropOutcome uses files, shell, clock, random, screen {
+  const dropped = list.filter(entry => entry.type == "thinking_dropped")
+  const previous = priorDropState(owner)
+  const declared = lawfulPrefixChange.consumeLawfulPrefixChange(owner)
+  if (dropped.length == 0) {
+    holdDropState(owner, { mark, kind: "none", consecutive: 0, defectNoticed: previous?.defectNoticed ?? false, editNoticed: previous?.editNoticed ?? false })
+    return { kind: "none", lawful: null, detail: null, rosterChange: null, consecutive: 0, count: 0, path: null, reason: null, paint: false, part: null }
+  }
+  let lawful: string | null = null
+  let detail: string | null = null
+  if (declared != null) {
+    lawful = "declared"
+    detail = declared
+  } else if (previous != null) {
+    if (previous.mark.build != mark.build || previous.mark.buildTree != mark.buildTree) {
+      lawful = "build-update"
+      detail = describeBuildMove(previous.mark.build, mark.build ?? product.MERCURY_VERSION)
+    } else if (previous.mark.firstRow != mark.firstRow || previous.mark.compactBoundary != mark.compactBoundary) {
+      lawful = "compaction"
+    } else if (previous.mark.model != mark.model || previous.mark.modelTransition != mark.modelTransition) {
+      lawful = "model-switch"
+    } else if (previous.mark.rosterTransition != mark.rosterTransition) {
+      lawful = "roster-switch"
+    } else {
+      const moved = describeSettingsMove(previous.mark.settings, mark.settings)
+      if (moved != null) {
+        lawful = "operator-setting"
+        detail = moved
+      }
+    }
+  }
+  let reasons: string[] = []
+  for (const entry of dropped) {
+    if (!reasons.includes(entry.reason)) {
+      reasons.push(entry.reason)
+    }
+  }
+  const only = reasons.length == 1 ? reasons[0] : ""
+  if (only == "model_binding_mismatch") {
+    lawful = "model-switch"
+  }
+  if (only == "organization_binding_mismatch" || only == "end_user_binding_mismatch") {
+    lawful = "account-switch"
+  }
+  if (lawful == null && !byteMoved) {
+    if (mark.contextEditActive) {
+      lawful = "context-edited"
+    } else if (mark.thinkingClearActive) {
+      lawful = "thinking-cleared"
+    }
+  }
+  let kind: "first" | "lawful" | "recurrent" = "first"
+  let consecutive = 1
+  if (lawful != null) {
+    kind = "lawful"
+  } else if (previous != null && (previous.kind == "first" || previous.kind == "recurrent")) {
+    kind = "recurrent"
+    consecutive = previous.consecutive + 1
+  }
+  const isSelfEdit = lawful == "thinking-cleared" || lawful == "context-edited"
+  const defectNoticed = previous?.defectNoticed ?? false
+  const editNoticed = previous?.editNoticed ?? false
+  holdDropState(owner, { mark, kind, consecutive, defectNoticed: defectNoticed || kind == "recurrent", editNoticed: editNoticed || isSelfEdit })
+  const first = dropped[0]
+  return { kind, lawful, detail, rosterChange: lawful == "roster-switch" ? mark.rosterChange : null, consecutive, count: dropped.length, path: first.path, reason: first.reason, paint: isSelfEdit ? !editNoticed : kind != "recurrent", part: null }
+}
+
+function ledgerClause(outcome: DropOutcome): string {
+  const part = outcome.part
+  if (part != null) {
+    return ` Mercury's prefix ledger names the part that moved: ${part}.`
+  }
+  const behind = outcome.behind ?? 0
+  if (behind > 0) {
+    return ` Mercury's prefix record was ${behind} request${behind == 1 ? "" : "s"} behind the history when this request went out (the previous process ended before its last write), so the part that moved is not named.`
+  }
+  return ""
+}
+
+function issuesUrl(): string {
+  return `${product.PACKAGE_URL}/issues`
+}
+
+function describePrefixRewrite(part: string, path: string): string {
+  return `Preserved thinking: Mercury rewrote already-sent history before this request \u{2014} ${part} (${path}); the API reported no dropped block this turn. This is a Mercury defect, not the model's: run \`${product.binaryName()} health\` and paste its "Preserved thinking" row into a bug report at ${issuesUrl()}.`
+}
+
+function wireMessageIndex(path: string | null): int | null {
+  if (path == null) {
+    return null
+  }
+  const m = regex.find(WIRE_MESSAGE, path, 0)
+  return m == null ? null : int(regex.group(m, path, 1) ?? "")
+}
+
+function describePathTurn(path: string | null, turn: int | null): string {
+  const index = wireMessageIndex(path)
+  if (index == null) {
+    return "an earlier turn"
+  }
+  if (turn != null) {
+    return turn <= 1 ? "the first turn" : `turn ${turn}`
+  }
+  return index <= 1 ? "the first turn" : "an earlier turn"
+}
+
+function turnOrdinalOfWirePath(path: string | null, wireMessageIds: (string | null)[], history: dialog.Turn[]): int | null {
+  const index = wireMessageIndex(path)
+  if (index == null || index >= wireMessageIds.length) {
+    return null
+  }
+  const messageId = wireMessageIds[index]
+  if (messageId == null || messageId == "") {
+    return null
+  }
+  let turns = 0
+  for (const turn of history) {
+    if (turn.role == "user" && !turn.parts.some(part => part.kind == "result") && !turn.parts.every(part => part.kind == "text" && part.meta == true)) {
+      turns += 1
+    }
+    if (turn.role == "assistant" && turn.id == messageId) {
+      return turns
+    }
+  }
+  return null
+}
+
+function describePathClass(path: string | null): string {
+  const index = wireMessageIndex(path)
+  if (index == null) {
+    return "somewhere before the dropped block"
+  }
+  if (index <= 1) {
+    return "the first exchange changed: the top-level system prompt, the tools array or the first user turn"
+  }
+  return `a turn before messages.${index} changed, or the system prompt or the tools array`
+}
+
+function describeLawfulDrops(list: dialog.InputTransformation[], outcome: DropOutcome, count: int, noun: string, path: string): string | null {
+  switch (outcome.lawful ?? "") {
+    case "compaction":
+      return `Preserved thinking: the API dropped ${count} ${noun} after the compaction \u{2014} the history before ${path} was folded into the summary, so the model re-plans without that reasoning this turn (expected once).`
+    case "roster-switch":
+      return `Preserved thinking: the API dropped ${count} ${noun} after you turned ${outcome.rosterChange ?? "a spawn switch on or off"} \u{2014} the tool roster changed with it, so the model re-plans without that reasoning this turn (expected once).`
+    case "operator-setting":
+      return `Preserved thinking: the API dropped ${count} ${noun} after you changed ${outcome.detail ?? "a setting"} \u{2014} the system prompt and the tool roster moved with it, so the model re-plans without that reasoning this turn (expected once).`
+    case "declared":
+      return `Preserved thinking: the API dropped ${count} ${noun} after ${outcome.detail ?? "a change you asked for"} \u{2014} the system prompt and the tool roster moved with it, so the model re-plans without that reasoning this turn (expected once).`
+    case "build-update":
+      return `Preserved thinking: the API dropped ${count} ${noun} after ${outcome.detail ?? "an update"} \u{2014} the system prompt and the tool roster moved with the build, so the model re-plans without that reasoning this turn (expected once).`
+    case "thinking-cleared":
+      return `Preserved thinking: the API dropped ${count} ${noun} \u{2014} Mercury cleared reasoning older than the last turn after an hour idle (its own context edit), so the model re-plans without that earlier reasoning; later requests carry it no more (expected once).`
+    case "context-edited":
+      return `Preserved thinking: the API dropped ${count} ${noun} \u{2014} Mercury pruned superseded tool results to fit the context window, and the reasoning bound to them was cleared with them, so the model re-plans without it; later requests carry it no more (expected once).`
+    case "account-switch":
+      return describeInputTransformations(list)
+  }
+  if (outcome.reason == "model_binding_mismatch") {
+    return describeInputTransformations(list)
+  }
+  return `Preserved thinking: the API dropped ${count} ${noun} after the model switch \u{2014} the history before ${path} moved with it; the model re-plans without that reasoning this turn (expected once).`
+}
+
+function describeThinkingDrops(list: dialog.InputTransformation[], outcome: DropOutcome, turn: int | null): string | null {
+  if (outcome.kind == "none" || !outcome.paint) {
+    return null
+  }
+  const noun = outcome.count == 1 ? "thinking block" : "thinking blocks"
+  if (outcome.kind == "lawful") {
+    return describeLawfulDrops(list, outcome, outcome.count, noun, describePathTurn(outcome.path, turn))
+  }
+  if (outcome.kind == "first") {
+    return `${describeInputTransformations(list) ?? ""}${ledgerClause(outcome)}`
+  }
+  return null
+}
+
+function markOfDrop(entry: dialog.InputTransformation, wireMessageIds: (string | null)[]): DeadThinkingMark | null {
+  if (entry.type != "thinking_dropped") {
+    return null
+  }
+  const m = regex.find(DROP_PATH, entry.path, 0)
+  if (m == null) {
+    return null
+  }
+  const index = int(regex.group(m, entry.path, 1) ?? "") ?? -1
+  const messageId = index >= 0 && index < wireMessageIds.length ? wireMessageIds[index] : null
+  if (messageId == null || messageId == "") {
+    return null
+  }
+  return { messageId, blockIndex: int(regex.group(m, entry.path, 2) ?? "") ?? 0 }
+}
+
+function marksFromDrops(list: dialog.InputTransformation[], wireMessageIds: (string | null)[]): DeadThinkingMark[] {
+  let out: DeadThinkingMark[] = []
+  for (const entry of list) {
+    const mark = markOfDrop(entry, wireMessageIds)
+    if (mark != null && !out.some(held => held.messageId == mark.messageId && held.blockIndex == mark.blockIndex)) {
+      out.push(mark)
+    }
+  }
+  return out
+}
+
+function freshDrops(list: dialog.InputTransformation[], wireMessageIds: (string | null)[], known: Map<string, int[]>): dialog.InputTransformation[] {
+  return list.filter(entry => {
+    if (entry.type != "thinking_dropped") {
+      return true
+    }
+    const mark = markOfDrop(entry, wireMessageIds)
+    return mark == null || !(known.get(mark.messageId) ?? []).includes(mark.blockIndex)
+  })
+}
+
+function servedModelOf(turn: dialog.Turn): string | null {
+  const model = turn.model ?? ""
+  return turn.role == "assistant" && model != "" && model != factories.SYNTHETIC_MODEL ? model : null
+}
+
+function expectedToCarry(turn: dialog.Turn, target: string, standing: string | null, dropped: Map<string, int[]>): bool uses files, shell {
+  const model = turn.model ?? ""
+  if (isSameModel(model, target)) {
+    return true
+  }
+  if (!thinkingPolicy.thinkingCarryRides() || factsCapabilities.getModelKnowledgeCutoff(model) != factsCapabilities.getModelKnowledgeCutoff(target) || promptTier.promptTierOf(model) != promptTier.promptTierOf(target)) {
+    return false
+  }
+  return carriesThinking(turn, target, standing, dropped)
+}
+
+function thinkingFromOtherModels(history: dialog.Turn[], target: string, standing: string | null, dropped: Map<string, int[]>): ForeignThinking uses files, shell {
+  let models: string[] = []
+  let count = 0
+  for (const turn of history) {
+    const model = turn.model ?? ""
+    if (turn.role != "assistant" || model == "" || expectedToCarry(turn, target, standing, dropped)) {
+      continue
+    }
+    const reasoning = turn.parts.filter(part => part.kind == "thinking").length
+    if (reasoning > 0 && !models.includes(model)) {
+      models.push(model)
+    }
+    count += reasoning
+  }
+  return { count, models }
+}
+
+function modelSwitchReceipt(owner: string, history: dialog.Turn[], currentModel: string): Receipt | null uses files, shell {
+  let previous: dialog.Turn | null = null
+  for (let index = history.length - 1; index >= 0 && previous == null; index -= 1) {
+    if (servedModelOf(history[index]) != null) {
+      previous = history[index]
+    }
+  }
+  if (previous == null) {
+    return null
+  }
+  const served = previous.model ?? ""
+  if (isSameModel(served, currentModel)) {
+    return null
+  }
+  const foreign = thinkingFromOtherModels(history, currentModel, previous.thinkingPrefix ?? null, droppedThinkingMarks())
+  if (foreign.count == 0) {
+    return null
+  }
+  const writers = foreign.models.map(model => engineModel.getPublicModelDisplayName(model) ?? model).join(", ")
+  const one = foreign.count == 1
+  return {
+    key: `${owner}|${previous.row ?? previous.id ?? ""}|${factsCapabilities.getCanonicalName(currentModel)}`,
+    text: `Preserved thinking: ${foreign.count} ${one ? "thinking block" : "thinking blocks"} written by ${writers} ${one ? "stays" : "stay"} out of the requests to ${engineModel.getPublicModelDisplayName(currentModel) ?? currentModel} (the conversation switched models); the model re-plans without ${one ? "it" : "them"}.`
+  }
+}
+
+function thinkingDropLedgerPath(): string uses files, shell {
+  return `${envUtils.getMercuryHome() ?? "."}/preserved-thinking.json`
+}
+
+function sessionRecord(previous: ThinkingDropLedger | null, sessionId: string, drops: int, accountSwitches: int, lawfulDrops: int, notice: string | null): LedgerSession {
+  const held = previous?.session
+  const same = held != null && held.id == sessionId ? held : null
+  const switches = (same?.accountSwitches ?? 0) + accountSwitches
+  const lawful = (same?.lawfulDrops ?? 0) + lawfulDrops
+  return { id: sessionId, drops: (same?.drops ?? 0) + drops, accountSwitches: switches > 0 ? switches : null, lawfulDrops: lawful > 0 ? lawful : null, notice: notice ?? same?.notice ?? null }
+}
+
+function recordThinkingDropLedger(given: DropOutcome, model: string, notice: string | null) uses files, shell, clock, random, screen {
+  if (given.kind == "none") {
+    return
+  }
+  const sessionId = processState.getSessionId()
+  const previous = readThinkingDropLedger()
+  let outcome = given
+  const priorLast = previous?.last
+  if (outcome.part == null && outcome.kind == "recurrent" && priorLast != null && priorLast.part != null && priorLast.kind != "lawful") {
+    outcome.part = priorLast.part
+  }
+  if (outcome.part == null && outcome.behind == null && outcome.kind == "recurrent" && priorLast != null && priorLast.behind != null && priorLast.kind != "lawful") {
+    outcome.behind = priorLast.behind
+  }
+  const isLawful = outcome.kind == "lawful"
+  const priorSession = previous?.session
+  const sameSession = priorSession != null && priorSession.id == sessionId
+  const kept = isLawful && sameSession && priorSession != null && (priorSession.drops > 0 || priorLast?.kind == "rewrite") ? priorSession.notice : notice
+  const nextSession = isLawful ? sessionRecord(previous, sessionId, 0, outcome.lawful == "account-switch" ? 1 : 0, 1, kept) : sessionRecord(previous, sessionId, 1, 0, 0, kept)
+  const keepPriorFault = isLawful && sameSession && priorLast != null && (priorLast.kind == "rewrite" || priorLast.kind == "recurrent" || (priorLast.kind == "first" && (priorLast.part ?? "") != ""))
+  const behind = outcome.behind ?? 0
+  const fresh: LedgerLast = {
+    at: dates.format(clock.now()) ?? "",
+    kind: outcome.kind,
+    lawful: outcome.lawful,
+    detail: outcome.detail,
+    reason: outcome.reason,
+    path: outcome.path,
+    count: outcome.count,
+    consecutive: outcome.consecutive,
+    model,
+    part: outcome.part,
+    behind: behind > 0 ? behind : null
+  }
+  writeThinkingDropLedger({ last: keepPriorFault && priorLast != null ? priorLast : fresh, longestRun: max(previous?.longestRun ?? 0, isLawful ? 0 : outcome.consecutive), session: nextSession })
+}
+
+function recordPrefixRewriteLedger(part: string, path: string, model: string, notice: string | null) uses files, shell, clock, random, screen {
+  const previous = readThinkingDropLedger()
+  writeThinkingDropLedger({
+    last: { at: dates.format(clock.now()) ?? "", kind: "rewrite", lawful: null, reason: null, path, count: 0, consecutive: 1, model, part },
+    longestRun: max(previous?.longestRun ?? 0, 1),
+    session: sessionRecord(previous, processState.getSessionId(), 0, 0, 0, notice)
+  })
+}
+
+function writeThinkingDropLedger(ledger: ThinkingDropLedger) uses files, shell, clock, random, screen {
+  const path = thinkingDropLedgerPath()
+  folders.make(paths.dirname(filesPath.style(), path)) catch { }
+  files.write(path, `${json.stringify(ledger, 2)}\n`) catch {
+    e => {
+      debugLog.logForDebugging(`preserved thinking: the health ledger could not be written (${e})`, "warn")
+    }
+  }
+}
+
+function forgetThinkingDropLedger(): bool uses files, shell {
+  files.remove(thinkingDropLedgerPath()) catch {
+    return false
+  }
+  return true
+}
+
+function readThinkingDropLedgerStrict(): ThinkingDropLedger | null uses files, shell fails healthReport.Waits {
+  const path = thinkingDropLedgerPath()
+  const raw = files.read(path) catch {
+    files.NotFound => {
+      return null
+    }
+    e => {
+      fail healthReport.Waits { file: `${path}: ${e}` }
+    }
+  }
+  return json.parse<ThinkingDropLedger>(raw) catch {
+    fail healthReport.Waits { file: `thinking drop ledger at ${path} is malformed` }
+  }
+}
+
+function readThinkingDropLedger(): ThinkingDropLedger | null uses files, shell {
+  return readThinkingDropLedgerStrict() catch {
+    return null
+  }
+}
+
+function thinkingDropIsRecent(ledger: ThinkingDropLedger, nowMs: int, sessionId: string): bool {
+  if (ledger.session?.id == sessionId) {
+    return true
+  }
+  const at = dates.parse(ledger.last.at) catch {
+    return true
+  }
+  return nowMs - at <= THINKING_DROP_NOTICE_MS
+}
+
+function rewriteCauseClass(part: string | null, path: string | null): string {
+  const p = (part ?? "").toLowerCase()
+  const w = (path ?? "").toLowerCase()
+  if (p.includes("system prompt") || w.startsWith("system[")) {
+    return "system prompt changed"
+  }
+  if (p.includes("tools set") || p.includes("tool ") || w.startsWith("tools")) {
+    return "tool list changed"
+  }
+  if (p.includes("reasoning")) {
+    return "reasoning history changed"
+  }
+  if (p.includes("turn ") || w.startsWith("messages")) {
+    return "sent message history changed"
+  }
+  return "history prefix changed"
+}
+
+function sessionClause(ledger: ThinkingDropLedger, sessionId: string): string {
+  const session = ledger.session
+  if (session == null) {
+    return ""
+  }
+  const where = session.id == sessionId ? "this session" : `in session ${session.id.slice(0, 8)}`
+  let parts: string[] = []
+  if (session.drops > 0) {
+    parts.push(`${session.drops} unexpected ${session.drops == 1 ? "drop" : "drops"} ${where}`)
+  }
+  const switches = session.accountSwitches ?? 0
+  if (switches > 0) {
+    parts.push(`${switches} sign-in ${switches == 1 ? "change" : "changes"} ${where}`)
+  }
+  const notice = session.notice ?? ""
+  if (notice != "" && session.drops > 0) {
+    parts.push(`last cause: ${notice}`)
+  }
+  return parts.length == 0 ? "" : ` \u{b7} ${parts.join(" \u{b7} ")}`
+}
+
+function preservedThinkingHealth(ledger: ThinkingDropLedger | null): PreservedThinkingRow uses clock, random {
+  if (ledger == null) {
+    return { status: "ok", evidence: "no dropped thinking block recorded on this machine (input_transformations empty on every response seen)" }
+  }
+  const sessionId = processState.getSessionId()
+  const fresh = preservedThinkingFreshHealth(ledger, sessionId)
+  if (fresh.status != "warn" || thinkingDropIsRecent(ledger, clock.now(), sessionId)) {
+    return fresh
+  }
+  const detail = fresh.detail ?? ""
+  return { ...fresh, status: "info", detail: `${detail}${detail != "" ? " " : ""}Older than an hour and from another session (informational only).` }
+}
+
+function lawfulCause(last: LedgerLast): string {
+  switch (last.lawful ?? "") {
+    case "compaction":
+      return "a compaction"
+    case "operator-setting":
+      return `a setting change (${last.detail ?? "unnamed"})`
+    case "declared":
+      return `a change you asked for (${last.detail ?? "unnamed"})`
+    case "build-update":
+      return last.detail ?? "an update"
+    case "roster-switch":
+      return "the operator's spawn-switch toggle"
+    case "thinking-cleared":
+      return "Mercury's idle-hour thinking clear (its own context edit)"
+    case "context-edited":
+      return "Mercury's tool-result prune (its own context edit)"
+  }
+  return "a model switch"
+}
+
+function accountSwitchHealth(ledger: ThinkingDropLedger, last: LedgerLast, sessionId: string): PreservedThinkingRow {
+  const held = ledger.session
+  const switches = held?.accountSwitches ?? 1
+  const whereSession = held != null && held.id == sessionId ? "in this session" : held != null && held.id != "" ? `in session ${held.id.slice(0, 8)}` : "on this machine"
+  const unexpectedDrops = held?.drops ?? 0
+  if (unexpectedDrops > 0) {
+    const notice = held?.notice ?? ""
+    return { status: "info", evidence: `your sign-in or account changed ${switches} ${switches == 1 ? "time" : "times"} ${whereSession} (reasoning from before each change cannot be sent to the new one; last ${last.at}, model ${last.model}), and ${unexpectedDrops} earlier unexpected ${unexpectedDrops == 1 ? "drop was" : "drops were"} also recorded ${whereSession}${notice != "" ? ` \u{b7} last cause: ${notice}` : ""}` }
+  }
+  return { status: "info", evidence: `your sign-in or account changed ${switches} ${switches == 1 ? "time" : "times"} ${whereSession}; reasoning from before each change cannot be sent to the new one \u{2014} nothing to do (last ${last.at}, model ${last.model})` }
+}
+
+function preservedThinkingFreshHealth(ledger: ThinkingDropLedger, sessionId: string): PreservedThinkingRow {
+  const last = ledger.last
+  const blocks = `${last.count} ${last.count == 1 ? "block" : "blocks"}`
+  const where = `${last.reason ?? "unknown reason"} at ${last.path ?? "unknown path"}`
+  const part = last.part ?? ""
+  const named = part != "" ? ` Mercury's prefix ledger named the part that moved: ${part}.` : ""
+  const behind = last.behind ?? 0
+  const behindClause = named == "" && behind > 0 ? ` Mercury's prefix record was ${behind} request${behind == 1 ? "" : "s"} behind the history at that drop (the previous process ended before its last write), so the part is not named.` : ""
+  const session = sessionClause(ledger, sessionId)
+  const causeClass = rewriteCauseClass(last.part, last.path)
+  const fix = `Paste this row into a bug report at ${issuesUrl()} (the bug template, with the output of ${product.binaryName()} health --json).`
+  if (last.kind == "rewrite") {
+    return {
+      status: "warn",
+      evidence: `Mercury rewrote sent history at ${last.at} (${causeClass}) \u{2014} ${last.part ?? "an unnamed part"} (${last.path ?? "unknown path"}, model ${last.model}); the API reported no dropped block on that response${session}`,
+      detail: `Cause class: ${causeClass} (Mercury defect, not yours to fix). Longest run on this machine: ${ledger.longestRun}.`,
+      fix
+    }
+  }
+  if (last.kind == "lawful") {
+    if (last.lawful == "account-switch") {
+      return accountSwitchHealth(ledger, last, sessionId)
+    }
+    return { status: "info", evidence: `last drop ${last.at}: ${blocks} after ${lawfulCause(last)} (${where}, model ${last.model}) \u{2014} expected once, nothing to do${session}` }
+  }
+  if (last.kind == "first") {
+    if (named != "") {
+      return {
+        status: "warn",
+        evidence: `last drop ${last.at}: ${blocks} (${where}, model ${last.model}) \u{2014} a rewrite of sent history (${causeClass}).${named}${session}`,
+        detail: `Cause class: ${causeClass} (Mercury defect, not yours to fix). Longest run of consecutive drops on this machine: ${ledger.longestRun}.`,
+        fix
+      }
+    }
+    return {
+      status: "info",
+      evidence: `last drop ${last.at}: ${blocks} (${where}, model ${last.model}) \u{2014} a single drop; a resumed session's first request or a client-side edit${behindClause != "" ? `.${behindClause}` : ""}${session}`,
+      detail: `Longest run of consecutive drops on this machine: ${ledger.longestRun}.`
+    }
+  }
+  return {
+    status: "warn",
+    evidence: `Mercury rewrote sent history on ${last.consecutive} consecutive requests (${causeClass}) \u{2014} last ${last.at}: ${blocks} dropped, ${where}, model ${last.model}${named}${behindClause}${session}`,
+    detail: `Cause class: ${causeClass} (Mercury defect, not yours to fix). ${describePathClass(last.path)}. Longest run on this machine: ${ledger.longestRun}.`,
+    fix
+  }
+}
+
+function settleDroppedThinking(owner: string, rosterOwner: string, turnOwning: bool, history: dialog.Turn[], reply: dialog.Reply, model: string, settings: string) uses files, shell, clock, random, screen {
+  const allDrops = reply.transformations ?? []
+  const prefixVerdict = turnOwning ? prefixLedger.takePrefixVerdict(rosterOwner) : prefixLedger.takeSidePrefixVerdict(rosterOwner)
+  if (allDrops.length > 0) {
+    prefixLedger.recordDroppedThinking(rosterOwner, allDrops)
+  }
+  const wireMessageIds = prefixVerdict?.wireMessageIds ?? []
+  const drops = freshDrops(allDrops, wireMessageIds, droppedThinkingMarks())
+  if (drops.length < allDrops.length) {
+    debugLog.logForDebugging(`preserved thinking: the API dropped ${allDrops.length - drops.length} already-dropped block(s) again; they stay on the wire unbilled and the cached prefix stands`, "debug")
+  }
+  const rewrite = prefixVerdict?.mismatch ?? null
+  let outcome = classifyThinkingDrops(owner, drops, prefixMarkOf(history, model, settings, artifactIdentity.runningBuildTree()), rewrite != null)
+  if (rewrite != null && outcome.kind != "none" && outcome.lawful == null) {
+    outcome.part = rewrite.part
+  }
+  const recordBehind = prefixVerdict?.behind ?? 0
+  if (recordBehind > 0 && outcome.kind != "none" && outcome.lawful == null) {
+    outcome.behind = recordBehind
+  }
+  const dropNotice = describeThinkingDrops(drops, outcome, turnOrdinalOfWirePath(outcome.path, wireMessageIds, history))
+  if (outcome.kind != "none") {
+    if (turnOwning) {
+      recordThinkingDropLedger(outcome, model, dropNotice)
+    }
+    debugLog.logForDebugging(`preserved thinking: ${json.stringify(drops)}`, "warn")
+  }
+  if (dropNotice != null) {
+    const lawful = outcome.kind == "lawful"
+    debugLog.logForDebugging(`preserved thinking: ${lawful ? "note" : "warning"}: ${dropNotice}`, "debug")
+    chat.noticed(lawful ? "info" : "warning", dropNotice)
+  } else if (rewrite != null && outcome.kind == "none") {
+    const rewriteNotice = describePrefixRewrite(rewrite.part, rewrite.path)
+    if (turnOwning) {
+      recordPrefixRewriteLedger(rewrite.part, rewrite.path, model, rewriteNotice)
+    }
+    if (takeRewriteNoticeOnce(owner)) {
+      chat.noticed("warning", rewriteNotice)
+    }
+  }
+  const dropped = marksFromDrops(drops, wireMessageIds)
+  if (dropped.length > 0) {
+    debugLog.logForDebugging(`preserved thinking: ${dropped.length} dropped block(s) recorded as dropped; they stay on the wire as the API returned them (${dropped.map(mark => `${mark.messageId}#${mark.blockIndex}`).join(", ")})`, "debug")
+    markDropped(dropped)
+  }
+}

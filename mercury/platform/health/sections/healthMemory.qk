@@ -4,6 +4,33 @@ function memoryChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("memory-verbs", "Memory verbs", "sessions/mneme/mnemeVerbs.ts"),
     healthReport.waitsFor("memory-embedder", "Semantic embedder", "sessions/mneme/embedder.ts"),
     healthReport.waitsFor("context", "Context & resume", "engine/context/contextSample.ts"),
-    healthReport.waitsFor("preserved-thinking", "Preserved thinking", "engine/thinking/preservedThinking.ts"),
+    { id: "preserved-thinking", label: "Preserved thinking", run: () => preservedThinking() },
   ]
+}
+
+function preservedThinking(): healthReport.CheckResult uses files, shell, clock, random {
+  const ledger = thinkingBinding.readThinkingDropLedgerStrict() catch (e: healthReport.Waits) {
+    return { status: "fail", evidence: e.file }
+  }
+  const row = thinkingBinding.preservedThinkingHealth(ledger)
+  const result: healthReport.CheckResult = { status: row.status, evidence: row.evidence, detail: row.detail, fix: row.fix }
+  if (ledger == null || row.status != "warn" || !healthFix.healthFixEnabled()) {
+    return result
+  }
+  return {
+    ...result,
+    remedy: {
+      plan: "forget the recorded thinking drop (derived evidence under the config home; a new drop is recorded again)",
+      class: "safe",
+      apply: () => thinkingBinding.forgetThinkingDropLedger() ? { ok: true, note: "the record was removed" } : { ok: false, note: "the record could not be removed" },
+      verify: () => thinkingDropGone()
+    }
+  }
+}
+
+function thinkingDropGone(): healthCertCore.RemedyOutcome uses files, shell {
+  const ledger = thinkingBinding.readThinkingDropLedgerStrict() catch {
+    return { ok: false, note: "the record still stands" }
+  }
+  return ledger == null ? { ok: true, note: "no dropped thinking block recorded" } : { ok: false, note: "the record still stands" }
 }
