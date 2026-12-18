@@ -25,7 +25,7 @@ type Tool = {
   getPath?: ((given: json.Value) => string | null),
   shellCommandOf?: ((given: json.Value) => string | null uses files, shell fails shell.NotStarted),
   settleUnansweredAsk?: ((given: json.Value, ask: permissions.PermissionResult, seat: string) => permissions.PermissionResult | null uses files, shell fails shell.NotStarted),
-  checkPermissions?: ((given: json.Value, context: permissions.ToolPermissionContext, seat: string) => permissions.PermissionResult uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied),
+  checkPermissions?: ((given: json.Value, context: permissions.ToolPermissionContext, seat: string) => permissions.PermissionResult uses files, shell, clock, random, screen, network, secrets fails shell.NotStarted | files.Denied),
   mcpInfo?: permissions.McpInfo,
   requiresUserInteraction?: ((given: json.Value) => bool),
 }

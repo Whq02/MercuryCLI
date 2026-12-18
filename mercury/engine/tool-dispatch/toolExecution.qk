@@ -159,13 +159,13 @@ function followShownMode() uses files, shell, clock, random, screen {
   }
 }
 
-function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets {
+function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
   return decidedCall(t, given, use) catch {
     return { behavior: "deny", message: "Tool permission request failed: the permission check could not run", decisionReason: { type: "other", reason: "permission request failed" } }
   }
 }
 
-function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets {
+function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
   const call: wrapper.Call = { tool: permissionToolOf(t, use.model, use.seat), input: given, toolUseID: use.id, seat: use.seat, agentType: use.seat == "" ? processState.getMainThreadAgentType() : crew.agentTypeOf(use.seat) }
   const decided = decisionDoor.hasPermissionsToUseTool(call, permissionDoor.toolPermissionContext)
   if (decided.behavior != "ask") {
