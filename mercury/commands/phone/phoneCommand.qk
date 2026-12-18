@@ -482,7 +482,7 @@ function phoneAnswer(rawArg: string, agreed: bool): Said uses files, shell, netw
 
 function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const t = useMercuryTokens.tokens()
-  let rows = [color.bold("Let your phone reach Mercury?", t.textPrimary)]
+  let rows = [`${assets.SessionMark()} ${color.bold("Let your phone reach Mercury?", t.textPrimary)}`]
   for (const line of wrap.lines("This turns on a private https address for this computer in your Tailscale network and points it at Mercury, so a phone you pair can reach your sessions from anywhere. Only devices signed in to your Tailscale can open it.", geometry.inner)) {
     rows.push(color.paint(line, t.textSecondary))
   }
@@ -494,7 +494,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
-  if (isTurning()) {
+  if (isTurning() || key.name != "escape" && !settingsPopup.deliberateAnswerKey(key)) {
     return { position: request.position }
   }
   if (key.name == "escape" || (key.name == "text" && (key.text == "n" || key.text == "N"))) {
@@ -525,7 +525,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     return processSlashCommand.painted("phone", args, answered.words, chatting)
   }
   card(args)
-  if (chat.popup(settingsPopup.request(VIEW, "", "", modelPickerGroups.MODEL_PICKER_PANEL_CAP, 12))) {
+  if (chat.popup(settingsPopup.inputCard(VIEW))) {
     return "done"
   }
   return processSlashCommand.painted("phone", args, LEFT_OFF, chatting)
