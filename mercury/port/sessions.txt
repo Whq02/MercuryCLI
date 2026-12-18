@@ -41,7 +41,7 @@ src/tools/memory/MemoryTools.ts -> mercury/tools/memory/MemoryTools.qk (Retain a
 src/tools/memory/calls.ts -> mercury/tools/memory/MemoryTools.qk (folded)
 src/tools/kit/names/memory.ts -> mercury/tools/kit/names/namesMemory.qk
 src/sessions/mneme/entryKnapsack.ts -> mercury/sessions/mneme/entryKnapsack.qk (the # Memory at start section; the meaning channel and stale marks wait for the embedding pack and memoryRefs)
-src/sessions/mneme/entryState.ts -> mercury/sessions/mneme/entryState.qk (branch and the files git calls touched; the ledger's touched files come with lineageSession)
+src/sessions/mneme/entryState.ts -> mercury/sessions/mneme/entryState.qk
 src/sessions/memory-shapes/memoryFileDetection.ts -> mercury/sessions/memory-shapes/memoryFileDetection.qk (ours' and today's homes both count as memory)
 src/sessions/transcripts/builtInCommands.ts -> mercury/sessions/transcripts/builtInCommands.qk
 src/sessions/mneme/mnemeUnread.ts -> mercury/sessions/mneme/mnemeUnread.qk
@@ -74,3 +74,4 @@ src/sessions/resume/sessionIdentifier.ts -> mercury/sessions/resume/sessionIdent
 src/sessions/transcripts/sessionListings.ts -> mercury/sessions/transcripts/sessionListings.qk (sessionToContinue, a project's sessions by last use, a session's record by id; the chooser's listings, titles, PR links and metadata saves come with the session chooser)
 src/sessions/transcripts/resumeMiss.ts -> mercury/sessions/transcripts/resumeMiss.qk
 src/sessions/mneme/lastSession.ts -> mercury/sessions/mneme/lastSession.qk
+src/sessions/mneme/lineageSession.ts -> mercury/sessions/mneme/lineage.qk (noteRetained, noteCorrected, noteFileTouched, noteSessionEngine beside the session's open and close; reconciling interrupted entries waits on the daemon's worker files)

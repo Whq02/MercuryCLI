@@ -144,6 +144,7 @@ function retainItems(items: RetainItemInput[], provenance: Provenance, dir: stri
     const id = `pending:${after[after.length - 1].ts}`
     noteRetainedId(text, id)
     outcomes.push({ index, status: "stored", id, reason: "" })
+    lineage.noteRetained(id, pin)
   }
   return outcomes
 }
