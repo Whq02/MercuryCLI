@@ -60,6 +60,9 @@ door function road(id: string, seat: string): anthropicClient.Road uses files, s
   if (id == "xai" && xaiOauth.subscribed()) {
     return { kind: "grok", session: "", request: "", entrypoint: requestHeaders.getEntrypoint(), account: "" }
   }
+  if (id == "moonshot" && moonshotAccounts.subscribed()) {
+    return { kind: "kimi", session: "", request: "", entrypoint: requestHeaders.getEntrypoint(), account: "" }
+  }
   if (id == "openai" && openaiAccounts.subscribed()) {
     return { kind: "chatgpt", session: openaiConversation.openaiConversationHeader(processState.getSessionId(), seat), request: "", entrypoint: requestHeaders.getEntrypoint(), account: openaiAccounts.readAuthFile().accountId ?? "" }
   }
@@ -180,9 +183,11 @@ door function save(name: string): int uses files, screen, clock, secrets, networ
   return store(id, key)
 }
 
-type Slot = { kind: string, label: string, identity: string, active: bool, tail?: string }
+type Slot = { kind: string, label: string, identity: string, active: bool, tail?: string, expired?: bool, note?: string, ranked?: bool }
 
 type Outcome = { note: string, mutated: bool }
+
+const SHADOWED_BY_ENV = "shadowed \u{2014} the environment variable wins"
 
 door function unselect(id: string) {
   if (selected == id) {
@@ -196,6 +201,21 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
   const env = named != null
   const stored = secrets.get(id)
   const saved = stored != null
+  if (id == "moonshot") {
+    const kimi = moonshotAccounts.row()
+    const sends = kimi.held && !kimi.expired
+    let ranked: Slot[] = []
+    if (env && variable != null) {
+      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), ranked: true })
+    }
+    if (kimi.held) {
+      ranked.push({ kind: "subscription", label: moonshotAccounts.KIMI_SIGN_IN_LABEL, identity: identityWords.signInWords("moonshot", "oauth", "", identityWords.kimiHostWords(moonshotAccounts.moonshotLoginRegion())), active: sends && !env, expired: kimi.expired, note: kimi.expired ? moonshotAccounts.KIMI_EXPIRED_NOTE : env ? SHADOWED_BY_ENV : null, ranked: true })
+    }
+    if (saved) {
+      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !sends, tail: credentialIdentity.maskedKeyTail(stored), note: env ? SHADOWED_BY_ENV : sends ? "shadowed \u{2014} the Kimi sign-in wins" : null, ranked: true })
+    }
+    return ranked
+  }
   const plan = id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secrets.get(xaiOauth.REFRESH) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null
   const keyFirst = saved && (!plan || selected == id || (id == "anthropic" ? oauthLifecycle.preferred() : id == "xai" ? xaiOauth.preferred() : openaiAccounts.preferred()))
   let found: Slot[] = []
@@ -228,6 +248,8 @@ door function forgot(id: string, kind: string): Outcome uses files, shell, secre
       oauthLifecycle.forget()
     } else if (id == "xai") {
       xaiOauth.clearStoredXaiSubscription()
+    } else if (id == "moonshot") {
+      moonshotAccounts.disconnectMoonshotOauth()
     } else {
       openaiAccounts.disconnectOpenaiSubscription()
     }
@@ -238,6 +260,9 @@ door function forgot(id: string, kind: string): Outcome uses files, shell, secre
   }
   if (kind != "api-key" && id == "xai") {
     return { note: "Grok sign-in forgotten locally; revoke the shared grant in your xAI account to end it server-side", mutated: true }
+  }
+  if (kind != "api-key" && id == "moonshot") {
+    return { note: "Kimi sign-in disconnected \u{2014} tokens dropped (the region choice stays remembered for the next /logins moonshot).", mutated: true }
   }
   return { note: kind == "api-key" ? `Removed the saved ${modelaccess.loginName(id)} key.` : `Signed out of the ${id == "anthropic" ? "Claude" : "ChatGPT"} subscription.`, mutated: true }
 }
@@ -268,9 +293,10 @@ door function source(id: string): string uses secrets fails secrets.Exposed | se
   const variable = modelaccess.variable(id)
   const stated = variable != null && secrets.env(variable) != null ? variable : ""
   const saved = secrets.get(id) != null
-  const plan = id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secrets.get(xaiOauth.REFRESH) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null
-  const first = plan && !(saved && (id == "anthropic" ? oauthLifecycle.preferred() : id == "xai" ? xaiOauth.preferred() : openaiAccounts.preferred()))
-  const named = id == "anthropic" ? "Claude subscription" : id == "xai" ? xaiAccounts.GROK_SUBSCRIPTION_LABEL : "ChatGPT subscription"
+  const kimi = id == "moonshot" && moonshotAccounts.connected()
+  const plan = kimi || (id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secrets.get(xaiOauth.REFRESH) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null)
+  const first = kimi || (plan && !(saved && (id == "anthropic" ? oauthLifecycle.preferred() : id == "xai" ? xaiOauth.preferred() : openaiAccounts.preferred())))
+  const named = kimi ? moonshotAccounts.KIMI_SIGN_IN_LABEL : id == "anthropic" ? "Claude subscription" : id == "xai" ? xaiAccounts.GROK_SUBSCRIPTION_LABEL : "ChatGPT subscription"
   const grok = id == "xai" && plan && xaiOauth.subscribed()
   let found = grok ? named : stated
   for (const each of [grok ? stated : first ? named : "", saved ? "saved" : "", plan && !first && !grok ? named : ""]) {

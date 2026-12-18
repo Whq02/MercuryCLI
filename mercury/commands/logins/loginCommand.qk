@@ -33,7 +33,7 @@ door function slots(): Map<string, signin.Slot[]> uses files, shell, secrets {
 }
 
 door function begin(id: string, name: string, way: string, key: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
-  return way == "stored" ? jobs.kept(spawn storing(name, key, plan)) : jobs.kept(spawn signingIn(id, name, way))
+  return way == "stored" ? jobs.kept(spawn storing(name, key, plan)) : jobs.kept(spawn signingIn(id, name, way, plan))
 }
 
 function storing(name: string, key: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
@@ -46,11 +46,11 @@ function storing(name: string, key: string, plan: string): int uses files, shell
   return outcome.ok ? 0 : 1
 }
 
-function signingIn(id: string, name: string, first: string): int uses files, shell, screen, network, random, clock, secrets {
+function signingIn(id: string, name: string, first: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
   let way = first
   let status = 1
   while (way != "") {
-    status = way == "device" && id == "xai" ? xaiLogin.runXaiDeviceLogin() : way == "device" ? openaiLogin.runOpenaiDeviceLogin() : id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn() : browser.signIn(name, false)
+    status = way == "device" ? deviceRuns.run(id, plan) : id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn() : browser.signIn(name, false)
     way = SignInFlow.ended(status, states(), slots())
     chat.repaint(clock.now())
   }
@@ -75,7 +75,7 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
     } else if (want.way == "switch" || want.way.startsWith("remove ")) {
       SignInFlow.told(want.way == "switch" ? signin.switched(want.id) : signin.forgot(want.id, want.way.slice(7)), states(), slots())
     } else if (want.way != "") {
-      begin(want.id, want.name, want.way, "", "")
+      begin(want.id, want.name, want.way, "", want.plan)
     }
     return "done"
   }
@@ -105,7 +105,7 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
   }
   const named = words.filter(word => !word.startsWith("--"))
   const focus = named.length == 0 ? "" : named[0] == "console" ? "anthropic" : named[0] == "kimi" ? "moonshot/global" : named[0] == "glm" ? "zai" : named[0]
-  SignInFlow.opened(focus, states(), slots(), bedrockLogin.bedrockKeyStoreLine())
+  SignInFlow.opened(focus, states(), slots(), bedrockLogin.bedrockKeyStoreLine(), moonshotAccounts.moonshotLoginRegion())
   if (!chat.popup({ ...settingsPopup.request("logins", "", "esc or click outside closes", 100, 29), bodyOwnsEscape: true })) {
     chatting.status = 1
     chat.note(processSlashCommand.unavailableCommandLine(command))

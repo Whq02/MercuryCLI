@@ -146,7 +146,7 @@ function fetchLiveOn(lane: string, typed: string | null, other: ListRoad | null)
   }
   const own = road.list
   if (own != null && typed == null) {
-    return own()
+    return own(other)
   }
   const label = line.listLabel ?? line.label ?? lane
   const got = other != null ? fetchRoadModelsBodyOn(lane, label, other) : fetchRoadModelsBodyWith(lane, label, `${compatRoadAccounts.apiBase(lane)}${line.modelsPath ?? "/models"}`, typed)

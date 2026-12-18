@@ -5,8 +5,11 @@ door function signIn(name: string, device: bool): int uses files, screen, shell,
   if (id == null) {
     return 2
   }
+  if (device && deviceRuns.offers(id)) {
+    return deviceRuns.run(id, "")
+  }
   if (id == "openai") {
-    return device ? openaiLogin.runOpenaiDeviceLogin() : openaiLogin.signIn()
+    return openaiLogin.signIn()
   }
   if (device) {
     SignInFlow.say(`${modelaccess.loginName(id)} has no device-code sign-in: quicksilver login ${modelaccess.loginName(id)}.`)

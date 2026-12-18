@@ -97,7 +97,7 @@ function listedOn(plan: ZaiApiPlan, read: Read): compatRoadCatalogue.Listed {
   return { ...read.listed, unread: read.listed.error == "" && plan == "coding" && read.listed.models.length == 0 }
 }
 
-function zaiList(): compatRoadCatalogue.Listed uses files, shell, network, secrets {
+function zaiList(_signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses files, shell, network, secrets {
   const dispatch = zaiPlan()
   if (dispatch.source != "assumed") {
     return listedOn(dispatch.plan, fetchZaiLiveModels(zaiApiBase(dispatch.plan), null))

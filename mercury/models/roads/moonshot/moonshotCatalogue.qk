@@ -25,8 +25,8 @@ function place(model: compatRoadCatalogue.Live, models: compatRoadCatalogue.Live
   }
 }
 
-function moonshotList(): compatRoadCatalogue.Listed uses files, shell, network, secrets {
-  const got = compatRoadCatalogue.fetchRoadModelsBody("moonshot", "Moonshot", `${compatRoadAccounts.apiBase("moonshot")}/models`)
+function moonshotList(signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses files, shell, network, secrets {
+  const got = signed != null ? compatRoadCatalogue.fetchRoadModelsBodyOn("moonshot", "Moonshot", signed) : compatRoadCatalogue.fetchRoadModelsBody("moonshot", "Moonshot", `${compatRoadAccounts.apiBase("moonshot")}/models`)
   if (got.error != "") {
     return { models: [], tally: 0, error: got.error, status: got.status }
   }
@@ -53,7 +53,7 @@ function moonshotList(): compatRoadCatalogue.Listed uses files, shell, network, 
     }
   }
   const flagship = kimiPins.KIMI_DISPLAY_PINS.length > 0 ? kimiPins.KIMI_DISPLAY_PINS[0].id : ""
-  if (ranked.length > 0 && ranked[0].id == "kimi-k3" && flagship != "kimi-k3" && ranked.some(model => model.id == flagship)) {
+  if (signed == null && ranked.length > 0 && ranked[0].id == "kimi-k3" && flagship != "kimi-k3" && ranked.some(model => model.id == flagship)) {
     ranked = [...ranked.filter(model => model.id == flagship), ...ranked.filter(model => model.id != flagship)]
   }
   return { models: ranked, tally: 0, error: "", status: got.status }

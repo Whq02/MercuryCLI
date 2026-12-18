@@ -1,0 +1,440 @@
+const MOONSHOT_DEVICE_AUTH_PATH = "/api/oauth/device_authorization"
+const MOONSHOT_TOKEN_PATH = "/api/oauth/token"
+const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+const LOGIN_EXCHANGE_TIMEOUT_MS = 15000
+const KIMI_OAUTH_CLIENT_ID = "17e5f671-d194-4dfb-9706-5516cb48c098"
+const DEVICE_DEFAULT_INTERVAL_SEC = 5
+const REFRESH_MARGIN_MS = 900000
+const MIN_REFRESH_MARGIN_MS = 60000
+const REFRESH_SETTLE_MS = 30000
+const KIMI_REGIONS = ["global", "mainland-cn"]
+const AUTH_FILE_NAME = "moonshot-auth.json"
+const ACCESS = "kimi-signin"
+const REFRESH = "kimi-signin-refresh"
+const DEAD = "kimi-signin-expired"
+const EXPIRED = "no-refresh-route"
+const KIMI_SIGN_IN_LABEL = "Kimi sign-in"
+const KIMI_EXPIRED_NOTE = "access token expired with no refresh route \u{2014} /logins moonshot signs in again"
+const SERVED_MODELS_PER_ACCOUNT = 16
+const SERVED_MODEL_ACCOUNTS = 8
+
+type MoonshotStoredTokens = { accessToken: string, refreshToken: string, accessTokenExpiresAtMs?: int, scope?: string }
+
+type MoonshotServedModelRecord = { requested: string, served: string, observedAtMs: int }
+
+type MoonshotAuthFile = { version: int, region?: string, accessTokenExpiresAtMs?: int, refreshMarginMs?: int, scope?: string, identity?: string, lastRefreshMs?: int, servedModels?: Map<string, MoonshotServedModelRecord[]> }
+
+type MoonshotDeviceAuthStart = { deviceCode: string, userCode: string, verificationUri: string, verificationUriComplete: string, intervalSec: int, expiresAtMs: int, region: string }
+
+type Started = { start: MoonshotDeviceAuthStart | null, error: string }
+
+type MoonshotDevicePollResult = { state: "authorized", tokens: MoonshotStoredTokens } | { state: "pending" } | { state: "slow-down" } | { state: "denied", code: string, description: string } | { state: "unreachable", message: string }
+
+type Posted = { status: int, body: json.Value, error: string }
+
+type Row = { env: bool, held: bool, refreshable: bool, expired: bool }
+
+let refreshedAt = 0
+
+function kimiRegionLabel(region: string): string {
+  return region == "mainland-cn" ? "mainland China (kimi.com)" : "global (kimi.ai)"
+}
+
+function based(stated: string | null, standing: string): string {
+  let base = (stated ?? "").trim()
+  if (base == "") {
+    base = standing
+  }
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return base
+}
+
+function moonshotOauthBase(region: string): string uses shell {
+  return based(flagRegistry.flagEnv("MERCURY_MOONSHOT_OAUTH_BASE"), region == "mainland-cn" ? "https://auth.kimi.com" : "https://auth.kimi.ai")
+}
+
+function moonshotOauthClientId(): string uses shell {
+  const stated = (flagRegistry.flagEnv("MERCURY_MOONSHOT_OAUTH_CLIENT_ID") ?? "").trim()
+  return stated != "" ? stated : KIMI_OAUTH_CLIENT_ID
+}
+
+function kimiCodingBase(region: string): string uses shell {
+  return based(flagRegistry.flagEnv("MERCURY_MOONSHOT_CODING_BASE"), kimiCodingHome(region))
+}
+
+function kimiCodingHome(region: string): string {
+  return region == "mainland-cn" ? "https://api.kimi.com/coding/v1" : "https://api.kimi.ai/coding/v1"
+}
+
+function kimiUsagesUrl(region: string): string uses shell {
+  return `${kimiCodingBase(region)}/usages`
+}
+
+function authFilePath(): string | null uses files, shell {
+  const folder = settings.home()
+  if (folder == null) {
+    return null
+  }
+  return files.system() == "windows" ? `${folder}\\${AUTH_FILE_NAME}` : `${folder}/${AUTH_FILE_NAME}`
+}
+
+function readAuthFile(): MoonshotAuthFile uses files, shell {
+  const path = authFilePath()
+  if (path == null) {
+    return { version: 1 }
+  }
+  try {
+    const file: MoonshotAuthFile = json.parse(files.read(path))
+    return file
+  } catch {
+    return { version: 1 }
+  }
+}
+
+function writeAuthFile(file: MoonshotAuthFile): bool uses files, shell {
+  const folder = settings.home()
+  const path = authFilePath()
+  if (folder == null || path == null) {
+    return false
+  }
+  const body = `${json.stringify(file)}\n`
+  try {
+    files.write(path, body)
+    signInLedger.noteCredentialChange()
+    return true
+  } catch (e: Denied | NotFound) {
+  }
+  try {
+    files.mkdir(folder)
+    files.write(path, body)
+  } catch (e: Denied | NotFound) {
+    return false
+  }
+  signInLedger.noteCredentialChange()
+  return true
+}
+
+function moonshotStoredRegion(): string | null uses files, shell {
+  const region = readAuthFile().region
+  return region != null && KIMI_REGIONS.includes(region) ? region : null
+}
+
+function moonshotLoginRegion(): string uses files, shell {
+  return moonshotStoredRegion() ?? "global"
+}
+
+function writeMoonshotRegion(region: string): bool uses files, shell {
+  return writeAuthFile({ ...readAuthFile(), version: 1, region })
+}
+
+function accessTokenRefreshMarginMs(tokens: MoonshotStoredTokens): int {
+  const claims = openaiAccounts.decodeJwtPayload(tokens.accessToken)
+  const issued = wirecore.number(claims, "iat")
+  const claimed = wirecore.number(claims, "exp")
+  const expires = claimed >= 0 ? claimed * 1000 : tokens.accessTokenExpiresAtMs ?? -1
+  if (issued < 0 || expires < 0 || expires <= issued * 1000) {
+    return REFRESH_MARGIN_MS
+  }
+  return min(REFRESH_MARGIN_MS, max(MIN_REFRESH_MARGIN_MS, (expires - issued * 1000) / 3))
+}
+
+function tokenIdentity(tokens: MoonshotStoredTokens): string {
+  return credentialIdentity.credentialFingerprint(tokens.refreshToken != "" ? tokens.refreshToken : tokens.accessToken)
+}
+
+function kimiAccountKey(tokens: MoonshotStoredTokens): string {
+  const claims = openaiAccounts.decodeJwtPayload(tokens.accessToken)
+  const subject = wirecore.text(claims, "sub").trim() != "" ? wirecore.text(claims, "sub").trim() : wirecore.text(claims, "user_id").trim()
+  return subject != "" ? credentialIdentity.credentialFingerprint(`kimi-subject:${subject}`) : tokenIdentity(tokens)
+}
+
+door function row(): Row uses secrets {
+  try {
+    const held = secrets.get(ACCESS) != null
+    return { env: (secrets.env("MOONSHOT_API_KEY") ?? "").trim() != "", held, refreshable: held && secrets.get(REFRESH) != null, expired: held && secrets.get(DEAD) != null }
+  } catch {
+    return { env: false, held: false, refreshable: false, expired: false }
+  }
+}
+
+function connected(): bool uses secrets {
+  const stored = row()
+  return stored.held && !stored.expired
+}
+
+function subscribed(): bool uses secrets {
+  const stored = row()
+  return stored.held && !stored.expired && !stored.env
+}
+
+door function store(tokens: MoonshotStoredTokens, region: string, now: int): string uses files, shell, secrets {
+  refreshedAt = 0
+  return keep(tokens, region, now)
+}
+
+door function keep(tokens: MoonshotStoredTokens, region: string, now: int): string uses files, shell, secrets {
+  try {
+    secrets.set(ACCESS, tokens.accessToken)
+    if (tokens.refreshToken != "") {
+      secrets.set(REFRESH, tokens.refreshToken)
+    } else if (secrets.get(REFRESH) != null) {
+      secrets.remove(REFRESH)
+    }
+    if (secrets.get(DEAD) != null) {
+      secrets.remove(DEAD)
+    }
+  } catch (e: secrets.Exposed) {
+    return "the sign-in store is not private"
+  } catch (e: secrets.Denied) {
+    return "the sign-in store cannot be updated"
+  }
+  const kept = readAuthFile()
+  const before = kept.identity
+  const identity = tokenIdentity(tokens)
+  let next: MoonshotAuthFile = { ...kept, version: 1, region, accessTokenExpiresAtMs: tokens.accessTokenExpiresAtMs, refreshMarginMs: accessTokenRefreshMarginMs(tokens), scope: tokens.scope, identity, lastRefreshMs: now }
+  const table = kept.servedModels
+  if (table != null && before != null && before != identity) {
+    const rows = table.get(before)
+    if (rows != null) {
+      table.delete(before)
+      table.set(identity, rows)
+      next.servedModels = table
+    }
+  }
+  return writeAuthFile(next) ? "" : "the Moonshot auth file could not be written"
+}
+
+door function disconnectMoonshotOauth() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
+  for (const name of [ACCESS, REFRESH, DEAD]) {
+    if (secrets.get(name) != null) {
+      secrets.remove(name)
+    }
+  }
+  const kept = readAuthFile()
+  writeAuthFile({ version: 1, region: kept.region, servedModels: kept.servedModels })
+  refreshedAt = 0
+}
+
+door function accessToken(): string uses secrets fails modelaccess.Unsigned {
+  try {
+    const token = secrets.get(ACCESS)
+    if (token == null) {
+      fail modelaccess.Unsigned { why: "Kimi sign-in expired \u{2014} /logins moonshot signs in again" }
+    }
+    return token
+  } catch (e: secrets.Exposed) {
+    fail modelaccess.Unsigned { why: "The sign-in store is not private." }
+  } catch (e: secrets.Denied) {
+    fail modelaccess.Unsigned { why: "Cannot read the sign-in store." }
+  }
+}
+
+function signed(): Map<string, string> uses secrets fails modelaccess.Unsigned {
+  let headers: Map<string, string> = new Map()
+  headers.set("authorization", `Bearer ${accessToken()}`)
+  return headers
+}
+
+function postForm(url: string, pairs: string[][]): Posted uses shell, network {
+  const answer = fetchDeadline.fetchWithProviderDeadline("moonshot", LOGIN_EXCHANGE_TIMEOUT_MS, "POST", url, { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, percent.query(pairs))
+  if (answer.status == 0) {
+    return { status: 0, body: null, error: answer.error }
+  }
+  return { status: answer.status, body: wirecore.parse(answer.body), error: "" }
+}
+
+function seconds(body: json.Value, key: string, otherwise: int): int {
+  const stated = wirecore.at(body, key)
+  return stated != null && stated.kind == "int" ? stated.int : otherwise
+}
+
+function startMoonshotDeviceAuth(region: string, now: int): Started uses shell, network {
+  const posted = postForm(`${moonshotOauthBase(region)}${MOONSHOT_DEVICE_AUTH_PATH}`, [["client_id", moonshotOauthClientId()]])
+  if (posted.error != "") {
+    return { start: null, error: posted.error }
+  }
+  const body = posted.body
+  const deviceCode = wirecore.text(body, "device_code")
+  const userCode = wirecore.text(body, "user_code")
+  const verificationUri = wirecore.text(body, "verification_uri")
+  if (posted.status != 200 || deviceCode == "" || userCode == "" || verificationUri == "") {
+    const said = wirecore.text(body, "error")
+    return { start: null, error: `Kimi device authorization refused (HTTP ${posted.status}${said != "" ? ` \u{2014} ${said}` : ""})` }
+  }
+  const whole = wirecore.at(body, "verification_uri_complete")
+  if (route.origin(verificationUri) == null || (whole != null && (whole.kind != "string" || route.origin(whole.string) == null))) {
+    return { start: null, error: "Kimi returned an invalid verification URL; retry from /logins moonshot." }
+  }
+  return { start: { deviceCode, userCode, verificationUri, verificationUriComplete: wirecore.text(body, "verification_uri_complete"), intervalSec: seconds(body, "interval", DEVICE_DEFAULT_INTERVAL_SEC), expiresAtMs: now + seconds(body, "expires_in", 300) * 1000, region }, error: "" }
+}
+
+function tokensFromBody(body: json.Value, now: int): MoonshotStoredTokens | null {
+  const accessToken = wirecore.text(body, "access_token")
+  if (accessToken == "") {
+    return null
+  }
+  const refreshToken = wirecore.text(body, "refresh_token")
+  const lasts = wirecore.at(body, "expires_in")
+  const scope = wirecore.at(body, "scope")
+  return { accessToken, refreshToken: refreshToken.trim() != "" ? refreshToken : "", accessTokenExpiresAtMs: lasts != null && lasts.kind == "int" ? now + lasts.int * 1000 : null, scope: scope != null && scope.kind == "string" ? scope.string : null }
+}
+
+function pollMoonshotDeviceToken(start: MoonshotDeviceAuthStart, now: int): MoonshotDevicePollResult uses shell, network {
+  const posted = postForm(`${moonshotOauthBase(start.region)}${MOONSHOT_TOKEN_PATH}`, [["client_id", moonshotOauthClientId()], ["device_code", start.deviceCode], ["grant_type", DEVICE_GRANT]])
+  if (posted.error != "") {
+    return { state: "unreachable", message: posted.error }
+  }
+  const tokens = tokensFromBody(posted.body, now)
+  if (posted.status == 200 && tokens != null) {
+    return { state: "authorized", tokens }
+  }
+  const said = wirecore.text(posted.body, "error")
+  const code = said != "" ? said : `http-${posted.status}`
+  if (code == "authorization_pending") {
+    return { state: "pending" }
+  }
+  if (code == "slow_down") {
+    return { state: "slow-down" }
+  }
+  return { state: "denied", code, description: wirecore.text(posted.body, "error_description") }
+}
+
+door function refresh(now: int): string uses files, shell, network, secrets {
+  if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
+    return ""
+  }
+  try {
+    const old = secrets.get(REFRESH)
+    if (old == null) {
+      const expires = readAuthFile().accessTokenExpiresAtMs
+      if (secrets.get(ACCESS) != null && expires != null && expires <= now) {
+        secrets.set(DEAD, EXPIRED)
+      }
+      return "Kimi sign-in expired \u{2014} /logins moonshot signs in again"
+    }
+    const region = moonshotLoginRegion()
+    const posted = postForm(`${moonshotOauthBase(region)}${MOONSHOT_TOKEN_PATH}`, [["client_id", moonshotOauthClientId()], ["refresh_token", old], ["grant_type", "refresh_token"]])
+    if (posted.error != "") {
+      return posted.error
+    }
+    const tokens = tokensFromBody(posted.body, now)
+    if (posted.status != 200 || tokens == null) {
+      if (posted.status == 400 || posted.status == 401) {
+        secrets.remove(REFRESH)
+        secrets.set(DEAD, EXPIRED)
+      }
+      return `Kimi answered the sign-in refresh with HTTP ${posted.status}`
+    }
+    const trouble = keep({ ...tokens, refreshToken: tokens.refreshToken != "" ? tokens.refreshToken : old }, region, now)
+    if (trouble != "") {
+      return trouble
+    }
+    refreshedAt = now
+    return ""
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  }
+}
+
+function currentTokens(now: int): string uses files, shell, network, secrets {
+  const file = readAuthFile()
+  const expires = file.accessTokenExpiresAtMs
+  if (expires == null || expires - now >= (file.refreshMarginMs ?? REFRESH_MARGIN_MS)) {
+    return ""
+  }
+  return refresh(now)
+}
+
+function kimiTarget(target: route.Target): route.Target uses files, shell {
+  const home = route.origin(kimiCodingHome(moonshotLoginRegion()))
+  return home == null ? target : { ...target, host: home.host, path: `${home.path}/chat/completions` }
+}
+
+function kimiListRoad(now: int): compatRoadCatalogue.ListRoad | null uses files, shell, network, secrets {
+  if (!subscribed()) {
+    return null
+  }
+  currentTokens(now)
+  const headers = signed() catch {
+    return null
+  }
+  return { url: `${kimiCodingBase(moonshotLoginRegion())}/models`, headers }
+}
+
+function moonshotAccountIdentity(): string | null uses files, shell, secrets {
+  if (subscribed()) {
+    return readAuthFile().identity
+  }
+  const key = compatRoadAccounts.resolveApiKey("moonshot")
+  return key == null ? null : credentialIdentity.credentialFingerprint(key.key)
+}
+
+function moonshotServedModels(): MoonshotServedModelRecord[] uses files, shell, secrets {
+  const identity = moonshotAccountIdentity()
+  if (identity == null) {
+    return []
+  }
+  const table = readAuthFile().servedModels
+  return table == null ? [] : table.get(identity) ?? []
+}
+
+function moonshotAliasesServing(served: string): string[] uses files, shell, secrets {
+  const wanted = served.trim().toLowerCase()
+  return moonshotServedModels().filter(record => record.served == wanted).map(record => record.requested)
+}
+
+function newest(rows: MoonshotServedModelRecord[]): int {
+  let latest = 0
+  for (const record of rows) {
+    latest = max(latest, record.observedAtMs)
+  }
+  return latest
+}
+
+function recordMoonshotServedModel(requested: string, served: string, now: int): bool uses files, shell, secrets {
+  const asked = requested.trim().toLowerCase()
+  const answered = served.trim().toLowerCase()
+  const identity = moonshotAccountIdentity()
+  if (asked == "" || answered == "" || identity == null || identity == "" || identity == "none") {
+    return false
+  }
+  const file = readAuthFile()
+  let table: Map<string, MoonshotServedModelRecord[]> = file.servedModels ?? new Map()
+  const current = table.get(identity) ?? []
+  const previous = current.find(record => record.requested == asked)
+  if (asked == answered ? previous == null : previous != null && previous.served == answered) {
+    return false
+  }
+  let rows = current.filter(record => record.requested != asked)
+  if (asked != answered) {
+    rows.push({ requested: asked, served: answered, observedAtMs: now })
+  }
+  while (rows.length > SERVED_MODELS_PER_ACCOUNT) {
+    rows = rows.slice(1)
+  }
+  table.delete(identity)
+  while (table.size >= SERVED_MODEL_ACCOUNTS) {
+    let oldest = ""
+    for (const name of table.keys()) {
+      if (oldest == "" || newest(table.get(name) ?? []) < newest(table.get(oldest) ?? [])) {
+        oldest = name
+      }
+    }
+    if (oldest == "") {
+      break
+    }
+    table.delete(oldest)
+  }
+  if (rows.length > 0) {
+    table.set(identity, rows)
+  }
+  if (!writeAuthFile({ ...file, version: 1, servedModels: table.size > 0 ? table : null })) {
+    return false
+  }
+  catalogueEpoch.bumpCatalogueEpoch()
+  return true
+}

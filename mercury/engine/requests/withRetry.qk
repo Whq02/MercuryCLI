@@ -56,6 +56,9 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   if (road.kind == "grok") {
     target = xaiAccounts.grokSubscriptionTarget(target)
   }
+  if (road.kind == "kimi") {
+    target = moonshotAccounts.kimiTarget(target)
+  }
   if (target.family == "openai") {
     const prepared = prepareTurn.prepareOpenaiTurn(target, request, road.kind == "chatgpt", typed != null, clock.now())
     if (prepared.refusal != "") {
@@ -85,8 +88,9 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       reply.fault = { ...fault, message: `${fault.message}${openaiCallModel.recoveryWords(why == "")}` }
       return reply
     }
-    if (fault != null && fault.kind == "auth" && target.wire != "anthropic") {
-      reply.fault = { kind: fault.kind, message: way.words(fault.message, why), retryMs: fault.retryMs }
+    const words = way.words
+    if (fault != null && fault.kind == "auth" && target.wire != "anthropic" && words != null) {
+      reply.fault = { kind: fault.kind, message: words(fault.message, why), retryMs: fault.retryMs }
       return reply
     }
   }

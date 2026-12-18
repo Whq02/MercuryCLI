@@ -319,3 +319,9 @@ src/models/roads/openai/qualificationStore.ts -> mercury/models/roads/openai/qua
 src/models/roads/openai/call-model/faults.ts -> mercury/models/roads/openai/call-model/openaiFaults.qk (named apart from compiler/faults.qk; overflowOf and apiErrorMessage's row fields wait)
 src/models/roads/openai/call-model/faultReissue.ts -> mercury/models/roads/openai/call-model/faultReissue.qk (reissueAtServedEffort; trimResumedTranscript waits with resumeTrim.ts)
 src/models/roads/openai/openaiCallModel.ts -> mercury/models/roads/openai/openaiCallModel.qk (the words a spent fault ends in; the loop itself is engine/requests/withRetry.qk; the rejected request's capture file and its `(request captured: …)` words wait)
+src/models/roads/moonshot/moonshotAccounts.ts -> mercury/models/roads/moonshot/moonshotAccounts.qk (the tokens live in the secrets store; region, expiry and the served-model table in moonshot-auth.json; MOONSHOT key by providerKeyCommand waits)
+src/models/roads/moonshot/moonshotLogin.ts -> mercury/models/roads/moonshot/moonshotLogin.qk
+src/models/roads/moonshot/moonshotUsageState.ts -> mercury/models/roads/moonshot/moonshotUsageState.qk
+src/models/roads/provider-usage/moonshot.ts -> mercury/models/roads/provider-usage/providerUsageMoonshot.qk (the Kimi sign-in's view; the key's balance view stays in providerUsage.keyUsage)
+src/models/roads/account-slots/moonshot.ts -> mercury/signin.qk (slots) and mercury/models/roads/accountSlots.qk (folded)
+src/models/sign-in/flow-cards/KimiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the region leg and the device card; folded)
