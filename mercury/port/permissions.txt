@@ -78,3 +78,4 @@ src/permissions/rules/shell-protected-paths/walk.ts -> mercury/permissions/rules
 src/permissions/rules/shell-protected-paths/folders.ts -> mercury/permissions/rules/shell-protected-paths/shellFolders.qk (named shellFolders: a module named folders would take every local named folders; a folder can be entered when its execute bit for this user is set, as the files door has no access())
 src/permissions/rules/shell-protected-paths/inlineScripts.ts -> mercury/permissions/rules/shell-protected-paths/inlineScripts.qk
 src/permissions/rules/shell-protected-paths/credentialWrite.ts -> mercury/permissions/rules/shell-protected-paths/credentialWrite.qk
+src/permissions/rules/shell-protected-paths/secretReach.ts -> mercury/permissions/rules/shell-protected-paths/secretReach.qk
