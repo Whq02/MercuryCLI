@@ -1,4 +1,4 @@
-function inspectCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
+function inspectCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen fails tools.Refused {
   if (given == null || given.kind != "map") {
     fail tools.Refused { why: prompts.FIELDS }
   }

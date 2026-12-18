@@ -51,7 +51,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (invalid != "") {
     return tool.failed(use, prompts.toolUseError(invalid))
   }
-  const owner = use.seat
+  const owner = resolveOwner.processOwnerForLane(use.seat == "" ? null : use.seat)
   const startedAt = clock.now()
   let check: json.Value = null
   let output: JourneyTool.Output = { op: input.op, result: "", outcome: "no-change" }

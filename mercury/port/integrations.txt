@@ -231,14 +231,14 @@ src/integrations/resources/adapters/health.ts -> mercury/integrations/resources/
 src/integrations/resources/adapters/file.ts -> mercury/integrations/resources/adapters/fileAdapter.qk
 src/integrations/resources/adapters/agent.ts -> mercury/integrations/resources/adapters/agentAdapter.qk (missing: one field of the checked result, mercury://agent/<id>/<json-pointer>, which waits for tools/crewmate/resultFile)
 src/integrations/resources/adapters/artifact.ts -> mercury/integrations/resources/adapters/artifactAdapter.qk (stub: fails NotYet naming what it waits for)
-src/integrations/resources/adapters/evidence.ts -> mercury/integrations/resources/adapters/evidenceAdapter.qk (stub: fails NotYet naming what it waits for)
-src/integrations/resources/adapters/execution.ts -> mercury/integrations/resources/adapters/executionAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/evidence.ts -> mercury/integrations/resources/adapters/evidenceAdapter.qk
+src/integrations/resources/adapters/execution.ts -> mercury/integrations/resources/adapters/executionAdapter.qk (a debug adapter's child sessions are not listed: they live in the debug actor)
 src/integrations/resources/adapters/git.ts -> mercury/integrations/resources/adapters/gitAdapter.qk (stub: fails NotYet naming what it waits for)
 src/integrations/resources/adapters/ide.ts -> mercury/integrations/resources/adapters/ideAdapter.qk (stub: fails NotYet naming what it waits for)
-src/integrations/resources/adapters/journey.ts -> mercury/integrations/resources/adapters/journeyAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/journey.ts -> mercury/integrations/resources/adapters/journeyAdapter.qk
 src/integrations/resources/adapters/mission.ts -> mercury/integrations/resources/adapters/missionAdapter.qk (stub: fails NotYet naming what it waits for)
 src/integrations/resources/adapters/models.ts -> mercury/integrations/resources/adapters/modelsAdapter.qk (stub: fails NotYet naming what it waits for)
-src/integrations/resources/adapters/owner.ts -> mercury/integrations/resources/adapters/ownerAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/owner.ts -> mercury/integrations/resources/adapters/ownerAdapter.qk
 src/integrations/resources/adapters/project.ts -> mercury/integrations/resources/adapters/projectAdapter.qk (stub: fails NotYet naming what it waits for)
 src/integrations/resources/adapters/receipt.ts -> mercury/integrations/resources/adapters/receiptAdapter.qk
 src/integrations/resources/adapters/repo.ts -> mercury/integrations/resources/adapters/repoAdapter.qk (stub: fails NotYet naming what it waits for)

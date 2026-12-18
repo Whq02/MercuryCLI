@@ -95,7 +95,7 @@ function makeDirectory(): string uses files, shell, random {
   return directory
 }
 
-function readJson(request: Request): ReadQueryResult uses files, shell, clock, random fails QueryFailed {
+function readJson(request: Request): ReadQueryResult uses files, shell, clock, random, screen fails QueryFailed {
   const target = request.target
   const params = target.parameters
   const offset = pageNumber(params.get("offset"), 0, 0, "offset")
@@ -119,7 +119,7 @@ function readJson(request: Request): ReadQueryResult uses files, shell, clock, r
   }
 }
 
-function queryIn(request: Request, directory: string, offset: int, requestedLimit: int, raw: bool, compact: bool, query: string): ReadQueryResult uses files, shell, clock, random fails QueryFailed {
+function queryIn(request: Request, directory: string, offset: int, requestedLimit: int, raw: bool, compact: bool, query: string): ReadQueryResult uses files, shell, clock, random, screen fails QueryFailed {
   const target = request.target
   const params = target.parameters
   const limits = request.limits

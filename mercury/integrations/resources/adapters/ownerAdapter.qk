@@ -1,5 +1,53 @@
-const ADAPTER: resourceContracts.ResourceAdapter = { kind: "owner", describe: prompts.RESOURCE_OWNER_DESCRIBE, resolve: (ref, _ctx) => waiting(ref) }
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "owner", describe: prompts.RESOURCE_OWNER_DESCRIBE, resolve }
 
-function waiting(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult fails resourceContracts.NotYet {
-  fail resourceContracts.NotYet { asked: `${ref.canonical}: not built yet \u{2014} waits for engine/execution-plane/owner and executionPlane` }
+function ownerResource(key: string, current: string, cwd: string): resourceContracts.ResourceResult uses files, shell, clock, random, screen {
+  const descriptor = executionOwner.describeOwner(key) catch (e: ownerKey.NotOwnerKey) {
+    return resourceContracts.missing("absent", `'${key}' is not a canonical owner key \u{2014} use mercury://owner for the current owner`)
+  }
+  const isCurrent = ownerKey.ownerEquals(key, current)
+  const executions = executionPlane.listExecutions(key, { limit: 32 })
+  const verification = verificationState.verificationSummary(cwd, true, key)
+  const sessionId = descriptor.sessionId ?? ""
+  const lane = descriptor.lane ?? ""
+  const cursor = receipts.receiptCursor(key)
+  let rows: json.Value[] = []
+  let children: resourceContracts.ResourceChild[] = []
+  for (const r of executions) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("id", r.spec.id)
+    row.set("kind", r.spec.kind)
+    row.set("state", r.state)
+    row.set("generation", r.generation)
+    rows.push({ kind: "map", map: row })
+    children.push({ ref: resourceContracts.formatRef("execution", r.spec.id), title: r.spec.label, summary: `${r.spec.kind} \u{b7} gen ${r.generation} \u{b7} ${r.state}` })
+  }
+  let structured: Map<string, json.Value> = new Map()
+  structured.set("scope", descriptor.scope)
+  structured.set("workspace", descriptor.workspace)
+  structured.set("sessionId", sessionId == "" ? null : sessionId)
+  structured.set("lane", lane == "" ? null : lane)
+  const parent = descriptor.parent
+  structured.set("parent", parent == null ? null : parent)
+  structured.set("executions", { kind: "list", list: rows })
+  structured.set("receiptCursor", cursor)
+  structured.set("verification", verification.state)
+  structured.set("verificationDetail", verification.detail)
+  structured.set("outstandingChecks", verification.outstanding.length)
+  const summary = `scope ${descriptor.scope} \u{b7} workspace ${descriptor.workspace != "" ? descriptor.workspace : "(machine)"}${sessionId != "" ? ` \u{b7} session ${sessionId}` : ""}${lane != "" ? ` \u{b7} lane ${lane}` : ""} \u{b7} ${executions.length} execution(s) \u{b7} receipts@${cursor} \u{b7} verify ${verification.state} \u{2014} ${verification.detail}`
+  const title = `${descriptor.scope} owner${isCurrent ? " (current)" : ""}`
+  if (isCurrent) {
+    return resourceContracts.found({ ref: resourceContracts.formatRef("owner", key), kind: "owner", title, summary, mutable: false, children, structured: { kind: "map", map: structured } })
+  }
+  return resourceContracts.found({ ref: resourceContracts.formatRef("owner", key), kind: "owner", title, summary, mutable: false, structured: { kind: "map", map: structured } })
+}
+
+function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, clock, random, screen {
+  const current = receiptAdapter.ownerOf(ctx)
+  if (ref.id == "") {
+    return ownerResource(current, current, ctx.cwd)
+  }
+  if (!ownerKey.isOwnerKey(ref.id)) {
+    return resourceContracts.missing("absent", `'${ref.id}' is not a canonical owner key \u{2014} use mercury://owner for the current owner`)
+  }
+  return ownerResource(ref.id, current, ctx.cwd)
 }

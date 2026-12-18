@@ -14,7 +14,7 @@ function resourceAdapterKinds(): KindLine[] {
   return lines.sorted((a, b) => tools.localeOrder(a.kind, b.kind))
 }
 
-function resolveResource(raw: string, ctx: resourceContracts.ResourceContext): Resolved uses files, shell, clock, random {
+function resolveResource(raw: string, ctx: resourceContracts.ResourceContext): Resolved uses files, shell, clock, random, screen {
   if (!resourceContracts.mercuryRefsEnabled()) {
     return { result: resourceContracts.missing("unavailable", prompts.RESOURCES_DISABLED), parsed: null }
   }
