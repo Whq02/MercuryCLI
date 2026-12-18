@@ -28,12 +28,20 @@ function acquire(path: string, where: string): Held uses files, clock fails Lock
   const lockDir = `${path}.lock`
   const deadline = clock.now() + SESSION_RECORDS_LOCK_WAIT_MS
   let backoffMs = 2
+  let parentCreated = false
   while (true) {
     try {
       files.mkdir(lockDir)
       return { lockDir, identity: lockIdentityOf(lockDir) }
     } catch (e: NotFound) {
-      fail LockBusy { path, words: `${where} at ${path} were not updated: its folder is gone` }
+      if (parentCreated) {
+        fail LockBusy { path, words: `${where} at ${path} were not updated: its folder is gone` }
+      }
+      folders.make(paths.dirname(filesPath.style(), path)) catch {
+        fail LockBusy { path, words: `${where} at ${path} were not updated: its folder is gone` }
+      }
+      parentCreated = true
+      continue
     } catch (e: Denied) {
       reclaimStaleLock(lockDir)
     }
