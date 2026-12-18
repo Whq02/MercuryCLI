@@ -52,7 +52,7 @@ function popupLineNow(): string uses files, shell {
   return memoryCentreLayout.memoryPopupLine(filesCwd.getOriginalCwd(), filesPath.toTildePath(home))
 }
 
-function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random fails command.NotYet {
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random, network {
   const trimmed = args.trim()
   if (trimmed == "stats") {
     return processSlashCommand.closed("memory", args, statsReply(), "system", false, chatting)
@@ -61,7 +61,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     return processSlashCommand.closed("memory", args, enqueueReply(), "system", false, chatting)
   }
   if (trimmed == "page") {
-    fail command.NotYet { asked: "sessions/mneme/mnemeMeshPage" }
+    return processSlashCommand.closed("memory", args, memoryPage.openMemoryPage(), "system", false, chatting)
   }
   if (trimmed == "off" || trimmed == "on") {
     return processSlashCommand.closed("memory", args, memorySwitch.memorySwitchReceipt(memorySwitch.setMemory(trimmed == "on")), "system", false, chatting)
