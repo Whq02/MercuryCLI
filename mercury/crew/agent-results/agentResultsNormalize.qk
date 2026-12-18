@@ -73,7 +73,7 @@ function changedPaths(history: dialog.Turn[]): string[] {
   return changed
 }
 
-function envelopeBlock(outcome: crew.Outcome, history: dialog.Turn[], declared: structuredResult.Outcome | null, resultWhole: bool): string {
+function envelopeBlock(agentId: string, outcome: crew.Outcome, history: dialog.Turn[], declared: structuredResult.Outcome | null, resultWhole: bool): string {
   const summary = declared == null ? "" : said(declared.summary, ENVELOPE_SUMMARY_CAP_CHARS)
   const prose = said(outcome.report, ENVELOPE_PROSE_SUMMARY_CAP_CHARS)
   let lines = [`<envelope v="${ENVELOPE_VERSION}" status="${outcome.status}">`]
@@ -106,6 +106,7 @@ function envelopeBlock(outcome: crew.Outcome, history: dialog.Turn[], declared: 
       lines.push(crewFrames.proseForCaller(`next: ${next}`))
     }
   }
+  lines.push(prompts.envelopeFullOutput(`mercury://agent/${agentId}`))
   lines.push("</envelope>")
   return lines.join("\n")
 }

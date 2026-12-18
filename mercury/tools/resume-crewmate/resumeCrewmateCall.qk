@@ -45,63 +45,18 @@ function unknown(to: string): string {
   return prompts.resumeNoneNamed(to, running.join(", "), finished.join(", "))
 }
 
-function launchedId(part: dialog.Part): string {
-  if (part.kind != "result") {
-    return ""
-  }
-  const shaped = part.toolUseResult
-  const told = shaped == null ? "" : wirecore.text(shaped, "agentId")
-  if (told != "") {
-    return told
-  }
-  const at = part.text.indexOf("mercury://agent/")
-  if (at < 0) {
-    return ""
-  }
-  let id = ""
-  for (const c of part.text.slice(at + 16)) {
-    if (!((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || (c >= "A" && c <= "Z") || c == "-" || c == "_")) {
-      break
-    }
-    id += c
-  }
-  return id
-}
-
 function restored(to: string, allowed: bool): string | null uses files, shell, screen, network, clock, random, secrets {
   const record = crew.attached()
   if (record == "") {
     return null
   }
-  let calls: Map<string, json.Value> = new Map()
-  let name = ""
-  let agentId = ""
-  let input: json.Value = null
-  for (const turn of transcriptReader.history(record)) {
-    for (const part of turn.parts) {
-      if (part.kind == "call" && part.name == CrewmateTool.TOOL.name) {
-        calls.set(part.id, wirecore.parse(part.text))
-      }
-      if (part.kind != "result") {
-        continue
-      }
-      const asked = calls.get(part.id)
-      const id = launchedId(part)
-      if (asked == null || id == "") {
-        continue
-      }
-      const given = wirecore.text(asked, "name")
-      const launchedAs = given != "" ? given : crew.brief(wirecore.text(asked, "description"))
-      if (launchedAs == to || id == to || launchedAs.toLowerCase() == to.toLowerCase()) {
-        name = launchedAs
-        agentId = id
-        input = asked
-      }
-    }
-  }
-  if (name == "") {
+  const launch = crewAddress.recordedLaunchNamed(record, to)
+  if (launch == null) {
     return null
   }
+  const name = launch.name
+  const agentId = launch.agentId
+  const input = launch.input
   const turns = crewmateTranscriptReader.readCrewmateTranscriptFile(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
   if (turns.length == 0) {
     return null

@@ -171,7 +171,7 @@ src/tools/crewmate/structuredResult.ts -> mercury/tools/crewmate/structuredResul
 src/tools/resume-crewmate/ResumeCrewmateTool.ts -> mercury/tools/resume-crewmate/ResumeCrewmateTool.qk
 src/tools/resume-crewmate/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/resume-crewmate/call.ts -> mercury/tools/resume-crewmate/resumeCrewmateCall.qk (NotYet inside)
-src/tools/resume-crewmate/crewAddress.ts -> mercury/tools/resume-crewmate/resumeCrewmateCall.qk (folded)
+src/tools/resume-crewmate/crewAddress.ts -> mercury/tools/resume-crewmate/crewAddress.qk (the recorded launch by name or id; the rest folded into resumeCrewmateCall.qk; missing: payloads)
 src/tools/resume-crewmate/interrupt.ts -> mercury/tools/resume-crewmate/resumeCrewmateCall.qk (folded)
 src/tools/structured-output/StructuredOutputTool.ts -> mercury/tools/structured-output/StructuredOutputTool.qk
 src/tools/structured-output/call.ts -> mercury/tools/structured-output/structuredOutputCall.qk

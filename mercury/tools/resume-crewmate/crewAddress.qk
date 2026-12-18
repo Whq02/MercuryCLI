@@ -1,0 +1,50 @@
+type NamedLaunch = { name: string, agentId: string, input: json.Value }
+
+function launchedId(part: dialog.Part): string {
+  if (part.kind != "result") {
+    return ""
+  }
+  const shaped = part.toolUseResult
+  const told = shaped == null ? "" : wirecore.text(shaped, "agentId")
+  if (told != "") {
+    return told
+  }
+  const at = part.text.indexOf("mercury://agent/")
+  if (at < 0) {
+    return ""
+  }
+  let id = ""
+  for (const c of part.text.slice(at + 16)) {
+    if (!((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || (c >= "A" && c <= "Z") || c == "-" || c == "_")) {
+      break
+    }
+    id += c
+  }
+  return id
+}
+
+function recordedLaunchNamed(record: string, to: string): NamedLaunch | null uses files {
+  let calls: Map<string, json.Value> = new Map()
+  let found: NamedLaunch | null = null
+  for (const turn of transcriptReader.history(record)) {
+    for (const part of turn.parts) {
+      if (part.kind == "call" && part.name == crewmate.CREWMATE_TOOL_NAME) {
+        calls.set(part.id, wirecore.parse(part.text))
+      }
+      if (part.kind != "result") {
+        continue
+      }
+      const asked = calls.get(part.id)
+      const id = launchedId(part)
+      if (asked == null || id == "") {
+        continue
+      }
+      const given = wirecore.text(asked, "name")
+      const name = given != "" ? given : crew.brief(wirecore.text(asked, "description"))
+      if (name == to || id == to || name.toLowerCase() == to.toLowerCase()) {
+        found = { name, agentId: id, input: asked }
+      }
+    }
+  }
+  return found
+}

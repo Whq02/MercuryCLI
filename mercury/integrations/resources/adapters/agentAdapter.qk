@@ -1,5 +1,188 @@
-const ADAPTER: resourceContracts.ResourceAdapter = { kind: "agent", describe: prompts.RESOURCE_AGENT_DESCRIBE, resolve: (ref, _ctx) => waiting(ref) }
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "agent", describe: prompts.RESOURCE_AGENT_DESCRIBE, resolve: (ref, _ctx) => resolveAgent(ref) }
 
-function waiting(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult fails resourceContracts.NotYet {
-  fail resourceContracts.NotYet { asked: `${ref.canonical}: not built yet \u{2014} waits for sessions/transcripts/historyParts, engine/task-framework/diskOutput and tools/crewmate/resultFile` }
+const AGENT_TAIL_READ_CAP_BYTES = 524288
+
+type TaskRow = { id: string, type: string, status: string, description: string, startTime: int, endTime: int | null, outputFile: string }
+
+type TailWindow = { text: string, total: int, cut: bool }
+
+function tasksNow(): TaskRow[] {
+  let rows: TaskRow[] = []
+  const seats = crew.seated()
+  for (const agent of crew.everyAgent()) {
+    const outcome = crew.outcomeOf(agent.id)
+    const running = crew.busy(agent.name)
+    let ended: int | null = null
+    for (const seat of seats) {
+      if (seat.name == agent.name && seat.ended > 0) {
+        ended = seat.ended
+      }
+    }
+    rows.push({ id: agent.id, type: "local_agent", status: running ? "running" : outcome != null ? outcome.status : agent.status, description: agent.description, startTime: agent.began, endTime: running ? null : ended, outputFile: crew.outputFile(agent.name) })
+  }
+  for (const task of shellTaskState.all()) {
+    rows.push({ id: task.id, type: "local_bash", status: task.status, description: task.description != "" ? task.description : task.command, startTime: task.startTime, endTime: task.endTime > 0 ? task.endTime : null, outputFile: task.outputFile })
+  }
+  return rows
+}
+
+function contentPathFor(id: string, task: TaskRow | null): string | null uses files, shell, random {
+  let candidates: string[] = []
+  const record = crew.attached()
+  if (task == null && record != "") {
+    const launch = crewAddress.recordedLaunchNamed(record, id)
+    if (launch != null && launch.agentId == id) {
+      candidates.push(crewmateTranscriptReader.crewmateTranscriptFileIn(record, launch.name))
+    }
+  }
+  if (task != null && task.outputFile != "") {
+    candidates.push(task.outputFile)
+  }
+  candidates.push(diskOutput.getTaskOutputPath(id))
+  for (const path of candidates) {
+    if (filesFile.pathExists(path)) {
+      return path
+    }
+  }
+  return null
+}
+
+function readTailWindow(path: string): TailWindow uses files fails NotFound | Denied {
+  const resolved = files.realpath(path)
+  const total = files.stat(resolved).size
+  if (total <= AGENT_TAIL_READ_CAP_BYTES) {
+    return { text: files.read(resolved), total, cut: false }
+  }
+  const tail = files.part(resolved, total - AGENT_TAIL_READ_CAP_BYTES, AGENT_TAIL_READ_CAP_BYTES)
+  const newline = tail.indexOf("\n")
+  return { text: newline >= 0 ? tail.slice(newline + 1) : tail, total, cut: true }
+}
+
+function reportText(view: crewmateTranscriptReader.CrewmateTranscriptView, running: bool): string {
+  let lines: string[] = []
+  const final = view.finalText
+  if (final != null) {
+    lines.push(final)
+    if (running) {
+      lines.push("")
+      lines.push(prompts.RESOURCE_AGENT_STILL_RUNNING)
+    }
+  } else {
+    lines.push(running ? prompts.RESOURCE_AGENT_NO_REPORT_YET : prompts.RESOURCE_AGENT_NO_FINAL_TEXT)
+    for (const call of view.toolCalls.slice(max(0, view.toolCalls.length - 5))) {
+      lines.push(`  ${call.name}(${call.inputSummary})${call.isError ? " [ERROR]" : ""}`)
+    }
+  }
+  return lines.join("\n")
+}
+
+function kilobytes(bytes: int): int {
+  return (bytes + 512) / 1024
+}
+
+function words(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function resolveAgent(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult uses files, shell, clock, random fails resourceContracts.NotYet {
+  const tasks = tasksNow()
+  if (ref.id == "") {
+    let children: resourceContracts.ResourceChild[] = []
+    for (const task of tasks.slice(0, 50)) {
+      children.push({ ref: resourceContracts.formatRef("agent", task.id), title: `${task.id} (${task.type})`, summary: `${agentStatusWord.agentStatusWord(task.status)} \u{b7} ${task.description.slice(0, 80)}` })
+    }
+    return resourceContracts.found({ ref: "mercury://agent", kind: "agent", title: prompts.RESOURCE_AGENT_LIST_TITLE, summary: prompts.resourceAgentListSummary(tasks.length, tasks.filter(task => task.status == "running").length), mutable: false, children })
+  }
+  const slash = ref.id.indexOf("/")
+  const agentId = slash < 0 ? ref.id : ref.id.slice(0, slash)
+  if (!referencePaths.recordIdNamesNoPath(agentId)) {
+    return resourceContracts.missing("absent", prompts.resourceNoAgent(agentId))
+  }
+  if (slash >= 0) {
+    fail resourceContracts.NotYet { asked: `${ref.canonical}: not built yet \u{2014} waits for tools/crewmate/resultFile, which tools/crewmate/run/repair writes with models/roads/toolRules` }
+  }
+  let task: TaskRow | null = null
+  for (const row of tasks) {
+    if (row.id == agentId) {
+      task = row
+    }
+  }
+  const contentPath = contentPathFor(agentId, task)
+  if (ref.selectors.child == "report") {
+    if (contentPath == null) {
+      return resourceContracts.missing("absent", task != null ? prompts.resourceAgentNoOutputYet(agentId, task.status) : prompts.resourceAgentNoTranscript(agentId))
+    }
+    const view = crewmateTranscriptReader.readCrewmateTranscript(contentPath)
+    if (view == null) {
+      return resourceContracts.missing("absent", prompts.resourceAgentUnreadable(agentId, contentPath))
+    }
+    const running = task != null && task.status == "running"
+    const status = task != null ? agentStatusWord.agentStatusWord(task.status) : crewmateTranscriptReader.transcriptEndWords(view.end)
+    let structured: Map<string, json.Value> = new Map()
+    structured.set("id", words(agentId))
+    structured.set("status", words(status))
+    structured.set("running", { kind: "bool", bool: running })
+    structured.set("hasFinalText", { kind: "bool", bool: view.finalText != null })
+    structured.set("truncatedRead", { kind: "bool", bool: false })
+    structured.set("toolCallsTotal", { kind: "int", int: view.toolCallsTotal })
+    const model = view.model
+    if (model != null) {
+      structured.set("model", words(model))
+    }
+    return resourceContracts.found({
+      ref: `${ref.canonical}?child=report`, kind: "agent", title: prompts.resourceAgentReportTitle(agentId), summary: prompts.resourceAgentReportSummary(status, running, view.toolCallsTotal, view.entryCount),
+      version: `${status}-${view.entryCount}`, mutable: false, text: reportText(view, running), structured: { kind: "map", map: structured }
+    })
+  }
+  if (task == null && contentPath == null) {
+    return resourceContracts.missing("absent", prompts.resourceNoAgent(agentId))
+  }
+  let outputTail = prompts.RESOURCE_AGENT_OUTPUT_UNREADABLE
+  let page: resourceContracts.Page | null = null
+  if (contentPath != null) {
+    try {
+      const window = readTailWindow(contentPath)
+      const view = resourceContracts.boundedTextView(window.text, ref.selectors, 100, true)
+      page = view.page
+      const hint = resourceContracts.pageHint(view.page, view.text == "" ? 0 : view.text.split("\n").length)
+      outputTail = `${view.text == "" ? prompts.RESOURCE_AGENT_EMPTY_OUTPUT : view.text}${hint == null ? "" : `\n${hint}`}${window.cut ? prompts.resourceAgentTailWindow(kilobytes(window.text.length), kilobytes(window.total)) : ""}`
+    } catch (e: NotFound | Denied) {
+      outputTail = prompts.RESOURCE_AGENT_OUTPUT_UNREADABLE
+    }
+  }
+  let status = ""
+  if (task != null) {
+    status = agentStatusWord.agentStatusWord(task.status)
+  } else {
+    const view = contentPath == null ? null : crewmateTranscriptReader.readCrewmateTranscript(contentPath)
+    status = crewmateTranscriptReader.transcriptEndWords(view == null ? null : view.end)
+  }
+  let structured: Map<string, json.Value> = new Map()
+  structured.set("id", words(agentId))
+  structured.set("type", words(task != null ? task.type : "agent"))
+  structured.set("status", words(status))
+  let summary = status
+  let version = `${status}-${page == null ? 0 : page.total ?? 0}`
+  if (task != null) {
+    const elapsed = (task.endTime ?? clock.now()) - task.startTime
+    structured.set("elapsedMs", { kind: "int", int: elapsed })
+    summary = `${status} \u{b7} ${(elapsed + 500) / 1000}s \u{b7} ${task.description.slice(0, 100)}`
+    const endTime = task.endTime
+    version = `${status}-${endTime == null ? "live" : `${endTime}`}`
+  }
+  if (page != null) {
+    let paged: Map<string, json.Value> = new Map()
+    paged.set("cursor", { kind: "int", int: page.cursor })
+    paged.set("hasMore", { kind: "bool", bool: page.hasMore })
+    const total = page.total
+    if (total != null) {
+      paged.set("total", { kind: "int", int: total })
+    }
+    structured.set("page", { kind: "map", map: paged })
+  }
+  return resourceContracts.found({
+    ref: ref.canonical, kind: "agent", title: task != null ? `${task.id} (${task.type})` : `${agentId} (agent)`, summary, version, mutable: false, text: outputTail,
+    children: [{ ref: `${ref.canonical}?child=report`, title: prompts.RESOURCE_AGENT_REPORT_CHILD_TITLE, summary: prompts.RESOURCE_AGENT_REPORT_CHILD_SUMMARY }],
+    structured: { kind: "map", map: structured }
+  })
 }

@@ -1,5 +1,5 @@
 src/crew/board/party.ts -> mercury/crew/board/party.qk
-src/crew/crewmates/crewmateTranscriptReader.ts -> mercury/crew/crewmates/crewmateTranscriptReader.qk (NotYet inside)
+src/crew/crewmates/crewmateTranscriptReader.ts -> mercury/crew/crewmates/crewmateTranscriptReader.qk (missing: the prompt, reasoning and usage of the view, the head and tail read of a transcript over 16 MB)
 src/crew/crewmates/crewmateView.ts -> mercury/crew/crewmates/crewmateView.qk
 src/crew/board/implementation.ts -> mercury/crew/board/boardImplementation.qk (NotYet inside)
 src/crew/board/seam.ts -> mercury/crew/board/boardSeam.qk

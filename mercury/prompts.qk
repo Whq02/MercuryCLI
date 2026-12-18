@@ -3125,6 +3125,48 @@ const BROWSER_INSTALL_FIX = "/browser install"
 
 const RESOURCE_AGENT_DESCRIBE = "session crewmates/processes + their output (mercury://agent/<taskId>; final report via ?child=report; one field of the checked result via mercury://agent/<taskId>/<json-pointer>)"
 
+function envelopeFullOutput(ref: string): string { return `full output: ${ref} \u{b7} final report: Inspect(ref: ${json.stringify({ kind: "string", string: `${ref}?child=report` })})` }
+
+const RESOURCE_AGENT_LIST_TITLE = "session crewmates + processes"
+
+function resourceAgentListSummary(tasks: int, running: int): string { return `${tasks} task(s) \u{b7} ${running} running` }
+
+function resourceNoAgent(id: string): string { return `no crewmate/process '${id}' in this session and no record on disk` }
+
+function resourceAgentNoOutputYet(id: string, status: string): string { return `crewmate '${id}' (${status}) has produced no output/transcript yet` }
+
+function resourceAgentNoTranscript(id: string): string { return `no crewmate/process '${id}' in this session and no transcript on disk` }
+
+function resourceAgentUnreadable(id: string, path: string): string { return `transcript for '${id}' is unreadable (${path})` }
+
+function resourceAgentReportTitle(id: string): string { return `${id} \u{2014} final report` }
+
+function resourceAgentReportSummary(status: string, running: bool, toolCalls: int, entries: int): string { return `${status}${running ? " \u{b7} REPORT NOT FINAL" : ""} \u{b7} ${toolCalls} tool call(s) \u{b7} ${entries} entries` }
+
+const RESOURCE_AGENT_STILL_RUNNING = "[crewmate still RUNNING \u{2014} this is the latest text, not a final report]"
+
+const RESOURCE_AGENT_NO_REPORT_YET = "(no report yet \u{2014} the crewmate is still running; latest activity below)"
+
+const RESOURCE_AGENT_NO_FINAL_TEXT = "(the crewmate produced no final text \u{2014} activity summary below)"
+
+const RESOURCE_AGENT_EMPTY_OUTPUT = "(empty output)"
+
+const RESOURCE_AGENT_OUTPUT_UNREADABLE = "(output not readable \u{2014} the task may not have produced any)"
+
+function resourceAgentTailWindow(shownKb: int, totalKb: int): string { return `\n[tail window: the last ${shownKb} KB of ${totalKb} KB \u{2014} the cursor pages within it]` }
+
+const RESOURCE_AGENT_REPORT_CHILD_TITLE = "final report"
+
+const RESOURCE_AGENT_REPORT_CHILD_SUMMARY = "the crewmate's final text via the canonical transcript projection"
+
+const TRANSCRIPT_END_CUT_MID_TURN = "cut off mid-turn"
+
+const TRANSCRIPT_END_NO_ROWS = "no readable rows"
+
+const TRANSCRIPT_END_UNREADABLE = "transcript on disk (unreadable)"
+
+function transcriptEndOnDisk(words: string): string { return `${words} (transcript on disk)` }
+
 const RESOURCE_ARTIFACT_DESCRIBE = "durable run artifacts (mercury://artifact/<scope>/<id>) + versioned review artifacts (mercury://artifact/<ra-id>[/v/<n>|/comments])"
 
 const RESOURCE_EVIDENCE_DESCRIBE = "canonical evidence — observed changes/checks/settlements with source refs (mercury://evidence/<id>)"

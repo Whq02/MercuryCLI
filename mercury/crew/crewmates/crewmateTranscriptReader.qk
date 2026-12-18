@@ -30,3 +30,135 @@ function readCrewmateTranscriptFile(file: string): dialog.Turn[] uses files {
   }
   return history
 }
+
+const ACTIVITY_LAST_N = 40
+const ACTIVITY_INPUT_SUMMARY_CHARS = 120
+const SUMMARY_KEYS = ["command", "file_path", "path", "pattern", "query", "prompt", "description", "url"]
+
+type CrewmateToolCallView = { name: string, inputSummary: string, isError: bool }
+
+type CrewmateTranscriptEnd = { kind: "completed" | "failed" | "stopped" | "cut", words: string }
+
+type CrewmateTranscriptView = { toolCalls: CrewmateToolCallView[], toolCallsTotal: int, finalText: string | null, model: string | null, entryCount: int, end: CrewmateTranscriptEnd }
+
+const OPEN_END: CrewmateTranscriptEnd = { kind: "cut", words: prompts.TRANSCRIPT_END_CUT_MID_TURN }
+const NO_ROWS_END: CrewmateTranscriptEnd = { kind: "cut", words: prompts.TRANSCRIPT_END_NO_ROWS }
+const COMPLETED_END: CrewmateTranscriptEnd = { kind: "completed", words: "completed" }
+const FAILED_END: CrewmateTranscriptEnd = { kind: "failed", words: "failed" }
+const STOPPED_END: CrewmateTranscriptEnd = { kind: "stopped", words: "stopped" }
+
+function transcriptEndWords(end: CrewmateTranscriptEnd | null): string {
+  return end == null ? prompts.TRANSCRIPT_END_UNREADABLE : prompts.transcriptEndOnDisk(end.words)
+}
+
+function clip(text: string, cap: int): string {
+  return text.length <= cap ? text : `${text.slice(0, cap)}\u{2026}`
+}
+
+function summarizeToolInput(written: string): string {
+  const input = wirecore.parse(written)
+  if (input == null) {
+    return ""
+  }
+  if (input.kind != "map") {
+    return clip(input.kind == "string" ? input.string : written, ACTIVITY_INPUT_SUMMARY_CHARS)
+  }
+  for (const key of SUMMARY_KEYS) {
+    const value = wirecore.text(input, key)
+    if (value != "") {
+      return clip(strings.collapseWhitespace(value), ACTIVITY_INPUT_SUMMARY_CHARS)
+    }
+  }
+  for (const [, value] of input.map) {
+    if (value != null && value.kind == "string" && value.string != "") {
+      return clip(strings.collapseWhitespace(value.string), ACTIVITY_INPUT_SUMMARY_CHARS)
+    }
+  }
+  return clip(json.stringify(input), ACTIVITY_INPUT_SUMMARY_CHARS)
+}
+
+function cutEnd(text: string): CrewmateTranscriptEnd | null {
+  const cut = turnCut.turnCutOfText(text)
+  if (cut == null) {
+    return null
+  }
+  if (cut.kind == "operator") {
+    return STOPPED_END
+  }
+  const words = turnCut.turnCutResultText(cut, "")
+  return { kind: "cut", words: words.startsWith("Cut off") ? `cut off${words.slice(7)}` : words }
+}
+
+function viewOf(turns: dialog.Turn[]): CrewmateTranscriptView {
+  let calls: CrewmateToolCallView[] = []
+  let pending: Map<string, int> = new Map()
+  let model: string | null = null
+  let end = OPEN_END
+  let ownEnd = OPEN_END
+  let asked: dialog.Part[] = []
+  for (const turn of turns) {
+    if (turn.role == "user") {
+      const results = turn.parts.filter(part => part.kind == "result")
+      const mercuryRow = results.length == 0 && turn.parts.every(part => part.kind != "text" || part.meta == true)
+      let next = OPEN_END
+      for (const part of turn.parts) {
+        if (part.kind == "text") {
+          next = cutEnd(part.text) ?? next
+        }
+        if (part.kind == "result") {
+          const at = pending.get(part.id)
+          if (at != null) {
+            calls[at] = { ...calls[at], isError: part.failed }
+            pending.delete(part.id)
+          }
+        }
+      }
+      if (next == OPEN_END && structuredResult.yielded(asked, results)) {
+        next = COMPLETED_END
+      }
+      asked = []
+      end = next
+      if (!mercuryRow) {
+        ownEnd = next
+      }
+      continue
+    }
+    if (turn.role != "assistant") {
+      continue
+    }
+    model = turn.model ?? model
+    asked = turn.parts
+    let opensCall = false
+    let apiError = false
+    let spoke = false
+    for (const part of turn.parts) {
+      if (part.kind == "call") {
+        opensCall = true
+        if (!pending.has(part.id)) {
+          pending.set(part.id, calls.length)
+          calls.push({ name: part.name, inputSummary: summarizeToolInput(part.text), isError: false })
+        }
+      }
+      if (part.kind == "text" && part.text.trim() != "") {
+        spoke = true
+        apiError = apiError || apiErrorPrefix.startsWithApiErrorPrefix(part.text)
+      }
+    }
+    if (apiError || opensCall || spoke) {
+      end = apiError ? FAILED_END : opensCall ? OPEN_END : COMPLETED_END
+      ownEnd = end
+    }
+  }
+  const report = structuredResult.reportOf(turns.filter(turn => turn.role != "assistant" || !turn.parts.some(part => part.kind == "text" && apiErrorPrefix.startsWithApiErrorPrefix(part.text))), ownEnd.kind == "completed")
+  return {
+    toolCalls: calls.slice(max(0, calls.length - ACTIVITY_LAST_N)), toolCallsTotal: calls.length, finalText: report == "" ? null : report, model, entryCount: turns.length,
+    end: turns.length == 0 ? NO_ROWS_END : end
+  }
+}
+
+function readCrewmateTranscript(file: string): CrewmateTranscriptView | null uses files {
+  if (!filesFile.pathExists(file)) {
+    return null
+  }
+  return viewOf(readCrewmateTranscriptFile(file))
+}
