@@ -2570,7 +2570,7 @@ function crewmateNoType(kind: string, offered: string): string { return `No crew
 
 const CREWMATE_NAME_ADDRESSABLE = "A crewmate name must be addressable on the crew board and by ResumeCrewmate: it cannot contain \"@\" or be \"*\"."
 
-function crewmateParamNotYet(param: string): string { return `${param} is not built yet \u{2014} waits for ${param == "payloads" ? "crew/payloads" : param == "merge_back" ? "crew/fold" : param == "cwd" ? "tools/crewmate/call/cwd" : param == "review_receipt" ? "tools/crewmate/reviewerPolicy" : "tools/structured-output/schemaBound"}` }
+function crewmateParamNotYet(param: string): string { return `${param} is not built yet \u{2014} waits for ${param == "payloads" ? "crew/payloads" : param == "merge_back" ? "crew/fold" : param == "review_receipt" ? "tools/crewmate/reviewerPolicy" : "tools/structured-output/schemaBound"}` }
 
 const CREW_PAYLOADS_NOT_YET = "payloads are not built yet \u{2014} waits for crew/payloads"
 
@@ -2655,6 +2655,7 @@ function crewmateCwdMissing(spelling: string, session: string): string { return 
 function crewmateCwdNotFolder(spelling: string): string { return `cwd is not a folder: ${spelling}` }
 
 function crewmateCwdAsk(dir: string): string { return `Allow the crewmate to start in ${dir}, outside this session's starting folder?` }
+
 function crewmateCwdReason(dir: string): string { return `The crewmate would start in ${dir}` }
 function browserSecretNotRegistered(ref: string, variable: string, file: string): string { return `secret ${ref} is not registered \u{2014} set ${variable}, or add "${ref}" to ${file} (owner-only file mode)` }
 function browserSecretsExposed(file: string, mode: int): string { let octal = ""; let rest = mode; while (rest > 0) { octal = `${rest % 8}${octal}`; rest = rest / 8 }; return `${file} is readable beyond its owner (mode ${octal == "" ? "0" : octal}) \u{2014} chmod 600 it; the secret was not read` }

@@ -114,7 +114,8 @@ function firstUserPrompt(history: dialog.Turn[]): string {
 }
 
 function firstTurnUserContext(request: dialog.Request, input: string | null): string[][] uses files, shell, clock, screen, random {
-  const base = requestContext.getUserContext()
+  const seat = request.seat ?? ""
+  const base = seat == "" ? requestContext.getUserContext() : requestContext.getUserContext().map(pair => pair[0] == "environment" ? ["environment", prompts.isGitRepositoryLine(gitRoot.findGitRoot(filesCwd.getCwd(seat)) != null)] : pair)
   if (!localPromptProfile.localPromptProfileApplies(request.model)) {
     return base
   }

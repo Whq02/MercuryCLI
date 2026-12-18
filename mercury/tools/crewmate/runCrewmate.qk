@@ -2,7 +2,12 @@ function seatTurn(name: string, prompt: string): int uses files, shell, screen, 
   let text = prompt
   let status = 0
   while (true) {
-    status = oneTurn(name, text)
+    const turn = spawn oneTurn(name, text)
+    try {
+      status = await turn
+    } catch (e: Fault) {
+      status = faulted(name, `${e.what} at ${e.at}`)
+    }
     const next = crew.nextOrEnd(name)
     if (next == "") {
       boardSeam.dispatchWakes()
@@ -11,6 +16,17 @@ function seatTurn(name: string, prompt: string): int uses files, shell, screen, 
     text = next
   }
   return status
+}
+
+function faulted(name: string, what: string): int uses files, shell, screen, network, clock, random, secrets {
+  const agent = crew.agentNamed(name)
+  const kept = crew.current(name)
+  if (agent == null || kept == null) {
+    return 1
+  }
+  crew.blame(name, what)
+  settle(name, agent, 1, kept.history, clock.now(), 0, 0)
+  return 1
 }
 
 function oneTurn(name: string, text: string): int uses files, shell, screen, network, clock, random, secrets {

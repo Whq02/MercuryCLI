@@ -137,8 +137,8 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   }
   const leadModel = crew.leadSelector()
   const asked = input.model ?? ""
-  const own = definition.model ?? crewmateModel.INHERIT
-  const wanted = input.effort ?? definition.effort ?? ""
+  const own = definition.model ?? crewmateDefaults.defaultCrewmateModel() ?? crewmateModel.INHERIT
+  const wanted = input.effort ?? definition.effort ?? crewmateDefaults.defaultCrewmateEffort()
   const on = callModelRouter.open(asked != "" ? asked : own != crewmateModel.INHERIT ? crewmateModel.getCrewmateModel(own, leadModel, "", null) : target.family == "local" ? localfamily.name(target) : leadModel, wanted) catch (e: callModelRouter.Refused) {
     fail tools.Refused { why: callModelRouter.words(e) }
   }
@@ -258,3 +258,4 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   }
   return { behavior: "allow", message: "", updatedInput: given }
 }
+
