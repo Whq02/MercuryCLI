@@ -1,0 +1,138 @@
+const SHORT_FROM = "2026-09-02"
+
+type PromptTier = "stock" | "short"
+
+type ClassRow = { listed: bool, released: string | null }
+
+function makerShapeOf(model: string): string uses files, shell {
+  const bare = (id: string): string => stripBrackets(id.trim())
+  const pinned = pinnedModelIds.resolveOverriddenModel(bare(model))
+  const resolved = (pinned != bare(model) ? pinned : pinnedModelIds.resolveOverriddenModel(bare(engineModel.parseUserSpecifiedModel(model.trim())))).toLowerCase()
+  const last = resolved.slice(resolved.lastIndexOf("/") + 1)
+  const colon = last.lastIndexOf(":")
+  return colon < 0 ? last : last.slice(0, colon)
+}
+
+function stripBrackets(id: string): string {
+  let out = ""
+  let at = 0
+  while (at < id.length) {
+    const open = id.indexOf("[", at)
+    if (open < 0) {
+      return out + id.slice(at)
+    }
+    const close = id.indexOf("]", open + 1)
+    if (close < 0) {
+      return out + id.slice(at)
+    }
+    out += id.slice(at, open)
+    at = close + 1
+  }
+  return out
+}
+
+function anthropicRow(shape: string): ClassRow | null {
+  const generation = builtInModelTable.parseFirstPartyGeneration(shape)
+  if (generation == null) {
+    return null
+  }
+  const pieces = generation.spelled.split("-")
+  if (pieces.length < 2) {
+    return null
+  }
+  const modelClass = pieces[1]
+  if (modelClass != "opus" && modelClass != "fable" && modelClass != "mythos" || !shape.includes(`claude-${modelClass}-`)) {
+    return null
+  }
+  for (const config of builtInModelTable.ALL_MODEL_CONFIGS) {
+    const parsed = builtInModelTable.parseFirstPartyGeneration(config.firstParty)
+    if (parsed != null && parsed.spelled == generation.spelled) {
+      return { listed: true, released: config.released }
+    }
+  }
+  return { listed: false, released: null }
+}
+
+function gptRow(shape: string): ClassRow | null {
+  const identity = gptPins.parseGptModelId(shape)
+  if (identity == null || identity.variant.split("-")[0] != "astra") {
+    return null
+  }
+  let pin = gptPins.gptDisplayPin(shape)
+  if (pin == null) {
+    pin = gptPins.gptDisplayPin(`gpt-${identity.major}${identity.minor > 0 ? `.${identity.minor}` : ""}-astra`)
+  }
+  if (pin == null) {
+    return { listed: false, released: null }
+  }
+  return { listed: true, released: pin.released }
+}
+
+function geminiRow(shape: string): ClassRow | null {
+  if (!carbonShape(shape)) {
+    return null
+  }
+  const pin = geminiPins.geminiRequestPin(shape)
+  if (pin == null) {
+    return { listed: false, released: null }
+  }
+  return { listed: true, released: pin.released }
+}
+
+function carbonShape(shape: string): bool {
+  if (!shape.startsWith("gemini-")) {
+    return false
+  }
+  let at = 7
+  const digitsFrom = at
+  while (at < shape.length && shape[at] >= "0" && shape[at] <= "9") {
+    at += 1
+  }
+  if (at == digitsFrom) {
+    return false
+  }
+  if (at < shape.length && shape[at] == ".") {
+    const fraction = at + 1
+    at = fraction
+    while (at < shape.length && shape[at] >= "0" && shape[at] <= "9") {
+      at += 1
+    }
+    if (at == fraction) {
+      return false
+    }
+  }
+  if (!shape.startsWith("-carbon", at)) {
+    return false
+  }
+  at += 7
+  return at == shape.length || shape[at] == "-"
+}
+
+function promptTierOf(model: string | null): PromptTier uses files, shell {
+  if (model == null || model.trim() == "" || localPromptProfile.onLocalPromptRoute(model)) {
+    return "stock"
+  }
+  if (flagRegistry.flagEnabled("MERCURY_LIGHT_PROMPT")) {
+    return "short"
+  }
+  const shape = makerShapeOf(model)
+  let row = anthropicRow(shape)
+  if (row == null) {
+    row = gptRow(shape)
+  }
+  if (row == null) {
+    row = geminiRow(shape)
+  }
+  if (row == null) {
+    return "stock"
+  }
+  if (!row.listed) {
+    return "short"
+  }
+  const released = row.released
+  return released != null && released >= SHORT_FROM ? "short" : "stock"
+}
+
+function mainSeatLaw(model: string | null, stockLaw: string): string uses files, shell {
+  return promptTierOf(model) == "short" ? mercuryContract.MERCURY_SHORT_MAIN : stockLaw
+}

@@ -1,0 +1,4 @@
+function shouldIncludeGitInstructions(): bool uses files, shell {
+  const git = wirecore.at(wirecore.at(settings.getInitialSettings(), "briefs"), "git")
+  return git == null || git.kind != "bool" || git.bool
+}

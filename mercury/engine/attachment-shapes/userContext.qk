@@ -1,0 +1,29 @@
+const ATTACHMENT = "user_context"
+
+function latestUserContextBody(history: dialog.Turn[]): string | null {
+  for (let at = history.length - 1; at >= 0; at -= 1) {
+    const parts = history[at].parts
+    for (let index = parts.length - 1; index >= 0; index -= 1) {
+      const part = parts[index]
+      if (part.kind == "text" && part.attachment == ATTACHMENT) {
+        return part.text
+      }
+    }
+  }
+  return null
+}
+
+function getUserContextAttachment(history: dialog.Turn[], current: string[][], opening: bool): dialog.Part[] {
+  const prior = latestUserContextBody(history)
+  let delivered: string[][] = []
+  for (const [key, value] of current) {
+    if (opening || key != "environment" && key != "currentDate" && (prior == null || !prior.includes(`# ${key}\n${value}`))) {
+      delivered.push([key, value])
+    }
+  }
+  const body = userContextReminder.userContextReminderBody(delivered)
+  if (body == null || prior == body) {
+    return []
+  }
+  return [{ kind: "text", id: "", text: body, meta: true, attachment: ATTACHMENT }]
+}

@@ -1,0 +1,12 @@
+const INSTRUCTIONS_CONTEXT_KEY = "instructions"
+
+function userContextReminderBody(context: string[][]): string | null {
+  if (context.length == 0) {
+    return null
+  }
+  let rendered: string[] = []
+  for (const [key, value] of context) {
+    rendered.push(`# ${key}\n${value}`)
+  }
+  return text.wrapInSystemReminder(rendered.join("\n\n"))
+}

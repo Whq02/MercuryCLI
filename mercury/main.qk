@@ -157,7 +157,7 @@ function ended(status: int): int uses files, shell, clock, random {
   return status
 }
 
-function told(words: string[]): int uses files, shell, screen, random {
+function told(words: string[]): int uses files, shell, screen, random, clock {
   const loopback = words.length > 0 && words[0] == "local"
   const given = loopback ? words.slice(1, words.length) : words
   const named = loopback ? 2 : 1

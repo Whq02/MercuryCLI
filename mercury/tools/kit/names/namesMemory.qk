@@ -1,0 +1,4 @@
+const RECALL_TOOL_NAME = "Recall"
+const RETAIN_TOOL_NAME = "Retain"
+const CORRECT_TOOL_NAME = "Correct"
+const REFLECT_TOOL_NAME = "Reflect"

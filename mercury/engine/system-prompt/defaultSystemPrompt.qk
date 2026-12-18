@@ -1,11 +1,132 @@
-function getSystemPrompt(entryPage: string | null, sessionId: string): string[] {
+type Section = { name: string, cacheClass: behaviourContract.BehaviourCacheClass, text: string | null }
+
+function prependBullets(items: string[]): string[] {
+  let result: string[] = []
+  for (const item of items) {
+    result.push(` - ${item}`)
+  }
+  return result
+}
+
+function platformName(): string uses files {
+  const system = files.system()
+  return system == "macos" ? "darwin" : system == "windows" ? "win32" : system
+}
+
+function modelCurrencySection(): string {
+  return `${prompts.MODEL_CURRENCY_NOTE} ${prompts.PROVIDER_SKILL_PRECEDENCE}`
+}
+
+function environmentLines(): string[] uses files, shell {
+  let lines: string[] = []
+  lines.push(`Platform: ${platformName()}`)
+  lines.push(`OS Version: ${words.platformKernelLine()}`)
+  return lines
+}
+
+function buildEnvBlock(modelId: string, agentId: string | null): string uses files, shell, random {
+  const env = prompts.envBlock([`Working directory: ${filesCwd.getCwd(agentId ?? "")}`, ...environmentLines()])
+  const cutoff = factsCapabilities.getModelKnowledgeCutoff(modelId)
+  return cutoff == null ? env : `${env}\n\n${prompts.knowledgeCutoffLine(cutoff)}`
+}
+
+function computeEnvInfo(modelId: string, agentId: string | null): string uses files, shell, random {
+  return `${buildEnvBlock(modelId, agentId)}\n\n${modelCurrencySection()}`
+}
+
+function computeSimpleEnvInfo(modelId: string): string uses files, shell, random {
+  let items: string[] = []
+  if (routeLaw.declaredRouteOf(modelId) == "local") {
+    items.push(prompts.localFilesItem(filesCwd.getOriginalCwd()))
+  }
+  for (const line of environmentLines()) {
+    items.push(line)
+  }
+  const cutoff = factsCapabilities.getModelKnowledgeCutoff(modelId)
+  if (cutoff != null) {
+    items.push(prompts.knowledgeCutoffLine(cutoff))
+  }
+  return `# Environment\n${prependBullets(items).join("\n")}`
+}
+
+function projectEstateSection(toolNames: string[]): string {
+  const record = toolNames.includes(prompts.RECORD_CONVENTION_TOOL_NAME) ? prompts.estateRecord(prompts.RECORD_CONVENTION_TOOL_NAME) : ""
+  const pin = toolNames.includes(namesMemory.RETAIN_TOOL_NAME) ? prompts.estatePin(namesMemory.RETAIN_TOOL_NAME) : ""
+  const items = [prompts.ESTATE_INSTRUCTION_FILE, prompts.estateConvention(record, pin), prompts.ESTATE_HOOKS]
+  return `# The project estate\n\n${prependBullets(items).join("\n")}`
+}
+
+function languageSection(): string | null uses files, shell {
+  const language = wirecore.at(wirecore.at(settings.getInitialSettings(), "voice"), "language")
+  if (language == null || language.kind != "string" || language.string == "") {
+    return null
+  }
+  return prompts.languageSection(language.string)
+}
+
+function shortSeat(blocks: string[]): string[] {
+  let out: string[] = []
+  for (const block of blocks) {
+    if (block == mercuryContract.MERCURY_CONSTITUTION) {
+      out.push(mercuryContract.MERCURY_SHORT_CREWMATE)
+    } else if (!block.startsWith("<subagent-doctrine>")) {
+      out.push(block)
+    }
+  }
+  return out
+}
+
+function enhanceSystemPromptWithEnvDetails(existing: string[], model: string, enabledToolNames: string[] | null, agentId: string | null): string[] uses files, shell, random {
+  const filtered = existing.filter(block => block != "")
+  const short = promptTier.promptTierOf(model) == "short" && (enabledToolNames == null || enabledToolNames.includes(crewBoard.CREW_BOARD_TOOL_NAME))
+  let notes: string[] = []
+  if (!short) {
+    notes.push(prompts.BATCHING_INSTRUCTION)
+  }
+  notes.push(prompts.crewmateBashNote(bash.BASH_TOOL_NAME))
+  if (autoFoldWindow.isAutoFoldEnabled(autoFoldWindow.seated(model))) {
+    notes.push(prompts.CREWMATE_FOLD_NOTE)
+  }
+  if (!short) {
+    notes.push(prompts.NAME_FILES_NOTE)
+    notes.push(prompts.NO_EMOJI_NOTE)
+    notes.push(prompts.PERIOD_NOTE)
+  }
+  const notesBlock = `Notes:\n${prependBullets(notes).join("\n")}`
+  return [...(short ? shortSeat(filtered) : filtered), notesBlock, computeEnvInfo(model, agentId)]
+}
+
+function getSystemPrompt(toolNames: string[], model: string, entryPage: string | null): string[] uses files, shell, random {
+  const stockLaw = runtimePosture.isUnattendedRun() ? mercuryContract.MERCURY_HEADLESS_CONSTITUTION : mercuryContract.MERCURY_CONSTITUTION
+  const law = promptTier.mainSeatLaw(model, stockLaw)
+  const liveHead = `Working directory: ${filesCwd.getOriginalCwd()}`
+  if (envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))) {
+    return [`${law}\n\n${liveHead}`]
+  }
+  const dynamic: Section[] = [
+    { name: "project_estate", cacheClass: "product", text: projectEstateSection(toolNames) },
+    { name: "model_currency", cacheClass: "product", text: modelCurrencySection() },
+    { name: "language", cacheClass: "product", text: languageSection() },
+    { name: "frc", cacheClass: "product", text: null },
+    { name: "summarize_tool_results", cacheClass: "product", text: stockLaw == mercuryContract.MERCURY_HEADLESS_CONSTITUTION ? null : prompts.SUMMARIZE_TOOL_RESULTS },
+    { name: "harness_map", cacheClass: "product", text: harnessMap.getHarnessMapSection() },
+    { name: "env_info_simple", cacheClass: "project", text: computeSimpleEnvInfo(model) },
+    { name: "runtime_posture", cacheClass: "project", text: runtimePosture.getRuntimePostureSection() },
+    { name: "entry_page", cacheClass: "session", text: entryPage }
+  ]
+  let specs: systemPromptComposer.ComposerDynamicSpec[] = []
+  let resolved: systemPromptComposer.ComposerResolved[] = []
+  for (const each of dynamic) {
+    specs.push({ name: each.name, cacheClass: each.cacheClass })
+    resolved.push({ text: each.text })
+  }
   return systemPromptComposer.composeSystemPrompt({
-    staticSections: [{ name: "constitution", cacheClass: "product", text: prompts.SYSTEM }],
+    staticSections: [{ name: "constitution", cacheClass: "product", text: law }, { name: "head", cacheClass: "project", text: liveHead }],
     dynamicBoundary: [],
-    dynamicSpecs: [{ name: "entry_page", cacheClass: "session" }],
-    dynamicResolved: [{ text: entryPage }],
+    dynamicSpecs: specs,
+    dynamicResolved: resolved,
     wrapperSections: [],
     modeSections: [],
-    antiSycSections: []
-  }, sessionId)
+    antiSycSections: antiSycophancy.getAntiSycophancyAlwaysOnSection()
+  }, processState.getSessionId())
 }

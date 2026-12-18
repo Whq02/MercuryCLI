@@ -1,0 +1,14 @@
+let kernel = ""
+
+door function platformKernelLine(): string uses files, shell {
+  if (kernel != "") {
+    return kernel
+  }
+  const command = files.system() == "windows" ? "ver" : "uname -sr"
+  try {
+    const said = shell.run(command, 5000)
+    kernel = said.stdout.trim()
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+  }
+  return kernel
+}

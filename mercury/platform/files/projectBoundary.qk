@@ -1,0 +1,68 @@
+const USER_ROOT_NAMES = ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Movies", "Public", "Templates", "Library", "AppData", "Applications", "iCloud Drive"]
+const ONEDRIVE_PREFIX = "onedrive"
+const ONEDRIVE_REDIRECTED = ["Desktop", "Documents", "Pictures"]
+
+type NonProjectRootKind = "home" | "filesystem-root" | "user-root"
+
+function rawHome(): string uses shell {
+  return shell.env("HOME") ?? shell.env("USERPROFILE") ?? ""
+}
+
+function sameFolder(a: string, b: string): bool uses files {
+  if (a == b) {
+    return true
+  }
+  return files.system() != "linux" && a.toLowerCase() == b.toLowerCase()
+}
+
+function nameMatches(name: string, list: string[]): bool {
+  const lower = name.toLowerCase()
+  return list.some(n => n.toLowerCase() == lower)
+}
+
+function isFilesystemRoot(dir: string): bool uses files {
+  return paths.dirname(gitRoot.style(), dir) == dir
+}
+
+function isHomeDirectory(dir: string): bool uses files, shell {
+  return sameFolder(dir, rawHome())
+}
+
+function isWellKnownUserRoot(dir: string): bool uses files, shell {
+  const style = gitRoot.style()
+  const parent = paths.dirname(style, dir)
+  if (parent == dir) {
+    return false
+  }
+  const name = paths.basename(style, dir)
+  if (sameFolder(parent, rawHome())) {
+    return nameMatches(name, USER_ROOT_NAMES) || name.toLowerCase().startsWith(ONEDRIVE_PREFIX)
+  }
+  const grand = paths.dirname(style, parent)
+  if (grand != parent && sameFolder(grand, rawHome())) {
+    return paths.basename(style, parent).toLowerCase().startsWith(ONEDRIVE_PREFIX) && nameMatches(name, ONEDRIVE_REDIRECTED)
+  }
+  return false
+}
+
+function nonProjectRootKindOf(dir: string): NonProjectRootKind | null uses files, shell {
+  if (isHomeDirectory(dir)) {
+    return "home"
+  }
+  if (isFilesystemRoot(dir)) {
+    return "filesystem-root"
+  }
+  if (isWellKnownUserRoot(dir)) {
+    return "user-root"
+  }
+  return null
+}
+
+function launchFolderBoundsProject(cwd: string): bool uses files, shell {
+  const root = gitRoot.findGitRoot(cwd)
+  return root != null && nonProjectRootKindOf(root) != null
+}
+
+function projectScopePathspec(cwd: string): string[] uses files, shell {
+  return launchFolderBoundsProject(cwd) ? ["--", "."] : []
+}

@@ -250,3 +250,65 @@ function modelThinkingAlwaysOn(model: string): bool {
   const canonical = getCanonicalName(builtInModelTable.familyDefaultsModel(model))
   return canonical.includes("fable-5") || canonical.includes("mythos-5") || canonical == "claude-opus-5-5" || canonical == "claude-sonnet-5-5"
 }
+
+function getModelKnowledgeCutoff(modelId: string): string | null {
+  const cutoff = gptPins.gptDisplayPin(modelId)?.knowledgeCutoff
+  if (cutoff != null && cutoff != "") {
+    return longDate(cutoff)
+  }
+  if (idSpaces.isCarrierShapedId(modelId)) {
+    return null
+  }
+  if (builtInModelTable.familyHeadOf(modelId) != null) {
+    return null
+  }
+  if (xaiPins.isXaiModelId(modelId)) {
+    return xaiPins.xaiDisplayPin(normalizeForEnginePins(modelId))?.knowledgeCutoff
+  }
+  if (getCanonicalName(modelId) == "claude-haiku-5-5") {
+    return "June 2026"
+  }
+  if (modelId.includes("claude-opus-5-5") || modelId.includes("claude-sonnet-5-5")) {
+    return "June 2026"
+  }
+  if (modelId.includes("claude-opus-5")) {
+    return "May 2026"
+  }
+  if (modelId.includes("claude-opus-4-8")) {
+    return "January 2026"
+  }
+  if (getCanonicalName(modelId) == "claude-fable-5-2") {
+    return "June 2026"
+  }
+  if (modelId.includes("claude-fable-5-1") || modelId.includes("claude-mythos-5-1")) {
+    return "June 2026"
+  }
+  if (modelId.includes("claude-fable-5") || modelId.includes("claude-mythos-5")) {
+    return "January 2026"
+  }
+  const canonical = getCanonicalName(modelId)
+  if (canonical.includes("claude-sonnet-4-6")) {
+    return "August 2025"
+  } else if (canonical.includes("claude-opus-4-6")) {
+    return "May 2025"
+  } else if (canonical.includes("claude-opus-4-5")) {
+    return "May 2025"
+  } else if (canonical.includes("claude-haiku-4")) {
+    return "February 2025"
+  } else if (canonical.includes("claude-opus-4") || canonical.includes("claude-sonnet-4")) {
+    return "January 2025"
+  }
+  return null
+}
+
+function longDate(iso: string): string {
+  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+  const parsed = dates.parse(iso.length == 10 ? `${iso}T00:00:00Z` : iso) catch {
+    return "Invalid Date"
+  }
+  const civil = dates.civil(parsed)
+  if (civil == null) {
+    return "Invalid Date"
+  }
+  return `${months[civil.month - 1]} ${civil.day}, ${civil.year}`
+}

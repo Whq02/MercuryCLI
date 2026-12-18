@@ -1,0 +1,10 @@
+function opening(history: dialog.Turn[]): bool {
+  return !history.some(turn => turn.role == "assistant")
+}
+
+function getAttachmentParts(history: dialog.Turn[], seat: string): dialog.Part[] uses files, shell, clock {
+  if (seat != "") {
+    return []
+  }
+  return userContext.getUserContextAttachment(history, requestContext.getUserContext(), opening(history))
+}

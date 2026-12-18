@@ -1,0 +1,10 @@
+function onLocalPromptRoute(model: string | null): bool {
+  if (model == null || model.trim() == "") {
+    return false
+  }
+  return routeLaw.declaredRouteOf(model) == "local"
+}
+
+function localPromptProfileApplies(model: string | null): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_LOCAL_PROMPT_PROFILE") && onLocalPromptRoute(model)
+}

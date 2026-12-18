@@ -1,0 +1,76 @@
+type SessionKind = "oculus" | "host" | "run"
+
+let nonInteractive = false
+let sessionKind: SessionKind = "run"
+let bootPermissionMode = ""
+let memo: string | null = null
+let memoed = false
+
+door function markSessionNonInteractive(kind: SessionKind, permissionMode: string) {
+  nonInteractive = true
+  sessionKind = kind
+  if (permissionMode != "") {
+    bootPermissionMode = permissionMode
+  }
+}
+
+door function markSessionPermissionMode(permissionMode: string): string | null {
+  if (permissionMode == "" || permissionMode == bootPermissionMode) {
+    return null
+  }
+  const previous = bootPermissionMode
+  bootPermissionMode = permissionMode
+  if (!memoed) {
+    return null
+  }
+  const said = memo
+  return said != null && said.includes(prompts.MODE_LINE) ? prompts.permissionModeChangedReminder(permissionMode, previous) : null
+}
+
+door function markSessionPermissionModeAtClaim(permissionMode: string) {
+  if (permissionMode != "") {
+    bootPermissionMode = permissionMode
+  }
+  memoed = false
+}
+
+door function isSessionMarkedNonInteractive(): bool {
+  return nonInteractive
+}
+
+door function canAnswerAsks(): bool {
+  return sessionKind != "run"
+}
+
+door function isUnattendedRun(): bool {
+  return nonInteractive && sessionKind == "run"
+}
+
+door function getRuntimePostureSection(): string | null {
+  if (memoed) {
+    return memo
+  }
+  let lines: string[] = []
+  const mode = bootPermissionMode == "" ? "" : ` ${prompts.MODE_LINE}${bootPermissionMode}.`
+  if (nonInteractive && sessionKind == "oculus") {
+    lines.push(`${prompts.OCULUS_POSTURE_LINE}${mode}`)
+  } else if (nonInteractive && sessionKind == "host") {
+    lines.push(`${prompts.RUNNER_POSTURE_LINE}${mode}`)
+  } else if (nonInteractive) {
+    lines.push(prompts.RUN_POSTURE_LINE)
+  }
+  memo = lines.length == 0 ? null : [prompts.RUNTIME_POSTURE_HEADING, ...lines].join("\n")
+  memoed = true
+  return memo
+}
+
+door function getRuntimePostureDoctrineLine(): string | null {
+  if (!nonInteractive) {
+    return null
+  }
+  return sessionKind == "oculus" ? prompts.OCULUS_DOCTRINE_LINE : prompts.HEADLESS_DOCTRINE_LINE
+}
+
+door function sessionKindOf(): SessionKind {
+  return sessionKind
+}
