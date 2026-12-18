@@ -84,3 +84,5 @@ src/engine/message-shapes/crewFrames.ts -> mercury/engine/message-shapes/crewFra
 src/engine/tool-dispatch/toolResultStorage.ts -> mercury/engine/tool-dispatch/toolResultStorage.qk (getToolResultsDir; the rest not ported yet)
 src/engine/messages/apiFilters.ts -> mercury/engine/messages/apiFilters.qk
 src/engine/message-shapes/resultPairing.ts -> mercury/engine/message-shapes/resultPairing.qk
+src/engine/context-window/contextFill.ts -> mercury/engine/context-window/contextWindowContextFill.qk
+src/engine/context-window/contextTokenCount.ts -> mercury/engine/context-window/contextTokenCount.qk (contextFill; the fold boundary's postTokens correction waits on the boundary carrying them)

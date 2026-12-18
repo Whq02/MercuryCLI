@@ -33,10 +33,6 @@ const TASK_STOP_SCHEMA = '{"type":"object","properties":{"task_id":{"description
 
 const TASK_STOP_SEARCH_HINT = "kill or stop a running background task"
 
-const IMAGE_DESCRIPTION = "Make one image from a text prompt with this chat's provider and save it in the project. Choose a new path: an existing file is refused, never replaced. The path's ending chooses the format: .png, .jpg, .jpeg or .webp, as far as the provider draws it."
-
-const IMAGE_SCHEMA = '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"}},"required":["prompt","path"],"additionalProperties":false}'
-
 function post(reader: string): dialog.Tool { return { name: "post", description: `Post text to the board of to, ${reader}. kind is ask, answer, result, blocker or correction.`, schema: '{"type":"object","properties":{"to":{"type":"string"},"kind":{"type":"string","enum":["ask","answer","result","blocker","correction"]},"text":{"type":"string","minLength":1}},"required":["to","kind","text"],"additionalProperties":false}' } }
 
 const INTERRUPT_MESSAGE = "[Request interrupted by user]"
@@ -307,25 +303,7 @@ function cancelled(id: string): string { return `cancelled ${id}` }
 
 function noCount(path: string): string { return `${path} holds no count of schedules` }
 
-const NO_PROMPT = "pass a prompt that says what to draw"
-
-function imageEnding(path: string): string { return `end path in .png, .jpg, .jpeg or .webp, not ${path}` }
-
-function noImages(family: string, host: string, offered: string): string { return `${family} at ${host} gives no images through Mercury yet; choose a model from ${offered}, or a local server that answers /v1/images/generations` }
-
-function drawsOnly(model: string, kinds: string[], path: string): string { return `${model} draws only ${kinds.map((k) => k == "jpeg" ? ".jpg or .jpeg" : `.${k}`).join(" or ")}, not ${path}` }
-
-const NO_IMAGE_SAVED = " No image was saved."
-
-function heldNoImage(said: string): string { return `The provider's answer held no image.${said} No image was saved.` }
-
-function wrongImage(media: string, kind: string, path: string): string { return `The provider gave ${media == "" ? "bytes that are no PNG, JPEG or WebP" : media}, not the ${kind} that ${path} names. No image was saved.` }
-
 function incomplete(kind: string): string { return `The provider gave an incomplete ${kind} file. No image was saved.` }
-
-const IMAGE_ADDRESS = "The provider gave its image only at an address that is not https on port 443, which Mercury does not fetch. No image was saved."
-
-function savedImage(path: string, media: string, bytes: int, model: string, revised: string): string { return `saved ${path}: ${media}, ${bytes} bytes, made by ${model}${revised == "" ? "" : `\nThe provider drew it from: ${revised}`}` }
 
 const LOCAL_MEDIA = "A local media request must use the local chat's own endpoint."
 
@@ -2417,3 +2395,43 @@ const DEAD_THINKING_PLACEHOLDER = "[reasoning the API dropped — not carried fo
 const REASONING_CUT_MARKER = "[output ran out while thinking — no reply was written yet]"
 const ORPHANED_TOOL_RESULT_REMOVED = "[Orphaned tool result removed due to conversation resume]"
 const TOOL_USE_INTERRUPTED = "[Tool use interrupted]"
+
+const CONTEXT_LEFT_DESCRIPTION = "Reports context-window usage (tokens used, window, percent, and tokens left until autocompact) from the operator's context gauge, marking each figure wire-measured or char-estimated. Before the first answer the count is unknown (window still shown); a ~ window is a conservative default, not provider-stated."
+
+const CONTEXT_LEFT_SCHEMA = '{"type":"object","properties":{},"additionalProperties":false}'
+
+const CONTEXT_LEFT_SEARCH_HINT = "how much context window is left: tokens used, window, tokens before autocompact"
+
+const CONTEXT_LEFT_UNKNOWN_LINE = "Context: unknown until the model has answered once; the reply that made this call is the first on record, so call again now for a measured figure."
+
+const CONTEXT_LEFT_NO_FOLD_LINE = "No early fold line: autocompact is off; emergency folding can still recover an overflow unless compaction is disabled."
+
+const CONTEXT_LEFT_WINDOW_OPERATOR = "the window stated in settings"
+
+const CONTEXT_LEFT_WINDOW_LIVE_CURRENT = "the provider's live catalogue"
+
+const CONTEXT_LEFT_WINDOW_STATIC_PIN = "the pinned window for this model"
+
+const CONTEXT_LEFT_WINDOW_CAPABILITY = "the model's capability record"
+
+const CONTEXT_LEFT_WINDOW_SUFFIX_1M = "the [1m] suffix on the model id"
+
+const CONTEXT_LEFT_WINDOW_BETA_HEADER = "the 1M context beta header"
+
+const CONTEXT_LEFT_WINDOW_FALLBACK = "a conservative default, not a figure the provider stated"
+
+const CONTEXT_LEFT_FILL_USAGE = "measured on the wire"
+
+const CONTEXT_LEFT_FILL_ESTIMATE = "estimated from characters"
+
+function contextLeftPinAwaiting(words: string): string { return `${words}, awaiting the live figure` }
+
+function contextLeftWindowWords(figure: string, source: string, reason: string): string { return `${figure} tokens, ${source}${reason == "" ? "" : ` (${reason})`}` }
+
+function contextLeftUnknown(window: string): string { return `${CONTEXT_LEFT_UNKNOWN_LINE}\nWindow: ${window}.` }
+
+function contextLeftUsed(used: string, window: string, pct: string, source: string): string { return `Context: ${used} of ${window} tokens used${pct}, ${source}.` }
+
+function contextLeftWindowLine(window: string): string { return `Window: ${window}.` }
+
+function contextLeftUntilFold(left: string, pct: int, source: string): string { return `Left until the fold (autocompact): ${left} tokens (${pct}% of the window), ${source} \u{2014} the fold runs by itself at that line and the turn goes on after it.` }

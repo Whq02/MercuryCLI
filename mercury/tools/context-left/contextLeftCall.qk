@@ -1,0 +1,85 @@
+function windowSourceWords(source: factsCapabilities.ContextSource): string {
+  switch (source) {
+    case "operator":
+      return prompts.CONTEXT_LEFT_WINDOW_OPERATOR
+    case "live-current":
+      return prompts.CONTEXT_LEFT_WINDOW_LIVE_CURRENT
+    case "static-pin":
+      return prompts.CONTEXT_LEFT_WINDOW_STATIC_PIN
+    case "capability":
+      return prompts.CONTEXT_LEFT_WINDOW_CAPABILITY
+    case "suffix-1m":
+      return prompts.CONTEXT_LEFT_WINDOW_SUFFIX_1M
+    case "beta-header":
+      return prompts.CONTEXT_LEFT_WINDOW_BETA_HEADER
+    case "fallback":
+      return prompts.CONTEXT_LEFT_WINDOW_FALLBACK
+  }
+}
+
+function fillSourceWords(source: contextUsageLive.ContextFillSource): string {
+  return source == "usage" ? prompts.CONTEXT_LEFT_FILL_USAGE : prompts.CONTEXT_LEFT_FILL_ESTIMATE
+}
+
+function windowFigure(view: contextWindowContextFill.ContextFillView): string {
+  return `${view.windowSource == "fallback" ? "~" : ""}${prompts.grouped(view.window)}`
+}
+
+function windowWords(view: contextWindowContextFill.ContextFillView): string {
+  const source = view.windowSource == "static-pin" && view.windowPinned ? prompts.contextLeftPinAwaiting(windowSourceWords("static-pin")) : windowSourceWords(view.windowSource)
+  return prompts.contextLeftWindowWords(windowFigure(view), source, view.windowReason)
+}
+
+function leftUntilFoldTokens(view: contextWindowContextFill.ContextFillView): int | null {
+  const used = view.usedTokens
+  const line = contextWindowContextFill.foldLineOfView(view)
+  if (used == null || line == null || view.leftUntilCompactPct == null) {
+    return null
+  }
+  return max(0, line - used)
+}
+
+function contextLeftText(view: contextWindowContextFill.ContextFillView): string {
+  const used = view.usedTokens
+  const fillSource = view.fillSource
+  if (used == null || fillSource == null) {
+    return prompts.contextLeftUnknown(windowWords(view))
+  }
+  const source = fillSourceWords(fillSource)
+  const pct = view.usedPct == null ? "" : ` (${view.usedPct}%)`
+  let lines = [prompts.contextLeftUsed(prompts.grouped(used), windowFigure(view), pct, source), prompts.contextLeftWindowLine(windowWords(view))]
+  const left = leftUntilFoldTokens(view)
+  const leftPct = view.leftUntilCompactPct
+  if (left == null || leftPct == null) {
+    lines.push(prompts.CONTEXT_LEFT_NO_FOLD_LINE)
+  } else {
+    lines.push(prompts.contextLeftUntilFold(prompts.grouped(left), leftPct, source))
+  }
+  return lines.join("\n")
+}
+
+function number(value: int | null): json.Value {
+  return value == null ? null : { kind: "int", int: value }
+}
+
+function contextLeftCall(use: tool.Use): dialog.Part uses files, shell {
+  const view = contextWindowContextFill.contextFillView(use.history, use.model)
+  const text = contextLeftText(view)
+  let out: Map<string, json.Value> = new Map()
+  out.set("usedTokens", number(view.usedTokens))
+  out.set("usedPct", number(view.usedPct))
+  const fillSource = view.fillSource
+  out.set("fillSource", fillSource == null ? null : { kind: "string", string: fillSource })
+  out.set("window", { kind: "int", int: view.window })
+  out.set("windowSource", { kind: "string", string: view.windowSource })
+  out.set("windowPinned", { kind: "bool", bool: view.windowPinned })
+  if (view.windowReason != "") {
+    out.set("windowReason", { kind: "string", string: view.windowReason })
+  }
+  const compactAtPct = view.compactAtPct
+  out.set("compactAtPct", compactAtPct == null ? null : { kind: "decimal", literal: `${compactAtPct}` })
+  out.set("leftUntilCompactPct", number(view.leftUntilCompactPct))
+  out.set("leftUntilCompactTokens", number(leftUntilFoldTokens(view)))
+  out.set("text", { kind: "string", string: text })
+  return { kind: "result", id: use.id, text, failed: false, toolUseResult: { kind: "map", map: out } }
+}

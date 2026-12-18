@@ -2,7 +2,7 @@ const MODEL_CONTEXT_WINDOW_DEFAULT = 200000
 
 type ContextSource = "operator" | "suffix-1m" | "live-current" | "static-pin" | "capability" | "beta-header" | "fallback"
 
-type ContextResolution = { effectiveWindow: int, source: ContextSource, pinAwaitingLive: bool }
+type ContextResolution = { effectiveWindow: int, source: ContextSource, pinAwaitingLive: bool, fallbackReason?: string }
 
 const CLAUDE_ID = regex.compile("claude-[a-z0-9-]+", "")
 

@@ -1,3 +1,4 @@
+const PIECE = 65536
 const VOXTRAL = "voxtral-mini-tts-3-0"
 const WAIT = 300000
 const LISTEN = 1048576
@@ -144,7 +145,7 @@ function audio(way: Road, body: string, shape: string): string fails tools.Refus
     if (bytes == null) {
       fail tools.Refused { why: "Voxtral returned no valid base64 audio. No speech was saved." }
     }
-    data = images.joined(bytes)
+    data = joined(bytes)
   }
   if (data.length == 0) {
     fail tools.Refused { why: "The speech endpoint answered with no audio. No speech was saved." }
@@ -191,4 +192,12 @@ function last(history: dialog.Turn[]): string {
     }
   }
   return ""
+}
+
+function joined(bytes: int[]): string {
+  let parts: string[] = []
+  for (let at = 0; at < bytes.length; at += PIECE) {
+    parts.push(String.fromCharCode(...bytes.slice(at, at + PIECE < bytes.length ? at + PIECE : bytes.length)))
+  }
+  return parts.join("")
 }

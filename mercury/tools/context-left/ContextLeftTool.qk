@@ -1,0 +1,1 @@
+const TOOL: tool.Tool = { name: namesContextLeft.CONTEXT_LEFT_TOOL_NAME, description: prompts.CONTEXT_LEFT_DESCRIPTION, schema: prompts.CONTEXT_LEFT_SCHEMA, deferred: true, searchHint: prompts.CONTEXT_LEFT_SEARCH_HINT, call: (_given, use) => contextLeftCall.contextLeftCall(use) }

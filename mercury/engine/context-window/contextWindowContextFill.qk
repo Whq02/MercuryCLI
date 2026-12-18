@@ -1,3 +1,78 @@
+type ContextFillView = {
+  usedTokens: int | null,
+  usedPct: int | null,
+  fillSource: contextUsageLive.ContextFillSource | null,
+  window: int,
+  windowSource: factsCapabilities.ContextSource,
+  windowPinned: bool,
+  windowReason: string,
+  compactAtPct: float | null,
+  leftUntilCompactPct: int | null,
+}
+
+function resolveDisplayedContextWindow(model: string): factsCapabilities.ContextResolution {
+  const resolution = factsCapabilities.resolveContextWindow(model)
+  const served = localCatalogue.localRecordFor(model)?.contextWindow
+  if (served != null && served.source == "served") {
+    return { ...resolution, effectiveWindow: served.tokens, source: "live-current", fallbackReason: `local server context: ${localCatalogue.localContextSourceWords(served.source)}` }
+  }
+  return resolution
+}
+
+function displayedContextWindowOf(model: string): int {
+  return resolveDisplayedContextWindow(model).effectiveWindow
+}
+
+function contextFillView(history: dialog.Turn[], model: string): ContextFillView uses files, shell {
+  const resolution = resolveDisplayedContextWindow(model)
+  const window = resolution.effectiveWindow
+  const fill = contextTokenCount.contextFill(history, model)
+  const hasResponse = history.some(turn => turn.role == "assistant")
+  let usedTokens: int | null = null
+  if (fill.source == "usage" || hasResponse) {
+    usedTokens = fill.tokens
+  }
+  let compactAtPct: float | null = null
+  let leftUntilCompactPct: int | null = null
+  const seated = autoFoldWindow.seated(model)
+  if (autoFoldWindow.isAutoFoldEnabled(seated) && window > 0) {
+    const foldLine = windowHold.knownFoldLine(seated, usedTokens)
+    if (foldLine != null) {
+      const line: float = foldLine
+      const size: float = window
+      const pct = line * 100.0 / size
+      compactAtPct = pct > 100.0 ? 100.0 : pct
+      if (usedTokens != null) {
+        leftUntilCompactPct = autoFoldWindow.calculateTokenWarningState(usedTokens, seated, null, { kind: "line", tokens: foldLine }).pctLeft
+      }
+    }
+  }
+  let fillSource: contextUsageLive.ContextFillSource | null = null
+  if (usedTokens != null) {
+    fillSource = fill.source
+  }
+  return {
+    usedTokens,
+    usedPct: contextFill.contextFillPercent(usedTokens, window).used,
+    fillSource,
+    window,
+    windowSource: resolution.source,
+    windowPinned: resolution.source == "static-pin" && resolution.pinAwaitingLive,
+    windowReason: resolution.fallbackReason ?? "",
+    compactAtPct,
+    leftUntilCompactPct,
+  }
+}
+
+function foldLineOfView(view: ContextFillView): int | null {
+  const at = view.compactAtPct
+  if (at == null) {
+    return null
+  }
+  const size: float = view.window
+  return Math.round(at / 100.0 * size)
+}
+
 function contextWindowLabel(window: int, windowSource: factsCapabilities.ContextSource | null, windowPinned: bool, local: bool): string {
   if (window <= 0) {
     return "\u{2014}"
