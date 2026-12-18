@@ -32,6 +32,9 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
       continue
     }
     for (const event of batch) {
+      if (runnerRows.relay(event, clock.now())) {
+        continue
+      }
       if (!chat.relay(event) && event.kind == "text" && event.text != "" && !acp.relay(event.text)) {
         display(event.text)
         newline = !event.text.endsWith("\n")

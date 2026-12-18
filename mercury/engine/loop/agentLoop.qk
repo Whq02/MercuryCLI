@@ -43,6 +43,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         chat.warned(summaries, request.history.length)
       }
       request.history.push({ role: "assistant", parts: reply.parts, at: clock.now(), usage: reply.usage, id: reply.id, model: reply.served ?? request.model })
+      runnerRows.replied(reply.parts, reply.usage, reply.stop, clock.now())
       crew.replied(session.crew, reply.usage)
       crew.spoken(session.crew, request.history)
       const halted = crew.halted(request.seat ?? "")
@@ -58,8 +59,10 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           } else {
             crew.parked(session.crew, part.name)
             crew.running(session.crew, part)
+            runnerRows.running(part, clock.now())
             const result = toolExecution.invoke(part, request.tools, `${crew.who(session.crew)} ${session.model}`, allowed, target, request.model, request.seat ?? "")
             crew.finished(session.crew, result)
+            runnerRows.finished(result, clock.now())
             results.push(result)
             if (part.name == "Browser" && !BrowserTool.manualIn(request.history, results)) {
               results.push(BrowserTool.manual())
