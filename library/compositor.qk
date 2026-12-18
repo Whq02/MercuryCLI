@@ -128,6 +128,11 @@ function box(rows: string[], width: int, height: int, edge: style.Style, pad: in
 }
 
 function draw(previous: Frame, next: Frame): string {
+  const body = compose(previous, next)
+  return body.startsWith(HIDE) ? HOLD + body + RELEASE : body
+}
+
+function compose(previous: Frame, next: Frame): string {
   const whole = previous.width != next.width || previous.height != next.height
   let body: string[] = []
   if (whole) {
@@ -146,5 +151,5 @@ function draw(previous: Frame, next: Frame): string {
   if (body.length == 0) {
     return cursor
   }
-  return HOLD + HIDE + body.join("") + cursor + RELEASE
+  return HIDE + body.join("") + cursor
 }
