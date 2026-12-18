@@ -67,6 +67,7 @@ function parseDynamicMcpConfigs(items: string[]): DynamicConfigs uses files, she
 }
 
 function resolveMcpConfigs(given: Map<string, string[]>): Refusal | null uses files, shell, screen, clock, random {
+  sessionKitPin.consumeSessionKitPin()
   const parsed = parseDynamicMcpConfigs(commandLine.list(given, "mcp"))
   if (parsed.errors.length > 0) {
     debugLog.logForDebugging(`${parsed.errors.length} MCP config error(s): ${parsed.errors.join("; ")}`, "debug")

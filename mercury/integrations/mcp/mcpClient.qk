@@ -648,8 +648,12 @@ function connectConfigured() uses files, network, shell, clock, random, secrets 
   if (!begin(clock.now())) {
     return
   }
-  for (const [name, config] of serverConfigs.getAllMcpConfigs().servers) {
-    if (serverConfigs.isMcpServerDisabled(name)) {
+  const fenced = bulkParts.fenceMcpPrefixCollisions(serverConfigs.getAllMcpConfigs().servers)
+  for (const each of fenced.collided) {
+    keep(failedConn(each.name, each.config, each.error))
+  }
+  for (const [name, config] of fenced.survivors) {
+    if (!membership.isMcpCatalogueMember(name)) {
       keep(fresh(name, config, "disabled"))
     } else {
       connectToServer(name, config)
