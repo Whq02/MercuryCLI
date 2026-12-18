@@ -854,3 +854,4 @@ src/screen/composer/ThinkingToggle.tsx -> mercury/screen/composer/ThinkingToggle
 src/screen/cockpit-gauges/daemonSnapshot.ts -> mercury/screen/cockpit-gauges/daemonSnapshot.qk (the first read of a live daemon says verifying rpc and pings it in the call; the nix install root has no counterpart here)
 src/screen/composer/composerRouteInput.ts -> mercury/screen/composer/composerRouteInput.qk (the detail is the /runs dialog, opened by order; ctrl+t outside the compact chrome waits on the expanded tasks view)
 src/screen/composer/useComposerCompactFocus.ts -> mercury/screen/composer/useComposerCompactFocus.qk
+src/screen/renderer/root/frame-trace.ts -> mercury/screen/renderer/root/frameTrace.qk (the chat's frames are timed in renderer.paint: compose, diff and write; a key's resolved action comes from ChordInterceptor)
