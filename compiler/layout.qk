@@ -148,6 +148,7 @@ function direct(): string[] {
     "0 secrets.remove(string): void raise rt_secrets.fault call rt_secrets.remove",
     "0 secrets.random(int): int[] call rt_random.secret",
     "0 secrets.env(string): string|null call rt_secrets.env",
+    "0 secrets.store(): string call rt_secrets.folder",
     "0 secrets.redact(string, string, string): string raise rt_secrets.fault call rt_secrets.redact",
     "0 files.enroll(string): void raise rt_files.fault call rt_ospath.enroll",
     "0 network.system(): string own",
