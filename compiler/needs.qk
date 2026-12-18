@@ -506,7 +506,7 @@ function opens(t: schema.Tree, target: string): string[] {
   if (called.name == "" || called.call.startsWith("rt_handles.") && called.name.startsWith("jobs.")) {
     return []
   }
-  return called.name == "screen.readHiddenConnecting" ? ["screen", "network"] : [doorFor(t, target)]
+  return called.name == "screen.readHiddenConnecting" ? ["screen", "network"] : called.name.startsWith("system.") ? ["shell"] : [doorFor(t, target)]
 }
 
 function uses(t: schema.Tree, fn: int): string[] {

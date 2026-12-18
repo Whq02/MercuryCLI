@@ -164,7 +164,7 @@ function lifted(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
 }
 
 function reach(mut t: schema.Tree, id: int, ty: int): bool {
-  const held = t.nodes[id].tag == tag.INDEX && t.nodes[id].ref < 0 && t.nodes[id].target == "" ? t.nodes[t.nodes[id].kids[0]].ty : 0
+  const held = t.nodes[id].tag == tag.INDEX && t.nodes[id].ref < 0 && (t.nodes[id].target == "" || t.nodes[id].target == builtin.AT) ? t.nodes[t.nodes[id].kids[0]].ty : 0
   if (held != typekey.STRING && t.forms[held] != typekey.LIST || t.forms[ty] == typekey.OPTIONAL) {
     return false
   }
@@ -375,7 +375,7 @@ function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   for (const item of t.nodes[id].kids) {
     if (t.nodes[item].tag == tag.ENTRY) {
       integers = false
-      wanted = infer(t, b, s, keys(t, b, s, t.nodes[item].kids[0], item), wanted)
+      wanted = keys(t, b, s, t.nodes[item].kids[0], item, wanted)
       if (t.forms[wanted] != typekey.LIST) {
         diag.reject(t, b, item, `spread a list here, not ${t.types[wanted]}`)
         wanted = 0
@@ -419,16 +419,15 @@ function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   return wanted
 }
 
-function keys(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, holder: int): int {
+function keys(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, holder: int, expected: int): int {
   const kind = t.nodes[id].tag
   if (kind != tag.NAME && kind != tag.MEMBER && kind != tag.CALL) {
-    return id
+    return infer(t, b, s, id, expected)
   }
-  const error = b.error
   const ty = infer(t, b, s, id, 0)
   if (t.forms[ty] != typekey.MAP || typekey.value(t, ty) != typekey.BOOL) {
-    b.error = error
-    return id
+    fit(t, b, id, ty, expected)
+    return ty
   }
   const made = ast.add(t, tag.CALL, "", t.nodes[id].tok, [ast.add(t, tag.MEMBER, "keys", t.nodes[id].tok, [id])])
   for (let k = 0; k < t.nodes[holder].kids.length; k += 1) {
@@ -436,7 +435,7 @@ function keys(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       t.nodes[holder].kids[k] = made
     }
   }
-  return made
+  return infer(t, b, s, made, expected)
 }
 
 function binary(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {

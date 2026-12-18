@@ -113,7 +113,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       if (t.nodes[iterable].tag == tag.CALL && t.nodes[t.nodes[iterable].kids[0]].tag == tag.MEMBER && t.nodes[t.nodes[iterable].kids[0]].text == "entries") {
         t.nodes[iterable].target = builtin.ENTRIES
       }
-      const iterated = expressions.infer(t, b, s, ast.forOfSecond(t, id) < 0 ? expressions.keys(t, b, s, iterable, id) : iterable, 0)
+      const iterated = ast.forOfSecond(t, id) < 0 ? expressions.keys(t, b, s, iterable, id, 0) : expressions.infer(t, b, s, iterable, 0)
       const ty = methods.stream(t, b, id, t.plains[iterated])
       if (iterable != t.nodes[id].kids[0]) { needs.prepend(b, start, t.nodes[id].kids[0]) }
       const second = ast.forOfSecond(t, id)
