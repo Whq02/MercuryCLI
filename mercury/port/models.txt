@@ -171,6 +171,7 @@ src/models/sign-in/flow-cards/SignInCopyLine.tsx -> mercury/models/sign-in/flow-
 src/models/sign-in/flow-cards/enterKeys.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: Enter or esc on the Anthropic card's success closes, Enter on its error retries)
 src/models/sign-in/flow-cards/SignInCardConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the slot level drawing slotCard's view, its answers, c for its page and the legend)
 src/models/sign-in/flow-cards/legCard.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: each family's legs from loginCards' picks and the sign-ins into it)
+src/models/sign-in/flow-cards/OpenaiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the ChatGPT card, whole and compact, over openaiLogin's browser and device runs)
 src/models/facts/loginWords.ts -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
 src/models/sign-in/slot/list.ts -> mercury/models/sign-in/slot/signInList.qk
 src/models/sign-in/slot/all.ts -> mercury/models/sign-in/slot/signInList.qk (folded)
