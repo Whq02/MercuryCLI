@@ -1,0 +1,132 @@
+const PROBE_TTL_MS = 30000
+const PROBE_TIMEOUT_MS = 4000
+
+type Availability = { language: string, available: bool, interpreterPath?: string, version?: string, whyNot?: string }
+
+type Probe = { ok: bool, version: string, whyNot: string }
+
+type Recent = { key: string, at: int, row: Availability }
+
+let recent: Recent | null = null
+
+door function remembered(key: string, now: int): Availability | null {
+  const last = recent
+  if (last != null && last.key == key && now - last.at < PROBE_TTL_MS) {
+    return last.row
+  }
+  return null
+}
+
+door function remember(key: string, now: int, row: Availability) {
+  recent = { key, at: now, row }
+}
+
+function evalPythonOverride(): string | null uses shell {
+  const value = flagRegistry.flagEnv("MERCURY_EVAL_PYTHON")
+  return value == null || value.trim() == "" ? null : value.trim()
+}
+
+function runProbe(path: string): Probe uses shell {
+  try {
+    const done = shell.run(`${shellQuote.quoteOne(path)} --version`, { timeout: PROBE_TIMEOUT_MS })
+    if (done.code != 0) {
+      return { ok: false, version: "", whyNot: done.code == 127 ? `spawn ${path} ENOENT` : `exit ${done.code}` }
+    }
+    return { ok: true, version: `${done.stdout}${done.stderr}`.trim(), whyNot: "" }
+  } catch (e: shell.TimedOut) {
+    return { ok: false, version: "", whyNot: "spawnSync ETIMEDOUT" }
+  }
+}
+
+function pythonVersionTuple(version: string): int[] | null {
+  const at = version.indexOf("Python")
+  if (at < 0) {
+    return null
+  }
+  const words = version.slice(at + 6).trim().split(".")
+  if (words.length < 2) {
+    return null
+  }
+  const major = int(words[0])
+  let minorDigits = ""
+  for (const c of words[1]) {
+    if (c < "0" || c > "9") {
+      break
+    }
+    minorDigits += c
+  }
+  const minor = int(minorDigits)
+  if (major == null || minor == null) {
+    return null
+  }
+  return [major, minor]
+}
+
+function exists(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function venvPythonPath(venv: string, system: string): string {
+  return system == "windows" ? `${venv}\\Scripts\\python.exe` : `${venv}/bin/python`
+}
+
+function pythonCandidates(cwd: string): string[] uses files, shell {
+  const system = files.system()
+  let candidates: string[] = []
+  const explicit = evalPythonOverride()
+  if (explicit != null) {
+    candidates.push(explicit)
+  }
+  const venv = (shell.env("VIRTUAL_ENV") ?? "").trim()
+  if (venv != "" && exists(venvPythonPath(venv, system))) {
+    candidates.push(venvPythonPath(venv, system))
+  }
+  const local = venvPythonPath(`${cwd}/.venv`, system)
+  if (exists(local)) {
+    candidates.push(local)
+  }
+  candidates.push("python3")
+  if (system == "windows") {
+    candidates.push("python", "py")
+  }
+  let unique: string[] = []
+  for (const c of candidates) {
+    if (!unique.includes(c)) {
+      unique.push(c)
+    }
+  }
+  return unique
+}
+
+function settledPython(cwd: string): Availability uses files, shell, clock {
+  const paths = pythonCandidates(cwd)
+  const key = json.stringify([cwd, shell.env("PATH") ?? "", paths.join("\n")])
+  const known = remembered(key, clock.now())
+  if (known != null) {
+    return known
+  }
+  let whyNot = "no python3 found on PATH"
+  for (const path of paths) {
+    const answer = runProbe(path)
+    if (!answer.ok) {
+      whyNot = `${path}: ${answer.whyNot}`
+      continue
+    }
+    const version = pythonVersionTuple(answer.version)
+    if (version == null || version[0] < 3 || (version[0] == 3 && version[1] < 10)) {
+      whyNot = `${path} is ${answer.version} — Python 3.10+ is required`
+      continue
+    }
+    const row: Availability = { language: "py", available: true, interpreterPath: path, version: answer.version }
+    remember(key, clock.now(), row)
+    return row
+  }
+  const row: Availability = { language: "py", available: false, whyNot }
+  remember(key, clock.now(), row)
+  return row
+}
