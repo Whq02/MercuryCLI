@@ -2602,6 +2602,18 @@ function mediaInvalidArguments(tool: string, issues: string): string { return `M
 function mediaToolMissing(tool: string): string { return `MCP error -32602: Tool ${tool} not found` }
 const MEDIA_UNKNOWN_DEFAULT = "Unknown model for this kind. Choose one from media_models."
 const MEDIA_GIVE_PROMPT = "Give a prompt."
+const MEDIA_NAME_SOURCE = "Name a local checkpoint or a model download link."
+const MEDIA_SETUP_COMMANDS = "Use pull-runtime, pull-model <model>, verify, or status."
+const MEDIA_DOWNLOAD_RUNNING = "A media download is already running. Let it finish before starting another."
+const MEDIA_SETUP_UNKNOWN_MODEL = "Unknown model. Choose an ID from media_models."
+const MEDIA_COMPONENT_MISSING = "This model has a component missing from the catalogue."
+const MEDIA_NO_VERIFIED_SOURCE = "This local model has no verified download source. Install its files yourself."
+const MEDIA_ENGINE_RUNNING = "A media engine is running. Wait for it to unload before replacing the runtime."
+function mediaNoRuntimeBinary(binary: string): string { return `The runtime archive has no ${binary} binary.` }
+const MEDIA_VARIANT_NAME = "--variant needs a runtime variant name from the catalogue."
+function mediaJoinedBytes(id: string, bytes: int, expected: int): string { return `The joined ${id} checkpoint is ${bytes} bytes; the catalogue expects ${expected}. Report this catalogue entry.` }
+function mediaSpawnFailed(command: string): string { return `spawn ${command} ENOENT` }
+function mediaBuildExited(command: string, code: int, log: string): string { return `${command} exited ${code}; ${log}` }
 function mediaUnknownControlTensor(name: string): string { return `Unknown ControlNet tensor ${name}.` }
 function mediaControlTensorTwice(name: string): string { return `Two ControlNet tensors map to ${name}.` }
 const MEDIA_CONTROL_LAYOUT = "The ControlNet layout needs the control_net component."

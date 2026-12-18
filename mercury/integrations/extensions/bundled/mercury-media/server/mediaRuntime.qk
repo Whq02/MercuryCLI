@@ -386,9 +386,9 @@ function nativeStatus(port: int, path: string): json.Value uses network {
   return value.ok ? value.value : null
 }
 
-function enter(root: string, kind: string, d: Deadline): int | null uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
+function enter(root: string, kind: string, d: Deadline): mediaConfig.Lease | null uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
   checkAborted(d)
-  let lease: int | null = null
+  let lease: mediaConfig.Lease | null = null
   while (lease == null) {
     lease = mediaConfig.takeLease(root, `generation-${kind}`, false)
     if (lease == null) {
@@ -418,7 +418,7 @@ function admitted(root: string, kind: string) uses files, shell, network, clock,
   }
 }
 
-function leave(root: string, kind: string, lease: int | null) uses files, shell, clock, random {
+function leave(root: string, kind: string, lease: mediaConfig.Lease | null) uses files, shell, clock, random {
   const record = catch mediaConfig.engineRecord(root, kind)
   if (record.ok && intAt(record.value, "busyPid") == shell.self() && text(record.value, "jobId") == null) {
     let fields: Map<string, json.Value> = new Map()
@@ -550,11 +550,11 @@ function otherHasQueue(root: string, kind: string): bool uses files, shell fails
   return false
 }
 
-function reserve(root: string, kind: string, model: mediaCatalogue.MediaModel, need: int, data: mediaCatalogue.MediaCatalogue, d: Deadline): int | null uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
+function reserve(root: string, kind: string, model: mediaCatalogue.MediaModel, need: int, data: mediaCatalogue.MediaCatalogue, d: Deadline): mediaConfig.Lease | null uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
   const otherKind = kind == "image" ? "video" : "image"
   while (true) {
     checkAborted(d)
-    let lease: int | null = null
+    let lease: mediaConfig.Lease | null = null
     while (lease == null) {
       lease = mediaConfig.takeLease(root, "memory", false)
       if (lease == null) {
