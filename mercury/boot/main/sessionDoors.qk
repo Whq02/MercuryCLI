@@ -1,4 +1,4 @@
-const HEADLESS_RESUME: commandLine.Option = { flags: "-r, --resume <value>", words: "Resume a session by its id (a UUID) or its .jsonl transcript path", waits: "sessions/resume" }
+const HEADLESS_RESUME: commandLine.Option = { flags: "-r, --resume <value>", words: "Resume a session by its id (a UUID) or its .jsonl transcript path" }
 
 function runOptions(): commandLine.Option[] {
   return rootOptions.OPTIONS.filter(each => !cli.INTERACTIVE_BOOT_OPTIONS.includes(commandLine.shape(each).long)).map(each => commandLine.shape(each).long == "--resume" ? HEADLESS_RESUME : each)

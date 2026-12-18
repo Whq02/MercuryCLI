@@ -1,0 +1,63 @@
+type ProjectSession = { sessionId: string, path: string, lastUsedMs: int | null, mtimeMs: int, createdMs: int }
+
+function listProjectSessions(projectDir: string, nowMs: int): ProjectSession[] uses files {
+  let out: ProjectSession[] = []
+  for (const file of sessionIndex.sessionFiles(projectDir, true)) {
+    if (file.size == 0) {
+      continue
+    }
+    out.push({ sessionId: file.sessionId, path: file.path, lastUsedMs: sessionIndex.readSessionLastUsedMsCachedSync(file.path, file.mtime, file.size, null, nowMs), mtimeMs: file.mtime, createdMs: file.ctime })
+  }
+  out.sort((a, b) => sessionIndex.compareSessionRecency({ lastUsedMs: a.lastUsedMs, mtimeMs: a.mtimeMs, createdMs: a.createdMs, sessionId: a.sessionId }, { lastUsedMs: b.lastUsedMs, mtimeMs: b.mtimeMs, createdMs: b.createdMs, sessionId: b.sessionId }))
+  return out
+}
+
+function sessionToContinue(held: string[], nowMs: int): ProjectSession | null uses files, shell {
+  const dir = transcriptsPaths.activeProjectDir()
+  if (dir == null) {
+    return null
+  }
+  const listings = listProjectSessions(dir, nowMs)
+  const free = listings.filter(listing => !held.includes(listing.sessionId))
+  const pool = free.length > 0 ? free : listings
+  if (pool.length == 0) {
+    return null
+  }
+  const head = pool[0]
+  const used = head.lastUsedMs
+  if (used == null) {
+    return head
+  }
+  let tied = pool.filter(listing => listing.lastUsedMs == used)
+  tied.sort((a, b) => a.createdMs - b.createdMs)
+  return tied[0]
+}
+
+function findSessionRecord(sessionId: string): string | null uses files, shell {
+  const dir = transcriptsPaths.activeProjectDir()
+  if (dir != null) {
+    for (const file of sessionIndex.sessionFiles(dir, false)) {
+      if (file.sessionId == sessionId) {
+        return file.path
+      }
+    }
+  }
+  const projects = transcriptsPaths.getProjectsDir()
+  if (projects == null) {
+    return null
+  }
+  const entries = files.list(projects) catch {
+    return null
+  }
+  for (const entry of entries) {
+    if (entry.kind != "folder") {
+      continue
+    }
+    for (const file of sessionIndex.sessionFiles(paths.join(gitRoot.style(), projects, entry.name), false)) {
+      if (file.sessionId == sessionId) {
+        return file.path
+      }
+    }
+  }
+  return null
+}

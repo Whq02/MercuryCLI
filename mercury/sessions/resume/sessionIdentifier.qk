@@ -1,0 +1,45 @@
+type ParsedSessionIdentifier = { sessionId: string, jsonlFile: string | null, isJsonlFile: bool }
+
+const SESSION_ID_PREFIX = regex.compile("^[0-9a-f-]{8,36}$", "i")
+
+function isSessionIdPrefix(word: string): bool {
+  return regex.test(SESSION_ID_PREFIX, word)
+}
+
+function resolveSessionIdPrefix(word: string, dirs: string[]): string | null uses files {
+  if (!isSessionIdPrefix(word)) {
+    return null
+  }
+  const needle = word.toLowerCase()
+  let seen: string[] = []
+  let matches: string[] = []
+  for (const dir of dirs) {
+    for (const file of sessionIndex.sessionFiles(dir, false)) {
+      if (seen.includes(file.sessionId)) {
+        continue
+      }
+      seen.push(file.sessionId)
+      if (file.sessionId.toLowerCase().startsWith(needle)) {
+        matches.push(file.sessionId)
+      }
+    }
+  }
+  return matches.length == 1 ? matches[0] : null
+}
+
+function resolveSessionIdentifier(resumeIdentifier: string, extraDirs: string[]): ParsedSessionIdentifier | null uses files, shell, random {
+  if (resumeIdentifier.toLowerCase().endsWith(".jsonl")) {
+    return { sessionId: transcriptMessages.mint(), jsonlFile: resumeIdentifier, isJsonlFile: true }
+  }
+  const valid = sessionStoragePortable.validateUuid(resumeIdentifier)
+  if (valid != null) {
+    return { sessionId: valid, jsonlFile: null, isJsonlFile: false }
+  }
+  let dirs = extraDirs.slice(0)
+  const active = transcriptsPaths.activeProjectDir()
+  if (active != null) {
+    dirs.push(active)
+  }
+  const resolved = resolveSessionIdPrefix(resumeIdentifier, dirs)
+  return resolved == null ? null : { sessionId: resolved, jsonlFile: null, isJsonlFile: false }
+}
