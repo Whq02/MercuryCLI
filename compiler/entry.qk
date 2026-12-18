@@ -82,6 +82,9 @@ function literal(mut t: schema.Tree, b: schema.Table, unit: int, id: int, fixed:
   }
   if (fixed && kind == tag.CALL) {
     const callee = constants.named(t, b, unit, t.nodes[id].kids[0])
+    if (callee < 0 && t.nodes[t.nodes[id].kids[0]].tag == tag.NAME && t.nodes[t.nodes[id].kids[0]].text == "carried") {
+      return -1
+    }
     if (callee < 0 || constants.reaching(t, callee) != "") {
       return id
     }

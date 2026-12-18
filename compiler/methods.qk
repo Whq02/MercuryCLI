@@ -1,5 +1,25 @@
 const LIMITS = " timeout timeoutMs limitMs "
 
+function carried(mut t: schema.Tree, mut b: schema.Table, id: int): int {
+  const args = ast.tail(t, id, 1)
+  if (args.length == 0 || args.length > 2 || t.nodes[args[0]].tag != tag.STRING_LIT || t.nodes[args[args.length - 1]].tag != tag.STRING_LIT) {
+    diag.reject(t, b, id, "write the path as a literal, and after it the targets that have the file, as in carried(\"vendor/tool/{target}/tool\", \"macos-arm64 linux-arm64\"): the file is read when the program is built")
+    return 0
+  }
+  t.nodes[id].target = builtin.CARRIED
+  for (const arg of args) {
+    t.nodes[arg].ty = typekey.STRING
+  }
+  if (args.length == 2 && !inputs.built(t, t.nodes[args[1]].text)) {
+    return t.nulls[typekey.STRING]
+  }
+  if (!t.carried.has(inputs.placed(t, t.nodes[args[0]].text))) {
+    diag.reject(t, b, args[0], "write carried(\"path\") with the path right after the bracket: the build reads the file before it reads the program")
+    return 0
+  }
+  return args.length == 2 ? t.nulls[typekey.STRING] : typekey.STRING
+}
+
 function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
   const callee = t.nodes[id].kids[0]
   const name = t.nodes[callee].text
@@ -20,11 +40,13 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (name == "parseInt") {
       return whole(t, b, s, id, name)
     }
-    if (name == "float" || name == "parseFloat" || name == "parseNumber" || name == "isNaN" || name == "int" || name == "Number" || name == "toNumber" || name == "typeof" || name == "repeat" || name == "range" || name == "umulh" || name == "char" || name == "fromCode" || name == "fromCharCode" || name == "fromCodePoint") {
+    if (name == "float" || name == "parseFloat" || name == "parseNumber" || name == "isNaN" || name == "int" || name == "Number" || name == "toNumber" || name == "typeof" || name == "repeat" || name == "range" || name == "umulh" || name == "char" || name == "fromCode" || name == "fromCharCode" || name == "fromCodePoint" || name == "carried") {
       if (bindings.found(b, syntax.named(s.module, name)) >= 0) {
         return 0
       }
       switch (name) {
+        case "carried":
+          return carried(t, b, id)
         case "isNaN":
           return nan(t, b, s, id, name)
         case "parseNumber":
