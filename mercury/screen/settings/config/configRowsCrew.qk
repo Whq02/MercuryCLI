@@ -18,6 +18,10 @@ function configCrewRows(kit: configItems.ConfigRowKit): configItems.SettingsItem
 }
 
 function chooseModel(mut s: Config.ConfigState, outcome: ChoicePicker.Outcome) {
+  const window = outcome.window
+  if (window != null) {
+    configRowsModel.keepLocalWindow(s, window.model, window.setting)
+  }
   const signIn = outcome.signIn
   if (signIn != null) {
     useConfigExits.signInFromDoor(s, useMercuryTokens.themeSetting())
