@@ -1,0 +1,80 @@
+type PinRecord = { seq: int, at: string, asked?: bool, applicability?: memoryApplicability.MemoryApplicability }
+
+type UsageRecord = { last: string, count: int }
+
+const PINNED_TEXT_LIMIT_DEFAULT = 8000
+const PINNED_TEXT_LIMIT_MIN = 1000
+const START_TEXT_LIMIT_DEFAULT = 4000
+const START_TEXT_LIMIT_MIN = 1000
+
+function limitSetting(key: string, min: int, fallback: int): int uses files, shell {
+  const raw = wirecore.at(wirecore.at(settings.getInitialSettings(), "memory"), key)
+  if (raw != null && raw.kind == "int" && raw >= min) {
+    return raw
+  }
+  return fallback
+}
+
+function pinnedTextLimit(): int uses files, shell {
+  return limitSetting("pinnedLimit", PINNED_TEXT_LIMIT_MIN, PINNED_TEXT_LIMIT_DEFAULT)
+}
+
+function startTextLimit(): int uses files, shell {
+  return limitSetting("startLimit", START_TEXT_LIMIT_MIN, START_TEXT_LIMIT_DEFAULT)
+}
+
+function readPins(dir: string): PinRecord[] uses files {
+  const raw = files.read(paths.join(gitRoot.style(), dir, "pins.json")) catch {
+    return []
+  }
+  const parsed = json.parse(raw) catch {
+    return []
+  }
+  const pins = wirecore.at(parsed, "pins")
+  let out: PinRecord[] = []
+  if (pins == null || pins.kind != "list") {
+    return out
+  }
+  for (const each of pins.list) {
+    const row = entryCodec.object(each)
+    if (row == null) {
+      continue
+    }
+    const seq = row.get("seq")
+    const at = row.get("at")
+    if (seq == null || seq.kind != "int" || seq <= 0 || at == null || at.kind != "string") {
+      continue
+    }
+    let pin: PinRecord = { seq, at }
+    if (entryCodec.yes(row.get("asked"))) {
+      pin.asked = true
+    }
+    const applicability = memoryApplicability.validatedApplicability(row.get("applicability"))
+    if (applicability != null) {
+      pin.applicability = applicability
+    }
+    out.push(pin)
+  }
+  return out
+}
+
+function readUsage(dir: string): Map<string, UsageRecord> uses files {
+  let out: Map<string, UsageRecord> = new Map()
+  const raw = files.read(paths.join(gitRoot.style(), dir, "usage.json")) catch {
+    return out
+  }
+  const parsed = json.parse(raw) catch {
+    return out
+  }
+  const rows = entryCodec.object(wirecore.at(parsed, "rows"))
+  if (rows == null) {
+    return out
+  }
+  for (const [key, value] of rows) {
+    const row = entryCodec.object(value)
+    if (row != null) {
+      out.set(key, { last: entryCodec.str(row.get("last")), count: transcriptMessages.number(row.get("count")) })
+    }
+  }
+  return out
+}

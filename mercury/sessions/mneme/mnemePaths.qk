@@ -33,3 +33,72 @@ function lineagePath(projectKey: string): string | null uses files, shell {
   const records = projectRecordsDir(projectKey)
   return records == null ? null : paths.join(gitRoot.style(), paths.join(gitRoot.style(), records, "lineage"), "ledger.jsonl")
 }
+
+function isMnemeEnabled(): bool uses files, shell {
+  if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))) {
+    return false
+  }
+  const enabled = wirecore.at(wirecore.at(settings.getInitialSettings(), "memory"), "enabled")
+  if (enabled != null && enabled.kind == "bool") {
+    return enabled
+  }
+  return true
+}
+
+function readMnemeDirectoryOverride(): string | null uses files, shell {
+  const sources: settingSources.SettingSource[] = ["policySettings", "flagSettings", "localSettings", "userSettings"]
+  for (const source of sources) {
+    const value = wirecore.at(wirecore.at(settings.getEnabledSettingsForSource(source), "memory"), "directory")
+    if (value != null && value.kind == "string") {
+      return value
+    }
+  }
+  return null
+}
+
+function validateMemoryPathOverride(raw: string | null): string | null uses files, shell {
+  if (raw == null || raw == "") {
+    return null
+  }
+  const style = gitRoot.style()
+  let candidate = raw
+  if (candidate.startsWith("~/") || candidate.startsWith("~\\")) {
+    const remainder = paths.normalize(style, candidate.slice(2))
+    if (remainder == "." || remainder == "..") {
+      return null
+    }
+    candidate = paths.join(style, filesPath.homedir(), candidate.slice(2))
+  }
+  let normalized = paths.normalize(style, candidate)
+  while (normalized.length > 1 && (normalized.endsWith("/") || normalized.endsWith("\\"))) {
+    normalized = normalized.slice(0, normalized.length - 1)
+  }
+  if (!paths.isAbsolute(style, normalized) || normalized.length < 3 || normalized.startsWith("\\\\") || normalized.startsWith("//") || normalized.includes("\u{0}")) {
+    return null
+  }
+  if (normalized.length <= 3 && normalized[1] == ":") {
+    return null
+  }
+  return `${normalized}${style == "windows" ? "\\" : "/"}`
+}
+
+function getMnemeHome(): string | null uses files, shell {
+  const override = validateMemoryPathOverride(readMnemeDirectoryOverride())
+  if (override != null) {
+    return override
+  }
+  const key = mnemeProjectKey()
+  if (key == null) {
+    return null
+  }
+  const records = projectRecordsDir(key)
+  if (records == null) {
+    return null
+  }
+  return `${paths.join(gitRoot.style(), records, "memory")}${gitRoot.style() == "windows" ? "\\" : "/"}`
+}
+
+function mnemeLibraryDir(): string | null uses files, shell {
+  const home = getMnemeHome()
+  return home == null ? null : paths.join(gitRoot.style(), home, "library")
+}
