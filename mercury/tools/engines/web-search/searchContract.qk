@@ -1,0 +1,223 @@
+const DEFAULT_MAX_RESULTS = 10
+const MAX_SNIPPET_CHARS = 400
+const TITLE_MAX_CHARS = 160
+const KEYED_DOOR_COMMANDS = "BRAVE_API_KEY · TAVILY_API_KEY"
+const KEYED_DOOR_FREE_TIER = "both offer a free tier"
+const KEYED_DOOR_REMEDY = "a Brave or Tavily key lifts the keyless door's rate limit — BRAVE_API_KEY · TAVILY_API_KEY (both offer a free tier)"
+
+type SearchSourceType = "provider" | "brave" | "tavily" | "perplexity" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng" | "duckduckgo"
+
+type SearchHit = { title: string, url: string, snippet: string, source_type: SearchSourceType }
+
+type SearchRequest = { query: string, allowedDomains?: string[], blockedDomains?: string[], maxResults?: int, cacheScope?: string }
+
+type SearchFailureKind = "no-backend" | "rate-limited" | "parse-failed" | "network" | "key-refused" | "provider-refused" | "aborted"
+
+type SequenceEntry = { kind: "text", text: string } | { kind: "hits", toolUseId: string, hits: SearchHit[] }
+
+type SearchFailure = { kind: SearchFailureKind, via: metaWebSearch.SearchVia, message: string }
+
+type SearchSuccess = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: SearchHit[], commentary: string[] | null, queries: string[] | null, sequence: SequenceEntry[] | null, notes: string[] | null }
+
+type SearchOutcome = { success: SearchSuccess | null, failure: SearchFailure | null }
+
+function searchFailure(kind: SearchFailureKind, via: metaWebSearch.SearchVia, message: string): SearchOutcome {
+  return { success: null, failure: { kind, via, message } }
+}
+
+function searchSuccess(via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: SearchHit[], notes: string[] | null): SearchOutcome {
+  return { success: { via, tier, hits, commentary: null, queries: null, sequence: null, notes }, failure: null }
+}
+
+function searchUserAgent(): string {
+  return webUserAgent.webUserAgent()
+}
+
+function hitHost(url: string): string | null {
+  const scheme = url.indexOf("://")
+  if (scheme <= 0) {
+    return null
+  }
+  const rest = url.slice(scheme + 3)
+  let end = rest.length
+  for (const stop of ["/", "?", "#"]) {
+    const at = rest.indexOf(stop)
+    if (at >= 0 && at < end) {
+      end = at
+    }
+  }
+  const authority = rest.slice(rest.lastIndexOf("@", end) + 1, end)
+  let host = authority
+  if (authority.startsWith("[")) {
+    const close = authority.indexOf("]")
+    if (close < 0) {
+      return null
+    }
+    host = authority.slice(0, close + 1)
+  } else {
+    const colon = authority.indexOf(":")
+    if (colon >= 0) {
+      host = authority.slice(0, colon)
+    }
+  }
+  if (host == "") {
+    return null
+  }
+  host = host.toLowerCase()
+  return host.startsWith("www.") ? host.slice(4) : host
+}
+
+function domainMatches(host: string, domain: string): bool {
+  let d = domain.trim().toLowerCase()
+  if (d.startsWith("https://")) {
+    d = d.slice(8)
+  } else if (d.startsWith("http://")) {
+    d = d.slice(7)
+  }
+  if (d.startsWith("www.")) {
+    d = d.slice(4)
+  }
+  const slash = d.indexOf("/")
+  if (slash >= 0) {
+    d = d.slice(0, slash)
+  }
+  if (d == "") {
+    return false
+  }
+  return host == d || host.endsWith(`.${d}`)
+}
+
+function nonBlank(list: string[] | null): string[] {
+  let out: string[] = []
+  if (list == null) {
+    return out
+  }
+  for (const d of list) {
+    if (d.trim() != "") {
+      out.push(d)
+    }
+  }
+  return out
+}
+
+function filterHitsByDomain(hits: SearchHit[], allowedDomains: string[] | null, blockedDomains: string[] | null): SearchHit[] {
+  const allowed = nonBlank(allowedDomains)
+  const blocked = nonBlank(blockedDomains)
+  if (allowed.length == 0 && blocked.length == 0) {
+    return hits
+  }
+  let kept: SearchHit[] = []
+  for (const hit of hits) {
+    const host = hitHost(hit.url)
+    if (allowed.length > 0) {
+      if (host == null) {
+        continue
+      }
+      let any = false
+      for (const d of allowed) {
+        any = any || domainMatches(host, d)
+      }
+      if (!any) {
+        continue
+      }
+    }
+    if (blocked.length > 0 && host != null) {
+      let hitBlocked = false
+      for (const d of blocked) {
+        hitBlocked = hitBlocked || domainMatches(host, d)
+      }
+      if (hitBlocked) {
+        continue
+      }
+    }
+    kept.push(hit)
+  }
+  return kept
+}
+
+function unitsOf(text: string): int {
+  let n = 0
+  for (const piece of text) {
+    n += piece.length == 4 ? 2 : 1
+  }
+  return n
+}
+
+function sliceUnits(text: string, most: int): string {
+  let n = 0
+  let at = 0
+  for (const piece of text) {
+    const size = piece.length == 4 ? 2 : 1
+    if (n + size > most) {
+      return text.slice(0, at)
+    }
+    n += size
+    at += piece.length
+  }
+  return text
+}
+
+function httpUrl(url: string): bool {
+  const lower = url.slice(0, 8).toLowerCase()
+  return lower.startsWith("http://") || lower.startsWith("https://")
+}
+
+function normaliseHits(hits: SearchHit[], maxResults: int): SearchHit[] {
+  let seen: string[] = []
+  let out: SearchHit[] = []
+  const count = math.min(DEFAULT_MAX_RESULTS, math.max(0, maxResults))
+  if (count == 0) {
+    return out
+  }
+  for (const hit of hits) {
+    const url = hit.url.trim()
+    const title = jsSpace.trim(hit.title)
+    if (!httpUrl(url) || hitHost(url) == null || seen.includes(url)) {
+      continue
+    }
+    seen.push(url)
+    const snippet = jsSpace.trim(hit.snippet)
+    out.push({ title: sliceUnits(title == "" ? url : title, TITLE_MAX_CHARS), url, snippet: unitsOf(snippet) > MAX_SNIPPET_CHARS ? `${sliceUnits(snippet, MAX_SNIPPET_CHARS - 1)}…` : snippet, source_type: hit.source_type })
+    if (out.length >= count) {
+      break
+    }
+  }
+  return out
+}
+
+function failureLine(failure: SearchFailure): string {
+  let who = "Web search"
+  for (const id of metaWebSearch.SEARCH_BACKEND_IDS) {
+    if (id == failure.via) {
+      who = metaWebSearch.searchBackendLabel(id)
+    }
+  }
+  switch (failure.kind) {
+    case "no-backend":
+      return `Web search has no open door for this session: ${failure.message}`
+    case "rate-limited":
+      return `${who} rate-limited this client: ${failure.message}`
+    case "parse-failed":
+      return `${who} answered a shape Mercury does not recognise (no result was guessed): ${failure.message}`
+    case "network":
+      return `${who} could not be reached: ${failure.message}`
+    case "key-refused":
+      return `${who} refused the stored key: ${failure.message}`
+    case "provider-refused":
+      return `${who} refused the search: ${failure.message}`
+    case "aborted":
+      return "Web search cancelled."
+  }
+}
+
+function operatorSearchQuery(request: SearchRequest): string {
+  let parts = [request.query.trim()]
+  const allowed = nonBlank(request.allowedDomains ?? [])
+  if (allowed.length == 1) {
+    parts.push(`site:${allowed[0].trim()}`)
+  }
+  for (const domain of nonBlank(request.blockedDomains ?? []).slice(0, 5)) {
+    parts.push(`-site:${domain.trim()}`)
+  }
+  return parts.join(" ")
+}

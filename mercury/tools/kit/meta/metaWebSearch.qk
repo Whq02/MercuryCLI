@@ -1,0 +1,75 @@
+type SearchTier = "native" | "keyed" | "keyless"
+
+type SearchBackendId = "anthropic-native" | "openai-native" | "brave" | "tavily" | "perplexity" | "duckduckgo" | "duckduckgo-lite" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng"
+
+type SearchVia = "none" | "anthropic-native" | "openai-native" | "brave" | "tavily" | "perplexity" | "duckduckgo" | "duckduckgo-lite" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng"
+
+const SEARCH_BACKEND_IDS: SearchBackendId[] = ["anthropic-native", "openai-native", "brave", "tavily", "perplexity", "duckduckgo", "duckduckgo-lite", "stackexchange", "npm", "pypi", "crates", "github", "hackernews", "wikipedia", "searxng"]
+
+const TOOL_SUMMARY_MAX_LENGTH = 50
+
+function searchBackendLabel(id: SearchBackendId): string {
+  switch (id) {
+    case "anthropic-native":
+      return "Anthropic web search"
+    case "openai-native":
+      return "OpenAI web search"
+    case "brave":
+      return "Brave Search"
+    case "tavily":
+      return "Tavily"
+    case "perplexity":
+      return "Perplexity"
+    case "duckduckgo":
+      return "DuckDuckGo"
+    case "duckduckgo-lite":
+      return "DuckDuckGo (lite)"
+    case "stackexchange":
+      return "Stack Exchange"
+    case "npm":
+      return "npm"
+    case "pypi":
+      return "PyPI"
+    case "crates":
+      return "crates.io"
+    case "github":
+      return "GitHub code search"
+    case "hackernews":
+      return "Hacker News (Algolia)"
+    case "wikipedia":
+      return "Wikipedia"
+    case "searxng":
+      return "SearXNG"
+  }
+}
+
+function viaLine(via: SearchBackendId, tier: SearchTier): string {
+  return `via ${searchBackendLabel(via)} (${tier})`
+}
+
+function viaChip(via: SearchBackendId, tier: SearchTier): string {
+  return viaLine(via, tier)
+}
+
+function getToolUseSummary(query: string | null): string | null {
+  if (query == null || query == "") {
+    return null
+  }
+  return truncate.truncate(query, TOOL_SUMMARY_MAX_LENGTH, false)
+}
+
+function webSearchActivityDescription(query: string | null): string {
+  return query != null && query != "" ? `Searching for ${truncate.truncate(query, TOOL_SUMMARY_MAX_LENGTH, false)}` : "Searching the web"
+}
+
+function providerSearchActivityDescription(query: string | null): string {
+  return query != null && query != "" ? `Searching for ${truncate.truncate(query, TOOL_SUMMARY_MAX_LENGTH, false)}` : "Searching the web (provider's own search)"
+}
+
+function webSearchUserFacingName(): string {
+  return "Web Search"
+}
+
+function providerSearchUserFacingName(): string {
+  return "Provider Search"
+}

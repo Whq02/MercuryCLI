@@ -1,0 +1,31 @@
+const SEARCH_PAYLOAD_TOKEN_CEILING = 2000
+const SEARCH_PAYLOAD_NOTES_TOKEN_CAP = 200
+
+function searchTokenEstimate(text: string): int {
+  const units = searchContract.unitsOf(text)
+  return (units + 3) / 4
+}
+
+function render(kept: searchContract.SearchHit[], count: int, reserved: string[], others: string[]): string {
+  let notes = [...reserved, ...others]
+  if (count < kept.length) {
+    notes.push(`${kept.length - count} of ${kept.length} hits withheld to keep this answer under about 2,000 tokens (characters/4)`)
+  }
+  return json.stringify({ hits: kept.slice(0, count), notes })
+}
+
+function searchPayload(hits: searchContract.SearchHit[], notes: string[], reserved: string[]): string {
+  const kept = searchContract.normaliseHits(hits, searchContract.DEFAULT_MAX_RESULTS)
+  let others: string[] = []
+  for (const note of notes) {
+    others.push(note)
+    if (searchTokenEstimate(json.stringify(others)) > SEARCH_PAYLOAD_NOTES_TOKEN_CAP) {
+      others.pop()
+    }
+  }
+  let count = kept.length
+  while (count > 0 && searchTokenEstimate(render(kept, count, reserved, others)) >= SEARCH_PAYLOAD_TOKEN_CEILING) {
+    count -= 1
+  }
+  return render(kept, count, reserved, others)
+}

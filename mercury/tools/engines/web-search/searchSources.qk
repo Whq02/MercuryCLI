@@ -1,0 +1,87 @@
+const STACK_EXCHANGE_INTENT = regex.compile("\\b\\w*(?:Error|Exception)\\b|\\btraceback\\b|\\berror\\s*(?::|[A-Z]?\\d+)", "i")
+const NPM_INTENT = regex.compile("\\bnpm\\s+(?:(?:install|i|package)\\s+)?(.+)", "i")
+const PYPI_INTENT = regex.compile("\\b(?:pypi|pip\\s+install|python\\s+package)\\s+([a-z0-9][a-z0-9._-]*)\\b", "i")
+const CRATES_INTENT = regex.compile("\\b(?:crates?(?:\\.io)?|cargo\\s+add|rust\\s+crate)\\s+(.+)", "i")
+const GITHUB_INTENT = regex.compile("\\b(?:github|source\\s+code)\\b|\\brepo:[\\w.-]+/", "i")
+const GITHUB_WORD = regex.compile("\\bgithub\\s*", "i")
+const NEWS_INTENT = regex.compile("\\b(?:news|hacker\\s+news|HN)\\b", "i")
+const NEWS_WORDS = regex.compile("\\b(?:hacker\\s+news|news|HN)\\b", "i")
+const WIKIPEDIA_INTENT = regex.compile("^(?:what\\s+is|what\\s+are|explain|define|wikipedia)\\s+", "i")
+const TRAILING_QUESTION = regex.compile("\\?$", "")
+
+type OfficialSearchSource = "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia"
+
+type SourcePolicy = { intervalMs: int, windowMs?: int, maxRequests?: int, why: string, terms: string }
+
+type Intent = { source: OfficialSearchSource, words: string }
+
+function searchSourcePolicy(source: OfficialSearchSource): SourcePolicy {
+  switch (source) {
+    case "stackexchange":
+      return { intervalMs: 1000, why: "https://api.stackexchange.com/docs/throttle — respect backoff and quota_remaining; no identical request within a minute; over 30 requests/second is abusive. Client courtesy: one request/second; the response, not an invented daily allowance, supplies the quota. One follow-up /questions/{ids} request (filter=withbody) per search carries the top three excerpts, paced the same.", terms: "Stack Exchange content: attribution required; CC BY-SA. https://stackexchange.com/legal/api-terms-of-use" }
+    case "npm":
+      return { intervalMs: 1000, why: "https://docs.npmjs.com/policies/open-source-terms/ — automating the Website is forbidden while the documented Public APIs may replicate registry data, and the registry /-/v1/search endpoint is one of those Public APIs; no unreasonable load; no fixed per-second read quota published. Client courtesy: one request/second.", terms: "npm open-source terms apply; no excessive requests. https://docs.npmjs.com/policies/open-source-terms/" }
+    case "pypi":
+      return { intervalMs: 1000, why: "https://docs.pypi.org/api/json/ — exact project metadata, not full-text search. https://policies.python.org/pypi.org/Acceptable-Use-Policy/ forbids excessive bulk activity; no fixed read quota. Client courtesy: one request/second.", terms: "PyPI acceptable-use policy applies; no excessive bulk activity. https://policies.python.org/pypi.org/Acceptable-Use-Policy/" }
+    case "crates":
+      return { intervalMs: 1000, why: "https://crates.io/data-access — maximum one request/second; identifying User-Agent with contact. API search is used because the sparse index cannot search descriptions.", terms: "crates.io data access policy applies: one request/second and an identifying User-Agent. https://crates.io/data-access" }
+    case "github":
+      return { intervalMs: 6000, windowMs: 60000, maxRequests: 10, why: "https://docs.github.com/en/rest/search/search#search-code — authentication required, 10 requests/minute. https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api — Retry-After, reset when remaining=0, otherwise at least one minute on a secondary limit.", terms: "GitHub code search needs a token; repository content keeps its own licence. https://docs.github.com/en/site-policy/github-terms/github-terms-of-service" }
+    case "hackernews":
+      return { intervalMs: 1000, windowMs: 3600000, maxRequests: 10000, why: "https://hn.algolia.com/api — 10,000 requests/hour per IP; client courtesy: one request/second. A story's own story_text rides as its excerpt; when a top-three story carries none, one follow-up search?tags=comment,(story_…) request per search fetches the top comments, paced the same.", terms: "Hacker News search is served by Algolia. https://hn.algolia.com/api" }
+    case "wikipedia":
+      return { intervalMs: 1000, why: "https://www.mediawiki.org/wiki/API:Etiquette — serial requests, no hard read speed limit; informative User-Agent, cache, backoff and maxlag. Client courtesy: one request/second.", terms: "Wikipedia text: CC BY-SA; attribute the linked page. https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use" }
+  }
+}
+
+function ratePolicy(source: OfficialSearchSource): searchPacing.SearchRatePolicy {
+  const p = searchSourcePolicy(source)
+  const windowMs = p.windowMs
+  const maxRequests = p.maxRequests
+  if (windowMs != null && maxRequests != null) {
+    return { intervalMs: p.intervalMs, windowMs, maxRequests, why: p.why }
+  }
+  return { intervalMs: p.intervalMs, why: p.why }
+}
+
+function groupText(found: regex.Match, text: string, k: int): string {
+  return regex.group(found, text, k) ?? ""
+}
+
+function replaceFirst(re: regex.Regex, text: string, put: string): string {
+  const found = regex.find(re, text, 0)
+  if (found == null) {
+    return text
+  }
+  return `${text.slice(0, found.start)}${put}${text.slice(found.end)}`
+}
+
+function officialSearchIntent(query: string): Intent | null {
+  const q = jsSpace.trim(query)
+  if (regex.test(STACK_EXCHANGE_INTENT, q)) {
+    return { source: "stackexchange", words: q }
+  }
+  const npm = regex.find(NPM_INTENT, q, 0)
+  if (npm != null) {
+    return { source: "npm", words: groupText(npm, q, 1) }
+  }
+  const pypi = regex.find(PYPI_INTENT, q, 0)
+  if (pypi != null) {
+    return { source: "pypi", words: groupText(pypi, q, 1) }
+  }
+  const crates = regex.find(CRATES_INTENT, q, 0)
+  if (crates != null) {
+    return { source: "crates", words: groupText(crates, q, 1) }
+  }
+  if (regex.test(GITHUB_INTENT, q)) {
+    return { source: "github", words: replaceFirst(GITHUB_WORD, q, "") }
+  }
+  if (regex.test(NEWS_INTENT, q)) {
+    const words = jsSpace.trim(regex.replace(NEWS_WORDS, q, ""))
+    return { source: "hackernews", words: words == "" ? q : words }
+  }
+  if (regex.test(WIKIPEDIA_INTENT, q)) {
+    return { source: "wikipedia", words: replaceFirst(TRAILING_QUESTION, replaceFirst(WIKIPEDIA_INTENT, q, ""), "") }
+  }
+  return null
+}

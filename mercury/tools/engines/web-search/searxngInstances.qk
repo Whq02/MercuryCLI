@@ -1,0 +1,103 @@
+type SearxngInstance = { url: string, terms: string, apiAllowed: bool, checked: string, why: string }
+
+type Configured = { instances: SearxngInstance[], error: string | null }
+
+type Row = { url: string, terms: string, apiAllowed: bool, checked: string }
+
+const SEARXNG_RATE_POLICY: searchPacing.SearchRatePolicy = { intervalMs: 3000, why: "https://docs.searxng.org/dev/search_api.html — JSON must be enabled by the host; a 403 is a refusal, not permission to scrape. No universal rate published; client courtesy is serial requests three seconds apart, with Retry-After respected." }
+const CHECKED_DATE = regex.compile("^\\d{4}-\\d{2}-\\d{2}$", "")
+const SEARXNG_CONFIG_ERROR = "MERCURY_SEARCH_SEARXNG_INSTANCES needs a JSON array of {url, terms, apiAllowed: true, checked: \"YYYY-MM-DD\"}; use HTTPS bases without credentials, queries or fragments (HTTP is allowed only on loopback). Configure only instances whose policy you read and which permits automated JSON API access."
+
+type Address = { scheme: string, host: string, userinfo: bool, path: string, query: bool, hash: bool }
+
+function addressOf(raw: string): Address | null {
+  const colon = raw.indexOf("://")
+  if (colon <= 0) {
+    return null
+  }
+  const scheme = raw.slice(0, colon).toLowerCase()
+  const rest = raw.slice(colon + 3)
+  let end = rest.length
+  for (const stop of ["/", "?", "#"]) {
+    const at = rest.indexOf(stop)
+    if (at >= 0 && at < end) {
+      end = at
+    }
+  }
+  const authority = rest.slice(0, end)
+  const at = authority.lastIndexOf("@")
+  let hostPort = at >= 0 ? authority.slice(at + 1) : authority
+  let host = hostPort
+  if (!hostPort.startsWith("[")) {
+    const portAt = hostPort.indexOf(":")
+    if (portAt >= 0) {
+      host = hostPort.slice(0, portAt)
+    }
+  } else {
+    host = hostPort.slice(0, hostPort.indexOf("]") + 1)
+  }
+  if (host == "") {
+    return null
+  }
+  const tail = rest.slice(end)
+  const hashAt = tail.indexOf("#")
+  const beforeHash = hashAt >= 0 ? tail.slice(0, hashAt) : tail
+  const queryAt = beforeHash.indexOf("?")
+  const path = queryAt >= 0 ? beforeHash.slice(0, queryAt) : beforeHash
+  return { scheme, host: host.toLowerCase(), userinfo: at >= 0, path: path == "" ? "/" : path, query: queryAt >= 0 && queryAt < beforeHash.length - 1, hash: hashAt >= 0 && hashAt < tail.length - 1 }
+}
+
+function hrefOf(raw: string, address: Address, trailingSlash: bool): string {
+  const colon = raw.indexOf("://")
+  const rest = raw.slice(colon + 3)
+  let end = rest.length
+  for (const stop of ["/", "?", "#"]) {
+    const at = rest.indexOf(stop)
+    if (at >= 0 && at < end) {
+      end = at
+    }
+  }
+  let path = address.path
+  if (trailingSlash && !path.endsWith("/")) {
+    path += "/"
+  }
+  return `${address.scheme}://${rest.slice(0, end).toLowerCase()}${path}`
+}
+
+function allowedAddress(address: Address): bool {
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(address.host)
+  return (address.scheme == "https" || (loopback && address.scheme == "http")) && !address.userinfo && !address.query && !address.hash
+}
+
+function configuredSearxngInstances(raw: string | null): Configured {
+  if (raw == null || raw.trim() == "") {
+    return { instances: [], error: null }
+  }
+  const rows = json.parse<Row[]>(raw) catch {
+    return { instances: [], error: SEARXNG_CONFIG_ERROR }
+  }
+  let instances: SearxngInstance[] = []
+  for (const row of rows) {
+    if (!row.apiAllowed || !regex.test(CHECKED_DATE, row.checked)) {
+      return { instances: [], error: SEARXNG_CONFIG_ERROR }
+    }
+    const url = addressOf(row.url)
+    const terms = addressOf(row.terms)
+    if (url == null || terms == null || !allowedAddress(url) || !allowedAddress(terms)) {
+      return { instances: [], error: SEARXNG_CONFIG_ERROR }
+    }
+    const href = hrefOf(row.url, url, true)
+    let seen = false
+    for (const instance of instances) {
+      seen = seen || instance.url == href
+    }
+    if (!seen) {
+      instances.push({ url: href, terms: hrefOf(row.terms, terms, false), apiAllowed: true, checked: row.checked, why: "The operator configured this instance after reading its policy and confirming automated JSON API access is permitted." })
+    }
+  }
+  return { instances, error: null }
+}
+
+function liveSearxngInstances(): Configured uses shell {
+  return configuredSearxngInstances(flagRegistry.flagEnv("MERCURY_SEARCH_SEARXNG_INSTANCES"))
+}

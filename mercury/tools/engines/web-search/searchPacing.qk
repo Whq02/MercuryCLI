@@ -11,3 +11,259 @@ function coolDownWindowMs(refusals: int): int uses random {
   const jitter = 1.0 + (unit / 2147483648.0 * 2.0 - 1.0) * COOL_DOWN_JITTER
   return Math.round(nominal * jitter)
 }
+
+const STREAK_DECAY_MS = 1200000
+const SEARCH_CACHE_ENTRIES = 64
+const SEARCH_CACHE_TTL_MS = 600000
+const ATTEMPTS_KEPT = 128
+
+type CoolDown = { until: int, refusals: int, lastRefusalAt: int }
+
+type CachedSearch = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], queries: string[], landedAt: int, notes: string[] | null, commentary: string[] | null }
+
+type SearchAnswer = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], queries: string[], notes: string[] | null, commentary: string[] | null }
+
+type SearchRatePolicy = { intervalMs: int, coolDownWaitMs?: int, windowMs?: int, maxRequests?: int, why: string }
+
+let coolDowns: Map<string, CoolDown> = new Map()
+let cache: Map<string, CachedSearch> = new Map()
+let keyedDoorHintSpent = false
+let groupSeq = 0
+let requestTimes: Map<string, int[]> = new Map()
+let nextRequestAt: Map<string, int> = new Map()
+let attempts: Map<string, int> = new Map()
+let searchNotices: string[] = []
+
+door function coolDownOf(door: string): CoolDown | null {
+  return coolDowns.get(door)
+}
+
+door function putCoolDown(door: string, entry: CoolDown | null) {
+  if (entry == null) {
+    coolDowns.delete(door)
+  } else {
+    coolDowns.set(door, entry)
+  }
+}
+
+door function cachedEntry(key: string, now: int): CachedSearch | null {
+  const entry = cache.get(key)
+  if (entry == null) {
+    return null
+  }
+  cache.delete(key)
+  if (now - entry.landedAt > SEARCH_CACHE_TTL_MS) {
+    return null
+  }
+  cache.set(key, entry)
+  return entry
+}
+
+door function putCachedEntry(key: string, entry: CachedSearch) {
+  cache.delete(key)
+  cache.set(key, entry)
+  while (cache.size > SEARCH_CACHE_ENTRIES) {
+    cache.delete(cache.keys()[0])
+  }
+}
+
+door function spendKeyedDoorHint(): bool {
+  const spent = keyedDoorHintSpent
+  keyedDoorHintSpent = true
+  return !spent
+}
+
+door function nextGroup(): int {
+  groupSeq += 1
+  return groupSeq
+}
+
+door function reserveSlot(door: string, intervalMs: int, now: int): int {
+  const next = nextRequestAt.get(door) ?? 0
+  const at = next > now ? next : now
+  nextRequestAt.set(door, at + intervalMs)
+  return at
+}
+
+door function windowWait(door: string, windowMs: int, maxRequests: int, now: int): int {
+  let times: int[] = []
+  for (const at of requestTimes.get(door) ?? []) {
+    if (now - at < windowMs) {
+      times.push(at)
+    }
+  }
+  if (times.length >= maxRequests) {
+    requestTimes.set(door, times)
+    return times[0] + windowMs - now
+  }
+  times.push(now)
+  requestTimes.set(door, times)
+  return 0
+}
+
+door function attemptAt(key: string): int | null {
+  return attempts.get(key)
+}
+
+door function putAttempt(key: string, now: int) {
+  attempts.delete(key)
+  attempts.set(key, now)
+  while (attempts.size > ATTEMPTS_KEPT) {
+    attempts.delete(attempts.keys()[0])
+  }
+}
+
+door function noticeTaken(key: string): bool {
+  if (searchNotices.includes(key)) {
+    return true
+  }
+  searchNotices.push(key)
+  return false
+}
+
+function coolDownRemainingMs(door: string, now: int): int {
+  const entry = coolDownOf(door)
+  if (entry == null) {
+    return 0
+  }
+  return entry.until - now > 0 ? entry.until - now : 0
+}
+
+function noteRateLimited(door: string, minimumMs: int): int uses clock, random {
+  const now = clock.now()
+  const prior = coolDownOf(door)
+  const refusals = prior != null && now - prior.lastRefusalAt <= STREAK_DECAY_MS ? prior.refusals + 1 : 1
+  let window = coolDownWindowMs(refusals)
+  if (minimumMs > window) {
+    window = minimumMs
+  }
+  if (prior != null && prior.until - now > window) {
+    window = prior.until - now
+  }
+  putCoolDown(door, { until: now + window, refusals, lastRefusalAt: now })
+  return window
+}
+
+function noteAnswered(door: string) {
+  putCoolDown(door, null)
+}
+
+function secondsLeftLabel(ms: int): string {
+  const seconds = math.max(1, (ms + 999) / 1000)
+  if (seconds < 60) {
+    return `${seconds}s`
+  }
+  const minutes = seconds / 60
+  const rest = seconds % 60
+  return rest == 0 ? `${minutes}m` : `${minutes}m ${rest}s`
+}
+
+function sortedDomains(list: string[] | null): string[] {
+  let out: string[] = []
+  for (const d of list ?? []) {
+    const clean = d.trim().toLowerCase()
+    if (clean != "") {
+      out.push(clean)
+    }
+  }
+  out.sort()
+  return out
+}
+
+function searchCacheKey(request: searchContract.SearchRequest): string {
+  const most = request.maxResults
+  const scope = request.cacheScope
+  return json.stringify([json.stringify(request.query.trim()), json.stringify(sortedDomains(request.allowedDomains ?? [])), json.stringify(sortedDomains(request.blockedDomains ?? [])), most == null ? "null" : `${most}`, scope == null ? "null" : json.stringify(scope)])
+}
+
+function takeCachedSearch(request: searchContract.SearchRequest, now: int): CachedSearch | null {
+  return cachedEntry(searchCacheKey(request), now)
+}
+
+function rememberSearch(request: searchContract.SearchRequest, answer: SearchAnswer, now: int) {
+  const commentary = answer.commentary
+  putCachedEntry(searchCacheKey(request), { via: answer.via, tier: answer.tier, hits: answer.hits, queries: answer.queries, landedAt: now, notes: answer.notes, commentary: commentary != null && commentary.length > 0 ? commentary : null })
+}
+
+function cachedAnswerNote(doorLabel: string): string {
+  return `answered from this session's search cache — the same query landed via ${doorLabel} within the last ${SEARCH_CACHE_TTL_MS / 60000} minutes; no door was knocked`
+}
+
+function takeKeyedDoorHint(): string | null {
+  return spendKeyedDoorHint() ? searchContract.KEYED_DOOR_REMEDY : null
+}
+
+function nextSearchGroupId(via: metaWebSearch.SearchBackendId): string {
+  return `${via}-${nextGroup()}`
+}
+
+function searchTurn(door: string, policy: SearchRatePolicy): int uses clock {
+  let checkedAt = clock.now()
+  const waitLimit = checkedAt + (policy.coolDownWaitMs ?? 0)
+  let waitMs = coolDownRemainingMs(door, checkedAt)
+  while (waitMs > 0 && checkedAt + waitMs <= waitLimit) {
+    clock.sleep(waitMs)
+    checkedAt = clock.now()
+    waitMs = coolDownRemainingMs(door, checkedAt)
+  }
+  if (waitMs > 0) {
+    return waitMs
+  }
+  const slot = reserveSlot(door, policy.intervalMs, clock.now())
+  const pause = slot - clock.now()
+  if (pause > 0) {
+    clock.sleep(pause)
+  }
+  waitMs = coolDownRemainingMs(door, clock.now())
+  if (waitMs > 0) {
+    return waitMs
+  }
+  const windowMs = policy.windowMs
+  const maxRequests = policy.maxRequests
+  if (windowMs != null && maxRequests != null && windowMs > 0 && maxRequests > 0) {
+    return windowWait(door, windowMs, maxRequests, clock.now())
+  }
+  return 0
+}
+
+function serverSearchWaitMs(headers: Map<string, string>, now: int): int {
+  const retry = headers.get("retry-after")
+  let retryMs = 0
+  if (retry != null) {
+    const seconds = parseFloat(retry.trim())
+    if (!Number.isNaN(seconds) && !Number.isNaN(seconds - seconds)) {
+      retryMs = seconds > 0.0 ? Math.round(seconds * 1000.0) : 0
+    } else {
+      retryMs = httpDateWaitMs(retry.trim(), now)
+    }
+  }
+  let resetMs = 0
+  const remaining = headers.get("x-ratelimit-remaining")
+  const reset = parseFloat((headers.get("x-ratelimit-reset") ?? "").trim())
+  if (remaining == "0" && !Number.isNaN(reset) && !Number.isNaN(reset - reset)) {
+    const resetAt: int = Math.round(reset * 1000.0)
+    resetMs = resetAt > now ? resetAt - now : 0
+  }
+  return retryMs > resetMs ? retryMs : resetMs
+}
+
+function httpDateWaitMs(text: string, now: int): int {
+  const at = dates.parse(text) catch {
+    return 0
+  }
+  return at > now ? at - now : 0
+}
+
+function reserveSearchAttempt(door: string, words: string, now: int, intervalMs: int): int {
+  const key = json.stringify([door, words.trim()])
+  const last = attemptAt(key)
+  if (last != null && last + intervalMs - now > 0) {
+    return last + intervalMs - now
+  }
+  putAttempt(key, now)
+  return 0
+}
+
+function takeSearchNotice(key: string, text: string): string | null {
+  return noticeTaken(key) ? null : text
+}
