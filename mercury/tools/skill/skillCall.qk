@@ -63,33 +63,85 @@ function findCommand(name: string, skills: loadSkillsDir.Skill[]): loadSkillsDir
   return null
 }
 
-function skillCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  let raw = ""
-  let args = ""
-  if (given != null && given.kind == "map") {
-    const skill = given.map.get("skill")
-    if (skill != null && skill.kind == "string") {
-      raw = skill.string
-    }
-    const more = given.map.get("args")
-    if (more != null && more.kind == "string") {
-      args = more.string
-    }
+const READ_ONLY_SKILL_TOOLS = ["Read", "Grep", "Glob"]
+
+function skillHasOnlySafeProperties(skill: loadSkillsDir.Skill): bool {
+  if (skill.allowedTools.length > 0 && !skill.allowedTools.every(entry => READ_ONLY_SKILL_TOOLS.includes(entry))) {
+    return false
   }
+  const hooks = skill.hooks
+  return hooks == null || (hooks.kind == "map" && hooks.map.size == 0) || (hooks.kind == "list" && hooks.list.length == 0)
+}
+
+function ruleMatchesSkill(ruleContent: string, commandName: string): bool {
+  const content = ruleContent.startsWith("/") ? ruleContent.slice(1) : ruleContent
+  if (content == commandName) {
+    return true
+  }
+  return content.endsWith("*") && content.length > 1 && commandName.startsWith(content.slice(0, content.length - 1))
+}
+
+function validateInput(given: json.Value, use: tool.Use): string uses files, shell {
+  const raw = wirecore.text(given, "skill")
   const name = normalizeSkillName(raw)
   if (name == "") {
-    fail tools.Refused { why: prompts.skillNameRequired(raw) }
+    return prompts.skillNameRequired(raw)
   }
   const skills = loadSkillsDir.getSkillToolCommands(filesCwd.getOriginalCwd())
   const command = findCommand(name, skills)
   if (command == null) {
-    fail tools.Refused { why: unknownSkillMessage(name, skills) }
+    return unknownSkillMessage(name, skills)
   }
   if (command.disableModelInvocation) {
-    fail tools.Refused { why: prompts.skillNoModelInvocation(name) }
+    return prompts.skillNoModelInvocation(name)
   }
   if (use.seat != "" && command.context == "fork") {
-    fail tools.Refused { why: prompts.FORK_CONTEXT_REFUSAL }
+    return prompts.FORK_CONTEXT_REFUSAL
+  }
+  return ""
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult uses files, shell {
+  const name = normalizeSkillName(wirecore.text(given, "skill"))
+  const command = findCommand(name, loadSkillsDir.getSkillToolCommands(filesCwd.getOriginalCwd()))
+  let namesToCheck = [name]
+  if (command != null) {
+    for (const candidate of [command.name, loadSkillsDir.userFacingName(command)].concat(command.aliases)) {
+      if (!namesToCheck.includes(candidate)) {
+        namesToCheck.push(candidate)
+      }
+    }
+  }
+  const denyRules = rules.getRuleByContentsForToolName(context, "Skill", "deny")
+  for (const candidate of namesToCheck) {
+    for (const [ruleContent, rule] of denyRules) {
+      if (ruleMatchesSkill(ruleContent, candidate)) {
+        return { behavior: "deny", message: ruleReason.ruleSentence(`The ${name} skill`, "deny", rule), decisionReason: { type: "rule", rule } }
+      }
+    }
+  }
+  const allowRules = rules.getRuleByContentsForToolName(context, "Skill", "allow")
+  for (const candidate of namesToCheck) {
+    for (const [ruleContent, rule] of allowRules) {
+      if (ruleMatchesSkill(ruleContent, candidate)) {
+        return { behavior: "allow", message: "", updatedInput: given, decisionReason: { type: "rule", rule } }
+      }
+    }
+  }
+  if (command != null && skillHasOnlySafeProperties(command)) {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  const suggestions = shellRuleMatching.suggestionForExactCommand("Skill", name).concat([{ type: "addRules", rules: [{ toolName: "Skill", ruleContent: `${name}*` }], behavior: "allow", destination: "localSettings" }])
+  return { behavior: "ask", message: prompts.skillPermission(name), suggestions }
+}
+
+function skillCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const name = normalizeSkillName(wirecore.text(given, "skill"))
+  const args = wirecore.text(given, "args")
+  const skills = loadSkillsDir.getSkillToolCommands(filesCwd.getOriginalCwd())
+  const command = findCommand(name, skills)
+  if (command == null) {
+    fail tools.Refused { why: unknownSkillMessage(name, skills) }
   }
   const commandName = loadSkillsDir.userFacingName(command)
   if (command.context == "fork") {

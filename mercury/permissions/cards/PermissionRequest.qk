@@ -35,7 +35,7 @@ const NO_LABEL = "No, and tell Mercury what to do differently (esc)"
 
 const MCP_SUFFIX = " (MCP)"
 
-const RUNS_PROJECT_PROGRAMS = ["Debug", "Eval", "Launch", "Test"]
+const RUNS_PROJECT_PROGRAMS = ["Debug", "quick", "Launch", "Test"]
 
 const SHELL_CARDS = ["Bash", "Monitor"]
 

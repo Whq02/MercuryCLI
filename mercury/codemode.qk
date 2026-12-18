@@ -1,10 +1,24 @@
 const HANDED = ["screen", "clock", "random", "files", "shell", "network"]
 
-const TOOL: tool.Tool = { name: "quick", description: prompts.QUICK_DESCRIPTION, manual: manual, schema: prompts.QUICK_SCHEMA, call: toolExecution.quick, searchHint: "build and run a quicksilver program with tool re-entry and kept values", maxResultSizeChars: 80000 }
+const TOOL: tool.Tool = { name: "quick", description: prompts.QUICK_DESCRIPTION, manual: manual, schema: prompts.QUICK_SCHEMA, call: toolExecution.quick, checkPermissions, searchHint: "build and run a quicksilver program with tool re-entry and kept values", maxResultSizeChars: 80000 }
 
 const GLANCE = 100
 
 type Ran = { status: "ok" | "error" | "cancelled", code: int, stdout: evalContracts.EvalStreamCapture, stderr: evalContracts.EvalStreamCapture, displays: evalContracts.EvalDisplay[], annotations: string[], runtimeMs: int, bridgeMs: int, spillPath?: string, bridgeTools: { calls: int, elapsedMs: int, made: evalContracts.EvalBridgeCall[] } }
+
+function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const program = wirecore.text(given, "program")
+  const floor = shellProtectedPaths.evalCodePermission(program, filesCwd.getCwd(seat))
+  if (floor != null) {
+    return floor
+  }
+  const leased = filesystem.leaseDenialForProgram(program, shellProtectedPaths.inlineScriptWriteTargets(program), seat)
+  if (leased != null) {
+    return leased
+  }
+  const message = prompts.QUICK_PERMISSION
+  return { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
+}
 
 function manual(): string {
   return prompts.QUICK_MANUAL

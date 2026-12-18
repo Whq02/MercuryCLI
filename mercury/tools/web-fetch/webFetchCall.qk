@@ -86,23 +86,72 @@ function answered(use: tool.Use, r: FetchResult, rows: FetchResult[]): dialog.Pa
   return { ...dialog.result(use.id, r.result, false), toolUseResult: output }
 }
 
+function validateInput(given: json.Value, _use: tool.Use): string {
+  const args = given != null && given.kind == "map" ? given.map : new Map()
+  if ((args.get("url") == null) == (args.get("urls") == null)) {
+    return prompts.toolErrorIssues(WebFetchTool.WEB_FETCH_TOOL_NAME, [prompts.WEB_FETCH_URL_OR_URLS])
+  }
+  return ""
+}
+
+function ruleContentFor(given: json.Value): string {
+  const parsed = webUrl.parse(wirecore.text(given, "url"))
+  return parsed == null ? `input:${json.stringify(given)}` : `domain:${parsed.hostname}`
+}
+
+function matchingRule(context: permissions.ToolPermissionContext, requestContent: string, behavior: permissions.PermissionBehavior): permissions.PermissionRule | null {
+  const rules = rules.getRuleByContentsForToolName(context, WebFetchTool.WEB_FETCH_TOOL_NAME, behavior)
+  const exact = rules.get(requestContent)
+  if (exact != null) {
+    return exact
+  }
+  for (const [content, rule] of rules) {
+    if (webFetchRuleMatches.webFetchRuleMatches(content, requestContent)) {
+      return rule
+    }
+  }
+  return null
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult uses files, shell {
+  if (wirecore.at(given, "urls") != null && wirecore.at(given, "url") == null) {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  const url = wirecore.text(given, "url")
+  const refused = privateHost.metadataRefusal(url)
+  if (refused != "") {
+    return { behavior: "deny", message: refused, decisionReason: { type: "other", reason: refused } }
+  }
+  const requestContent = ruleContentFor(given)
+  const denyRule = matchingRule(context, requestContent, "deny")
+  if (denyRule != null) {
+    return { behavior: "deny", message: ruleReason.ruleSentence(`Fetching ${url}`, "deny", denyRule), decisionReason: { type: "rule", rule: denyRule } }
+  }
+  const askRule = matchingRule(context, requestContent, "ask")
+  if (askRule != null) {
+    return { behavior: "ask", message: ruleReason.ruleSentence(`Fetching ${url}`, "ask", askRule), decisionReason: { type: "rule", rule: askRule }, suggestions: shellRuleMatching.suggestionForExactCommand(WebFetchTool.WEB_FETCH_TOOL_NAME, requestContent) }
+  }
+  const parsed = webUrl.parse(url)
+  if (parsed != null && preapproved.isPreapprovedHost(parsed.hostname, parsed.pathname)) {
+    return { behavior: "allow", message: "", updatedInput: given, decisionReason: { type: "other", reason: "Preapproved documentation host" } }
+  }
+  const allowRule = matchingRule(context, requestContent, "allow")
+  if (allowRule != null) {
+    return { behavior: "allow", message: "", updatedInput: given, decisionReason: { type: "rule", rule: allowRule } }
+  }
+  return { behavior: "ask", message: requestMessage.createPermissionRequestMessage(WebFetchTool.WEB_FETCH_TOOL_NAME, null), suggestions: shellRuleMatching.suggestionForExactCommand(WebFetchTool.WEB_FETCH_TOOL_NAME, requestContent) }
+}
+
 function webFetchCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const args = given != null && given.kind == "map" ? given.map : new Map()
   const single = args.get("url")
   const many = args.get("urls")
-  if ((single == null) == (many == null)) {
-    fail tools.Refused { why: prompts.toolErrorIssues(WebFetchTool.WEB_FETCH_TOOL_NAME, [prompts.WEB_FETCH_URL_OR_URLS]) }
-  }
   const from = whole(args.get("from"))
   const prompt = text(args.get("prompt"))
   const callStart = clock.now()
   try {
     if (single != null) {
       const url = text(single)
-      const refusal = privateHost.metadataRefusal(url)
-      if (refusal != "") {
-        fail tools.Refused { why: refusal }
-      }
       try {
         return answered(use, fetchSingle({ url, from, prompt }, 0, use.target), [])
       } catch (e: fetchErrors.FetchRefused) {
@@ -114,22 +163,34 @@ function webFetchCall(given: json.Value, use: tool.Use): dialog.Part uses files,
     if (many != null && many.kind == "list") {
       items = many.list
     }
-    for (const item of items) {
-      const url = text(item)
-      const refusal = privateHost.metadataRefusal(url)
-      if (refusal != "") {
-        rows.push(refusedRow(url, 0, refusal, 0))
+    for (let index = 0; index < items.length; index += 1) {
+      const url = text(items[index])
+      let item: Map<string, json.Value> = new Map()
+      item.set("url", { kind: "string", string: url })
+      const continued = args.get("from")
+      if (continued != null) {
+        item.set("from", continued)
+      }
+      const reading = args.get("prompt")
+      if (reading != null) {
+        item.set("prompt", reading)
+      }
+      const decision = toolExecution.canUseTool(WebFetchTool.TOOL, { kind: "map", map: item }, { ...use, id: `${use.id == "" ? "webfetch" : use.id}-${index + 1}` })
+      if (decision.behavior != "allow") {
+        rows.push(refusedRow(url, 0, decision.message != "" ? decision.message : prompts.WEB_FETCH_BATCH_NEEDS_PERMISSION, 0))
         continue
       }
-      let row = refusedRow(url, 0, "", 0)
+      const approved = decision.updatedInput ?? { kind: "map", map: item }
+      const approvedUrl = wirecore.text(approved, "url")
+      let row = refusedRow(approvedUrl, 0, "", 0)
       try {
-        row = fetchSingle({ url, from, prompt }, BATCH_PAGE_BYTES, use.target)
+        row = fetchSingle({ url: approvedUrl, from: whole(wirecore.at(approved, "from")), prompt: wirecore.text(approved, "prompt") }, BATCH_PAGE_BYTES, use.target)
       } catch (e: fetchErrors.FetchRefused) {
-        row = refusedRow(url, e.code, e.message, clock.now() - callStart)
+        row = refusedRow(approvedUrl, e.code, e.message, clock.now() - callStart)
       } catch (e: fetchTransport.Egress) {
-        row = refusedRow(url, 0, e.message, clock.now() - callStart)
+        row = refusedRow(approvedUrl, 0, e.message, clock.now() - callStart)
       } catch (e: pageBudget.PageRange) {
-        row = refusedRow(url, 0, e.message, clock.now() - callStart)
+        row = refusedRow(approvedUrl, 0, e.message, clock.now() - callStart)
       }
       if (row.result.length > BATCH_ROW_LIMIT_BYTES) {
         try {

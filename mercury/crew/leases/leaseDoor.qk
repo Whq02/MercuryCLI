@@ -33,6 +33,10 @@ function leaseRefusalFor(root: string, targetPaths: string[], seat: string): per
   return leaseGate.leaseRefusalFor(root, targetPaths, leaseHolders.acting(seat))
 }
 
+function leaseRefusalForProgram(root: string, text: string, written: string[], seat: string): permissions.LeaseRefusal | null uses files, shell, clock, random {
+  return leaseGate.leaseRefusalForProgram(root, text, written, leaseHolders.acting(seat))
+}
+
 function stringAt(given: json.Value, name: string): string | null {
   const value = wirecore.at(given, name)
   return value != null && value.kind == "string" && value.string != "" ? value.string : null
