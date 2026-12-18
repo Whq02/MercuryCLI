@@ -1,0 +1,43 @@
+const MINIMAX_KEY_RECEIPT_TAIL = "Text models only; an M Plan API key draws its 5-hour and weekly windows, a pay-as-you-go key draws the Open Platform balance."
+
+function storeMinimaxApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const key = typed.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: "Paste a non-empty MiniMax API key." }
+  }
+  const safe = (message: string): string => message.split(key).join("[redacted]")
+  const listed = compatRoadCatalogue.fetchLiveWith("minimax", key)
+  let note = ""
+  if ((listed.status == 401 || listed.status == 403) && listed.models.length == 0) {
+    return { ok: false, stored: false, receipt: `MiniMax refused this key (HTTP ${listed.status}) \u{2014} nothing stored; create an API key at platform.minimax.io/user-center (Account Management \u{2192} API Keys), or an M Plan API key at platform.minimax.io/console/plan, and paste again.` }
+  } else if (listed.models.length == 0 && listed.error != "") {
+    note = `UNVERIFIED \u{2014} the model list could not confirm the key (${safe(listed.error)})`
+  } else {
+    note = `${listed.models.length} text ${listed.models.length == 1 ? "model" : "models"} listed`
+  }
+  const probe = minimaxUsageState.fetchMinimaxPlanUsage(key)
+  switch (probe.state) {
+    case "confirmed":
+      const zone = localtime.load()
+      note += ` \u{b7} M Plan \u{b7} ${probe.usage.windows.map(window => minimaxUsageState.minimaxPlanWindowLine(window, zone)).join(" \u{b7} ")}`
+    case "no-plan":
+      note += " \u{b7} no M Plan window \u{2014} pay-as-you-go"
+    case "refused":
+      if (probe.status == 401 || probe.status == 403) {
+        return { ok: false, stored: false, receipt: `MiniMax refused this key on the plan read (HTTP ${probe.status}${probe.detail != null && probe.detail != "" ? `, ${safe(probe.detail)}` : ""}) \u{2014} nothing stored; paste a current key.` }
+      }
+      note += ` \u{b7} the plan read answered HTTP ${probe.status}`
+    case "invalid":
+      note += " \u{b7} the plan read returned an unrecognised response"
+    case "unreachable":
+      note += ` \u{b7} the plan read could not be made (${safe(probe.message)})`
+  }
+  const trouble = signin.kept("minimax", key)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${safe(trouble)}` }
+  }
+  signInLedger.recordSignIn("minimax", "api-key")
+  const ambient = compatRoadAccounts.envKey("minimax")
+  const shadow = ambient != null ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""
+  return { ok: true, stored: true, receipt: `MiniMax API key stored (auth-scoped, mode 600) \u{b7} ${note}. ${MINIMAX_KEY_RECEIPT_TAIL}${shadow}` }
+}

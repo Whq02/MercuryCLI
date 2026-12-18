@@ -1,0 +1,209 @@
+const MINIMAX_BALANCE_NOTE = "a pay-as-you-go key draws the Open Platform balance, shown at platform.minimax.io (the API states no balance to clients)"
+const MINIMAX_PLAN_ABSENT_NOTE = "no M Plan window on this key \u{2014} turns draw the pay-as-you-go balance"
+const PROBE_TIMEOUT_MS = 10000
+
+type MinimaxPlanWindow = { model: string, name: "5 hour" | "weekly", usedPercent: float, status?: string, startsAtMs?: int, resetsAtMs?: int, total?: int, used?: int }
+
+type MinimaxPlanUsage = { observedAtMs: int, windows: MinimaxPlanWindow[] }
+
+type MinimaxPlanProbe = { state: "confirmed", usage: MinimaxPlanUsage } | { state: "no-plan" } | { state: "refused", status: int, detail?: string } | { state: "invalid" } | { state: "unreachable", message: string }
+
+type MinimaxPlanFailure = { atMs: int, kind: "refused" | "unreachable" | "invalid", status?: int, message?: string }
+
+type MinimaxPlanObservation = { usage: MinimaxPlanUsage | null, plan: "m-plan" | "none" | "unknown", failure: MinimaxPlanFailure | null }
+
+type Decoded = { usage: MinimaxPlanUsage | null, noPlan: bool }
+
+let observation: MinimaxPlanObservation = { usage: null, plan: "unknown", failure: null }
+let observedIdentity = "none"
+let lastAttemptAtMs = 0
+
+function minimaxPlanRemainsUrl(): string uses shell {
+  let base = (shell.env("MERCURY_MINIMAX_API_BASE") ?? "").trim()
+  if (base == "") {
+    base = "https://www.minimax.io/v1"
+  }
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return `${base}/token_plan/remains`
+}
+
+function activeIdentity(): string uses secrets {
+  return credentialIdentity.credentialFingerprint(compatRoadAccounts.resolveApiKey("minimax")?.key)
+}
+
+door function held(identity: string): MinimaxPlanObservation {
+  if (observedIdentity != identity) {
+    observation = { usage: null, plan: "unknown", failure: null }
+    observedIdentity = "none"
+  }
+  return observation
+}
+
+door function noted(probe: MinimaxPlanProbe, key: string, identity: string, nowMs: int) {
+  observedIdentity = identity
+  switch (probe.state) {
+    case "confirmed":
+      observation = { usage: probe.usage, plan: "m-plan", failure: null }
+    case "no-plan":
+      observation = { usage: null, plan: "none", failure: null }
+    case "refused":
+      observation = { usage: null, plan: observation.plan, failure: { atMs: nowMs, kind: "refused", status: probe.status, message: probe.detail != null ? probe.detail.split(key).join("[redacted]") : null } }
+    case "invalid":
+      observation = { usage: null, plan: observation.plan, failure: { atMs: nowMs, kind: "invalid" } }
+    case "unreachable":
+      observation = { usage: observation.usage, plan: observation.plan, failure: { atMs: nowMs, kind: "unreachable" } }
+  }
+}
+
+door function attempted(now: int) {
+  lastAttemptAtMs = now
+}
+
+door function lastAttempt(): int {
+  return lastAttemptAtMs
+}
+
+function minimaxObservedPlanUsage(): MinimaxPlanObservation uses secrets {
+  return held(activeIdentity())
+}
+
+function epochMs(value: json.Value): int | null {
+  if (value != null && value.kind == "string" && value.string.trim() != "") {
+    const at = dates.parse(value.string) catch {
+      const numeric = catalogueBody.whole(value)
+      return numeric != null && numeric > 0 ? (numeric > 1000000000000 ? numeric : numeric * 1000) : null
+    }
+    return at
+  }
+  const numeric = catalogueBody.whole(value)
+  return numeric != null && numeric > 0 ? (numeric > 1000000000000 ? numeric : numeric * 1000) : null
+}
+
+function percent(value: json.Value): float | null {
+  if (value != null && value.kind == "string") {
+    const read = parseFloat(value.string.trim())
+    return Number.isNaN(read) ? null : read
+  }
+  return catalogueBody.amount(value)
+}
+
+function count(value: json.Value): int | null {
+  const read = catalogueBody.whole(value)
+  return read != null && read >= 0 ? read : null
+}
+
+function clampUsed(remaining: float): float {
+  const used = 100.0 - remaining
+  return used < 0.0 ? 0.0 : used > 100.0 ? 100.0 : used
+}
+
+function decodeMinimaxPlanUsage(body: json.Value, nowMs: int): Decoded | null {
+  if (body == null) {
+    return { usage: null, noPlan: true }
+  }
+  if (body.kind != "map") {
+    return null
+  }
+  const remains = wirecore.at(body, "model_remains")
+  if (remains == null) {
+    return { usage: null, noPlan: true }
+  }
+  if (remains.kind != "list") {
+    return null
+  }
+  if (remains.list.length == 0) {
+    return { usage: null, noPlan: true }
+  }
+  let windows: MinimaxPlanWindow[] = []
+  for (const row of remains.list) {
+    if (row == null || row.kind != "map") {
+      return null
+    }
+    const named = wirecore.text(row, "model_name").trim()
+    const model = named != "" ? named : "plan"
+    const interval = percent(wirecore.at(row, "current_interval_remaining_percent"))
+    const weekly = percent(wirecore.at(row, "current_weekly_remaining_percent"))
+    if (interval == null && weekly == null) {
+      return null
+    }
+    if (interval != null) {
+      const status = wirecore.at(row, "current_interval_status")
+      windows.push({ model, name: "5 hour", usedPercent: clampUsed(interval), status: status != null && status.kind == "string" ? status.string : null, startsAtMs: epochMs(wirecore.at(row, "start_time")), resetsAtMs: epochMs(wirecore.at(row, "end_time")), total: count(wirecore.at(row, "current_interval_total_count")), used: count(wirecore.at(row, "current_interval_usage_count")) })
+    }
+    if (weekly != null) {
+      const status = wirecore.at(row, "current_weekly_status")
+      windows.push({ model, name: "weekly", usedPercent: clampUsed(weekly), status: status != null && status.kind == "string" ? status.string : null, startsAtMs: epochMs(wirecore.at(row, "weekly_start_time")), resetsAtMs: epochMs(wirecore.at(row, "weekly_end_time")) })
+    }
+  }
+  return { usage: { observedAtMs: nowMs, windows }, noPlan: false }
+}
+
+function fetchMinimaxPlanUsage(key: string): MinimaxPlanProbe uses shell, network, clock {
+  const nowMs = clock.now()
+  const got = fetchDeadline.fetchWithProviderDeadline("minimax", PROBE_TIMEOUT_MS, "GET", minimaxPlanRemainsUrl(), { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+  let probe: MinimaxPlanProbe = { state: "invalid" }
+  if (got.status == 0) {
+    probe = { state: "unreachable", message: got.error }
+  } else {
+    const body = wirecore.parse(got.body)
+    const bodyParseFailed = body == null && got.body.trim() != "null"
+    const vendor = minimaxCatalogue.minimaxBaseRespFailure(body)
+    const verdict = minimaxCatalogue.minimaxPlanAnswerVerdict(vendor)
+    if (verdict == "refused") {
+      probe = { state: "refused", status: 401, detail: vendor?.message }
+    } else if (got.status == 401) {
+      probe = { state: "refused", status: 401, detail: vendor?.message }
+    } else if (got.status == 403 || got.status == 404 || vendor != null) {
+      probe = { state: "no-plan" }
+    } else if (got.status < 200 || got.status > 299) {
+      probe = { state: "refused", status: got.status }
+    } else if (bodyParseFailed) {
+      probe = { state: "invalid" }
+    } else {
+      const decoded = decodeMinimaxPlanUsage(body, nowMs)
+      if (decoded == null) {
+        probe = { state: "invalid" }
+      } else {
+        const usage = decoded.usage
+        probe = usage == null ? { state: "no-plan" } : { state: "confirmed", usage }
+      }
+    }
+  }
+  noted(probe, key, credentialIdentity.credentialFingerprint(key), nowMs)
+  return probe
+}
+
+function minimaxPlanFailureWords(failure: MinimaxPlanFailure): string {
+  if (failure.kind == "refused") {
+    return `MiniMax refused the key on the plan read${failure.status != null ? ` (HTTP ${failure.status})` : ""}${failure.message != null && failure.message != "" ? ` \u{2014} ${failure.message}` : ""} \u{2014} /logins minimax replaces it`
+  }
+  if (failure.kind == "invalid") {
+    return "MiniMax plan read returned an unrecognised response \u{2014} no new usage recorded"
+  }
+  return "MiniMax plan read unavailable \u{2014} retry /usage"
+}
+
+function minimaxPlanWindowLine(window: MinimaxPlanWindow, zone: localtime.Zone): string {
+  const reset = window.resetsAtMs != null ? ` \u{b7} resets ${usageLines.localeString(window.resetsAtMs, zone)}` : ""
+  const limited = window.usedPercent >= 100.0 ? " (limit reached)" : ""
+  return `${window.model} ${window.name} ${Math.round(window.usedPercent)}%${limited}${reset}`
+}
+
+function refreshMinimaxPlanUsage(force: bool): MinimaxPlanObservation uses shell, network, clock, secrets {
+  const now = clock.now()
+  const seen = minimaxObservedPlanUsage()
+  const usage = seen.usage
+  const fresh = usage != null ? now - usage.observedAtMs < usageFreshness.USAGE_POLL_TTL_MS : seen.plan == "none" && now - lastAttempt() < usageFreshness.USAGE_POLL_TTL_MS
+  if (!force && fresh) {
+    return seen
+  }
+  const key = compatRoadAccounts.resolveApiKey("minimax")
+  if (key == null) {
+    return seen
+  }
+  attempted(now)
+  fetchMinimaxPlanUsage(key.key)
+  return minimaxObservedPlanUsage()
+}

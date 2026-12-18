@@ -10,6 +10,28 @@ function decodeMinimaxModel(raw: json.Value): compatRoadCatalogue.Live | null {
   return { id: id.trim(), created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")) }
 }
 
+type MinimaxVendorFailure = { code: int, message: string }
+
+function minimaxBaseRespFailure(body: json.Value): MinimaxVendorFailure | null {
+  const base = wirecore.at(body, "base_resp")
+  if (base == null || base.kind != "map") {
+    return null
+  }
+  const code = catalogueBody.whole(wirecore.at(base, "status_code"))
+  if (code == null || code == 0) {
+    return null
+  }
+  const message = wirecore.text(base, "status_msg")
+  return { code, message: message != "" ? message : `MiniMax status ${code}` }
+}
+
+function minimaxPlanAnswerVerdict(vendor: MinimaxVendorFailure | null): "refused" | "other-group" | null {
+  if (vendor == null || !MINIMAX_AUTH_CODES.includes(vendor.code)) {
+    return null
+  }
+  return vendor.code == 1004 && vendor.message.toLowerCase().includes("not match group") ? "other-group" : "refused"
+}
+
 function minimaxRefusedBody(parsed: json.Value): int {
   const base = wirecore.at(parsed, "base_resp")
   const code = catalogueBody.whole(wirecore.at(base, "status_code"))
