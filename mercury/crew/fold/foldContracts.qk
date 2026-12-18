@@ -1,0 +1,110 @@
+type FoldStep = "fold-enqueue" | "fold-capture" | "fold-merge" | "fold-stage" | "fold-verify" | "fold-sync" | "fold-index" | "fold-cas" | "fold-unlock" | "fold-cleanup" | "fold-settle" | "fold-restore" | "fold-recover"
+
+type FoldStatus = "landed" | "set_aside" | "merge_blocked"
+
+type FoldReason = "verify_failed" | "verify_timed_out" | "conflicts" | "reconcile_failed" | "outside_leases" | "leased_elsewhere" | "target_overlap" | "target_moved" | "target_busy" | "no_target" | "lane_unreadable" | "interrupted"
+
+type FoldStage = "fast_forward" | "disjoint" | "line_merge" | "reconciled"
+
+type FoldVerification = { state: "verified" | "unverified" | "diagnostics_clean" | "failed" | "timed_out", command?: string, started?: bool, exitCode?: int, durationMs?: int, outputTail?: string }
+
+type ConflictNote = { path: string, regions?: int }
+
+type Reconciler = { ran: bool }
+
+type FoldVerdict = { schema: int, kind: "merge_verdict", laneId: string, status: FoldStatus, reason?: FoldReason, target: string, baseSha?: string, laneTip?: string, commitSha?: string, laneBranch?: string, stage?: FoldStage, conflicts?: ConflictNote[], omittedConflicts?: int, paths?: string[], omittedPaths?: int, verification: FoldVerification, reconciler?: Reconciler, waitedMs?: int, next?: string, origin: "observed", source: string[], agent?: string }
+
+type FoldFacts = { record: string, laneId: string, status: FoldStatus, reason?: FoldReason, target: string, baseSha?: string, laneTip?: string, commitSha?: string, laneBranch?: string, stage?: FoldStage, conflicts?: ConflictNote[], paths?: string[], verification: FoldVerification, reconciler?: Reconciler, waitedMs?: int, next?: string }
+
+type FoldRequest = { worktreePath: string, target?: string, verifyCmd?: string, verifyTimeoutMs?: int, leases?: string[], autoReconcile?: bool, batchSize?: int, name?: string, again?: string }
+
+type Ahead = { laneId: string, step: string, ownerPid: int, forMs: int }
+
+type FoldWaiting = { laneId: string, position: int, ahead: Ahead[] }
+
+type Region = { startLine: int, endLine: int }
+
+type ReconcileConflict = { path: string, regions: Region[], lane?: string[], target?: string[] }
+
+type ReconcileRequest = { laneId: string, worktreePath: string, target: string, paths: string[], failure?: string, conflicts: ReconcileConflict[], verifyCmd?: string }
+
+type FoldPorts = { recordRoot?: string, seat?: string, reconciling?: bool, leases?: "lane" | "session", agentId?: string, noting?: bool }
+
+type QueueRow = { seq: int, laneId: string, state: "queued" | "running" | "settled", step: string, ownerPid: int, enqueuedAt: int, startedAt: int | null, settledAt: int | null, verdict: FoldVerdict | null }
+
+failure Stopped { words: string }
+
+failure LaneMoved {}
+
+const LANE_BRANCH_PREFIX = "mercury/lane/"
+const FOLD_STORE_FOLDER = "mercury-fold"
+const FOLD_STORE_FILE = "queue.json"
+const DEFAULT_VERIFY_LIMIT_MS = 1800000
+const FOREIGN_RECORD_WORDS = "This queue row names a worktree, file or commit that is not this repository's own, so nothing it names was touched; it is set aside."
+const PAYLOAD_BYTES = 8192
+const AGENT_STAMP_ROOM = 512
+const PATHS_BOUND = 64
+const CONFLICTS_BOUND = 64
+
+function laneBranchOf(laneId: string): string {
+  return `${LANE_BRANCH_PREFIX}${laneId}`
+}
+
+function laneIdOf(worktreePath: string): string uses files {
+  return paths.basename(gitRoot.style(), worktreePath)
+}
+
+function clip(text: string, limit: int): string {
+  return text.length <= limit ? text : `${text.slice(0, limit - 1)}\u{2026}`
+}
+
+function clipTail(text: string, limit: int): string {
+  return text.length <= limit ? text : `\u{2026}${text.slice(text.length - limit + 1)}`
+}
+
+function verdictWith(facts: FoldFacts, dropped: int): FoldVerdict {
+  const paths = facts.paths ?? []
+  const conflicts = facts.conflicts ?? []
+  const keep = min(paths.length, PATHS_BOUND)
+  const named = min(conflicts.length, CONFLICTS_BOUND)
+  const shown = paths.slice(0, max(0, keep - dropped))
+  const clashing = conflicts.slice(0, max(0, named - max(0, dropped - keep - 1)))
+  const given = facts.verification
+  const tail = given.outputTail == null ? null : clipTail(given.outputTail, dropped > keep ? 200 : 600)
+  const command = given.command
+  const duration = given.durationMs
+  const waited = facts.waitedMs
+  const next = facts.next
+  return {
+    schema: 1,
+    kind: "merge_verdict",
+    laneId: facts.laneId,
+    status: facts.status,
+    reason: facts.reason,
+    target: facts.target,
+    baseSha: facts.baseSha,
+    laneTip: facts.laneTip,
+    commitSha: facts.commitSha,
+    laneBranch: facts.laneBranch,
+    stage: facts.stage,
+    conflicts: clashing.length == 0 ? null : clashing,
+    omittedConflicts: conflicts.length > clashing.length ? conflicts.length - clashing.length : null,
+    paths: shown.length == 0 ? null : shown,
+    omittedPaths: paths.length > shown.length ? paths.length - shown.length : null,
+    verification: { state: given.state, command: command == null ? null : clip(command, 400), started: given.started == true ? true : null, exitCode: given.exitCode, durationMs: duration == null ? null : max(0, duration), outputTail: tail == null || tail == "" ? null : tail },
+    reconciler: facts.reconciler,
+    waitedMs: waited == null ? null : max(0, waited),
+    next: next == null || next == "" ? null : clip(next, 300),
+    origin: "observed",
+    source: [clip(facts.record, 200)]
+  }
+}
+
+function observedMergeVerdict(facts: FoldFacts): FoldVerdict {
+  const room = min((facts.paths ?? []).length, PATHS_BOUND) + 1 + min((facts.conflicts ?? []).length, CONFLICTS_BOUND)
+  let verdict = verdictWith(facts, 0)
+  for (let dropped = 1; dropped <= room && json.stringify(verdict).length > PAYLOAD_BYTES - AGENT_STAMP_ROOM; dropped += 1) {
+    verdict = verdictWith(facts, dropped)
+  }
+  return verdict
+}
