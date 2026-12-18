@@ -1,0 +1,1595 @@
+const ITEMS = ["function_item", "struct_item", "enum_item", "const_item", "type_item", "trait_item", "static_item"]
+const BINDERS = ["function_item", "struct_item", "enum_item", "const_item", "type_item", "trait_item", "static_item", "union_item", "mod_item", "macro_definition", "extern_crate_declaration"]
+const IDENTIFIER = regex.compile("^(?:r#)?[A-Za-z_][A-Za-z0-9_]*$", "")
+const LEADING_BLANKS = regex.compile("^[ \\t]*", "")
+const VISIBILITY_PATH = regex.compile("^pub\\s*\\(\\s*(?:in\\s+)?([\\w:\\s]+?)\\s*\\)$", "")
+const RELATIVE_HEAD = regex.compile("^(?:(?:self|super)\\s*::\\s*)+", "")
+const SUPER_WORD = regex.compile("super", "g")
+const FIRST_WORD = regex.compile("^(?:r#)?\\w+", "")
+const PATH_SPACES = regex.compile("\\s*::\\s*", "g")
+const SPACES = regex.compile("\\s+", "g")
+const METHOD_CALL = regex.compile("\\.\\s*((?:r#)?[A-Za-z_][A-Za-z0-9_]*)\\s*(?:::\\s*<[^>]*>\\s*)?\\(", "g")
+const QUALIFIER_CHAIN = regex.compile("(?:::\\s*)?(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*\\s*::\\s*)+$", "")
+const QUALIFIER_WORD = regex.compile("(?:r#)?[A-Za-z_][A-Za-z0-9_]*", "g")
+const INNER_DOC = regex.compile("^(?:\\/\\/!|\\/\\*!)", "")
+const SUPER_GLOB = regex.compile("^use\\s+super\\s*::\\s*\\*\\s*;$", "")
+const CFG_TEST = regex.compile("^#\\[cfg\\(test\\)\\]$", "")
+const ROOT_WORD = regex.compile("(?:::|(?<!\\.)\\.)\\s*$", "")
+const RELATIVE_RUN = regex.compile("^(?:self|super)(?:\\s*::\\s*super)*\\s*::", "")
+const MACRO_PREFIX = regex.compile("[.$]\\s*$", "")
+const CRATE_PATH = regex.compile("(?<![A-Za-z0-9_])(\\$?crate)((?:\\s*::\\s*(?:r#)?[A-Za-z_][A-Za-z0-9_]*)*)\\s*::\\s*$", "")
+const GLOB_AFTER = regex.compile("^\\s*::\\s*\\*", "")
+const PATH_AFTER = regex.compile("^\\s*::", "")
+const NAME_AFTER = regex.compile("^\\s*((?:r#)?\\w+)", "")
+const PUB_PREFIX = regex.compile("^pub ", "")
+
+type Scope = { pub: bool, path: string[] }
+
+type Segment = { name: string, visibility: string, file: string, at: int }
+
+type ModulePath = { root: string, path: Segment[] }
+
+type Edit = { start: int, end: int, text: string }
+
+type Qualifier = { start: int, first: int, last: int, global: bool, plain: bool }
+
+type Removal = { edits: Edit[], keep: string | null }
+
+type Binding = { name: string | null, path: string, at: int, removal: Removal, whole: Edit, private: bool, within: [int, int] }
+
+type Place = { uses: [int, int][], start: int, indent: string, parent: int, glob: bool }
+
+type UseRef = { tail: string, visibility: string, attributes: string, binds: bool, container: [int, int], removal: Removal }
+
+type Reference = { at: int, scope: int, inert: bool, qualifier: Qualifier | null, use: UseRef | null }
+
+type Survey = { references: Reference[], places: Map<int, Place>, names: Map<string, string>, namesakes: int[], place: int }
+
+type Field = { name: string, visibility: int, at: int, start: int, end: int }
+
+type Modifier = { text: string, start: int, end: int }
+
+type Word = { word: string, at: int, root: bool }
+
+type Run = { start: int, end: int, ups: int }
+
+type Declared = { visibility: string, at: int }
+
+type Item = {
+  start: int,
+  end: int,
+  name: string,
+  nameAt: int,
+  visibility: Modifier,
+  fields: Modifier[],
+  words: Word[],
+  relative: Run[],
+  macros: [int, int][],
+  members: Map<int, bool>,
+  items: Map<string, Declared>,
+  imports: Binding[],
+  children: bool
+}
+
+type Mentions = { calls: int[], bodies: int[] }
+
+type Carried = { file: string, edit: Edit }
+
+type Route = { visibility: string, chain: string[] }
+
+type Owner = { path: Segment[], visibility: string }
+
+type Mover = { env: opsTypes.OpEnv, sourcePath: string, texts: Map<string, string>, modules: Map<string, ModulePath>, locations: Map<int, json.Value>, decided: Map<string, bool> }
+
+function refuse(message: string): lspServerManager.LspError {
+  return lspServerManager.failure(message)
+}
+
+function local(path: string[]): Scope {
+  return { pub: false, path }
+}
+
+function lastNewline(text: string, at: int): int {
+  if (at < 0) {
+    return text.startsWith("\n") ? 0 : -1
+  }
+  return text.lastIndexOf("\n", at)
+}
+
+function lineEnd(text: string, offset: int): int {
+  const next = text.indexOf("\n", offset)
+  return next < 0 ? text.length : next + 1
+}
+
+function indentAt(text: string, offset: int): string {
+  const line = text.slice(lastNewline(text, offset - 1) + 1)
+  const m = regex.find(LEADING_BLANKS, line, 0)
+  return m == null ? "" : line.slice(m.start, m.end)
+}
+
+function offsetAt(text: string, position: workspaceEditApply.Position): int {
+  let start = 0
+  for (let line = 0; line < position.line; line += 1) {
+    const next = text.indexOf("\n", start)
+    if (next < 0) {
+      return text.length
+    }
+    start = next + 1
+  }
+  return workspaceEditApply.unitsToBytes(text, start, text.length, math.max(0, position.character))
+}
+
+function positionAt(text: string, offset: int): workspaceEditApply.Position {
+  let line = 0
+  let from = 0
+  let at = text.indexOf("\n")
+  while (at >= 0 && at < offset) {
+    line += 1
+    from = at + 1
+    at = text.indexOf("\n", from)
+  }
+  return { line, character: workspaceEditApply.bytesToUnits(text, from, offset) }
+}
+
+function positionJson(p: workspaceEditApply.Position): string {
+  return `{"line":${p.line},"character":${p.character}}`
+}
+
+function nodeText(t: treesitter.Tree, i: int): string {
+  return i < 0 ? "" : t.text.slice(t.nodes[i].start, t.nodes[i].end)
+}
+
+function typeOf(t: treesitter.Tree, i: int): string {
+  return i < 0 ? "" : t.nodes[i].type
+}
+
+function parentOf(t: treesitter.Tree, i: int): int {
+  return i < 0 ? -1 : t.nodes[i].parent
+}
+
+function namedKids(t: treesitter.Tree, i: int): int[] {
+  return i < 0 ? [] : workspaceSyntax.namedKids(t, i)
+}
+
+function named(t: treesitter.Tree, i: int): int[] {
+  return namedKids(t, i).filter(child => !t.nodes[child].type.endsWith("comment"))
+}
+
+function lastOfList(list: int[]): int {
+  return list.length > 0 ? list[list.length - 1] : -1
+}
+
+function nodeAt(t: treesitter.Tree, offset: int): int {
+  let node = 0
+  while (true) {
+    let next = -1
+    for (const child of t.nodes[node].children) {
+      if (next < 0 && t.nodes[child].start <= offset && offset < t.nodes[child].end) {
+        next = child
+      }
+    }
+    if (next < 0) {
+      return node
+    }
+    node = next
+  }
+  return node
+}
+
+function enclosing(t: treesitter.Tree, i: int, types: string[]): int {
+  let up = parentOf(t, i)
+  while (up >= 0) {
+    if (types.includes(t.nodes[up].type)) {
+      return up
+    }
+    up = t.nodes[up].parent
+  }
+  return -1
+}
+
+function nameOf(t: treesitter.Tree, i: int): int {
+  if (i < 0 || !BINDERS.includes(t.nodes[i].type)) {
+    return -1
+  }
+  for (const child of namedKids(t, i)) {
+    if (t.nodes[child].type == "identifier" || t.nodes[child].type == "type_identifier") {
+      return child
+    }
+  }
+  return -1
+}
+
+function visibilityOf(t: treesitter.Tree, i: int): int {
+  for (const child of namedKids(t, i)) {
+    if (t.nodes[child].type == "visibility_modifier") {
+      return child
+    }
+  }
+  return -1
+}
+
+function holder(t: treesitter.Tree, i: int, types: string[]): int {
+  return types.includes(typeOf(t, i)) ? i : enclosing(t, i, types)
+}
+
+function pathOf(module: string[]): string {
+  return ["crate"].concat(module).join("::")
+}
+
+function same(a: Scope | null, b: Scope): bool {
+  if (a == null) {
+    return false
+  }
+  return a.pub || b.pub ? a.pub == b.pub : a.path.join("::") == b.path.join("::")
+}
+
+function covers(outer: Scope, inner: Scope): bool {
+  if (outer.pub) {
+    return true
+  }
+  if (inner.pub || outer.path.length > inner.path.length) {
+    return false
+  }
+  for (let i = 0; i < outer.path.length; i += 1) {
+    if (inner.path[i] != outer.path[i]) {
+      return false
+    }
+  }
+  return true
+}
+
+function compact(path: string): string {
+  return regex.replace(SPACES, regex.replace(PATH_SPACES, path, "::"), " ").trim()
+}
+
+function methods(text: string): string[] {
+  let found: string[] = []
+  for (const m of regex.all(METHOD_CALL, text)) {
+    const name = regex.group(m, text, 1) ?? ""
+    if (!found.includes(name)) {
+      found.push(name)
+    }
+  }
+  return found
+}
+
+function names(path: Segment[]): string[] {
+  return path.map(segment => segment.name)
+}
+
+function enclosingModules(t: treesitter.Tree, i: int): Segment[] {
+  let chain: Segment[] = []
+  let up = i
+  while (up >= 0) {
+    if (t.nodes[up].type == "mod_item") {
+      const nameNode = nameOf(t, up)
+      const segment: Segment = { name: nodeText(t, nameNode), visibility: nodeText(t, visibilityOf(t, up)), file: "", at: nameNode < 0 ? -1 : t.nodes[nameNode].start }
+      chain = [segment].concat(chain)
+    }
+    up = t.nodes[up].parent
+  }
+  return chain
+}
+
+function moduleItem(t: treesitter.Tree, i: int): int {
+  if (i < 0) {
+    return -1
+  }
+  return typeOf(t, parentOf(t, i)) == "source_file" || typeOf(t, parentOf(t, parentOf(t, i))) == "mod_item" ? nameOf(t, i) : -1
+}
+
+function scopeOf(visibility: string, module: string[]): Scope | null {
+  const text = visibility.trim()
+  if (text == "") {
+    return local(module)
+  }
+  if (text == "pub") {
+    return { pub: true, path: [] }
+  }
+  const m = regex.find(VISIBILITY_PATH, text, 0)
+  if (m == null) {
+    return null
+  }
+  const words = (regex.group(m, text, 1) ?? "").split("::").map(word => word.trim())
+  let scope: string[] = words[0] == "crate" ? [] : module.slice()
+  for (const word of words[0] == "crate" ? words.slice(1) : words) {
+    if (word == "super") {
+      if (scope.length == 0) {
+        return null
+      }
+      scope.pop()
+    } else if (word != "self") {
+      scope.push(word)
+    }
+  }
+  return local(scope)
+}
+
+function common(a: Scope, b: Scope): Scope {
+  if (a.pub || b.pub) {
+    return { pub: true, path: [] }
+  }
+  let i = 0
+  while (i < a.path.length && i < b.path.length && a.path[i] == b.path[i]) {
+    i += 1
+  }
+  return local(a.path.slice(0, i))
+}
+
+function spell(scope: Scope, module: string[]): string {
+  if (scope.pub) {
+    return "pub"
+  }
+  if (scope.path.length == module.length) {
+    return ""
+  }
+  if (scope.path.length == 0) {
+    return "pub(crate)"
+  }
+  if (scope.path.length == module.length - 1) {
+    return "pub(super)"
+  }
+  return `pub(in ${pathOf(scope.path)})`
+}
+
+function reach(path: Segment[]): Scope {
+  let scope: Scope = { pub: true, path: [] }
+  for (let i = 0; i < path.length; i += 1) {
+    const parent = names(path.slice(0, i))
+    const declared = scopeOf(path[i].visibility, parent) ?? local(parent)
+    if (scope.pub || !declared.pub && declared.path.length > scope.path.length) {
+      scope = declared
+    }
+  }
+  return scope
+}
+
+function absolute(path: string, module: string[], locals: string[]): string {
+  const head = regex.find(RELATIVE_HEAD, path, 0)
+  if (head != null) {
+    const ups = regex.all(SUPER_WORD, path.slice(0, head.end)).length
+    return ups > module.length ? path : `${pathOf(module.slice(0, module.length - ups))}::${path.slice(head.end)}`
+  }
+  const word = regex.find(FIRST_WORD, path, 0)
+  return locals.includes(word == null ? "" : path.slice(word.start, word.end)) ? `${pathOf(module)}::${path}` : path
+}
+
+function cut(text: string, start: int, end: int, pending: Edit[]): Edit {
+  const from = lastNewline(text, start - 1) + 1
+  if (text.slice(from, start).trim() != "" || text.slice(end, lineEnd(text, end)).trim() != "") {
+    return { start, end, text: "" }
+  }
+  let to = lineEnd(text, end)
+  const before = from == 0 ? "" : text.slice(lastNewline(text, from - 2) + 1, from)
+  const after = text.slice(to, lineEnd(text, to))
+  if (before.trim() == "" && after.trim() == "") {
+    if (to < text.length) {
+      to = lineEnd(text, to)
+    } else if (from > 0 && !pending.some(edit => edit.end == from)) {
+      return { start: from - before.length, end: to, text: "" }
+    }
+  }
+  return { start: from, end: to, text: "" }
+}
+
+function insertion(text: string, at: int, indent: string, lines: string[]): Edit {
+  const previous = text.slice(lastNewline(text, at - 2) + 1, at)
+  const next = text.slice(at, lineEnd(text, at))
+  const open = at == 0 || previous.trim() == "" || previous.trimEnd().endsWith("{")
+  const close = at == text.length || next.trim() == "" || next.trim().startsWith("}")
+  const body = lines.map(line => line.split("\n").map(part => `${indent}${part}\n`).join("")).join("\n")
+  return { start: at, end: at, text: `${open ? "" : "\n"}${body}${close ? "" : "\n"}` }
+}
+
+function qualifierBefore(text: string, at: int): Qualifier | null {
+  const floor = math.max(0, at - 400)
+  const window = text.slice(floor, at)
+  const chain = regex.find(QUALIFIER_CHAIN, window, 0)
+  if (chain == null) {
+    return null
+  }
+  const written = window.slice(chain.start, chain.end)
+  const start = at - written.length
+  const words = regex.all(QUALIFIER_WORD, written)
+  const firstWord = written.slice(words[0].start, words[0].end)
+  return { start, first: start + words[0].start, last: start + words[words.length - 1].start, global: written.startsWith("::"), plain: !["crate", "self", "super"].includes(firstWord) }
+}
+
+function attributesOf(t: treesitter.Tree, i: int): int[] {
+  const siblings = t.nodes[parentOf(t, i)]?.children ?? []
+  let found: int[] = []
+  let k = siblings.indexOf(i) - 1
+  while (k >= 0 && t.nodes[siblings[k]].type == "attribute_item") {
+    found = [siblings[k]].concat(found)
+    k -= 1
+  }
+  return found
+}
+
+function removal(t: treesitter.Tree, text: string, declaration: int, element: int): Removal {
+  const attributes = attributesOf(t, declaration)
+  const start = attributes.length > 0 ? t.nodes[attributes[0]].start : t.nodes[declaration].start
+  const end = t.nodes[declaration].end
+  const list = parentOf(t, element)
+  if (typeOf(t, list) != "use_list") {
+    return { edits: [cut(text, start, end, [])], keep: null }
+  }
+  const members = named(t, list)
+  if (members.length == 1) {
+    return removal(t, text, declaration, typeOf(t, parentOf(t, list)) == "scoped_use_list" ? parentOf(t, list) : list)
+  }
+  let other = -1
+  for (const member of members) {
+    if (other < 0 && member != element) {
+      other = member
+    }
+  }
+  if (members.length == 2 && typeOf(t, other) != "self") {
+    if (parentOf(t, list) != lastOfList(named(t, declaration))) {
+      return { edits: [{ start: t.nodes[list].start, end: t.nodes[list].end, text: nodeText(t, other) }], keep: null }
+    }
+    return { edits: [cut(text, start, end, [])], keep: text.slice(start, t.nodes[list].start) + nodeText(t, other) + text.slice(t.nodes[list].end, end) }
+  }
+  const tokens = t.nodes[list].children
+  const at = tokens.indexOf(element)
+  const after = tokens[at + 1] ?? -1
+  const next = tokens[at + 2] ?? -1
+  if (typeOf(t, after) == "," && next >= 0 && typeOf(t, next) != "}") {
+    return { edits: [{ start: t.nodes[element].start, end: t.nodes[next].start, text: "" }], keep: null }
+  }
+  if (typeOf(t, after) == ",") {
+    return { edits: [{ start: t.nodes[tokens[at - 1]].end, end: t.nodes[after].end, text: "" }], keep: null }
+  }
+  return { edits: [{ start: t.nodes[tokens[at - 2]].end, end: t.nodes[element].end, text: "" }], keep: null }
+}
+
+function lastSegment(t: treesitter.Tree, i: int): int {
+  return typeOf(t, i) == "scoped_identifier" ? lastSegment(t, lastOfList(namedKids(t, i))) : i
+}
+
+function joinPath(prefix: string, path: string): string {
+  return prefix != "" ? `${prefix}::${path}` : path
+}
+
+function visitBinding(t: treesitter.Tree, text: string, declaration: int, node: int, prefix: string, before: int, whole: Edit, isPrivate: bool, mut found: Binding[]) {
+  const within: [int, int] = [t.nodes[declaration].start, t.nodes[declaration].end]
+  function add(name: string | null, path: string, at: int, element: int) {
+    found.push({ name, path, at, removal: removal(t, text, declaration, element), whole, private: isPrivate, within })
+  }
+  const type = t.nodes[node].type
+  if (type == "use_as_clause") {
+    const parts = named(t, node)
+    const path = parts[0] ?? -1
+    const alias = nodeText(t, parts[1] ?? -1)
+    add(alias == "_" ? null : alias, `${joinPath(prefix, nodeText(t, path))} as ${alias}`, t.nodes[lastSegment(t, path)].start, node)
+  } else if (type == "scoped_use_list") {
+    let path = -1
+    let list = -1
+    for (const child of named(t, node)) {
+      if (path < 0 && typeOf(t, child) != "use_list") {
+        path = child
+      }
+      if (list < 0 && typeOf(t, child) == "use_list") {
+        list = child
+      }
+    }
+    for (const child of named(t, list)) {
+      visitBinding(t, text, declaration, child, joinPath(prefix, nodeText(t, path)), path >= 0 ? lastSegment(t, path) : before, whole, isPrivate, found)
+    }
+  } else if (type == "use_list") {
+    for (const child of named(t, node)) {
+      visitBinding(t, text, declaration, child, prefix, before, whole, isPrivate, found)
+    }
+  } else if (type == "use_wildcard") {
+    add(null, joinPath(prefix, nodeText(t, node)), t.nodes[node].start, node)
+  } else if (type == "self") {
+    if (before >= 0) {
+      add(nodeText(t, before), prefix, t.nodes[before].start, node)
+    }
+  } else {
+    const last = lastSegment(t, node)
+    add(nodeText(t, last), joinPath(prefix, nodeText(t, node)), t.nodes[last].start, node)
+  }
+}
+
+function bindings(t: treesitter.Tree, text: string, declaration: int): Binding[] {
+  let found: Binding[] = []
+  const attributes = attributesOf(t, declaration)
+  const whole = cut(text, attributes.length > 0 ? t.nodes[attributes[0]].start : t.nodes[declaration].start, t.nodes[declaration].end, [])
+  const isPrivate = nodeText(t, visibilityOf(t, declaration)) == ""
+  for (const argument of named(t, declaration)) {
+    if (typeOf(t, argument) != "visibility_modifier") {
+      visitBinding(t, text, declaration, argument, "", -1, whole, isPrivate, found)
+      return found
+    }
+  }
+  return found
+}
+
+function usesOf(t: treesitter.Tree, text: string, body: int): [int, int][] {
+  let out: [int, int][] = []
+  for (const child of namedKids(t, body)) {
+    if (t.nodes[child].type == "use_declaration") {
+      out.push([t.nodes[child].start, lineEnd(text, t.nodes[child].end)])
+    }
+  }
+  return out
+}
+
+function walkPlaces(t: treesitter.Tree, text: string, node: int, mut found: Map<int, Place>) {
+  for (const child of namedKids(t, node)) {
+    let body = -1
+    if (t.nodes[child].type == "mod_item") {
+      for (const kid of namedKids(t, child)) {
+        if (body < 0 && t.nodes[kid].type == "declaration_list") {
+          body = kid
+        }
+      }
+    }
+    if (body >= 0) {
+      const first = named(t, body)[0] ?? -1
+      const outer = enclosing(t, child, ["mod_item"])
+      let glob = false
+      for (const kid of namedKids(t, body)) {
+        if (t.nodes[kid].type == "use_declaration" && regex.test(SUPER_GLOB, nodeText(t, kid))) {
+          glob = true
+        }
+      }
+      found.set(t.nodes[child].start, { uses: usesOf(t, text, body), start: lineEnd(text, t.nodes[body].start), indent: first >= 0 ? indentAt(text, t.nodes[first].start) : `${indentAt(text, t.nodes[child].start)}    `, parent: outer < 0 ? -1 : t.nodes[outer].start, glob })
+    }
+    walkPlaces(t, text, child, found)
+  }
+}
+
+function places(t: treesitter.Tree, text: string): Map<int, Place> {
+  let found: Map<int, Place> = new Map()
+  let leading = -1
+  for (const child of namedKids(t, 0)) {
+    if (t.nodes[child].type == "inner_attribute_item" || regex.test(INNER_DOC, nodeText(t, child))) {
+      leading = child
+    } else {
+      break
+    }
+  }
+  found.set(-1, { uses: usesOf(t, text, 0), start: leading >= 0 ? lineEnd(text, t.nodes[leading].end) : 0, indent: "", parent: -1, glob: false })
+  walkPlaces(t, text, 0, found)
+  return found
+}
+
+function firstLeaf(t: treesitter.Tree, i: int): int {
+  const kids = namedKids(t, i)
+  return kids.length > 0 ? firstLeaf(t, kids[0]) : i
+}
+
+function lastLeaf(t: treesitter.Tree, i: int): int {
+  const kids = namedKids(t, i)
+  return kids.length > 0 ? lastLeaf(t, kids[kids.length - 1]) : i
+}
+
+function referenceAt(t: treesitter.Tree, text: string, name: string, at: int): Reference {
+  const token = nodeAt(t, at)
+  const module = enclosing(t, token, ["mod_item"])
+  const scope = module < 0 ? -1 : t.nodes[module].start
+  const inert = t.nodes[token].type.endsWith("comment") || enclosing(t, token, ["line_comment", "block_comment", "macro_definition"]) >= 0
+  const declaration = enclosing(t, token, ["use_declaration"])
+  if (declaration < 0) {
+    return { at, scope, inert, qualifier: inert ? null : qualifierBefore(text, at), use: null }
+  }
+  let element = token
+  while (parentOf(t, element) >= 0 && parentOf(t, element) != declaration && typeOf(t, parentOf(t, element)) != "use_list") {
+    element = parentOf(t, element)
+  }
+  let prefixes: int[] = []
+  let node = token
+  while (node >= 0 && node != declaration) {
+    const up = parentOf(t, node)
+    if (typeOf(t, up) == "scoped_identifier" && lastOfList(namedKids(t, up)) == node && namedKids(t, up).length > 1) {
+      prefixes.push(namedKids(t, up)[0])
+    }
+    if (typeOf(t, up) == "use_list" && typeOf(t, parentOf(t, up)) == "scoped_use_list" && named(t, parentOf(t, up)).length > 1) {
+      prefixes.push(named(t, parentOf(t, up))[0])
+    }
+    node = up
+  }
+  let argument = -1
+  for (const child of named(t, declaration)) {
+    if (argument < 0 && typeOf(t, child) != "visibility_modifier") {
+      argument = child
+    }
+  }
+  let qualifier: Qualifier | null = null
+  if (prefixes.length > 0) {
+    const outermost = firstLeaf(t, prefixes[prefixes.length - 1])
+    qualifier = { start: t.nodes[outermost].start, first: t.nodes[outermost].start, last: t.nodes[lastLeaf(t, prefixes[0])].start, global: nodeText(t, argument).startsWith("::"), plain: !["crate", "self", "super"].includes(t.nodes[outermost].type) }
+  }
+  const container = parentOf(t, declaration) >= 0 ? parentOf(t, declaration) : 0
+  let attributes = ""
+  for (const attribute of attributesOf(t, declaration)) {
+    attributes += `${nodeText(t, attribute)}\n`
+  }
+  const elementStart = t.nodes[element].start
+  const elementEnd = t.nodes[element].end
+  const binds = bindings(t, text, declaration).some(binding => binding.name == name && elementStart <= binding.at && binding.at < elementEnd)
+  return { at, scope, inert: false, qualifier, use: { tail: text.slice(t.nodes[token].start, elementEnd), visibility: nodeText(t, visibilityOf(t, declaration)), attributes, binds, container: [t.nodes[container].start, t.nodes[container].end], removal: removal(t, text, declaration, element) } }
+}
+
+function walkNamesakes(t: treesitter.Tree, node: int, name: string, offsets: int[], mut found: int[]) {
+  const type = t.nodes[node].type
+  if ((type == "identifier" || type == "type_identifier") && nodeText(t, node) == name && !offsets.includes(t.nodes[node].start) && enclosing(t, node, ["macro_definition"]) < 0) {
+    found.push(t.nodes[node].start)
+  }
+  for (const child of namedKids(t, node)) {
+    walkNamesakes(t, child, name, offsets, found)
+  }
+}
+
+function survey(t: treesitter.Tree, text: string, name: string, offsets: int[]): Survey {
+  const references = offsets.map(at => referenceAt(t, text, name, at))
+  let declared: Map<string, string> = new Map()
+  for (const node of namedKids(t, 0)) {
+    if (t.nodes[node].type == "use_declaration") {
+      for (const binding of bindings(t, text, node)) {
+        const bound = binding.name
+        if (bound != null && bound != "" && !offsets.includes(binding.at)) {
+          declared.set(bound, binding.path)
+        }
+      }
+    } else if (nameOf(t, node) >= 0) {
+      declared.set(nodeText(t, nameOf(t, node)), "")
+    }
+  }
+  let namesakes: int[] = []
+  walkNamesakes(t, 0, name, offsets, namesakes)
+  const top = named(t, 0)
+  let tests = -1
+  if (top.length > 0 && t.nodes[top[top.length - 1]].type == "mod_item") {
+    for (let i = 0; i < top.length - 1 && tests < 0; i += 1) {
+      const between = top.slice(i, top.length - 1)
+      if (between.every(n => t.nodes[n].type == "attribute_item") && between.some(n => regex.test(CFG_TEST, nodeText(t, n)))) {
+        tests = i
+      }
+    }
+  }
+  return { references, places: places(t, text), names: declared, namesakes, place: tests >= 0 ? lastNewline(text, t.nodes[top[tests]].start - 1) + 1 : text.length }
+}
+
+function walkMacros(t: treesitter.Tree, node: int, call: int, name: string, references: int[], mut found: Mentions) {
+  const inside = t.nodes[node].type == "macro_invocation" ? node : call
+  if (t.nodes[node].type == "identifier" && nodeText(t, node) == name && enclosing(t, node, ["token_tree"]) >= 0) {
+    if (enclosing(t, node, ["macro_definition"]) >= 0) {
+      found.bodies.push(t.nodes[node].start)
+    } else if (inside >= 0 && !references.includes(t.nodes[node].start) && !found.calls.includes(t.nodes[inside].start)) {
+      found.calls.push(t.nodes[inside].start)
+    }
+  }
+  for (const child of namedKids(t, node)) {
+    walkMacros(t, child, inside, name, references, found)
+  }
+}
+
+function macroMentions(t: treesitter.Tree, name: string, references: int[]): Mentions {
+  let found: Mentions = { calls: [], bodies: [] }
+  walkMacros(t, 0, -1, name, references, found)
+  return found
+}
+
+function rustFiles(dir: string, mut found: string[]) uses files fails lspServerManager.LspError {
+  const entries = files.list(dir) catch {
+    fail refuse(`EACCES: permission denied, scandir '${dir}'`)
+  }
+  for (const entry of entries) {
+    const path = paths.join(filesPath.style(), dir, entry.name)
+    if (entry.kind == "folder" && !entry.name.startsWith(".") && entry.name != "target" && !workspaceDiagnostics.IGNORED_WALK_DIRS.includes(entry.name)) {
+      rustFiles(path, found)
+    } else if (entry.kind == "file" && entry.name.endsWith(".rs")) {
+      found.push(path)
+    }
+  }
+}
+
+function fieldsOf(t: treesitter.Tree, struct: int): Field[] {
+  let found: Field[] = []
+  for (const list of namedKids(t, struct)) {
+    if (t.nodes[list].type == "field_declaration_list") {
+      for (const field of namedKids(t, list)) {
+        if (t.nodes[field].type != "field_declaration") {
+          continue
+        }
+        let name = ""
+        for (const kid of namedKids(t, field)) {
+          if (name == "" && t.nodes[kid].type == "field_identifier") {
+            name = nodeText(t, kid)
+          }
+        }
+        found.push({ name, visibility: visibilityOf(t, field), at: t.nodes[field].start, start: t.nodes[field].start, end: t.nodes[field].end })
+      }
+    }
+    if (t.nodes[list].type == "ordered_field_declaration_list") {
+      let pending = -1
+      for (const child of named(t, list)) {
+        if (t.nodes[child].type == "visibility_modifier") {
+          pending = child
+        } else if (t.nodes[child].type != "attribute_item") {
+          found.push({ name: String(found.length), visibility: pending, at: t.nodes[child].start, start: t.nodes[pending >= 0 ? pending : child].start, end: t.nodes[child].end })
+          pending = -1
+        }
+      }
+    }
+  }
+  return found
+}
+
+function inaccessibleMembers(t: treesitter.Tree, definitions: Map<int, bool>, filePath: string[], source: string[], target: string[]): string[] {
+  let out: string[] = []
+  for (const [offset, whole] of definitions) {
+    const node = nodeAt(t, offset)
+    const module = filePath.concat(names(enclosingModules(t, parentOf(t, node))))
+    const unseen = (visibility: string): bool => !covers(scopeOf(visibility, module) ?? local(module), local(target))
+    const declared = moduleItem(t, parentOf(t, node))
+    if (declared >= 0 && t.nodes[declared].start == offset && !same(local(module), local(source)) && unseen(nodeText(t, visibilityOf(t, parentOf(t, node))))) {
+      out.push(pathOf(module.concat([nodeText(t, declared)])))
+      continue
+    }
+    const struct = holder(t, node, ["struct_item"])
+    if (struct >= 0) {
+      const structName = nameOf(t, struct)
+      const all = fieldsOf(t, struct)
+      const fields = structName >= 0 && t.nodes[structName].start == offset ? whole ? all : [] : all.filter(field => field.start <= offset && offset < field.end)
+      for (const field of fields) {
+        if (unseen(nodeText(t, field.visibility))) {
+          out.push(`${structName >= 0 ? nodeText(t, structName) : "undefined"}.${field.name}`)
+        }
+      }
+      continue
+    }
+    const member = holder(t, node, ["function_item", "const_item", "type_item"])
+    const impl = member >= 0 && typeOf(t, parentOf(t, member)) == "declaration_list" ? parentOf(t, parentOf(t, member)) : -1
+    if (member < 0 || typeOf(t, impl) != "impl_item" || t.nodes[impl].children.some(child => t.nodes[child].type == "for") || !unseen(nodeText(t, visibilityOf(t, member)))) {
+      continue
+    }
+    let typeName = -1
+    for (const child of named(t, impl)) {
+      if (typeName < 0 && t.nodes[child].type != "type_parameters") {
+        typeName = child
+      }
+    }
+    out.push(`${nodeText(t, typeName)}::${nodeText(t, nameOf(t, member))}`)
+  }
+  return out
+}
+
+function spaceBefore(text: string, floor: int, at: int): int {
+  let k = at
+  while (k > floor && (text[k - 1] == " " || text[k - 1] == "\t" || text[k - 1] == "\n" || text[k - 1] == "\r" || text[k - 1] == "\x0b" || text[k - 1] == "\x0c")) {
+    k -= 1
+  }
+  return k
+}
+
+function spaceAfter(text: string, at: int): int {
+  let k = at
+  while (k < text.length && (text[k] == " " || text[k] == "\t" || text[k] == "\n" || text[k] == "\r" || text[k] == "\x0b" || text[k] == "\x0c")) {
+    k += 1
+  }
+  return k
+}
+
+function endsWithPath(text: string, floor: int, at: int): bool {
+  const k = spaceBefore(text, floor, at)
+  return k - 2 >= floor && text.slice(k - 2, k) == "::"
+}
+
+function walkItem(t: treesitter.Tree, text: string, start: int, nameNode: int, node: int, mut item: Item) {
+  const child = t.nodes[node]
+  if (child.type == "macro_invocation") {
+    item.macros.push([child.start, child.end])
+  }
+  if ((child.type == "identifier" || child.type == "type_identifier") && node != nameNode) {
+    item.words.push({ word: nodeText(t, node), at: child.start, root: !regex.test(ROOT_WORD, text.slice(math.max(start, child.start - 64), child.start)) })
+  }
+  const up = child.parent
+  const last = up >= 0 && lastOfList(named(t, up)) == node
+  if (child.type == "field_identifier" || child.type == "shorthand_field_identifier" || typeOf(t, up) == "field_expression" && last || typeOf(t, up) == "scoped_identifier" && last) {
+    item.members.set(child.start, item.members.get(child.start) ?? false)
+  }
+  if (typeOf(t, up) == "token_tree" && ["identifier", "integer_literal", "type_identifier"].includes(child.type)) {
+    const opened = spaceAfter(text, child.end)
+    const constructor = opened < text.length && (text[opened] == "(" || text[opened] == "{")
+    const k = spaceBefore(text, start, child.start)
+    if (constructor || k - 1 >= start && text[k - 1] == "." || endsWithPath(text, start, child.start)) {
+      item.members.set(child.start, constructor)
+    }
+  }
+  const head = ["call_expression", "struct_expression", "tuple_struct_pattern"].includes(child.type) ? named(t, node)[0] ?? -1 : -1
+  const built = head >= 0 && t.nodes[head].type.startsWith("scoped") ? lastOfList(named(t, head)) : head
+  if (built >= 0 && (t.nodes[built].type == "identifier" || t.nodes[built].type == "type_identifier")) {
+    item.members.set(t.nodes[built].start, true)
+  }
+  if ((child.type == "self" || child.type == "super") && enclosing(t, node, ["visibility_modifier"]) < 0) {
+    const window = text.slice(child.start, math.min(text.length, child.start + 4096))
+    const run = regex.find(RELATIVE_RUN, window, 0)
+    if (run != null && !endsWithPath(text, start, child.start) && !item.relative.some(r => r.start <= child.start && child.start < r.end)) {
+      item.relative.push({ start: child.start, end: child.start + run.end, ups: regex.all(SUPER_WORD, window.slice(0, run.end)).length })
+    }
+  }
+  for (const grand of child.children) {
+    walkItem(t, text, start, nameNode, grand, item)
+  }
+}
+
+function modifier(t: treesitter.Tree, text: string, found: int, at: int): Modifier {
+  if (found < 0) {
+    return { text: "", start: at, end: at }
+  }
+  return { text: nodeText(t, found), start: t.nodes[found].start, end: spaceAfter(text, t.nodes[found].end) }
+}
+
+function readItem(t: treesitter.Tree, text: string, offset: int): Item fails lspServerManager.LspError {
+  const top = namedKids(t, 0)
+  let node = -1
+  for (const n of top) {
+    if (node < 0 && t.nodes[n].start <= offset && offset < t.nodes[n].end) {
+      node = n
+    }
+  }
+  const nameNode = node >= 0 && ITEMS.includes(t.nodes[node].type) ? nameOf(t, node) : -1
+  if (node < 0 || nameNode < 0) {
+    fail refuse(prompts.RUST_MOVE_POINT_AT)
+  }
+  let start = t.nodes[node].start
+  for (let i = top.indexOf(node) - 1; i >= 0; i -= 1) {
+    const prior = top[i]
+    if (!["attribute_item", "line_comment", "block_comment"].includes(t.nodes[prior].type) || regex.test(INNER_DOC, nodeText(t, prior)) || text.slice(t.nodes[prior].end, start).split("\n").length > 2) {
+      break
+    }
+    start = t.nodes[prior].start
+  }
+  let fields: Modifier[] = []
+  if (t.nodes[node].type == "struct_item") {
+    for (const field of fieldsOf(t, node)) {
+      fields.push(modifier(t, text, field.visibility, field.at))
+    }
+  }
+  let item: Item = { start, end: t.nodes[node].end, name: nodeText(t, nameNode), nameAt: t.nodes[nameNode].start, visibility: modifier(t, text, visibilityOf(t, node), t.nodes[node].start), fields, words: [], relative: [], macros: [], members: new Map(), items: new Map(), imports: [], children: false }
+  walkItem(t, text, start, nameNode, node, item)
+  for (const other of top) {
+    if (other == node) {
+      continue
+    }
+    if (t.nodes[other].type == "use_declaration") {
+      item.imports = item.imports.concat(bindings(t, text, other))
+    }
+    if (t.nodes[other].type == "mod_item" && !namedKids(t, other).some(n => t.nodes[n].type == "declaration_list")) {
+      item.children = true
+    }
+    const binder = nameOf(t, other)
+    if (binder >= 0) {
+      item.items.set(nodeText(t, binder), { visibility: nodeText(t, visibilityOf(t, other)), at: t.nodes[binder].start })
+    }
+  }
+  return item
+}
+
+function parse(text: string): treesitter.Tree uses files, shell fails lspServerManager.LspError {
+  return refactorSyntax.parsed("rust", text) catch (e: refactorSyntax.SyntaxRefused) {
+    fail refuse(e.message)
+  }
+}
+
+function show(m: Mover, file: string): string uses files {
+  return opsShared.displayPathFor(m.env.cwd, file)
+}
+
+function readable(mut m: Mover, file: string): bool uses files, shell, random {
+  const known = m.decided.get(file)
+  if (known != null) {
+    return known
+  }
+  let input: Map<string, json.Value> = new Map()
+  input.set("filePath", file)
+  const decision = filesystem.checkReadPermissionForTool({ name: "LspMoveSymbol", path: file, seat: m.env.seat }, input, permissionDoor.toolPermissionContext())
+  const allow = decision.behavior == "allow" || decision.behavior == "ask" && file == m.sourcePath
+  m.decided.set(file, allow)
+  return allow
+}
+
+function readFile(file: string): string uses files fails lspServerManager.LspError {
+  try {
+    return files.read(file)
+  } catch (e: files.NotFound) {
+    fail refuse(`ENOENT: no such file or directory, open '${file}'`)
+  } catch {
+    fail refuse(`EACCES: permission denied, open '${file}'`)
+  }
+}
+
+function textOf(mut m: Mover, file: string): string uses files, shell, random fails lspServerManager.LspError {
+  if (!readable(m, file)) {
+    fail refuse(prompts.rustMoveMustRead(show(m, file)))
+  }
+  const known = m.texts.get(file)
+  if (known != null) {
+    return known
+  }
+  const read = readFile(file)
+  m.texts.set(file, read)
+  return read
+}
+
+function textDocument(file: string): string uses files, shell {
+  return `{"uri":${json.stringify(hostPaths.pathToFileURL(file))}}`
+}
+
+function request(mut w: lspServerManager.World, file: string, method: string, params: string): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
+  return lspServerManager.sendRequest(w, file, method, params).value
+}
+
+function links(found: json.Value): json.Value[] {
+  if (found == null) {
+    return []
+  }
+  return found.kind == "list" ? found.list : [found]
+}
+
+function fileOf(link: json.Value): string uses files {
+  if (link == null) {
+    return ""
+  }
+  const target = wirecore.text(link, "targetUri")
+  return hostPaths.foldDriveCase(opsShared.uriToFilePath(target != "" ? target : wirecore.text(link, "uri")))
+}
+
+function startOf(link: json.Value): workspaceEditApply.Position {
+  for (const key of ["targetSelectionRange", "range", "targetRange"]) {
+    const range = wirecore.at(link, key)
+    if (range != null) {
+      return workspaceEditApply.position(wirecore.at(range, "start"))
+    }
+  }
+  return { line: 0, character: 0 }
+}
+
+function definition(mut w: lspServerManager.World, mut m: Mover, file: string, offset: int): json.Value uses files, shell, network, clock, random fails lspServerManager.LspError {
+  const position = positionAt(textOf(m, file), offset)
+  return links(request(w, file, "textDocument/definition", `{"textDocument":${textDocument(file)},"position":${positionJson(position)}}`))[0] ?? null
+}
+
+function whole(mut m: Mover, link: json.Value, file: string): bool uses files, shell, random fails lspServerManager.LspError {
+  const range = wirecore.at(link, "targetRange") ?? wirecore.at(link, "range")
+  const text = textOf(m, file)
+  const end = positionAt(text, text.length)
+  if (range == null || fileOf(link) != file) {
+    return false
+  }
+  const first = workspaceEditApply.position(wirecore.at(range, "start"))
+  const last = workspaceEditApply.position(wirecore.at(range, "end"))
+  return first.line == 0 && first.character == 0 && last.line == end.line && last.character == end.character
+}
+
+function moduleOf(mut w: lspServerManager.World, mut m: Mover, file: string): ModulePath uses files, shell, network, clock, random fails lspServerManager.LspError {
+  const known = m.modules.get(file)
+  if (known != null) {
+    return known
+  }
+  let path: Segment[] = []
+  let current = file
+  while (true) {
+    const parents = links(request(w, current, "experimental/parentModule", `{"textDocument":${textDocument(current)},"position":{"line":0,"character":0}}`))
+    if (parents.length > 1) {
+      fail refuse(prompts.rustMoveManyParents(show(m, current)))
+    }
+    const declaring = fileOf(parents[0] ?? null)
+    if (!declaring.endsWith(".rs")) {
+      const found: ModulePath = { root: current, path }
+      m.modules.set(file, found)
+      return found
+    }
+    const source = textOf(m, declaring)
+    const at = offsetAt(source, startOf(parents[0]))
+    const tree = parse(source)
+    path = enclosingModules(tree, nodeAt(tree, at)).map(segment => ({ ...segment, file: declaring })).concat(path)
+    current = declaring
+  }
+  return { root: current, path }
+}
+
+function resolveUse(mut w: lspServerManager.World, mut m: Mover, at: int): json.Value uses files, shell, network, clock, random fails lspServerManager.LspError {
+  if (m.locations.has(at)) {
+    return m.locations.get(at) ?? null
+  }
+  const found = definition(w, m, m.sourcePath, at)
+  m.locations.set(at, found)
+  return found
+}
+
+function highlights(mut w: lspServerManager.World, m: Mover, source: string, at: int): int[] uses files, shell, network, clock fails lspServerManager.LspError {
+  let out: int[] = []
+  for (const link of links(request(w, m.sourcePath, "textDocument/documentHighlight", `{"textDocument":${textDocument(m.sourcePath)},"position":${positionJson(positionAt(source, at))}}`))) {
+    out.push(offsetAt(source, workspaceEditApply.position(wirecore.at(wirecore.at(link, "range"), "start"))))
+  }
+  return out
+}
+
+function boundBy(line: string): Binding | null uses files, shell fails lspServerManager.LspError {
+  const tree = parse(line)
+  return bindings(tree, line, namedKids(tree, 0)[0] ?? -1)[0] ?? null
+}
+
+function stem(file: string): string uses files {
+  const base = paths.basename(filesPath.style(), file)
+  return base.endsWith(".rs") ? base.slice(0, base.length - 3) : base
+}
+
+function identifierSpelling(name: string): bool uses files, shell {
+  const tree = refactorSyntax.parsed("rust", `fn check() { ${name}; }`) catch {
+    return false
+  }
+  let block = -1
+  for (const child of namedKids(tree, namedKids(tree, 0)[0] ?? -1)) {
+    if (block < 0 && tree.nodes[child].type == "block") {
+      block = child
+    }
+  }
+  const statement = namedKids(tree, block)[0] ?? -1
+  return typeOf(tree, statement) == "expression_statement" && typeOf(tree, namedKids(tree, statement)[0] ?? -1) == "identifier"
+}
+
+function addEdits(mut edits: Map<string, Edit[]>, file: string, list: Edit[]) {
+  edits.set(file, (edits.get(file) ?? []).concat(list))
+}
+
+function want(mut imports: Map<string, Map<int, string[]>>, file: string, key: int, line: string) {
+  let byScope = imports.get(file) ?? new Map()
+  let lines = byScope.get(key) ?? []
+  if (!lines.includes(line)) {
+    lines.push(line)
+  }
+  byScope.set(key, lines)
+  imports.set(file, byScope)
+}
+
+function placeImports(edits: Map<string, Edit[]>, file: string, current: string, place: Place, lines: string[]): Edit {
+  const gone = (edits.get(file) ?? []).filter(edit => edit.text == "" || edit.start < edit.end)
+  const alive = place.uses.filter(span => !gone.some(edit => edit.start <= span[0] && span[1] <= edit.end))
+  const at = alive.length > 0 ? alive[alive.length - 1][1] : place.uses.length > 0 ? place.uses[0][0] : place.start
+  return insertion(current, at, place.indent, lines)
+}
+
+function textEdits(current: string, list: Edit[]): string {
+  return `[${list.map(edit => `{"range":{"start":${positionJson(positionAt(current, edit.start))},"end":${positionJson(positionAt(current, edit.end))}},"newText":${json.stringify(edit.text)}}`).join(",")}]`
+}
+
+function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destination: string, snapshots: Map<string, string>): json.Value uses files, shell, network, clock, random fails lspServerManager.LspError {
+  const style = filesPath.style()
+  const sourcePath = hostPaths.foldDriveCase(env.absolutePath)
+  const target = hostPaths.foldDriveCase(destination)
+  let texts: Map<string, string> = new Map()
+  for (const [file, text] of snapshots) {
+    texts.set(hostPaths.foldDriveCase(file), text)
+  }
+  let m: Mover = { env, sourcePath, texts, modules: new Map(), locations: new Map(), decided: new Map() }
+  const server = lspServerManager.getServerForFile(w, sourcePath)
+  if (server >= 0 && w.servers[server].rust) {
+    lspServerInstance.waitForIndex(w, server)
+  }
+  const source = textOf(m, sourcePath)
+  const sourceTree = parse(source)
+  const item = readItem(sourceTree, source, offsetAt(source, { line: (env.input.line ?? 1) - 1, character: (env.input.character ?? 1) - 1 }))
+  const from = moduleOf(w, m, sourcePath)
+  const a = names(from.path)
+  let fresh = false
+  files.stat(target) catch {
+    fresh = true
+  }
+  let to: ModulePath = from
+  if (fresh) {
+    const own = stem(sourcePath)
+    const folder = ["lib", "main", "mod"].includes(own) ? paths.dirname(style, sourcePath) : paths.join(style, paths.dirname(style, sourcePath), own)
+    const name = stem(target)
+    if (target != paths.join(style, folder, `${name}.rs`) || !regex.test(IDENTIFIER, name) || name == "_") {
+      fail refuse(prompts.rustMoveNoSuchModule(show(m, target), show(m, paths.join(style, folder, "helpers.rs"))))
+    }
+    if (!identifierSpelling(name)) {
+      fail refuse(prompts.RUST_MOVE_KEYWORD)
+    }
+    if (name == item.name || item.items.has(name)) {
+      fail refuse(prompts.rustMoveNameTaken(item.name, show(m, sourcePath)))
+    }
+    to = { root: from.root, path: from.path.concat([{ name, visibility: item.visibility.text, file: "", at: -1 }]) }
+  } else {
+    textOf(m, target)
+    to = moduleOf(w, m, target)
+    if (to.root != from.root) {
+      fail refuse(prompts.rustMoveOtherCrate(show(m, target), show(m, sourcePath)))
+    }
+  }
+  const t = names(to.path)
+  const tPath = pathOf(t)
+  const declaredScope = scopeOf(item.visibility.text, a)
+  if (declaredScope == null) {
+    fail refuse(prompts.rustMoveVisibility(item.visibility.text))
+  }
+  const scope = declaredScope
+  const seen = reach(from.path)
+  const visible = scope.pub ? seen : seen.pub || scope.path.length > seen.path.length ? scope : seen
+  if (!covers(reach(to.path), visible)) {
+    fail refuse(prompts.rustMoveUnreachable(item.name, tPath))
+  }
+  const references = links(request(w, sourcePath, "textDocument/references", `{"textDocument":${textDocument(sourcePath)},"position":${positionJson(positionAt(source, item.nameAt))},"context":{"includeDeclaration":false}}`))
+  let byFile: Map<string, int[]> = new Map()
+  byFile.set(sourcePath, [])
+  if (!fresh) {
+    byFile.set(target, [])
+  }
+  for (const link of references) {
+    const file = fileOf(link)
+    const range = wirecore.at(link, "range")
+    if (file.endsWith(".rs") && range != null) {
+      let offsets = byFile.get(file) ?? []
+      offsets.push(offsetAt(textOf(m, file), workspaceEditApply.position(wirecore.at(range, "start"))))
+      byFile.set(file, offsets)
+    }
+  }
+  const inItem = (at: int): bool => item.start <= at && at < item.end
+  let unreadable: string[] = []
+  let unexpanded: string[] = []
+  let carried: Carried[] = []
+  const folderConfigured = server >= 0 ? w.servers[server].config.workspaceFolder : ""
+  let workspace: string[] = []
+  rustFiles(hostPaths.foldDriveCase(folderConfigured != "" ? folderConfigured : env.cwd), workspace)
+  for (const file of workspace) {
+    if (!readable(m, file)) {
+      unreadable.push(show(m, file))
+      continue
+    }
+    const current = m.texts.get(file) ?? readFile(file)
+    if (!current.includes(item.name)) {
+      continue
+    }
+    const tree = refactorSyntax.parsed("rust", current) catch {
+      fail refuse(prompts.rustMoveUnconfirmedSyntax(show(m, file), item.name))
+    }
+    const mentions = macroMentions(tree, item.name, byFile.get(file) ?? [])
+    for (const at of mentions.calls) {
+      const expanded = request(w, file, "rust-analyzer/expandMacro", `{"textDocument":${textDocument(file)},"position":${positionJson(positionAt(current, at))}}`)
+      if (expanded == null) {
+        unexpanded.push(`${show(m, file)}:${positionAt(current, at).line + 1}`)
+      }
+    }
+    if (mentions.bodies.length == 0 || moduleOf(w, m, file).root != from.root) {
+      continue
+    }
+    for (const at of mentions.bodies) {
+      if (regex.test(MACRO_PREFIX, current.slice(math.max(0, at - 8), at))) {
+        continue
+      }
+      const window = current.slice(math.max(0, at - 400), at)
+      const found = regex.find(CRATE_PATH, window, 0)
+      if (found == null) {
+        fail refuse(prompts.rustMoveMacroBody(show(m, file), positionAt(current, at).line + 1, item.name, a.map(word => `${word}::`).join("")))
+      }
+      const head = regex.group(found, window, 1) ?? ""
+      const middle = regex.group(found, window, 2) ?? ""
+      if (middle.split("::").map(word => word.trim()).filter(word => word != "").join("::") != a.join("::")) {
+        continue
+      }
+      if (file == sourcePath && inItem(at)) {
+        fail refuse(prompts.rustMoveMacroNamesItself(item.name))
+      }
+      carried.push({ file, edit: { start: at - (found.end - found.start) + head.length, end: at, text: `${t.map(word => `::${word}`).join("")}::` } })
+    }
+  }
+  if (unreadable.length > 0) {
+    unreadable.sort()
+    fail refuse(prompts.rustMoveUnreadable(item.name, unreadable.slice(0, 3).join(", "), unreadable.length - 3))
+  }
+  if (unexpanded.length > 0) {
+    fail refuse(prompts.rustMoveUnexpanded(unexpanded.join(", "), item.name))
+  }
+  let publicPath = scope.pub && seen.pub
+  for (let depth = a.length - 1; depth >= 0; depth -= 1) {
+    const direct = depth == a.length - 1
+    if (!direct && (!scope.pub || publicPath || from.path[depth + 1].visibility != "pub")) {
+      break
+    }
+    const declared = from.path[depth].file
+    const position = positionAt(textOf(m, declared), from.path[depth].at)
+    for (const link of links(request(w, declared, "textDocument/references", `{"textDocument":${textDocument(declared)},"position":${positionJson(position)},"context":{"includeDeclaration":false}}`))) {
+      const file = fileOf(link)
+      const range = wirecore.at(link, "range")
+      if (!file.endsWith(".rs") || range == null) {
+        continue
+      }
+      const current = textOf(m, file)
+      const end = offsetAt(current, workspaceEditApply.position(wirecore.at(range, "end")))
+      const rest = current.slice(end, math.min(current.length, end + 4096))
+      const glob = regex.test(GLOB_AFTER, rest)
+      if (!glob && (publicPath || !scope.pub || regex.test(PATH_AFTER, rest))) {
+        continue
+      }
+      const tree = parse(current)
+      const declaration = enclosing(tree, nodeAt(tree, end - 1), ["use_declaration"])
+      if (declaration < 0 || visibilityOf(tree, declaration) < 0) {
+        continue
+      }
+      const linkStart = offsetAt(current, workspaceEditApply.position(wirecore.at(range, "start")))
+      if (!glob && !bindings(tree, current, declaration).some(binding => binding.at == linkStart)) {
+        continue
+      }
+      const route: Route = { visibility: nodeText(tree, visibilityOf(tree, declaration)), chain: names(enclosingModules(tree, parentOf(tree, declaration))) }
+      if (scope.pub && route.visibility == "pub") {
+        publicPath = true
+        continue
+      }
+      if (!direct || !glob) {
+        continue
+      }
+      const there = names(moduleOf(w, m, file).path).concat(route.chain)
+      if (covers(scope, local(there))) {
+        fail refuse(prompts.rustMoveGlobReexport(show(m, file), positionAt(current, end).line + 1, pathOf(a), item.name))
+      }
+    }
+  }
+  const reexport = publicPath ? `pub use ${tPath}::${item.name};` : ""
+  let surveys: Map<string, Survey> = new Map()
+  for (const [file, offsets] of byFile) {
+    const current = textOf(m, file)
+    surveys.set(file, survey(parse(current), current, item.name, offsets))
+  }
+  let edits: Map<string, Edit[]> = new Map()
+  for (const row of carried) {
+    addEdits(edits, row.file, [row.edit])
+  }
+  let imports: Map<string, Map<int, string[]>> = new Map()
+  let within: Edit[] = []
+  let external: string[] = []
+  let rootOf: Map<string, string> = new Map()
+  rootOf.set(sourcePath, from.root)
+  for (const [file, found] of surveys) {
+    for (const reference of found.references) {
+      const own = file == sourcePath && inItem(reference.at)
+      if (own && reference.use != null) {
+        fail refuse(prompts.rustMoveImportsItself(item.name))
+      }
+      const qualifier = reference.qualifier
+      if (reference.inert || qualifier == null) {
+        continue
+      }
+      const last = definition(w, m, file, qualifier.last)
+      if (!whole(m, last, sourcePath)) {
+        continue
+      }
+      let crate: json.Value = null
+      if (qualifier.plain) {
+        crate = qualifier.first == qualifier.last ? last : definition(w, m, file, qualifier.first)
+      }
+      const outside = file != sourcePath && whole(m, crate, from.root)
+      if (outside && !external.includes(file)) {
+        external.push(file)
+      }
+      let head = tPath
+      if (outside) {
+        const written = textOf(m, file)
+        const word = regex.find(FIRST_WORD, written.slice(qualifier.first, math.min(written.length, qualifier.first + 256)), 0)
+        const spelled = word == null ? "" : written.slice(qualifier.first + word.start, qualifier.first + word.end)
+        head = `${qualifier.global ? "::" : ""}${spelled}${tPath.slice("crate".length)}`
+      }
+      const use = reference.use
+      if (use != null) {
+        addEdits(edits, file, use.removal.edits)
+        const keep = use.removal.keep
+        if (keep != null) {
+          want(imports, file, reference.scope, keep)
+        }
+        const home = file == target && reference.scope == -1 && use.binds
+        if (home && ![item.name, `${item.name} as ${item.name}`].includes(compact(use.tail))) {
+          fail refuse(prompts.rustMoveTargetImports(show(m, target), use.tail, pathOf(a)))
+        }
+        if (!home) {
+          want(imports, file, reference.scope, `${use.attributes}${use.visibility != "" ? `${use.visibility} ` : ""}use ${head}::${use.tail};`)
+        }
+      } else if (own) {
+        within.push({ start: qualifier.start, end: reference.at, text: `${head}::` })
+      } else {
+        addEdits(edits, file, [{ start: qualifier.start, end: reference.at, text: `${head}::` }])
+      }
+    }
+    for (const reference of found.references) {
+      if (reference.inert || reference.qualifier != null || reference.use != null || file == target || file == sourcePath && inItem(reference.at)) {
+        continue
+      }
+      const at = reference.at
+      if (found.references.some(other => other.use != null && other.use.binds && other.use.container[0] <= at && at < other.use.container[1])) {
+        continue
+      }
+      if (!rootOf.has(file)) {
+        rootOf.set(file, moduleOf(w, m, file).root)
+      }
+      if (rootOf.get(file) != from.root) {
+        fail refuse(prompts.rustMoveForeignGlob(show(m, file), item.name))
+      }
+      want(imports, file, reference.scope, file == sourcePath && reference.scope == -1 && reexport != "" ? reexport : `use ${tPath}::${item.name};`)
+    }
+  }
+  if (reexport != "") {
+    want(imports, sourcePath, -1, reexport)
+  }
+  if (external.length > 0 && (!reach(to.path).pub || !scope.pub)) {
+    fail refuse(prompts.rustMoveNotPublic(external.map(file => show(m, file)).join(", "), item.name, tPath))
+  }
+  let hidden: string[] = []
+  for (const run of item.relative) {
+    if (within.some(edit => edit.start == run.start)) {
+      continue
+    }
+    if (run.ups > a.length) {
+      fail refuse(prompts.rustMoveSuperAboveRoot(item.name))
+    }
+    const depth = a.length - run.ups
+    const parent = a.slice(0, depth)
+    const following = source.slice(run.end, math.min(source.length, run.end + 256))
+    const nameMatch = regex.find(NAME_AFTER, following, 0)
+    const name = nameMatch == null ? "" : regex.group(nameMatch, following, 1) ?? ""
+    if (depth < from.path.length && name != "" && !covers(local(parent), local(t))) {
+      const child = from.path[depth]
+      const current = textOf(m, child.file)
+      const tree = parse(current)
+      const declaration = enclosing(tree, nodeAt(tree, child.at), ["mod_item"])
+      let visibility: string | null = null
+      for (const sibling of namedKids(tree, parentOf(tree, declaration))) {
+        if (visibility == null && (nodeText(tree, nameOf(tree, sibling)) == name && nameOf(tree, sibling) >= 0 || tree.nodes[sibling].type == "use_declaration" && bindings(tree, current, sibling).some(binding => binding.name == name))) {
+          visibility = nodeText(tree, visibilityOf(tree, sibling))
+        }
+      }
+      if (!covers(reach(from.path.slice(0, depth)), local(t)) || visibility != null && !covers(scopeOf(visibility, parent) ?? local(parent), local(t))) {
+        hidden.push(pathOf(parent.concat([name])))
+      }
+    }
+    within.push({ start: run.start, end: run.end, text: `${pathOf(parent)}::` })
+  }
+  function moved(visibility: string): string {
+    const needed = common(scopeOf(visibility, a) ?? local(a), local(t))
+    return same(scopeOf(visibility, t), needed) ? visibility : spell(needed, t)
+  }
+  for (const field of [item.visibility].concat(item.fields)) {
+    const next = moved(field.text)
+    if (next != field.text) {
+      within.push({ start: field.start, end: field.end, text: next != "" ? `${next} ` : "" })
+    }
+  }
+  let qualified: int[] = []
+  if (item.imports.some(binding => binding.path.endsWith("*"))) {
+    for (const word of item.words) {
+      if (!word.root || word.word == item.name || item.items.has(word.word) || item.imports.some(binding => binding.name == word.word)) {
+        continue
+      }
+      const found = resolveUse(w, m, word.at)
+      const file = fileOf(found)
+      if (found == null || !workspace.includes(file)) {
+        continue
+      }
+      const current = textOf(m, file)
+      const offset = offsetAt(current, startOf(found))
+      if (file == sourcePath && inItem(offset)) {
+        continue
+      }
+      const origin = moduleOf(w, m, file)
+      if (origin.root != from.root) {
+        continue
+      }
+      const tree = parse(current)
+      const declared = parentOf(tree, nodeAt(tree, offset))
+      if (declared < 0 || nodeText(tree, moduleItem(tree, declared)) != word.word || moduleItem(tree, declared) < 0) {
+        continue
+      }
+      const owner: Owner = { path: origin.path.concat(enclosingModules(tree, parentOf(tree, declared))), visibility: nodeText(tree, visibilityOf(tree, declared)) }
+      const path = names(owner.path)
+      const prefix = `${pathOf(path)}::`
+      if (!covers(reach(owner.path), local(t)) || !covers(scopeOf(owner.visibility, path) ?? local(path), local(t))) {
+        hidden.push(prefix + word.word)
+      }
+      qualified.push(word.at)
+      within.push({ start: word.at, end: word.at, text: prefix })
+    }
+  }
+  let body = source.slice(item.start, item.end)
+  for (const edit of within.sorted((x, y) => y.start - x.start)) {
+    body = body.slice(0, edit.start - item.start) + edit.text + body.slice(edit.end - item.start)
+  }
+  let needs: string[] = []
+  for (const [name, declared] of item.items) {
+    if (!item.words.some(word => word.word == name)) {
+      continue
+    }
+    const uses = highlights(w, m, source, declared.at).filter(inItem)
+    if (uses.length == 0) {
+      continue
+    }
+    const reachable = scopeOf(declared.visibility, a)
+    if (reachable == null || !covers(reachable, local(t))) {
+      hidden.push(name)
+    } else if (uses.some(at => qualifierBefore(source, at) == null)) {
+      needs.push(`use ${pathOf(a.concat([name]))};`)
+    }
+  }
+  let definitions: Map<string, Map<int, bool>> = new Map()
+  for (const [at, wholeItem] of item.members) {
+    const found = resolveUse(w, m, at)
+    const file = fileOf(found)
+    if (found == null || file != sourcePath && !workspace.includes(file)) {
+      continue
+    }
+    const offset = offsetAt(textOf(m, file), startOf(found))
+    if (file == sourcePath && inItem(offset)) {
+      continue
+    }
+    let offsets = definitions.get(file) ?? new Map()
+    offsets.set(offset, (offsets.get(offset) ?? false) || wholeItem)
+    definitions.set(file, offsets)
+  }
+  for (const [file, offsets] of definitions) {
+    const origin = moduleOf(w, m, file)
+    if (origin.root != from.root) {
+      continue
+    }
+    for (const member of inaccessibleMembers(parse(textOf(m, file)), offsets, names(origin.path), a, t)) {
+      if (!hidden.includes(member)) {
+        hidden.push(member)
+      }
+    }
+  }
+  if (hidden.length > 0) {
+    fail refuse(prompts.rustMoveHidden(item.name, hidden.join(", "), tPath, hidden.length > 1))
+  }
+  if (needs.length > 0 && !covers(reach(from.path), local(t))) {
+    fail refuse(prompts.rustMoveCannotName(tPath, pathOf(a), item.name))
+  }
+  let unused: Map<string, Binding[]> = new Map()
+  let generated = 0
+  for (const binding of item.imports) {
+    if (binding.path.endsWith("*")) {
+      continue
+    }
+    const uses = highlights(w, m, source, binding.at).filter(at => (at < binding.within[0] || at >= binding.within[1]) && qualifierBefore(source, at) == null)
+    const inside = uses.filter(inItem)
+    if (inside.length == 0 && uses.length == 0 && generated == 0) {
+      generated = 2
+      for (const span of item.macros) {
+        if (generated == 2) {
+          const expanded = request(w, sourcePath, "rust-analyzer/expandMacro", `{"textDocument":${textDocument(sourcePath)},"position":${positionJson(positionAt(source, span[0]))}}`)
+          const expansion = wirecore.text(expanded, "expansion")
+          const written = methods(source.slice(span[0], span[1]))
+          if (expansion == "" || methods(expansion).some(name => !written.includes(name))) {
+            generated = 1
+          }
+        }
+      }
+    }
+    if (inside.length > 0 || uses.length == 0 && generated == 1) {
+      needs.push(`use ${absolute(binding.path, a, [...item.items.keys()])};`)
+    }
+    if (inside.length > 0 && inside.length == uses.length && binding.private && !item.children) {
+      const key = `${binding.within[0]},${binding.within[1]}`
+      unused.set(key, (unused.get(key) ?? []).concat([binding]))
+    }
+  }
+  for (const [key, list] of unused) {
+    const all = item.imports.filter(binding => `${binding.within[0]},${binding.within[1]}` == key)
+    if (list.length == all.length) {
+      addEdits(edits, sourcePath, [list[0].whole])
+    } else if (list.length == 1) {
+      addEdits(edits, sourcePath, list[0].removal.edits)
+      const keep = list[0].removal.keep
+      if (keep != null) {
+        want(imports, sourcePath, -1, keep)
+      }
+    }
+  }
+  const targetSurvey = fresh ? null : surveys.get(target)
+  let conflicts: string[] = []
+  let kept: string[] = []
+  for (const line of needs) {
+    const binding = boundBy(line)
+    const bound = binding?.name ?? null
+    const existing = bound != null && bound != "" && targetSurvey != null ? targetSurvey.names.get(bound) : null
+    if (existing == null) {
+      if (!kept.includes(line)) {
+        kept.push(line)
+      }
+    } else if (binding != null && bound != null) {
+      let locals: string[] = []
+      if (targetSurvey != null) {
+        for (const [word, path] of targetSurvey.names) {
+          if (path == "") {
+            locals.push(word)
+          }
+        }
+      }
+      if (compact(existing != "" ? absolute(existing, t, locals) : `${tPath}::${bound}`) != compact(binding.path) && !conflicts.includes(bound)) {
+        conflicts.push(bound)
+      }
+    }
+  }
+  if (targetSurvey != null) {
+    if (targetSurvey.names.has(item.name) && !conflicts.includes(item.name)) {
+      conflicts.push(item.name)
+    }
+    let imported: string[] = []
+    for (const line of needs) {
+      imported.push(boundBy(line)?.name ?? "")
+    }
+    let checked: string[] = []
+    for (const word of item.words) {
+      if (!word.root || qualified.includes(word.at) || checked.includes(word.word)) {
+        continue
+      }
+      checked.push(word.word)
+      if (word.word == item.name || imported.includes(word.word) || !targetSurvey.names.has(word.word)) {
+        continue
+      }
+      const resolved = resolveUse(w, m, word.at)
+      if ((resolved == null || fileOf(resolved) != sourcePath || !inItem(offsetAt(source, startOf(resolved)))) && !conflicts.includes(word.word)) {
+        conflicts.push(word.word)
+      }
+    }
+    const current = textOf(m, target)
+    for (const at of targetSurvey.namesakes) {
+      const resolved = definition(w, m, target, at)
+      const start = resolved != null && fileOf(resolved) == target ? offsetAt(current, startOf(resolved)) : -1
+      let inner = false
+      if (start >= 0) {
+        const tree = parse(current)
+        inner = enclosing(tree, nodeAt(tree, start), ["function_item", "closure_expression"]) >= 0
+      }
+      if (start != at && !inner && !conflicts.includes(item.name)) {
+        conflicts.push(item.name)
+      }
+    }
+  }
+  if (conflicts.length > 0) {
+    fail refuse(prompts.rustMoveConflicts(show(m, target), conflicts.join(", "), conflicts.length > 1))
+  }
+  addEdits(edits, sourcePath, [fresh ? { start: item.start, end: item.end, text: `${item.visibility.text != "" ? `${item.visibility.text} ` : ""}mod ${t[t.length - 1]};` } : cut(source, item.start, item.end, edits.get(sourcePath) ?? [])])
+  for (const [file, byScope] of imports) {
+    const current = textOf(m, file)
+    const placesOf = surveys.get(file)?.places ?? new Map()
+    for (const [key, lines] of byScope) {
+      const place = placesOf.get(key)
+      if (place == null) {
+        continue
+      }
+      const above = byScope.get(place.parent) ?? []
+      const needed = place.glob ? lines.filter(line => !above.some(other => regex.replace(PUB_PREFIX, other, "") == line)) : lines
+      if (needed.length > 0) {
+        addEdits(edits, file, [placeImports(edits, file, current, place, needed)])
+      }
+    }
+  }
+  if (fresh) {
+    addEdits(edits, target, [{ start: 0, end: 0, text: `${kept.map(line => `${line}\n\n`).join("")}${body}\n` }])
+  } else if (targetSurvey != null) {
+    const current = textOf(m, target)
+    const top = targetSurvey.places.get(-1)
+    if (kept.length > 0 && top != null) {
+      addEdits(edits, target, [placeImports(edits, target, current, top, kept)])
+    }
+    const place = targetSurvey.place
+    addEdits(edits, target, [place < current.length ? { start: place, end: place, text: `${body}\n\n` } : { start: current.length, end: current.length, text: `${current == "" ? "" : current.endsWith("\n") ? "\n" : "\n\n"}${body}\n` }])
+  }
+  let changes: string[] = []
+  for (const [file, list] of edits) {
+    if (fresh && file == target) {
+      continue
+    }
+    changes.push(`${json.stringify(hostPaths.pathToFileURL(file))}:${textEdits(textOf(m, file), list)}`)
+  }
+  let answer = `{"changes":{${changes.join(",")}}}`
+  if (fresh) {
+    const uri = json.stringify(hostPaths.pathToFileURL(target))
+    const created = (edits.get(target) ?? []).map(edit => `{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":${json.stringify(edit.text)}}`).join(",")
+    answer = `{"changes":{${changes.join(",")}},"documentChanges":[{"kind":"create","uri":${uri}},{"textDocument":{"uri":${uri},"version":null},"edits":[${created}]}]}`
+  }
+  return json.parse(answer) catch (e) {
+    fail refuse(`${e}`)
+  }
+}
