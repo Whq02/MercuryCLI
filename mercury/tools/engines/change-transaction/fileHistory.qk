@@ -491,3 +491,17 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
       return restoreRefused("restore-failed", outcome.divergedPaths, `the restore was interrupted: ${outcome.landedPaths.length} file(s) restored, ${listPaths(outcome.divergedPaths)} could not be put back without overwriting later bytes (${outcome.reason}) — the tree is mixed; check those files by hand`)
   }
 }
+
+function bringBackups(names: string[], from: string, to: string) uses files, shell {
+  for (const name of names) {
+    const target = `${backupDirectory(to)}/${name}`
+    files.stat(target) catch {
+      const text = files.read(`${backupDirectory(from)}/${name}`) catch {
+        continue
+      }
+      ledger.ensured(backupDirectory(to))
+      files.write(target, text) catch {}
+      continue
+    }
+  }
+}
