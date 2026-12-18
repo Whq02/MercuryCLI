@@ -734,3 +734,34 @@ src/screen/widgets/components.tsx -> mercury/screen/widgets/widgetsComponents.qk
 src/screen/cockpit/freshness.ts -> mercury/screen/cockpit/freshness.qk
 src/screen/composer/tokenBudgetMentions.ts -> mercury/screen/composer/tokenBudgetMentions.qk
 src/screen/spinner/seatClock.ts -> mercury/chat.qk (folded: a turn woken from waiting on crewmates keeps its start and its counts; the time paused on a permission card is not taken off yet)
+src/screen/chat/Chat.tsx -> mercury/screen/chat/Chat.qk
+src/screen/chat/ChatKeys.tsx -> mercury/screen/chat/ChatKeys.qk
+src/screen/chat/chatMessagesList.tsx -> mercury/screen/messages/Messages.qk (folded)
+src/screen/chat/chatTree.tsx -> not needed: the screen library composes the chat; Chat.qk and fullscreen-layout/frame.qk draw it
+src/screen/chat/chatBottomSlot.tsx -> mercury/screen/fullscreen-layout/frame.qk (folded: the composer, the card or the dialog under the conversation)
+src/screen/chat/focusedDialog.ts -> not needed: a type; the composer's own state names the dialog it shows
+src/screen/chat/screen.ts -> not needed: a type
+src/screen/chat/sessionShapes.ts -> not needed: a type
+src/screen/chat/limits.ts -> mercury/screen/chat/SwitchboardTagBar.qk (folded: STATUS_ROW_RECEIPT_MS)
+src/screen/chat/toolJsxArbitration.ts -> not needed: no tool of ours draws a frame of its own into the chat
+src/screen/chat/useChatTools.ts -> not needed: tools.qk assembles each turn's tool pool and the MCP notices come from integrations/mcp
+src/screen/chat/useMergedTools.ts -> not needed: tools.qk assembles each turn's tool pool
+src/screen/chat/useChatDraft.ts -> mercury/screen/chat/Chat.qk (folded: the draft saved and given back with promptDraft)
+src/screen/chat/useChatSession.ts -> mercury/screen/chat/useChatSession.qk
+src/screen/chat/useGlobalKeybindings.tsx -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/chat/useCommandKeybindings.tsx -> mercury/screen/composer/composer.qk (folded: a key bound to command:NAME runs the command)
+src/screen/messages/OffscreenFreeze.tsx -> not needed: the screen library draws only what changed
+src/screen/messages/TranscriptScope.tsx -> mercury/screen/messages/Messages.qk (folded: a crewmate that joined the board draws no group row of its own)
+src/screen/messages/collapsed-read-search/views.tsx -> mercury/screen/messages/CollapsedReadSearchContent.qk (folded)
+src/screen/messages/messageCursorStore.ts -> mercury/screen/messages/Messages.qk (folded: state.messages.cursor)
+src/screen/messages/nullRenderingAttachments.ts -> mercury/screen/messages/AttachmentMessage.qk (folded: isNullRendering)
+src/screen/messages/thinkingRun.ts -> mercury/screen/messages/Messages.qk (folded: a run of thinking blocks is one thinking row)
+src/screen/messages/user-tool-result/useGetToolFromMessages.tsx -> not needed: the walk in Messages.qk keeps each call by its id
+src/screen/messages-list/row.tsx -> mercury/screen/messages/Messages.qk (folded: draw)
+src/screen/messages-list/shapes.ts -> not needed: types
+src/screen/messages-list/useTranscriptRows.ts -> mercury/screen/messages/Messages.qk (folded: rows)
+src/screen/messages-list/useVisibleRows.ts -> mercury/screen/messages/Messages.qk (folded: compose)
+src/screen/tool-views/kit/bridgeToolRows.tsx -> not needed: no tool of ours draws bridge rows
+src/permissions/cards/MediaPermissionRequest.tsx -> mercury/permissions/cards/MediaPermissionRequest.qk
+src/permissions/cards/PermissionQueueContext.ts -> mercury/permissions/cards/PermissionDialog.qk (folded: the N/M in the card's corner)
+src/permissions/cards/resolveThemeName.ts -> not needed: the card's renderers take the theme itself
