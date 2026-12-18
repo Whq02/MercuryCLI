@@ -359,3 +359,8 @@ src/tools/exit-worktree/constants.ts -> mercury/tools/exit-worktree/ExitWorktree
 src/tools/exit-worktree/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/kit/meta/enterWorktree.ts -> mercury/tools/enter-worktree/EnterWorktreeTool.qk (folded)
 src/tools/kit/meta/exitWorktree.ts -> mercury/tools/exit-worktree/ExitWorktreeTool.qk (folded)
+src/tools/schedule-wakeup/ScheduleWakeupTool.ts -> mercury/tools/schedule-wakeup/ScheduleWakeupTool.qk
+src/tools/schedule-wakeup/call.ts -> mercury/tools/schedule-wakeup/ScheduleWakeupTool.qk (folded)
+src/tools/schedule-wakeup/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/schedule-wakeup/localWake.ts -> mercury/tools/schedule-wakeup/localWake.qk
+src/tools/schedule-wakeup/saturnExempt.ts -> mercury/tools/schedule-wakeup/saturnExempt.qk

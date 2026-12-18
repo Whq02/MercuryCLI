@@ -1,0 +1,30 @@
+type LocalWakeStep =
+  | { step: "wait", delayMs: int, heldSince: string }
+  | { step: "deliver", origin: noticeRows.SaturnOrigin }
+
+function localWakeWaitMs(wall: laneWall.WatchWall, nowMs: int): int {
+  if (wall.reopensAtMs == 0 || wall.reopensAtMs <= nowMs) {
+    return watchMailbox.WALL_RECHECK_MS
+  }
+  return wall.reopensAtMs + watchMailbox.REOPEN_GRACE_MS - nowMs
+}
+
+function localWakeStep(wall: laneWall.WatchWall, nowMs: int, firedAt: string, heldSince: string | null, facts: sessionScheduleBridge.LocalWakeFacts | null): LocalWakeStep {
+  if (wall.closed) {
+    return { step: "wait", delayMs: localWakeWaitMs(wall, nowMs), heldSince: heldSince ?? dates.format(nowMs) ?? "" }
+  }
+  let origin: noticeRows.SaturnOrigin = { kind: "saturn", fire: "wake", firedAt }
+  const spelling = facts?.spelling
+  if (spelling != null) {
+    origin.spelling = spelling
+  }
+  const reason = facts?.reason
+  if (reason != null) {
+    origin.reason = reason
+  }
+  if (heldSince != null) {
+    origin.heldSince = heldSince
+    origin.heldWhy = "window"
+  }
+  return { step: "deliver", origin }
+}

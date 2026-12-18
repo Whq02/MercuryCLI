@@ -1,0 +1,5 @@
+const SATURN_EXEMPT_TOOL = "ScheduleWakeup"
+
+function isSaturnExemptEnabled(): bool uses shell {
+  return flagRegistry.flagEnv("MERCURY_SATURN_EXEMPT_WAKEUP") != "0"
+}
