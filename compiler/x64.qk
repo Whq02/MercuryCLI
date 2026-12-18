@@ -14,7 +14,7 @@ const POOL = 30667
 
 type Cell = { kind: int, n: int, k: int }
 
-type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[], before: int[], stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[] }
+type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[], stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   const start = a.size + a.stage.length
@@ -121,7 +121,11 @@ function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut s
   const patches = a.patches.length
   const rows = a.rows.length
   const steps = a.steps.length
+  const clean = a.error == ""
   const s = body(a, f, target)
+  if (clean && a.error != "") {
+    a.error = a.error + " in " + f.name
+  }
   x64jump.shorten(a, s, start, patches, rows, steps)
   places.close(a, rows)
   dwarf.routine(a, f.name, start, rows, steps, f.locals, a.debug ? homes(f) : [])
@@ -131,7 +135,7 @@ function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut s
 }
 
 function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack {
-  let s: Stack = { cells: [], used: 0, clears: a.checked.has("") || a.checked.has(f.name), live: true, depths: [], before: [], stubs: [], slows: [], jumps: [], targets: [], marks: [], hops: [], lands: [] }
+  let s: Stack = { cells: [], used: 0, clears: a.checked.has("") || a.checked.has(f.name), live: true, depths: [], stubs: [], slows: [], jumps: [], targets: [], marks: [], hops: [], lands: [] }
   for (let k = 0; k < f.labels; k += 1) {
     s.depths.push(-1)
   }
@@ -238,14 +242,11 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
       settled(a, s)
       if (s.live) {
         aim(a, s, n, a.depth)
-      } else if (s.depths[n] < 0) {
-        if (s.before.length == 0) {
-          s.before = jobs.depths(f)
-        }
-        s.depths[n] = 8 * s.before[i]
       }
-      a.depth = s.depths[n]
-      s.live = true
+      if (s.depths[n] >= 0) {
+        a.depth = s.depths[n]
+        s.live = true
+      }
       mark(a, s, assembly.local(a, n))
     case opcode.JUMP:
       settled(a, s)
