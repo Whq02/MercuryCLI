@@ -105,7 +105,8 @@ door function forgetRememberedRunnerPids(path: string) {
   unstampedRunnerPids.delete(path)
 }
 
-function stampRememberedRunnerPids(path: string, workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>): Map<string, concourseRecord.ConcourseWorkerRecordV1> uses shell, clock {
+function stampRememberedRunnerPids(path: string, held: Map<string, concourseRecord.ConcourseWorkerRecordV1>): Map<string, concourseRecord.ConcourseWorkerRecordV1> uses shell, clock {
+  let workers = held
   for (const [runnerId, fields] of rememberedRunnerPids(path)) {
     const rec = workers.get(runnerId)
     const pid = fields.pid

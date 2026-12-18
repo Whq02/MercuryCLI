@@ -47,7 +47,7 @@ function handleExit(short: string, generation: int, exitCode: int) uses files, s
   const h = roster.handleOf(short)
   const signal = h == null || h.child < 0 ? null : shell.signal(h.child)
   const code: int | null = signal == null ? exitCode : null
-  const plan = roster.settleExit(short, generation, exitCode, clock.now())
+  const plan = roster.settleExit(short, generation, clock.now())
   if (plan.kind == "none") {
     return
   }

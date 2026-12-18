@@ -407,7 +407,7 @@ function settledExit(mut h: rosterTypes.WorkerHandle, short: string, mut handles
   handlesNowHeld.set(short, h)
 }
 
-door function settleExit(short: string, generation: int, code: int, now: int): ExitPlan {
+door function settleExit(short: string, generation: int, now: int): ExitPlan {
   const h = handles.get(short)
   let ll = currentSeat(h, generation)
   if (h == null || ll == null || h.childExited) {

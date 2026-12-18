@@ -62,8 +62,9 @@ function count(v: json.Value): int {
   if (v.kind == "int") {
     return v.int
   }
-  if (v.kind == "float") {
-    return int(v.float)
+  if (v.kind == "decimal") {
+    const n = parseFloat(v.literal)
+    return isNaN(n) ? 0 : Math.floor(n)
   }
   return 0
 }

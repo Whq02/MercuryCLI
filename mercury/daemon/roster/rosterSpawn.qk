@@ -19,20 +19,72 @@ function registerLongLived(short: string, spec: headlessRun.RunnerChildSpec): ro
   return { ok: true, pid, startInstant: ll == null ? null : ll.startInstant }
 }
 
-function hooksFor(short: string, generation: int, opts: rosterTypes.RosterOptions): runnerConnection.RunnerHooks {
+function hookFailed(short: string, hook: string, why: string) uses screen {
+  screen.error(`[daemon] ${hook}(${short}) hook threw (ignored): ${why}`)
+}
+
+function hooksFor(generation: int, opts: rosterTypes.RosterOptions): runnerConnection.RunnerHooks {
   return {
     onRow: (s, row) => {
-      classifyRow(s, generation, row)
-      forwardRow(s, row)
+      try {
+        classifyRow(s, generation, row)
+        forwardRow(s, row)
+      } catch (e: shell.NotStarted) {
+        hookFailed(s, "onRow", `${e.command} did not start (code ${e.code})`)
+      } catch (e: NotFound | Denied) {
+        hookFailed(s, "onRow", `${e.path} could not be used`)
+      }
     },
-    onAsk: (s, params, requestId) => holdAsk(s, params, requestId),
-    onApplied: (s, params) => forwardApplied(s, params),
+    onAsk: (s, params, requestId) => {
+      try {
+        return holdAsk(s, params, requestId)
+      } catch (e: shell.NotStarted) {
+        hookFailed(s, "onAsk", `${e.command} did not start (code ${e.code})`)
+        return answerValue("deny", rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(wirecore.text(params, "tool_name"), "no ask owner stands behind this roster"))
+      } catch (e: NotFound | Denied) {
+        hookFailed(s, "onAsk", `${e.path} could not be used`)
+        return answerValue("deny", rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(wirecore.text(params, "tool_name"), "no ask owner stands behind this roster"))
+      }
+    },
+    onApplied: (s, params) => {
+      try {
+        forwardApplied(s, params)
+      } catch (e: shell.NotStarted) {
+        hookFailed(s, "onApplied", `${e.command} did not start (code ${e.code})`)
+      } catch (e: NotFound | Denied) {
+        hookFailed(s, "onApplied", `${e.path} could not be used`)
+      }
+    },
     onScheduleEdit: opts.onScheduleEdit,
     onCloudSeatAsk: opts.onCloudSeatAsk,
-    onProtocolError: (s, error) => refuseRunner(s, generation, error),
+    onProtocolError: (s, error) => {
+      try {
+        refuseRunner(s, generation, error)
+      } catch (e: shell.NotStarted) {
+        hookFailed(s, "onProtocolError", `${e.command} did not start (code ${e.code})`)
+      } catch (e: NotFound | Denied) {
+        hookFailed(s, "onProtocolError", `${e.path} could not be used`)
+      }
+    },
     onStderr: (s, text) => rosterLife.keepChildStderr(s, generation, text),
-    onExit: (s, code) => rosterLife.handleExit(s, generation, code),
-    log: (s, line) => log(`[daemon] ${s}: ${line}`)
+    onExit: (s, code) => {
+      try {
+        rosterLife.handleExit(s, generation, code)
+      } catch (e: shell.NotStarted) {
+        hookFailed(s, "onExit", `${e.command} did not start (code ${e.code})`)
+      } catch (e: NotFound | Denied) {
+        hookFailed(s, "onExit", `${e.path} could not be used`)
+      }
+    },
+    log: (s, line) => {
+      try {
+        log(`[daemon] ${s}: ${line}`)
+      } catch (e: shell.NotStarted) {
+        hookFailed(s, "log", `${e.command} did not start (code ${e.code})`)
+      } catch (e: NotFound | Denied) {
+        hookFailed(s, "log", `${e.path} could not be used`)
+      }
+    }
   }
 }
 
@@ -63,7 +115,7 @@ function spawnLongLived(short: string): int | null uses files, shell, screen, ne
   }
   runnerConnection.close(short, "the seat was relaunched")
   const opts = roster.rosterOptions()
-  runnerConnection.connect(short, child.child, child.capabilities, hooksFor(short, generation, opts), clock.now())
+  runnerConnection.connect(short, child.child, child.capabilities, hooksFor(generation, opts), clock.now())
   roster.noteConnected(short, generation, startInstant)
   watchReady(short, generation)
   const relaunched = opts.onChildRelaunched
@@ -82,7 +134,8 @@ function awaitReady(short: string, generation: int): int uses files, shell, scre
   if (runnerConnection.initialized(short) == null || !roster.noteReady(short, generation)) {
     return 0
   }
-  log(`[daemon] ${short}: the runner answered initialize after ${Math.round(runnerConnection.bootMs(short, clock.now()) / 1000.0)} s`)
+  const bootMs: float = runnerConnection.bootMs(short, clock.now())
+  log(`[daemon] ${short}: the runner answered initialize after ${Math.round(bootMs / 1000.0)} s`)
   const ready = roster.rosterOptions().onChildReady
   if (ready != null) {
     ready(short)
@@ -100,7 +153,8 @@ function awaitLoaded(short: string, generation: int): int uses files, shell, scr
   }
   const ll = roster.seatOf(short)
   const claimedAt = ll == null ? null : ll.claimedAt
-  log(`[daemon] ${short}: the claimed session is loaded after ${Math.round((clock.now() - (claimedAt ?? clock.now())) / 1000.0)} s`)
+  const loadMs: float = clock.now() - (claimedAt ?? clock.now())
+  log(`[daemon] ${short}: the claimed session is loaded after ${Math.round(loadMs / 1000.0)} s`)
   const ready = roster.rosterOptions().onChildReady
   if (ready != null) {
     ready(short)
@@ -158,8 +212,9 @@ function agentsOf(row: json.Value): int {
   if (agents != null && agents.kind == "int") {
     return max(0, agents.int)
   }
-  if (agents != null && agents.kind == "float") {
-    return max(0, int(Math.floor(agents.float)))
+  if (agents != null && agents.kind == "decimal") {
+    const n = parseFloat(agents.literal)
+    return isNaN(n) ? 0 : max(0, Math.floor(n))
   }
   return 0
 }
