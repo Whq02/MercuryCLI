@@ -1,8 +1,6 @@
 const BRIDGE_OPERATIONS = ["diagnostics", "rename", "codeActions", "typeDefinition", "serverStatus", "workspaceDiagnostics", "pathRename", "formatDocument", "formatRange", "organizeImports", "rawRequest", "moveSymbol"]
 
-type NotYet = { operation: string, waits: string }
-
-function runMercuryLspOp(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: string): opsTypes.OpOutput uses files, network, clock, shell, screen, random fails lspServerManager.LspError | NotYet {
+function runMercuryLspOp(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: string): opsTypes.OpOutput uses files, network, clock, shell, screen, random fails lspServerManager.LspError {
   lspServerManager.revalidateOpenDocuments(w)
   const op = env.operation
   if (op == "rawRequest") {

@@ -340,8 +340,6 @@ function bridged(mut w: lspServerManager.World, letter: Letter, input: lspSchema
       out.set("plan", op.plan)
     }
     return { output: out, evidence: op.evidence, changedPaths: op.written, details: op.details }
-  } catch (e: mercuryOps.NotYet) {
-    return plain(failed(operation, prompts.lspNotBuiltYet(e.operation, e.waits), filePath))
   } catch (e: lspServerManager.LspError) {
     return plain(operationFailure(w, e, operation, filePath, absolutePath, cwd))
   }
