@@ -195,3 +195,9 @@ src/platform/remote-files/bridge.ts -> mercury/platform/remote-files/bridge.qk (
 src/platform/async/deadline.ts -> mercury/platform/async/deadline.qk (minutesKnobToMs, formatLimit added)
 src/platform/environment/settingsEnv.ts -> mercury/platform/environment/settingsEnv.qk (no CA, mTLS or proxy cache to clear here: the network door reads them per request)
 src/platform/environment/managedEnvVars.ts -> mercury/platform/environment/managedEnvVars.qk
+src/platform/text/format.ts -> mercury/platform/text/textFormat.qk (formatTimeLimit and formatDuration keep their one-option forms; formatTimeLimitWith and formatDurationWith take today's options)
+src/platform/text/strings.ts -> mercury/platform/text/strings.qk (EndTruncatingAccumulator is a record with accumulate and accumulated)
+src/platform/text/sliceAnsi.ts -> mercury/platform/text/sliceAnsi.qk
+src/platform/text/displayTags.ts -> mercury/platform/text/displayTags.qk
+src/platform/text/machineJson.ts -> mercury/platform/text/machineJson.qk
+src/platform/text/xml.ts -> mercury/platform/text/xml.qk
