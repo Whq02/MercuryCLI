@@ -420,3 +420,6 @@ src/models/sign-in/slot/cloudflare-ai-gateway/signIn.ts -> mercury/models/sign-i
 src/models/sign-in/slot/cloudflare-workers-ai/signIn.ts -> mercury/models/sign-in/slot/cloudflare-workers-ai/cloudflareWorkersAiSignIn.qk
 src/models/roads/chatToolCallSlots.ts -> mercury/wires/completions.qk (folded: take() places each tool-call delta as today's toolCallSlot does: by id, by its index unless a closed call under that index meets a new id, else onto the open last call)
 src/models/roads/disabledProviders.ts -> mercury/models/roads/disabledProviders.qk (isModelFromDisabledProvider and the health summary; the reading and the provider test were already modelOptions')
+src/models/roads/sseDecoder.ts -> secure/events.qk (folded: the network library reads server-sent events for every road)
+src/models/roads/callModelContract.ts -> not needed: the types of today's call-model generator; dialog.qk holds ours
+src/models/roads/laneWindowFact.ts -> mercury/models/roads/laneWindowFact.qk (OpenRouter's wall; Gemini's and Hugging Face's fail NotYet until their rate walls are read)

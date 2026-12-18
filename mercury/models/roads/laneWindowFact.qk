@@ -1,0 +1,26 @@
+type LaneLimitWindow = { state: "limited" | "clear", resetsAtMs?: int, observedAtMs?: int }
+
+type LaneWindowFact = { resetsAtMs: int, observedAtMs: int }
+
+type NotYet = { what: string }
+
+function isLaneWindowFamily(family: string | null): bool {
+  return family == "gemini" || family == "openrouter" || family == "huggingface"
+}
+
+function activeLaneWindow(family: string, now: int): LaneLimitWindow uses files, shell, secrets fails NotYet {
+  if (family == "openrouter") {
+    return openrouterAccounts.resolveOpenrouterApiKey() == null ? { state: "clear" } : openrouterUsageState.openrouterLimitWindow(now)
+  }
+  if (family == "gemini") {
+    fail NotYet { what: "the Gemini rate wall waits for models/roads/gemini/geminiUsageState.ts and geminiAccounts" }
+  }
+  fail NotYet { what: "the Hugging Face rate wall waits for huggingfaceUsageState's rate headers" }
+}
+
+function laneWindowFact(family: string, now: int): LaneWindowFact | null uses files, shell, secrets fails NotYet {
+  const window = activeLaneWindow(family, now)
+  const resets = window.resetsAtMs
+  const observed = window.observedAtMs
+  return window.state == "limited" && resets != null && observed != null ? { resetsAtMs: resets, observedAtMs: observed } : null
+}
