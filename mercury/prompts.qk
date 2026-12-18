@@ -2534,3 +2534,5 @@ function killedToolReason(toolName: string): string { return `Capability '${tool
 function uncheckedToolLine(toolName: string, error: string): string { return `The permission check for ${toolName} could not run, so this call could not be checked: ${error}` }
 function flowAskSentence(subject: string, why: string): string { return `Flow asks before ${subject}: ${why}.` }
 function editedTextFile(filename: string, snippet: string): string { return `${filename} changed on disk since your last read or edit. Use it as it is now; don't revert the change unless asked. The relevant changes (with line numbers):\n${snippet}` }
+function browserSecretUnreadableStore(ref: string, detail: string): string { return `secret ${ref} could not be read from the keychain (${detail}) \u{2014} check keychain access and try again` }
+function browserSecretStoreNotJson(ref: string, detail: string): string { return `secret ${ref} in the keychain is not valid JSON (${detail}) \u{2014} save it again and try again` }

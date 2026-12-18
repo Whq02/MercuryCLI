@@ -988,20 +988,15 @@ function closed(mut w: sessionShapes.World, h: int, p: int) uses network, random
   w.holds[h].pages[p].emulation = state
 }
 
-type AuthReply = { answer: string, held: string, ref: string, username: string }
-
-function cancelled(): AuthReply {
-  return { answer: `{"response":"CancelAuth"}`, held: "", ref: "", username: "" }
-}
-
-function authAnswer(mut w: sessionShapes.World, h: int, p: int, requestId: string, challenge: json.Value): AuthReply uses files, shell, clock, secrets {
+function authAnswer(mut w: sessionShapes.World, h: int, p: int, requestId: string, challenge: json.Value): string uses files, shell, clock, random, secrets {
+  const cancel = `{"response":"CancelAuth"}`
   let state = stateOf(w, h, p)
   const held = state.credentials
   if (held == null || cdp.text(challenge, "source") == "Proxy" || owners.originOf(cdp.text(challenge, "origin")) != held.origin) {
-    return cancelled()
+    return cancel
   }
   if (state.answered.includes(requestId)) {
-    return cancelled()
+    return cancel
   }
   state.answered.push(requestId)
   if (state.answered.length > 256) {
@@ -1013,23 +1008,16 @@ function authAnswer(mut w: sessionShapes.World, h: int, p: int, requestId: strin
     const resolved = browserSecrets.resolveBrowserSecret(ref, held.origin)
     if (resolved.state != "ok") {
       w.holds[h].pages[p].emulation = state
-      return cancelled()
+      return cancel
     }
-    browserSecrets.holdSecret(w, ref, resolved)
-    if (resolved.source != "file") {
-      if (!state.usedFor.includes(held.origin)) {
-        state.usedFor.push(held.origin)
-      }
-      w.holds[h].pages[p].emulation = state
-      return { answer: "", held: resolved.source, ref, username: held.username }
-    }
+    browserSecrets.holdSecret(w, ref, resolved.value)
     password = resolved.value
   }
   if (!state.usedFor.includes(held.origin)) {
     state.usedFor.push(held.origin)
   }
   w.holds[h].pages[p].emulation = state
-  return { answer: `{"response":"ProvideCredentials","username":${cdp.quote(held.username)},"password":${cdp.quote(password)}}`, held: "", ref: "", username: held.username }
+  return `{"response":"ProvideCredentials","username":${cdp.quote(held.username)},"password":${cdp.quote(password)}}`
 }
 
 function challenged(mut w: sessionShapes.World, h: int, p: int, method: string, params: json.Value) uses files, network, shell, clock, random, secrets {
@@ -1064,7 +1052,7 @@ function challenged(mut w: sessionShapes.World, h: int, p: int, method: string, 
     case "Fetch.authRequired": {
       const requestId = cdp.text(params, "requestId")
       const challenge = cdp.field(params, "authChallenge")
-      const reply = authAnswer(w, h, p, requestId, challenge)
+      const answer = authAnswer(w, h, p, requestId, challenge)
       let held = stateOf(w, h, p)
       let network = ""
       for (const link of held.intercepted) {
@@ -1072,20 +1060,14 @@ function challenged(mut w: sessionShapes.World, h: int, p: int, method: string, 
           network = link.network
         }
       }
-      if ((reply.held != "" || reply.answer.includes("ProvideCredentials")) && network != "") {
+      if (answer.includes("ProvideCredentials") && network != "") {
         held.authed.push({ network, origin: owners.originOf(cdp.text(challenge, "origin")) })
         if (held.authed.length > 256) {
           held.authed = held.authed.slice(1)
         }
         w.holds[h].pages[p].emulation = held
       }
-      if (reply.held != "") {
-        const id = w.holds[h].seq
-        w.holds[h].seq += 1
-        browserSecrets.answerHeldAuth(w.holds[h].wire.fd, session, id, requestId, reply.username, reply.ref, reply.held)
-      } else {
-        cdp.post(w, h, session, "Fetch.continueWithAuth", `{"requestId":${cdp.quote(requestId)},"authChallengeResponse":${reply.answer}}`)
-      }
+      cdp.post(w, h, session, "Fetch.continueWithAuth", `{"requestId":${cdp.quote(requestId)},"authChallengeResponse":${answer}}`)
     }
   }
 }

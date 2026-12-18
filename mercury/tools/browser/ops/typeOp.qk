@@ -95,7 +95,7 @@ function typeOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): brow
     if (resolved.state != "ok") {
       return { result: prompts.browserTypeRefused(resolved.note), outcome: "failed" }
     }
-    browserSecrets.holdSecret(w, secretRef, resolved)
+    browserSecrets.holdSecret(w, secretRef, resolved.value)
     if (input.clear ?? false) {
       clearActive(w, s, input)
     }
@@ -109,10 +109,8 @@ function typeOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): brow
       if (!filled) {
         return { result: prompts.browserFillMoved(stillHeld.desc), outcome: "failed" }
       }
-    } else if (resolved.source == "file") {
-      human.humanTypeText(w, s, resolved.value)
     } else {
-      human.humanTypeHeld(w, s, secretRef, resolved.source)
+      human.humanTypeText(w, s, resolved.value)
     }
     const entered = (input.enter ?? false) && (origin == null || page.targetOrigin(w, s, input) == origin)
     if (entered) {

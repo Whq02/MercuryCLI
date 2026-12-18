@@ -139,7 +139,7 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
             if (resolved.state != "ok") {
               return { result: prompts.browserViewportRefused(resolved.note), outcome: "failed" }
             }
-            browserSecrets.holdSecret(w, secret, resolved)
+            browserSecrets.holdSecret(w, secret, resolved.value)
           }
         }
       }

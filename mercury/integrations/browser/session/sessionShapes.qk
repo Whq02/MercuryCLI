@@ -154,7 +154,7 @@ type Emulated = { tab: string, page: string }
 
 type Acted = { tab: string, popups: int }
 
-type HeldSecret = { ref: string, source: string, value: string }
+type HeldSecret = { ref: string, value: string }
 
 type CallState = { acted: Acted[], imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null, unread: string }
 

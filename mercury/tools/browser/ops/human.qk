@@ -64,35 +64,6 @@ function humanCursorPath(start: sessionShapes.Point, end: sessionShapes.Point): 
   return points
 }
 
-function humanTypeHeld(mut w: sessionShapes.World, t: int, ref: string, source: string) uses files, network, shell, clock, random, secrets fails cdp.Halted {
-  const n = browserSecrets.heldLength(ref, source)
-  if (n <= 0) {
-    return
-  }
-  const share = HUMAN_TYPE_BUDGET_MS / n
-  const maxMeanMs = share < 2 ? 2 : share > 20 ? 20 : share
-  const mean: float = maxMeanMs
-  const floorKey = Math.floor(mean * 0.45)
-  const minKeyMs = floorKey < 1 ? 1 : floorKey
-  const spanMs = maxMeanMs - minKeyMs < 2 ? 2 : maxMeanMs - minKeyMs
-  const half = (spanMs + 1) / 2
-  for (let i = 0; i < n; i += 1) {
-    const at = page.where(w, t)
-    if (at.p < 0) {
-      return
-    }
-    const id = w.holds[at.h].seq
-    w.holds[at.h].seq += 2
-    browserSecrets.typeHeldPiece(w.holds[at.h].wire.fd, w.holds[at.h].pages[at.p].session, id, ref, source, i, w.holds[at.h].pages[at.p].input.modifiers)
-    if (i + 1 < n) {
-      const wave = (i * 7) % (spanMs + 1)
-      const jitter = Math.floor(unit() * (half < 2 ? 2.0 : 0.0 + half))
-      const paced = minKeyMs + (wave + jitter) / 2
-      pause(w, t, maxMeanMs < paced ? maxMeanMs : paced)
-    }
-  }
-}
-
 function pause(mut w: sessionShapes.World, t: int, ms: int) uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const until = clock.now() + ms
   while (clock.now() < until) {
