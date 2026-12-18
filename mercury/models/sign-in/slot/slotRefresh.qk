@@ -52,7 +52,8 @@ function renewed(signIn: signInList.SignIn, standing: slotSignIn.Login, force: b
   } catch (e: slotSignIn.Failed) {
     return { login, trouble: slotScrub.clean(e.message), dead: "" }
   } catch (e: slotSignIn.Stopped) {
-    return { login, trouble: "the renewal was stopped", dead: "" }
+    return { login, trouble: "the renewal was stopped", dead: "" }  } catch (e: shell.NotStarted) {
+    return { login, trouble: `${signIn.label} could not start ${e.command}`, dead: "" }
   }
 }
 

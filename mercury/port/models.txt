@@ -416,3 +416,5 @@ src/models/sign-in/slot/perplexity/signIn.ts -> mercury/models/sign-in/slot/perp
 src/models/sign-in/slot/snowflake/signIn.ts -> mercury/models/sign-in/slot/snowflake/snowflakeSignIn.qk
 src/models/sign-in/slot/snowflake/account.ts -> mercury/models/sign-in/slot/snowflake/snowflakeAccount.qk
 src/models/sign-in/slot/gitlab-duo/signIn.ts -> mercury/models/sign-in/slot/gitlab-duo/gitlabDuoSignIn.qk (the routing headers ride the wire's headers; the codex models' responses route waits for slot/road.ts)
+src/models/sign-in/slot/google-vertex/signIn.ts -> mercury/models/sign-in/slot/google-vertex/googleVertexSignIn.qk (the API key and gcloud's credentials; the Gemini stream a turn takes waits for slot/road.ts and the Gemini road)
+src/models/sign-in/slot/google-vertex/adc.ts -> mercury/models/sign-in/slot/google-vertex/googleVertexAdc.qk (a service account key waits for an RS256 signature by a private key in secure/)

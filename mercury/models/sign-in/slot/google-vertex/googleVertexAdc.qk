@@ -1,0 +1,171 @@
+const SCOPE = "https://www.googleapis.com/auth/cloud-platform"
+const TOKEN_URL = "https://oauth2.googleapis.com/token"
+const SIGN_IN_AGAIN = "run gcloud auth application-default login, then sign in again"
+
+type Read = { path: string, file: json.Value }
+
+type Minted = { accessToken: string, expiresAtMs: int, tokenHost: string, rotated: string }
+
+function readAdcFile(run: slotSignIn.Run): Read | null uses files, shell fails slotSignIn.Failed {
+  let env: Map<string, string> = new Map()
+  for (const name of ["GOOGLE_APPLICATION_CREDENTIALS", "APPDATA"]) {
+    const value = shell.env(name)
+    if (value != null) {
+      env.set(name, value)
+    }
+  }
+  for (const path of googleVertexSignIn.adcPaths(env, slotIo.home(), slotIo.windows())) {
+    const read = slotIo.readFile(run, path)
+    if (read == null) {
+      continue
+    }
+    const file = wirecore.parse(read ?? "")
+    if (file == null || file.kind != "map") {
+      fail slotSignIn.Failed { message: `${path} is not a credentials file Mercury can read: ${SIGN_IN_AGAIN}.` }
+    }
+    return { path, file }
+  }
+  return null
+}
+
+function textOf(value: json.Value): string | null {
+  return value != null && value.kind == "string" && value.string != "" ? value.string : null
+}
+
+function granted(answer: slotSignIn.Answer, where: string): json.Value fails slotSignIn.Failed | slotSignIn.Ended {
+  const body = wirecore.parse(answer.text)
+  if (answer.status >= 200 && answer.status <= 299 && textOf(wirecore.at(body, "access_token")) != null) {
+    return body
+  }
+  const error = textOf(wirecore.at(body, "error"))
+  if (error == "invalid_grant") {
+    fail slotSignIn.Ended { message: `Google ended this sign-in (HTTP ${answer.status}, invalid_grant): ${SIGN_IN_AGAIN}` }
+  }
+  fail slotSignIn.Failed { message: `${where} answered HTTP ${answer.status}${error == null ? "" : `, ${error ?? ""}`} and gave no access token.` }
+}
+
+function postForm(run: slotSignIn.Run, url: string, form: string[][], authorization: string): json.Value uses network fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
+  let headers: Map<string, string> = { "content-type": "application/x-www-form-urlencoded" }
+  if (authorization != "") {
+    headers.set("authorization", authorization)
+  }
+  const answer = slotIo.fetch(run, "POST", url, headers, percent.query(form))
+  const parsed = webUrl.parse(url)
+  return granted(answer, parsed == null ? url : parsed.port == "" ? parsed.hostname : `${parsed.hostname}:${parsed.port}`)
+}
+
+function userOrServiceAccount(file: json.Value, run: slotSignIn.Run, path: string): json.Value uses network fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
+  const kind = wirecore.text(file, "type")
+  if (kind == "authorized_user") {
+    const clientId = textOf(wirecore.at(file, "client_id"))
+    const clientSecret = textOf(wirecore.at(file, "client_secret"))
+    const refreshToken = textOf(wirecore.at(file, "refresh_token"))
+    if (clientId == null || clientSecret == null || refreshToken == null) {
+      fail slotSignIn.Failed { message: `${path} names no client or refresh token: ${SIGN_IN_AGAIN}.` }
+    }
+    slotIo.secret(clientSecret)
+    slotIo.secret(refreshToken)
+    return postForm(run, TOKEN_URL, [["grant_type", "refresh_token"], ["client_id", clientId], ["client_secret", clientSecret], ["refresh_token", refreshToken]], "")
+  }
+  if (kind == "service_account") {
+    const email = textOf(wirecore.at(file, "client_email"))
+    const pem = textOf(wirecore.at(file, "private_key"))
+    if (email == null || pem == null) {
+      fail slotSignIn.Failed { message: `${path} names no service account or private key: make a new key for the service account, then sign in again.` }
+    }
+    slotIo.secret(pem)
+    fail slotSignIn.Failed { message: `${path} holds a service account key, which waits for an RS256 signature by its private key (secure/bigfield takes only a public exponent); Mercury cannot read it yet.` }
+  }
+  const named = wirecore.at(file, "type")
+  fail slotSignIn.Failed { message: `${path} holds credentials of type ${named == null ? "undefined" : named.kind == "string" ? named.string : json.stringify(named)}, which Mercury does not read: ${SIGN_IN_AGAIN}.` }
+}
+
+function minted(grant: json.Value, now: int, tokenHost: string, rotated: string): Minted {
+  const lasts = wirecore.at(grant, "expires_in")
+  return { accessToken: wirecore.text(grant, "access_token"), expiresAtMs: now + (lasts != null && lasts.kind == "int" ? lasts.int : 3600) * 1000, tokenHost, rotated }
+}
+
+function impersonationTarget(url: string): string | null {
+  const tail = ":generateAccessToken"
+  const at = url.indexOf("/serviceAccounts/")
+  if (at < 0 || !url.endsWith(tail)) {
+    return null
+  }
+  const target = url.slice(at + 17, url.length - tail.length)
+  return target != "" && !target.includes("/") ? target : null
+}
+
+function mintFromFile(read: Read, run: slotSignIn.Run, rotated: string | null): Minted uses network, clock fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
+  const path = read.path
+  const file = read.file
+  const kind = wirecore.text(file, "type")
+  if (kind == "external_account_authorized_user") {
+    const clientId = textOf(wirecore.at(file, "client_id"))
+    const clientSecret = textOf(wirecore.at(file, "client_secret"))
+    const refreshToken = textOf(wirecore.at(file, "refresh_token"))
+    const tokenUrl = textOf(wirecore.at(file, "token_url"))
+    if (clientId == null || clientSecret == null || refreshToken == null || tokenUrl == null) {
+      fail slotSignIn.Failed { message: `${path} names no client, refresh token or token address: ${SIGN_IN_AGAIN}.` }
+    }
+    const address = webUrl.parse(tokenUrl)
+    if (address == null || address.protocol != "https:" || address.port != "" || address.username != "" || !googleVertexSignIn.isGoogleTokenHost(address.hostname)) {
+      fail slotSignIn.Failed { message: `${path} names ${tokenUrl} as its token address, which is not an https address of googleapis.com: ${SIGN_IN_AGAIN}.` }
+    }
+    slotIo.field(run, "tokenHost", address.hostname)
+    slotIo.secret(clientSecret)
+    slotIo.secret(refreshToken)
+    const grant = postForm(run, webUrl.href(address), [["grant_type", "refresh_token"], ["refresh_token", rotated ?? refreshToken]], `Basic ${wirebase64.encode(`${clientId}:${clientSecret}`.bytes())}`)
+    const next = textOf(wirecore.at(grant, "refresh_token"))
+    return minted(grant, slotIo.now(), address.hostname, next ?? rotated ?? "")
+  }
+  if (kind == "impersonated_service_account") {
+    const target = impersonationTarget(wirecore.text(file, "service_account_impersonation_url"))
+    const source = wirecore.at(file, "source_credentials")
+    if (target == null || source == null || source.kind != "map") {
+      fail slotSignIn.Failed { message: `${path} names no service account to act as, or no credentials to act from: ${SIGN_IN_AGAIN}.` }
+    }
+    const from = userOrServiceAccount(source, run, path)
+    const sourceToken = wirecore.text(from, "access_token")
+    slotIo.secret(sourceToken)
+    const delegates = wirecore.at(file, "delegates")
+    const nothing: json.Value[] = []
+    const body = `{"delegates":${json.stringify(delegates != null && delegates.kind == "list" ? delegates : nothing)},"scope":[${wirecore.quote(SCOPE)}],"lifetime":"3600s"}`
+    const answer = slotIo.fetch(run, "POST", `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${target ?? ""}:generateAccessToken`, { "content-type": "application/json", authorization: `Bearer ${sourceToken}` }, body)
+    const said = wirecore.parse(answer.text)
+    const accessToken = textOf(wirecore.at(said, "accessToken"))
+    if (answer.status < 200 || answer.status > 299 || accessToken == null) {
+      fail slotSignIn.Failed { message: `iamcredentials.googleapis.com answered HTTP ${answer.status} and gave no access token for ${target ?? ""}: check that your account may act as it, then sign in again.` }
+    }
+    let expires = 0
+    try {
+      expires = dates.parse(wirecore.text(said, "expireTime"))
+    } catch {
+      expires = slotIo.now() + 3600000
+    }
+    return { accessToken, expiresAtMs: expires, tokenHost: "", rotated: "" }
+  }
+  return minted(userOrServiceAccount(file, run, path), slotIo.now(), "", "")
+}
+
+function renewFromFile(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
+  const read = readAdcFile(run)
+  if (read == null) {
+    fail slotSignIn.Ended { message: `gcloud's Application Default Credentials file is gone: ${SIGN_IN_AGAIN}` }
+  }
+  const made = mintFromFile(read, run, login.secrets?.get("refresh"))
+  let fields: Map<string, string> = new Map()
+  for (const name in login.fields ?? new Map()) {
+    fields.set(name, login.fields?.get(name) ?? "")
+  }
+  if (made.tokenHost != "") {
+    fields.set("tokenHost", made.tokenHost)
+  }
+  let secrets: Map<string, string> = new Map()
+  for (const name in login.secrets ?? new Map()) {
+    secrets.set(name, login.secrets?.get(name) ?? "")
+  }
+  if (made.rotated != "") {
+    secrets.set("refresh", made.rotated)
+  }
+  return { ...login, accessToken: made.accessToken, expiresAtMs: made.expiresAtMs, fields, secrets: secrets.size > 0 ? secrets : login.secrets }
+}
