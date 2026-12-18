@@ -65,6 +65,11 @@ function receipted(name: string, args: string, text: string, mut chatting: chat.
   if (chat.statusReceipt(text)) {
     return "done"
   }
+  return painted(name, args, text, chatting)
+}
+
+function painted(name: string, args: string, text: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  chat.sentCommand(typedLine(name, args))
   kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stdoutWrapped(text), answered: "system", caveat: true, asWritten: true }, text, chatting)
   return "done"
 }

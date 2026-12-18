@@ -58,7 +58,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "mcp": return mcpCommand.call(args, command)
     case "memory": return memoryCommand.call(args, chatting)
     case "orient": return orientCommand.call()
-    case "phone": return phoneCommand.call()
+    case "phone": return phoneCommand.call(args, chatting)
     case "rename": return renameCommand.call(args, chatting)
     case "restart": return restartCommand.call()
     case "review": return reviewCommand.call(command, args, chatting)
