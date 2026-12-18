@@ -8,7 +8,7 @@ const DECLARATION_WORDS = ["declare", "typeset", "export", "readonly", "local"]
 
 type Heredoc = { delimiter: string, quoted: bool, strip: bool }
 
-type P = { s: string, at: int, bad: bool, notes: bashParser.TsNode[], noteDepth: int[], depth: int, closers: string }
+type P = { s: string, at: int, bad: bool, notes: bashParser.TsNode[], noteDepth: int[], depth: int, closers: string, ticks: int }
 
 type RawParse = { kind: "tree", root: bashParser.TsNode } | { kind: "none" } | { kind: "aborted" }
 
@@ -204,7 +204,7 @@ function parseCommandRaw(command: string): RawParse {
   if (command == "" || utf16Length(command) > LONGEST_PARSEABLE_COMMAND) {
     return { kind: "none" }
   }
-  let p: P = { s: command, at: 0, bad: false, notes: [], noteDepth: [], depth: 0, closers: "" }
+  let p: P = { s: command, at: 0, bad: false, notes: [], noteDepth: [], depth: 0, closers: "", ticks: 0 }
   let kids: bashParser.TsNode[] = []
   statements(p, kids, [])
   skip(p, true)
@@ -280,9 +280,12 @@ function stopsAt(p: P, stops: string[]): bool {
 
 function statements(mut p: P, mut kids: bashParser.TsNode[], stops: string[]) {
   const saved = p.closers
+  const ticks = p.ticks
   p.closers = ""
+  p.ticks = stops.includes("`") ? 1 : 0
   statementsIn(p, kids, stops)
   p.closers = saved
+  p.ticks = ticks
 }
 
 function statementsIn(mut p: P, mut kids: bashParser.TsNode[], stops: string[]) {
@@ -980,7 +983,7 @@ function endsWords(p: P): bool {
     return true
   }
   const c = p.s[p.at]
-  return c == "\n" || c == ";" || c == "|" || c == "&" || c == ")" || c == "<" || c == ">" || c == "`" || (c == "}" && false)
+  return c == "\n" || c == ";" || c == "|" || c == "&" || c == ")" || c == "<" || c == ">" || (c == "`" && p.ticks > 0)
 }
 
 function redirectAhead(p: P): bool {
@@ -1033,7 +1036,7 @@ function command(mut p: P): bashParser.TsNode | null {
     if (kids.length == 0) {
       return null
     }
-    if (kids.length == 1) {
+    if (kids.length == 1 && kids[0].type == "variable_assignment") {
       return kids[0]
     }
     let assignments = true
@@ -1370,7 +1373,7 @@ function concatenates(p: P, i: int): bool {
   if (p.closers != "" && p.closers.includes(c)) {
     return false
   }
-  if (space(c) || c == ";" || c == "|" || c == "&" || c == ")" || c == "<" || c == ">" || c == "(") {
+  if (space(c) || c == ";" || c == "|" || c == "&" || c == ")" || c == "<" || c == ">" || c == "(" || (c == "`" && p.ticks > 0)) {
     return false
   }
   if (c == "\\" && i + 1 < p.s.length && (p.s[i + 1] == "\n" || space(p.s[i + 1]))) {
