@@ -173,6 +173,8 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_network.peer(h, a)
     case 85:
       return rt_screen.stream(h, a)
+    case 86:
+      return rt_fileops.symlink(h, a, b)
   }
   return rt_fail.stop(1)
 }
