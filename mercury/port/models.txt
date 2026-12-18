@@ -74,7 +74,7 @@ src/models/roads/melious/meliousAccounts.ts -> mercury/models/roads/melious/meli
 src/models/roads/melious/meliousCatalogue.ts -> mercury/models/roads/melious/meliousCatalogue.qk
 src/models/roads/meta/metaAccounts.ts -> mercury/models/roads/meta/metaAccounts.qk
 src/models/roads/meta/metaCatalogue.ts -> mercury/models/roads/meta/metaCatalogue.qk
-src/models/roads/minimax/minimaxAccounts.ts -> mercury/models/roads/minimax/minimaxAccounts.qk
+src/models/roads/minimax/minimaxAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
 src/models/roads/minimax/minimaxCatalogue.ts -> mercury/models/roads/minimax/minimaxCatalogue.qk
 src/models/roads/mistral/mistralAccounts.ts -> mercury/models/roads/mistral/mistralAccounts.qk
 src/models/roads/mistral/mistralCatalogue.ts -> mercury/models/roads/mistral/mistralCatalogue.qk

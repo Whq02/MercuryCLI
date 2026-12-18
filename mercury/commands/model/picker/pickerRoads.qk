@@ -14,7 +14,6 @@ function keyRoadRefreshed(lane: string, now: int): compatRoadCatalogue.Refreshed
     return compatRoadCatalogue.refresh(lane, true, now)
   }
   switch (lane) {
-    case "minimax": return minimaxCatalogue.refreshMinimaxCatalogue(true, now)
     case "mistral": return mistralCatalogue.refreshMistralCatalogue(true, now)
     case "meta": return metaCatalogue.refreshMetaCatalogue(true, now)
     case "melious": return meliousCatalogue.refreshMeliousCatalogue(true, now)

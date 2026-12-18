@@ -1,0 +1,55 @@
+function buildMinimaxExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  const facts = minimaxCatalogue.minimaxModelFacts(args.wireModel)
+  const asked = args.effortValue
+  let effort: string | null = null
+  if (facts.thinking == "tunable") {
+    if (!args.thinkingEnabled) {
+      effort = compatWire.thinkingOffWireEffort(facts.efforts)
+    } else if (asked != null) {
+      effort = modelEffort.nearestSupportedWireEffort(asked, facts.efforts)
+    }
+  }
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("reasoning_split", true)
+  extras.set("stream_options", compatWire.includeUsage())
+  if (facts.thinking == "toggle") {
+    let thinking: Map<string, json.Value> = new Map()
+    thinking.set("type", args.thinkingEnabled ? "adaptive" : "disabled")
+    extras.set("thinking", thinking)
+  }
+  if (effort != null) {
+    extras.set("reasoning_effort", effort)
+  }
+  const output = args.maxOutputTokensOverride
+  if (output != null) {
+    extras.set("max_completion_tokens", output)
+  }
+  return extras
+}
+
+function minimaxToolRefusal(model: string): string {
+  return minimaxCatalogue.minimaxModelFacts(model).tools == false ? `MiniMax model '${model}' does not support tool calls.` : ""
+}
+
+function minimaxAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null, account: string): compatChatCallModel.Verdict {
+  const model = asked.trim().toLowerCase() == "minimax" ? minimaxCatalogue.newestMinimaxModel() : compatRoadCatalogue.listedModel("minimax", snapshot, asked)?.id ?? minimaxCatalogue.minimaxWireId(asked)
+  const lastError = snapshot?.lastError ?? ""
+  const refused = lastError.includes("refused the credential")
+  const kind = refused ? "auth" : "bad_request"
+  if (compatChatCallModel.empty(snapshot)) {
+    return { refusal: catalogueBody.EMPTY_CATALOGUE, kind, model: asked }
+  }
+  if (refused) {
+    return { refusal: `${lastError} \u{2014} /logins minimax replaces the key.`, kind, model: asked }
+  }
+  if (model == null) {
+    return { refusal: "MiniMax cannot resolve 'minimax' until the account's live list serves a text model; /model refreshes the list.", kind, model: asked }
+  }
+  if (!minimaxPins.isMinimaxTextModelId(model)) {
+    return { refusal: `MiniMax model '${model}' is not on the text road; the video, speech, music and image lines are not supported here.`, kind, model }
+  }
+  if (snapshot != null && snapshot.models.length > 0 && compatRoadCatalogue.listedModel("minimax", snapshot, model) == null) {
+    return { refusal: catalogueAdmission.modelNotOfferedByCatalogue(model, account, snapshot.models.map(row => row.id)), kind, model }
+  }
+  return { refusal: "", kind: "", model }
+}

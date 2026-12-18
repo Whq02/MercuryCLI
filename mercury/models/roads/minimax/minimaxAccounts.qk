@@ -1,5 +1,0 @@
-const MINIMAX_API_BASE = "https://api.minimax.io/v1"
-
-function minimaxApiBase(): string {
-  return MINIMAX_API_BASE
-}
