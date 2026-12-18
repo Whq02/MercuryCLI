@@ -248,19 +248,20 @@ function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const failed = ilist.label(p)
   const done = ilist.label(p)
   emitexpr.value(t, b, p, iterable)
-  holds.keep(t, p, iterable)
-  holds.store(p, exit.slot)
+  emitwrite.bind(t, p, iterable, exit.slot, t.nodes[iterable].ty)
   ilist.here(p, top)
   ilist.address(p, exit.slot)
   ilist.call(p, t.nodes[next].target, 1)
   emitcall.check(t, p, next, outer)
+  const scalar = typekey.scalar(t.nodes[id].ty)
+  const got = scalar ? ilist.temp(p) : item
   holds.made(p)
   holds.taken(p)
-  holds.store(p, item)
-  ilist.load(p, item)
+  holds.store(p, got)
+  ilist.load(p, got)
   ilist.zero(p, done)
-  if (typekey.scalar(t.nodes[id].ty)) {
-    ilist.load(p, item)
+  if (scalar) {
+    ilist.load(p, got)
     emitexpr.raw(p, layout.FIELDS)
     ilist.save(p, item)
   }

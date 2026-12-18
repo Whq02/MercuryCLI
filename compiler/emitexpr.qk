@@ -455,6 +455,9 @@ function shown(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 function text(t: schema.Tree, mut p: schema.Piece, ty: int) {
   if (t.plains[typekey.base(t, ty)] != typekey.STRING) {
     lower.show(t, p, ty)
+    if (lower.fresh(t, ty)) {
+      holds.made(p)
+    }
   } else if (ty != typekey.base(t, ty)) {
     const absent = ilist.label(p)
     const done = ilist.label(p)

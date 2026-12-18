@@ -57,6 +57,7 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.jump(p, p.continueTo)
     case tag.FAIL_STMT:
       emitexpr.value(t, b, p, t.nodes[id].kids[1])
+      holds.keep(t, p, t.nodes[id].kids[1])
       forward(p)
     case tag.TRY_STMT:
       attempt(t, b, p, id)
@@ -308,23 +309,24 @@ function carrying(t: schema.Tree, item: int, sum: int, made: int, plus: bool): i
 function attempt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const handler = ilist.label(p)
   const done = ilist.label(p)
+  const shape = ilist.temp(p)
   const outer = p.handler
   p.handler = handler
   walk(t, b, p, t.nodes[id].kids[0])
   p.handler = outer
   ilist.jump(p, done)
   ilist.here(p, handler)
+  ilist.dup(p)
+  ilist.read(p)
+  ilist.save(p, shape)
   for (const clause of ast.tail(t, id, 1)) {
     const next = ilist.label(p)
-    ilist.dup(p)
-    ilist.save(p, ast.home(t, clause))
     ilist.number(p, 0)
     for (const key of syntax.members(t.types[t.nodes[clause].ty])) {
       const decl = b.symbols.get(key)
       if (decl != null) {
         for (const arm of ast.typeDeclArms(t, decl)) {
-          ilist.load(p, ast.home(t, clause))
-          ilist.read(p)
+          ilist.load(p, shape)
           ilist.shape(p, arm)
           ilist.binary(p, "==")
           ilist.binary(p, "|")
@@ -332,7 +334,7 @@ function attempt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
       }
     }
     ilist.zero(p, next)
-    ilist.drop(p)
+    holds.store(p, ast.home(t, clause))
     walk(t, b, p, ast.catchBody(t, clause))
     ilist.jump(p, done)
     ilist.here(p, next)
