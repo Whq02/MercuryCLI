@@ -62,6 +62,31 @@ function sessionFacts(): json.Value uses files, shell, screen, network, clock, r
   return sessionFactsArm.answerSessionFacts()
 }
 
+function scheduleRoster(params: json.Value): json.Value uses clock {
+  let rows: saturn.SaturnFactsRowV1[] = []
+  for (const raw of wirecore.list(params, "schedules")) {
+    const id = wirecore.at(raw, "id")
+    const spelled = wirecore.at(raw, "when")
+    const kind = wirecore.text(raw, "kind")
+    if (id == null || id.kind != "string" || spelled == null || spelled.kind != "string" || (kind != "fire" && kind != "birth")) {
+      continue
+    }
+    const next = wirecore.at(raw, "next_fire_ms")
+    let row: saturn.SaturnFactsRowV1 = { id: id.string, when: spelled.string, nextFireMs: next != null && next.kind == "int" ? next.int : null, kind: kind == "fire" ? "fire" : "birth" }
+    const paused = wirecore.at(raw, "paused")
+    if (paused != null && paused.kind == "bool" && paused.bool) {
+      row.paused = true
+    }
+    const title = wirecore.text(raw, "title")
+    if (title != "") {
+      row.title = title
+    }
+    rows.push(row)
+  }
+  sessionScheduleBridge.latchSessionScheduleRoster(rows, clock.now())
+  return { kind: "map", map: new Map() }
+}
+
 function setModel(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   const wanted = wirecore.text(params, "model")
   const requested = wanted == "" || wanted == "default" ? engineModel.getEngineModel() : wanted
@@ -133,6 +158,7 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "queue/withdraw": return queueWithdraw(asked.params)
     case "turn/interrupt": return interrupt()
     case "session/facts": return sessionFacts()
+    case "schedule/roster": return scheduleRoster(asked.params)
     case "session/set_model": return setModel(asked.params)
     case "session/set_effort": return setEffort(asked.params)
     case "session/set_mode": return setMode(asked.params)
@@ -145,4 +171,4 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/set_model", "session/set_effort", "session/set_mode", "session/leave", "session/quiesce", "session/rewind", "session/file_restore"]
+const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/leave", "session/quiesce", "session/rewind", "session/file_restore"]

@@ -100,5 +100,6 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
   if (tree != null) {
     out.set("buildTree", str(tree))
   }
+  sessionScheduleBridge.markScheduleSeatObserved()
   return seatWire.sessionFactsToWire({ kind: "map", map: out })
 }

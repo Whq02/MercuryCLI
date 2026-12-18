@@ -63,7 +63,7 @@ src/daemon/runner/runLaunch.ts -> mercury/daemon/runner/runLaunch.qk (missing: m
 src/daemon/runner/runHeadless.ts -> mercury/daemon/runner/runLaunch.qk (folded; missing: boot doors, orphan adoption)
 src/daemon/runner/runnerPorts.ts -> mercury/daemon/runner/runnerPorts.qk
 src/daemon/runner/runnerMethods.ts -> mercury/daemon/runner/runnerMethods.qk
-src/daemon/runner/runnerArms.ts -> mercury/daemon/runner/runnerArms.qk (missing: project/query, mcp, kit, pause gate, screen companion, board post, agent stop and resume, shell background, send now, schedule roster, spawn switch, credentials and extensions changed)
+src/daemon/runner/runnerArms.ts -> mercury/daemon/runner/runnerArms.qk (missing: project/query, mcp, kit, pause gate, screen companion, board post, agent stop and resume, shell background, send now, spawn switch, credentials and extensions changed)
 src/daemon/runner/claimSession.ts -> mercury/daemon/runner/claimSession.qk (missing: the session writer lock, restored listing state and briefs, the openai catalogue prime)
 src/daemon/runner/controlHandlers.ts -> mercury/daemon/runner/controlHandlers.qk
 src/daemon/runner/sessionFactsArm.ts -> mercury/daemon/runner/sessionFactsArm.qk (missing: the account's identity, the skills and MCP rosters, the work roster, the kit, provider windows and limit warnings, jev, the mission, samples, the box, advisor, swarm and lsp facts)
@@ -136,3 +136,5 @@ src/daemon/concourse-workers/reactivate.ts -> mercury/daemon/concourse-workers/r
 src/daemon/concourse-workers/revive.ts -> mercury/daemon/concourse-workers/revive.qk
 src/daemon/concourse-workers/archive.ts -> mercury/daemon/concourse-workers/archive.qk (NotYet inside: a chat whose runner is live, waits for park's retireConcourseSession)
 src/daemon/runner/boot/markSessionPosture.ts -> mercury/daemon/runner/runLaunch.qk (folded: the kind from MERCURY_SESSION_KIND, the mode and rules at boot; --max-time is budgetGuard's)
+src/daemon/run/saturn.ts -> mercury/daemon/run/armSaturn.qk (pulsed on the daemon's beat; a plane another daemon serves and a handover's held runners are not told apart until daemon/control/handover; the sign-in reads are fresh at each call)
+src/daemon/runner/boot/openWireDoor.ts -> mercury/daemon/runner/runLaunch.qk (folded: the peer and the schedule edit door; the cloud seat ask door and the editor's tool door are not ported yet)
