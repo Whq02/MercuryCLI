@@ -15,6 +15,8 @@ const START_PROBE_TIMEOUT_MS = 5000
 
 const NO_SHELL_MESSAGE = "No shell found. Mercury runs commands in the bash it ships, then in the system bash, then in its bundled engine, and none of the three starts here; reinstall Mercury or install bash, then restart Mercury."
 
+const NO_WINDOWS_SHELL_MESSAGE = "No shell found. On Windows Mercury runs commands in a bash 5 that is installed (Git for Windows ships one), then in the bash it ships, then in its bundled engine, and none of the three starts here; install Git for Windows, set MERCURY_GIT_BASH_PATH to a bash.exe, or reinstall Mercury, then restart Mercury."
+
 const VERSION_ASKED = "printf %s \"$BASH_VERSION\""
 
 const OLD_BASH_SENTENCE = "on this bash a here-document inside $( ) breaks when its text holds an unpaired quote, backquote or parenthesis or a line ending in a backslash, so give such text to the command on standard input instead (git commit -F - <<'EOF')"
@@ -75,6 +77,10 @@ door function passed(): string[] {
 
 door function noAnswer(path: string, why: string) {
   whyNoAnswer.set(path, why)
+}
+
+door function whyNoAnswerFor(path: string): string | null {
+  return whyNoAnswer.get(path)
 }
 
 door function noteLoginFiles(absence: LoginFilesAbsence | null) {
@@ -214,8 +220,51 @@ function posixSystemRecord(): ShellRecord uses files, shell, clock fails NoShell
   if (found.length == 0) {
     passOver(`no bash is on PATH or in ${SHELL_FALLBACK_DIRECTORIES.join(", ")}`)
   }
-  passOver(`the bundled engine is unavailable: ${bashPack.ENGINE_ABSENT}`)
+  const engine = brushPack.resolveBrushPackDir()
+  const manifest = engine.manifest
+  if (engine.state == "ok" && manifest != null) {
+    return { path: engine.binaryPath, dialect: "bash", version: manifest.version, origin: "engine" }
+  }
+  passOver(`the bundled engine is unavailable: ${engine.note}`)
   fail NoShell { message: NO_SHELL_MESSAGE }
+}
+
+function windowsSystemRecord(): ShellRecord uses files, shell, clock fails NoShell {
+  const candidates = windowsShellRoad.windowsBashCandidates()
+  const choice = windowsShellRoad.settleWindowsShell({
+    pinned: candidates.pinned,
+    installed: candidates.installed,
+    shipped: () => {
+      const shipped = windowsShellRoad.shippedWindowsBash()
+      return shipped == null ? { path: null, absent: shippedBashNote() } : { path: shipped.path, absent: "" }
+    },
+    engine: () => {
+      const engine = brushPack.resolveBrushPackDir()
+      const manifest = engine.manifest
+      return engine.state == "ok" && manifest != null ? { path: engine.binaryPath, version: manifest.version, absent: "" } : { path: null, version: "", absent: engine.note }
+    },
+    engineAllowed: windowsShellRoad.engineMayServe(),
+    start: path => startedBashVersion(path),
+    why: path => whyNoAnswerFor(path),
+    unfit: _path => null,
+    passed: [],
+  }) catch (e: shell.NotStarted) {
+    fail NoShell { message: NO_WINDOWS_SHELL_MESSAGE }
+  }
+  for (const line of choice.passed) {
+    passOver(line)
+  }
+  windowsShellRoad.shellFollowsTheRecord(choice.origin == "none" ? null : choice.path)
+  if (choice.origin == "none") {
+    fail NoShell { message: NO_WINDOWS_SHELL_MESSAGE }
+  }
+  return { path: choice.path, dialect: "bash", version: choice.version, origin: choice.origin == "shipped" ? "shipped" : choice.origin == "engine" ? "engine" : "system" }
+}
+
+function shippedBashOnDisk(): windowsShellRoad.ShippedBash | null uses files, shell {
+  const pack = bashPack.resolveBashPackDir()
+  const manifest = pack.manifest
+  return pack.state == "ok" && manifest != null ? { path: pack.binaryPath, programsDir: bashPack.bashPackProgramsDir(pack.dir, manifest) } : null
 }
 
 function systemShellRecord(): ShellRecord uses files, shell, clock fails NoShell {
@@ -226,7 +275,7 @@ function systemShellRecord(): ShellRecord uses files, shell, clock fails NoShell
   if (noSystemShellStarts()) {
     fail NoShell { message: NO_SHELL_MESSAGE }
   }
-  const record = posixSystemRecord() catch (e: NoShell) {
+  const record = (windowsShellRoad.windowsShellRoadActive() ? windowsSystemRecord() : posixSystemRecord()) catch (e: NoShell) {
     settle(null)
     fail e
   }
@@ -234,8 +283,13 @@ function systemShellRecord(): ShellRecord uses files, shell, clock fails NoShell
   return record
 }
 
+function armedEngineRecord(): ShellRecord | null uses files, shell {
+  const engine = engineSession.resolveShellEngine(engineSession.shellEngineSetting())
+  return engine.engine == "brush" ? { path: engine.binaryPath, dialect: "bash", version: engine.version, origin: "engine" } : null
+}
+
 function shellRecord(): ShellRecord uses files, shell, clock fails NoShell {
-  return systemShellRecord()
+  return armedEngineRecord() ?? systemShellRecord()
 }
 
 function shellRecordNow(): ShellRecord | null {
@@ -249,8 +303,8 @@ function shellRecordIfAny(): ShellRecord | null uses files, shell, clock {
   return record
 }
 
-function completionDialect(): string | null uses files, shell, clock {
-  return shellRecordIfAny() == null ? null : "bash"
+function completionDialect(): string | null uses files, shell {
+  return windowsShellRoad.bashToolAvailable() ? "bash" : null
 }
 
 function profileShellWords(record: ShellRecord | null): string {
@@ -295,7 +349,7 @@ function describeShellRecord(record: ShellRecord): string uses files, shell {
 }
 
 function shellRoadWordsNow(): string uses files, shell {
-  const record = shellRecordNow()
+  const record = armedEngineRecord() ?? shellRecordNow()
   return record == null ? "bash — the bash Mercury ships, else the system's bash, else the bundled engine; which one is settled when the first command needs a shell" : describeShellRecord(record)
 }
 
@@ -381,7 +435,7 @@ function shellRow(): ShellRow uses files, shell, clock, random {
 }
 
 function shellRowNow(): ShellRow uses files, shell {
-  const record = shellRecordNow()
+  const record = armedEngineRecord() ?? shellRecordNow()
   if (record != null || noSystemShellStarts()) {
     return shellRowOf(record, loginFilesNotCarried())
   }

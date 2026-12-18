@@ -8,6 +8,6 @@ function interfaceChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("iface-samples", "Samples", "integrations/samples/samplesState.ts"),
     healthReport.waitsFor("iface-ocr", "OCR", "tools/kit/ocr.ts"),
     healthReport.waitsFor("iface-image-processor", "Image processor", "platform/images/imageProcessorJs.ts"),
-    healthReport.waitsFor("iface-shell-engine", "Shell engine", "platform/shell/shellEngineArm.ts"),
+    healthReport.waitsFor("iface-shell-engine", "Shell engine", "platform/shell/engineSession.ts"),
   ]
 }

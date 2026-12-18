@@ -1,0 +1,18 @@
+{
+  "name": "brush",
+  "source": "release-archive",
+  "version": "0.4.0",
+  "platform": "darwin-arm64",
+  "target": "aarch64-apple-darwin",
+  "archive": "brush-aarch64-apple-darwin.tar.gz",
+  "archiveSha256": "42e45cb44b1775d7654f26f6fad04adc5fe0d99eb98d4e48ec629ae49645559e",
+  "binary": "brush",
+  "binarySha256": "1631bd03e965c14d0a402b2d0a83505b2cc08f3df4e78ba9dc82d1a1e42fa90e",
+  "license": "MIT",
+  "licenseFiles": [
+    "LICENSE",
+    "THIRD_PARTY_LICENSES.html"
+  ],
+  "fileCount": 3,
+  "treeDigest": "94c3502a3ccc94ee98a1cb1b2328ab333f0e7d078300b25aa2ab8f60ee775589"
+}

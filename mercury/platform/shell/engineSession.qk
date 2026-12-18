@@ -1,0 +1,84 @@
+type ShellEngineResolution = { engine: "brush", binaryPath: string, version: string, platform: string, source: "vendored" | "workspace", arm: shellEngineArm.ShellEngineArm } | { engine: "system", requested: "system" | "brush", arm: shellEngineArm.ShellEngineArm, reason: string }
+
+const ENGINE_FLAGS = ["--norc", "--noprofile", "--no-config", "--disable-color"]
+
+const ENGINE_SESSION_CEILING_DEFAULT = 8
+
+const DIGITS = regex.compile("^\\d+$", "")
+
+function pinnedEngineSessionCeiling(): int | null uses shell {
+  const text = (flagRegistry.flagEnv("MERCURY_SHELL_ENGINE_SESSIONS") ?? "").trim()
+  if (!regex.test(DIGITS, text)) {
+    return null
+  }
+  const value = parseInt(text, 10)
+  return value != null && value >= 1 ? value : null
+}
+
+function resolveEngineSessionCeiling(setting: int | null): int uses shell {
+  const pinned = pinnedEngineSessionCeiling()
+  if (pinned != null) {
+    return pinned
+  }
+  if (setting != null && setting >= 1) {
+    return setting
+  }
+  return ENGINE_SESSION_CEILING_DEFAULT
+}
+
+function engineSessionCeilingPinned(): bool uses shell {
+  return pinnedEngineSessionCeiling() != null
+}
+
+function shellSetting(key: string): json.Value uses files, shell {
+  return wirecore.at(wirecore.at(settings.getInitialSettings(), "shell"), key)
+}
+
+function shellEngineSetting(): string | null uses files, shell {
+  const engine = shellSetting("engine")
+  return engine != null && engine.kind == "string" ? engine.string : null
+}
+
+function shellSessionsSetting(): int | null uses files, shell {
+  const sessions = shellSetting("sessions")
+  return sessions != null && sessions.kind == "int" ? sessions.int : null
+}
+
+function servingShellWords(): string uses files {
+  const record = shellRecord.settledSystemShell()
+  if (record == null) {
+    return "a bash"
+  }
+  if (record.origin == "shipped") {
+    return "the shipped bash"
+  }
+  if (record.origin == "engine") {
+    return "the bundled engine"
+  }
+  return words.systemBashLabel()
+}
+
+function resolveShellEngine(setting: string | null): ShellEngineResolution uses files, shell {
+  const request = shellEngineArm.shellEngineRequest(flagRegistry.flagEnv("MERCURY_SHELL_ENGINE"), setting, windowsShellRoad.windowsBashAbsent())
+  if (request.requested != "brush") {
+    return { engine: "system", requested: "system", arm: request.arm, reason: `${servingShellWords()} is selected (${shellEngineArm.shellEngineArmWords(request.arm)})` }
+  }
+  const pack = brushPack.resolveBrushPackDir()
+  const manifest = pack.manifest
+  if (pack.state != "ok" || manifest == null) {
+    return { engine: "system", requested: "brush", arm: request.arm, reason: request.arm == "no-bash" ? `the bundled shell engine is unavailable \u{2014} ${pack.note}` : `the shell engine is unavailable, so ${servingShellWords()} serves instead \u{2014} ${pack.note}` }
+  }
+  return { engine: "brush", binaryPath: pack.binaryPath, version: manifest.version, platform: manifest.platform, source: pack.source, arm: request.arm }
+}
+
+function resetShellEngineResolution() {
+  brushPack.settlePack(null)
+}
+
+function perCommandEngineBinary(setting: string | null): string | null uses files, shell {
+  if (!windowsShellRoad.windowsBashAbsent()) {
+    return null
+  }
+  const resolution = resolveShellEngine(setting)
+  return resolution.engine == "brush" ? resolution.binaryPath : null
+}

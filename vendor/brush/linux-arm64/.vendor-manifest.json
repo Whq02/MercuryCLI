@@ -1,0 +1,18 @@
+{
+  "name": "brush",
+  "source": "release-archive",
+  "version": "0.4.0",
+  "platform": "linux-arm64",
+  "target": "aarch64-unknown-linux-gnu",
+  "archive": "brush-aarch64-unknown-linux-gnu.tar.gz",
+  "archiveSha256": "9352fd396fa3df3bf3c66952fe630eda610e6e6f8e93e6fa0d138eaad30b562c",
+  "binary": "brush",
+  "binarySha256": "8e28a5c08b3b9acc277856175f5b942fcb2d973b978f45c03014a3717890e729",
+  "license": "MIT",
+  "licenseFiles": [
+    "LICENSE",
+    "THIRD_PARTY_LICENSES.html"
+  ],
+  "fileCount": 3,
+  "treeDigest": "0a4a3d8b71c25d480781392ab4f7b6a0e9de2e47854c86017e36bfe7bd29576c"
+}
