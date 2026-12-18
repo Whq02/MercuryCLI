@@ -1,0 +1,141 @@
+const NOTICE = regex.compile("\\A\u{26a0}\u{fe0f}?\\s*(\\S.*)\\z", "")
+const SUSPENDED = regex.compile("This service has been disabled in this account for violation of Terms of Service|\\bTOS_VIOLATION\\b", "")
+const PERMISSION_DENIED = regex.compile("\\bPERMISSION_DENIED\\b", "")
+const FORBIDDEN = regex.compile("\\b403\\b", "")
+const QUOTA = regex.compile("\\bRESOURCE_EXHAUSTED\\b|\\bcode 429\\b|\\b[Qq]uota reached\\b|\\b[Uu]sage [Ll]imit [Rr]eached\\b", "")
+const SIGNED_OUT = regex.compile("\\bAuthentication required\\b", "i")
+const RESETS = regex.compile("\\bResets in (\\d+h(?:\\d+m)?(?:\\d+s)?|\\d+m(?:\\d+s)?|\\d+s)\\b", "i")
+const AUTH_REQUIRED_CODE = -32000
+
+type AgyFailureKind = "suspended" | "forbidden" | "quota" | "not-signed-in" | "agy-error"
+
+type AgyFailure = { kind: AgyFailureKind, text: string, resetsIn?: string }
+
+failure AgyFailureError { failure: AgyFailure }
+
+failure NotYet { asked: string }
+
+const FAILURE_WORDS: Record<AgyFailureKind, string> = {
+  suspended: "Google has disabled Antigravity on this account; Mercury sends agy nothing more this run",
+  forbidden: "Google refused agy's request (403)",
+  quota: "agy's quota is used up",
+  "not-signed-in": "agy is not signed in: in Logins choose Google Gemini \u{2192} Google's agy, or run agy once in a terminal",
+  "agy-error": "agy reported an error",
+}
+
+function agyFailureLine(given: AgyFailure): string {
+  const head = given.kind == "quota" && given.resetsIn != null ? `${FAILURE_WORDS["quota"]}; it resets in ${given.resetsIn}` : FAILURE_WORDS[given.kind]
+  return given.text == "" ? head : `${head} \u{2014} ${given.text}`
+}
+
+function classifyWords(words: string, allowGeneric: bool): AgyFailure | null {
+  if (regex.test(SUSPENDED, words) || (regex.test(PERMISSION_DENIED, words) && regex.test(FORBIDDEN, words))) {
+    return { kind: "suspended", text: words }
+  }
+  if (regex.test(FORBIDDEN, words)) {
+    return { kind: "forbidden", text: words }
+  }
+  if (regex.test(QUOTA, words)) {
+    const found = regex.find(RESETS, words, 0)
+    return { kind: "quota", text: words, resetsIn: found == null ? null : regex.group(found, words, 1) }
+  }
+  if (regex.test(SIGNED_OUT, words)) {
+    return { kind: "not-signed-in", text: words }
+  }
+  return allowGeneric ? { kind: "agy-error", text: words } : null
+}
+
+function noticeOf(line: string): string | null {
+  const found = regex.find(NOTICE, line, 0)
+  if (found == null) {
+    return null
+  }
+  return (regex.group(found, line, 1) ?? "").trim()
+}
+
+function classifyAgyText(text: string, stopReason: string | null): AgyFailure | null {
+  const lines = text.split("\n").map(line => line.trim()).filter(line => line != "")
+  const notices = lines.map(noticeOf)
+  for (const notice of notices) {
+    if (notice != null) {
+      const found = classifyWords(notice, false)
+      if (found != null && found.kind == "suspended") {
+        return found
+      }
+    }
+  }
+  const trailing = notices.length == 0 ? null : notices[notices.length - 1]
+  if (stopReason == "refusal") {
+    return classifyWords(trailing ?? lines.join(" "), false)
+  }
+  return trailing == null ? null : classifyWords(trailing, true)
+}
+
+function dataWords(data: json.Value): string {
+  if (data == null) {
+    return ""
+  }
+  return data.kind == "string" ? data.string : json.stringify(data)
+}
+
+function classifyAgyRpcError(error: json.Value): AgyFailure | null {
+  const code = wirecore.at(error, "code")
+  if (error == null || error.kind != "map" || code == null || (code.kind != "int" && code.kind != "decimal")) {
+    return null
+  }
+  const given = wirecore.at(error, "message")
+  const message = given != null && given.kind == "string" ? given.string.trim() : ""
+  const named = classifyWords(`${message} ${dataWords(wirecore.at(error, "data"))}`, false)
+  if (named != null) {
+    return { ...named, text: message }
+  }
+  if (code.kind == "int" && code == AUTH_REQUIRED_CODE) {
+    return { kind: "not-signed-in", text: message }
+  }
+  return { kind: "agy-error", text: message }
+}
+
+function suspensionRecordPath(): string uses files, shell {
+  const style = filesPath.style()
+  return paths.join(style, paths.join(style, settings.home() ?? ".", "antigravity"), "suspension.json")
+}
+
+function written(value: json.Value): string {
+  if (value == null) {
+    return ""
+  }
+  return value.kind == "string" ? value.string : value.kind == "decimal" ? value.literal : json.stringify(value)
+}
+
+function readStop(): { generation: string, failure: AgyFailure } | null uses files, shell {
+  const text = files.read(suspensionRecordPath()) catch {
+    return null
+  }
+  const record = wirecore.parse(text)
+  const kind = wirecore.at(record, "kind")
+  const words = wirecore.at(record, "text")
+  if (record == null || record.kind != "map" || kind == null || kind.kind != "string" || kind.string != "suspended" || words == null || words.kind != "string") {
+    return null
+  }
+  const generation = wirecore.at(record, "generation")
+  return { generation: generation != null && generation.kind == "string" ? generation.string : `record:${written(wirecore.at(record, "at"))}`, failure: { kind: "suspended", text: words.string } }
+}
+
+function agySuspension(): AgyFailure | null uses files, shell {
+  const stop = readStop()
+  return stop != null && stop.generation != agyRunGeneration.agyExemptGeneration() ? stop.failure : null
+}
+
+function noteAgyFailure(given: AgyFailure) uses files, shell fails NotYet {
+  if (given.kind != "suspended") {
+    return
+  }
+  fail NotYet { asked: `the suspension record ${suspensionRecordPath()} waits for platform/substrate/pidLock (acquirePidLockWithRetry)` }
+}
+
+function liftAgySuspensionAtStart(selfWritten: bool) uses files, shell {
+  if (!selfWritten) {
+    return
+  }
+  agyRunGeneration.adoptAgyGeneration(readStop()?.generation ?? "")
+}
