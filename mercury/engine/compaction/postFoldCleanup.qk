@@ -1,0 +1,10 @@
+function runPostFoldCleanup(seat: string, preserved: dialog.Turn[]) uses files, shell, clock, random, screen {
+  if (seat != "") {
+    boundPrefixRecord.restoreBoundPrefixFromMessages(preserved, { rosterOnly: true, fold: true })
+    return
+  }
+  requestContext.clearContexts()
+  instructionFiles.resetInstructionFilesCache("compact")
+  systemPromptSections.clearSystemPromptSections()
+  boundPrefixRecord.restoreBoundPrefixFromMessages(preserved, { fold: true })
+}

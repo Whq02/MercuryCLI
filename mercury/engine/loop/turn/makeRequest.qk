@@ -96,6 +96,7 @@ function planContext(mut request: dialog.Request, mut session: chat.Session, hea
 function landed(mut request: dialog.Request, mut session: chat.Session, result: foldResult.FoldResult, head: int, carry: dialog.Turn[], now: int) uses files, shell, screen, network, clock, random, secrets {
   const seat = request.seat ?? ""
   flush(request, session, head)
+  postFoldCleanup.runPostFoldCleanup(seat, result.history)
   const history = result.history
   const entries = result.entries
   const lines = [foldResult.foldNote(now, result)]

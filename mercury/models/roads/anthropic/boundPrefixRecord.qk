@@ -250,7 +250,7 @@ function restoreBoundPrefixFromMessages(messages: dialog.Turn[], opts: RecordOpt
   }
   if (changed) {
     forgetEmitted(boundKey)
-    processState.clearSystemPromptSectionState()
+    systemPromptSections.clearSystemPromptSections()
     recordedComposition.restoreWholeRecordedComposition(boundKey)
   }
   const unchanged: recordedComposition.Section[] = []
