@@ -122,8 +122,6 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
       return null
     case "Sleep":
       return toolViewsSleep.paintedSleepWait(input) ?? ""
-    case "Unity", "Godot", "Blender":
-      return bridgeToolRows.renderBridgeToolUseMessage(input, verbose)
     case "CronCreate":
       return toolViewsCron.renderCreateToolUseMessage(input)
     case "CronDelete":
@@ -185,7 +183,7 @@ function updatedHead(verb: string, output: json.Value): SettledHead | null {
 
 function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "ApolloReview", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Unity", "Godot", "Blender", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval":
+    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "ApolloReview", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval":
       return true
   }
   return false
@@ -229,8 +227,6 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       return toolViewsCrewBoard.renderToolResultMessage(output)
     case "Sleep":
       return toolViewsSleep.renderToolResultMessage(tok, output)
-    case "Unity", "Godot", "Blender":
-      return bridgeToolRows.renderBridgeToolResultMessage(output, verbose, width)
     case "CronCreate":
       return toolViewsCron.renderCreateResultMessage(output, width)
     case "CronDelete":

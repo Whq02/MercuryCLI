@@ -513,10 +513,6 @@ src/screen/tool-views/exitWorktree.tsx -> mercury/screen/tool-views/toolViewsWor
 src/screen/tool-views/mcp.tsx -> mercury/screen/tool-views/toolViewsMcp.qk
 src/screen/tool-views/mcpAuth.tsx -> mercury/screen/tool-views/toolViewsMcp.qk (folded)
 src/screen/tool-views/copyedit.tsx -> mercury/screen/tool-views/toolViewsMcp.qk (folded: copyedit draws as mcp)
-src/screen/tool-views/kit/bridgeToolRows.tsx -> mercury/screen/tool-views/kit/bridgeToolRows.qk
-src/screen/tool-views/unity.tsx -> mercury/screen/tool-views/kit/bridgeToolRows.qk (folded)
-src/screen/tool-views/godot.tsx -> mercury/screen/tool-views/kit/bridgeToolRows.qk (folded)
-src/screen/tool-views/blender.tsx -> mercury/screen/tool-views/kit/bridgeToolRows.qk (folded)
 src/screen/session-chooser/SessionBrowser.tsx -> mercury/screen/session-chooser/SessionBrowser.qk
 src/screen/session-chooser/views.tsx -> mercury/screen/session-chooser/views.qk
 src/screen/session-chooser/SessionPreview.tsx -> mercury/screen/session-chooser/SessionPreview.qk
