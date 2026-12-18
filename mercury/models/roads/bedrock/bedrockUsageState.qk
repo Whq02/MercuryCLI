@@ -1,0 +1,26 @@
+door function bedrockKeyed(): bool uses secrets {
+  if (secrets.env("AWS_BEARER_TOKEN_BEDROCK") != null) {
+    return true
+  }
+  const stored = catch secrets.get("bedrock")
+  return stored.ok && stored.value != null
+}
+
+function bedrockUsageView(): providerUsage.ActiveSourceUsage uses secrets {
+  if (!bedrockKeyed()) {
+    return providerUsageShared.unconnected("bedrock", "Amazon Bedrock usage")
+  }
+  return {
+    provider: "bedrock",
+    sourceKind: "api-key",
+    label: "API usage",
+    identity: "Amazon Bedrock API key",
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    spend: providerUsage.noSpend(),
+    tier: providerUsageShared.API_BILLING_TIER,
+    credits: { state: "unreported", reason: "account spend is shown in the AWS Billing console", compact: "console only" },
+    absence: "The session ledger counts tokens and spend at Amazon\u{2019}s listed prices, cached input at its own rate. Account spend and quotas are shown in the AWS console; bedrock-runtime states no balance here."
+  }
+}

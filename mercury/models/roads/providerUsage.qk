@@ -574,6 +574,9 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "gemini") {
     return providerUsageGemini.geminiUsageView()
   }
+  if (provider == "bedrock") {
+    return bedrockUsageState.bedrockUsageView()
+  }
   if (provider == "together" || provider == "cohere") {
     return providerUsageTogether.togetherUsageView(provider)
   }
