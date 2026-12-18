@@ -117,6 +117,11 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
       fail tools.Refused { why: prompts.worktreePreflightRefusal(capability.detail) }
     }
   }
+  const fanout = crewmateDefaults.crewmateConcurrencyCap(crewmateDoctrine.crewmateFanoutCap())
+  const runningAgents = crew.working()
+  if (runningAgents >= fanout.cap) {
+    fail tools.Refused { why: prompts.crewmateFanoutRefused(runningAgents, fanout.cap, fanout.source == "env" ? "MERCURY_AGENT_FANOUT_CAP" : "Crewmates at once in /config") }
+  }
   const leadModel = crew.leadSelector()
   const asked = input.model ?? ""
   const own = definition.model ?? crewmateDefaults.defaultCrewmateModel() ?? crewmateModel.INHERIT
