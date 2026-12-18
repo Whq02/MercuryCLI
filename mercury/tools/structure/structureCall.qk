@@ -273,11 +273,19 @@ function validateInput(input: StructureTool.Input, offered: string[]): string us
   return ""
 }
 
-function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult {
+function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
   if (wirecore.text(given, "op") != "apply") {
     return { behavior: "allow", message: "", updatedInput: given }
   }
   const previewId = wirecore.text(given, "previewId")
+  const preview = previewId == "" ? null : structureStore.getPreview(resolveOwner.processOwnerForLane(seat == "" ? null : seat), previewId)
+  if (preview != null) {
+    const root = preview.root
+    const leased = filesystem.leaseDenialForWrite(preview.files.map(file => paths.join(filesPath.style(), root, file.file)), seat)
+    if (leased != null) {
+      return leased
+    }
+  }
   const message = `Structure apply${previewId != "" ? ` ${previewId}` : ""} (writes the previewed multi-file transformation)`
   return { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
 }
