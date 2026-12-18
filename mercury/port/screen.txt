@@ -537,7 +537,7 @@ src/screen/diff/useTurnDiffs.ts -> mercury/screen/diff/useTurnDiffs.qk
 src/screen/diff/DiffFileList.tsx -> mercury/screen/diff/DiffFileList.qk
 src/screen/diff/DiffDetailView.tsx -> mercury/screen/diff/DiffDetailView.qk
 src/screen/diff/useDiffData.ts -> mercury/screen/diff/useDiffData.qk
-src/screen/boot-face/BootSettingsScreen.tsx -> mercury/screen/boot-face/BootSettingsScreen.qk (the Agents row waits for screen/boot-face/BootAgentsScreen.tsx)
+src/screen/boot-face/BootSettingsScreen.tsx -> mercury/screen/boot-face/BootSettingsScreen.qk
 src/screen/boot-face/settings/context.ts -> mercury/screen/boot-face/settings/settingsContext.qk
 src/screen/boot-face/settings/commits.ts -> mercury/screen/boot-face/settings/settingsCommits.qk (the focused session's spawn switch waits for engine/connector/focusedConnector.ts)
 src/screen/boot-face/settings/menuModel.ts -> mercury/screen/boot-face/settings/settingsMenuModel.qk
@@ -667,3 +667,13 @@ src/screen/cockpit/realConversation.ts -> mercury/screen/cockpit/realConversatio
 src/screen/image-display/imageDisplay.ts -> mercury/screen/image-display/imageDisplay.qk (decoded and resized by platform/images/imageProcessor in place of sharp; the cells tier paints at the terminal's own depth)
 src/screen/image-display/spriteToAnsi.ts -> mercury/screen/image-display/imageDisplay.qk (folded: groundRgb)
 src/screen/tool-views/kit/FileEditToolUseRejectedMessage.tsx -> missing: the view of an interrupted Write or Edit (Operator rejected … with the file's diff); a declined card's row is drawn by FallbackToolUseErrorMessage, as today's draws it
+src/screen/boot-face/BootAgentsScreen.tsx -> mercury/screen/boot-face/BootAgentsScreen.qk
+src/screen/boot-face/agents/face.ts -> mercury/screen/boot-face/agents/agentsFace.qk (renamed: face is the splash's)
+src/screen/boot-face/agents/menuModel.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded)
+src/screen/boot-face/agents/actions.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded)
+src/screen/boot-face/agents/keys.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded)
+src/screen/boot-face/agents/rows.tsx -> mercury/screen/boot-face/BootAgentsScreen.qk (folded: the hovered row's label lights as the Boot Menu's)
+src/screen/boot-face/agents/context.ts -> not needed: the screen's state is one record
+src/screen/boot-face/agents/useAgentDefinitions.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded)
+src/screen/boot-face/agents/useAgentFormState.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded)
+src/screen/boot-face/useBootComposition.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded: composeBootMenu and placeBlock in paint)

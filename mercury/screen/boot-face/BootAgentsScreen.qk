@@ -1,0 +1,887 @@
+const TICK = 80
+const IDLE = 500
+const HELD = 30
+const PASTE = 1048576
+const CLEAR_PICK = "(clear \u{2014} use the default)"
+const MORE_HINT = "\u{2026} (the trail continues \u{2014} taller terminal)"
+
+type ModelPick = { agentType: string, current: string, effortKept: string | null, rows: agentModelPicker.AgentModelPickerRow[] }
+
+type FormPick = { field: string, options: string[], toggles: bool, modelRows: agentModelPicker.AgentModelPickerRow[] | null }
+
+type Drafted = { generation: int, made: generateAgent.GeneratedAgent | null, error: string }
+
+type Agents = {
+  core: splashCore.Core,
+  workspaceDir: string,
+  mainModel: string,
+  sessionEffort: string,
+  faceTools: string[],
+  bypassConsent: bool,
+  defs: agentDefinition.AgentDefinitionsResult | null,
+  built: studioData.StudioEstate | null,
+  note: string | null,
+  listNote: string | null,
+  sel: int,
+  confirm: agentDefinition.AgentDefinition | null,
+  trashOpen: bool,
+  trash: agentStore.AgentTrashEntry[],
+  trashSel: int,
+  trashNote: string | null,
+  modelPick: ModelPick | null,
+  modelSel: int,
+  modelNote: string | null,
+  form: studioEditorModel.Editor | null,
+  formSel: int,
+  formPrompt: string,
+  formPick: FormPick | null,
+  pickSel: int,
+  logins: bool,
+  hover: int,
+  entryAt: Map<int, int>,
+  pageRows: int,
+  began: int,
+  motion: bool,
+  info: int,
+  reader: keys.Reader,
+  previous: compositor.Frame,
+  fed: int,
+  depth: style.Depth,
+  ground: style.Style,
+  done: bool
+}
+
+let drafted: Drafted | null = null
+
+door function draftLanded(result: Drafted) {
+  drafted = result
+}
+
+door function takeDraft(generation: int): Drafted | null {
+  const held = drafted
+  if (held == null || held.generation != generation) {
+    return null
+  }
+  drafted = null
+  return held
+}
+
+function drafting(target: route.Target, model: string, prompt: string, identifiers: string[], generation: int): int uses files, shell, screen, network, clock, random, secrets {
+  try {
+    draftLanded({ generation, made: generateAgent.generateAgent(target, model, prompt, identifiers), error: "" })
+  } catch (e: Fault) {
+    draftLanded({ generation, made: null, error: e.what })
+  }
+  return 0
+}
+
+door function startDrafting(target: route.Target, model: string, prompt: string, identifiers: string[], generation: int): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn drafting(target, model, prompt, identifiers, generation))
+}
+
+function listRows(a: Agents): studioData.StudioRow[] {
+  const built = a.built
+  return built == null ? [] : built.rows
+}
+
+function counts(a: Agents): agentsFace.FaceCounts {
+  const rows = listRows(a)
+  const built = a.built
+  let active = 0
+  let disabled = 0
+  for (const row of rows) {
+    const agent = row.agent
+    if (agent != null && row.kind == "agent" && !(agent.disabled ?? false)) {
+      active += 1
+    }
+    if (agent != null && (agent.disabled ?? false)) {
+      disabled += 1
+    }
+  }
+  return { active, disabled, issues: built == null ? 0 : built.counts.issues }
+}
+
+function runtime(a: Agents): agentResolver.RuntimeContext {
+  return { parentModel: a.mainModel, sessionEffort: a.sessionEffort, tools: a.faceTools, defaultModel: null }
+}
+
+function reload(mut a: Agents) uses files, shell, clock {
+  loadAgentsDir.clearAgentDefinitionsCache()
+  const fresh = loadAgentsDir.getAgentDefinitionsWithOverrides(a.workspaceDir, false)
+  a.defs = fresh
+  a.built = studioData.buildStudioRows(fresh, "all", "all", "")
+  a.sel = min(a.sel, max(0, listRows(a).length - 1))
+}
+
+function places(cwd: string): studioEditorModel.Places uses files, shell {
+  return { projectDir: agentStore.newAgentDirectory("project", cwd), userDir: agentStore.newAgentDirectory("user", cwd), separator: filesPath.style() == "windows" ? "\\" : "/" }
+}
+
+function openForm(mut a: Agents, agent: agentDefinition.AgentDefinition | null) uses files, shell {
+  const drafts = agentStore.listAgentDraftsWithError()
+  let editor = studioEditorModel.open("create", null, a.workspaceDir, places(a.workspaceDir), "", "", drafts)
+  if (agent != null) {
+    const path = agent.filePath ?? ""
+    let raw = ""
+    let readError = ""
+    try {
+      raw = files.read(path)
+    } catch (e: NotFound | Denied) {
+      readError = `ENOENT: no such file or directory, open '${path}'`
+    }
+    editor = studioEditorModel.open("edit", { identity: { filePath: path, revision: agent.revision ?? "" }, agent }, a.workspaceDir, places(a.workspaceDir), raw, readError, drafts)
+  }
+  a.form = { ...editor, view: { kind: "advanced", cursor: 0, editing: "" } }
+  a.formSel = 0
+  a.formPrompt = ""
+  a.formPick = null
+}
+
+function closeForm(mut a: Agents) {
+  a.form = null
+  a.formPrompt = ""
+  a.formPick = null
+}
+
+function keepDraft(e: studioEditorModel.Editor): studioEditorModel.Editor uses files, shell, clock, random {
+  const base = e.base
+  agentStore.saveAgentDraft(base == null ? null : base.identity, base == null ? e.scope : "", base == null ? e.cwd : "", e.doc.raw) catch (err: agentStore.AgentStoreError) {
+    return studioEditorModel.noted(e, "draft not saved \u{2014} save the agent to keep these edits", mercuryPalette.AMBER)
+  }
+  return e
+}
+
+function committed(mut a: Agents, e: studioEditorModel.Editor, edit: agentContracts.AgentDocumentEdit) uses files, shell, clock, random {
+  const done = studioEditorModel.commit(e, edit)
+  a.form = done.ok ? keepDraft(done.editor) : done.editor
+}
+
+function discardDrafts(e: studioEditorModel.Editor): string uses files, shell {
+  const listing = agentStore.listAgentDraftsWithError()
+  if (listing.error != "") {
+    return `saved drafts could not be read (${listing.error})`
+  }
+  const base = e.base
+  for (const listed of listing.drafts) {
+    const known = listed.draft.baseIdentity
+    const fits = base != null ? known != null && known.filePath == base.identity.filePath : known == null
+    if (fits) {
+      const err = agentStore.discardAgentDraft(listed.path)
+      if (err != "") {
+        return `the draft at ${listed.path} could not be removed (${err}) \u{2014} it will be offered again`
+      }
+    }
+  }
+  return ""
+}
+
+function save(mut a: Agents, e: studioEditorModel.Editor) uses files, shell, clock, random {
+  const all = a.defs?.allAgents ?? []
+  const validation = studioEditorModel.computeStudioValidation(e.doc, all, e.base, e.mode)
+  if (!validation.canSave) {
+    a.form = studioEditorModel.noted(e, "fix the errors above before saving", mercuryPalette.AMBER)
+    return
+  }
+  const base = e.base
+  const target: agentStore.AgentSaveTarget = base != null ? { kind: "existing", identity: { filePath: base.identity.filePath, revision: e.baseRevision != "" ? e.baseRevision : base.identity.revision } } : { kind: "new", scope: e.scope, cwd: a.workspaceDir, slug: e.doc.fields.name }
+  const receipt = agentStore.saveAgentDocument(target, e.doc) catch (err: agentStore.AgentStoreError) {
+    if (err.code == "revision-conflict") {
+      let current = ""
+      try {
+        current = files.read(err.path)
+      } catch (gone: NotFound | Denied) {
+        current = ""
+      }
+      a.form = { ...e, conflict: current, note: { text: "the file changed outside this draft \u{2014} L loads theirs + re-applies your field edits \u{b7} esc keeps editing", tone: mercuryPalette.AMBER } }
+      return
+    }
+    a.form = studioEditorModel.noted(e, err.message, mercuryPalette.CRIMSON)
+    return
+  }
+  const draftWarn = discardDrafts(e)
+  const savedLine = `${e.mode == "create" ? "Created" : "Updated"} agent ${e.doc.fields.name} \u{2192} ${receipt.path} (rev ${receipt.afterRevision}${receipt.semanticChanges.length > 0 ? `; changed: ${receipt.semanticChanges.join(", ")}` : ""})`
+  closeForm(a)
+  a.note = draftWarn != "" ? `${savedLine} \u{b7} ${draftWarn}` : savedLine
+  reload(a)
+}
+
+function toggleRow(mut a: Agents) uses files, shell, clock, random {
+  const rows = listRows(a)
+  const agent = a.sel < rows.length ? rows[a.sel].agent : null
+  if (agent == null || agent.source == "built-in") {
+    return
+  }
+  const wasOff = agent.disabled ?? false
+  agentOverrides.setAgentDisabled("user", a.workspaceDir, agent.agentType, !wasOff) catch (e: agentOverrides.AgentOverridesError) {
+    a.listNote = e.message
+    return
+  }
+  reload(a)
+  a.listNote = `${wasOff ? "enabled" : "disabled"} ${agent.agentType}`
+}
+
+function runDelete(mut a: Agents, agent: agentDefinition.AgentDefinition) uses files, shell, clock, random {
+  a.confirm = null
+  if (!studioData.isFileBacked(agent)) {
+    return
+  }
+  const trashed = agentStore.deleteAgentToTrash({ filePath: agent.filePath ?? "", revision: agent.revision ?? "" }, agent.agentType, agent.source) catch (e: agentStore.AgentStoreError) {
+    a.note = e.message
+    return
+  }
+  a.note = `deleted ${agent.agentType} \u{2014} restorable in the recovery area as ${trashed.id}`
+  reload(a)
+}
+
+function restore(mut a: Agents) uses files, shell, clock, random {
+  if (a.trashSel >= a.trash.length) {
+    return
+  }
+  const picked = a.trash[a.trashSel]
+  const back = agentStore.restoreAgentFromTrash(picked.id, "", false) catch (e: agentStore.AgentStoreError) {
+    a.trashNote = e.message
+    return
+  }
+  reload(a)
+  a.trash = agentStore.listAgentTrash()
+  a.trashSel = min(a.trashSel, max(0, a.trash.length - 1))
+  a.trashNote = `restored ${picked.agentType} \u{2192} ${back.path}`
+}
+
+function editRow(mut a: Agents) uses files, shell, secrets {
+  const rows = listRows(a)
+  const agent = a.sel < rows.length ? rows[a.sel].agent : null
+  if (agent == null) {
+    return
+  }
+  if (agent.source == "built-in") {
+    const override = agent.operatorOverride
+    a.modelPick = { agentType: agent.agentType, current: agent.model ?? "inherit", effortKept: override != null && override.from == "user" ? override.effort ?? null : null, rows: agentModelPicker.getAgentModelPickerRows() }
+    a.modelSel = 0
+    a.modelNote = null
+    return
+  }
+  if (!studioData.isFileBacked(agent)) {
+    a.listNote = "only file-backed agents edit here \u{2014} clone it in /agents first"
+    return
+  }
+  openForm(a, agent)
+}
+
+function pickModel(mut a: Agents) uses files, shell, clock, random {
+  const pick = a.modelPick
+  if (pick == null || a.modelSel >= pick.rows.length) {
+    return
+  }
+  const row = pick.rows[a.modelSel]
+  const outcome = agentModelPicker.agentModelPickOutcome(row)
+  if (outcome.kind == "needs-sign-in") {
+    a.logins = true
+    return
+  }
+  const model = outcome.model
+  const kept = pick.effortKept
+  a.modelPick = null
+  const patch: agentOverrides.AgentOverridePatch | null = model == null ? kept != null ? { effort: kept } : null : kept != null ? { model, effort: kept } : { model }
+  agentOverrides.setAgentOverride("user", a.workspaceDir, pick.agentType, patch) catch (e: agentOverrides.AgentOverridesError) {
+    a.listNote = e.message
+    return
+  }
+  reload(a)
+  a.listNote = model == null ? `${pick.agentType} follows your session's model again \u{2014} override cleared` : `${pick.agentType} runs ${model} \u{2014} a config row, the built-in definition untouched`
+}
+
+function fieldText(doc: agentContracts.AgentDocument, field: string): string {
+  const value = agentCodec.fieldValue(doc.fields, field)
+  if (value == null) {
+    return ""
+  }
+  return match (value.kind) {
+    "string" => value.string,
+    "int" => `${value.int}`,
+    "bool" => value.bool ? "true" : "false",
+    _ => json.stringify(value)
+  }
+}
+
+function fieldList(doc: agentContracts.AgentDocument, field: string): string[] | null {
+  const value = agentCodec.fieldValue(doc.fields, field)
+  if (value == null || value.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const item of value.list) {
+    if (item != null && item.kind == "string") {
+      out.push(item.string)
+    }
+  }
+  return out
+}
+
+function previewModel(e: studioEditorModel.Editor, mainModel: string): string {
+  const model = e.doc.fields.model ?? ""
+  return model != "" && model != "inherit" ? model : mainModel
+}
+
+function pickOptions(a: Agents, e: studioEditorModel.Editor, field: string): string[] uses files, shell, secrets {
+  if (field == "effort") {
+    const target = route.pick(previewModel(e, a.mainModel))
+    let stops: string[] = []
+    if (target != null) {
+      stops = modelEffort.resolveEffortTruth(target, "").selectable
+    }
+    return stops.length > 0 ? stops : effortLadder.EFFORT_LEVELS
+  }
+  if (field == "permissionMode") {
+    let modes: string[] = []
+    for (const mode of permissions.PERMISSION_MODES) {
+      if (a.bypassConsent || !permissionMode.modeBypassesPermissions(mode)) {
+        modes.push(mode)
+      }
+    }
+    return modes
+  }
+  if (field == "memory") {
+    return ["user", "project", "local"]
+  }
+  if (field == "instructionProfile") {
+    return ["auto", "native"]
+  }
+  return agentColors.AGENT_COLORS
+}
+
+function editFormRow(mut a: Agents, id: string) uses files, shell, clock, random, secrets {
+  const e = a.form
+  if (e == null) {
+    return
+  }
+  switch (agentsFace.agentFormFieldKind(id)) {
+    case "cycle":
+      if (id == "destination") {
+        a.form = { ...e, scope: e.scope == "project" ? "user" : "project" }
+      } else if (id == "background") {
+        committed(a, e, studioEditorModel.setOne("background", e.doc.fields.background ?? false ? null : { kind: "bool", bool: true }))
+      } else {
+        committed(a, e, studioEditorModel.setOne("isolation", (e.doc.fields.isolation ?? "") != "" ? null : studioEditorModel.str("worktree")))
+      }
+    case "text":
+      a.form = { ...e, textBuffer: studioEditorModel.advancedFieldSeed(e.doc, id) }
+      a.formPrompt = id
+    case "body":
+      a.form = { ...e, textBuffer: e.doc.body.trim() }
+      a.formPrompt = "body"
+    case "tools":
+      a.formPick = { field: id, options: a.faceTools, toggles: true, modelRows: null }
+      a.pickSel = 0
+    case "pick":
+      if (id == "model") {
+        const modelRows = agentModelPicker.getAgentModelPickerRows()
+        a.formPick = { field: id, options: modelRows.map(r => r.value), toggles: false, modelRows }
+      } else {
+        a.formPick = { field: id, options: [...pickOptions(a, e, id), CLEAR_PICK], toggles: false, modelRows: null }
+      }
+      a.pickSel = 0
+  }
+}
+
+function clearFormRow(mut a: Agents, id: string) uses files, shell, clock, random {
+  const e = a.form
+  if (e == null || id == "name" || id == "description" || id == "body") {
+    return
+  }
+  if (id == "destination") {
+    a.form = { ...e, scope: "project" }
+    return
+  }
+  committed(a, e, studioEditorModel.setOne(id, null))
+}
+
+function pickInForm(mut a: Agents) uses files, shell, clock, random {
+  const e = a.form
+  const pick = a.formPick
+  if (e == null || pick == null || a.pickSel >= pick.options.length) {
+    return
+  }
+  const value = pick.options[a.pickSel]
+  if (pick.toggles) {
+    const current = fieldList(e.doc, pick.field)
+    const next = current == null ? [value] : current.includes(value) ? current.filter(n => n != value) : [...current, value]
+    committed(a, e, studioEditorModel.setOne(pick.field, next.length == 0 ? null : studioEditorModel.strings(next)))
+    return
+  }
+  const cleared = value == CLEAR_PICK
+  const modelRows = pick.modelRows
+  if (pick.field == "model" && modelRows != null) {
+    const row = modelRows.find(r => r.value == value)
+    if (row != null) {
+      const outcome = agentModelPicker.agentModelPickOutcome(row)
+      if (outcome.kind == "needs-sign-in") {
+        a.logins = true
+        return
+      }
+      const model = outcome.model
+      committed(a, e, studioEditorModel.setOne("model", model == null ? null : studioEditorModel.str(model)))
+      a.formPick = null
+      return
+    }
+  }
+  if (pick.field != "maxTurns") {
+    committed(a, e, studioEditorModel.setOne(pick.field, cleared ? null : studioEditorModel.str(value)))
+  }
+  a.formPick = null
+}
+
+function generate(mut a: Agents, e: studioEditorModel.Editor, text: string) uses files, shell, screen, network, clock, random, secrets {
+  const target = route.pick(a.mainModel)
+  if (target == null) {
+    a.form = studioEditorModel.noted(e, `${a.mainModel} has no road to draft with \u{2014} /model picks one`, mercuryPalette.AMBER)
+    return
+  }
+  const generation = e.generation + 1
+  a.form = { ...e, busy: true, generation }
+  startDrafting(target, a.mainModel, text, (a.defs?.allAgents ?? []).map(agent => agent.agentType), generation)
+}
+
+function landDraft(mut a: Agents) {
+  const e = a.form
+  if (e == null || !e.busy) {
+    return
+  }
+  const held = takeDraft(e.generation)
+  if (held == null) {
+    return
+  }
+  const made = held.made
+  if (made == null) {
+    a.form = { ...e, busy: false, note: { text: `generation failed: ${held.error} \u{2014} g tries again`, tone: mercuryPalette.CRIMSON } }
+    return
+  }
+  const next = studioEditorModel.generated(e, made.identifier, made.whenToUse, made.systemPrompt)
+  a.form = { ...next, view: { kind: "advanced", cursor: 0, editing: "" } }
+}
+
+function typedText(key: keys.Key): string {
+  if (key.name == "paste") {
+    return key.text
+  }
+  return key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+}
+
+function pressPrompt(mut a: Agents, e: studioEditorModel.Editor, key: keys.Key) uses files, shell, screen, network, clock, random, secrets {
+  const field = a.formPrompt
+  if (key.name == "escape") {
+    a.formPrompt = ""
+    return
+  }
+  if (key.name == "enter") {
+    const draft = e.textBuffer
+    a.formPrompt = ""
+    if (field == "describe") {
+      if (draft.trim() != "") {
+        generate(a, e, draft.trim())
+      }
+    } else if (field == "body") {
+      committed(a, e, { set: [], remove: [], body: draft.trim() == "" ? "" : `${draft.trim()}\n` })
+    } else {
+      const next = studioEditorModel.textCommitted(e, field, draft)
+      a.form = next.doc.raw != e.doc.raw ? keepDraft(next) : next
+    }
+    return
+  }
+  if (key.name == "backspace" || key.name == "delete") {
+    a.form = { ...e, textBuffer: e.textBuffer.slice(0, grapheme.previous(e.textBuffer, e.textBuffer.length)) }
+    return
+  }
+  const text = typedText(key)
+  if (text == "") {
+    return
+  }
+  let clean = ""
+  for (const ch of text) {
+    const c = ch.codePointAt(0)
+    if (c >= 32 && c != 127) {
+      clean += ch
+    }
+  }
+  const cap = field == "body" ? agentsFace.BODY_CAP : agentsFace.TEXT_CAP
+  const joined = e.textBuffer + clean
+  a.form = { ...e, textBuffer: joined.length > cap ? wrap.clip(joined, cap, "") : joined }
+}
+
+function pressSnap(mut a: Agents, e: studioEditorModel.Editor, key: keys.Key): bool uses files, shell {
+  const typed = key.name == "text" ? key.text : ""
+  if (e.busy) {
+    if (key.name == "escape") {
+      a.form = { ...e, busy: false, generation: e.generation + 1, note: { text: "generation cancelled", tone: mercuryPalette.AMBER } }
+    }
+    return true
+  }
+  const offer = e.recoverOffer
+  if (offer != null) {
+    if (typed == "y" || key.name == "enter") {
+      a.form = studioEditorModel.acceptRecover(e)
+    } else if (typed == "n" || key.name == "escape") {
+      const err = agentStore.discardAgentDraft(offer.path)
+      const next = { ...e, recoverOffer: null }
+      a.form = err != "" ? studioEditorModel.noted(next, `the draft at ${offer.path} could not be removed (${err}) \u{2014} it will be offered again`, mercuryPalette.AMBER) : next
+    }
+    return true
+  }
+  if (e.conflict != null) {
+    if (typed == "l" || typed == "L") {
+      a.form = studioEditorModel.mergeOntoTheirs(e)
+    } else if (key.name == "escape") {
+      a.form = { ...e, conflict: null }
+    }
+    return true
+  }
+  return false
+}
+
+function moved(key: keys.Key, at: int, total: int, page: int): int | null {
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (action == null || action == "activate" || action == "cancel") {
+    return null
+  }
+  return navSemantics.applyNavMotion(action, at, total, 1, max(1, page))
+}
+
+function pressForm(mut a: Agents, e: studioEditorModel.Editor, key: keys.Key) uses files, shell, screen, network, clock, random, secrets {
+  if (pressSnap(a, e, key)) {
+    return
+  }
+  if (a.formPrompt != "") {
+    pressPrompt(a, e, key)
+    return
+  }
+  const pick = a.formPick
+  if (pick != null) {
+    if (key.name == "escape") {
+      a.formPick = null
+    } else if (key.name == "enter") {
+      pickInForm(a)
+    } else {
+      a.pickSel = moved(key, a.pickSel, pick.options.length, a.pageRows) ?? a.pickSel
+    }
+    return
+  }
+  const ids = agentsFace.agentFormRowIds(e.mode)
+  const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  if (key.name == "escape") {
+    closeForm(a)
+  } else if (key.name == "enter") {
+    editFormRow(a, ids[a.formSel])
+  } else if (key.name == "backspace" || key.name == "delete") {
+    clearFormRow(a, ids[a.formSel])
+  } else if (typed == "g") {
+    a.form = { ...e, textBuffer: "" }
+    a.formPrompt = "describe"
+  } else if (typed == "s") {
+    save(a, e)
+  } else {
+    a.formSel = moved(key, a.formSel, ids.length, a.pageRows) ?? a.formSel
+  }
+}
+
+function press(mut a: Agents, key: keys.Key) uses files, shell, screen, network, clock, random, secrets {
+  const m = key.mouse
+  if (m != null) {
+    const index = a.entryAt.get(m.row)
+    a.hover = index ?? -1
+    if (m.action != "press" || m.button != "left" || index == null) {
+      return
+    }
+    if (a.form != null && a.formPick == null && a.formPrompt == "") {
+      a.formSel = index
+      editFormRow(a, agentsFace.agentFormRowIds(a.form?.mode ?? "create")[index])
+    } else if (a.formPick != null) {
+      a.pickSel = index
+      pickInForm(a)
+    } else if (a.modelPick != null) {
+      a.modelSel = index
+      pickModel(a)
+    } else if (a.trashOpen) {
+      a.trashSel = index
+      restore(a)
+    } else if (a.confirm == null && index < listRows(a).length) {
+      a.sel = index
+      editRow(a)
+    }
+    return
+  }
+  const e = a.form
+  if (e != null) {
+    pressForm(a, e, key)
+    return
+  }
+  const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  const confirm = a.confirm
+  if (confirm != null) {
+    if (typed == "y" || key.name == "enter") {
+      runDelete(a, confirm)
+    } else if (typed == "n" || key.name == "escape") {
+      a.confirm = null
+    }
+    return
+  }
+  const pick = a.modelPick
+  if (pick != null) {
+    if (key.name == "escape") {
+      a.modelPick = null
+    } else if (key.name == "enter") {
+      pickModel(a)
+    } else {
+      a.modelSel = moved(key, a.modelSel, pick.rows.length, a.pageRows) ?? a.modelSel
+    }
+    return
+  }
+  if (a.trashOpen) {
+    if (key.name == "escape") {
+      a.trashOpen = false
+      a.trash = []
+    } else if (key.name == "enter") {
+      restore(a)
+    } else {
+      a.trashSel = moved(key, a.trashSel, a.trash.length, a.pageRows) ?? a.trashSel
+    }
+    return
+  }
+  const rows = listRows(a)
+  a.listNote = null
+  if (key.name == "escape") {
+    a.done = true
+  } else if (key.name == "enter") {
+    editRow(a)
+  } else if (key.name == "backspace" || key.name == "delete") {
+    const agent = a.sel < rows.length ? rows[a.sel].agent : null
+    if (agent != null && studioData.isFileBacked(agent)) {
+      a.confirm = agent
+    }
+  } else if (typed == "n") {
+    openForm(a, null)
+  } else if (typed == "x") {
+    toggleRow(a)
+  } else if (typed == "u") {
+    a.trashOpen = true
+    a.trash = agentStore.listAgentTrash()
+    a.trashSel = 0
+    a.trashNote = null
+  } else if (typed == "r") {
+    reload(a)
+    a.listNote = "definitions re-read from disk"
+  } else {
+    a.sel = moved(key, a.sel, rows.length, a.pageRows) ?? a.sel
+  }
+}
+
+function base(a: Agents, glow: splashCore.Phase | null): splashCore.BootMenuData uses files, shell {
+  const data = splashCore.bootMenuData([], -1, bootEnvironment.bootEnvironment(a.mainModel, a.workspaceDir, ""), "", "")
+  return { ...data, title: "agents", summaryRows: agentsFace.agentFaceSummaryRows(counts(a)), glowWord: glow, moreHint: MORE_HINT }
+}
+
+function pickedEntry(row: agentModelPicker.AgentModelPickerRow, current: string): splashCore.BootMenuEntry {
+  const unavailable = row.unavailable
+  const value = row.kind == "connect" ? "sign in" : unavailable != null ? "needs sign-in" : current == row.value ? "current" : ""
+  return agentsFace.entry(row.kind == "connect" ? `${row.label} \u{2026}` : row.label, row.group, unavailable ?? row.description, value, unavailable == null && row.kind != "connect", false)
+}
+
+function formData(a: Agents, e: studioEditorModel.Editor, data: splashCore.BootMenuData) : splashCore.BootMenuData uses files, shell, secrets {
+  const loose = { ...e, base: null }
+  const validation = studioEditorModel.computeStudioValidation(e.doc, a.defs?.allAgents ?? [], null, e.mode)
+  const destination = studioEditorModel.destinationPath(loose)
+  const availability = agentModelPicker.agentModelAvailabilityNote(e.doc.fields.model ?? null)
+  const run = studioEditorModel.effectiveStudioRuntime(loose, runtime(a))
+  const effortWord = run.effortIntent == null && run.effort.supportsEffort && run.effort.label == "default" ? "session" : run.effort.label
+  const effective = `${run.modelIntent} \u{2192} ${run.model} \u{b7} effort ${effortWord}${availability != null ? ` \u{b7} ${availability}` : ""}`
+  const detail = agentsFace.agentFormDetailLines(e, validation, destination, effective)
+  const pick = a.formPick
+  if (pick != null) {
+    const modelRows = pick.modelRows
+    if (modelRows != null) {
+      const currentModel = e.doc.fields.model ?? "inherit"
+      return { ...data, entries: modelRows.map(r => pickedEntry(r, currentModel)), selIdx: a.pickSel, statusRight: `${modelRows.length} rows \u{2014} the full catalogue; \u{21b5} on a sign-in row opens Logins`, legend: agentsFace.AGENT_FACE_LEGEND_PICK, detailOverride: detail }
+    }
+    const list = fieldList(e.doc, pick.field)
+    const text = fieldText(e.doc, pick.field)
+    const current = text != "" ? text : pick.field == "model" ? "inherit" : ""
+    const entries = pick.options.map(o => agentsFace.entryIn(o, pick.field, `pick ${pick.field}`, "", pick.toggles ? list != null && list.includes(o) ? "in" : "" : current == o ? "current" : "", true, false))
+    return { ...data, entries, selIdx: a.pickSel, statusRight: `${pick.options.length} option${pick.options.length == 1 ? "" : "s"}${pick.toggles ? " \u{b7} \u{21b5} toggles membership" : ""}`, legend: agentsFace.AGENT_FACE_LEGEND_PICK, detailOverride: detail }
+  }
+  const open = a.formPrompt != ""
+  const promptLine = open ? `${a.formPrompt}: ${e.textBuffer == "" ? "(type)" : e.textBuffer}\u{258c}` : null
+  const status = promptLine ?? e.note?.text ?? a.note ?? "the agent form \u{2014} \u{21b5} edits a row \u{b7} s saves"
+  return { ...data, entries: agentsFace.agentFormRowIds(e.mode).map(id => agentsFace.agentFormEntryOf(id, e)), selIdx: open ? -1 : a.formSel, statusRight: status, legend: open ? agentsFace.AGENT_FACE_LEGEND_PROMPT : agentsFace.AGENT_FACE_LEGEND_FORM, detailOverride: detail }
+}
+
+function modelPickData(pick: ModelPick, a: Agents, data: splashCore.BootMenuData): splashCore.BootMenuData {
+  const detail = [`${pick.agentType} \u{2014} model override`, "", "built-in (no file): the definition is", "code \u{2014} your pick lands in config as a", "per-agent settings row, never a file", "edit; dispatch wears it on the next", "spawn, running sessions included.", "", "'Inherit' clears the row \u{2014} the agent", "follows your session's model again."]
+  return { ...data, entries: pick.rows.map(r => pickedEntry(r, pick.current)), selIdx: a.modelSel, statusRight: a.modelNote ?? `${pick.agentType} \u{2014} the model dial; \u{21b5} on a sign-in row opens Logins`, legend: agentsFace.AGENT_FACE_LEGEND_PICK, detailOverride: detail }
+}
+
+function trashData(a: Agents, data: splashCore.BootMenuData): splashCore.BootMenuData {
+  const empty = a.trash.length == 0
+  const entries = empty ? [agentsFace.entry("the recovery area is empty \u{2014} deleted agents land here, restorable", "recovery area", "", "\u{2014}", true, true)] : a.trash.map(t => agentsFace.agentTrashEntryOf(t))
+  return { ...data, entries, selIdx: empty ? -1 : a.trashSel, statusRight: a.trashNote ?? `${a.trash.length} restorable`, legend: agentsFace.AGENT_FACE_LEGEND_TRASH }
+}
+
+function listData(a: Agents, data: splashCore.BootMenuData): splashCore.BootMenuData uses files, shell, secrets {
+  const rows = listRows(a)
+  const built = a.built
+  const confirm = a.confirm
+  let detail = ["no agents yet", "", "n creates one \u{2014} it lands on disk and", "every session sees it, running ones", "included (the freshness law)."]
+  if (confirm != null) {
+    detail = agentsFace.agentDeleteConfirmLines(confirm)
+  } else if (a.sel < rows.length && built != null) {
+    const row = rows[a.sel]
+    const agent = row.agent
+    const eff = agent == null ? null : agentResolver.resolveEffectiveAgentRuntime(agent, runtime(a))
+    const model = agent == null ? null : agent.operatorOverride?.model ?? agent.model ?? null
+    detail = agentsFace.agentFaceDetailLines(row, built.estate, eff, agent == null ? null : agentModelPicker.agentModelAvailabilityNote(model))
+  }
+  const entries = rows.length > 0 ? rows.map(row => agentsFace.agentFaceEntryOf(row)) : [agentsFace.entry("no agents in this workspace yet \u{2014} n creates one", "agents", "", "\u{2014}", true, true)]
+  const status = a.defs == null ? "\u{25d3} reading definitions \u{2026}" : a.listNote ?? a.note ?? agentsFace.agentFaceStatusLine(counts(a))
+  return { ...data, entries, selIdx: rows.length > 0 ? a.sel : -1, statusRight: status, legend: confirm != null ? agentsFace.AGENT_FACE_LEGEND_CONFIRM : agentsFace.AGENT_FACE_LEGEND, detailOverride: detail }
+}
+
+function menuOf(a: Agents, glow: splashCore.Phase | null): splashCore.BootMenuData uses files, shell, secrets {
+  const data = base(a, glow)
+  const e = a.form
+  if (e != null) {
+    return formData(a, e, data)
+  }
+  const pick = a.modelPick
+  if (pick != null) {
+    return modelPickData(pick, a, data)
+  }
+  if (a.trashOpen) {
+    return trashData(a, data)
+  }
+  return listData(a, data)
+}
+
+function paint(mut a: Agents, now: int) uses files, shell, screen, secrets {
+  const columns = screen.columns()
+  const rows = screen.rows()
+  if (columns < 1 || rows < 1) {
+    return
+  }
+  const glow = a.motion ? splashCore.glowPhaseAt(now - a.began, splashCore.WORD_W) : null
+  const data = menuOf(a, glow)
+  const menu = splashCore.composeBootMenu(a.core, columns, rows, data)
+  const placed = splashCore.placeBlock(menu.lines, rows)
+  let entryAt: Map<int, int> = new Map()
+  for (const e of menu.entryLines) {
+    entryAt.set(e.line + placed.top, e.entry)
+  }
+  a.entryAt = entryAt
+  a.pageRows = max(1, menu.entryLines.length)
+  let lines: string[] = []
+  for (let i = 0; i < rows; i += 1) {
+    const line = i < placed.placed.length ? placed.placed[i] : ""
+    const at = entryAt.get(i)
+    const label = at != null && at == a.hover && at != data.selIdx && at < data.entries.length && !data.entries[at].inert ? data.entries[at].label : null
+    lines.push(label != null ? BootSettingsScreen.settingsRowLine(a.core, line, label, true, a.info) : line)
+  }
+  const next = compositor.frame(lines, columns, rows, -1, 0, a.ground, a.depth)
+  const changed = compositor.draw(a.previous, next)
+  if (changed != "") {
+    screen.write(changed)
+  }
+  a.previous = next
+}
+
+function visitLogins(mut a: Agents) uses files, shell, screen, network, clock, random, secrets {
+  a.logins = false
+  BootLoginsScreen.BootLoginsScreen(a.core, a.motion, "", BootSettingsScreen.gitTail(a.workspaceDir))
+  a.previous = compositor.start()
+  a.reader = keys.start(PASTE)
+  const pick = a.formPick
+  if (pick != null && pick.field == "model") {
+    const modelRows = agentModelPicker.getAgentModelPickerRows()
+    a.formPick = { ...pick, options: modelRows.map(r => r.value), modelRows }
+  }
+  const dial = a.modelPick
+  if (dial != null) {
+    a.modelPick = { ...dial, rows: agentModelPicker.getAgentModelPickerRows() }
+  }
+}
+
+function BootAgentsScreen(core: splashCore.Core, motion: bool) uses files, shell, screen, network, clock, random, secrets {
+  const now = clock.now()
+  const tokens = useMercuryTokens.tokens()
+  const depth = compositor.depth()
+  const workspaceDir = processState.getOriginalCwd()
+  const birth = bootBirthFacts.bootBirthFacts()
+  let a: Agents = {
+    core,
+    workspaceDir,
+    mainModel: engineModel.getEngineModel(),
+    sessionEffort: birth.effort ?? modelEffort.getInitialEffortSetting(),
+    faceTools: agentsCommand.sessionTools(),
+    bypassConsent: birth.bypassConsent,
+    defs: null,
+    built: null,
+    note: null,
+    listNote: null,
+    sel: 0,
+    confirm: null,
+    trashOpen: false,
+    trash: [],
+    trashSel: 0,
+    trashNote: null,
+    modelPick: null,
+    modelSel: 0,
+    modelNote: null,
+    form: null,
+    formSel: 0,
+    formPrompt: "",
+    formPick: null,
+    pickSel: 0,
+    logins: false,
+    hover: -1,
+    entryAt: new Map(),
+    pageRows: 1,
+    began: now,
+    motion,
+    info: tokens.info,
+    reader: keys.start(PASTE),
+    previous: compositor.start(),
+    fed: now,
+    depth,
+    ground: mercuryTokens.estateGroundBg(tokens, depth),
+    done: false
+  }
+  paint(a, clock.now())
+  reload(a)
+  paint(a, clock.now())
+  while (!a.done) {
+    const shimmering = a.motion && !splashCore.glowSettled(clock.now() - a.began)
+    const busy = a.form?.busy ?? false
+    const bytes = screen.keys(a.reader.pending != "" ? HELD : shimmering || busy ? TICK : IDLE)
+    if (bytes == null) {
+      break
+    }
+    let reader = a.reader
+    let found: keys.Key[] = []
+    if (bytes != "") {
+      found = keys.feed(reader, bytes)
+      a.fed = clock.now()
+    } else if (clock.now() - a.fed >= HELD) {
+      found = keys.flush(reader)
+    }
+    a.reader = reader
+    for (const key of found) {
+      press(a, key)
+      if (a.done || a.logins) {
+        break
+      }
+    }
+    landDraft(a)
+    if (a.logins) {
+      visitLogins(a)
+    }
+    if (!a.done) {
+      paint(a, clock.now())
+    }
+  }
+}

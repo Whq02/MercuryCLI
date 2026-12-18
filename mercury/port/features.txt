@@ -16,6 +16,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - Shift+Right and Shift+Left between the first screen, the session board and the chat · ⇧→ ⇧← · screen/routes · the crash on a stale session is fixed (4433cabd); not seen beside today's since
 - a session whose process is gone · first screen, row reads `parked · ↵ brings it back` · daemon/concourse-workers · equal (02e4b289)
 - Boot Menu, Logins/Keys, Profiles doors · from the first screen · screen/boot-face · equal but data (lane notes); Profiles new and remove wait on a question to the user
+- the Agents screen (list, new form, trash, a built-in's model dial) · Boot Menu → Agents · screen/boot-face/BootAgentsScreen · equal but the loopback's model and the project folder (.quicksilver)
 
 ## Chat
 
