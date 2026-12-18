@@ -1,0 +1,473 @@
+const SYSLIST_OS = regex.compile("var\\s+knownOS\\s*=\\s*map\\[string\\]bool\\s*\\{([^}]*)\\}", "i")
+const SYSLIST_ARCH = regex.compile("var\\s+knownArch\\s*=\\s*map\\[string\\]bool\\s*\\{([^}]*)\\}", "i")
+const SYSLIST_ENTRY = regex.compile("\"([a-z0-9]+)\"\\s*:\\s*true\\b", "g")
+const BUILD_LINE = regex.compile("^//(go:build|\\s*\\+build)\\s", "")
+const PACKAGE_START = regex.compile("^package\\s", "m")
+const PACKAGE_NAME = regex.compile("^package\\s+(\\w+)", "m")
+const GO_COMMENTS = regex.compile("/\\*[\\s\\S]*?\\*/|//.*$", "gm")
+const PLAIN_WORD = regex.compile("^\\w+$", "")
+const GO_TARGET_NAME = regex.compile("^[^_.].*\\.go$", "")
+const LINE_BREAKS = regex.compile("\\r?\\n", "")
+
+type PlatformNames = { os: string[], arch: string[] }
+
+type Changed = { path: string, text: string, create: bool }
+
+type MoveCheck = { errors: string[], donors: string[] }
+
+type GoPrepared = { prepared: opsPrepare.Prepared, leftover: string }
+
+type Located = { line: int, message: string }
+
+failure GoRefused { message: string }
+
+function style(): paths.Style uses files {
+  return filesPath.style()
+}
+
+function key(path: string): string uses files {
+  return changeSetPlan.canonicalPathKey(path)
+}
+
+function posix(root: string, path: string): string uses files {
+  return (paths.relative(style(), root, path) ?? path).split("\\").join("/")
+}
+
+function entries(table: regex.Regex, source: string): string[] {
+  const m = regex.find(table, source, 0)
+  const body = m != null ? regex.group(m, source, 1) ?? "" : ""
+  let out: string[] = []
+  for (const hit of regex.all(SYSLIST_ENTRY, body)) {
+    const name = regex.group(hit, body, 1) ?? ""
+    if (name != "" && !out.includes(name)) {
+      out.push(name)
+    }
+  }
+  return out
+}
+
+function platformNames(): PlatformNames | null uses files, shell {
+  let root = hostEnv.hostEnv().get("GOROOT") ?? ""
+  if (root == "") {
+    const go = which.whichSync("go")
+    if (go == null) {
+      return null
+    }
+    const real = files.realpath(go) catch {
+      return null
+    }
+    root = paths.dirname(style(), paths.dirname(style(), real))
+  }
+  if (!paths.isAbsolute(style(), root)) {
+    return null
+  }
+  let source = ""
+  try {
+    source = files.read(paths.join(style(), root, "src/internal/syslist/syslist.go"))
+  } catch {
+    source = files.read(paths.join(style(), root, "src/go/build/syslist.go")) catch {
+      return null
+    }
+  }
+  const os = entries(SYSLIST_OS, source)
+  const arch = entries(SYSLIST_ARCH, source)
+  return os.length > 0 && arch.length > 0 ? { os, arch } : null
+}
+
+function filenameSuffix(path: string, names: PlatformNames | null): string uses files {
+  let stem = paths.basename(style(), path).split(".")[0]
+  if (stem.endsWith("_test")) {
+    stem = stem.slice(0, stem.length - 5)
+  }
+  const parts = stem.split("_").slice(1)
+  const tail = parts.slice(parts.length > 2 ? parts.length - 2 : 0)
+  if (names == null) {
+    return tail.map(word => `_${word}`).join("")
+  }
+  const last = tail.length > 0 ? tail[tail.length - 1] : ""
+  const prior = tail.length > 1 ? tail[tail.length - 2] : ""
+  if (names.os.includes(prior) && names.arch.includes(last)) {
+    return `_${prior}_${last}`
+  }
+  return names.os.includes(last) || names.arch.includes(last) ? `_${last}` : ""
+}
+
+function buildConstraint(text: string): string {
+  const start = regex.find(PACKAGE_START, text, 0)
+  const header = start != null ? text.slice(0, start.start) : ""
+  let lines: string[] = []
+  for (const line of regex.split(LINE_BREAKS, header)) {
+    if (regex.test(BUILD_LINE, line)) {
+      lines.push(line.trim())
+    }
+  }
+  return lines.length > 0 ? lines.join("; ") : prompts.GO_NO_CONSTRAINT
+}
+
+function packageOf(text: string): string {
+  const m = regex.find(PACKAGE_NAME, text, 0)
+  return m != null ? regex.group(m, text, 1) ?? "" : ""
+}
+
+function uriOf(path: string): string uses files, shell {
+  return hostPaths.pathToFileURL(path)
+}
+
+function errorsOf(mut w: lspServerManager.World, name: string, path: string): Located[] uses files, shell, network, clock {
+  let out: Located[] = []
+  try {
+    const report = confinedCodeAction.request(w, name, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(uriOf(path))}}}`)
+    for (const item of wirecore.list(report, "items")) {
+      const severity = wirecore.at(item, "severity")
+      if (severity == null || (severity.kind == "int" && severity.int == 1)) {
+        out.push({ line: wirecore.number(wirecore.at(wirecore.at(item, "range"), "start"), "line") + 1, message: wirecore.text(item, "message") })
+      }
+    }
+  } catch (e: lspServerManager.LspError) {
+    out = [{ line: 1, message: prompts.goplsCouldNotCheck(e.message) }]
+  }
+  return out
+}
+
+function symbolsOf(mut w: lspServerManager.World, name: string, path: string): string[] uses files, shell, network, clock fails lspServerManager.LspError {
+  const found = confinedCodeAction.request(w, name, "textDocument/documentSymbol", `{"textDocument":{"uri":${json.stringify(uriOf(path))}}}`)
+  let names: string[] = []
+  if (found != null && found.kind == "list") {
+    for (const symbol of found.list) {
+      names.push(wirecore.text(symbol, "name"))
+    }
+  }
+  return names
+}
+
+function checkMove(mut w: lspServerManager.World, name: string, s: goSnapshot.GoSnapshot, changed: Map<string, Changed>, from: string, to: string): MoveCheck uses files, shell, network, clock fails GoRefused | lspServerManager.LspError {
+  const source = goSnapshot.importPath(s, paths.dirname(style(), from))
+  let imports: string[] = []
+  for (const path of [source, goSnapshot.importPath(s, paths.dirname(style(), to))]) {
+    if (path != null) {
+      imports.push(`"${path}"`)
+    }
+  }
+  let folders: string[] = []
+  for (const file of changed.values()) {
+    folders.push(key(paths.dirname(style(), file.path)))
+  }
+  let watched: goSnapshot.CopiedFile[] = []
+  for (const file of s.copied.values()) {
+    if (file.copy.endsWith(".go") && (folders.includes(key(paths.dirname(style(), file.copy))) || imports.some(path => file.text.includes(path)))) {
+      watched.push(file)
+    }
+  }
+  for (const file of watched) {
+    confinedCodeAction.notify(w, name, "textDocument/didOpen", `{"textDocument":{"uri":${json.stringify(uriOf(file.copy))},"languageId":"go","version":1,"text":${json.stringify(file.text)}}}`)
+  }
+  let before: Map<string, string[]> = new Map()
+  for (const file of watched) {
+    before.set(key(file.copy), errorsOf(w, name, file.copy).map(error => error.message))
+  }
+  let declared: Map<string, string[]> = new Map()
+  for (const [k, file] of changed) {
+    if (!file.create) {
+      declared.set(k, symbolsOf(w, name, file.path))
+    }
+  }
+  for (const file of changed.values()) {
+    const document = `"uri":${json.stringify(uriOf(file.path))},"version":${file.create ? 1 : 2}`
+    if (file.create) {
+      confinedCodeAction.notify(w, name, "textDocument/didOpen", `{"textDocument":{${document},"languageId":"go","text":${json.stringify(file.text)}}}`)
+    } else {
+      confinedCodeAction.notify(w, name, "textDocument/didChange", `{"textDocument":{${document}},"contentChanges":[{"text":${json.stringify(file.text)}}]}`)
+    }
+  }
+  let donors: string[] = []
+  let moved: string[] = []
+  for (const [k, names] of declared) {
+    const file = changed.get(k)
+    if (file == null) {
+      continue
+    }
+    let left = symbolsOf(w, name, file.path)
+    let gone: string[] = []
+    for (const symbol of names) {
+      const at = left.indexOf(symbol)
+      if (at >= 0) {
+        left = left.slice(0, at).concat(left.slice(at + 1))
+      } else {
+        gone.push(symbol)
+      }
+    }
+    if (gone.length > 0) {
+      donors.push(file.path)
+    }
+    for (const symbol of gone) {
+      if (regex.test(PLAIN_WORD, symbol) && !moved.includes(symbol)) {
+        moved.push(symbol)
+      }
+    }
+  }
+  const origin = goSnapshot.fileOf(s, from)
+  const home = packageOf(origin != null ? origin.text : "")
+  const platforms = platformNames()
+  if (key(paths.dirname(style(), from)) != key(paths.dirname(style(), to))) {
+    for (const file of watched) {
+      if (changed.has(key(file.copy)) || (filenameSuffix(file.copy, platforms) == "" && buildConstraint(file.text) == prompts.GO_NO_CONSTRAINT)) {
+        continue
+      }
+      const code = regex.replace(GO_COMMENTS, file.text, "")
+      const local = key(paths.dirname(style(), file.copy)) == key(paths.dirname(style(), from)) && packageOf(code) == home
+      let alias: string | null = null
+      let named = false
+      if (source != null) {
+        const spec = regex.compile(`^\\s*(?:import\\s+)?(?:([\\w.]+)\\s+)?"${strings.escapeRegExp(source)}"`, "m") catch {
+          continue
+        }
+        const m = regex.find(spec, code, 0)
+        if (m != null) {
+          named = true
+          alias = regex.group(m, code, 1)
+        }
+      }
+      if (!local && (!named || alias == "_")) {
+        continue
+      }
+      const qualifier = local || alias == "." ? "" : `${alias ?? home}.`
+      for (const symbol of moved) {
+        const dot = qualifier.indexOf(".")
+        const spelled = dot >= 0 ? `${qualifier.slice(0, dot)}\\s*\\.\\s*${qualifier.slice(dot + 1)}` : qualifier
+        const use = regex.compile(`(?<![\\w.])${spelled}${symbol}\\b`, "") catch {
+          continue
+        }
+        if (regex.test(use, code)) {
+          fail GoRefused { message: prompts.goConstrainedStillNames(posix(s.root, file.copy), `${qualifier}${symbol}`) }
+        }
+      }
+    }
+  }
+  let checked: Map<string, string> = new Map()
+  for (const file of watched) {
+    checked.set(key(file.copy), file.copy)
+  }
+  for (const [k, file] of changed) {
+    checked.set(k, file.path)
+  }
+  let found: string[] = []
+  for (const [k, path] of checked) {
+    let earlier = before.get(k) ?? []
+    for (const error of errorsOf(w, name, path)) {
+      const seen = earlier.indexOf(error.message)
+      if (seen >= 0) {
+        earlier = earlier.slice(0, seen).concat(earlier.slice(seen + 1))
+      } else {
+        found.push(`${posix(s.root, path)}:${error.line}: ${error.message}`)
+      }
+    }
+  }
+  return { errors: found, donors }
+}
+
+function moveEdit(mut w: lspServerManager.World, name: string, from: string, to: string, position: workspaceEditApply.Position, extraction: bool): json.Value uses files, shell, network, clock fails GoRefused | lspServerManager.LspError {
+  const at = `{"start":${json.stringify(position)},"end":${json.stringify(position)}}`
+  if (extraction) {
+    const actions = confinedCodeAction.request(w, name, "textDocument/codeAction", `{"textDocument":{"uri":${json.stringify(uriOf(from))}},"range":${at},"context":{"diagnostics":[],"only":["refactor.extract.toNewFile"]}}`)
+    let commands: json.Value[] = []
+    if (actions != null && actions.kind == "list") {
+      for (const action of actions.list) {
+        if (wirecore.text(action, "kind") != "refactor.extract.toNewFile") {
+          continue
+        }
+        const command = wirecore.at(action, "command")
+        const args = wirecore.at(command, "arguments")
+        if (wirecore.at(command, "command") != null && wirecore.at(command, "command").kind == "string" && (args == null || args.kind == "list")) {
+          commands.push(command)
+        }
+      }
+    }
+    if (commands.length != 1) {
+      fail GoRefused { message: prompts.GOPLS_NO_SINGLE_EXTRACT }
+    }
+    return confinedCodeAction.capture(w, name, commands[0])
+  }
+  let advertised = false
+  for (const c of wirecore.list(wirecore.at(confinedCodeAction.capabilitiesOf(w, name), "executeCommandProvider"), "commands")) {
+    advertised = advertised || (c != null && c.kind == "string" && c.string == "gopls.move_declaration")
+  }
+  if (!advertised) {
+    fail GoRefused { message: prompts.goplsNoMoveDeclaration(prompts.GOPLS_MOVE_LATER) }
+  }
+  const command = json.parse(`{"command":"gopls.move_declaration","arguments":[{"Locations":[{"uri":${json.stringify(uriOf(from))},"range":${at}}],"Destination":${json.stringify(uriOf(to))}}]}`) catch {
+    fail GoRefused { message: prompts.GOPLS_NO_SINGLE_EXTRACT }
+  }
+  try {
+    return confinedCodeAction.capture(w, name, command)
+  } catch (e: lspServerManager.LspError) {
+    if (e.message.includes("command requires additional information: waiting for an answer")) {
+      fail GoRefused { message: prompts.goplsAsksDestination(prompts.GOPLS_MOVE_LATER) }
+    }
+    fail e
+  }
+}
+
+function editsValue(file: workspaceEditApply.FileEdits): json.Value {
+  return json.parse(json.stringify(file.edits)) catch {
+    return null
+  }
+}
+
+function crlfFile(file: workspaceEditApply.FileEdits): workspaceEditApply.FileEdits {
+  let out = file
+  for (let i = 0; i < out.edits.length; i += 1) {
+    out.edits[i].newText = out.edits[i].newText.split("\r\n").join("\n").split("\n").join("\r\n")
+  }
+  return out
+}
+
+function prepareGoMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, source: string, target: string, position: workspaceEditApply.Position): GoPrepared uses files, shell, network, clock, random fails lspServerManager.LspError {
+  let snapshot: goSnapshot.GoSnapshot | null = null
+  let prepared = opsPrepare.refusedPrepare("")
+  try {
+    const server = lspServerManager.getServerForFile(w, env.absolutePath)
+    if (server < 0) {
+      fail GoRefused { message: prompts.GO_NO_SERVER }
+    }
+    if (!regex.test(GO_TARGET_NAME, paths.basename(style(), target))) {
+      fail GoRefused { message: prompts.GO_TARGET_IGNORED }
+    }
+    const names = filenameSuffix(env.absolutePath, null) == filenameSuffix(target, null) ? null : platformNames()
+    const suffix = filenameSuffix(env.absolutePath, names)
+    if (suffix != filenameSuffix(target, names)) {
+      fail GoRefused { message: prompts.goSuffixChanges(suffix, target.endsWith("_test.go")) }
+    }
+    const seat = env.seat
+    const unreadable = (planned: string[]): string => {
+      for (const path of planned) {
+        let input: Map<string, json.Value> = new Map()
+        input.set("filePath", path)
+        if (filesystem.checkReadPermissionForTool({ name: "LspMoveSymbol", path, seat }, input, permissionDoor.toolPermissionContext()).behavior != "allow") {
+          return path
+        }
+      }
+      return ""
+    }
+    const serverEnv = w.servers[server].config.env
+    const gowork = serverEnv.get("GOWORK") ?? subprocessEnv.languageServerEnv().get("GOWORK") ?? ""
+    const copy = goSnapshot.copySnapshot(env.absolutePath, source, unreadable, gowork)
+    snapshot = copy
+    if (!goSnapshot.standsInside(copy.real, target)) {
+      fail GoRefused { message: prompts.goTargetOutside(opsShared.displayPathFor(env.cwd, copy.real)) }
+    }
+    const from = goSnapshot.copyOf(copy, env.absolutePath)
+    const to = goSnapshot.copyOf(copy, target)
+    const extraction = key(paths.dirname(style(), from)) == key(paths.dirname(style(), to)) && goSnapshot.fileOf(copy, to) == null && from.endsWith("_test.go") == to.endsWith("_test.go")
+    const session = confinedCodeAction.openSnapshotSession(w, w.servers[server].name, copy)
+    let files: workspaceEditApply.FileEdits[] = []
+    let moving: Changed | null = null
+    let donors: goSnapshot.CopiedFile[] = []
+    try {
+      const edit = moveEdit(w, session.name, from, to, position, extraction)
+      const normalized = workspaceEditApply.normalizeWorkspaceEdit(edit, true)
+      if (!normalized.ok) {
+        fail GoRefused { message: normalized.reason }
+      }
+      const created = normalized.files.filter(file => file.create)
+      if (extraction && (created.length != 1 || key(paths.dirname(style(), opsShared.uriToFilePath(created[0].uri))) != key(paths.dirname(style(), from)))) {
+        fail GoRefused { message: prompts.GOPLS_NOT_ONE_NEW_FILE }
+      }
+      for (const file of normalized.files) {
+        files.push(extraction && file.create ? { uri: uriOf(to), edits: file.edits, create: true } : file)
+      }
+      let changed: Map<string, Changed> = new Map()
+      for (const file of files) {
+        const path = opsShared.uriToFilePath(file.uri)
+        const copied = goSnapshot.fileOf(copy, path)
+        if (file.create ? key(path) != key(to) || copied != null : copied == null) {
+          fail GoRefused { message: prompts.goplsEditedOutside(path) }
+        }
+        const applied = workspaceEditApply.applyEditsToText(copied != null ? copied.text : "", file.edits)
+        if (!applied.ok) {
+          fail GoRefused { message: applied.reason }
+        }
+        changed.set(key(path), { path, text: applied.text, create: file.create })
+      }
+      moving = changed.get(key(to))
+      if (!changed.has(key(from)) || moving == null) {
+        fail GoRefused { message: prompts.GOPLS_DID_NOT_MOVE }
+      }
+      const check = checkMove(w, session.name, copy, changed, from, to)
+      if (check.errors.length > 0) {
+        fail GoRefused { message: prompts.goplsErrorsAfterMove(check.errors.length, check.errors.slice(0, 5).join("; "), check.errors.length > 5) }
+      }
+      for (const path of check.donors) {
+        const donor = goSnapshot.fileOf(copy, path)
+        if (donor != null) {
+          donors.push(donor)
+        }
+      }
+      confinedCodeAction.closeSnapshotSession(w, session)
+    } catch (e: GoRefused) {
+      confinedCodeAction.closeSnapshotSession(w, session)
+      fail e
+    } catch (e: lspServerManager.LspError) {
+      confinedCodeAction.closeSnapshotSession(w, session)
+      fail e
+    }
+    const target_ = moving
+    if (target_ == null) {
+      fail GoRefused { message: prompts.GOPLS_DID_NOT_MOVE }
+    }
+    const constrained = donors.some(donor => filenameSuffix(donor.real, null) != filenameSuffix(target, null))
+    const platforms = constrained ? platformNames() : null
+    const offeredSuffix = filenameSuffix(target, platforms)
+    const offered = `${offeredSuffix != "" ? offeredSuffix : prompts.GO_NO_PLATFORM_SUFFIX} and ${buildConstraint(target_.text)}`
+    for (const donor of donors) {
+      const donorSuffix = filenameSuffix(donor.real, platforms)
+      const required = `${donorSuffix != "" ? donorSuffix : prompts.GO_NO_PLATFORM_SUFFIX} and ${buildConstraint(donor.text)}`
+      if (required != offered) {
+        fail GoRefused { message: prompts.goConstraintsDiffer(opsShared.displayPathFor(env.cwd, donor.real), required, offered) }
+      }
+    }
+    const touched = goSnapshot.changed(copy)
+    if (touched != null) {
+      fail GoRefused { message: prompts.goCopyChanged(opsShared.displayPathFor(env.cwd, touched)) }
+    }
+    let changes: Map<string, json.Value> = new Map()
+    let ordered = files.filter(file => file.create).concat(files.filter(file => !file.create))
+    for (const file of ordered) {
+      const copied = goSnapshot.fileOf(copy, opsShared.uriToFilePath(file.uri))
+      const real = copied == null ? target : key(copied.real) == key(env.absolutePath) ? env.absolutePath : copied.real
+      const placed = copied != null && copied.text.includes("\r\n") ? crlfFile(file) : file
+      changes.set(uriOf(real), editsValue(placed))
+    }
+    let edit: Map<string, json.Value> = new Map()
+    edit.set("changes", { kind: "map", map: changes })
+    if (target_.create) {
+      let made: Map<string, json.Value> = new Map()
+      made.set("kind", "create")
+      made.set("uri", uriOf(target))
+      edit.set("documentChanges", { kind: "list", list: [{ kind: "map", map: made }] })
+    }
+    let shas: Map<string, string> = new Map()
+    for (const file of copy.copied.values()) {
+      shas.set(file.real, file.sha)
+    }
+    const req: opsPrepare.EditRequest = { kind: "planned", server: "", method: "", params: "", uri: "", title: "gopls", actionKind: "", command: "", edit: { kind: "map", map: edit }, shas }
+    prepared = opsPrepare.prepareApply(w, env, req, target_.create, source)
+  } catch (e: GoRefused) {
+    prepared = opsPrepare.refusedPrepare(e.message)
+  } catch (e: goSnapshot.SnapshotFailed) {
+    prepared = opsPrepare.refusedPrepare(e.message)
+  } catch (e: lspServerManager.LspError) {
+    if (e.aborted) {
+      if (snapshot != null) {
+        goSnapshot.dispose(snapshot)
+      }
+      fail e
+    }
+    prepared = opsPrepare.refusedPrepare(e.message)
+  }
+  const held = snapshot
+  const leftover = held != null ? goSnapshot.dispose(held) ?? "" : ""
+  if (leftover != "" && !prepared.ok) {
+    return { prepared: opsPrepare.refusedPrepare(`${prepared.reason}; ${leftover}`), leftover: "" }
+  }
+  return { prepared, leftover }
+}

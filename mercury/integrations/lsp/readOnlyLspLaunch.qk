@@ -39,7 +39,7 @@ function readOnlySandbox(): string uses files {
   return ""
 }
 
-function serverEnvironment(config: lspTypes.ServerConfig, cache: string): Map<string, string> uses files, shell {
+function serverEnvironment(config: lspTypes.ServerConfig, cache: string, extra: Map<string, string>): Map<string, string> uses files, shell {
   let env = subprocessEnv.languageServerEnv()
   for (const [name, value] of config.env) {
     env.set(name, value)
@@ -49,7 +49,28 @@ function serverEnvironment(config: lspTypes.ServerConfig, cache: string): Map<st
       env.set(name, cache)
     }
   }
+  for (const [name, value] of extra) {
+    env.set(name, value)
+  }
   return env
+}
+
+function privateHomes(env: Map<string, string>, scratch: string): Map<string, string> uses files {
+  let homes: Map<string, string> = new Map()
+  const system = files.system()
+  if (system == "macos") {
+    return homes
+  }
+  const windows = system == "windows"
+  const home = env.get("HOME") ?? ""
+  const xdg = env.get("XDG_CONFIG_HOME") ?? ""
+  const config = windows ? env.get("APPDATA") ?? "" : xdg != "" ? xdg : home != "" ? paths.join(filesPath.style(), home, ".config") : ""
+  homes.set(windows ? "LOCALAPPDATA" : "XDG_CACHE_HOME", scratch)
+  if (config != "") {
+    homes.set(windows ? "APPDATA" : "XDG_CONFIG_HOME", scratch)
+    homes.set("GOENV", env.get("GOENV") ?? paths.join(filesPath.style(), paths.join(filesPath.style(), config, "go"), "env"))
+  }
+  return homes
 }
 
 function le16(n: int): int[] {
@@ -140,9 +161,9 @@ function bwrapReadOnlyArgs(command: string, args: string[], supportsDisableUsern
   return [...out, "--dev", "/dev", "--proc", "/proc", "--cap-drop", "ALL", "--seccomp", "3", "--args", "4", "--", command, ...args]
 }
 
-function startReadOnly(mut w: lspServerManager.World, i: int, cwd: string, cache: string): string uses files, shell, network, random fails lspServerManager.LspError {
+function startReadOnly(mut w: lspServerManager.World, i: int, cwd: string, cache: string, extra: Map<string, string>): string uses files, shell, network, random fails lspServerManager.LspError {
   const config = w.servers[i].config
-  const childEnv = serverEnvironment(config, cache)
+  const childEnv = serverEnvironment(config, cache, extra)
   const sandbox = readOnlySandbox()
   if (sandbox == SANDBOX_EXEC) {
     const profile = cache != "" ? `${READ_ONLY_PROFILE}(allow file-write* (subpath (param "CACHE")))` : READ_ONLY_PROFILE
@@ -178,4 +199,19 @@ function startReadOnly(mut w: lspServerManager.World, i: int, cwd: string, cache
   }
   lspClient.startClient(w, i, BWRAP, bwrapReadOnlyArgs(config.command, config.args, supportsDisableUserns, cache), new Map(), cwd, [filterPath, argsPath])
   return dir
+}
+
+function startOnSnapshot(mut w: lspServerManager.World, i: int, snapshot: goSnapshot.GoSnapshot): string uses files, shell, network, random fails lspServerManager.LspError {
+  if (readOnlySandbox() != "") {
+    return startReadOnly(w, i, snapshot.root, snapshot.scratch, snapshot.env)
+  }
+  const config = w.servers[i].config
+  let env = serverEnvironment(config, snapshot.scratch, snapshot.env)
+  env.set("TEMP", snapshot.scratch)
+  env.set("TMP", snapshot.scratch)
+  for (const [name, value] of privateHomes(env, snapshot.scratch)) {
+    env.set(name, value)
+  }
+  lspClient.startClient(w, i, config.command, config.args, env, snapshot.root, [])
+  return ""
 }
