@@ -145,18 +145,6 @@ function bashPackProgramsDir(dir: string, manifest: BashPackManifest): string | 
   return manifest.source == "msys2-packages" && programsDir != null ? `${dir}/${programsDir}` : null
 }
 
-function made(folder: string) uses files {
-  if (exists(folder)) {
-    return
-  }
-  const parent = paths.dirname(filesPath.style(), folder)
-  if (parent != folder && parent != "") {
-    made(parent)
-  }
-  files.mkdir(folder) catch {
-  }
-}
-
 function unavailable(note: string): BashPackResolution {
   return { state: "unavailable", dir: "", binaryPath: "", note, manifest: null }
 }
@@ -183,7 +171,7 @@ function laidOut(platform: string): BashPackResolution uses files, shell {
     return unavailable(`no bash pack for ${platform}: the carried bash does not unpack`)
   }
   try {
-    made(dir)
+    folders.make(dir) catch {}
     files.write(`${dir}/COPYING`, CARRIED_COPYING ?? "")
     files.write(`${dir}/SOURCE`, CARRIED_SOURCE ?? "")
     files.writeProgram(`${dir}/${manifest.binary}`, binary.bytes())

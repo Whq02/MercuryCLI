@@ -46,7 +46,7 @@ function addFileGlobRuleToGitignore(filename: string) uses files, shell {
   }
   const entry = normalized.startsWith("**/") ? normalized : `**/${bare}`
   const ignoreFile = resolveGlobalIgnoreFile(dir)
-  settings.made(paths.dirname(filesPath.style(), ignoreFile))
+  folders.make(paths.dirname(filesPath.style(), ignoreFile)) catch {}
   let existing: string | null = null
   try {
     existing = files.read(ignoreFile)

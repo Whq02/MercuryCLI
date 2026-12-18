@@ -89,7 +89,7 @@ function install(home: string, repositoryGiven: string | null, update: bool) : P
   }
   const named = repositoryGiven ?? current?.repository ?? fail TuneFailed { message: `Install Tune with ${product.binaryName()} tune --repository <git-url>` }
   const repository = repositoryUrl(named)
-  scratchpad.makeFolders(versions)
+  folders.make(versions) catch {}
   const staged = paths.join(style, versions, `build-${uuid.randomUUID().slice(0, 6)}`)
   try {
     files.mkdir(staged)
@@ -99,19 +99,19 @@ function install(home: string, repositoryGiven: string | null, update: bool) : P
   const steps = [["git", "clone", "--depth", "1", "--", repository, staged], ["bun", "install", "--frozen-lockfile", "--ignore-scripts"], ["bun", "run", "build"]]
   for (const step of steps) {
     if (spawnPlan.runInherited(inFolder(staged, step)) != 0) {
-      scratchpad.removeTree(staged)
+      folders.remove(staged) catch {}
       fail TuneFailed { message: "Tune installation failed; the previous installation is unchanged" }
     }
   }
   if (!built(staged)) {
-    scratchpad.removeTree(staged)
+    folders.remove(staged) catch {}
     fail TuneFailed { message: "The repository did not build mercury-tune" }
   }
   const next: Pointer = { root: staged, repository }
   try {
     fileStore.publishAtomicSync(pointerPath, `${json.stringify(next)}\n`, { mode: 0o600 })
   } catch (e: durablePublish.DurablePublishError) {
-    scratchpad.removeTree(staged)
+    folders.remove(staged) catch {}
     fail TuneFailed { message: "Tune installation failed; the previous installation is unchanged" }
   }
   return next
@@ -134,7 +134,7 @@ function tuneDoor(args: string[]): int uses files, shell, clock, random, screen 
       forwarded = forwarded.slice(2)
     }
   }
-  scratchpad.makeFolders(home)
+  folders.make(home) catch {}
   files.chmod(home, 0o700) catch { }
   const lock = files.lock(`${home}.lock`) catch {
     fail TuneFailed { message: "Lock file is already being held" }

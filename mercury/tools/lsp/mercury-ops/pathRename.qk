@@ -30,24 +30,8 @@ function pathRenamePreviewOf(env: opsTypes.OpEnv, given: workspaceEditApply.File
   return output
 }
 
-function makeFolders(dir: string) uses files {
-  try {
-    files.stat(dir)
-    return
-  } catch (e: NotFound | Denied) {
-  }
-  const parent = paths.dirname(filesPath.style(), dir)
-  if (parent != dir) {
-    makeFolders(parent)
-  }
-  try {
-    files.mkdir(dir)
-  } catch (e: NotFound | Denied) {
-  }
-}
-
 function movePath(oldPath: string, newPath: string, isDirectory: bool): string uses files, clock {
-  makeFolders(paths.dirname(filesPath.style(), newPath))
+  folders.make(paths.dirname(filesPath.style(), newPath)) catch {}
   try {
     durablePublish.renameWithWin32RetrySync(oldPath, newPath)
     return ""

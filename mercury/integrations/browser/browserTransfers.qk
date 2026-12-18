@@ -142,7 +142,7 @@ function publish(mut w: sessionShapes.World, i: int) uses files, shell {
   const dir = `${held.home}/${held.id}`
   const target = `${dir}/${safeName(held.name)}`
   try {
-    makeFolders(held.home)
+    folders.make(held.home) catch {}
     files.mkdir(dir)
     if (exists(target)) {
       fail files.Denied { path: prompts.browserRefusingOverwrite(target) }
@@ -156,22 +156,6 @@ function publish(mut w: sessionShapes.World, i: int) uses files, shell {
     removeQuietly(source)
     w.transfers.list[i].failure = prompts.browserNotPutInPlace(e.path)
     w.transfers.list[i].state = "failed"
-  }
-}
-
-function makeFolders(path: string) uses files {
-  try {
-    files.mkdir(path)
-  } catch (e: files.Denied) {
-  } catch (e: files.NotFound) {
-    const cut = path.lastIndexOf("/")
-    if (cut > 0) {
-      makeFolders(path.slice(0, cut))
-      try {
-        files.mkdir(path)
-      } catch (e: files.NotFound | files.Denied) {
-      }
-    }
   }
 }
 
@@ -219,9 +203,9 @@ function sweepDownloads(mut w: sessionShapes.World, h: int) uses files, shell {
     }
   }
   if (downloads.staging != "") {
-    owners.removeTree(downloads.staging)
+    folders.remove(downloads.staging) catch {}
   }
-  owners.removeTree(`${downloads.home}/incoming`)
+  folders.remove(`${downloads.home}/incoming`) catch {}
   try {
     files.remove(downloads.home)
   } catch (e: files.NotFound | files.Denied) {

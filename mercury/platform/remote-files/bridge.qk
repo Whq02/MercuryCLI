@@ -389,7 +389,7 @@ function remoteReadTarget(written: string, selector: { path: string, ranges: str
 
 function privateFolder(): string uses files, shell, random {
   const base = paths.join(filesPath.style(), mercuryTempDir.getMercuryTempDir(), "remote-files")
-  made(base)
+  folders.make(base) catch {}
   try {
     files.chmod(base, 0o700)
   } catch {
@@ -403,47 +403,13 @@ function privateFolder(): string uses files, shell, random {
     try {
       files.lstat(folder)
     } catch {
-      made(folder)
+      folders.make(folder) catch {}
       try {
         files.chmod(folder, 0o700)
       } catch {
       }
       return folder
     }
-  }
-}
-
-function made(folder: string) uses files {
-  try {
-    files.stat(folder)
-    return
-  } catch {
-  }
-  const parent = paths.dirname(filesPath.style(), folder)
-  if (parent != folder && parent != "") {
-    made(parent)
-  }
-  try {
-    files.mkdir(folder)
-  } catch {
-  }
-}
-
-function removeTree(path: string) uses files {
-  const kind = files.lstat(path) catch {
-    return
-  }
-  if (kind.kind == "folder") {
-    const entries = files.list(path) catch {
-      return
-    }
-    for (const entry of entries) {
-      removeTree(paths.join(filesPath.style(), path, entry.name))
-    }
-  }
-  try {
-    files.remove(path)
-  } catch {
   }
 }
 
@@ -520,7 +486,7 @@ function remoteLeadFile(path: string, lead: string): string uses files, shell, r
 }
 
 function remoteLeadDone(file: string) uses files {
-  removeTree(paths.dirname(filesPath.style(), file))
+  folders.remove(paths.dirname(filesPath.style(), file)) catch {}
 }
 
 function remoteCopyFile(path: string): string uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError | ops.RemoteChangedError {
@@ -533,14 +499,14 @@ function remoteCopyFile(path: string): string uses files, shell, clock, random f
   try {
     ops.remoteFetch(t, file)
   } catch (e: target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError | ops.RemoteChangedError) {
-    removeTree(folder)
+    folders.remove(folder) catch {}
     fail e
   }
   return file
 }
 
 function remoteCopyDone(file: string) uses files {
-  removeTree(paths.dirname(filesPath.style(), file))
+  folders.remove(paths.dirname(filesPath.style(), file)) catch {}
 }
 
 function remoteSearchNames(patterns: string[]): string[] | null {
@@ -652,7 +618,7 @@ function remoteMirror(toolName: string, written: string, rules: permissions.Tool
   let madeFolders: string[] = []
   try {
     if (stat.kind == "folder") {
-      made(localOf(mirror, root))
+      folders.make(localOf(mirror, root)) catch {}
     }
     for (const leaf of walked.files) {
       if (filtering && !allowedRemote(rules, gated.here, root, flat, spellings, t.authority, home, leaf.path)) {
@@ -717,7 +683,7 @@ function remoteMirror(toolName: string, written: string, rules: permissions.Tool
       }
     }
     for (const marker of markers) {
-      made(localOf(mirror, marker))
+      folders.make(localOf(mirror, marker)) catch {}
     }
     let wanted: string[] = ignores
     for (const one of ancestors) {
@@ -747,7 +713,7 @@ function remoteMirror(toolName: string, written: string, rules: permissions.Tool
       stamp(mirror, path)
     }
   } catch (e: RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
-    removeTree(base)
+    folders.remove(base) catch {}
     fail e
   }
   mirror.rootLocal = localOf(mirror, root)
@@ -778,7 +744,7 @@ function folderOf(local: string, mut madeFolders: string[]) uses files {
   if (madeFolders.includes(folder)) {
     return
   }
-  made(folder)
+  folders.make(folder) catch {}
   madeFolders.push(folder)
 }
 
@@ -902,7 +868,7 @@ function mirrorRename(mirror: RemoteMirror, value: json.Value): json.Value uses 
 }
 
 function mirrorClose(mirror: RemoteMirror) uses files {
-  removeTree(mirror.base)
+  folders.remove(mirror.base) catch {}
 }
 
 function remoteEntryRefusal(rawPath: string): string | null {

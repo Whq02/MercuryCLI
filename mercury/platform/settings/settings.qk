@@ -452,28 +452,12 @@ function settingsWriteBase(text: string | null): Map<string, json.Value> | null 
   return parsed != null && parsed.kind == "map" ? parsed.map : null
 }
 
-function made(folder: string) uses files {
-  try {
-    files.stat(folder)
-    return
-  } catch {
-  }
-  const parent = paths.dirname(filesPath.style(), folder)
-  if (parent != folder && parent != "") {
-    made(parent)
-  }
-  try {
-    files.mkdir(folder)
-  } catch {
-  }
-}
-
 function updateSettingsForSource(source: settingSources.EditableSettingSource, patch: Map<string, json.Value>): string uses files, shell {
   const writePath = getSettingsWriteFilePathForSource(source)
   if (writePath == null) {
     return ""
   }
-  made(paths.dirname(filesPath.style(), writePath))
+  folders.make(paths.dirname(filesPath.style(), writePath)) catch {}
   let before: string | null = null
   try {
     before = files.read(writePath)

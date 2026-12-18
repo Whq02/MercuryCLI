@@ -71,7 +71,7 @@ function readSignInRecord(family: string): SignInRecord | null uses files, shell
 }
 
 function publishSignInRecord(path: string, text: string) uses files, shell fails Denied | NotFound {
-  settings.made(paths.dirname(filesPath.style(), path))
+  folders.make(paths.dirname(filesPath.style(), path)) catch {}
   const staged = `${path}.tmp`
   files.write(staged, text)
   if (files.system() != "windows") {

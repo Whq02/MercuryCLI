@@ -270,7 +270,7 @@ function kitReceipt(workspaceId: string, sessionId: string, by: string, summary:
     return
   }
   try {
-    settings.made(home)
+    folders.make(home) catch {}
     sessionReceipts.appendSessionReceipt(home, sessionId, { at: dates.format(clock.now()) ?? "", by, kind: "kit-restamp", summary, details })
   } catch (e: FileError) {
     debugLog.logForDebugging(`[kit] ${failing} for ${sessionId}: ${e.path} could not be written`, "debug")

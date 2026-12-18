@@ -131,22 +131,6 @@ function getDebugLogPath(): string uses files, shell, random {
   return paths.join(style(), paths.join(style(), settings.home() ?? ".", "debug"), `${processState.getSessionId()}.txt`)
 }
 
-function makeFolders(path: string) uses files {
-  const parent = paths.dirname(style(), path)
-  if (parent != path && parent != "") {
-    try {
-      files.stat(parent)
-    } catch (e: NotFound) {
-      makeFolders(parent)
-    } catch (e: Denied) {
-    }
-  }
-  try {
-    files.mkdir(path)
-  } catch (e: NotFound | Denied) {
-  }
-}
-
 function linkLatest(target: string, latest: string, symbolic: bool) uses shell {
   const words = symbolic ? ["ln", "-s", target, latest] : ["ln", target, latest]
   try {
@@ -238,7 +222,7 @@ function appendToDebugLog(content: string) uses files, shell, random {
   const path = getDebugLogPath()
   const directory = paths.dirname(style(), path)
   if (!folderMade(directory)) {
-    makeFolders(directory)
+    folders.make(directory) catch {}
   }
   try {
     files.append(path, content)

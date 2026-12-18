@@ -672,7 +672,7 @@ function downloadBegan(mut w: sessionShapes.World, h: int, params: json.Value) u
     return
   }
   scratchpad.ensureScratchpadDir(downloads.agent == "" ? null : downloads.agent)
-  browserTransfers.makeFolders(downloads.home)
+  folders.make(downloads.home) catch {}
   let notice = downloadNotice(w, h, page, params)
   const id = browserTransfers.beginTransfer(w, guid, w.tabs[actor].tab, notice.url, notice.filename, notice.type, downloads.home)
   notice.transfer = id

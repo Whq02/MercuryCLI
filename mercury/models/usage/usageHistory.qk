@@ -101,7 +101,7 @@ function publish(update: (current: HistoryStore) => HistoryStore): bool uses fil
     return false
   }
   try {
-    settings.made(paths.dirname(filesPath.style(), path))
+    folders.make(paths.dirname(filesPath.style(), path)) catch {}
     const held = storeLock.acquire(path, "the usage history")
     const text = json.stringify(bounded(update(readStore())))
     let written = false

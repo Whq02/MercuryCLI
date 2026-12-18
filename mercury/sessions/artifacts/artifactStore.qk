@@ -67,21 +67,6 @@ function redactMetadata(meta: Map<string, json.Value> | null): Map<string, json.
   return red != null && red.kind == "map" ? red.map : new Map()
 }
 
-function mkdirs(dir: string) uses files {
-  const parent = paths.dirname(filesPath.style(), dir)
-  if (parent != dir) {
-    try {
-      files.stat(parent)
-    } catch {
-      mkdirs(parent)
-    }
-  }
-  try {
-    files.mkdir(dir)
-  } catch {
-  }
-}
-
 function hex(bytes: int[]): string {
   let out = ""
   for (const b of bytes) {
@@ -104,7 +89,7 @@ function storeArtifact(input: StoreArtifactInput): StoreArtifactResult uses file
   const sha = hash.sha256Hex(content)
   const sha8 = sha.slice(0, 8)
   const dir = getArtifactScopeDir(scope)
-  mkdirs(dir)
+  folders.make(dir) catch {}
   let id = `${clock.now()}-${sha8}`
   let blobPath = paths.join(filesPath.style(), dir, id)
   let made = false

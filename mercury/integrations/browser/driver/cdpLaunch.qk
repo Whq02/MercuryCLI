@@ -167,7 +167,7 @@ function launch(executable: string, args: string[], ignored: string[], userDataD
   try {
     child = shell.start(command)
   } catch (e: shell.NotStarted) {
-    owners.removeTree(tempDir)
+    folders.remove(tempDir) catch {}
     fail LaunchFailed { message: prompts.browserNotStarted(executable, e.code) }
   }
   const began = clock.now()
@@ -186,13 +186,13 @@ function launch(executable: string, args: string[], ignored: string[], userDataD
     const done = shell.wait(child, 1)
     if (done != null) {
       const said = logOf(logFile)
-      owners.removeTree(tempDir)
+      folders.remove(tempDir) catch {}
       removeQuietly(logFile)
       fail LaunchFailed { message: prompts.browserLaunchFailed(executable, said) }
     }
     if (clock.now() - began > LAUNCH_TIMEOUT) {
       shell.stop(child)
-      owners.removeTree(tempDir)
+      folders.remove(tempDir) catch {}
       removeQuietly(logFile)
       fail LaunchFailed { message: prompts.browserLaunchTimeout(LAUNCH_TIMEOUT) }
     }
@@ -203,7 +203,7 @@ function launch(executable: string, args: string[], ignored: string[], userDataD
   const wire = cdpSocket.open(number ?? 0, lines[1].trim(), LAUNCH_TIMEOUT)
   if (!wire.open) {
     shell.stop(child)
-    owners.removeTree(tempDir)
+    folders.remove(tempDir) catch {}
     removeQuietly(logFile)
     fail LaunchFailed { message: wire.error }
   }

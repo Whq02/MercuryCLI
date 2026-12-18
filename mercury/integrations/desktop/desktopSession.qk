@@ -266,7 +266,7 @@ function present(path: string): bool uses files {
 
 function screenshotPath(label: string): string uses files, shell, clock fails files.NotFound | files.Denied {
   const dir = desktopShotsDir()
-  durablePublish.makeFolders(dir)
+  folders.make(dir) catch {}
   pruneDesktopShots(dir, DESKTOP_SHOTS_KEEP - 1)
   const cleaned = regex.replace(UNSAFE_LABEL, label, "-").slice(0, 40)
   const safe = cleaned == "" ? "shot" : cleaned

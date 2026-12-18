@@ -36,7 +36,7 @@ function takeLease(root: string, name: string, wait: bool): int | null uses file
     fail mediaSettings.MediaFailed { message: "Invalid media lock name." }
   }
   const run = joined(root, "run")
-  durablePublish.makeFolders(run)
+  folders.make(run) catch {}
   const path = joined(run, `${name}.lock`)
   while (true) {
     try {

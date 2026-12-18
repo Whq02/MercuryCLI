@@ -190,7 +190,7 @@ function stripBOM(text: string): string {
 function quarantine(file: string, text: string) uses files, shell, clock {
   const style = filesPath.style()
   const directory = getConfigBackupDir()
-  settings.made(directory)
+  folders.make(directory) catch {}
   const stem = paths.basename(style, file)
   try {
     for (const entry of files.list(directory)) {
@@ -315,7 +315,7 @@ function backUpOutgoingConfig(file: string) uses files, shell, clock {
   }
   const style = filesPath.style()
   const directory = getConfigBackupDir()
-  settings.made(directory)
+  folders.make(directory) catch {}
   const stamp = ".backup."
   const prefix = `${paths.basename(style, file)}${stamp}`
   let copies = stampedCopies(directory, prefix)
@@ -377,7 +377,7 @@ function writeConfigFile(file: string, config: Map<string, json.Value>) uses fil
 
 function updateGlobalConfig(updater: (config: Map<string, json.Value>) => Map<string, json.Value>): string uses files, shell, clock {
   const file = getGlobalMercuryFile()
-  settings.made(paths.dirname(filesPath.style(), file))
+  folders.make(paths.dirname(filesPath.style(), file)) catch {}
   backUpOutgoingConfig(file)
   keepUnreadable(file)
   let config: Map<string, json.Value> = new Map()

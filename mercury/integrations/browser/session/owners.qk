@@ -85,20 +85,9 @@ function shellQuoted(text: string): string uses files {
   return `'${text.split("'").join("'\\''")}'`
 }
 
-function removeTree(path: string) uses files, shell {
-  if (path == "") {
-    return
-  }
-  if (files.system() == "windows") {
-    shell.run(`rmdir /s /q ${shellQuoted(path)}`)
-  } else {
-    shell.run(`rm -rf ${shellQuoted(path)}`)
-  }
-}
-
 function removeTempProfile(mut w: sessionShapes.World, h: int) uses files, shell {
   const dir = w.holds[h].tempDir
-  removeTree(dir)
+  folders.remove(dir) catch {}
   w.holds[h].tempDir = ""
   if (w.holds[h].logFile != "") {
     try {

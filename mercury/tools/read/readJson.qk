@@ -86,7 +86,7 @@ function statOf(path: string): files.Stat uses files fails QueryFailed {
 
 function makeDirectory(): string uses files, shell, random {
   const base = paths.join(filesPath.style(), mercuryTempDir.getMercuryTempDir(), "json-queries")
-  scratchpad.makeFolders(base)
+  folders.make(base) catch {}
   const directory = paths.join(filesPath.style(), base, `read-${shell.self()}-${oauthLifecycle.uuid(random.bytes(16)).slice(0, 6)}`)
   try {
     files.mkdir(directory)
@@ -111,10 +111,10 @@ function readJson(request: Request): ReadQueryResult uses files, shell, clock, r
   const directory = makeDirectory()
   try {
     const result = queryIn(request, directory, offset, requestedLimit, raw, compact, query)
-    scratchpad.removeTree(directory)
+    folders.remove(directory) catch {}
     return result
   } catch (e: QueryFailed) {
-    scratchpad.removeTree(directory)
+    folders.remove(directory) catch {}
     fail e
   }
 }

@@ -260,7 +260,7 @@ function ensureBinDirOnPath(roots: installLayout.LayoutRoots): PathEntryOutcome 
   for (let i = 0; i < decision.unnamed.length; i += 1) {
     const target = decision.unnamed[i]
     try {
-      bashPack.made(paths.dirname("posix", target))
+      folders.make(paths.dirname("posix", target)) catch {}
       files.append(target, decision.texts[i])
     } catch (e: files.NotFound | files.Denied) {
       const partial = written.length > 0 ? ` (already written: ${written.map(w => spellUnderHome(w, filesPath.homedir(), "~")).join(", ")})` : ""

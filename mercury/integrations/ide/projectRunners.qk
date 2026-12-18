@@ -879,7 +879,7 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
   const reporter = readReporter(profile, nodeCases ? null : reporterFile, combined)
   const identities: CaseIds | null = nodeCases && reporterFile != null ? nodeCaseIds(profile.root, reporterFile) : reporter != null ? { passedIds: reporter.passedIds, failedIds: reporter.failedIds } : null
   if (reporterDir != null) {
-    scratchpad.removeTree(reporterDir)
+    folders.remove(reporterDir) catch {}
   }
   const parsed: Parsed = reporter != null ? { counts: reporter.counts, failures: reporter.failures } : profile.runner == "node-test" ? parseNodeTestTap(combined) : profile.runner == "cargo" ? parseCargoTest(combined) : { counts: null, failures: [] }
   const exitOk = result.code == 0 && result.errMsg == null

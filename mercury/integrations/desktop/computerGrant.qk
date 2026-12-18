@@ -30,7 +30,7 @@ function sessionComputerGrant(now: int): ComputerGrantRecord {
 
 function writeComputerGrant(sessionId: string, record: ComputerGrantRecord) uses files, shell fails files.NotFound | files.Denied {
   const path = computerGrantPath(sessionId, envUtils.getMercuryHome() ?? envUtils.defaultMercuryHome())
-  durablePublish.makeFolders(paths.dirname(filesPath.style(), path))
+  folders.make(paths.dirname(filesPath.style(), path)) catch {}
   const temporary = `${path}.${shell.self()}.tmp`
   files.write(temporary, `${json.stringify(record)}\n`)
   files.chmod(temporary, 0o600)

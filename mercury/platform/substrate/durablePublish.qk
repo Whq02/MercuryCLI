@@ -140,22 +140,6 @@ function cleanupOrphanDurableTemps(dir: string): string[] uses files, clock {
   return removed
 }
 
-function makeFolders(dir: string) uses files {
-  try {
-    files.stat(dir)
-    return
-  } catch (e: NotFound | Denied) {
-  }
-  const parent = paths.dirname(style(), dir)
-  if (parent != dir) {
-    makeFolders(parent)
-  }
-  try {
-    files.mkdir(dir)
-  } catch (e: NotFound | Denied) {
-  }
-}
-
 function removeTemp(tmp: string): string uses files {
   try {
     files.remove(tmp)
@@ -181,7 +165,7 @@ function durableAtomicPublishSync(path: string, contents: string, opts: DurableP
   const startedAt = clock.now()
   const dir = paths.dirname(style(), path)
   if (opts.parent != "must-stand") {
-    makeFolders(dir)
+    folders.make(dir) catch {}
   }
   if (firstUse(dir)) {
     cleanupOrphanDurableTemps(dir)

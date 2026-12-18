@@ -256,7 +256,7 @@ function commitDocuments(product: documentSchema.Product, targets: Destination[]
         }
       }
       const dir = paths.dirname(filesPath.style(), target.path)
-      makeFolders(dir)
+      folders.make(dir)
       const temp = paths.join(filesPath.style(), dir, `.document-${oauthLifecycle.uuid(random.bytes(16))}`)
       staging.push(temp)
       files.write(temp, file.bytes)
@@ -292,17 +292,4 @@ function commitDocuments(product: documentSchema.Product, targets: Destination[]
     out.push(t.path)
   }
   return out
-}
-
-function makeFolders(dir: string) uses files, shell fails files.NotFound | files.Denied {
-  try {
-    files.stat(dir)
-    return
-  } catch (e: files.NotFound) {
-  }
-  const parent = paths.dirname(filesPath.style(), dir)
-  if (parent != dir) {
-    makeFolders(parent)
-  }
-  files.mkdir(dir)
 }

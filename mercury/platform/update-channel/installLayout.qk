@@ -83,7 +83,7 @@ function writePointerFile(path: string, value: string) uses files, shell fails f
 }
 
 function switchCurrent(roots: LayoutRoots, version: string): PointerSwitch uses files, shell fails files.NotFound | files.Denied {
-  bashPack.made(roots.versionsDir)
+  folders.make(roots.versionsDir) catch {}
   const previous = readCurrentVersion(roots)
   const priorPrevious = readPreviousVersion(roots)
   const movesPrevious = previous != null && previous != version
@@ -125,7 +125,7 @@ function restoreCurrent(roots: LayoutRoots, switched: PointerSwitch) uses files,
 }
 
 function acquireUpdateLock(roots: LayoutRoots): LockResult uses files {
-  bashPack.made(roots.versionsDir)
+  folders.make(roots.versionsDir) catch {}
   try {
     return { state: "acquired", lock: files.lock(join(roots.versionsDir, ".update.lock")) }
   } catch {
@@ -148,7 +148,7 @@ function commandPathOf(roots: LayoutRoots, version: string): string uses files {
 function installPayload(roots: LayoutRoots, stagedBinary: string, version: string, sha256: string): InstallOutcome uses files, shell {
   const dir = versionDir(roots, version)
   try {
-    bashPack.made(dir)
+    folders.make(dir) catch {}
     const target = commandPathOf(roots, version)
     files.rename(stagedBinary, target)
     files.chmod(target, 0o755)
@@ -202,7 +202,7 @@ function pruneSupersededVersions(roots: LayoutRoots, live: string): PruneReport 
       report.kept.push(version)
       continue
     }
-    scratchpad.removeTree(dir)
+    folders.remove(dir) catch {}
     if (filesFile.pathExists(dir)) {
       report.left.push(version)
     } else {
@@ -239,7 +239,7 @@ function settleShim(roots: LayoutRoots, force: bool): ShimOutcome uses files {
     return { state: "unchanged", path: roots.shimPath, note: "" }
   }
   try {
-    bashPack.made(roots.binDir)
+    folders.make(roots.binDir) catch {}
     const bytes: int[] = text.bytes()
     files.writeProgram(roots.shimPath, bytes)
   } catch (e: files.NotFound | files.Denied) {

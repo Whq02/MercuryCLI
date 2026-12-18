@@ -1,7 +1,7 @@
 function screenshotPath(label: string): string uses files, shell, clock {
   const sep = files.system() == "windows" ? "\\" : "/"
   const dir = `${settings.home() ?? "."}${sep}browser-shots`
-  browserTransfers.makeFolders(dir)
+  folders.make(dir) catch {}
   let safe = ""
   let run = false
   for (const piece of label) {
