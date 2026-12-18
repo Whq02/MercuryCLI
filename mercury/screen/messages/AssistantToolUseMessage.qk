@@ -69,7 +69,7 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       rows.push(`  ${row}`)
     }
   }
-  if (use.running && call.name == "Bash") {
+  if (use.running && (call.name == "Bash" || call.name == "PowerShell")) {
     for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(color.paint("running\u{2026}", mercuryPalette.FAINT)), max(1, width - 2), 1)) {
       rows.push(`  ${row}`)
     }
