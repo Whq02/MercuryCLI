@@ -414,6 +414,7 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.motion = motionGovernor.readMotion()
   state.usage = providerUsage.activeSourceUsage(selector)
+  state.usageFamilies = providerUsage.providerFamilyPresences([routeLaw.declaredRouteOf(selector) ?? "unrecognised"], selector)
   return state
 }
 
