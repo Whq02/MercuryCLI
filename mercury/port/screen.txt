@@ -1050,3 +1050,5 @@ src/screen/copyedit/copyeditFacts.ts -> mercury/screen/copyedit/copyeditFacts.qk
 src/screen/copyedit/copyeditRows.ts -> mercury/screen/copyedit/copyeditRows.qk
 src/screen/cockpit-gauges/helm-lanes-model/sections.ts -> mercury/screen/cockpit-gauges/helm-lanes-model/helmLanesModelSections.qk
 src/screen/cockpit-gauges/helm-lanes-model/types.ts -> mercury/screen/cockpit-gauges/helm-lanes-model/helmLanesModelTypes.qk (the crew rows come from the board's seats, today's from the crew ledger)
+src/screen/select/popup-list.tsx -> mercury/screen/select/popupList.qk (the page owners and the measured scroll viewport are React's: ours pages the rows it is handed)
+src/screen/select/index.ts -> mercury/screen/select/Select.qk (folded: re-exports)
