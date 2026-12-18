@@ -319,6 +319,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         w.anchored = true
       }
       let advised: Row[] = []
+      let attached: Row[] = []
       for (const part of turn.parts) {
         if (part.kind == "text" && part.text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
           w.rows.push({ kind: "notice", level: "warning", text: turnCut.interruptedToolsLine(called) })
@@ -345,7 +346,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
               }
             }
           } else if (part.attachment != null && fields != null && !AttachmentMessage.isNullRendering(part.attachment, fields, verbose)) {
-            w.rows.push({ kind: "attachment", attachment: part.attachment, fields })
+            attached.push({ kind: "attachment", attachment: part.attachment, fields })
           }
           continue
         }
@@ -368,7 +369,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           }
         }
       }
-      for (const row of advised) {
+      for (const row of [...attached, ...advised]) {
         w.rows.push(row)
       }
     } else {

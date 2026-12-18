@@ -75,8 +75,10 @@ function promptHooks(prompt: dialog.Part[], turnId: string): dialog.Part[] | nul
     }
     return null
   }
-  for (const line of started.shown) {
-    chat.told("", line)
+  if (processState.getIsNonInteractiveSession()) {
+    for (const line of started.shown) {
+      chat.told("", line)
+    }
   }
   if (started.stopped) {
     return null
@@ -102,7 +104,7 @@ function once(target: route.Target, selector: string, allowCommands: bool, text:
     sessionStart.runSessionEndHooks("quit", processState.getSessionId())
     return 0
   }
-  request.history.push({ role: "user", parts: [...turnAttachments.getAttachmentParts(request, "", text), ...started, ...prompt] })
+  request.history.push({ role: "user", parts: [...turnAttachments.getAttachmentParts(request, "", text), ...prompt, ...started] })
   makeRequest.opened(session, request.history)
   const status = agentLoop.answer(target, request, session, allowCommands)
   crew.close()
@@ -139,7 +141,7 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
       parts.push({ kind: "text", id: "", text: prompts.backgroundFinished(raw), meta: true, attachment: "queued_command" })
     }
     parts = parts.concat(modeNotice)
-    request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request, "", note.line), ...started, ...note.parts], at: clock.now(), id: note.id })
+    request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request, "", note.line), ...note.parts, ...started], at: clock.now(), id: note.id })
     makeRequest.opened(session, request.history)
     status = agentLoop.answer(target, request, session, allowed)
     if (status != 0 && request.history.length == session.fold.recorded + 1 && session.fold.openerAt == session.fold.recorded) {
