@@ -5,7 +5,7 @@ const HTML_ELEMENT_RE = regex.compile("<[a-zA-Z][^>]*>", "")
 
 type Input = { questions: interviewController.AskedQuestion[] }
 
-const TOOL: tool.Tool = { name: ASK_USER_QUESTION_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.ASK_USER_QUESTION_DESCRIPTION, schema: prompts.ASK_USER_QUESTION_SCHEMA, call, deferred: true, searchHint: prompts.ASK_USER_QUESTION_SEARCH_HINT, searchKeywords: ["ask", "multiple-choice"], isReadOnly: _ => true }
+const TOOL: tool.Tool = { name: ASK_USER_QUESTION_TOOL_NAME, isConcurrencySafe: _ => true, maxResultSizeChars: 100000, description: prompts.ASK_USER_QUESTION_DESCRIPTION, schema: prompts.ASK_USER_QUESTION_SCHEMA, call, deferred: true, searchHint: prompts.ASK_USER_QUESTION_SEARCH_HINT, searchKeywords: ["ask", "multiple-choice"], isReadOnly: _ => true }
 
 function description(format: string): string {
   if (format == "markdown") {

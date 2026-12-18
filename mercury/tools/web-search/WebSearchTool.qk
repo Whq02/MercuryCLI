@@ -1,6 +1,6 @@
 type Input = { query: string, allowed_domains?: string[], blocked_domains?: string[] }
 
-const TOOL: tool.Tool = { name: "WebSearch", maxResultSizeChars: 100000, description: prompts.WEBSEARCH_DESCRIPTION, schema: prompts.WEBSEARCH_SCHEMA, call: webSearchCall.call, deferred: true, searchHint: "searches the web for current information", isReadOnly: _ => true }
+const TOOL: tool.Tool = { name: "WebSearch", isConcurrencySafe: _ => true, maxResultSizeChars: 100000, description: prompts.WEBSEARCH_DESCRIPTION, schema: prompts.WEBSEARCH_SCHEMA, call: webSearchCall.call, deferred: true, searchHint: "searches the web for current information", isReadOnly: _ => true }
 
 function validateSearchInput(input: Input): string {
   if (input.query == "") {

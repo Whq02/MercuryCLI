@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "ReadMcpResource", maxResultSizeChars: 100000, description: prompts.READ_MCP_RESOURCE_PROMPT, schema: prompts.READ_MCP_RESOURCE_SCHEMA, call: readMcpResourceCall, enabled: mcpClient.anyResources, deferred: true, searchHint: prompts.READ_MCP_RESOURCE_SEARCH_HINT }
+const TOOL: tool.Tool = { name: "ReadMcpResource", isConcurrencySafe: _ => true, maxResultSizeChars: 100000, description: prompts.READ_MCP_RESOURCE_PROMPT, schema: prompts.READ_MCP_RESOURCE_SCHEMA, call: readMcpResourceCall, enabled: mcpClient.anyResources, deferred: true, searchHint: prompts.READ_MCP_RESOURCE_SEARCH_HINT }
 
 function persistIdFor(index: int): string uses clock, random {
   let hex = ""
