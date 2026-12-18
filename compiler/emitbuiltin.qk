@@ -172,6 +172,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case builtin.FLATMAP:
     case builtin.FILTER:
     case builtin.FIND:
+    case builtin.FIND_INDEX:
+    case builtin.FIND_LAST:
+    case builtin.FIND_LAST_INDEX:
+    case builtin.FOR_EACH:
     case builtin.SOME:
     case builtin.EVERY:
       emitloop.each(t, b, p, id)

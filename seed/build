@@ -55,7 +55,7 @@ fi
 set --
 for file in compiler/*.qk; do
     case "$file" in
-        compiler/rt_*.qk|compiler/json.qk|compiler/math.qk|compiler/shell.qk) continue ;;
+        compiler/rt_*.qk|compiler/json.qk|compiler/math.qk|compiler/shell.qk|compiler/spelt.qk) continue ;;
     esac
     set -- "$@" "$file"
 done

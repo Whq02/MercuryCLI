@@ -63,6 +63,7 @@ function called(t: schema.Tree, id: int): bool {
     case builtin.GET:
       return subject >= 0 && typekey.scalar(typekey.value(t, t.nodes[subject].ty))
     case builtin.FIND:
+    case builtin.FIND_LAST:
     case builtin.AT:
       return subject >= 0 && typekey.scalar(typekey.element(t, t.nodes[subject].ty))
     case builtin.SORT:

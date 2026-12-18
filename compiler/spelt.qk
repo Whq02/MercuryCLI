@@ -1,0 +1,212 @@
+function replace(text: string, from: string, to: string): string {
+  const at = text.indexOf(from)
+  return at < 0 ? text : text.slice(0, at) + to + text.slice(at + from.length)
+}
+
+function replaceAll(text: string, from: string, to: string): string {
+  return text.split(from).join(to)
+}
+
+function pad(count: int, fill: string): string {
+  if (count <= 0 || fill == "") {
+    return ""
+  }
+  let parts: string[] = []
+  for (let size = 0; size < count; size += fill.length) {
+    parts.push(fill)
+  }
+  return parts.join("").slice(0, count)
+}
+
+function padStart(text: string, width: int, fill: string): string {
+  return pad(width - text.length, fill) + text
+}
+
+function padEnd(text: string, width: int, fill: string): string {
+  return text + pad(width - text.length, fill)
+}
+
+function padLeft(text: string, width: int): string {
+  return pad(width - text.length, " ") + text
+}
+
+function padRight(text: string, width: int): string {
+  return text + pad(width - text.length, " ")
+}
+
+function times(text: string, count: int): string {
+  let parts: string[] = []
+  for (let i = 0; i < count; i += 1) {
+    parts.push(text)
+  }
+  return parts.join("")
+}
+
+function substring(text: string, a: int, b: int): string {
+  const first = a < 0 ? 0 : a > text.length ? text.length : a
+  const second = b < 0 ? 0 : b > text.length ? text.length : b
+  return first < second ? text.slice(first, second) : text.slice(second, first)
+}
+
+function rest(text: string, a: int): string {
+  return substring(text, a, text.length)
+}
+
+function shown<T>(x: T): string {
+  return `${x}`
+}
+
+function radix(n: int, base: int): string {
+  if (base < 2 || base > 36 || n == 0) {
+    return `${n}`
+  }
+  const digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+  let out: string[] = []
+  let left = n
+  while (left != 0) {
+    const digit = left % base
+    out.push(digits.charAt(digit < 0 ? 0 - digit : digit))
+    left = left / base
+  }
+  if (n < 0) {
+    out.push("-")
+  }
+  out.reverse()
+  return out.join("")
+}
+
+function rounded(x: float): string {
+  return fixed(x, 0)
+}
+
+function whole(n: int, digits: int): string {
+  return digits > 0 ? `${n}.${times("0", digits)}` : `${n}`
+}
+
+function scaled(mut limbs: int[], by: int) {
+  let carry = 0
+  for (let i = 0; i < limbs.length; i += 1) {
+    const value = limbs[i] * by + carry
+    limbs[i] = value % 1000000000
+    carry = value / 1000000000
+  }
+  while (carry > 0) {
+    limbs.push(carry % 1000000000)
+    carry = carry / 1000000000
+  }
+}
+
+function fixed(x: float, digits: int): string {
+  const bits = float.bits(x)
+  const exponent = bits >> 52 & 0x7ff
+  const fraction = bits & 0xfffffffffffff
+  if (exponent == 0x7ff) {
+    return fraction != 0 ? "NaN" : bits < 0 ? "-Infinity" : "Infinity"
+  }
+  const sign = bits < 0 && (exponent != 0 || fraction != 0) ? "-" : ""
+  if ((bits & 0x7fffffffffffffff) >= 0x444b1ae4d6e2ef50) {
+    return `${x}`
+  }
+  const mantissa = exponent == 0 ? fraction : fraction | 0x10000000000000
+  const power = exponent == 0 ? -1074 : exponent - 1075
+  let limbs = [mantissa % 1000000000, mantissa / 1000000000]
+  for (let left = power; left > 0; left -= 1) {
+    scaled(limbs, 2)
+  }
+  let fives = power < 0 ? 0 - power : 0
+  while (fives >= 13) {
+    scaled(limbs, 1220703125)
+    fives -= 13
+  }
+  for (; fives > 0; fives -= 1) {
+    scaled(limbs, 5)
+  }
+  let text = ""
+  for (let i = limbs.length - 1; i >= 0; i -= 1) {
+    text += text == "" ? `${limbs[i]}` : padStart(`${limbs[i]}`, 9, "0")
+  }
+  const places = power < 0 ? 0 - power : 0
+  const count = digits < 0 ? 0 : digits
+  if (count >= places) {
+    text += times("0", count - places)
+  } else {
+    const drop = places - count
+    const kept = text.length - drop
+    const up = kept >= 0 && text.charCodeAt(kept) >= 53
+    text = kept > 0 ? text.slice(0, kept) : "0"
+    if (up) {
+      text = raised(text)
+    }
+  }
+  text = padStart(text, count + 1, "0")
+  return count == 0 ? sign + text : `${sign}${text.slice(0, text.length - count)}.${text.slice(text.length - count)}`
+}
+
+function raised(text: string): string {
+  let at = text.length - 1
+  while (at >= 0 && text.charCodeAt(at) == 57) {
+    at -= 1
+  }
+  const zeros = times("0", text.length - 1 - at)
+  return at < 0 ? "1" + zeros : text.slice(0, at) + char(text.charCodeAt(at) + 1) + zeros
+}
+
+function lastIndexOf<T>(xs: T[], x: T): int {
+  for (let i = xs.length - 1; i >= 0; i -= 1) {
+    if (xs[i] == x) {
+      return i
+    }
+  }
+  return -1
+}
+
+function flat<T>(xs: T[][]): T[] {
+  let out: T[] = []
+  for (const x of xs) {
+    out.push(...x)
+  }
+  return out
+}
+
+function joined<T>(xs: T[], sep: string): string {
+  let out: string[] = []
+  for (const x of xs) {
+    out.push(`${x}`)
+  }
+  return out.join(sep)
+}
+
+function listed<T>(xs: T[]): string {
+  return joined(xs, ",")
+}
+
+function unshift<T>(mut xs: T[], x: T): int {
+  xs = [x, ...xs]
+  return xs.length
+}
+
+function shift<T>(mut xs: T[]): T | null {
+  const first = xs.at(0)
+  xs = xs.slice(1)
+  return first
+}
+
+function splice<T>(mut xs: T[], start: int, count: int): T[] {
+  const from = start < 0 ? (xs.length + start < 0 ? 0 : xs.length + start) : start > xs.length ? xs.length : start
+  const size = count < 0 ? 0 : count > xs.length - from ? xs.length - from : count
+  const gone = xs.slice(from, from + size)
+  xs = [...xs.slice(0, from), ...xs.slice(from + size)]
+  return gone
+}
+
+function cut<T>(mut xs: T[], start: int): T[] {
+  return splice(xs, start, xs.length)
+}
+
+function spliced<T>(mut xs: T[], start: int, count: int, x: T): T[] {
+  const from = start < 0 ? (xs.length + start < 0 ? 0 : xs.length + start) : start > xs.length ? xs.length : start
+  const size = count < 0 ? 0 : count > xs.length - from ? xs.length - from : count
+  const gone = xs.slice(from, from + size)
+  xs = [...xs.slice(0, from), x, ...xs.slice(from + size)]
+  return gone
+}
