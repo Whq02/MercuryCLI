@@ -34,6 +34,21 @@ function mediaOf(extension: string): Media | null {
   }
 }
 
+function resolutionsOf(model: string): string[] {
+  switch (model) {
+    case "MiniMax-H3":
+      return ["480P", "768P", "2K"]
+    case "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-NC":
+      return ["480P", "768P"]
+    case "MiniMax-H3-Max", "MiniMax-H3-Max-Turbo":
+      return ["480P", "768P", "1080P"]
+    case "MiniMax-H3-MG":
+      return ["768P", "2K"]
+    default:
+      return []
+  }
+}
+
 function failed(message: string): minimaxVideo.Failed {
   return { message, refusal: false }
 }
@@ -140,13 +155,12 @@ function prepareVideo(input: videoShapes.VideoInput, project: string): Plan uses
   const duration = input.duration ?? 5
   const resolution = input.resolution ?? "768P"
   const extra = input.extra?.prompt_expansion_mode ?? ""
-  if (selection.model == "MiniMax-H3" && resolution == "480P") {
-    fail failed(prompts.VIDEO_H3_RESOLUTION)
+  const sizes = resolutionsOf(selection.model)
+  const fiveUp = selection.model == "MiniMax-H3-Max" || selection.model == "MiniMax-H3-Max-Turbo"
+  if (sizes.length > 0 && (!sizes.includes(resolution) || (fiveUp && duration < 5))) {
+    fail failed(prompts.videoModelLimits(selection.model, fiveUp, sizes))
   }
-  if (selection.model == "MiniMax-H3-Max" && (duration < 5 || resolution == "2K")) {
-    fail failed(prompts.VIDEO_H3_MAX_LIMITS)
-  }
-  if (extra != "" && selection.model == "MiniMax-H3") {
+  if (extra != "" && sizes.length > 0 && !fiveUp) {
     fail failed(prompts.VIDEO_EXPANSION_MAX_ONLY)
   }
   return { selection, outputDir, references, prompt: input.prompt, duration, resolution, ratio, extra, callback: input.callback_url ?? "" }

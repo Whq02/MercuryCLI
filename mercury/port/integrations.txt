@@ -271,6 +271,6 @@ src/integrations/mcp/mercuryServer.ts -> mercury/integrations/mcp/mercuryServer.
 src/integrations/mcp/renderTuiTool.ts -> mercury/integrations/mcp/mercuryServer.qk (NotYet inside: render_tui is listed and answers unavailable until a terminal screen is drawn to pixels in Quicksilver)
 src/integrations/media-video/registry.ts -> mercury/integrations/media-video/videoRegistry.qk (a videoProvider setting that does not read is named by its path and problem, where today's prints zod's list of issues)
 src/integrations/media-video/minimax.ts -> mercury/integrations/media-video/minimaxVideo.qk
-src/integrations/media-video/generate.ts -> mercury/integrations/media-video/videoGenerate.qk
+src/integrations/media-video/generate.ts -> mercury/integrations/media-video/videoGenerate.qk (built against MiniMax's live docs of 2026-12-18: each of the seven H3 models is held to its own resolutions, MiniMax-H3 takes 480P, MiniMax-H3-Max and -Max-Turbo take 1080P and extra.prompt_expansion_mode)
 src/integrations/media-video/ffmpeg.ts -> mercury/integrations/media-video/ffmpeg.qk (ffmpegInstallCommand comes with its one reader, voice's file transcripts)
 src/integrations/video-shapes/types.ts -> mercury/integrations/video-shapes/videoShapes.qk
