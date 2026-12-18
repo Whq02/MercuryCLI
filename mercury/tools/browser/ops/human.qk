@@ -30,57 +30,15 @@ function greater(a: float, b: float): float {
   return a > b ? a : b
 }
 
-function root(x: float): float {
-  if (x <= 0.0) {
-    return 0.0
-  }
-  let guess = x > 1.0 ? x : 1.0
-  for (let i = 0; i < 128; i += 1) {
-    const next = (guess + x / guess) / 2.0
-    if (next >= guess) {
-      return guess
-    }
-    guess = next
-  }
-  return guess
-}
-
-function hypot(a: float, b: float): float {
-  return root(a * a + b * b)
-}
-
-function log2(x: float): float {
-  let m = x
-  let k = 0.0
-  while (m >= 2.0) {
-    m = m / 2.0
-    k += 1.0
-  }
-  while (m < 1.0 && m > 0.0) {
-    m = m * 2.0
-    k -= 1.0
-  }
-  const z = (m - 1.0) / (m + 1.0)
-  const zz = z * z
-  let term = z
-  let sum = 0.0
-  for (let i = 1; i < 60; i += 2) {
-    const d: float = i
-    sum += term / d
-    term = term * zz
-  }
-  return k + 2.0 * sum / 0.6931471805599453
-}
-
 function humanCursorPath(start: sessionShapes.Point, end: sessionShapes.Point): sessionShapes.Point[] uses random {
   let origin = start
-  if (hypot(end.x - start.x, end.y - start.y) < 2.0) {
+  if (Math.hypot(end.x - start.x, end.y - start.y) < 2.0) {
     origin = { x: greater(2.0, end.x - 18.0), y: greater(2.0, end.y - 12.0) }
   }
   const dx = end.x - origin.x
   const dy = end.y - origin.y
-  const dist = greater(1.0, hypot(dx, dy))
-  const rounded = Math.round(log2(dist / 12.0 + 1.0) * 4.0)
+  const dist = greater(1.0, Math.hypot(dx, dy))
+  const rounded = Math.round(Math.log2(dist / 12.0 + 1.0) * 4.0)
   const steps = rounded < 8 ? 8 : rounded > 20 ? 20 : rounded
   const nx = -dy / dist
   const ny = dx / dist
