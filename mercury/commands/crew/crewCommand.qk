@@ -124,6 +124,37 @@ function told(args: string, text: string, mut chatting: chat.Chatting): processS
   return processSlashCommand.said("crew", args, text, false, chatting)
 }
 
+function directory(): string uses files, shell, clock, random, screen {
+  const snap = crewProjection.resolveCrewSnapshot()
+  if (snap == null || snap.members.length == 0) {
+    return "the crew directory is empty \u{2014} it fills as this session and attached agents register"
+  }
+  const picker = targetPicker.targetPickerRows(snap)
+  const descriptors = descriptor.listSessionDescriptors()
+  let rows: string[] = []
+  for (const member of snap.members) {
+    const lifecycle = member.lifecycle
+    const focus = member.focus
+    const picked = picker.find(row => row.agentId == member.agentId)
+    const described = descriptors.find(one => one.agentId == member.agentId && one.retiredAt == null)
+    let title = ""
+    if (described != null) {
+      let labels: descriptor.SessionLabels = { agentLabel: member.label }
+      const mission = described.missionRef
+      if (mission != null) {
+        labels.missionLabel = mission
+      }
+      const worktree = described.worktreeRef
+      if (worktree != null) {
+        labels.worktreeLabel = worktree
+      }
+      title = ` \u{b7} ${descriptor.renderSessionTitle(labels)}`
+    }
+    rows.push(`${member.label} \u{2014} ${member.presence.state}${lifecycle == null ? "" : ` \u{b7} ${lifecycle.state}`}${focus == null ? "" : ` \u{b7} ${focus.label}`}${picked != null && picked.dispatchable ? ` \u{b7} sendable (${picked.endpoint})` : ""}${title}`)
+  }
+  return `${rows.join("\n")}\n(sources: identity ${snap.sources.identity.state} \u{b7} workbench ${snap.sources.workbench.state})`
+}
+
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets fails command.NotYet {
   const trimmed = args.trim()
   const words = regex.split(SPACES, trimmed).filter(word => word != "")
@@ -183,5 +214,5 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     }
     return told(args, rows.slice(max(0, rows.length - 20)).map(r => `${r.class.padEnd(17)} ${activity.activityLineOf(r, null)}`).join("\n"), chatting)
   }
-  fail command.NotYet { asked: "crew/crewmates/projection" }
+  return told(args, directory(), chatting)
 }
