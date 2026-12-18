@@ -1,13 +1,18 @@
 const BASELINE_FILES = 256
 const BASELINE_BYTES = 4194304
+const TEST_RUNS_KEPT = 4
 const NOTED_KEPT = 8
 const OWNERS_KEPT = 32
 
 type Baseline = { text: string | null }
 
+type TestRunKept = { key: string, record: json.Value, takenAt: int }
+
+type Cited = { record: string, citations: citations.TakenCitation[] }
+
 type Settled = { stamp: string, payloads: json.Value[] }
 
-type Observed = { baselines: Map<string, Baseline>, baselineBytes: int, noted: json.Value[], version: int, settled: Settled | null }
+type Observed = { baselines: Map<string, Baseline>, baselineBytes: int, testRuns: TestRunKept[], noted: json.Value[], cited: Cited | null, version: int, settled: Settled | null }
 
 let store: Map<string, Observed> = new Map()
 
@@ -23,7 +28,7 @@ door function keep(owner: string, state: Observed) {
 }
 
 function stateOf(owner: string): Observed {
-  return held(owner) ?? { baselines: new Map(), baselineBytes: 0, noted: [], version: 0, settled: null }
+  return held(owner) ?? { baselines: new Map(), baselineBytes: 0, testRuns: [], noted: [], cited: null, version: 0, settled: null }
 }
 
 function toolWrote(seat: string, path: string, before: string | null) uses files, shell, clock, random, screen {
@@ -50,6 +55,72 @@ function contentBeforeFirstWrite(owner: string, path: string): Baseline | null {
   return held(owner)?.baselines.get(path)
 }
 
+function failuresOf(run: json.Value): string[] {
+  let nodes: string[] = []
+  const failures = wirecore.at(run, "failures")
+  if (failures != null && failures.kind == "list") {
+    for (const failure of failures.list) {
+      nodes.push(wirecore.text(failure, "node"))
+    }
+  }
+  return nodes
+}
+
+function mendedBy(earlier: json.Value, passing: string[]): bool {
+  const nodes = failuresOf(earlier)
+  return nodes.length > 0 && payloadContracts.num(earlier, "omittedFailures") == 0 && nodes.every(node => passing.includes(node))
+}
+
+function testRunStanding(run: json.Value): "failed" | "skipped" | "passed" {
+  if (payloadContracts.num(run, "failed") > 0 || payloadContracts.num(run, "errored") > 0) {
+    return "failed"
+  }
+  if (payloadContracts.has(run, "verdict")) {
+    return "skipped"
+  }
+  const exitCode = wirecore.at(run, "exitCode")
+  if (run != null && run.kind == "map" && run.map.has("exitCode") && !(exitCode != null && exitCode.kind == "int" && exitCode.int == 0)) {
+    return "failed"
+  }
+  return payloadContracts.num(run, "passed") == 0 ? "skipped" : "passed"
+}
+
+function noteObservedTestRun(seat: string, record: pythonTests.TestRunRecord) uses files, shell, clock, random, screen {
+  const taken = catch observedPayloads.observedTestResults(record, gitRoot.findGitRoot(record.cwd) ?? record.cwd)
+  if (!taken.ok) {
+    debugLog.logForDebugging(`observed payloads: the test run ${record.id} is left out of the record: ${taken.failure.words}`, "debug")
+    return
+  }
+  const owner = resolveOwner.processOwnerForLane(seat)
+  let state = stateOf(owner)
+  const scope = `${record.cwd}\u{0}${record.framework}\u{0}`
+  const key = `${scope}${record.selection}`
+  const passing = record.cases.filter(entry => entry.outcome == "passed").map(entry => entry.id)
+  let runs = state.testRuns.filter(kept => kept.key != key && !(kept.key.startsWith(scope) && mendedBy(kept.record, passing)))
+  runs.push({ key, record: taken.value, takenAt: record.startedAt > 0 ? record.startedAt : clock.now() })
+  while (runs.length > TEST_RUNS_KEPT) {
+    const passed = runs.findIndex(kept => testRunStanding(kept.record) == "passed")
+    const gone = passed < 0 ? 0 : passed
+    runs = runs.slice(0, gone).concat(runs.slice(gone + 1))
+  }
+  state.testRuns = runs
+  state.version += 1
+  keep(owner, state)
+}
+
+function observedTestRuns(owner: string): json.Value[] {
+  return (held(owner)?.testRuns ?? []).map(kept => kept.record).reverse()
+}
+
+function testRunTakenAt(owner: string, runId: string): int | null {
+  for (const kept of held(owner)?.testRuns ?? []) {
+    if (wirecore.text(kept.record, "runId") == runId) {
+      return kept.takenAt
+    }
+  }
+  return null
+}
+
 function noteObservedPayloads(seat: string, payloads: json.Value[]) uses files, shell, random {
   if (payloads.length == 0) {
     return
@@ -63,6 +134,16 @@ function noteObservedPayloads(seat: string, payloads: json.Value[]) uses files, 
 
 function notedPayloads(owner: string): json.Value[] {
   return (held(owner)?.noted ?? []).slice().reverse()
+}
+
+function keepCitations(owner: string, record: string, taken: citations.TakenCitation[]) {
+  let state = stateOf(owner)
+  state.cited = taken.length == 0 ? null : { record, citations: taken }
+  keep(owner, state)
+}
+
+function citationsTaken(owner: string): Cited | null {
+  return held(owner)?.cited
 }
 
 function observedVersion(owner: string): int {

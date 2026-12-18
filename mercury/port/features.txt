@@ -77,9 +77,9 @@ Use the user's own words for the name where there are some. Add a line when a pi
 
 - a chat born in the daemon that outlives its window · New Session · daemon · on main; seen by the daemon lane
 - /rewind · /rewind · screen/rewind-picker · on main end to end (lane note)
-- a crewmate launched by the lead, its row, its notice · the Crewmate tool · tools/crewmate, crew · differs: the notice's "changed (observed)" is the path as written, today's is absolute with a "records Mercury observed" block (7048f6e5)
-- a wave run from a monitor: a lead on rows launching, answering, stopping and resuming crewmates · `quicksilver run --input rows --format rows` · daemon/runner/runLaunch.qk, crew.qk · equal on the scripted wave beside today's but for the observed records (7048f6e5)
-- typed records on a brief, a resume or a board post · `payloads` on Crewmate, ResumeCrewmate, CrewBoard · crew/payloads/payloadContracts.qk · equal for declared records; passing on observed ones missing
+- a crewmate launched by the lead, its row, its notice · the Crewmate tool · tools/crewmate, crew · equal on the scripted wave beside today's, the notice's "records Mercury observed" block with it (1edc11d0)
+- a wave run from a monitor: a lead on rows launching, answering, stopping and resuming crewmates · `quicksilver run --input rows --format rows` · daemon/runner/runLaunch.qk, crew.qk · equal on the scripted wave beside today's (7048f6e5)
+- typed records on a brief, a resume or a board post · `payloads` on Crewmate, ResumeCrewmate, CrewBoard · crew/payloads/payloadContracts.qk · equal for declared records; passing on observed ones with {schema, from}: not seen
 - stopping a crewmate · TaskStop with its id or name · tools/task-stop · equal (c0dc5665)
 - a session reopened after its process was lost, with crewmates cut off · `-c` · engine/tasks/local-agent/launchReceipts.qk · equal (ee4383e3)
 - file leases: a crewmate's `leases`, lease_take, lease_list, lease_release, lease_transfer · Crewmate `leases` / the `mercury` MCP tools · crew/leases, integrations/mcp/mercuryServer.qk · equal (01986060, f6de196e): launch refusal, write refusal, the four tools' answers and the receiver's board post beside today's
@@ -201,6 +201,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - a skill the model loads: `Skill NAME` and `Skill loaded` under it, the skill's text kept out of the conversation · the model calls Skill on a project skill · tools/skill/skillCall.qk, screen/tool-views/toolViewsSkill.qk · equal
 - reloading extensions · /extensions reload · integrations/extensions/extensionReload.qk, extensionBoot.qk · equal (e563a754: the count line, 1 on beside today's 4 where today's counts three bundled extensions this port leaves out); differs: the /extensions board is not built
 - a crewmate's worktree folded back onto the branch it was cut from when it finishes · Crewmate with isolation "worktree" and merge_back true, or fold.auto in settings · crew/fold/foldQueue.qk, tools/crewmate/laneSettle.qk · equal for a fast-forward and a disjoint merge beside today's (the commits, the checkout synced); differs: the notice lacks the merge_verdict record
+- a crewmate's worktree folded back onto the branch it was cut from when it finishes · Crewmate with isolation "worktree" and merge_back true, or fold.auto in settings · crew/fold/foldQueue.qk, tools/crewmate/laneSettle.qk · equal for a fast-forward and a disjoint merge beside today's (the commits, the checkout synced, the merge_verdict record in the notice: 1edc11d0)
 - the session's own worktree folded back · ExitWorktree action "merge" · tools/exit-worktree/ExitWorktreeTool.qk, crew/fold/foldDoor.qk · not seen
 - a running crewmate's row says where its request stands · any crewmate running in the window · engine/tasks/local-agent/crewmateWait.qk · equal (f64211e9)
 - run a model on a rented machine: the model door · /llmhost · models/hosting/hostDoor · equal on its first screen, no keys (010a4b78); the model screen, keys, reads and renting not seen

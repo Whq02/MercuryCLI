@@ -2769,7 +2769,6 @@ const CREWMATE_NAME_ADDRESSABLE = "A crewmate name must be addressable on the cr
 
 function crewmateParamNotYet(param: string): string { return `${param} is not built yet \u{2014} waits for ${param == "review_receipt" ? "tools/crewmate/reviewerPolicy" : "tools/structured-output/schemaBound"}` }
 
-const CREW_PASS_ON_NOT_YET = "passing on what Mercury observed of an agent is not built yet \u{2014} waits for crew/agent-results/observedLedger; declare the records yourself, or put the facts in the message"
 
 const BOARD_BAD_INPUT = "pass one JSON object with the fields CrewBoard lists"
 

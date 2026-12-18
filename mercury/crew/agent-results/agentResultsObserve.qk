@@ -1,0 +1,263 @@
+const CHANGED_FILES_READ = 64
+const COMMIT = regex.compile("^[a-f0-9]{40,64}$", "")
+const NOT_IN_COMMIT = regex.compile("does not exist in|exists on disk, but not in", "")
+const KEPT_FIRST = ["merge_verdict", "changed_symbols", "test_results", "diagnostics", "lease_handoff", "cited_source"]
+
+type ChangedFile = { absolute: string, root: string, path: string, receipts: string[] }
+
+type Earlier = { known: bool, text: string | null, since?: string }
+
+type Said = { text: string, agentId: string }
+
+function workspaceOf(owner: string): string {
+  const identity = ownerKey.parseOwnerKey(owner) catch {
+    return ""
+  }
+  return identity.workspace
+}
+
+function changedFilesOf(owner: string): ChangedFile[] uses files {
+  const style = gitRoot.style()
+  const workspace = workspaceOf(owner)
+  let found: ChangedFile[] = []
+  for (const receipt of receipts.receiptsFor(owner)) {
+    if (receipt.effect.outcome != "succeeded") {
+      continue
+    }
+    for (const changed of receipt.effect.changedPaths) {
+      const absolute = paths.normalize(style, paths.join(style, workspace, changed))
+      const known = found.findIndex(file => file.absolute == absolute)
+      if (known >= 0) {
+        found[known] = { ...found[known], receipts: found[known].receipts.concat([receipt.id]) }
+        continue
+      }
+      const root = gitRoot.findGitRoot(paths.dirname(style, absolute)) ?? workspace
+      const path = observedPayloads.repositoryPath(root, absolute)
+      if (path != null) {
+        found.push({ absolute, root, path, receipts: [receipt.id] })
+      }
+    }
+  }
+  return found
+}
+
+function textOf(path: string): string | null uses files fails files.Denied {
+  try {
+    return files.read(path)
+  } catch (e: files.NotFound) {
+    return null
+  }
+}
+
+function committedCopy(file: ChangedFile): Earlier uses files, shell {
+  if (gitRoot.findGitRoot(paths.dirname(gitRoot.style(), file.absolute)) == null) {
+    return { known: false, text: null }
+  }
+  const noted = catch baseline.readWorktreeBaseline(file.root)
+  const named = (noted.ok ? noted.value : null) ?? "HEAD"
+  const resolved = worktreeGit.runGit(["rev-parse", "--verify", "--quiet", `${named}^{commit}`], file.root, true, null)
+  const since = resolved.stdout.trim()
+  if (resolved.code != 0 || !regex.test(COMMIT, since)) {
+    return { known: false, text: null }
+  }
+  const shown = worktreeGit.runGit(["show", `${since}:${file.path}`], file.root, true, null)
+  if (shown.code == 0) {
+    return { known: true, text: shown.stdout, since }
+  }
+  return regex.test(NOT_IN_COMMIT, shown.stderr) ? { known: true, text: null, since } : { known: false, text: null }
+}
+
+function changedSymbolsOf(owner: string, changed: ChangedFile[]): json.Value | null uses files, shell fails files.Denied | observedPayloads.Unfit {
+  let facts: observedPayloads.ChangedFileFact[] = []
+  let noted: string[] = []
+  for (const file of changed.slice(0, CHANGED_FILES_READ)) {
+    const now = textOf(file.absolute)
+    const written = observedLedger.contentBeforeFirstWrite(owner, file.absolute)
+    const before: Earlier = written != null ? { known: true, text: written.text } : committedCopy(file)
+    if (before.known && before.text == now) {
+      continue
+    }
+    const earlier = before.text
+    const empty: symbols.SymbolFact[] = []
+    const was = !before.known || earlier == null ? empty : symbols.symbolsOf(file.absolute, earlier)
+    const is = now == null ? empty : symbols.symbolsOf(file.absolute, now)
+    facts.push({ path: file.path, sha256: now == null ? null : hash.sha256Hex(now), since: before.known ? before.since : null, symbols: !before.known || was == null || is == null ? [] : symbols.symbolChanges(was, is) })
+    for (const id of file.receipts) {
+      if (!noted.includes(id)) {
+        noted.push(id)
+      }
+    }
+  }
+  return observedPayloads.observedChangedSymbols(noted, null, facts)
+}
+
+function diagnosticsOf(seat: string, changed: ChangedFile[]): json.Value | null uses files, shell, network, clock, random fails observedPayloads.Unfit {
+  let keys: string[] = []
+  let errors: observedPayloads.DiagnosticFact[] = []
+  let servers: string[] = []
+  let unchecked: string[] = []
+  let checked = 0
+  let served = false
+  for (const file of changed) {
+    const facts = files.stat(file.absolute) catch {
+      continue
+    }
+    const written = facts.modified / 1000000
+    const reports = lspActor.published(file.absolute, seat)
+    if (reports.length > 0) {
+      served = true
+    }
+    const fresh = reports.filter(report => report.sinceWrite && report.at >= written)
+    if (fresh.length == 0) {
+      unchecked.push(file.path)
+      continue
+    }
+    checked += 1
+    for (const report of fresh) {
+      if (!servers.includes(report.serverName)) {
+        servers.push(report.serverName)
+      }
+      for (const found of report.file.diagnostics) {
+        if (found.severity != "Error") {
+          continue
+        }
+        const fact: observedPayloads.DiagnosticFact = { path: file.path, line: found.range.start.line + 1, message: found.message, code: found.code, source: found.source }
+        const key = `${fact.path}\u{0}${fact.line}\u{0}${fact.message}`
+        const known = keys.indexOf(key)
+        if (known >= 0) {
+          errors[known] = fact
+        } else {
+          keys.push(key)
+          errors.push(fact)
+        }
+      }
+    }
+  }
+  servers.sort()
+  return served ? observedPayloads.observedDiagnostics(servers, errors, checked, unchecked) : null
+}
+
+function withinLimits(payloads: json.Value[]): json.Value[] {
+  let kept: int[] = []
+  let bytes = 0
+  for (const kind of KEPT_FIRST) {
+    for (let index = 0; index < payloads.length; index += 1) {
+      if (wirecore.text(payloads[index], "kind") != kind) {
+        continue
+      }
+      const size = json.stringify(payloads[index]).length
+      if (size > crewPayloads.PAYLOAD_BYTES || kept.length >= crewPayloads.COUNT_LIMIT || bytes + size > crewPayloads.TOTAL_BYTES) {
+        continue
+      }
+      kept.push(index)
+      bytes += size
+    }
+  }
+  let within: json.Value[] = []
+  for (let index = 0; index < payloads.length; index += 1) {
+    if (kept.includes(index)) {
+      within.push(payloads[index])
+    }
+  }
+  return within
+}
+
+function leftOut(what: string, agentId: string, why: string) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(`observed payloads: ${what} of ${agentId} could not be derived and is left out: ${why}`, "debug")
+}
+
+function citedSourceFor(seat: string, owner: string, said: Said, changed: ChangedFile[]): json.Value | null uses files, shell, random, clock, screen {
+  const record = `mercury://agent/${said.agentId}?child=report`
+  const taken = citations.citedSourceOf(said.text, filesCwd.getCwd(seat), seat, changed.map(file => file.absolute))
+  observedLedger.keepCitations(owner, record, taken)
+  try {
+    return observedPayloads.observedCitedSource(record, taken.map(citation => citation.fact))
+  } catch (e: observedPayloads.Unfit) {
+    leftOut("cited_source", said.agentId, e.words)
+    return null
+  }
+}
+
+function citedAsOfNow(owner: string, agentId: string): json.Value | null uses files, shell, clock, random, screen {
+  const taken = observedLedger.citationsTaken(owner)
+  if (taken == null) {
+    return null
+  }
+  let facts: observedPayloads.CitationFact[] = []
+  for (const citation of taken.citations) {
+    const file = citation.file
+    if (citation.fact.unresolved != null || file == null) {
+      facts.push(citation.fact)
+      continue
+    }
+    const now = files.read(file) catch {
+      facts.push({ ...citation.fact, changedSince: true })
+      continue
+    }
+    facts.push({ ...citation.fact, changedSince: hash.sha256Hex(now) != citation.fact.sha256 })
+  }
+  try {
+    return observedPayloads.observedCitedSource(taken.record, facts)
+  } catch (e: observedPayloads.Unfit) {
+    leftOut("cited_source", agentId, e.words)
+    return null
+  }
+}
+
+function settledOf(seat: string, agentId: string, owner: string, changed: ChangedFile[]): json.Value[] uses files, shell, network, clock, random, screen {
+  const stamp = `${receipts.receiptCursor(owner)}.${observedLedger.observedVersion(owner)}`
+  const settled = observedLedger.settledRecords(owner, stamp)
+  if (settled != null) {
+    return settled
+  }
+  let records: json.Value[] = []
+  if (changed.length > 0) {
+    try {
+      const symbolsChanged = changedSymbolsOf(owner, changed)
+      if (symbolsChanged != null) {
+        records.push(symbolsChanged)
+      }
+    } catch (e: files.Denied) {
+      leftOut("changed_symbols", agentId, `EACCES: permission denied, open '${e.path}'`)
+    } catch (e: observedPayloads.Unfit) {
+      leftOut("changed_symbols", agentId, e.words)
+    }
+  }
+  records = records.concat(observedLedger.observedTestRuns(owner))
+  if (changed.length > 0) {
+    try {
+      const diagnosed = diagnosticsOf(seat, changed)
+      if (diagnosed != null) {
+        records.push(diagnosed)
+      }
+    } catch (e: observedPayloads.Unfit) {
+      leftOut("diagnostics", agentId, e.words)
+    }
+  }
+  observedLedger.keepSettledRecords(owner, stamp, records)
+  return records
+}
+
+function observedPayloadsOf(seat: string, agentId: string, said: string | null): json.Value[] uses files, shell, network, clock, random, screen {
+  const owner = resolveOwner.processOwnerForLane(seat)
+  const changed = changedFilesOf(owner)
+  const settled = settledOf(seat, agentId, owner, changed)
+  const cited = said == null ? citedAsOfNow(owner, agentId) : citedSourceFor(seat, owner, { text: said, agentId }, changed)
+  let records = settled.concat(observedLedger.notedPayloads(owner))
+  if (cited != null) {
+    records.push(cited)
+  }
+  return withinLimits(records)
+}
+
+function passedOnRecordsOf(seat: string, agentId: string): json.Value[] uses files, shell, network, clock, random, screen {
+  const owner = resolveOwner.processOwnerForLane(seat)
+  const changed = changedFilesOf(owner)
+  const settled = settledOf(seat, agentId, owner, changed)
+  const cited = citedAsOfNow(owner, agentId)
+  let records = settled.concat(observedLedger.notedPayloads(owner))
+  if (cited != null) {
+    records.push(cited)
+  }
+  return withinLimits(observedPayloads.observedOf(agentId, records))
+}

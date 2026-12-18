@@ -1247,6 +1247,10 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     return reproduceCall(input, use, here, startedAt)
   } else {
     const ran = runTestOperation(input, here, use.seat)
+    const taken = ran.record
+    if (taken != null && input.op != "report") {
+      observedLedger.noteObservedTestRun(use.seat, taken)
+    }
     op = { result: ran.result, outcome: ran.outcome, record: ran.record, comparison: null }
     check = ran.check
   }

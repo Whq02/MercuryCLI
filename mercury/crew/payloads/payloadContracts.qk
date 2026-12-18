@@ -488,21 +488,19 @@ function kindOf(payload: json.Value): string {
   return wirecore.text(payload, "kind")
 }
 
-function sentPayloads(input: json.Value, seat: string, where: string): Sent {
+function sentPayloads(input: json.Value, seat: string, where: string): Sent uses files, shell, network, clock, random, screen {
   const written = writtenPayloads(input, where)
   if (!written.ok) {
     return { ok: false, reason: written.reason, payloads: [] }
   }
   let passed: json.Value[] = []
-  if (written.passedOn.length > 0) {
-    return { ok: false, reason: prompts.CREW_PASS_ON_NOT_YET, payloads: [] }
-  }
   for (const reference of written.passedOn) {
-    const agentId = reference.from == "self" ? (seat == "" ? boardStore.LEAD : crew.agentOf(seat)) : reference.from.toLowerCase() == boardStore.LEAD ? boardStore.LEAD : crew.addressed(reference.from) == "" ? "" : crew.agentOf(crew.addressed(reference.from))
+    const named = reference.from == "self" ? seat : reference.from.toLowerCase() == boardStore.LEAD ? "" : crew.addressed(reference.from)
+    const agentId = named != "" ? crew.agentOf(named) : reference.from == "self" || reference.from.toLowerCase() == boardStore.LEAD ? boardStore.LEAD : ""
     if (agentId == "") {
       return { ok: false, reason: `${where}: no crewmate "${reference.from}" is known here; write a crewmate's id or launch name, "self" or "main"`, payloads: [] }
     }
-    const held = observedPayloads.passedOnRecordsOf(agentId)
+    const held = agentResultsObserve.passedOnRecordsOf(named, agentId)
     const wanted = reference.kinds.length == 0 ? held : held.filter(record => reference.kinds.includes(kindOf(record)))
     if (wanted.length == 0) {
       let kinds: string[] = []

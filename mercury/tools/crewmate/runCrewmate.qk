@@ -210,11 +210,14 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   const yielded = structuredResult.settle(history)
   const facts = structuredResult.factsOf(yielded, contract)
   const seated = crew.current(name)
-  if (crew.attached() != "" && seated != null) {
-    resultFile.publishCrewmateResult(crew.attached(), agent.id, agent.agentType, seated.on.selector, contract, yielded, status == 0 ? "completed" : status == 130 ? "stopped" : "failed")
-  }
   const schemaFailed = status == 0 && facts.error != "" && facts.mode == "strict"
   const completed = status == 0 && !schemaFailed
+  const report = completed ? structuredResult.reportOf(history, true) : partialResultOf(history)
+  const declared = contract.source == "built-in" ? structuredResult.outcomeOf(facts.data) : null
+  const saidText = agentResultsNormalize.saidTextOf(structuredResult.reportOf(history, true), declared)
+  if (crew.attached() != "" && seated != null) {
+    resultFile.publishCrewmateResult(crew.attached(), agent.id, agent.agentType, seated.on.selector, contract, yielded, status == 0 ? "completed" : status == 130 ? "stopped" : "failed", agentResultsObserve.observedPayloadsOf(name, agent.id, saidText))
+  }
   if (agent.worktreePath != "") {
     if (agent.gitRoot != "") {
       worktree.unlockCrewmateWorktree(agent.worktreePath, agent.gitRoot)
@@ -228,12 +231,10 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
       debugLog.logForDebugging(agent.resumed == true ? `resume: the fold of lane ${agent.id} could not run: ${e.words}` : `AgentTool: the worktree's leftover could not be read: ${e.words}`, "debug")
     }
   }
-  const report = completed ? structuredResult.reportOf(history, true) : partialResultOf(history)
   const cutByOperator = status == 130 && wasCut && !stopped
   const structuredBlock = structuredResult.blockShown(facts) ? structuredResult.structuredResultBlock(facts) : ""
   const outcome: crew.Outcome = completed ? { status: "completed", report, error: "", tokens, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" } : status == 130 ? { status: "stopped", report, error: "", tokens, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: lastToolCallsOf(history), envelope: "", envelopeWhole: "", structuredBlock, statusWord: cutByOperator ? "interrupted" : "", stopReason: agent.stopReason == "" ? (cutByOperator ? prompts.SEAT_INTERRUPTED : "") : agent.stopReason } : { status: "failed", report, error: schemaFailed ? facts.error : why == "" ? prompts.TURN_FAILED : why, tokens, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: schemaFailed ? [] : lastToolCallsOf(history), envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" }
-  const declared = contract.source == "built-in" ? structuredResult.outcomeOf(facts.data) : null
-  const observed = agentResultsNormalize.observedOf(name)
+  const observed = agentResultsNormalize.observedOf(name, agent.id, saidText, declared)
   const settledOutcome = { ...outcome, envelope: agentResultsNormalize.envelopeBlock(agent.id, outcome, observed, declared, false), envelopeWhole: agentResultsNormalize.envelopeBlock(agent.id, outcome, observed, declared, true) }
   chat.crewed(crew.change(name, completed ? { state: "idle", doing: "", last: crew.brief(report == "" ? prompts.NO_REPORT : report), ended: now } : status == 130 ? { state: "stopped", doing: "", last: crew.INTERRUPTED, ended: now, reason: settledOutcome.stopReason } : { state: "failed", doing: "", last: crew.brief(settledOutcome.error), ended: now }))
   crew.ended(name, settledOutcome.status)
