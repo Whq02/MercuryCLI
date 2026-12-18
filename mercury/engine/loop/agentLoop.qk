@@ -81,7 +81,16 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         crew.spoken(session.crew, request.history)
         return 130
       }
+      const owner = resolveOwner.processOwnerForLane(request.seat ?? null)
+      const receipt = thinkingBinding.modelSwitchReceipt(owner, request.history, request.model)
+      if (receipt != null && thinkingBinding.firstReceipt(receipt.key)) {
+        debugLog.logForDebugging(`preserved thinking: ${receipt.text}`, "debug")
+        chat.noticed("suggestion", receipt.text)
+      }
       const received = session.crew.name == crew.LEAD ? withRetry.ask(target, asking) : withRetry.receive(target, asking, false)
+      if (target.wire == "anthropic") {
+        thinkingBinding.settleDroppedThinking(owner, owner, modelEffort.isTurnOwningQuerySource(request.querySource ?? null), request.history, received, request.model, thinkingBinding.spellOperatorSettings(permissionDoor.toolPermissionContext().mode, codeMode.codeModeInPrompt(request.systemPrompt), globalConfig.getGlobalConfig().responseProfile ?? "balanced"))
+      }
       governor.releaseModelPermitByCall(permitKey)
       const fault = received.fault
       if (fault != null) {

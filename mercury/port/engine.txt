@@ -227,7 +227,7 @@ src/engine/requests/imageValidation.ts -> mercury/engine/requests/imageValidatio
 src/engine/messages/messages.ts -> not needed: it only names again what lives in message-shapes and the other messages files
 src/engine/messages/merge.ts -> mercury/engine/messages/apiPlan.qk (folded: user turns are joined and text is smooshed into a tool result as the plan lays them)
 src/engine/messages/lookups.ts -> not needed: a chat row holds its call, its result and its hook rows together, so the screen looks nothing up across the conversation
-src/engine/messages/wirePairing.ts -> mercury/engine/messages/apiPlan.qk (folded: healWalkableForWire is projectForFamily; thinking from another engine is left out by transport/driver.qk's kept, where today's keeps another Claude model's signed thinking and writes "[reasoning from another model provider — not transferable]" when a reply held nothing else)
+src/engine/messages/wirePairing.ts -> mercury/engine/messages/apiPlan.qk (folded: healWalkableForWire is projectForFamily; stripUnsignedThinkingBlocks is models/roads/anthropic/thinkingBinding.qk)
 src/engine/attachments/toolSchemaDelta.ts -> mercury/engine/attachments/toolSchemaDelta.qk (a tool goes out as first sent in the conversation; its changed input is told once; held_tools and the bound_prefix record wait for models/roads/toolEconomy's latch)
 src/engine/compaction/manualReceipt.ts -> mercury/commands/compact/compactCommand.qk (folded: manualFoldDisplayText)
 src/engine/rows/turn/settle.ts -> mercury/engine/loop/agentLoop.qk (folded: a run blocked on an ask nobody answered; the rest of the settle is the loop's and daemon/runner/turnDriver.qk's)

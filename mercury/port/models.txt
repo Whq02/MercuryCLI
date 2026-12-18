@@ -596,3 +596,6 @@ src/models/local-setup/setupChoose.ts -> mercury/models/local-setup/setupChoose.
 src/models/local-setup/setupRoad.ts -> mercury/models/local-setup/setupRoad.qk
 src/models/roads/deferralProbe.ts -> mercury/models/roads/deferralProbe.qk (ensureGatewayProbe is started by the Anthropic request plan with MERCURY_TOOL_DEFER_PROBE=1)
 src/models/hosting/vendors/lambda.ts -> mercury/models/hosting/vendors/lambda.qk (whole; the API base is cloud.lambda.com/api/v1 as the live docs at docs.lambda.com/api/cloud give it; seen renting on a stand-in)
+src/models/roads/anthropic/thinkingBinding.ts -> mercury/models/roads/anthropic/thinkingBinding.qk (dropped-thinking marks live for the process where today's also writes them as dropped_thinking rows; dead-thinking marks wait for the context plan's thinking clear; a fold is seen by its first row and a switch by its model, as ours writes no boundary or transition rows)
+src/models/roads/anthropic/prefixLedger.ts -> mercury/models/roads/anthropic/prefixLedger.qk (the record is written at once where today's writes it a tick later; the client-contract move a ledger names waits for engine/requests/clientContractLearned)
+src/models/roads/anthropic/prefixMessages.ts -> mercury/models/roads/anthropic/prefixMessages.qk (a message is recorded from the blocks wires/anthropic.qk writes)

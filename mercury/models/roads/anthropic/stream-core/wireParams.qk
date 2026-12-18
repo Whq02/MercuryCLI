@@ -4,6 +4,7 @@ type Wire = {
   cacheRequest: requestParams.CacheRequest | null,
   turnOwning: bool,
   prefixKey: string,
+  prefixOwner: string,
   thinkingPrefix: string | null
 }
 
@@ -48,7 +49,7 @@ function outsideMarkedPrefix(messages: dialog.Turn[]): int {
 
 function wireParamsFor(target: route.Target, given: dialog.Request, road: anthropicClient.Road, summaries: bool, plain: bool): Wire uses files, clock, shell, screen, random, secrets {
   if (target.wire != "anthropic") {
-    return { request: given, display: null, cacheRequest: null, turnOwning: false, prefixKey: "", thinkingPrefix: null }
+    return { request: given, display: null, cacheRequest: null, turnOwning: false, prefixKey: "", prefixOwner: "", thinkingPrefix: null }
   }
   const request = { ...given, history: thinkingBinding.stripUnsignedThinkingBlocks(apiPlan.requestConversationPlan(given.history)) }
   const config = request.thinking == "" ? thinking.disabled() : thinking.sessionThinkingConfig()
@@ -84,12 +85,15 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   const bound = config.type == "disabled" ? sent : thinkingPolicy.applyThinkingBinding(sent, requested)
   const tools = strictTools.withStrictTool(offered, requested, target.model, request.strictTool, request.seat ?? "", plain)
   const temperature: int | null = config.type != "disabled" || !betas.modelSupportsTemperature(target.model) ? null : 1
+  const wired = { ...request, history: planned.messagesForAPI, tools, deferral: plan.form, maxOutput: maxTokens, thinking: bound, betas: requested.join(","), prefix, metadata: requestParams.getAPIMetadata(road), diagnostics: cacheDiagnostics.cacheDiagnosticsParam(planned.messagesForAPI, request.querySource ?? null), temperature }
+  prefixLedger.judgeAndRecordPrefix(rosterOwnerKey, planned.prefixKey, prefix.system, wired, planned.turnOwning)
   return {
-    request: { ...request, tools, deferral: plan.form, maxOutput: maxTokens, thinking: bound, betas: requested.join(","), prefix, metadata: requestParams.getAPIMetadata(road), diagnostics: cacheDiagnostics.cacheDiagnosticsParam(planned.messagesForAPI, request.querySource ?? null), temperature },
+    request: wired,
     display,
     cacheRequest,
     turnOwning: planned.turnOwning,
     prefixKey: planned.prefixKey,
+    prefixOwner: rosterOwnerKey,
     thinkingPrefix: thinkingBinding.thinkingPrefixDigest(prefix.system, { ...request, tools, deferral: plan.form })
   }
 }
