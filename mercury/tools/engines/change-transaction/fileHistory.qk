@@ -158,7 +158,10 @@ function fileHistoryMakeSnapshot(messageId: string) uses files, shell, clock, ra
         backups.set(key, { backupFileName: null, version: nextVersion, backupTime: now, sourceSize: null, sourceMtimeMs: null })
         continue
       }
-      const priorName = prior == null ? null : prior.backupFileName
+      let priorName: string | null = null
+      if (prior != null) {
+        priorName = prior.backupFileName
+      }
       if (prior != null && priorName != null) {
         if (prior.sourceSize == stats.size && prior.sourceMtimeMs == stats.modified / 1000000) {
           backups.set(key, prior)

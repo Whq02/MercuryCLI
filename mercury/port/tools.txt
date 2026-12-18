@@ -130,3 +130,4 @@ src/tools/engines/change-transaction/stalePatchRecovery.ts -> mercury/tools/engi
 src/tools/engines/change-transaction/hunks.ts -> mercury/platform/text/editHunks.qk (folded)
 src/tools/engines/change-transaction/lineAnchors.ts -> mercury/platform/text/lineAnchors.qk (folded)
 src/tools/engines/change-transaction/snapshotAnchor.ts -> mercury/platform/text/snapshotAnchor.qk (folded)
+src/tools/engines/change-transaction/fileHistory.ts -> mercury/tools/engines/change-transaction/fileHistory.qk
