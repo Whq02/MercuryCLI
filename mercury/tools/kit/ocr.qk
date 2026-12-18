@@ -1,0 +1,111 @@
+const PROBE_MS = 5000
+
+type OcrResult = { ok: bool, engine: string, languages: string[], text: string, message: string }
+
+type OcrEngine = { kind: "tesseract" | "unavailable", name: string, languages: string[], message: string }
+
+function ocrInstallHint(platform: string): string {
+  if (platform == "darwin") {
+    return prompts.OCR_INSTALL_DARWIN
+  }
+  if (platform == "win32") {
+    return prompts.OCR_INSTALL_WIN32
+  }
+  return prompts.OCR_INSTALL_LINUX
+}
+
+function languageName(line: string): bool {
+  if (line == "" || line == "osd") {
+    return false
+  }
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line.charCodeAt(i)
+    const ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 47 || c == 46 || c == 43 || c == 45
+    if (!ok) {
+      return false
+    }
+  }
+  return true
+}
+
+function resolveOcrEngine(): OcrEngine uses files, shell {
+  const platform = defaultSystemPrompt.platformName()
+  const version = shell.run("tesseract --version", { timeout: PROBE_MS }) catch {
+    return { kind: "unavailable", name: "", languages: [], message: ocrInstallHint(platform) }
+  }
+  if (version.code != 0) {
+    return { kind: "unavailable", name: "", languages: [], message: ocrInstallHint(platform) }
+  }
+  let languages: string[] = []
+  const listed = shell.run("tesseract --list-langs", { timeout: PROBE_MS }) catch {
+    return { kind: "unavailable", name: "", languages: [], message: prompts.OCR_NO_LANGUAGES }
+  }
+  if (listed.code == 0) {
+    for (const raw of listed.stdout.split("\n")) {
+      const line = raw.trim()
+      if (languageName(line)) {
+        languages.push(line)
+      }
+    }
+  }
+  if (languages.length == 0) {
+    return { kind: "unavailable", name: "", languages: [], message: prompts.OCR_NO_LANGUAGES }
+  }
+  return { kind: "tesseract", name: "Tesseract", languages, message: "" }
+}
+
+function failed(message: string): OcrResult {
+  return { ok: false, engine: "", languages: [], text: "", message }
+}
+
+function tesseract(bytes: string, languages: string[]): string uses shell fails OcrFailed {
+  const child = shell.start(`tesseract stdin stdout -l ${languages.join("+")}`) catch {
+    fail OcrFailed { message: prompts.TESSERACT_FAILED }
+  }
+  shell.write(child, bytes)
+  const done = shell.wait(child) catch {
+    fail OcrFailed { message: prompts.TESSERACT_FAILED }
+  }
+  if (done.code != 0) {
+    const said = done.stderr.trim()
+    fail OcrFailed { message: said != "" ? said : prompts.TESSERACT_FAILED }
+  }
+  return done.stdout.trim()
+}
+
+type OcrFailed = { message: string }
+
+function recogniseImage(bytes: string): OcrResult uses files, shell, random {
+  const engine = resolveOcrEngine()
+  if (engine.kind == "unavailable") {
+    return failed(engine.message)
+  }
+  const digest = hash.sha256Hex(`${bytes}${engine.name}:v2:${engine.languages.join("+")}:image`)
+  const dir = toolResultStorage.getToolResultsDir()
+  const path = dir == null ? "" : paths.join(filesPath.style(), dir, `ocr-${digest}.txt`)
+  if (path != "") {
+    try {
+      return { ok: true, engine: engine.name, languages: engine.languages, text: files.read(path), message: "" }
+    } catch (e: files.NotFound | files.Denied) {
+    }
+  }
+  try {
+    const text = tesseract(bytes, engine.languages)
+    if (path != "") {
+      toolResultStorage.ensureToolResultsDir()
+      files.write(path, text) catch {
+        return { ok: true, engine: engine.name, languages: engine.languages, text, message: "" }
+      }
+      files.chmod(path, 0o600) catch {
+        return { ok: true, engine: engine.name, languages: engine.languages, text, message: "" }
+      }
+    }
+    return { ok: true, engine: engine.name, languages: engine.languages, text, message: "" }
+  } catch (e: OcrFailed) {
+    return failed(prompts.ocrFailed(engine.name, e.message))
+  }
+}
+
+function renderOcr(result: OcrResult): string {
+  return prompts.ocrRendered(result.engine, result.languages.join(", "), result.text != "" ? result.text : prompts.NO_TEXT_RECOGNISED)
+}

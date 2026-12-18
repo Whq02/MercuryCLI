@@ -11,7 +11,7 @@ src/platform/health/healthCertSnapshot.ts -> mercury/platform/health/healthCertS
 src/platform/host-os/programs.ts -> mercury/platform/host-os/programs.qk
 src/platform/images/imagePath.ts -> mercury/platform/images/imagePath.qk
 src/platform/images/imageProcessorJs.ts -> mercury/platform/images/imageProcessorJs.qk (NotYet inside)
-src/platform/images/imageResizer.ts -> mercury/platform/images/imageResizer.qk (NotYet inside)
+src/platform/images/imageResizer.ts -> mercury/platform/images/imageResizer.qk (sizing, compression and captions; re-encoding waits on the image processor; the request-wide fit, fitImagesToRequestCap and clampToolResultImageBlocks, not ported yet)
 src/platform/images/imageStore.ts -> mercury/platform/images/imageStore.qk (NotYet inside)
 src/platform/logs/debugLog.ts -> mercury/platform/logs/debugLog.qk
 src/platform/logs/debugFilter.ts -> mercury/platform/logs/debugFilter.qk

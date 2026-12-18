@@ -92,7 +92,7 @@ function unchanged(entry: fileStateCache.FileState | null, given: readSchema.Inp
   }
 }
 
-function readCall(given: json.Value, seat: string, model: string): readSchema.Output uses files, shell, clock fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readCall(given: json.Value, seat: string, model: string): readSchema.Output uses files, shell, clock, random fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const cwd = filesCwd.getCwd(seat)
   let request = input(given)
   try {
@@ -143,7 +143,7 @@ function readCall(given: json.Value, seat: string, model: string): readSchema.Ou
   }
   const declared = fileReadLimits.getDefaultFileReadingLimits()
   try {
-    return settle(dispatch(fullFilePath, split.rawPath, request, parsedRanges, ext, seat, declared), seat, model)
+    return settle(dispatch(fullFilePath, split.rawPath, request, parsedRanges, ext, seat, declared, model), seat, model)
   } catch (e: files.NotFound) {
     let alternate = readCallTarget.resolveCanonicalNearMissPath(fullFilePath)
     if (alternate == "") {
@@ -151,7 +151,7 @@ function readCall(given: json.Value, seat: string, model: string): readSchema.Ou
     }
     if (alternate != "") {
       try {
-        let lane = dispatch(alternate, split.rawPath, request, parsedRanges, ext, seat, declared)
+        let lane = dispatch(alternate, split.rawPath, request, parsedRanges, ext, seat, declared, model)
         if (alternate != fullFilePath && lane.type == "text") {
           lane = { type: "text", file: lane.file, shown: { ...lane.shown, resolvedName: paths.basename(filesPath.style(), alternate) } }
         }
@@ -163,7 +163,7 @@ function readCall(given: json.Value, seat: string, model: string): readSchema.Ou
   }
 }
 
-function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits, model: string): readSchema.Output uses files, shell, clock, random fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   files.stat(resolvedPath)
   const image = readCallTarget.IMAGE_EXTENSIONS.includes(ext) || (ext == "" && readCallTarget.hasImageSignature(resolvedPath))
   if (ext != "" && binaryExtensions.hasBinaryExtension(rawPath) && ext != "pdf" && !image) {
@@ -173,7 +173,19 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
     return readNotebook.readNotebookLane(resolvedPath, resolvedPath, request, seat, declared)
   }
   if (image) {
-    fail textLane.Failed { message: prompts.browserNotYet("a picture read (tools/read/call/image, imageResizer)") }
+    if (request.ocr || !factsCapabilities.modelReceivesImageBlocks(model)) {
+      const crop = readSchema.selectedCrop(request.crop)
+      const bytes = files.read(resolvedPath)
+      if (crop.length > 0) {
+        readImage.cropImageBuffer(bytes, crop, resolvedPath, request.scale ?? 1.0)
+      }
+      const recognised = ocr.recogniseImage(bytes)
+      if (!recognised.ok) {
+        fail textLane.Failed { message: recognised.message }
+      }
+      return richFormatLane.readRichFormatLane(resolvedPath, "", request, parsedRanges, seat, declared, { text: ocr.renderOcr(recognised), ownBytes: false })
+    }
+    return readImage.readImageLane(resolvedPath, request, declared, model)
   }
   if (ext == "pdf") {
     fail textLane.Failed { message: prompts.browserNotYet("a PDF read (tools/read/call/pdfLane)") }
@@ -213,7 +225,7 @@ function toolUseResult(data: readSchema.Output): json.Value {
   let body = ""
   switch (data.type) {
     case "image":
-      body = `{"type":"image","file":{"base64":${quoted(data.base64)},"type":${quoted(data.media)},"originalSize":${data.originalSize}}}`
+      body = `{"type":"image","file":{"base64":${quoted(data.base64)},"type":${quoted(data.media)},"originalSize":${data.originalSize}${dimensionsJson(data.dimensions)}}}`
     case "notebook":
       body = `{"type":"notebook","file":{"filePath":${quoted(data.filePath)},"cells":${notebook.cellsJson(data.cells)}}}`
     case "file_unchanged":
@@ -225,4 +237,28 @@ function toolUseResult(data: readSchema.Output): json.Value {
     return null
   }
   return value
+}
+
+function dimensionsJson(dims: imageResizer.ImageDimensions | null): string {
+  if (dims == null) {
+    return ""
+  }
+  let parts: string[] = []
+  const ow = dims.originalWidth
+  if (ow != null) {
+    parts.push(`"originalWidth":${ow}`)
+  }
+  const oh = dims.originalHeight
+  if (oh != null) {
+    parts.push(`"originalHeight":${oh}`)
+  }
+  const dw = dims.displayWidth
+  if (dw != null) {
+    parts.push(`"displayWidth":${dw}`)
+  }
+  const dh = dims.displayHeight
+  if (dh != null) {
+    parts.push(`"displayHeight":${dh}`)
+  }
+  return `,"dimensions":{${parts.join(",")}}`
 }

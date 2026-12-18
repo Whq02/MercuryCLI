@@ -14,7 +14,7 @@ type NotebookCell = { cellType: string, source: string, cell_id: string, languag
 
 type Output =
   | { type: "text", file: TextFile, shown: Shown }
-  | { type: "image", base64: string, media: string, originalSize: int, caption: string }
+  | { type: "image", base64: string, media: string, originalSize: int, caption: string, dimensions: imageResizer.ImageDimensions | null }
   | { type: "notebook", filePath: string, cells: NotebookCell[] }
   | { type: "file_unchanged", filePath: string, anchor: string }
 

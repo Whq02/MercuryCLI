@@ -221,3 +221,4 @@ src/models/roads/zai/zaiKeyPlan.ts -> mercury/models/roads/zai/zaiCatalogue.qk (
 src/models/roads/zai/zaiAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
 src/models/roads/zai/zaiClient.ts -> mercury/wires/completions.qk (folded: the shared chat-completions wire; its fault codes are wirefault.compat's numbered codes)
 src/models/roads/zai/zaiCodec.ts -> mercury/wires/completions.qk (folded)
+src/models/roads/mediaLimits.ts -> mercury/models/roads/mediaLimits.qk

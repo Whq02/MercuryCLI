@@ -85,3 +85,13 @@ function readTailLinesReverse(resolvedPath: string, tailCount: int, maxLines: in
   const takesToEnd = startIdx + selected.length >= realLines.length
   return { content: takesToEnd && endsWithNewline ? `${content}\n` : content, lineCount: takesToEnd && endsWithNewline ? selected.length + 1 : selected.length, totalLines, totalBytes, readBytes: content.length, mtimeMs, endsWithNewline }
 }
+
+function inMemoryRangeSlice(fullText: string, lineOffset: int, maxLines: int, mtimeMs: int, totalBytes: int): readFileInRange.ReadFileRangeResult {
+  const normalized = fullText.split("\r\n").join("\n")
+  const lines = normalized.split("\n")
+  const totalLines = lines.length
+  const end = math.min(lineOffset + maxLines, totalLines)
+  const selected = lines.slice(lineOffset, math.max(end, lineOffset))
+  const content = selected.join("\n")
+  return { content, lineCount: selected.length, totalLines, totalBytes, readBytes: content.length, mtimeMs, endsWithNewline: normalized.endsWith("\n") }
+}

@@ -2765,3 +2765,41 @@ const AGENT_MEMORY_SCOPE_USER = "Keep what you save general rather than project-
 const AGENT_MEMORY_SCOPE_PROJECT = "Tailor what you save to this project."
 const AGENT_MEMORY_SCOPE_LOCAL = "Tailor what you save to this project and this machine."
 function memoryWriteRefusalWords(path: string, retain: string, correct: string): string { return `${path} is Mercury's memory: save with ${retain} and change with ${correct} \u{2014} a direct write is refused.` }
+function imageSideLimit(px: int): string { return `${px} px per side` }
+function imageLongEdgeLimit(px: int, toolResult: bool): string { return `${px} px on the long edge for a ${toolResult ? "tool result" : "model input"}` }
+function imagePatchLimit(count: string, px: int): string { return `${count} patches of ${px} px per image` }
+function imageRequestBytesLimit(size: string): string { return `${size} per request as base64` }
+function imageBytesLimit(size: string): string { return `${size} per image as base64` }
+const STRICTEST_DOCUMENTED = "the strictest documented"
+function imageLimitWords(family: string, parts: string, doc: string): string { return `${family} limits \u{2014} ${parts} (${doc})` }
+const IMAGE_BUFFER_EMPTY = "Image resizing failed: the image buffer is empty."
+function imageUndecodable(size: string, base64: string, limits: string): string { return `The image is ${size} (${base64} as base64), over ${limits}, and its format could not be decoded here to shrink it.` }
+function imageSizeWords(width: int, height: int, size: string, base64: string): string { return `${width}x${height} px, ${size} (${base64} as base64)` }
+function imageNotReencoded(sizeWords: string, limits: string, reason: string): string { return `The image is ${sizeWords}, over ${limits}, and it could not be re-encoded here.${reason == "" ? "" : ` ${reason}.`}` }
+function notBuiltYet(what: string): string { return `not built yet \u{2014} waits for ${what}` }
+function imageCompressionFailed(size: string, budget: string): string { return `Image compression failed: the image is ${size} and no encoding tried fit the ${budget} read budget (the Read tool's token budget, not a provider limit). Supply a smaller image or a smaller budget.` }
+function imageSourceOnly(path: string): string { return `[Image source: ${path}]` }
+function imageSourcePart(path: string): string { return `source: ${path}` }
+function imageOriginalDimensions(width: int, height: int): string { return `original dimensions: ${width}x${height}` }
+function imageDisplayedAt(width: int, height: int): string { return `displayed at: ${width}x${height}` }
+function imageMultiplyBoth(x: string): string { return `multiply any coordinates you read off this image by ${x} to map them onto the original` }
+function imageMultiplyEach(x: string, y: string): string { return `multiply x coordinates by ${x} and y coordinates by ${y} to map them onto the original` }
+const IMAGE_HEAD = "Image"
+function imageHeadOf(index: int, count: int): string { return `Image ${index} of ${count}` }
+const OCR_INSTALL_DARWIN = "Install Tesseract with `brew install tesseract` to read its text."
+const OCR_INSTALL_WIN32 = "Add an OCR language in Settings \u{203a} Time & language \u{203a} Language & region, or run `Add-WindowsCapability -Online -Name Language.OCR~~~en-US~0.0.1.0` as Administrator."
+const OCR_INSTALL_LINUX = "Install Tesseract with your package manager (Debian/Ubuntu: `sudo apt-get install tesseract-ocr`) to read its text."
+const OCR_NO_LANGUAGES = "OCR is unavailable: Tesseract has no installed recognition languages. Install the traineddata for the languages in the document."
+const TESSERACT_FAILED = "Tesseract failed"
+function ocrFailed(engine: string, message: string): string { return `OCR failed (${engine}): ${message}` }
+const NO_TEXT_RECOGNISED = "[No text recognised.]"
+function ocrRendered(engine: string, languages: string, text: string): string { return `[OCR: ${engine}; languages: ${languages}]\n${text}` }
+function emptyImageFile(path: string): string { return `Empty image file (zero bytes): ${path}` }
+function cropNotFourIntegers(box: string): string { return `crop refused: ${box} must be four non-negative integers in the image's own pixels (x1, y1, x2, y2)` }
+function cropInverted(box: string): string { return `crop refused: ${box} is inverted or empty \u{2014} x2 must exceed x1 and y2 must exceed y1` }
+function cropSizeUnknown(path: string, box: string): string { return `crop refused: the size of ${path} could not be read, so ${box} cannot be checked against it` }
+function cropOutside(box: string, width: int, height: int): string { return `crop refused: ${box} reaches outside the image, which is ${width}x${height} px` }
+const SCALE_AT_LEAST_ONE = "scale must be a finite number of at least 1."
+function cropClampedNote(asked: string): string { return ` (the box asked for, ${asked}, passed the image's edge and was cut to it)` }
+function cropScaleNote(scale: string): string { return ` and scaled by ${scale}` }
+function cropCaption(box: string, path: string, clamped: string, width: int, height: int, scaled: string): string { return `This image is the crop ${box} of ${path}${clamped}, cut from the ${width}x${height} px original before any downscale${scaled}; the coordinates below are the crop's own.` }

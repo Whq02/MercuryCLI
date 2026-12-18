@@ -266,3 +266,6 @@ src/tools/lsp/mercury-ops/readKnowledge.ts -> mercury/tools/lsp/mercury-ops/opsR
 src/tools/lsp/mercury-ops/refactorFeedback.ts -> mercury/tools/lsp/mercury-ops/refactorFeedback.qk
 src/tools/kit/names/lsp.ts -> mercury/prompts.qk (folded)
 src/tools/kit/meta/lsp.ts -> mercury/tools/kit/meta/metaLsp.qk
+src/tools/read/call/image.ts -> mercury/tools/read/call/readImage.qk (cropping waits on the image processor)
+src/tools/read/call/richFormatLane.ts -> mercury/tools/read/call/richFormatLane.qk (the text it is handed; archive, sqlite and document extraction not ported yet)
+src/tools/kit/ocr.ts -> mercury/tools/kit/ocr.qk (Tesseract road; the native road, macOS Vision and Windows OCR from the desktop pack, waits on a door to the system's text recognition; recognisePdfPage waits on kit/pdf)

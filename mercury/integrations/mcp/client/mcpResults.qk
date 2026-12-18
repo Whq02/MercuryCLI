@@ -55,11 +55,15 @@ function asText(bytes: int[]): string {
 }
 
 function imageBlock(bytes: int[], detected: string): dialog.Block {
+  const raw = asText(bytes)
   try {
-    imageResizer.maybeResizeAndDownsampleImageBuffer(bytes.length, detected.slice(6))
-  } catch (e: imageResizer.NotYet) {
+    const resized = imageResizer.maybeResizeAndDownsampleImageBuffer(raw, bytes.length, detected.slice(6), { model: null, imagesInRequest: 0, role: "tool-result" })
+    const rawType = resized.mediaType.startsWith("image/") ? resized.mediaType : `image/${resized.mediaType}`
+    const normalized = rawType == "image/jpg" ? "image/jpeg" : rawType
+    return { kind: "image", media: IMAGE_MIME_TYPES.includes(normalized) ? normalized : detected, data: wirebase64.encode(resized.buffer.bytes()) }
+  } catch (e: imageResizer.ImageResizeError) {
+    return { kind: "image", media: detected, data: wirebase64.encode(bytes) }
   }
-  return { kind: "image", media: detected, data: wirebase64.encode(bytes) }
 }
 
 function transformResultContent(content: json.Value[], serverName: string): dialog.Block[] uses files, shell, clock, random {

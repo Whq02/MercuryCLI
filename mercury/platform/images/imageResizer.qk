@@ -1,6 +1,92 @@
 failure NotYet { asked: string }
 
+type ImageResizeError = { message: string }
+
 type ImageDimensions = { originalWidth?: int, originalHeight?: int, displayWidth?: int, displayHeight?: int }
+
+type ResizeResult = { buffer: string, mediaType: string, dimensions: ImageDimensions | null }
+
+type ImageRole = "input" | "tool-result"
+
+type ResizeOptions = { model: string | null, imagesInRequest: int, role: ImageRole }
+
+type Caps = { limits: mediaLimits.ImageLimits, sidePx: int | null, longEdgePx: int | null, patches: mediaLimits.Patches | null, rawBytes: int }
+
+type Size = { width: int, height: int }
+
+type Encoding = { kind: "source" | "png" | "jpeg" | "webp", palette: bool, quality: int }
+
+type Compressed = { base64: string, mediaType: string, originalSize: int }
+
+type Ordinal = { index: int, count: int }
+
+function imageLimitFamilyForRoute(route: string | null): mediaLimits.ImageLimitFamily {
+  if (route == "anthropic") {
+    return "anthropic"
+  }
+  if (route == "openai") {
+    return "openai"
+  }
+  if (route == "gemini") {
+    return "gemini"
+  }
+  return "generic"
+}
+
+function imageLimitsForModel(model: string | null): mediaLimits.ImageLimits {
+  if (model == null || model.trim() == "") {
+    return mediaLimits.GENERIC_IMAGE_LIMITS
+  }
+  return mediaLimits.imageLimitsByFamily(imageLimitFamilyForRoute(routeLaw.declaredRouteOf(model)))
+}
+
+function anthropicResolutionTier(model: string | null): "standard" | "highResolution" {
+  const parsed = model == null ? null : builtInModelTable.parseFirstPartyGeneration(model)
+  if (parsed == null) {
+    return "standard"
+  }
+  const parts = parsed.generation.split("-")
+  const major = int(parts[0]) ?? 0
+  const minor = parts.length > 1 ? int(parts[1]) ?? 0 : 0
+  return major > 4 || (major == 4 && minor >= 7) ? "highResolution" : "standard"
+}
+
+function patchCountOf(width: int, height: int, patchPx: int): int {
+  return ((width + patchPx - 1) / patchPx) * ((height + patchPx - 1) / patchPx)
+}
+
+function base64LengthOf(rawBytes: int): int {
+  return (rawBytes + 2) / 3 * 4
+}
+
+function requestImageSidePx(limits: mediaLimits.ImageLimits, imagesInRequest: int): int | null {
+  const many = limits.manyImages
+  if (many == null) {
+    return limits.maxSidePx
+  }
+  if (!many.fromFirstSend && imagesInRequest <= many.threshold) {
+    return limits.maxSidePx
+  }
+  const side = limits.maxSidePx
+  return side == null ? many.maxSidePx : math.min(side, many.maxSidePx)
+}
+
+function resolveCaps(options: ResizeOptions): Caps {
+  const limits = imageLimitsForModel(options.model)
+  const sidePx = requestImageSidePx(limits, options.imagesInRequest)
+  let longEdgePx: int | null = null
+  let patches = limits.maxPatchesPerImage
+  const native = limits.nativePatches
+  if (options.role == "tool-result" && limits.toolResultRejectsAboveNative) {
+    const tier = limits.family == "anthropic" ? anthropicResolutionTier(options.model) : "standard"
+    longEdgePx = tier == "highResolution" ? limits.nativeLongEdgePx.highResolution : limits.nativeLongEdgePx.standard
+    if (native != null) {
+      patches = { patchPx: native.patchPx, count: tier == "highResolution" ? native.highResolution : native.standard }
+    }
+  }
+  const base64Ceiling = limits.maxBase64Bytes ?? limits.maxRequestBytes
+  return { limits, sidePx, longEdgePx, patches, rawBytes: base64Ceiling / 4 * 3 }
+}
 
 function detectImageFormatFromBuffer(b: string): string {
   if (b.length < 4) {
@@ -21,8 +107,224 @@ function detectImageFormatFromBuffer(b: string): string {
   return "image/png"
 }
 
-function maybeResizeAndDownsampleImageBuffer(byteLength: int, ext: string) fails NotYet {
-  fail NotYet { asked: `fitting a ${byteLength}-byte ${ext} image to the model's limits (today's imageResizer and its processor)` }
+function subtypeOf(buffer: string): string {
+  return detectImageFormatFromBuffer(buffer).slice(6)
+}
+
+function normalizeSubtype(name: string): string {
+  return name == "jpg" ? "jpeg" : name
+}
+
+function attempt(source: string, sourceSubtype: string, target: Size | null, encoding: Encoding): string fails NotYet {
+  const kind = encoding.kind == "source" ? sourceSubtype : encoding.kind
+  const size = target == null ? "" : ` at ${target.width}x${target.height}`
+  fail NotYet { asked: `re-encoding a ${source.length}-byte ${sourceSubtype} image as ${kind}${size} (today's image processor)` }
+}
+
+function scaled(width: int, height: int, factor: float): Size {
+  const w: float = width
+  const h: float = height
+  return { width: math.max(1, Math.round(w * factor)), height: math.max(1, Math.round(h * factor)) }
+}
+
+function fitDimensions(width: int, height: int, caps: Caps): Size | null {
+  const patches = caps.patches
+  let scale: float = 1.0
+  const longest: float = math.max(width, height)
+  const side = caps.sidePx
+  if (side != null) {
+    const s: float = side
+    scale = Math.min(scale, s / longest)
+  }
+  const edge = caps.longEdgePx
+  if (edge != null) {
+    const e: float = edge
+    scale = Math.min(scale, e / longest)
+  }
+  if (patches != null && patchCountOf(width, height, patches.patchPx) > patches.count) {
+    const area: float = patches.patchPx * patches.patchPx * patches.count
+    const own: float = width * height
+    scale = Math.min(scale, Math.sqrt(area / own))
+  }
+  const one: float = 1.0
+  if (scale >= one && (patches == null || patchCountOf(width, height, patches.patchPx) <= patches.count)) {
+    return null
+  }
+  let target = scaled(width, height, scale)
+  while (patches != null && patchCountOf(target.width, target.height, patches.patchPx) > patches.count && (target.width > 1 || target.height > 1)) {
+    scale = scale * 0.995
+    target = scaled(width, height, scale)
+  }
+  return target
+}
+
+function readDimensions(buffer: string): Size | null {
+  const header = imageProcessorJs.imageDimensionsFromHeader(buffer)
+  return header == null ? null : { width: header.width, height: header.height }
+}
+
+function grouped(n: int): string {
+  const digits = `${n}`
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits[i]
+  }
+  return out
+}
+
+function limitWords(caps: Caps, role: ImageRole): string {
+  let parts: string[] = []
+  const side = caps.sidePx
+  if (side != null) {
+    parts.push(prompts.imageSideLimit(side))
+  }
+  const edge = caps.longEdgePx
+  if (edge != null) {
+    parts.push(prompts.imageLongEdgeLimit(edge, role == "tool-result"))
+  }
+  const patches = caps.patches
+  if (patches != null) {
+    parts.push(prompts.imagePatchLimit(grouped(patches.count), patches.patchPx))
+  }
+  const perImage = caps.limits.maxBase64Bytes
+  parts.push(perImage == null ? prompts.imageRequestBytesLimit(textFormat.formatFileSize(caps.limits.maxRequestBytes)) : prompts.imageBytesLimit(textFormat.formatFileSize(perImage)))
+  return prompts.imageLimitWords(caps.limits.family == "generic" ? prompts.STRICTEST_DOCUMENTED : caps.limits.family, parts.join(", "), caps.limits.doc)
+}
+
+function maybeResizeAndDownsampleImageBuffer(imageBuffer: string, originalSize: int, ext: string, options: ResizeOptions): ResizeResult fails ImageResizeError {
+  if (imageBuffer.length == 0) {
+    fail ImageResizeError { message: prompts.IMAGE_BUFFER_EMPTY }
+  }
+  const role = options.role
+  const caps = resolveCaps(options)
+  const detectedHeader = imageProcessorJs.imageDimensionsFromHeader(imageBuffer)
+  const bare = ext.startsWith(".") ? ext.slice(1).toLowerCase() : ext.toLowerCase()
+  let rawSubtype = bare != "" ? bare : subtypeOf(imageBuffer)
+  if (detectedHeader != null) {
+    rawSubtype = detectedHeader.format
+  }
+  const sourceSubtype = normalizeSubtype(rawSubtype)
+  const dims = readDimensions(imageBuffer)
+  if (dims == null) {
+    if (originalSize <= caps.rawBytes) {
+      return { buffer: imageBuffer, mediaType: sourceSubtype, dimensions: null }
+    }
+    fail ImageResizeError { message: prompts.imageUndecodable(textFormat.formatFileSize(originalSize), textFormat.formatFileSize(base64LengthOf(originalSize)), limitWords(caps, role)) }
+  }
+  const fitted = fitDimensions(dims.width, dims.height, caps)
+  if (fitted == null && imageBuffer.length <= caps.rawBytes) {
+    return { buffer: imageBuffer, mediaType: sourceSubtype, dimensions: { originalWidth: dims.width, originalHeight: dims.height, displayWidth: dims.width, displayHeight: dims.height } }
+  }
+  const baseWidth = fitted != null ? fitted.width : dims.width
+  const baseHeight = fitted != null ? fitted.height : dims.height
+  let candidates: { target: Size | null, encoding: Encoding }[] = []
+  if (fitted != null) {
+    candidates.push({ target: fitted, encoding: { kind: "source", palette: false, quality: 0 } })
+  } else {
+    candidates.push({ target: null, encoding: { kind: "png", palette: false, quality: 0 } })
+  }
+  const factors: float[] = [0.75, 0.5, 0.35, 0.25, 0.15]
+  for (const factor of factors) {
+    candidates.push({ target: scaled(baseWidth, baseHeight, factor), encoding: { kind: "png", palette: false, quality: 0 } })
+  }
+  candidates.push({ target: { width: math.max(1, baseWidth / 10), height: math.max(1, baseHeight / 10) }, encoding: { kind: "png", palette: false, quality: 0 } })
+  let firstError = ""
+  for (const candidate of candidates) {
+    try {
+      const produced = attempt(imageBuffer, sourceSubtype, candidate.target, candidate.encoding)
+      if (produced.length <= caps.rawBytes) {
+        const outHeader = imageProcessorJs.imageDimensionsFromHeader(produced)
+        const target = candidate.target
+        const displayWidth = outHeader != null ? outHeader.width : target != null ? target.width : dims.width
+        const displayHeight = outHeader != null ? outHeader.height : target != null ? target.height : dims.height
+        return { buffer: produced, mediaType: subtypeOf(produced), dimensions: { originalWidth: dims.width, originalHeight: dims.height, displayWidth, displayHeight } }
+      }
+    } catch (e: NotYet) {
+      if (firstError == "") {
+        firstError = e.asked
+      }
+    }
+  }
+  const sizeWords = prompts.imageSizeWords(dims.width, dims.height, textFormat.formatFileSize(imageBuffer.length), textFormat.formatFileSize(base64LengthOf(imageBuffer.length)))
+  fail ImageResizeError { message: prompts.imageNotReencoded(sizeWords, limitWords(caps, role), firstError == "" ? "" : prompts.notBuiltYet(firstError)) }
+}
+
+function compressImageBuffer(imageBuffer: string, maxBytes: int, originalMediaType: string): Compressed fails ImageResizeError {
+  const originalSize = imageBuffer.length
+  if (originalSize <= maxBytes) {
+    return { base64: wirebase64.encode(imageBuffer.bytes()), mediaType: detectImageFormatFromBuffer(imageBuffer), originalSize }
+  }
+  const dims = readDimensions(imageBuffer)
+  const width = dims == null ? 2000 : dims.width
+  const height = dims == null ? 2000 : dims.height
+  const detectedMime = originalMediaType != "" ? (originalMediaType.includes("/") ? originalMediaType.toLowerCase() : `image/${normalizeSubtype(originalMediaType.toLowerCase())}`) : detectImageFormatFromBuffer(imageBuffer)
+  const scaleEncoding: Encoding = detectedMime == "image/png" ? { kind: "png", palette: true, quality: 0 } : detectedMime == "image/webp" ? { kind: "webp", palette: false, quality: 80 } : { kind: "jpeg", palette: false, quality: 80 }
+  const sourceSub = subtypeOf(imageBuffer)
+  let steps: { target: Size, encoding: Encoding }[] = []
+  const factors: float[] = [1.0, 0.75, 0.5, 0.25]
+  for (const factor of factors) {
+    steps.push({ target: scaled(width, height, factor), encoding: scaleEncoding })
+  }
+  steps.push({ target: { width: 800, height: 800 }, encoding: { kind: "png", palette: true, quality: 0 } })
+  steps.push({ target: { width: 600, height: 600 }, encoding: { kind: "jpeg", palette: false, quality: 50 } })
+  steps.push({ target: { width: 400, height: 400 }, encoding: { kind: "jpeg", palette: false, quality: 20 } })
+  for (const step of steps) {
+    try {
+      const produced = attempt(imageBuffer, sourceSub, step.target, step.encoding)
+      if (produced.length <= maxBytes) {
+        return { base64: wirebase64.encode(produced.bytes()), mediaType: detectImageFormatFromBuffer(produced), originalSize }
+      }
+    } catch (e: NotYet) {
+    }
+  }
+  fail ImageResizeError { message: prompts.imageCompressionFailed(textFormat.formatFileSize(originalSize), textFormat.formatFileSize(maxBytes)) }
+}
+
+function compressImageBufferWithTokenLimit(imageBuffer: string, maxTokens: int, originalMediaType: string): Compressed fails ImageResizeError {
+  const maxBase64Chars = maxTokens * 8
+  return compressImageBuffer(imageBuffer, maxBase64Chars * 3 / 4, originalMediaType)
+}
+
+function fixed2(value: float): string {
+  const hundredths = Math.round(value * 100.0)
+  const whole = hundredths / 100
+  const rest = hundredths % 100
+  return `${whole}.${rest < 10 ? "0" : ""}${rest}`
+}
+
+function createImageMetadataText(dims: ImageDimensions, sourcePath: string, ordinal: Ordinal | null): string {
+  const originalWidth = dims.originalWidth ?? 0
+  const originalHeight = dims.originalHeight ?? 0
+  const displayWidth = dims.displayWidth ?? 0
+  const displayHeight = dims.displayHeight ?? 0
+  const complete = originalWidth > 0 && originalHeight > 0 && displayWidth > 0 && displayHeight > 0
+  if (!complete) {
+    return sourcePath != "" ? prompts.imageSourceOnly(sourcePath) : ""
+  }
+  const resized = originalWidth != displayWidth || originalHeight != displayHeight
+  if (!resized && sourcePath == "") {
+    return ""
+  }
+  let parts: string[] = []
+  if (sourcePath != "") {
+    parts.push(prompts.imageSourcePart(sourcePath))
+  }
+  if (resized) {
+    const ow: float = originalWidth
+    const dw: float = displayWidth
+    const oh: float = originalHeight
+    const dh: float = displayHeight
+    const x = fixed2(ow / dw)
+    const y = fixed2(oh / dh)
+    parts.push(prompts.imageOriginalDimensions(originalWidth, originalHeight))
+    parts.push(prompts.imageDisplayedAt(displayWidth, displayHeight))
+    parts.push(x == y ? prompts.imageMultiplyBoth(x) : prompts.imageMultiplyEach(x, y))
+  }
+  const head = ordinal == null ? prompts.IMAGE_HEAD : prompts.imageHeadOf(ordinal.index, ordinal.count)
+  return `[${head}: ${parts.join(", ")}]`
 }
 
 function describeAttachedImage(dims: ImageDimensions | null, bytes: int): string {

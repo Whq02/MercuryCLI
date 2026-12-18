@@ -1,0 +1,94 @@
+type RichRender = { text: string, ownBytes: bool }
+
+function overBudget(tokens: int, maxTokens: int, totalLines: int, offset: int, limit: int): string {
+  return prompts.maxTokensExceeded(tokens, maxTokens, prompts.noLinesReturned(totalLines, prompts.overCapNextWords(false, offset, limit), false))
+}
+
+function readRichFormatLane(resolvedContainerPath: string, subtarget: string, input: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], seat: string, declared: fileReadLimits.FileReadingLimits, rendering: RichRender): readSchema.Output uses files, shell fails textLane.Failed {
+  const stats = files.stat(resolvedContainerPath)
+  const extracted = rendering.text
+  const mtimeMs = stats.modified / 1000000
+  const totalBytes = extracted.length
+  const wholeCounted = readSource.inMemoryRangeSlice(extracted, 0, 0, mtimeMs, totalBytes)
+  const totalLines = readSource.realLineTotal(wholeCounted)
+  const anchored = lineAnchors.lineAnchorsEnabled() && input.line_anchors
+  const displayPath = subtarget != "" ? `${resolvedContainerPath}:${subtarget}` : resolvedContainerPath
+  const records = rendering.ownBytes && subtarget != ""
+  if (parsedRanges.length > 0) {
+    let blocks: string[] = []
+    let rawPieces: string[] = []
+    let totalShownLines = 0
+    let firstStartLine = 1
+    for (let i = 0; i < parsedRanges.length; i += 1) {
+      const sel = parsedRanges[i]
+      const lineOffset = sel.kind == "tail" ? math.max(0, totalLines - sel.count) : math.max(0, sel.start - 1)
+      const maxLines = sel.kind == "tail" ? sel.count : sel.limit >= 0 ? sel.limit : namesRead.MAX_LINES_TO_READ
+      const slice = readSource.inMemoryRangeSlice(extracted, lineOffset, maxLines, mtimeMs, totalBytes)
+      const shown = readSource.shownWindow(slice, lineOffset)
+      const startLine = lineOffset + 1
+      if (i == 0) {
+        firstStartLine = startLine
+      }
+      totalShownLines += shown.count
+      rawPieces.push(shown.content)
+      const sliceFile = readSchema.textFile(displayPath, slice.content, shown.count, startLine, totalLines)
+      if (slice.content == "") {
+        blocks.push(totalLines > 0 && startLine > totalLines ? prompts.shorterThanOffset(startLine, totalLines) : prompts.EMPTY_FILE_REMINDER)
+      } else {
+        const numbered = windowText.numberedWindow(sliceFile, anchored)
+        const mark = startLine <= 1 && startLine + shown.count - 1 >= totalLines && parsedRanges.length > 1 ? prompts.cutMarkEnd(windowText.windowSpan(sliceFile), totalLines) : windowText.cutMark(sliceFile, false)
+        blocks.push(`${numbered}${mark}`)
+      }
+    }
+    const joinedContent = rawPieces.join("\n")
+    let overCap: readSchema.OverCapNote | null = null
+    let combinedRendered = blocks.join("\n\n")
+    const tokens = readWindow.tokensOverCap(combinedRendered, "txt", declared.maxTokens)
+    if (tokens >= 0) {
+      const synth: readFileInRange.ReadFileRangeResult = { content: joinedContent, lineCount: totalShownLines, totalLines, totalBytes, readBytes: joinedContent.length, mtimeMs, endsWithNewline: false }
+      const window = readWindow.firstWindowUnderCap(synth, totalShownLines, totalLines, combinedRendered, firstStartLine - 1, displayPath, "txt", declared, tokens)
+      if (window == null) {
+        fail textLane.Failed { message: overBudget(tokens, declared.maxTokens, totalLines, firstStartLine, 1) }
+      }
+      overCap = window.note
+      const capped = readSchema.textFile(displayPath, window.shown.content, window.shown.lineCount, firstStartLine, totalLines)
+      combinedRendered = `${windowText.overCapWords({ ...capped, overCap }, window.note, false)}\n${windowText.numberedReadContent(window.shown.content, firstStartLine, anchored, false, "")}`
+      totalShownLines = window.shown.lineCount
+    }
+    let file = readSchema.textFile(displayPath, joinedContent != "" ? joinedContent : blocks.join("\n"), totalShownLines, firstStartLine, totalLines)
+    file.overCap = overCap
+    if (records) {
+      fileStateCache.set(seat, displayPath, fileStateCache.held(joinedContent, mtimeMs, firstStartLine, totalShownLines, parsedRanges.length > 1, false))
+    }
+    return { type: "text", file, shown: { ...readSchema.plain(), lineAnchors: anchored && totalShownLines > 0, preRendered: combinedRendered } }
+  }
+  const rawOffset = input.offset
+  let lineOffset = rawOffset != null && rawOffset > 0 ? rawOffset - 1 : 0
+  let maxLines = input.limit ?? namesRead.MAX_LINES_TO_READ
+  if (rawOffset != null && rawOffset < 0) {
+    const tailCount = 0 - rawOffset
+    lineOffset = math.max(0, totalLines - tailCount)
+    maxLines = input.limit != null ? math.min(input.limit ?? 0, tailCount) : tailCount
+  }
+  let range = readSource.inMemoryRangeSlice(extracted, lineOffset, maxLines, mtimeMs, totalBytes)
+  let overCap: readSchema.OverCapNote | null = null
+  let shown = readSource.shownWindow(range, lineOffset)
+  const rendered = windowText.numberedReadContent(shown.content, lineOffset + 1, anchored, false, "")
+  const tokens = readWindow.tokensOverCap(rendered, "txt", declared.maxTokens)
+  if (tokens >= 0) {
+    const window = readWindow.firstWindowUnderCap(range, shown.count, totalLines, rendered, lineOffset, displayPath, "txt", declared, tokens)
+    if (window == null) {
+      fail textLane.Failed { message: overBudget(tokens, declared.maxTokens, totalLines, lineOffset + 1, 1) }
+    }
+    range = window.shown
+    shown = { content: range.content, count: range.lineCount }
+    overCap = window.note
+  }
+  let file = readSchema.textFile(displayPath, range.content, shown.count, lineOffset + 1, totalLines)
+  file.overCap = overCap
+  if (records) {
+    const covered = lineOffset == 0 && range.lineCount == range.totalLines
+    fileStateCache.set(seat, displayPath, fileStateCache.held(range.content, mtimeMs, covered ? 0 : lineOffset + 1, covered ? null : range.lineCount, false, false))
+  }
+  return { type: "text", file, shown: { ...readSchema.plain(), lineAnchors: anchored && range.content.length > 0 } }
+}

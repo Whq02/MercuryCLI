@@ -1,0 +1,137 @@
+const IMAGE_TOKEN_BUDGET_DEFAULT = 25000
+
+type Cropped = { box: int[], asked: int[], full: imageResizer.Size }
+
+type Cut = { buffer: string, full: imageResizer.Size, box: int[] }
+
+type ImageRead = { output: readSchema.Output, bytes: string, dimensions: imageResizer.ImageDimensions | null, cropped: Cropped | null }
+
+function toImageMime(mediaType: string): string {
+  const normalized = mediaType.startsWith("image/") ? mediaType : `image/${mediaType}`
+  switch (normalized) {
+    case "image/jpeg", "image/jpg":
+      return "image/jpeg"
+    case "image/png":
+      return "image/png"
+    case "image/gif":
+      return "image/gif"
+    case "image/webp":
+      return "image/webp"
+  }
+  return "image/png"
+}
+
+function boxWords(crop: int[]): string {
+  let parts: string[] = []
+  for (const value of crop) {
+    parts.push(`${value}`)
+  }
+  return `[${parts.join(", ")}]`
+}
+
+function cropImageBuffer(buffer: string, crop: int[], filePath: string, scale: float) fails textLane.Failed {
+  const box = boxWords(crop)
+  let negative = false
+  for (const value of crop) {
+    if (value < 0) {
+      negative = true
+    }
+  }
+  if (crop.length != 4 || negative) {
+    fail textLane.Failed { message: prompts.cropNotFourIntegers(box) }
+  }
+  if (crop[2] <= crop[0] || crop[3] <= crop[1]) {
+    fail textLane.Failed { message: prompts.cropInverted(box) }
+  }
+  const header = imageProcessorJs.imageDimensionsFromHeader(buffer)
+  if (header == null) {
+    fail textLane.Failed { message: prompts.cropSizeUnknown(filePath, box) }
+  }
+  if (crop[0] >= header.width || crop[1] >= header.height) {
+    fail textLane.Failed { message: prompts.cropOutside(box, header.width, header.height) }
+  }
+  if (scale < 1.0) {
+    fail textLane.Failed { message: prompts.SCALE_AT_LEAST_ONE }
+  }
+  fail textLane.Failed { message: prompts.notBuiltYet(`cutting [${crop[0]}, ${crop[1]}, ${math.min(crop[2], header.width)}, ${math.min(crop[3], header.height)}] out of the ${header.width}x${header.height} px ${header.format} image (today's image processor)`) }
+}
+
+function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[], scale: float, model: string): ImageRead uses files fails textLane.Failed {
+  const rawBuffer = files.read(filePath) catch {
+    fail textLane.Failed { message: prompts.emptyImageFile(filePath) }
+  }
+  if (rawBuffer.length == 0) {
+    fail textLane.Failed { message: prompts.emptyImageFile(filePath) }
+  }
+  if (crop.length > 0) {
+    cropImageBuffer(rawBuffer, crop, filePath, scale)
+  }
+  const buffer = rawBuffer
+  const originalSize = buffer.length
+  const detected = imageResizer.detectImageFormatFromBuffer(buffer)
+  const ext = detected.slice(6)
+  let resized: imageResizer.ResizeResult = { buffer, mediaType: ext, dimensions: null }
+  try {
+    resized = imageResizer.maybeResizeAndDownsampleImageBuffer(buffer, buffer.length, ext, { model: model == "" ? null : model, imagesInRequest: 0, role: "input" })
+  } catch (e: imageResizer.ImageResizeError) {
+    fail textLane.Failed { message: e.message }
+  }
+  const base64 = wirebase64.encode(resized.buffer.bytes())
+  const resizedMime = toImageMime(resized.mediaType)
+  const estimatedTokens = (base64.length + 7) / 8
+  if (estimatedTokens <= maxTokens) {
+    return { output: { type: "image", base64, media: resizedMime, originalSize, caption: "", dimensions: resized.dimensions }, bytes: resized.buffer, dimensions: resized.dimensions, cropped: null }
+  }
+  try {
+    const compressed = imageResizer.compressImageBufferWithTokenLimit(resized.buffer, maxTokens, resizedMime)
+    return { output: { type: "image", base64: compressed.base64, media: compressed.mediaType, originalSize, caption: "", dimensions: null }, bytes: textOf(wirebase64.decode(compressed.base64) ?? []), dimensions: null, cropped: null }
+  } catch (e: imageResizer.ImageResizeError) {
+  }
+  return { output: { type: "image", base64, media: resizedMime, originalSize, caption: "", dimensions: null }, bytes: resized.buffer, dimensions: null, cropped: null }
+}
+
+function imageReadCaptions(resolvedPath: string, dimensions: imageResizer.ImageDimensions | null, cropped: Cropped | null, scale: float): string[] {
+  let captions: string[] = []
+  if (cropped != null) {
+    const clampedNote = cropped.asked.length > 0 ? prompts.cropClampedNote(boxWords(cropped.asked)) : ""
+    const scaleNote = scale > 1.0 ? prompts.cropScaleNote(`${scale}`) : ""
+    captions.push(prompts.cropCaption(boxWords(cropped.box), resolvedPath, clampedNote, cropped.full.width, cropped.full.height, scaleNote))
+  }
+  if (dimensions != null) {
+    const meta = imageResizer.createImageMetadataText(dimensions, resolvedPath, null)
+    if (meta != "") {
+      captions.push(meta)
+    }
+  }
+  return captions
+}
+
+function recogniseImageCaption(bytes: string): string uses files, shell, random {
+  const recognised = ocr.recogniseImage(bytes)
+  return recognised.ok && recognised.text.trim() != "" ? ocr.renderOcr(recognised) : ""
+}
+
+function readImageLane(resolvedPath: string, input: readSchema.Input, declared: fileReadLimits.FileReadingLimits, model: string): readSchema.Output uses files, shell, random fails textLane.Failed {
+  const read = readImageWithTokenBudget(resolvedPath, declared.maxTokens > 0 ? declared.maxTokens : IMAGE_TOKEN_BUDGET_DEFAULT, readSchema.selectedCrop(input.crop), input.scale ?? 1.0, model)
+  let captions = imageReadCaptions(resolvedPath, read.dimensions, read.cropped, input.scale ?? 1.0)
+  const data = read.output
+  if (data.type != "image") {
+    return data
+  }
+  const words = recogniseImageCaption(read.bytes)
+  if (words != "") {
+    captions.push(words)
+  }
+  return { ...data, caption: captions.join("\n") }
+}
+
+function textOf(bytes: int[]): string {
+  let parts: string[] = []
+  let at = 0
+  while (at < bytes.length) {
+    const end = math.min(bytes.length, at + 4096)
+    parts.push(String.fromCharCode(...bytes.slice(at, end)))
+    at = end
+  }
+  return parts.join("")
+}

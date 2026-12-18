@@ -181,9 +181,9 @@ function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun,
     const longEdge = saved.width > saved.height ? saved.width : saved.height
     if (longEdge > GENERIC_NATIVE_LONG_EDGE_PX || data.length > GENERIC_MAX_BASE64_BYTES) {
       try {
-        imageResizer.maybeResizeAndDownsampleImageBuffer(data.length / 4 * 3, "png")
-      } catch (e: imageResizer.NotYet) {
-        w.call.unread = prompts.browserNotYet(e.asked)
+        imageResizer.maybeResizeAndDownsampleImageBuffer(files.read(file), data.length / 4 * 3, "png", { model: null, imagesInRequest: 0, role: "tool-result" })
+      } catch (e: imageResizer.ImageResizeError) {
+        w.call.unread = e.message
       }
     }
   }
