@@ -1,0 +1,63 @@
+const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+const DEVICE_INTERVAL_MS = 5000
+const DEVICE_LIFETIME_MS = 300000
+
+function said(body: json.Value, key: string): string | null {
+  const found = wirecore.at(body, key)
+  return found != null && found.kind == "string" ? found.string : null
+}
+
+function device(run: slotSignIn.Run, grant: slotSignIn.DeviceGrant): slotSignIn.GrantAnswer uses files, shell, network, clock, random, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+  const headers = grant.headers ?? new Map()
+  const verifier = grant.pkce == true ? crypto.generateCodeVerifier() : ""
+  if (verifier != "") {
+    slotIo.secret(verifier)
+  }
+  let asked: Map<string, string> = { client_id: grant.clientId }
+  const scope = grant.scope ?? ""
+  if (scope != "") {
+    asked.set("scope", scope)
+  }
+  if (verifier != "") {
+    asked.set("code_challenge", crypto.generateCodeChallenge(verifier))
+    asked.set("code_challenge_method", "S256")
+  }
+  const started = slotRenewals.post(run, grant.deviceUrl, asked, false, headers)
+  const deviceCode = said(started.body, "device_code")
+  const userCode = said(started.body, "user_code")
+  const page = said(started.body, "verification_uri")
+  if (started.status != 200 || deviceCode == null || userCode == null || page == null) {
+    fail slotSignIn.Failed { message: `${run.label} did not start the sign-in (${slotRenewals.refusedWith(started)}); try again.` }
+  }
+  slotIo.secret(deviceCode)
+  slotRun.open(run, said(started.body, "verification_uri_complete") ?? page, userCode)
+  const interval = slotRenewals.positiveMs(wirecore.at(started.body, "interval"))
+  const lifetime = slotRenewals.positiveMs(wirecore.at(started.body, "expires_in"))
+  const body = slotRenewals.wait(run, interval > 0 ? interval : DEVICE_INTERVAL_MS, lifetime > 0 ? lifetime : DEVICE_LIFETIME_MS, () => {
+    let polling: Map<string, string> = { grant_type: DEVICE_CODE_GRANT, client_id: grant.clientId, device_code: deviceCode }
+    if (verifier != "") {
+      polling.set("code_verifier", verifier)
+    }
+    const polled = slotRenewals.post(run, grant.tokenUrl, polling, false, headers)
+    const error = wirecore.at(polled.body, "error")
+    if (polled.status == 200 && error == null) {
+      return { state: "granted", value: polled.body }
+    }
+    const word = error != null && error.kind == "string" ? error.string : ""
+    if (word == "authorization_pending") {
+      return { state: "pending" }
+    }
+    if (word == "slow_down") {
+      const slower = slotRenewals.positiveMs(wirecore.at(polled.body, "interval"))
+      return { state: "slow-down", intervalMs: slower > 0 ? slower : null }
+    }
+    if (word == "expired_token") {
+      fail slotSignIn.Failed { message: `${run.label}'s code ran out before it was approved; start the sign-in again.` }
+    }
+    if (word == "access_denied") {
+      fail slotSignIn.Failed { message: `${run.label} sign-in was declined in the browser; nothing was stored.` }
+    }
+    fail slotSignIn.Failed { message: `${run.label} refused the sign-in (${slotRenewals.refusedWith(polled)}); start it again.` }
+  })
+  return { login: slotRenewals.loginOfAnswer(run, body, null), body, redirectUri: "" }
+}

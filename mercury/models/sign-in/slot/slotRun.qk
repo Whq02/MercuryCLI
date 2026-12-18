@@ -1,0 +1,134 @@
+const ASK_STEP_MS = 100
+
+type Outcome = { ok: bool, stopped: bool, words: string }
+
+function repaint() uses clock, screen {
+  chat.repaint(clock.now())
+}
+
+function ownEndpointRefusal(signIn: signInList.SignIn): string | null uses files, shell, secrets {
+  if (signIn.wire == null) {
+    return null
+  }
+  try {
+    const endpoints = compatEndpoints.configuredCompatEndpoints()
+    if (endpoints.some(endpoint => !endpoint.named)) {
+      return `${signIn.label} is not offered beside a custom endpoint that has no name. Give that endpoint a name in your settings (compatProvider.<name>), then sign in to ${signIn.label}.`
+    }
+    return endpoints.some(endpoint => endpoint.name == signIn.id) ? `compatProvider.${signIn.id} in your settings is an endpoint of your own under this name, so ${signIn.label} is not offered. Rename that block to sign in to ${signIn.label}.` : null
+  } catch (e: compatEndpoints.CompatSettingsError) {
+    return e.message
+  }
+}
+
+function asked(field: slotSignIn.SignInField, browser: bool): string uses clock, screen fails slotSignIn.Stopped {
+  slotCard.asking({ label: field.label, hint: field.hint ?? "", masked: field.secret == "masked", optional: field.optional ?? false, choices: field.choices ?? [] }, browser)
+  repaint()
+  while (true) {
+    if (slotCard.stopping()) {
+      fail slotSignIn.Stopped
+    }
+    const got = slotCard.take()
+    if (got != null) {
+      repaint()
+      return got
+    }
+    clock.sleep(ASK_STEP_MS)
+  }
+}
+
+function ask(run: slotSignIn.Run, field: slotSignIn.SignInField): string uses clock, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+  const answer = asked(field, false).trim()
+  if (answer == "" && !(field.optional ?? false)) {
+    fail slotSignIn.Failed { message: `${field.label}: nothing was given, so ${run.label} was not signed in.` }
+  }
+  const choices = field.choices ?? []
+  if (choices.length > 0 && answer != "" && !choices.some(choice => choice[0] == answer)) {
+    fail slotSignIn.Failed { message: `${field.label}: ${answer} is not one of ${choices.map(choice => choice[0]).join(", ")}.` }
+  }
+  if (field.secret != null) {
+    slotScrub.hold(answer)
+  } else {
+    slotIo.learn(field.name, answer)
+  }
+  return answer
+}
+
+function open(run: slotSignIn.Run, url: string, code: string) uses files, shell, clock, screen fails slotSignIn.Failed {
+  const signIn = slotIo.signInOf(run)
+  const elsewhere = slotReach.addressRefusal(signIn, slotIo.liveFields(), url, "https:")
+  if (elsewhere != null) {
+    fail slotSignIn.Failed { message: elsewhere }
+  }
+  if (code != "") {
+    slotScrub.hold(code)
+  }
+  slotCard.opened(url, code)
+  repaint()
+  authCodeListener.openBrowser(url)
+}
+
+function say(words: string) uses clock, screen {
+  slotCard.said(slotScrub.clean(words))
+  repaint()
+}
+
+function runSignIn(signIn: signInList.SignIn): Outcome uses files, shell, network, clock, random, screen, secrets {
+  const refusal = slotStore.signInOn(signIn) ? ownEndpointRefusal(signIn) : slotWords.offWords(signIn)
+  if (refusal != null) {
+    return { ok: false, stopped: false, words: refusal }
+  }
+  const start = signIn.start
+  if (start == null) {
+    return { ok: false, stopped: false, words: `${signIn.label} is not built yet \u{2014} waits for src/models/sign-in/slot/${signIn.id}/signIn.ts` }
+  }
+  slotIo.fresh()
+  const run: slotSignIn.Run = { id: signIn.id, label: signIn.label, card: true, fields: new Map() }
+  try {
+    const warning = signIn.warning
+    if (warning != null && ask(run, { name: "warning", label: warning, choices: [["yes", "Yes, sign in"], ["no", "No, leave it"]] }) != "yes") {
+      fail slotSignIn.Stopped
+    }
+    const login = start(run)
+    if (login.accessToken.trim() == "") {
+      fail slotSignIn.Failed { message: `${signIn.label} finished with no token; nothing was stored.` }
+    }
+    slotScrub.holdLogin(login)
+    const wire = signIn.wire
+    const elsewhere = wire == null ? null : slotReach.addressRefusal(signIn, login.fields ?? new Map(), wire(login).baseUrl, "https:")
+    if (elsewhere != null) {
+      fail slotSignIn.Failed { message: elsewhere }
+    }
+    const trouble = slotStore.writeSignIn(signIn.id, login, slotIo.borrowed())
+    if (trouble != "") {
+      fail slotSignIn.Failed { message: trouble }
+    }
+    if (wire != null) {
+      signInLedger.recordSignIn("openai-compat", "oauth")
+    }
+    const who = login.who
+    return { ok: true, stopped: false, words: `${signIn.label} is signed in${who != null ? ` as ${who}` : ""}.` }
+  } catch (e: slotSignIn.Stopped) {
+    return { ok: false, stopped: true, words: slotSignIn.STOPPED_WORDS }
+  } catch (e: shell.NotStarted) {
+    return { ok: false, stopped: false, words: `${signIn.label} could not start ${e.command}.` }
+  } catch (e: slotSignIn.Failed) {
+    if (slotCard.stopping()) {
+      return { ok: false, stopped: true, words: slotSignIn.STOPPED_WORDS }
+    }
+    return { ok: false, stopped: false, words: slotScrub.clean(e.message) }
+  }
+}
+
+function cardRun(id: string): int uses files, shell, network, clock, random, screen, secrets {
+  const signIn = signInList.signInOf(id)
+  if (signIn == null) {
+    return 2
+  }
+  slotCard.begin(signIn)
+  repaint()
+  const outcome = runSignIn(signIn)
+  slotCard.finished(outcome.ok, outcome.stopped, outcome.words)
+  repaint()
+  return outcome.ok ? 0 : 1
+}

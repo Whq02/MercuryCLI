@@ -71,7 +71,8 @@ Use his words for the name where he has used some. Add a line when a piece lands
 - OpenRouter sign-in, headless and browser · /logins openrouter · models/roads/openrouter · equal (05b0bb17: headless card, receipt); the browser leg not seen
 - OpenRouter models · /model, type openrouter · models/roads/openrouter/openrouterCatalogue · differs: the effort row (05b0bb17); rows and heading equal
 - Gemini models with an API key · /model with GEMINI_API_KEY · models/roads/gemini/geminiCatalogue · differs: the effort row (5bce3b3d); rows equal
-- Sign in with Google (Gemini), Devin, and the sign-ins list (Kiro, Cursor, GitHub Copilot, Kilo, Qwen Portal and the rest) · /logins · models/sign-in · missing
+- Kilo Gateway and Qwen Portal sign-ins · /logins compat/kilo, /logins compat/qwen-portal · models/sign-in/slot · equal (card, code, receipt and the stored facts, against a stand-in)
+- Sign in with Google (Gemini), Devin, and the other sign-ins in the list (Kiro, Cursor, GitHub Copilot, Xiaomi, Otari, Azure, Cloudflare, Z.AI Coding Plan, Snowflake, GitLab Duo, Perplexity, Vertex, Factory, Bedrock Mantle) · /logins · models/sign-in · missing
 - the usage card per provider · /usage · screen/settings/usage · differs: Anthropic, OpenAI, xAI, Meta, OrcaRouter as today's; OpenRouter, Gemini, Hugging Face, Local, Moonshot, MiniMax, Zen, Z.AI cards missing
 - JevEval · ToolSearch "select:JevEval" with JEV on in /jev and a TypeSafe or OpenRouter key · tools/jev-eval · equal (d1e2feb6, 8 calls, the requests byte for byte)
 - Copyedit, AskAdvisor, Journal, PowerShell, Godot, Unity, Blender, Aseprite · gated in today's (local engine, advisor, memory, Windows, the app) · missing

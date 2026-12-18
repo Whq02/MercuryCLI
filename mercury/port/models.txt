@@ -165,6 +165,18 @@ src/models/facts/loginWords.ts -> mercury/models/sign-in/flow-cards/loginCards.q
 src/models/sign-in/slot/list.ts -> mercury/models/sign-in/slot/signInList.qk
 src/models/sign-in/slot/all.ts -> mercury/models/sign-in/slot/signInList.qk (folded)
 src/models/sign-in/slot/rows.ts -> mercury/models/sign-in/flow-cards/loginFamilyRows.qk (folded)
+src/models/sign-in/slot/signIn.ts -> mercury/models/sign-in/slot/slotSignIn.qk
+src/models/sign-in/slot/card.ts -> mercury/models/sign-in/slot/slotCard.qk
+src/models/sign-in/slot/run.ts -> mercury/models/sign-in/slot/slotRun.qk
+src/models/sign-in/slot/flows.ts -> mercury/models/sign-in/slot/slotFlows.qk (the device grant; the browser and code grants wait for gitlab-duo, zai-coding-plan and snowflake)
+src/models/sign-in/slot/renewals.ts -> mercury/models/sign-in/slot/slotRenewals.qk
+src/models/sign-in/slot/io.ts -> mercury/models/sign-in/slot/slotIo.qk (the socket and the kept values wait for cursor and kiro; readFile waits for devin-cli)
+src/models/sign-in/slot/reach.ts -> mercury/models/sign-in/slot/slotReach.qk (the socket waits for cursor and kiro; signedFetch for bedrock-mantle)
+src/models/sign-in/slot/scrub.ts -> mercury/models/sign-in/slot/slotScrub.qk
+src/models/sign-in/slot/words.ts -> mercury/models/sign-in/slot/slotWords.qk
+src/models/sign-in/slot/refresh.ts -> mercury/models/sign-in/slot/slotRefresh.qk (no turn calls it yet: the compat road's signInTurn, slot/road.ts, is not ported)
+src/models/sign-in/slot/kilo/signIn.ts -> mercury/models/sign-in/slot/kilo/kiloSignIn.qk
+src/models/sign-in/slot/qwen-portal/signIn.ts -> mercury/models/sign-in/slot/qwen-portal/qwenPortalSignIn.qk
 src/models/sign-in/credentials/credentialEnvSpellings.ts -> mercury/models/sign-in/credentials/credentialEnvSpellings.qk (key hosts' and sign-ins' own variables join when accounts ports them)
 src/models/usage/usageActivity.ts -> mercury/models/usage/usageActivity.qk
 src/models/usage/sessionCost.ts -> mercury/models/usage/sessionCost.qk (NotYet inside)
@@ -269,7 +281,7 @@ src/models/roads/modelRegistry.ts -> mercury/models/roads/modelRegistry.qk (the 
 src/models/roads/providerAdapter.ts -> skipped (26 adapters folded into laneRoads.qk and modelRegistry.qk)
 src/models/roads/signInRefusal.ts -> mercury/models/roads/signInRefusal.qk
 src/models/roads/openaicompat/compatAccounts.ts -> mercury/models/roads/openaicompat/compatAccounts.qk (NotYet inside: compatCatalogue's listed ids; a rented machine's words wait on hosting/store)
-src/models/sign-in/slot/store.ts -> mercury/models/sign-in/slot/slotStore.qk (NotYet inside: a stored or named slot login)
+src/models/sign-in/slot/store.ts -> mercury/models/sign-in/slot/slotStore.qk (the token in the secrets store, the facts in .signin-<id>-auth.json)
 src/models/sign-in/slot/switch.ts -> mercury/models/sign-in/slot/slotStore.qk
 src/models/catalogue/modelFamilies.ts -> mercury/models/catalogue/modelFamilies.qk
 src/models/catalogue/modelAllowlist.ts -> mercury/models/catalogue/modelAllowlist.qk

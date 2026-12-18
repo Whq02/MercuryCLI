@@ -1,0 +1,128 @@
+type Asking = { label: string, hint: string, masked: bool, optional: bool, choices: string[][] }
+
+type Page = { url: string, code: string, waits: bool }
+
+type Done = { ok: bool, stopped: bool, receipt: string }
+
+type View = { id: string, title: string, note: string, said: string[], page: Page | null, asking: Asking | null, done: Done | null }
+
+let view: View = { id: "", title: "", note: "", said: [], page: null, asking: null, done: null }
+let live = false
+let stop = false
+let waiting = false
+let orBrowser = false
+let taken: string | null = null
+let saidBeforeAsking = 0
+
+door function begin(signIn: signInList.SignIn) {
+  const note = signIn.note
+  view = { id: signIn.id, title: `${signIn.label} \u{2014} ${signIn.how}`, note: note == null ? "" : `${signIn.label} \u{2014} ${note}`, said: [], page: null, asking: null, done: null }
+  live = true
+  stop = false
+  waiting = false
+  taken = null
+  saidBeforeAsking = 0
+}
+
+door function said(words: string) {
+  if (!stop) {
+    view = { ...view, said: [...view.said, words] }
+  }
+}
+
+door function opened(url: string, code: string) {
+  if (!stop) {
+    view = { ...view, page: { url, code, waits: true } }
+  }
+}
+
+door function asking(field: Asking, browser: bool) {
+  const page = view.page
+  const beside = browser ? page : page == null || page.code != "" ? null : { ...page, waits: false }
+  saidBeforeAsking = view.said.length
+  orBrowser = browser
+  waiting = true
+  taken = null
+  if (!stop) {
+    view = { ...view, page: beside, asking: field }
+  }
+}
+
+door function answer(text: string): bool {
+  const field = view.asking
+  if (!waiting || field == null || (text.trim() == "" && !field.optional)) {
+    return false
+  }
+  waiting = false
+  taken = text
+  view = { ...view, asking: null, page: orBrowser ? null : view.page }
+  return true
+}
+
+door function take(): string | null {
+  const got = taken
+  taken = null
+  return got
+}
+
+door function withdraw() {
+  if (waiting) {
+    waiting = false
+    view = { ...view, asking: null, page: null }
+  }
+}
+
+door function stopNow() {
+  stop = true
+}
+
+door function stopping(): bool {
+  return stop
+}
+
+door function finished(ok: bool, stopped: bool, words: string) {
+  live = false
+  waiting = false
+  if (!stop) {
+    view = { ...view, asking: null, page: null, done: { ok, stopped, receipt: [...view.said.slice(saidBeforeAsking), words].join(" ") } }
+  }
+}
+
+door function current(): View {
+  return view
+}
+
+door function running(): bool {
+  return live
+}
+
+function lines(v: View, brief: bool): string[] {
+  const done = v.done
+  if (done != null) {
+    return [done.receipt]
+  }
+  const page = v.page
+  const nothing: string[] = []
+  const visit = page == null ? nothing : brief && page.waits ? [page.url] : ["If nothing opened, visit:", page.url]
+  const shown = page == null ? nothing : !page.waits ? (v.asking == null ? nothing : visit) : page.code == "" ? ["Finish signing in in the browser.", ...visit] : ["On the sign-in page, enter this code:", `    ${page.code}`, ...visit]
+  let out: string[] = v.note == "" ? [] : [v.note]
+  for (const line of v.said) {
+    out.push(line)
+  }
+  for (const line of shown) {
+    out.push(line)
+  }
+  if (!(page?.waits ?? false) && v.asking == null) {
+    out.push("Signing in\u{2026}")
+  }
+  return out
+}
+
+function legend(v: View, typed: int): string {
+  const field = v.asking
+  if (field != null && field.choices.length > 0) {
+    return "\u{2191}\u{2193} move \u{b7} \u{21b5} pick \u{b7} esc stop"
+  }
+  const copy = (v.page?.waits ?? false) && typed == 0 ? "c copy url \u{b7} " : ""
+  return `${field != null ? "\u{21b5} next \u{b7} " : ""}${copy}esc stop`
+}

@@ -1,0 +1,86 @@
+const REFRESH_SKEW_MS = 120000
+
+type Fresh = { login: slotSignIn.Login | null, source: string, trouble: string, refusal: string }
+
+type Renewal = { login: slotSignIn.Login, trouble: string, dead: string }
+
+let dead: Map<string, string> = new Map()
+
+door function buried(token: string): string | null {
+  return dead.get(credentialIdentity.credentialFingerprint(token))
+}
+
+door function bury(token: string, words: string) {
+  dead.set(credentialIdentity.credentialFingerprint(token), words)
+}
+
+function refused(words: string): Fresh {
+  return { login: null, source: "", trouble: "", refusal: words }
+}
+
+function fresh(login: slotSignIn.Login, now: int): bool {
+  const lasts = login.expiresAtMs ?? 0
+  return lasts == 0 || lasts > now + REFRESH_SKEW_MS
+}
+
+function renewed(signIn: signInList.SignIn, standing: slotSignIn.Login, force: bool): Renewal uses files, shell, network, clock, secrets {
+  const again = slotStore.storedSignIn(signIn.id)
+  const login = again?.login ?? standing
+  if (!force && again != null && fresh(login, clock.now())) {
+    return { login, trouble: "", dead: "" }
+  }
+  const exchange = signIn.refresh
+  if (exchange == null) {
+    return { login, trouble: "", dead: "" }
+  }
+  const pair = login.refreshToken ?? login.accessToken
+  const known = buried(pair)
+  if (known != null) {
+    return { login, trouble: "", dead: known }
+  }
+  slotScrub.holdLogin(login)
+  const run: slotSignIn.Run = { id: signIn.id, label: signIn.label, card: false, fields: login.fields ?? new Map() }
+  try {
+    const answered = exchange(login, run)
+    const next: slotSignIn.Login = { accessToken: answered.accessToken, refreshToken: answered.refreshToken ?? login.refreshToken, expiresAtMs: answered.expiresAtMs, who: answered.who ?? login.who, fields: answered.fields ?? login.fields, secrets: answered.secrets ?? login.secrets }
+    slotScrub.holdLogin(next)
+    return { login: next, trouble: slotStore.writeSignIn(signIn.id, next, null), dead: "" }
+  } catch (e: slotSignIn.Ended) {
+    const words = slotScrub.clean(e.message)
+    bury(pair, words)
+    return { login, trouble: "", dead: words }
+  } catch (e: slotSignIn.Failed) {
+    return { login, trouble: slotScrub.clean(e.message), dead: "" }
+  } catch (e: slotSignIn.Stopped) {
+    return { login, trouble: "the renewal was stopped", dead: "" }
+  }
+}
+
+function freshSignIn(signIn: signInList.SignIn, force: bool): Fresh uses files, shell, network, clock, secrets {
+  const standing = slotStore.standingSignIn(signIn)
+  const login = standing.login
+  if (standing.state == "absent" || login == null) {
+    return refused(slotWords.absentWords(signIn))
+  }
+  if (standing.state == "ended") {
+    return refused(slotWords.endedWords(signIn, ""))
+  }
+  if (standing.source == "env" || signIn.refresh == null || (!force && fresh(login, clock.now()))) {
+    return { login, source: standing.source, trouble: "", refusal: "" }
+  }
+  let outcome: Renewal = { login, trouble: "another Mercury is renewing it", dead: "" }
+  try {
+    const held = storeLock.acquire(slotStore.signInStorePath(signIn.id), `${signIn.label}'s sign-in`)
+    outcome = renewed(signIn, login, force)
+    storeLock.release(held)
+  } catch (e: storeLock.LockBusy) {
+  }
+  if (outcome.dead != "") {
+    return refused(slotWords.endedWords(signIn, outcome.dead))
+  }
+  const lasts = outcome.login.expiresAtMs ?? 0
+  if (outcome.trouble == "" || lasts == 0 || lasts > clock.now()) {
+    return { login: outcome.login, source: "stored", trouble: outcome.trouble, refusal: "" }
+  }
+  return refused(`${signIn.label} could not renew its sign-in (${outcome.trouble}) and its token has run out: try again, or ${slotWords.signInDoor(signIn.id)} signs in again.`)
+}

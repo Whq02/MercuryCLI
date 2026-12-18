@@ -1,0 +1,98 @@
+const REQUEST_DEADLINE_MS = 15000
+const SLEEP_STEP_MS = 100
+
+let live: Map<string, string> = new Map()
+let lent = false
+
+door function fresh() {
+  live = new Map()
+  lent = false
+}
+
+door function learn(name: string, value: string) {
+  live.set(name, value)
+}
+
+door function liveFields(): Map<string, string> {
+  return live
+}
+
+door function borrowed(): bool {
+  return lent
+}
+
+door function borrowing() {
+  lent = true
+}
+
+function fieldsOf(run: slotSignIn.Run): Map<string, string> {
+  return run.card ? liveFields() : run.fields
+}
+
+function signInOf(run: slotSignIn.Run): signInList.SignIn fails slotSignIn.Failed {
+  const signIn = signInList.signInOf(run.id)
+  if (signIn == null) {
+    fail slotSignIn.Failed { message: `${run.label} is not a sign-in Mercury offers.` }
+  }
+  return signIn
+}
+
+function stillOn(run: slotSignIn.Run) fails slotSignIn.Stopped {
+  if (run.card && slotCard.stopping()) {
+    fail slotSignIn.Stopped
+  }
+}
+
+function sent(run: slotSignIn.Run, method: string, url: string, headers: Map<string, string>, body: string, follow: bool): slotSignIn.Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  stillOn(run)
+  const answer = slotReach.signInFetch(signInOf(run), fieldsOf(run), method, url, headers, body, follow, REQUEST_DEADLINE_MS)
+  stillOn(run)
+  if (answer.status == 0) {
+    fail slotSignIn.Failed { message: answer.error }
+  }
+  return { status: answer.status, text: answer.body, headers: answer.headers }
+}
+
+function fetch(run: slotSignIn.Run, method: string, url: string, headers: Map<string, string>, body: string): slotSignIn.Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  return sent(run, method, url, headers, body, true)
+}
+
+function fetchManual(run: slotSignIn.Run, method: string, url: string, headers: Map<string, string>, body: string): slotSignIn.Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  return sent(run, method, url, headers, body, false)
+}
+
+function sleep(run: slotSignIn.Run, ms: int) uses clock fails slotSignIn.Stopped {
+  if (!run.card) {
+    clock.sleep(ms)
+    return
+  }
+  let left = ms
+  while (left > 0) {
+    stillOn(run)
+    clock.sleep(min(SLEEP_STEP_MS, left))
+    left -= SLEEP_STEP_MS
+  }
+  stillOn(run)
+}
+
+function now(): int uses clock {
+  return clock.now()
+}
+
+function secret(value: string) {
+  slotScrub.hold(value)
+}
+
+function field(run: slotSignIn.Run, name: string, value: string) {
+  if (run.card) {
+    learn(name, value)
+  }
+}
+
+function declared(signIn: signInList.SignIn): string[] {
+  return (signIn.env ?? []).concat(signIn.sharedEnv ?? []).concat(signIn.plainEnv ?? [])
+}
+
+function env(run: slotSignIn.Run, name: string): string | null uses shell fails slotSignIn.Failed {
+  return declared(signInOf(run)).includes(name) ? shell.env(name) : null
+}

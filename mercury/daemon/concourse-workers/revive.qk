@@ -98,7 +98,7 @@ function attachYieldConcourseSession(sessionId: string, by: string): ConcourseAt
   return out
 }
 
-function respawnSpecOf(rec: concourseRecord.ConcourseWorkerRecordV1): headlessRun.RunnerChildSpec uses files, shell, clock, random, screen, secrets fails providerUsage.NotYet {
+function respawnSpecOf(rec: concourseRecord.ConcourseWorkerRecordV1): headlessRun.RunnerChildSpec uses files, shell, clock, random, screen, secrets {
   return spec.buildConcourseWorkerSpec({
     runnerId: rec.runnerId, sessionId: rec.sessionId, workspaceId: rec.workspaceId, modelKey: rec.modelKey, modelSignOuts: providerUsage.carriedSignOuts(rec.modelKey, rec.modelSignOuts), keyless: false, effort: rec.effort,
     title: rec.title, resume: true, cwd: rec.worktreePath ?? rec.workspaceId, permissionMode: null, permissionModeTyped: false, bypassConsent: false, runnerArgv: rec.runnerArgv ?? [], warm: false, kit: seatKit.kitOf(rec),
@@ -106,7 +106,7 @@ function respawnSpecOf(rec: concourseRecord.ConcourseWorkerRecordV1): headlessRu
   })
 }
 
-function detachRespawnConcourseSession(sessionId: string, mintedAtMs: int | null): ConcourseDetachOutcome uses files, shell, screen, network, clock, random, secrets fails providerUsage.NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+function detachRespawnConcourseSession(sessionId: string, mintedAtMs: int | null): ConcourseDetachOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
   const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
   if (rec == null) {
     return { outcome: "refused", runnerId: "", pid: null, reason: "unknown-session", detail: "" }
@@ -172,7 +172,7 @@ function refusedRevive(reason: string, detail: string): ConcourseReviveOutcome {
   return { outcome: "refused", runnerId: "", pid: null, reason, detail }
 }
 
-function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOptions): ConcourseReviveOutcome uses files, shell, screen, network, clock, random, secrets fails providerUsage.NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOptions): ConcourseReviveOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
   const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
   if (rec == null) {
     return refusedRevive("unknown-session", "")

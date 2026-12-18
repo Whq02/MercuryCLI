@@ -1,0 +1,33 @@
+type Login = { accessToken: string, refreshToken?: string, expiresAtMs?: int, who?: string, fields?: Map<string, string>, secrets?: Map<string, string> }
+
+type SignInField = { name: string, label: string, hint?: string, secret?: "masked" | "one-time-code", optional?: bool, choices?: string[][], unasked?: string }
+
+type SignInModel = { id: string, contextWindow?: int, maxOutputTokens?: int, images?: bool, efforts?: string[] }
+
+type SignInWire = { baseUrl: string, dialect: "chat-completions" | "responses", headers?: Map<string, string>, models: SignInModel[], liveList: bool, skip?: string[] }
+
+type Run = { id: string, label: string, card: bool, fields: Map<string, string> }
+
+type Answer = { status: int, text: string, headers: Map<string, string> }
+
+type Polled = { state: "pending" | "slow-down" | "granted", intervalMs?: int, value?: json.Value }
+
+type DeviceGrant = { deviceUrl: string, tokenUrl: string, clientId: string, scope?: string, pkce?: bool, headers?: Map<string, string> }
+
+type Loopback = { host: string, port: int, path: string, anyPort?: bool }
+
+type BrowserGrant = { authorizeUrl: string, tokenUrl: string, clientId: string, scope?: string, loopback?: Loopback, redirectUri?: string, pkce?: bool, authorizeParams?: string[][], tokenParams?: string[][], tokenBody?: "json" }
+
+type GrantCode = { code: string, state: string, redirectUri: string, verifier?: string }
+
+type GrantAnswer = { login: Login, body: json.Value, redirectUri: string }
+
+type RefreshGrant = { tokenUrl: string, clientId: string, scope?: string, headers?: Map<string, string>, tokenParams?: string[][], tokenBody?: "json" }
+
+failure Failed { message: string }
+
+failure Ended { message: string }
+
+failure Stopped
+
+const STOPPED_WORDS = "The sign-in was stopped; nothing was stored."

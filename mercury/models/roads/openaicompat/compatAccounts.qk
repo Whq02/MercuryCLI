@@ -1,6 +1,6 @@
 failure NotYet { asked: string }
 
-type CompatKey = { key: string, source: "env" | "stored", envName?: string }
+type CompatKey = { key: string, source: "env" | "stored", envName?: string, signedIn?: string, since?: int }
 
 type CompatAccount = { kind: "api-key" | "keyless", label: string, keySource?: "env" | "stored" }
 
@@ -92,7 +92,7 @@ function storedCompatKeyNames(configured: compatEndpoints.CompatEndpoint[]): str
   return names
 }
 
-function configuredCompatEndpoints(): compatEndpoints.CompatEndpoint[] uses files, shell, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+function configuredCompatEndpoints(): compatEndpoints.CompatEndpoint[] uses files, shell, secrets fails compatEndpoints.CompatSettingsError {
   const configured = compatEndpoints.configuredCompatEndpoints()
   if (configured.some(endpoint => !endpoint.named)) {
     return configured
@@ -130,7 +130,7 @@ function configuredCompatEndpoints(): compatEndpoints.CompatEndpoint[] uses file
   return configured.filter(endpoint => !chosen.includes(endpoint.name)).concat(hosts).concat(signedIn)
 }
 
-function resolveCompatSlotConfig(name: string): CompatSlotConfig | null uses files, shell, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+function resolveCompatSlotConfig(name: string): CompatSlotConfig | null uses files, shell, secrets fails compatEndpoints.CompatSettingsError {
   const endpoint = configuredCompatEndpoints().find(entry => entry.name == name)
   return endpoint == null ? null : { baseUrl: endpoint.baseUrl, label: endpoint.label, models: endpoint.models }
 }
@@ -182,16 +182,16 @@ function compatModelEndpointIn(model: string, endpoints: compatEndpoints.CompatE
   return slot != null && names.inner != "" ? { endpoint: slot, wireId: names.inner } : null
 }
 
-function compatModelEndpoint(model: string): CompatResolved | null uses files, shell, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+function compatModelEndpoint(model: string): CompatResolved | null uses files, shell, secrets fails compatEndpoints.CompatSettingsError {
   return compatModelEndpointIn(model, configuredCompatEndpoints())
 }
 
-function compatChatCompletionsUrl(name: string): string | null uses files, shell, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+function compatChatCompletionsUrl(name: string): string | null uses files, shell, secrets fails compatEndpoints.CompatSettingsError {
   const config = resolveCompatSlotConfig(name)
   return config == null ? null : `${config.baseUrl}/chat/completions`
 }
 
-function resolveCompatApiKey(name: string): CompatKey | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+function resolveCompatApiKey(name: string): CompatKey | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
   if (name == "default") {
     const slotKey = envValue("MERCURY_COMPAT_API_KEY")
     if (slotKey != null) {
@@ -200,8 +200,13 @@ function resolveCompatApiKey(name: string): CompatKey | null uses files, shell, 
   } else {
     const signIn = builtInSignIn(name)
     if (signIn != null) {
-      slotStore.absent(signIn)
-      return null
+      const standing = slotStore.standingSignIn(signIn)
+      const login = standing.login
+      if (standing.state != "signed-in" || login == null) {
+        return null
+      }
+      const env = standing.source == "env"
+      return { key: login.accessToken, source: env ? "env" : "stored", envName: env ? standing.envName : null, signedIn: slotStore.signedInWords(signIn, login, standing.borrowed), since: env ? null : standing.since }
     }
   }
   const envName = compatKeyEnvName(name)
@@ -222,10 +227,10 @@ function resolveCompatApiKey(name: string): CompatKey | null uses files, shell, 
   return stored == null ? null : { key: stored, source: "stored" }
 }
 
-function compatEndpointAccount(endpoint: compatEndpoints.CompatEndpoint): CompatAccount | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+function compatEndpointAccount(endpoint: compatEndpoints.CompatEndpoint): CompatAccount | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
   const key = resolveCompatApiKey(endpoint.name)
   if (key != null) {
-    return { kind: "api-key", label: key.source == "env" ? `${endpoint.label} \u{2014} ${key.envName ?? ""} (env)` : `${endpoint.label} \u{2014} API key (stored, auth-scoped)`, keySource: key.source }
+    return { kind: "api-key", label: key.source == "env" ? `${endpoint.label} \u{2014} ${key.envName ?? ""} (env)` : `${endpoint.label} \u{2014} ${key.signedIn ?? "API key (stored, auth-scoped)"}`, keySource: key.source }
   }
   if ((endpoint.builtIn ?? false) || providerKeyCommand.configuredProviderKeyCommand(`compat:${endpoint.name}`) != null) {
     return null
@@ -233,7 +238,7 @@ function compatEndpointAccount(endpoint: compatEndpoints.CompatEndpoint): Compat
   return { kind: "keyless", label: `${endpoint.label} \u{2014} no key (local/auth-free endpoint)` }
 }
 
-function resolveCompatAccount(name: string | null): CompatAccount | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+function resolveCompatAccount(name: string | null): CompatAccount | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
   for (const endpoint of configuredCompatEndpoints()) {
     if (name != null && endpoint.name != name) {
       continue
@@ -246,7 +251,7 @@ function resolveCompatAccount(name: string | null): CompatAccount | null uses fi
   return null
 }
 
-function compatOnSharedVariable(): CompatShared uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+function compatOnSharedVariable(): CompatShared uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
   let shared: string[] = []
   let others = 0
   for (const endpoint of configuredCompatEndpoints()) {
@@ -260,7 +265,7 @@ function compatOnSharedVariable(): CompatShared uses files, shell, clock, random
   return { alone: shared.length > 0 && others == 0, endpoints: shared }
 }
 
-function compatSharedHolds(shared: CompatShared, model: string): bool uses files, shell, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+function compatSharedHolds(shared: CompatShared, model: string): bool uses files, shell, secrets fails compatEndpoints.CompatSettingsError {
   if (shared.endpoints.length == 0) {
     return false
   }
@@ -268,7 +273,7 @@ function compatSharedHolds(shared: CompatShared, model: string): bool uses files
   return found != null && shared.endpoints.includes(found.endpoint.name)
 }
 
-function compatSharedVariableSignIn(model: string): CompatSharedSignIn | null uses files, shell fails slotStore.NotYet {
+function compatSharedVariableSignIn(model: string): CompatSharedSignIn | null uses files, shell, secrets {
   const name = compatModelNames(model)?.name
   const signIn = name == null ? null : builtInSignIn(name)
   if (signIn == null || (signIn.sharedEnv ?? []).length == 0) {
@@ -277,11 +282,11 @@ function compatSharedVariableSignIn(model: string): CompatSharedSignIn | null us
   return { id: signIn.id, label: signIn.label, variable: slotStore.sharedVariableAlone(signIn) }
 }
 
-function isCompatEndpointCredentialed(endpoint: compatEndpoints.CompatEndpoint): bool uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+function isCompatEndpointCredentialed(endpoint: compatEndpoints.CompatEndpoint): bool uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
   return compatEndpointAccount(endpoint) != null
 }
 
-function isCompatModelCredentialed(model: string): bool uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+function isCompatModelCredentialed(model: string): bool uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
   const endpoints = configuredCompatEndpoints()
   if (model == "openai-compat") {
     for (const endpoint of endpoints) {
@@ -295,7 +300,7 @@ function isCompatModelCredentialed(model: string): bool uses files, shell, clock
   return resolved != null && compatEndpointAccount(resolved.endpoint) != null
 }
 
-function compatRefusalEndpoint(model: string | null): string | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet {
+function compatRefusalEndpoint(model: string | null): string | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
   const endpoints = configuredCompatEndpoints()
   if (model != null && model != "openai-compat") {
     const resolved = compatModelEndpointIn(model, endpoints)
@@ -309,7 +314,7 @@ function compatRefusalEndpoint(model: string | null): string | null uses files, 
   return null
 }
 
-function compatSlotModelIds(): string[] uses files, shell, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet | NotYet {
+function compatSlotModelIds(): string[] uses files, shell, secrets fails compatEndpoints.CompatSettingsError | NotYet {
   let ids: string[] = []
   for (const endpoint of configuredCompatEndpoints()) {
     if (endpoint.models.length == 0) {
@@ -322,7 +327,7 @@ function compatSlotModelIds(): string[] uses files, shell, secrets fails compatE
   return ids
 }
 
-function compatModelRefusal(model: string): string | null uses files, shell, secrets fails compatEndpoints.CompatSettingsError | slotStore.NotYet | NotYet {
+function compatModelRefusal(model: string): string | null uses files, shell, secrets, clock fails compatEndpoints.CompatSettingsError | NotYet   {
   const resolved = compatModelEndpoint(model)
   if (resolved == null) {
     const inner = model.trim().toLowerCase().startsWith(idSpaces.COMPAT_MODEL_PREFIX) ? model.trim().slice(idSpaces.COMPAT_MODEL_PREFIX.length) : ""
@@ -337,7 +342,7 @@ function compatModelRefusal(model: string): string | null uses files, shell, sec
     }
     const signIn = named == null ? null : signInList.signInOf(named)
     if (signIn != null) {
-      return slotStore.neededWords(signIn, model)
+      return slotWords.neededWords(signIn, model)
     }
     return `Model '${model}' has no configured endpoint in compatProvider; mercury://models lists the available endpoint models.`
   }

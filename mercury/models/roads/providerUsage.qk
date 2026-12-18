@@ -807,7 +807,6 @@ function usageCreditsLine(credits: UsageCreditsView | null, now: int): string | 
   return words == null ? null : `credits ${words}`
 }
 
-failure NotYet { asked: string }
 
 type SignOutCounted = { name: string, family: string, label: string, variable: string | null, userWord: bool }
 
@@ -830,13 +829,9 @@ function compatEndpointNamed(modelId: string): string | null {
   return slash >= 1 && slash < inner.length - 1 ? inner.slice(0, slash) : null
 }
 
-function endpointCounted(modelId: string): SignOutCounted | null fails NotYet {
-  const named = compatEndpointNamed(modelId)
-  const signIn = named == null ? null : signInList.signInOf(named)
-  if (signIn == null || (signIn.sharedEnv ?? []).length == 0) {
-    return null
-  }
-  fail NotYet { asked: `sign-in/slot/store.sharedVariableAlone for ${signIn.id}` }
+function endpointCounted(modelId: string): SignOutCounted | null uses files, shell, secrets {
+  const signIn = compatAccounts.compatSharedVariableSignIn(modelId)
+  return signIn == null ? null : { name: credentialEnvSpellings.endpointSignOutName(signIn.id), family: "openai-compat", label: signIn.label, variable: signIn.variable, userWord: switchStands("openai-compat") }
 }
 
 function familyCounted(modelId: string): SignOutCounted | null uses files, shell, secrets {
@@ -847,7 +842,7 @@ function familyCounted(modelId: string): SignOutCounted | null uses files, shell
   return { name: family, family, label: routeLaw.providerDisplayName(family), variable: credentialEnvSpellings.sharedVariableSet(family), userWord: userWordStands(family) }
 }
 
-function signOutCounted(modelId: string): SignOutCounted | null uses files, shell, secrets fails NotYet {
+function signOutCounted(modelId: string): SignOutCounted | null uses files, shell, secrets {
   return endpointCounted(modelId) ?? familyCounted(modelId)
 }
 
@@ -855,28 +850,28 @@ function signedOutSinceChoice(counted: SignOutCounted, signOutsAtChoice: int): b
   return counted.variable != null && signOutsAtChoice != signInLedger.signOutCount(counted.name) && !counted.userWord
 }
 
-function choiceSignOuts(modelId: string): int | null uses files, shell, secrets fails NotYet {
+function choiceSignOuts(modelId: string): int | null uses files, shell, secrets {
   const counted = signOutCounted(modelId)
   return counted == null ? null : signInLedger.signOutCount(counted.name)
 }
 
-function withdrawnChoiceFamily(modelId: string, signOutsAtChoice: int | null): string | null uses files, shell, secrets fails NotYet {
+function withdrawnChoiceFamily(modelId: string, signOutsAtChoice: int | null): string | null uses files, shell, secrets {
   const counted = signOutCounted(modelId)
   return counted != null && signedOutSinceChoice(counted, signOutsAtChoice ?? 0) ? counted.family : null
 }
 
-function carriedSignOuts(modelId: string, signOuts: int | null): int | null uses files, shell, secrets fails NotYet {
+function carriedSignOuts(modelId: string, signOuts: int | null): int | null uses files, shell, secrets {
   return signOutCounted(modelId) == null ? null : signOuts ?? 0
 }
 
-function recordDefaultPickOf(modelId: string) uses files, shell, clock, random, screen, secrets fails NotYet {
+function recordDefaultPickOf(modelId: string) uses files, shell, clock, random, screen, secrets {
   const counted = signOutCounted(modelId)
   if (counted != null) {
     signInLedger.recordDefaultPick(counted.name)
   }
 }
 
-function withdrawnRequestFamily(modelId: string, named: processState.ModelChoice | null): string | null uses files, shell, secrets fails NotYet {
+function withdrawnRequestFamily(modelId: string, named: processState.ModelChoice | null): string | null uses files, shell, secrets {
   const counted = signOutCounted(modelId)
   if (counted == null) {
     return null
@@ -894,17 +889,17 @@ function signOutLabel(modelId: string, counted: SignOutCounted | null): string {
   return counted?.label ?? (family == null ? modelId : routeLaw.providerDisplayName(family))
 }
 
-function withdrawnChoiceWords(modelId: string, chosen: string): string uses files, shell, secrets fails NotYet {
+function withdrawnChoiceWords(modelId: string, chosen: string): string uses files, shell, secrets {
   const counted = signOutCounted(modelId)
   return `${signOutLabel(modelId, counted)} was signed out after ${chosen} was chosen, and ${counted?.variable ?? "its key variable"} is set, not a sign-in`
 }
 
-function passedOverDefaultWords(modelId: string): string uses files, shell, secrets fails NotYet {
+function passedOverDefaultWords(modelId: string): string uses files, shell, secrets {
   const counted = signOutCounted(modelId)
   return `${counted?.variable ?? "its key variable"} is set, not a sign-in, and no pick of ${signOutLabel(modelId, counted)} is recorded since it was signed out`
 }
 
-function savedDefaultWithdrawn(setting: string): bool uses files, shell, secrets fails NotYet {
+function savedDefaultWithdrawn(setting: string): bool uses files, shell, secrets {
   let counted = endpointCounted(setting)
   if (counted == null && credentialEnvSpellings.sharedCredentialEnvVars().some(name => (shell.env(name) ?? "").trim() != "")) {
     counted = familyCounted(setting)

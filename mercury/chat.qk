@@ -497,6 +497,15 @@ door function history(): dialog.Turn[] {
   return app == null ? [] : app.state.history
 }
 
+door function unpop(view: string) {
+  if (app != null) {
+    const open = app.state.composer.popup
+    if (open != null && open.view == view) {
+      app.state.composer = { ...app.state.composer, popup: null }
+    }
+  }
+}
+
 door function popupOpen(view: string): bool {
   if (app == null) {
     return false

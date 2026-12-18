@@ -64,7 +64,7 @@ function fallbackOf(decision: computedDefault.ComputedDefault): bootBirthFacts.F
   return decision.source == "keyless" || provider == null ? null : { setting: decision.setting, family: provider, row: decision.row }
 }
 
-function passedOverDefaultNote(): string | null uses files, shell, secrets fails providerUsage.NotYet {
+function passedOverDefaultNote(): string | null uses files, shell, secrets {
   if (processState.getEngineModelOverride() != null || (flagRegistry.flagEnv("MERCURY_MODEL") ?? "") != "") {
     return null
   }
@@ -83,25 +83,21 @@ function birthModelForSignedInFamily(resolved: string | null, screenRoad: bool):
   if (!screenRoad) {
     return { setting: resolved, receipt: null }
   }
-  try {
-    const passedOver = passedOverDefaultNote()
-    if (passedOver != null || resolved == null) {
-      return { setting: resolved, receipt: passedOver }
-    }
-    if (!savedDefaultRoad(resolved)) {
-      return { setting: resolved, receipt: null }
-    }
-    const family = routeLaw.declaredRouteOf(resolved)
-    if (family == "local" || agyModel.isAgyModel(resolved)) {
-      return { setting: resolved, receipt: null }
-    }
-    const decision = computedDefault.computedDefault()
-    const considered = family != null && decision.considered.some(c => c.family == family)
-    const swap = bootBirthFacts.birthFallbackModel(family, family ?? resolved, considered, considered && family != null ? settledCatalogueRefusal(family) : null, fallbackOf(decision))
-    return swap == null ? { setting: resolved, receipt: null } : { setting: swap.setting, receipt: swap.receipt }
-  } catch (e: providerUsage.NotYet) {
+  const passedOver = passedOverDefaultNote()
+  if (passedOver != null || resolved == null) {
+    return { setting: resolved, receipt: passedOver }
+  }
+  if (!savedDefaultRoad(resolved)) {
     return { setting: resolved, receipt: null }
   }
+  const family = routeLaw.declaredRouteOf(resolved)
+  if (family == "local" || agyModel.isAgyModel(resolved)) {
+    return { setting: resolved, receipt: null }
+  }
+  const decision = computedDefault.computedDefault()
+  const considered = family != null && decision.considered.some(c => c.family == family)
+  const swap = bootBirthFacts.birthFallbackModel(family, family ?? resolved, considered, considered && family != null ? settledCatalogueRefusal(family) : null, fallbackOf(decision))
+  return swap == null ? { setting: resolved, receipt: null } : { setting: swap.setting, receipt: swap.receipt }
 }
 
 function str(words: string): json.Value {

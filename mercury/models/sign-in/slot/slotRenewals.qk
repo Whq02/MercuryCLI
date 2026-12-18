@@ -1,0 +1,108 @@
+const SLOW_DOWN_STEP_MS = 5000
+
+type Posted = { status: int, body: json.Value }
+
+function positiveMs(value: json.Value): int {
+  if (value != null && value.kind == "int") {
+    return value.int > 0 ? value.int * 1000 : 0
+  }
+  if (value != null && value.kind == "decimal") {
+    const seconds = float(value.literal)
+    return seconds != null && seconds > 0.0 ? Math.round(seconds * 1000.0) : 0
+  }
+  return 0
+}
+
+function pairs(params: Map<string, string>): string[][] {
+  let out: string[][] = []
+  for (const name in params) {
+    out.push([name, params.get(name) ?? ""])
+  }
+  return out
+}
+
+function post(run: slotSignIn.Run, url: string, params: Map<string, string>, asJson: bool, headers: Map<string, string>): Posted uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  let sent: Map<string, string> = { accept: "application/json", "content-type": asJson ? "application/json" : "application/x-www-form-urlencoded" }
+  for (const name in headers) {
+    sent.set(name, headers.get(name) ?? "")
+  }
+  const answer = slotIo.fetch(run, "POST", url, sent, asJson ? json.stringify(params) : percent.query(pairs(params)))
+  const parsed = wirecore.parse(answer.text)
+  const empty: Map<string, json.Value> = new Map()
+  return { status: answer.status, body: parsed != null && parsed.kind == "map" ? parsed : empty }
+}
+
+function refusedWith(answer: Posted): string {
+  const error = wirecore.at(answer.body, "error")
+  return `HTTP ${answer.status}${error != null && error.kind == "string" ? `, ${error.string}` : ""}`
+}
+
+function expiresInMs(value: json.Value): int {
+  if (value != null && value.kind == "string") {
+    const seconds = float(value.string.trim())
+    return value.string.trim() != "" && seconds != null && seconds > 0.0 ? Math.round(seconds * 1000.0) : 0
+  }
+  return positiveMs(value)
+}
+
+function loginOfAnswer(run: slotSignIn.Run, body: json.Value, before: slotSignIn.Login | null): slotSignIn.Login uses clock fails slotSignIn.Failed {
+  const accessToken = wirecore.text(body, "access_token")
+  if (accessToken == "") {
+    fail slotSignIn.Failed { message: `${run.label} answered with no token` }
+  }
+  const given = wirecore.text(body, "refresh_token")
+  const refreshToken = given != "" ? given : before?.refreshToken
+  slotIo.secret(accessToken)
+  if (refreshToken != null && refreshToken != "") {
+    slotIo.secret(refreshToken)
+  }
+  const lasts = expiresInMs(wirecore.at(body, "expires_in"))
+  const kept: slotSignIn.Login = before ?? { accessToken }
+  return { ...kept, accessToken, refreshToken, expiresAtMs: lasts > 0 ? slotIo.now() + lasts : null }
+}
+
+function wait(run: slotSignIn.Run, intervalMs: int, lifetimeMs: int, poll: () => slotSignIn.Polled uses shell, network, clock fails slotSignIn.Failed | slotSignIn.Stopped): json.Value uses shell, network, clock fails slotSignIn.Failed | slotSignIn.Stopped {
+  const deadline = slotIo.now() + lifetimeMs
+  let interval = intervalMs
+  while (true) {
+    const left = deadline - slotIo.now()
+    if (left <= 0) {
+      fail slotSignIn.Failed { message: `${run.label} was not approved before its code ran out; start the sign-in again.` }
+    }
+    slotIo.sleep(run, min(interval, left))
+    const answer = poll()
+    if (answer.state == "granted") {
+      return answer.value
+    }
+    if (answer.state == "slow-down") {
+      interval = answer.intervalMs ?? interval + SLOW_DOWN_STEP_MS
+    }
+  }
+}
+
+function renew(run: slotSignIn.Run, grant: slotSignIn.RefreshGrant, login: slotSignIn.Login): slotSignIn.Login uses clock, network fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
+  const refreshToken = login.refreshToken ?? ""
+  if (refreshToken == "") {
+    fail slotSignIn.Ended { message: "no refresh token was given" }
+  }
+  let params: Map<string, string> = new Map()
+  for (const pair of grant.tokenParams ?? []) {
+    params.set(pair[0], pair[1])
+  }
+  params.set("grant_type", "refresh_token")
+  params.set("refresh_token", refreshToken)
+  params.set("client_id", grant.clientId)
+  const scope = grant.scope ?? ""
+  if (scope != "") {
+    params.set("scope", scope)
+  }
+  const answer = post(run, grant.tokenUrl, params, grant.tokenBody == "json", grant.headers ?? new Map())
+  const error = wirecore.at(answer.body, "error")
+  if (answer.status == 200 && error == null) {
+    return loginOfAnswer(run, answer.body, login)
+  }
+  if (answer.status >= 400 && answer.status < 500 && error != null && error.kind == "string" && error.string == "invalid_grant") {
+    fail slotSignIn.Ended { message: refusedWith(answer) }
+  }
+  fail slotSignIn.Failed { message: refusedWith(answer) }
+}

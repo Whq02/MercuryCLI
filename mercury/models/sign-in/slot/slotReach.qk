@@ -1,0 +1,130 @@
+const REDIRECT_STATUSES = [301, 302, 303, 307, 308]
+const REDIRECT_CEILING = 5
+const CARRIED_TO_ANOTHER_ORIGIN = ["accept", "accept-language", "user-agent"]
+const BODY_HEADERS = ["content-type", "content-length", "content-encoding", "content-language", "content-location"]
+
+function labelFits(label: string, last: bool): bool {
+  if (label == "") {
+    return false
+  }
+  for (let i = 0; i < label.length; i += 1) {
+    const c = label[i]
+    const letter = c >= "a" && c <= "z"
+    const digit = c >= "0" && c <= "9"
+    if (!letter && !digit && c != "-") {
+      return false
+    }
+    if (i == 0 && (last ? !letter : !(letter || digit))) {
+      return false
+    }
+  }
+  return last || label[label.length - 1] != "-"
+}
+
+function hostPattern(wanted: string): bool {
+  const wild = wanted.startsWith("*.")
+  const labels = (wild ? wanted.slice(2) : wanted).split(".")
+  if (labels.length < 2) {
+    return false
+  }
+  for (let i = 0; i < labels.length; i += 1) {
+    if (!labelFits(labels[i], i == labels.length - 1)) {
+      return false
+    }
+  }
+  return true
+}
+
+function hostMatches(host: string, pattern: string): bool {
+  const wanted = pattern.toLowerCase()
+  if (!hostPattern(wanted)) {
+    return false
+  }
+  return wanted.startsWith("*.") ? host.endsWith(wanted.slice(1)) : host == wanted
+}
+
+function hostOf(url: webUrl.Url): string {
+  return url.port == "" ? url.hostname : `${url.hostname}:${url.port}`
+}
+
+function hostsOf(signIn: signInList.SignIn, fields: Map<string, string>): string[] {
+  const hosts = signIn.hosts
+  return hosts == null ? [] : hosts(fields)
+}
+
+function addressRefusal(signIn: signInList.SignIn, fields: Map<string, string>, address: string, scheme: string): string | null {
+  const url = webUrl.parse(address)
+  const hosts = hostsOf(signIn, fields)
+  if (url != null && url.protocol == scheme && url.username == "" && url.password == "" && hosts.some(pattern => hostMatches(url.hostname.toLowerCase(), pattern))) {
+    return null
+  }
+  const named = url == null ? "an address that is not a URL" : url.protocol != scheme ? `${url.protocol}//${hostOf(url)}, which is not ${scheme.slice(0, scheme.length - 1)}` : url.username != "" || url.password != "" ? `${hostOf(url)} with a user name in the address` : hostOf(url)
+  return `${signIn.label} would have been sent to ${named}, which is not one of its addresses (${hosts.join(", ")}); nothing was sent there.`
+}
+
+type Hop = { address: string, method: string, headers: Map<string, string>, body: string, refused: string }
+
+function nextHop(from: webUrl.Url, to: webUrl.Url, status: int, method: string, headers: Map<string, string>, body: string): Hop {
+  const asked = method.toUpperCase()
+  const crosses = webUrl.origin(to) != webUrl.origin(from)
+  let kept: Map<string, string> = new Map()
+  for (const name in headers) {
+    if (!crosses || CARRIED_TO_ANOTHER_ORIGIN.includes(name.toLowerCase())) {
+      kept.set(name, headers.get(name) ?? "")
+    }
+  }
+  if ((status == 303 && asked != "GET" && asked != "HEAD") || ((status == 301 || status == 302) && asked == "POST")) {
+    let plain: Map<string, string> = new Map()
+    for (const name in kept) {
+      if (!BODY_HEADERS.includes(name.toLowerCase())) {
+        plain.set(name, kept.get(name) ?? "")
+      }
+    }
+    return { address: webUrl.href(to), method: "GET", headers: plain, body: "", refused: "" }
+  }
+  if (body != "" && crosses) {
+    return { address: "", method, headers: kept, body, refused: `${hostOf(to)}, which would have been sent the request's body again` }
+  }
+  return { address: webUrl.href(to), method, headers: kept, body, refused: "" }
+}
+
+function signInFetch(signIn: signInList.SignIn, fields: Map<string, string>, method: string, address: string, headers: Map<string, string>, body: string, follow: bool, deadlineMs: int): fetchDeadline.Answered uses network fails slotSignIn.Failed {
+  let at = address
+  let asked = method
+  let sent = headers
+  let carried = body
+  for (let hop = 0; ; hop += 1) {
+    const refusal = addressRefusal(signIn, fields, at, "https:")
+    if (refusal != null) {
+      fail slotSignIn.Failed { message: refusal }
+    }
+    let wire: Map<string, string> = new Map()
+    let agent = false
+    for (const name in sent) {
+      wire.set(name, sent.get(name) ?? "")
+      agent = agent || name.toLowerCase() == "user-agent"
+    }
+    if (!agent) {
+      wire.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
+    }
+    const answer = fetchDeadline.fetchWithProviderDeadline(signIn.label, deadlineMs, asked, at, wire, carried)
+    const location = REDIRECT_STATUSES.includes(answer.status) ? answer.headers.get("location") : null
+    if (location == null || !follow) {
+      return answer
+    }
+    const from = webUrl.parse(at)
+    const to = from == null ? null : webUrl.resolve(location, from)
+    const elsewhere = to == null ? null : addressRefusal(signIn, fields, webUrl.href(to), "https:")
+    if (elsewhere != null) {
+      fail slotSignIn.Failed { message: elsewhere }
+    }
+    const next: Hop = to == null || from == null ? { address: "", method: asked, headers: sent, body: carried, refused: "an address that could not be read" } : hop < REDIRECT_CEILING ? nextHop(from, to, answer.status, asked, sent, carried) : { address: "", method: asked, headers: sent, body: carried, refused: "one address after another without end" }
+    if (next.refused != "") {
+      fail slotSignIn.Failed { message: `${signIn.label} answered HTTP ${answer.status} with a redirect to ${next.refused}; nothing more was sent.` }
+    }
+    at = next.address
+    asked = next.method
+    sent = next.headers
+    carried = next.body
+  }
+}

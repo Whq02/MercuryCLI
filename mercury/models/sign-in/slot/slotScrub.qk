@@ -1,0 +1,32 @@
+const SHORTEST_SECRET = 4
+
+let held: string[] = []
+
+door function hold(value: string | null) {
+  if (value != null && value.length >= SHORTEST_SECRET && !held.includes(value)) {
+    held.push(value)
+  }
+}
+
+function holdLogin(login: slotSignIn.Login) {
+  hold(login.accessToken)
+  hold(login.refreshToken)
+  const kept = login.secrets
+  if (kept != null) {
+    for (const name in kept) {
+      hold(kept.get(name))
+    }
+  }
+}
+
+door function known(): string[] {
+  return held
+}
+
+door function emptied() {
+  held = []
+}
+
+function clean(words: string): string {
+  return redactSecrets.redact(redactSecrets.createSecretRedactor(known()), words)
+}

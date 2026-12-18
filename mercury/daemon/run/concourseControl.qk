@@ -237,11 +237,7 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     const fresh = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
     if (fresh != null && fresh.attachedAt == null && !workerIdentity.workerPidAlive(fresh)) {
       let rev: revive.ConcourseReviveOutcome = { outcome: "refused", runnerId: "", pid: null, reason: "respawn-failed", detail: "" }
-      try {
-        rev = revive.reviveConcourseWorker(sessionId, by, revive.plainRevive(true))
-      } catch (e: providerUsage.NotYet) {
-        fail NotYet { asked: e.asked }
-      }
+      rev = revive.reviveConcourseWorker(sessionId, by, revive.plainRevive(true))
       if (rev.outcome == "applied") {
         seatRows.onSeatSpawned(rev.runnerId)
         const pid = rev.pid
@@ -375,16 +371,12 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
   }
   if (action == sessionVerbs.daemonAction("detach")) {
     const minted = protocol.number(raw, "mintedAtMs")
-    try {
-      const out = revive.detachRespawnConcourseSession(sessionId, minted == null ? null : Math.round(minted))
-      if (out.outcome == "applied") {
-        const pid = out.pid
-        return { outcome: "applied", detail: `${out.runnerId}${pid == null ? "" : ` pid ${pid}`}` }
-      }
-      return out.outcome == "noop" ? { outcome: "noop", detail: out.reason } : { outcome: "refused", detail: out.detail == "" ? out.reason : out.detail }
-    } catch (e: providerUsage.NotYet) {
-      fail NotYet { asked: e.asked }
+    const out = revive.detachRespawnConcourseSession(sessionId, minted == null ? null : Math.round(minted))
+    if (out.outcome == "applied") {
+      const pid = out.pid
+      return { outcome: "applied", detail: `${out.runnerId}${pid == null ? "" : ` pid ${pid}`}` }
     }
+    return out.outcome == "noop" ? { outcome: "noop", detail: out.reason } : { outcome: "refused", detail: out.detail == "" ? out.reason : out.detail }
   }
   fail NotYet { asked: `the session's ${action}` }
 }

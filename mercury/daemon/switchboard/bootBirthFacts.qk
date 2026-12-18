@@ -106,7 +106,7 @@ function screenBirthModel(): string | null uses files, shell, clock, random, scr
   }
   try {
     return compatAccounts.isCompatModelCredentialed(saved) ? saved : null
-  } catch (e: compatEndpoints.CompatSettingsError | slotStore.NotYet) {
+  } catch (e: compatEndpoints.CompatSettingsError) {
     return null
   }
 }
