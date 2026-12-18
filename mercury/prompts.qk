@@ -4090,7 +4090,7 @@ const PYTHON_DESTINATION_OUTSIDE = "the destination is outside the permitted Pyt
 const PYTHON_DESTINATION_EXISTS = "the destination exists but is not a regular workspace module; select a different .py file"
 const PYTHON_ROPE_OUTSIDE = "Rope edited a path outside the held Python sources"
 const PYTHON_MOVE_NOTHING = "Rope did not move a declaration between the requested modules; point at the name of a top-level declaration"
-function pythonChangedWhilePlanning(path: string): string { return `${path} changed while Rope was planning; retry` }
+function lspChangedWhilePlanning(path: string, planner: string): string { return `${path} changed while ${planner} was planning; retry` }
 const LSP_PURPOSE_PYTHON = "to apply this Python change"
 function lspRopePrefix(intent: string): string { return `Python ${intent} (Rope)\n` }
 function syntaxNoGrammar(language: string): string { return `no ${language} grammar is available` }
@@ -4115,3 +4115,23 @@ function goWindowsPath(rel: string, length: int, most: int): string { return `th
 function goNotUtf8(path: string): string { return `${path} is not UTF-8 text` }
 function goPointsOutside(path: string, local: string, real: string): string { return `${path} points to ${local}, outside the workspace at ${real} that a move copies` }
 function goCopyNotRemoved(folder: string, error: string): string { return `the private copy at ${folder} was not removed: ${error}` }
+const GO_NO_CONSTRAINT = "no build constraint"
+const GO_NO_PLATFORM_SUFFIX = "no platform suffix"
+function goplsCouldNotCheck(error: string): string { return `gopls could not check this file: ${error}` }
+function goConstrainedStillNames(path: string, name: string): string { return `${path} has build constraints and still names ${name}, which gopls left unchanged; gopls cannot check that build here` }
+const GOPLS_NO_SINGLE_EXTRACT = "gopls offers no single declaration to extract at this position"
+const GOPLS_MOVE_LATER = "moving a declaration into another package, an existing file or across the _test.go boundary needs gopls v0.25 or newer"
+function goplsNoMoveDeclaration(later: string): string { return `this gopls does not offer gopls.move_declaration; ${later}` }
+function goplsAsksDestination(later: string): string { return `this gopls asks for the destination of gopls.move_declaration interactively; ${later}` }
+const GO_NO_SERVER = "no language server claims the source file"
+const GO_TARGET_IGNORED = "name a .go target that does not start with _ or .; the go command ignores those files"
+function goSuffixChanges(suffix: string, test: bool): string { return `a different filename suffix can change the Go build; use a name such as helper${suffix}${test ? "_test" : ""}.go` }
+function goTargetOutside(real: string): string { return `the target is outside the Go workspace at ${real}` }
+const GOPLS_NOT_ONE_NEW_FILE = "gopls did not extract into one new file in the source package"
+function goplsEditedOutside(path: string): string { return `gopls edited ${path}, which is not part of the copied workspace` }
+const GOPLS_DID_NOT_MOVE = "gopls did not move a declaration from the source into the target"
+function goplsErrorsAfterMove(count: int, errors: string, more: bool): string { return `gopls reports ${count} error(s) after the move: ${errors}${more ? "; \u{2026}" : ""}` }
+function goConstraintsDiffer(donor: string, required: string, offered: string): string { return `${donor} builds with ${required} but the target with ${offered}; choose a target with the same build constraints` }
+function goCopyChanged(path: string): string { return `the private copy of ${path} changed while gopls planned the move` }
+const LSP_PURPOSE_GO = "to apply this Go move"
+const LSP_GO_PREFIX = "Go moveSymbol (gopls)\n"
