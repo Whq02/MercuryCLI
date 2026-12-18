@@ -137,3 +137,5 @@ src/permissions/rules/shadowedRuleDetection.ts -> mercury/permissions/rules/shad
 src/permissions/cards/CardQueuedWords.tsx -> mercury/permissions/cards/CardQueuedWords.qk
 src/permissions/cards/cardArrival.ts -> mercury/permissions/cards/cardArrival.qk (the keys are held for 400 ms after a card comes and a letter typed in that time goes to the waiting words, as the ones typed ahead of its first paint do; the request logging logs nothing: not needed)
 src/permissions/cards/RemotePathSubtitle.tsx -> mercury/permissions/cards/RemotePathSubtitle.qk
+src/permissions/cards/externalSeatAsk.ts -> mercury/permissions/cards/externalSeatAsk.qk (the ask carries no onSelect or onCancel: its answer goes back by its askId; the kind guard reads a string into the kind)
+src/permissions/cards/file-write/SqliteDeletePermissionRequest.tsx -> waits: the Write tool deleting a SQLite row waits for a SQLite writer (sqliteTargetPreview's line); until then no ask reaches this card
