@@ -3518,3 +3518,7 @@ function documentInvalidDoi(raw: string): string { return `Invalid DOI: ${raw}` 
 function crossrefStatus(status: int, doi: string, retry: string): string { return `Crossref ${status} for ${doi}${retry != "" ? `; retry after ${retry}` : ""}` }
 function crossrefNoTitle(doi: string): string { return `Crossref returned no title for ${doi}` }
 function citeDuplicate(id: string): string { return `Missing title or duplicate reference id: ${id}` }
+function noSuchTool(shownName: string, offeredNames: string): string { return `No such tool available: ${shownName}. It is not in this session's tool list \u{2014} call one of the tools you were given${offeredNames} (a ToolSearch query loads a deferred tool when one is offered).` }
+function loadRoadSentence(toolName: string): string { return `Load it with one call \u{2014} ToolSearch with query "select:${toolName}" \u{2014} then make this call again.` }
+function noSuchToolDeferredNear(shownName: string, closestName: string): string { return `No such tool available: ${shownName}. Did you mean \`${closestName}\`? It is a deferred tool this session has not loaded yet. ${loadRoadSentence(closestName)}` }
+function noSuchToolNear(shownName: string, closestName: string): string { return `No such tool available: ${shownName}. Did you mean \`${closestName}\`? Call it by that exact name.` }
