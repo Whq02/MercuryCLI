@@ -4,7 +4,7 @@ function authChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("local-engine", "Mercury's engine", "models/roads/local/helperModel.ts"),
     healthReport.waitsFor("provider-slots", "Provider slots", "models/roads/account-slots/providerSlots.ts"),
     { id: "model-lists", label: "Model lists", run: () => modelLists() },
-    healthReport.waitsFor("web-search-door", "Web search", "tools/engines/web-search/searchDoor.ts"),
+    { id: "web-search-door", label: "Web search", run: () => webSearchDoor() },
     { id: "extra-ca-certs", label: "Extra CA bundle", run: () => extraCaCerts() },
   ]
 }
@@ -26,4 +26,21 @@ function extraCaCerts(): healthReport.CheckResult uses files, shell {
   } catch {
     return { status: "warn", evidence: `NODE_EXTRA_CA_CERTS=${named} cannot be read`, fix: "Point NODE_EXTRA_CA_CERTS at a readable PEM bundle, or unset it." }
   }
+}
+
+function unresolvedDefaultRow(): string | null uses files, shell, secrets {
+  if (engineModel.getUserSpecifiedModelSetting() != null) {
+    return null
+  }
+  const decision = computedDefault.computedDefault()
+  return decision.source == "keyless" && decision.considered.length > 0 ? decision.row : null
+}
+
+function webSearchDoor(): healthReport.CheckResult uses files, shell, clock, secrets {
+  const model = unresolvedDefaultRow() ?? engineModel.getEngineModel()
+  const plan = searchDoor.resolveSearchDoorPlan(searchDoor.liveSearchDoorReads(model), "")
+  if (plan.doors.length == 0 && nativeSearchFamily.nativeSearchFamilyOf(model) == null) {
+    return { status: "info", evidence: `no door opens for ${model} \u{2014} ${plan.closed.join("; ")}`, fix: "BRAVE_API_KEY (or TAVILY_API_KEY) sets a search key; /config turns DuckDuckGo page scraping back on." }
+  }
+  return { status: "ok", evidence: `${model}: ${searchDoor.searchDoorFact(model)}` }
 }
