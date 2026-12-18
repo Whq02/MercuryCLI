@@ -36,5 +36,5 @@ function cohereAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | nul
   if (snapshot != null && snapshot.models.length > 0 && compatRoadCatalogue.listedModel("cohere", snapshot, model) == null) {
     return { refusal: compatChatCallModel.notOffered("cohere", model, snapshot.models.map(row => row.id)), kind, model }
   }
-  return { refusal: "", kind: "", model }
+  return { refusal: "", kind: "", model: model, notes: compatChatCallModel.namedNote("Cohere", model, snapshot, false, "provider") }
 }

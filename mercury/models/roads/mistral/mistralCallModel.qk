@@ -36,5 +36,5 @@ function mistralAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | nu
   if (snapshot != null && snapshot.fetchedAtMs > 0 && compatRoadCatalogue.listedModel("mistral", snapshot, model) == null) {
     return { refusal: compatChatCallModel.notOffered("mistral", model, snapshot.models.map(row => row.id)), kind, model }
   }
-  return { refusal: "", kind: "", model }
+  return { refusal: "", kind: "", model: model, notes: compatChatCallModel.namedNote("Mistral", model, snapshot, true, "provider") }
 }

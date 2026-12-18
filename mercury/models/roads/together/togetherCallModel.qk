@@ -35,5 +35,5 @@ function togetherAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | n
   if (live.length > 0 && !live.includes(wire.toLowerCase())) {
     return { refusal: compatChatCallModel.notOffered("together", wire, live), kind, model: wire }
   }
-  return { refusal: "", kind: "", model: wire }
+  return { refusal: "", kind: "", model: wire, notes: compatChatCallModel.namedNote("Together AI", wire, snapshot, false, "gateway") }
 }

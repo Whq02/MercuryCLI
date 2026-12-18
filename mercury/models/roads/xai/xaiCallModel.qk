@@ -41,7 +41,7 @@ function xaiAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null):
     const offered = snapshot.models.map(row => row.id)
     return { refusal: xaiOauth.subscribed() ? catalogueAdmission.modelNotOfferedByCatalogue(model, xaiAccounts.GROK_SUBSCRIPTION_LABEL, offered) : compatChatCallModel.notOffered("xai", model, offered), kind: "bad_request", model }
   }
-  return { refusal: "", kind: "", model }
+  return { refusal: "", kind: "", model: model, notes: compatChatCallModel.namedNote("xAI", model, snapshot, true, "provider") }
 }
 
 function xaiListRoad(now: int): compatRoadCatalogue.ListRoad | null uses files, shell, network, secrets {

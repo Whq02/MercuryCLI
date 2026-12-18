@@ -51,5 +51,5 @@ function minimaxAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | nu
   if (snapshot != null && snapshot.models.length > 0 && compatRoadCatalogue.listedModel("minimax", snapshot, model) == null) {
     return { refusal: compatChatCallModel.notOffered("minimax", model, snapshot.models.map(row => row.id)), kind, model }
   }
-  return { refusal: "", kind: "", model }
+  return { refusal: "", kind: "", model: model, notes: compatChatCallModel.namedNote("MiniMax", model, snapshot, false, "provider") }
 }
