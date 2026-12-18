@@ -1,0 +1,59 @@
+function completeHandback(kind: "detach" | "valve-resume" | "grant-workflows", sessionId: string, mintedAtMs: int | null): bool uses files, shell, screen, network, clock, random, secrets {
+  const minted = mintedAtMs ?? clock.now()
+  concourseSnapshot.writeConcoursePendingHandback({ kind, sessionId, mintedAtMs: minted }, clock.now())
+  ensureDaemon.ensureOwnedDaemon()
+  let ask = controlSocket.request("sessionControl")
+  ask.set("action", { kind: "string", string: kind == "detach" ? "detach" : kind == "grant-workflows" ? "grant-workflows" : "resume" })
+  ask.set("sessionId", { kind: "string", string: sessionId })
+  ask.set("by", { kind: "string", string: "operator" })
+  ask.set("mintedAtMs", { kind: "int", int: minted })
+  const reply = controlSocket.daemonControlRpc(ask, { timeoutMs: 20000 })
+  const outcome = protocol.text(reply.fields, "outcome")
+  const detail = protocol.text(reply.fields, "detail")
+  const applied = reply.ok && (outcome == "applied" || outcome == "noop")
+  const nothingToDo = reply.ok && outcome == "refused" && (detail.includes("unknown-session") || detail.includes("re-entered"))
+  if (applied || nothingToDo) {
+    concourseSnapshot.writeConcoursePendingHandback(null, clock.now())
+  }
+  return applied
+}
+
+function attachingPid(by: string | null): int | null {
+  const stamp = by ?? ""
+  if (!stamp.startsWith("operator:") || stamp.length == 9) {
+    return null
+  }
+  const digits = stamp.slice(9)
+  for (let i = 0; i < digits.length; i += 1) {
+    if (digits[i] < "0" || digits[i] > "9") {
+      return null
+    }
+  }
+  return parseInt(digits)
+}
+
+function healStaleAttachRecords(): int uses files, shell, screen, network, clock, random, secrets {
+  let healed = 0
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.endedAt != null || rec.attachedAt == null) {
+      continue
+    }
+    const pid = attachingPid(rec.attachedBy)
+    if (pid != null && ownerWatch.isProcessAlive(pid)) {
+      continue
+    }
+    if (completeHandback("detach", rec.sessionId, null)) {
+      healed += 1
+    }
+  }
+  return healed
+}
+
+function handBack(): int uses files, shell, screen, network, clock, random, secrets {
+  let handedBack = 0
+  const marker = concourseSnapshot.readConcoursePendingHandback()
+  if (marker != null && completeHandback(marker.kind, marker.sessionId, marker.mintedAtMs)) {
+    handedBack += 1
+  }
+  return handedBack + healStaleAttachRecords()
+}
