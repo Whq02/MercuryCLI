@@ -4,6 +4,33 @@ function text(value: string): json.Value {
   return { kind: "string", string: value }
 }
 
+function crewmateStop(name: string, seat: string): string fails tools.Refused {
+  const agent = crew.agentNamed(name)
+  if (agent == null || seat != "") {
+    fail tools.Refused { why: prompts.OWN_COMMAND_ONLY }
+  }
+  let out: Map<string, json.Value> = new Map()
+  if (crew.held(name)) {
+    crew.halt(name)
+    out.set("message", text(prompts.stoppedTask(agent.id, agent.description)))
+    out.set("task_id", text(agent.id))
+    out.set("task_type", text("local_agent"))
+    out.set("command", text(agent.description))
+    return json.stringify({ kind: "map", map: out })
+  }
+  const facts = crew.seatFacts(name)
+  const ended = agent.status == "stopped" ? "been stopped" : agent.status == "failed" ? "failed" : "completed"
+  const at = dates.format(facts == null || facts.ended == 0 ? agent.began : facts.ended) ?? ""
+  out.set("message", text(prompts.finishedCrewmate(agent.id, agent.description, ended, at, crew.outputFile(name))))
+  out.set("task_id", text(agent.id))
+  out.set("task_type", text("local_agent"))
+  out.set("command", text(agent.description))
+  out.set("already_finished", text(ended))
+  out.set("finished_at", text(at))
+  out.set("output_path", text(crew.outputFile(name)))
+  return json.stringify({ kind: "map", map: out })
+}
+
 function taskStopCall(given: json.Value, seat: string): string uses files, shell, clock fails tools.Refused {
   if (given == null || given.kind != "map") {
     fail tools.Refused { why: prompts.FIELDS }
@@ -19,6 +46,10 @@ function taskStopCall(given: json.Value, seat: string): string uses files, shell
     fail tools.Refused { why: prompts.TASK_ID_REQUIRED }
   }
   const task = shellTaskState.look(taskId)
+  const crewmate = task == null ? crew.addressed(taskId) : ""
+  if (crewmate != "") {
+    return crewmateStop(crewmate, seat)
+  }
   if (seat != "" && (task == null || task.seat != seat)) {
     fail tools.Refused { why: prompts.OWN_COMMAND_ONLY }
   }

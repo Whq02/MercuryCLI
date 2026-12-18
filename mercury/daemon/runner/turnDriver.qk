@@ -65,6 +65,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   let kept: transcriptsWriter.Kept = opened
   kept.effort = modelEffort.requestEffort(target, live.effort)
   shellTaskState.live("turn")
+  crew.attach(live.record)
   const briefWarning = useChatSession.joined(live.record, live.selector)
   if (briefWarning != "") {
     runnerRows.noticed("warning", briefWarning, "", clock.now())

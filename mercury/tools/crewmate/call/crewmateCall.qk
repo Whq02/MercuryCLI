@@ -187,6 +187,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   filesCwd.seatIn(agentId, seatFolder)
   crew.openWith(name, notices)
   crew.blank(name)
+  crew.linkOutput(name)
   chat.talked(name, [])
   chat.crewed(crew.enrol(name, shown, on.label, on.selector, crew.brief(input.description), crew.brief(input.prompt), clock.now()))
   if (first) {
