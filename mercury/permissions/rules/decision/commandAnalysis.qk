@@ -1,0 +1,51 @@
+const SHELL_C_MAX_DEPTH = 4
+const SHELL_C_SHELLS = ["sh", "bash", "/bin/sh", "/bin/bash", "/usr/bin/sh", "/usr/bin/bash"]
+
+function readCommand(text: string, dialect: reading.ShellDialect, world: reading.ReadWorld): reading.CommandReading uses random {
+  const read = total.readShellCommands(text, dialect, world)
+  const exact: reading.ParseForSecurityResult = dialect == "posix" ? bashAst.parseForSecurity(text) : { kind: "parse-unavailable" }
+  return { read, text, dialect, exact }
+}
+
+function extractShellCScript(command: reading.SimpleCommand): string | null {
+  if (command.argv.length != 3 || command.envVars.length != 0 || command.globOperand == true) {
+    return null
+  }
+  if (!SHELL_C_SHELLS.includes(command.argv[0]) || (command.argv[1] != "-c" && command.argv[1] != "-lc")) {
+    return null
+  }
+  if (command.redirects.some(redirect => redirect.op != "<" && redirect.op != "<&")) {
+    return null
+  }
+  return command.argv[2]
+}
+
+function prepareShellCScripts(parsed: reading.ParseForSecurityResult, depth: int) uses random {
+  if (parsed.kind != "simple" || depth >= SHELL_C_MAX_DEPTH) {
+    return
+  }
+  for (const command of parsed.commands) {
+    const script = extractShellCScript(command)
+    if (script != null) {
+      prepareShellCScripts(bashAst.parseForSecurity(script), depth + 1)
+    }
+  }
+}
+
+function shellCCommands(commands: reading.SimpleCommand[], depth: int): reading.SimpleCommand[] uses random {
+  if (depth >= SHELL_C_MAX_DEPTH) {
+    return commands
+  }
+  let out: reading.SimpleCommand[] = []
+  for (const command of commands) {
+    out.push(command)
+    const script = extractShellCScript(command)
+    if (script != null) {
+      const inner = bashAst.preparedSecurityParse(script)
+      if (inner.kind == "simple") {
+        out = out.concat(shellCCommands(inner.commands, depth + 1))
+      }
+    }
+  }
+  return out
+}

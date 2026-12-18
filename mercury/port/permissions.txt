@@ -57,3 +57,8 @@ src/permissions/rules/decision/command-analysis/textCommands.ts -> mercury/permi
 src/permissions/rules/decision/command-analysis/totalPowerShell.ts -> mercury/permissions/rules/decision/command-analysis/totalPowerShell.qk
 src/permissions/rules/decision/command-analysis/oldFolder.ts -> mercury/permissions/rules/decision/command-analysis/oldFolder.qk
 src/permissions/rules/shell-protected-paths/listings.ts -> mercury/permissions/rules/shell-protected-paths/listings.qk (sharesEarlierStage and GIT_OPTION_VALUED; the rest comes with shell-protected-paths)
+src/permissions/rules/decision/command-analysis/sequence.ts -> mercury/permissions/rules/decision/command-analysis/sequence.qk
+src/permissions/rules/decision/command-analysis/stateStatements.ts -> mercury/permissions/rules/decision/command-analysis/stateStatements.qk
+src/permissions/rules/decision/command-analysis/commandSpans.ts -> mercury/permissions/rules/decision/command-analysis/commandSpans.qk
+src/permissions/rules/decision/command-analysis/analysis.ts -> mercury/permissions/rules/decision/command-analysis/analysis.qk
+src/permissions/rules/decision/commandAnalysis.ts -> mercury/permissions/rules/decision/commandAnalysis.qk (its re-exports are the modules themselves here; pinnedCommandAnalysis is bashAst and the PowerShell parser by name)

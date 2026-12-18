@@ -1,0 +1,32 @@
+const STATE_COMMANDS = ["cd", "pushd", "popd", "alias", "unalias"]
+const STATE_STATEMENTS = ["variable_assignment", "variable_assignments", "declaration_command", "unset_command", "function_definition"]
+const OPENED_STATEMENTS = ["program", "list", "redirected_statement", "compound_statement"]
+
+function stateLeftBy(node: bashParser.TsNode, mut kept: string[]) {
+  if (STATE_STATEMENTS.includes(node.type)) {
+    kept.push(node.text)
+    return
+  }
+  if (node.type == "command") {
+    const name = exactWords.childOfKind(node, "command_name")
+    if (STATE_COMMANDS.includes(name == null ? "" : name.text)) {
+      kept.push(node.text)
+    }
+    return
+  }
+  if (OPENED_STATEMENTS.includes(node.type)) {
+    for (const child of node.children) {
+      stateLeftBy(child, kept)
+    }
+  }
+}
+
+function stateStatements(script: string): string[] {
+  const raw = parser.parseCommandRaw(script)
+  if (raw.kind != "tree") {
+    return []
+  }
+  let kept: string[] = []
+  stateLeftBy(raw.root, kept)
+  return kept
+}
