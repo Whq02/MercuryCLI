@@ -1,5 +1,5 @@
 const EFFORTS = "+none+minimal+low+medium+high+xhigh+max+"
-const FLAGS = "+replay+noeffort+noimage+local+"
+const FLAGS = "+replay+noeffort+noimage+local+details+"
 const MEDIA = "+image/png+image/jpeg+image/gif+image/webp+"
 const BROKEN = "the provider sent a reply that could not be read"
 const CUT = "the reply ended before the provider finished it"
