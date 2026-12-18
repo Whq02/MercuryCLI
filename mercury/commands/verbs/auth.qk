@@ -1,0 +1,357 @@
+const GROUP: subcommands.Group = {
+  name: "auth",
+  words: "Manage authentication",
+  options: [],
+  subs: [
+    { name: "mint", args: "", words: "Create a long-lived authentication token", options: [], run: mintAction },
+    {
+      name: "login",
+      args: "[family]",
+      words: "Sign in to Anthropic or a named provider family",
+      options: [
+        { flags: "--email <email>", words: "Account email" },
+        { flags: "--sso", words: "Use SSO" },
+        { flags: "--key <key>", words: "API key or token" },
+        { flags: "--device", words: "Use device-code sign-in where offered" },
+        { flags: "--coding", words: "Store as a GLM Coding Plan key" },
+        { flags: "--region <region>", words: "Kimi region: global or mainland-cn" },
+      ],
+      run: loginAction,
+    },
+    { name: "list", args: "", words: "List provider families and their sign-in state", options: [{ flags: "--json", words: "JSON output" }], run: listAction },
+    { name: "status", args: "[family]", words: "Show authentication status", options: [{ flags: "--json", words: "JSON output (the default when stdout is not a terminal)" }], run: statusAction },
+    { name: "logout", args: "[family]", words: "Sign out", options: [], run: logoutAction },
+  ],
+}
+
+const TERMINAL_AUTH_FAMILIES = ["anthropic", "openrouter", "huggingface", "zai", "openai", "moonshot", "deepseek", "xai", "meta", "gemini", "mistral", "nous", "together", "minimax", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock", "zen"]
+
+function configured(): compatEndpoints.CompatEndpoint[] uses files, shell {
+  return compatEndpoints.configuredCompatEndpoints() catch {
+    return []
+  }
+}
+
+function validTerminalAuthFamilies(): string[] uses files, shell {
+  let all = TERMINAL_AUTH_FAMILIES.concat(["openai-compat", "compat"])
+  for (const endpoint of configured()) {
+    if (endpoint.named) {
+      all.push(`compat/${endpoint.name}`)
+    }
+  }
+  for (const host of keyHost.keyHosts()) {
+    all.push(`compat/${host.id}`)
+  }
+  for (const row of loginFamilyRows.signInRows()) {
+    all.push(row.value)
+  }
+  for (const signIn of signInList.signIns()) {
+    if (signIn.into != null) {
+      all.push(`sign-in/${signIn.id}`)
+    }
+  }
+  let seen: string[] = []
+  for (const each of all) {
+    if (!seen.includes(each)) {
+      seen.push(each)
+    }
+  }
+  return seen
+}
+
+function normalizeTerminalAuthFamily(raw: string): string | null uses files, shell {
+  const lowered = raw.trim().toLowerCase()
+  switch (lowered) {
+    case "": return null
+    case "claude", "claudeai": return "anthropic"
+    case "kimi": return "moonshot"
+    case "glm": return "zai"
+    case "grok": return "xai"
+    case "muse": return "meta"
+    case "compat", "openai-compat": return "openai-compat"
+  }
+  if (lowered.startsWith("compat/")) {
+    const name = lowered.slice(7)
+    if (name == "default") {
+      return "openai-compat"
+    }
+    const known = configured().some(endpoint => endpoint.name == name)
+    return keyHost.keyHostById(name) != null || known || signInList.signInOf(name) != null ? `compat/${name}` : null
+  }
+  if (TERMINAL_AUTH_FAMILIES.includes(lowered)) {
+    return lowered
+  }
+  const into = signInList.signInOf(lowered.startsWith("sign-in/") ? lowered.slice(8) : lowered)?.into
+  return into
+}
+
+function unknownAuthFamilyMessage(raw: string): string uses files, shell {
+  return `Unknown provider family '${raw.trim()}'. Known families: ${validTerminalAuthFamilies().join(", ")}.`
+}
+
+function mintAction(_operands: string[], _given: Map<string, string[]>): int uses screen {
+  screen.error(cli.notBuilt(`${product.binaryName()} auth mint`, "models/sign-in/flow-cards/SignInFlow (the setup-token mode)"))
+  return 1
+}
+
+function loginAction(operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  const raw = operands.at(0) ?? ""
+  const family = raw.trim() == "" ? "anthropic" : normalizeTerminalAuthFamily(raw)
+  if (family == null) {
+    screen.error(unknownAuthFamilyMessage(raw))
+    return 1
+  }
+  if (!main.enroll()) {
+    return 1
+  }
+  const name = family == "openai-compat" ? "compat" : family
+  const key = commandLine.text(given, "key")
+  if (key != null) {
+    const id = route.login(name)
+    if (id == null) {
+      screen.error(unknownAuthFamilyMessage(raw))
+      return 1
+    }
+    return signin.keep(id, key)
+  }
+  if (commandLine.on(given, "device")) {
+    return browser.signIn(name, true)
+  }
+  return raw.trim() == "" ? browser.signIn(name, false) : signin.choose(name)
+}
+
+function signedInRows(): accountSlots.AccountSlot[] {
+  let slots: accountSlots.AccountSlot[] = []
+  for (const group of accountSlots.deriveFamilySlotGroups()) {
+    for (const slot of group.slots) {
+      slots.push(slot)
+    }
+  }
+  return slots
+}
+
+function refusalWordsOf(family: string): string | null uses files, shell, secrets {
+  const refusal = signInRefusal.readSignInRefusal(family)
+  return refusal == null ? null : signInRefusal.signInRefusalWords(refusal, family)
+}
+
+function listAction(_operands: string[], given: Map<string, string[]>): int uses files, shell, screen, secrets {
+  modelRegistry.buildProviderSnapshot()
+  const slots = signedInRows()
+  let rows: json.Value[] = []
+  let ids: string[] = []
+  let lines: string[] = []
+  for (const row of loginFamilyRows.loginFamilyRows()) {
+    if (row.value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE || ids.includes(row.value)) {
+      continue
+    }
+    const compat = row.value.startsWith("compat/")
+    const familyId = compat ? "openai-compat" : row.value
+    const familySlots = slots.filter(slot => slot.family == familyId && (!compat || slot.id.startsWith(`openai-compat:${row.value.slice(7)}:`)))
+    const signedIn = familySlots.some(slot => slot.signedIn)
+    const section = loginFamilyRows.loginFamilySectionOf(row)
+    if (!signedIn && (section == "host" || section == "sign-in")) {
+      continue
+    }
+    ids.push(row.value)
+    const active = familySlots.find(slot => slot.active && slot.signedIn) ?? familySlots.find(slot => slot.signedIn)
+    const refused = signedIn ? refusalWordsOf(compat ? `compat-${row.value.slice(7)}` : familyId) : null
+    const source = active != null ? `${active.kindLabel} (${active.identity})` : "not signed in"
+    let fields: Map<string, json.Value> = { id: row.value, name: loginFamilyRows.loginFamilyNameOf(row), label: row.label, signedIn, source }
+    if (refused != null) {
+      fields.set("refused", refused)
+    }
+    rows.push(fields)
+    lines.push(`${row.value}: ${signedIn ? `signed in \u{2014} ${refused ?? source}` : "not signed in"}`)
+  }
+  if (commandLine.on(given, "json")) {
+    const families: Map<string, json.Value> = { families: rows }
+    screen.print(slowOperations.jsonStringify(families, 2))
+  } else {
+    for (const line of lines) {
+      screen.print(line)
+    }
+  }
+  return 0
+}
+
+function familyStatus(raw: string, asJson: bool): int uses files, shell, screen, secrets {
+  const normalized = normalizeTerminalAuthFamily(raw)
+  if (normalized == null) {
+    screen.error(unknownAuthFamilyMessage(raw))
+    return 1
+  }
+  modelRegistry.buildProviderSnapshot()
+  const compat = normalized.startsWith("compat/")
+  const target = compat ? "openai-compat" : normalized
+  const endpoint = compat ? normalized.slice(7) : null
+  const familySlots = signedInRows().filter(slot => slot.family == target && (endpoint == null || slot.id.includes(endpoint)))
+  const signedIn = familySlots.some(slot => slot.signedIn)
+  const refused = signedIn ? refusalWordsOf(endpoint == null ? target : `compat-${endpoint}`) : null
+  const noteOf = (slot: accountSlots.AccountSlot): string | null => slot.stateNote ?? (slot.active ? refused : null)
+  if (asJson) {
+    let slots: json.Value[] = []
+    for (const slot of familySlots) {
+      let fields: Map<string, json.Value> = { id: slot.id, kind: slot.kind, kindLabel: slot.kindLabel, identity: slot.identity, active: slot.active, signedIn: slot.signedIn }
+      const note = noteOf(slot)
+      if (note != null && note != "") {
+        fields.set("stateNote", note)
+      }
+      slots.push(fields)
+    }
+    let payload: Map<string, json.Value> = { family: normalized, signedIn }
+    if (refused != null) {
+      payload.set("refused", refused)
+    }
+    payload.set("slots", slots)
+    screen.print(slowOperations.jsonStringify(payload, 2))
+  } else if (!signedIn) {
+    screen.print(`${normalized}: not signed in`)
+  } else {
+    for (const slot of familySlots.filter(each => each.signedIn)) {
+      const note = noteOf(slot)
+      screen.print(`${normalized}: ${slot.kindLabel} \u{2014} ${slot.identity}${slot.active ? " (active)" : ""}${note != null && note != "" ? ` \u{b7} ${note}` : ""}`)
+    }
+  }
+  return signedIn && refused == null ? 0 : 1
+}
+
+function statusAction(operands: string[], given: Map<string, string[]>): int uses files, shell, screen, secrets {
+  const raw = operands.at(0) ?? ""
+  if (raw.trim() != "") {
+    return familyStatus(raw, commandLine.on(given, "json"))
+  }
+  const asJson = commandLine.on(given, "json") || !screen.isTerminal()
+  const providers = modelRegistry.buildProviderSnapshot()
+  const envApiKey = (shell.env("ANTHROPIC_API_KEY") ?? "") != ""
+  const anthropicSlot = accountSlots.activeSlot("anthropic")
+  const loggedIn = anthropicSlot != null || envApiKey
+  const model = engineModel.getEngineModel()
+  const family = sessionAccount.sessionAccountFamily(model) ?? routeLaw.declaredRouteOf(model) ?? "anthropic"
+  let rows: json.Value[] = []
+  let routedPresent = false
+  let present: string[] = []
+  let lines: string[] = []
+  for (const provider of providers) {
+    const isPresent = provider.id == "anthropic" ? loggedIn : provider.account.kind != "none"
+    const refusal = isPresent ? signInRefusal.readSignInRefusal(provider.id) : null
+    let fields: Map<string, json.Value> = { id: provider.id, kind: provider.account.kind, source: provider.account.label, present: isPresent }
+    if (refusal != null) {
+      fields.set("status", signInRefusal.signInRefusalWords(refusal, provider.id))
+    }
+    const identity = provider.identity
+    if (identity != null) {
+      fields.set("identity", identity)
+    }
+    rows.push(fields)
+    if (provider.id == family) {
+      routedPresent = isPresent && refusal == null
+    }
+    if (provider.id == "anthropic" && refusal != null) {
+      lines.push(`anthropic: ${signInRefusal.signInRefusalWords(refusal, "anthropic")}`)
+    }
+    if (provider.id != "anthropic" && isPresent) {
+      present.push(provider.id)
+    }
+  }
+  const authMethod = anthropicSlot == null ? (envApiKey ? "api_key" : "none") : anthropicSlot.kind == "api-key" ? "api_key" : "claude.ai"
+  if (!asJson) {
+    if (anthropicSlot != null) {
+      lines.push(anthropicSlot.kind == "api-key" ? `API key: ${anthropicSlot.kindLabel}` : `Login method: ${accountSlots.claudePlan() == "" ? "Claude" : accountSlots.claudePlan()} Account`)
+      if (anthropicSlot.kind != "api-key" && anthropicSlot.identity.includes("@")) {
+        lines.push(`Email: ${anthropicSlot.identity}`)
+      }
+    } else if (envApiKey) {
+      lines.push("API key from ANTHROPIC_API_KEY")
+    }
+    const baseUrl = shell.env("ANTHROPIC_BASE_URL") ?? ""
+    if (baseUrl != "") {
+      lines.push(`Anthropic base URL: ${baseUrl}`)
+    }
+    for (const provider of providers) {
+      if (provider.id != "anthropic" && present.includes(provider.id)) {
+        const refusal = signInRefusal.readSignInRefusal(provider.id)
+        lines.push(`${provider.id}: ${refusal != null ? signInRefusal.signInRefusalWords(refusal, provider.id) : provider.identity ?? provider.account.label}`)
+      }
+    }
+    if (!loggedIn) {
+      lines.push(present.length > 0 ? `No Anthropic credential \u{2014} ${present.join(", ")} signed in; run: ${product.binaryName()} auth login to add Anthropic` : `Not signed in \u{2014} run: ${product.binaryName()} auth login`)
+    }
+    for (const line of lines) {
+      screen.print(line)
+    }
+    return routedPresent ? 0 : 1
+  }
+  let payload: Map<string, json.Value> = { loggedIn, authMethod }
+  if (anthropicSlot != null && anthropicSlot.kind == "api-key") {
+    payload.set("apiKeySource", anthropicSlot.kindLabel)
+  } else if (envApiKey) {
+    payload.set("apiKeySource", "ANTHROPIC_API_KEY")
+  }
+  if (authMethod == "claude.ai" && anthropicSlot != null) {
+    payload.set("email", anthropicSlot.identity.includes("@") ? anthropicSlot.identity : null)
+    payload.set("subscriptionType", accountSlots.claudePlan() == "" ? null : accountSlots.claudePlan())
+  }
+  payload.set("routedProvider", family)
+  payload.set("providers", rows)
+  screen.print(slowOperations.jsonStringify(payload, 2))
+  return routedPresent ? 0 : 1
+}
+
+function logoutAction(operands: string[], _given: Map<string, string[]>): int uses files, shell, screen, clock, random, secrets {
+  const raw = operands.at(0) ?? ""
+  if (raw.trim() == "") {
+    let refused: string[] = []
+    modelRegistry.buildProviderSnapshot()
+    for (const slot of signedInRows()) {
+      if (slot.signedIn && !slot.envPinned) {
+        const outcome = signin.forgot(slot.kind == "api-key" ? route.login(slot.family) ?? slot.family : slot.family, slot.kind)
+        if (!outcome.mutated) {
+          refused.push(outcome.note)
+        }
+      }
+    }
+    if (refused.length > 0) {
+      screen.error(refused.join("\n"))
+      return 1
+    }
+    screen.print("Signed out")
+    return 0
+  }
+  const normalized = normalizeTerminalAuthFamily(raw)
+  if (normalized == null) {
+    screen.error(unknownAuthFamilyMessage(raw))
+    return 1
+  }
+  modelRegistry.buildProviderSnapshot()
+  const compat = normalized.startsWith("compat/")
+  const target = compat ? "openai-compat" : normalized
+  const endpoint = compat ? normalized.slice(7) : null
+  const familySlots = signedInRows().filter(slot => slot.family == target && (endpoint == null || slot.id.includes(endpoint)))
+  const removable = familySlots.filter(slot => (slot.signedIn || slot.expired == true) && !slot.envPinned)
+  if (removable.length == 0) {
+    signInLedger.recordSignOutAndAnnounce(endpoint == null ? target : credentialEnvSpellings.endpointSignOutName(endpoint))
+    const envSlot = familySlots.find(slot => slot.envPinned)
+    const variable = envSlot == null ? null : modelaccess.variable(route.login(target) ?? target)
+    screen.print(variable != null ? `${variable} is set in the environment \u{2014} unset it in your shell; no stored ${normalized} credential to remove.` : `No stored ${normalized} credential to sign out.`)
+    return 0
+  }
+  let notes: string[] = []
+  let refused = false
+  for (const slot of removable) {
+    const outcome = signin.forgot(slot.kind == "api-key" ? route.login(compat ? normalized : target) ?? target : target, slot.kind)
+    if (outcome.mutated || !notes.includes(outcome.note)) {
+      notes.push(outcome.note)
+    }
+    if (!outcome.mutated) {
+      refused = true
+    }
+  }
+  if (refused) {
+    screen.error(notes.join(" "))
+    return 1
+  }
+  signInLedger.recordSignOutAndAnnounce(endpoint == null ? target : credentialEnvSpellings.endpointSignOutName(endpoint))
+  screen.print(notes.join(" "))
+  return 0
+}
