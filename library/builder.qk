@@ -228,6 +228,8 @@ function stands(runtime: string, host: schema.Target): bool uses files, screen, 
   let paths = reached(listed.split("\n"), root)
   let fresh = paths.length == 1
   let settled = false
+  const before = paths.length
+  let cause = ""
   while (!settled) {
     files.write(list, paths.join("\n"))
     const door = build.read([], new Map(), host, runtime, "models. ", false, true, false, times.start(false))
@@ -235,18 +237,29 @@ function stands(runtime: string, host: schema.Target): bool uses files, screen, 
     if (door.error == "") {
       settled = true
     } else if (more.length > 0) {
+      cause = cause == "" ? door.error.split("\n")[0] : cause
       paths = paths.concat(more)
     } else if (!fresh) {
       paths = [root]
       fresh = true
     } else {
       files.write(list, "")
-      screen.error(`library/models.qk and what it stands on: ${door.error}`)
+      screen.error(`${grown(before, paths.length, cause)}library/models.qk and what it stands on: ${door.error}`)
       return false
     }
   }
+  if (paths.length > before) {
+    screen.error(grown(before, paths.length, cause).trim())
+  }
   files.write(stamp, marks(paths))
   return true
+}
+
+function grown(before: int, now: int, cause: string): string {
+  if (before < 2 || now <= before || cause == "") {
+    return ""
+  }
+  return `library/models.qk stood on ${before} files and now stands on ${now}, which every program that calls a model carries. It began at ${cause}\n`
 }
 
 function reached(listed: string[], root: string): string[] uses files {
