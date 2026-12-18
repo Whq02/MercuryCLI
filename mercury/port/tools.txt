@@ -650,3 +650,5 @@ src/tools/glob/glob.ts -> mercury/tools/glob/globSearch.qk
 src/tools/grep/call.ts -> mercury/tools/grep/grepCall.qk (output_mode "ranked" waits on rankedSearch.qk, NotYet inside)
 src/tools/tool-search/call.ts -> mercury/tools/tool-search/toolSearchCall.qk
 src/tools/tool-search/cooccurPrior.ts -> mercury/tools/tool-search/cooccurPrior.qk
+src/tools/read/readViewPage.ts -> mercury/tools/read/readViewPage.qk
+src/tools/read/readViewSource.ts -> mercury/tools/read/readViewSource.qk (the source is checked and handed back as a path; a file on another machine waits on remote-files remoteCopy)

@@ -374,6 +374,10 @@ function stoppedTask(id: string, command: string): string { return `Stopped task
 function finishedCrewmate(id: string, description: string, ended: string, at: string, path: string): string { return `Task ${id} (${description}) had already ${ended} at ${at}; nothing was stopped; its output file is ${path} \u{2014} read it directly; ResumeCrewmate to that id resumes it` }
 
 const STOP_SETTLED = " It settled."
+const READ_VIEW_IDENTITY = "A query's result, not the file's bytes: it gives no edit anchor and does not count as reading the file."
+const READ_VIEW_WINDOW = "Result offset is a nonnegative integer; limit is a positive integer."
+function readViewHead(kind: string, source: string, results: string, state: string): string { return `(target: ${kind} \u{b7} source: ${source} \u{b7} results: ${results} \u{b7} state: ${state})` }
+function readViewMore(first: int, end: int, target: string): string { return `[rows ${first}-${end} \u{2014} Read(file_path: ${target}) continues from there]` }
 function mcpServersConnecting(names: string[]): string { return ` MCP servers still connecting: ${names.join(", ")} \u{2014} their tools will become available shortly; the search may be retried.` }
 function withheldCount(file: string, count: int, matches: bool): string { return `${file} (${count} ${matches ? (count == 1 ? "match" : "matches") : (count == 1 ? "line" : "lines")})` }
 function envWithheld(named: string[]): string { return `Withheld: ${named.join(", ")} \u{2014} Mercury asks before reading a .env file; search it by name (path or glob) to be asked.` }
