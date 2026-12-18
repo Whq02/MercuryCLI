@@ -1,6 +1,6 @@
 function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   switch (request.view) {
-    case "logins": return SignInFlow.body(geometry)
+    case "logins": return SignInFlow.body(geometry, state.now)
     case "llmhost": return LlmHostDialog.body(geometry, state.now)
     case "localsetup": return LocalSetupDialog.body(geometry)
     case "usage": return Usage.body(request, state, geometry)

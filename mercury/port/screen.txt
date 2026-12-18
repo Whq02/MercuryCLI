@@ -609,6 +609,7 @@ src/screen/boot-face/logins/pickLines.ts -> mercury/screen/boot-face/logins/logi
 src/screen/boot-face/logins/flowLines.ts -> mercury/screen/boot-face/logins/loginsFlowLines.qk (pick, key, receipt, and today's Anthropic, device and handles panes fed by SignInFlow.runWait; the OpenAI device, Gemini client, endpoint, host and slot-card panes wait for their runs)
 src/screen/boot-face/logins/anthropicLines.ts -> mercury/screen/boot-face/logins/loginsAnthropicLines.qk (the waiting pane is loginsFlowLines.anthropicRunLines on anthropicLoginModel's headline)
 src/screen/boot-face/logins/keyLegs.ts -> mercury/screen/boot-face/logins/loginsKeyLegs.qk (stores through the family card's store or signin.keep; the Anthropic key and its workspace leg, and the optional xAI management and Mistral Admin legs, in BootLoginsScreen.submitKey)
+src/screen/boot-face/logins/lentTerminal.ts -> mercury/screen/boot-face/logins/lentTerminal.qk
 src/screen/boot-face/logins/picks.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded)
 src/screen/boot-face/logins/context.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded: the Logins record)
 src/screen/boot-face/logins/flowKeys.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded: pick, key, run and receipt keys)

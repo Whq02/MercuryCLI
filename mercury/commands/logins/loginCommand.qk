@@ -126,10 +126,17 @@ function signingIn(id: string, name: string, first: string, plan: string): int u
   while (way != "") {
     status = way == "browser" && id == "gemini" ? geminiAccounts.runGeminiConnect(plan) : (way == "plan" || way == "google") && id == "gemini" ? geminiAccounts.runGeminiConnect(way) : (way == "browser" || way == "headless") && id == "devin" ? devinAccounts.runDevinConnect(way) : way == "device" ? deviceRuns.run(id, plan) : way == "headless" && id == "openrouter" ? openrouterLogin.runOpenrouterConnect("headless") : id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn() : browser.signIn(name, false)
     way = SignInFlow.ended(status, states(), slots())
+    mouseHandedBack()
     legs()
     chat.repaint(clock.now())
   }
   return status
+}
+
+function mouseHandedBack() uses screen {
+  if (SignInFlow.mouseGiven()) {
+    chat.capture("on")
+  }
 }
 
 function call(args: string, mut chatting: chat.Chatting, command: commands.Command): processSlashCommand.Answer uses files, shell, screen, network, random, clock, secrets {
@@ -205,13 +212,21 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
     return "done"
   }
   if (flag == "--copy") {
-    const text = SignInFlow.offered()
-    if (text != "") {
-      Chat.copy(text)
+    const ask = SignInFlow.copyAsk()
+    if (ask.text == "") {
+      return "done"
+    }
+    if (ask.again) {
+      lentTerminal.showSignInAddressLine(ask.text)
+      return "done"
+    }
+    if (SignInFlow.copied(ask.text, ask.what, signInCopy.signInCopySaid(signInCopy.copyForSignIn(ask.text), ask.what), clock.now())) {
+      chat.capture("off")
     }
     return "done"
   }
   if (flag == "--closed") {
+    mouseHandedBack()
     const receipt = SignInFlow.changed()
     const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
     chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
