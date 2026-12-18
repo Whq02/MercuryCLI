@@ -45,7 +45,7 @@ src/sessions/mneme/entryState.ts -> mercury/sessions/mneme/entryState.qk
 src/sessions/memory-shapes/memoryFileDetection.ts -> mercury/sessions/memory-shapes/memoryFileDetection.qk (ours' and today's homes both count as memory)
 src/sessions/transcripts/builtInCommands.ts -> mercury/sessions/transcripts/builtInCommands.qk
 src/sessions/mneme/mnemeUnread.ts -> mercury/sessions/mneme/mnemeUnread.qk
-src/sessions/mneme/journal.ts -> mercury/sessions/mneme/journal.qk (reading and appending; staging and the close ask come with tools/journal and sessionClose)
+src/sessions/mneme/journal.ts -> mercury/sessions/mneme/journal.qk
 src/sessions/mneme/journalSetting.ts -> mercury/sessions/mneme/journal.qk (folded)
 src/sessions/mneme/memorySwitch.ts -> mercury/sessions/mneme/memorySwitch.qk
 src/sessions/mneme/mnemeMaintenance.ts -> mercury/sessions/mneme/mnemeMaintenance.qk (runs synchronously where today's runs it on a timer: at the session's start and at each main turn's end)
