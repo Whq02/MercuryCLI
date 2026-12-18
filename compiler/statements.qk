@@ -4,6 +4,7 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
   for (let i = 0; i < b.functions.length; i += 1) {
     if (b.error == "") {
       judge(t, b, b.functions[i])
+      floats.keep(t, b)
     }
   }
 }

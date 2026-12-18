@@ -212,6 +212,15 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
   if (b.error == "") {
     b.misfit = id
     b.wanted = expected
+    const site = floats.place(t, b, id, expected)
+    if (site >= 0 && !t.floated.has(site)) {
+      if (!b.floating.has(site)) {
+        b.floating.set(site, t.nodes[id].tok)
+      }
+      b.misfit = -1
+      b.wanted = 0
+      return true
+    }
   }
   diag.reject(t, b, id, `use ${t.types[expected]} here, not ${t.types[actual]}${floats.since(t, id)}${remedy(t, b, id, actual, expected)}`)
   return false

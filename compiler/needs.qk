@@ -1,13 +1,120 @@
+const ALL = "*"
+
 function settle(mut t: schema.Tree, mut b: schema.Table, fn: int) {
-  if (b.error == "" && b.effectError == "") {
-    let review = b
-    scan(t, review, fn, permits(own(t, fn), entry.isMain(t, fn) ? [] : failures(t, fn)), 0, b.needed.length, false)
-    b.inferred = review.inferred
-    b.escaping = review.escaping
-    b.effectError = review.error
-    b.effectLacks = review.lacks
+  const sound = b.error == ""
+  if (sound && b.effectError == "") {
+    const lacks = b.lacks
+    scan(t, b, fn, permits(own(t, fn), entry.isMain(t, fn) ? [] : failures(t, fn)), 0, b.needed.length, false)
+    b.effectError = b.error
+    b.effectLacks = b.lacks
+    b.error = ""
+    b.lacks = lacks
+  }
+  if (sound && t.whole) {
+    b.spans.push(fn)
+    b.spans.push(b.kept.length)
+    for (const id of b.needed) {
+      b.kept.push(id)
+    }
+    b.spans.push(b.kept.length)
   }
   b.needed = []
+}
+
+function close(mut t: schema.Tree, mut b: schema.Table) {
+  if (b.inferred.size == 0) {
+    return
+  }
+  const error = b.error
+  const lacks = b.lacks
+  let head: Map<int, int> = new Map()
+  let link: int[] = []
+  let from: int[] = []
+  for (let k = 0; k < b.spans.length; k += 3) {
+    let i = b.spans[k + 1]
+    const limit = b.spans[k + 2]
+    while (i < limit) {
+      const id = b.kept[i]
+      const kind = t.nodes[id].tag
+      i += 1
+      if (kind == tag.TRY_STMT || kind == tag.ARROW || kind == tag.UNARY && t.nodes[id].text == "catch") {
+        i += 1
+      } else if (kind == tag.CALL || kind == tag.FOR_OF) {
+        const site = source(t, id)
+        if (site >= 0) {
+          const last = head.get(site)
+          if (last == null || from[last] != k) {
+            link.push(last == null ? -1 : last)
+            from.push(k)
+            head.set(site, from.length - 1)
+          }
+        }
+      }
+    }
+  }
+  b.closing = true
+  b.error = ALL
+  b.needed = b.kept
+  let fresh = b.inferred.keys()
+  while (fresh.length > 0) {
+    const held = b.inferred
+    let due: Map<int, bool> = new Map()
+    for (const site of fresh) {
+      const first = head.get(site)
+      let edge = first == null ? -1 : first
+      while (edge >= 0) {
+        due.set(from[edge], true)
+        edge = link[edge]
+      }
+    }
+    for (const k of due.keys()) {
+      const fn = b.spans[k]
+      scan(t, b, fn, permits(own(t, fn), entry.isMain(t, fn) ? [] : failures(t, fn)), b.spans[k + 1], b.spans[k + 2], false)
+    }
+    fresh = []
+    for (const site of b.inferred.keys()) {
+      if (held.get(site) != b.inferred.get(site)) {
+        fresh.push(site)
+      }
+    }
+  }
+  b.needed = []
+  b.closing = false
+  b.error = error
+  b.lacks = lacks
+}
+
+function source(t: schema.Tree, id: int): int {
+  const decl = t.nodes[id].ref
+  if (decl >= 0) {
+    return t.nodes[decl].tok
+  }
+  if (t.nodes[id].tag == tag.CALL && t.nodes[id].target == closures.ARROW) {
+    const callee = t.nodes[id].kids[0]
+    const param = t.nodes[callee].tag == tag.NAME ? t.nodes[callee].ref : -1
+    if (param >= 0) {
+      return t.nodes[param].tok
+    }
+  }
+  return -1
+}
+
+function thrown(t: schema.Tree, b: schema.Table, fn: int): string[] {
+  return learned(b, failures(t, fn), t.nodes[fn].tok)
+}
+
+function learned(b: schema.Table, known: string[], site: int): string[] {
+  const more = b.closing ? b.inferred.get(site) : null
+  if (more == null) {
+    return known
+  }
+  let found = known
+  for (const key of syntax.members(more)) {
+    if (found.indexOf(key) < 0) {
+      found.push(key)
+    }
+  }
+  return found
 }
 
 function excuse(t: schema.Tree, mut b: schema.Table, start: int) {
@@ -93,6 +200,9 @@ function scan(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<str
           for (const key of syntax.members(t.types[t.nodes[handler].ty])) {
             inner.set(key, true)
           }
+          if (b.closing && t.nodes[handler].kids.length == 1) {
+            inner.set(ALL, true)
+          }
         }
         scan(t, b, fn, inner, body, i + 1, caught)
       } else if (kind == tag.UNARY) {
@@ -108,7 +218,7 @@ function scan(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<str
     } else if (kind == tag.FOR_OF) {
       inspect(t, b, fn, allowed, id, t.nodes[id].ref, false)
       inspect(t, b, fn, allowed, id, bindings.found(b, t.nodes[id].target), false)
-      if (!caught) { escape(t, b, fn, allowed, id, failures(t, t.nodes[id].ref)) }
+      if (!caught) { escape(t, b, fn, allowed, id, thrown(t, b, t.nodes[id].ref)) }
     } else if (kind == tag.CALL) {
       inspect(t, b, fn, allowed, id, t.nodes[id].ref, !caught)
     } else if (!caught) {
@@ -120,7 +230,7 @@ function scan(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<str
 function escape(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, raised: string[]) {
   let all = ""
   for (const failure of raised) {
-    if (!allowed.has(failure)) {
+    if (!allowed.has(failure) && !allowed.has(ALL)) {
       if (fn < 0) {
         b.collected.set(failure, true)
         continue
@@ -218,7 +328,7 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
   if (!direct) {
     const sig = t.sigs[t.outer[t.nodes[t.nodes[id].kids[0]].ty]]
     opened = sig.doors
-    raised = typekey.texts(t, sig.failures)
+    raised = learned(b, typekey.texts(t, sig.failures), source(t, id))
   } else if (callee >= 0) {
     opened = uses(t, callee)
   } else if (called.name != "") {
@@ -241,7 +351,7 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
   }
   if (!raises) { return }
   if (callee >= 0 && direct) {
-    raised = failures(t, callee)
+    raised = thrown(t, b, callee)
   } else if (direct) {
     const name = target == builtin.TO_NUMBER ? "rt_num.checked" : called.raiser
     if (name != "") {
@@ -249,8 +359,8 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
       if (recorded != null) {
         raised = recorded
       } else {
-        const source = bindings.symbol(t, b, id, name)
-        if (source >= 0) { raised = failures(t, source) }
+        const raiser = bindings.symbol(t, b, id, name)
+        if (raiser >= 0) { raised = thrown(t, b, raiser) }
       }
     }
   }

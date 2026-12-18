@@ -101,6 +101,10 @@ type Table = {
   pending: int[],
   misfit: int,
   wanted: int,
+  floating: Map<int, int>,
+  kept: int[],
+  spans: int[],
+  closing: bool,
   lacks: string,
   claims: bool,
   error: string

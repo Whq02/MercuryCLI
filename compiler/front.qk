@@ -2,6 +2,8 @@ type Front = { program: schema.Program, error: string, lacks: string, claims: bo
 
 type Outcome = { pieces: schema.Piece[], whole: bool, claims: bool }
 
+type Turn = { front: Front, again: schema.Tree, more: bool }
+
 const UNIT = 65536
 
 function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter): Front uses clock {
@@ -10,6 +12,23 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
 }
 
 function examine(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, ask: probe.Ask): Front uses clock {
+  let turn = arena pass(t, check, counting, meter, ask)
+  while (turn.more) {
+    turn = arena pass(turn.again, check, counting, turn.front.meter, ask)
+  }
+  return turn.front
+}
+
+function again(t: schema.Tree, meter: times.Meter): Turn {
+  const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
+  return { front: { program: nothing, error: "", lacks: "", claims: false, meter: meter, doors: [] }, again: t, more: true }
+}
+
+function last(t: schema.Tree, front: Front): Turn {
+  return { front: front, again: t, more: false }
+}
+
+function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, ask: probe.Ask): Turn uses clock {
   let tree = t
   let timing = meter
   let b = bindings.empty()
@@ -24,13 +43,13 @@ function examine(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
   }
   tree.skimming = false
   if (!tree.whole && (tree.error != "" || tree.generic || leads(tree))) {
-    let again = t
-    again.whole = true
-    return examine(again, check, counting, timing, ask)
+    let next = t
+    next.whole = true
+    return again(next, timing)
   }
   let program: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
   if (tree.error != "") {
-    return { program: program, error: tree.error, lacks: "", claims: false, meter: timing, doors: [] }
+    return last(t, { program: program, error: tree.error, lacks: "", claims: false, meter: timing, doors: [] })
   }
   bindings.finish(tree, b)
   times.mark(timing, "bind")
@@ -43,9 +62,9 @@ function examine(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     times.mark(timing, "declare")
   }
   if (!tree.whole && b.error != "") {
-    let again = t
-    again.whole = true
-    return examine(again, check, counting, timing, ask)
+    let next = t
+    next.whole = true
+    return again(next, timing)
   }
   if (!tree.whole) {
     lower.place(tree, b)
@@ -80,9 +99,9 @@ function examine(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
       const o = arena unit(tree, b, from, at, next, last)
       times.mark(timing, "unit")
       if (o.whole) {
-        let again = t
-        again.whole = true
-        return examine(again, check, counting, timing, ask)
+        let next = t
+        next.whole = true
+        return again(next, timing)
       }
       next = last
       for (const piece of o.pieces) {
@@ -93,30 +112,30 @@ function examine(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     const lowered = lower.close(tree, b, pieces)
     times.mark(timing, "lower")
     if (check) {
-      return { program: program, error: "", lacks: "", claims: b.claims, meter: timing, doors: [] }
+      return last(t, { program: program, error: "", lacks: "", claims: b.claims, meter: timing, doors: [] })
     }
     program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
     arenas.route(program)
     times.mark(timing, "reach")
-    return { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b) }
+    return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b) })
   }
   if (b.error == "") {
     statements.check(tree, b)
     times.mark(timing, "check")
   }
-  if (tree.changing.size > t.changing.size || tree.waits.size > t.waits.size || tree.shared.size > t.shared.size || tree.changed.size > t.changed.size) {
-    let again = t
-    again.changing = tree.changing
-    again.waits = tree.waits
-    again.shared = tree.shared
-    again.changed = tree.changed
-    return examine(again, check, counting, timing, ask)
-  }
-  const site = b.misfit < 0 ? -1 : floats.place(tree, b, b.misfit, b.wanted)
-  if (site >= 0 && !t.floated.has(site)) {
-    let again = t
-    again.floated.set(site, tree.nodes[b.misfit].tok)
-    return examine(again, check, counting, timing, ask)
+  if (tree.changing.size > t.changing.size || tree.waits.size > t.waits.size || tree.shared.size > t.shared.size || tree.changed.size > t.changed.size || b.floating.size > 0) {
+    let next = t
+    next.changing = tree.changing
+    next.waits = tree.waits
+    next.shared = tree.shared
+    next.changed = tree.changed
+    for (const site of b.floating.keys()) {
+      const cause = b.floating.get(site)
+      if (cause != null) {
+        next.floated.set(site, cause)
+      }
+    }
+    return again(next, timing)
   }
   if (b.error == "" && b.deferred < 0) {
     memory.check(tree, b)
@@ -126,15 +145,16 @@ function examine(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     needs.publish(tree, b)
   }
   if (b.error == "" && b.inferred.size > 0) {
-    let again = t
+    needs.close(tree, b)
+    let next = t
     for (const site of b.inferred.keys()) {
       const added = b.inferred.get(site)
-      const held = again.inferred.get(site)
+      const held = next.inferred.get(site)
       if (added != null) {
-        again.inferred.set(site, held == null ? added : `${held} or ${added}`)
+        next.inferred.set(site, held == null ? added : `${held} or ${added}`)
       }
     }
-    return examine(again, check, counting, timing, ask)
+    return again(next, timing)
   }
   if (b.error == "") {
     arenas.verify(tree, b)
@@ -158,14 +178,14 @@ function examine(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
   }
   if (b.error != "" || check) {
     if (ask.path != "") {
-      return { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [], found: probe.answer(tree, ask) }
+      return last(t, { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [], found: probe.answer(tree, ask) })
     }
-    return { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [] }
+    return last(t, { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [] })
   }
   program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
   arenas.route(program)
   times.mark(timing, "reach")
-  return { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b) }
+  return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b) })
 }
 
 function doors(t: schema.Tree, b: schema.Table): string[] {
@@ -202,7 +222,7 @@ function unit(t: schema.Tree, b: schema.Table, from: int, to: int, first: int, l
   for (let i = from; i < to && tree.error == "" && table.error == ""; i += 1) {
     statements.judge(tree, table, table.functions[i])
   }
-  if (tree.error != "" || table.error != "" || table.misfit >= 0 || table.effectError != "" || table.inferred.size > 0 || table.deferred >= 0 || table.divided >= 0 || table.locals.length > 0 || table.sources != 0 || tree.spawning || tree.generic || tree.arms.length > arms || tree.arrows.length > arrows || tree.roots.length > roots || tree.fieldIds.size > fields || tree.failures.length > failures || tree.changing.size > changing || tree.waits.size > waits || tree.shared.size + tree.changed.size > shared) {
+  if (tree.error != "" || table.error != "" || table.misfit >= 0 || table.floating.size > 0 || table.effectError != "" || table.inferred.size > 0 || table.deferred >= 0 || table.divided >= 0 || table.locals.length > 0 || table.sources != 0 || tree.spawning || tree.generic || tree.arms.length > arms || tree.arrows.length > arrows || tree.roots.length > roots || tree.fieldIds.size > fields || tree.failures.length > failures || tree.changing.size > changing || tree.waits.size > waits || tree.shared.size + tree.changed.size > shared) {
     return { pieces: pieces, whole: true, claims: false }
   }
   arenas.verify(tree, table)
