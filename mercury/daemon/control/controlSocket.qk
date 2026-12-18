@@ -77,6 +77,70 @@ function controlSockPath(): string uses files, shell fails ControlFolder {
   return controlPathIn(daemonDir())
 }
 
+function planeShared(): bool uses files {
+  return files.system() == "windows"
+}
+
+function planeHomeHash(plane: string): string | null uses files {
+  const name = paths.basename(filesPath.style(), plane)
+  if (!name.startsWith("hermes-daemon-") || !name.endsWith(".sock")) {
+    return null
+  }
+  const hash = name.slice(14, name.length - 5)
+  if (hash == "") {
+    return null
+  }
+  for (let i = 0; i < hash.length; i += 1) {
+    if (!"0123456789abcdef".includes(hash[i])) {
+      return null
+    }
+  }
+  return hash
+}
+
+function predecessorSockPathOf(pid: int, plane: string): string uses files {
+  const path = `${plane}.${pid}`
+  if (planeShared() || path.length <= SUN_PATH_SAFE_MAX) {
+    return path
+  }
+  const hash = planeHomeHash(plane)
+  return paths.join(filesPath.style(), paths.dirname(filesPath.style(), plane), hash == null ? `${pid}.sock` : `${hash}.${pid}.sock`)
+}
+
+function predecessorSockPath(pid: int): string uses files, shell fails ControlFolder {
+  return predecessorSockPathOf(pid, controlSockPath())
+}
+
+function ownControlSockPath(): string uses files, shell fails ControlFolder {
+  const plane = controlSockPath()
+  return planeShared() ? plane : predecessorSockPathOf(shell.self(), plane)
+}
+
+function digitsOnly(text: string): int | null {
+  if (text == "") {
+    return null
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] < "0" || text[i] > "9") {
+      return null
+    }
+  }
+  return parseInt(text)
+}
+
+function predecessorSockPidOf(entry: string, plane: string): int | null uses files {
+  const name = paths.basename(filesPath.style(), plane)
+  if (entry.startsWith(`${name}.`)) {
+    return digitsOnly(entry.slice(name.length + 1))
+  }
+  const hash = planeHomeHash(plane)
+  const head = hash == null ? "" : `${hash}.`
+  if (!entry.startsWith(head) || !entry.endsWith(".sock")) {
+    return null
+  }
+  return digitsOnly(entry.slice(head.length, entry.length - 5))
+}
+
 function controlConnectPath(): string uses files, shell fails ControlFolder {
   const state = readDaemonState()
   if (state != null && state.controlSock.startsWith("/") && state.pid > 0 && shell.alive(state.pid)) {
@@ -160,6 +224,12 @@ function mintControlKey(): string uses files, shell, random {
   daemonHome.ensureDaemonHomeDir(daemonDir())
   daemonHome.publishInDaemonHome("the control key", controlKeyPath(), key)
   return key
+}
+
+function reassertControlKey(key: string) uses files, shell {
+  if (daemonHome.daemonHomeStands("the control key")) {
+    daemonHome.publishInDaemonHome("the control key", controlKeyPath(), key)
+  }
 }
 
 function readLiveControlKey(): string | null uses files, shell {

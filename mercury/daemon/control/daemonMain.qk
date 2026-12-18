@@ -224,13 +224,13 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   }
   daemonRunState.atBootStep("the control server")
   let plane = ""
-  let listener = 0
   try {
     plane = controlSocket.controlSockPath()
-    listener = controlServer.startControlServer(plane)
+    controlServer.startControlServer()
   } catch (e: controlSocket.ControlFolder) {
     return giveHomeBack(lock, e.words)
-  } catch (e: network.Taken | network.Untrusted) {
+  } catch (e: network.Taken | network.Untrusted | files.NotFound | files.Denied) {
+    controlServer.unpublishOwnPlane()
     return giveHomeBack(lock, `the control socket ${plane} could not be opened`)
   }
   daemonRunState.atBootStep("the daemon record")
@@ -270,10 +270,10 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
       while (daemonRunState.answeringNow() > 0 && clock.now() < until) {
         clock.sleep(5)
       }
-      shutdown.shutdownDaemon(listener, lock, leaving, dir)
+      shutdown.shutdownDaemon(lock, leaving, dir)
       return 0
     }
-    controlServer.serveOne(listener, ACCEPT_BEAT_MS)
+    controlServer.serveOne(ACCEPT_BEAT_MS)
     const now = clock.now()
     seatStream.flush(now)
     if (concourseStore.writeCount() != observedWrites) {

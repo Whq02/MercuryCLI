@@ -1,0 +1,395 @@
+const HANDOVER_FROM_ENV = "MERCURY_DAEMON_HANDOVER_FROM"
+const HANDOVER_FORWARD_TIMEOUT_MS = 20000
+const SESSION_FIELDS = ["sessionId", "targetSessionId", "resumeSessionId"]
+const RUNNER_FIELDS = ["short", "runnerId", "workerId"]
+const OPERATOR_GATE_PROTO = 21
+
+type DeployedRuntimeV1 = { script: string, buildTree: string | null, dir: string, layout: "source" | "release", version: string | null }
+
+type HandoverDecision = { handover: bool, why: string }
+
+type HandoverHost = { pid: int, proto: int | null, runners: string[] | null, listedAt: int | null }
+
+type Held = { runnerId: string, sessionId: string, owner: int }
+
+let predecessor = 0
+let hosts: HandoverHost[] = []
+let planeMovedAt = 0
+
+function parseHandoverFrom(raw: string | null): int | null {
+  const trimmed = (raw ?? "").trim()
+  if (trimmed == "") {
+    return null
+  }
+  const pid = parseInt(trimmed)
+  return pid != null && pid > 0 ? pid : null
+}
+
+function releaseVersionsDir(): string uses files, shell {
+  return installLayout.resolveLayoutRoots().versionsDir
+}
+
+function manifestVersion(dir: string): string | null uses files {
+  const text = files.read(paths.join(filesPath.style(), dir, installLayout.VERSION_MANIFEST)) catch {
+    return null
+  }
+  const parsed = json.parse(text) catch {
+    return null
+  }
+  const version = wirecore.text(parsed, "version")
+  return version == "" ? null : version
+}
+
+function releaseDeployedRuntime(): DeployedRuntimeV1 | null uses files, shell {
+  const roots = installLayout.resolveLayoutRoots()
+  const version = installLayout.readCurrentVersion(roots)
+  if (version == null || version.includes("/") || version.includes("\\") || version.includes("\"") || version.includes("..")) {
+    return null
+  }
+  const script = installLayout.commandPathOf(roots, version)
+  if (!filesFile.pathExists(script)) {
+    return null
+  }
+  const dir = installLayout.versionDir(roots, version)
+  return { script, buildTree: daemonBuild.buildTreeOf(script), dir, layout: "release", version: manifestVersion(dir) ?? version }
+}
+
+function sourceDeployedRuntime(): DeployedRuntimeV1 | null uses files, shell {
+  const shim = installLayout.resolveLayoutRoots().shimPath
+  const head = files.part(shim, 0, 4096) catch {
+    return null
+  }
+  if (head.includes(installLayout.SHIM_MARK)) {
+    return null
+  }
+  const script = daemonBuild.resolveScriptPath(shim)
+  const found = files.stat(script) catch {
+    return null
+  }
+  if (found.kind != "file") {
+    return null
+  }
+  return { script, buildTree: daemonBuild.buildTreeOf(script), dir: paths.dirname(filesPath.style(), script), layout: "source", version: null }
+}
+
+function pathWithin(parent: string, child: string): bool uses files {
+  if (child == "" || parent == "") {
+    return false
+  }
+  const root = hostPaths.foldPathCase(daemonBuild.resolveScriptPath(parent))
+  const leaf = hostPaths.foldPathCase(daemonBuild.resolveScriptPath(child))
+  const sep = filesPath.style() == "windows" ? "\\" : "/"
+  return leaf != root && leaf.startsWith(root.endsWith(sep) ? root : `${root}${sep}`)
+}
+
+function deployedRuntime(): DeployedRuntimeV1 | null uses files, shell {
+  const source = sourceDeployedRuntime()
+  const release = releaseDeployedRuntime()
+  const running = daemonBuild.selfScriptPath()
+  if (release != null && pathWithin(releaseVersionsDir(), running)) {
+    return release
+  }
+  if (source != null && hostPaths.foldPathCase(source.script) == hostPaths.foldPathCase(running)) {
+    return source
+  }
+  return source ?? release
+}
+
+function pipeHeldWords(live: int): string {
+  return `on Windows the installed build's daemon cannot take the control pipe while this daemon serves ${live} live session${live == 1 ? "" : "s"} \u{2014} it takes over once they close`
+}
+
+function decideHandover(daemonBuildTree: string | null, deployedBuildTree: string | null, healState: string, live: int): HandoverDecision uses files {
+  if (deployedBuildTree == null) {
+    return { handover: false, why: "no deployed runtime to move onto" }
+  }
+  if (daemonBuildTree == null) {
+    return { handover: false, why: "the daemon carries no build tree (a source run) \u{2014} nothing says it is older" }
+  }
+  if (daemonBuildTree == deployedBuildTree) {
+    return { handover: false, why: "the daemon already runs the deployed build" }
+  }
+  if (healState == "restarting") {
+    return { handover: false, why: "the daemon is restarting itself as the deployed build" }
+  }
+  if (healState == "none") {
+    return { handover: false, why: "no heal was asked" }
+  }
+  if (controlSocket.planeShared() && live > 0) {
+    return { handover: false, why: pipeHeldWords(live) }
+  }
+  return { handover: true, why: `the daemon's build ${daemonBuildTree} is not the deployed ${deployedBuildTree} and its restart ${healState == "armed" ? `waits on ${live} live worker(s)` : "was refused"} \u{2014} a successor on the deployed build takes the plane and the old daemon keeps what it holds` }
+}
+
+function renameSocketForPredecessor(pid: int): bool uses files, shell, clock, random, screen {
+  const from = controlSocket.controlSockPath() catch {
+    return false
+  }
+  if (controlSocket.planeShared() || !filesFile.pathExists(from)) {
+    return false
+  }
+  const to = controlSocket.predecessorSockPath(pid) catch {
+    return false
+  }
+  try {
+    if (files.lstat(from).kind == "link") {
+      return filesFile.pathExists(to)
+    }
+    files.rename(from, to)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    debugLog.logForDebugging(`[daemon] handover: could not rename the predecessor's socket: ${e}`, "debug")
+    return false
+  }
+}
+
+function forwardFrame(sockPath: string, line: string, timeoutMs: int): protocol.DaemonReply uses files, network, clock {
+  const conn = network.connect(sockPath, timeoutMs) catch {
+    return protocol.refused("ENOCONN", "the daemon that holds this session is unreachable")
+  }
+  const started = clock.now()
+  let collected: int[] = []
+  try {
+    network.send(conn, `${line.endsWith("\n") ? line.slice(0, line.length - 1) : line}\n`.bytes(), timeoutMs)
+    while (true) {
+      const left = timeoutMs - (clock.now() - started)
+      if (left <= 0) {
+        network.close(conn)
+        return protocol.refused("ETIMEOUT", "the daemon that holds this session did not answer in time")
+      }
+      const chunk = network.receive(conn, 65536, left)
+      if (chunk.length == 0) {
+        network.close(conn)
+        return protocol.refused("ENOCONN", "the daemon that holds this session is unreachable")
+      }
+      for (const b of chunk) {
+        collected.push(b)
+      }
+      if (collected.length > protocol.CONTROL_FRAME_CAP) {
+        network.close(conn)
+        return protocol.refused("EBADMSG", "the daemon that holds this session answered past the frame cap")
+      }
+      if (chunk.includes(10)) {
+        break
+      }
+    }
+  } catch (e: network.TimedOut) {
+    network.close(conn)
+    return protocol.refused("ETIMEOUT", "the daemon that holds this session did not answer in time")
+  } catch (e: network.Closed) {
+    network.close(conn)
+    return protocol.refused("ENOCONN", "the daemon that holds this session is unreachable")
+  }
+  network.close(conn)
+  const reply = protocol.read(String.fromCharCode(...collected.slice(0, collected.indexOf(10))))
+  if (!reply.ok && reply.code == "EBADMSG") {
+    return protocol.refused("EBADMSG", "the daemon that holds this session answered an unreadable frame")
+  }
+  return reply
+}
+
+function helloFrame(): string {
+  let frame: Map<string, json.Value> = new Map()
+  frame.set("op", { kind: "string", string: "hello" })
+  return json.stringify({ kind: "map", map: frame })
+}
+
+function listFrame(proto: int | null, auth: string): string {
+  let frame: Map<string, json.Value> = new Map()
+  frame.set("op", { kind: "string", string: "list" })
+  if (proto != null) {
+    frame.set("proto", { kind: "int", int: proto })
+  }
+  frame.set("auth", { kind: "string", string: auth })
+  return json.stringify({ kind: "map", map: frame })
+}
+
+function readHandoverHosts(predecessorPid: int, auth: string): HandoverHost[] uses files, shell, network, clock, random, screen {
+  let found: HandoverHost[] = []
+  let pending = [predecessorPid]
+  while (pending.length > 0) {
+    const pid = pending[0]
+    pending = pending.slice(1)
+    if (pid == shell.self() || found.some(h => h.pid == pid) || !ownerWatch.isProcessAlive(pid)) {
+      continue
+    }
+    let path = ""
+    try {
+      path = pid == predecessorPid ? controlSocket.controlSockPath() : controlSocket.predecessorSockPath(pid)
+    } catch (e: controlSocket.ControlFolder) {
+      found.push({ pid, proto: null, runners: null, listedAt: null })
+      continue
+    }
+    const hello = forwardFrame(path, helloFrame(), 3000)
+    if (!hello.ok || protocol.text(hello.fields, "op") != "hello" || protocol.number(hello.fields, "pid") != pid) {
+      if (ownerWatch.isProcessAlive(pid)) {
+        debugLog.logForDebugging(`[daemon] handover: pid ${pid} did not answer hello (${hello.ok ? "another daemon answered on its path" : hello.error}) \u{2014} it is read as holding every live session no other daemon names`, "debug")
+        found.push({ pid, proto: null, runners: null, listedAt: null })
+      }
+      continue
+    }
+    const proto = protocol.number(hello.fields, "proto")
+    const listedAt = clock.now()
+    const list = forwardFrame(path, listFrame(proto, auth), 3000)
+    if (list.ok && protocol.text(list.fields, "op") == "list") {
+      let runners: string[] = []
+      for (const job of protocol.rows(list.fields, "jobs")) {
+        const outcome = job.get("outcome")
+        if (outcome == null) {
+          runners.push(protocol.text(job, "short"))
+        }
+      }
+      found.push({ pid, proto, runners, listedAt })
+    } else {
+      found.push({ pid, proto, runners: null, listedAt: null })
+    }
+    let earlier = protocol.numbers(hello.fields, "predecessorPids")
+    const one = protocol.number(hello.fields, "predecessorPid")
+    if (earlier.length == 0 && one != null) {
+      earlier = [one]
+    }
+    for (const each of earlier) {
+      if (each > 0 && !found.some(h => h.pid == each)) {
+        pending.push(each)
+      }
+    }
+  }
+  return found
+}
+
+door function adopt(from: int, read: HandoverHost[]) {
+  predecessor = from
+  hosts = read
+  planeMovedAt = 0
+}
+
+door function predecessorPid(): int {
+  return predecessor
+}
+
+door function hostsNow(): HandoverHost[] {
+  return hosts
+}
+
+door function movedAt(): int {
+  return planeMovedAt
+}
+
+door function notePlaneMoved(now: int) {
+  planeMovedAt = now
+}
+
+function active(): bool {
+  return predecessorPid() > 0
+}
+
+function predecessorPids(): int[] uses shell {
+  if (!active()) {
+    return []
+  }
+  return hostsNow().map(h => h.pid).filter(pid => ownerWatch.isProcessAlive(pid))
+}
+
+function alive(): bool uses shell {
+  return predecessorPids().length > 0
+}
+
+function ownerOfRecord(r: concourseRecord.ConcourseWorkerRecordV1): int | null {
+  const from = predecessorPid()
+  const known = hostsNow()
+  for (const host of known) {
+    if ((host.runners ?? []).includes(r.runnerId)) {
+      return host.pid
+    }
+  }
+  const plane = known.find(host => host.pid == from)
+  const listedAt = plane?.listedAt
+  const moved = movedAt()
+  if (listedAt != null && r.spawnedAt >= listedAt && (moved == 0 || r.spawnedAt <= moved)) {
+    return from
+  }
+  return known.find(host => host.runners == null)?.pid
+}
+
+function held(): Held[] uses files, shell {
+  if (!active()) {
+    return []
+  }
+  const living = predecessorPids()
+  let out: Held[] = []
+  for (const r of concourseStore.readSessionWorkers().values()) {
+    const pid = r.pid
+    if (r.endedAt != null || pid == null || roster.has(r.runnerId).present || roster.holdsSession(r.sessionId)) {
+      continue
+    }
+    const owner = ownerOfRecord(r)
+    if (owner == null || !living.includes(owner)) {
+      continue
+    }
+    if (ownerWatch.isProcessAlive(pid)) {
+      out.push({ runnerId: r.runnerId, sessionId: r.sessionId, owner })
+    }
+  }
+  return out
+}
+
+function holds(runnerId: string): bool uses files, shell {
+  return held().some(h => h.runnerId == runnerId)
+}
+
+function heldRunners(pid: int | null): string[] uses files, shell {
+  return held().filter(h => pid == null || h.owner == pid).map(h => h.runnerId)
+}
+
+function runnerOfSession(sessionId: string): string | null uses files, shell {
+  return held().find(h => h.sessionId == sessionId)?.runnerId
+}
+
+function ownerOf(runnerId: string): int | null uses files, shell {
+  return held().find(h => h.runnerId == runnerId)?.owner
+}
+
+function hostOf(raw: Map<string, json.Value>): int | null uses files, shell {
+  for (const h of held()) {
+    if (SESSION_FIELDS.some(field => protocol.text(raw, field) == h.sessionId) || RUNNER_FIELDS.some(field => protocol.text(raw, field) == h.runnerId)) {
+      return h.owner
+    }
+  }
+  return null
+}
+
+function socketFor(raw: Map<string, json.Value>): string | null uses files, shell {
+  const owner = hostOf(raw)
+  if (owner == null) {
+    return null
+  }
+  return controlSocket.predecessorSockPath(owner) catch {
+    return null
+  }
+}
+
+function gatedHostOf(raw: Map<string, json.Value>): int | null uses files, shell {
+  if (!active()) {
+    return null
+  }
+  const owner = hostOf(raw)
+  if (owner == null) {
+    return null
+  }
+  const host = hostsNow().find(h => h.pid == owner)
+  const proto = host?.proto
+  return proto != null && proto >= OPERATOR_GATE_PROTO ? owner : null
+}
+
+function forward(line: string, raw: Map<string, json.Value>): string uses files, shell, network, clock {
+  const path = socketFor(raw)
+  const reply = path == null ? protocol.refused("ENOCONN", "the daemon that held this session has left") : forwardFrame(path, line, HANDOVER_FORWARD_TIMEOUT_MS)
+  return reply.fields.size > 0 ? json.stringify({ kind: "map", map: reply.fields }) : protocol.refusal(reply.code, reply.error)
+}
+
+function handoverRoadOf(raw: Map<string, json.Value>): "here" | "predecessor" uses files, shell {
+  if (!active()) {
+    return "here"
+  }
+  return socketFor(raw) == null ? "here" : "predecessor"
+}
