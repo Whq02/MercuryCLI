@@ -1,5 +1,7 @@
 type Answered = { text: string, reply: dialog.Reply, asked: dialog.Turn[] }
 
+type Runner = (part: dialog.Part) => dialog.Part uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted
+
 function sent(target: route.Target, request: dialog.Request): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   return withRetry.receive(target, request, false)
 }
@@ -18,6 +20,10 @@ function textOf(reply: dialog.Reply): string {
 }
 
 function ask(target: route.Target, request: dialog.Request, refusal: string, maxTurns: int, rules: string): Answered uses files, shell, screen, network, clock, random, secrets {
+  return askWith(target, request, refusal, maxTurns, rules, [], part => dialog.result(part.id, refusal, true))
+}
+
+function askWith(target: route.Target, request: dialog.Request, refusal: string, maxTurns: int, rules: string, allowed: string[], run: Runner): Answered uses files, shell, screen, network, clock, random, secrets {
   let asking = request
   const before = asking.history.length
   let reply = await spawn sent(target, operatorRules.tailed(asking, rules))
@@ -25,7 +31,7 @@ function ask(target: route.Target, request: dialog.Request, refusal: string, max
     let refused: dialog.Part[] = []
     for (const part of reply.parts) {
       if (part.kind == "call") {
-        refused.push(dialog.result(part.id, refusal, true))
+        refused.push(allowed.includes(part.name) ? run(part) : dialog.result(part.id, refusal, true))
       }
     }
     if (refused.length == 0) {

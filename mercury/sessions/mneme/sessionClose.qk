@@ -1,0 +1,32 @@
+type SessionCloseContext = { projectKey: string, sessionId: string, endedAt: string, outcome: string, transcriptPath: string, handoff: string | null }
+
+type SessionCloseAsk = { line: string, tools: string[] }
+
+type Ran = { ran: int, failed: int, skipped: bool }
+
+let ranFor: string[] = []
+
+door function firstRun(sessionId: string): bool {
+  if (ranFor.includes(sessionId)) {
+    return false
+  }
+  ranFor.push(sessionId)
+  return true
+}
+
+function runSessionClosers(ctx: SessionCloseContext): Ran uses files, shell, clock {
+  if (!firstRun(ctx.sessionId)) {
+    return { ran: 0, failed: 0, skipped: true }
+  }
+  journal.journalCloser(ctx)
+  return { ran: 1, failed: 0, skipped: false }
+}
+
+function sessionCloseAsks(sessionId: string): SessionCloseAsk[] uses files, shell {
+  let out: SessionCloseAsk[] = []
+  const ask = journal.journalAsk(sessionId)
+  if (ask != null && ask.line.trim() != "") {
+    out.push(ask)
+  }
+  return out
+}

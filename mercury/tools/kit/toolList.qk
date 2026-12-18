@@ -59,6 +59,7 @@ const TOOLS: tool.Tool[] = [
   JevEvalTool.TOOL,
   TestTool.TOOL,
   LaunchTool.TOOL,
+  JournalTool.TOOL,
   EnterWorktreeTool.TOOL,
   ExitWorktreeTool.TOOL,
   ScheduleWakeupTool.TOOL,

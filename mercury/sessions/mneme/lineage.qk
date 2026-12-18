@@ -36,11 +36,14 @@ door function asked(_line: string, now: int) uses files {
   }
 }
 
-door function close(status: int, _title: string, now: int) uses files {
+door function close(status: int, _title: string, now: int) uses files, shell, clock {
   if (session == "") {
     return
   }
-  ledger.closeEntry(kept, session, status == 130 ? ledger.INTERRUPTED_OUTCOME : "closed", "", ledger.ledgerClock(now))
+  const outcome = status == 130 ? ledger.INTERRUPTED_OUTCOME : "closed"
+  const closed = ledger.closeEntry(kept, session, outcome, "", ledger.ledgerClock(now))
+  const handoff = closed == null ? null : closed.handoff
+  sessionClose.runSessionClosers({ projectKey: mnemePaths.mnemeProjectKey() ?? "", sessionId: session, endedAt: closed == null ? ledger.ledgerClock(now) : closed.endedAt ?? ledger.ledgerClock(now), outcome, transcriptPath: "", handoff: handoff == null ? null : handoff.text })
   session = ""
 }
 

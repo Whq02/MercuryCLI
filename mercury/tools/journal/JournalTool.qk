@@ -1,0 +1,1 @@
+const TOOL: tool.Tool = { name: namesJournal.JOURNAL_TOOL_NAME, maxResultSizeChars: 2000, description: prompts.JOURNAL_PROMPT, schema: prompts.JOURNAL_SCHEMA, enabled: journal.journalEnabled, isReadOnly: (_given, _seat) => metaJournal.isReadOnly(), isConcurrencySafe: (_given, _seat) => false, checkPermissions: tool.allows, call: journalCall.call }

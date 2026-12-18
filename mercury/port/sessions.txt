@@ -106,3 +106,4 @@ src/sessions/transcripts/sessionMeta.ts -> mercury/sessions/transcripts/transcri
 src/sessions/transcript-projector/registerTranscriptProjector.ts -> none (a seam for JavaScript's import cycles: ours calls screenshot retention and attachment text directly)
 src/sessions/transcripts/transcriptProjector.ts -> none (the same seam)
 src/sessions/artifacts/store.ts -> mercury/sessions/artifacts/artifactStore.qk (kept under the quicksilver home)
+src/sessions/mneme/sessionClose.ts -> mercury/sessions/mneme/sessionClose.qk (the journal's closer and ask are called by name, the only ones today's registers; lineage.close runs the closers, the handoff ask reads the asks and lets their tools run)
