@@ -136,6 +136,7 @@ function writeStore(file: CrewIdentityFile) uses files, shell {
 }
 
 function underLock<T>(run: () => T uses files, shell, clock, random): T uses files, shell, clock, random fails storeLock.LockBusy {
+  ledger.ensured(crewStoreRoot())
   return storeLock.withDaemonStoreLock("the crew directory", storePath(), run)
 }
 
@@ -398,6 +399,57 @@ function displayLabelsOf(agents: AgentIdentityV1[]): Map<string, string> {
 function mainIdentity(): AgentIdentityV1 uses files, shell, clock, random fails Unbindable | storeLock.LockBusy {
   const assistant = identity.assistantPrincipal()
   return ensureAgentIdentity({ displayName: assistant.name ?? "Mercury", binding: { bindingKind: "principal", bindingId: assistant.id } })
+}
+
+function refreshCrewSessionRegistration(sessionId: string, worktreeRef: string | null): string | null uses files, shell, clock, random, screen fails Unbindable | storeLock.LockBusy {
+  if (!crewDirectoryEnabled()) {
+    return null
+  }
+  const main = mainIdentity()
+  let session: SessionArgs = { sessionId, agentId: main.agentId }
+  let published: descriptor.PublishArgs = { agentId: main.agentId, sessionId }
+  if (worktreeRef != null) {
+    session.worktreeRef = worktreeRef
+    published.worktreeRef = worktreeRef
+  }
+  registerAgentSession(session)
+  descriptor.publishSessionDescriptor(published) catch (e: storeLock.LockBusy) {
+    debugLog.logForDebugging(`[crew/identity] descriptor publish failed (non-blocking): ${e.words}`, "debug")
+  }
+  return main.agentId
+}
+
+function endedAtExit(sessionId: string) uses files, shell, clock, random {
+  endAgentSession(sessionId) catch {
+    return
+  }
+}
+
+function bootCrewIdentity(sessionId: string, worktreeRef: string | null) uses files, shell, clock, random, screen, secrets {
+  if (!crewDirectoryEnabled() || !bootTaken()) {
+    return
+  }
+  try {
+    const agentId = refreshCrewSessionRegistration(sessionId, worktreeRef)
+    if (agentId == null) {
+      return
+    }
+    migrateLegacyIdentities()
+    try {
+      conversations.mintConversation({ kind: "main", title: "Main session", participants: [{ kind: "operator", principalId: identity.operatorPrincipal().id }, { kind: "agent", agentId }], adoptId: conversations.MAIN_CONVERSATION_ID, sessionRefs: [sessionId] })
+    } catch (e: storeLock.LockBusy) {
+      debugLog.logForDebugging(`[crew/identity] main conversation mint failed (non-blocking): ${e.words}`, "debug")
+    } catch (e: operatorKey.OperatorKeyRefused) {
+      debugLog.logForDebugging(`[crew/identity] main conversation mint failed (non-blocking): ${e.message}`, "debug")
+    }
+    cleanupRegistry.registerCleanup(() => endedAtExit(sessionId))
+  } catch (e: Unbindable) {
+    debugLog.logForDebugging(`[crew/identity] boot registration failed (non-blocking, will retry on next boot call): ${e.message}`, "debug")
+    bootFailed()
+  } catch (e: storeLock.LockBusy) {
+    debugLog.logForDebugging(`[crew/identity] boot registration failed (non-blocking, will retry on next boot call): ${e.words}`, "debug")
+    bootFailed()
+  }
 }
 
 function migrationKept(receipt: IdentityMigrationReceiptV1): bool uses files, shell, clock, random {

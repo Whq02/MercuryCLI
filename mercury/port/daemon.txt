@@ -264,7 +264,7 @@ src/daemon/runner/boot/bindTurnTools.ts -> mercury/daemon/runner/turnDriver.qk (
 src/daemon/runner/boot/bindRelaunch.ts -> missing: the relaunch context of a side question in the runner
 src/daemon/runner/boot/routeOutput.ts -> mercury/daemon/runner/structuredIO.qk (folded: rows go to the peer or to stdout)
 src/daemon/runner/boot/seatSession.ts -> mercury/daemon/runner/claimSession.qk (folded: the session's model choice and received ids; missing: the clear-birth model and note settled into a fresh session)
-src/daemon/runner/boot/wireSession.ts -> mercury/daemon/runner/claimSession.qk (folded: the queue held until the claim; missing: the wards guard, the mission re-armed and the crew identity booted per session)
+src/daemon/runner/boot/wireSession.ts -> mercury/daemon/runner/claimSession.qk (folded: the queue held until the claim, and the crew identity booted for a hosted session; missing: the wards guard and the mission re-armed)
 src/daemon/runner/boot/settleBriefs.ts -> mercury/daemon/runner/runLaunch.qk (folded: turnPrompt.readBriefFlags; missing: the brief saved to the session and --code-mode's notice)
 src/daemon/runner/boot/loadSession.ts -> mercury/daemon/runner/runLaunch.qk (folded: the record read on --resume and --session-id)
 src/daemon/runner/boot/endOnFailedLoad.ts -> mercury/daemon/runner/runLaunch.qk (folded: a record that cannot be opened ends the run)

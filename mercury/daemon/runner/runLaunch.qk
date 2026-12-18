@@ -115,6 +115,9 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
     }
     ledger.ensured(paths.dirname(gitRoot.style(), record))
     processState.switchSession(pinned)
+    if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1") {
+      crewIdentity.bootCrewIdentity(pinned, filesCwd.getCwd(""))
+    }
     runnerPorts.seated(pinned, record, commandLine.text(given, "title") ?? "")
     const history = transcriptReader.past(record).history
     if (commandLine.text(given, "resume") != null) {

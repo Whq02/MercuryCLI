@@ -85,6 +85,7 @@ function writeStore(file: ConversationFile) uses files, shell {
 }
 
 function underLock<T>(run: () => T uses files, shell, clock, random): T uses files, shell, clock, random fails storeLock.LockBusy {
+  ledger.ensured(crewIdentity.crewStoreRoot())
   return storeLock.withDaemonStoreLock("the crew conversations", storePath(), run)
 }
 
