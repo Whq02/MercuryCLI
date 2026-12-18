@@ -132,7 +132,7 @@ type Released = { ok: bool, op: string, settled: bool, killed: bool }
 function listed(raw: Map<string, json.Value>): string uses files, shell, clock {
   const entries = roster.list().filter(j => j.outcome == null)
   let workers: json.Value[] = []
-  for (const rec of settle.listConcourseWorkers(entries.map(j => j.short))) {
+  for (const rec of settle.listConcourseWorkers(entries.map(j => j.short).concat(handover.heldRunners(null)))) {
     const row = json.parse(json.stringify(rec)) catch {
       continue
     }

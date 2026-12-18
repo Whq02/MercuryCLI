@@ -23,8 +23,8 @@ door function firstFailure(words: string): bool {
   return true
 }
 
-function rostered(): string[] uses shell, clock {
-  let shorts = roster.list().filter(j => j.outcome == null).map(j => j.short)
+function rostered(): string[] uses files, shell, clock {
+  let shorts = roster.list().filter(j => j.outcome == null).map(j => j.short).concat(handover.heldRunners(null))
   shorts.sort((a, b) => a < b ? -1 : a > b ? 1 : 0)
   return shorts
 }
