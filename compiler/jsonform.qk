@@ -379,6 +379,16 @@ function body(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: st
     for (const label of typekey.spelled(t, b, ty)) {
       inner.push("if (v == " + literal(label) + ") {\nreturn " + literal(label) + "\n}")
     }
+  } else if (wholes(t, b, ty).length > 0) {
+    let tries: string[] = []
+    for (const arm of wholes(t, b, ty)) {
+      if (raw(arm)) {
+        return false
+      }
+      tries.push("try {\nreturn " + take(t, b, m, arm, "v") + "\n} catch (e: Mismatch) {\n}")
+    }
+    m.lines.push(lines[0] + "\n" + tries.join("\n") + "\nfail Mismatch\n}")
+    return true
   } else {
     const arms = cases(t, b, ty)
     if (arms.length == 0) {
@@ -423,6 +433,17 @@ function out(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: str
     inner = "let items: Map<string, Value> = new Map()\nfor (const [key, each] of x) {\nitems.set(key, " + take(t, b, m, syntax.value(ty), "each") + ")\n}\nreturn items"
   } else if (ty == syntax.FLOAT) {
     inner = "return x - x == 0 ? { kind: \"decimal\", literal: String(x) } : null"
+  } else if (wholes(t, b, ty).length > 0) {
+    const arms = wholes(t, b, ty)
+    let seen: string[] = []
+    for (let i = 0; i < arms.length; i += 1) {
+      const test = told(b, arms[i])
+      if (seen.indexOf(test) >= 0) {
+        return false
+      }
+      seen.push(test)
+      inner = inner + (i == arms.length - 1 ? "return " + take(t, b, m, arms[i], "x") : "if (" + test + ") {\nreturn " + take(t, b, m, arms[i], "x") + "\n}\n")
+    }
   } else {
     const arms = cases(t, b, ty)
     if (arms.length == 0) {
@@ -442,6 +463,35 @@ function out(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: str
   }
   m.lines.push("function " + name + "(x: " + spot(m, ty) + "): Value {\n" + inner + "\n}")
   return true
+}
+
+function wholes(t: schema.Tree, b: schema.Table, ty: string): string[] {
+  const decl = bindings.found(b, ty)
+  let found: string[] = []
+  if (decl < 0 || t.nodes[decl].tag != tag.TYPE_DECL) {
+    return found
+  }
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    if (!declparse.aliased(t, arm)) {
+      return []
+    }
+    found.push(t.types[t.nodes[t.nodes[arm].kids[1]].ty])
+  }
+  return found.length > 1 ? found : []
+}
+
+function told(b: schema.Table, ty: string): string {
+  const shape = syntax.form(ty)
+  if (ty == syntax.INT || ty == syntax.FLOAT) {
+    return "typeof x == \"number\""
+  }
+  if (ty == syntax.BOOL) {
+    return "typeof x == \"boolean\""
+  }
+  if (ty == syntax.STRING || syntax.quoted(ty) || b.labels.has(ty)) {
+    return "typeof x == \"string\""
+  }
+  return shape == syntax.LIST ? "Array.isArray(x)" : "typeof x == \"object\""
 }
 
 function cases(t: schema.Tree, b: schema.Table, ty: string): int[] {
