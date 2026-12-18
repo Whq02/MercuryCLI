@@ -566,3 +566,4 @@ src/models/hosting/door.ts -> mercury/models/hosting/hostDoor.qk (NotYet inside:
 src/models/hosting/index.ts -> mercury/models/hosting/hostRoad.qk (NotYet inside: the door's reads, keys and connect are here; renting, the paid list, the SSH box, watches and the setup job wait for the rest of index.ts and worker.ts; a job whose record says running is not forgotten, since its liveness check waits for jobs.ts)
 src/models/roads/local/toolDialect.ts -> mercury/models/roads/local/toolDialect.qk (the history is rendered from the chat turns before the wire maps them)
 src/models/local-engine/hfCache.ts -> mercury/models/local-engine/hfCache.qk
+src/models/roads/account-slots/gemini.ts -> mercury/models/roads/accountSlots.qk (folded)
