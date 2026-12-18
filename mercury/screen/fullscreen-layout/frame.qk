@@ -52,6 +52,7 @@ function fullscreenFrame(a: Args): Shown {
   const inset = a.cockpit ? 1 : 0
   const host: PopupGutter.PopupBounds = { left: lanesW + inset, top: inset, columns: max(0, centreW - 2 * inset), rows: max(0, height - 2 * inset) }
   let raised: PopupGutter.PopupGeometry | null = null
+  let seen: PopupGutter.PopupGeometry | null = null
   let crewSlot: PopupGutter.PopupGeometry | null = null
   if (crewView.isCrewViewOpen(a.state)) {
     const slot = CrewViewSlot.CrewViewSlot(rows, a.state, host, a.rows)
@@ -79,6 +80,7 @@ function fullscreenFrame(a: Args): Shown {
     const slot = SettingsPopupSlot.SettingsPopupSlot(rows, request, a.state, host, a.rows, a.isCompact)
     rows = slot.rows
     raised = slot.popup
+    seen = slot.seen
   }
   for (const row of foot) {
     rows.push(row)
@@ -102,6 +104,7 @@ function fullscreenFrame(a: Args): Shown {
   const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
   const framed = compositor.frame(lit, a.columns, a.rows, row, below.column, mercuryTokens.estateGroundBg(tokens, a.state.depth), a.state.depth)
   const searched = { ...framed, rows: useChatSearch.highlighted(framed.rows, drawn.zones, a.state, pane.shifted(middle.pane, lanesW), a.columns) }
-  const frame = raised == null || target == null ? searched : { ...searched, rows: recessBackdrop.applyRecessPass(searched.rows, a.columns, raised, target) }
+  const backdrop = seen ?? raised
+  const frame = backdrop == null || target == null ? searched : { ...searched, rows: recessBackdrop.applyRecessPass(searched.rows, a.columns, backdrop, target) }
   return { frame, zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, slot: crewSlot, helm }
 }

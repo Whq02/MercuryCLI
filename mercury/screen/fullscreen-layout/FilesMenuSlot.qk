@@ -10,5 +10,5 @@ function FilesMenuSlot(under: string[], host: PopupGutter.PopupBounds, plain: bo
   const geometry = filesMenuGeometry(host)
   const drawn = MercuryFilesMenu.MercuryFilesMenu(geometry.width, max(0, geometry.rows - MercuryFilesMenu.FILES_MENU_CHROME_ROWS), plain)
   const popup = { ...geometry, rows: min(geometry.rows, drawn.length) }
-  return { rows: PopupGutter.PopupGutter(under, drawn, popup), popup }
+  return { rows: PopupGutter.PopupGutter(under, drawn, popup), popup, seen: popup }
 }

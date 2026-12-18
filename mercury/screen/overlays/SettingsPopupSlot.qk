@@ -1,6 +1,6 @@
 type SettingsPopupPlacement = { width: int, inner: int, rowBudget: int, compact: bool, left: int, top: int, rows: int }
 
-type Raised = { rows: string[], popup: PopupGutter.PopupGeometry }
+type Raised = { rows: string[], popup: PopupGutter.PopupGeometry, seen: PopupGutter.PopupGeometry }
 
 function centredTop(height: int, terminalRows: int): int {
   return max(0, (terminalRows - min(height, terminalRows) + 1) / 2)
@@ -27,5 +27,6 @@ function SettingsPopupSlot(under: string[], request: settingsPopup.SettingsPopup
     return FilesMenuSlot.FilesMenuSlot(under, host, plain)
   }
   const popup = settingsPopupGeometry(request, host, terminalRows)
-  return { rows: PopupGutter.PopupGutter(under, Settings.Settings(request, sized(popup), state, plain), popup), popup }
+  const drawn = Settings.Settings(request, sized(popup), state, plain)
+  return { rows: PopupGutter.PopupGutter(under, drawn, popup), popup, seen: { ...popup, rows: min(drawn.length, popup.rows) } }
 }
