@@ -62,13 +62,18 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
       prompt = prompt == null || prompt == "" ? collected : runMode ? `${prompt}\n\n<stdin>\n${collected}${collected.endsWith("\n") ? "" : "\n"}</stdin>` : `${prompt}\n${collected}`
     }
   }
+  const resumed = resumedRecord(opts, runMode, headless)
+  if (resumed.refusal != "") {
+    screen.error(resumed.refusal)
+    return resumed.status
+  }
   const request = main.launch(opts)
   if (!headless) {
     if (prompt != null) {
       screen.error(cli.notBuilt("a prompt to start the chat with", "screen/chat (the chat's first message)"))
       return 1
     }
-    return main.ended(session(request, null, named != null))
+    return main.ended(session(request, null, named != null, resumed.record))
   }
   if (prompt == null) {
     const swallowed = bootFlags.refuseSwallowedPrompt(opts, argv.at(-1) ?? "")
@@ -81,12 +86,12 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     screen.error(runMode ? runPrompt.refuseEmptyRunPrompt(opts) : "No prompt reached run: give one as the argument or on stdin")
     return runMode ? 2 : 1
   }
-  return main.ended(session(request, prompt, named != null))
+  return main.ended(session(request, prompt, named != null, resumed.record))
 }
 
-function session(request: main.Launch, prompt: string | null, named: bool): int uses files, shell, screen, network, clock, random, secrets, memory {
-  let chosen = ""
-  if (prompt == null && request.message == null) {
+function session(request: main.Launch, prompt: string | null, named: bool, resumed: string): int uses files, shell, screen, network, clock, random, secrets, memory {
+  let chosen = resumed
+  if (chosen == "" && prompt == null && request.message == null) {
     const landing = BootSplashScreen.BootSplashScreen()
     if (landing.kind == "quit") {
       return 0
@@ -142,4 +147,42 @@ function note(kind: string, text: string) {
     bootNotes.addBootNote(kind, text)
   } catch (e: bootNotes.NotYet) {
   }
+}
+
+type Resumed = { record: string, refusal: string, status: int }
+
+function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: bool): Resumed uses files, shell, clock, random {
+  if (commandLine.on(opts, "continue")) {
+    const last = sessionListings.sessionToContinue(queries.sessionsHeldByWindows(), clock.now())
+    if (last == null) {
+      return { record: "", refusal: "No conversation found to continue", status: 1 }
+    }
+    return { record: last.path, refusal: "", status: 0 }
+  }
+  if (!opts.has("resume")) {
+    return { record: "", refusal: "", status: 0 }
+  }
+  const given = commandLine.text(opts, "resume") ?? ""
+  if (runMode || headless) {
+    const parsed = sessionIdentifier.resolveSessionIdentifier(given, [])
+    if (parsed == null) {
+      return { record: "", refusal: `${product.binaryName()} run --resume needs a session id (a UUID) or a .jsonl transcript path: ${json.stringify(given)} is neither`, status: 2 }
+    }
+    const file = parsed.jsonlFile
+    const record = file != null ? file : sessionListings.findSessionRecord(parsed.sessionId)
+    if (record == null || (file == null && paths.dirname(gitRoot.style(), record) != transcriptsPaths.activeProjectDir())) {
+      return { record: "", refusal: file != null ? `No conversation could be loaded from: ${given}` : resumeMiss.resumeMissMessage(parsed.sessionId, null), status: 1 }
+    }
+    return { record, refusal: "", status: 0 }
+  }
+  const active = transcriptsPaths.activeProjectDir()
+  const direct = sessionStoragePortable.validateUuid(given) ?? sessionIdentifier.resolveSessionIdPrefix(given, active == null ? [] : [active])
+  if (direct == null) {
+    return { record: "", refusal: cli.notBuilt(given == "" ? "--resume without a session id (the session chooser)" : "--resume by title (the session chooser)", "screen/session-chooser"), status: 1 }
+  }
+  const record = sessionListings.findSessionRecord(direct)
+  if (record == null || paths.dirname(gitRoot.style(), record) != active) {
+    return { record: "", refusal: resumeMiss.resumeMissMessage(direct, null), status: 1 }
+  }
+  return { record, refusal: "", status: 0 }
 }

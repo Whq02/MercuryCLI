@@ -1,0 +1,39 @@
+function projectFolderOf(store: string): string | null uses files {
+  const text = files.read(paths.join(gitRoot.style(), store, "project.json")) catch {
+    return null
+  }
+  const card = json.parse(text) catch {
+    return null
+  }
+  const dir = wirecore.text(card, "dir")
+  return dir == "" ? null : dir
+}
+
+function unreadableTranscriptMessage(sessionId: string, sourceFile: string): string | null uses files {
+  try {
+    files.part(sourceFile, 0, 1)
+    return null
+  } catch (e: files.NotFound) {
+    return null
+  } catch (e: files.Denied) {
+    return `Session ${sessionId} transcript could not be read: ${sourceFile} (EACCES: permission denied, open '${sourceFile}').`
+  }
+}
+
+function resumeMissMessage(sessionId: string, sourceFile: string | null): string uses files, shell {
+  const target = sourceFile ?? transcriptsPaths.getTranscriptPathForSession(sessionId) ?? ""
+  const unreadable = target == "" ? null : unreadableTranscriptMessage(sessionId, target)
+  if (unreadable != null) {
+    return unreadable
+  }
+  const found = sessionListings.findSessionRecord(sessionId)
+  const current = transcriptsPaths.activeProjectDir()
+  if (found != null) {
+    const store = paths.dirname(gitRoot.style(), found)
+    const folder = store == current ? null : projectFolderOf(store)
+    if (folder != null) {
+      return `Session ${sessionId} belongs to ${folder}. Resume it from that folder.`
+    }
+  }
+  return `No conversation found for session id ${sessionId}`
+}
