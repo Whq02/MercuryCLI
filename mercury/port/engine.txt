@@ -319,3 +319,9 @@ src/engine/request-parts/sdkErrors.ts -> mercury/dialog.qk (folded: the SDK's er
 src/engine/runtime-kernel/canonicalStream.ts -> mercury/engine/runtime-kernel/canonicalStream.qk
 src/engine/runtime-kernel/runtimeKernel.ts -> mercury/platform/primitives/hash.qk (folded: the runtime's sha256 kernel is hash.sha256Hex)
 src/engine/runtime-kernel/index.ts -> not needed: a file of re-exports; each runtime-kernel and execution-plane file is named by its own module
+src/engine/turnDoor.ts -> mercury/engine/loop/agentLoop.qk (folded: the turn's door is agentLoop's opening and closing lines, observeTurnStart and observeTurnEnd around the loop; missing: an Antigravity turn, which waits for loop/agyTurn)
+src/engine/loop/agyTurn.ts -> missing: a main turn on Antigravity's agy engine over its ACP link; waits for integrations/antigravity/agyClient and agyPermission
+src/engine/loop/call-reference.ts -> mercury/engine/loop/agentLoop.qk (folded: today's model_call_started event carries the call's model, effort, output cap and tool plan digest, read by nothing past the event; ours' loop raises no such event, see loop/events.ts)
+src/engine/loop/model-lane.ts -> mercury/engine/loop/agentLoop.qk (folded: a withheld max-output reply is the loop's continue branch, a retried reply resets the round in tool-dispatch/earlyStarts; missing: backfillCloneForYield, the absolute path a Read, Write, Edit or Git call shows its watchers while the request keeps the model's own words)
+src/engine/loop/project-legacy.ts -> mercury/daemon/runner/runnerRows.qk (folded: today's run events projected to the old stream rows; ours' loop writes its rows by name, see loop/events.ts)
+src/engine/user-input/processTextPrompt.ts -> mercury/engine/user-input/processSlashCommand.qk (folded: promptParts puts a prompt's pasted images after its first text block; the user row and its attachments are written by sessions/transcripts/transcriptMessages)
