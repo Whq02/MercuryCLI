@@ -562,7 +562,7 @@ src/models/local-fit/index.ts -> not needed: each local-fit file is named where 
 src/models/local-engine/server/projection.ts -> mercury/models/local-engine/server/localEngineProjection.qk
 src/models/hosting/bankManifest.ts -> mercury/models/hosting/bankManifest.qk
 src/models/hosting/bank.ts -> mercury/models/hosting/hostBank.qk (verifyBank and sealBank hash with files.digest, the git blob id read whole and only for a file the manifest pins by it; the download script waits for bankPull.ts)
-src/models/hosting/boxBank.ts -> mercury/models/hosting/boxBank.qk (NotYet inside: checking and sealing a bank on a box wait for boxExecution.ts)
+src/models/hosting/boxBank.ts -> mercury/models/hosting/boxBank.qk (whole: parseBankSums, verifyBoxBank and sealDownloadedBank over the box's own shell)
 src/models/local-server/localServerTruth.ts -> mercury/models/local-server/localServerTruth.qk (a server on another host is read as discovery reads it, on loopback)
 src/models/local-server/localWindowFit.ts -> mercury/models/local-server/localWindowFit.qk
 src/models/local-server/acceleratorTruth.ts -> mercury/models/local-server/acceleratorTruth.qk
@@ -574,7 +574,7 @@ src/models/hosting/fastLoad.ts -> mercury/models/hosting/fastLoad.qk (NotYet ins
 src/models/hosting/jobs.ts -> mercury/models/hosting/hostJobs.qk (whole: the watch and bank lists, requireHostJobOwner, queueHostSetup, queueHostWatch, queueHostBank, stopHostSetup, hostJobRunning, hostLogTail, watchRateWords, watchModel, sweepHostJobs and the daemon's sweep as a kept job that waits on files.watch of the pods folder)
 src/models/hosting/reliability.ts -> mercury/models/hosting/hostReliability.qk (a record that does not read is passed over without the debug log line)
 src/models/roads/anthropic/boundPrefixRecord.ts -> mercury/models/roads/anthropic/boundPrefixRecord.qk
-src/models/hosting/boxService.ts -> mercury/models/hosting/boxService.qk (NotYet inside: the service record and its notices are here; installing and steering the service wait for boxExecution.ts)
+src/models/hosting/boxService.ts -> mercury/models/hosting/boxService.qk (whole: the record, launchd, systemd user unit and Task Scheduler documents and commands, install, control and running)
 src/models/hosting/vendors/vast.ts -> mercury/models/hosting/vendors/vast.qk (NotYet inside: the GPU names are here; the Vast.ai client waits)
 src/models/hosting/hfRecipes.ts -> mercury/models/hosting/hfRecipes.qk (NotYet inside: the search and its rows are here; reading a repository and deriving its recipe wait for ggufHeader.ts; the key read reports ok or absent, since ours keeps keys in the secret store)
 src/models/hosting/doorList.ts -> mercury/models/hosting/hostDoorList.qk (a machine read carries its pod as a field beside its vendor and state words)
@@ -767,3 +767,4 @@ src/models/roads/validate-model/credentials.ts -> mercury/models/roads/validate-
 src/models/roads/validate-model/onDemandCatalogues.ts -> mercury/models/roads/validate-model/validateOnDemandCatalogues.qk (renamed twin)
 src/models/roads/validateModel.ts -> mercury/models/roads/validateModel.qk (/model runs it before setting a model, as model.tsx does)
 src/models/agent-host/remote/relayBoard.ts -> mercury/models/agent-host/remote/relayBoard.qk (a cloud seat's board posts and reads over the relay's board paths, with the reconnect ladder; its CrewBoard is relayBoard.TOOL, its packets and brief as today's; the acknowledgement is sent before the turn goes on)
+src/models/hosting/compute/firstContact.ts -> mercury/models/hosting/compute/firstContact.qk (part: HostKeySaved, hostKeySavedWords, watchHostKey with savedAfter, hostKeyChangedWords on hostSsh; reachBox waits for compute/transport.ts)
