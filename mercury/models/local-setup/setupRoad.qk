@@ -167,7 +167,7 @@ function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses fi
       if (c6.kind == "skip") {
         run.emit(result(l, step6, "skipped", `skipped: ${first} stays unpicked`, null, null))
       } else {
-        const ready = setupChoose.pickLocalModel(first, detected.root, otherKind, run, clock.now())
+        const ready = setupChoose.pickLocalModel(first, detected.root, otherKind, run.switchModel, clock.now())
         l.ready = ready
         l.model = ready.model
         run.emit(result(l, step6, ready.ok ? "ran" : "failed", ready.words, null, ready))
@@ -298,7 +298,7 @@ function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses fi
   if (c6.kind == "skip") {
     run.emit(result(l, step6, "skipped", `skipped: ${modelId} is not picked`, null, null))
   } else {
-    const ready = setupChoose.pickLocalModel(tag, root, "ollama", run, clock.now())
+    const ready = setupChoose.pickLocalModel(tag, root, "ollama", run.switchModel, clock.now())
     l.ready = ready
     l.model = ready.model
     run.emit(result(l, step6, ready.ok ? "ran" : "failed", ready.words, null, ready))
