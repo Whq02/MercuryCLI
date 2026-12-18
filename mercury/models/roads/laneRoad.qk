@@ -3,6 +3,8 @@ type LaneRoad = {
   textModel?: (id: string) => bool,
   wireId: (id: string) => string,
   efforts?: (id: string) => string[],
+  effortOff?: "floor" | "suppress",
+  effortSteps?: (id: string) => Map<string, string>,
   images: (id: string) => bool,
   extras: (args: compatWire.LaneExtrasArgs) => Map<string, json.Value>,
   decode: (raw: json.Value) => compatRoadCatalogue.Live | null,

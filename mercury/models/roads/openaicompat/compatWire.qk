@@ -25,7 +25,7 @@ function thinkingOffWireEffort(vocabulary: string[]): string | null {
   if (vocabulary.length == 0) {
     return null
   }
-  return modelEffort.nearestSupportedWireEffort("none", vocabulary)
+  return gptPins.nearestSupportedWireEffort("none", vocabulary)
 }
 
 function includeUsage(): json.Value {

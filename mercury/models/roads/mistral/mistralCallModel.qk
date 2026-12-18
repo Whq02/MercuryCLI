@@ -2,7 +2,7 @@ function buildMistralExtras(args: compatWire.LaneExtrasArgs): Map<string, json.V
   const facts = mistralCatalogue.mistralModelFacts(args.wireModel)
   const asked = args.effortValue ?? "high"
   const levels = facts.efforts.filter(level => level != "none")
-  const effort = args.thinkingEnabled ? (levels.includes(asked) ? asked : modelEffort.nearestSupportedWireEffort(asked, levels) ?? asked) : facts.efforts.includes("none") ? "none" : facts.efforts.length > 0 ? facts.efforts[0] : ""
+  const effort = args.thinkingEnabled ? (levels.includes(asked) ? asked : gptPins.nearestSupportedWireEffort(asked, levels) ?? asked) : facts.efforts.includes("none") ? "none" : facts.efforts.length > 0 ? facts.efforts[0] : ""
   let extras: Map<string, json.Value> = new Map()
   extras.set("prompt_cache_key", cacheDomain.digest(args.conversationKey, 64))
   if ((facts.reasoning ?? false) && facts.efforts.length > 0) {

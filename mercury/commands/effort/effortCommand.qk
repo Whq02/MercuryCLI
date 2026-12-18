@@ -1,31 +1,14 @@
 const OPTION_LIST = "low|medium|high|xhigh|max|auto"
 const EFFORT_ENV_VAR = "MERCURY_EFFORT_LEVEL"
-const SESSION_BIRTH_EFFORT = "high"
 const HELP_TOKENS = ["help", "-h", "--help"]
 const INFO_TOKENS = ["", "status", "current"]
 
 type EffortCommandResult = { message: string, changed: bool, value: string }
 
-function getEffortLevelDescription(level: string): string {
-  switch (level) {
-    case "low": return "Fastest and lightest \u{2014} the smallest amount of work that answers"
-    case "medium": return "The middle road \u{2014} a normal implementation plus the tests that go with it"
-    case "high": return "Thorough \u{2014} implementation with substantial test coverage and written documentation"
-    case "xhigh": return "Extra depth of reasoning \u{2014} the right pick for difficult coding and long agentic runs"
-    case "max": return "The model's fullest capability and deepest reasoning"
-  }
-  return ""
-}
-
-function getEffortValueDescription(value: string, model: string): string {
-  const description = getEffortLevelDescription(value)
-  return value == "high" && model.toLowerCase().includes("opus") ? `${description}. This tier burns fastest; medium handles most tasks` : description
-}
-
 function helpText(): string {
   let lines = [`Usage: /effort [${OPTION_LIST}]`]
   for (const level of effortLadder.EFFORT_LEVELS) {
-    lines.push(`  ${level}: ${getEffortLevelDescription(level)}`)
+    lines.push(`  ${level}: ${modelEffort.getEffortLevelDescription(level)}`)
   }
   lines.push("  auto: the model's own default")
   return lines.join("\n")
@@ -40,7 +23,7 @@ function showCurrentEffort(stored: string, target: route.Target, model: string):
     return `Effort is automatic \u{2014} currently ${truth.label} on ${model}.`
   }
   const clause = truth.wire == "" ? ` ${model} runs its provider default this session.` : truth.label != stored ? ` It runs ${truth.label} on ${model}.` : ""
-  return `Effort is ${stored} \u{2014} ${getEffortValueDescription(stored, model)}.${clause}`
+  return `Effort is ${stored} \u{2014} ${modelEffort.getEffortValueDescription(stored, model)}.${clause}`
 }
 
 function executeEffort(args: string, stored: string, target: route.Target, model: string, saved: string, env: modelEffort.EffortEnvOverrideView): EffortCommandResult {
@@ -91,8 +74,7 @@ function saved(): string uses files, shell {
 }
 
 function session(): string uses files, shell {
-  const stored = saved()
-  return modelEffort.sessionEffort(stored == "" ? SESSION_BIRTH_EFFORT : stored, modelEffort.describeEffortEnvOverride())
+  return modelEffort.sessionEffort(saved(), modelEffort.describeEffortEnvOverride())
 }
 
 function opened(chatting: chat.Chatting): bool uses files, shell, screen, secrets {

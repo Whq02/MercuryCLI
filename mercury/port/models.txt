@@ -238,3 +238,4 @@ src/models/catalogue/retainedModel.ts -> mercury/models/catalogue/retainedModel.
 src/models/roads/moonshot/moonshotCatalogue.ts -> mercury/models/roads/moonshot/moonshotCatalogue.qk
 src/models/roads/moonshot/moonshotCallModel.ts -> mercury/models/roads/moonshot/moonshotCallModel.qk
 src/models/roads/moonshot/moonshotAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/effort/effort.ts -> mercury/models/effort/modelEffort.qk

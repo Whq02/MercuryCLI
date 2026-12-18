@@ -68,14 +68,14 @@ function flags(lane: laneRoad.LaneRoad, id: string): string {
   return words.join("+")
 }
 
-function prepared(target: route.Target, request: dialog.Request): dialog.Request uses shell, random {
+function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, random {
   const lane = road(target.family)
   if (lane == null) {
     return request
   }
   const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
   const conversationKey = toolEconomy.conversationRosterKey(owner, request.history, target.model)
-  const extras = lane.extras({ wireModel: target.model, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.effort != "none", maxOutputTokensOverride: request.maxOutput > 0 ? request.maxOutput : null, conversationKey, session: processState.getSessionId(), owner })
+  const extras = lane.extras({ wireModel: target.model, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: request.maxOutput > 0 ? request.maxOutput : null, conversationKey, session: processState.getSessionId(), owner })
   const headers = lane.headers
   return { ...request, extra: json.stringify(extras), extraHeaders: headers == null ? null : headers(conversationKey) }
 }

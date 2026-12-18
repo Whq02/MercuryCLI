@@ -6,7 +6,7 @@ function buildMinimaxExtras(args: compatWire.LaneExtrasArgs): Map<string, json.V
     if (!args.thinkingEnabled) {
       effort = compatWire.thinkingOffWireEffort(facts.efforts)
     } else if (asked != null) {
-      effort = modelEffort.nearestSupportedWireEffort(asked, facts.efforts)
+      effort = gptPins.nearestSupportedWireEffort(asked, facts.efforts)
     }
   }
   let extras: Map<string, json.Value> = new Map()

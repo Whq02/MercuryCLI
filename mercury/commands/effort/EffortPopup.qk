@@ -25,7 +25,7 @@ function effortPopupRows(target: route.Target | null, model: string): EffortPopu
   let rows: EffortPopupRow[] = [{ value: EFFORT_POPUP_AUTO, word: EFFORT_POPUP_AUTO, description: `The model's own default \u{2014} currently ${target == null ? modelEffort.NO_EFFORT_CONTROL_LABEL : modelEffort.resolveEffortTruth(target, "").label}` }]
   if (target != null) {
     for (const level of modelEffort.selectableEffortLevels(target)) {
-      const words = effortCommand.getEffortLevelDescription(level)
+      const words = modelEffort.getEffortLevelDescription(level)
       rows.push({ value: level, word: level, description: plain ? words.split(" \u{b7} ")[0] : words })
     }
   }
