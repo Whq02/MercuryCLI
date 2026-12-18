@@ -25,5 +25,5 @@ function getUserContextAttachment(history: dialog.Turn[], current: string[][], o
   if (body == null || prior == body) {
     return []
   }
-  return [{ kind: "text", id: "", text: body, meta: true, attachment: ATTACHMENT }]
+  return [{ kind: "text", id: "", text: body, meta: true, attachment: ATTACHMENT, fields: { body } }]
 }

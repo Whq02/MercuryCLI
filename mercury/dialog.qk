@@ -19,6 +19,7 @@ type Part =
     text: string,
     meta?: bool,
     attachment?: string,
+    fields?: json.Value,
   }
   | { kind: "thinking", id: string, binding: string, text: string }
   | { kind: "call", id: string, name: string, text: string }
