@@ -39,7 +39,7 @@ function close(mut t: schema.Tree, mut b: schema.Table) {
       i += 1
       if (kind == tag.TRY_STMT || kind == tag.ARROW || kind == tag.UNARY && t.nodes[id].text == "catch") {
         i += 1
-      } else if (kind == tag.CALL || kind == tag.FOR_OF) {
+      } else if (kind == tag.CALL || kind == tag.FOR_OF || kind == tag.UNARY) {
         const site = source(t, id)
         if (site >= 0) {
           const last = head.get(site)
@@ -85,6 +85,10 @@ function close(mut t: schema.Tree, mut b: schema.Table) {
 }
 
 function source(t: schema.Tree, id: int): int {
+  if (t.nodes[id].tag == tag.UNARY) {
+    const job = t.nodes[id].text == "await" ? spawned(t, t.nodes[id].kids[0]) : -1
+    return job < 0 ? -1 : t.nodes[job].tok
+  }
   const decl = t.nodes[id].ref
   if (decl >= 0) {
     return t.nodes[decl].tok
@@ -97,6 +101,61 @@ function source(t: schema.Tree, id: int): int {
     }
   }
   return -1
+}
+
+function spawned(t: schema.Tree, id: int): int {
+  let value = id
+  if (t.nodes[value].tag == tag.NAME) {
+    const decl = t.nodes[value].ref
+    if (decl < 0 || t.nodes[decl].tag != tag.CONST_DECL && t.nodes[decl].tag != tag.LET_DECL) {
+      return -1
+    }
+    value = t.nodes[decl].kids[1]
+  }
+  if (value < 0 || t.nodes[value].tag != tag.UNARY || t.nodes[value].text != "spawn") {
+    return -1
+  }
+  return t.nodes[t.nodes[value].kids[0]].ref
+}
+
+function rescue(mut t: schema.Tree, mut b: schema.Table, id: int, start: int, limit: int) {
+  let last = -1
+  let named: Map<string, bool> = new Map()
+  for (const handler of ast.tail(t, id, 1)) {
+    if (t.nodes[handler].kids.length == 1) {
+      last = handler
+    }
+    for (const key of syntax.members(t.types[t.nodes[handler].ty])) {
+      named.set(key, true)
+    }
+  }
+  if (last < 0) {
+    return
+  }
+  let more = ""
+  for (const key of gathered(t, b, start, limit).keys()) {
+    if (key.indexOf(".") > 0 && !named.has(key)) {
+      more = more == "" ? key : `${more} or ${key}`
+    }
+  }
+  if (more != "") {
+    b.rescued.set(last, more)
+  }
+}
+
+function failing(t: schema.Tree, b: schema.Table, id: int): string[] {
+  let raised = syntax.members(t.types[t.nodes[id].ty])
+  const value = b.closing && t.nodes[id].kids.length > 1 ? t.nodes[id].kids[1] : -1
+  const decl = value >= 0 && t.nodes[value].tag == tag.NAME ? t.nodes[value].ref : -1
+  const more = decl >= 0 ? b.rescued.get(decl) : null
+  if (more != null) {
+    for (const key of syntax.members(more)) {
+      if (raised.indexOf(key) < 0) {
+        raised.push(key)
+      }
+    }
+  }
+  return raised
 }
 
 function thrown(t: schema.Tree, b: schema.Table, fn: int): string[] {
@@ -204,6 +263,9 @@ function scan(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<str
             inner.set(ALL, true)
           }
         }
+        if (b.closing) {
+          rescue(t, b, id, body, i + 1)
+        }
         scan(t, b, fn, inner, body, i + 1, caught)
       } else if (kind == tag.UNARY) {
         scan(t, b, fn, allowed, body, i + 1, true)
@@ -222,7 +284,7 @@ function scan(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<str
     } else if (kind == tag.CALL) {
       inspect(t, b, fn, allowed, id, t.nodes[id].ref, !caught)
     } else if (!caught) {
-      escape(t, b, fn, allowed, id, kind == tag.FAIL_STMT ? syntax.members(t.types[t.nodes[id].ty]) : jobtypes.failures(t.types[t.nodes[t.nodes[id].kids[0]].ty]))
+      escape(t, b, fn, allowed, id, kind == tag.FAIL_STMT ? failing(t, b, id) : learned(b, jobtypes.failures(t.types[t.nodes[t.nodes[id].kids[0]].ty]), source(t, id)))
     }
   }
 }
@@ -307,7 +369,7 @@ function failures(t: schema.Tree, fn: int): string[] {
 }
 
 function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, callee: int, raises: bool) {
-  const target = t.nodes[id].target
+  const target = t.nodes[id].target == "#shell.wait.timed" && t.waits.has(t.nodes[id].tok) ? "#shell.wait.nullable" : t.nodes[id].target
   const direct = target != closures.ARROW
   const called = doortable.called(t.doors, callee < 0 ? target : "")
   if (direct && callee < 0 && called.name == "" && target != builtin.TO_NUMBER) { return }

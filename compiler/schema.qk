@@ -106,6 +106,7 @@ type Table = {
   kept: int[],
   spans: int[],
   closing: bool,
+  rescued: Map<int, string>,
   lacks: string,
   claims: bool,
   error: string
