@@ -26,6 +26,7 @@ type Facts = {
   terminal: string,
   newline: string,
   commands: commands.Command[],
+  commandValues: Map<string, string>,
   board: boardStore.Seat[],
   motion: string,
   reducedMotion: bool,
@@ -147,6 +148,7 @@ function facts(state: AppStateStore.AppState): Facts {
     hasMessages: state.history.length > 0,
     terminal: state.terminal,
     commands: state.commands,
+    commandValues: commandValuesOf(state),
     board: boardStore.seats(),
     newline: composerConfig.getNewlineInstructions(state.shiftEnter, state.composer.hasUsedBackslashReturn),
     motion: motionGovernor.idleMotionLevel(state.motion, "glyphs", state.pointer.focused),
@@ -158,4 +160,19 @@ function facts(state: AppStateStore.AppState): Facts {
     strip: state.strip,
     deck: state.deck,
   }
+}
+
+function commandValuesOf(state: AppStateStore.AppState): Map<string, string> {
+  let values: Map<string, string> = new Map()
+  if (state.model != "") {
+    values.set("model", engineModel.renderModelChip(state.model))
+  }
+  if (state.effort != "") {
+    values.set("effort", state.effort)
+  }
+  values.set("permissions", permissionMode.permissionModeTitle(permissionMode.permissionModeFromString(state.permissionMode)))
+  values.set("zen", state.chrome.zen ? "on" : "off")
+  values.set("appearance", useMercuryTokens.themeSetting())
+  values.set("advise", state.advise)
+  return values
 }
