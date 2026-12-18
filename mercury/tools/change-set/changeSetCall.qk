@@ -4,12 +4,62 @@ function displayPath(abs: string): string uses files, shell {
   return filesPath.toRelativePath(abs, filesCwd.getOriginalCwd())
 }
 
-function planContext(use: tool.Use, cwd: string): changeSetPlan.PlanContext {
+let loweredByPlanId: Map<string, anchorPatchLower.LoweredPatch> = new Map()
+
+door function stashLowered(planId: string, lowered: anchorPatchLower.LoweredPatch) {
+  loweredByPlanId.delete(planId)
+  loweredByPlanId.set(planId, lowered)
+  while (loweredByPlanId.size > changeSetContracts.CHANGESET_PLAN_RING * 2) {
+    loweredByPlanId.delete(loweredByPlanId.keys()[0])
+  }
+}
+
+door function stashedLowered(planId: string): anchorPatchLower.LoweredPatch | null {
+  return loweredByPlanId.get(planId)
+}
+
+type PatchInput = { lowered: anchorPatchLower.LoweredPatch | null, error: string }
+
+function resolvePatchInput(patchText: string, owner: string, cwd: string): PatchInput uses files, shell {
+  if (!anchorPatch.anchorPatchEnabled()) {
+    return { lowered: null, error: "the patch dialect is not enabled (MERCURY_ANCHOR_PATCH) — use changes[]" }
+  }
+  const parsed = anchorPatch.parseAnchorPatch(patchText)
+  const error = parsed.error
+  const parse = parsed.parse
+  if (error != null || parse == null) {
+    return { lowered: null, error: error == null ? "" : `patch parse failed [${error.code}] at line ${error.line}: ${error.message}` }
+  }
+  const outcome = anchorPatchLower.lowerAnchorPatch(parse, owner, cwd)
+  const failure = outcome.failure
+  if (failure != null) {
+    return { lowered: null, error: `patch rejected [${failure.code}]: ${failure.message}` }
+  }
+  return { lowered: outcome.lowered, error: "" }
+}
+
+function loweredNotes(lowered: anchorPatchLower.LoweredPatch | null): string[] uses files, shell {
+  let lines: string[] = []
+  if (lowered == null) {
+    return lines
+  }
+  for (const w of lowered.warnings.slice(0, 12)) {
+    lines.push(`note: ${w}`)
+  }
+  for (const [path, meta] of lowered.memberMeta) {
+    for (const n of meta.blockNotes.slice(0, 8)) {
+      lines.push(`note: ${displayPath(path)}: ${n}`)
+    }
+  }
+  return lines
+}
+
+function planContext(use: tool.Use, cwd: string, lowered: anchorPatchLower.LoweredPatch | null): changeSetPlan.PlanContext {
   const seat = use.seat
   return {
     ownerKey: seat,
     cwd,
-    hunkRead: (requested, canonical) => {
+    hunkRead: lowered != null ? null : (requested, canonical) => {
       const read = fileStateCache.get(seat, requested)
       return read != null ? read : fileStateCache.get(seat, canonical)
     },
@@ -54,6 +104,9 @@ function planContext(use: tool.Use, cwd: string): changeSetPlan.PlanContext {
       return entry.content
     },
     seenLinesCheck: (canonicalPath, requestedPath, spans) => {
+      if (lowered != null && lowered.memberMeta.get(requestedPath)?.recovered == true) {
+        return { ok: true, message: "" }
+      }
       const requested = filesPath.expandPath(requestedPath, cwd)
       let generation = seenLines.fileGeneration(canonicalPath)
       if (generation == null) {
@@ -70,7 +123,17 @@ function planContext(use: tool.Use, cwd: string): changeSetPlan.PlanContext {
       if (clipped == null) {
         clipped = seenLines.clippedLinesRefusal(seat, requested, displayPath(canonicalPath), generation, touched)
       }
-      return clipped == null ? { ok: true, message: "" } : { ok: false, message: clipped }
+      if (clipped != null) {
+        return { ok: false, message: clipped }
+      }
+      if (lowered == null) {
+        return { ok: true, message: "" }
+      }
+      const verdict = seenLines.checkSeenLines(seat, canonicalPath, generation, spans, displayPath(canonicalPath))
+      if (verdict.ok || seenLines.checkSeenLines(seat, requested, generation, spans, displayPath(canonicalPath)).ok) {
+        return { ok: true, message: "" }
+      }
+      return { ok: false, message: verdict.hint }
     }
   }
 }
@@ -84,7 +147,7 @@ function replacementLineCount(span: editHunks.HunkSpan): int {
 
 type OpResult = { op: ChangeSetTool.Op, result: string, failed: bool }
 
-type Road = { answer: OpResult | null, plan: changeSetContracts.ChangeSetPlan | null, bytes: Map<string, changeSetContracts.ChangeSetTargetBytes> }
+type Road = { answer: OpResult | null, plan: changeSetContracts.ChangeSetPlan | null, bytes: Map<string, changeSetContracts.ChangeSetTargetBytes>, lowered?: anchorPatchLower.LoweredPatch, stalePaths?: string[] }
 
 function stillFree(path: string, cwd: string): bool uses files, shell {
   return changeSetPlan.freeDestination(path, cwd) == path
@@ -126,7 +189,7 @@ function rederiveBytes(plan: changeSetContracts.ChangeSetPlan, cwd: string): Roa
     bytes.set(t.canonicalPath, { canonicalPath: t.canonicalPath, originalBytes: raw, plannedBytes: t.diskContent ?? t.plannedContent })
   }
   if (stalePaths.length > 0) {
-    return { answer: { op: "apply", result: staleRefusalText(plan, stalePaths), failed: true }, plan: null, bytes: new Map() }
+    return { answer: { op: "apply", result: staleRefusalText(plan, stalePaths), failed: true }, plan: null, bytes: new Map(), stalePaths }
   }
   return { answer: null, plan, bytes }
 }
@@ -188,13 +251,27 @@ function displayPaths(list: string[]): string uses files, shell {
 }
 
 function runPreview(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, shell, clock, random {
-  const planned = changeSetPlan.planChangeSet(input.changes ?? [], planContext(use, cwd), clock.now())
+  let members = input.changes ?? []
+  let lowered: anchorPatchLower.LoweredPatch | null = null
+  const patch = input.patch
+  if (patch != null) {
+    const resolved = resolvePatchInput(patch, use.seat, cwd)
+    lowered = resolved.lowered
+    if (lowered == null) {
+      return { op: "preview", result: `${resolved.error}\nNothing was written.`, failed: true }
+    }
+    members = lowered.members
+  }
+  const planned = changeSetPlan.planChangeSet(members, planContext(use, cwd, lowered), clock.now())
   const plan = planned.plan
   const refusal = planned.refusal
   if (plan == null || refusal != null) {
     return { op: "preview", result: refusal == null ? "" : changeSetPlan.formatChangeSetRefusal(refusal), failed: true }
   }
   changeSetStore.rememberChangeSetPlan(use.seat, plan)
+  if (lowered != null) {
+    stashLowered(plan.id, lowered)
+  }
   let lines = [`Prepared plan ${plan.id} (digest ${plan.digest.slice(0, 12)}) — ${plan.changedPaths.length} file(s) to change, ${plan.totalHunks} hunk(s).`]
   for (const t of plan.targets) {
     if (t.changed) {
@@ -204,6 +281,7 @@ function runPreview(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpR
   if (plan.noChangePaths.length > 0) {
     lines.push(`already satisfied (will not be written): ${displayPaths(plan.noChangePaths)}`)
   }
+  lines.push(...loweredNotes(lowered))
   lines.push(...recoveryNotes(plan))
   lines.push(`Nothing was written. Apply with { op: "apply", plan_id: "${plan.id}" } within ${changeSetContracts.CHANGESET_PLAN_TTL_MS / 60000} minutes; the plan refuses if any file drifts.`)
   return { op: "preview", result: lines.join("\n"), failed: false }
@@ -250,13 +328,10 @@ function storedPlanRoad(input: ChangeSetTool.Input, owner: string, cwd: string):
   }
   const derived = rederiveBytes(stored, cwd)
   if (derived.answer != null) {
-    let stale: string[] = []
-    for (const t of stored.targets) {
-      stale.push(t.canonicalPath)
-    }
-    changeSetStore.setChangeSetPlanState(owner, id, "stale", "drifted since preview", null, null)
+    changeSetStore.setChangeSetPlanState(owner, id, "stale", `drifted since preview: ${displayPaths(derived.stalePaths ?? [])}`, null, null)
+    return derived
   }
-  return derived
+  return { ...derived, lowered: stashedLowered(id) }
 }
 
 function uncommittedAnswer(owner: string, plan: changeSetContracts.ChangeSetPlan, outcome: changeSetCommit.CommitOutcome): OpResult uses files, shell {
@@ -310,8 +385,19 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
   const owner = use.seat
   let plan: changeSetContracts.ChangeSetPlan | null = null
   let bytes: Map<string, changeSetContracts.ChangeSetTargetBytes> = new Map()
-  if (input.changes != null) {
-    const planned = changeSetPlan.planChangeSet(input.changes, planContext(use, cwd), clock.now())
+  let lowered: anchorPatchLower.LoweredPatch | null = null
+  const patch = input.patch
+  if (input.changes != null || patch != null) {
+    let members = input.changes ?? []
+    if (patch != null) {
+      const resolved = resolvePatchInput(patch, owner, cwd)
+      lowered = resolved.lowered
+      if (lowered == null) {
+        return { op: "apply", result: `${resolved.error}\nNothing was written.`, failed: true }
+      }
+      members = lowered.members
+    }
+    const planned = changeSetPlan.planChangeSet(members, planContext(use, cwd, lowered), clock.now())
     const refusal = planned.refusal
     if (planned.plan == null || refusal != null) {
       return { op: "apply", result: refusal == null ? "" : changeSetPlan.formatChangeSetRefusal(refusal), failed: true }
@@ -320,6 +406,9 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
     bytes = planned.bytes
     if (plan != null) {
       changeSetStore.rememberChangeSetPlan(owner, plan)
+      if (lowered != null) {
+        stashLowered(plan.id, lowered)
+      }
     }
   } else {
     const road = storedPlanRoad(input, owner, cwd)
@@ -329,6 +418,7 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
     }
     plan = road.plan
     bytes = road.bytes
+    lowered = road.lowered
   }
   if (plan == null) {
     return { op: "apply", result: "", failed: true }
@@ -401,8 +491,19 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
       seenLines.moveSeenLines(owner, t.canonicalPath, landedPath, generation)
     }
   }
+  let publishedRegisters: string[] = []
+  if (lowered != null) {
+    for (const [name, reg] of lowered.registerPublications) {
+      if (patchRegisters.publishPatchRegister(owner, name, { content: reg.content, fromPath: reg.fromPath, cutAt: clock.now() }) == "") {
+        publishedRegisters.push(name)
+      }
+    }
+  }
   changeSetStore.setChangeSetPlanState(owner, plan.id, "applied", null, clock.now(), outcome.operationId)
-  const notes = recoveryNotes(plan)
+  let notes = loweredNotes(lowered).concat(recoveryNotes(plan))
+  if (publishedRegisters.length > 0) {
+    notes.push(`registers published: ${publishedRegisters.join(", ")}`)
+  }
   const noteBlock = notes.length > 0 ? `\n${notes.join("\n")}` : ""
   const noChangeNote = plan.noChangePaths.length > 0 ? `\nalready satisfied (not written): ${displayPaths(plan.noChangePaths)}` : ""
   return { op: "apply", result: `Applied plan ${plan.id} — ${changedTargets.length} file(s), ${plan.totalHunks} hunk(s), verified by reread:\n${listed.join("\n")}${noteBlock}${noChangeNote}`, failed: false }
@@ -459,11 +560,92 @@ function runDiscard(input: ChangeSetTool.Input, use: tool.Use): OpResult {
   return { op: "discard", result: `Discarded plan ${id} — it can no longer be applied. Nothing was written.`, failed: false }
 }
 
+function validateInput(input: ChangeSetTool.Input, cwd: string): string uses files, shell {
+  const patch = input.patch
+  let touched: string[] = []
+  for (const change of input.changes ?? []) {
+    touched.push(change.file_path)
+    const moved = change.new_path
+    if (change.op == "move" && moved != null && moved != "") {
+      touched.push(moved)
+    }
+  }
+  const parse = patch != null && patch != "" ? anchorPatch.parseAnchorPatch(patch).parse : null
+  if (parse != null) {
+    for (const section of parse.sections) {
+      touched.push(section.path)
+      for (const op of section.ops) {
+        const moved = op.newPath
+        if (op.kind == "move-to" && moved != null) {
+          touched.push(moved)
+        }
+      }
+    }
+  }
+  for (const path of touched) {
+    const pathRefusal = filesPath.controlCharacterPathRefusal(path)
+    if (pathRefusal != null) {
+      return pathRefusal
+    }
+    if (target.isRemotePath(path)) {
+      return `${path}: ChangeSet takes local text files only; use Write for remote or structured targets.`
+    }
+    const memory = memoryFileDetection.memoryWriteRefusal(filesPath.expandPath(path, cwd))
+    if (memory != null) {
+      return memory
+    }
+  }
+  const changes = input.changes
+  const hasChanges = changes != null && changes.length > 0
+  const hasPatch = patch != null && patch.length > 0
+  const plan = input.plan_id
+  if (input.op == "preview") {
+    if (hasChanges == hasPatch) {
+      return "preview takes one of changes (one member per file) or patch (the dialect string)."
+    }
+    if (plan != null) {
+      return "preview takes changes/patch, not plan_id — plans are minted BY preview."
+    }
+  }
+  if (input.op == "apply") {
+    const hasPlan = plan != null && plan.trim().length > 0
+    let present: string[] = []
+    if (hasChanges) {
+      present.push("changes")
+    }
+    if (hasPatch) {
+      present.push("patch")
+    }
+    if (hasPlan) {
+      present.push("plan_id")
+    }
+    if (present.length != 1) {
+      return `apply takes one of changes (the fast path), patch (the dialect string), or plan_id (a previewed plan); got ${present.length == 0 ? "this call provided none of them (empty values count as absent)" : `this call provided ${present.join(" and ")}`}.`
+    }
+  }
+  if (input.op == "status" || input.op == "discard") {
+    if (patch != null) {
+      return `${input.op} takes plan_id only.`
+    }
+    if (plan == null || plan == "") {
+      return `${input.op} requires plan_id.`
+    }
+    if (changes != null) {
+      return `${input.op} takes plan_id only.`
+    }
+  }
+  return ""
+}
+
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
   const input = json.parse<ChangeSetTool.Input>(json.stringify(given)) catch {
     fail tools.Refused { why: prompts.FIELDS }
   }
   const cwd = filesCwd.getCwd(use.seat)
+  const invalid = validateInput(input, cwd)
+  if (invalid != "") {
+    fail tools.Refused { why: invalid }
+  }
   let done: OpResult = { op: input.op, result: "", failed: false }
   switch (input.op) {
     case "preview":
@@ -475,5 +657,5 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     case "discard":
       done = runDiscard(input, use)
   }
-  return tool.answer(use, done.result)
+  return done.failed ? tool.failed(use, done.result) : tool.answer(use, done.result)
 }

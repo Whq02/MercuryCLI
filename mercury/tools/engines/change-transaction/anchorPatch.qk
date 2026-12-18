@@ -1,3 +1,406 @@
 function anchorPatchEnabled(): bool uses shell {
   return changeSetContracts.changeSetEnabled() && envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_ANCHOR_PATCH"))
 }
+
+const MAX_PATCH_LINES = 20000
+const MAX_BODY_LINES_PER_OP = 5000
+const MAX_BODY_LINES_TOTAL = 10000
+const MAX_OPS_TOTAL = 256
+const MAX_REGISTER_NAME = 24
+const REGISTER_RE = regex.compile("^[a-z][a-z0-9_-]{0,23}$", "")
+const RANGE_RE = regex.compile("^(\\d+)(?:-(\\d+))?$", "")
+const DIGITS_RE = regex.compile("^\\d+$", "")
+const FENCE_RE = regex.compile("^```[a-zA-Z-]*\\s*$", "")
+const DIFF_ROW_RE = regex.compile("^[+-](?![0-9])", "")
+const SPACES_RE = regex.compile("\\s+", "")
+const RESERVED_REGISTERS = ["after", "over", "into", "start", "end"]
+const UNIFIED_DIFF_TEACHING = "this looks like a unified diff — the patch dialect never carries before/after diff rows. Spell edits as ops (replace/insert/delete/cut/paste) with body rows of FINAL content, each prefixed \"| \"."
+
+type AnchorPatchRange = { start: int, end: int }
+
+type AnchorPatchOpKind = "replace" | "replace-block" | "insert" | "insert-after-block" | "prepend" | "delete" | "cut" | "paste" | "move-to" | "delete-file"
+
+type AnchorPatchOp = { kind: AnchorPatchOpKind, line: int, range?: AnchorPatchRange, at?: int, body?: string[], after?: int, afterEnd?: bool, before?: int, beforeStart?: bool, register?: string, pasteOver?: bool, pasteAfter?: int, newPath?: string }
+
+type AnchorPatchSection = { path: string, anchor: string, create?: string[], ops: AnchorPatchOp[], line: int }
+
+type AnchorPatchWarning = { code: "fence-stripped" | "header-extra-ignored" | "range-spelling" | "trailing-space", line: int, message: string }
+
+type AnchorPatchErrorCode = "empty" | "too-large" | "no-section" | "bad-header" | "unknown-op" | "bad-range" | "body-missing" | "body-not-allowed" | "unified-diff" | "bad-register" | "register-collision" | "register-empty" | "ops-after-file-op" | "file-op-conflict" | "anchor-conflict" | "amplification"
+
+type AnchorPatchError = { code: AnchorPatchErrorCode, line: int, message: string }
+
+type AnchorPatchParse = { sections: AnchorPatchSection[], warnings: AnchorPatchWarning[], cutRegisters: Map<string, int>, storeReads: string[] }
+
+type AnchorPatchParseResult = { parse: AnchorPatchParse | null, error: AnchorPatchError | null }
+
+type RangeRead = { range: AnchorPatchRange | null, error: AnchorPatchError | null }
+
+function failed(code: AnchorPatchErrorCode, line: int, message: string): AnchorPatchParseResult {
+  return { parse: null, error: { code, line, message } }
+}
+
+function rangeFailed(code: AnchorPatchErrorCode, line: int, message: string): RangeRead {
+  return { range: null, error: { code, line, message } }
+}
+
+function parseRange(token: string, patchLine: int, mut warnings: AnchorPatchWarning[]): RangeRead {
+  let t = token
+  if (t.includes("–")) {
+    t = t.split("–").join("-")
+    warnings.push({ code: "range-spelling", line: patchLine, message: `range '${token}' used a en dash — canonical is 'N-M'` })
+  }
+  if (t.includes("..")) {
+    t = t.split("..").join("-")
+    warnings.push({ code: "range-spelling", line: patchLine, message: `range '${token}' used a double dot — canonical is 'N-M'` })
+  }
+  const found = regex.find(RANGE_RE, t, 0)
+  if (found == null) {
+    return rangeFailed("bad-range", patchLine, `'${token}' is not a line or range — use "N" or "N-M" (1-based, inclusive)`)
+  }
+  const start = int(regex.group(found, t, 1) ?? "")
+  const second = regex.group(found, t, 2)
+  const end = second == null ? start : int(second)
+  if (start == null || end == null || start < 1) {
+    return rangeFailed("bad-range", patchLine, `'${token}': lines are 1-based positive integers`)
+  }
+  if (end < start) {
+    return rangeFailed("bad-range", patchLine, `range '${token}' ends before it starts`)
+  }
+  return { range: { start, end }, error: null }
+}
+
+function looksLikeUnifiedDiff(line: string): bool {
+  return line.startsWith("--- ") || line.startsWith("+++ ") || line.startsWith("@@ ") || regex.test(DIFF_ROW_RE, line)
+}
+
+function registerNameError(token: string, patchLine: int): AnchorPatchError | null {
+  if (!regex.test(REGISTER_RE, token) || RESERVED_REGISTERS.includes(token)) {
+    return { code: "bad-register", line: patchLine, message: `'${token}' is not a register name — lowercase [a-z][a-z0-9_-]{0,${MAX_REGISTER_NAME - 1}}, not a keyword` }
+  }
+  return null
+}
+
+function bodyOf(op: AnchorPatchOp): string[] {
+  return op.body ?? []
+}
+
+function parseAnchorPatch(patchText: string): AnchorPatchParseResult {
+  let warnings: AnchorPatchWarning[] = []
+  let rawLines = patchText.split("\n")
+  for (let i = 0; i < rawLines.length; i += 1) {
+    if (rawLines[i].endsWith("\r")) {
+      rawLines[i] = rawLines[i].slice(0, rawLines[i].length - 1)
+    }
+  }
+  if (rawLines.length > MAX_PATCH_LINES) {
+    return failed("too-large", 0, `the patch has ${rawLines.length} lines — the cap is ${MAX_PATCH_LINES}; split it`)
+  }
+  let startIdx = 0
+  let endIdx = rawLines.length - 1
+  while (startIdx <= endIdx && jsSpace.trim(rawLines[startIdx]) == "") {
+    startIdx += 1
+  }
+  while (endIdx >= startIdx && jsSpace.trim(rawLines[endIdx]) == "") {
+    endIdx -= 1
+  }
+  if (startIdx <= endIdx && regex.test(FENCE_RE, jsSpace.trim(rawLines[startIdx]))) {
+    if (endIdx == startIdx || jsSpace.trim(rawLines[endIdx]) != "```") {
+      return failed("bad-header", endIdx + 1, "a code fence must enclose the entire patch — send all operations as one bare patch")
+    }
+    warnings.push({ code: "fence-stripped", line: startIdx + 1, message: "code fence stripped — emit the bare patch, no ``` wrapper" })
+    startIdx += 1
+    endIdx -= 1
+  }
+  if (startIdx > endIdx) {
+    return failed("empty", 0, "the patch is empty — nothing to parse")
+  }
+  let sections: AnchorPatchSection[] = []
+  let cutRegisters: Map<string, int> = new Map()
+  let storeReads: string[] = []
+  let current = -1
+  let body: string[] | null = null
+  let bodyOp = -1
+  let bodyLine = 0
+  let bodyKind = ""
+  let totalOps = 0
+  let totalBodyLines = 0
+  for (let i = startIdx; i <= endIdx + 1; i += 1) {
+    const atEnd = i > endIdx
+    const lineNo = i + 1
+    const raw = atEnd ? "" : rawLines[i]
+    if (!atEnd && (raw == "|" || raw.startsWith("| "))) {
+      if (body == null) {
+        return failed("unknown-op", lineNo, "body row with no preceding body-taking op")
+      }
+      body.push(raw == "|" ? "" : raw.slice(2))
+      totalBodyLines += 1
+      if (body.length > MAX_BODY_LINES_PER_OP) {
+        return failed("amplification", lineNo, `one op's body exceeds ${MAX_BODY_LINES_PER_OP} rows`)
+      }
+      if (totalBodyLines > MAX_BODY_LINES_TOTAL) {
+        return failed("amplification", lineNo, `the patch carries more than ${MAX_BODY_LINES_TOTAL} body rows — split it`)
+      }
+      continue
+    }
+    if (!atEnd && raw.startsWith("|")) {
+      return failed("unknown-op", lineNo, `body rows are '| <content>' (marker + ONE space) — '${raw.slice(0, 20)}' is missing the space`)
+    }
+    const trimmedEnd = jsSpace.trim(`x${raw}`).slice(1)
+    if (!atEnd && trimmedEnd != raw) {
+      warnings.push({ code: "trailing-space", line: lineNo, message: "trailing whitespace on an op line ignored" })
+    }
+    const line = jsSpace.trim(trimmedEnd)
+    if (!atEnd && line == "") {
+      continue
+    }
+    if (body != null) {
+      if (body.length == 0) {
+        return failed("body-missing", bodyLine, `${bodyKind} needs at least one "| " body row — to remove lines use delete/cut instead`)
+      }
+      if (bodyOp < 0) {
+        sections[current] = { ...sections[current], create: body }
+      } else {
+        sections[current].ops[bodyOp] = { ...sections[current].ops[bodyOp], body }
+      }
+      body = null
+    }
+    if (atEnd) {
+      break
+    }
+    if (looksLikeUnifiedDiff(line)) {
+      return failed("unified-diff", lineNo, UNIFIED_DIFF_TEACHING)
+    }
+    const tokens = regex.split(SPACES_RE, line)
+    const op = tokens[0]
+    if (op == "create") {
+      if (tokens.length != 2) {
+        return failed("bad-header", lineNo, "create takes one space-free path and no anchor")
+      }
+      sections.push({ path: tokens[1], anchor: "", create: [], ops: [], line: lineNo })
+      current = sections.length - 1
+      body = []
+      bodyOp = -1
+      bodyLine = lineNo
+      bodyKind = op
+      continue
+    }
+    if (op == "file") {
+      if (tokens.length < 3) {
+        return failed("bad-header", lineNo, `a section header is 'file <path> <anchor>' — got '${line.slice(0, 60)}'`)
+      }
+      const anchor = tokens[tokens.length - 1]
+      if (snapshotAnchor.parseAnchor(anchor) == null) {
+        return failed("bad-header", lineNo, `'${anchor}' is not an anchor — use the exact "(anchor: …)" value from your Read of the file`)
+      }
+      if (tokens.length > 3) {
+        return failed("bad-header", lineNo, "a section header is 'file <path> <anchor>' with a space-free path — paths with spaces are not supported by the dialect; use the JSON changes form")
+      }
+      sections.push({ path: tokens[1], anchor, ops: [], line: lineNo })
+      current = sections.length - 1
+      continue
+    }
+    if (current < 0) {
+      return failed("no-section", lineNo, `content before the first 'file' header: '${line.slice(0, 40)}' — every patch starts with 'file <path> <anchor>'`)
+    }
+    let section = sections[current]
+    if (section.create != null) {
+      return failed("file-op-conflict", lineNo, "create takes only body rows")
+    }
+    if (section.ops.length > 0) {
+      const lastOp = section.ops[section.ops.length - 1]
+      if (lastOp.kind == "delete-file" || lastOp.kind == "move-to") {
+        return failed("ops-after-file-op", lineNo, `'${op}' after ${lastOp.kind} — a file op ends its section; start the next 'file' section`)
+      }
+    }
+    totalOps += 1
+    if (totalOps > MAX_OPS_TOTAL) {
+      return failed("amplification", lineNo, `the patch carries more than ${MAX_OPS_TOTAL} ops — split it`)
+    }
+    let parsed: AnchorPatchOp | null = null
+    let takesBody = false
+    switch (op) {
+      case "replace": {
+        if (tokens.length != 2) {
+          return failed("bad-range", lineNo, "replace takes one line/range — 'replace <N|N-M>'")
+        }
+        const read = parseRange(tokens[1], lineNo, warnings)
+        const range = read.range
+        if (range == null) {
+          return { parse: null, error: read.error }
+        }
+        parsed = { kind: "replace", range, body: [], line: lineNo }
+        takesBody = true
+      }
+      case "replace-block", "insert-after-block": {
+        if (tokens.length != 2 || !regex.test(DIGITS_RE, tokens[1])) {
+          return failed("bad-range", lineNo, op == "replace-block" ? "replace-block takes one line — 'replace-block <N>' (the block's OPENING line)" : "insert-after-block takes one line — 'insert-after-block <N>'")
+        }
+        parsed = { kind: op == "replace-block" ? "replace-block" : "insert-after-block", at: int(tokens[1]) ?? 0, body: [], line: lineNo }
+        takesBody = true
+      }
+      case "insert": {
+        if (tokens.length != 2) {
+          return failed("bad-range", lineNo, "insert takes one anchor — 'insert <N|end>'")
+        }
+        if (tokens[1] == "end") {
+          parsed = { kind: "insert", afterEnd: true, body: [], line: lineNo }
+        } else {
+          const read = parseRange(tokens[1], lineNo, warnings)
+          const range = read.range
+          if (range == null) {
+            return { parse: null, error: read.error }
+          }
+          if (range.end != range.start) {
+            return failed("bad-range", lineNo, `insert takes a single anchor line, not a range — 'replace ${range.start}-${range.end}' rewrites those lines, or 'insert ${range.end}' adds after one line`)
+          }
+          parsed = { kind: "insert", after: range.start, body: [], line: lineNo }
+        }
+        takesBody = true
+      }
+      case "prepend": {
+        if (tokens.length != 2) {
+          return failed("bad-range", lineNo, "prepend takes one anchor — 'prepend <N|start>'")
+        }
+        if (tokens[1] == "start") {
+          parsed = { kind: "prepend", beforeStart: true, body: [], line: lineNo }
+        } else {
+          const read = parseRange(tokens[1], lineNo, warnings)
+          const range = read.range
+          if (range == null) {
+            return { parse: null, error: read.error }
+          }
+          if (range.end != range.start) {
+            return failed("bad-range", lineNo, `prepend takes a single anchor line, not a range — 'replace ${range.start}-${range.end}' rewrites those lines, or 'prepend ${range.start}' adds before one line`)
+          }
+          parsed = { kind: "prepend", before: range.start, body: [], line: lineNo }
+        }
+        takesBody = true
+      }
+      case "delete": {
+        if (tokens.length != 2) {
+          return failed("bad-range", lineNo, "delete takes one line/range — 'delete <N|N-M>'")
+        }
+        const read = parseRange(tokens[1], lineNo, warnings)
+        const range = read.range
+        if (range == null) {
+          return { parse: null, error: read.error }
+        }
+        parsed = { kind: "delete", range, line: lineNo }
+      }
+      case "cut": {
+        if (tokens.length != 2 && !(tokens.length == 4 && tokens[2] == "into")) {
+          return failed("bad-range", lineNo, "cut is 'cut <N|N-M>' or 'cut <N|N-M> into <register>'")
+        }
+        const read = parseRange(tokens[1], lineNo, warnings)
+        const range = read.range
+        if (range == null) {
+          return { parse: null, error: read.error }
+        }
+        let register = ""
+        if (tokens.length == 4) {
+          const bad = registerNameError(tokens[3], lineNo)
+          if (bad != null) {
+            return { parse: null, error: bad }
+          }
+          register = tokens[3]
+        }
+        if (cutRegisters.has(register)) {
+          return failed("register-collision", lineNo, register != "" ? `register '${register}' is cut twice in one patch — one cut per register` : "two anonymous cuts in one patch — name the registers ('cut … into <name>')")
+        }
+        cutRegisters.set(register, sections.length - 1)
+        parsed = { kind: "cut", range, register, line: lineNo }
+      }
+      case "paste": {
+        let register = ""
+        let rest = tokens.slice(1)
+        if (rest.length == 3) {
+          const bad = registerNameError(rest[0], lineNo)
+          if (bad != null) {
+            return { parse: null, error: bad }
+          }
+          register = rest[0]
+          rest = rest.slice(1)
+        }
+        if (rest.length != 2 || (rest[0] != "after" && rest[0] != "over")) {
+          return failed("bad-range", lineNo, "paste is 'paste [<register>] after <N>' or 'paste [<register>] over <N|N-M>'")
+        }
+        const read = parseRange(rest[1], lineNo, warnings)
+        const range = read.range
+        if (range == null) {
+          return { parse: null, error: read.error }
+        }
+        if (rest[0] == "after" && range.end != range.start) {
+          return failed("bad-range", lineNo, "paste … after takes a single line, not a range")
+        }
+        parsed = rest[0] == "after" ? { kind: "paste", register, pasteAfter: range.start, line: lineNo } : { kind: "paste", register, pasteOver: true, range, line: lineNo }
+        if (register != "" && !cutRegisters.has(register) && !storeReads.includes(register)) {
+          storeReads.push(register)
+        }
+      }
+      case "move-to": {
+        if (tokens.length != 2) {
+          return failed("file-op-conflict", lineNo, "move-to takes one space-free destination path — 'move-to <path>'")
+        }
+        for (const o of section.ops) {
+          if (o.kind == "move-to" || o.kind == "delete-file") {
+            return failed("file-op-conflict", lineNo, "this section already carries a file op — one move-to/delete-file per file")
+          }
+        }
+        parsed = { kind: "move-to", newPath: tokens[1], line: lineNo }
+      }
+      case "delete-file": {
+        if (tokens.length != 1) {
+          return failed("file-op-conflict", lineNo, "delete-file takes no arguments")
+        }
+        if (section.ops.length > 0) {
+          return failed("file-op-conflict", lineNo, "delete-file must be the ONLY op in its section — deleting a file discards its edits")
+        }
+        parsed = { kind: "delete-file", line: lineNo }
+      }
+    }
+    if (parsed == null) {
+      return failed("unknown-op", lineNo, `unknown op '${op}' — ops: replace, replace-block, insert, insert-after-block, prepend, delete, cut, paste, move-to, delete-file`)
+    }
+    section.ops.push(parsed)
+    sections[current] = section
+    if (takesBody) {
+      body = []
+      bodyOp = section.ops.length - 1
+      bodyLine = lineNo
+      bodyKind = op
+    }
+  }
+  return patchAnswer(sections, warnings, cutRegisters, storeReads)
+}
+
+function patchAnswer(sections: AnchorPatchSection[], warnings: AnchorPatchWarning[], cutRegisters: Map<string, int>, storeReads: string[]): AnchorPatchParseResult {
+  if (sections.length == 0) {
+    return failed("empty", 0, "the patch names no file sections")
+  }
+  for (const section of sections) {
+    if (section.create == null && section.ops.length == 0) {
+      return failed("bad-header", section.line, `section '${section.path}' carries no ops`)
+    }
+  }
+  for (const section of sections) {
+    for (const op of section.ops) {
+      if (op.kind == "paste" && (op.register ?? "") == "" && !cutRegisters.has("")) {
+        return failed("register-empty", op.line, "anonymous paste with no anonymous cut in this patch — cut first, or name a session register")
+      }
+    }
+  }
+  let anchors: Map<string, string> = new Map()
+  for (const section of sections) {
+    const prior = anchors.get(section.path)
+    if (prior != null && prior != section.anchor) {
+      return failed("anchor-conflict", section.line, `'${section.path}' appears with two different anchors — all sections for one file address ONE snapshot`)
+    }
+    if (prior == null) {
+      anchors.set(section.path, section.anchor)
+    }
+  }
+  return { parse: { sections, warnings, cutRegisters, storeReads }, error: null }
+}
+
+const ANCHOR_PATCH_TEACHING = "Patch dialect (the compact alternative to changes[]): pass patch: \"…\" instead of changes. One patch edits several files atomically.\n  create <path>              new file from | rows (end with a bare | for a final newline)\n  file <path> <anchor>       start a file section; <anchor> is the exact \"(anchor: …)\" value from your Read\n  replace <N|N-M>            replace lines (1-based, inclusive) — body rows follow\n  insert <N|end>             insert after line N; prepend <N|start> inserts before\n  replace-block <N>          replace the whole syntactic block that OPENS at line N (TS-family files)\n  insert-after-block <N>     insert after that block\n  delete <N|N-M>             delete lines (no body)\n  cut <N|N-M> into <reg>     delete lines into a named register\n  paste <reg> after <N>      paste a register (also: paste <reg> over <N|N-M>) — cut in one file, paste in another to MOVE code across files\n  move-to <path>             rename this file (after its line edits)\n  delete-file                delete this file (sole op in its section)\nBody rows: \"| \" + the final content, one row per line (\"|\" alone = a blank line). Never emit unified-diff (+/-/@@) rows.\nAll line numbers address the anchored snapshot you read — never the output of earlier ops in the same patch. On success the result returns a fresh anchor of the same reach per touched file (the whole file for fa:, the range for ra:) so the next patch can chain WITHOUT re-reading; a section whose stale anchor had to be relocated returns none."

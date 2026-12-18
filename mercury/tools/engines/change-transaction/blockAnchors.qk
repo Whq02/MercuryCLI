@@ -1,0 +1,5 @@
+type BlockResolution = { ok: bool, startLine: int, endLine: int, kindLabel: string, reason: string }
+
+function resolveBlockAt(absPath: string, content: string, line: int): BlockResolution {
+  return { ok: false, startLine: line, endLine: line, kindLabel: "", reason: `not built yet — the block at line ${line} of ${absPath} (${content.length} bytes) waits for tools/engines/structure/tsFacility (the TypeScript parse that finds a block's end)` }
+}

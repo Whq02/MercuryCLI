@@ -203,7 +203,7 @@ src/tools/checkpoint/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/rewind/RewindTool.ts -> mercury/tools/rewind/RewindTool.qk
 src/tools/rewind/call.ts -> mercury/tools/rewind/rewindCall.qk
 src/tools/rewind/prompt.ts -> mercury/prompts.qk (folded)
-src/tools/engines/change-transaction/anchorPatch.ts -> mercury/tools/engines/change-transaction/anchorPatch.qk (anchorPatchEnabled only; the patch language is not ported yet)
+src/tools/engines/change-transaction/anchorPatch.ts -> mercury/tools/engines/change-transaction/anchorPatch.qk
 src/tools/context-left/ContextLeftTool.ts -> mercury/tools/context-left/ContextLeftTool.qk
 src/tools/context-left/call.ts -> mercury/tools/context-left/contextLeftCall.qk
 src/tools/context-left/prompt.ts -> mercury/prompts.qk (folded)
@@ -336,3 +336,6 @@ src/tools/kit/names/git.ts -> mercury/tools/kit/names/namesGit.qk
 src/tools/record-convention/RecordConventionTool.ts -> mercury/tools/record-convention/RecordConventionTool.qk
 src/tools/record-convention/call.ts -> mercury/tools/record-convention/recordConventionCall.qk (the unanswered-ask note joins when rules' asks settle a tool's input)
 src/tools/record-convention/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/engines/change-transaction/anchorPatchLower.ts -> mercury/tools/engines/change-transaction/anchorPatchLower.qk
+src/tools/engines/change-transaction/patchRegisters.ts -> mercury/tools/engines/change-transaction/patchRegisters.qk
+src/tools/engines/change-transaction/blockAnchors.ts -> mercury/tools/engines/change-transaction/blockAnchors.qk (NotYet inside: waits for tools/engines/structure/tsFacility)

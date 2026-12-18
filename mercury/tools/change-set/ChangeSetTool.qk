@@ -1,5 +1,17 @@
 type Op = "preview" | "apply" | "status" | "discard"
 
-type Input = { op: Op, changes?: changeSetContracts.ChangeSetMemberInput[], plan_id?: string }
+type Input = { op: Op, changes?: changeSetContracts.ChangeSetMemberInput[], plan_id?: string, patch?: string }
 
-const TOOL: tool.Tool = { name: "ChangeSet", description: prompts.CHANGESET_DESCRIPTION, schema: prompts.CHANGESET_SCHEMA, call: changeSetCall.call, deferred: true, loadInFullOnCloud: true, searchHint: prompts.CHANGESET_SEARCH_HINT, enabled: changeSetContracts.changeSetEnabled, isReadOnly: given => wirecore.text(given, "op") != "apply" }
+const SCHEMA_TAIL = "},\"required\":[\"op\"],\"additionalProperties\":false}"
+const PATCH_PROPERTY = ",\"patch\":{\"description\":\"preview/apply: anchored patch string instead of changes\",\"type\":\"string\"}"
+
+function description(): string uses shell {
+  return anchorPatch.anchorPatchEnabled() ? `${prompts.CHANGESET_DESCRIPTION}\n\n${anchorPatch.ANCHOR_PATCH_TEACHING}` : prompts.CHANGESET_DESCRIPTION
+}
+
+function inputSchema(): string uses shell {
+  const base = prompts.CHANGESET_SCHEMA
+  return anchorPatch.anchorPatchEnabled() ? `${base.slice(0, base.length - SCHEMA_TAIL.length)}${PATCH_PROPERTY}${SCHEMA_TAIL}` : base
+}
+
+const TOOL: tool.Tool = { name: "ChangeSet", description: prompts.CHANGESET_DESCRIPTION, schema: prompts.CHANGESET_SCHEMA, prompt: description, inputSchema, call: changeSetCall.call, deferred: true, loadInFullOnCloud: true, searchHint: prompts.CHANGESET_SEARCH_HINT, enabled: changeSetContracts.changeSetEnabled, isReadOnly: given => wirecore.text(given, "op") != "apply" }
