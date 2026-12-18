@@ -1,0 +1,71 @@
+type BirthDispatchRequest = {
+  clientMessageId: string,
+  prompt: string,
+  workspaceDir: string,
+  modelKey?: string,
+  modelSignOuts?: int,
+  effort?: string,
+  title?: string,
+  kitPreset?: string,
+  by?: string
+}
+
+type BirthDispatchAnswer = { ok: bool, sessionId?: string, workspaceId?: string, error?: string, heldReason?: string }
+
+type BirthAdmitRequest = {
+  workspaceDir: string,
+  modelKey?: string,
+  modelSignOuts?: int,
+  effort?: string,
+  title?: string,
+  kitPreset?: string,
+  bornBlank: bool
+}
+
+type BirthAdmitAnswer = { ok: bool, sessionId: string, workspaceId: string, error?: string }
+
+type SaturnBirthDoorsV1 = {
+  dispatch: (req: BirthDispatchRequest) => BirthDispatchAnswer uses files, shell, screen, network, clock, random, secrets,
+  withdraw: (clientMessageId: string) => bool uses files, shell, screen, network, clock, random, secrets,
+  admit: (req: BirthAdmitRequest) => BirthAdmitAnswer uses files, shell, screen, network, clock, random, secrets
+}
+
+function birth(doors: SaturnBirthDoorsV1, spec: saturn.SaturnBirthSpecV1, opts: saturnTicker.BirthOpts): saturnTicker.SaturnEffect uses files, shell, screen, network, clock, random, secrets {
+  const birthKey = `saturn-birth-${opts.owner}-${opts.scheduleId}-${opts.dueAt}`
+  const signOuts = spec.modelSignOuts ?? 0
+  let sessionId = ""
+  let workspaceId = ""
+  const opening = spec.opening
+  if (opening != null) {
+    const r = doors.dispatch({ clientMessageId: birthKey, prompt: opening, workspaceDir: spec.workspaceDir, modelKey: spec.modelKey, modelSignOuts: signOuts, effort: spec.effort, title: spec.title, kitPreset: spec.kitPreset, by: opts.by })
+    if (!r.ok) {
+      return { ok: false, detail: r.error ?? "the dispatch door refused" }
+    }
+    const born = r.sessionId
+    if (born == null) {
+      doors.withdraw(birthKey)
+      const held = r.heldReason
+      return { ok: false, detail: `held by the dispatch door${held != null ? ` (${held})` : ""} — banked for retry` }
+    }
+    sessionId = born
+    workspaceId = r.workspaceId ?? spec.workspaceDir
+  } else {
+    const r = doors.admit({ workspaceDir: spec.workspaceDir, modelKey: spec.modelKey, modelSignOuts: signOuts, effort: spec.effort, title: spec.title, kitPreset: spec.kitPreset, bornBlank: true })
+    if (!r.ok) {
+      return { ok: false, detail: r.error ?? "the admission door refused" }
+    }
+    sessionId = r.sessionId
+    workspaceId = r.workspaceId
+  }
+  let details: Map<string, json.Value> = new Map()
+  details.set("outcome", saturn.str("born"))
+  details.set("scheduleId", saturn.str(opts.scheduleId))
+  details.set("mode", saturn.str(opening != null ? "born-working" : "born-waiting"))
+  details.set("presence", saturn.str(spec.presence))
+  const preset = spec.kitPreset
+  if (preset != null) {
+    details.set("kitPreset", saturn.str(preset))
+  }
+  saturn.rowSaturnTickReceipt({ workspaceId, sessionId }, opts.by, "schedule-fire", `born by schedule '${opts.scheduleId}'${opening != null ? " — working its opening mission" : " — waiting"}`, details)
+  return { ok: true, sessionId }
+}
