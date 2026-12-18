@@ -1,0 +1,7 @@
+function nativeBackendIdFor(family: nativeSearchRequest.NativeSearchFamily): metaWebSearch.SearchBackendId {
+  return family == "anthropic" ? "anthropic-native" : "openai-native"
+}
+
+function nativeSearch(family: nativeSearchRequest.NativeSearchFamily): searchContract.SearchOutcome {
+  return searchContract.searchFailure("no-backend", nativeBackendIdFor(family), "not built yet — waits for the session road's own web search (models/roads callModel with nativeWebSearch: the web_search server tool and its server_tool_use / web_search_tool_result blocks)")
+}

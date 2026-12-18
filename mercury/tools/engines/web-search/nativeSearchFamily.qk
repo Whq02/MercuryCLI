@@ -1,0 +1,10 @@
+function nativeSearchFamilyOf(mainModel: string): nativeSearchRequest.NativeSearchFamily | null {
+  const route = routeLaw.declaredRouteOf(mainModel)
+  if (route == "anthropic") {
+    return "anthropic"
+  }
+  if (route == "openai") {
+    return "openai"
+  }
+  return null
+}

@@ -1,0 +1,407 @@
+const GITHUB_TOKEN_ROAD = "GitHub code search needs a token: `gh auth login` or GH_TOKEN"
+const EXCERPT_HITS = 3
+const HN_COMMENT_LABEL = "top comment: "
+const SE_QUESTION_ID = regex.compile("/questions/(\\d+)", "")
+const HN_ITEM_ID = regex.compile("[?&]id=(\\d+)", "")
+const SPACES = regex.compile("\\s+", "")
+
+type WikipediaLeg = "phrase" | "words"
+
+type ExcerptSource = "stackexchange" | "hackernews"
+
+type OfficialRead = { body: json.Value, delay: int, failure: searchContract.SearchOutcome | null }
+
+type Attached = { hits: searchContract.SearchHit[], fetched: int }
+
+function wikipediaPhrase(words: string): string {
+  return `"${jsSpace.trim(regex.replace(SPACES, words.split("\"").join(" "), " "))}"`
+}
+
+function wikipediaLegNote(leg: WikipediaLeg, words: string): string {
+  return leg == "phrase" ? `Wikipedia: pages carrying the exact phrase ${wikipediaPhrase(words)}` : `Wikipedia: no page carries the exact phrase ${wikipediaPhrase(words)}; these pages carry its words in their titles`
+}
+
+function wikipediaNothingNote(words: string): string {
+  return `Wikipedia: no page carries the phrase ${wikipediaPhrase(words)}`
+}
+
+function wikipediaTitleCarries(words: string, title: string): bool {
+  const wanted = mnemeText.contentStems(mnemeText.wordsOf(words))
+  const carried = mnemeText.contentStems(mnemeText.wordsOf(title))
+  if (wanted.length == 0) {
+    return false
+  }
+  for (const stem of wanted) {
+    if (!carried.includes(stem)) {
+      return false
+    }
+  }
+  return true
+}
+
+function officialSearchUrl(source: searchSources.OfficialSearchSource, words: string, count: int, leg: WikipediaLeg): string {
+  const n = `${math.min(searchContract.DEFAULT_MAX_RESULTS, math.max(1, count))}`
+  switch (source) {
+    case "stackexchange":
+      return searchContract.withQuery("https://api.stackexchange.com/2.3/search/advanced", [["site", "stackoverflow"], ["q", words], ["sort", "relevance"], ["order", "desc"], ["pagesize", n]])
+    case "npm":
+      return searchContract.withQuery("https://registry.npmjs.org/-/v1/search", [["text", words], ["size", n]])
+    case "pypi":
+      return `https://pypi.org/pypi/${searchContract.encodeComponent(words)}/json`
+    case "crates":
+      return searchContract.withQuery("https://crates.io/api/v1/crates", [["q", words], ["per_page", n]])
+    case "github":
+      return searchContract.withQuery("https://api.github.com/search/code", [["q", `${words} is:public`], ["per_page", n]])
+    case "hackernews":
+      return searchContract.withQuery("https://hn.algolia.com/api/v1/search", [["query", words], ["tags", "story"], ["hitsPerPage", n]])
+    case "wikipedia":
+      return searchContract.withQuery("https://en.wikipedia.org/w/api.php", [["action", "query"], ["list", "search"], ["srsearch", leg == "phrase" ? wikipediaPhrase(words) : words], ["srlimit", n], ["format", "json"], ["utf8", "1"], ["maxlag", "5"]])
+  }
+}
+
+function text(v: json.Value): string {
+  return v != null && v.kind == "string" ? v.string : ""
+}
+
+function idText(v: json.Value): string {
+  if (v != null && v.kind == "int") {
+    return `${v.int}`
+  }
+  return text(v)
+}
+
+function either(a: string, b: string): string {
+  return a != "" ? a : b
+}
+
+function rowsOf(source: searchSources.OfficialSearchSource, o: json.Value): json.Value[] | null {
+  let rows: json.Value = null
+  switch (source) {
+    case "stackexchange", "github":
+      rows = wirecore.at(o, "items")
+    case "npm":
+      rows = wirecore.at(o, "objects")
+    case "pypi": {
+      const info = wirecore.at(o, "info")
+      const name = wirecore.at(info, "name")
+      if (name == null || name.kind != "string") {
+        return null
+      }
+      return [info]
+    }
+    case "crates":
+      rows = wirecore.at(o, "crates")
+    case "hackernews":
+      rows = wirecore.at(o, "hits")
+    case "wikipedia":
+      rows = wirecore.at(wirecore.at(o, "query"), "search")
+  }
+  return rows != null && rows.kind == "list" ? rows.list : null
+}
+
+function decodeOfficialSearch(source: searchSources.OfficialSearchSource, body: json.Value): searchContract.SearchHit[] | null {
+  const rows = rowsOf(source, body)
+  if (rows == null) {
+    return null
+  }
+  let hits: searchContract.SearchHit[] = []
+  for (const raw of rows) {
+    const r = source == "npm" ? wirecore.at(raw, "package") : raw
+    if (source == "github") {
+      const priv = wirecore.at(wirecore.at(r, "repository"), "private")
+      if (priv == null || priv.kind != "bool" || priv.bool) {
+        continue
+      }
+    }
+    const title = either(either(wirecore.text(r, "title"), wirecore.text(r, "name")), idText(wirecore.at(r, "id")))
+    let url = ""
+    switch (source) {
+      case "stackexchange":
+        url = wirecore.text(r, "link")
+      case "npm":
+        url = wirecore.text(wirecore.at(r, "links"), "npm")
+      case "pypi":
+        url = wirecore.text(r, "package_url")
+      case "crates": {
+        const id = idText(wirecore.at(r, "id"))
+        url = id != "" ? `https://crates.io/crates/${searchContract.encodeComponent(id)}` : ""
+      }
+      case "github":
+        url = wirecore.text(r, "html_url")
+      case "hackernews": {
+        const id = idText(wirecore.at(r, "objectID"))
+        url = id != "" ? `https://news.ycombinator.com/item?id=${searchContract.encodeComponent(id)}` : ""
+      }
+      case "wikipedia":
+        url = title != "" ? `https://en.wikipedia.org/wiki/${searchContract.encodeComponent(title.split(" ").join("_"))}` : ""
+    }
+    if (title == "" || url == "") {
+      continue
+    }
+    let snippet = ""
+    switch (source) {
+      case "stackexchange":
+        snippet = ""
+      case "pypi":
+        snippet = wirecore.text(r, "summary")
+      case "github":
+        snippet = wirecore.text(r, "path")
+      case "hackernews":
+        snippet = either(wirecore.text(r, "story_text"), wirecore.text(r, "comment_text"))
+      case "npm", "crates", "wikipedia":
+        snippet = either(wirecore.text(r, "snippet"), wirecore.text(r, "description"))
+    }
+    hits.push({ title: htmlText.htmlToText(title), url, snippet: htmlText.htmlToText(snippet), source_type: source })
+  }
+  return searchContract.normaliseHits(hits, searchContract.DEFAULT_MAX_RESULTS)
+}
+
+function excerptOf(html: string, limit: int): string {
+  const plain = htmlText.htmlToText(html)
+  return searchContract.unitsOf(plain) > limit ? `${jsSpace.trim(searchContract.sliceUnits(plain, limit - 1) + "x").slice(0, -1)}…` : plain
+}
+
+function excerptIdOf(source: ExcerptSource, url: string): string | null {
+  const found = regex.find(source == "stackexchange" ? SE_QUESTION_ID : HN_ITEM_ID, url, 0)
+  return found == null ? null : regex.group(found, url, 1)
+}
+
+function excerptUrl(source: ExcerptSource, ids: string[]): string {
+  if (source == "stackexchange") {
+    return searchContract.withQuery(`https://api.stackexchange.com/2.3/questions/${ids.join(";")}`, [["site", "stackoverflow"], ["filter", "withbody"]])
+  }
+  let stories: string[] = []
+  for (const id of ids) {
+    stories.push(`story_${id}`)
+  }
+  return searchContract.withQuery("https://hn.algolia.com/api/v1/search", [["tags", `comment,(${stories.join(",")})`], ["hitsPerPage", `${ids.length * 10}`]])
+}
+
+function decodeExcerpts(source: ExcerptSource, body: json.Value): Map<string, string> | null {
+  const rows = wirecore.at(body, source == "stackexchange" ? "items" : "hits")
+  if (rows == null || rows.kind != "list") {
+    return null
+  }
+  let excerpts: Map<string, string> = new Map()
+  for (const r of rows.list) {
+    const id = idText(wirecore.at(r, source == "stackexchange" ? "question_id" : "story_id"))
+    const words = wirecore.text(r, source == "stackexchange" ? "body" : "comment_text")
+    if (id == "" || htmlText.htmlToText(words) == "" || excerpts.has(id)) {
+      continue
+    }
+    excerpts.set(id, source == "stackexchange" ? excerptOf(words, searchContract.MAX_SNIPPET_CHARS) : `${HN_COMMENT_LABEL}${excerptOf(words, searchContract.MAX_SNIPPET_CHARS - HN_COMMENT_LABEL.length)}`)
+  }
+  return excerpts
+}
+
+function excerptIdsWanted(source: ExcerptSource, hits: searchContract.SearchHit[]): string[] {
+  let ids: string[] = []
+  for (const hit of hits.slice(0, EXCERPT_HITS)) {
+    if (hit.snippet != "") {
+      continue
+    }
+    const id = excerptIdOf(source, hit.url)
+    if (id != null) {
+      ids.push(id)
+    }
+  }
+  return ids
+}
+
+function attachExcerpts(source: ExcerptSource, hits: searchContract.SearchHit[], excerpts: Map<string, string>): Attached {
+  let fetched = 0
+  let out: searchContract.SearchHit[] = []
+  for (let index = 0; index < hits.length; index += 1) {
+    const hit = hits[index]
+    if (index < EXCERPT_HITS && hit.snippet == "") {
+      const excerpt = excerpts.get(excerptIdOf(source, hit.url) ?? "")
+      if (excerpt != null) {
+        fetched += 1
+        out.push({ ...hit, snippet: excerpt })
+        continue
+      }
+    }
+    out.push(hit)
+  }
+  return { hits: out, fetched }
+}
+
+door function githubToken(): string | null uses secrets {
+  const token = secrets.env("GH_TOKEN")
+  return token == null ? null : token.trim()
+}
+
+door function hasGithubToken(): bool uses secrets {
+  const token = secrets.env("GH_TOKEN")
+  return token != null && token.trim() != ""
+}
+
+door function officialAnswered(source: searchSources.OfficialSearchSource, url: string, agent: string): fetchDeadline.Answered uses network, secrets {
+  if (source != "github") {
+    return fetchDeadline.fetchWithProviderDeadline(metaWebSearch.searchBackendLabel(source), 15000, "GET", url, { accept: "application/json", "user-agent": agent }, "")
+  }
+  const token = githubToken() ?? ""
+  return fetchDeadline.fetchWithProviderDeadline(metaWebSearch.searchBackendLabel(source), 15000, "GET", url, { accept: "application/json", "user-agent": agent, authorization: `Bearer ${token}`, "x-github-api-version": "2022-11-28" }, "")
+}
+
+function readOfficial(source: searchSources.OfficialSearchSource, url: string): OfficialRead uses network, clock, random, secrets {
+  const response = officialAnswered(source, url, searchContract.searchUserAgent())
+  if (response.status == 0) {
+    return { body: null, delay: 0, failure: searchContract.searchFailure("network", source, "the request did not complete; try another source") }
+  }
+  const serverWait = searchPacing.serverSearchWaitMs(response.headers, clock.now())
+  if (response.status == 429 || response.status == 403 || response.status == 503) {
+    const wait = searchPacing.noteRateLimited(source, math.max(serverWait, source == "github" ? 60000 : 0))
+    return { body: null, delay: 0, failure: searchContract.searchFailure("rate-limited", source, `the source refused this request; wait ${searchPacing.secondsLeftLabel(wait)} before trying it again`) }
+  }
+  if (response.status == 401) {
+    return { body: null, delay: 0, failure: searchContract.searchFailure("key-refused", source, "the source requires valid authentication; no retry was made") }
+  }
+  if (source == "pypi" && response.status == 404) {
+    let absent: Map<string, json.Value> = new Map()
+    absent.set("absent", { kind: "bool", bool: true })
+    return { body: { kind: "map", map: absent }, delay: 0, failure: null }
+  }
+  if (response.status < 200 || response.status > 299) {
+    return { body: null, delay: 0, failure: searchContract.searchFailure("provider-refused", source, "the source did not answer this search; try another source") }
+  }
+  const o = wirecore.parse(response.body)
+  if (o == null) {
+    return { body: null, delay: 0, failure: searchContract.searchFailure("parse-failed", source, "the response was not JSON; no result was guessed") }
+  }
+  let backoff = 0
+  let exhausted = false
+  if (source == "stackexchange") {
+    const b = wirecore.at(o, "backoff")
+    if (b != null && b.kind == "int" && b.int > 0) {
+      backoff = b.int * 1000
+    }
+    const q = wirecore.at(o, "quota_remaining")
+    exhausted = q != null && q.kind == "int" && q.int == 0
+  }
+  const apiError = wirecore.at(o, "error")
+  const errorCode = wirecore.text(apiError, "code")
+  const errorId = wirecore.at(o, "error_id")
+  if ((source == "wikipedia" && (errorCode == "maxlag" || errorCode == "ratelimited")) || (errorId != null && errorId.kind == "int" && errorId.int == 502)) {
+    const wait = searchPacing.noteRateLimited(source, math.max(math.max(serverWait, backoff), exhausted ? 86400000 : 0))
+    return { body: null, delay: 0, failure: searchContract.searchFailure("rate-limited", source, `the source asked this client to wait ${searchPacing.secondsLeftLabel(wait)}; no retry was made`) }
+  }
+  const delay = math.max(math.max(backoff, serverWait), exhausted ? 86400000 : 0)
+  if (delay > 0) {
+    searchPacing.noteRateLimited(source, delay)
+  }
+  if (errorId != null || apiError != null) {
+    return { body: null, delay: 0, failure: searchContract.searchFailure("provider-refused", source, "the source refused this query; try another wording or another source") }
+  }
+  return { body: o, delay, failure: null }
+}
+
+function cachedOfficial(source: searchSources.OfficialSearchSource, hits: searchContract.SearchHit[]): searchContract.SearchOutcome {
+  return searchContract.searchSuccess(source, "keyless", hits, [searchSources.searchSourcePolicy(source).terms, searchPacing.cachedAnswerNote(metaWebSearch.searchBackendLabel(source))])
+}
+
+function officialLeg(source: searchSources.OfficialSearchSource, words: string, request: searchContract.SearchRequest, scoped: searchContract.SearchRequest, leg: WikipediaLeg): searchContract.SearchOutcome uses network, clock, random, secrets {
+  const waitMs = searchPacing.searchTurn(source, searchSources.ratePolicy(source))
+  if (waitMs > 0) {
+    return searchContract.searchFailure("rate-limited", source, `wait ${searchPacing.secondsLeftLabel(waitMs)} before trying this source again; no request made`)
+  }
+  if (source != "github") {
+    const fresh = searchPacing.takeCachedSearch(scoped, clock.now())
+    if (fresh != null) {
+      return cachedOfficial(source, fresh.hits)
+    }
+  }
+  const duplicateWait = source == "stackexchange" ? searchPacing.reserveSearchAttempt(source, words, clock.now(), 60000) : 0
+  if (duplicateWait > 0) {
+    return searchContract.searchFailure("rate-limited", source, `the same query was just attempted; wait ${searchPacing.secondsLeftLabel(duplicateWait)} before requesting it again`)
+  }
+  const read = readOfficial(source, officialSearchUrl(source, words, request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS, leg))
+  const refused = read.failure
+  if (refused != null) {
+    return refused
+  }
+  const absent = wirecore.at(read.body, "absent")
+  if (source == "pypi" && absent != null && absent.kind == "bool" && absent.bool) {
+    searchPacing.rememberSearch(scoped, { via: source, tier: "keyless", hits: [], queries: [words], notes: null, commentary: null }, clock.now())
+    return searchContract.searchSuccess(source, "keyless", [], ["PyPI lists no project with that exact name."])
+  }
+  const decoded = decodeOfficialSearch(source, read.body)
+  if (decoded == null) {
+    return searchContract.searchFailure("parse-failed", source, "the documented result list was absent; no result was guessed")
+  }
+  let titled = decoded
+  if (leg == "words" && source == "wikipedia") {
+    titled = []
+    for (const hit of decoded) {
+      if (wikipediaTitleCarries(words, hit.title)) {
+        titled.push(hit)
+      }
+    }
+  }
+  const hits = searchContract.normaliseHits(searchContract.filterHitsByDomain(titled, request.allowedDomains ?? [], request.blockedDomains ?? []), request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS)
+  if (read.delay == 0) {
+    searchPacing.noteAnswered(source)
+  }
+  const fellThrough = leg == "phrase" && decoded.length == 0
+  if (source != "github" && !fellThrough) {
+    searchPacing.rememberSearch(scoped, { via: source, tier: "keyless", hits, queries: [words], notes: null, commentary: null }, clock.now())
+  }
+  let notes = [searchSources.searchSourcePolicy(source).terms]
+  if (source == "wikipedia") {
+    notes.push(titled.length == 0 ? wikipediaNothingNote(words) : wikipediaLegNote(leg, words))
+  }
+  const outcome = searchContract.searchSuccess(source, source == "github" ? "keyed" : "keyless", hits, notes)
+  return fellThrough ? { ...outcome, failure: { kind: "no-backend", via: source, message: "fell through" } } : outcome
+}
+
+function officialSearch(source: searchSources.OfficialSearchSource, words: string, request: searchContract.SearchRequest): searchContract.SearchOutcome uses network, clock, random, secrets {
+  if (source == "github" && !hasGithubToken()) {
+    return searchContract.searchFailure("no-backend", source, GITHUB_TOKEN_ROAD)
+  }
+  const scoped: searchContract.SearchRequest = { ...request, query: words, cacheScope: `official:${source}` }
+  if (source != "github") {
+    const cached = searchPacing.takeCachedSearch(scoped, clock.now())
+    if (cached != null) {
+      return cachedOfficial(source, cached.hits)
+    }
+  }
+  let outcome = officialLeg(source, words, request, scoped, source == "wikipedia" ? "phrase" : "words")
+  if (source == "wikipedia" && outcome.success != null && outcome.failure != null) {
+    outcome = officialLeg(source, words, request, scoped, "words")
+  }
+  const success = outcome.success
+  if (success == null || outcome.failure != null) {
+    return outcome
+  }
+  const notes = success.notes ?? []
+  if (notes.length > 1 && notes[notes.length - 1].startsWith("answered from this session's search cache")) {
+    return outcome
+  }
+  if (source != "stackexchange" && source != "hackernews") {
+    return outcome
+  }
+  const ids = excerptIdsWanted(source, success.hits)
+  if (ids.length == 0) {
+    return outcome
+  }
+  const waitMs = searchPacing.searchTurn(source, searchSources.ratePolicy(source))
+  if (waitMs > 0) {
+    return { success: { ...success, notes: [...notes, `excerpts not fetched for ${ids.length} hits: wait ${searchPacing.secondsLeftLabel(waitMs)} before asking this source again; no request made`] }, failure: null }
+  }
+  const read = readOfficial(source, excerptUrl(source, ids))
+  const refused = read.failure
+  if (refused != null) {
+    const why = refused.failure
+    return { success: { ...success, notes: [...notes, `excerpts not fetched for ${ids.length} hits: ${why == null ? "" : why.message}`] }, failure: null }
+  }
+  const excerpts = decodeExcerpts(source, read.body)
+  if (excerpts == null) {
+    return { success: { ...success, notes: [...notes, `excerpts not fetched for ${ids.length} hits: the documented item list was absent; no excerpt was guessed`] }, failure: null }
+  }
+  if (read.delay == 0) {
+    searchPacing.noteAnswered(source)
+  }
+  const attached = attachExcerpts(source, success.hits, excerpts)
+  searchPacing.rememberSearch(scoped, { via: source, tier: "keyless", hits: attached.hits, queries: [words], notes: null, commentary: null }, clock.now())
+  return { success: { ...success, hits: attached.hits, notes: [...notes, `excerpts fetched for ${attached.fetched} hits`] }, failure: null }
+}

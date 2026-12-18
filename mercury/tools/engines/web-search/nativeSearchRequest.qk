@@ -1,0 +1,9 @@
+const MAX_SEARCH_USES = 8
+
+type NativeSearchFamily = "anthropic" | "openai"
+
+type NativeWebSearchRequest = { allowedDomains?: string[], blockedDomains?: string[], maxUses: int }
+
+function isNativeSearchFamily(route: string): bool {
+  return route == "anthropic" || route == "openai"
+}

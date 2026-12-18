@@ -1,0 +1,20 @@
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
+  const input = WebSearchTool.readInput(given)
+  const invalid = WebSearchTool.validateSearchInput(input)
+  if (invalid != "") {
+    return tool.failed(use, prompts.toolUseError(invalid))
+  }
+  const model = WebSearchTool.engineModelOf(use)
+  const family = nativeSearchFamily.nativeSearchFamilyOf(model)
+  if (family == null) {
+    return tool.failed(use, prompts.toolUseError(`ProviderSearch is the provider's own search, and this session's model (${model}) belongs to a family whose wire carries none — use WebSearch (the vendored search) instead.`))
+  }
+  const outcome = nativeSearch.nativeSearch(family)
+  const failure = outcome.failure
+  const success = outcome.success
+  if (failure != null || success == null) {
+    return tool.failed(use, prompts.toolUseError(`${failure == null ? "" : searchContract.failureLine(failure)} The vendored WebSearch tool is still available.`))
+  }
+  const run: searchDoor.WebSearchRun = { via: success.via, tier: success.tier, hits: success.hits, sequence: success.sequence ?? [], queries: success.queries ?? [], notes: [], hint: null, cached: false }
+  return { ...tool.answer(use, searchOutput.mapSearchResult(run)), toolUseResult: searchOutput.outputOf(input.query, run, 0.0) }
+}
