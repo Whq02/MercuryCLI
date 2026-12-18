@@ -5,3 +5,5 @@ src/sessions/mneme/mnemeText.ts -> mercury/sessions/mneme/mnemeText.qk
 src/sessions/pasteStore.ts -> mercury/sessions/pasteStore.qk
 src/sessions/promptHistory.ts -> mercury/sessions/promptHistory.qk
 src/sessions/transcripts/sessionStoragePortable.ts -> mercury/sessions/transcripts/sessionStoragePortable.qk
+src/sessions/transcripts/sessionIndex.ts -> mercury/sessions/transcripts/sessionIndex.qk
+src/sessions/transcripts/isolationNote.ts -> mercury/sessions/transcripts/isolationNote.qk

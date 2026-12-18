@@ -1,0 +1,10 @@
+function concourseEnabled(): bool uses files, shell {
+  const stored = wirecore.at(settings.getInitialSettings(), "concourseEnabled")
+  return stored == null || stored.kind != "bool" || stored.bool
+}
+
+function setConcourseEnabled(on: bool) uses files, shell {
+  if (concourseEnabled() != on) {
+    globalConfig.saveGlobalConfig("concourseEnabled", { kind: "bool", bool: on })
+  }
+}

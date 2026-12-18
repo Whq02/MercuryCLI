@@ -1,0 +1,68 @@
+type BootRow = { key: string, label: string, ctx: string, dim: bool }
+
+type ContinueTarget = { base: string, ageMs: int, cross: bool }
+
+type ConcourseRow = { ctx: string, dim: bool }
+
+type Outcome = { kind: "none" | "chat" | "open" | "door", record: string, dir: string, door: string }
+
+function assembleCardRows(continueTarget: ContinueTarget | null, menuAvailable: bool, concourse: ConcourseRow | null, loginsCtx: string): BootRow[] {
+  let rows: BootRow[] = [{ key: "new", label: "New Session", ctx: "start fresh here", dim: false }]
+  if (continueTarget != null) {
+    rows.push({ key: "continue", label: "Continue Last", ctx: continueTarget.cross ? `in ${continueTarget.base}` : `${continueTarget.base} \u{b7} ${splashCore.fmtAge(continueTarget.ageMs)}`, dim: false })
+  }
+  if (menuAvailable) {
+    rows.push({ key: "logins", label: "Logins/Keys", ctx: loginsCtx != "" ? loginsCtx : "sign in to providers", dim: false })
+  }
+  if (concourse != null) {
+    rows.push({ key: "concourse", label: "Session Manager", ctx: concourse.ctx, dim: concourse.dim })
+  }
+  if (menuAvailable) {
+    rows.push({ key: "menu", label: "Boot Menu", ctx: "configure boot env", dim: false })
+  }
+  return rows
+}
+
+function withProfilesRow(rows: BootRow[], boxed: (rows: BootRow[]) => bool): BootRow[] {
+  if (rows.length == 0 || rows[rows.length - 1].key != "menu") {
+    return rows
+  }
+  const more = [...rows, { key: "profiles", label: "Profiles", ctx: "separate logins and history", dim: false }]
+  return boxed(more) ? more : rows
+}
+
+function concourseRowCtx(live: bool, why: string, liveCount: int): string {
+  if (!live) {
+    return "unregistered in this build"
+  }
+  const count = liveCount > 0 ? ` \u{b7} ${liveCount} live` : ""
+  return why != "" ? `live view only \u{2014} ${why}${count}` : `the live board${count}`
+}
+
+function runRowOf(facts: bootCardFacts.BootCardFacts, row: BootRow | null): Outcome {
+  const nothing: Outcome = { kind: "none", record: "", dir: "", door: "" }
+  if (row == null || row.dim) {
+    return nothing
+  }
+  switch (row.key) {
+    case "new":
+      return { kind: "chat", record: "", dir: "", door: "" }
+    case "continue": {
+      let target = facts.cwdProject
+      if (target == null) {
+        target = facts.recentLast
+      }
+      if (target == null) {
+        return nothing
+      }
+      const record = target.transcriptPath
+      if (target.sessionId == null || record == null) {
+        return nothing
+      }
+      return { kind: "open", record, dir: target.dir, door: "" }
+    }
+    case "menu", "logins", "concourse", "profiles":
+      return { kind: "door", record: "", dir: "", door: row.key }
+  }
+  return nothing
+}

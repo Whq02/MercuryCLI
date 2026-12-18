@@ -270,6 +270,14 @@ function talk(args: string[], remote: bool, request: Launch): int uses files, sh
 }
 
 function session(request: Launch): int uses files, shell, screen, network, clock, random, secrets, memory {
+  let chosen = ""
+  if (request.message == null) {
+    const landing = BootSplashScreen.BootSplashScreen()
+    if (landing.kind == "quit") {
+      return 0
+    }
+    chosen = landing.record
+  }
   let opened: callModelRouter.Opened | null = null
   try {
     opened = callModelRouter.resolve(engineModel.getEngineModel(), "")
@@ -282,7 +290,10 @@ function session(request: Launch): int uses files, shell, screen, network, clock
   if (opened == null) {
     return 2
   }
-  const record = transcriptsPaths.begin()
+  let record: string | null = chosen
+  if (chosen == "") {
+    record = transcriptsPaths.begin()
+  }
   if (record == null) {
     screen.error("Cannot keep this session: no home folder is set.")
     return 1

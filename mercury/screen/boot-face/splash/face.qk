@@ -1,0 +1,91 @@
+type Composition = { placed: string[], actionAt: Map<int, int>, lastRowFree: bool, boxed: bool }
+
+type Inputs = {
+  isCompact: bool,
+  composedRows: rowActions.BootRow[],
+  selectedIndex: int,
+  core: splashCore.Core,
+  columns: int,
+  rows: int,
+  modelDefaultDoor: bool,
+  stripHint: string,
+  wordGlow: splashCore.Phase | null,
+  updateLine: string | null,
+  chips: splashCore.Chips,
+  plainWhy: string,
+  keyMapHint: string
+}
+
+function keyMapRow(core: splashCore.Core, hint: string): string {
+  return "  " + splashCore.faint(core) + hint + splashCore.R
+}
+
+function bottomRowWithNotice(core: splashCore.Core, columns: int, keyMapHint: string, notice: string | null, compact: bool): string | null {
+  if (notice == null) {
+    return null
+  }
+  const warning = splashCore.paint(core, splashCore.AMBERC) + notice + splashCore.R
+  const noticeW = splashCore.vis(notice)
+  if (keyMapHint == "") {
+    return noticeW + 2 <= columns ? splashCore.spaces(columns - noticeW - 2) + warning : null
+  }
+  const hintW = splashCore.vis(keyMapHint)
+  const faintHint = splashCore.faint(core) + keyMapHint + splashCore.R
+  if (compact) {
+    if (noticeW + 3 + hintW + 2 > columns) {
+      return null
+    }
+    return splashCore.spaces(columns - noticeW - 3 - hintW - 2) + warning + "   " + faintHint
+  }
+  if (2 + hintW + 2 + noticeW + 2 > columns) {
+    return null
+  }
+  return keyMapRow(core, keyMapHint) + splashCore.spaces(columns - 2 - hintW - noticeW - 2) + warning
+}
+
+function cardRowsOf(rows: rowActions.BootRow[]): splashCore.CardRow[] {
+  let out: splashCore.CardRow[] = []
+  for (const r of rows) {
+    out.push({ label: r.label, ctx: r.key == "continue" && r.ctx.startsWith("in ") ? r.ctx : "", dim: r.dim })
+  }
+  return out
+}
+
+function bootSplashCompositionOf(i: Inputs): Composition {
+  const core = i.core
+  if (i.isCompact) {
+    let segments: splashCore.HintSegment[] = [{ key: ">_", label: "", tone: "faint" }, { key: "\u{21b5}", label: "", tone: "ivory" }, { key: "\u{2191}\u{2193}", label: "", tone: "faint" }]
+    if (!i.modelDefaultDoor) {
+      segments.push({ key: "m", label: " menu", tone: "faint" })
+    }
+    const compact = splashCore.composeCompactFace(core, i.columns, i.rows, { cardRows: cardRowsOf(i.composedRows), cardSel: i.selectedIndex, hintSegments: segments, keyMap: i.stripHint, chips: i.chips, pointer: "\u{276f}", glowWord: i.wordGlow })
+    let placed = compact.lines
+    const corner = bottomRowWithNotice(core, i.columns, i.stripHint, i.updateLine, true)
+    if (corner != null && ((i.stripHint != "" && i.rows > 2) || placed[i.rows - 1] == "")) {
+      placed[i.rows - 1] = corner
+    }
+    let actionAt: Map<int, int> = new Map()
+    for (const a of compact.actions) {
+      actionAt.set(a.line, a.index)
+    }
+    return { placed, actionAt, lastRowFree: false, boxed: compact.framed }
+  }
+  let segments: splashCore.HintSegment[] = [{ key: "\u{21b5}", label: "", tone: "ivory" }]
+  if (!i.modelDefaultDoor) {
+    segments.push({ key: "m", label: " menu", tone: "faint" })
+  }
+  const options: splashCore.LockupOptions = { cardRows: cardRowsOf(i.composedRows), cardSel: i.selectedIndex, hintSegments: segments, tinyHint: "\u{21b5}", chips: i.chips, glowWord: i.wordGlow }
+  let faceRows = i.plainWhy != "" && i.keyMapHint != "" ? max(1, i.rows - 1) : i.rows
+  let composed = splashCore.composeLockup(core, i.columns, faceRows, options)
+  let fit = splashCore.placeBlock(composed.lines, faceRows)
+  if (i.keyMapHint != "" && faceRows == i.rows && fit.top + composed.lines.length > i.rows - 1) {
+    faceRows = max(1, i.rows - 1)
+    composed = splashCore.composeLockup(core, i.columns, faceRows, options)
+    fit = splashCore.placeBlock(composed.lines, faceRows)
+  }
+  let actionAt: Map<int, int> = new Map()
+  for (let k = 0; k < composed.actionLines.length; k += 1) {
+    actionAt.set(composed.actionLines[k] + fit.top, k)
+  }
+  return { placed: fit.placed, actionAt, lastRowFree: faceRows != i.rows || fit.top + composed.lines.length <= i.rows - 1, boxed: composed.cardShown }
+}

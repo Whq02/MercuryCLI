@@ -1,0 +1,313 @@
+const TICK = 80
+const IDLE = 500
+const HELD = 30
+const PASTE = 1048576
+
+type Landing = { kind: "new" | "open" | "quit", record: string }
+
+type Face = {
+  core: splashCore.Core,
+  facts: bootCardFacts.BootCardFacts,
+  cardRows: rowActions.BootRow[],
+  sel: int,
+  cleared: bool,
+  note: string,
+  began: int,
+  hover: int,
+  exitUntil: int,
+  reader: keys.Reader,
+  previous: compositor.Frame,
+  fed: int,
+  actionAt: Map<int, int>,
+  chips: splashCore.Chips,
+  stripHint: string,
+  keyMapHint: string,
+  modelDefaultDoor: bool,
+  motion: bool,
+  info: int,
+  ground: style.Style,
+  depth: style.Depth,
+  system: string,
+  landing: Landing | null
+}
+
+function faceKeyMapHintOf(stripHint: string, modelDefaultDoor: bool): string {
+  if (!modelDefaultDoor) {
+    return stripHint
+  }
+  const phrase = `m ${sessionDefaultsKey.SESSION_DEFAULTS_KEY_HINT}`
+  return stripHint == "" ? phrase : `${stripHint} \u{b7} ${phrase}`
+}
+
+function chipsOf(cwd: string): splashCore.Chips uses files, shell, secrets {
+  const decision = computedDefault.computedDefault()
+  const keyless = engineModel.getUserSpecifiedModelSetting() == null && decision.source == "keyless"
+  return { model: keyless ? decision.row : engineModel.renderModelChip(engineModel.getEngineModel()), dir: bootCardFacts.projectDisplayName(cwd) }
+}
+
+function compactOf(columns: int, rows: int): bool {
+  return useLayoutTier.layoutChromeLive(useLayoutTier.latched(useLayoutTier.start(), columns, rows)).isCompact
+}
+
+function composition(f: Face, columns: int, rows: int, selected: int, glow: splashCore.Phase | null, cardRows: rowActions.BootRow[]): face.Composition {
+  return face.bootSplashCompositionOf({ isCompact: compactOf(columns, rows), composedRows: cardRows, selectedIndex: selected, core: f.core, columns, rows, modelDefaultDoor: f.modelDefaultDoor, stripHint: f.stripHint, wordGlow: glow, updateLine: null, chips: f.chips, plainWhy: "", keyMapHint: f.keyMapHint })
+}
+
+function composedRows(f: Face, columns: int, rows: int): rowActions.BootRow[] {
+  const base = rowActions.assembleCardRows(continueTarget(f.facts), true, { ctx: rowActions.concourseRowCtx(false, "", 0), dim: true }, "")
+  return rowActions.withProfilesRow(base, (more: rowActions.BootRow[]): bool => composition(f, columns, rows, 0, null, more).boxed)
+}
+
+function continueTarget(facts: bootCardFacts.BootCardFacts): rowActions.ContinueTarget | null {
+  const own = facts.cwdProject
+  if (own != null) {
+    return { base: own.base, ageMs: own.ageMs, cross: false }
+  }
+  const last = facts.recentLast
+  if (last != null) {
+    return { base: last.base, ageMs: last.ageMs, cross: true }
+  }
+  return null
+}
+
+function glowOf(f: Face, columns: int, rows: int, now: int): splashCore.Phase | null {
+  if (!f.motion || compactOf(columns, rows)) {
+    return null
+  }
+  return splashCore.glowPhaseAt(now - f.began, splashCore.WORD_W)
+}
+
+function hovered(line: string, f: Face, index: int): string {
+  const row = f.cardRows[index]
+  const from = splashCore.paint(f.core, row.dim ? splashCore.FAINT : splashCore.MIDCREAM)
+  const at = line.indexOf(from + row.label)
+  if (at < 0) {
+    return line
+  }
+  return line.slice(0, at) + splashCore.rgbFg(f.info) + line.slice(at + from.length)
+}
+
+function paint(mut f: Face, now: int) uses screen {
+  const columns = screen.columns()
+  const rows = screen.rows()
+  if (columns < 1 || rows < 1) {
+    return
+  }
+  f.cardRows = composedRows(f, columns, rows)
+  if (f.sel >= f.cardRows.length) {
+    f.sel = f.cardRows.length - 1
+  }
+  const compact = compactOf(columns, rows)
+  const built = composition(f, columns, rows, f.cleared ? -1 : f.sel, glowOf(f, columns, rows, now), f.cardRows)
+  f.actionAt = built.actionAt
+  let lines: string[] = []
+  for (let i = 0; i < rows; i += 1) {
+    const placed = i < built.placed.length ? built.placed[i] : ""
+    if (i == rows - 1 && f.note != "") {
+      const noteLine = "  " + splashCore.faint(f.core) + f.note + splashCore.R
+      lines.push(compact ? wrap.clip(noteLine, columns, "\u{2026}") : noteLine)
+      continue
+    }
+    if (i == rows - 1 && built.lastRowFree && f.keyMapHint != "") {
+      const bottom = face.bottomRowWithNotice(f.core, columns, f.keyMapHint, null, false) ?? face.keyMapRow(f.core, f.keyMapHint)
+      lines.push(compact ? wrap.clip(bottom, columns, "\u{2026}") : bottom)
+      continue
+    }
+    const index = built.actionAt.get(i)
+    if (index != null && index == f.hover && index != f.sel) {
+      lines.push(hovered(placed, f, index))
+      continue
+    }
+    lines.push(placed)
+  }
+  if (f.exitUntil > now && rows > 0) {
+    lines[rows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
+  }
+  const next = compositor.frame(lines, columns, rows, -1, 0, f.ground, f.depth)
+  const changed = compositor.draw(f.previous, next)
+  if (changed != "") {
+    screen.write(changed)
+  }
+  f.previous = next
+}
+
+function unavailable(f: Face, i: int): bool {
+  return i < 0 || i >= f.cardRows.length || f.cardRows[i].dim
+}
+
+function select(mut f: Face, target: int) {
+  if (f.cardRows.length == 0) {
+    return
+  }
+  let idx = min(max(0, target), f.cardRows.length - 1)
+  if (unavailable(f, idx)) {
+    const from = f.sel
+    const healed = navSemantics.skipDisabled(from, idx, f.cardRows.length, (i: int): bool => f.cardRows[i].dim)
+    if (healed == idx || unavailable(f, healed)) {
+      return
+    }
+    idx = healed
+  }
+  if (idx != f.sel) {
+    f.cleared = false
+  }
+  f.sel = idx
+  f.note = ""
+}
+
+function doorNote(door: string): string {
+  return match (door) {
+    "logins" => "Logins/Keys is not built yet \u{2014} waits for screen/boot-face/BootLoginsScreen.tsx",
+    "menu" => "Boot Menu is not built yet \u{2014} waits for screen/boot-face/BootSettingsScreen.tsx",
+    "profiles" => "Profiles is not built yet \u{2014} waits for screen/boot-face/BootProfilesScreen.tsx",
+    _ => "Session Manager is not built yet \u{2014} waits for screen/concourse/ConcourseRoute.tsx"
+  }
+}
+
+function run(mut f: Face, row: rowActions.BootRow | null) uses shell {
+  const outcome = rowActions.runRowOf(f.facts, row)
+  switch (outcome.kind) {
+    case "chat":
+      f.landing = { kind: "new", record: "" }
+    case "open":
+      if (outcome.dir == processState.getOriginalCwd()) {
+        f.landing = { kind: "open", record: outcome.record }
+      } else {
+        f.note = `Continue Last in another folder is not built yet \u{2014} waits for a working folder change; run quicksilver in ${outcome.dir}`
+      }
+    case "door":
+      f.note = doorNote(outcome.door)
+    case "none":
+  }
+}
+
+function press(mut f: Face, key: keys.Key, now: int) uses shell {
+  if (key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {
+    if (f.exitUntil > now) {
+      f.landing = { kind: "quit", record: "" }
+      return
+    }
+    f.exitUntil = now + useDoublePress.EXIT_CHORD_WINDOW_MS
+    return
+  }
+  const m = key.mouse
+  if (m != null) {
+    const index = f.actionAt.get(m.row)
+    f.hover = index ?? -1
+    if (m.action == "press" && m.button == "left" && index != null && !unavailable(f, index)) {
+      select(f, index)
+      f.cleared = false
+      run(f, f.cardRows[index])
+      return
+    }
+    if (m.action != "wheelup" && m.action != "wheeldown") {
+      return
+    }
+  }
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (action == "cancel") {
+    if (!f.cleared) {
+      f.cleared = true
+    }
+    return
+  }
+  if (action == "activate") {
+    const target = f.cleared ? 0 : f.sel
+    f.cleared = false
+    run(f, target < f.cardRows.length ? f.cardRows[target] : null)
+    return
+  }
+  if (action != null) {
+    const target = navSemantics.applyNavMotion(action, f.sel, f.cardRows.length, 1, f.cardRows.length)
+    if (target != null) {
+      select(f, navSemantics.skipDisabled(f.sel, target, f.cardRows.length, (i: int): bool => f.cardRows[i].dim))
+    }
+    return
+  }
+  if (key.name != "text" || key.ctrl || key.alt) {
+    return
+  }
+  if (key.text == "m") {
+    f.note = f.modelDefaultDoor ? "the model-default picker is not built yet \u{2014} waits for commands/model/mercuryModel.tsx" : doorNote("menu")
+  } else if (key.text == "s") {
+    f.note = doorNote("menu")
+  }
+}
+
+function start(now: int): Face uses files, shell, random, secrets {
+  useMercuryTokens.loadTheme()
+  const tokens = useMercuryTokens.tokens()
+  const depth = compositor.depth()
+  const cwd = processState.getOriginalCwd()
+  const modelDefaultDoor = sessionDefaultsKey.sessionDefaultsKeyOn()
+  const stripHint = `${keyHintLabel.keyHintLabel("\u{21e7}\u{2192}", files.system())} no chat open`
+  const accent: splashCore.Accent = { ...splashCore.crab(), main: tokens.accent, soft: tokens.accentSoft, ramp: tokens.focalRamp, t256deep: 95 }
+  const motion = motionGovernor.readMotion()
+  return {
+    core: splashCore.create(false, accent, splashCore.groundOf(useMercuryTokens.themeName())),
+    facts: bootCardFacts.scanBootFaceFacts(cwd, processState.getSessionId(), now),
+    cardRows: [],
+    sel: 0,
+    cleared: false,
+    note: "",
+    began: now,
+    hover: -1,
+    exitUntil: 0,
+    reader: keys.start(PASTE),
+    previous: compositor.start(),
+    fed: now,
+    actionAt: new Map(),
+    chips: chipsOf(cwd),
+    stripHint,
+    keyMapHint: faceKeyMapHintOf(stripHint, modelDefaultDoor),
+    modelDefaultDoor,
+    motion: !motion.reducedMotion && motionGovernor.idleMotionLevel(motion, "glyphs", true) != "off",
+    info: tokens.info,
+    ground: mercuryTokens.estateGroundBg(tokens, depth),
+    depth,
+    system: files.system(),
+    landing: null
+  }
+}
+
+function BootSplashScreen(): Landing uses files, shell, screen, clock, random, secrets {
+  if (!screen.isTerminal() || !screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
+    return { kind: "new", record: "" }
+  }
+  screen.write(compositor.enter() + keys.mouseOn() + paste.on())
+  let f = start(clock.now())
+  paint(f, clock.now())
+  while (f.landing == null) {
+    const now = clock.now()
+    const shimmering = f.motion && !splashCore.glowSettled(now - f.began)
+    const wait = f.reader.pending != "" ? HELD : shimmering ? TICK : f.exitUntil > now ? min(IDLE, f.exitUntil - now + 1) : IDLE
+    const bytes = screen.keys(wait)
+    if (bytes == null) {
+      f.landing = { kind: "quit", record: "" }
+      break
+    }
+    let reader = f.reader
+    let found: keys.Key[] = []
+    if (bytes != "") {
+      found = keys.feed(reader, bytes)
+      f.fed = clock.now()
+    } else if (clock.now() - f.fed >= HELD) {
+      found = keys.flush(reader)
+    }
+    f.reader = reader
+    for (const key of found) {
+      press(f, key, clock.now())
+      if (f.landing != null) {
+        break
+      }
+    }
+    paint(f, clock.now())
+  }
+  const landing = f.landing ?? { kind: "quit", record: "" }
+  if (landing.kind == "quit") {
+    screen.cooked()
+  } else {
+    screen.write(keys.mouseOff() + paste.off())
+  }
+  return landing
+}

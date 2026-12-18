@@ -224,3 +224,7 @@ src/screen/widgets/menuFold.tsx -> mercury/screen/widgets/menuFold.qk
 src/screen/widgets/navSemantics.ts -> mercury/screen/widgets/navSemantics.qk
 src/screen/widgets/paneWindow.ts -> mercury/screen/widgets/paneWindow.qk
 src/screen/widgets/useMercuryTokens.ts -> mercury/screen/widgets/useMercuryTokens.qk
+src/screen/boot-face/BootSplashScreen.tsx -> mercury/screen/boot-face/BootSplashScreen.qk (NotYet inside)
+src/screen/boot-face/splash/face.tsx -> mercury/screen/boot-face/splash/face.qk
+src/screen/boot-face/splash/rowActions.ts -> mercury/screen/boot-face/splash/rowActions.qk
+src/screen/concourse-model/concourseEnabled.ts -> mercury/screen/concourse-model/concourseEnabled.qk
