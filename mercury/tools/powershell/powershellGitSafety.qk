@@ -1,0 +1,128 @@
+const PS_DASH = regex.compile("^[-\u{2013}\u{2014}\u{2015}]", "")
+const DRIVE_HEAD = regex.compile("^[a-z]:", "")
+const GIT_SHORT = regex.compile("^git~\\d+(?:/|$)", "")
+const GIT_INTERNAL_DIR = regex.compile("^(?:objects|refs|hooks)(?:/|$)", "")
+const FILESYSTEM_PROVIDER = regex.compile("^(?:[\\w.]+\\\\)?filesystem::", "i")
+const DRIVE_RELATIVE = regex.compile("^[A-Za-z]:(?![\\\\/])", "")
+const TRAILING_DOTS = regex.compile("[ .]+$", "")
+
+function posixNormalise(path: string): string {
+  const absolute = path.startsWith("/")
+  let out: string[] = []
+  for (const segment of path.split("/")) {
+    if (segment == "" || segment == ".") {
+      continue
+    }
+    if (segment == "..") {
+      if (out.length > 0 && out[out.length - 1] != "..") {
+        out.pop()
+      } else if (!absolute) {
+        out.push("..")
+      }
+    } else {
+      out.push(segment)
+    }
+  }
+  return (absolute ? "/" : "") + out.join("/")
+}
+
+function baseName(path: string): string {
+  const parts = path.split("/").filter(part => part != "")
+  return parts.length == 0 ? "" : parts[parts.length - 1]
+}
+
+function resolveCurrentDirectoryReentry(normalised: string, cwd: string): string {
+  const cwdBase = baseName(cwd.split("\\").join("/")).toLowerCase()
+  let value = normalised
+  if (value.startsWith("../")) {
+    const lead = `../${cwdBase}/`
+    while (value.startsWith(lead)) {
+      value = value.slice(lead.length)
+    }
+    if (value == `../${cwdBase}`) {
+      return "."
+    }
+  }
+  return value
+}
+
+function resolveEscapingPath(normalised: string, shellCwd: string): string | null {
+  if (!(normalised.startsWith("../") || normalised.startsWith("/") || regex.test(DRIVE_HEAD, normalised))) {
+    return null
+  }
+  const cwd = shellCwd.toLowerCase().split("\\").join("/")
+  const head = regex.find(DRIVE_HEAD, cwd, 0)
+  const drive = head == null ? "" : cwd.slice(head.start, head.end)
+  const resolved = posixNormalise(normalised.startsWith("../") ? `${cwd}/${normalised}` : normalised.startsWith("/") ? `${drive}${normalised}` : normalised)
+  if (resolved == cwd) {
+    return "."
+  }
+  if (resolved.startsWith(cwd + "/")) {
+    return resolved.slice(cwd.length + 1)
+  }
+  return null
+}
+
+function matchesGitInternal(path: string): bool {
+  if (path == "head") {
+    return true
+  }
+  if (path == ".git" || path.startsWith(".git/")) {
+    return true
+  }
+  return regex.test(GIT_SHORT, path) || regex.test(GIT_INTERNAL_DIR, path)
+}
+
+function matchesDotGit(path: string): bool {
+  return path == ".git" || path.startsWith(".git/") || regex.test(GIT_SHORT, path)
+}
+
+function normalizePsPath(arg: string): string {
+  let s = arg.trim()
+  if (regex.test(PS_DASH, s) || s.startsWith("/")) {
+    const colon = s.indexOf(":", 1)
+    if (colon != -1 && (!s.startsWith("/") || !s.slice(1, colon).includes("/"))) {
+      s = s.slice(colon + 1)
+    }
+  }
+  if (s.length >= 2 && ((s.startsWith("\"") && s.endsWith("\"")) || (s.startsWith("'") && s.endsWith("'")))) {
+    s = s.slice(1, s.length - 1)
+  }
+  s = s.split("`").join("")
+  s = regex.replace(FILESYSTEM_PROVIDER, s, "")
+  s = regex.replace(DRIVE_RELATIVE, s, "")
+  s = s.split("\\").join("/")
+  s = s.split("/").map(seg => {
+    if (seg == "" || seg == "." || seg == "..") {
+      return seg
+    }
+    const stripped = regex.replace(TRAILING_DOTS, seg, "")
+    return stripped == "" ? "." : stripped
+  }).join("/")
+  s = posixNormalise(s)
+  return (s.startsWith("./") ? s.slice(2) : s).toLowerCase()
+}
+
+function isGitInternalPathPS(arg: string, cwd: string): bool {
+  const normalised = normalizePsPath(arg)
+  if (normalised == "") {
+    return false
+  }
+  if (matchesGitInternal(resolveCurrentDirectoryReentry(normalised, cwd))) {
+    return true
+  }
+  const escaped = resolveEscapingPath(normalised, cwd)
+  return escaped != null && matchesGitInternal(escaped)
+}
+
+function isDotGitPathPS(arg: string, cwd: string): bool {
+  const normalised = normalizePsPath(arg)
+  if (normalised == "") {
+    return false
+  }
+  if (matchesDotGit(resolveCurrentDirectoryReentry(normalised, cwd))) {
+    return true
+  }
+  const escaped = resolveEscapingPath(normalised, cwd)
+  return escaped != null && matchesDotGit(escaped)
+}
