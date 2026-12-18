@@ -1,0 +1,91 @@
+const NOT_TRANSFERABLE = "[reasoning from another model provider \u{2014} not transferable]"
+
+const NOT_CARRIED = "[reasoning written by another model \u{2014} not carried across the switch]"
+
+const THINKING_READ_BY_ALL: string[] = ["claude-opus-4-6", "claude-opus-4-5", "claude-opus-4-1", "claude-sonnet-5", "claude-sonnet-4-6", "claude-sonnet-4-5", "claude-haiku-4-5"]
+
+const THINKING_READ_BY: Map<string, string[]> = {
+  "claude-fable-5-2": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-opus-5-5", "claude-fable-5", "claude-fable-5-1"],
+  "claude-fable-5-1": ["claude-opus-5", "claude-opus-5-5", "claude-fable-5"],
+  "claude-fable-5": ["claude-opus-5"],
+  "claude-opus-5-5": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5"],
+  "claude-opus-5": [],
+  "claude-sonnet-5-5": ["claude-haiku-5-5"],
+  "claude-haiku-5-5": []
+}
+
+function isSameModel(a: string, b: string): bool {
+  return factsCapabilities.getCanonicalName(a) == factsCapabilities.getCanonicalName(b)
+}
+
+function readsThinkingOf(target: string, writer: string): bool {
+  const to = factsCapabilities.getCanonicalName(target)
+  const from = factsCapabilities.getCanonicalName(writer)
+  if (to == from) {
+    return true
+  }
+  const reads = THINKING_READ_BY.get(to)
+  if (THINKING_READ_BY_ALL.includes(from)) {
+    return reads != null || THINKING_READ_BY_ALL.includes(to)
+  }
+  return reads != null && reads.includes(from)
+}
+
+function thinkingPrefixDigest(system: dialog.TextBlockParam[], r: dialog.Request): string {
+  return hash.sha256Hex(anthropic.prefixJson(system, r)).slice(0, 32)
+}
+
+function unsigned(part: dialog.Part): bool {
+  if (part.kind != "thinking") {
+    return false
+  }
+  if (!part.binding.startsWith("anthropic/")) {
+    return true
+  }
+  const thought = wirethought.read(part)
+  return thought.kind != "redacted" && !(thought.kind == "thinking" && thought.signed)
+}
+
+function stripUnsignedThinkingBlocks(history: dialog.Turn[]): dialog.Turn[] {
+  return history.map(turn => {
+    if (turn.role != "assistant" || !turn.parts.some(unsigned)) {
+      return turn
+    }
+    const kept = turn.parts.filter(part => !unsigned(part))
+    return { ...turn, parts: kept.length == 0 ? [dialog.text(NOT_TRANSFERABLE)] : kept }
+  })
+}
+
+function withoutThinking(turn: dialog.Turn, emptyText: string | null): dialog.Turn {
+  if (turn.role != "assistant" || !turn.parts.some(part => part.kind == "thinking")) {
+    return turn
+  }
+  const after = turn.parts.filter(part => part.kind != "thinking")
+  return { ...turn, parts: after.length == 0 && emptyText != null ? [dialog.text(emptyText)] : after }
+}
+
+function stripThinkingFromIndex(history: dialog.Turn[], fromIndex: int): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (let i = 0; i < history.length; i += 1) {
+    out.push(i < fromIndex ? history[i] : withoutThinking(history[i], null))
+  }
+  return out
+}
+
+function carriesThinking(turn: dialog.Turn, target: string, prefix: string | null, dropped: Map<string, int[]>): bool {
+  const model = turn.model ?? ""
+  if (isSameModel(model, target)) {
+    return true
+  }
+  if (prefix == null || turn.thinkingPrefix != prefix || !readsThinkingOf(target, model)) {
+    return false
+  }
+  return (dropped.get(turn.id ?? "") ?? []).length == 0
+}
+
+function stripThinkingFromOtherModels(history: dialog.Turn[], target: string, prefix: string | null, dropped: Map<string, int[]>): dialog.Turn[] {
+  return history.map(turn => {
+    const model = turn.model ?? ""
+    return turn.role == "assistant" && model != "" && !carriesThinking(turn, target, prefix, dropped) ? withoutThinking(turn, NOT_CARRIED) : turn
+  })
+}

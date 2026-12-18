@@ -692,6 +692,10 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
       out.push(",\"inReplyTo\":")
       out.push(json.stringify(replyTo))
     }
+    const thinkingPrefix = turns[i].thinkingPrefix
+    if (thinkingPrefix != null) {
+      text("thinkingPrefix", thinkingPrefix, out)
+    }
     const usage = turns[i].usage
     if (usage != null) {
       out.push(`,"usage":{"input":${usage.input},"output":${usage.output},"cached":${usage.cached},"reasoning":${usage.reasoning},"total":${usage.total},"written":${usage.written}`)
