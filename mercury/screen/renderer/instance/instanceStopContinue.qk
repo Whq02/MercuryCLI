@@ -9,6 +9,10 @@ function stopForSuspend(leave: string, enter: string): bool uses screen, shell {
 }
 
 function suspended(found: keys.Key[], enter: string): bool uses files, screen, shell {
+  if (found.some(key => key.name == "continue")) {
+    screen.write(enter)
+    return true
+  }
   const system = files.system()
   return found.some(key => rootStopContinue.isSuspendKey(key, system)) && stopForSuspend(shutdownRestoration.cleanupTerminalModes(), enter)
 }
