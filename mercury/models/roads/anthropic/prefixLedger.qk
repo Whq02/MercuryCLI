@@ -1,0 +1,558 @@
+const SECTION = regex.compile("^# (.+)$", "m")
+
+const DROP_PATH = regex.compile("^messages\\.(\\d+)\\.content\\.(\\d+)$", "")
+
+const FULL_DIGEST = regex.compile("^[0-9a-f]{64}$", "")
+
+const PAST_EVERY_BLOCK = 4294967296
+
+type PrefixMismatch = { part: string, path: string, before?: string, after?: string }
+
+type FixedPrefix = { previous: string | null, current: string, unchanged: bool, bytes: int }
+
+type PrefixVerdict = { mismatch: PrefixMismatch | null, lastThinkingIndex: int, compared: bool, behind: int, key: string, fixedPrefix?: FixedPrefix, wireMessageIds: (string | null)[] }
+
+type Section = { heading: string, at: int }
+
+type SystemBlockRecord = { digest: string, text: string, sections: Section[] }
+
+type ToolRecord = { name: string, deferred: bool, description: string, schema: string, definition: string, bound: bool }
+
+type FixedWire = { digest: string, bytes: int }
+
+type PrefixRecord = {
+  key: string,
+  whole: string,
+  fixedWire?: FixedWire,
+  system: SystemBlockRecord[],
+  tools: ToolRecord[],
+  messages: prefixMessages.MessageRecord[],
+  wireMessageIds: (string | null)[],
+  dropped: string[]
+}
+
+type PersistedPrefixLedger = { version: int, owner: string, transcript?: string, build?: string, buildTree?: string, record: PrefixRecord, drops: json.Value }
+
+type PendingRecordWrite = { owner: string, sessionId: string }
+
+type SentThinking = { digest: string, index: int, messageIndex: int }
+
+let records: Map<string, PrefixRecord> = new Map()
+let verdicts: Map<string, PrefixVerdict> = new Map()
+let sideVerdicts: Map<string, PrefixVerdict> = new Map()
+let consultedOwners: Set<string> = new Set()
+let persistedDrops: json.Value = null
+let pendingWrite: PendingRecordWrite | null = null
+let heldForWire = false
+
+function sectionsOf(text: string): Section[] {
+  return regex.all(SECTION, text).map(m => ({ heading: (regex.group(m, text, 1) ?? "").trim(), at: m.start }))
+}
+
+function referencedToolNames(history: dialog.Turn[], deferral: string): Set<string> {
+  let names: Set<string> = new Set()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call") {
+        names.add(part.name)
+      } else if (part.kind == "result" && deferral == "block") {
+        for (const name of part.references ?? []) {
+          names.add(name)
+        }
+      }
+    }
+  }
+  return names
+}
+
+function recordOf(key: string, system: dialog.TextBlockParam[], r: dialog.Request, messages: anthropic.WireMessage[]): PrefixRecord {
+  const referenced = referencedToolNames(r.history, r.deferral ?? "")
+  const blocks = system.map(block => ({ digest: prefixMessages.prefixHash(`{"type":"text","text":${json.stringify(block.text)}}`), text: block.text, sections: sectionsOf(block.text) }))
+  const tools = anthropic.toolEntries(r).map(tool => ({
+    name: tool.name,
+    deferred: tool.deferred,
+    description: prefixMessages.prefixHash(tool.description),
+    schema: prefixMessages.prefixHash(tool.schema),
+    definition: prefixMessages.prefixHash(tool.json),
+    bound: !tool.deferred || referenced.has(tool.name)
+  }))
+  const described = messages.map(prefixMessages.prefixMessage)
+  const sent = described.map(m => `[${json.stringify(m.digest)},${json.stringify(m.thinking)}]`)
+  const whole = prefixMessages.prefixHash(`{"system":${json.stringify(blocks.map(b => b.digest))},"tools":${json.stringify(tools.map(t => t.definition))},"messages":[${sent.join(",")}]}`)
+  const fixedText = anthropic.fixedJson(system, r)
+  return { key, whole, fixedWire: { digest: hash.sha256Hex(fixedText), bytes: fixedText.bytes().length }, system: blocks, tools, messages: described, wireMessageIds: messages.map(m => m.id), dropped: [] }
+}
+
+function lastThinkingMessageIndex(messages: anthropic.WireMessage[]): int {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index].blocks.some(block => prefixMessages.isThinkingBlock(block.kind))) {
+      return index
+    }
+  }
+  return -1
+}
+
+function excerpt(text: string, at: int): string {
+  const start = max(0, at - 60)
+  return `${start > 0 ? "\u{2026}" : ""}${text.slice(start, at + 100)}${at + 100 < text.length ? "\u{2026}" : ""}`
+}
+
+function firstDiffAt(a: string, b: string): int {
+  let at = 0
+  while (at < a.length && at < b.length && a[at] == b[at]) {
+    at += 1
+  }
+  return at
+}
+
+function ordinal(index: int): string {
+  return `turn ${index}`
+}
+
+function sectionAt(sections: Section[], at: int): Section | null {
+  for (let i = sections.length - 1; i >= 0; i -= 1) {
+    if (sections[i].at <= at) {
+      return sections[i]
+    }
+  }
+  return null
+}
+
+function compareSystem(previous: PrefixRecord, current: PrefixRecord): PrefixMismatch | null {
+  const blocks = max(previous.system.length, current.system.length)
+  for (let b = 0; b < blocks; b += 1) {
+    if (b >= previous.system.length) {
+      return { part: `the system prompt (block ${b} added)`, path: `system[${b}] (added)`, after: excerpt(current.system[b].text, 0) }
+    }
+    if (b >= current.system.length) {
+      return { part: `the system prompt (block ${b} removed)`, path: `system[${b}] (removed)`, before: excerpt(previous.system[b].text, 0) }
+    }
+    const was = previous.system[b]
+    const now = current.system[b]
+    if (was.digest == now.digest || was.text.startsWith(attributionHeader.ATTRIBUTION_HEADER_NAME) && now.text.startsWith(attributionHeader.ATTRIBUTION_HEADER_NAME)) {
+      continue
+    }
+    if (was.text == now.text) {
+      return { part: `the system prompt (block ${b} fields)`, path: `system[${b}]` }
+    }
+    const at = firstDiffAt(was.text, now.text)
+    const section = sectionAt(was.sections, at) ?? sectionAt(now.sections, at)
+    const name = section == null ? `the system prompt (block ${b})` : `the system prompt's ${section.heading} section`
+    return { part: name, path: `system[${b}].text@char ${at}`, before: excerpt(was.text, at), after: excerpt(now.text, at) }
+  }
+  return null
+}
+
+function compareTools(previous: PrefixRecord, current: PrefixRecord): PrefixMismatch | null {
+  let wasByName: Map<string, ToolRecord> = new Map()
+  for (const tool of previous.tools) {
+    wasByName.set(tool.name, tool)
+  }
+  let nowByName: Map<string, ToolRecord> = new Map()
+  for (const tool of current.tools) {
+    nowByName.set(tool.name, tool)
+  }
+  const wasBound = previous.tools.filter(t => t.bound)
+  const nowBound = current.tools.filter(t => t.bound)
+  const added = nowBound.filter(t => !wasByName.has(t.name)).map(t => t.name)
+  const removed = wasBound.filter(t => nowByName.get(t.name)?.bound != true).map(t => t.name)
+  if (added.length > 0 || removed.length > 0) {
+    let words: string[] = []
+    if (added.length > 0) {
+      words.push(`${added.length} added (${added.join(", ")})`)
+    }
+    if (removed.length > 0) {
+      words.push(`${removed.length} removed (${removed.join(", ")})`)
+    }
+    return { part: `the tools set: ${words.join(", ")}`, path: `tools.length (${wasBound.length} \u{2192} ${nowBound.length})` }
+  }
+  const wasBoth = wasBound.filter(t => nowByName.get(t.name)?.bound == true)
+  const nowBoth = nowBound.filter(t => wasByName.get(t.name)?.bound == true)
+  for (let i = 0; i < wasBoth.length; i += 1) {
+    const was = wasBoth[i]
+    if (i >= nowBoth.length) {
+      return { part: `the tools set: reordered (${was.name} \u{2192} nothing at position ${i})`, path: `tools[${i}].name` }
+    }
+    const now = nowBoth[i]
+    if (was.name != now.name) {
+      return { part: `the tools set: reordered (${was.name} \u{2192} ${now.name} at position ${i})`, path: `tools[${i}].name` }
+    }
+    if (was.deferred != now.deferred) {
+      return { part: `the tool ${was.name}'s deferral mark`, path: `tools[${i}].defer_loading` }
+    }
+    if (was.description != now.description) {
+      return { part: `the tool ${was.name}'s description`, path: `tools[${i}].description` }
+    }
+    if (was.schema != now.schema) {
+      return { part: `the tool ${was.name}'s input schema`, path: `tools[${i}].input_schema` }
+    }
+    if (was.definition != now.definition) {
+      return { part: `the tool ${was.name}'s definition`, path: `tools[${i}]` }
+    }
+  }
+  return null
+}
+
+function compareMessages(previous: PrefixRecord, current: PrefixRecord, lastThinkingIndex: int): PrefixMismatch | null {
+  const range = min(lastThinkingIndex + 1, previous.messages.length)
+  for (let k = 0; k < range; k += 1) {
+    const was = previous.messages[k]
+    if (k >= current.messages.length) {
+      return { part: `${ordinal(k)} (the history shrank)`, path: `messages.length (${previous.messages.length} \u{2192} ${current.messages.length})` }
+    }
+    const now = current.messages[k]
+    if (was.digest == now.digest) {
+      continue
+    }
+    if (was.role != now.role) {
+      return { part: `${ordinal(k)}'s role (${was.role} \u{2192} ${now.role})`, path: `messages[${k}].role` }
+    }
+    if (was.fields != now.fields) {
+      return { part: `${ordinal(k)}'s ${was.role} row fields`, path: `messages[${k}]` }
+    }
+    const beforeBlock = k == lastThinkingIndex && now.thinking.length > 0 ? now.thinking[now.thinking.length - 1].index : PAST_EVERY_BLOCK
+    const n = max(was.blocks.length, now.blocks.length)
+    for (let i = 0; i < n; i += 1) {
+      const index = i < now.blocks.length ? now.blocks[i].index : was.blocks[i].index
+      if (index >= beforeBlock) {
+        continue
+      }
+      if (i >= was.blocks.length) {
+        return { part: `${ordinal(k)}'s ${was.role} row: ${now.blocks[i].kind} block ${i} added`, path: `messages[${k}].content[${index}] (added)` }
+      }
+      if (i >= now.blocks.length) {
+        return { part: `${ordinal(k)}'s ${was.role} row: ${was.blocks[i].kind} block ${i} removed`, path: `messages[${k}].content[${index}] (removed)` }
+      }
+      const wb = was.blocks[i]
+      const nb = now.blocks[i]
+      if (wb.digest != nb.digest) {
+        const kind = wb.kind == nb.kind ? wb.kind : `${wb.kind} \u{2192} ${nb.kind}`
+        return { part: `${ordinal(k)}'s ${was.role} row: ${kind} block ${i}`, path: `messages[${k}].content[${index}]` }
+      }
+    }
+  }
+  return null
+}
+
+function compareThinking(previous: PrefixRecord, current: PrefixRecord): PrefixMismatch | null {
+  let priorThinking: SentThinking[] = []
+  for (let messageIndex = 0; messageIndex < previous.messages.length; messageIndex += 1) {
+    for (const block of previous.messages[messageIndex].thinking) {
+      if (!previous.dropped.includes(`${messageIndex}:${block.index}`)) {
+        priorThinking.push({ digest: block.digest, index: block.index, messageIndex })
+      }
+    }
+  }
+  let priorPositions: Map<string, int> = new Map()
+  for (let position = 0; position < priorThinking.length; position += 1) {
+    priorPositions.set(priorThinking[position].digest, position)
+  }
+  let preceding = -1
+  for (let messageIndex = 0; messageIndex < current.messages.length; messageIndex += 1) {
+    for (const block of current.messages[messageIndex].thinking) {
+      const position = priorPositions.get(block.digest)
+      if (position == null) {
+        const original = messageIndex < previous.messages.length ? previous.messages[messageIndex].thinking.find(item => item.index == block.index) : null
+        if (original != null && original.digest != block.digest) {
+          return { part: `${ordinal(messageIndex)}'s reasoning content changed`, path: `messages[${messageIndex}].content[${block.index}]` }
+        }
+        if (original != null && previous.dropped.includes(`${messageIndex}:${block.index}`)) {
+          continue
+        }
+        if (preceding >= 0 && preceding < priorThinking.length - 1) {
+          const missing = priorThinking[preceding + 1]
+          return { part: `${ordinal(missing.messageIndex)}'s reasoning was removed before later reasoning`, path: `messages[${missing.messageIndex}].content[${missing.index}]` }
+        }
+        continue
+      }
+      if (preceding >= 0 && position != preceding + 1) {
+        const missing = priorThinking[min(preceding + 1, position)]
+        return { part: `${ordinal(missing.messageIndex)}'s reasoning continuity changed`, path: `messages[${missing.messageIndex}].content[${missing.index}]` }
+      }
+      preceding = position
+    }
+  }
+  return null
+}
+
+function compareRecords(previous: PrefixRecord, current: PrefixRecord, lastThinkingIndex: int): PrefixMismatch | null {
+  return compareSystem(previous, current) ?? compareTools(previous, current) ?? compareMessages(previous, current, lastThinkingIndex) ?? compareThinking(previous, current)
+}
+
+door function consulted(owner: string): bool {
+  if (consultedOwners.has(owner)) {
+    return true
+  }
+  consultedOwners.add(owner)
+  return false
+}
+
+door function recordFor(owner: string): PrefixRecord | null {
+  return records.get(owner)
+}
+
+door function keepRecord(owner: string, record: PrefixRecord) {
+  records.set(owner, record)
+}
+
+door function keepVerdict(owner: string, verdict: PrefixVerdict, side: bool) {
+  if (side) {
+    sideVerdicts.set(owner, verdict)
+  } else {
+    verdicts.set(owner, verdict)
+  }
+}
+
+door function heldVerdict(owner: string): PrefixVerdict | null {
+  return verdicts.get(owner)
+}
+
+door function takeVerdict(owner: string, side: bool): PrefixVerdict | null {
+  const verdict = side ? sideVerdicts.get(owner) : verdicts.get(owner)
+  if (verdict != null) {
+    if (side) {
+      sideVerdicts.delete(owner)
+    } else {
+      verdicts.delete(owner)
+    }
+  }
+  return verdict
+}
+
+door function drops(): json.Value {
+  return persistedDrops
+}
+
+door function keepDrops(state: json.Value): bool {
+  if (json.stringify(state) == json.stringify(persistedDrops)) {
+    return false
+  }
+  persistedDrops = state
+  return true
+}
+
+door function markDirty(take: PendingRecordWrite, hold: bool): PendingRecordWrite | null {
+  pendingWrite = take
+  if (hold) {
+    heldForWire = true
+  }
+  if (heldForWire) {
+    return null
+  }
+  pendingWrite = null
+  return take
+}
+
+door function releaseForWire(): PendingRecordWrite | null {
+  if (!heldForWire) {
+    return null
+  }
+  heldForWire = false
+  const take = pendingWrite
+  pendingWrite = null
+  return take
+}
+
+door function markDropped(owner: string, marks: string[]): int {
+  const record = records.get(owner)
+  if (record == null) {
+    return 0
+  }
+  let marked = 0
+  let dropped = record.dropped
+  for (const mark of marks) {
+    if (!dropped.includes(mark)) {
+      dropped.push(mark)
+      marked += 1
+    }
+  }
+  if (marked > 0) {
+    records.set(owner, { ...record, dropped })
+  }
+  return marked
+}
+
+function ownsSessionRecord(owner: string): bool uses files, shell, random {
+  return owner == resolveOwner.processMainOwner()
+}
+
+function markRecordDirty(owner: string, hold: bool) uses files, shell, clock, random, screen {
+  if (!ownsSessionRecord(owner) || processState.isSessionPersistenceDisabled()) {
+    return
+  }
+  const take = markDirty({ owner, sessionId: processState.getSessionId() }, hold)
+  if (take != null) {
+    writeSessionRecord(take)
+  }
+}
+
+function noteRequestOnWire(owner: string) uses files, shell, clock, random, screen {
+  if (!ownsSessionRecord(owner)) {
+    return
+  }
+  const take = releaseForWire()
+  if (take != null) {
+    writeSessionRecord(take)
+  }
+}
+
+function writeSessionRecord(take: PendingRecordWrite) uses files, shell, clock, random, screen {
+  if (!ownsSessionRecord(take.owner) || processState.isSessionPersistenceDisabled()) {
+    return
+  }
+  const record = recordFor(take.owner)
+  if (record == null) {
+    return
+  }
+  const path = prefixRecordStore.prefixLedgerPath(take.sessionId)
+  const transcript = transcriptsPaths.getTranscriptPath()
+  const body: PersistedPrefixLedger = {
+    version: 1,
+    owner: take.owner,
+    transcript: transcript != null && present(transcript) ? transcript : null,
+    build: product.MERCURY_VERSION,
+    buildTree: artifactIdentity.runningBuildTree(),
+    record,
+    drops: drops()
+  }
+  folders.make(paths.dirname(filesPath.style(), path)) catch { }
+  files.write(path, json.stringify(body)) catch {
+    e => {
+      debugLog.logForDebugging(`preserved thinking: the prefix ledger's record could not be written beside the session (${e})`, "warn")
+      return
+    }
+  }
+  files.chmod(path, 0o600) catch { }
+}
+
+function present(path: string): bool uses files {
+  files.stat(path) catch {
+    return false
+  }
+  return true
+}
+
+function requestsBehind(recorded: (string | null)[], sent: (string | null)[]): int {
+  let known: Set<string> = new Set()
+  for (const id of recorded) {
+    if (id != null) {
+      known.add(id)
+    }
+  }
+  let fresh: Set<string> = new Set()
+  for (const id of sent) {
+    if (id != null && !known.has(id)) {
+      fresh.add(id)
+    }
+  }
+  return max(0, fresh.size - 1)
+}
+
+function readSessionRecord(owner: string) uses files, shell, clock, random, screen {
+  if (consulted(owner) || !ownsSessionRecord(owner)) {
+    return
+  }
+  const path = prefixRecordStore.prefixLedgerPath(processState.getSessionId())
+  const raw = files.read(path) catch {
+    return
+  }
+  const parsed = json.parse<PersistedPrefixLedger>(raw) catch {
+    debugLog.logForDebugging("preserved thinking: the prefix ledger's record beside the session could not be read (malformed)", "warn")
+    return
+  }
+  if (parsed.version != 1 || parsed.owner != owner) {
+    return
+  }
+  const stored = parsed.record
+  const fixedWire = stored.fixedWire
+  keepRecord(owner, { ...stored, fixedWire: fixedWire != null && regex.test(FULL_DIGEST, fixedWire.digest) && fixedWire.bytes >= 0 ? fixedWire : null })
+  keepDrops(parsed.drops)
+  const build = parsed.build
+  const tree = parsed.buildTree
+  debugLog.logForDebugging(`preserved thinking: the prefix ledger's record was read back beside the session (${stored.messages.length} messages recorded by the previous process${build != null ? `, build ${build}` : ""}${tree != null ? `, tree ${tree}` : ""})`, "debug")
+}
+
+function persistedDropState(owner: string): json.Value uses files, shell, clock, random, screen {
+  readSessionRecord(owner)
+  return ownsSessionRecord(owner) ? drops() : null
+}
+
+function rememberDropState(owner: string, state: json.Value) uses files, shell, clock, random, screen {
+  if (ownsSessionRecord(owner) && keepDrops(state)) {
+    markRecordDirty(owner, false)
+  }
+}
+
+function judgeAndRecordPrefix(owner: string, key: string, system: dialog.TextBlockParam[], r: dialog.Request, replaceRecord: bool): PrefixVerdict uses files, shell, clock, random, screen {
+  const messages = anthropic.wireMessages(r)
+  const current = recordOf(key, system, r, messages)
+  readSessionRecord(owner)
+  const previous = recordFor(owner)
+  const previousFixed = previous?.fixedWire?.digest ?? null
+  const currentFixed = current.fixedWire?.digest ?? ""
+  const fixedPrefix: FixedPrefix = { previous: previousFixed, current: currentFixed, unchanged: previousFixed == currentFixed, bytes: current.fixedWire?.bytes ?? 0 }
+  const lastThinkingIndex = lastThinkingMessageIndex(messages)
+  if (previous != null && previous.key == key && previous.whole == current.whole) {
+    if (replaceRecord) {
+      keepRecord(owner, { ...current, dropped: previous.dropped })
+    }
+    return heldVerdict(owner) ?? { mismatch: null, lastThinkingIndex, compared: true, behind: 0, key, fixedPrefix, wireMessageIds: current.wireMessageIds }
+  }
+  let mismatch: PrefixMismatch | null = null
+  const compared = previous != null && previous.key == key
+  const behind = previous != null && compared ? requestsBehind(previous.wireMessageIds, current.wireMessageIds) : 0
+  if (previous != null && compared && lastThinkingIndex >= 0) {
+    if (behind > 0) {
+      debugLog.logForDebugging(`preserved thinking: the prefix ledger's record is ${behind} request${behind == 1 ? "" : "s"} behind the history (the previous process ended before its last write); the part that moved is not named`, "warn")
+    } else {
+      mismatch = compareRecords(previous, current, lastThinkingIndex)
+      if (mismatch != null) {
+        const before = mismatch.before
+        debugLog.logForDebugging(`preserved thinking: the prefix ledger names a rewrite of sent history before the request went out \u{2014} ${mismatch.part} (${mismatch.path})${before != null ? `; before: ${json.stringify(before)}; after: ${json.stringify(mismatch.after ?? "")}` : ""}`, "warn")
+      }
+    }
+  }
+  const verdict: PrefixVerdict = { mismatch, lastThinkingIndex, compared, behind, key, fixedPrefix, wireMessageIds: current.wireMessageIds }
+  if (replaceRecord) {
+    keepRecord(owner, current)
+    keepVerdict(owner, verdict, false)
+    markRecordDirty(owner, true)
+  } else {
+    keepVerdict(owner, verdict, true)
+  }
+  return verdict
+}
+
+function takeSidePrefixVerdict(owner: string): PrefixVerdict | null {
+  return takeVerdict(owner, true)
+}
+
+function takePrefixVerdict(owner: string): PrefixVerdict | null {
+  return takeVerdict(owner, false)
+}
+
+function pendingPrefixVerdict(owner: string): PrefixVerdict | null {
+  return heldVerdict(owner)
+}
+
+function recordDroppedThinking(owner: string, list: dialog.InputTransformation[]) uses files, shell, clock, random, screen {
+  const record = recordFor(owner)
+  if (record == null) {
+    return
+  }
+  let marks: string[] = []
+  for (const drop of list) {
+    const m = drop.type == "thinking_dropped" ? regex.find(DROP_PATH, drop.path, 0) : null
+    if (m == null) {
+      continue
+    }
+    const messageIndex = int(regex.group(m, drop.path, 1) ?? "") ?? -1
+    const index = int(regex.group(m, drop.path, 2) ?? "") ?? -1
+    if (messageIndex >= 0 && messageIndex < record.messages.length && record.messages[messageIndex].thinking.some(block => block.index == index)) {
+      marks.push(`${messageIndex}:${index}`)
+    }
+  }
+  if (markDropped(owner, marks) > 0) {
+    markRecordDirty(owner, false)
+  }
+}
