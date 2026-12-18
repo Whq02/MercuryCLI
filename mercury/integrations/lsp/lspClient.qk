@@ -1,0 +1,248 @@
+const DEFAULT_GRACEFUL_TIMEOUT_MS = 2000
+const STDERR_TAIL_LINES = 5
+const STDERR_LINE_CHARS = 200
+const STEP_MS = 20
+
+function quoteCommand(command: string, args: string[], cwd: string): string uses files {
+  if (files.system() == "windows") {
+    let words: string[] = []
+    for (const word of [command, ...args]) {
+      words.push(`"${word}"`)
+    }
+    return `cd /d "${cwd}" && ${words.join(" ")}`
+  }
+  return `cd ${shellQuote.quote([cwd])} && exec ${shellQuote.quote([command, ...args])}`
+}
+
+function spawnable(command: string, env: Map<string, string>): bool uses files, shell, network {
+  if (command.includes("/") || command.includes("\\")) {
+    return programs.isExecutableFile(command)
+  }
+  return programs.resolveProgramInPath(command, env.get("PATH") ?? "", files.system()) != null
+}
+
+function startClient(mut w: lspServerManager.World, i: int, command: string, args: string[], env: Map<string, string>, cwd: string) uses files, shell, network fails lspServerManager.LspError {
+  w.servers[i].startFailed = false
+  w.servers[i].startError = ""
+  w.servers[i].crashNotified = false
+  w.servers[i].stderrTail = []
+  w.servers[i].replies = new Map()
+  w.servers[i].initialized = false
+  if (!spawnable(command, env)) {
+    const message = prompts.lspSpawnFailed(command, "ENOENT")
+    w.servers[i].startFailed = true
+    w.servers[i].startError = message
+    const fault16 = lspServerManager.failure(message)
+    fail fault16
+  }
+  try {
+    w.servers[i].channel = rpcChild.start(quoteCommand(command, args, cwd), "length", env, toolExecution.confined())
+  } catch (e: shell.NotStarted) {
+    const message = prompts.lspSpawnFailed(command, e.code == 2 ? "ENOENT" : `failed (${e.code})`)
+    w.servers[i].startFailed = true
+    w.servers[i].startError = message
+    const fault17 = lspServerManager.failure(message)
+    fail fault17
+  }
+}
+
+function connected(s: lspServerManager.Server): bool {
+  return !s.channel.ended && s.channel.child >= 0
+}
+
+function requireConnection(w: lspServerManager.World, i: int) fails lspServerManager.LspError {
+  const s = w.servers[i]
+  if (s.channel.child < 0 && s.channel.ended && !s.startFailed) {
+    const fault18 = lspServerManager.failure(prompts.lspNotStarted(s.name))
+    fail fault18
+  }
+  if (s.startFailed) {
+    const fault19 = lspServerManager.failure(s.startError != "" ? s.startError : prompts.lspFailedToStart(s.name))
+    fail fault19
+  }
+}
+
+function send(mut w: lspServerManager.World, i: int, body: string): bool uses shell, network {
+  let c = w.servers[i].channel
+  const sent = rpcChild.send(c, body)
+  w.servers[i].channel = c
+  return sent
+}
+
+function post(mut w: lspServerManager.World, i: int, method: string, params: string): int uses shell, network {
+  const id = w.servers[i].nextId
+  w.servers[i].nextId += 1
+  send(w, i, `{"jsonrpc":"2.0","id":${id},"method":${json.stringify(method)},"params":${params}}`)
+  return id
+}
+
+function notify(mut w: lspServerManager.World, i: int, method: string, params: string) uses shell, network fails lspServerManager.LspError {
+  requireConnection(w, i)
+  send(w, i, `{"jsonrpc":"2.0","method":${json.stringify(method)},"params":${params}}`)
+}
+
+function cancel(mut w: lspServerManager.World, i: int, id: int) uses shell, network {
+  send(w, i, `{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":${id}}}`)
+}
+
+function taken(mut w: lspServerManager.World, i: int, id: int): json.Value | null {
+  const key = String(id)
+  const reply = w.servers[i].replies.get(key) ?? null
+  if (reply != null) {
+    w.servers[i].replies.delete(key)
+  }
+  return reply
+}
+
+function tail(mut w: lspServerManager.World, i: int, text: string) {
+  for (const raw of text.split("\n")) {
+    const line = raw.trim()
+    if (line != "") {
+      w.servers[i].stderrTail.push(line.slice(0, STDERR_LINE_CHARS))
+      if (w.servers[i].stderrTail.length > STDERR_TAIL_LINES) {
+        w.servers[i].stderrTail = w.servers[i].stderrTail.slice(1)
+      }
+    }
+  }
+}
+
+function pump(mut w: lspServerManager.World, i: int, limitMs: int) uses files, shell, network, clock {
+  const name = w.servers[i].name
+  if (w.servers[i].channel.ended) {
+    clock.sleep(limitMs < 1 ? 1 : limitMs)
+    return
+  }
+  let c = w.servers[i].channel
+  const got = rpcChild.pump(c, limitMs)
+  w.servers[i].channel = c
+  if (got.stderr != "") {
+    tail(w, i, got.stderr)
+  }
+  for (const frame of got.frames) {
+    const k = lspServerManager.find(w, name)
+    if (k < 0) {
+      return
+    }
+    const m = wirecore.parse(frame)
+    if (m != null && m.kind == "map") {
+      dispatch(w, k, m)
+    }
+  }
+  const k = lspServerManager.find(w, name)
+  if (k >= 0 && w.servers[k].channel.ended && !w.servers[k].stopping) {
+    exited(w, k)
+  }
+}
+
+function exited(mut w: lspServerManager.World, i: int) uses shell, network {
+  if (w.servers[i].crashNotified && w.servers[i].startFailed) {
+    return
+  }
+  let c = w.servers[i].channel
+  const code = rpcChild.finish(c, 200)
+  w.servers[i].channel = c
+  rpcChild.close(c)
+  w.servers[i].channel = c
+  const exitCode = code >= 0 ? code : w.servers[i].channel.code
+  w.servers[i].initialized = false
+  const name = w.servers[i].name
+  const base = exitCode > 0 ? prompts.lspCrashed(name, exitCode) : prompts.lspExitedUnexpectedly(name, exitCode < 0 ? "null" : String(exitCode))
+  const said = w.servers[i].stderrTail.length > 0 ? prompts.lspServerSaid(w.servers[i].stderrTail.join(" | ")) : ""
+  w.servers[i].startFailed = true
+  w.servers[i].startError = `${base}${said}`
+  if (!w.servers[i].crashNotified) {
+    w.servers[i].crashNotified = true
+    w.servers[i].lastError = base
+    w.servers[i].lastFailure = null
+    w.servers[i].crashRecoveries += 1
+    w.servers[i].state = "error"
+  }
+}
+
+function dispatch(mut w: lspServerManager.World, i: int, m: json.Value) uses files, shell, network, clock {
+  const method = wirecore.text(m, "method")
+  const id = wirecore.at(m, "id")
+  if (method == "") {
+    if (id != null && id.kind == "int") {
+      w.servers[i].replies.set(String(id), m)
+    } else if (id != null && id.kind == "string") {
+      w.servers[i].replies.set(id, m)
+    }
+    return
+  }
+  if (id != null) {
+    answerServer(w, i, m, method, id)
+    return
+  }
+  if (method == "textDocument/publishDiagnostics") {
+    publishedDiagnostics.onPublish(w, w.servers[i].name, wirecore.at(m, "params"))
+  } else if (method == "experimental/serverStatus" && w.servers[i].rust) {
+    const params = wirecore.at(m, "params")
+    const quiescent = wirecore.at(params, "quiescent")
+    if (quiescent != null && quiescent.kind == "bool" && quiescent) {
+      w.servers[i].quiescent = true
+    }
+  }
+}
+
+function answerServer(mut w: lspServerManager.World, i: int, m: json.Value, method: string, id: json.Value) uses files, shell, network {
+  const ref = json.stringify(id)
+  if (method == "workspace/configuration") {
+    const params = wirecore.at(m, "params")
+    let rows: string[] = []
+    for (const item of wirecore.list(params, "items")) {
+      rows.push(w.servers[i].name == pyrightLane.MERCURY_PYRIGHT_SERVER_NAME ? json.stringify(pyrightLane.pyrightWorkspaceConfiguration(wirecore.text(item, "section"))) : "null")
+    }
+    send(w, i, `{"jsonrpc":"2.0","id":${ref},"result":[${rows.join(",")}]}`)
+    return
+  }
+  send(w, i, `{"jsonrpc":"2.0","id":${ref},"error":{"code":-32601,"message":${json.stringify(`Unhandled method ${method}`)}}}`)
+}
+
+function stopClient(mut w: lspServerManager.World, i: int, gracefulMs: int) uses files, shell, network, clock {
+  w.servers[i].stopping = true
+  const name = w.servers[i].name
+  let graceful = ""
+  if (connected(w.servers[i])) {
+    const budget = gracefulMs > 0 ? gracefulMs : DEFAULT_GRACEFUL_TIMEOUT_MS
+    const id = post(w, i, "shutdown", "null")
+    const deadline = clock.now() + budget
+    let answered = false
+    while (!answered) {
+      const k = lspServerManager.find(w, name)
+      if (k < 0 || w.servers[k].channel.ended) {
+        break
+      }
+      if (taken(w, k, id) != null) {
+        answered = true
+      } else if (clock.now() >= deadline) {
+        graceful = prompts.lspShutdownTimedOut(name, budget)
+        break
+      } else {
+        pump(w, k, STEP_MS)
+      }
+    }
+    const k = lspServerManager.find(w, name)
+    if (answered && k >= 0) {
+      send(w, k, `{"jsonrpc":"2.0","method":"exit","params":null}`)
+      let c = w.servers[k].channel
+      rpcChild.finish(c, DEFAULT_GRACEFUL_TIMEOUT_MS)
+      w.servers[k].channel = c
+    }
+  }
+  const k = lspServerManager.find(w, name)
+  if (k < 0) {
+    return
+  }
+  let c = w.servers[k].channel
+  rpcChild.close(c)
+  w.servers[k].channel = c
+  w.servers[k].initialized = false
+  w.servers[k].capabilities = null
+  w.servers[k].stopping = false
+  w.servers[k].replies = new Map()
+  if (graceful != "") {
+    w.servers[k].startFailed = true
+    w.servers[k].startError = graceful
+  }
+}

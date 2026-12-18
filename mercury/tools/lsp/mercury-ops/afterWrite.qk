@@ -1,0 +1,158 @@
+type Write = { absolutePath: string, newText: string, before: string | null }
+
+type Sync = { ok: bool, reason: string }
+
+type Stabilization = { state: string, errors: int, warnings: int, total: int, reason: string, waitedMs: int }
+
+function stabilization(state: string): Stabilization {
+  return { state, errors: 0, warnings: 0, total: 0, reason: "", waitedMs: 0 }
+}
+
+function attempt(mut w: lspServerManager.World, action: string, path: string, text: string): Sync uses files, shell, network, clock {
+  try {
+    if (action == "changeAndSave") {
+      lspServerManager.changeAndSaveFile(w, path, text)
+    } else if (action == "change") {
+      lspServerManager.changeFile(w, path, text)
+    } else {
+      lspServerManager.saveFile(w, path)
+    }
+    return { ok: true, reason: "" }
+  } catch (e: lspServerManager.LspError) {
+    return { ok: false, reason: e.message }
+  }
+}
+
+function syncServersAfterWrites(mut w: lspServerManager.World, writes: Write[], seat: string): Sync[] uses files, shell, network, clock {
+  let versions: int[] = []
+  for (const write of writes) {
+    versions.push(lspServerManager.getDocumentVersion(w, write.absolutePath))
+  }
+  for (let i = 0; i < writes.length; i += 1) {
+    lspDiagnosticRegistry.snapshotDiagnosticsBeforeWrite(w, writes[i].absolutePath, writes[i].before, writes[i].newText, versions[i], seat)
+    lspDiagnosticRegistry.clearDeliveredDiagnosticsForFile(w, writes[i].absolutePath)
+  }
+  for (const write of writes) {
+    if (write.before != null || !write.absolutePath.endsWith(".py")) {
+      continue
+    }
+    const i = lspServerManager.getServerForFile(w, write.absolutePath)
+    if (i < 0 || w.servers[i].state != "running") {
+      continue
+    }
+    try {
+      lspServerInstance.sendNotification(w, i, "workspace/didChangeWatchedFiles", `{"changes":[{"uri":${json.stringify(hostPaths.documentUri(write.absolutePath))},"type":1}]}`)
+    } catch (e: lspServerManager.LspError) {
+    }
+  }
+  if (writes.length == 1) {
+    return [attempt(w, "changeAndSave", writes[0].absolutePath, writes[0].newText)]
+  }
+  let syncs: Sync[] = []
+  for (const write of writes) {
+    syncs.push(attempt(w, "change", write.absolutePath, write.newText))
+  }
+  for (let i = 0; i < writes.length; i += 1) {
+    if (!syncs[i].ok) {
+      continue
+    }
+    if (publishedDiagnostics.pullServersOf(w, writes[i].absolutePath).length > 0) {
+      lspDiagnosticRegistry.armPullAfterSync(w, writes[i].absolutePath, versions[i], seat)
+    }
+    syncs[i] = attempt(w, "save", writes[i].absolutePath, "")
+  }
+  return syncs
+}
+
+function newestSerial(w: lspServerManager.World, fileKey: string): int {
+  let newest = 0
+  const suffix = `::${fileKey}`
+  for (const [key, report] of w.reports) {
+    if (key.endsWith(suffix) && report.serial > newest) {
+      newest = report.serial
+    }
+  }
+  return newest
+}
+
+function awaitDiagnosticStabilization(mut w: lspServerManager.World, absolutePath: string): Stabilization uses files, shell, network, clock {
+  const i = lspServerManager.getServerForFile(w, absolutePath)
+  if (i < 0) {
+    return stabilization("unsupported")
+  }
+  if (wirecore.at(w.servers[i].capabilities, "diagnosticProvider") != null) {
+    try {
+      const got = opsPull.pullFileDiagnostics(w, absolutePath, false, -1)
+      if (got.kind == "unsupported" || got.kind == "no-claimant") {
+        return stabilization("unsupported")
+      }
+      if (got.kind == "protocol-violation") {
+        let failed = stabilization("failed")
+        failed.reason = got.detail
+        return failed
+      }
+      if (got.kind == "unavailable") {
+        let failed = stabilization("failed")
+        failed.reason = opsPull.unavailableWords(w, got.failed, absolutePath, paths.dirname(filesPath.style(), absolutePath)).what
+        return failed
+      }
+      let done = stabilization(got.kind == "fresh" ? "fresh" : "unchanged")
+      done.errors = opsShared.countErrors(got.items)
+      done.warnings = opsShared.countWarnings(got.items)
+      done.total = got.items.length
+      return done
+    } catch (e: lspServerManager.LspError) {
+      let failed = stabilization("failed")
+      failed.reason = e.message
+      return failed
+    }
+  }
+  const fileKey = hostPaths.documentPath(absolutePath)
+  let seen = newestSerial(w, fileKey)
+  const deadline = clock.now() + opsShared.STABILIZE_DEADLINE_MS
+  let quietUntil = -1
+  let last: Stabilization | null = null
+  let claimants: string[] = []
+  for (const k of lspServerManager.getServersForFile(w, absolutePath)) {
+    claimants.push(w.servers[k].name)
+  }
+  while (true) {
+    for (const name of claimants) {
+      const k = lspServerManager.find(w, name)
+      if (k >= 0 && w.servers[k].state == "running") {
+        lspClient.pump(w, k, 20)
+      }
+    }
+    const suffix = `::${fileKey}`
+    for (const [key, report] of w.reports) {
+      if (key.endsWith(suffix) && report.serial > seen) {
+        seen = report.serial
+        let counted = stabilization("fresh")
+        for (const d of report.diagnostics) {
+          counted.total += 1
+          if (d.severity == "Error") {
+            counted.errors += 1
+          } else if (d.severity == "Warning") {
+            counted.warnings += 1
+          }
+        }
+        last = counted
+        quietUntil = clock.now() + opsShared.STABILIZE_QUIET_WINDOW_MS
+      }
+    }
+    const now = clock.now()
+    const settled = last
+    if (quietUntil > 0 && now >= quietUntil && settled != null) {
+      return settled
+    }
+    if (now >= deadline) {
+      if (settled != null) {
+        return settled
+      }
+      let timed = stabilization("timed-out")
+      timed.waitedMs = opsShared.STABILIZE_DEADLINE_MS
+      return timed
+    }
+  }
+  return stabilization("timed-out")
+}

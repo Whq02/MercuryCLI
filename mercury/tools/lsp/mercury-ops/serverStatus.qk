@@ -1,0 +1,71 @@
+const CAPABILITY_NAMES = ["rename", "codeActions", "pullDiagnostics", "typeDefinition", "pathRename", "callHierarchy"]
+
+function capabilityOn(caps: json.Value, name: string): bool {
+  if (name == "rename") {
+    return truthy(wirecore.at(caps, "renameProvider"))
+  }
+  if (name == "codeActions") {
+    return truthy(wirecore.at(caps, "codeActionProvider"))
+  }
+  if (name == "pullDiagnostics") {
+    return truthy(wirecore.at(caps, "diagnosticProvider"))
+  }
+  if (name == "typeDefinition") {
+    return truthy(wirecore.at(caps, "typeDefinitionProvider"))
+  }
+  if (name == "pathRename") {
+    return truthy(wirecore.at(wirecore.at(wirecore.at(caps, "workspace"), "fileOperations"), "willRename"))
+  }
+  return truthy(wirecore.at(caps, "callHierarchyProvider"))
+}
+
+function truthy(v: json.Value): bool {
+  if (v == null) {
+    return false
+  }
+  if (v.kind == "bool") {
+    return v
+  }
+  if (v.kind == "int") {
+    return v != 0
+  }
+  if (v.kind == "string") {
+    return v != ""
+  }
+  return true
+}
+
+function serverStatusLines(w: lspServerManager.World, filePath: string, cwd: string): string[] uses files, shell, network {
+  const claimant = filePath != "" ? lspServerManager.getServerForFile(w, filePath) : -1
+  let lines: string[] = []
+  for (let i = 0; i < w.servers.length; i += 1) {
+    const s = w.servers[i]
+    let implementation = builtinServers.builtinImplementationInfo(s.name, cwd)
+    if (implementation == null && s.config.source == "mercury-env") {
+      implementation = { source: "operator-configured", version: "" }
+    }
+    const claims = claimant == i ? prompts.LSP_STATUS_CLAIMS_FILE : ""
+    let impl = ""
+    if (implementation != null) {
+      impl = prompts.lspStatusImpl(implementation.source, implementation.version)
+    }
+    const lastError = s.lastError != "" ? prompts.lspStatusLastError(lspFormatters.utf16Slice(s.lastError, 80)) : ""
+    let enabled: string[] = []
+    for (const name of CAPABILITY_NAMES) {
+      if (capabilityOn(s.capabilities, name)) {
+        enabled.push(name)
+      }
+    }
+    const capabilitiesLine = s.state == "running" ? prompts.lspStatusCapabilities(enabled.join(", ")) : prompts.LSP_STATUS_NO_CAPABILITIES_YET
+    lines.push(`${prompts.lspStatusRow(s.name, s.state, s.generation, s.restartCount)}${claims}${impl}${lastError}\n${capabilitiesLine}`)
+  }
+  return lines
+}
+
+function opServerStatus(w: lspServerManager.World, env: opsTypes.OpEnv): opsTypes.OpOutput uses files, shell, network {
+  const filePath = env.filePath != "" ? env.absolutePath : ""
+  if (w.servers.length == 0) {
+    return opsTypes.out(prompts.NO_LSP_SERVERS_CONFIGURED, 0, 0, "no-change")
+  }
+  return opsTypes.out(serverStatusLines(w, filePath, env.cwd).join("\n"), w.servers.length, 0, "succeeded")
+}

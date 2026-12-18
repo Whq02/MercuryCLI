@@ -1,0 +1,70 @@
+function formatDiagnosticMessage(raw: json.Value): string {
+  if (raw != null && raw.kind == "string") {
+    return raw
+  }
+  if (raw == null || raw.kind != "map") {
+    return ""
+  }
+  const value = wirecore.at(raw, "value")
+  if (value == null) {
+    return ""
+  }
+  return value.kind == "string" ? value : json.stringify(value)
+}
+
+function formatSeverity(severity: json.Value): string {
+  if (severity != null && severity.kind == "int") {
+    if (severity == 2) {
+      return "Warning"
+    }
+    if (severity == 3) {
+      return "Info"
+    }
+    if (severity == 4) {
+      return "Hint"
+    }
+  }
+  return "Error"
+}
+
+function convertDiagnostics(raw: json.Value[]): diagnosticTracking.Diagnostic[] {
+  let out: diagnosticTracking.Diagnostic[] = []
+  for (const d of raw) {
+    const source = wirecore.at(d, "source")
+    const code = wirecore.at(d, "code")
+    let codeText: string | null = null
+    if (code != null) {
+      codeText = code.kind == "string" ? code : json.stringify(code)
+    }
+    let sourceText: string | null = null
+    if (source != null && source.kind == "string") {
+      sourceText = source
+    }
+    out.push({ message: formatDiagnosticMessage(wirecore.at(d, "message")), severity: formatSeverity(wirecore.at(d, "severity")), range: workspaceEditApply.rangeOf(wirecore.at(d, "range")), source: sourceText, code: codeText })
+  }
+  return out
+}
+
+function onPublish(mut w: lspServerManager.World, serverName: string, params: json.Value) uses files, shell, clock {
+  const uri = wirecore.at(params, "uri")
+  const list = wirecore.at(params, "diagnostics")
+  if (uri == null || uri.kind != "string" || list == null || list.kind != "list") {
+    return
+  }
+  const file: diagnosticTracking.DiagnosticFile = { uri: hostPaths.documentPath(uri), diagnostics: convertDiagnostics(list) }
+  const version = wirecore.at(params, "version")
+  const v = version != null && version.kind == "int" ? version : -1
+  lspDiagnosticRegistry.recordPublishedReport(w, serverName, file, v)
+  lspDiagnosticRegistry.registerPendingLSPDiagnostic(w, serverName, [file], v)
+}
+
+function pullServersOf(w: lspServerManager.World, path: string): int[] uses files {
+  let out: int[] = []
+  for (const i of lspServerManager.getServersForFile(w, path)) {
+    const s = w.servers[i]
+    if (s.config.pullIsPush && s.state == "running" && wirecore.at(s.capabilities, "diagnosticProvider") != null) {
+      out.push(i)
+    }
+  }
+  return out
+}

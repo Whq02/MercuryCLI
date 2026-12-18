@@ -1,0 +1,36 @@
+const BRIDGE_OPERATIONS = ["diagnostics", "rename", "codeActions", "typeDefinition", "serverStatus", "workspaceDiagnostics", "pathRename", "formatDocument", "formatRange", "organizeImports", "rawRequest", "moveSymbol"]
+
+type NotYet = { operation: string, waits: string }
+
+function runMercuryLspOp(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: string): opsTypes.OpOutput uses files, shell, network, clock, random fails lspServerManager.LspError | NotYet {
+  lspServerManager.revalidateOpenDocuments(w)
+  const op = env.operation
+  if (op == "rawRequest") {
+    return rawRequest.opRawRequest(w, env)
+  }
+  if (op == "diagnostics") {
+    return opsDiagnostics.opDiagnostics(w, env)
+  }
+  if (op == "rename") {
+    return opsRename.opRename(w, env, useId)
+  }
+  if (op == "typeDefinition") {
+    return typeDefinition.opTypeDefinition(w, env)
+  }
+  if (op == "serverStatus") {
+    return serverStatus.opServerStatus(w, env)
+  }
+  if (op == "workspaceDiagnostics") {
+    fail NotYet { operation: op, waits: "tools/lsp/mercury-ops/workspaceDiagnostics" }
+  }
+  if (op == "codeActions") {
+    fail NotYet { operation: op, waits: "tools/lsp/mercury-ops/codeActions" }
+  }
+  if (op == "pathRename") {
+    fail NotYet { operation: op, waits: "tools/lsp/mercury-ops/pathRename" }
+  }
+  if (op == "moveSymbol") {
+    fail NotYet { operation: op, waits: "tools/lsp/mercury-ops/moveSymbol" }
+  }
+  fail NotYet { operation: op, waits: "tools/lsp/mercury-ops/format" }
+}

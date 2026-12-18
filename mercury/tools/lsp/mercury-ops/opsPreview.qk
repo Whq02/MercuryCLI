@@ -1,0 +1,146 @@
+type Planned = { abs: string, originalText: string, newText: string, editCount: int, create: bool }
+
+type PlannedSet = { ok: bool, planned: Planned[], reason: string }
+
+function texts(given: workspaceEditApply.FileEdits[], snapshots: Map<string, string>): Map<string, string> uses files {
+  let out: Map<string, string> = new Map()
+  for (const file of given) {
+    const held = snapshots.get(opsShared.uriToFilePath(file.uri)) ?? null
+    if (held != null) {
+      out.set(file.uri, held)
+    }
+  }
+  return out
+}
+
+function displays(cwd: string, given: workspaceEditApply.FileEdits[]): Map<string, string> uses files {
+  let out: Map<string, string> = new Map()
+  for (const file of given) {
+    out.set(file.uri, opsShared.displayPathFor(cwd, opsShared.uriToFilePath(file.uri)))
+  }
+  return out
+}
+
+function changeViewOf(operation: string, state: string, cwd: string, given: workspaceEditApply.FileEdits[], snapshots: Map<string, string>): json.Value uses files {
+  let viewFiles: json.Value[] = []
+  for (const file of given) {
+    const abs = opsShared.uriToFilePath(file.uri)
+    const snapshot = snapshots.get(abs) ?? null
+    if (snapshot == null) {
+      continue
+    }
+    const applied = workspaceEditApply.applyEditsToText(snapshot, file.edits)
+    if (!applied.ok) {
+      continue
+    }
+    const display = opsShared.displayPathFor(cwd, abs)
+    const bounded = diffBudget.buildDiffHunks(display, snapshot, applied.text, diffBudget.HUNK_LINE_BUDGET)
+    let changedLines = 0
+    let hunks: json.Value[] = []
+    for (const hunk of bounded.hunks) {
+      let lines: json.Value[] = []
+      for (const line of hunk.lines) {
+        if (line.startsWith("+") || line.startsWith("-")) {
+          changedLines += 1
+        }
+        lines.push(line)
+      }
+      let h: Map<string, json.Value> = new Map()
+      h.set("oldStart", hunk.oldStart)
+      h.set("oldLines", hunk.oldLines)
+      h.set("newStart", hunk.newStart)
+      h.set("newLines", hunk.newLines)
+      h.set("lines", lines)
+      hunks.push(h)
+    }
+    let row: Map<string, json.Value> = new Map()
+    row.set("file", display)
+    row.set("hunks", hunks)
+    if (bounded.omittedHunks > 0) {
+      row.set("omittedHunks", bounded.omittedHunks)
+    }
+    row.set("changedLines", changedLines)
+    viewFiles.push(row)
+  }
+  let view: Map<string, json.Value> = new Map()
+  view.set("state", state)
+  view.set("action", operation)
+  view.set("files", viewFiles)
+  let refs: json.Value[] = []
+  view.set("refs", refs)
+  return view
+}
+
+function planFiles(given: workspaceEditApply.FileEdits[], snapshots: Map<string, string>): PlannedSet uses files {
+  let planned: Planned[] = []
+  for (const file of given) {
+    const abs = opsShared.uriToFilePath(file.uri)
+    const snapshot = snapshots.get(abs) ?? null
+    if (snapshot == null) {
+      return { ok: false, planned: [], reason: prompts.lspNoHeldSnapshot(abs) }
+    }
+    const applied = workspaceEditApply.applyEditsToText(snapshot, file.edits)
+    if (!applied.ok) {
+      return { ok: false, planned: [], reason: applied.reason }
+    }
+    planned.push({ abs, originalText: snapshot, newText: applied.text, editCount: applied.editCount, create: file.create })
+  }
+  return { ok: true, planned, reason: "" }
+}
+
+function planTokenOf(planned: Planned[]): string {
+  let rows: string[][] = []
+  for (const file of planned) {
+    rows.push([file.abs, hash.sha256Hex(file.originalText), hash.sha256Hex(file.newText)])
+  }
+  const sorted = rows.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
+  let parts: string[] = []
+  for (const row of sorted) {
+    parts.push(`[${json.stringify(row[0])},${json.stringify(row[1])},${json.stringify(row[2])}]`)
+  }
+  return `lsp-${hash.sha256Hex(`[${parts.join(",")}]`).slice(0, 12)}`
+}
+
+function editRowsJson(cwd: string, given: workspaceEditApply.FileEdits[], snapshots: Map<string, string>): workspaceEditApply.EditRowsJson uses files {
+  const rows = workspaceEditApply.editRowsOf(given, texts(given, snapshots), displays(cwd, given))
+  let out: json.Value[] = []
+  for (const row of rows.rows) {
+    let r: Map<string, json.Value> = new Map()
+    r.set("file", row.file)
+    r.set("range", workspaceEditApply.rangeJson(row.range))
+    r.set("before", row.before)
+    r.set("after", row.after)
+    out.push(r)
+  }
+  return { edits: out, omitted: rows.omitted }
+}
+
+function previewOf(env: opsTypes.OpEnv, operation: string, given: workspaceEditApply.FileEdits[], snapshots: Map<string, string>, purpose: string): opsTypes.OpOutput uses files {
+  const set = planFiles(given, snapshots)
+  if (!set.ok) {
+    let failed = opsTypes.out(prompts.lspPreviewFailed(operation, set.reason), 0, 0, "failed")
+    failed.applied = 0
+    return failed
+  }
+  const token = planTokenOf(set.planned)
+  const preview = workspaceEditApply.formatEditPreview(given, texts(given, snapshots), displays(env.cwd, given))
+  let created: string[] = []
+  for (const file of set.planned) {
+    if (file.create) {
+      created.push(prompts.lspCreatedFile(opsShared.displayPathFor(env.cwd, file.abs), file.newText.split("\n").length))
+    }
+  }
+  const createdNote = created.length > 0 ? `\n${prompts.lspCreates(created.join(", "))}` : ""
+  let totalEdits = 0
+  for (const file of given) {
+    totalEdits += file.edits.length
+  }
+  let output = opsTypes.out(`${preview}${createdNote}\n\n${prompts.lspPreviewOnly(token, purpose)}`, totalEdits, given.length, "succeeded")
+  output.applied = 0
+  output.changeView = changeViewOf(operation, "proposed", env.cwd, given, snapshots)
+  const rows = editRowsJson(env.cwd, given, snapshots)
+  output.edits = rows.edits
+  output.omittedEdits = rows.omitted
+  output.plan = token
+  return output
+}

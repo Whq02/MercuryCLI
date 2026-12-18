@@ -1,0 +1,385 @@
+const MAX_DISPLAY_ENTRIES = 50
+const SNIPPET_MAX_CHARS = 160
+const SNIPPET_MAX_LOCATIONS = 50
+const SNIPPET_MAX_FILE_BYTES = 10000000
+
+const SYMBOL_KINDS = ["Unknown", "File", "Module", "Namespace", "Package", "Class", "Method", "Property", "Field", "Constructor", "Enum", "Interface", "Function", "Variable", "Constant", "String", "Number", "Boolean", "Array", "Object", "Key", "Null", "EnumMember", "Struct", "Event", "Operator", "TypeParameter"]
+
+type Shown = { shown: json.Value[], total: int, truncated: bool }
+
+function symbolKindName(kind: json.Value): string {
+  if (kind != null && kind.kind == "int" && kind >= 1 && kind < SYMBOL_KINDS.length) {
+    return SYMBOL_KINDS[kind]
+  }
+  return "Unknown"
+}
+
+function uriToPath(uri: string): string {
+  let path = uri.startsWith("file://") ? uri.slice(7) : uri
+  const decoded = hostPaths.percentDecoded(path)
+  if (decoded != null) {
+    path = decoded
+  }
+  if (path.length >= 3 && path[0] == "/" && path[2] == ":" && (path[1] >= "A" && path[1] <= "Z" || path[1] >= "a" && path[1] <= "z")) {
+    path = path.slice(1)
+  }
+  return path
+}
+
+function displayPath(absolutePath: string, cwd: string): string uses files {
+  const rel = paths.relative(filesPath.style(), cwd, absolutePath)
+  const chosen = rel != null && rel.length < absolutePath.length && !rel.startsWith("../..") && !rel.startsWith("..\\..") ? rel : absolutePath
+  return chosen.split("\\").join("/")
+}
+
+function locationUri(loc: json.Value): string {
+  const target = wirecore.at(loc, "targetUri")
+  if (target != null && target.kind == "string") {
+    return target
+  }
+  const uri = wirecore.at(loc, "uri")
+  return uri != null && uri.kind == "string" ? uri : ""
+}
+
+function locationRange(loc: json.Value): json.Value {
+  if (wirecore.at(loc, "targetUri") != null) {
+    const selection = wirecore.at(loc, "targetSelectionRange")
+    return selection != null ? selection : wirecore.at(loc, "targetRange")
+  }
+  return wirecore.at(loc, "range")
+}
+
+function startLine(range: json.Value): int {
+  return wirecore.number(wirecore.at(range, "start"), "line")
+}
+
+function startCharacter(range: json.Value): int {
+  return wirecore.number(wirecore.at(range, "start"), "character")
+}
+
+function formatLocation(loc: json.Value, cwd: string): string uses files {
+  const uri = locationUri(loc)
+  if (uri == "") {
+    return prompts.LSP_UNKNOWN_LOCATION
+  }
+  const path = displayPath(uriToPath(uri), cwd)
+  const range = locationRange(loc)
+  if (range == null) {
+    return path
+  }
+  return `${path}:${startLine(range) + 1}:${startCharacter(range) + 1}`
+}
+
+function validLocations(locations: json.Value[]): int[] {
+  let out: int[] = []
+  for (let i = 0; i < locations.length; i += 1) {
+    const loc = locations[i]
+    const hasUri = wirecore.at(loc, "targetUri") != null || wirecore.at(loc, "uri") != null
+    if (hasUri) {
+      out.push(i)
+    }
+  }
+  return out
+}
+
+function boundWorkspaceSymbols(symbols: json.Value[], limit: int): Shown {
+  let seen: string[] = []
+  let deduped: json.Value[] = []
+  for (const symbol of symbols) {
+    const location = wirecore.at(symbol, "location")
+    const range = wirecore.at(location, "range")
+    const start = wirecore.at(range, "start")
+    const line = start == null ? -1 : wirecore.number(start, "line")
+    const character = start == null ? -1 : wirecore.number(start, "character")
+    const key = `${wirecore.text(symbol, "name")}\u{0}${wirecore.text(location, "uri")}\u{0}${line}\u{0}${character}`
+    if (seen.includes(key)) {
+      continue
+    }
+    seen.push(key)
+    deduped.push(symbol)
+  }
+  const sorted = deduped.sort((a, b) => {
+    const nameA = wirecore.text(a, "name")
+    const nameB = wirecore.text(b, "name")
+    if (nameA != nameB) {
+      return nameA < nameB ? -1 : 1
+    }
+    const uriA = wirecore.text(wirecore.at(a, "location"), "uri")
+    const uriB = wirecore.text(wirecore.at(b, "location"), "uri")
+    if (uriA != uriB) {
+      return uriA < uriB ? -1 : 1
+    }
+    return startLine(wirecore.at(wirecore.at(a, "location"), "range")) - startLine(wirecore.at(wirecore.at(b, "location"), "range"))
+  })
+  const cap = math.max(1, limit)
+  const shown = sorted.slice(0, cap)
+  return { shown, total: sorted.length, truncated: sorted.length > shown.length }
+}
+
+function readLocationSourceLines(locations: json.Value[]): Map<int, string> uses files, shell {
+  let snippets: Map<int, string> = new Map()
+  let reads: Map<string, string> = new Map()
+  let taken = 0
+  for (const i of validLocations(locations)) {
+    if (taken >= SNIPPET_MAX_LOCATIONS) {
+      break
+    }
+    taken += 1
+    const loc = locations[i]
+    const uri = locationUri(loc)
+    const range = locationRange(loc)
+    const start = wirecore.at(range, "start")
+    const lineValue = wirecore.at(start, "line")
+    if (uri == "" || lineValue == null || lineValue.kind != "int" || lineValue < 0 || !uri.startsWith("file://") && !paths.isAbsolute(filesPath.style(), uri)) {
+      continue
+    }
+    const line: int = lineValue
+    const filePath = uriToPath(uri)
+    if (filesPath.controlCharacterPathRefusal(filePath) != null) {
+      continue
+    }
+    const key = `${filePath}\u{0}${line}`
+    if (!reads.has(key)) {
+      try {
+        const info = files.stat(filePath)
+        if (info.kind != "file" || info.size > SNIPPET_MAX_FILE_BYTES) {
+          continue
+        }
+        const read = readFileInRange.readFileInRange(filePath, line, 1, -1)
+        reads.set(key, utf16Slice(read.content.trim(), SNIPPET_MAX_CHARS))
+      } catch (e: FileError | readFileInRange.FileTooLarge | readFileInRange.IsDirectory | regularFile.NotARegularFile) {
+        continue
+      }
+    }
+    const text = reads.get(key) ?? ""
+    if (text != "") {
+      snippets.set(i, text)
+    }
+  }
+  return snippets
+}
+
+function utf16Slice(text: string, units: int): string {
+  return text.slice(0, workspaceEditApply.unitsToBytes(text, 0, text.length, units))
+}
+
+function formatGoToDefinitionResult(locations: json.Value[], cwd: string, snippets: Map<int, string>): string uses files {
+  const valid = validLocations(locations)
+  if (valid.length == 0) {
+    return prompts.LSP_NO_DEFINITION
+  }
+  if (valid.length == 1) {
+    const i = valid[0]
+    const snippet = snippets.get(i) ?? ""
+    return `${prompts.lspDefinedIn(formatLocation(locations[i], cwd))}${snippet != "" ? `\n    ${snippet}` : ""}`
+  }
+  let lines = [prompts.lspFoundDefinitions(valid.length)]
+  for (const i of valid.slice(0, MAX_DISPLAY_ENTRIES)) {
+    lines.push(`  ${formatLocation(locations[i], cwd)}`)
+    const snippet = snippets.get(i) ?? ""
+    if (snippet != "") {
+      lines.push(`    ${snippet}`)
+    }
+  }
+  if (valid.length > MAX_DISPLAY_ENTRIES) {
+    lines.push(prompts.lspMoreDefinitions(valid.length - MAX_DISPLAY_ENTRIES))
+  }
+  return lines.join("\n")
+}
+
+function formatFindReferencesResult(locations: json.Value[], cwd: string, snippets: Map<int, string>): string uses files {
+  const valid = validLocations(locations)
+  if (valid.length == 0) {
+    return prompts.LSP_NO_REFERENCES
+  }
+  if (valid.length == 1) {
+    const i = valid[0]
+    const snippet = snippets.get(i) ?? ""
+    return `${prompts.LSP_FOUND_ONE_REFERENCE}\n  ${formatLocation(locations[i], cwd)}${snippet != "" ? `\n    ${snippet}` : ""}`
+  }
+  let uniqueFiles: string[] = []
+  for (const i of valid) {
+    const file = displayPath(uriToPath(wirecore.text(locations[i], "uri")), cwd)
+    if (!uniqueFiles.includes(file)) {
+      uniqueFiles.push(file)
+    }
+  }
+  let order: string[] = []
+  let grouped: Map<string, int[]> = new Map()
+  for (const i of valid.slice(0, MAX_DISPLAY_ENTRIES)) {
+    const file = displayPath(uriToPath(wirecore.text(locations[i], "uri")), cwd)
+    if (!grouped.has(file)) {
+      order.push(file)
+    }
+    grouped.set(file, [...(grouped.get(file) ?? []), i])
+  }
+  let lines = [prompts.lspFoundReferences(valid.length, uniqueFiles.length)]
+  for (const file of order) {
+    lines.push("")
+    lines.push(`${file}:`)
+    for (const i of grouped.get(file) ?? []) {
+      const range = wirecore.at(locations[i], "range")
+      lines.push(`  ${prompts.lspReferenceLine(startLine(range) + 1, startCharacter(range) + 1)}`)
+      const snippet = snippets.get(i) ?? ""
+      if (snippet != "") {
+        lines.push(`    ${snippet}`)
+      }
+    }
+  }
+  if (valid.length > MAX_DISPLAY_ENTRIES) {
+    lines.push(prompts.lspMoreReferences(valid.length - MAX_DISPLAY_ENTRIES))
+  }
+  return lines.join("\n")
+}
+
+function markedText(item: json.Value): string {
+  if (item != null && item.kind == "string") {
+    return item.trim()
+  }
+  return wirecore.text(item, "value").trim()
+}
+
+function extractHoverContents(contents: json.Value): string {
+  if (contents != null && contents.kind == "string") {
+    return contents.trim()
+  }
+  if (contents != null && contents.kind == "list") {
+    let parts: string[] = []
+    for (const item of contents) {
+      const part = markedText(item)
+      if (part.length > 0) {
+        parts.push(part)
+      }
+    }
+    return parts.join("\n\n")
+  }
+  return wirecore.text(contents, "value").trim()
+}
+
+function formatHoverResult(result: json.Value): string {
+  const text = result != null && result.kind == "map" ? extractHoverContents(wirecore.at(result, "contents")) : ""
+  if (result == null || result.kind != "map" || text == "") {
+    return prompts.LSP_NO_HOVER
+  }
+  const range = wirecore.at(result, "range")
+  if (range != null) {
+    return prompts.lspHoverAt(startLine(range) + 1, startCharacter(range) + 1, text)
+  }
+  return text
+}
+
+function appendTree(nodes: json.Value[], depth: int, mut lines: string[]) {
+  let indent = ""
+  for (let i = 0; i < depth; i += 1) {
+    indent = `${indent}  `
+  }
+  for (const node of nodes) {
+    const detail = wirecore.text(node, "detail")
+    const selection = wirecore.at(node, "selectionRange")
+    const line = startLine(selection != null ? selection : wirecore.at(node, "range")) + 1
+    lines.push(`${indent}${prompts.lspSymbolRow(wirecore.text(node, "name"), symbolKindName(wirecore.at(node, "kind")), detail != "" ? ` ${detail}` : "", line)}`)
+    const children = wirecore.list(node, "children")
+    if (children.length > 0) {
+      appendTree(children, depth + 1, lines)
+    }
+  }
+}
+
+function formatDocumentSymbolResult(result: json.Value[] | null, cwd: string): string uses files {
+  if (result == null || result.length == 0) {
+    return prompts.LSP_NO_DOCUMENT_SYMBOLS
+  }
+  if (wirecore.at(result[0], "location") != null) {
+    return formatWorkspaceSymbolResult(result, cwd)
+  }
+  let lines = [prompts.LSP_DOCUMENT_SYMBOLS_HEAD]
+  appendTree(result, 1, lines)
+  return lines.join("\n")
+}
+
+function formatWorkspaceSymbolResult(result: json.Value[], cwd: string): string uses files {
+  let valid: json.Value[] = []
+  for (const sym of result) {
+    if (wirecore.text(wirecore.at(sym, "location"), "uri") != "") {
+      valid.push(sym)
+    }
+  }
+  if (valid.length == 0) {
+    return prompts.LSP_NO_WORKSPACE_SYMBOLS
+  }
+  let order: string[] = []
+  let grouped: Map<string, json.Value[]> = new Map()
+  for (const sym of valid) {
+    const file = displayPath(uriToPath(wirecore.text(wirecore.at(sym, "location"), "uri")), cwd)
+    if (!grouped.has(file)) {
+      order.push(file)
+    }
+    grouped.set(file, [...(grouped.get(file) ?? []), sym])
+  }
+  let lines = [prompts.lspFoundSymbols(valid.length)]
+  for (const file of order) {
+    lines.push("")
+    lines.push(`${file}:`)
+    for (const sym of grouped.get(file) ?? []) {
+      const container = wirecore.text(sym, "containerName")
+      const line = startLine(wirecore.at(wirecore.at(sym, "location"), "range")) + 1
+      lines.push(`  ${prompts.lspSymbolRow(wirecore.text(sym, "name"), symbolKindName(wirecore.at(sym, "kind")), container != "" ? ` in ${container}` : "", line)}`)
+    }
+  }
+  return lines.join("\n")
+}
+
+function formatCallList(calls: json.Value[], emptyMessage: string, singular: string, plural: string, rangePrefix: string, cwd: string): string uses files {
+  let items: json.Value[] = []
+  let ranges: json.Value[] = []
+  for (const call of calls) {
+    const own = wirecore.at(call, "from")
+    const item = own != null ? own : wirecore.at(call, "to")
+    if (item == null) {
+      continue
+    }
+    items.push(item)
+    ranges.push(wirecore.at(call, "fromRanges"))
+  }
+  if (items.length == 0) {
+    return emptyMessage
+  }
+  let order: string[] = []
+  let grouped: Map<string, int[]> = new Map()
+  for (let i = 0; i < items.length; i += 1) {
+    const uri = wirecore.text(items[i], "uri")
+    const file = uri != "" ? displayPath(uriToPath(uri), cwd) : prompts.LSP_UNKNOWN_LOCATION
+    if (!grouped.has(file)) {
+      order.push(file)
+    }
+    grouped.set(file, [...(grouped.get(file) ?? []), i])
+  }
+  let lines = [prompts.lspFoundCalls(items.length, items.length == 1 ? singular : plural)]
+  for (const file of order) {
+    lines.push("")
+    lines.push(`${file}:`)
+    for (const i of grouped.get(file) ?? []) {
+      const item = items[i]
+      const selection = wirecore.at(item, "selectionRange")
+      const line = startLine(selection != null ? selection : wirecore.at(item, "range")) + 1
+      let sites: string[] = []
+      const fromRanges = ranges[i]
+      if (fromRanges != null && fromRanges.kind == "list") {
+        for (const r of fromRanges) {
+          sites.push(`${startLine(r) + 1}:${startCharacter(r) + 1}`)
+        }
+      }
+      const callSites = sites.length > 0 ? ` (${rangePrefix} ${sites.join(", ")})` : ""
+      lines.push(`  ${prompts.lspSymbolRow(wirecore.text(item, "name"), symbolKindName(wirecore.at(item, "kind")), "", line)}${callSites}`)
+    }
+  }
+  return lines.join("\n")
+}
+
+function formatIncomingCallsResult(calls: json.Value[], cwd: string): string uses files {
+  return formatCallList(calls, prompts.LSP_NO_INCOMING_CALLS, "caller", "callers", "calls at", cwd)
+}
+
+function formatOutgoingCallsResult(calls: json.Value[], cwd: string): string uses files {
+  return formatCallList(calls, prompts.LSP_NO_OUTGOING_CALLS, "callee", "callees", "called from", cwd)
+}

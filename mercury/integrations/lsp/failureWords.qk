@@ -1,0 +1,175 @@
+const LSP_ONE_LINE_MAX = 160
+
+const LANGUAGE_LABELS: Map<string, string> = {
+  typescript: "TypeScript",
+  typescriptreact: "TypeScript",
+  javascript: "JavaScript",
+  javascriptreact: "JavaScript",
+  python: "Python",
+  c: "C",
+  cpp: "C++",
+  csharp: "C#",
+  gdscript: "GDScript",
+  html: "HTML",
+  css: "CSS",
+  scss: "SCSS",
+  less: "Less",
+  json: "JSON",
+  jsonc: "JSON",
+  yaml: "YAML",
+  rust: "Rust",
+  go: "Go",
+  java: "Java",
+  kotlin: "Kotlin",
+  swift: "Swift",
+  ruby: "Ruby",
+  php: "PHP",
+  lua: "Lua",
+  shellscript: "shell",
+  markdown: "Markdown",
+  terraform: "Terraform",
+  dockerfile: "Dockerfile",
+  elixir: "Elixir",
+  vue: "Vue",
+  svelte: "Svelte",
+  astro: "Astro",
+  zig: "Zig"
+}
+
+const TS_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]
+
+type Unclaimed = { cause: string, remedy: string }
+
+function languageLabel(id: string): string {
+  if (id == "") {
+    return "this"
+  }
+  return LANGUAGE_LABELS.get(id) ?? id
+}
+
+function serverLanguage(s: lspServerManager.Server, path: string): string uses files {
+  const ext = lspServerManager.extensionOf(path)
+  let first = ""
+  for (const [key, language] of s.config.extensionToLanguage) {
+    if (first == "") {
+      first = language
+    }
+    if (key.toLowerCase() == ext) {
+      return languageLabel(language)
+    }
+  }
+  return languageLabel(first)
+}
+
+function serverTitle(s: lspServerManager.Server, path: string): string uses files {
+  return prompts.lspServerTitle(serverLanguage(s, path), s.name)
+}
+
+function typecheckCommand(cwd: string): string uses files {
+  const system = filesPath.style()
+  try {
+    const pkg = json.parse(files.read(paths.join(system, cwd, "package.json")))
+    const scripts = wirecore.at(pkg, "scripts")
+    for (const candidate of ["typecheck", "type-check", "check-types", "tsc"]) {
+      const script = wirecore.at(scripts, candidate)
+      if (script != null && script.kind == "string") {
+        const bun = filesFile.pathExists(paths.join(system, cwd, "bun.lock")) || filesFile.pathExists(paths.join(system, cwd, "bun.lockb"))
+        return `${bun ? "bun run" : "npm run"} ${candidate}`
+      }
+    }
+  } catch (e: json.BadJson | FileError) {
+    return "npx tsc --noEmit"
+  }
+  return "npx tsc --noEmit"
+}
+
+function secondsOf(ms: int): string {
+  if (ms % 1000 == 0 && ms < 86400000 && ms >= 60000) {
+    return textFormat.formatDuration(ms, false)
+  }
+  if (ms % 1000 == 0) {
+    return `${ms / 1000} s`
+  }
+  const whole = textFormat.formatTimeLimit(ms)
+  return `${whole.slice(0, whole.length - 1)} s`
+}
+
+function mentionsMissingTypescript(message: string): bool {
+  const lower = message.toLowerCase()
+  return lower.includes("typescript") && (lower.includes("no resolvable") || lower.includes("not found") || lower.includes("cannot find") || lower.includes("does not exist") || lower.includes("missing"))
+}
+
+function digitsAt(text: string, at: int): int {
+  let i = at
+  while (i < text.length && text[i] >= "0" && text[i] <= "9") {
+    i += 1
+  }
+  return i
+}
+
+function startFailureCause(serverName: string, message: string): string {
+  const raw = message.trim()
+  const timeoutAt = raw.indexOf("did not initialize within ")
+  if (timeoutAt >= 0) {
+    const from = timeoutAt + 26
+    const to = digitsAt(raw, from)
+    if (to > from && raw.slice(to, to + 2) == "ms") {
+      const ms = parseInt(raw.slice(from, to)) ?? 0
+      return prompts.lspDidNotStartWithin(secondsOf(ms))
+    }
+  }
+  const repeatedAt = raw.indexOf("did not start (")
+  if (repeatedAt >= 0) {
+    const from = repeatedAt + 15
+    const to = digitsAt(raw, from)
+    const rest = raw.slice(to)
+    for (const tail of [" attempts this session): ", " attempt this session): "]) {
+      if (to > from && rest.startsWith(tail)) {
+        return rest.slice(tail.length).trim()
+      }
+    }
+  }
+  const prefix = `LSP server ${serverName} `
+  let stripped = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw
+  const lower = stripped.toLowerCase()
+  if (lower.startsWith("failed to start")) {
+    stripped = stripped.slice(15)
+    if (stripped.startsWith(":")) {
+      stripped = stripped.slice(1)
+    }
+    stripped = stripped.trimStart()
+  }
+  if (stripped.startsWith("crashed")) {
+    stripped = `exited${stripped.slice(7)}`
+  }
+  return stripped.trim()
+}
+
+function missingRustAnalyzerComponent(cause: string): bool {
+  const lower = cause.toLowerCase()
+  return lower.includes("unknown binary 'rust-analyzer' in ") || lower.includes("unknown binary \"rust-analyzer\" in ")
+}
+
+function remedyForLanguageServer(s: lspServerManager.Server, path: string, cause: string, cwd: string): string uses files {
+  const language = serverLanguage(s, path)
+  if (language == "Rust" && missingRustAnalyzerComponent(cause)) {
+    return prompts.LSP_REMEDY_RUST_COMPONENT
+  }
+  if (language == "TypeScript" || language == "JavaScript") {
+    const typecheck = typecheckCommand(cwd)
+    if (mentionsMissingTypescript(cause)) {
+      return prompts.lspRemedyInstallTypescript(typecheck)
+    }
+    return prompts.lspRemedyTypecheck(typecheck)
+  }
+  return prompts.lspRemedyOwnTooling(language)
+}
+
+function unclaimedCause(extension: string, cwd: string): Unclaimed uses files, shell {
+  if (TS_EXTENSIONS.includes(extension)) {
+    const typecheck = typecheckCommand(cwd)
+    const probe = builtinServers.probeBuiltinTsServer(cwd)
+    return { cause: probe.reason, remedy: prompts.lspRemedyInstallTypescript(typecheck) }
+  }
+  return { cause: prompts.lspNoClaimant(extension), remedy: "" }
+}

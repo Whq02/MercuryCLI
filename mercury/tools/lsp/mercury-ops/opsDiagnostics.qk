@@ -1,0 +1,55 @@
+function opDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpEnv): opsTypes.OpOutput uses files, shell, network, clock fails lspServerManager.LspError {
+  const display = opsShared.displayPathFor(env.cwd, env.absolutePath)
+  let got = opsPull.pulled("no-claimant")
+  try {
+    opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
+    got = opsPull.pullFileDiagnostics(w, env.absolutePath, false, -1)
+  } catch (e: lspServerManager.LspError) {
+    const primary = lspServerManager.getServerForFile(w, env.absolutePath)
+    if (e.start && primary >= 0 && !e.aborted) {
+      got = opsPull.pulled("unavailable")
+      got.failed = [{ server: w.servers[primary].name, stage: "start", cause: e.cause, start: true }]
+    } else {
+      fail e
+    }
+  }
+  if (got.kind == "no-claimant") {
+    const extension = lspServerManager.extensionOf(env.absolutePath)
+    return opsTypes.out(prompts.lspNotCheckedUnclaimed(display, extension, opsPull.remedyForUnclaimedExtension(extension, env.cwd)), 0, 0, "failed")
+  }
+  if (got.kind == "unavailable") {
+    const words = opsPull.unavailableWords(w, got.failed, env.absolutePath, env.cwd)
+    return opsTypes.out(prompts.lspNotChecked(display, words.what, words.remedy), 0, 0, "failed")
+  }
+  if (got.kind == "unsupported") {
+    return opsTypes.out(prompts.lspNotCheckedPushOnly(display, got.pushOnly.join(", "), got.pushOnly.length == 1), 0, 0, "indeterminate")
+  }
+  if (got.kind == "protocol-violation") {
+    return opsTypes.out(prompts.lspDiagnosticsIndeterminate(display, got.detail), 0, 0, "indeterminate")
+  }
+  let notes: string[] = []
+  if (got.pulledFrom.length > 0) {
+    notes.push(`pulled: ${got.pulledFrom.join(", ")}`)
+  }
+  if (got.pushed.length > 0) {
+    notes.push(`published: ${got.pushed.join(", ")}`)
+  }
+  if (got.failed.length > 0) {
+    notes.push(`not answered: ${opsPull.unavailableWords(w, got.failed, env.absolutePath, env.cwd).what}`)
+  }
+  if (got.unheard.length > 0) {
+    notes.push(`no report: ${got.unheard.join(", ")}`)
+  }
+  const sourceNote = notes.join(" · ")
+  const partly = got.failed.length > 0 || got.unheard.length > 0
+  const provenance = prompts.lspProvenance(got.kind == "fresh", got.docVersion, sourceNote)
+  if (got.items.length == 0) {
+    return opsTypes.out(partly ? prompts.lspNoDiagnosticsPartly(display, provenance) : prompts.lspClean(display, provenance), 0, 0, partly ? "indeterminate" : "succeeded")
+  }
+  const sorted = opsShared.sortDiagnostics(got.items)
+  let lines: string[] = []
+  for (const item of sorted) {
+    lines.push(`  ${opsShared.formatDiagnosticLine(display, item)}`)
+  }
+  return opsTypes.out(prompts.lspDiagnosticsFound(sorted.length, opsShared.countErrors(sorted), opsShared.countWarnings(sorted), provenance, lines.join("\n")), sorted.length, 1, "succeeded")
+}

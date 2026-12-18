@@ -1,0 +1,62 @@
+const ACTOR = "lsp"
+const REAP = "reap"
+const IDLE_STEP_MS = 40
+
+door function summon(): int uses files, shell, network, clock, random {
+  return jobs.kept(spawn run())
+}
+
+function step(mut w: lspServerManager.World) uses files, shell, network, clock {
+  let live: string[] = []
+  for (const s of w.servers) {
+    if (s.state == "running" && !s.channel.ended) {
+      live.push(s.name)
+    }
+  }
+  if (live.length == 0) {
+    clock.sleep(IDLE_STEP_MS)
+  } else {
+    const share = math.max(1, IDLE_STEP_MS / live.length)
+    for (const name of live) {
+      const i = lspServerManager.find(w, name)
+      if (i >= 0) {
+        lspClient.pump(w, i, share)
+      }
+    }
+  }
+  lspServerInstance.idle(w)
+}
+
+function run(): int uses files, shell, network, clock, random {
+  if (!rpcMail.enlist(ACTOR)) {
+    return 0
+  }
+  let w = lspServerManager.world(filesCwd.getCwd(""))
+  while (true) {
+    const letter = rpcMail.take(ACTOR)
+    if (letter != null && letter.body == REAP) {
+      lspServerManager.shutdown(w)
+      rpcMail.answer(letter.serial, "")
+    } else if (letter != null) {
+      rpcMail.unhalt(ACTOR, letter.owner)
+      rpcMail.answer(letter.serial, lspCall.serve(w, letter.owner, letter.body))
+    } else {
+      step(w)
+    }
+  }
+  return 0
+}
+
+function ask(owner: string, body: string, seat: string): string uses files, shell, network, clock, random {
+  const serial = rpcMail.post(ACTOR, owner, body)
+  if (!rpcMail.alive(ACTOR)) {
+    summon()
+  }
+  return rpcMail.wait(ACTOR, owner, serial, seat)
+}
+
+function reap() uses files, shell, network, clock, random {
+  if (rpcMail.alive(ACTOR)) {
+    rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", REAP), "")
+  }
+}

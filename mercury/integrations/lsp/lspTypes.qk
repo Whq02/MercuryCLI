@@ -1,0 +1,182 @@
+const CONFIG_KEYS = ["command", "args", "extensionToLanguage", "transport", "env", "initializationOptions", "settings", "workspaceFolder", "startupTimeout", "shutdownTimeout", "requestTimeout", "restartOnCrash", "maxRestarts", "disabled", "diagnosticsOnly", "idleTimeoutMs", "rootMarkers"]
+
+type ServerConfig = {
+  command: string,
+  args: string[],
+  extensionToLanguage: Map<string, string>,
+  transport: string,
+  env: Map<string, string>,
+  initializationOptions: json.Value,
+  settings: json.Value,
+  workspaceFolder: string,
+  startupTimeout: int,
+  shutdownTimeout: int,
+  requestTimeout: int,
+  restartOnCrash: bool,
+  maxRestarts: int,
+  disabled: bool,
+  diagnosticsOnly: bool,
+  idleTimeoutMs: int,
+  rootMarkers: string[],
+  source: string,
+  pullIsPush: bool
+}
+
+function blank(command: string, args: string[], extensionToLanguage: Map<string, string>, source: string): ServerConfig {
+  return {
+    command,
+    args,
+    extensionToLanguage,
+    transport: "stdio",
+    env: new Map(),
+    initializationOptions: null,
+    settings: null,
+    workspaceFolder: "",
+    startupTimeout: 0,
+    shutdownTimeout: 0,
+    requestTimeout: 0,
+    restartOnCrash: true,
+    maxRestarts: -1,
+    disabled: false,
+    diagnosticsOnly: false,
+    idleTimeoutMs: 0,
+    rootMarkers: [],
+    source,
+    pullIsPush: false
+  }
+}
+
+function positive(v: json.Value): int {
+  return v != null && v.kind == "int" && v > 0 ? v : -1
+}
+
+function strings(v: json.Value): string[] | null {
+  if (v == null || v.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const item of v) {
+    if (item == null || item.kind != "string" || item == "") {
+      return null
+    }
+    out.push(item)
+  }
+  return out
+}
+
+function absoluteCommand(command: string): bool {
+  return command.startsWith("/") || command.length >= 3 && command[1] == ":" && (command[2] == "\\" || command[2] == "/") || command.startsWith("\\\\")
+}
+
+function readConfig(given: json.Value, source: string): ServerConfig | null {
+  if (given == null || given.kind != "map") {
+    return null
+  }
+  for (const key of given.keys()) {
+    if (!CONFIG_KEYS.includes(key)) {
+      return null
+    }
+  }
+  const command = given.get("command") ?? null
+  if (command == null || command.kind != "string" || command == "" || command.includes(" ") && !absoluteCommand(command)) {
+    return null
+  }
+  let args: string[] = []
+  const rawArgs = given.get("args") ?? null
+  if (rawArgs != null) {
+    const read = strings(rawArgs)
+    if (read == null) {
+      return null
+    }
+    args = read
+  }
+  const map = given.get("extensionToLanguage") ?? null
+  if (map == null || map.kind != "map" || map.size == 0) {
+    return null
+  }
+  let extensions: Map<string, string> = new Map()
+  for (const [ext, language] of map) {
+    if (ext.length < 2 || !ext.startsWith(".") || language == null || language.kind != "string" || language == "") {
+      return null
+    }
+    extensions.set(ext, language)
+  }
+  let config = blank(command, args, extensions, source)
+  const transport = given.get("transport") ?? null
+  if (transport != null) {
+    if (transport.kind != "string" || transport != "stdio" && transport != "socket") {
+      return null
+    }
+    config.transport = transport
+  }
+  const env = given.get("env") ?? null
+  if (env != null) {
+    if (env.kind != "map") {
+      return null
+    }
+    for (const [name, value] of env) {
+      if (value == null || value.kind != "string") {
+        return null
+      }
+      config.env.set(name, value)
+    }
+  }
+  config.initializationOptions = given.get("initializationOptions") ?? null
+  config.settings = given.get("settings") ?? null
+  const folder = given.get("workspaceFolder") ?? null
+  if (folder != null) {
+    if (folder.kind != "string") {
+      return null
+    }
+    config.workspaceFolder = folder
+  }
+  for (const key of ["startupTimeout", "shutdownTimeout", "requestTimeout", "idleTimeoutMs"]) {
+    const v = given.get(key) ?? null
+    if (v != null) {
+      const n = positive(v)
+      if (n < 0) {
+        return null
+      }
+      if (key == "startupTimeout") {
+        config.startupTimeout = n
+      } else if (key == "shutdownTimeout") {
+        config.shutdownTimeout = n
+      } else if (key == "requestTimeout") {
+        config.requestTimeout = n
+      } else {
+        config.idleTimeoutMs = n
+      }
+    }
+  }
+  const restarts = given.get("maxRestarts") ?? null
+  if (restarts != null) {
+    if (restarts.kind != "int" || restarts < 0) {
+      return null
+    }
+    config.maxRestarts = restarts
+  }
+  for (const key of ["restartOnCrash", "disabled", "diagnosticsOnly"]) {
+    const v = given.get(key) ?? null
+    if (v != null) {
+      if (v.kind != "bool") {
+        return null
+      }
+      if (key == "restartOnCrash") {
+        config.restartOnCrash = v
+      } else if (key == "disabled") {
+        config.disabled = v
+      } else {
+        config.diagnosticsOnly = v
+      }
+    }
+  }
+  const markers = given.get("rootMarkers") ?? null
+  if (markers != null) {
+    const read = strings(markers)
+    if (read == null) {
+      return null
+    }
+    config.rootMarkers = read
+  }
+  return config
+}

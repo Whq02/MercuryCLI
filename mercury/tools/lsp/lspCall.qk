@@ -1,0 +1,428 @@
+const MAX_ANALYZABLE_FILE_BYTES = 10000000
+const WORKSPACE_SYMBOL_DEFAULT_LIMIT = 50
+const WORKSPACE_SYMBOL_MAX_LIMIT = 200
+const CHECK_IGNORE_BATCH = 50
+const CHECK_IGNORE_TIMEOUT_MS = 5000
+
+type Letter = { tool: string, input: json.Value, seat: string, cwd: string, id: string }
+
+type Answer = { result: string, outcome: string, output: json.Value }
+
+let notedInvalid = ""
+
+door function consumeInvalidLspServersNote(): string uses shell, network {
+  const note = builtinServers.mercuryLspServersInvalidNote()
+  if (note == null) {
+    notedInvalid = ""
+    return ""
+  }
+  if (notedInvalid == note) {
+    return ""
+  }
+  notedInvalid = note
+  return ` ${note}`
+}
+
+function settled(operation: string, result: string, filePath: string, outcome: string, resultCount: int, fileCount: int): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  out.set("operation", operation)
+  out.set("result", result)
+  out.set("filePath", filePath)
+  if (resultCount >= 0) {
+    out.set("resultCount", resultCount)
+  }
+  if (fileCount >= 0) {
+    out.set("fileCount", fileCount)
+  }
+  out.set("outcome", outcome)
+  return out
+}
+
+function failed(operation: string, result: string, filePath: string): Map<string, json.Value> {
+  return settled(operation, result, filePath, "failed", -1, -1)
+}
+
+function serve(mut w: lspServerManager.World, owner: string, body: string): string uses files, shell, network, clock, random {
+  const letter = json.parse<Letter>(body) catch {
+    return ""
+  }
+  w.owner = owner
+  w.seat = letter.seat
+  w.call += 1
+  if (w.initState == "not-started") {
+    lspServerManager.initialize(w)
+    w.initState = "success"
+  }
+  const input = lspSchemas.read(letter.input)
+  const own = lspSchemas.scoped(letter.tool, input)
+  const readOp = input.operation ?? ""
+  let output: Map<string, json.Value> = new Map()
+  if (letter.tool == "LspRead" && (readOp == "impact" || readOp == "check")) {
+    output = failed(readOp, prompts.lspNotBuiltYet(readOp, readOp == "impact" ? "tools/lsp/workspace/impact" : "tools/lsp/workspace/check"), readOp == "impact" ? own.filePath ?? "" : "")
+  } else {
+    const operation = metaLsp.lspEngineOperation(letter.tool, own.operation ?? "", own.paths, own.line, own.organizeImports)
+    output = runLspOperation(w, letter, own, operation)
+    if (letter.tool == "LspRead") {
+      output.set("operation", readOp)
+    }
+  }
+  const result = output.get("result") ?? null
+  const outcome = output.get("outcome") ?? null
+  const answer: Answer = { result: result != null && result.kind == "string" ? result : "", outcome: outcome != null && outcome.kind == "string" ? outcome : "", output }
+  return json.stringify(answer)
+}
+
+function startFailure(w: lspServerManager.World, e: lspServerManager.LspError, operation: string, filePath: string, path: string, cwd: string): Map<string, json.Value> | null uses files {
+  if (!e.start) {
+    return null
+  }
+  const i = lspServerManager.find(w, e.server)
+  let title = prompts.lspTheLanguageServer(e.server)
+  let remedy = ""
+  if (i >= 0) {
+    title = failureWords.serverTitle(w.servers[i], path)
+    remedy = failureWords.remedyForLanguageServer(w.servers[i], path, e.cause, cwd)
+  }
+  return failed(operation, prompts.lspStartFailed(operation, title, e.cause, remedy), filePath)
+}
+
+function operationFailure(w: lspServerManager.World, e: lspServerManager.LspError, operation: string, filePath: string, absolutePath: string, cwd: string): Map<string, json.Value> uses files {
+  const start = startFailure(w, e, operation, filePath, absolutePath, cwd)
+  if (start != null) {
+    return start
+  }
+  return failed(operation, prompts.lspOperationFailed(operation, e.message), filePath)
+}
+
+function unclaimedFileResult(operation: string, filePath: string, absolutePath: string, cwd: string): Map<string, json.Value> uses files, shell, network {
+  let ext = lspServerManager.extensionOf(absolutePath)
+  if (ext == "") {
+    ext = paths.basename(filesPath.style(), absolutePath)
+  }
+  const unclaimed = failureWords.unclaimedCause(ext, cwd)
+  return failed(operation, prompts.lspUnclaimed(operation, ext, unclaimed.cause, unclaimed.remedy, consumeInvalidLspServersNote()), filePath)
+}
+
+function gitignoredPathSet(candidates: string[], cwd: string): string[] uses files, shell, network {
+  let unique: string[] = []
+  for (const p of candidates) {
+    if (p.length > 0 && !unique.includes(p)) {
+      unique.push(p)
+    }
+  }
+  let ignored: string[] = []
+  let i = 0
+  while (i < unique.length) {
+    const batch = unique.slice(i, i + CHECK_IGNORE_BATCH)
+    i += CHECK_IGNORE_BATCH
+    try {
+      const out = shell.run(`cd ${shellQuote.quote([cwd])} && git check-ignore -- ${shellQuote.quote(batch)} 2>/dev/null </dev/null`, CHECK_IGNORE_TIMEOUT_MS)
+      if (out.code == 0 && out.stdout != "") {
+        for (const raw of out.stdout.split("\n")) {
+          const line = raw.trim()
+          if (line != "") {
+            ignored.push(line)
+            ignored.push(paths.join(filesPath.style(), cwd, line))
+          }
+        }
+      }
+    } catch (e: shell.TimedOut) {
+    }
+  }
+  return ignored
+}
+
+function filterGitignored(locations: json.Value[], cwd: string, symbols: bool): json.Value[] uses files, shell, network {
+  if (locations.length == 0) {
+    return locations
+  }
+  let candidates: string[] = []
+  for (const loc of locations) {
+    const uri = symbols ? wirecore.text(wirecore.at(loc, "location"), "uri") : lspFormatters.locationUri(loc)
+    if (uri != "") {
+      candidates.push(lspFormatters.uriToPath(uri))
+    }
+  }
+  const ignored = gitignoredPathSet(candidates, cwd)
+  if (ignored.length == 0) {
+    return locations
+  }
+  let kept: json.Value[] = []
+  for (const loc of locations) {
+    const uri = symbols ? wirecore.text(wirecore.at(loc, "location"), "uri") : lspFormatters.locationUri(loc)
+    if (uri == "") {
+      kept.push(loc)
+      continue
+    }
+    const filePath = lspFormatters.uriToPath(uri)
+    if (!ignored.includes(filePath) && !ignored.includes(paths.join(filesPath.style(), cwd, filePath))) {
+      kept.push(loc)
+    }
+  }
+  return kept
+}
+
+function locationCounts(uris: string[]): int[] {
+  let unique: string[] = []
+  let valid = 0
+  for (const uri of uris) {
+    if (uri == "") {
+      continue
+    }
+    valid += 1
+    if (!unique.includes(uri)) {
+      unique.push(uri)
+    }
+  }
+  return [valid, unique.length]
+}
+
+function countTree(nodes: json.Value[]): int {
+  let total = 0
+  for (const node of nodes) {
+    total += 1 + countTree(wirecore.list(node, "children"))
+  }
+  return total
+}
+
+function runWorkspaceSymbolOp(mut w: lspServerManager.World, input: lspSchemas.Input, filePath: string, absolutePath: string, cwd: string): Map<string, json.Value> uses files, shell, network, clock {
+  const query = input.query ?? ""
+  let server = -1
+  let target = ""
+  if (absolutePath != "") {
+    server = lspServerManager.getServerForFile(w, absolutePath)
+    if (server < 0) {
+      return unclaimedFileResult("workspaceSymbol", filePath, absolutePath, cwd)
+    }
+    target = absolutePath
+  } else {
+    const chosen = firstCallServer.workspaceSymbolServer(w, query, cwd)
+    if (chosen == null) {
+      return failed("workspaceSymbol", prompts.lspNoServerConfigured(consumeInvalidLspServersNote()), filePath)
+    }
+    server = chosen.server
+    target = chosen.path
+  }
+  const name = w.servers[server].name
+  try {
+    firstCallServer.ensureStarted(w, server)
+    let response: json.Value = null
+    if (absolutePath != "") {
+      response = lspServerManager.sendRequest(w, absolutePath, "workspace/symbol", `{"query":${json.stringify(query)}}`).value
+    } else {
+      response = lspServerInstance.sendRequest(w, lspServerManager.find(w, name), "workspace/symbol", `{"query":${json.stringify(query)}}`)
+    }
+    let raw: json.Value[] | null = null
+    if (response != null && response.kind == "list") {
+      raw = response
+    } else {
+      const symbols = wirecore.at(response, "symbols")
+      if (symbols != null && symbols.kind == "list") {
+        raw = symbols
+      }
+    }
+    if (raw == null) {
+      return settled("workspaceSymbol", prompts.lspNoSymbolsFor(query), filePath, "no-change", 0, 0)
+    }
+    const incomplete = wirecore.at(response, "incompleteError")
+    const filtered = filterGitignored(raw, cwd, true)
+    const limit = math.min(input.limit ?? WORKSPACE_SYMBOL_DEFAULT_LIMIT, WORKSPACE_SYMBOL_MAX_LIMIT)
+    const bounded = lspFormatters.boundWorkspaceSymbols(filtered, limit)
+    let notes: string[] = [lspFormatters.formatWorkspaceSymbolResult(bounded.shown, cwd)]
+    if (bounded.truncated) {
+      notes.push(prompts.lspShowingSymbols(bounded.shown.length, bounded.total, WORKSPACE_SYMBOL_MAX_LIMIT))
+    }
+    if (incomplete != null && incomplete.kind == "string") {
+      notes.push(prompts.lspSymbolsIncomplete(incomplete))
+    }
+    const formatted = notes.join("\n\n")
+    if (filtered.length == 0) {
+      return settled("workspaceSymbol", formatted, filePath, "no-change", 0, 0)
+    }
+    let uris: string[] = []
+    for (const sym of bounded.shown) {
+      uris.push(wirecore.text(wirecore.at(sym, "location"), "uri"))
+    }
+    const counts = locationCounts(uris)
+    return settled("workspaceSymbol", formatted, filePath, "succeeded", counts[0], counts[1])
+  } catch (e: lspServerManager.LspError) {
+    const start = startFailure(w, e, "workspaceSymbol", filePath, target, cwd)
+    if (start != null) {
+      return start
+    }
+    return failed("workspaceSymbol", prompts.lspWorkspaceSymbolFailed(query, e.message), filePath)
+  }
+}
+
+function positionParams(uri: string, input: lspSchemas.Input): string {
+  return `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${(input.line ?? 1) - 1},"character":${(input.character ?? 1) - 1}}}`
+}
+
+function bridged(mut w: lspServerManager.World, letter: Letter, input: lspSchemas.Input, operation: string, filePath: string, absolutePath: string, cwd: string): Map<string, json.Value> uses files, shell, network, clock, random {
+  if (!mercuryLsp.mercuryLspEnabled()) {
+    return failed(operation, prompts.lspBridgeDisabled(letter.tool), filePath)
+  }
+  const env: opsTypes.OpEnv = { input, operation, filePath, line: input.line ?? 1, character: input.character ?? 1, absolutePath, cwd, seat: letter.seat, allowed: true }
+  let oldName: string | null = null
+  const line = input.line
+  const character = input.character
+  if (operation == "rename" && line != null && character != null) {
+    oldName = symbolAtPosition.getSymbolAtPosition(filePath, line - 1, character - 1, cwd)
+  }
+  try {
+    const op = mercuryOps.runMercuryLspOp(w, env, letter.id)
+    const lower = op.result.toLowerCase()
+    const resultText = op.outcome == "failed" && lower.includes("no language server") ? `${op.result}${consumeInvalidLspServersNote()}` : op.result
+    let out: Map<string, json.Value> = new Map()
+    out.set("operation", operation)
+    out.set("result", resultText)
+    out.set("filePath", filePath)
+    if (oldName != null) {
+      out.set("oldName", oldName)
+    }
+    if (op.resultCount >= 0) {
+      out.set("resultCount", op.resultCount)
+    }
+    if (op.fileCount >= 0) {
+      out.set("fileCount", op.fileCount)
+    }
+    if (op.applied >= 0) {
+      out.set("applied", op.applied == 1)
+    }
+    out.set("outcome", op.outcome)
+    if (op.changeView != null) {
+      out.set("changeView", op.changeView)
+    }
+    if (op.edits != null) {
+      out.set("edits", op.edits)
+    }
+    if (op.omittedEdits > 0) {
+      out.set("omittedEdits", op.omittedEdits)
+    }
+    if (op.plan != "") {
+      out.set("plan", op.plan)
+    }
+    return out
+  } catch (e: mercuryOps.NotYet) {
+    return failed(operation, prompts.lspNotBuiltYet(e.operation, e.waits), filePath)
+  } catch (e: lspServerManager.LspError) {
+    return operationFailure(w, e, operation, filePath, absolutePath, cwd)
+  }
+}
+
+function runLspOperation(mut w: lspServerManager.World, letter: Letter, input: lspSchemas.Input, operation: string): Map<string, json.Value> uses files, shell, network, clock, random {
+  const cwd = letter.cwd
+  const filePath = input.filePath ?? ""
+  const absolutePath = filePath != "" ? hostPaths.foldDriveCase(filesPath.expandPath(filePath, cwd)) : ""
+  if (mercuryOps.BRIDGE_OPERATIONS.includes(operation)) {
+    return bridged(w, letter, input, operation, filePath, absolutePath, cwd)
+  }
+  lspServerManager.revalidateOpenDocuments(w)
+  if (operation == "workspaceSymbol") {
+    return runWorkspaceSymbolOp(w, input, filePath, absolutePath, cwd)
+  }
+  try {
+    if (!lspServerManager.isFileOpen(w, absolutePath)) {
+      let content = ""
+      try {
+        const info = files.stat(absolutePath)
+        if (info.size > MAX_ANALYZABLE_FILE_BYTES) {
+          const tenths = (info.size + 50000) / 100000
+          return failed(operation, prompts.lspFileTooLarge(`${tenths / 10}.${tenths % 10}`), filePath)
+        }
+        content = files.read(absolutePath)
+      } catch (e: NotFound) {
+        return failed(operation, prompts.lspOperationFailed(operation, prompts.lspNoSuchFile("open", absolutePath)), filePath)
+      } catch (e: Denied) {
+        return failed(operation, prompts.lspOperationFailed(operation, prompts.lspNoAccess("open", absolutePath)), filePath)
+      }
+      lspDiagnosticRegistry.claimDiagnosticsLook(w, absolutePath, letter.seat)
+      lspServerManager.openFile(w, absolutePath, content)
+    }
+    const uri = hostPaths.pathToFileURL(absolutePath)
+    let method = ""
+    let params = positionParams(uri, input)
+    if (operation == "goToDefinition") {
+      method = "textDocument/definition"
+    } else if (operation == "findReferences") {
+      method = "textDocument/references"
+      params = `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${(input.line ?? 1) - 1},"character":${(input.character ?? 1) - 1}},"context":{"includeDeclaration":true}}`
+    } else if (operation == "hover") {
+      method = "textDocument/hover"
+    } else if (operation == "documentSymbol") {
+      method = "textDocument/documentSymbol"
+      params = `{"textDocument":{"uri":${json.stringify(uri)}}}`
+    } else if (operation == "goToImplementation") {
+      method = "textDocument/implementation"
+    } else if (operation == "incomingCalls" || operation == "outgoingCalls") {
+      method = "textDocument/prepareCallHierarchy"
+    } else {
+      return failed(operation, prompts.lspOperationFailed(operation, prompts.lspNoBaseMapping(operation)), filePath)
+    }
+    const answer = lspServerManager.sendRequest(w, absolutePath, method, params)
+    if (!answer.claimed) {
+      return unclaimedFileResult(operation, filePath, absolutePath, cwd)
+    }
+    const response = answer.value
+    if (operation == "incomingCalls" || operation == "outgoingCalls") {
+      let prepared: json.Value[] = []
+      if (response != null && response.kind == "list") {
+        prepared = response
+      } else if (response != null) {
+        prepared = [response]
+      }
+      if (prepared.length == 0) {
+        return settled(operation, prompts.LSP_NO_CALL_HIERARCHY_ITEM, filePath, "no-change", 0, 0)
+      }
+      const callMethod = operation == "incomingCalls" ? "callHierarchy/incomingCalls" : "callHierarchy/outgoingCalls"
+      const calls = lspServerManager.sendRequest(w, absolutePath, callMethod, `{"item":${json.stringify(prepared[0])}}`).value
+      const list: json.Value[] = calls != null && calls.kind == "list" ? calls : []
+      let uris: string[] = []
+      for (const call of list) {
+        uris.push(wirecore.text(wirecore.at(call, operation == "incomingCalls" ? "from" : "to"), "uri"))
+      }
+      const counts = locationCounts(uris)
+      const result = operation == "incomingCalls" ? lspFormatters.formatIncomingCallsResult(list, cwd) : lspFormatters.formatOutgoingCallsResult(list, cwd)
+      return settled(operation, result, filePath, "succeeded", counts[0], counts[1])
+    }
+    if (operation == "goToDefinition" || operation == "goToImplementation" || operation == "findReferences") {
+      let raw: json.Value[] = []
+      if (response != null && response.kind == "list") {
+        raw = response
+      } else if (response != null && operation != "findReferences") {
+        raw = [response]
+      }
+      const locations = filterGitignored(raw, cwd, false)
+      let snippets: Map<int, string> = new Map()
+      if (locations.length > 0) {
+        snippets = lspFormatters.readLocationSourceLines(locations)
+      }
+      let uris: string[] = []
+      for (const loc of locations) {
+        uris.push(lspFormatters.locationUri(loc))
+      }
+      const counts = locationCounts(uris)
+      const result = operation == "findReferences" ? lspFormatters.formatFindReferencesResult(locations, cwd, snippets) : lspFormatters.formatGoToDefinitionResult(locations, cwd, snippets)
+      return settled(operation, result, filePath, "succeeded", counts[0], counts[1])
+    }
+    if (operation == "hover") {
+      const result = lspFormatters.formatHoverResult(response)
+      const has = result != prompts.LSP_NO_HOVER
+      return settled(operation, result, filePath, "succeeded", has ? 1 : 0, has ? 1 : 0)
+    }
+    let symbols: json.Value[] | null = null
+    if (response != null && response.kind == "list") {
+      symbols = response
+    }
+    const result = lspFormatters.formatDocumentSymbolResult(symbols, cwd)
+    let resultCount = 0
+    let fileCount = 0
+    if (symbols != null && symbols.length > 0) {
+      fileCount = 1
+      resultCount = wirecore.at(symbols[0], "location") != null ? symbols.length : countTree(symbols)
+    }
+    return settled(operation, result, filePath, "succeeded", resultCount, fileCount)
+  } catch (e: lspServerManager.LspError) {
+    return operationFailure(w, e, operation, filePath, absolutePath, cwd)
+  }
+}

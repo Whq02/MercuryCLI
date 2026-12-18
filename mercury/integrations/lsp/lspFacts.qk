@@ -1,0 +1,11 @@
+function isLspToolMounted(): bool uses files, shell {
+  if (!mercuryLsp.mercuryLspEnabled()) {
+    return false
+  }
+  for (const row of lspConfig.getAllLspServers(filesCwd.getCwd(""))) {
+    if (row.config.command != "" && row.config.extensionToLanguage.size > 0) {
+      return true
+    }
+  }
+  return false
+}

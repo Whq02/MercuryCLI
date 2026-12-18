@@ -1,0 +1,17 @@
+type OpEnv = { input: lspSchemas.Input, operation: string, filePath: string, line: int, character: int, absolutePath: string, cwd: string, seat: string, allowed: bool }
+
+type OpOutput = {
+  result: string,
+  resultCount: int,
+  fileCount: int,
+  applied: int,
+  outcome: string,
+  changeView: json.Value,
+  edits: json.Value,
+  omittedEdits: int,
+  plan: string
+}
+
+function out(result: string, resultCount: int, fileCount: int, outcome: string): OpOutput {
+  return { result, resultCount, fileCount, applied: -1, outcome, changeView: null, edits: null, omittedEdits: 0, plan: "" }
+}

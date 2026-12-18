@@ -1,0 +1,145 @@
+const HEX = "0123456789ABCDEF"
+
+function foldDriveCase(path: string): string {
+  if (path.length >= 3 && path[0] >= "a" && path[0] <= "z" && path[1] == ":" && (path[2] == "\\" || path[2] == "/")) {
+    return `${path[0].toUpperCase()}${path.slice(1)}`
+  }
+  return path
+}
+
+function schemed(text: string): bool {
+  let i = 0
+  while (i < text.length) {
+    const c = text[i]
+    const letter = c >= "a" && c <= "z" || c >= "A" && c <= "Z"
+    const other = c >= "0" && c <= "9" || c == "+" || c == "." || c == "-"
+    if (c == ":") {
+      return i >= 2
+    }
+    if (!(letter || i > 0 && other)) {
+      return false
+    }
+    i += 1
+  }
+  return false
+}
+
+function resolved(path: string): string uses files, shell {
+  const system = filesPath.style()
+  if (paths.isAbsolute(system, path)) {
+    return paths.normalize(system, path)
+  }
+  return paths.join(system, filesCwd.getCwd(""), path)
+}
+
+function documentPath(uriOrPath: string): string uses files, shell {
+  if (!uriOrPath.toLowerCase().startsWith("file:")) {
+    return schemed(uriOrPath) ? uriOrPath : foldDriveCase(resolved(uriOrPath))
+  }
+  const path = fileURLToPath(uriOrPath)
+  return path == null ? uriOrPath : foldDriveCase(path)
+}
+
+function documentUri(path: string): string uses files, shell {
+  return pathToFileURL(documentPath(path))
+}
+
+function escaped(b: int): string {
+  return `%${HEX[b >> 4]}${HEX[b & 15]}`
+}
+
+function pathToFileURL(path: string): string uses files, shell {
+  let full = resolved(path)
+  if ((path.endsWith("/") || files.system() == "windows" && path.endsWith("\\")) && !full.endsWith("/")) {
+    full = `${full}/`
+  }
+  if (files.system() == "windows") {
+    full = `/${full.split("\\").join("/")}`
+  }
+  let out = "file://"
+  for (const b of full.bytes()) {
+    const c = String.fromCharCode(b)
+    if (b < 33 || b > 126 || c == "\"" || c == "#" || c == "%" || c == "<" || c == ">" || c == "?" || c == "`" || c == "{" || c == "}" || c == "\\" && files.system() != "windows") {
+      out = `${out}${escaped(b)}`
+    } else {
+      out = `${out}${c}`
+    }
+  }
+  return out
+}
+
+function hexValue(c: string): int {
+  const code = c.charCodeAt(0)
+  if (code >= 48 && code <= 57) {
+    return code - 48
+  }
+  if (code >= 65 && code <= 70) {
+    return code - 55
+  }
+  if (code >= 97 && code <= 102) {
+    return code - 87
+  }
+  return -1
+}
+
+function percentDecoded(text: string): string | null {
+  let bytes: int[] = []
+  let i = 0
+  while (i < text.length) {
+    if (text[i] == "%") {
+      if (i + 2 >= text.length) {
+        return null
+      }
+      const hi = hexValue(text[i + 1])
+      const lo = hexValue(text[i + 2])
+      if (hi < 0 || lo < 0) {
+        return null
+      }
+      bytes.push(hi * 16 + lo)
+      i += 3
+    } else {
+      bytes.push(text.charCodeAt(i))
+      i += 1
+    }
+  }
+  return String.fromCharCode(...bytes)
+}
+
+function fileURLToPath(uri: string): string | null uses files {
+  if (!uri.toLowerCase().startsWith("file:")) {
+    return null
+  }
+  let rest = uri.slice(5)
+  if (!rest.startsWith("//")) {
+    return null
+  }
+  rest = rest.slice(2)
+  const slash = rest.indexOf("/")
+  const host = slash < 0 ? rest : rest.slice(0, slash)
+  let path = slash < 0 ? "/" : rest.slice(slash)
+  const cut = path.indexOf("?")
+  if (cut >= 0) {
+    path = path.slice(0, cut)
+  }
+  const hash = path.indexOf("#")
+  if (hash >= 0) {
+    path = path.slice(0, hash)
+  }
+  if (path.toLowerCase().includes("%2f") || files.system() == "windows" && path.toLowerCase().includes("%5c")) {
+    return null
+  }
+  const decoded = percentDecoded(path)
+  if (decoded == null) {
+    return null
+  }
+  if (files.system() == "windows") {
+    const drive = decoded.length >= 3 && decoded[0] == "/" && decoded[2] == ":"
+    const local = drive ? decoded.slice(1) : decoded
+    const native = local.split("/").join("\\")
+    return host != "" && host != "localhost" ? `\\\\${host}${native}` : native
+  }
+  if (host != "" && host != "localhost") {
+    return null
+  }
+  return decoded
+}

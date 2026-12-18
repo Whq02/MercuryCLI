@@ -1,0 +1,53 @@
+type Prepared = { ok: bool, files: workspaceEditApply.FileEdits[], snapshots: Map<string, string>, reason: string }
+
+function refusedPrepare(reason: string): Prepared {
+  return { ok: false, files: [], snapshots: new Map(), reason }
+}
+
+function prepareApply(mut w: lspServerManager.World, env: opsTypes.OpEnv, method: string, params: string, allowCreate: bool): Prepared uses files, shell, network, clock fails lspServerManager.LspError {
+  let snapshots: Map<string, string> = new Map()
+  for (let round = 0; round < opsShared.PREPARE_ROUNDS; round += 1) {
+    let edit: json.Value = null
+    try {
+      edit = lspServerManager.sendRequest(w, env.absolutePath, method, params).value
+    } catch (e: lspServerManager.LspError) {
+      if (e.aborted) {
+        fail e
+      }
+      return refusedPrepare(e.message)
+    }
+    const normalized = workspaceEditApply.normalizeWorkspaceEdit(edit, allowCreate)
+    if (!normalized.ok) {
+      return refusedPrepare(normalized.reason)
+    }
+    const folded = opsShared.foldFilesByPath(normalized.files)
+    let unsynced: workspaceEditApply.FileEdits[] = []
+    for (const file of folded) {
+      if (!snapshots.has(opsShared.uriToFilePath(file.uri))) {
+        unsynced.push(file)
+      }
+    }
+    if (unsynced.length == 0) {
+      return { ok: true, files: folded, snapshots, reason: "" }
+    }
+    for (const file of unsynced) {
+      const abs = opsShared.uriToFilePath(file.uri)
+      if (file.create) {
+        if (filesFile.pathExists(abs)) {
+          return refusedPrepare(prompts.lspPlannedCreateExists(opsShared.displayPathFor(env.cwd, abs)))
+        }
+        snapshots.set(abs, "")
+        continue
+      }
+      try {
+        snapshots.set(abs, opsShared.syncFileFromDisk(w, abs, env.seat))
+      } catch (e: lspServerManager.LspError) {
+        if (e.aborted) {
+          fail e
+        }
+        return refusedPrepare(prompts.lspCouldNotSync(opsShared.displayPathFor(env.cwd, abs), e.message))
+      }
+    }
+  }
+  return refusedPrepare(prompts.lspEditDidNotStabilize(opsShared.PREPARE_ROUNDS))
+}

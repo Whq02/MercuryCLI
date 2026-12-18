@@ -244,3 +244,25 @@ src/tools/kit/names/taskCreate.ts -> mercury/tools/kit/names/namesTaskCreate.qk
 src/tools/kit/names/taskGet.ts -> mercury/tools/kit/names/namesTaskGet.qk
 src/tools/kit/names/taskList.ts -> mercury/tools/kit/names/namesTaskList.qk
 src/tools/kit/names/taskUpdate.ts -> mercury/tools/kit/names/namesTaskUpdate.qk
+src/tools/lsp/lspTools.ts -> mercury/tools/lsp/lspTools.qk
+src/tools/lsp/schemas.ts -> mercury/tools/lsp/lspSchemas.qk
+src/tools/lsp/call.ts -> mercury/tools/lsp/lspCall.qk (NotYet inside: LspRead check and impact wait for tools/lsp/workspace)
+src/tools/lsp/formatters.ts -> mercury/tools/lsp/lspFormatters.qk
+src/tools/lsp/symbolAtPosition.ts -> mercury/tools/lsp/symbolAtPosition.qk
+src/tools/lsp/mercuryOps.ts -> mercury/tools/lsp/mercuryOps.qk (NotYet inside: workspaceDiagnostics, codeActions, pathRename, moveSymbol and the format family wait for their mercury-ops files)
+src/tools/lsp/mercury-ops/types.ts -> mercury/tools/lsp/mercury-ops/opsTypes.qk
+src/tools/lsp/mercury-ops/shared.ts -> mercury/tools/lsp/mercury-ops/opsShared.qk
+src/tools/lsp/mercury-ops/serverStatus.ts -> mercury/tools/lsp/mercury-ops/serverStatus.qk
+src/tools/lsp/mercury-ops/rawRequest.ts -> mercury/tools/lsp/mercury-ops/rawRequest.qk
+src/tools/lsp/mercury-ops/diagnostics.ts -> mercury/tools/lsp/mercury-ops/opsDiagnostics.qk
+src/tools/lsp/mercury-ops/pull.ts -> mercury/tools/lsp/mercury-ops/opsPull.qk
+src/tools/lsp/mercury-ops/typeDefinition.ts -> mercury/tools/lsp/mercury-ops/typeDefinition.qk
+src/tools/lsp/mercury-ops/rename.ts -> mercury/tools/lsp/mercury-ops/opsRename.qk
+src/tools/lsp/mercury-ops/prepare.ts -> mercury/tools/lsp/mercury-ops/opsPrepare.qk
+src/tools/lsp/mercury-ops/preview.ts -> mercury/tools/lsp/mercury-ops/opsPreview.qk
+src/tools/lsp/mercury-ops/apply.ts -> mercury/tools/lsp/mercury-ops/opsApply.qk
+src/tools/lsp/mercury-ops/afterWrite.ts -> mercury/tools/lsp/mercury-ops/afterWrite.qk
+src/tools/lsp/mercury-ops/readKnowledge.ts -> mercury/tools/lsp/mercury-ops/opsReadKnowledge.qk
+src/tools/lsp/mercury-ops/refactorFeedback.ts -> mercury/tools/lsp/mercury-ops/refactorFeedback.qk
+src/tools/kit/names/lsp.ts -> mercury/prompts.qk (folded)
+src/tools/kit/meta/lsp.ts -> mercury/tools/kit/meta/metaLsp.qk

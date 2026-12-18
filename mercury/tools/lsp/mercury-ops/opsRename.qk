@@ -1,0 +1,23 @@
+function opRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: string): opsTypes.OpOutput uses files, shell, network, clock, random fails lspServerManager.LspError {
+  const newName = env.input.newName ?? ""
+  let spaced = newName == ""
+  for (const c of [" ", "\t", "\n", "\r", "\u{b}", "\u{c}"]) {
+    spaced = spaced || newName.includes(c)
+  }
+  if (spaced) {
+    return opsTypes.out(prompts.lspRenameBadName(json.stringify(newName)), 0, 0, "failed")
+  }
+  opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
+  const uri = hostPaths.documentUri(env.absolutePath)
+  const params = `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${env.line - 1},"character":${env.character - 1}},"newName":${json.stringify(newName)}}`
+  const prepared = opsPrepare.prepareApply(w, env, "textDocument/rename", params, false)
+  if (!prepared.ok) {
+    let failed = opsTypes.out(prompts.lspRenameFailed(prepared.reason), 0, 0, "failed")
+    failed.applied = 0
+    return failed
+  }
+  if (env.input.apply != true) {
+    return opsPreview.previewOf(env, "rename", prepared.files, prepared.snapshots, prompts.LSP_PURPOSE_RENAME)
+  }
+  return opsApply.applyPrepared(w, env, "rename", prepared.files, prepared.snapshots, "", useId)
+}

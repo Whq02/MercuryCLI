@@ -1,0 +1,50 @@
+function opTypeDefinition(mut w: lspServerManager.World, env: opsTypes.OpEnv): opsTypes.OpOutput uses files, shell, network, clock fails lspServerManager.LspError {
+  const display = opsShared.displayPathFor(env.cwd, env.absolutePath)
+  opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
+  const uri = hostPaths.documentUri(env.absolutePath)
+  let response: json.Value = null
+  try {
+    response = lspServerManager.sendRequest(w, env.absolutePath, "textDocument/typeDefinition", `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${env.line - 1},"character":${env.character - 1}}}`).value
+  } catch (e: lspServerManager.LspError) {
+    if (opsShared.isMethodNotFoundError(e.message)) {
+      return opsTypes.out(prompts.lspNoTypeDefinitionSupport(display), 0, 0, "no-change")
+    }
+    fail e
+  }
+  let list: json.Value[] = []
+  if (response != null && response.kind == "list") {
+    list = response
+  } else if (response != null) {
+    list = [response]
+  }
+  if (list.length == 0) {
+    return opsTypes.out(prompts.lspNoTypeDefinition(display, env.line, env.character), 0, 0, "no-change")
+  }
+  const snippets = lspFormatters.readLocationSourceLines(list)
+  let rows: string[] = []
+  let displays: string[] = []
+  let total = 0
+  for (let i = 0; i < list.length; i += 1) {
+    const uriOf = lspFormatters.locationUri(list[i])
+    if (uriOf == "") {
+      continue
+    }
+    const range = lspFormatters.locationRange(list[i])
+    const locationDisplay = opsShared.displayPathFor(env.cwd, uriOf)
+    if (!displays.includes(locationDisplay)) {
+      displays.push(locationDisplay)
+    }
+    total += 1
+    if (total <= 50) {
+      rows.push(`  ${locationDisplay}:${lspFormatters.startLine(range) + 1}:${lspFormatters.startCharacter(range) + 1}`)
+      const source = snippets.get(i) ?? ""
+      if (source != "") {
+        rows.push(`    ${source}`)
+      }
+    }
+  }
+  if (total > 50) {
+    rows.push(prompts.lspMoreTypeDefinitions(total - 50))
+  }
+  return opsTypes.out(prompts.lspTypeDefinitions(total, rows.join("\n")), total, displays.length, "succeeded")
+}

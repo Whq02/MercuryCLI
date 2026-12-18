@@ -1,0 +1,43 @@
+const LSP_READ: tool.Tool = { name: "LspRead", description: prompts.LSP_READ_DESCRIPTION, schema: prompts.LSP_READ_SCHEMA, call: callRead, enabled, deferred: true, searchHint: prompts.LSP_READ_SEARCH_HINT, isReadOnly: given => readsOnly("LspRead", given) }
+const LSP_RENAME: tool.Tool = { name: "LspRename", description: prompts.LSP_RENAME_DESCRIPTION, schema: prompts.LSP_RENAME_SCHEMA, call: callRename, enabled, deferred: true, searchHint: prompts.LSP_RENAME_SEARCH_HINT, isReadOnly: given => readsOnly("LspRename", given) }
+const LSP_REQUEST: tool.Tool = { name: "LspRequest", description: prompts.LSP_REQUEST_DESCRIPTION, schema: prompts.LSP_REQUEST_SCHEMA, call: callRequest, enabled, deferred: true, searchHint: prompts.LSP_REQUEST_SEARCH_HINT, isReadOnly: given => readsOnly("LspRequest", given) }
+
+function readsOnly(name: string, given: json.Value): bool {
+  const input = lspSchemas.read(given)
+  return metaLsp.isReadOnly(name, input.operation ?? "", input.apply)
+}
+
+function enabled(): bool uses files, shell {
+  return lspFacts.isLspToolMounted()
+}
+
+door function callRead(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random {
+  return invoke("LspRead", given, use)
+}
+
+door function callRename(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random {
+  return invoke("LspRename", given, use)
+}
+
+door function callRequest(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random {
+  return invoke("LspRequest", given, use)
+}
+
+function invoke(name: string, given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random {
+  const cwd = filesCwd.getCwd(use.seat)
+  const input = lspSchemas.read(given)
+  const refusal = lspSchemas.validateInput(name, input, cwd)
+  if (refusal != "") {
+    return tool.failed(use, prompts.toolUseError(refusal))
+  }
+  if (metaLsp.lspWrites(name, input.apply) && !mercuryLsp.mercuryLspWriteOpsEnabled()) {
+    return tool.failed(use, prompts.lspWritesDisabled(name))
+  }
+  const letter: lspCall.Letter = { tool: name, input: given, seat: use.seat, cwd, id: use.id }
+  const owner = use.seat == "" ? "main" : use.seat
+  const reply = lspActor.ask(owner, json.stringify(letter), use.seat)
+  const answer = json.parse<lspCall.Answer>(reply) catch {
+    return tool.answer(use, reply)
+  }
+  return { kind: "result", id: use.id, text: answer.result, failed: answer.outcome == "failed", toolUseResult: answer.output }
+}

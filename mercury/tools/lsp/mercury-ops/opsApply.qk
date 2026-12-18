@@ -1,0 +1,215 @@
+function languageRefactor(env: opsTypes.OpEnv): bool {
+  if (env.input.refactor == null && env.operation != "moveSymbol" && env.operation != "rename") {
+    return false
+  }
+  const lower = env.absolutePath.toLowerCase()
+  for (const ext of [".rs", ".go", ".py", ".pyi", ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"]) {
+    if (lower.endsWith(ext)) {
+      return true
+    }
+  }
+  return false
+}
+
+function refused(result: string): opsTypes.OpOutput {
+  let out = opsTypes.out(result, 0, 0, "failed")
+  out.applied = 0
+  return out
+}
+
+function planRefusalOf(env: opsTypes.OpEnv, token: string, planned: opsPreview.Planned[], plannedFiles: workspaceEditApply.FileEdits[], snapshots: Map<string, string>): opsTypes.OpOutput | null uses files, shell, network, random {
+  const givenPlan = (env.input.plan ?? "").trim()
+  if (env.input.plan != null && givenPlan != "") {
+    if (givenPlan != token) {
+      return refused(prompts.lspStalePlan(givenPlan, planned.length))
+    }
+    return null
+  }
+  let unread: string[] = []
+  for (const file of plannedFiles) {
+    if (file.create) {
+      continue
+    }
+    const abs = opsShared.uriToFilePath(file.uri)
+    const touched = opsReadKnowledge.touchedLinesOf(file)
+    if (opsReadKnowledge.readKnowledgeHolds(env.seat, abs, snapshots.get(abs) ?? "", touched)) {
+      continue
+    }
+    let first = touched[0].start
+    let last = touched[0].end
+    for (const range of touched) {
+      first = math.min(first, range.start)
+      last = math.max(last, range.end)
+    }
+    unread.push(`  ${opsShared.displayPathFor(env.cwd, abs)} (lines ${first == last ? String(first) : `${first}-${last}`})`)
+  }
+  if (unread.length == 0) {
+    return null
+  }
+  if (languageRefactor(env)) {
+    let preview = opsPreview.previewOf(env, env.operation, plannedFiles, snapshots, prompts.LSP_PURPOSE_SAME_CHANGE)
+    preview.result = prompts.lspApplyNeedsPlan(unread.join("\n"), preview.result)
+    return preview
+  }
+  return refused(prompts.lspReadBeforeEdit(unread.length, unread.join("\n")))
+}
+
+function commitFailureOf(env: opsTypes.OpEnv, commit: changeSetCommit.CommitOutcome, planned: opsPreview.Planned[]): opsTypes.OpOutput | null uses files {
+  if (commit.kind == "stale") {
+    const first = commit.stalePaths.length > 0 ? commit.stalePaths[0] : planned[0].abs
+    return refused(prompts.lspDiskDrift(opsShared.displayPathFor(env.cwd, first)))
+  }
+  if (commit.kind == "cancelled" || commit.kind == "in-flight") {
+    return refused(prompts.lspAbortedBeforeCommit(commit.kind))
+  }
+  if (commit.kind == "failed-restored") {
+    return refused(prompts.lspApplyFailedRestored(commit.reason))
+  }
+  if (commit.kind == "indeterminate") {
+    let diverged: string[] = []
+    for (const p of commit.divergedPaths) {
+      diverged.push(opsShared.displayPathFor(env.cwd, p))
+    }
+    let landed: string[] = []
+    for (const p of commit.landedPaths) {
+      landed.push(opsShared.displayPathFor(env.cwd, p))
+    }
+    let out = opsTypes.out(prompts.lspApplyIndeterminate(commit.reason, diverged.join(", "), landed.join(", ")), commit.landedPaths.length, commit.landedPaths.length, "indeterminate")
+    out.applied = commit.landedPaths.length > 0 ? 1 : 0
+    return out
+  }
+  return null
+}
+
+function stabilizationNote(s: afterWrite.Stabilization): string {
+  return s.state == "fresh" || s.state == "unchanged" ? prompts.lspPostApplyDiagnostics(s.errors, s.warnings) : prompts.lspPostApplyState(s.state)
+}
+
+function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, operation: string, given: workspaceEditApply.FileEdits[], snapshots: Map<string, string>, prefix: string, useId: string): opsTypes.OpOutput uses files, shell, network, clock, random {
+  let refusals: string[] = []
+  for (const file of given) {
+    const abs = opsShared.uriToFilePath(file.uri)
+    if (ruleBook.judge("write", abs) != "") {
+      refusals.push(prompts.lspDeniedByRule(opsShared.displayPathFor(env.cwd, abs)))
+    }
+  }
+  if (refusals.length > 0) {
+    let lines: string[] = []
+    for (const r of refusals) {
+      lines.push(`  ${r}`)
+    }
+    return refused(prompts.lspApplyRefused(lines.join("\n")))
+  }
+  const set = opsPreview.planFiles(given, snapshots)
+  if (!set.ok) {
+    return refused(prompts.lspApplyAborted(set.reason))
+  }
+  let planned: opsPreview.Planned[] = []
+  for (const file of set.planned) {
+    if (file.create || file.newText != file.originalText) {
+      planned.push(file)
+    }
+  }
+  let plannedFiles: workspaceEditApply.FileEdits[] = []
+  for (const file of given) {
+    const abs = opsShared.uriToFilePath(file.uri)
+    for (const p of planned) {
+      if (p.abs == abs) {
+        plannedFiles.push(file)
+      }
+    }
+  }
+  if (planned.length == 0) {
+    let unchanged = opsTypes.out(prompts.lspNothingToWrite(operation), 0, 0, "no-change")
+    unchanged.applied = 0
+    return unchanged
+  }
+  const token = opsPreview.planTokenOf(planned)
+  const planRefusal = planRefusalOf(env, token, planned, plannedFiles, snapshots)
+  if (planRefusal != null) {
+    return planRefusal
+  }
+  for (const file of planned) {
+    fileHistory.fileHistoryTrackEdit(file.abs, useId)
+  }
+  let existing: string[] = []
+  for (const file of planned) {
+    if (!file.create) {
+      existing.push(file.abs)
+    }
+  }
+  const refactor = languageRefactor(env)
+  let baseline: Map<string, refactorFeedback.Report> = new Map()
+  if (refactor) {
+    baseline = refactorFeedback.collectFeedback(w, existing, false)
+  }
+  let targets: changeSetCommit.CommitTarget[] = []
+  for (const p of planned) {
+    targets.push({ canonicalPath: p.abs, originalDigest: hash.sha256Hex(p.create ? "" : p.originalText), plannedDigest: hash.sha256Hex(p.newText), originalBytes: p.create ? "" : p.originalText, plannedBytes: p.newText, kind: p.create ? "create" : "write" })
+  }
+  const owner = env.seat
+  const commit = changeSetCommit.runTextChangeSetCommit({ ownerKey: owner, source: "lsp", planDigest: changeSetCommit.commitPlanDigest(targets), targets })
+  const failure = commitFailureOf(env, commit, planned)
+  if (failure != null) {
+    return failure
+  }
+  let writes: afterWrite.Write[] = []
+  for (const p of planned) {
+    try {
+      fileStateCache.set(env.seat, p.abs, fileStateCache.held(p.newText, files.stat(p.abs).modified / 1000000, null, null, false, false))
+    } catch (e: NotFound | Denied) {
+    }
+    snapshotRing.rememberAnchoredSnapshot(owner, snapshotAnchor.mintFileAnchor(p.newText), p.newText, p.abs, clock.now())
+    seenLines.dropSeenLines(owner, p.abs)
+    let before: string | null = null
+    if (!p.create) {
+      before = p.originalText
+    }
+    writes.push({ absolutePath: p.abs, newText: p.newText, before })
+  }
+  const syncs = afterWrite.syncServersAfterWrites(w, writes, env.seat)
+  let syncFailures: string[] = []
+  for (let i = 0; i < syncs.length; i += 1) {
+    if (!syncs[i].ok) {
+      syncFailures.push(`${opsShared.displayPathFor(env.cwd, planned[i].abs)}: ${syncs[i].reason}`)
+    }
+  }
+  let lead = prefix
+  let note = ""
+  if (refactor) {
+    let written: string[] = []
+    for (const p of planned) {
+      written.push(p.abs)
+    }
+    const summary = refactorFeedback.feedbackSummary(env.cwd, baseline, refactorFeedback.collectFeedback(w, written, true))
+    lead = `${summary.lead}${prefix}`
+    note = summary.text
+  } else {
+    note = stabilizationNote(afterWrite.awaitDiagnosticStabilization(w, planned[0].abs))
+  }
+  let totalEdits = 0
+  for (const p of planned) {
+    totalEdits += p.editCount
+  }
+  const rows = opsPreview.editRowsJson(env.cwd, plannedFiles, snapshots)
+  if (syncFailures.length > 0) {
+    let out = opsTypes.out(prompts.lspAppliedSyncUnconfirmed(lead, syncFailures.join("; "), note), totalEdits, planned.length, "indeterminate")
+    out.applied = 1
+    out.changeView = opsPreview.changeViewOf(operation, "applied", env.cwd, plannedFiles, snapshots)
+    out.edits = rows.edits
+    out.omittedEdits = rows.omitted
+    out.plan = token
+    return out
+  }
+  let fileLines: string[] = []
+  for (const p of planned) {
+    fileLines.push(`  ${opsShared.displayPathFor(env.cwd, p.abs)} (${p.editCount}${p.create ? ", created" : ""})`)
+  }
+  let out = opsTypes.out(prompts.lspApplied(lead, totalEdits, planned.length, fileLines.join("\n"), note), totalEdits, planned.length, "succeeded")
+  out.applied = 1
+  out.changeView = opsPreview.changeViewOf(operation, "applied", env.cwd, plannedFiles, snapshots)
+  out.edits = rows.edits
+  out.omittedEdits = rows.omitted
+  out.plan = token
+  return out
+}

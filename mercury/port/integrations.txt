@@ -135,3 +135,27 @@ src/integrations/skills/bundled/packedDocPage.ts -> mercury/integrations/skills/
 src/integrations/skills/bundled/loop.ts -> mercury/integrations/skills/bundled/loop.qk
 src/integrations/skills/bundled/schedule.ts -> mercury/integrations/skills/bundled/scheduleSkill.qk (the daemon line waits on daemon/control/status)
 src/integrations/lsp-family/toolFamily.ts -> mercury/integrations/lsp-family/toolFamily.qk
+src/integrations/lsp/LSPClient.ts -> mercury/integrations/lsp/lspClient.qk
+src/integrations/lsp/LSPServerInstance.ts -> mercury/integrations/lsp/lspServerInstance.qk
+src/integrations/lsp/server-instance/requests.ts -> mercury/integrations/lsp/lspServerInstance.qk (folded)
+src/integrations/lsp/server-instance/record.ts -> mercury/integrations/lsp/lspServerManager.qk (folded)
+src/integrations/lsp/server-instance/initializeParams.ts -> mercury/integrations/lsp/initializeParams.qk
+src/integrations/lsp/lspAbort.ts -> mercury/integrations/lsp/lspServerInstance.qk (folded)
+src/integrations/lsp/LSPServerManager.ts -> mercury/integrations/lsp/lspServerManager.qk
+src/integrations/lsp/serverManagerLifecycle.ts -> mercury/integrations/lsp/lspActor.qk (folded)
+src/integrations/lsp/types.ts -> mercury/integrations/lsp/lspTypes.qk
+src/integrations/lsp/lspServerConfigSchema.ts -> mercury/integrations/lsp/lspTypes.qk (folded)
+src/integrations/lsp/config.ts -> mercury/integrations/lsp/lspConfig.qk (NotYet inside: extension servers wait for integrations/extensions/load/language)
+src/integrations/lsp/builtinServers.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: mercury-ts waits for integrations/lsp/ts-sidecar, mercury-web for integrations/lsp/web-sidecar)
+src/integrations/lsp/serverCatalogue.ts -> mercury/integrations/lsp/serverCatalogue.qk
+src/integrations/lsp/clangdLane.ts -> mercury/integrations/lsp/clangdLane.qk
+src/integrations/lsp/pyrightLane.ts -> mercury/integrations/lsp/pyrightLane.qk
+src/integrations/lsp/ruffLane.ts -> mercury/integrations/lsp/ruffLane.qk
+src/integrations/lsp/mercuryLsp.ts -> mercury/integrations/lsp/mercuryLsp.qk
+src/integrations/lsp/lspFacts.ts -> mercury/integrations/lsp/lspFacts.qk
+src/integrations/lsp/failureWords.ts -> mercury/integrations/lsp/failureWords.qk
+src/integrations/lsp/firstCallServer.ts -> mercury/integrations/lsp/firstCallServer.qk
+src/integrations/lsp/publishedDiagnostics.ts -> mercury/integrations/lsp/publishedDiagnostics.qk
+src/integrations/lsp/LSPDiagnosticRegistry.ts -> mercury/integrations/lsp/lspDiagnosticRegistry.qk
+src/integrations/lsp/diagnosticTracking.ts -> mercury/integrations/lsp/diagnosticTracking.qk
+src/integrations/lsp/workspaceEditApply.ts -> mercury/integrations/lsp/workspaceEditApply.qk

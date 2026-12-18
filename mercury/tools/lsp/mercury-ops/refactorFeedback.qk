@@ -1,0 +1,105 @@
+type Report = { items: json.Value[], incomplete: bool }
+
+type Summary = { state: string, errors: int, warnings: int, lead: string, text: string }
+
+function pushOnlyNames(w: lspServerManager.World, path: string): string[] uses files {
+  let names: string[] = []
+  for (const i of lspServerManager.getServersForFile(w, path)) {
+    if (wirecore.at(w.servers[i].capabilities, "diagnosticProvider") == null) {
+      names.push(w.servers[i].name)
+    }
+  }
+  return names
+}
+
+function settledPublications(mut w: lspServerManager.World, given: string[], deadline: int) uses files, shell, network, clock {
+  let quietUntil = -1
+  let pendingBefore = -1
+  while (clock.now() < deadline) {
+    let missing = 0
+    for (const path of given) {
+      const names = pushOnlyNames(w, path)
+      for (const name of names) {
+        let heard = false
+        for (const row of lspDiagnosticRegistry.publishedReportsFor(w, path)) {
+          heard = heard || row.serverName == name && row.sinceWrite
+        }
+        if (!heard) {
+          missing += 1
+        }
+      }
+    }
+    if (missing != pendingBefore) {
+      pendingBefore = missing
+      quietUntil = missing == 0 ? clock.now() + opsShared.STABILIZE_QUIET_WINDOW_MS : -1
+    }
+    if (quietUntil > 0 && clock.now() >= quietUntil) {
+      return
+    }
+    for (let i = 0; i < w.servers.length; i += 1) {
+      if (w.servers[i].state == "running") {
+        lspClient.pump(w, i, 10)
+      }
+    }
+  }
+}
+
+function collectFeedback(mut w: lspServerManager.World, given: string[], afterWrite: bool): Map<string, Report> uses files, shell, network, clock {
+  let reports: Map<string, Report> = new Map()
+  const end = clock.now() + opsShared.STABILIZE_DEADLINE_MS
+  const settled = afterWrite && given.length > 1
+  if (settled) {
+    settledPublications(w, given, end)
+  }
+  for (const path of given) {
+    reports.set(path, { items: [], incomplete: true })
+    if (end - clock.now() <= 0) {
+      continue
+    }
+    const publishWaitMs = afterWrite && !settled ? math.max(0, end - clock.now()) : 0
+    try {
+      const report = opsPull.pullFileDiagnostics(w, path, afterWrite, publishWaitMs)
+      if (report.kind == "fresh" || report.kind == "unchanged") {
+        reports.set(path, { items: report.items, incomplete: report.failed.length > 0 || report.unheard.length > 0 })
+      }
+    } catch (e: lspServerManager.LspError) {
+      continue
+    }
+  }
+  return reports
+}
+
+function feedbackSummary(cwd: string, before: Map<string, Report>, after: Map<string, Report>): Summary uses files {
+  let details: string[] = []
+  let incomplete: string[] = []
+  let errors = 0
+  let warnings = 0
+  let added = 0
+  for (const [path, report] of after) {
+    const display = opsShared.displayPathFor(cwd, path)
+    const e = opsShared.countErrors(report.items)
+    errors += e
+    warnings += opsShared.countWarnings(report.items)
+    if (report.incomplete) {
+      incomplete.push(display)
+    }
+    const baseline = before.get(path) ?? null
+    if (baseline == null || !baseline.incomplete) {
+      added += math.max(0, e - opsShared.countErrors(baseline == null ? [] : baseline.items))
+    }
+    for (const item of opsShared.sortDiagnostics(report.items)) {
+      if (opsShared.severityOf(item) <= 2 && details.length < 40) {
+        details.push(opsShared.formatDiagnosticLine(display, item))
+      }
+    }
+  }
+  if (errors + warnings > details.length) {
+    details.push(prompts.lspMoreDiagnosticsOmitted(errors + warnings - details.length))
+  }
+  if (incomplete.length > 0) {
+    details.push(prompts.lspNotFullyChecked(incomplete.join(", ")))
+  }
+  const lead = errors > 0 ? prompts.lspAppliedWithErrors(added, errors) : ""
+  const text = [prompts.lspPostApplyDiagnosticsAcross(errors, warnings, after.size), ...details].join("\n")
+  return { state: incomplete.length > 0 ? "incomplete" : "fresh", errors, warnings, lead, text }
+}

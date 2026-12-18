@@ -499,36 +499,9 @@ function stepOp(mut w: dapClient.World, r: Picked, op: string, threadId: int | n
 }
 
 function customRequestOp(mut w: dapClient.World, i: int, method: string, args: string): debugSchema.Result uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
-  const text = pretty(dapClient.request(w, i, method, args, dapClient.REQUEST_TIMEOUT_MS), "")
+  const text = jsonPretty.pretty(dapClient.request(w, i, method, args, dapClient.REQUEST_TIMEOUT_MS))
   const clipped = text.length > 20000
   return debugSchema.result(`${method}:\n${clipped ? `${text.slice(0, 20000)}\n… (${text.length - 20000} more chars)` : text}`, "succeeded")
-}
-
-function pretty(v: json.Value, indent: string): string {
-  if (v == null) {
-    return "null"
-  }
-  if (v.kind == "list") {
-    if (v.length == 0) {
-      return "[]"
-    }
-    let items: string[] = []
-    for (const item of v) {
-      items.push(`${indent}  ${pretty(item, `${indent}  `)}`)
-    }
-    return `[\n${items.join(",\n")}\n${indent}]`
-  }
-  if (v.kind == "map") {
-    if (v.size == 0) {
-      return "{}"
-    }
-    let items: string[] = []
-    for (const [k, item] of v) {
-      items.push(`${indent}  ${json.stringify(k)}: ${pretty(item, `${indent}  `)}`)
-    }
-    return `{\n${items.join(",\n")}\n${indent}}`
-  }
-  return json.stringify(v)
 }
 
 function disconnectOp(mut w: dapClient.World, owner: string, id: string): debugSchema.Result uses files, shell, network, clock {

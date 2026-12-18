@@ -1,0 +1,49 @@
+const SUMMARY_CHAR_CAP = 4000
+const TRUNCATION_MARKER = "… [diagnostics truncated]"
+
+type Diagnostic = { message: string, severity: string, range: workspaceEditApply.Range, source: string | null, code: string | null }
+
+type DiagnosticFile = { uri: string, diagnostics: Diagnostic[] }
+
+function getSeveritySymbol(severity: string): string {
+  if (severity == "Error") {
+    return "✖"
+  }
+  if (severity == "Warning") {
+    return "⚠"
+  }
+  if (severity == "Info") {
+    return "ℹ"
+  }
+  if (severity == "Hint") {
+    return "★"
+  }
+  return "●"
+}
+
+function fileLabel(uri: string): string {
+  const segments = uri.split("/")
+  return segments.length > 1 ? segments[segments.length - 1] : uri
+}
+
+function diagnosticLine(d: Diagnostic): string {
+  const code = d.code
+  const source = d.source
+  return `  ${getSeveritySymbol(d.severity)} [${d.range.start.line + 1}:${d.range.start.character + 1}] ${d.message}${code != null ? ` [${code}]` : ""}${source != null ? ` (${source})` : ""}`
+}
+
+function formatDiagnosticsSummary(files: DiagnosticFile[]): string {
+  if (files.length == 0) {
+    return ""
+  }
+  let sections: string[] = []
+  for (const file of files) {
+    let lines = [`${fileLabel(file.uri)}:`]
+    for (const d of file.diagnostics) {
+      lines.push(diagnosticLine(d))
+    }
+    sections.push(lines.join("\n"))
+  }
+  const summary = sections.join("\n\n")
+  return summary.length <= SUMMARY_CHAR_CAP ? summary : `${summary.slice(0, SUMMARY_CHAR_CAP - TRUNCATION_MARKER.length)}${TRUNCATION_MARKER}`
+}

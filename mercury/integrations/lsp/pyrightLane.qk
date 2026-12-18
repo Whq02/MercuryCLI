@@ -1,0 +1,96 @@
+const MERCURY_PYRIGHT_SERVER_NAME = "mercury-pyright"
+const PROJECT_MARKERS = ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "Pipfile", "poetry.lock", "uv.lock", "pytest.ini", "tox.ini"]
+const ROOT_WALK_LIMIT = 12
+
+type PyrightProbe = { available: bool, source: string, entry: string, version: string, reason: string }
+
+function mercuryLspPythonEnabled(): bool uses shell {
+  return mercuryLsp.mercuryLspEnabled() && flagRegistry.flagEnabled("MERCURY_LSP_PYTHON")
+}
+
+function findPythonProjectRoot(from: string): string uses files {
+  const system = filesPath.style()
+  let dir = paths.normalize(system, from)
+  for (let depth = 0; depth < ROOT_WALK_LIMIT; depth += 1) {
+    const parent = paths.dirname(system, dir)
+    if (parent == dir) {
+      break
+    }
+    for (const marker of [...PROJECT_MARKERS, ".venv", "venv"]) {
+      if (filesFile.pathExists(paths.join(system, dir, marker))) {
+        return dir
+      }
+    }
+    dir = parent
+  }
+  return paths.normalize(system, from)
+}
+
+function resolveWorkspacePyright(root: string): PyrightProbe | null uses files {
+  const system = filesPath.style()
+  let dir = paths.normalize(system, root)
+  for (let i = 0; i < 40; i += 1) {
+    const pkgDir = paths.join(system, dir, "node_modules/pyright")
+    const entry = paths.join(system, pkgDir, "langserver.index.js")
+    if (filesFile.pathExists(entry)) {
+      let version = ""
+      try {
+        version = wirecore.text(json.parse(files.read(paths.join(system, pkgDir, "package.json"))), "version")
+      } catch (e: json.BadJson | FileError) {
+        version = ""
+      }
+      return { available: true, source: "project-local", entry, version, reason: "" }
+    }
+    const parent = paths.dirname(system, dir)
+    if (parent == dir) {
+      return null
+    }
+    dir = parent
+  }
+  return null
+}
+
+function probeBuiltinPyright(cwd: string): PyrightProbe uses files, shell {
+  const workspace = resolveWorkspacePyright(cwd)
+  if (workspace != null) {
+    return workspace
+  }
+  const onPath = programs.resolveProgramInPath("pyright-langserver", shell.env("PATH") ?? "", files.system())
+  if (onPath != null) {
+    return { available: true, source: "path", entry: onPath, version: "", reason: "" }
+  }
+  return { available: false, source: "", entry: "", version: "", reason: prompts.LSP_NO_PYRIGHT }
+}
+
+function pyrightWorkspaceConfiguration(section: string): json.Value uses files, shell {
+  if (section == "python") {
+    const selection = dapAdapters.python(filesCwd.getCwd(""))
+    let answer: Map<string, json.Value> = new Map()
+    if (selection.ok) {
+      answer.set("pythonPath", selection.command)
+    }
+    return answer
+  }
+  return null
+}
+
+function builtinPyrightServer(cwd: string): builtinServers.Named[] uses files, shell {
+  if (!mercuryLspPythonEnabled()) {
+    return []
+  }
+  const probe = probeBuiltinPyright(cwd)
+  if (!probe.available) {
+    return []
+  }
+  const node = programs.resolveProgramInPath("node", shell.env("PATH") ?? "", files.system())
+  if (probe.source != "path" && node == null) {
+    return []
+  }
+  const command = probe.source == "path" ? probe.entry : node ?? "node"
+  const args = probe.source == "path" ? ["--stdio"] : [probe.entry, "--stdio"]
+  let config = lspTypes.blank(command, args, { ".py": "python", ".pyi": "python" }, "mercury-builtin")
+  config.workspaceFolder = findPythonProjectRoot(cwd)
+  config.startupTimeout = 30000
+  config.maxRestarts = 2
+  return [{ name: MERCURY_PYRIGHT_SERVER_NAME, config }]
+}
