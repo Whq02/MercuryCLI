@@ -14,7 +14,7 @@ function valueOf(text: string): json.Value {
   }
 }
 
-function usageFacts(history: dialog.Turn[], model: string): json.Value uses files, shell, clock {
+function usageFacts(history: dialog.Turn[], model: string): json.Value uses files, shell, clock, secrets {
   const fill = contextWindowContextFill.contextFillView(history, model)
   let context: Map<string, json.Value> = new Map()
   context.set("model", str(model))
@@ -38,7 +38,51 @@ function usageFacts(history: dialog.Turn[], model: string): json.Value uses file
   out.set("unpricedTurns", num(processState.getTotalUnpricedTurns()))
   out.set("modelSpend", valueOf(json.stringify(modelSpendFacts.sessionModelSpendRows())))
   out.set("context", { kind: "map", map: context })
+  const now = clock.now()
+  const warning = limitWarning.providerLimitWarning(model, now)
+  out.set("limitWarning", warning == null ? null : valueOf(json.stringify(warning)))
+  const observed = openaiLimitState.openaiObservedUsage()
+  if (observed.windowsAtMs != null || observed.primary != null || observed.secondary != null || observed.credits != null) {
+    out.set("openaiObserved", valueOf(json.stringify(observed)))
+  }
+  const openaiWindow = openaiWindowFact.openaiWindowFact(now)
+  if (openaiWindow != null) {
+    out.set("openaiWindow", valueOf(json.stringify(openaiWindow)))
+  }
+  for (const family of ["gemini", "openrouter", "huggingface"]) {
+    const window = laneWindowFact.laneWindowFact(family, now) catch {
+      continue
+    }
+    if (window != null) {
+      out.set(`${family}Window`, valueOf(json.stringify(window)))
+    }
+  }
   return { kind: "map", map: out }
+}
+
+function missionFacts(): json.Value uses files, shell, random, clock {
+  const listed = tasks.listSessionMission() catch {
+    return { kind: "list", list: [] }
+  }
+  let rows: json.Value[] = []
+  for (const task of listed) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("id", str(task.id))
+    row.set("subject", str(textSegments.sliceHeadAtGrapheme(task.subject, 120)))
+    const active = task.activeForm
+    if (active != null) {
+      row.set("activeForm", str(textSegments.sliceHeadAtGrapheme(active, 120)))
+    }
+    row.set("status", str(task.status))
+    if (task.blocks.length > 0) {
+      row.set("blocks", { kind: "list", list: task.blocks.map(id => str(id)) })
+    }
+    if (task.blockedBy.length > 0) {
+      row.set("blockedBy", { kind: "list", list: task.blockedBy.map(id => str(id)) })
+    }
+    rows.push({ kind: "map", map: row })
+  }
+  return { kind: "list", list: rows }
 }
 
 function truth(on: bool): json.Value {
@@ -119,12 +163,18 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
     out.set("effortSent", sent == null ? null : str(sent))
   }
   out.set("spawnSwitches", valueOf(json.stringify(spawnSwitches.spawnSwitchFacts())))
+  out.set("box", valueOf(json.stringify(boxLock.boxReading())))
   const cwd = processState.getOriginalCwd()
   out.set("workspace", { kind: "map", map: { cwd: str(filesCwd.getCwd("")), originalCwd: str(cwd), projectRoot: str(cwd) } })
   out.set("queue", { kind: "list", list: queue })
   out.set("work", valueOf(json.stringify(workRoster.projectWorkRoster())))
   out.set("pauseGate", { kind: "map", map: { paused: { kind: "bool", bool: false }, parked: num(0) } })
   out.set("notices", valueOf(json.stringify(unreadLedger.noticeRows())))
+  out.set("mission", missionFacts())
+  const kit = sessionKitPin.sessionKitOf()
+  if (kit != null) {
+    out.set("kit", valueOf(json.stringify(kit)))
+  }
   const edits = sessionScheduleBridge.takePendingScheduleEdits()
   if (edits.length > 0) {
     out.set("pendingScheduleEdits", valueOf(json.stringify(edits)))
@@ -141,6 +191,10 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
     fileCheckpoints.set("undo", str(undo.messageId))
   }
   out.set("fileCheckpoints", { kind: "map", map: fileCheckpoints })
+  const store = storeHealth.transcriptStoreHealth()
+  if (store.failing) {
+    out.set("transcriptStoreFailing", str(store.sentence ?? ""))
+  }
   const tree = artifactIdentity.runningBuildTree()
   if (tree != null) {
     out.set("buildTree", str(tree))
