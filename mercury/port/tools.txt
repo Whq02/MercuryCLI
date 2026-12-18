@@ -661,3 +661,4 @@ src/tools/read/profileModel.ts -> mercury/tools/read/profileModel.qk
 src/tools/read/profileParse.ts -> mercury/tools/read/profileParse.qk
 src/tools/read/profileStream.ts -> mercury/tools/read/profileStream.qk
 src/tools/read/readProfiles.ts -> mercury/tools/read/readProfiles.qk
+src/tools/copyedit/engines/local/fit.ts -> mercury/tools/copyedit/engines/local/copyeditFit.qk

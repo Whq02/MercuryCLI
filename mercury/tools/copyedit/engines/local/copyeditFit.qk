@@ -1,0 +1,96 @@
+type CopyeditMachine = { ramBytes: int, usableBytes: int, gpuBytes?: int, gpuUsableBytes?: int, gpuEstimated?: bool, gpuContextAllowanceBytes?: int, gpuState?: localFitMachine.LocalGpuState, local: localFitMachine.LocalMachine }
+
+type CopyeditFit = { fits: bool, onCpu: bool, placement: localFitEvaluate.LocalPlacement, fitTargetMib?: int, neededBytes: int, promptCacheMib: int, sentence: string }
+
+const COPYEDIT_WINDOW = 4096
+const COPYEDIT_ROOM_SHARE = 0.5
+const COPYEDIT_PROMPT_CACHE_MAX_MIB = 0
+
+function copyeditLoad(row: copyeditEngine.CopyeditEngineRow): localFitEvaluate.LocalFitLoad {
+  let load: localFitEvaluate.LocalFitLoad = { name: row.label, weightsBytes: row.bytes, kv: { bytesPerToken: row.kvBytesPerToken }, window: COPYEDIT_WINDOW, promptCacheMaxMib: COPYEDIT_PROMPT_CACHE_MAX_MIB }
+  const onGpu = row.onGpu
+  if (onGpu != null) {
+    load.gpu = { weightsBytes: onGpu.weightsBytes, computeBytes: onGpu.computeBytes, hostBytes: onGpu.hostBytes }
+  }
+  return load
+}
+
+function readCopyeditMachine(): CopyeditMachine uses files, shell, clock, screen {
+  const platform = localEngineIdentity.nodePlatform()
+  const llama = platform != "darwin" ? localEngineMain.readLlamaFacts(null) : null
+  const llamaGpu = llama == null ? null : llama.gpu
+  const local = localFitMachine.readLocalMachineHardware(llamaGpu == null ? null : { backend: llamaGpu.backend, name: llamaGpu.name, totalBytes: llamaGpu.totalBytes, usableBytes: llamaGpu.usableBytes, freeBytes: llamaGpu.freeBytes })
+  const gpu = local.gpu
+  const usableBytes = gpu == null ? local.ramUsableBytes : gpu.kind == "unified" ? gpu.usableBytes : Math.max(gpu.usableBytes, local.ramUsableBytes)
+  let machine: CopyeditMachine = { ramBytes: local.ramBytes, usableBytes, gpuState: local.gpuState, local }
+  if (gpu != null) {
+    machine.gpuBytes = gpu.totalBytes
+    machine.gpuUsableBytes = gpu.usableBytes
+    if (gpu.estimated == true) {
+      machine.gpuEstimated = true
+      if (gpu.contextAllowanceBytes != null) {
+        machine.gpuContextAllowanceBytes = gpu.contextAllowanceBytes
+      }
+    }
+  }
+  return machine
+}
+
+function unread(local: localFitMachine.LocalMachine): bool {
+  return local.gpuState == "unreadable" && local.gpu == null
+}
+
+function copyeditOnCpu(row: copyeditEngine.CopyeditEngineRow, machine: CopyeditMachine): bool {
+  if (unread(machine.local)) {
+    return false
+  }
+  return localFitEvaluate.evaluateLocalFit(machine.local, copyeditLoad(row)).backend == "cpu"
+}
+
+function copyeditFit(row: copyeditEngine.CopyeditEngineRow, machine: CopyeditMachine): CopyeditFit {
+  const local = machine.local
+  const res = localFitEvaluate.evaluateLocalFit(local, copyeditLoad(row))
+  const fits = res.verdict == "fits" || res.verdict == "close-apps"
+  const onCpu = res.placement == "cpu" && !unread(local)
+  const placement: localFitEvaluate.LocalPlacement = unread(local) ? "gpu" : res.placement
+  const neededBytes = placement == "gpu-cpu" ? res.hostBytes : res.totalMemoryBytes
+  const where = placement == "gpu-cpu" ? " (GPU + CPU)" : onCpu ? " (on the CPU, slow)" : ""
+  const sentence = fits
+    ? `${row.label} needs ${localServerMemory.gibWords(neededBytes)} of the ${localServerMemory.gibWords(res.limitBytes)} this machine can give a model${where}.`
+    : `${row.label} needs ${localServerMemory.gibWords(res.deviceNeedBytes)} and this machine can give a model ${localServerMemory.gibWords(res.limitBytes)} (${localServerMemory.gibWords(machine.ramBytes)} memory): pick a smaller engine in /copyedit.`
+  let fit: CopyeditFit = { fits, onCpu, placement, neededBytes, promptCacheMib: res.promptCacheMib, sentence }
+  if (res.fitTargetMib != null) {
+    fit.fitTargetMib = res.fitTargetMib
+  }
+  return fit
+}
+
+function copyeditStartNeed(neededBytes: int): localFitEvaluate.LocalStartNeed {
+  return { needBytes: neededBytes, onDiscreteCard: false }
+}
+
+function copyeditShortWords(neededBytes: int, freeBytes: int): string {
+  return `needs ${localServerMemory.gibWords(neededBytes)} free and ${localServerMemory.gibWords(freeBytes)} is free right now (${localFitEvaluate.freeMemoryGapWords(neededBytes, freeBytes)}): ${localFitEvaluate.START_REFUSED_WORDS}`
+}
+
+function bestCopyeditFit(rows: copyeditEngine.CopyeditEngineRow[], machine: CopyeditMachine): string | null {
+  const local = machine.local
+  const gpu = local.gpu
+  if (gpu == null || local.gpuState != "present") {
+    return null
+  }
+  const room: float = machine.ramBytes
+  let fitting = rows.filter(row => {
+    const res = localFitEvaluate.evaluateLocalFit(local, copyeditLoad(row))
+    if (res.verdict != "fits" && res.verdict != "close-apps") {
+      return false
+    }
+    if (res.placement != "gpu") {
+      return false
+    }
+    return gpu.kind == "discrete" || res.totalMemoryBytes <= room * COPYEDIT_ROOM_SHARE
+  })
+  fitting.sort((a, b) => b.bytes - a.bytes)
+  const first = fitting.at(0)
+  return first == null ? null : first.id
+}
