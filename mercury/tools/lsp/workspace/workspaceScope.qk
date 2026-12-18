@@ -1,0 +1,18 @@
+type ReadScope = { explicit: string[], seat: string, decided: Map<string, bool> }
+
+function scopeFor(seat: string, explicit: string[]): ReadScope {
+  return { explicit, seat, decided: new Map() }
+}
+
+function allowed(mut scope: ReadScope, filePath: string): bool uses files, shell, random {
+  const known = scope.decided.get(filePath)
+  if (known != null) {
+    return known
+  }
+  let input: Map<string, json.Value> = new Map()
+  input.set("filePath", filePath)
+  const decision = filesystem.checkReadPermissionForTool({ name: "LspRead", path: filePath, seat: scope.seat }, input, permissionDoor.toolPermissionContext())
+  const allow = decision.behavior == "allow" || (decision.behavior == "ask" && scope.explicit.includes(filePath))
+  scope.decided.set(filePath, allow)
+  return allow
+}

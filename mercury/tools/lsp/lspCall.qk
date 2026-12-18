@@ -65,8 +65,8 @@ function serve(mut w: lspServerManager.World, owner: string, body: string): stri
   const readOp = input.operation ?? ""
   let ran = plain(new Map())
   let effectOperation = readOp
-  if (letter.tool == "LspRead" && (readOp == "impact" || readOp == "check")) {
-    ran.output = failed(readOp, prompts.lspNotBuiltYet(readOp, readOp == "impact" ? "tools/lsp/workspace/impact" : "tools/lsp/workspace/check"), readOp == "impact" ? own.filePath ?? "" : "")
+  if (letter.tool == "LspRead" && readOp == "impact") {
+    ran.output = failed(readOp, prompts.lspNotBuiltYet(readOp, "tools/lsp/workspace/impact"), own.filePath ?? "")
   } else {
     const operation = metaLsp.lspEngineOperation(letter.tool, own.operation ?? "", own.paths, own.line, own.organizeImports)
     let engineInput = own

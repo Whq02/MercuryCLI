@@ -1,0 +1,55 @@
+const WORKSPACE_IGNORED = ["node_modules", ".git", "dist", ".build-tree", ".mercury", "vendor", "target", "venv", ".venv", ".tox", ".hg", ".svn", "__pycache__", ".mypy_cache", ".pytest_cache", ".next", ".yarn"]
+const MOST_TEXT_BYTES = 2000000
+
+failure WorkspaceRead { message: string }
+
+function inside(root: string, file: string): bool uses files {
+  return root == file || paths.within(filesPath.style(), root, file)
+}
+
+function relativeKey(root: string, file: string): string uses files {
+  const rel = paths.relative(filesPath.style(), root, file) ?? file
+  return rel.split("\\").join("/")
+}
+
+function workspaceFiles(root: string, wanted: (name: string) => bool, mut scope: workspaceScope.ReadScope, mut gaps: string[]): string[] uses files, shell, random {
+  let found: string[] = []
+  let pending = [root]
+  const style = filesPath.style()
+  while (pending.length > 0) {
+    const dir = pending[pending.length - 1]
+    pending.pop()
+    if (!workspaceScope.allowed(scope, dir)) {
+      gaps.push(prompts.workspaceDirNotReadable(relativeKey(root, dir) != "" ? relativeKey(root, dir) : "."))
+      continue
+    }
+    const entries = files.list(dir) catch {
+      gaps.push(prompts.workspaceCouldNotList(relativeKey(root, dir) != "" ? relativeKey(root, dir) : "."))
+      continue
+    }
+    for (const entry of entries) {
+      if (entry.kind == "folder" && !WORKSPACE_IGNORED.includes(entry.name)) {
+        pending.push(paths.join(style, dir, entry.name))
+      }
+      if (entry.kind == "file" && wanted(entry.name)) {
+        found.push(paths.join(style, dir, entry.name))
+      }
+    }
+  }
+  return found.sorted()
+}
+
+function readWorkspaceText(file: string, mut scope: workspaceScope.ReadScope): string uses files, shell, random fails WorkspaceRead {
+  if (!workspaceScope.allowed(scope, file)) {
+    fail WorkspaceRead { message: prompts.WORKSPACE_READ_PERMISSION }
+  }
+  const seen = files.stat(file) catch {
+    fail WorkspaceRead { message: `ENOENT: no such file or directory, stat '${file}'` }
+  }
+  if (seen.kind != "file" || seen.size > MOST_TEXT_BYTES) {
+    fail WorkspaceRead { message: prompts.WORKSPACE_NOT_SMALL_FILE }
+  }
+  return files.read(file) catch {
+    fail WorkspaceRead { message: `EACCES: permission denied, open '${file}'` }
+  }
+}

@@ -1,0 +1,159 @@
+type CheckSource = "tsc" | "cargo" | "go build" | "go vet" | "pyright" | "cmake"
+
+type ProjectCheck = { cwd: string, source: CheckSource, argv: string[], missing?: string }
+
+failure PlanFault { message: string }
+
+function exists(path: string): bool uses files {
+  return filesFile.pathExists(path)
+}
+
+function globMatch(member: string, pattern: string): bool {
+  const compiled = glob.compile(pattern, { braces: true, dot: false })
+  return compiled.error == "" && glob.matches(compiled, member, 0, false)
+}
+
+function cargoDiagnosticRoot(cwd: string, mut scope: workspaceScope.ReadScope): string uses files, shell, random fails workspaceFiles.WorkspaceRead | tomlRead.TomlUnavailable {
+  const style = filesPath.style()
+  let dir = cwd
+  while (true) {
+    const path = paths.join(style, dir, "Cargo.toml")
+    if (!workspaceScope.allowed(scope, path)) {
+      break
+    }
+    if (exists(path)) {
+      const toml = tomlRead.readToml(workspaceFiles.readWorkspaceText(path, scope))
+      let workspace = ""
+      let excluded: string[] | null = null
+      for (const row of toml.pairs) {
+        const key = row.key.join(".")
+        if (key == "package.workspace" && workspace == "") {
+          workspace = row.values[0] ?? ""
+        }
+        if (key == "workspace.exclude" && excluded == null) {
+          excluded = row.values
+        }
+      }
+      if (dir == cwd && workspace != "") {
+        return paths.join(style, dir, workspace)
+      }
+      if (toml.tables.some(key => (key[0] ?? "") == "workspace")) {
+        const member = workspaceFiles.relativeKey(dir, cwd)
+        return excluded != null && excluded.some(pattern => globMatch(member, pattern)) ? cwd : dir
+      }
+    }
+    const parent = paths.dirname(style, dir)
+    if (parent == dir) {
+      break
+    }
+    dir = parent
+  }
+  return cwd
+}
+
+function pyright(cwd: string): ProjectCheck uses files, shell {
+  const style = filesPath.style()
+  const node = which.whichSync("node")
+  if (node != null && exists(paths.join(style, cwd, "node_modules/pyright/index.js"))) {
+    return { cwd, source: "pyright", argv: [hostPaths.nativePathToShell(node), "./node_modules/pyright/index.js", "--outputjson"] }
+  }
+  const probe = pyrightLane.probeBuiltinPyright(cwd)
+  if (node != null && probe.available && probe.source != "path") {
+    const entry = paths.join(style, paths.dirname(style, probe.entry), "index.js")
+    if (exists(entry)) {
+      return { cwd, source: "pyright", argv: [hostPaths.nativePathToShell(node), hostPaths.nativePathToShell(entry), "--outputjson"] }
+    }
+  }
+  return { cwd, source: "pyright", argv: ["pyright", "--outputjson"], missing: which.whichSync("pyright") == null ? prompts.CHECK_NO_PYRIGHT : null }
+}
+
+function goModules(cwd: string, work: bool, recursive: bool, mut scope: workspaceScope.ReadScope, mut skipped: string[]): string[] uses files, shell, random fails workspaceFiles.WorkspaceRead {
+  const style = filesPath.style()
+  if (work) {
+    let dirs: string[] = []
+    const text = workspaceFiles.readWorkspaceText(paths.join(style, cwd, "go.work"), scope)
+    for (const entry of goEntries.goEntries(text, "use")) {
+      const name = entry[0] ?? ""
+      if (name == "" || filesPath.hasControlCharacter(name)) {
+        skipped.push(prompts.CHECK_GO_WORK_INVALID)
+        continue
+      }
+      const dir = files.realpath(filesPath.expandPath(name, cwd)) catch {
+        skipped.push(prompts.checkGoWorkMember(name))
+        continue
+      }
+      if (!workspaceFiles.inside(cwd, dir) || !exists(paths.join(style, dir, "go.mod")) || !workspaceScope.allowed(scope, dir)) {
+        skipped.push(prompts.checkGoWorkMember(name))
+      } else if (!dirs.includes(dir)) {
+        dirs.push(dir)
+      }
+    }
+    if (dirs.length == 0 && skipped.length == 0) {
+      skipped.push(prompts.checkGoWorkEmpty(cwd))
+    }
+    return dirs
+  }
+  if (!recursive) {
+    return [cwd]
+  }
+  return workspaceFiles.workspaceFiles(cwd, name => name == "go.mod", scope, skipped).map(file => paths.dirname(style, file))
+}
+
+function tsconfigBuilds(text: string): bool {
+  const config = json.parse(vscodeText.stripJsonc(text)) catch {
+    return false
+  }
+  const references = config?.references
+  return references != null && references.kind == "list" && references.list.length > 0
+}
+
+function checksFor(path: string, mut scope: workspaceScope.ReadScope, mut skipped: string[]): ProjectCheck[] uses files, shell, random, clock fails PlanFault | workspaceFiles.WorkspaceRead {
+  const style = filesPath.style()
+  const seen = files.stat(path) catch {
+    fail PlanFault { message: `ENOENT: no such file or directory, stat '${path}'` }
+  }
+  const folder = seen.kind == "folder"
+  const cwd = folder ? path : paths.dirname(style, path)
+  const base = paths.basename(style, path)
+  const wants = (name: string): bool => (folder || base == name) && filesFile.pathExists(paths.join(filesPath.style(), cwd, name))
+  let plans: ProjectCheck[] = []
+  if (wants("tsconfig.json")) {
+    const build = tsconfigBuilds(workspaceFiles.readWorkspaceText(paths.join(style, cwd, "tsconfig.json"), scope))
+    const bin = exists(paths.join(style, cwd, "node_modules/.bin/tsc")) ? "./node_modules/.bin/tsc" : "tsc"
+    const how = build ? ["-b"] : ["-p", "tsconfig.json", "--noEmit"]
+    plans.push({ cwd, source: "tsc", argv: [bin, ...how, "--pretty", "false"], missing: bin == "tsc" && which.whichSync(bin) == null ? prompts.CHECK_NO_TSC : null })
+  }
+  if (wants("Cargo.toml")) {
+    plans.push({ cwd, source: "cargo", argv: ["cargo", "check", "--workspace", "--all-targets", "--message-format=json"], missing: which.whichSync("cargo") == null ? prompts.CHECK_NO_CARGO : null })
+  }
+  if (wants("go.work") || wants("go.mod")) {
+    const missing = which.whichSync("go") == null ? prompts.CHECK_NO_GO : null
+    for (const dir of goModules(cwd, wants("go.work"), folder, scope, skipped)) {
+      plans.push({ cwd: dir, source: "go build", argv: ["go", "build", "./..."], missing })
+      plans.push({ cwd: dir, source: "go vet", argv: ["go", "vet", "./..."], missing })
+    }
+  }
+  if (wants("pyproject.toml") || wants("pyrightconfig.json") || wants("setup.py") || wants("setup.cfg")) {
+    plans.push(pyright(cwd))
+  }
+  if (wants("CMakeLists.txt") || wants("CMakeCache.txt") || wants("compile_commands.json")) {
+    let dirs: string[] = []
+    if (exists(paths.join(style, cwd, "CMakeCache.txt"))) {
+      dirs = [cwd]
+    } else {
+      for (const dir of cppProjectProfile.buildCppProjectProfile(cwd).buildDirs) {
+        if (dir.configured && workspaceFiles.inside(cwd, dir.path)) {
+          dirs.push(dir.path)
+        }
+      }
+    }
+    if (dirs.length == 1) {
+      plans.push({ cwd: dirs[0], source: "cmake", argv: ["cmake", "--build", "."], missing: which.whichSync("cmake") == null ? prompts.CHECK_NO_CMAKE : null })
+    } else if (dirs.length > 1) {
+      skipped.push(prompts.checkManyCmakeBuilds(dirs.map(dir => workspaceFiles.relativeKey(cwd, dir)).join(", ")))
+    } else {
+      skipped.push(prompts.checkNoCmakeBuild(cwd))
+    }
+  }
+  return plans
+}

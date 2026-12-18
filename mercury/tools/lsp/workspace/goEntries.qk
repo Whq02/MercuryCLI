@@ -1,0 +1,53 @@
+const GO_TOKEN = regex.compile("\"(?:\\\\.|[^\"\\\\])*\"|`[^`]*`|[^\\s]+", "g")
+const GO_LINE_BREAK = regex.compile("\\r?\\n", "")
+
+function goWord(word: string): string {
+  if (word.startsWith("\"")) {
+    return json.parse<string>(word) catch {
+      return word
+    }
+  }
+  return word.startsWith("`") ? word.slice(1, word.length - 1) : word
+}
+
+function goEntries(text: string, directive: string): string[][] {
+  let entries: string[][] = []
+  let block = false
+  for (const line of regex.split(GO_LINE_BREAK, text)) {
+    let parts: string[] = []
+    for (const m of regex.all(GO_TOKEN, line)) {
+      parts.push(line.slice(m.start, m.end))
+    }
+    if (!block && (parts[0] ?? "") != directive) {
+      continue
+    }
+    let comment = -1
+    for (let i = 0; i < parts.length; i += 1) {
+      if (comment < 0 && parts[i].startsWith("//")) {
+        comment = i
+      }
+    }
+    let words = (comment < 0 ? parts : parts.slice(0, comment)).map(goWord)
+    if (words.length == 0) {
+      continue
+    }
+    if (!block) {
+      if (words[0] != directive) {
+        continue
+      }
+      words = words.slice(1)
+      if ((words[0] ?? "") == "(") {
+        block = true
+        words = words.slice(1)
+      }
+    }
+    if (block && words.length > 0 && words[words.length - 1] == ")") {
+      block = false
+      words = words.slice(0, words.length - 1)
+    }
+    if (words.length > 0) {
+      entries.push(words)
+    }
+  }
+  return entries
+}

@@ -4002,3 +4002,31 @@ function launchPresetProvenance(file: string, name: string): string { return `${
 const LAUNCH_CMAKE_CONVENTIONAL = "cmake conventional configure (build/, compile_commands ON)"
 function launchConventionalProvenance(lists: string): string { return `${lists} (no presets \u{2014} the documented convention)` }
 function launchRunnerUnavailable(title: string, reason: string): string { return `${title} (unavailable: ${reason})` }
+function workspaceDirNotReadable(dir: string): string { return `directory not readable: ${dir}` }
+function workspaceCouldNotList(dir: string): string { return `could not list ${dir}` }
+const WORKSPACE_READ_PERMISSION = "read permission required"
+const WORKSPACE_NOT_SMALL_FILE = "not a regular file under 2 MB"
+const TOML_UNAVAILABLE = "TOML grammar unavailable"
+function tomlParse(error: string): string { return `TOML parse: ${error}` }
+const CHECK_NO_PYRIGHT = "Pyright not found; install with npm install --save-dev pyright"
+const CHECK_NO_TSC = "tsc not found; install with npm install --save-dev typescript"
+const CHECK_NO_CARGO = "cargo not found; install the Rust toolchain from https://rustup.rs"
+const CHECK_NO_GO = "Go not found; install the toolchain from https://go.dev/dl/"
+const CHECK_NO_CMAKE = "CMake not found; install from https://cmake.org/download/"
+const CHECK_GO_WORK_INVALID = "go.work contains an invalid module path"
+function checkGoWorkMember(name: string): string { return `${name}: go.work member missing or outside the readable project; pass its directory explicitly` }
+function checkGoWorkEmpty(cwd: string): string { return `${cwd}: no modules listed in go.work` }
+function checkManyCmakeBuilds(dirs: string): string { return `multiple CMake builds; pass one of ${dirs}` }
+function checkNoCmakeBuild(cwd: string): string { return `${cwd}: no configured CMake build; configure with cmake -S . -B build or pass the configured directory` }
+const CHECK_PYRIGHT_INCOMPLETE = "Pyright did not return a complete JSON report."
+const CHECK_COMMAND_CHANGED = "The command changed during approval. No project check was started."
+const CHECK_NO_RESULT = "Bash did not return a check result."
+function checkFullOutput(path: string): string { return `Full output: ${path}` }
+function checkLastOutput(label: string, words: string): string { return `  Last output from ${label}:\n${words}` }
+function checkFailedSilently(label: string): string { return `  ${label} failed without diagnostic output.` }
+function checkNoChecker(path: string): string { return `${path}: no project checker found; pass a configured project directory` }
+const CHECK_NO_EXIT_STATUS = "no exit status"
+function checkNoCargoRoot(label: string, error: string): string { return `  ${label} \u{2014} could not establish the Cargo workspace root: ${error}` }
+function checkCoverage(ran: int, skipped: int, partial: int): string { return `Partial: ${ran} ran, ${skipped} not run${partial > 0 ? `, ${partial} incomplete report${partial == 1 ? "" : "s"}` : ""}. ` }
+function checkSummary(failed: bool, coverage: string, ran: string, skipped: string): string { return `${failed ? "Check failed. " : ""}${coverage}Ran: ${ran != "" ? ran : "none"}. Not run: ${skipped != "" ? skipped : "none"}.` }
+function checkCounts(errors: int, warnings: int, files: int): string { return `${errors} error(s), ${warnings} warning(s) in ${files} file(s) with reported locations.` }
