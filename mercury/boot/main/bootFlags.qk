@@ -62,3 +62,17 @@ function refuseSwallowedPrompt(opts: Map<string, string[]>, last: string): strin
   const values = commandLine.list(opts, swallower[1])
   return `No prompt reached run, and the list flag ${swallower[0]} captured ${values.length} values \u{2014} its last value ${json.stringify(values[values.length - 1])} may have been meant as the prompt (a variadic flag consumes every following bare argument). Put the prompt before the flag, or end the list with -- : ${product.binaryName()} run ${swallower[0]} "..." -- "your prompt". If every value really is a list entry, provide the prompt via stdin or as a positional argument.`
 }
+
+function refuseSessionIdClash(opts: Map<string, string[]>): string uses files, shell {
+  const given = commandLine.text(opts, "sessionId")
+  if (given == null || given == "") {
+    return ""
+  }
+  if ((commandLine.on(opts, "continue") || opts.has("resume")) && !commandLine.on(opts, "fork")) {
+    return "--session-id cannot be combined with --continue/--resume unless --fork is given"
+  }
+  if (sessionStoragePortable.validateUuid(given) == null) {
+    return `--session-id must be a valid UUID: ${given}`
+  }
+  return sessionListings.findSessionRecord(given) != null ? `Session id already exists: ${given}` : ""
+}

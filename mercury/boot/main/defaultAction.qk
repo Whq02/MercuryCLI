@@ -20,6 +20,11 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
       return 2
     }
   }
+  const clash = bootFlags.refuseSessionIdClash(opts)
+  if (clash != "") {
+    screen.error(clash)
+    return clash.startsWith("Session id already exists") ? 1 : 2
+  }
   for (const each of rootOptions.OPTIONS) {
     const waits = each.waits
     const s = commandLine.shape(each)
@@ -79,7 +84,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     resumed = { ...resumed, record: picked }
   }
   if (commandLine.on(opts, "fork") && resumed.record != "") {
-    const forked = transcriptsWriter.forkRecord(resumed.record, oauthLifecycle.uuid(random.bytes(16)))
+    const forked = transcriptsWriter.forkRecord(resumed.record, commandLine.text(opts, "sessionId") ?? oauthLifecycle.uuid(random.bytes(16)))
     if (forked == null) {
       screen.error(`cannot fork the record ${resumed.record}`)
       return 1
@@ -92,7 +97,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
       screen.error(cli.notBuilt("a prompt to start the chat with", "screen/chat (the chat's first message)"))
       return 1
     }
-    return main.ended(session(request, null, named != null, resumed.record))
+    return main.ended(session(request, null, named != null, resumed.record, opts))
   }
   if (prompt == null) {
     const swallowed = bootFlags.refuseSwallowedPrompt(opts, argv.at(-1) ?? "")
@@ -105,10 +110,10 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     screen.error(runMode ? runPrompt.refuseEmptyRunPrompt(opts) : "No prompt reached run: give one as the argument or on stdin")
     return runMode ? 2 : 1
   }
-  return main.ended(session(request, prompt, named != null, resumed.record))
+  return main.ended(session(request, prompt, named != null, resumed.record, opts))
 }
 
-function session(request: main.Launch, prompt: string | null, named: bool, resumed: string): int uses files, shell, screen, network, clock, random, secrets, memory {
+function session(request: main.Launch, prompt: string | null, named: bool, resumed: string, opts: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
   let chosen = resumed
   if (chosen == "" && prompt == null && request.message == null) {
     const landing = BootSplashScreen.BootSplashScreen()
@@ -134,11 +139,19 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
     return 2
   }
   let record: string | null = chosen
+  const sessionId = commandLine.text(opts, "sessionId") ?? ""
   if (chosen == "") {
-    record = transcriptsPaths.begin()
+    record = sessionId != "" ? transcriptsPaths.getTranscriptPathForSession(sessionId) : transcriptsPaths.begin()
+    if (record != null && sessionId != "") {
+      ledger.ensured(paths.dirname(gitRoot.style(), record))
+    }
   }
   if (record == null) {
     screen.error("Cannot keep this session: no home folder is set.")
+    return 1
+  }
+  const title = (commandLine.text(opts, "title") ?? "").trim()
+  if (title != "" && (transcriptReader.read(record) == null || !sessionListings.saveCustomTitle(record, title, clock.now()))) {
     return 1
   }
   if (!main.enroll()) {
