@@ -406,3 +406,6 @@ src/platform/substrate/sourceState.ts -> mercury/platform/substrate/sourceState.
 src/platform/substrate/splashHandover.ts -> not needed: the splash's receipt (splash-action.json, its truecolor answer and its door) is the splash process's, and no splash runs before the binary; the face doors a sessions board or a sign-in card opens are those screens' own landings (screen/routes/SurfaceRouter.qk)
 src/platform/files/scratchLeases.ts -> mercury/platform/files/scratchLeases.qk
 src/platform/files/hexTokenFile.ts -> not needed: its only readers were bridges to apps that are not part of this port
+src/platform/files/fileEncoding.ts -> mercury/platform/files/filesFile.qk (folded: needsPowerShellBom; a file's encoding is read from its first bytes in syncFileRead.qk)
+src/platform/files/fileReadCache.ts -> not needed: it spares node a second decode of an unchanged file; a read here reads the file, and what the model was shown is fileStateCache's
+src/platform/files/readEditContext.ts -> mercury/screen/tool-views/kit/EditDiff.qk (folded: the diff of one edit is taken from the whole file up to 10 MB rather than from a scan around the edit; the hunks are the same)
