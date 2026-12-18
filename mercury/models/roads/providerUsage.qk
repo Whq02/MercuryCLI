@@ -65,7 +65,7 @@ type ActiveSourceUsage = {
   whyNot?: string
 }
 
-type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, subscriptionLabel?: string, keyLabel?: string }
+type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, subscriptionLabel?: string, keyLabel?: string, plan?: ActiveSourceUsage, planIdentity?: string, planTier?: string, planReadAtMs?: int, storedNote?: string }
 
 const NO_ACCOUNT_WORDS = "no account"
 
@@ -579,7 +579,18 @@ door function providerFamilyPresences(families: string[], model: string): Provid
       subscription = `Muse Code (${facts?.tierName ?? facts?.tierId ?? "subscription"})`
     }
     const key: string | null = id == "nous" && nousOauth.wins() ? nousOauth.NOUS_SIGN_IN_LABEL : stored ? `${routeLaw.providerDisplayName(id)} API key` : null
-    presences.push({ id, usage: usageForProvider(id, model), subscriptionLabel: subscription, keyLabel: key })
+    let presence: ProviderFamilyPresence = { id, usage: usageForProvider(id, model), subscriptionLabel: subscription, keyLabel: key }
+    if (id == "meta") {
+      const facts = metaLogin.liveMetaConnectFacts()
+      const email = facts.museCodeEmail
+      presence.plan = providerUsageMeta.metaMuseCodeUsage()
+      presence.planIdentity = email == null ? null : identityWords.accountIdentityShown() ? email : identityWords.familyAccountWord("meta") ?? "signed in"
+      presence.planTier = facts.museCodeTier ?? "Muse Code"
+      presence.planReadAtMs = facts.museCodeReadAtMs
+      presence.storedNote = metaLogin.metaStoredSourcesNote(facts)
+      presence.keyLabel = facts.keySource == "env" ? `${facts.keyEnvName} (env)` : facts.keySource == "stored" ? "Meta API key (stored, auth-scoped)" : null
+    }
+    presences.push(presence)
   }
   return presences
 }
