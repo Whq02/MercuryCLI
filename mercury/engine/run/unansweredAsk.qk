@@ -1,0 +1,81 @@
+const QUESTION_CHARS = 200
+const SPACES = regex.compile("\\s+", "")
+
+type UnansweredAsk = { tool: string, input?: json.Value }
+
+type Blocker = { message: string, class: vocabulary.ErrorClass, detail: string[] }
+
+function askNobodyAnswered(decision: permissions.PermissionResult | null): bool {
+  if (decision == null) {
+    return false
+  }
+  if (decision.behavior == "ask") {
+    return true
+  }
+  if (decision.behavior != "deny") {
+    return false
+  }
+  if (decision.unanswered == true) {
+    return true
+  }
+  const reason = decision.decisionReason
+  if (reason == null) {
+    return false
+  }
+  return match (reason) {
+    { type: "asyncAgent" } => true,
+    { type: "mode", mode } => mode == "dontAsk",
+    _ => false,
+  }
+}
+
+function clampQuestion(text: string): string {
+  const flat = regex.replace(SPACES, text, " ").trim()
+  return flat.length > QUESTION_CHARS ? `${flat.slice(0, QUESTION_CHARS - 1)}\u{2026}` : flat
+}
+
+function questionsOf(ask: UnansweredAsk): string[] {
+  let found: string[] = []
+  for (const entry of wirecore.list(ask.input ?? null, "questions")) {
+    const question = wirecore.at(entry, "question")
+    if (question != null && question.kind == "string" && question.string.trim() != "") {
+      found.push(clampQuestion(question.string))
+    }
+  }
+  return found
+}
+
+function distinct(items: string[]): string[] {
+  let out: string[] = []
+  for (const item of items) {
+    if (!out.includes(item)) {
+      out.push(item)
+    }
+  }
+  return out
+}
+
+function unansweredAsksBlocker(asks: UnansweredAsk[]): Blocker {
+  let asked: string[] = []
+  let tooled: string[] = []
+  for (const ask of asks) {
+    const questions = ask.tool == namesAskUserQuestion.ASK_USER_QUESTION_TOOL_NAME ? questionsOf(ask) : []
+    asked = [...asked, ...questions]
+    if (ask.tool != namesAskUserQuestion.ASK_USER_QUESTION_TOOL_NAME || questions.length == 0) {
+      tooled.push(ask.tool)
+    }
+  }
+  const questions = distinct(asked)
+  const tools = distinct(tooled)
+  let parts: string[] = []
+  let detail: string[] = []
+  if (questions.length > 0) {
+    parts.push(`the run asked ${questions.map(q => `\u{00ab}${q}\u{00bb}`).join(" and ")} and nobody could answer`)
+    detail.push("resume when: the question is answered \u{2014} put the answer in the prompt and run again, or run under a host that answers asks (mercury runner)")
+  }
+  if (tools.length > 0) {
+    parts.push(`${tools.join(", ")} asked for an answer nobody could give, so the run could not do what was asked`)
+    detail.push(`resume when: the ask can be answered \u{2014} pre-approve a tool at launch with --allowed-tools ${tools.join(",")}, start in a permission mode that does not stop there with --mode, or run under a host that answers asks (mercury runner)`)
+  }
+  return { message: `Blocked on the operator: ${parts.join("; ")}`, class: "blocked", detail }
+}
