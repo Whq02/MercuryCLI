@@ -1050,3 +1050,5 @@ src/screen/copyedit/copyeditFacts.ts -> mercury/screen/copyedit/copyeditFacts.qk
 src/screen/copyedit/copyeditRows.ts -> mercury/screen/copyedit/copyeditRows.qk
 src/screen/chat/useChatCloudSeatAsk.tsx -> mercury/screen/chat/useChatCloudSeatAsk.qk (a kept job beside the chat reads ask mode, this process's asks and the daemon's projected asks every 250 ms and shows the head as a card)
 src/screen/memory/InstructionFileSelector.tsx -> mercury/screen/memory/InstructionFileSelector.qk (with memory.tsx's files route: /memory files, or the centre's instruction files row, opens a file in the editor)
+
+src/screen/chat/useAuthWallHold.ts -> mercury/screen/chat/useAuthWallHold.qk (the hold is door memory; Chat.qk reads it after each turn, the hosted mirror on each change; /logins closing and the /model order once its picker is closed send it again; the sign-in refresh re-reads the global config, since ours keeps no token cache to clear)

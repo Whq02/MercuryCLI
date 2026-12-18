@@ -305,6 +305,7 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
       useApiKeyVerification.startReverify(true)
     }
     chat.note(receipt != "" ? receipt : CLOSED)
+    useAuthWallHold.afterDoor("logins")
     return "done"
   }
   const named = words.filter(word => !word.startsWith("--"))
