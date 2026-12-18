@@ -1,7 +1,0 @@
-function userFacingName(): string {
-  return ""
-}
-
-function isReadOnly(): bool {
-  return false
-}
