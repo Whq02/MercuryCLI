@@ -489,3 +489,4 @@ src/models/roads/devin/devinClient.ts -> mercury/models/roads/devin/devinClient.
 src/models/roads/devin/devinProto.ts -> mercury/transport/protobuf.qk
 src/models/roads/openaicompat/compatResponsesTransport.ts -> mercury/models/roads/openaicompat/compatResponsesTransport.qk (the system text; the body and the replayed items are wires/responses.qk's proxy family)
 src/models/roads/openaicompat/compatLogin.ts -> mercury/models/roads/openaicompat/compatLogin.qk
+src/models/llm-host/index.ts -> mercury/models/llm-host/llmHost.qk (the road's ask and emit are function values the /llmhost dialog hands it; a stop is a null answer)

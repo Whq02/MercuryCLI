@@ -1,0 +1,535 @@
+type LlmHostListRow = { value: string, name: string, needs: string, weights: string, ctx: string, price: string, line: string, enter?: string, dim?: bool, rest?: bool, action?: bool }
+
+type LlmHostAct = { value: string, words: string }
+
+type LlmHostListGroup = { id: string, name: string, status: string, trailing?: string[], act?: LlmHostAct, folded?: bool, rows: LlmHostListRow[] }
+
+type LlmHostList = { groups: LlmHostListGroup[], landing?: string }
+
+type LlmHostRow = { value: string, label: string, section?: string }
+
+type LlmHostKey = { key: string, value: string, label?: string }
+
+type LlmHostSearch = { placeholder: string, query: string, note?: string }
+
+type LlmHostQuestion = { step: string, title: string, found: string, willRun: string, lines?: string[], rows?: LlmHostRow[], keys?: LlmHostKey[], initial?: string, secret?: bool, fullDetails?: bool, tail?: bool, search?: LlmHostSearch, list?: LlmHostList }
+
+type LlmHostHost = { id: string, price: float, startedAt: string, status: string, step?: string, canResume?: bool, resumeLabel?: string, canTune?: bool, managed?: bool, stateWords?: string }
+
+type LlmHostEvent = { title: string, words: string, host?: LlmHostHost }
+
+type LlmHostResult = { ok: bool, words: string, model?: string, reply?: string, elapsedMs?: int, registered?: bool }
+
+type LlmHostAsk = (question: LlmHostQuestion) => string | null uses clock, screen
+
+type LlmHostEmit = (event: LlmHostEvent) => void uses clock, screen
+
+type LlmHostRoad = (ask: LlmHostAsk, emit: LlmHostEmit) => LlmHostResult uses files, shell, network, clock, random, screen, secrets
+
+failure HostRefused { message: string }
+
+function w(key: string): string {
+  return llmhostWords.word(key)
+}
+
+function editable() uses files, shell fails HostRefused {
+  for (const source of ["flagSettings", "policySettings"]) {
+    const held = source == "flagSettings" ? settings.getSettingsForSource("flagSettings") : settings.getSettingsForSource("policySettings")
+    if (held != null && held.kind == "map" && held.map.has("compatProvider")) {
+      fail HostRefused { message: "compatProvider is controlled by launch or policy settings; user settings cannot replace it." }
+    }
+  }
+}
+
+function endpointMap(block: json.Value): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  if (block == null || block.kind != "map") {
+    return out
+  }
+  if (compatProvider.isSingleEndpoint(block)) {
+    const base = block.map.get("baseUrl")
+    if (base != null && base.kind == "string") {
+      out.set("default", block)
+    }
+    return out
+  }
+  for (const name of block.map.keys()) {
+    out.set(name, block.map.get(name) ?? null)
+  }
+  return out
+}
+
+function userBlock(): json.Value uses files, shell {
+  const user = wirecore.at(settings.getSettingsForSource("userSettings"), "compatProvider")
+  return user ?? globalConfig.getGlobalConfigRaw().get("compatProvider") ?? null
+}
+
+function userCompatEndpointSettings(name: string): json.Value uses files, shell {
+  return endpointMap(userBlock()).get(name) ?? null
+}
+
+function endpointNamed(name: string): compatEndpoints.CompatEndpoint | null uses files, shell, secrets fails HostRefused {
+  const endpoints = compatAccounts.configuredCompatEndpoints() catch (e: compatEndpoints.CompatSettingsError) {
+    fail HostRefused { message: e.message }
+  }
+  return endpoints.find(endpoint => endpoint.name == name)
+}
+
+function withField(settingsValue: json.Value, key: string, value: json.Value): json.Value {
+  let map: Map<string, json.Value> = new Map()
+  if (settingsValue != null && settingsValue.kind == "map") {
+    for (const name of settingsValue.map.keys()) {
+      map.set(name, settingsValue.map.get(name) ?? null)
+    }
+  }
+  map.set(key, value)
+  return { kind: "map", map }
+}
+
+function linkLlmHostPod(name: string, hostPodId: string) uses files, shell, secrets fails HostRefused {
+  const existing = endpointNamed(name)
+  if (existing == null) {
+    return
+  }
+  writeEndpoint(name, withField(userCompatEndpointSettings(name), "hostPodId", hostPodId), existing)
+}
+
+function forgetStoredKey(name: string) uses files, shell, secrets, clock, random, screen fails HostRefused  {
+  providerSecrets.writeStoredCompatApiKey(null, name) catch {
+    providerSecrets.UnknownEndpoint => {
+    }
+    e => fail HostRefused { message: `The stored key for ${name} could not be removed.` }
+  }
+}
+
+function removeLlmHostProvider(name: string) uses files, shell, secrets, clock, random, screen fails HostRefused  {
+  const existing = endpointNamed(name)
+  if (existing == null) {
+    return
+  }
+  forgetStoredKey(name)
+  writeEndpoint(name, null, existing)
+}
+
+function sameEndpoint(a: compatEndpoints.CompatEndpoint | null, b: compatEndpoints.CompatEndpoint | null): bool {
+  return json.stringify(a) == json.stringify(b)
+}
+
+function writeEndpoint(name: string, endpoint: json.Value, existing: compatEndpoints.CompatEndpoint | null) uses files, shell, secrets fails HostRefused {
+  editable()
+  if (existing != null && !sameEndpoint(endpointNamed(name), existing)) {
+    fail HostRefused { message: "The provider changed while this screen was open. Open /llmhost again." }
+  }
+  const raw = settings.getSettingsForSource("userSettings")
+  const map = endpointMap(userBlock())
+  if (existing == null && map.has(name)) {
+    fail HostRefused { message: `Provider '${name}' already exists; choose a different name.` }
+  }
+  const previousBlock = wirecore.at(raw, "compatProvider")
+  let patchBlock: Map<string, json.Value> = new Map()
+  if (previousBlock != null && previousBlock.kind == "map") {
+    for (const key of previousBlock.map.keys()) {
+      patchBlock.set(key, null)
+    }
+  }
+  for (const key of map.keys()) {
+    if (key == name) {
+      continue
+    }
+    patchBlock.set(key, map.get(key) ?? null)
+  }
+  if (endpoint != null) {
+    let replaced: Map<string, json.Value> = new Map()
+    const before = previousBlock != null && previousBlock.kind == "map" ? previousBlock.map.get(name) : null
+    if (before != null && before.kind == "map") {
+      for (const field of before.map.keys()) {
+        replaced.set(field, null)
+      }
+    }
+    if (endpoint.kind == "map") {
+      for (const field of endpoint.map.keys()) {
+        replaced.set(field, endpoint.map.get(field) ?? null)
+      }
+    }
+    patchBlock.set(name, { kind: "map", map: replaced })
+  }
+  let patch: Map<string, json.Value> = new Map()
+  patch.set("compatProvider", { kind: "map", map: patchBlock })
+  if (endpoint == null) {
+    let models: Map<string, json.Value> = new Map()
+    const held = wirecore.at(raw, "models")
+    if (held != null && held.kind == "map") {
+      for (const id of held.map.keys()) {
+        if (id.startsWith(`compat/${name}/`)) {
+          models.set(id, null)
+        }
+      }
+    }
+    if (models.size > 0) {
+      patch.set("models", { kind: "map", map: models })
+    }
+  }
+  const trouble = settings.updateSettingsForSource("userSettings", patch)
+  if (trouble != "") {
+    fail HostRefused { message: trouble }
+  }
+  catalogueEpoch.bumpCatalogueEpoch()
+}
+
+function registerHostWindow(models: string[], contextWindow: int) uses files, shell fails HostRefused {
+  editable()
+  if (contextWindow <= 0) {
+    fail HostRefused { message: "The server did not report a valid context window." }
+  }
+  let entries: Map<string, json.Value> = new Map()
+  for (const id of models) {
+    let facts: Map<string, json.Value> = new Map()
+    facts.set("contextWindow", contextWindow)
+    entries.set(id, { kind: "map", map: facts })
+  }
+  let patch: Map<string, json.Value> = new Map()
+  patch.set("models", { kind: "map", map: entries })
+  const trouble = settings.updateSettingsForSource("userSettings", patch)
+  if (trouble != "") {
+    fail HostRefused { message: trouble }
+  }
+  catalogueEpoch.bumpCatalogueEpoch()
+}
+
+function saveModelEfforts(model: string, efforts: string[]) uses files, shell fails HostRefused {
+  let facts: Map<string, json.Value> = new Map()
+  let levels: json.Value[] = []
+  for (const level of efforts) {
+    levels.push(level)
+  }
+  facts.set("efforts", levels)
+  let entries: Map<string, json.Value> = new Map()
+  entries.set(model, { kind: "map", map: facts })
+  let patch: Map<string, json.Value> = new Map()
+  patch.set("models", { kind: "map", map: entries })
+  const trouble = settings.updateSettingsForSource("userSettings", patch)
+  if (trouble != "") {
+    fail HostRefused { message: trouble }
+  }
+}
+
+function replyText(reply: dialog.Reply): string {
+  let text = ""
+  for (const part of reply.parts) {
+    if (part.kind == "text") {
+      text += part.text
+    }
+  }
+  return text
+}
+
+function checkLlmHostReply(model: string): LlmHostResult uses files, shell, network, clock, random, screen, secrets {
+  const target = route.pick(model)
+  if (target == null) {
+    return { ok: false, model, registered: true, words: `${w("failed")} \u{b7} ${model} has no road` }
+  }
+  const started = clock.now()
+  const request: dialog.Request = { model: target.model, systemPrompt: [w("replySystem")], history: [{ role: "user", parts: [dialog.text(w("replyPrompt"))] }], tools: [], maxOutput: 0, effort: "", querySource: "main_thread", enablePromptCaching: false, thinking: "disabled" }
+  const reply = withRetry.receive(target, request, false)
+  const elapsedMs = clock.now() - started
+  const text = replyText(reply)
+  const fault = reply.fault
+  const settled = reply.stop == "end_turn" || reply.stop == "stop"
+  if (fault != null || text.trim() == "" || !settled) {
+    return { ok: false, model, reply: text, elapsedMs, registered: true, words: `${w("failed")} \u{b7} ${fault != null ? fault.message : w("empty")}` }
+  }
+  return { ok: true, model, reply: text, elapsedMs, registered: true, words: llmhostWords.hostReplyWords(model, text, elapsedMs * 1.0, reply.usage.output) }
+}
+
+function stopped(registered: bool): LlmHostResult {
+  return { ok: false, registered, words: registered ? w("stoppedSaved") : w("stopped") }
+}
+
+function probeEndpoint(name: string, baseUrl: string, dialect: string | null, headers: Map<string, string> | null): compatEndpoints.CompatEndpoint {
+  return { name, named: name != "default", baseUrl, label: name, models: [], headers, dialect }
+}
+
+function dialectRows(detected: string | null): LlmHostRow[] {
+  let rows: LlmHostRow[] = []
+  for (const row of llmhostWords.LLM_HOST_DIALECTS) {
+    if (row.value == detected) {
+      rows.push({ value: row.value, label: row.label })
+    }
+  }
+  for (const row of llmhostWords.LLM_HOST_DIALECTS) {
+    if (row.value != detected) {
+      rows.push({ value: row.value, label: row.label })
+    }
+  }
+  return rows
+}
+
+function nameFits(name: string): bool {
+  if (name == "" || name.length > 32) {
+    return false
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name[i]
+    if (!((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "-")) {
+      return false
+    }
+  }
+  return true
+}
+
+function redacted(text: string, key: string | null): string {
+  return key == null || key == "" ? text : text.split(key).join("[redacted]")
+}
+
+function hostedModelId(endpoint: compatEndpoints.CompatEndpoint, selected: string): string {
+  return `compat/${endpoint.named ? `${endpoint.name}/` : ""}${selected}`
+}
+
+function windowOf(reading: compatProbe.Reading, model: string): int | null {
+  return reading.contextWindows.get(model)
+}
+
+function envKeyOf(name: string): string | null uses shell {
+  const envName = compatAccounts.compatKeyEnvName(name) catch {
+    return null
+  }
+  const value = (shell.env(envName) ?? "").trim()
+  if (value != "") {
+    return value
+  }
+  if (name == "default") {
+    const slot = (flagRegistry.flagEnv("MERCURY_COMPAT_API_KEY") ?? "").trim()
+    return slot != "" ? slot : null
+  }
+  return null
+}
+
+function storedKeyOf(name: string): string | null uses files, shell, clock, random, screen, secrets {
+  const resolved = catch compatAccounts.resolveCompatApiKey(name)
+  return resolved.ok ? resolved.value?.key : null
+}
+
+function runLlmHost(ask: LlmHostAsk, emit: LlmHostEmit): LlmHostResult uses files, shell, network, clock, random, screen, secrets {
+  let registered = false
+  let key: string | null = null
+  try {
+    let existing: compatEndpoints.CompatEndpoint | null = null
+    let action = "add"
+    const configured = compatAccounts.configuredCompatEndpoints() catch (e: compatEndpoints.CompatSettingsError) {
+      fail HostRefused { message: e.message }
+    }
+    const endpoints = configured.filter(endpoint => !(endpoint.builtIn ?? false))
+    if (endpoints.length > 0) {
+      let rows: LlmHostRow[] = [{ value: "__add__", label: w("add") }]
+      for (const endpoint of endpoints) {
+        rows.push({ value: endpoint.name, label: `${endpoint.label} \u{b7} ${endpoint.baseUrl}` })
+      }
+      const choice = ask({ step: "servers", title: w("servers"), found: "", willRun: "", rows })
+      if (choice == null) {
+        return stopped(registered)
+      }
+      existing = endpoints.find(endpoint => endpoint.name == choice)
+      const picked = existing
+      if (picked != null) {
+        action = ask({ step: "action", title: w("action"), found: picked.baseUrl, willRun: "", rows: [{ value: "recheck", label: w("recheck") }, { value: "repoint", label: w("repoint") }, { value: "remove", label: w("remove") }] }) ?? "stop"
+        if (action == "stop") {
+          return stopped(registered)
+        }
+      }
+    }
+    const held = existing
+    if (held != null && action == "remove") {
+      const answer = ask({ step: "remove", title: w("remove"), found: held.name, willRun: "Delete only this endpoint and its stored key. Environment keys and the server are untouched.", rows: [{ value: "remove", label: w("remove") }, { value: "cancel", label: w("cancel") }] })
+      if (answer != "remove") {
+        return stopped(registered)
+      }
+      editable()
+      forgetStoredKey(held.name)
+      writeEndpoint(held.name, null, held)
+      return { ok: true, words: w("removed") }
+    }
+    const recheck = held != null && action == "recheck"
+    let baseUrl = held?.baseUrl ?? ""
+    if (!recheck) {
+      while (true) {
+        const value = ask({ step: "address", title: w("address"), found: w("addressFound"), willRun: w("addressRun"), initial: baseUrl })
+        if (value == null) {
+          return stopped(registered)
+        }
+        const read = catch compatProbe.compatServerBase(value)
+        if (read.ok) {
+          baseUrl = read.value
+          break
+        }
+        emit({ title: w("address"), words: "Use an http(s) address without credentials, query or fragment." })
+      }
+    }
+    if (held != null && held.baseUrl != baseUrl && envKeyOf(held.name) != null) {
+      const envName = held.name == "default" ? "MERCURY_COMPAT_API_KEY or MERCURY_COMPAT_BASE_URL" : compatAccounts.compatKeyEnvName(held.name) catch {
+        fail HostRefused { message: "An environment variable sets this endpoint. Unset it before changing the address." }
+      }
+      fail HostRefused { message: `An environment variable (${envName}) sets this endpoint. Unset it before changing the address.` }
+    }
+    let probe = recheck && held != null ? held : probeEndpoint(held?.name ?? "default", baseUrl, null, null)
+    key = recheck && held != null ? storedKeyOf(held.name) : null
+    let suppliedKey = false
+    let reading: compatProbe.Reading = { models: [], contextWindows: new Map(), efforts: new Map(), capabilities: new Map() }
+    while (true) {
+      try {
+        reading = compatProbe.inspectCompatServer(probe, key, true)
+        break
+      } catch (e: compatProbe.ProbeFailed) {
+        if (e.status != 401 && e.status != 403) {
+          fail HostRefused { message: e.message }
+        }
+        const answer = ask({ step: "key", title: w("key"), found: w("keyRequired"), willRun: w("keyRun"), secret: true })
+        if (answer == null) {
+          return stopped(registered)
+        }
+        key = answer.trim() != "" ? answer.trim() : null
+        suppliedKey = true
+      }
+    }
+    if (reading.models.length == 0) {
+      fail HostRefused { message: w("noModels") }
+    }
+    emit({ title: w("address"), words: `${baseUrl} \u{b7} ${reading.models.length} models` })
+    const detected = reading.dialect ?? (recheck ? held?.dialect : null)
+    const picked = recheck ? held?.dialect ?? "chat-completions" : ask({ step: "dialect", title: w("dialect"), found: detected ?? w("dialectUnknown"), willRun: w("dialectRun"), rows: dialectRows(detected) })
+    if (picked == null) {
+      return stopped(registered)
+    }
+    if (!llmhostWords.LLM_HOST_DIALECTS.some(row => row.value == picked)) {
+      fail HostRefused { message: w("inputError") }
+    }
+    const dialect = picked
+    emit({ title: w("dialect"), words: dialect })
+    if (!suppliedKey && !recheck) {
+      const answer = ask({ step: "key", title: w("key"), found: w("keyOptional"), willRun: w("keyRun"), secret: true })
+      if (answer == null) {
+        return stopped(registered)
+      }
+      key = answer.trim() != "" ? answer.trim() : null
+      suppliedKey = key != null
+    }
+    emit({ title: w("key"), words: key != null ? "key present" : "no key" })
+    probe = { ...probe, dialect }
+    reading = compatProbe.inspectCompatServer(probe, key, false) catch (e: compatProbe.ProbeFailed) {
+      fail HostRefused { message: e.message }
+    }
+    let modelRows: LlmHostRow[] = []
+    for (const model of reading.models) {
+      modelRows.push({ value: model, label: `${model} \u{b7} ${llmhostWords.hostWindowWords(windowOf(reading, model))}` })
+    }
+    const selected = reading.models.length == 1 ? reading.models[0] : ask({ step: "model", title: w("model"), found: `${reading.models.length} models listed by the server`, willRun: w("modelRun"), rows: modelRows })
+    if (selected == null) {
+      return stopped(registered)
+    }
+    if (!reading.models.includes(selected)) {
+      fail HostRefused { message: w("inputError") }
+    }
+    emit({ title: w("model"), words: `${selected} \u{b7} ${llmhostWords.hostWindowWords(windowOf(reading, selected))}` })
+    let name = held?.name ?? "llmhost"
+    if (held == null) {
+      while (true) {
+        const answer = ask({ step: "name", title: w("name"), found: w("nameFound"), willRun: w("nameRun"), initial: name })
+        if (answer == null) {
+          return stopped(registered)
+        }
+        name = answer.trim()
+        if (nameFits(name) && endpointNamed(name) == null) {
+          break
+        }
+        emit({ title: w("name"), words: "Choose an unused name with 1\u{2013}32 lowercase letters, digits or hyphens." })
+      }
+    }
+    const confirm = ask({ step: "confirm", title: w("confirm"), found: `${name} \u{b7} ${baseUrl} \u{b7} ${dialect} \u{b7} ${selected}`, willRun: recheck ? w("recheckRun") : w("confirmRun"), rows: [{ value: "run", label: recheck ? w("check") : w("register") }, { value: "cancel", label: w("cancel") }] })
+    if (confirm != "run") {
+      return stopped(registered)
+    }
+    const envKey = envKeyOf(name)
+    if (envKey != null && envKey != key) {
+      const envName = compatAccounts.compatKeyEnvName(name) catch {
+        fail HostRefused { message: "An environment variable takes precedence over a stored key." }
+      }
+      fail HostRefused { message: `${envName} takes precedence over a stored key. Unset that environment variable before registering a different key or address.` }
+    }
+    if (!recheck) {
+      editable()
+      if (held != null) {
+        forgetStoredKey(name)
+      }
+      let settingsMap: Map<string, json.Value> = new Map()
+      settingsMap.set("baseUrl", baseUrl)
+      settingsMap.set("label", name)
+      settingsMap.set("dialect", dialect)
+      if (dialect == "sglang") {
+        settingsMap.set("sessionAffinityHeader", "x-session-id")
+      }
+      writeEndpoint(name, { kind: "map", map: settingsMap }, held)
+    }
+    registered = true
+    const suppliedValue = key
+    if (suppliedKey && suppliedValue != null) {
+      const stored = compatLogin.storeCompatApiKeyLogin(name, suppliedValue, clock.now())
+      if (!stored.ok) {
+        fail HostRefused { message: stored.receipt }
+      }
+    }
+    const endpoint = endpointNamed(name)
+    if (endpoint == null || endpoint.baseUrl != baseUrl) {
+      fail HostRefused { message: "The saved endpoint is overridden by another configuration source; no reply request was sent." }
+    }
+    compatCatalogue.rememberCompatCatalogue(endpoint, reading, clock.now())
+    compatCatalogue.refreshCompatCatalogues(true, name, clock.now())
+    const fresh = compatCatalogue.cachedCompatCatalogue(endpoint)
+    const freshError = fresh?.error
+    if (freshError != null) {
+      fail HostRefused { message: freshError }
+    }
+    const model = hostedModelId(endpoint, selected)
+    const contextWindow = fresh?.contextWindows.get(selected) ?? windowOf(reading, selected)
+    if (contextWindow != null) {
+      registerHostWindow([model], contextWindow)
+    }
+    saveModelEfforts(model, compatEffort.hostModelEfforts(selected, dialect, reading.efforts.get(selected)))
+    emit({ title: w("done"), words: `/model ${model}` })
+    const result = checkLlmHostReply(model)
+    return { ...result, words: redacted(result.words, key), reply: result.reply == null ? null : redacted(result.reply ?? "", key) }
+  } catch (e: HostRefused) {
+    return { ok: false, registered, words: `${registered ? "Provider saved \u{b7} " : ""}${redacted(e.message, key)}` }
+  }
+}
+
+function registerManagedLlmHost(name: string, baseUrl: string, dialect: string, selected: string, previousBase: string | null) : string uses files, shell, network, clock, random, screen, secrets fails HostRefused {
+  const existing = endpointNamed(name)
+  if (existing != null && (previousBase == null || existing.baseUrl != previousBase)) {
+    fail HostRefused { message: `Provider ${name} is not the endpoint recorded for this computer; it was not replaced.` }
+  }
+  if (storedKeyOf(name) != null) {
+    fail HostRefused { message: `A key controls provider ${name}; choose a different computer name for this key-less service.` }
+  }
+  const reading = compatProbe.inspectCompatServer(probeEndpoint(name, baseUrl, dialect, null), null, false) catch (e: compatProbe.ProbeFailed) {
+    fail HostRefused { message: e.message }
+  }
+  if (!reading.models.includes(selected)) {
+    fail HostRefused { message: `The computer did not serve the selected model: ${selected}` }
+  }
+  if (windowOf(reading, selected) == null) {
+    fail HostRefused { message: "The computer did not state the served model window." }
+  }
+  let settingsMap: Map<string, json.Value> = new Map()
+  settingsMap.set("baseUrl", baseUrl)
+  settingsMap.set("label", `box ${name.slice(4)}`)
+  settingsMap.set("dialect", dialect)
+  let served: json.Value[] = []
+  served.push(selected)
+  settingsMap.set("models", served)
+  writeEndpoint(name, { kind: "map", map: settingsMap }, existing)
+  const endpoint = endpointNamed(name)
+  if (endpoint == null || endpoint.baseUrl != baseUrl) {
+    fail HostRefused { message: "The computer provider is overridden by another settings source." }
+  }
+  compatCatalogue.rememberCompatCatalogue(endpoint, reading, clock.now())
+  return `compat/${name}/${selected}`
+}
