@@ -6,6 +6,7 @@ const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, sh
 
 function advance(mut s: chat.Screen, bytes: string, now: int): int uses screen {
   press(s, bytes, now)
+  useTurnEndPing.fire(s, now)
   renderer.paint(s, now)
   return s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : s.state.crewOrders.length > 0 ? TICK : s.state.crew.some(seat => seat.state == "running") ? CREW : composer.breathing(s.state.composer, useComposerState.facts(s.state)) ? liveGlyphs.READY_TICK_MS : IDLE
 }
@@ -68,6 +69,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
       s.moused = now
     }
     if (heard.name == "focus" || heard.name == "blur") {
+      s.focusSeen = true
       let hand = s.state.pointer
       s.clipboardHint = useClipboardImageHint.focused(s.clipboardHint, hand.focused, heard.name == "focus", now)
       if (pointer.focus(hand, heard.name == "focus", now)) {
@@ -79,6 +81,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
       }
       continue
     }
+    s.interacted = now
     const covered = composer.covered(s.state.composer)
     if (!covered && s.state.messages.expanded) {
       let looking = s.state

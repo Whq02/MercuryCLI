@@ -49,6 +49,7 @@ type AppState = {
   chrome: useLayoutTier.Latch,
   transcript: useChatSearch.Transcript,
   homeFacts: MercuryHome.HomeFacts,
+  turnEndPing: string,
   motion: motionGovernor.Motion,
 }
 
@@ -104,6 +105,7 @@ function getDefaultAppState(): AppState {
     chrome: useLayoutTier.start(),
     transcript: useChatSearch.start(),
     homeFacts: MercuryHome.idle(),
+    turnEndPing: "",
     motion: { posture: "auto", glyphs: true, reducedMotion: false },
   }
 }

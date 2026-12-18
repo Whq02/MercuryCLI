@@ -333,6 +333,7 @@ function fresh(chatting: chat.Chatting, allowCommands: bool): AppStateStore.AppS
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", shell.env("PWD") ?? "")
   state.branch = branch()
   state.homeFacts = MercuryHome.homeFacts(selector, shell.env("PWD") ?? "")
+  state.turnEndPing = useTurnEndPing.pingBytes()
   state.permissionMode = allowCommands ? "sovereign" : "default"
   state.sovereignAvailable = allowCommands
   const past = transcriptReader.past(record)
