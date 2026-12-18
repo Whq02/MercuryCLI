@@ -1,0 +1,21 @@
+function togetherUsageView(provider: "together" | "cohere"): providerUsage.ActiveSourceUsage uses secrets {
+  const label = provider == "together" ? "Together AI usage" : "Cohere usage"
+  const page = provider == "together" ? "api.together.ai/settings/billing" : "dashboard.cohere.com"
+  const name = provider == "together" ? "Together AI" : "Cohere"
+  if (!compatRoadAccounts.keyed(provider)) {
+    return providerUsageShared.unconnected(provider, label)
+  }
+  return {
+    provider,
+    sourceKind: "api-key",
+    label: "API usage",
+    identity: name + " API key",
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    spend: providerUsage.noSpend(),
+    tier: providerUsageShared.API_BILLING_TIER,
+    credits: { state: "unreported", reason: "a standard API key reads no balance endpoint \u{2014} " + page + " shows it", compact: "console only" },
+    absence: "a standard " + name + " API key reads no usage, balance or quota endpoint \u{2014} the session ledger counts this key's tokens; " + page + " shows the account's spend"
+  }
+}

@@ -557,6 +557,27 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "fireworks") {
     return fireworksUsageState.fireworksUsageView()
   }
+  if (provider == "melious") {
+    return meliousUsageState.meliousUsageView()
+  }
+  if (provider == "together" || provider == "cohere") {
+    return providerUsageTogether.togetherUsageView(provider)
+  }
+  if (provider == "deepseek") {
+    return providerUsageDeepseek.deepseekUsageView()
+  }
+  if (provider == "openai-compat") {
+    return providerUsageDeepseek.compatEndpointUsageView()
+  }
+  if (provider == "mistral") {
+    return providerUsageMistral.mistralUsageView()
+  }
+  if (provider == "minimax") {
+    return providerUsageMinimax.minimaxUsageView()
+  }
+  if (provider == "zen") {
+    return providerUsageZen.zenUsageView()
+  }
   if (provider == "orcarouter" && keyed("orcarouter")) {
     return orcarouterUsageState.orcarouterUsageView()
   }
@@ -693,7 +714,20 @@ function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason)
   const hub = (reason != "open" || family == "huggingface") && huggingfaceUsageState.refreshHuggingfaceAccountFacts(force)
   const muse = (reason != "open" || family == "meta") && metaUsageState.refreshMetaMuseCodeUsage(reason == "operator")
   const orca = (reason != "open" || family == "orcarouter") && orcarouterUsageState.refreshOrcarouterUsage(force)
-  return anthropic || openai || grok || kimi || nous || hub || muse || orca
+  let lanes = false
+  if (reason != "open" || family == "deepseek") {
+    lanes = deepseekUsageState.refreshDeepseekBalance(force) != null || lanes
+  }
+  if (reason != "open" || family == "mistral") {
+    lanes = mistralUsageState.refreshMistralUsage(force, paced) != null || lanes
+  }
+  if (reason != "open" || family == "zen") {
+    lanes = zenUsageState.refreshZenGoUsage(force).usage != null || lanes
+  }
+  if (reason != "open" || family == "minimax") {
+    lanes = minimaxUsageState.refreshMinimaxPlanUsage(force).usage != null || lanes
+  }
+  return anthropic || openai || grok || kimi || nous || hub || muse || orca || lanes
 }
 
 function recordRateHeaders(road: string, headers: Map<string, string>, now: int): bool {

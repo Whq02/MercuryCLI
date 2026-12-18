@@ -1,0 +1,96 @@
+type MeliousBilling = { energy: string, credits: string, paidWith: string, observedAtMs: int }
+
+type MeliousObservation = { observedAtMs: int, limit?: float, remaining?: float, resetsAtMs?: int, billing?: MeliousBilling }
+
+let readings: Map<string, MeliousObservation> = new Map()
+
+function decimal(value: json.Value): string | null {
+  if (value == null || value.kind != "string" || value.string == "") {
+    return null
+  }
+  let point = false
+  let digits = 0
+  for (let i = 0; i < value.string.length; i += 1) {
+    const c = value.string[i]
+    if (c == "." && !point && digits > 0 && i + 1 < value.string.length) {
+      point = true
+    } else if (c >= "0" && c <= "9") {
+      digits += 1
+    } else {
+      return null
+    }
+  }
+  return value.string
+}
+
+function baseOf(url: string): string {
+  return url.endsWith("/chat/completions") ? url.slice(0, url.length - "/chat/completions".length) : url
+}
+
+door function meliousRecord(headers: Map<string, string>, _status: int, stated: string, key: string, url: string, now: int) {
+  const id = providerUsageShared.laneIdentity(key, baseOf(url))
+  const limit = providerUsageShared.stateNumber(headers, "x-ratelimit-limit")
+  const remaining = providerUsageShared.stateNumber(headers, "x-ratelimit-remaining")
+  const reset = providerUsageShared.stateNumber(headers, "x-ratelimit-reset")
+  const previous = readings.get(id)
+  if (limit == null && remaining == null && reset == null) {
+    if (previous != null) {
+      readings.set(id, { ...previous, billing: null })
+    }
+  } else {
+    readings.set(id, { observedAtMs: now, limit: limit ?? previous?.limit, remaining: remaining ?? previous?.remaining, resetsAtMs: reset == null ? previous?.resetsAtMs : Math.round(reset * 1000.0), billing: null })
+  }
+  if (stated == "") {
+    return
+  }
+  const chunk = wirecore.parse(stated)
+  const cost = wirecore.at(chunk, "billing_cost")
+  const energy = decimal(wirecore.at(cost, "energy"))
+  const credits = decimal(wirecore.at(cost, "credits"))
+  const paid = wirecore.at(cost, "paid_with")
+  let billing: MeliousBilling | null = null
+  if (energy != null && credits != null && paid != null && paid.kind == "string") {
+    billing = { energy, credits, paidWith: paid.string, observedAtMs: now }
+  }
+  const old = readings.get(id)
+  readings.set(id, { observedAtMs: old?.observedAtMs ?? now, limit: old?.limit, remaining: old?.remaining, resetsAtMs: old?.resetsAtMs, billing })
+}
+
+door function meliousObserved(id: string): MeliousObservation | null {
+  return readings.get(id)
+}
+
+function meliousUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets {
+  const resolved = compatRoadAccounts.resolveApiKey("melious")
+  if (resolved == null) {
+    return providerUsageShared.unconnected("melious", "Melious AI usage")
+  }
+  const observed = meliousObserved(providerUsageShared.laneIdentity(resolved.key, compatRoadAccounts.apiBase("melious")))
+  let windows: providerUsage.UsageWindowView[] = []
+  let figures: providerUsage.UsageFigureView[] = []
+  if (observed != null) {
+    const limit = observed.limit
+    const remaining = observed.remaining
+    if (limit != null && limit > 0.0 && remaining != null) {
+      windows.push({ key: "requests", label: "Requests per minute", state: "live", usedPct: Math.min(100.0, Math.max(0.0, (1.0 - remaining / limit) * 100.0)), resetsAtMs: observed.resetsAtMs, source: "headers", observedAtMs: observed.observedAtMs, freshForMs: providerUsageShared.FRESH_HEADERS_MS })
+    }
+    const billing = observed.billing
+    if (billing != null) {
+      figures.push({ key: "last-charge", label: "Last request", value: "EUR " + billing.credits + " \u{b7} " + billing.energy + " energy \u{b7} " + billing.paidWith, source: "endpoint", observedAtMs: billing.observedAtMs, freshForMs: providerUsageShared.FRESH_HEADERS_MS })
+    }
+  }
+  return {
+    provider: "melious",
+    sourceKind: "api-key",
+    label: "API usage",
+    identity: "Melious AI API key",
+    shape: "api-spend",
+    windows,
+    pools: [],
+    figures,
+    spend: providerUsage.noSpend(),
+    tier: providerUsageShared.API_BILLING_TIER,
+    credits: { state: "unreported", reason: "account spend is shown at melious.ai/account/usage", compact: "console only" },
+    absence: "Melious AI bills in EUR. The session ledger counts tokens; melious.ai/account/usage shows account spend."
+  }
+}

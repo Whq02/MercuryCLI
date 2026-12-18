@@ -101,6 +101,7 @@ type Usage = {
   written: int,
   written5m?: int,
   written1h?: int,
+  stated?: string,
 }
 
 type SystemText = { instructions: string, developer: string, developerCacheBreakpoint: bool, sessionText: string, sessionRole: "developer" | "user" }

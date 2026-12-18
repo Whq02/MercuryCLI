@@ -1,0 +1,49 @@
+const COMPAT_USAGE_ABSENCE_NOTE = "a custom endpoint publishes no usage Mercury reads \u{2014} the endpoint's own dashboard is the view"
+
+function deepseekUsageView(): providerUsage.ActiveSourceUsage uses secrets {
+  if (!compatRoadAccounts.keyed("deepseek")) {
+    return providerUsageShared.unconnected("deepseek", "DeepSeek usage")
+  }
+  const record = deepseekUsageState.deepseekObservedBalance()
+  let display: string | null = null
+  let observedAtMs = 0
+  if (record != null && record.balances.length > 0) {
+    display = record.balances[0].currency + " " + record.balances[0].totalBalance
+    observedAtMs = record.observedAtMs
+  }
+  return {
+    provider: "deepseek",
+    sourceKind: "api-key",
+    label: "API usage",
+    identity: "DeepSeek API key",
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    credits: providerUsageShared.polledBalanceCredits(display, observedAtMs),
+    spend: providerUsage.noSpend(),
+    tier: providerUsageShared.API_BILLING_TIER,
+    readerNote: record != null && !record.isAvailable ? "the provider marks this account unavailable for inference" : null
+  }
+}
+
+function compatEndpointUsageView(): providerUsage.ActiveSourceUsage uses files, shell, secrets {
+  const endpoints = compatAccounts.configuredCompatEndpoints() catch {
+    return { provider: "openai-compat", sourceKind: "none", label: "Endpoint usage", identity: "", shape: "none", windows: [], pools: [], spend: providerUsage.noSpend(), whyNot: "not configured \u{2014} set MERCURY_COMPAT_BASE_URL" }
+  }
+  if (endpoints.length == 0) {
+    return { provider: "openai-compat", sourceKind: "none", label: "Endpoint usage", identity: "", shape: "none", windows: [], pools: [], spend: providerUsage.noSpend(), whyNot: "not configured \u{2014} set MERCURY_COMPAT_BASE_URL" }
+  }
+  return {
+    provider: "openai-compat",
+    sourceKind: "api-key",
+    label: "API usage",
+    identity: "Endpoint",
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    credits: { state: "unreported", reason: providerUsage.CREDITS_UNREPORTED_WORDS, compact: "not reported" },
+    spend: providerUsage.noSpend(),
+    tier: providerUsageShared.API_BILLING_TIER,
+    absence: COMPAT_USAGE_ABSENCE_NOTE
+  }
+}

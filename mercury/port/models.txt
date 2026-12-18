@@ -353,3 +353,19 @@ src/models/roads/fireworks/fireworksCallModel.ts -> mercury/models/roads/firewor
 src/models/roads/fireworks/fireworksUsageState.ts -> mercury/models/roads/fireworks/fireworksUsageState.qk
 src/models/roads/provider-usage/shared.ts -> mercury/models/roads/provider-usage/providerUsageShared.qk (usageWindowLabel and the credit and carry words were already in providerUsage.qk; laneCredentialedLive is compatRoadAccounts.keyed)
 src/models/jev/jevClient.ts -> mercury/models/jev/jevClient.qk (the key is read inside the one door call that sends it, so it never reaches a record)
+src/models/roads/melious/meliousUsageState.ts -> mercury/models/roads/melious/meliousUsageState.qk (the environment-impact fields today's keeps are read by nothing, so ours keeps none)
+src/models/roads/provider-usage/together.ts -> mercury/models/roads/provider-usage/providerUsageTogether.qk
+src/models/roads/provider-usage/deepseek.ts -> mercury/models/roads/provider-usage/providerUsageDeepseek.qk
+src/models/roads/provider-usage/mistral.ts -> mercury/models/roads/provider-usage/providerUsageMistral.qk
+src/models/roads/provider-usage/minimax.ts -> mercury/models/roads/provider-usage/providerUsageMinimax.qk (with the plan read after a turn that today's minimaxCallModel makes)
+src/models/roads/provider-usage/zen.ts -> mercury/models/roads/provider-usage/providerUsageZen.qk
+src/models/roads/cohere/cohereAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/cohere/cohereCallModel.ts -> mercury/models/roads/cohere/cohereCallModel.qk (response_format waits for a request that asks for an output format; the model-list-unavailable road note waits for road notes)
+src/models/roads/together/togetherAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/together/togetherCallModel.ts -> mercury/models/roads/together/togetherCallModel.qk (the model-list-unavailable road note waits for road notes)
+src/models/roads/meta/metaAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/meta/metaCallModel.ts -> mercury/models/roads/meta/metaCallModel.qk (response_format waits for a request that asks for an output format; the model-list-unavailable road note waits for road notes)
+src/models/roads/minimax/minimaxAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/minimax/minimaxCallModel.ts -> mercury/models/roads/minimax/minimaxCallModel.qk (the after-turn plan read is providerUsageMinimax.minimaxSeen; the model-list-unavailable road note waits for road notes)
+src/models/roads/mistral/mistralAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/mistral/mistralCallModel.ts -> mercury/models/roads/mistral/mistralCallModel.qk (response_format waits for a request that asks for an output format; the retirement and model-list-unavailable road notes wait for road notes)

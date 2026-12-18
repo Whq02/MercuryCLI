@@ -27,6 +27,6 @@ type LaneRoad = {
   elsewhere?: ((target: route.Target, fault: dialog.Fault) => route.Target | null uses shell fails shell.NotStarted),
   settled?: ((target: route.Target) => void),
   policyFaultNote?: (fault: dialog.Fault) => string,
-  seen?: ((headers: Map<string, string>, status: int, key: string, url: string, now: int) => void),
+  seen?: ((headers: Map<string, string>, status: int, stated: string, key: string, url: string, now: int) => void uses shell, network, clock, secrets fails shell.NotStarted),
   refault?: (fault: dialog.Fault, headers: Map<string, string>) => dialog.Fault,
 }

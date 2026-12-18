@@ -1,0 +1,88 @@
+function mistralUsageView(): providerUsage.ActiveSourceUsage uses files, shell, secrets {
+  if (!compatRoadAccounts.keyed("mistral")) {
+    return providerUsageShared.unconnected("mistral", "Mistral usage")
+  }
+  const admin = mistralAccounts.resolveMistralAdminApiKey() != null
+  const observed = mistralUsageState.mistralObservedUsage()
+  const who = observed.identity
+  const account = who?.email ?? who?.name
+  const scope = [who?.organization ?? "", who?.workspace ?? ""].filter(part => part != "").join(" / ")
+  let figures: providerUsage.UsageFigureView[] = []
+  const failure = observed.failure
+  const identityNote = failure != null && failure.endpoint == "identity" ? mistralUsageState.mistralUsageFailureWords(failure) : null
+  if (account != null && account != "") {
+    figures.push({ key: "account", label: "account", value: scope != "" ? account + " (" + scope + ")" : account })
+  }
+  if (!admin) {
+    return {
+      provider: "mistral",
+      sourceKind: "api-key",
+      label: "API usage",
+      identity: "Mistral API key",
+      shape: "api-spend",
+      windows: [],
+      pools: [],
+      spend: providerUsage.noSpend(),
+      tier: providerUsageShared.API_BILLING_TIER,
+      credits: { state: "unreported", reason: "not read \u{2014} an Admin API key unlocks the organisation meter", compact: "needs admin key" },
+      absence: mistralUsageState.MISTRAL_ADMIN_KEY_HINT,
+      figures: figures.length > 0 ? figures : null,
+      readerNote: identityNote,
+      readerNoteCompact: identityNote
+    }
+  }
+  const limits = observed.limits
+  let display: string | null = null
+  let observedAtMs = 0
+  if (limits != null) {
+    const stamp = usageFreshness.usageStaleAfterMs()
+    const spent = limits.totalUsage ?? limits.usage
+    if (spent != null) {
+      figures.push({ key: "month-usage", label: "organisation usage this month", value: limits.currency + " " + spent.toFixed(2), source: "endpoint", observedAtMs: limits.observedAtMs, freshForMs: stamp })
+    }
+    const vibe = limits.vibeUsage
+    if (vibe != null && vibe > 0.0) {
+      figures.push({ key: "vibe-usage", label: "of which Vibe Code usage", value: limits.currency + " " + vibe.toFixed(2), source: "endpoint", observedAtMs: limits.observedAtMs, freshForMs: stamp })
+    }
+    const cap = limits.usageLimit
+    if (limits.noMonthlyLimit) {
+      figures.push({ key: "month-limit", label: "monthly spend limit", value: "none set", source: "endpoint", observedAtMs: limits.observedAtMs, freshForMs: stamp })
+    } else if (cap != null) {
+      figures.push({ key: "month-limit", label: "monthly spend limit", value: limits.currency + " " + cap.toFixed(2) + (limits.monthlyLimitReached ? " \u{b7} reached" : ""), source: "endpoint", observedAtMs: limits.observedAtMs, freshForMs: stamp })
+      if (spent != null) {
+        display = limits.currency + " " + Math.max(0.0, cap - spent).toFixed(2) + " left of the monthly limit"
+        observedAtMs = limits.observedAtMs
+      }
+    }
+    const rate = limits.requestsPerSecond
+    if (rate != null) {
+      figures.push({ key: "rate-limit", label: "rate limit", value: `${rate} requests/s`, source: "endpoint", observedAtMs: limits.observedAtMs, freshForMs: stamp })
+    }
+    if (limits.lastPaymentFailure) {
+      figures.push({ key: "payment", label: "last payment", value: "failed \u{2014} check admin.mistral.ai", source: "endpoint", observedAtMs: limits.observedAtMs, freshForMs: stamp })
+    }
+  }
+  const adminNote = failure != null && failure.endpoint == "admin" ? mistralUsageState.mistralUsageFailureWords(failure) : null
+  const note = adminNote ?? identityNote
+  let credits: providerUsage.UsageCreditsView = { state: "unreported", reason: adminNote != null ? "not read \u{2014} see the usage reader note" : "not read yet \u{2014} /usage samples the Admin API", compact: "not read" }
+  if (display != null) {
+    credits = providerUsageShared.polledBalanceCredits(display, observedAtMs)
+  } else if (limits != null) {
+    credits = { state: "unreported", reason: limits.noMonthlyLimit ? "no monthly limit is set \u{2014} usage is the figure" : "the spend limit read states no figure", compact: limits.noMonthlyLimit ? "no limit set" : "not stated" }
+  }
+  return {
+    provider: "mistral",
+    sourceKind: "api-key",
+    label: "API usage",
+    identity: "Mistral API key",
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    spend: providerUsage.noSpend(),
+    tier: providerUsageShared.API_BILLING_TIER,
+    credits,
+    figures: figures.length > 0 ? figures : null,
+    readerNote: note,
+    readerNoteCompact: note
+  }
+}

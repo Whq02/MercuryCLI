@@ -95,7 +95,7 @@ function elsewhere(target: route.Target, reply: dialog.Reply): route.Target | nu
   return other == null || fault == null || reply.parts.length > 0 ? null : other(target, fault)
 }
 
-function observed(target: route.Target, reply: dialog.Reply, now: int): dialog.Reply uses shell, secrets {
+function observed(target: route.Target, reply: dialog.Reply, now: int): dialog.Reply uses shell, network, clock, secrets {
   const lane = road(target.family)
   if (lane == null) {
     return reply
@@ -105,7 +105,7 @@ function observed(target: route.Target, reply: dialog.Reply, now: int): dialog.R
   const seen = lane.seen
   const key = compatRoadAccounts.resolveApiKey(target.family)
   if (seen != null && key != null) {
-    seen(headers, fault == null ? 200 : fault.status ?? 0, key.key, compatRoadAccounts.chatCompletionsUrl(target.family), now)
+    seen(headers, fault == null ? 200 : fault.status ?? 0, reply.usage.stated ?? "", key.key, compatRoadAccounts.chatCompletionsUrl(target.family), now)
   }
   const refault = lane.refault
   if (fault == null || refault == null) {

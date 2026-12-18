@@ -2,7 +2,7 @@ type CerebrasReading = { at: int, retryAt?: int, limited: bool }
 
 let readings: Map<string, CerebrasReading> = new Map()
 
-door function cerebrasRecordHeaders(headers: Map<string, string>, status: int, key: string, url: string, now: int) {
+door function cerebrasRecordHeaders(headers: Map<string, string>, status: int, _stated: string, key: string, url: string, now: int) {
   const wait = status == 429 ? retryAfter.retryAfterHeaderMs(retryAfter.headerValue(headers, "retry-after"), now) : null
   if (status == 429 || (status >= 200 && status < 300)) {
     readings.set(providerUsageShared.laneIdentity(key, url), { at: now, limited: status == 429, retryAt: wait == null ? null : now + wait })
