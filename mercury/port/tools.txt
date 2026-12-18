@@ -349,3 +349,19 @@ src/tools/kit/toolLimits.ts -> mercury/tools/kit/toolLimits.qk
 src/tools/lsp/mercury-ops/moveSymbol.ts -> mercury/tools/lsp/mercury-ops/moveSymbol.qk (NotYet inside: a Rust move waits for tools/lsp/mercury-ops/rustModule)
 src/tools/lsp/mercury-ops/pathRename.ts -> mercury/tools/lsp/mercury-ops/pathRename.qk
 src/tools/lsp/mercury-ops/pathRenameFanOut.ts -> mercury/tools/lsp/mercury-ops/pathRenameFanOut.qk
+src/tools/document/DocumentTool.ts -> mercury/tools/document/DocumentTool.qk
+src/tools/document/call.ts -> mercury/tools/document/documentCall.qk
+src/tools/document/schema.ts -> mercury/tools/document/documentSchema.qk
+src/tools/document/content.ts -> mercury/tools/document/documentContent.qk (marked's lexer in mercury/tools/document/marked.qk)
+src/tools/document/files.ts -> mercury/tools/document/documentFiles.qk
+src/tools/document/archive.ts -> mercury/tools/document/documentArchive.qk
+src/tools/document/create.ts -> mercury/tools/document/documentCreate.qk (docx in documentDocx.qk, pdf-lib in documentPdf.qk, pptxgenjs in documentPptx.qk, images in documentImages.qk)
+src/tools/document/workbook.ts -> mercury/tools/document/documentWorkbook.qk (exceljs read and write; theme in documentTheme.qk)
+src/tools/document/convert.ts -> mercury/tools/document/documentConvert.qk (mammoth in documentMammoth.qk, turndown's document form in mercury/tools/web-fetch/turndown.qk)
+src/tools/document/print.ts -> mercury/tools/document/documentPrint.qk
+src/tools/document/inspect.ts -> mercury/tools/document/documentInspect.qk
+src/tools/document/pdfStructure.ts -> mercury/tools/document/documentPdf.qk (pdfStructure)
+src/tools/document/pdfAdapter.ts -> mercury/tools/kit/pdfText.qk
+src/tools/document/cite.ts -> mercury/tools/document/documentCite.qk
+src/tools/kit/names/document.ts -> mercury/tools/kit/names/namesDocument.qk
+src/tools/kit/meta/document.ts -> mercury/tools/document/DocumentTool.qk (readOnly)
