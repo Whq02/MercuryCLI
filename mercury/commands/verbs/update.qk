@@ -1,0 +1,239 @@
+type Provenance = { kind: "managed" | "development" | "extracted-release" | "unrecognized", activeRoot: string }
+
+const UPDATE_OPTIONS: commandLine.Option[] = [
+  { flags: "--allow-unsigned", words: "Explicitly allow an unsigned payload; invalid or untrusted signatures still refuse" },
+  { flags: "--check", words: "Only check for updates" },
+  { flags: "--status", words: "Show update status" },
+  { flags: "--rollback", words: "Roll back to the previous version" },
+  { flags: "--yes", words: "Inside an install made by Homebrew or npm, run that package manager's own upgrade without asking first" },
+  { flags: "--json", words: "JSON output" },
+]
+
+const OPEN_WINDOWS_LINE = "any Mercury window still open keeps working on the version it started with until it is closed and opened again"
+
+function updatePage(): commandLine.Page {
+  return { usage: `${product.binaryName()} update|upgrade [options]`, words: "Update to the newest release (no GitHub sign-in needed)", arguments: [], options: UPDATE_OPTIONS, commands: [] }
+}
+
+function cli(): string {
+  return product.binaryName()
+}
+
+function resolveInstallProvenance(roots: installLayout.LayoutRoots): Provenance uses files, shell {
+  const program = shell.program()
+  const style = filesPath.style()
+  const dir = paths.dirname(style, program)
+  if (program.startsWith(`${roots.versionsDir}${style == "windows" ? "\\" : "/"}`)) {
+    return { kind: "managed", activeRoot: dir }
+  }
+  if (paths.basename(style, dir) == "bin" && paths.basename(style, paths.dirname(style, dir)) == ".mercury") {
+    return { kind: "development", activeRoot: paths.dirname(style, paths.dirname(style, dir)) }
+  }
+  if (paths.basename(style, program).startsWith("mercury-")) {
+    return { kind: "extracted-release", activeRoot: dir }
+  }
+  return { kind: "unrecognized", activeRoot: dir }
+}
+
+function provenanceStatusWords(p: Provenance): string {
+  switch (p.kind) {
+    case "managed":
+      return `installed by \`${cli()} install\` or the install script at ${p.activeRoot} \u{2014} \`${cli()} update\` manages it`
+    case "extracted-release":
+      return `a release archive run in place at ${p.activeRoot} \u{2014} \`${cli()} update\` manages the install under the versions directory`
+    case "development":
+      return `a source checkout at ${p.activeRoot} \u{2014} rebuild it with \`git pull && ./build\``
+    default:
+      return `an unrecognized install shape at ${p.activeRoot != "" ? p.activeRoot : "(no entry path)"} \u{2014} adopt the managed layout with \`${cli()} install\` for update support`
+  }
+}
+
+function progressToStderr(state: string, detail: string) uses screen {
+  screen.error(detail != "" ? `${state}: ${detail}` : state)
+}
+
+function quietProgress(_state: string, _detail: string) uses screen {
+}
+
+function ok(text: string): int uses screen {
+  screen.print(text)
+  return 0
+}
+
+function bad(text: string): int uses screen {
+  screen.error(text)
+  return 1
+}
+
+function accessWords(access: channelTransport.ChannelAccess): string {
+  return access.state == "ok" ? `ok (${channelTransport.describeChannelRoad(access.road)})` : `${access.state} \u{2014} ${access.note}`
+}
+
+function textOrNull(text: string | null): json.Value {
+  if (text == null) {
+    return null
+  }
+  return text
+}
+
+function statusJson(status: updateService.ChannelStatus, provenance: Provenance): json.Value {
+  const access: Map<string, json.Value> = { state: status.access.state, road: status.access.road, note: status.access.note, remedy: status.access.remedy }
+  const record: Map<string, json.Value> = { kind: provenance.kind, activeRoot: provenance.activeRoot }
+  let present: json.Value[] = []
+  for (const version of status.versionsPresent) {
+    present.push(version)
+  }
+  const out: Map<string, json.Value> = { mode: "status", runningVersion: status.runningVersion, installedVersion: textOrNull(status.installedVersion), installedPointer: status.installedPointer, previousVersion: textOrNull(status.previousVersion), versionsPresent: present, versionsDir: status.versionsDir, shim: status.shim, shimPath: status.shimPath, channelRepo: status.channelRepo, access, provenance: record }
+  return out
+}
+
+function checkJson(check: updateService.CheckOutcome): json.Value {
+  const out: Map<string, json.Value> = { mode: "check", state: check.state, installed: check.installed, tag: check.tag, version: check.version, assetName: check.assetName, channelRepo: check.channelRepo, road: check.road, note: check.note }
+  return out
+}
+
+function emitJson(value: json.Value, code: int): int uses screen {
+  screen.print(slowOperations.jsonStringify(value, 1))
+  return code
+}
+
+function updateAction(rest: string[]): int uses files, shell, network, clock, random, screen {
+  const parsed = commandLine.parse(UPDATE_OPTIONS, [], rest)
+  if (parsed.fault != "") {
+    screen.error(parsed.fault)
+    return 2
+  }
+  if (commandLine.helpAsked(parsed.unknown)) {
+    screen.print(commandHelp.page(updatePage(), commandHelp.helpWidth()))
+    return 0
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], UPDATE_OPTIONS))
+    return 2
+  }
+  if (parsed.operands.length > 0) {
+    screen.error(commandLine.excess("update", 0, parsed.operands))
+    return 2
+  }
+  return update(commandLine.on(parsed.given, "check"), commandLine.on(parsed.given, "status"), commandLine.on(parsed.given, "rollback"), commandLine.on(parsed.given, "allowUnsigned"), commandLine.on(parsed.given, "json"))
+}
+
+function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, asJson: bool): int uses files, shell, network, clock, random, screen {
+  const roots = installLayout.resolveLayoutRoots()
+  const provenance = resolveInstallProvenance(roots)
+  const sourceCheckout = provenance.kind == "development" && installLayout.readCurrentVersionState(roots).state == "absent"
+  const sourceCheckoutReason = `this Mercury is a source checkout at ${provenance.activeRoot} and no managed install lives under ${roots.versionsDir}; \`${cli()} update\` manages installs made by \`${cli()} install\` or the install script`
+  const sourceCheckoutRemedy = "rebuild it with `git pull && ./build`"
+  const picked = [check, status, rollback].filter(on => on).length
+  if (picked > 1) {
+    screen.error(`${cli()} update: --check, --status and --rollback are mutually exclusive`)
+    return 2
+  }
+  const progress = asJson ? quietProgress : progressToStderr
+  if (status) {
+    const read = updateService.channelStatus(roots)
+    if (asJson) {
+      return emitJson(statusJson(read, provenance), read.installedPointer == "unreadable" ? 1 : 0)
+    }
+    const installedLine = read.installedPointer == "ok" ? read.installedVersion ?? "" : read.installedPointer == "absent" ? "(no managed install)" : read.installedPointer == "empty" ? "(pointer file empty \u{2014} edit <versions>/current.txt to the active version)" : "(pointer file unreadable \u{2014} fix permissions on <versions>/current.txt)"
+    const lines = [
+      `running version:   ${read.runningVersion}`,
+      `this Mercury:      ${provenanceStatusWords(provenance)}`,
+      `installed version: ${installedLine}`,
+      `previous version:  ${read.previousVersion ?? "(none)"}`,
+      `versions present:  ${read.versionsPresent.length > 0 ? read.versionsPresent.join(", ") : "(none)"}`,
+      `versions dir:      ${read.versionsDir}`,
+      `stable command:    ${read.shimPath} (${read.shim})`,
+      `channel:           ${read.channelRepo} (GitHub releases \u{2014} read anonymously, or through gh when it is signed in)`,
+      `channel access:    ${accessWords(read.access)}`,
+    ]
+    return read.installedPointer == "unreadable" ? bad(lines.join("\n")) : ok(lines.join("\n"))
+  }
+  if (rollback) {
+    if (sourceCheckout) {
+      return bad(`rollback refused: ${sourceCheckoutReason}\n  a checkout has no earlier version to return to \u{2014} ${sourceCheckoutRemedy}, or check out an earlier commit`)
+    }
+    const rolled = updateService.performRollback(roots, progress)
+    if (rolled.state == "rolled-back") {
+      installLayout.settleShim(roots, false)
+      return ok(`rolled back: ${rolled.from ?? "(unknown)"} \u{2192} ${rolled.to}\nthe newer version stays under the versions directory for diagnosis; \`${cli()} update\` reinstalls it\n${OPEN_WINDOWS_LINE}`)
+    }
+    return bad(`rollback refused: ${rolled.reason}\n  ${rolled.remedy}`)
+  }
+  if (check) {
+    const found = updateService.checkForUpdate(roots, progress)
+    if (asJson) {
+      return emitJson(checkJson(found), found.state == "update-available" || found.state == "current" || found.state == "no-releases" ? 0 : 1)
+    }
+    const thisMercury = provenance.kind != "managed" ? `\n  this Mercury: ${provenanceStatusWords(provenance)}` : ""
+    switch (found.state) {
+      case "update-available": {
+        const next = sourceCheckout ? `this Mercury: ${provenanceStatusWords(provenance)}` : `run \`${cli()} update\` to install it`
+        return ok(`update available: ${found.tag} (installed: ${found.installed})\n  asset: ${found.assetName}\n  channel: ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)})${sourceCheckout ? "" : thisMercury}\n${next}`)
+      }
+      case "current":
+        return ok(`Mercury is current: ${found.installed} (channel: ${found.channelRepo}, ${channelTransport.describeChannelRoad(found.road)})${thisMercury}`)
+      case "no-releases":
+        return ok(`no releases found on ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)}); installed: ${found.installed}${thisMercury}`)
+      case "access-unavailable":
+        return bad(`update check unavailable: ${found.access?.note ?? ""}\n  ${found.access?.remedy ?? ""}`)
+      case "unsupported-platform":
+        return bad(`update check unavailable: ${found.note}`)
+      case "malformed-release":
+        return bad(`update check refused: ${found.note}`)
+      case "invalid-installed-version":
+        return bad(`installed version "${found.installed}" is not a channel version (v<major>.<minor>.<patch>-<label>.<n>) \u{2014} this build cannot compare against the channel`)
+      default:
+        return bad(`update check refused: the current-version pointer is unreadable (${found.note})\n  fix permissions on <versions>/current.txt \u{2014} Mercury never guesses through filesystem damage`)
+    }
+  }
+  if (sourceCheckout) {
+    return bad(`update refused: ${sourceCheckoutReason}\n  ${sourceCheckoutRemedy}\nthe active installation was not changed`)
+  }
+  const result = updateService.performUpdate(roots, progress, allowUnsigned)
+  if (asJson) {
+    const out: Map<string, json.Value> = { mode: "update", state: result.state, stage: result.stage, reason: result.reason, remedy: result.remedy, from: result.from, to: result.to, road: result.road, signature: result.signature, receiptPath: textOrNull(result.receiptPath) }
+    return emitJson(out, result.state == "updated" || (result.state == "no-update" && result.check != null && (result.check.state == "current" || result.check.state == "no-releases")) ? 0 : 1)
+  }
+  switch (result.state) {
+    case "updated": {
+      const shim = result.shim
+      const shimLine = shim == null ? "" : shim.state == "refused-foreign" ? `\n  stable command NOT refreshed: ${shim.note}` : shim.state == "written" ? `\n  stable command refreshed: ${shim.path}` : ""
+      const prunedLine = result.pruned.length > 0 ? `\n  removed older versions: ${result.pruned.join(", ")}` : ""
+      const leftLine = result.left.length > 0 ? `\n  older versions not removed whole (a file in them is still in use, or could not be deleted; the next update tries again): ${result.left.join(", ")}` : ""
+      return ok(`updated: ${result.from} \u{2192} ${result.to} (${channelTransport.describeChannelRoad(result.road)})\n  signature: ${result.signature}${result.unsignedOverride ? " (accepted by explicit --allow-unsigned)" : ""}\n  ${result.previousKept ? `previous version kept \u{2014} \`${cli()} update --rollback\` returns to it` : "no earlier version was installed, so there is nothing to roll back to"}${prunedLine}${leftLine}${shimLine}\n${OPEN_WINDOWS_LINE}`)
+    }
+    case "no-update": {
+      const found = result.check
+      if (found == null) {
+        return bad("update did not run")
+      }
+      switch (found.state) {
+        case "current":
+          return ok(`Mercury is current: ${found.installed} (channel: ${found.channelRepo}, ${channelTransport.describeChannelRoad(found.road)})`)
+        case "no-releases":
+          return ok(`no releases found on ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)}); installed: ${found.installed}`)
+        case "access-unavailable":
+          return bad(`update unavailable: ${found.access?.note ?? ""}\n  ${found.access?.remedy ?? ""}`)
+        case "unsupported-platform":
+          return bad(`update unavailable: ${found.note}`)
+        case "malformed-release":
+          return bad(`update refused: ${found.note}`)
+        case "invalid-installed-version":
+          return bad(`installed version "${found.installed}" is not a channel version (v<major>.<minor>.<patch>-<label>.<n>)`)
+        case "pointer-unreadable":
+          return bad(`update refused: the current-version pointer is unreadable (${found.note})\n  fix permissions on <versions>/current.txt \u{2014} Mercury never guesses through filesystem damage`)
+        default:
+          return bad("update did not run")
+      }
+    }
+    case "refused": {
+      const receiptLine = result.receiptPath != null ? `\n  receipt: ${result.receiptPath}` : ""
+      return bad(`update refused at ${result.stage}: ${result.reason}\n  ${result.remedy}${result.retryable ? " (retry is appropriate)" : ""}${receiptLine}\nthe active installation was not changed`)
+    }
+    default: {
+      const receiptLine = result.receiptPath != null ? `\n  receipt: ${result.receiptPath}` : ""
+      return bad(`update failed at ${result.stage} and the previous version was restored automatically\n  reason: ${result.reason}\n  active version: ${result.activeVersion}${receiptLine}`)
+    }
+  }
+}

@@ -233,3 +233,4 @@ src/commands/verbs/healthProcesses.ts -> mercury/commands/verbs/healthProcesses.
 src/commands/saturn/saturn.tsx -> mercury/commands/saturn/saturnCommand.qk
 src/commands/saturn/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/crewmates/spawnSwitch.ts -> mercury/commands/crewmates/crewmatesCommand.qk (folded: today's receipts through crew.flip)
+src/commands/verbs/update.ts -> mercury/commands/verbs/update.qk (a Homebrew or npm install's own upgrade and the daemon's move after an update are not built yet)
