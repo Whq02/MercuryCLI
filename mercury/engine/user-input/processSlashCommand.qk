@@ -75,3 +75,16 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
   }
   return answer
 }
+
+function prompted(command: commands.Command, args: string, prompt: string, mut chatting: chat.Chatting): Answer {
+  chatting.prompted = [dialog.text(factories.formatCommandInputTags(commands.getCommandName(command), args)), { kind: "text", id: "", text: prompt, meta: true }]
+  return "raw"
+}
+
+function promptParts(made: dialog.Part[], images: dialog.Part[]): dialog.Part[] {
+  const head = made[0]
+  if (images.length == 0 && made.length > 1 && head.kind == "text" && made[1].kind == "text") {
+    return [{ ...head, text: `${head.text}\n` }, ...made.slice(1)]
+  }
+  return [head, ...images, ...made.slice(1)]
+}

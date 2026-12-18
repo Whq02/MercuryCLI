@@ -74,7 +74,6 @@ src/commands/mcp/mcp.tsx -> mercury/commands/mcp/mcpCommand.qk (NotYet inside)
 src/commands/memory/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/memory/memory.tsx -> mercury/commands/memory/memoryCommand.qk (NotYet inside)
 src/commands/mission/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/mission/mission-jsx.tsx -> mercury/commands/mission/missionCommand.qk (NotYet inside)
 src/commands/orient/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/orient/orient.ts -> mercury/commands/orient/orientCommand.qk (NotYet inside)
 src/commands/phone/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -83,7 +82,7 @@ src/commands/rename/index.ts -> mercury/commands/catalogue/commandList.qk (folde
 src/commands/rename/rename.ts -> mercury/commands/rename/renameCommand.qk (NotYet inside)
 src/commands/restart/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/restart/restart.ts -> mercury/commands/restart/restartCommand.qk (NotYet inside)
-src/commands/review/index.ts -> mercury/commands/review/reviewCommand.qk (NotYet inside)
+src/commands/review/index.ts -> mercury/commands/review/reviewCommand.qk
 src/commands/rewind/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/rewind/rewind.ts -> mercury/commands/rewind/rewindCommand.qk (NotYet inside)
 src/commands/run/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -111,7 +110,7 @@ src/commands/trace/index.ts -> mercury/commands/catalogue/commandList.qk (folded
 src/commands/trace/trace.tsx -> mercury/commands/trace/traceCommand.qk (NotYet inside)
 src/commands/update-notes/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/update-notes/update-notes.ts -> mercury/commands/update-notes/updateNotesCommand.qk (NotYet inside)
-src/commands/verify/index.ts -> mercury/commands/verify/verifyCommand.qk (NotYet inside)
+src/commands/verify/index.ts -> mercury/commands/verify/verifyCommand.qk
 src/commands/vim/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/vim/vim.ts -> mercury/commands/vim/vimCommand.qk (NotYet inside)
 src/commands/voice/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -119,3 +118,15 @@ src/commands/voice/voice.ts -> mercury/commands/voice/voiceCommand.qk (NotYet in
 src/commands/whisper/index.ts -> mercury/commands/whisper/whisperCommand.qk (NotYet inside)
 src/commands/workbench/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/workbench/workbench.tsx -> mercury/commands/workbench/workbenchCommand.qk (NotYet inside)
+src/engine/message-shapes/messageTags.ts -> mercury/engine/message-shapes/messageTags.qk
+src/screen/messages/UserCommandMessage.tsx -> mercury/screen/messages/UserCommandMessage.qk
+src/commands/mission/mission-jsx.tsx -> mercury/commands/mission/missionCommand.qk
+src/commands/mission/mission.ts -> mercury/commands/mission/missionCommand.qk (folded)
+src/commands/mission/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/permissions/guards/guards.ts -> mercury/permissions/guards/guards.qk
+src/permissions/guards/mission.ts -> mercury/permissions/guards/mission.qk (NotYet inside: the completed row waits for engine/command-queue/commandQueue, the landing seat follow for the daemon)
+src/sessions/mission/goal.ts -> mercury/sessions/mission/goal.qk
+src/sessions/mission/sentinel.ts -> mercury/sessions/mission/sentinel.qk
+src/sessions/mission/served.ts -> mercury/sessions/mission/served.qk
+src/sessions/mission/goalJudge.ts -> mercury/sessions/mission/goalJudge.qk (NotYet inside: the Jev road waits for models/jev, the utility effort for models/catalogue/utilityModel, the verification record for platform/verification/verificationState)
+src/sessions/mission-card/missionCard.ts -> mercury/sessions/mission-card/missionCard.qk

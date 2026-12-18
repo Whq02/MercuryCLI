@@ -1,0 +1,124 @@
+type TurnNote = { level: "suggestion" | "warning", text: string }
+
+type TurnVerdict = { hold: bool, words: string, note: TurnNote | null }
+
+type TurnGuard = { id: string, silent: bool, judge: (history: dialog.Turn[]) => TurnVerdict uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted }
+
+type TurnHold = { guard: string, words: string, silent: bool }
+
+type ToolCallUnderGuard = { tool: string, input: json.Value, callId: string, history: dialog.Turn[], offeredTools: string[], operatorAllows: string[], asksAnswerable: bool }
+
+type ToolVerdict = { allow: bool, reason: string, note: TurnNote | null }
+
+type ToolGuard = { id: string, tools: string[] | null, judge: (call: ToolCallUnderGuard) => ToolVerdict uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted }
+
+type ToolCallJudgement = { refused: bool, guard: string, reason: string, notes: TurnNote[] }
+
+let toolGuards: Map<string, ToolGuard[]> = new Map()
+let turnGuards: Map<string, TurnGuard[]> = new Map()
+let turnNotes: Map<string, TurnNote[]> = new Map()
+
+door function engageToolGuard(key: string, guard: ToolGuard) {
+  let list = (toolGuards.get(key) ?? []).filter(entry => entry.id != guard.id)
+  list.push(guard)
+  toolGuards.set(key, list)
+}
+
+door function engageTurnGuard(key: string, guard: TurnGuard) {
+  let list = (turnGuards.get(key) ?? []).filter(entry => entry.id != guard.id)
+  list.push(guard)
+  turnGuards.set(key, list)
+}
+
+door function disengageTurnGuard(key: string, id: string): bool {
+  const list = turnGuards.get(key)
+  if (list == null) {
+    return false
+  }
+  const kept = list.filter(entry => entry.id != id)
+  if (kept.length == list.length) {
+    return false
+  }
+  if (kept.length == 0) {
+    turnGuards.delete(key)
+  } else {
+    turnGuards.set(key, kept)
+  }
+  return true
+}
+
+door function hasTurnGuard(key: string, id: string): bool {
+  return (turnGuards.get(key) ?? []).some(guard => guard.id == id)
+}
+
+door function clearGuards(key: string) {
+  toolGuards.delete(key)
+  turnGuards.delete(key)
+  turnNotes.delete(key)
+}
+
+door function takeTurnNotes(key: string): TurnNote[] {
+  const notes = turnNotes.get(key) ?? []
+  turnNotes.delete(key)
+  return notes
+}
+
+door function noted(key: string, note: TurnNote) {
+  let notes = turnNotes.get(key) ?? []
+  notes.push(note)
+  turnNotes.set(key, notes)
+}
+
+door function turnGuardsOf(key: string): TurnGuard[] {
+  return turnGuards.get(key) ?? []
+}
+
+door function toolGuardsOf(key: string): ToolGuard[] {
+  return toolGuards.get(key) ?? []
+}
+
+function guardKeysOf(sessionId: string, contextId: string | null): string[] {
+  return contextId == null ? [sessionId] : [sessionId, contextId]
+}
+
+function judgeToolCall(keys: string[], call: ToolCallUnderGuard): ToolCallJudgement uses files, shell, screen, network, clock, random, secrets {
+  let notes: TurnNote[] = []
+  let seen: string[] = []
+  for (const key of keys) {
+    if (!seen.includes(key)) {
+      seen.push(key)
+      for (const guard of toolGuardsOf(key)) {
+        const watched = guard.tools
+        if (watched == null || watched.includes(call.tool)) {
+          const verdict = guard.judge(call)
+          if (!verdict.allow) {
+            return { refused: true, guard: guard.id, reason: verdict.reason, notes }
+          }
+          const note = verdict.note
+          if (note != null) {
+            notes.push(note)
+          }
+        }
+      }
+    }
+  }
+  return { refused: false, guard: "", reason: "", notes }
+}
+
+function judgeTurnEnd(key: string, history: dialog.Turn[]): TurnHold[] uses files, shell, screen, network, clock, random, secrets {
+  let holds: TurnHold[] = []
+  for (const guard of turnGuardsOf(key)) {
+    if (chat.stopped()) {
+      break
+    }
+    const verdict = guard.judge(history)
+    const note = verdict.note
+    if (note != null) {
+      noted(key, note)
+    }
+    if (verdict.hold) {
+      holds.push({ guard: guard.id, words: verdict.words, silent: guard.silent })
+    }
+  }
+  return holds
+}

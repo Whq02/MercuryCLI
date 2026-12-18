@@ -52,7 +52,10 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
       chatting.status = 1
     }
   } else if (line.length > 0) {
-    if (!processBashCommand.written(line)) {
+    if (chatting.prompted.length > 0) {
+      parts = processSlashCommand.promptParts(chatting.prompted, images)
+      chatting.prompted = []
+    } else if (!processBashCommand.written(line)) {
       parts = [...message(chatting.pending, line), ...images]
       chatting.pending = null
     }

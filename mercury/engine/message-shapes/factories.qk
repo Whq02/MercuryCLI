@@ -1,0 +1,11 @@
+function tagged(name: string, value: string): string {
+  return `<${name}>${value}</${name}>`
+}
+
+function formatCommandInputTags(commandName: string, args: string): string {
+  let parts = [tagged(messageTags.COMMAND_MESSAGE_TAG, commandName), tagged(messageTags.COMMAND_NAME_TAG, `/${commandName}`)]
+  if (args != "") {
+    parts.push(tagged(messageTags.COMMAND_ARGS_TAG, args))
+  }
+  return parts.join("")
+}
