@@ -176,7 +176,19 @@ function syncDeliverablesFromTasks(owner: string) uses files, shell, clock, rand
   }
 }
 
-function nextActionOf(snapshot: runKernel.RunSnapshot): string {
+function syncVerification(owner: string, cwd: string): verificationState.VerificationSnapshot | null uses files, shell, clock, random, screen {
+  const held = getRunSnapshot(owner)
+  if (held == null) {
+    return null
+  }
+  const s = verificationState.verificationSummary(cwd, true, owner)
+  if (held.verification.state != s.state || held.verification.detail != s.detail) {
+    noteRunEvent(owner, { type: "evidence", at: clock.now(), state: s.state, detail: s.detail })
+  }
+  return s
+}
+
+function nextActionOf(snapshot: runKernel.RunSnapshot, receipt: string | null): string {
   if (snapshot.pendingTools.length > 0) {
     return `inspect the interrupted ${snapshot.pendingTools[0].toolName} call's real state before retrying`
   }
@@ -184,7 +196,7 @@ function nextActionOf(snapshot: runKernel.RunSnapshot): string {
   if (open.length > 0) {
     return `continue the open deliverable: ${open[0].title != "" ? open[0].title : open[0].id}`
   }
-  return snapshot.verification.state != "verified" ? "verify the current tree, then close out" : "confirm completion against the objective"
+  return receipt != "verified" ? "verify the current tree, then close out" : "confirm completion against the objective"
 }
 
 function reconcileOnResume(owner: string) : RunReconcileResult uses files, shell, clock, random, screen {
@@ -218,8 +230,9 @@ function reconciled(owner: string, loaded: runKernel.RunSnapshot): RunReconcileR
   }
   applied(owner, snapshot, false)
   syncDeliverablesFromTasks(owner)
+  const observed = syncVerification(owner, filesCwd.getCwd(""))
   const synced = getRunSnapshot(owner) ?? snapshot
-  noteRunEvent(owner, { type: "next-action", at: clock.now(), action: nextActionOf(synced) })
+  noteRunEvent(owner, { type: "next-action", at: clock.now(), action: nextActionOf(synced, observed == null ? null : observed.receipt.state) })
   flushRun(owner)
   return { state: "reconciled", snapshot: getRunSnapshot(owner) ?? synced }
 }

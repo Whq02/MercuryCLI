@@ -56,6 +56,16 @@ function observeToolStart(event: ToolStartEvent) uses files, shell, clock, rando
 }
 
 function observeToolTerminal(event: ToolTerminalEvent) uses files, shell, clock, random, screen {
+  const effect = event.effect
+  if (effect != null) {
+    if (verificationState.verifyEvidenceEnabled() && effect.outcome == "succeeded" && effect.changedPaths.length > 0) {
+      verificationState.markMutation(event.owner, effect.changedPaths, event.cwd)
+    }
+  } else {
+    const outcome = event.shellOutcome
+    const lifecycle = event.lifecycle
+    verificationState.observeCompletedToolCall(event.toolName, event.input, event.ok, event.cwd, event.owner, lifecycle == null ? null : `${lifecycle}`, outcome == null ? null : outcome.code, outcome == null ? null : outcome.pipelineStatus ?? null)
+  }
   runCoordinator.noteToolTerminal(event)
   for (const cb of terminalListeners()) {
     cb(event)
