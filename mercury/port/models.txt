@@ -541,3 +541,4 @@ src/models/local-fit/machine.ts -> mercury/models/local-fit/localFitMachine.qk
 src/models/local-fit/promptCache.ts -> mercury/models/local-fit/localFitPromptCache.qk
 src/models/local-fit/index.ts -> not needed: each local-fit file is named where it is used
 src/models/local-engine/server/projection.ts -> mercury/models/local-engine/server/localEngineProjection.qk
+src/models/local-server/localServerTruth.ts -> mercury/models/local-server/localServerTruth.qk (a server on another host is read as discovery reads it, on loopback)

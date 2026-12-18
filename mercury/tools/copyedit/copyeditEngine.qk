@@ -1,0 +1,16 @@
+type CopyeditReply = { ok: bool, text: string, asWritten?: string, sentence: string }
+
+type CopyeditSample = { text: string, capped: bool }
+
+type CopyeditRecipe = {
+  path: string,
+  partWords: int,
+  instruction: string,
+  body: (text: string, tokens: int, voice: copyeditVoice.CopyeditVoicePair[]) => json.Value,
+  examples: (voice: copyeditVoice.CopyeditVoicePair[]) => string,
+  read: (answer: json.Value) => CopyeditSample | null
+}
+
+type CopyeditOnGpu = { weightsBytes: int, computeBytes: int, hostBytes: int }
+
+type CopyeditEngineRow = { id: string, label: string, repo: string, revision: string, file: string, bytes: int, sha256: string, kvBytesPerToken: int, onGpu?: CopyeditOnGpu, needsBuild?: int, recipe: CopyeditRecipe }
