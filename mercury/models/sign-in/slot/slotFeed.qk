@@ -1,0 +1,35 @@
+type Feed = { signIn: signInList.SignIn, login: slotSignIn.Login, source: string }
+
+function feeding(id: string): signInList.SignIn | null {
+  const signIn = signInList.signInOf(id)
+  return signIn == null || signIn.feeds == null ? null : signIn
+}
+
+function signInFeedStands(id: string): "env" | "stored" | null uses files, shell, clock, secrets {
+  const signIn = feeding(id)
+  if (signIn == null) {
+    return null
+  }
+  const standing = slotStore.standingSignIn(signIn)
+  return standing.state != "signed-in" ? null : standing.source == "env" ? "env" : "stored"
+}
+
+function signInFeed(id: string): Feed | null uses files, shell, network, clock, random, secrets {
+  const signIn = feeding(id)
+  if (signIn == null) {
+    return null
+  }
+  const fresh = slotRefresh.freshSignIn(signIn, false)
+  const login = fresh.login
+  if (fresh.refusal != "" || login == null) {
+    return null
+  }
+  slotScrub.holdLogin(login)
+  return { signIn, login, source: fresh.source }
+}
+
+function feedFetch(feed: Feed, method: string, url: string, headers: Map<string, string>, body: string, deadlineMs: int): fetchDeadline.Answered uses network {
+  return slotReach.signInFetch(feed.signIn, feed.login.fields ?? new Map(), method, url, headers, body, true, deadlineMs) catch (e: slotSignIn.Failed) {
+    return { status: 0, body: "", error: e.message, headers: new Map() }
+  }
+}
