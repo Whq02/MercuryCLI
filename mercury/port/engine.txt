@@ -170,3 +170,17 @@ src/engine/run/unansweredAsk.ts -> mercury/engine/run/unansweredAsk.qk
 src/engine/run/continuationLatch.ts -> mercury/engine/run/continuationLatch.qk
 src/engine/run-owner/effectObserver.ts -> mercury/engine/run-owner/effectObserver.qk (the run coordinator hears each event first by name, the others through subscribeToolStart/subscribeToolTerminal; markMutation and observeCompletedToolCall wait for platform/verification/verificationState)
 src/engine/tasks/pillLabel.ts -> mercury/engine/tasks/pillLabel.qk (a task is read as its type and kind, the only fields the label names)
+src/engine/loop/agent-loop.ts -> mercury/engine/loop/agentLoop.qk
+src/engine/loop/turn-machine.ts -> mercury/engine/loop/agentLoop.qk (the turn is one loop here, each step a call, not a generator of run events)
+src/engine/loop/events.ts -> mercury/engine/loop/agentLoop.qk (rows go to the screen and the runner by name: chat.noticed, runnerRows, crew.spoken)
+src/engine/loop/turn/streamModel.ts -> mercury/engine/loop/agentLoop.qk
+src/engine/loop/turn/callRequest.ts -> mercury/engine/loop/agentLoop.qk (the request is makeRequest's and operatorRules.tailed's; a closing turn's tool_choice none waits for the runner's --max-turns)
+src/engine/loop/turn/callPolicy.ts -> mercury/engine/loop/agentLoop.qk (a failed call is withRetry's, then the fault branch here)
+src/engine/loop/turn/runToolCalls.ts -> mercury/engine/loop/agentLoop.qk (calls run one after another: toolOrchestration's concurrent batches wait for tools to say isConcurrencySafe)
+src/engine/loop/turn/afterTools.ts -> mercury/engine/loop/agentLoop.qk (the drain, the reminders and the counters after a round; the turn budget waits for the runner's --max-turns)
+src/engine/loop/turn/turnHistory.ts -> mercury/engine/loop/agentLoop.qk (rows are pushed to request.history and told by crew.spoken)
+src/engine/loop/budget-guard.ts -> mercury/engine/loop/agentLoop.qk (waits for the runner's --max-turns)
+src/engine/loop/attachment-drain.ts -> mercury/engine/loop/attachmentDrain.qk
+src/engine/loop/turn/readStream.ts -> mercury/engine/loop/readStream.qk
+src/engine/tool-dispatch/toolExecution.ts -> mercury/engine/tool-dispatch/toolExecution.qk (a result's share of the round's result room waits for engine/run/resultRoom)
+src/engine/turn-entry/startTurn.ts -> mercury/engine/turn-entry/startTurn.qk
