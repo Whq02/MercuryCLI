@@ -1,0 +1,128 @@
+type ComputerGrantRecord = { version: int, kind: "timed", hours: int, grantedAt: int, until: int } | { version: int, kind: "session", grantedAt: int }
+
+type ChallengeGrant = { window: string, seen: bool, until: int }
+
+type ChallengeWindow = { identity: string, windowId: string | null, title: string | null }
+
+const COMPUTER_GRANT_FILE = "computer-grant.json"
+const HOUR_MS = 3600000
+const UNSAFE_SEGMENT = regex.compile("[^A-Za-z0-9_.:-]+", "")
+
+let challengeGrants: Map<string, ChallengeGrant> = new Map()
+
+function sessionSegment(sessionId: string): string {
+  const cleaned = regex.replace(UNSAFE_SEGMENT, sessionId, "-")
+  return cleaned == "" ? "session" : cleaned
+}
+
+function computerGrantPath(sessionId: string, home: string): string uses files {
+  const style = filesPath.style()
+  return paths.join(style, paths.join(style, paths.join(style, home, "sessions"), sessionSegment(sessionId)), COMPUTER_GRANT_FILE)
+}
+
+function timedComputerGrant(hours: int, now: int): ComputerGrantRecord {
+  return { version: 1, kind: "timed", hours, grantedAt: now, until: now + hours * HOUR_MS }
+}
+
+function sessionComputerGrant(now: int): ComputerGrantRecord {
+  return { version: 1, kind: "session", grantedAt: now }
+}
+
+function writeComputerGrant(sessionId: string, record: ComputerGrantRecord) uses files, shell fails files.NotFound | files.Denied {
+  const path = computerGrantPath(sessionId, envUtils.getMercuryHome() ?? envUtils.defaultMercuryHome())
+  durablePublish.makeFolders(paths.dirname(filesPath.style(), path))
+  const temporary = `${path}.${shell.self()}.tmp`
+  files.write(temporary, `${json.stringify(record)}\n`)
+  files.chmod(temporary, 0o600)
+  files.rename(temporary, path)
+}
+
+function recordOf(raw: string): ComputerGrantRecord | null {
+  const parsed = json.parse(raw) catch {
+    return null
+  }
+  if (parsed == null || parsed.kind != "map") {
+    return null
+  }
+  const version = wirecore.at(parsed, "version")
+  const grantedAt = wirecore.at(parsed, "grantedAt")
+  if (version == null || version.kind != "int" || version.int != 1 || grantedAt == null || grantedAt.kind != "int") {
+    return null
+  }
+  const kind = wirecore.text(parsed, "kind")
+  const until = wirecore.at(parsed, "until")
+  const hours = wirecore.at(parsed, "hours")
+  if (kind == "timed" && until != null && until.kind == "int" && hours != null && hours.kind == "int" && (hours.int == 1 || hours.int == 24)) {
+    return { version: 1, kind: "timed", hours: hours.int, grantedAt: grantedAt.int, until: until.int }
+  }
+  if (kind == "session") {
+    return { version: 1, kind: "session", grantedAt: grantedAt.int }
+  }
+  return null
+}
+
+function readComputerGrant(sessionId: string): ComputerGrantRecord | null uses files, shell, clock, random, screen {
+  const now = clock.now()
+  const path = computerGrantPath(sessionId, envUtils.getMercuryHome() ?? envUtils.defaultMercuryHome())
+  const raw = files.read(path) catch {
+    return null
+  }
+  const record = recordOf(raw)
+  if (record == null) {
+    debugLog.logForDebugging(`computer grant: ${path} is not a grant record \u{2014} ignored`, "debug")
+    return null
+  }
+  if (record.kind == "timed" && record.until <= now) {
+    try {
+      files.remove(path)
+    } catch (e: files.NotFound) {
+    } catch (e: files.Denied) {
+      debugLog.logForDebugging(`computer grant: failed to clear expired grant ${path} \u{2014} EACCES: permission denied, unlink '${e.path}'`, "debug")
+    }
+    return null
+  }
+  return record
+}
+
+function challengeWindow(app: ChallengeWindow): string {
+  return `${app.identity}\n${app.windowId ?? app.title ?? ""}`
+}
+
+function challengeKey(sessionId: string, app: ChallengeWindow): string {
+  return `${sessionId}\n${challengeWindow(app)}`
+}
+
+door function keepChallenge(key: string, grant: ChallengeGrant) {
+  challengeGrants.set(key, grant)
+}
+
+door function heldChallenge(key: string): ChallengeGrant | null {
+  return challengeGrants.get(key)
+}
+
+door function dropChallenge(key: string) {
+  challengeGrants.delete(key)
+}
+
+function grantChallenge(sessionId: string, app: ChallengeWindow, seen: bool): ChallengeGrant uses clock {
+  const grant: ChallengeGrant = { window: challengeWindow(app), seen, until: clock.now() + HOUR_MS }
+  keepChallenge(challengeKey(sessionId, app), grant)
+  return grant
+}
+
+function challengeGranted(sessionId: string, app: ChallengeWindow, now: int): ChallengeGrant | null {
+  const key = challengeKey(sessionId, app)
+  const grant = heldChallenge(key)
+  if (grant != null && grant.until <= now) {
+    dropChallenge(key)
+    return null
+  }
+  return grant
+}
+
+function settleChallenge(sessionId: string, app: ChallengeWindow, visible: bool) uses clock {
+  const grant = challengeGranted(sessionId, app, clock.now())
+  if (grant != null && grant.seen && !visible) {
+    dropChallenge(challengeKey(sessionId, app))
+  }
+}
