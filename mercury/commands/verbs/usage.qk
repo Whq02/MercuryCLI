@@ -1,0 +1,419 @@
+const USAGE: subcommands.Sub = {
+  name: "usage",
+  args: "",
+  words: "Print the usage figures the /usage screen shows, read the way the screen reads them (each signed-in provider's reader sampled once, as on open): the compact figures line as text, or the whole reading as JSON \u{2014} per sign-in the windows with used and reset, the figures and credits the provider stated, each with its source and age, and the session spend per model",
+  options: [
+    { flags: "--json", words: "The whole reading as JSON" },
+    { flags: "--history", words: "Report local usage across sessions without contacting providers" },
+    { flags: "--days <n>", words: "With --history, include today and the preceding N-1 UTC days", invalid: daysInvalid },
+    { flags: "--project", words: "With --history, include only the current project" },
+  ],
+  run: usageAction,
+}
+
+const USAGE_READING_SCHEMA = 1
+
+const DAYS = regex.compile("^[1-9]\\d*$", "")
+
+const CONTROLS = regex.compile("[\\x00-\\x1f\\x7f]|\\u{80}|[\\u{81}-\\u{9f}]", "")
+
+type Row = { key: string, totals: usageHistory.UsageTotals }
+
+function daysInvalid(value: string): string {
+  return regex.test(DAYS, value) && value.length < 16 ? "" : "Days must be a positive integer."
+}
+
+function usageAction(_operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, secrets {
+  const history = commandLine.on(given, "history")
+  if ((given.has("days") || commandLine.on(given, "project")) && !history) {
+    screen.error("--days and --project require --history.")
+    return 2
+  }
+  const json = commandLine.on(given, "json")
+  if (history) {
+    const days = commandLine.text(given, "days")
+    usageHistoryCli(json, days == null ? null : int(days), commandLine.on(given, "project"))
+  } else {
+    usageCli(json)
+  }
+  return 0
+}
+
+function decimal(x: float): json.Value {
+  return { kind: "decimal", literal: `${x}` }
+}
+
+function iso(ms: int | null): string | null {
+  return ms == null ? null : dates.format(ms)
+}
+
+function put(mut fields: Map<string, json.Value>, key: string, value: string | null) {
+  if (value != null) {
+    fields.set(key, value)
+  }
+}
+
+function pad2(n: int): string {
+  return n < 10 ? `0${n}` : `${n}`
+}
+
+function formatClock(zone: localtime.Zone, ms: int, now: int): string {
+  const local = localtime.local(zone, ms)
+  const c = dates.civil(local)
+  const today = dates.civil(localtime.local(zone, now))
+  if (c == null) {
+    return ""
+  }
+  const hhmm = `${pad2(c.hour)}:${pad2(c.minute)}`
+  if (today != null && today.year == c.year && today.month == c.month && today.day == c.day) {
+    return hhmm
+  }
+  const weekdays = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
+  const days = local >= 0 ? local / 86400000 : (local - 86399999) / 86400000
+  return `${weekdays[((days % 7) + 7) % 7]} ${hhmm}`
+}
+
+function usageResetWords(zone: localtime.Zone, resetsAtMs: int | null, now: int): string | null {
+  if (resetsAtMs == null) {
+    return null
+  }
+  return `resets ${formatClock(zone, resetsAtMs, now)} (in ${quota.formatCountdown(resetsAtMs - now)})`
+}
+
+function freshnessOf(facts: usageFreshness.UsageFreshnessFacts, now: int): json.Value {
+  const fresh = usageFreshness.usageFreshness(facts, now)
+  let fields: Map<string, json.Value> = { state: fresh.state }
+  if (fresh.state != "unstamped") {
+    fields.set("ageMs", fresh.ageMs)
+  }
+  put(fields, "words", usageFreshness.usageSourceWords(facts, now))
+  return fields
+}
+
+function windowReading(zone: localtime.Zone, view: providerUsage.UsageWindowView, now: int): json.Value {
+  let fields: Map<string, json.Value> = { key: view.key, label: view.label, state: view.state }
+  const used = view.usedPct
+  if (used != null) {
+    fields.set("usedPct", decimal(used))
+  }
+  put(fields, "resetsAt", iso(view.resetsAtMs))
+  put(fields, "resetsIn", usageResetWords(zone, view.resetsAtMs, now))
+  put(fields, "observedAt", iso(view.observedAtMs))
+  put(fields, "source", view.source)
+  fields.set("freshness", freshnessOf({ source: view.source, observedAtMs: view.observedAtMs, freshForMs: view.freshForMs }, now))
+  return fields
+}
+
+function figureReading(view: providerUsage.UsageFigureView, now: int): json.Value {
+  let fields: Map<string, json.Value> = { key: view.key, label: view.label, value: view.value }
+  put(fields, "resetsAt", iso(view.resetsAtMs))
+  put(fields, "observedAt", iso(view.observedAtMs))
+  put(fields, "source", view.source)
+  fields.set("freshness", freshnessOf({ source: view.source, observedAtMs: view.observedAtMs, freshForMs: view.freshForMs }, now))
+  return fields
+}
+
+function creditsReading(view: providerUsage.UsageCreditsView, now: int): json.Value {
+  let fields: Map<string, json.Value> = { state: view.state }
+  put(fields, "display", view.display)
+  put(fields, "reason", view.reason)
+  put(fields, "observedAt", iso(view.observedAtMs))
+  put(fields, "source", view.source)
+  fields.set("freshness", freshnessOf({ source: view.source, observedAtMs: view.observedAtMs, freshForMs: view.freshForMs }, now))
+  return fields
+}
+
+function spendReading(spend: providerUsage.ProviderSessionSpend): json.Value {
+  let fields: Map<string, json.Value> = { inputTokens: spend.inputTokens, outputTokens: spend.outputTokens, costUSD: decimal(spend.costUSD), models: spend.models }
+  const scheduled = spend.scheduled
+  if (scheduled != null) {
+    fields.set("scheduled", spendReading(scheduled))
+  }
+  const advisor = spend.advisor
+  if (advisor != null) {
+    fields.set("advisor", spendReading(advisor))
+  }
+  const apart = spend.apart
+  if (apart != null) {
+    const signIn = apart.signIn
+    if (signIn != null) {
+      fields.set("signIn", spendReading(signIn))
+    }
+    const keys = apart.keys
+    if (keys != null) {
+      fields.set("keys", spendReading(keys))
+    }
+    const otherKeys = apart.otherKeys
+    if (otherKeys != null) {
+      fields.set("otherKeys", spendReading(otherKeys))
+    }
+    const unrecorded = apart.unrecorded
+    if (unrecorded != null) {
+      fields.set("unrecorded", spendReading(unrecorded))
+    }
+  }
+  return fields
+}
+
+function sourceReading(zone: localtime.Zone, usage: providerUsage.ActiveSourceUsage, model: string, now: int): json.Value {
+  let byModel: json.Value[] = []
+  for (const entry of providerUsageSpend.sessionSpendByModel(null, usage.provider)) {
+    const row: Map<string, json.Value> = { model: entry.model, spend: spendReading(entry.spend) }
+    byModel.push(row)
+  }
+  let fields: Map<string, json.Value> = { provider: usage.provider, sourceKind: usage.sourceKind, label: usage.label }
+  put(fields, "tier", usage.tier)
+  fields.set("shape", usage.shape)
+  fields.set("windows", usage.windows.map(view => windowReading(zone, view, now)))
+  fields.set("pools", usage.pools.map(view => windowReading(zone, view, now)))
+  const binding = usage.binding
+  if (binding != null) {
+    let bound: Map<string, json.Value> = { windowName: binding.windowName }
+    put(bound, "claim", binding.claim)
+    bound.set("window", windowReading(zone, binding.window, now))
+    fields.set("binding", bound)
+  }
+  const credits = usage.credits
+  if (credits != null) {
+    fields.set("credits", creditsReading(credits, now))
+  }
+  const carry = usage.carry
+  if (carry != null) {
+    const carried: Map<string, json.Value> = { state: carry.state, display: carry.display }
+    fields.set("carry", carried)
+  }
+  fields.set("figures", (usage.figures ?? []).map(view => figureReading(view, now)))
+  const limited = usage.limited
+  if (limited != null && limited.resetsAtMs > now) {
+    let reached: Map<string, json.Value> = { resetsAt: dates.format(limited.resetsAtMs) ?? "" }
+    const claim = limited.claim
+    if (claim != null) {
+      reached.set("claim", claim)
+      put(reached, "windowName", limited.windowName)
+    }
+    reached.set("binds", providerUsage.limitBindsWords(limited.claim, model))
+    fields.set("limited", reached)
+  }
+  put(fields, "readerNote", usage.readerNote)
+  put(fields, "absence", usage.absence)
+  put(fields, "whyNot", usage.whyNot)
+  let spend = spendReading(usage.spend)
+  if (spend != null && spend.kind == "map") {
+    spend.map.set("byModel", byModel)
+  }
+  fields.set("spend", spend)
+  return fields
+}
+
+function signInReading(presence: providerUsage.FamilyPresence): json.Value uses files, shell {
+  let fields: Map<string, json.Value> = { provider: presence.id, credentialed: presence.credentialed }
+  put(fields, "label", presence.credentialLabel)
+  put(fields, "identity", providerUsage.presenceIdentityWords(presence, identityWords.accountIdentityShown()))
+  if (!presence.available) {
+    fields.set("unavailable", presence.reason ?? "unavailable")
+  }
+  return fields
+}
+
+function usageCli(asJson: bool) uses files, shell, screen, network, clock, secrets {
+  const now = clock.now()
+  const model = engineModel.getEngineModel()
+  const zone = localtime.load()
+  providerUsage.refreshFamilyUsage("local", model, "open")
+  const presences = providerUsage.familyPresences()
+  let sampled: string[] = []
+  for (const presence of presences) {
+    if (presence.credentialed) {
+      sampled.push(presence.id)
+      providerUsage.refreshFamilyUsage(presence.id, model, "open")
+    }
+  }
+  const families = providerUsage.providerFamilyPresences(usagePlan.USAGE_FAMILIES, model)
+  let state = AppStateStore.getDefaultAppState()
+  state.usageFamilies = families
+  state.model = model
+  state.now = now
+  const line = Usage.line(state)
+  if (!asJson) {
+    screen.print(line)
+    return
+  }
+  const active = providerUsage.activeSourceUsage(model)
+  let providers: json.Value[] = []
+  for (const presence of presences) {
+    if (presence.credentialed) {
+      providers.push(sourceReading(zone, presence.id == active.provider ? active : providerUsage.usageForProvider(presence.id, model), model, now))
+    }
+  }
+  let signIns: json.Value[] = []
+  for (const presence of presences) {
+    signIns.push(signInReading(presence))
+  }
+  let sampledJson: json.Value[] = []
+  for (const id of sampled) {
+    sampledJson.push(id)
+  }
+  const reading: Map<string, json.Value> = { schema: USAGE_READING_SCHEMA, readAt: dates.format(now) ?? "", line, model, sampled: sampledJson, signIns, active: sourceReading(zone, active, model, now), providers }
+  screen.print(slowOperations.jsonStringify(reading, 2))
+}
+
+function clean(value: string): string {
+  return regex.replace(CONTROLS, value, "?")
+}
+
+function count(value: int): string {
+  const digits = `${value < 0 ? -value : value}`
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits[i]
+  }
+  return value < 0 ? `-${out}` : out
+}
+
+function fixed(x: float, places: int): string {
+  const scale = places == 1 ? 10.0 : 10000.0
+  const whole = Math.round(x * scale)
+  const units = whole / (places == 1 ? 10 : 10000)
+  const rest = `${whole % (places == 1 ? 10 : 10000)}`
+  return `${units}.${"0".repeat(places - rest.length)}${rest}`
+}
+
+function hitRate(row: usageHistory.UsageTotals): string {
+  return row.inputTokens > 0 ? `${fixed(100.0 * row.cacheReadTokens / row.inputTokens, 1)}%` : "\u{2014}"
+}
+
+function usd(row: usageHistory.UsageTotals): string {
+  return row.costUSD == 0.0 && row.turns == row.unpricedTurns && row.turns > 0 ? "\u{2014}" : `$${fixed(row.costUSD, 4)}`
+}
+
+function totalsOf(group: usageHistory.UsageGroup): usageHistory.UsageTotals {
+  return { turns: group.turns, inputTokens: group.inputTokens, outputTokens: group.outputTokens, cacheReadTokens: group.cacheReadTokens, cacheWriteTokens: group.cacheWriteTokens, costUSD: group.costUSD, unpricedTurns: group.unpricedTurns }
+}
+
+function projectLabels(projectPaths: string[]): Map<string, string> {
+  const parts = projectPaths.map(path => path.split("/").join("\\").split("\\").filter(part => part != ""))
+  let labels: Map<string, string> = new Map()
+  for (let index = 0; index < projectPaths.length; index += 1) {
+    const own = parts[index]
+    let label = projectPaths[index]
+    for (let depth = 1; depth <= own.length; depth += 1) {
+      const candidate = own.slice(own.length - depth, own.length).join("/")
+      let clash = false
+      for (let other = 0; other < parts.length; other += 1) {
+        const theirs = parts[other]
+        if (other != index && theirs.slice(math.max(0, theirs.length - depth), theirs.length).join("/") == candidate) {
+          clash = true
+        }
+      }
+      if (!clash) {
+        label = candidate
+        break
+      }
+    }
+    labels.set(projectPaths[index], label)
+  }
+  return labels
+}
+
+function formatUsageHistory(report: usageHistory.UsageHistoryReport, columns: int): string {
+  const width = math.max(40, math.min(160, columns))
+  let lines = ["Usage history", "Local transcripts \u{b7} days in UTC \u{b7} estimated USD, not invoices", ""]
+  const table = (title: string, rows: Row[]) => {
+    lines.push(title)
+    const cells = rows.map(row => [count(row.totals.inputTokens), count(row.totals.outputTokens), hitRate(row.totals), usd(row.totals), count(row.totals.unpricedTurns)])
+    const headings = ["Input", "Output", "Cache hit", "Est. USD", "Unpriced"]
+    let widths: int[] = []
+    for (let i = 0; i < headings.length; i += 1) {
+      let most = headings[i].length
+      for (const cell of cells) {
+        most = math.max(most, glyphs.displayWidth(cell[i]))
+      }
+      widths.push(most)
+    }
+    let numericWidth = widths.length * 2
+    for (const each of widths) {
+      numericWidth += each
+    }
+    const labelWidth = math.max(10, width - numericWidth)
+    const values = (row: string[]): string => {
+      let out: string[] = []
+      for (let i = 0; i < row.length; i += 1) {
+        out.push(`${" ".repeat(math.max(0, widths[i] - glyphs.displayWidth(row[i])))}${row[i]}`)
+      }
+      return out.join("  ")
+    }
+    lines.push(`${" ".repeat(labelWidth)}  ${values(headings)}`)
+    for (let i = 0; i < rows.length; i += 1) {
+      const label = clean(rows[i].key)
+      if (glyphs.displayWidth(label) > labelWidth) {
+        lines.push(label)
+        lines.push(`${" ".repeat(labelWidth)}  ${values(cells[i])}`)
+      } else {
+        lines.push(`${label}${" ".repeat(labelWidth - glyphs.displayWidth(label))}  ${values(cells[i])}`)
+      }
+    }
+    lines.push("")
+  }
+  table("Total", [{ key: `${count(report.totals.turns)} turns`, totals: report.totals }])
+  if (report.totals.turns == 0) {
+    lines.push("No recorded usage in this selection.")
+    lines.push("")
+  } else {
+    table("By day (UTC)", report.byDay.map(group => ({ key: group.key, totals: totalsOf(group) })))
+    table("By model", report.byModel.map(group => ({ key: group.key, totals: totalsOf(group) })))
+    const labels = projectLabels(report.byProject.map(group => group.key))
+    table("By project", report.byProject.map(group => ({ key: labels.get(group.key) ?? group.key, totals: totalsOf(group) })))
+    lines.push("Input includes cache reads and writes. Cache hit = reads / input.")
+    lines.push("Unpriced = turns missing a rate. USD includes the known part.")
+    lines.push("Estimates use current local rates; older turns use their recorded time.")
+    lines.push(`Hourly provider observations retained: ${count(report.observations.length)}`)
+    lines.push(`Transcript files: ${report.filesCached} cached, ${report.filesRead} read.`)
+  }
+  if (report.skippedRecords > 0) {
+    lines.push(`Skipped records: ${report.skippedRecords} invalid or missing a date.`)
+  }
+  for (const warning of report.warnings) {
+    lines.push(clean(warning))
+  }
+  if (report.totals.turns > 0) {
+    lines.push(`DeepSeek rates checked ${deepseekPins.DEEPSEEK_PRICING_OBSERVED_AT}:`)
+    lines.push(deepseekPins.DEEPSEEK_PRICING_SOURCE)
+    lines.push("Peak: Mon\u{2013}Fri 01:00\u{2013}04:00, 06:00\u{2013}10:00 UTC, except public holidays.")
+    lines.push("Off-peak: all other hours, at half price. Holiday calendar: 2026.")
+    lines.push("Other years: peak-window prices are upper-bound estimates.")
+  }
+  let wrapped: string[] = []
+  for (const line of lines) {
+    let part = ""
+    let used = 0
+    for (const character of line) {
+      const size = glyphs.displayWidth(character)
+      if (used + size > width) {
+        wrapped.push(part)
+        part = ""
+        used = 0
+      }
+      part += character
+      used += size
+    }
+    wrapped.push(part)
+  }
+  return `${wrapped.join("\n")}\n`
+}
+
+function usageHistoryCli(asJson: bool, days: int | null, project: bool) uses files, shell, screen, clock, secrets {
+  const report = usageHistory.readUsageHistory(days, project ? filesCwd.getOriginalCwd() : null)
+  if (asJson) {
+    const value = json.parse(json.stringify(report)) catch {
+      return
+    }
+    screen.print(slowOperations.jsonStringify(value, 2))
+    return
+  }
+  const fromScreen = screen.columns()
+  const columns = fromScreen > 0 ? fromScreen : int(shell.env("COLUMNS") ?? "") ?? 80
+  screen.write(formatUsageHistory(report, columns))
+}

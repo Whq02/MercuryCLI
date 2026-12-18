@@ -173,3 +173,5 @@ src/commands/verbs/agents.ts -> mercury/commands/verbs/agents.qk
 src/commands/verbs/lspVerb.ts -> mercury/commands/verbs/lspVerb.qk (the install command's output is shown as it runs; it reads no keys from the terminal)
 src/commands/verbs/editorBridge.ts -> mercury/commands/verbs/editorBridge.qk (no mercury-vscode.vsix is carried yet, so install says it is not found)
 src/commands/verbs/editorExtensionPackage.ts -> mercury/commands/verbs/editorExtensionPackage.qk
+src/commands/verbs/usage.ts -> mercury/commands/verbs/usage.qk (the line is the /usage screen's own, Usage.line)
+src/commands/verbs/usageHistory.ts -> mercury/commands/verbs/usage.qk (folded: models/usage/usageHistory.qk holds the name)
