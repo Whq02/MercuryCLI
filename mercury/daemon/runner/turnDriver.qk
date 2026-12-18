@@ -8,6 +8,7 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
       return signalled
     }
     const next = nextUp()
+    queueRows()
     if (next == null) {
       const live = runnerPorts.state()
       if (live.exitCode >= 0) {
@@ -41,6 +42,15 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
     structuredIO.flush(p)
   }
   return 0
+}
+
+function queueRows() uses files, shell, screen, clock, random {
+  const record = runnerPorts.state().record
+  for (const queueOp of commandQueue.takeQueueOperations()) {
+    if (record != "") {
+      transcriptsWriter.recordQueueOperation(record, queueOp)
+    }
+  }
 }
 
 function nextUp(): runnerPorts.Queued | null uses clock {
