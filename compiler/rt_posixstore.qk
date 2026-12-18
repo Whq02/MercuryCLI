@@ -378,3 +378,66 @@ function flush(linux: int, fd: int): int {
 function call(linux: int, mac: int, packed: int, a: int, b: int, c: int, d: int, e: int): int {
   return syscall(linux == 0 ? mac : packed, a, b, c, d, e, 0)
 }
+
+function all(h: int): int {
+  const start = load(h + layout.ENVIRONMENT)
+  let size = 0
+  let count = 0
+  while (start != 0 && load(start + count * 8) != 0) {
+    size += rt_bytes.strlen(load(start + count * 8)) + 1
+    count += 1
+  }
+  const packed = rt_text.make(h, size)
+  let at = packed + layout.TEXT
+  for (let i = 0; i < count; i += 1) {
+    const entry = load(start + i * 8)
+    const length = rt_bytes.strlen(entry)
+    rt_bytes.copy(at, entry, length)
+    store8(at + length, 0)
+    at += length + 1
+  }
+  return packed
+}
+
+function set(h: int, name: int, value: int): int {
+  const start = load(h + layout.ENVIRONMENT)
+  const size = load(name + layout.LENGTH)
+  let count = 0
+  while (start != 0 && load(start + count * 8) != 0) {
+    count += 1
+  }
+  let tail = 0
+  if (start != 0 && load(start - 8) == start) {
+    while (load(start + (count + 1 + tail) * 8) != 0) {
+      tail += 1
+    }
+  }
+  const made = rt_heap.alloc(h, (count + tail + 4) * 8)
+  const next = made + 8
+  store(made, next)
+  let at = 0
+  for (let i = 0; i < count; i += 1) {
+    const entry = load(start + i * 8)
+    if (!named(entry, name + layout.TEXT, size, false)) {
+      store(next + at * 8, entry)
+      at += 1
+    }
+  }
+  if (value != 0) {
+    const length = load(value + layout.LENGTH)
+    const entry = rt_text.make(h, size + 1 + length)
+    rt_bytes.copy(entry + layout.TEXT, name + layout.TEXT, size)
+    store8(entry + layout.TEXT + size, 61)
+    rt_bytes.copy(entry + layout.TEXT + size + 1, value + layout.TEXT, length)
+    store8(entry + layout.TEXT + size + 1 + length, 0)
+    store(next + at * 8, entry + layout.TEXT)
+    at += 1
+  }
+  store(next + at * 8, 0)
+  for (let i = 0; i < tail; i += 1) {
+    store(next + (at + 1 + i) * 8, load(start + (count + 1 + i) * 8))
+  }
+  store(next + (at + 1 + tail) * 8, 0)
+  store(h + layout.ENVIRONMENT, next)
+  return 0
+}

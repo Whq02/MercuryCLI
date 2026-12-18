@@ -273,3 +273,32 @@ function pack(h: int, code: int, out: int, err: int): int {
   rt_bytes.copy(packed + layout.TEXT + 16 + first, err + layout.TEXT, second)
   return packed
 }
+
+function pid(h: int, id: int): int {
+  const child = held(h, id)
+  return child < 0 ? 0 : rt_os.pid(load(child))
+}
+
+function signal(h: int, pid: int, name: int): int {
+  const size = load(name + layout.LENGTH)
+  const skip = size > 3 && (load(name + layout.TEXT) & 0xffffff) == 0x474953 ? 3 : 0
+  let word = 0
+  for (let i = size - 1; i >= skip && size - skip < 8; i -= 1) {
+    word = word << 8 | load8(name + layout.TEXT + i)
+  }
+  const number = word == 0x4d524554 ? 15 : word == 0x4c4c494b ? 9 : word == 0x544e49 ? 2 : word == 0x505548 ? 1 : word == 0x54495551 ? 3 : word == 0x31525355 ? 10 : word == 0x32525355 ? 12 : word == 0x504f5453 ? 19 : word == 0x544e4f43 ? 18 : 0
+  return number == 0 ? 0 : rt_os.signal(h, pid, number)
+}
+
+function asked(h: int): int {
+  const number = rt_os.signalled(h)
+  return number == 15 ? literal("TERM") : number == 2 ? literal("INT") : number == 1 ? literal("HUP") : 0
+}
+
+function detach(h: int, command: int, options: int): int {
+  const vars = load(options + 16)
+  if (!clean(command, 0) || !named(vars)) {
+    return -22
+  }
+  return rt_os.detach(h, command + layout.TEXT, vars)
+}

@@ -1415,3 +1415,219 @@ function scheduler(h: int, startRunner: int): int {
   close(load(cell + 112))
   return 1
 }
+
+const CURRENT_PROCESS_ID = 123
+const OPEN_PROCESS = 124
+const PROCESS_ID = 125
+const ENVIRONMENT_STRINGS = 126
+const FREE_ENVIRONMENT_STRINGS = 127
+
+function local(h: int, path: int): int {
+  const size = load(path + layout.LENGTH)
+  if (size == 0 || size > 107) {
+    return 0
+  }
+  const cell = rt_heap.alloc(h, 112)
+  store(cell, 1)
+  rt_bytes.copy(cell + 2, path + layout.TEXT, size)
+  store8(cell + 2 + size, 0)
+  return cell
+}
+
+function netServe(h: int, path: int): int {
+  const up = startup(h)
+  if (up != 0) {
+    return up
+  }
+  const name = local(h, path)
+  if (name == 0) {
+    return -36
+  }
+  const probe = syscall(SOCKET, 1, 1, 0, 0, 0, 0)
+  if (probe == -1) {
+    return failure()
+  }
+  const answered = moved(syscall(CONNECT, probe, name, 110, 0, 0, 0))
+  syscall(CLOSE_SOCKET, probe, 0, 0, 0, 0, 0)
+  if (answered == 0) {
+    return -98
+  }
+  if (answered == -10061) {
+    remove(h, path + layout.TEXT)
+  }
+  const s = syscall(SOCKET, 1, 1, 0, 0, 0, 0)
+  if (s == -1) {
+    return failure()
+  }
+  const cell = rt_heap.alloc(h, 8)
+  store(cell, 1)
+  let failed = done(syscall(SET_HANDLE_INFORMATION, s, 1, 0, 0, 0, 0))
+  if (failed == 0) {
+    failed = moved(syscall(IOCTL_SOCKET, s, 0x8004667e, cell, 0, 0, 0))
+  }
+  if (failed == 0) {
+    failed = moved(syscall(BIND, s, name, 110, 0, 0, 0))
+  }
+  if (failed == 0) {
+    failed = moved(syscall(LISTEN, s, 128, 0, 0, 0, 0))
+  }
+  if (failed < 0) {
+    syscall(CLOSE_SOCKET, s, 0, 0, 0, 0, 0)
+  }
+  return failed < 0 ? failed : s
+}
+
+function netReach(h: int, path: int, limit: int): int {
+  const up = startup(h)
+  if (up != 0) {
+    return up
+  }
+  const name = local(h, path)
+  if (name == 0) {
+    return -36
+  }
+  const s = syscall(SOCKET, 1, 1, 0, 0, 0, 0)
+  if (s == -1) {
+    return failure()
+  }
+  const cell = rt_heap.alloc(h, 8)
+  let failed = moved(syscall(CONNECT, s, name, 110, 0, 0, 0))
+  if (failed == 0) {
+    failed = done(syscall(SET_HANDLE_INFORMATION, s, 1, 0, 0, 0, 0))
+  }
+  if (failed == 0) {
+    store(cell, limit)
+    failed = moved(syscall(SET_SOCK_OPT, s, 0xffff, 0x1005, cell, 4, 0))
+  }
+  if (failed < 0) {
+    syscall(CLOSE_SOCKET, s, 0, 0, 0, 0, 0)
+  }
+  return failed < 0 ? failed : s
+}
+
+function lock(h: int, path: int): int {
+  const name = widen(h, path)
+  if (name == 0) {
+    return -2
+  }
+  const fd = moved(syscall(CREATE_WIDE_FILE, name, 0xc0000000, 0, 0, 4, 0x80, 0))
+  return fd == -32 || fd == -33 ? -11 : fd
+}
+
+function unlock(fd: int): int {
+  return close(fd)
+}
+
+function self(h: int): int {
+  return syscall(CURRENT_PROCESS_ID, 0, 0, 0, 0, 0, 0) & 0xffffffff
+}
+
+function user(h: int): int {
+  return 0
+}
+
+function program(h: int): int {
+  const app = rt_heap.alloc(h, 65536)
+  const length = syscall(MODULE_PATH, 0, app, 32768, 0, 0, 0) & 0xffffffff
+  store(app + 2 * length, 0)
+  const bytes = narrow(h, app)
+  return rt_text.from(h, bytes, rt_bytes.strlen(bytes))
+}
+
+function pid(process: int): int {
+  const child = load(process + 16)
+  return child == -1 ? 0 : syscall(PROCESS_ID, child, 0, 0, 0, 0, 0) & 0xffffffff
+}
+
+function alive(h: int, pid: int): int {
+  const process = syscall(OPEN_PROCESS, 0x101000, 0, pid, 0, 0, 0)
+  if (process == 0) {
+    return failure() == -5 ? 1 : 0
+  }
+  const waited = syscall(WAIT, process, 0, 0, 0, 0, 0) & 0xffffffff
+  close(process)
+  return waited == 258 ? 1 : 0
+}
+
+function signal(h: int, pid: int, number: int): int {
+  const process = number == 9 || number == 15 ? syscall(OPEN_PROCESS, 1, 0, pid, 0, 0, 0) : 0
+  if (process == 0) {
+    return 0
+  }
+  const ended = syscall(TERMINATE_PROCESS, process, 1, 0, 0, 0, 0) & 0xffffffff
+  close(process)
+  return ended == 0 ? 0 : 1
+}
+
+function signalled(h: int): int {
+  return 0
+}
+
+function detach(h: int, command: int, env: int): int {
+  const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, command, -1, 0, 0) & 0xffffffff
+  if (units == 0) {
+    return failure()
+  }
+  const app = rt_heap.alloc(h, 520)
+  const size = syscall(GET_SYSTEM_DIRECTORY, app, 240, 0, 0, 0, 0) & 0xffffffff
+  if (size == 0 || size >= 240) {
+    return size == 0 ? failure() : -206
+  }
+  const given = order(h, command, units)
+  const vars = env == 0 ? 0 : rt_args.block(h, env, app, size, variable(h, literal("TEMP")), given)
+  if (vars < 0) {
+    return vars
+  }
+  const line = outer(h, app, size)
+  store(app + 2 * size, 0x64006d0063005c)
+  store(app + 2 * size + 8, 0x6500780065002e)
+  store(app + 2 * size + 16, 0)
+  const prior = vars == 0 ? variable(h, literal("QUICKSILVER_COMMAND")) : 0
+  if (vars == 0) {
+    syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), given, 0, 0, 0, 0)
+  }
+  const cell = rt_heap.alloc(h, 152)
+  for (let at = 0; at < 152; at += 8) {
+    store(cell + at, 0)
+  }
+  store(cell, 104)
+  const made = syscall(CREATE_PROCESS, app, line, 0, 0, 0, vars == 0 ? 0x8000200 : 0x8000600, vars, 0, cell, cell + 104)
+  const failed = (made & 0xffffffff) != 0 ? 0 : failure()
+  if (vars == 0) {
+    syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), prior == 0 ? 0 : widen(h, prior + layout.TEXT), 0, 0, 0, 0)
+  }
+  if (failed != 0) {
+    return failed
+  }
+  close(load(cell + 104))
+  close(load(cell + 112))
+  return load(cell + 120) & 0xffffffff
+}
+
+function environ(h: int): int {
+  const block = syscall(ENVIRONMENT_STRINGS, 0, 0, 0, 0, 0, 0)
+  if (block == 0) {
+    return rt_text.make(h, 0)
+  }
+  let units = 0
+  while ((load(block + units * 2) & 0xffffffff) != 0) {
+    units += 1
+  }
+  units += 1
+  const size = syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0, block, units, 0, 0, 0, 0) & 0xffffffff
+  const packed = rt_text.make(h, size)
+  syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0, block, units, packed + layout.TEXT, size, 0, 0)
+  syscall(FREE_ENVIRONMENT_STRINGS, block, 0, 0, 0, 0, 0)
+  return packed
+}
+
+function setenv(h: int, name: int, value: int): int {
+  const wide = widen(h, name + layout.TEXT)
+  const empty = rt_heap.alloc(h, 8)
+  store(empty, 0)
+  const text = value == 0 ? 0 : load(value + layout.LENGTH) == 0 ? empty : widen(h, value + layout.TEXT)
+  if (wide != 0) {
+    syscall(SET_ENVIRONMENT_VARIABLE, wide, text, 0, 0, 0, 0)
+  }
+  return 0
+}

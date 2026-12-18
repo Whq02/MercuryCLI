@@ -147,3 +147,26 @@ function parent(system: int, size: int): int {
   }
   return i
 }
+
+function variables(packed: string): Map<string, string> {
+  let found: Map<string, string> = new Map()
+  let at = 0
+  while (at < packed.length) {
+    const end = packed.indexOf("\0", at)
+    const mark = packed.indexOf("=", at + 1)
+    if (mark > 0 && mark < end) {
+      found.set(packed.slice(at, mark), packed.slice(mark + 1, end))
+    }
+    at = end + 1
+  }
+  return found
+}
+
+function set(h: int, name: int, value: int): int {
+  const size = load(name + layout.LENGTH)
+  let bad = size == 0 || rt_bytes.strlen(name + layout.TEXT) != size || value != 0 && rt_bytes.strlen(value + layout.TEXT) != load(value + layout.LENGTH)
+  for (let i = 0; i < size; i += 1) {
+    bad = bad || load8(name + layout.TEXT + i) == 61
+  }
+  return bad ? 0 : rt_os.setenv(h, name, value)
+}

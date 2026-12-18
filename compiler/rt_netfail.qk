@@ -22,3 +22,10 @@ function listening(word: int, host: string, port: int): int fails Untrusted | Ta
   }
   fail Taken { port }
 }
+
+function serving(word: int, path: string): int fails Taken | NotFound | Denied {
+  if (word == -98) {
+    fail Taken { port: 0 }
+  }
+  return rt_files.fault(word, path)
+}

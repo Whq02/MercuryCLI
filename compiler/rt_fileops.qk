@@ -106,3 +106,33 @@ function mkdir(h: int, path: int): int {
 function plain(path: int): bool {
   return rt_bytes.strlen(path + layout.TEXT) == load(path + layout.LENGTH)
 }
+
+function lock(h: int, path: int): int {
+  const fd = !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lock(h, path + layout.TEXT)
+  if (fd < 0) {
+    return fd
+  }
+  let cell = load(h + layout.LOCKS)
+  while (cell != 0 && load(cell) >= 0) {
+    cell = load(cell + 8)
+  }
+  if (cell == 0) {
+    cell = rt_heap.alloc(h, 16)
+    store(cell + 8, load(h + layout.LOCKS))
+    store(h + layout.LOCKS, cell)
+  }
+  store(cell, fd)
+  return fd
+}
+
+function unlock(h: int, fd: int): int {
+  let cell = load(h + layout.LOCKS)
+  while (cell != 0 && load(cell) != fd) {
+    cell = load(cell + 8)
+  }
+  if (cell != 0 && fd >= 0) {
+    store(cell, -1)
+    rt_os.unlock(fd)
+  }
+  return 0
+}
