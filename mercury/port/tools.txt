@@ -518,3 +518,4 @@ src/tools/ask-advisor/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/ask-advisor/constants.ts -> mercury/tools/ask-advisor/AskAdvisorTool.qk (folded; the search hint in mercury/prompts.qk)
 src/tools/kit/names/askAdvisor.ts -> mercury/tools/kit/names/namesAskAdvisor.qk
 src/tools/kit/meta/askAdvisor.ts -> mercury/tools/kit/meta/metaAskAdvisor.qk
+src/tools/computer/keyChord.ts -> mercury/tools/computer/keyChord.qk

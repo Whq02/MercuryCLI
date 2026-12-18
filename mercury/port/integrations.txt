@@ -302,3 +302,7 @@ src/integrations/acp/server/toolWire.ts -> mercury/integrations/acp/server/toolW
 src/integrations/skills/argumentHint.ts -> mercury/integrations/skills/argumentHint.qk (a command's menu description is its description here)
 src/integrations/lsp/goSnapshot.ts -> mercury/integrations/lsp/goSnapshot.qk
 src/integrations/mcp/client/wsTransport.ts -> mercury/integrations/mcp/client/wsTransport.qk (the socket is transport/websocket dial with the mcp subprotocol, read and written by one kept job per server; a refused opening reads "Unexpected server response: N" as ws words it, other failures in the socket library's words)
+src/integrations/desktop/driver.ts -> mercury/integrations/desktop/desktopDriver.qk (the driver's shape; a call answers by itself, so no abort signal is passed)
+src/integrations/desktop/resolveDriver.ts -> mercury/integrations/desktop/resolveDriver.qk
+src/integrations/desktop/computerAccess.ts -> mercury/integrations/desktop/computerAccess.qk
+src/integrations/desktop/computerGrant.ts -> mercury/integrations/desktop/computerGrant.qk
