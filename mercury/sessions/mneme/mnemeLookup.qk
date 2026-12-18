@@ -2,12 +2,19 @@ const ZERO: float = 0
 const ONE: float = 1
 type LookupCandidate = { id: string, text: string, signature: string, slug: string, dir: string, seq: int, pending: bool, time: string, pinned: bool, kind: string, useCount: int }
 
-type Scored = { id: string, score: float, useCount: int, seq: int, discriminating: bool }
+type Scored = { id: string, text: string, pinned: bool, score: float, useCount: int, seq: int, discriminating: bool, bm25: float, discriminatingStems: int, rareStems: int, maxIdf: float }
+
+type AutomaticHit = { id: string, score: float, admission: string, names: int, latest: int }
 
 const MAX_QUERY_TOKENS = 16
 const BM25_K1 = 1.2
 const BM25_B = 0.75
 const RECENCY_TAU_MS = 7776000000
+const RARE_STEM_IDF = 2.2
+const RARE_STEM_BM25 = 5
+const STEM_RARE_MIN = 1
+const STEM_BONUS = 0.05
+const COMPANION_IDF = 2.2
 
 const STOPWORDS = [
   "the", "and", "for", "are", "but", "not", "you", "all", "any", "can", "had", "her", "was", "one", "our", "out", "has", "his",
@@ -130,6 +137,9 @@ function scoreCandidates(query: string, pool: LookupCandidate[], now: int): Scor
   const average = total == 0 || sum == 0 ? ONE : sum / total
   let bm25: float[] = pool.map(_ => ZERO)
   let discriminating: bool[] = pool.map(_ => false)
+  let discriminatingStems: int[] = pool.map(_ => 0)
+  let rareStems: int[] = pool.map(_ => 0)
+  let maxIdf: float[] = pool.map(_ => ZERO)
   for (const token of lookupTokens(query)) {
     const holding = holders.get(token)
     if (holding == null) {
@@ -139,6 +149,15 @@ function scoreCandidates(query: string, pool: LookupCandidate[], now: int): Scor
     const idf = Math.log(ONE + (total - n + 0.5) / (n + 0.5))
     for (const at of holding) {
       const frequency = frequencies[at].get(token) ?? 0
+      if (idf >= 1.5 || n == 1) {
+        discriminatingStems[at] = discriminatingStems[at] + 1
+      }
+      if (idf >= RARE_STEM_IDF || n == 1) {
+        rareStems[at] = rareStems[at] + 1
+      }
+      if (idf > maxIdf[at]) {
+        maxIdf[at] = idf
+      }
       bm25[at] = bm25[at] + idf * frequency * (BM25_K1 + ONE) / (frequency + BM25_K1 * (ONE - BM25_B + BM25_B * lengths[at] / average))
       if (n < total || total == 1) {
         discriminating[at] = true
@@ -148,7 +167,7 @@ function scoreCandidates(query: string, pool: LookupCandidate[], now: int): Scor
   let out: Scored[] = []
   for (let at = 0; at < pool.length; at += 1) {
     const candidate = pool[at]
-    out.push({ id: candidate.id, score: discriminating[at] ? bm25[at] * recencyOf(candidate, now) : ZERO, useCount: candidate.useCount, seq: candidate.seq, discriminating: discriminating[at] })
+    out.push({ id: candidate.id, text: candidate.text, pinned: candidate.pinned || candidate.kind == "ruling", score: discriminating[at] ? bm25[at] * recencyOf(candidate, now) : ZERO, useCount: candidate.useCount, seq: candidate.seq, discriminating: discriminating[at], bm25: bm25[at], discriminatingStems: discriminatingStems[at], rareStems: rareStems[at], maxIdf: maxIdf[at] })
   }
   return out
 }
@@ -182,4 +201,190 @@ function fuseRecallRankings(query: string, pool: LookupCandidate[], grepIds: str
   let lexical = scoreCandidates(query, pool, now).filter(hit => hit.discriminating)
   lexical.sort((a, b) => a.score > b.score ? -1 : a.score < b.score ? 1 : a.useCount != b.useCount ? b.useCount - a.useCount : (b.seq < 0 ? 9007199254740991 : b.seq) - (a.seq < 0 ? 9007199254740991 : a.seq))
   return fuseRankings([grepIds, lexical.map(hit => hit.id)])
+}
+
+const CONSTRAINT_WORDS = regex.compile("\\b(?:always|never|must|only|rule|constraint|census|guard|do not)\\b", "i")
+const WRITING_RULE = regex.compile("\\b(?:writing|copy|captions?|subtitles?|prose|voice|wording)\\b", "i")
+const WRITING_TASK = regex.compile("\\b(?:copy[- ]?edit(?:s|ing)?|captions?|subtitles?|prose|wording|posts?|replies|reply|tweets?|one[- ]liners?|taglines?|headlines?|blurbs?|linkedin)\\b", "i")
+const RULE_WORDS = regex.compile("\\b(?:always|never|must|only|rule|constraint|census|guard|do not|stays?|keep|no mention)\\b", "i")
+const SENTENCE_BREAK = regex.compile("(?<=[.!?])\\s+|\\n+", "")
+const CLAUSE_BREAK = regex.compile("\\s*[;:]\\s*", "")
+const PATH_ROOTS = regex.compile("^(?:src|docs|scripts|assets|lib|test|tests|packages|config|ops|app|apps|tools|public|infra|data|etc|bin|build|dist|native|vendor|records|lead-scripts)/", "")
+const PATH_SHAPE = regex.compile("(?:^|[\\s\"'`(])((?:\\.{1,2}/|/|~/)?[A-Za-z0-9_.@-]+(?:/[A-Za-z0-9_.@*-]+)+)", "")
+const PATH_LEAD = regex.compile("^(?:\\.{1,2}/|/|~/)", "")
+const PATH_TAIL = regex.compile("[.,;:)]+$", "")
+const DIGITS_PATH = regex.compile("^[\\d/.-]+$", "")
+const SCHEME = regex.compile("^(?:https?|mercury|file):", "i")
+const EXTENSION = regex.compile("\\.[A-Za-z0-9]{1,8}$", "")
+const RELEASE_OBSERVED = regex.compile("release[ -]notes?|releases/|changelog", "i")
+const RELEASE_RULE = regex.compile("\\brelease[ -]notes?\\b|\\bchangelog\\b", "i")
+const LOG_HEAD = regex.compile("^(?:session note\\b|\\d{4}-\\d{2}-\\d{2}|(?:1\\.0\\.0-)?beta[. -]?\\d+\\b|state of\\b|[\\w-]+ lane \\([^)]*\\), \\d{4}-\\d{2}-\\d{2}\\b)|\\b(?:states? (?:on|at)\\b|shipped\\b|launched\\b|lanes? [^:]{0,60}\\blanded\\b|(?:learned|agreed|clarified|corrected) \\d{4}-|prep, state\\b|facts learned\\b)", "i")
+const CYCLE = regex.compile("\\b(?:1\\.0\\.0-)?beta[. -]?(\\d+)\\b", "i")
+const PLAN_WORDS = regex.compile("\\b(?:next steps?|backlog|queue|what follows|after\\b.{0,40}\\bships?|this cycle|then the (?:work|owner|lead))\\b", "i")
+const RETIRED = regex.compile("^retired: ", "")
+
+function ruleSentences(text: string): string[] {
+  return regex.split(SENTENCE_BREAK, text).filter(sentence => sentence.trim() != "")
+}
+
+function citedPaths(sentence: string): string[] {
+  let out: string[] = []
+  for (const m of regex.all(PATH_SHAPE, sentence)) {
+    let token = regex.group(m, sentence, 1) ?? ""
+    token = regex.replace(PATH_LEAD, token, "")
+    token = regex.replace(PATH_TAIL, token, "")
+    if (regex.test(DIGITS_PATH, token) || regex.test(SCHEME, token)) {
+      continue
+    }
+    if (regex.test(EXTENSION, token) || regex.test(PATH_ROOTS, token) || token.length >= 12) {
+      out.push(token)
+    }
+  }
+  return out
+}
+
+function citedMatches(path: string, query: string, files: string[]): bool {
+  const pattern = regex.compile(`(?:^|/)${regex.escape(path).split("\\*").join("[^/]*")}$`, "") catch {
+    return query.includes(path)
+  }
+  return files.some(file => regex.test(pattern, file.split("\\").join("/"))) || query.includes(path)
+}
+
+function taskConstraint(text: string, query: string, files: string[]): bool {
+  if (!regex.test(CONSTRAINT_WORDS, text)) {
+    return false
+  }
+  const observed = [query].concat(files).join(" ")
+  const windows = ruleSentences(text).filter(sentence => regex.test(RULE_WORDS, sentence))
+  if (regex.test(RELEASE_OBSERVED, observed) && windows.some(window => regex.test(RELEASE_RULE, window))) {
+    return true
+  }
+  if (regex.test(WRITING_TASK, query) && windows.some(window => regex.test(WRITING_RULE, window))) {
+    return true
+  }
+  return ruleSentences(text).some(sentence => {
+    const clauses = regex.split(CLAUSE_BREAK, sentence)
+    let hit = false
+    for (let index = 0; index < clauses.length; index += 1) {
+      const next = index + 1 < clauses.length ? clauses[index + 1] : ""
+      if ((regex.test(RULE_WORDS, clauses[index]) || regex.test(RULE_WORDS, next)) && citedPaths(clauses[index]).some(path => citedMatches(path, query, files))) {
+        hit = true
+      }
+    }
+    return hit
+  })
+}
+
+function logNote(text: string): bool {
+  const head = text.split(":")[0]
+  return regex.test(LOG_HEAD, head.slice(0, 100))
+}
+
+function cycleNamed(text: string): int {
+  let latest = 0
+  for (const m of regex.all(CYCLE, text)) {
+    const n = int(regex.group(m, text, 1) ?? "0") ?? 0
+    if (n > latest) {
+      latest = n
+    }
+  }
+  return latest
+}
+
+function companionsOf(constraint: Scored, pool: LookupCandidate[], taken: string[]): LookupCandidate[] {
+  const total = pool.length
+  let holders: Map<string, int[]> = new Map()
+  for (let at = 0; at < pool.length; at += 1) {
+    for (const term of lookupTokens(pool[at].text)) {
+      let list = holders.get(term) ?? []
+      if (!list.includes(at)) {
+        list.push(at)
+      }
+      holders.set(term, list)
+    }
+  }
+  let shared: Map<int, int> = new Map()
+  for (const token of lookupTokens(constraint.text)) {
+    if (token.split("").some(c => c >= "0" && c <= "9")) {
+      continue
+    }
+    const holding = holders.get(token) ?? []
+    const n = holding.length
+    if (Math.log(ONE + (total - n + 0.5) / (n + 0.5)) < COMPANION_IDF) {
+      continue
+    }
+    for (const at of holding) {
+      shared.set(at, (shared.get(at) ?? 0) + 1)
+    }
+  }
+  let ats = shared.keys().filter(at => (shared.get(at) ?? 0) >= 2)
+  ats.sort((a, b) => a - b)
+  return ats.map(at => pool[at]).filter(hit => hit.id != constraint.id && !taken.includes(hit.id) && !regex.test(RETIRED, hit.text) && (hit.pinned || !logNote(hit.text)))
+}
+
+function admissionOf(hit: Scored, query: string, files: string[], rareTier: bool): string {
+  const stems = hit.discriminatingStems >= 2 && hit.rareStems >= STEM_RARE_MIN
+  const rare = hit.maxIdf >= RARE_STEM_IDF && hit.bm25 >= RARE_STEM_BM25
+  const tier = rareTier && hit.rareStems >= 1
+  if (!hit.pinned && logNote(hit.text)) {
+    return stems ? "stems" : rare ? "rare-stem" : tier ? "rare-tier" : ""
+  }
+  return taskConstraint(hit.text, query, files) ? "constraint" : stems ? "stems" : rare ? "rare-stem" : tier ? "rare-tier" : ""
+}
+
+function automaticMemoryCandidates(query: string, pool: LookupCandidate[], files: string[], now: int, limit: int, rareTier: bool): AutomaticHit[] {
+  let admitted: AutomaticHit[] = []
+  const observed = regex.find(CYCLE, [query].concat(files).join(" "), 0)
+  const cycleWord = observed == null ? null : regex.group(observed, [query].concat(files).join(" "), 1)
+  let latest = 0
+  for (const candidate of pool) {
+    const named = cycleNamed(candidate.text)
+    if (named > latest) {
+      latest = named
+    }
+  }
+  const scored = scoreCandidates(query, pool, now)
+  for (const hit of scored) {
+    if (regex.test(RETIRED, hit.text)) {
+      continue
+    }
+    const prior = regex.find(CYCLE, hit.text, 0)
+    const priorCycle = prior == null ? null : regex.group(prior, hit.text, 1)
+    if (!hit.pinned && cycleWord != null && priorCycle != null && (int(cycleWord) ?? 0) > (int(priorCycle) ?? 0) && regex.test(PLAN_WORDS, hit.text)) {
+      continue
+    }
+    const admission = admissionOf(hit, query, files, rareTier)
+    if (admission == "") {
+      continue
+    }
+    const names = cycleNamed(hit.text)
+    const historical = !hit.pinned && names > 0 && names < latest && (regex.test(PLAN_WORDS, hit.text) || logNote(hit.text))
+    const share = hit.bm25 / 10
+    const stems = hit.discriminatingStems < 4 ? hit.discriminatingStems : 4
+    admitted.push({ id: hit.id, score: (share < ONE ? share : ONE) + STEM_BONUS * stems, admission, names: historical ? names : 0, latest: historical ? latest : 0 })
+  }
+  let taken = admitted.map(row => row.id)
+  for (const constraint of scored.filter(hit => admitted.some(row => row.id == hit.id && row.admission == "constraint"))) {
+    for (const companion of companionsOf(constraint, pool, taken)) {
+      taken.push(companion.id)
+      const base = scored.find(row => row.id == companion.id)
+      if (base == null) {
+        continue
+      }
+      const names = cycleNamed(base.text)
+      const historical = !base.pinned && names > 0 && names < latest && (regex.test(PLAN_WORDS, base.text) || logNote(base.text))
+      const share = base.bm25 / 10
+      admitted.push({ id: base.id, score: share < ONE ? share : ONE, admission: "companion", names: historical ? names : 0, latest: historical ? latest : 0 })
+    }
+  }
+  admitted.sort((a, b) => {
+    const x = rankOf(a)
+    const y = rankOf(b)
+    return x != y ? y - x : a.score > b.score ? -1 : a.score < b.score ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  })
+  return limit < 0 ? admitted : admitted.slice(0, limit)
+}
+
+function rankOf(row: AutomaticHit): int {
+  return row.names > 0 ? -2 : row.admission == "constraint" ? 2 : row.admission == "companion" ? 1 : row.admission == "rare-tier" ? -1 : 0
 }
