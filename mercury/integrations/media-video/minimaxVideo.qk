@@ -1,0 +1,146 @@
+const MINIMAX_VIDEO_BASE = "https://api.minimax.io"
+const MINIMAX_VIDEO_MODEL = "MiniMax-H3"
+const VIDEO_POLL_INTERVAL_MS = 10000
+const STATES = ["queued", "running", "succeeded", "failed", "cancelled"]
+
+failure Failed { message: string, refusal: bool }
+
+function loopback(host: string): bool {
+  return host == "127.0.0.1" || host == "[::1]" || host == "localhost"
+}
+
+function videoBaseUrl(value: string): string uses files fails Failed {
+  const url = webUrl.parse(value)
+  if (url == null) {
+    fail Failed { message: "Invalid URL", refusal: false }
+  }
+  if (url.username != "" || url.password != "" || url.search != "" || url.hash != "" || (url.pathname != "/" && url.pathname != "")) {
+    fail Failed { message: prompts.VIDEO_BASE_ORIGIN, refusal: false }
+  }
+  if (url.protocol != "https:" && !(url.protocol == "http:" && loopback(url.hostname))) {
+    fail Failed { message: prompts.VIDEO_BASE_HTTPS, refusal: false }
+  }
+  const refusal = privateHost.metadataRefusal(webUrl.href(url))
+  if (refusal != "") {
+    fail Failed { message: refusal, refusal: false }
+  }
+  return webUrl.origin(url)
+}
+
+function vendorError(value: json.Value): string | null {
+  const error = wirecore.at(value, "error")
+  const message = wirecore.at(error, "message")
+  return message != null && message.kind == "string" ? message.string : null
+}
+
+function safe(address: string) fails Failed {
+  const url = webUrl.parse(address)
+  if (url == null) {
+    fail Failed { message: "Invalid URL", refusal: false }
+  }
+  privateHost.metadataSafeAddresses(url) catch (e: fetchErrors.FetchRefused) {
+    fail Failed { message: e.message, refusal: false }
+  }
+}
+
+door function request(base: string, path: string, job: string | null, limitMs: int): json.Value uses network, clock, secrets fails Failed {
+  const key = signin.credential("minimax") catch (e: modelaccess.Unsigned) {
+    fail Failed { message: prompts.VIDEO_KEY_NEEDED, refusal: true }
+  }
+  safe(base)
+  let headers: Map<string, string> = new Map()
+  headers.set("authorization", `Bearer ${key}`)
+  if (job != null) {
+    headers.set("content-type", "application/json")
+  }
+  const answered = fetchDeadline.fetchWithProviderDeadline("MiniMax video", limitMs, job == null ? "GET" : "POST", `${base}${path}`, headers, job ?? "")
+  if (answered.status == 0 || (answered.status >= 300 && answered.status < 400)) {
+    fail Failed { message: "fetch failed", refusal: false }
+  }
+  const ok = answered.status >= 200 && answered.status < 300
+  const text = answered.body
+  const value = wirecore.parse(text)
+  if (value == null && text.trim() != "null") {
+    fail Failed { message: text != "" ? text : prompts.videoHttpNoBody(answered.status), refusal: !ok }
+  }
+  const error = vendorError(value)
+  if (error != null) {
+    fail Failed { message: error, refusal: true }
+  }
+  if (!ok) {
+    fail Failed { message: text != "" ? text : prompts.videoHttp(answered.status), refusal: true }
+  }
+  return value
+}
+
+function create(base: string, job: string, limitMs: int): string uses network, clock, secrets fails Failed {
+  const id = wirecore.at(request(base, "/v2/video_generation", job, limitMs), "task_id")
+  if (id == null || id.kind != "string" || id.string == "") {
+    fail Failed { message: prompts.VIDEO_NO_TASK_ID, refusal: false }
+  }
+  return id.string
+}
+
+function status(base: string, id: string, limitMs: int): videoShapes.VideoStatus uses network, clock, secrets fails Failed {
+  const task = wirecore.at(request(base, `/v2/query/video_generation/${percent.encode(id)}`, null, limitMs), "task")
+  const state = wirecore.at(task, "status")
+  if (task == null || task.kind != "map" || wirecore.text(task, "id") != id || state == null || state.kind != "string" || !STATES.includes(state.string)) {
+    fail Failed { message: prompts.VIDEO_NO_MATCHING_TASK, refusal: false }
+  }
+  const duration = wirecore.at(task, "duration")
+  const url = wirecore.at(wirecore.at(task, "content"), "url")
+  const given = wirecore.at(task, "usage")
+  let usage: Map<string, json.Value> | null = null
+  if (given != null && given.kind == "map") {
+    let kept: Map<string, json.Value> = new Map()
+    for (const name of given.map.keys()) {
+      const each = given.map.get(name)
+      if (each != null && (each.kind == "int" || each.kind == "decimal")) {
+        kept.set(name, each)
+      }
+    }
+    usage = kept
+  }
+  return { id, state: state.string, duration: duration != null && (duration.kind == "int" || duration.kind == "decimal") ? duration : null, url: url != null && url.kind == "string" ? url.string : "", usage, error: vendorError(task) }
+}
+
+function download(base: string, address: string, limitMs: int): fetchDeadline.Answered uses network fails Failed {
+  const target = webUrl.parse(address)
+  if (target == null) {
+    fail Failed { message: "Invalid URL", refusal: false }
+  }
+  const home = webUrl.parse(base)
+  const localFixture = home != null && loopback(home.hostname) && webUrl.origin(target) == base
+  if (target.username != "" || target.password != "" || (target.protocol != "https:" && !localFixture)) {
+    fail Failed { message: prompts.VIDEO_UNSAFE_DOWNLOAD, refusal: false }
+  }
+  safe(address)
+  const answered = fetchDeadline.fetchWithProviderDeadline("MiniMax video", limitMs, "GET", address, new Map(), "")
+  if (answered.status == 0 || (answered.status >= 300 && answered.status < 400)) {
+    fail Failed { message: "fetch failed", refusal: false }
+  }
+  return answered
+}
+
+function fetchVideo(base: string, known: videoShapes.VideoStatus, limitMs: int): string uses network, clock, secrets fails Failed {
+  let task = known
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (task.state != "succeeded" || task.url == "") {
+      fail Failed { message: task.error ?? prompts.videoNoDownload(task.id, task.state), refusal: false }
+    }
+    const response = download(base, task.url, limitMs)
+    if (response.status >= 200 && response.status < 300) {
+      const bytes = response.body
+      if (bytes.length < 12 || bytes.slice(4, 8) != "ftyp") {
+        fail Failed { message: prompts.VIDEO_NOT_MP4, refusal: false }
+      }
+      return bytes
+    }
+    if (attempt == 0 && [401, 403, 404, 410].includes(response.status)) {
+      task = status(base, task.id, limitMs)
+      continue
+    }
+    fail Failed { message: response.body != "" ? response.body : prompts.videoDownloadHttp(response.status), refusal: false }
+  }
+  fail Failed { message: prompts.VIDEO_DOWNLOAD_EXPIRED, refusal: false }
+}

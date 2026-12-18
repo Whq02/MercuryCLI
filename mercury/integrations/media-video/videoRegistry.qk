@@ -1,49 +1,90 @@
-function providerName(name: string): bool {
-  if (name == "") {
-    return false
-  }
-  for (let i = 0; i < name.length; i += 1) {
-    const c = name[i]
-    if (!((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_" || c == "-")) {
-      return false
-    }
-  }
-  return true
-}
+const NAME = regex.compile("\\A[A-Za-z0-9_-]+\\z", "")
+const FIELDS = ["kind", "baseUrl", "model"]
 
-function providerEntry(entry: json.Value): bool {
-  if (entry == null || entry.kind != "map") {
-    return false
+type Selection = { name: string, config: videoShapes.VideoProviderConfig, baseUrl: string, model: string }
+
+failure Unreadable { message: string }
+
+function configuredVideoProviders(): Map<string, videoShapes.VideoProviderConfig> uses files, shell fails Unreadable {
+  let stored = wirecore.at(settings.getInitialSettings(), "videoProvider")
+  if (stored == null) {
+    stored = globalConfig.getGlobalConfig().videoProvider
   }
-  for (const [key, value] of entry.map) {
-    if (key == "kind") {
-      if (value == null || value.kind != "string" || value.string != "minimax") {
-        return false
-      }
-    } else if (key == "baseUrl") {
-      if (value == null || value.kind != "string" || !value.string.includes("://")) {
-        return false
-      }
-    } else if (key == "model") {
-      if (value == null || value.kind != "string" || value.string == "") {
-        return false
-      }
-    } else {
-      return false
+  let providers: Map<string, videoShapes.VideoProviderConfig> = new Map()
+  if (stored == null) {
+    return providers
+  }
+  if (stored.kind != "map") {
+    fail Unreadable { message: prompts.videoProviderShape("videoProvider", "expected record") }
+  }
+  for (const name of stored.map.keys()) {
+    if (!regex.test(NAME, name)) {
+      fail Unreadable { message: prompts.videoProviderShape(`videoProvider.${name}`, "invalid key") }
     }
+    const value = stored.map.get(name)
+    if (value == null || value.kind != "map") {
+      fail Unreadable { message: prompts.videoProviderShape(`videoProvider.${name}`, "expected object") }
+    }
+    for (const field of value.map.keys()) {
+      if (!FIELDS.includes(field)) {
+        fail Unreadable { message: prompts.videoProviderShape(`videoProvider.${name}`, `unrecognized key: "${field}"`) }
+      }
+    }
+    if (wirecore.text(value, "kind") != "minimax") {
+      fail Unreadable { message: prompts.videoProviderShape(`videoProvider.${name}.kind`, "expected \"minimax\"") }
+    }
+    let config: videoShapes.VideoProviderConfig = { kind: "minimax" }
+    if (value.map.has("baseUrl")) {
+      const baseUrl = wirecore.at(value, "baseUrl")
+      if (baseUrl == null || baseUrl.kind != "string" || webUrl.parse(baseUrl.string) == null) {
+        fail Unreadable { message: prompts.videoProviderShape(`videoProvider.${name}.baseUrl`, "invalid URL") }
+      }
+      config.baseUrl = baseUrl.string
+    }
+    if (value.map.has("model")) {
+      const model = wirecore.at(value, "model")
+      if (model == null || model.kind != "string" || model.string == "") {
+        fail Unreadable { message: prompts.videoProviderShape(`videoProvider.${name}.model`, "expected a non-empty string") }
+      }
+      config.model = model.string
+    }
+    providers.set(name, config)
   }
-  return entry.map.has("kind")
+  return providers
 }
 
 function videoToolEnabled(): bool uses files, shell {
-  const stored = wirecore.at(settings.getInitialSettings(), "videoProvider") ?? globalConfig.getGlobalConfig().videoProvider
-  if (stored == null || stored.kind != "map" || stored.map.size == 0) {
+  const providers = configuredVideoProviders() catch (e: Unreadable) {
     return false
   }
-  for (const [name, entry] of stored.map) {
-    if (!providerName(name) || !providerEntry(entry)) {
-      return false
-    }
+  return providers.size > 0
+}
+
+function videoProviderReadError(): string | null uses files, shell {
+  configuredVideoProviders() catch (e: Unreadable) {
+    return e.message
   }
-  return true
+  return null
+}
+
+function videoProviderSelection(name: string | null): Selection uses files, shell fails minimaxVideo.Failed {
+  const providers = configuredVideoProviders() catch (e: Unreadable) {
+    fail minimaxVideo.Failed { message: e.message, refusal: false }
+  }
+  let names: string[] = []
+  for (const each of providers.keys()) {
+    names.push(each)
+  }
+  if (names.length == 0) {
+    fail minimaxVideo.Failed { message: prompts.VIDEO_SETUP, refusal: false }
+  }
+  const selected = name ?? (names.length == 1 ? names[0] : "")
+  if (selected == "") {
+    fail minimaxVideo.Failed { message: prompts.videoNeedsProvider(names), refusal: false }
+  }
+  const config = providers.get(selected)
+  if (config == null) {
+    fail minimaxVideo.Failed { message: prompts.videoProviderUnknown(selected, names), refusal: false }
+  }
+  return { name: selected, config, baseUrl: minimaxVideo.videoBaseUrl(config.baseUrl ?? minimaxVideo.MINIMAX_VIDEO_BASE), model: config.model ?? minimaxVideo.MINIMAX_VIDEO_MODEL }
 }

@@ -266,7 +266,11 @@ src/integrations/ide/txAutoCapture.ts -> mercury/integrations/ide/txAutoCapture.
 src/integrations/ide/pythonProject.ts -> mercury/integrations/ide/pythonProject.qk (findPythonProjectRoot only; the interpreter probe, test files and the profile are not ported yet)
 src/integrations/mcp/membership.ts -> mercury/integrations/mcp/membership.qk
 src/integrations/mcp/toolsAnswer.ts -> mercury/integrations/mcp/toolsAnswer.qk
-src/integrations/media-video/registry.ts -> mercury/integrations/media-video/videoRegistry.qk (videoToolEnabled, the gate of the video tool; the provider selection and the read error come with tools/video)
 src/integrations/mcp/mercuryServerConfig.ts -> mercury/integrations/mcp/mercuryServerConfig.qk
 src/integrations/mcp/mercuryServer.ts -> mercury/integrations/mcp/mercuryServer.qk (served in the process by a direct call from mcpClient, with the acting agent taken from the call's seat; its tool list and words are in prompts.qk)
 src/integrations/mcp/renderTuiTool.ts -> mercury/integrations/mcp/mercuryServer.qk (NotYet inside: render_tui is listed and answers unavailable until a terminal screen is drawn to pixels in Quicksilver)
+src/integrations/media-video/registry.ts -> mercury/integrations/media-video/videoRegistry.qk (a videoProvider setting that does not read is named by its path and problem, where today's prints zod's list of issues)
+src/integrations/media-video/minimax.ts -> mercury/integrations/media-video/minimaxVideo.qk
+src/integrations/media-video/generate.ts -> mercury/integrations/media-video/videoGenerate.qk
+src/integrations/media-video/ffmpeg.ts -> mercury/integrations/media-video/ffmpeg.qk (ffmpegInstallCommand comes with its one reader, voice's file transcripts)
+src/integrations/video-shapes/types.ts -> mercury/integrations/video-shapes/videoShapes.qk

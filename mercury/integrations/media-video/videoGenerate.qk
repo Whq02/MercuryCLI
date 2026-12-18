@@ -1,0 +1,350 @@
+const MB = 1048576
+const REQUEST_LIMIT = 67108864
+const GLANCE_MS = 250
+const PNG_SIGNATURE = "PNG\r\n\u{1a}\n"
+
+type Media = { kind: string, mime: string, max: int }
+
+type Reference = { path: string, given: string, role: string, media: Media }
+
+type Plan = { selection: videoRegistry.Selection, outputDir: string, references: Reference[], prompt: string, duration: int, resolution: string, ratio: string, extra: string, callback: string }
+
+failure Stopped { cancelled: bool }
+
+function mediaOf(extension: string): Media | null {
+  switch (extension) {
+    case ".jpg", ".jpeg":
+      return { kind: "image", mime: "image/jpeg", max: 30 }
+    case ".png":
+      return { kind: "image", mime: "image/png", max: 30 }
+    case ".webp":
+      return { kind: "image", mime: "image/webp", max: 30 }
+    case ".heic":
+      return { kind: "image", mime: "image/heic", max: 30 }
+    case ".heif":
+      return { kind: "image", mime: "image/heif", max: 30 }
+    case ".mp4", ".mov":
+      return { kind: "video", mime: "video/mp4", max: 50 }
+    case ".mp3":
+      return { kind: "audio", mime: "audio/mp3", max: 15 }
+    case ".wav":
+      return { kind: "audio", mime: "audio/wav", max: 15 }
+    default:
+      return null
+  }
+}
+
+function failed(message: string): minimaxVideo.Failed {
+  return { message, refusal: false }
+}
+
+function projectVideoPath(project: string, value: string): string uses files fails minimaxVideo.Failed {
+  const style = filesPath.style()
+  const root = files.realpath(project) catch (e: files.NotFound | files.Denied) {
+    fail failed(prompts.videoNoEntry("realpath", project))
+  }
+  const target = paths.join(style, root, value)
+  const rel = paths.relative(style, root, target)
+  if (rel == null || rel == ".." || rel.startsWith("../") || rel.startsWith("..\\") || paths.isAbsolute(style, rel)) {
+    fail failed(prompts.VIDEO_PATH_OUTSIDE)
+  }
+  let cursor = root
+  for (const part of rel.split(style == "windows" ? "\\" : "/")) {
+    if (part == "") {
+      continue
+    }
+    cursor = paths.join(style, cursor, part)
+    let kind = ""
+    try {
+      kind = files.lstat(cursor).kind
+    } catch (e: files.NotFound) {
+    } catch (e: files.Denied) {
+      fail failed(prompts.videoDenied("lstat", cursor))
+    }
+    if (kind == "link") {
+      fail failed(prompts.VIDEO_PATH_LINK)
+    }
+  }
+  return target
+}
+
+function prepareVideo(input: videoShapes.VideoInput, project: string): Plan uses files, shell fails minimaxVideo.Failed {
+  const selection = videoRegistry.videoProviderSelection(input.provider)
+  const style = filesPath.style()
+  const outputDir = projectVideoPath(project, input.outputDir ?? "videos")
+  let outputKind = ""
+  try {
+    outputKind = files.lstat(outputDir).kind
+  } catch (e: files.NotFound) {
+  } catch (e: files.Denied) {
+    fail failed(prompts.videoDenied("lstat", outputDir))
+  }
+  if (outputKind != "" && outputKind != "folder") {
+    fail failed(prompts.VIDEO_OUTPUT_NOT_FOLDER)
+  }
+  let references: Reference[] = []
+  for (const reference of input.references ?? []) {
+    const path = projectVideoPath(project, reference.path)
+    const extension = paths.extname(style, path)
+    const media = mediaOf(extension.toLowerCase())
+    if (media == null) {
+      fail failed(prompts.videoReferenceFormat(extension))
+    }
+    let kind = ""
+    let size = 0
+    try {
+      const stat = files.lstat(path)
+      kind = stat.kind
+      size = stat.size
+    } catch (e: files.NotFound) {
+      fail failed(prompts.videoNoEntry("lstat", path))
+    } catch (e: files.Denied) {
+      fail failed(prompts.videoDenied("lstat", path))
+    }
+    if (kind != "file") {
+      fail failed(prompts.videoReferenceNotFile(reference.path))
+    }
+    if (size > media.max * MB) {
+      fail failed(prompts.videoReferenceTooLarge(media.kind, media.max, reference.path))
+    }
+    const role = reference.role ?? `reference_${media.kind}`
+    if (media.kind == "image" ? !["first_frame", "last_frame", "reference_image"].includes(role) : role != `reference_${media.kind}`) {
+      fail failed(prompts.videoReferenceRole(role, reference.path))
+    }
+    references.push({ path, given: reference.path, role, media })
+  }
+  const frameMode = references.some(each => each.role == "first_frame" || each.role == "last_frame")
+  if (frameMode && references.some(each => each.role.startsWith("reference_"))) {
+    fail failed(prompts.VIDEO_FRAMES_MIXED)
+  }
+  for (const [role, most] of [["first_frame", 1], ["last_frame", 1], ["reference_image", 9], ["reference_video", 3], ["reference_audio", 3]]) {
+    if (references.filter(each => each.role == role).length > most) {
+      fail failed(prompts.videoRoleCount(most, role))
+    }
+  }
+  if (references.length > 12) {
+    fail failed(prompts.VIDEO_TOO_MANY_REFERENCES)
+  }
+  const aspect = input.aspect ?? ""
+  const asked = input.ratio ?? ""
+  if (aspect != "" && asked != "" && aspect != asked) {
+    fail failed(prompts.VIDEO_ASPECT_RATIO)
+  }
+  const ratio = asked != "" ? asked : aspect != "" ? aspect : references.length > 0 ? "adaptive" : "16:9"
+  if (references.length == 0 && ratio == "adaptive") {
+    fail failed(prompts.VIDEO_TEXT_ADAPTIVE)
+  }
+  if (frameMode && ratio != "adaptive") {
+    fail failed(prompts.VIDEO_FRAMES_ADAPTIVE)
+  }
+  const duration = input.duration ?? 5
+  const resolution = input.resolution ?? "768P"
+  const extra = input.extra?.prompt_expansion_mode ?? ""
+  if (selection.model == "MiniMax-H3" && resolution == "480P") {
+    fail failed(prompts.VIDEO_H3_RESOLUTION)
+  }
+  if (selection.model == "MiniMax-H3-Max" && (duration < 5 || resolution == "2K")) {
+    fail failed(prompts.VIDEO_H3_MAX_LIMITS)
+  }
+  if (extra != "" && selection.model == "MiniMax-H3") {
+    fail failed(prompts.VIDEO_EXPANSION_MAX_ONLY)
+  }
+  return { selection, outputDir, references, prompt: input.prompt, duration, resolution, ratio, extra, callback: input.callback_url ?? "" }
+}
+
+function jobText(plan: Plan, parts: string[]): string {
+  let text = `{"model":${wirecore.quote(plan.selection.model)},"content":[${parts.join(",")}],"duration":${plan.duration},"resolution":${wirecore.quote(plan.resolution)},"ratio":${wirecore.quote(plan.ratio)}`
+  if (plan.extra != "") {
+    text += `,"extra":{"prompt_expansion_mode":${wirecore.quote(plan.extra)}}`
+  }
+  if (plan.callback != "") {
+    text += `,"callback_url":${wirecore.quote(plan.callback)}`
+  }
+  return `${text}}`
+}
+
+function frameGrab(path: string, limitMs: int): string uses shell fails minimaxVideo.Failed | ffmpeg.Missing {
+  const done = ffmpeg.runFfmpeg(["-hide_banner", "-loglevel", "error", "-ss", "1", "-i", path, "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], limitMs) catch (e: shell.TimedOut) {
+    fail failed(prompts.VIDEO_OPERATION_ABORTED)
+  }
+  const bytes = done.stdout
+  if (done.code == 0 && bytes.length >= 8 && bytes.charCodeAt(0) == 137 && bytes.slice(1, 8) == PNG_SIGNATURE) {
+    return bytes
+  }
+  const said = done.stderr.slice(Math.max(0, done.stderr.length - 1000), done.stderr.length).trim()
+  fail failed(said != "" ? said : prompts.ffmpegNoFrame(done.code))
+}
+
+function saveNewFile(project: string, path: string, bytes: string, seat: string) uses files, shell, clock, random fails minimaxVideo.Failed {
+  projectVideoPath(project, path)
+  const refusal = leaseDoor.leaseRefusalFor(project, [path], seat)
+  if (refusal != null) {
+    fail failed(refusal.message)
+  }
+  try {
+    files.lstat(path)
+  } catch (e: files.NotFound) {
+    try {
+      files.write(path, bytes)
+      files.chmod(path, 0o600)
+    } catch (e: files.NotFound | files.Denied) {
+      fail failed(prompts.videoDenied("open", path))
+    }
+    return
+  } catch (e: files.Denied) {
+    fail failed(prompts.videoDenied("open", path))
+  }
+  fail failed(prompts.videoExists(path))
+}
+
+function left(deadline: int): int uses clock fails Stopped {
+  const now = clock.now()
+  if (now >= deadline) {
+    fail Stopped { cancelled: false }
+  }
+  return deadline - now
+}
+
+function pause(ms: int, deadline: int, seat: string) uses clock fails Stopped {
+  const until = clock.now() + ms
+  while (clock.now() < until) {
+    if (crew.halted(seat)) {
+      fail Stopped { cancelled: true }
+    }
+    left(deadline)
+    clock.sleep(Math.min(GLANCE_MS, until - clock.now()))
+  }
+}
+
+function numberText(value: json.Value): string {
+  if (value != null && value.kind == "int") {
+    return `${value.int}`
+  }
+  if (value != null && value.kind == "decimal") {
+    return value.literal
+  }
+  return ""
+}
+
+function collapsed(text: string): string {
+  let out = ""
+  let space = false
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    if (c == " " || c == "\n" || c == "\t" || c == "\r" || c == "\u{b}" || c == "\u{c}") {
+      if (!space) {
+        out += " "
+      }
+      space = true
+    } else {
+      out += c
+      space = false
+    }
+  }
+  return out
+}
+
+function generateVideo(input: videoShapes.VideoInput, project: string, seat: string): videoShapes.VideoOutput uses files, shell, network, clock, random, secrets {
+  const deadline = clock.now() + (input.timeoutSeconds ?? 1200) * 1000
+  let jobId = ""
+  let submitting = false
+  let remoteTerminal = false
+  let refusal = false
+  let message = ""
+  try {
+    if (crew.halted(seat)) {
+      fail Stopped { cancelled: true }
+    }
+    left(deadline)
+    const plan = prepareVideo(input, project)
+    const style = filesPath.style()
+    let parts = [`{"type":"text","text":${wirecore.quote(plan.prompt)}}`]
+    for (const reference of plan.references) {
+      projectVideoPath(project, reference.path)
+      const bytes = files.read(reference.path) catch (e: files.NotFound | files.Denied) {
+        fail failed(prompts.videoNoEntry("open", reference.path))
+      }
+      if (bytes.length > reference.media.max * MB) {
+        fail failed(prompts.videoReadTooLarge(reference.media.kind, reference.media.max))
+      }
+      const field = `${reference.media.kind}_url`
+      parts.push(`{"type":"${field}","${field}":{"url":"data:${reference.media.mime};base64,${wirebase64.encode(httpwire.bytes(bytes))}"},"role":"${reference.role}"}`)
+    }
+    const job = jobText(plan, parts)
+    if (job.length > REQUEST_LIMIT) {
+      fail failed(prompts.VIDEO_REQUEST_TOO_LARGE)
+    }
+    if (crew.halted(seat)) {
+      fail Stopped { cancelled: true }
+    }
+    const base = plan.selection.baseUrl
+    submitting = true
+    jobId = minimaxVideo.create(base, job, left(deadline))
+    pause(minimaxVideo.VIDEO_POLL_INTERVAL_MS, deadline, seat)
+    let task = minimaxVideo.status(base, jobId, left(deadline))
+    while (task.state == "queued" || task.state == "running") {
+      pause(minimaxVideo.VIDEO_POLL_INTERVAL_MS, deadline, seat)
+      task = minimaxVideo.status(base, jobId, left(deadline))
+    }
+    remoteTerminal = true
+    if (task.state != "succeeded") {
+      return { result: task.error ?? prompts.videoTaskEnded(task.state), outcome: "failed", jobId }
+    }
+    const bytes = minimaxVideo.fetchVideo(base, task, left(deadline))
+    projectVideoPath(project, plan.outputDir)
+    tools.parents(plan.outputDir)
+    const path = paths.join(style, plan.outputDir, `video-${uuid.randomUUID()}.mp4`)
+    saveNewFile(project, path, bytes, seat)
+    const duration: json.Value = task.duration != null ? task.duration : plan.duration
+    let lines = [prompts.videoSaved(path), prompts.videoDuration(numberText(duration)), prompts.videoJob(jobId)]
+    const usage = task.usage
+    if (usage != null && usage.size > 0) {
+      let named: string[] = []
+      for (const name of usage.keys()) {
+        named.push(`${name}=${numberText(usage.get(name))}`)
+      }
+      lines.push(prompts.videoUsage(named.join(", ")))
+    } else {
+      lines.push(prompts.VIDEO_NO_USAGE)
+    }
+    let framePath = ""
+    try {
+      const png = frameGrab(path, left(deadline))
+      const folder = paths.dirname(style, path)
+      framePath = paths.join(style, folder, `${path.slice(folder.length + 1, path.length - 4)}.png`)
+      saveNewFile(project, framePath, png, seat)
+      lines.push(prompts.videoFrame(framePath))
+    } catch (e: ffmpeg.Missing) {
+      framePath = ""
+      lines.push(prompts.videoFrameSkipped("ffmpeg is not installed"))
+    } catch (e: minimaxVideo.Failed) {
+      framePath = ""
+      lines.push(prompts.videoFrameSkipped(collapsed(e.message)))
+    } catch (e: Stopped) {
+      framePath = ""
+      lines.push(prompts.videoFrameSkipped(prompts.VIDEO_OPERATION_ABORTED))
+    }
+    let made: videoShapes.VideoOutput = { result: lines.join("\n"), outcome: "succeeded", jobId, path, duration }
+    if (framePath != "") {
+      made.framePath = framePath
+    }
+    if (usage != null) {
+      made.usage = usage
+    }
+    return made
+  } catch (e: Stopped) {
+    message = e.cancelled ? prompts.VIDEO_CANCELLED_LOCALLY : prompts.VIDEO_DEADLINE
+  } catch (e: minimaxVideo.Failed) {
+    message = clock.now() >= deadline ? prompts.VIDEO_DEADLINE : e.message
+    refusal = e.refusal
+  } catch (e: Interrupted) {
+    message = prompts.VIDEO_CANCELLED_LOCALLY
+  }
+  const uncertain = submitting && !remoteTerminal && !(refusal && jobId == "")
+  const pending = jobId != "" && !remoteTerminal ? prompts.videoJobMayRun(jobId) : jobId != "" ? `\n${prompts.videoJob(jobId)}` : uncertain ? prompts.VIDEO_CREATE_MAY_HAVE_REACHED : ""
+  let out: videoShapes.VideoOutput = { result: `${message}${pending}`, outcome: uncertain ? "indeterminate" : "failed" }
+  if (jobId != "") {
+    out.jobId = jobId
+  }
+  return out
+}

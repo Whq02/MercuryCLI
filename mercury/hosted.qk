@@ -33,26 +33,6 @@ door function call(chat: route.Target, target: route.Target, method: string, pat
   return far(c, most)
 }
 
-function fetch(target: route.Target, url: string, limitMs: int, most: int): Answer | null uses network {
-  let headers: Map<string, string> = new Map()
-  if (target.auth == "none") {
-    const own = `http://127.0.0.1:${target.port}/`
-    if (!url.startsWith(own)) {
-      return null
-    }
-    let c = loophttp.request(target.port, "GET", url.slice(own.length - 1, url.length), headers, "", limitMs)
-    return near(c, most)
-  }
-  const rest = url.startsWith("https://") ? url.slice(8, url.length) : ""
-  const slash = rest.indexOf("/")
-  const host = slash < 0 ? rest : rest.slice(0, slash)
-  if (host == "" || host.includes(":") || host.includes("@")) {
-    return null
-  }
-  let c = secureio.request(host, "GET", slash < 0 ? "/" : rest.slice(slash, rest.length), headers, "", limitMs)
-  return far(c, most)
-}
-
 function near(mut c: loophttp.Connection, most: int): Answer uses network {
   let parts: string[] = []
   let size = 0
