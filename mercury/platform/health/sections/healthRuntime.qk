@@ -8,8 +8,8 @@ function runtimeChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("mcp", "MCP policy", "integrations/mcp/mcpPolicy.ts"),
     { id: "extensions", label: "Extensions", run: () => extensionsCheck() },
     { id: "media", label: "Local media", run: () => localMedia() },
-    healthReport.waitsFor("lsp", "IDE-hands (LspRead)", "integrations/lsp/lspManager.ts"),
-    healthReport.waitsFor("editor-door", "Editor door", "integrations/ide/editorDoor.ts"),
+    { id: "lsp", label: "IDE-hands (LspRead)", run: () => ideHands() },
+    { id: "editor-door", label: "Editor door", run: () => editorDoor() },
     healthReport.waitsFor("substrate", "Substrate & trace", "screen/cockpit-gauges/substrateSnapshot.ts"),
     { id: "resources", label: "Device headroom", run: () => resources() },
     { id: "box-lock", label: "Box lock", run: () => boxLockRow() },
@@ -161,4 +161,67 @@ function crashReports(): healthReport.CheckResult uses files, shell {
   }
   const at = where.join(" ")
   return { status: "info", evidence: `${reports.length} recent \u{b7} newest: ${newest.at} ${newest.origin}${newest.component != null ? ` in ${newest.component}` : ""} \u{2014} ${newest.message.slice(0, 60)}${at != "" ? ` \u{b7} ${at}` : ""} \u{b7} ${crashReport.crashReportDirDisplay()}` }
+}
+
+type PackageVersion = { version?: string }
+
+function typescriptVersion(typescriptPath: string): string uses files {
+  const style = filesPath.style()
+  const packageJson = paths.join(style, paths.dirname(style, paths.dirname(style, typescriptPath)), "package.json")
+  const text = files.read(packageJson) catch {
+    return "?"
+  }
+  const parsed = json.parse<PackageVersion>(text) catch {
+    return "?"
+  }
+  return parsed.version ?? "?"
+}
+
+function ideHands(): healthReport.CheckResult uses files, shell, network, clock, random {
+  if (!mercuryLsp.mercuryLspEnabled()) {
+    return { status: "off", evidence: `${healthReport.flagAsSet("MERCURY_LSP")} \u{2014} IDE-hands bridge disabled by flag` }
+  }
+  const cwd = filesCwd.getCwd("")
+  const probe = builtinServers.probeBuiltinTsServer(cwd)
+  const tsEvidence = probe.typescriptPath != "" ? `typescript@${typescriptVersion(probe.typescriptPath)}` : "no workspace typescript"
+  let lane = ""
+  if (!clangdLane.mercuryLspCppEnabled()) {
+    lane = `cpp lane off (${healthReport.flagAsSet("MERCURY_LSP_CPP")})`
+  } else {
+    const cpp = clangdLane.probeBuiltinClangd()
+    if (!cpp.available || cpp.clangdPath == "") {
+      lane = "no clangd"
+    } else {
+      const db = clangdLane.probeCompileDb(cwd)
+      lane = db.compileDb != null ? "clangd ok \u{b7} compile DB found" : db.cmakeLists != null ? `clangd ok \u{b7} ${clangdLane.compileDbRemedy(db)}` : "clangd ok"
+    }
+  }
+  const invalidEnv = builtinServers.mercuryLspServersInvalidNote()
+  const invalid = invalidEnv != null ? `${invalidEnv} \u{b7} ` : ""
+  const facts = lspFacts.sessionLspFacts()
+  if (facts.manager == "not-started") {
+    return { status: invalidEnv != null ? "warn" : "info", evidence: `${invalid}bridge armed \u{b7} ${tsEvidence} \u{b7} ${lane} \u{b7} manager ${facts.manager} (probe: builtinServers.probeBuiltinTsServer)` }
+  }
+  const servers = facts.servers
+  if (servers.length == 0) {
+    return { status: invalidEnv != null ? "warn" : "info", evidence: `${invalid}no LSP server source \u{2014} ${probe.reason != "" ? probe.reason : tsEvidence}; ${lane}`, fix: "Add typescript to the workspace, install clangd, provide MERCURY_LSP_SERVERS, or install an extension that contributes a language server." }
+  }
+  const errored = servers.filter(s => s.state == "error")
+  const roster = servers.map(s => `${s.name} ${s.state == "stopped" ? "idle" : s.state}`).join(" \u{b7} ")
+  if (errored.length > 0) {
+    const first = errored[0]
+    const error = first.error
+    return { status: "warn", evidence: `${invalid}${roster} \u{2014} ${first.name}: ${error != null ? failureWords.startFailureCause(first.name, error).slice(0, 160) : "error"}`, fix: "Server errored; it restarts on next use up to maxRestarts. MERCURY_LSP_DEBUG=1 for sidecar stderr.", link: "/trace" }
+  }
+  return { status: invalidEnv != null ? "warn" : "ok", evidence: `${invalid}${roster} \u{b7} ${tsEvidence} \u{b7} ${lane} \u{b7} post-edit diagnostics armed (servers lazy-start on first use)`, link: "/trace" }
+}
+
+function editorDoor(): healthReport.CheckResult uses files, shell {
+  const installed = editorExtensionPackage.installedEditorExtensions()
+  const name = product.binaryName()
+  const evidence = `${installed.length > 0 ? `extension installed: ${installed.map(i => `${i.editor} ${i.version}`).join(", ")}` : "extension NOT installed in any VS Code-family editor"} \u{b7} acp: ${name} acp`
+  if (installed.length > 0) {
+    return { status: "ok", evidence }
+  }
+  return { status: "info", evidence, fix: `${name} bridge install (installs the extension from this build), then reload the editor window; any ACP editor runs ${name} acp --stdio directly.` }
 }
