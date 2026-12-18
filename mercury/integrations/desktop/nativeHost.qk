@@ -53,7 +53,6 @@ const NO_TERMINAL_IDENTITY = "no terminal application identity on this platform"
 const NO_SCROLL_ACTIONS = "scrolling an element into view is unsupported on this platform (no accessibility actions in this release)"
 const NO_VALUE_ACTIONS = "setting an element's value is unsupported on this platform (no accessibility actions in this release)"
 const CLICKABLE_POINT_WINDOWS = "the clickable point is read on Windows only"
-const WINDOWS_NOT_YET = "the Windows desktop driver is not built yet \u{2014} waits for integrations/desktop/winDesktop (user32, gdi32 and UI Automation through the system door)"
 
 function charCount(text: string): int {
   let count = 0
@@ -145,8 +144,42 @@ function onLinux(): bool uses files {
   return files.system() == "linux"
 }
 
+function onWindows(): bool uses files {
+  return files.system() == "windows"
+}
+
 function missingNote(e: system.Missing): string {
   return `the system call is missing: ${e}`
+}
+
+function winRead<T>(run: () => T uses shell fails winDesktop.WinFault | system.Missing): T uses shell fails HostFault {
+  try {
+    return run()
+  } catch (e: winDesktop.WinFault) {
+    fail HostFault { note: e.note }
+  } catch (e: system.Missing) {
+    fail HostFault { note: missingNote(e) }
+  }
+}
+
+function winQuery<T>(run: () => T uses shell, clock fails winDesktop.WinFault | system.Missing): T uses shell, clock fails HostFault {
+  try {
+    return run()
+  } catch (e: winDesktop.WinFault) {
+    fail HostFault { note: e.note }
+  } catch (e: system.Missing) {
+    fail HostFault { note: missingNote(e) }
+  }
+}
+
+function winAct(run: () => void uses shell fails winDesktop.WinFault | system.Missing) uses shell fails HostFault {
+  try {
+    run()
+  } catch (e: winDesktop.WinFault) {
+    fail HostFault { note: e.note }
+  } catch (e: system.Missing) {
+    fail HostFault { note: missingNote(e) }
+  }
 }
 
 function backendPermissions(request: bool): desktopDriver.DesktopPermissions uses files, shell, network {
@@ -159,7 +192,10 @@ function backendPermissions(request: bool): desktopDriver.DesktopPermissions use
   if (onLinux()) {
     return x11Desktop.permissions()
   }
-  return { session: "unknown", screenCapture: "unknown", input: "unknown", reason: WINDOWS_NOT_YET }
+  const read = winDesktop.permissions() catch (e: system.Missing) {
+    return { session: "unknown", screenCapture: "unknown", input: "unknown", reason: missingNote(e) }
+  }
+  return read
 }
 
 function ordered(list: desktopDriver.DesktopDisplay[]): desktopDriver.DesktopDisplay[] {
@@ -197,7 +233,7 @@ function backendDisplays(): desktopDriver.DesktopDisplay[] uses files, shell, ne
     }
     return ordered(list.map(d => ({ index: 0, id: d.id, originX: d.x, originY: d.y, width: d.width, height: d.height, scale: 1.0, primary: d.primary })))
   }
-  fail HostFault { note: WINDOWS_NOT_YET }
+  return ordered(winRead(() => winDesktop.displays()))
 }
 
 function backendCapture(display: desktopDriver.DesktopDisplay, region: desktopDriver.DesktopBounds | null): HostImage uses files, shell, network fails HostFault {
@@ -216,7 +252,7 @@ function backendCapture(display: desktopDriver.DesktopDisplay, region: desktopDr
     }
     return { width: image.width, height: image.height, rgba: image.rgba }
   }
-  fail HostFault { note: WINDOWS_NOT_YET }
+  return winRead(() => winDesktop.capture(display))
 }
 
 function backendFrontmost(): HostApp uses files, shell, network fails HostFault {
@@ -235,7 +271,7 @@ function backendFrontmost(): HostApp uses files, shell, network fails HostFault 
     }
     return { identity: window.identity, name: window.identity, pid: window.pid, title: window.title, bounds: window.bounds, windowId: null, tty: null, bundlePath: null }
   }
-  fail HostFault { note: WINDOWS_NOT_YET }
+  return winRead(() => winDesktop.frontmostApplication())
 }
 
 function ownerTimeout(): int uses shell {
@@ -244,6 +280,9 @@ function ownerTimeout(): int uses shell {
 }
 
 function backendOwnTerminal(identity: string, tty: string, front: int | null): HostApp uses files, shell fails HostFault {
+  if (onWindows()) {
+    return winRead(() => winDesktop.ownTerminalApplication())
+  }
   if (!onMac()) {
     fail HostFault { note: NO_TERMINAL_IDENTITY }
   }
@@ -264,6 +303,15 @@ function refusedTree(reason: string): HostTree {
 }
 
 function backendTree(ask: HostAsk): HostTree uses files, shell, clock {
+  if (onWindows()) {
+    try {
+      return winDesktop.accessibilityTree(ask.pid, ask.depth, ask.count, ask.scope, ask.observation)
+    } catch (e: winDesktop.WinFault) {
+      return refusedTree(e.note)
+    } catch (e: system.Missing) {
+      return refusedTree(missingNote(e))
+    }
+  }
   if (!onMac()) {
     return refusedTree(NO_TREE_READER)
   }
@@ -303,7 +351,7 @@ function backendCursor(): desktopDriver.DesktopPoint uses files, shell, network 
     }
     return at
   }
-  fail HostFault { note: WINDOWS_NOT_YET }
+  return winRead(() => winDesktop.cursor())
 }
 
 function backendMove(at: desktopDriver.DesktopPoint) uses files, shell, network fails HostFault {
@@ -323,7 +371,7 @@ function backendMove(at: desktopDriver.DesktopPoint) uses files, shell, network 
     }
     return
   }
-  fail HostFault { note: WINDOWS_NOT_YET }
+  winAct(() => winDesktop.mouseMove(at))
 }
 
 function backendDrag(button: desktopDriver.DesktopButton, at: desktopDriver.DesktopPoint) uses files, shell, network fails HostFault {
@@ -343,7 +391,7 @@ function backendDrag(button: desktopDriver.DesktopButton, at: desktopDriver.Desk
     }
     return
   }
-  fail HostFault { note: WINDOWS_NOT_YET }
+  winAct(() => winDesktop.mouseMove(at))
 }
 
 function backendButton(button: desktopDriver.DesktopButton, down: bool, at: desktopDriver.DesktopPoint, count: int) uses files, shell, network fails HostFault {
@@ -363,7 +411,7 @@ function backendButton(button: desktopDriver.DesktopButton, down: bool, at: desk
     }
     return
   }
-  fail HostFault { note: WINDOWS_NOT_YET }
+  winAct(() => winDesktop.mouseButton(button, down))
 }
 
 function backendScroll(deltaX: int, deltaY: int) uses files, shell, network fails HostFault {
@@ -383,7 +431,7 @@ function backendScroll(deltaX: int, deltaY: int) uses files, shell, network fail
     }
     return
   }
-  fail HostFault { note: WINDOWS_NOT_YET }
+  winAct(() => winDesktop.scroll(deltaX, deltaY))
 }
 
 function backendKey(key: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]) uses files, shell, network fails HostFault {
@@ -403,7 +451,7 @@ function backendKey(key: string, down: bool, shifted: bool, active: desktopDrive
     }
     return
   }
-  fail HostFault { note: WINDOWS_NOT_YET }
+  winAct(() => winDesktop.key(key, down, shifted, active))
 }
 
 function backendTypeChar(character: string) uses files, shell, network fails HostFault {
@@ -423,7 +471,7 @@ function backendTypeChar(character: string) uses files, shell, network fails Hos
     }
     return
   }
-  fail HostFault { note: WINDOWS_NOT_YET }
+  winAct(() => winDesktop.typeChar(character))
 }
 
 function cursorOr(fallback: desktopDriver.DesktopPoint): desktopDriver.DesktopPoint uses files, shell, network {
@@ -809,18 +857,27 @@ function queryReply(ask: HostAsk): string uses files, shell, network, clock {
         return replied("true")
       }
       case "scrollToVisible": {
+        if (onWindows()) {
+          return replied(json.stringify(winQuery(() => winDesktop.scrollToVisible(ask.pid, element ?? emptyElement(), ask.wheel))))
+        }
         if (!onMac()) {
           fail HostFault { note: NO_SCROLL_ACTIONS }
         }
         return replied(json.stringify(macOnly(() => macDesktop.scrollToVisible(ask.pid, element ?? emptyElement(), ask.wheel))))
       }
       case "setValue": {
+        if (onWindows()) {
+          return replied(json.stringify(winQuery(() => winDesktop.setValue(ask.pid, element ?? emptyElement(), ask.text))))
+        }
         if (!onMac()) {
           fail HostFault { note: NO_VALUE_ACTIONS }
         }
         return replied(json.stringify(macOnly(() => macDesktop.setValue(ask.pid, element ?? emptyElement(), ask.text))))
       }
       case "clickablePoint": {
+        if (onWindows()) {
+          return replied(json.stringify(winRead(() => winDesktop.clickablePoint(ask.pid, element ?? emptyElement()))))
+        }
         const read: ClickRead = { x: null, y: null, road: null, reason: CLICKABLE_POINT_WINDOWS }
         return replied(json.stringify(read))
       }
