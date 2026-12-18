@@ -270,6 +270,39 @@ function recordsOf(record: string, text: string, line: string): string[] uses fi
       fields.set("sessionId", tail.sessionId)
       fields.set("at", note.at)
       out.push(encoded(tail, meta("custom-title", fields), now))
+    case "queue":
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("operation", note.operation)
+      fields.set("timestamp", note.timestamp)
+      fields.set("sessionId", note.sessionId == "" ? tail.sessionId : note.sessionId)
+      const content = note.content
+      if (content != null) {
+        fields.set("content", content)
+      }
+      const commandUuid = note.commandUuid
+      if (commandUuid != null) {
+        fields.set("commandUuid", commandUuid)
+      }
+      const mode = note.mode
+      if (mode != null) {
+        fields.set("mode", mode)
+      }
+      if (note.isMeta == true) {
+        fields.set("isMeta", true)
+      }
+      const sentAt = note.sentAt
+      if (sentAt != null) {
+        fields.set("sentAt", sentAt)
+      }
+      const origin = note.origin
+      if (origin != null) {
+        fields.set("origin", origin)
+      }
+      const reason = note.reason
+      if (reason != null) {
+        fields.set("reason", reason)
+      }
+      out.push(encoded(tail, meta("queue-operation", fields), now))
     case "agentName":
       let fields: Map<string, json.Value> = new Map()
       fields.set("agentName", note.name)
@@ -522,6 +555,42 @@ function lose(mut kept: Kept, turn: int, line: string, why: string): Kept | null
 
 function cleared(kept: Kept, at: int): bool uses files, screen, shell, clock, random {
   return keep(kept.record, `{"kind":"clear","at":${at}}`)
+}
+
+function recordQueueOperation(record: string, queueOp: messageQueueTypes.QueueOperationMessage): bool uses files, screen, shell, clock, random {
+  let out: string[] = [`{"kind":"queue"`]
+  text("operation", queueOp.operation, out)
+  text("timestamp", queueOp.timestamp, out)
+  text("sessionId", queueOp.sessionId, out)
+  const content = queueOp.content
+  if (content != null) {
+    text("content", content, out)
+  }
+  const commandUuid = queueOp.commandUuid
+  if (commandUuid != null) {
+    text("commandUuid", commandUuid, out)
+  }
+  const mode = queueOp.mode
+  if (mode != null) {
+    text("mode", mode, out)
+  }
+  if (queueOp.isMeta == true) {
+    out.push(`,"isMeta":true`)
+  }
+  const sentAt = queueOp.sentAt
+  if (sentAt != null) {
+    text("sentAt", sentAt, out)
+  }
+  const origin = queueOp.origin
+  if (origin != null) {
+    text("origin", origin, out)
+  }
+  const reason = queueOp.reason
+  if (reason != null) {
+    text("reason", reason, out)
+  }
+  out.push("}")
+  return keep(record, out.join(""))
 }
 
 function named(kept: Kept, at: int, name: string): bool uses files, screen, shell, clock, random {

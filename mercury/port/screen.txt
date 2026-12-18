@@ -871,3 +871,4 @@ src/screen/cockpit/modelPickerPopup.ts -> mercury/screen/composer/useComposerSta
 src/screen/cockpit/hoverOwner.ts -> mercury/screen/mouse/pointer.qk (folded: Pointer.hover, cleared while a button is down)
 src/screen/cockpit/inputSelectionBridge.ts -> mercury/screen/composer/composerSelection.qk (folded: the input's selection is Composer.selection)
 src/screen/cockpit/pointerShape.ts -> mercury/screen/mouse/pointer.qk (folded: pointerShapeSeq and POINTER_SHAPE_RESET; the renderer writes a changed shape only under MERCURY_POINTER_SHAPE)
+src/screen/composer/input-core/messageQueueTypes.ts -> mercury/screen/composer/input-core/messageQueueTypes.qk (commandQueue logs each operation; the chat loop writes them as queue-operation rows through transcriptsWriter.recordQueueOperation; a hosted runner's queue is not written yet)

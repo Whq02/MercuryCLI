@@ -1,0 +1,14 @@
+type QueueOperation = "enqueue" | "dequeue" | "remove" | "popAll" | "pop" | "restage"
+
+type QueueOperationMessage = {
+  operation: QueueOperation,
+  timestamp: string,
+  sessionId: string,
+  content?: string,
+  commandUuid?: string,
+  mode?: string,
+  isMeta?: bool,
+  sentAt?: string,
+  origin?: string,
+  reason?: "lost",
+}
