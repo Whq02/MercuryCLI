@@ -14,7 +14,7 @@ const MCP_SERVER: subcommands.Sub = {
     { flags: "--client <name>", words: "Choose the stdio client named in the token file" },
     { flags: "--effort <level>", words: "Reasoning effort level (low, medium, high, xhigh, max)" },
     { flags: "--lead <session-id>", words: "The session addressed by lead" },
-    { flags: "--max-mode <mode>", words: "Permission ceiling for client-owned sessions", choices: ["default", "dontAsk", "implement", "sovereign", "flow", "apollo"] },
+    { flags: "--max-mode <mode>", words: "Permission ceiling for client-owned sessions", choices: ["default", "dontAsk", "sovereign", "flow"], retired: ["implement", "apollo"] },
     { flags: "--model <model>", words: "The model for the session" },
     { flags: "--origin <url>", words: "Allow this HTTPS tunnel origin" },
     { flags: "--port <port>", words: "HTTP listen port (default: 8787)" },
