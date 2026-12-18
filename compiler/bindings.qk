@@ -7,7 +7,9 @@ function empty(): schema.Table {
 function root(mut t: schema.Tree, mut b: schema.Table, root: int, file: int) {
   t.roots.push(root)
   if (t.nodes[root].tag == tag.MEMORY) {
-    t.memories.push(root)
+    let held = t.memories.get(t.files[file].name) ?? []
+    held.push(root)
+    t.memories.set(t.files[file].name, held)
   }
   enter(t, b, syntax.named(t.files[file].name, t.nodes[root].text), root, file)
   const id = t.nodes[root].tag == tag.GENERIC ? t.nodes[root].kids[0] : root
