@@ -388,3 +388,4 @@ src/platform/secure-storage/windowsDpapiProtector.ts -> not needed: on Windows t
 src/platform/secure-storage/macOsKeychainStorage.ts -> not needed: credentials live in the secrets door's owner-only folder on macOS too, not the login keychain (held for the user: keychain or the door)
 src/platform/secure-storage/keychainPrefetch.ts -> not needed: it warms node's keychain read of the legacy API key at boot; there is no keychain read here
 src/platform/secure-storage/otherBuildsRegistry.ts -> not needed: a registration hook that breaks node's import cycle; nothing here asks another build whether it is alive through it
+src/platform/logs/crashReport.ts -> mercury/platform/logs/crashReport.qk (a fault is the crash: its words are the message and its file and line the stack; a surface that stops writes one, the notice at the next chat start and its resume card come with the chat's boot)
