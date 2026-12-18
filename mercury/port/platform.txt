@@ -244,3 +244,5 @@ src/platform/storage/lockfile.ts -> not needed: files.lock is the door's own loc
 src/platform/repo-host/repoHost.ts -> mercury/platform/repo-host/repoHost.qk (the review context says no live diagnostics provider: the pending LSP count is kept in the language-server actor's world, which nothing outside it reads yet)
 src/platform/repo-host/ghIssue.ts -> mercury/platform/repo-host/ghIssue.qk
 src/platform/repo-host/runWatch.ts -> mercury/platform/repo-host/runWatch.qk
+src/platform/images/stagedImages.ts -> mercury/platform/images/stagedImages.qk
+src/platform/images/phoneImages.ts -> mercury/platform/images/phoneImages.qk
