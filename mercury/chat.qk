@@ -48,6 +48,10 @@ door function pick(p: picker.Picker): bool {
   return true
 }
 
+door function openModal(): panes.Modal | null {
+  return app == null ? null : app.state.composer.modal
+}
+
 door function modal(view: panes.Modal): bool {
   if (app == null) {
     return false
