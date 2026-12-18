@@ -203,7 +203,7 @@ function typed(buffer: string, key: keys.Key): string {
   return buffer
 }
 
-function testDriveInput(s: State, agent: agentDefinition.AgentDefinition, prompt: string): string {
+function testDriveInput(s: State, agent: agentDefinition.AgentDefinition, prompt: string): string uses files, shell {
   const eff = agentResolver.resolveEffectiveAgentRuntime(agent, { parentModel: s.parentModel, sessionEffort: s.sessionEffort, tools: s.tools, defaultModel: s.defaultModel })
   return `Test-drive the agent "${agent.agentType}" (definition revision ${agent.revision ?? "in-memory"}; effective model ${eff.model}, effort ${eff.effort.label}): spawn it with the Crewmate tool (crewmate_type: "${agent.agentType}", isolation: "worktree" so it works in a disposable copy) on this prompt, then report its result and whether it matched the definition's intent:\n\n${prompt}`
 }
@@ -222,7 +222,7 @@ function editorPress(s: State, editor: studioEditorModel.Editor, key: keys.Key):
   return pressed.io == "" ? stay(moved) : act(moved, { kind: "editor-io", io: pressed.io })
 }
 
-function press(s: State, key: keys.Key): Pressed {
+function press(s: State, key: keys.Key): Pressed uses files, shell {
   const mode = s.mode
   switch (mode.kind) {
     case "editor":
@@ -384,7 +384,7 @@ function toolsLine(tools: crewmateLifecycle.ResolvedAgentTools): string {
   return `${tools.validTools.length} of the session catalog${tools.invalidTools.length > 0 ? ` \u{b7} unknown: ${tools.invalidTools.join(", ")}` : ""}`
 }
 
-function InspectorPane(s: State, row: studioData.StudioRow, tok: mercuryTokens.Tokens): string[] {
+function InspectorPane(s: State, row: studioData.StudioRow, tok: mercuryTokens.Tokens): string[] uses files, shell {
   const invalid = row.invalid
   if (invalid != null) {
     return ["", StateBadge(tok, "gated", "invalid definition"), color.paint(invalid.path, mercuryPalette.IVORY), color.paint(invalid.error, mercuryPalette.CRIMSON), color.paint("the file stays visible until it parses \u{2014} o opens it in your editor", mercuryPalette.FAINT)]
@@ -449,7 +449,7 @@ function TextInput(value: string, placeholder: string, columns: int): string {
   return shown + style.paint(" ", { ...style.plain(), inverse: true })
 }
 
-function TestDrivePane(s: State, agent: agentDefinition.AgentDefinition, buffer: string, width: int, tok: mercuryTokens.Tokens): string[] {
+function TestDrivePane(s: State, agent: agentDefinition.AgentDefinition, buffer: string, width: int, tok: mercuryTokens.Tokens): string[] uses files, shell {
   const eff = agentResolver.resolveEffectiveAgentRuntime(agent, { parentModel: s.parentModel, sessionEffort: s.sessionEffort, tools: s.tools, defaultModel: s.defaultModel })
   const tools = eff.tools
   const toolWords = tools == null ? "0 tools" : tools.readOnly ? "read-only tools" : tools.hasWildcard ? "all tools" : `${tools.validTools.length} tools`
@@ -471,7 +471,7 @@ function TrashView(s: State, width: int, tok: mercuryTokens.Tokens): string[] {
   return ["", widgetsComponents.SectionHeader("Deleted agents (restorable)", entries.length, width, tok)].concat(popupList.PopupListViewport(body, width, win.above, win.below))
 }
 
-function panePressed(modal: panes.Modal, key: keys.Key): panes.Pressed {
+function panePressed(modal: panes.Modal, key: keys.Key): panes.Pressed uses files, shell {
   if (modal.kind != "agents") {
     return { modal, act: "none", text: "" }
   }

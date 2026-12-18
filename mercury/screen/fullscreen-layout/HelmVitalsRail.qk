@@ -76,7 +76,7 @@ function rowOf(spec: helmVitalsModel.VitalsRowSpec): helmFocus.HelmRow | null {
   }
 }
 
-function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLanesRail.Drawn {
+function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLanesRail.Drawn uses files, shell {
   const tok = useMercuryTokens.tokens()
   const ctx = contextUsageLive.getLiveContextUsage(state.history, state.model)
   const usage = sourceUsage(state)

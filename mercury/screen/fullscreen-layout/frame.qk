@@ -21,7 +21,7 @@ function centre(a: Args, width: int, height: int): Centre {
   return { rows: compositor.box(padded, width, height, color.ink(useMercuryTokens.tokens().borderStrong), 1), pane: pane.placed(drawn.pane, 1, width < 4 ? 1 : 2, lead), band: 0 }
 }
 
-function fullscreenFrame(a: Args): Shown {
+function fullscreenFrame(a: Args): Shown uses files, shell {
   const band = MercuryFrame.rows(a.state, a.columns, a.rows, a.isCompact)
   const facts = useComposerState.facts(a.state)
   const acting = Messages.actionsBar(a.state, a.columns)

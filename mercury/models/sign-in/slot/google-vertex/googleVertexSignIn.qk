@@ -92,7 +92,7 @@ function adcPaths(env: Map<string, string>, home: string, windows: bool): string
   return named != "" ? [named, gcloud] : [gcloud]
 }
 
-function typedLocation(run: slotSignIn.Run): string uses clock, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+function typedLocation(run: slotSignIn.Run): string uses clock, screen, files, shell fails slotSignIn.Failed | slotSignIn.Stopped {
   const typed = slotRun.ask(run, { name: "location", label: "Location", hint: `empty for global; ${LOCATION_WORDS}`, optional: true })
   const location = locationOf(typed)
   if (location == null) {
@@ -101,7 +101,7 @@ function typedLocation(run: slotSignIn.Run): string uses clock, screen fails slo
   return location
 }
 
-function typedProject(run: slotSignIn.Run, hint: string, standing: string | null): string | null uses clock, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+function typedProject(run: slotSignIn.Run, hint: string, standing: string | null): string | null uses clock, screen, files, shell fails slotSignIn.Failed | slotSignIn.Stopped {
   const typed = slotRun.ask(run, { name: "project", label: "Project ID", hint, optional: true }).trim()
   if (typed == "") {
     return standing

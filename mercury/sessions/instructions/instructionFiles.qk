@@ -39,7 +39,7 @@ let nextEagerLoadReason = "session_start"
 let nextLoadIsEager = true
 let generation = 0
 
-function getMaxInstructionFileCharacterCount(model: string): int {
+function getMaxInstructionFileCharacterCount(model: string): int uses files, shell {
   const limit = factsCapabilities.getContextWindowForModel(model)
   const contextTokens = limit > 0 ? limit : 200000
   return max(MIN_INSTRUCTION_FILE_CHARACTER_COUNT, contextTokens / 5)
@@ -271,7 +271,7 @@ function resetInstructionFilesCache(reason: string) {
   hiddenCharacterFindings.forgetHiddenCharacters("instruction", null, null)
 }
 
-function getLargeInstructionFiles(found: instructionContracts.InstructionSourceEntry[], model: string): instructionContracts.InstructionSourceEntry[] {
+function getLargeInstructionFiles(found: instructionContracts.InstructionSourceEntry[], model: string): instructionContracts.InstructionSourceEntry[] uses files, shell {
   const cap = getMaxInstructionFileCharacterCount(model)
   return found.filter(file => file.content.length > cap)
 }

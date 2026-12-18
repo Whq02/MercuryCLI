@@ -65,7 +65,7 @@ function escape(mut s: Config.ConfigState, outside: bool) {
   s.closing = true
 }
 
-function activate(mut s: Config.ConfigState, shown: configItems.SettingsItem[], index: int, kit: configItems.ConfigRowKit, now: int) {
+function activate(mut s: Config.ConfigState, shown: configItems.SettingsItem[], index: int, kit: configItems.ConfigRowKit, now: int) uses files, shell {
   if (index < 0 || index >= shown.length) {
     return
   }

@@ -23,7 +23,7 @@ function bodyGeometry(geometry: SettingsPopupSlot.SettingsPopupPlacement, budget
   return { width: geometry.width, inner: geometry.inner, rowBudget: budget, compact: compactOf(geometry) }
 }
 
-function laid(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: SettingsPopupSlot.SettingsPopupPlacement): Laid {
+function laid(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: SettingsPopupSlot.SettingsPopupPlacement): Laid uses files, shell {
   const opening = chromeOf(request, null, null, geometry)
   const first = popupBodies.body(request, state, bodyGeometry(geometry, opening.budget))
   const chrome = chromeOf(request, first.hint, first.warning, geometry)
@@ -51,7 +51,7 @@ function framed(geometry: SettingsPopupSlot.SettingsPopupPlacement): settingsPop
   return { width: geometry.width, inner: max(0, geometry.width - 2), rowBudget: max(1, geometry.rows - 2), compact: compactOf(geometry) }
 }
 
-function Settings(request: settingsPopup.SettingsPopupRequest, geometry: SettingsPopupSlot.SettingsPopupPlacement, state: AppStateStore.AppState, plain: bool): Drawn {
+function Settings(request: settingsPopup.SettingsPopupRequest, geometry: SettingsPopupSlot.SettingsPopupPlacement, state: AppStateStore.AppState, plain: bool): Drawn uses files, shell {
   if (request.bodyOwnsFrame) {
     const owned = popupBodies.body(request, state, framed(geometry))
     const shown = min(owned.rows.length, geometry.rows)
@@ -95,7 +95,7 @@ function padded(line: string, inner: int, bleed: bool): string {
   return bleed ? ` ${compositor.fit(line, inner)} ` : line
 }
 
-function press(mut state: AppStateStore.AppState, key: keys.Key, raised: PopupGutter.PopupGeometry | null, outside: bool): string {
+function press(mut state: AppStateStore.AppState, key: keys.Key, raised: PopupGutter.PopupGeometry | null, outside: bool): string uses files, shell {
   const request = state.composer.popup
   if (request == null || raised == null) {
     return ""

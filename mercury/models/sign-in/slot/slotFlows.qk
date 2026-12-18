@@ -179,7 +179,7 @@ function closedOut(listener: Waiting) uses network {
   }
 }
 
-function awaited(run: slotSignIn.Run, listener: Waiting, path: string, state: string, pkce: bool): string uses network, clock, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+function awaited(run: slotSignIn.Run, listener: Waiting, path: string, state: string, pkce: bool): string uses network, clock, screen, files, shell fails slotSignIn.Failed | slotSignIn.Stopped {
   slotCard.asking({ label: listener.fd < 0 ? "Paste the address the browser ended on, or its code" : "If the browser cannot return here, paste the address it ended on", hint: "", masked: true, optional: listener.fd >= 0, choices: [] }, true)
   slotRun.repaint()
   try {

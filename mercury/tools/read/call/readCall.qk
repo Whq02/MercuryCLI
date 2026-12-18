@@ -70,7 +70,7 @@ function rendered(file: string, content: string, numLines: int): readSchema.Outp
   return { type: "text", file: readSchema.textFile(file, content, numLines, 1, numLines), shown: readSchema.plain() }
 }
 
-function settle(lane: readSchema.Output, history: dialog.Turn[], model: string): readSchema.Output {
+function settle(lane: readSchema.Output, history: dialog.Turn[], model: string): readSchema.Output uses files, shell {
   if (lane.type != "text" || lane.file.content == "") {
     return lane
   }

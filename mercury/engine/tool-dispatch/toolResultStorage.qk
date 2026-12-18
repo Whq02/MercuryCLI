@@ -30,7 +30,7 @@ door function keepBudgetState(seat: string, state: ContentReplacementState) {
   budgetStates.set(seat, state)
 }
 
-function resultBudgetsForModel(model: string): toolLimits.ResultBudgets {
+function resultBudgetsForModel(model: string): toolLimits.ResultBudgets uses files, shell {
   if (model == "") {
     return toolLimits.toolResultBudgetsForWindow(null)
   }
@@ -38,7 +38,7 @@ function resultBudgetsForModel(model: string): toolLimits.ResultBudgets {
   return toolLimits.toolResultBudgetsForWindow(window.source == "fallback" ? null : window.effectiveWindow)
 }
 
-function getPersistenceThreshold(declared: int, model: string): int {
+function getPersistenceThreshold(declared: int, model: string): int uses files, shell {
   if (declared == UNBOUNDED) {
     return UNBOUNDED
   }

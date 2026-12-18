@@ -113,12 +113,12 @@ function progress(p: setupTypes.SetupStepPlan, line: string, pulled: setupTypes.
   return event
 }
 
-function finish(run: setupTypes.SetupRun, summary: setupTypes.SetupSummary): setupTypes.SetupSummary uses clock, screen {
+function finish(run: setupTypes.SetupRun, summary: setupTypes.SetupSummary): setupTypes.SetupSummary uses clock, screen, files, shell {
   run.emit({ type: "done", summary })
   return summary
 }
 
-function asked(run: setupTypes.SetupRun, p: setupTypes.SetupStepPlan): setupTypes.SetupConsent uses clock, screen {
+function asked(run: setupTypes.SetupRun, p: setupTypes.SetupStepPlan): setupTypes.SetupConsent uses clock, screen, files, shell {
   run.emit({ type: "step", plan: p })
   return run.ask(p)
 }

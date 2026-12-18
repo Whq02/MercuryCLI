@@ -212,7 +212,7 @@ function spelt(wire: string, forced: toolRules.SettledChoice): string | null {
   }
 }
 
-function forcedTool(request: dialog.Request, target: route.Target): toolRules.SettledChoice | null {
+function forcedTool(request: dialog.Request, target: route.Target): toolRules.SettledChoice | null uses files, shell {
   const asked = request.toolChoice ?? ""
   if (asked == "" || request.tools.length == 0) {
     return null

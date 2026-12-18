@@ -188,6 +188,10 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
   if (screen.isTerminal()) {
     sessionSetup.recoverTerminalBackup()
   }
+  const preview = commandLine.list(opts, "providerPreview")
+  if (preview.length > 0) {
+    processState.setSdkBetas(betas.filterAllowedSdkBetas(preview))
+  }
   if (request.message == null) {
     const setup = setupScreens.showSetupScreens(commandLine.on(opts, "allowSovereign"))
     if (setup != "done") {

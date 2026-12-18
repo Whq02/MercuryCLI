@@ -107,7 +107,7 @@ function change(mut s: ConfigState, id: string, direction: int, kit: configItems
   configRowsView.changeSession(id, s)
 }
 
-door function body(geometry: settingsPopup.SettingsPopupGeometry, verbose: bool): settingsPopup.Body {
+door function body(geometry: settingsPopup.SettingsPopupGeometry, verbose: bool): settingsPopup.Body uses files, shell {
   if (view == null) {
     return { rows: [] }
   }
@@ -138,7 +138,7 @@ door function body(geometry: settingsPopup.SettingsPopupGeometry, verbose: bool)
   return { rows, line, bleed: true }
 }
 
-function keyed(mut s: ConfigState, key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry, outside: bool, now: int) {
+function keyed(mut s: ConfigState, key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry, outside: bool, now: int) uses files, shell {
   const tokens = useMercuryTokens.tokens()
   const kit = kitOf(s, tokens)
   if (s.subMenu != "") {
@@ -180,7 +180,7 @@ function keyed(mut s: ConfigState, key: keys.Key, geometry: settingsPopup.Settin
   useConfigKeys.useConfigKeys(s, key, shown, geometry, kit, outside, now)
 }
 
-door function pressed(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry, verbose: bool, reduced: bool, outside: bool, now: int): Pressed {
+door function pressed(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry, verbose: bool, reduced: bool, outside: bool, now: int): Pressed uses files, shell {
   if (view == null) {
     return { close: true, order: false, verbose, reduced, run: "" }
   }
@@ -189,7 +189,7 @@ door function pressed(key: keys.Key, geometry: settingsPopup.SettingsPopupGeomet
   return { close: view.closing, order: view.writes.length > 0 || view.closing, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]), run: view.run }
 }
 
-door function clickedRow(index: int, verbose: bool, reduced: bool, now: int): Pressed {
+door function clickedRow(index: int, verbose: bool, reduced: bool, now: int): Pressed uses files, shell {
   if (view == null) {
     return { close: true, order: false, verbose, reduced, run: "" }
   }
@@ -256,7 +256,7 @@ door function abandoned(): Drained {
   return { writes: s.writes, receipt: "", closed: true }
 }
 
-function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool): settingsPopup.Pressed {
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool): settingsPopup.Pressed uses files, shell {
   const done = pressed(key, geometry, state.messages.expanded, state.motion.reducedMotion, outside, state.now)
   state.messages.expanded = done.verbose
   state.motion = { ...state.motion, reducedMotion: done.reduced || (state.motion.reducedMotion && !state.motion.reducedMotionSetting), reducedMotionSetting: done.reduced }
@@ -266,7 +266,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
   return done.run == "" ? { position: request.position, close: done.close } : { position: request.position, close: done.close, run: done.run }
 }
 
-function clicked(mut state: AppStateStore.AppState, rest: string) {
+function clicked(mut state: AppStateStore.AppState, rest: string) uses files, shell {
   const words = rest.split(" ")
   if (words.length < 2) {
     return

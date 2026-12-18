@@ -60,7 +60,7 @@ function configRowApplicability(appliesTo: string, route: string): Applicability
   return { applies: false, naText: `n/a \u{2014} applies to ${laneLabel} models (${activeLabel} is active)`, refuseNote: `This setting only affects ${laneLabel}; the session runs on ${activeLabel} \u{2014} /model switches provider.` }
 }
 
-function thinkingRowApplicability(model: string, route: string): Applicability {
+function thinkingRowApplicability(model: string, route: string): Applicability uses files, shell {
   if (route == "openai") {
     return { applies: false, naText: `n/a \u{2014} GPT models take the effort dial (${model} is active)`, refuseNote: "GPT reasoning is the effort level; /effort sets it, and /model switches provider." }
   }

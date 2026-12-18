@@ -13,8 +13,8 @@ door function takenBy(id: string): bool {
   return false
 }
 
-function cyberRiskReminderFor(engineModel: string): string {
-  return factsCapabilities.getCanonicalName(engineModel) == "claude-opus-4-6" ? "" : prompts.CYBER_RISK_MITIGATION_REMINDER
+function cyberRiskReminderFor(engineModel: string): string uses files, shell {
+  return modelNames.getCanonicalName(engineModel) == "claude-opus-4-6" ? "" : prompts.CYBER_RISK_MITIGATION_REMINDER
 }
 
 function textCarriesReminder(text: string): bool {

@@ -132,7 +132,7 @@ function slotOf(geometry: settingsPopup.SettingsPopupGeometry): MercuryModelPick
   return { rows: max(1, geometry.rowBudget), columns: max(1, geometry.inner), width: max(1, geometry.inner) }
 }
 
-function published(props: MercuryModelPicker.Props, state: MercuryModelPicker.State, slot: MercuryModelPicker.Slot): modelPickerFrame.Published | null {
+function published(props: MercuryModelPicker.Props, state: MercuryModelPicker.State, slot: MercuryModelPicker.Slot): modelPickerFrame.Published | null uses files, shell {
   const frame = props.frame
   if (frame == null) {
     return null
@@ -217,7 +217,7 @@ door function scrolled(offset: int) {
   hosting.logOffset = max(0, offset)
 }
 
-door function pickerHeld(geometry: settingsPopup.SettingsPopupGeometry): bool {
+door function pickerHeld(geometry: settingsPopup.SettingsPopupGeometry): bool uses files, shell {
   const question = hosting.question
   const list = question?.list
   if (question == null || list == null) {
@@ -245,7 +245,7 @@ door function pickerHeld(geometry: settingsPopup.SettingsPopupGeometry): bool {
   return true
 }
 
-door function pickerDrawn(geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): string[] {
+door function pickerDrawn(geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): string[] uses files, shell {
   const props = hosting.props
   const state = hosting.picker
   if (props == null || state == null) {
@@ -258,7 +258,7 @@ door function pickerDrawn(geometry: settingsPopup.SettingsPopupGeometry, tokens:
   }
 }
 
-door function pickerPressed(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, tokens: mercuryTokens.Tokens, now: int): bool {
+door function pickerPressed(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, tokens: mercuryTokens.Tokens, now: int): bool uses files, shell {
   const props = hosting.props
   const state = hosting.picker
   if (props == null || state == null) {
@@ -311,7 +311,7 @@ function settledSearch(question: llmHost.LlmHostQuestion, query: string, typedAt
   return now - typedAt >= (target != "" ? llmhostWords.LLM_HOST_SEARCH_SETTLE_MS : 0) ? target : null
 }
 
-function ask(question: llmHost.LlmHostQuestion): string | null uses clock, screen {
+function ask(question: llmHost.LlmHostQuestion): string | null uses clock, screen, files, shell {
   if (taken().stopped) {
     return null
   }
@@ -339,7 +339,7 @@ function ask(question: llmHost.LlmHostQuestion): string | null uses clock, scree
   return null
 }
 
-function emit(event: llmHost.LlmHostEvent) uses clock, screen {
+function emit(event: llmHost.LlmHostEvent) uses clock, screen, files, shell {
   emitted(event)
   chat.repaint(clock.now())
 }
@@ -490,7 +490,7 @@ function hintOf(view: DialogState, shape: Layout): string {
   return hint + (shape.scrollDetails ? " \u{b7} pgup/pgdn details" : !shape.choicesPage && shape.maxLogOffset > 0 && shape.historyBudget > 0 ? " \u{b7} pgup/pgdn log" : "")
 }
 
-function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settingsPopup.Body {
+function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settingsPopup.Body uses files, shell {
   const tok = useMercuryTokens.tokens()
   if (pickerHeld(geometry)) {
     const view = current()
@@ -562,7 +562,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
   return { rows: out, line, hint: hintOf(view, shape) }
 }
 
-function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, now: int): settingsPopup.Pressed {
+function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, now: int): settingsPopup.Pressed uses files, shell {
   const view = current()
   const question = view.question
   if (question != null && question.list != null) {

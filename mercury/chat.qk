@@ -35,7 +35,7 @@ door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: 
   return true
 }
 
-door function dressed(state: AppStateStore.AppState, now: int) uses screen, clock {
+door function dressed(state: AppStateStore.AppState, now: int) uses screen, clock, files, shell {
   if (app != null) {
     app.state = state
     const print = pendingInput.fingerprint(state.composer)
@@ -80,7 +80,7 @@ door function popup(request: settingsPopup.SettingsPopupRequest): bool {
   return true
 }
 
-door function repaint(now: int) uses screen, clock {
+door function repaint(now: int) uses screen, clock, files, shell {
   if (app != null) {
     renderer.paint(app, now)
   }
@@ -448,7 +448,7 @@ door function explainRequest(): ExplainRequest | null {
   return { id, seed: { target, model: app.state.model, toolName: asking.ask.toolName, input: asking.ask.input ?? null, description: asking.ask.description, context: permissionExplainer.extractConversationContext(app.state.history) } }
 }
 
-door function explained(id: string, value: permissionExplainer.PermissionExplanation | null, now: int) uses screen, clock {
+door function explained(id: string, value: permissionExplainer.PermissionExplanation | null, now: int) uses screen, clock, files, shell {
   if (app == null) {
     return
   }
@@ -714,7 +714,7 @@ door function zen(on: bool) {
   }
 }
 
-door function metered(usage: providerUsage.ActiveSourceUsage | null, families: providerUsage.ProviderFamilyPresence[], now: int): string | null uses screen, clock {
+door function metered(usage: providerUsage.ActiveSourceUsage | null, families: providerUsage.ProviderFamilyPresence[], now: int): string | null uses screen, clock, files, shell {
   if (app == null) {
     return null
   }
@@ -751,7 +751,7 @@ door function pass(bytes: string | null, now: int): int uses files, shell, scree
   return wait
 }
 
-door function queue(line: string) {
+door function queue(line: string) uses files, shell {
   if (app != null && line != "") {
     ChatKeys.queued(app, line, false)
   }
@@ -784,7 +784,7 @@ door function handedBack(text: string, pastedContents: Map<int, configSchema.Pas
   }
 }
 
-door function relay(event: dialog.Event): bool uses screen, clock {
+door function relay(event: dialog.Event): bool uses screen, clock, files, shell {
   if (app == null) {
     return false
   }
@@ -792,7 +792,7 @@ door function relay(event: dialog.Event): bool uses screen, clock {
   return true
 }
 
-door function mirrored(history: dialog.Turn[], tail: string, busy: bool, startedAt: int, queued: string[], tools: string[], calls: Map<string, seatProjections.SessionCallV1>, now: int): bool uses screen, clock {
+door function mirrored(history: dialog.Turn[], tail: string, busy: bool, startedAt: int, queued: string[], tools: string[], calls: Map<string, seatProjections.SessionCallV1>, now: int): bool uses screen, clock, files, shell {
   if (app == null) {
     return false
   }
@@ -871,7 +871,7 @@ door function failed(text: string) uses screen {
   }
 }
 
-door function renewed(past: transcriptReader.Past, usage: providerUsage.ActiveSourceUsage, now: int) uses screen, clock {
+door function renewed(past: transcriptReader.Past, usage: providerUsage.ActiveSourceUsage, now: int) uses screen, clock, files, shell {
   if (app != null) {
     app.state.messages = Messages.start()
     app.state.notices = []
@@ -1003,7 +1003,7 @@ door function note(text: string) uses screen {
   }
 }
 
-door function statusReceipt(text: string): bool {
+door function statusReceipt(text: string): bool uses files, shell {
   if (app == null || text.trim() == "") {
     return false
   }
@@ -1142,7 +1142,7 @@ door function boarded(lines: crew.Line[]) {
   }
 }
 
-door function pickerSeat(): crewmateCommands.CrewmatePickerSeat | null {
+door function pickerSeat(): crewmateCommands.CrewmatePickerSeat | null uses files, shell {
   return app == null ? null : crewmateCommands.crewmatePickerSeat(app.state)
 }
 
@@ -1228,13 +1228,13 @@ door function recorded(history: dialog.Turn[]) {
   }
 }
 
-door function settled(history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen, clock {
+door function settled(history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen, clock, files, shell {
   if (app != null) {
     finish(app, history, usage, now)
   }
 }
 
-function finish(mut s: Screen, history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen, clock {
+function finish(mut s: Screen, history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen, clock, files, shell {
   s.state.history = history
   s.state.contextUsedPct = contextUsageLive.getLiveContextUsage(history, s.state.model).usedPct
   s.state.usage = usage

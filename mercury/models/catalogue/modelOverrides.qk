@@ -4,7 +4,7 @@ type OperatorPrices = { input?: float, output?: float, cacheRead?: float, cacheW
 
 type OperatorModelFacts = { contextWindow?: int, maxOutputTokens?: int, prices?: OperatorPrices, efforts?: string[], images?: bool, reasoning?: bool, thinkingBudget?: int }
 
-type Recorded = { route: string, has: (model: string) => bool }
+type Recorded = { route: string, has: (model: string) => bool uses files, shell }
 
 const RECORDED: Recorded[] = [
   { route: "anthropic", has: firstPartyRecorded },
@@ -34,12 +34,12 @@ const AWAITED = [
   ["devin", "devinCatalogue.devinListedModel"]
 ]
 
-function firstPartyRecorded(model: string): bool {
-  const canonical = factsCapabilities.getCanonicalName(model)
+function firstPartyRecorded(model: string): bool uses files, shell {
+  const canonical = modelNames.getCanonicalName(model)
   return builtInModelTable.familyHeadOf(model) == null && builtInModelTable.ALL_MODEL_CONFIGS.some(row => row.firstParty == canonical)
 }
 
-function modelHasRecordedFacts(model: string): bool fails NotYet {
+function modelHasRecordedFacts(model: string): bool uses files, shell fails NotYet {
   const bare = bareFamilyWords.bareModelIdOf(model)
   const route = routeLaw.declaredRouteOf(bare)
   for (const row of RECORDED) {

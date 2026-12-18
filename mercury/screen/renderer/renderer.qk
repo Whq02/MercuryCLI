@@ -1,6 +1,6 @@
 const NOTICE = 4000
 
-function paint(mut s: chat.Screen, now: int) uses screen, clock {
+function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
   const columns = screen.columns()
   const rows = screen.rows()
   if (columns < 1 || rows < 1 || s.away) {

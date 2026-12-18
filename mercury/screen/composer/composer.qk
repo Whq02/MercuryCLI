@@ -298,7 +298,7 @@ function remembered(before: useComposerState.Composer, after: useComposerState.C
   return { ...after, buffer: atomic ? useInputUndo.pushAtomic(before.buffer, before.input.text, before.input.at, before.pastedContents) : useInputUndo.pushToBuffer(before.buffer, before.input.text, before.input.at, before.pastedContents, now) }
 }
 
-function press(c: useComposerState.Composer, key: keys.Key, facts: useComposerState.Facts, columns: int, rows: int): Pressed {
+function press(c: useComposerState.Composer, key: keys.Key, facts: useComposerState.Facts, columns: int, rows: int): Pressed uses files, shell {
   const asking = c.permission
   if (asking != null && !(key.ctrl && key.name == "text" && (key.text == "c" || key.text == "d" && asking.ask.kind != "shell"))) {
     const asked = useChatAsks.pressed(c, key, columns, facts.now)
@@ -356,7 +356,7 @@ function searched(c: useComposerState.Composer, key: keys.Key, bound: string, fa
   return edited(useHistorySearch.typed(c, key, composerFrame.textColumnsOf(rows, columns), BaseTextInput.look("", "", 1, 0)))
 }
 
-function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts: useComposerState.Facts, columns: int, rows: int): Pressed {
+function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts: useComposerState.Facts, columns: int, rows: int): Pressed uses files, shell {
   if (c.search.searching && !covered(c)) {
     return searched(c, key, bound, facts, columns, rows)
   }

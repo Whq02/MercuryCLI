@@ -160,7 +160,7 @@ function unfit(key: string, line: string): string {
   return printable(line) ? "" : "Use a single key without spaces or control characters. Sign-in unchanged."
 }
 
-function keep(id: string, typed: string): int uses screen, clock, secrets {
+function keep(id: string, typed: string): int uses screen, clock, secrets, files, shell {
   const key = typed.trim()
   const line = wire(id, key)
   const refused = unfit(key, line)
@@ -189,7 +189,7 @@ door function stored(id: string, key: string): string uses secrets {
   return ""
 }
 
-function store(id: string, key: string): int uses screen, clock, secrets {
+function store(id: string, key: string): int uses screen, clock, secrets, files, shell {
   const trouble = stored(id, key)
   SignInFlow.say(trouble == "" ? "Sign-in saved." : trouble)
   return trouble == "" ? 0 : 1
@@ -202,7 +202,7 @@ function keepKey(id: string, typed: string): string uses secrets {
   return refused != "" ? refused : stored(id, line)
 }
 
-door function save(name: string): int uses files, screen, clock, secrets, network {
+door function save(name: string): int uses files, screen, clock, secrets, network, shell {
   const id = identify(name)
   if (id == null) {
     return 2

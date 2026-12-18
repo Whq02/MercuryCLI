@@ -192,14 +192,14 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
 
 const MAX_NON_STREAMING_TOKENS = 64000
 
-function relayNote(note: string) uses screen, clock {
+function relayNote(note: string) uses screen, clock, files, shell {
   const event: dialog.Event = { kind: "text", index: -1, id: "", name: "", text: `${note}\n\n`, usage: null, fault: null }
   if (!runnerRows.relay(event, clock.now())) {
     chat.relay(event)
   }
 }
 
-function statedWindow(model: string, fault: dialog.Fault, target: route.Target) uses shell, screen {
+function statedWindow(model: string, fault: dialog.Fault, target: route.Target) uses shell, screen, files {
   const signal = overflowSignal.classifyOverflowFault({ family: target.family, status: fault.status ?? null, code: fault.code ?? "", message: fault.message, measured: null })
   const limit = signal?.limitTokens
   if (signal == null || signal.source != "provider" || limit == null) {
@@ -454,7 +454,7 @@ function stopped(request: dialog.Request): bool uses screen {
   return crew.halted(request.seat ?? "") || relayServer.dropped(request.relayCall ?? 0)
 }
 
-function notice(fault: dialog.Fault, waitMs: int, attempt: int, total: int, show: bool, request: dialog.Request) uses screen, clock, network {
+function notice(fault: dialog.Fault, waitMs: int, attempt: int, total: int, show: bool, request: dialog.Request) uses screen, clock, network, files, shell {
   const event: dialog.Event = { kind: "retry", index: attempt, id: "", name: "", text: "", usage: null, fault, retry: { attempt, total, waitMs } }
   const relayed = request.relayCall
   if (relayed != null) {

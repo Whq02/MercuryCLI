@@ -1,4 +1,4 @@
-function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
   switch (request.view) {
     case "logins": return SignInFlow.body(geometry, state.now)
     case "llmhost": return LlmHostDialog.body(geometry, state.now)
@@ -20,7 +20,7 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
   return { rows: [] }
 }
 
-function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool): settingsPopup.Pressed {
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool): settingsPopup.Pressed uses files, shell {
   switch (request.view) {
     case "logins": return SignInFlow.press(geometry, key, state.now)
     case "llmhost": return LlmHostDialog.press(geometry, key, state.now)

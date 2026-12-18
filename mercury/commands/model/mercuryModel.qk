@@ -64,7 +64,7 @@ door function view(): Held | null {
   return held
 }
 
-door function drawn(slot: MercuryModelPicker.Slot, tokens: mercuryTokens.Tokens): MercuryModelPicker.Drawn | null {
+door function drawn(slot: MercuryModelPicker.Slot, tokens: mercuryTokens.Tokens): MercuryModelPicker.Drawn | null uses files, shell {
   if (held == null) {
     return null
   }
@@ -85,7 +85,7 @@ function typed(key: keys.Key, letter: string): bool {
   return key.name == "text" && !key.ctrl && !key.alt && key.text.toLowerCase() == letter
 }
 
-door function pressed(key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens): Outcome {
+door function pressed(key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens): Outcome uses files, shell {
   if (held == null) {
     return { open: false, order: false }
   }
@@ -108,7 +108,7 @@ door function pressed(key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens
   return { open: true, order: held.events.length > 0 }
 }
 
-door function clicked(action: string): Outcome {
+door function clicked(action: string): Outcome uses files, shell {
   if (held == null) {
     return { open: false, order: false }
   }
@@ -183,7 +183,7 @@ function facts() uses files, shell, secrets {
   modelOptions.read()
 }
 
-function listing(facts: Facts): Listing {
+function listing(facts: Facts): Listing uses files, shell {
   let options: modelOptions.ModelOption[] = []
   for (const option of modelOptions.getModelOptions()) {
     if (!facts.seated || !modelOptions.isProviderActionRow(option.value) || modelOptions.isCatalogueDoorRow(option.value)) {
@@ -203,7 +203,7 @@ function listing(facts: Facts): Listing {
   return { options, models, current, headings: pickerHeadings.providerHeadingsOf(facts.identityShown), topGroup: pickerRows.seatGroupOf(listed, current), gpt }
 }
 
-door function refit(notice: string | null) {
+door function refit(notice: string | null) uses files, shell {
   if (held == null) {
     return
   }

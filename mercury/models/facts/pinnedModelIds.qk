@@ -1,5 +1,8 @@
 function readOverrides(): string[][] uses files, shell {
-  const raw = wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "pins")
+  const read = settings.getInitialSettings() catch {
+    return []
+  }
+  const raw = wirecore.at(wirecore.at(read, "engine"), "pins")
   if (raw == null || raw.kind != "map") {
     return []
   }

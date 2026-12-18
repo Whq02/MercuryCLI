@@ -25,7 +25,7 @@ door function gatewayTakes() {
   gatewayTookTheFlag = true
 }
 
-function heldOf(ask: dialog.StrictAsk, seat: string, model: string): toolRules.StrictHeld {
+function heldOf(ask: dialog.StrictAsk, seat: string, model: string): toolRules.StrictHeld uses files, shell {
   const key = askKey(ask, seat)
   let state = stateOf(key)
   const held = state.held
@@ -38,7 +38,7 @@ function heldOf(ask: dialog.StrictAsk, seat: string, model: string): toolRules.S
   return fresh
 }
 
-function withStrictTool(tools: dialog.Tool[], mut betas: string[], model: string, ask: dialog.StrictAsk | null, seat: string, plain: bool): dialog.Tool[] {
+function withStrictTool(tools: dialog.Tool[], mut betas: string[], model: string, ask: dialog.StrictAsk | null, seat: string, plain: bool): dialog.Tool[] uses files, shell {
   if (ask == null) {
     return tools
   }
@@ -120,7 +120,7 @@ function noteStrictAccepted(ask: dialog.StrictAsk | null, seat: string, flagged:
   }
 }
 
-function noteStrictResend(ask: dialog.StrictAsk, seat: string, model: string, refusal: dialog.Fault, second: dialog.Fault | null) {
+function noteStrictResend(ask: dialog.StrictAsk, seat: string, model: string, refusal: dialog.Fault, second: dialog.Fault | null) uses files, shell {
   const key = askKey(ask, seat)
   const state = stateOf(key)
   const words = refusalWordsOf(refusal)

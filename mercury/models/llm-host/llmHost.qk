@@ -20,9 +20,9 @@ type LlmHostEvent = { title: string, words: string, host?: LlmHostHost }
 
 type LlmHostResult = { ok: bool, words: string, model?: string, reply?: string, elapsedMs?: int, registered?: bool }
 
-type LlmHostAsk = (question: LlmHostQuestion) => string | null uses clock, screen
+type LlmHostAsk = (question: LlmHostQuestion) => string | null uses files, shell, clock, screen
 
-type LlmHostEmit = (event: LlmHostEvent) => void uses clock, screen
+type LlmHostEmit = (event: LlmHostEvent) => void uses files, shell, clock, screen
 
 type LlmHostRoad = (ask: LlmHostAsk, emit: LlmHostEmit) => LlmHostResult uses files, shell, network, clock, random, screen, secrets
 

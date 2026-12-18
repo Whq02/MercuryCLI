@@ -111,7 +111,7 @@ function strictSubsetProblem(node: json.Value, at: string, depth: int): string |
   return null
 }
 
-function anthropicStrict(facts: StrictFacts): StrictRule {
+function anthropicStrict(facts: StrictFacts): StrictRule uses files, shell {
   const forModel = strictRefusal(facts.model, null)
   if (forModel != null) {
     return { can: false, why: `the provider refused the strict flag for ${facts.model} in this run of Mercury (${forModel})` }
@@ -132,7 +132,7 @@ function openaiStrict(facts: StrictFacts): StrictRule {
   return form.strict ? { can: true } : { can: false, why: `the schema cannot be made strict (${form.reason})` }
 }
 
-function strict(route: string, facts: StrictFacts): StrictRule {
+function strict(route: string, facts: StrictFacts): StrictRule uses files, shell {
   return match (route) {
     "anthropic" => anthropicStrict(facts),
     "openai" => openaiStrict(facts),
@@ -140,7 +140,7 @@ function strict(route: string, facts: StrictFacts): StrictRule {
   }
 }
 
-function strictArgumentsOf(route: string, facts: StrictFacts): StrictRule {
+function strictArgumentsOf(route: string, facts: StrictFacts): StrictRule uses files, shell {
   return strict(route, facts)
 }
 
@@ -160,7 +160,7 @@ function selfHosted(facts: NamedToolFacts, hosted: NamedToolRule): NamedToolRule
   return ENGINES_THAT_FORCE.includes(engine) ? { can: true } : cannot(`${engine} documents no named tool choice`)
 }
 
-function anthropicNamed(facts: NamedToolFacts): NamedToolRule {
+function anthropicNamed(facts: NamedToolFacts): NamedToolRule uses files, shell {
   if (!factsCapabilities.modelSupportsForcedToolChoice(facts.model)) {
     return cannot("the model rejects a forced tool choice")
   }
@@ -173,7 +173,7 @@ function moonshotNamed(facts: NamedToolFacts): NamedToolRule {
   return thinks ? cannot("Kimi rejects a named tool choice while the model is thinking") : { can: true }
 }
 
-function openrouterNamed(facts: NamedToolFacts): NamedToolRule {
+function openrouterNamed(facts: NamedToolFacts): NamedToolRule uses files, shell {
   let leaf = facts.model.slice(facts.model.lastIndexOf("/") + 1)
   const colon = leaf.indexOf(":")
   if (colon >= 0) {
@@ -196,7 +196,7 @@ function orcarouterNamed(facts: NamedToolFacts): NamedToolRule {
   return facts.thinking ? cannot("an OrcaRouter upstream may reject a named tool choice while the model is thinking") : { can: true }
 }
 
-function named(route: string, facts: NamedToolFacts): NamedToolRule {
+function named(route: string, facts: NamedToolFacts): NamedToolRule uses files, shell {
   return match (route) {
     "anthropic" => anthropicNamed(facts),
     "openai" | "xai" | "gemini" | "mistral" | "together" | "groq" | "cerebras" => { can: true },
@@ -246,7 +246,7 @@ function answeringRoute(answered: string, launched: string | null): string {
   return declared ?? (launched == null ? "anthropic" : routeOfModel(launched))
 }
 
-function settleToolChoice(route: string, ask: ToolChoiceAsk | null, facts: NamedToolFacts, cannotCarry: string | null): SettledChoice {
+function settleToolChoice(route: string, ask: ToolChoiceAsk | null, facts: NamedToolFacts, cannotCarry: string | null): SettledChoice uses files, shell {
   const auto: SettledChoice = { kind: "auto", name: "", allowedTools: false }
   if (ask == null || ask.type == "auto") {
     return auto

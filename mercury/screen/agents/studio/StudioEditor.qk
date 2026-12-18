@@ -396,7 +396,7 @@ function fieldView(e: studioEditorModel.Editor, field: string, ctx: Context, wid
   return choices(selectOptions(e, field, ctx).map(option => option == CLEAR ? "(clear \u{2014} use the default)" : option), e.focus)
 }
 
-function view(e: studioEditorModel.Editor, ctx: Context, width: int, tok: mercuryTokens.Tokens): string[] {
+function view(e: studioEditorModel.Editor, ctx: Context, width: int, tok: mercuryTokens.Tokens): string[] uses files, shell {
   const head = header(e, tok)
   if (e.recoverOffer != null) {
     return head.concat(["", color.paint("an unsaved draft from a previous session exists for this target.", mercuryPalette.AMBER), color.paint("y / \u{21b5} recover it \u{b7} n discard it", mercuryPalette.FAINT)])

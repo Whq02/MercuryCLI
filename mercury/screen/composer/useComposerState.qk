@@ -131,7 +131,7 @@ function create(): Composer {
   }
 }
 
-function facts(state: AppStateStore.AppState): Facts {
+function facts(state: AppStateStore.AppState): Facts uses files, shell {
   const composerCrewmate = useCrewmateView.useComposerCrewmate(state)
   const viewedCrewmate = useCrewmateView.useViewedCrewmate(state)
   return {

@@ -156,7 +156,7 @@ function sectionHeader(label: string, count: string | null, width: int, tok: mer
   return glyphs.truncateToWidth(color.bold(label, tok.info) + tail, width)
 }
 
-function lanesInput(state: AppStateStore.AppState, width: int, height: int, merged: bool, tok: mercuryTokens.Tokens): helmLanesModelTypes.LanesInput {
+function lanesInput(state: AppStateStore.AppState, width: int, height: int, merged: bool, tok: mercuryTokens.Tokens): helmLanesModelTypes.LanesInput uses files, shell {
   const phone = catch phoneGlance.readPhoneGlance()
   let glance: helmLanesModelTypes.GlanceReads | null = null
   if (merged) {
@@ -193,7 +193,7 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
   }
 }
 
-function drawn(state: AppStateStore.AppState, width: int, height: int): Drawn {
+function drawn(state: AppStateStore.AppState, width: int, height: int): Drawn uses files, shell {
   const tok = useMercuryTokens.tokens()
   const model = helmLanesModel.buildLanesModel(lanesInput(state, width, height, !state.chrome.vitals, tok))
   const cursor = helmFocus.selectedSig(state.helm, "lanes")

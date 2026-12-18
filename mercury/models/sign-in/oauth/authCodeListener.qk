@@ -31,7 +31,7 @@ function openBrowser(url: string): bool uses files, shell {
   return hostBrowser.openBrowser(url)
 }
 
-function waitForAuthorization(listener: int, state: string, path: string, limitMs: int, provider: string, pasting: bool): Caught | null uses screen, network, clock {
+function waitForAuthorization(listener: int, state: string, path: string, limitMs: int, provider: string, pasting: bool): Caught | null uses screen, network, clock, files, shell {
   const until = clock.now() + limitMs
   const carded = SignInFlow.inScreen()
   let typing = pasting && !carded

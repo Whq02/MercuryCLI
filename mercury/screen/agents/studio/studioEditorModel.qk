@@ -200,7 +200,7 @@ function computeStudioValidation(doc: agentContracts.AgentDocument, existingAgen
   return { errors, warnings, canSave: errors.length == 0 }
 }
 
-function effectiveStudioRuntime(e: Editor, ctx: agentResolver.RuntimeContext): agentResolver.EffectiveAgentRuntime {
+function effectiveStudioRuntime(e: Editor, ctx: agentResolver.RuntimeContext): agentResolver.EffectiveAgentRuntime uses files, shell {
   const base = e.base
   let synthetic: agentDefinition.AgentDefinition = { agentType: e.doc.fields.name != "" ? e.doc.fields.name : "draft", whenToUse: e.doc.fields.description, source: base != null ? base.agent.source : e.scope == "user" ? "userSettings" : "projectSettings", prompt: e.doc.body }
   const tools = e.doc.fields.tools

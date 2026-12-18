@@ -101,12 +101,12 @@ function body(facts: useComposerState.Facts, geometry: settingsPopup.SettingsPop
   return backgroundTasksViews.boardListView(useMercuryTokens.tokens(), g, model, items, geometry)
 }
 
-function centerView(state: AppStateStore.AppState, slot: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+function centerView(state: AppStateStore.AppState, slot: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
   const facts = useComposerState.facts(state)
   return { rows: widgetsComponents.ElevatedCenter(body(facts, widgetsComponents.elevatedGeometry(slot)), VIEW, facts.folder, slot, useMercuryTokens.tokens()) }
 }
 
-function pressed(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
+function pressed(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed uses files, shell {
   const board = press(key, useComposerState.facts(state))
   if (board.order != "") {
     state.order = board.order

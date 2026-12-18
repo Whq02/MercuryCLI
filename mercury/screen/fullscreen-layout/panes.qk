@@ -32,7 +32,7 @@ function pane(rows: string[]): composerSurface.Surface {
   return { rows, row: -1, column: 0 }
 }
 
-function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int, exitNotice: string): composerSurface.Surface {
+function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int, exitNotice: string): composerSurface.Surface uses files, shell {
   switch (modal.kind) {
     case "help": return pane(Help.Help(modal.help, facts, columns, termRows, slotRows, exitNotice))
     case "palette": return pane(picker.pane(modal.palette, columns, slotRows, facts.compact))
@@ -55,7 +55,7 @@ function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int
   }
 }
 
-function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int): Pressed {
+function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int): Pressed uses files, shell {
   switch (modal.kind) {
     case "help": return Help.panePressed(modal, key, facts, columns, termRows, slotRows)
     case "palette": return picker.panePressed(modal, key)

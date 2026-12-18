@@ -53,7 +53,7 @@ function delivered(mut state: AppStateStore.AppState, targetTaskId: string, payl
   notifyCrewmate(state, `${crewmateWords.operatorLinePlate(targetName)} ${taken}`, false, CREWMATE_SEND_MS)
 }
 
-function submit(mut state: AppStateStore.AppState, line: string, fromKeybinding: bool, pastedContents: Map<int, configSchema.PastedContent>): string | null {
+function submit(mut state: AppStateStore.AppState, line: string, fromKeybinding: bool, pastedContents: Map<int, configSchema.PastedContent>): string | null uses files, shell {
   const targetTaskId = selectors.composerTargetTaskId(state)
   if (targetTaskId == null || sessionLine(line)) {
     return line

@@ -141,7 +141,7 @@ function onToolResult(key: string, toolUseId: string, isError: bool, output: str
   }
 }
 
-function onUsage(key: string, lastRoundTrip: json.Value, model: string, turnCostUsd: json.Value) uses screen {
+function onUsage(key: string, lastRoundTrip: json.Value, model: string, turnCostUsd: json.Value) uses screen, files, shell {
   let total = 0.0
   if (turnCostUsd != null && turnCostUsd.kind == "decimal") {
     total = state.addCost(key, parseFloat(turnCostUsd.literal))

@@ -49,7 +49,7 @@ function noteLine(note: AgentStudio.Note): string {
   return color.paint(glyphs.truncateToWidth(note.text, 76), ink)
 }
 
-function studioLibraryView(s: AgentStudio.State, columns: int, slotRows: int, isCompact: bool): string[] {
+function studioLibraryView(s: AgentStudio.State, columns: int, slotRows: int, isCompact: bool): string[] uses files, shell {
   const tok = useMercuryTokens.tokens()
   const width = isCompact ? max(1, columns) : max(1, columns - 4)
   const mode = s.mode
@@ -89,7 +89,7 @@ function modelOverrideView(s: AgentStudio.State, agent: agentDefinition.AgentDef
   return widgetsComponents.CommandCenter(center, body.map(row => wrap.clip(row, width, "\u{2026}")), columns, slotRows, isCompact, tok)
 }
 
-function studioEditorPane(s: AgentStudio.State, editor: studioEditorModel.Editor, columns: int, slotRows: int, isCompact: bool): string[] {
+function studioEditorPane(s: AgentStudio.State, editor: studioEditorModel.Editor, columns: int, slotRows: int, isCompact: bool): string[] uses files, shell {
   const tok = useMercuryTokens.tokens()
   const width = isCompact ? max(1, columns) : max(1, columns - 4)
   const body = StudioEditor.view(editor, AgentStudio.editorContext(s), width, tok)
@@ -97,7 +97,7 @@ function studioEditorPane(s: AgentStudio.State, editor: studioEditorModel.Editor
   return widgetsComponents.CommandCenter(center, body.map(row => wrap.clip(row, width, "\u{2026}")), columns, slotRows, isCompact, tok)
 }
 
-function AgentStudioView(s: AgentStudio.State, columns: int, slotRows: int, isCompact: bool): string[] {
+function AgentStudioView(s: AgentStudio.State, columns: int, slotRows: int, isCompact: bool): string[] uses files, shell {
   const mode = s.mode
   if (mode.kind == "editor") {
     return studioEditorPane(s, mode.editor, columns, slotRows, isCompact)

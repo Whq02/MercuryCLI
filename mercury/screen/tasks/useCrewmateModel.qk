@@ -1,6 +1,6 @@
 type CrewmateIdentity = { address: string, viewed: bool, live: bool, running: int, model: string, effort: string | null, next: string, contextPercent: int | null }
 
-function crewmateContextPercent(crewmate: useCrewmateView.CrewmateInView): int | null {
+function crewmateContextPercent(crewmate: useCrewmateView.CrewmateInView): int | null uses files, shell {
   const facts = crewmate.facts
   if (facts == null) {
     return null
@@ -14,7 +14,7 @@ function crewmateContextPercent(crewmate: useCrewmateView.CrewmateInView): int |
   return window > 0 ? (context * 100 + window / 2) / window : null
 }
 
-function useCrewmateIdentity(state: AppStateStore.AppState): CrewmateIdentity | null {
+function useCrewmateIdentity(state: AppStateStore.AppState): CrewmateIdentity | null uses files, shell {
   const viewed = useCrewmateView.useViewedCrewmate(state)
   const target = useCrewmateView.useComposerCrewmate(state)
   const crewmate: useCrewmateView.CrewmateInView | null = viewed != null ? viewed : target

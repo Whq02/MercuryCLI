@@ -579,11 +579,11 @@ function recenting(here: string): int uses files, shell, screen, clock {
   return 0
 }
 
-door function hint(): int uses shell, screen, clock {
+door function hint(): int uses shell, screen, clock, files {
   return jobs.kept(spawn hinting())
 }
 
-function hinting(): int uses shell, screen, clock {
+function hinting(): int uses shell, screen, clock, files {
   const words = fullscreen.maybeGetTmuxMouseHint()
   if (words != null) {
     chat.toast({ key: "tmux-mouse-hint", text: words, priority: "low", timeoutMs: chat.RECEIPT }, clock.now())

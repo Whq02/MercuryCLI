@@ -243,7 +243,7 @@ function settled(lines: modelPickerGroups.PickerLine[], cursor: int): int {
   return i
 }
 
-function derive(props: Props, state: State, slot: Slot): View fails engineRows.NotYet {
+function derive(props: Props, state: State, slot: Slot): View uses files, shell fails engineRows.NotYet {
   const currentRow = gptPins.stripGptServedWindowSuffix(props.current)
   const listed = listedOf(props, state, currentRow)
   const headings = headingsOf(props, listed)
@@ -357,7 +357,7 @@ function closed(): State {
   return { engineWindows: new Map(), engineRowMarks: new Map(), stopConfirm: null, folds: new Map(), filter: "", filterFocus: false, cursor: 0, ctxNotice: null, engineSeat: null, context1m: false, windowTyping: null, windowStamp: 0, touched: false }
 }
 
-function open(props: Props, slot: Slot): State fails engineRows.NotYet {
+function open(props: Props, slot: Slot): State uses files, shell fails engineRows.NotYet {
   const frame = props.frame
   let state = marked(props, { ...closed(), filter: props.initialFilter, filterFocus: props.initialFilter != "" })
   const bare = derive(props, state, slot)
@@ -384,7 +384,7 @@ function open(props: Props, slot: Slot): State fails engineRows.NotYet {
   return state
 }
 
-function refreshed(state: State, before: Props, after: Props, slot: Slot): State fails engineRows.NotYet {
+function refreshed(state: State, before: Props, after: Props, slot: Slot): State uses files, shell fails engineRows.NotYet {
   const prior = derive(before, state, slot)
   let next = marked(after, state)
   const was = before.frame
@@ -550,7 +550,7 @@ function noticeRow(line: string, plain: int, ink: int, spanned: bool): string {
   return color.paint(line.slice(0, span.start), plain) + color.paint(line.slice(span.start, span.end), ink) + color.paint(line.slice(span.end), plain)
 }
 
-function draw(props: Props, state: State, slot: Slot, tokens: mercuryTokens.Tokens): Drawn fails engineRows.NotYet {
+function draw(props: Props, state: State, slot: Slot, tokens: mercuryTokens.Tokens): Drawn uses files, shell fails engineRows.NotYet {
   const v = derive(props, state, slot)
   const g = geometryOf(props, state, v, tokens)
   const a = lineArgs(state, v, g, tokens)
@@ -650,7 +650,7 @@ function localKey(v: View): string {
   return local == null ? "" : `${local.server}/${local.id}`
 }
 
-function landed(props: Props, before: View, mut state: State, mut events: Event[], slot: Slot) fails engineRows.NotYet {
+function landed(props: Props, before: View, mut state: State, mut events: Event[], slot: Slot) uses files, shell fails engineRows.NotYet {
   const after = derive(props, state, slot)
   if (after.framed && !state.touched && before.lines != after.lines) {
     state.cursor = after.landing
@@ -661,7 +661,7 @@ function landed(props: Props, before: View, mut state: State, mut events: Event[
   }
 }
 
-function press(props: Props, state: State, key: keys.Key, pressedOutside: bool, slot: Slot, tokens: mercuryTokens.Tokens): Pressed fails engineRows.NotYet {
+function press(props: Props, state: State, key: keys.Key, pressedOutside: bool, slot: Slot, tokens: mercuryTokens.Tokens): Pressed uses files, shell fails engineRows.NotYet {
   let s = state
   s.touched = true
   const v = derive(props, s, slot)
@@ -687,7 +687,7 @@ function press(props: Props, state: State, key: keys.Key, pressedOutside: bool, 
   return { state: s, events }
 }
 
-function clicked(props: Props, state: State, action: string, slot: Slot): Pressed fails engineRows.NotYet {
+function clicked(props: Props, state: State, action: string, slot: Slot): Pressed uses files, shell fails engineRows.NotYet {
   let s = state
   const v = derive(props, s, slot)
   let events: Event[] = []
