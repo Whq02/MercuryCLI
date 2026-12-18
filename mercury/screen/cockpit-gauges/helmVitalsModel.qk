@@ -246,7 +246,7 @@ function buildVitalsModel(input: VitalsInput): VitalsModel {
   const healthRows = [healthRowOf(input.cert)]
   const shedCeiling = input.availRows
   const spentRows = usageRows.length + RAIL_PANEL_CHROME
-  const healthBuilt = commands.hasCommand("/health")
+  const healthBuilt = commands.isBuilt("/health")
   const healthShed = healthBuilt && spentRows + healthRows.length + RAIL_PANEL_CHROME > shedCeiling
   let shedPointers: string[] = healthShed ? ["/health"] : []
   const certChip = input.cert
