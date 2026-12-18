@@ -298,3 +298,5 @@ src/engine/tasks/local-agent/crewmatePause.ts -> missing: a crewmate's pause wor
 src/engine/tasks/local-agent/pauseCarry.ts -> missing: paused crewmates carried across a resume, with tools/crewmate's lifecycle and daemon/runner/resumeHydration
 src/engine/message-shapes/replyAddress.ts -> mercury/engine/message-shapes/replyAddress.qk (formatClock is screen/messages/TranscriptNameplate.qk's)
 src/engine/message-shapes/wireEdits.ts -> mercury/engine/message-shapes/wireEdits.qk (a turn's record id is its row; integrations/desktop/screenshotRetention's retiring of older screenshots reads it)
+src/engine/system-prompt/composer.ts -> mercury/engine/system-prompt/systemPromptComposer.qk (composeSystemPrompt and its parts, under the name the folder's other files use)
+src/engine/system-prompt/systemPromptType.ts -> mercury/engine/system-prompt/systemPromptComposer.qk (folded: a system prompt is string[], the brand has nothing to carry here)
