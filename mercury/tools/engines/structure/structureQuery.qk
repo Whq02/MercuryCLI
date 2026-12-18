@@ -1,0 +1,656 @@
+const MAX_FILES_SCANNED = 3000
+const MAX_FILES_PARSED = 500
+const MAX_MATCH_TEXT = 400
+const DEFAULT_LIMIT = 50
+const MAX_LIMIT = 200
+const MAX_SOURCE_BYTES = 2000000
+const SKIP_DIRS = ["node_modules", ".git", "dist", "build", "out", "coverage", ".venv", "venv", "__pycache__", ".next", ".cache", "vendor"]
+const FUNCTION_VALUES = ["arrow_function", "function_expression", "generator_function"]
+const WITHIN_CLASS = ["class_declaration", "abstract_class_declaration", "class"]
+const WITHIN_FUNCTION = ["function_declaration", "generator_function_declaration", "function_signature", "arrow_function", "function_expression", "generator_function"]
+const LINE_BREAKS = ["\n", "\r", "\u{2028}", "\u{2029}"]
+
+type Seen = { at: int, kind: string, start: int, end: int, startRow: int, startColumn: int, endRow: int, endColumn: int, synthetic: bool }
+
+type Verdict = { matched: bool, name: string | null }
+
+type Found = { match: structureContracts.StructureMatch, seen: Seen }
+
+type Discovered = { files: string[], scanned: int, truncatedWalk: bool, readFailures: structureContracts.ParseFailure[] }
+
+type Scan = { matches: structureContracts.StructureMatch[], parsed: int, parseFailures: structureContracts.ParseFailure[], truncated: bool }
+
+type Located = { id: string, edits: structureTransform.Edit[], refuse: string }
+
+type Plan = { parseError: string, located: Located[] }
+
+type Explained = { parseError: string, ancestry: string[] | null }
+
+let grammarEngine: grammarFacility.LoadedEngine | null = null
+
+function matchesGlob(value: string, glob: string): bool {
+  if (!glob.includes("*")) {
+    return value == glob
+  }
+  const parts = glob.split("*")
+  if (!value.startsWith(parts[0])) {
+    return false
+  }
+  let at = parts[0].length
+  for (let k = 1; k < parts.length - 1; k += 1) {
+    const hit = value.indexOf(parts[k], at)
+    if (hit < 0 || broken(value.slice(at, hit))) {
+      return false
+    }
+    at = hit + parts[k].length
+  }
+  const last = parts[parts.length - 1]
+  const tail = value.length - last.length
+  return tail >= at && value.endsWith(last) && !broken(value.slice(at, tail))
+}
+
+function broken(gap: string): bool {
+  for (const b of LINE_BREAKS) {
+    if (gap.includes(b)) {
+      return true
+    }
+  }
+  return false
+}
+
+function admitsScannedFile(rel: string, globs: string[] | null): bool {
+  if (globs == null) {
+    return true
+  }
+  for (const g of globs) {
+    if (matchesGlob(rel, g)) {
+      return true
+    }
+  }
+  return false
+}
+
+function nodeFailure(denied: bool, call: string, path: string): string {
+  return denied ? `EACCES: permission denied, ${call} '${path}'` : `ENOENT: no such file or directory, ${call} '${path}'`
+}
+
+function walk(mut found: Discovered, root: string, dir: string, globs: string[] | null) uses files {
+  if (found.truncatedWalk) {
+    return
+  }
+  let entries: files.Entry[] = []
+  try {
+    entries = files.list(dir)
+  } catch (e: files.NotFound) {
+    const rel = structureScanPaths.posixRelative(root, dir)
+    found.readFailures.push({ file: rel == "" ? "." : rel, message: nodeFailure(false, "scandir", dir) })
+    return
+  } catch (e: files.Denied) {
+    const rel = structureScanPaths.posixRelative(root, dir)
+    found.readFailures.push({ file: rel == "" ? "." : rel, message: nodeFailure(true, "scandir", dir) })
+    return
+  }
+  entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+  for (const entry of entries) {
+    if (found.truncatedWalk) {
+      return
+    }
+    if (entry.name.startsWith(".")) {
+      continue
+    }
+    const full = paths.join(filesPath.style(), dir, entry.name)
+    let kind = entry.kind
+    if (kind == "link") {
+      try {
+        kind = files.stat(full).kind
+      } catch (e: files.NotFound) {
+        if (tsFacility.isSupportedSourceFile(entry.name)) {
+          found.readFailures.push({ file: structureScanPaths.posixRelative(root, full), message: nodeFailure(false, "stat", full) })
+        }
+        continue
+      } catch (e: files.Denied) {
+        found.readFailures.push({ file: structureScanPaths.posixRelative(root, full), message: nodeFailure(true, "stat", full) })
+        continue
+      }
+    }
+    if (kind == "folder") {
+      if (!SKIP_DIRS.includes(entry.name)) {
+        walk(found, root, full, globs)
+      }
+    } else if (kind == "file") {
+      found.scanned += 1
+      if (found.scanned > MAX_FILES_SCANNED) {
+        found.truncatedWalk = true
+        return
+      }
+      if (!tsFacility.isSupportedSourceFile(entry.name)) {
+        continue
+      }
+      const rel = structureScanPaths.posixRelative(root, full)
+      if (admitsScannedFile(rel, globs)) {
+        found.files.push(rel)
+      }
+    }
+  }
+}
+
+function discoverSourceFiles(root: string, fileGlobs: string[] | null): Discovered uses files {
+  let found: Discovered = { files: [], scanned: 0, truncatedWalk: false, readFailures: [] }
+  walk(found, root, root, structureScanPaths.normalizeFileGlobs(fileGlobs))
+  found.files.sort()
+  return found
+}
+
+function preFilterToken(query: structureContracts.StructureQuery): string | null {
+  for (const candidate of [query.name, query.callee, query.module, query.value]) {
+    if (candidate == null || candidate == "") {
+      continue
+    }
+    const literalHead = candidate.split("*")[0]
+    if (literalHead.length >= 3) {
+      return literalHead
+    }
+  }
+  return null
+}
+
+function ascii(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) >= 128) {
+      return false
+    }
+  }
+  return true
+}
+
+function units(text: string): int {
+  let count = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const b = text.charCodeAt(i)
+    if ((b & 0xc0) != 0x80) {
+      count += b >= 0xf0 ? 2 : 1
+    }
+  }
+  return count
+}
+
+function prefix(text: string, limit: int): string {
+  let count = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const b = text.charCodeAt(i)
+    if ((b & 0xc0) != 0x80) {
+      count += b >= 0xf0 ? 2 : 1
+      if (count > limit) {
+        return text.slice(0, i)
+      }
+    }
+  }
+  return text
+}
+
+function seen(tree: treesitter.Tree, i: int): Seen | null {
+  const n = tree.nodes[i]
+  const parent = n.parent < 0 ? "" : tree.nodes[n.parent].type
+  if (n.field == "left" && parent == "for_in_statement" && tsFacility.field(tree, n.parent, "kind") >= 0) {
+    return { at: i, kind: "VariableDeclaration", start: n.start, end: n.end, startRow: n.startRow, startColumn: n.startColumn, endRow: n.endRow, endColumn: n.endColumn, synthetic: true }
+  }
+  if (n.field == "parameter" && parent == "catch_clause") {
+    const typed = tsFacility.field(tree, n.parent, "type")
+    const last = typed < 0 ? n : tree.nodes[typed]
+    return { at: i, kind: "VariableDeclaration", start: n.start, end: last.end, startRow: n.startRow, startColumn: n.startColumn, endRow: last.endRow, endColumn: last.endColumn, synthetic: true }
+  }
+  const kind = tsFacility.kindOf(tree, i)
+  if (kind == "") {
+    return null
+  }
+  const first = tree.nodes[tsFacility.outermost(tree, i)]
+  let last = n
+  if ((n.type == "function_signature" || n.type == "abstract_method_signature" || n.type == "method_signature") && n.parent >= 0) {
+    const siblings = tree.nodes[n.parent].children
+    const next = siblings.indexOf(i) + 1
+    if (next < siblings.length && !tree.nodes[siblings[next]].named && tree.nodes[siblings[next]].type == ";") {
+      last = tree.nodes[siblings[next]]
+    }
+  }
+  return { at: i, kind, start: first.start, end: last.end, startRow: first.startRow, startColumn: first.startColumn, endRow: last.endRow, endColumn: last.endColumn, synthetic: false }
+}
+
+function nameNode(tree: treesitter.Tree, s: Seen): int {
+  const shape = tree.nodes[s.at].type
+  if (s.synthetic || shape == "shorthand_property_identifier") {
+    return s.at
+  }
+  if (shape == "pair") {
+    return tsFacility.field(tree, s.at, "key")
+  }
+  if (shape == "import_alias") {
+    return tsFacility.childOfType(tree, s.at, "identifier")
+  }
+  return tsFacility.field(tree, s.at, "name")
+}
+
+function wordOf(tree: treesitter.Tree, i: int): string {
+  const shape = tree.nodes[i].type
+  if (shape == "string") {
+    return tsFacility.cooked(tsFacility.textOf(tree, i))
+  }
+  return tsFacility.textOf(tree, i)
+}
+
+function nodeName(tree: treesitter.Tree, s: Seen): string | null {
+  const name = nameNode(tree, s)
+  return name < 0 ? null : wordOf(tree, name)
+}
+
+function named(q: structureContracts.StructureQuery, n: string | null): Verdict {
+  const wanted = q.name ?? ""
+  return { matched: wanted == "" || (n != null && matchesGlob(n, wanted)), name: n }
+}
+
+function anyNamed(names: string[], glob: string): bool {
+  for (const n of names) {
+    if (matchesGlob(n, glob)) {
+      return true
+    }
+  }
+  return false
+}
+
+function specifierNames(tree: treesitter.Tree, clause: int, specifier: string): string[] {
+  let names: string[] = []
+  for (const c of tree.nodes[clause].children) {
+    if (tree.nodes[c].type == specifier) {
+      const alias = tsFacility.field(tree, c, "alias")
+      const own = alias >= 0 ? alias : tsFacility.field(tree, c, "name")
+      if (own >= 0) {
+        names.push(wordOf(tree, own))
+      }
+    }
+  }
+  return names
+}
+
+function sourceOf(tree: treesitter.Tree, i: int): string {
+  const source = tsFacility.field(tree, i, "source")
+  return source >= 0 && tree.nodes[source].type == "string" ? tsFacility.cooked(tsFacility.textOf(tree, source)) : ""
+}
+
+function matchNode(tree: treesitter.Tree, s: Seen, q: structureContracts.StructureQuery): Verdict {
+  const select = q.select ?? ""
+  const unmatched: Verdict = { matched: false, name: null }
+  const wanted = q.name ?? ""
+  const node = tree.nodes[s.at]
+  if (select == "function") {
+    if (s.kind == "FunctionDeclaration") {
+      return named(q, nodeName(tree, s))
+    }
+    if (s.kind == "VariableDeclaration" && !s.synthetic) {
+      const value = tsFacility.field(tree, s.at, "value")
+      if (value >= 0 && FUNCTION_VALUES.includes(tree.nodes[value].type)) {
+        return named(q, nodeName(tree, s))
+      }
+    }
+    return unmatched
+  }
+  if (select == "class") {
+    return s.kind == "ClassDeclaration" || s.kind == "ClassExpression" ? named(q, nodeName(tree, s)) : unmatched
+  }
+  if (select == "interface") {
+    return s.kind == "InterfaceDeclaration" ? named(q, nodeName(tree, s)) : unmatched
+  }
+  if (select == "type-alias") {
+    return s.kind == "TypeAliasDeclaration" ? named(q, nodeName(tree, s)) : unmatched
+  }
+  if (select == "enum") {
+    return s.kind == "EnumDeclaration" ? named(q, nodeName(tree, s)) : unmatched
+  }
+  if (select == "method") {
+    return s.kind == "MethodDeclaration" ? named(q, nodeName(tree, s)) : unmatched
+  }
+  if (select == "variable") {
+    return s.kind == "VariableDeclaration" ? named(q, nodeName(tree, s)) : unmatched
+  }
+  if (select == "call") {
+    if (s.kind != "CallExpression") {
+      return unmatched
+    }
+    const callee = tsFacility.field(tree, s.at, "function")
+    if (callee < 0) {
+      return unmatched
+    }
+    const calleeText = tsFacility.textOf(tree, callee)
+    const glob = q.callee ?? ""
+    if ((glob != "" && !matchesGlob(calleeText, glob)) || (wanted != "" && !matchesGlob(calleeText, wanted))) {
+      return unmatched
+    }
+    return { matched: true, name: calleeText }
+  }
+  if (select == "import") {
+    if (s.kind != "ImportDeclaration") {
+      return unmatched
+    }
+    const spec = sourceOf(tree, s.at)
+    const moduleGlob = q.module ?? ""
+    if (moduleGlob != "" && !matchesGlob(spec, moduleGlob)) {
+      return unmatched
+    }
+    if (wanted != "") {
+      let names: string[] = []
+      const clause = tsFacility.childOfType(tree, s.at, "import_clause")
+      if (clause >= 0) {
+        for (const c of tree.nodes[clause].children) {
+          const shape = tree.nodes[c].type
+          if (shape == "identifier") {
+            names.push(tsFacility.textOf(tree, c))
+          } else if (shape == "named_imports") {
+            names = names.concat(specifierNames(tree, c, "import_specifier"))
+          } else if (shape == "namespace_import") {
+            const own = tsFacility.childOfType(tree, c, "identifier")
+            if (own >= 0) {
+              names.push(tsFacility.textOf(tree, own))
+            }
+          }
+        }
+      }
+      if (!anyNamed(names, wanted)) {
+        return unmatched
+      }
+    }
+    return { matched: true, name: spec }
+  }
+  if (select == "export") {
+    if (s.kind == "ExportDeclaration") {
+      const spec = sourceOf(tree, s.at)
+      const moduleGlob = q.module ?? ""
+      if (moduleGlob != "" && !matchesGlob(spec, moduleGlob)) {
+        return unmatched
+      }
+      if (wanted != "") {
+        const clause = tsFacility.childOfType(tree, s.at, "export_clause")
+        if (!anyNamed(clause < 0 ? [] : specifierNames(tree, clause, "export_specifier"), wanted)) {
+          return unmatched
+        }
+      }
+      return { matched: true, name: spec == "" ? null : spec }
+    }
+    if (s.kind == "ExportAssignment") {
+      return { matched: wanted == "" || matchesGlob("default", wanted), name: "default" }
+    }
+    if (!s.synthetic && tsFacility.exported(tree, s.at)) {
+      if (s.kind == "FirstStatement") {
+        let names: string[] = []
+        for (const c of node.children) {
+          if (tree.nodes[c].type == "variable_declarator") {
+            const own = tsFacility.field(tree, c, "name")
+            if (own >= 0) {
+              names.push(wordOf(tree, own))
+            }
+          }
+        }
+        if (wanted != "" && !anyNamed(names, wanted)) {
+          return unmatched
+        }
+        return { matched: true, name: names.join(", ") }
+      }
+      return named(q, nodeName(tree, s))
+    }
+    return unmatched
+  }
+  if (select == "property") {
+    return s.kind == "PropertyAssignment" || s.kind == "ShorthandPropertyAssignment" ? named(q, nodeName(tree, s)) : unmatched
+  }
+  if (select == "string") {
+    if (s.kind != "StringLiteral" && !(s.kind == "FirstTemplateToken" && (node.type == "template_string" || node.type == "template_literal_type"))) {
+      return unmatched
+    }
+    const text = tsFacility.cooked(tsFacility.textOf(tree, s.at))
+    const value = q.value ?? ""
+    if ((value != "" && !text.includes(value)) || (wanted != "" && !matchesGlob(text, wanted))) {
+      return unmatched
+    }
+    return { matched: true, name: prefix(text, 40) }
+  }
+  if (select == "jsx-element") {
+    let tag = -1
+    if (s.kind == "JsxElement") {
+      const open = tsFacility.field(tree, s.at, "open_tag")
+      tag = open < 0 ? -1 : tsFacility.field(tree, open, "name")
+    } else if (s.kind == "JsxSelfClosingElement") {
+      tag = tsFacility.field(tree, s.at, "name")
+    }
+    if (tag < 0) {
+      return unmatched
+    }
+    return named(q, tsFacility.textOf(tree, tag))
+  }
+  return unmatched
+}
+
+function withinOk(tree: treesitter.Tree, s: Seen, within: string): bool {
+  if (within == "") {
+    return true
+  }
+  const colon = within.indexOf(":")
+  const kindRaw = colon < 0 ? within : within.slice(0, colon)
+  const nameRaw = colon < 0 ? "" : within.slice(colon + 1)
+  let cur = tree.nodes[s.at].parent
+  while (cur >= 0) {
+    const shape = tree.nodes[cur].type
+    let hit = false
+    if (kindRaw == "class") {
+      hit = WITHIN_CLASS.includes(shape)
+    } else if (kindRaw == "function") {
+      hit = WITHIN_FUNCTION.includes(shape) || tsFacility.kindOf(tree, cur) == "MethodDeclaration"
+    } else if (kindRaw == "interface") {
+      hit = shape == "interface_declaration"
+    }
+    if (hit) {
+      if (colon < 0 || nameRaw == "") {
+        return true
+      }
+      let own = tsFacility.field(tree, cur, "name")
+      if (own < 0 && FUNCTION_VALUES.includes(shape) && tree.nodes[cur].field == "value" && tree.nodes[tree.nodes[cur].parent].type == "variable_declarator") {
+        own = tsFacility.field(tree, tree.nodes[cur].parent, "name")
+      }
+      if (own >= 0 && matchesGlob(wordOf(tree, own), nameRaw)) {
+        return true
+      }
+    }
+    cur = tree.nodes[cur].parent
+  }
+  return false
+}
+
+function matchId(relFile: string, start: int, end: int, kind: string, text: string): string {
+  return `sm-${hash.sha1Hex(`${relFile}:${start}:${end}:${kind}:${prefix(text, 200)}`).slice(0, 12)}`
+}
+
+function queryMatches(tree: treesitter.Tree, text: string, rel: string, query: structureContracts.StructureQuery, limit: int): Found[] {
+  const anchor = snapshotAnchor.mintFileAnchor(text)
+  const plain = ascii(text)
+  const within = query.within ?? ""
+  let found: Found[] = []
+  let stack = [0]
+  while (stack.length > 0 && found.length < limit) {
+    const i = stack[stack.length - 1]
+    stack.pop()
+    const s = seen(tree, i)
+    if (s != null) {
+      const verdict = matchNode(tree, s, query)
+      if (verdict.matched && withinOk(tree, s, within)) {
+        const nodeText = text.slice(s.start, s.end)
+        const start = plain ? s.start : units(text.slice(0, s.start))
+        const end = plain ? s.end : start + units(nodeText)
+        const name = verdict.name ?? ""
+        found.push({ match: { id: matchId(rel, start, end, s.kind, nodeText), file: rel, range: { startLine: s.startRow + 1, startCol: s.startColumn + 1, endLine: s.endRow + 1, endCol: s.endColumn + 1 }, kind: s.kind, text: units(nodeText) > MAX_MATCH_TEXT ? `${prefix(nodeText, MAX_MATCH_TEXT)}\u{2026}` : nodeText, context: `${name != "" ? `${name} \u{2014} ` : ""}${prefix(nodeText.split("\n")[0].trim(), 160)}`, anchor }, seen: s })
+      }
+    }
+    const children = tree.nodes[i].children
+    for (let k = children.length - 1; k >= 0; k -= 1) {
+      stack.push(children[k])
+    }
+  }
+  return found
+}
+
+door function scan(root: string, rels: string[], query: structureContracts.StructureQuery, limit: int): Scan uses files fails grammarFacility.Unavailable {
+  if (grammarEngine == null) {
+    grammarEngine = grammarFacility.loadGrammarEngine()
+  }
+  return scanWith(grammarEngine, root, rels, query, limit)
+}
+
+function scanWith(mut engine: grammarFacility.LoadedEngine, root: string, rels: string[], query: structureContracts.StructureQuery, limit: int): Scan uses files fails grammarFacility.Unavailable {
+  const preToken = preFilterToken(query)
+  let made: Scan = { matches: [], parsed: 0, parseFailures: [], truncated: false }
+  for (const rel of rels) {
+    if (made.matches.length >= limit || made.parsed >= MAX_FILES_PARSED) {
+      made.truncated = true
+      break
+    }
+    const full = paths.join(filesPath.style(), root, rel)
+    let text = ""
+    try {
+      text = files.read(full)
+    } catch (e: files.NotFound) {
+      made.parseFailures.push({ file: rel, message: nodeFailure(false, "open", full) })
+      continue
+    } catch (e: files.Denied) {
+      made.parseFailures.push({ file: rel, message: nodeFailure(true, "open", full) })
+      continue
+    }
+    if (text.length > MAX_SOURCE_BYTES || (preToken != null && !text.includes(preToken))) {
+      continue
+    }
+    made.parsed += 1
+    const parsed = tsFacility.parseSource(engine, full, text)
+    if (parsed.parseErrors.length > 0) {
+      made.parseFailures.push({ file: rel, message: parsed.parseErrors[0] })
+      continue
+    }
+    for (const hit of queryMatches(parsed.tree, text, rel, query, limit - made.matches.length)) {
+      made.matches.push(hit.match)
+    }
+  }
+  return made
+}
+
+door function parseErrorsOf(fileName: string, text: string): string[] fails grammarFacility.Unavailable {
+  if (grammarEngine == null) {
+    grammarEngine = grammarFacility.loadGrammarEngine()
+  }
+  return parseErrorsWith(grammarEngine, fileName, text)
+}
+
+function parseErrorsWith(mut engine: grammarFacility.LoadedEngine, fileName: string, text: string): string[] fails grammarFacility.Unavailable {
+  return tsFacility.parseSource(engine, fileName, text).parseErrors
+}
+
+door function plan(fileName: string, rel: string, text: string, query: structureContracts.StructureQuery, wanted: string[], transform: structureContracts.StructureTransform): Plan fails grammarFacility.Unavailable {
+  if (grammarEngine == null) {
+    grammarEngine = grammarFacility.loadGrammarEngine()
+  }
+  return planWith(grammarEngine, fileName, rel, text, query, wanted, transform)
+}
+
+function planWith(mut engine: grammarFacility.LoadedEngine, fileName: string, rel: string, text: string, query: structureContracts.StructureQuery, wanted: string[], transform: structureContracts.StructureTransform): Plan fails grammarFacility.Unavailable {
+  const parsed = tsFacility.parseSource(engine, fileName, text)
+  if (parsed.parseErrors.length > 0) {
+    return { parseError: parsed.parseErrors[0], located: [] }
+  }
+  let located: Located[] = []
+  let taken: string[] = []
+  for (const hit of queryMatches(parsed.tree, text, rel, query, text.length + 1)) {
+    if (wanted.includes(hit.match.id) && !taken.includes(hit.match.id)) {
+      taken.push(hit.match.id)
+      located.push(structureTransform.editsForMatch(parsed.tree, text, hit.seen, hit.match, transform))
+    }
+  }
+  return { parseError: "", located }
+}
+
+door function explain(fileName: string, rel: string, text: string, query: structureContracts.StructureQuery, id: string): Explained fails grammarFacility.Unavailable {
+  if (grammarEngine == null) {
+    grammarEngine = grammarFacility.loadGrammarEngine()
+  }
+  return explainWith(grammarEngine, fileName, rel, text, query, id)
+}
+
+function explainWith(mut engine: grammarFacility.LoadedEngine, fileName: string, rel: string, text: string, query: structureContracts.StructureQuery, id: string): Explained fails grammarFacility.Unavailable {
+  const parsed = tsFacility.parseSource(engine, fileName, text)
+  if (parsed.parseErrors.length > 0) {
+    return { parseError: parsed.parseErrors[0], ancestry: null }
+  }
+  for (const hit of queryMatches(parsed.tree, text, rel, query, text.length + 1)) {
+    if (hit.match.id != id) {
+      continue
+    }
+    let chain = [hit.seen.kind]
+    let cur = parsed.tree.nodes[hit.seen.at].parent
+    if (hit.seen.synthetic && cur >= 0 && parsed.tree.nodes[cur].type == "for_in_statement") {
+      chain = ["VariableDeclarationList", "VariableDeclaration"]
+    }
+    while (cur >= 0) {
+      chain = tsFacility.ancestorKinds(parsed.tree, cur).concat(chain)
+      cur = parsed.tree.nodes[cur].parent
+    }
+    return { parseError: "", ancestry: chain }
+  }
+  return { parseError: "", ancestry: null }
+}
+
+function queryJson(query: structureContracts.StructureQuery): string {
+  let fields: string[] = []
+  const select = query.select
+  if (select != null) {
+    fields.push(`"select":${json.stringify(select)}`)
+  }
+  const name = query.name
+  if (name != null) {
+    fields.push(`"name":${json.stringify(name)}`)
+  }
+  const callee = query.callee
+  if (callee != null) {
+    fields.push(`"callee":${json.stringify(callee)}`)
+  }
+  const moduleGlob = query.module
+  if (moduleGlob != null) {
+    fields.push(`"module":${json.stringify(moduleGlob)}`)
+  }
+  const value = query.value
+  if (value != null) {
+    fields.push(`"value":${json.stringify(value)}`)
+  }
+  const within = query.within
+  if (within != null) {
+    fields.push(`"within":${json.stringify(within)}`)
+  }
+  const globs = query.files
+  if (globs != null) {
+    fields.push(`"files":${json.stringify(globs)}`)
+  }
+  const limit = query.limit
+  if (limit != null) {
+    fields.push(`"limit":${limit}`)
+  }
+  return `{${fields.join(",")}}`
+}
+
+function runStructureQuery(root: string, query: structureContracts.StructureQuery): structureContracts.StructureQueryResult uses files, clock fails grammarFacility.Unavailable {
+  const started = clock.now()
+  const limit = math.min(math.max(query.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT)
+  const discovered = discoverSourceFiles(root, query.files ?? null)
+  const made = scan(root, discovered.files, query, limit)
+  const base = root.slice(root.lastIndexOf("/") + 1)
+  return {
+    id: `sq-${hash.sha1Hex(`{"query":${queryJson(query)},"root":${json.stringify(base)}}`).slice(0, 10)}`,
+    query,
+    root,
+    scanned: discovered.scanned,
+    parsed: made.parsed,
+    parseFailures: discovered.readFailures.concat(made.parseFailures).slice(0, 10),
+    matches: made.matches,
+    truncated: discovered.truncatedWalk || made.truncated,
+    elapsedMs: clock.now() - started
+  }
+}

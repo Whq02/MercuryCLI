@@ -1,0 +1,313 @@
+const SELECT_LANE_EXTS = [".js", ".jsx", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".tsx"]
+const GLOB_EXTENSION = regex.compile("(\\.[A-Za-z0-9]+)\\z", "")
+
+type Ran = { result: string, outcome: dialog.ToolEffectOutcome, changedPaths: string[] | null, previewId: string, changeView: json.Value }
+
+function ran(result: string, outcome: dialog.ToolEffectOutcome): Ran {
+  return { result, outcome, changedPaths: null, previewId: "", changeView: null }
+}
+
+function changeViewFromPreview(preview: structureContracts.StructurePreview, state: string, clean: int, failed: int): json.Value {
+  let rows: json.Value[] = []
+  for (const f of preview.files) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("file", f.file)
+    row.set("hunks", wirecore.parse(json.stringify(f.hunks)))
+    if (f.omittedHunks > 0) {
+      row.set("omittedHunks", f.omittedHunks)
+    }
+    row.set("changedLines", f.changedLines)
+    rows.push({ kind: "map", map: row })
+  }
+  let diagnostics: Map<string, json.Value> = new Map()
+  if (state == "applied") {
+    diagnostics.set("clean", clean)
+    diagnostics.set("failed", failed)
+  } else {
+    diagnostics.set("planned", preview.diagnosticsPlanned.length)
+  }
+  let view: Map<string, json.Value> = new Map()
+  view.set("state", state)
+  view.set("action", preview.transform.action)
+  view.set("files", { kind: "list", list: rows })
+  view.set("matchCount", preview.matchCount)
+  view.set("diagnostics", { kind: "map", map: diagnostics })
+  view.set("refs", { kind: "list", list: [`mercury://structure/preview/${preview.id}`] })
+  return { kind: "map", map: view }
+}
+
+failure Lacking { error: string }
+
+function transformFrom(input: StructureTool.Input): structureContracts.StructureTransform fails Lacking {
+  const action = input.action ?? ""
+  const replacement = input.replacement
+  const to = input.to ?? ""
+  if (action == "replace") {
+    if (replacement == null) {
+      fail Lacking { error: "replace needs replacement" }
+    }
+    return { action: "replace", replacement }
+  }
+  if (action == "insert-before" || action == "insert-after") {
+    if (replacement == null) {
+      fail Lacking { error: `${action} needs replacement (the inserted text \u{2014} lands on its own line at the symbol boundary)` }
+    }
+    return action == "insert-before" ? { action: "insert-before", text: replacement } : { action: "insert-after", text: replacement }
+  }
+  if (action == "rename") {
+    if (to == "") {
+      fail Lacking { error: "rename needs to" }
+    }
+    return { action: "rename", to }
+  }
+  if (action == "remove") {
+    return { action: "remove" }
+  }
+  if (action == "replace-import") {
+    const module = input.newModule ?? ""
+    if (module == "") {
+      fail Lacking { error: "replace-import needs newModule" }
+    }
+    return { action: "replace-import", module }
+  }
+  if (action == "replace-callee") {
+    if (to == "") {
+      fail Lacking { error: "replace-callee needs to" }
+    }
+    return { action: "replace-callee", to }
+  }
+  if (action == "set-value") {
+    const value = input.newValue
+    if (value == null) {
+      fail Lacking { error: "set-value needs newValue" }
+    }
+    return { action: "set-value", value }
+  }
+  fail Lacking { error: "preview needs action (replace \u{b7} rename \u{b7} remove \u{b7} replace-import \u{b7} replace-callee \u{b7} set-value)" }
+}
+
+function latestQueryId(owner: string): string | null {
+  const all = structureStore.listQueries(owner)
+  return all.length > 0 ? all[all.length - 1].id : null
+}
+
+function describeQueryResult(r: structureContracts.StructureQueryResult): string {
+  let lines = [`${r.id}: ${r.matches.length} match(es) \u{b7} parsed ${r.parsed}/${r.scanned} scanned \u{b7} ${r.elapsedMs}ms${r.truncated ? " \u{b7} TRUNCATED (narrow with files/limit)" : ""}`]
+  for (const m of r.matches.slice(0, 30)) {
+    lines.push(`  ${m.id} ${m.file}:${m.range.startLine}:${m.range.startCol} [${m.kind}] ${m.context}`)
+  }
+  if (r.matches.length > 30) {
+    lines.push(`  \u{2026} +${r.matches.length - 30} more (mercury://structure/query/${r.id})`)
+  }
+  for (const f of r.parseFailures) {
+    lines.push(`  PARSE-FAIL ${f.file}: ${f.message}`)
+  }
+  lines.push(`record: mercury://structure/query/${r.id}`)
+  return lines.join("\n")
+}
+
+function runOp(input: StructureTool.Input, owner: string, root: string): Ran uses files, shell, clock, random {
+  if (input.op == "query") {
+    let query: structureContracts.StructureQuery = {}
+    const select = input.select
+    if (select != null) {
+      query.select = select
+    }
+    const name = input.name
+    if (name != null) {
+      query.name = name
+    }
+    const callee = input.callee
+    if (callee != null) {
+      query.callee = callee
+    }
+    const module = input.module
+    if (module != null) {
+      query.module = module
+    }
+    const value = input.value
+    if (value != null) {
+      query.value = value
+    }
+    const within = input.within
+    if (within != null) {
+      query.within = within
+    }
+    const globs = input.files
+    if (globs != null) {
+      query.files = globs
+    }
+    const limit = input.limit
+    if (limit != null) {
+      query.limit = math.floor(limit)
+    }
+    const result = structureQuery.runStructureQuery(root, query) catch (e: grammarFacility.Unavailable) {
+      return ran(e.note, "failed")
+    }
+    structureStore.rememberQuery(owner, result)
+    return ran(describeQueryResult(result), result.matches.length > 0 ? "succeeded" : "no-change")
+  }
+  if (input.op == "preview") {
+    const queryId = input.queryId ?? latestQueryId(owner)
+    if (queryId == null || queryId == "") {
+      return ran("no query recorded \u{2014} op:\"query\" first", "failed")
+    }
+    const queryResult = structureStore.getQuery(owner, queryId)
+    if (queryResult == null) {
+      return ran(`no query '${queryId}' in this conversation \u{2014} re-query`, "failed")
+    }
+    const transform = transformFrom(input) catch (e: Lacking) {
+      return ran(e.error, "failed")
+    }
+    const preview = structureTransform.buildPreview(owner, queryResult, input.matchIds ?? null, transform) catch (e: structureTransform.PreviewRefused) {
+      return ran(`preview refused: ${e.reason}`, "failed")
+    }
+    let lines = [`${preview.id} [proposed] ${preview.transform.action} \u{2014} ${preview.matchCount} match(es) \u{b7} ${preview.files.length} file(s) \u{b7} ~${preview.totalChangedLines} changed line(s)`]
+    for (const f of preview.files) {
+      let pairs: string[] = []
+      for (let i = 0; i < f.before.length; i += 1) {
+        pairs.push(`    - ${f.before[i]}\n    + ${i < f.after.length ? f.after[i] : ""}`)
+      }
+      lines.push(`  ${f.file}: ${f.edits.length} edit(s), ~${f.changedLines} line(s)\n${pairs.join("\n")}${f.edits.length > f.before.length ? `\n    \u{2026} +${f.edits.length - f.before.length} more edit(s) in this file, not shown \u{2014} apply writes all ${f.edits.length}` : ""}`)
+    }
+    lines.push(`diagnostics planned post-apply: ${preview.diagnosticsPlanned.join(", ")}`)
+    lines.push(`NOTHING written \u{2014} apply with op:"apply" previewId:"${preview.id}" (stale-safe: refuses if files change first)`)
+    lines.push(`record: mercury://structure/preview/${preview.id}`)
+    return { result: lines.join("\n"), outcome: "succeeded", changedPaths: null, previewId: preview.id, changeView: changeViewFromPreview(preview, "proposed", 0, 0) }
+  }
+  if (input.op == "apply") {
+    const previewId = input.previewId ?? ""
+    if (previewId == "") {
+      return ran("apply needs previewId (sp-\u{2026})", "failed")
+    }
+    const target = structureStore.getPreview(owner, previewId)
+    const outcome = structureTransform.applyPreview(owner, previewId) catch (e: structureTransform.ApplyRefused) {
+      return ran(`apply refused [${e.code}]: ${e.reason}`, "failed")
+    }
+    let lines = [`${previewId} APPLIED \u{2014} ${outcome.changedPaths.length} file(s) written, re-read verified`, "post-apply parse diagnostics:"]
+    let clean = 0
+    for (const d of outcome.diagnostics) {
+      lines.push(`  ${d.ok ? "clean" : "FAIL "} ${d.file}${d.message != "" ? ` \u{2014} ${d.message}` : ""}`)
+      if (d.ok) {
+        clean += 1
+      }
+    }
+    const note = outcome.preview.note
+    lines.push(`evidence: ${outcome.evidenceRefs.length > 0 ? outcome.evidenceRefs.join(" \u{b7} ") : "none"}${note != null ? ` \u{2014} ${note}` : ""}`)
+    lines.push(`record: mercury://structure/preview/${previewId} (receipt + transaction refs attach at the exactly-once seam)`)
+    return { result: lines.join("\n"), outcome: "succeeded", changedPaths: outcome.changedPaths, previewId, changeView: target == null ? null : changeViewFromPreview(target, "applied", clean, outcome.diagnostics.length - clean) }
+  }
+  const queryId = input.queryId ?? latestQueryId(owner)
+  const queryResult = queryId == null || queryId == "" ? null : structureStore.getQuery(owner, queryId)
+  if (queryResult == null) {
+    return ran("explain needs a recorded query (op:\"query\" first)", "failed")
+  }
+  const wanted = input.matchId ?? ""
+  let match: structureContracts.StructureMatch | null = null
+  for (const m of queryResult.matches) {
+    if (m.id == wanted) {
+      match = m
+      break
+    }
+  }
+  if (match == null) {
+    return ran(`no match '${wanted}' in ${queryResult.id}`, "failed")
+  }
+  const full = paths.join(filesPath.style(), queryResult.root, match.file)
+  let text = ""
+  try {
+    text = files.read(full)
+  } catch (e: files.NotFound) {
+    return ran(`${match.file}: unreadable \u{2014} ${structureQuery.nodeFailure(false, "open", full)}`, "failed")
+  } catch (e: files.Denied) {
+    return ran(`${match.file}: unreadable \u{2014} ${structureQuery.nodeFailure(true, "open", full)}`, "failed")
+  }
+  const explained = structureQuery.explain(full, match.file, text, queryResult.query, match.id) catch (e: grammarFacility.Unavailable) {
+    return ran(e.note, "failed")
+  }
+  if (explained.parseError != "") {
+    return ran(`${match.file}: no longer parses (${explained.parseError}) \u{2014} re-query`, "failed")
+  }
+  const ancestry = explained.ancestry
+  if (ancestry == null) {
+    return ran(`${match.id} no longer reproduces \u{2014} the file changed since the query; re-query`, "failed")
+  }
+  return ran([`${match.id} ${match.file}:${match.range.startLine}:${match.range.startCol}`, `kind: ${match.kind}`, `ancestry: ${ancestry.join(" \u{2192} ")}`, `text: ${match.text.split("\n").slice(0, 6).join("\n      ")}`].join("\n"), "no-change")
+}
+
+function validateInput(input: StructureTool.Input, offered: string[]): string uses shell {
+  const globs = input.files ?? []
+  for (const file of globs) {
+    const pathRefusal = filesPath.controlCharacterPathRefusal(file)
+    if (pathRefusal != null) {
+      return pathRefusal
+    }
+  }
+  if (!structureContracts.structureEnabled()) {
+    return "the structural plane is disabled (MERCURY_STRUCTURE=0)"
+  }
+  if (input.op == "query" && (input.select ?? "") == "") {
+    return `query requires select: ${structureContracts.STRUCTURE_SELECTS.join(" \u{b7} ")}`
+  }
+  if (input.op == "query" && globs.length > 0) {
+    let foreign = 0
+    for (const glob of globs) {
+      const found = regex.find(GLOB_EXTENSION, glob, 0)
+      if (found != null && !SELECT_LANE_EXTS.includes(glob.slice(found.start, found.end).toLowerCase())) {
+        foreign += 1
+      }
+    }
+    if (foreign == globs.length) {
+      return `Structure reads only .js .jsx .mjs .cjs .ts .mts .cts .tsx files, and every files glob here ends in another extension (${globs.join(", ")})${offered.includes("AstSearch") ? ". For another language call AstSearch with lang; a symbol by name is its declaration: {\"pattern\": \"def process_order($$$ARGS): $$$BODY\", \"lang\": \"python\"}." : "; this session offers no structural search for other languages."}`
+    }
+  }
+  if (input.op == "preview" && (input.action ?? "") == "") {
+    return "preview requires action: replace \u{b7} rename \u{b7} remove \u{b7} insert-before \u{b7} insert-after \u{b7} replace-import \u{b7} replace-callee \u{b7} set-value"
+  }
+  if (input.op == "apply" && (input.previewId ?? "") == "") {
+    return "apply requires previewId \u{2014} the sp-\u{2026} id a preview returned"
+  }
+  if (input.op == "explain" && (input.matchId ?? "") == "") {
+    return "explain requires matchId \u{2014} an sm-\u{2026} id from a query result"
+  }
+  return ""
+}
+
+function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult {
+  if (wirecore.text(given, "op") != "apply") {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  const previewId = wirecore.text(given, "previewId")
+  const message = `Structure apply${previewId != "" ? ` ${previewId}` : ""} (writes the previewed multi-file transformation)`
+  return { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
+}
+
+function structureCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
+  const input = json.parse<StructureTool.Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const invalid = validateInput(input, use.offered)
+  if (invalid != "") {
+    fail tools.Refused { why: invalid }
+  }
+  const startedAt = clock.now()
+  const op = runOp(input, resolveOwner.processOwnerForLane(use.seat == "" ? null : use.seat), filesCwd.getCwd(use.seat))
+  let output: Map<string, json.Value> = new Map()
+  output.set("op", input.op)
+  output.set("result", op.result)
+  output.set("outcome", op.outcome)
+  const changedPaths = op.changedPaths
+  if (changedPaths != null) {
+    output.set("changedPaths", wirecore.parse(json.stringify(changedPaths)))
+  }
+  if (op.changeView != null) {
+    output.set("changeView", op.changeView)
+  }
+  let effect = tool.effect(op.outcome, `structure.${input.op}`, changedPaths ?? [], op.result, startedAt)
+  if (op.previewId != "") {
+    let details: Map<string, json.Value> = new Map()
+    details.set("previewId", op.previewId)
+    effect = { ...effect, details: { kind: "map", map: details } }
+  }
+  return { kind: "result", id: use.id, text: op.result, failed: false, toolUseResult: { kind: "map", map: output }, effect }
+}

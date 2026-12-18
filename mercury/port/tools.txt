@@ -404,7 +404,7 @@ src/tools/shell/leaseTargets.ts -> mercury/tools/shell/leaseTargets.qk (not port
 src/tools/engines/structure/pattern.ts -> mercury/tools/engines/structure/structurePattern.qk
 src/tools/engines/structure/polyglotQuery.ts -> mercury/tools/engines/structure/polyglotQuery.qk
 src/tools/engines/structure/scanPaths.ts -> mercury/tools/engines/structure/structureScanPaths.qk
-src/tools/engines/structure/contracts.ts -> mercury/tools/engines/structure/structureContracts.qk (the flags; Structure's types come with the Structure tool)
+src/tools/engines/structure/contracts.ts -> mercury/tools/engines/structure/structureContracts.qk
 src/tools/engines/structure/ast-patterns/languages.ts -> mercury/tools/engines/structure/ast-patterns/astLanguages.qk
 src/tools/engines/structure/ast-patterns/scope.ts -> mercury/tools/engines/structure/ast-patterns/astScope.qk
 src/tools/engines/structure/ast-patterns/search.ts -> mercury/tools/engines/structure/ast-patterns/astPatternSearch.qk
@@ -427,7 +427,7 @@ src/tools/engines/structure/astPatterns.ts -> mercury/tools/engines/structure/as
 src/tools/engines/structure/ast-patterns/rewriteParts.ts -> mercury/tools/engines/structure/ast-patterns/astRewriteParts.qk
 src/tools/engines/structure/ast-patterns/singleRewrite.ts -> mercury/tools/engines/structure/ast-patterns/astSingleRewrite.qk (releaseCompiled has nothing to free here)
 src/tools/engines/structure/ast-patterns/batchRewrite.ts -> mercury/tools/engines/structure/ast-patterns/astBatchRewrite.qk
-src/tools/engines/structure/transform.ts -> mercury/tools/engines/structure/structureTransform.qk (Edit, digestOf, lineExtendedRange, applyEdits; Structure's transforms come with the Structure tool)
+src/tools/engines/structure/transform.ts -> mercury/tools/engines/structure/structureTransform.qk
 src/tools/ast-edit/AstEditTool.ts -> mercury/tools/ast-edit/AstEditTool.qk
 src/tools/ast-edit/call.ts -> mercury/tools/ast-edit/astEditCall.qk
 src/tools/ast-edit/prompt.ts -> mercury/prompts.qk (astEditDescription)
@@ -439,3 +439,10 @@ src/tools/read/jsonQueryRuntime.ts -> mercury/tools/read/jsonQueryRuntime.qk (wi
 src/tools/read/jsonQueryOutput.ts -> mercury/tools/read/jsonQueryOutput.qk
 src/tools/read/jsonQuerySource.ts -> mercury/tools/read/jsonQuerySource.qk (a remote source waits for platform/remote-files/bridge remoteCopy)
 src/tools/read/jsonQueryProvenance.ts -> mercury/tools/read/jsonQueryProvenance.qk
+src/tools/structure/StructureTool.ts -> mercury/tools/structure/StructureTool.qk
+src/tools/structure/call.ts -> mercury/tools/structure/structureCall.qk (apply's lease check waits for crew/leases)
+src/tools/kit/meta/structure.ts -> mercury/tools/structure/StructureTool.qk (folded)
+src/tools/kit/names/structure.ts -> mercury/tools/kit/names/namesStructure.qk
+src/tools/engines/structure/query.ts -> mercury/tools/engines/structure/structureQuery.qk (on tree-sitter's typescript and tsx grammars, not the TypeScript compiler: a file that doesn't parse is named with the grammar's `line:col syntax error` where today's gives the compiler's message, and the two parsers can disagree on whether a file parses)
+src/tools/engines/structure/tsFacility.ts -> mercury/tools/engines/structure/tsFacility.qk (tree-sitter nodes read as today's kinds, ranges and names; explain's ancestry gives a node with no kind in its table the tree-sitter type in PascalCase)
+src/tools/engines/structure/store.ts -> mercury/tools/engines/structure/structureStore.qk

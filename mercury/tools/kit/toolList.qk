@@ -50,6 +50,7 @@ const TOOLS: tool.Tool[] = [
   DocumentTool.TOOL,
   AstSearchTool.TOOL,
   AstEditTool.TOOL,
+  StructureTool.TOOL,
   WebFetchTool.TOOL,
   WebSearchTool.TOOL,
   ProviderSearchTool.TOOL,

@@ -5,3 +5,42 @@ function structureEnabled(): bool uses shell {
 function structurePolyglotEnabled(): bool uses shell {
   return structureEnabled() && !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_STRUCTURE_POLYGLOT"))
 }
+
+const STRUCTURE_SELECTS = ["function", "class", "interface", "type-alias", "enum", "method", "variable", "call", "import", "export", "property", "string", "jsx-element"]
+
+type StructureQuery = { select?: string, name?: string, callee?: string, module?: string, value?: string, within?: string, files?: string[], limit?: int }
+
+type StructureRange = { startLine: int, startCol: int, endLine: int, endCol: int }
+
+type StructureMatch = { id: string, file: string, range: StructureRange, kind: string, text: string, context: string, anchor: string, language?: string }
+
+type ParseFailure = { file: string, message: string }
+
+type StructureQueryResult = { id: string, query: StructureQuery, root: string, scanned: int, parsed: int, parseFailures: ParseFailure[], matches: StructureMatch[], truncated: bool, elapsedMs: int }
+
+type StructureTransform = { action: "replace" | "rename" | "remove" | "replace-import" | "replace-callee" | "set-value" | "insert-before" | "insert-after", replacement?: string, to?: string, module?: string, value?: string, text?: string }
+
+type StructureFileEdit = { file: string, edits: structureTransform.Edit[], before: string[], after: string[], digest: string, anchor: string, changedLines: int, hunks: diff.StructuredPatchHunk[], omittedHunks: int }
+
+type PreviewState = "proposed" | "applied" | "stale" | "cancelled" | "failed"
+
+type StructurePreview = {
+  id: string,
+  lane: string,
+  createdAt: int,
+  state: PreviewState,
+  root: string,
+  queryId: string,
+  matchIds: string[],
+  transform: StructureTransform,
+  files: StructureFileEdit[],
+  matchCount: int,
+  totalChangedLines: int,
+  diagnosticsPlanned: string[],
+  appliedAt?: int,
+  changedPaths?: string[],
+  transactionRef?: string,
+  receiptRef?: string,
+  evidenceRefs?: string[],
+  note?: string
+}
