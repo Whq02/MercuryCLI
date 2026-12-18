@@ -87,7 +87,7 @@ src/daemon/concourse-workers/admission.ts -> mercury/daemon/concourse-workers/co
 src/daemon/runner/boot/catalogueModels.ts -> mercury/daemon/runner/boot/catalogueModels.qk (missing: each entry's effort levels and adaptive thinking)
 src/daemon/concourse-workers/concourseLifecycle.ts -> mercury/daemon/concourse-workers/concourseLifecycle.qk
 src/daemon/concourse-workers/settle.ts -> mercury/daemon/concourse-workers/settle.qk (NotYet inside: reaping a settled session's worktree)
-src/daemon/concourse-workers/park.ts -> mercury/daemon/concourse-workers/park.qk (missing: retiring through the runner's fence, ending runners left without a host)
+src/daemon/concourse-workers/park.ts -> mercury/daemon/concourse-workers/park.qk (missing: completing a fenced retirement at a runner's exit, a requested park retired through the fence, ending runners left without a host)
 src/daemon/concourse-workers/collisions.ts -> mercury/daemon/concourse-workers/collisions.qk
 src/daemon/concourse-workers/workerRecon.ts -> mercury/daemon/concourse-workers/workerRecon.qk
 src/daemon/concourse-workers/concourseWorkers.ts -> not needed: a file of re-exports
@@ -97,7 +97,7 @@ src/daemon/session-seat/sessionSeat.ts -> not needed: it only re-exports; caller
 src/daemon/switchboard/runnerArgv.ts -> mercury/daemon/switchboard/runnerArgv.qk
 src/daemon/switchboard/spawnSwitches.ts -> mercury/daemon/switchboard/spawnSwitches.qk
 src/daemon/switchboard/launchAuthority.ts -> mercury/daemon/switchboard/launchAuthority.qk
-src/daemon/run/concourseControl.ts -> mercury/daemon/run/concourseControl.qk (NotYet inside: the session-seat verbs backgroundShell and sendNow, archiving a chat whose runner is live; missing: the applied-ops ledger, retiring an idle runner through its fence)
+src/daemon/run/concourseControl.ts -> mercury/daemon/run/concourseControl.qk (NotYet inside: the session-seat verbs backgroundShell and sendNow; missing: the applied-ops ledger, retiring an idle runner through its fence)
 src/daemon/control/directoryIdentity.ts -> mercury/daemon/control/directoryIdentity.qk
 src/daemon/session-seat/state.ts -> mercury/daemon/session-seat/seatState.qk
 src/daemon/session-seat/door.ts -> mercury/daemon/session-seat/seatDoor.qk
@@ -134,7 +134,7 @@ src/daemon/runner/resumeHydration.ts -> mercury/daemon/runner/resumeHydration.qk
 src/daemon/runner/mcpArms.ts -> mercury/daemon/runner/mcpArms.qk
 src/daemon/concourse-workers/reactivate.ts -> mercury/daemon/concourse-workers/reactivate.qk (missing: the warm claim; a parked session always comes back on a cold runner)
 src/daemon/concourse-workers/revive.ts -> mercury/daemon/concourse-workers/revive.qk
-src/daemon/concourse-workers/archive.ts -> mercury/daemon/concourse-workers/archive.qk (NotYet inside: a chat whose runner is live, waits for park's retireConcourseSession)
+src/daemon/concourse-workers/archive.ts -> mercury/daemon/concourse-workers/archive.qk
 src/daemon/runner/boot/markSessionPosture.ts -> mercury/daemon/runner/runLaunch.qk (folded: the kind from MERCURY_SESSION_KIND, the mode and rules at boot; --max-time is budgetGuard's)
 src/daemon/run/saturn.ts -> mercury/daemon/run/armSaturn.qk (pulsed on the daemon's beat; a plane another daemon serves and a handover's held runners are not told apart until daemon/control/handover; the sign-in reads are fresh at each call)
 src/daemon/runner/boot/openWireDoor.ts -> mercury/daemon/runner/runLaunch.qk (folded: the peer and the schedule edit door; the cloud seat ask door and the editor's tool door are not ported yet)

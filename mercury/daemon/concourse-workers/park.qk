@@ -24,6 +24,198 @@ function clearParkIntent(runnerId: string, token: string) uses files, shell, clo
   })
 }
 
+type ConcourseRetireOutcome = { outcome: "parked" | "refused", runnerId: string, reason: string, fenced: bool }
+
+const QUIESCE_ANSWER_DEADLINE_MS = 10000
+
+let intents: Map<string, "saved" | "failed"> = new Map()
+
+door function intentOf(runnerId: string): "saved" | "failed" | null {
+  return intents.get(runnerId)
+}
+
+door function noteIntent(runnerId: string, state: "saved" | "failed") {
+  intents.set(runnerId, state)
+}
+
+door function forgetIntent(runnerId: string) {
+  intents.delete(runnerId)
+}
+
+function retirementFenced(runnerId: string): bool {
+  return runnerQuiescence.fenced(runnerId)
+}
+
+function retirementRefusal(rec: concourseRecord.ConcourseWorkerRecordV1): string | null uses shell {
+  if (rec.endedAt != null) {
+    return "the session already ended"
+  }
+  if (rec.parkedAt != null) {
+    return "the session is already parked"
+  }
+  if (rec.stoppedAt != null) {
+    return "the session is stopped"
+  }
+  if (rec.attachedAt != null) {
+    return "a terminal is attached to the session"
+  }
+  if (concourseRecord.turnInFlightOf(rec)) {
+    return "a turn is in flight"
+  }
+  return workerIdentity.workerPidAlive(rec) ? null : "the runner is not alive"
+}
+
+function quiesceSessionRunner(runnerId: string, request: runnerQuiescence.QuiescenceRequest): runnerQuiescence.QuiescenceAnswer uses clock {
+  let params: Map<string, json.Value> = new Map()
+  params.set("action", request.action)
+  params.set("token", request.token)
+  const asked = seatDoor.askSeat(runnerId, "session/quiesce", { kind: "map", map: params }, `quiesce ${request.action}`, QUIESCE_ANSWER_DEADLINE_MS)
+  if (!asked.ok) {
+    return { ok: false, token: request.token, phase: "", reason: asked.failure.words }
+  }
+  const phase = wirecore.text(asked.result, "phase")
+  if (wirecore.text(asked.result, "token") != request.token || (phase != "prepared" && phase != "committed" && phase != "cancelled")) {
+    return { ok: false, token: request.token, phase: "", reason: "the runner answered with another token or phase" }
+  }
+  return { ok: true, token: request.token, phase: phase == "prepared" ? "prepared" : phase == "committed" ? "committed" : "cancelled", reason: "" }
+}
+
+function recordOf(runnerId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell {
+  const held = concourseStore.readSessionWorkers() catch {
+    return null
+  }
+  return held.get(runnerId)
+}
+
+function exited(runnerId: string): bool uses files, shell {
+  const now = recordOf(runnerId)
+  return !roster.has(runnerId).alive && !(now != null && workerIdentity.workerPidAlive(now))
+}
+
+function retireConcourseSession(sessionId: string, by: string, reason: string | null, requestStands: bool): ConcourseRetireOutcome uses files, shell, screen, network, clock, random, secrets {
+  const held = concourseStore.readSessionWorkers() catch {
+    return { outcome: "refused", runnerId: "", reason: "unknown-session", fenced: false }
+  }
+  const rec = held.values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  if (rec == null) {
+    return { outcome: "refused", runnerId: "", reason: "unknown-session", fenced: false }
+  }
+  const runnerId = rec.runnerId
+  if (runnerQuiescence.fenceOf(runnerId).phase != "open") {
+    const standing = runnerQuiescence.demand(runnerId)
+    return { outcome: standing.outcome, runnerId, reason: standing.reason, fenced: standing.fenced }
+  }
+  const requestedAt = rec.parkRequestedAt
+  const pid = rec.pid
+  forgetIntent(runnerId)
+  const effects: runnerQuiescence.FenceEffects = {
+    request: request => quiesceSessionRunner(runnerId, request),
+    refusal: () => {
+      try {
+        if (intentOf(runnerId) == "failed") {
+          return "its record could not be saved"
+        }
+        const now = recordOf(runnerId)
+        if (now == null) {
+          return "the record vanished"
+        }
+        if (requestStands) {
+          if (now.parkRequestedAt == null || now.parkRequestedAt != requestedAt) {
+            return "the park request was withdrawn"
+          }
+          if (stopOutranksPark(now)) {
+            return "a stop is in progress"
+          }
+        }
+        return retirementRefusal(now)
+      } catch {
+        return "the record could not be read"
+      }
+    },
+    persistIntent: token => {
+      try {
+        let saved = false
+        concourseStore.updateConcourseWorkers(workers => {
+          let next = workers
+          const w = next.get(runnerId)
+          if (w != null && w.pid == pid && w.parkIntent == null) {
+            next.set(runnerId, concourseRecord.intendPark(w, token, by, reason, clock.now()))
+            saved = true
+          }
+          return next
+        })
+        noteIntent(runnerId, saved ? "saved" : "failed")
+      } catch {
+        noteIntent(runnerId, "failed")
+      }
+    },
+    clearIntent: token => {
+      try {
+        if (intentOf(runnerId) == "saved") {
+          clearParkIntent(runnerId, token)
+        }
+      } catch {
+        return
+      }
+    },
+    expectExit: expected => {
+      roster.expectExit(runnerId, expected)
+    },
+    observeExit: () => {
+      try {
+        const until = clock.now() + RETIREMENT_EXIT_WAIT_MS
+        while (!exited(runnerId)) {
+          if (clock.now() >= until) {
+            return false
+          }
+          clock.sleep(50)
+        }
+        return true
+      } catch {
+        return false
+      }
+    },
+    persistParked: token => {
+      try {
+        concourseStore.updateConcourseWorkers(workers => {
+          let next = workers
+          const w = next.get(runnerId)
+          const intent = w?.parkIntent
+          if (w != null && intent != null && intent.token == token) {
+            next.set(runnerId, concourseRecord.stampParked(w, intent.by, intent.reason, clock.now()))
+          }
+          return next
+        })
+      } catch {
+        return
+      }
+    }
+  }
+  const result = runnerQuiescence.retire(runnerId, oauthLifecycle.uuid(random.bytes(16)).split("-").join(""), effects)
+  forgetIntent(runnerId)
+  if (!runnerQuiescence.fenced(runnerId)) {
+    runnerQuiescence.dropFence(runnerId)
+  }
+  if (result.outcome == "parked") {
+    return { outcome: "parked", runnerId, reason: "", fenced: false }
+  }
+  if (!requestStands) {
+    try {
+      concourseStore.updateConcourseWorkers(workers => {
+        let next = workers
+        const w = next.get(runnerId)
+        if (w != null && w.parkedAt == null) {
+          next.set(runnerId, { ...w, parkRefused: { reason: result.reason, at: clock.now(), by } })
+        }
+        return next
+      })
+    } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+      debugLog.logForDebugging(`[concourse] ${runnerId}: the refused park (${result.reason}) was not stamped on its record: ${e.words}`, "warn")
+    }
+  }
+  return { outcome: "refused", runnerId, reason: result.reason, fenced: result.fenced }
+}
+
 function parkConcourseSession(sessionId: string, by: string, reason: string | null, afterTurn: bool): ConcourseParkOutcome uses files, shell, screen, network, clock, random, secrets {
   let out: ConcourseParkOutcome = { outcome: "refused", runnerId: "", released: false, reason: "unknown-session", detail: "" }
   let toEnd: concourseRecord.ConcourseWorkerRecordV1 | null = null
