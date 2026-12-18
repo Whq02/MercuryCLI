@@ -19,7 +19,7 @@ function pruned(pastes: Map<int, configSchema.PastedContent>, text: string): Map
   return kept
 }
 
-function deferredSpaced(before: composer.Composer, after: composer.Composer): composer.Composer {
+function deferredSpaced(before: useComposerState.Composer, after: useComposerState.Composer): useComposerState.Composer {
   if (!after.deferredSpace) {
     return after
   }
@@ -36,7 +36,7 @@ function deferredSpaced(before: composer.Composer, after: composer.Composer): co
   return { ...disarmed, input: { ...after.input, text: `${prevText} ${appended}`, at: after.input.at + 1, goal: -1 } }
 }
 
-function onChange(before: composer.Composer, changed: composer.Composer, facts: composer.Facts): composer.Composer {
+function onChange(before: useComposerState.Composer, changed: useComposerState.Composer, facts: useComposerState.Facts): useComposerState.Composer {
   const after = deferredSpaced(before, changed)
   const prevText = before.input.text
   const actual = after.input.text

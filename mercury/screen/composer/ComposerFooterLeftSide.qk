@@ -1,4 +1,4 @@
-function ComposerFooterLeftSide(c: composer.Composer, facts: composer.Facts, columns: int): string | null {
+function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int): string | null {
   const tokens = useMercuryTokens.tokens()
   if (useDoublePress.pending(c.exit, "Ctrl-C", facts.now) || useDoublePress.pending(c.exit, "Ctrl-D", facts.now)) {
     return ExitChordNotice.ExitChordNotice(c.exit.key)

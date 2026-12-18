@@ -2,11 +2,11 @@ function sanitizeComposerText(raw: string): string {
   return composerText.stripControls(composerDocument.normalizePastedInput(raw))
 }
 
-function draftOf(c: composer.Composer, now: int): promptDraft.PromptDraft {
+function draftOf(c: useComposerState.Composer, now: int): promptDraft.PromptDraft {
   return { text: c.input.text, cursorOffset: c.input.at, mode: c.mode, pastedContents: c.pastedContents, missingPastes: [], savedAt: now }
 }
 
-function fingerprint(c: composer.Composer): string {
+function fingerprint(c: useComposerState.Composer): string {
   let pastes = ""
   for (const [id, paste] of c.pastedContents) {
     pastes += `${id}:${paste.type}:${paste.content.length};`
@@ -14,7 +14,7 @@ function fingerprint(c: composer.Composer): string {
   return `${c.mode}\u{0}${c.input.at}\u{0}${pastes}\u{0}${c.input.text}`
 }
 
-function initSession(c: composer.Composer, saved: promptDraft.PromptDraft | null): composer.Composer {
+function initSession(c: useComposerState.Composer, saved: promptDraft.PromptDraft | null): useComposerState.Composer {
   if (saved == null) {
     return c
   }

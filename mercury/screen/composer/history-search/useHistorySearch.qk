@@ -2,7 +2,7 @@ type OriginalDraft = { input: string, cursorOffset: int, mode: textInput.InputMo
 
 type HistorySearch = { searching: bool, query: string, match: configSchema.HistoryEntry | null, failed: bool, seen: string[], scanned: int, original: OriginalDraft | null }
 
-type Executed = { composer: composer.Composer, submit: configSchema.HistoryEntry | null }
+type Executed = { composer: useComposerState.Composer, submit: configSchema.HistoryEntry | null }
 
 function idle(): HistorySearch {
   return { searching: false, query: "", match: null, failed: false, seen: [], scanned: 0, original: null }
@@ -14,26 +14,26 @@ function cursorForPreview(display: string, query: string): int {
   return idx >= 0 ? idx : max(0, display.lastIndexOf(query))
 }
 
-function written(c: composer.Composer, text: string, at: int): composer.Composer {
+function written(c: useComposerState.Composer, text: string, at: int): useComposerState.Composer {
   return { ...c, input: { ...c.input, text, at: min(at, text.length), goal: -1 } }
 }
 
-function applyMatch(c: composer.Composer, entry: configSchema.HistoryEntry, query: string): composer.Composer {
+function applyMatch(c: useComposerState.Composer, entry: configSchema.HistoryEntry, query: string): useComposerState.Composer {
   return { ...written(c, entry.display, cursorForPreview(entry.display, query)), mode: inputModes.getModeFromInput(entry.display), pastedContents: entry.pastedContents }
 }
 
-function handleStartSearch(c: composer.Composer): composer.Composer {
+function handleStartSearch(c: useComposerState.Composer): useComposerState.Composer {
   return { ...c, help: false, search: { ...idle(), searching: true, original: { input: c.input.text, cursorOffset: c.input.at, mode: c.mode, pastedContents: c.pastedContents } } }
 }
 
-function runScan(c: composer.Composer, query: string, continueScan: bool): composer.Composer {
+function runScan(c: useComposerState.Composer, query: string, continueScan: bool): useComposerState.Composer {
   const scanned = scan.scanOf(c.search, query, continueScan)
   const match = scanned.match
   const next = { ...c, search: scanned.search }
   return match == null ? next : applyMatch(next, match, query)
 }
 
-function setHistoryQuery(c: composer.Composer, query: string): composer.Composer {
+function setHistoryQuery(c: useComposerState.Composer, query: string): useComposerState.Composer {
   const s = { ...c.search, query }
   if (query == "") {
     const cleared = { ...c, search: { ...s, match: null, seen: [], scanned: 0, failed: false } }
@@ -46,14 +46,14 @@ function setHistoryQuery(c: composer.Composer, query: string): composer.Composer
   return runScan({ ...c, search: s }, query, false)
 }
 
-function handleNext(c: composer.Composer): composer.Composer {
+function handleNext(c: useComposerState.Composer): useComposerState.Composer {
   if (c.search.query == "") {
     return c
   }
   return runScan(c, c.search.query, true)
 }
 
-function handleAccept(c: composer.Composer): composer.Composer {
+function handleAccept(c: useComposerState.Composer): useComposerState.Composer {
   const orig = c.search.original
   const match = c.search.match
   const next = { ...c, search: idle() }
@@ -66,7 +66,7 @@ function handleAccept(c: composer.Composer): composer.Composer {
   return next
 }
 
-function handleCancel(c: composer.Composer): composer.Composer {
+function handleCancel(c: useComposerState.Composer): useComposerState.Composer {
   const orig = c.search.original
   const next = { ...c, search: idle() }
   if (orig == null) {
@@ -75,7 +75,7 @@ function handleCancel(c: composer.Composer): composer.Composer {
   return { ...written(next, orig.input, orig.cursorOffset), pastedContents: orig.pastedContents }
 }
 
-function handleExecute(c: composer.Composer): Executed {
+function handleExecute(c: useComposerState.Composer): Executed {
   const query = c.search.query
   const orig = c.search.original
   const match = c.search.match
@@ -89,7 +89,7 @@ function handleExecute(c: composer.Composer): Executed {
   return { composer: { ...next, mode: inputModes.getModeFromInput(match.display) }, submit: { display: inputModes.getValueFromInput(match.display), pastedContents: match.pastedContents } }
 }
 
-function typed(c: composer.Composer, key: keys.Key, width: int, shape: drawinput.Look): composer.Composer {
+function typed(c: useComposerState.Composer, key: keys.Key, width: int, shape: drawinput.Look): useComposerState.Composer {
   if (c.search.query == "" && key.name == "backspace") {
     return handleCancel(c)
   }

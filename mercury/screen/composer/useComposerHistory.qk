@@ -3,7 +3,7 @@ function recallWidth(columns: int, isCompact: bool): int {
   return max(1, inputWidth - 1)
 }
 
-function recallQueuedSend(c: composer.Composer, line: useComposerSubmit.Line): composer.Composer {
+function recallQueuedSend(c: useComposerState.Composer, line: useComposerSubmit.Line): useComposerState.Composer {
   const mode = inputModes.getModeFromInput(line.text)
   const value = mode == "bash" ? inputModes.getValueFromInput(line.text) : line.text
   const next = c.input.text.length > 0 ? value + c.input.text : value

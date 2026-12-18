@@ -1,4 +1,4 @@
-type Allocated = { composer: composer.Composer, id: int }
+type Allocated = { composer: useComposerState.Composer, id: int }
 
 function scanText(text: string, highest: int): int {
   let most = highest
@@ -23,7 +23,7 @@ function highestHistoryReferenceId(history: dialog.Turn[]): int {
   return highest
 }
 
-function allocatePasteId(c: composer.Composer): Allocated {
+function allocatePasteId(c: useComposerState.Composer): Allocated {
   let used: Map<int, bool> = new Map()
   for (const reference of promptHistory.parseReferences(c.input.text)) {
     used.set(reference.id, true)
@@ -38,7 +38,7 @@ function allocatePasteId(c: composer.Composer): Allocated {
   return { composer: { ...c, nextPasteId: candidate + 1 }, id: candidate }
 }
 
-function insertAtCursor(c: composer.Composer, text: string): composer.Composer {
+function insertAtCursor(c: useComposerState.Composer, text: string): useComposerState.Composer {
   const currentText = c.input.text
   const range = composerSelection.range(c)
   let head = ""
@@ -58,7 +58,7 @@ function insertAtCursor(c: composer.Composer, text: string): composer.Composer {
   return { ...c, selection: composerSelection.idle(), input: { ...c.input, text: head + payload + tail, at: (head + payload).length, goal: -1 } }
 }
 
-function insertAtomic(c: composer.Composer, text: string): composer.Composer {
+function insertAtomic(c: useComposerState.Composer, text: string): useComposerState.Composer {
   return insertAtCursor(c, text)
 }
 
@@ -66,7 +66,7 @@ const IMAGE_ATTACHED_MS = 4000
 const IMAGE_FAILED_MS = 10000
 const NO_IMAGE_MS = 1000
 
-function handleImagePaste(c: composer.Composer, image: imagePaste.ImageWithDimensions, filename: string | null, sourcePath: string | null, now: int): composer.Composer {
+function handleImagePaste(c: useComposerState.Composer, image: imagePaste.ImageWithDimensions, filename: string | null, sourcePath: string | null, now: int): useComposerState.Composer {
   const hadDeferredSpace = c.deferredSpace
   const allocated = allocatePasteId({ ...c, mode: "prompt" })
   const id = allocated.id
@@ -81,11 +81,11 @@ function handleImagePaste(c: composer.Composer, image: imagePaste.ImageWithDimen
   return { ...inserted, deferredSpace: true, pasting: false, buffer: useInputUndo.pushAtomic(c.buffer, c.input.text, c.input.at, c.pastedContents), notice: { text: `${imageRef} attached \u{2014} ${imageResizer.describeAttachedImage(image.dimensions, image.byteLength)}`, until: now + IMAGE_ATTACHED_MS } }
 }
 
-function handleImageError(c: composer.Composer, message: string, now: int): composer.Composer {
+function handleImageError(c: useComposerState.Composer, message: string, now: int): useComposerState.Composer {
   return { ...c, pasting: false, notice: { text: message, until: now + IMAGE_FAILED_MS, color: "warning" } }
 }
 
-function noImage(c: composer.Composer, overSsh: bool, now: int): composer.Composer {
+function noImage(c: useComposerState.Composer, overSsh: bool, now: int): useComposerState.Composer {
   const text = overSsh ? "no image in the clipboard (over SSH, transfer the file instead)" : "no image in the clipboard (copy one, then press the paste chord)"
   return { ...c, pasting: false, notice: { text, until: now + NO_IMAGE_MS } }
 }
@@ -125,7 +125,7 @@ function hasImageCandidate(text: string, windows: bool): bool {
   return splitPasteCandidates(text).some(candidate => imagePath.isImageFilePath(candidate, windows))
 }
 
-function handleTextPaste(before: composer.Composer, raw: string, rows: int): composer.Composer {
+function handleTextPaste(before: useComposerState.Composer, raw: string, rows: int): useComposerState.Composer {
   const c = { ...before, deferredSpace: false, pasting: false }
   const stored = composerText.stripControls(composerDocument.normalizePastedLines(raw))
   const display = composerText.expandTabs(stored)

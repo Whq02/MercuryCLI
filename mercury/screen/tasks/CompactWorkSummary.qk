@@ -1,4 +1,4 @@
-function CompactWorkSummary(c: composer.Composer, facts: composer.Facts, columns: int): string {
+function CompactWorkSummary(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int): string {
   const tokens = useMercuryTokens.tokens()
   const noticeText = facts.now < c.notice.until ? c.notice.text : ""
   const rung = facts.viewedLive == null ? escRung.escRungOf(facts.busy, false, false) : facts.viewedLive ? "in-flight" : "idle"

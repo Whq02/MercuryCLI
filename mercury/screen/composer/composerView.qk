@@ -4,7 +4,7 @@ function shifted(h: textHighlighting.TextHighlight, at: int, by: int): textHighl
   return { ...h, start: h.start >= at ? h.start + by : h.start, end: h.end > at ? h.end + by : h.end }
 }
 
-function composerInputBody(c: composer.Composer, facts: composer.Facts, geometry: composerFrame.Geometry, argumentHint: string, ghost: textInput.InlineGhostText | null): Body {
+function composerInputBody(c: useComposerState.Composer, facts: useComposerState.Facts, geometry: composerFrame.Geometry, argumentHint: string, ghost: textInput.InlineGhostText | null): Body {
   const placeholder = useComposerPlaceholder.useComposerPlaceholder(c.input.text, c.submits, facts.viewingCrewmateName, facts.redirected)
   const focused = !composer.covered(c) && !c.search.searching
   let highlights = useComposerHighlights.filterHighlights(useComposerHighlights.useComposerHighlights(c), focused, c.input.at)
@@ -30,7 +30,7 @@ function composerInputBody(c: composer.Composer, facts: composer.Facts, geometry
   return { rows, row: drawn.row, column: 2 + drawn.column }
 }
 
-function composerView(c: composer.Composer, facts: composer.Facts, columns: int, rows: int, argumentHint: string, ghost: textInput.InlineGhostText | null): Body {
+function composerView(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int, rows: int, argumentHint: string, ghost: textInput.InlineGhostText | null): Body {
   const geometry = composerFrame.composerGeometry(rows, columns, facts.permissionMode, c.mode, c.input.text)
   const body = composerInputBody(c, facts, geometry, argumentHint, ghost)
   const frame = composerFrame.composerFrame(body.rows, columns, geometry)

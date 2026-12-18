@@ -1,4 +1,4 @@
-function ComposerFooter(c: composer.Composer, facts: composer.Facts, columns: int): string[] {
+function ComposerFooter(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int): string[] {
   if (c.help) {
     return ComposerHelpMenu.ComposerHelpMenu(columns, facts.system, true, false, facts.viewedLive, !facts.compact)
   }

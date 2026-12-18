@@ -4,15 +4,15 @@ type Grip = { start: int, end: int, row: int, column: int, moved: bool }
 
 type State = { chosen: Chosen | null, grip: Grip | null }
 
-type Gestured = { composer: composer.Composer, copy: string }
+type Gestured = { composer: useComposerState.Composer, copy: string }
 
-type Keyed = { composer: composer.Composer, done: bool }
+type Keyed = { composer: useComposerState.Composer, done: bool }
 
 function idle(): State {
   return { chosen: null, grip: null }
 }
 
-function range(c: composer.Composer): [int, int] | null {
+function range(c: useComposerState.Composer): [int, int] | null {
   const own = c.selection.chosen
   if (own == null || own.of != c.input.text || own.start >= own.end) {
     return null
@@ -20,12 +20,12 @@ function range(c: composer.Composer): [int, int] | null {
   return [own.start, own.end]
 }
 
-function text(c: composer.Composer): string {
+function text(c: useComposerState.Composer): string {
   const own = range(c)
   return own == null ? "" : c.input.text.slice(own[0], own[1])
 }
 
-function cellSpanAt(c: composer.Composer, facts: composer.Facts, columns: int, rows: int, localRow: int, localCol: int): [int, int] {
+function cellSpanAt(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int, rows: int, localRow: int, localCol: int): [int, int] {
   const geometry = composerFrame.composerGeometry(rows, columns, facts.permissionMode, c.mode, c.input.text)
   const shape = BaseTextInput.look("", "", geometry.maxVisibleLines, 0)
   const l = drawinput.layout(c.input.text, c.input.at, geometry.textColumns, shape)
@@ -36,7 +36,7 @@ function cellSpanAt(c: composer.Composer, facts: composer.Facts, columns: int, r
   return [start, start < lineEnd ? grapheme.next(c.input.text, start) : start]
 }
 
-function gesture(c: composer.Composer, g: pointer.Gesture, facts: composer.Facts, columns: int, rows: int): Gestured {
+function gesture(c: useComposerState.Composer, g: pointer.Gesture, facts: useComposerState.Facts, columns: int, rows: int): Gestured {
   const input = c.input.text
   if (input == "" || c.picker != null) {
     return { composer: c, copy: "" }
@@ -61,7 +61,7 @@ function gesture(c: composer.Composer, g: pointer.Gesture, facts: composer.Facts
   return { composer: { ...c, input: { ...c.input, at: forward ? end : start, goal: -1 }, selection: { chosen: start < end ? { start, end, of: input } : null, grip: { ...anchor, moved: true } } }, copy: "" }
 }
 
-function key(c: composer.Composer, k: keys.Key): Keyed {
+function key(c: useComposerState.Composer, k: keys.Key): Keyed {
   const own = range(c)
   if (own == null) {
     return { composer: c, done: false }
