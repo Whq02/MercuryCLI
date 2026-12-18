@@ -168,3 +168,4 @@ src/engine/run/invocationContract.ts -> mercury/engine/run/invocationContract.qk
 src/engine/run/operatorPause.ts -> mercury/engine/run/operatorPause.qk
 src/engine/run/unansweredAsk.ts -> mercury/engine/run/unansweredAsk.qk
 src/engine/run/continuationLatch.ts -> mercury/engine/run/continuationLatch.qk
+src/engine/run-owner/effectObserver.ts -> mercury/engine/run-owner/effectObserver.qk (the run coordinator hears each event first by name, the others through subscribeToolStart/subscribeToolTerminal; markMutation and observeCompletedToolCall wait for platform/verification/verificationState)

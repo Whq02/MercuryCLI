@@ -1,0 +1,63 @@
+type ShellOutcome = { code: int, pipelineStatus?: int[] }
+
+type ToolTerminalEvent = {
+  owner: string,
+  toolName: string,
+  toolUseId: string | null,
+  input: json.Value,
+  ok: bool,
+  durationMs: int | null,
+  effect: dialog.ToolEffect | null,
+  cwd: string,
+  lifecycle?: "terminal" | "launch",
+  shellOutcome?: ShellOutcome,
+}
+
+type ToolStartEvent = { owner: string, toolName: string, toolUseId: string | null, parentToolUseId?: string }
+
+type TerminalSubscriber = (event: ToolTerminalEvent) => void uses files, shell, clock, random, screen
+
+type StartSubscriber = (event: ToolStartEvent) => void uses files, shell, clock, random, screen
+
+let terminalSubscribers: Map<int, TerminalSubscriber> = new Map()
+let startSubscribers: Map<int, StartSubscriber> = new Map()
+let subscriptionSeq = 0
+
+door function subscribeToolTerminal(cb: TerminalSubscriber): int {
+  subscriptionSeq += 1
+  terminalSubscribers.set(subscriptionSeq, cb)
+  return subscriptionSeq
+}
+
+door function subscribeToolStart(cb: StartSubscriber): int {
+  subscriptionSeq += 1
+  startSubscribers.set(subscriptionSeq, cb)
+  return subscriptionSeq
+}
+
+door function unsubscribe(id: int) {
+  terminalSubscribers.delete(id)
+  startSubscribers.delete(id)
+}
+
+door function terminalListeners(): TerminalSubscriber[] {
+  return [...terminalSubscribers.values()]
+}
+
+door function startListeners(): StartSubscriber[] {
+  return [...startSubscribers.values()]
+}
+
+function observeToolStart(event: ToolStartEvent) uses files, shell, clock, random, screen {
+  runCoordinator.noteToolStarted(event.owner, event.toolName, event.toolUseId ?? "")
+  for (const cb of startListeners()) {
+    cb(event)
+  }
+}
+
+function observeToolTerminal(event: ToolTerminalEvent) uses files, shell, clock, random, screen {
+  runCoordinator.noteToolTerminal(event)
+  for (const cb of terminalListeners()) {
+    cb(event)
+  }
+}

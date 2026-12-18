@@ -253,7 +253,7 @@ function foldResumedRunForBoot(owner: string): RunReconcileResult uses files, sh
   return result
 }
 
-function noteToolStarted(owner: string, toolName: string, toolUseId: string) uses files, shell, clock, random, screen {
+function noteToolStarted(owner: string, toolName: string, toolUseId: string | null) uses files, shell, clock, random, screen {
   const held = getRunSnapshot(owner)
   if (held == null || runKernel.isTerminalLifecycle(held.lifecycle)) {
     return
@@ -274,15 +274,20 @@ function declaredPathOf(input: json.Value): string | null {
   return notebookPath != null && notebookPath.kind == "string" ? notebookPath.string : null
 }
 
-function noteToolTerminal(owner: string, toolName: string, toolUseId: string, ok: bool, input: json.Value) uses files, shell, clock, random, screen {
-  const held = getRunSnapshot(owner)
+function noteToolTerminal(event: effectObserver.ToolTerminalEvent) uses files, shell, clock, random, screen {
+  const held = getRunSnapshot(event.owner)
   if (held == null || runKernel.isTerminalLifecycle(held.lifecycle)) {
     return
   }
-  const declared = declaredPathOf(input)
-  if (SUBSTANTIVE_TOOLS.includes(toolName)) {
-    noteRunEvent(owner, { type: "tool-effected", at: clock.now(), toolName, toolUseId, operation: toolName.toLowerCase(), outcome: ok ? "succeeded" : "failed", changedPaths: ok && declared != null && declared != "" ? [declared] : [] })
+  const effect = event.effect
+  if (effect != null) {
+    noteRunEvent(event.owner, { type: "tool-effected", at: clock.now(), toolName: event.toolName, toolUseId: event.toolUseId, operation: effect.operation, outcome: effect.outcome, changedPaths: effect.changedPaths })
     return
   }
-  noteRunEvent(owner, { type: "tool-effected", at: clock.now(), toolName, toolUseId, operation: toolName.toLowerCase(), outcome: ok ? "no-change" : "failed", changedPaths: [] })
+  const declared = declaredPathOf(event.input)
+  if (SUBSTANTIVE_TOOLS.includes(event.toolName)) {
+    noteRunEvent(event.owner, { type: "tool-effected", at: clock.now(), toolName: event.toolName, toolUseId: event.toolUseId, operation: event.toolName.toLowerCase(), outcome: event.ok ? "succeeded" : "failed", changedPaths: event.ok && declared != null && declared != "" ? [declared] : [] })
+    return
+  }
+  noteRunEvent(event.owner, { type: "tool-effected", at: clock.now(), toolName: event.toolName, toolUseId: event.toolUseId, operation: event.toolName.toLowerCase(), outcome: event.ok ? "no-change" : "failed", changedPaths: [] })
 }
