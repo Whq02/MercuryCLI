@@ -8,7 +8,7 @@ function advance(mut s: chat.Screen, bytes: string, now: int): int uses screen {
   press(s, bytes, now)
   useTurnEndPing.fire(s, now)
   renderer.paint(s, now)
-  return s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : s.state.crewOrders.length > 0 ? TICK : s.state.crew.some(seat => seat.state == "running") ? CREW : composer.breathing(s.state.composer, useComposerState.facts(s.state)) ? liveGlyphs.READY_TICK_MS : IDLE
+  return min(useBlink.wait(now), s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : s.state.crewOrders.length > 0 ? TICK : s.state.crew.some(seat => seat.state == "running") ? CREW : composer.breathing(s.state.composer, useComposerState.facts(s.state)) ? liveGlyphs.READY_TICK_MS : IDLE)
 }
 
 function queued(mut s: chat.Screen, line: string, fromKeybinding: bool) {

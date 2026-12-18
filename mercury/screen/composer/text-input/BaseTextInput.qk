@@ -20,17 +20,32 @@ function highlightOn(h: textHighlighting.TextHighlight): string {
   if ((h.inverse ?? false)) {
     return "7"
   }
-  const shade = h.color ?? useMercuryTokens.theme().inactive
+  return foreground(h.color ?? useMercuryTokens.theme().inactive)
+}
+
+function foreground(shade: int): string {
   return `38;2;${(shade >> 16) & 255};${(shade >> 8) & 255};${shade & 255}`
 }
 
-function BaseTextInput(value: string, cursorOffset: int, columns: int, maxVisibleLines: int, placeholder: string, hint: string, userTextColor: int, selectionHighlight: [int, int] | null, highlights: textHighlighting.TextHighlight[], ghost: [int, int] | null): Drawn {
-  const shape = look(placeholder, hint, maxVisibleLines, userTextColor)
+function inverted(row: string, used: int, column: int, userTextColor: int, atEnd: bool): string {
+  if (column >= used) {
+    return row + compositor.spaces(column - used) + style.paint(" ", { ...color.ink(userTextColor), inverse: true })
+  }
+  return atEnd ? celltint.paint(row, column, column + 1, `22;${foreground(userTextColor)};7`, "27;39") : celltint.paint(row, column, column + 1, "7", "27")
+}
+
+function BaseTextInput(value: string, cursorOffset: int, columns: int, maxVisibleLines: int, placeholder: string, hint: string, userTextColor: int, showCursor: bool, selectionHighlight: [int, int] | null, highlights: textHighlighting.TextHighlight[], ghost: [int, int] | null): Drawn {
+  const shape = look(placeholder, hint != "" && showCursor ? ` ${hint}` : hint, maxVisibleLines, userTextColor)
   const l = drawinput.layout(value, cursorOffset, columns, shape)
   const f = drawinput.frame(l, shape, { ...drawinput.start(), top: max(0, l.rows.length - shape.rows) })
   const ranges = textHighlighting.buildRanges(value.length, highlights)
+  const caret = showCursor && value != "" && useBlink.inverts() && f.row >= 0 && f.row < f.rows.length
   if (selectionHighlight == null && ranges.length == 0 && ghost == null) {
-    return { rows: f.rows, row: f.row, column: f.column }
+    let plain = f.rows
+    if (caret) {
+      plain[f.row] = inverted(plain[f.row], f.widths[f.row], f.column, userTextColor, cursorOffset >= value.length)
+    }
+    return { rows: plain, row: f.row, column: f.column }
   }
   const selectionBg = celltint.ground(useMercuryTokens.theme().selectionBg)
   let rows: string[] = []
@@ -59,7 +74,7 @@ function BaseTextInput(value: string, cursorOffset: int, columns: int, maxVisibl
         row = celltint.paint(row, cells.columns(l.shown, from, start), cells.columns(l.shown, from, end), selectionBg, "49")
       }
     }
-    rows.push(row)
+    rows.push(caret && i == f.row ? inverted(row, f.widths[i], f.column, userTextColor, cursorOffset >= value.length) : row)
   }
   return { rows, row: f.row, column: f.column }
 }

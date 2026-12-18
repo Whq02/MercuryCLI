@@ -494,3 +494,4 @@ src/screen/messages/user-tool-result/UserToolRejectMessage.tsx -> mercury/screen
 src/screen/messages/user-tool-result/RejectedToolUseMessage.tsx -> mercury/screen/messages/user-tool-result/RejectedToolUseMessage.qk
 src/screen/messages-list/chatRowOrder.ts -> mercury/screen/messages/Messages.qk (folded: hook rows under their call, one retry row)
 src/screen/concourse-model/workerModels.ts -> mercury/screen/concourse-model/workerModels.qk (a box endpoint's notice waits on hosting/boxService; Gemini's own availability words wait on roads/gemini)
+src/screen/effects/useBlink.ts -> mercury/screen/effects/useBlink.qk

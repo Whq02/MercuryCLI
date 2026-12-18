@@ -64,7 +64,7 @@ function row(item: fileSuggestions.SuggestionItem, here: bool, tokens: mercuryTo
 function MercuryFileOpen(s: State, results: fileSuggestions.SuggestionItem[], loading: bool, columns: int, termRows: int, cockpit: bool, isCompact: bool): Drawn {
   const tokens = useMercuryTokens.tokens()
   const inner = isCompact ? max(1, columns) : max(1, columns - 4)
-  const typed = BaseTextInput.BaseTextInput(s.query.text, s.query.at, QUERY_WIDTH, 1, PLACEHOLDER, "", tokens.textPrimary, null, [], null)
+  const typed = BaseTextInput.BaseTextInput(s.query.text, s.query.at, QUERY_WIDTH, 1, PLACEHOLDER, "", tokens.textPrimary, true, null, [], null)
   const listed = shown(results, termRows, cockpit)
   const sel = min(s.sel, max(0, listed.length - 1))
   let body = ["", color.paint(`${glyphs.GLYPH.prompt} `, tokens.accent) + typed.rows[0], ""]

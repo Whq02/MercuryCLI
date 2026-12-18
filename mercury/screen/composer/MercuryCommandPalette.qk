@@ -201,7 +201,7 @@ function MercuryCommandPalette(s: State, total: int, found: PaletteItem[], colum
   const tokens = useMercuryTokens.tokens()
   const inner = isCompact ? max(1, columns) : max(1, columns - 4)
   const sel = min(s.sel, max(0, found.length - 1))
-  const typed = BaseTextInput.BaseTextInput(s.query.text, s.query.at, QUERY_WIDTH, 1, PLACEHOLDER, "", tokens.textPrimary, null, [], null)
+  const typed = BaseTextInput.BaseTextInput(s.query.text, s.query.at, QUERY_WIDTH, 1, PLACEHOLDER, "", tokens.textPrimary, true, null, [], null)
   let body = ["", color.paint(`${glyphs.GLYPH.prompt} `, tokens.accent) + typed.rows[0], ""]
   if (total == 0) {
     for (const line of widgetsComponents.EmptyState("no commands", "no slash commands were available to the palette", "idle", tokens)) {
