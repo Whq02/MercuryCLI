@@ -62,7 +62,7 @@ function mainListOf<Row>(p: NavigablePanesProps<Row>, s: NavigablePanes.State, g
   out.push("  " + NavigablePanes.ColumnHeader(p.columns, totalWidth - 2, tokens))
   if (rows.length == 0) {
     const hint = section?.emptyHint ?? ""
-    out.push("", color.paint(hint != "" ? hint : "nothing here", tokens.textMuted))
+    out.push("", ...(hint != "" ? hint : "nothing here").split("\n").map(line => color.paint(line, tokens.textMuted)))
     return out
   }
   const n = rows.length

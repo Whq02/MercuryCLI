@@ -944,3 +944,10 @@ src/screen/messages-list/useRowExpansion.ts -> mercury/screen/messages/Messages.
 src/screen/messages-list/useSearchFacets.ts -> mercury/screen/virtual-message-list/transcriptSearch.qk (folded: facetsOf and the row's search text)
 src/screen/messages-list/header.tsx -> mercury/screen/mouse/pane.qk (folded: the home above a conversation not yet begun; below the cockpit every frame is compact, so the hero and brand row never draw, as today's tiers; the status notices row waits on screen/status-notices)
 src/screen/concourse/route/useConcourseAdmissionPump.ts -> mercury/screen/concourse/route/useConcourseAdmissionPump.qk (the boot ground's seed reset has no twin: the board keeps no seed overrides, the repo choice moves the ground itself)
+src/screen/extensions/ExtensionsBoard.tsx -> mercury/screen/extensions/ExtensionsBoard.qk (hosted as the extensions modal; a mouse click on its rows waits for the modal panes' clicks to carry the terminal size)
+src/screen/extensions/ExtensionView.tsx -> mercury/screen/extensions/ExtensionView.qk (a server's live state and tool count wait on the extension health's runtime facts)
+src/screen/extensions/SourceView.tsx -> mercury/screen/extensions/SourceView.qk
+src/screen/extensions/ApprovalCardView.tsx -> mercury/screen/extensions/ApprovalCardView.qk
+src/screen/extensions/useExtensions.ts -> mercury/screen/extensions/useExtensions.qk (the boot load runs as a kept job; extensionsStateFrom folds to the board's facts)
+src/screen/extensions/board/slot.tsx -> mercury/screen/extensions/board/extensionBoardSlot.qk
+src/screen/extensions/board/actions.ts -> mercury/screen/extensions/board/extensionBoardActions.qk (install, update, add, refresh, fetch and reload run as kept jobs; their progress lines reach the board at its next tick)

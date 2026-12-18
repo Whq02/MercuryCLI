@@ -45,7 +45,7 @@ src/commands/defaultprovider/defaultprovider.tsx -> mercury/commands/defaultprov
 src/commands/defaultprovider/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/diff/diff.tsx -> mercury/commands/diff/diffCommand.qk (NotYet inside)
 src/commands/diff/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/extensions/extensions.tsx -> mercury/commands/extensions/extensionsCommand.qk (NotYet inside)
+src/commands/extensions/extensions.tsx -> mercury/commands/extensions/extensionsCommand.qk
 src/commands/extensions/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/feedback/feedback.tsx -> mercury/commands/feedback/feedbackCommand.qk (NotYet inside)
 src/commands/feedback/index.ts -> mercury/commands/catalogue/commandList.qk (folded)

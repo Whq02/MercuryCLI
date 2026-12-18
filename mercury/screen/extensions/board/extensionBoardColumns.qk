@@ -10,7 +10,7 @@ function addsWords(manifest: json.Value): string[] {
   return parts
 }
 
-function boardColumns(cols: int, t: mercuryTokens.Tokens, blocked: Map<string, bool>, now: int): Columns {
+function boardColumns(cols: int, t: mercuryTokens.Tokens, blocked: Map<string, string>, now: int): Columns {
   const wide = cols >= 140
   let installedColumns: NavigablePanes.ColumnDef<extensionBoardShapes.BoardRow>[] = [
     { key: "state", header: "state", width: 10, align: "left", cell: r => {
@@ -49,7 +49,7 @@ function boardColumns(cols: int, t: mercuryTokens.Tokens, blocked: Map<string, b
         return color.paint("\u{2014}", t.textMuted)
       }
       const words = color.paint(extensionRowWords.sourceWhereWords(r.row, now), t.textMuted)
-      return blocked.get(r.row.label) == true ? words + color.paint(" \u{b7} blocked", t.failure) : words
+      return blocked.has(r.row.label) ? words + color.paint(" \u{b7} blocked", t.failure) : words
     } }
   ]
   return { installedColumns, sourceColumns }

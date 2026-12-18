@@ -1,0 +1,70 @@
+type Loaded = { broken: int, undecided: int }
+
+type LoadOutcome = { loaded: Loaded | null, detail: string }
+
+let loading = -1
+
+door function useExtensions() uses files, shell, clock, random, secrets {
+  loading = jobs.kept(spawn loaded())
+}
+
+function loaded(): Loaded uses files, shell, clock, random, secrets {
+  const set = extensionBoot.ensureExtensionsLoaded()
+  extensionBoot.watchExtensionSwitches()
+  let broken = 0
+  for (const row of set.healthById) {
+    const health = row.health
+    if (health != null && health.outcome == "broken") {
+      broken += 1
+    }
+  }
+  return { broken, undecided: set.roster.entries.filter(e => extensionRoster.trustStateOf(e) == "found").length }
+}
+
+door function loadEnded(): int {
+  if (loading < 0 || !jobs.ended(loading)) {
+    return -1
+  }
+  const token = loading
+  loading = -1
+  return token
+}
+
+door function loadTaken(): LoadOutcome | null uses files, shell, clock, random {
+  const token = loadEnded()
+  if (token < 0) {
+    return null
+  }
+  const job: Job<Loaded> | null = jobs.taken(token)
+  if (job == null) {
+    return null
+  }
+  try {
+    return { loaded: await job, detail: "" }
+  } catch (e: Fault) {
+    return { loaded: null, detail: e.what }
+  }
+}
+
+function tick(now: int) uses files, shell, clock, random, screen {
+  const outcome = loadTaken()
+  if (outcome == null) {
+    return
+  }
+  const loaded = outcome.loaded
+  if (loaded == null) {
+    debugLog.logForDebugging(`extensions: the boot load failed: ${outcome.detail}`, "info")
+    extensionBoot.setExtensionsPending(false)
+    const words = notificationQueue.splitWayOut(`Extensions could not be loaded (${outcome.detail}) \u{2014} /extensions`)
+    chat.toast({ key: "extensions-load-failed", text: words.text, wayOut: words.wayOut, color: "warning", priority: "medium" }, now)
+    return
+  }
+  if (loaded.broken > 0) {
+    const words = notificationQueue.splitWayOut(`${loaded.broken} extension${loaded.broken == 1 ? " is" : "s are"} broken \u{2014} /extensions`)
+    chat.toast({ key: "extensions-broken", text: words.text, wayOut: words.wayOut, color: "warning", priority: "medium" }, now)
+  }
+  if (loaded.undecided > 0) {
+    const words = notificationQueue.splitWayOut(`this project proposes ${loaded.undecided} extension${loaded.undecided == 1 ? "" : "s"} \u{2014} /extensions to review`)
+    chat.toast({ key: "extensions-proposed", text: words.text, wayOut: words.wayOut, priority: "low" }, now)
+  }
+}
