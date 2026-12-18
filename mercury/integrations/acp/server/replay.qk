@@ -1,0 +1,212 @@
+type Loaded = { rows: Map<string, json.Value>[], line: Map<string, json.Value>[] }
+
+function str(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function textContent(words: string): json.Value {
+  let content: Map<string, json.Value> = new Map()
+  content.set("type", str("text"))
+  content.set("text", str(words))
+  return { kind: "map", map: content }
+}
+
+function chunk(kind: string, words: string): json.Value {
+  let update: Map<string, json.Value> = new Map()
+  update.set("sessionUpdate", str(kind))
+  update.set("content", textContent(words))
+  return { kind: "map", map: update }
+}
+
+function flag(row: Map<string, json.Value>, key: string): bool {
+  return entryCodec.yes(row.get(key) ?? null)
+}
+
+function lastRowOfSessionWithNoTurn(g: rowGraph.Graph): string {
+  let parents: string[] = []
+  for (const id of rowGraph.inOrder(g)) {
+    const row = g.rows.get(id) ?? new Map()
+    const parent = rowGraph.parentOf(row)
+    if (!flag(row, "isSidechain") && parent != "") {
+      parents.push(parent)
+    }
+  }
+  let latest = ""
+  let latestStamp = ""
+  let fallback = ""
+  let fallbackStamp = ""
+  for (const id of rowGraph.inOrder(g)) {
+    const row = g.rows.get(id) ?? new Map()
+    if (flag(row, "isSidechain")) {
+      continue
+    }
+    const stamp = rowGraph.stampOf(row)
+    if (fallback == "" || stamp >= fallbackStamp) {
+      fallback = id
+      fallbackStamp = stamp
+    }
+    if (!parents.includes(id) && (latest == "" || stamp >= latestStamp)) {
+      latest = id
+      latestStamp = stamp
+    }
+  }
+  return latest != "" ? latest : fallback
+}
+
+function loadTranscript(text: string): Loaded {
+  let rows: Map<string, Map<string, json.Value>> = new Map()
+  let order: string[] = []
+  let bridge: Map<string, string> = new Map()
+  for (const entry of transcriptDecode.decodeTranscriptBuffer(text).entries) {
+    const kind = rowGraph.typeOf(entry)
+    if (kind == "user" || kind == "assistant" || kind == "system" || kind == "attachment") {
+      const uuid = rowGraph.uuidOf(entry)
+      if (uuid == "") {
+        continue
+      }
+      const parent = rowGraph.parentOf(entry)
+      const row = parent != "" && bridge.has(parent) ? rowGraph.withParent(entry, bridge.get(parent) ?? "") : entry
+      if (!rows.has(uuid)) {
+        order.push(uuid)
+      }
+      rows.set(uuid, row)
+    } else if (kind == "progress") {
+      const parent = rowGraph.parentOf(entry)
+      bridge.set(rowGraph.uuidOf(entry), parent != "" && bridge.has(parent) ? bridge.get(parent) ?? "" : parent)
+    } else if (kind == "clear") {
+      rows = new Map()
+      order = []
+    }
+  }
+  let all: Map<string, json.Value>[] = []
+  for (const id of order) {
+    all.push(rows.get(id) ?? new Map())
+  }
+  let g = rowGraph.build(rows, order)
+  rowGraph.finish(g)
+  const elected = conversationEnd.electConversationEnd(g)
+  if (elected != null) {
+    return { rows: all, line: elected.rows }
+  }
+  const leaf = lastRowOfSessionWithNoTurn(g)
+  if (leaf == "") {
+    return { rows: all, line: [] }
+  }
+  let seen: Map<string, bool> = new Map()
+  return { rows: all, line: rowGraph.ancestry(g, leaf, seen, new Map()) }
+}
+
+function withoutRetractedReplies(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
+  return rows.filter(row => !(rowGraph.typeOf(row) == "assistant" && flag(row, "retracted")))
+}
+
+function commandAnswerOf(text: string): string | null {
+  const head = text.trimStart()
+  return head.startsWith(`<${messageTags.LOCAL_COMMAND_STDOUT_TAG}>`) || head.startsWith(`<${messageTags.LOCAL_COMMAND_STDERR_TAG}>`) ? chatEntries.commandOutputTextOf(text) : null
+}
+
+function commandLineOf(said: string): string | null {
+  const name = text.extractTag(said, messageTags.COMMAND_NAME_TAG)
+  if (name == null) {
+    return null
+  }
+  const args = (text.extractTag(said, messageTags.COMMAND_ARGS_TAG) ?? "").trim()
+  return args == "" ? name : `${name} ${args}`
+}
+
+function textReplayOf(said: string, typed: bool): json.Value | null {
+  const answer = commandAnswerOf(said)
+  if (answer != null) {
+    return answer == "" ? null : chunk("agent_message_chunk", answer)
+  }
+  const line = commandLineOf(said) ?? (typed ? said : "")
+  return line == "" ? null : chunk("user_message_chunk", line)
+}
+
+function replayUpdatesOf(rows: Map<string, json.Value>[]): json.Value[] {
+  let updates: json.Value[] = []
+  let announced: string[] = []
+  for (const m of rows) {
+    if (flag(m, "isMeta") || flag(m, "isSidechain") || flag(m, "isCompactSummary")) {
+      continue
+    }
+    const kind = rowGraph.typeOf(m)
+    const message = rowGraph.messageOf(m)
+    const content = message.get("content") ?? null
+    if (kind == "system") {
+      const said = m.get("content") ?? null
+      if (rowGraph.subtypeOf(m) == "local_command" && said != null && said.kind == "string") {
+        const echoed = textReplayOf(said.string, false)
+        if (echoed != null) {
+          updates.push(echoed)
+        }
+      }
+      continue
+    }
+    if (kind == "user") {
+      if (content != null && content.kind == "string") {
+        const said = textReplayOf(content.string, true)
+        if (said != null) {
+          updates.push(said)
+        }
+        continue
+      }
+      if (content == null || content.kind != "list") {
+        continue
+      }
+      for (const block of content.list) {
+        const type = wirecore.text(block, "type")
+        const words = wirecore.at(block, "text")
+        const toolUseId = wirecore.at(block, "tool_use_id")
+        if (type == "text" && words != null && words.kind == "string") {
+          const said = textReplayOf(words.string, true)
+          if (said != null) {
+            updates.push(said)
+          }
+        } else if (type == "tool_result" && toolUseId != null && toolUseId.kind == "string" && announced.includes(toolUseId.string)) {
+          let update: Map<string, json.Value> = new Map()
+          update.set("sessionUpdate", str("tool_call_update"))
+          update.set("toolCallId", str(toolUseId.string))
+          const failed = wirecore.at(block, "is_error")
+          update.set("status", str(failed != null && failed.kind == "bool" && failed.bool ? "failed" : "completed"))
+          const output = toolWire.toolOutputContentOf(childSession.toolResultText(wirecore.at(block, "content")) ?? "")
+          if (output != null) {
+            update.set("content", output)
+          }
+          updates.push({ kind: "map", map: update })
+        }
+      }
+      continue
+    }
+    if (kind != "assistant" || content == null || content.kind != "list") {
+      continue
+    }
+    const minted = wirecore.text({ kind: "map", map: message }, "model") == factories.SYNTHETIC_MODEL
+    for (const block of content.list) {
+      const type = wirecore.text(block, "type")
+      const words = wirecore.at(block, "text")
+      const thought = wirecore.at(block, "thinking")
+      const id = wirecore.at(block, "id")
+      if (type == "text" && words != null && words.kind == "string" && words.string != "" && !(minted && words.string == prompts.NO_RESPONSE_REQUESTED)) {
+        updates.push(chunk("agent_message_chunk", words.string))
+      } else if (type == "thinking" && thought != null && thought.kind == "string" && thought.string != "") {
+        updates.push(chunk("agent_thought_chunk", thought.string))
+      } else if (type == "tool_use" && id != null && id.kind == "string") {
+        const named = wirecore.at(block, "name")
+        const name = named != null && named.kind == "string" ? named.string : "tool"
+        const input = wirecore.at(block, "input")
+        announced.push(id.string)
+        let update: Map<string, json.Value> = new Map()
+        update.set("sessionUpdate", str("tool_call"))
+        update.set("toolCallId", str(id.string))
+        update.set("title", str(name))
+        update.set("kind", str(toolWire.toolKindOf(name)))
+        update.set("status", str("in_progress"))
+        update.set("rawInput", input != null && input.kind == "map" ? input : { kind: "map", map: new Map() })
+        update.set("locations", toolWire.toolLocationsOf(name, input))
+        updates.push({ kind: "map", map: update })
+      }
+    }
+  }
+  return updates
+}
