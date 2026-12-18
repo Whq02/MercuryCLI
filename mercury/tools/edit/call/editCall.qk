@@ -440,7 +440,7 @@ function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBe
     return out
   }
   const actualOldString = editMatching.findActualString(content, oldString) ?? oldString
-  const preserved = editMatching.preserveQuoteStyleCandidates(oldString, actualOldString, newString).exact
+  const preserved = editMatching.preserveQuoteStyleForFile(expandedPath, oldString, actualOldString, newString)
   let result: editMatching.PatchForEdits = { patch: [], updatedFile: "" }
   try {
     result = editMatching.getPatchForEdit(expandedPath, content, actualOldString, preserved, given.replace_all)

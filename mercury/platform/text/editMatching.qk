@@ -626,6 +626,19 @@ function preserveQuoteStyleCandidates(oldString: string, actualOldString: string
   return { exact: preserveQuoteStyle(oldString, actualOldString, plain, false), styled: preserveQuoteStyle(oldString, actualOldString, plain, true) }
 }
 
+const PROSE_EXTENSIONS = ["markdown", "md", "mkdown", "mkd", "plaintext", "txt", "text", "asciidoc", "adoc"]
+
+function isProseFile(filePath: string): bool {
+  const base = filePath.split("\\").join("/").split("/").at(-1) ?? ""
+  const dot = base.lastIndexOf(".")
+  return dot > 0 && PROSE_EXTENSIONS.includes(base.slice(dot + 1).toLowerCase())
+}
+
+function preserveQuoteStyleForFile(filePath: string, oldString: string, actualOldString: string, newString: string): string {
+  const both = preserveQuoteStyleCandidates(oldString, actualOldString, newString)
+  return both.exact != both.styled && isProseFile(filePath) ? both.styled : both.exact
+}
+
 function exactEditHits(text: string, oldString: string, replaceAll: bool): Hit[] {
   let hits: Hit[] = []
   if (oldString == "") {
