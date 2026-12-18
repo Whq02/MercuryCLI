@@ -15,7 +15,7 @@ type CheckSpec = {
   label: string,
   depth?: string,
   probe?: string,
-  run: () => CheckResult uses files, shell, clock, secrets, random, screen, network fails Waits | ShellError | FileError | Error
+  run: () => CheckResult uses files, shell, clock, secrets, random, screen, network fails Waits | ShellError | FileError | Error | JsonError
 }
 
 type HealthContext = { cwd: string, version: string, repo: git.GitRepoState | null, head: healthCertCore.CertHead }
