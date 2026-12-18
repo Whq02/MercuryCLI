@@ -76,7 +76,6 @@ src/platform/shell/shellRecord.ts -> mercury/platform/shell/shellRecord.qk (the 
 src/platform/shell/shellExec.ts -> mercury/platform/shell/shellExec.qk (the Windows road waits for windowsShellRoad)
 src/platform/shell/bashProvider.ts -> mercury/platform/shell/bashProvider.qk
 src/platform/shell/shellProvider.ts -> mercury/platform/shell/bashProvider.qk (folded)
-src/platform/shell/bashPack.ts -> mercury/platform/shell/bashPack.qk (the bash this build carries waits for carried files)
 src/platform/shell/startingEnvironment.ts -> mercury/platform/shell/startingEnvironment.qk
 src/platform/shell/globPreamble.ts -> mercury/platform/shell/globPreamble.qk
 src/platform/shell/bash/shellSnapshot.ts -> mercury/platform/shell/bash/shellSnapshot.qk
