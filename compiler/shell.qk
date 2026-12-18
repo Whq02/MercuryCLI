@@ -21,6 +21,18 @@ function listed(parts: string[]): string fails NotStarted {
   return "\0" + parts.join("\0")
 }
 
+function handing(env: Map<string, string>, names: string[]): Map<string, string> {
+  let whole = env
+  for (const name of names) {
+    whole.set(name, "\0" + name)
+  }
+  return whole
+}
+
+function handed(names: string[]): Map<string, string> uses shell {
+  return handing(shell.environ(), names)
+}
+
 type Output = { code: int, stdout: string, stderr: string }
 
 type TimedOutput = { code: int, stdout: string, stderr: string, timedOut: bool }

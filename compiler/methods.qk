@@ -295,7 +295,7 @@ function library(t: schema.Tree, mut b: schema.Table, id: int): bool {
 }
 
 function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string, row: layout.Door, keys: string): int {
-  const options = keys == LIMITS ? "{ timeout: ms }" : op == "shell.start" ? "{ env: vars, confine: true, session: true, inherit: true, pty: { cols: 80, rows: 24 } }" : keys == " env " ? "{ env: vars, confine: true, session: true, inherit: true }" : "{ timeout: ms, env: vars, confine: true, session: true, inherit: true }"
+  const options = keys == LIMITS ? "{ timeout: ms }" : op == "shell.start" ? "{ env: vars, secrets: names, confine: true, session: true, inherit: true, pty: { cols: 80, rows: 24 } }" : keys == " env " ? "{ env: vars, secrets: names, confine: true, session: true, inherit: true }" : "{ timeout: ms, env: vars, secrets: names, confine: true, session: true, inherit: true }"
   const unnamed = row.env ? named(t, id) : -1
   if (unnamed >= 0) {
     diag.reject(t, b, unnamed, `write { command, ${options.slice(2, options.length)} here`)
@@ -312,6 +312,9 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   }
   command(t, b, s, id, row)
   if (args.length == 2) {
+    if (row.env) {
+      handover(t, b, args[1])
+    }
     const value = keys == " env " ? -1 : entry(t, args[1], LIMITS)
     const vars = row.env ? entry(t, args[1], " env ") : -1
     const boxed = row.env ? entry(t, args[1], " confine ") : -1
@@ -356,6 +359,33 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     }
   }
   return typekey.id(t, b, row.gives)
+}
+
+function handover(mut t: schema.Tree, mut b: schema.Table, options: int) {
+  const names = entry(t, options, " secrets ")
+  if (names < 0) {
+    return
+  }
+  const vars = entry(t, options, " env ")
+  const tok = t.nodes[names].tok
+  const shell = ast.add(t, tag.NAME, "shell", tok, t.emptyKids)
+  const call = vars < 0 ? ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "handed", tok, [shell]), names]) : ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "handing", tok, [shell]), vars, names])
+  let rest: int[] = []
+  for (const each of t.nodes[options].kids) {
+    const held = t.nodes[each].kids[0]
+    if (held == names && vars < 0) {
+      ast.rename(t, each, "env")
+      t.nodes[each].kids = [call]
+      rest.push(each)
+    } else if (held == vars) {
+      t.nodes[each].kids = [call]
+      rest.push(each)
+    } else if (held != names) {
+      rest.push(each)
+    }
+  }
+  t.nodes[options].kids = rest
+  bindings.note(t, b)
 }
 
 function command(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, row: layout.Door) {

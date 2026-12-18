@@ -129,6 +129,11 @@ function variable(h: int, name: int, take: bool): int {
   return text
 }
 
+function handed(h: int, name: int): int {
+  const known = kept(h, name)
+  return known != 0 ? rt_text.from(h, known + layout.TEXT, load(known + layout.LENGTH)) : variable(h, name, false)
+}
+
 function asked(h: int): int {
   const name = literal("QUICKSILVER_MEMORY") + layout.TEXT
   const wide = h + layout.SCRATCH
