@@ -103,7 +103,7 @@ function body(r: dialog.Request): string | null {
     let offer: string[] = []
     field(offer, 1, tool.name)
     field(offer, 2, tool.description)
-    field(offer, 3, tool.schema)
+    field(offer, 3, r.model.toLowerCase().includes("gemini") ? json.stringify(geminiCodec.codeAssistSchema(wirecore.parse(tool.schema), geminiCodec.GEMINI_SCHEMA_GRAMMAR)) : tool.schema)
     wrap(out, 10, offer)
   }
   const serial = wirecore.at(turn, "disable_parallel_tool_calls")
