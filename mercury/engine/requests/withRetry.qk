@@ -56,6 +56,14 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   if (road.kind == "grok") {
     target = xaiAccounts.grokSubscriptionTarget(target)
   }
+  if (target.family == "openai") {
+    const prepared = prepareTurn.prepareOpenaiTurn(target, request, road.kind == "chatgpt", typed != null, clock.now())
+    if (prepared.refusal != "") {
+      return problem("bad_request", prepared.refusal)
+    }
+    target = prepared.target
+    request = prepared.request
+  }
   let reply = retried(target, request, show, account, typed, road)
   const other = compatChatCallModel.elsewhere(target, reply)
   if (other != null) {

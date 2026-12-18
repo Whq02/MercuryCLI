@@ -1,6 +1,7 @@
 const OPENAI_CATALOGUE_TTL_MS = 300000
 const CATALOGUE_FETCH_TIMEOUT_MS = 15000
 const OPENAI_API_BASE = "https://api.openai.com/v1"
+const OPENAI_CHATGPT_BASE = "https://chatgpt.com/backend-api/codex"
 const VISIBLE = ["list", "visible", "public"]
 
 type OpenaiAccountSourceKind = "chatgpt-subscription" | "api-key"
@@ -32,6 +33,8 @@ type GptDisqualification = { reason: "account-source-unavailable" | "catalogue-u
 
 type Evaluated = { candidate?: GptCandidate, why?: GptDisqualification }
 
+type GptReasoningProfile = { wireEffort?: string, source: "user" | "model-default" | "unsupported-fallback", adjustedFrom?: string }
+
 type GptSeatDisabledWhy = "no-account" | "auth-expired" | "catalogue-pending" | "catalogue-error" | "no-qualified-ids" | "traffic-off"
 
 type GptSeatAvailability = { state: "disabled" | "ready", why?: GptSeatDisabledWhy, reason: string, ids: string[], source: string, sourceKind?: OpenaiAccountSourceKind }
@@ -43,7 +46,7 @@ function resolveOpenaiAccount(): OpenaiAccount | null {
   if (slot == null) {
     return null
   }
-  return slot.kind == "subscription" ? { kind: "chatgpt-subscription", label: `ChatGPT ${slot.kindLabel}` } : { kind: "api-key", label: "OpenAI API key" }
+  return slot.kind == "subscription" ? { kind: "chatgpt-subscription", label: `ChatGPT ${slot.kindLabel}` } : { kind: "api-key", label: `OpenAI API key (${slot.envPinned ? "env" : "stored"})` }
 }
 
 function whole(v: json.Value, key: string): int | null {
@@ -104,15 +107,26 @@ function decodeLiveModel(raw: json.Value): OpenaiLiveModel | null {
   }
 }
 
+function based(flag: flagNames.Flag, home: string): string uses shell {
+  let base = (flagRegistry.flagEnv(flag) ?? "").trim()
+  if (base == "") {
+    base = home
+  }
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return base
+}
+
 door function listed(sourceKind: OpenaiAccountSourceKind, now: int): fetchDeadline.Answered uses files, shell, network, secrets {
   const query = `/models?client_version=${requestHeaders.VERSION}`
-  let headers: Map<string, string> = { "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
+  let headers: Map<string, string> = { "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()), accept: "*/*", "accept-language": "*", "sec-fetch-mode": "cors" }
   if (sourceKind == "api-key") {
     const key = signin.credential("openai") catch {
       return { status: 0, body: "", error: "account-source-unavailable", headers: new Map() }
     }
     headers.set("authorization", `Bearer ${key}`)
-    return fetchDeadline.fetchWithProviderDeadline("openai", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${OPENAI_API_BASE}${query}`, headers, "")
+    return fetchDeadline.fetchWithProviderDeadline("openai", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${based("MERCURY_OPENAI_API_BASE", OPENAI_API_BASE)}${query}`, headers, "")
   }
   openaiAccounts.currentSubscriptionTokens(now)
   const token = openaiAccounts.accessToken() catch {
@@ -123,8 +137,7 @@ door function listed(sourceKind: OpenaiAccountSourceKind, now: int): fetchDeadli
   if (account != "") {
     headers.set("ChatGPT-Account-Id", account)
   }
-  const base = `https://${openaiClient.OPENAI_CHATGPT_HOST}${openaiClient.OPENAI_CHATGPT_PATH}`
-  return fetchDeadline.fetchWithProviderDeadline("openai", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${base.slice(0, base.lastIndexOf("/"))}${query}`, headers, "")
+  return fetchDeadline.fetchWithProviderDeadline("openai", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${based("MERCURY_OPENAI_CHATGPT_BASE", OPENAI_CHATGPT_BASE)}${query}`, headers, "")
 }
 
 function fetchOpenaiLiveModels(sourceKind: OpenaiAccountSourceKind, now: int): Listed uses files, shell, network, secrets {
@@ -287,6 +300,22 @@ function liveGptModel(modelId: string): OpenaiLiveModel | null {
   }
   const row = snapshot.models.find(m => m.id.toLowerCase() == canonicalId)
   return row == null ? null : rowAsWireServes(row, account.kind)
+}
+
+function resolveGptReasoningProfile(requested: string, live: OpenaiLiveModel): GptReasoningProfile {
+  const supported = live.supportedReasoningEfforts
+  if (supported.length == 0) {
+    return requested != "" ? { source: "unsupported-fallback", adjustedFrom: requested } : { source: "model-default" }
+  }
+  const listDefault = gptPins.wireEffortForListDefault(live.defaultReasoningEffort, supported, live.effortWordsFromRow == true)
+  if (requested != "") {
+    const nearest = gptPins.nearestSupportedWireEffort(requested, supported)
+    if (nearest == requested) {
+      return { wireEffort: requested, source: "user" }
+    }
+    return { wireEffort: nearest ?? listDefault, source: "unsupported-fallback", adjustedFrom: requested }
+  }
+  return { wireEffort: listDefault, source: "model-default" }
 }
 
 function liveGptContextWindow(modelId: string): int | null {
