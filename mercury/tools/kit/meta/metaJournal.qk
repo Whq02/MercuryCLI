@@ -1,0 +1,7 @@
+function userFacingName(): string {
+  return namesJournal.JOURNAL_TOOL_NAME
+}
+
+function isReadOnly(): bool {
+  return false
+}

@@ -48,10 +48,27 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   const history = past.history
   chat.working(WRITING_THE_NOTE, clock.now())
   const request = useChatSession.offered(chatting)
-  const ask: dialog.Turn = { role: "user", parts: [dialog.text(prompts.HANDOFF_ASK)] }
+  const closing = sessionClose.sessionCloseAsks(processState.getSessionId())
+  let allowed: string[] = []
+  for (const each of closing) {
+    for (const name of each.tools) {
+      if (!allowed.includes(name)) {
+        allowed.push(name)
+      }
+    }
+  }
+  const ask: dialog.Turn = { role: "user", parts: [dialog.text([prompts.HANDOFF_ASK, ...closing.map(each => each.line.trim())].join("\n"))] }
+  const turns = allowed.length > 0 ? 4 : HANDOFF_TURNS
+  const run = (part: dialog.Part) => {
+    try {
+      return toolExecution.invoke(part, request.tools, chatting.allowed, chatting.target, request.model, "", history)
+    } catch {
+      return dialog.result(part.id, prompts.HANDOFF_TOOLS, true)
+    }
+  }
   const rules = operatorRules.block(past.rules)
   const asking: dialog.Request = { ...request, history: [...history, ask], effort: modelEffort.requestEffort(chatting.target, "low"), querySource: "side_question", skipCacheWrite: true }
-  const first = sideQuestion.ask(chatting.target, asking, prompts.HANDOFF_TOOLS, HANDOFF_TURNS, rules)
+  const first = sideQuestion.askWith(chatting.target, asking, prompts.HANDOFF_TOOLS, turns, rules, allowed, run)
   if (chat.stopped()) {
     return unkept(chatting, history, STOPPED)
   }
@@ -62,7 +79,7 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   const measure = handoffNovelty.measureNovelty(text, lineage.previousNote())
   if (measure.reask) {
     const again: dialog.Request = { ...asking, history: [...asking.history, ...first.asked, { role: "assistant", parts: first.reply.parts }, { role: "user", parts: [dialog.text(handoffNovelty.handoffReask(measure))] }] }
-    const second = sideQuestion.ask(chatting.target, again, prompts.HANDOFF_TOOLS, HANDOFF_TURNS, rules)
+    const second = sideQuestion.askWith(chatting.target, again, prompts.HANDOFF_TOOLS, turns, rules, allowed, run)
     if (chat.stopped()) {
       return unkept(chatting, history, STOPPED)
     }
