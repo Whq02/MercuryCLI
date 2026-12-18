@@ -136,29 +136,117 @@ function computed(t: schema.Tree, id: int): bool {
 }
 
 function verify(mut t: schema.Tree, mut b: schema.Table) {
+  let made: int[] = []
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.GLOBAL && computed(t, t.nodes[root].kids[1])) {
-      circular(t, b, root)
+      made.push(root)
+    }
+  }
+  const looped = circular(t, made)
+  for (const root of made) {
+    if (looped.has(root)) {
+      diag.reject(t, b, t.nodes[root].kids[1], `compute ${t.nodes[root].text} without reading ${t.nodes[root].text}: what this calls reads it while it is being made`)
+      return
     }
   }
 }
 
-function circular(mut t: schema.Tree, mut b: schema.Table, root: int) {
+function circular(t: schema.Tree, starts: int[]): Map<int, bool> {
+  let looped: Map<int, bool> = new Map()
+  let order: Map<int, int> = new Map()
+  let low: Map<int, int> = new Map()
+  let open: Map<int, bool> = new Map()
+  let edges: Map<int, int[]> = new Map()
+  let stack: int[] = []
+  let path: int[] = []
+  let next: int[] = []
+  for (const start of starts) {
+    if (order.has(start)) {
+      continue
+    }
+    enter(t, start, order, low, open, edges, stack, path, next)
+    while (path.length > 0) {
+      const decl = path[path.length - 1]
+      const out = listed(edges, decl)
+      const k = next[next.length - 1]
+      if (k < out.length) {
+        next[next.length - 1] = k + 1
+        const to = out[k]
+        if (to == decl) {
+          looped.set(decl, true)
+        } else if (!order.has(to)) {
+          enter(t, to, order, low, open, edges, stack, path, next)
+        } else if (open.has(to)) {
+          low.set(decl, least(low, decl, placed(order, to)))
+        }
+      } else {
+        path.pop()
+        next.pop()
+        const mine = placed(low, decl)
+        if (path.length > 0) {
+          const parent = path[path.length - 1]
+          low.set(parent, least(low, parent, mine))
+        }
+        if (mine == placed(order, decl)) {
+          let members: int[] = []
+          while (members.length == 0 || members[members.length - 1] != decl) {
+            members.push(stack[stack.length - 1])
+            open.delete(stack[stack.length - 1])
+            stack.pop()
+          }
+          if (members.length > 1) {
+            for (const each of members) {
+              looped.set(each, true)
+            }
+          }
+        }
+      }
+    }
+  }
+  return looped
+}
+
+function enter(t: schema.Tree, decl: int, mut order: Map<int, int>, mut low: Map<int, int>, mut open: Map<int, bool>, mut edges: Map<int, int[]>, mut stack: int[], mut path: int[], mut next: int[]) {
+  low.set(decl, order.size)
+  order.set(decl, order.size)
+  open.set(decl, true)
+  stack.push(decl)
+  path.push(decl)
+  next.push(0)
+  edges.set(decl, reads(t, decl))
+}
+
+function least(low: Map<int, int>, decl: int, other: int): int {
+  const mine = placed(low, decl)
+  return other < mine ? other : mine
+}
+
+function placed(table: Map<int, int>, decl: int): int {
+  const found = table.get(decl)
+  return found == null ? 0 : found
+}
+
+function listed(table: Map<int, int[]>, decl: int): int[] {
+  const found = table.get(decl)
+  return found == null ? [] : found
+}
+
+function reads(t: schema.Tree, decl: int): int[] {
+  const made = t.nodes[decl].tag == tag.FN ? t.nodes[decl].kids[3] : t.nodes[decl].tag == tag.GLOBAL ? t.nodes[decl].kids[1] : -1
+  let found: int[] = []
+  if (made < 0) {
+    return found
+  }
   let seen: Map<int, bool> = new Map()
-  let nodes = [t.nodes[root].kids[1]]
+  let nodes = [made]
   for (let k = 0; k < nodes.length; k += 1) {
     const node = nodes[k]
     const kind = t.nodes[node].tag
     const ref = kind == tag.NAME || kind == tag.MEMBER || kind == tag.CALL || kind == tag.FOR_OF ? t.nodes[node].ref : -1
-    if (ref == root) {
-      diag.reject(t, b, t.nodes[root].kids[1], `compute ${t.nodes[root].text} without reading ${t.nodes[root].text}: what this calls reads it while it is being made`)
-      return
-    }
     if (ref >= 0 && !seen.has(ref)) {
       seen.set(ref, true)
-      const made = t.nodes[ref].tag == tag.FN ? t.nodes[ref].kids[3] : t.nodes[ref].tag == tag.GLOBAL ? t.nodes[ref].kids[1] : -1
-      if (made >= 0) {
-        nodes.push(made)
+      if (t.nodes[ref].tag == tag.FN || t.nodes[ref].tag == tag.GLOBAL) {
+        found.push(ref)
       }
     }
     for (const kid of t.nodes[node].kids) {
@@ -167,6 +255,7 @@ function circular(mut t: schema.Tree, mut b: schema.Table, root: int) {
       }
     }
   }
+  return found
 }
 
 function read(t: schema.Tree, mut p: schema.Piece, decl: int): bool {

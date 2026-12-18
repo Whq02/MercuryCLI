@@ -67,6 +67,15 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     args.push(found)
   }
   while (b.needed.length > start) { b.needed.pop() }
+  for (let i = 0; i < actual.length; i += 1) {
+    const passed = t.nodes[actual[i]].tag == tag.NAME ? t.nodes[actual[i]].ref : -1
+    const ty = flat(t, t.nodes[t.nodes[formal[i]].kids[0]].text)
+    if (passed >= 0 && t.nodes[passed].tag == tag.PARAM && syntax.form(ty) == syntax.FUNCTION && raised(t, fn, syntax.signature(ty).failures, names)) {
+      let held = needs.forwarded(b, id)
+      held.push(passed)
+      b.forwards.set(id, held)
+    }
+  }
   const name = instance(t, b, id, generic, args, s.fn)
   typekey.settle(t, b)
   const made = b.symbols.get(name)
@@ -447,6 +456,19 @@ function params(t: schema.Tree, generic: int): string[] {
     names.push(t.nodes[kids[at]].text)
   }
   return names
+}
+
+function raised(t: schema.Tree, fn: int, failures: string[], names: string[]): bool {
+  for (const item of failures) {
+    if (among(names, item)) {
+      for (const failed of ast.tail(t, fn, 4)) {
+        if (t.nodes[failed].text == item) {
+          return true
+        }
+      }
+    }
+  }
+  return false
 }
 
 function unify(mut t: schema.Tree, mut b: schema.Table, site: int, ty: string, actual: string, mut f: Frame): bool {
