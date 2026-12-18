@@ -231,4 +231,4 @@ src/platform/shell/bash/quotedScripts.ts -> mercury/platform/shell/bash/quotedSc
 src/platform/shell/bash/readOnlyValidation.ts -> mercury/platform/shell/bash/readOnlyValidation.qk (prepareBashReadOnly is not needed: the parse is synchronous here, so preparedBashReadsOnly reads the command when asked)
 src/platform/secure-storage/macOsKeychainHelpers.ts -> mercury/platform/secure-storage/macOsKeychainHelpers.qk (the service names; the keychain store comes with secure storage)
 src/platform/shell/windowsShellRoad.ts -> mercury/platform/shell/windowsShellRoad.qk (windowsShellRoadActive; the bash road on Windows comes with the shell)
-src/platform/git-graph/plan.ts -> mercury/platform/git-graph/gitPlan.qk (resolveConflict joins with conflictRegions)
+src/platform/git-graph/plan.ts -> mercury/platform/git-graph/gitPlan.qk

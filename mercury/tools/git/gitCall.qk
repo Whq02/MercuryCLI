@@ -406,8 +406,19 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
       const planId = text(args, "planId")
       return planId == "" ? failedOp("verify needs planId") : quiet(gitPlan.verifyPlan(owner, root, planId))
     }
-    case "resolve":
-      return waiting(op, "platform/git-graph/conflictRegions")
+    case "resolve": {
+      if (args.get("resolutions") != null) {
+        return waiting(op, "platform/git-graph/conflictRegions")
+      }
+      const path = text(args, "path")
+      const take = text(args, "take")
+      const content = args.get("content") ?? null
+      if (path == "" || (take == "" && content == null)) {
+        return failedOp("resolve needs resolutions, or path with take (ours|theirs|base|both) or content")
+      }
+      const out = gitPlan.resolveConflict(owner, root, path, take, content != null && content.kind == "string" ? content.string : null)
+      return out.ok ? { result: out.detail, outcome: "succeeded" } : failedOp(`resolve refused: ${out.reason}`)
+    }
   }
   return waiting(op, "platform/repo-host")
 }
