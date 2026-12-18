@@ -1,14 +1,14 @@
 # Feature map: what the user calls each thing
 
-From Lauren Tan's talk (18 Dec 2026): a list of the product's features from the user's point of view, so
-the person asking and the lane building mean the same thing. It is also the list the user tries at the end.
+A list of the product's features from the user's point of view, so the person asking and the lane
+building mean the same thing. It is also the list the user tries at the end.
 
 One line a feature, in the section it belongs to:
 
-    what he calls it · how to reach it · ours (file) · state
+    what the user calls it · how to reach it · ours (file) · state
 
 State is one of: `equal` (seen beside today's, with the commit), `differs: how`, `missing`, `not seen`.
-Use his words for the name where he has used some. Add a line when a piece lands; fix a line that is wrong.
+Use the user's own words for the name where there are some. Add a line when a piece lands; fix a line that is wrong.
 
 ## First screen
 
