@@ -24,7 +24,7 @@ function truncate(text: string): string {
 }
 
 function transcriptExport(history: dialog.Turn[], id: string, cwd: string, model: string): TranscriptExport fails regexparse.BadPattern | regexprog.TooBig {
-  const redactor = redactSecrets.createSecretRedactor()
+  const redactor = redactSecrets.createSecretRedactor([])
   function redacted(text: string): string {
     return redactSecrets.redact(redactor, text)
   }
@@ -164,7 +164,7 @@ function extractFirstPrompt(history: dialog.Turn[]): string fails regexparse.Bad
         break
       }
     }
-    const firstLine = redactSecrets.redact(redactSecrets.createSecretRedactor(), text).split("\n")[0].trim()
+    const firstLine = redactSecrets.redact(redactSecrets.createSecretRedactor([]), text).split("\n")[0].trim()
     const points = utf8.decode(firstLine) catch {
       return ""
     }

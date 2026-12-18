@@ -19,7 +19,7 @@ src/platform/primitives/hash.ts -> mercury/platform/primitives/hash.qk
 src/platform/processes/cleanupRegistry.ts -> mercury/platform/processes/cleanupRegistry.qk
 src/platform/processes/resolvedInvocation.ts -> mercury/platform/processes/resolvedInvocation.qk
 src/platform/processes/which.ts -> mercury/platform/processes/which.qk
-src/platform/secrets/redactSecrets.ts -> mercury/platform/secrets/redactSecrets.qk
+src/platform/secrets/redactSecrets.ts -> mercury/platform/secrets/redactSecrets.qk (sessionSecretValues waits for platform/secure-storage and the sign-in stores)
 src/platform/settings/projectConfig.ts -> mercury/platform/settings/projectConfig.qk
 src/platform/settings/settings.ts -> mercury/platform/settings/settings.qk
 src/platform/shell/bash/commentLabel.ts -> mercury/platform/shell/bash/commentLabel.qk
@@ -216,3 +216,4 @@ src/platform/verification/scanCeiling.ts -> mercury/platform/verification/scanCe
 src/platform/verification/verificationState.ts -> mercury/platform/verification/verificationState.qk (the working tree's digest and its scan record; evidence records, check classification and the verification summary are not ported yet)
 src/platform/shell/bash/ast.ts -> mercury/platform/shell/bash/bashAst.qk (named bashAst: the compiler has an ast namespace)
 src/platform/host-os/wards.ts -> mercury/platform/host-os/wardHost.qk (named wardHost: permissions/wards/wards holds the name wards)
+src/platform/secrets/secretScanner.ts -> mercury/platform/secrets/secretScanner.qk

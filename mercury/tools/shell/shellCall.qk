@@ -160,17 +160,28 @@ function failure(code: int, text: string, windowed: bool, notice: string, interr
 
 type Kept = { path: string, why: string }
 
-function scratchCopy(source: string, size: int, id: string): Kept uses files, shell, random {
+function scratchCopy(source: string, size: int, id: string, redactor: redactSecrets.Redactor): Kept uses files, shell, random {
   const destination = paths.join(gitRoot.style(), scratchpad.ensureScratchpadDir(null), `${id}.output`)
   dropped(destination)
   const keep = size > MAX_OUTPUT_BYTES ? MAX_OUTPUT_BYTES : size
   try {
     files.write(destination, "")
     let at = 0
+    let carry = ""
     while (at < keep) {
       const piece = keep - at > COPY_PIECE_BYTES ? COPY_PIECE_BYTES : keep - at
-      files.append(destination, files.part(source, at, piece))
+      const text = files.part(source, at, piece)
       at += piece
+      const cut = text.lastIndexOf("\n")
+      if (cut < 0) {
+        carry += text
+        continue
+      }
+      files.append(destination, redactSecrets.redactShellResult(redactor, carry + text.slice(0, cut + 1)))
+      carry = text.slice(cut + 1)
+    }
+    if (carry != "") {
+      files.append(destination, redactSecrets.redactShellResult(redactor, carry))
     }
     return { path: destination, why: "" }
   } catch (e: NotFound) {
@@ -249,13 +260,15 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   if (read.isError) {
     out += `\n${commandSemantics.exitLine(code, own.length == 0 && !interrupted, !p.windows)}`
   }
+  const redactor = redactSecrets.createShellResultRedactor()
+  out = redactSecrets.redactShellResult(redactor, out)
   const windowed = !spilled
   const clause = shellOutput.outputBudgetClause(p.budget) ?? ""
   let persistedPath = ""
   let persistedSize = 0
   let copyNotice = ""
   if (spilled) {
-    const kept = scratchCopy(p.output, size, p.id)
+    const kept = scratchCopy(p.output, size, p.id, redactor)
     persistedPath = kept.path
     persistedSize = size > MAX_OUTPUT_BYTES ? MAX_OUTPUT_BYTES : size
     copyNotice = kept.why == "" ? "" : prompts.outputNotKept(kept.why)

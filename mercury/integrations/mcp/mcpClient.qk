@@ -341,7 +341,7 @@ function redacted(config: mcpServerRecords.ServerConfig, value: string): string 
       }
     }
   }
-  return redactSecrets.redactWithKnown(known, value)
+  return redactSecrets.redact(redactSecrets.createSecretRedactor(known), value)
 }
 
 function connectTimeoutMessage(name: string, config: mcpServerRecords.ServerConfig, transport: string, timeoutMs: int, stderr: json.Value): string {
