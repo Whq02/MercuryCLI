@@ -10,4 +10,8 @@ type Lane = {
   credentialHint?: string,
   authRemedy?: string,
   billingRemedy?: string,
+  modelsPath?: string,
+  asListed?: bool,
+  flavors?: string[],
+  strict?: bool,
 }

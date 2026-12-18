@@ -31,7 +31,7 @@ function minimaxToolRefusal(model: string): string {
   return minimaxCatalogue.minimaxModelFacts(model).tools == false ? `MiniMax model '${model}' does not support tool calls.` : ""
 }
 
-function minimaxAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null, account: string): compatChatCallModel.Verdict {
+function minimaxAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets {
   const model = asked.trim().toLowerCase() == "minimax" ? compatRoadCatalogue.newest("minimax") : compatRoadCatalogue.listedModel("minimax", snapshot, asked)?.id ?? minimaxCatalogue.minimaxWireId(asked)
   const lastError = snapshot?.lastError ?? ""
   const refused = lastError.includes("refused the credential")
@@ -49,7 +49,7 @@ function minimaxAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | nu
     return { refusal: `MiniMax model '${model}' is not on the text road; the video, speech, music and image lines are not supported here.`, kind, model }
   }
   if (snapshot != null && snapshot.models.length > 0 && compatRoadCatalogue.listedModel("minimax", snapshot, model) == null) {
-    return { refusal: catalogueAdmission.modelNotOfferedByCatalogue(model, account, snapshot.models.map(row => row.id)), kind, model }
+    return { refusal: compatChatCallModel.notOffered("minimax", model, snapshot.models.map(row => row.id)), kind, model }
   }
   return { refusal: "", kind: "", model }
 }

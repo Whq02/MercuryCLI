@@ -326,7 +326,7 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
   if (state.done || (e.event != "message" && e.event != "error")) {
     return out
   }
-  const strict = family == "melious"
+  const strict = route.lane(family)?.strict ?? false
   state.requireDone = strict
   if (e.data.trim() == "[DONE]") {
     if (strict) {

@@ -22,7 +22,7 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
   }
   compatRoadCatalogue.readIfPending(target.family, now)
   const snapshot = compatRoadCatalogue.held(target.family)
-  const verdict = own == null ? pinned(target.family, label, lane, id, snapshot) : own(id, snapshot, compatRoadAccounts.accountLabel(target.family))
+  const verdict = own == null ? pinned(target.family, label, id, snapshot) : own(id, snapshot)
   if (verdict.refusal != "") {
     return { refusal: verdict.refusal, kind: verdict.kind, target }
   }
@@ -36,16 +36,20 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
 
 type Verdict = { refusal: string, kind: string, model: string }
 
-function pinned(family: string, label: string, lane: laneRoad.LaneRoad, id: string, snapshot: compatRoadCatalogue.Snapshot | null): Verdict {
+function pinned(family: string, label: string, id: string, snapshot: compatRoadCatalogue.Snapshot | null): Verdict {
   const listed = compatRoadCatalogue.listedModel(family, snapshot, id)
   const lastError = snapshot?.lastError ?? ""
   const refused = lastError.includes("refused the credential")
-  const pin = lane.pin(id)
+  const pin = compatRoadCatalogue.pinOf(family, id)
   const known = snapshot != null && snapshot.fetchedAtMs > 0 ? listed != null : pin != null
   if (refused || !known) {
     return { refusal: empty(snapshot) ? catalogueBody.EMPTY_CATALOGUE : refused ? `${lastError} \u{2014} /logins ${family} replaces the key.` : `${label} model '${id}' is not on the available text list; /model refreshes it.`, kind: refused ? "auth" : "bad_request", model: id }
   }
   return { refusal: "", kind: "", model: listed?.id ?? pin?.id ?? id }
+}
+
+function notOffered(lane: string, model: string, offered: string[]): string uses secrets {
+  return catalogueAdmission.modelNotOfferedByCatalogue(model, compatRoadAccounts.accountLabel(lane), offered)
 }
 
 function empty(snapshot: compatRoadCatalogue.Snapshot | null): bool {

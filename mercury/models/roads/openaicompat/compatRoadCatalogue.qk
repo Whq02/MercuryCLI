@@ -92,7 +92,9 @@ function ordered(a: string, b: string): int {
   return a < b ? -1 : a > b ? 1 : 0
 }
 
-type Live = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int, displayName?: string, free?: bool, other?: bool, aliases?: string[], deprecation?: string, reasoning?: bool, vision?: bool, tools?: bool }
+type Live = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int, displayName?: string, free?: bool, other?: bool, aliases?: string[], deprecation?: string, reasoning?: bool, reasoningType?: string, defaultEffort?: string, vision?: bool, tools?: bool, pricing?: Pricing }
+
+type Pricing = { input: float, output: float, cacheRead?: float, currency: string }
 
 type Pin = { id: string, contextWindow?: int, outputMax?: int }
 
@@ -109,7 +111,7 @@ function fetchLive(lane: string): Listed uses files, shell, network, secrets {
     return { models: [], tally: 0, error: `${lane} has no live model list`, status: 0 }
   }
   const label = line.label ?? lane
-  const got = fetchRoadModelsBody(lane, label, `${compatRoadAccounts.apiBase(lane)}/models`)
+  const got = fetchRoadModelsBody(lane, label, `${compatRoadAccounts.apiBase(lane)}${line.modelsPath ?? "/models"}`)
   if (got.error != "") {
     return { models: [], tally: 0, error: got.error, status: got.status }
   }
@@ -145,7 +147,7 @@ function fetchLive(lane: string): Listed uses files, shell, network, secrets {
     seen.push(model.id.toLowerCase())
     read.push(model)
   }
-  const sorted = read.sorted((a, b) => {
+  const sorted = (line.asListed ?? false) ? read : read.sorted((a, b) => {
     const rank = road.rank
     const ahead = rank == null ? 0 : rank(a) - rank(b)
     return ahead != 0 ? ahead : a.created != b.created ? b.created - a.created : ordered(a.id, b.id)
@@ -204,12 +206,12 @@ function listedModel(lane: string, snapshot: Snapshot | null, id: string): Live 
   }
   const road = compatChatCallModel.road(lane)
   const wanted = (road == null ? id.trim() : road.wireId(id)).toLowerCase()
-  return snapshot.models.find(row => row.id.toLowerCase() == wanted || (row.aliases ?? []).some(alias => alias.toLowerCase() == wanted))
+  return snapshot.models.find(row => row.id.toLowerCase() == wanted) ?? snapshot.models.find(row => (row.aliases ?? []).some(alias => alias.toLowerCase() == wanted))
 }
 
 function pinOf(lane: string, id: string): Pin | null {
-  const road = compatChatCallModel.road(lane)
-  return road == null ? null : road.pin(id)
+  const pin = compatChatCallModel.road(lane)?.pin
+  return pin == null ? null : pin(id)
 }
 
 function rows(lane: string): Rows {
@@ -229,9 +231,16 @@ function rows(lane: string): Rows {
   if (state == "pins") {
     return pinned == null ? { rows: [], source: unread() } : { rows: pinned(), source: pins() }
   }
+  const flavors = route.lane(lane)?.flavors ?? []
   let out: Row[] = []
   for (const model of snapshot.models) {
-    out.push(road.row(model, snapshot.fetchedAtMs))
+    const row = road.row(model, snapshot.fetchedAtMs)
+    out.push(row)
+    if (!model.id.includes(":")) {
+      for (const flavor of flavors) {
+        out.push({ ...row, id: `${row.id}:${flavor}`, displayName: `${row.displayName}:${flavor}` })
+      }
+    }
   }
   return { rows: out, source: live(out.length, snapshot.tally, snapshot.fetchedAtMs) }
 }

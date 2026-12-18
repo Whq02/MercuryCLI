@@ -14,7 +14,6 @@ function keyRoadRefreshed(lane: string, now: int): compatRoadCatalogue.Refreshed
     return compatRoadCatalogue.refresh(lane, true, now)
   }
   switch (lane) {
-    case "melious": return meliousCatalogue.refreshMeliousCatalogue(true, now)
     case "xai": return xaiCatalogue.refreshXaiCatalogue(true, now)
     case "deepseek": return deepseekCatalogue.refreshDeepseekCatalogue(true, now)
     case "zai": return zaiCatalogue.refreshZaiCatalogue(true, now)

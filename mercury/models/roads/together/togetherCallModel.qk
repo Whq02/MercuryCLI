@@ -14,7 +14,7 @@ function buildTogetherExtras(args: compatWire.LaneExtrasArgs): Map<string, json.
   return extras
 }
 
-function togetherAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null, account: string): compatChatCallModel.Verdict {
+function togetherAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets {
   const wire = compatRoadCatalogue.listedModel("together", snapshot, asked)?.id ?? asked
   const lastError = snapshot?.lastError ?? ""
   const refused = lastError.includes("refused the credential")
@@ -33,7 +33,7 @@ function togetherAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | n
     return { refusal: `'together/' names no model inside the together/ namespace \u{2014} /model lists the live Together AI rows.`, kind, model: wire }
   }
   if (live.length > 0 && !live.includes(wire.toLowerCase())) {
-    return { refusal: catalogueAdmission.modelNotOfferedByCatalogue(wire, account, live), kind, model: wire }
+    return { refusal: compatChatCallModel.notOffered("together", wire, live), kind, model: wire }
   }
   return { refusal: "", kind: "", model: wire }
 }

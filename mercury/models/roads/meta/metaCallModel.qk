@@ -16,7 +16,7 @@ function buildMetaExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Valu
   return extras
 }
 
-function metaAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null, account: string): compatChatCallModel.Verdict {
+function metaAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets {
   let models: compatRoadCatalogue.Live[] = []
   if (snapshot != null) {
     models = snapshot.models
@@ -42,7 +42,7 @@ function metaAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null,
   }
   const wanted = model.toLowerCase()
   if (snapshot != null && snapshot.fetchedAtMs > 0 && !snapshot.models.some(row => row.id.toLowerCase() == wanted)) {
-    return { refusal: catalogueAdmission.modelNotOfferedByCatalogue(model, account, snapshot.models.map(row => row.id)), kind, model }
+    return { refusal: compatChatCallModel.notOffered("meta", model, snapshot.models.map(row => row.id)), kind, model }
   }
   return { refusal: "", kind: "", model }
 }
