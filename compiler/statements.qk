@@ -170,7 +170,12 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
           return 1
         }
         t.nodes[id].ref = b.giver
+        const clean = b.error == ""
         expressions.infer(t, b, s, t.nodes[id].kids[0], b.gives)
+        if (clean && b.error != "" && t.nodes[t.nodes[id].kids[0]].ty == typekey.VOID) {
+          b.error = ""
+          diag.reject(t, b, id, `end the catch with the value to use, ${t.types[b.gives]}, or with return, fail, continue or break: this call gives nothing`)
+        }
         return 1
       }
       expressions.infer(t, b, s, t.nodes[id].kids[0], 0)
@@ -560,7 +565,7 @@ function rescued(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     b.gives = gives
     b.giver = giver
     if (b.error == "" && (out & 1) == 1 && !stmtparse.gave(t, handler)) {
-      diag.reject(t, b, handled, "end the catch with the value to use, as in catch { \"\" }, or with return, fail, continue or break")
+      diag.reject(t, b, handled, `end the catch with the value to use, ${t.types[ty]}, or with return, fail, continue or break`)
       return ty
     }
   }
@@ -624,7 +629,7 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     }
     paths = paths | out
     if ((out & 1) == 1 && t.nodes[body].tag != tag.BLOCK && t.nodes[body].tag != tag.CALL_STMT && t.nodes[body].tag != tag.RETURN_STMT) {
-      diag.reject(t, b, handled, "end the catch with return, fail, continue or break")
+      diag.reject(t, b, handled, "end the catch with the value to use, as in catch { \"\" }, or with return, fail, continue or break")
       return 1
     }
     joined = meld(joined, out, s.narrow)
