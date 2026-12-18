@@ -493,15 +493,6 @@ function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails or
   }
   switch (provider) {
     case "moonshot": return { pins: moonshotCatalogue.moonshotCatalogueRows(credentialed) }
-    case "zen":
-      const zen = zenCatalogue.zenCatalogueRows()
-      const zenRead = zenCatalogue.getCachedZenCatalogue()
-      let zenPinned: KeyLanePin[] = []
-      for (const row of zen.rows) {
-        const pin = zenPins.zenDisplayPin(row.id)
-        zenPinned.push({ id: zenPins.zenQualifiedId(row.id), displayName: row.free ? `${row.displayName} (free)` : row.displayName, observedAt: pin != null ? zenPins.zenPinObservedAt(pin) : row.observedAt, contextWindow: row.contextWindow, listedLive: true, liveUnknown: pin == null ? true : null })
-      }
-      return { pins: zenPinned, state: listStateOf(zen.source, zenRead?.lastError) }
     case "together":
       const together = compatRoadCatalogue.rows("together")
       const togetherRead = compatRoadCatalogue.getCached("together")

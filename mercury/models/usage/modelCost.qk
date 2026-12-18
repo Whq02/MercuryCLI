@@ -279,7 +279,7 @@ function mistralPricing(asked: Asked): ResolvedModelPricing | null {
 function zenPricing(asked: Asked): ResolvedModelPricing | null {
   const listed = zenCatalogue.zenListedPrice(asked.model)
   if (listed != null) {
-    return recorded(engineTier(listed.costInPerMtok, listed.costOutPerMtok, listed.cachedInPerMtok, listed.cacheWritePerMtok))
+    return recorded(engineTier(listed.input, listed.output, listed.cacheRead, listed.cacheWrite))
   }
   const pin = zenPins.zenDisplayPin(asked.model)
   if (pin == null) {

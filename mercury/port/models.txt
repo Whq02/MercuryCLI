@@ -107,7 +107,7 @@ src/models/roads/xai/xaiAccounts.ts -> mercury/models/roads/laneList.qk (folded:
 src/models/roads/xai/xaiCatalogue.ts -> mercury/models/roads/xai/xaiCatalogue.qk
 src/models/roads/zai/zaiAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line; the key plan is zaiCatalogue's)
 src/models/roads/zai/zaiCatalogue.ts -> mercury/models/roads/zai/zaiCatalogue.qk
-src/models/roads/zen/zenAccounts.ts -> mercury/models/roads/zen/zenAccounts.qk
+src/models/roads/zen/zenAccounts.ts -> mercury/models/roads/zen/zenAccounts.qk (its key line is in laneList.qk)
 src/models/roads/zen/zenCatalogue.ts -> mercury/models/roads/zen/zenCatalogue.qk
 src/models/sign-in/flow-cards/SignInFlow.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk
 src/models/sign-in/lifecycle/oauthLifecycle.ts -> mercury/models/sign-in/lifecycle/oauthLifecycle.qk
@@ -217,5 +217,5 @@ src/models/roads/deepseek/deepseekAdapter.ts -> mercury/models/roads/laneRoads.q
 src/models/roads/zai/zaiCallModel.ts -> mercury/models/roads/zai/zaiCallModel.qk
 src/models/roads/zai/zaiKeyPlan.ts -> mercury/models/roads/zai/zaiCatalogue.qk (folded)
 src/models/roads/zai/zaiAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
-src/models/roads/zai/zaiClient.ts -> mercury/wires/completions.qk (folded: the shared chat-completions wire; its fault codes are wirefault.compat's numbered codes)
-src/models/roads/zai/zaiCodec.ts -> mercury/wires/completions.qk (folded)
+src/models/roads/zen/zenCallModel.ts -> mercury/models/roads/zen/zenCallModel.qk
+src/models/roads/zen/zenAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)

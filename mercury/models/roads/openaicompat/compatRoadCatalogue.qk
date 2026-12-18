@@ -100,7 +100,7 @@ function ordered(a: string, b: string): int {
 
 type Live = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int, displayName?: string, free?: bool, other?: bool, aliases?: string[], deprecation?: string, reasoning?: bool, reasoningType?: string, efforts?: string[], defaultEffort?: string, vision?: bool, tools?: bool, pricing?: Pricing }
 
-type Pricing = { input: float, output: float, cacheRead?: float, currency: string }
+type Pricing = { input: float, output: float, cacheRead?: float, cacheWrite?: float, currency: string }
 
 type Pin = { id: string, contextWindow?: int, outputMax?: int }
 

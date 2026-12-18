@@ -28,7 +28,10 @@ function zaiAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null):
   return { refusal: "", kind: "", model: asked, path: zaiCatalogue.zaiPath(dispatch.plan) }
 }
 
-function zaiElsewhere(target: route.Target): route.Target | null uses shell {
+function zaiElsewhere(target: route.Target, fault: dialog.Fault): route.Target | null uses shell {
+  if (fault.kind != "auth" && fault.kind != "billing") {
+    return null
+  }
   const dispatch = zaiCatalogue.zaiPlan()
   const other: zaiCatalogue.ZaiApiPlan = dispatch.plan == "coding" ? "general" : "coding"
   if (dispatch.source == "env" || zaiCatalogue.zaiApiBase(other) == zaiCatalogue.zaiApiBase(dispatch.plan)) {

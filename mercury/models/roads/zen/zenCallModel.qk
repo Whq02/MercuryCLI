@@ -1,0 +1,63 @@
+function buildZenExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  const pin = zenPins.zenDisplayPin(args.wireModel)
+  const vocabulary = pin?.efforts ?? []
+  const asked = args.effortValue
+  let effort: string | null = null
+  if (vocabulary.length > 0) {
+    effort = !args.thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : asked != null ? modelEffort.nearestSupportedWireEffort(asked, vocabulary) : null
+  }
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("stream_options", compatWire.includeUsage())
+  if (effort != null) {
+    extras.set("reasoning_effort", effort)
+  }
+  const output = args.maxOutputTokensOverride
+  if (output != null) {
+    extras.set("max_completion_tokens", output)
+  }
+  if (pin?.thinkingToggle ?? false) {
+    let thinking: Map<string, json.Value> = new Map()
+    thinking.set("type", args.thinkingEnabled ? "enabled" : "disabled")
+    extras.set("thinking", thinking)
+  }
+  return extras
+}
+
+function zenHeaders(_: string): Map<string, string> uses shell, random {
+  let headers: Map<string, string> = new Map()
+  headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
+  headers.set("x-opencode-session", processState.getSessionId())
+  return headers
+}
+
+function zenToolRefusal(model: string): string {
+  return zenPins.zenDisplayPin(model)?.tools == false ? `OpenCode Zen model '${zenPins.zenWireId(model)}' does not support tool calls.` : ""
+}
+
+function zenAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses shell, secrets {
+  const lastError = snapshot?.lastError ?? ""
+  if (lastError.includes("refused the credential")) {
+    return { refusal: `${lastError} \u{2014} /logins zen replaces the key.`, kind: "auth", model: asked }
+  }
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && compatRoadCatalogue.listedModel("zen", snapshot, asked) == null) {
+    return { refusal: compatChatCallModel.notOffered("zen", asked, snapshot.models.map(row => row.id.toLowerCase())), kind: "bad_request", model: asked }
+  }
+  const base = zenAccounts.zenApiBase()
+  const root = base.slice(base.indexOf("/", 8))
+  const responses = zenPins.zenWireShapeOf(asked) == "responses"
+  return { refusal: "", kind: "", model: asked, path: `${root}${responses ? "/responses" : "/chat/completions"}`, wire: responses ? "responses" : null }
+}
+
+function zenElsewhere(target: route.Target, fault: dialog.Fault): route.Target | null uses shell {
+  const status = fault.status ?? 0
+  if ((status != 404 && status != 410) || !target.path.startsWith("/zen/")) {
+    return null
+  }
+  return { ...target, path: `/inference/${target.path.slice(5)}` }
+}
+
+function zenSettled(target: route.Target) {
+  if (target.path.startsWith("/inference/")) {
+    zenAccounts.moved(target.path.startsWith("/inference/go/") ? "https://opencode.ai/zen/go/v1" : "https://opencode.ai/zen/v1")
+  }
+}
