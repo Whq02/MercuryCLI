@@ -438,6 +438,11 @@ function parts(given: dialog.Part[], mut out: string[]) {
         if (attachment != null) {
           text("attachment", attachment, out)
         }
+        const fields = p.fields
+        if (fields != null) {
+          out.push(",\"fields\":")
+          out.push(json.stringify(fields))
+        }
       case "thinking":
         text("id", p.id, out)
         text("binding", p.binding, out)
