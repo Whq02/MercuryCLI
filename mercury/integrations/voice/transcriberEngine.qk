@@ -1,0 +1,17 @@
+failure NotYet { asked: string }
+
+type TranscriptSegment = { text: string, startMs: int, endMs: int }
+
+type TranscriptAnswer = { text: string, ms: int, language: string, timedSegments: TranscriptSegment[] }
+
+type Decode = { path: string, pcm: string, language: string, useGpu: bool }
+
+const ENGINE = "an on-device speech engine written in quicksilver that decodes ggml whisper and parakeet models, as today's whisper.cpp does from its native pack"
+
+function engineAbsence(): string uses files {
+  return `this build carries no on-device transcriber for ${files.target()}`
+}
+
+function decode(asked: Decode): TranscriptAnswer fails NotYet {
+  fail NotYet { asked: `${ENGINE} (asked for ${asked.pcm.length / 32} ms of speech with ${asked.path})` }
+}

@@ -360,3 +360,5 @@ src/integrations/desktop/companionData.ts -> mercury/integrations/desktop/compan
 src/integrations/desktop/companionScreen.ts -> mercury/integrations/desktop/companionScreen.qk
 src/integrations/voice/wav.ts -> mercury/integrations/voice/wav.qk (a take's PCM is a byte string)
 src/integrations/voice/whisperModels.ts -> mercury/integrations/voice/whisperModels.qk (vendor/whisper-models.lock.json's rows folded in as a typed list; models go under ~/.quicksilver/models/whisper)
+src/integrations/voice/transcriberEngine.ts -> mercury/integrations/voice/transcriberEngine.qk (NotYet inside: the on-device speech engine; today's runs whisper.cpp from its native pack, ours has none, so the transcriber reads as absent with today's no-pack words)
+src/integrations/voice/transcribe.ts -> mercury/integrations/voice/transcribe.qk (a phrase stream keeps the take's PCM and decodes it at its end; the models' unload at exit comes with the engine)

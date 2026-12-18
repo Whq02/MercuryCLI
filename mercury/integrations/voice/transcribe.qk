@@ -1,0 +1,262 @@
+failure TranscribeError { message: string }
+
+type LocalAbsentReason = "pack" | "pin" | "model"
+
+type LocalPack = { engine: string, gpu: string, where: string }
+
+type LocalTranscriberRead = { state: "ok", label: string, model: string, language: whisperModels.WhisperModelLanguage, path: string, pack: LocalPack } | { state: "absent", reason: LocalAbsentReason, note: string, short: string, download: whisperModels.WhisperModelRow | null }
+
+type TranscriberChoice = { kind: "local", label: string, model: string }
+
+type TranscriberResolution = { state: "ok", choice: TranscriberChoice, local: LocalTranscriberRead } | { state: "none", note: string, local: LocalTranscriberRead }
+
+type Downloaded = { file: string, bytes: int }
+
+type PreparedTranscriber = { local: LocalTranscriberRead, downloaded: Downloaded | null }
+
+type Transcript = { text: string, kind: "local", model: string, engine: "whisper" | "parakeet" | null, ms: int, segments: transcriberEngine.TranscriptSegment[] }
+
+type Stream = { id: int, model: string, pcm: string[], fedBytes: int, state: "open" | "finishing" | "cancelled" }
+
+const SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES = 201
+
+const CANCELLED = "Transcription cancelled."
+
+const DECODE_NAP = 50
+
+const BLANK_MARKERS = regex.compile("\\[(?:BLANK_AUDIO|MUSIC|NOISE|SILENCE|INAUDIBLE|_[A-Z_]+_)\\]", "g")
+const SOUND_MARKERS = regex.compile("\\((?:silence|music|noise|inaudible)\\)", "gi")
+const SPACES = regex.compile("\\s+", "g")
+
+let decodesHeld = 0
+let streams: Map<int, Stream> = new Map()
+let opened = 0
+
+function localTranscribeDeadlineMs(audioMs: int): int {
+  return 120000 + Math.max(0, audioMs)
+}
+
+function noTranscriberReceipt(local: LocalTranscriberRead): string {
+  match (local) {
+    { state: "absent", note } => {
+      return `on-device transcriber: ${note}`
+    },
+    { state: "ok", label } => {
+      return label
+    }
+  }
+}
+
+function pickTranscriber(local: LocalTranscriberRead): TranscriberResolution {
+  match (local) {
+    { state: "ok", label, model } => {
+      return { state: "ok", choice: { kind: "local", label, model }, local }
+    },
+    { state: "absent" } => {
+      return { state: "none", note: noTranscriberReceipt(local), local }
+    }
+  }
+}
+
+function localTranscriberRead(): LocalTranscriberRead uses files, shell {
+  return { state: "absent", reason: "pack", note: transcriberEngine.engineAbsence(), short: "no on-device pack in this build", download: null }
+}
+
+function resolveTranscriber(): TranscriberResolution uses files, shell {
+  return pickTranscriber(localTranscriberRead())
+}
+
+function prepareLocalTranscriber(): PreparedTranscriber uses files, shell, network, clock fails TranscribeError {
+  const pin = whisperModels.resolveWhisperModelPin()
+  const local = localTranscriberRead()
+  match (local) {
+    { state: "absent", reason, note } => {
+      if (reason != "model") {
+        fail TranscribeError { message: note }
+      }
+    },
+    _ => {}
+  }
+  let downloaded: Downloaded | null = null
+  match (pin) {
+    { kind: "broken", note } => {
+      fail TranscribeError { message: note }
+    },
+    { kind: "catalogue", row } => {
+      const got = whisperModels.downloadWhisperModel(row, whisperModels.whisperModelsDir(whisperModels.configHome()), whisperModels.whisperDownloadDeadlineMs(row)) catch (e: pinnedDownload.PinnedDownloadFailed) {
+        fail TranscribeError { message: `download failed \u{2014} ${e.message}` }
+      }
+      if (!got.reused) {
+        downloaded = { file: row.file, bytes: got.bytes }
+      }
+    },
+    _ => {}
+  }
+  match (whisperModels.checkWhisperModel(pin, null, false)) {
+    { state: "present" } => {},
+    { note } => {
+      fail TranscribeError { message: note }
+    }
+  }
+  const ready = localTranscriberRead()
+  match (ready) {
+    { state: "absent", note } => {
+      fail TranscribeError { message: note }
+    },
+    _ => {}
+  }
+  return { local: ready, downloaded }
+}
+
+door function localDecodesInFlight(): int {
+  return decodesHeld
+}
+
+door function held(by: int) {
+  decodesHeld += by
+}
+
+function stripNonSpeechMarkers(text: string): string {
+  return regex.replace(SPACES, regex.replace(SOUND_MARKERS, regex.replace(BLANK_MARKERS, text, " "), " "), " ").trim()
+}
+
+function stripped(segments: transcriberEngine.TranscriptSegment[]): transcriberEngine.TranscriptSegment[] {
+  return segments.map(segment => ({ ...segment, text: stripNonSpeechMarkers(segment.text) }))
+}
+
+function decoded(path: string, pcm: string, language: string): transcriberEngine.TranscriptAnswer fails transcriberEngine.NotYet {
+  return transcriberEngine.decode({ path, pcm, language, useGpu: true })
+}
+
+door function decodeWithin(path: string, pcm: string, language: string, deadlineMs: int, late: string, cancelled: () => bool): transcriberEngine.TranscriptAnswer uses files, clock fails TranscribeError {
+  held(1)
+  const token = jobs.kept(spawn decoded(path, pcm, language))
+  const until = clock.now() + deadlineMs
+  while (!jobs.ended(token)) {
+    if (cancelled()) {
+      held(-1)
+      fail TranscribeError { message: CANCELLED }
+    }
+    if (clock.now() >= until) {
+      held(-1)
+      fail TranscribeError { message: late }
+    }
+    clock.sleep(DECODE_NAP)
+  }
+  held(-1)
+  const job: Job<transcriberEngine.TranscriptAnswer> | null = jobs.taken(token)
+  if (job == null) {
+    fail TranscribeError { message: "the on-device transcriber stopped" }
+  }
+  const answer = await job catch (e: transcriberEngine.NotYet) {
+    fail TranscribeError { message: `${e.asked} is not built yet` }
+  }
+  return answer
+}
+
+function seconds(ms: int): int {
+  const span: float = ms
+  return Math.round(span / 1000)
+}
+
+function transcribeWav(take: string, deadlineMs: int | null, cancelled: () => bool): Transcript uses files, shell, clock fails TranscribeError {
+  if (cancelled()) {
+    fail TranscribeError { message: CANCELLED }
+  }
+  const read = wav.readWav(take)
+  if (!read.ok) {
+    fail TranscribeError { message: `the take is not a PCM WAV: ${read.reason}` }
+  }
+  if (!wav.isVoiceWavShape(read.header)) {
+    fail TranscribeError { message: `the take is ${read.header.sampleRate} Hz \u{b7} ${read.header.channels} ch \u{b7} ${read.header.bitsPerSample}-bit; the on-device transcriber decodes 16000 Hz \u{b7} 1 ch \u{b7} 16-bit` }
+  }
+  match (localTranscriberRead()) {
+    { state: "absent", reason, note } => {
+      if (reason != "model") {
+        fail TranscribeError { message: note }
+      }
+    },
+    _ => {}
+  }
+  const model = whisperModels.checkWhisperModel(whisperModels.resolveWhisperModelPin(), null, false)
+  match (model) {
+    { state: "present", path, name, language } => {
+      if (read.pcm.length < SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES * 2) {
+        return { text: "", kind: "local", model: name, engine: null, ms: 0, segments: [] }
+      }
+      const limit = deadlineMs ?? localTranscribeDeadlineMs(wav.pcmDurationMs(read.pcm, 16000, 1))
+      const queued = localDecodesInFlight() > 0
+      const late = queued ? `the on-device transcriber is still decoding the previous take \u{2014} this one waited ${seconds(limit)}s for it (${name})` : `the on-device transcriber did not answer within ${seconds(limit)}s (${name})`
+      const answer = decodeWithin(path, read.pcm, language == "en" ? "en" : "auto", limit, late, cancelled)
+      return { text: stripNonSpeechMarkers(answer.text), kind: "local", model: name, engine: "whisper", ms: answer.ms, segments: stripped(answer.timedSegments) }
+    },
+    { note } => {
+      fail TranscribeError { message: note }
+    }
+  }
+}
+
+door function openLocalStream(choice: TranscriberChoice): int {
+  opened += 1
+  streams.set(opened, { id: opened, model: choice.model, pcm: [], fedBytes: 0, state: "open" })
+  return opened
+}
+
+door function feed(id: int, pcm: string) {
+  const stream = streams.get(id)
+  if (stream == null || stream.state != "open") {
+    return
+  }
+  stream.pcm.push(pcm)
+  stream.fedBytes += pcm.length
+  streams.set(id, stream)
+}
+
+door function cancelStream(id: int) {
+  const stream = streams.get(id)
+  if (stream == null || stream.state != "open") {
+    return
+  }
+  streams.delete(id)
+}
+
+door function takeStream(id: int): Stream | null {
+  const stream = streams.get(id)
+  if (stream == null) {
+    return null
+  }
+  streams.delete(id)
+  return stream
+}
+
+function finish(id: int, audioMs: int): Transcript uses files, shell, clock fails TranscribeError {
+  const stream = takeStream(id)
+  if (stream == null) {
+    fail TranscribeError { message: CANCELLED }
+  }
+  if (stream.state != "open") {
+    fail TranscribeError { message: "the take was already handed to the on-device transcriber" }
+  }
+  match (localTranscriberRead()) {
+    { state: "absent", reason, note } => {
+      if (reason != "model") {
+        fail TranscribeError { message: note }
+      }
+    },
+    _ => {}
+  }
+  const model = whisperModels.checkWhisperModel(whisperModels.resolveWhisperModelPin(), null, false)
+  match (model) {
+    { state: "present", path, language } => {
+      if (stream.fedBytes < SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES * 2) {
+        return { text: "", kind: "local", model: stream.model, engine: null, ms: 0, segments: [] }
+      }
+      const limit = localTranscribeDeadlineMs(audioMs)
+      const answer = decodeWithin(path, stream.pcm.join(""), language == "en" ? "en" : "auto", limit, `the on-device transcriber did not answer within ${seconds(limit)}s (${stream.model})`, () => false)
+      return { text: stripNonSpeechMarkers(answer.text), kind: "local", model: stream.model, engine: "whisper", ms: answer.ms, segments: stripped(answer.timedSegments) }
+    },
+    { note } => {
+      fail TranscribeError { message: note }
+    }
+  }
+}
