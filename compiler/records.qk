@@ -228,6 +228,11 @@ function update(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, en
 }
 
 function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, optional: bool): int {
+  const told = !optional && t.nodes[id].text == "kind" ? expressions.named(t, b, s, id) : 0
+  if (told != 0) {
+    expressions.infer(t, b, s, id, told)
+    return told
+  }
   const receiver = t.nodes[id].kids[0]
   let name = t.nodes[id].text
   const file = bindings.home(t, s, receiver) != ""
@@ -337,7 +342,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     return typekey.id(t, b, made)
   }
   if (found < 0) {
-    diag.reject(t, b, id, t.types[ty] == "shell.Output" && name == "timedOut" ? "catch shell.TimedOut instead: a command past its limit fails, so shell.Output has no field timedOut" : `${t.types[ty]} has no field ${name}${closest(t, arms, name)}; use one of ${fields(t, arms, [], false)}${t.types[ty].indexOf(" or ") > 0 ? `, or catch each failure by name, as catch (e: ${t.types[ty].slice(0, t.types[ty].indexOf(" or "))}), to read its own fields` : ""}`)
+    diag.reject(t, b, id, t.types[ty] == "shell.Output" && name == "timedOut" ? "catch shell.TimedOut instead: a command past its limit fails, so shell.Output has no field timedOut" : `${t.types[ty]} has no field ${name}${closest(t, arms, name)}; use one of ${fields(t, arms, [], false)}${t.types[ty].indexOf(" or ") > 0 ? `: test which failure came first, as in if (${t.nodes[receiver].tag == tag.NAME ? t.nodes[receiver].text : "e"}.kind == "${expressions.short(t.types[ty].slice(0, t.types[ty].indexOf(" or ")))}"), or catch each by name, as catch (e: ${t.types[ty].slice(0, t.types[ty].indexOf(" or "))})` : ""}`)
     return 0
   }
   t.nodes[id].ref = found
