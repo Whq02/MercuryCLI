@@ -197,24 +197,28 @@ function doorNote(door: string): string {
   }
 }
 
-function run(mut f: Face, row: rowActions.BootRow | null) uses shell {
+function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell {
   const outcome = rowActions.runRowOf(f.facts, row)
   switch (outcome.kind) {
     case "chat":
       f.landing = { kind: "new", record: "" }
     case "open":
-      if (outcome.dir == processState.getOriginalCwd()) {
-        f.landing = { kind: "open", record: outcome.record }
-      } else {
-        f.note = `Continue Last in another folder is not built yet \u{2014} waits for a working folder change; run quicksilver in ${outcome.dir}`
+      if (outcome.dir != processState.getOriginalCwd()) {
+        try {
+          files.chdir(outcome.dir)
+        } catch (e: files.NotFound | files.Denied) {
+          f.note = `${e.path} could not be opened`
+          return
+        }
       }
+      f.landing = { kind: "open", record: outcome.record }
     case "door":
       f.note = doorNote(outcome.door)
     case "none":
   }
 }
 
-function press(mut f: Face, key: keys.Key, now: int) uses shell {
+function press(mut f: Face, key: keys.Key, now: int) uses files, shell {
   if (key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {
     if (f.exitUntil > now) {
       f.landing = { kind: "quit", record: "" }
