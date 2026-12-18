@@ -26,10 +26,12 @@ const ZAI_CANCELLED = "GLM (Z.AI) key entry cancelled \u{2014} nothing stored."
 type Flow = {
   level: string, name: string, id: string, filter: string, searching: bool, cursor: int, offset: int, leg: int, way: string, next: string,
   lines: string[], offered: string, receipt: string, field: string, line: string, pending: string, note: string,
-  cancel: bool, running: bool, status: int, changed: string, page: string, opened: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>, armed: string, armedAt: int, regionLine: string, regionHeld: string, wait: RunWait
+  cancel: bool, running: bool, status: int, changed: string, page: string, opened: string, accounts: Map<string, AccountView>, armed: string, armedAt: int, regionLine: string, regionHeld: string, wait: RunWait
 }
 
 type Asked = { cancel: bool, line: string }
+
+type AccountView = { detail: string[], heading: string, refused: bool, slots: accountSlots.AccountSlot[], switchable: string | null }
 
 type KeyText = { title: string | null, short: string, lines: string[] }
 
@@ -45,7 +47,7 @@ type Wanted = { way: string, id: string, name: string, key: string, plan: string
 
 type Shot = {
   opened: string, receipt: string, level: string, name: string, id: string, filter: string, searching: bool, cursor: int, offset: int, leg: int, way: string,
-  lines: string[], offered: string, typed: string, note: string, running: bool, status: int, states: Map<string, string>, slots: signin.Slot[], regionLine: string, arms: string[][], held: int
+  lines: string[], offered: string, typed: string, note: string, running: bool, status: int, account: AccountView | null, regionLine: string, arms: string[][], held: int
 }
 
 let legRows: Map<string, string[][]> = new Map()
@@ -135,7 +137,7 @@ door function legged(name: string, rows: string[][]) {
 let flow: Flow = {
   level: "idle", name: "", id: "", filter: "", searching: false, cursor: 0, offset: 0, leg: 0, way: "", next: "",
   lines: [], offered: "", receipt: "", field: "", line: "", pending: "", note: "",
-  cancel: false, running: false, status: -1, changed: "", page: "", opened: "", states: new Map(), slots: new Map(), armed: "", armedAt: 0, regionLine: "", regionHeld: "", wait: { phase: "starting", code: "", url: "", expiresAt: 0, note: "" }
+  cancel: false, running: false, status: -1, changed: "", page: "", opened: "", accounts: new Map(), armed: "", armedAt: 0, regionLine: "", regionHeld: "", wait: { phase: "starting", code: "", url: "", expiresAt: 0, note: "" }
 }
 
 function noWait(): RunWait {
@@ -239,26 +241,26 @@ function stepped(cursor: int, total: int, key: keys.Key, page: int): int {
   return min(last, cursor)
 }
 
-function removable(slots: signin.Slot[]): signin.Slot[] {
-  return slots.filter(slot => slot.kind != "env")
+function removable(slot: accountSlots.AccountSlot): bool {
+  const removal = slot.removal
+  return removal.kind != "env" && removal.kind != "noted"
 }
 
-function switchable(slots: signin.Slot[]): bool {
-  return removable(slots).length == 2 && slots.length == 2 && !slots.some(slot => slot.ranked ?? false)
-}
-
-function choices(slots: signin.Slot[]): string[] {
+function choices(account: AccountView | null): string[] {
+  if (account == null) {
+    return []
+  }
   let rows = [RE_LOGIN]
-  if (switchable(slots)) {
+  if (account.switchable != null) {
     rows.push(SWITCH_SLOT)
   }
-  for (const slot of removable(slots)) {
-    rows.push(`${slot.kind == "api-key" ? "Remove key" : "Sign out"} \u{2014} ${slot.identity != "" ? slot.identity : slot.label}`)
+  for (const slot of account.slots) {
+    rows.push(`${slot.kind == "api-key" ? "Remove key" : "Sign out"} \u{2014} ${slot.identity != "" ? slot.identity : slot.kindLabel}`)
   }
   return rows
 }
 
-door function opened(focus: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>, regionLine: string, regionHeld: string) {
+door function opened(focus: string, accounts: Map<string, AccountView>, regionLine: string, regionHeld: string) {
   const rows = loginFamilyRows.loginFamilyRows()
   let cursor = 0
   for (let i = 0; i < rows.length; i += 1) {
@@ -266,7 +268,7 @@ door function opened(focus: string, states: Map<string, string>, slots: Map<stri
       cursor = i
     }
   }
-  flow = { ...flow, level: "idle", name: "", id: "", filter: "", cursor, offset: 0, leg: 0, field: "", line: "", pending: "", note: "", changed: "", states, slots, armed: "", regionLine, regionHeld }
+  flow = { ...flow, level: "idle", name: "", id: "", filter: "", cursor, offset: 0, leg: 0, field: "", line: "", pending: "", note: "", changed: "", accounts, armed: "", regionLine, regionHeld }
 }
 
 door function hostRun(id: string, name: string, way: string) {
@@ -434,23 +436,23 @@ door function agyRan(ok: bool, lines: string[]) {
   flow = { ...flow, running: false, level: "agy", lines, field: "", note: "" }
 }
 
-door function stored(outcome: compatRoadLogin.Stored, states: Map<string, string>, slots: Map<string, signin.Slot[]>) {
+door function stored(outcome: compatRoadLogin.Stored, accounts: Map<string, AccountView>) {
   if (flow.name == "xai" && flow.way == "key" && outcome.stored) {
     xaiApiReceipt = outcome.receipt
     const page = `https://${XAI_MANAGEMENT_KEYS}`
-    flow = { ...flow, running: false, level: "key", way: "management", field: "", note: "", page, opened: "", states, slots }
+    flow = { ...flow, running: false, level: "key", way: "management", field: "", note: "", page, opened: "", accounts }
     return
   }
   if (flow.name == "xai" && flow.way == "management" && outcome.stored) {
     const receipt = `${xaiApiReceipt} ${outcome.receipt}`
-    flow = { ...flow, running: false, level: "receipt", receipt, changed: receipt, field: "", note: "", states, slots }
+    flow = { ...flow, running: false, level: "receipt", receipt, changed: receipt, field: "", note: "", accounts }
     return
   }
   if (!outcome.stored) {
-    flow = { ...flow, running: false, note: outcome.receipt, states, slots }
+    flow = { ...flow, running: false, note: outcome.receipt, accounts }
     return
   }
-  flow = { ...flow, running: false, level: "receipt", receipt: outcome.receipt, changed: outcome.receipt, field: "", note: "", states, slots }
+  flow = { ...flow, running: false, level: "receipt", receipt: outcome.receipt, changed: outcome.receipt, field: "", note: "", accounts }
 }
 
 function keyPageOf(name: string): string {
@@ -512,23 +514,23 @@ function storesOf(name: string, way: string): string {
   return loginFamilyRows.cardOf(name)?.stores ?? "an API key"
 }
 
-door function told(outcome: signin.Outcome, states: Map<string, string>, slots: Map<string, signin.Slot[]>) {
-  flow = { ...flow, note: outcome.note, states, slots, leg: 0, changed: outcome.mutated ? outcome.note : flow.changed }
+door function told(note: string, mutated: bool, accounts: Map<string, AccountView>) {
+  flow = { ...flow, note, accounts, leg: 0, changed: mutated ? note : flow.changed }
 }
 
-door function ended(status: int, states: Map<string, string>, slots: Map<string, signin.Slot[]>): string {
+door function ended(status: int, accounts: Map<string, AccountView>): string {
   const next = flow.next
   const last = flow.receipt != "" ? flow.receipt : flow.lines.length > 0 ? flow.lines[flow.lines.length - 1] : ""
-  flow = { ...flow, running: next != "", cancel: false, status: next != "" ? -1 : status, states, slots, next: "", changed: status == 0 && !flow.cancel ? last : flow.changed }
+  flow = { ...flow, running: next != "", cancel: false, status: next != "" ? -1 : status, accounts, next: "", changed: status == 0 && !flow.cancel ? last : flow.changed }
   if (next != "") {
     flow = { ...flow, lines: [], offered: "", receipt: "", way: next, line: "", wait: noWait() }
   }
   return next
 }
 
-door function slotEnded(states: Map<string, string>, slots: Map<string, signin.Slot[]>): string {
+door function slotEnded(accounts: Map<string, AccountView>): string {
   const done = slotCard.current().done
-  flow = { ...flow, running: false, cancel: false, status: -1, states, slots, field: "", leg: 0 }
+  flow = { ...flow, running: false, cancel: false, status: -1, accounts, field: "", leg: 0 }
   if (done == null || done.stopped) {
     if (flow.level == "slot") {
       flow.level = flow.name.startsWith("sign-in/") ? "legs" : "idle"
@@ -551,12 +553,12 @@ door function shot(): Shot {
   const masked = flow.level == "key" || (flow.level == "card" && (flow.id == "anthropic" || flow.id == "gemini"))
   return {
     opened: flow.opened, receipt: flow.receipt, level: flow.level, name: flow.name, id: flow.id, filter: flow.filter, searching: flow.searching, cursor: flow.cursor, offset: flow.offset, leg: flow.leg, way: flow.way,
-    lines: [...flow.lines], offered: flow.offered, typed: masked && anthropicHeld == "" ? maskLine(flow.field) : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, states: flow.states, slots: flow.slots.get(flow.id) ?? [], regionLine: flow.regionLine, arms: legRows.get(flow.name) ?? armsOf(flow.name), held: anthropicHeld.length
+    lines: [...flow.lines], offered: flow.offered, typed: masked && anthropicHeld == "" ? maskLine(flow.field) : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, account: flow.accounts.get(flow.name), regionLine: flow.regionLine, arms: legRows.get(flow.name) ?? armsOf(flow.name), held: anthropicHeld.length
   }
 }
 
 door function pointed(index: int): bool {
-  const rows = flow.level == "idle" ? shownRows(flow.filter).length : flow.level == "legs" ? armsOf(flow.name).length : flow.level == "region" ? 2 : flow.level == "account" ? choices(flow.slots.get(flow.id) ?? []).length : 0
+  const rows = flow.level == "idle" ? shownRows(flow.filter).length : flow.level == "legs" ? armsOf(flow.name).length : flow.level == "region" ? 2 : flow.level == "account" ? choices(flow.accounts.get(flow.name)).length : 0
   if (index < 0 || index >= rows) {
     return false
   }
@@ -603,8 +605,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, now: int): sett
           flow = { ...flow, name: row.value, id: row.id, leg: 0, way: "", field: "", note: "", armed: "", level: "add", page: "", opened: "" }
           return { position: 0 }
         }
-        const held = flow.slots.get(row.id) ?? []
-        const level = held.length > 0 ? "account" : armsOf(row.value).length > 0 ? "legs" : slotOf(row.value) != "" ? "slot" : "key"
+        const level = flow.accounts.get(row.value) != null ? "account" : armsOf(row.value).length > 0 ? "legs" : slotOf(row.value) != "" ? "slot" : "key"
         const page = level == "key" ? keyPageOf(row.value) : ""
         const begins = level == "slot" && slotStarts(row.value)
         flow = { ...flow, name: row.value, id: row.id, leg: 0, way: begins ? "slot" : "", field: "", note: "", armed: "", level, page, opened: "", pending: begins ? "slot" : flow.pending }
@@ -621,28 +622,28 @@ door function pressed(key: keys.Key, capacity: int, header: int, now: int): sett
     return { position: 0 }
   }
   if (flow.level == "account") {
-    const held = flow.slots.get(flow.id) ?? []
-    const rows = choices(held)
+    const account = flow.accounts.get(flow.name)
+    const rows = choices(account)
     const at = max(0, min(flow.leg, rows.length - 1))
     if (key.name == "escape") {
       flow = { ...flow, level: "idle", note: "", armed: "" }
       return { position: 0 }
     }
-    if ((typed == "s" && switchable(held)) || (key.name == "enter" && rows[at] == SWITCH_SLOT)) {
+    if (account != null && account.switchable != null && ((typed == "s" && !key.ctrl && !key.alt) || (key.name == "enter" && rows[at] == SWITCH_SLOT))) {
       flow = { ...flow, pending: "switch", armed: "" }
       return { position: 0, run: START_LINE }
     }
-    if (key.name == "enter") {
+    if (key.name == "enter" && account != null) {
       if (at == 0) {
         flow = { ...flow, level: armsOf(flow.name).length > 0 ? "legs" : "key", leg: 0, way: "", note: "", armed: "" }
         return { position: 0 }
       }
-      const slot = removable(held)[at - (switchable(held) ? 2 : 1)]
-      if (flow.armed != slot.kind || now - flow.armedAt > CONFIRM_MS) {
-        flow = { ...flow, armed: slot.kind, armedAt: now, note: `Confirm again to remove ${titleOf(flow.name)} \u{b7} ${slot.identity != "" ? slot.identity : slot.label} (signs it out and drops the stored credential) \u{2014} any other row keeps it` }
+      const slot = account.slots[at - (account.switchable != null ? 2 : 1)]
+      if (removable(slot) && (flow.armed != slot.id || now - flow.armedAt > CONFIRM_MS)) {
+        flow = { ...flow, armed: slot.id, armedAt: now, note: `Confirm again to remove ${slotSwitch.familyDisplayName(slot.family)} \u{b7} ${slot.identity != "" ? slot.identity : slot.kindLabel} (signs it out and drops the stored credential) \u{2014} any other row keeps it` }
         return { position: 0 }
       }
-      flow = { ...flow, pending: `remove ${slot.kind}`, armed: "" }
+      flow = { ...flow, pending: `remove ${slot.id}`, armed: "" }
       return { position: 0, run: START_LINE }
     }
     const leg = stepped(flow.leg, rows.length, key, rows.length)
@@ -1446,28 +1447,41 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
     return view.filter.trim() == "" ? drawn : { ...drawn, subtitle: modelPickerGroups.matchWords(all.length, total) }
   }
   if (view.level == "account") {
-    const offered = choices(view.slots)
-    rows.push(title)
-    rows.push("")
-    for (const row of loginFamilyRows.loginFamilyRows()) {
-      if (row.value == view.name) {
-        wrapped(rows, row.label, inner, "", tok.textPrimary)
+    const account = view.account
+    const offered = choices(account)
+    let blocks: string[][] = []
+    if (account != null && geometry.compact) {
+      if (account.refused) {
+        let heading: string[] = []
+        plainWrapped(heading, account.heading, inner, "")
+        blocks.push(heading)
+      } else {
+        blocks.push([wrap.clip(account.heading, inner, "\u{2026}")])
+      }
+    } else if (account != null) {
+      blocks.push(account.detail.map(line => line == "" ? " " : line))
+    }
+    let picks: string[] = []
+    for (let i = 0; i < offered.length; i += 1) {
+      picks.push(clickable(selectRow(`${i + 1}. ${offered[i]}`, i == view.leg, inner), i))
+    }
+    blocks.push(picks)
+    if (view.note != "") {
+      let note: string[] = []
+      plainWrapped(note, view.note, inner, "")
+      blocks.push(note)
+    }
+    if (!geometry.compact) {
+      blocks.push([color.paint(KEY_CARD_BACK, tok.textMuted)])
+    }
+    for (let i = 0; i < blocks.length; i += 1) {
+      if (i > 0 && !geometry.compact) {
+        rows.push("")
+      }
+      for (const row of blocks[i]) {
+        rows.push(row)
       }
     }
-    rows.push("")
-    rows.push(`state: ${view.states.get(view.id) ?? "not signed in"}`)
-    for (const slot of view.slots) {
-      wrapped(rows, `\u{b7} ${slot.label} \u{2014} ${slot.identity != "" ? slot.identity : "present"}${slot.active ? " \u{b7} active" : ""}`, inner, "", tok.textSecondary)
-    }
-    rows.push("")
-    for (let i = 0; i < offered.length; i += 1) {
-      rows.push(clickable(chosen(offered[i], i == view.leg, tok), i))
-    }
-    if (view.note != "") {
-      wrapped(rows, view.note, inner, "", tok.textPrimary)
-    }
-    rows.push("")
-    rows.push(color.paint("esc back", tok.textMuted))
     return { rows, line: "", hint: LOGINS_PICK_HINT }
   }
   if (view.level == "legs") {
