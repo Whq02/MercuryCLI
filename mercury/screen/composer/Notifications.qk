@@ -68,7 +68,7 @@ function noticeBlockRows(current: notificationQueue.Notification | null): int {
 
 function Notifications(facts: useComposerState.Facts, columns: int): string[] {
   const tokens = useMercuryTokens.tokens()
-  const gate = facts.signIn
+  const gate: wallet.NotLoggedInGate = facts.apiKeyStatus == "invalid" || facts.apiKeyStatus == "missing" ? facts.signIn : { state: "ok" }
   let rows: string[] = []
   if (gate.state == "not-logged-in") {
     rows.push(color.paint(`Not logged in \u{b7} Run ${LOGIN_COMMAND}`, tokens.failureText))

@@ -302,6 +302,7 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
     chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
     if (receipt != "") {
       anthropicUsageState.want("sign-in")
+      useApiKeyVerification.startReverify(true)
     }
     chat.note(receipt != "" ? receipt : CLOSED)
     return "done"
