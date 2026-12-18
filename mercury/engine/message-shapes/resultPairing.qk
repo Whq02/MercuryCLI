@@ -1,0 +1,269 @@
+function callIdsOf(turn: dialog.Turn): string[] {
+  let ids: string[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "call") {
+      ids.push(part.id)
+    }
+  }
+  return ids
+}
+
+function resultIdsOf(turn: dialog.Turn): string[] {
+  let ids: string[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "result") {
+      ids.push(part.id)
+    }
+  }
+  return ids
+}
+
+function resultsAnsweredOnce(parts: dialog.Part[], called: string[]): dialog.Part[] {
+  let delivered: string[] = []
+  let out: dialog.Part[] = []
+  for (const part of parts) {
+    if (part.kind != "result") {
+      out.push(part)
+    } else if (called.includes(part.id) && !delivered.includes(part.id)) {
+      delivered.push(part.id)
+      out.push(part)
+    }
+  }
+  return out
+}
+
+function detachedUser(turn: dialog.Turn, first: bool): dialog.Turn | null {
+  const kept = turn.parts.filter(part => part.kind != "result")
+  if (kept.length == turn.parts.length) {
+    return turn
+  }
+  if (kept.length == 0) {
+    return first ? { ...turn, parts: [dialog.text(prompts.ORPHANED_TOOL_RESULT_REMOVED)] } : null
+  }
+  return { ...turn, parts: kept }
+}
+
+function reconcileResults(called: string[], next: dialog.Turn | null): dialog.Turn | null {
+  let following: dialog.Turn | null = null
+  if (next != null && next.role == "user") {
+    following = next
+  }
+  let ids: string[] = []
+  if (following != null) {
+    ids = resultIdsOf(following)
+  }
+  let answered: string[] = []
+  for (const id of ids) {
+    if (!answered.includes(id)) {
+      answered.push(id)
+    }
+  }
+  const clean = ids.length != answered.length || ids.some(id => !called.includes(id))
+  const absent = called.filter(id => !answered.includes(id))
+  if (!clean && absent.length == 0) {
+    return null
+  }
+  let missing: dialog.Part[] = []
+  for (const id of absent) {
+    missing.push(dialog.result(id, prompts.SYNTHETIC_TOOL_RESULT_PLACEHOLDER, true))
+  }
+  if (following == null) {
+    return missing.length > 0 ? { role: "user", parts: missing } : null
+  }
+  const parts = [...missing, ...(clean ? resultsAnsweredOnce(following.parts, called) : following.parts)]
+  return parts.length > 0 ? { ...following, parts } : { role: "user", parts: [dialog.text(prompts.NO_CONTENT_MESSAGE)] }
+}
+
+type Admitted = { turn: dialog.Turn, calls: string[], tookOut: bool }
+
+function admittedAssistant(turn: dialog.Turn, mut admitted: string[]): Admitted {
+  let calls: string[] = []
+  let kept: dialog.Part[] = []
+  for (const part of turn.parts) {
+    if (part.kind != "call") {
+      kept.push(part)
+    } else if (!admitted.includes(part.id)) {
+      admitted.push(part.id)
+      calls.push(part.id)
+      kept.push(part)
+    }
+  }
+  if (kept.length == turn.parts.length) {
+    return { turn, calls, tookOut: false }
+  }
+  return { turn: { ...turn, parts: kept.length == 0 ? [dialog.text(prompts.TOOL_USE_INTERRUPTED)] : kept }, calls, tookOut: true }
+}
+
+function ensureToolResultPairing(history: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  let admitted: string[] = []
+  let at = 0
+  while (at < history.length) {
+    const turn = history[at]
+    if (turn.role != "assistant") {
+      if (turn.role != "user" || out.length > 0 && out[out.length - 1].role == "assistant") {
+        out.push(turn)
+      } else {
+        const detached = detachedUser(turn, out.length == 0)
+        if (detached != null) {
+          out.push(detached)
+        }
+      }
+      at += 1
+      continue
+    }
+    const given = admittedAssistant(turn, admitted)
+    out.push(given.turn)
+    let next: dialog.Turn | null = null
+    if (at + 1 < history.length) {
+      next = history[at + 1]
+    }
+    const reconciled = reconcileResults(given.calls, next)
+    if (reconciled != null) {
+      out.push(reconciled)
+      if (next != null && next.role == "user") {
+        at += 1
+      }
+    }
+    at += 1
+  }
+  return out
+}
+
+function orderToolResultsByUse(history: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (let at = 0; at < history.length; at += 1) {
+    const turn = history[at]
+    const places = at > 0 && history[at - 1].role == "assistant" ? callIdsOf(history[at - 1]) : []
+    if (turn.role != "user" || places.length == 0 || !turn.parts.some(part => part.kind == "result")) {
+      out.push(turn)
+      continue
+    }
+    let results: dialog.Part[] = []
+    let others: dialog.Part[] = []
+    for (const part of turn.parts) {
+      if (part.kind == "result") {
+        results.push(part)
+      } else {
+        others.push(part)
+      }
+    }
+    let taken: int[] = []
+    for (const id of places) {
+      for (let index = 0; index < results.length; index += 1) {
+        const part = results[index]
+        if (part.kind == "result" && part.id == id && !taken.includes(index)) {
+          taken.push(index)
+        }
+      }
+    }
+    for (let index = 0; index < results.length; index += 1) {
+      if (!taken.includes(index)) {
+        taken.push(index)
+      }
+    }
+    let ordered: dialog.Part[] = []
+    for (const index of taken) {
+      ordered.push(results[index])
+    }
+    out.push({ ...turn, parts: [...ordered, ...others] })
+  }
+  return out
+}
+
+function pairConversationMessages(history: dialog.Turn[]): dialog.Turn[] {
+  return orderToolResultsByUse(ensureToolResultPairing(history))
+}
+
+function resultsAlone(turn: dialog.Turn): bool {
+  return turn.parts.length > 0 && turn.parts.every(part => part.kind == "result")
+}
+
+function foldSplitTurnsForWire(history: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (const turn of history) {
+    const at = out.length - 1
+    const id = turn.id ?? ""
+    if (at >= 0 && turn.role == "assistant" && out[at].role == "assistant" && id != "" && out[at].id == id) {
+      out[at] = { ...out[at], parts: [...out[at].parts, ...turn.parts], stop: turn.stop ?? out[at].stop, usage: turn.usage ?? out[at].usage }
+    } else if (at >= 0 && turn.role == "user" && out[at].role == "user" && resultsAlone(out[at]) && resultsAlone(turn)) {
+      out[at] = { ...out[at], parts: [...out[at].parts, ...turn.parts] }
+    } else {
+      out.push(turn)
+    }
+  }
+  return out
+}
+
+type Place = { turn: int, part: int }
+
+function repairResultAdjacency(history: dialog.Turn[]): dialog.Turn[] {
+  let found: Map<string, Place> = new Map()
+  for (let row = 0; row < history.length; row += 1) {
+    if (history[row].role == "user") {
+      const parts = history[row].parts
+      for (let index = 0; index < parts.length; index += 1) {
+        const part = parts[index]
+        if (part.kind == "result" && !found.has(part.id)) {
+          found.set(part.id, { turn: row, part: index })
+        }
+      }
+    }
+  }
+  let moved: string[] = []
+  let prepends: Map<int, dialog.Part[]> = new Map()
+  let inserts: Map<int, dialog.Part[]> = new Map()
+  for (let row = 0; row < history.length; row += 1) {
+    if (history[row].role != "assistant") {
+      continue
+    }
+    const nextIsUser = row + 1 < history.length && history[row + 1].role == "user"
+    const inNext = nextIsUser ? resultIdsOf(history[row + 1]) : []
+    for (const id of callIdsOf(history[row])) {
+      const place = found.get(id)
+      const key = place == null ? "" : `${place.turn}:${place.part}`
+      if (inNext.includes(id) || place == null || place.turn <= row + 1 || moved.includes(key)) {
+        continue
+      }
+      moved.push(key)
+      const part = history[place.turn].parts[place.part]
+      const at = nextIsUser ? row + 1 : row
+      let list = (nextIsUser ? prepends.get(at) : inserts.get(at)) ?? []
+      list.push(part)
+      if (nextIsUser) {
+        prepends.set(at, list)
+      } else {
+        inserts.set(at, list)
+      }
+    }
+  }
+  if (moved.length == 0) {
+    return history
+  }
+  let out: dialog.Turn[] = []
+  for (let row = 0; row < history.length; row += 1) {
+    const turn = history[row]
+    if (turn.role == "user") {
+      let parts = prepends.get(row) ?? []
+      for (let index = 0; index < turn.parts.length; index += 1) {
+        if (!moved.includes(`${row}:${index}`)) {
+          parts.push(turn.parts[index])
+        }
+      }
+      if (parts.length > 0) {
+        out.push({ ...turn, parts })
+      }
+      continue
+    }
+    out.push(turn)
+    const pulled = inserts.get(row) ?? []
+    if (turn.role == "assistant" && pulled.length > 0) {
+      out.push({ role: "user", parts: pulled })
+    }
+  }
+  return out
+}
+
+function pairSplitMessages(history: dialog.Turn[]): dialog.Turn[] {
+  return pairConversationMessages(repairResultAdjacency(foldSplitTurnsForWire(history)))
+}

@@ -1,0 +1,114 @@
+function isThinking(part: dialog.Part): bool {
+  return part.kind == "thinking"
+}
+
+function isBlankText(part: dialog.Part): bool {
+  return part.kind == "text" && part.text.trim() == ""
+}
+
+function ranOutOfOutput(turn: dialog.Turn): bool {
+  const stop = turn.stop ?? ""
+  return stop == "max_tokens" || stop == "model_context_window_exceeded"
+}
+
+function repliesCutWhileThinking(history: dialog.Turn[]): string[] {
+  let cut: string[] = []
+  for (const turn of history) {
+    const id = turn.id ?? ""
+    if (turn.role == "assistant" && id != "" && ranOutOfOutput(turn) && turn.parts.some(isThinking) && turn.parts.every(part => isThinking(part) || isBlankText(part)) && !cut.includes(id)) {
+      cut.push(id)
+    }
+  }
+  return cut
+}
+
+function markRepliesCutWhileThinking(history: dialog.Turn[]): dialog.Turn[] {
+  const cut = repliesCutWhileThinking(history)
+  if (cut.length == 0) {
+    return history
+  }
+  return history.map(turn => turn.role == "assistant" && cut.includes(turn.id ?? "") ? { ...turn, parts: [...turn.parts, dialog.text(prompts.REASONING_CUT_MARKER)] } : turn)
+}
+
+function withoutRefusedTurns(history: dialog.Turn[]): dialog.Turn[] {
+  return history.filter(turn => turn.role != "assistant" || turn.stop != "refusal" || turn.parts.some(part => part.kind == "call"))
+}
+
+function filterOrphanedThinkingOnlyMessages(history: dialog.Turn[]): dialog.Turn[] {
+  let carried = repliesCutWhileThinking(history)
+  for (const turn of history) {
+    const id = turn.id ?? ""
+    if (turn.role == "assistant" && id != "" && turn.parts.some(part => !isThinking(part))) {
+      carried.push(id)
+    }
+  }
+  return history.filter(turn => turn.role != "assistant" || turn.parts.length == 0 || turn.parts.some(part => !isThinking(part)) || (turn.id ?? "") != "" && carried.includes(turn.id ?? ""))
+}
+
+function filterTrailingThinkingFromLastAssistant(history: dialog.Turn[]): dialog.Turn[] {
+  const at = history.length - 1
+  if (at < 0 || history[at].role != "assistant") {
+    return history
+  }
+  const parts = history[at].parts
+  let end = parts.length
+  while (end > 0 && isThinking(parts[end - 1])) {
+    end -= 1
+  }
+  if (end == parts.length) {
+    return history
+  }
+  return [...history.slice(0, at), { ...history[at], parts: end == 0 ? [dialog.text(prompts.DEAD_THINKING_PLACEHOLDER)] : parts.slice(0, end) }]
+}
+
+function filterWhitespaceOnlyAssistantMessages(history: dialog.Turn[]): dialog.Turn[] {
+  const cut = repliesCutWhileThinking(history)
+  const kept = history.filter(turn => turn.role != "assistant" || turn.parts.length == 0 || cut.includes(turn.id ?? "") || !turn.parts.every(isBlankText))
+  if (kept.length == history.length) {
+    return history
+  }
+  let merged: dialog.Turn[] = []
+  for (const turn of kept) {
+    const last = merged.length - 1
+    if (turn.role == "user" && last >= 0 && merged[last].role == "user") {
+      merged[last] = apiPlan.mergeUserTurns(merged[last], turn)
+    } else {
+      merged.push(turn)
+    }
+  }
+  return merged
+}
+
+function ensureNonEmptyAssistantContent(history: dialog.Turn[]): dialog.Turn[] {
+  const last = history.length - 1
+  let out: dialog.Turn[] = []
+  for (let at = 0; at < history.length; at += 1) {
+    const turn = history[at]
+    out.push(at < last && turn.role == "assistant" && turn.parts.length == 0 ? { ...turn, parts: [dialog.text(prompts.NO_CONTENT_MESSAGE)] } : turn)
+  }
+  return out
+}
+
+function sanitizedResult(part: dialog.Part): dialog.Part {
+  if (part.kind != "result" || !part.failed) {
+    return part
+  }
+  const blocks = part.blocks
+  if (blocks != null && blocks.some(block => block.kind != "text")) {
+    let texts: string[] = []
+    for (const block of blocks) {
+      if (block.kind == "text") {
+        texts.push(block.text)
+      }
+    }
+    return { ...part, text: texts.join("\n\n"), blocks: null, images: null }
+  }
+  if ((part.images ?? []).length > 0) {
+    return { ...part, images: null }
+  }
+  return part
+}
+
+function sanitizeErrorToolResultContent(history: dialog.Turn[]): dialog.Turn[] {
+  return history.map(turn => turn.role == "user" ? { ...turn, parts: turn.parts.map(sanitizedResult) } : turn)
+}

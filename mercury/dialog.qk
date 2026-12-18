@@ -42,6 +42,7 @@ type Turn = {
   parts: Part[],
   id?: string,
   model?: string,
+  stop?: string,
   at?: int,
   usage?: Usage,
 }

@@ -2413,3 +2413,7 @@ function sleepSettledEarly(seconds: int): string { return `Returned after ${seco
 function sleptFor(seconds: int): string { return `Slept for ${seconds}s` }
 function separateReadSources(path: string, ledger: string, recorded: string): string { return `Current owner ledger for ${path}: ${ledger}; a separate Read showed ${recorded}, but neither source covers the whole edit` }
 function lineClipped(line: int, call: string): string { return `Line ${line} was clipped; ${call} shows it before replacement.` }
+const DEAD_THINKING_PLACEHOLDER = "[reasoning the API dropped — not carried forward]"
+const REASONING_CUT_MARKER = "[output ran out while thinking — no reply was written yet]"
+const ORPHANED_TOOL_RESULT_REMOVED = "[Orphaned tool result removed due to conversation resume]"
+const TOOL_USE_INTERRUPTED = "[Tool use interrupted]"

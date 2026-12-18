@@ -108,6 +108,22 @@ function dropEmptyTextBlocks(turn: dialog.Turn): dialog.Turn {
   return kept.length > 0 && kept.length != turn.parts.length ? { ...turn, parts: kept } : turn
 }
 
+function mergeUserTurns(left: dialog.Turn, right: dialog.Turn): dialog.Turn {
+  const at = left.parts.length - 1
+  if (at >= 0 && right.parts.length > 0) {
+    const last = left.parts[at]
+    const first = right.parts[0]
+    if (last.kind == "text" && first.kind == "text") {
+      return { ...left, parts: resultsFirst([...left.parts.slice(0, at), { ...last, text: `${last.text}\n` }, ...right.parts]) }
+    }
+  }
+  return { ...left, parts: resultsFirst([...left.parts, ...right.parts]) }
+}
+
+function planned(history: dialog.Turn[]): dialog.Turn[] {
+  return apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(history))
+}
+
 function projectForAnthropic(history: dialog.Turn[]): dialog.Turn[] {
   let out: dialog.Turn[] = []
   for (const turn of history) {
@@ -131,9 +147,63 @@ function projectForAnthropic(history: dialog.Turn[]): dialog.Turn[] {
       out.push({ ...turn, parts: content })
     }
   }
-  return out.map(dropEmptyTextBlocks)
+  return out
+}
+
+function finishApiContent(history: dialog.Turn[]): dialog.Turn[] {
+  return apiFilters.sanitizeErrorToolResultContent(apiFilters.ensureNonEmptyAssistantContent(apiFilters.filterWhitespaceOnlyAssistantMessages(apiFilters.filterTrailingThinkingFromLastAssistant(apiFilters.filterOrphanedThinkingOnlyMessages(history.map(dropEmptyTextBlocks))))))
 }
 
 function requestConversationPlan(history: dialog.Turn[]): dialog.Turn[] {
-  return projectForAnthropic(history)
+  return resultPairing.pairConversationMessages(finishApiContent(projectForAnthropic(planned(history))))
+}
+
+function pureKindOf(turn: dialog.Turn): string {
+  if (turn.parts.length == 0) {
+    return ""
+  }
+  if (turn.parts.every(part => part.kind == "text")) {
+    return "text"
+  }
+  return turn.parts.every(part => part.kind == "result") ? "result" : ""
+}
+
+function holdsTurnCutText(turn: dialog.Turn): bool {
+  return turn.parts.some(part => part.kind == "text" && turnCut.isTurnCutText(part.text))
+}
+
+function coalesceAdjacentUsers(history: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (const turn of history) {
+    const at = out.length - 1
+    const kind = turn.role == "user" && at >= 0 && out[at].role == "user" ? pureKindOf(turn) : ""
+    if (kind == "" || kind != pureKindOf(out[at])) {
+      out.push(turn)
+    } else if (kind == "result" || holdsTurnCutText(out[at]) || holdsTurnCutText(turn)) {
+      out[at] = mergeUserTurns(out[at], turn)
+    } else {
+      out.push(turn)
+    }
+  }
+  return out
+}
+
+function projectForFamily(history: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (const turn of planned(history)) {
+    if (turn.role != "user") {
+      out.push(turn)
+      continue
+    }
+    const kept = turn.parts.filter(part => !capsuleReceipt(part) && rowKind(part) != "attachment" && rowKind(part) != "rules")
+    if (kept.length > 0) {
+      out.push({ ...turn, parts: kept })
+    }
+    for (const part of turn.parts) {
+      if ((rowKind(part) == "attachment" || rowKind(part) == "rules") && !capsuleReceipt(part)) {
+        out.push({ role: "user", parts: [part] })
+      }
+    }
+  }
+  return coalesceAdjacentUsers(resultPairing.pairSplitMessages(out))
 }
