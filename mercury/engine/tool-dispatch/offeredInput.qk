@@ -12,7 +12,7 @@ function readOfferedInput(t: tool.Tool, asked: json.Value, offered: json.Value):
   if (!isChangedInput(offered, asked)) {
     return { behavior: "read", input: offered }
   }
-  const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.shape(t), offered) catch {
+  const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), offered) catch {
     return changedCallRefusal(t.name, "its input schema could not be read")
   }
   if (checked.problem != "") {

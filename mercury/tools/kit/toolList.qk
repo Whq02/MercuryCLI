@@ -55,6 +55,7 @@ const TOOLS: tool.Tool[] = [
   WebSearchTool.TOOL,
   ProviderSearchTool.TOOL,
   VideoTool.TOOL,
+  ApolloReviewTool.TOOL,
   EnterWorktreeTool.TOOL,
   ExitWorktreeTool.TOOL,
   ScheduleWakeupTool.TOOL,

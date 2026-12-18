@@ -9,6 +9,7 @@ type Tool = {
   manual?: (() => string uses files, shell fails FileError | ShellError),
   promptFor?: ((model: string) => string uses files, shell, clock fails FileError | ShellError),
   inputSchema?: (() => string uses files, shell fails FileError | ShellError),
+  parseSchema?: string,
   enabled?: (() => bool uses files, shell fails FileError | ShellError),
   enabledFor?: ((model: string) => bool uses files, shell, clock fails FileError | ShellError),
   deferred?: bool,
@@ -51,6 +52,10 @@ function describe(t: Tool, model: string): string uses files, shell, clock fails
 function shape(t: Tool): string uses files, shell fails FileError | ShellError {
   const made = t.inputSchema
   return made == null ? t.schema : made()
+}
+
+function parsing(t: Tool): string uses files, shell fails FileError | ShellError {
+  return t.parseSchema ?? shape(t)
 }
 
 function readsOnly(t: Tool, given: json.Value, seat: string): bool uses files, shell, clock, random, screen {
