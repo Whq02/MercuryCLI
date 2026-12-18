@@ -23,10 +23,14 @@ const CAP = 30000
 const LONGEST = 0x7fffffff
 
 function request(port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
+  return reach(HOST, port, method, path, headers, body, limitMs)
+}
+
+function reach(host: string, port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
   const limit = limitMs == 0 ? IDLE : limitMs < LONGEST ? limitMs : LONGEST
   let c: Connection = {
     fd: -1,
-    host: `${HOST}:${port}`,
+    host: `${host}:${port}`,
     idle: limit,
     began: network.now(),
     heard: network.now(),
@@ -41,7 +45,7 @@ function request(port: int, method: string, path: string, headers: Map<string, s
     fault: "",
     error: ""
   }
-  const message = httpwire.local(port, method, path, headers, body)
+  const message = httpwire.frame(c.host, method, path, headers, body)
   if (limitMs < 0) {
     stop(c, "unreachable", "the idle limit must not be negative")
     return c
@@ -52,7 +56,7 @@ function request(port: int, method: string, path: string, headers: Map<string, s
   }
   const until = c.began + (c.idle < CAP ? c.idle : CAP)
   try {
-    c.fd = network.open(HOST, port, until - network.now())
+    c.fd = network.open(host, port, until - network.now())
     network.send(c.fd, message, until - network.now())
   } catch (e: network.TimedOut) {
     stop(c, "timeout", `${c.host} timed out before the request was sent`)

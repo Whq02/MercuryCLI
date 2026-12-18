@@ -34,7 +34,6 @@ const END = 8
 const LIMIT = 65536
 const LARGEST = 0x7fffffffffffffff
 const CONTROLLED = " host content-length transfer-encoding connection keep-alive te trailer upgrade expect accept-encoding content-encoding "
-const LOCAL = " accept content-type user-agent anthropic-version anthropic-beta "
 
 function request(host: string, method: string, path: string, headers: Map<string, string>, body: string): int[] | null {
   const canonical = certnames.host(host)
@@ -52,21 +51,7 @@ function persistent(host: string, method: string, path: string, headers: Map<str
   return compose(canonical, method, path, headers, body, false)
 }
 
-function local(port: int, method: string, path: string, headers: Map<string, string>, body: string): int[] | null {
-  return frame(`127.0.0.1:${port}`, method, path, headers, body)
-}
-
 function frame(authority: string, method: string, path: string, headers: Map<string, string>, body: string): int[] | null {
-  if (address(authority) == 1) {
-    for (const key of headers.keys()) {
-      const value = headers.get(key)
-      const name = bytes(key)
-      const folded = spell(name, 0, name.length, true)
-      if (value == null || LOCAL.indexOf(` ${folded} `) < 0 && !pinned(folded, value)) {
-        return null
-      }
-    }
-  }
   return compose(authority, method, path, headers, body, true)
 }
 
@@ -104,14 +89,6 @@ function compose(authority: string, method: string, path: string, headers: Map<s
   return out
 }
 
-function pinned(name: string, value: string): bool {
-  return (name == "connect-protocol-version" && value == "1") ||
-    (name == "x-amz-target" && value == "AmazonCodeWhispererStreamingService.GenerateAssistantResponse") ||
-    (name == "http-referer" && value == "https://mercury-cli.ai") || (name == "x-title" && value == "Mercury CLI") ||
-    (name == "x-orcarouter-include-cost" && value == "true") || (name == "x-app" && value == "cli") ||
-    (name == "anthropic-dangerous-direct-browser-access" && value == "true")
-}
-
 function address(authority: string): int {
   const colon = authority.indexOf(":")
   const host = colon < 0 ? authority : authority.slice(0, colon)
@@ -129,11 +106,24 @@ function address(authority: string): int {
       end += 1
     }
     if (!decimal(host.slice(at, end), 0, 255) || (part < 3) != (end < host.length)) {
-      return -1
+      return label(host) ? 0 : -1
     }
     at = end + 1
   }
   return 1
+}
+
+function label(host: string): bool {
+  let letters = 0
+  for (let i = 0; i < host.length; i += 1) {
+    const c = host.charCodeAt(i)
+    const hyphen = c == 45 && i > 0 && i < host.length - 1
+    if (!hyphen && !(c >= 97 && c <= 122) && !(c >= 48 && c <= 57)) {
+      return false
+    }
+    letters += c >= 97 || hyphen ? 1 : 0
+  }
+  return letters > 0 && host.length < 64
 }
 
 function decimal(text: string, low: int, high: int): bool {
