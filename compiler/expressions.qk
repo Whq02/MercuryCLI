@@ -217,6 +217,7 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
       if (!b.floating.has(site)) {
         b.floating.set(site, t.nodes[id].tok)
       }
+      floats.spread(t, id, site)
       b.misfit = -1
       b.wanted = 0
       return true

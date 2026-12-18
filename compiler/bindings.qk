@@ -6,6 +6,9 @@ function empty(): schema.Table {
 
 function root(mut t: schema.Tree, mut b: schema.Table, root: int, file: int) {
   t.roots.push(root)
+  if (t.nodes[root].tag == tag.MEMORY) {
+    t.memories.push(root)
+  }
   enter(t, b, syntax.named(t.files[file].name, t.nodes[root].text), root, file)
   const id = t.nodes[root].tag == tag.GENERIC ? t.nodes[root].kids[0] : root
   if (t.nodes[id].tag == tag.FN && t.nodes[id].kids.length > 4) {
