@@ -144,7 +144,7 @@ function reusableRead(seat: string, filename: string): bool uses files {
   return modified == cached.timestamp
 }
 
-function fileRow(seat: string, filename: string, offset: int | null, limit: int | null, clipped: bool): contextCapsule.Raw | null uses files, shell, clock, random, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function fileRow(seat: string, filename: string, offset: int | null, limit: int | null, clipped: bool, cut: int | null): contextCapsule.Raw | null uses files, shell, clock, random, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   let input = `{"file_path":${json.stringify(filename)}`
   if (offset != null) {
     input += `,"offset":${offset}`
@@ -156,11 +156,15 @@ function fileRow(seat: string, filename: string, offset: int | null, limit: int 
   if (readCall.validated(asked, seat) != "") {
     return null
   }
-  const read = readCall.readCall(asked, seat, "", [])
+  let read = readCall.readCall(asked, seat, "", [])
   if (read.type == "image" || read.type == "file_unchanged") {
     return null
   }
-  const answered = readCall.answer(read.type == "text" ? { ...read, file: { ...read.file, reminder: "" } } : read)
+  if (read.type == "text") {
+    const lines = read.file.content.split("\n")
+    read = cut != null && cut < lines.length ? { ...read, file: { ...read.file, content: lines.slice(0, cut).join("\n"), numLines: cut, reminder: "" } } : { ...read, file: { ...read.file, reminder: "" } }
+  }
+  const answered = readCall.answer(read)
   let blocks = [attachmentText.reminder(prompts.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)), attachmentText.reminder(prompts.toolReturned(namesRead.READ_TOOL_NAME, answered.text))]
   let content = `{"type":${json.stringify(read.type)}}`
   if (read.type == "text") {
@@ -186,7 +190,7 @@ function generateFileAttachment(seat: string, filename: string, offset: int | nu
     return null
   }
   try {
-    return fileRow(seat, filename, offset, limit, false)
+    return fileRow(seat, filename, offset, limit, false, null)
   } catch (e: textLane.Failed) {
     return clippedRow(seat, filename, offset, e.message)
   } catch (e: readFileInRange.IsDirectory | regularFile.NotARegularFile) {
@@ -196,7 +200,7 @@ function generateFileAttachment(seat: string, filename: string, offset: int | nu
 
 function clippedRow(seat: string, filename: string, offset: int | null, why: string): contextCapsule.Raw | null uses files, shell, clock, random, screen {
   try {
-    return fileRow(seat, filename, offset ?? 1, namesRead.MAX_LINES_TO_READ, true)
+    return fileRow(seat, filename, offset ?? 1, namesRead.MAX_LINES_TO_READ, true, null)
   } catch (e: textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile) {
     return standing(filename) ? mentionReadFailed(seat, filename, why) : null
   }
@@ -229,13 +233,13 @@ function generateFoldFileAttachment(seat: string, filename: string, maxTokens: i
     return null
   }
   try {
-    const whole = fileRow(seat, filename, null, namesRead.MAX_LINES_TO_READ, false)
+    const whole = fileRow(seat, filename, null, namesRead.MAX_LINES_TO_READ, false, null)
     if (whole == null) {
       return null
     }
     const lines = wirecore.text(wirecore.at(wirecore.at(whole.fields, "content"), "file"), "content").split("\n")
     const count = linesWithinTokenCeiling(lines, maxTokens)
-    return count >= lines.length ? whole : fileRow(seat, filename, null, count, true)
+    return count >= lines.length ? whole : fileRow(seat, filename, null, namesRead.MAX_LINES_TO_READ, true, count)
   } catch (e: textLane.Failed) {
     return foldFileReference(seat, filename)
   } catch (e: readFileInRange.IsDirectory | regularFile.NotARegularFile) {

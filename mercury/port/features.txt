@@ -26,7 +26,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - tool rows folded (`Ran 1 bash command`) and opened on a click · any tool turn · screen/messages · equal (lane check); fold marks are ▸ ▾
 - the thinking row · a model that thinks · screen/messages · a fix for hidden notes is pinned, not decided
 - /compact's summary ends with the fold ledger (`## Fold ledger` and its index) · /compact after a few tool calls · engine/compaction/foldLedger · differs: `records` reads one fewer, ours writes no bound_prefix row (ac620151)
-- after /compact the files read before come back, five at most, a long one cut to its first lines · read files, then /compact · engine/compaction/fold/foldAttachments · equal in which files and their order; not seen again since the last fix to their text
+- after /compact the files read before come back, five at most, a long one cut to its first lines · read files, then /compact · engine/compaction/fold/foldAttachments · equal (this landing)
 - after /compact the next request lists deferred tools, MCP instructions, the project's instructions and the skills ahead of the command's own rows · /compact, then a prompt · engine/messages/apiPlan, fold/foldAttachments · equal (b7221841)
 - /compact's line counts rows (`folded 9 messages … last 5 messages kept verbatim`) · /compact · commands/compact · differs: one fewer folded, no bound_prefix row (b7221841)
 - a run that stops on an ask nobody can answer ends `Blocked on the operator: …` with exit 1 · `quicksilver run "…"` in default mode, a Bash call · engine/loop/agentLoop · equal (d4ec5dbc)
