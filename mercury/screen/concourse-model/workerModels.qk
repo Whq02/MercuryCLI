@@ -144,7 +144,7 @@ function composeArms(modelId: string, credentials: Map<string, bool>, road: stri
     credentialed = compat.credentialed
     compatEndpoint = compat.refusalEndpoint
   }
-  if (credentialed) {
+  if (credentialed || (road == "local" && modelId.startsWith("local/") && modelId.includes("@") && localfamily.choose(modelId.slice(6)) != null)) {
     return both({ availability: "available" })
   }
   if (road == "local") {

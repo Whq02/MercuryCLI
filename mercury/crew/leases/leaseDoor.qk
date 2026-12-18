@@ -1,5 +1,5 @@
 failure NotYet { asked: string }
 
 function leaseRefusalFor(root: string, targetPaths: string[]): permissions.LeaseRefusal | null fails NotYet {
-  fail NotYet { asked: `the lease gate for ${targetPaths.length} path(s) under ${root} waits for crew/leases` }
+  fail NotYet { asked: `the lease gate for ${targetPaths.length} path(s) under ${root} waits for sqlite in the language: today's leases live in project-leases.sqlite` }
 }
