@@ -1,0 +1,192 @@
+failure NotYet { waits: string }
+
+const SCREENSHOT_LINE = regex.compile("screenshot: (.+?) \u{2014} display \\d", "")
+const STUB_HEAD = "[screenshot not kept in the conversation file \u{2014} the image is at "
+const STUB_TAIL = "; take a new screenshot before acting]"
+
+function screenshotStubText(filePath: string): string {
+  return `${STUB_HEAD}${filePath}${STUB_TAIL}`
+}
+
+function earlierScreenshotText(filePath: string): string {
+  return `[earlier screenshot \u{2014} no longer in view; the image is at ${filePath}; act on the latest screenshot]`
+}
+
+function carriesImage(part: dialog.Part): bool {
+  if (part.kind != "result") {
+    return false
+  }
+  return (part.images ?? []).length > 0 || (part.blocks ?? []).some(block => block.kind == "image")
+}
+
+function isScreenshotResult(part: dialog.Part, paired: string[]): bool {
+  if (part.kind != "result" || !carriesImage(part)) {
+    return false
+  }
+  return desktopSession.screenshotPathForToolUse(part.id) != null || paired.includes(part.id)
+}
+
+function screenshotPathOf(part: dialog.Part): string {
+  const registered = desktopSession.screenshotPathForToolUse(part.id)
+  if (registered != null) {
+    return registered
+  }
+  if (part.kind != "result") {
+    return ""
+  }
+  let texts = [part.text]
+  for (const block of part.blocks ?? []) {
+    if (block.kind == "text") {
+      texts.push(block.text)
+    }
+  }
+  for (const text of texts) {
+    const found = regex.find(SCREENSHOT_LINE, text, 0)
+    if (found != null) {
+      const path = regex.group(found, text, 1)
+      if (path != null && path != "") {
+        return path
+      }
+    }
+  }
+  return ""
+}
+
+function computerToolUseIdsBefore(transcript: dialog.Turn[], index: int): string[] {
+  let ids: string[] = []
+  for (let at = index - 1; at >= 0; at -= 1) {
+    if (transcript[at].role != "assistant") {
+      continue
+    }
+    for (const part of transcript[at].parts) {
+      if (part.kind == "call" && part.name == namesComputer.COMPUTER_TOOL_NAME) {
+        ids.push(part.id)
+      }
+    }
+  }
+  return ids
+}
+
+function withImagesReplaced(part: dialog.Part, text: string): dialog.Part {
+  if (part.kind != "result") {
+    return part
+  }
+  let blocks: dialog.Block[] = []
+  const held = part.blocks
+  if (held != null) {
+    for (const block of held) {
+      blocks.push(block.kind == "image" ? { kind: "text", text } : block)
+    }
+  } else {
+    blocks.push({ kind: "text", text: part.text })
+    for (let i = 0; i < (part.images ?? []).length; i += 1) {
+      blocks.push({ kind: "text", text })
+    }
+  }
+  return { ...part, images: [], blocks }
+}
+
+function projectForTranscript(turn: dialog.Turn, transcript: dialog.Turn[] | null): dialog.Turn {
+  if (turn.role != "user") {
+    return turn
+  }
+  const needsPairing = transcript != null && turn.parts.some(part => part.kind == "result" && carriesImage(part) && desktopSession.screenshotPathForToolUse(part.id) == null)
+  const paired = needsPairing && transcript != null ? computerToolUseIdsBefore(transcript, transcript.length) : []
+  let touched = false
+  let parts: dialog.Part[] = []
+  for (const part of turn.parts) {
+    if (!isScreenshotResult(part, paired)) {
+      parts.push(part)
+      continue
+    }
+    touched = true
+    parts.push(withImagesReplaced(part, screenshotStubText(screenshotPathOf(part))))
+  }
+  return touched ? { ...turn, parts } : turn
+}
+
+function stubPathOf(text: string): string | null {
+  if (!text.startsWith(STUB_HEAD) || !text.endsWith(STUB_TAIL)) {
+    return null
+  }
+  const path = text.slice(STUB_HEAD.length, text.length - STUB_TAIL.length)
+  return path == "" ? null : path
+}
+
+function imageBlockFromFile(file: string): dialog.Block | null uses files {
+  for (const candidate of [`${file}.inline`, file]) {
+    const bytes = files.read(candidate) catch {
+      continue
+    }
+    return { kind: "image", media: imageResizer.detectImageFormatFromBuffer(bytes), data: wirebase64.encode(httpwire.bytes(bytes)) }
+  }
+  return null
+}
+
+function rehydrateScreenshots(turns: dialog.Turn[]): dialog.Turn[] uses files {
+  let changed = false
+  let out: dialog.Turn[] = []
+  for (const turn of turns) {
+    if (turn.role != "user") {
+      out.push(turn)
+      continue
+    }
+    let touched = false
+    let parts: dialog.Part[] = []
+    for (const part of turn.parts) {
+      if (part.kind != "result") {
+        parts.push(part)
+        continue
+      }
+      const blocks = part.blocks ?? []
+      let at = -1
+      let file = ""
+      for (let index = 0; index < blocks.length; index += 1) {
+        const block = blocks[index]
+        if (block.kind == "text") {
+          const path = stubPathOf(block.text)
+          if (path != null) {
+            at = index
+            file = path
+            break
+          }
+        }
+      }
+      const image = at < 0 ? null : imageBlockFromFile(file)
+      if (image == null) {
+        parts.push(part)
+        continue
+      }
+      desktopSession.noteScreenshot(null, part.id, file)
+      touched = true
+      let rebuilt = blocks
+      rebuilt[at] = image
+      parts.push({ ...part, blocks: rebuilt })
+    }
+    if (touched) {
+      changed = true
+      out.push({ ...turn, parts })
+    } else {
+      out.push(turn)
+    }
+  }
+  return changed ? out : turns
+}
+
+function screenshotVisibleInContext(turns: dialog.Turn[], toolUseId: string): bool {
+  for (const turn of turns) {
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind == "result" && part.id == toolUseId) {
+        return carriesImage(part)
+      }
+    }
+  }
+  return false
+}
+
+function retireOlderScreenshots(_turns: dialog.Turn[], _owner: string, _maxRequestBytes: int | null): dialog.Turn[] fails NotYet {
+  fail NotYet { waits: "retiring older screenshots from the wire waits for engine/message-shapes/wireEdits (conversationEditKey, settleWireEdits) and platform/cache-clock" }
+}

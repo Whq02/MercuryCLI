@@ -614,3 +614,24 @@ src/tools/lsp/workspace/evidence.ts -> mercury/tools/lsp/workspace/impactEvidenc
 src/tools/lsp/workspace/semantic.ts -> mercury/tools/lsp/workspace/semanticReach.qk (the dependent-program reads through mercury/projectUses wait on the built-in TypeScript server, held)
 src/tools/lsp/workspace/impact.ts -> mercury/tools/lsp/workspace/workspaceImpact.qk
 src/tools/shell/webContent.ts -> mercury/tools/shell/webContent.qk
+src/tools/computer/ComputerTool.ts -> mercury/tools/computer/ComputerTool.qk
+src/tools/computer/call.ts -> mercury/tools/computer/ComputerTool.qk (folded)
+src/tools/computer/prompt.ts -> mercury/prompts.qk (COMPUTER_PROMPT)
+src/tools/computer/fastRoad.ts -> mercury/tools/computer/fastRoad.qk
+src/tools/computer/waitCondition.ts -> mercury/tools/computer/waitCondition.qk
+src/tools/computer/terminalText.ts -> mercury/tools/computer/terminalApps.qk
+src/tools/computer/captcha.ts -> mercury/tools/computer/captcha.qk
+src/tools/computer/call/schema.ts -> mercury/tools/computer/call/computerSchema.qk (the parse schema's steps are checked step by step against it, as zod's safeParse)
+src/tools/computer/call/words.ts -> mercury/tools/computer/call/computerWords.qk
+src/tools/computer/call/shot.ts -> mercury/tools/computer/call/computerShot.qk (an openai-compat model's image reading is not probed again before the check: compatProbe has no refreshCompatModelImageReading yet)
+src/tools/computer/call/plan.ts -> mercury/tools/computer/call/computerPlan.qk
+src/tools/computer/call/act.ts -> mercury/tools/computer/call/computerAct.qk
+src/tools/computer/call/call.ts -> mercury/tools/computer/call/computerCall.qk
+src/tools/computer/roads/needs.ts -> mercury/tools/computer/call/computerCall.qk (folded)
+src/tools/computer/roads/facts.ts -> mercury/tools/computer/call/computerCall.qk (folded)
+src/tools/computer/roads/read.ts -> mercury/tools/computer/call/computerCall.qk (folded)
+src/tools/computer/roads/focusApp.ts -> mercury/tools/computer/call/computerCall.qk (folded)
+src/tools/computer/roads/tree.ts -> mercury/tools/computer/call/computerCall.qk (folded)
+src/tools/computer/roads/act.ts -> mercury/tools/computer/call/computerCall.qk (folded)
+src/tools/computer/roads/sequence.ts -> mercury/tools/computer/call/computerCall.qk (folded)
+src/tools/kit/meta/computer.ts -> mercury/tools/kit/meta/metaComputer.qk

@@ -1,0 +1,535 @@
+type ActWords = { ok: bool, aborted: bool, words: string, text: string }
+
+type ActRun = { action: string, fault: ActWords | null }
+
+type FileStep = { key: string, text: string }
+
+type FillTyped = { done: bool, held: string | null }
+
+const COMMAND_FAILED = regex.compile(":?\\s*Command failed:.*$", "")
+const ERROR_LINE = regex.compile("^[A-Za-z]*Error:\\s", "")
+const ERROR_HEAD = regex.compile("^[A-Za-z]*Error:\\s*", "")
+const PATH_WORD = regex.compile("/[^\\s'\"`)]+", "g")
+const CODE_FIELD = regex.compile("\\bcode:\\s*'([^']+)'", "")
+const POINT_WORDS = regex.compile("\\((-?\\d+(?:\\.\\d+)?), (-?\\d+(?:\\.\\d+)?)\\) pt", "g")
+const PANEL_ROLE = regex.compile("^AXSheet\\b|^AXWindow \\(AX(?:System)?Dialog\\)$", "")
+const ANY_DIALOG = regex.compile("\\b(?:AXApplicationDialog|AXSystemDialog|AXSheet|AXDialog)\\b", "")
+const TEXT_ENTRY_ROLE = regex.compile("^AX(?:TextField|TextArea|ComboBox|SearchField)\\b", "")
+const LINE_OR_TAB = regex.compile("[\\n\\t]", "")
+const LETTER_OR_NUMBER_END = regex.compile("[\\p{L}\\p{N}]$", "u")
+
+function done(words: string): ActWords {
+  return { ok: true, aborted: false, words, text: "" }
+}
+
+function failedWith(text: string): ActWords {
+  return { ok: false, aborted: false, words: "", text }
+}
+
+function abortedAct(): ActWords {
+  return { ok: false, aborted: true, words: "", text: "" }
+}
+
+function startWords(input: computerSchema.ComputerInput, centre: screenMap.Pixel | null): string {
+  if (computerSchema.scrollsAtCentre(input)) {
+    return `the centre of the last screenshot${centre != null ? ` (${centre.x}, ${centre.y})` : ""}`
+  }
+  const ref = input.ref
+  if (ref != null) {
+    return `ref:${ref}`
+  }
+  const target = input.target
+  if (target != null) {
+    return metaComputer.targetWords(target)
+  }
+  return `(${numberWords(input.x)}, ${numberWords(input.y)})`
+}
+
+function numberWords(value: float | null): string {
+  return value == null ? "undefined" : `${value}`
+}
+
+function endWords(input: computerSchema.ComputerInput): string {
+  const toTarget = input.toTarget
+  return toTarget != null ? metaComputer.targetWords(toTarget) : `(${numberWords(input.toX)}, ${numberWords(input.toY)})`
+}
+
+function pixelWordsOf(input: computerSchema.ComputerInput, point: desktopDriver.DesktopPoint, plan: computerPlan.ActPlan): string {
+  const target = plan.target
+  if (target != null && point == target) {
+    return endWords(input)
+  }
+  return startWords(input, plan.centre)
+}
+
+function modifierWords(modifiers: string[] | null): string {
+  return modifiers != null && modifiers.length > 0 ? ` +${modifiers.join("+")}` : ""
+}
+
+function textLength(input: computerSchema.ComputerInput): int {
+  return computerSchema.utf16Length(input.text ?? "")
+}
+
+function actDetail(input: computerSchema.ComputerInput): string uses files {
+  switch (input.action) {
+    case "click", "doubleClick", "rightClick", "move":
+      return ` ${startWords(input, null)}${modifierWords(input.modifiers)}`
+    case "drag":
+      return ` ${startWords(input, null)} \u{2192} ${endWords(input)}${modifierWords(input.modifiers)}`
+    case "scroll":
+      return ` by ${input.dx ?? 0.0}, ${input.dy ?? 0.0} at ${startWords(input, null)}${modifierWords(input.modifiers)}`
+    case "focusApp": {
+      const focus = input.focusApp
+      return ` ${focus == null ? "" : focus.name}`
+    }
+    case "type":
+      return ` ${textLength(input)} chars`
+    case "fill":
+      return ` ${startWords(input, null)} ${textLength(input)} chars`
+    case "file":
+      return ` ${startWords(input, null)} \u{2190} ${paths.basename(filesPath.style(), input.path ?? "")}`
+    case "key", "hold":
+      return ` ${input.key ?? ""}`
+  }
+  return ""
+}
+
+function faultNote(note: string): string {
+  if (!note.includes("\n") && !note.includes("Command failed:")) {
+    return note
+  }
+  const lines = note.split("\n").map(line => line.trim())
+  const head = regex.replace(COMMAND_FAILED, lines[0], "").trim()
+  let reason = ""
+  for (const line of lines) {
+    if (regex.test(ERROR_LINE, line)) {
+      reason = regex.replace(PATH_WORD, regex.replace(ERROR_HEAD, line, ""), "<path>")
+      break
+    }
+  }
+  const found = regex.find(CODE_FIELD, note, 0)
+  const code = found == null ? null : regex.group(found, note, 1)
+  const words = `${head != "" ? head : "the native reader failed"}${reason != "" ? ` \u{2014} ${reason}` : ""}${code != null && code != "" ? ` (${code})` : ""}`
+  return words.slice(0, 300)
+}
+
+function faultText(action: string, error: desktopDriver.DesktopError): string {
+  const remedy = error.remedy
+  return `${action} failed: ${faultNote(error.note)}${remedy != null && remedy != "" ? ` \u{2014} ${remedy}` : ""}`
+}
+
+function stepped(mut run: ActRun, answer: desktopDriver.DesktopAnswer<desktopDriver.DesktopActReceipt>): bool {
+  if (answer.state == "ok") {
+    return true
+  }
+  run.fault = answer.error.kind == "aborted" ? abortedAct() : failedWith(faultText(run.action, answer.error))
+  return false
+}
+
+function tap(driver: desktopDriver.DesktopDriver, mut run: ActRun, keys: string): bool uses files, shell, clock, screen {
+  const chord = keyChord.parseKeyChord(keys)
+  if (chord.kind == "refused") {
+    run.fault = failedWith(`${run.action} failed: ${chord.reason}`)
+    return false
+  }
+  return stepped(run, driver.keyTap(chord.chord.key, chord.chord.modifiers))
+}
+
+function down(driver: desktopDriver.DesktopDriver, mut run: ActRun, modifiers: desktopDriver.DesktopModifier[]): bool uses files, shell, clock, screen {
+  for (const modifier of modifiers) {
+    if (!stepped(run, driver.keyDown(modifier))) {
+      return false
+    }
+  }
+  return true
+}
+
+function up(driver: desktopDriver.DesktopDriver, mut run: ActRun, modifiers: desktopDriver.DesktopModifier[]): bool uses files, shell, clock, screen {
+  for (let i = modifiers.length - 1; i >= 0; i -= 1) {
+    if (!stepped(run, driver.keyUp(modifiers[i]))) {
+      return false
+    }
+  }
+  return true
+}
+
+function failed(run: ActRun): ActWords {
+  return run.fault ?? failedWith(`${run.action} failed: the desktop driver answered nothing`)
+}
+
+function scrolledWords(plan: computerPlan.ActPlan): string {
+  const scrolled = plan.scrolled
+  const aimed = plan.aimed
+  const returned = plan.returned
+  return `${scrolled != null ? ` \u{b7} scrolled into view first (${scrolled})` : ""}${aimed != null ? ` \u{b7} ${aimed}` : ""}${returned != null ? ` \u{b7} ${returned}` : ""}`
+}
+
+function pointWords(point: desktopDriver.DesktopPoint): string {
+  return `(${point.x}, ${point.y}) pt`
+}
+
+function pointsInWords(text: string): desktopDriver.DesktopPoint[] {
+  let points: desktopDriver.DesktopPoint[] = []
+  for (const found of regex.all(POINT_WORDS, text)) {
+    points.push({ x: parseFloat(regex.group(found, text, 1) ?? "0"), y: parseFloat(regex.group(found, text, 2) ?? "0") })
+  }
+  return points
+}
+
+function fileDialogKeys(path: string): FileStep[] uses files {
+  const system = files.system()
+  if (system == "windows") {
+    return [{ key: "", text: path }, { key: "Enter", text: "" }]
+  }
+  return [{ key: system == "macos" ? "cmd+shift+g" : "ctrl+l", text: "" }, { key: "", text: path }, { key: "Enter", text: "" }]
+}
+
+function panelRole(): regex.Regex uses files {
+  return files.system() == "macos" ? PANEL_ROLE : ANY_DIALOG
+}
+
+function readWindow(driver: desktopDriver.DesktopDriver): desktopDriver.DesktopTree | null uses files, shell, clock, screen {
+  const front = driver.frontmostApplication()
+  if (front.state != "ok") {
+    return null
+  }
+  const tree = driver.accessibilityTree(front.value, { depth: computerSchema.TREE_DEPTH_CAP, count: computerSchema.TREE_LIMIT_CAP, scope: "window" })
+  return tree.state == "ok" ? tree.value : null
+}
+
+function fileDialog(tree: desktopDriver.DesktopTree, baseline: Map<string, int>): string uses files {
+  const role = panelRole()
+  const counts = waitCondition.dialogCounts(tree, role)
+  const grew = (key: string): bool => (counts.get(key) ?? 0) > (baseline.get(key) ?? 0)
+  if (!counts.keys().some(key => grew(key))) {
+    return "none"
+  }
+  if (files.system() != "macos") {
+    return "open"
+  }
+  let panel = -1
+  for (const element of tree.elements) {
+    if (panel >= 0 && element.depth <= panel) {
+      panel = -1
+    }
+    if (panel < 0 && regex.test(role, element.role) && grew(waitCondition.dialogKey(element))) {
+      panel = element.depth
+    } else if (panel >= 0 && element.focused == true && regex.test(TEXT_ENTRY_ROLE, element.role)) {
+      return "field"
+    }
+  }
+  return "open"
+}
+
+function awaitDialog(driver: desktopDriver.DesktopDriver, wanted: (state: string) => bool uses clock, deadline: int, baseline: Map<string, int>): string uses files, shell, clock, screen {
+  let read = false
+  while (true) {
+    const tree = readWindow(driver)
+    const state = tree == null ? "" : fileDialog(tree, baseline)
+    read = read || state != ""
+    if (state != "" && wanted(state)) {
+      return state
+    }
+    const left = deadline - clock.now()
+    if (left <= 0) {
+      return read ? "unmet" : "unread"
+    }
+    clock.sleep(min(100, left))
+  }
+  return "unread"
+}
+
+function performFile(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, plan: computerPlan.ActPlan): ActWords uses files, shell, clock, screen {
+  let run: ActRun = { action: "file", fault: null }
+  const path = input.path ?? ""
+  const mac = files.system() == "macos"
+  const seen = readWindow(driver) ?? plan.beforeTree
+  const before: Map<string, int> = seen == null ? new Map() : waitCondition.dialogCounts(seen, panelRole())
+  const point = plan.point ?? { x: 0.0, y: 0.0 }
+  if (!stepped(run, driver.click(point, "left", 1))) {
+    return failed(run)
+  }
+  const pause = Math.trunc(computerSchema.clamp(input.durationMs ?? 3000.0, 0.0, 10000.0))
+  let opened = awaitDialog(driver, state => state != "none", clock.now() + pause, before)
+  if (opened != "unread" && opened != "unmet") {
+    clock.sleep(computerSchema.FILE_KEY_GAP_MS)
+    if (mac) {
+      opened = awaitDialog(driver, state => state != "none", clock.now() + pause, before)
+    }
+  }
+  if (opened == "unread") {
+    return failedWith(`file failed: the window's tree could not be read, so whether ${startWords(input, null)} opened a file dialog is unknown \u{2014} nothing typed; take a screenshot and drive the dialog with key and type`)
+  }
+  if (opened == "unmet") {
+    return failedWith(`file failed: ${startWords(input, null)} opened no file dialog within ${pause}ms \u{2014} nothing typed; take a screenshot and re-issue`)
+  }
+  if (opened == "field") {
+    return failedWith(`file failed: ${startWords(input, null)} opened a dialog whose focus is a text field (a Save panel or a form), not a file-open dialog \u{2014} nothing typed; take a screenshot`)
+  }
+  const steps = fileDialogKeys(path)
+  for (let at = 0; at < steps.length; at += 1) {
+    if (at > 0) {
+      clock.sleep(computerSchema.FILE_KEY_GAP_MS)
+    }
+    const step = steps[at]
+    const ok = step.key != "" ? tap(driver, run, step.key) : stepped(run, driver.typeText(step.text, {}))
+    if (!ok) {
+      return failed(run)
+    }
+  }
+  const closed = clock.now() + computerSchema.FILE_CLOSE_MS
+  let taken = ""
+  if (mac) {
+    let ready = clock.now() + computerSchema.FILE_KEY_GAP_MS * 2
+    let last = ""
+    taken = awaitDialog(driver, state => {
+      if (state == "open" && last != "open") {
+        ready = max(ready, clock.now() + computerSchema.FILE_KEY_GAP_MS)
+      }
+      const takenNow = state == "none" ? last == "none" : state == "open" && clock.now() >= ready
+      last = state
+      return takenNow
+    }, closed, before)
+  } else {
+    taken = awaitDialog(driver, state => state == "none", clock.now() + computerSchema.FILE_KEY_GAP_MS * 2, before)
+  }
+  if ((mac ? taken == "open" : taken != "none") && !tap(driver, run, "Enter")) {
+    return failed(run)
+  }
+  const left = awaitDialog(driver, state => state == "none", closed, before)
+  if (left == "unread") {
+    return failedWith(`file failed: the window's tree could not be read after ${path}, so whether the dialog closed is unknown \u{2014} take a screenshot`)
+  }
+  if (left == "unmet") {
+    return failedWith(`file failed: the file dialog is still open after ${path} \u{2014} it may not accept that path; take a screenshot`)
+  }
+  return done(`file ${startWords(input, null)} \u{2190} ${paths.basename(filesPath.style(), path)} \u{2192} ${pointWords(point)}${scrolledWords(plan)} \u{b7} the dialog opened and closed`)
+}
+
+function shown(text: string): string {
+  return json.stringify(computerSchema.utf16Length(text) > computerSchema.FIELD_VALUE_CHARS ? `${text.slice(0, computerSchema.FIELD_VALUE_CHARS)}\u{2026}` : text)
+}
+
+function valueWords(value: string | null): string {
+  return value == null ? "value not read back" : `value ${shown(value)}`
+}
+
+function typedInto(was: string | null, text: string, held: string): bool {
+  if (was == null || was == "" || held.length != was.length + text.length) {
+    return false
+  }
+  for (let at = held.indexOf(text); at >= 0; at = held.indexOf(text, at + 1)) {
+    if (held.slice(0, at) + held.slice(at + text.length) == was) {
+      return true
+    }
+  }
+  return false
+}
+
+function heldValue(driver: desktopDriver.DesktopDriver, front: desktopDriver.DesktopApplication, element: desktopDriver.DesktopTreeElement, point: desktopDriver.DesktopPoint): string | null uses files, shell, clock, screen {
+  const tree = fastRoad.readObservation(driver, false, null, front).tree
+  const focused = tree == null ? null : tree.focused
+  if (focused != null) {
+    const value = focused.value
+    const frame = focused.frame
+    if (value != null && computerSchema.utf16Length(value) <= computerSchema.FIELD_VALUE_CHARS && frame != null && regex.test(TEXT_ENTRY_ROLE, focused.role) && !focused.role.includes("Secure") && fastRoad.contains(frame, point)) {
+      return value
+    }
+  }
+  const readElement = driver.readElement
+  if (readElement == null) {
+    return null
+  }
+  const read = readElement(front, element)
+  return read.state == "ok" && read.value != null ? read.value.text : null
+}
+
+function keptLines(paged: bool, text: string, held: string): bool {
+  if (!paged || regex.test(LINE_OR_TAB, text)) {
+    return false
+  }
+  const rows = held.split("\n")
+  const first = rows.indexOf(text)
+  if (first < 0) {
+    return false
+  }
+  for (let at = 0; at < rows.length; at += 1) {
+    if (at != first && (rows[at].trim() != "" || at < first)) {
+      return true
+    }
+  }
+  return false
+}
+
+function performFill(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, plan: computerPlan.ActPlan, front: desktopDriver.DesktopApplication): ActWords uses files, shell, clock, screen {
+  let run: ActRun = { action: "fill", fault: null }
+  const planned = plan.element ?? { depth: 0, role: "", title: null, value: null, frame: null }
+  const before = plan.beforeTree
+  const element = before != null ? fastRoad.withOrdinal(before, planned) : planned
+  const text = input.text ?? ""
+  const length = computerSchema.utf16Length(text)
+  const point = plan.point ?? { x: 0.0, y: 0.0 }
+  const setValue = driver.setValue
+  if (setValue != null && plan.beforeLimits == null) {
+    const answer = setValue(front, element, text)
+    if (answer.state != "ok") {
+      return answer.error.kind == "aborted" ? abortedAct() : failedWith(faultText("fill", answer.error))
+    }
+    const set = answer.value
+    if (set.set && (set.value == null || set.value == text)) {
+      const note = set.note
+      return done(`fill ${startWords(input, null)} \u{2190} ${length} chars \u{2192} ${valueWords(set.value)}${note != null && note != "" ? ` \u{b7} ${note}` : ""}${scrolledWords(plan)}`)
+    }
+  }
+  if (!stepped(run, driver.click(point, "left", 1))) {
+    return failed(run)
+  }
+  const chord = files.system() == "macos" ? "cmd+a" : "ctrl+a"
+  const typed = (waitMs: int, selects: int): FillTyped => {
+    for (let pressed = 0; pressed < selects; pressed += 1) {
+      if (!tap(driver, run, chord)) {
+        return { done: false, held: null }
+      }
+    }
+    if (waitMs > 0) {
+      clock.sleep(waitMs)
+    }
+    if (!stepped(run, driver.typeText(text, {}))) {
+      return { done: false, held: null }
+    }
+    let held: string | null = null
+    const until = clock.now() + computerSchema.FILL_READ_MS
+    while (true) {
+      held = heldValue(driver, front, element, point)
+      if (held == text || held == null) {
+        break
+      }
+      const left = until - clock.now()
+      if (left <= 0) {
+        break
+      }
+      clock.sleep(min(computerSchema.FILL_READ_GAP_MS, left))
+    }
+    return { done: true, held }
+  }
+  const short = (held: string): bool => held != "" && held != text && text.endsWith(held)
+  const doneWords = (held: string | null, how: string): ActWords => done(`fill ${startWords(input, null)} \u{2190} ${length} chars by keystrokes${how} \u{2192} ${valueWords(held)}${scrolledWords(plan)}`)
+  const undone = (held: string, times: string): ActWords => failedWith(`fill failed: ${shown(text)} was typed into ${startWords(input, null)} by keystrokes${times} and the field holds ${shown(held)} \u{2014} click the field, then send key ${chord} and type the text as separate calls`)
+  const paged = files.system() == "macos" && (before == null || fastRoad.bearsPage(front, before) != false)
+  const first = typed(paged ? computerSchema.FILL_SELECT_MS : 0, 1)
+  if (!first.done) {
+    return failed(run)
+  }
+  const left = first.held
+  if (left != null && keptLines(paged, text, left)) {
+    const whole = typed(computerSchema.FILL_SELECT_MS * 2, 2)
+    if (!whole.done) {
+      return failed(run)
+    }
+    const wholeHeld = whole.held
+    return wholeHeld != null && keptLines(paged, text, wholeHeld) ? undone(wholeHeld, " twice") : doneWords(wholeHeld, `, twice with select-all pressed twice (the first typing left ${shown(left)})`)
+  }
+  if (left == null || !((short(left) && regex.test(LETTER_OR_NUMBER_END, text.slice(0, text.length - left.length))) || (paged && typedInto(element.value, text, left)))) {
+    return doneWords(left, "")
+  }
+  if (regex.test(LINE_OR_TAB, text)) {
+    return undone(left, "")
+  }
+  const second = typed(computerSchema.FILL_SELECT_MS * 2, 1)
+  if (!second.done) {
+    return failed(run)
+  }
+  const now = second.held
+  return now != null && now != left && (short(now) || typedInto(left, text, now)) ? undone(now, " twice") : doneWords(now, `, twice (the first typing left ${shown(left)})`)
+}
+
+function performAct(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, plan: computerPlan.ActPlan, front: desktopDriver.DesktopApplication): ActWords uses files, shell, clock, screen {
+  let run: ActRun = { action: input.action, fault: null }
+  const point = plan.point ?? { x: 0.0, y: 0.0 }
+  switch (input.action) {
+    case "file":
+      return performFile(driver, input, plan)
+    case "fill":
+      return performFill(driver, input, plan, front)
+    case "click", "doubleClick", "rightClick": {
+      if (!down(driver, run, plan.modifiers)) {
+        return failed(run)
+      }
+      const button: desktopDriver.DesktopButton = input.action == "rightClick" ? "right" : "left"
+      const count = input.action == "doubleClick" ? 2 : input.action == "click" ? Math.trunc(input.count ?? 1.0) : 1
+      if (!stepped(run, driver.click(point, button, count))) {
+        return failed(run)
+      }
+      if (!up(driver, run, plan.modifiers)) {
+        return failed(run)
+      }
+      const times = input.count ?? 0.0
+      return done(`${input.action} ${startWords(input, null)}${times > 1.0 ? ` \u{d7}${times}` : ""}${modifierWords(input.modifiers)} \u{2192} ${pointWords(point)}${scrolledWords(plan)}`)
+    }
+    case "move": {
+      if (!stepped(run, driver.mouseMove(point))) {
+        return failed(run)
+      }
+      return done(`move ${startWords(input, null)} \u{2192} ${pointWords(point)}${scrolledWords(plan)}`)
+    }
+    case "drag": {
+      const target = plan.target ?? { x: 0.0, y: 0.0 }
+      if (!down(driver, run, plan.modifiers)) {
+        return failed(run)
+      }
+      if (!stepped(run, driver.drag(point, target, "left"))) {
+        return failed(run)
+      }
+      if (!up(driver, run, plan.modifiers)) {
+        return failed(run)
+      }
+      return done(`drag ${startWords(input, null)} \u{2192} ${endWords(input)}${modifierWords(input.modifiers)} \u{b7} ${pointWords(point)} \u{2192} ${pointWords(target)}${scrolledWords(plan)}`)
+    }
+    case "scroll": {
+      if (!down(driver, run, plan.modifiers)) {
+        return failed(run)
+      }
+      if (!stepped(run, driver.scroll(point, input.dx ?? 0.0, input.dy ?? 0.0))) {
+        return failed(run)
+      }
+      if (!up(driver, run, plan.modifiers)) {
+        return failed(run)
+      }
+      return done(`scroll ${startWords(input, plan.centre)} by ${input.dx ?? 0.0}, ${input.dy ?? 0.0}${modifierWords(input.modifiers)} \u{2192} ${pointWords(point)}${scrolledWords(plan)}`)
+    }
+    case "type": {
+      if (!stepped(run, driver.typeText(input.text ?? "", {}))) {
+        return failed(run)
+      }
+      return done(`type ${textLength(input)} chars`)
+    }
+    case "key": {
+      const chord = plan.chord
+      if (chord == null || !stepped(run, driver.keyTap(chord.key, chord.modifiers))) {
+        return failed(run)
+      }
+      return done(`key ${input.key ?? ""}`)
+    }
+    case "hold": {
+      const chord = plan.chord
+      if (chord == null) {
+        return failed(run)
+      }
+      if (!down(driver, run, chord.modifiers)) {
+        return failed(run)
+      }
+      if (!stepped(run, driver.keyDown(chord.key))) {
+        return failed(run)
+      }
+      clock.sleep(Math.trunc(input.durationMs ?? 0.0))
+      if (!stepped(run, driver.keyUp(chord.key))) {
+        return failed(run)
+      }
+      if (!up(driver, run, chord.modifiers)) {
+        return failed(run)
+      }
+      return done(`hold ${input.key ?? ""} ${input.durationMs ?? 0.0}ms`)
+    }
+  }
+  return failedWith(`${input.action} is not an act`)
+}

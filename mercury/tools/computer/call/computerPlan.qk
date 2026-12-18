@@ -1,0 +1,581 @@
+type ClippedEnd = { field: "point" | "target", element: desktopDriver.DesktopTreeElement, words: string, label: string }
+
+type ActPlan = {
+  point: desktopDriver.DesktopPoint | null,
+  target: desktopDriver.DesktopPoint | null,
+  chord: keyChord.KeyChord | null,
+  modifiers: desktopDriver.DesktopModifier[],
+  beforeTree: desktopDriver.DesktopTree | null,
+  beforeLimits: desktopDriver.DesktopTreeLimits | null,
+  observe: desktopDriver.DesktopBounds | null,
+  captcha: captcha.CaptchaSight,
+  element: desktopDriver.DesktopTreeElement | null,
+  scrolled: string | null,
+  clipped: ClippedEnd[],
+  screens: fastRoad.ScreenFacts | null,
+  aimed: string | null,
+  returned: string | null,
+  centre: screenMap.Pixel | null,
+}
+
+type PlanRead = { kind: "plan", plan: ActPlan } | { kind: "refusal", refusal: string }
+
+type FrontBack = { front: desktopDriver.DesktopApplication, returned: string }
+
+type Scrolled = { kind: "scrolled", element: desktopDriver.DesktopTreeElement, road: string } | { kind: "refusal", refusal: string }
+
+type ChallengeVerdict = { verdict: "deny", text: string } | { verdict: "allow" } | { verdict: "ask", decision: permissions.PermissionResult }
+
+const TTY_CHECKED = "\nWindow ownership checked by tty."
+const AIMED_ACTS = ["click", "doubleClick", "rightClick", "move", "drag", "file"]
+const UNSCROLLED = "the pane has no scroll action and the wheel moved nothing"
+const SCROLL_TAIL = " \u{2014} scroll it into view first"
+const EDGE_REACH_PT = 2.0
+
+function backFromOwnTerminal(driver: desktopDriver.DesktopDriver, judged: desktopSession.DesktopJudgedApp, front: desktopDriver.DesktopApplication): desktopDriver.DesktopApplication | null uses files, shell, clock, screen {
+  const find = driver.findApplication
+  const activate = driver.activateApplication
+  if (find == null || activate == null) {
+    return null
+  }
+  const own = driver.ownTerminalApplication(front)
+  if (own.state != "ok" || own.value == null || own.value.identity != front.identity) {
+    return null
+  }
+  const target = find(judged.name)
+  if (target.state != "ok" || target.value.identity != judged.identity) {
+    return null
+  }
+  const activated = activate(target.value)
+  if (activated.state != "ok") {
+    return null
+  }
+  const after = driver.frontmostApplication()
+  return after.state == "ok" && after.value.identity == judged.identity ? after.value : null
+}
+
+function frontAfterCard(driver: desktopDriver.DesktopDriver, checked: desktopSession.DesktopCheckedAct | null, front: desktopDriver.DesktopApplication): FrontBack | null uses files, shell, clock, screen {
+  if (checked == null || !checked.asked || checked.app.identity == front.identity) {
+    return null
+  }
+  const back = backFromOwnTerminal(driver, checked.app, front)
+  return back == null ? null : { front: back, returned: `${checked.app.name} brought back in front (the terminal that asked had taken it)` }
+}
+
+function pointOfFrame(frame: desktopDriver.DesktopBounds): desktopDriver.DesktopPoint {
+  return { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 }
+}
+
+function settleActPoints(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, mut plan: ActPlan, front: desktopDriver.DesktopApplication, map: desktopSession.ScreenMap | null): string | null uses files, shell, clock, screen {
+  if (input.action == "scroll") {
+    const point = plan.point
+    const screens = plan.screens
+    if (point == null || screens == null) {
+      return null
+    }
+    const moved = fastRoad.nearestOnScreen(screens, point, front.bounds)
+    if (moved != null) {
+      plan.point = moved
+      plan.aimed = `wheeled at ${computerAct.pointWords(moved)}, the nearest point of the window on the screen (the target lies past the screen's edge)`
+    }
+    return null
+  }
+  const clickable = driver.clickablePoint
+  if (!AIMED_ACTS.includes(input.action) || clickable == null) {
+    return null
+  }
+  let ends: ClippedEnd[] = []
+  const element = plan.element
+  if (element != null && plan.point != null && (input.target != null || input.ref != null)) {
+    ends.push({ field: "point", element, words: "", label: "its" })
+  }
+  const toTarget = input.toTarget
+  const before = plan.beforeTree
+  if (input.action == "drag" && toTarget != null && before != null) {
+    const other = fastRoad.targetElement(before, toTarget, map, null)
+    if (other.kind == "element") {
+      ends.push({ field: "target", element: other.element, words: "", label: `${metaComputer.targetWords(toTarget)}'s` })
+    }
+  }
+  for (const end of ends) {
+    const frame = end.element.frame
+    if (frame == null) {
+      continue
+    }
+    const tree = before ?? { elements: [end.element], truncated: false, reason: null }
+    const answer = clickable(front, fastRoad.withOrdinal(tree, end.element))
+    if (answer.state != "ok") {
+      if (answer.error.kind == "aborted") {
+        return computerWords.interruptedText(input.action)
+      }
+      continue
+    }
+    const point = answer.value.point
+    if (point == null) {
+      continue
+    }
+    const inside = point.x >= frame.x && point.x <= frame.x + frame.width && point.y >= frame.y && point.y <= frame.y + frame.height
+    if (!inside) {
+      continue
+    }
+    const centre = pointOfFrame(frame)
+    if (Math.abs(point.x - centre.x) < 1.0 && Math.abs(point.y - centre.y) < 1.0) {
+      continue
+    }
+    if (end.field == "point") {
+      plan.point = point
+      plan.observe = { x: point.x - 24.0, y: point.y - 24.0, width: 48.0, height: 48.0 }
+    } else {
+      plan.target = point
+    }
+    plan.aimed = `aimed at ${end.label} clickable point (${answer.value.road == "hit-test" ? "the middle of the run of its frame that hits it" : "the window's own"}, inside the part on view)`
+  }
+  return null
+}
+
+function bare(words: string): string {
+  return words.replaceAll(SCROLL_TAIL, "")
+}
+
+function stillClipped(where: string, road: string, still: string, moved: bool): string {
+  const now = bare(still)
+  const advice = still.includes("display's edge") ? "move or resize the window so the target lies on the screen, or scroll the page further, then re-issue" : "it may be collapsed or covered: take a screenshot"
+  return `${where}; it was scrolled (${road}) and ${!moved && now == where ? "did not move" : `is still clipped: ${now}`} \u{2014} ${advice}`
+}
+
+function usableRowFrame(row: desktopDriver.DesktopTreeElement): bool {
+  const frame = row.frame
+  return frame != null && fastRoad.finiteFrame(frame) && frame.width > 0.0 && frame.height > 0.0
+}
+
+function scrollIntoView(driver: desktopDriver.DesktopDriver, front: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree, element: desktopDriver.DesktopTreeElement, clipped: string, screens: fastRoad.ScreenFacts | null): Scrolled uses files, shell, clock, screen {
+  const where = bare(clipped)
+  const scroll = driver.scrollToVisible
+  if (scroll == null) {
+    return { kind: "refusal", refusal: `${where}${SCROLL_TAIL} (this desktop driver cannot scroll an element into view)` }
+  }
+  const sources = element.sourceIndices
+  const source = sources != null && sources.length > 0 ? sources[0] : -1
+  const asked = source >= 0 && source < tree.elements.length ? tree.elements[source] : element
+  const answer = scroll(front, fastRoad.withOrdinal(tree, asked))
+  if (answer.state != "ok") {
+    return { kind: "refusal", refusal: answer.error.kind == "aborted" ? computerWords.interruptedText("scroll") : `${where}; scrolling it into view failed: ${answer.error.note}` }
+  }
+  const receipt = answer.value
+  const road = receipt.road
+  const wheeledNothing = road == "wheel" && receipt.note == null && receipt.frame == element.frame
+  if (!receipt.scrolled || road == null || wheeledNothing) {
+    return { kind: "refusal", refusal: `${where}; it did not scroll into view (${receipt.note ?? UNSCROLLED}) \u{2014} it may be collapsed or covered: take a screenshot` }
+  }
+  const frame = receipt.frame
+  if (frame == null) {
+    return { kind: "refusal", refusal: `${where}; it was scrolled (${road}) but its frame could not be read afterwards \u{2014} take a screenshot and use its pixels` }
+  }
+  let moved = element
+  moved.offscreen = null
+  moved.frame = frame
+  const still = fastRoad.clippedWords(tree, moved, front.bounds, screens)
+  if (still != null) {
+    return { kind: "refusal", refusal: stillClipped(where, road, still, element.frame != frame) }
+  }
+  return { kind: "scrolled", element: moved, road }
+}
+
+function distanceTo(row: desktopDriver.DesktopTreeElement, wanted: desktopDriver.DesktopPoint): float {
+  const frame = row.frame
+  if (frame == null) {
+    return 0.0
+  }
+  const centre = pointOfFrame(frame)
+  const dx = centre.x - wanted.x
+  const dy = centre.y - wanted.y
+  return Math.sqrt(dx * dx + dy * dy)
+}
+
+function scrollClippedEnds(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, mut plan: ActPlan, front: desktopDriver.DesktopApplication, map: desktopSession.ScreenMap | null): string | null uses files, shell, clock, screen {
+  const ends = plan.clipped
+  const before = plan.beforeTree
+  if (ends.length == 0 || before == null) {
+    return null
+  }
+  let tree = before
+  let scrolledEnds: string[] = []
+  for (const end of ends) {
+    const scrolled = scrollIntoView(driver, front, tree, end.element, end.words, plan.screens)
+    if (scrolled.kind == "refusal") {
+      if (scrolled.refusal == computerWords.interruptedText("scroll")) {
+        return scrolled.refusal
+      }
+      return `${input.action} refused: ${end.label}: ${scrolled.refusal}${scrolledEnds.length > 0 ? ` (${scrolledEnds.join(", ")} was scrolled into view first)` : ""}`
+    }
+    plan.scrolled = scrolled.road
+    scrolledEnds.push(end.label)
+    const fresh = driver.accessibilityTree(front, plan.beforeLimits ?? { depth: computerSchema.TREE_DEPTH_CAP, count: computerSchema.TREE_LIMIT_CAP, scope: "window" })
+    let settled = scrolled.element
+    if (fresh.state == "ok") {
+      tree = fresh.value
+      const sframe = scrolled.element.frame ?? { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }
+      const wanted = pointOfFrame(sframe)
+      const reachX = sframe.width / 2.0 + EDGE_REACH_PT
+      const reachY = sframe.height / 2.0 + EDGE_REACH_PT
+      let near: desktopDriver.DesktopTreeElement[] = []
+      for (let index = 0; index < tree.elements.length; index += 1) {
+        let row = tree.elements[index]
+        const frame = row.frame
+        if (row.role != scrolled.element.role || row.title != scrolled.element.title || row.value != scrolled.element.value || !usableRowFrame(row) || frame == null) {
+          continue
+        }
+        const centre = pointOfFrame(frame)
+        if (Math.abs(centre.x - wanted.x) <= reachX && Math.abs(centre.y - wanted.y) <= reachY) {
+          row.sourceIndices = [index]
+          near.push(row)
+        }
+      }
+      let found: desktopDriver.DesktopTreeElement | null = null
+      for (const row of near) {
+        if (row.frame == scrolled.element.frame) {
+          found = row
+          break
+        }
+      }
+      if (found == null && near.length > 0) {
+        const sorted = near.sorted((a, b) => distanceTo(a, wanted) < distanceTo(b, wanted) ? -1 : distanceTo(a, wanted) > distanceTo(b, wanted) ? 1 : 0)
+        found = sorted[0]
+      }
+      if (found == null) {
+        return `${input.action} refused: ${end.label}: ${bare(end.words)}; it was scrolled (${scrolled.road}) but it is not where the window's tree shows it afterwards \u{2014} take a screenshot and use its pixels`
+      }
+      settled = found
+      const still = fastRoad.clippedWords(tree, settled, front.bounds, plan.screens)
+      if (still != null) {
+        return `${input.action} refused: ${end.label}: ${stillClipped(bare(end.words), scrolled.road, still, end.element.frame != settled.frame)}`
+      }
+    }
+    const frame = settled.frame ?? { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }
+    if (end.field == "point") {
+      plan.point = pointOfFrame(frame)
+      plan.element = settled
+      plan.observe = frame
+    } else {
+      plan.target = pointOfFrame(frame)
+    }
+  }
+  plan.beforeTree = tree
+  if (input.action == "drag") {
+    const target = input.target
+    const toTarget = input.toTarget
+    if (target == null || toTarget == null) {
+      return `drag refused: ${scrolledEnds.join(" and ")} was scrolled into view, so the drag's pixel end is stale \u{2014} take a screenshot and re-issue, or name both ends as targets`
+    }
+    for (const field of ["point", "target"]) {
+      const selector = field == "point" ? target : toTarget
+      const point = fastRoad.targetPoint(tree, selector, map, null)
+      if (point.kind == "refusal") {
+        return `drag refused after the scroll: ${point.refusal}`
+      }
+      const element = fastRoad.targetElement(tree, selector, map, null)
+      const still = element.kind == "refusal" ? null : fastRoad.clippedWords(tree, element.element, front.bounds, plan.screens)
+      if (still != null) {
+        return `drag refused: the two ends are not in view together after scrolling (${metaComputer.targetWords(selector)}: ${bare(still)}) \u{2014} scroll first or drag in steps`
+      }
+      if (field == "point") {
+        plan.point = point.point
+        if (element.kind == "element") {
+          plan.element = element.element
+          const elementFrame = element.element.frame
+          if (elementFrame != null) {
+            plan.observe = elementFrame
+          }
+        }
+      } else {
+        plan.target = point.point
+      }
+    }
+  }
+  return null
+}
+
+function planOf(owner: string, history: dialog.Turn[], input: computerSchema.ComputerInput, sameMessage: string[]): PlanRead uses files {
+  const map = desktopSession.screenOf(owner)
+  let point: desktopDriver.DesktopPoint | null = null
+  let target: desktopDriver.DesktopPoint | null = null
+  let centre: screenMap.Pixel | null = null
+  if (map != null && computerSchema.scrollsAtCentre(input)) {
+    centre = { x: map.imageWidth / 2, y: map.imageHeight / 2 }
+  }
+  if (computerSchema.POINT_ACTIONS.includes(input.action)) {
+    if (input.target == null && input.ref == null) {
+      const x: float = centre == null ? input.x ?? 0.0 : centre.x
+      const y: float = centre == null ? input.y ?? 0.0 : centre.y
+      const framed = computerShot.framePixel(map, history, x, y, sameMessage)
+      if (framed.kind == "refusal") {
+        return { kind: "refusal", refusal: `${input.action} refused: ${framed.text}` }
+      }
+      point = framed.point
+    }
+    if (input.action == "drag" && input.toTarget == null) {
+      const end = computerShot.framePixel(map, history, input.toX ?? 0.0, input.toY ?? 0.0, sameMessage)
+      if (end.kind == "refusal") {
+        return { kind: "refusal", refusal: `drag refused: ${end.text}` }
+      }
+      target = end.point
+    }
+  }
+  let chord: keyChord.KeyChord | null = null
+  if (input.action == "key" || input.action == "hold") {
+    const parsed = keyChord.parseKeyChord(input.key ?? "")
+    if (parsed.kind == "refused") {
+      return { kind: "refusal", refusal: `${input.action} refused: ${parsed.reason}` }
+    }
+    chord = parsed.chord
+  }
+  let modifiers: desktopDriver.DesktopModifier[] = []
+  for (const modifier of input.modifiers ?? []) {
+    modifiers.push(computerSchema.modifierKey(modifier))
+  }
+  const observe: desktopDriver.DesktopBounds | null = point == null ? null : { x: point.x - 24.0, y: point.y - 24.0, width: 48.0, height: 48.0 }
+  return { kind: "plan", plan: { point, target, chord, modifiers, beforeTree: null, beforeLimits: null, observe, captcha: "none", element: null, scrolled: null, clipped: [], screens: null, aimed: null, returned: null, centre } }
+}
+
+function limitsOf(input: computerSchema.ComputerInput, reach: bool): desktopDriver.DesktopTreeLimits {
+  const depth = min(computerWords.wholeOf(input.depth, reach ? computerSchema.TREE_DEPTH_CAP : computerSchema.TREE_DEPTH_DEFAULT), computerSchema.TREE_DEPTH_CAP)
+  const count = min(computerWords.wholeOf(input.limit, reach ? computerSchema.TREE_LIMIT_CAP : computerSchema.TREE_LIMIT_DEFAULT), computerSchema.TREE_LIMIT_CAP)
+  return { depth, count, scope: "window" }
+}
+
+function elementSight(element: desktopDriver.DesktopTreeElement): captcha.CaptchaSight {
+  return captcha.titleSight(`${element.role} ${element.title ?? ""} ${element.value ?? ""}`)
+}
+
+function resolveActTargets(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, front: desktopDriver.DesktopApplication, mut plan: ActPlan, owner: string, map: desktopSession.ScreenMap | null): string | null uses files, shell, clock, screen {
+  const chord = plan.chord
+  if (chord != null && keyChord.isAppSwitchChord(chord)) {
+    return null
+  }
+  const titled = captcha.titleSight(front.title ?? "")
+  plan.captcha = titled
+  const fullReach = input.ref != null || input.target != null || input.toTarget != null || input.verify == true
+  const started = clock.now()
+  let tree = driver.accessibilityTree(front, limitsOf(input, fullReach))
+  if (tree.state == "ok" && !fullReach && captcha.treeSight(tree.value, front.bounds) == "widget") {
+    tree = driver.accessibilityTree(front, limitsOf(input, true))
+  }
+  if (tree.state != "ok") {
+    return input.ref != null || input.target != null || input.toTarget != null ? computerAct.faultText(input.action, tree.error) : null
+  }
+  const walk = fastRoad.treeWalkOf(tree.value, limitsOf(input, fullReach), started)
+  const part = tree.value
+  let whole = part
+  const further: desktopDriver.DesktopTreeLimits = { depth: computerSchema.TREE_DEPTH_REACH, count: computerSchema.TREE_LIMIT_REACH, scope: "window" }
+  if (input.ref == null && (input.target != null || input.toTarget != null) && part.truncated && part.reason == null) {
+    const deeper = driver.accessibilityTree(front, further)
+    if (deeper.state != "ok" && deeper.error.kind == "aborted") {
+      return computerAct.faultText(input.action, deeper.error)
+    }
+    if (deeper.state == "ok" && !deeper.value.truncated) {
+      let agrees = true
+      for (const selector of [input.target, input.toTarget]) {
+        if (selector != null && !fastRoad.sameFirstMatches(part, deeper.value, selector)) {
+          agrees = false
+        }
+      }
+      if (agrees) {
+        whole = deeper.value
+      }
+    }
+  }
+  const seen = captcha.treeSight(whole, front.bounds)
+  plan.captcha = titled == "challenge" || seen == "challenge" ? "challenge" : seen != "none" ? seen : titled
+  plan.beforeTree = whole
+  plan.beforeLimits = whole == part ? null : further
+  const scrollsInto = input.action != "scroll"
+  plan.clipped = []
+  if (input.ref != null || input.target != null || input.toTarget != null || input.action == "scroll") {
+    const displays = driver.displays()
+    plan.screens = displays.state == "ok" ? { displays: displays.value.displays, spanning: displays.value.spanning ?? true } : null
+  }
+  const ref = input.ref
+  if (ref != null) {
+    const elements = screenMap.resolveTreeRef(owner, front, whole, ref)
+    if (screenMap.treeRefChanged(owner, front, whole, ref)) {
+      return `${input.action} refused: ref:${ref}: ${computerWords.REF_CHANGED}`
+    }
+    if (elements.length != 1) {
+      const which = elements.length == 0 ? "no element of the latest tree matches it now" : `${elements.length} elements match it now`
+      return `${input.action} refused: ref:${ref}: ${which} \u{2014} read the tree or find again${elements.length > 0 ? `\n${fastRoad.candidateWords(elements, map, 1)}` : ""}`
+    }
+    const element = elements[0]
+    const point = fastRoad.targetPoint({ ...whole, elements: [element], truncated: false }, {}, map, null)
+    if (point.kind == "refusal") {
+      return `${input.action} refused: ref:${ref}${point.refusal}`
+    }
+    const clipped = scrollsInto ? fastRoad.clippedWords(whole, element, front.bounds, plan.screens) : null
+    if (clipped != null) {
+      if (elementSight(element) == "challenge") {
+        plan.captcha = "challenge"
+      }
+      plan.clipped.push({ field: "point", element, words: clipped, label: `ref:${ref}` })
+    }
+    plan.point = point.point
+    plan.element = element
+    const frame = element.frame
+    if (frame != null) {
+      plan.observe = frame
+    }
+  }
+  for (const field of ["point", "target"]) {
+    const selector = field == "point" ? input.target : input.toTarget
+    if (selector == null) {
+      continue
+    }
+    const point = fastRoad.targetPoint(whole, selector, map, walk)
+    if (point.kind == "refusal") {
+      const held = point.held
+      if (held == null || !computerSchema.POINT_ACTIONS.includes(input.action)) {
+        const note = fastRoad.pageContentNote(front, whole)
+        return `${input.action} refused: ${point.refusal}${note != "" ? `\n${note}` : ""}`
+      }
+      return field == "point" ? computerWords.heldTargetWords(input.action, owner, front, whole, selector, held, walk, map) : computerWords.heldFarEndWords(whole, selector, held, walk)
+    }
+    const element = fastRoad.targetElement(whole, selector, map, null)
+    if (element.kind == "element") {
+      const clipped = scrollsInto ? fastRoad.clippedWords(whole, element.element, front.bounds, plan.screens) : null
+      if (clipped != null) {
+        if (elementSight(element.element) == "challenge") {
+          plan.captcha = "challenge"
+        }
+        plan.clipped.push({ field: field == "point" ? "point" : "target", element: element.element, words: clipped, label: metaComputer.targetWords(selector) })
+      }
+    }
+    if (field == "point") {
+      plan.point = point.point
+      if (element.kind == "element") {
+        plan.element = element.element
+        const frame = element.element.frame
+        if (frame != null) {
+          plan.observe = frame
+        }
+      }
+    } else {
+      plan.target = point.point
+    }
+  }
+  return null
+}
+
+function windowOf(front: desktopDriver.DesktopApplication): computerGrant.ChallengeWindow {
+  return { identity: front.identity, windowId: front.windowId ?? null, title: front.title }
+}
+
+function challengeVerdict(input: computerSchema.ComputerInput, front: desktopDriver.DesktopApplication, context: permissions.ToolPermissionContext) : ChallengeVerdict uses files, shell, clock, random {
+  const rule = computerShot.ruleFor(context, "captcha")
+  if (rule != null && rule.ruleBehavior == "deny") {
+    return { verdict: "deny", text: `${ruleReason.ruleSentence("Trying a human-verification challenge", "deny", rule)} The operator completes it \u{2014} wait until it is gone, then re-issue` }
+  }
+  if (computerGrant.challengeGranted(processState.getSessionId(), windowOf(front), clock.now()) != null || (rule != null && rule.ruleBehavior == "allow") || permissionMode.modeBypassesPermissions(context.mode)) {
+    return { verdict: "allow" }
+  }
+  return {
+    verdict: "ask",
+    decision: {
+      behavior: "ask",
+      message: `Computer ${input.action}${computerAct.actDetail(input)} in ${front.name} (${front.identity}) \u{2014} ${captcha.CAPTCHA_QUESTION}`,
+      decisionReason: { type: "safetyCheck", reason: `${front.name} shows a human-verification challenge; whether Mercury may try it is the operator's own call`, operatorOnly: true },
+      suggestions: shellRuleMatching.suggestionForExactCommand(namesComputer.COMPUTER_TOOL_NAME, "captcha"),
+    },
+  }
+}
+
+function challengeAction(action: string): string {
+  return `${action} captcha`
+}
+
+function captchaLine(tree: desktopDriver.DesktopTree, app: desktopDriver.DesktopApplication): string uses random, clock {
+  const note = captcha.captchaNote(captcha.treeSight(tree, app.bounds), computerGrant.challengeGranted(processState.getSessionId(), windowOf(app), clock.now()) != null)
+  return note != "" ? `\n${note}` : ""
+}
+
+function insideBounds(point: desktopDriver.DesktopPoint, bounds: desktopDriver.DesktopBounds): bool {
+  return point.x >= bounds.x && point.y >= bounds.y && point.x < bounds.x + bounds.width && point.y < bounds.y + bounds.height
+}
+
+function switchChordWords(): string uses files {
+  const chord = keyChord.appSwitchChord()
+  return `${chord.modifiers.map(modifier => modifier == "super" ? "cmd" : `${modifier}`).join("+")}+${chord.key}`
+}
+
+function ownTerminalRefusal(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, front: desktopDriver.DesktopApplication, plan: ActPlan): string | null uses files, shell, clock, screen {
+  const own = driver.ownTerminalApplication(front)
+  const action = input.action
+  if (own.state != "ok" || own.value == null) {
+    if (computerSchema.typesKeys(input, plan.chord)) {
+      return `${action} refused: the terminal running this session could not be identified \u{2014} keep the cockpit attached in a supported terminal before sending keystrokes`
+    }
+    return null
+  }
+  const terminal = own.value
+  if (terminal.identity != front.identity) {
+    return null
+  }
+  if (terminal.tty != null && terminal.tty != "") {
+    const current = driver.frontmostApplication()
+    if (current.state != "ok" || current.value.identity != front.identity || current.value.windowId != front.windowId) {
+      return `${action} refused: the front window changed while checking terminal ownership by tty \u{2014} nothing done; take a screenshot and re-issue`
+    }
+  }
+  const windowKnown = terminal.windowId != null && front.windowId != null
+  let points: desktopDriver.DesktopPoint[] = []
+  for (const point of [plan.point, plan.target]) {
+    if (point != null) {
+      points.push(point)
+    }
+  }
+  if (windowKnown && terminal.windowId != front.windowId) {
+    const frontBounds = front.bounds
+    for (const point of points) {
+      if (frontBounds != null && insideBounds(point, frontBounds)) {
+        continue
+      }
+      const ownBounds = terminal.bounds
+      if (ownBounds == null) {
+        return `${action} refused: the point is outside the target window and the terminal running this session has unknown bounds \u{2014} keep the act inside the target window`
+      }
+      if (insideBounds(point, ownBounds)) {
+        return `${action} refused: ${computerAct.pixelWordsOf(input, point, plan)} is inside the window of the terminal running this session`
+      }
+    }
+    return null
+  }
+  const windowCheck = windowKnown && terminal.tty != null && terminal.tty != "" ? TTY_CHECKED : ""
+  const unknownWindow = "the terminal application running this session is in front, but its window identity is unknown \u{2014} all windows of this application remain protected; switch to another application first"
+  if (!windowKnown && computerSchema.typesKeys(input, plan.chord)) {
+    return `${action} refused: ${unknownWindow}`
+  }
+  if (action == "type" || action == "hold" || action == "fill" || action == "file") {
+    return `${action} refused: the application in front is the terminal running this session \u{2014} a keystroke there would land in this conversation; switch to the target application first${windowCheck}`
+  }
+  if (action == "key") {
+    const chord = plan.chord
+    if (chord != null && keyChord.isAppSwitchChord(chord)) {
+      return null
+    }
+    return `key refused: the terminal running this session is in front \u{2014} only the application switch chord (${switchChordWords()}) is allowed there; switch to the target application first${windowCheck}`
+  }
+  const bounds = front.bounds
+  if (bounds == null) {
+    if (!windowKnown) {
+      return `${action} refused: ${unknownWindow}; the front window's bounds are also unknown`
+    }
+    return `${action} refused: the terminal running this session is in front and its window bounds are unknown \u{2014} switch to the target application first${windowCheck}`
+  }
+  for (const point of points) {
+    if (insideBounds(point, bounds)) {
+      const pixel = computerAct.pixelWordsOf(input, point, plan)
+      if (!windowKnown) {
+        return `${action} refused: ${pixel} is inside the front window; ${unknownWindow}`
+      }
+      return `${action} refused: ${pixel} is inside the window of the terminal running this session${windowCheck}`
+    }
+  }
+  return null
+}

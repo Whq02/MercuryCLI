@@ -1,0 +1,288 @@
+type Shot = { kind: "shot", line: string, imagePath: string, inlinePath: string | null, inlineMediaType: string | null, screen: desktopSession.ScreenMap } | { kind: "failed", aborted: bool, text: string }
+
+type Framed = { kind: "point", point: desktopDriver.DesktopPoint } | { kind: "refusal", text: string }
+
+type ShotAsk = { toolUseId: string, wanted: int | null, label: string | null, region: desktopDriver.DesktopBounds | null, settleMs: float, full: bool, requestedScale: float | null, publish: bool, sameMessage: string[], compareMap: desktopSession.ScreenMap | null, compare: bool, kept: desktopSession.DesktopFrame | null }
+
+function failedShot(text: string): Shot {
+  return { kind: "failed", aborted: false, text }
+}
+
+function framePixel(map: desktopSession.ScreenMap | null, history: dialog.Turn[], x: float, y: float, sameMessage: string[]): Framed {
+  if (map == null) {
+    return { kind: "refusal", text: computerSchema.NO_SCREENSHOT }
+  }
+  if (map.toolUseId != "" && !screenshotRetention.screenshotVisibleInContext(history, map.toolUseId)) {
+    return { kind: "refusal", text: sameMessage.includes(map.toolUseId) ? computerSchema.SCREENSHOT_UNSEEN : computerSchema.SCREENSHOT_GONE }
+  }
+  const point = screenMap.pointOfPixel(map, x, y)
+  if (point.kind == "outside") {
+    const tail = map.region == true ? `coordinates refer to this region (origin ${map.originX},${map.originY} pt); take a full screenshot with full:true to return` : "take a screenshot and use its pixels"
+    return { kind: "refusal", text: `(${x}, ${y}) is outside the last screenshot (${point.imageWidth}\u{d7}${point.imageHeight} px) \u{2014} ${tail}` }
+  }
+  return { kind: "point", point: point.point }
+}
+
+function toolUseIdsOfParent(history: dialog.Turn[]): string[] {
+  let ids: string[] = []
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role != "assistant") {
+      continue
+    }
+    for (const part of history[i].parts) {
+      if (part.kind == "call" && part.name == namesComputer.COMPUTER_TOOL_NAME) {
+        ids.push(part.id)
+      }
+    }
+    return ids
+  }
+  return ids
+}
+
+function toolUseIdOfParent(history: dialog.Turn[]): string | null {
+  const ids = toolUseIdsOfParent(history)
+  return ids.length == 0 ? null : ids[ids.length - 1]
+}
+
+function windowArea(bounds: desktopDriver.DesktopBounds): float {
+  return bounds.width * bounds.height
+}
+
+function scaledPng(capture: desktopDriver.DesktopCapture, factor: float): string fails imageProcessor.ProcessorFault {
+  if (factor == 1.0) {
+    return capture.png
+  }
+  const width = max(1, Math.round(capture.width * factor))
+  const height = max(1, Math.round(capture.height * factor))
+  return imageProcessor.encodePng(imageProcessor.lanczosResize(imageProcessor.decodeImage(capture.png), width, height), false)
+}
+
+function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, history: dialog.Turn[], model: string, ask: ShotAsk): Shot uses files, shell, clock, screen, secrets {
+  const displays = driver.displays()
+  if (displays.state != "ok") {
+    return failedShot(computerAct.faultText("screenshot", displays.error))
+  }
+  const list = displays.value.displays
+  if (list.length == 0) {
+    return failedShot("screenshot failed: no display is attached")
+  }
+  const map = desktopSession.screenOf(owner)
+  const region = ask.region
+  const zoomed = region == null ? null : desktopSession.zoomedScreenOf(owner)
+  if (region != null) {
+    const refusal = fastRoad.regionRefusal(region, zoomed, map != null && map.zoom == true)
+    if (refusal != null) {
+      return failedShot(refusal)
+    }
+    const frame = framePixel(zoomed, history, region.x, region.y, ask.sameMessage)
+    if (frame.kind == "refusal") {
+      return failedShot(frame.text)
+    }
+  }
+  const kept = ask.kept
+  const keptId = kept == null ? null : kept.displayId
+  let held: desktopDriver.DesktopDisplay | null = null
+  if (keptId != null) {
+    for (const display of list) {
+      if (display.id == keptId) {
+        held = display
+      }
+    }
+  }
+  const gone = keptId != null && held == null
+  if (gone) {
+    desktopSession.chooseFrame(owner, null, null)
+  }
+  const frame = gone ? null : kept
+  const asked = ask.wanted ?? (held == null ? null : held.index)
+  let front: desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> | null = null
+  if (region == null && asked == null && !ask.full) {
+    front = driver.frontmostApplication()
+  }
+  let frontApp: desktopDriver.DesktopApplication | null = null
+  if (front != null) {
+    if (front.state != "ok" || front.value.bounds == null) {
+      return failedShot("screenshot failed: the front window frame is unavailable \u{2014} use full:true for the display")
+    }
+    frontApp = front.value
+  }
+  let index: int | null = region != null ? (zoomed == null ? null : zoomed.display) : asked
+  let window: desktopDriver.DesktopBounds | null = null
+  const frontBounds = frontApp == null ? null : frontApp.bounds
+  if (frontBounds != null) {
+    let bestArea = -1.0
+    for (const display of list) {
+      const shown = fastRoad.windowOnDisplay(frontBounds, display)
+      if (shown != null && windowArea(shown) > bestArea) {
+        bestArea = windowArea(shown)
+        window = shown
+        index = display.index
+      }
+    }
+    if (window == null) {
+      return failedShot("screenshot failed: the front window is outside the attached displays \u{2014} use full:true")
+    }
+  }
+  if (index == null) {
+    const cursor = driver.cursor()
+    if (cursor.state == "ok" && cursor.value.display != null) {
+      index = cursor.value.display
+    } else {
+      let chosen = list[0]
+      for (const display of list) {
+        if (display.primary) {
+          chosen = display
+          break
+        }
+      }
+      index = chosen.index
+    }
+  }
+  let display: desktopDriver.DesktopDisplay | null = null
+  for (const each of list) {
+    if (each.index == index) {
+      display = each
+    }
+  }
+  if (display == null) {
+    return failedShot(`screenshot failed: display ${index ?? -1} is not one of the displays \u{2014} displays lists ${list.map(d => `${d.index}`).join(", ")}`)
+  }
+  let captured: fastRoad.CaptureFrame | null = null
+  try {
+    let observe: desktopDriver.DesktopBounds | null = null
+    if (ask.settleMs > 0.0 && held != null) {
+      const acted = driver.frontmostApplication()
+      observe = acted.state == "ok" ? acted.value.bounds : null
+    }
+    captured = fastRoad.settledCapture(driver, display, ask.settleMs, region, zoomed, observe, window)
+    if (frontApp != null) {
+      const after = driver.frontmostApplication()
+      if (after.state != "ok" || !fastRoad.sameWindow(frontApp, after.value)) {
+        return failedShot("screenshot failed: the front window changed during capture \u{2014} re-issue")
+      }
+    }
+  } catch (e: fastRoad.CaptureFailed) {
+    return failedShot(`screenshot failed: ${e.note}`)
+  } catch (e: imageProcessor.ProcessorFault) {
+    return failedShot(`screenshot failed: ${e.message}`)
+  }
+  const capture = captured.capture
+  const inverse = 1.0 / display.scale
+  const rounded: float = Math.round(inverse * 10000.0)
+  const factor: float = ask.requestedScale ?? (frame == null ? null : frame.scale) ?? (region != null ? 1.0 : rounded / 10000.0)
+  const scaled = scaledPng(capture, factor) catch (e: imageProcessor.ProcessorFault) {
+    return failedShot(`screenshot failed: ${e.message}`)
+  }
+  const dimensions = imageProcessorJs.imageDimensionsFromHeader(scaled)
+  if (dimensions == null) {
+    return failedShot("screenshot failed: the scaled image has no readable dimensions")
+  }
+  const file = desktopSession.screenshotPath(ask.label ?? `display-${display.index}`) catch {
+    return failedShot("screenshot failed: the shots folder could not be made")
+  }
+  files.write(file, capture.png) catch {
+    return failedShot(`screenshot failed: ${file} could not be written`)
+  }
+  desktopSession.pruneDesktopShots(paths.dirname(filesPath.style(), file), desktopSession.DESKTOP_SHOTS_KEEP)
+  let imageWidth = dimensions.width
+  let imageHeight = dimensions.height
+  let inlinePath: string | null = null
+  let inlineMediaType: string | null = null
+  if (factsCapabilities.modelReceivesImageBlocks(model)) {
+    const resized = imageResizer.maybeResizeAndDownsampleImageBuffer(scaled, scaled.length, "png", { role: "tool-result", model, imagesInRequest: 0 }) catch (e: imageResizer.ImageResizeError) {
+      return failedShot(`screenshot could not be prepared for the model: ${e.message}`)
+    }
+    const header = imageProcessorJs.imageDimensionsFromHeader(resized.buffer)
+    if (header == null) {
+      return failedShot("screenshot could not be prepared for the model: the inline screenshot has no readable dimensions")
+    }
+    imageWidth = header.width
+    imageHeight = header.height
+    if (resized.buffer != capture.png) {
+      inlinePath = `${file}.inline`
+      files.write(`${file}.inline`, resized.buffer) catch {
+        return failedShot(`screenshot could not be prepared for the model: ${file}.inline could not be written`)
+      }
+      inlineMediaType = `image/${resized.mediaType}`
+    }
+  }
+  let shown = screenMap.screenMapOfCapture(ask.toolUseId, capture, captured.width, captured.height, imageWidth, imageHeight)
+  if (region != null || window != null) {
+    shown.region = true
+  }
+  if (region != null) {
+    shown.zoom = true
+  }
+  const prior = ask.compare ? ask.compareMap : map
+  const changedFrame = prior != null && (prior.displayId != shown.displayId || prior.originX != shown.originX || prior.originY != shown.originY || prior.pointWidth != shown.pointWidth || prior.pointHeight != shown.pointHeight || prior.imageWidth != shown.imageWidth || prior.imageHeight != shown.imageHeight)
+  const ratio: float = shown.imageWidth / shown.pointWidth
+  const resizedNote = imageWidth != dimensions.width || imageHeight != dimensions.height ? "; resized for the model route" : ""
+  const scaleWords = `scale ${ratio.toFixed(3)} px/pt (native fraction ${factor}${resizedNote})`
+  const changedWords = changedFrame ? "; frame changed: display, region or route image limits changed \u{2014} previous coordinates do not apply" : ""
+  let windowWords = ""
+  if (region != null || window != null) {
+    const cut = zoomed != null ? `, cut from the ${zoomed.imageWidth}\u{d7}${zoomed.imageHeight} px screenshot a further region is measured in` : ""
+    windowWords = `; coordinates now refer to this ${region != null ? "region" : "window"} (origin ${shown.originX},${shown.originY} pt)${cut}; full:true takes a full screenshot of the display`
+  }
+  if (ask.publish) {
+    desktopSession.setScreen(owner, shown)
+  }
+  desktopSession.noteScreenshot(owner, shown.toolUseId, file)
+  const line = `screenshot: ${file} \u{2014} display ${display.index} (${screenMap.screenMapSizeWords(shown)}) at scale ${factor} \u{b7} ${scaleWords}${changedWords}${windowWords} \u{b7} ${computerWords.factsLine(driver, shown, null)}`
+  return { kind: "shot", line, imagePath: file, inlinePath, inlineMediaType, screen: shown }
+}
+
+function textOnlyRefusal(model: string, route: string | null): string {
+  const where = route != null ? `on the ${routeLaw.providerDisplayName(route)} route` : "on its route"
+  return `the Computer tool needs a model that receives images; ${model} ${where} receives text only in this release \u{2014} switch to a model on a route that carries images (/model)`
+}
+
+function imageRefusalText(model: string, route: string | null, error: string): string {
+  const where = route != null ? routeLaw.providerDisplayName(route) : "its"
+  return `the model on the ${where} route refused the image: ${error} \u{2014} ${model} cannot drive the screen until the route carries images; switch to a model that receives images (/model)`
+}
+
+function routeRefusal(model: string, route: string | null): string | null uses files, shell, secrets {
+  if (route == "openai-compat") {
+    const reading = compatProbe.compatModelImageReading(model)
+    if (reading != null && reading.supported) {
+      return null
+    }
+    const refused = desktopSession.imageRefusedFor(engineModel.normalizeModelStringForAPI(model))
+    const serverRefusal = compatProbe.compatImageRefusalWords(model, refused ?? "")
+    if (serverRefusal != null) {
+      return `the Computer tool needs a model that receives images; ${serverRefusal}`
+    }
+  }
+  if (!factsCapabilities.modelReceivesImageBlocks(model)) {
+    return textOnlyRefusal(model, route)
+  }
+  if (route == "openai" && !images.imagesSupportedForLiveModel(openaiCatalogue.liveGptModel(model))) {
+    return textOnlyRefusal(model, route)
+  }
+  const refused = desktopSession.imageRefusedFor(engineModel.normalizeModelStringForAPI(model))
+  if (refused != null) {
+    return imageRefusalText(model, route, refused)
+  }
+  return null
+}
+
+function ruleFor(context: permissions.ToolPermissionContext, content: string): permissions.PermissionRule | null {
+  const behaviors: permissions.PermissionBehavior[] = ["deny", "ask", "allow"]
+  for (const behavior of behaviors) {
+    const rule = rules.getRuleByContentsForToolName(context, namesComputer.COMPUTER_TOOL_NAME, behavior).get(content)
+    if (rule != null) {
+      return rule
+    }
+  }
+  return null
+}
+
+function ruleVerdict(context: permissions.ToolPermissionContext, content: string): permissions.PermissionBehavior | null {
+  const rule = ruleFor(context, content)
+  return rule == null ? null : rule.ruleBehavior
+}
+
+function denied(message: string, reason: string): permissions.PermissionResult {
+  return { behavior: "deny", message, decisionReason: { type: "other", reason } }
+}

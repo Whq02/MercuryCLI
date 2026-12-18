@@ -1,0 +1,154 @@
+type RefPick = { kind: "element", element: desktopDriver.DesktopTreeElement } | { kind: "refusal", refusal: string }
+
+const REF_CHANGED = "its row or the rows around it changed since the tree was read \u{2014} read the tree again"
+
+function interruptedText(action: string): string {
+  return `${action} interrupted by the operator \u{2014} the act in flight ended, held keys and buttons were released, nothing further was done`
+}
+
+function interruptedAfterActText(action: string): string {
+  return `${action} interrupted by the operator after the act \u{2014} no screenshot was taken; held keys and buttons were released, nothing further was done`
+}
+
+function applicationWords(app: desktopDriver.DesktopApplication): string {
+  const title = app.title
+  return `${app.name}${title != null && title != "" ? ` \u{2014} ${title}` : ""}`
+}
+
+function cursorWords(driver: desktopDriver.DesktopDriver, map: desktopSession.ScreenMap | null): string uses files, shell, clock, screen {
+  const cursor = driver.cursor()
+  if (cursor.state != "ok") {
+    return `cursor unknown (${cursor.error.note})`
+  }
+  const at = cursor.value
+  const display = at.display
+  if (map != null && (display == null || display == map.display)) {
+    const pixel = screenMap.pixelOfPoint(map, { x: at.x, y: at.y })
+    if (screenMap.pixelOnScreen(map, pixel)) {
+      return `cursor (${pixel.x}, ${pixel.y})`
+    }
+  }
+  if (map != null) {
+    return `cursor on display ${display == null ? "?" : `${display}`}`
+  }
+  return `cursor (${at.x}, ${at.y}) pt${display != null ? ` on display ${display}` : ""}`
+}
+
+function frontmostWords(driver: desktopDriver.DesktopDriver, known: desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> | null): string uses files, shell, clock, screen {
+  const front = known ?? driver.frontmostApplication()
+  if (front.state != "ok") {
+    return `frontmost unknown (${front.error.note})`
+  }
+  return `frontmost ${applicationWords(front.value)}`
+}
+
+function readRefElement(owner: string, app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree, ref: int, map: desktopSession.ScreenMap | null): RefPick {
+  const elements = screenMap.resolveTreeRef(owner, app, tree, ref)
+  if (elements.length == 0) {
+    return { kind: "refusal", refusal: screenMap.treeRefChanged(owner, app, tree, ref) ? `read ref ${ref}: ${REF_CHANGED}` : `read ref ${ref}: unavailable or stale \u{2014} read tree and use its current ref` }
+  }
+  const pick = fastRoad.targetElement({ ...tree, elements }, {}, map, null)
+  if (pick.kind == "refusal") {
+    return { kind: "refusal", refusal: pick.refusal }
+  }
+  return { kind: "element", element: pick.element }
+}
+
+function heldWords(tree: desktopDriver.DesktopTree, target: fastRoad.ElementTarget, held: fastRoad.HeldTarget, walk: fastRoad.TreeWalk): string {
+  const past = `(the tree goes on past ${fastRoad.walkStopWords(tree, walk)})`
+  const nth = target.nth
+  const tail = nth == null ? `1 match in the part walked ${past}, so a second match further on is not ruled out` : `match ${nth} of ${held.of} in the part walked ${past}; the part not walked may hold others`
+  return `${metaComputer.targetWords(target)}: ${tail}`
+}
+
+function heldTargetWords(action: string, owner: string, app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree, target: fastRoad.ElementTarget, held: fastRoad.HeldTarget, walk: fastRoad.TreeWalk, map: desktopSession.ScreenMap | null): string {
+  const ref = screenMap.addTreeRef(owner, app, tree, held.index)
+  if (ref == null) {
+    return `${action} refused: ${heldWords(tree, target, held, walk)} \u{2014} read the tree and act on its row by ref`
+  }
+  return `${action} not done: ${heldWords(tree, target, held, walk)} \u{2014} act on it by ref\n${fastRoad.candidateWords([held.element], map, ref)}`
+}
+
+function heldFarEndWords(tree: desktopDriver.DesktopTree, target: fastRoad.ElementTarget, held: fastRoad.HeldTarget, walk: fastRoad.TreeWalk): string {
+  return `drag refused: ${heldWords(tree, target, held, walk)} \u{2014} the far end of a drag takes no ref: give it as toX/toY from a screenshot`
+}
+
+function readWords(label: string, text: string, truncated: bool): string {
+  const cut = truncated || computerSchema.utf16Length(text) > 20000
+  return `read ${label}: ${json.stringify(text.slice(0, 20000))}${cut ? "\ntruncated: read stops at 20000 characters" : ""}`
+}
+
+function wholeOf(value: float | null, otherwise: int): int {
+  return value == null ? otherwise : Math.trunc(value)
+}
+
+function treeLimitsOf(input: computerSchema.ComputerInput): desktopDriver.DesktopTreeLimits {
+  if (metaComputer.TREE_READS.includes(input.action)) {
+    return { depth: computerSchema.TREE_DEPTH_CAP, count: computerSchema.TREE_LIMIT_CAP, scope: input.scope ?? "window" }
+  }
+  const targeted = input.action == "read" || input.until != null
+  const depth = min(wholeOf(input.depth, targeted ? computerSchema.TREE_DEPTH_CAP : computerSchema.TREE_DEPTH_DEFAULT), computerSchema.TREE_DEPTH_CAP)
+  const count = min(wholeOf(input.limit, targeted ? computerSchema.TREE_LIMIT_CAP : computerSchema.TREE_LIMIT_DEFAULT), computerSchema.TREE_LIMIT_CAP)
+  return { depth, count, scope: input.scope ?? "window" }
+}
+
+function cutWords(tree: screenMap.DesktopOutline, walk: fastRoad.TreeWalk, raise: string, again: string): string {
+  const cut = tree.cut
+  if (cut != null) {
+    return `${cut} \u{2014} ${raise}`
+  }
+  const reason = tree.reason
+  if (reason == desktopDriver.TREE_UNANSWERED_REASON) {
+    return `${reason} \u{2014} ${again}`
+  }
+  return `${fastRoad.walkStopWords(screenMap.treeOf(tree), walk)} \u{2014} act on a row shown here by its ref, or use a screenshot for the rest`
+}
+
+function treeWords(app: desktopDriver.DesktopApplication, tree: screenMap.DesktopOutline, walk: fastRoad.TreeWalk, map: desktopSession.ScreenMap | null, points: bool): string {
+  const deepest = fastRoad.deepestOf(tree.elements)
+  let lines = [`tree: ${app.name} \u{2014} ${tree.elements.length} element${tree.elements.length == 1 ? "" : "s"} to depth ${deepest}`]
+  for (const element of tree.elements) {
+    lines.push(screenMap.outlineRowWords(element, map, points))
+  }
+  const scope = tree.scope
+  lines.push(scope == null ? "scope not reported by this driver" : `scope ${scope}`)
+  const pageNote = fastRoad.pageContentNote(app, screenMap.treeOf(tree))
+  if (pageNote != "") {
+    lines.push(pageNote)
+  }
+  if (tree.truncated) {
+    lines.push(`truncated: the tree goes on past ${cutWords(tree, walk, "narrow with root or find, raise limit or depth to read more, or act on what is shown", "read again, narrow with root or find, or act on what is shown")}`)
+  }
+  return lines.join("\n")
+}
+
+function fieldsWords(app: desktopDriver.DesktopApplication, tree: screenMap.DesktopOutline, walk: fastRoad.TreeWalk, map: desktopSession.ScreenMap | null, points: bool): string {
+  let rows: string[] = []
+  for (const element of tree.elements) {
+    const secure = element.role.includes("Secure")
+    const value = element.value ?? ""
+    let parts = [`[${element.ref ?? 0}]`, element.role]
+    const title = element.title
+    if (title != null && title.trim() != "") {
+      parts.push(json.stringify(title))
+    }
+    parts.push(secure ? "(secure)" : json.stringify(computerSchema.utf16Length(value) > computerSchema.FIELD_VALUE_CHARS ? `${value.slice(0, computerSchema.FIELD_VALUE_CHARS)}\u{2026}` : value))
+    const frame = element.frame
+    if (points && frame != null && map != null) {
+      const pixel = screenMap.pixelOfPoint(map, { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 })
+      if (screenMap.pixelOnScreen(map, pixel)) {
+        parts.push(`(${pixel.x},${pixel.y})px`)
+      }
+    }
+    rows.push(parts.join(" "))
+  }
+  let lines = [`fields: ${app.name} \u{2014} ${rows.length} control${rows.length == 1 ? "" : "s"}`, ...rows]
+  if (tree.truncated) {
+    lines.push(`truncated: more controls past ${cutWords(tree, walk, "raise limit, or narrow with root", "read again, or narrow with root")}`)
+  }
+  return lines.join("\n")
+}
+
+function factsLine(driver: desktopDriver.DesktopDriver, map: desktopSession.ScreenMap | null, front: desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> | null): string uses files, shell, clock, screen {
+  return `${cursorWords(driver, map)} \u{b7} ${frontmostWords(driver, front)}`
+}
