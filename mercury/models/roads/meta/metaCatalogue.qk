@@ -1,12 +1,4 @@
-type MetaLiveModel = { id: string, created: int, ownedBy?: string }
-
-type MetaCatalogueSnapshot = { models: MetaLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
-
-type Listed = { models: MetaLiveModel[], error: string, status: int }
-
-let models: MetaLiveModel[] = []
-
-function decodeMetaModel(raw: json.Value): MetaLiveModel | null {
+function decodeMetaModel(raw: json.Value): compatRoadCatalogue.Live | null {
   const id = wirecore.text(raw, "id")
   const created = catalogueBody.whole(wirecore.at(raw, "created"))
   if (!metaPins.isMetaChatModelId(id) || created == null || created < 0) {
@@ -15,95 +7,28 @@ function decodeMetaModel(raw: json.Value): MetaLiveModel | null {
   return { id: id.trim(), created, ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")) }
 }
 
-function order(a: MetaLiveModel, b: MetaLiveModel): int {
-  return a.created != b.created ? b.created - a.created : compatRoadCatalogue.ordered(a.id, b.id)
+function metaRank(model: compatRoadCatalogue.Live): int {
+  return metaPins.isMetaContributorModel(model.id) ? 1 : 0
 }
 
-function fetchMetaLiveModels(): Listed uses files, shell, network, secrets {
-  const got = compatRoadCatalogue.fetchRoadModelsBody("meta", "Meta", `${metaAccounts.metaApiBase()}/models`)
-  if (got.error != "") {
-    return { models: [], error: got.error, status: got.status }
-  }
-  const data = wirecore.at(got.parsed, "data")
-  if (data == null || data.kind != "list") {
-    return { models: [], error: "Meta models endpoint returned no data array", status: got.status }
-  }
-  let seen: string[] = []
-  let read: MetaLiveModel[] = []
-  for (const raw of data.list) {
-    const model = decodeMetaModel(raw)
-    if (model == null) {
-      continue
-    }
-    if (seen.includes(model.id.toLowerCase())) {
-      continue
-    }
-    seen.push(model.id.toLowerCase())
-    read.push(model)
-  }
-  return { models: read.sorted((a, b) => order(a, b)), error: "", status: got.status }
+function metaRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const pin = metaPins.metaDisplayPin(model.id)
+  return { id: model.id, displayName: metaPins.metaDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true }
 }
 
-door function kept(): MetaLiveModel[] {
-  return models
+function metaPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = metaPins.metaDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow }
 }
 
-door function keep(next: MetaLiveModel[]): bool {
-  const changed = models != next
-  models = next
-  return changed
+function metaWireId(model: string): string {
+  return model.trim()
 }
 
-function getCachedMetaCatalogue(): MetaCatalogueSnapshot | null {
-  const reading = compatRoadCatalogue.reading("meta")
-  if (reading == null || !accountSlots.credentialed("meta")) {
-    return null
-  }
-  return { models: kept(), fetchedAtMs: reading.fetchedAtMs, lastAttemptAtMs: reading.lastAttemptAtMs, lastError: reading.lastError }
+function metaEfforts(id: string): string[] {
+  return metaPins.metaDisplayPin(id)?.efforts ?? []
 }
 
-function refreshMetaCatalogue(force: bool, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
-  if (!accountSlots.credentialed("meta") || !compatRoadCatalogue.due("meta", force, now)) {
-    return "idle"
-  }
-  const before = compatRoadCatalogue.reading("meta")
-  const listed = fetchMetaLiveModels()
-  let changed = false
-  if (listed.error == "") {
-    changed = keep(listed.models) && before != null && before.fetchedAtMs > 0
-    compatRoadCatalogue.landed("meta", 0, now)
-  } else if (compatRoadCatalogue.failed("meta", listed.error, listed.status, now)) {
-    keep([])
-  }
-  catalogueEpoch.bumpCatalogueEpoch()
-  return changed ? "changed" : "read"
-}
-
-function kickMetaCatalogue(now: int): bool uses files, shell, network, secrets {
-  const snapshot = getCachedMetaCatalogue()
-  if (snapshot != null && snapshot.lastError == null) {
-    return false
-  }
-  return refreshMetaCatalogue(false, now) != "idle"
-}
-
-function contributorLast(a: compatRoadCatalogue.Row, b: compatRoadCatalogue.Row): int {
-  return (metaPins.isMetaContributorModel(a.id) ? 1 : 0) - (metaPins.isMetaContributorModel(b.id) ? 1 : 0)
-}
-
-function metaCatalogueRows(): compatRoadCatalogue.Rows {
-  const snapshot = getCachedMetaCatalogue()
-  if (snapshot == null || snapshot.fetchedAtMs == 0) {
-    return { rows: [], source: compatRoadCatalogue.unread() }
-  }
-  let rows: compatRoadCatalogue.Row[] = []
-  for (const model of snapshot.models) {
-    const pin = metaPins.metaDisplayPin(model.id)
-    rows.push({ id: model.id, displayName: metaPins.metaDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(snapshot.fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true })
-  }
-  return { rows: rows.sorted((a, b) => contributorLast(a, b)), source: compatRoadCatalogue.live(rows.length, 0, snapshot.fetchedAtMs) }
-}
-
-function newestMetaModel(): string | null {
-  return metaCatalogueRows().rows.find(row => !metaPins.isMetaContributorModel(row.id))?.id
+function metaImages(id: string): bool {
+  return metaPins.metaDisplayPin(id)?.images ?? true
 }

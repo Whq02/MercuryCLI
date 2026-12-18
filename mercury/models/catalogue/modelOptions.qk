@@ -500,10 +500,6 @@ function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails or
       const xai = xaiCatalogue.xaiCatalogueRows()
       const xaiRead = xaiCatalogue.getCachedXaiCatalogue()
       return { pins: xai.rows.map(row => pinOf(row, xaiPins.xaiDisplayPin(row.id) == null)), state: listStateOf(xai.source, xaiRead?.lastError) }
-    case "meta":
-      const meta = metaCatalogue.metaCatalogueRows()
-      const metaRead = metaCatalogue.getCachedMetaCatalogue()
-      return { pins: meta.rows.map(row => pinOf(row, metaPins.metaDisplayPin(row.id) == null)), state: listStateOf(meta.source, metaRead?.lastError) }
     case "zen":
       const zen = zenCatalogue.zenCatalogueRows()
       const zenRead = zenCatalogue.getCachedZenCatalogue()

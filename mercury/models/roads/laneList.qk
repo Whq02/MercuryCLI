@@ -5,7 +5,7 @@ const LANES: lane.Lane[] = [
   { lane: "moonshot", baseFlag: "MERCURY_MOONSHOT_API_BASE", baseUrl: "https://api.moonshot.ai/v1", moreBases: [["MERCURY_MOONSHOT_CODING_BASE", "https://api.kimi.ai/coding/v1"], ["MERCURY_MOONSHOT_CODING_BASE", "https://api.kimi.com/coding/v1"]] },
   { lane: "deepseek", baseFlag: "MERCURY_DEEPSEEK_API_BASE", baseUrl: "https://api.deepseek.com" },
   { lane: "xai", baseFlag: "MERCURY_XAI_API_BASE", baseUrl: "https://api.x.ai/v1", moreBases: [["MERCURY_XAI_GROK_PROXY_BASE", "https://cli-chat-proxy.grok.com/v1"]] },
-  { lane: "meta", baseFlag: "MERCURY_META_API_BASE", baseUrl: "https://api.meta.ai/v1" },
+  { lane: "meta", baseFlag: "MERCURY_META_API_BASE", baseUrl: "https://api.meta.ai/v1", label: "Meta", envKeys: ["MODEL_API_KEY", "META_API_KEY"], storedLabel: "Meta API key (stored, auth-scoped)", credentialHint: "no Meta Model API key detected \u{2014} /logins meta stores one; MODEL_API_KEY works too.", authRemedy: "set a valid MODEL_API_KEY, or /logins meta stores a new Model API key from dev.meta.ai.", billingRemedy: "check pay-as-you-go billing at dev.meta.ai." },
   { lane: "openrouter", baseFlag: "MERCURY_OPENROUTER_API_BASE", baseUrl: "https://openrouter.ai/api/v1" },
   { lane: "gemini", baseFlag: "MERCURY_GEMINI_API_BASE", baseUrl: "https://generativelanguage.googleapis.com/v1beta" },
   { lane: "huggingface", baseFlag: "MERCURY_HUGGINGFACE_API_BASE", baseUrl: "https://router.huggingface.co/v1" },
