@@ -75,6 +75,10 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
     for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(color.paint("running\u{2026}", mercuryPalette.FAINT)), max(1, width - 2), 1)) {
       rows.push(`  ${row}`)
     }
+  } else if (use.running && call.name == "quick") {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(toolViewsQuick.renderToolUseProgressMessage(input, use.startedAt > 0 ? use.now - use.startedAt : 0)), max(1, width - 2), 1)) {
+      rows.push(`  ${row}`)
+    }
   } else if (use.running) {
     for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(call.name == "Crewmate" ? toolViewsCrewmate.CrewmateFactsOrInitialising(use.crewmate, use.now) : toolViewsRegistry.progressWords(call.name)), max(1, width - 2), 1)) {
       rows.push(`  ${row}`)

@@ -2,7 +2,7 @@ type SearchQuery = { text: string, tools: string[], files: string[], failedOnly:
 
 type Facets = { tools: string[], files: string[], failed: bool }
 
-const NON_INDEXING_TOOLS = ["ApolloReview", "Checkpoint", "Correct", "CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Eval", "Journal", "ListMcpResources", "Monitor", "NotebookEdit", "Recall", "RecordConvention", "Reflect", "Retain", "Rewind", "ScheduleWakeup", "ResumeCrewmate", "Skill", "Sleep", "StructuredOutput", "TaskCreate", "TaskGet", "TaskList", "TaskStop", "TaskUpdate", "ToolSearch", "Workflow"]
+const NON_INDEXING_TOOLS = ["ApolloReview", "Checkpoint", "Correct", "CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "quick", "Journal", "ListMcpResources", "Monitor", "NotebookEdit", "Recall", "RecordConvention", "Reflect", "Retain", "Rewind", "ScheduleWakeup", "ResumeCrewmate", "Skill", "Sleep", "StructuredOutput", "TaskCreate", "TaskGet", "TaskList", "TaskStop", "TaskUpdate", "ToolSearch", "Workflow"]
 
 const INPUT_KEYS = ["command", "description", "file_path", "path", "notebook_path", "filePath", "pattern", "query", "url", "prompt", "old_string", "new_string", "content"]
 
