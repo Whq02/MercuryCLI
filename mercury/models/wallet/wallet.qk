@@ -15,12 +15,12 @@ type WalletEntry = {
   custodian: string,
 }
 
-type Held = { claude: bool, anthropicKey: string, chatgpt: bool, openaiKey: string, openrouterKey: string, geminiKey: string, moonshotKey: string, huggingfaceKey: string }
+type Held = { claude: bool, anthropicKey: string, chatgpt: bool, openaiKey: string, openrouterKey: string, geminiKey: string, moonshotKey: string, huggingfaceKey: string, tails: Map<string, string> }
 
 type NotLoggedInGate = { state: "ok" } | { state: "not-logged-in" } | { state: "provider-missing", missingProvider: string, steering: string }
 
 door function held(): Held uses secrets {
-  let found: Held = { claude: false, anthropicKey: "", chatgpt: false, openaiKey: "", openrouterKey: "", geminiKey: "", moonshotKey: "", huggingfaceKey: "" }
+  let found: Held = { claude: false, anthropicKey: "", chatgpt: false, openaiKey: "", openrouterKey: "", geminiKey: "", moonshotKey: "", huggingfaceKey: "", tails: new Map() }
   try {
     found.claude = secrets.get(oauthLifecycle.REFRESH) != null
     found.anthropicKey = secrets.env("ANTHROPIC_API_KEY") != null ? "ANTHROPIC_API_KEY" : secrets.get("anthropic") != null ? "/login managed key" : ""
@@ -30,6 +30,12 @@ door function held(): Held uses secrets {
     found.geminiKey = secrets.env("GOOGLE_API_KEY") != null ? "env-google" : secrets.env("GEMINI_API_KEY") != null ? "env-gemini" : secrets.get("gemini") != null ? "stored" : ""
     found.moonshotKey = secrets.env("MOONSHOT_API_KEY") != null ? "env" : secrets.get("moonshot-global") != null || secrets.get("moonshot-kimi-ai") != null || secrets.get("moonshot-kimi-com") != null ? "stored" : ""
     found.huggingfaceKey = secrets.env("HF_TOKEN") != null ? "env" : secrets.get("huggingface") != null ? "stored" : ""
+    found.tails.set("anthropic", credentialIdentity.maskedKeyTail(secrets.env("ANTHROPIC_API_KEY") ?? secrets.get("anthropic")))
+    found.tails.set("openai", credentialIdentity.maskedKeyTail(secrets.env("OPENAI_API_KEY") ?? secrets.get("openai")))
+    found.tails.set("openrouter", credentialIdentity.maskedKeyTail(secrets.env("OPENROUTER_API_KEY") ?? secrets.get("openrouter")))
+    found.tails.set("gemini", credentialIdentity.maskedKeyTail(secrets.env("GOOGLE_API_KEY") ?? secrets.env("GEMINI_API_KEY") ?? secrets.get("gemini")))
+    found.tails.set("moonshot", credentialIdentity.maskedKeyTail(secrets.env("MOONSHOT_API_KEY") ?? secrets.get("moonshot-global") ?? secrets.get("moonshot-kimi-ai") ?? secrets.get("moonshot-kimi-com")))
+    found.tails.set("huggingface", credentialIdentity.maskedKeyTail(secrets.env("HF_TOKEN") ?? secrets.get("huggingface")))
   } catch {
   }
   return found
@@ -51,6 +57,11 @@ function claudeEntry(): WalletEntry uses files, shell {
   return entry
 }
 
+function tailOf(found: Held, provider: string): string | null {
+  const tail = found.tails.get(provider) ?? ""
+  return tail == "" ? null : tail
+}
+
 function walletEntries(): WalletEntry[] uses files, shell, secrets {
   const found = held()
   let entries: WalletEntry[] = []
@@ -58,7 +69,7 @@ function walletEntries(): WalletEntry[] uses files, shell, secrets {
     entries.push(claudeEntry())
   }
   if (found.anthropicKey != "" && !found.claude) {
-    entries.push({ id: `anthropic:api-key:${found.anthropicKey == "ANTHROPIC_API_KEY" ? "env" : "managed"}`, provider: "anthropic", kind: "api-key", label: `Anthropic API key (${found.anthropicKey})`, custodian: "anthropic-auth" })
+    entries.push({ id: `anthropic:api-key:${found.anthropicKey == "ANTHROPIC_API_KEY" ? "env" : "managed"}`, provider: "anthropic", kind: "api-key", label: `Anthropic API key (${found.anthropicKey})`, keyTail: tailOf(found, "anthropic"), custodian: "anthropic-auth" })
   }
   if (found.chatgpt) {
     const file = openaiAccounts.readAuthFile()
@@ -77,23 +88,23 @@ function walletEntries(): WalletEntry[] uses files, shell, secrets {
     entries.push(entry)
   }
   if (found.openaiKey != "") {
-    entries.push({ id: `openai:api-key:${found.openaiKey}`, provider: "openai", kind: "api-key", label: `OpenAI API key (${found.openaiKey})`, custodian: found.openaiKey == "env" ? "openai-accounts" : "provider-secrets" })
+    entries.push({ id: `openai:api-key:${found.openaiKey}`, provider: "openai", kind: "api-key", label: `OpenAI API key (${found.openaiKey})`, keyTail: tailOf(found, "openai"), custodian: found.openaiKey == "env" ? "openai-accounts" : "provider-secrets" })
   }
   if (found.openrouterKey != "") {
     const env = found.openrouterKey == "env"
-    entries.push({ id: `openrouter:api-key:${found.openrouterKey}`, provider: "openrouter", kind: "api-key", label: env ? "OpenRouter API key (env)" : "OpenRouter API key (stored)", custodian: env ? "openrouter-accounts" : "provider-secrets" })
+    entries.push({ id: `openrouter:api-key:${found.openrouterKey}`, provider: "openrouter", kind: "api-key", label: env ? "OpenRouter API key (env)" : "OpenRouter API key (stored)", keyTail: tailOf(found, "openrouter"), custodian: env ? "openrouter-accounts" : "provider-secrets" })
   }
   if (found.geminiKey != "") {
     const label = found.geminiKey == "env-google" ? "Gemini API key (GOOGLE_API_KEY env)" : found.geminiKey == "env-gemini" ? "Gemini API key (GEMINI_API_KEY env)" : "Gemini API key (stored)"
-    entries.push({ id: `gemini:api-key:${found.geminiKey}`, provider: "gemini", kind: "api-key", label, custodian: found.geminiKey == "stored" ? "provider-secrets" : "gemini-accounts" })
+    entries.push({ id: `gemini:api-key:${found.geminiKey}`, provider: "gemini", kind: "api-key", label, keyTail: tailOf(found, "gemini"), custodian: found.geminiKey == "stored" ? "provider-secrets" : "gemini-accounts" })
   }
   if (found.moonshotKey != "") {
     const env = found.moonshotKey == "env"
-    entries.push({ id: `moonshot:api-key:${found.moonshotKey}`, provider: "moonshot", kind: "api-key", label: env ? "MOONSHOT_API_KEY (env)" : "Moonshot API key (stored, auth-scoped)", custodian: env ? "moonshot-accounts" : "provider-secrets" })
+    entries.push({ id: `moonshot:api-key:${found.moonshotKey}`, provider: "moonshot", kind: "api-key", label: env ? "MOONSHOT_API_KEY (env)" : "Moonshot API key (stored, auth-scoped)", keyTail: tailOf(found, "moonshot"), custodian: env ? "moonshot-accounts" : "provider-secrets" })
   }
   if (found.huggingfaceKey != "") {
     const env = found.huggingfaceKey == "env"
-    entries.push({ id: `huggingface:api-key:${found.huggingfaceKey}`, provider: "huggingface", kind: "api-key", label: env ? "HF_TOKEN (env)" : "Hugging Face token (stored, auth-scoped)", custodian: env ? "huggingface-accounts" : "provider-secrets" })
+    entries.push({ id: `huggingface:api-key:${found.huggingfaceKey}`, provider: "huggingface", kind: "api-key", label: env ? "HF_TOKEN (env)" : "Hugging Face token (stored, auth-scoped)", keyTail: tailOf(found, "huggingface"), custodian: env ? "huggingface-accounts" : "provider-secrets" })
   }
   return entries
 }
