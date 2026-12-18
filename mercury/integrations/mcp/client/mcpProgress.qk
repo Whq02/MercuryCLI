@@ -1,0 +1,20 @@
+type Progress = { progress: json.Value, total: json.Value, message: string, at: int }
+
+let latest: Map<string, Progress> = new Map()
+
+door function noted(params: json.Value) {
+  const token = wirecore.at(params, "progressToken")
+  if (token == null) {
+    return
+  }
+  const key = token.kind == "string" ? token.string : json.stringify(token)
+  latest.set(key, { progress: wirecore.at(params, "progress"), total: wirecore.at(params, "total"), message: wirecore.text(params, "message"), at: 0 })
+}
+
+door function progressOf(token: string): Progress | null {
+  return latest.get(token)
+}
+
+door function forget(token: string) {
+  latest.delete(token)
+}

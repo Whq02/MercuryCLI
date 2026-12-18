@@ -13,6 +13,12 @@ door function notice(n: Notice) {
   notices.push(n)
 }
 
+door function drained(): Notice[] {
+  const all = notices
+  notices = []
+  return all
+}
+
 door function noticesFor(server: string): Notice[] {
   let mine: Notice[] = []
   let kept: Notice[] = []
