@@ -1,0 +1,1 @@
+type CopyeditVoicePair = { bland: string, words: string }

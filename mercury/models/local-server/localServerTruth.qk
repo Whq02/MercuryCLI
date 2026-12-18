@@ -1,0 +1,747 @@
+type LaunchFormKind = "launch-agent" | "homebrew" | "app" | "systemd" | "windows" | "unknown"
+
+type LoadedModelTruth = { name: string, sizeBytes?: int, sizeVramBytes?: int, contextLength?: int, expiresAt?: string, parameterSize?: string, quantization?: string }
+
+type ListedModelTruth = { name: string, sizeBytes?: int, parameterSize?: string, quantization?: string, family?: string, trainedContext?: int, geometry?: localServerMemory.KvGeometry }
+
+type RunnerTruth = { pid?: int, command: string, slots?: int, context?: int, cacheTypeK?: string, cacheTypeV?: string, flashAttention?: string, maxModelLength?: int, maxSequences?: int }
+
+type ServerProcessTruth = { pid: int, command: string, env: Map<string, string>, envReadable: bool }
+
+type LaunchFormTruth = { kind: LaunchFormKind, path?: string, label?: string, env?: Map<string, string>, writable?: bool, confirmed?: bool, logPath?: string, note: string }
+
+type MachineTruth = { platform: string, totalMemoryBytes: int, usableMemoryBytes: int, usableSource: string, usableIsAvailable?: bool, gpu?: "nvidia" | "amd" }
+
+type ServerTruth = { kind: compatWire.LocalServerKind, root: string, version?: string, label: string }
+
+type LocalServerTruth = { server?: ServerTruth, loaded: LoadedModelTruth[], listed: ListedModelTruth[], process?: ServerProcessTruth, runners: RunnerTruth[], launchForm: LaunchFormTruth, machine: MachineTruth, readAtMs: int }
+
+type ServerFacts = { server: ServerTruth, loaded: LoadedModelTruth[], listed: ListedModelTruth[] }
+
+type ProcessRow = { pid: int, ppid: int, command: string }
+
+type FoundProcess = { server?: ProcessRow, runners: ProcessRow[] }
+
+type ProcessSide = { process?: ServerProcessTruth, runners: RunnerTruth[] }
+
+type MachineSide = { process?: ServerProcessTruth, runners: RunnerTruth[], launchForm: LaunchFormTruth, machine: MachineTruth }
+
+type PlistFacts = { label?: string, programArguments: string[], env: Map<string, string>, stdoutPath?: string }
+
+type LoggedMemory = { availableBytes?: int, totalBytes?: int, library?: string }
+
+failure Unreadable { path: string }
+
+const LOCAL_SERVER_EXEC_TIMEOUT_MS = 4000
+const LOCAL_SERVER_SHOW_BOUND = 8
+const HOMEBREW_OLLAMA_PLIST = "homebrew.mxcl.ollama.plist"
+const SYSTEMD_OLLAMA_OVERRIDE = "/etc/systemd/system/ollama.service.d/override.conf"
+const SYSTEMD_OLLAMA_UNITS = ["/etc/systemd/system/ollama.service", "/lib/systemd/system/ollama.service", "/usr/lib/systemd/system/ollama.service"]
+const APP_KNOB_NAMES = ["OLLAMA_MAX_LOADED_MODELS", "OLLAMA_NUM_PARALLEL", "OLLAMA_KEEP_ALIVE", "OLLAMA_CONTEXT_LENGTH"]
+const APP_SERVER_LOG = ".ollama/logs/server.log"
+const HOMEBREW_SERVER_LOG = "/opt/homebrew/var/log/ollama.log"
+const LOG_TAIL_BYTES = 65536
+const LOCAL_SERVER_TRUTH_TTL_MS = 15000
+const APP_FORM_NOTE = "the Ollama app: each variable is set with launchctl setenv, then the app is quit and opened again (its FAQ road)"
+const OLLAMA_ENV_NAME = regex.compile("^OLLAMA_[A-Z0-9_]+$", "")
+const ENV_TOKEN = regex.compile("(OLLAMA_[A-Z0-9_]+)=(.*?)(?= [A-Za-z_][A-Za-z0-9_]*=|$)", "")
+const ENV_ASSIGNMENT = regex.compile("\\s[A-Za-z_][A-Za-z0-9_]*=", "")
+const RUNNER_PROGRAM = regex.compile("llama-server|ollama_llama_server|ollama_runners", "")
+const OLLAMA_PROGRAM = regex.compile("(^|[\\\\/])ollama(\\.exe)?$", "")
+const OLLAMA_SERVE = regex.compile("(^|[\\\\/\\s])ollama(\\.exe)?(\\s+|$).*\\bserve\\b", "i")
+const OLLAMA_APP = regex.compile("Ollama\\.app/Contents/Resources/ollama\\b", "")
+const OLLAMA_WORD = regex.compile("ollama", "i")
+const VLLM_SERVE = regex.compile("vllm(\\.entrypoints\\.openai\\.api_server| serve)", "")
+const LMSTUDIO_SERVE = regex.compile("LM Studio.*(lms|llmster|server)", "i")
+const PROCESS_ROW = regex.compile("^\\s*(\\d+)\\s+(\\d+)\\s+(.+?)\\s*$", "")
+const PLIST_LABEL = regex.compile("<key>Label</key>\\s*<string>([^<]*)</string>", "")
+const PLIST_STDOUT = regex.compile("<key>StandardOutPath</key>\\s*<string>([^<]*)</string>", "")
+const PLIST_ARGS = regex.compile("<key>ProgramArguments</key>\\s*<array>([\\s\\S]*?)</array>", "")
+const PLIST_STRING = regex.compile("<string>([^<]*)</string>", "")
+const PLIST_ENV = regex.compile("<key>EnvironmentVariables</key>\\s*<dict>([\\s\\S]*?)</dict>", "")
+const PLIST_PAIR = regex.compile("<key>([^<]+)</key>\\s*<string>([^<]*)</string>", "")
+const OLLAMA_SERVE_TEXT = regex.compile("ollama serve", "i")
+const MEMORY_WORDS = regex.compile("^\\s*(\\d+(?:\\.\\d+)?)\\s*(B|KiB|MiB|GiB|TiB)\\s*$", "")
+const LOG_AVAILABLE = regex.compile("\\bavailable=\"([^\"]+)\"", "")
+const LOG_LIBRARY = regex.compile("\\blibrary=(\\S+)", "")
+const LOG_TOTAL = regex.compile("\\btotal=\"([^\"]+)\"", "")
+const SYSTEMD_ENVIRONMENT = regex.compile("^\\s*Environment\\s*=\\s*(.*?)\\s*$", "")
+const SYSTEMD_TOKEN = regex.compile("\"([^\"=]+)=([^\"]*)\"|(\\S+?)=(\\S*)", "")
+const APP_PATH = regex.compile("\\.app/", "")
+
+let cached: LocalServerTruth | null = null
+let machineCached: LocalServerTruth | null = null
+let stamp = 0
+
+function str(v: json.Value, key: string): string | null {
+  const text = wirecore.text(v, key)
+  return text.trim() == "" ? null : text
+}
+
+function num(v: json.Value, key: string): int | null {
+  return localServerMemory.numberOf(wirecore.at(v, key))
+}
+
+function rows(v: json.Value, key: string): json.Value[] {
+  return wirecore.list(v, key).filter(row => row != null && row.kind == "map")
+}
+
+function runForText(file: string, args: string[]): string | null uses files, shell {
+  try {
+    const ran = shell.run(spawnPlan.commandLineOf([file, ...args]), { timeout: LOCAL_SERVER_EXEC_TIMEOUT_MS, env: subprocessEnv.subprocessEnv(false) })
+    return ran.code == 0 ? ran.stdout : null
+  } catch (e: shell.NotStarted | shell.TimedOut) {
+    return null
+  }
+}
+
+function readText(path: string): string | null uses files {
+  return files.read(path) catch {
+    return null
+  }
+}
+
+function readTail(path: string, bytes: int): string | null uses files {
+  try {
+    const size = files.stat(path).size
+    const length = Math.min(size, bytes)
+    return files.part(path, Math.max(0, size - length), length)
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+}
+
+function exists(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function writable(path: string): bool uses files, shell {
+  const at = exists(path) ? path : paths.dirname(filesPath.style(), path)
+  try {
+    const seen = files.stat(at)
+    if (files.system() == "windows") {
+      return (seen.mode & 0o200) != 0
+    }
+    return shell.uid() == 0 || (seen.owner == shell.uid() ? (seen.mode & 0o200) != 0 : (seen.mode & 0o002) != 0)
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function localUid(): int | null uses files, shell {
+  if (files.system() == "windows") {
+    return null
+  }
+  const uid = shell.uid()
+  return uid >= 0 ? uid : null
+}
+
+function readJson(url: string, body: string): json.Value uses network {
+  return localDiscovery.answerOf(localDiscovery.askJson(url, body == "" ? "GET" : "POST", body))
+}
+
+function parseOllamaPs(body: json.Value): LoadedModelTruth[] {
+  let out: LoadedModelTruth[] = []
+  for (const m of rows(body, "models")) {
+    const name = str(m, "model") ?? str(m, "name")
+    if (name == null) {
+      continue
+    }
+    const details = wirecore.at(m, "details")
+    const vram = wirecore.at(m, "size_vram")
+    out.push({ name, sizeBytes: num(m, "size"), sizeVramBytes: vram != null && vram.kind == "int" ? vram.int : null, contextLength: num(m, "context_length"), expiresAt: str(m, "expires_at"), parameterSize: str(details, "parameter_size"), quantization: str(details, "quantization_level") })
+  }
+  return out
+}
+
+function parseOllamaTags(body: json.Value): ListedModelTruth[] {
+  let out: ListedModelTruth[] = []
+  for (const m of rows(body, "models")) {
+    const name = str(m, "model") ?? str(m, "name")
+    if (name == null) {
+      continue
+    }
+    const details = wirecore.at(m, "details")
+    out.push({ name, sizeBytes: num(m, "size"), parameterSize: str(details, "parameter_size"), quantization: str(details, "quantization_level"), family: str(details, "family"), trainedContext: num(details, "context_length") })
+  }
+  return out
+}
+
+function flagValue(argv: string[], names: string[]): string | null {
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i]
+    for (const name of names) {
+      if (token == name) {
+        return argv[i + 1] ?? null
+      }
+      if (token.startsWith(`${name}=`)) {
+        return token.slice(name.length + 1)
+      }
+    }
+  }
+  return null
+}
+
+function flagNumber(argv: string[], names: string[]): int | null {
+  const raw = flagValue(argv, names)
+  if (raw == null) {
+    return null
+  }
+  const n = parseNumber(raw)
+  return n != null && Number.isFinite(n) && n > 0.0 ? Math.round(n) : null
+}
+
+function words(command: string): string[] {
+  return command.trim().split(" ").filter(word => word != "")
+}
+
+function parseRunnerCommand(command: string, pid: int | null): RunnerTruth | null {
+  const argv = regex.split(localEngineIdentity.SPACES, command.trim())
+  const program = argv[0] ?? ""
+  const isRunner = regex.test(RUNNER_PROGRAM, program) || (regex.test(OLLAMA_PROGRAM, program) && argv[1] == "runner")
+  if (!isRunner) {
+    return null
+  }
+  const cacheTypeK = flagValue(argv, ["--cache-type-k", "-ctk"])
+  const cacheTypeV = flagValue(argv, ["--cache-type-v", "-ctv"])
+  const flashAttention = flagValue(argv, ["--flash-attn", "-fa"])
+  return { pid, command, slots: flagNumber(argv, ["-np", "--parallel"]), context: flagNumber(argv, ["-c", "--ctx-size"]), cacheTypeK: cacheTypeK == "" ? null : cacheTypeK, cacheTypeV: cacheTypeV == "" ? null : cacheTypeV, flashAttention: flashAttention == "" ? null : flashAttention, maxModelLength: flagNumber(argv, ["--max-model-len"]), maxSequences: flagNumber(argv, ["--max-num-seqs"]) }
+}
+
+function parseOllamaEnvLine(text: string): Map<string, string> {
+  let env: Map<string, string> = new Map()
+  const line = text.trim()
+  for (const m of regex.all(ENV_TOKEN, line)) {
+    const name = regex.group(m, line, 1) ?? ""
+    if (regex.test(OLLAMA_ENV_NAME, name) && !env.has(name)) {
+      env.set(name, (regex.group(m, line, 2) ?? "").trim())
+    }
+  }
+  return env
+}
+
+function parseEnvironBlock(text: string): Map<string, string> {
+  let env: Map<string, string> = new Map()
+  for (const entry of text.split("\0")) {
+    const eq = entry.indexOf("=")
+    if (eq <= 0) {
+      continue
+    }
+    const name = entry.slice(0, eq)
+    if (regex.test(OLLAMA_ENV_NAME, name)) {
+      env.set(name, entry.slice(eq + 1))
+    }
+  }
+  return env
+}
+
+function parseProcessTable(text: string): ProcessRow[] {
+  let out: ProcessRow[] = []
+  for (const line of text.split("\n")) {
+    const m = regex.find(PROCESS_ROW, line, 0)
+    if (m == null) {
+      continue
+    }
+    out.push({ pid: int(regex.group(m, line, 1) ?? "") ?? 0, ppid: int(regex.group(m, line, 2) ?? "") ?? 0, command: regex.group(m, line, 3) ?? "" })
+  }
+  return out
+}
+
+function isLlamaServer(command: string): bool {
+  return command.includes("llama-server") && !regex.test(OLLAMA_WORD, command)
+}
+
+function isServerCommand(command: string, kind: compatWire.LocalServerKind | null): bool {
+  if ((kind == "ollama" || kind == null) && (regex.test(OLLAMA_SERVE, command) || regex.test(OLLAMA_APP, command))) {
+    return true
+  }
+  if ((kind == "llamacpp" || kind == null) && isLlamaServer(command)) {
+    return true
+  }
+  if ((kind == "vllm" || kind == null) && regex.test(VLLM_SERVE, command)) {
+    return true
+  }
+  return (kind == "lmstudio" || kind == null) && regex.test(LMSTUDIO_SERVE, command)
+}
+
+function findServerProcess(table: ProcessRow[], kind: compatWire.LocalServerKind | null): FoundProcess {
+  const server = table.find(row => isServerCommand(row.command, kind))
+  if (server == null) {
+    return { runners: table.filter(row => parseRunnerCommand(row.command, null) != null) }
+  }
+  if (kind == "llamacpp" || (kind == null && isLlamaServer(server.command))) {
+    return { server, runners: [server] }
+  }
+  return { server, runners: table.filter(row => row.ppid == server.pid && parseRunnerCommand(row.command, null) != null) }
+}
+
+function readProcessTruth(kind: compatWire.LocalServerKind | null): ProcessSide uses files, shell {
+  if (!processes.posixProcessTableSupported()) {
+    return { runners: [] }
+  }
+  const table = runForText("ps", ["-axo", "pid=,ppid=,command="])
+  if (table == null) {
+    return { runners: [] }
+  }
+  const found = findServerProcess(parseProcessTable(table), kind)
+  let runners: RunnerTruth[] = []
+  for (const row of found.runners) {
+    const runner = parseRunnerCommand(row.command, row.pid)
+    if (runner != null) {
+      runners.push(runner)
+    }
+  }
+  const server = found.server
+  if (server == null) {
+    return { runners }
+  }
+  let env: Map<string, string> = new Map()
+  let envReadable = false
+  if (files.system() == "linux") {
+    const environ = readText(`/proc/${server.pid}/environ`)
+    if (environ != null) {
+      env = parseEnvironBlock(environ)
+      envReadable = true
+    }
+  } else {
+    const line = runForText("ps", ["-Eo", "command=", "-p", `${server.pid}`])
+    if (line != null) {
+      env = parseOllamaEnvLine(line)
+      envReadable = env.size > 0 || regex.test(ENV_ASSIGNMENT, line.replace(server.command, ""))
+    }
+  }
+  return { process: { pid: server.pid, command: server.command, env, envReadable }, runners }
+}
+
+function parsePlist(text: string): PlistFacts {
+  let facts: PlistFacts = { programArguments: [], env: new Map() }
+  const label = regex.find(PLIST_LABEL, text, 0)
+  const labelText = label == null ? "" : (regex.group(label, text, 1) ?? "").trim()
+  if (labelText != "") {
+    facts.label = labelText
+  }
+  const stdout = regex.find(PLIST_STDOUT, text, 0)
+  const stdoutText = stdout == null ? "" : (regex.group(stdout, text, 1) ?? "").trim()
+  if (stdoutText != "") {
+    facts.stdoutPath = stdoutText
+  }
+  const args = regex.find(PLIST_ARGS, text, 0)
+  if (args != null) {
+    const inner = regex.group(args, text, 1) ?? ""
+    facts.programArguments = regex.all(PLIST_STRING, inner).map(m => (regex.group(m, inner, 1) ?? "").trim())
+  }
+  const env = regex.find(PLIST_ENV, text, 0)
+  if (env != null) {
+    const inner = regex.group(env, text, 1) ?? ""
+    for (const pair of regex.all(PLIST_PAIR, inner)) {
+      facts.env.set((regex.group(pair, inner, 1) ?? "").trim(), regex.group(pair, inner, 2) ?? "")
+    }
+  }
+  return facts
+}
+
+function parseMemoryWords(text: string | null): int | null {
+  const said = text ?? ""
+  const m = regex.find(MEMORY_WORDS, said, 0)
+  if (m == null) {
+    return null
+  }
+  const amount = parseFloat(regex.group(m, said, 1) ?? "0")
+  let unit = 1
+  switch (regex.group(m, said, 2) ?? "B") {
+    case "KiB":
+      unit = 1024
+    case "MiB":
+      unit = 1048576
+    case "GiB":
+      unit = 1073741824
+    case "TiB":
+      unit = 1099511627776
+  }
+  return Math.round(amount * unit)
+}
+
+function capture(re: regex.Regex, line: string): string | null {
+  const m = regex.find(re, line, 0)
+  return m == null ? null : regex.group(m, line, 1)
+}
+
+function parseServerLogMemory(text: string): LoggedMemory {
+  let out: LoggedMemory = {}
+  for (const line of text.split("\n")) {
+    if (line.includes("msg=\"gpu memory\"")) {
+      const available = parseMemoryWords(capture(LOG_AVAILABLE, line))
+      const library = capture(LOG_LIBRARY, line)
+      if (available != null) {
+        out.availableBytes = available
+        if (library != null && library != "") {
+          out.library = library
+        }
+      }
+    } else if (line.includes("msg=\"system memory\"")) {
+      const total = parseMemoryWords(capture(LOG_TOTAL, line))
+      if (total != null) {
+        out.totalBytes = total
+      }
+    }
+  }
+  return out
+}
+
+function parseSystemdOverride(text: string): Map<string, string> {
+  let env: Map<string, string> = new Map()
+  for (const line of text.split("\n")) {
+    const m = regex.find(SYSTEMD_ENVIRONMENT, line, 0)
+    if (m == null) {
+      continue
+    }
+    const value = regex.group(m, line, 1) ?? ""
+    for (const token of regex.all(SYSTEMD_TOKEN, value)) {
+      const name = regex.group(token, value, 1) ?? regex.group(token, value, 3) ?? ""
+      if (name != "") {
+        env.set(name, regex.group(token, value, 2) ?? regex.group(token, value, 4) ?? "")
+      }
+    }
+  }
+  return env
+}
+
+function plistMentionsOllama(facts: PlistFacts, text: string): bool {
+  if (regex.test(OLLAMA_WORD, facts.label ?? "")) {
+    return true
+  }
+  if (facts.programArguments.some(arg => regex.test(OLLAMA_WORD, arg))) {
+    return true
+  }
+  if (facts.env.has("OLLAMA_HOST") || facts.env.has("OLLAMA_MODELS")) {
+    return true
+  }
+  return regex.test(OLLAMA_SERVE_TEXT, text)
+}
+
+function joined(parts: string[]): string uses files, shell {
+  let at = parts[0]
+  for (const part of parts.slice(1)) {
+    at = paths.join(filesPath.style(), at, part)
+  }
+  return at
+}
+
+function statesPid(printed: string, pid: int): bool {
+  const said = `pid = ${pid}`
+  let at = printed.indexOf(said)
+  while (at >= 0) {
+    const before = at == 0 ? "" : printed[at - 1]
+    const after = printed.charAt(at + said.length)
+    if (!localServerMemory.wordChar(before) && !localServerMemory.wordChar(after)) {
+      return true
+    }
+    at = printed.indexOf(said, at + 1)
+  }
+  return false
+}
+
+function readAppForm(): LaunchFormTruth uses files, shell {
+  let env: Map<string, string> = new Map()
+  for (const name of APP_KNOB_NAMES) {
+    const value = (runForText("launchctl", ["getenv", name]) ?? "").trim()
+    if (value != "") {
+      env.set(name, value)
+    }
+  }
+  return { kind: "app", env, writable: true, logPath: joined([filesPath.homedir(), APP_SERVER_LOG]), note: APP_FORM_NOTE }
+}
+
+function readLaunchForm(kind: compatWire.LocalServerKind | null, serverProcess: ServerProcessTruth | null): LaunchFormTruth uses files, shell fails Unreadable {
+  if (kind != null && kind != "ollama") {
+    return { kind: "unknown", note: "the knobs are start-up flags on this server; set them where it is started" }
+  }
+  const system = files.system()
+  const home = filesPath.homedir()
+  if (system == "macos") {
+    if (serverProcess != null && regex.test(APP_PATH, serverProcess.command)) {
+      return readAppForm()
+    }
+    const agents = joined([home, "Library", "LaunchAgents"])
+    let names: string[] = []
+    try {
+      names = files.list(agents).map(entry => entry.name).filter(name => name.endsWith(".plist"))
+    } catch (e: files.NotFound) {
+      names = []
+    } catch (e: files.Denied) {
+      fail Unreadable { path: agents }
+    }
+    const candidates = names.includes(HOMEBREW_OLLAMA_PLIST) ? [HOMEBREW_OLLAMA_PLIST, ...names.filter(name => name != HOMEBREW_OLLAMA_PLIST)] : names
+    for (const name of candidates) {
+      const path = joined([agents, name])
+      const text = readText(path)
+      if (text == null) {
+        if (regex.test(OLLAMA_WORD, name)) {
+          fail Unreadable { path }
+        }
+        continue
+      }
+      const facts = parsePlist(text)
+      if (!plistMentionsOllama(facts, text)) {
+        continue
+      }
+      const isHomebrew = name == HOMEBREW_OLLAMA_PLIST
+      let confirmed: bool | null = null
+      const uid = localUid()
+      const label = facts.label
+      if (label != null && uid != null && serverProcess != null) {
+        const printed = runForText("launchctl", ["print", `gui/${uid}/${label}`])
+        if (printed != null) {
+          confirmed = statesPid(printed, serverProcess.pid)
+        }
+      }
+      return { kind: isHomebrew ? "homebrew" : "launch-agent", path, label, env: facts.env, writable: writable(path), confirmed, logPath: facts.stdoutPath ?? (isHomebrew ? HOMEBREW_SERVER_LOG : null), note: isHomebrew ? "Homebrew service: the environment is written into its plist and the agent is restarted; brew services restart or an upgrade rewrites this file" : "launch agent: the environment is written into its EnvironmentVariables and the agent is restarted" }
+    }
+    if (vendors.ollamaFixedPlaces(home, localEngineIdentity.nodePlatform()).apps.some(app => exists(app))) {
+      return readAppForm()
+    }
+    return { kind: "unknown", note: "no launch agent or app found: set the variables where ollama serve is started" }
+  }
+  if (system == "linux") {
+    if (SYSTEMD_OLLAMA_UNITS.some(path => exists(path))) {
+      const text = readText(SYSTEMD_OLLAMA_OVERRIDE)
+      if (text == null && exists(SYSTEMD_OLLAMA_OVERRIDE)) {
+        fail Unreadable { path: SYSTEMD_OLLAMA_OVERRIDE }
+      }
+      return { kind: "systemd", path: SYSTEMD_OLLAMA_OVERRIDE, label: "ollama.service", env: text == null ? new Map() : parseSystemdOverride(text), writable: writable(SYSTEMD_OLLAMA_OVERRIDE), note: "systemd service: Environment= lines in the override, then daemon-reload and a restart" }
+    }
+    return { kind: "unknown", note: "no systemd unit found: set the variables where ollama serve is started" }
+  }
+  return { kind: "windows", logPath: windowsServerLog(), note: "Windows: set each variable as a user environment variable, then quit Ollama from the tray and start it again" }
+}
+
+function windowsServerLog(): string uses files, shell {
+  const named = (shell.env("LOCALAPPDATA") ?? "").trim()
+  const local = named != "" ? named : joined([filesPath.homedir(), "AppData", "Local"])
+  return joined([local, "Ollama", "server.log"])
+}
+
+function readOllama(root: string): ServerFacts | null uses network {
+  const version = readJson(`${root}/api/version`, "")
+  const ps = readJson(`${root}/api/ps`, "")
+  const tags = readJson(`${root}/api/tags`, "")
+  if (version == null && ps == null && tags == null) {
+    return null
+  }
+  const v = str(version, "version")
+  let listed = parseOllamaTags(tags)
+  const loaded = parseOllamaPs(ps)
+  const loadedNames = loaded.map(m => m.name)
+  const ordered = [...listed.filter(m => loadedNames.includes(m.name)), ...listed.filter(m => !loadedNames.includes(m.name))].slice(0, LOCAL_SERVER_SHOW_BOUND).map(m => m.name)
+  for (let i = 0; i < listed.length; i += 1) {
+    if (!ordered.includes(listed[i].name)) {
+      continue
+    }
+    const show = readJson(`${root}/api/show`, json.stringify({ model: listed[i].name }))
+    const info = wirecore.at(show, "model_info")
+    if (info == null || info.kind != "map") {
+      continue
+    }
+    const geometry = localServerMemory.kvGeometryOf(info)
+    if (geometry != null) {
+      listed[i].geometry = geometry
+    }
+    const arch = str(info, "general.architecture")
+    const trained = arch != null ? num(info, `${arch}.context_length`) : null
+    if (trained != null && listed[i].trainedContext == null) {
+      listed[i].trainedContext = trained
+    }
+  }
+  return { server: { kind: "ollama", root, version: v, label: v != null ? `Ollama ${v}` : "Ollama" }, loaded, listed }
+}
+
+function readOther(kind: compatWire.LocalServerKind, root: string): ServerFacts | null uses network {
+  if (kind == "lmstudio") {
+    const body = readJson(`${root}/api/v1/models`, "")
+    if (body == null || body.kind != "map") {
+      return null
+    }
+    let loaded: LoadedModelTruth[] = []
+    let listed: ListedModelTruth[] = []
+    for (const m of rows(body, "models")) {
+      const name = str(m, "key")
+      if (name == null || str(m, "type") == "embedding") {
+        continue
+      }
+      listed.push({ name, sizeBytes: num(m, "size_bytes"), trainedContext: num(m, "max_context_length") })
+      for (const instance of rows(m, "loaded_instances")) {
+        loaded.push({ name, contextLength: num(wirecore.at(instance, "config"), "context_length") })
+      }
+    }
+    return { server: { kind, root, label: "LM Studio" }, loaded, listed }
+  }
+  if (kind == "vllm") {
+    const body = readJson(`${root}/v1/models`, "")
+    if (body == null || body.kind != "map") {
+      return null
+    }
+    const version = str(readJson(`${root}/version`, ""), "version")
+    let loaded: LoadedModelTruth[] = []
+    for (const m of rows(body, "data")) {
+      const name = str(m, "id")
+      if (name != null) {
+        loaded.push({ name, contextLength: num(m, "max_model_len") })
+      }
+    }
+    return { server: { kind, root, version, label: version != null ? `vLLM ${version}` : "vLLM" }, loaded, listed: loaded.map(m => ({ name: m.name })) }
+  }
+  if (kind == "llamacpp") {
+    const props = readJson(`${root}/props`, "")
+    if (props == null || props.kind != "map") {
+      return null
+    }
+    const build = str(props, "build_info")
+    const ctx = num(wirecore.at(props, "default_generation_settings"), "n_ctx")
+    const path = str(props, "model_path")
+    const name = path == null ? null : path.split("\\").join("/").split("/").at(-1)
+    const loaded: LoadedModelTruth[] = name != null && name != "" ? [{ name, contextLength: ctx }] : []
+    return { server: { kind, root, version: build, label: build != null ? `llama.cpp ${build}` : "llama.cpp" }, loaded, listed: loaded.map(m => ({ name: m.name })) }
+  }
+  return null
+}
+
+function localServerProbingOff(): bool uses shell {
+  return localDiscovery.localProbeTargets().length == 0
+}
+
+function probingOffTruth(now: int): LocalServerTruth uses files, shell {
+  const total = availableMemory.totalmem()
+  return { loaded: [], listed: [], runners: [], launchForm: { kind: "unknown", note: "probing is off (MERCURY_LOCAL_PROBE_TARGETS=none): nothing read" }, machine: { platform: localEngineIdentity.nodePlatform(), totalMemoryBytes: total, usableMemoryBytes: total, usableSource: "total memory (probing off)" }, readAtMs: now }
+}
+
+function readLocalMachineTruth(kind: compatWire.LocalServerKind | null, now: int): LocalServerTruth uses files, shell, clock {
+  if (localServerProbingOff()) {
+    return probingOffTruth(now)
+  }
+  const side = readMachineSide(kind)
+  return { loaded: [], listed: [], process: side.process, runners: side.runners, launchForm: side.launchForm, machine: side.machine, readAtMs: now }
+}
+
+function readLocalServerTruth(now: int): LocalServerTruth uses files, shell, network, clock {
+  const targets = localDiscovery.localProbeTargets()
+  if (targets.length == 0) {
+    return probingOffTruth(now)
+  }
+  let facts: ServerFacts | null = null
+  for (const target of targets) {
+    facts = target.kind == "ollama" || target.kind == "openai-compatible" ? readOllama(target.root) : readOther(target.kind, target.root)
+    if (facts != null) {
+      break
+    }
+  }
+  const side = readMachineSide(facts?.server.kind)
+  return { server: facts?.server, loaded: facts?.loaded ?? [], listed: facts?.listed ?? [], process: side.process, runners: side.runners, launchForm: side.launchForm, machine: side.machine, readAtMs: now }
+}
+
+function readMachineSide(kind: compatWire.LocalServerKind | null): MachineSide uses files, shell, clock {
+  const found = readProcessTruth(kind)
+  let launchForm: LaunchFormTruth = { kind: "unknown", note: "set the variables where the server is started" }
+  try {
+    launchForm = readLaunchForm(kind, found.process)
+  } catch (e: Unreadable) {
+    launchForm = { kind: "unknown", note: "the launch form could not be read" }
+  }
+  return { process: found.process, runners: found.runners, launchForm, machine: readMachineTruth(launchForm) }
+}
+
+function defaultMachineTruth(platform: string, totalMemoryBytes: int, availableMemoryBytes: int): MachineTruth {
+  const machine = localFitMachine.machineOf({ ramBytes: totalMemoryBytes, availableRamBytes: availableMemoryBytes }, platform, totalMemoryBytes, "")
+  const gpu = machine.gpu
+  if (gpu != null) {
+    return { platform: machine.platform, totalMemoryBytes: machine.ramBytes, usableMemoryBytes: gpu.usableBytes, usableSource: gpu.source }
+  }
+  if (machine.platform == "linux" || machine.platform == "win32") {
+    return { platform: machine.platform, totalMemoryBytes: machine.ramBytes, usableMemoryBytes: machine.availableRamBytes ?? availableMemoryBytes, usableSource: machine.platform == "linux" ? "free memory (no GPU reading or MemAvailable)" : "available memory (no GPU reading)", usableIsAvailable: true }
+  }
+  return { platform: machine.platform, totalMemoryBytes: machine.ramBytes, usableMemoryBytes: machine.ramUsableBytes, usableSource: "usable memory (no GPU reading)" }
+}
+
+function readMachineTruth(launchForm: LaunchFormTruth): MachineTruth uses files, shell, clock {
+  const local = localFitMachine.readLocalMachineHardware(null)
+  const card = local.gpu
+  let vendor: "nvidia" | "amd" | null = null
+  if (card != null && card.kind == "discrete") {
+    vendor = card.backend == "cuda" ? "nvidia" : "amd"
+  }
+  const logPath = launchForm.logPath
+  if (logPath != null && logPath != "") {
+    const tail = readTail(logPath, LOG_TAIL_BYTES)
+    if (tail != null) {
+      const logged = parseServerLogMemory(tail)
+      const available = logged.availableBytes
+      if (available != null) {
+        return { platform: local.platform, totalMemoryBytes: local.ramBytes, gpu: vendor, usableMemoryBytes: available, usableSource: `the server's own gpu memory line in ${logPath}${logged.library != null ? ` (${logged.library})` : ""}` }
+      }
+    }
+  }
+  if (card != null) {
+    return { platform: local.platform, totalMemoryBytes: local.ramBytes, gpu: vendor, usableMemoryBytes: card.usableBytes, usableSource: card.source }
+  }
+  if (local.platform == "linux") {
+    return { platform: local.platform, totalMemoryBytes: local.ramBytes, gpu: vendor, usableMemoryBytes: availableMemory.freemem(), usableSource: "MemAvailable in /proc/meminfo", usableIsAvailable: true }
+  }
+  return defaultMachineTruth(local.platform, local.ramBytes, availableMemory.freemem())
+}
+
+door function cachedLocalServerTruth(): LocalServerTruth | null {
+  return cached
+}
+
+door function localServerTruthStamp(): int {
+  return stamp
+}
+
+door function keepServerTruth(truth: LocalServerTruth) {
+  cached = truth
+  stamp += 1
+}
+
+door function keepMachineTruth(truth: LocalServerTruth) {
+  machineCached = truth
+  stamp += 1
+}
+
+door function cachedLocalMachineTruth(): LocalServerTruth | null {
+  return cached ?? machineCached
+}
+
+door function freshServerTruth(now: int): LocalServerTruth | null {
+  return cached != null && now - cached.readAtMs < LOCAL_SERVER_TRUTH_TTL_MS ? cached : null
+}
+
+door function freshMachineTruth(now: int): LocalServerTruth | null {
+  if (cached != null && now - cached.readAtMs < LOCAL_SERVER_TRUTH_TTL_MS) {
+    return cached
+  }
+  return machineCached != null && now - machineCached.readAtMs < LOCAL_SERVER_TRUTH_TTL_MS ? machineCached : null
+}
+
+function refreshLocalServerTruth(force: bool, now: int): LocalServerTruth uses files, shell, network, clock {
+  const fresh = force ? null : freshServerTruth(now)
+  if (fresh != null) {
+    return fresh
+  }
+  const truth = readLocalServerTruth(now)
+  keepServerTruth(truth)
+  return truth
+}
+
+function refreshLocalMachineTruth(kind: compatWire.LocalServerKind | null, now: int): LocalServerTruth uses files, shell, clock {
+  const fresh = freshMachineTruth(now)
+  if (fresh != null) {
+    return fresh
+  }
+  const truth = readLocalMachineTruth(kind, now)
+  keepMachineTruth(truth)
+  return truth
+}

@@ -548,3 +548,4 @@ src/models/local-engine/server/projection.ts -> mercury/models/local-engine/serv
 src/models/hosting/bankManifest.ts -> mercury/models/hosting/bankManifest.qk
 src/models/hosting/bank.ts -> mercury/models/hosting/hostBank.qk (NotYet inside: the free space waits for a free-space read in the files door; verifying, sealing and the download script wait for the Bank's actions in fastLoad.ts)
 src/models/hosting/boxBank.ts -> mercury/models/hosting/boxBank.qk (NotYet inside: checking and sealing a bank on a box wait for boxExecution.ts)
+src/models/local-server/localServerTruth.ts -> mercury/models/local-server/localServerTruth.qk (a server on another host is read as discovery reads it, on loopback)

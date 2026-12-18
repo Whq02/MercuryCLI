@@ -164,3 +164,7 @@ function kvCacheBytes(geometry: KvGeometry, window: int, slots: int, cacheType: 
   const local: float = sliding == null ? 0.0 : per * (sliding.kvHeads * (sliding.keyLength + sliding.valueLength) * Math.min(window, sliding.window))
   return Math.round((global + local) * Math.max(1, slots))
 }
+
+function wordChar(c: string): bool {
+  return c != "" && ((c >= "0" && c <= "9") || (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c == "_")
+}
