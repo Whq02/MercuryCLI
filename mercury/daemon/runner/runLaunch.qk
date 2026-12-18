@@ -44,6 +44,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
     ledger.ensured(paths.dirname(gitRoot.style(), record))
     processState.switchSession(pinned)
     runnerPorts.seated(pinned, record, commandLine.text(given, "title") ?? "")
+    sessionStart.runSessionStartHooks(transcriptReader.past(record).history.length > 0 ? "resumed" : "new", pinned, selector)
   }
   const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
   runnerPorts.opened(p)
