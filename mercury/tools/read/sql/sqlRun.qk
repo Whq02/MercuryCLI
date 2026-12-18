@@ -916,6 +916,9 @@ function runCore(core: sqlParse.Core, order: sqlParse.Term[], mut ctx: Ctx, dry:
   if (core.from.length > 0) {
     rel = joined(core.from, ctx, dry)
   }
+  if (!dry && core.from.length == 1) {
+    rel = sqlPlan.scanOrder(core, order, rel, ctx)
+  }
   ctx.scopes = scopes.concat([{ cols: rel.cols, aliases: [] }])
   const width = rel.cols.length
   let items: Expr[] = []

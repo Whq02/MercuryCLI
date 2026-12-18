@@ -1,0 +1,57 @@
+function exists(path: string): bool uses files {
+  const stats = files.stat(path) catch {
+    return false
+  }
+  return stats.size >= 0
+}
+
+function sizeOf(path: string): int uses files {
+  const stats = files.stat(path) catch {
+    return 0
+  }
+  return stats.size
+}
+
+function sqliteQuery(request: readJson.Request): readJson.ReadQueryResult uses files, shell, clock, random fails readJson.QueryFailed {
+  if (readTarget.classifyReadTarget(request.target.source) != "file") {
+    return { content: "", numLines: 0, readSource: true }
+  }
+  const remote = target.isRemotePath(request.target.source)
+  const pathAt = remote ? request.target.source.indexOf("/", request.target.source.indexOf("://") + 3) : 0
+  const parsed = pathAt < 0 ? null : sqliteTargetPreview.parseRichFormatTarget(request.target.source.slice(pathAt))
+  const container = parsed != null && parsed.kind == "sqlite"
+  const source = container ? `${request.target.source.slice(0, pathAt)}${parsed.containerPath}` : request.target.source
+  const parameters = request.target.parameters
+  const table = parameters.get("table") ?? (container && parsed.subtarget != "" ? parsed.subtarget : null)
+  const window = readViewPage.readViewWindow(request)
+  const fetched = readViewSource.withReadViewSource(request, source, false)
+  const file = files.realpath(fetched) catch {
+    fail readJson.QueryFailed { message: `ENOENT: no such file or directory, realpath '${fetched}'` }
+  }
+  const wal = exists(`${file}-wal`) && sizeOf(`${file}-wal`) > 32
+  for (const suffix of ["-wal", "-shm", "-journal"]) {
+    if (exists(`${file}${suffix}`)) {
+      readViewSource.withReadViewSource(request, `${file}${suffix}`, true)
+    }
+  }
+  const privateCopy = wal && !exists(`${file}-shm`) && !remote
+  const style = filesPath.style()
+  const results = paths.join(style, mercuryTempDir.getMercuryTempDir(), "query-results")
+  const job: sqliteQueryProcess.SqliteQueryJob = {
+    file,
+    sql: parameters.get("sql") ?? (table == null ? "SELECT * FROM sqlite_schema" : null),
+    table,
+    where: parameters.get("where") ?? "",
+    order: parameters.get("order") ?? "",
+    offset: window.offset,
+    limit: window.limit,
+    room: max(1, min(request.limits.maxSizeBytes, request.limits.maxTokens * 4) - 2000),
+    artifactDirectory: paths.join(style, results, sqliteQueryProcess.tempName("result-")),
+  }
+  const page = sqliteQueryProcess.runSqliteQuery(job)
+  let headings = [prompts.SQLITE_LIVE_RESULT, `SQL: ${sqliteQueryProcess.jsString(page.sql)}`, `Columns: [${page.columns.map(c => sqliteQueryProcess.jsString(c)).join(",")}]`]
+  if (remote) {
+    headings.push(prompts.SQLITE_REMOTE_COPY)
+  }
+  return readViewPage.readViewPage(request, privateCopy ? "SQLite query · source-mode: private copy of leftover WAL" : "SQLite query", headings, page.rows, window.offset + page.rows.length + (page.more ? 1 : 0), window)
+}

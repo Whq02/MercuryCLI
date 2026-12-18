@@ -1,0 +1,221 @@
+type Cell = sqliteFile.Cell
+
+type Expr = sqlParse.Expr
+
+type Uses = { all: bool, names: string[] }
+
+type Constraint = { name: string, eq: bool }
+
+function lower(s: string): string {
+  return s.toLowerCase()
+}
+
+function ownColumn(e: Expr, alias: string): string {
+  if (e.kind == "paren" && e.args.length == 1) {
+    return ownColumn(e.args[0], alias)
+  }
+  if (e.kind != "column" || (e.table != "" && lower(e.table) != lower(alias))) {
+    return ""
+  }
+  return lower(e.name)
+}
+
+function mentionsColumn(e: Expr): bool {
+  if (e.kind == "column" || e.kind == "star") {
+    return true
+  }
+  if (e.query.length > 0) {
+    return true
+  }
+  return e.args.some(a => mentionsColumn(a))
+}
+
+function collect(e: Expr, mut uses: Uses) {
+  if (e.kind == "column") {
+    uses.names.push(lower(e.name))
+  }
+  if (e.kind == "star") {
+    uses.all = true
+  }
+  for (const a of e.args) {
+    collect(a, uses)
+  }
+  for (const f of e.filter) {
+    collect(f, uses)
+  }
+  for (const t of e.order) {
+    collect(t.expr, uses)
+  }
+  for (const w of e.over) {
+    for (const p of w.partition) {
+      collect(p, uses)
+    }
+    for (const t of w.order) {
+      collect(t.expr, uses)
+    }
+  }
+  for (const q of e.query) {
+    for (const c of q.cores) {
+      for (const column of c.columns) {
+        collect(column.expr, uses)
+      }
+      for (const w of c.where) {
+        collect(w, uses)
+      }
+    }
+  }
+}
+
+function usesOf(core: sqlParse.Core, order: sqlParse.Term[]): Uses {
+  let uses: Uses = { all: false, names: [] }
+  for (const column of core.columns) {
+    if (column.star != "" && column.star != "=") {
+      uses.all = true
+    } else {
+      collect(column.expr, uses)
+    }
+  }
+  for (const list of [core.where, core.group, core.having]) {
+    for (const e of list) {
+      collect(e, uses)
+    }
+  }
+  for (const t of order) {
+    collect(t.expr, uses)
+  }
+  return uses
+}
+
+function terms(e: Expr, mut out: Expr[]) {
+  if (e.kind == "binary" && e.op == "and") {
+    terms(e.args[0], out)
+    terms(e.args[1], out)
+  } else if (e.kind == "paren" && e.args.length == 1) {
+    terms(e.args[0], out)
+  } else {
+    out.push(e)
+  }
+}
+
+function constraints(core: sqlParse.Core, alias: string): Constraint[] {
+  let all: Expr[] = []
+  for (const w of core.where) {
+    terms(w, all)
+  }
+  let out: Constraint[] = []
+  for (const e of all) {
+    if (e.kind == "binary" && ["=", "<", ">", "<=", ">=", "is"].includes(e.op)) {
+      const left = ownColumn(e.args[0], alias)
+      const right = ownColumn(e.args[1], alias)
+      if (left != "" && !mentionsColumn(e.args[1])) {
+        out.push({ name: left, eq: e.op == "=" || e.op == "is" })
+      } else if (right != "" && !mentionsColumn(e.args[0])) {
+        out.push({ name: right, eq: e.op == "=" || e.op == "is" })
+      }
+    } else if (e.kind == "between" && !e.flag) {
+      const name = ownColumn(e.args[0], alias)
+      if (name != "" && !mentionsColumn(e.args[1]) && !mentionsColumn(e.args[2])) {
+        out.push({ name, eq: false })
+      }
+    } else if (e.kind == "in" && !e.flag) {
+      const name = ownColumn(e.args[0], alias)
+      if (name != "" && !e.args.slice(1).some(a => mentionsColumn(a))) {
+        out.push({ name, eq: true })
+      }
+    } else if (e.kind == "isnull" && !e.flag) {
+      const name = ownColumn(e.args[0], alias)
+      if (name != "") {
+        out.push({ name, eq: true })
+      }
+    }
+  }
+  return out
+}
+
+function constrained(list: Constraint[], name: string, eq: bool): bool {
+  return list.some(c => c.name == lower(name) && (c.eq || !eq))
+}
+
+function rowidNames(t: sqlCatalog.Table): string[] {
+  let names = ["rowid", "oid", "_rowid_"]
+  if (t.alias >= 0) {
+    names.push(lower(t.columns[t.alias].name))
+  }
+  return names
+}
+
+function chooseIndex(cat: sqlCatalog.Catalog, t: sqlCatalog.Table, core: sqlParse.Core, order: sqlParse.Term[], alias: string): sqlCatalog.Index | null {
+  const list = constraints(core, alias)
+  let rowids: string[] = []
+  if (!t.withoutRowid) {
+    rowids = rowidNames(t)
+  }
+  if (rowids.some(n => constrained(list, n, true))) {
+    return null
+  }
+  const indexes = sqlPragma.indexesInOrder(cat, t.name).filter(x => !x.partial && !x.cids.includes(-2))
+  let best: sqlCatalog.Index | null = null
+  let bestScore = 0
+  for (const x of indexes) {
+    let eq = 0
+    while (eq < x.columns.length && constrained(list, x.columns[eq], true)) {
+      eq += 1
+    }
+    const range = eq < x.columns.length && constrained(list, x.columns[eq], false)
+    const score = eq * 2 + (range ? 1 : 0)
+    if (score > bestScore) {
+      best = x
+      bestScore = score
+    }
+  }
+  if (best != null && (bestScore >= 2 || !rowids.some(n => constrained(list, n, false)))) {
+    return best
+  }
+  if (best != null) {
+    return null
+  }
+  const uses = usesOf(core, order)
+  if (uses.all) {
+    return null
+  }
+  let covering: sqlCatalog.Index | null = null
+  for (const x of indexes) {
+    if (x.columns.length >= t.columns.length) {
+      continue
+    }
+    const names = x.columns.map(c => lower(c)).concat(rowids)
+    if (uses.names.every(n => names.includes(n)) && (covering == null || x.columns.length < covering.columns.length)) {
+      covering = x
+    }
+  }
+  return covering
+}
+
+function compareRows(a: Cell[], b: Cell[], slots: int[], x: sqlCatalog.Index): int {
+  for (let k = 0; k < slots.length; k += 1) {
+    const c = sqlValue.compare(a[slots[k]], b[slots[k]], x.collations[k])
+    if (c != 0) {
+      return x.desc[k] ? -c : c
+    }
+  }
+  return 0
+}
+
+function scanOrder(core: sqlParse.Core, order: sqlParse.Term[], rel: sqlRun.Rel, ctx: sqlRun.Ctx): sqlRun.Rel {
+  const src = core.from[0]
+  if (src.kind != "table" || (src.schema != "" && lower(src.schema) != "main") || sqlRun.findCte(ctx, src.name) != null) {
+    return rel
+  }
+  const t = sqlCatalog.table(ctx.cat, src.name)
+  if (t == null || t.kind != "table") {
+    return rel
+  }
+  const x = chooseIndex(ctx.cat, t, core, order, src.alias != "" ? src.alias : src.name)
+  if (x == null) {
+    return rel
+  }
+  const slots = x.cids.map(cid => cid == t.alias ? t.columns.length : cid)
+  let rows = rel.rows
+  rows.sort((a, b) => compareRows(a, b, slots, x))
+  return { cols: rel.cols, rows }
+}
