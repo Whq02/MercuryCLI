@@ -6,6 +6,8 @@ type Board = {
   familySel: int,
   keyTail: string,
   keySelect: Select.State,
+  terminalSel: int,
+  terminalError: string,
   reader: keys.Reader,
   previous: compositor.Frame,
   fed: int,
@@ -27,9 +29,17 @@ const FITTING_PATCH: diff.StructuredPatchHunk = { oldStart: 1, newStart: 1, oldL
 
 const GUARDRAILS_TITLE = "Guardrails"
 
-const RAIL_LABELS: Map<string, string> = { theme: "theme", provider: "sign in", "api-key": "key", guardrails: "guardrails", trust: "trust" }
+const TERMINAL_TITLE = "Terminal keys"
 
-const FOOTERS: Map<string, string> = { theme: "\u{2191}\u{2193} preview \u{b7} \u{21b5} keep \u{b7} esc exits", provider: "\u{2191}\u{2193} select \u{b7} \u{21b5} choose \u{b7} s skip \u{b7} esc back", "api-key": "\u{2191}\u{2193} move \u{b7} \u{21b5} select", guardrails: "\u{21b5} continue \u{b7} esc back", trust: "\u{2191}\u{2193} move \u{b7} \u{21b5} select \u{b7} esc exit" }
+const TERMINAL_APPLE_TWEAK = "Mercury can make Option+Enter add a new line and silence Terminal's bell. Yes writes those two keys into Terminal's own settings for every profile, with a backup kept beside them; Terminal needs a restart afterwards."
+
+const TERMINAL_TWEAK = "Mercury can bind Shift+Enter in this terminal so the key adds a new line. Yes writes one keybinding into this terminal's own settings file, with a backup kept beside it."
+
+const TERMINAL_ROWS = ["yes, set it up", "not now; use /keysetup later"]
+
+const RAIL_LABELS: Map<string, string> = { theme: "theme", provider: "sign in", "api-key": "key", guardrails: "guardrails", terminal: "terminal", trust: "trust" }
+
+const FOOTERS: Map<string, string> = { theme: "\u{2191}\u{2193} preview \u{b7} \u{21b5} keep \u{b7} esc exits", provider: "\u{2191}\u{2193} select \u{b7} \u{21b5} choose \u{b7} s skip \u{b7} esc back", "api-key": "\u{2191}\u{2193} move \u{b7} \u{21b5} select", guardrails: "\u{21b5} continue \u{b7} esc back", terminal: "\u{2191}\u{2193} move \u{b7} \u{21b5} select \u{b7} esc back", trust: "\u{2191}\u{2193} move \u{b7} \u{21b5} select \u{b7} esc exit" }
 
 const TICK = 80
 const IDLE = 500
@@ -205,6 +215,38 @@ function guardrailsBody(): string[] {
   ]
 }
 
+function terminalBody(b: Board, inner: int): string[] uses shell, screen {
+  const t = useMercuryTokens.tokens()
+  let lines = [color.bold(TERMINAL_TITLE, t.textPrimary)]
+  for (const line of wrap.lines(environmentEnv.terminalName() == "Apple_Terminal" ? TERMINAL_APPLE_TWEAK : TERMINAL_TWEAK, inner)) {
+    lines.push(color.paint(line, t.textSecondary))
+  }
+  lines.push("")
+  for (let i = 0; i < TERMINAL_ROWS.length; i += 1) {
+    const chosen = i == b.terminalSel
+    lines.push(`${color.paint(chosen ? " \u{25b8} " : "   ", chosen ? t.accent : t.textMuted)}${color.paint(TERMINAL_ROWS[i], chosen ? t.textPrimary : t.textSecondary)}`)
+  }
+  if (b.terminalError != "") {
+    lines.push("")
+    for (const line of wrap.lines(b.terminalError, inner)) {
+      lines.push(color.paint(line, t.warning))
+    }
+  }
+  return lines
+}
+
+function chooseTerminal(mut b: Board) uses files, shell, screen, clock, random {
+  if (b.terminalError != "" || b.terminalSel != 0) {
+    advance(b)
+    return
+  }
+  keysetupCommand.setupTerminal() catch (e: keysetupCommand.SetupFailed) {
+    b.terminalError = `Terminal setup failed (${e.message}) \u{2014} run /keysetup later; press Enter to continue`
+    return
+  }
+  advance(b)
+}
+
 function trustBody(b: Board, inner: int, rows: int): string[] uses files, shell {
   const cwd = filesCwd.getOriginalCwd()
   let lines = [""]
@@ -222,7 +264,7 @@ function paint(mut b: Board) uses files, shell, screen {
   }
   const inner = MercurySetupFrame.innerWidth(columns)
   const id = b.steps[b.index]
-  const body = id == "theme" ? themeBody(b, inner, rows) : id == "provider" ? providerBody(b, inner, rows) : id == "api-key" ? apiKeyCard(b.keySelect, b.keyTail, inner, columns) : id == "guardrails" ? guardrailsBody() : trustBody(b, inner, rows)
+  const body = id == "theme" ? themeBody(b, inner, rows) : id == "provider" ? providerBody(b, inner, rows) : id == "api-key" ? apiKeyCard(b.keySelect, b.keyTail, inner, columns) : id == "guardrails" ? guardrailsBody() : id == "terminal" ? terminalBody(b, inner) : trustBody(b, inner, rows)
   const footer = b.exitKey != "" ? ExitChordNotice.exitChordNoticeText(b.exitKey) : FOOTERS.get(id) ?? ""
   const tag = `${RAIL_LABELS.get(id) ?? id} \u{b7} ${b.index + 1}/${b.steps.length}`
   const placed = MercurySetupFrame.frame("first run", tag, railSteps(b), id == "trust", footer, body, columns, rows)
@@ -324,6 +366,20 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
     }
     return
   }
+  if (id == "terminal") {
+    if (key.name == "up" || key.name == "down") {
+      b.terminalSel = 1 - b.terminalSel
+    } else if (key.name == "enter") {
+      chooseTerminal(b)
+    } else if (key.name == "escape") {
+      if (b.terminalError != "") {
+        advance(b)
+      } else {
+        back(b)
+      }
+    }
+    return
+  }
   if (id == "guardrails") {
     if (key.name == "enter") {
       advance(b)
@@ -377,6 +433,9 @@ function Onboarding(withTrust: bool, onboarding: bool): string uses files, shell
       steps.push("api-key")
     }
     steps.push("guardrails")
+    if (keysetupCommand.shouldOfferTerminalSetup()) {
+      steps.push("terminal")
+    }
   }
   if (withTrust) {
     steps.push("trust")
@@ -393,7 +452,7 @@ function Onboarding(withTrust: bool, onboarding: bool): string uses files, shell
     }
   }
   const now = clock.now()
-  let b: Board = { steps, index: 0, themeSel: selected, trustSel: 0, familySel: 0, keyTail, keySelect: Select.start(keyOptions(), 5, "no", "no"), reader: keys.start(PASTE), previous: compositor.start(), fed: now, exitKey: "", exitUntil: 0, ending: "", depth: compositor.depth() }
+  let b: Board = { steps, index: 0, themeSel: selected, trustSel: 0, familySel: 0, keyTail, keySelect: Select.start(keyOptions(), 5, "no", "no"), terminalSel: 1, terminalError: "", reader: keys.start(PASTE), previous: compositor.start(), fed: now, exitKey: "", exitUntil: 0, ending: "", depth: compositor.depth() }
   paint(b)
   while (b.ending == "") {
     const at = clock.now()
