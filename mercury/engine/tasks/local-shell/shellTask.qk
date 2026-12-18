@@ -74,6 +74,7 @@ function backgroundTask(id: string, capAt: int): bool uses files, shell, clock, 
     return false
   }
   recordLaunch(id, "shell", false)
+  taskExecution.projectShellTask(id, "local_bash")
   return true
 }
 
