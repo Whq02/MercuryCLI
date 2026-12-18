@@ -1,0 +1,140 @@
+type CatalogueEntry = {
+  id: string,
+  label: string,
+  languages: string[],
+  binaries: string[],
+  args: string[],
+  extensionToLanguage: Map<string, string>,
+  rootMarkers: string[],
+  diagnosticsOnly: bool,
+  remedy: string,
+  remedyWin32: string
+}
+
+type CatalogueProbe = { entry: CatalogueEntry, binaryPath: string, binarySource: string, rootMatched: bool }
+
+const SERVER_CATALOGUE: CatalogueEntry[] = [
+  { id: "rust-analyzer", label: "rust-analyzer", languages: ["rust"], binaries: ["rust-analyzer"], args: [], extensionToLanguage: { ".rs": "rust" }, rootMarkers: ["Cargo.toml"], diagnosticsOnly: false, remedy: "rustup component add rust-analyzer (or brew install rust-analyzer)", remedyWin32: "rustup component add rust-analyzer (or the release binary from github.com/rust-lang/rust-analyzer/releases)" },
+  { id: "gopls", label: "gopls", languages: ["go"], binaries: ["gopls"], args: [], extensionToLanguage: { ".go": "go" }, rootMarkers: ["go.mod","go.work"], diagnosticsOnly: false, remedy: "go install golang.org/x/tools/gopls@latest", remedyWin32: "" },
+  { id: "zls", label: "zls (Zig)", languages: ["zig"], binaries: ["zls"], args: [], extensionToLanguage: { ".zig": "zig" }, rootMarkers: ["build.zig"], diagnosticsOnly: false, remedy: "brew install zls (or download from github.com/zigtools/zls)", remedyWin32: "download the prebuilt zls.exe from zigtools.org/zls/install and put it on PATH" },
+  { id: "jdtls", label: "Eclipse JDT LS", languages: ["java"], binaries: ["jdtls"], args: [], extensionToLanguage: { ".java": "java" }, rootMarkers: ["pom.xml","build.gradle","build.gradle.kts",".classpath"], diagnosticsOnly: false, remedy: "brew install jdtls (or download from eclipse.org/jdtls)", remedyWin32: "download a milestone build from download.eclipse.org/jdtls/milestones and put its bin folder (jdtls.bat) on PATH (needs Java 21 and Python 3.9)" },
+  { id: "kotlin-language-server", label: "Kotlin LS", languages: ["kotlin"], binaries: ["kotlin-language-server"], args: [], extensionToLanguage: { ".kt": "kotlin", ".kts": "kotlin" }, rootMarkers: ["build.gradle","build.gradle.kts","settings.gradle","settings.gradle.kts"], diagnosticsOnly: false, remedy: "brew install kotlin-language-server", remedyWin32: "download the release zip from github.com/fwcd/kotlin-language-server/releases and put its bin folder (kotlin-language-server.bat) on PATH" },
+  { id: "csharp", label: "C# LS", languages: ["c-sharp"], binaries: ["csharp-ls","OmniSharp"], args: [], extensionToLanguage: { ".cs": "csharp" }, rootMarkers: ["*.sln","*.csproj"], diagnosticsOnly: false, remedy: "dotnet tool install --global csharp-ls", remedyWin32: "" },
+  { id: "sourcekit-lsp", label: "SourceKit-LSP", languages: ["swift"], binaries: ["sourcekit-lsp"], args: [], extensionToLanguage: { ".swift": "swift" }, rootMarkers: ["Package.swift","*.xcodeproj"], diagnosticsOnly: false, remedy: "ships with Xcode/Swift toolchains (xcrun sourcekit-lsp)", remedyWin32: "ships with the Swift toolchain for Windows (winget install --id Swift.Toolchain -e --source winget; swift.org/install/windows)" },
+  { id: "ruby-lsp", label: "Ruby LSP", languages: ["ruby"], binaries: ["ruby-lsp","solargraph"], args: [], extensionToLanguage: { ".rb": "ruby", ".rake": "ruby" }, rootMarkers: ["Gemfile"], diagnosticsOnly: false, remedy: "gem install ruby-lsp", remedyWin32: "" },
+  { id: "intelephense", label: "Intelephense (PHP)", languages: ["php"], binaries: ["intelephense"], args: ["--stdio"], extensionToLanguage: { ".php": "php" }, rootMarkers: ["composer.json"], diagnosticsOnly: false, remedy: "npm i -g intelephense", remedyWin32: "" },
+  { id: "lua-language-server", label: "Lua LS", languages: ["lua"], binaries: ["lua-language-server"], args: [], extensionToLanguage: { ".lua": "lua" }, rootMarkers: [".luarc.json","init.lua"], diagnosticsOnly: false, remedy: "brew install lua-language-server", remedyWin32: "scoop install lua-language-server" },
+  { id: "bash-language-server", label: "Bash LS", languages: ["bash"], binaries: ["bash-language-server"], args: ["start"], extensionToLanguage: { ".sh": "shellscript", ".bash": "shellscript" }, rootMarkers: [], diagnosticsOnly: false, remedy: "npm i -g bash-language-server", remedyWin32: "" },
+  { id: "yaml-language-server", label: "YAML LS", languages: ["yaml"], binaries: ["yaml-language-server"], args: ["--stdio"], extensionToLanguage: { ".yaml": "yaml", ".yml": "yaml" }, rootMarkers: [], diagnosticsOnly: false, remedy: "npm i -g yaml-language-server", remedyWin32: "" },
+  { id: "marksman", label: "Marksman (Markdown)", languages: ["markdown"], binaries: ["marksman"], args: ["server"], extensionToLanguage: { ".md": "markdown" }, rootMarkers: [], diagnosticsOnly: false, remedy: "brew install marksman", remedyWin32: "download marksman-windows.exe from github.com/artempyanykh/marksman/releases, rename it marksman.exe and put it on PATH" },
+  { id: "terraform-ls", label: "Terraform LS", languages: ["terraform","hcl"], binaries: ["terraform-ls"], args: ["serve"], extensionToLanguage: { ".tf": "terraform", ".tfvars": "terraform-vars" }, rootMarkers: ["*.tf"], diagnosticsOnly: false, remedy: "brew install hashicorp/tap/terraform-ls", remedyWin32: "download the windows zip from releases.hashicorp.com/terraform-ls and put terraform-ls.exe on PATH" },
+  { id: "docker-langserver", label: "Dockerfile LS", languages: ["dockerfile"], binaries: ["docker-langserver"], args: ["--stdio"], extensionToLanguage: { ".dockerfile": "dockerfile" }, rootMarkers: ["Dockerfile"], diagnosticsOnly: false, remedy: "npm i -g dockerfile-language-server-nodejs", remedyWin32: "" },
+  { id: "elixir-ls", label: "Elixir LS", languages: ["elixir"], binaries: ["elixir-ls","language_server.sh","language_server"], args: [], extensionToLanguage: { ".ex": "elixir", ".exs": "elixir" }, rootMarkers: ["mix.exs"], diagnosticsOnly: false, remedy: "brew install elixir-ls", remedyWin32: "download the release zip from github.com/elixir-lsp/elixir-ls/releases and put its folder (language_server.bat) on PATH" },
+  { id: "helm-ls", label: "Helm LS", languages: ["helm"], binaries: ["helm_ls"], args: ["serve"], extensionToLanguage: { ".tpl": "helm" }, rootMarkers: ["Chart.yaml"], diagnosticsOnly: false, remedy: "brew install helm-ls", remedyWin32: "scoop install extras/helm-ls (or add the bucket first: scoop bucket add extras)" },
+  { id: "vue", label: "Vue LS", languages: ["vue"], binaries: ["vue-language-server","vls"], args: ["--stdio"], extensionToLanguage: { ".vue": "vue" }, rootMarkers: ["package.json"], diagnosticsOnly: false, remedy: "npm i -g @vue/language-server", remedyWin32: "" },
+  { id: "svelte", label: "Svelte LS", languages: ["svelte"], binaries: ["svelteserver"], args: ["--stdio"], extensionToLanguage: { ".svelte": "svelte" }, rootMarkers: ["package.json"], diagnosticsOnly: false, remedy: "npm i -g svelte-language-server", remedyWin32: "" },
+  { id: "astro", label: "Astro LS", languages: ["astro"], binaries: ["astro-ls"], args: ["--stdio"], extensionToLanguage: { ".astro": "astro" }, rootMarkers: ["package.json"], diagnosticsOnly: false, remedy: "npm i -g @astrojs/language-server", remedyWin32: "" },
+  { id: "tailwind", label: "Tailwind CSS LS", languages: ["tailwindcss"], binaries: ["tailwindcss-language-server"], args: ["--stdio"], extensionToLanguage: { ".css": "css" }, rootMarkers: ["tailwind.config.js","tailwind.config.ts"], diagnosticsOnly: false, remedy: "npm i -g @tailwindcss/language-server", remedyWin32: "" },
+  { id: "powershell-editor-services", label: "PowerShell Editor Services", languages: ["powershell"], binaries: ["pwsh"], args: ["-NoLogo","-NoProfile","-NonInteractive","-Command","Import-Module PowerShellEditorServices; Start-EditorServices -Stdio -HostName mercury -HostProfileId mercury -HostVersion 1.0.0 -BundledModulesPath (Split-Path (Get-Module PowerShellEditorServices).ModuleBase -Parent) -LogPath ([System.IO.Path]::GetTempPath()) -SessionDetailsPath (Join-Path ([System.IO.Path]::GetTempPath()) 'mercury-powershell-editor-services.json')"], extensionToLanguage: { ".ps1": "powershell", ".psm1": "powershell", ".psd1": "powershell" }, rootMarkers: ["*.ps1","*.psm1","*.psd1"], diagnosticsOnly: false, remedy: "download the PowerShellEditorServices release zip (github.com/PowerShell/PowerShellEditorServices/releases) and unpack it into a folder on PSModulePath (requires PowerShell 7 / pwsh)", remedyWin32: "" },
+  { id: "haskell-language-server", label: "Haskell LS", languages: ["haskell"], binaries: ["haskell-language-server-wrapper","haskell-language-server"], args: ["--lsp"], extensionToLanguage: { ".hs": "haskell", ".lhs": "haskell" }, rootMarkers: ["stack.yaml","cabal.project","hie.yaml","package.yaml","*.cabal"], diagnosticsOnly: false, remedy: "ghcup install hls", remedyWin32: "" },
+  { id: "ocamllsp", label: "OCaml LSP", languages: ["ocaml"], binaries: ["ocamllsp"], args: [], extensionToLanguage: { ".ml": "ocaml", ".mli": "ocaml.interface" }, rootMarkers: ["dune-project","dune-workspace","*.opam"], diagnosticsOnly: false, remedy: "opam install ocaml-lsp-server", remedyWin32: "" },
+  { id: "metals", label: "Metals (Scala)", languages: ["scala"], binaries: ["metals"], args: [], extensionToLanguage: { ".scala": "scala", ".sc": "scala", ".sbt": "scala" }, rootMarkers: ["build.sbt","build.sc","build.mill",".scala-build"], diagnosticsOnly: false, remedy: "cs install metals (or brew install coursier/formulas/coursier)", remedyWin32: "cs install metals (or the Windows installer at get-coursier.io/docs/cli-installation)" },
+  { id: "nil", label: "nil (Nix)", languages: ["nix"], binaries: ["nil"], args: [], extensionToLanguage: { ".nix": "nix" }, rootMarkers: ["flake.nix","default.nix","shell.nix"], diagnosticsOnly: false, remedy: "nix profile install nixpkgs#nil", remedyWin32: "see github.com/oxalica/nil — no Windows install command documented (nix runs on Windows under WSL)" },
+  { id: "dart", label: "Dart analysis server", languages: ["dart"], binaries: ["dart"], args: ["language-server","--protocol=lsp"], extensionToLanguage: { ".dart": "dart" }, rootMarkers: ["pubspec.yaml"], diagnosticsOnly: false, remedy: "ships with the Dart SDK (dart.dev/get-dart) and Flutter (docs.flutter.dev/get-started)", remedyWin32: "ships with the Dart SDK (winget install --id Google.DartSDK -e; dart.dev/get-dart) and Flutter (docs.flutter.dev/get-started)" },
+  { id: "gleam", label: "Gleam LS", languages: ["gleam"], binaries: ["gleam"], args: ["lsp"], extensionToLanguage: { ".gleam": "gleam" }, rootMarkers: ["gleam.toml"], diagnosticsOnly: false, remedy: "brew install gleam (or gleam.run/getting-started/installing)", remedyWin32: "winget install --id Gleam.Gleam (or scoop install main/gleam)" },
+  { id: "prisma-language-server", label: "Prisma LS", languages: ["prisma"], binaries: ["prisma-language-server"], args: ["--stdio"], extensionToLanguage: { ".prisma": "prisma" }, rootMarkers: ["schema.prisma","prisma"], diagnosticsOnly: false, remedy: "npm i -g @prisma/language-server", remedyWin32: "" },
+  { id: "clojure-lsp", label: "Clojure LSP", languages: ["clojure"], binaries: ["clojure-lsp"], args: [], extensionToLanguage: { ".clj": "clojure", ".cljs": "clojure", ".cljc": "clojure", ".edn": "clojure" }, rootMarkers: ["deps.edn","project.clj","shadow-cljs.edn","bb.edn"], diagnosticsOnly: false, remedy: "brew install clojure-lsp/brew/clojure-lsp-native", remedyWin32: "scoop install clojure-lsp (or add the bucket first: scoop bucket add scoop-clojure https://github.com/littleli/scoop-clojure)" },
+  { id: "julia-language-server", label: "Julia LS", languages: ["julia"], binaries: ["julia"], args: ["--startup-file=no","--history-file=no","-e","using LanguageServer; runserver()"], extensionToLanguage: { ".jl": "julia" }, rootMarkers: ["Project.toml","JuliaProject.toml"], diagnosticsOnly: false, remedy: "use julia -e 'using Pkg; Pkg.add(\"LanguageServer\")' (from the Julia SDK at julialang.org/downloads)", remedyWin32: "" },
+  { id: "kotlin-lsp", label: "Kotlin LSP", languages: ["kotlin"], binaries: ["kotlin-lsp"], args: ["--stdio"], extensionToLanguage: { ".kt": "kotlin", ".kts": "kotlin" }, rootMarkers: ["build.gradle","build.gradle.kts","settings.gradle","settings.gradle.kts"], diagnosticsOnly: false, remedy: "brew install JetBrains/utils/kotlin-lsp (or the Kotlin/kotlin-lsp release zip)", remedyWin32: "download the standalone zip from github.com/Kotlin/kotlin-lsp/releases and put its folder (kotlin-lsp.cmd) on PATH" },
+  { id: "phpactor", label: "Phpactor (PHP)", languages: ["php"], binaries: ["phpactor"], args: ["language-server"], extensionToLanguage: { ".php": "php" }, rootMarkers: ["composer.json"], diagnosticsOnly: false, remedy: "brew install phpactor (or the phpactor.phar release)", remedyWin32: "see phpactor.readthedocs.io — no Windows install command documented (Windows users need WSL)" },
+  { id: "expert", label: "Expert (Elixir)", languages: ["elixir"], binaries: ["expert"], args: ["--stdio"], extensionToLanguage: { ".ex": "elixir", ".exs": "elixir" }, rootMarkers: ["mix.exs"], diagnosticsOnly: false, remedy: "download the expert binary for your platform from github.com/elixir-lang/expert/releases and put it on PATH", remedyWin32: "" }
+]
+
+function remedyFor(entry: CatalogueEntry): string uses files {
+  return files.system() == "windows" && entry.remedyWin32 != "" ? entry.remedyWin32 : entry.remedy
+}
+
+function listCwdEntries(cwd: string): string[] uses files {
+  try {
+    let names: string[] = []
+    for (const entry of files.list(cwd)) {
+      names.push(entry.name)
+    }
+    return names
+  } catch (e: FileError) {
+    return []
+  }
+}
+
+function markerMatches(markers: string[], cwdEntries: string[]): bool {
+  if (markers.length == 0) {
+    return true
+  }
+  for (const marker of markers) {
+    if (marker.startsWith("*.")) {
+      const suffix = marker.slice(1)
+      for (const e of cwdEntries) {
+        if (e.endsWith(suffix)) {
+          return true
+        }
+      }
+    } else if (cwdEntries.includes(marker)) {
+      return true
+    }
+  }
+  return false
+}
+
+function resolveBinary(entry: CatalogueEntry, cwd: string): string[] uses files, shell {
+  const platform = files.system()
+  for (const bin of entry.binaries) {
+    for (const spelling of programs.spawnableCommandSpellings(bin, platform)) {
+      const local = paths.join(filesPath.style(), cwd, `node_modules/.bin/${spelling}`)
+      if (filesFile.pathExists(local)) {
+        return [local, "project-local"]
+      }
+    }
+  }
+  const path = shell.env("PATH") ?? ""
+  for (const bin of entry.binaries) {
+    const found = programs.resolveProgramInPath(bin, path, platform)
+    if (found != null) {
+      return [found, "path"]
+    }
+  }
+  return []
+}
+
+function probeCatalogueEntry(entry: CatalogueEntry, cwd: string, cwdEntries: string[], whenRootMatched: bool): CatalogueProbe uses files, shell {
+  const rootMatched = markerMatches(entry.rootMarkers, cwdEntries)
+  if (whenRootMatched && !rootMatched) {
+    return { entry, binaryPath: "", binarySource: "", rootMatched }
+  }
+  const bin = resolveBinary(entry, cwd)
+  if (bin.length == 0) {
+    return { entry, binaryPath: "", binarySource: "", rootMatched }
+  }
+  return { entry, binaryPath: bin[0], binarySource: bin[1], rootMatched }
+}
+
+function catalogueServerConfigs(cwd: string): builtinServers.Named[] uses files, shell {
+  if (!mercuryLsp.mercuryLspEnabled()) {
+    return []
+  }
+  const cwdEntries = listCwdEntries(cwd)
+  let out: builtinServers.Named[] = []
+  for (const entry of SERVER_CATALOGUE) {
+    const probe = probeCatalogueEntry(entry, cwd, cwdEntries, true)
+    if (probe.binaryPath == "" || !probe.rootMatched) {
+      continue
+    }
+    let config = lspTypes.blank(probe.binaryPath, entry.args, entry.extensionToLanguage, "mercury-catalogue")
+    config.workspaceFolder = cwd
+    config.startupTimeout = 30000
+    config.maxRestarts = 2
+    config.rootMarkers = entry.rootMarkers
+    config.diagnosticsOnly = entry.diagnosticsOnly
+    out.push({ name: `catalogue:${entry.id}`, config })
+  }
+  return out
+}

@@ -286,9 +286,11 @@ function converse(target: route.Target, selector: string, record: string, settin
     }
     const delivered = useChatSession.single(target, selector, !request.asking, message, record, setting)
     dapActor.reap()
+    lspActor.reap()
     return delivered
   }
   const status = Chat.run(target, selector, !request.asking, record, setting, "")
   dapActor.reap()
+  lspActor.reap()
   return status
 }

@@ -34,7 +34,7 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
   if (answer.debuggee != "") {
     output.set("debuggee", answer.debuggee)
   }
-  return { kind: "result", id: use.id, text: answer.result, failed: false, toolUseResult: output }
+  return { kind: "result", id: use.id, text: answer.result, failed: answer.outcome == "failed", toolUseResult: output }
 }
 
 function manualIn(history: dialog.Turn[], results: dialog.Part[]): bool {

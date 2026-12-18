@@ -1,0 +1,118 @@
+const MERCURY_RUFF_SERVER_NAME = "mercury-ruff"
+const RUFF_SERVER_FLOOR = [0, 5, 3]
+const VERSION_TIMEOUT_MS = 8000
+
+type RuffProbe = { available: bool, ruffPath: string, source: string, version: string, reason: string }
+
+let versions: Map<string, string> = new Map()
+
+function versionAtLeast(v: string, floor: int[]): bool {
+  const parts = v.split(".")
+  for (let i = 0; i < 3; i += 1) {
+    const n = i < parts.length ? parseInt(parts[i]) ?? 0 : 0
+    if (n != floor[i]) {
+      return n > floor[i]
+    }
+  }
+  return true
+}
+
+door function readVersion(bin: string): string uses shell {
+  const held = versions.get(bin)
+  if (held != null) {
+    return held
+  }
+  let answer = ""
+  try {
+    const out = shell.run(`${shellQuote.quote([bin])} --version </dev/null`, VERSION_TIMEOUT_MS)
+    let version = out.stdout.trim()
+    if (version.startsWith("ruff")) {
+      version = version.slice(4).trimStart()
+    }
+    answer = out.code != 0 ? `!${prompts.lspRuffVersionFailed(`exit ${out.code}`)}` : version == "" ? `!${prompts.lspRuffVersionFailed("no output")}` : version
+  } catch (e: shell.TimedOut) {
+    answer = `!${prompts.lspRuffVersionFailed("timed out")}`
+  }
+  versions.set(bin, answer)
+  return answer
+}
+
+function venvPython(dir: string): string uses files {
+  return files.system() == "windows" ? paths.join("windows", dir, "Scripts/python.exe") : paths.join("posix", dir, "bin/python")
+}
+
+function findRuff(cwd: string): RuffProbe | null uses files, shell {
+  const onPath = programs.resolveProgramInPath("ruff", shell.env("PATH") ?? "", files.system())
+  if (onPath != null) {
+    return { available: true, ruffPath: onPath, source: "path", version: "", reason: "" }
+  }
+  const root = pyrightLane.findPythonProjectRoot(cwd)
+  let candidates: string[][] = []
+  const active = shell.env("VIRTUAL_ENV") ?? ""
+  if (active != "") {
+    candidates.push([venvPython(active), "active-venv"])
+  }
+  const conda = shell.env("CONDA_PREFIX") ?? ""
+  if (conda != "") {
+    candidates.push([venvPython(conda), "conda"])
+  }
+  for (const name of [".venv", "venv"]) {
+    const dir = paths.join(filesPath.style(), root, name)
+    if (filesFile.pathExists(dir)) {
+      candidates.push([venvPython(dir), "project-venv"])
+    }
+  }
+  for (const pair of candidates) {
+    const beside = paths.join(filesPath.style(), paths.dirname(filesPath.style(), pair[0]), "ruff")
+    if (programs.isExecutableFile(beside)) {
+      return { available: true, ruffPath: beside, source: pair[1], version: "", reason: "" }
+    }
+  }
+  return null
+}
+
+function ruffInstallWords(): string uses files {
+  const anywhere = "pipx install ruff · uv tool install ruff"
+  if (files.system() == "macos") {
+    return `brew install ruff · ${anywhere}`
+  }
+  if (files.system() == "windows") {
+    return `winget install astral-sh.ruff · ${anywhere}`
+  }
+  return anywhere
+}
+
+function probeRuff(cwd: string): RuffProbe uses files, shell {
+  const found = findRuff(cwd)
+  if (found == null) {
+    return { available: false, ruffPath: "", source: "", version: "", reason: prompts.lspNoRuff(ruffInstallWords()) }
+  }
+  let probe = found
+  const version = readVersion(found.ruffPath)
+  if (version.startsWith("!")) {
+    probe.available = false
+    probe.reason = version.slice(1)
+    return probe
+  }
+  probe.version = version
+  if (!versionAtLeast(version, RUFF_SERVER_FLOOR)) {
+    probe.available = false
+    probe.reason = prompts.lspRuffTooOld(version)
+  }
+  return probe
+}
+
+function builtinRuffServer(cwd: string): builtinServers.Named[] uses files, shell {
+  if (!pyrightLane.mercuryLspPythonEnabled()) {
+    return []
+  }
+  const probe = probeRuff(cwd)
+  if (!probe.available) {
+    return []
+  }
+  let config = lspTypes.blank(probe.ruffPath, ["server"], { ".py": "python" }, "mercury-builtin")
+  config.workspaceFolder = pyrightLane.findPythonProjectRoot(cwd)
+  config.startupTimeout = 15000
+  config.maxRestarts = 2
+  return [{ name: MERCURY_RUFF_SERVER_NAME, config }]
+}

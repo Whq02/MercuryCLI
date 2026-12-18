@@ -1584,6 +1584,170 @@ const LSP_MOVE_FILE_SEARCH_HINT = "move or rename a file or directory and update
 const LSP_CODE_ACTION_SEARCH_HINT = "extract, inline, change parameters, or list and apply code actions"
 const LSP_FORMAT_SEARCH_HINT = "format a file or a range of its lines, or organize its imports, through the language server"
 const LSP_REQUEST_SEARCH_HINT = "send one raw language-server protocol request and read the raw answer"
+const NO_LSP_SERVERS_CONFIGURED = "No LSP servers are configured for this workspace."
+const LSP_CHECK_NEEDS_PATH = "check needs a non-empty project path. Use \".\" for the current directory. Nothing ran."
+const LSP_DIAGNOSTICS_CURSOR_NEEDS_PATHS = "A diagnostics cursor needs the same paths as the earlier call."
+const LSP_DIAGNOSTICS_NEEDS_PATHS = "diagnostics requires paths (files or directories) or filePath for one file; neither was given. Example: {\"operation\":\"diagnostics\",\"paths\":[\"/absolute/path/a.ts\",\"/absolute/path/src\"]}. Nothing was sent to a language server."
+const LSP_DOCUMENT_SYMBOL_NEEDS_FILE = "documentSymbol reads filePath, which is missing. Example: {\"operation\":\"documentSymbol\",\"filePath\":\"/absolute/path/file.ts\"}. Nothing was sent to a language server."
+const LSP_DOCUMENT_SYMBOLS_HEAD = "Document symbols:"
+const LSP_FORMAT_NEEDS_BOTH = "LspFormat formats lines line through endLine: give both, or neither to format the whole file. Nothing was sent to a language server."
+const LSP_FORMAT_ORGANIZE_WHOLE_FILE = "organizeImports works on the whole file; drop line and endLine. Nothing was sent to a language server."
+const LSP_FOUND_ONE_REFERENCE = "Found 1 reference:"
+const LSP_IMPACT_NEEDS_PATHS = "impact needs non-empty file paths. Omit both filePath and paths to use transaction changes."
+const LSP_IMPACT_ONE_SYMBOL = "For one symbol give filePath, line and character without paths."
+const LSP_MOVE_FILE_SAME_PATH = "newPath is the same path as filePath; give the new location. Nothing was moved."
+const LSP_NO_CALL_HIERARCHY_ITEM = "No call-hierarchy item found at this position."
+const LSP_NO_DEFINITION = "No definition found. The cursor may not be on a symbol, or the definition may be in an external library that is not indexed."
+const LSP_NO_DOCUMENT_SYMBOLS = "No symbols found. The file may be empty, the server may not support document symbols, or the file may not be indexed yet."
+const LSP_NO_HOVER = "No hover information available. The cursor may not be on a symbol, or the server may not provide hover for this position."
+const LSP_NO_INCOMING_CALLS = "No incoming calls: nothing in the indexed workspace calls this symbol."
+const LSP_NO_OUTGOING_CALLS = "No outgoing calls: this symbol calls nothing the server can resolve."
+const LSP_NO_REFERENCES = "No references found. The symbol may have no usages, or the workspace may not be fully indexed yet."
+const LSP_NO_WORKSPACE_SYMBOLS = "No symbols found in the workspace. The workspace may be empty or indexing may not have completed."
+const LSP_PURPOSE_RENAME = "to write the rename"
+const LSP_PURPOSE_SAME_CHANGE = "to apply the same change"
+const LSP_RAW_APPLY_EDIT = "a server→client request — a client cannot send it"
+const LSP_RAW_EXECUTE_COMMAND = "it runs a server-side command that can edit the workspace outside the transaction — use LspCodeAction with apply: true"
+const LSP_RAW_USE_CODE_ACTION = "use LspCodeAction — resolved edits ride the apply transaction"
+const LSP_RAW_USE_FORMAT = "use LspFormat"
+const LSP_RAW_USE_MOVE_FILE = "use LspMoveFile — the move and its import edits ride one transaction"
+const LSP_RAW_USE_RENAME = "use LspRename — its result rides the drift-safe apply transaction"
+const LSP_STATUS_CLAIMS_FILE = " · claims this file"
+const LSP_STATUS_NO_CAPABILITIES_YET = "    capabilities: (none until running)"
+const LSP_UNKNOWN_LOCATION = "<unknown location>"
+const LSP_WORKSPACE_SYMBOL_NEEDS_QUERY = "workspaceSymbol requires a non-empty query (a symbol name or substring). Example: {\"operation\":\"workspaceSymbol\",\"query\":\"parseConfig\"}. Nothing was sent to a language server."
+function lspAbortedBeforeCommit(kind: string): string { return `Apply aborted before commit (${kind}); nothing was written.` }
+function lspApplied(lead: string, edits: int, fileCount: int, fileLines: string, note: string): string { return `${lead}Applied ${edits} edit(s) across ${fileCount} file(s):\n${fileLines}\n${note}` }
+function lspAppliedSyncUnconfirmed(lead: string, failures: string, note: string): string { return `${lead}Applied, but the language-server sync did not confirm: ${failures}. The files ARE written; the language servers' view is unconfirmed — diagnostics may lag until the next edit.\n${note}` }
+function lspAppliedWithErrors(added: int, errors: int): string { return `Applied with ${added > 0 ? `${added} new error(s)` : `${errors} error(s) reported`}. Use /rewind to undo the change.\n` }
+function lspApplyAborted(reason: string): string { return `Apply aborted: ${reason}; nothing was written.` }
+function lspApplyFailedRestored(reason: string): string { return `Apply FAILED: ${reason}. The original contents were restored and verified by reread; nothing remains changed.` }
+function lspApplyIndeterminate(reason: string, diverged: string, landed: string): string { return `Apply INDETERMINATE: ${reason}. Diverged: ${diverged != "" ? diverged : "(none listed)"}; landed: ${landed != "" ? landed : "(none)"}. Re-read these files before relying on their contents.` }
+function lspApplyNeedsPlan(unread: string, preview: string): string { return `Apply needs a plan or current read coverage for:\n${unread}\n${preview}` }
+function lspApplyRefused(lines: string): string { return `Apply refused — nothing written:\n${lines}\nApprove the requested file edits or adjust permission rules, then apply again.` }
+function lspArmPythonLanes(reasons: string): string { return `Arm the Python lanes: ${reasons}` }
+function lspBridgeDisabled(tool: string): string { return `The ${tool} operation requires the IDE bridge, which is disabled (MERCURY_LSP is off).` }
+function lspCannotAccess(filePath: string, why: string): string { return `Cannot access ${filePath}: ${why}. Nothing was sent to a language server.` }
+function lspCauseAndRemedy(cause: string, remedy: string): string { return `${cause}. What helps: ${remedy}.` }
+function lspClean(display: string, provenance: string): string { return `No diagnostics — ${display} is clean. ${provenance}` }
+function lspCouldNotSync(display: string, why: string): string { return `could not sync ${display}: ${why}` }
+function lspCreatedFile(display: string, lines: int): string { return `${display} (new file, ${lines} line(s))` }
+function lspCreates(list: string): string { return `Creates ${list}.` }
+function lspDefinedIn(location: string): string { return `Defined in ${location}` }
+function lspDeniedByRule(display: string): string { return `${display}: denied by a rule` }
+function lspDiagnosticsFound(count: int, errors: int, warnings: int, provenance: string, lines: string): string { return `${count} diagnostics (${errors} errors, ${warnings} warnings) ${provenance}:\n${lines}` }
+function lspDiagnosticsIndeterminate(display: string, detail: string): string { return `Diagnostics are indeterminate for ${display}: ${detail} — nothing can be claimed about this file.` }
+function lspDidNotAnswerDiagnostic(title: string, cause: string): string { return `${title} did not answer textDocument/diagnostic: ${cause}` }
+function lspDidNotStart(title: string, cause: string): string { return `${title} did not start: ${cause}` }
+function lspDiskDrift(display: string): string { return `Apply aborted: disk drift detected at ${display} — the file changed after the edit was computed; nothing was written. Re-run the operation against the current contents.` }
+function lspEditDidNotStabilize(rounds: int): string { return `the edit did not stabilize after ${rounds} rounds — the server kept widening the touched-file set; nothing was written` }
+function lspFileTooLarge(megabytes: string): string { return `File is too large for language-server analysis (${megabytes} MB; the limit is 10 MB).` }
+function lspFileTooLargeToSync(megabytes: int): string { return `file too large for LSP analysis (${megabytes}MB exceeds 10MB limit)` }
+function lspFormatEndBeforeStart(endLine: int, line: int): string { return `endLine (${endLine}) comes before line (${line}); the range is line through endLine. Nothing was sent to a language server.` }
+function lspFoundCalls(count: int, label: string): string { return `Found ${count} ${label}:` }
+function lspFoundDefinitions(count: int): string { return `Found ${count} definitions:` }
+function lspFoundReferences(count: int, fileCount: int): string { return `Found ${count} references in ${fileCount} ${fileCount == 1 ? "file" : "files"}:` }
+function lspFoundSymbols(count: int): string { return `Found ${count} ${count == 1 ? "symbol" : "symbols"}:` }
+function lspHoverAt(line: int, character: int, text: string): string { return `Hover information at line ${line}, character ${character}:\n\n${text}` }
+function lspInstallClangd(command: string): string { return `Install clangd (${command}) and supply compile_commands.json.` }
+function lspInstallOneOf(list: string): string { return `Install ${list}.` }
+function lspIsDirectory(filePath: string, what: string): string { return `${filePath} is a directory; ${what} reads one file. Nothing was sent to a language server.` }
+function lspMoreDefinitions(count: int): string { return `${count} more definitions.` }
+function lspMoreDiagnosticsOmitted(count: int): string { return `${count} more diagnostics omitted.` }
+function lspMoreReferences(count: int): string { return `${count} more references.` }
+function lspMoreTypeDefinitions(count: int): string { return `${count} more type definitions.` }
+function lspMoveFileMissing(filePath: string): string { return `${filePath} does not exist; LspMoveFile moves an existing file or directory. Nothing was moved.` }
+function lspNoAccess(syscall: string, path: string): string { return `EACCES: permission denied, ${syscall} '${path}'` }
+function lspNoBaseMapping(operation: string): string { return `No base LSP method mapping for operation: ${operation}` }
+function lspNoDiagnosticsPartly(display: string, provenance: string): string { return `No diagnostics from the servers that reported on ${display}; not every server that claims it reported, so it is not known to be clean. ${provenance}` }
+function lspNoHeldSnapshot(abs: string): string { return `no held snapshot for ${abs}` }
+function lspNoServerConfigured(note: string): string { return `No language server is configured in this session; LspRead serverStatus lists what is available.${note}` }
+function lspNoServerCovers(extension: string): string { return `No built-in or catalogued server covers '${extension}' — add one via MERCURY_LSP_SERVERS or an extension that contributes a language server.` }
+function lspNoSuchFile(syscall: string, path: string): string { return `ENOENT: no such file or directory, ${syscall} '${path}'` }
+function lspNoSymbolsFor(query: string): string { return `No symbols found for "${query}" (the server returned no result).` }
+function lspNotBuiltYet(operation: string, waits: string): string { return `${operation} is not built yet — waits for ${waits}` }
+function lspNotChecked(display: string, what: string, remedy: string): string { return `${display} was not checked: ${what}.${remedy != "" ? ` What helps: ${remedy}.` : ""}` }
+function lspNotCheckedPushOnly(display: string, names: string, one: bool): string { return `${display} was not checked: ${names} publish${one ? "es" : ""} diagnostics instead of answering requests, and no report for this file arrived within 5 s. Their reports reach the conversation on their own when they publish.` }
+function lspNotCheckedUnclaimed(display: string, extension: string, remedy: string): string { return `${display} was not checked: no language server claims '${extension}' files in this session — ${remedy}` }
+function lspNotFullyChecked(list: string): string { return `Not fully checked: ${list}. Verify with a project check.` }
+function lspNothingToWrite(operation: string): string { return `Nothing to write: the ${operation} leaves every file exactly as it is.` }
+function lspNotReadOperation(op: string): string { return `${op} is not an LspRead operation. LspRead answers goToDefinition, findReferences, hover, goToImplementation, typeDefinition, incomingCalls, outgoingCalls, documentSymbol, workspaceSymbol, diagnostics, check, impact and serverStatus; renaming, moving, code actions, formatting and raw requests are LspRename, LspMoveSymbol, LspMoveFile, LspCodeAction, LspFormat and LspRequest.` }
+function lspNotRegularFile(filePath: string): string { return `${filePath} is not a regular file. Nothing was sent to a language server.` }
+function lspNoTypeDefinition(display: string, line: int, character: int): string { return `No type definition found at ${display}:${line}:${character}.` }
+function lspNoTypeDefinitionSupport(display: string): string { return `The language server for ${display} does not support typeDefinition.` }
+function lspOperationFailed(operation: string, message: string): string { return `The ${operation} operation failed: ${message}` }
+function lspPlannedCreateExists(display: string): string { return `${display} already exists — the service planned to create it; name a file that does not exist or an existing module to move into` }
+function lspPositionArgumentsMissing(op: string, missing: string): string { return `${op} requires filePath, line and character (1-based symbol position, as Read shows it); missing: ${missing}. Example: {"operation":"${op}","filePath":"/absolute/path/file.ts","line":12,"character":8}. Nothing was sent to a language server.` }
+function lspPostApplyDiagnostics(errors: int, warnings: int): string { return `Post-apply diagnostics: ${errors} error(s), ${warnings} warning(s).` }
+function lspPostApplyDiagnosticsAcross(errors: int, warnings: int, fileCount: int): string { return `Post-apply diagnostics: ${errors} error(s), ${warnings} warning(s) reported across ${fileCount} file(s).` }
+function lspPostApplyState(state: string): string { return `post-apply diagnostics ${state} — verify the change with a real check.` }
+function lspPreviewFailed(operation: string, reason: string): string { return `${operation} failed: ${reason}; nothing was written.` }
+function lspPreviewOnly(token: string, purpose: string): string { return `Preview only (nothing written). plan: ${token}; re-run with apply: true, plan: "${token}" ${purpose} (refused if any of these files changes first).` }
+function lspProvenance(fresh: bool, docVersion: int, sourceNote: string): string { return `${fresh ? `[fresh report (document version ${docVersion >= 0 ? String(docVersion) : "unknown"})` : `[unchanged — server re-affirmed the last report (document version ${docVersion >= 0 ? String(docVersion) : "unknown"})`}${sourceNote != "" ? ` — ${sourceNote}]` : "]"}` }
+function lspRawAnswer(server: string, method: string, text: string): string { return `${server} · ${method}:\n${text}\n\nRaw protocol response — nothing was applied. Edit-returning behaviour lives in the typed operations.` }
+function lspRawClipped(text: string, more: int): string { return `${text}\n… (${more} more chars)` }
+function lspRawEditClassRefused(method: string, reason: string): string { return `LspRequest refused: '${method}' is an edit-class method — ${reason}. Nothing was sent.` }
+function lspRawFailed(method: string, message: string): string { return `LspRequest ${method} failed: ${message}` }
+function lspRawNoClaimant(display: string): string { return `No language server claims ${display} — LspRequest has no target.` }
+function lspRawParamsNotJson(why: string): string { return `LspRequest failed: params is not valid JSON (${why}). Nothing was sent.` }
+function lspReadBeforeEdit(count: int, unread: string): string { return `Apply refused — the read-before-edit law: ${count} touched file(s) were not read in this session as they stand now:\n${unread}\nRead them (a Read covering the lines each edit touches), or attest the exact edit set: run the dry run (apply omitted), read it, and re-run with apply: true and the plan it prints. Nothing was written.` }
+function lspReadFileMissing(filePath: string, operation: string): string { return `${filePath} does not exist. ${operation} needs an existing file; Glob finds a file by name. Nothing was sent to a language server.` }
+function lspReferenceLine(line: int, character: int): string { return `Line ${line}:${character}` }
+function lspRenameBadName(given: string): string { return `Rename failed: newName must be a non-empty identifier without whitespace (got ${given}).` }
+function lspRenameFailed(reason: string): string { return `Rename failed: ${reason}` }
+function lspShowingSymbols(shown: int, total: int, most: int): string { return `Showing ${shown} of ${total} symbols. Raise \`limit\` (maximum ${most}) or narrow \`query\` to see the rest.` }
+function lspStalePlan(plan: string, fileCount: int): string { return `Apply refused: plan ${plan} no longer matches the edit set — a file changed since that dry run (the set is now ${fileCount} file(s)); re-run the dry run, read it, and apply the plan it prints. Nothing was written.` }
+function lspStartFailed(operation: string, title: string, cause: string, remedy: string): string { return `The ${operation} operation was not run: ${title} did not start — ${cause}.${remedy != "" ? ` What helps: ${remedy}.` : ""}` }
+function lspStatusCapabilities(enabled: string): string { return `    capabilities: ${enabled != "" ? enabled : "(none advertised)"}` }
+function lspStatusImpl(source: string, version: string): string { return ` · impl: ${source}${version != "" ? ` ${version}` : ""}` }
+function lspStatusLastError(error: string): string { return ` · lastError: ${error}` }
+function lspStatusRow(name: string, state: string, generation: int, restarts: int): string { return `${name} — ${state} (gen ${generation}, restarts ${restarts})` }
+function lspSymbolRow(name: string, kind: string, detail: string, line: int): string { return `${name} (${kind})${detail} - line ${line}` }
+function lspSymbolsIncomplete(error: string): string { return `Workspace symbols may be incomplete: one or more TypeScript projects failed to search (${error}).` }
+function lspTheLanguageServer(server: string): string { return `the language server ${server}` }
+function lspToolFileMissing(filePath: string, tool: string): string { return `${filePath} does not exist. ${tool} needs the file it works on; Glob finds a file by name. Nothing was sent to a language server.` }
+function lspTypeDefinitions(total: int, rows: string): string { return `${total} type definition(s):\n${rows}` }
+function lspUnchangedWithoutBaseline(server: string): string { return `${server} answered 'unchanged' without a baseline to be unchanged against (protocol violation)` }
+function lspUnclaimed(operation: string, ext: string, cause: string, remedy: string, note: string): string { return `The ${operation} operation was not run: no language server claims '${ext}' files in this session — ${cause}.${remedy != "" ? ` What helps: ${remedy}.` : ""}${note}` }
+function lspWorkspaceSymbolFailed(query: string, message: string): string { return `The workspaceSymbol search for "${query}" failed: ${message}` }
+function lspWritesDisabled(tool: string): string { return `${tool} writes are disabled (MERCURY_LSP is off).` }
+const LSP_NO_PYRIGHT = "no bundled pyright (rebuild: bun run scripts/vendor/fetch-pyright.ts && bun run build.ts) and no pyright-langserver on PATH (npm i -g pyright)"
+const LSP_OPERATION_ABORTED = "The operation was aborted"
+const LSP_PENDING_REJECTED = "Pending response rejected since connection got disposed"
+const LSP_REMEDY_RUST_COMPONENT = "install the Rust component with rustup component add rust-analyzer"
+const LSP_RUST_STILL_INDEXING = "rust-analyzer has not finished indexing; check the Cargo workspace and retry"
+function lspCrashed(name: string, code: int): string { return `LSP server ${name} crashed with exit code ${code}` }
+function lspDidNotInitialize(name: string, ms: int): string { return `LSP server ${name} did not initialize within ${ms}ms` }
+function lspDidNotStartWithin(limit: string): string { return `did not start within ${limit}` }
+function lspExitedUnexpectedly(name: string, code: string): string { return `LSP server ${name} exited unexpectedly (code ${code}, signal none)` }
+function lspFailedToRestart(name: string, restart: int, message: string): string { return `Failed to restart LSP server ${name} (restart ${restart}): ${message}` }
+function lspFailedToStart(name: string): string { return `LSP server ${name} failed to start` }
+function lspNoClaimant(extension: string): string { return `no language server in this session claims '${extension}' files` }
+function lspNoClangd(install: string): string { return `no clangd on PATH (install: ${install})` }
+function lspNoRuff(install: string): string { return `no ruff in the project's environment or on PATH (install: ${install}) — lint/fix/format for Python stays off` }
+function lspNotHealthy(name: string, state: string, lastError: string): string { return `LSP server ${name} is not healthy (state: ${state}${lastError != "" ? `, last error: ${lastError}` : ""})` }
+function lspNotificationFailed(method: string, name: string, message: string): string { return `LSP notification ${method} to server ${name} failed: ${message}` }
+function lspNotificationUnhealthy(method: string, name: string): string { return `Cannot send notification ${method}: LSP server ${name} is not healthy` }
+function lspNotInitialized(name: string): string { return `LSP server ${name} not initialized` }
+function lspNotStarted(name: string): string { return `LSP server ${name} not started` }
+function lspNoTypescript(cwd: string): string { return `no resolvable 'typescript' package from ${cwd} and no packaged compiler beside the artifact` }
+function lspRemedyInstallTypescript(typecheck: string): string { return `install typescript in the project (npm install -D typescript), or check the files with ${typecheck}` }
+function lspRemedyOwnTooling(language: string): string { return `check the files with the project's own ${language} tooling; LspRead serverStatus shows the server's state` }
+function lspRemedyTypecheck(typecheck: string): string { return `check the files with ${typecheck}; LspRead serverStatus shows the server's state` }
+function lspRequestFailed(method: string, name: string, message: string): string { return `LSP request ${method} to server ${name} failed: ${message}` }
+function lspRequestInterrupted(method: string, name: string): string { return `LSP request ${method} to server ${name} was interrupted before it finished.` }
+function lspRequestTimedOut(method: string, name: string, limit: string): string { return `LSP request ${method} to server ${name} got no answer within ${limit} — the request was cancelled; the server may be busy with a large project` }
+function lspRestartCap(name: string, most: int): string { return `LSP server ${name} exceeded the crash-restart cap (${most})` }
+function lspRuffTooOld(version: string): string { return `ruff ${version} predates \`ruff server\` (needs ≥0.5.3) — upgrade ruff` }
+function lspRuffVersionFailed(why: string): string { return `ruff --version failed (${why})` }
+function lspServerDidNotStart(server: string, attempts: int, cause: string): string { return `LSP server ${server} did not start (${attempts} attempt${attempts == 1 ? "" : "s"} this session): ${cause}` }
+function lspServerSaid(tail: string): string { return ` — server said: ${tail}` }
+function lspServersEnvInvalid(why: string): string { return `MERCURY_LSP_SERVERS is not valid JSON (${why}), so the language servers it names were not loaded.` }
+function lspServerTitle(language: string, name: string): string { return `the ${language} language server (${name})` }
+function lspShutdownTimedOut(name: string, ms: int): string { return `LSP server ${name} shutdown timed out after ${ms}ms` }
+function lspSpawnFailed(command: string, code: string): string { return `spawn ${command} ${code}` }
+function lspStoppedWhileStarting(name: string): string { return `LSP server ${name} was stopped before it finished starting` }
+function lspWillNotRespawn(name: string, lastError: string): string { return `LSP server ${name} crashed and will not respawn (restartOnCrash is false): ${lastError != "" ? lastError : "no error recorded"}` }
 const DAP_ATTACH_NEEDS_TARGET = "attach needs pid, port, or program"
 const DAP_BREAKPOINTS_NEEDS = "breakpoints needs file + lines (or the rich breakpoints array); an empty array clears the file's breakpoints"
 const DAP_BREAKPOINTS_NEEDS_REQUIRES = "breakpoints requires file + lines (or the rich breakpoints array); an empty array clears the file's breakpoints"
@@ -1706,7 +1870,7 @@ function dapGdbHint(version: string, least: int): string { return `gdb ${version
 function dapGdbTooOld(version: string, least: int): string { return `gdb ${version} predates the DAP interpreter — gdb ${least}+ provides -i=dap` }
 function dapGdbUnparseable(first: string): string { return `gdb --version unparseable: ${first}` }
 function dapJsDebugVia(label: string, path: string): string { return `js-debug via ${label}: ${path}` }
-function dapJsonAt(at: int): string { return `Unexpected token in JSON at position ${at}` }
+function jsonParseFault(at: int): string { return `Unexpected token in JSON at position ${at}` }
 function dapLaunchFailed(message: string, hint: string, tail: string): string { return `${message}${hint != "" ? ` (${hint})` : ""}${tail != "" ? `\nadapter/debuggee output:\n${tail}` : ""}` }
 function dapListenerClosed(host: string, port: int): string { return `the program listening at ${host}:${port} closed the connection` }
 function dapListenerNeverInitialized(host: string, port: int): string { return `the program listening at ${host}:${port} never sent initialized (10s) — is it a debugpy --listen socket?` }

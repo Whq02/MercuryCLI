@@ -1,0 +1,19 @@
+function mercuryLspEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_LSP")
+}
+
+function isLspToolCatalogEnabled(): bool uses shell {
+  return mercuryLspEnabled()
+}
+
+function mercuryLspWriteOpsEnabled(): bool uses shell {
+  return mercuryLspEnabled()
+}
+
+function mercuryLspServersEnv(): string | null uses shell {
+  if (!mercuryLspEnabled()) {
+    return null
+  }
+  const raw = flagRegistry.flagEnv("MERCURY_LSP_SERVERS")
+  return raw != null && raw.trim().length > 0 ? raw : null
+}

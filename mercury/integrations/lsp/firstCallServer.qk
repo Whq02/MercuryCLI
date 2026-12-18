@@ -1,0 +1,104 @@
+const MAIN_LANGUAGE_WALK_DEPTH = 3
+const MAIN_LANGUAGE_WALK_ENTRIES = 5000
+const MAIN_LANGUAGE_SKIP = ["node_modules", "bower_components", "jspm_packages", "dist", "build", "out", "coverage", "vendor", "target", "venv", "__pycache__"]
+
+type Chosen = { server: int, path: string }
+
+type Walk = { entries: int, names: string[], counts: int[], paths: string[] }
+
+function walk(w: lspServerManager.World, dir: string, depth: int, mut seen: Walk) uses files {
+  let entries: files.Entry[] = []
+  try {
+    entries = files.list(dir)
+  } catch (e: FileError) {
+    return
+  }
+  for (const entry of entries) {
+    seen.entries += 1
+    if (seen.entries > MAIN_LANGUAGE_WALK_ENTRIES) {
+      return
+    }
+    if (entry.name.startsWith(".")) {
+      continue
+    }
+    if (entry.kind == "folder") {
+      if (depth < MAIN_LANGUAGE_WALK_DEPTH && !MAIN_LANGUAGE_SKIP.includes(entry.name)) {
+        walk(w, paths.join(filesPath.style(), dir, entry.name), depth + 1, seen)
+      }
+      continue
+    }
+    if (entry.kind != "file") {
+      continue
+    }
+    const i = lspServerManager.getServerForFile(w, entry.name)
+    if (i < 0) {
+      continue
+    }
+    const name = w.servers[i].name
+    const at = seen.names.indexOf(name)
+    if (at >= 0) {
+      seen.counts[at] += 1
+    } else {
+      seen.names.push(name)
+      seen.counts.push(1)
+      seen.paths.push(entry.name)
+    }
+  }
+}
+
+function workspaceSymbolServer(w: lspServerManager.World, query: string, cwd: string): Chosen | null uses files {
+  for (let i = 0; i < w.servers.length; i += 1) {
+    if (w.servers[i].state == "running" && !w.servers[i].config.diagnosticsOnly) {
+      return { server: i, path: "" }
+    }
+  }
+  for (let i = 0; i < w.servers.length; i += 1) {
+    if (w.servers[i].state == "running") {
+      return { server: i, path: "" }
+    }
+  }
+  const spelled = query.trim()
+  if (paths.extname(filesPath.style(), spelled) != "") {
+    const implied = lspServerManager.getServerForFile(w, spelled)
+    if (implied >= 0) {
+      return { server: implied, path: spelled }
+    }
+  }
+  let seen: Walk = { entries: 0, names: [], counts: [], paths: [] }
+  walk(w, cwd, 0, seen)
+  let best = -1
+  let bestCount = 0
+  let bestPath = ""
+  for (let i = 0; i < w.servers.length; i += 1) {
+    const at = seen.names.indexOf(w.servers[i].name)
+    if (at >= 0 && (best < 0 || seen.counts[at] > bestCount)) {
+      best = i
+      bestCount = seen.counts[at]
+      bestPath = seen.paths[at]
+    }
+  }
+  if (best >= 0) {
+    return { server: best, path: bestPath }
+  }
+  for (let i = 0; i < w.servers.length; i += 1) {
+    if (!w.servers[i].config.diagnosticsOnly) {
+      return { server: i, path: "" }
+    }
+  }
+  return w.servers.length > 0 ? { server: 0, path: "" } : null
+}
+
+function ensureStarted(mut w: lspServerManager.World, i: int) uses files, shell, network, clock fails lspServerManager.LspError {
+  if (w.servers[i].state == "running") {
+    return
+  }
+  if (lspServerInstance.halted(w)) {
+    let cut = lspServerManager.failure(prompts.LSP_OPERATION_ABORTED)
+    cut.aborted = true
+    fail cut
+  }
+  if (w.servers[i].state == "stopping") {
+    lspServerInstance.stop(w, i)
+  }
+  lspServerInstance.start(w, i)
+}

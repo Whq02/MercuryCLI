@@ -432,7 +432,7 @@ function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, 
           }
           args = json.stringify(parsed)
         } catch (e: json.BadJson) {
-          return debugSchema.result(prompts.dapCustomBodyJson(prompts.dapJsonAt(e.at)), "failed")
+          return debugSchema.result(prompts.dapCustomBodyJson(prompts.jsonParseFault(e.at)), "failed")
         }
       }
       return debugOps.customRequestOp(w, i, method, args)

@@ -1,0 +1,269 @@
+type ClaimantFailure = { server: string, stage: string, cause: string, start: bool }
+
+type Pulled = {
+  kind: string,
+  items: json.Value[],
+  docVersion: int,
+  pulledFrom: string[],
+  pushed: string[],
+  failed: ClaimantFailure[],
+  unheard: string[],
+  pushOnly: string[],
+  detail: string
+}
+
+type Harvest = { serverName: string, items: json.Value[], ageMs: int }
+
+type Words = { what: string, remedy: string }
+
+function pulled(kind: string): Pulled {
+  return { kind, items: [], docVersion: -1, pulledFrom: [], pushed: [], failed: [], unheard: [], pushOnly: [], detail: "" }
+}
+
+function clearDiagnosticsBaselines(mut w: lspServerManager.World) {
+  w.pulls = new Map()
+}
+
+function claimantFailureWords(w: lspServerManager.World, failure: ClaimantFailure, path: string, cwd: string): Words uses files {
+  const i = lspServerManager.find(w, failure.server)
+  const s = w.servers[i]
+  const title = failureWords.serverTitle(s, path)
+  const remedy = failureWords.remedyForLanguageServer(s, path, failure.cause, cwd)
+  const what = failure.stage == "start" || failure.start ? prompts.lspDidNotStart(title, failure.cause) : prompts.lspDidNotAnswerDiagnostic(title, failure.cause)
+  return { what, remedy }
+}
+
+function unavailableWords(w: lspServerManager.World, failed: ClaimantFailure[], path: string, cwd: string): Words uses files {
+  let whats: string[] = []
+  let remedies: string[] = []
+  for (const f of failed) {
+    const words = claimantFailureWords(w, f, path, cwd)
+    whats.push(words.what)
+    if (words.remedy != "" && !remedies.includes(words.remedy)) {
+      remedies.push(words.remedy)
+    }
+  }
+  return { what: whats.join("; "), remedy: remedies.join("; ") }
+}
+
+function requestFailureCause(serverName: string, method: string, message: string): string {
+  const prefix = `LSP request ${method} to server ${serverName} `
+  let raw = message.startsWith(prefix) ? message.slice(prefix.length) : message
+  if (raw.startsWith("failed: ")) {
+    raw = raw.slice(8)
+  }
+  return raw.trim()
+}
+
+function wireOf(d: diagnosticTracking.Diagnostic): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("range", workspaceEditApply.rangeJson(d.range))
+  out.set("severity", d.severity == "Warning" ? 2 : d.severity == "Info" ? 3 : d.severity == "Hint" ? 4 : 1)
+  out.set("message", d.message)
+  const source = d.source
+  if (source != null) {
+    out.set("source", source)
+  }
+  const code = d.code
+  if (code != null) {
+    out.set("code", code)
+  }
+  return out
+}
+
+function collect(w: lspServerManager.World, absolutePath: string, names: string[], afterWrite: bool): Harvest[] uses files, shell, network, clock {
+  let out: Harvest[] = []
+  const now = clock.now()
+  for (const name of names) {
+    let found: lspServerManager.Report | null = null
+    if (afterWrite) {
+      for (const row of lspDiagnosticRegistry.publishedReportsFor(w, absolutePath)) {
+        if (row.serverName == name && row.sinceWrite) {
+          found = { uri: row.file.uri, diagnostics: row.file.diagnostics, at: row.at, version: -1, serial: 0 }
+        }
+      }
+    } else {
+      found = lspDiagnosticRegistry.peekLastPublishedReport(w, name, absolutePath)
+    }
+    if (found != null) {
+      let items: json.Value[] = []
+      for (const d of found.diagnostics) {
+        items.push(wireOf(d))
+      }
+      out.push({ serverName: name, items, ageMs: now - found.at })
+    }
+  }
+  return out
+}
+
+function harvestPublishedReports(mut w: lspServerManager.World, absolutePath: string, names: string[], deadlineMs: int, afterWrite: bool): Harvest[] uses files, shell, network, clock {
+  if (names.length == 0) {
+    return []
+  }
+  const deadline = clock.now() + deadlineMs
+  while (true) {
+    const got = collect(w, absolutePath, names, afterWrite)
+    if (deadlineMs <= 0 || got.length == names.length || clock.now() >= deadline || lspServerInstance.halted(w)) {
+      return got
+    }
+    for (const name of names) {
+      const i = lspServerManager.find(w, name)
+      if (i >= 0 && w.servers[i].state == "running") {
+        lspClient.pump(w, i, 20)
+      }
+    }
+  }
+  return []
+}
+
+function pullFileDiagnostics(mut w: lspServerManager.World, absolutePath: string, afterWrite: bool, publishWaitMs: int): Pulled uses files, shell, network, clock fails lspServerManager.LspError {
+  const claimants = lspServerManager.getServersForFile(w, absolutePath)
+  if (claimants.length == 0) {
+    return pulled("no-claimant")
+  }
+  let names: string[] = []
+  for (const i of claimants) {
+    names.push(w.servers[i].name)
+  }
+  const uri = hostPaths.documentUri(absolutePath)
+  const docVersion = lspServerManager.getDocumentVersion(w, absolutePath)
+  let items: json.Value[] = []
+  let pulledFrom: string[] = []
+  let pushOnly: string[] = []
+  let unheard: string[] = []
+  let failed: ClaimantFailure[] = []
+  let anyFresh = false
+  let violation = ""
+  for (const name of names) {
+    const at = lspServerManager.find(w, name)
+    if (w.servers[at].state == "stopped" || w.servers[at].state == "error") {
+      try {
+        lspServerInstance.start(w, at)
+      } catch (e: lspServerManager.LspError) {
+        if (e.aborted) {
+          fail e
+        }
+        failed.push({ server: name, stage: "start", cause: e.start ? e.cause : failureWords.startFailureCause(name, e.message), start: e.start })
+        continue
+      }
+    }
+    const i = lspServerManager.find(w, name)
+    if (wirecore.at(w.servers[i].capabilities, "diagnosticProvider") == null) {
+      pushOnly.push(name)
+      continue
+    }
+    const generationKey = `${name}#${w.servers[i].generation}`
+    const baselineKey = `${name}::${uri}`
+    const baseline = w.pulls.get(baselineKey) ?? null
+    let usable = false
+    let previous = ""
+    if (baseline != null && baseline.generationKey == generationKey && baseline.docVersion == docVersion && baseline.resultId != "") {
+      usable = true
+      previous = baseline.resultId
+    }
+    const params = usable ? `{"textDocument":{"uri":${json.stringify(uri)}},"previousResultId":${json.stringify(previous)}}` : `{"textDocument":{"uri":${json.stringify(uri)}}}`
+    let response: json.Value = null
+    try {
+      response = lspServerInstance.sendRequest(w, i, "textDocument/diagnostic", params)
+    } catch (e: lspServerManager.LspError) {
+      if (e.aborted) {
+        fail e
+      }
+      failed.push({ server: name, stage: "pull", cause: requestFailureCause(name, "textDocument/diagnostic", e.message), start: false })
+      continue
+    }
+    if (response == null) {
+      unheard.push(name)
+      continue
+    }
+    if (wirecore.text(response, "kind") == "unchanged") {
+      if (!usable || baseline == null) {
+        violation = prompts.lspUnchangedWithoutBaseline(name)
+        continue
+      }
+      items = items.concat(baseline.items)
+      pulledFrom.push(name)
+      continue
+    }
+    const list = wirecore.list(response, "items")
+    w.pulls.set(baselineKey, { generationKey, docVersion, resultId: wirecore.text(response, "resultId"), items: list })
+    items = items.concat(list)
+    pulledFrom.push(name)
+    anyFresh = true
+  }
+  const wait = publishWaitMs >= 0 ? publishWaitMs : pulledFrom.length > 0 ? 1500 : 5000
+  const pushed = harvestPublishedReports(w, absolutePath, pushOnly, wait, afterWrite)
+  let pushedNames: string[] = []
+  for (const p of pushed) {
+    pushedNames.push(p.ageMs > 5000 ? `${p.serverName} (${(p.ageMs + 500) / 1000}s ago)` : p.serverName)
+    items = items.concat(p.items)
+  }
+  let missing = unheard
+  for (const name of pushOnly) {
+    let heard = false
+    for (const p of pushed) {
+      heard = heard || p.serverName == name
+    }
+    if (!heard) {
+      missing.push(name)
+    }
+  }
+  if (pulledFrom.length == 0 && pushed.length == 0) {
+    if (violation != "") {
+      let out = pulled("protocol-violation")
+      out.detail = violation
+      return out
+    }
+    if (failed.length > 0) {
+      let out = pulled("unavailable")
+      out.failed = failed
+      return out
+    }
+    let out = pulled("unsupported")
+    out.pushOnly = pushOnly
+    return out
+  }
+  let out = pulled(anyFresh || pushed.length > 0 ? "fresh" : "unchanged")
+  out.items = items
+  out.docVersion = docVersion
+  out.pulledFrom = pulledFrom
+  out.pushed = pushedNames
+  out.failed = failed
+  out.unheard = missing
+  return out
+}
+
+function remedyForUnclaimedExtension(extension: string, cwd: string): string uses files, shell, network {
+  const cpp = [".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp"]
+  if (cpp.includes(extension)) {
+    return prompts.lspInstallClangd(files.system() == "macos" ? "xcode-select --install" : files.system() == "windows" ? "winget install LLVM.LLVM" : "apt install clangd")
+  }
+  const typescript = failureWords.unclaimedCause(extension, cwd)
+  if (typescript.remedy != "") {
+    return prompts.lspCauseAndRemedy(typescript.cause, typescript.remedy)
+  }
+  if (extension == ".py" || extension == ".pyi") {
+    let reasons: string[] = []
+    const pyright = pyrightLane.probeBuiltinPyright(cwd)
+    if (pyright.reason != "") {
+      reasons.push(pyright.reason)
+    }
+    const ruff = ruffLane.probeRuff(cwd)
+    if (ruff.reason != "") {
+      reasons.push(ruff.reason)
+    }
+    if (reasons.length > 0) {
+      return prompts.lspArmPythonLanes(reasons.join(" — and: "))
+    }
+  }
+  let installs: string[] = []
+  for (const entry of serverCatalogue.SERVER_CATALOGUE) {
+    if (entry.extensionToLanguage.has(extension)) {
+      installs.push(`${entry.label} (${entry.remedy})`)
+    }
+  }
+  if (installs.length > 0) {
+    return prompts.lspInstallOneOf(installs.join(" or "))
+  }
+  return prompts.lspNoServerCovers(extension)
+}

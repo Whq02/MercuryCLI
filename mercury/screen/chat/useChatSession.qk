@@ -81,6 +81,7 @@ function once(target: route.Target, selector: string, allowCommands: bool, text:
   const status = agentLoop.answer(target, request, session, allowCommands)
   crew.close()
   dapActor.reap()
+  lspActor.reap()
   sessionStart.runSessionEndHooks("quit", processState.getSessionId())
   return status
 }

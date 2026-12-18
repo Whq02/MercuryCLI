@@ -415,7 +415,7 @@ function envTable(): Table uses shell {
     }
     return { rows, errors: [] }
   } catch (e: json.BadJson) {
-    return { rows, errors: [prompts.dapEnvTableInvalid(prompts.dapJsonAt(e.at))] }
+    return { rows, errors: [prompts.dapEnvTableInvalid(prompts.jsonParseFault(e.at))] }
   }
 }
 
@@ -447,7 +447,7 @@ function fileTable(): Table uses files, shell {
     }
     return { rows, errors: [] }
   } catch (e: json.BadJson) {
-    return { rows, errors: [prompts.dapAdapterFileNotJson(path, prompts.dapJsonAt(e.at))] }
+    return { rows, errors: [prompts.dapAdapterFileNotJson(path, prompts.jsonParseFault(e.at))] }
   }
 }
 

@@ -1,0 +1,109 @@
+const MERCURY_TS_SERVER_NAME = "mercury-ts"
+const MERCURY_WEB_SERVER_NAME = "mercury-web"
+
+type Named = { name: string, config: lspTypes.ServerConfig }
+
+type TsProbe = { available: bool, typescriptPath: string, reason: string }
+
+type Implementation = { source: string, version: string }
+
+function resolveWorkspaceTypescript(root: string): string uses files {
+  const system = filesPath.style()
+  let dir = paths.normalize(system, root)
+  for (let i = 0; i < 40; i += 1) {
+    const candidate = paths.join(system, dir, "node_modules/typescript/lib/typescript.js")
+    if (filesFile.pathExists(candidate)) {
+      return candidate
+    }
+    const parent = paths.dirname(system, dir)
+    if (parent == dir) {
+      return ""
+    }
+    dir = parent
+  }
+  return ""
+}
+
+function probeBuiltinTsServer(cwd: string): TsProbe uses files {
+  const found = resolveWorkspaceTypescript(cwd)
+  if (found == "") {
+    return { available: false, typescriptPath: "", reason: prompts.lspNoTypescript(cwd) }
+  }
+  return { available: false, typescriptPath: found, reason: prompts.lspNotBuiltYet("mercury-ts", "integrations/lsp/ts-sidecar") }
+}
+
+function builtinImplementationInfo(name: string, cwd: string): Implementation | null uses files, shell {
+  if (name == pyrightLane.MERCURY_PYRIGHT_SERVER_NAME) {
+    const p = pyrightLane.probeBuiltinPyright(cwd)
+    return p.available && p.source != "" ? { source: p.source, version: p.version } : null
+  }
+  if (name == ruffLane.MERCURY_RUFF_SERVER_NAME) {
+    const p = ruffLane.probeRuff(cwd)
+    return p.available && p.source != "" ? { source: p.source, version: p.version } : null
+  }
+  if (name == clangdLane.MERCURY_CLANGD_SERVER_NAME) {
+    return clangdLane.probeBuiltinClangd().available ? { source: "path", version: "" } : null
+  }
+  return null
+}
+
+function mercuryLspServersInvalidNote(): string | null uses shell {
+  const raw = mercuryLsp.mercuryLspServersEnv()
+  if (raw == null) {
+    return null
+  }
+  try {
+    json.parse(raw)
+    return null
+  } catch (e: json.BadJson) {
+    return prompts.lspServersEnvInvalid(prompts.jsonParseFault(e.at))
+  }
+}
+
+function operatorEnvServers(): Named[] uses shell {
+  const raw = mercuryLsp.mercuryLspServersEnv()
+  if (raw == null) {
+    return []
+  }
+  let parsed: json.Value = null
+  try {
+    parsed = json.parse(raw)
+  } catch (e: json.BadJson) {
+    return []
+  }
+  if (parsed == null || parsed.kind != "map") {
+    return []
+  }
+  let out: Named[] = []
+  for (const [name, given] of parsed) {
+    const config = lspTypes.readConfig(given, "mercury-env")
+    if (config != null) {
+      out.push({ name: `env:${name}`, config })
+    }
+  }
+  return out
+}
+
+function builtin(cwd: string): Named[] uses files, shell {
+  if (!mercuryLsp.mercuryLspEnabled()) {
+    return []
+  }
+  let out: Named[] = []
+  for (const row of clangdLane.builtinClangdServer(cwd)) {
+    out.push(row)
+  }
+  for (const row of pyrightLane.builtinPyrightServer(cwd)) {
+    out.push(row)
+  }
+  for (const row of ruffLane.builtinRuffServer(cwd)) {
+    out.push(row)
+  }
+  return out
+}
+
+function getMercuryLspServerSources(cwd: string): Named[][] uses files, shell {
+  if (!mercuryLsp.mercuryLspEnabled()) {
+    return [[], []]
+  }
+  return [operatorEnvServers(), builtin(cwd)]
+}

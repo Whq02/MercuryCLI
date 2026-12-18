@@ -91,6 +91,7 @@ function serve(target: route.Target, selector: string, allowed: bool): int uses 
     const line = take()
     if (line == null) {
       dapActor.reap()
+      lspActor.reap()
       return 0
     }
     const reply = handle(target, selector, allowed, line, state)

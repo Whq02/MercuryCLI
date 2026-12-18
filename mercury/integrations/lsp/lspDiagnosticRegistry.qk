@@ -1,0 +1,445 @@
+const MAX_PER_FILE = 10
+const MAX_TOTAL = 30
+const MAX_TRACKED_FILES = 500
+const AWAITING_WRITE_MAX_AGE_MS = 60000
+const MAX_PENDING_PUBLISHES = 500
+const MAX_BASELINE_TEXT_CHARS = 10000000
+
+type Hunk = { oldStart: int, oldLines: int, newLines: int }
+
+type Baseline = { serverName: string, report: int, prior: diagnosticTracking.Diagnostic[], steps: Hunk[][], docVersion: int }
+
+type Awaiting = { owner: string, docVersion: int, at: int, pull: string }
+
+type Pending = { serverName: string, files: diagnosticTracking.DiagnosticFile[], timestamp: int, owner: string }
+
+type Version = { serverName: string, docVersion: int }
+
+type PullBaseline = { generationKey: string, docVersion: int, resultId: string, items: json.Value[] }
+
+type PublishedRow = { serverName: string, file: diagnosticTracking.DiagnosticFile, at: int, sinceWrite: bool }
+
+type Delivery = { serverName: string, files: diagnosticTracking.DiagnosticFile[] }
+
+let serials = 0
+
+door function nextSerial(): int {
+  serials += 1
+  return serials
+}
+
+function laneOf(seat: string): string {
+  return seat
+}
+
+function reportKey(serverName: string, fileKey: string): string {
+  return `${serverName}::${fileKey}`
+}
+
+function lineShiftStepBetween(before: string, after: string): Hunk[] | null {
+  if (before.length > MAX_BASELINE_TEXT_CHARS || after.length > MAX_BASELINE_TEXT_CHARS) {
+    return null
+  }
+  const d = difference.between(before.split("\r\n").join("\n"), after.split("\r\n").join("\n"))
+  let step: Hunk[] = []
+  for (const c of d.changes) {
+    step.push({ oldStart: c.before + 1, oldLines: c.removed, newLines: c.added })
+  }
+  return step
+}
+
+function shiftLine(line: int, step: Hunk[]): int {
+  const oneBased = line + 1
+  let delta = 0
+  for (const hunk of step) {
+    if (hunk.oldLines > 0 && oneBased >= hunk.oldStart && oneBased < hunk.oldStart + hunk.oldLines) {
+      return -1
+    }
+    if (oneBased < hunk.oldStart + hunk.oldLines) {
+      break
+    }
+    delta += hunk.newLines - hunk.oldLines
+  }
+  return line + delta
+}
+
+function remapThroughWrites(d: diagnosticTracking.Diagnostic, steps: Hunk[][]): diagnosticTracking.Diagnostic | null {
+  let start = d.range.start.line
+  let end = d.range.end.line
+  for (const step of steps) {
+    start = shiftLine(start, step)
+    end = shiftLine(end, step)
+    if (start < 0 || end < 0) {
+      return null
+    }
+  }
+  let moved = d
+  moved.range.start.line = start
+  moved.range.end.line = end
+  return moved
+}
+
+function baselineOf(w: lspServerManager.World, fileKey: string, serverName: string): Baseline | null {
+  for (const b of w.baselines.get(fileKey) ?? []) {
+    if (b.serverName == serverName) {
+      return b
+    }
+  }
+  return null
+}
+
+function staleAgainstWriteBaseline(w: lspServerManager.World, serverName: string, fileKey: string, version: int): bool {
+  if (version < 0) {
+    return false
+  }
+  const baseline = baselineOf(w, fileKey, serverName)
+  if (baseline != null && baseline.docVersion >= 0 && version <= baseline.docVersion) {
+    return true
+  }
+  const awaiting = w.awaiting.get(fileKey) ?? null
+  if (awaiting != null && awaiting.docVersion >= 0 && version <= awaiting.docVersion) {
+    return true
+  }
+  const last = w.reports.get(reportKey(serverName, fileKey)) ?? null
+  return last != null && last.version >= 0 && version < last.version
+}
+
+function settleAwaitingWrite(mut w: lspServerManager.World, fileKey: string, version: int) {
+  const entry = w.awaiting.get(fileKey) ?? null
+  if (entry == null || entry.pull != "none") {
+    return
+  }
+  if (version >= 0 && entry.docVersion >= 0 && version <= entry.docVersion) {
+    return
+  }
+  w.awaiting.delete(fileKey)
+}
+
+function recordPublishedReport(mut w: lspServerManager.World, serverName: string, file: diagnosticTracking.DiagnosticFile, version: int) uses clock {
+  if (staleAgainstWriteBaseline(w, serverName, file.uri, version)) {
+    return
+  }
+  settleAwaitingWrite(w, file.uri, version)
+  w.reports.set(reportKey(serverName, file.uri), { uri: file.uri, diagnostics: file.diagnostics, at: clock.now(), version, serial: nextSerial() })
+}
+
+function noteDocumentLifecycle(mut w: lspServerManager.World, serverName: string, path: string) uses files, shell {
+  const fileKey = hostPaths.documentPath(path)
+  const key = reportKey(serverName, fileKey)
+  const last = w.reports.get(key) ?? null
+  if (last != null) {
+    let changed = last
+    changed.version = -1
+    w.reports.set(key, changed)
+  }
+  let rows = w.baselines.get(fileKey) ?? []
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows[i].serverName == serverName) {
+      rows[i].docVersion = -1
+    }
+  }
+  if (rows.length > 0) {
+    w.baselines.set(fileKey, rows)
+  }
+}
+
+function peekLastPublishedReport(w: lspServerManager.World, serverName: string, path: string): lspServerManager.Report | null uses files, shell {
+  return w.reports.get(reportKey(serverName, hostPaths.documentPath(path))) ?? null
+}
+
+function publishedReportsFor(w: lspServerManager.World, path: string): PublishedRow[] uses files, shell {
+  const fileKey = hostPaths.documentPath(path)
+  const suffix = `::${fileKey}`
+  let out: PublishedRow[] = []
+  for (const [key, report] of w.reports) {
+    if (!key.endsWith(suffix)) {
+      continue
+    }
+    const serverName = key.slice(0, key.length - suffix.length)
+    const baseline = baselineOf(w, fileKey, serverName)
+    out.push({ serverName, file: { uri: report.uri, diagnostics: report.diagnostics }, at: report.at, sinceWrite: baseline == null || baseline.report != report.serial })
+  }
+  return out
+}
+
+function laneForFile(w: lspServerManager.World, fileKey: string): string {
+  return w.writers.get(fileKey) ?? ""
+}
+
+function claimDiagnosticsLook(mut w: lspServerManager.World, path: string, seat: string) uses files, shell {
+  const fileKey = hostPaths.documentPath(path)
+  if (seat == "" || w.writers.has(fileKey)) {
+    return
+  }
+  w.writers.set(fileKey, seat)
+}
+
+function armAwaitingWrite(mut w: lspServerManager.World, lane: string, fileKey: string, docVersion: int, pull: string) uses clock {
+  w.awaiting.delete(fileKey)
+  w.awaiting.set(fileKey, { owner: lane, docVersion, at: clock.now(), pull })
+}
+
+function armPullAfterSync(mut w: lspServerManager.World, path: string, docVersion: int, seat: string) uses files, shell, clock {
+  armAwaitingWrite(w, laneOf(seat), hostPaths.documentPath(path), docVersion, "due")
+}
+
+function registerPendingLSPDiagnostic(mut w: lspServerManager.World, serverName: string, files: diagnosticTracking.DiagnosticFile[], version: int) uses clock {
+  let nonStale: diagnosticTracking.DiagnosticFile[] = []
+  for (const file of files) {
+    if (!staleAgainstWriteBaseline(w, serverName, file.uri, version)) {
+      nonStale.push(file)
+    }
+  }
+  if (nonStale.length == 0) {
+    return
+  }
+  let published: string[] = []
+  for (const file of nonStale) {
+    published.push(file.uri)
+  }
+  let kept: Pending[] = []
+  for (const entry of w.pending) {
+    if (entry.serverName != serverName) {
+      kept.push(entry)
+      continue
+    }
+    let remaining: diagnosticTracking.DiagnosticFile[] = []
+    for (const file of entry.files) {
+      if (!published.includes(file.uri)) {
+        remaining.push(file)
+      }
+    }
+    if (remaining.length > 0) {
+      let left = entry
+      left.files = remaining
+      kept.push(left)
+    }
+  }
+  let lanes: string[] = []
+  for (const file of nonStale) {
+    const lane = laneForFile(w, file.uri)
+    if (!lanes.includes(lane)) {
+      lanes.push(lane)
+    }
+  }
+  const now = clock.now()
+  for (const lane of lanes) {
+    let group: diagnosticTracking.DiagnosticFile[] = []
+    for (const file of nonStale) {
+      if (laneForFile(w, file.uri) == lane) {
+        group.push(file)
+      }
+    }
+    kept.push({ serverName, files: group, timestamp: now, owner: lane })
+  }
+  w.pending = kept.length > MAX_PENDING_PUBLISHES ? kept.slice(kept.length - MAX_PENDING_PUBLISHES) : kept
+}
+
+function dropPendingForFile(mut w: lspServerManager.World, fileKey: string) {
+  let kept: Pending[] = []
+  for (const entry of w.pending) {
+    let files: diagnosticTracking.DiagnosticFile[] = []
+    for (const file of entry.files) {
+      if (file.uri != fileKey) {
+        files.push(file)
+      }
+    }
+    if (files.length > 0) {
+      let left = entry
+      left.files = files
+      kept.push(left)
+    }
+  }
+  w.pending = kept
+}
+
+function snapshotDiagnosticsBeforeWrite(mut w: lspServerManager.World, path: string, before: string | null, after: string, docVersion: int, seat: string) uses files, shell, clock {
+  const fileKey = hostPaths.documentPath(path)
+  const lane = laneOf(seat)
+  if (lane == "") {
+    w.writers.delete(fileKey)
+  } else {
+    w.writers.set(fileKey, lane)
+  }
+  armAwaitingWrite(w, lane, fileKey, docVersion, "none")
+  dropPendingForFile(w, fileKey)
+  const prior = before
+  let step: Hunk[] | null = null
+  if (prior != null) {
+    step = lineShiftStepBetween(prior, after)
+  }
+  if (step == null) {
+    w.baselines.delete(fileKey)
+    return
+  }
+  const previous = w.baselines.get(fileKey) ?? []
+  let next: Baseline[] = []
+  const suffix = `::${fileKey}`
+  for (const [key, report] of w.reports) {
+    if (!key.endsWith(suffix)) {
+      continue
+    }
+    const serverName = key.slice(0, key.length - suffix.length)
+    let earlier: Baseline | null = null
+    for (const b of previous) {
+      if (b.serverName == serverName) {
+        earlier = b
+      }
+    }
+    if (earlier != null && earlier.report == report.serial) {
+      next.push({ serverName, report: report.serial, prior: earlier.prior, steps: [...earlier.steps, step], docVersion })
+    } else {
+      next.push({ serverName, report: report.serial, prior: report.diagnostics, steps: [step], docVersion })
+    }
+  }
+  if (next.length == 0) {
+    w.baselines.delete(fileKey)
+  } else {
+    w.baselines.set(fileKey, next)
+  }
+}
+
+function noteOutOfBandWrite(mut w: lspServerManager.World, path: string, versions: Version[]) uses files, shell {
+  const fileKey = hostPaths.documentPath(path)
+  dropPendingForFile(w, fileKey)
+  let next = w.baselines.get(fileKey) ?? []
+  for (const v of versions) {
+    const report = w.reports.get(reportKey(v.serverName, fileKey)) ?? null
+    if (report == null) {
+      continue
+    }
+    let found = false
+    for (let i = 0; i < next.length; i += 1) {
+      if (next[i].serverName == v.serverName) {
+        found = true
+        if (next[i].report == report.serial) {
+          next[i].docVersion = v.docVersion
+        } else {
+          next[i] = { serverName: v.serverName, report: report.serial, prior: report.diagnostics, steps: [], docVersion: v.docVersion }
+        }
+      }
+    }
+    if (!found) {
+      next.push({ serverName: v.serverName, report: report.serial, prior: report.diagnostics, steps: [], docVersion: v.docVersion })
+    }
+  }
+  if (next.length > 0) {
+    w.baselines.set(fileKey, next)
+  }
+}
+
+function diagnosticKey(d: diagnosticTracking.Diagnostic): string {
+  return `${d.message}\u{0}${d.severity}\u{0}${d.range.start.line}:${d.range.start.character}-${d.range.end.line}:${d.range.end.character}\u{0}${d.source ?? ""}\u{0}${d.code ?? ""}`
+}
+
+function introducedSinceWrite(w: lspServerManager.World, serverName: string, file: diagnosticTracking.DiagnosticFile): diagnosticTracking.DiagnosticFile {
+  const baseline = baselineOf(w, file.uri, serverName)
+  if (baseline == null) {
+    return file
+  }
+  let priorKeys: string[] = []
+  for (const prior of baseline.prior) {
+    const remapped = remapThroughWrites(prior, baseline.steps)
+    if (remapped != null) {
+      priorKeys.push(diagnosticKey(remapped))
+    }
+  }
+  let kept: diagnosticTracking.Diagnostic[] = []
+  for (const d of file.diagnostics) {
+    if (!priorKeys.includes(diagnosticKey(d))) {
+      kept.push(d)
+    }
+  }
+  return { uri: file.uri, diagnostics: kept }
+}
+
+function severityRank(severity: string): int {
+  return severity == "Error" ? 0 : severity == "Warning" ? 1 : severity == "Info" ? 2 : 3
+}
+
+function checkForLSPDiagnostics(mut w: lspServerManager.World, seat: string): Delivery[] {
+  const lane = laneOf(seat)
+  let names: string[] = []
+  let gathered: diagnosticTracking.DiagnosticFile[] = []
+  let kept: Pending[] = []
+  for (const entry of w.pending) {
+    if (entry.owner != lane) {
+      kept.push(entry)
+      continue
+    }
+    if (!names.includes(entry.serverName)) {
+      names.push(entry.serverName)
+    }
+    for (const file of entry.files) {
+      gathered.push(introducedSinceWrite(w, entry.serverName, file))
+    }
+  }
+  if (names.length == 0) {
+    return []
+  }
+  w.pending = kept
+  let order: string[] = []
+  let byFile: Map<string, diagnosticTracking.Diagnostic[]> = new Map()
+  let seen: Map<string, string[]> = new Map()
+  for (const file of gathered) {
+    if (!byFile.has(file.uri)) {
+      order.push(file.uri)
+      byFile.set(file.uri, [])
+      seen.set(file.uri, [])
+    }
+    const already = w.delivered.get(`${file.uri}\u{0}${lane}`) ?? []
+    for (const d of file.diagnostics) {
+      const key = diagnosticKey(d)
+      let keys = seen.get(file.uri) ?? []
+      if (keys.includes(key) || already.includes(key)) {
+        continue
+      }
+      keys.push(key)
+      seen.set(file.uri, keys)
+      byFile.set(file.uri, [...(byFile.get(file.uri) ?? []), d])
+    }
+  }
+  let capped: diagnosticTracking.DiagnosticFile[] = []
+  let total = 0
+  for (const uri of order) {
+    const list = byFile.get(uri) ?? []
+    if (list.length == 0) {
+      continue
+    }
+    const budget = MAX_TOTAL - total
+    if (budget <= 0) {
+      break
+    }
+    const sorted = list.sort((a, b) => severityRank(a.severity) - severityRank(b.severity))
+    const taken = sorted.slice(0, math.min(MAX_PER_FILE, budget))
+    if (taken.length > 0) {
+      capped.push({ uri, diagnostics: taken })
+      total += taken.length
+    }
+  }
+  if (capped.length == 0) {
+    return []
+  }
+  for (const file of capped) {
+    const key = `${file.uri}\u{0}${lane}`
+    let keys = w.delivered.get(key) ?? []
+    for (const d of file.diagnostics) {
+      keys.push(diagnosticKey(d))
+    }
+    w.delivered.set(key, keys)
+  }
+  return [{ serverName: names.join(", "), files: capped }]
+}
+
+function clearDeliveredDiagnosticsForFile(mut w: lspServerManager.World, path: string) uses files, shell {
+  const fileKey = hostPaths.documentPath(path)
+  let doomed: string[] = []
+  for (const key of w.delivered.keys()) {
+    if (key.startsWith(`${fileKey}\u{0}`)) {
+      doomed.push(key)
+    }
+  }
+  for (const key of doomed) {
+    w.delivered.delete(key)
+  }
+}

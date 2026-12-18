@@ -1,0 +1,302 @@
+const PREVIEW_MAX_LINES_PER_FILE = 40
+const PREVIEW_MAX_TOTAL_LINES = 200
+const EDIT_ROWS_CAP = 500
+
+type Position = { line: int, character: int }
+
+type Range = { start: Position, end: Position }
+
+type TextEdit = { range: Range, newText: string }
+
+type FileEdits = { uri: string, edits: TextEdit[], create: bool }
+
+type Normalized = { ok: bool, files: FileEdits[], reason: string }
+
+type Applied = { ok: bool, text: string, editCount: int, reason: string }
+
+type EditRow = { file: string, range: Range, before: string, after: string }
+
+type EditRows = { rows: EditRow[], omitted: int }
+
+type EditRowsJson = { edits: json.Value[], omitted: int }
+
+function position(v: json.Value): Position {
+  return { line: wirecore.number(v, "line"), character: wirecore.number(v, "character") }
+}
+
+function rangeOf(v: json.Value): Range {
+  return { start: position(wirecore.at(v, "start")), end: position(wirecore.at(v, "end")) }
+}
+
+function editsOf(list: json.Value[]): TextEdit[] {
+  let out: TextEdit[] = []
+  for (const e of list) {
+    out.push({ range: rangeOf(wirecore.at(e, "range")), newText: wirecore.text(e, "newText") })
+  }
+  return out
+}
+
+function refused(reason: string): Normalized {
+  return { ok: false, files: [], reason }
+}
+
+function normalizeWorkspaceEdit(edit: json.Value, allowCreate: bool): Normalized {
+  if (edit == null || edit.kind != "map") {
+    return refused("server returned no edit")
+  }
+  let order: string[] = []
+  let byUri: Map<string, TextEdit[]> = new Map()
+  let created: string[] = []
+  const changes = wirecore.at(edit, "changes")
+  if (changes != null && changes.kind == "map") {
+    for (const [uri, edits] of changes) {
+      if (edits == null || edits.kind != "list") {
+        continue
+      }
+      if (!byUri.has(uri)) {
+        order.push(uri)
+      }
+      byUri.set(uri, (byUri.get(uri) ?? []).concat(editsOf(edits)))
+    }
+  }
+  const documentChanges = wirecore.at(edit, "documentChanges")
+  if (documentChanges != null && documentChanges.kind == "list") {
+    for (const change of documentChanges) {
+      if (change == null || change.kind != "map") {
+        return refused("malformed documentChanges entry")
+      }
+      const kind = wirecore.at(change, "kind")
+      if (kind != null && kind.kind == "string") {
+        const uri = wirecore.at(change, "uri")
+        if (kind == "create" && allowCreate && uri != null && uri.kind == "string") {
+          if (!created.includes(uri)) {
+            created.push(uri)
+          }
+          if (!byUri.has(uri)) {
+            order.push(uri)
+            byUri.set(uri, [])
+          }
+          continue
+        }
+        return refused(`resource operation '${kind}' not supported: apply refused (only moveSymbol creates files and only pathRename moves them)`)
+      }
+      const doc = wirecore.at(change, "textDocument")
+      const uri = wirecore.at(doc, "uri")
+      const edits = wirecore.at(change, "edits")
+      if (uri == null || uri.kind != "string" || uri == "" || edits == null || edits.kind != "list") {
+        return refused("malformed TextDocumentEdit entry")
+      }
+      if (!byUri.has(uri)) {
+        order.push(uri)
+      }
+      byUri.set(uri, (byUri.get(uri) ?? []).concat(editsOf(edits)))
+    }
+  }
+  let files: FileEdits[] = []
+  for (const uri of order) {
+    const edits = collapseRepeatedEdits(byUri.get(uri) ?? [])
+    const create = created.includes(uri)
+    if (edits.length > 0 || create) {
+      files.push({ uri, edits, create })
+    }
+  }
+  if (files.length == 0) {
+    return refused("edit set is empty — nothing to apply")
+  }
+  return { ok: true, files, reason: "" }
+}
+
+function collapseRepeatedEdits(edits: TextEdit[]): TextEdit[] {
+  let seen: string[] = []
+  let kept: TextEdit[] = []
+  for (const edit of edits) {
+    const s = edit.range.start
+    const e = edit.range.end
+    if (s.line != e.line || s.character != e.character) {
+      const key = `${s.line}:${s.character}-${e.line}:${e.character}\u{0}${edit.newText}`
+      if (seen.includes(key)) {
+        continue
+      }
+      seen.push(key)
+    }
+    kept.push(edit)
+  }
+  return kept
+}
+
+function lineStartsOf(text: string): int[] {
+  let starts = [0]
+  let i = 0
+  while (i < text.length) {
+    const ch = text.charCodeAt(i)
+    if (ch == 10) {
+      starts.push(i + 1)
+    } else if (ch == 13) {
+      if (i + 1 < text.length && text.charCodeAt(i + 1) == 10) {
+        i += 1
+      }
+      starts.push(i + 1)
+    }
+    i += 1
+  }
+  return starts
+}
+
+function unitsToBytes(text: string, from: int, to: int, units: int): int {
+  let at = from
+  let left = units
+  while (left > 0 && at < to) {
+    const b = text.charCodeAt(at)
+    const size = b < 128 ? 1 : b >= 240 ? 4 : b >= 224 ? 3 : b >= 192 ? 2 : 1
+    const cost = size == 4 ? 2 : 1
+    if (cost > left) {
+      return at
+    }
+    left -= cost
+    at = math.min(at + size, to)
+  }
+  return at
+}
+
+function bytesToUnits(text: string, from: int, to: int): int {
+  let units = 0
+  let at = from
+  while (at < to) {
+    const b = text.charCodeAt(at)
+    const size = b < 128 ? 1 : b >= 240 ? 4 : b >= 224 ? 3 : b >= 192 ? 2 : 1
+    units += size == 4 ? 2 : 1
+    at += size
+  }
+  return units
+}
+
+function offsetIn(text: string, starts: int[], pos: Position): int {
+  if (pos.line < 0) {
+    return 0
+  }
+  if (pos.line >= starts.length) {
+    return text.length
+  }
+  const lineStart = starts[pos.line]
+  let lineEnd = pos.line + 1 < starts.length ? starts[pos.line + 1] : text.length
+  while (lineEnd > lineStart && (text[lineEnd - 1] == "\n" || text[lineEnd - 1] == "\r")) {
+    lineEnd -= 1
+  }
+  return unitsToBytes(text, lineStart, lineEnd, math.max(0, pos.character))
+}
+
+function offsetAtPosition(text: string, pos: Position): int {
+  return offsetIn(text, lineStartsOf(text), pos)
+}
+
+function applyEditsToText(text: string, edits: TextEdit[]): Applied {
+  const starts = lineStartsOf(text)
+  let spans: int[][] = []
+  for (let n = 0; n < edits.length; n += 1) {
+    const start = offsetIn(text, starts, edits[n].range.start)
+    const end = offsetIn(text, starts, edits[n].range.end)
+    if (end < start) {
+      return { ok: false, text: "", editCount: 0, reason: "edit has end before start" }
+    }
+    spans.push([start, end, n])
+  }
+  const ordered = spans.sort((a, b) => a[0] != b[0] ? a[0] - b[0] : a[1] - b[1])
+  for (let i = 1; i < ordered.length; i += 1) {
+    const prev = ordered[i - 1]
+    const cur = ordered[i]
+    if (cur[0] < prev[1]) {
+      return { ok: false, text: "", editCount: 0, reason: `overlapping edits at offsets ${prev[0]}-${prev[1]} and ${cur[0]}-${cur[1]} — apply refused` }
+    }
+  }
+  let out = text
+  for (let i = ordered.length - 1; i >= 0; i -= 1) {
+    const e = ordered[i]
+    out = `${out.slice(0, e[0])}${edits[e[2]].newText}${out.slice(e[1])}`
+  }
+  return { ok: true, text: out, editCount: ordered.length, reason: "" }
+}
+
+function shown(range: Range): Range {
+  return { start: { line: range.start.line + 1, character: range.start.character + 1 }, end: { line: range.end.line + 1, character: range.end.character + 1 } }
+}
+
+function editRowsOf(files: FileEdits[], texts: Map<string, string>, displays: Map<string, string>): EditRows {
+  let rows: EditRow[] = []
+  let omitted = 0
+  for (const file of files) {
+    const text = texts.get(file.uri) ?? ""
+    const starts = lineStartsOf(text)
+    for (const edit of file.edits) {
+      if (rows.length >= EDIT_ROWS_CAP) {
+        omitted += 1
+        continue
+      }
+      const start = offsetIn(text, starts, edit.range.start)
+      const end = offsetIn(text, starts, edit.range.end)
+      rows.push({ file: displays.get(file.uri) ?? file.uri, range: shown(edit.range), before: text.slice(start, end), after: edit.newText })
+    }
+  }
+  return { rows, omitted }
+}
+
+function truncate(s: string, max: int): string {
+  if (s == "") {
+    return "∅"
+  }
+  if (bytesToUnits(s, 0, s.length) <= max) {
+    return s
+  }
+  return `${s.slice(0, unitsToBytes(s, 0, s.length, max - 1))}…`
+}
+
+function formatEditPreview(files: FileEdits[], texts: Map<string, string>, displays: Map<string, string>): string {
+  let lines: string[] = []
+  let totalEdits = 0
+  let shownLines = 0
+  for (const file of files) {
+    totalEdits += file.edits.length
+    const header = `${displays.get(file.uri) ?? file.uri} — ${file.edits.length} edit${file.edits.length == 1 ? "" : "s"}${file.create ? " (new file)" : ""}`
+    lines.push(header)
+    shownLines += 1
+    const held = texts.get(file.uri)
+    if (held == null) {
+      lines.push("  (unreadable — will be re-verified at apply)")
+      shownLines += 1
+      continue
+    }
+    const text = held
+    const starts = lineStartsOf(text)
+    let shownForFile = 0
+    for (const edit of file.edits) {
+      if (shownForFile >= PREVIEW_MAX_LINES_PER_FILE || shownLines >= PREVIEW_MAX_TOTAL_LINES) {
+        const remaining = file.edits.length - shownForFile
+        if (remaining > 0) {
+          lines.push(`  … ${remaining} more in this file`)
+        }
+        shownLines += 1
+        break
+      }
+      const start = offsetIn(text, starts, edit.range.start)
+      const end = offsetIn(text, starts, edit.range.end)
+      const before = text.slice(start, end).split("\n").join("\\n")
+      const after = edit.newText.split("\n").join("\\n")
+      lines.push(`  :${edit.range.start.line + 1}:${edit.range.start.character + 1}-${edit.range.end.line + 1}:${edit.range.end.character + 1}  ${truncate(before, 72)} → ${truncate(after, 72)}`)
+      shownForFile += 1
+      shownLines += 1
+    }
+  }
+  return [`${totalEdits} edit${totalEdits == 1 ? "" : "s"} across ${files.length} file${files.length == 1 ? "" : "s"}:`, ...lines].join("\n")
+}
+
+function rangeJson(range: Range): json.Value {
+  let start: Map<string, json.Value> = new Map()
+  start.set("line", range.start.line)
+  start.set("character", range.start.character)
+  let end: Map<string, json.Value> = new Map()
+  end.set("line", range.end.line)
+  end.set("character", range.end.character)
+  let out: Map<string, json.Value> = new Map()
+  out.set("start", start)
+  out.set("end", end)
+  return out
+}

@@ -1,0 +1,287 @@
+const LSP_READ_OPERATIONS = ["goToDefinition", "findReferences", "hover", "goToImplementation", "typeDefinition", "incomingCalls", "outgoingCalls", "documentSymbol", "workspaceSymbol", "diagnostics", "serverStatus", "check", "impact"]
+const POSITION_OPERATIONS = ["goToDefinition", "findReferences", "hover", "goToImplementation", "typeDefinition", "incomingCalls", "outgoingCalls"]
+
+type Input = {
+  operation: string | null,
+  filePath: string | null,
+  line: int | null,
+  character: int | null,
+  query: string | null,
+  limit: int | null,
+  paths: string[] | null,
+  cursor: string | null,
+  newName: string | null,
+  newPath: string | null,
+  targetPath: string | null,
+  apply: bool | null,
+  plan: string | null,
+  endLine: int | null,
+  endCharacter: int | null,
+  actionId: string | null,
+  actionIndex: int | null,
+  refactor: string | null,
+  value: string | null,
+  kind: string | null,
+  organizeImports: bool | null,
+  method: string | null,
+  params: string | null
+}
+
+function empty(): Input {
+  return { operation: null, filePath: null, line: null, character: null, query: null, limit: null, paths: null, cursor: null, newName: null, newPath: null, targetPath: null, apply: null, plan: null, endLine: null, endCharacter: null, actionId: null, actionIndex: null, refactor: null, value: null, kind: null, organizeImports: null, method: null, params: null }
+}
+
+function text(m: Map<string, json.Value>, key: string): string | null {
+  const v = m.get(key) ?? null
+  if (v != null && v.kind == "string") {
+    return v
+  }
+  return null
+}
+
+function whole(m: Map<string, json.Value>, key: string): int | null {
+  const v = m.get(key) ?? null
+  if (v != null && v.kind == "int") {
+    return v
+  }
+  return null
+}
+
+function truth(m: Map<string, json.Value>, key: string): bool | null {
+  const v = m.get(key) ?? null
+  if (v != null && v.kind == "bool") {
+    return v
+  }
+  return null
+}
+
+function texts(m: Map<string, json.Value>, key: string): string[] | null {
+  const v = m.get(key) ?? null
+  if (v == null || v.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const item of v) {
+    if (item != null && item.kind == "string") {
+      out.push(item)
+    }
+  }
+  return out
+}
+
+function read(given: json.Value): Input {
+  let m: Map<string, json.Value> = new Map()
+  if (given != null && given.kind == "map") {
+    m = given
+  }
+  return {
+    operation: text(m, "operation"),
+    filePath: text(m, "filePath"),
+    line: whole(m, "line"),
+    character: whole(m, "character"),
+    query: text(m, "query"),
+    limit: whole(m, "limit"),
+    paths: texts(m, "paths"),
+    cursor: text(m, "cursor"),
+    newName: text(m, "newName"),
+    newPath: text(m, "newPath"),
+    targetPath: text(m, "targetPath"),
+    apply: truth(m, "apply"),
+    plan: text(m, "plan"),
+    endLine: whole(m, "endLine"),
+    endCharacter: whole(m, "endCharacter"),
+    actionId: text(m, "actionId"),
+    actionIndex: whole(m, "actionIndex"),
+    refactor: text(m, "refactor"),
+    value: text(m, "value"),
+    kind: text(m, "kind"),
+    organizeImports: truth(m, "organizeImports"),
+    method: text(m, "method"),
+    params: text(m, "params")
+  }
+}
+
+function readArguments(input: Input): Input {
+  const operation = input.operation ?? ""
+  let out = empty()
+  out.operation = operation
+  if (operation == "impact") {
+    out.filePath = input.filePath
+    out.paths = input.paths
+    out.line = input.line
+    out.character = input.character
+    out.limit = input.limit
+    return out
+  }
+  if (operation == "check") {
+    const filePath = input.filePath
+    if (filePath == null) {
+      out.paths = input.paths
+    } else {
+      out.paths = [filePath, ...(input.paths ?? [])]
+    }
+    return out
+  }
+  const paths = input.paths
+  if (POSITION_OPERATIONS.includes(operation)) {
+    out.filePath = input.filePath
+    out.line = input.line
+    out.character = input.character
+  } else if (operation == "workspaceSymbol") {
+    out.query = input.query
+    out.limit = input.limit
+    out.filePath = input.filePath
+  } else if (operation == "diagnostics") {
+    out.filePath = input.filePath
+    out.paths = paths != null && paths.length > 0 ? paths : null
+    out.cursor = input.cursor
+    out.limit = input.limit
+  } else {
+    out.filePath = input.filePath
+  }
+  return out
+}
+
+function missing(v: string | null): bool {
+  return v == null || v == ""
+}
+
+function readArgumentError(input: Input): string {
+  const op = input.operation ?? ""
+  if (POSITION_OPERATIONS.includes(op)) {
+    let absent: string[] = []
+    if (missing(input.filePath)) {
+      absent.push("filePath")
+    }
+    if (input.line == null) {
+      absent.push("line")
+    }
+    if (input.character == null) {
+      absent.push("character")
+    }
+    if (absent.length > 0) {
+      return prompts.lspPositionArgumentsMissing(op, absent.join(", "))
+    }
+  } else if (op == "documentSymbol") {
+    if (missing(input.filePath)) {
+      return prompts.LSP_DOCUMENT_SYMBOL_NEEDS_FILE
+    }
+  } else if (op == "workspaceSymbol") {
+    if ((input.query ?? "").trim() == "") {
+      return prompts.LSP_WORKSPACE_SYMBOL_NEEDS_QUERY
+    }
+  } else if (op == "diagnostics") {
+    const paths = input.paths ?? []
+    if (!missing(input.cursor) && paths.length == 0) {
+      return prompts.LSP_DIAGNOSTICS_CURSOR_NEEDS_PATHS
+    }
+    if (paths.length == 0 && missing(input.filePath)) {
+      return prompts.LSP_DIAGNOSTICS_NEEDS_PATHS
+    }
+  } else if (op == "impact") {
+    const paths = input.paths
+    let blankPath = false
+    for (const p of paths ?? []) {
+      blankPath = blankPath || p.trim() == ""
+    }
+    const filePath = input.filePath
+    if (filePath != null && filePath.trim() == "" || paths != null && paths.length == 0 || blankPath) {
+      return prompts.LSP_IMPACT_NEEDS_PATHS
+    }
+    if (input.line != null || input.character != null) {
+      if (missing(input.filePath) || (input.line ?? 0) == 0 || (input.character ?? 0) == 0 || paths != null && paths.length > 0) {
+        return prompts.LSP_IMPACT_ONE_SYMBOL
+      }
+    }
+  } else if (op == "check") {
+    const paths = input.paths
+    if (paths != null) {
+      let blankPath = paths.length == 0
+      for (const p of paths) {
+        blankPath = blankPath || p.trim() == ""
+      }
+      if (blankPath) {
+        return prompts.LSP_CHECK_NEEDS_PATH
+      }
+    }
+  } else if (op != "serverStatus") {
+    return prompts.lspNotReadOperation(op)
+  }
+  return ""
+}
+
+function scoped(name: string, input: Input): Input {
+  return name == "LspRead" ? readArguments(input) : input
+}
+
+function validateInput(name: string, given: Input, cwd: string): string uses files, shell {
+  const input = scoped(name, given)
+  let candidates: string[] = []
+  const filePath = input.filePath
+  if (filePath != null) {
+    candidates.push(filePath)
+  }
+  for (const p of input.paths ?? []) {
+    candidates.push(p)
+  }
+  const targetPath = input.targetPath
+  if (targetPath != null) {
+    candidates.push(targetPath)
+  }
+  const newPath = input.newPath
+  if (newPath != null) {
+    candidates.push(newPath)
+  }
+  for (const p of candidates) {
+    const refusal = filesPath.controlCharacterPathRefusal(p)
+    if (refusal != null) {
+      return refusal
+    }
+  }
+  if (name == "LspRead") {
+    const error = readArgumentError(input)
+    if (error != "") {
+      return error
+    }
+  }
+  if (name == "LspFormat") {
+    if ((input.line == null) != (input.endLine == null)) {
+      return prompts.LSP_FORMAT_NEEDS_BOTH
+    }
+    const line = input.line ?? 0
+    const endLine = input.endLine ?? 0
+    if (input.line != null && endLine < line) {
+      return prompts.lspFormatEndBeforeStart(endLine, line)
+    }
+    if (input.organizeImports == true && input.line != null) {
+      return prompts.LSP_FORMAT_ORGANIZE_WHOLE_FILE
+    }
+  }
+  if (filePath != null && filePath != "") {
+    const expanded = filesPath.expandPath(filePath, cwd)
+    if (name == "LspMoveFile" && expanded == filesPath.expandPath(input.newPath ?? "", cwd)) {
+      return prompts.LSP_MOVE_FILE_SAME_PATH
+    }
+    if (!filePath.startsWith("\\\\") && !filePath.startsWith("//")) {
+      const operation = input.operation ?? ""
+      try {
+        const stats = files.stat(expanded)
+        const directoryAllowed = name == "LspMoveFile" || name == "LspRead" && operation == "diagnostics"
+        if (stats.kind == "folder" && !directoryAllowed) {
+          return prompts.lspIsDirectory(filePath, name == "LspRead" ? operation : name)
+        }
+        if (stats.kind != "file" && stats.kind != "folder") {
+          return prompts.lspNotRegularFile(filePath)
+        }
+      } catch (e: NotFound) {
+        if (name == "LspMoveFile") {
+          return prompts.lspMoveFileMissing(filePath)
+        }
+        return name == "LspRead" ? prompts.lspReadFileMissing(filePath, operation) : prompts.lspToolFileMissing(filePath, name)
+      } catch (e: Denied) {
+        return prompts.lspCannotAccess(filePath, "EACCES: permission denied")
+      }
+    }
+  }
+  return ""
+}

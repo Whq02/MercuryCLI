@@ -1,0 +1,489 @@
+const REVALIDATE_MAX_BYTES = 10000000
+
+type LspError = { message: string, server: string, attempts: int, cause: string, start: bool, code: int, aborted: bool, timedOut: bool }
+
+type Tracking = { openGeneration: int, version: int, mtime: int, size: int, disk: bool }
+
+type Report = { uri: string, diagnostics: diagnosticTracking.Diagnostic[], at: int, version: int, serial: int }
+
+type Server = {
+  name: string,
+  config: lspTypes.ServerConfig,
+  state: string,
+  channel: rpcChild.Channel,
+  capabilities: json.Value,
+  initialized: bool,
+  startFailed: bool,
+  startError: string,
+  stopping: bool,
+  crashNotified: bool,
+  startTime: int,
+  lastError: string,
+  lastFailure: LspError | null,
+  restartCount: int,
+  crashRecoveries: int,
+  generation: int,
+  stops: int,
+  initFailures: int,
+  missingComponentCall: int,
+  lastActivityAt: int,
+  nextId: int,
+  replies: Map<string, json.Value>,
+  stderrTail: string[],
+  rust: bool,
+  quiescent: bool
+}
+
+type Revalidation = { checked: int, resynced: string[], closed: string[], failed: string[] }
+
+type Answer = { claimed: bool, value: json.Value }
+
+type World = {
+  servers: Server[],
+  extensionToServers: Map<string, string[]>,
+  documents: Map<string, Map<string, Tracking>>,
+  initState: string,
+  lastFailure: string,
+  cwd: string,
+  call: int,
+  owner: string,
+  seat: string,
+  reports: Map<string, Report>,
+  baselines: Map<string, lspDiagnosticRegistry.Baseline[]>,
+  pending: lspDiagnosticRegistry.Pending[],
+  awaiting: Map<string, lspDiagnosticRegistry.Awaiting>,
+  delivered: Map<string, string[]>,
+  writers: Map<string, string>,
+  pulls: Map<string, lspDiagnosticRegistry.PullBaseline>
+}
+
+function world(cwd: string): World {
+  return {
+    servers: [],
+    extensionToServers: new Map(),
+    documents: new Map(),
+    initState: "not-started",
+    lastFailure: "",
+    cwd,
+    call: 0,
+    owner: "",
+    seat: "",
+    reports: new Map(),
+    baselines: new Map(),
+    pending: [],
+    awaiting: new Map(),
+    delivered: new Map(),
+    writers: new Map(),
+    pulls: new Map()
+  }
+}
+
+function failure(message: string): LspError {
+  return { message, server: "", attempts: 0, cause: "", start: false, code: 0, aborted: false, timedOut: false }
+}
+
+function fresh(name: string, config: lspTypes.ServerConfig): Server {
+  return {
+    name,
+    config,
+    state: "stopped",
+    channel: rpcChild.closed("length"),
+    capabilities: null,
+    initialized: false,
+    startFailed: false,
+    startError: "",
+    stopping: false,
+    crashNotified: false,
+    startTime: -1,
+    lastError: "",
+    lastFailure: null,
+    restartCount: 0,
+    crashRecoveries: 0,
+    generation: 0,
+    stops: 0,
+    initFailures: 0,
+    missingComponentCall: 0,
+    lastActivityAt: 0,
+    nextId: 0,
+    replies: new Map(),
+    stderrTail: [],
+    rust: name == "catalogue:rust-analyzer",
+    quiescent: false
+  }
+}
+
+function find(w: World, name: string): int {
+  for (let i = 0; i < w.servers.length; i += 1) {
+    if (w.servers[i].name == name) {
+      return i
+    }
+  }
+  return -1
+}
+
+function initialize(mut w: World) uses files, shell {
+  for (const row of lspConfig.getAllLspServers(w.cwd)) {
+    if (row.config.command == "") {
+      continue
+    }
+    if (row.config.extensionToLanguage.size == 0) {
+      continue
+    }
+    w.servers.push(fresh(row.name, row.config))
+    for (const ext of row.config.extensionToLanguage.keys()) {
+      const normalized = ext.toLowerCase()
+      let list = w.extensionToServers.get(normalized) ?? []
+      if (!list.includes(row.name)) {
+        list.push(row.name)
+      }
+      w.extensionToServers.set(normalized, list)
+    }
+  }
+}
+
+function extensionOf(filePath: string): string uses files {
+  return paths.extname(filesPath.style(), filePath).toLowerCase()
+}
+
+function getServersForFile(w: World, filePath: string): int[] uses files {
+  const ext = extensionOf(filePath)
+  if (ext == "") {
+    return []
+  }
+  const names = w.extensionToServers.get(ext) ?? []
+  let out: int[] = []
+  for (const name of names) {
+    const i = find(w, name)
+    if (i >= 0) {
+      out.push(i)
+    }
+  }
+  return out
+}
+
+function getServerForFile(w: World, filePath: string): int uses files {
+  const claimants = getServersForFile(w, filePath)
+  if (claimants.length == 0) {
+    return -1
+  }
+  for (const i of claimants) {
+    if (!w.servers[i].config.diagnosticsOnly) {
+      return i
+    }
+  }
+  return claimants[0]
+}
+
+function readyFor(mut w: World, i: int) uses files, shell, network, clock fails LspError {
+  if (w.servers[i].state == "running") {
+    return
+  }
+  if (w.servers[i].state == "stopping") {
+    lspServerInstance.stop(w, i)
+  }
+  lspServerInstance.start(w, i)
+}
+
+function ensureServerStarted(mut w: World, filePath: string): int uses files, shell, network, clock fails LspError {
+  const i = getServerForFile(w, filePath)
+  if (i < 0) {
+    return -1
+  }
+  readyFor(w, i)
+  return i
+}
+
+function sendRequest(mut w: World, filePath: string, method: string, params: string): Answer uses files, shell, network, clock fails LspError {
+  const i = ensureServerStarted(w, filePath)
+  if (i < 0) {
+    return { claimed: false, value: null }
+  }
+  return { claimed: true, value: lspServerInstance.sendRequest(w, i, method, params) }
+}
+
+function tracking(w: World, uri: string, serverName: string): Tracking | null {
+  const perDoc = w.documents.get(uri)
+  if (perDoc == null) {
+    return null
+  }
+  return perDoc.get(serverName) ?? null
+}
+
+function setTracking(mut w: World, uri: string, serverName: string, entry: Tracking) {
+  let perDoc = w.documents.get(uri) ?? new Map()
+  perDoc.set(serverName, entry)
+  w.documents.set(uri, perDoc)
+}
+
+function deleteTracking(mut w: World, uri: string, serverName: string) {
+  const perDoc = w.documents.get(uri)
+  if (perDoc == null) {
+    return
+  }
+  let kept = perDoc
+  kept.delete(serverName)
+  if (kept.size == 0) {
+    w.documents.delete(uri)
+  } else {
+    w.documents.set(uri, kept)
+  }
+}
+
+function isTrackedCurrent(w: World, uri: string, i: int): bool {
+  const entry = tracking(w, uri, w.servers[i].name)
+  return entry != null && entry.openGeneration == w.servers[i].generation
+}
+
+function languageIdFor(s: Server, filePath: string): string uses files {
+  const ext = extensionOf(filePath)
+  for (const [key, language] of s.config.extensionToLanguage) {
+    if (key.toLowerCase() == ext) {
+      return language
+    }
+  }
+  return "plaintext"
+}
+
+function diskHint(filePath: string): Tracking uses files, shell {
+  try {
+    const stat = files.stat(hostPaths.documentPath(filePath))
+    return { openGeneration: 0, version: 0, mtime: stat.modified, size: stat.size, disk: true }
+  } catch (e: NotFound | Denied) {
+    return { openGeneration: 0, version: 0, mtime: 0, size: 0, disk: false }
+  }
+}
+
+function forEachClaimant(mut w: World, operation: string, filePath: string, action: string, text: string) uses files, shell, network, clock fails LspError {
+  const claimants = getServersForFile(w, filePath)
+  if (claimants.length == 0) {
+    return
+  }
+  const primary = getServerForFile(w, filePath)
+  const primaryName = w.servers[primary].name
+  let names: string[] = []
+  for (const i of claimants) {
+    names.push(w.servers[i].name)
+  }
+  try {
+    act(w, find(w, primaryName), filePath, action, text)
+  } catch (e: LspError) {
+    if (e.aborted) {
+      fail e
+    }
+    let wrapped = e
+    wrapped.message = `LSP ${operation} failed for ${filePath}: ${e.message}`
+    fail wrapped
+  }
+  for (const name of names) {
+    if (name == primaryName) {
+      continue
+    }
+    const k = find(w, name)
+    if (k < 0) {
+      continue
+    }
+    try {
+      act(w, k, filePath, action, text)
+    } catch (e: LspError) {
+    }
+  }
+}
+
+function act(mut w: World, i: int, filePath: string, action: string, text: string) uses files, shell, network, clock fails LspError {
+  const uri = hostPaths.documentUri(filePath)
+  if (action == "open") {
+    openOnServer(w, i, filePath, text)
+  } else if (action == "change") {
+    if (w.servers[i].state != "running" || !isTrackedCurrent(w, uri, i)) {
+      openOnServer(w, i, filePath, text)
+      return
+    }
+    const existing = tracking(w, uri, w.servers[i].name)
+    const nextVersion = (existing == null ? 1 : existing.version) + 1
+    lspServerInstance.sendNotification(w, i, "textDocument/didChange", `{"textDocument":{"uri":${json.stringify(uri)},"version":${nextVersion}},"contentChanges":[{"text":${json.stringify(text)}}]}`)
+    let entry = diskHint(filePath)
+    entry.openGeneration = w.servers[i].generation
+    entry.version = nextVersion
+    setTracking(w, uri, w.servers[i].name, entry)
+  } else if (action == "save") {
+    if (w.servers[i].state != "running" || !isTrackedCurrent(w, uri, i)) {
+      return
+    }
+    lspServerInstance.sendNotification(w, i, "textDocument/didSave", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
+  } else if (action == "close") {
+    const name = w.servers[i].name
+    try {
+      if (w.servers[i].state == "running" && isTrackedCurrent(w, uri, i)) {
+        lspServerInstance.sendNotification(w, i, "textDocument/didClose", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
+      }
+    } catch (e: LspError) {
+      lspDiagnosticRegistry.noteDocumentLifecycle(w, name, filePath)
+      deleteTracking(w, uri, name)
+      fail e
+    }
+    lspDiagnosticRegistry.noteDocumentLifecycle(w, name, filePath)
+    deleteTracking(w, uri, name)
+  }
+}
+
+function openOnServer(mut w: World, i: int, filePath: string, text: string) uses files, shell, network, clock fails LspError {
+  const name = w.servers[i].name
+  readyFor(w, find(w, name))
+  const k = find(w, name)
+  const uri = hostPaths.documentUri(filePath)
+  if (isTrackedCurrent(w, uri, k)) {
+    return
+  }
+  const languageId = languageIdFor(w.servers[k], filePath)
+  lspDiagnosticRegistry.noteDocumentLifecycle(w, name, filePath)
+  lspServerInstance.sendNotification(w, k, "textDocument/didOpen", `{"textDocument":{"uri":${json.stringify(uri)},"languageId":${json.stringify(languageId)},"version":1,"text":${json.stringify(text)}}}`)
+  let entry = diskHint(filePath)
+  entry.openGeneration = w.servers[k].generation
+  entry.version = 1
+  setTracking(w, uri, name, entry)
+}
+
+function openFile(mut w: World, filePath: string, text: string) uses files, shell, network, clock fails LspError {
+  forEachClaimant(w, "openFile", filePath, "open", text)
+}
+
+function changeFile(mut w: World, filePath: string, text: string) uses files, shell, network, clock fails LspError {
+  forEachClaimant(w, "changeFile", filePath, "change", text)
+}
+
+function saveFile(mut w: World, filePath: string) uses files, shell, network, clock fails LspError {
+  forEachClaimant(w, "saveFile", filePath, "save", "")
+}
+
+function closeFile(mut w: World, filePath: string) uses files, shell, network, clock fails LspError {
+  forEachClaimant(w, "closeFile", filePath, "close", "")
+}
+
+function changeAndSaveFile(mut w: World, filePath: string, text: string) uses files, shell, network, clock fails LspError {
+  changeFile(w, filePath, text)
+  saveFile(w, filePath)
+}
+
+function getDocumentVersion(w: World, filePath: string): int uses files, shell {
+  const i = getServerForFile(w, filePath)
+  if (i < 0) {
+    return -1
+  }
+  const entry = tracking(w, hostPaths.documentUri(filePath), w.servers[i].name)
+  if (entry == null || entry.openGeneration != w.servers[i].generation) {
+    return -1
+  }
+  return entry.version
+}
+
+function isFileOpen(w: World, filePath: string): bool uses files, shell {
+  const i = getServerForFile(w, filePath)
+  if (i < 0) {
+    return false
+  }
+  return isTrackedCurrent(w, hostPaths.documentUri(filePath), i)
+}
+
+function closeAllFiles(mut w: World): int uses files, shell, network, clock {
+  let pairs: string[][] = []
+  for (const [uri, perDoc] of w.documents) {
+    for (const serverName of perDoc.keys()) {
+      pairs.push([uri, serverName])
+    }
+  }
+  let closed = 0
+  for (const pair of pairs) {
+    const uri = pair[0]
+    const serverName = pair[1]
+    const entry = tracking(w, uri, serverName)
+    const i = find(w, serverName)
+    if (i >= 0 && entry != null && w.servers[i].state == "running" && entry.openGeneration == w.servers[i].generation) {
+      try {
+        lspServerInstance.sendNotification(w, i, "textDocument/didClose", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
+        closed += 1
+      } catch (e: LspError) {
+      }
+    }
+    const path = hostPaths.fileURLToPath(uri)
+    if (path != null) {
+      lspDiagnosticRegistry.noteDocumentLifecycle(w, serverName, path)
+    }
+    deleteTracking(w, uri, serverName)
+  }
+  return closed
+}
+
+function revalidateOpenDocuments(mut w: World): Revalidation uses files, shell, network, clock {
+  let report: Revalidation = { checked: 0, resynced: [], closed: [], failed: [] }
+  let uris: string[] = []
+  for (const uri of w.documents.keys()) {
+    uris.push(uri)
+  }
+  for (const uri of uris) {
+    const perServer = w.documents.get(uri) ?? new Map()
+    const path = hostPaths.fileURLToPath(uri)
+    if (path == null) {
+      continue
+    }
+    report.checked += 1
+    let mtime = 0
+    let size = 0
+    try {
+      const stat = files.stat(path)
+      mtime = stat.modified
+      size = stat.size
+    } catch (e: NotFound) {
+      try {
+        closeFile(w, path)
+      } catch (e: LspError) {
+        w.documents.delete(uri)
+      }
+      report.closed.push(path)
+      continue
+    } catch (e: Denied) {
+      report.failed.push(path)
+      continue
+    }
+    let unchanged = perServer.size > 0
+    let versions: lspDiagnosticRegistry.Version[] = []
+    for (const [serverName, entry] of perServer) {
+      if (!entry.disk || entry.mtime != mtime || entry.size != size) {
+        unchanged = false
+      }
+      versions.push({ serverName, docVersion: entry.version })
+    }
+    if (unchanged) {
+      continue
+    }
+    if (size > REVALIDATE_MAX_BYTES) {
+      report.failed.push(path)
+      continue
+    }
+    try {
+      const text = files.read(path)
+      changeFile(w, path, text)
+      lspDiagnosticRegistry.noteOutOfBandWrite(w, path, versions)
+      report.resynced.push(path)
+    } catch (e: LspError | FileError) {
+      report.failed.push(path)
+    }
+  }
+  return report
+}
+
+function shutdown(mut w: World): string[] uses files, shell, network, clock {
+  let failures: string[] = []
+  for (let i = 0; i < w.servers.length; i += 1) {
+    if (w.servers[i].state != "stopped") {
+      try {
+        lspServerInstance.stop(w, i)
+      } catch (e: LspError) {
+        failures.push(`${w.servers[i].name}: ${e.message}`)
+      }
+    }
+  }
+  w.servers = []
+  w.extensionToServers = new Map()
+  w.documents = new Map()
+  return failures
+}
