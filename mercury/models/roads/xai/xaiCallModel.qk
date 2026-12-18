@@ -1,0 +1,44 @@
+function buildXaiExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  const vocabulary = xaiCatalogue.xaiEfforts(args.wireModel)
+  const asked = args.effortValue
+  let effort: string | null = null
+  if (vocabulary.length > 0) {
+    effort = !args.thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : asked != null ? modelEffort.nearestSupportedWireEffort(asked, vocabulary) : null
+  }
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("stream_options", compatWire.includeUsage())
+  if (effort != null) {
+    extras.set("reasoning_effort", effort)
+  }
+  const output = args.maxOutputTokensOverride
+  if (output != null) {
+    extras.set("max_completion_tokens", output)
+  }
+  extras.set("prompt_cache_key", cacheDomain.mintConversationCacheKey(args.conversationKey))
+  return extras
+}
+
+function xaiToolRefusal(model: string): string {
+  return xaiCatalogue.xaiModelFacts(model)?.tools == false ? `xAI model '${model}' does not support tool calls.` : ""
+}
+
+function xaiAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets {
+  const lastError = snapshot?.lastError ?? ""
+  let model: string | null = asked
+  if (asked.trim().toLowerCase() == "grok") {
+    model = snapshot != null && snapshot.models.length > 0 ? snapshot.models[0].id : null
+  }
+  if (model == null) {
+    return { refusal: `xAI cannot resolve 'grok' until the account's live list serves a chat model${lastError != "" ? ` \u{2014} ${lastError}` : ""}; /model refreshes the list.`, kind: "bad_request", model: asked }
+  }
+  if (!xaiPins.isXaiChatModelId(model)) {
+    return { refusal: `xAI model '${model}' is not on the chat-completions road; image, video, audio and multi-agent endpoints are not supported here.`, kind: "bad_request", model }
+  }
+  if (lastError.includes("refused the credential")) {
+    return { refusal: `${lastError} \u{2014} /logins xai replaces the key.`, kind: "auth", model }
+  }
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && compatRoadCatalogue.listedModel("xai", snapshot, model) == null) {
+    return { refusal: compatChatCallModel.notOffered("xai", model, snapshot.models.map(row => row.id)), kind: "bad_request", model }
+  }
+  return { refusal: "", kind: "", model }
+}

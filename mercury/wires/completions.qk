@@ -497,7 +497,7 @@ function tallyFor(mut state: Stream, mut out: dialog.Event[], usage: json.Value,
     cached = wirecore.number(wirecore.at(usage, "prompt_tokens_details"), "cached_tokens")
   }
   const total = wirecore.number(usage, "total_tokens")
-  const apart = family == "xai" && prompt >= 0 && completion >= 0 && total - prompt > completion
+  const apart = (route.lane(family)?.outputFromTotal ?? false) && prompt >= 0 && completion >= 0 && total - prompt > completion
   state.usage = {
     input: later(prompt, state.usage.input),
     output: later(apart ? total - prompt : completion, state.usage.output),

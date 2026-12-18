@@ -497,10 +497,6 @@ function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails or
       return { pins: zai.rows.map(row => ({ id: row.id, displayName: row.displayName, observedAt: row.observedAt, contextWindow: row.contextWindow, listedLive: row.listedLive, liveUnknown: row.liveUnknown })), state: zai.source.kind == "live" ? { kind: "live", count: zai.source.count, reading: false } : { kind: "pin", count: 0, reading: false } }
     case "moonshot": return { pins: moonshotCatalogue.moonshotCatalogueRows(credentialed) }
     case "deepseek": return { pins: deepseekCatalogue.deepseekCatalogueRows().rows.map(row => ({ id: row.id, displayName: row.displayName, observedAt: row.observedAt, contextWindow: row.contextWindow, listedLive: row.listedLive, liveUnknown: row.listedLive && deepseekPins.deepseekDisplayPin(row.id) == null ? true : null })) }
-    case "xai":
-      const xai = xaiCatalogue.xaiCatalogueRows()
-      const xaiRead = xaiCatalogue.getCachedXaiCatalogue()
-      return { pins: xai.rows.map(row => pinOf(row, xaiPins.xaiDisplayPin(row.id) == null)), state: listStateOf(xai.source, xaiRead?.lastError) }
     case "zen":
       const zen = zenCatalogue.zenCatalogueRows()
       const zenRead = zenCatalogue.getCachedZenCatalogue()
