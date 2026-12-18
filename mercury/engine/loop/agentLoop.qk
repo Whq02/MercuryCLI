@@ -29,17 +29,8 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       if (step == "end") {
         return 1
       }
-      const held = toolResultStorage.budgetStateFor(request.seat ?? "")
-      let budget = pruning ? held : toolResultStorage.cloneContentReplacementState(held)
-      if (!pruning) {
-        budget.budgetChars = toolResultStorage.UNBOUNDED
-      }
-      const unbounded = tools.records(request.tools.map(t => t.name)).filter(t => t.maxResultSizeChars == toolResultStorage.UNBOUNDED).map(t => t.name)
-      const budgeted = toolResultStorage.applyToolResultBudget(checkpointRewind.projectRewoundWindows(request.history), budget, [...pruneProtections.PROTECTED_TOOL_NAMES, ...unbounded], request.model)
-      if (pruning) {
-        toolResultStorage.keepBudgetState(request.seat ?? "", budget)
-      }
-      const tailed = operatorRules.tailed({ ...request, history: budgeted }, session.rules)
+      const planned = requestContextPlan.plannedHistory(request.seat ?? "", request.history, request.tools.map(t => t.name), request.model, pruning)
+      const tailed = operatorRules.tailed({ ...request, history: planned }, session.rules)
       const override = state.maxOutputTokensOverride
       const asking = turnAttachments.withFirstTurnContext(override == null ? tailed : { ...tailed, maxOutput: override })
       const gauge = boundGauge(target, request)
