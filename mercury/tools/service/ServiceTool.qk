@@ -32,3 +32,5 @@ type Output = { op: Op, result: string, state: string, name: string }
 function runOf(pid: int | null, startedAt: int | null): string {
   return `${pid == null ? "" : `${pid}`}:${startedAt == null ? "" : `${startedAt}`}`
 }
+
+const TOOL: tool.Tool = { name: namesService.SERVICE_TOOL_NAME, description: prompts.SERVICE_DESCRIPTION, schema: prompts.SERVICE_SCHEMA, call: serviceCall.call, deferred: true, searchHint: prompts.SERVICE_SEARCH_HINT, enabled: serviceContracts.servicesEnabled }
