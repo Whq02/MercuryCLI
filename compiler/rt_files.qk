@@ -255,6 +255,13 @@ function pack(h: int, fd: int, words: int, count: int): int {
   return failed
 }
 
+function taken(word: int, path: string): int fails NotFound | Denied | Exists {
+  if (word == -17) {
+    fail Exists { path }
+  }
+  return fault(word, path)
+}
+
 function locking(word: int, path: string): int fails NotFound | Denied | Locked {
   if (word == -11) {
     fail Locked { path }

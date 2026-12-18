@@ -179,7 +179,7 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
           runnerRows.finished(crew.parentCall(seat), result, clock.now())
           landed.push(result)
         } else {
-          let jobs: Job<dialog.Part fails Closed | files.Denied | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
+          let jobs: Job<dialog.Part fails Closed | files.Denied | files.Exists | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
           for (const call of batch.calls) {
             session.model += 1
             crew.parked(session.crew, call.part.name)

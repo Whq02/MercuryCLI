@@ -4,6 +4,8 @@ type Denied = { path: string }
 
 type Locked = { path: string }
 
+type Exists = { path: string }
+
 type Unreachable = { host: string }
 
 type TimedOut = { ms: int }

@@ -157,6 +157,9 @@ function doors(): string[] {
     "85 screen.isTerminal.timed(string): bool scalar quiet",
     "86 files.symlink(string, string): void raise rt_files.fault second",
     "87 shell.resize(int, int, int): bool word pair scalar link",
+    "88 files.link(string, string): void raise rt_files.taken second",
+    "89 files.writeNew(string, string): void raise rt_files.taken ask rt_door.sending",
+    "89 files.writeNew.timed(string, string, int): void raise rt_files.taken ask rt_door.sending",
     "11 network.now(): int scalar quiet own",
     "1 network.anchors(string): string raise rt_files.fault quiet own fixed",
     "34 network.judged(int[][]): int[][]|null quiet own"

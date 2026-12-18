@@ -192,6 +192,25 @@ function symlink(h: int, target: int, path: int): int {
   return again < 0 ? again : rt_os.rename(h, beside + layout.TEXT, path + layout.TEXT)
 }
 
+function link(h: int, existing: int, path: int): int {
+  return !plain(existing) || !plain(path) ? -2 : !rt_ospath.abroad(h, existing, false) || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.link(h, existing + layout.TEXT, path + layout.TEXT)
+}
+
+function fresh(h: int, path: int, text: int, asked: int): int {
+  const fd = !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.openNew(h, path + layout.TEXT)
+  if (fd < 0) {
+    return fd
+  }
+  const sent = rt_stream.send(fd, text + layout.TEXT, load(text + layout.LENGTH))
+  const made = sent < 0 ? sent : rt_os.mode(fd, asked == 0x7fffffffffffffff ? rt_os.fresh(h) : asked & 0xfff)
+  const closed = rt_os.close(fd)
+  const failed = made < 0 ? made : closed
+  if (failed < 0) {
+    rt_os.remove(h, path + layout.TEXT)
+  }
+  return failed
+}
+
 function chdir(h: int, path: int): int {
   const moved = !plain(path) ? -2 : rt_os.chdir(h, path + layout.TEXT)
   if (moved < 0) {

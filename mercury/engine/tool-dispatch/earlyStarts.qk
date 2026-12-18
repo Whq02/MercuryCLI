@@ -63,7 +63,7 @@ door function takenToken(seat: string, id: string): int | null {
 }
 
 door function landed(token: int): dialog.Part | null uses files, shell, screen, network, clock, random, secrets {
-  const job: Job<dialog.Part fails Closed | files.Denied | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted> | null = jobs.taken(token)
+  const job: Job<dialog.Part fails Closed | files.Denied | files.Exists | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted> | null = jobs.taken(token)
   if (job == null) {
     return null
   }

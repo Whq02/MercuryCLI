@@ -79,12 +79,20 @@ function openNew(h: int, path: int): int {
   return retrying(OPEN, HERE, path, FRESH, 0x180)
 }
 
+function fresh(h: int): int {
+  const mask = retrying(UMASK, 0, 0, 0, 0)
+  retrying(UMASK, mask, 0, 0, 0)
+  return PLAIN - (PLAIN & mask)
+}
+
+function link(h: int, existing: int, path: int): int {
+  return retrying(0x250109, HERE, existing, HERE, path)
+}
+
 function permission(h: int, path: int): int {
   const allowed = retrying(ACCESS, HERE, path, 2, 0)
   if (allowed == -2) {
-    const mask = retrying(UMASK, 0, 0, 0, 0)
-    retrying(UMASK, mask, 0, 0, 0)
-    return PLAIN - (PLAIN & mask)
+    return fresh(h)
   }
   if (allowed < 0) {
     return allowed
