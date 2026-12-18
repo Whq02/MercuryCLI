@@ -602,7 +602,14 @@ const UNCONFINED = -95
 const NEW_PID = 0x20000000
 const OWN_PIDS = -3
 
+function resize(h: int, process: int, cols: int, rows: int): int {
+  return -38
+}
+
 function start(h: int, command: int, env: int, confined: int): int {
+  if ((confined & 4) != 0) {
+    return -38
+  }
   const shielded = shield(h)
   const guard = shielded < 0 ? shielded : watch(h)
   if (guard < 0) {

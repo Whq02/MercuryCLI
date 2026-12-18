@@ -142,7 +142,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       return typekey.VOID
     }
   }
-  if ((name == "wait" || name == "kill" || name == "stop" || name == "read" || name == "write") && started(t, s, receiver)) {
+  if ((name == "wait" || name == "kill" || name == "stop" || name == "read" || name == "write" || name == "resize") && started(t, s, receiver)) {
     return child(t, b, s, id, name == "kill" ? "stop" : name)
   }
   const kind = t.nodes[receiver].tag
@@ -289,7 +289,7 @@ function library(t: schema.Tree, mut b: schema.Table, id: int): bool {
 }
 
 function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string, row: layout.Door, keys: string): int {
-  const options = keys == LIMITS ? "{ timeout: ms }" : keys == " env " ? "{ env: vars, confine: true, session: true }" : "{ timeout: ms, env: vars, confine: true, session: true }"
+  const options = keys == LIMITS ? "{ timeout: ms }" : op == "shell.start" ? "{ env: vars, confine: true, session: true, pty: { cols: 80, rows: 24 } }" : keys == " env " ? "{ env: vars, confine: true, session: true }" : "{ timeout: ms, env: vars, confine: true, session: true }"
   const unnamed = row.env ? named(t, id) : -1
   if (unnamed >= 0) {
     diag.reject(t, b, unnamed, `write { command, ${options.slice(2, options.length)} here`)
@@ -310,9 +310,12 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     const vars = row.env ? entry(t, args[1], " env ") : -1
     const boxed = row.env ? entry(t, args[1], " confine ") : -1
     const apart = row.env ? entry(t, args[1], " session ") : -1
+    const wired = op == "shell.start" ? entry(t, args[1], " pty ") : -1
+    const cols = wired < 0 ? -1 : entry(t, wired, " cols ")
+    const rows = wired < 0 ? -1 : entry(t, wired, " rows ")
     const count = t.nodes[args[1]].tag == tag.RECORD_LIT ? t.nodes[args[1]].kids.length : 1
-    const plain = (boxed < 0 || t.nodes[boxed].tag == tag.BOOL_LIT || t.nodes[boxed].tag == tag.NAME) && (apart < 0 || t.nodes[apart].tag == tag.BOOL_LIT || t.nodes[apart].tag == tag.NAME)
-    if (count == 0 || count != (value < 0 ? 0 : 1) + (vars < 0 ? 0 : 1) + (boxed < 0 ? 0 : 1) + (apart < 0 ? 0 : 1) || !plain) {
+    const plain = (boxed < 0 || t.nodes[boxed].tag == tag.BOOL_LIT || t.nodes[boxed].tag == tag.NAME) && (apart < 0 || t.nodes[apart].tag == tag.BOOL_LIT || t.nodes[apart].tag == tag.NAME) && (wired < 0 || cols >= 0 && rows >= 0 && t.nodes[wired].kids.length == 2)
+    if (count == 0 || count != (value < 0 ? 0 : 1) + (vars < 0 ? 0 : 1) + (boxed < 0 ? 0 : 1) + (apart < 0 ? 0 : 1) + (wired < 0 ? 0 : 1) || !plain) {
       diag.reject(t, b, args[1], keys != " env " && entry(t, args[1], " limit ") >= 0 ? "write timeout: ms here: limit names no unit" : `write ${options} here`)
       return typekey.id(t, b, row.gives)
     }
@@ -336,6 +339,10 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     }
     if (apart >= 0) {
       expressions.infer(t, b, s, apart, typekey.BOOL)
+    }
+    if (wired >= 0) {
+      expressions.infer(t, b, s, cols, typekey.INT)
+      expressions.infer(t, b, s, rows, typekey.INT)
     }
   }
   return typekey.id(t, b, row.gives)

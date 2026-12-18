@@ -313,6 +313,15 @@ function apart(confined: int, session: int): int {
   return confined | session << 1
 }
 
+function terminal(confined: int, cols: int, rows: int): int {
+  return confined | 4 | (cols & 0xffff) << 16 | (rows & 0xffff) << 32
+}
+
+function resize(h: int, id: int, cols: int, rows: int): int {
+  const child = held(h, id)
+  return child >= 0 && load(child + 24) == LIVE && rt_os.resize(h, load(child), cols, rows) == 0 ? 1 : 0
+}
+
 function died(h: int, id: int): int {
   const child = held(h, id)
   const number = child < 0 ? 0 : rt_os.died(load(child))
