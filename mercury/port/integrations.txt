@@ -56,3 +56,7 @@ src/integrations/debugger/client/builtins.ts -> mercury/integrations/debugger/da
 src/integrations/debugger/client/probes.ts -> mercury/integrations/debugger/dapAdapters.qk (folded)
 src/integrations/debugger/debugpyResolver.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; no debugpy ships inside quicksilver, so only an installed one or MERCURY_DEBUGPY_VENDOR_DIR)
 src/integrations/debugger/jsDebugResolver.ts -> mercury/integrations/debugger/jsDebugResolver.qk
+src/integrations/skill-watch/skillChangeDetector.ts -> mercury/integrations/skills/loadSkillsDir.qk (folded)
+src/integrations/skill-watch/useSkillsChange.ts -> mercury/integrations/skills/loadSkillsDir.qk (folded)
+src/integrations/skill-search/skillDiscovery.ts -> not needed: an untyped alias nothing reads
+src/integrations/event-hooks/toolPermission.ts -> not needed: a seam that breaks a JavaScript import cycle
