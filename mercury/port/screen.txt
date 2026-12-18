@@ -1002,3 +1002,4 @@ src/screen/shell-output/ShellTimeDisplay.tsx -> mercury/screen/shell-output/Shel
 src/screen/shell-output/ShellProgressMessage.tsx -> mercury/screen/shell-output/ShellProgressMessage.qk (the progress is read from the running task's live view, which shellProcess samples from its output file as today's TaskOutput does)
 src/screen/shell-output/liveShellTail.ts -> mercury/screen/shell-output/liveShellTail.qk
 src/screen/shell-output/ShellLiveTail.tsx -> mercury/screen/shell-output/ShellLiveTail.qk
+src/screen/chat/useChatSubmit.ts -> mercury/screen/chat/Chat.qk (folded: shown reads each act, resolves pasted references, sends to the hosted session through submit/sessionSend or runs the turn in the window)
