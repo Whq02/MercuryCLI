@@ -1,0 +1,84 @@
+type DetachedSignature = { keyId: string, publicKeySpkiB64: string, signatureB64: string }
+
+type DetachedVerdict = { state: "signed", keyId: string, keyLabel: string } | { state: "unrecognized-key", keyId: string } | { state: "tampered", note: string } | { state: "malformed", note: string }
+
+const KEY_TYPES: Map<string, string> = { "1.2.840.113549.1.1.1": "rsa", "1.2.840.113549.1.1.10": "rsa-pss", "1.2.840.10040.4.1": "dsa", "1.2.840.10045.2.1": "ec", "1.2.840.10046.2.1": "dh", "1.3.101.110": "x25519", "1.3.101.111": "x448", "1.3.101.113": "ed448" }
+
+function archiveSignedBytes(archiveName: string, sha256: string): int[] {
+  return `mercury-archive-v1\n${archiveName}\n${sha256}\n`.bytes()
+}
+
+function keyIdOf(publicKeySpkiB64: string): string {
+  return hash.hexOf(shash256.digest(wirebase64.decode(publicKeySpkiB64) ?? [])).slice(0, 16)
+}
+
+function textField(block: Map<string, json.Value>, name: string): string | null {
+  const v = block.get(name)
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function shown(block: Map<string, json.Value>, name: string): string {
+  const v = block.get(name)
+  if (!block.has(name)) {
+    return "undefined"
+  }
+  return v != null && v.kind == "string" ? v.string : json.stringify(v)
+}
+
+function keyTypeOf(spki: int[]): string | null {
+  const outer = der.read(spki, 0, spki.length)
+  const algorithm = outer == null ? null : der.read(spki, outer.start, outer.end)
+  const named = algorithm == null ? null : der.read(spki, algorithm.start, algorithm.end)
+  const oid = named == null ? null : der.oid(spki, named)
+  return oid == null ? null : KEY_TYPES.get(oid)
+}
+
+function verifyBytes(bytes: int[], signed: DetachedSignature, over: string, roster: signingTrust.TrustedSigningKey[]): DetachedVerdict {
+  const spki = wirebase64.decode(signed.publicKeySpkiB64)
+  const publicKey = spki == null ? null : ed25519.key(spki)
+  if (spki == null || publicKey == null) {
+    const other = spki == null ? null : keyTypeOf(spki)
+    return other != null ? { state: "malformed", note: `embedded public key is ${other} \u{2014} the law is ed25519` } : { state: "malformed", note: "embedded public key undecodable: unsupported" }
+  }
+  if (!ed25519.verify(publicKey, bytes, wirebase64.decode(signed.signatureB64) ?? [])) {
+    return { state: "tampered", note: `signature does not verify over ${over}` }
+  }
+  const embeddedKeyId = keyIdOf(signed.publicKeySpkiB64)
+  if (embeddedKeyId != signed.keyId) {
+    return { state: "tampered", note: `declared keyId ${signed.keyId} does not match the embedded key (${embeddedKeyId})` }
+  }
+  for (const trusted of roster) {
+    if (trusted.publicKeySpkiB64 == signed.publicKeySpkiB64 && trusted.keyId == embeddedKeyId) {
+      return { state: "signed", keyId: trusted.keyId, keyLabel: trusted.label }
+    }
+  }
+  return { state: "unrecognized-key", keyId: embeddedKeyId }
+}
+
+function verifyArchiveSignature(signatureText: string, archiveName: string, sha256: string, roster: signingTrust.TrustedSigningKey[]): DetachedVerdict {
+  let value: json.Value = null
+  try {
+    value = json.parse(signatureText)
+  } catch {
+    return { state: "malformed", note: `the signature file is not JSON: ${(jsonfault.message(signatureText) ?? "").slice(0, 120)}` }
+  }
+  if (value == null || value.kind != "map") {
+    return { state: "malformed", note: "the signature file is not an object" }
+  }
+  const block = value.map
+  const schema = block.get("schema")
+  if (schema == null || schema.kind != "int" || schema.int != 1) {
+    return { state: "malformed", note: `signing schema ${shown(block, "schema")} \u{2014} this verifier decodes schema 1` }
+  }
+  const algorithm = block.get("algorithm")
+  if (algorithm == null || algorithm.kind != "string" || algorithm.string != "ed25519") {
+    return { state: "malformed", note: `signing algorithm ${shown(block, "algorithm")} \u{2014} the law is ed25519` }
+  }
+  const keyId = textField(block, "keyId")
+  const publicKeySpkiB64 = textField(block, "publicKeySpkiB64")
+  const signatureB64 = textField(block, "signatureB64")
+  if (keyId == null || publicKeySpkiB64 == null || signatureB64 == null) {
+    return { state: "malformed", note: "the signature file is missing keyId/publicKeySpkiB64/signatureB64" }
+  }
+  return verifyBytes(archiveSignedBytes(archiveName, sha256), { keyId, publicKeySpkiB64, signatureB64 }, "the archive's name and SHA-256", roster)
+}
