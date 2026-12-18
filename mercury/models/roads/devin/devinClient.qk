@@ -1,0 +1,45 @@
+const UNARY_TIMEOUT_MS = 30000
+const CONNECT_UNAUTHENTICATED = "unauthenticated"
+
+failure DevinUnaryError { status: int, code: string, message: string, refusesCredential: bool }
+
+function devinRefusesCredential(code: string): bool {
+  return code == `connect-${CONNECT_UNAUTHENTICATED}`
+}
+
+function devinHeaders(token: string, contentType: string): Map<string, string> {
+  const credential = devinAccounts.devinWireCredential(token)
+  let headers: Map<string, string> = new Map()
+  headers.set("content-type", contentType)
+  headers.set("connect-protocol-version", "1")
+  headers.set("authorization", `Basic ${credential}-${credential}`)
+  headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
+  return headers
+}
+
+function unaryWords(status: int, connect: devinFrames.ConnectError | null): string {
+  const tail = connect == null ? "" : ` ${connect.code}${connect.message == "" ? "" : `: ${connect.message}`}`
+  return `HTTP ${status}${tail}`
+}
+
+function devinUnaryCall(base: string, path: string, token: string, identity: "cli" | "catalogue"): string uses files, network fails DevinUnaryError {
+  let headers = devinHeaders(token, "application/proto")
+  headers.set("accept", "*/*")
+  const answered = fetchDeadline.fetchWithProviderDeadline("devin", UNARY_TIMEOUT_MS, "POST", `${base}${path}`, headers, devinCodec.devinUnaryRequest(token, identity))
+  if (answered.status == 0) {
+    fail DevinUnaryError { status: 0, code: "", message: answered.error, refusesCredential: false }
+  }
+  if (answered.status < 200 || answered.status > 299) {
+    const connect = devinFrames.connectUnaryError(answered.body)
+    fail DevinUnaryError { status: answered.status, code: connect?.code ?? "", message: unaryWords(answered.status, connect), refusesCredential: connect?.code == CONNECT_UNAUTHENTICATED }
+  }
+  const body = answered.body
+  if (body.length > 1 && body.charCodeAt(0) == 0x1f && body.charCodeAt(1) == 0x8b) {
+    const opened = catch zlib.gunzip(body)
+    if (!opened.ok) {
+      fail DevinUnaryError { status: answered.status, code: "", message: "the gzip body could not be opened", refusesCredential: false }
+    }
+    return opened.value
+  }
+  return body
+}
