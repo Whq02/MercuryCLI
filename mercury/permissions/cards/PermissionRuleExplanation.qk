@@ -1,0 +1,128 @@
+const RULES_HINT = "Rules live in /permissions"
+const HOOKS_HINT = "Hooks can be changed in /hooks"
+
+function isPath(word: string): bool {
+  return word.includes("/") || word.includes("\\")
+}
+
+function separated(text: string): string[] {
+  let parts: string[] = []
+  let at = 0
+  let from = 0
+  while (at < text.length) {
+    const comma = text[at] == "," && at + 1 < text.length && isSpace(text[at + 1])
+    if (comma || isSpace(text[at])) {
+      let end = comma ? at + 1 : at
+      while (end < text.length && isSpace(text[end])) {
+        end += 1
+      }
+      parts.push(text.slice(from, at))
+      parts.push(text.slice(at, end))
+      at = end
+      from = end
+    } else {
+      at += 1
+    }
+  }
+  parts.push(text.slice(from))
+  return parts
+}
+
+function isSpace(c: string): bool {
+  return c == " " || c == "\t" || c == "\n" || c == "\r"
+}
+
+function fitFlowSentence(text: string, width: int): string {
+  let over = wrap.width(text) - width
+  if (over <= 0) {
+    return text
+  }
+  const pieces = flowAsk.flowAskSentence({ item: 4, subject: "\u{0}", why: "\u{0}" }).split("\u{0}")
+  const lead = pieces[0]
+  const joiner = pieces.length > 1 ? pieces[1] : ""
+  const join = joiner != "" ? text.lastIndexOf(joiner) : -1
+  if (lead == "" || !text.startsWith(lead) || join < lead.length) {
+    return text
+  }
+  let command = text.slice(lead.length, join)
+  let why = separated(text.slice(join))
+  if (!why.some(isPath)) {
+    return text
+  }
+  const firstWord = command.split(" ")[0]
+  for (const pass of [0, 1, 2, 3]) {
+    if (pass == 0 || pass == 2) {
+      const floor = pass == 0 ? wrap.width(firstWord) + 1 : 1
+      const cut = truncate.truncateToWidth(command, max(floor, wrap.width(command) - over))
+      over -= wrap.width(command) - wrap.width(cut)
+      command = cut
+    } else {
+      let next: string[] = []
+      for (const word of why) {
+        if (over <= 0 || !isPath(word)) {
+          next.push(word)
+          continue
+        }
+        const name = wrap.width(word.slice(max(word.lastIndexOf("/"), word.lastIndexOf("\\")))) + 1
+        const short = pass == 1 ? truncate.truncatePathMiddle(word, max(name, wrap.width(word) - over)) : truncate.truncateStartToWidth(word, max(1, wrap.width(word) - over))
+        over -= wrap.width(word) - wrap.width(short)
+        next.push(short)
+      }
+      why = next
+    }
+  }
+  return `${lead}${command}${why.join("")}`
+}
+
+function middle(text: string, width: int): string[] {
+  return text.split("\n").map(line => glyphs.truncateMiddleToWidth(line, width))
+}
+
+function PermissionRuleExplanation(decided: permissions.PermissionResult, mode: permissionMode.PermissionMode | null, width: int): string[] {
+  const reason = decided.decisionReason
+  if (reason == null) {
+    return []
+  }
+  const theme = useMercuryTokens.theme()
+  switch (reason.type) {
+    case "rule": {
+      const rule = reason.rule
+      const said = ruleReason.reasonForRule(permissionDoor.toolPermissionContext(), rule)
+      return [
+        ...middle(`The rule ${color.bold(permissionRuleParser.permissionRuleValueToString(rule.ruleValue), theme.text)} ${prompts.ruleSourceWords(rule.source)} asks first.`, width),
+        ...(said == null || said == "" ? [] : middle(said, width)),
+        ...(rule.source != "policySettings" ? [ThemedText.dimColor(glyphs.truncateMiddleToWidth(RULES_HINT, width))] : [])
+      ]
+    }
+    case "hook": {
+      const source = reason.hookSource ?? ""
+      if (mode == "flow") {
+        return [
+          ...middle(`The hook ${reason.hookName} required confirmation${source != "" ? ` [${source}]` : ""}`, width).map(row => color.paint(row, theme.warning)),
+          ...(reason.reason == "" ? [] : middle(reason.reason, width).map(row => color.paint(row, theme.warning))),
+          ThemedText.dimColor(glyphs.truncateMiddleToWidth(HOOKS_HINT, width))
+        ]
+      }
+      return [
+        glyphs.truncateMiddleToWidth(`The hook ${style.paint(reason.hookName, { ...style.plain(), bold: true })} required confirmation${source != "" ? ` ${ThemedText.dimColor(`[${source}]`)}` : ""}`, width),
+        ...(reason.reason == "" ? [] : middle(reason.reason, width)),
+        ThemedText.dimColor(glyphs.truncateMiddleToWidth(HOOKS_HINT, width))
+      ]
+    }
+    case "workingDir":
+      return [...middle(reason.reason, width), ThemedText.dimColor(glyphs.truncateMiddleToWidth(RULES_HINT, width))]
+    case "safetyCheck": {
+      if (reason.reason == "") {
+        return []
+      }
+      const fitted = fitFlowSentence(reason.reason, width)
+      return reason.operatorOnly ? wrap.lines(fitted, width) : middle(fitted, width)
+    }
+    case "guard":
+      return reason.reason == "" ? [] : middle(fitFlowSentence(reason.reason, width), width)
+    case "other":
+      return reason.reason == "" ? [] : middle(fitFlowSentence(reason.reason, width), width)
+    default:
+      return []
+  }
+}

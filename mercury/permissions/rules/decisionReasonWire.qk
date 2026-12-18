@@ -48,3 +48,55 @@ function decisionReasonReadsFromWire(value: json.Value): bool {
   }
   return false
 }
+
+function typedShape(value: json.Value): json.Value {
+  if (value == null || value.kind != "map") {
+    return value
+  }
+  let fields: Map<string, json.Value> = new Map()
+  for (const [key, item] of value.map) {
+    fields.set(key, item)
+  }
+  const kind = wirecore.text(value, "type")
+  if (kind == "bypassedAsk") {
+    fields.delete("reason")
+    fields.set("cause", typedShape(value.map.get("reason") ?? null))
+  }
+  if (kind == "subcommandResults") {
+    let reasons: Map<string, json.Value> = new Map()
+    for (const entry of wirecore.list(value, "reasons")) {
+      if (entry == null || entry.kind != "list" || entry.list.length != 2) {
+        continue
+      }
+      const command = entry.list[0]
+      const result = entry.list[1]
+      if (command == null || command.kind != "string" || result == null || result.kind != "map") {
+        continue
+      }
+      let shaped: Map<string, json.Value> = new Map()
+      for (const [key, item] of result.map) {
+        shaped.set(key, item)
+      }
+      const inner = result.map.get("decisionReason") ?? null
+      shaped.delete("decisionReason")
+      if (decisionReasonReadsFromWire(inner)) {
+        shaped.set("decisionReason", typedShape(inner))
+      }
+      if (!shaped.has("message")) {
+        shaped.set("message", { kind: "string", string: "" })
+      }
+      reasons.set(command.string, { kind: "map", map: shaped })
+    }
+    fields.set("reasons", { kind: "map", map: reasons })
+  }
+  return { kind: "map", map: fields }
+}
+
+function decodeDecisionReasonFromWire(value: json.Value): permissions.PermissionDecisionReason | null {
+  if (!decisionReasonReadsFromWire(value)) {
+    return null
+  }
+  return json.parse<permissions.PermissionDecisionReason>(json.stringify(typedShape(value))) catch {
+    return null
+  }
+}
