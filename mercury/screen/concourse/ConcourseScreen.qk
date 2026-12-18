@@ -16,7 +16,7 @@ type ComposeContext = { kind: "chat" | "answer" | "rename", obligationId: string
 
 type RowLine = { glyph: string, words: string, tone: "info" | "success" | "instruction" | "warning" | "failure" }
 
-type Landing = { kind: "face" | "chat" | "open" | "new" | "quit", record: string, dir: string }
+type Landing = { kind: "face" | "chat" | "open" | "new" | "logins" | "quit", record: string, dir: string }
 
 type Board = {
   snapshot: contracts.ConcourseSnapshotV1,
@@ -58,6 +58,7 @@ type Board = {
   capacityAsk: bool,
   helpOpen: bool,
   rowPick: RowPickModal.RowPick | null,
+  defaultPick: DefaultPicker.DefaultPick | null,
   gitPrompt: PermissionPrompt.State,
   broadcastArmed: bool,
   redirectIds: Map<string, string[]>,
@@ -96,7 +97,7 @@ function stampOf(): string uses files, shell {
   return parts.join("|")
 }
 
-function rebuild(mut b: Board, now: int) uses files, shell {
+function rebuild(mut b: Board, now: int) uses files, shell, clock, random, screen, secrets {
   b.snapshot = concourseSnapshot.buildConcourseSnapshot(b.peek, b.hostSessionId, b.zone, b.system, now)
   b.builtAt = now
   b.failing = false
@@ -603,6 +604,31 @@ function overlay(under: string[], popup: string[], width: int, top: int, cols: i
   return PopupGutter.PopupGutter(under, popup, PopupGutter.popupGeometry(host, width, popup.length, top, true))
 }
 
+function defaultPickerHost(geo: ConcourseLayout.Geometry, cols: int): PopupGutter.PopupBounds {
+  const top = max(0, geo.mainBand.from - 1)
+  return { left: 0, top, columns: cols, rows: max(0, min(geo.mainRows + 1, max(0, geo.helpTop - 1) - top)) }
+}
+
+function defaultPickerSlot(b: Board, cols: int, termRows: int): MercuryModelPicker.Slot uses files, shell, screen, clock {
+  const rows = sessionRowsOf(boardGroups(b))
+  const host = defaultPickerHost(geometryOf(b, boardGroups(b), rows, cols, termRows), cols)
+  const width = geometry.panelWidth(cols, modelPickerGroups.MODEL_PICKER_PANEL_CAP, modelPickerGroups.MODEL_PICKER_PANEL_RESERVE, modelPickerGroups.MODEL_PICKER_PANEL_MIN)
+  return { rows: max(0, host.rows - 2), columns: cols, width: PopupGutter.popupWidth(width, cols) }
+}
+
+function settleDefaultPick(mut b: Board, picker: DefaultPicker.DefaultPick, now: int) uses files, shell, clock, random, screen, secrets {
+  if (!picker.done) {
+    b.defaultPick = picker
+    return
+  }
+  b.defaultPick = null
+  if (picker.signInAsked) {
+    b.landing = { kind: "logins", record: "", dir: picker.signIn ?? "" }
+    return
+  }
+  rebuild(b, now)
+}
+
 function withModals(b: Board, drawn: string[], cols: int, termRows: int): string[] uses files, shell, screen, clock {
   const t = useMercuryTokens.tokens()
   let lines = drawn
@@ -629,6 +655,17 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): string
     const host: PopupGutter.PopupBounds = { left: 0, top: 0, columns: cols, rows: geo.mainBand.to + 1 }
     lines = PopupGutter.PopupGutter(lines, card, PopupGutter.popupGeometry(host, geo.interior, card.length, geo.mainBand.to - GitOfferCard.gitOfferCardRows(offer.folder, geo.interior, offer.folderHeld), true))
   }
+  const picker = b.defaultPick
+  if (picker != null && !compactNow(cols, termRows)) {
+    const rows = sessionRowsOf(boardGroups(b))
+    const geo = geometryOf(b, boardGroups(b), rows, cols, termRows)
+    const host = defaultPickerHost(geo, cols)
+    const width = geometry.panelWidth(cols, modelPickerGroups.MODEL_PICKER_PANEL_CAP, modelPickerGroups.MODEL_PICKER_PANEL_RESERVE, modelPickerGroups.MODEL_PICKER_PANEL_MIN)
+    const drawn = DefaultPicker.drawn({ ...picker, slot: { rows: max(0, host.rows - 2), columns: cols, width: PopupGutter.popupWidth(width, cols) } }, t)
+    if (drawn != null) {
+      lines = PopupGutter.PopupGutter(lines, drawn.rows, PopupGutter.popupGeometry(host, width, drawn.rows.length, geo.mainBand.from, true))
+    }
+  }
   const pick = b.rowPick
   if (pick != null) {
     const drawn = RowPickModal.RowPickModal(pick, cols, termRows, b.hover, t)
@@ -653,7 +690,7 @@ function present(mut b: Board, drawn: string[], cols: int, termRows: int, now: i
   b.previous = next
 }
 
-function selectSession(mut b: Board, sessionId: string, now: int) uses files, shell {
+function selectSession(mut b: Board, sessionId: string, now: int) uses files, shell, clock, random, screen, secrets {
   if (sessionId == b.boardSel) {
     return
   }
@@ -667,7 +704,7 @@ function selectSession(mut b: Board, sessionId: string, now: int) uses files, sh
   }
 }
 
-function moveBoardSelection(mut b: Board, rows: contracts.ConcourseRowV1[], dir: int, now: int) uses files, shell, screen {
+function moveBoardSelection(mut b: Board, rows: contracts.ConcourseRowV1[], dir: int, now: int) uses files, shell, screen, clock, random, secrets {
   if (rows.length == 0) {
     return
   }
@@ -971,7 +1008,7 @@ function clearLiveDraft(mut b: Board) {
 }
 
 function modalOwner(b: Board): string {
-  return b.rowPick != null ? "row-pick" : b.trustAsk != "" ? "trust-ask" : b.groundPickerOpen ? "ground-picker" : b.capacityAsk ? "capacity-ask" : b.helpOpen ? "help" : GitOfferCard.deriveGitOffer(b.snapshot) != null ? "git-offer" : ""
+  return b.defaultPick != null ? "model-default" : b.rowPick != null ? "row-pick" : b.trustAsk != "" ? "trust-ask" : b.groundPickerOpen ? "ground-picker" : b.capacityAsk ? "capacity-ask" : b.helpOpen ? "help" : GitOfferCard.deriveGitOffer(b.snapshot) != null ? "git-offer" : ""
 }
 
 function openGroundPicker(mut b: Board, now: int) uses files, shell {
@@ -987,7 +1024,7 @@ function openGroundPicker(mut b: Board, now: int) uses files, shell {
   b.groundPickerOpen = true
 }
 
-function applyGround(mut b: Board, dir: string | null, now: int) uses files, shell, screen {
+function applyGround(mut b: Board, dir: string | null, now: int) uses files, shell, screen, clock, random, secrets {
   const target = dir != null && dir.length > 0 ? dir : null
   const applied = harnessGround.applyHarnessGround(target)
   if (target != null && applied != target) {
@@ -997,7 +1034,7 @@ function applyGround(mut b: Board, dir: string | null, now: int) uses files, she
   rebuild(b, now)
 }
 
-function pickGround(mut b: Board, dir: string | null, now: int) uses files, shell, screen {
+function pickGround(mut b: Board, dir: string | null, now: int) uses files, shell, screen, clock, random, secrets {
   b.groundPickerOpen = false
   if (dir != null && !trust.isPathTrusted(dir)) {
     b.trustAsk = dir
@@ -1006,7 +1043,7 @@ function pickGround(mut b: Board, dir: string | null, now: int) uses files, shel
   applyGround(b, dir, now)
 }
 
-function answerTrustAsk(mut b: Board, trusted: bool, now: int) uses files, shell, screen, clock {
+function answerTrustAsk(mut b: Board, trusted: bool, now: int) uses files, shell, screen, clock, random, secrets {
   const dir = b.trustAsk
   b.trustAsk = ""
   if (dir == "") {
@@ -1032,20 +1069,27 @@ function deliberate(key: keys.Key, letter: string): bool {
   return key.name == "text" && !key.ctrl && !key.alt && key.text.toLowerCase() == letter
 }
 
-function setEffort(mut b: Board, pick: RowPickModal.RowPick, effort: string, now: int) uses files, shell, network, clock {
+function setEffort(mut b: Board, pick: RowPickModal.RowPick, effort: string, now: int) uses files, shell, network, clock, random, screen, secrets {
   b.rowPick = null
   noteControl(b, `board:row-control:${pick.sessionId}`, { state: "pending", reason: `effort \u{2192} ${effort}\u{2026}` })
   noteControl(b, `board:row-control:${pick.sessionId}`, rowControls.setSessionEffort(pick.sessionId, effort, b.zone))
   rebuild(b, now)
 }
 
-function answerGitOffer(mut b: Board, offer: GitOfferCard.GitOffer, allow: bool, now: int) uses files, shell, network, clock {
+function answerGitOffer(mut b: Board, offer: GitOfferCard.GitOffer, allow: bool, now: int) uses files, shell, network, clock, random, screen, secrets {
   b.gitPrompt = PermissionPrompt.start()
   noteControl(b, "strip:composer", obligationControls.answerPermission(offer.requestId, allow, offer.obligationId))
   rebuild(b, now)
 }
 
-function modalKeys(mut b: Board, owner: string, key: keys.Key, now: int) uses files, shell, screen, network, clock, random {
+function modalKeys(mut b: Board, owner: string, key: keys.Key, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const picker = b.defaultPick
+  if (owner == "model-default" && picker != null) {
+    let held = picker
+    DefaultPicker.press(held, key, useMercuryTokens.tokens(), now)
+    settleDefaultPick(b, held, now)
+    return
+  }
   const offer = GitOfferCard.deriveGitOffer(b.snapshot)
   if (owner == "git-offer" && offer != null) {
     const pressed = PermissionPrompt.press(b.gitPrompt, GitOfferCard.options(offer), key, "no", screen.columns())
@@ -1104,7 +1148,14 @@ function modalKeys(mut b: Board, owner: string, key: keys.Key, now: int) uses fi
   }
 }
 
-function modalClick(mut b: Board, owner: string, action: string, now: int) uses files, shell, screen, network, clock, random {
+function modalClick(mut b: Board, owner: string, action: string, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const picker = b.defaultPick
+  if (owner == "model-default" && picker != null) {
+    let held = picker
+    DefaultPicker.clicked(held, action, now)
+    settleDefaultPick(b, held, now)
+    return
+  }
   const pick = b.rowPick
   if (pick != null) {
     if (action.startsWith("row-pick:")) {
@@ -1284,6 +1335,10 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
   }
   if (plainText(key, "m")) {
     if (rows.length == 0 || (b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID && newSessionLineNow(b, rows))) {
+      if (!b.filtering && b.filter.text.trim().length == 0 && b.snapshot.newSession.door != null && !compactNow(screen.columns(), screen.rows())) {
+        b.defaultPick = DefaultPicker.open(defaultPickerSlot(b, screen.columns(), screen.rows()))
+        return true
+      }
       return false
     }
     if (sel != null && sel.sessionId.startsWith("dispatch:")) {
@@ -1468,7 +1523,7 @@ function beginAnswer(mut b: Board, rows: contracts.ConcourseRowV1[], obligationI
   b.region = "live"
 }
 
-function withdrawObligation(mut b: Board, obligationId: string, now: int) uses files, shell, clock, random {
+function withdrawObligation(mut b: Board, obligationId: string, now: int) uses files, shell, clock, random, screen, secrets {
   noteControl(b, "strip:composer", obligationControls.withdrawObligation(obligationId))
   rebuild(b, now)
 }
@@ -1676,7 +1731,7 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
   }
 }
 
-function start(now: int): Board uses files, shell, clock, random, secrets {
+function start(now: int): Board uses files, shell, clock, random, secrets, screen {
   const zone = localtime.load()
   const system = files.system()
   const depth = compositor.depth()
@@ -1730,6 +1785,7 @@ function start(now: int): Board uses files, shell, clock, random, secrets {
     capacityAsk: capacityCheck.needsCapacityAsk(),
     helpOpen: false,
     rowPick: null,
+    defaultPick: null,
     gitPrompt: PermissionPrompt.start(),
     broadcastArmed: false,
     redirectIds: new Map(),

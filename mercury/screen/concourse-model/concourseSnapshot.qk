@@ -434,7 +434,21 @@ function heldDispatchRows(project: bootCardFacts.ProjectIdentity, allRecords: co
   return out
 }
 
-function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zone: localtime.Zone, system: string, nowMs: int): contracts.ConcourseSnapshotV1 uses files, shell {
+function doorOf(): contracts.DoorV1 | null uses files, shell, clock, random, screen, secrets {
+  if (!sessionDefaultsKey.sessionDefaultsKeyOn()) {
+    return null
+  }
+  const doorModel = bootBirthFacts.nextBirthModel()
+  if (doorModel == null) {
+    return null
+  }
+  const target = route.pick(engineModel.parseUserSpecifiedModel(doorModel))
+  const bootEffort = effortLadder.normalizeEffortLevelString(bootBirthFacts.bootBirthFacts().effort ?? "")
+  const effort = bootEffort ?? modelEffort.getInitialEffortSetting()
+  return { modelLabel: engineModel.renderModelChip(doorModel), effortLevel: target == null ? effort : modelEffort.getDisplayedEffortLevel(target, effort) }
+}
+
+function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zone: localtime.Zone, system: string, nowMs: int): contracts.ConcourseSnapshotV1 uses files, shell, clock, random, screen, secrets {
   const project = bootCardFacts.currentProject(nowMs)
   let allRecords: concourseRecord.ConcourseWorkerRecordV1[] = []
   for (const rec of concourseStore.readSessionWorkers().values()) {
@@ -530,7 +544,7 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
     sectionNotices,
     elsewhere,
     peek,
-    newSession: { draft: draftFile.draft, draftCaret: draftFile.draftCaret }
+    newSession: { draft: draftFile.draft, draftCaret: draftFile.draftCaret, door: doorOf() }
   }
 }
 

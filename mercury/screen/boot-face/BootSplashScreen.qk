@@ -35,6 +35,7 @@ type Face = {
   logins: bool,
   profiles: bool,
   loginsFamily: string,
+  loginsBack: bool,
   picker: DefaultPicker.DefaultPick | null,
   pickerZones: click.Zone[],
   overChat: bool,
@@ -362,6 +363,8 @@ function visitLogins(mut f: Face) uses files, shell, screen, network, clock, ran
   f.logins = false
   BootLoginsScreen.BootLoginsScreen(f.basic ?? f.core, f.motion, f.loginsFamily, BootSettingsScreen.gitTail(processState.getOriginalCwd()))
   f.loginsFamily = ""
+  f.concourse = f.loginsBack
+  f.loginsBack = false
   f.previous = compositor.start()
   f.reader = keys.start(PASTE)
   f.facts = bootCardFacts.scanBootFaceFacts(processState.getOriginalCwd(), processState.getSessionId(), clock.now())
@@ -387,6 +390,11 @@ function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, 
     "quit" => f.landing = { kind: "quit", record: "", dir: "" },
     "new" => f.landing = { kind: "new", record: "", dir: "" },
     "chat" => f.landing = { kind: "chat", record: "", dir: "" },
+    "logins" => {
+      f.loginsFamily = landing.dir
+      f.loginsBack = true
+      f.logins = true
+    },
     "open" => {
       if (!grounded(f, landing.dir)) {
         return
@@ -436,6 +444,7 @@ function start(now: int, overChat: bool): Face uses files, shell, random, secret
     logins: false,
     profiles: false,
     loginsFamily: "",
+    loginsBack: false,
     picker: null,
     pickerZones: [],
     overChat,
@@ -495,17 +504,19 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
         break
       }
     }
-    if (f.menu) {
-      visitMenu(f)
-    }
-    if (f.logins) {
-      visitLogins(f)
-    }
-    if (f.profiles) {
-      visitProfiles(f)
-    }
-    if (f.concourse) {
-      visitConcourse(f)
+    while (f.landing == null && (f.menu || f.logins || f.profiles || f.concourse)) {
+      if (f.menu) {
+        visitMenu(f)
+      }
+      if (f.logins) {
+        visitLogins(f)
+      }
+      if (f.profiles) {
+        visitProfiles(f)
+      }
+      if (f.concourse) {
+        visitConcourse(f)
+      }
     }
     if (f.landing == null) {
       paint(f, clock.now())

@@ -594,7 +594,7 @@ src/screen/concourse/GroundPicker.tsx -> mercury/screen/concourse/GroundPicker.q
 src/screen/concourse/screen/modals.tsx -> mercury/screen/concourse/screen/modals.qk (gitOfferCardRows lives with the card in GitOfferCard.qk)
 src/screen/concourse/screen/useConcourseAsks.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the repo choice is not yet written to the draft's seed overrides, which wait for screen/concourse/route/useConcourseDraftDispatch.ts, their reader)
 src/screen/concourse/screen/keys/modalKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded; the daemon offer waits for screen/concourse/route/useConcourseDraftDispatch.ts)
-src/screen/concourse/boardModalOwner.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: modalOwner; the board's model-default picker waits for its m door on the board)
+src/screen/concourse/boardModalOwner.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: modalOwner)
 src/screen/concourse/splitView.ts -> mercury/screen/concourse/splitView.qk (splitAvailableAt; the toggle, ratio and geometry wait for screen/concourse/SplitChatPane.tsx)
 src/screen/composer/composerEffortNotice.ts -> mercury/screen/composer/composerEffortNotice.qk
 src/screen/composer/useComposerEffortNotice.ts -> mercury/screen/composer/composerEffortNotice.qk (folded)
