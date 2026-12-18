@@ -134,7 +134,7 @@ function modeWords(mode: fileFacts.EditMode): string {
   return mode == "exact" ? "exact-string" : mode
 }
 
-function edit(raw: Input, use: tool.Use): Edited uses files, shell, clock, random, network fails Refusal {
+function edit(raw: Input, use: tool.Use): Edited uses files, network, clock, shell, screen, random fails Refusal {
   const startedAt = clock.now()
   const seat = use.seat
   const cwd = filesCwd.getCwd(seat)
@@ -150,9 +150,9 @@ function edit(raw: Input, use: tool.Use): Edited uses files, shell, clock, rando
   if (mode == "exact" && (given.old_string ?? "") != "" && given.old_string == given.new_string) {
     fail Refusal { message: prompts.IDENTICAL_EDIT_MESSAGE }
   }
-  const denied = ruleBook.judge("write", expandedPath)
-  if (denied != "") {
-    fail Refusal { message: denied }
+  const editDeny = filesystem.matchingRuleForInput(expandedPath, permissionDoor.toolPermissionContext(), "edit", "deny")
+  if (editDeny != null) {
+    fail Refusal { message: ruleReason.ruleSentence(`Editing ${given.file_path}`, "deny", editDeny) }
   }
   const memoryRefusal = memoryFileDetection.memoryWriteRefusal(expandedPath)
   if (memoryRefusal != null) {
@@ -479,11 +479,19 @@ function answer(expandedPath: string, plan: Planned, original: string, edited: e
   return parts.join("\n")
 }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, network fails tools.Refused {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random fails tools.Refused {
   try {
     const edited = edit(input(given), use)
     return { kind: "result", id: use.id, text: edited.text, failed: false, toolUseResult: edited.result, effect: edited.effect }
   } catch (e: Refusal) {
     fail tools.Refused { why: e.message }
   }
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const filePath = wirecore.text(given, "file_path")
+  if (target.isRemotePath(filePath)) {
+    return bridge.remotePermission(namesEdit.EDIT_TOOL_NAME, filePath, null, given, context, "edit")
+  }
+  return filesystem.checkWritePermissionForTool({ name: namesEdit.EDIT_TOOL_NAME, path: filesystem.seatPath(filePath, seat) }, given, context, null)
 }

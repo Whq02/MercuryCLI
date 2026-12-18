@@ -30,6 +30,10 @@ function projectFile(name: string): string uses files, shell {
   return joined(joined(processState.getOriginalCwd(), projectConfig.MERCURY_PROJECT_DIR), name)
 }
 
+function projectFileRead(name: string): string uses files, shell {
+  return projectConfig.resolveProjectConfigPath(processState.getOriginalCwd(), name) ?? projectFile(name)
+}
+
 function getSettingsFilePathForSource(source: settingSources.SettingSource): string | null uses files, shell {
   switch (source) {
     case "userSettings": {
@@ -37,9 +41,9 @@ function getSettingsFilePathForSource(source: settingSources.SettingSource): str
       return folder == null ? null : joined(folder, FILE)
     }
     case "projectSettings":
-      return projectFile("settings.json")
+      return projectFileRead("settings.json")
     case "localSettings":
-      return projectFile("settings.local.json")
+      return projectFileRead("settings.local.json")
     case "policySettings":
       return joined(managedPath.getManagedFilePath(), "managed-settings.json")
     case "flagSettings":
@@ -54,6 +58,12 @@ function getRelativeSettingsFilePathForSource(source: settingSources.EditableSet
 }
 
 function getSettingsWriteFilePathForSource(source: settingSources.SettingSource): string | null uses files, shell {
+  if (source == "projectSettings") {
+    return projectFile("settings.json")
+  }
+  if (source == "localSettings") {
+    return projectFile("settings.local.json")
+  }
   return getSettingsFilePathForSource(source)
 }
 

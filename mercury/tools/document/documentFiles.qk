@@ -107,21 +107,25 @@ function documentPaths(input: documentSchema.Input, cwd: string): Paths uses fil
   return { reads, writes }
 }
 
-function documentPermission(input: documentSchema.Input, cwd: string): string uses files, shell fails documentSchema.DocumentError {
+function documentPermission(input: documentSchema.Input, given: json.Value, context: permissions.ToolPermissionContext, cwd: string): permissions.PermissionResult uses files, shell, clock, random, screen fails documentSchema.DocumentError {
   const p = documentPaths(input, cwd)
+  let decisions: permissions.PermissionResult[] = []
   for (const path of p.reads) {
-    const denied = ruleBook.judge("read", path)
-    if (denied != "") {
-      return denied
-    }
+    decisions.push(filesystem.checkReadPermissionForTool({ name: "Read", path }, given, context))
   }
   for (const path of p.writes) {
-    const denied = ruleBook.judge("write", path)
-    if (denied != "") {
-      return denied
+    decisions.push(filesystem.checkWritePermissionForTool({ name: "Write", path }, given, context, null))
+  }
+  for (const decision of decisions) {
+    if (decision.behavior == "deny") {
+      return decision
     }
   }
-  return ""
+  const asks = decisions.filter(d => d.behavior == "ask")
+  if (asks.length > 0) {
+    return { ...asks[0], message: asks.map(d => d.message).join("\n"), suggestions: [] }
+  }
+  return { behavior: "allow", message: "", updatedInput: given }
 }
 
 function physical(path: string): string uses files, shell {

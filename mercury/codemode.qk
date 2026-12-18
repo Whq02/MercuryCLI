@@ -134,10 +134,6 @@ function make(image: string, text: string, target: schema.Target, helpers: Map<s
     if (!HANDED.includes(door)) {
       return refused(door)
     }
-    const refusal = ruleBook.judge("door", door)
-    if (refusal != "") {
-      return refusal
-    }
   }
   const made = targets.build(built.program, target)
   if (made.error != "") {

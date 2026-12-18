@@ -89,12 +89,13 @@ function stabilizationNote(s: afterWrite.Stabilization): string {
   return s.state == "fresh" || s.state == "unchanged" ? prompts.lspPostApplyDiagnostics(s.errors, s.warnings) : prompts.lspPostApplyState(s.state)
 }
 
-function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, operation: string, given: workspaceEditApply.FileEdits[], snapshots: Map<string, string>, prefix: string, useId: string): opsTypes.OpOutput uses files, shell, network, clock, random {
+function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, operation: string, given: workspaceEditApply.FileEdits[], snapshots: Map<string, string>, prefix: string, useId: string): opsTypes.OpOutput uses files, network, clock, shell, screen, random {
   let refusals: string[] = []
   for (const file of given) {
     const abs = opsShared.uriToFilePath(file.uri)
-    if (ruleBook.judge("write", abs) != "") {
-      refusals.push(prompts.lspDeniedByRule(opsShared.displayPathFor(env.cwd, abs)))
+    const decision = filesystem.checkWritePermissionForTool({ name: operation, path: abs }, null, permissionDoor.toolPermissionContext(), null)
+    if (decision.behavior == "deny") {
+      refusals.push(filesystem.isLeaseDenial(decision) ? decision.message : prompts.lspDeniedByRule(opsShared.displayPathFor(env.cwd, abs)))
     }
   }
   if (refusals.length > 0) {

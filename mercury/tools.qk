@@ -6,8 +6,6 @@ type Refused = { why: string }
 
 type Order = { command: string, limit: int }
 
-type Reach = { path: string, shown: string, bound: string | null, linked: bool }
-
 function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell, clock {
   let pool: tool.Tool[] = []
   for (const t of all()) {
@@ -160,7 +158,7 @@ function called(t: tool.Tool, given: json.Value, use: tool.Use): dialog.Part use
   }
   const decision = toolExecution.canUseTool(t, given, use)
   if (decision.behavior != "allow") {
-    return dialog.result(use.id, cut(toolExecution.refusalWords(t, decision)), true)
+    return dialog.result(use.id, cut(prompts.toolUseError(toolExecution.refusalWords(t, decision))), true)
   }
   try {
     return t.call(decision.updatedInput ?? given, use)
@@ -204,24 +202,12 @@ function place(path: string): string fails Refused {
   return names.join("/")
 }
 
-function narrow(verb: string, path: string): string fails Refused {
-  const refusal = ruleBook.judge(verb, path)
-  if (refusal != "") {
-    fail Refused { why: refusal }
-  }
-  return path
-}
-
 function file(path: string): string fails Refused {
   const inside = place(path)
   if (inside == "") {
     fail Refused { why: prompts.notFile(path) }
   }
   return inside
-}
-
-function target(path: string): string fails Refused {
-  return narrow("write", file(path))
 }
 
 function content(path: string): string uses files fails Refused {
@@ -265,86 +251,6 @@ function save(path: string, body: string) uses files fails Refused {
   }
 }
 
-function reach(given: string, seat: string): Reach uses files, shell {
-  const base = filesCwd.getCwd(seat)
-  const path = filesPath.expandPath(given, base)
-  const shown = filesPath.toRelativePath(path, base)
-  if (!ruleBook.active()) {
-    return { path, shown, bound: null, linked: false }
-  }
-  const bound = filesCwd.inside(path)
-  return { path, shown, bound, linked: bound == null && !linkless(path) }
-}
-
-function linkless(path: string): bool uses files {
-  const system = filesPath.style()
-  const parsed = paths.parse(system, path)
-  let at = parsed.root
-  for (const name of parsed.names) {
-    let entries: files.Entry[] = []
-    try {
-      entries = files.list(at)
-    } catch (e: NotFound) {
-      return true
-    } catch (e: Denied) {
-      return false
-    }
-    const want = filenames.fold(name)
-    for (const entry of entries) {
-      if (entry.kind == "link" && filenames.fold(entry.name) == want) {
-        return false
-      }
-    }
-    at = paths.join(system, at, name)
-  }
-  return true
-}
-
-function judged(verb: string, at: Reach): Reach fails Refused {
-  const refusal = ruleBook.judge(verb, at.bound ?? at.path)
-  if (refusal != "") {
-    fail Refused { why: refusal }
-  }
-  if (at.linked) {
-    fail Refused { why: verb == "read" ? prompts.cannotRead(at.shown) : prompts.cannotWrite(at.shown) }
-  }
-  return at
-}
-
-function text(at: Reach): string uses files fails Refused {
-  const bound = at.bound
-  try {
-    return bound == null ? files.read(at.path) : files.readIn(".", bound)
-  } catch (e: NotFound) {
-    fail Refused { why: prompts.noFile(at.shown) }
-  } catch (e: Denied) {
-    fail Refused { why: prompts.cannotRead(at.shown) }
-  }
-}
-
-function put(at: Reach, body: string) uses files fails Refused {
-  const bound = at.bound
-  if (bound != null) {
-    projectParents(bound)
-    save(bound, body)
-    return
-  }
-  try {
-    files.write(at.path, body)
-  } catch (e: NotFound) {
-    parents(paths.dirname(filesPath.style(), at.path))
-    try {
-      files.write(at.path, body)
-    } catch (e: NotFound) {
-      fail Refused { why: prompts.noFolder(at.shown) }
-    } catch (e: Denied) {
-      fail Refused { why: prompts.cannotWrite(at.shown) }
-    }
-  } catch (e: Denied) {
-    fail Refused { why: prompts.cannotWrite(at.shown) }
-  }
-}
-
 function parents(path: string) uses files {
   try {
     files.mkdir(path)
@@ -358,18 +264,6 @@ function parents(path: string) uses files {
       } catch (e: NotFound | Denied) {
       }
     }
-  }
-}
-
-function unreadable(file: string, seat: string): bool uses files, shell {
-  const at = reach(file, seat)
-  return at.linked || ruleBook.judge("read", at.bound ?? at.path) != ""
-}
-
-function searchable(root: string, seat: string) uses files, shell fails Refused {
-  const at = reach(root, seat)
-  if (at.linked) {
-    fail Refused { why: prompts.cannotRead(at.shown) }
   }
 }
 
@@ -462,21 +356,6 @@ function cut(text: string): string {
     end -= 1
   }
   return end < text.length ? prompts.cut(text.slice(0, end), text.length - end) : text
-}
-
-function projectParents(path: string) uses files fails Refused {
-  const names = path.split("/")
-  let at = ""
-  for (let i = 0; i + 1 < names.length; i += 1) {
-    at = at == "" ? names[i] : `${at}/${names[i]}`
-    if (!projectFolder(at)) {
-      try {
-        files.mkdirIn(".", at)
-      } catch (e: NotFound | Denied) {
-        fail Refused { why: prompts.cannotMake(e.path) }
-      }
-    }
-  }
 }
 
 function projectFolder(path: string): bool uses files {

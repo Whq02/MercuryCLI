@@ -243,7 +243,7 @@ function refreshedActionEdit(mut w: lspServerManager.World, env: opsTypes.OpEnv,
   return resolveActionEdit(w, env, matches[0], "").edit
 }
 
-function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, target: string, useId: string): opsTypes.OpOutput uses files, shell, network, clock, random fails lspServerManager.LspError | mercuryOps.NotYet {
+function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, target: string, useId: string): opsTypes.OpOutput uses files, network, clock, shell, screen, random fails lspServerManager.LspError | mercuryOps.NotYet {
   const input = env.input
   const display = opsShared.displayPathFor(env.cwd, env.absolutePath)
   const intent = target != "" ? "moveSymbol" : input.refactor ?? ""

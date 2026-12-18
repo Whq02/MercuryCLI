@@ -332,10 +332,10 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   } catch (e: Refusal) {
     fail tools.Refused { why: e.message }
   }
-  const denied = ruleBook.judge("write", resolveNotebookPath(read.notebook_path, use.seat))
-  if (denied != "") {
-    fail tools.Refused { why: denied }
-  }
   const done = notebookEdit(read, use)
   return { kind: "result", id: use.id, text: done.text, failed: done.failed, toolUseResult: done.result, effect: done.effect }
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  return filesystem.checkWritePermissionForTool({ name: namesNotebookEdit.NOTEBOOK_EDIT_TOOL_NAME, path: filesystem.seatPath(wirecore.text(given, "notebook_path"), seat) }, given, context, null)
 }

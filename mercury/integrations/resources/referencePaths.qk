@@ -28,6 +28,22 @@ function withheldLine(count: int, one: string, many: string): string[] {
   return count == 0 ? [] : [prompts.resourceWithheld(count, count == 1 ? one : many, count == 1 ? "it" : "them")]
 }
 
+function strictest(toolName: string, named: string[], input: json.Value, permission: permissions.ToolPermissionContext): permissions.PermissionResult | null uses files, shell, random {
+  const verdicts = named.map(path => filesystem.checkReadPermissionForTool({ name: toolName, path }, input, permission))
+  for (const behavior of ["deny", "ask"]) {
+    for (const verdict of verdicts) {
+      if (verdict.behavior == behavior) {
+        return verdict
+      }
+    }
+  }
+  return verdicts.length == 0 ? null : verdicts[0]
+}
+
+function referenceReadDecision(toolName: string, raw: string, input: json.Value, permission: permissions.ToolPermissionContext, cwd: string): permissions.PermissionResult | null uses files, shell, random fails resourceContracts.NotYet {
+  return strictest(toolName, referenceReadPaths(raw, cwd), input, permission)
+}
+
 function referenceReadPaths(raw: string, cwd: string): string[] uses files, shell fails resourceContracts.NotYet {
   let found: string[] = []
   for (const text of [raw, raw.trim()]) {

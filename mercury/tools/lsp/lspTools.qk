@@ -15,35 +15,35 @@ function enabled(): bool uses files, shell {
   return lspFacts.isLspToolMounted()
 }
 
-door function callRead(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random {
+door function callRead(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random {
   return invoke("LspRead", given, use)
 }
 
-door function callRename(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random {
+door function callRename(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random {
   return invoke("LspRename", given, use)
 }
 
-door function callMoveSymbol(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random {
+door function callMoveSymbol(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random {
   return invoke("LspMoveSymbol", given, use)
 }
 
-door function callMoveFile(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random {
+door function callMoveFile(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random {
   return invoke("LspMoveFile", given, use)
 }
 
-door function callCodeAction(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random {
+door function callCodeAction(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random {
   return invoke("LspCodeAction", given, use)
 }
 
-door function callFormat(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random {
+door function callFormat(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random {
   return invoke("LspFormat", given, use)
 }
 
-door function callRequest(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random {
+door function callRequest(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random {
   return invoke("LspRequest", given, use)
 }
 
-function invoke(name: string, given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random {
+function invoke(name: string, given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random {
   const cwd = filesCwd.getCwd(use.seat)
   const input = lspSchemas.read(given)
   const refusal = lspSchemas.validateInput(name, input, cwd)

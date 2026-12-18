@@ -103,7 +103,7 @@ function organizeImportsEdit(mut w: lspServerManager.World, req: opsPrepare.Edit
   return empty
 }
 
-function opFormatFamily(mut w: lspServerManager.World, env: opsTypes.OpEnv, want: string, useId: string): opsTypes.OpOutput uses files, shell, network, clock, random fails lspServerManager.LspError {
+function opFormatFamily(mut w: lspServerManager.World, env: opsTypes.OpEnv, want: string, useId: string): opsTypes.OpOutput uses files, network, clock, shell, screen, random fails lspServerManager.LspError {
   const input = env.input
   const display = opsShared.displayPathFor(env.cwd, env.absolutePath)
   if (want == "formatRange" && (input.line == null || input.character == null || input.endLine == null || input.endCharacter == null)) {

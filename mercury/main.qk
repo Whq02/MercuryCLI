@@ -5,9 +5,9 @@ type Launch = {
 
 function usage(): string {
   return [
-    "usage: quicksilver [--secrets DIR] [--confine] [--rules FILE] [--say TEXT]",
-    "       quicksilver [--secrets DIR] [--confine] [--rules FILE] [--login NAME] [--say TEXT] chat RECORD MODEL",
-    "       quicksilver [--secrets DIR] [--confine] [--rules FILE] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT",
+    "usage: quicksilver [--secrets DIR] [--confine] [--say TEXT]",
+    "       quicksilver [--secrets DIR] [--confine] [--login NAME] [--say TEXT] chat RECORD MODEL",
+    "       quicksilver [--secrets DIR] [--confine] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT",
     "       quicksilver [--secrets DIR] login [NAME [--browser | --device]]",
     "       quicksilver [--secrets DIR] logout NAME",
     "       quicksilver prompt [local WIRE] MODEL [CREWMATE]"
@@ -61,7 +61,6 @@ function enroll(): bool uses files, screen {
 
 const OWN: commandLine.Option[] = [
   { flags: "--confine", words: "", hidden: true },
-  { flags: "--rules <file>", words: "", hidden: true },
   { flags: "--login <name>", words: "", hidden: true },
   { flags: "--say <text>", words: "", hidden: true },
 ]
@@ -86,14 +85,6 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
   if (parsed.fault != "") {
     screen.error(parsed.fault)
     return 2
-  }
-  const book = commandLine.text(parsed.given, "rules")
-  if (book != null) {
-    const trouble = ruleBook.load(book)
-    if (trouble != "") {
-      screen.error(trouble)
-      return 2
-    }
   }
   const found = commandHelp.term(parsed.operands.at(0) ?? "")
   if (found != null) {

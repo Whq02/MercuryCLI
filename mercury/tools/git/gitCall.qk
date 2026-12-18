@@ -374,7 +374,7 @@ function waiting(op: string, wait: string): OpAnswer {
   return failedOp(prompts.gitOpFailed(op, `not built yet \u{2014} waits for ${wait}`))
 }
 
-function runOp(op: string, args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, shell, random, clock {
+function runOp(op: string, args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, clock, shell, screen, random {
   switch (op) {
     case "status":
       return statusOp(root)
@@ -428,8 +428,10 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
           return failedOp(`resolve refused: ${prepared.reason}`)
         }
         for (const file of plan.files) {
-          if (ruleBook.judge("write", paths.join(filesPath.style(), root, file.path)) != "") {
-            return failedOp(`${file.path} is denied by a rule`)
+          const judged = filesystem.checkWritePermissionForTool({ name: "Git", path: paths.join(filesPath.style(), root, file.path) }, { kind: "map", map: args }, permissionDoor.toolPermissionContext(), null)
+          const reason = judged.decisionReason
+          if (judged.behavior == "deny" && (reason != null && reason.type == "rule" || filesystem.isLeaseDenial(judged))) {
+            return failedOp(judged.message)
           }
         }
         const out = conflictRegions.applyResolution(plan, owner != "main" && crew.halted(owner))
@@ -448,7 +450,7 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
   return waiting(op, "platform/repo-host")
 }
 
-function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, random, clock fails tools.Refused {
+function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, clock, shell, screen, random fails tools.Refused {
   if (given == null || given.kind != "map") {
     fail tools.Refused { why: prompts.FIELDS }
   }

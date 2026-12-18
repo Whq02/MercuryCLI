@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: namesEdit.EDIT_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.EDIT_DESCRIPTION, schema: prompts.editSchema(true), inputSchema: inputSchema, call: editCall.call }
+const TOOL: tool.Tool = { name: namesEdit.EDIT_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.EDIT_DESCRIPTION, schema: prompts.editSchema(true), inputSchema: inputSchema, call: editCall.call, getPath: given => wirecore.text(given, "file_path"), checkPermissions: (given, context, seat) => editCall.checkPermissions(given, context, seat) }
 
 function inputSchema(): string uses shell {
   return prompts.editSchema(lineAnchors.lineAnchorsEnabled())
