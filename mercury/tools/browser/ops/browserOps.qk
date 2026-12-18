@@ -6,7 +6,7 @@ function noSession(w: sessionShapes.World, tab: string): OpDone {
   return { result: failures.noSessionWords(w, tab), outcome: "failed" }
 }
 
-function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed | imageResizer.NotYet | sessionOps.NotYet | sessionAttach.NotYet | browserInstall.NotYet | browserSecrets.NotYet | upload.NotYet {
+function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed | imageResizer.NotYet | sessionOps.NotYet | browserInstall.NotYet | browserSecrets.NotYet | upload.NotYet {
   const input = run.input
   const op = run.crashedAtEntry && !failures.CRASH_OPEN_OPS.includes(input.op) ? "crashed" : input.op
   switch (op) {
@@ -17,7 +17,7 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
     case "open":
       return navigateOps.openOp(w, run)
     case "attach":
-      return sessionOps.attachOp(run)
+      return sessionOps.attachOp(w, run)
     case "click", "scroll", "select", "hover", "press": {
       const s = owners.activeSession(w, run.tab)
       if (s < 0) {

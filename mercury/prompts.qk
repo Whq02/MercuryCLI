@@ -1618,3 +1618,26 @@ function hookObjected(name: string, event: string, words: string): string { retu
 function hookStoppedTool(stop: string): string { return `Tool execution was stopped by a pre-tool hook${stop == "" ? "" : `: ${stop}`}` }
 function hookAskedPermission(names: string, tool: string): string { return `A hook (${names}) requires approval for this ${tool} call` }
 function hooksUnreadable(tool: string, why: string): string { return `the hooks could not be read, so the ${tool} call is refused: ${why}` }
+const BROWSER_ATTACH_FORMS = "http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it"
+const BROWSER_ATTACH_START = "start the browser with --remote-debugging-port=<port> and a --user-data-dir of its own"
+const BROWSER_ATTACH_NEEDS_ENDPOINT = "attach requires endpoint: http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it"
+function browserAttachNotAddress(raw: string): string { return `attach refused: "${raw}" is not an address \u{2014} endpoint is ${BROWSER_ATTACH_FORMS}` }
+function browserAttachScheme(scheme: string): string { return `attach refused: a debugging port answers http or ws, not ${scheme} \u{2014} endpoint is ${BROWSER_ATTACH_FORMS}` }
+function browserAttachNotLoopback(host: string): string { return `attach refused: ${host} is not this machine \u{2014} a debugging port hands over the whole browser with every signed-in session in it, so Mercury attaches on loopback only: ${BROWSER_ATTACH_FORMS}` }
+const BROWSER_ATTACH_NO_CREDENTIALS = "attach refused: a debugging port takes no credentials \u{2014} endpoint is http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it"
+function browserAttachNoPort(raw: string): string { return `attach refused: "${raw}" names no port \u{2014} endpoint is ${BROWSER_ATTACH_FORMS}` }
+function browserAttachNotBrowserSocket(raw: string): string { return `attach refused: the ws:// address of a browser ends in /devtools/browser/<id> \u{2014} "${raw}" does not` }
+function browserAttachNoAnswer(address: string): string { return `no browser answers at ${address} (fetch failed) \u{2014} ${BROWSER_ATTACH_START}, then attach again` }
+function browserAttachNotFound(address: string): string { return `${address} answers 404 at /json/version \u{2014} a Chrome whose remote debugging was turned on at chrome://inspect answers at its ws:// address alone: its endpoint is ws://127.0.0.1:<port>/devtools/browser/<id> (the two lines of the DevToolsActivePort file in its profile folder), or ${BROWSER_ATTACH_START}` }
+function browserAttachAnsweredHttp(address: string, status: int): string { return `${address} answered HTTP ${status} at /json/version \u{2014} that is not a browser's debugging port` }
+function browserAttachNoSocket(address: string): string { return `${address} answered /json/version without a webSocketDebuggerUrl \u{2014} that is not a browser's debugging port` }
+function browserAttachForeignSocket(address: string, named: string): string { return `${address} names a WebSocket that is not its own (${named}) \u{2014} nothing was attached` }
+function browserConnectRefused(port: int): string { return `connect ECONNREFUSED 127.0.0.1:${port}` }
+function browserUnexpectedResponse(code: string): string { return `Unexpected server response: ${code}` }
+function browserAttachNoConnection(address: string, why: string): string { return `the browser at ${address} did not take the connection (${why}) \u{2014} ${BROWSER_ATTACH_START}, then attach again` }
+const BROWSER_ATTACH_TORN_DOWN = "the owner was torn down while the attach was in flight \u{2014} nothing is attached"
+function browserAttachBesideSession(names: string): string { return `a browser session is open (${names}) \u{2014} op:"close" ends it first; an attached browser is never driven beside another` }
+function browserAttachNoTab(address: string): string { return `the browser at ${address} listed no open tab \u{2014} open one there, then attach again` }
+function browserAttachFailed(note: string): string { return `attach failed: ${note}` }
+function browserAttachedTabs(endpoint: string, product: string, count: int): string { return `attached: ${endpoint}${product == "" ? "" : ` (${product})`} \u{2014} ${count} tab${count == 1 ? "" : "s"}` }
+const BROWSER_ATTACHED_NOTE = "  note: this is the user's own browser \u{2014} every origin asks before its first read and its first act; op:\"open\" adds a tab here; op:\"close\" detaches and leaves the browser and these tabs open"

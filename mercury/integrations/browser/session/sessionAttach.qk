@@ -1,9 +1,8 @@
-failure NotYet { asked: string }
-
 type AttachEndpoint = { kind: string, address: string, refusal: string }
 
-const ATTACH_FORMS = "http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it"
-const ATTACH_START = "start the browser with --remote-debugging-port=<port> and a --user-data-dir of its own"
+type Found = { socket: string, failure: string }
+
+type AttachOutcome = { state: string, attached: sessionShapes.AttachedBrowser | null, note: string }
 
 function refused(refusal: string): AttachEndpoint {
   return { kind: "refused", address: "", refusal }
@@ -11,36 +10,201 @@ function refused(refusal: string): AttachEndpoint {
 
 function parseAttachEndpoint(raw: string | null): AttachEndpoint {
   if (raw == null || raw.trim() == "") {
-    return refused(`attach requires endpoint: ${ATTACH_FORMS}`)
+    return refused(prompts.BROWSER_ATTACH_NEEDS_ENDPOINT)
   }
   const url = owners.parseUrl(raw.trim())
   if (url == null) {
-    return refused(`attach refused: "${raw}" is not an address \u{2014} endpoint is ${ATTACH_FORMS}`)
+    return refused(prompts.browserAttachNotAddress(raw))
   }
   const kind = url.scheme == "http" ? "http" : url.scheme == "ws" ? "ws" : ""
   if (kind == "") {
-    return refused(`attach refused: a debugging port answers http or ws, not ${url.scheme} \u{2014} endpoint is ${ATTACH_FORMS}`)
+    return refused(prompts.browserAttachScheme(url.scheme))
   }
   if (url.host != "127.0.0.1" && url.host != "localhost") {
-    return refused(`attach refused: ${url.host} is not this machine \u{2014} a debugging port hands over the whole browser with every signed-in session in it, so Mercury attaches on loopback only: ${ATTACH_FORMS}`)
+    return refused(prompts.browserAttachNotLoopback(url.host))
   }
   if (url.username != "" || url.password != "") {
-    return refused(`attach refused: a debugging port takes no credentials \u{2014} endpoint is ${ATTACH_FORMS}`)
+    return refused(prompts.BROWSER_ATTACH_NO_CREDENTIALS)
   }
   if (url.port == "") {
-    return refused(`attach refused: "${raw}" names no port \u{2014} endpoint is ${ATTACH_FORMS}`)
+    return refused(prompts.browserAttachNoPort(raw))
   }
   if (kind == "http") {
     return { kind, address: `http://${url.host}:${url.port}`, refusal: "" }
   }
   if (!url.path.startsWith("/devtools/browser/")) {
-    return refused(`attach refused: the ws:// address of a browser ends in /devtools/browser/<id> \u{2014} "${raw}" does not`)
+    return refused(prompts.browserAttachNotBrowserSocket(raw))
   }
   return { kind, address: `ws://${url.host}:${url.port}${url.path}`, refusal: "" }
 }
 
-function attachBrowserSession(endpoint: AttachEndpoint): string fails NotYet {
-  fail NotYet { asked: `attaching to ${endpoint.address}` }
+function portOf(address: string): int {
+  const url = owners.parseUrl(address)
+  if (url == null) {
+    return 0
+  }
+  return parseInt(url.port) ?? 0
+}
+
+function browserSocket(endpoint: AttachEndpoint): Found uses network {
+  if (endpoint.kind == "ws") {
+    return { socket: endpoint.address, failure: "" }
+  }
+  let headers: Map<string, string> = new Map()
+  let c = loophttp.request(portOf(endpoint.address), "GET", "/json/version", headers, "", sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+  let parts: string[] = []
+  while (!c.done) {
+    const piece = loophttp.next(c)
+    if (piece.length > 0) {
+      parts.push(String.fromCharCode(...piece))
+    }
+  }
+  loophttp.close(c)
+  const status = c.http.code
+  if (status == 0 || status >= 300 && status <= 399) {
+    return { socket: "", failure: prompts.browserAttachNoAnswer(endpoint.address) }
+  }
+  if (status == 404) {
+    return { socket: "", failure: prompts.browserAttachNotFound(endpoint.address) }
+  }
+  if (status < 200 || status > 299) {
+    return { socket: "", failure: prompts.browserAttachAnsweredHttp(endpoint.address, status) }
+  }
+  const version = json.parse(parts.join("")) catch {
+    return { socket: "", failure: prompts.browserAttachNoSocket(endpoint.address) }
+  }
+  const named = cdp.field(version, "webSocketDebuggerUrl")
+  if (named == null || named.kind != "string") {
+    return { socket: "", failure: prompts.browserAttachNoSocket(endpoint.address) }
+  }
+  const socket = parseAttachEndpoint(named.string)
+  if (socket.kind != "ws" || portOf(socket.address) != portOf(endpoint.address)) {
+    return { socket: "", failure: prompts.browserAttachForeignSocket(endpoint.address, named.string) }
+  }
+  return { socket: socket.address, failure: "" }
+}
+
+function refusedAttach(note: string): AttachOutcome {
+  return { state: "refused", attached: null, note }
+}
+
+function connectFailure(wire: cdpSocket.Wire, port: int): string {
+  if (wire.error.endsWith("is unreachable")) {
+    return prompts.browserConnectRefused(port)
+  }
+  const said = wire.error.indexOf("refused the WebSocket opening: HTTP/1.1 ")
+  if (said >= 0) {
+    return prompts.browserUnexpectedResponse(wire.error.slice(said + 40, said + 43))
+  }
+  return wire.error
+}
+
+function attachBrowserSession(mut w: sessionShapes.World, endpoint: AttachEndpoint): AttachOutcome uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  owners.reapDeadHolds(w)
+  for (let h = 0; h < w.holds.length; h += 1) {
+    const held = w.holds[h].attached
+    if (held == null || !w.holds[h].connected || w.holds[h].gone || held.endpoint != endpoint.address) {
+      continue
+    }
+    adoptPages(w, h)
+    owners.armIdleLease(w)
+    return { state: "attached", attached: w.holds[h].attached, note: "" }
+  }
+  const open = owners.browserTabs(w)
+  if (open.length > 0 || w.launching) {
+    let names: string[] = []
+    for (const t of open) {
+      names.push(w.tabs[t].tab)
+    }
+    return refusedAttach(prompts.browserAttachBesideSession(names.length == 0 ? "launching" : names.join(", ")))
+  }
+  w.launching = true
+  let holdId = -1
+  try {
+    const found = browserSocket(endpoint)
+    if (found.failure != "") {
+      w.launching = false
+      owners.armIdleLease(w)
+      return refusedAttach(found.failure)
+    }
+    const socket = owners.parseUrl(found.socket)
+    const port = socket == null ? 0 : parseInt(socket.port) ?? 0
+    const wire = cdpSocket.open(port, socket == null ? "" : socket.path, sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+    if (!wire.open) {
+      w.launching = false
+      owners.armIdleLease(w)
+      return refusedAttach(prompts.browserAttachNoConnection(endpoint.address, connectFailure(wire, port)))
+    }
+    if (w.disposed) {
+      let gone = wire
+      cdpSocket.close(gone)
+      w.launching = false
+      return refusedAttach(prompts.BROWSER_ATTACH_TORN_DOWN)
+    }
+    const hostLang = stealth.resolveHostLanguages()
+    const id = w.nextHold
+    w.nextHold += 1
+    holdId = id
+    w.holds.push({
+      id, wire, seq: 1, child: -1, connected: true, gone: false, attached: { endpoint: endpoint.address, product: "", opened: [], adopted: 0, opensBehind: files.system() == "macos" },
+      resolution: { state: "ok", source: "attached", family: "", label: endpoint.address, executablePath: "", buildId: "" }, sandboxDowngraded: false, profileOrigin: null, profileDir: null,
+      tempDir: "", logFile: "", headless: false, proxy: -1, networkRefusal: { count: 0, last: null },
+      baseline: { identity: null, languages: hostLang.languages, timeZone: stealth.resolveHostTimeZone(), locale: null, headers: null, touch: false }, pages: [], front: "", watched: false,
+      birthsAsked: false, downloads: null, arriving: [], unwanted: [], launchArrivals: null, creating: 0, product: "", userAgent: "", waits: [], frameTrees: [], claiming: [],
+      grantHolders: [], rememberedAuth: []
+    })
+    let h = w.holds.length - 1
+    cdp.call(w, h, "", "Target.setDiscoverTargets", `{"discover":true}`)
+    const version = cdp.call(w, h, "", "Browser.getVersion", "{}")
+    h = cdp.hold(w, id)
+    let a = w.holds[h].attached ?? { endpoint: endpoint.address, product: "", opened: [], adopted: 0, opensBehind: false }
+    a.product = cdp.text(version, "product")
+    w.holds[h].attached = a
+    const targets = cdp.call(w, h, "", "Target.getTargets", "{}")
+    for (const info of cdp.list(targets, "targetInfos")) {
+      if (cdp.text(info, "type") == "page") {
+        attachPage(w, cdp.hold(w, id), info)
+      }
+    }
+    h = cdp.hold(w, id)
+    births.watchBirths(w, h, null)
+    h = cdp.hold(w, id)
+    if (adoptPages(w, h) == 0) {
+      for (let t = 0; t < w.tabs.length; t += 1) {
+        if (w.tabs[t].hold == id) {
+          w.tabs[t].left = true
+        }
+      }
+      owners.endHold(w, h)
+      w.launching = false
+      owners.armIdleLease(w)
+      return refusedAttach(prompts.browserAttachNoTab(endpoint.address))
+    }
+    w.goneAt = 0
+    w.launching = false
+    owners.armIdleLease(w)
+    return { state: "attached", attached: w.holds[h].attached, note: "" }
+  } catch (e: cdp.Protocol | cdp.Halted) {
+    w.launching = false
+    const h = cdp.hold(w, holdId)
+    if (h >= 0) {
+      owners.endHold(w, h)
+    }
+    owners.armIdleLease(w)
+    fail e
+  }
+}
+
+function attachPage(mut w: sessionShapes.World, h: int, info: json.Value) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  const target = cdp.text(info, "targetId")
+  if (cdpPage.pageAt(w, h, target) >= 0) {
+    return
+  }
+  const session = sessionLaunch.attachClaimed(w, h, target)
+  const baseline = w.holds[h].baseline
+  const kit: sessionShapes.PageKit = { session, identity: null, languages: baseline.languages, timeZone: baseline.timeZone, presented: null, born: null, fetchHeld: false, firstRequestUnarmed: false, frames: [] }
+  const p = births.newPage(w, h, target, session, cdp.text(info, "url"), kit, null)
+  births.armAttached(w, h, p)
 }
 
 function refreshAttachedTabs(mut w: sessionShapes.World) uses files, network, shell, clock, random {
@@ -55,6 +219,10 @@ function refreshAttachedTabs(mut w: sessionShapes.World) uses files, network, sh
 function adoptPages(mut w: sessionShapes.World, h: int): int uses files, network, shell, clock, random {
   let adopted = 0
   for (let p = 0; p < w.holds[h].pages.length; p += 1) {
+    const birth = w.holds[h].pages[p].birth
+    if (birth != null && birth.opener == null && birth.ready) {
+      w.holds[h].pages[p].birth = null
+    }
     if (!w.holds[h].pages[p].closed && w.holds[h].pages[p].birth == null) {
       adoptAttachedPage(w, h, p)
       adopted += 1
