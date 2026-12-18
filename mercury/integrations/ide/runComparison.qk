@@ -1,7 +1,7 @@
 const LISTED = 20
 const REPRODUCER = regex.compile("reproducer:(reported|other|unexpected)-behaviour([^\\n]*)", "g")
-const CASE_TRANSITIONS = ["now-passing", "now-failing", "same-failure", "other-failure", "passing", "not-compared"]
-const CASE_TRANSITION_WORDS = ["now passing", "now failing", "still failing, the same failure", "still failing, another failure", "passing in both", "not compared"]
+const TRANSITIONS = ["now-passing", "now-failing", "same-failure", "other-failure", "passing", "not-compared"]
+const TRANSITION_WORDS = ["now passing", "now failing", "still failing, the same failure", "still failing, another failure", "passing in both", "not compared"]
 
 type ReproducerSight = "reported" | "other" | "unexpected"
 
@@ -188,7 +188,7 @@ function compareRuns(one: pythonTests.TestRunRecord, other: pythonTests.TestRunR
   if (!ids.some(id => before.has(id) && after.has(id))) {
     return { state: "incomparable", reason: `${earlier.id} and ${later.id} ran no test in common` }
   }
-  const cases = ids.map(id => compareCase(id, before.get(id), after.get(id))).sort((a, b) => CASE_TRANSITIONS.indexOf(a.transition) - CASE_TRANSITIONS.indexOf(b.transition))
+  const cases = ids.map(id => compareCase(id, before.get(id), after.get(id))).sort((a, b) => TRANSITIONS.indexOf(a.transition) - TRANSITIONS.indexOf(b.transition))
   const facts = pinnedFacts(earlier, later)
   let unshown: string[] = []
   const earlierTree = earlier.tree ?? ""
@@ -274,12 +274,12 @@ function comparisonWords(comparison: RunComparison): string {
   for (const words of comparison.unshown) {
     lines.push(`not shown: ${words}`)
   }
-  for (let t = 0; t < CASE_TRANSITIONS.length; t += 1) {
-    const items = cases.filter(item => item.transition == CASE_TRANSITIONS[t])
+  for (let t = 0; t < TRANSITIONS.length; t += 1) {
+    const items = cases.filter(item => item.transition == TRANSITIONS[t])
     if (items.length == 0) {
       continue
     }
-    lines.push(`${CASE_TRANSITION_WORDS[t]} (${items.length}):`)
+    lines.push(`${TRANSITION_WORDS[t]} (${items.length}):`)
     for (const item of items.slice(0, LISTED)) {
       lines.push(...caseLines(item))
     }

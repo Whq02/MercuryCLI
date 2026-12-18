@@ -1,8 +1,8 @@
 const ACTOR = "dap"
 const REAP = "reap"
-const CREATE_LETTER = "create "
-const STOP_LETTER = "stop "
-const REMOVE_LETTER = "remove "
+const CREATE = "create "
+const STOP = "stop "
+const REMOVE = "remove "
 
 door function summon(): int uses files, network, clock, shell, screen, random {
   return jobs.kept(spawn run())
@@ -20,14 +20,14 @@ function run(): int uses files, network, clock, shell, screen, random {
         dapClient.remove(w, dapClient.root(w, 0))
       }
       rpcMail.answer(letter.serial, "")
-    } else if (letter != null && letter.body.startsWith(CREATE_LETTER)) {
+    } else if (letter != null && letter.body.startsWith(CREATE)) {
       rpcMail.unhalt(ACTOR, letter.owner)
-      rpcMail.answer(letter.serial, dapSessions.created(w, letter.body.slice(CREATE_LETTER.length)))
-    } else if (letter != null && letter.body.startsWith(STOP_LETTER)) {
+      rpcMail.answer(letter.serial, dapSessions.created(w, letter.body.slice(CREATE.length)))
+    } else if (letter != null && letter.body.startsWith(STOP)) {
       rpcMail.unhalt(ACTOR, letter.owner)
-      rpcMail.answer(letter.serial, dapSessions.stopped(w, letter.body.slice(STOP_LETTER.length)))
-    } else if (letter != null && letter.body.startsWith(REMOVE_LETTER)) {
-      rpcMail.answer(letter.serial, dapSessions.removed(w, letter.body.slice(REMOVE_LETTER.length)))
+      rpcMail.answer(letter.serial, dapSessions.stopped(w, letter.body.slice(STOP.length)))
+    } else if (letter != null && letter.body.startsWith(REMOVE)) {
+      rpcMail.answer(letter.serial, dapSessions.removed(w, letter.body.slice(REMOVE.length)))
     } else if (letter != null) {
       rpcMail.unhalt(ACTOR, letter.owner)
       rpcMail.answer(letter.serial, debugCall.serve(w, letter.owner, letter.body))
@@ -53,7 +53,7 @@ function reap() uses files, shell, network, clock, random {
 }
 
 function createSession(spec: dapSessions.SessionSpec, seat: string): dapSessions.Created uses files, network, clock, shell, screen, random {
-  const reply = ask(spec.owner, `${CREATE_LETTER}${json.stringify(spec)}`, seat)
+  const reply = ask(spec.owner, `${CREATE}${json.stringify(spec)}`, seat)
   return json.parse<dapSessions.Created>(reply) catch {
     return { ok: false, label: "", error: reply }
   }
@@ -61,7 +61,7 @@ function createSession(spec: dapSessions.SessionSpec, seat: string): dapSessions
 
 function waitForStopOutcome(owner: string, id: string, timeoutMs: int, seat: string): dapSessions.StopOutcome uses files, network, clock, shell, screen, random {
   const asked: dapSessions.StopAsk = { owner, id, timeoutMs }
-  const reply = ask(owner, `${STOP_LETTER}${json.stringify(asked)}`, seat)
+  const reply = ask(owner, `${STOP}${json.stringify(asked)}`, seat)
   return json.parse<dapSessions.StopOutcome>(reply) catch {
     return { state: "gone", reason: "", threadId: -1, label: "", ended: reply, output: [] }
   }
@@ -69,5 +69,5 @@ function waitForStopOutcome(owner: string, id: string, timeoutMs: int, seat: str
 
 function removeSession(owner: string, id: string, seat: string) uses files, network, clock, shell, screen, random {
   const asked: dapSessions.StopAsk = { owner, id, timeoutMs: 0 }
-  ask(owner, `${REMOVE_LETTER}${json.stringify(asked)}`, seat)
+  ask(owner, `${REMOVE}${json.stringify(asked)}`, seat)
 }
