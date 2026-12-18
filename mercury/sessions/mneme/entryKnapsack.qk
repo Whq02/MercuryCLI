@@ -340,12 +340,20 @@ door function composedFor(key: string): string | null {
   return composedBySession.get(key)
 }
 
+door function forgetComposed() {
+  composedBySession = new Map()
+}
+
 door function keepComposed(key: string, text: string) {
   composedBySession.set(key, text)
 }
 
+function memoryAtStartKey(prompt: string): string uses files, shell, random {
+  return `${processState.getSessionId()}:${prompt.trim() == "" ? "preview" : "request"}${mnemePaths.isMnemeEnabled() ? "" : ":off"}`
+}
+
 function memoryAtStartForSession(prompt: string): string | null uses files, shell, clock, random {
-  const key = `${processState.getSessionId()}:${prompt.trim() == "" ? "preview" : "request"}${mnemePaths.isMnemeEnabled() ? "" : ":off"}`
+  const key = memoryAtStartKey(prompt)
   const known = composedFor(key)
   if (known != null) {
     return known == "" ? null : known

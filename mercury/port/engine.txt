@@ -302,3 +302,4 @@ src/engine/system-prompt/composer.ts -> mercury/engine/system-prompt/systemPromp
 src/engine/system-prompt/systemPromptType.ts -> mercury/engine/system-prompt/systemPromptComposer.qk (folded: a system prompt is string[], the brand has nothing to carry here)
 src/engine/request-parts/emptyUsage.ts -> mercury/engine/request-parts/emptyUsage.qk (EMPTY_USAGE in dialog.Usage's shape)
 src/engine/request-parts/mediaRefusal.ts -> mercury/engine/request-parts/mediaRefusal.qk (dialog.Turn carries mediaRefusal; the roads stamp it and apiPlan and the crewmate retry read it as their lanes port those lines)
+src/engine/system-prompt/systemPromptSections.ts -> mercury/engine/system-prompt/systemPromptSections.qk (a section is computed once a session, or once for each key it names, in processState's section cache; cleared when a session is claimed and when the bound prefix changes; the one clear listener, the memory-at-start memo, is entryKnapsack.forgetComposed called by name)

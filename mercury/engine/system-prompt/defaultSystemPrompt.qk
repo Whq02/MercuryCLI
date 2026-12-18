@@ -1,5 +1,3 @@
-type Section = { name: string, cacheClass: behaviourContract.BehaviourCacheClass, text: string | null }
-
 function prependBullets(items: string[]): string[] {
   let result: string[] = []
   for (const item of items) {
@@ -154,13 +152,15 @@ function withSystemContext(systemPrompt: string[], context: string[][], model: s
 function localFirstTurnFacts(agentId: string | null, task: string): string[][] uses files, clock, shell, screen, random {
   let facts: string[][] = []
   if (agentId == null) {
-    const memory = entryKnapsack.memoryAtStartForSession(localStartTask(task))
+    const page = lineage.page()
+    const resolved = systemPromptSections.resolveSystemPromptSections([memoryAtStartSpec(localStartTask(task)), entryPageSpec(page == "" ? null : page)])
+    const memory = resolved[0]
     if (memory != null && memory != "") {
       facts.push([entryKnapsack.MEMORY_AT_START_HEADING.slice(2), headingBody(memory, entryKnapsack.MEMORY_AT_START_HEADING)])
     }
-    const page = lineage.page()
-    if (page != "") {
-      facts.push([prompts.ENTRY_PAGE_HEADING.slice(2), headingBody(page, prompts.ENTRY_PAGE_HEADING)])
+    const lineagePage = resolved[1]
+    if (lineagePage != null && lineagePage != "") {
+      facts.push([prompts.ENTRY_PAGE_HEADING.slice(2), headingBody(lineagePage, prompts.ENTRY_PAGE_HEADING)])
     }
   }
   facts.push(["Scratchpad", scratchpadLineFor(agentId)])
@@ -180,63 +180,120 @@ function localRuntimePostureSection(): string | null uses files, shell, random {
   return prompts.localRuntimePosture(words)
 }
 
-function composed(law: string, liveHead: string, dynamic: Section[]): string[] uses shell, files, clock, screen, random {
+function memorySwitchKey(): string uses files, shell {
+  return mnemePaths.isMnemeEnabled() ? "page" : "off"
+}
+
+function memoryAtStartSpec(task: string): systemPromptSections.SystemPromptSection {
+  return systemPromptSections.keyedSystemPromptSection("memory_at_start", () => entryKnapsack.memoryAtStartKey(task), () => entryKnapsack.memoryAtStartForSession(task), "session")
+}
+
+function entryPageSpec(entryPage: string | null): systemPromptSections.SystemPromptSection {
+  return systemPromptSections.keyedSystemPromptSection("entry_page", memorySwitchKey, () => entryPage, "session")
+}
+
+function missionSpec(): systemPromptSections.SystemPromptSection {
+  return systemPromptSections.keyedSystemPromptSection("mission", () => served.missionSectionKey(mission.servedMission(processState.getSessionId())), () => served.missionSection(mission.servedMission(processState.getSessionId())), "project")
+}
+
+function languageSpec(): systemPromptSections.SystemPromptSection {
+  return systemPromptSections.systemPromptSection("language", () => languageSection(), "product")
+}
+
+function wrapperSectionsOf(frozen: string | null): systemPromptComposer.NamedSection[] uses files, shell {
+  if (frozen == null) {
+    return mercuryContract.getMercuryContractSections()
+  }
+  const sections: systemPromptComposer.NamedSection[] = json.parse(frozen) catch {
+    return mercuryContract.getMercuryContractSections()
+  }
+  return sections
+}
+
+function composed(law: string, liveHead: string, frozenHead: string | null, dynamicSpecs: systemPromptSections.SystemPromptSection[]): string[] uses shell, files, clock, screen, random {
+  const dynamicResolved = systemPromptSections.resolveSystemPromptSections(dynamicSpecs)
+  const closing = systemPromptSections.resolveSystemPromptSections([
+    systemPromptSections.systemPromptSection("mercury-contract", () => json.stringify(mercuryContract.getMercuryContractSections()), "product"),
+    systemPromptSections.systemPromptSection("anti-sycophancy", () => {
+      const arm = antiSycophancy.getAntiSycophancyAlwaysOnSection()
+      return arm.length > 0 ? arm.join("\n\n") : null
+    }, "product"),
+  ])
+  const antiSyc = closing[1]
   let specs: systemPromptComposer.ComposerDynamicSpec[] = []
   let resolved: systemPromptComposer.ComposerResolved[] = []
-  for (const each of dynamic) {
-    specs.push({ name: each.name, cacheClass: each.cacheClass })
-    resolved.push({ text: each.text })
+  for (let i = 0; i < dynamicSpecs.length; i += 1) {
+    specs.push({ name: dynamicSpecs[i].name, cacheClass: dynamicSpecs[i].sectionClass })
+    resolved.push({ text: dynamicResolved[i] })
   }
   return systemPromptComposer.composeSystemPrompt({
-    staticSections: [{ name: "constitution", cacheClass: "product", text: law }, { name: "head", cacheClass: "project", text: liveHead }],
+    staticSections: [{ name: "constitution", cacheClass: "product", text: law }, { name: "head", cacheClass: "project", text: frozenHead ?? liveHead }],
     dynamicBoundary: [],
     dynamicSpecs: specs,
     dynamicResolved: resolved,
-    wrapperSections: mercuryContract.getMercuryContractSections(),
+    wrapperSections: wrapperSectionsOf(closing[0]),
     modeSections: [],
-    antiSycSections: antiSycophancy.getAntiSycophancyAlwaysOnSection()
+    antiSycSections: antiSyc == null ? [] : [antiSyc]
   }, processState.getSessionId())
 }
 
+function frozenHeadFor(model: string, liveHead: string): string | null uses files, clock, shell, screen, random {
+  return systemPromptSections.resolveSystemPromptSections([systemPromptSections.keyedSystemPromptSection("head", () => model, () => liveHead, "project")])[0]
+}
+
 function getSystemPrompt(toolNames: string[], model: string, entryPage: string | null, task: string): string[] uses files, clock, shell, screen, random {
+  const recorded = recordedComposition.recordedComposition(model)
+  if (recorded != null) {
+    lineage.noteSessionEngine(model, clock.now())
+    return recorded
+  }
   const liveHead = `Working directory: ${filesCwd.getOriginalCwd()}`
   const bare = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))
   if (localPromptProfile.localPromptProfileApplies(model)) {
-    const law = localPromptProfile.localLaw(model)
+    const resolvedLocalLaw = systemPromptSections.resolveSystemPromptSections([
+      systemPromptSections.keyedSystemPromptSection("local_law", () => `${model}\n${localPromptProfile.localServerKind(model)}`, () => localPromptProfile.localLaw(model), "product"),
+    ])[0]
+    const law = resolvedLocalLaw ?? localPromptProfile.localLaw(model)
     if (bare) {
       return [`${law}\n\n${liveHead}`]
     }
-    return composed(law, liveHead, [
-      { name: "local_estate", cacheClass: "product", text: localPromptProfile.localEstateSection(toolNames.includes(prompts.RECORD_CONVENTION_TOOL_NAME) ? prompts.RECORD_CONVENTION_TOOL_NAME : "", toolNames.includes(namesMemory.RETAIN_TOOL_NAME) ? namesMemory.RETAIN_TOOL_NAME : "") },
-      { name: "language", cacheClass: "product", text: languageSection() },
-      { name: "summarize_tool_results", cacheClass: "product", text: runtimePosture.isUnattendedRun() ? null : prompts.SUMMARIZE_TOOL_RESULTS },
-      { name: "memory", cacheClass: "project", text: mnemeFrontPage.loadMemoryPrompt("all", "main") },
-      { name: "local_env", cacheClass: "project", text: computeSimpleEnvInfo(model) },
-      { name: "local_posture", cacheClass: "project", text: localRuntimePostureSection() },
-      { name: "mission", cacheClass: "project", text: served.missionSection(mission.servedMission(processState.getSessionId())) },
-      { name: "memory_at_start", cacheClass: "session", text: entryKnapsack.memoryAtStartForSession(localStartTask(task)) },
-      { name: "entry_page", cacheClass: "session", text: entryPage },
-      { name: "local_scratchpad", cacheClass: "session", text: scratchpadLineFor(null) }
+    lineage.noteSessionEngine(model, clock.now())
+    return composed(law, liveHead, frozenHeadFor(model, liveHead), [
+      systemPromptSections.keyedSystemPromptSection("local_estate", memorySwitchKey, () => localPromptProfile.localEstateSection(toolNames.includes(prompts.RECORD_CONVENTION_TOOL_NAME) ? prompts.RECORD_CONVENTION_TOOL_NAME : "", toolNames.includes(namesMemory.RETAIN_TOOL_NAME) ? namesMemory.RETAIN_TOOL_NAME : ""), "product"),
+      languageSpec(),
+      systemPromptSections.systemPromptSection("summarize_tool_results", () => runtimePosture.isUnattendedRun() ? null : prompts.SUMMARIZE_TOOL_RESULTS, "product"),
+      systemPromptSections.keyedSystemPromptSection("memory", memorySwitchKey, () => mnemeFrontPage.loadMemoryPrompt("all", "main"), "project"),
+      systemPromptSections.keyedSystemPromptSection("local_env", () => model, () => computeSimpleEnvInfo(model), "project"),
+      systemPromptSections.systemPromptSection("local_posture", () => localRuntimePostureSection(), "project"),
+      missionSpec(),
+      memoryAtStartSpec(localStartTask(task)),
+      entryPageSpec(entryPage),
+      systemPromptSections.systemPromptSection("local_scratchpad", () => scratchpadLineFor(null), "session")
     ])
   }
-  const stockLaw = runtimePosture.isUnattendedRun() ? mercuryContract.MERCURY_HEADLESS_CONSTITUTION : mercuryContract.MERCURY_CONSTITUTION
+  const resolvedConstitution = systemPromptSections.resolveSystemPromptSections([
+    systemPromptSections.systemPromptSection("constitution", () => runtimePosture.isUnattendedRun() ? mercuryContract.MERCURY_HEADLESS_CONSTITUTION : mercuryContract.MERCURY_CONSTITUTION, "product"),
+  ])[0]
+  const stockLaw = resolvedConstitution ?? mercuryContract.MERCURY_CONSTITUTION
   const law = promptTier.mainSeatLaw(model, stockLaw)
+  recordedComposition.recordCurrentStaticComposition(law)
   if (bare) {
     return [`${law}\n\n${liveHead}`]
   }
-  return composed(law, liveHead, [
-    { name: "project_estate", cacheClass: "product", text: projectEstateSection(toolNames) },
-    { name: "model_currency", cacheClass: "product", text: modelCurrencySection() },
-    { name: "language", cacheClass: "product", text: languageSection() },
-    { name: "frc", cacheClass: "product", text: null },
-    { name: "summarize_tool_results", cacheClass: "product", text: stockLaw == mercuryContract.MERCURY_HEADLESS_CONSTITUTION ? null : prompts.SUMMARIZE_TOOL_RESULTS },
-    { name: "harness_map", cacheClass: "product", text: harnessMap.getHarnessMapSection() },
-    { name: "memory", cacheClass: "project", text: mnemeFrontPage.loadMemoryPrompt("all", "main") },
-    { name: "env_info_simple", cacheClass: "project", text: computeSimpleEnvInfo(model) },
-    { name: "runtime_posture", cacheClass: "project", text: runtimePosture.getRuntimePostureSection() },
-    { name: "mission", cacheClass: "project", text: served.missionSection(mission.servedMission(processState.getSessionId())) },
-    { name: "memory_at_start", cacheClass: "session", text: entryKnapsack.memoryAtStartForSession(task) },
-    { name: "entry_page", cacheClass: "session", text: entryPage },
-    { name: "scratchpad", cacheClass: "session", text: scratchpadLineFor(null) }
+  lineage.noteSessionEngine(model, clock.now())
+  return composed(law, liveHead, frozenHeadFor(model, liveHead), [
+    systemPromptSections.keyedSystemPromptSection("project_estate", memorySwitchKey, () => projectEstateSection(toolNames), "product"),
+    systemPromptSections.systemPromptSection("model_currency", () => modelCurrencySection(), "product"),
+    languageSpec(),
+    systemPromptSections.keyedSystemPromptSection("frc", () => model, () => null, "product"),
+    systemPromptSections.systemPromptSection("summarize_tool_results", () => stockLaw == mercuryContract.MERCURY_HEADLESS_CONSTITUTION ? null : prompts.SUMMARIZE_TOOL_RESULTS, "product"),
+    systemPromptSections.systemPromptSection("harness_map", () => harnessMap.getHarnessMapSection(), "product"),
+    systemPromptSections.keyedSystemPromptSection("memory", memorySwitchKey, () => mnemeFrontPage.loadMemoryPrompt("all", "main"), "project"),
+    systemPromptSections.keyedSystemPromptSection("env_info_simple", () => model, () => computeSimpleEnvInfo(model), "project"),
+    systemPromptSections.systemPromptSection("runtime_posture", () => runtimePosture.getRuntimePostureSection(), "project"),
+    missionSpec(),
+    memoryAtStartSpec(task),
+    entryPageSpec(entryPage),
+    systemPromptSections.systemPromptSection("scratchpad", () => scratchpadLineFor(null), "session")
   ])
 }
