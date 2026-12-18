@@ -1,0 +1,17 @@
+const SQLITE_SUBTARGET_RE = regex.compile("^.+?\\.(?:sqlite3|sqlite|db)(?:::|!/|!|:)([\\s\\S]+)$", "i")
+const SQLITE_TABLE_RE = regex.compile("^[A-Za-z_][A-Za-z0-9_]*$", "")
+const SQLITE_ROW_NOT_CHECKPOINTED = "Not checkpointed: a rewind will not restore this row."
+
+function isSqliteRowTarget(path: string): bool {
+  const stripped = path.endsWith("#delete") ? path.slice(0, path.length - 7) : path
+  const m = regex.find(SQLITE_SUBTARGET_RE, stripped, 0)
+  if (m == null) {
+    return false
+  }
+  const subtarget = (regex.group(m, stripped, 1) ?? "").trim()
+  if (subtarget == "") {
+    return false
+  }
+  const cut = subtarget.indexOf("/")
+  return cut > 0 && regex.test(SQLITE_TABLE_RE, subtarget.slice(0, cut)) && subtarget.length > cut + 1
+}

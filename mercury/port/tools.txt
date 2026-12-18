@@ -399,3 +399,4 @@ src/tools/crewmate/agentToolRules.ts -> mercury/tools/crewmate/agentToolRules.qk
 src/tools/crewmate/loadAgentsDir.ts -> mercury/tools/crewmate/loadAgentsDir.qk (extension agents wait on integrations/extensions/load/agents)
 src/tools/crewmate/crewmateLifecycle.ts -> mercury/tools/crewmate/crewmateLifecycle.qk (resolveAgentTools only; the rest of the lifecycle lives in crew.qk)
 src/tools/crewmate/built-in/mercuryCrewAgent.ts -> mercury/tools/crewmate/builtInAgents.qk (folded: crewAgent)
+src/tools/kit/sqliteRowTarget.ts -> mercury/tools/kit/sqliteRowTarget.qk

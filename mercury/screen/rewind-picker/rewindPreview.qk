@@ -1,0 +1,53 @@
+type Preview = { text: string, shell: bool, command: bool }
+
+const PREVIEW_CHAR_CAP = 500
+const PREVIEW_LINE_CAP = 4
+const BASH_INPUT = regex.compile("<bash-input>([\\s\\S]*?)</bash-input>", "")
+const COMMAND_NAME = regex.compile("<command-name>([\\s\\S]*?)</command-name>", "")
+const COMMAND_ARGS = regex.compile("<command-args>([\\s\\S]*?)</command-args>", "")
+const SKILL_NAME = regex.compile("^skill:(.+)$", "")
+
+function messageText(turn: dialog.Turn): string {
+  let last = ""
+  for (const part of turn.parts) {
+    if (part.kind == "text" && !(part.meta ?? false)) {
+      last = part.text
+    }
+  }
+  return last
+}
+
+function previewOf(turn: dialog.Turn, width: int | null): Preview {
+  const raw = messageText(turn).trim()
+  if (raw == "") {
+    return { text: "(empty message)", shell: false, command: false }
+  }
+  const bash = regex.find(BASH_INPUT, raw, 0)
+  if (bash != null) {
+    return { text: `! ${(regex.group(bash, raw, 1) ?? "").trim()}`, shell: true, command: false }
+  }
+  const named = regex.find(COMMAND_NAME, raw, 0)
+  if (named != null) {
+    const args = regex.find(COMMAND_ARGS, raw, 0)
+    const name = (regex.group(named, raw, 1) ?? "").trim()
+    const given = args == null ? "" : (regex.group(args, raw, 1) ?? "").trim()
+    const skill = regex.find(SKILL_NAME, name, 0)
+    if (skill != null) {
+      return { text: `/${regex.group(skill, name, 1) ?? ""}${given != "" ? ` ${given}` : ""}`, shell: false, command: true }
+    }
+    return { text: `${name}${given != "" ? ` ${given}` : ""}`, shell: false, command: true }
+  }
+  let text = displayTags.stripDisplayTagsAllowEmpty(raw)
+  if (text == "") {
+    return { text: "(no prompt text)", shell: false, command: false }
+  }
+  if (width != null) {
+    const first = text.split("\n")[0]
+    const cap = max(8, width)
+    text = first.length <= cap ? first : first.slice(0, utf8.start(first, cap))
+  } else {
+    const lines = text.split("\n").slice(0, PREVIEW_LINE_CAP).join("\n")
+    text = lines.length <= PREVIEW_CHAR_CAP ? lines : lines.slice(0, utf8.start(lines, PREVIEW_CHAR_CAP))
+  }
+  return { text, shell: false, command: false }
+}
