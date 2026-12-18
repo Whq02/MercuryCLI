@@ -729,3 +729,5 @@ src/models/agent-host/remote/ownFilesOnly.ts -> not needed: a cloud runner is th
 src/models/agent-host/remote/relayToolRows.ts -> not needed: ours' dialog.Request carries each tool's name, description and schema as data
 src/models/agent-host/local/relayedTools.ts -> not needed: the relay host sends the request's tools as they came and never builds a tool from them
 src/models/local-setup/ggufRecover.ts -> mercury/models/local-setup/ggufRecover.qk (a restart in flight is stopped through a stopAsked check where today's reads its abort signal)
+src/models/roads/openaicompat/compatRedirect.ts -> mercury/models/roads/openaicompat/compatRedirect.qk (the driver follows a guarded target's redirects)
+src/models/roads/openaicompat/compatRefusalText.ts -> mercury/models/roads/openaicompat/compatRefusalText.qk (the driver takes the sent key out of a guarded target's refusal)

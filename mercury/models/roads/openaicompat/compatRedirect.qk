@@ -1,0 +1,41 @@
+type RedirectStep = { url: string, method: string, headers: Map<string, string>, refused: string }
+
+const REDIRECT_STATUSES = [301, 302, 303, 307, 308]
+const CROSS_ORIGIN_HEADERS = ["accept", "content-type", "user-agent"]
+const BODY_HEADERS = ["content-type", "content-encoding", "content-language", "content-location"]
+const MAX_REDIRECTS = 20
+
+function originOf(url: string): string {
+  const scheme = url.indexOf("://")
+  const end = url.indexOf("/", scheme + 3)
+  return (end < 0 ? url : url.slice(0, end)).toLowerCase()
+}
+
+function redirects(status: int): bool {
+  return REDIRECT_STATUSES.includes(status)
+}
+
+function redirectStep(from: string, status: int, location: string, method: string, headers: Map<string, string>, hop: int): RedirectStep {
+  if (hop == MAX_REDIRECTS) {
+    return { url: from, method, headers, refused: `fetch failed: ${originOf(from)} redirected more than ${MAX_REDIRECTS} times` }
+  }
+  const next = network.toward(from, location)
+  if (!next.startsWith("http://") && !next.startsWith("https://")) {
+    return { url: from, method, headers, refused: `fetch failed: ${originOf(from)} redirected to an address that is not http or https` }
+  }
+  const asked = method.toUpperCase()
+  const asGet = (status == 303 && asked != "GET" && asked != "HEAD") || ((status == 301 || status == 302) && asked == "POST")
+  const crossed = originOf(next) != originOf(from)
+  let kept: Map<string, string> = new Map()
+  for (const [name, value] of headers) {
+    const lower = name.toLowerCase()
+    if (asGet && BODY_HEADERS.includes(lower)) {
+      continue
+    }
+    if (crossed && !CROSS_ORIGIN_HEADERS.includes(lower)) {
+      continue
+    }
+    kept.set(name, value)
+  }
+  return { url: next, method: asGet ? "GET" : method, headers: kept, refused: "" }
+}

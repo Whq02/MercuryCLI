@@ -1,0 +1,24 @@
+const SCHEME = regex.compile("^(?:Bearer|Basic|Token)[ \\t]+", "i")
+const SHORTEST_SECRET = 8
+const REDACTED = "[redacted]"
+
+function sentSecrets(headers: Map<string, string>): string[] {
+  let secrets: string[] = []
+  for (const [name, value] of headers) {
+    const secret = regex.replace(SCHEME, value, "")
+    if (!compatRedirect.CROSS_ORIGIN_HEADERS.includes(name.toLowerCase()) && utf8.count(secret) >= SHORTEST_SECRET) {
+      const quoted = json.stringify(secret)
+      secrets.push(secret, quoted.slice(1, quoted.length - 1))
+    }
+  }
+  secrets.sort((a, b) => utf8.count(b) - utf8.count(a))
+  return secrets
+}
+
+function withoutSentSecrets(text: string, secrets: string[]): string {
+  let out = text
+  for (const secret of secrets) {
+    out = out.split(secret).join(REDACTED)
+  }
+  return out
+}
