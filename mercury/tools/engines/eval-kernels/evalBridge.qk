@@ -20,21 +20,6 @@ function refused(error: string, errorKind: string): Answer {
   return { ok: false, value: null, error, errorKind, code: null, target: "" }
 }
 
-function settled(a: Answer): json.Value {
-  let m: Map<string, json.Value> = new Map()
-  m.set("ok", a.ok)
-  if (a.ok) {
-    m.set("value", a.value)
-  } else {
-    let error: Map<string, json.Value> = new Map()
-    error.set("kind", a.errorKind == "" ? "error" : a.errorKind)
-    error.set("name", "Failed")
-    error.set("message", a.error)
-    m.set("error", error)
-  }
-  return m
-}
-
 function replyLine(a: Answer): string {
   let m: Map<string, json.Value> = new Map()
   m.set("ok", a.ok)
@@ -272,44 +257,9 @@ function display(mut b: Bridge, p: Map<string, json.Value>): Answer {
   return answered(null)
 }
 
-function together(mut b: Bridge, p: Map<string, json.Value>): Answer uses files, shell, screen, network, clock, random, secrets {
-  const list = p.get("calls")
-  if (list == null || list.kind != "list") {
-    return refused("bad parallel payload: calls must be a list", "error")
-  }
-  let names: string[] = []
-  let inputs: json.Value[] = []
-  for (const item of list.list) {
-    const name = item != null && item.kind == "map" ? textField(item.map, "name") : null
-    if (name == null || item == null || item.kind != "map") {
-      return refused("bad parallel payload: each call is {name, input}", "error")
-    }
-    names.push(name)
-    inputs.push(item.map.get("input") ?? new Map())
-  }
-  let out: json.Value[] = []
-  let at = 0
-  while (at < names.length) {
-    const end = min(names.length, at + evalContracts.PARALLEL_WIDTH)
-    let jobs: Job<Reentry fails Closed | files.Denied | files.Exists | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
-    for (let i = at; i < end; i += 1) {
-      jobs.push(spawn reentered(b.use, names[i], inputs[i]))
-    }
-    for (let i = at; i < end; i += 1) {
-      let answer = { ...refused("cancelled", "cancelled"), target: callTargetOf(names[i], inputs[i], b.use.seat) }
-      try {
-        const r = await jobs[i - at]
-        b.made.push(r.call)
-        answer = r.answer
-      } catch {
-        b.made.push({ tool: names[i], target: answer.target, outcome: "cut", ms: 0 })
-      }
-      row(b, names[i], answer)
-      out.push(settled(answer))
-    }
-    at = end
-  }
-  return answered(out)
+function width(): int uses files, shell, clock {
+  const facts = capacityCheck.seatCeilingFacts()
+  return max(1, facts.source == "operator" ? facts.seats : capacityCheck.stampedSeats() ?? facts.seats)
 }
 
 function withSchema(prompt: string, options: Map<string, json.Value>, lead: string): string {
@@ -441,8 +391,8 @@ function serve(mut b: Bridge, kind: string, payload: json.Value): string uses fi
       }
       return replyLine(answer)
     }
-    case "parallel":
-      return replyLine(together(b, p))
+    case "width":
+      return replyLine(answered(width()))
     case "display":
       return replyLine(display(b, p))
     case "keep.get":

@@ -59,19 +59,17 @@ function call(id: string, given: json.Value, confined: bool, use: tool.Use): dia
     return dialog.result(id, tools.cut(refusal), true)
   }
   const path = target.system == "windows" ? image : `./${image}`
-  return launch(id, image, path, target.system == "macos" && !confined, confined, limit, notes, token, cwd, use)
+  return launch(id, image, path, confined, limit, notes, token, cwd, use)
 }
 
-door function launch(id: string, image: string, path: string, direct: bool, confined: bool, limit: int, given: string[], token: string, cwd: string, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+door function launch(id: string, image: string, path: string, confined: bool, limit: int, given: string[], token: string, cwd: string, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  const record = `${image}.record`
   let child = -1
   try {
-    child = direct ? shell.image(path) : shell.start(path, { confine: confined })
+    child = shell.start([path, "--record", record], { confine: confined })
   } catch (e: shell.NotStarted) {
     discard(image)
     return dialog.result(id, prompts.NOT_STARTED, true)
-  }
-  if (direct) {
-    discard(image)
   }
   let notes = given
   let bridge = evalBridge.opened(use, cwd)
@@ -120,9 +118,8 @@ door function launch(id: string, image: string, path: string, direct: bool, conf
       code = seen.code
     } catch (e: shell.TimedOut) {
     } catch (e: shell.Closed) {
-      if (!direct) {
-        discard(image)
-      }
+      discard(image)
+      discard(record)
       return dialog.result(id, prompts.NOT_STARTED, true)
     }
     if (code == -1) {
@@ -140,9 +137,8 @@ door function launch(id: string, image: string, path: string, direct: bool, conf
     shell.stop(child)
     notes.push(prompts.quickStopped(stopped, limit))
   }
-  if (!direct) {
-    discard(image)
-  }
+  discard(image)
+  discard(record)
   outputSink.push(out, pending)
   let status: "ok" | "error" | "cancelled" = "ok"
   if (stopped != "") {
