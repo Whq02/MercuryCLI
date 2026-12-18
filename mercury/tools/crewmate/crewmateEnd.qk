@@ -1,0 +1,67 @@
+function usageOfRun(history: dialog.Turn[], began: int): dialog.Usage {
+  let usage: dialog.Usage = { input: 0, output: 0, cached: 0, reasoning: 0, total: 0, written: 0 }
+  for (const turn of history) {
+    const spent = turn.usage
+    if (turn.role == "assistant" && spent != null && (turn.at ?? 0) >= began) {
+      usage = { input: usage.input + spent.input, output: usage.output + spent.output, cached: usage.cached + spent.cached, reasoning: usage.reasoning + spent.reasoning, total: usage.total + spent.total, written: usage.written + spent.written }
+    }
+  }
+  return usage
+}
+
+function stepsOfRun(history: dialog.Turn[], began: int): int {
+  return history.filter(turn => turn.role == "assistant" && (turn.at ?? 0) >= began).length
+}
+
+function fireCrewmateEnd(name: string, agent: crew.Agent, outcome: crew.Outcome, history: dialog.Turn[], began: int, now: int) uses files, shell, clock, random, screen {
+  const usage = vocabulary.usageOf(usageOfRun(history, began))
+  const answer = outcome.status == "completed" ? outcome.report : ""
+  const interrupted = outcome.status == "stopped"
+  let turn: Map<string, json.Value> = new Map()
+  turn.set("turn_id", agent.id)
+  turn.set("status", outcome.status == "completed" ? "completed" : interrupted ? "interrupted" : "failed")
+  if (outcome.status == "failed" && outcome.error != "") {
+    let error: Map<string, json.Value> = new Map()
+    error.set("message", outcome.error)
+    error.set("class", "internal")
+    turn.set("error", { kind: "map", map: error })
+  }
+  if (interrupted) {
+    let cut: Map<string, json.Value> = new Map()
+    cut.set("reason", outcome.statusWord == "interrupted" ? "operator" : "cut")
+    if (outcome.statusWord != "interrupted" && outcome.stopReason != "") {
+      cut.set("detail", outcome.stopReason)
+    }
+    cut.set("tools", { kind: "list", list: [] })
+    turn.set("cut", { kind: "map", map: cut })
+  }
+  turn.set("steps", stepsOfRun(history, began))
+  turn.set("wall_ms", now - began)
+  turn.set("usage", usage)
+  if (answer != "") {
+    turn.set("answer", answer)
+  }
+  hookFire.fireHooks("turn.end", turn, { scope: hookFire.scopeOf(name), budgetMs: interrupted ? contract.HOOK_CUT_BUDGET_MS : 0, permissionMode: "", crewmateType: agent.agentType })
+  let fields: Map<string, json.Value> = new Map()
+  const launchName = crewmateStart.named(agent)
+  if (launchName != null) {
+    fields.set("name", launchName)
+  }
+  fields.set("status", outcome.status == "completed" ? "finished" : outcome.status)
+  if (outcome.status == "failed" && outcome.error != "") {
+    fields.set("reason", outcome.error)
+  } else if (interrupted) {
+    fields.set("reason", outcome.stopReason != "" ? outcome.stopReason : "stopped")
+  }
+  if (answer != "") {
+    fields.set("answer", answer)
+  }
+  if (agent.worktreePath != "") {
+    fields.set("worktree_path", agent.worktreePath)
+  }
+  const record = crew.attached()
+  fields.set("crewmate_transcript_path", record == "" ? "" : crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
+  fields.set("usage", usage)
+  const ended = hookFire.fireHooks("crewmate.end", fields, { scope: { sessionId: hookFire.scopeOf("").sessionId, crewmateId: "", cwd: "" }, budgetMs: 0, permissionMode: "", crewmateType: agent.agentType })
+  background.bankHookOutcomes(ended.outcomes)
+}

@@ -48,14 +48,8 @@ function prelaunch(part: dialog.Part, target: route.Target, allowed: bool) uses 
 }
 
 function definitionWaits(definition: agentDefinition.AgentDefinition): string {
-  if (definition.hooks != null) {
-    return "hooks"
-  }
   if ((definition.mcpServers ?? []).length > 0 || (definition.requiredMcpServers ?? []).length > 0) {
     return "mcpServers"
-  }
-  if ((definition.skills ?? []).length > 0) {
-    return "skills"
   }
   return ""
 }
