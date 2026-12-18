@@ -227,6 +227,15 @@ function remedyOf(target: route.Target, signInAuth: string | null): Remedy uses 
   return stated ?? { auth: signInAuth }
 }
 
+function providerLabel(target: route.Target): string uses files, shell, secrets {
+  return match (target.family) {
+    "openai-compat" => compatCallModel.label(target),
+    "local" => localCallModel.label(target),
+    "qwen" => "Qwen",
+    _ => route.lane(target.family)?.label ?? target.family
+  }
+}
+
 function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy): dialog.Fault uses files, shell, clock, secrets {
   if (target.family == "openai-compat") {
     return compatWorded(target, fault, remedy, compatCallModel.label(target), compatCallModel.roadOf(target)?.dialect)

@@ -12,6 +12,7 @@ type Detail = { kind: string, index: string, id: string, order: string[], texts:
 type Stream = { text: string[], thinking: string[], field: string, calls: Call[], slots: Map<int, int>, stop: string, usage: dialog.Usage, fault: dialog.Fault | null, done: bool, requireDone: bool, served: string, details: Detail[], keeps: bool }
 
 const GROWING_FIELDS = ["text", "summary", "data"]
+const PROVIDER_TERMINATIONS = ["content_filter", "insufficient_system_resource", "network_error"]
 
 function encode(r: dialog.Request, variant: string, family: string, extra: string | null): string | null {
   let ladder = false
@@ -382,6 +383,7 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
     return out
   }
   let kind = ""
+  let terminated = ""
   for (const choice of wirecore.list(chunk, "choices")) {
     if (wirecore.number(choice, "index") > 0) {
       return failed(state, out, "protocol")
@@ -411,7 +413,9 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
     const reason = wirecore.text(choice, "finish_reason")
     if (problem != null) {
       kind = sort(problem)
-    } else if (family == "zai" ? reason == "sensitive" : reason == "content_filter" || (strict && reason == "blocked")) {
+    } else if (family != "zai" && PROVIDER_TERMINATIONS.includes(reason)) {
+      terminated = reason
+    } else if (family == "zai" ? reason == "sensitive" : strict && reason == "blocked") {
       kind = "bad_request"
     } else {
       kind = ending(reason)
@@ -423,7 +427,13 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
   }
   tallyFor(state, out, wirecore.at(chunk, "usage"), family)
   charged(state, chunk, family)
-  if (kind != "") {
+  if (terminated != "") {
+    const words = `stream terminated by the provider: ${terminated}`
+    const fault: dialog.Fault = { kind: "provider-termination", code: `finish:${terminated}`, message: words, said: words, retryMs: -1, retryable: terminated != "content_filter", inStream: true }
+    state.fault = fault
+    state.done = true
+    out.push({ ...wirecore.event("error", -1, "", "", ""), fault: fault })
+  } else if (kind != "") {
     failed(state, out, kind)
     if (!strict && state.stop != "" && state.stop != "error") {
       out.push(wirecore.event("stop", -1, "", "", state.stop))
