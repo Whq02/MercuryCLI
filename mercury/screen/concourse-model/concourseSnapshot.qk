@@ -1,0 +1,494 @@
+const PARKING_NOW_LEAD = "parking \u{2014} "
+
+const PARK_REFUSED_NOW_LEAD = "park refused \u{2014} "
+
+const MODEL_TURN_NOW_WORD = "thinking"
+
+const OLDER_CHATS_ROW_PREFIX = "older:"
+
+const PARKED_SCAN_SLACK = 4
+
+const PARKED_CLEARED_CAP = 256
+
+type TailActivity = { label: string, kind: "tool" | "text", at: int | null, settled: bool }
+
+type DraftFile = { draft: string, draftCaret: int, parkedCleared: string[], sessionSeenAt: Map<string, int> }
+
+type Liveness = { states: Map<string, contracts.Lifecycle>, alive: Map<string, bool>, workspaces: Map<string, string> }
+
+function ageLabelOf(nowMs: int, sinceMs: int): string {
+  const mins = max(0, (nowMs - sinceMs + 30000) / 60000)
+  if (mins < 60) {
+    return `${mins < 10 ? "0" : ""}${mins}m`
+  }
+  const hours = mins / 60
+  return hours < 24 ? `${hours}h` : `${hours / 24}d`
+}
+
+function two(n: int): string {
+  return n < 10 ? `0${n}` : `${n}`
+}
+
+function clockOf(zone: localtime.Zone, ms: int): string {
+  const c = dates.civil(localtime.local(zone, ms))
+  return c == null ? "" : `${two(c.hour)}:${two(c.minute)}:${two(c.second)}`
+}
+
+function retiredNowLabel(idleMs: int): string {
+  const mins = idleMs / 60000
+  const words = mins >= 60 && mins % 60 == 0 ? `${mins / 60}h` : mins >= 1 ? `${mins}m` : `${idleMs / 1000}s`
+  return `retired \u{2014} empty and idle for ${words}`
+}
+
+function entryOf(raw: string): Map<string, json.Value> | null {
+  const parsed = wirecore.parse(raw)
+  if (parsed == null || parsed.kind != "map" || !wirecore.isKind(wirecore.at(parsed, "schemaVersion"), "int")) {
+    return null
+  }
+  const payload = wirecore.at(parsed, "payload")
+  if (payload == null || payload.kind != "map") {
+    return null
+  }
+  return entryCodec.recordToEntry(parsed.map)
+}
+
+function inputHint(input: json.Value): string {
+  const description = wirecore.at(input, "description")
+  if (description != null && description.kind == "string") {
+    return description.string
+  }
+  const filePath = wirecore.at(input, "file_path")
+  if (filePath != null && filePath.kind == "string") {
+    return paths.basename("posix", filePath.string)
+  }
+  const command = wirecore.at(input, "command")
+  if (command != null && command.kind == "string") {
+    return command.string
+  }
+  const pattern = wirecore.at(input, "pattern")
+  return (pattern != null && pattern.kind == "string") ? pattern.string : ""
+}
+
+function cut56(text: string): string {
+  let out = ""
+  let units = 0
+  for (const ch of text) {
+    const n = ch.codePointAt(0) >= 0x10000 ? 2 : 1
+    if (units + n > 56) {
+      break
+    }
+    out += ch
+    units += n
+  }
+  return out
+}
+
+function tailActivity(sessionId: string, workspaceId: string): TailActivity | null uses files, shell {
+  const lines = olderChats.transcriptWindowLines(sessionId, workspaceId, 8192, false)
+  if (lines == null) {
+    return null
+  }
+  let landed: string[] = []
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const raw = lines[i]
+    if (raw.length < 8) {
+      continue
+    }
+    const e = entryOf(raw)
+    if (e == null) {
+      continue
+    }
+    const entry = entryCodec.value(e)
+    const kind = wirecore.text(entry, "type")
+    const content = wirecore.at(wirecore.at(entry, "message"), "content")
+    if (kind == "user") {
+      if (content != null && content.kind == "list") {
+        for (const block of content.list) {
+          const id = wirecore.at(block, "tool_use_id")
+          if (wirecore.text(block, "type") == "tool_result" && (id != null && id.kind == "string")) {
+            landed.push(id.string)
+          }
+        }
+      }
+      continue
+    }
+    if (kind != "assistant" || (content == null || content.kind != "list")) {
+      continue
+    }
+    const stamp = wirecore.at(entry, "timestamp")
+    let at: int | null = null
+    if (stamp != null && stamp.kind == "string") {
+      const parsed = catch dates.parse(stamp.string)
+      if (parsed.ok) {
+        at = parsed.value
+      }
+    }
+    for (let j = content.list.length - 1; j >= 0; j -= 1) {
+      const b = content.list[j]
+      const name = wirecore.at(b, "name")
+      if (wirecore.text(b, "type") == "tool_use" && (name != null && name.kind == "string")) {
+        const hint = inputHint(wirecore.at(b, "input"))
+        const id = wirecore.at(b, "id")
+        return { label: olderChats.sanitizeLabel(cut56(`${name.string}${hint.length > 0 ? ` \u{b7} ${hint}` : ""}`)), kind: "tool", at, settled: (id != null && id.kind == "string") && landed.includes(id.string) }
+      }
+      const text = wirecore.at(b, "text")
+      if (wirecore.text(b, "type") == "text" && (text != null && text.kind == "string")) {
+        const words = sentinel.withoutMissionMetSentinel(text.string).trim()
+        if (words.length > 0) {
+          return { label: olderChats.sanitizeLabel(cut56(olderChats.collapseSpace(words))), kind: "text", at, settled: false }
+        }
+      }
+    }
+  }
+  return null
+}
+
+function activityNowLabel(activity: TailActivity | null): string | null {
+  if (activity == null) {
+    return null
+  }
+  return activity.kind == "tool" && activity.settled ? MODEL_TURN_NOW_WORD : activity.label
+}
+
+function nowWordsAreLive(activity: TailActivity | null, nowLabel: string | null): bool {
+  return activity != null && activity.kind == "tool" && nowLabel != null && nowLabel == activityNowLabel(activity)
+}
+
+function concourseNowLabel(rec: concourseRecord.ConcourseWorkerRecordV1, state: contracts.Lifecycle, alive: bool, nowMs: int, activity: TailActivity | null, read: bool): string | null uses files, shell {
+  if (state == "parked") {
+    const reason = rec.parkReason
+    return reason != null ? olderChats.sanitizeLabel(reason) : `parked \u{b7} ${ageLabelOf(nowMs, rec.parkedAt ?? rec.spawnedAt)}`
+  }
+  const crash = rec.crash
+  if (crash != null && state == "needs-you") {
+    return olderChats.sanitizeLabel(crash.reason)
+  }
+  if (state == "needs-you" && !alive && rec.pid != null) {
+    return "its process is gone"
+  }
+  const intent = rec.parkIntent
+  if ((state == "working" || state == "ready-to-review") && intent != null) {
+    return `${PARKING_NOW_LEAD}${olderChats.sanitizeLabel(intent.by)}`
+  }
+  const refused = rec.parkRefused
+  if ((state == "working" || state == "ready-to-review") && refused != null) {
+    return `${PARK_REFUSED_NOW_LEAD}${olderChats.sanitizeLabel(refused.reason)}`
+  }
+  if (state == "working" || state == "ready-to-review" || state == "needs-you") {
+    return activityNowLabel(read ? activity : tailActivity(rec.sessionId, rec.workspaceId))
+  }
+  if (state == "attached") {
+    return "with you"
+  }
+  const retired = rec.retired
+  if (state == "stopped" && retired != null) {
+    return retiredNowLabel(retired.idleMs)
+  }
+  return null
+}
+
+function draftPath(): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : paths.join("posix", home, "concourse-draft.json")
+}
+
+function readDraftFile(): DraftFile uses files, shell {
+  const empty: DraftFile = { draft: "", draftCaret: 0, parkedCleared: [], sessionSeenAt: new Map() }
+  const path = draftPath()
+  if (path == null) {
+    return empty
+  }
+  const text = files.read(path) catch {
+    return empty
+  }
+  const raw = wirecore.parse(text)
+  if (raw == null || raw.kind != "map") {
+    return empty
+  }
+  const draftValue = wirecore.at(raw, "draft")
+  const draft = (draftValue != null && draftValue.kind == "string") ? draftValue.string.slice(0, 4000) : ""
+  const caretValue = wirecore.at(raw, "draftCaret")
+  const draftCaret = (caretValue != null && caretValue.kind == "int") ? max(0, min(draft.length, caretValue.int)) : draft.length
+  let parkedCleared: string[] = []
+  const cleared = wirecore.at(raw, "parkedCleared")
+  if (cleared != null && cleared.kind == "map") {
+    for (const [id, at] of cleared.map) {
+      if (id.length > 0 && id.length <= 128 && (at != null && at.kind == "int")) {
+        parkedCleared.push(id)
+      }
+    }
+  }
+  let sessionSeenAt: Map<string, int> = new Map()
+  const seen = wirecore.at(raw, "sessionSeenAt")
+  if (seen != null && seen.kind == "map") {
+    for (const [id, at] of seen.map) {
+      if (id.length > 0 && id.length <= 128 && (at != null && at.kind == "int")) {
+        sessionSeenAt.set(id, at.int)
+      }
+    }
+  }
+  return { draft, draftCaret, parkedCleared: parkedCleared.slice(max(0, parkedCleared.length - PARKED_CLEARED_CAP)), sessionSeenAt }
+}
+
+function hostedLastUsedAt(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int): int | null uses files, shell {
+  let latest = 0
+  const activity = rec.activity
+  for (const t of [rec.lastDeliveryAt, rec.lastTurnSettledAt, activity == null ? null : activity.lastTurnAt]) {
+    if (t != null && t > latest) {
+      latest = t
+    }
+  }
+  if (latest > 0) {
+    return latest
+  }
+  const path = workerTranscript.workerTranscriptPath(rec.sessionId, rec.workspaceId)
+  const st = files.stat(path) catch {
+    return null
+  }
+  const mtimeMs = st.modified / 1000000
+  if (mtimeMs <= 0) {
+    return null
+  }
+  return sessionIndex.readSessionLastUsedMsCachedSync(path, mtimeMs, st.size, null, nowMs) ?? mtimeMs
+}
+
+function recordRowOf(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int, seenAt: Map<string, int>, needsYouSessions: string[], mut live: Liveness): contracts.ConcourseRowV1 uses files, shell {
+  const alive = workerIdentity.workerPidAlive(rec)
+  live.alive.set(rec.sessionId, alive)
+  const state: contracts.Lifecycle = recordState.concourseRecordState(rec, { needsYou: needsYouSessions.includes(rec.sessionId), alive })
+  live.states.set(rec.sessionId, state)
+  live.workspaces.set(rec.sessionId, rec.workspaceId)
+  const base = paths.basename("posix", rec.workspaceId)
+  const projectName = base != "" ? base : rec.workspaceId
+  const activity = state == "working" ? tailActivity(rec.sessionId, rec.workspaceId) : null
+  const nowLabel = concourseNowLabel(rec, state, alive, nowMs, activity, state == "working")
+  const lastUsedAt = hostedLastUsedAt(rec, nowMs)
+  const settledAt = rec.lastTurnSettledAt
+  const next = saturn.saturnSoonestFireMs(rec)
+  const branch = rec.branchName
+  let worktreeBranch: string | null = null
+  if (branch != null) {
+    worktreeBranch = olderChats.sanitizeLabel(branch)
+  }
+  let modelId: string | null = null
+  if (rec.modelKey != "") {
+    modelId = rec.modelKey
+  }
+  let transcriptPath: string | null = null
+  if (state == "parked") {
+    transcriptPath = workerTranscript.workerTranscriptPath(rec.sessionId, rec.workspaceId)
+  }
+  return {
+    sessionId: rec.sessionId,
+    title: olderChats.sanitizeLabel(sessionNaming.sessionTitleOf(rec.title, rec.workspaceId, (rec.title ?? "").trim() != "" ? null : olderChats.headBriefLabel(rec.sessionId, rec.workspaceId, 48, false))),
+    state,
+    projectLabel: olderChats.sanitizeLabel(projectName),
+    ownerLabel: olderChats.sanitizeLabel(rec.agentName ?? "Mercury"),
+    ageLabel: lastUsedAt != null ? ageLabelOf(nowMs, lastUsedAt) : null,
+    nowLabel: nowLabel ?? "",
+    nowLive: nowWordsAreLive(activity, nowLabel),
+    newborn: rec.bornBlankAt != null && rec.lastDeliveryAt == null,
+    finishedUnseen: state == "ready-to-review" && settledAt != null && settledAt > (seenAt.get(rec.sessionId) ?? 0),
+    workflowsAllowed: rec.workflowsAllowed == true,
+    kind: rec.kind,
+    scheduleNextFireMs: next,
+    workspaceDir: rec.workspaceId,
+    modelId,
+    worktreeBranch,
+    transcriptPath
+  }
+}
+
+function olderChatsRow(projectDir: string, projectLabel: string, older: int): contracts.ConcourseRowV1 {
+  return { sessionId: `${OLDER_CHATS_ROW_PREFIX}${projectDir}`, title: `${older} older chat${older == 1 ? "" : "s"} \u{b7} \u{21b5} to browse`, state: "parked", projectLabel, ownerLabel: null, ageLabel: null }
+}
+
+function parkedBoardRows(projectDir: string, liveSessionIds: string[], cleared: string[], nowMs: int, excludeSessionId: string, mut notices: string[]): contracts.ConcourseRowV1[] uses files, shell {
+  let rows: contracts.ConcourseRowV1[] = []
+  const projectLabel = olderChats.sanitizeLabel(bootCardFacts.projectDisplayName(projectDir))
+  const listed = bootCardFacts.parkedSessionsOf(projectDir, excludeSessionId, bootCardFacts.PARKED_CAP + liveSessionIds.length + cleared.length + PARKED_SCAN_SLACK, bootCardFacts.PARKED_WEEK_MS, nowMs)
+  for (const s of listed) {
+    if (rows.length >= bootCardFacts.PARKED_CAP) {
+      break
+    }
+    if (liveSessionIds.includes(s.sessionId) || cleared.includes(s.sessionId)) {
+      continue
+    }
+    const title = olderChats.transcriptTitleOf(s.sessionId, projectDir)
+    if (title == null) {
+      continue
+    }
+    const ageLabel = ageLabelOf(nowMs, nowMs - s.ageMs)
+    rows.push({ sessionId: s.sessionId, title, state: "parked", projectLabel, ownerLabel: "Mercury", ageLabel, nowLabel: `parked \u{b7} ${ageLabel}`, workspaceDir: projectDir, transcriptPath: s.transcriptPath })
+  }
+  let excluded = liveSessionIds.slice()
+  for (const r of rows) {
+    excluded.push(r.sessionId)
+  }
+  const census = olderChats.olderChatsCensus(projectDir, excluded, nowMs, excludeSessionId, 0, null)
+  const readError = census.readError
+  if (readError != null) {
+    notices.push(`Older chats could not be read \u{2014} check transcript folder permissions (${readError}).`)
+  }
+  if (census.total > 0) {
+    rows.push(olderChatsRow(projectDir, projectLabel, census.total))
+  }
+  return rows
+}
+
+function byBucket(rows: contracts.ConcourseRowV1[], bucket: contracts.Lifecycle): contracts.ConcourseRowV1[] {
+  return rows.filter(r => r.state == bucket)
+}
+
+function boardGroupsOf(mut rows: contracts.ConcourseRowV1[], allRows: contracts.ConcourseRowV1[], project: bootCardFacts.ProjectIdentity, live: Liveness, nowMs: int, system: string, mut elsewhere: contracts.ConcourseElsewhereV1[]): contracts.GroupV1[] uses files, shell {
+  let groups: contracts.GroupV1[] = []
+  for (const [id, state, label] of [["attached", "attached", "with you"], ["needs-you", "needs-you", "needs you"], ["ready-to-review", "ready-to-review", "ready to review"], ["working", "working", "working"], ["starting", "starting", "starting"], ["queued", "queued", "queued"], ["paused", "paused", "paused"], ["stopped", "stopped", "stopped"]]) {
+    const bucket = rows.filter(r => r.state == state)
+    if (bucket.length > 0) {
+      groups.push({ id, label, rows: bucket })
+    }
+  }
+  elsewhere = projectActivity.projectActivity(allRows, project, "", (sessionId: string): bool => live.alive.get(sessionId) ?? false, nowMs)
+  const shown = elsewhere.slice(0, projectActivity.ELSEWHERE_CAP).sort((a, b) => contracts.localeCompare(a.name, b.name))
+  let doorRows: contracts.ConcourseRowV1[] = []
+  for (const p of shown) {
+    doorRows.push({ sessionId: `project:${p.key}`, title: olderChats.sanitizeLabel(projectActivity.elsewhereLine(p)), state: "elsewhere", projectLabel: olderChats.sanitizeLabel(p.name), ownerLabel: null, ageLabel: null, nowLabel: "switch to see them", door: { kind: "switch-project", dir: p.dir, running: p.running, needsYou: p.needsYou, finished: p.finished, more: 0 } })
+  }
+  const more = elsewhere.length - shown.length
+  if (more > 0) {
+    doorRows.push({ sessionId: "project:+more", title: `+${more} more project${more == 1 ? "" : "s"} with activity`, state: "elsewhere", projectLabel: "\u{2014}", ownerLabel: null, ageLabel: null, nowLabel: keyHintLabel.keyHintLabel("\u{2303}g picks one", system), door: { kind: "pick-project", dir: "", running: 0, needsYou: 0, finished: 0, more } })
+  }
+  if (doorRows.length > 0) {
+    groups.push({ id: "elsewhere", label: "other projects", rows: doorRows })
+  }
+  for (const d of doorRows) {
+    rows.push(d)
+  }
+  return groups
+}
+
+function holdsSeat(r: contracts.ConcourseRowV1, live: Liveness): bool {
+  const liveState = r.state == "working" || r.state == "needs-you" || r.state == "stalled" || r.state == "paused" || r.state == "ready-to-review" || r.state == "attached" || r.state == "starting"
+  return liveState && (r.state == "attached" || r.state == "starting" || live.alive.get(r.sessionId) == true)
+}
+
+function needsYouRowOf(o: obligations.ObligationV1, allRecords: concourseRecord.ConcourseWorkerRecordV1[], project: bootCardFacts.ProjectIdentity, nowMs: int, projectLabel: string): contracts.NeedsYouRowV1 uses files, shell {
+  const rec = allRecords.find(r => r.sessionId == o.sessionId)
+  let home: string | null = null
+  if (rec != null && !bootCardFacts.inProject(project, rec.workspaceId, nowMs)) {
+    home = olderChats.sanitizeLabel(bootCardFacts.projectDisplayName(rec.workspaceId))
+  }
+  const question = olderChats.sanitizeLabel(o.question)
+  let foreignProject: contracts.ForeignProject | null = null
+  if (home != null && rec != null) {
+    foreignProject = { dir: rec.workspaceId, name: home }
+  }
+  return {
+    obligationId: o.obligationId,
+    ref: o.ref,
+    sessionId: o.sessionId,
+    title: home != null ? olderChats.sanitizeLabel(`switch to ${home} \u{b7} needs you`) : olderChats.sanitizeLabel(o.question.length > 24 ? `${o.question.slice(0, 24)}\u{2026}` : o.question),
+    question,
+    projectLabel: rec != null ? olderChats.sanitizeLabel(bootCardFacts.projectDisplayName(rec.workspaceId)) : projectLabel,
+    agentLabel: olderChats.sanitizeLabel(o.owner),
+    ageLabel: ageLabelOf(nowMs, o.createdAtMs),
+    foreignProject
+  }
+}
+
+function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zone: localtime.Zone, system: string, nowMs: int): contracts.ConcourseSnapshotV1 uses files, shell {
+  const project = bootCardFacts.currentProject(nowMs)
+  let allRecords: concourseRecord.ConcourseWorkerRecordV1[] = []
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.endedAt == null) {
+      allRecords.push(rec)
+    }
+  }
+  const records = allRecords.filter(r => bootCardFacts.inProject(project, r.workspaceId, nowMs))
+  const openObl = obligations.openObligations("switchboard", null, null, null)
+  let needsYouSessions: string[] = []
+  for (const o of openObl) {
+    needsYouSessions.push(o.sessionId)
+  }
+  const draftFile = readDraftFile()
+  let live: Liveness = { states: new Map(), alive: new Map(), workspaces: new Map() }
+  let allRows: contracts.ConcourseRowV1[] = []
+  for (const rec of allRecords) {
+    allRows.push(recordRowOf(rec, nowMs, draftFile.sessionSeenAt, needsYouSessions, live))
+  }
+  let sectionNotices: string[] = []
+  let rows: contracts.ConcourseRowV1[] = []
+  for (const r of allRows) {
+    const workspace = live.workspaces.get(r.sessionId)
+    if (workspace == null || bootCardFacts.inProject(project, workspace, nowMs)) {
+      rows.push(r)
+    }
+  }
+  let elsewhere: contracts.ConcourseElsewhereV1[] = []
+  let groups = boardGroupsOf(rows, allRows, project, live, nowMs, system, elsewhere)
+  let liveRows: contracts.ConcourseRowV1[] = []
+  for (const r of rows) {
+    if (holdsSeat(r, live)) {
+      liveRows.push(r)
+    }
+  }
+  let liveAll: contracts.ConcourseRowV1[] = []
+  for (const r of allRows) {
+    if (holdsSeat(r, live)) {
+      liveAll.push(r)
+    }
+  }
+  let peekRecord: concourseRecord.ConcourseWorkerRecordV1 | null = records.find(r => r.sessionId == peekSessionId)
+  if (peekRecord == null) {
+    peekRecord = records.find(r => liveRows.some(l => l.sessionId == r.sessionId))
+  }
+  let parkedRecordRows = byBucket(rows, "parked")
+  parkedRecordRows.sort((a, b) => {
+    const atA = records.find(r => r.sessionId == a.sessionId)?.parkedAt ?? 0
+    const atB = records.find(r => r.sessionId == b.sessionId)?.parkedAt ?? 0
+    return atB - atA
+  })
+  let recordIds: string[] = []
+  for (const r of allRecords) {
+    recordIds.push(r.sessionId)
+  }
+  const parkedTranscriptRows = parkedBoardRows(project.dir, recordIds, draftFile.parkedCleared, nowMs, hostSessionId, sectionNotices)
+  const parkedRows = [...parkedRecordRows, ...parkedTranscriptRows]
+  if (parkedRows.length > 0) {
+    groups.push({ id: "parked", label: "parked", rows: parkedRows })
+  }
+  let seatsDenominator = 0
+  for (const row of liveAll) {
+    seatsDenominator += allRecords.find(r => r.sessionId == row.sessionId)?.seatsMax ?? 2
+  }
+  let needsYou: contracts.NeedsYouRowV1[] = []
+  for (const o of openObl) {
+    needsYou.push(needsYouRowOf(o, allRecords, project, nowMs, project.name))
+  }
+  let peek: contracts.PeekV1 | null = null
+  if (peekRecord != null) {
+    const base = paths.basename("posix", peekRecord.workspaceId)
+    peek = {
+      sessionId: peekRecord.sessionId,
+      title: olderChats.sanitizeLabel(sessionNaming.sessionTitleOf(peekRecord.title, peekRecord.workspaceId, olderChats.headBriefLabel(peekRecord.sessionId, peekRecord.workspaceId, 48, false))),
+      state: live.states.get(peekRecord.sessionId) ?? "starting",
+      projectLabel: olderChats.sanitizeLabel((base != "" ? base : peekRecord.workspaceId) + (peekRecord.workspaceKind == "plain-folder" ? " \u{b7} plain folder" : "")),
+      agentLabel: olderChats.sanitizeLabel(peekRecord.agentName ?? "Mercury"),
+      modelLabel: peekRecord.modelKey,
+      residentState: live.states.get(peekRecord.sessionId) == "starting" ? "molt" : "settled"
+    }
+  }
+  return {
+    revision: nowMs,
+    clock: clockOf(zone, nowMs),
+    projectLabel: project.name,
+    effortLabel: peekRecord == null ? null : peekRecord.effort,
+    counts: { live: liveAll.length, needsYou: openObl.length, working: allRows.filter(r => r.state == "working").length, queued: allRows.filter(r => r.state == "starting").length, seatsDenominator },
+    needsYou,
+    groups,
+    sectionNotices,
+    elsewhere,
+    peek,
+    newSession: { draft: draftFile.draft, draftCaret: draftFile.draftCaret }
+  }
+}

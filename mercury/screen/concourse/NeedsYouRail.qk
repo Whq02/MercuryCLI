@@ -1,0 +1,80 @@
+const RAIL_MAX_ROWS = 3
+
+type Chunk = { text: string, tone: "muted" | "affordance-primary" | "affordance" }
+
+type TailPart = { key: string, priority: int, text: string, chunks: Chunk[] }
+
+function part(key: string, priority: int, chunks: Chunk[]): TailPart {
+  return { key, priority, text: chunks.map(c => c.text).join(""), chunks }
+}
+
+function railTailParts(o: contracts.NeedsYouRowV1, budget: int, door: bool): TailPart[] {
+  let parts = [part("meta", 10, [{ text: `${o.projectLabel} \u{b7} ${o.ageLabel}`, tone: "muted" }]), part("answer", 40, [{ text: " \u{2502} ", tone: "muted" }, { text: door ? "switch & open" : "answer & resume", tone: "affordance-primary" }])]
+  if (!door) {
+    parts.push(part("open", 30, [{ text: " \u{2502} ", tone: "muted" }, { text: "open session", tone: "affordance" }]))
+  }
+  parts.push(part("dismiss", 35, [{ text: " \u{2502} ", tone: "muted" }, { text: "\u{2715} dismiss", tone: "affordance" }]))
+  let geo: geometry.Part[] = []
+  for (const p of parts) {
+    geo.push({ id: p.key, text: p.text, priority: p.priority })
+  }
+  let kept: TailPart[] = []
+  for (const g of geometry.shedToFit(geo, budget, "")) {
+    const found = parts.find(p => p.key == g.id)
+    if (found != null) {
+      kept.push(found)
+    }
+  }
+  return kept
+}
+
+function chunkText(p: TailPart, t: mercuryTokens.Tokens): string {
+  let out = ""
+  for (const c of p.chunks) {
+    out += c.tone == "affordance-primary" ? color.bold(c.text, t.warning) : c.tone == "affordance" ? color.paint(c.text, t.textSecondary) : color.paint(c.text, t.textMuted)
+  }
+  return out
+}
+
+function NeedsYouRail(snapshot: contracts.ConcourseSnapshotV1, focused: bool, selectedIndex: int, width: int, maxRows: int, bare: bool, t: mercuryTokens.Tokens): string[] {
+  const total = snapshot.needsYou.length
+  const win = paneWindow.paneWindow(total, selectedIndex, max(1, min(RAIL_MAX_ROWS, maxRows)))
+  const rows = maxRows > 0 ? snapshot.needsYou.slice(win.start, win.end) : []
+  if (rows.length == 0 && !bare) {
+    return []
+  }
+  const rowWidth = bare ? width : width - 4
+  let out: string[] = []
+  if (total == 0) {
+    out.push(color.paint("needs you \u{b7} 0", t.textMuted))
+  } else {
+    out.push(color.bold("\u{25c6} needs you", t.warning) + color.paint(` \u{b7} ${total}`, t.textSecondary) + (win.above > 0 ? color.paint(` \u{b7} \u{2191}${win.above}`, t.textMuted) : "") + (win.below > 0 ? color.paint(` \u{b7} \u{2193}${win.below}`, t.textMuted) : ""))
+  }
+  let titleBand = 14
+  let questionBand = 18
+  for (const o of rows) {
+    titleBand = max(titleBand, wrap.width(o.title) + 3)
+    questionBand = max(questionBand, wrap.width(o.question) + 1)
+  }
+  titleBand = min(max(14, rowWidth * 27 / 100), titleBand)
+  questionBand = min(max(18, rowWidth * 34 / 100), questionBand)
+  for (let i = 0; i < rows.length; i += 1) {
+    const o = rows[i]
+    const tail = railTailParts(o, max(0, rowWidth - titleBand - questionBand), o.foreignProject != null)
+    const left = glyphs.padTo(glyphs.truncateToWidth(color.paint("\u{25c6} ", t.warning) + color.bold(glyphs.truncateToWidth(o.title, titleBand - 3), t.textPrimary), titleBand), titleBand) + glyphs.padTo(color.paint(glyphs.truncateToWidth(o.question, questionBand - 1), t.textSecondary), questionBand)
+    const meta = tail.find(p => p.key == "meta")
+    let leftPart = left + (meta != null ? chunkText(meta, t) : "")
+    const selected = win.start + i == selectedIndex
+    leftPart = InteractiveRow.InteractiveRow([leftPart], wrap.width(leftPart), { ...InteractiveRow.row(selected, false), focused }, `rail:${o.obligationId}`, t)[0]
+    let right = ""
+    for (const key of ["answer", "open", "dismiss"]) {
+      const p = tail.find(x => x.key == key)
+      if (p != null) {
+        right += click.bare(chunkText(p, t), `rail-${key}:${o.obligationId}`)
+      }
+    }
+    const gap = max(0, rowWidth - wrap.width(leftPart) - wrap.width(right))
+    out.push(glyphs.truncateToWidth(leftPart + repeat(" ", gap).join("") + right, rowWidth))
+  }
+  return out
+}

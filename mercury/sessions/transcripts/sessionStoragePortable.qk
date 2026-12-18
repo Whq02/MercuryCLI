@@ -248,3 +248,95 @@ function readHeadAndTail(filePath: string, fileSize: int): HeadAndTail uses file
   }
   return { head, tail: decodeWindow(last, true, false) }
 }
+
+const INTERRUPT_MARKER = "[Request interrupted by user"
+const CUT_MARKER = "[Request cut off"
+const FIRST_PROMPT_MAX = 200
+
+function collectTexts(content: json.Value): string[] {
+  if ((content != null && content.kind == "string")) {
+    return [content.string]
+  }
+  let texts: string[] = []
+  if ((content != null && content.kind == "list")) {
+    for (const block of content.list) {
+      const text = wirecore.at(block, "text")
+      if (wirecore.text(block, "kind") == "text" && (text != null && text.kind == "string")) {
+        texts.push(text.string)
+      }
+    }
+  }
+  return texts
+}
+
+function startsTag(text: string): bool {
+  let i = 0
+  while (i < text.length && (text[i] == " " || text[i] == "\t" || text[i] == "\n" || text[i] == "\r")) {
+    i += 1
+  }
+  return i + 1 < text.length && text[i] == "<" && text[i + 1] >= "a" && text[i + 1] <= "z"
+}
+
+function sliceHeadAtGrapheme(text: string, most: int): string {
+  let at = 0
+  while (at < text.length) {
+    const next = grapheme.next(text, at)
+    if (next > most) {
+      break
+    }
+    at = next
+  }
+  return text.slice(0, at)
+}
+
+function extractFirstPromptFromHead(head: string, promptsOnly: bool): string {
+  let commandNameFallback: string | null = null
+  for (const line of head.split("\n")) {
+    if (!line.includes("\"kind\":\"input\"") || line.includes("\"tool_result\"") || line.includes("\"kind\":\"tool-result\"")) {
+      continue
+    }
+    if (line.includes("\"isMeta\":true") || line.includes("\"isMeta\": true") || line.includes("\"isCompactSummary\":true") || line.includes("\"isCompactSummary\": true")) {
+      continue
+    }
+    const record = wirecore.parse(line)
+    if (record == null || !wirecore.isKind(wirecore.at(record, "schemaVersion"), "int")) {
+      continue
+    }
+    const payload = wirecore.at(record, "payload")
+    if (wirecore.text(payload, "kind") != "input") {
+      continue
+    }
+    for (const rawText of collectTexts(wirecore.at(payload, "content"))) {
+      const text = isolationNote.stripGroundNote(rawText).split("\n").join(" ").trim()
+      if (text == "") {
+        continue
+      }
+      const open = text.indexOf("<command-name>")
+      if (open >= 0) {
+        const close = text.indexOf("</command-name>", open + 14)
+        if (close >= 0) {
+          const name = text.slice(open + 14, close)
+          if (commandNameFallback == null && !builtInCommands.isBuiltInCommandName(name.startsWith("/") ? name.slice(1) : name)) {
+            commandNameFallback = name
+          }
+          continue
+        }
+      }
+      const bashOpen = text.indexOf("<bash-input>")
+      if (bashOpen >= 0) {
+        const bashClose = text.indexOf("</bash-input>", bashOpen + 12)
+        if (bashClose >= 0) {
+          return `! ${text.slice(bashOpen + 12, bashClose)}`
+        }
+      }
+      if (startsTag(text) || text.startsWith(INTERRUPT_MARKER) || text.startsWith(CUT_MARKER)) {
+        continue
+      }
+      if (text.length > FIRST_PROMPT_MAX) {
+        return `${sliceHeadAtGrapheme(text, FIRST_PROMPT_MAX).trim()}\u{2026}`
+      }
+      return text
+    }
+  }
+  return promptsOnly ? "" : commandNameFallback ?? ""
+}

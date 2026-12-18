@@ -29,6 +29,8 @@ type Face = {
   ground: style.Style,
   depth: style.Depth,
   system: string,
+  liveCount: int,
+  concourse: bool,
   landing: Landing | null
 }
 
@@ -87,7 +89,7 @@ function ansi16(rgb: int): int {
 }
 
 function composedRows(f: Face, columns: int, rows: int): rowActions.BootRow[] {
-  const base = rowActions.assembleCardRows(continueTarget(f.facts), true, { ctx: rowActions.concourseRowCtx(false, "", 0), dim: true }, "")
+  const base = rowActions.assembleCardRows(continueTarget(f.facts), true, { ctx: rowActions.concourseRowCtx(true, "", f.liveCount), dim: false }, "")
   return rowActions.withProfilesRow(base, (more: rowActions.BootRow[]): bool => composition(f, columns, rows, 0, null, more).boxed)
 }
 
@@ -192,8 +194,7 @@ function doorNote(door: string): string {
   return match (door) {
     "logins" => "Logins/Keys is not built yet \u{2014} waits for screen/boot-face/BootLoginsScreen.tsx",
     "menu" => "Boot Menu is not built yet \u{2014} waits for screen/boot-face/BootSettingsScreen.tsx",
-    "profiles" => "Profiles is not built yet \u{2014} waits for screen/boot-face/BootProfilesScreen.tsx",
-    _ => "Session Manager is not built yet \u{2014} waits for screen/concourse/ConcourseRoute.tsx"
+    _ => "Profiles is not built yet \u{2014} waits for screen/boot-face/BootProfilesScreen.tsx"
   }
 }
 
@@ -213,7 +214,11 @@ function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell {
       }
       f.landing = { kind: "open", record: outcome.record }
     case "door":
-      f.note = doorNote(outcome.door)
+      if (outcome.door == "concourse") {
+        f.concourse = true
+      } else {
+        f.note = doorNote(outcome.door)
+      }
     case "none":
   }
 }
@@ -241,6 +246,10 @@ function press(mut f: Face, key: keys.Key, now: int) uses files, shell {
       return
     }
   }
+  if (key.name == "right" && key.shift && !key.ctrl && !key.alt) {
+    f.concourse = true
+    return
+  }
   const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
   if (action == "cancel") {
     if (!f.cleared) {
@@ -264,10 +273,36 @@ function press(mut f: Face, key: keys.Key, now: int) uses files, shell {
   if (key.name != "text" || key.ctrl || key.alt) {
     return
   }
-  if (key.text == "m") {
+  if (key.text == "o") {
+    f.concourse = true
+  } else if (key.text == "m") {
     f.note = f.modelDefaultDoor ? "the model-default picker is not built yet \u{2014} waits for commands/model/mercuryModel.tsx" : doorNote("menu")
   } else if (key.text == "s") {
     f.note = doorNote("menu")
+  }
+}
+
+function visitConcourse(mut f: Face) uses files, shell, screen, clock, random, secrets {
+  f.concourse = false
+  const landing = ConcourseScreen.ConcourseScreen()
+  f.previous = compositor.start()
+  f.reader = keys.start(PASTE)
+  f.liveCount = queries.countLiveConcourseWorkers()
+  match (landing.kind) {
+    "quit" => f.landing = { kind: "quit", record: "" },
+    "new" => f.landing = { kind: "new", record: "" },
+    "open" => {
+      if (landing.dir != "" && landing.dir != processState.getOriginalCwd()) {
+        try {
+          files.chdir(landing.dir)
+        } catch (e: files.NotFound | files.Denied) {
+          f.note = `${e.path} could not be opened`
+          return
+        }
+      }
+      f.landing = { kind: "open", record: landing.record }
+    },
+    _ => {}
   }
 }
 
@@ -277,7 +312,7 @@ function start(now: int): Face uses files, shell, random, secrets {
   const depth = compositor.depth()
   const cwd = processState.getOriginalCwd()
   const modelDefaultDoor = sessionDefaultsKey.sessionDefaultsKeyOn()
-  const stripHint = `${keyHintLabel.keyHintLabel("\u{21e7}\u{2192}", files.system())} no chat open`
+  const stripHint = `${keyHintLabel.keyHintLabel("\u{21e7}\u{2192}", files.system())} sessions`
   const accent: splashCore.Accent = { ...splashCore.crab(), main: tokens.accent, soft: tokens.accentSoft, ramp: tokens.focalRamp, t256deep: 95 }
   const motion = motionGovernor.readMotion()
   return {
@@ -304,6 +339,8 @@ function start(now: int): Face uses files, shell, random, secrets {
     ground: mercuryTokens.estateGroundBg(tokens, depth),
     depth,
     system: files.system(),
+    liveCount: queries.countLiveConcourseWorkers(),
+    concourse: false,
     landing: null
   }
 }
@@ -313,6 +350,7 @@ function BootSplashScreen(): Landing uses files, shell, screen, clock, random, s
     return { kind: "new", record: "" }
   }
   screen.write(compositor.enter() + keys.mouseOn() + paste.on())
+  oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
   let f = start(clock.now())
   paint(f, clock.now())
   while (f.landing == null) {
@@ -335,14 +373,20 @@ function BootSplashScreen(): Landing uses files, shell, screen, clock, random, s
     f.reader = reader
     for (const key of found) {
       press(f, key, clock.now())
-      if (f.landing != null) {
+      if (f.landing != null || f.concourse) {
         break
       }
     }
-    paint(f, clock.now())
+    if (f.concourse) {
+      visitConcourse(f)
+    }
+    if (f.landing == null) {
+      paint(f, clock.now())
+    }
   }
   const landing = f.landing ?? { kind: "quit", record: "" }
   if (landing.kind == "quit") {
+    oasisBg.exitOasisBg()
     screen.cooked()
   } else {
     screen.write(keys.mouseOff() + paste.off())

@@ -80,3 +80,7 @@ function event(kind: string, index: int, id: string, name: string, text: string)
 function fault(kind: string, message: string): dialog.Fault {
   return { kind: kind, message: message, retryMs: -1 }
 }
+
+function isKind(v: json.Value, kind: string): bool {
+  return v != null && v.kind == kind
+}

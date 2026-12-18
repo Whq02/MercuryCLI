@@ -279,3 +279,42 @@ src/screen/tool-views/toolSearch.tsx -> mercury/screen/tool-views/toolViewsRegis
 src/screen/widgets/toolCardGrammar.ts -> mercury/screen/widgets/toolCardGrammar.qk
 src/screen/messages/UserNoticeMessage.tsx -> mercury/screen/messages/UserNoticeMessage.qk
 src/screen/cockpit/gitSnapshot.ts -> mercury/screen/cockpit/gitSnapshot.qk
+src/screen/concourse/ConcourseRoute.tsx -> mercury/screen/concourse/ConcourseScreen.qk (folded; the row controls, ground switch and live sends wait for screen/concourse/route/*)
+src/screen/concourse/ConcourseScreen.tsx -> mercury/screen/concourse/ConcourseScreen.qk
+src/screen/concourse/screen/state.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseFrame.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseFilter.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcoursePanes.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseRail.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseSelection.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseGeometry.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseRegions.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseFaces.tsx -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/composerGate.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/fullTree.tsx -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/keys/filterKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/keys/escapeKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/keys/listKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/keys/liveKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/keys/railKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/contracts.ts -> mercury/screen/concourse/contracts.qk
+src/screen/concourse/controlManifest.ts -> mercury/screen/concourse/controlManifest.qk
+src/screen/concourse/rowLine.ts -> mercury/screen/concourse/rowLine.qk
+src/screen/concourse/lineDraft.ts -> mercury/screen/concourse/lineDraft.qk
+src/screen/concourse/ConcourseLayout.tsx -> mercury/screen/concourse/ConcourseLayout.qk
+src/screen/concourse/layout/shared.ts -> mercury/screen/concourse/ConcourseLayout.qk (folded)
+src/screen/concourse/layout/listPane.tsx -> mercury/screen/concourse/ConcourseLayout.qk (folded)
+src/screen/concourse/layout/livePane.tsx -> mercury/screen/concourse/ConcourseLayout.qk (folded)
+src/screen/concourse/NeedsYouRail.tsx -> mercury/screen/concourse/NeedsYouRail.qk
+src/screen/concourse/LiveNowCell.tsx -> mercury/screen/concourse/LiveNowCell.qk (the live tile waits for screen/concourse/liveTiles.ts)
+src/screen/concourse/ConcourseStrips.tsx -> mercury/screen/concourse/ConcourseStrips.qk (the status rail in ConcourseLayout.qk)
+src/screen/concourse/SessionMirror.tsx -> mercury/screen/concourse/SessionMirror.qk
+src/screen/concourse/mirrorHeader.ts -> mercury/screen/concourse/SessionMirror.qk (folded)
+src/screen/concourse/session-mirror/sessionMirrorView.tsx -> mercury/screen/concourse/SessionMirror.qk (folded)
+src/screen/concourse-model/concourseSnapshot.ts -> mercury/screen/concourse-model/concourseSnapshot.qk (queued and retained-fork rows wait for daemon/concourse-workers/concourseDispatch.ts and collisions.ts, model labels for screen/concourse-model/workerModels.ts)
+src/screen/concourse-model/olderChats.ts -> mercury/screen/concourse-model/olderChats.qk
+src/screen/concourse-model/projectActivity.ts -> mercury/screen/concourse-model/projectActivity.qk
+src/screen/concourse-model/sessionNaming.ts -> mercury/screen/concourse-model/sessionNaming.qk
+src/screen/concourse-model/workerTranscript.ts -> mercury/screen/concourse-model/workerTranscript.qk (the mirror reads the record through sessions/transcripts/transcriptReader.qk)
+src/screen/widgets/effortIndicator.ts -> mercury/screen/widgets/effortIndicator.qk

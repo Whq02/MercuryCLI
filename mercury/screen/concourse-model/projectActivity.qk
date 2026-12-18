@@ -1,0 +1,62 @@
+const ELSEWHERE_CAP = 3
+
+function isRunningState(state: contracts.Lifecycle, alive: bool): bool {
+  return state == "working" || state == "ready-to-review" || state == "attached" || (state == "needs-you" && alive)
+}
+
+function activityOf(p: contracts.ConcourseElsewhereV1): int {
+  return p.running + p.needsYou + p.finished
+}
+
+function projectActivity(rows: contracts.ConcourseRowV1[], current: bootCardFacts.ProjectIdentity, excludeSessionId: string, aliveOf: (sessionId: string) => bool, nowMs: int): contracts.ConcourseElsewhereV1[] uses files, shell {
+  let keys: string[] = []
+  let byKey: Map<string, contracts.ConcourseElsewhereV1> = new Map()
+  for (const row of rows) {
+    const dir = row.workspaceDir ?? ""
+    if (dir.length == 0 || row.sessionId == excludeSessionId || bootCardFacts.inProject(current, dir, nowMs)) {
+      continue
+    }
+    const key = sessionStoragePortable.getProjectDir(dir)
+    if (key == null) {
+      continue
+    }
+    let entry = byKey.get(key) ?? { dir, key, name: bootCardFacts.projectDisplayName(dir), running: 0, needsYou: 0, finished: 0 }
+    if (!keys.includes(key)) {
+      keys.push(key)
+    }
+    if (isRunningState(row.state, aliveOf(row.sessionId))) {
+      entry.running += 1
+    }
+    if (row.state == "needs-you") {
+      entry.needsYou += 1
+    }
+    if (row.state == "ready-to-review") {
+      entry.finished += 1
+    }
+    byKey.set(key, entry)
+  }
+  let out: contracts.ConcourseElsewhereV1[] = []
+  for (const key of keys) {
+    const p = byKey.get(key)
+    if (p != null && activityOf(p) > 0) {
+      out.push(p)
+    }
+  }
+  return out.sort((a, b) => activityOf(b) != activityOf(a) ? activityOf(b) - activityOf(a) : contracts.localeCompare(a.name, b.name))
+}
+
+function elsewhereLine(p: contracts.ConcourseElsewhereV1): string {
+  const wanted = `${p.needsYou} need${p.needsYou == 1 ? "s" : ""} you`
+  const lead = p.running > 0 ? `${p.running} running` : p.finished > 0 ? `${p.finished} finished` : wanted
+  let rest: string[] = []
+  if (p.running > 0 && p.needsYou > 0) {
+    rest.push(wanted)
+  }
+  if (p.running > 0 && p.finished > 0) {
+    rest.push(`${p.finished} finished`)
+  }
+  if (p.running == 0 && p.finished > 0 && p.needsYou > 0) {
+    rest.push(wanted)
+  }
+  return `${lead} in ${p.name}${rest.length > 0 ? ` \u{b7} ${rest.join(" \u{b7} ")}` : ""}`
+}

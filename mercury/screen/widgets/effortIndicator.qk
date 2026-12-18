@@ -1,0 +1,9 @@
+function effortLevelToSymbol(level: string): string {
+  return match (level) {
+    "low" => rowGlyphs.EFFORT_LOW,
+    "medium" => rowGlyphs.EFFORT_MEDIUM,
+    "xhigh" => rowGlyphs.EFFORT_XHIGH,
+    "max" => rowGlyphs.EFFORT_MAX,
+    _ => rowGlyphs.EFFORT_HIGH
+  }
+}

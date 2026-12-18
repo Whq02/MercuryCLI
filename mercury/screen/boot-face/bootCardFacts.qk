@@ -476,3 +476,69 @@ function catalogFirstChat(dir: string, sessionId: string, nowMs: int) uses files
   }
   forgetProject()
 }
+
+function canonicalGroundSpelling(dir: string): string uses files {
+  let folded = dir.split("\\").join("/")
+  while (folded.endsWith("/")) {
+    folded = folded.slice(0, folded.length - 1)
+  }
+  const spelling = folded.length > 0 ? folded : "/"
+  const whole = catch files.realpath(spelling)
+  if (whole.ok) {
+    return whole.value.split("\\").join("/")
+  }
+  let head = spelling
+  let tail: string[] = []
+  while (true) {
+    const cut = head.lastIndexOf("/")
+    if (cut <= 0) {
+      break
+    }
+    tail = [head.slice(cut + 1), ...tail]
+    head = head.slice(0, cut)
+    const real = files.realpath(head) catch {
+      continue
+    }
+    return [real.split("\\").join("/"), ...tail].join("/")
+  }
+  return spelling
+}
+
+function isCatalogedGround(canonicalDir: string, nowMs: int): bool uses files, shell {
+  const store = sessionStoragePortable.getProjectDir(canonicalDir)
+  return store != null && readStoreDirFacts(store, "", false, null, false, [], nowMs) != null
+}
+
+function workspaceRecognizedByGround(groundDir: string, workspaceDir: string, nowMs: int): bool uses files, shell {
+  if (workspaceDir.length == 0 || groundDir.length == 0) {
+    return false
+  }
+  const wsStore = sessionStoragePortable.getProjectDir(workspaceDir)
+  if (wsStore != null && wsStore == sessionStoragePortable.getProjectDir(groundDir)) {
+    return true
+  }
+  const ws = canonicalGroundSpelling(workspaceDir)
+  const ground = canonicalGroundSpelling(groundDir)
+  if (ws == ground) {
+    return true
+  }
+  if (!ws.startsWith(`${ground}/`)) {
+    return false
+  }
+  let dir = ws
+  while (dir != ground) {
+    if (isCatalogedGround(dir, nowMs)) {
+      return false
+    }
+    const cut = dir.lastIndexOf("/")
+    if (cut <= 0) {
+      return false
+    }
+    dir = dir.slice(0, cut)
+  }
+  return true
+}
+
+function inProject(project: ProjectIdentity, workspaceDir: string, nowMs: int): bool uses files, shell {
+  return workspaceDir.length > 0 && workspaceRecognizedByGround(project.dir, workspaceDir, nowMs)
+}

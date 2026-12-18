@@ -1,0 +1,20 @@
+const UNNAMED_SESSION_WORD = "new session"
+
+function newSessionTitle(workspaceDir: string): string {
+  return `${UNNAMED_SESSION_WORD} \u{b7} ${bootCardFacts.projectDisplayName(workspaceDir)} \u{b7} ready`
+}
+
+function sessionTitleOf(title: string | null, workspaceId: string, brief: string | null): string {
+  const stored = (title ?? "").trim()
+  if (stored.length > 0) {
+    return stored
+  }
+  if (brief != null && brief.trim().length > 0) {
+    return brief.trim()
+  }
+  return newSessionTitle(workspaceId)
+}
+
+function shouldMintTitle(title: string | null, titleMintedAt: int | null, endedAt: int | null, assistantTurns: int): bool {
+  return endedAt == null && (title ?? "").trim().length == 0 && titleMintedAt == null && assistantTurns >= 2
+}

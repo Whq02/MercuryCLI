@@ -1,0 +1,130 @@
+type Note = { tone: "muted" | "warning", text: string }
+
+type ContextLine = { tone: "warning" | "info", text: string }
+
+type Composer = {
+  width: int,
+  bandRows: int,
+  focused: bool,
+  draft: lineDraft.LineDraft,
+  pending: bool,
+  note: Note | null,
+  restHint: string,
+  contextLine: ContextLine | null,
+  composerNote: contracts.ControlNote | null,
+  keysHint: string,
+  minimal: bool,
+  foot: bool,
+  termRows: int,
+  caretOn: bool
+}
+
+function composerSendKeysHint(working: bool, shift: bool): string {
+  return `\u{21b5} ${working ? "queue" : "send"} \u{b7} ${shift ? "\u{21e7}\u{21b5}" : "\u{2303}j"} newline \u{b7} tab panes`
+}
+
+function truncateMiddle(text: string, width: int): string {
+  if (wrap.width(text) <= width) {
+    return text
+  }
+  if (width <= 1) {
+    return glyphs.truncateToWidth(text, width)
+  }
+  const plain = wrap.plain(text)
+  const keep = width - 1
+  const head = (keep + 1) / 2
+  const tail = keep - head
+  return wrap.clip(plain, head, "") + "\u{2026}" + wrap.drop(plain, wrap.width(plain) - tail)
+}
+
+function noteLabel(n: contracts.ControlNote): string {
+  const reason = n.reason
+  const why = reason != null ? ` \u{2014} ${reason.slice(0, 64)}` : ""
+  const nxt = n.next != null ? ` \u{b7} ${n.next}` : ""
+  return match (n.state) {
+    "pending" => "pending\u{2026}",
+    "applied" => `\u{25cf} applied${why}`,
+    "held" => `\u{25cb} held${why}${nxt}`,
+    "failed" => `\u{2715} failed${why}${nxt}`,
+    _ => `\u{2715} refused${why}${nxt}`
+  }
+}
+
+function noteInk(n: contracts.ControlNote, t: mercuryTokens.Tokens): int {
+  return match (n.state) {
+    "pending" => t.textInstruction,
+    "applied" => t.success,
+    "held" => t.warning,
+    _ => t.failureText
+  }
+}
+
+function ConcourseComposer(c: Composer, g: LiveGlyphs.Glyphs, system: string, t: mercuryTokens.Tokens, theme: themeTheme.Theme): string[] {
+  const empty = c.draft.text.length == 0
+  const lines = lineDraft.draftLines(c.draft)
+  const caretBudget = c.minimal ? max(0, c.width) : max(16, c.width - 14)
+  const win = lineDraft.draftWindow(c.draft, c.bandRows)
+  if (c.minimal) {
+    const count = max(0, min(3, c.bandRows))
+    const start = max(0, min(lines.caretLine - count / 2, lines.lines.length - count))
+    let out: string[] = []
+    for (let i = start; i < start + count && i < lines.lines.length; i += 1) {
+      if (c.focused && i == lines.caretLine) {
+        const lens = lineDraft.caretLens({ text: lines.lines[i], caret: lines.caretCol }, caretBudget)
+        const at = lens.at == "" ? " " : lens.at
+        out.push(color.paint(lens.before, t.accentSoft) + (c.caretOn ? style.paint(at, { ...color.ink(t.accentSoft), inverse: true }) : color.paint(at, t.accentSoft)) + color.paint(lens.after, t.accentSoft))
+      } else {
+        out.push(color.paint(lines.lines[i], t.accentSoft))
+      }
+    }
+    return out.map(line => glyphs.padTo(line, max(0, c.width)))
+  }
+  const bordered = composerFloor.composerBorderStyle(c.termRows) != null
+  const inner = c.width - (bordered ? 4 : 2)
+  let body: string[] = []
+  if (win.hiddenAbove > 0) {
+    body.push(color.paint(`  \u{2026} +${win.hiddenAbove} earlier line${win.hiddenAbove == 1 ? "" : "s"}`, t.textMuted))
+  }
+  for (let li = win.windowStart; li < win.windowStart + win.windowRows && li < lines.lines.length; li += 1) {
+    const lead = li == 0 ? LiveGlyphs.ReadyBreath(t.accentSoft, t.accent, "\u{276f} ", c.focused && empty && !c.pending, false, g) : "  "
+    if (empty && li == 0) {
+      body.push(lead + (c.focused ? color.paint(c.caretOn ? "\u{258c}" : " ", t.info) : "") + color.paint(c.restHint, t.textSecondary))
+      continue
+    }
+    if (li != lines.caretLine || !c.focused) {
+      body.push(lead + color.paint(lines.lines[li], t.accentSoft))
+      continue
+    }
+    const lens = lineDraft.caretLens({ text: lines.lines[li], caret: lines.caretCol }, caretBudget)
+    let line = lead + (lens.clippedLeft ? color.paint("\u{2026}", t.textMuted) : "") + color.paint(lens.before, t.accentSoft)
+    line += c.caretOn ? color.paint(lens.at == "" ? "\u{258c}" : lens.at, t.info) : color.paint(lens.at == "" ? " " : lens.at, t.accentSoft)
+    line += color.paint(lens.after, t.accentSoft) + (lens.clippedRight ? color.paint("\u{2026}", t.textMuted) : "")
+    body.push(line)
+  }
+  if (win.hiddenBelow > 0) {
+    body.push(color.paint(`  \u{2026} +${win.hiddenBelow} more line${win.hiddenBelow == 1 ? "" : "s"}`, t.textMuted))
+  }
+  if (c.foot) {
+    const context = c.contextLine
+    const composerNote = c.composerNote
+    const note = c.note
+    if (context != null) {
+      body.push(color.paint(context.text, context.tone == "warning" ? t.warning : t.infoText))
+    } else if (composerNote != null) {
+      body.push(color.paint(noteLabel(composerNote), noteInk(composerNote, t)))
+    } else if (note != null) {
+      body.push(color.paint(truncateMiddle(note.text, inner), note.tone == "warning" ? t.warning : t.textMuted))
+    } else {
+      body.push(color.paint(c.focused ? keyHintLabel.keyHintLabel(c.keysHint, system) : "", t.textMuted))
+    }
+  }
+  let fitted: string[] = []
+  for (const line of body) {
+    fitted.push(" " + glyphs.padTo(glyphs.truncateToWidth(line, inner), inner) + " ")
+  }
+  if (!bordered) {
+    return fitted
+  }
+  const edge = c.focused ? (empty ? theme.promptBorderResting : theme.promptBorder) : t.borderStrong
+  return ConcourseLayout.boxed(fitted, c.width, fitted.length + 2, edge)
+}

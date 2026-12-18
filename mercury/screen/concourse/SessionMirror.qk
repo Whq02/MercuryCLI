@@ -1,0 +1,227 @@
+const RECEIPT_ENTRIES_SHOWN = 4
+
+const NOW_WORDS_FLOOR = 8
+
+const NOW_GLYPH_CELLS = 2
+
+const NOW_WORDS_LEAD = 1
+
+const HINT = "\u{21b5} enter session"
+
+type ReceiptPlan = { shown: int, deepFirst: bool, olderLine: bool }
+
+type HeaderFit = { factsShown: string, nowText: string | null, cluster: int }
+
+type Fold = { record: string, size: int, modified: int, history: dialog.Turn[], error: string | null }
+
+type Mirror = {
+  sessionId: string,
+  workspaceId: string,
+  title: string,
+  titleFacts: string[],
+  accent: int,
+  paneRows: int,
+  paneWidth: int,
+  focused: bool,
+  hover: bool,
+  hintVisible: bool,
+  note: contracts.ControlNote | null,
+  state: string,
+  nowLabel: string | null,
+  nowLive: bool,
+  bare: bool,
+  liveTailLine: string | null,
+  scroll: int,
+  newSince: int
+}
+
+function planReceiptSection(entryCount: int, firstIsAgentClose: bool, paneRows: int): ReceiptPlan | null {
+  if (entryCount == 0) {
+    return null
+  }
+  const budget = min(6, paneRows / 3)
+  if (budget < 2) {
+    return null
+  }
+  const rowsLeft = budget - 1
+  const deepFirst = firstIsAgentClose && rowsLeft >= 2
+  const shown = min(entryCount, min(RECEIPT_ENTRIES_SHOWN, rowsLeft - (deepFirst ? 1 : 0)))
+  if (shown < 1) {
+    return null
+  }
+  return { shown, deepFirst, olderLine: entryCount > shown && shown + (deepFirst ? 1 : 0) < rowsLeft }
+}
+
+function flatSpaces(text: string): string {
+  return olderChats.collapseSpace(text).trim()
+}
+
+function receiptRowText(e: sessionReceipts.SessionReceiptEntry): string {
+  const flat = flatSpaces(e.summary)
+  return match (e.kind) {
+    "machine-floor" => `floor: ${flat}`,
+    "agent-close" => `close (${e.by}): ${flat}`,
+    "kit-restamp" | "kit-refused" | "kit-dial" => `kit: ${flat}`,
+    "schedule-set" | "schedule-fire" | "schedule-held" => `schedule: ${flat}`,
+    "runner-restart" | "build-behind" => `build: ${flat}`,
+    _ => flat
+  }
+}
+
+function mirrorHeaderFit(titleShown: string, facts: string[], paneWidth: int, hintWidth: int, noteReserve: int | null, nowWords: string | null, nowTextIn: string | null, nowLive: bool): HeaderFit {
+  const factsText = facts.length > 0 ? ` \u{b7} ${facts.join(" \u{b7} ")}` : ""
+  if (noteReserve != null || hintWidth == 0 || nowWords == null || nowLive) {
+    const cluster = noteReserve ?? min(hintWidth > 0 ? hintWidth + (nowTextIn != null ? wrap.width(nowTextIn) + 3 : 0) : 0, max(10, paneWidth / 2))
+    const room = max(0, max(8, paneWidth - cluster - 2) - wrap.width(titleShown))
+    return { factsShown: factsText.length > 0 ? glyphs.truncateToWidth(factsText, room) : "", nowText: nowTextIn, cluster }
+  }
+  const spare = paneWidth - 2 - wrap.width(titleShown) - wrap.width(factsText) - hintWidth - NOW_GLYPH_CELLS - NOW_WORDS_LEAD
+  let nowText = nowTextIn
+  if (nowText == null || spare < wrap.width(nowText)) {
+    nowText = spare >= NOW_WORDS_FLOOR ? glyphs.truncateToWidth(nowWords, spare) : null
+  }
+  const cluster = hintWidth + NOW_GLYPH_CELLS + (nowText == null ? 0 : wrap.width(nowText) + NOW_WORDS_LEAD)
+  const room = max(0, max(8, paneWidth - cluster - 2) - wrap.width(titleShown))
+  let factsShown = ""
+  for (const fact of facts) {
+    const next = `${factsShown} \u{b7} ${fact}`
+    if (wrap.width(next) > room) {
+      break
+    }
+    factsShown = next
+  }
+  return { factsShown, nowText, cluster }
+}
+
+function readFold(sessionId: string, workspaceId: string, held: Fold | null): Fold uses files, shell {
+  const record = workerTranscript.workerTranscriptPath(sessionId, workspaceId)
+  const st = catch files.stat(record)
+  if (!st.ok) {
+    return { record, size: 0, modified: 0, history: [], error: null }
+  }
+  if (held != null && held.record == record && held.size == st.value.size && held.modified == st.value.modified) {
+    return held
+  }
+  const text = catch files.read(record)
+  if (!text.ok) {
+    return { record, size: st.value.size, modified: st.value.modified, history: [], error: "permission denied" }
+  }
+  const whole = text.value.endsWith("\n") ? text.value : text.value.slice(0, text.value.lastIndexOf("\n") + 1)
+  const past = catch transcriptsFold.recall(whole)
+  return { record, size: st.value.size, modified: st.value.modified, history: past.ok ? past.value.history : [], error: null }
+}
+
+function noteText(n: contracts.ControlNote): string {
+  return match (n.state) {
+    "refused" | "failed" => `\u{2715} ${n.reason ?? "refused"}${n.next != null ? ` \u{b7} ${n.next}` : ""}`,
+    "applied" => `\u{2713} ${n.reason ?? "entering"}`,
+    _ => n.reason ?? "working\u{2026}"
+  }
+}
+
+function noteInk(n: contracts.ControlNote, t: mercuryTokens.Tokens): int {
+  return match (n.state) {
+    "refused" | "failed" => t.failureText,
+    "applied" => t.success,
+    _ => t.textInstruction
+  }
+}
+
+function titleRow(m: Mirror, g: LiveGlyphs.Glyphs, t: mercuryTokens.Tokens): string {
+  const note = m.note
+  const noteWords = note == null ? null : noteText(note)
+  let nowText: string | null = null
+  const label = m.nowLabel ?? ""
+  if (m.state == "working") {
+    nowText = label.length > 0 ? glyphs.truncateToWidth(label, max(8, m.paneWidth / 3)) : "working\u{2026}"
+  }
+  const hintWidth = m.hintVisible ? wrap.width(HINT) : 0
+  const clusterDesired = noteWords != null ? wrap.width(noteWords) : m.hintVisible ? hintWidth + (nowText != null ? wrap.width(nowText) + 3 : 0) : 0
+  const clusterReserve = min(clusterDesired, max(10, m.paneWidth / 2))
+  const titleShown = glyphs.truncateToWidth(m.title, max(8, m.paneWidth - clusterReserve - 2))
+  const fit = mirrorHeaderFit(titleShown, m.titleFacts, m.paneWidth, hintWidth, noteWords != null ? clusterReserve : null, m.state == "working" ? (label.length > 0 ? label : "working\u{2026}") : null, nowText, m.nowLive)
+  const left = color.paint(titleShown, m.accent) + (fit.factsShown.length > 0 ? color.paint(fit.factsShown, t.textSecondary) : "")
+  let right = ""
+  if (note != null && noteWords != null) {
+    right = color.paint(glyphs.truncateToWidth(noteWords, clusterReserve), noteInk(note, t))
+  } else if (m.hintVisible) {
+    if (m.state == "working") {
+      right = LiveGlyphs.WorkingGlyph(t.info, true, g) + (fit.nowText != null ? color.paint(` ${fit.nowText}`, t.textInstruction) : "") + " "
+    }
+    right += color.paint(HINT, m.hover || m.focused ? t.textPrimary : t.textMuted)
+  }
+  const rightW = wrap.width(right)
+  const leftW = max(0, m.paneWidth - rightW)
+  return click.bare(glyphs.padTo(glyphs.truncateToWidth(left, leftW), leftW) + right, "mirror-enter")
+}
+
+function emptyWords(state: string): string {
+  return match (state) {
+    "parked" => "parked \u{2014} \u{21b5} brings it back",
+    "ready-to-review" => "no chat yet \u{2014} ready for your first words \u{b7} \u{21b5} enters it",
+    _ => "no chat yet \u{2014} the session is starting"
+  }
+}
+
+function transcriptRows(fold: Fold, m: Mirror, app: AppStateStore.AppState, want: int): string[] {
+  let state = app
+  state.history = fold.history
+  state.columns = m.paneWidth
+  return Messages.latest(state, m.paneWidth, want)
+}
+
+function SessionMirror(m: Mirror, fold: Fold, receipts: sessionReceipts.SessionReceiptEntry[], app: AppStateStore.AppState, g: LiveGlyphs.Glyphs, t: mercuryTokens.Tokens): string[] {
+  let out: string[] = []
+  if (!m.bare) {
+    out.push(titleRow(m, g, t))
+  }
+  const plan = planReceiptSection(receipts.length, receipts.length > 0 && receipts[0].kind == "agent-close", m.paneRows)
+  let tail: string[] = []
+  if (plan != null) {
+    tail.push(color.paint(`\u{b7} receipt \u{b7} ${receipts.length} ${receipts.length == 1 ? "entry" : "entries"}`, t.textMuted))
+    for (let i = 0; i < plan.shown; i += 1) {
+      const e = receipts[i]
+      const ink = e.kind == "machine-floor" ? t.textMuted : t.textSecondary
+      if (i == 0 && plan.deepFirst) {
+        const deep = wrap.lines(glyphs.truncateToWidth(receiptRowText(e), max(16, m.paneWidth * 2 - 2)), m.paneWidth)
+        tail.push(color.paint(deep.length > 0 ? deep[0] : "", ink))
+        tail.push(color.paint(deep.length > 1 ? deep[1] : "", ink))
+      } else {
+        tail.push(color.paint(glyphs.truncateToWidth(receiptRowText(e), m.paneWidth), ink))
+      }
+    }
+    if (plan.olderLine) {
+      tail.push(color.paint(`+${receipts.length - plan.shown} older`, t.textMuted))
+    }
+  }
+  const tailLine = m.liveTailLine ?? ""
+  if (tailLine.length > 0) {
+    const shown = wrap.width(tailLine) + 2 > m.paneWidth ? "\u{2026}" + wrap.drop(tailLine, wrap.width(tailLine) - (m.paneWidth - 3)) : tailLine
+    tail.push(color.paint(`\u{b7} ${shown}`, t.textMuted))
+  }
+  if (m.scroll > 0) {
+    tail.push(click.zone(color.paint(`\u{2193} ${m.newSince > 0 ? `+${m.newSince} new \u{b7} ` : ""}return to newest`, m.newSince > 0 ? t.warning : t.textMuted), "mirror-newest"))
+  }
+  const room = max(0, m.paneRows - out.length - tail.length)
+  if (fold.history.length == 0) {
+    if (!m.bare && room > 0) {
+      out.push("")
+    }
+    out.push(color.paint(emptyWords(m.state), t.textMuted))
+  } else {
+    const viewport = max(0, room - (m.bare ? 0 : 1))
+    if (!m.bare && room > 0) {
+      out.push("")
+    }
+    const all = transcriptRows(fold, m, app, viewport + m.scroll)
+    const end = max(0, all.length - m.scroll)
+    const start = max(0, end - viewport)
+    for (const line of all.slice(start, end)) {
+      out.push(line)
+    }
+  }
+  while (out.length < m.paneRows - tail.length) {
+    out.push("")
+  }
+  return [...out.slice(0, max(0, m.paneRows - tail.length)), ...tail].slice(0, m.paneRows).map(line => glyphs.padTo(line, m.paneWidth))
+}

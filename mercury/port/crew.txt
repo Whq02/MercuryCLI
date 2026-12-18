@@ -17,3 +17,4 @@ src/crew/agent-results/normalize.ts -> mercury/crew/agent-results/agentResultsNo
 src/crew/agent-results/contracts.ts -> mercury/crew/agent-results/agentResultsNormalize.qk (folded)
 src/crew/agent-results/ingest.ts -> mercury/crew/agent-results/agentResultsNormalize.qk (folded)
 src/crew/agents/agentMemory.ts -> mercury/crew/agents/agentMemory.qk
+src/crew/crewmates/obligations.ts -> mercury/crew/crewmates/obligations.qk

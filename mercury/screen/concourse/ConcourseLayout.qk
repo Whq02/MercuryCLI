@@ -1,0 +1,785 @@
+const ROW_PEEK_DESIRED_ROWS = 8
+
+const CONCOURSE_TWO_PANE_MIN_COLS = 100
+
+const MANAGER_MIN_COLS = 43
+
+const MANAGER_SHARE_PCT = 36
+
+const REDUCED_NOTICE_ROWS = 5
+
+const MANAGER_FLOOR_ROWS = 8
+
+const LIVE_FLOOR_ROWS = 6
+
+const MIRROR_FLOOR_ROWS = 2
+
+const MANAGER_CHROME_ROWS = 6
+
+const NEW_SESSION_ROW_ID = "new-session"
+
+const NEW_SESSION_DOOR_WORDS = "n starts a blank session in this project"
+
+const MORE_BEYOND_ROW = "\u{22ee}"
+
+const STATE_WORD_RESERVE = 9
+
+type Band = { from: int, to: int }
+
+type Geometry = {
+  constrained: bool,
+  profile: "wide" | "stacked",
+  interior: int,
+  railRows: int,
+  railWindowRows: int,
+  mainBand: Band,
+  mainRows: int,
+  liveComposerRows: int,
+  liveComposerBand: Band,
+  statusTop: int,
+  helpTop: int,
+  liveCols: Band,
+  rightCols: Band,
+  listBand: Band,
+  mirrorBand: Band,
+  thirdBand: Band,
+  listContentRows: int,
+  peekRows: int
+}
+
+type Split = { railWindowRows: int, listContentRows: int, peekRows: int }
+
+type StateGlyph = { glyph: string, ink: string }
+
+type View = {
+  snapshot: contracts.ConcourseSnapshotV1,
+  groups: contracts.GroupV1[],
+  sessionRows: contracts.ConcourseRowV1[],
+  region: string,
+  boardSel: string | null,
+  railIndex: int,
+  filtering: bool,
+  filter: lineDraft.LineDraft,
+  liveDraftEmpty: bool,
+  newSession: bool,
+  rowPeekOpen: bool,
+  olderRows: int,
+  armed: bool,
+  chordStaged: bool,
+  markedIds: string[],
+  newSessionNote: contracts.ControlNote | null,
+  degraded: bool,
+  seatCeiling: int,
+  chat: bool,
+  splitOn: bool,
+  system: string,
+  boardScroll: int | null,
+  groundPickerOpen: bool,
+  newlineShift: bool,
+  hover: string,
+  glyphs: LiveGlyphs.Glyphs,
+  geo: Geometry,
+  mirror: string[],
+  composer: string[],
+  peek: string[],
+  third: string[]
+}
+
+function band(from: int, to: int): Band {
+  return { from, to }
+}
+
+function bandRows(b: Band): int {
+  return b.to - b.from + 1
+}
+
+function newSessionLineShown(newSession: bool, sessionRows: int, filterText: string): bool {
+  return newSession && sessionRows > 0 && filterText.trim().length == 0
+}
+
+function newSessionDoorWords(region: string, filtering: bool): string {
+  return region == "list" && !filtering ? NEW_SESSION_DOOR_WORDS : `tab to the list, then ${NEW_SESSION_DOOR_WORDS}`
+}
+
+function newSessionDoorTail(door: contracts.DoorV1): string {
+  return ` \u{b7} ${door.modelLabel} \u{b7} ${effortIndicator.effortLevelToSymbol(door.effortLevel)} ${door.effortLevel}`
+}
+
+function rowNeedsOperator(row: contracts.ConcourseRowV1, ask: string | null): bool {
+  const now = row.nowLabel ?? ""
+  return (ask != null && ask.length > 0) || (row.state == "needs-you" && now.length > 0) || now.startsWith(concourseSnapshot.PARK_REFUSED_NOW_LEAD)
+}
+
+function stateGlyphOf(state: string): StateGlyph {
+  return match (state) {
+    "ready-to-review" => { glyph: "\u{25cf}", ink: "success" },
+    "working" => { glyph: "\u{25cb}", ink: "info" },
+    "needs-you" => { glyph: "\u{25c6}", ink: "warning" },
+    "attached" => { glyph: "\u{25a3}", ink: "infoText" },
+    "stalled" => { glyph: "\u{25b2}", ink: "warning" },
+    "failed" => { glyph: "\u{2715}", ink: "failure" },
+    "queued" => { glyph: "\u{25a1}", ink: "textMuted" },
+    "starting" => { glyph: "\u{25d0}", ink: "textMuted" },
+    "paused" => { glyph: "\u{25cc}", ink: "textMuted" },
+    "stopped" => { glyph: "\u{25c7}", ink: "textMuted" },
+    "completed" => { glyph: "\u{25cf}", ink: "textMuted" },
+    "cancelled" => { glyph: "\u{2298}", ink: "textMuted" },
+    "draft" => { glyph: "\u{270e}", ink: "textMuted" },
+    "parked" => { glyph: "\u{2727}", ink: "textMuted" },
+    "elsewhere" => { glyph: "\u{21c4}", ink: "info" },
+    _ => { glyph: "\u{25cc}", ink: "textMuted" }
+  }
+}
+
+function stateWord(state: string): string {
+  return match (state) {
+    "ready-to-review" => "ready",
+    "needs-you" => "NEEDS YOU",
+    "attached" => "with you",
+    "completed" => "done",
+    "elsewhere" => "a door",
+    _ => state
+  }
+}
+
+function stateWordCell(word: string): string {
+  return " " + glyphs.padTo(word.slice(0, STATE_WORD_RESERVE), STATE_WORD_RESERVE)
+}
+
+function ink(t: mercuryTokens.Tokens, name: string): int {
+  return match (name) {
+    "success" => t.success,
+    "info" => t.info,
+    "warning" => t.warning,
+    "infoText" => t.infoText,
+    "failure" => t.failure,
+    _ => t.textMuted
+  }
+}
+
+function resolveConcourseProfile(cols: int): "wide" | "stacked" {
+  return cols >= CONCOURSE_TWO_PANE_MIN_COLS ? "wide" : "stacked"
+}
+
+function liveComposerRowsOf(paneInner: int, ask: int): int {
+  let b = max(0, min(3, ask))
+  while (b > 1 && paneInner - (3 + b) < MIRROR_FLOOR_ROWS) {
+    b -= 1
+  }
+  return b > 0 && paneInner - (3 + b) >= MIRROR_FLOOR_ROWS ? 3 + b : 0
+}
+
+function managerSplitOf(managerRows: int, needsYouCount: int, expandedRows: int): Split {
+  let railWindowRows = needsYouCount > 0 ? min(needsYouCount, NeedsYouRail.RAIL_MAX_ROWS) : 0
+  let listSpace = managerRows - MANAGER_CHROME_ROWS - railWindowRows
+  while (listSpace < 2 && railWindowRows > 1) {
+    railWindowRows -= 1
+    listSpace += 1
+  }
+  listSpace = max(1, listSpace)
+  const peekRows = max(0, min(expandedRows, listSpace - 2))
+  return { railWindowRows, listContentRows: max(1, listSpace - peekRows), peekRows }
+}
+
+function switchboardGeometry(cols: int, rows: int, needsYouCount: int, sessionRowCount: int, groupCount: int, liveDraftRows: int, expandedRows: int, focusedRegion: string, thirdPaneRows: int): Geometry {
+  const profile = resolveConcourseProfile(cols)
+  const empty = band(0, -1)
+  if (cols < 80 || rows < 22) {
+    const width = max(0, cols)
+    const total = max(0, rows)
+    const helpRows = total > 1 ? 1 : 0
+    const mainRows = total - helpRows
+    const all = mainRows > 0 ? band(1, mainRows) : empty
+    const span = width > 0 ? band(1, width) : empty
+    const liveComposerRows = focusedRegion == "live" && liveDraftRows > 0 ? min(mainRows, max(1, min(3, liveDraftRows))) : 0
+    const listed = focusedRegion == "list" || focusedRegion == "chat"
+    return {
+      constrained: true,
+      profile: "stacked",
+      interior: width,
+      railRows: focusedRegion == "rail" ? mainRows : 0,
+      railWindowRows: focusedRegion == "rail" ? min(mainRows, needsYouCount) : 0,
+      mainBand: all,
+      mainRows,
+      liveComposerRows,
+      liveComposerBand: liveComposerRows > 0 ? band(mainRows - liveComposerRows + 1, mainRows) : empty,
+      statusTop: total + 1,
+      helpTop: helpRows > 0 ? total : total + 1,
+      liveCols: span,
+      rightCols: span,
+      listBand: listed ? all : empty,
+      listContentRows: listed ? mainRows : 0,
+      thirdBand: empty,
+      mirrorBand: focusedRegion == "live" && mainRows > liveComposerRows ? band(1, mainRows - liveComposerRows) : empty,
+      peekRows: 0
+    }
+  }
+  const interior = cols - 4
+  const mainRows = rows - 2
+  const mainTop = 1
+  const mainEnd = mainTop + mainRows - 1
+  const statusTop = mainTop + mainRows
+  if (profile == "wide") {
+    const managerW = max(MANAGER_MIN_COLS, (interior * MANAGER_SHARE_PCT + 50) / 100)
+    const liveW = interior - managerW - 1
+    const managerRows = mainRows - thirdPaneRows
+    const split = managerSplitOf(managerRows, needsYouCount, expandedRows)
+    const composerRows = liveComposerRowsOf(mainRows - 2, liveDraftRows)
+    return {
+      constrained: false,
+      profile,
+      interior,
+      railRows: 1 + split.railWindowRows,
+      railWindowRows: split.railWindowRows,
+      mainBand: band(mainTop, mainEnd),
+      mainRows,
+      liveComposerRows: composerRows,
+      liveComposerBand: composerRows > 0 ? band(mainEnd - composerRows, mainEnd - 1) : empty,
+      statusTop,
+      helpTop: statusTop + 1,
+      liveCols: band(3, 2 + liveW),
+      rightCols: band(3 + liveW + 1, 2 + interior),
+      listBand: band(mainTop, mainTop + managerRows - 1),
+      mirrorBand: band(mainTop, mainEnd),
+      thirdBand: thirdPaneRows > 0 ? band(mainTop + managerRows, mainEnd) : empty,
+      listContentRows: split.listContentRows,
+      peekRows: split.peekRows
+    }
+  }
+  const rest = mainRows - thirdPaneRows
+  const managerWant = MANAGER_CHROME_ROWS + min(needsYouCount, NeedsYouRail.RAIL_MAX_ROWS) + max(1, sessionRowCount + max(1, groupCount)) + expandedRows
+  const managerRows = max(MANAGER_FLOOR_ROWS, min(managerWant, rest - max(LIVE_FLOOR_ROWS, (rest + 1) / 2)))
+  const liveRows = rest - managerRows
+  const liveEnd = mainTop + liveRows - 1
+  const split = managerSplitOf(managerRows, needsYouCount, expandedRows)
+  const composerRows = liveComposerRowsOf(liveRows - 2, liveDraftRows)
+  return {
+    constrained: false,
+    profile,
+    interior,
+    railRows: 1 + split.railWindowRows,
+    railWindowRows: split.railWindowRows,
+    mainBand: band(mainTop, mainEnd),
+    mainRows,
+    liveComposerRows: composerRows,
+    liveComposerBand: composerRows > 0 ? band(liveEnd - composerRows, liveEnd - 1) : empty,
+    statusTop,
+    helpTop: statusTop + 1,
+    liveCols: band(3, 2 + interior),
+    rightCols: band(3, 2 + interior),
+    listBand: band(liveEnd + 1, liveEnd + managerRows),
+    mirrorBand: band(mainTop, liveEnd),
+    thirdBand: thirdPaneRows > 0 ? band(liveEnd + managerRows + 1, mainEnd) : empty,
+    listContentRows: split.listContentRows,
+    peekRows: split.peekRows
+  }
+}
+
+function liveWidthOf(geo: Geometry): int {
+  return geo.profile == "wide" ? bandRows(geo.liveCols) : geo.interior
+}
+
+function rightWidthOf(geo: Geometry): int {
+  return geo.profile == "wide" ? bandRows(geo.rightCols) : geo.interior
+}
+
+function mirrorInnerOf(geo: Geometry): int {
+  return max(1, bandRows(geo.mirrorBand) - 2 - geo.liveComposerRows)
+}
+
+function listInnerOf(geo: Geometry): int {
+  return geo.constrained ? geo.interior : rightWidthOf(geo) - 4
+}
+
+function boardHelpLegend(v: View): string {
+  const olderBrowse = v.olderRows > 0
+  const selectedRow = v.sessionRows.find(r => r.sessionId == v.boardSel)
+  const selectionClass = controlManifest.boardSelectionClassOf(selectedRow)
+  const stoppedAs = turnCut.holderStoppedAs(selectedRow?.nowLabel ?? null)
+  const browseKeys = controlManifest.browseKeysFor(v.chat, v.region)
+  let composerEnter: controlManifest.Key[] = []
+  if (v.region == "live" && !olderBrowse) {
+    if (!v.liveDraftEmpty) {
+      composerEnter = [{ keys: "\u{21b5}", label: contracts.sessionDraftQueues(selectedRow) ? "queue" : "send" }]
+    } else if (v.armed) {
+      composerEnter = [{ keys: "\u{21b5}", label: "enters (armed)" }, { keys: "\u{2192}", label: "enter" }]
+    } else {
+      const enterKey: controlManifest.Key = selectionClass == "parked" ? { keys: "\u{21b5}", label: "brings it back" } : selectionClass == "door" ? { keys: "\u{21b5}", label: "open" } : { keys: "\u{21b5}\u{21b5}", label: "enter session" }
+      composerEnter = [enterKey, { keys: "\u{2192}", label: v.rowPeekOpen ? "close peek" : "peek" }]
+    }
+  }
+  const listed = v.region == "list"
+  const opts: controlManifest.RegionOpts = {
+    newSession: v.newSession,
+    selection: listed ? selectionClass : null,
+    parkedAs: listed && stoppedAs != null ? stoppedAs.stopped : null,
+    chatSession: v.chat,
+    landing: false,
+    olderBrowse,
+    armed: listed && v.armed,
+    liveDraftHeld: listed && !v.liveDraftEmpty,
+    chordStaged: listed && v.chordStaged,
+    modelDefault: listed && v.snapshot.newSession.door != null && v.newSession && v.filter.text.trim().length == 0,
+    newlineShift: v.newlineShift
+  }
+  const regionParts = [...browseKeys.filter(k => k.keys != "esc"), ...composerEnter, ...controlManifest.withSplitViewTruth(controlManifest.regionKeysFor(v.region, opts), v.splitOn)]
+  const paneTwinsDropped = listed && !olderBrowse
+  const restingList = paneTwinsDropped && !v.armed && !v.chordStaged && !v.splitOn && (selectionClass == "live" || selectionClass == "paused" || selectionClass == "attached")
+  const esc = browseKeys[browseKeys.length - 1]
+  const helpKey = controlManifest.helpKeyFiresFor(v.region, v.liveDraftEmpty) ? [controlManifest.CONCOURSE_HELP_KEY] : []
+  let keysShown: controlManifest.Key[] = []
+  if (restingList) {
+    keysShown = [browseKeys[1], { keys: "/", label: "filter" }, ...helpKey, esc]
+  } else {
+    keysShown = [...(paneTwinsDropped ? controlManifest.withoutManagerPaneKeys(regionParts) : regionParts), ...helpKey, esc]
+  }
+  let parts: geometry.Part[] = []
+  for (const shown of keysShown) {
+    let k = shown
+    if (olderBrowse && k.keys == "\u{2191}\u{2193}") {
+      k = { keys: k.keys, label: "choose" }
+    } else if (olderBrowse && k.keys == "esc") {
+      k = { keys: k.keys, label: "fold the list" }
+    } else if (v.armed && k.keys == "esc") {
+      k = { keys: k.keys, label: "disarm" }
+    }
+    const prio = controlManifest.legendPriorityOf(k.keys, v.splitOn)
+    const browse = browseKeys.some(b => b.keys == k.keys)
+    parts.push({ id: k.keys, text: `${keyHintLabel.keyHintLabel(k.keys, v.system)} ${k.label}`, priority: paneTwinsDropped && !browse && prio <= 30 ? 9 : prio })
+  }
+  return geometry.shedToFit(parts, v.geo.interior, " \u{b7} ").map(p => p.text).join(" \u{b7} ")
+}
+
+function lineOf(text: string, width: int): string {
+  return glyphs.padTo(text, width)
+}
+
+function blank(width: int): string {
+  return repeat(" ", max(0, width)).join("")
+}
+
+function padded(text: string, width: int): string {
+  return " " + lineOf(text, max(0, width - 2)) + " "
+}
+
+function sectionNoticeRows(notices: string[], width: int, t: mercuryTokens.Tokens): string[] {
+  let out: string[] = []
+  for (const notice of notices) {
+    for (const line of wrap.lines(notice, max(1, width - 2))) {
+      out.push(padded(color.paint(line, t.warning), width))
+    }
+  }
+  return out
+}
+
+function columnHeaderRow(width: int, colProject: int, colAge: int, nowWidth: int, t: mercuryTokens.Tokens): string {
+  const inner = width - 2
+  const titleW = inner - colProject - nowWidth - colAge
+  let text = lineOf(color.paint("status & title", t.textInstruction), titleW) + lineOf(color.paint("project", t.textInstruction), colProject)
+  if (nowWidth > 0) {
+    text += lineOf(color.paint("now", t.textInstruction), nowWidth)
+  }
+  text += glyphs.padStartTo(color.paint("last used", t.textInstruction), colAge)
+  return padded(text, width)
+}
+
+function inkWrap(styled: string, width: int): string[] {
+  const plain = wrap.plain(styled)
+  const rows = wrap.lines(plain, width)
+  let out: string[] = []
+  let at = 0
+  let col = 0
+  for (let i = 0; i < rows.length; i += 1) {
+    const found = plain.indexOf(rows[i], at)
+    if (found > at) {
+      col += wrap.width(plain.slice(at, found))
+    }
+    const start = found >= 0 ? found : at
+    const rowW = wrap.width(rows[i])
+    const next = start + rows[i].length
+    const keep = i < rows.length - 1 && rowW < width && next < plain.length && plain[next] == " " ? 1 : 0
+    out.push(wrap.clip(wrap.drop(styled, col), rowW + keep, ""))
+    col += rowW
+    at = next
+  }
+  return out
+}
+
+function emptyBoardRows(v: View, width: int, t: mercuryTokens.Tokens): string[] {
+  const inner = width - 2
+  const wrapped = v.geo.listContentRows > 2
+  let out = [blank(width)]
+  const lead = color.bold("no sessions yet", t.textSecondary) + color.paint(" \u{2014} this board fills as you start them", t.textMuted)
+  for (const line of wrapped ? inkWrap(lead, inner) : [glyphs.truncateToWidth(lead, inner)]) {
+    out.push(padded(line, width))
+  }
+  if (v.newSession) {
+    const hover = v.hover == "new"
+    const tone = hover ? t.textPrimary : t.info
+    const door = v.snapshot.newSession.door
+    const words = color.paint("\u{25b8} ", tone) + color.paint(newSessionDoorWords(v.region, v.filtering), tone) + (door != null && v.region == "list" && v.filter.text.trim() == "" ? color.paint(newSessionDoorTail(door), tone) : "")
+    for (const line of wrapped ? inkWrap(words, inner) : [glyphs.truncateToWidth(words, inner)]) {
+      out.push(" " + click.zone(lineOf(line, inner), "new") + " ")
+    }
+  }
+  return [...out, ...sectionNoticeRows(v.snapshot.sectionNotices, width, t)]
+}
+
+function groupInk(id: string, t: mercuryTokens.Tokens): int {
+  return match (id) {
+    "needs-you" | "stalled" => t.warning,
+    "ready-to-review" => t.success,
+    "working" | "elsewhere" => t.info,
+    "attached" => t.infoText,
+    _ => t.textMuted
+  }
+}
+
+function sessionRowLine(v: View, r: contracts.ConcourseRowV1, width: int, colProject: int, colAge: int, nowWidth: int, ask: string | null, now: int, t: mercuryTokens.Tokens): string {
+  const inner = width - 2
+  const isSel = r.sessionId == v.boardSel
+  const base = stateGlyphOf(r.state)
+  let sg = base
+  if (r.state == "working" && isSel) {
+    sg = { glyph: "\u{25cf}", ink: "info" }
+  } else if (r.finishedUnseen == true) {
+    sg = { glyph: base.glyph, ink: "warning" }
+  }
+  const sgInk = ink(t, sg.ink)
+  let lead = isSel ? color.paint("\u{25b8} ", v.region == "list" ? t.info : t.textPrimary) : "  "
+  if (v.markedIds.includes(r.sessionId)) {
+    lead += color.paint("\u{2713} ", t.info)
+  }
+  lead += r.state == "working" ? LiveGlyphs.WorkingGlyph(t.info, true, v.glyphs) : color.paint(sg.glyph, sgInk)
+  if (inner >= 48) {
+    lead += color.paint(stateWordCell(isSel && !r.sessionId.startsWith("older:") ? stateWord(r.state) : ""), sgInk)
+  }
+  lead += " "
+  const foreign = r.foreignProject
+  if (foreign != null) {
+    lead += color.paint("\u{25c6} ", t.info)
+  }
+  lead += isSel ? color.bold(r.title, t.textPrimary) : color.paint(r.title, t.textPrimary)
+  if (foreign != null) {
+    lead += color.paint(` from ${foreign}`, t.textMuted)
+  }
+  const operatorCell = nowWidth == 0 && rowNeedsOperator(r, ask)
+  const tailW = operatorCell ? colProject + colAge : colProject + nowWidth + colAge
+  const titleW = inner - tailW
+  let text = lineOf(glyphs.truncateToWidth(lead, max(0, titleW - 1)), titleW)
+  if (operatorCell) {
+    text += lineOf(LiveNowCell.LiveNowCell(r, ask, true, now, t), colProject + colAge)
+  } else {
+    const branch = r.worktreeBranch != null ? color.paint(glyphs.branchChip(""), t.info) : ""
+    text += lineOf(glyphs.truncateToWidth(branch + color.paint(r.projectLabel, t.textSecondary), colProject - 1), colProject)
+    if (nowWidth > 0) {
+      text += lineOf(glyphs.truncateToWidth(LiveNowCell.LiveNowCell(r, ask, false, now, t), nowWidth - 1), nowWidth)
+    }
+    const age = r.state == "queued" ? "waits" : r.ageLabel ?? "\u{2014}"
+    text += glyphs.padStartTo(color.paint(glyphs.padStartTo(age, 5), t.textInstruction), colAge)
+  }
+  const spec = { ...InteractiveRow.row(isSel, false), focused: v.region == "list" }
+  return " " + InteractiveRow.InteractiveRow([text], inner, spec, `row:${r.sessionId}`, t)[0] + " "
+}
+
+function boardRowsOf(v: View, width: int, now: int, t: mercuryTokens.Tokens): string[] {
+  const inner = width - 2
+  const columns = rowLine.listColumns(listInnerOf(v.geo))
+  if (v.sessionRows.length == 0 && v.filter.text.trim().length == 0) {
+    return emptyBoardRows(v, width, t)
+  }
+  const header = columnHeaderRow(width, columns.colProject, columns.colAge, columns.nowWidth, t)
+  if (v.sessionRows.length == 0) {
+    return [header, padded(color.paint(`no sessions match "${glyphs.truncateToWidth(v.filter.text, max(8, v.geo.interior - 24))}"`, t.textSecondary), width), padded(color.paint("esc clears the filter", t.textMuted), width), ...sectionNoticeRows(v.snapshot.sectionNotices, width, t)]
+  }
+  const lineShown = newSessionLineShown(v.newSession, v.sessionRows.length, v.filter.text)
+  let selectedIdx = 0
+  for (let i = 0; i < v.sessionRows.length; i += 1) {
+    if (v.sessionRows[i].sessionId == v.boardSel) {
+      selectedIdx = i
+    }
+  }
+  let groupOf: string[] = []
+  for (const g of v.groups) {
+    for (const _ of g.rows) {
+      groupOf.push(g.id)
+    }
+  }
+  const total = v.sessionRows.length
+  const scroll = v.boardScroll
+  const windowFor = (span: int): paneWindow.PaneWindow => scroll != null ? paneWindow.scrolledWindow(total, scroll, max(0, span)) : paneWindow.paneWindow(total, selectedIdx, max(0, span))
+  const contentRows = max(1, v.geo.listContentRows - (lineShown ? 1 : 0))
+  let win = paneWindow.fitGroupedWindow(total, contentRows, windowFor, (i: int): string => groupOf[i])
+  let showHeadings = true
+  let groupsInWin: string[] = []
+  for (let i = win.start; i < win.end; i += 1) {
+    if (!groupsInWin.includes(groupOf[i])) {
+      groupsInWin.push(groupOf[i])
+    }
+  }
+  const moreRow = win.above > 0 || win.below > 0 ? 1 : 0
+  const groupedRows = win.end - win.start
+  const overflow = groupedRows + groupsInWin.length + moreRow > contentRows
+  const headinglessSpan = total <= contentRows ? total : max(1, contentRows - 1)
+  if (overflow || (groupedRows < 2 && total > 1 && headinglessSpan > groupedRows)) {
+    showHeadings = false
+    win = windowFor(headinglessSpan)
+  }
+  let asks: Map<string, string> = new Map()
+  for (const o of v.snapshot.needsYou) {
+    if (!asks.has(o.sessionId)) {
+      asks.set(o.sessionId, o.question)
+    }
+  }
+  let out = [header]
+  if (lineShown) {
+    const lineSelected = v.boardSel == NEW_SESSION_ROW_ID
+    const door = v.snapshot.newSession.door
+    let words = lineSelected ? color.paint("\u{25b8} ", v.region == "list" ? t.info : t.textPrimary) : "  "
+    words += color.paint(newSessionDoorWords(v.region, v.filtering), t.info)
+    if (door != null && v.region == "list" && v.filter.text.trim() == "") {
+      words += color.paint(newSessionDoorTail(door), t.info)
+    }
+    const spec = { ...InteractiveRow.row(lineSelected, false), focused: v.region == "list" }
+    out.push(" " + InteractiveRow.InteractiveRow([glyphs.truncateToWidth(words, inner)], inner, spec, "new", t)[0] + " ")
+  }
+  let visible: string[] = []
+  for (let i = win.start; i < win.end; i += 1) {
+    visible.push(v.sessionRows[i].sessionId)
+  }
+  for (const g of v.groups) {
+    const inWindow = g.rows.filter(r => visible.includes(r.sessionId))
+    if (inWindow.length == 0) {
+      continue
+    }
+    if (showHeadings) {
+      out.push(padded(color.bold(g.label, groupInk(g.id, t)) + color.paint(` \u{b7} ${g.rows.length}`, groupInk(g.id, t)), width))
+    }
+    for (const r of inWindow) {
+      out.push(sessionRowLine(v, r, width, columns.colProject, columns.colAge, columns.nowWidth, asks.get(r.sessionId), now, t))
+      if (r.sessionId == v.boardSel && v.geo.peekRows > 0) {
+        for (let i = 0; i < v.geo.peekRows; i += 1) {
+          out.push("   " + lineOf(i < v.peek.length ? v.peek[i] : "", width - 4) + " ")
+        }
+      }
+    }
+  }
+  if (win.above > 0 || win.below > 0) {
+    out.push(padded(color.paint(MORE_BEYOND_ROW, t.textMuted), width))
+  }
+  return [...out, ...sectionNoticeRows(v.snapshot.sectionNotices, width, t)]
+}
+
+function listHeaderRow(v: View, width: int, t: mercuryTokens.Tokens): string {
+  const inner = width - 2
+  const hover = v.hover == "focus-list"
+  const title = click.bare(color.bold("sessions", v.region == "list" || hover ? t.infoText : t.textMuted), "focus-list")
+  let filterPart = ""
+  if (v.filtering) {
+    const lens = lineDraft.caretLens(v.filter, 40)
+    filterPart = color.paint(" \u{b7} / ", t.textMuted) + (lens.clippedLeft ? color.paint("\u{2026}", t.textMuted) : "") + color.paint(lens.before, t.textPrimary) + (lens.at == "" ? color.paint("\u{258c}", t.info) : style.paint(lens.at, { ...color.ink(t.textPrimary), inverse: true })) + color.paint(lens.after, t.textPrimary) + (lens.clippedRight ? color.paint("\u{2026}", t.textMuted) : "")
+  } else if (v.filter.text.trim().length > 0) {
+    filterPart = color.paint(` \u{b7} filter: ${v.filter.text}`, t.textMuted)
+  }
+  let right = ""
+  if (v.newSession) {
+    const note = v.newSessionNote
+    const hoverNew = v.hover == "new-tab"
+    if (note == null) {
+      right = color.paint(controlManifest.newSessionTabLabel(v.region, v.filtering), hoverNew ? t.textPrimary : t.info)
+    } else if (note.state == "refused" || note.state == "failed") {
+      right = color.paint(`\u{2715} ${note.reason ?? "refused"}${note.next != null ? ` \u{b7} ${note.next}` : ""}`, t.failureText)
+    } else if (note.state == "applied") {
+      right = color.paint(`\u{25cf} ${note.reason ?? "entering"}`, t.success)
+    } else {
+      right = color.paint(note.reason ?? "starting\u{2026}", t.textInstruction)
+    }
+    right = click.bare(right, "new-tab")
+  }
+  const rightW = right == "" ? 0 : min(wrap.width(right) + 1, max(0, inner - 8))
+  const leftW = inner - rightW
+  const left = glyphs.truncateToWidth(title + filterPart, leftW)
+  return padded(lineOf(left, leftW) + (rightW > 0 ? " " + glyphs.truncateToWidth(right, rightW - 1) : ""), width)
+}
+
+function boxed(rows: string[], width: int, height: int, edge: int): string[] {
+  if (width < 2 || height < 2) {
+    return []
+  }
+  const inner = width - 2
+  let out = [color.paint(`\u{256d}${repeat("\u{2500}", inner).join("")}\u{256e}`, edge)]
+  for (let i = 0; i < height - 2; i += 1) {
+    out.push(color.paint("\u{2502}", edge) + lineOf(i < rows.length ? rows[i] : "", inner) + color.paint("\u{2502}", edge))
+  }
+  out.push(color.paint(`\u{2570}${repeat("\u{2500}", inner).join("")}\u{256f}`, edge))
+  return out
+}
+
+function listPaneRows(v: View, now: int, t: mercuryTokens.Tokens): string[] {
+  const geo = v.geo
+  const width = rightWidthOf(geo)
+  const height = bandRows(geo.listBand)
+  const managerFocused = v.region == "list" || v.region == "rail"
+  const listInner = listInnerOf(geo)
+  const top = [listHeaderRow(v, width - 2, t), ...boardRowsOf(v, width - 2, now, t)]
+  const rail = NeedsYouRail.NeedsYouRail(v.snapshot, v.region == "rail", v.railIndex, listInner, geo.railWindowRows, true, t).map(line => padded(line, width - 2))
+  const keysHint = controlManifest.managerPaneKeysFor(v.newSession, controlManifest.boardSelectionClassOf(v.sessionRows.find(r => r.sessionId == v.boardSel)) == "paused")
+  let parts: geometry.Part[] = []
+  for (let i = 0; i < keysHint.length; i += 1) {
+    parts.push({ id: keysHint[i].keys, text: `${keyHintLabel.keyHintLabel(keysHint[i].keys, v.system)} ${keysHint[i].label}`, priority: 0 - i })
+  }
+  const help = padded(color.paint(geometry.shedToFit(parts, listInner, " \u{b7} ").map(p => p.text).join(" \u{b7} "), t.textInstruction), width - 2)
+  const innerRows = height - 2
+  const bottom = [...rail, help]
+  const room = max(0, innerRows - bottom.length)
+  let rows = top.slice(0, room)
+  while (rows.length < room) {
+    rows.push("")
+  }
+  return boxed([...rows, ...bottom], width, height, managerFocused ? t.info : t.borderSubtle)
+}
+
+function livePaneRows(v: View, t: mercuryTokens.Tokens): string[] {
+  const geo = v.geo
+  const width = liveWidthOf(geo)
+  const height = bandRows(geo.mirrorBand)
+  const mirrorInner = mirrorInnerOf(geo)
+  let inner: string[] = []
+  for (let i = 0; i < mirrorInner; i += 1) {
+    inner.push(padded(i < v.mirror.length ? v.mirror[i] : "", width - 2))
+  }
+  if (geo.liveComposerRows > 0) {
+    for (let i = 0; i < geo.liveComposerRows; i += 1) {
+      inner.push(padded(i < v.composer.length ? v.composer[i] : "", width - 2))
+    }
+  }
+  return boxed(inner, width, height, v.region == "live" ? t.info : t.borderSubtle)
+}
+
+function constrainedRows(v: View, rows: int, t: mercuryTokens.Tokens): string[] {
+  const geo = v.geo
+  const width = geo.interior
+  let out: string[] = []
+  if (geo.railRows > 0) {
+    const question = v.railIndex < v.snapshot.needsYou.length ? v.snapshot.needsYou[v.railIndex].question : "nothing needs you"
+    out.push(lineOf(v.region == "rail" ? color.paint(question, t.warning) : "", width))
+    for (let i = 1; i < geo.railRows; i += 1) {
+      out.push(blank(width))
+    }
+  }
+  const listRows = bandRows(geo.listBand)
+  if (listRows > 0) {
+    let list: string[] = []
+    if (v.filtering) {
+      const lens = lineDraft.caretLens(v.filter, width)
+      list.push(lineOf(`${lens.before}${lens.at == "" ? " " : lens.at}${lens.after}`, width))
+    }
+    if (v.sessionRows.length == 0) {
+      list.push(lineOf("no sessions \u{b7} n starts one", width))
+    } else {
+      let selectedIdx = 0
+      for (let i = 0; i < v.sessionRows.length; i += 1) {
+        if (v.sessionRows[i].sessionId == v.boardSel) {
+          selectedIdx = i
+        }
+      }
+      const win = paneWindow.paneWindow(v.sessionRows.length, selectedIdx, max(0, geo.listContentRows))
+      for (let i = win.start; i < win.end; i += 1) {
+        const r = v.sessionRows[i]
+        const sel = r.sessionId == v.boardSel
+        const text = glyphs.truncateToWidth(sel ? color.bold(r.title, t.info) : color.paint(r.title, t.textSecondary), width)
+        list.push(InteractiveRow.InteractiveRow([text], width, { ...InteractiveRow.row(sel, false), focused: v.region == "list" }, `row:${r.sessionId}`, t)[0])
+      }
+    }
+    for (const line of sectionNoticeRows(v.snapshot.sectionNotices, width, t)) {
+      list.push(line)
+    }
+    for (let i = 0; i < listRows; i += 1) {
+      out.push(lineOf(i < list.length ? list[i] : "", width))
+    }
+  }
+  const mirrorRows = bandRows(geo.mirrorBand)
+  for (let i = 0; i < mirrorRows; i += 1) {
+    out.push(lineOf(i < v.mirror.length ? v.mirror[i] : "", width))
+  }
+  for (let i = 0; i < geo.liveComposerRows; i += 1) {
+    out.push(lineOf(i < v.composer.length ? v.composer[i] : "", width))
+  }
+  let screenRows: string[] = []
+  for (let i = 0; i < rows; i += 1) {
+    screenRows.push(i < out.length && i < geo.mainRows ? out[i] : blank(width))
+  }
+  if (geo.helpTop <= rows) {
+    screenRows[geo.helpTop - 1] = helpRow(v, t)
+  }
+  return screenRows
+}
+
+function helpRow(v: View, t: mercuryTokens.Tokens): string {
+  const width = v.geo.interior
+  if (v.degraded) {
+    return lineOf(click.bare(glyphs.truncateToWidth(style.paint(keyHintLabel.keyHintLabel("live updates stalled \u{2014} showing the last good view \u{b7} \u{2303}r retry", v.system), { ...color.ink(t.warning), bold: v.hover == "retry" }), width), "retry"), width)
+  }
+  const words = v.filtering ? "type to filter \u{b7} \u{21b5} apply \u{b7} esc clear" : boardHelpLegend(v)
+  return lineOf(glyphs.truncateToWidth(color.paint(words, t.textInstruction), width), width)
+}
+
+function seatDemandOf(snapshot: contracts.ConcourseSnapshotV1): int {
+  let queued = 0
+  for (const g of snapshot.groups) {
+    for (const r of g.rows) {
+      if (r.state == "queued" && (r.waitReason == null || r.waitReason == "seat")) {
+        queued += 1
+      }
+    }
+  }
+  return snapshot.counts.live + queued
+}
+
+function statusRail(v: View, t: mercuryTokens.Tokens): string {
+  const width = v.geo.interior
+  const demanded = seatDemandOf(v.snapshot)
+  const over = demanded > v.seatCeiling
+  const seats = color.paint(`${over ? demanded : v.snapshot.counts.live}/${v.seatCeiling} seats`, over ? t.warning : t.textSecondary)
+  const label = `${v.snapshot.projectLabel} \u{2304}`
+  const hover = v.hover == "ground"
+  const project = v.groundPickerOpen ? style.paint(label, { ...color.ink(t.textInverse), bold: true, bg: { kind: "rgb", value: t.accentSoft } }) : color.paint(label, hover ? t.info : t.textSecondary)
+  const seatsW = wrap.width(seats)
+  const leftW = max(0, width - seatsW - 1)
+  return lineOf(click.bare(glyphs.truncateToWidth(project, leftW), "ground"), leftW) + " " + seats
+}
+
+function ConcourseLayout(v: View, cols: int, rows: int, now: int, t: mercuryTokens.Tokens): string[] {
+  const geo = v.geo
+  if (geo.constrained) {
+    return constrainedRows(v, rows, t)
+  }
+  const live = livePaneRows(v, t)
+  const list = listPaneRows(v, now, t)
+  const third = v.third
+  let main: string[] = []
+  if (geo.profile == "wide") {
+    const rightW = rightWidthOf(geo)
+    for (let i = 0; i < geo.mainRows; i += 1) {
+      const right = i < list.length ? list[i] : i - list.length < third.length ? lineOf(third[i - list.length], rightW) : blank(rightW)
+      main.push((i < live.length ? live[i] : blank(liveWidthOf(geo))) + " " + right)
+    }
+  } else {
+    for (const line of [...live, ...list, ...third]) {
+      main.push(lineOf(line, geo.interior))
+    }
+  }
+  let out: string[] = []
+  for (let i = 0; i < rows; i += 1) {
+    if (i < geo.mainRows) {
+      out.push("  " + lineOf(i < main.length ? main[i] : "", geo.interior) + "  ")
+    } else if (i == geo.statusTop - 1) {
+      out.push("  " + statusRail(v, t) + "  ")
+    } else if (i == geo.helpTop - 1) {
+      out.push("  " + helpRow(v, t) + "  ")
+    } else {
+      out.push(blank(cols))
+    }
+  }
+  return out
+}
