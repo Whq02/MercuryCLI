@@ -436,7 +436,7 @@ src/models/roads/faultUsageEstimate.ts -> mercury/models/roads/faultUsageEstimat
 src/models/roads/limitWarning.ts -> mercury/models/roads/limitWarning.qk (the facts, the words a model and a chat get, the emission key and the once-per-tier take; preferSessionLimitWarning waits for anthropicLimits' withdrawn-warning reads, the header warning's observedAtMs for anthropicWindowFact)
 src/models/roads/openai/openaiWindowFact.ts -> mercury/models/roads/openai/openaiWindowFact.qk
 src/models/roads/gemini/geminiUsageState.ts -> mercury/models/roads/gemini/geminiUsageState.qk (recorded and cleared by withRetry after a Gemini answer)
-src/models/roads/provider-usage/gemini.ts -> mercury/models/roads/provider-usage/providerUsageGemini.qk (the key view; the Google sign-in, plan and AI plan views wait for geminiAccounts)
+src/models/roads/provider-usage/gemini.ts -> mercury/models/roads/provider-usage/providerUsageGemini.qk
 src/models/roads/bedrock/bedrockUsageState.ts -> mercury/models/roads/bedrock/bedrockUsageState.qk
 src/models/roads/inlineSchemaRefs.ts -> mercury/models/roads/inlineSchemaRefs.qk
 src/models/hosting/recipes.ts -> mercury/models/hosting/recipes.qk (the hardware lists are written out recipe by recipe; LLAMACPP_ENGINE_SHA stands here until local-engine's identity carries LLAMACPP_RELEASE)
@@ -655,3 +655,4 @@ src/models/hosting/download.ts -> mercury/models/hosting/download.qk (whole: the
 src/models/roads/openai/openaiWire.ts -> mercury/wires/responses.qk (folded: the request is the body encode writes, the stream fold is feedFor, conclude and ended with the bare stream error and the cache-write usage, mapOpenaiHttpFailure is transport/wirefault.qk's with the usage-limit words of usageLimit, stripNullArgs' work is the tools' own reading of a null as absent; the input_transformations debug line and the rejected request's capture file wait)
 src/models/roads/openai/responsesBridge.ts -> mercury/wires/responses.qk (folded: encode maps the history, the strict tool forms, the web search tool and the developer prefix; a turn record is the reply's thinking parts bound to the model; the structured-output text.format waits for a request that asks it)
 src/models/hosting/wake.ts -> mercury/models/hosting/wake.qk (whole: sleepingHostReading, hostWaking gives the wait and its late words, hostAwake polls the waking server; compatCallModel and compatCatalogue call them)
+src/models/roads/gemini/geminiPlanQuota.ts -> mercury/models/roads/gemini/geminiPlanQuota.qk (watchGeminiPlanQuotaThroughTurns, the usage panel's re-read after a turn, waits on the panel's turn subscription)
