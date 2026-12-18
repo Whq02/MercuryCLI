@@ -1204,6 +1204,14 @@ function stringField(input: json.Value, name: string): string | null {
   return value != null && value.kind == "string" ? value.string : null
 }
 
+function leaseDenialForProgram(text: string, written: string[], seat: string): permissions.PermissionResult | null uses files, shell, clock, random {
+  const refusal = leaseDoor.leaseRefusalForProgram(filesCwd.getCwd(seat), text, written, seat)
+  if (refusal == null) {
+    return null
+  }
+  return { behavior: "deny", message: refusal.message, decisionReason: { type: "lease", reason: refusal.message, refusal } }
+}
+
 function leaseDenialForWrite(written: string[], seat: string): permissions.PermissionResult | null uses files, shell, clock, random, screen {
   const refusal = leaseDoor.leaseRefusalFor(filesCwd.getCwd(seat), written, seat)
   if (refusal == null) {

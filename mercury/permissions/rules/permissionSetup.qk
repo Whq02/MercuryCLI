@@ -12,7 +12,7 @@ type ResolvedMode = { mode: permissionMode.PermissionMode, notification: string 
 
 type PermissionInit = { toolPermissionContext: permissions.ToolPermissionContext, warnings: string[], dangerousPermissions: DangerousPermissionInfo[] }
 
-const PROGRAM_STARTING_TOOLS = ["Monitor", "Service", "Journey", "Debug", "Eval", "Launch", "Test"]
+const PROGRAM_STARTING_TOOLS = ["Monitor", "Service", "Journey", "Debug", "quick", "Launch", "Test"]
 
 const POWERSHELL_DANGEROUS_NAMES = ["python", "python3", "python2", "node", "deno", "tsx", "ruby", "perl", "php", "lua", "npx", "bunx", "npm run", "yarn run", "pnpm run", "bun run", "bash", "sh", "ssh", "pwsh", "powershell", "cmd", "wsl", "iex", "invoke-expression", "icm", "invoke-command", "start-process", "saps", "start", "start-job", "sajb", "start-threadjob", "register-objectevent", "register-engineevent", "register-wmievent", "register-scheduledjob", "new-pssession", "nsn", "enter-pssession", "etsn", "add-type", "new-object"]
 
