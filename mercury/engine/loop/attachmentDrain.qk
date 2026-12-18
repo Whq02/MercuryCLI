@@ -48,6 +48,14 @@ function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses c
   return parts
 }
 
+function modeNoticeParts(): dialog.Part[] {
+  const reminder = runtimePosture.takeModeNotice()
+  if (reminder == null) {
+    return []
+  }
+  return queuedParts({ value: text.wrapInSystemReminder(reminder), mode: "task-notification" })
+}
+
 function queuedTexts(): string[] {
   let texts: string[] = []
   for (const cmd of commandQueue.queuedOperatorLines()) {

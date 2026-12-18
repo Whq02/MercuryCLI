@@ -219,6 +219,9 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       const cut = halted || crew.halted(request.seat ?? "")
       if (!cut) {
         results = results.concat(attachmentDrain.drainQueuedCommands(request.seat ?? "", reply.parts.some(part => part.kind == "call" && part.name == "Sleep")))
+        if (seat == "") {
+          results = results.concat(attachmentDrain.modeNoticeParts())
+        }
       }
       if (seat == "") {
         request.tools = refreshedTools(request)
