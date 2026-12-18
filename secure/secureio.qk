@@ -200,7 +200,7 @@ function handshake(mut c: Connection, mut s: tlshandshake.State, message: int[],
       if (s.error == certchain.TIMEOUT) {
         stop(c, -1, "timeout", `${c.host} timed out during the TLS handshake`)
       } else if (failed) {
-        stop(c, -1, "untrusted", `the TLS handshake with ${c.host} failed: ${s.error}`)
+        stop(c, -1, "untrusted", tlsrecord.size(wire) < 0 ? `EPROTO: ${c.host} answered without TLS` : `the TLS handshake with ${c.host} failed: ${s.error}`)
       } else if (s.ready && !c.done) {
         emit(c, message, RECORD, deadline)
       }
@@ -334,6 +334,8 @@ function pull(mut c: Connection, until: int, glance: int): bool uses network {
   const open = c.read.suite != 0
   const stage = open ? "before the response completed" : "during the TLS handshake"
   const cut = open ? "closed" : "unreachable"
+  const silent = !open && c.at == 0 && c.inbox.length == 0
+  const unanswered = `EPROTO: ${c.host} ended the connection without answering the TLS handshake`
   const wait = until - network.now()
   if (wait <= 0) {
     stop(c, -1, "timeout", `${c.host} timed out ${stage}`)
@@ -343,7 +345,7 @@ function pull(mut c: Connection, until: int, glance: int): bool uses network {
   try {
     const got = network.receive(c.fd, RECEIVE, patient ? glance : wait)
     if (got.length == 0) {
-      quit(c, 0, cut, `${c.host} closed the connection ${stage}`, until - network.now())
+      quit(c, 0, silent ? "untrusted" : cut, silent ? unanswered : `${c.host} closed the connection ${stage}`, until - network.now())
     } else if (c.at == c.inbox.length) {
       c.inbox = got
       c.at = 0
@@ -358,7 +360,7 @@ function pull(mut c: Connection, until: int, glance: int): bool uses network {
     }
     stop(c, -1, "timeout", `${c.host} timed out ${stage}`)
   } catch (e: network.Closed) {
-    stop(c, -1, cut, `${c.host} reset the connection ${stage}`)
+    stop(c, -1, silent ? "untrusted" : cut, silent ? unanswered : `${c.host} reset the connection ${stage}`)
   }
   return true
 }

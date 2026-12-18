@@ -438,6 +438,9 @@ function target(url: string): Target fails Unreachable | Untrusted {
   }
   const host = !secure && named == "localhost" ? "127.0.0.1" : named
   const canonical = secure ? certnames.host(host) : httpwire.address(host) < 0 ? null : host
+  if (canonical == null && secure && (httpwire.address(host) >= 0 || host.indexOf(".") < 0)) {
+    fail Untrusted { host: authority, reason: `https needs a host name with a dot in it: a certificate is not checked against ${host}` }
+  }
   if (canonical == null) {
     fail Unreachable { host: authority }
   }
