@@ -11,7 +11,7 @@ function nameIn(text: string): string | null {
 }
 
 function generateSessionName(history: dialog.Turn[], chatting: chat.Chatting): string | null uses files, shell, screen, network, clock, random, secrets fails Failed {
-  const conversationText = titleCommand.extractConversationText(history)
+  const conversationText = sessionTitle.extractConversationText(history)
   if (conversationText == "") {
     return null
   }
