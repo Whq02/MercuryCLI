@@ -72,8 +72,6 @@ const FIELDS = "pass one JSON object with exactly the fields the tool lists"
 
 function asString(name: string): string { return `pass ${name} as a string` }
 
-function timeoutRange(longest: int): string { return `pass timeoutMs as a whole number from 1 to ${longest}` }
-
 function cut(kept: string, more: int): string { return `${kept}\ncut: ${more} more bytes` }
 
 const NUL_PATH_MESSAGE = "Path contains null bytes"
@@ -244,10 +242,6 @@ function settledStop(code: int, interrupted: bool): string { return interrupted 
 const STOP_UNSETTLED = " The kill was issued but the process had not settled within the grace window; it may still be terminating."
 
 function alreadyFinished(id: string, command: string, ended: string, code: int, coded: bool, at: string, path: string): string { const exit = coded ? ` (exit code ${code})` : ""; const where = path != "" ? `; its output file is ${path} \u{2014} read it directly` : "; no output file was retained"; return `Task ${id} (${command}) had already ${ended}${exit} at ${at}; nothing was stopped${where}` }
-
-function output(code: int, stdout: string, stderr: string): string { return `status ${code}\nstdout:\n${stdout}\nstderr:\n${stderr}` }
-
-function stoppedAfter(ms: int): string { return `stopped after ${ms} ms` }
 
 const NOT_STARTED = "the shell did not start"
 

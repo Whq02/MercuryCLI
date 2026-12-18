@@ -1,10 +1,6 @@
 const LIMIT = 100000
-const LONGEST = 10m
-const GLANCE = 100
 
 type Refused = { why: string }
-
-type Order = { command: string, limit: int }
 
 function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell, clock {
   let pool: tool.Tool[] = []
@@ -265,64 +261,6 @@ function parents(path: string) uses files {
       }
     }
   }
-}
-
-function order(given: json.Value, name: string): Order fails Refused {
-  const args = only(given, 2)
-  const limit = args.get("timeoutMs")
-  if (limit == null || limit.kind != "int" || limit.int < 1 || limit.int > LONGEST) {
-    fail Refused { why: prompts.timeoutRange(LONGEST) }
-  }
-  return { command: field(args, name), limit: limit.int }
-}
-
-function output(id: string, done: shell.Output): dialog.Part {
-  return dialog.result(id, cut(prompts.output(done.code, done.stdout, done.stderr)), done.code != 0)
-}
-
-function execute(id: string, given: Order, confined: bool, seat: string): dialog.Part uses shell, clock {
-  try {
-    return watched(id, shell.start(given.command, { confine: confined }), given.limit, seat)
-  } catch (e: shell.NotStarted) {
-    return dialog.result(id, prompts.NOT_STARTED, true)
-  }
-}
-
-function watched(id: string, child: int, limit: int, seat: string): dialog.Part uses shell, clock {
-  const began = clock.now()
-  let left = limit
-  while (left > 0) {
-    try {
-      return output(id, shell.wait(child, left < GLANCE ? left : GLANCE))
-    } catch (e: shell.TimedOut) {
-      if (crew.halted(seat)) {
-        const seen = gathered(child)
-        shell.stop(child)
-        return output(id, seen)
-      }
-    } catch (e: shell.Closed) {
-      return dialog.result(id, prompts.NOT_STARTED, true)
-    }
-    left = limit - (clock.now() - began)
-  }
-  shell.stop(child)
-  return dialog.result(id, prompts.stoppedAfter(limit), true)
-}
-
-function gathered(child: int): shell.Output uses shell {
-  let out: string[] = []
-  let err: string[] = []
-  let code = -1
-  try {
-    while (code == -1) {
-      const seen = shell.read(child, 1)
-      out.push(seen.stdout)
-      err.push(seen.stderr)
-      code = seen.code
-    }
-  } catch (e: shell.TimedOut | shell.Closed) {
-  }
-  return { code, stdout: out.join(""), stderr: err.join("") }
 }
 
 function media(data: string): string {
