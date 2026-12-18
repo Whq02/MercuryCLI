@@ -37,6 +37,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     sessionScheduleBridge.registerLocalWakeSink()
     resumeFoldToasts(clock.now())
     ensureDaemon.ensureAtBoot()
+    useExtensions.useExtensions()
     const receipts = useSeatReceipts.useSeatReceipts()
     const status = shown(allowCommands, chatting, opening)
     seatReceipts.unsubscribeSeatReceipts(receipts)
@@ -298,6 +299,7 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     }
     daemonCommand.tick(clock.now())
     accountsCommand.tick(clock.now())
+    extensionsCommand.tick(clock.now())
     useChatAsks.seatAsksTick()
     workbenchCommand.tick()
     if (chat.backgroundAsked()) {
