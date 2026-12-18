@@ -14,7 +14,7 @@ type ChecklistEvent =
   | { type: "done", reason: "finished" | "stopped" | "ended", words: string, ready?: setupTypes.LocalSelection }
 
 type ChecklistRun = {
-  ask: (ask: SetupAsk) => SetupAnswer uses clock, screen,
+  ask: (ask: SetupAsk) => SetupAnswer uses clock, screen, files, shell,
   emit: (event: ChecklistEvent) => void,
   stopped: () => bool,
   switchModel: setupTypes.SessionModelSwitch
@@ -120,7 +120,7 @@ function stoppedEvent(): ChecklistEvent {
   return { type: "done", reason: "stopped", words: "" }
 }
 
-function choose(run: ChecklistRun, at: SetupLine, words: string, choices: SetupChoice[]): SetupAnswer uses clock, screen fails RoadFailed {
+function choose(run: ChecklistRun, at: SetupLine, words: string, choices: SetupChoice[]): SetupAnswer uses clock, screen, files, shell fails RoadFailed {
   if (run.stopped()) {
     fail RoadFailed { message: SETUP_STOP_VALUE }
   }
