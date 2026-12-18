@@ -6,12 +6,28 @@ function configModelRows(kit: configItems.ConfigRowKit): configItems.SettingsIte
   const windowRow = configRowFacts.localModelWindowRow(localMain, kit.facts.route == "" ? "unrecognised" : kit.facts.route, kit.config)
   const windowTone = windowRow.overFit ? tokens.failureText : windowRow.tight ? tokens.warning : tokens.textSecondary
   items.push({ ...configItems.item("localModelWindow", "Local model window", "local model window context num_ctx ollama lm studio served window", "enum", windowRow.applies && !windowRow.overFit && !windowRow.tight ? windowRow.valueText : color.paint(windowRow.valueText, windowTone)), setByYou: windowRow.setByYou, warning: windowRow.note, changes: windowRow.applies })
+  const helper = helperModel.settingOf(settings.valueAt(kit.config, ["helperModel"]))
+  const choices = kit.facts.helperChoices
+  const chosen = choices.find(choice => choice.size == helper.size) ?? choices[0]
+  const on = helper.size != "off" && chosen.available
+  const pending = on && helper.size != "session" && !kit.facts.helperServed
+  const offered = choices.filter(choice => choice.size != "off").map(choice => helperModel.helperChoiceWords(choice)).join(" \u{b7} ")
+  items.push({ ...configItems.item("helperModel", "Helper model", "helper model local small jobs titles summaries judge compaction engine llama.cpp", "enum", color.paint(helperModel.helperChoiceWords(chosen), helper.size == "off" ? tokens.textSecondary : chosen.available ? tokens.success : tokens.warning)), warning: on ? `${pending ? `starts with the next small job \u{b7} ${chosen.memory ?? ""} \u{b7} ` : ""}${helperModel.helperJobsWords(helper.compaction)}` : `a local model for Mercury's own small jobs whatever the main model \u{b7} ${offered}`, setByYou: helper.size != "off" })
+  const reason = helperModel.HELPER_JOB_WORDS.compactionReason
+  items.push({ ...configItems.item("helperModelCompaction", "Helper model for compaction", "helper model compaction opt-in small model can drop details", "boolean", color.paint(helper.compaction ? `on \u{b7} ${reason}` : `off \u{b7} ${reason}`, helper.compaction ? tokens.warning : tokens.textSecondary)), warning: on ? null : "applies once a helper model is chosen", setByYou: helper.compaction })
   for (const row of kit.facts.providers) {
     items.push(configItems.item(row.id, row.label, `${row.label} provider signed in`, "info", color.paint(row.valueText, row.credentialed ? tokens.success : tokens.textSecondary)))
   }
   const swarmOn = !configItems.isFalse(kit.config, ["swarm", "enabled"])
   items.push({ ...configItems.item("swarm", "Swarm", "swarm live crew board", "boolean", configItems.boolValue(swarmOn, tokens)), warning: "Show crew board messages in the chat. /swarm off hides them for one session. A crewmate starting, parking or finishing always shows.", setByYou: configItems.isSet(kit.config, ["swarm", "enabled"]) })
   return items.concat(Advisor.advisorConfigItems(kit))
+}
+
+function helperValue(size: helperModel.HelperModelSetting, compaction: bool): json.Value {
+  let value: Map<string, json.Value> = new Map()
+  value.set("size", size)
+  value.set("compaction", compaction)
+  return value
 }
 
 function localOf(facts: configItems.ConfigFacts): localDiscovery.LocalModelRecord | null {
@@ -62,6 +78,17 @@ function changeModel(id: string, direction: int, mut s: Config.ConfigState): boo
       const legacy = windows != null && windows.kind == "map" && windows.map.has(localWindow.localSettingBeforeEndpoints(record))
       useConfigWrites.writeSource(s, "global", ["localModelWindows", localWindow.localWindowSettingKey(record)], next != null ? localWindow.settingValue(next) : legacy ? "auto" : null)
       useConfigWrites.recordSet(s, "localModelWindow", `set the local model window for ${record.id} to ${localWindow.localWindowSettingWords(next)}`)
+      return true
+    case "helperModel":
+      const helper = helperModel.settingOf(settings.valueAt(s.config, ["helperModel"]))
+      const size = helperModel.nextHelperModelSetting(helper.size, direction, s.facts.helperChoices)
+      useConfigWrites.writeGlobal(s, "helperModel", helperValue(size, helper.compaction))
+      useConfigWrites.recordSet(s, "helperModel", `set the helper model to ${s.facts.helperChoices.find(choice => choice.size == size)?.label ?? size}`)
+      return true
+    case "helperModelCompaction":
+      const was = helperModel.settingOf(settings.valueAt(s.config, ["helperModel"]))
+      useConfigWrites.writeGlobal(s, "helperModel", helperValue(was.size, !was.compaction))
+      useConfigWrites.recordToggle(s, "helperModelCompaction", `set the helper model for compaction to ${was.compaction ? "off" : "on"}`)
       return true
     case "swarm":
       const swarmOn = !configItems.isFalse(s.config, ["swarm", "enabled"])

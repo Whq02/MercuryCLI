@@ -33,6 +33,8 @@ function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, scr
     sessionMode: sessionModeOf(),
     fanoutCap: crewmateDoctrine.crewmateFanoutCap(),
     apiKeyTail: apiKeyTail(),
+    helperChoices: helperModel.helperModelChoicesFor(route == "local" ? localCatalogue.localRecordFor(model) : null),
+    helperServed: helperModel.readHelperModelState().port != null,
     models: { served: model, seated: false, no1m: factsCapabilities.is1mContextDisabled(), identityShown: mercuryModel.identityShown(), ledger: modelUseLedger.readModelUseLedger() }
   }
 }
