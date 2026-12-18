@@ -313,3 +313,4 @@ src/engine/attachment-shapes/taskStatus.ts -> mercury/integrations/event-hooks/b
 src/engine/attachments/attachments.ts -> mercury/engine/attachments/turnAttachments.qk (folded: today's file only gathers the attachment modules' names; each is reached by its own file here)
 src/engine/compaction-window/operatorMessages.ts -> mercury/engine/compaction/foldLedger.qk (folded: operatorTextOf and steerTextOf over the record's rows, beside the ledger that reads them)
 src/engine/cwdMemo.ts -> mercury/engine/requestContext.qk (folded: the system and user context are kept per working directory in its two maps; differs: no cap of 64 directories)
+src/engine/compaction/postFoldCleanup.ts -> mercury/engine/compaction/postFoldCleanup.qk (after /compact and after a fold inside a turn: the main seat forgets its system and user context, its instruction files and its frozen prompt sections and takes up the bound prefix the kept rows carry; a crewmate only its roster)

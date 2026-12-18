@@ -92,6 +92,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     return refused(chatting, "Error during compaction: the record could not be written")
   }
   foldWarningSuppression.suppressFoldWarning()
+  postFoldCleanup.runPostFoldCleanup("", result.history)
   foldStatusAndRestore.ended("", "landed", clock.now(), "", result.preFoldTokenCount)
   chat.renewed(transcriptReader.past(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), now)
   return processSlashCommand.closed("compact", args, manualFoldDisplayText(max(0, result.handedIn - result.ledger.keptRecordIds.length), result.preFoldTokenCount, result.facts.after, result.ledger.keptRecordIds.length), "user", false, chatting)
