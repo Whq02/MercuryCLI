@@ -144,7 +144,7 @@ function predecessorSockPidOf(entry: string, plane: string): int | null uses fil
 
 function controlConnectPath(): string uses files, shell fails ControlFolder {
   const state = readDaemonState()
-  if (state != null && state.controlSock.startsWith("/") && state.pid > 0 && shell.alive(state.pid)) {
+  if (state != null && paths.isAbsolute(filesPath.style(), state.controlSock) && state.pid > 0 && shell.alive(state.pid)) {
     return state.controlSock
   }
   return controlSockPath()
