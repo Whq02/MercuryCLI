@@ -1,0 +1,130 @@
+const MAX_GATES = 32
+const CACHE_TTL_MS = 5000
+const GATE_ID_RE = regex.compile("^[a-z0-9][a-z0-9-_.]{0,63}$", "i")
+const GATE_SCOPES = ["full-gate", "typecheck", "suite", "proof", "build", "artifact-smoke", "fast", "test", "lint", "check"]
+const QUOTES = regex.compile("[\"']", "")
+
+type DeclaredGate = { id: string, argv: string[], match: regex.Regex | null, scope: string, coverage: string, minRuns: int }
+
+type CacheEntry = { gates: DeclaredGate[], fingerprint: string, at: int }
+
+type GateMatch = { scope: string, coverage: string, gateId: string, minRuns: int }
+
+failure GatesUnreadable { message: string }
+
+let cache: Map<string, CacheEntry> = new Map()
+
+door function cached(cwd: string): CacheEntry | null {
+  return cache.get(cwd)
+}
+
+door function keep(cwd: string, entry: CacheEntry) {
+  cache.set(cwd, entry)
+}
+
+function fingerprintOf(path: string): string | null uses files {
+  const info = files.stat(path) catch {
+    return null
+  }
+  return `${info.modified}:${info.size}`
+}
+
+function parseGates(raw: string): DeclaredGate[] fails GatesUnreadable {
+  let out: DeclaredGate[] = []
+  const parsed = json.parse(raw) catch {
+    fail GatesUnreadable { message: jsonfault.message(raw) ?? "Unexpected end of JSON input" }
+  }
+  const gates = wirecore.at(parsed, "gates")
+  const schema = wirecore.at(parsed, "schema")
+  if (schema == null || schema.kind != "int" || schema.int != 1 || gates == null || gates.kind != "list") {
+    return out
+  }
+  for (const g of gates.list.slice(0, MAX_GATES)) {
+    const id = wirecore.text(g, "id")
+    let argv: string[] = []
+    const given = wirecore.at(g, "argv")
+    if (given != null && given.kind == "list") {
+      for (const a of given.list) {
+        if (a != null && a.kind == "string" && a.string != "") {
+          argv.push(a.string)
+        }
+      }
+    }
+    if (id == "" || !regex.test(GATE_ID_RE, id) || argv.length == 0) {
+      continue
+    }
+    let match: regex.Regex | null = null
+    const pattern = wirecore.text(g, "match")
+    if (pattern != "") {
+      try {
+        match = regex.compile(pattern, "i")
+      } catch (e: regexparse.BadPattern) {
+        fail GatesUnreadable { message: `Invalid regular expression: /${pattern}/i: ${e.reason}` }
+      } catch (e: regexprog.TooBig) {
+        fail GatesUnreadable { message: `Invalid regular expression: /${pattern}/i: Regular expression too large` }
+      }
+    }
+    const scope = wirecore.text(g, "scope")
+    const coverage = wirecore.text(g, "coverage")
+    const runs = wirecore.at(g, "minRuns")
+    out.push({ id, argv, match, scope: GATE_SCOPES.includes(scope) ? scope : "check", coverage: coverage != "" ? coverage : `declared gate ${id}`, minRuns: runs != null && runs.kind == "int" && runs.int > 1 ? min(runs.int, 100) : 1 })
+  }
+  return out
+}
+
+function loadDeclaredGates(cwd: string): DeclaredGate[] uses files, clock fails GatesUnreadable {
+  const now = clock.now()
+  const held = cached(cwd)
+  let winner: string | null = null
+  let fingerprint = ""
+  for (const home of projectConfig.projectConfigDirs(cwd)) {
+    const candidate = paths.join(filesPath.style(), home, "gates.json")
+    const mark = fingerprintOf(candidate)
+    if (mark != null) {
+      winner = candidate
+      fingerprint = mark
+      break
+    }
+  }
+  if (held != null && now - held.at < CACHE_TTL_MS && held.fingerprint == fingerprint) {
+    return held.gates
+  }
+  let gates: DeclaredGate[] = []
+  if (winner != null) {
+    let raw: string | null = null
+    try {
+      raw = files.read(winner)
+    } catch (e: NotFound) {
+    } catch (e: Denied) {
+      fail GatesUnreadable { message: `EACCES: permission denied, open '${winner}'` }
+    }
+    if (raw != null) {
+      gates = parseGates(raw)
+    }
+  }
+  keep(cwd, { gates, fingerprint, at: now })
+  return gates
+}
+
+function segmentCarriesArgv(segment: string, argv: string[]): bool {
+  const hay = regex.replace(QUOTES, segment, "")
+  let from = 0
+  for (const tok of argv) {
+    const at = hay.indexOf(tok, from)
+    if (at == -1) {
+      return false
+    }
+    from = at + tok.length
+  }
+  return true
+}
+
+function matchDeclaredGate(segment: string, cwd: string): GateMatch | null uses files, clock fails GatesUnreadable {
+  for (const gate of loadDeclaredGates(cwd)) {
+    const match = gate.match
+    if (segmentCarriesArgv(segment, gate.argv) || (match != null && regex.test(match, segment))) {
+      return { scope: gate.scope, coverage: gate.coverage, gateId: gate.id, minRuns: gate.minRuns }
+    }
+  }
+  return null
+}
