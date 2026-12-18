@@ -714,6 +714,10 @@ door function notify(text: string) {
   notes.push(text)
 }
 
+door function pendingNotes(): string[] {
+  return notes
+}
+
 door function noted(): string[] {
   const had = notes
   notes = []
