@@ -109,6 +109,9 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     return reply
   }
   if (target.wire == "anthropic" && fault != null && fault.kind != "cut_off" && !overflowed(target, fault)) {
+    if ((fault.status ?? 0) == 429) {
+      catalogueOnDemand.readCataloguesForOtherFamilies("anthropic")
+    }
     anthropicLimits.extractQuotaStatusFromError(fault, clock.now())
     reply.fault = { ...fault, message: apiErrorRows.getAssistantMessageFromError(fault, request.model, processState.getIsNonInteractiveSession(), clock.now()).content }
     return reply

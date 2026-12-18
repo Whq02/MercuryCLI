@@ -374,3 +374,10 @@ src/models/roads/provider-usage/zai.ts -> mercury/models/roads/provider-usage/pr
 src/models/roads/zen/zenResponsesTransport.ts -> mercury/models/roads/zen/zenResponsesTransport.qk (the system text: a developer message and the session reminder before the input on an after-input model, else instructions; the body and the replayed items are wires/responses.qk's proxy family)
 src/models/roads/toolRules.ts -> mercury/models/roads/toolRules.qk (settlesOnCall on a Gemini plan sign-in fails NotYet until the Gemini road's accounts are in; the named-choice verdict rides SettledChoice.why instead of a report callback)
 src/models/roads/anthropic/strictTools.ts -> mercury/models/roads/anthropic/strictTools.qk (an ask's held flag, sent counts and resend live in door memory keyed by seat and tool; strictReport reads them for the crewmate's result file)
+src/models/roads/anthropic/anthropicWire.ts -> mercury/wires/anthropic.qk (folded: the body these types describe is written there; output_config.format and tool_choice wait for a request that asks them)
+src/models/roads/anthropic/connectorText.ts -> mercury/wires/anthropic.qk (folded: a type in the block union the wire reads)
+src/models/roads/anthropic/anthropicBilling.ts -> mercury/screen/messages/AssistantTextMessage.qk (folded: ANTHROPIC_BILLING_PAGE)
+src/models/roads/anthropic/index.ts -> not needed: re-exports
+src/models/roads/anthropic/signInRoad.ts -> mercury/signin.qk (folded: a signed-in Claude road is the anthropicClient.Road of kind claude that signin.road gives when no key is typed)
+src/models/roads/anthropic/anthropicStream.ts -> mercury/transport/driver.qk (folded with mercury/wires/anthropic.qk: the SSE frames are read there and an error event is a fault)
+src/models/roads/anthropic/stream-core/requestFailed.ts -> mercury/engine/requests/withRetry.qk (folded: the refusal words from apiErrorRows.getAssistantMessageFromError, and a 429 reads the other families' catalogues first)
