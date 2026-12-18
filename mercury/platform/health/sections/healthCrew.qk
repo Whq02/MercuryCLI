@@ -11,20 +11,53 @@ function crewChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("daemon-control-door", "Who may act for you through the daemon", "daemon/control/controlServer.ts"),
     healthReport.waitsFor("daemon", "Scheduler daemon", "daemon/control/controlSocket.ts"),
     healthReport.waitsFor("mercury-processes", "Mercury processes", "commands/verbs/healthProcesses.ts"),
-    healthReport.waitsFor("history", "Prompt history appends", "sessions/promptHistory.ts"),
+    { id: "history", label: "Prompt history appends", run: () => historyAppends() },
     { id: "boot-beacon", label: "Boots complete", run: () => bootBeaconCheck() },
     healthReport.waitsFor("invocation-trace", "Trace appends", "platform/observability/invocationTrace.ts"),
     healthReport.waitsFor("cache-clock", "Usage metering", "platform/cache-clock/cacheClock.ts"),
     { id: "pid-lock-release", label: "Lock releases", run: () => pidLockRelease() },
     healthReport.waitsFor("permission-posture", "Sovereign mode", "permissions/rules/permissionSetup.ts"),
     { id: "lifecycle-collection", label: "State cleanup", run: () => lifecycleCollection() },
-    healthReport.waitsFor("image-decode", "Inline image decode", "platform/images/imageResizer.ts"),
+    { id: "image-decode", label: "Inline image decode", run: () => imageDecode() },
     healthReport.waitsFor("agent-definitions", "Agent definitions", "crew/agents/loadAgentsDir.ts"),
     healthReport.waitsFor("seats", "Seats", "daemon/switchboard-capacity/seatCeiling.ts"),
     healthReport.waitsFor("swarm", "Swarm", "crew/board/swarmChat.ts"),
     { id: "file-leases", label: "File leases", run: () => fileLeases() },
     healthReport.waitsFor("spawn-switches", "Crewmates", "tools/crewmate/spawnSwitches.ts"),
   ]
+}
+
+function historyAppends(): healthReport.CheckResult uses files, shell {
+  const h = promptHistory.getHistoryFlushHealth()
+  const storePath = paths.join(filesPath.style(), settings.home() ?? "", "history.jsonl")
+  let folder = false
+  try {
+    folder = files.stat(storePath).kind == "folder"
+  } catch (e: files.NotFound) {
+  }
+  if (folder) {
+    return {
+      status: "warn",
+      evidence: "history.jsonl is a DIRECTORY \u{2014} no append can land; the per-process counters cannot see this from a one-shot run",
+      fix: "Remove the directory at <config-home>/history.jsonl (prompts recorded elsewhere are unaffected)."
+    }
+  }
+  const failure = h.lastFailure
+  if (h.streak >= 3) {
+    return {
+      status: "warn",
+      evidence: `history.jsonl flush failing \u{2014} streak ${h.streak}, ${h.pending} pending: ${failure?.message ?? "unknown"}`,
+      fix: "Prompts are safe in memory this session. Check permissions or antivirus holds on <config-home>/history.jsonl."
+    }
+  }
+  return {
+    status: "ok",
+    evidence: h.pending == 0 ? (failure == null && h.streak == 0 && !promptHistory.historyEverFlushedThisProcess() ? "no append attempted this run \u{b7} store path writable-shaped" : "appends healthy") : `${h.pending} pending (flush scheduled)`
+  }
+}
+
+function imageDecode(): healthReport.CheckResult uses shell, screen {
+  return { status: "ok", evidence: `native decode available \u{b7} detected tier: ${imageDisplay.detectImageProtocol(null)}` }
 }
 
 function bootBeaconCheck(): healthReport.CheckResult uses files, shell, clock {

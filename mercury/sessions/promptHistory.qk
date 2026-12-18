@@ -1,3 +1,7 @@
+type HistoryFlushFailure = { at: int, message: string }
+
+type HistoryFlushHealth = { pending: int, streak: int, lastFailure: HistoryFlushFailure | null }
+
 const INLINE_PASTE_MAX_CHARS = 1024
 const READ_WINDOW = 100
 const FLUSH_RETRY_DELAY_MS = 500
@@ -27,6 +31,7 @@ let readTo = 0
 let flushFailureStreak = 0
 let retryAt = 0
 let everFlushed = false
+let lastFailure: HistoryFlushFailure | null = null
 
 function historyFilePath(folder: string, windows: bool): string {
   return windows ? `${folder}\\history.jsonl` : `${folder}/history.jsonl`
@@ -40,6 +45,10 @@ door function opened(folder: string, root: string, id: string) {
 
 door function historyHome(): string {
   return home
+}
+
+door function getHistoryFlushHealth(): HistoryFlushHealth {
+  return { pending: pendingEntries.length, streak: flushFailureStreak, lastFailure }
 }
 
 door function historyEverFlushedThisProcess(): bool {
@@ -186,7 +195,9 @@ door function settle(now: int): bool uses files {
       flushFailureStreak = 0
       everFlushed = true
       compacted = compactHistoryIfOversized(path)
-    } catch {
+      lastFailure = null
+    } catch (e) {
+      lastFailure = { at: now, message: `${e}` }
       flushFailureStreak += 1
       retryAt = now + FLUSH_RETRY_DELAY_MS
     }
