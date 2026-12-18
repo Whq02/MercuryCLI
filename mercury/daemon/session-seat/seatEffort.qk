@@ -1,0 +1,91 @@
+function parkEffort(rec: concourseRecord.ConcourseWorkerRecordV1, effort: string | null) uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const w = workers.get(rec.runnerId)
+    if (w != null && w.endedAt == null) {
+      workers.set(rec.runnerId, { ...w, pendingEffort: effort == null || w.effort == effort ? null : effort })
+    }
+    return workers
+  })
+}
+
+function landEffort(rec: concourseRecord.ConcourseWorkerRecordV1, effort: string) uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("setEffort")} applied: ${rec.runnerId} \u{2192} ${effort}`)
+  roster.patchSeatEffort(rec.runnerId, effort)
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const w = workers.get(rec.runnerId)
+    if (w != null && w.endedAt == null) {
+      workers.set(rec.runnerId, { ...w, effort, pendingEffort: null })
+    }
+    return workers
+  })
+  seatFacts.publishSeatFacts(rec.runnerId)
+  seatFacts.requestSessionFacts(rec.runnerId, true)
+}
+
+function forwardEffort(rec: concourseRecord.ConcourseWorkerRecordV1, effort: string, parked: bool): seatDoor.SeatVerbOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const queued: seatDoor.SeatVerbOutcome = { outcome: "queued", detail: `${effort} applies when this turn ends`, respawned: false }
+  const action = sessionVerbs.daemonAction("setEffort")
+  if (!roster.door(rec.runnerId) || runnerConnection.closed(rec.runnerId)) {
+    return parked ? queued : { outcome: "refused", detail: seatDoor.NO_DOOR_DETAIL, respawned: false }
+  }
+  let params: Map<string, json.Value> = new Map()
+  params.set("effort", { kind: "string", string: effort })
+  const id = runnerConnection.send(rec.runnerId, sessionVerbs.runnerName("setEffort"), { kind: "map", map: params })
+  let seat = seatState.seatOf(rec.runnerId)
+  seat.heldEffort = { requestId: id, value: effort }
+  seatState.putSeat(seat)
+  const reply = seatDoor.awaitSeat(rec.runnerId, id, sessionVerbs.runnerName("setEffort"), action, seatDoor.SEAT_VERB_ANSWER_DEADLINE_MS)
+  if (seatDoor.runnerAnswered(reply)) {
+    seatFacts.requestSessionFacts(rec.runnerId, true)
+  }
+  const word = seatDoor.seatVerbAnswerOf(reply)
+  if (reply.ok && word.at == "turn_end") {
+    if (!parked) {
+      parkEffort(rec, effort)
+      seatFacts.publishSeatFacts(rec.runnerId)
+    }
+    debugLog.logForDebugging(`[daemon] seat ${action} held by the runner for its turn boundary: ${rec.runnerId} \u{2192} ${effort}`, "debug")
+    return queued
+  }
+  seat = seatState.seatOf(rec.runnerId)
+  const heldEffort = seat.heldEffort
+  if (heldEffort != null && heldEffort.requestId == id) {
+    seat.heldEffort = null
+    seatState.putSeat(seat)
+  }
+  if (!reply.ok && !word.silent) {
+    if (parked) {
+      parkEffort(rec, null)
+      seatFacts.publishSeatFacts(rec.runnerId)
+    }
+    return { outcome: "refused", detail: word.refused, respawned: false }
+  }
+  if (word.silent && parked) {
+    return queued
+  }
+  landEffort(rec, effort)
+  return { outcome: "applied", detail: `${rec.runnerId} \u{2192} ${effort}`, respawned: false }
+}
+
+function setSessionEffort(sessionId: string, asked: string): seatDoor.SeatVerbOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const effort = effortLadder.normalizeEffortLevelString(asked)
+  if (effort == null) {
+    return { outcome: "refused", detail: `unknown effort '${asked}' \u{2014} the levels are ${effortLadder.EFFORT_LEVELS.join(" | ")}`, respawned: false }
+  }
+  const rec = seatState.liveRecordBySession(sessionId)
+  if (rec == null) {
+    return { outcome: "refused", detail: "unknown-session: no live worker record owns this session", respawned: false }
+  }
+  if (rec.effort == effort && rec.pendingEffort == null) {
+    return { outcome: "noop", detail: `already on ${effort}`, respawned: false }
+  }
+  const parked = seatState.seatBusyForSwitch(rec.runnerId)
+  if (parked) {
+    parkEffort(rec, effort)
+    daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("setEffort")} parked (the session is mid-turn): ${rec.runnerId} \u{2192} ${effort}`)
+    seatFacts.publishSeatFacts(rec.runnerId)
+  }
+  return forwardEffort(rec, effort, parked)
+}

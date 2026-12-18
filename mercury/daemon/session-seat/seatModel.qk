@@ -1,0 +1,184 @@
+failure NotYet { asked: string }
+
+function parkModel(rec: concourseRecord.ConcourseWorkerRecordV1, model: string) uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const w = workers.get(rec.runnerId)
+    if (w != null && w.endedAt == null) {
+      workers.set(rec.runnerId, { ...w, pendingModelKey: w.modelKey == model ? null : model })
+    }
+    return workers
+  })
+}
+
+function unparkModel(rec: concourseRecord.ConcourseWorkerRecordV1) uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const w = workers.get(rec.runnerId)
+    if (w != null && w.endedAt == null) {
+      workers.set(rec.runnerId, { ...w, pendingModelKey: null })
+    }
+    return workers
+  })
+}
+
+function signOutsOf(model: string): int | null uses files, shell, secrets fails NotYet {
+  try {
+    return providerUsage.choiceSignOuts(model)
+  } catch (e: providerUsage.NotYet) {
+    fail NotYet { asked: e.asked }
+  }
+}
+
+function stampOnRecord(rec: concourseRecord.ConcourseWorkerRecordV1, model: string, signOuts: int | null) uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const w = workers.get(rec.runnerId)
+    if (w != null && w.endedAt == null) {
+      workers.set(rec.runnerId, { ...concourseRecord.stampModelChoice(w, model, signOuts), pendingModelKey: null })
+    }
+    return workers
+  })
+}
+
+function landModel(rec: concourseRecord.ConcourseWorkerRecordV1, model: string, settle: bool, served: string | null) uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("setModel")} applied: ${rec.runnerId} \u{2192} ${model}`)
+  const signOuts = signOutsOf(model)
+  let seat = seatState.seatOf(rec.runnerId)
+  const answer = seat.lastAnswer
+  const before = answer != null && answer.kind == "map" ? answer.map.get("model") : null
+  if (settle) {
+    const effective = before != null ? wirecore.text(before, "effective") : ""
+    seat.lastModelSettle = { from: effective == "" ? rec.modelKey : effective, to: model, atMs: clock.now() }
+  }
+  if (answer != null && answer.kind == "map") {
+    let fields = answer.map
+    let now: Map<string, json.Value> = new Map()
+    now.set("effective", { kind: "string", string: served ?? model })
+    now.set("setting", { kind: "string", string: model })
+    fields.set("model", { kind: "map", map: now })
+    seat.lastAnswer = { kind: "map", map: fields }
+  }
+  seatState.putSeat(seat)
+  roster.patchSeatModel(rec.runnerId, model, signOuts)
+  stampOnRecord(rec, model, signOuts)
+  seatFacts.publishSeatFacts(rec.runnerId)
+}
+
+function clockOf(atMs: int): string {
+  return (dates.format(atMs) ?? "").slice(11, 16)
+}
+
+function goneRunnerWords(rec: concourseRecord.ConcourseWorkerRecordV1, outcome: string | null): string {
+  const crash = rec.crash
+  if (crash != null) {
+    let head = crash.reason
+    const resumed = head.indexOf(" \u{b7} resumed")
+    if (resumed >= 0) {
+      head = head.slice(0, resumed)
+    }
+    const dash = head.indexOf(" \u{2014} ")
+    if (dash >= 0) {
+      head = head.slice(0, dash)
+    }
+    return `the runner had exited at ${clockOf(crash.at)} (${head})`
+  }
+  if (outcome == "killed") {
+    return "the runner had been cut (the stop)"
+  }
+  return "the runner had exited"
+}
+
+function liveSwitchReceipt(rec: concourseRecord.ConcourseWorkerRecordV1, model: string): string uses files, shell {
+  const plain = `${rec.runnerId} \u{2192} ${model}`
+  const now = seatState.liveRecordByShort(rec.runnerId) ?? rec
+  return now.crash == null ? plain : `${goneRunnerWords(now, null)} and is back \u{2014} ${plain}`
+}
+
+function respawnOnModel(rec: concourseRecord.ConcourseWorkerRecordV1, model: string): seatDoor.SeatVerbOutcome uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  const row = roster.list().find(j => j.short == rec.runnerId)
+  const validated = workerModels.validateWorkerModelChoice(model, "session")
+  if (!validated.ok) {
+    return { outcome: "refused", detail: `${goneRunnerWords(rec, row?.outcome)} and cannot restart on ${model}: ${admit.modelRefusalWords(validated)}`, respawned: false }
+  }
+  const name = engineModel.getMarketingNameForModel(model) ?? model
+  if (row != null && row.outcome == null && row.state == "spawning") {
+    const signOuts = signOutsOf(model)
+    roster.patchSeatModel(rec.runnerId, model, signOuts)
+    stampOnRecord(rec, model, signOuts)
+    const receipt = `${goneRunnerWords(rec, row.outcome)} \u{2014} restarting on ${name}`
+    daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("setModel")} rides the respawn: ${rec.runnerId} \u{2192} ${model} (${receipt})`)
+    seatFacts.publishSeatFacts(rec.runnerId)
+    return { outcome: "applied", detail: receipt, respawned: true }
+  }
+  fail NotYet { asked: "restarting a session's runner on another model (waits for daemon/concourse-workers/revive)" }
+}
+
+function forwardModel(rec: concourseRecord.ConcourseWorkerRecordV1, model: string, parked: bool, settle: bool, words: string | null, replacedDefault: string | null): seatDoor.SeatVerbOutcome uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  const queued: seatDoor.SeatVerbOutcome = { outcome: "queued", detail: `${model} applies when this turn ends`, respawned: false }
+  const action = sessionVerbs.daemonAction("setModel")
+  if (!roster.door(rec.runnerId) || runnerConnection.closed(rec.runnerId)) {
+    return parked ? queued : respawnOnModel(rec, model)
+  }
+  let params: Map<string, json.Value> = new Map()
+  params.set("model", { kind: "string", string: model })
+  if (words != null) {
+    params.set("words", { kind: "string", string: words })
+  }
+  if (replacedDefault != null) {
+    params.set("replaced_default", { kind: "string", string: replacedDefault })
+  }
+  const id = runnerConnection.send(rec.runnerId, sessionVerbs.runnerName("setModel"), { kind: "map", map: params })
+  let seat = seatState.seatOf(rec.runnerId)
+  seat.heldModel = { requestId: id, value: model }
+  seatState.putSeat(seat)
+  const reply = seatDoor.awaitSeat(rec.runnerId, id, sessionVerbs.runnerName("setModel"), action, seatDoor.SEAT_VERB_ANSWER_DEADLINE_MS)
+  if (seatDoor.runnerAnswered(reply)) {
+    seatFacts.requestSessionFacts(rec.runnerId, true)
+  }
+  const word = seatDoor.seatVerbAnswerOf(reply)
+  if (reply.ok && word.at == "turn_end") {
+    if (!parked) {
+      parkModel(rec, model)
+      seatFacts.publishSeatFacts(rec.runnerId)
+    }
+    debugLog.logForDebugging(`[daemon] seat ${action} held by the runner for its turn boundary: ${rec.runnerId} \u{2192} ${model}`, "debug")
+    return queued
+  }
+  seat = seatState.seatOf(rec.runnerId)
+  const heldModel = seat.heldModel
+  if (heldModel != null && heldModel.requestId == id) {
+    seat.heldModel = null
+    seatState.putSeat(seat)
+  }
+  if (!reply.ok && !word.silent) {
+    if (parked) {
+      unparkModel(rec)
+      seatFacts.publishSeatFacts(rec.runnerId)
+    }
+    return { outcome: "refused", detail: word.refused, respawned: false }
+  }
+  if (word.silent && parked) {
+    return queued
+  }
+  landModel(rec, model, reply.ok && settle, reply.ok && word.model != "" ? word.model : null)
+  return { outcome: "applied", detail: liveSwitchReceipt(rec, model), respawned: false }
+}
+
+function setSessionModel(sessionId: string, model: string, words: string | null, replacedDefault: string | null): seatDoor.SeatVerbOutcome uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  const rec = seatState.liveRecordBySession(sessionId)
+  if (rec == null) {
+    return { outcome: "refused", detail: "unknown-session: no live worker record owns this session", respawned: false }
+  }
+  if (rec.modelKey == model && rec.modelSignOuts == signOutsOf(model) && rec.pendingModelKey == null) {
+    return { outcome: "noop", detail: `already on ${model}`, respawned: false }
+  }
+  const gone = rec.pid != null && !workerIdentity.workerPidAlive(rec)
+  const parked = !gone && seatState.seatBusyForSwitch(rec.runnerId)
+  if (parked) {
+    parkModel(rec, model)
+    daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("setModel")} parked (the session is mid-turn): ${rec.runnerId} \u{2192} ${model}`)
+    seatFacts.publishSeatFacts(rec.runnerId)
+  }
+  return forwardModel(rec, model, parked, false, words, replacedDefault)
+}
