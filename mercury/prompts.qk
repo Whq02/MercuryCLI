@@ -4222,3 +4222,7 @@ function testMapMoreSelectedNothing(n: int): string { return `${n} more of its t
 function impactImportsScanCut(limit: int, more: int): string { return `imports were read in the first ${limit} files that the tests reach; ${more} more were not read` }
 function impactImportsUnparsed(count: int, list: string): string { return `imports could not be parsed in ${count} file(s): ${list}` }
 function impactImportChainsCut(limit: int): string { return `import chains were checked through ${limit} files; chains beyond them were dropped` }
+
+const CREWMATE_COMPUTER_REFUSAL = "the Computer tool drives the operator's own screen; a crewmate never carries it in this release \u{2014} the main session does"
+
+const HEADLESS_COMPUTER_REFUSAL = "the Computer tool drives the screen of an interactive session; this headless run has no operator at the screen \u{2014} open an interactive session to use Computer; this run cannot take the desktop"
