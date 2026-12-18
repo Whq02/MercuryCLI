@@ -2,6 +2,8 @@ failure DiskSpace { needBytes: int, freeBytes: int }
 
 const JOIN_MARGIN = 1073741824
 const VARIANT_NAME = regex.compile("\\A[a-z0-9]+\\z", "")
+const ZIP_ENTRY_LIMIT = 2147483648
+const ZIP_TOTAL_LIMIT = 4294967296
 const SD_REPO = "https://github.com/leejet/stable-diffusion.cpp.git"
 
 type Options = { variant: string | null }
@@ -119,76 +121,41 @@ function joinModel(root: string, model: mediaCatalogue.MediaModel, data: mediaCa
   }
 }
 
-function lastLine(tail: string): string {
-  const lines = tail.split("\n").map(line => line.trim()).filter(line => line != "")
-  return lines.length > 0 ? lines[lines.length - 1] : ""
-}
-
-function ran(command: string[], env: Map<string, string> | null) uses files, shell, screen fails mediaSettings.MediaFailed {
-  const done = shell.run(command, { env: env ?? subprocessEnv.subprocessEnv(false) }) catch {
-    e => fail failed(prompts.mediaSpawnFailed(command[0]))
+function unpack(archive: string, dir: string) uses files, shell, clock, random, screen fails mediaSettings.MediaFailed {
+  const data = files.read(archive) catch {
+    e => fail failed(prompts.mediaDenied("open", archive))
   }
-  if (done.stderr != "") {
-    screen.error(done.stderr)
+  const entries = zip.unzipFile(data, { maxEntryBytes: ZIP_ENTRY_LIMIT, maxTotalBytes: ZIP_TOTAL_LIMIT }) catch (e: zip.ZipRefused) {
+    fail failed(prompts.mediaUnpackFailed(paths.basename(filesPath.style(), archive), e.message))
   }
-  if (done.code != 0) {
-    const last = lastLine(done.stderr.slice(math.max(0, done.stderr.length - 4096)))
-    fail failed(`${paths.basename(filesPath.style(), command[0])} exited ${done.code}${last != "" ? `: ${last}` : ""}`)
-  }
-}
-
-function windowsTar(): string | null uses files, shell {
-  let folders: string[] = []
-  const system = shell.env("SystemRoot") ?? shell.env("windir")
-  if (system != null) {
-    folders.push(joined(system ?? "", "System32"))
-  }
-  for (const folder of (shell.env("PATH") ?? "").split(";")) {
-    if (folder != "") {
-      folders.push(folder)
+  const modes = zip.parseZipModes(data)
+  const style = filesPath.style()
+  for (const entry of entries) {
+    const parts = entry.name.split("/").filter(part => part != "" && part != ".")
+    if (parts.length == 0 || parts.includes("..") || entry.name.startsWith("/")) {
+      continue
+    }
+    let target = dir
+    for (const part of parts) {
+      target = paths.join(style, target, part)
+    }
+    if (entry.name.endsWith("/")) {
+      folders.make(target) catch {
+        e => fail failed(prompts.mediaDenied("mkdir", target))
+      }
+      continue
+    }
+    folders.make(paths.dirname(style, target)) catch {
+      e => fail failed(prompts.mediaDenied("mkdir", target))
+    }
+    files.write(target, entry.bytes) catch {
+      e => fail failed(prompts.mediaDenied("open", target))
+    }
+    const mode = modes.get(entry.name)
+    if (mode != null) {
+      files.chmod(target, (mode ?? 0) & 511) catch {}
     }
   }
-  for (const folder of folders) {
-    const candidate = joined(folder, "tar.exe")
-    if (sizeOf(candidate) >= 0) {
-      return candidate
-    }
-  }
-  return null
-}
-
-function psQuote(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`
-}
-
-function utf16Base64(value: string): string {
-  let bytes: int[] = []
-  for (let i = 0; i < value.length; i += 1) {
-    const unit = value.charCodeAt(i)
-    bytes.push(unit & 255)
-    bytes.push(unit >> 8)
-  }
-  return mediaBytes.base64Of(String.fromCharCode(...bytes))
-}
-
-function unpack(archive: string, dir: string) uses files, shell, screen fails mediaSettings.MediaFailed {
-  if (files.system() != "windows") {
-    ran(["unzip", "-q", "-o", archive, "-d", dir], null)
-    return
-  }
-  const tar = windowsTar()
-  if (tar != null) {
-    ran([tar ?? "", "-xf", archive, "-C", dir], null)
-    return
-  }
-  const script = `$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\ntry { Expand-Archive -LiteralPath ${psQuote(archive)} -DestinationPath ${psQuote(dir)} -Force } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }\n`
-  let env: Map<string, string> = new Map()
-  for (const [key, value] of subprocessEnv.subprocessEnv(false)) {
-    if (key.toLowerCase() != "psmodulepath") {
-      env.set(key, value)
-    }
-  }
-  ran(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", utf16Base64(script)], env)
 }
 
 function runBuild(command: string[], cwd: string, log: string) uses files, shell fails mediaSettings.MediaFailed {

@@ -2601,6 +2601,7 @@ function mediaInvalidArguments(tool: string, issues: string): string { return `M
 function mediaToolMissing(tool: string): string { return `MCP error -32602: Tool ${tool} not found` }
 const MEDIA_UNKNOWN_DEFAULT = "Unknown model for this kind. Choose one from media_models."
 const MEDIA_GIVE_PROMPT = "Give a prompt."
+function mediaUnpackFailed(archive: string, why: string): string { return `${archive} could not be unpacked (${why})` }
 function mediaMinimaxLicense(license: string): string { return `${license} \u{b7} Separate licence required in the US, EU, UK and South Korea. Commercial use in applicable territories requires MiniMax H3 attribution; above US$20 million yearly revenue requires written authorisation. https://platform.minimax.io/h3-license` }
 const MEDIA_CHOOSE_CATALOGUE = "Choose a model from the catalogue."
 const MEDIA_ADD_LOCAL_FILES = "Add local model files to the models folder, then reopen /imagesetup."
