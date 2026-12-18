@@ -34,7 +34,8 @@ function joined(record: string, selector: string) uses files, shell, clock, rand
   mnemeMaintenance.scheduleMnemeMaintenance("boot")
 }
 
-function left(record: string, status: int) uses files, clock {
+function left(record: string, status: int) uses files, shell, clock, random {
+  transcriptsWriter.restamp(record, clock.now())
   lineage.close(status, transcriptReader.past(record).title, clock.now())
 }
 

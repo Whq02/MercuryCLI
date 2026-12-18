@@ -264,6 +264,25 @@ function recordsOf(record: string, text: string, line: string): string[] uses fi
       fields.set("rules", json.parse(json.stringify(note.rules)))
       fields.set("sessionId", tail.sessionId)
       out.push(encoded(tail, meta("rules", fields), now))
+    case "restamp":
+      if (note.lastPrompt != "") {
+        let fields: Map<string, json.Value> = new Map()
+        fields.set("lastPrompt", note.lastPrompt)
+        fields.set("sessionId", tail.sessionId)
+        out.push(encoded(tail, meta("last-prompt", fields), now))
+      }
+      if (note.title != "") {
+        let fields: Map<string, json.Value> = new Map()
+        fields.set("customTitle", note.title)
+        fields.set("sessionId", tail.sessionId)
+        out.push(encoded(tail, meta("custom-title", fields), now))
+      }
+      if (note.agentName != "") {
+        let fields: Map<string, json.Value> = new Map()
+        fields.set("agentName", note.agentName)
+        fields.set("sessionId", tail.sessionId)
+        out.push(encoded(tail, meta("agent-name", fields), now))
+      }
     case "fileHistory":
       let fields: Map<string, json.Value> = new Map()
       fields.set("messageId", note.messageId)
@@ -576,4 +595,33 @@ function forkRecord(record: string, sessionId: string): string | null uses files
   }
   files.chmod(path, 0o600) catch { }
   return path
+}
+
+function restamp(record: string, now: int) uses files, shell, clock, random {
+  const whole = files.read(record) catch {
+    return
+  }
+  const lastPrompt = lastMeta(whole, "last-prompt", "lastPrompt")
+  const title = lastMeta(whole, "custom-title", "customTitle")
+  const agentName = lastMeta(whole, "agent-name", "agentName")
+  if (lastPrompt == "" && title == "" && agentName == "") {
+    return
+  }
+  let out: string[] = [`{"kind":"restamp","at":${now}`]
+  text("lastPrompt", lastPrompt, out)
+  text("title", title, out)
+  text("agentName", agentName, out)
+  out.push("}")
+  kept(record, out.join(""))
+}
+
+function lastMeta(whole: string, metaKind: string, field: string): string {
+  const lines = whole.split("\n")
+  const mark = `"metaKind":"${metaKind}"`
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (lines[i].includes(mark)) {
+      return sessionStoragePortable.extractLastJsonStringField(lines[i], field) ?? ""
+    }
+  }
+  return ""
 }
