@@ -29,10 +29,6 @@ function crewmateNextTurnWords(model: string | null, effort: string | null): str
   return words.length == 0 ? "" : ` \u{2192} ${words.join(" \u{b7} ")} next turn`
 }
 
-function crewmateThinkingKeyWords(name: string, key: string): string {
-  return `thinking stays as ${name} was spawned; /effort at ${name} sets its effort; ${key} is ${LEAD_ROW_NAME}'s \u{2014} press it from the Lead`
-}
-
 function crewmateFoldNothingWords(name: string, line: string): string {
   return `${name} \u{2014} the crew view's /compact folded nothing: ${line}`
 }
