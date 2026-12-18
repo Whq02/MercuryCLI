@@ -325,10 +325,10 @@ function dial(at: Target, r: Request, whole: bool): Held uses network fails Unre
     body = sent
   }
   if (!at.secure) {
-    if (httpwire.local(at.port, r.method, at.path, headers, body) == null) {
+    if (httpwire.frame(`${at.host}:${at.port}`, r.method, at.path, headers, body) == null) {
       fail Untrusted { host: at.host, reason: refusal(r.method, at.path) }
     }
-    let c = loophttp.request(at.port, r.method, at.path, headers, body, limit)
+    let c = loophttp.reach(at.host, at.port, r.method, at.path, headers, body, limit)
     c.raw = true
     if (whole) {
       c.deadline = c.began + limit
@@ -432,10 +432,7 @@ function target(url: string): Target fails Unreachable | Untrusted {
     fail Unreachable { host: authority }
   }
   const host = !secure && named == "localhost" ? "127.0.0.1" : named
-  if (!secure && host != "127.0.0.1") {
-    fail Untrusted { host, reason: "plain http reaches only this machine" }
-  }
-  const canonical = secure ? certnames.host(host) : host
+  const canonical = secure ? certnames.host(host) : httpwire.address(host) < 0 ? null : host
   if (canonical == null) {
     fail Unreachable { host: authority }
   }
@@ -454,7 +451,7 @@ function target(url: string): Target fails Unreachable | Untrusted {
 }
 
 function refusal(method: string, path: string): string {
-  return `HTTP/1.1 cannot carry this ${method} ${path}: use GET or DELETE without a body, or POST, and leave Host, Content-Length, Transfer-Encoding, Connection and credentials for this machine to the library`
+  return `HTTP/1.1 cannot carry this ${method} ${path}: use GET or DELETE without a body, or POST, and leave Host, Content-Length, Transfer-Encoding and Connection to the library`
 }
 
 function timeout(r: Request): int {
