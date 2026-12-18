@@ -152,3 +152,6 @@ src/engine/attachments/toolAndServerDeltas.ts -> mercury/engine/attachments/turn
 src/engine/notifications/notificationQueue.ts -> mercury/engine/notifications/notificationQueue.qk
 src/engine/loop/turn/modelReply.ts -> mercury/engine/loop/turn/modelReply.qk (the stream, its chant trim and Esc are agentLoop's and readStream's here; a refused call is read from the reply's call parts, so collectRefusedToolCalls has no stamped messages to gather)
 src/engine/tool-dispatch/toolNameDisplay.ts -> mercury/engine/tool-dispatch/toolNameDisplay.qk
+src/engine/messages/apiViewRows.ts -> mercury/engine/messages/apiPlan.qk (the turn boundary after loaded tools; the wire writes the admission record in place of the references)
+src/engine/messages/apiPlan.ts -> mercury/engine/messages/apiPlan.qk
+src/engine/messages/attachmentText.ts -> mercury/engine/messages/attachmentText.qk

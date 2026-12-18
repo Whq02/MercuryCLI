@@ -161,8 +161,9 @@ function wire(part: dialog.Part, role: string, leading: bool, mark: string, defe
         }
         out.push("]")
       } else if (references.length > 0) {
-        out.push(",\"content\":")
+        out.push(",\"content\":[{\"type\":\"text\",\"text\":")
         json.quote(deferral == "" ? prompts.STRIPPED_ADMISSION_RECORD_TEXT : prompts.admissionRecordText(references, deferral == "text-append"), out)
+        out.push("}]")
       } else if (blocks.length > 0) {
         out.push(",\"content\":[")
         for (let i = 0; i < blocks.length; i += 1) {

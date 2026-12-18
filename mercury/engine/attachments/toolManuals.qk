@@ -14,7 +14,7 @@ function deliveredHeads(history: dialog.Turn[]): string[] {
   return heads
 }
 
-function getToolManualAttachments(history: dialog.Turn[], offered: dialog.Tool[], selected: string[] | null): contextCapsule.Raw[] uses files, shell {
+function getToolManualAttachments(history: dialog.Turn[], selected: string[] | null): contextCapsule.Raw[] uses files, shell {
   const messages = afterFoldBoundary(history)
   let names = selected ?? toolSearch.extractDiscoveredToolNames(messages)
   if (selected == null) {
@@ -29,12 +29,8 @@ function getToolManualAttachments(history: dialog.Turn[], offered: dialog.Tool[]
     }
   }
   const delivered = deliveredHeads(messages)
-  let offeredNames: string[] = []
-  for (const t of offered) {
-    offeredNames.push(t.name)
-  }
   let attachments: contextCapsule.Raw[] = []
-  for (const t of tools.records(offeredNames)) {
+  for (const t of tools.all()) {
     const manual = t.manual
     const head = prompts.toolManualHead(t.name)
     if (manual == null || !names.includes(t.name) || delivered.includes(head)) {

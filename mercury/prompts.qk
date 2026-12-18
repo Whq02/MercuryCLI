@@ -3467,3 +3467,4 @@ function documentDuplicateFootnote(id: string): string { return `Duplicate footn
 const DOCUMENT_BROWSER_DISABLED = "Browser rendering is disabled (MERCURY_BROWSER=0)"
 const DOCUMENT_PRINT_HALTED = "This operation was aborted"
 const DOCUMENT_PRINT_TIMEOUT = "Navigation timeout of 30000 ms exceeded"
+const TOOL_REFERENCE_TURN_BOUNDARY = "Tool loaded."
