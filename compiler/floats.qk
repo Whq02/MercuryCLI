@@ -23,6 +23,21 @@ function place(t: schema.Tree, b: schema.Table, id: int, expected: int): int {
   return -1
 }
 
+function keep(t: schema.Tree, mut b: schema.Table) {
+  if (b.error == "" || b.misfit < 0) {
+    return
+  }
+  const site = place(t, b, b.misfit, b.wanted)
+  if (site >= 0 && !t.floated.has(site)) {
+    if (!b.floating.has(site)) {
+      b.floating.set(site, t.nodes[b.misfit].tok)
+    }
+    b.error = ""
+    b.misfit = -1
+    b.wanted = 0
+  }
+}
+
 function into(t: schema.Tree, id: int, expected: string, actual: string): int {
   const k = slot(expected, actual)
   const parent = k < 0 ? -1 : owner(t, id)
