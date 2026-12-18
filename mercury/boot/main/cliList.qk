@@ -1,6 +1,7 @@
 function run(command: string, rest: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
   switch (command) {
     case "daemon": return daemonMain.daemonMain(rest)
+    case "desktop-host": return nativeHost.desktopHostMain(rest)
     case "extensions": return extensionsCli.extensionsMain(rest)
     case "acp": return acpServer.acpCommand(rest)
     case "auth": return subcommands.runGroup(auth.GROUP, rest)
