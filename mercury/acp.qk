@@ -256,7 +256,7 @@ function run(target: route.Target, id: string, name: string, text: string, allow
   if (!allowed && !session.always && (name == "Bash" || name == "debug" && debug.needs(wirecore.text(given, "action")))) {
     let granted = false
     if (name == "Bash") {
-      const rule = rules.command(detail)
+      const rule = ruleBook.command(detail)
       if (rule.refusal != "") {
         const denied = dialog.result(id, rule.refusal, true)
         finish(ref, session, denied, "")

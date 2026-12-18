@@ -106,7 +106,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     return invalid()
   }
   if (ruling) {
-    const trouble = rules.load(argv[book])
+    const trouble = ruleBook.load(argv[book])
     if (trouble != "") {
       screen.error(trouble)
       return 2

@@ -46,7 +46,7 @@ function withoutDeniedFiles(lines: string[], mode: string, seat: string): string
     } else if (mode == "count" && counted(line)) {
       file = line.slice(0, line.lastIndexOf(":"))
     }
-    if (file != "" && rules.active()) {
+    if (file != "" && ruleBook.active()) {
       let verdict = verdicts.get(file)
       if (verdict == null) {
         verdict = tools.unreadable(file, seat)

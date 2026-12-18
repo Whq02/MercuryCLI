@@ -19,3 +19,5 @@ src/integrations/browser/session/launch.ts -> mercury/integrations/browser/sessi
 src/integrations/browser/session/navigation.ts -> mercury/integrations/browser/session/sessionNavigation.qk
 src/integrations/browser/session/shapes.ts -> mercury/integrations/browser/session/sessionShapes.qk
 src/integrations/skills/loadSkillsDir.ts -> mercury/integrations/skills/loadSkillsDir.qk
+src/integrations/mcp-shapes/normalization.ts -> mercury/integrations/mcp-shapes/normalization.qk
+src/integrations/mcp-shapes/mcpToolNames.ts -> mercury/integrations/mcp-shapes/mcpToolNames.qk

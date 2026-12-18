@@ -107,7 +107,7 @@ function place(path: string): string fails Refused {
 }
 
 function narrow(verb: string, path: string): string fails Refused {
-  const refusal = rules.judge(verb, path)
+  const refusal = ruleBook.judge(verb, path)
   if (refusal != "") {
     fail Refused { why: refusal }
   }
@@ -171,7 +171,7 @@ function reach(given: string, seat: string): Reach uses files, shell {
   const base = filesCwd.getCwd(seat)
   const path = filesPath.expandPath(given, base)
   const shown = filesPath.toRelativePath(path, base)
-  if (!rules.active()) {
+  if (!ruleBook.active()) {
     return { path, shown, bound: null, linked: false }
   }
   const bound = filesCwd.inside(path)
@@ -203,7 +203,7 @@ function linkless(path: string): bool uses files {
 }
 
 function judged(verb: string, at: Reach): Reach fails Refused {
-  const refusal = rules.judge(verb, at.bound ?? at.path)
+  const refusal = ruleBook.judge(verb, at.bound ?? at.path)
   if (refusal != "") {
     fail Refused { why: refusal }
   }
@@ -284,7 +284,7 @@ function replace(args: Map<string, json.Value>, seat: string): string uses files
 
 function unreadable(file: string, seat: string): bool uses files, shell {
   const at = reach(file, seat)
-  return at.linked || rules.judge("read", at.bound ?? at.path) != ""
+  return at.linked || ruleBook.judge("read", at.bound ?? at.path) != ""
 }
 
 function searchable(root: string, seat: string) uses files, shell fails Refused {

@@ -56,7 +56,7 @@ function offers(offered: dialog.Tool[], name: string): bool {
 door function guarded(part: dialog.Part, allowed: bool, seat: string, stopOffered: bool): dialog.Part uses files, shell, screen, clock, random {
   try {
     const input = BashTool.read(json.parse(part.text))
-    const check = rules.command(input.command)
+    const check = ruleBook.command(input.command)
     if (check.refusal != "") {
       chat.told(seat, visible(input.command))
       return dialog.result(part.id, check.refusal, true)
