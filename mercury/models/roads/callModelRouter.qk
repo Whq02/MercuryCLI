@@ -107,7 +107,8 @@ function cacheKey(request: dialog.Request, road: anthropicClient.Road): string u
 
 door function routedCallModel(target: route.Target, request: dialog.Request, account: string, typed: string | null, road: anthropicClient.Road): driver.Stream uses files, shell, screen, network, clock, random, secrets fails modelaccess.Unsigned {
   if (target.family == "local") {
-    return driver.localWith(request, target, streamWindows(target, request))
+    const forced = forcedTool(request, target.wire == "anthropic" ? { ...target, family: "anthropic" } : target)
+    return driver.localWith({ ...request, toolChoice: forced?.name, toolChoiceWire: forced == null ? null : spelt(target.wire, forced) }, target, streamWindows(target, request))
   }
   let headers: Map<string, string> = new Map()
   let sender = connectwire.empty()
