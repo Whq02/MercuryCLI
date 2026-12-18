@@ -134,7 +134,7 @@ function modeWords(mode: fileFacts.EditMode): string {
   return mode == "exact" ? "exact-string" : mode
 }
 
-function edit(raw: Input, use: tool.Use, checking: bool): Edited uses files, network, clock, shell, screen, random fails Refusal {
+function edit(raw: Input, use: tool.Use, checking: bool): Edited uses files, network, clock, shell, screen, random, secrets fails Refusal {
   const startedAt = clock.now()
   const seat = use.seat
   const cwd = filesCwd.getCwd(seat)
@@ -204,7 +204,7 @@ function edit(raw: Input, use: tool.Use, checking: bool): Edited uses files, net
     if (mode != "append") {
       const missing = mode == "section" ? prompts.MISSING_SECTION : mode == "hunks" ? prompts.MISSING_HUNK : prompts.MISSING_OLD_STRING
       const asked: readKnowledge.CarryAsk = { generation: generationAtStat, oldString: mode == "exact" ? (located.kind == "found" ? located.actual : oldString) : null }
-      const knowledge = readKnowledge.carriedWhereReadIsFree(readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "read", { lines: touched, missing, hunks: mode == "hunks" }, asked), expandedPath, content, oldString)
+      const knowledge = readKnowledge.carriedWhereReadIsFree(seat, readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "read", { lines: touched, missing, hunks: mode == "hunks" }, asked), expandedPath, content, oldString)
       const refusedUnread = knowledge.verdict == "refused" && knowledge.unread
       if (located.kind != "none" && !refusedUnread) {
         const notUnique = exactMatch.notUniqueRefusal(content, oldString, given.replace_all, located)
@@ -295,7 +295,7 @@ function edit(raw: Input, use: tool.Use, checking: bool): Edited uses files, net
   return { text: answer(expandedPath, plan, content, built.editedLines, parseError), result: output(expandedPath, plan, content, given.replace_all, false, parseError), effect: { outcome: "succeeded", operation: "file.edit", changedPaths: [expandedPath], evidence, startedAt, completedAt: clock.now(), details: editDetails(plan.updatedFile, anchorChecked) } }
 }
 
-function sameCallKnowledge(seat: string, given: Input, mode: fileFacts.EditMode, expandedPath: string, content: string): readKnowledge.Knowledge | null uses files, shell, clock, random fails Refusal {
+function sameCallKnowledge(seat: string, given: Input, mode: fileFacts.EditMode, expandedPath: string, content: string): readKnowledge.Knowledge | null uses files, shell, clock, random, screen, secrets, network fails Refusal {
   const touched = touchedLines(given, mode, content)
   let oldString: string | null = null
   if (mode == "exact") {
@@ -311,7 +311,7 @@ function sameCallKnowledge(seat: string, given: Input, mode: fileFacts.EditMode,
     return null
   }
   const asked: readKnowledge.CarryAsk = { generation: seenLines.fileGeneration(expandedPath), oldString: null }
-  const knowledge = readKnowledge.carriedWhereReadIsFree(readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "content", null, asked), expandedPath, content, given.old_string ?? "")
+  const knowledge = readKnowledge.carriedWhereReadIsFree(seat, readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "content", null, asked), expandedPath, content, given.old_string ?? "")
   if (knowledge.verdict == "refused") {
     fail Refusal { message: otherSession.modifiedSinceReadMessage() }
   }
@@ -484,7 +484,7 @@ function answer(expandedPath: string, plan: Planned, original: string, edited: e
   return parts.join("\n")
 }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random fails tools.Refused {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random, secrets fails tools.Refused {
   try {
     const edited = edit(input(given), use, false)
     return { kind: "result", id: use.id, text: edited.text, failed: false, toolUseResult: edited.result, effect: edited.effect }
@@ -493,7 +493,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, network
   }
 }
 
-function validateInput(given: json.Value, use: tool.Use): string uses files, network, clock, shell, screen, random {
+function validateInput(given: json.Value, use: tool.Use): string uses files, network, clock, shell, screen, random, secrets {
   try {
     edit(input(given), use, true)
     return ""
