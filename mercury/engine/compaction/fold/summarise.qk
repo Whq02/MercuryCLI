@@ -4,15 +4,8 @@ function sent(target: route.Target, request: dialog.Request): dialog.Reply uses 
   return withRetry.receive(target, request, false)
 }
 
-function projected(history: dialog.Turn[]): dialog.Turn[] {
-  const rewound = checkpointRewind.projectRewoundWindows(history) catch (e: checkpointRewind.NotYet) {
-    return history
-  }
-  return rewound
-}
-
 function runSummarization(s: Summariser, messages: dialog.Turn[], asked: dialog.Turn[], estTokens: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
-  const asking: dialog.Request = { ...s.base, history: [...projected(messages), ...asked], querySource: "compact", skipCacheWrite: true }
+  const asking: dialog.Request = { ...s.base, history: [...checkpointRewind.projectRewoundWindows(messages), ...asked], querySource: "compact", skipCacheWrite: true }
   foldBound.armFoldBound(s.seat, s.family, estTokens, clock.now())
   const reply = await spawn sent(s.target, operatorRules.tailed(asking, s.rules))
   if (foldBound.hitDeadline(s.seat)) {

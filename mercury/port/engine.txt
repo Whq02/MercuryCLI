@@ -1,7 +1,7 @@
 src/engine/compaction-window/autoFoldWindow.ts -> mercury/engine/compaction-window/autoFoldWindow.qk
 src/engine/compaction-window/contextFill.ts -> mercury/engine/compaction-window/contextFill.qk
 src/engine/compaction/autoFold.ts -> mercury/engine/compaction/autoFold.qk (NotYet inside)
-src/engine/compaction/checkpointRewind.ts -> mercury/engine/compaction/checkpointRewind.qk (NotYet inside)
+src/engine/compaction/checkpointRewind.ts -> mercury/engine/compaction/checkpointRewind.qk
 src/engine/compaction/fold/foldBound.ts -> mercury/engine/compaction/fold/foldBound.qk (NotYet inside)
 src/engine/compaction/fold/foldLanding.ts -> mercury/engine/compaction/fold/foldLanding.qk
 src/engine/compaction/fold/foldLimits.ts -> mercury/engine/compaction/fold/foldLimits.qk

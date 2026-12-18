@@ -1,5 +1,172 @@
-failure NotYet { asked: string }
+type ActiveCheckpoint = { id: string, goal: string, boundaryIndex: int, messageCountAtCreation: int }
 
-function projectRewoundWindows(history: dialog.Turn[]): dialog.Turn[] fails NotYet {
-  fail NotYet { asked: `the turns a checkpoint rewind left out of these ${history.length}` }
+function textOf(turn: dialog.Turn): string {
+  let texts: string[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "text") {
+      texts.push(part.text)
+    }
+  }
+  return texts.join("\n")
+}
+
+function attributeOf(textIn: string, name: string): string {
+  const key = ` ${name}="`
+  const at = textIn.indexOf(key)
+  if (at < 0) {
+    return ""
+  }
+  const start = at + key.length
+  const end = textIn.indexOf("\"", start)
+  return end < 0 ? "" : textIn.slice(start, end)
+}
+
+function rewindRecordIndexes(history: dialog.Turn[], name: string): Map<string, int> {
+  let out: Map<string, int> = new Map()
+  for (let i = 0; i < history.length; i += 1) {
+    if (history[i].role == "user") {
+      const textIn = textOf(history[i])
+      if (textIn.startsWith(`<${prompts.REWIND_RECORD_TAG}`)) {
+        const value = attributeOf(textIn, name)
+        if (value != "") {
+          out.set(value, i)
+        }
+      }
+    }
+  }
+  return out
+}
+
+function resultFor(turn: dialog.Turn, id: string): dialog.Part | null {
+  for (const part of turn.parts) {
+    if (part.kind == "result" && part.id == id) {
+      return part
+    }
+  }
+  return null
+}
+
+function goalOf(input: string): string {
+  const goal = wirecore.at(wirecore.parse(input), "goal")
+  return goal != null && goal.kind == "string" ? goal.string : ""
+}
+
+function findActiveCheckpoint(history: dialog.Turn[]): ActiveCheckpoint | null {
+  const records = rewindRecordIndexes(history, "checkpoint")
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role == "assistant") {
+      for (const part of history[i].parts) {
+        if (part.kind == "call" && part.name == checkpoint.CHECKPOINT_TOOL_NAME && part.id != "") {
+          if (records.has(part.id)) {
+            return null
+          }
+          for (let j = i + 1; j < history.length; j += 1) {
+            if (history[j].role == "user") {
+              const result = resultFor(history[j], part.id)
+              if (result != null && result.kind == "result") {
+                if (result.failed) {
+                  break
+                }
+                return { id: part.id, goal: goalOf(part.text), boundaryIndex: j, messageCountAtCreation: j + 1 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return null
+}
+
+function operatorRewindExclusions(history: dialog.Turn[], mut excluded: int[]) {
+  for (const [_, recordIndex] of rewindRecordIndexes(history, "turn")) {
+    excluded.push(recordIndex)
+  }
+}
+
+function agentRewindExclusions(history: dialog.Turn[], mut excluded: int[]) {
+  const records = rewindRecordIndexes(history, "checkpoint")
+  if (records.size == 0) {
+    return
+  }
+  let boundaries: Map<string, int> = new Map()
+  for (let i = 0; i < history.length; i += 1) {
+    if (history[i].role == "assistant") {
+      for (const part of history[i].parts) {
+        if (part.kind == "call" && part.name == checkpoint.CHECKPOINT_TOOL_NAME && part.id != "" && records.has(part.id)) {
+          for (let j = i + 1; j < history.length; j += 1) {
+            if (history[j].role == "user" && resultFor(history[j], part.id) != null) {
+              boundaries.set(part.id, j)
+              break
+            }
+          }
+        }
+      }
+    }
+  }
+  for (const [checkpointId, recordIndex] of records) {
+    const boundary = boundaries.get(checkpointId)
+    if (boundary != null && boundary < recordIndex) {
+      for (let i = boundary + 1; i < recordIndex; i += 1) {
+        excluded.push(i)
+      }
+    } else if (textOf(history[recordIndex]).includes("fallback=\"root\"")) {
+      for (let i = 0; i < recordIndex; i += 1) {
+        excluded.push(i)
+      }
+    }
+  }
+}
+
+function keep(history: dialog.Turn[], excluded: int[]): dialog.Turn[] {
+  if (excluded.length == 0) {
+    return history
+  }
+  let out: dialog.Turn[] = []
+  for (let i = 0; i < history.length; i += 1) {
+    if (!excluded.includes(i)) {
+      out.push(history[i])
+    }
+  }
+  return out
+}
+
+function projectOperatorRewinds(history: dialog.Turn[]): dialog.Turn[] {
+  let excluded: int[] = []
+  operatorRewindExclusions(history, excluded)
+  return keep(history, excluded)
+}
+
+function projectRewoundWindows(history: dialog.Turn[]): dialog.Turn[] {
+  let excluded: int[] = []
+  agentRewindExclusions(history, excluded)
+  operatorRewindExclusions(history, excluded)
+  return keep(history, excluded)
+}
+
+function buildRewindRecordIfSettled(round: dialog.Turn[], calls: dialog.Part[], results: dialog.Part[], shellDirectory: string | null): dialog.Part | null {
+  let rewindUse: dialog.Part | null = null
+  for (const part of calls) {
+    if (rewindUse == null && part.kind == "call" && part.name == rewind.REWIND_TOOL_NAME && part.id != "") {
+      rewindUse = part
+    }
+  }
+  if (rewindUse == null || rewindUse.kind != "call") {
+    return null
+  }
+  const id = rewindUse.id
+  if (!results.some(part => part.kind == "result" && part.id == id && !part.failed)) {
+    return null
+  }
+  const report = wirecore.at(wirecore.parse(rewindUse.text), "report")
+  const active = findActiveCheckpoint(round)
+  if (active == null) {
+    return null
+  }
+  const abandoned = max(0, round.length - (active.boundaryIndex + 1))
+  return { kind: "text", id: "", text: prompts.rewindRecord(active.id, active.goal, report != null && report.kind == "string" ? report.string.trim() : "", abandoned, false, shellDirectory), meta: true }
+}
+
+function createSettleGuardWarning(active: ActiveCheckpoint): dialog.Part {
+  return { kind: "text", id: "", text: prompts.checkpointSettleWarning(active.goal), meta: true }
 }
