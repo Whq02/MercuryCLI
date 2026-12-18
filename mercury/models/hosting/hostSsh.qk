@@ -1,20 +1,18 @@
 type SshTarget = { host: string, user?: string, key?: string, port?: int, pinnedHostsFile?: string, extraKnownHostsFile?: string, strictHostKey?: bool }
 
-failure NotYet { asked: string }
-
 const BOX_INSPECTION_SCRIPT = "set -eu\nexport PATH=$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.lmstudio/bin:/Applications/Ollama.app/Contents/Resources\nprintf 'OS '; uname -s\nprintf 'ARCH '; uname -m\nprintf 'HOME %s\\n' \"$HOME\"\nprintf 'UID '; id -u\ncase \"$(uname -s)\" in\nDarwin) printf 'MEMORY '; sysctl -n hw.memsize; printf 'DISPLAYS '; system_profiler SPDisplaysDataType -json | tr '\\n' ' '; printf '\\n' ;;\nLinux) awk '/MemTotal:/ {printf \"MEMORY %.0f\\n\", $2 * 1024}' /proc/meminfo ;;\nesac\nif command -v nvidia-smi >/dev/null; then nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits | sed 's/^/GPU /'; fi\nif command -v docker >/dev/null && docker info >/dev/null 2>&1; then echo DOCKER_ENGINE_PRESENT; fi\nfor pair in ollama:ollama:11434 llamacpp:llama-server:30000 lmstudio:lms:1234 vllm:vllm:8000 sglang:sglang:30000; do\nkind=$(printf %s \"$pair\" | cut -d: -f1); bin=$(printf %s \"$pair\" | cut -d: -f2); port=$(printf %s \"$pair\" | cut -d: -f3)\npath=$(command -v \"$bin\" || true)\nif test -n \"$path\"; then out=$(\"$path\" --version 2>&1 || true); version=$(printf '%s\\n' \"$out\" | grep -i -m 1 'version' || printf '%s\\n' \"$out\" | head -n 1); printf 'ENGINE %s|%s|%s|%s\\n' \"$kind\" \"$path\" \"$(printf %s \"$version\" | tr '|' '/')\" \"$port\"; fi\ndone\nfor bank in \"$HOME/mercury-model-bank\" \"$HOME/models\" /Volumes/*/mercury-model-bank /mnt/*/mercury-model-bank; do\nif test -d \"$bank\"; then printf 'BANK %s\\n' \"$bank\"; fi\ndone"
 
 const WINDOWS_BOX_INSPECTION_SCRIPT = "$ErrorActionPreference = 'Stop'\n'OS windows'\n'ARCH ' + $env:PROCESSOR_ARCHITECTURE\n'HOME ' + $HOME\n'MEMORY ' + (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory\nif (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { & nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits | ForEach-Object { 'GPU ' + $_ } } else { Get-CimInstance Win32_VideoController | ForEach-Object { 'GPU ' + $_.Name + ', ' + ([double]$_.AdapterRAM / 1MB) } }\nforeach ($row in @(@('ollama','ollama',11434),@('llamacpp','llama-server',30000),@('lmstudio','lms',1234),@('vllm','vllm',8000),@('sglang','sglang',30000))) {\n$cmd = Get-Command $row[1] -ErrorAction SilentlyContinue\nif ($cmd) { $ErrorActionPreference = 'Continue'; $lines = @(& $cmd.Source --version 2>&1 | ForEach-Object { \"$_\" }); $ErrorActionPreference = 'Stop'; $version = @(@($lines | Where-Object { $_ -match 'version' }) + $lines) | Select-Object -First 1; 'ENGINE ' + $row[0] + '|' + $cmd.Source + '|' + (\"$version\" -replace '\\\\|','/') + '|' + $row[2] }\n}\nforeach ($path in @((Join-Path $HOME 'mercury-model-bank'),(Join-Path $HOME 'models'))) { if (Test-Path -LiteralPath $path -PathType Container) { 'BANK ' + $path } }"
 
 type BoxInspected = { ok: bool, text: string, said: string }
 
-function inspectBoxMachine(target: SshTarget | null, os: string | null): BoxInspected uses files, shell fails NotYet {
+function inspectBoxMachine(target: SshTarget | null, os: string | null): BoxInspected uses files, shell {
   const windows = os == "windows" || (target == null && files.system() == "windows")
   if (target != null) {
     const args = sshArguments(target) catch (e: hostStore.HostFailed) {
       return { ok: false, text: "", said: e.message }
     }
-    const remote = windows ? `powershell.exe -NoProfile -NonInteractive -EncodedCommand ${installPath.encodedPowerShell(WINDOWS_BOX_INSPECTION_SCRIPT)}` : `/bin/sh -c ${shellQuote.quote([BOX_INSPECTION_SCRIPT])}`
+    const remote = windows ? `powershell.exe -NoProfile -NonInteractive -EncodedCommand ${installPath.encodedPowerShell(WINDOWS_BOX_INSPECTION_SCRIPT)}` : `/bin/sh -c ${boxExecution.shQuote(BOX_INSPECTION_SCRIPT)}`
     const said = hostRun("ssh", [...args, remote], 60000, null) catch (e: hostStore.HostFailed) {
       return { ok: false, text: "", said: e.message }
     }
@@ -240,17 +238,53 @@ function childEnv(command: string, given: Map<string, string> | null): Map<strin
   return env
 }
 
+function exited(command: string, code: int, stdout: string, stderr: string, outputChars: int): string fails hostStore.HostFailed {
+  if (code != 0) {
+    const output = tail(`${stdout}${stderr}`, outputChars)
+    fail hostStore.HostFailed { message: `${command} exited ${code}. ${sshSaidNothing(command, code, output) ? SSH_SAID_NOTHING : tail(powershellErrorWords(output), 2000)}` }
+  }
+  return tail(stdout, outputChars)
+}
+
 function hostRun(command: string, args: string[], timeoutMs: int, env: Map<string, string> | null): string uses files, shell fails hostStore.HostFailed {
   const program = sshProgram(command)
   const ran = shell.run([program, ...args], { timeout: timeoutMs, env: childEnv(command, env) }) catch {
     shell.NotStarted => fail hostStore.HostFailed { message: `${command} could not start.` }
     e => fail hostStore.HostFailed { message: `${command} timed out. ` }
   }
-  if (ran.code != 0) {
-    const output = tail(`${ran.stdout}${ran.stderr}`, OUTPUT_CHARS)
-    fail hostStore.HostFailed { message: `${command} exited ${ran.code}. ${sshSaidNothing(command, ran.code, output) ? SSH_SAID_NOTHING : tail(powershellErrorWords(output), 2000)}` }
+  return exited(command, ran.code, ran.stdout, ran.stderr, OUTPUT_CHARS)
+}
+
+function hostStart(command: string, args: string[], env: Map<string, string> | null): int uses files, shell fails hostStore.HostFailed {
+  const program = sshProgram(command)
+  const child = shell.start([program, ...args], { env: childEnv(command, env) }) catch {
+    fail hostStore.HostFailed { message: `${command} could not start.` }
   }
-  return tail(ran.stdout, OUTPUT_CHARS)
+  return child
+}
+
+function hostWrite(child: int, text: string): bool uses shell {
+  shell.write(child, text) catch {
+    return false
+  }
+  return true
+}
+
+function hostFinish(command: string, child: int, timeoutMs: int, outputChars: int): string uses shell fails hostStore.HostFailed {
+  const done = shell.wait(child, timeoutMs) catch {
+    fail hostStore.HostFailed { message: `${command} lost its output.` }
+  }
+  if (done == null) {
+    shell.stop(child)
+    fail hostStore.HostFailed { message: `${command} timed out. ` }
+  }
+  return exited(command, done.code, done.stdout, done.stderr, outputChars)
+}
+
+function hostRunInput(command: string, args: string[], input: string, timeoutMs: int, outputChars: int): string uses files, shell fails hostStore.HostFailed {
+  const child = hostStart(command, args, null)
+  hostWrite(child, input)
+  return hostFinish(command, child, timeoutMs, outputChars)
 }
 
 function quoteSshPath(value: string): string {
@@ -352,7 +386,7 @@ function gpuLines(output: string, prefix: string): SshGpu[] {
   return gpus
 }
 
-function inspectSsh(target: SshTarget, boxOs: string | null): SshHardware uses files, shell fails hostStore.HostFailed | NotYet {
+function inspectSsh(target: SshTarget, boxOs: string | null): SshHardware uses files, shell fails hostStore.HostFailed {
   if (boxOs != null) {
     const inspected = inspectBoxMachine(target, boxOs)
     if (!inspected.ok) {

@@ -674,3 +674,5 @@ src/models/roads/patience.ts -> mercury/models/roads/patience.qk
 src/models/sign-in/accounts/signInFreshness.ts -> mercury/models/sign-in/accounts/signInFreshness.qk
 src/models/local-engine/remembered.ts -> mercury/models/local-engine/localEngineRemembered.qk
 src/models/local-engine/refusal.ts -> mercury/models/local-engine/localEngineRefusal.qk
+src/models/hosting/boxExecution.ts -> mercury/models/hosting/boxExecution.qk (whole: shQuote, psQuote, boxJoin takes the os and two parts, boxAbsolutePath, runBoxScript, writeBoxFile)
+src/models/hosting/sshSend.ts -> mercury/models/hosting/sshSend.qk (whole: collectLocalBankFiles, sendSecretOverSsh, sendFilesOverSsh with the size probe, resume, printf batch for small files, streamed large files read a piece at a time, SHA256SUMS check and one resend; the abort signal is a stopped() asked between pieces)
