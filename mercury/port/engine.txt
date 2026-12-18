@@ -276,7 +276,7 @@ src/engine/message-shapes/noContentMessage.ts -> mercury/prompts.qk (folded: NO_
 src/engine/message-shapes/normalize.ts -> not needed: a dialog.Turn's parts are already one block each; isToolUseResultMessage is sessions/transcripts/conversationEnd's
 src/engine/message-shapes/openToolUses.ts -> missing: the open tool-use fold, with sessions/resume/conversationRecovery's interrupted-turn read and engine/messages/lookups
 src/engine/message-shapes/streamingTailStore.ts -> mercury/engine/connector/daemon/daemonTail.qk (folded: the streaming tail's Store and State)
-src/engine/message-shapes/structuredOutputDialect.ts -> missing: toOpenaiStrictSchema and stripExplicitNulls, with their readers (models/roads/openai/responsesBridge's structured output, integrations/event-hook-runners)
+src/engine/message-shapes/structuredOutputDialect.ts -> mercury/engine/message-shapes/structuredOutputDialect.qk
 src/engine/message-shapes/tailRetirement.ts -> mercury/engine/connector/daemon/daemonTail.qk (folded: computeTailRelease)
 src/engine/message-shapes/text.ts -> mercury/engine/message-shapes/text.qk (extractTag, wrapInSystemReminder, wrapCommandText and the notice heads; missing: stripPromptXMLTags, textForResubmit and the message-text readers, with their screen readers)
 src/engine/message-shapes/thinkingBlock.ts -> not needed: a thinking part is kind "thinking"
