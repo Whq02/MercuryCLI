@@ -69,7 +69,7 @@ function runPromptShellCommand(command: string, use: tool.Use, n: int): string |
   }
   let input: Map<string, json.Value> = new Map()
   input.set("command", trimmed)
-  const result = toolExecution.guarded({ kind: "map", map: input }, { ...use, id: `${use.id}-${n}` })
+  const result = BashTool.guarded({ kind: "map", map: input }, { ...use, id: `${use.id}-${n}` })
   if (result.kind != "result") {
     return null
   }

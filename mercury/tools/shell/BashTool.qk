@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { validateInput: validated, name: "Bash", maxResultSizeChars: 30000, shellCommandOf: commandOf, isReadOnly: (given, seat) => commandReadsOnly(given, seat), isConcurrencySafe: (given, seat) => commandReadsOnly(given, seat), checkPermissions: (given, context, seat) => bashPermissions.bashToolHasPermission(given, context, seat), description: "", schema: "", call: toolExecution.guarded, prompt: description, inputSchema: () => prompts.bashSchema(timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength(), outputLimits.getMinOutputLength()), searchHint: prompts.BASH_SEARCH_HINT }
+const TOOL: tool.Tool = { validateInput: validated, name: "Bash", maxResultSizeChars: 30000, shellCommandOf: commandOf, isReadOnly: (given, seat) => commandReadsOnly(given, seat), isConcurrencySafe: (given, seat) => commandReadsOnly(given, seat), checkPermissions: (given, context, seat) => bashPermissions.bashToolHasPermission(given, context, seat), description: "", schema: "", call: guarded, prompt: description, inputSchema: () => prompts.bashSchema(timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength(), outputLimits.getMinOutputLength()), searchHint: prompts.BASH_SEARCH_HINT }
 
 type Input = { command: string, cwd: string | null, timeout: GrepTool.Count, description: string, run_in_background: bool, inherit_session_env: bool, max_output_chars: GrepTool.Count }
 
@@ -167,4 +167,12 @@ function commandReadsOnly(given: json.Value, seat: string): bool uses files, she
 function commandOf(given: json.Value): string | null {
   const command = wirecore.at(given, "command")
   return command != null && command.kind == "string" ? command.string : null
+}
+
+door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, clock, random {
+  try {
+    return shellCall.bashCall(use.id, read(given), toolExecution.confined(), use.seat, use.offered)
+  } catch (e: tools.Refused) {
+    return dialog.result(use.id, prompts.toolUseError(e.why), true)
+  }
 }

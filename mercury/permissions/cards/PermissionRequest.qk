@@ -451,3 +451,18 @@ function sentOrStarted(toolName: string, given: json.Value, command: string | nu
   }
   return out
 }
+
+function askFor(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult, reason: string, reasonType: string): Ask uses files, shell, screen, clock, random {
+  const shellOf = t.shellCommandOf
+  const command = shellOf == null ? null : shellOf(given)
+  const shell = shellCard(t.name) && command != null
+  const cwd = wirecore.text(given, "cwd")
+  const folder = shell && t.name != "PowerShell" ? filesPath.toTildePath(shellExec.resolveShellCwd(cwd == "" ? null : cwd, use.seat)) : ""
+  const offered = decided.behavior == "ask" && permissionsLoader.shouldShowAlwaysAllowOptions() ? (decided.suggestions ?? []) : []
+  if (t.name == QuestionPermissionRequest.ASK_USER_QUESTION) {
+    QuestionPermissionRequest.present(given, use.id)
+  }
+  const file = shell ? null : FilePermissionDialog.factsFor(t, given, use.seat)
+  const card = shell || file != null ? null : cardFor({ toolName: t.name, given, description: describedFor(t.name, given, t.description), command, seat: use.seat, suggestions: decided.suggestions ?? [], reasonType: reasonTypeOf(decided.decisionReason ?? null), reasonText: reasonTextOf(decided.decisionReason ?? null) })
+  return { id: use.id, source: "local", toolName: t.name, kind: shell ? "shell" : file != null ? "file" : "card", title: shell ? `${t.name} command` : "Tool use", text: shell ? command ?? "" : "", description: shell ? shellDescription(t.name, given) : "", folder, crewmate: use.seat, reason, input: given, shell: shell ? shellFacts(t.name, command ?? "", offered, reasonType, filesCwd.getOriginalCwd()) : null, file, card }
+}

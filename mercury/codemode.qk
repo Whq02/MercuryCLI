@@ -1,6 +1,6 @@
 const HANDED = ["screen", "clock", "random", "files", "shell", "network"]
 
-const TOOL: tool.Tool = { name: "quick", description: prompts.QUICK_DESCRIPTION, manual: manual, schema: prompts.QUICK_SCHEMA, call: toolExecution.quick, checkPermissions, searchHint: "build and run a quicksilver program with tool re-entry and kept values", maxResultSizeChars: 80000 }
+const TOOL: tool.Tool = { name: "quick", description: prompts.QUICK_DESCRIPTION, manual: manual, schema: prompts.QUICK_SCHEMA, call: quick, checkPermissions, searchHint: "build and run a quicksilver program with tool re-entry and kept values", maxResultSizeChars: 80000 }
 
 const GLANCE = 100
 
@@ -277,4 +277,14 @@ function make(image: string, text: string, target: schema.Target, helpers: Map<s
 
 function refused(door: string): string {
   return prompts.notHanded(door, HANDED.join(", "))
+}
+
+door function quick(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  try {
+    return call(use.id, given, toolExecution.confined(), { ...use, allowed: toolExecution.liveAllowed(use.allowed, use.seat) })
+  } catch (e: json.BadJson) {
+    return dialog.result(use.id, prompts.unreadable(e.at), true)
+  } catch (e: json.Mismatch) {
+    return dialog.result(use.id, prompts.FIELDS, true)
+  }
 }

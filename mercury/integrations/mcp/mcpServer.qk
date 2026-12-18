@@ -37,7 +37,7 @@ function servedPool(): tool.Tool[] uses files, shell, clock, random, screen, sec
     const enabled = tool.on(t, "") catch {
       continue
     }
-    if (enabled && !capabilityGate.isToolKilled(toolExecution.permissionToolOf(t, "", ""), null)) {
+    if (enabled && !capabilityGate.isToolKilled(tool.permissionView(t, "", ""), null)) {
       pool.push(t)
     }
   }
