@@ -78,6 +78,59 @@ function slotsOfStore(family: string, id: string, plan: string, email: string): 
   return out
 }
 
+const GEMINI_SIGNIN_EXPIRED_NOTE = "sign-in expired \u{2014} /logins gemini signs in again"
+
+function slotLabel(parts: (string | null)[]): string {
+  let kept: string[] = []
+  for (const part of parts) {
+    if (part != null && part != "") {
+      kept.push(part)
+    }
+  }
+  return kept.join(" ")
+}
+
+door function geminiEnvKey(name: string): string uses secrets {
+  return (secrets.env(name) ?? "").trim()
+}
+
+door function geminiStoredKey(): string uses secrets {
+  try {
+    return (secrets.get("gemini") ?? "").trim()
+  } catch {
+    return ""
+  }
+}
+
+function geminiSlots(): AccountSlot[] uses files, shell, secrets {
+  const oauthConnected = geminiAccounts.geminiOauthConnected()
+  const plan = geminiAccounts.geminiPlanFacts()
+  const expired = geminiAccounts.geminiExpiredSignIns()
+  const planRow = plan ?? expired
+  const active = geminiAccounts.resolveGeminiAccount()
+  const envGoogle = geminiEnvKey("GOOGLE_API_KEY")
+  const envGemini = geminiEnvKey("GEMINI_API_KEY")
+  const storedKey = geminiStoredKey()
+  let slots: AccountSlot[] = []
+  if (planRow != null) {
+    slots.push({ family: "gemini", id: "gemini:plan", name: "google", kind: "subscription", kindLabel: "Google sign-in", identity: slotLabel([geminiAccounts.geminiPlanLabel(planRow), planRow.email]), signInEmail: planRow.email, active: active?.kind == "plan", envPinned: false, signedIn: plan != null, expired: plan == null ? true : null, stateNote: plan == null ? GEMINI_SIGNIN_EXPIRED_NOTE : null })
+  }
+  const oauthEnded = geminiAccounts.geminiOauthEnded()
+  if (oauthConnected || oauthEnded) {
+    slots.push({ family: "gemini", id: "gemini:oauth", name: "google", kind: "oauth", kindLabel: "OAuth", identity: "Google account (OAuth)", active: active?.kind == "oauth", envPinned: false, signedIn: oauthConnected, expired: oauthConnected ? null : true, stateNote: oauthConnected ? null : GEMINI_SIGNIN_EXPIRED_NOTE })
+  }
+  if (envGoogle != "") {
+    slots.push({ family: "gemini", id: "gemini:env-google-key", name: "api-key", kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(envGoogle), kindLabel: "API key \u{b7} env", identity: slotLabel(["GOOGLE_API_KEY (env)", credentialIdentity.maskedKeyTail(envGoogle)]), active: active?.kind == "api-key" && active.keySource == "env-google", envPinned: true, signedIn: true })
+  }
+  if (envGemini != "") {
+    slots.push({ family: "gemini", id: "gemini:env-gemini-key", name: "api-key", kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(envGemini), kindLabel: "API key \u{b7} env", identity: slotLabel(["GEMINI_API_KEY (env)", credentialIdentity.maskedKeyTail(envGemini)]), active: active?.kind == "api-key" && active.keySource == "env-gemini", envPinned: true, signedIn: true, stateNote: envGoogle != "" ? "shadowed \u{2014} GOOGLE_API_KEY wins (the documented precedence)" : null })
+  }
+  if (storedKey != "") {
+    slots.push({ family: "gemini", id: "gemini:stored-key", name: "api-key", kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(storedKey), kindLabel: "API key", identity: slotLabel(["stored key (auth-scoped)", credentialIdentity.maskedKeyTail(storedKey)]), active: active?.kind == "api-key" && active.keySource == "stored", envPinned: false, signedIn: true, stateNote: envGoogle != "" || envGemini != "" ? "shadowed \u{2014} an environment variable wins" : null })
+  }
+  return slots
+}
+
 function sendingSlot(slots: AccountSlot[]): AccountSlot | null {
   const active = slots.find(slot => slot.signedIn && slot.active)
   if (active != null) {
@@ -91,9 +144,13 @@ door function readAccounts(claudePlan: string, claudeEmail: string) uses files, 
   for (const family of route.families()) {
     let slots: AccountSlot[] = []
     const plan = family == "openai" ? openaiAccounts.readAuthFile().planType ?? "" : ""
-    for (const id of storesOf(family)) {
-      for (const slot of slotsOfStore(family, id, plan, family == "anthropic" ? claudeEmail : "")) {
-        slots.push(slot)
+    if (family == "gemini") {
+      slots = geminiSlots()
+    } else {
+      for (const id of storesOf(family)) {
+        for (const slot of slotsOfStore(family, id, plan, family == "anthropic" ? claudeEmail : "")) {
+          slots.push(slot)
+        }
       }
     }
     const active = sendingSlot(slots)

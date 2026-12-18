@@ -164,7 +164,7 @@ function preparedPlan(target: route.Target, request: dialog.Request, wireEffort:
 function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, network, clock, random, screen, secrets {
   const unspoken: string[] = []
   const vocabulary = target.variant == "noeffort" || target.variant == "plan+noeffort" ? unspoken : target.variant.split("+").filter(word => word != "plan")
-  const thinkingEnabled = (request.thinking ?? "") != "" && thinking.sessionThinkingEnabled()
+  const thinkingEnabled = request.thinking != "" && thinking.sessionThinkingEnabled()
   const effortValue = request.effort == "" || request.effort == "none" ? null : request.effort
   let wireEffort: string | null = null
   if (vocabulary.length > 0) {

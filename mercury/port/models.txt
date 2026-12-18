@@ -567,3 +567,4 @@ src/models/hosting/index.ts -> mercury/models/hosting/hostRoad.qk (NotYet inside
 src/models/roads/local/toolDialect.ts -> mercury/models/roads/local/toolDialect.qk (the history is rendered from the chat turns before the wire maps them)
 src/models/local-engine/hfCache.ts -> mercury/models/local-engine/hfCache.qk
 src/models/roads/localPromptProfile.ts -> mercury/models/roads/localPromptProfile.qk
+src/models/roads/account-slots/gemini.ts -> mercury/models/roads/accountSlots.qk (folded)
