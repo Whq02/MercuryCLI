@@ -1,10 +1,10 @@
 const HEALTH_OPTIONS: commandLine.Option[] = [
   { flags: "--deep", words: "Run the slower, deeper checks too" },
-  { flags: "--end-stale", words: "With `health processes`: end the stale processes the listing names \u{2014} first by asking the background process that runs them (the daemon), then a termination signal, then a kill", waits: "commands/verbs/healthProcesses" },
-  { flags: "--fix", words: "Run the guided fix flow", waits: "platform/health/healthFix" },
+  { flags: "--end-stale", words: "With `health processes`: end the stale processes the listing names \u{2014} first by asking the background process that runs them (the daemon), then a termination signal, then a kill", waits: "daemon/process-sweep/processSweepRun" },
+  { flags: "--fix", words: "Run the guided fix flow" },
   { flags: "--json", words: "The full health report as JSON (the certificate)" },
   { flags: "--only <id>", words: "Limit to one check" },
-  { flags: "--yes", words: "Assume yes at fix prompts", waits: "platform/health/healthFix" },
+  { flags: "--yes", words: "Assume yes at fix prompts" },
 ]
 
 function healthPage(): commandLine.Page {
@@ -26,8 +26,11 @@ function healthAction(rest: string[]): int uses files, clock, shell, screen, ran
     return 2
   }
   if (parsed.operands.length > 0) {
-    screen.error(`health ${parsed.operands[0]} is not built yet \u{2014} waits for commands/verbs/healthProcesses`)
+    screen.error(`health ${parsed.operands[0]} is not built yet \u{2014} waits for daemon/process-sweep/processSweepRun`)
     return 1
+  }
+  if (commandLine.on(parsed.given, "fix")) {
+    return healthFixAction(commandLine.text(parsed.given, "only"), commandLine.on(parsed.given, "yes"))
   }
   const depth = commandLine.on(parsed.given, "deep") ? "deep" : "fast"
   const asJson = commandLine.on(parsed.given, "json")
@@ -48,4 +51,45 @@ function healthAction(rest: string[]): int uses files, clock, shell, screen, ran
   }
   screen.write(healthPresentation.renderPlainCertificate(shown))
   return shown.verdict == "fault" ? 3 : 0
+}
+
+function emitted(value: json.Value, code: int): int uses screen {
+  screen.print(slowOperations.jsonStringify(value, 2))
+  return code
+}
+
+function outcomeJson(outcome: healthCertCore.RemedyOutcome | null): json.Value {
+  if (outcome == null) {
+    return null
+  }
+  const fields: Map<string, json.Value> = { ok: outcome.ok, note: outcome.note }
+  return fields
+}
+
+function healthFixAction(only: string | null, yes: bool): int uses files, clock, shell, screen, random, secrets {
+  if (!healthReport.healthCertEnabled()) {
+    const refused: Map<string, json.Value> = { error: "health --fix requires MERCURY_HEALTH_CERT enabled", code: "cert-unavailable" }
+    return emitted(refused, 1)
+  }
+  if (!healthFix.healthFixEnabled()) {
+    const refused: Map<string, json.Value> = { error: "MERCURY_HEALTH_FIX=0 \u{2014} diagnose-only; no remedies applied", code: "fix-disabled" }
+    return emitted(refused, 1)
+  }
+  const before = healthReport.runAndRecordHealthReport("fast", false)
+  const result = healthFix.runHeadlessFix(before, only, yes)
+  const after = result.fixes.length > 0 ? healthReport.runAndRecordHealthReport("fast", false) : before
+  let fixes: json.Value[] = []
+  for (const fix of result.fixes) {
+    const row: Map<string, json.Value> = { id: fix.id, plan: fix.plan, class: fix.remedyClass, applied: outcomeJson(fix.applied), verified: outcomeJson(fix.verified) }
+    fixes.push(row)
+  }
+  let skipped: json.Value[] = []
+  for (const skip of result.skipped) {
+    const row: Map<string, json.Value> = { id: skip.id, reason: skip.reason }
+    skipped.push(row)
+  }
+  const beforeRow: Map<string, json.Value> = { verdict: before.verdict, ranAt: before.ranAt }
+  const afterRow: Map<string, json.Value> = { verdict: after.verdict, ranAt: after.ranAt }
+  const report: Map<string, json.Value> = { before: beforeRow, fixes, skipped, after: afterRow }
+  return emitted(report, result.fixes.some(fix => !(fix.verified?.ok ?? false)) ? 2 : 0)
 }
