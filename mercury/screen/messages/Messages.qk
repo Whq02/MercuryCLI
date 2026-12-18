@@ -102,6 +102,9 @@ function reach(state: AppStateStore.AppState, width: int, height: int): int {
 }
 
 function working(state: AppStateStore.AppState, width: int): string[] {
+  if (state.composer.asks.length > 0) {
+    return []
+  }
   const viewed = useCrewmateView.useViewedCrewmate(state)
   if (viewed != null && width >= 1) {
     const row = CrewmateStatusRow.CrewmateStatusRow(viewed, !state.chrome.cockpit, state.now, width, state.chrome.cockpit)
@@ -172,7 +175,7 @@ function actionsBar(state: AppStateStore.AppState, width: int): string[] {
 }
 
 function rows(state: AppStateStore.AppState): Row[] {
-  const live = state.motion.reducedMotion ? { ...state.live, blocks: state.live.blocks.filter(block => block.kind != "text") } : state.live
+  const live = state.motion.reducedMotion ? { ...state.live, blocks: state.live.blocks.filter(block => block.kind != "text" || block.round < state.live.round) } : state.live
   const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history
   let list = compose(history, live, state.notices, state.crewmatePlate == null ? state.boardLines : null, state.messages.expanded)
   const folding = state.folding
@@ -426,7 +429,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     if (block.kind == "thinking") {
       pondering(w, block.text)
     } else if (block.kind == "text") {
-      w.rows.push({ kind: "reply", at: null, text: block.text, live: true, withheld: false, model: "" })
+      const streaming = block.round == live.round
+      w.rows.push({ kind: "reply", at: streaming ? null : liveAt, text: block.text, live: streaming, withheld: false, model: "" })
     } else if (block.kind == "queued") {
       w.rows.push({ kind: "prompt", at: block.at, text: block.text, drained: true })
     } else {
@@ -842,7 +846,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     }
     case "call": {
       const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
-      body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running, queued: false, startedAt: row.started, now, sessionModel: state.model, crewmate: row.call.name == "Crewmate" && row.running ? crewmateOfCall(state, row.call.id) : null }, plate, expanded, width)
+      const asked = row.result == null && state.composer.asks.some(ask => ask.id == row.call.id)
+      body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running && !asked, queued: asked, startedAt: row.started, now, sessionModel: state.model, crewmate: row.call.name == "Crewmate" && row.running ? crewmateOfCall(state, row.call.id) : null }, plate, expanded, width)
       skip = wrap.width(plate) + 2
       const result = row.result
       if (result != null) {
