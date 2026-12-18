@@ -72,3 +72,262 @@ function refreshMoonshotBalance(force: bool): MoonshotObservedBalance | null use
   }
   return moonshotObservedBalance()
 }
+
+type KimiUsageWindow = { name?: string, windowMinutes?: int, used?: int, limit?: int, usedRatio?: float, resetsAtMs?: int }
+
+type KimiExtraUsage = { balance: string, currency: string }
+
+type KimiManagedUsage = { observedAtMs: int, quota?: KimiUsageWindow, windows: KimiUsageWindow[], extraUsage?: KimiExtraUsage }
+
+type KimiUsageProbe = { state: "confirmed", usage: KimiManagedUsage } | { state: "refused", status: int } | { state: "unreachable", message: string }
+
+type Stated = { name?: string, windowMinutes?: int }
+
+type Counts = { used: int, limit: int }
+
+const TIME_UNIT_MINUTES = { TIME_UNIT_MINUTE: 1, TIME_UNIT_HOUR: 60, TIME_UNIT_DAY: 1440, TIME_UNIT_WEEK: 10080 }
+const SPAN_SUFFIX_MINUTES = { m: 1, min: 1, h: 60, hr: 60, d: 1440, day: 1440, w: 10080, wk: 10080 }
+const SPAN = regex.compile("^(\\d+)\\s*(m|min|h|hr|d|day|w|wk)$", "i")
+const CURRENCY = regex.compile("^[A-Z]{3}$", "")
+
+let observedManaged: KimiManagedUsage | null = null
+let lastManagedError = ""
+let observedManagedIdentity = "none"
+
+type Managed = { usage: KimiManagedUsage | null, error: string }
+
+door function managed(identity: string): Managed {
+  if (observedManagedIdentity != identity) {
+    observedManaged = null
+    lastManagedError = ""
+    observedManagedIdentity = "none"
+  }
+  return { usage: observedManaged, error: lastManagedError }
+}
+
+door function keepManaged(usage: KimiManagedUsage | null, trouble: string, identity: string) {
+  if (usage != null) {
+    observedManaged = usage
+  }
+  lastManagedError = trouble
+  observedManagedIdentity = identity
+}
+
+function activeSignInIdentity(): string uses files, shell, secrets {
+  return moonshotAccounts.subscribed() ? moonshotAccounts.readAuthFile().identity ?? "none" : "none"
+}
+
+function kimiObservedManagedUsage(): KimiManagedUsage | null uses files, shell, secrets {
+  return managed(activeSignInIdentity()).usage
+}
+
+function kimiManagedUsageError(): string uses files, shell, secrets {
+  return managed(activeSignInIdentity()).error
+}
+
+function wireNumber(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  const read = value.kind == "string" ? (value.string.trim() == "" ? null : parseNumber(value.string.trim())) : catalogueBody.amount(value)
+  return read != null && read - read == 0.0 ? read : null
+}
+
+function wireInt(value: json.Value): int | null {
+  const read = wireNumber(value)
+  return read == null ? null : Math.trunc(read)
+}
+
+function wireInstant(value: json.Value): int | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "string") {
+    if (value.string.trim() == "") {
+      return null
+    }
+    return dates.parse(value.string) catch {
+      return null
+    }
+  }
+  const read = catalogueBody.amount(value)
+  if (read == null || read - read != 0.0 || read <= 0.0) {
+    return null
+  }
+  return read > 100000000000.0 ? Math.trunc(read) : Math.trunc(read * 1000.0)
+}
+
+function statedUsagesWindow(key: string): Stated {
+  switch (key) {
+    case "limit_5h":
+      return { name: "5h", windowMinutes: 300 }
+    case "limit_7d":
+      return { name: "7d", windowMinutes: 10080 }
+    case "limit_month_total":
+      return { name: "month" }
+    case "limit_month_code":
+      return { name: "month code" }
+  }
+  let name = (key.startsWith("limit_") ? key.slice(6) : key).split("_").filter(part => part != "").join(" ").trim()
+  if (name == "") {
+    name = key
+  }
+  const span = regex.find(SPAN, name, 0)
+  if (span != null) {
+    const minutes = (parseInt(regex.group(span, name, 1) ?? "") ?? 0) * (SPAN_SUFFIX_MINUTES.get((regex.group(span, name, 2) ?? "").toLowerCase()) ?? 0)
+    if (minutes > 0) {
+      return { name, windowMinutes: minutes }
+    }
+  }
+  return { name }
+}
+
+function wireCounts(r: json.Value): Counts | null {
+  const used = wireInt(wirecore.at(r, "used"))
+  const limit = wireInt(wirecore.at(r, "limit"))
+  const remaining = wireInt(wirecore.at(r, "remaining"))
+  if (used != null && limit != null) {
+    return { used, limit }
+  }
+  if (limit != null && remaining != null) {
+    return { used: limit - remaining, limit }
+  }
+  if (used != null && remaining != null) {
+    return { used, limit: used + remaining }
+  }
+  return null
+}
+
+function wireRatio(r: json.Value): float | null {
+  const ratio = wireNumber(wirecore.at(r, "used_ratio") ?? wirecore.at(r, "usedRatio"))
+  return ratio != null && ratio >= 0.0 ? ratio : null
+}
+
+function decodeWindow(raw: json.Value, stated: Stated): KimiUsageWindow | null {
+  if (raw == null || raw.kind != "map") {
+    return null
+  }
+  const counts = wireCounts(raw)
+  const usedRatio = counts == null ? wireRatio(raw) : null
+  if (counts == null && usedRatio == null) {
+    return null
+  }
+  const own = wirecore.text(raw, "name").trim()
+  return { name: own != "" ? own : stated.name, windowMinutes: stated.windowMinutes, used: counts?.used, limit: counts?.limit, usedRatio, resetsAtMs: wireInstant(wirecore.at(raw, "resetTime") ?? wirecore.at(raw, "reset_time") ?? wirecore.at(raw, "resetAt")) }
+}
+
+function mergeWindows(first: KimiUsageWindow, second: KimiUsageWindow): KimiUsageWindow {
+  const figure = first.used != null || second.used == null ? first : second
+  const counted = figure.used != null && figure.limit != null
+  return { name: first.name ?? second.name, windowMinutes: first.windowMinutes, used: counted ? figure.used : null, limit: counted ? figure.limit : null, usedRatio: counted ? null : figure.usedRatio, resetsAtMs: figure.resetsAtMs ?? first.resetsAtMs ?? second.resetsAtMs }
+}
+
+function decodeExtraUsage(raw: json.Value): KimiExtraUsage | null {
+  const balance = wirecore.at(raw, "balance")
+  if (wirecore.text(balance, "type") != "BOOSTER") {
+    return null
+  }
+  const left = wireNumber(wirecore.at(balance, "amountLeft"))
+  if (left == null || left != Math.trunc(left) * 1.0 || Math.abs(left) > 9007199254740991.0) {
+    return null
+  }
+  let currency = ""
+  for (const key of ["monthlyChargeLimit", "monthlyUsed"]) {
+    const stated = wirecore.text(wirecore.at(raw, key), "currency")
+    if (currency == "" && regex.test(CURRENCY, stated)) {
+      currency = stated
+    }
+  }
+  if (currency == "") {
+    return null
+  }
+  const amount = Math.trunc(left)
+  const cents = amount > 0 && amount < 1000000 ? 1 : Math.round(left / 1000000.0)
+  const sign = cents < 0 ? "-" : ""
+  const size = cents < 0 ? 0 - cents : cents
+  return { balance: `${sign}${size / 100}.${size % 100 < 10 ? "0" : ""}${size % 100}`, currency }
+}
+
+function decodeKimiManagedUsage(body: json.Value, nowMs: int): KimiManagedUsage | null {
+  if (body == null || body.kind != "map") {
+    return null
+  }
+  const quota = decodeWindow(wirecore.at(body, "usage"), {})
+  let windows: KimiUsageWindow[] = []
+  const usages = wirecore.at(body, "usages")
+  const tabled = usages != null && usages.kind == "map"
+  if (usages != null && usages.kind == "map") {
+    for (const key of usages.map.keys()) {
+      const window = decodeWindow(usages.map.get(key), statedUsagesWindow(key))
+      if (window != null) {
+        windows.push(window)
+      }
+    }
+  }
+  const limits = wirecore.at(body, "limits")
+  if (limits != null && limits.kind == "list") {
+    for (const entry of limits.list) {
+      const span = wirecore.at(entry, "window")
+      const duration = wireInt(wirecore.at(span, "duration"))
+      const unit = TIME_UNIT_MINUTES.get(wirecore.text(span, "timeUnit"))
+      const windowMinutes = duration != null && unit != null && duration > 0 ? duration * unit : null
+      const detail = decodeWindow(wirecore.at(entry, "detail"), { windowMinutes })
+      if (detail == null) {
+        continue
+      }
+      let twin = -1
+      for (let i = 0; i < windows.length; i += 1) {
+        if (twin < 0 && windowMinutes != null && windows[i].windowMinutes == windowMinutes) {
+          twin = i
+        }
+      }
+      if (twin < 0) {
+        windows.push(detail)
+      } else {
+        windows[twin] = mergeWindows(windows[twin], detail)
+      }
+    }
+  }
+  const wallet = wirecore.at(body, "boosterWallet")
+  const extraUsage = decodeExtraUsage(wallet)
+  const emptyLimits = limits != null && limits.kind == "list" && limits.list.length == 0
+  const walletNull = body.map.has("boosterWallet") && wallet == null
+  if (quota == null && windows.length == 0 && extraUsage == null && !walletNull && !tabled && !emptyLimits) {
+    return null
+  }
+  return { observedAtMs: nowMs, quota, windows, extraUsage }
+}
+
+function fetchKimiManagedUsage(accessToken: string, region: string, identity: string): KimiUsageProbe uses shell, network, clock {
+  const got = fetchDeadline.fetchWithProviderDeadline("moonshot", PROBE_TIMEOUT_MS, "GET", moonshotAccounts.kimiUsagesUrl(region), { accept: "application/json", authorization: `Bearer ${accessToken}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+  if (got.status == 0) {
+    keepManaged(null, `Kimi /usages unavailable: ${got.error}`, identity)
+    return { state: "unreachable", message: got.error }
+  }
+  if (got.status < 200 || got.status > 299) {
+    keepManaged(null, `Kimi /usages returned HTTP ${got.status}`, identity)
+    return { state: "refused", status: got.status }
+  }
+  const decoded = decodeKimiManagedUsage(wirecore.parse(got.body), clock.now())
+  if (decoded == null) {
+    keepManaged(null, "Kimi /usages payload undecodable", identity)
+    return { state: "refused", status: got.status }
+  }
+  keepManaged(decoded, "", identity)
+  return { state: "confirmed", usage: decoded }
+}
+
+function refreshKimiManagedUsage(force: bool): bool uses files, shell, network, clock, secrets {
+  const now = clock.now()
+  const identity = activeSignInIdentity()
+  const seen = managed(identity).usage
+  if (identity == "none" || (!force && seen != null && now - seen.observedAtMs < usageFreshness.USAGE_POLL_TTL_MS)) {
+    return false
+  }
+  moonshotAccounts.currentTokens(now)
+  const token = moonshotAccounts.accessToken() catch {
+    return false
+  }
+  fetchKimiManagedUsage(token, moonshotAccounts.moonshotLoginRegion(), identity)
+  return true
+}

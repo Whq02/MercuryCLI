@@ -13,9 +13,120 @@ function storeMoonshotApiKeyLogin(key: string): compatRoadLogin.Stored uses file
   if (trouble != "") {
     return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
   }
-  const shadowNote = signin.shadowOf(["MOONSHOT_API_KEY"]) != "" ? " NOTE: MOONSHOT_API_KEY is set in the environment and WINS over the store this session." : ""
+  const shadowNote = signin.shadowOf(["MOONSHOT_API_KEY"]) != "" ? " NOTE: MOONSHOT_API_KEY is set in the environment and WINS over the store this session." : moonshotAccounts.connected() ? " NOTE: the Kimi sign-in outranks the stored key \u{2014} \u{232b} on the Kimi slot in /accounts makes the key the active source." : ""
   if (probe.state == "confirmed") {
     return { ok: true, stored: true, receipt: `Moonshot API key stored (auth-scoped, mode 600) \u{b7} balance USD ${figure(probe.balance.availableBalance)} (provider-stated). Requests ride api.moonshot.ai under usage-based billing; the Kimi rows join /model.${shadowNote}` }
   }
   return { ok: true, stored: true, receipt: `Moonshot API key stored UNVERIFIED (auth-scoped, mode 600) \u{2014} the platform could not be reached to confirm it (${probe.message}); the first turn refuses if the key is wrong.${shadowNote}` }
+}
+
+const KIMI_CONNECT_STOPPED_RECEIPT = "Kimi sign-in cancelled \u{2014} if the approval was already in flight it still lands; /accounts shows and removes it."
+const KIMI_SETTLED_AFTER_CANCEL_RECEIPT = "Kimi sign-in completed after cancel \u{2014} the approval landed while this flow was being cancelled, so the account IS signed in (an unstored copy would orphan the live grant). \u{232b} on its /accounts row signs it out."
+const KIMI_EXPIRED_RECEIPT = "Kimi sign-in expired before the code was entered \u{2014} retry from /logins moonshot."
+const RFC_SLOW_DOWN_STEP_SEC = 5
+
+function kimiUsageReceiptLine(usage: moonshotUsageState.KimiManagedUsage, zone: localtime.Zone): string {
+  const window = usage.quota ?? (usage.windows.length > 0 ? usage.windows[0] : null)
+  if (window == null) {
+    return "usage endpoint answered (no windows stated)"
+  }
+  const resets = window.resetsAtMs
+  const reset = resets != null ? ` \u{b7} resets ${usageLines.localeString(resets, zone)}` : ""
+  const ratio = window.usedRatio
+  if (ratio != null) {
+    return `usage ${window.name ?? "window"} ${Math.round(ratio * 100.0)}%${reset}`
+  }
+  const used = window.used
+  const limit = window.limit
+  if (used == null || limit == null) {
+    return "usage endpoint answered (no figures stated)"
+  }
+  const share: float = used
+  const pct = limit > 0 ? ` (${Math.round(share * 100.0 / limit)}%)` : ""
+  const name = window.name
+  return `usage ${name != null ? `${name} ` : ""}${used}/${limit}${pct}${reset}`
+}
+
+function kimiWaitLines(title: string, start: moonshotAccounts.MoonshotDeviceAuthStart, address: string, polls: int, note: string, expires: string): string[] {
+  let lines = [title, "A browser window should be opening. On the Kimi page, enter this code:", `    ${start.userCode}`, "If nothing opened, visit:", address, `waiting for Kimi to confirm${polls > 0 ? ` (${polls} check${polls == 1 ? "" : "s"})` : ""} \u{b7} expires ${expires}`]
+  if (note != "") {
+    lines.push(note)
+  }
+  return lines
+}
+
+door function runKimiDeviceLogin(region: string): int uses files, screen, shell, network, clock, random, secrets {
+  const label = moonshotAccounts.kimiRegionLabel(region)
+  const title = `Connect Kimi (device code \u{b7} ${label})`
+  SignInFlow.show([title, "Requesting a device code from the Kimi sign-in host\u{2026}"])
+  moonshotAccounts.writeMoonshotRegion(region)
+  const started = moonshotAccounts.startMoonshotDeviceAuth(region, clock.now())
+  const start = started.start
+  if (start == null) {
+    return SignInFlow.landed(`Kimi sign-in could not start (${label}): ${started.error} \u{2014} retry from /logins moonshot, or paste a Moonshot API key.`, false)
+  }
+  const address = start.verificationUriComplete != "" ? start.verificationUriComplete : start.verificationUri
+  const expires = slotSwitch.timeWords(start.expiresAtMs)
+  SignInFlow.offer(address)
+  SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
+  SignInFlow.show(kimiWaitLines(title, start, address, 0, "", expires))
+  SignInFlow.visit(start.verificationUri, start.userCode)
+  authCodeListener.openBrowser(address)
+  let intervalSec = start.intervalSec
+  let polls = 0
+  while (true) {
+    if (clock.now() >= start.expiresAtMs) {
+      return SignInFlow.landed(KIMI_EXPIRED_RECEIPT, false)
+    }
+    if (SignInFlow.closed(intervalSec * 1000)) {
+      return SignInFlow.landed(KIMI_CONNECT_STOPPED_RECEIPT, false)
+    }
+    polls += 1
+    const result = moonshotAccounts.pollMoonshotDeviceToken(start, clock.now())
+    switch (result.state) {
+      case "unreachable":
+        const note = `the Kimi host did not answer (${result.message}) \u{2014} still trying until the code expires`
+        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, note)
+        SignInFlow.show(kimiWaitLines(title, start, address, polls, note, expires))
+        continue
+      case "pending":
+        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
+        SignInFlow.show(kimiWaitLines(title, start, address, polls, "", expires))
+        continue
+      case "slow-down":
+        intervalSec += RFC_SLOW_DOWN_STEP_SEC
+        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
+        SignInFlow.show(kimiWaitLines(title, start, address, polls, "", expires))
+        continue
+      case "denied":
+        return SignInFlow.landed(result.code == "expired_token" ? KIMI_EXPIRED_RECEIPT : result.code == "access_denied" ? "Kimi sign-in was denied on the Kimi page \u{2014} nothing stored." : `Kimi sign-in refused (${result.code}${result.description != "" ? `: ${result.description}` : ""}) \u{2014} nothing stored.`, false)
+      case "authorized":
+        const tokens = result.tokens
+        SignInFlow.waited("finishing", start.userCode, address, start.expiresAtMs, "")
+        SignInFlow.show([title, "Authorized \u{2014} storing the sign-in and reading your usage\u{2026}"])
+        const late = SignInFlow.asked().cancel
+        const trouble = moonshotAccounts.store(tokens, region, clock.now())
+        if (trouble != "") {
+          return SignInFlow.landed(`Kimi authorized but the tokens could not be stored: ${trouble} \u{2014} retry from /logins moonshot.`, false)
+        }
+        signInLedger.recordSignIn("moonshot", "oauth")
+        compatRoadCatalogue.forget()
+        if (late) {
+          screen.error(KIMI_SETTLED_AFTER_CANCEL_RECEIPT)
+          return 0
+        }
+        const probe = moonshotUsageState.fetchKimiManagedUsage(tokens.accessToken, region, moonshotAccounts.tokenIdentity(tokens))
+        let usageNote = ""
+        switch (probe.state) {
+          case "confirmed":
+            usageNote = kimiUsageReceiptLine(probe.usage, localtime.load())
+          case "refused":
+            usageNote = `the usage endpoint refused the fresh token (HTTP ${probe.status}) \u{2014} the sign-in is stored; the first turn says whether it dispatches`
+          case "unreachable":
+            usageNote = `the usage endpoint did not answer (${probe.message}) \u{2014} the sign-in is stored unverified; the first turn proves it`
+        }
+        const keyShadow = signin.shadowOf(["MOONSHOT_API_KEY"]) != "" ? " (MOONSHOT_API_KEY is set in the environment and overrides this sign-in.)" : ""
+        return SignInFlow.landed(`Kimi connected (device-code sign-in \u{b7} ${label}${tokens.refreshToken != "" ? " \u{b7} refresh token stored" : ""}) \u{b7} ${usageNote}. Turns ride ${moonshotAccounts.kimiCodingBase(region)} with the sign-in; the Kimi rows join /model; /accounts manages the sign-in.${keyShadow}`, true)
+    }
+  }
 }

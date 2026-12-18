@@ -32,7 +32,7 @@ function decodeZenModel(raw: json.Value): compatRoadCatalogue.Live | null {
   return { id, created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), pricing: plainPriceOf(wirecore.at(raw, "cost")), other: zenPins.zenWireShapeOf(id) == null, free: (pin?.free ?? false) || id.toLowerCase().endsWith("-free") || id.toLowerCase() == "big-pickle" }
 }
 
-function zenList(): compatRoadCatalogue.Listed uses files, shell, network, secrets {
+function zenList(_signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses files, shell, network, secrets {
   const base = zenAccounts.zenApiBase()
   let got = compatRoadCatalogue.fetchRoadModelsBody("zen", "OpenCode Zen", `${base}/models`)
   const fallback = zenAccounts.zenFallbackBase(base)

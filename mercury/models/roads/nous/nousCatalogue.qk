@@ -68,7 +68,7 @@ function decodeNousModel(raw: json.Value): compatRoadCatalogue.Live | null {
   }
 }
 
-function nousList(): compatRoadCatalogue.Listed uses files, shell, network, secrets {
+function nousList(_signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses files, shell, network, secrets {
   const got = compatRoadCatalogue.fetchRoadModelsBody("nous", "Nous Portal", `${compatRoadAccounts.apiBase("nous")}/models`)
   if (got.error != "") {
     return { models: [], tally: 0, error: got.error, status: got.status }

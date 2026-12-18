@@ -36,7 +36,7 @@ function decodeHuggingfaceModel(raw: json.Value): compatRoadCatalogue.Live | nul
   return { id, created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), inputModalities: strings(wirecore.at(wirecore.at(raw, "architecture"), "input_modalities")), providers }
 }
 
-function huggingfaceList(): compatRoadCatalogue.Listed uses files, shell, network, secrets {
+function huggingfaceList(_signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses files, shell, network, secrets {
   const got = compatRoadCatalogue.fetchRoadModelsBody("huggingface", "huggingface", `${compatRoadAccounts.apiBase("huggingface")}/models`)
   if (got.error != "") {
     return { models: [], tally: 0, error: got.error, status: got.status }

@@ -82,7 +82,7 @@ function gap(mut l: Logins, family: string, way: string) {
   l.flow = loginsFlowLines.receiptFlow(`${label} \u{2014} ${SignInFlow.ported(family, way)}`, false, false)
 }
 
-function startRun(mut l: Logins, family: string, way: string) uses files, shell, screen, network, random, clock, secrets {
+function startRun(mut l: Logins, family: string, way: string, plan: string) uses files, shell, screen, network, random, clock, secrets {
   const waits = SignInFlow.ported(family, way)
   if (waits != "") {
     gap(l, family, way)
@@ -90,7 +90,7 @@ function startRun(mut l: Logins, family: string, way: string) uses files, shell,
   }
   const id = route.login(family) ?? family
   SignInFlow.hostRun(id, family, way)
-  loginCommand.begin(id, family, way, "", "")
+  loginCommand.begin(id, family, way, "", plan)
   l.flow = loginsFlowLines.runFlow(family, way)
   l.draft = ""
   l.copied = false
@@ -134,12 +134,12 @@ function resolvePick(mut l: Logins, pick: string, value: string) uses files, she
     return
   }
   if (pick == "kimi-region") {
-    startRun(l, "moonshot", "device")
+    startRun(l, "moonshot", "device", value)
     return
   }
   const keyed = pick == "huggingface" ? value == "token" : value == "key"
   if (!keyed) {
-    startRun(l, pick, value)
+    startRun(l, pick, value, "")
     return
   }
   showKeyLeg(l, match (pick) {

@@ -23,7 +23,7 @@ const CONFIRM_MS = 8000
 type Flow = {
   level: string, name: string, id: string, filter: string, searching: bool, cursor: int, offset: int, leg: int, way: string, next: string,
   lines: string[], offered: string, receipt: string, field: string, line: string, pending: string, note: string,
-  cancel: bool, running: bool, status: int, changed: string, page: string, opened: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>, armed: string, armedAt: int, regionLine: string, wait: RunWait
+  cancel: bool, running: bool, status: int, changed: string, page: string, opened: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>, armed: string, armedAt: int, regionLine: string, regionHeld: string, wait: RunWait
 }
 
 type Asked = { cancel: bool, line: string }
@@ -40,7 +40,7 @@ type Shot = {
 let flow: Flow = {
   level: "idle", name: "", id: "", filter: "", searching: false, cursor: 0, offset: 0, leg: 0, way: "", next: "",
   lines: [], offered: "", receipt: "", field: "", line: "", pending: "", note: "",
-  cancel: false, running: false, status: -1, changed: "", page: "", opened: "", states: new Map(), slots: new Map(), armed: "", armedAt: 0, regionLine: "", wait: { phase: "starting", code: "", url: "", expiresAt: 0, note: "" }
+  cancel: false, running: false, status: -1, changed: "", page: "", opened: "", states: new Map(), slots: new Map(), armed: "", armedAt: 0, regionLine: "", regionHeld: "", wait: { phase: "starting", code: "", url: "", expiresAt: 0, note: "" }
 }
 
 function noWait(): RunWait {
@@ -63,7 +63,7 @@ function ported(name: string, way: string): string {
   if (way == "key" || way == "coding" || way == "general") {
     return ""
   }
-  if ((way == "claudeai" && name == "anthropic") || (way == "subscription" && name == "openai") || (way == "browser" && name == "openrouter") || (way == "device" && name == "xai")) {
+  if ((way == "claudeai" && name == "anthropic") || (way == "subscription" && name == "openai") || (way == "browser" && name == "openrouter") || (way == "device" && deviceRuns.offers(name)) || (name == "moonshot" && way == "region")) {
     return ""
   }
   return `not built yet \u{2014} waits for ${waitsFor(name, way)}`
@@ -119,7 +119,7 @@ function removable(slots: signin.Slot[]): signin.Slot[] {
 }
 
 function switchable(slots: signin.Slot[]): bool {
-  return removable(slots).length == 2 && slots.length == 2
+  return removable(slots).length == 2 && slots.length == 2 && !slots.some(slot => slot.ranked ?? false)
 }
 
 function choices(slots: signin.Slot[]): string[] {
@@ -133,7 +133,7 @@ function choices(slots: signin.Slot[]): string[] {
   return rows
 }
 
-door function opened(focus: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>, regionLine: string) {
+door function opened(focus: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>, regionLine: string, regionHeld: string) {
   const rows = loginFamilyRows.loginFamilyRows()
   let cursor = 0
   for (let i = 0; i < rows.length; i += 1) {
@@ -141,7 +141,7 @@ door function opened(focus: string, states: Map<string, string>, slots: Map<stri
       cursor = i
     }
   }
-  flow = { ...flow, level: "idle", name: "", id: "", filter: "", cursor, offset: 0, leg: 0, field: "", line: "", pending: "", note: "", changed: "", states, slots, armed: "", regionLine }
+  flow = { ...flow, level: "idle", name: "", id: "", filter: "", cursor, offset: 0, leg: 0, field: "", line: "", pending: "", note: "", changed: "", states, slots, armed: "", regionLine, regionHeld }
 }
 
 door function hostRun(id: string, name: string, way: string) {
@@ -186,6 +186,16 @@ door function heard(text: string): bool {
   }
   if (!flow.cancel) {
     flow.lines.push(text)
+  }
+  return true
+}
+
+door function shown(lines: string[]): bool {
+  if (!flow.running) {
+    return false
+  }
+  if (!flow.cancel) {
+    flow.lines = lines
   }
   return true
 }
@@ -319,7 +329,7 @@ door function shot(): Shot {
 }
 
 door function pointed(index: int): bool {
-  const rows = flow.level == "idle" ? shownRows(flow.filter).length : flow.level == "legs" ? armsOf(flow.name).length : flow.level == "account" ? choices(flow.slots.get(flow.id) ?? []).length : 0
+  const rows = flow.level == "idle" ? shownRows(flow.filter).length : flow.level == "legs" ? armsOf(flow.name).length : flow.level == "region" ? 2 : flow.level == "account" ? choices(flow.slots.get(flow.id) ?? []).length : 0
   if (index < 0 || index >= rows) {
     return false
   }
@@ -428,10 +438,30 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
         flow.note = BUSY
         return { position: 0 }
       }
-      flow = { ...flow, level: "card", pending: "browser", lines: [], status: -1, field: "", note: "" }
+      if (way == "region") {
+        flow = { ...flow, level: "region", leg: moonshotAccounts.KIMI_REGIONS.indexOf(flow.regionHeld) < 0 ? 0 : moonshotAccounts.KIMI_REGIONS.indexOf(flow.regionHeld), note: "" }
+        return { position: 0 }
+      }
+      flow = { ...flow, level: "card", pending: way == "device" ? "device" : "browser", lines: [], status: -1, field: "", note: "" }
       return { position: 0, run: START_LINE }
     }
     flow = { ...flow, leg: stepped(flow.leg, arms.length, key, arms.length), note: "" }
+    return { position: 0 }
+  }
+  if (flow.level == "region") {
+    if (key.name == "escape") {
+      flow = { ...flow, level: "legs", leg: 0, note: "" }
+      return { position: 0 }
+    }
+    if (key.name == "enter") {
+      if (flow.running) {
+        flow.note = BUSY
+        return { position: 0 }
+      }
+      flow = { ...flow, level: "card", pending: "device", way: moonshotAccounts.KIMI_REGIONS[max(0, min(flow.leg, 1))], lines: [], status: -1, field: "", note: "" }
+      return { position: 0, run: START_LINE }
+    }
+    flow = { ...flow, leg: stepped(flow.leg, 2, key, 2), note: "" }
     return { position: 0 }
   }
   if (flow.level == "key") {
@@ -510,6 +540,31 @@ function say(text: string) uses screen, clock {
     chat.repaint(clock.now())
   } else {
     screen.error(text)
+  }
+}
+
+function show(lines: string[]): bool uses screen, clock {
+  if (!shown(lines)) {
+    return false
+  }
+  chat.repaint(clock.now())
+  return true
+}
+
+function landed(receipt: string, ok: bool): int uses screen, clock {
+  if (!show([receipt])) {
+    if (ok) {
+      screen.print(receipt)
+    } else {
+      screen.error(receipt)
+    }
+  }
+  return ok ? 0 : 1
+}
+
+function visit(address: string, code: string) uses screen {
+  if (!inScreen()) {
+    screen.print(`Visit ${address} and enter code ${code}`)
   }
 }
 
@@ -699,7 +754,18 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
       rows.push("")
       wrapped(rows, view.note, inner - 2, pad, tok.warning)
     }
-    return { rows, line: "", hint: LOGINS_PICK_HINT }
+    return { rows, line: "", hint: KEY_CARD_HINT }
+  }
+  if (view.level == "region") {
+    rows.push(" " + color.bold(wrap.clip("Connect Kimi \u{2014} which deployment holds your account?", inner - 2, "\u{2026}"), tok.accent))
+    rows.push("")
+    wrapped(rows, "The choice picks the sign-in host and the base your turns ride; it is remembered with the login.", inner - 2, " ", tok.textSecondary)
+    rows.push("")
+    const regions = ["Global \u{2014} kimi.ai (auth.kimi.ai \u{b7} api.kimi.ai/coding/v1)", "Mainland China \u{2014} kimi.com (auth.kimi.com \u{b7} api.kimi.com/coding/v1)"]
+    for (let i = 0; i < regions.length; i += 1) {
+      rows.push(clickable(" " + chosen(`${i + 1}. ${regions[i]}`, i == view.leg, tok), i))
+    }
+    return { rows, line: "", hint: KEY_CARD_HINT }
   }
   if (view.level == "key") {
     keyCard(rows, view, inner, tok)
@@ -720,24 +786,30 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     return { rows, line: "", hint: KEY_CARD_HINT }
   }
   if (view.level == "receipt") {
-    wrapped(rows, view.receipt, inner, "", tok.textPrimary)
-    rows.push("")
-    rows.push(color.paint(CONTINUE, tok.textMuted))
-    return { rows, line: "", hint: KEY_CARD_HINT }
-  }
-  for (const said of view.lines) {
-    wrapped(rows, said, inner, "", said.startsWith("https://") ? tok.info : tok.textSecondary)
+    let said: string[] = []
+    wrapped(said, view.receipt, inner, "", tok.textPrimary)
+    said.push("")
+    said.push(color.paint(CONTINUE, tok.textMuted))
+    return { rows: said, line: "", hint: KEY_CARD_HINT }
   }
   if (!view.running) {
-    rows.push("")
-    rows.push(color.paint(CONTINUE, tok.textMuted))
-    return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: "\u{21b5} continue" }
+    let said: string[] = []
+    for (const line of view.lines) {
+      wrapped(said, line, inner, "", line.startsWith("https://") ? tok.info : tok.textPrimary)
+    }
+    said.push("")
+    said.push(color.paint(CONTINUE, tok.textMuted))
+    return { rows: said.slice(max(0, said.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
+  }
+  const cardPad = view.id == "moonshot" ? " " : ""
+  for (const said of view.lines) {
+    wrapped(rows, said, inner - cardPad.length, cardPad, said.startsWith("https://") || said.startsWith("http://") ? tok.info : tok.textSecondary)
   }
   if (view.way == "browser" && view.id != "openrouter") {
     rows.push(field(view.id == "anthropic" ? "Paste code here if prompted > " : "or paste the redirected URL: ", view.typed, inner, tok))
   }
-  rows.push(color.paint(view.way == "browser" ? `c copies the URL${view.id == "openai" ? " \u{b7} d device code (headless)" : ""} \u{b7} ESC cancels.` : view.way == "device" ? "Waiting for approval\u{2026} c copies the code \u{b7} ESC stops watching." : "", tok.textMuted))
-  return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: "esc back" }
+  rows.push(cardPad + color.paint(view.way == "browser" ? `c copies the URL${view.id == "openai" ? " \u{b7} d device code (headless)" : ""} \u{b7} ESC cancels.` : view.way == "device" && view.id == "moonshot" ? "c copies the URL \u{b7} ESC cancels." : view.way == "device" ? "Waiting for approval\u{2026} c copies the code \u{b7} ESC stops watching." : "", tok.textMuted))
+  return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
 }
 
 function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, now: int): settingsPopup.Pressed {

@@ -42,7 +42,7 @@ function familyOfStore(id: string): string {
 
 function keySlot(family: string, id: string, slot: signin.Slot): AccountSlot {
   const env = slot.kind == "env"
-  return { family, id: `${id}:api-key`, name: "api-key", kind: "api-key", kindLabel: env ? "API key \u{b7} env" : "API key", identity: [env ? `${slot.label} (env)` : "stored key (auth-scoped)", slot.tail ?? ""].filter(part => part != "").join(" "), active: slot.active, envPinned: env, signedIn: true }
+  return { family, id: `${id}:api-key`, name: "api-key", kind: "api-key", kindLabel: env ? "API key \u{b7} env" : "API key", identity: [env ? `${slot.label} (env)` : "stored key (auth-scoped)", slot.tail ?? ""].filter(part => part != "").join(" "), active: slot.active, envPinned: env, signedIn: true, stateNote: slot.note }
 }
 
 function slotsOfStore(family: string, id: string, plan: string, email: string): AccountSlot[] uses files, shell, secrets {
@@ -55,6 +55,8 @@ function slotsOfStore(family: string, id: string, plan: string, email: string): 
       out.push(keySlot(family, id, slot))
     } else if (family == "anthropic") {
       out.push({ family, id: "anthropic:subscription", name: "claude", kind: "oauth", kindLabel: "OAuth", identity: email == "" ? "signed in" : email, signInEmail: email == "" ? null : email, active: slot.active, envPinned: false, signedIn: true })
+    } else if (family == "moonshot") {
+      out.push({ family, id: "moonshot:oauth", name: "kimi", kind: "oauth", kindLabel: slot.label, identity: slot.identity, active: slot.active, envPinned: false, signedIn: !(slot.expired ?? false), expired: slot.expired, stateNote: slot.note })
     } else if (family == "xai") {
       if (slot.active) {
         out = out.map(key => ({ ...key, active: false, stateNote: "Grok subscription selected" }))

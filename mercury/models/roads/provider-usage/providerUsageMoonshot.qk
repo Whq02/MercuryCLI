@@ -1,0 +1,94 @@
+const KIMI_EXTRA_USAGE_NOT_READ_WORDS = "Extra Usage not read yet \u{2014} /usage samples Kimi /usages"
+const KIMI_EXTRA_USAGE_UNSTATED_WORDS = "no Extra Usage balance stated \u{2014} Kimi Code Console shows membership billing"
+
+function view(w: moonshotUsageState.KimiUsageWindow, fallbackLabel: string, observedAtMs: int, mut seen: Map<string, int>): providerUsage.UsageWindowView {
+  const minutes = w.windowMinutes
+  let label = fallbackLabel
+  if (minutes != null) {
+    const span: float = minutes
+    label = minutes == 10080 ? "7d" : providerUsage.usageWindowLabel(span)
+  }
+  const count = (seen.get(label) ?? 0) + 1
+  seen.set(label, count)
+  const hundred: float = 100
+  const zero: float = 0
+  let usedPct: float | null = null
+  const ratio = w.usedRatio
+  const used = w.used
+  const limit = w.limit
+  if (ratio != null) {
+    usedPct = ratio * hundred
+  } else if (used != null && limit != null && limit > 0) {
+    const share: float = used
+    usedPct = share / limit * hundred
+  }
+  return { key: count == 1 ? label : `${label}#${count}`, label, state: "live", usedPct: usedPct == null ? null : min(hundred, max(zero, usedPct)), resetsAtMs: w.resetsAtMs, observedAtMs, source: "endpoint" }
+}
+
+function kimiManagedWindowViews(usage: moonshotUsageState.KimiManagedUsage | null): providerUsage.UsageWindowView[] {
+  if (usage == null) {
+    return []
+  }
+  let seen: Map<string, int> = new Map()
+  const far = 9007199254740991
+  const windows = usage.windows.sorted((a, b) => (a.windowMinutes ?? far) - (b.windowMinutes ?? far))
+  let views: providerUsage.UsageWindowView[] = []
+  for (const w of windows) {
+    views.push(view(w, w.name ?? "win", usage.observedAtMs, seen))
+  }
+  const quota = usage.quota
+  if (quota != null) {
+    views.push(view(quota, "quota", usage.observedAtMs, seen))
+  }
+  return views
+}
+
+function kimiManagedCredits(usage: moonshotUsageState.KimiManagedUsage | null, error: string): providerUsage.UsageCreditsView {
+  if (usage == null) {
+    return { state: "unreported", reason: error != "" ? error : "not read yet \u{2014} /usage samples Kimi /usages", compact: error != "" ? "not read" : "not read yet" }
+  }
+  const extra = usage.extraUsage
+  if (extra == null) {
+    return { state: "unreported", reason: "Kimi /usages states no Extra Usage balance with a currency \u{2014} Kimi Code Console shows membership billing", compact: "not stated" }
+  }
+  const amount = `${extra.currency} ${extra.balance}`
+  return { state: "reported", display: `${amount} Extra Usage balance`, compact: `${amount} extra`, source: "endpoint", observedAtMs: usage.observedAtMs, freshForMs: usageFreshness.usageStaleAfterMs() }
+}
+
+function kimiExtraUsageCarry(usage: moonshotUsageState.KimiManagedUsage | null, error: string): providerUsage.UsageCarryView {
+  if (usage == null) {
+    return { state: "unstated", display: error != "" ? error : KIMI_EXTRA_USAGE_NOT_READ_WORDS, compact: error != "" ? "Extra Usage not read" : "Extra Usage not read yet" }
+  }
+  const freshForMs = usageFreshness.usageStaleAfterMs()
+  const extra = usage.extraUsage
+  if (extra == null) {
+    return { state: "unstated", display: KIMI_EXTRA_USAGE_UNSTATED_WORDS, compact: "Extra Usage not stated", source: "endpoint", observedAtMs: usage.observedAtMs, freshForMs }
+  }
+  const amount = `${extra.currency} ${extra.balance}`
+  const value = parseNumber(extra.balance)
+  if (value != null && value <= 0.0) {
+    return { state: "nothing", display: `Extra Usage balance ${amount} \u{2014} ${providerUsage.CARRY_NOTHING_TAIL}`, compact: `Extra Usage ${amount}`, source: "endpoint", observedAtMs: usage.observedAtMs, freshForMs }
+  }
+  return { state: "carries", display: `on Extra Usage \u{b7} ${amount} left`, compact: `on Extra Usage ${amount}`, source: "endpoint", observedAtMs: usage.observedAtMs, freshForMs }
+}
+
+function kimiUsage(): providerUsage.ActiveSourceUsage uses files, shell, secrets {
+  const managed = moonshotUsageState.kimiObservedManagedUsage()
+  const error = moonshotUsageState.kimiManagedUsageError()
+  const windows = kimiManagedWindowViews(managed)
+  return {
+    provider: "moonshot",
+    sourceKind: "oauth",
+    label: "Kimi usage",
+    identity: moonshotAccounts.KIMI_SIGN_IN_LABEL,
+    shape: "subscription-windows",
+    windows,
+    pools: [],
+    credits: kimiManagedCredits(managed, error),
+    carry: kimiExtraUsageCarry(managed, error),
+    spend: providerUsage.noSpend(),
+    readerNote: error != "" ? error : null,
+    readerNoteCompact: error != "" ? error : null,
+    absence: managed != null && windows.length == 0 ? usageFreshness.NO_WINDOWS_STATED : null
+  }
+}

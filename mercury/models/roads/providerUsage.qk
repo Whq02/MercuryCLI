@@ -532,6 +532,9 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "xai" && xaiOauth.subscribed()) {
     return providerUsageXai.grokSubscriptionUsage()
   }
+  if (provider == "moonshot" && moonshotAccounts.subscribed()) {
+    return providerUsageMoonshot.kimiUsage()
+  }
   for (const row of route.accounts()) {
     if (row[1] == provider && keyed(row[0])) {
       return keyUsage(provider)
@@ -554,6 +557,8 @@ door function providerFamilyPresences(families: string[], model: string): Provid
       subscription = openaiAccounts.label(openaiAccounts.readAuthFile().planType ?? "")
     } else if (id == "xai" && xaiOauth.subscriptionConnected()) {
       subscription = xaiAccounts.GROK_SUBSCRIPTION_LABEL
+    } else if (id == "moonshot" && moonshotAccounts.connected()) {
+      subscription = moonshotAccounts.KIMI_SIGN_IN_LABEL
     }
     const key: string | null = stored ? `${routeLaw.providerDisplayName(id)} API key` : null
     presences.push({ id, usage: usageForProvider(id, model), subscriptionLabel: subscription, keyLabel: key })
@@ -576,6 +581,9 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses files, sh
   if (provider == "xai" && xaiOauth.subscribed()) {
     return providerUsageXai.grokSubscriptionUsage()
   }
+  if (provider == "moonshot" && moonshotAccounts.subscribed()) {
+    return providerUsageMoonshot.kimiUsage()
+  }
   const account = route.account(target)
   if (account == null || !keyed(account)) {
     return absent(provider)
@@ -588,7 +596,8 @@ function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason)
   const anthropic = (reason != "open" || family == "anthropic") && anthropicUsageState.refreshAnthropicUsage(reason)
   const openai = (reason != "open" || family == "openai") && openaiUsageState.refreshOpenaiUsage(reason)
   const grok = (reason != "open" || family == "xai") && xaiUsageState.refreshXaiSubscriptionCredits(reason)
-  return anthropic || openai || grok
+  const kimi = (reason != "open" || family == "moonshot") && moonshotUsageState.refreshKimiManagedUsage(reason != "open")
+  return anthropic || openai || grok || kimi
 }
 
 function recordRateHeaders(road: string, headers: Map<string, string>, now: int): bool {
