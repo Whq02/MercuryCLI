@@ -53,11 +53,16 @@ function invoke(name: string, given: json.Value, use: tool.Use): dialog.Part use
   if (metaLsp.lspWrites(name, input.apply) && !mercuryLsp.mercuryLspWriteOpsEnabled()) {
     return tool.failed(use, prompts.lspWritesDisabled(name))
   }
+  const startedAt = clock.now()
   const letter: lspCall.Letter = { tool: name, input: given, seat: use.seat, cwd, id: use.id }
   const owner = use.seat == "" ? "main" : use.seat
   const reply = lspActor.ask(owner, json.stringify(letter), use.seat)
   const answer = json.parse<lspCall.Answer>(reply) catch {
     return tool.answer(use, reply)
   }
-  return { kind: "result", id: use.id, text: answer.result, failed: answer.outcome == "failed", toolUseResult: answer.output }
+  let effect: dialog.ToolEffect = { outcome: answer.outcome == "failed" ? "failed" : answer.outcome == "no-change" ? "no-change" : answer.outcome == "indeterminate" ? "indeterminate" : "succeeded", operation: `lsp.${answer.operation}`, changedPaths: answer.changedPaths, evidence: answer.evidence, startedAt, completedAt: clock.now() }
+  if (answer.details != null) {
+    effect = { ...effect, details: answer.details }
+  }
+  return { kind: "result", id: use.id, text: answer.result, failed: answer.outcome == "failed", toolUseResult: answer.output, effect }
 }

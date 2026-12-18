@@ -10,9 +10,19 @@ type OpOutput = {
   edits: json.Value,
   omittedEdits: int,
   plan: string,
-  written: string[]
+  written: string[],
+  evidence: string,
+  details: json.Value
 }
 
-function out(result: string, resultCount: int, fileCount: int, outcome: string): OpOutput {
-  return { result, resultCount, fileCount, applied: -1, outcome, changeView: null, edits: null, omittedEdits: 0, plan: "", written: [] }
+function out(result: string, resultCount: int, fileCount: int, outcome: string, evidence: string): OpOutput {
+  return { result, resultCount, fileCount, applied: -1, outcome, changeView: null, edits: null, omittedEdits: 0, plan: "", written: [], evidence, details: null }
+}
+
+function detail(pairs: [string, json.Value][]): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  for (const [key, value] of pairs) {
+    fields.set(key, value)
+  }
+  return { kind: "map", map: fields }
 }

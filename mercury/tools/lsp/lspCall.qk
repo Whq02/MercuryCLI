@@ -3,10 +3,17 @@ const WORKSPACE_SYMBOL_DEFAULT_LIMIT = 50
 const WORKSPACE_SYMBOL_MAX_LIMIT = 200
 const CHECK_IGNORE_BATCH = 50
 const CHECK_IGNORE_TIMEOUT_MS = 5000
+const EVIDENCE_MAX_CHARS = 160
 
 type Letter = { tool: string, input: json.Value, seat: string, cwd: string, id: string }
 
-type Answer = { result: string, outcome: string, output: json.Value }
+type Answer = { result: string, outcome: string, output: json.Value, operation: string, evidence: string, changedPaths: string[], details: json.Value }
+
+type Ran = { output: Map<string, json.Value>, evidence: string | null, changedPaths: string[], details: json.Value }
+
+function plain(output: Map<string, json.Value>): Ran {
+  return { output, evidence: null, changedPaths: [], details: null }
+}
 
 let notedInvalid = ""
 
@@ -56,9 +63,10 @@ function serve(mut w: lspServerManager.World, owner: string, body: string): stri
   const input = lspSchemas.read(letter.input)
   const own = lspSchemas.scoped(letter.tool, input)
   const readOp = input.operation ?? ""
-  let output: Map<string, json.Value> = new Map()
+  let ran = plain(new Map())
+  let effectOperation = readOp
   if (letter.tool == "LspRead" && (readOp == "impact" || readOp == "check")) {
-    output = failed(readOp, prompts.lspNotBuiltYet(readOp, readOp == "impact" ? "tools/lsp/workspace/impact" : "tools/lsp/workspace/check"), readOp == "impact" ? own.filePath ?? "" : "")
+    ran.output = failed(readOp, prompts.lspNotBuiltYet(readOp, readOp == "impact" ? "tools/lsp/workspace/impact" : "tools/lsp/workspace/check"), readOp == "impact" ? own.filePath ?? "" : "")
   } else {
     const operation = metaLsp.lspEngineOperation(letter.tool, own.operation ?? "", own.paths, own.line, own.organizeImports)
     let engineInput = own
@@ -66,14 +74,17 @@ function serve(mut w: lspServerManager.World, owner: string, body: string): stri
       engineInput.character = 1
       engineInput.endCharacter = endLineUnits(filesPath.expandPath(own.filePath ?? "", letter.cwd), own.endLine ?? 1) + 1
     }
-    output = runLspOperation(w, letter, engineInput, operation)
+    effectOperation = operation
+    ran = runLspOperation(w, letter, engineInput, operation)
     if (letter.tool == "LspRead") {
-      output.set("operation", readOp)
+      ran.output.set("operation", readOp)
     }
   }
+  const output = ran.output
   const result = output.get("result") ?? null
   const outcome = output.get("outcome") ?? null
-  const answer: Answer = { result: result != null && result.kind == "string" ? result : "", outcome: outcome != null && outcome.kind == "string" ? outcome : "", output }
+  const said = result != null && result.kind == "string" ? result : ""
+  const answer: Answer = { result: said, outcome: outcome != null && outcome.kind == "string" ? outcome : "", output, operation: effectOperation, evidence: (ran.evidence ?? said.split("\n")[0]).slice(0, EVIDENCE_MAX_CHARS), changedPaths: ran.changedPaths, details: ran.details }
   return json.stringify(answer)
 }
 
@@ -279,9 +290,9 @@ function positionParams(uri: string, input: lspSchemas.Input): string {
   return `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${(input.line ?? 1) - 1},"character":${(input.character ?? 1) - 1}}}`
 }
 
-function bridged(mut w: lspServerManager.World, letter: Letter, input: lspSchemas.Input, operation: string, filePath: string, absolutePath: string, cwd: string): Map<string, json.Value> uses files, shell, network, clock, random {
+function bridged(mut w: lspServerManager.World, letter: Letter, input: lspSchemas.Input, operation: string, filePath: string, absolutePath: string, cwd: string): Ran uses files, shell, network, clock, random {
   if (!mercuryLsp.mercuryLspEnabled()) {
-    return failed(operation, prompts.lspBridgeDisabled(letter.tool), filePath)
+    return plain(failed(operation, prompts.lspBridgeDisabled(letter.tool), filePath))
   }
   const env: opsTypes.OpEnv = { input, operation, filePath, line: input.line ?? 1, character: input.character ?? 1, absolutePath, cwd, seat: letter.seat, allowed: true }
   let oldName: string | null = null
@@ -323,21 +334,25 @@ function bridged(mut w: lspServerManager.World, letter: Letter, input: lspSchema
     if (op.plan != "") {
       out.set("plan", op.plan)
     }
-    return out
+    return { output: out, evidence: op.evidence, changedPaths: op.written, details: op.details }
   } catch (e: mercuryOps.NotYet) {
-    return failed(operation, prompts.lspNotBuiltYet(e.operation, e.waits), filePath)
+    return plain(failed(operation, prompts.lspNotBuiltYet(e.operation, e.waits), filePath))
   } catch (e: lspServerManager.LspError) {
-    return operationFailure(w, e, operation, filePath, absolutePath, cwd)
+    return plain(operationFailure(w, e, operation, filePath, absolutePath, cwd))
   }
 }
 
-function runLspOperation(mut w: lspServerManager.World, letter: Letter, input: lspSchemas.Input, operation: string): Map<string, json.Value> uses files, shell, network, clock, random {
+function runLspOperation(mut w: lspServerManager.World, letter: Letter, input: lspSchemas.Input, operation: string): Ran uses files, shell, network, clock, random {
   const cwd = letter.cwd
   const filePath = input.filePath ?? ""
   const absolutePath = filePath != "" ? hostPaths.foldDriveCase(filesPath.expandPath(filePath, cwd)) : ""
   if (mercuryOps.BRIDGE_OPERATIONS.includes(operation)) {
     return bridged(w, letter, input, operation, filePath, absolutePath, cwd)
   }
+  return plain(readOperation(w, letter.seat, input, operation, filePath, absolutePath, cwd))
+}
+
+function readOperation(mut w: lspServerManager.World, seat: string, input: lspSchemas.Input, operation: string, filePath: string, absolutePath: string, cwd: string): Map<string, json.Value> uses files, shell, network, clock, random {
   lspServerManager.revalidateOpenDocuments(w)
   if (operation == "workspaceSymbol") {
     return runWorkspaceSymbolOp(w, input, filePath, absolutePath, cwd)
@@ -357,7 +372,7 @@ function runLspOperation(mut w: lspServerManager.World, letter: Letter, input: l
       } catch (e: Denied) {
         return failed(operation, prompts.lspOperationFailed(operation, prompts.lspNoAccess("open", absolutePath)), filePath)
       }
-      lspDiagnosticRegistry.claimDiagnosticsLook(w, absolutePath, letter.seat)
+      lspDiagnosticRegistry.claimDiagnosticsLook(w, absolutePath, seat)
       lspServerManager.openFile(w, absolutePath, content)
     }
     const uri = hostPaths.pathToFileURL(absolutePath)

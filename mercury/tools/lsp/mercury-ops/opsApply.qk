@@ -11,9 +11,12 @@ function languageRefactor(env: opsTypes.OpEnv): bool {
   return false
 }
 
-function refused(result: string): opsTypes.OpOutput {
-  let out = opsTypes.out(result, 0, 0, "failed")
+function refused(result: string, evidence: string, applyRefusal: bool): opsTypes.OpOutput {
+  let out = opsTypes.out(result, 0, 0, "failed", evidence)
   out.applied = 0
+  if (applyRefusal) {
+    out.details = opsTypes.detail([["applyRefusal", true]])
+  }
   return out
 }
 
@@ -21,7 +24,7 @@ function planRefusalOf(env: opsTypes.OpEnv, token: string, planned: opsPreview.P
   const givenPlan = (env.input.plan ?? "").trim()
   if (env.input.plan != null && givenPlan != "") {
     if (givenPlan != token) {
-      return refused(prompts.lspStalePlan(givenPlan, planned.length))
+      return refused(prompts.lspStalePlan(givenPlan, planned.length), "stale plan \u{2014} nothing written", true)
     }
     return null
   }
@@ -51,19 +54,19 @@ function planRefusalOf(env: opsTypes.OpEnv, token: string, planned: opsPreview.P
     preview.result = prompts.lspApplyNeedsPlan(unread.join("\n"), preview.result)
     return preview
   }
-  return refused(prompts.lspReadBeforeEdit(unread.length, unread.join("\n")))
+  return refused(prompts.lspReadBeforeEdit(unread.length, unread.join("\n")), "read-before-edit refusal \u{2014} nothing written", true)
 }
 
 function commitFailureOf(env: opsTypes.OpEnv, commit: changeSetCommit.CommitOutcome, planned: opsPreview.Planned[]): opsTypes.OpOutput | null uses files {
   if (commit.kind == "stale") {
     const first = commit.stalePaths.length > 0 ? commit.stalePaths[0] : planned[0].abs
-    return refused(prompts.lspDiskDrift(opsShared.displayPathFor(env.cwd, first)))
+    return refused(prompts.lspDiskDrift(opsShared.displayPathFor(env.cwd, first)), "drift abort \u{2014} nothing written", true)
   }
   if (commit.kind == "cancelled" || commit.kind == "in-flight") {
-    return refused(prompts.lspAbortedBeforeCommit(commit.kind))
+    return refused(prompts.lspAbortedBeforeCommit(commit.kind), `aborted before commit (${commit.kind})`, false)
   }
   if (commit.kind == "failed-restored") {
-    return refused(prompts.lspApplyFailedRestored(commit.reason))
+    return refused(prompts.lspApplyFailedRestored(commit.reason), "commit failed; originals restored + verified by reread", false)
   }
   if (commit.kind == "indeterminate") {
     let diverged: string[] = []
@@ -74,8 +77,9 @@ function commitFailureOf(env: opsTypes.OpEnv, commit: changeSetCommit.CommitOutc
     for (const p of commit.landedPaths) {
       landed.push(opsShared.displayPathFor(env.cwd, p))
     }
-    let out = opsTypes.out(prompts.lspApplyIndeterminate(commit.reason, diverged.join(", "), landed.join(", ")), commit.landedPaths.length, commit.landedPaths.length, "indeterminate")
+    let out = opsTypes.out(prompts.lspApplyIndeterminate(commit.reason, diverged.join(", "), landed.join(", ")), commit.landedPaths.length, commit.landedPaths.length, "indeterminate", "commit indeterminate \u{2014} re-read before relying")
     out.applied = commit.landedPaths.length > 0 ? 1 : 0
+    out.written = commit.landedPaths
     return out
   }
   return null
@@ -98,11 +102,11 @@ function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, opera
     for (const r of refusals) {
       lines.push(`  ${r}`)
     }
-    return refused(prompts.lspApplyRefused(lines.join("\n")))
+    return refused(prompts.lspApplyRefused(lines.join("\n")), `refused ${refusals.length} file(s), nothing written`, true)
   }
   const set = opsPreview.planFiles(given, snapshots)
   if (!set.ok) {
-    return refused(prompts.lspApplyAborted(set.reason))
+    return refused(prompts.lspApplyAborted(set.reason), "edit application failed \u{2014} nothing written", false)
   }
   let planned: opsPreview.Planned[] = []
   for (const file of set.planned) {
@@ -120,7 +124,7 @@ function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, opera
     }
   }
   if (planned.length == 0) {
-    let unchanged = opsTypes.out(prompts.lspNothingToWrite(operation), 0, 0, "no-change")
+    let unchanged = opsTypes.out(prompts.lspNothingToWrite(operation), 0, 0, "no-change", "edits change no bytes")
     unchanged.applied = 0
     return unchanged
   }
@@ -180,12 +184,15 @@ function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, opera
   }
   let lead = prefix
   let note = ""
+  let stabilized = ""
   if (refactor) {
     const summary = refactorFeedback.feedbackSummary(env.cwd, baseline, refactorFeedback.collectFeedback(w, written, true))
     lead = `${summary.lead}${prefix}`
     note = summary.text
   } else {
-    note = stabilizationNote(afterWrite.awaitDiagnosticStabilization(w, planned[0].abs))
+    const stabilization = afterWrite.awaitDiagnosticStabilization(w, planned[0].abs)
+    stabilized = stabilization.state
+    note = stabilizationNote(stabilization)
   }
   let totalEdits = 0
   for (const p of planned) {
@@ -193,7 +200,8 @@ function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, opera
   }
   const rows = opsPreview.editRowsJson(env.cwd, plannedFiles, snapshots)
   if (syncFailures.length > 0) {
-    let out = opsTypes.out(prompts.lspAppliedSyncUnconfirmed(lead, syncFailures.join("; "), note), totalEdits, planned.length, "indeterminate")
+    let out = opsTypes.out(prompts.lspAppliedSyncUnconfirmed(lead, syncFailures.join("; "), note), totalEdits, planned.length, "indeterminate", "writes landed; server sync unconfirmed")
+    out.details = opsTypes.detail(stabilized == "" ? [["plan", token]] : [["stabilization", stabilized], ["plan", token]])
     out.applied = 1
     out.changeView = opsPreview.changeViewOf(operation, "applied", env.cwd, plannedFiles, snapshots)
     out.edits = rows.edits
@@ -206,7 +214,8 @@ function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, opera
   for (const p of planned) {
     fileLines.push(`  ${opsShared.displayPathFor(env.cwd, p.abs)} (${p.editCount}${p.create ? ", created" : ""})`)
   }
-  let out = opsTypes.out(prompts.lspApplied(lead, totalEdits, planned.length, fileLines.join("\n"), note), totalEdits, planned.length, "succeeded")
+  let out = opsTypes.out(prompts.lspApplied(lead, totalEdits, planned.length, fileLines.join("\n"), note), totalEdits, planned.length, "succeeded", `${totalEdits} edit(s) written + servers synced`)
+  out.details = opsTypes.detail(stabilized == "" ? [["plan", token]] : [["stabilization", stabilized], ["plan", token]])
   out.applied = 1
   out.changeView = opsPreview.changeViewOf(operation, "applied", env.cwd, plannedFiles, snapshots)
   out.edits = rows.edits
