@@ -80,6 +80,13 @@ function produce(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
       emitlit.value(t, b, p, id)
     case tag.OPTIONAL_MEMBER:
       field(t, b, p, id, ilist.label(p))
+    case tag.LIFT:
+      lift(t, b, p, id)
+    case tag.HOLE:
+      ilist.load(p, p.lifts[p.lifts.length - 2])
+      if (p.lifts[p.lifts.length - 1] == 1) {
+        raw(p, layout.FIELDS)
+      }
     case tag.FLOAT_LIT:
       ilist.heap(p)
       ilist.data(p, t.nodes[id].text)
@@ -88,6 +95,39 @@ function produce(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
       matching.emit(t, b, p, id)
     case tag.ARROW:
       closures.value(t, b, p, id)
+  }
+}
+
+function lift(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const receiver = t.nodes[id].kids[0]
+  const body = t.nodes[id].kids[1]
+  const sure = t.nodes[id].target == builtin.SURE
+  const slot = ilist.temp(p)
+  const missing = ilist.label(p)
+  const done = ilist.label(p)
+  value(t, b, p, receiver)
+  if (!sure) {
+    ilist.dup(p)
+    ilist.zero(p, missing)
+  }
+  ilist.save(p, slot)
+  p.lifts.push(slot)
+  p.lifts.push(!sure && typekey.scalar(typekey.base(t, t.nodes[receiver].ty)) ? 1 : 0)
+  value(t, b, p, body)
+  p.lifts.pop()
+  p.lifts.pop()
+  if (fresh.owned(t, id)) {
+    holds.keep(t, p, body)
+  }
+  if (!sure) {
+    if (typekey.scalar(t.nodes[body].ty)) {
+      box(p)
+    }
+    ilist.jump(p, done)
+    ilist.here(p, missing)
+    ilist.drop(p)
+    ilist.number(p, 0)
+    ilist.here(p, done)
   }
 }
 
@@ -380,6 +420,10 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (t.nodes[id].ref >= 0) {
     value(t, b, p, receiver)
     raw(p, layout.FIELDS + 8 * integer(t.nodes[offset].text))
+    return
+  }
+  if (t.nodes[id].target == builtin.AT) {
+    traverse.within(t, b, p, id)
     return
   }
   const ty = t.nodes[receiver].ty

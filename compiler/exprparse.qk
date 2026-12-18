@@ -54,18 +54,38 @@ function expr(mut t: schema.Tree, floor: int): int {
     }
   }
   let family = floor
+  let lifts: int[] = []
+  let loose = false
   while (t.error == "") {
     const tok = t.cursor
     const op = (t.tokens[tok] & 16777215)
+    const chained = op >= lex.DOT && suffix != 0 && (op <= lex.LB || op == lex.OPTION || op == lex.LT && jsonform.given(t, left))
+    if (!chained) {
+      for (let k = lifts.length - 1; k >= 0; k -= 1) {
+        left = ast.put(t, tag.LIFT, "", -1, t.nodes[lifts[k]].tok, [lifts[k], left])
+      }
+      lifts = []
+      loose = false
+    }
     if (op < lex.DOT) {
       break
     }
-    if (suffix != 0 && (op <= lex.LB || op == lex.OPTION || op == lex.LT && jsonform.given(t, left))) {
+    if (chained) {
       syntax.advance(t, 1)
-      if (suffix == lex.OPTION && op != lex.OPTION) {
-        diag.bad(t, tok, "after ?. write ?. again, or check for null first")
+      if (loose && (op == lex.LP || op == lex.LB || op == lex.LT) && t.nodes[left].tag == tag.OPTIONAL_MEMBER) {
+        lifts.push(t.nodes[left].kids[0])
+        const hole = ast.put(t, tag.HOLE, "", -1, t.nodes[left].tok, t.emptyKids)
+        left = ast.put(t, tag.MEMBER, t.nodes[left].text, ast.key(t, left), t.nodes[left].tok, [hole])
+        loose = false
       }
-      if (op == lex.LP || op == lex.LT) {
+      if (op == lex.OPTION && syntax.sees(t, lex.LB)) {
+        lifts.push(left)
+        left = ast.put(t, tag.HOLE, "", -1, t.tokens[tok] >> 24, t.emptyKids)
+        syntax.advance(t, 1)
+        const offset = expr(t, 0)
+        syntax.want(t, lex.RB)
+        left = ast.branch(t, tag.INDEX, tok, [left, offset])
+      } else if (op == lex.LP || op == lex.LT) {
         const given = op == lex.LT ? declparse.spell(t) : ""
         if (op == lex.LT) {
           declparse.close(t)
@@ -82,7 +102,8 @@ function expr(mut t: schema.Tree, floor: int): int {
         left = ast.put(t, tag.CALL, closures.MAYBE, -1, t.nodes[left].tok, kids)
       } else {
         const field = syntax.field(t)
-        left = ast.word(t, op == lex.OPTION ? tag.OPTIONAL_MEMBER : tag.MEMBER, field, [left])
+        loose = loose || op == lex.OPTION
+        left = ast.word(t, loose ? tag.OPTIONAL_MEMBER : tag.MEMBER, field, [left])
       }
       suffix = op
       continue

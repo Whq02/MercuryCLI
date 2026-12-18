@@ -313,12 +313,41 @@ function effect(mut t: schema.Tree, id: int): int {
   if (kind == tag.TERNARY) {
     return ast.put(t, tag.IF_STMT, "", -1, site, [kids[0], ast.put(t, tag.BLOCK, "", -1, site, [effect(t, kids[1])]), ast.put(t, tag.BLOCK, "", -1, site, [effect(t, kids[2])])])
   }
+  if (kind == tag.LIFT && path(t, kids[0])) {
+    t.nodes[hole(t, kids[1])] = t.nodes[sure(t, kids[0])]
+    const test = ast.put(t, tag.BINARY, "!=", -1, site, [kids[0], ast.put(t, tag.NONE_LIT, "", -1, site, t.emptyKids)])
+    return ast.put(t, tag.IF_STMT, "", -1, site, [test, ast.put(t, tag.BLOCK, "", -1, site, [effect(t, kids[1])]), -1])
+  }
   if (kind == tag.BINARY && (word == "&&" || word == "||")) {
     const test = word == "&&" ? kids[0] : ast.put(t, tag.UNARY, "!", -1, site, [kids[0]])
     return ast.put(t, tag.IF_STMT, "", -1, site, [test, ast.put(t, tag.BLOCK, "", -1, site, [effect(t, kids[1])]), -1])
   }
-  if (kind != tag.CALL && !(kind == tag.UNARY && word == "await")) {
+  if (kind != tag.CALL && kind != tag.LIFT && !(kind == tag.UNARY && word == "await")) {
     diag.located(t, site, "make the statement a call, an assignment or a declaration")
   }
   return ast.put(t, tag.CALL_STMT, "", -1, site, [id])
+}
+
+function path(t: schema.Tree, id: int): bool {
+  const kind = t.nodes[id].tag
+  return kind == tag.NAME || (kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER) && path(t, t.nodes[id].kids[0])
+}
+
+function sure(mut t: schema.Tree, id: int): int {
+  const kids = t.nodes[id].tag == tag.NAME ? t.emptyKids : [sure(t, t.nodes[id].kids[0])]
+  return ast.put(t, t.nodes[id].tag == tag.NAME ? tag.NAME : tag.MEMBER, t.nodes[id].text, ast.key(t, id), t.nodes[id].tok, kids)
+}
+
+function hole(t: schema.Tree, id: int): int {
+  if (t.nodes[id].tag == tag.HOLE) {
+    return id
+  }
+  const kids = t.nodes[id].tag == tag.LIFT ? [t.nodes[id].kids[0]] : t.nodes[id].kids
+  for (const kid of kids) {
+    const found = kid < 0 ? -1 : hole(t, kid)
+    if (found >= 0) {
+      return found
+    }
+  }
+  return -1
 }
