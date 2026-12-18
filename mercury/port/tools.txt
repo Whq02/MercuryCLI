@@ -52,20 +52,22 @@ src/tools/monitor/MonitorTool.ts -> mercury/tools/monitor/MonitorTool.qk
 src/tools/monitor/call.ts -> mercury/tools/monitor/monitorCall.qk
 src/tools/monitor/watchMailbox.ts -> mercury/tools/monitor/watchMailbox.qk
 src/tools/monitor/laneWall.ts -> mercury/tools/monitor/laneWall.qk (the Anthropic window; no other road here says when its window closes)
-src/tools/eval/call.ts -> mercury/codemode.qk (folded)
-src/tools/engines/eval-kernels/evalBridge.ts -> mercury/tools/engines/eval-kernels/evalBridge.qk
+src/tools/eval/call.ts -> mercury/codemode.qk (folded: `quick` is the code tool, a Quicksilver program a call; no Eval on python3 or node)
+src/tools/eval/EvalTool.ts -> mercury/codemode.qk (folded: the result's layout, with `status N` where a cell's error stood and no `⇒` value)
+src/tools/eval/prompt.ts -> mercury/codemode.qk (folded: QUICK_DESCRIPTION on the wire, QUICK_MANUAL on first use; no `sample`: waits for integrations/samples)
+src/tools/engines/eval-kernels/evalBridge.ts -> mercury/tools/engines/eval-kernels/evalBridge.qk (parallel is one frame of calls the host runs side by side, sixteen at a time; completion's tier 'fast' waits for models/catalogue/utilityModel; a Computer screenshot waits for the Computer tool)
 src/tools/engines/eval-kernels/oneShotCompletion.ts -> mercury/tools/engines/eval-kernels/evalBridge.qk (folded)
 src/tools/engines/eval-kernels/contracts.ts -> mercury/tools/engines/eval-kernels/evalContracts.qk
-src/tools/engines/eval-kernels/kernelManager.ts -> mercury/tools/engines/eval-kernels/kernelManager.qk
+src/tools/engines/eval-kernels/kernelManager.ts -> mercury/tools/engines/eval-kernels/kernelManager.qk (what is kept between programs is `keep`'s values; the budget, the wall ceiling, the notes and the spill are in mercury/codemode.qk; no journal of kernels: the shell door's warden ends a program with its session)
 src/tools/engines/eval-kernels/jsonExtract.ts -> mercury/tools/engines/eval-kernels/jsonExtract.qk
 src/tools/engines/eval-kernels/protocol.ts -> mercury/codemode.qk (folded)
-src/tools/engines/eval-kernels/outputSink.ts -> mercury/codemode.qk (folded)
+src/tools/engines/eval-kernels/outputSink.ts -> mercury/tools/engines/eval-kernels/outputSink.qk
 src/tools/engines/eval-kernels/pyRunnerSource.ts -> mercury/tools/engines/eval-kernels/qkRunnerSource.qk (folded: code mode's language is Quicksilver here)
 src/tools/engines/eval-kernels/jsRunnerSource.ts -> mercury/tools/engines/eval-kernels/qkRunnerSource.qk (folded: code mode's language is Quicksilver here)
 src/tools/engines/eval-kernels/jsCellTransform.ts -> not needed: code mode's language is Quicksilver here
 src/tools/engines/eval-kernels/jsKernelWords.ts -> not needed: code mode's language is Quicksilver here
 src/tools/engines/eval-kernels/procKernel.ts -> not needed: code mode's language is Quicksilver here
-src/tools/engines/eval-kernels/kernelEnv.ts -> not needed: code mode's language is Quicksilver here
+src/tools/engines/eval-kernels/kernelEnv.ts -> not needed: a program reads the environment through the shell door, and secrets are guarded on the record
 src/tools/engines/eval-kernels/bridgeProgress.ts -> not needed: code mode's language is Quicksilver here
 src/tools/skill/SkillTool.ts -> mercury/tools/skill/SkillTool.qk
 src/tools/skill/call.ts -> mercury/tools/skill/skillCall.qk

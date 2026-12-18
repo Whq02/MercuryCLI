@@ -1,4 +1,4 @@
-const HELPERS = ["call", "attempt", "invoke", "ask", "text", "TOKEN", "Failed", "Attempt", "Shell"]
+const HELPERS = ["call", "attempt", "invoke", "ask", "text", "field", "failed", "read_file", "write_file", "parallel", "TOKEN", "Failed", "Attempt", "Shell", "Call"]
 
 const RESERVED = ["if", "else", "while", "for", "of", "switch", "case", "default", "break", "continue", "return", "function", "type", "const", "let", "mut", "uses", "needs", "fails", "fail", "try", "catch", "new", "spawn", "await", "arena", "true", "false", "null", "none", "fn", "number", "duration", "boolean", "undefined"]
 
@@ -25,6 +25,8 @@ function toolSource(token: string, names: string[]): string {
     "type Attempt = { ok: bool, value: string, error: Failed | null }",
     "",
     "type Shell = { code: int | null, stdout: string, stderr: string }",
+    "",
+    "type Call = { name: string, input: json.Value }",
     "",
     "function field(m: Map<string, json.Value>, key: string): string {",
     "  const v = m.get(key)",
@@ -78,6 +80,59 @@ function toolSource(token: string, names: string[]): string {
     "  } catch (e: Failed) {",
     "    return { ok: false, value: \"\", error: e }",
     "  }",
+    "}",
+    "",
+    "function read_file(path: string): string uses screen fails Failed {",
+    "  let payload: Map<string, json.Value> = new Map()",
+    "  payload.set(\"file_path\", path)",
+    "  return text(ask(\"read_file\", payload))",
+    "}",
+    "",
+    "function write_file(path: string, content: string): string uses screen fails Failed {",
+    "  let input: Map<string, json.Value> = new Map()",
+    "  input.set(\"file_path\", path)",
+    "  input.set(\"content\", content)",
+    "  return call(\"Write\", input)",
+    "}",
+    "",
+    "function failed(error: json.Value) fails Failed {",
+    "  if (error != null && error.kind == \"map\") {",
+    "    fail Failed { kind: field(error.map, \"kind\"), name: field(error.map, \"name\"), message: field(error.map, \"message\") }",
+    "  }",
+    "  fail Failed { kind: \"error\", name: \"Failed\", message: \"\" }",
+    "}",
+    "",
+    "function parallel(calls: Call[]): Attempt[] uses screen fails Failed {",
+    "  let list: json.Value[] = []",
+    "  for (const c of calls) {",
+    "    let one: Map<string, json.Value> = new Map()",
+    "    one.set(\"name\", c.name)",
+    "    one.set(\"input\", c.input)",
+    "    list.push(one)",
+    "  }",
+    "  let payload: Map<string, json.Value> = new Map()",
+    "  payload.set(\"calls\", list)",
+    "  const reply = ask(\"parallel\", payload)",
+    "  let out: Attempt[] = []",
+    "  if (reply == null || reply.kind != \"list\") {",
+    "    return out",
+    "  }",
+    "  for (const item of reply.list) {",
+    "    if (item == null || item.kind != \"map\") {",
+    "      continue",
+    "    }",
+    "    const ok = item.map.get(\"ok\")",
+    "    if (ok != null && ok.kind == \"bool\" && ok.bool) {",
+    "      out.push({ ok: true, value: text(item.map.get(\"value\")), error: null })",
+    "    } else {",
+    "      try {",
+    "        failed(item.map.get(\"error\"))",
+    "      } catch (e: Failed) {",
+    "        out.push({ ok: false, value: \"\", error: e })",
+    "      }",
+    "    }",
+    "  }",
+    "  return out",
     "}"
   ]
   for (const name of names) {
@@ -127,6 +182,42 @@ function keepSource(): string {
     "  payload.set(\"name\", name)",
     "  payload.set(\"value\", value)",
     "  tool.ask(\"keep.set\", payload)",
+    "}",
+    "",
+    "function clear() uses screen fails tool.Failed {",
+    "  let payload: Map<string, json.Value> = new Map()",
+    "  tool.ask(\"keep.clear\", payload)",
+    "}"
+  ].join("\n") + "\n"
+}
+
+function displaySource(): string {
+  return [
+    "function show(mime: string, data: json.Value) uses screen fails tool.Failed {",
+    "  let payload: Map<string, json.Value> = new Map()",
+    "  payload.set(\"mime\", mime)",
+    "  payload.set(\"data\", data)",
+    "  tool.ask(\"display\", payload)",
+    "}",
+    "",
+    "function text(value: string) uses screen fails tool.Failed {",
+    "  show(\"text/plain\", value)",
+    "}",
+    "",
+    "function markdown(value: string) uses screen fails tool.Failed {",
+    "  show(\"text/markdown\", value)",
+    "}",
+    "",
+    "function json(value: json.Value) uses screen fails tool.Failed {",
+    "  show(\"application/json\", json.stringify(value))",
+    "}",
+    "",
+    "function image(bytes: int[]) uses screen fails tool.Failed {",
+    "  let list: json.Value[] = []",
+    "  for (const b of bytes) {",
+    "    list.push(b)",
+    "  }",
+    "  show(\"image\", list)",
     "}"
   ].join("\n") + "\n"
 }
@@ -137,5 +228,6 @@ function helperSources(token: string, names: string[]): Map<string, string> {
   given.set("agent.qk", askingSource("agent"))
   given.set("completion.qk", askingSource("completion"))
   given.set("keep.qk", keepSource())
+  given.set("display.qk", displaySource())
   return given
 }

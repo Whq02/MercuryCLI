@@ -2,8 +2,10 @@ type Kept = { values: Map<string, json.Value>, usedAt: int }
 
 let kept: Map<string, Kept> = new Map()
 
+let reaped: Map<string, int> = new Map()
+
 door function keepGet(owner: string, cwd: string, name: string, now: int): json.Value {
-  sweep(kept, now)
+  sweep(kept, reaped, now)
   const key = `${owner}\u{0}${cwd}`
   const held = kept.get(key)
   if (held == null) {
@@ -14,7 +16,7 @@ door function keepGet(owner: string, cwd: string, name: string, now: int): json.
 }
 
 door function keepSet(owner: string, cwd: string, name: string, value: json.Value, now: int) {
-  sweep(kept, now)
+  sweep(kept, reaped, now)
   const key = `${owner}\u{0}${cwd}`
   let values: Map<string, json.Value> = new Map()
   const held = kept.get(key)
@@ -25,14 +27,39 @@ door function keepSet(owner: string, cwd: string, name: string, value: json.Valu
   kept.set(key, { values, usedAt: now })
 }
 
-function sweep(mut all: Map<string, Kept>, now: int) {
-  let gone: string[] = []
+door function keepClear(owner: string, cwd: string) {
+  const key = `${owner}\u{0}${cwd}`
+  kept.delete(key)
+  reaped.delete(key)
+}
+
+door function reapedIdle(owner: string, cwd: string, now: int): int | null {
+  sweep(kept, reaped, now)
+  const key = `${owner}\u{0}${cwd}`
+  const idleMs = reaped.get(key)
+  if (idleMs == null) {
+    return null
+  }
+  reaped.delete(key)
+  return idleMs
+}
+
+function sweep(mut all: Map<string, Kept>, mut gone: Map<string, int>, now: int) {
+  let old: string[] = []
   for (const [key, held] of all) {
     if (now - held.usedAt >= evalContracts.EVAL_IDLE_TTL_MS) {
-      gone.push(key)
+      old.push(key)
+      gone.set(key, now - held.usedAt)
     }
   }
-  for (const key of gone) {
+  for (const key of old) {
     all.delete(key)
   }
+}
+
+function formatIdleNote(ms: int): string {
+  if (ms >= 60000) {
+    return `${(ms + 30000) / 60000} min`
+  }
+  return `${max(1, (ms + 500) / 1000)} s`
 }

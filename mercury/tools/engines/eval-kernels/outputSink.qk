@@ -1,0 +1,90 @@
+type Sink = { head: string, tail: string, spill: string[], spillBytes: int, spillCapped: bool, totalBytes: int, totalLines: int }
+
+type Raw = { text: string, capped: bool }
+
+function sink(): Sink {
+  return { head: "", tail: "", spill: [], spillBytes: 0, spillCapped: false, totalBytes: 0, totalLines: 0 }
+}
+
+function before(text: string, at: int): int {
+  let end = at
+  while (end > 0 && end < text.length && text.charCodeAt(end) >> 6 == 2) {
+    end -= 1
+  }
+  return end
+}
+
+function after(text: string, at: int): int {
+  let start = at
+  while (start < text.length && text.charCodeAt(start) >> 6 == 2) {
+    start += 1
+  }
+  return start
+}
+
+function push(mut s: Sink, chunk: string) {
+  if (chunk.length == 0) {
+    return
+  }
+  s.totalBytes += chunk.length
+  for (let i = 0; i < chunk.length; i += 1) {
+    if (chunk.charCodeAt(i) == 10) {
+      s.totalLines += 1
+    }
+  }
+  if (s.spillBytes < evalContracts.EVAL_SPILL_MAX_BYTES) {
+    s.spill.push(chunk)
+    s.spillBytes += chunk.length
+  } else {
+    s.spillCapped = true
+  }
+  if (s.head.length < evalContracts.EVAL_HEAD_BYTES) {
+    const room = evalContracts.EVAL_HEAD_BYTES - s.head.length
+    const take = chunk.length > room ? before(chunk, room) : chunk.length
+    s.head += chunk.slice(0, take)
+    if (take < chunk.length) {
+      pushTail(s, chunk.slice(take))
+    }
+    return
+  }
+  pushTail(s, chunk)
+}
+
+function pushTail(mut s: Sink, chunk: string) {
+  s.tail += chunk
+  while (s.tail.length > evalContracts.EVAL_TAIL_BYTES) {
+    const cutAt = s.tail.indexOf("\n", 1)
+    if (cutAt > 0 && s.tail.length - cutAt - 1 <= evalContracts.EVAL_TAIL_BYTES * 2) {
+      s.tail = s.tail.slice(cutAt + 1)
+    } else {
+      s.tail = s.tail.slice(after(s.tail, (s.tail.length + 3) / 4))
+    }
+  }
+}
+
+function rawCapture(s: Sink): Raw {
+  return { text: s.spill.join(""), capped: s.spillCapped }
+}
+
+function finalize(s: Sink): evalContracts.EvalStreamCapture {
+  const shown = s.head.length + s.tail.length
+  const truncated = s.totalBytes > shown
+  let text = s.head + s.tail
+  if (truncated) {
+    const marker = cutOutput.formatCutMarker(textFormat.formatFileSize(s.totalBytes - shown), textFormat.formatFileSize(shown), textFormat.formatFileSize(s.totalBytes), "", "", "full stream saved in the spill artifact")
+    text = `${s.head}\n${marker}\n${s.tail}`
+  }
+  return { text: capLines(text), truncated, totalBytes: s.totalBytes, totalLines: s.totalLines }
+}
+
+function capLines(text: string): string {
+  const most = evalContracts.EVAL_MAX_LINE_CHARS
+  if (!text.includes("\n") && text.length <= most) {
+    return text
+  }
+  let lines: string[] = []
+  for (const line of text.split("\n")) {
+    lines.push(line.length > most ? cutOutput.cutLine(line, most).text : line)
+  }
+  return lines.join("\n")
+}

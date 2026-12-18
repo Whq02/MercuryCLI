@@ -1,15 +1,38 @@
 const IMAGE_NOTE = "[image result — view it in the transcript; binary does not cross the bridge]"
 
-type Bridge = { use: tool.Use, cwd: string, made: evalContracts.EvalBridgeCall[] }
+type Nested = { seq: int, name: string, target: string, ok: bool, error: string, code: int | null }
 
-type Answer = { ok: bool, value: json.Value, error: string, errorKind: string, code: int | null }
+type Bridge = { use: tool.Use, cwd: string, made: evalContracts.EvalBridgeCall[], calls: Nested[], reads: int, readsFailed: int, displays: evalContracts.EvalDisplay[], dropped: int }
+
+type Answer = { ok: bool, value: json.Value, error: string, errorKind: string, code: int | null, target: string }
+
+type Reentry = { answer: Answer, call: evalContracts.EvalBridgeCall }
+
+function opened(use: tool.Use, cwd: string): Bridge {
+  return { use, cwd, made: [], calls: [], reads: 0, readsFailed: 0, displays: [], dropped: 0 }
+}
 
 function answered(value: json.Value): Answer {
-  return { ok: true, value, error: "", errorKind: "", code: null }
+  return { ok: true, value, error: "", errorKind: "", code: null, target: "" }
 }
 
 function refused(error: string, errorKind: string): Answer {
-  return { ok: false, value: null, error, errorKind, code: null }
+  return { ok: false, value: null, error, errorKind, code: null, target: "" }
+}
+
+function settled(a: Answer): json.Value {
+  let m: Map<string, json.Value> = new Map()
+  m.set("ok", a.ok)
+  if (a.ok) {
+    m.set("value", a.value)
+  } else {
+    let error: Map<string, json.Value> = new Map()
+    error.set("kind", a.errorKind == "" ? "error" : a.errorKind)
+    error.set("name", "Failed")
+    error.set("message", a.error)
+    m.set("error", error)
+  }
+  return m
 }
 
 function replyLine(a: Answer): string {
@@ -106,23 +129,26 @@ function shellOutput(text: string, code: int): string {
   return body
 }
 
-function reenterTool(mut b: Bridge, name: string, input: json.Value): Answer uses files, shell, screen, network, clock, random, secrets {
-  if (name == "quick") {
-    return refused("quick cannot re-enter itself — run the code in this program instead", "error")
-  }
+function callId(): string uses random {
   let hex = ""
   for (const byte of random.bytes(12)) {
     hex += "0123456789abcdef"[byte >> 4]
     hex += "0123456789abcdef"[byte & 15]
   }
+  return `evalb_${hex}`
+}
+
+function reentered(use: tool.Use, name: string, input: json.Value): Reentry uses files, shell, screen, network, clock, random, secrets {
   const target = callTargetOf(input)
-  const began = clock.now()
-  if (!b.use.offered.includes(name)) {
-    b.made.push({ tool: name, target, outcome: "error", ms: 0 })
-    return refused(prompts.UNKNOWN_TOOL, "error")
+  if (name == "quick") {
+    return { answer: { ...refused("quick cannot re-enter itself — run the code in this program instead", "error"), target }, call: { tool: name, target, outcome: "error", ms: 0 } }
   }
-  chat.told(b.use.seat, `> quick: ${name}`)
-  const result = tools.invoke(dialog.call(`evalb_${hex}`, name, json.stringify(input)), b.use.seat, b.use.allowed, b.use.target, b.use.model, b.use.offered, b.use.history)
+  const began = clock.now()
+  if (!use.offered.includes(name)) {
+    return { answer: { ...refused(prompts.UNKNOWN_TOOL, "error"), target }, call: { tool: name, target, outcome: "error", ms: 0 } }
+  }
+  chat.told(use.seat, `> quick: ${name}`)
+  const result = tools.invoke(dialog.call(callId(), name, json.stringify(input)), use.seat, use.allowed, use.target, use.model, use.offered, use.history)
   let text = ""
   let failed = true
   if (result.kind == "result") {
@@ -131,7 +157,7 @@ function reenterTool(mut b: Bridge, name: string, input: json.Value): Answer use
   }
   const ms = clock.now() - began
   const refusedCall = failed && (text == prompts.REFUSED || text == prompts.NO_TERMINAL)
-  b.made.push({ tool: name, target, outcome: !failed ? "ok" : refusedCall ? "refused" : "error", ms })
+  const call: evalContracts.EvalBridgeCall = { tool: name, target, outcome: !failed ? "ok" : refusedCall ? "refused" : "error", ms }
   if (name == "Bash") {
     const code = shellCode(text, failed)
     if (code != null) {
@@ -139,14 +165,139 @@ function reenterTool(mut b: Bridge, name: string, input: json.Value): Answer use
       value.set("code", code)
       value.set("stdout", shellOutput(text, code))
       value.set("stderr", "")
-      return answered(value)
+      return { answer: { ...answered(value), code, target }, call: { ...call, outcome: "ok" } }
     }
   }
   if (failed) {
     const said = unwrapToolUseError(text)
-    return refused(said == "" ? `the ${name} call failed` : said, refusedCall ? "permission" : "error")
+    return { answer: { ...refused(said == "" ? `the ${name} call failed` : said, refusedCall ? "permission" : "error"), target }, call }
   }
-  return answered(text)
+  return { answer: { ...answered(text), target }, call }
+}
+
+function reenterTool(mut b: Bridge, name: string, input: json.Value): Answer uses files, shell, screen, network, clock, random, secrets {
+  const r = reentered(b.use, name, input)
+  b.made.push(r.call)
+  return r.answer
+}
+
+function row(mut b: Bridge, name: string, a: Answer) {
+  b.calls.push({ seq: b.calls.length + 1, name, target: a.target, ok: a.ok, error: a.ok ? "" : (a.error == "" ? "failed" : a.error).slice(0, 160), code: a.code })
+}
+
+function rawRead(t: tool.Tool, given: json.Value, use: tool.Use, path: string): dialog.Part uses files, shell, screen, clock, random {
+  const decision = toolExecution.canUseTool(t, given, use)
+  if (decision.behavior != "allow") {
+    return dialog.result(use.id, tools.cut(toolExecution.refusalWords(t, decision)), true)
+  }
+  try {
+    const raw = files.read(path)
+    fileStateCache.put(use.seat, path, fileStateCache.held(readFileInRange.wholeReadText(raw), files.stat(path).modified / 1000000, 0, null, false, false), true)
+    return { kind: "result", id: use.id, text: prompts.readIntoProgram(path, raw.length), failed: false, toolUseResult: raw }
+  } catch (e: files.NotFound | files.Denied) {
+    return dialog.result(use.id, prompts.toolUseError(`${path} could not be read`), true)
+  }
+}
+
+function readFile(mut b: Bridge, p: Map<string, json.Value>): Answer uses files, shell, screen, network, clock, random, secrets {
+  const asked = textField(p, "file_path")
+  if (asked == null) {
+    return refused("bad read_file payload: file_path must be a string", "error")
+  }
+  let input: Map<string, json.Value> = new Map()
+  input.set("file_path", asked)
+  const path = filesPath.expandPath(asked, filesCwd.getCwd(b.use.seat))
+  const t = tool.findToolByName(tools.records(b.use.offered), "Read")
+  let plain = false
+  try {
+    plain = files.stat(path).kind == "file"
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  if (t == null || !plain) {
+    return reenterTool(b, "Read", input)
+  }
+  const use: tool.Use = { ...b.use, id: callId() }
+  const began = clock.now()
+  const result = toolHooks.around(dialog.call(use.id, t.name, json.stringify(input)), input, use.seat, permissionDoor.toolPermissionContext().mode, given => rawRead(t, given, use, path))
+  const target = callTargetOf(input)
+  const ok = result.kind == "result" && !result.failed
+  b.made.push({ tool: t.name, target, outcome: ok ? "ok" : "error", ms: clock.now() - began })
+  if (result.kind != "result") {
+    return { ...refused("the Read call produced no result", "error"), target }
+  }
+  if (result.failed) {
+    const said = unwrapToolUseError(result.text)
+    return { ...refused(said == "" ? "the Read call failed" : said, "error"), target }
+  }
+  const raw = result.toolUseResult
+  return { ...answered(raw != null && raw.kind == "string" && result.text == prompts.readIntoProgram(path, raw.string.length) ? raw.string : result.text), target }
+}
+
+function display(mut b: Bridge, p: Map<string, json.Value>): Answer {
+  const mime = textField(p, "mime") ?? ""
+  const data = p.get("data")
+  if (b.displays.length >= evalContracts.MAX_DISPLAYS_PER_CELL || data == null) {
+    b.dropped += 1
+    return answered(null)
+  }
+  if (data.kind == "string" && ["text/plain", "text/markdown", "application/json"].includes(mime)) {
+    b.displays.push({ mime, data: data.string, b64: false })
+    return answered(null)
+  }
+  if (mime == "image" && data.kind == "list") {
+    let bytes: int[] = []
+    for (const v of data.list) {
+      bytes.push(v != null && v.kind == "int" ? v.int & 255 : 0)
+    }
+    const png = bytes.length > 3 && bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71
+    const jpeg = bytes.length > 2 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255
+    if (png || jpeg) {
+      b.displays.push({ mime: png ? "image/png" : "image/jpeg", data: wirebase64.encode(bytes), b64: true })
+      return answered(null)
+    }
+  }
+  b.dropped += 1
+  return answered(null)
+}
+
+function together(mut b: Bridge, p: Map<string, json.Value>): Answer uses files, shell, screen, network, clock, random, secrets {
+  const list = p.get("calls")
+  if (list == null || list.kind != "list") {
+    return refused("bad parallel payload: calls must be a list", "error")
+  }
+  let names: string[] = []
+  let inputs: json.Value[] = []
+  for (const item of list.list) {
+    const name = item != null && item.kind == "map" ? textField(item.map, "name") : null
+    if (name == null || item == null || item.kind != "map") {
+      return refused("bad parallel payload: each call is {name, input}", "error")
+    }
+    names.push(name)
+    inputs.push(item.map.get("input") ?? new Map())
+  }
+  let out: json.Value[] = []
+  let at = 0
+  while (at < names.length) {
+    const end = min(names.length, at + evalContracts.PARALLEL_WIDTH)
+    let jobs: Job<Reentry fails Closed | files.Denied | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
+    for (let i = at; i < end; i += 1) {
+      jobs.push(spawn reentered(b.use, names[i], inputs[i]))
+    }
+    for (let i = at; i < end; i += 1) {
+      let answer = { ...refused("cancelled", "cancelled"), target: callTargetOf(inputs[i]) }
+      try {
+        const r = await jobs[i - at]
+        b.made.push(r.call)
+        answer = r.answer
+      } catch {
+        b.made.push({ tool: names[i], target: answer.target, outcome: "cut", ms: 0 })
+      }
+      row(b, names[i], answer)
+      out.push(settled(answer))
+    }
+    at = end
+  }
+  return answered(out)
 }
 
 function withSchema(prompt: string, options: Map<string, json.Value>, lead: string): string {
@@ -209,7 +360,7 @@ function agent(mut b: Bridge, payload: Map<string, json.Value>): Answer uses fil
     return answer
   }
   const value = answer.value
-  return applySchemaToReply(value != null && value.kind == "string" ? value.string : json.stringify(value), options, strict)
+  return { ...applySchemaToReply(value != null && value.kind == "string" ? value.string : json.stringify(value), options, strict), target: answer.target }
 }
 
 function completion(b: Bridge, payload: Map<string, json.Value>): Answer uses files, shell, screen, network, clock, random, secrets {
@@ -256,18 +407,85 @@ function serve(mut b: Bridge, kind: string, payload: json.Value): string uses fi
         return replyLine(refused("bad tool payload: name must be a string", "error"))
       }
       const input = field(p, "input")
-      return replyLine(reenterTool(b, name, input == null ? new Map() : input))
+      const answer = reenterTool(b, name, input == null ? new Map() : input)
+      row(b, name == "" ? "tool" : name, answer)
+      return replyLine(answer)
     }
-    case "agent":
-      return replyLine(agent(b, p))
-    case "completion":
-      return replyLine(completion(b, p))
+    case "agent": {
+      const answer = agent(b, p)
+      row(b, "agent", answer)
+      return replyLine(answer)
+    }
+    case "completion": {
+      const answer = completion(b, p)
+      row(b, "completion", answer)
+      return replyLine(answer)
+    }
+    case "read_file": {
+      const answer = readFile(b, p)
+      b.reads += 1
+      if (!answer.ok) {
+        b.readsFailed += 1
+      }
+      return replyLine(answer)
+    }
+    case "parallel":
+      return replyLine(together(b, p))
+    case "display":
+      return replyLine(display(b, p))
     case "keep.get":
       return replyLine(answered(kernelManager.keepGet(b.use.seat, b.cwd, textField(p, "name") ?? "", clock.now())))
     case "keep.set": {
       kernelManager.keepSet(b.use.seat, b.cwd, textField(p, "name") ?? "", field(p, "value"), clock.now())
       return replyLine(answered(null))
     }
+    case "keep.clear": {
+      kernelManager.keepClear(b.use.seat, b.cwd)
+      return replyLine(answered(null))
+    }
   }
   return replyLine(refused(`unknown bridge request ${kind}`, "error"))
+}
+
+function attemptCallsWords(b: Bridge): string {
+  let finished: Nested[] = []
+  let other: Nested[] = []
+  for (const r of b.calls) {
+    if (r.ok) {
+      finished.push(r)
+    } else {
+      other.push(r)
+    }
+  }
+  const keptOk = finished.slice(0, 20).map(r => r.seq)
+  const keptOther = other.slice(0, 20).map(r => r.seq)
+  let said: string[] = []
+  for (const r of b.calls) {
+    if (!keptOk.includes(r.seq) && !keptOther.includes(r.seq)) {
+      continue
+    }
+    const code = r.code
+    const outcome = !r.ok ? `failed (${r.error})` : code != null && code != 0 ? `exit ${code}` : "ok"
+    said.push(`${r.seq} ${r.name}${r.target != "" ? ` ${r.target}` : ""} ${outcome}`)
+  }
+  if (b.calls.length > said.length) {
+    said.push(`+${b.calls.length - said.length} more`)
+  }
+  if (b.reads > 0) {
+    said.push(`${said.length > 0 ? "and " : ""}${b.reads} read_file read${b.reads == 1 ? "" : "s"}${b.readsFailed > 0 ? `, ${b.readsFailed} failed` : ""}`)
+  }
+  return said.length > 0 ? said.join(" \u{b7} ") : "no call"
+}
+
+function nestedCallsLine(b: Bridge): string | null {
+  const made = b.calls.length + b.reads
+  if (made == 0) {
+    return null
+  }
+  const failed = b.calls.filter(r => !r.ok).length + b.readsFailed
+  return `nested calls (${made}, ${failed} failed): ${attemptCallsWords(b)}`
+}
+
+function anyFailed(b: Bridge): bool {
+  return b.readsFailed > 0 || b.calls.filter(r => !r.ok).length > 0
 }

@@ -1,12 +1,31 @@
 const HANDED = ["screen", "clock", "random", "files", "shell", "network"]
 
-const TOOL: tool.Tool = { name: "quick", description: prompts.QUICK_DESCRIPTION, schema: prompts.QUICK_SCHEMA, call: toolExecution.quick }
+const TOOL: tool.Tool = { name: "quick", description: prompts.QUICK_DESCRIPTION, manual: manual, schema: prompts.QUICK_SCHEMA, call: toolExecution.quick, searchHint: "build and run a quicksilver program with tool re-entry and kept values", maxResultSizeChars: 80000 }
 
 const GLANCE = 100
 
+type Ran = { status: "ok" | "error" | "cancelled", code: int, stdout: evalContracts.EvalStreamCapture, stderr: evalContracts.EvalStreamCapture, displays: evalContracts.EvalDisplay[], annotations: string[], runtimeMs: int, bridgeMs: int, spillPath?: string, bridgeTools: { calls: int, elapsedMs: int, made: evalContracts.EvalBridgeCall[] } }
+
+function manual(): string {
+  return prompts.QUICK_MANUAL
+}
+
 function call(id: string, given: json.Value, confined: bool, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
-  const order = tools.order(given, "program") catch (e) {
-    return dialog.result(id, e.why, true)
+  const program = wirecore.text(given, "program")
+  if (program == "") {
+    return dialog.result(id, prompts.FIELDS, true)
+  }
+  let notes: string[] = []
+  const asked = wirecore.at(given, "timeoutMs")
+  let limit = asked != null && asked.kind == "int" ? asked.int : evalContracts.EVAL_DEFAULT_TIMEOUT_MS
+  if (limit > evalContracts.EVAL_MAX_TIMEOUT_MS) {
+    limit = evalContracts.EVAL_MAX_TIMEOUT_MS
+    notes.push(waitCeiling.clampClause("timeoutMs", limit, "maximum", "ms"))
+  }
+  const cwd = filesCwd.getCwd(use.seat)
+  const idleMs = kernelManager.reapedIdle(use.seat, cwd, clock.now())
+  if (idleMs != null) {
+    notes.push(prompts.quickReaped(kernelManager.formatIdleNote(idleMs)))
   }
   const host = targets.choose(files.target())
   if (host == null) {
@@ -19,17 +38,17 @@ function call(id: string, given: json.Value, confined: bool, use: tool.Use): dia
     token += "0123456789abcdef"[byte >> 4]
     token += "0123456789abcdef"[byte & 15]
   }
-  const refusal = make(image, order.command, target, qkRunnerSource.helperSources(token, use.offered)) catch (e) {
+  const refusal = make(image, program, target, qkRunnerSource.helperSources(token, use.offered)) catch (e) {
     return dialog.result(id, prompts.notBuilt(e.path), true)
   }
   if (refusal != "") {
     return dialog.result(id, tools.cut(refusal), true)
   }
   const path = target.system == "windows" ? image : `./${image}`
-  return launch(id, image, path, target.system == "macos" && !confined, confined, order.limit, token, use)
+  return launch(id, image, path, target.system == "macos" && !confined, confined, limit, notes, token, cwd, use)
 }
 
-door function launch(id: string, image: string, path: string, direct: bool, confined: bool, limit: int, token: string, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+door function launch(id: string, image: string, path: string, direct: bool, confined: bool, limit: int, given: string[], token: string, cwd: string, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   let child = -1
   try {
     child = direct ? shell.image(path) : shell.start(path, { confine: confined })
@@ -40,24 +59,29 @@ door function launch(id: string, image: string, path: string, direct: bool, conf
   if (direct) {
     discard(image)
   }
-  let bridge: evalBridge.Bridge = { use, cwd: filesCwd.getCwd(use.seat), made: [] }
+  let notes = given
+  let bridge = evalBridge.opened(use, cwd)
   const mark = `\u{1e}${token} `
   let pending = ""
-  let out: string[] = []
-  let err: string[] = []
+  let out = outputSink.sink()
+  let err = outputSink.sink()
   let code = -1
-  let deadline = clock.now() + limit
-  while (code == -1) {
+  let stopped = ""
+  let bridgeMs = 0
+  let askMs = 0
+  const began = clock.now()
+  while (code == -1 && stopped == "") {
     try {
       const seen = shell.read(child, GLANCE)
-      err.push(seen.stderr)
+      outputSink.push(err, seen.stderr)
       pending += seen.stdout
       let nl = pending.indexOf("\n")
       while (nl >= 0) {
         const line = pending.slice(0, nl)
         pending = pending.slice(nl + 1)
         if (line.startsWith(mark)) {
-          const began = clock.now()
+          const from = clock.now()
+          const waited = toolExecution.askedMs(use.seat)
           let reply = ""
           try {
             const frame = json.parse(line.slice(mark.length))
@@ -68,43 +92,137 @@ door function launch(id: string, image: string, path: string, direct: bool, conf
           } catch (e: json.BadJson) {
             reply = evalBridge.replyLine(evalBridge.refused("the bridge frame was not JSON", "error"))
           }
-          deadline += clock.now() - began
+          bridgeMs += clock.now() - from
+          askMs += toolExecution.askedMs(use.seat) - waited
           try {
             shell.write(child, `${reply}\n`)
           } catch (e: shell.Closed) {
           }
         } else {
-          out.push(`${line}\n`)
+          outputSink.push(out, `${line}\n`)
         }
         nl = pending.indexOf("\n")
       }
       code = seen.code
     } catch (e: shell.TimedOut) {
-      const halted = crew.halted(use.seat)
-      if (halted || clock.now() >= deadline) {
-        shell.stop(child)
-        if (!halted) {
-          if (!direct) {
-            discard(image)
-          }
-          return dialog.result(id, prompts.stoppedAfter(limit), true)
-        }
-        code = 137
-      }
     } catch (e: shell.Closed) {
       if (!direct) {
         discard(image)
       }
       return dialog.result(id, prompts.NOT_STARTED, true)
     }
+    if (code == -1) {
+      const spent = clock.now() - began
+      if (crew.halted(use.seat)) {
+        stopped = "abort"
+      } else if (limit > 0 && spent - bridgeMs >= limit) {
+        stopped = "budget"
+      } else if (spent - askMs >= evalContracts.EVAL_WALL_CEILING_MS) {
+        stopped = "wall"
+      }
+    }
+  }
+  if (stopped != "") {
+    shell.stop(child)
+    notes.push(prompts.quickStopped(stopped, limit))
   }
   if (!direct) {
     discard(image)
   }
-  out.push(pending)
-  const calls = bridge.made.length
-  const text = prompts.output(code, out.join(""), err.join("")) + (calls > 0 ? `\n${prompts.bridgeToolsNote(calls)}` : "")
-  return dialog.result(id, tools.cut(text), code != 0)
+  outputSink.push(out, pending)
+  let status: "ok" | "error" | "cancelled" = "ok"
+  if (stopped != "") {
+    status = "cancelled"
+  } else if (code != 0) {
+    status = "error"
+  }
+  const stdout = outputSink.finalize(out)
+  const stderr = outputSink.finalize(err)
+  let spillPath = ""
+  if (stdout.truncated || stderr.truncated) {
+    spillPath = spilled(id, out, err, notes)
+  }
+  if (bridge.dropped > 0) {
+    notes.push(prompts.quickDisplaysDropped(bridge.dropped))
+  }
+  if (status != "ok" || evalBridge.anyFailed(bridge)) {
+    const line = evalBridge.nestedCallsLine(bridge)
+    if (line != null) {
+      notes.push(line)
+    }
+  }
+  let elapsedMs = 0
+  for (const made of bridge.made) {
+    elapsedMs += made.ms
+  }
+  let ran: Ran = { status, code, stdout, stderr, displays: bridge.displays, annotations: notes, runtimeMs: clock.now() - began - bridgeMs, bridgeMs, bridgeTools: { calls: bridge.made.length, elapsedMs, made: bridge.made.slice(0, evalContracts.EVAL_KEPT_CALLS) } }
+  if (spillPath != "") {
+    ran.spillPath = spillPath
+  }
+  let images: dialog.Picture[] = []
+  for (const d of ran.displays) {
+    if (d.b64) {
+      images.push({ media: d.mime, data: d.data })
+    }
+  }
+  return { kind: "result", id, text: composed(ran), failed: status != "ok", images, toolUseResult: wirecore.parse(json.stringify(ran)) }
+}
+
+function composed(ran: Ran): string {
+  let parts: string[] = []
+  if (ran.status != "ok") {
+    parts.push(prompts.quickStatus(ran.status))
+  }
+  if (ran.stdout.text.trim() != "") {
+    parts.push(ran.stdout.text)
+  }
+  if (ran.stderr.text.trim() != "") {
+    parts.push(`[stderr]\n${ran.stderr.text}`)
+  }
+  const most = evalContracts.EVAL_MAX_DISPLAY_CHARS
+  for (const d of ran.displays) {
+    if (d.b64) {
+      continue
+    }
+    const cutMark = d.data.length > most ? `\n\u{2026} [display cut: ${d.data.length} chars, the first ${most} shown]` : ""
+    parts.push(`${d.mime == "application/json" ? "[json]\n" : ""}${d.data.slice(0, outputSink.before(d.data, most))}${cutMark}`)
+  }
+  if (ran.status == "error") {
+    parts.push(prompts.quickExit(ran.code))
+  }
+  for (const note of ran.annotations) {
+    parts.push(`[note] ${note}`)
+  }
+  if (ran.bridgeTools.calls > 0) {
+    parts.push(prompts.bridgeToolsNote(ran.bridgeTools.calls))
+  }
+  if (parts.length == 0) {
+    parts.push(prompts.QUICK_NO_OUTPUT)
+  }
+  return parts.join("\n")
+}
+
+function spilled(id: string, out: outputSink.Sink, err: outputSink.Sink, mut notes: string[]): string uses files, shell, random {
+  const dir = toolResultStorage.getToolResultsDir() ?? `${settings.home() ?? "."}/eval/spill`
+  const base = `${dir}/quick-${id}`
+  const stdoutPath = `${base}.stdout.txt`
+  const outCapture = outputSink.rawCapture(out)
+  const errCapture = outputSink.rawCapture(err)
+  try {
+    scratchpad.makeFolders(dir)
+    files.write(stdoutPath, outCapture.text)
+    if (errCapture.text.length > 0) {
+      files.write(`${base}.stderr.txt`, errCapture.text)
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    notes.push(prompts.quickSpillFailed(e.path))
+    return ""
+  }
+  if (outCapture.capped || errCapture.capped) {
+    notes.push(prompts.QUICK_SPILL_CAPPED)
+  }
+  notes.push(prompts.quickSpilled(stdoutPath, errCapture.text.length > 0))
+  return stdoutPath
 }
 
 function discard(image: string) uses files {

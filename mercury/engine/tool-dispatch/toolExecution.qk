@@ -6,6 +6,7 @@ type Messages = { seat: string, parts: dialog.Part[] }
 let always = false
 let confining = false
 let messages: Messages[] = []
+let askWaits: Map<string, int> = new Map()
 
 door function newMessages(seat: string, parts: dialog.Part[]) {
   let kept: Messages[] = []
@@ -169,10 +170,16 @@ function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permission
     return decided
   }
   if (runnerAsks.armed()) {
-    return answeredByHost(t, given, use, decided)
+    const began = clock.now()
+    const answer = answeredByHost(t, given, use, decided)
+    waited(use.seat, clock.now() - began)
+    return answer
   }
   if (chat.alive()) {
-    return answeredOnCard(t, given, use, decided)
+    const began = clock.now()
+    const answer = answeredOnCard(t, given, use, decided)
+    waited(use.seat, clock.now() - began)
+    return answer
   }
   return decided
 }
@@ -180,6 +187,14 @@ function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permission
 function reasonType(decided: permissions.PermissionResult): string {
   const reason = decided.decisionReason
   return reason == null ? "" : `${reason.type}`
+}
+
+door function waited(seat: string, ms: int) {
+  askWaits.set(seat, (askWaits.get(seat) ?? 0) + ms)
+}
+
+door function askedMs(seat: string): int {
+  return askWaits.get(seat) ?? 0
 }
 
 function askReason(decided: permissions.PermissionResult): string {
