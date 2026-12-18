@@ -492,3 +492,35 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
     newSession: { draft: draftFile.draft, draftCaret: draftFile.draftCaret }
   }
 }
+
+function markDraftMap(field: string, sessionId: string, now: int, cap: int) uses files, shell {
+  const path = draftPath()
+  if (path == null) {
+    return
+  }
+  const text = catch files.read(path)
+  const parsed = wirecore.parse(text.ok ? text.value : "")
+  let raw: Map<string, json.Value> = parsed != null && parsed.kind == "map" ? parsed.map : new Map()
+  const held = raw.get(field)
+  let entries: [string, int][] = []
+  if (held != null && held.kind == "map") {
+    for (const [id, at] of held.map) {
+      if (id != sessionId && at != null && at.kind == "int") {
+        entries.push([id, at.int])
+      }
+    }
+  }
+  entries.push([sessionId, now])
+  entries.sort((a, b) => a[1] - b[1])
+  let kept: Map<string, json.Value> = new Map()
+  for (const [id, at] of entries.slice(max(0, entries.length - cap))) {
+    kept.set(id, at)
+  }
+  raw.set(field, entryCodec.value(kept))
+  raw.set("updatedAtMs", now)
+  files.write(path, json.stringify(entryCodec.value(raw)))
+}
+
+function markParkedCleared(sessionId: string, now: int) uses files, shell {
+  markDraftMap("parkedCleared", sessionId, now, PARKED_CLEARED_CAP)
+}

@@ -1,0 +1,147 @@
+function chord(system: string): string {
+  return keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", system)
+}
+
+function field(reply: protocol.DaemonReply, key: string): string | null {
+  const v = reply.fields.get(key)
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function liveRecordOf(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell {
+  return concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+}
+
+function clearedMarkWritten(sessionId: string, now: int): bool uses files, shell {
+  const written = catch concourseSnapshot.markParkedCleared(sessionId, now)
+  return written.ok
+}
+
+function clearedMarkMissedNote(system: string): contracts.ControlNote {
+  return { state: "failed", reason: "removed from the board, but that could not be recorded", next: `it may show again; ${chord(system)} clears it then` }
+}
+
+function restFocusedSlotAfterRelease(sessionId: string, rows: contracts.ConcourseRowV1[]) uses files, shell, network, clock, random, screen, secrets {
+  if (!focusedConnector.hasFocusedSession() || focusedConnector.focusedSessionId() != sessionId) {
+    return
+  }
+  for (const next of rows) {
+    if (next.sessionId == sessionId || next.sessionId.startsWith("dispatch:") || next.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX) || next.state == "queued" || next.state == "stopped" || next.state == "parked") {
+      continue
+    }
+    if (hopIntoSession.hopIntoBoardSession(next.sessionId).ok) {
+      return
+    }
+  }
+  focusedConnector.releaseFocusedSessionConnector()
+}
+
+function stopSession(sessionId: string, system: string): contracts.ControlNote uses files, shell, network, clock, random, screen, secrets {
+  if (!ensureDaemon.ensureOwnedDaemon()) {
+    const rec = liveRecordOf(sessionId)
+    const pid = rec?.pid
+    const runnerAlive = pid != null && ownerWatch.isProcessAlive(pid)
+    if (rec != null && !runnerAlive) {
+      const out = catch stop.stopConcourseSession(sessionId, "operator", null)
+      if (!out.ok) {
+        return { state: "failed", reason: "the daemon was unreachable", next: `${chord(system)} retries` }
+      }
+      const done = out.value
+      return match (done.outcome) {
+        "refused" => { state: "refused", reason: done.detail ?? done.reason },
+        "applied" => done.acknowledged ? { state: "applied", reason: `stopped \u{2014} ${chord(system)} archives it (the chat stands parked)` } : { state: "applied", reason: `stop sent \u{2014} ${done.runnerId} ends its turn; the row reads stopped once it is gone` },
+        _ => { state: "applied", reason: `stopped \u{2014} ${chord(system)} archives it (the chat stands parked)` }
+      }
+    }
+    return { state: "failed", reason: "the daemon that hosts sessions is not reachable and the runner is alive", next: `${chord(system)} retries once the daemon is back` }
+  }
+  const reply = controlSocket.daemonControlRpc({ op: "concourseControl", action: "stop", sessionId, by: "operator" }, { timeoutMs: 15000 })
+  const outcome = field(reply, "outcome") ?? "applied"
+  const detail = field(reply, "detail")
+  if (!reply.ok || outcome == "refused") {
+    return { state: "refused", reason: reply.ok ? detail ?? "stop refused" : reply.error != "" ? reply.error : `stop refused (${reply.code})` }
+  }
+  const acknowledged = outcome == "applied" && detail != null && detail.startsWith("stopped ")
+  return { state: "applied", reason: acknowledged || outcome == "noop" || detail == null ? `stopped \u{2014} ${chord(system)} archives it (the chat stands parked)` : detail }
+}
+
+function archiveSession(sessionId: string, rows: contracts.ConcourseRowV1[], system: string, now: int): contracts.ControlNote uses files, shell, network, clock, random, screen, secrets {
+  if (!ensureDaemon.ensureOwnedDaemon()) {
+    return { state: "failed", reason: "the daemon that hosts sessions is not reachable", next: `${chord(system)} retries once the daemon is back` }
+  }
+  const reply = controlSocket.daemonControlRpc({ op: "sessionControl", action: "park", sessionId, by: "operator", reason: "archived" }, { timeoutMs: 15000 })
+  const parkApplied = reply.ok && field(reply, "outcome") != "refused"
+  if (!parkApplied) {
+    return { state: "refused", reason: (reply.ok ? field(reply, "detail") : reply.error != "" ? reply.error : null) ?? `archive refused${reply.ok ? "" : ` (${reply.code})`}` }
+  }
+  const released = liveRecordOf(sessionId) == null
+  if (!released) {
+    return { state: "applied", reason: `archived \u{2014} the chat stands parked; ${chord(system)} again in 5 s deletes it` }
+  }
+  const markWritten = clearedMarkWritten(sessionId, now)
+  restFocusedSlotAfterRelease(sessionId, rows)
+  return markWritten ? { state: "applied", reason: "removed from the board \u{2014} the chat held no message" } : clearedMarkMissedNote(system)
+}
+
+function removeSession(sessionId: string, rows: contracts.ConcourseRowV1[], system: string, now: int): contracts.ControlNote uses files, shell, network, clock, random, screen, secrets {
+  if (sessionId.startsWith("dispatch:")) {
+    const clientMessageId = sessionId.slice(9)
+    const reply = controlSocket.daemonControlRpc({ op: "concourseWithdraw", clientMessageId }, { timeoutMs: 10000 })
+    let gone = false
+    if (reply.ok) {
+      const v = reply.fields.get("withdrawn")
+      gone = v != null && v.kind == "bool" && v.bool
+    } else {
+      const withdrawn = catch concourseDispatch.withdrawConcourseDispatch(clientMessageId)
+      gone = withdrawn.ok && withdrawn.value
+    }
+    return { state: "applied", reason: gone ? "withdrawn \u{2014} the queued request left the board" : "already off the board" }
+  }
+  if (sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+    return { state: "applied", reason: "the older chats stay \u{2014} \u{21b5} opens them; clear one at a time from there" }
+  }
+  const parkedRow = rows.find(r => r.sessionId == sessionId)
+  if (parkedRow != null && parkedRow.state == "parked") {
+    concourseSnapshot.markParkedCleared(sessionId, now)
+    if (liveRecordOf(sessionId) == null) {
+      return { state: "applied", reason: "cleared from the board \u{2014} the chat survives; the boot face or /sessions bring it back" }
+    }
+  }
+  const daemonUp = ensureDaemon.ensureOwnedDaemon()
+  const rec = liveRecordOf(sessionId)
+  if (rec == null) {
+    return { state: "applied", reason: "already off the board" }
+  }
+  let ok = false
+  let settled = true
+  let error = ""
+  if (daemonUp) {
+    const reply = controlSocket.daemonControlRpc({ op: "sessionRelease", runnerId: rec.runnerId }, { timeoutMs: 15000 })
+    ok = reply.ok
+    const v = reply.fields.get("settled")
+    settled = !(v != null && v.kind == "bool" && !v.bool)
+    error = reply.ok ? "" : reply.error != "" ? reply.error : `release refused (${reply.code})`
+  } else {
+    const pid = rec.pid
+    if (pid != null && ownerWatch.isProcessAlive(pid)) {
+      error = `the daemon that hosts sessions is not reachable and the runner is alive \u{2014} ${chord(system)} retries once the daemon is back`
+    } else {
+      const done = catch settle.settleConcourseWorker(rec.runnerId)
+      ok = true
+      settled = done.ok && done.value
+    }
+  }
+  if (!ok || !settled) {
+    return { state: "refused", reason: ok ? "release refused \u{2014} the worker process is still alive with no kill channel" : error }
+  }
+  const markWritten = clearedMarkWritten(sessionId, now)
+  restFocusedSlotAfterRelease(sessionId, rows)
+  return markWritten ? { state: "applied", reason: "removed from the board \u{2014} the transcript survives" } : clearedMarkMissedNote(system)
+}
+
+function renameSession(sessionId: string, title: string): contracts.ControlNote uses files, shell, network, clock {
+  const reply = controlSocket.daemonControlRpc({ op: "concourseControl", action: "set-title", sessionId, by: "operator", title, titleSource: "operator" }, { timeoutMs: 10000 })
+  if (!reply.ok) {
+    return { state: "failed", reason: "the daemon was unreachable", next: "r retries" }
+  }
+  return field(reply, "outcome") == "applied" ? { state: "applied", reason: `renamed to "${title.trim().slice(0, 40)}"` } : { state: "refused", reason: field(reply, "detail") ?? "the title was not set" }
+}

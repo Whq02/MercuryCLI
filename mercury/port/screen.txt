@@ -330,7 +330,7 @@ src/screen/renderer/bindings/use-search-highlight.ts -> mercury/screen/chat/useC
 src/screen/composer/text-input/useSearchInput.ts -> mercury/screen/composer/text-input/useSearchInput.qk
 src/screen/fullscreen-layout/MercuryHome.tsx -> mercury/screen/fullscreen-layout/MercuryHome.qk
 src/screen/memory/memoryCentreLayout.ts -> mercury/screen/memory/memoryCentreLayout.qk
-src/screen/concourse/route/rowControls.ts -> mercury/screen/concourse/route/rowControls.qk (pause, resume, interrupt, stop and archive over controlSocket.daemonControlRpc; set-model and set-effort wait for screen/concourse/RowPickModal.tsx)
+src/screen/concourse/route/rowControls.ts -> mercury/screen/concourse/route/rowControls.qk (pause, resume and interrupt over controlSocket.daemonControlRpc; set-model and set-effort wait for screen/concourse/RowPickModal.tsx)
 src/screen/concourse/route/receipts.ts -> mercury/screen/concourse/route/rowControls.qk (folded)
 src/screen/concourse/screen/rowControls.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
 src/screen/concourse/screen/useConcourseRowLine.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded; the close-chord hint waits for screen/concourse-model/closeChordStage.ts)
@@ -566,3 +566,4 @@ src/screen/composer/ComposerFooter.tsx -> mercury/screen/composer/ComposerFooter
 src/screen/tasks/ShellDetailDialog.tsx -> mercury/screen/tasks/ShellDetailDialog.qk
 src/screen/concourse/liveTiles.ts -> mercury/screen/concourse/liveTiles.qk (read each paint, held a second, in place of the folder watch)
 src/screen/tasks/CrewmateDetailDialog.tsx -> mercury/screen/tasks/CrewmateDetailDialog.qk
+src/screen/concourse/route/sessionControls.ts -> mercury/screen/concourse/route/sessionControls.qk (the prompt-prefix record removal waits for models/roads/anthropic/prefixRecordStore.ts)

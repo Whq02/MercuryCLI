@@ -814,7 +814,7 @@ function rowControlRefusal(b: Board, sel: contracts.ConcourseRowV1 | null): stri
   }
 }
 
-function rowControl(mut b: Board, sel: contracts.ConcourseRowV1 | null, letter: string, now: int) uses files, shell, network, clock, random {
+function rowControl(mut b: Board, sel: contracts.ConcourseRowV1 | null, letter: string, now: int) uses files, shell, network, clock, random, screen, secrets {
   const control = `board:row-control:${b.boardSel ?? "none"}`
   const selection = controlManifest.boardSelectionClassOf(sel)
   const refusal = rowControlRefusal(b, sel)
@@ -825,8 +825,8 @@ function rowControl(mut b: Board, sel: contracts.ConcourseRowV1 | null, letter: 
   const note = match (letter) {
     "p" => rowControls.pauseOrResume(sel.sessionId, sel.state != "paused", b.zone),
     "i" => rowControls.interruptSession(sel.sessionId, b.zone),
-    "x" => rowControls.stopSession(sel.sessionId, b.system),
-    _ => rowControls.archiveSession(sel.sessionId, b.system)
+    "x" => sessionControls.stopSession(sel.sessionId, b.system),
+    _ => sessionControls.archiveSession(sel.sessionId, sessionRowsOf(boardGroups(b)), b.system, now)
   }
   noteControl(b, letter == "x" || letter == "a" ? "strip:composer" : control, note)
   rebuild(b, now)

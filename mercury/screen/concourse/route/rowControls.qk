@@ -54,28 +54,3 @@ function interruptSession(sessionId: string, zone: localtime.Zone): contracts.Co
   const outcome = field(reply, "outcome") ?? "applied"
   return outcome == "applied" ? { state: "applied", reason: rowReceipt("interrupted \u{b7} idle", zone, clock.now()) } : outcome == "noop" ? { state: "applied", reason: field(reply, "detail") ?? "no turn to interrupt" } : { state: "refused", reason: field(reply, "detail") ?? "the session refused the interrupt" }
 }
-
-function stopSession(sessionId: string, system: string): contracts.ControlNote uses files, shell, network, clock {
-  const reply = ask({ op: "concourseControl", action: "stop", sessionId, by: "operator" })
-  if (!reply.ok) {
-    return lost(reply) ? { state: "failed", reason: "the daemon was unreachable", next: `${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", system)} retries` } : { state: "refused", reason: reply.error != "" ? reply.error : `stop refused (${reply.code})` }
-  }
-  const outcome = field(reply, "outcome") ?? "applied"
-  const detail = field(reply, "detail")
-  if (outcome == "refused") {
-    return { state: "refused", reason: detail ?? "stop refused" }
-  }
-  const acknowledged = outcome == "applied" && detail != null && detail.startsWith("stopped ")
-  return { state: "applied", reason: acknowledged || outcome == "noop" || detail == null ? `stopped \u{2014} ${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", system)} archives it (the chat stands parked)` : detail }
-}
-
-function archiveSession(sessionId: string, system: string): contracts.ControlNote uses files, shell, network, clock {
-  const reply = ask({ op: "sessionControl", action: "park", sessionId, by: "operator", reason: "archived" })
-  if (!reply.ok) {
-    return lost(reply) ? { state: "failed", reason: "the daemon was unreachable", next: `${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", system)} retries` } : { state: "refused", reason: reply.error != "" ? reply.error : `archive refused (${reply.code})` }
-  }
-  if (field(reply, "outcome") == "refused") {
-    return { state: "refused", reason: field(reply, "detail") ?? "archive refused" }
-  }
-  return { state: "applied", reason: `archived \u{2014} the chat stands parked; ${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", system)} again in 5 s deletes it` }
-}
