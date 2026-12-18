@@ -306,6 +306,7 @@ function guardian(h: int, fd: int, saved: int, leave: int) {
   }
   syscall(MOVE, fd, 2, 0, 0, 0, 0)
   shed(h, 3)
+  syscall(PROCESS_OPTION, 15, literal("terminal-keeper") + layout.TEXT, 0, 0, 0, 0)
   if (read(2, cell, 1) == 0) {
     write(1, leave + layout.TEXT, load(leave + layout.LENGTH))
     retrying(IOCTL, 0, 0x5402, saved, 0)
@@ -1258,6 +1259,7 @@ function warden(h: int, fd: int) {
   syscall(SETTLE, cell + 32, 0, 0, 0, 0, 0)
   syscall(MOVE, fd, 0, 0, 0, 0, 0)
   shed(h, 1)
+  syscall(PROCESS_OPTION, 15, literal("command-keeper") + layout.TEXT, 0, 0, 0, 0)
   write(0, cell, 8)
   const words = rt_heap.alloc(h, 4096)
   let groups = rt_heap.alloc(h, 512)

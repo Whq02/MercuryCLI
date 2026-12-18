@@ -360,6 +360,7 @@ function guardian(h: int, fd: int, saved: int, leave: int) {
   }
   syscall(90, fd, 2, 0, 0, 0, 0)
   shed(h, 3)
+  keeper(h, saved, leave)
   if (read(2, cell, 1) == 0) {
     write(1, leave + layout.TEXT, load(leave + layout.LENGTH))
     retry(54, 0, 0x80487414, saved)
@@ -367,11 +368,73 @@ function guardian(h: int, fd: int, saved: int, leave: int) {
   syscall(1, 0, 0, 0, 0, 0, 0)
 }
 
+function keeper(h: int, saved: int, leave: int) {
+  const size = load(leave + layout.LENGTH)
+  const text = rt_heap.alloc(h, size + 1)
+  rt_bytes.copy(text, leave + layout.TEXT, size)
+  store8(text + size, 0)
+  const modes = rt_heap.alloc(h, 512)
+  let at = noted(modes, 0, literal("gfmt1:cflag="), load(saved + 16), 16)
+  at = noted(modes, at, literal(":iflag="), load(saved), 16)
+  at = noted(modes, at, literal(":lflag="), load(saved + 24), 16)
+  at = noted(modes, at, literal(":oflag="), load(saved + 8), 16)
+  at = noted(modes, at, literal(":discard="), load8(saved + 47), 16)
+  at = noted(modes, at, literal(":dsusp="), load8(saved + 43), 16)
+  at = noted(modes, at, literal(":eof="), load8(saved + 32), 16)
+  at = noted(modes, at, literal(":eol="), load8(saved + 33), 16)
+  at = noted(modes, at, literal(":eol2="), load8(saved + 34), 16)
+  at = noted(modes, at, literal(":erase="), load8(saved + 35), 16)
+  at = noted(modes, at, literal(":intr="), load8(saved + 40), 16)
+  at = noted(modes, at, literal(":kill="), load8(saved + 37), 16)
+  at = noted(modes, at, literal(":lnext="), load8(saved + 46), 16)
+  at = noted(modes, at, literal(":min="), load8(saved + 48), 10)
+  at = noted(modes, at, literal(":quit="), load8(saved + 41), 16)
+  at = noted(modes, at, literal(":reprint="), load8(saved + 38), 16)
+  at = noted(modes, at, literal(":start="), load8(saved + 44), 16)
+  at = noted(modes, at, literal(":status="), load8(saved + 50), 16)
+  at = noted(modes, at, literal(":stop="), load8(saved + 45), 16)
+  at = noted(modes, at, literal(":susp="), load8(saved + 42), 16)
+  at = noted(modes, at, literal(":time="), load8(saved + 49), 10)
+  at = noted(modes, at, literal(":werase="), load8(saved + 36), 16)
+  at = noted(modes, at, literal(":ispeed="), load(saved + 56), 10)
+  at = noted(modes, at, literal(":ospeed="), load(saved + 64), 10)
+  store8(modes + at, 0)
+  const shell = literal("/bin/bash") + layout.TEXT
+  const argv = rt_heap.alloc(h, 56)
+  store(argv, shell)
+  store(argv + 8, literal("-c") + layout.TEXT)
+  store(argv + 16, literal("IFS= read -r -n 1 -d '' x <&2 || { printf %s \"$1\"; /bin/stty \"$2\"; }") + layout.TEXT)
+  store(argv + 24, literal("terminal-keeper") + layout.TEXT)
+  store(argv + 32, text)
+  store(argv + 40, modes)
+  store(argv + 48, 0)
+  syscall(59, shell, argv, argv + 48, 0, 0, 0)
+}
+
+function noted(out: int, at: int, name: int, value: int, base: int): int {
+  const size = load(name + layout.LENGTH)
+  rt_bytes.copy(out + at, name + layout.TEXT, size)
+  let digits = 1
+  let rest = value
+  while (rest >= base) {
+    rest = rest / base
+    digits += 1
+  }
+  rest = value
+  for (let i = digits - 1; i >= 0; i -= 1) {
+    const digit = rest % base
+    store8(out + at + size + i, digit < 10 ? 48 + digit : 87 + digit)
+    rest = rest / base
+  }
+  return at + size + digits
+}
+
 function unguard(h: int, held: int): int {
   if (held == 0) {
     return 0
   }
   const cell = rt_heap.alloc(h, 8)
+  store(cell, 1)
   write(held & 0xffffffff, cell, 1)
   close(held & 0xffffffff)
   return rt_heap.freed(h, cell, retry(7, held >> 32, cell, 0))
