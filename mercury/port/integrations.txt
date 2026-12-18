@@ -294,3 +294,4 @@ src/integrations/mcp/clientsChange.ts -> mercury/integrations/mcp/mcpClient.qk (
 src/integrations/extensions/load/agents.ts -> mercury/integrations/extensions/load/extensionAgents.qk (the memory prompt is joined where an agent's prompt is read, as for a file's agent)
 src/integrations/acp/server/attach.ts -> mercury/integrations/acp/server/attach.qk (editorDoors is folded into the one dispatcher that forwards fs/* and terminal/* to the editor)
 src/integrations/acp/server/toolWire.ts -> mercury/integrations/acp/server/toolWire.qk
+src/integrations/skills/argumentHint.ts -> mercury/integrations/skills/argumentHint.qk (a command's menu description is its description here)
