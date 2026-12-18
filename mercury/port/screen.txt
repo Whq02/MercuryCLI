@@ -968,3 +968,5 @@ src/screen/chat/useSovereignKillswitch.ts -> mercury/screen/chat/Chat.qk (folded
 src/screen/chat/useSessionTitleMint.ts -> mercury/screen/chat/Chat.qk (waits for screen/concourse-model/sessionTitleMint.ts, whose watch the window starts at open)
 src/screen/concourse-model/sessionTitle.ts -> mercury/screen/concourse-model/sessionTitle.qk
 src/screen/concourse-model/closeChordSlot.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the board reads its own ⌃x ⌃x, so no slot hands the chord to it)
+src/screen/concourse-model/sessionTitleMint.ts -> mercury/screen/concourse-model/sessionTitleMint.qk (a local helper's ask is not cut when a turn starts: the sweep skips while the session's turn runs, so the server is free for it)
+src/screen/concourse-model/sessionWarmth.ts -> not needed: entering a session from the board reads its record before the chat paints, so there is no loading gap for the mirror's warm rows to fill

@@ -109,6 +109,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   KeybindingProviderSetup.KeybindingSetup()
   chat.boarded(crew.boardLines())
   if (focusedConnector.hasFocusedSession()) useChatFocusedSeat.bind()
+  sessionTitleMint.startSessionTitleMintWatch()
   let holding: streamToScreen.Live | null = null
   let awaitOperator = false
   while (true) {
