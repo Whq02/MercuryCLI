@@ -268,3 +268,5 @@ src/models/roads/huggingface/huggingfaceAdapter.ts -> mercury/models/roads/laneR
 src/models/roads/huggingface/huggingfaceLogin.ts -> mercury/models/roads/huggingface/huggingfaceLogin.qk (the token; the device sign-in waits)
 src/models/roads/huggingface/huggingfaceAccounts.ts -> mercury/models/roads/huggingface/huggingfaceAccounts.qk (hub base, whoami, the token's identity in the auth file; the device sign-in and OAuth tokens wait)
 src/models/roads/emptyReply.ts -> mercury/models/roads/emptyReply.qk (markEmptyReply, emptyReplyKindOf and emptyReplyNoteOf wait for a reply field the roads set)
+src/models/facts/seatReceipts.ts -> mercury/models/facts/seatReceipts.qk
+src/models/facts/defaultProviderRung.ts -> mercury/models/facts/defaultProviderRung.qk
