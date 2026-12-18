@@ -7,12 +7,15 @@ const PINNED_TEXT_LIMIT_MIN = 1000
 const START_TEXT_LIMIT_DEFAULT = 4000
 const START_TEXT_LIMIT_MIN = 1000
 
-function limitSetting(key: string, min: int, fallback: int): int uses files, shell {
-  const raw = wirecore.at(wirecore.at(settings.getInitialSettings(), "memory"), key)
+function limitIn(raw: json.Value | null, min: int, fallback: int): int {
   if (raw != null && raw.kind == "int" && raw >= min) {
     return raw
   }
   return fallback
+}
+
+function limitSetting(key: string, min: int, fallback: int): int uses files, shell {
+  return limitIn(wirecore.at(wirecore.at(settings.getInitialSettings(), "memory"), key), min, fallback)
 }
 
 function pinnedTextLimit(): int uses files, shell {

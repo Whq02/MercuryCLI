@@ -158,7 +158,7 @@ src/screen/settings/config/configLayout.ts -> mercury/screen/settings/config/con
 src/screen/settings/config/configRowFacts.ts -> mercury/screen/settings/config/configRowFacts.qk (NotYet inside)
 src/screen/settings/config/configRowsCrew.tsx -> mercury/screen/settings/config/configRowsCrew.qk
 src/screen/settings/config/configRowsEngine.tsx -> mercury/screen/settings/config/configRowsEngine.qk
-src/screen/settings/config/configRowsMemory.tsx -> mercury/screen/settings/config/configRowsMemory.qk (Memory, the pinned and at-start limits, recall ranking and the journal rows wait for the memory system, held for the user)
+src/screen/settings/config/configRowsMemory.tsx -> mercury/screen/settings/config/configRowsMemory.qk (the memory facts are read when /config opens, into ConfigFacts.mneme; the pinned limit forces maintenance when the change is saved; Memory recall ranking waits for sessions/mneme/embedModels)
 src/screen/settings/config/configRowsModel.tsx -> mercury/screen/settings/config/configRowsModel.qk
 src/screen/settings/config/configRowsView.tsx -> mercury/screen/settings/config/configRowsView.qk
 src/screen/settings/config/configUndo.ts -> mercury/screen/settings/config/configUndo.qk

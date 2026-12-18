@@ -1,7 +1,67 @@
+type MemoryFacts = { inForce: memorySwitch.MemoryInForce, shelf: mnemeFrontPage.PinnedStatus | null, shelfUnread: string | null, riding: entryKnapsack.MemoryAtStartStatus | null }
+
+const PINNED_TEXT_LIMIT_STEP = 1000
+
+const START_TEXT_LIMIT_STEP = 1000
+
+function memoryFacts(): MemoryFacts uses files, shell {
+  const dir = mnemePaths.mnemeLibraryDir()
+  return {
+    inForce: memorySwitch.memoryInForce(),
+    shelf: dir == null ? null : mnemeFrontPage.readPinnedStatus(dir),
+    shelfUnread: dir == null ? null : mnemeUnread.mnemeUnreadSentence([mnemeFrontPage.pinnedStatusPath(dir)], []),
+    riding: entryKnapsack.memoryAtStartStatus()
+  }
+}
+
+function plural(n: int, word: string): string {
+  return `${n} ${word}${n == 1 ? "" : "s"}`
+}
+
+function memoryOn(config: Map<string, json.Value>, inForce: memorySwitch.MemoryInForce): bool {
+  return inForce.yours && configItems.isSet(config, ["memory", "enabled"]) ? !configItems.isFalse(config, ["memory", "enabled"]) : inForce.on
+}
+
+function pinnedLimit(config: Map<string, json.Value>): int {
+  return mnemeUsage.limitIn(settings.valueAt(config, ["memory", "pinnedLimit"]), mnemeUsage.PINNED_TEXT_LIMIT_MIN, mnemeUsage.PINNED_TEXT_LIMIT_DEFAULT)
+}
+
+function startLimit(config: Map<string, json.Value>): int {
+  return mnemeUsage.limitIn(settings.valueAt(config, ["memory", "startLimit"]), mnemeUsage.START_TEXT_LIMIT_MIN, mnemeUsage.START_TEXT_LIMIT_DEFAULT)
+}
+
+function memoryRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
+  const tokens = kit.tokens
+  const config = kit.config
+  const known = kit.facts.mneme
+  let items: configItems.SettingsItem[] = []
+  const memory = known.inForce
+  items.push({ ...configItems.item("memory.enabled", "Memory", "memory on off switch recall retain pinned rules memory page", "boolean", configItems.boolValue(memoryOn(config, memory), tokens)), setByYou: configItems.isSet(config, ["memory", "enabled"]), warning: `${memory.yours ? "" : `${memory.decidedBy} \u{b7} `}off: from your next message nothing is recalled or saved, the memory tools are not offered and the memory page with your pinned rules leaves the prompt \u{b7} the library on disk is kept` })
+  const shelf = known.shelf
+  const limit = pinnedLimit(config)
+  const fill = `${mnemeUsage.formatTextSize(shelf?.used ?? 0)} of ${mnemeUsage.formatTextSize(limit)}`
+  const over = shelf != null && (limit == shelf.limit ? shelf.over : shelf.used > limit)
+  const fillText = `${fill}${over ? " \u{b7} over, all still loaded" : ""}`
+  const shelfCount = shelf?.pinned ?? 0
+  items.push({ ...configItems.item("memory.pinnedLimit", "Pinned memory limit", "pinned memory limit rules shelf text size", "enum", over || known.shelfUnread != null ? color.paint(fillText, tokens.warning) : fillText), setByYou: configItems.isSet(config, ["memory", "pinnedLimit"]), warning: known.shelfUnread ?? `how much pinned memory text loads into every session before Mercury says the shelf is full (${plural(shelfCount, "rule")} pinned) \u{b7} every pinned rule still loads past it \u{b7} \u{2190}/\u{2192} move the limit by ${mnemeUsage.formatTextSize(PINNED_TEXT_LIMIT_STEP)} \u{b7} pin and unpin in /memory` })
+  const riding = known.riding
+  let rodeWords = ""
+  if (riding != null) {
+    const notes = riding.notes > 0 ? ` and ${riding.rodeNotes} of ${plural(riding.notes, "earlier note")}` : ""
+    rodeWords = ` \u{b7} this session: ${riding.rodeFacts} of ${plural(riding.facts, "fact")}${notes} rode beside the ${plural(riding.pinnedCount, "pinned rule")}`
+  }
+  items.push({ ...configItems.item("memory.startLimit", "Memory at start, beyond the pins", "memory at start beyond the pins allowance relevant facts branch files text size", "enum", `${mnemeUsage.formatTextSize(riding?.used ?? 0)} of ${mnemeUsage.formatTextSize(startLimit(config))}`), setByYou: configItems.isSet(config, ["memory", "startLimit"]), warning: `how much memory text rides at the start of a session beyond the pinned rules, which always ride whole: the facts and earlier notes most relevant to the branch, the files touched lately and the last note${rodeWords} \u{b7} what is left out is a Recall away \u{b7} \u{2190}/\u{2192} move the allowance by ${mnemeUsage.formatTextSize(START_TEXT_LIMIT_STEP)} \u{b7} the next session reads it` })
+  const journalOn = journal.journalSettingOn(config)
+  items.push({ ...configItems.item("memory.journal", "Session journal", "session journal model own words what happened how you like to work", "boolean", configItems.boolValue(journalOn, tokens)), setByYou: configItems.isSet(config, ["memory", "journal"]), warning: "off unless you turn it on \u{b7} at session end the model writes, in its own words, what happened, what you wanted, how you like to work and what it got wrong \u{b7} a file in the Mercury home beside the project's memory, never under the project tree \u{b7} Mercury never pushes, syncs or shares it \u{b7} read it in /memory" })
+  const onEntryPage = configItems.isTrue(config, ["memory", "journalOnEntryPage"])
+  items.push({ ...configItems.item("memory.journalOnEntryPage", "Journal on the entry page", "journal entry page session start last entry model reads provider request", "boolean", configItems.boolValue(onEntryPage, tokens)), setByYou: configItems.isSet(config, ["memory", "journalOnEntryPage"]), warning: "includes the journal's last entry in the session-start context sent to the model's provider (Mercury never syncs or shares the journal elsewhere)" })
+  return items
+}
+
 function configMemoryRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
   const tokens = kit.tokens
   const config = kit.config
-  let items: configItems.SettingsItem[] = []
+  let items: configItems.SettingsItem[] = memoryRows(kit)
   items.push({ ...configItems.item("files.honourGitignore", "Respect .gitignore in file picker", "", "boolean", configItems.boolValue(!configItems.isFalse(config, ["files", "honourGitignore"]), tokens)), setByYou: configItems.isSet(config, ["files", "honourGitignore"]) })
   items.push({ ...configItems.item("theme", "Theme", "", "managed-enum", configItems.THEME_LABELS(kit.themeSetting)), setByYou: kit.themeSetting != storedThemeSetting.DEFAULT_THEME_SETTING, open: "theme" })
   const language = settings.valueAt(config, ["voice", "language"])
@@ -15,6 +75,36 @@ function configMemoryRows(kit: configItems.ConfigRowKit): configItems.SettingsIt
 
 function changeMemory(id: string, direction: int, mut s: Config.ConfigState): bool {
   switch (id) {
+    case "memory.enabled":
+      const memory = s.facts.mneme.inForce
+      if (!memory.yours) {
+        useConfigWrites.recordSet(s, "memory.enabled", memorySwitch.memorySwitchReceipt({ kind: "overruled", inForce: memory }))
+        return true
+      }
+      const on = memoryOn(s.config, memory)
+      useConfigWrites.writeSource(s, "userSettings", ["memory", "enabled"], !on)
+      useConfigWrites.recordToggle(s, "memory.enabled", `set memory to ${on ? "off" : "on"}`)
+      return true
+    case "memory.pinnedLimit":
+      const pinnedNext = max(mnemeUsage.PINNED_TEXT_LIMIT_MIN, pinnedLimit(s.config) + direction * PINNED_TEXT_LIMIT_STEP)
+      useConfigWrites.writeSource(s, "userSettings", ["memory", "pinnedLimit"], pinnedNext)
+      useConfigWrites.recordSet(s, "memory.pinnedLimit", `set the pinned memory limit to ${mnemeUsage.formatTextSize(pinnedNext)}`)
+      return true
+    case "memory.startLimit":
+      const startNext = max(mnemeUsage.START_TEXT_LIMIT_MIN, startLimit(s.config) + direction * START_TEXT_LIMIT_STEP)
+      useConfigWrites.writeSource(s, "userSettings", ["memory", "startLimit"], startNext)
+      useConfigWrites.recordSet(s, "memory.startLimit", `set the memory-at-start limit to ${mnemeUsage.formatTextSize(startNext)}`)
+      return true
+    case "memory.journal":
+      const journalOn = journal.journalSettingOn(s.config)
+      useConfigWrites.writeSource(s, "userSettings", ["memory", "journal"], !journalOn)
+      useConfigWrites.recordToggle(s, "memory.journal", `set the session journal to ${journalOn ? "off" : "on"}`)
+      return true
+    case "memory.journalOnEntryPage":
+      const onEntryPage = configItems.isTrue(s.config, ["memory", "journalOnEntryPage"])
+      useConfigWrites.writeSource(s, "userSettings", ["memory", "journalOnEntryPage"], !onEntryPage)
+      useConfigWrites.recordToggle(s, "memory.journalOnEntryPage", `set the journal on the entry page to ${onEntryPage ? "off" : "on"}`)
+      return true
     case "files.honourGitignore":
       const honour = configItems.isFalse(s.config, ["files", "honourGitignore"])
       useConfigWrites.writeSource(s, "userSettings", ["files", "honourGitignore"], honour)
