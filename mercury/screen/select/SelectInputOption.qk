@@ -1,5 +1,6 @@
 const INPUT_WRAP_COLUMNS = 80
 const INPUT_ROWS = 1000
+const OWN_INK = -1
 
 function inputColumns(termCols: int): int {
   return max(20, min(INPUT_WRAP_COLUMNS, termCols - 6))
@@ -14,7 +15,7 @@ function field(text: string): input.Input {
 }
 
 function edited(held: input.Input, option: optionMap.SelectOption, key: keys.Key, termCols: int): input.Input {
-  return input.apply(held, key, inputColumns(termCols), BaseTextInput.look(placeholderOf(option), "", INPUT_ROWS, useMercuryTokens.theme().text)).input
+  return input.apply(held, key, inputColumns(termCols), BaseTextInput.look(placeholderOf(option), "", INPUT_ROWS, OWN_INK)).input
 }
 
 function banded(row: string, width: int): string {
@@ -27,7 +28,7 @@ function SelectInputOption(option: optionMap.SelectOption, held: input.Input, is
   const indent = reservedIndexWidth + (layout == "expanded" ? 3 : 4)
   const columns = inputColumns(termCols)
   const shown = isFocused
-    ? BaseTextInput.BaseTextInput(held.text, held.at, columns, INPUT_ROWS, placeholderOf(option), "", theme.text, true, null, [], null).rows
+    ? BaseTextInput.BaseTextInput(held.text, held.at, columns, INPUT_ROWS, placeholderOf(option), "", OWN_INK, true, null, [], null).rows
     : held.text != "" ? wrap.lines(held.text, columns) : [color.paint(placeholderOf(option), theme.inactive)]
   const boxed = checkbox == "" ? "" : `${checkbox} `
   const lead = `${isFocused ? color.paint("\u{276f}", theme.suggestion) : " "} ${ThemedText.dimColor(number)}${boxed}`

@@ -1,6 +1,6 @@
-type Intent = { kind: "update", labels: string[] | null, text: string | null } | { kind: "answer", labels: string[], multi: bool, text: string | null, advance: bool } | { kind: "tabNext" } | { kind: "tabPrevious" } | { kind: "cancel" } | { kind: "discuss" } | { kind: "textFocus", on: bool }
+type Intent = { kind: "update", labels: string[] | null, text: string | null } | { kind: "answer", labels: string[], multi: bool, text: string | null, advance: bool } | { kind: "tabNext" } | { kind: "tabPrevious" } | { kind: "cancel" } | { kind: "discuss" } | { kind: "textFocus", on: bool } | { kind: "editor", text: string }
 
-type Ctx = { question: interviewContracts.InterviewQuestion, questions: interviewContracts.InterviewQuestion[], index: int, answers: Map<string, string>, state: questionState.QuestionState, hideSubmitTab: bool, contentHeight: int, contentWidth: int, apollo: bool, inTextInput: bool, columns: int, rows: int }
+type Ctx = { question: interviewContracts.InterviewQuestion, questions: interviewContracts.InterviewQuestion[], index: int, answers: Map<string, string>, state: questionState.QuestionState, hideSubmitTab: bool, contentHeight: int, contentWidth: int, apollo: bool, inTextInput: bool, editor: string, columns: int, rows: int }
 
 type State = { key: string, footer: bool, other: bool, submitFocused: bool, emptyOtherHint: bool, wasSubmitFocused: bool, single: Select.State, multi: SelectMulti.State, preview: PreviewQuestionView.State }
 
@@ -81,6 +81,11 @@ function press(s: State, ctx: Ctx, key: keys.Key): Pressed {
   }
   if (!q.multiSelect && s.other && key.name == "tab") {
     return tabbed(s, tab)
+  }
+  if (key.name == "text" && key.ctrl && key.text == "g" && !key.alt) {
+    const other = questionState.OTHER_OPTION_VALUE
+    const onOther = q.multiSelect ? !s.multi.submitFocused && SelectMulti.focusedValue(s.multi, optionsOf(ctx)) == other : Select.focusedValue(s.single, optionsOf(ctx)) == other
+    return { state: s, intents: onOther ? [{ kind: "editor", text: q.multiSelect ? SelectMulti.textOf(s.multi, other) : Select.textOf(s.single, other) }] : [] }
   }
   if (!s.other && typed == `${q.options.length + 2}`) {
     return { state: s, intents: [{ kind: "discuss" }] }
@@ -164,13 +169,33 @@ function pressMulti(s: State, ctx: Ctx, key: keys.Key): Pressed {
   return { state: next, intents }
 }
 
+function edited(s: State, ctx: Ctx, content: string): Pressed {
+  if (hasPreview(ctx.question)) {
+    return { state: { ...s, preview: { ...s.preview, notes: SelectInputOption.field(content) } }, intents: [{ kind: "update", labels: null, text: content }] }
+  }
+  const other = questionState.OTHER_OPTION_VALUE
+  if (!ctx.question.multiSelect) {
+    let inputs = s.single.inputs
+    inputs.set(other, SelectInputOption.field(content))
+    return { state: { ...s, single: { ...s.single, inputs }, emptyOtherHint: false }, intents: [{ kind: "update", labels: null, text: content }] }
+  }
+  const out = SelectMulti.updateInputValue(s.multi, other, SelectInputOption.field(content))
+  const next = { ...s, multi: out.state, emptyOtherHint: false }
+  if (out.event != "change") {
+    return { state: next, intents: [{ kind: "update", labels: null, text: content }] }
+  }
+  const selected = out.state.selected
+  return { state: next, intents: [{ kind: "update", labels: null, text: content }, { kind: "update", labels: selected, text: null }, { kind: "answer", labels: selected, multi: true, text: selected.includes(other) ? content : null, advance: false }] }
+}
+
 function helpLine(s: State, ctx: Ctx): string {
   const multi = ctx.question.multiSelect
   const enter = s.emptyOtherHint
     ? (multi ? "Type something first, then Enter to add it" : "Type something first, then Enter to answer with it")
     : s.submitFocused ? "Enter to continue" : s.other && !s.footer ? (multi ? "Enter to add your text" : "Enter to answer with your text") : "Enter to select"
   const nav = ctx.questions.length == 1 ? "\u{2191}/\u{2193} to navigate" : "Tab/Arrow keys to navigate"
-  return `${enter} \u{b7} ${nav} \u{b7} Esc to cancel`
+  const editorHint = s.other && !s.footer && ctx.editor != "" ? ` \u{b7} ctrl+g to edit in ${ctx.editor}` : ""
+  return `${enter} \u{b7} ${nav}${editorHint} \u{b7} Esc to cancel`
 }
 
 function title(text: string, width: int): string[] {

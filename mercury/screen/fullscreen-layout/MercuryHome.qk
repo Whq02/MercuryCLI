@@ -1,9 +1,9 @@
-type HomeFacts = { git: string, signIn: wallet.NotLoggedInGate, memory: string | null, signpost: bool }
+type HomeFacts = { git: string, signIn: wallet.NotLoggedInGate, memory: string | null, signpost: bool, editor: string }
 
 const MEMORY_OFF = "off (memory.enabled is false in settings)"
 
 function idle(): HomeFacts {
-  return { git: "\u{2026}", signIn: { state: "ok" }, memory: null, signpost: false }
+  return { git: "\u{2026}", signIn: { state: "ok" }, memory: null, signpost: false, editor: "" }
 }
 
 function homeFacts(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
@@ -16,7 +16,8 @@ function homeFacts(model: string, cwd: string): HomeFacts uses files, shell, sec
     memory = status == null ? null : entryKnapsack.memoryAtStartRowWords(status)
   }
   const signpost = gitRoot.findGitRoot(cwd) != null && !instructionFiles.getInstructionFiles().some(file => file.type == "Project" || file.type == "Local")
-  return { git, signIn: sessionSignIn.sessionSignInGate(model), memory, signpost }
+  const editor = externalEditor.getExternalEditor()
+  return { git, signIn: sessionSignIn.sessionSignInGate(model), memory, signpost, editor: editor == null ? "" : externalEditor.editorDisplayName(editor) }
 }
 
 function homeRow(text: string, width: int, command: string, tok: mercuryTokens.Tokens): string {

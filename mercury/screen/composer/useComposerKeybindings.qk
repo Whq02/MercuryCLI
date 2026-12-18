@@ -14,6 +14,9 @@ function handleExternalEditor(c: useComposerState.Composer, facts: useComposerSt
 function externalEdited(c: useComposerState.Composer, expanded: string, result: promptEditor.EditorResult, now: int): useComposerState.Composer {
   const done = { ...c, externalEditorActive: false }
   const content = result.content
+  if (useChatAsks.holdsQuestion(c)) {
+    return content == null || content == expanded ? done : useChatAsks.edited(done, content)
+  }
   if (result.error != "") {
     return { ...done, notifications: notificationQueue.enqueueNotification(c.notifications, { key: "external-editor-error", text: `external editor failed: ${result.error}`, color: "warning", priority: "high", timeoutMs: EXTERNAL_EDITOR_ERROR_MS }, now) }
   }
