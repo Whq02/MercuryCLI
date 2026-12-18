@@ -22,7 +22,7 @@ function shapeToExistingFile(rawBody: string, content: string, majority: syncFil
   return filesFile.preserveUntouchedLineEndings(rawBody, body, majority, null)
 }
 
-function validateInput(filePath: string, expanded: string) uses files fails Refusal {
+function validateInput(filePath: string, expanded: string) uses files, shell fails Refusal {
   const pathRefusal = filesPath.controlCharacterPathRefusal(filePath)
   if (pathRefusal != null) {
     fail Refusal { message: pathRefusal }
@@ -30,6 +30,10 @@ function validateInput(filePath: string, expanded: string) uses files fails Refu
   const denied = ruleBook.judge("write", expanded)
   if (denied != "") {
     fail Refusal { message: denied }
+  }
+  const memoryRefusal = memoryFileDetection.memoryWriteRefusal(expanded)
+  if (memoryRefusal != null) {
+    fail Refusal { message: memoryRefusal }
   }
   try {
     if (files.stat(expanded).kind == "folder") {

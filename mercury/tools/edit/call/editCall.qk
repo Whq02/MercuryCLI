@@ -125,6 +125,10 @@ function edit(raw: Input, use: tool.Use): Edited uses files, shell, clock, rando
   if (denied != "") {
     fail Refusal { message: denied }
   }
+  const memoryRefusal = memoryFileDetection.memoryWriteRefusal(expandedPath)
+  if (memoryRefusal != null) {
+    fail Refusal { message: memoryRefusal }
+  }
   let fileExists = true
   let generationAtStat: string | null = null
   let meta: syncFileRead.FileWithMetadata = { content: "", rawContent: "", encoding: "utf8", lineEndings: "LF", losslessDecode: true }
