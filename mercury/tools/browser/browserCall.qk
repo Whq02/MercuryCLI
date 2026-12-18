@@ -36,6 +36,13 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
   const entryTarget = sessionAtEntry < 0 ? "" : w.tabs[sessionAtEntry].target
   const networkMark = networkCount(w, sessionAtEntry).count
   const crashedAtEntry = sessionAtEntry >= 0 && w.tabs[sessionAtEntry].crashed
+  let downloadsAtEntry = 0
+  if (sessionAtEntry >= 0) {
+    const wired = opsSettle.wiringOf(w, sessionAtEntry)
+    if (wired != null) {
+      downloadsAtEntry = wired.downloads.count
+    }
+  }
   const run: browserOps.OpRun = { input, tab, sessionAtEntry, crashedAtEntry }
   let result = ""
   let outcome = "no-change"
@@ -71,6 +78,10 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
     result = prompts.browserNotYet(input.op)
     outcome = "failed"
   }
+  const sought = input.op == asked.op || outcome == "failed" ? -1 : owners.activeSession(w, tab)
+  if (sought >= 0) {
+    result += downloads.downloadSought(w, sought, w.tabs[sought].target == entryTarget ? downloadsAtEntry : 0, asked.timeoutMs)
+  }
   for (const a of w.call.acted) {
     const t = owners.activeSession(w, a.tab)
     if (t >= 0 && outcome != "failed") {
@@ -88,11 +99,7 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
     }
   }
   owners.endBrowserActivity(w)
-  if (w.call.secretValue != "") {
-    result = browserSecrets.scrubSecretFromText(result, w.call.secretValue, w.call.secretRef)
-  } else if (w.call.secretSource != "") {
-    result = browserSecrets.redacted(result, w.call.secretRef, w.call.secretSource)
-  }
+  result = browserSecrets.scrubHeld(w, result)
   const atExit = owners.activeSession(w, tab)
   if (input.op == "open" && atExit >= 0) {
     const at = page.where(w, atExit)

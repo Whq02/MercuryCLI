@@ -154,16 +154,18 @@ type Emulated = { tab: string, page: string }
 
 type Acted = { tab: string, popups: int }
 
-type CallState = { acted: Acted[], secretValue: string, secretRef: string, secretSource: string, imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null, unread: string }
+type HeldSecret = { ref: string, source: string, value: string }
+
+type CallState = { acted: Acted[], imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null, unread: string }
 
 type World = {
   owner: string, lane: string, holds: Hold[], tabs: Tab[], ended: Ended[], emulated: Emulated[], pages: int, popups: int,
   transfers: browserTransfers.TransferBook, launching: bool, disposed: bool, approvedOrigins: string[], approvedSecretPairings: string[],
-  checkedActOrigin: CheckedAct | null, goneAt: int, activeCalls: int, idleDue: int, nextHold: int, halted: bool, call: CallState
+  checkedActOrigin: CheckedAct | null, goneAt: int, activeCalls: int, idleDue: int, nextHold: int, halted: bool, call: CallState, heldSecrets: HeldSecret[]
 }
 
 function freshCall(): CallState {
-  return { acted: [], secretValue: "", secretRef: "", secretSource: "", imagePath: null, inlinePath: null, inlineMediaType: null, unread: "" }
+  return { acted: [], imagePath: null, inlinePath: null, inlineMediaType: null, unread: "" }
 }
 
 const BROWSER_CLOSE_BOUND_MS = 3000
@@ -186,6 +188,6 @@ function newWiring(): Wiring {
 function world(owner: string, lane: string): World {
   return {
     owner, lane, holds: [], tabs: [], ended: [], emulated: [], pages: 0, popups: 0, transfers: browserTransfers.newTransferBook(), launching: false,
-    disposed: false, approvedOrigins: [], approvedSecretPairings: [], checkedActOrigin: null, goneAt: 0, activeCalls: 0, idleDue: 0, nextHold: 1, halted: false, call: freshCall()
+    disposed: false, approvedOrigins: [], approvedSecretPairings: [], checkedActOrigin: null, goneAt: 0, activeCalls: 0, idleDue: 0, nextHold: 1, halted: false, call: freshCall(), heldSecrets: []
   }
 }

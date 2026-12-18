@@ -95,12 +95,7 @@ function typeOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): brow
     if (resolved.state != "ok") {
       return { result: prompts.browserTypeRefused(resolved.note), outcome: "failed" }
     }
-    w.call.secretRef = secretRef
-    if (resolved.source == "file") {
-      w.call.secretValue = resolved.value
-    } else {
-      w.call.secretSource = resolved.source
-    }
+    browserSecrets.holdSecret(w, secretRef, resolved)
     if (input.clear ?? false) {
       clearActive(w, s, input)
     }

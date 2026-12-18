@@ -56,3 +56,42 @@ function downloadAct(input: opsSchema.Input): opsSchema.Input {
   acted.timeoutMs = null
   return acted
 }
+
+function downloadSought(mut w: sessionShapes.World, s: int, before: int, timeoutMs: float | null): string uses files, network, shell, clock, random, secrets {
+  w.tabs[s].touched = true
+  const wired = opsSettle.wiringOf(w, s)
+  if (wired != null && wired.downloads.count > before) {
+    return ""
+  }
+  const asked = Math.floor(timeoutMs ?? 0.0 + opsSchema.WAIT_DEFAULT_MS)
+  const budget = asked < 250 ? 250 : asked > opsSchema.WAIT_CAP_MS ? opsSchema.WAIT_CAP_MS : asked
+  const until = clock.now() + budget
+  let interrupted = false
+  try {
+    while (clock.now() < until) {
+      const now = opsSettle.wiringOf(w, s)
+      if (now == null || now.downloads.count > before) {
+        break
+      }
+      opsSettle.pumpTab(w, s, clock.now() + 50 < until ? clock.now() + 50 : until)
+    }
+  } catch (e: cdp.Halted) {
+    interrupted = true
+  }
+  const after = opsSettle.wiringOf(w, s)
+  let began: sessionShapes.DownloadNotice | null = null
+  if (after != null) {
+    began = after.downloads.last
+  }
+  if (after == null || after.downloads.count == before || began == null) {
+    return prompts.browserNoDownloadBegun(interrupted, budget)
+  }
+  const deadline = clock.now() + 1000
+  try {
+    while (clock.now() < deadline && !opsSettle.noticeDone(w, s)) {
+      opsSettle.pumpTab(w, s, clock.now() + 50 < deadline ? clock.now() + 50 : deadline)
+    }
+  } catch (e: cdp.Halted) {
+  }
+  return prompts.browserPageStarted(downloadWords(w, began))
+}

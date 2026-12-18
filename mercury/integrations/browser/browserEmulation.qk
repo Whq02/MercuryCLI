@@ -1015,6 +1015,7 @@ function authAnswer(mut w: sessionShapes.World, h: int, p: int, requestId: strin
       w.holds[h].pages[p].emulation = state
       return cancelled()
     }
+    browserSecrets.holdSecret(w, ref, resolved)
     if (resolved.source != "file") {
       if (!state.usedFor.includes(held.origin)) {
         state.usedFor.push(held.origin)
