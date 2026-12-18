@@ -15,7 +15,7 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
         lines = noticed()
       }
       if (lines.length > 0) {
-        runTurn({ id: "", kind: "notification", text: lines.join("\n"), parts: lines.map(line => dialog.text(line)), priority: "" })
+        runTurn({ id: "", kind: "notification", text: lines.join("\n"), parts: seamed(lines), priority: "" })
         structuredIO.flush(p)
         continue
       }
@@ -30,6 +30,14 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
     structuredIO.flush(p)
   }
   return 0
+}
+
+function seamed(lines: string[]): dialog.Part[] {
+  let parts: dialog.Part[] = []
+  for (let i = 0; i < lines.length; i += 1) {
+    parts.push(dialog.text(i + 1 < lines.length ? lines[i] + "\n" : lines[i]))
+  }
+  return parts
 }
 
 function noticed(): string[] uses files {
