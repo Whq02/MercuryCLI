@@ -40,6 +40,26 @@ function env(h: int, name: int): int {
   return entry == 0 ? 0 : rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
 }
 
+function names(h: int): int {
+  const found = rt_list.make(h, 1, 4)
+  const start = load(h + layout.ENVIRONMENT)
+  let at = start
+  while (start != 0 && load(start - 8) == start && load(at) != 0) {
+    at += 8
+  }
+  at += 8
+  while (start != 0 && load(start - 8) == start && load(at) != 0) {
+    const entry = load(at) + layout.TEXT
+    let size = 0
+    while (load8(entry + size) != 61 && load8(entry + size) != 0) {
+      size += 1
+    }
+    rt_list.push(h, found, rt_text.from(h, entry, size))
+    at += 8
+  }
+  return found
+}
+
 function handed(h: int, name: int): int {
   const size = load(name + layout.LENGTH)
   const entry = lookup(h, name + layout.TEXT, size, true)

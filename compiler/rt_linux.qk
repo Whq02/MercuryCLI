@@ -1267,6 +1267,10 @@ function handed(h: int, name: int): int {
   return rt_posixstore.handed(h, name)
 }
 
+function kept(h: int): int {
+  return rt_posixstore.names(h)
+}
+
 function library(h: int, name: int): int {
   return 0
 }
