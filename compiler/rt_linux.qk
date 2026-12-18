@@ -673,10 +673,12 @@ function start(h: int, command: int, env: int, confined: int): int {
       syscall(SESSION, 0, 0, 0, 0, 0, 0)
       syscall(IOCTL, feed, 0x540e, 0, 0, 0, 0)
     }
-    syscall(MOVE, feed, 0, 0, 0, 0, 0)
-    syscall(MOVE, out, 1, 0, 0, 0, 0)
-    syscall(MOVE, tty ? feed : err, 2, 0, 0, 0, 0)
-    if (!tty) {
+    if ((confined & 8) == 0) {
+      syscall(MOVE, feed, 0, 0, 0, 0, 0)
+      syscall(MOVE, out, 1, 0, 0, 0, 0)
+      syscall(MOVE, tty ? feed : err, 2, 0, 0, 0, 0)
+    }
+    if (!tty && (confined & 8) == 0) {
       syscall((confined & 2) == 0 ? GROUP : SESSION, 0, 0, 0, 0, 0, 0)
     }
     store(words + 64, tether(parent))

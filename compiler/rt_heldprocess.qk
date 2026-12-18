@@ -313,6 +313,10 @@ function apart(confined: int, session: int): int {
   return confined | session << 1
 }
 
+function ours(confined: int, inherit: int): int {
+  return confined | inherit << 3
+}
+
 function terminal(confined: int, cols: int, rows: int): int {
   return confined | 4 | (cols & 0xffff) << 16 | (rows & 0xffff) << 32
 }
