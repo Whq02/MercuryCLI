@@ -275,7 +275,6 @@ src/engine/message-shapes/messagePredicates.ts -> missing: isHumanTurn, with its
 src/engine/message-shapes/noContentMessage.ts -> mercury/prompts.qk (folded: NO_CONTENT_MESSAGE)
 src/engine/message-shapes/normalize.ts -> not needed: a dialog.Turn's parts are already one block each; isToolUseResultMessage is sessions/transcripts/conversationEnd's
 src/engine/message-shapes/openToolUses.ts -> missing: the open tool-use fold, with sessions/resume/conversationRecovery's interrupted-turn read and engine/messages/lookups
-src/engine/message-shapes/replyAddress.ts -> missing: replyAddressLine ("answering your HH:MM:SS message"), with its readers (screen/messages TranscriptNameplate, the transcript resource); formatClock is the screen's own
 src/engine/message-shapes/streamingTailStore.ts -> mercury/engine/connector/daemon/daemonTail.qk (folded: the streaming tail's Store and State)
 src/engine/message-shapes/structuredOutputDialect.ts -> missing: toOpenaiStrictSchema and stripExplicitNulls, with their readers (models/roads/openai/responsesBridge's structured output, integrations/event-hook-runners)
 src/engine/message-shapes/tailRetirement.ts -> mercury/engine/connector/daemon/daemonTail.qk (folded: computeTailRelease)
