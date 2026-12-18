@@ -26,6 +26,10 @@ function ask(fields: Map<string, json.Value>): protocol.DaemonReply uses files, 
 function noteFromReceipt(reply: protocol.DaemonReply): contracts.ControlNote {
   const outcome = reply.ok ? field(reply, "outcome") ?? "applied" : lost(reply) ? "failed" : "refused"
   const detail = reply.ok ? field(reply, "detail") : reply.error != "" ? reply.error : lost(reply) ? "the daemon did not answer" : "daemon refused"
+  return noteOf(outcome, detail)
+}
+
+function noteOf(outcome: string, detail: string | null): contracts.ControlNote {
   return match (outcome) {
     "applied" => { state: "applied" },
     "noop" => { state: "applied", reason: detail ?? "no change" },

@@ -1,0 +1,48 @@
+function answerObligation(obligationId: string, answer: string): contracts.ControlNote uses files, shell, network, clock, random {
+  const row = obligations.obligationOf(obligationId, "switchboard")
+  if (row == null || row.status != "open") {
+    return { state: "refused", reason: "this question already settled elsewhere", next: "the rail shows what is still open" }
+  }
+  if (row.sessionId.startsWith("dispatch:")) {
+    return rowControls.noteOf("refused", "this question has no session to deliver to (the dispatch was refused before a session existed) \u{2014} withdraw it, or submit the instruction again")
+  }
+  const first = `obl-answer:${obligationId}`
+  let clientMessageId = first
+  let delivered = false
+  let detail = ""
+  for (let hop = 0; hop < 5; hop += 1) {
+    const reply = controlSocket.daemonControlRpc({ op: "sessionDispatch", clientMessageId, prompt: answer, workspaceDir: "", targetSessionId: row.sessionId, by: "operator" }, { timeoutMs: 15000 })
+    if (!reply.ok && reply.fields.get("replay") != null && rowControls.field(reply, "state") == "failed") {
+      const revision = reply.fields.get("stateRevision")
+      clientMessageId = `${clientMessageId}:r${revision != null && revision.kind == "int" ? revision.int : 0}`
+      continue
+    }
+    if (rowControls.lost(reply)) {
+      return rowControls.noteOf("failed", "the daemon did not answer \u{2014} the retry replays the same delivery")
+    }
+    delivered = reply.ok
+    detail = delivered ? `answer delivered (${rowControls.field(reply, "state") ?? "working"})` : reply.error != "" ? reply.error : "dispatch refused"
+    break
+  }
+  if (!delivered && detail == "") {
+    detail = "delivery retry chain exhausted \u{2014} the target keeps refusing"
+  }
+  if (!delivered) {
+    return rowControls.noteOf("refused", detail)
+  }
+  const res = catch obligations.resolveObligation(obligationId, { kind: "answered", by: "operator", resumptionRef: first, scope: "switchboard" }, null)
+  if (!res.ok) {
+    return { state: "failed", reason: "the delivery failed", next: "\u{21b5} retries the same delivery" }
+  }
+  return rowControls.noteOf(res.value.settled ? "applied" : "noop", res.value.settled ? `${detail} \u{b7} obligation settled` : `${detail} \u{b7} already ${res.value.status}`)
+}
+
+function withdrawObligation(obligationId: string): contracts.ControlNote uses files, shell, clock, random {
+  const row = obligations.obligationOf(obligationId, "switchboard")
+  const subject = row != null ? `'${row.question.slice(0, workspaceEditApply.unitsToBytes(row.question, 0, row.question.length, 40))}'` : "the question"
+  const res = catch obligations.resolveObligation(obligationId, { kind: "withdrawn", by: "operator", scope: "switchboard" }, null)
+  if (!res.ok) {
+    return { state: "failed", reason: "the withdraw failed", next: "w retries" }
+  }
+  return res.value.settled ? { state: "applied", reason: `withdrew ${subject}` } : { state: "refused", reason: `${subject} already settled (${res.value.status})` }
+}

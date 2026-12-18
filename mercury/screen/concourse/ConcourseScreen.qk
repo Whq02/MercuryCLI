@@ -865,7 +865,10 @@ function sendLive(mut b: Board, rows: contracts.ConcourseRowV1[], now: int) uses
   }
   const ctx = b.composeContext
   if (ctx.kind == "answer") {
-    notBuilt(b, "answering from the board", "screen/concourse/route/obligationControls.ts")
+    noteControl(b, "strip:composer", obligationControls.answerObligation(ctx.obligationId, text))
+    clearLiveDraft(b)
+    b.composeContext = { kind: "chat", obligationId: "", sessionId: "", title: "" }
+    rebuild(b, now)
     return
   }
   if (ctx.kind == "rename") {
@@ -1154,7 +1157,69 @@ function liveKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
   }
 }
 
-function railKeys(mut b: Board, key: keys.Key): bool {
+function openObligation(mut b: Board, rows: contracts.ConcourseRowV1[], obligationId: string, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const row = obligations.obligationOf(obligationId, "switchboard")
+  if (row == null) {
+    noteControl(b, "peek:enter-full-session", { state: "refused", reason: "that question already settled \u{2014} nothing to open" })
+    return
+  }
+  if (row.sessionId.startsWith("dispatch:")) {
+    notBuilt(b, "the waiting room", "screen/concourse/SessionWaitingRoom.tsx")
+    return
+  }
+  enterSession(b, rows, row.sessionId, true, now)
+}
+
+function takeObligationDoor(mut b: Board, rows: contracts.ConcourseRowV1[], o: contracts.NeedsYouRowV1, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const home = o.foreignProject
+  if (home != null) {
+    if (trust.isPathTrusted(home.dir)) {
+      notBuilt(b, "switching the board's ground", "daemon/switchboard/harnessGround.ts")
+    } else {
+      const cwd = processState.getOriginalCwd()
+      const name = paths.basename("posix", cwd)
+      b.note = { tone: "muted", text: `kept on ${name != "" ? name : cwd} \u{2014} ${home.name} stays untrusted ${keyHintLabel.keyHintLabel("(\u{2303}g trusts it)", b.system)} \u{b7} opening the chat anyway` }
+    }
+  }
+  openObligation(b, rows, o.obligationId, now)
+}
+
+function openObligationOrDoor(mut b: Board, rows: contracts.ConcourseRowV1[], obligationId: string, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const o = b.snapshot.needsYou.find(x => x.obligationId == obligationId)
+  if (o != null && o.foreignProject != null) {
+    takeObligationDoor(b, rows, o, now)
+  } else {
+    openObligation(b, rows, obligationId, now)
+  }
+}
+
+function beginAnswer(mut b: Board, rows: contracts.ConcourseRowV1[], obligationId: string, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const o = b.snapshot.needsYou.find(x => x.obligationId == obligationId)
+  if (o == null) {
+    return
+  }
+  if (o.foreignProject != null) {
+    takeObligationDoor(b, rows, o, now)
+    return
+  }
+  const ref = o.ref ?? ""
+  if (ref.startsWith("permission:git-init:")) {
+    return
+  }
+  if (ref.startsWith("permission:")) {
+    openObligationOrDoor(b, rows, obligationId, now)
+    return
+  }
+  b.composeContext = { kind: "answer", obligationId, sessionId: "", title: o.question }
+  b.region = "live"
+}
+
+function withdrawObligation(mut b: Board, obligationId: string, now: int) uses files, shell, clock, random {
+  noteControl(b, "strip:composer", obligationControls.withdrawObligation(obligationId))
+  rebuild(b, now)
+}
+
+function railKeys(mut b: Board, rows: contracts.ConcourseRowV1[], key: keys.Key, now: int): bool uses files, shell, screen, network, clock, random, secrets {
   if (b.region != "rail") {
     return false
   }
@@ -1167,7 +1232,16 @@ function railKeys(mut b: Board, key: keys.Key): bool {
     return true
   }
   if (key.name == "enter" || plainText(key, "o") || plainText(key, "w")) {
-    notBuilt(b, "answering from the board", "screen/concourse/route/obligationControls.ts")
+    if (n > 0) {
+      const id = b.snapshot.needsYou[railIndex(b)].obligationId
+      if (key.name == "enter") {
+        beginAnswer(b, rows, id, now)
+      } else if (key.text == "o") {
+        openObligationOrDoor(b, rows, id, now)
+      } else {
+        withdrawObligation(b, id, now)
+      }
+    }
     return true
   }
   return false
@@ -1233,7 +1307,14 @@ function clicked(mut b: Board, action: string, rows: contracts.ConcourseRowV1[],
     return
   }
   if (action.startsWith("rail-")) {
-    notBuilt(b, "answering from the board", "screen/concourse/route/obligationControls.ts")
+    const at = action.indexOf(":")
+    const id = action.slice(at + 1)
+    match (action.slice(5, at)) {
+      "answer" => beginAnswer(b, rows, id, now),
+      "open" => openObligationOrDoor(b, rows, id, now),
+      "dismiss" => withdrawObligation(b, id, now),
+      _ => {}
+    }
     return
   }
   match (action) {
@@ -1304,7 +1385,7 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
     rebuild(b, now)
     return
   }
-  if (railKeys(b, key)) {
+  if (railKeys(b, rows, key, now)) {
     return
   }
   if (listKeys(b, key, rows, now)) {

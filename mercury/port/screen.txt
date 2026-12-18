@@ -590,3 +590,4 @@ src/screen/messages-list/transcript.ts -> mercury/screen/messages/Messages.qk (f
 src/screen/widgets/faces/sessionPickerModel.ts -> mercury/screen/widgets/faces/sessionPickerModel.qk
 src/screen/widgets/faces/SessionManagerView.tsx -> mercury/screen/widgets/faces/SessionManagerView.qk (d prune waits on sessions/transcripts/retentionSweep and daemon/switchboard/transcriptPruneDoor)
 src/screen/widgets/faces/session-manager/views.tsx -> mercury/screen/widgets/faces/SessionManagerView.qk (folded; the prune pane waits with d prune)
+src/screen/concourse/route/obligationControls.ts -> mercury/screen/concourse/route/obligationControls.qk (answerPermission waits for screen/concourse/GitOfferCard.tsx; claimObligation has no caller in today's screen)
