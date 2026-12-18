@@ -89,3 +89,5 @@ src/crew/crew-start/crewStart.ts -> mercury/crew.qk (folded: crew.Agent carries 
 src/crew/crewmates/identity.ts -> mercury/crew/crewmates/crewIdentity.qk (renamed: platform/substrate/identity holds the name; the store is read and written whole under the daemon store lock)
 src/crew/crewmates/crewIdentity.ts -> mercury/crew/crewmates/crewIdentity.qk (folded: ActorRefV1)
 src/crew/crewmates/conversations.ts -> mercury/crew/crewmates/conversations.qk
+src/crew/crewmates/descriptor.ts -> mercury/crew/crewmates/descriptor.qk
+src/crew/crewmates/capabilities.ts -> mercury/crew/crewmates/crewCapabilities.qk (renamed: the terminal session holds the name)
