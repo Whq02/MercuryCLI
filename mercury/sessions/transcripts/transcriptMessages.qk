@@ -93,11 +93,13 @@ function resultBlock(part: dialog.Part): json.Value {
 }
 
 function anthropicUsage(usage: dialog.Usage): Map<string, json.Value> {
+  const cached = math.max(usage.cached, 0)
+  const written = math.max(usage.written, 0)
   let u: Map<string, json.Value> = new Map()
-  u.set("input_tokens", usage.input)
-  u.set("output_tokens", usage.output)
-  u.set("cache_read_input_tokens", usage.cached)
-  u.set("cache_creation_input_tokens", usage.written)
+  u.set("input_tokens", math.max(usage.input - cached - written, 0))
+  u.set("output_tokens", math.max(usage.output, 0))
+  u.set("cache_read_input_tokens", cached)
+  u.set("cache_creation_input_tokens", written)
   const five = usage.written5m
   const hour = usage.written1h
   if (five != null || hour != null) {
@@ -342,12 +344,12 @@ function usageOf(row: Map<string, json.Value>): dialog.Usage | null {
   if (u == null) {
     return null
   }
-  const input = number(u.get("input_tokens"))
   const output = number(u.get("output_tokens"))
   const cached = number(u.get("cache_read_input_tokens"))
   const written = number(u.get("cache_creation_input_tokens"))
+  const input = number(u.get("input_tokens")) + cached + written
   const details = entryCodec.object(u.get("output_tokens_details"))
-  let usage: dialog.Usage = { input, output, cached, reasoning: details == null ? 0 : number(details.get("thinking_tokens")), total: input + output + cached + written, written }
+  let usage: dialog.Usage = { input, output, cached, reasoning: details == null ? 0 : number(details.get("thinking_tokens")), total: input + output, written }
   const creation = entryCodec.object(u.get("cache_creation"))
   if (creation != null) {
     usage.written5m = number(creation.get("ephemeral_5m_input_tokens"))
