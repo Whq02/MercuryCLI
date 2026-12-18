@@ -368,9 +368,12 @@ function cardFor(ask: CardAsk): CardFacts uses files, shell, clock, screen, rand
       return GitPermissionRequest.gitCard(ask.given, ask.description, ask.command)
     case "Skill":
       return SkillPermissionRequest.skillCard(ask.given)
-    default:
-      return fallbackCard(ask.toolName, ask.given, ask.description, ask.command)
   }
+  const media = MediaPermissionRequest.mediaKindOf(ask.toolName)
+  if (media != null) {
+    return MediaPermissionRequest.mediaCard(ask, media)
+  }
+  return fallbackCard(ask.toolName, ask.given, ask.description, ask.command)
 }
 
 function reasonTypeOf(reason: permissions.PermissionDecisionReason | null): string {
