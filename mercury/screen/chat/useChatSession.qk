@@ -3,16 +3,16 @@ function bare(selector: string): dialog.Request uses shell, random, files, clock
   return { model: selector, systemPrompt: [], history: [], tools: tools.catalogue(selector, ""), maxOutput: 0, effort: "", querySource: processState.getIsNonInteractiveSession() ? "sdk" : "main_thread" }
 }
 
-function initial(selector: string): dialog.Request uses shell, random, files, clock, network {
+function initial(selector: string): dialog.Request uses shell, random, files, clock, network, screen {
   return composed(bare(selector), null)
 }
 
-function briefed(selector: string): dialog.Request uses shell, random, files, clock, network {
+function briefed(selector: string): dialog.Request uses shell, random, files, clock, network, screen {
   const entry = lineage.page()
   return composed(bare(selector), entry == "" ? null : entry)
 }
 
-function composed(request: dialog.Request, entry: string | null): dialog.Request uses shell, random, files, clock {
+function composed(request: dialog.Request, entry: string | null): dialog.Request uses files, clock, shell, screen, random {
   let names: string[] = []
   for (const tool of request.tools) {
     names.push(tool.name)
@@ -20,7 +20,7 @@ function composed(request: dialog.Request, entry: string | null): dialog.Request
   return { ...request, systemPrompt: apiSystemAndToolSchema.appendSystemContext(defaultSystemPrompt.getSystemPrompt(names, request.model, entry), requestContext.getSystemContext()) }
 }
 
-function offered(chatting: chat.Chatting): dialog.Request uses shell, random, files, clock, network {
+function offered(chatting: chat.Chatting): dialog.Request uses shell, random, files, clock, network, screen {
   return briefed(chatting.selector)
 }
 

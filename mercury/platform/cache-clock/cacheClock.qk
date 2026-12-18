@@ -269,7 +269,7 @@ function written(state: ClockState, sessionId: string): string | null uses files
   }
 }
 
-function flushRollup(state: ClockState, health: FlushHealth, sessionId: string): FlushHealth uses files, clock {
+function flushRollup(state: ClockState, health: FlushHealth, sessionId: string): FlushHealth uses files, clock, shell, screen, random {
   const owner = state.recent
   if ((owner == null || owner.decision == null) && state.requests == 0) {
     return health
@@ -282,10 +282,7 @@ function flushRollup(state: ClockState, health: FlushHealth, sessionId: string):
     return { streak: 0, lastFailure: null, lastRollupOkAt: clock.now() }
   }
   const streak = health.streak + 1
-  try {
-    debugLog.logForDebugging(`Failed to write cache-clock rollup (streak ${streak}): ${failure}`, streak >= ROLLUP_FLUSH_ESCALATION_STREAK ? "error" : "debug")
-  } catch (e: debugLog.NotYet) {
-  }
+  debugLog.logForDebugging(`Failed to write cache-clock rollup (streak ${streak}): ${failure}`, streak >= ROLLUP_FLUSH_ESCALATION_STREAK ? "error" : "debug")
   return { streak, lastFailure: { at: clock.now(), message: failure }, lastRollupOkAt: health.lastRollupOkAt }
 }
 
@@ -293,7 +290,7 @@ door function getCacheClockFlushHealth(): FlushHealth {
   return health
 }
 
-door function flushCacheClockNow() uses files, clock, random {
+door function flushCacheClockNow() uses files, clock, shell, screen, random {
   const state = clock
   if (state == null) {
     return
@@ -301,10 +298,7 @@ door function flushCacheClockNow() uses files, clock, random {
   health = flushRollup(state, health, processState.getSessionId())
   if (health.streak > 0) {
     const failure = health.lastFailure
-    try {
-      debugLog.logForDebugging(`[cache-clock] teardown: session rollup unflushed (streak ${health.streak}): ${failure == null ? "unknown" : failure.message}`, "error")
-    } catch (e: debugLog.NotYet) {
-    }
+    debugLog.logForDebugging(`[cache-clock] teardown: session rollup unflushed (streak ${health.streak}): ${failure == null ? "unknown" : failure.message}`, "error")
   }
 }
 
@@ -331,7 +325,7 @@ function placed(owners: Owned[], key: string, owner: OwnerClock): Owned[] {
   return next
 }
 
-door function cacheClockTtlDecision(args: TtlArgs): cacheClockCore.TtlChoice | null uses files, shell, clock, random {
+door function cacheClockTtlDecision(args: TtlArgs): cacheClockCore.TtlChoice | null uses files, clock, shell, screen, random {
   if (!clockEnabled()) {
     return null
   }
@@ -339,7 +333,12 @@ door function cacheClockTtlDecision(args: TtlArgs): cacheClockCore.TtlChoice | n
   let state = clock ?? freshState(sessionId)
   if (!rollupTeardownRegistered) {
     rollupTeardownRegistered = true
-    cleanupRegistry.registerCleanup(flushCacheClockNow)
+    cleanupRegistry.registerCleanup(() => {
+      try {
+        flushCacheClockNow()
+      } catch (e: shell.NotStarted) {
+      }
+    })
   }
   let owner: OwnerClock = found(state.owners, args.ownerKey) ?? { decision: null, ineligible: null, escalatedAtIso: null, lastStart: null, lastEligibleStart: null, prefixKey: null, baseline: cacheClockCore.newSimCacheState("5m") }
   const pin = resolvePin()
@@ -399,7 +398,7 @@ door function cacheClockTtlDecision(args: TtlArgs): cacheClockCore.TtlChoice | n
   return settled == null ? null : settled.ttl
 }
 
-door function cacheClockObserve(args: ObserveArgs) uses files, shell, clock, random {
+door function cacheClockObserve(args: ObserveArgs) uses files, clock, shell, screen, random {
   if (!clockEnabled()) {
     return
   }

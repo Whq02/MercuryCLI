@@ -33,7 +33,7 @@ function outsideMarkedPrefix(messages: dialog.Turn[]): int {
   return tail.kind == "text" && tail.text.startsWith(prompts.RULES_HEADING) ? 1 : 0
 }
 
-function wireParamsFor(target: route.Target, given: dialog.Request, road: anthropicClient.Road, summaries: bool): Wire uses files, shell, clock, random, secrets {
+function wireParamsFor(target: route.Target, given: dialog.Request, road: anthropicClient.Road, summaries: bool): Wire uses files, clock, shell, screen, random, secrets {
   if (target.wire != "anthropic") {
     return { request: given, display: null, cacheRequest: null, turnOwning: false, prefixKey: "" }
   }

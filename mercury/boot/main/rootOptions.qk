@@ -1,8 +1,8 @@
 const OPTIONS: commandLine.Option[] = [
-  { flags: "-d", words: "Enable debug output", waits: "platform/logs/debugLog" },
-  { flags: "--debug [filter]", words: "Enable debug output (with an optional category filter)", waits: "platform/logs/debugLog" },
-  { flags: "--log-stderr", words: "Mirror debug output to stderr", hidden: true, waits: "platform/logs/debugLog" },
-  { flags: "--log-file <path>", words: "Write debug output to a file", waits: "platform/logs/debugLog" },
+  { flags: "-d", words: "Enable debug output" },
+  { flags: "--debug [filter]", words: "Enable debug output (with an optional category filter)" },
+  { flags: "--log-stderr", words: "Mirror debug output to stderr", hidden: true },
+  { flags: "--log-file <path>", words: "Write debug output to a file" },
   { flags: "--lean", words: "Minimal session: skips hooks, LSP, extensions, attribution, memory, background discovery, keychain reads and automatic project instructions. Supply context with --brief, --brief-add, --mcp and --allowed-tools; supply API-key settings with --config.", waits: "boot/main/defaultAction (MERCURY_BARE)" },
   { flags: "--format <format>", words: "Answer format for run: text, one JSON result, or JSON-line rows", choices: ["text", "json", "rows"], waits: "daemon/runner/runLaunch" },
   { flags: "--input <format>", words: "Read JSON-line rows from stdin with run", choices: ["rows"], waits: "daemon/runner/runLaunch" },

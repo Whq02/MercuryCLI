@@ -297,7 +297,7 @@ function section(group: BehaviourGroup, name: string, cacheClass: BehaviourCache
   return { group, name, scope: scopeFor(name), owner: ownerFor(group, name), cacheClass, text }
 }
 
-function buildBehaviourContract(parts: systemPromptComposer.PromptParts, sessionId: string): BehaviourContract {
+function buildBehaviourContract(parts: systemPromptComposer.PromptParts, sessionId: string): BehaviourContract uses files, clock, shell, screen, random {
   let raw: BehaviourSection[] = []
   for (const part of parts.staticSections) {
     const text = part.text
@@ -335,10 +335,7 @@ function buildBehaviourContract(parts: systemPromptComposer.PromptParts, session
       }
       reasons.push(`${violation.name}: ${violation.reason}`)
     }
-    try {
-      debugLog.logForDebugging(`shared prompt prefix: demoted ${badNames.join(", ")} to session (${reasons.join("; ")})`, "debug")
-    } catch (e: debugLog.NotYet) {
-    }
+    debugLog.logForDebugging(`shared prompt prefix: demoted ${badNames.join(", ")} to session (${reasons.join("; ")})`, "debug")
     let demoted: BehaviourSection[] = []
     for (const each of sections) {
       demoted.push(badNames.includes(each.name) && isSharedPrefixClass(each.cacheClass) ? { ...each, cacheClass: "session" } : each)

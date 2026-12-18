@@ -13,7 +13,8 @@ src/platform/images/imagePath.ts -> mercury/platform/images/imagePath.qk
 src/platform/images/imageProcessorJs.ts -> mercury/platform/images/imageProcessorJs.qk (NotYet inside)
 src/platform/images/imageResizer.ts -> mercury/platform/images/imageResizer.qk (NotYet inside)
 src/platform/images/imageStore.ts -> mercury/platform/images/imageStore.qk (NotYet inside)
-src/platform/logs/debugLog.ts -> mercury/platform/logs/debugLog.qk (NotYet inside)
+src/platform/logs/debugLog.ts -> mercury/platform/logs/debugLog.qk
+src/platform/logs/debugFilter.ts -> mercury/platform/logs/debugFilter.qk
 src/platform/primitives/hash.ts -> mercury/platform/primitives/hash.qk
 src/platform/processes/cleanupRegistry.ts -> mercury/platform/processes/cleanupRegistry.qk
 src/platform/processes/resolvedInvocation.ts -> mercury/platform/processes/resolvedInvocation.qk

@@ -10,7 +10,7 @@ function readMultiplier(model: string): float | null uses files, shell, secrets 
   return null
 }
 
-function observeStreamEnd(cacheRequest: requestParams.CacheRequest | null, reply: dialog.Reply, turnOwning: bool, prefixKey: string) uses files, shell, clock, random, secrets {
+function observeStreamEnd(cacheRequest: requestParams.CacheRequest | null, reply: dialog.Reply, turnOwning: bool, prefixKey: string) uses files, clock, shell, screen, random, secrets {
   if (cacheRequest == null || cacheRequest.ttl == null || reply.fault != null) {
     return
   }

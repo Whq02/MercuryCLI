@@ -104,7 +104,7 @@ function enhanceSystemPromptWithEnvDetails(existing: string[], model: string, en
   return [...(short ? shortSeat(filtered) : filtered), notesBlock, computeEnvInfo(model, agentId)]
 }
 
-function getSystemPrompt(toolNames: string[], model: string, entryPage: string | null): string[] uses files, shell, random, clock {
+function getSystemPrompt(toolNames: string[], model: string, entryPage: string | null): string[] uses files, clock, shell, screen, random {
   const stockLaw = runtimePosture.isUnattendedRun() ? mercuryContract.MERCURY_HEADLESS_CONSTITUTION : mercuryContract.MERCURY_CONSTITUTION
   const law = promptTier.mainSeatLaw(model, stockLaw)
   const liveHead = `Working directory: ${filesCwd.getOriginalCwd()}`
