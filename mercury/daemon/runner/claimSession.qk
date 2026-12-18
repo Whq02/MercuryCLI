@@ -1,37 +1,178 @@
+type Claimed = {
+  sid: string,
+  record: string,
+  resume: bool,
+  target: route.Target | null,
+  selector: string,
+  effort: string,
+  mode: string,
+  title: string,
+  boundAt: int,
+}
+
+function refusedClaim(message: string): wireErrors.RpcError {
+  return wireErrors.refused(message, "claim", new Map())
+}
+
+function priorTurnCount(history: dialog.Turn[]): int {
+  let count = 0
+  for (const turn of history) {
+    if (turn.role != "user") {
+      continue
+    }
+    let operator = false
+    let result = false
+    for (const part of turn.parts) {
+      if (part.kind == "result") {
+        result = true
+      } else if (part.kind == "text" && part.meta != true) {
+        operator = true
+      }
+    }
+    if (operator && !result) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function recordedModelOf(history: dialog.Turn[]): string {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const model = history[i].model
+    if (history[i].role == "assistant" && model != null && model != "") {
+      return model
+    }
+  }
+  return ""
+}
+
+function recordExists(record: string): bool uses files {
+  const found = files.stat(record) catch {
+    return false
+  }
+  return found.kind == "file"
+}
+
 function claimSession(params: wireMethods.ClaimParams): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   const live = runnerPorts.state()
-  if (!live.awaitingClaim && live.sessionId != params.session_id) {
-    const refusal = wireErrors.refused(`this runner already holds session ${live.sessionId}`, "claim", new Map())
+  if (!live.awaitingClaim || live.settling) {
+    const refusal = refusedClaim("claim refused — this runner already carries a session identity")
     fail refusal
   }
-  const record = transcriptsPaths.getTranscriptPathForSession(params.session_id)
+  const sid = params.session_id
+  if (sessionStoragePortable.validateUuid(sid) == null) {
+    const refusal = refusedClaim(`claim refused — session_id must be a UUID (got ${json.stringify(sid)})`)
+    fail refusal
+  }
+  const claimedMode = params.mode ?? ""
+  const claimedEffort = params.effort ?? ""
+  const claimedTitle = (params.title ?? "").trim()
+  if (claimedMode != "") {
+    const transition = controlHandlers.resolvePermissionModeTransition(claimedMode, live.mode, live.bypassAvailable)
+    if (transition != "") {
+      const refusal = refusedClaim(`claim refused — ${transition}`)
+      fail refusal
+    }
+  }
+  if (claimedEffort != "" && !effortLadder.isEffortLevel(claimedEffort)) {
+    const refusal = refusedClaim(`claim refused — effort '${claimedEffort}' is not on the shared ladder`)
+    fail refusal
+  }
+  let target: route.Target | null = null
+  let selector = ""
+  const model = params.model ?? ""
+  if (model != "") {
+    const opened = callModelRouter.resolve(model, claimedEffort) catch (e: callModelRouter.Refused) {
+      const refusal = refusedClaim(callModelRouter.words(e))
+      fail refusal
+    }
+    target = opened.target
+    selector = opened.selector
+  }
+  const record = transcriptsPaths.getTranscriptPathForSession(sid)
   if (record == null) {
-    const refusal = wireErrors.refused("no home folder is set, so the session has no record", "claim", new Map())
+    const refusal = refusedClaim("no home folder is set, so the session has no record")
+    fail refusal
+  }
+  const resume = params.resume == true
+  if (resume && !recordExists(record)) {
+    const refusal = refusedClaim(`claim refused — no conversation found for session ${sid}`)
     fail refusal
   }
   ledger.ensured(paths.dirname(gitRoot.style(), record))
-  const model = params.model
-  if (model != null && model != "") {
-    const opened = callModelRouter.resolve(model, params.effort ?? "") catch (e: callModelRouter.Refused) {
-      const refusal = wireErrors.refused(callModelRouter.words(e), "model", new Map())
-      fail refusal
-    }
-    runnerPorts.chose(opened.target, opened.selector, params.effort ?? live.effort, params.mode ?? live.mode, live.allowed)
-  } else if (params.effort != null || params.mode != null) {
-    runnerPorts.chose(live.target, live.selector, params.effort ?? live.effort, params.mode ?? live.mode, live.allowed)
-  }
-  processState.switchSession(params.session_id)
-  runnerPorts.seated(params.session_id, record, params.title ?? "")
-  runnerRows.claimed(params.session_id)
-  sessionFacts(params.session_id, params.resume == true)
-  return { kind: "map", map: { session_id: { kind: "string", string: params.session_id } } }
+  const boundAt = clock.now()
+  runnerPorts.settlingAs(true)
+  peer.holdScope(live.peer, "session")
+  debugLog.logForDebugging(`[session-runner] claim bound: session ${sid}${selector != "" ? ` on ${selector}` : ""}${resume ? " — loading the conversation" : ""}`, "debug")
+  settleLater({ sid, record, resume, target, selector, effort: claimedEffort, mode: claimedMode, title: claimedTitle, boundAt })
+  return { kind: "map", map: { session_id: { kind: "string", string: sid } } }
 }
 
-function sessionFacts(sessionId: string, resumed: bool) uses files, shell, clock {
+door function settleLater(claimed: Claimed): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn settle(claimed))
+}
+
+function endAsColdRunnerWould(message: string) uses screen {
+  screen.error(message)
+  runnerPorts.endWith(1)
+}
+
+function settle(claimed: Claimed): int uses files, shell, screen, network, clock, random, secrets {
   const live = runnerPorts.state()
-  let offered: string[] = []
-  for (const tool of tools.catalogue(live.selector, "")) {
-    offered.push(tool.name)
+  let target = claimed.target
+  let selector = claimed.selector
+  runnerRows.claimed(claimed.sid)
+  if (claimed.resume) {
+    const resumed = transcriptReader.past(claimed.record)
+    if (resumed.history.length == 0) {
+      endAsColdRunnerWould(`No conversation found for session id ${claimed.sid}`)
+      runnerPorts.settlingAs(false)
+      peer.releaseScope(live.peer, "session")
+      return 1
+    }
+    const recorded = target == null && !live.modelPinned ? recordedModelOf(resumed.history) : ""
+    if (recorded != "") {
+      try {
+        const opened = callModelRouter.resolve(recorded, claimed.effort)
+        target = opened.target
+        selector = opened.selector
+      } catch (e: callModelRouter.Refused) {
+        runnerRows.noticed("warning", runnerModel.recordedModelUnusableWords(recorded, callModelRouter.words(e), true), "", clock.now())
+      }
+    }
+    processState.switchSession(claimed.sid)
+    runnerPorts.resumed(claimed.sid)
+    runnerRows.resumedAt(priorTurnCount(resumed.history))
+  } else {
+    processState.switchSession(claimed.sid)
   }
-  runnerRows.opened(sessionId, { version: product.MERCURY_VERSION, build: "", resumeOf: resumed ? sessionId : "", cwd: processState.getOriginalCwd(), model: live.selector, mode: live.mode, tools: offered, mcpServers: [], commands: [], agents: [], skills: [], extensions: [] }, clock.now())
+  const effort = claimed.effort != "" ? claimed.effort : live.effort
+  const mode = claimed.mode != "" ? claimed.mode : live.mode
+  const allowed = claimed.mode != "" ? mode == "sovereign" || mode == "dontAsk" : live.allowed
+  if (target != null) {
+    runnerPorts.chose(target, selector, effort, mode, allowed)
+    shell.setenv("MERCURY_MODEL", selector)
+  } else {
+    runnerPorts.chose(live.target, live.selector, effort, mode, allowed)
+  }
+  if (claimed.effort != "") {
+    shell.setenv("MERCURY_EFFORT_LEVEL", claimed.effort)
+  }
+  if (!claimed.resume) {
+    sessionStart.runSessionStartHooks("new", claimed.sid, runnerPorts.state().selector)
+  }
+  runnerPorts.seated(claimed.sid, claimed.record, claimed.title)
+  const now = runnerPorts.state()
+  const titleTarget = now.target
+  if (claimed.title != "" && titleTarget != null) {
+    const kept = conversationRecovery.open(titleTarget, now.selector, now.allowed, claimed.record, modelCommand.setting(titleTarget, now.selector, now.allowed))
+    if (kept != null) {
+      transcriptsWriter.titled(kept, clock.now(), claimed.title)
+    }
+  }
+  peer.releaseScope(live.peer, "queue")
+  debugLog.logForDebugging(`[session-runner] claimed: session ${claimed.sid}${target != null ? ` on ${selector}` : ""} — ready ${clock.now() - claimed.boundAt}ms after the claim`, "debug")
+  runnerPorts.settlingAs(false)
+  peer.releaseScope(live.peer, "session")
+  return 0
 }

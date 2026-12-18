@@ -43,6 +43,9 @@ function usageFacts(history: dialog.Turn[], model: string): json.Value {
 }
 
 function answerSessionFacts(): json.Value uses files, shell, screen, network, clock, random, secrets {
+  while (runnerPorts.state().settling) {
+    clock.sleep(5)
+  }
   const live = runnerPorts.state()
   let queue: json.Value[] = []
   for (const item of live.queue) {

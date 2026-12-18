@@ -17,6 +17,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
     return 1
   }
   runnerPorts.chose(target, selector, effortWord, mode, allowed)
+  runnerPorts.booted(commandLine.text(given, "model") != null, sovereign)
   let pinned = commandLine.text(given, "sessionId")
   if (pinned == null) {
     pinned = commandLine.text(given, "resume")
@@ -33,6 +34,9 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   }
   const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
   runnerPorts.opened(p)
+  if (runnerPorts.state().awaitingClaim) {
+    peer.holdScope(p, "queue")
+  }
   runnerMethods.bindRunnerMethods(p)
   structuredIO.open(p)
   return turnDriver.drive(p)

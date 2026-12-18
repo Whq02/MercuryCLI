@@ -20,6 +20,12 @@ type Live = {
   heldModel: string,
   heldEffort: string,
   title: string,
+  settling: bool,
+  modelPinned: bool,
+  bypassAvailable: bool,
+  resumeOf: string,
+  sessionRowFor: string,
+  exitCode: int,
 }
 
 let live: Live = {
@@ -42,6 +48,12 @@ let live: Live = {
   heldModel: "",
   heldEffort: "",
   title: "",
+  settling: false,
+  modelPinned: false,
+  bypassAvailable: false,
+  resumeOf: "",
+  sessionRowFor: "",
+  exitCode: -1,
 }
 
 door function state(): Live {
@@ -65,6 +77,28 @@ door function seated(sessionId: string, record: string, title: string) {
   live.record = record
   live.awaitingClaim = false
   live.title = title
+}
+
+door function booted(modelPinned: bool, bypassAvailable: bool) {
+  live.modelPinned = modelPinned
+  live.bypassAvailable = bypassAvailable
+}
+
+door function settlingAs(on: bool) {
+  live.settling = on
+}
+
+door function resumed(resumeOf: string) {
+  live.resumeOf = resumeOf
+}
+
+door function sessionRowSent(sessionId: string) {
+  live.sessionRowFor = sessionId
+}
+
+door function endWith(code: int) {
+  live.exitCode = code
+  live.inputClosed = true
 }
 
 door function capable(capabilities: wireMethods.Capabilities) {

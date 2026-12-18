@@ -178,3 +178,7 @@ door function opened(sessionId: string, facts: project.SessionFacts, now: int) {
     rows.push(project.stamp(project.sessionRow(scopeOf(sessionId, 0), facts), now))
   }
 }
+
+door function resumedAt(priorTurns: int) {
+  turns = priorTurns
+}
