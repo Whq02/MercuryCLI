@@ -2188,6 +2188,10 @@ function watchRead(h: int, state: int, limit: int): int {
   return packed
 }
 
+function watchWait(state: int): int {
+  return state - state - 1
+}
+
 function watchClose(h: int, state: int): int {
   if (load(state + 64) != 0) {
     syscall(CANCEL_IO, load(state), state + 32, 0, 0, 0, 0)
