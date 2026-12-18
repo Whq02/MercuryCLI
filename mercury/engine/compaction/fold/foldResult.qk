@@ -41,6 +41,10 @@ function foldNote(at: int, result: FoldResult): string {
   }
   out.push("]")
   transcriptsWriter.text("who", facts.who, out)
+  const work = result.entries.length > 0 ? result.entries[result.entries.length - 1].work : null
+  if (work != null) {
+    out.push(`,"work":${json.stringify(work)}`)
+  }
   out.push("}")
   return out.join("")
 }
@@ -59,7 +63,7 @@ function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note)
   }
   const tail = verbatimTail.withFoldedResults(past.history.slice(max(0, past.history.length - note.kept)), replaced).map(turn => verbatimTail.carried(turn))
   const parts = foldEntries.split(note.summary)
-  past.entries = [{ from: note.from ?? "", to: note.to ?? "", text: parts.entry }]
+  past.entries = [{ from: note.from ?? "", to: note.to ?? "", text: parts.entry, work: note.work }]
   if (parts.now != "") {
     past.now = parts.now
   }

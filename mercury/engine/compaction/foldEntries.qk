@@ -1,4 +1,12 @@
-type Entry = { from: string, to: string, text: string }
+const FOLDED_WORK_MAX_FILES = 24
+const FOLDED_WORK_MAX_TOOLS = 12
+const FOLDED_WORK_MAX_RECEIPTS = 8
+
+type ToolCount = { name: string, count: int }
+
+type FoldWork = { turns: int, tools: ToolCount[], files: string[], toolFailures: int, failedToolUseIds: string[], receipts: string[] }
+
+type Entry = { from: string, to: string, text: string, work?: FoldWork }
 
 type Split = { entry: string, now: string }
 
@@ -34,15 +42,177 @@ function closing(keptTail: bool, newestMessageFollows: bool, resumes: bool, seat
   return lines.join("\n\n")
 }
 
+function receiptWords(c: turnReceipt.TurnReceiptCounts): string {
+  let parts: string[] = []
+  const delta = `${c.adds > 0 ? ` +${c.adds}` : ""}${c.dels > 0 ? ` \u{2212}${c.dels}` : ""}`
+  if (c.scratchpadEdits > 0) {
+    parts.push(`${c.scratchpadEdits} scratchpad ${prompts.plural(c.scratchpadEdits, "edit", "edits")}${c.fileEdits == 0 ? delta : ""}`)
+  }
+  if (c.fileEdits > 0) {
+    parts.push(`${c.fileEdits} file ${prompts.plural(c.fileEdits, "edit", "edits")}${delta}`)
+  }
+  if (c.reads > 0) {
+    parts.push(`${c.reads} ${prompts.plural(c.reads, "read", "reads")}`)
+  }
+  if (c.searches > 0) {
+    parts.push(`${c.searches} ${prompts.plural(c.searches, "search", "searches")}`)
+  }
+  if (c.fetches > 0) {
+    parts.push(`${c.fetches} ${prompts.plural(c.fetches, "fetch", "fetches")}`)
+  }
+  if (c.commands > 0) {
+    parts.push(`${c.commands} shell ${prompts.plural(c.commands, "command", "commands")}`)
+  }
+  if (c.browser > 0) {
+    parts.push(`${c.browser} browser ${prompts.plural(c.browser, "action", "actions")}`)
+  }
+  if (c.agents > 0) {
+    parts.push(`${c.agents} ${prompts.plural(c.agents, "crewmate", "crewmates")}`)
+  }
+  const others = turnReceipt.otherToolsLine(c)
+  if (others != "") {
+    parts.push(others)
+  }
+  return parts.join(" \u{b7} ")
+}
+
+function filesOf(input: json.Value): string[] {
+  let out: string[] = []
+  for (const key of ["file_path", "notebook_path", "path"]) {
+    const value = wirecore.text(input, key)
+    if (value != "") {
+      out.push(value)
+      break
+    }
+  }
+  const changes = wirecore.at(input, "changes")
+  if (changes != null && changes.kind == "list") {
+    for (const change of changes.list) {
+      const path = wirecore.text(change, "file_path")
+      if (path != "") {
+        out.push(path)
+      }
+    }
+  }
+  return out
+}
+
+function splitTurnReceipt(history: dialog.Turn[], start: int, cut: int): string {
+  if (cut <= start || cut >= history.length || operatorTurns.isOperatorTurn(history[cut])) {
+    return ""
+  }
+  let opener = cut - 1
+  while (opener > start && !operatorTurns.isOperatorTurn(history[opener])) {
+    opener -= 1
+  }
+  let counts = turnReceipt.emptyCounts()
+  let calls: Map<string, dialog.Part> = new Map()
+  for (const turn of history.slice(opener, cut)) {
+    for (const part of turn.parts) {
+      if (turn.role == "assistant" && part.kind == "call") {
+        calls.set(part.id, part)
+        turnReceipt.countToolUse(counts, part.id, part.name)
+      } else if (part.kind == "result") {
+        const call = calls.get(part.id)
+        if (call != null) {
+          turnReceipt.countResult(counts, call, part)
+        }
+      }
+    }
+  }
+  turnReceipt.settleTally(counts)
+  return receiptWords(counts)
+}
+
+function foldedWorkOf(history: dialog.Turn[], start: int, cut: int, prior: FoldWork | null): FoldWork {
+  let turns = prior == null ? 0 : prior.turns
+  let toolFailures = prior == null ? 0 : prior.toolFailures
+  let tools: ToolCount[] = prior == null ? [] : prior.tools.map(tool => ({ name: tool.name, count: tool.count }))
+  let files: string[] = prior == null ? [] : [...prior.files]
+  let failed: string[] = prior == null ? [] : [...prior.failedToolUseIds]
+  for (let i = start; i < history.length; i += 1) {
+    if (history[i].role != "user") {
+      continue
+    }
+    for (const part of history[i].parts) {
+      if (part.kind != "result" || part.failed != true) {
+        continue
+      }
+      if (i < cut && !rejectionText.isDenialResultText(part.text)) {
+        toolFailures += 1
+      }
+      if (part.id != "" && !failed.includes(part.id)) {
+        failed.push(part.id)
+      }
+    }
+  }
+  for (let i = start; i < cut; i += 1) {
+    const turn = history[i]
+    if (operatorTurns.isOperatorTurn(turn)) {
+      turns += 1
+    }
+    if (turn.role != "assistant") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind != "call" || part.name == "") {
+        continue
+      }
+      const at = tools.findIndex(tool => tool.name == part.name)
+      if (at < 0) {
+        tools.push({ name: part.name, count: 1 })
+      } else {
+        tools[at] = { name: part.name, count: tools[at].count + 1 }
+      }
+      if (failed.includes(part.id)) {
+        continue
+      }
+      for (const file of filesOf(wirecore.parse(part.text))) {
+        if (!files.includes(file)) {
+          files.push(file)
+        }
+      }
+    }
+  }
+  const receipt = splitTurnReceipt(history, start, cut)
+  return { turns, tools, files, toolFailures, failedToolUseIds: failed, receipts: receipt == "" ? [] : [receipt] }
+}
+
+function renderFoldedWork(work: FoldWork | null): string | null {
+  if (work == null) {
+    return null
+  }
+  const counted = work.tools.filter(tool => tool.count > 0).sorted((a, b) => a.count != b.count ? b.count - a.count : tools.localeOrder(a.name, b.name))
+  if (work.turns == 0 && counted.length == 0 && work.files.length == 0 && work.receipts.length == 0) {
+    return null
+  }
+  let lines = [prompts.FOLDED_WORK_HEADING]
+  const toolWords = counted.length == 0 ? "none" : `${counted.slice(0, FOLDED_WORK_MAX_TOOLS).map(tool => `${tool.name}\u{d7}${tool.count}`).join(", ")}${counted.length > FOLDED_WORK_MAX_TOOLS ? prompts.foldedWorkMore(counted.length - FOLDED_WORK_MAX_TOOLS) : ""}`
+  lines.push(prompts.foldedWorkTotals(work.turns, toolWords, work.toolFailures))
+  for (const receipt of work.receipts.slice(0, FOLDED_WORK_MAX_RECEIPTS)) {
+    if (receipt != "") {
+      lines.push(prompts.foldedWorkPart(receipt))
+    }
+  }
+  if (work.files.length > 0) {
+    const shown = work.files.slice(0, FOLDED_WORK_MAX_FILES)
+    lines.push(prompts.foldedWorkFiles(shown.join(", "), work.files.length - shown.length))
+  }
+  return lines.join("\n")
+}
+
 function recap(entries: Entry[], now: string, closes: string): string {
   let body: string[] = []
+  let work: FoldWork | null = null
   for (const entry of entries) {
     body.push(entry.text)
+    work = entry.work ?? work
   }
   if (now != "") {
     body.push(now)
   }
-  let blocks = [prompts.TURNOVER_INTRO, `Summary:\n${body.join("\n")}`, prompts.SUMMARY_STYLE_NOTE]
+  const worked = renderFoldedWork(work)
+  let blocks = [prompts.TURNOVER_INTRO, `Summary:\n${body.join("\n")}${worked == null ? "" : `\n\n${worked}`}`, prompts.SUMMARY_STYLE_NOTE]
   if (closes != "") {
     blocks.push(closes)
   }
