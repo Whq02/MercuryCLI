@@ -1,6 +1,5 @@
 type Loaded = { servers: Map<string, mcpServerRecords.ServerConfig>, warnings: string[] }
 
-const CRAFT_APPS = ["filmcraft", "photocraft", "lightcraft"]
 
 function substitute(ext: activeExtensions.ActiveExtension, text: string): string uses files, shell {
   return extensionOptions.substituteOptionsInCommand(extensionOptions.substituteRootAndData(text, ext.root, ext.entry.id), ext.options)
@@ -35,9 +34,6 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
           if (value != null && value.kind == "string") {
             env.set(key, substitute(ext, value.string))
           }
-        }
-        if (ext.entry.home == "bundled" && CRAFT_APPS.includes(name)) {
-          env.set("MERCURY_CRAFT_INSTALL_KEY", installConsent.registerBundledAppInstall(server.runtimeName, ext.root, dataDir))
         }
         const declared = extensionRecords.textOr(server.config, "command")
         config.type = "stdio"
