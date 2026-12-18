@@ -210,9 +210,14 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT) || pauseGate.holds(name)) {
     return answer(use, false, prompts.resumeUnresumed(named, ended, prompts.PAUSE_IN_FORCE, false))
   }
+  const directory = continuationNote.directoryFactsOf(name, agent)
+  if (directory.cwdFallback == "parent-checkout") {
+    crew.admit({ ...agent, worktreePath: "", worktreeBranch: "", gitRoot: "" })
+  }
+  const directoryNote = continuationNote.continuationDirectoryNote(directory, filesCwd.getCwd(""))
   crew.revive(name)
   runnerRows.taskNote(agent.id, agent.toolUseId, prompts.MAIN_AGENT_MESSAGE_SUMMARY, clock.now())
   crew.resumedBy(name, use.id)
-  crew.begin(name, notice)
-  return answer(use, true, prompts.resumeResumed(named, ended, crew.outputFile(name)))
+  crew.begin(name, `${notice}${directoryNote}`)
+  return answer(use, true, `${prompts.resumeResumed(named, ended, crew.outputFile(name))}${directoryNote}`)
 }
