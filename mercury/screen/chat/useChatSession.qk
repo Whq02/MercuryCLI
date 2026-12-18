@@ -58,7 +58,7 @@ function warnedBeforeTurn() uses files, shell, screen, clock, random {
   }
 }
 
-function promptHooks(prompt: dialog.Part[], turnId: string): dialog.Part[] | null uses files, shell, screen, clock, random {
+function promptHooks(prompt: dialog.Part[], turnId: string): dialog.Part[] | null uses files, shell, screen, clock, random, network, secrets {
   warnedBeforeTurn()
   let words: string[] = []
   for (const part of prompt) {

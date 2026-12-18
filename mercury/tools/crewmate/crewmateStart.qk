@@ -2,7 +2,7 @@ function named(agent: crew.Agent): string | null {
   return agent.name == crew.brief(agent.description) ? null : agent.name
 }
 
-function fireCrewmateStart(name: string, agent: crew.Agent, prompt: string, model: string, directory: string): dialog.Part[] uses files, shell, clock, random, screen {
+function fireCrewmateStart(name: string, agent: crew.Agent, prompt: string, model: string, directory: string): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
   const scope = hookFire.scopeOf(name)
   let fields: Map<string, json.Value> = new Map()
   const launchName = named(agent)
