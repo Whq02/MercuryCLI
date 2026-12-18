@@ -78,10 +78,21 @@ function rootPage(): commandLine.Page {
   return { usage: `${name} [options] [command] [prompt]`, words: `${name} \u{2014} an interactive session starts by default; run answers a prompt without a terminal UI.`, arguments: [["prompt", "The prompt to start with"]], options: rootOptions.OPTIONS, commands: cliTerms.COMMANDS }
 }
 
+let entrypointStamped = false
+
+door function noteEntrypointStamped() {
+  entrypointStamped = true
+}
+
+door function stampedEntrypoint(): bool {
+  return entrypointStamped
+}
+
 function stampEntrypoint(argv: string[]) uses shell, screen {
   if (flagRegistry.flagEnv("MERCURY_ENTRYPOINT") != null) {
     return
   }
+  noteEntrypointStamped()
   const at = argv.indexOf("mcp")
   const nonInteractive = argv.includes("run") || !screen.isTerminal()
   shell.setenv("MERCURY_ENTRYPOINT", at >= 0 && argv[at + 1] == "serve" ? "mcp" : nonInteractive ? "headless" : "cli")
