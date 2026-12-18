@@ -647,3 +647,4 @@ src/tools/task-stop/stopSettlement.ts -> mercury/tools/task-stop/stopSettlement.
 src/tools/write/rowRewind.ts -> mercury/tools/write/rowRewind.qk
 src/tools/glob/call.ts -> mercury/tools/glob/globCall.qk
 src/tools/glob/glob.ts -> mercury/tools/glob/globSearch.qk
+src/tools/grep/call.ts -> mercury/tools/grep/grepCall.qk (output_mode "ranked" waits on rankedSearch.qk, NotYet inside)

@@ -1,3 +1,5 @@
+const SIZE_UNIT = regex.compile("(\\d)([KMGT]B)$", "")
+
 const VCS_EXCLUDED_DIRECTORIES = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"]
 
 type Engine = { answer: ripgrep.RipgrepAnswer, engine: string }
@@ -27,8 +29,8 @@ function restoreSeparator(file: string, rest: string, numbered: bool): string {
   return numbered ? `${file}${number.mark}${rest}` : `${file}${number.mark}${rest.slice(number.size)}`
 }
 
-function withoutDeniedFiles(lines: string[], mode: string, root: string): string[] uses files, shell {
-  const denial = filesystem.readDenial(permissionDoor.toolPermissionContext(), root)
+function withoutDeniedFiles(lines: string[], mode: string, root: string, rules: permissions.ToolPermissionContext): string[] uses files, shell {
+  const denial = filesystem.readDenial(rules, root)
   let verdicts: Map<string, bool> = new Map()
   let kept: string[] = []
   for (const line of lines) {
@@ -242,7 +244,7 @@ function numberOf(count: GrepTool.Count, otherwise: int): int {
   return count.given ? count.whole : otherwise
 }
 
-function buildArgs(input: GrepTool.Input, searchRoot: string): string[] uses files {
+function buildArgs(input: GrepTool.Input, searchRoot: string, withholdEnvFiles: bool): string[] uses files {
   const mode = input.output_mode == "" ? "files_with_matches" : input.output_mode
   let args: string[] = ["--hidden", ...documentSearch.documentTypeArgs()]
   for (const dir of VCS_EXCLUDED_DIRECTORIES) {
@@ -267,8 +269,10 @@ function buildArgs(input: GrepTool.Input, searchRoot: string): string[] uses fil
   if (mode == "count") {
     args.push("--count-matches")
   }
-  if (mode == "content") {
+  if (mode == "content" || (withholdEnvFiles && mode == "count")) {
     args.push("--null")
+  }
+  if (mode == "content") {
     args.push("-n")
     args.push("--with-filename")
     if (input.context.given) {
@@ -409,11 +413,18 @@ function validateGrepInput(input: GrepTool.Input, seat: string) uses files, shel
   }
 }
 
-function grepCall(input: GrepTool.Input, seat: string): GrepTool.Output uses files, shell, clock, random fails tools.Refused {
+function grepCall(input: GrepTool.Input, use: tool.Use, given?: permissions.ToolPermissionContext): GrepTool.Output uses files, shell, clock, random, screen, secrets, network fails tools.Refused {
+  if (input.path != "" && target.isRemotePath(input.path)) {
+    return searchElsewhere(input, use)
+  }
+  const seat = use.seat
+  const rules = given ?? permissionDoor.toolPermissionContext()
   const base = filesCwd.getCwd(seat)
-  const searchRoot = input.path == "" ? base : filesPath.expandPath(input.path, base)
+  const givenRoot = input.path == "" ? base : filesPath.expandPath(input.path, base)
+  const searchRoot = realSearchRoot(givenRoot)
   const mode = input.output_mode == "" ? "files_with_matches" : input.output_mode
-  const args = buildArgs(input, searchRoot)
+  const withholding = envFilesWithheld(rules, givenRoot)
+  const args = buildArgs(input, searchRoot, withholding)
   const searchPattern = input.literal ? input.pattern : quoteTolerantPattern(input.pattern)
   const isDirectory = globPattern.kindOf(searchRoot) == "folder"
   let nativeArgs = args.slice()
@@ -434,9 +445,24 @@ function grepCall(input: GrepTool.Input, seat: string): GrepTool.Output uses fil
   let out = GrepTool.blank(mode)
   out.engine = native.engine
   out.incomplete = native.answer.complete ? "" : native.answer.reason ?? prompts.SEARCH_DID_NOT_FINISH
-  out.withheld = docs.note
-  const lines = withoutDeniedFiles([...native.answer.lines, ...docs.lines], mode, searchRoot)
+  const readable = withoutDeniedFiles([...native.answer.lines, ...docs.lines], mode, searchRoot, rules)
   const numbered = input.numbered
+  let lines = readable
+  let notices: string[] = []
+  if (withholding) {
+    const filtered = withholdEnvFileLines(readable, mode, numbered, rules, input.glob, searchRoot, base, mode == "content")
+    lines = filtered.lines
+    if (filtered.withheld != "") {
+      notices.push(filtered.withheld)
+    }
+  }
+  if (docs.note != "") {
+    notices.push(docs.note)
+  }
+  out.withheld = notices.join(" ")
+  if (searchRoot != givenRoot) {
+    lines = lines.map(line => respellRoot(line, searchRoot, givenRoot))
+  }
   if (mode == "content") {
     const afterSpan = input.context.given ? input.context.whole : input.around.given ? input.around.whole : numberOf(input.after, 0)
     const cappedResult = !input.head_limit.given && isDirectory ? capContentMatches(lines, afterSpan, GrepTool.DEFAULT_PER_FILE_MATCHES) : { lines, capped: [] }
@@ -474,6 +500,9 @@ function grepCall(input: GrepTool.Input, seat: string): GrepTool.Output uses fil
           }
         }
       }
+    }
+    if (numbered && (anchorPatch.anchorPatchEnabled() || stalePatchRecovery.staleEditRecoveryEnabled())) {
+      holdVisibleMatches(page.items, visibleLines, rawFiles, page.start, use)
     }
     out.content = visibleLines.join("\n")
     out.numLines = visibleLines.length
@@ -557,4 +586,190 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
     }
   }
   return filesystem.checkReadPermissionForTool({ name: "Grep", path: base }, given, context)
+}
+
+function envFilesWithheld(rules: permissions.ToolPermissionContext, givenRoot: string): bool {
+  if (permissionMode.modeBypassesPermissions(rules.mode)) {
+    return false
+  }
+  return !filesystem.isProjectEnvFileName(givenRoot)
+}
+
+function envCovered(globField: string, searchRoot: string, file: string): bool uses files {
+  if (globField == "") {
+    return false
+  }
+  const under = filesystem.relativePath(searchRoot, file).split("\\").join("/")
+  if (under == "" || under.startsWith("..")) {
+    return false
+  }
+  const name = under.slice(under.lastIndexOf("/") + 1)
+  for (const token of globPattern.splitGrepGlobField(globField)) {
+    if (filesystem.envFileTargetsInGlob(token).length == 0) {
+      continue
+    }
+    let bare = token
+    while (bare.startsWith("./") || bare.startsWith("/")) {
+      bare = bare.startsWith("./") ? bare.slice(2) : bare.slice(1)
+    }
+    const pattern = glob.compile(bare, { braces: true, dot: true })
+    if (glob.matches(pattern, bare.includes("/") ? under : name, 0, false)) {
+      return true
+    }
+  }
+  return false
+}
+
+type Withheld = { lines: string[], withheld: string }
+
+function withholdEnvFileLines(lines: string[], mode: string, numbered: bool, rules: permissions.ToolPermissionContext, globField: string, searchRoot: string, base: string, preserveNull: bool): Withheld uses files, shell {
+  let kept: string[] = []
+  let counts: Map<string, int> = new Map()
+  let verdicts: Map<string, bool> = new Map()
+  for (const raw of lines) {
+    const nul = mode == "files_with_matches" ? raw.length : raw.indexOf("\0")
+    if (nul == -1) {
+      if (raw != "--" || (kept.length > 0 && kept[kept.length - 1] != "--")) {
+        kept.push(raw)
+      }
+      continue
+    }
+    const file = raw.slice(0, nul)
+    let verdict = verdicts.get(file)
+    if (verdict == null) {
+      verdict = filesystem.isProjectEnvFileName(file) && !envCovered(globField, searchRoot, file) && filesystem.envFileReadAsk(file, rules, [file]) != null
+      verdicts.set(file, verdict)
+    }
+    if (verdict) {
+      counts.set(file, (counts.get(file) ?? 0) + (mode == "count" ? int(raw.slice(nul + 1)) ?? 0 : 1))
+      continue
+    }
+    kept.push(mode == "files_with_matches" || preserveNull ? raw : restoreSeparator(file, raw.slice(nul + 1), numbered))
+  }
+  if (kept.length > 0 && kept[kept.length - 1] == "--") {
+    kept.pop()
+  }
+  if (counts.size == 0) {
+    return { lines: kept, withheld: "" }
+  }
+  let named: string[] = []
+  for (const [file, count] of counts) {
+    const shown = filesPath.toRelativePath(file, base)
+    named.push(mode == "files_with_matches" ? shown : prompts.withheldCount(shown, count, mode == "count"))
+  }
+  return { lines: kept, withheld: prompts.envWithheld(named) }
+}
+
+function realSearchRoot(root: string): string uses files {
+  return files.realpath(root) catch {
+    return root
+  }
+}
+
+function respellRoot(line: string, real: string, given: string): string {
+  if (!line.startsWith(real)) {
+    return line
+  }
+  const next = line.charAt(real.length)
+  return next == "" || next == "/" || next == "\\" || next == ":" || next == "-" || next == "\0" ? `${given}${line.slice(real.length)}` : line
+}
+
+function holdVisibleMatches(pageItems: string[], shownRows: string[], rawFiles: string[], pageStart: int, use: tool.Use) uses files {
+  let generations: Map<string, string> = new Map()
+  let missing: Map<string, bool> = new Map()
+  for (let index = 0; index < pageItems.length; index += 1) {
+    const line = pageItems[index]
+    const rawFile = pageStart + index < rawFiles.length ? rawFiles[pageStart + index] : ""
+    let file = ""
+    let rest = ""
+    if (rawFile != "") {
+      if (!line.startsWith(`${rawFile}:`)) {
+        continue
+      }
+      file = rawFile
+      rest = line.slice(rawFile.length)
+    } else {
+      const split = prefixSplitIndex(line, false)
+      if (split <= 0) {
+        continue
+      }
+      file = line.slice(0, split)
+      rest = line.slice(split)
+    }
+    if (documentText.isSearchableDocument(file) || !rest.startsWith(":")) {
+      continue
+    }
+    const colon = rest.indexOf(":", 1)
+    if (colon < 0 || !digits(rest.slice(1, colon))) {
+      continue
+    }
+    const lineNum = int(rest.slice(1, colon)) ?? 0
+    if (lineNum < 1 || missing.has(file)) {
+      continue
+    }
+    let generation = generations.get(file)
+    if (generation == null) {
+      generation = seenLines.fileGeneration(file)
+      if (generation == null) {
+        missing.set(file, true)
+        continue
+      }
+      generations.set(file, generation)
+    }
+    const text = rest.slice(colon + 1)
+    const omitted = text == ripgrep.OMITTED_MATCHING_LINE || text == ripgrep.OMITTED_CONTEXT_LINE
+    const shownLine: seenLines.ShownLine = omitted ? { row: 0, line: lineNum, visibleChars: 0 } : { row: 0, line: lineNum }
+    seenLines.holdShownRows({ toolUseId: use.id }, use.seat, { path: file, generation, rows: [shownRows[index]], lines: [shownLine] })
+  }
+}
+
+function renamed(mirror: bridge.RemoteMirror, text: string): string uses files {
+  return bridge.mirrorRenameText(mirror, text)
+}
+
+function searchElsewhere(input: GrepTool.Input, use: tool.Use): GrepTool.Output uses files, shell, clock, random, screen, secrets, network fails tools.Refused {
+  const ask: bridge.RemoteAsk = path => toolExecution.canUseTool(GrepTool.TOOL, GrepTool.inputValue({ ...input, path }), { ...use, id: `${use.id}-resolved` })
+  const names = input.type != "" || input.glob == "" ? null : bridge.remoteSearchNames(globPattern.splitGrepGlobField(input.glob))
+  let mirror = bridge.remoteMirror("Grep", input.path, permissionDoor.toolPermissionContext(), ask, 0, names, "") catch (e: bridge.RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
+    fail tools.Refused { why: e.message }
+  }
+  try {
+    const local = { ...input, path: mirror.dir }
+    const root = realSearchRoot(mirror.dir)
+    const cwd = globPattern.kindOf(root) == "folder" ? root : paths.dirname(filesPath.style(), root)
+    const pattern = input.literal ? input.pattern : quoteTolerantPattern(input.pattern)
+    let listed: ripgrep.RipgrepAnswer = { lines: [], complete: true, reason: null }
+    try {
+      listed = ripgrep.ripGrepAnswer(documentSearch.discoveryArgs(buildArgs(local, root, false), pattern), root, 0, use.seat)
+    } catch (e: ripgrep.RipgrepUsageError) {
+      fail tools.Refused { why: prompts.ripgrepRejected(e.diagnostic) }
+    } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
+      fail tools.Refused { why: e.message }
+    }
+    const found = listed.lines.map(path => paths.isAbsolute(filesPath.style(), path) ? path : paths.join(filesPath.style(), cwd, path))
+    const documents = found.filter(file => documentText.isSearchableDocument(file)).sorted().slice(0, documentSearch.MAX_DOCUMENTS)
+    const plain = found.filter(file => !documentText.isSearchableDocument(file))
+    let matched: string[] | null = null
+    try {
+      matched = input.output_mode == "ranked" ? null : bridge.mirrorMatching(mirror, input.caseless, input.literal, input.multiline, pattern, plain)
+    } catch (e: target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
+      fail tools.Refused { why: e.message }
+    }
+    const whole = cwd == root ? documents : documents.concat([root])
+    const pulled = bridge.mirrorPull(mirror, matched == null ? found : matched.concat(documents), whole) catch (e: target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
+      fail tools.Refused { why: e.message }
+    }
+    let answer = grepCall(local, use, mirror.rules)
+    answer.content = renamed(mirror, answer.content)
+    answer.filenames = answer.filenames.map(name => renamed(mirror, name))
+    answer.cappedFiles = answer.cappedFiles.map(name => renamed(mirror, name))
+    answer.withheld = renamed(mirror, answer.withheld)
+    const size = regex.replace(SIZE_UNIT, textFormat.formatFileSize(pulled.bytes), "$1 $2")
+    answer.readElsewhere = prompts.readFromHost(pulled.files, size, mirror.host, mirror.ripgrep)
+    bridge.mirrorClose(mirror)
+    return answer
+  } catch (e: tools.Refused) {
+    bridge.mirrorClose(mirror)
+    fail e
+  }
 }

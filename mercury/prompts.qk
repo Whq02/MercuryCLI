@@ -391,6 +391,9 @@ function stoppedTask(id: string, command: string): string { return `Stopped task
 function finishedCrewmate(id: string, description: string, ended: string, at: string, path: string): string { return `Task ${id} (${description}) had already ${ended} at ${at}; nothing was stopped; its output file is ${path} \u{2014} read it directly; ResumeCrewmate to that id resumes it` }
 
 const STOP_SETTLED = " It settled."
+function withheldCount(file: string, count: int, matches: bool): string { return `${file} (${count} ${matches ? (count == 1 ? "match" : "matches") : (count == 1 ? "line" : "lines")})` }
+function envWithheld(named: string[]): string { return `Withheld: ${named.join(", ")} \u{2014} Mercury asks before reading a .env file; search it by name (path or glob) to be asked.` }
+function readFromHost(count: int, size: string, host: string, ripgrep: bool): string { return `read ${count} ${count == 1 ? "file" : "files"}, ${size}, from ${host}${ripgrep ? "" : ": it has no ripgrep; with rg installed there the search runs on the host"}` }
 const GREP_RANKED_SENTENCE = 'With output_mode "ranked", pattern is plain words that describe a behaviour, and the answer is the few files and line ranges that hold those words most densely.'
 const ROW_NOT_CHECKPOINTED_NEW = "Not checkpointed: a rewind will not remove this row."
 function rowKeptWhole(lead: string, count: string, file: string): string { return `${lead} The row was ${count} characters: kept whole at ${file}.` }
