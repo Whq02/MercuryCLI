@@ -1,8 +1,8 @@
 type Edge = { kind: "month" | "julian" | "day", month: int, week: int, day: int, time: int }
 
-type Rule = { std: int, dst: int, daylight: bool, start: Edge, end: Edge }
+type Rule = { std: int, dst: int, daylight: bool, start: Edge, end: Edge, stdName: string, dstName: string }
 
-type Zone = { times: int[], offsets: int[], first: int, rule: Rule | null }
+type Zone = { times: int[], offsets: int[], first: int, rule: Rule | null, names: string[], firstName: string }
 
 type Counts = { isut: int, isstd: int, leap: int, time: int, type: int, char: int }
 
@@ -11,7 +11,7 @@ type Reading = { value: int, at: int, ok: bool }
 const HOUR = 3600
 
 function utc(): Zone {
-  return { times: [], offsets: [], first: 0, rule: null }
+  return { times: [], offsets: [], first: 0, rule: null, names: [], firstName: "UTC" }
 }
 
 function load(): Zone uses files, shell {
@@ -28,7 +28,7 @@ function load(): Zone uses files, shell {
   }
   const rule = posix(name)
   if (rule != null) {
-    return { times: [], offsets: [], first: rule.std, rule }
+    return { times: [], offsets: [], first: rule.std, rule, names: [], firstName: rule.stdName }
   }
   return read(`/usr/share/zoneinfo/${name}`)
 }
@@ -60,6 +60,32 @@ function offset(z: Zone, ms: int): int {
     return ruled(rule, t)
   }
   return z.offsets[low]
+}
+
+function abbreviation(z: Zone, ms: int): string {
+  const t = ms >= 0 ? ms / 1000 : 0 - ((999 - ms) / 1000)
+  const rule = z.rule
+  if (z.times.length == 0 || t < z.times[0]) {
+    return rule != null && z.times.length == 0 ? named(rule, t) : z.firstName
+  }
+  let low = 0
+  let high = z.times.length - 1
+  while (low < high) {
+    const middle = (low + high + 1) / 2
+    if (z.times[middle] <= t) {
+      low = middle
+    } else {
+      high = middle - 1
+    }
+  }
+  if (low == z.times.length - 1 && rule != null) {
+    return named(rule, t)
+  }
+  return z.names[low]
+}
+
+function named(r: Rule, t: int): string {
+  return r.daylight && r.dst != r.std && ruled(r, t) == r.dst ? r.dstName : r.stdName
 }
 
 function local(z: Zone, ms: int): int {
@@ -94,16 +120,23 @@ function block(data: string, at: int, c: Counts, size: int): Zone {
     return utc()
   }
   let shifts: int[] = []
+  let labels: string[] = []
+  const chars = types + c.type * 6
   for (let k = 0; k < c.type; k += 1) {
     shifts.push(number(data, types + k * 6, 4))
+    const from = chars + data.charCodeAt(types + k * 6 + 5)
+    const stop = data.indexOf("\0", from)
+    labels.push(from < chars + c.char && stop >= from ? data.slice(from, stop) : "")
   }
   let times: int[] = []
   let offsets: int[] = []
+  let names: string[] = []
   for (let i = 0; i < c.time; i += 1) {
     const kind = data.charCodeAt(kinds + i)
     if (kind < c.type) {
       times.push(number(data, body + i * size, size))
       offsets.push(shifts[kind])
+      names.push(labels[kind])
     }
   }
   let rule: Rule | null = null
@@ -113,7 +146,7 @@ function block(data: string, at: int, c: Counts, size: int): Zone {
       rule = posix(data.slice(end + 1, close))
     }
   }
-  return { times, offsets, first: shifts[0], rule }
+  return { times, offsets, first: shifts[0], rule, names, firstName: labels[0] }
 }
 
 function number(data: string, at: int, size: int): int {
@@ -138,14 +171,16 @@ function posix(text: string): Rule | null {
   }
   const plain: Edge = { kind: "day", month: 0, week: 0, day: 0, time: 0 }
   const stdUt = 0 - stdOffset.value
+  const stdName = bare(text.slice(0, std.at))
   if (stdOffset.at == text.length) {
-    return { std: stdUt, dst: stdUt, daylight: false, start: plain, end: plain }
+    return { std: stdUt, dst: stdUt, daylight: false, start: plain, end: plain, stdName, dstName: stdName }
   }
   const dst = zoneName(text, stdOffset.at)
   if (!dst.ok) {
     return null
   }
   let at = dst.at
+  const dstName = bare(text.slice(stdOffset.at, dst.at))
   let dstUt = stdUt + HOUR
   if (at < text.length && text[at] != ",") {
     const own = clock(text, at, true)
@@ -156,7 +191,7 @@ function posix(text: string): Rule | null {
     at = own.at
   }
   if (at == text.length) {
-    return { std: stdUt, dst: dstUt, daylight: true, start: { kind: "month", month: 3, week: 2, day: 0, time: 2 * HOUR }, end: { kind: "month", month: 11, week: 1, day: 0, time: 2 * HOUR } }
+    return { std: stdUt, dst: dstUt, daylight: true, start: { kind: "month", month: 3, week: 2, day: 0, time: 2 * HOUR }, end: { kind: "month", month: 11, week: 1, day: 0, time: 2 * HOUR }, stdName, dstName }
   }
   const comma = text.indexOf(",", at + 1)
   if (text[at] != "," || comma < 0) {
@@ -167,7 +202,11 @@ function posix(text: string): Rule | null {
   if (start == null || end == null) {
     return null
   }
-  return { std: stdUt, dst: dstUt, daylight: true, start, end }
+  return { std: stdUt, dst: dstUt, daylight: true, start, end, stdName, dstName }
+}
+
+function bare(name: string): string {
+  return name.startsWith("<") ? name.slice(1, name.length - 1) : name
 }
 
 function zoneName(text: string, from: int): Reading {
