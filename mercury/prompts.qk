@@ -4353,3 +4353,26 @@ function impactEvidenceLine(planned: int, reused: int, read: int, left: int, con
 const IMPACT_TX_SINCE_CHECK = "Transaction changes since the last check:"
 const IMPACT_TX_BEFORE_CHECK = "Transaction changes before the first check:"
 const IMPACT_SUGGESTED_COMMANDS = "Suggested commands (not run; Cargo and Go select packages):"
+const RUST_MOVE_POINT_AT = "point at the declaration of a top-level function, type or constant"
+function rustMoveMustRead(file: string): string { return `the move must read ${file}, and permission to read it was not granted` }
+function rustMoveManyParents(file: string): string { return `${file} is declared as a module in more than one place; move the item with ChangeSet` }
+function rustMoveNoSuchModule(target: string, helpers: string): string { return `${target} does not exist; name an existing module of this crate, or a new child module such as ${helpers}` }
+const RUST_MOVE_KEYWORD = "choose a Rust module identifier, not a keyword"
+function rustMoveNameTaken(name: string, file: string): string { return `choose a new child module name distinct from ${name} and the items of ${file}` }
+function rustMoveOtherCrate(target: string, source: string): string { return `${target} is not a module of the crate that contains ${source}; declare it with mod, or move across crates with ChangeSet` }
+function rustMoveVisibility(visibility: string): string { return `the visibility ${visibility} is not one this move can carry; use ChangeSet` }
+function rustMoveUnreachable(name: string, target: string): string { return `${name} is reachable from places that cannot reach ${target}; widen that module's visibility first` }
+function rustMoveUnconfirmedSyntax(file: string, name: string): string { return `cannot confirm the Rust syntax of ${file}, which mentions ${name}` }
+function rustMoveMacroBody(file: string, line: int, name: string, path: string): string { return `a macro_rules! body at ${file}:${line} names ${name} without a $crate:: path, so the move cannot tell what it refers to; write it as $crate::${path}${name} first` }
+function rustMoveMacroNamesItself(name: string): string { return `${name} defines a macro that names it; move it with ChangeSet` }
+function rustMoveUnreadable(name: string, list: string, more: int): string { return `cannot check every use of ${name} without permission to read ${list}${more > 0 ? ` and ${more} more file(s)` : ""}` }
+function rustMoveUnexpanded(list: string, name: string): string { return `rust-analyzer cannot expand the macro call at ${list}, which mentions ${name}, so a use there would be missed; check that rust-analyzer loads this crate and the standard library, then retry` }
+function rustMoveGlobReexport(file: string, line: int, path: string, name: string): string { return `${file}:${line} re-exports ${path} with a glob, so a path through it would lose ${name}; re-export ${name} there by name first` }
+function rustMoveImportsItself(name: string): string { return `${name} imports itself; move it with ChangeSet` }
+function rustMoveTargetImports(target: string, tail: string, path: string): string { return `${target} imports ${tail} from ${path}; rewrite that import by hand first` }
+function rustMoveForeignGlob(file: string, name: string): string { return `${file} reaches ${name} through a glob import from another crate; import it by name first` }
+function rustMoveNotPublic(files: string, name: string, target: string): string { return `${files} use ${name} from another crate, but ${target} is not public; make it public first` }
+function rustMoveSuperAboveRoot(name: string): string { return `${name} uses a super path above the crate root` }
+function rustMoveHidden(name: string, list: string, target: string, many: bool): string { return `${name} uses ${list}, which ${target} cannot see; widen ${many ? "their" : "its"} visibility or move ${many ? "them" : "it"} first` }
+function rustMoveCannotName(target: string, path: string, name: string): string { return `${target} cannot name ${path}, which ${name} depends on` }
+function rustMoveConflicts(target: string, list: string, many: bool): string { return `${target} already binds ${list}, so the move would change what ${many ? "those names refer" : "that name refers"} to; rename first` }

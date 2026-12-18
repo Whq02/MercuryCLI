@@ -10,7 +10,14 @@ function managerRequest(method: string, params: string): EditRequest {
   return { kind: "manager", server: "", method, params, uri: "", title: "", actionKind: "", command: "" }
 }
 
+function rustRequest(target: string): EditRequest {
+  return { kind: "rust", server: "", method: "", params: "", uri: target, title: "", actionKind: "", command: "" }
+}
+
 function requestEdit(mut w: lspServerManager.World, env: opsTypes.OpEnv, req: EditRequest, snapshots: Map<string, string>): json.Value uses files, shell, network, clock, random fails lspServerManager.LspError {
+  if (req.kind == "rust") {
+    return rustModule.rustMove(w, env, req.uri, snapshots)
+  }
   if (req.kind == "manager") {
     return lspServerManager.sendRequest(w, env.absolutePath, req.method, req.params).value
   }
