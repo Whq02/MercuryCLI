@@ -1,0 +1,248 @@
+const MB = 1048576
+const META_SUFFIX = ".meta.json"
+const ORPHAN_GRACE_MS = 60000
+const SLUG_OUT = regex.compile("[^a-zA-Z0-9._-]+", "g")
+const SLUG_EDGES = regex.compile("^_+|_+$", "g")
+const SAFE_ID = regex.compile("^[A-Za-z0-9._-]+$", "")
+const SENSITIVE_KEY = regex.compile("(api[-_]?key|secret|token|password|passwd|credential|authorization|bearer|cookie|private[-_]?key|access[-_]?key|client[-_]?secret)", "i")
+const REDACTED = "[redacted]"
+
+type ArtifactMeta = { id: string, name: string, kind: string, createdAt: string, sizeBytes: int, sha256: string, truncated?: bool, metadata: Map<string, json.Value> }
+
+type StoreArtifactInput = { scope: string, name: string, content: string, kind?: string, metadata?: Map<string, json.Value> }
+
+type StoreArtifactResult = { id: string | null, path: string | null }
+
+type RetrievedArtifact = { meta: ArtifactMeta, content: string }
+
+type Held = { id: string, hasBlob: bool, hasMeta: bool, mtime: int }
+
+function envInt(name: flagNames.Flag, fallback: int): int uses shell {
+  const n = int(flagRegistry.flagEnv(name) ?? "")
+  return n != null && n > 0 ? n : fallback
+}
+
+function slug(s: string, fallback: string): string {
+  const out = regex.replace(SLUG_EDGES, regex.replace(SLUG_OUT, s, "_"), "").slice(0, 120)
+  return out != "" ? out : fallback
+}
+
+function getArtifactsRootDir(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? paths.join(filesPath.style(), filesPath.homedir(), ".quicksilver"), "artifacts")
+}
+
+function getArtifactScopeDir(scope: string): string uses files, shell {
+  return paths.join(filesPath.style(), getArtifactsRootDir(), slug(scope, "default"))
+}
+
+function redactValue(v: json.Value, parentSensitive: bool): json.Value {
+  if (v != null && v.kind == "list") {
+    let out: json.Value[] = []
+    for (const item of v.list) {
+      out.push(redactValue(item, parentSensitive))
+    }
+    return out
+  }
+  if (v != null && v.kind == "map") {
+    let out: Map<string, json.Value> = new Map()
+    for (const [k, item] of v.map) {
+      out.set(k, regex.test(SENSITIVE_KEY, k) ? REDACTED : redactValue(item, false))
+    }
+    return out
+  }
+  if (parentSensitive) {
+    return REDACTED
+  }
+  if (v != null && v.kind == "string") {
+    return secretScanner.redactSecrets(v.string, "[REDACTED]")
+  }
+  return v
+}
+
+function redactMetadata(meta: Map<string, json.Value> | null): Map<string, json.Value> {
+  if (meta == null) {
+    return new Map()
+  }
+  const red = redactValue(meta, false)
+  return red != null && red.kind == "map" ? red.map : new Map()
+}
+
+function mkdirs(dir: string) uses files {
+  const parent = paths.dirname(filesPath.style(), dir)
+  if (parent != dir) {
+    try {
+      files.stat(parent)
+    } catch {
+      mkdirs(parent)
+    }
+  }
+  try {
+    files.mkdir(dir)
+  } catch {
+  }
+}
+
+function hex(bytes: int[]): string {
+  let out = ""
+  for (const b of bytes) {
+    out += "0123456789abcdef"[(b >> 4) & 15] + "0123456789abcdef"[b & 15]
+  }
+  return out
+}
+
+function storeArtifact(input: StoreArtifactInput): StoreArtifactResult uses files, shell, clock, random {
+  const scope = slug(input.scope, "default")
+  const name = slug(input.name, "artifact")
+  const kind = input.kind != null && input.kind.trim() != "" ? slug(input.kind, "output") : "output"
+  let content = secretScanner.redactSecrets(input.content, "[REDACTED]")
+  let truncated = false
+  const most = envInt("MERCURY_ARTIFACT_MAX_MB", 8) * MB
+  if (content.length > most) {
+    content = utf8.repair(content.slice(0, most))
+    truncated = true
+  }
+  const sha = hash.sha256Hex(content)
+  const sha8 = sha.slice(0, 8)
+  const dir = getArtifactScopeDir(scope)
+  mkdirs(dir)
+  let id = `${clock.now()}-${sha8}`
+  let blobPath = paths.join(filesPath.style(), dir, id)
+  let made = false
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    let taken = true
+    try {
+      files.stat(blobPath)
+    } catch {
+      taken = false
+    }
+    if (!taken) {
+      made = true
+      break
+    }
+    id = `${clock.now()}-${sha8}-${hex(random.bytes(2))}`
+    blobPath = paths.join(filesPath.style(), dir, id)
+  }
+  if (!made) {
+    return { id: null, path: null }
+  }
+  try {
+    files.write(blobPath, content)
+    files.chmod(blobPath, 0o600)
+  } catch {
+    return { id: null, path: null }
+  }
+  const meta: ArtifactMeta = { id, name, kind, createdAt: dates.format(clock.now()) ?? "", sizeBytes: content.length, sha256: sha, truncated: truncated ? true : null, metadata: redactMetadata(input.metadata) }
+  try {
+    durablePublish.durableAtomicPublishSync(paths.join(filesPath.style(), dir, `${id}${META_SUFFIX}`), json.stringify(meta, 2), { mode: 0o600 })
+  } catch {
+    try {
+      files.remove(blobPath)
+    } catch {
+    }
+    return { id: null, path: null }
+  }
+  pruneArtifacts(scope, envInt("MERCURY_ARTIFACT_KEEP", 200))
+  return { id, path: blobPath }
+}
+
+function validMeta(raw: string): ArtifactMeta | null {
+  const meta = json.parse<ArtifactMeta>(raw) catch {
+    return null
+  }
+  return meta.id != "" ? meta : null
+}
+
+function listArtifacts(scope: string): ArtifactMeta[] uses files, shell {
+  const dir = getArtifactScopeDir(scope)
+  const names = files.list(dir) catch {
+    return []
+  }
+  let metas: ArtifactMeta[] = []
+  for (const f of names) {
+    if (!f.name.endsWith(META_SUFFIX)) {
+      continue
+    }
+    const raw = files.read(paths.join(filesPath.style(), dir, f.name)) catch {
+      continue
+    }
+    const meta = validMeta(raw)
+    if (meta != null) {
+      metas.push(meta)
+    }
+  }
+  return metas.sort((a, b) => a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)
+}
+
+function getArtifact(scope: string, id: string): RetrievedArtifact | null uses files, shell {
+  if (id == "" || !regex.test(SAFE_ID, id) || id.includes("..")) {
+    return null
+  }
+  const dir = getArtifactScopeDir(scope)
+  const raw = files.read(paths.join(filesPath.style(), dir, `${id}${META_SUFFIX}`)) catch {
+    return null
+  }
+  const meta = validMeta(raw)
+  if (meta == null) {
+    return null
+  }
+  const content = files.read(paths.join(filesPath.style(), dir, id)) catch {
+    return null
+  }
+  return { meta, content }
+}
+
+function pruneArtifacts(scope: string, keepN: int) uses files, shell, clock {
+  const keep = keepN > 0 ? keepN : 200
+  const dir = getArtifactScopeDir(scope)
+  const names = files.list(dir) catch {
+    return
+  }
+  let ids: Map<string, Held> = new Map()
+  for (const f of names) {
+    if (f.name.startsWith(".")) {
+      continue
+    }
+    const isMeta = f.name.endsWith(META_SUFFIX)
+    const id = isMeta ? f.name.slice(0, f.name.length - META_SUFFIX.length) : f.name
+    if (id == "") {
+      continue
+    }
+    const seen = files.stat(paths.join(filesPath.style(), dir, f.name)) catch {
+      continue
+    }
+    const mtime = seen.modified / 1000000
+    let cur = ids.get(id) ?? { id, hasBlob: false, hasMeta: false, mtime: 0 }
+    if (isMeta) {
+      cur.hasMeta = true
+    } else {
+      cur.hasBlob = true
+    }
+    cur.mtime = Math.max(cur.mtime, mtime)
+    ids.set(id, cur)
+  }
+  const now = clock.now()
+  let complete: Held[] = []
+  for (const [id, info] of ids) {
+    if (info.hasBlob && info.hasMeta) {
+      complete.push(info)
+    } else if (now - info.mtime > ORPHAN_GRACE_MS) {
+      removeArtifact(dir, id)
+    }
+  }
+  if (complete.length <= keep) {
+    return
+  }
+  complete.sort((a, b) => b.mtime - a.mtime)
+  for (const gone of complete.slice(keep)) {
+    removeArtifact(dir, gone.id)
+  }
+}
+
+function removeArtifact(dir: string, id: string) uses files {
+  for (const name of [id, `${id}${META_SUFFIX}`]) {
+    try {
+      files.remove(paths.join(filesPath.style(), dir, name))
+    } catch {
+    }
+  }
+}

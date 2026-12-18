@@ -1,0 +1,559 @@
+const CASE_CAP = 200
+const OUTPUT_TAIL_LINES = 40
+const RUN_TIMEOUT_MS = 300000
+const OUTPUT_LINE_CAP = 5000
+const OUTPUT_BYTE_CAP = 8388608
+const PYTEST_NEEDS_PYTHON = "install Python 3 with pytest"
+const UNITTEST_COLLECTS = "the unittest lane collects unittest.TestCase classes from test*.py files only"
+const RUN_ID = regex.compile("^[a-z0-9-]+$", "")
+const PYTEST_NO_MATCH_WORDS = [regex.compile("^\\(no match in any of .*\\)$", ""), regex.compile("^ERROR: (?:not found|file or directory not found): .*$", ""), regex.compile("^\\d+ deselected in .*$", ""), regex.compile("^no tests ran in .*$", "")]
+const UNITTEST_NO_MATCH_WORDS = [regex.compile("^Ran 0 tests in .*$", ""), regex.compile("^NO TESTS RAN$", "")]
+const PYTEST_PLUGIN_SOURCE = "\nimport json, os, time\n\nclass MercuryReport:\n    def __init__(self, out, root):\n        self.out = out\n        self.root = os.path.realpath(root)\n    def _emit(self, obj):\n        self.out.write(json.dumps(obj) + \"\\n\")\n        self.out.flush()\n    def _stop(self, entry, longrepr):\n        crash = getattr(longrepr, \"reprcrash\", None)\n        path = getattr(crash, \"path\", None)\n        if not path:\n            return\n        try:\n            rel = os.path.relpath(os.path.realpath(path), self.root)\n            entry[\"file\"] = path if rel.startswith(os.pardir) else rel\n        except ValueError:\n            entry[\"file\"] = path\n        if getattr(crash, \"lineno\", None) is not None:\n            entry[\"line\"] = int(crash.lineno)\n    def pytest_collectreport(self, report):\n        if report.failed:\n            entry = {\"t\": \"collect-error\", \"id\": str(report.nodeid), \"message\": str(report.longrepr)[-800:]}\n            self._stop(entry, report.longrepr)\n            self._emit(entry)\n    def pytest_itemcollected(self, item):\n        self._emit({\"t\": \"collect\", \"id\": item.nodeid})\n    def pytest_runtest_logreport(self, report):\n        if report.when == \"call\" or report.outcome != \"passed\":\n            outcome = report.outcome  # passed | failed | skipped\n            if report.when != \"call\" and report.outcome == \"failed\":\n                outcome = \"errored\"\n            entry = {\n                \"t\": \"case\",\n                \"id\": report.nodeid,\n                \"outcome\": outcome,\n                \"durationMs\": int(report.duration * 1000),\n            }\n            if report.longrepr is not None:\n                entry[\"message\"] = str(report.longrepr)[-800:]\n            try:\n                path, line, _ = report.location\n                entry[\"file\"] = path\n                if line is not None:\n                    entry[\"line\"] = int(line) + 1\n            except Exception:\n                pass\n            if outcome != \"passed\":\n                self._stop(entry, report.longrepr)\n            self._emit(entry)\n\ndef pytest_configure(config):\n    out = open(config.getoption(\"--mercury-report\"), \"a\")\n    config.pluginmanager.register(MercuryReport(out, str(getattr(config, \"rootpath\", None) or config.rootdir)), \"mercury-report\")\n\ndef pytest_addoption(parser):\n    parser.addoption(\"--mercury-report\", action=\"store\", default=\"mercury-report.ndjson\")\n"
+const UNITTEST_RUNNER_SOURCE = "\nimport importlib, json, os, sys, time, unittest\n\ndef selection_plan(start_dir, items, osp=os.path, isfile=None, isdir=None):\n    isfile = osp.isfile if isfile is None else isfile\n    isdir = osp.isdir if isdir is None else isdir\n    root = osp.abspath(start_dir)\n    def inside(target):\n        try:\n            rel = osp.relpath(target, root)\n        except ValueError:\n            return None\n        if rel == osp.curdir:\n            return \"\"\n        if rel.startswith(osp.pardir) or osp.isabs(rel):\n            return None\n        return osp.normpath(rel)\n    plan = []\n    for item in items:\n        if isdir(item):\n            folder = osp.abspath(item)\n            rel = inside(folder)\n            packaged = rel == \"\" or (rel is not None and isfile(osp.join(folder, \"__init__.py\")))\n            plan.append({\"kind\": \"folder\", \"start\": folder, \"top\": root if packaged else folder})\n        elif isfile(item) and item.lower().endswith(\".py\"):\n            path = osp.abspath(item)\n            rel = inside(path)\n            if rel is None:\n                plan.append({\"kind\": \"file\", \"start\": osp.dirname(path), \"top\": osp.dirname(path), \"pattern\": osp.basename(path)})\n            else:\n                parts = rel[:-3].replace(\"\\\\\", \"/\").split(\"/\")\n                k = len(parts) - 1\n                while k > 0 and parts[k - 1].isidentifier():\n                    k -= 1\n                target = {\"kind\": \"name\", \"name\": \".\".join(parts[k:])}\n                if k > 0:\n                    target[\"top\"] = osp.join(root, *parts[:k])\n                plan.append(target)\n        elif item.lower().endswith(\".py\") or osp.sep in item or \"/\" in item:\n            plan.append({\"kind\": \"missing\", \"name\": item})\n        else:\n            plan.append({\"kind\": \"name\", \"name\": item})\n    return plan\n\ndef missing_part(name):\n    parts = name.split(\".\")\n    module = None\n    k = len(parts)\n    while k > 0:\n        prefix = \".\".join(parts[:k])\n        try:\n            module = importlib.import_module(prefix)\n            break\n        except ModuleNotFoundError as error:\n            absent = getattr(error, \"name\", None)\n            if absent is None or not (prefix == absent or prefix.startswith(absent + \".\") or absent.startswith(prefix + \".\")):\n                return None\n        except Exception:\n            return None\n        k -= 1\n    if module is None:\n        return parts[0]\n    obj = module\n    for part in parts[k:]:\n        if not hasattr(obj, part):\n            return part\n        obj = getattr(obj, part)\n    return None\n\nif __name__ == \"__main__\":\n    report_path = sys.argv[1]\n    mode = sys.argv[2]\n    start_dir = sys.argv[3]\n    selection = sys.argv[4:]\n    if start_dir not in sys.path:\n        sys.path.insert(0, start_dir)\n\n    out = open(report_path, \"a\")\n    def emit(obj):\n        out.write(json.dumps(obj) + \"\\n\")\n        out.flush()\n\n    def iter_tests(suite):\n        for item in suite:\n            if isinstance(item, unittest.TestSuite):\n                yield from iter_tests(item)\n            else:\n                yield item\n\n    loader = unittest.TestLoader()\n    unloadable = []\n    missing = []\n    if selection:\n        suite = unittest.TestSuite()\n        for target in selection_plan(start_dir, selection):\n            try:\n                if target[\"kind\"] == \"missing\":\n                    missing.append((target[\"name\"], \"no such file or directory: %s\" % target[\"name\"]))\n                elif target[\"kind\"] == \"name\":\n                    if target.get(\"top\") is not None and target[\"top\"] not in sys.path:\n                        sys.path.insert(0, target[\"top\"])\n                    for test in iter_tests(loader.loadTestsFromName(target[\"name\"])):\n                        unloaded = type(test).__name__ == \"_FailedTest\" and type(test).__module__ == \"unittest.loader\"\n                        if unloaded and missing_part(target[\"name\"]) is not None:\n                            exc = getattr(test, \"_exception\", None)\n                            lines = str(exc).strip().splitlines() if exc is not None else []\n                            missing.append((target[\"name\"], lines[-1] if len(lines) > 1 else \"%s: %s\" % (type(exc).__name__, exc) if exc is not None else \"not found\"))\n                        else:\n                            suite.addTest(test)\n                elif target[\"kind\"] == \"folder\":\n                    suite.addTests(loader.discover(target[\"start\"], top_level_dir=target[\"top\"]))\n                else:\n                    suite.addTests(loader.discover(target[\"start\"], pattern=target[\"pattern\"], top_level_dir=target[\"top\"]))\n            except Exception as error:\n                words = \"%s: %s\" % (type(error).__name__, error)\n                if target[\"kind\"] == \"name\" and missing_part(target[\"name\"]) is not None:\n                    missing.append((target[\"name\"], words))\n                else:\n                    unloadable.append((target.get(\"name\") or target[\"start\"], words))\n    else:\n        suite = loader.discover(start_dir)\n\n    if mode == \"discover\":\n        for err in loader.errors:\n            emit({\"t\": \"collect-error\", \"id\": \"loader\", \"message\": str(err)[:800]})\n        for name, message in unloadable + missing:\n            emit({\"t\": \"collect-error\", \"id\": name, \"message\": message[:800]})\n        for test in iter_tests(suite):\n            emit({\"t\": \"collect\", \"id\": test.id()})\n        sys.exit(0)\n\n    class MercuryResult(unittest.TextTestResult):\n        def _entry(self, test, outcome, err=None):\n            entry = {\"t\": \"case\", \"id\": test.id(), \"outcome\": outcome,\n                     \"durationMs\": int((time.time() - getattr(test, \"_mercury_t0\", time.time())) * 1000)}\n            if err is not None:\n                entry[\"message\"] = self._exc_info_to_string(err, test)[-800:]\n            fn = getattr(sys.modules.get(type(test).__module__), \"__file__\", None)\n            if fn:\n                entry[\"file\"] = fn\n            emit(entry)\n        def startTest(self, test):\n            test._mercury_t0 = time.time()\n            super().startTest(test)\n        def addSuccess(self, test):\n            super().addSuccess(test)\n            self._entry(test, \"passed\")\n        def addFailure(self, test, err):\n            super().addFailure(test, err)\n            self._entry(test, \"failed\", err)\n        def addError(self, test, err):\n            super().addError(test, err)\n            self._entry(test, \"errored\", err)\n        def addSkip(self, test, reason):\n            super().addSkip(test, reason)\n            emit({\"t\": \"case\", \"id\": test.id(), \"outcome\": \"skipped\", \"message\": str(reason)[:200]})\n\n    for name, message in unloadable:\n        emit({\"t\": \"case\", \"id\": \"unittest.loader._FailedTest.\" + name, \"outcome\": \"errored\", \"message\": message[:800]})\n    for name, message in missing:\n        emit({\"t\": \"no-match\", \"id\": name, \"message\": message[:800]})\n    runner = unittest.TextTestRunner(resultclass=MercuryResult, verbosity=1)\n    result = runner.run(suite)\n    if unloadable or not result.wasSuccessful() or (missing and result.testsRun > 0):\n        sys.exit(1)\n    sys.exit(5 if missing else 0)\n"
+
+type TestFramework = "pytest" | "unittest"
+
+type RunnerFramework = "node-test" | "vitest" | "jest" | "cargo" | "go"
+
+type RecordFramework = "pytest" | "unittest" | "node-test" | "vitest" | "jest" | "cargo" | "go" | "unity"
+
+type TestOutcome = "passed" | "failed" | "skipped" | "errored"
+
+type TestVerdict = "no-match" | "zero-run" | "uncollected"
+
+type TestCaseResult = { id: string, nameParts?: string[], outcome: TestOutcome, message?: string, file?: string, line?: int, durationMs?: int }
+
+type TestCounts = { passed: int, failed: int, skipped: int, errored: int }
+
+type RunOwner = { sessionId: string, agentId: string }
+
+type CaseIdentities = { passed: string[], failed: string[] }
+
+type TestRunRecord = { schema: int, id: string, framework: RecordFramework, selection: string, command: string[], cwd: string, interpreter: string, startedAt: int, durationMs: int, counts: TestCounts, cases: TestCaseResult[], casesTruncated?: int, failures: string[], outputArtifactRef?: string, outputTail: string[], exitCode: int | null, verdict?: TestVerdict, verdictNote?: string, diagnosticsNote?: string, owner?: RunOwner, tree?: string, sources?: Map<string, string>, identities?: CaseIdentities }
+
+type TestRunProvenance = {
+  owner: RunOwner,
+  tree: (root: string) => string | null uses files, shell, clock, random, screen,
+  sources: (root: string) => Map<string, string> uses files, shell, clock, random, screen,
+  cases: (passed: string[], failed: string[]) => void uses files, shell, clock, random, screen
+}
+
+type RunStamp = { owner: RunOwner | null, tree: string | null, sources: Map<string, string> | null }
+
+type TestRunOutcome = { state: "ok", record: TestRunRecord } | { state: "unavailable", reason: string, remedy: string }
+
+type PytestProbe = { available: bool, version?: string, detail: string }
+
+type RunRow = { id: string, startedAt: int, counts: TestCounts }
+
+type NdjsonEvent = { t: string, id?: string, outcome?: string, message?: string, file?: string, line?: int, durationMs?: int }
+
+type Collected = { exitCode: int | null, output: string[] }
+
+type DiscoverOutcome = { state: "ok", framework: TestFramework, tests: string[], collectErrors: string[], truncated?: int, uncollected?: string[] } | { state: "unavailable", reason: string, remedy: string }
+
+type RunOptions = { from: string, framework?: TestFramework, selection?: string[], selectionLabel?: string, provenance?: TestRunProvenance }
+
+type RerunOutcome = { state: "ok", record: TestRunRecord } | { state: "unavailable", reason: string, remedy: string } | { state: "nothing-to-rerun", note: string }
+
+type DebugShim = { state: "ok", framework: TestFramework, program: string, cwd: string, note: string } | { state: "unavailable", reason: string, remedy: string }
+
+type Probed = { at: int, key: string, result: PytestProbe }
+
+let pytestProbeCache: Probed | null = null
+let runSeq = 0
+
+door function cachedPytest(key: string, now: int): PytestProbe | null {
+  const held = pytestProbeCache
+  return held != null && held.key == key && now - held.at < 30000 ? held.result : null
+}
+
+door function keepPytest(key: string, now: int, result: PytestProbe) {
+  pytestProbeCache = { at: now, key, result }
+}
+
+door function nextRunSeq(): int {
+  runSeq += 1
+  return runSeq
+}
+
+function pythonTestsEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_TESTS")
+}
+
+function testRunStamp(provenance: TestRunProvenance | null, root: string): RunStamp uses files, shell, clock, random, screen {
+  if (provenance == null) {
+    return { owner: null, tree: null, sources: null }
+  }
+  const sources = provenance.sources(root)
+  return { owner: provenance.owner, tree: provenance.tree(root), sources: sources.size > 0 ? sources : null }
+}
+
+function namedCases(passed: string[], failed: string[]): CaseIdentities | null {
+  return passed.length + failed.length > CASE_CAP ? null : { passed, failed }
+}
+
+function onShippedPython(from: string): bool uses files, shell, clock {
+  const selection = pythonProject.selectPythonInterpreter(from)
+  return selection.state == "ok" && selection.envKind == "bundled"
+}
+
+function probePytest(from: string): PytestProbe uses files, shell, clock {
+  const selection = pythonProject.selectPythonInterpreter(from)
+  if (selection.state != "ok") {
+    return { available: false, detail: selection.detail }
+  }
+  const key = selection.command
+  const held = cachedPytest(key, clock.now())
+  if (held != null) {
+    return held
+  }
+  let result: PytestProbe = { available: false, detail: "" }
+  try {
+    const r = shell.run(shellQuote.quote([selection.command, "-c", "import pytest; print(pytest.__version__)"]), { timeout: 10000, env: subprocessEnv.subprocessEnv(false) })
+    const version = r.stdout.trim()
+    result = r.code == 0 ? { available: true, version, detail: `pytest ${version} on ${selection.command}` } : { available: false, detail: `pytest not importable on ${selection.command} (${selection.envKind == "bundled" ? PYTEST_NEEDS_PYTHON : "pip install pytest"})` }
+  } catch (e: shell.TimedOut) {
+    result = { available: false, detail: `pytest probe failed: spawnSync ${selection.command} ETIMEDOUT` }
+  } catch (e: shell.NotStarted) {
+    result = { available: false, detail: `pytest probe failed: spawnSync ${selection.command} ENOENT` }
+  }
+  keepPytest(key, clock.now(), result)
+  return result
+}
+
+function resolveFramework(from: string, explicit: TestFramework | null): TestFramework uses files, shell, clock {
+  if (explicit != null) {
+    return explicit
+  }
+  const profile = pythonProject.buildPythonProjectProfile(from)
+  if (profile.testFrameworks.pytest.detected && probePytest(from).available) {
+    return "pytest"
+  }
+  return "unittest"
+}
+
+function namedFiles(files: string[]): string {
+  return `${files.slice(0, 3).join(", ")}${files.length > 3 ? ", \u{2026}" : ""}`
+}
+
+function namedTestFiles(files: string[]): string {
+  return `${files.length} test file(s) found (${namedFiles(files)})`
+}
+
+function pytestFallbackNote(from: string, uncollected: string[] | null): string | null uses files, shell, clock {
+  const profile = pythonProject.buildPythonProjectProfile(from)
+  const pytest = profile.testFrameworks.pytest
+  if (!pytest.detected) {
+    return null
+  }
+  const probe = probePytest(from)
+  if (pytest.configured) {
+    if (probe.available) {
+      return null
+    }
+    return `NOTE: pytest is configured (${pytest.evidence ?? "project markers"}) but ${probe.detail} \u{2014} fell back to unittest. ${onShippedPython(from) ? `To restore the pytest lane, ${PYTEST_NEEDS_PYTHON}.` : "pip install pytest (into the selected interpreter) restores the pytest lane."}`
+  }
+  const skipped = uncollected ?? profile.testFrameworks.bareFiles
+  if (skipped.length == 0) {
+    return null
+  }
+  return `NOTE: ${uncollectedNote(from, skipped)}`
+}
+
+function pytestMissingWhy(interpreter: string, shipped: bool): string {
+  return `pytest is not importable for ${interpreter}; ${shipped ? PYTEST_NEEDS_PYTHON : "install it (pip install pytest)"} or name the framework`
+}
+
+function uncollectedWhy(from: string): string uses files, shell, clock {
+  const profile = pythonProject.buildPythonProjectProfile(from)
+  const interpreter = profile.interpreter.state == "ok" ? profile.interpreter.command : "the selected interpreter"
+  return probePytest(from).available ? "pass framework: \"pytest\" to run them under pytest" : pytestMissingWhy(interpreter, onShippedPython(from))
+}
+
+function uncollectedNote(from: string, skipped: string[]): string uses files, shell, clock {
+  return `${skipped.length} test file(s) not collected (${namedFiles(skipped)}) \u{2014} ${UNITTEST_COLLECTS}; ${uncollectedWhy(from)}`
+}
+
+function zeroRunNote(from: string, framework: TestFramework, interpreter: string, testFiles: string[], runnerWords: string): string uses files, shell, clock {
+  const why = framework == "unittest" && !probePytest(from).available ? pytestMissingWhy(interpreter, onShippedPython(from)) : framework == "unittest" ? `${UNITTEST_COLLECTS} \u{2014} ${runnerWords}; pass framework: "pytest" to run them under pytest` : runnerWords
+  return `${namedTestFiles(testFiles)}, the ${framework} lane ran 0 \u{2014} ${why}`
+}
+
+function realpathOrSelf(p: string): string uses files {
+  return files.realpath(p) catch {
+    return p
+  }
+}
+
+function insideRel(base: string, abs: string): string | null uses files {
+  const rel = paths.relative(filesPath.style(), base, realpathOrSelf(abs))
+  if (rel == null) {
+    return null
+  }
+  const posix = rel.split("\\").join("/")
+  return posix.startsWith("..") || paths.isAbsolute(filesPath.style(), posix) ? null : posix
+}
+
+function uncollectedUnittestFiles(root: string, testFiles: string[], ids: string[], collectedFiles: string[]): string[] uses files {
+  let seen: string[] = []
+  for (const file of collectedFiles) {
+    const rel = insideRel(root, file) ?? insideRel(realpathOrSelf(root), file)
+    if (rel != null && !seen.includes(rel)) {
+      seen.push(rel)
+    }
+  }
+  for (const id of ids) {
+    const parts = id.split(".")
+    for (let i = parts.length - 1; i >= 1; i -= 1) {
+      const candidate = `${parts.slice(0, i).join("/")}.py`
+      if (testFiles.includes(candidate)) {
+        if (!seen.includes(candidate)) {
+          seen.push(candidate)
+        }
+        break
+      }
+    }
+  }
+  return testFiles.filter(f => !seen.includes(f))
+}
+
+function testRunsDir(root: string): string uses files, shell, clock, random, screen {
+  return projectHomeStores.projectHomeStore(root, ["test-runs"])
+}
+
+function persistTestRun(root: string, record: TestRunRecord) uses files, shell, clock, random, screen fails durablePublish.DurablePublishError {
+  const dir = testRunsDir(root)
+  const body = json.stringify(record, 2) + "\n"
+  durablePublish.durableAtomicPublishSync(paths.join(filesPath.style(), dir, `${record.id}.json`), body, {})
+  durablePublish.durableAtomicPublishSync(paths.join(filesPath.style(), dir, "latest.json"), body, {})
+}
+
+function readRecord(path: string): TestRunRecord | null uses files fails TestRecordFault {
+  const raw = files.read(path) catch (e: NotFound) {
+    return null
+  }
+  return json.parse<TestRunRecord>(raw) catch (e: json.BadJson | json.Mismatch) {
+    fail TestRecordFault { message: `${path}: ${jsonfault.message(raw) ?? "invalid run record"}` }
+  }
+}
+
+failure TestRecordFault { message: string }
+
+function latestRun(from: string): TestRunRecord | null uses files, shell, clock, random, screen fails TestRecordFault {
+  return latestRunAtRoot(pythonProject.findPythonProjectRoot(from).root)
+}
+
+function latestRunAtRoot(root: string): TestRunRecord | null uses files, shell, clock, random, screen fails TestRecordFault {
+  return readRecord(paths.join(filesPath.style(), testRunsDir(root), "latest.json"))
+}
+
+function getRun(id: string, from: string): TestRunRecord | null uses files, shell, clock, random, screen fails TestRecordFault {
+  const root = pythonProject.findPythonProjectRoot(from).root
+  if (!regex.test(RUN_ID, id)) {
+    return null
+  }
+  return readRecord(paths.join(filesPath.style(), testRunsDir(root), `${id}.json`))
+}
+
+function listRuns(from: string): RunRow[] uses files, shell, clock, random, screen {
+  const root = pythonProject.findPythonProjectRoot(from).root
+  const dir = testRunsDir(root)
+  const names = files.list(dir) catch {
+    return []
+  }
+  let rows: RunRow[] = []
+  for (const f of names) {
+    if (!f.name.startsWith("run-") || !f.name.endsWith(".json")) {
+      continue
+    }
+    try {
+      const r = readRecord(paths.join(filesPath.style(), dir, f.name))
+      if (r != null) {
+        rows.push({ id: r.id, startedAt: r.startedAt, counts: r.counts })
+      }
+    } catch (e: TestRecordFault) {
+      debugLog.logForDebugging(`pythonTests: skipping unreadable run record ${f.name}: ${e.message}`, "debug")
+    } catch (e: FileError) {
+      debugLog.logForDebugging(`pythonTests: skipping unreadable run record ${f.name}: EACCES: permission denied`, "debug")
+    }
+  }
+  return rows.sort((a, b) => b.startedAt - a.startedAt).slice(0, 50)
+}
+
+function readNdjson(reportPath: string): NdjsonEvent[] uses files {
+  const raw = files.read(reportPath) catch {
+    return []
+  }
+  let events: NdjsonEvent[] = []
+  for (const l of raw.split("\n")) {
+    if (l.trim() == "") {
+      continue
+    }
+    const e = json.parse<NdjsonEvent>(l) catch {
+      continue
+    }
+    events.push(e)
+  }
+  return events
+}
+
+function runOutputLines(run: childSettle.ChildRun): string[] {
+  let output: string[] = []
+  for (const line of (run.head + run.tail).split("\n")) {
+    if (line.trim() != "") {
+      output.push(line)
+    }
+  }
+  if (output.length > OUTPUT_LINE_CAP) {
+    output = output.slice(output.length - OUTPUT_LINE_CAP)
+  }
+  if (run.spawnError != null) {
+    output.push(`spawn failed: ${run.spawnError}`)
+  }
+  if (run.timedOut) {
+    output.push(`the run timed out after ${RUN_TIMEOUT_MS / 1000}s \u{2014} its process tree was ended`)
+  }
+  return output
+}
+
+function spawnCollecting(argv: string[], cwd: string, env: Map<string, string>): Collected uses files, shell, clock {
+  const run = childSettle.settleChildRun({ argv, cwd, env, timeoutMs: RUN_TIMEOUT_MS, headCap: 0, tailCap: OUTPUT_BYTE_CAP, apart: false })
+  return { exitCode: run.timedOut ? null : run.code, output: runOutputLines(run) }
+}
+
+function pluginEnv(scratch: string): Map<string, string> uses files, shell {
+  let env = subprocessEnv.subprocessEnv(false)
+  env.set("PYTHONPATH", `${scratch}${programs.pathDelimiter(files.system())}${shell.env("PYTHONPATH") ?? ""}`)
+  return env
+}
+
+function pytestUnavailable(from: string, envKind: pythonProject.PythonEnvKind): DiscoverOutcome uses files, shell, clock {
+  return { state: "unavailable", reason: probePytest(from).detail, remedy: `${envKind == "bundled" ? PYTEST_NEEDS_PYTHON : "pip install pytest (into the selected interpreter)"}, or pass framework: "unittest"` }
+}
+
+function discoverPythonTests(from: string, framework: TestFramework | null): DiscoverOutcome uses files, shell, clock, random {
+  const root = pythonProject.findPythonProjectRoot(from).root
+  const selection = pythonProject.selectPythonInterpreter(from)
+  if (selection.state != "ok") {
+    return { state: "unavailable", reason: selection.detail, remedy: selection.remedy }
+  }
+  const chosen = resolveFramework(from, framework)
+  if (chosen == "pytest" && !probePytest(from).available) {
+    return pytestUnavailable(from, selection.envKind)
+  }
+  const scratch = childSettle.scratchFolder("mercury-test-")
+  const report = paths.join(filesPath.style(), scratch, "report.ndjson")
+  let collected: Collected = { exitCode: null, output: [] }
+  if (chosen == "pytest") {
+    files.write(paths.join(filesPath.style(), scratch, "mercury_report_plugin.py"), PYTEST_PLUGIN_SOURCE)
+    const env = pluginEnv(scratch)
+    collected = spawnCollecting([selection.command, "-m", "pytest", "--collect-only", "-q", "-p", "mercury_report_plugin", "--mercury-report", report, "-p", "no:cacheprovider", "--rootdir", root], root, env)
+    if (readNdjson(report).length == 0 && collected.output.some(l => l.includes("mercury_report_plugin"))) {
+      collected = spawnCollecting([selection.command, "-m", "pytest", "--collect-only", "-q", "-p", "mercury_report_plugin", "--mercury-report", report, "-p", "no:cacheprovider"], root, env)
+    }
+  } else {
+    const runner = paths.join(filesPath.style(), scratch, "mercury_unittest_runner.py")
+    files.write(runner, UNITTEST_RUNNER_SOURCE)
+    collected = spawnCollecting([selection.command, runner, report, "discover", root], root, subprocessEnv.subprocessEnv(false))
+  }
+  const events = readNdjson(report)
+  let tests: string[] = []
+  let collectErrors: string[] = []
+  for (const e of events) {
+    if (e.t == "collect" && e.id) {
+      tests.push(e.id)
+    } else if (e.t == "collect-error") {
+      collectErrors.push(`${e.id ?? "undefined"}: ${e.message ?? ""}`.slice(0, 200))
+    }
+  }
+  if (tests.length == 0 && collectErrors.length == 0 && collected.exitCode != 0) {
+    const tail = collected.output.slice(collected.output.length > 3 ? collected.output.length - 3 : 0).join(" \u{b7} ").slice(0, 240)
+    return {
+      state: "unavailable",
+      reason: `discovery produced no structured records (exit ${collected.exitCode == null ? "null" : String(collected.exitCode)}): ${tail}`,
+      remedy: chosen == "pytest" ? "check pytest can import your tests (run pytest --collect-only manually)" : "check unittest discovery (python -m unittest discover)"
+    }
+  }
+  const cap = 500
+  const uncollected = chosen == "unittest" ? uncollectedUnittestFiles(root, pythonProject.buildPythonProjectProfile(from).testFrameworks.testFiles, tests, []) : []
+  return { state: "ok", framework: chosen, tests: tests.slice(0, cap), collectErrors, truncated: tests.length > cap ? tests.length - cap : null, uncollected: uncollected.length > 0 ? uncollected : null }
+}
+
+function pythonNoMatchWords(framework: TestFramework, exitCode: int | null, output: string[]): string | null {
+  let words: string[] = []
+  for (const re of framework == "pytest" ? PYTEST_NO_MATCH_WORDS : UNITTEST_NO_MATCH_WORDS) {
+    for (const l of output) {
+      if (regex.test(re, l.trim())) {
+        if (!words.includes(l.trim())) {
+          words.push(l.trim())
+        }
+        break
+      }
+    }
+  }
+  if (words.length == 0 && exitCode == 5) {
+    words.push(`exit 5 (${framework == "pytest" ? "no tests collected" : "no tests ran"})`)
+  }
+  return words.length == 0 ? null : words.slice(0, 2).join(" \u{b7} ")
+}
+
+function caseOutcome(e: NdjsonEvent): TestOutcome {
+  const o = e.outcome ?? ""
+  if (e.t == "case" && (o == "passed" || o == "failed" || o == "skipped" || o == "errored")) {
+    return o
+  }
+  return "errored"
+}
+
+function runPythonTests(opts: RunOptions): TestRunOutcome uses files, shell, clock, random, screen {
+  const from = opts.from
+  const root = pythonProject.findPythonProjectRoot(from).root
+  const selection = pythonProject.selectPythonInterpreter(from)
+  if (selection.state != "ok") {
+    return { state: "unavailable", reason: selection.detail, remedy: selection.remedy }
+  }
+  const framework = resolveFramework(from, opts.framework)
+  if (framework == "pytest" && !probePytest(from).available) {
+    return { state: "unavailable", reason: probePytest(from).detail, remedy: `${selection.envKind == "bundled" ? PYTEST_NEEDS_PYTHON : "pip install pytest (into the selected interpreter)"}, or pass framework: "unittest"` }
+  }
+  const stamp = testRunStamp(opts.provenance, root)
+  const scratch = childSettle.scratchFolder("mercury-test-")
+  const report = paths.join(filesPath.style(), scratch, "report.ndjson")
+  const startedAt = clock.now()
+  const id = `run-${startedAt}-${nextRunSeq()}`
+  const sel = opts.selection ?? []
+  let command: string[] = []
+  if (framework == "pytest") {
+    files.write(paths.join(filesPath.style(), scratch, "mercury_report_plugin.py"), PYTEST_PLUGIN_SOURCE)
+    command = [selection.command, "-m", "pytest", ...sel, "-q", "-p", "mercury_report_plugin", "--mercury-report", report, "-p", "no:cacheprovider"]
+  } else {
+    const runner = paths.join(filesPath.style(), scratch, "mercury_unittest_runner.py")
+    files.write(runner, UNITTEST_RUNNER_SOURCE)
+    command = [selection.command, runner, report, "run", root, ...sel]
+  }
+  const collected = spawnCollecting(command, root, pluginEnv(scratch))
+  const output = collected.output
+  const exitCode = collected.exitCode
+  const events = readNdjson(report)
+  let cases: TestCaseResult[] = []
+  let misses: NdjsonEvent[] = []
+  for (const e of events) {
+    if (e.id && (e.t == "collect-error" || (e.t == "case" && e.outcome))) {
+      cases.push({ id: e.id, outcome: caseOutcome(e), message: e.message ? e.message : null, file: e.file ? e.file : null, line: e.line, durationMs: e.durationMs })
+    } else if (e.t == "no-match" && e.id) {
+      misses.push(e)
+    }
+  }
+  const counts: TestCounts = { passed: cases.filter(c => c.outcome == "passed").length, failed: cases.filter(c => c.outcome == "failed").length, skipped: cases.filter(c => c.outcome == "skipped").length, errored: cases.filter(c => c.outcome == "errored").length }
+  const failures = cases.filter(c => c.outcome == "failed" || c.outcome == "errored").map(c => c.id)
+  const selectionLabel = opts.selectionLabel ?? (sel.length > 0 ? `nodes:${sel.join(",")}`.slice(0, 200) : "all")
+  const missWords = misses.slice(0, 2).map(m => m.message ?? `${m.id ?? "undefined"} not found`).join(" \u{b7} ")
+  const noMatchWords = cases.length == 0 ? (misses.length > 0 ? missWords : pythonNoMatchWords(framework, exitCode, output)) : null
+  const testFiles = selectionLabel == "all" && (noMatchWords != null || framework == "unittest") ? pythonProject.buildPythonProjectProfile(from).testFrameworks.testFiles : []
+  const uncollected = framework == "unittest" && noMatchWords == null && cases.length > 0 && selectionLabel == "all" ? uncollectedUnittestFiles(root, testFiles, [], cases.map(c => c.file ?? "").filter(f => f != "")) : []
+  const verdict: TestVerdict | null = noMatchWords != null ? (testFiles.length > 0 ? "zero-run" : "no-match") : uncollected.length > 0 ? "uncollected" : null
+  let verdictNote: string | null = null
+  if (verdict == "zero-run") {
+    verdictNote = zeroRunNote(from, framework, selection.command, testFiles, noMatchWords ?? "")
+  } else if (verdict == "uncollected") {
+    verdictNote = uncollectedNote(from, uncollected)
+  } else if (noMatchWords != null) {
+    verdictNote = `${selectionLabel == "all" ? "no test ran" : `no test matched ${selectionLabel}`} \u{2014} ${noMatchWords}`
+  } else if (misses.length > 0) {
+    verdictNote = `${misses.length} of the selection matched no test \u{2014} ${misses.slice(0, 3).map(m => `${m.id ?? "undefined"}: ${m.message ?? "not found"}`).join(" \u{b7} ")}`
+  } else if (cases.length == 0) {
+    verdictNote = `no structured case records arrived (exit ${exitCode == null ? "null" : String(exitCode)}) \u{2014} the run is EVIDENCE-FREE, treat as errored`
+  } else if (exitCode == 0 && failures.length > 0) {
+    verdictNote = "exit code 0 disagreed with recorded failures \u{2014} structured records win"
+  } else if (exitCode != 0 && exitCode != null && failures.length == 0 && counts.passed > 0) {
+    verdictNote = `exit ${exitCode} with no recorded failure \u{2014} inspect the output artifact`
+  }
+  let outputArtifactRef: string | null = null
+  if (output.length > OUTPUT_TAIL_LINES) {
+    const stored = artifactStore.storeArtifact({ scope: "test", name: id, content: output.join("\n"), kind: "test-output" })
+    if (stored.id != null) {
+      outputArtifactRef = `mercury://artifact/test/${stored.id}`
+    }
+  }
+  const passedIds = cases.filter(c => c.outcome == "passed").map(c => c.id)
+  opts.provenance?.cases(passedIds, failures)
+  let record: TestRunRecord = {
+    schema: 1,
+    id,
+    framework,
+    selection: selectionLabel,
+    command,
+    cwd: root,
+    interpreter: selection.command,
+    startedAt,
+    durationMs: clock.now() - startedAt,
+    counts,
+    cases: cases.slice(0, CASE_CAP),
+    casesTruncated: cases.length > CASE_CAP ? cases.length - CASE_CAP : null,
+    failures,
+    outputArtifactRef,
+    outputTail: output.slice(output.length > OUTPUT_TAIL_LINES ? output.length - OUTPUT_TAIL_LINES : 0),
+    exitCode,
+    verdict,
+    verdictNote,
+    owner: stamp.owner,
+    tree: stamp.tree,
+    sources: stamp.sources,
+    identities: namedCases(passedIds, failures)
+  }
+  try {
+    persistTestRun(root, record)
+  } catch (e: durablePublish.DurablePublishError) {
+    debugLog.logForDebugging(`pythonTests: run record persistence failed: ${e.message}`, "debug")
+    const note = `this test run could not be saved (${e.message}) \u{2014} rerunFailed and report will not see it`
+    record.verdictNote = record.verdictNote != null ? `${record.verdictNote} \u{b7} ${note}` : note
+  }
+  return { state: "ok", record }
+}
+
+function noMatchRerunNote(latest: TestRunRecord): string {
+  return `latest run ${latest.id} matched no test \u{2014} nothing to rerun; ${latest.verdictNote ?? `no test matched ${latest.selection}`}`
+}
+
+function rerunFailedTests(from: string, provenance: TestRunProvenance | null): RerunOutcome uses files, shell, clock, random, screen fails TestRecordFault {
+  const latest = latestRun(from)
+  if (latest == null) {
+    return { state: "nothing-to-rerun", note: "no recorded run yet \u{2014} run the suite first" }
+  }
+  if (latest.framework != "pytest" && latest.framework != "unittest") {
+    return { state: "unavailable", reason: `latest run ${latest.id} is a ${latest.framework} run, not a python run`, remedy: "rerun through the runner lane (the Test tool routes rerunFailed by record framework)" }
+  }
+  if (latest.verdict == "zero-run") {
+    return { state: "nothing-to-rerun", note: `latest run ${latest.id} ran 0 tests \u{2014} nothing to rerun; ${latest.verdictNote ?? "the whole suite ran nothing"}` }
+  }
+  if (latest.verdict == "no-match") {
+    return { state: "nothing-to-rerun", note: noMatchRerunNote(latest) }
+  }
+  if (latest.failures.length == 0) {
+    const skipped = latest.verdict == "uncollected" ? ` among the tests it ran; ${latest.verdictNote ?? "test files were not collected"}` : ""
+    return { state: "nothing-to-rerun", note: `latest run ${latest.id} had no failures${skipped} \u{2014} nothing to rerun` }
+  }
+  const framework: TestFramework = latest.framework == "pytest" ? "pytest" : "unittest"
+  const outcome = runPythonTests({ from, framework, selection: latest.failures, selectionLabel: "rerun-failed", provenance })
+  if (outcome.state == "ok") {
+    return { state: "ok", record: outcome.record }
+  }
+  return { state: "unavailable", reason: outcome.reason, remedy: outcome.remedy }
+}
+
+function buildDebugTestShim(nodeId: string, from: string, framework: TestFramework | null): DebugShim uses files, shell, clock, random {
+  const root = pythonProject.findPythonProjectRoot(from).root
+  const chosen = resolveFramework(from, framework)
+  if (chosen == "pytest" && !probePytest(from).available) {
+    return { state: "unavailable", reason: probePytest(from).detail, remedy: `${onShippedPython(from) ? PYTEST_NEEDS_PYTHON : "pip install pytest"}, or pass framework: "unittest"` }
+  }
+  const scratch = childSettle.scratchFolder("mercury-test-debug-")
+  const program = paths.join(filesPath.style(), scratch, "mercury_debug_test.py")
+  if (chosen == "pytest") {
+    files.write(program, `import sys\nimport pytest\nraise SystemExit(pytest.main([${json.stringify(nodeId)}, "-x", "-q", "-p", "no:cacheprovider"]))\n`)
+  } else {
+    files.write(program, `import sys\nsys.path.insert(0, ${json.stringify(root)})\nimport unittest\nunittest.main(module=None, argv=["mercury-debug-test", ${json.stringify(nodeId)}])\n`)
+  }
+  return { state: "ok", framework: chosen, program, cwd: root, note: `debug shim for ${nodeId} (${chosen}) \u{2014} launch via the python adapter; breakpoints bind in the real test files` }
+}
