@@ -49,14 +49,18 @@ function previewEdits(input: EditInput): Preview uses files, shell {
   return { edits: [{ old_string: input.old_string ?? "", new_string: input.new_string ?? "", replace_all: input.replace_all ?? false }], unreadable: "" }
 }
 
+function editSubtitle(path: string): string uses files, shell {
+  return target.isRemotePath(path) ? path : FilePermissionDialog.relativeSubtitle(path)
+}
+
 function editFacts(given: json.Value): FilePermissionDialog.FileFacts uses files, shell {
   const path = wirecore.text(given, "file_path")
   const input = json.parse<EditInput>(json.stringify(given)) catch {
-    return FilePermissionDialog.facts(path, "write", "Edit file", FilePermissionDialog.relativeSubtitle(path), FilePermissionDialog.question(`Do you want to make this edit to ${FilePermissionDialog.basename(path)}?`), { kind: "edit", path, hunks: [], lines: [], text: "" })
+    return { ...FilePermissionDialog.facts(path, "write", "Edit file", editSubtitle(path), FilePermissionDialog.question(`Do you want to make this edit to ${FilePermissionDialog.basename(path)}?`), { kind: "edit", path, hunks: [], lines: [], text: "" }), remotePath: target.isRemotePath(path) }
   }
   const preview = previewEdits(input)
   const body: FilePermissionDialog.FileBody = preview.unreadable != ""
     ? { kind: "warning", path, hunks: [], lines: [], text: preview.unreadable }
     : { kind: "edit", path, hunks: EditDiff.loadDiff(filesPath.expandPath(path, filesCwd.getCwd("")), preview.edits).hunks, lines: [], text: "" }
-  return FilePermissionDialog.facts(path, "write", "Edit file", FilePermissionDialog.relativeSubtitle(path), FilePermissionDialog.question(`Do you want to make this edit to ${FilePermissionDialog.basename(path)}?`), body)
+  return { ...FilePermissionDialog.facts(path, "write", "Edit file", editSubtitle(path), FilePermissionDialog.question(`Do you want to make this edit to ${FilePermissionDialog.basename(path)}?`), body), remotePath: target.isRemotePath(path) }
 }

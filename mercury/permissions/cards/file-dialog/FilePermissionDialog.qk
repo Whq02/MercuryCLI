@@ -1,6 +1,6 @@
 type FileBody = { kind: "write" | "lines" | "edit" | "text" | "note" | "notebook" | "warning", path: string, hunks: diff.StructuredPatchHunk[], lines: string[], text: string, notebook?: NotebookEditPermissionRequest.NotebookFacts }
 
-type FileFacts = { operation: string, title: string, subtitle: string, question: string, body: FileBody, session: permissionOptions.SessionOption | null, symlink: string }
+type FileFacts = { operation: string, title: string, subtitle: string, question: string, body: FileBody, session: permissionOptions.SessionOption | null, symlink: string, remotePath?: bool }
 
 const FOOTER_KEYS = "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} confirm \u{b7} esc cancel"
 const FRAME_COLUMNS = 2
@@ -136,5 +136,6 @@ function FilePermissionDialog(file: FileFacts, prompt: PermissionPrompt.State, c
   for (const row of PermissionPrompt.rows(prompt, choices, width, t)) {
     rows.push(row)
   }
-  return [...PermissionDialog.PermissionDialog(file.title, file.subtitle, crewmate, queue, mode, rows, columns), "", color.paint(footer(prompt, choices), theme.subtle)]
+  const subtitle = file.remotePath == true ? RemotePathSubtitle.RemotePathSubtitle(file.subtitle, width) : file.subtitle
+  return [...PermissionDialog.PermissionDialog(file.title, subtitle, crewmate, queue, mode, rows, columns), "", color.paint(footer(prompt, choices), theme.subtle)]
 }
