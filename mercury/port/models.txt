@@ -260,7 +260,7 @@ src/models/roads/slotSwitch.ts -> mercury/models/roads/slotSwitch.qk
 src/models/roads/anthropic/rateLimitMessages.ts -> mercury/models/roads/anthropic/rateLimitMessages.qk
 src/models/roads/anthropic/modelRefusal.ts -> mercury/models/roads/anthropic/modelRefusal.qk
 src/models/roads/anthropic/anthropicWorkspace.ts -> mercury/engine/requests/apiErrorRows.qk (folded: the fix words and their test)
-src/models/roads/xai/xaiLogin.ts -> mercury/models/roads/xai/xaiLogin.qk (the API key and the Grok device sign-in; the management key waits)
+src/models/roads/xai/xaiLogin.ts -> mercury/models/roads/xai/xaiLogin.qk
 src/models/roads/orcarouter/orcarouterLogin.ts -> mercury/models/roads/orcarouter/orcarouterLogin.qk
 src/models/roads/nous/nousUsageState.ts -> mercury/models/roads/nous/nousUsageState.qk
 src/models/roads/nous/nousCatalogue.ts -> mercury/models/roads/nous/nousCatalogue.qk
@@ -308,7 +308,7 @@ src/models/roads/anthropic/stream-core/keptReply.ts -> mercury/engine/requests/w
 src/models/roads/xai/xaiOauth.ts -> mercury/models/roads/xai/xaiOauth.qk (the tokens live in the secrets store, expiry and email in xai-auth.json)
 src/models/roads/xai/xaiAccounts.ts -> mercury/models/roads/xai/xaiAccounts.qk (the proxy's base and headers; the management key waits with xaiUsageState)
 src/models/roads/xai/xaiResponsesTransport.ts -> mercury/wires/responses.qk (family xai)
-src/models/sign-in/flow-cards/XaiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device way; its check count and the management key step wait)
+src/models/sign-in/flow-cards/XaiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device way, the API key and the management key step; the device card's check count waits)
 src/models/roads/xai/xaiUsageState.ts -> mercury/models/roads/xai/xaiUsageState.qk (the Grok subscription's pool; the management key's team usage waits)
 src/models/roads/provider-usage/xai.ts -> mercury/models/roads/provider-usage/providerUsageXai.qk (the subscription's view; the API key's figures wait with the management key)
 src/models/roads/anthropic/toolIds.ts -> mercury/wires/anthropic.qk (normalizeAnthropicToolIds)

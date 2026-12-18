@@ -51,6 +51,7 @@ function geminiLegs() uses files, shell, clock, secrets {
 function legs() uses files, shell, clock, secrets {
   SignInFlow.legged("meta", metaLogin.metaConnectRows(metaLogin.liveMetaConnectFacts(), clock.now()))
   geminiLegs()
+  SignInFlow.xaiKeyStanding(xaiAccounts.resolveXaiApiKey() != null)
 }
 
 door function begin(id: string, name: string, way: string, key: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
@@ -61,8 +62,14 @@ function storing(name: string, key: string, plan: string): int uses files, shell
   const card = loginFamilyRows.cardOf(name)
   const store = card?.store
   const storePlan = card?.storePlan
-  const outcome: compatRoadLogin.Stored = store != null ? store(key.trim()) : storePlan != null ? storePlan(key.trim(), plan) : { ok: false, stored: false, receipt: "" }
+  const outcome: compatRoadLogin.Stored = name == "xai" && plan == "management" ? xaiLogin.storeXaiManagementKeyLogin(key.trim()) : store != null ? store(key.trim()) : storePlan != null ? storePlan(key.trim(), plan) : { ok: false, stored: false, receipt: "" }
   SignInFlow.stored(outcome, states(), slots())
+  const page = SignInFlow.pageWanted()
+  if (page != "" && authCodeListener.openBrowser(page)) {
+    SignInFlow.pageOpened(page)
+  } else if (page != "") {
+    SignInFlow.pageMissed(page)
+  }
   legs()
   chat.repaint(clock.now())
   return outcome.ok ? 0 : 1

@@ -22,6 +22,30 @@ function storeXaiApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, 
   return { ok: true, stored: true, receipt: `xAI API key stored (auth-scoped, mode 600) \u{b7} ${note}. Requests use api.x.ai under usage-based billing.${shadow}` }
 }
 
+function storeXaiManagementKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const key = typed.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: "Paste an xAI management key, or leave it blank to skip." }
+  }
+  const apiKey = xaiAccounts.resolveXaiApiKey()?.key
+  if (apiKey == null) {
+    return { ok: false, stored: false, receipt: "Add the xAI API key first \u{2014} its metadata identifies the team whose usage is read." }
+  }
+  const probe = xaiUsageState.fetchXaiUsage(apiKey ?? "", key, clock.now())
+  const failure = probe.failure
+  if (probe.state == "failed" && failure != null && failure.kind == "refused") {
+    return { ok: false, stored: false, receipt: `${xaiUsageState.xaiUsageFailureWords(failure)} \u{2014} management key not stored.` }
+  }
+  const safe = (message: string): string => message.split(key).join("[redacted]").split(apiKey ?? "").join("[redacted]")
+  const trouble = signin.kept("xai-management", key)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the management key: ${safe(trouble)}` }
+  }
+  const note = probe.state == "confirmed" || failure == null ? "team usage confirmed" : `UNVERIFIED \u{2014} ${xaiUsageState.xaiUsageFailureWords(failure)}`
+  const shadow = signin.shadowOf(["XAI_MANAGEMENT_API_KEY"]) != "" ? " (XAI_MANAGEMENT_API_KEY is set and overrides this stored key.)" : ""
+  return { ok: true, stored: true, receipt: `xAI management key stored (auth-scoped, mode 600) \u{b7} ${note}. /usage reads the team meter.${shadow}` }
+}
+
 const XAI_CONNECT_STOPPED_RECEIPT = "Grok sign-in cancelled \u{2014} an approval already in flight still lands; /accounts shows and removes it."
 const XAI_CONNECT_TITLE = "Connect Grok (device code)"
 const XAI_LATE_RECEIPT = "Grok sign-in completed after cancel \u{2014} the approved grant is stored; /accounts removes it."

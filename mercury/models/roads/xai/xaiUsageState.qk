@@ -8,6 +8,16 @@ type Period = { type: string, startMs?: int, endMs?: int }
 
 type XaiSubscriptionCredits = { observedAtMs: int, usedPercent?: float, period?: Period, prepaidBalanceUsd?: float, tier?: string }
 
+type Cycle = { year: int, month: int }
+
+type XaiObservedUsage = { observedAtMs: int, prepaidBalanceUsd: float, cycle: Cycle, usageUsd: float, partial: bool, postpaidInvoiceUsd?: float, postpaidLimitUsd?: float }
+
+type XaiUsageProbe = { state: "confirmed" | "failed", usage: XaiObservedUsage | null, failure: XaiUsageFailure | null }
+
+type UsageRead = { body: json.Value, failure: XaiUsageFailure | null }
+
+type Series = { usd: float, partial: bool }
+
 type Observed = { credits: XaiSubscriptionCredits | null, failure: XaiUsageFailure | null }
 
 let poolObserved: XaiSubscriptionCredits | null = null
@@ -190,4 +200,184 @@ function refreshXaiSubscriptionCredits(reason: anthropicUsageState.Reason): bool
   }
   settled(poolRead(clock.now()))
   return true
+}
+
+function digitsOnly(text: string): bool {
+  const body = text.startsWith("-") ? text.slice(1) : text
+  return body != "" && body.split("").every(c => c >= "0" && c <= "9")
+}
+
+function centsOf(value: json.Value): float | null {
+  if (value == null || value.kind != "string" || !digitsOnly(value.string)) {
+    return null
+  }
+  const whole = parseInt(value.string)
+  if (whole == null) {
+    return null
+  }
+  const n: float = whole ?? 0
+  return n / 100.0
+}
+
+function decodeXaiPrepaidBalance(body: json.Value): float | null {
+  const total = centsOf(wirecore.at(wirecore.at(body, "total"), "val"))
+  return total == null ? null : 0.0 - (total ?? 0.0)
+}
+
+function numberOf(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    const n: float = value.int
+    return n
+  }
+  return value.kind == "decimal" ? float(value.literal) : null
+}
+
+function stampReads(text: string): bool {
+  try {
+    dates.parse(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function decodeXaiUsageSeries(body: json.Value): Series | null {
+  const series = wirecore.at(body, "timeSeries")
+  const reached = wirecore.at(body, "limitReached")
+  if (series == null || series.kind != "list" || reached == null || reached.kind != "bool") {
+    return null
+  }
+  let usd = 0.0
+  for (const each of series.list) {
+    const points = wirecore.at(each, "dataPoints")
+    if (points == null || points.kind != "list") {
+      return null
+    }
+    for (const point of points.list) {
+      const stamp = wirecore.at(point, "timestamp")
+      if (stamp == null || stamp.kind != "string" || !stampReads(stamp.string)) {
+        return null
+      }
+      const values = wirecore.at(point, "values")
+      const value = values != null && values.kind == "list" && values.list.length == 1 ? numberOf(values.list[0]) : null
+      if (value == null) {
+        return null
+      }
+      usd += value ?? 0.0
+    }
+  }
+  return { usd, partial: reached.bool }
+}
+
+function decodeCycle(value: json.Value): Cycle | null {
+  const year = wirecore.at(value, "year")
+  const month = wirecore.at(value, "month")
+  if (year == null || year.kind != "int" || month == null || month.kind != "int" || year.int < 1970 || year.int > 9999 || month.int < 1 || month.int > 12) {
+    return null
+  }
+  return { year: year.int, month: month.int }
+}
+
+function utcStamp(ms: int): string {
+  const text = dates.format(ms) ?? ""
+  return text.slice(0, 19).split("T").join(" ")
+}
+
+function xaiUsageRequest(cycle: Cycle, nowMs: int): string | null {
+  const start = dates.stamp(cycle.year, cycle.month, 1, 0, 0)
+  const end = min(nowMs, cycle.month == 12 ? dates.stamp(cycle.year + 1, 1, 1, 0, 0) : dates.stamp(cycle.year, cycle.month + 1, 1, 0, 0))
+  if (end <= start) {
+    return null
+  }
+  return `{"analyticsRequest":{"timeRange":{"startTime":${wirecore.quote(utcStamp(start))},"endTime":${wirecore.quote(utcStamp(end))},"timezone":"Etc/GMT"},"timeUnit":"TIME_UNIT_DAY","values":[{"name":"usd","aggregation":"AGGREGATION_SUM"}],"groupBy":[],"filters":[]}}`
+}
+
+function usageRead(url: string, key: string, body: string, endpoint: "inference" | "management", now: int, apiKey: string, managementKey: string): UsageRead uses shell, network {
+  let headers: Map<string, string> = { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
+  if (body != "") {
+    headers.set("content-type", "application/json")
+  }
+  const answer = fetchDeadline.fetchWithProviderDeadline("xai", POOL_READ_DEADLINE_MS, body == "" ? "GET" : "POST", url, headers, body)
+  if (answer.status == 0) {
+    return { body: null, failure: { atMs: now, kind: "unreachable", endpoint } }
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    const words = catalogueBody.serviceWordsOf(wirecore.parse(answer.body))
+    const refused = answer.status == 401 || answer.status == 403 || (answer.status == 400 && catalogueBody.wordsNameTheKey(words))
+    let said = words.message ?? words.code
+    for (const secret of [apiKey, managementKey]) {
+      if (secret != "" && said != null) {
+        said = (said ?? "").split(secret).join("[redacted]")
+      }
+    }
+    return { body: null, failure: { atMs: now, kind: refused ? "refused" : "unreachable", endpoint, status: answer.status, said } }
+  }
+  const parsed = wirecore.parse(answer.body)
+  return parsed == null ? { body: null, failure: { atMs: now, kind: "invalid", endpoint } } : { body: parsed, failure: null }
+}
+
+function fetchXaiUsage(apiKey: string, managementKey: string, now: int): XaiUsageProbe uses shell, network {
+  const failed = (failure: XaiUsageFailure): XaiUsageProbe => ({ state: "failed", usage: null, failure })
+  const invalid = (endpoint: "inference" | "management"): XaiUsageProbe => failed({ atMs: now, kind: "invalid", endpoint })
+  const metadata = usageRead(`${xaiAccounts.xaiApiBase()}/api-key`, apiKey, "", "inference", now, apiKey, managementKey)
+  const refused = metadata.failure
+  if (refused != null) {
+    return failed(refused)
+  }
+  const teamId = wirecore.text(metadata.body, "team_id").trim()
+  if (teamId == "") {
+    return invalid("inference")
+  }
+  const base = `${xaiAccounts.xaiManagementBase()}/v1/billing/teams/${webUrl.encodeURIComponent(teamId)}`
+  const balanceRead = usageRead(`${base}/prepaid/balance`, managementKey, "", "management", now, apiKey, managementKey)
+  const balanceFailure = balanceRead.failure
+  if (balanceFailure != null) {
+    return failed(balanceFailure)
+  }
+  const balance = decodeXaiPrepaidBalance(balanceRead.body)
+  if (balance == null) {
+    return invalid("management")
+  }
+  const previewRead = usageRead(`${base}/postpaid/invoice/preview`, managementKey, "", "management", now, apiKey, managementKey)
+  const previewFailure = previewRead.failure
+  if (previewFailure != null) {
+    return failed(previewFailure)
+  }
+  const preview = previewRead.body
+  const cycle = decodeCycle(wirecore.at(preview, "billingCycle"))
+  if (cycle == null) {
+    return invalid("management")
+  }
+  const invoiceUsd = centsOf(wirecore.at(wirecore.at(preview, "coreInvoice"), "amountAfterVat"))
+  const previewLimit = centsOf(wirecore.at(preview, "effectiveSpendingLimit"))
+  let postpaidLimitUsd: float | null = null
+  if (previewLimit != null && (previewLimit ?? 0.0) > 0.0) {
+    const limitsRead = usageRead(`${base}/postpaid/spending-limits`, managementKey, "", "management", now, apiKey, managementKey)
+    const limitsFailure = limitsRead.failure
+    if (limitsFailure != null) {
+      return failed(limitsFailure)
+    }
+    postpaidLimitUsd = centsOf(wirecore.at(wirecore.at(wirecore.at(limitsRead.body, "spendingLimits"), "effectiveSl"), "val"))
+    if (postpaidLimitUsd == null) {
+      return invalid("management")
+    }
+  }
+  const request = xaiUsageRequest(cycle, now)
+  if (request == null) {
+    return invalid("management")
+  }
+  const seriesRead = usageRead(`${base}/usage`, managementKey, request ?? "", "management", now, apiKey, managementKey)
+  const seriesFailure = seriesRead.failure
+  if (seriesFailure != null) {
+    return failed(seriesFailure)
+  }
+  const series = decodeXaiUsageSeries(seriesRead.body)
+  if (series == null) {
+    return invalid("management")
+  }
+  const keepsInvoice = invoiceUsd != null && (previewLimit == null || (previewLimit ?? 0.0) > 0.0 || (invoiceUsd ?? 0.0) > 0.0)
+  return { state: "confirmed", usage: { observedAtMs: now, prepaidBalanceUsd: balance ?? 0.0, cycle, usageUsd: series.usd, partial: series.partial, postpaidInvoiceUsd: keepsInvoice ? invoiceUsd : null, postpaidLimitUsd }, failure: null }
 }
