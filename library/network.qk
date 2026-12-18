@@ -397,7 +397,7 @@ function dial(at: Target, r: Request, whole: bool): Held uses network fails Unre
   }
   if (!at.secure) {
     if (httpwire.frame(`${at.host}:${at.port}`, r.method, at.path, headers, body) == null) {
-      fail Untrusted { host: at.host, reason: refusal(r.method, at.path) }
+      fail Untrusted { host: at.host, reason: refusal(`${at.host}:${at.port}`, r.method, at.path, headers) }
     }
     let c = loophttp.reach(at.host, at.port, r.method, at.path, headers, body, limit)
     c.raw = true
@@ -410,7 +410,7 @@ function dial(at: Target, r: Request, whole: bool): Held uses network fails Unre
   }
   const message = httpwire.frame(at.port == 443 ? at.host : `${at.host}:${at.port}`, r.method, at.path, headers, body)
   if (message == null) {
-    fail Untrusted { host: at.host, reason: refusal(r.method, at.path) }
+    fail Untrusted { host: at.host, reason: refusal(at.port == 443 ? at.host : `${at.host}:${at.port}`, r.method, at.path, headers) }
   }
   if (at.bare) {
     network.close(tunnel.open(at.host, at.port, connect))
@@ -525,8 +525,8 @@ function target(url: string): Target fails Unreachable | Untrusted {
   return { secure, host, port, path, bare }
 }
 
-function refusal(method: string, path: string): string {
-  return `HTTP/1.1 cannot carry this ${method} ${path}: write the method in capitals and leave Host, Content-Length, Transfer-Encoding and Connection to the library`
+function refusal(authority: string, method: string, path: string, headers: Map<string, string>): string {
+  return `HTTP/1.1 cannot carry this ${method} ${path}: ${httpwire.objection(authority, method, path, headers)}`
 }
 
 function timeout(r: Request): int {
