@@ -14,7 +14,7 @@ const BOARD = 500
 
 type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: makeRequest.Turning }
 
-type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
+type Chatting = { target: route.Target, selector: string, allowed: bool, kept: transcriptEntries.Kept, status: int, pending: dialog.Part | null, effort: string }
 
 type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: useComposerSubmit.Line[], closing: bool, stopping: bool, backgrounding: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, stashed: bool, imaging: Imaging | null, clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null }
 
@@ -252,7 +252,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       if (step == "end") {
         return 1
       }
-      const asking = conversation.tailed(request, session.rules)
+      const asking = operatorRules.tailed(request, session.rules)
       const reply = session.crew.name == crew.LEAD ? provider.ask(target, asking) : provider.receive(target, asking, false)
       const fault = reply.fault
       if (fault != null) {
@@ -341,14 +341,14 @@ function offered(chatting: Chatting): dialog.Request uses shell, random {
 }
 
 function joined(record: string, selector: string) uses files, shell, clock {
-  const past = conversation.past(record)
+  const past = transcriptReader.past(record)
   processState.switchSession(transcriptsPaths.sessionIdOf(record) ?? processState.sessionIdFor(`${record}#${past.began}`))
-  const lines = past.history.length > 0 ? conversation.sent(record) : []
+  const lines = past.history.length > 0 ? transcriptReader.sent(record) : []
   lineage.join(record, past.began, selector, past.history.length > 0, lines.length > 0 ? lines[lines.length - 1] : "", clock.now())
 }
 
 function left(record: string, status: int) uses files, clock {
-  lineage.close(status, conversation.past(record).title, clock.now())
+  lineage.close(status, transcriptReader.past(record).title, clock.now())
 }
 
 function once(target: route.Target, selector: string, allowCommands: bool, text: string): int uses files, shell, screen, network, clock, random, secrets {
@@ -369,9 +369,9 @@ function written(line: string): bool {
 
 function turn(target: route.Target, selector: string, allowed: bool, before: string, begun: string): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
   let request = briefed(selector)
-  const past = conversation.recall(before)
-  const note: conversation.Begin = json.parse(begun)
-  let session: Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed), rules: conversation.block(past.rules), fold: makeRequest.recalled(past, note.turn) }
+  const past = transcriptsFold.recall(before)
+  const note: transcriptEntries.Begin = json.parse(begun)
+  let session: Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed), rules: operatorRules.block(past.rules), fold: makeRequest.recalled(past, note.turn) }
   request.history = past.history
   request.effort = note.effort ?? ""
   let status = 0
@@ -393,11 +393,11 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
       }
     }
   }
-  return [...session.fold.notes, conversation.ended(note.turn, status, request.history.slice(session.fold.recorded), session.user, session.model)].join("\n")
+  return [...session.fold.notes, transcriptsWriter.ended(note.turn, status, request.history.slice(session.fold.recorded), session.user, session.model)].join("\n")
 }
 
 function single(target: route.Target, selector: string, allowCommands: bool, text: string, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets {
-  const opened = conversation.open(target, selector, allowCommands, record, setting)
+  const opened = conversationRecovery.open(target, selector, allowCommands, record, setting)
   if (opened == null) {
     return 70
   }
@@ -409,14 +409,14 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
   crew.attach(record)
   joined(record, selector)
   lineage.asked(text, clock.now())
-  const kept = conversation.run(target, selector, allowCommands, opened, text, [dialog.text(text)])
+  const kept = startTurn.run(target, selector, allowCommands, opened, text, [dialog.text(text)])
   crew.close()
   left(record, kept == null ? 70 : kept.status)
   return kept == null ? 70 : kept.status
 }
 
 function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets, memory {
-  const opened = conversation.open(target, selector, allowCommands, record, setting)
+  const opened = conversationRecovery.open(target, selector, allowCommands, record, setting)
   if (opened == null) {
     return 70
   }
@@ -468,7 +468,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
   promptHistory.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   promptDraft.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   dressed(fresh(chatting, allowCommands), clock.now())
-  entitled(conversation.past(chatting.kept.record).title)
+  entitled(transcriptReader.past(chatting.kept.record).title)
   watch()
   follow()
   index()
@@ -514,7 +514,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
       screen.error(end())
       return 70
     }
-    const history = conversation.history(chatting.kept.record)
+    const history = transcriptReader.history(chatting.kept.record)
     gauged(TokenWarning.ofConversation(history, chatting.selector))
     settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
   }
@@ -713,7 +713,7 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
     }
   } else if (line == "/speak" || line.startsWith("/speak ")) {
     try {
-      note(voice.speak(target, voice.last(conversation.history(chatting.kept.record)), line.length <= 7 ? "" : line.slice(7, line.length)))
+      note(voice.speak(target, voice.last(transcriptReader.history(chatting.kept.record)), line.length <= 7 ? "" : line.slice(7, line.length)))
       chatting.status = 0
     } catch (e: tools.Refused) {
       note(visible(e.why))
@@ -739,7 +739,7 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
 function sent(target: route.Target, selector: string, allowCommands: bool, mut chatting: Chatting, line: string, parts: dialog.Part[]): bool uses files, shell, screen, network, clock, random, secrets {
   let kept = chatting.kept
   kept.effort = modelEffort.resolveEffortTruth(target, chatting.effort).wire
-  const next = conversation.run(target, selector, allowCommands, kept, line, parts)
+  const next = startTurn.run(target, selector, allowCommands, kept, line, parts)
   if (next == null) {
     return false
   }
@@ -764,11 +764,11 @@ function fresh(chatting: Chatting, allowCommands: bool): AppStateStore.AppState 
   state.branch = branch()
   state.permissionMode = allowCommands ? "sovereign" : "default"
   state.sovereignAvailable = allowCommands
-  const past = conversation.past(record)
+  const past = transcriptReader.past(record)
   state.history = past.history
   state.fold = past.fold
   state.tokenWarning = TokenWarning.ofConversation(past.history, selector)
-  state.sent = conversation.sent(record).filter(line => !crew.posted(line))
+  state.sent = transcriptReader.sent(record).filter(line => !crew.posted(line))
   state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
   state.composer.hasUsedStash = globalConfig.hasUsedStash()
   state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftSync(promptDraft.owner()))
@@ -1240,7 +1240,7 @@ door function failed(text: string) uses screen {
   }
 }
 
-door function renewed(past: conversation.Past, usage: providerUsage.ActiveSourceUsage, now: int) uses screen {
+door function renewed(past: transcriptEntries.Past, usage: providerUsage.ActiveSourceUsage, now: int) uses screen {
   if (app != null) {
     app.state.messages = Messages.start()
     app.state.notices = []
@@ -1262,7 +1262,7 @@ door function working(label: string, now: int) {
   }
 }
 
-door function compacted(history: dialog.Turn[], fold: conversation.Fold, now: int) {
+door function compacted(history: dialog.Turn[], fold: foldResult.Fold, now: int) {
   if (app != null) {
     const began = app.state.live.began
     app.state.messages = Messages.start()

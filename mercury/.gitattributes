@@ -5,3 +5,5 @@ routetable.qk merge=union
 commands/catalogue/commandList.qk merge=union
 screen/app-state/AppStateStore.qk merge=union
 screen/settings/popupBodies.qk merge=union
+sessions/transcripts/transcriptEntries.qk merge=union
+sessions/transcripts/transcriptsFold.qk merge=union

@@ -8,6 +8,8 @@ type PruneTrigger = { pressure: bool, supersededOnly: bool, minimumTokensSaved: 
 
 type Replacement = { id: string, text: string }
 
+type Replaced = { turn: int, part: int, id: string, text: string }
+
 type Projected = {
   messages: dialog.Turn[],
   cleared: int,
@@ -15,7 +17,7 @@ type Projected = {
   gapMinutes: int,
   clearedReadPaths: string[],
   clearedIds: string[],
-  replacements: conversation.Replaced[],
+  replacements: Replaced[],
   firstModifiedIndex: int
 }
 
@@ -202,7 +204,7 @@ function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigge
   let firstModifiedIndex = -1
   let clearedIds: string[] = []
   let clearedReadPaths: string[] = []
-  let replacements: conversation.Replaced[] = []
+  let replacements: Replaced[] = []
   let nextMessages: dialog.Turn[] = []
   for (let msgIndex = 0; msgIndex < messages.length; msgIndex += 1) {
     const message = messages[msgIndex]
@@ -263,4 +265,38 @@ function pruneMessages(messages: dialog.Turn[], mainThread: bool, trigger: Prune
     foldWarningSuppression.suppressFoldWarning()
   }
   return projected
+}
+
+function pruneNote(at: int, replacements: Replaced[]): string {
+  return json.stringify({ kind: "prune", at, replacements })
+}
+
+function pruned(history: dialog.Turn[], replacements: Replaced[]): dialog.Turn[] {
+  let first = history.length
+  let texts: Map<string, string> = new Map()
+  for (const each of replacements) {
+    if (each.turn >= 0 && each.turn < history.length && each.part >= 0 && each.part < history[each.turn].parts.length) {
+      const part = history[each.turn].parts[each.part]
+      if (part.kind == "result" && part.id == each.id) {
+        texts.set(`${each.turn}:${each.part}`, each.text)
+        first = min(first, each.turn)
+      }
+    }
+  }
+  let out: dialog.Turn[] = []
+  for (let at = 0; at < history.length; at += 1) {
+    const turn = history[at]
+    if (at < first) {
+      out.push(turn)
+      continue
+    }
+    let parts: dialog.Part[] = []
+    for (let index = 0; index < turn.parts.length; index += 1) {
+      const part = turn.parts[index]
+      const text = texts.get(`${at}:${index}`)
+      parts.push(part.kind == "result" && text != null ? dialog.result(part.id, text, part.failed) : part)
+    }
+    out.push(verbatimTail.withoutThinking({ ...turn, parts }))
+  }
+  return out
 }

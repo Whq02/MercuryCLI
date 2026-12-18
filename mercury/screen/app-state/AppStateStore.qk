@@ -16,7 +16,7 @@ type AppState = {
   status: string,
   now: int,
   history: dialog.Turn[],
-  fold: conversation.Fold | null,
+  fold: foldResult.Fold | null,
   folding: foldStatus.FoldStatus | null,
   tokenWarning: TokenWarning.Line | null,
   sent: string[],

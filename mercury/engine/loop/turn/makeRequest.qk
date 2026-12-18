@@ -7,8 +7,8 @@ type Turning = {
   advance: foldPolicy.FoldPolicyState,
   entries: foldEntries.Entry[],
   now: string,
-  rules: conversation.Rule[],
-  asked: conversation.Asked[],
+  rules: operatorRules.Rule[],
+  asked: transcriptEntries.Asked[],
   openerAt: int,
   recorded: int,
   turn: int,
@@ -21,7 +21,7 @@ function unrecorded(): Turning {
   return { tracking: null, episode: overflowRecovery.freshOverflowEpisode(), pending: null, advance: { lastFiredTurn: null, rearmed: true }, entries: [], now: "", rules: [], asked: [], openerAt: -1, recorded: 0, turn: 0, notes: [] }
 }
 
-function recalled(past: conversation.Past, turn: int): Turning {
+function recalled(past: transcriptEntries.Past, turn: int): Turning {
   return { ...unrecorded(), entries: past.entries, now: past.now, rules: past.rules, asked: past.asked, recorded: past.history.length, turn }
 }
 
@@ -39,7 +39,7 @@ function opened(mut session: chat.Session, history: dialog.Turn[]) {
 
 function flush(request: dialog.Request, mut session: chat.Session, upTo: int) {
   if (session.fold.turn > 0 && upTo > session.fold.recorded) {
-    session.fold.notes.push(conversation.partNote(session.fold.turn, request.history.slice(session.fold.recorded, upTo), session.user, session.model))
+    session.fold.notes.push(transcriptsWriter.partNote(session.fold.turn, request.history.slice(session.fold.recorded, upTo), session.user, session.model))
   }
   session.fold.recorded = max(session.fold.recorded, upTo)
 }
@@ -80,7 +80,7 @@ function planContext(mut request: dialog.Request, mut session: chat.Session, hea
   if (projected != null) {
     flush(request, session, head)
     if (session.fold.turn > 0) {
-      session.fold.notes.push(conversation.pruneNote(now, projected.replacements))
+      session.fold.notes.push(pruneToolResults.pruneNote(now, projected.replacements))
     }
     request.history = projected.messages
     freed = projected.tokensSaved
@@ -97,16 +97,16 @@ function landed(mut request: dialog.Request, mut session: chat.Session, result: 
   flush(request, session, head)
   let history = result.history
   let entries = result.entries
-  let lines = [conversation.foldNote(now, result)]
+  let lines = [foldResult.foldNote(now, result)]
   const rules = result.rules
   if (rules != null) {
-    lines.push(conversation.rulesNote(now, rules))
+    lines.push(operatorRules.rulesNote(now, rules))
     session.fold.rules = rules
-    session.rules = conversation.block(rules)
+    session.rules = operatorRules.block(rules)
   }
   const merged = foldConversation.mergedEntries(target, request, entries, seated)
   if (merged != "") {
-    lines.push(conversation.mergeNote(clock.now(), merged))
+    lines.push(foldResult.mergeNote(clock.now(), merged))
     entries = [{ from: entries[0].from, to: entries[1].to, text: merged }, ...entries.slice(2)]
     history = [{ ...history[0], parts: [dialog.text(foldEntries.recap(entries, result.now, result.closes)), ...history[0].parts.slice(1)] }, ...history.slice(1)]
   }

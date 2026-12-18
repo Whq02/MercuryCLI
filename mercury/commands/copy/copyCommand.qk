@@ -85,7 +85,7 @@ function copied(text: string, system: string): string uses shell, screen {
 }
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen {
-  const replies = collectReplies(conversation.history(chatting.kept.record))
+  const replies = collectReplies(transcriptReader.history(chatting.kept.record))
   const trimmed = args.trim()
   let text = ""
   if (trimmed == "code") {

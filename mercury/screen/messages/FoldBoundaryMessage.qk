@@ -1,6 +1,6 @@
 const ROUND_REASONS = [["available-rounds", "all there were"], ["request-budget", "the request budget"], ["no-room", "no room left for a turn"], ["no-complete-tail", "no complete round"], ["disabled", "tail disabled"]]
 
-function roundWords(fold: conversation.Fold): string {
+function roundWords(fold: foldResult.Fold): string {
   let why = fold.reason
   if (fold.reason == "tail-budget") {
     why = `${textFormat.formatTokens(fold.tail)} of ${textFormat.formatTokens(fold.budget)} tokens`
@@ -20,7 +20,7 @@ function roundWords(fold: conversation.Fold): string {
   return `last ${fold.rounds} round${fold.rounds == 1 ? "" : "s"}${fold.turnAsk ? " and the turn's opening message" : ""} ${whole} (${why})`
 }
 
-function foldReceiptWords(fold: conversation.Fold, landing: int): string[] {
+function foldReceiptWords(fold: foldResult.Fold, landing: int): string[] {
   if (fold.reason == "") {
     return []
   }
@@ -37,7 +37,7 @@ function foldReceiptWords(fold: conversation.Fold, landing: int): string[] {
   return words
 }
 
-function FoldBoundaryMessage(summary: string, fold: conversation.Fold | null, landing: int, expanded: bool, width: int): string[] {
+function FoldBoundaryMessage(summary: string, fold: foldResult.Fold | null, landing: int, expanded: bool, width: int): string[] {
   const dim = ThemedText.dim()
   let words: string[] = []
   if (fold != null) {

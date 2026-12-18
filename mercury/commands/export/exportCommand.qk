@@ -235,7 +235,7 @@ function sessionName(record: string): string {
 
 function content(chatting: chat.Chatting, asJson: bool): string | null uses files, shell {
   const cwd = shell.env("PWD") ?? "."
-  const document = transcriptExport(conversation.history(chatting.kept.record), sessionName(chatting.kept.record), cwd, chatting.selector) catch {
+  const document = transcriptExport(transcriptReader.history(chatting.kept.record), sessionName(chatting.kept.record), cwd, chatting.selector) catch {
     return null
   }
   return asJson ? `${indented(json.stringify(document))}\n` : transcriptExportText(document)
@@ -287,7 +287,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     return "done"
   }
   if (trimmed == "") {
-    const suggested = defaultFilename(conversation.history(chatting.kept.record), localtime.local(localtime.load(), clock.now())) catch {
+    const suggested = defaultFilename(transcriptReader.history(chatting.kept.record), localtime.local(localtime.load(), clock.now())) catch {
       return "done"
     }
     const stats = `${text == "" ? 0 : text.split("\n").length} lines \u{b7} ${formatByteSize(text.length)}`

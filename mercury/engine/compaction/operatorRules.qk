@@ -1,3 +1,5 @@
+type Rule = { text: string, said: int }
+
 function normal(text: string): string {
   let words: string[] = []
   for (const line of text.split("\n")) {
@@ -39,10 +41,10 @@ function holding(messages: string[], line: string): int {
   return count
 }
 
-function checked(offered: string[], previous: conversation.Rule[], history: dialog.Turn[], folded: int): conversation.Rule[] {
+function checked(offered: string[], previous: Rule[], history: dialog.Turn[], folded: int): Rule[] {
   const head = ownMessages(history.slice(0, folded))
   const whole = ownMessages(history)
-  let rules: conversation.Rule[] = []
+  let rules: Rule[] = []
   for (const raw of offered) {
     const line = normal(raw)
     if (line == "" || rules.some(rule => rule.text == line)) {
@@ -60,4 +62,25 @@ function checked(offered: string[], previous: conversation.Rule[], history: dial
     rules.push({ text: line, said: max(0, before) + holding(head, line) })
   }
   return rules
+}
+
+function rulesNote(at: int, rules: Rule[]): string {
+  return json.stringify({ kind: "rules", at, rules })
+}
+
+function ruled(kept: transcriptEntries.Kept, at: int, rules: Rule[]): bool uses files, screen {
+  return transcriptsWriter.keep(kept.record, rulesNote(at, rules))
+}
+
+function block(rules: Rule[]): string {
+  return rules.length == 0 ? "" : prompts.rulesBlock(rules.map(rule => prompts.ruleLine(rule.text, rule.said)))
+}
+
+function tailed(request: dialog.Request, rules: string): dialog.Request {
+  const count = request.history.length
+  if (rules == "" || count == 0 || request.history[count - 1].role != "user") {
+    return request
+  }
+  const last = request.history[count - 1]
+  return { ...request, history: [...request.history.slice(0, count - 1), { ...last, parts: [...last.parts, dialog.text(rules)] }] }
 }

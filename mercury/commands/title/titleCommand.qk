@@ -43,7 +43,7 @@ function generateSessionTitle(description: string, chatting: chat.Chatting): str
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   let title = args.trim()
   if (title == "") {
-    const history = conversation.history(chatting.kept.record)
+    const history = transcriptReader.history(chatting.kept.record)
     chat.working("", clock.now())
     const generated = generateSessionTitle(extractConversationText(history), chatting)
     chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
@@ -53,7 +53,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     }
     title = generated
   }
-  if (!conversation.titled(chatting.kept, clock.now(), title)) {
+  if (!transcriptsWriter.titled(chatting.kept, clock.now(), title)) {
     chatting.status = 1
     return "done"
   }

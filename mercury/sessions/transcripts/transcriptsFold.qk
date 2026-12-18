@@ -1,0 +1,20 @@
+function recall(before: string): transcriptEntries.Past fails json.BadJson | json.Mismatch {
+  let past = transcriptEntries.empty()
+  for (const text of before.split("\n")) {
+    if (text != "") {
+      const note: transcriptEntries.Note = json.parse(text)
+      switch (note.kind) {
+        case "end": transcriptReader.took(past, note.turn, note.turns, note.user, note.model)
+        case "part": transcriptReader.took(past, note.turn, note.turns, note.user, note.model)
+        case "prune": past.history = pruneToolResults.pruned(past.history, note.replacements)
+        case "lost": past.history.push({ role: "user", parts: [dialog.text(prompts.lost(note.line))] })
+        case "clear": past = { ...transcriptEntries.empty(), began: note.at }
+        case "fold": foldResult.recalled(past, note)
+        case "merge": foldResult.rejoined(past, note.text)
+        case "title": past.title = note.title
+        case "rules": past.rules = note.rules
+      }
+    }
+  }
+  return past
+}

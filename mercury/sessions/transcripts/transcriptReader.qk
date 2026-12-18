@@ -1,0 +1,115 @@
+function read(record: string): transcriptEntries.Read | null uses files, screen {
+  let found: string | null = ""
+  try {
+    found = files.notes(record)
+  } catch (e: NotFound) {
+    chat.say(`cannot open the record: the folder for ${record} does not exist`)
+    return null
+  } catch (e: Denied) {
+    chat.say("cannot open the record")
+    return null
+  }
+  let text = ""
+  if (found == null) {
+    const older = transcriptsWriter.aside(record, "older") catch (e) {
+      chat.say("cannot open the record")
+      return null
+    }
+    chat.say(`The record ${record} was kept as a job's record, by an older mercury or another program, and this build cannot read its turns. It is kept as ${older}, and this chat starts afresh. If that chat was in a turn, the turn was interrupted: its outcome is unknown and nothing was repeated.`)
+  } else {
+    text = found
+  }
+  if (text == "") {
+    text = "{\"kind\":\"chat\"}\n"
+    if (!transcriptsWriter.keep(record, "{\"kind\":\"chat\"}")) {
+      return null
+    }
+  }
+  let read: transcriptEntries.Read = { text: text, turn: 0, status: 0, last: "", begun: "", start: 0 }
+  let line = ""
+  let at = 0
+  for (const each of text.split("\n")) {
+    if (each != "") {
+      const note: transcriptEntries.Note = json.parse(each) catch (e) {
+        chat.say(`record: ${record} is damaged`)
+        return null
+      }
+      switch (note.kind) {
+        case "begin":
+          read.begun = each
+          read.start = at
+          line = note.line
+        case "end":
+          read.turn = note.turn
+          read.status = note.status
+          read.last = line
+          read.begun = ""
+        case "lost":
+          read.turn = note.turn
+          read.status = 1
+          read.last = note.line
+          read.begun = ""
+      }
+    }
+    at += each.length + 1
+  }
+  return read
+}
+
+function history(record: string): dialog.Turn[] uses files {
+  const text = files.notes(record) catch (e) {
+    return []
+  }
+  if (text == null) {
+    return []
+  }
+  const past = transcriptsFold.recall(text) catch (e) {
+    return []
+  }
+  return past.history
+}
+
+function sent(record: string): string[] uses files {
+  const text = files.notes(record) catch {
+    return []
+  }
+  let lines: string[] = []
+  for (const each of (text ?? "").split("\n")) {
+    if (each != "") {
+      const note: transcriptEntries.Note = json.parse(each) catch {
+        return lines
+      }
+      if (note.kind == "begin") {
+        lines.push(note.line)
+      }
+    }
+  }
+  return lines
+}
+
+function took(mut past: transcriptEntries.Past, turn: int, turns: dialog.Turn[], user: int, model: int) {
+  const opened = past.asked.length > 0 && past.asked[past.asked.length - 1].turn == turn
+  if (!opened && turns.length > 0 && turns[0].role == "user") {
+    const said = turns[0].parts.find(part => part.kind == "text")
+    past.asked.push({ turn, at: turns[0].at ?? 0, line: said == null ? "" : said.text })
+  }
+  for (const each of turns) {
+    past.history.push(each)
+  }
+  past.user = user
+  past.model = model
+}
+
+function past(record: string): transcriptEntries.Past uses files {
+  const empty = transcriptEntries.empty()
+  const text = files.notes(record) catch (e) {
+    return empty
+  }
+  if (text == null) {
+    return empty
+  }
+  const found = transcriptsFold.recall(text) catch (e) {
+    return empty
+  }
+  return found
+}
