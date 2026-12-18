@@ -421,3 +421,4 @@ src/platform/health/sections/runtime/services.ts -> mercury/platform/health/sect
 src/platform/logs/errorLogSink.ts -> mercury/platform/logs/errorLogSink.qk (each record is appended in the call that makes it; the cache folder is the system's, named quicksilver where today's is mercury-nodejs)
 src/platform/files/cachePaths.ts -> mercury/platform/files/cachePaths.qk (~/Library/Caches/quicksilver, $XDG_CACHE_HOME or ~/.cache/quicksilver, %LOCALAPPDATA%\quicksilver\Cache)
 src/platform/logs/errorLog.ts -> mercury/platform/logs/errorLog.qk (logError, logMCPError and logMCPDebug write through errorLogSink as they are called; an error is its words; API request capture waits)
+src/platform/substrate/operationJournal.ts -> mercury/platform/substrate/operationJournal.qk (a run of one directory is serialised by its .lock file, as across processes; a step gives its digest, "" for none, and fails JournalStepFailed)
