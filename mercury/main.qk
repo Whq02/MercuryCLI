@@ -104,7 +104,7 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
   if (files.system() == "windows") {
     shell.setenv("NoDefaultCurrentDirectoryInExePath", "1")
   }
-  let argv = given
+  let argv = argvSpellings.applyBankedFlagSpellings(given)
   if (projectRoot.projectGiven(argv)) {
     const moved = projectRoot.applyProjectRoot(argv)
     if (moved.fault != "") {

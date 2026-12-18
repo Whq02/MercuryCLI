@@ -367,3 +367,9 @@ src/platform/health/sections/crew/boot.ts -> mercury/platform/health/sections/he
 src/platform/environment/env.ts -> mercury/platform/environment/environmentEnv.qk (globalConfigFileIn and getGlobalMercuryFile folded into platform/config/globalConfig.qk; arch and nodeVersion name node's own process)
 src/platform/substrate/storeRecovery.ts -> mercury/platform/substrate/storeRecovery.qk
 src/platform/substrate/recoveryOrchestrator.ts -> mercury/platform/substrate/recoveryOrchestrator.qk (the run journal stays null as in today's; a screen reads getBootRecovery when it draws, so there are no listeners; the pass runs whole at boot where today's stops waiting after 3 s)
+src/platform/substrate/argvSpellings.ts -> mercury/platform/substrate/argvSpellings.qk (main.qk applies it before anything reads the arguments)
+src/platform/substrate/directSplash.ts -> not needed: no splash process runs before the binary; the enter screen is the boot face the binary draws itself (screen/boot-face/BootSplashScreen.qk)
+src/platform/substrate/splashBeside.ts -> not needed: no splash process plays beside the boot; the binary draws the boot face itself
+src/platform/substrate/launcherFrame.ts -> not needed: no launcher paints a saved frame before the binary starts; the binary is the command
+src/platform/substrate/groupCommit.ts -> not needed: it batches the writes made in one turn of node's event loop; here each write takes its lock, reads, applies and publishes in the call that makes it
+src/platform/substrate/serialGeneration.ts -> not needed: it coalesces async commits on node's event loop; here a commit runs whole in the call that makes it
