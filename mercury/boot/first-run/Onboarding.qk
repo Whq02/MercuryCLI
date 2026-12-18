@@ -131,8 +131,7 @@ function keyOptions(): optionMap.SelectOption[] {
 }
 
 door function envKeyTail(): string uses secrets {
-  const key = secrets.env("ANTHROPIC_API_KEY") ?? ""
-  return key.slice(max(0, key.length - 20))
+  return authPortable.normalizeApiKeyForConfig(secrets.env("ANTHROPIC_API_KEY") ?? "")
 }
 
 function keyResponses(): json.Value uses files, shell {
@@ -169,6 +168,7 @@ function recordKeyChoice(tail: string, approved: bool) uses files, shell, clock 
     next.set(name, items)
   }
   globalConfig.saveGlobalConfig("customApiKeyResponses", next)
+  credentialsAuth.noteEnvironmentApiKeyApproved(approved)
 }
 
 function apiKeyCard(select: Select.State, tail: string, inner: int, columns: int): string[] {
