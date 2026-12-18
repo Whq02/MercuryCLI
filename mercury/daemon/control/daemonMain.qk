@@ -49,7 +49,7 @@ function daemonMain(args: string[]): int uses files, shell, screen, network, clo
   return daemonRun(verb.args)
 }
 
-function daemonStopCmd(): int uses files, shell, screen, network, clock {
+function daemonStopCmd(): int uses files, shell, screen, network, clock, random {
   if (hostedCaller.hostedCallerOf(status.helperPidsOfHome()).hosted) {
     screen.error(hostedCaller.hostedCallerRefusalLine("stop"))
     return 1
@@ -102,14 +102,14 @@ function daemonStopCmd(): int uses files, shell, screen, network, clock {
   return 1
 }
 
-function daemonRestartCmd(): int uses files, shell, screen, network, clock {
+function daemonRestartCmd(): int uses files, shell, screen, network, clock, secrets, random {
   const first = handshake.handshakeDaemon(1500)
   const hosting = hostedCaller.hostedCallerOf(status.helperPidsOfHome())
   if (hosting.hosted && first.daemon != null && hostedCaller.restartEndsHostedCaller(first)) {
     screen.error(hostedCaller.hostedCallerRefusalLine("restart"))
     return 1
   }
-  const receipt = handshake.restartDaemon(`${product.binaryName()} daemon restart`)
+  const receipt = handshake.restartDaemon(`${product.binaryName()} daemon restart`, true, null)
   screen.error(`[daemon] ${receipt.line}${hosting.hosted && receipt.state == "armed" ? " \u{2014} this hosted session is one of them; your turn goes on" : ""}`)
   return receipt.state == "refused" ? 1 : 0
 }

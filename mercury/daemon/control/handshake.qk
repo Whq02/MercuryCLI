@@ -1,3 +1,9 @@
+const REBUILT_UNTIL = "new sessions run on its build until it restarts"
+const REOPEN_WORDS = "close this window and open Mercury again"
+const HEAL_ASK_GAP_MS = 60000
+const SUCCESSOR_WAIT_TRIES = 80
+const SUCCESSOR_WAIT_POLL_MS = 250
+
 type ClientVersionFacts = { proto: int, version: string, buildTree: string | null }
 
 type DaemonVersionFacts = { proto: int, version: string, buildTree: string | null, pid: int | null, startedAt: int | null, ownerPid: int | null, foreground: bool, ready: bool, restartArmed: bool, predecessorPids: int[], preHandshake: bool }
@@ -6,28 +12,138 @@ type HandshakeState = "absent" | "starting" | "matched" | "rebuilt" | "older" | 
 
 type HandshakeHeal = "none" | "wait" | "spawn" | "restart-when-idle" | "operator" | "reopen"
 
-type DaemonHandshakeVerdict = { state: HandshakeState, daemon: DaemonVersionFacts | null, client: ClientVersionFacts, live: int, liveSessions: int, heal: HandshakeHeal, healState: string, line: string | null, at: int }
+type HealState = "none" | "restarting" | "armed" | "refused" | "operator"
+
+type DaemonHandshakeVerdict = { state: HandshakeState, daemon: DaemonVersionFacts | null, client: ClientVersionFacts, live: int, liveSessions: int, heal: HandshakeHeal, healState: HealState, healDetail: string | null, line: string | null, at: int }
+
+type InstalledBuildFacts = { buildTree: string | null, version: string | null }
+
+type HelloOutcome =
+  | { kind: "absent" }
+  | { kind: "starting" }
+  | { kind: "pre-handshake", proto: int | null, version: string | null, live: int, liveSessions: int, pid: int | null, startedAt: int | null }
+  | { kind: "hello", reply: Map<string, json.Value> }
+
+type HealOutcome = { state: HealState, live: int, detail: string | null }
+
+type RestartReceipt = { state: "restarted" | "restarting" | "armed" | "refused" | "absent", line: string }
+
+type DaemonMoveReceipt = { state: "absent" | "current" | "moved" | "moving" | "when-idle" | "stop" | "unknown", line: string }
+
+let last: DaemonHandshakeVerdict | null = null
+let handoverInFlight = 0
+let handoverAsked: Map<int, int> = new Map()
+let lastHealPid = 0
+let lastHealAt = 0
+
+function otherBuildWayOut(): string {
+  return `to run on the installed build, close this window and open Mercury again; to run this build, \`${product.binaryName()} daemon stop\`, then open this Mercury again and it starts its own daemon`
+}
 
 function clientVersionFacts(): ClientVersionFacts uses files, shell {
   return { proto: protocol.MERCURY_DAEMON_PROTO, version: controlSocket.currentVersion(), buildTree: daemonBuild.selfBuildTree() }
 }
 
-function liveNoun(v: DaemonHandshakeVerdict): string {
-  return `${v.live} live ${v.liveSessions == v.live ? "session" : "worker"}${v.live == 1 ? "" : "s"}`
+function installedBuildFacts(runtime: handover.DeployedRuntimeV1 | null): InstalledBuildFacts | null {
+  if (runtime == null) {
+    return null
+  }
+  return { buildTree: runtime.buildTree, version: runtime.version }
+}
+
+function versionIsNewer(candidate: string, than: string): bool {
+  const a = channelCore.parsePrivateVersion(candidate)
+  const b = channelCore.parsePrivateVersion(than)
+  return a != null && b != null && channelCore.comparePrivateVersions(a, b) > 0
+}
+
+function isInstalledBuild(tree: string | null, installed: InstalledBuildFacts | null): bool {
+  return installed != null && installed.buildTree != null && tree == installed.buildTree
+}
+
+function screenIsOlder(daemon: DaemonVersionFacts, client: ClientVersionFacts, installed: InstalledBuildFacts | null): bool {
+  if (isInstalledBuild(client.buildTree, installed)) {
+    return false
+  }
+  return versionIsNewer(daemon.version, client.version) || isInstalledBuild(daemon.buildTree, installed)
+}
+
+function liveNoun(live: int, liveSessions: int): string {
+  return `${live} live ${liveSessions == live ? "session" : "worker"}${live == 1 ? "" : "s"}`
+}
+
+function finishVerb(live: int): string {
+  return live == 1 ? "finishes" : "finish"
+}
+
+function untilFinished(live: int): string {
+  return live == 1 ? "until it finishes" : "until they finish"
+}
+
+function rebuiltWho(v: DaemonHandshakeVerdict): string {
+  const d = v.daemon
+  if (d != null && d.version == v.client.version) {
+    return `daemon (tree ${d.buildTree ?? "?"}) is another build of this Mercury v${v.client.version} (tree ${v.client.buildTree ?? "?"})`
+  }
+  return `daemon v${d?.version ?? "?"} is another build of this Mercury v${v.client.version}`
+}
+
+function reopenLine(v: DaemonHandshakeVerdict): string {
+  const d = v.daemon
+  if (d != null && d.version == v.client.version) {
+    return `chat engine: the installed build ${d.buildTree ?? "?"}, not this Mercury's \u{b7} /daemon`
+  }
+  return `Mercury v${d?.version ?? "?"} is installed \u{2014} ${REOPEN_WORDS}`
+}
+
+function reopenWayOut(v: DaemonHandshakeVerdict): string {
+  const d = v.daemon
+  if (d != null && d.version == v.client.version) {
+    return `this chat's engine is the installed build (tree ${d.buildTree ?? "?"}), not this Mercury's (tree ${v.client.buildTree ?? "?"}) \u{2014} ${otherBuildWayOut()}`
+  }
+  const direction = d != null && versionIsNewer(v.client.version, d.version) ? "newer" : "older"
+  return `Mercury v${d?.version ?? "?"} is installed and the daemon runs it; this Mercury (v${v.client.version}) is the ${direction} build \u{2014} ${REOPEN_WORDS}`
 }
 
 function honestLine(v: DaemonHandshakeVerdict): string | null {
   const d = v.daemon
-  if (d == null || (v.state != "older" && v.state != "newer")) {
+  if (d == null) {
     return null
+  }
+  if (v.state == "rebuilt") {
+    if (v.heal == "reopen") {
+      return reopenLine(v)
+    }
+    if (v.heal == "operator") {
+      return `${rebuiltWho(v)} \u{2014} build order unknown; ${REBUILT_UNTIL} \u{b7} /daemon shows the builds`
+    }
+    if (v.healState == "refused") {
+      return `${rebuiltWho(v)} \u{2014} ${REBUILT_UNTIL} \u{b7} ${v.healDetail ?? "it cannot restart itself"}`
+    }
+    if (v.healState == "armed" && v.live > 0) {
+      return `${rebuiltWho(v)} running with ${liveNoun(v.live, v.liveSessions)} \u{2014} ${REBUILT_UNTIL} \u{b7} /daemon restart when ready`
+    }
+    return null
+  }
+  if (v.state != "older" && v.state != "newer") {
+    return null
+  }
+  if (v.heal == "reopen") {
+    return reopenLine(v)
   }
   let who = `daemon v${d.version}`
   if (v.state == "newer") {
     who = d.version == v.client.version ? `daemon v${d.version} (protocol ${d.proto}, newer than this Mercury's ${v.client.proto})` : `daemon v${d.version} (newer than this Mercury v${v.client.version})`
   }
   const wait = v.state == "newer" ? "this Mercury's features wait until it restarts" : "new features wait until it restarts"
+  if (v.healState == "refused") {
+    return `${who} \u{2014} ${wait} \u{b7} ${v.healDetail ?? "it cannot restart itself"}`
+  }
+  if (v.healState == "restarting") {
+    return null
+  }
   if (v.live > 0) {
-    return `${who} running with ${liveNoun(v)} \u{2014} ${wait} \u{b7} /daemon restart when ready`
+    return `${who} running with ${liveNoun(v.live, v.liveSessions)} \u{2014} ${wait} \u{b7} /daemon restart when ready`
   }
   if (v.heal == "operator") {
     return `${who} running with nothing live \u{2014} ${wait} \u{b7} /daemon restart`
@@ -35,40 +151,61 @@ function honestLine(v: DaemonHandshakeVerdict): string | null {
   return null
 }
 
-function healWords(v: DaemonHandshakeVerdict): string {
-  if (v.heal == "restart-when-idle") {
-    return v.live > 0 ? `it restarts onto this build once its ${liveNoun(v)} ${v.live == 1 ? "finishes" : "finish"}` : "it restarts onto this build now"
-  }
-  if (v.heal == "reopen") {
-    return "close this window and open Mercury again"
-  }
-  return "/daemon restart moves it"
+function withLine(v: DaemonHandshakeVerdict): DaemonHandshakeVerdict {
+  return { ...v, line: honestLine(v) }
 }
 
-function decideHandshake(reply: protocol.DaemonReply, client: ClientVersionFacts, now: int): DaemonHandshakeVerdict {
-  if (!reply.ok) {
-    const absent = reply.code == "ENOCONN"
-    return { state: absent ? "absent" : "starting", daemon: null, client, live: 0, liveSessions: 0, heal: absent ? "spawn" : "wait", healState: "none", line: null, at: now }
+function verdictOf(state: HandshakeState, daemon: DaemonVersionFacts | null, client: ClientVersionFacts, live: int, liveSessions: int, heal: HandshakeHeal, healState: HealState, now: int): DaemonHandshakeVerdict {
+  return { state, daemon, client, live, liveSessions, heal, healState, healDetail: null, line: null, at: now }
+}
+
+function decideHandshake(outcome: HelloOutcome, client: ClientVersionFacts, now: int, installed: InstalledBuildFacts | null): DaemonHandshakeVerdict {
+  if (outcome.kind == "absent") {
+    return verdictOf("absent", null, client, 0, 0, "spawn", "none", now)
   }
-  if (protocol.text(reply.fields, "op") != "hello") {
-    return { state: "starting", daemon: null, client, live: 0, liveSessions: 0, heal: "wait", healState: "none", line: null, at: now }
+  if (outcome.kind == "starting") {
+    return verdictOf("starting", null, client, 0, 0, "wait", "none", now)
   }
-  const r = reply.fields
+  if (outcome.kind == "pre-handshake") {
+    const proto = outcome.proto
+    const newer = proto != null && proto > client.proto
+    const daemon: DaemonVersionFacts = { proto: proto ?? protocol.MIN_PROTO, version: outcome.version ?? "unknown", buildTree: null, pid: outcome.pid, startedAt: outcome.startedAt, ownerPid: null, foreground: false, ready: true, restartArmed: false, predecessorPids: [], preHandshake: !newer }
+    return withLine(verdictOf(newer ? "newer" : "older", daemon, client, outcome.live, outcome.liveSessions, "operator", "operator", now))
+  }
+  const r = outcome.reply
   const tree = protocol.text(r, "buildTree")
+  let earlier = protocol.numbers(r, "predecessorPids")
+  const one = protocol.number(r, "predecessorPid")
+  if (earlier.length == 0 && one != null && one > 0) {
+    earlier = [one]
+  }
   const daemon: DaemonVersionFacts = {
     proto: protocol.number(r, "proto") ?? protocol.MIN_PROTO, version: protocol.text(r, "version"), buildTree: tree == "" ? null : tree, pid: protocol.number(r, "pid"), startedAt: protocol.number(r, "startedAt"),
-    ownerPid: protocol.number(r, "ownerPid"), foreground: protocol.flag(r, "foreground"), ready: protocol.flag(r, "ready"), restartArmed: protocol.flag(r, "restartArmed"), predecessorPids: protocol.numbers(r, "predecessorPids"), preHandshake: false
+    ownerPid: protocol.number(r, "ownerPid"), foreground: protocol.flag(r, "foreground"), ready: protocol.flag(r, "ready"), restartArmed: protocol.flag(r, "restartArmed"), predecessorPids: earlier, preHandshake: false
   }
   const live = protocol.number(r, "live") ?? 0
   const liveSessions = protocol.number(r, "liveSessions") ?? 0
   if (!daemon.ready) {
-    return { state: "starting", daemon, client, live, liveSessions, heal: "wait", healState: "none", line: null, at: now }
+    return verdictOf("starting", daemon, client, live, liveSessions, "wait", "none", now)
   }
+  const healState: HealState = daemon.restartArmed ? "armed" : "none"
   if (daemon.proto == client.proto) {
-    return { state: "matched", daemon, client, live, liveSessions, heal: "none", healState: "none", line: null, at: now }
+    const rebuilt = daemon.buildTree != null && client.buildTree != null && daemon.buildTree != client.buildTree
+    if (!rebuilt) {
+      return verdictOf("matched", daemon, client, live, liveSessions, "none", "none", now)
+    }
+    if (screenIsOlder(daemon, client, installed)) {
+      return withLine(verdictOf("rebuilt", daemon, client, live, liveSessions, "reopen", "none", now))
+    }
+    const ordered = versionIsNewer(client.version, daemon.version) || (isInstalledBuild(client.buildTree, installed) && !isInstalledBuild(daemon.buildTree, installed))
+    return withLine(verdictOf("rebuilt", daemon, client, live, liveSessions, ordered ? "restart-when-idle" : "operator", ordered ? healState : "operator", now))
   }
-  const skewed: DaemonHandshakeVerdict = { state: daemon.proto < client.proto ? "older" : "newer", daemon, client, live, liveSessions, heal: "restart-when-idle", healState: daemon.restartArmed ? "armed" : "none", line: null, at: now }
-  return { ...skewed, line: honestLine(skewed) }
+  const skewed = screenIsOlder(daemon, client, installed)
+  return withLine(verdictOf(daemon.proto < client.proto ? "older" : "newer", daemon, client, live, liveSessions, skewed ? "reopen" : "restart-when-idle", skewed ? "none" : healState, now))
+}
+
+function applyHeal(v: DaemonHandshakeVerdict, outcome: HealOutcome, now: int): DaemonHandshakeVerdict {
+  return withLine({ ...v, healState: outcome.state, healDetail: outcome.detail ?? v.healDetail, live: outcome.live, liveSessions: v.liveSessions < outcome.live ? v.liveSessions : outcome.live, at: now })
 }
 
 function daemonHandshakeEvidence(v: DaemonHandshakeVerdict | null): string {
@@ -77,17 +214,17 @@ function daemonHandshakeEvidence(v: DaemonHandshakeVerdict | null): string {
   }
   const c = `this Mercury v${v.client.version} \u{b7} protocol ${v.client.proto}`
   const d = v.daemon
-  if (v.state == "absent" || d == null) {
-    return v.state == "absent" ? `no daemon answering (${c})` : `daemon starting (${c})`
+  if (v.state == "absent") {
+    return `no daemon answering (${c})`
   }
-  if (v.state == "starting") {
-    return `daemon v${d.version} starting (${c})`
+  if (v.state == "starting" || d == null) {
+    return d != null ? `daemon v${d.version} starting (${c})` : `daemon starting (${c})`
   }
   if (v.state == "matched") {
     return `version matched \u{2014} daemon v${d.version} \u{b7} protocol ${d.proto}${d.buildTree == null ? "" : ` \u{b7} tree ${d.buildTree}`}`
   }
   if (v.state == "rebuilt") {
-    return `daemon v${d.version} is another build of protocol ${d.proto} (tree ${d.buildTree} vs ${v.client.buildTree} of this Mercury v${v.client.version}) \u{2014} ${healWords(v)}`
+    return `daemon v${d.version} is another build of protocol ${d.proto} (tree ${d.buildTree ?? "null"} vs ${v.client.buildTree ?? "null"} of this Mercury v${v.client.version}) \u{2014} ${healWords(v)}`
   }
   if (v.state == "older") {
     return `daemon v${d.version} \u{b7} protocol ${d.proto}${d.preHandshake ? " (pre-handshake)" : ""} vs ${c} \u{2014} ${healWords(v)}`
@@ -95,25 +232,289 @@ function daemonHandshakeEvidence(v: DaemonHandshakeVerdict | null): string {
   return `daemon v${d.version} \u{b7} protocol ${d.proto} is newer than ${c} \u{2014} ${healWords(v)}`
 }
 
-function handshakeDaemon(timeoutMs: int): DaemonHandshakeVerdict uses files, shell, network, clock {
+function daemonSkewLine(v: DaemonHandshakeVerdict | null): string | null {
+  if (v == null || v.daemon == null || v.state != "rebuilt") {
+    return null
+  }
+  if (v.line != null) {
+    return v.line
+  }
+  if (v.healState == "restarting") {
+    return null
+  }
+  return `${rebuiltWho(v)} \u{2014} ${REBUILT_UNTIL} \u{b7} /daemon restart moves it`
+}
+
+function daemonBuildBesideScreen(v: DaemonHandshakeVerdict | null): string | null {
+  const d = v?.daemon
+  if (v == null || d == null) {
+    return null
+  }
+  if (v.state != "rebuilt" && v.state != "older" && v.state != "newer") {
+    return null
+  }
+  const tree = d.buildTree == null ? "" : ` \u{b7} tree ${d.buildTree}`
+  if (v.heal == "reopen") {
+    return `daemon v${d.version}${tree} (the installed build \u{2014} ${REOPEN_WORDS})`
+  }
+  return `daemon v${d.version}${tree} (another build \u{2014} new sessions run on it until it restarts)`
+}
+
+function daemonBuildStatusWords(v: DaemonHandshakeVerdict | null): string {
+  const d = v?.daemon
+  if (v == null || d == null || (v.state != "rebuilt" && v.state != "older" && v.state != "newer")) {
+    return ""
+  }
+  if (v.heal == "reopen") {
+    return `engine: installed build ${d.buildTree ?? d.version}`
+  }
+  return `daemon build ${d.buildTree ?? d.version} differs`
+}
+
+function healWords(v: DaemonHandshakeVerdict): string {
+  if (v.heal == "reopen") {
+    return `this Mercury is not the installed build \u{2014} ${REOPEN_WORDS}`
+  }
+  if (v.state == "rebuilt" && v.heal == "operator") {
+    return `build order unknown; ${REBUILT_UNTIL} \u{b7} /daemon shows the builds`
+  }
+  switch (v.healState) {
+    case "restarting":
+      return "idle-restarted"
+    case "armed":
+      return `waiting on ${liveNoun(v.live, v.liveSessions)} \u{2014} /daemon restart when ready`
+    case "refused":
+      return `restart refused: ${v.healDetail ?? "unknown"}`
+    case "operator":
+      return v.live > 0 ? `waiting on ${liveNoun(v.live, v.liveSessions)} \u{2014} /daemon restart when ready` : "needs /daemon restart (a pre-handshake daemon restarts only by hand)"
+  }
+  return v.live > 0 ? `${liveNoun(v.live, v.liveSessions)} \u{2014} restart pending` : "restart pending"
+}
+
+door function publish(v: DaemonHandshakeVerdict) {
+  const pid = v.daemon?.pid
+  if (handoverInFlight != 0 && pid != null && pid != handoverInFlight) {
+    handoverInFlight = 0
+  }
+  last = v
+}
+
+door function lastDaemonHandshake(): DaemonHandshakeVerdict | null {
+  return last
+}
+
+door function handoverInFlightFor(pid: int | null): bool {
+  return pid != null && pid != 0 && handoverInFlight == pid
+}
+
+door function handoverNowFor(pid: int) {
+  handoverInFlight = pid
+}
+
+door function handoverAskedOf(pid: int): int | null {
+  return handoverAsked.get(pid)
+}
+
+door function noteHandoverAsked(pid: int, successor: int) {
+  handoverAsked.set(pid, successor)
+}
+
+door function healAskedLately(pid: int, now: int): bool {
+  return lastHealPid == pid && lastHealAt != 0 && now - lastHealAt < HEAL_ASK_GAP_MS
+}
+
+door function noteHealAsk(pid: int, now: int) {
+  lastHealPid = pid
+  lastHealAt = now
+}
+
+function installedBuild(): InstalledBuildFacts | null uses files, shell {
+  return installedBuildFacts(handover.deployedRuntime())
+}
+
+function preHandshakeFacts(): HelloOutcome uses files, shell, network, clock {
+  const rec = controlSocket.readDaemonState()
+  let liveRecords: string[] = []
+  const snapshot = concourseStore.readSessionWorkersSnapshot()
+  const recordsKnown = snapshot.state == "known"
+  if (snapshot.state == "known") {
+    for (const r of snapshot.workers.values()) {
+      const pid = r.pid
+      if (r.endedAt != null || r.attachedAt != null || pid == null) {
+        continue
+      }
+      if (ownerWatch.isProcessAlive(pid)) {
+        liveRecords.push(r.runnerId)
+      }
+    }
+  }
+  let liveSessions = liveRecords.length
+  let live = liveSessions
+  let ask = controlSocket.request("list")
+  ask.set("proto", { kind: "int", int: protocol.MIN_PROTO })
+  const list = controlSocket.daemonControlRpc(ask, { timeoutMs: 1000 })
+  if (list.ok && protocol.text(list.fields, "op") == "list") {
+    liveSessions = 0
+    let others = 0
+    for (const j of protocol.rows(list.fields, "jobs")) {
+      if (j.get("outcome") != null) {
+        continue
+      }
+      const short = protocol.text(j, "short")
+      if (short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)) {
+        if (!recordsKnown || liveRecords.includes(short)) {
+          liveSessions += 1
+        }
+      } else {
+        others += 1
+      }
+    }
+    live = liveSessions + others
+  }
+  return { kind: "pre-handshake", proto: null, version: null, live, liveSessions, pid: rec?.pid, startedAt: rec?.startedAt }
+}
+
+function classifyHello(reply: protocol.DaemonReply): HelloOutcome uses files, shell, network, clock, random, screen {
+  if (reply.ok) {
+    if (protocol.text(reply.fields, "op") == "hello") {
+      const proto = protocol.number(reply.fields, "proto")
+      if (proto != null) {
+        controlSocket.noteDaemonProto(proto)
+        controlSocket.noteDaemonVersion(protocol.text(reply.fields, "version"))
+      }
+      return { kind: "hello", reply: reply.fields }
+    }
+    return { kind: "starting" }
+  }
+  if (reply.code == "ENOCONN") {
+    return { kind: "absent" }
+  }
+  if (reply.code == "EPROTO") {
+    const proto = protocol.number(reply.fields, "serverProto")
+    const version = protocol.text(reply.fields, "serverVersion")
+    if (proto != null) {
+      controlSocket.noteDaemonProto(proto)
+      controlSocket.noteDaemonVersion(version)
+    }
+    const facts = preHandshakeFacts()
+    if (facts.kind == "pre-handshake") {
+      return { ...facts, proto, version: version == "" ? null : version }
+    }
+    return facts
+  }
+  if (reply.code == "EUNKNOWN" && (protocol.text(reply.fields, "refusal") == "daemon-older" || reply.error.toLowerCase().includes("unknown op"))) {
+    const known = controlSocket.negotiatedDaemonProto()
+    const version = controlSocket.negotiatedDaemonVersion()
+    const facts = preHandshakeFacts()
+    if (facts.kind == "pre-handshake") {
+      return { ...facts, proto: known == 0 ? null : known, version: version == "" ? null : version }
+    }
+    return facts
+  }
+  if (reply.code != "ETIMEOUT" && reply.code != "ESTARTING") {
+    debugLog.logForDebugging(`[daemon] hello answered ${reply.code}: ${reply.error}`, "debug")
+  }
+  return { kind: "starting" }
+}
+
+function handshakeDaemon(timeoutMs: int): DaemonHandshakeVerdict uses files, shell, network, clock, random, screen {
   const client = clientVersionFacts()
   let hello = controlSocket.request("hello")
   hello.set("proto", { kind: "int", int: client.proto })
   hello.set("clientVersion", { kind: "string", string: client.version })
-  const reply = controlSocket.daemonControlRpc(hello, { timeoutMs, protoRetry: false })
-  const daemonProto = protocol.number(reply.fields, "proto")
-  if (reply.ok && daemonProto != null) {
-    controlSocket.noteDaemonProto(daemonProto)
+  const tree = client.buildTree
+  if (tree != null) {
+    hello.set("clientBuildTree", { kind: "string", string: tree })
   }
-  return decideHandshake(reply, client, clock.now())
+  const reply = controlSocket.daemonControlRpc(hello, { timeoutMs, protoRetry: false })
+  const verdict = decideHandshake(classifyHello(reply), client, clock.now(), installedBuild())
+  publish(verdict)
+  return verdict
 }
 
-const SUCCESSOR_WAIT_TRIES = 80
-const SUCCESSOR_WAIT_POLL_MS = 250
+function restartWhenIdleAsk(by: string): protocol.DaemonReply uses files, shell, network, clock {
+  let ask = controlSocket.request("restart-when-idle")
+  ask.set("proto", { kind: "int", int: protocol.MERCURY_DAEMON_PROTO })
+  ask.set("by", { kind: "string", string: by })
+  return controlSocket.daemonControlRpc(ask, { timeoutMs: 3000 })
+}
 
-type RestartReceipt = { state: "restarted" | "restarting" | "armed" | "refused" | "absent", line: string }
+function healOf(reply: protocol.DaemonReply, fallbackLive: int): HealOutcome {
+  if (!reply.ok || protocol.text(reply.fields, "op") != "restart-when-idle") {
+    return { state: "refused", live: fallbackLive, detail: reply.ok ? "unexpected reply" : reply.error }
+  }
+  const state = protocol.text(reply.fields, "state")
+  const detail = protocol.text(reply.fields, "detail")
+  const known: HealState = state == "armed" ? "armed" : state == "restarting" ? "restarting" : "refused"
+  return { state: known, live: protocol.number(reply.fields, "live") ?? 0, detail: detail == "" ? null : detail }
+}
 
-function waitForSuccessor(oldPid: int | null): DaemonHandshakeVerdict | null uses files, shell, network, clock {
+function healDaemonVersion(v: DaemonHandshakeVerdict, by: string): HealOutcome uses files, shell, network, clock, secrets, random, screen {
+  if (v.heal != "restart-when-idle") {
+    const out: HealOutcome = { state: v.heal == "operator" ? "operator" : "none", live: v.live, detail: null }
+    if (v.heal == "operator") {
+      publish(applyHeal(v, out, clock.now()))
+    }
+    return out
+  }
+  const pid = v.daemon?.pid ?? 0
+  const now = clock.now()
+  if (healAskedLately(pid, now)) {
+    const remembered = lastDaemonHandshake()
+    return { state: remembered != null && (remembered.daemon?.pid ?? 0) == pid ? remembered.healState : "none", live: v.live, detail: null }
+  }
+  noteHealAsk(pid, now)
+  let out = healOf(restartWhenIdleAsk(by), v.live)
+  const handed = handoverDaemonVersion(v, out, null)
+  if (handed != null) {
+    out = { state: "restarting", live: out.live, detail: handed }
+  }
+  publish(applyHeal(v, out, clock.now()))
+  return out
+}
+
+function handoverDaemonVersion(v: DaemonHandshakeVerdict, heal: HealOutcome, given: handover.DeployedRuntimeV1 | null): string | null uses files, shell, network, clock, secrets, random, screen {
+  const d = v.daemon
+  const pid = d?.pid
+  if (d == null || pid == null) {
+    return null
+  }
+  const runtime = given ?? handover.deployedRuntime()
+  const decision = handover.decideHandover(d.buildTree, runtime?.buildTree, heal.state, heal.live)
+  if (!decision.handover || runtime == null) {
+    return null
+  }
+  const held = liveNoun(heal.live, v.liveSessions < heal.live ? v.liveSessions : heal.live)
+  const record = controlSocket.readDaemonState()
+  if (record != null && record.pid != pid && ownerWatch.isProcessAlive(record.pid)) {
+    handoverNowFor(pid)
+    return `a successor (pid ${record.pid}) is taking the plane from daemon v${d.version} (pid ${pid}), which keeps its ${held} ${untilFinished(heal.live)}`
+  }
+  const earlier = handoverAskedOf(pid)
+  if (earlier != null && ownerWatch.isProcessAlive(earlier)) {
+    return null
+  }
+  handoverNowFor(pid)
+  const dir = record?.dir ?? filesCwd.getCwd("")
+  let env = flagRegistry.flagPair("MERCURY_DAEMON_HANDOVER_FROM", `${pid}`)
+  let without = flagRegistry.flagSpellings("MERCURY_DAEMON_SUCCESSOR_OF")
+  const owner = d.ownerPid
+  if (owner == null) {
+    without = without.concat([ownerWatch.OWNER_PID_ENV])
+    flagRegistry.stampFlagOnEnv(env, "MERCURY_DAEMON_PERSIST", "1")
+  } else {
+    env.set(ownerWatch.OWNER_PID_ENV, `${owner}`)
+  }
+  const spawned = ownedDaemon.spawnOwnedDaemonHandle(dir, "daemon-handover", false, env, without, runtime.script)
+  if (!spawned.ok) {
+    return null
+  }
+  noteHandoverAsked(pid, spawned.pid)
+  debugLog.logForDebugging(`[daemon] handover: ${decision.why} \u{2014} successor pid ${spawned.pid} from ${runtime.script}`, "debug")
+  return `handing over to the deployed build (tree ${runtime.buildTree ?? "?"}, pid ${spawned.pid}) \u{2014} daemon v${d.version} keeps its ${held} ${untilFinished(heal.live)}`
+}
+
+function waitForSuccessor(oldPid: int | null): DaemonHandshakeVerdict | null uses files, shell, network, clock, random, screen {
   for (let attempts = 0; attempts < SUCCESSOR_WAIT_TRIES; attempts += 1) {
     const v = handshakeDaemon(500)
     if (v.daemon != null && v.daemon?.pid != oldPid && v.state != "starting") {
@@ -124,7 +525,23 @@ function waitForSuccessor(oldPid: int | null): DaemonHandshakeVerdict | null use
   return null
 }
 
-function restartDaemon(by: string): RestartReceipt uses files, shell, network, clock {
+function waitForState(want: HandshakeState): DaemonHandshakeVerdict | null uses files, shell, network, clock, random, screen {
+  for (let attempts = 0; attempts < SUCCESSOR_WAIT_TRIES; attempts += 1) {
+    const v = handshakeDaemon(500)
+    if (v.state == want) {
+      return v
+    }
+    clock.sleep(SUCCESSOR_WAIT_POLL_MS)
+  }
+  return null
+}
+
+function spawnSuccessorHere(dir: string, persistent: bool): int | null uses files, shell, clock, secrets {
+  const spawned = ownedDaemon.spawnOwnedDaemonHandle(dir, "daemon-restart", false, new Map(), persistent ? [ownerWatch.OWNER_PID_ENV] : [], "")
+  return spawned.ok ? spawned.pid : null
+}
+
+function restartDaemon(by: string, persistent: bool, dir: string | null): RestartReceipt uses files, shell, network, clock, secrets, random, screen {
   const first = handshakeDaemon(1500)
   const d = first.daemon
   if (first.state == "absent") {
@@ -133,26 +550,150 @@ function restartDaemon(by: string): RestartReceipt uses files, shell, network, c
   if (first.state == "starting" || d == null) {
     return { state: "refused", line: "the daemon is still starting \u{2014} try again in a moment" }
   }
-  let ask = controlSocket.request("restart-when-idle")
-  ask.set("proto", { kind: "int", int: protocol.MERCURY_DAEMON_PROTO })
-  ask.set("by", { kind: "string", string: by })
-  const reply = controlSocket.daemonControlRpc(ask, { timeoutMs: 3000 })
+  if (first.heal == "reopen") {
+    return { state: "refused", line: reopenWayOut(first) }
+  }
+  if (first.heal == "operator") {
+    if (first.live > 0) {
+      return { state: "refused", line: `daemon v${d.version} has ${liveNoun(first.live, first.liveSessions)} \u{2014} finish or stop them, then /daemon restart` }
+    }
+    const rec = controlSocket.readDaemonState()
+    const at = rec?.dir ?? dir ?? filesCwd.getCwd("")
+    const bye = stopDaemons.stopEveryDaemon(3000)
+    if (!bye.reply.ok) {
+      return { state: "refused", line: `daemon v${d.version} did not stop \u{2014} ${bye.reply.error}` }
+    }
+    if (bye.stayed.length > 0) {
+      return { state: "refused", line: `daemon v${d.version} stopped, but ${bye.stayed.join("; ")}` }
+    }
+    waitForState("absent")
+    const pid = spawnSuccessorHere(at, persistent)
+    if (pid == null) {
+      return { state: "refused", line: `daemon v${d.version} stopped, but the new one could not be started \u{2014} the next session starts it` }
+    }
+    const posture = persistent ? `persistent \u{2014} \`${product.binaryName()} daemon stop\` ends it` : `this Mercury's own daemon \u{2014} it stops when this Mercury exits; a \`${product.binaryName()} daemon\` you had started yourself for cron needs starting again`
+    return waitForState("matched") != null ? { state: "restarted", line: `daemon restarted as v${first.client.version} \u{b7} protocol ${first.client.proto} (${posture})` } : { state: "restarting", line: `daemon v${d.version} stopped; the new one (pid ${pid}) is still starting (${posture})` }
+  }
+  const reply = restartWhenIdleAsk(by)
   if (!reply.ok || protocol.text(reply.fields, "op") != "restart-when-idle") {
     return { state: "refused", line: `daemon v${d.version} refused the restart \u{2014} ${reply.ok ? "unexpected reply" : reply.error}` }
   }
-  const state = protocol.text(reply.fields, "state")
-  const live = protocol.number(reply.fields, "live") ?? 0
-  const detail = protocol.text(reply.fields, "detail")
-  if (state == "armed") {
-    const waits: DaemonHandshakeVerdict = { ...first, live, liveSessions: first.liveSessions < live ? first.liveSessions : live }
-    return { state: "armed", line: detail != "" ? `restart armed \u{2014} ${detail}` : `restart armed \u{2014} daemon v${d.version} restarts when its ${liveNoun(waits)} ${live == 1 ? "finishes" : "finish"}` }
+  const heal = healOf(reply, first.live)
+  publish(applyHeal(first, heal, clock.now()))
+  const waits = liveNoun(heal.live, first.liveSessions < heal.live ? first.liveSessions : heal.live)
+  if (heal.state == "armed" || heal.state == "refused") {
+    const handed = handoverDaemonVersion(first, heal, null)
+    if (handed != null) {
+      const successor = waitForSuccessor(d.pid)?.daemon
+      if (successor == null) {
+        return { state: "restarting", line: `${handed} \u{2014} the successor is not answering yet` }
+      }
+      return { state: "restarted", line: `daemon handed over \u{2014} v${successor.version} \u{b7} protocol ${successor.proto} (pid ${successor.pid ?? 0}) takes new sessions; daemon v${d.version} (pid ${d.pid ?? 0}) keeps its ${waits} ${untilFinished(heal.live)}` }
+    }
   }
-  if (state == "refused") {
-    return { state: "refused", line: `daemon v${d.version} \u{2014} ${detail == "" ? "restart refused" : detail}` }
+  if (heal.state == "armed") {
+    const detail = heal.detail
+    return { state: "armed", line: detail != null ? `restart armed \u{2014} ${detail}` : `restart armed \u{2014} daemon v${d.version} restarts when its ${waits} ${finishVerb(heal.live)}` }
+  }
+  if (heal.state == "refused") {
+    return { state: "refused", line: `daemon v${d.version} \u{2014} ${heal.detail ?? "restart refused"}` }
   }
   const back = waitForSuccessor(d.pid)?.daemon
   if (back == null) {
     return { state: "restarting", line: `daemon v${d.version} is restarting \u{2014} not back yet` }
   }
   return { state: "restarted", line: `daemon restarted \u{2014} v${back.version} \u{b7} protocol ${back.proto} (pid ${back.pid ?? 0})` }
+}
+
+function absentDaemonMoveLine(to: string): string {
+  return `background daemon: none running in this home \u{2014} the next session here starts one on ${to}`
+}
+
+function moveStopLine(old: string, to: string, why: string): DaemonMoveReceipt {
+  return { state: "stop", line: `background daemon: ${old} could not be moved \u{2014} ${why}; \`${product.binaryName()} daemon stop\` ends it and the next session starts one on ${to}` }
+}
+
+function movedSettled(verdict: DaemonHandshakeVerdict, heal: HealOutcome, runtime: handover.DeployedRuntimeV1, old: string): DaemonMoveReceipt | null uses files, shell, network, clock, secrets, random, screen {
+  const handed = handoverDaemonVersion(verdict, heal, runtime)
+  if (handed == null) {
+    return null
+  }
+  const successor = waitForSuccessor(verdict.daemon?.pid)?.daemon
+  if (successor == null) {
+    return { state: "moving", line: `background daemon: ${handed} \u{2014} the successor is not answering yet` }
+  }
+  const next = `v${successor.version} (pid ${successor.pid ?? 0})`
+  if (heal.live > 0) {
+    return { state: "moved", line: `background daemon: ${next} takes new sessions; daemon ${old} keeps its ${liveNoun(heal.live, verdict.liveSessions < heal.live ? verdict.liveSessions : heal.live)} ${untilFinished(heal.live)}` }
+  }
+  return { state: "moved", line: `background daemon: moved to ${next} \u{2014} new sessions run on it` }
+}
+
+function moveAsk(verdict: DaemonHandshakeVerdict, by: string, runtime: handover.DeployedRuntimeV1, old: string, to: string): DaemonMoveReceipt | null uses files, shell, network, clock, secrets, random, screen {
+  const reply = restartWhenIdleAsk(by)
+  if (!reply.ok || protocol.text(reply.fields, "op") != "restart-when-idle") {
+    return moveStopLine(old, to, `it refused the restart (${reply.ok ? "unexpected reply" : reply.error})`)
+  }
+  const heal = healOf(reply, verdict.live)
+  publish(applyHeal(verdict, heal, clock.now()))
+  if (heal.state == "armed") {
+    const settled = movedSettled(verdict, heal, runtime, old)
+    if (settled != null) {
+      return settled
+    }
+    const detail = heal.detail
+    return { state: "when-idle", line: detail != null ? `background daemon: ${old} moves to ${to} when idle \u{2014} ${detail}` : `background daemon: ${old} moves to ${to} when its ${liveNoun(heal.live, verdict.liveSessions < heal.live ? verdict.liveSessions : heal.live)} ${finishVerb(heal.live)}` }
+  }
+  if (heal.state == "refused") {
+    return movedSettled(verdict, heal, runtime, old) ?? moveStopLine(old, to, heal.detail ?? "the restart was refused")
+  }
+  const back = waitForSuccessor(verdict.daemon?.pid)?.daemon
+  if (back == null) {
+    return { state: "moving", line: `background daemon: ${old} is restarting as ${to} \u{2014} not back yet; the next session finds it` }
+  }
+  if (planeBoot.sameBuildTree(back.buildTree, runtime.buildTree)) {
+    return { state: "moved", line: `background daemon: moved to v${back.version} (pid ${back.pid ?? 0}) \u{2014} new sessions run on it` }
+  }
+  return null
+}
+
+function moveDaemonToDeployedBuild(by: string, given: handover.DeployedRuntimeV1 | null, hosted: bool | null): DaemonMoveReceipt uses files, shell, network, clock, secrets, random, screen {
+  const runtime = given ?? handover.deployedRuntime()
+  if (runtime == null) {
+    return { state: "unknown", line: "background daemon: no installed build to move it onto" }
+  }
+  const version = runtime.version
+  const to = version != null ? `v${version}` : `tree ${runtime.buildTree ?? "?"}`
+  const first = handshakeDaemon(1500)
+  if (first.state == "absent") {
+    return { state: "absent", line: absentDaemonMoveLine(to) }
+  }
+  const d = first.daemon
+  if (first.state == "starting" || d == null) {
+    return { state: "unknown", line: `background daemon: still starting \u{2014} \`${product.binaryName()} daemon restart\` moves it to ${to} once it answers` }
+  }
+  const old = `v${d.version}${d.pid != null ? ` (pid ${d.pid})` : ""}`
+  if (d.buildTree == null) {
+    return { state: "unknown", line: `background daemon: ${old} carries no build tree (a source run) \u{2014} \`${product.binaryName()} daemon restart\` moves it by hand` }
+  }
+  if (planeBoot.sameBuildTree(d.buildTree, runtime.buildTree)) {
+    return { state: "current", line: `background daemon: already on ${to} (${old})` }
+  }
+  const inside = hosted ?? hostedCaller.hostedCallerOf(status.helperPidsOfHome()).hosted
+  if (inside && hostedCaller.restartEndsHostedCaller(first)) {
+    return moveStopLine(old, to, `this command runs inside a session it hosts, so its restart would end your own turn \u{2014} run \`${product.binaryName()} update\` or \`${product.binaryName()} daemon restart\` from a plain shell`)
+  }
+  if (first.heal == "operator") {
+    return moveStopLine(old, to, "it predates the version handshake and cannot restart itself")
+  }
+  const firstTry = moveAsk(first, by, runtime, old, to)
+  if (firstTry != null) {
+    return firstTry
+  }
+  const back = handshakeDaemon(1500)
+  const again = back.daemon
+  if (again == null || back.state == "absent" || back.state == "starting") {
+    return { state: "moving", line: `background daemon: ${old} restarted on its old build and is not answering yet \u{2014} \`${product.binaryName()} daemon restart\` moves it to ${to}` }
+  }
+  return moveAsk(back, by, runtime, old, to) ?? moveStopLine(old, to, `it restarted on its old build (v${again.version}) and would not hand over`)
 }
