@@ -36,6 +36,11 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - the file card (`Create file` / `Overwrite file` / `Edit file` / `Edit notebook`) · Write, Edit or NotebookEdit in default mode · permissions/cards/file-dialog · equal (1bdc70f4, eec92d3f, 2be517bc, dd7275ec)
 - the change set card (`Apply change set`) · a ChangeSet apply in default mode · permissions/cards/change-set · equal but the plan id and digest (fc1a8bed)
 - the chat while a card waits (`waiting for your answer`) · any card · screen/messages · equal (eec92d3f)
+- the declined call's row (`✕ The operator declined this tool call; it was not run and nothing was changed.`) · No or esc on any card · screen/tool-views/kit · equal for Write and Edit (821ed6e3)
+- a language-server call's rows (`LspRead goToDefinition src/a.ts 1:14`, `Found 3 references across 2 files`) · a model's Lsp call · screen/tool-views · the call row equal (f632dc3c); the result differs where today's built-in TypeScript server answers (held)
+- a PowerShell call's rows · a model's PowerShell call · screen/tool-views · not seen (86247f94)
+- the cost threshold dialog (`You've spent $5.00 on the Anthropic API this session.`) · a session past $5 on console billing · models/usage · not seen (60269b8a)
+- a settings file changed under a running chat (rules, hooks, effort, the footer's mode) · edit settings.json while the chat waits · screen/settings · not seen (0e649b30)
 - the question card · a model calls AskUserQuestion · permissions/cards/ask-user-question · equal (3af16643, ea83448f: tabs, single and multi, typed Other, review, revise, submit, the answered rows, the model's answer text)
 
 ## Slash commands (seen with `drive NAME '/cmd\r' --ours=--chat`, beside today's --chat)
