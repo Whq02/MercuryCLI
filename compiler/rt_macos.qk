@@ -118,6 +118,9 @@ function chmod(h: int, path: int, bits: int): int {
 
 function realpath(h: int, path: int): int {
   const fd = retry(5, path, 0x1008000, 0)
+  if (fd == -13) {
+    return walked(h, path)
+  }
   if (fd < 0) {
     return linux(fd)
   }
@@ -128,6 +131,86 @@ function realpath(h: int, path: int): int {
     return rt_heap.freed(h, named, linux(got))
   }
   store(named + layout.LENGTH, rt_bytes.strlen(named + layout.TEXT))
+  return named
+}
+
+function walked(h: int, path: int): int {
+  const length = rt_bytes.strlen(path)
+  if (length > 4095) {
+    return -36
+  }
+  const named = rt_text.make(h, 4096)
+  const out = named + layout.TEXT
+  const cell = rt_heap.alloc(h, 17408)
+  const link = cell + 16384
+  let rest = cell
+  let next = cell + 8192
+  let size = 0
+  if (load8(path) != 47) {
+    store(link, 46)
+    const here = realpath(h, link)
+    if (here < 0) {
+      rt_heap.free(h, cell)
+      return rt_heap.freed(h, named, here)
+    }
+    size = load(here + layout.LENGTH)
+    rt_bytes.copy(out, here + layout.TEXT, size)
+    rt_heap.free(h, here)
+  }
+  rt_bytes.copy(rest, path, length + 1)
+  let at = 0
+  let hops = 0
+  let failed = 0
+  while (failed == 0 && load8(rest + at) != 0) {
+    let end = at
+    while (load8(rest + end) != 0 && load8(rest + end) != 47) {
+      end += 1
+    }
+    const n = end - at
+    if (n == 2 && load8(rest + at) == 46 && load8(rest + at + 1) == 46) {
+      while (size > 0 && load8(out + size - 1) != 47) {
+        size -= 1
+      }
+      size = size > 0 ? size - 1 : 0
+    } else if (size + n > 4093) {
+      failed = -36
+    } else if (n > 1 || n == 1 && load8(rest + at) != 46) {
+      store8(out + size, 47)
+      rt_bytes.copy(out + size + 1, rest + at, n)
+      store8(out + size + 1 + n, 0)
+      const got = retry(58, out, link, 1024)
+      const tail = rt_bytes.strlen(rest + end)
+      if (got == -22) {
+        size += 1 + n
+      } else if (got < 0) {
+        failed = linux(got)
+      } else if (hops == 32) {
+        failed = -40
+      } else if (got + tail > 8190) {
+        failed = -36
+      } else {
+        hops += 1
+        rt_bytes.copy(next, link, got)
+        rt_bytes.copy(next + got, rest + end, tail + 1)
+        const spent = rest
+        rest = next
+        next = spent
+        end = 0
+        size = load8(link) == 47 ? 0 : size
+      }
+    }
+    at = load8(rest + end) == 47 ? end + 1 : end
+  }
+  rt_heap.free(h, cell)
+  if (failed < 0) {
+    return rt_heap.freed(h, named, failed)
+  }
+  if (size == 0) {
+    store8(out, 47)
+    size = 1
+  }
+  store8(out + size, 0)
+  store(named + layout.LENGTH, size)
   return named
 }
 
