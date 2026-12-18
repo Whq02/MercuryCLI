@@ -460,3 +460,9 @@ src/screen/memory/centre/rows.ts -> mercury/screen/memory/centre/centreRows.qk
 src/screen/memory/centre/keys.ts -> mercury/screen/memory/centre/centreKeys.qk
 src/screen/memory/centre/actions.ts -> mercury/screen/memory/centre/centreActions.qk (NotYet inside: pin, correct and retire wait for sessions' mnemeUsage writes and mnemeCorrect, maintenance and intake for mnemeConsolidate)
 src/screen/memory/centre/views.tsx -> mercury/screen/memory/centre/centreViews.qk
+src/screen/theme/theme.ts -> mercury/screen/theme/themeTheme.qk
+src/screen/theme/Divider.tsx -> mercury/screen/theme/Divider.qk
+src/screen/theme/StatusIcon.tsx -> mercury/screen/theme/StatusIcon.qk
+src/screen/theme/ListItem.tsx -> mercury/screen/theme/ListItem.qk
+src/screen/theme/ThemedBox.tsx -> not needed: a view hands its token's colour to library/compositor.qk box
+src/screen/theme/ThemeProvider.tsx -> mercury/screen/widgets/useMercuryTokens.qk (folded)

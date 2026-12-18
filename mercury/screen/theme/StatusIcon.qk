@@ -1,0 +1,18 @@
+type StatusIconStatus = "success" | "error" | "warning" | "info" | "pending" | "loading"
+
+function StatusIcon(theme: themeTheme.Theme, status: StatusIconStatus, withSpace: bool): string {
+  const tail = withSpace ? " " : ""
+  switch (status) {
+    case "success":
+      return color.paint(glyphs.GLYPH.check + tail, theme.success)
+    case "error":
+      return color.paint("\u{2718}" + tail, theme.error)
+    case "warning":
+      return color.paint(glyphs.GLYPH.warn + tail, theme.warning)
+    case "info":
+      return color.paint(glyphs.GLYPH.info + tail, theme.suggestion)
+    case "pending":
+      return style.paint("\u{25ef}" + tail, { ...style.plain(), dim: true })
+  }
+  return style.paint("\u{2026}" + tail, { ...style.plain(), dim: true })
+}
