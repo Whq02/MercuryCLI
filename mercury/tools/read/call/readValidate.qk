@@ -99,10 +99,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
     return bridge.remotePermission(namesRead.READ_TOOL_NAME, filePath, readCallTarget.remoteAlso(filePath.trim()), given, context, "read")
   }
   if (readTarget.readTargetsEnabled() && readTarget.classifyReadTarget(filePath) == "resource") {
-    const decision = referencePaths.referenceReadDecision(namesRead.READ_TOOL_NAME, filePath.trim(), given, context, filesCwd.getCwd(seat)) catch {
-      return { behavior: "allow", message: "", updatedInput: given }
-    }
-    return decision ?? { behavior: "allow", message: "", updatedInput: given }
+    return referencePaths.referenceReadDecision(namesRead.READ_TOOL_NAME, filePath.trim(), given, context, filesCwd.getCwd(seat)) ?? { behavior: "allow", message: "", updatedInput: given }
   }
   return filesystem.checkReadPermissionForTool({ name: namesRead.READ_TOOL_NAME, path: filesystem.seatPath(filePath, seat) }, given, context)
 }

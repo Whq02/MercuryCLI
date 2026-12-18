@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: namesDebug.DEBUG_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.DEBUG_WIRE_DESCRIPTION, schema: prompts.DEBUG_SCHEMA, call, enabled, deferred: true, manual, searchHint: prompts.DEBUG_SEARCH_HINT, isReadOnly: (given, _seat) => metaDebug.isReadOnly(wirecore.text(given, "op")) }
+const TOOL: tool.Tool = { name: namesDebug.DEBUG_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.DEBUG_WIRE_DESCRIPTION, schema: prompts.DEBUG_SCHEMA, call, enabled, deferred: true, manual, validateInput: (given, _use) => debugCall.validateInput(debugSchema.read(given)), checkPermissions: debugCall.checkPermissions, shellCommandOf: debugCall.launchedCommand, searchHint: prompts.DEBUG_SEARCH_HINT, isReadOnly: (given, _seat) => metaDebug.isReadOnly(wirecore.text(given, "op")) }
 
 function enabled(): bool uses files, shell {
   return dapAdapters.isDapToolCatalogEnabled(filesCwd.getCwd(""))
@@ -10,19 +10,9 @@ function owner(seat: string): string {
 
 door function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random {
   const input = debugSchema.read(given)
-  const refusal = debugCall.validateInput(input)
-  if (refusal != "") {
-    return tool.failed(use, prompts.toolUseError(refusal))
-  }
   const startedAt = clock.now()
   const cwd = filesCwd.getCwd(use.seat)
   const allowed = toolExecution.liveAllowed(use.allowed, use.seat)
-  for (const ask of debugCall.asks(input, given, cwd)) {
-    const refused = toolExecution.approve(ask, allowed)
-    if (refused != "") {
-      return tool.failed(use, refused)
-    }
-  }
   const letter: debugCall.Letter = { input: given, owner: owner(use.seat), cwd, allowed, confined: toolExecution.confined() }
   const reply = dapActor.ask(owner(use.seat), json.stringify(letter), use.seat)
   const answer = json.parse<debugCall.Answer>(reply) catch {
@@ -47,8 +37,4 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
 
 function manual(): string uses shell {
   return prompts.debugManual(flagRegistry.flagEnabled("MERCURY_GODOT"))
-}
-
-function asks(given: json.Value): bool uses files, shell {
-  return debugCall.asks(debugSchema.read(given), given, filesCwd.getCwd("")).length > 0
 }

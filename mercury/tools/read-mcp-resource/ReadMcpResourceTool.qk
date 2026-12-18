@@ -1,4 +1,8 @@
-const TOOL: tool.Tool = { name: "ReadMcpResource", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: prompts.READ_MCP_RESOURCE_PROMPT, schema: prompts.READ_MCP_RESOURCE_SCHEMA, call: readMcpResourceCall, enabled: mcpClient.anyResources, deferred: true, searchHint: prompts.READ_MCP_RESOURCE_SEARCH_HINT }
+const TOOL: tool.Tool = { name: "ReadMcpResource", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: prompts.READ_MCP_RESOURCE_PROMPT, schema: prompts.READ_MCP_RESOURCE_SCHEMA, call: readMcpResourceCall, enabled: mcpClient.anyResources, deferred: true, searchHint: prompts.READ_MCP_RESOURCE_SEARCH_HINT, checkPermissions }
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  return ruleReason.mcpServerDenyDecision(context, "ReadMcpResource", wirecore.text(given, "server")) ?? { behavior: "allow", message: "", updatedInput: given }
+}
 
 function persistIdFor(index: int): string uses clock, random {
   let hex = ""

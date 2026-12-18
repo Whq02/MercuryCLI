@@ -2,7 +2,6 @@ const DIGITS = "0123456789abcdef"
 
 type Messages = { seat: string, parts: dialog.Part[] }
 
-let always = false
 let confining = false
 let messages: Messages[] = []
 let askWaits: Map<string, int> = new Map()
@@ -308,35 +307,6 @@ function liveAllowed(allowed: bool, seat: string): bool {
     return allowed
   }
   return chat.sovereign() ?? allowed
-}
-
-door function approve(command: string, allowed: bool): string uses screen {
-  return prompt(command, allowed, "")
-}
-
-door function prompt(command: string, allowed: bool, system: string): string uses screen {
-  const shown = visible(command)
-  if (allowed || always) {
-    return ""
-  }
-  if (!screen.canAsk()) {
-    return prompts.NO_TERMINAL
-  }
-  const away = chat.suspend()
-  const lines = shown.split("\n").length
-  const question = lines == 1 ? "Run it?" : `Run these ${lines} lines?`
-  const effects = system == "" ? "" : `File effects (programs and links not checked): ${visible(shellplan.describe(command, system))}\n`
-  screen.error(`Mercury wants to run this command:\n${shown}\n${effects}${question} y once, a for this chat, anything else refuses:`)
-  const reply = screen.readLine()
-  if (away) {
-    chat.resume()
-  }
-  if (reply == "a") {
-    always = true
-  } else if (reply != "y") {
-    return prompts.REFUSED
-  }
-  return ""
 }
 
 door function quick(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {

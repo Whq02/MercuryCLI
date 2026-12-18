@@ -599,41 +599,110 @@ function debuggeeTexts(v: json.Value, field: string, mut out: string[]) {
   }
 }
 
-function asks(input: debugSchema.Input, given: json.Value, cwd: string): string[] uses files, shell {
-  const op = input.op
-  if (op == "launch") {
-    const args = input.args ?? []
-    return [prompts.dapApproveLaunch(input.program ?? "?", args.join(" "), input.adapter ?? dapAdapters.inferAdapter(input.program ?? "", cwd))]
+function approvalNeeded(message: string): permissions.PermissionResult {
+  return { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
+}
+
+function customRequestArguments(body: string | null): json.Value {
+  if (body == null) {
+    return { kind: "map", map: new Map() }
   }
-  if (op == "attach") {
-    const target = input.program ?? (input.pid != null ? `pid ${input.pid}` : input.port != null ? `${input.host ?? "127.0.0.1"}:${input.port}` : "?")
-    const adapter = input.adapter ?? ((input.program ?? "") != "" ? dapAdapters.inferAdapter(input.program ?? "", cwd) : input.port != null ? "python" : "lldb")
-    return [prompts.dapApproveAttach(target, adapter)]
+  try {
+    return json.parse(body)
+  } catch (e: json.BadJson) {
+    let wrapped: Map<string, json.Value> = new Map()
+    wrapped.set("expression", body)
+    return { kind: "map", map: wrapped }
   }
-  let out: string[] = []
-  let texts: string[] = []
-  if (op == "customRequest") {
-    out.push(prompts.dapApproveCustom(input.method ?? "?", (input.body ?? "").slice(0, 120)))
-    const body = input.body ?? ""
-    let parsed: json.Value = {}
-    if (body != "") {
-      try {
-        parsed = json.parse(body)
-      } catch (e: json.BadJson) {
-        let wrapped: Map<string, json.Value> = new Map()
-        wrapped.set("expression", body)
-        parsed = wrapped
+}
+
+function consoleCommand(text: string): string | null {
+  let i = 0
+  while (i < text.length && " \t\n\r\f\u{b}".includes(text[i])) {
+    i += 1
+  }
+  if (i < text.length && text[i] == "`") {
+    i += 1
+  }
+  while (i < text.length && " \t\n\r\f\u{b}".includes(text[i])) {
+    i += 1
+  }
+  if (i >= text.length || text[i] != "!") {
+    return null
+  }
+  i += 1
+  while (i < text.length && " \t\n\r\f\u{b}".includes(text[i])) {
+    i += 1
+  }
+  return i < text.length ? text.slice(i) : null
+}
+
+function launchedCommand(given: json.Value): string | null {
+  if (wirecore.text(given, "op") != "launch") {
+    return null
+  }
+  const program = wirecore.at(given, "program")
+  const args = wirecore.at(given, "args")
+  let words: string[] = []
+  if (args != null && args.kind == "list") {
+    for (const arg of args.list) {
+      if (arg != null && arg.kind == "string") {
+        words.push(arg.string)
       }
     }
-    debuggeeTexts(parsed, "", texts)
-  } else {
-    debuggeeTexts(given, "", texts)
   }
+  return bashAst.startedCommandText(program != null && program.kind == "string" ? program.string : null, words)
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const input = debugSchema.read(given)
+  const cwd = filesCwd.getCwd(seat)
+  if (input.op == "launch") {
+    const args = input.args ?? []
+    const own = approvalNeeded(prompts.dapApproveLaunch(input.program ?? "?", args.join(" "), input.adapter ?? dapAdapters.inferAdapter(input.program ?? "", cwd)))
+    const started = bashAst.startedCommandText(input.program, args)
+    return started == null ? own : bashPermissions.startedCommandVerdict([{ command: started, cwd: null }], context, own, true, seat)
+  }
+  if (input.op == "attach") {
+    const pid = input.pid
+    const ownProcess = pid == null ? null : runtimeProtection.runtimeProcessRefusal([["kill", `${pid}`]], [])
+    const named = paths.basename(filesPath.style(), input.program ?? "")
+    const ownImage = ownProcess != null || named == "" ? null : runtimeProtection.runtimeProcessRefusal([["killall", named]], [])
+    if (ownProcess != null || ownImage != null) {
+      const message = prompts.dapAttachRefused(ownProcess != null ? `pid ${pid ?? 0}` : input.program ?? "")
+      return { behavior: "deny", message, decisionReason: { type: "other", reason: message } }
+    }
+    const target = input.program ?? (pid != null ? `pid ${pid}` : input.port != null ? `${input.host ?? "127.0.0.1"}:${input.port ?? 0}` : "?")
+    const adapter = input.adapter ?? ((input.program ?? "") != "" ? dapAdapters.inferAdapter(input.program ?? "", cwd) : input.port != null ? "python" : "lldb")
+    return approvalNeeded(prompts.dapApproveAttach(target, adapter))
+  }
+  const own = input.op == "customRequest" ? approvalNeeded(prompts.dapApproveCustom(input.method ?? "?", (input.body ?? "").slice(0, 120))) : null
+  let texts: string[] = []
+  debuggeeTexts(input.op == "customRequest" ? customRequestArguments(input.body) : given, "", texts)
+  let held: permissions.PermissionResult | null = null
   for (const text of texts) {
+    const floor = shellProtectedPaths.evalCodePermission(text, cwd)
+    if (floor != null) {
+      return floor
+    }
     const command = debuggerShellCommand(text)
-    if (command != "") {
-      out.push(prompts.dapApproveShell(op, command.slice(0, 120)))
+    if (command == "") {
+      const console = consoleCommand(text)
+      if (console != null) {
+        const refused = bashPermissions.startedCommandVerdict([{ command: console, cwd: null }], context, approvalNeeded(text), false, seat)
+        if (refused.behavior == "deny") {
+          return refused
+        }
+      }
+      continue
+    }
+    const verdict = bashPermissions.startedCommandVerdict([{ command, cwd: null }], context, approvalNeeded(prompts.dapApproveShell(input.op, command.slice(0, 120))), true, seat)
+    if (verdict.behavior == "deny") {
+      return verdict
+    }
+    if (held == null) {
+      held = verdict
     }
   }
-  return out
+  return held ?? own ?? { behavior: "allow", message: "", updatedInput: given }
 }

@@ -63,6 +63,13 @@ function shellCommandText(argv: string[]): string {
   return argv.map(exactCommands.quoteArgv).join(" ")
 }
 
+function startedCommandText(command: string | null, args: string[]): string | null {
+  if (command == null || command == "") {
+    return null
+  }
+  return shellCommandText([command, ...args])
+}
+
 function subscriptFlags(name: string): string[] {
   switch (name) {
     case "test", "[", "[[":

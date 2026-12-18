@@ -1,3 +1,14 @@
 const RECORD_CONVENTION_TOOL_NAME = "RecordConvention"
 
-const TOOL: tool.Tool = { name: RECORD_CONVENTION_TOOL_NAME, maxResultSizeChars: 10000, description: prompts.RECORD_CONVENTION_DESCRIPTION, schema: prompts.RECORD_CONVENTION_SCHEMA, deferred: true, searchHint: prompts.RECORD_CONVENTION_SEARCH_HINT, capability: { name: RECORD_CONVENTION_TOOL_NAME, intents: ["record a user-stated project convention", "update a standing rule in the instruction estate"], units: ["text-mutation"], class: "mutation", transaction: { kind: "file", receipts: true }, evidence: ["change"], cancellation: "not-applicable", latency: "fast" }, call: (given, use) => recordConventionCall.recordConventionCall(given, use) }
+const TOOL: tool.Tool = { name: RECORD_CONVENTION_TOOL_NAME, maxResultSizeChars: 10000, description: prompts.RECORD_CONVENTION_DESCRIPTION, schema: prompts.RECORD_CONVENTION_SCHEMA, deferred: true, searchHint: prompts.RECORD_CONVENTION_SEARCH_HINT, capability: { name: RECORD_CONVENTION_TOOL_NAME, intents: ["record a user-stated project convention", "update a standing rule in the instruction estate"], units: ["text-mutation"], class: "mutation", transaction: { kind: "file", receipts: true }, evidence: ["change"], cancellation: "not-applicable", latency: "fast" }, checkPermissions, call: (given, use) => recordConventionCall.recordConventionCall(given, use) }
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const cwd = filesCwd.getCwd(seat)
+  const replaces = wirecore.at(given, "replaces")
+  const plan = projectInstructionWriter.planProjectInstruction(cwd, wirecore.text(given, "rule"), replaces != null && replaces.kind == "string" ? replaces.string : null)
+  const leased = plan.write ? filesystem.leaseDenialForWrite([plan.path], seat) : null
+  if (leased != null) {
+    return leased
+  }
+  return filesystem.checkWritePermissionForTool({ name: RECORD_CONVENTION_TOOL_NAME, path: projectInstructionWriter.resolveCaptureTargetPath(cwd), seat }, given, context, null)
+}

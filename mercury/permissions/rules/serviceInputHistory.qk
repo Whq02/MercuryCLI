@@ -1,0 +1,65 @@
+type Run = { id: string, state: string[], pending: string }
+
+const MAX_RUNS = 64
+const MAX_STATE_CHARS = 4000
+const MAX_PENDING_CHARS = 8000
+
+let runs: Map<string, Run> = new Map()
+
+function serviceInputKey(project: string, name: string): string {
+  return `${project}\u{0}${name}`
+}
+
+function lineEditing(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c <= 8 || c == 11 || c == 12 || (c >= 14 && c <= 31) || c == 127) {
+      return true
+    }
+  }
+  return false
+}
+
+door function noteServiceInput(service: string, run: string, text: string, submitted: bool) {
+  let known = runs.get(service)
+  if (known == null || known.id != run) {
+    known = { id: run, state: [], pending: "" }
+    runs.delete(service)
+    runs.set(service, known)
+    if (runs.size > MAX_RUNS) {
+      for (const oldest of runs.keys()) {
+        runs.delete(oldest)
+        break
+      }
+    }
+  }
+  if (lineEditing(text)) {
+    known.pending = ""
+    runs.set(service, known)
+    return
+  }
+  const typed = text.split("\r\n").join("\n").split("\r").join("\n")
+  const whole = known.pending + typed + (submitted && !typed.endsWith("\n") ? "\n" : "")
+  const cut = whole.lastIndexOf("\n")
+  const rest = whole.slice(cut + 1)
+  known.pending = rest.length > MAX_PENDING_CHARS ? rest.slice(rest.length - MAX_PENDING_CHARS) : rest
+  const lines = whole.slice(0, cut + 1)
+  if (lines.trim() != "") {
+    for (const statement of stateStatements.stateStatements(lines)) {
+      known.state.push(statement)
+    }
+    while (known.state.length > 1 && known.state.join("\n").length > MAX_STATE_CHARS) {
+      known.state.shift()
+    }
+  }
+  runs.set(service, known)
+}
+
+door function serviceInputSoFar(service: string, text: string, run: string): string {
+  const known = runs.get(service)
+  if (known == null || known.id != run) {
+    return text
+  }
+  const line = known.pending + text
+  return known.state.length == 0 ? line : `${known.state.join("\n")}\n${line}`
+}
