@@ -204,3 +204,51 @@ function answer(fd: int, status: int, text: string) uses network {
   }
   network.close(fd)
 }
+
+function answerPage(fd: int, page: signInPage.SignInPageResponse) uses network {
+  if (fd < 0) {
+    return
+  }
+  const body = page.body.bytes()
+  const head = page.status == 200 ? "200 OK" : page.status == 400 ? "400 Bad Request" : page.status == 404 ? "404 Not Found" : page.status == 409 ? "409 Conflict" : page.status == 502 ? "502 Bad Gateway" : `${page.status} Status`
+  let lines = [`HTTP/1.1 ${head}`]
+  for (const name of page.headers.keys()) {
+    lines.push(`${name}: ${page.headers.get(name) ?? ""}`)
+  }
+  lines.push(`content-length: ${body.length}`)
+  lines.push("connection: close")
+  try {
+    network.send(fd, `${lines.join("\r\n")}\r\n\r\n`.bytes(), 10000)
+    network.send(fd, body, 10000)
+  } catch (e: network.TimedOut | network.Closed) {
+  }
+  network.close(fd)
+}
+
+let heldFd = -1
+
+door function holdBrowser(fd: int) {
+  heldFd = fd
+}
+
+door function heldBrowser(): int {
+  const fd = heldFd
+  heldFd = -1
+  return fd
+}
+
+function settleBrowser(provider: string, ok: bool, accountLabel: string, planBadge: string, failure: string) uses network {
+  const fd = heldBrowser()
+  if (fd < 0) {
+    return
+  }
+  answerPage(fd, signInPage.renderSignInPage(ok ? { roadKind: "sign-in", look: null, providerName: provider, outcome: "connected", accountLabel: accountLabel != "" ? accountLabel : null, planBadge: planBadge != "" ? planBadge : null } : { roadKind: "sign-in", look: null, providerName: provider, outcome: "exchange-failed", reasonDetail: failure != "" ? failure : null }))
+}
+
+function pagedMismatch(fd: int, provider: string) uses network {
+  answerPage(fd, signInPage.renderSignInPage({ roadKind: "sign-in", look: null, providerName: provider, outcome: "mismatch" }))
+}
+
+function pagedRefused(fd: int, provider: string, word: string) uses network {
+  answerPage(fd, signInPage.renderSignInPage({ roadKind: "sign-in", look: null, providerName: provider, outcome: "refused", reasonCode: word }))
+}

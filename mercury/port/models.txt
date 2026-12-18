@@ -167,7 +167,7 @@ src/models/sign-in/slot/rows.ts -> mercury/models/sign-in/flow-cards/loginFamily
 src/models/sign-in/slot/signIn.ts -> mercury/models/sign-in/slot/slotSignIn.qk
 src/models/sign-in/slot/card.ts -> mercury/models/sign-in/slot/slotCard.qk
 src/models/sign-in/slot/run.ts -> mercury/models/sign-in/slot/slotRun.qk
-src/models/sign-in/slot/flows.ts -> mercury/models/sign-in/slot/slotFlows.qk (the browser's page after the loopback is plain words until platform/network/signInResultSlot lands)
+src/models/sign-in/slot/flows.ts -> mercury/models/sign-in/slot/slotFlows.qk (the browser's page is answered at the callback once the sign-in lands, without today's /done redirect)
 src/models/sign-in/slot/renewals.ts -> mercury/models/sign-in/slot/slotRenewals.qk
 src/models/sign-in/slot/io.ts -> mercury/models/sign-in/slot/slotIo.qk (the socket and the kept values wait for cursor and kiro)
 src/models/sign-in/slot/reach.ts -> mercury/models/sign-in/slot/slotReach.qk (the socket waits for cursor and kiro; signedFetch for bedrock-mantle)
@@ -443,7 +443,7 @@ src/models/hosting/recipes.ts -> mercury/models/hosting/recipes.qk (the hardware
 src/models/hosting/hfCli.ts -> mercury/models/hosting/hfCli.qk
 src/models/roads/providerIdentityLine.ts -> mercury/models/roads/providerIdentityLine.qk (providerIdentityLine, the sentence, the door account and shown words; familySpendCredential and credentialOfSentSecrets are q-models' spendCredential)
 src/models/usage/CostThresholdDialog.tsx -> mercury/models/usage/CostThresholdDialog.qk (with useChatDialogs' cost-threshold check: it opens over the composer after a turn once the session passes $5 on console billing)
-src/models/roads/gemini/geminiAccounts.ts -> mercury/models/roads/gemini/geminiAccounts.qk (tokens in the secrets store, the facts in .gemini-auth.json; the AI Ultra plan's sign-in, refresh and disconnect wait for geminiAiPlan's DPoP key; the browser's page after the loopback is plain words until platform/network/signInResultSlot lands)
+src/models/roads/gemini/geminiAccounts.ts -> mercury/models/roads/gemini/geminiAccounts.qk (tokens in the secrets store, the facts in .gemini-auth.json; the AI Ultra plan's sign-in, refresh and disconnect wait for geminiAiPlan's DPoP key;)
 src/models/roads/gemini/geminiLogin.ts -> mercury/models/roads/gemini/geminiLogin.qk (the plan receipt counts the roster's chat models from fetchAvailableModels until the catalogue reads the plan roster)
 src/models/roads/gemini/geminiPlanAccess.ts -> mercury/models/roads/gemini/geminiPlanAccess.qk
 src/models/roads/gemini/antigravityClientContract.ts -> mercury/models/roads/gemini/antigravityClientContract.qk
@@ -460,7 +460,7 @@ src/models/roads/openaicompat/kimiReplay.ts -> mercury/models/roads/openaicompat
 src/models/roads/openaicompat/compatRefusals.ts -> mercury/models/roads/openaicompat/compatRefusals.qk
 src/models/roads/openaicompat/compatToolSchemas.ts -> mercury/models/roads/openaicompat/compatToolSchemas.qk
 src/models/roads/typedModelIds.ts -> mercury/models/roads/typedModelIds.qk (each family's typed ids judged against its live list; a family's account label is its provider row's)
-src/models/roads/devin/devinAccounts.ts -> mercury/models/roads/devin/devinAccounts.qk (the sign-in token in the secrets store, its facts in .devin-auth.json; the browser's page after the loopback is plain words until platform/network/signInResultSlot lands)
+src/models/roads/devin/devinAccounts.ts -> mercury/models/roads/devin/devinAccounts.qk (the sign-in token in the secrets store, its facts in .devin-auth.json;)
 src/models/roads/devin/devinLogin.ts -> mercury/models/roads/devin/devinLogin.qk
 src/models/roads/devin/DevinConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the browser and headless cards)
 src/models/hosting/store.ts -> mercury/models/hosting/hostStore.qk (the records, their folder and known-hosts files; watching the folder waits for the /llmhost dialog, which polls hostRecordsSnapshot)

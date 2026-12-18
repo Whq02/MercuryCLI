@@ -18,7 +18,7 @@ door function states(): Map<string, string> uses secrets {
   return found
 }
 
-function chips(): Map<string, string> uses files, shell, clock, secrets {
+function chips(): Map<string, string> uses files, shell, clock, random, screen, secrets {
   const facts = loginsFacts.collectLoginsScreenFacts(clock.now())
   let found: Map<string, string> = new Map()
   for (const arm of loginsFacts.loginsCatalogue()) {

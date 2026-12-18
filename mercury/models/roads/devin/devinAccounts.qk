@@ -264,15 +264,15 @@ function runDevinConnect(mode: string): int uses files, screen, shell, network, 
     const fields = authCodeListener.query(mark < 0 ? "" : target.slice(mark + 1))
     const error = fields.get("error") ?? ""
     if (fields.get("state") != state || ((fields.get("code") ?? "") == "" && error == "")) {
-      authCodeListener.answer(fd, 400, "This reply is not for the sign-in Mercury is waiting for.")
+      authCodeListener.pagedMismatch(fd, "Devin")
       continue
     }
     if (error != "") {
-      authCodeListener.answer(fd, 200, "Devin did not authorize Mercury. Return to the terminal.")
+      authCodeListener.pagedRefused(fd, "Devin", authCodeListener.visible(error))
       network.close(listener.fd)
       return SignInFlow.landed(devinLogin.devinConnectFailedReceipt(`devin sign-in refused: ${authCodeListener.visible(error)}`), false)
     }
-    authCodeListener.answer(fd, 200, "Signed in to Devin. Return to the terminal.")
+    authCodeListener.holdBrowser(fd)
     code = fields.get("code") ?? ""
   }
   if (listener.fd >= 0) {
@@ -281,11 +281,13 @@ function runDevinConnect(mode: string): int uses files, screen, shell, network, 
   SignInFlow.show([mode == "headless" ? "Connect Devin (headless code)" : "Connect Devin (browser sign-in)", devinLogin.DEVIN_EXCHANGING_WORDS])
   const exchanged = exchangeDevinCode(code, verifier)
   if (exchanged.error != "") {
+    authCodeListener.settleBrowser("Devin", false, "", "", exchanged.error)
     return SignInFlow.landed(devinLogin.devinConnectFailedReceipt(exchanged.error), false)
   }
   const trouble = keepSignInToken(exchanged.token)
   const written = trouble != "" ? trouble : writeAuthFile({ signedInAtMs: clock.now() })
   if (written != "") {
+    authCodeListener.settleBrowser("Devin", false, "", "", written)
     return SignInFlow.landed(devinLogin.devinConnectFailedReceipt(written), false)
   }
   try {
@@ -295,6 +297,7 @@ function runDevinConnect(mode: string): int uses files, screen, shell, network, 
   if (SignInFlow.asked().cancel) {
     return 1
   }
+  authCodeListener.settleBrowser("Devin", true, DEVIN_SIGN_IN_LABEL, "", "")
   const receipt = devinLogin.finishDevinConnect(DEVIN_SIGN_IN_LABEL)
   return SignInFlow.landed(receipt, !receipt.startsWith("Devin signed you in, then"))
 }

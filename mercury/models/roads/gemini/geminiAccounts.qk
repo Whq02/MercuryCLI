@@ -524,14 +524,14 @@ function awaitCode(listener: int, path: string, state: string, refusal: (code: s
     const code = fields.get("code") ?? ""
     const error = fields.get("error") ?? ""
     if (fields.get("state") != state || (code == "" && error == "")) {
-      authCodeListener.answer(fd, 400, "This reply is not for the sign-in Mercury is waiting for.")
+      authCodeListener.pagedMismatch(fd, "Google Gemini")
       continue
     }
     if (error != "") {
-      authCodeListener.answer(fd, 200, "Google did not authorize Mercury. Return to the terminal.")
+      authCodeListener.pagedRefused(fd, "Google Gemini", authCodeListener.visible(error))
       fail ConnectFailed { message: refusal(error, fields.get("error_description") ?? "") }
     }
-    authCodeListener.answer(fd, 200, "Signed in to Google Gemini. Return to the terminal.")
+    authCodeListener.holdBrowser(fd)
     return code
   }
 }
@@ -638,6 +638,7 @@ function runGeminiConnect(leg: string): int uses files, screen, shell, network, 
       SignInFlow.guideBack(3, e.message)
       return 1
     }
+    authCodeListener.settleBrowser("Google Gemini", false, "", "", e.message)
     return SignInFlow.landed(geminiLogin.geminiConnectFailedReceipt(e.message), false)
   } catch (e: shell.NotStarted) {
     return SignInFlow.landed(geminiLogin.geminiConnectFailedReceipt(`${e.command} could not start`), false)
@@ -645,6 +646,8 @@ function runGeminiConnect(leg: string): int uses files, screen, shell, network, 
   if (SignInFlow.asked().cancel) {
     return 1
   }
+  const facts = plan ? geminiPlanFacts() : null
+  authCodeListener.settleBrowser("Google Gemini", true, facts?.email ?? (plan ? geminiPlanLabel(facts) : GEMINI_OAUTH_LABEL), facts != null ? geminiPlanAccess.geminiPlanTierWords(facts.tier) : "", "")
   return SignInFlow.landed(plan ? geminiLogin.finishGeminiPlanConnect() : geminiLogin.finishGeminiOauthConnect(), true)
 }
 
