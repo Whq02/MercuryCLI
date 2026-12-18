@@ -1,0 +1,490 @@
+type ScriptArgument = { index: int, spelling: string }
+
+const TOOL_NAME = "PowerShell"
+
+const FIRST_TOKEN = regex.compile("^(\\S+)(\\s+)([\\s\\S]*)$", "")
+const SPACE_RUNS = regex.compile("\\s+", "")
+const CRLF = regex.compile("\\r\\n", "")
+const PS_DASH_HEAD = regex.compile("^[-\u{2013}\u{2014}\u{2015}]", "")
+const PROVIDER_PREFIX = regex.compile("^(?:[\\w.]+\\\\)?(?:env|hklm|hkcu|function|alias|variable|cert|wsman|registry)(?:::|:)", "i")
+const CONTINUATION = regex.compile("`\\n\\s*", "")
+const FRAGMENT_CUT = regex.compile("[;|\\n\\r{}()&]", "")
+const ASSIGNMENT_HEAD = regex.compile("^\\$?\\w+\\s*[-+*/]?=\\s*", "")
+const CALL_HEAD = regex.compile("^[.&]\\s+", "")
+const QUOTE_HEAD = regex.compile("^['\"]", "")
+const QUOTE_TAIL = regex.compile("['\"]$", "")
+
+const GIT_WRITER = ["new-item", "set-content", "add-content", "out-file", "copy-item", "move-item", "rename-item", "expand-archive", "invoke-webrequest", "invoke-restmethod", "tee-object", "export-csv", "export-clixml"]
+
+const ARCHIVE_EXTRACTORS = ["tar", "bsdtar", "unzip", "7z", "7za", "gzip", "gunzip", "tar.exe", "bsdtar.exe", "unzip.exe", "7z.exe", "7za.exe", "gzip.exe", "gunzip.exe", "expand-archive"]
+
+function other(reason: string): permissions.PermissionDecisionReason {
+  return { type: "other", reason }
+}
+
+function canonicaliseRuleFirstToken(ruleContent: string): string {
+  const match = regex.find(FIRST_TOKEN, ruleContent, 0)
+  if (match == null) {
+    return powershellReadOnlyValidation.resolveToCanonical(powershellParser.stripModulePrefix(ruleContent))
+  }
+  const head = regex.group(match, ruleContent, 1) ?? ""
+  const rest = regex.group(match, ruleContent, 3) ?? ""
+  return `${powershellReadOnlyValidation.resolveToCanonical(powershellParser.stripModulePrefix(head))} ${regex.replace(SPACE_RUNS, rest, " ")}`
+}
+
+function matchRuleContent(parsedRule: shellRuleMatching.ShellPermissionRule, candidate: string, mode: string): bool {
+  switch (parsedRule.type) {
+    case "exact":
+      return parsedRule.command.toLowerCase() == candidate.toLowerCase()
+    case "wildcard":
+      return mode == "prefix" && shellRuleMatching.matchWildcardPattern(parsedRule.pattern, candidate, true)
+  }
+}
+
+function matchRules(command: string, context: permissions.ToolPermissionContext, behavior: permissions.PermissionBehavior, mode: string): string | null {
+  const found = rules.getRuleByContentsForToolName(context, TOOL_NAME, behavior)
+  if (found.size == 0) {
+    return null
+  }
+  const trimmed = command.trim()
+  const canonicalCmd = canonicaliseRuleFirstToken(trimmed)
+  const candidates = canonicalCmd.toLowerCase() == trimmed.toLowerCase() ? [trimmed] : [trimmed, canonicalCmd]
+  const canonicaliseRule = behavior == "deny" || behavior == "ask"
+  for (const ruleContent of found.keys()) {
+    const parsedRule = shellRuleMatching.parsePermissionRule(ruleContent)
+    for (const candidate of candidates) {
+      if (matchRuleContent(parsedRule, candidate, mode)) {
+        return ruleContent
+      }
+    }
+    if (canonicaliseRule) {
+      const canonRuleContent = canonicaliseRuleFirstToken(ruleContent)
+      if (canonRuleContent.toLowerCase() != ruleContent.toLowerCase()) {
+        const canonParsedRule = shellRuleMatching.parsePermissionRule(canonRuleContent)
+        for (const candidate of candidates) {
+          if (matchRuleContent(canonParsedRule, candidate, mode)) {
+            return ruleContent
+          }
+        }
+      }
+    }
+  }
+  return null
+}
+
+function ruleOf(context: permissions.ToolPermissionContext, ruleContent: string, behavior: permissions.PermissionBehavior): permissions.PermissionRule {
+  return rules.getRuleByContentsForToolName(context, TOOL_NAME, behavior).get(ruleContent) ?? { source: "localSettings", ruleBehavior: behavior, ruleValue: { toolName: TOOL_NAME, ruleContent } }
+}
+
+function ruledVerdict(context: permissions.ToolPermissionContext, subject: string, ruleContent: string, behavior: permissions.PermissionBehavior): permissions.PermissionResult uses files, shell {
+  const rule = ruleOf(context, ruleContent, behavior)
+  return { behavior: behavior == "deny" ? "deny" : "ask", message: ruleReason.ruleSentence(subject, behavior, rule), decisionReason: { type: "rule", rule } }
+}
+
+function exactSuggestions(command: string): permissions.PermissionUpdate[] {
+  if (command.includes("\n") || command.includes("*")) {
+    return []
+  }
+  return shellRuleMatching.suggestionForExactCommand(TOOL_NAME, command)
+}
+
+function powershellToolCheckExactMatchPermission(command: string, given: json.Value, context: permissions.ToolPermissionContext): permissions.PermissionResult uses files, shell {
+  const trimmed = command.trim()
+  const deny = matchRules(trimmed, context, "deny", "exact")
+  if (deny != null) {
+    return ruledVerdict(context, trimmed, deny, "deny")
+  }
+  const asked = matchRules(trimmed, context, "ask", "exact")
+  if (asked != null) {
+    return ruledVerdict(context, trimmed, asked, "ask")
+  }
+  const allow = matchRules(trimmed, context, "allow", "exact")
+  if (allow != null) {
+    return { behavior: "allow", message: "", updatedInput: given, decisionReason: { type: "rule", rule: ruleOf(context, allow, "allow") } }
+  }
+  return { behavior: "passthrough", message: `${trimmed} requires approval.`, suggestions: exactSuggestions(trimmed) }
+}
+
+function powershellToolCheckPermission(command: string, given: json.Value, context: permissions.ToolPermissionContext): permissions.PermissionResult uses files, shell {
+  const exact = powershellToolCheckExactMatchPermission(command, given, context)
+  if (exact.behavior == "deny" || exact.behavior == "ask") {
+    return exact
+  }
+  const trimmed = command.trim()
+  const deny = matchRules(trimmed, context, "deny", "prefix")
+  if (deny != null) {
+    return ruledVerdict(context, trimmed, deny, "deny")
+  }
+  const asked = matchRules(trimmed, context, "ask", "prefix")
+  if (asked != null) {
+    return ruledVerdict(context, trimmed, asked, "ask")
+  }
+  if (exact.behavior == "allow") {
+    return exact
+  }
+  const allow = matchRules(trimmed, context, "allow", "prefix")
+  if (allow != null) {
+    return { behavior: "allow", message: "", updatedInput: given, decisionReason: { type: "rule", rule: ruleOf(context, allow, "allow") } }
+  }
+  return { behavior: "passthrough", message: `${trimmed} requires approval.`, suggestions: exactSuggestions(trimmed) }
+}
+
+function withCwd(given: json.Value, cwd: string): json.Value {
+  let fields: Map<string, json.Value> = given != null && given.kind == "map" ? given.map : new Map()
+  fields.set("cwd", { kind: "string", string: cwd })
+  return { kind: "map", map: fields }
+}
+
+function powershellToolHasPermission(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const asked = wirecore.at(given, "cwd")
+  const cwdArg = asked != null && asked.kind == "string" ? asked.string : null
+  const effectiveCwd = shellExec.resolveShellCwd(cwdArg, seat)
+  const resolvedInput = cwdArg == null ? given : withCwd(given, effectiveCwd)
+  const verdict = decidePowerShellPermission(wirecore.text(given, "command"), resolvedInput, effectiveCwd, context, seat)
+  if (verdict.behavior == "deny") {
+    return verdict
+  }
+  if (cwdArg != null) {
+    const cwdVerdict = powershellPathValidation.checkPowerShellCwd(effectiveCwd, shellExec.getShellCwd(seat), context)
+    if (cwdVerdict != null) {
+      return cwdVerdict
+    }
+  }
+  return verdict.behavior == "allow" ? { ...verdict, updatedInput: resolvedInput } : verdict
+}
+
+function safetyAsk(message: string): permissions.PermissionResult {
+  return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: true } }
+}
+
+function decidePowerShellPermission(command: string, given: json.Value, effectiveCwd: string, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const hiddenReason = unicodeSanitization.hiddenCommandCharacterReason(regex.replace(CRLF, command, "\n"), true)
+  if (hiddenReason != null) {
+    return { behavior: "deny", message: hiddenReason, decisionReason: { type: "safetyCheck", reason: hiddenReason, operatorOnly: true } }
+  }
+  const trimmed = command.trim()
+  const selfProtect = shellProtectedPaths.shellSelfProtectionReason(trimmed, true, effectiveCwd)
+  if (selfProtect != null) {
+    return { behavior: "deny", message: selfProtect, decisionReason: other(selfProtect) }
+  }
+  const leased = leaseTargets.shellLeaseDenial(trimmed, true, effectiveCwd, seat)
+  if (leased != null) {
+    return leased
+  }
+  if (trimmed == "") {
+    return { behavior: "allow", message: "", updatedInput: given, decisionReason: other("Nothing to run.") }
+  }
+  const parsed = powershellParser.parsePowerShellCommand(trimmed)
+  const exact = powershellToolCheckExactMatchPermission(trimmed, given, context)
+  if (exact.behavior == "deny") {
+    return exact
+  }
+  const prefixDeny = matchRules(trimmed, context, "deny", "prefix")
+  if (prefixDeny != null) {
+    return ruledVerdict(context, trimmed, prefixDeny, "deny")
+  }
+  const secretPath = shellProtectedPaths.shellMercurySecretPath(trimmed, true, effectiveCwd)
+  if (secretPath != null) {
+    const message = shellProtectedPaths.mercurySecretRefusal(secretPath, "it")
+    return { behavior: "deny", message, decisionReason: other(message) }
+  }
+  const uploadReason = commandContent.credentialUploadReason(trimmed)
+  const deferredReason = uploadReason ?? destructiveCommandWarning.getDestructiveCommandWarning(trimmed)
+  let slot: permissions.PermissionResult | null = deferredReason == null ? null : safetyAsk(deferredReason)
+  const credWrite = shellProtectedPaths.shellCredentialWritePath(trimmed, true, effectiveCwd)
+  if (credWrite != null) {
+    const refusal = filesystem.credentialStoreWriteRefusal(credWrite, effectiveCwd, context, trimmed)
+    if (refusal != null) {
+      return { behavior: "deny", message: refusal, decisionReason: other(refusal) }
+    }
+  }
+  const prefixAsk = matchRules(trimmed, context, "ask", "prefix")
+  if (prefixAsk != null) {
+    slot = ruledVerdict(context, trimmed, prefixAsk, "ask")
+  }
+  const exactAllowRule = matchRules(trimmed, context, "allow", "exact") != null
+  const remoteUnc = uncPath.uncPathRisk(trimmed, { command: false, powershell: true, quotedScripts: quotedScriptsIn(parsed, trimmed) })
+  if (remoteUnc.risky && slot == null && !exactAllowRule) {
+    slot = safetyAsk(uncPath.uncPathMessage(trimmed, remoteUnc))
+  }
+  if (slot == null && windowsPath.containsWindowsDevicePath(trimmed)) {
+    slot = { behavior: "ask", message: windowsPath.WINDOWS_DEVICE_PATH_MESSAGE }
+  }
+  if (!parsed.valid) {
+    const fragDeny = fragmentDenyScan(trimmed, context)
+    if (fragDeny != null) {
+      return fragDeny
+    }
+    const unread = `The command could not be checked: ${parsed.errors.length > 0 ? parsed.errors[0].message : "unknown error"}`
+    return permissionResult.uncheckedAsk(unread, slot != null && slot.behavior == "ask" ? `${slot.message} ${unread}` : unread)
+  }
+  const allCommands = powershellParser.getAllCommands(parsed)
+  const compound = allCommands.length > 1
+  let hasCd = false
+  if (compound) {
+    for (const cmd of allCommands) {
+      hasCd = hasCd || powershellReadOnlyValidation.isCwdChangingCmdlet(cmd.name)
+    }
+  }
+  const hasSymlinkCreate = compound && allCommands.some(cmd => powershellModeValidation.isSymlinkCreatingCommand(cmd.name, cmd.args))
+  const reduced = reduce(collectValidAstVerdicts(given, trimmed, parsed, allCommands, effectiveCwd, context, exact, slot, exactAllowRule, hasCd))
+  if (reduced != null) {
+    return reduced
+  }
+  return evaluatePerSubcommand(command, given, parsed, context, hasCd, hasSymlinkCreate)
+}
+
+function collectValidAstVerdicts(given: json.Value, trimmed: string, parsed: powershellParser.ParsedPowerShellCommand, allCommands: powershellParser.ParsedCommandElement[], effectiveCwd: string, context: permissions.ToolPermissionContext, exact: permissions.PermissionResult, slot: permissions.PermissionResult | null, exactAllowRule: bool, hasCd: bool): permissions.PermissionResult[] uses files, shell, clock, random, screen {
+  let collected: permissions.PermissionResult[] = []
+  if (slot != null) {
+    collected.push(slot)
+  }
+  const hasGit = allCommands.some(cmd => powershellReadOnlyValidation.resolveToCanonical(cmd.name) == "git")
+  const safety = powershellSecurity.powershellCommandIsSafe(parsed)
+  if (safety.behavior == "ask") {
+    collected.push({ behavior: "ask", message: safety.message != "" ? safety.message : "The command carries security-relevant patterns and needs approval.", suggestions: exactSuggestions(trimmed) })
+  }
+  if (parsed.hasUsingStatements) {
+    collected.push({ behavior: "ask", message: "A `using` statement may load external code (a module or an assembly)." })
+  }
+  if (parsed.hasScriptRequirements) {
+    collected.push({ behavior: "ask", message: "A `#Requires` directive may trigger module loading." })
+  }
+  const providerVerdict = providerUncScan(parsed, exactAllowRule)
+  if (providerVerdict != null) {
+    collected.push(providerVerdict)
+  }
+  for (const cmd of allCommands) {
+    const subVerdict = subcommandRuleVerdict(cmd, context)
+    if (subVerdict != null) {
+      collected.push(subVerdict)
+    }
+  }
+  if (hasCd && hasGit) {
+    collected.push({ behavior: "ask", message: "A compound that mixes a directory change with a git invocation needs approval, because the pairing is the shape of a bare-repository attack." })
+  }
+  if (hasGit) {
+    if (git.isCurrentDirectoryBareGitRepo(effectiveCwd) != "") {
+      collected.push({ behavior: "ask", message: "The current directory carries bare-repository indicators (HEAD, objects/, refs/) with no valid .git/HEAD; git may treat it as the repository and run hooks from it." })
+    }
+    if (gitPathWrite(parsed, allCommands, effectiveCwd, false)) {
+      collected.push({ behavior: "ask", message: "The command writes into a git-internal location (HEAD, objects/, refs/, hooks/, .git/) and then runs git \u{2014} a hook could be planted and executed." })
+    }
+    if (allCommands.some(cmd => ARCHIVE_EXTRACTORS.includes(cmd.name.toLowerCase()))) {
+      collected.push({ behavior: "ask", message: "The compound unpacks an archive before running git; an archive can carry the files that make a directory look like a repository root." })
+    }
+  }
+  if (gitPathWrite(parsed, allCommands, effectiveCwd, true)) {
+    collected.push({ behavior: "ask", message: "The command targets .git/; anything planted there runs at the next git operation." })
+  }
+  const pathVerdict = powershellPathValidation.checkPathConstraints(parsed, context, hasCd, effectiveCwd)
+  if (pathVerdict.behavior != "passthrough") {
+    collected.push(pathVerdict)
+  }
+  if (exact.behavior == "allow" && allCommands.length > 0 && !allCommands.some(cmd => cmd.nameType == "application") && !allCommands.some(cmd => powershellReadOnlyValidation.argLeaksValue(trimmed, cmd))) {
+    collected.push(exact)
+  }
+  if (powershellReadOnlyValidation.isReadOnlyCommand(trimmed, parsed)) {
+    collected.push({ behavior: "allow", message: "", updatedInput: given, decisionReason: other("The whole command is read-only.") })
+  }
+  if (powershellParser.getFileRedirections(parsed).length > 0) {
+    collected.push({ behavior: "ask", message: "The command has file redirections that could write to arbitrary paths.", suggestions: exactSuggestions(trimmed) })
+  }
+  const modeVerdict = powershellModeValidation.checkPermissionMode(trimmed, given, parsed, context)
+  if (modeVerdict.behavior != "passthrough") {
+    collected.push(modeVerdict)
+  }
+  return collected
+}
+
+function evaluatePerSubcommand(command: string, given: json.Value, parsed: powershellParser.ParsedPowerShellCommand, context: permissions.ToolPermissionContext, hasCd: bool, hasSymlinkCreate: bool): permissions.PermissionResult uses files, shell, random {
+  let unapproved: powershellParser.ParsedCommandElement[] = []
+  let firstSubAsk: permissions.PermissionResult | null = null
+  let hasUnsafeStatement = false
+  for (const statement of powershellParser.getPipelineSegments(parsed)) {
+    const safeStatement = powershellReadOnlyValidation.isProvablySafeStatement(statement)
+    if (!safeStatement) {
+      hasUnsafeStatement = true
+    }
+    for (const cmd of statement.commands) {
+      if (powershellReadOnlyValidation.isSafeOutputCommand(cmd.name) && cmd.args.length == 0) {
+        continue
+      }
+      const verdict = powershellToolCheckPermission(cmd.text.trim(), given, context)
+      if (verdict.behavior == "deny") {
+        return verdict
+      }
+      if (verdict.behavior == "ask") {
+        if (firstSubAsk == null) {
+          firstSubAsk = verdict
+        }
+        continue
+      }
+      if (verdict.behavior == "allow" && cmd.nameType != "application" && !hasSymlinkCreate && !powershellReadOnlyValidation.argLeaksValue(command, cmd)) {
+        continue
+      }
+      if (safeStatement && !hasCd && !hasSymlinkCreate && powershellReadOnlyValidation.isAllowlistedCommand(cmd, command)) {
+        continue
+      }
+      unapproved.push(cmd)
+    }
+  }
+  if (firstSubAsk != null) {
+    return firstSubAsk
+  }
+  if (unapproved.length == 0 && !hasUnsafeStatement) {
+    if (powershellParser.getPipelineSegments(parsed).some(s => s.securityPatterns?.hasScriptBlock == true)) {
+      const message = "What remains is a formatting pipeline whose script-block bodies were never inspected."
+      return { behavior: "ask", message, decisionReason: other(message) }
+    }
+    return { behavior: "allow", message: "", updatedInput: given, decisionReason: other("Every command in the pipeline cleared on its own.") }
+  }
+  let suggestions: permissions.PermissionUpdate[] = []
+  for (const cmd of unapproved) {
+    suggestions = suggestions.concat(exactSuggestions(cmd.text.trim()))
+  }
+  return { behavior: "passthrough", message: requestMessage.createPermissionRequestMessage(TOOL_NAME, null), decisionReason: other("Requires approval."), suggestions }
+}
+
+function reduce(collected: permissions.PermissionResult[]): permissions.PermissionResult | null {
+  for (const behavior of ["deny", "ask", "allow"]) {
+    for (const r of collected) {
+      if (r.behavior == behavior) {
+        return r
+      }
+    }
+  }
+  return null
+}
+
+function subcommandRuleVerdict(command: powershellParser.ParsedCommandElement, context: permissions.ToolPermissionContext): permissions.PermissionResult | null uses files, shell {
+  const raw = command.text.trim()
+  const canonical = command.name != "" ? `${powershellReadOnlyValidation.resolveToCanonical(command.name)} ${command.args.join(" ")}`.trim() : ""
+  const deny = matchRules(raw, context, "deny", "prefix") ?? (canonical != "" ? matchRules(canonical, context, "deny", "prefix") : null)
+  if (deny != null) {
+    return ruledVerdict(context, raw, deny, "deny")
+  }
+  const asked = matchRules(raw, context, "ask", "prefix") ?? (canonical != "" ? matchRules(canonical, context, "ask", "prefix") : null)
+  if (asked != null) {
+    return ruledVerdict(context, raw, asked, "ask")
+  }
+  return null
+}
+
+function quotedScriptArguments(command: powershellParser.ParsedCommandElement): ScriptArgument[] {
+  let found: ScriptArgument[] = []
+  for (const index of bashPathValidation.scriptArgumentIndexes(command.name.toLowerCase(), command.args)) {
+    const value = command.args.at(index)
+    if (value == null) {
+      continue
+    }
+    for (const candidate of [`'${value.split("'").join("''")}'`, `"${value}"`]) {
+      if (command.text.includes(candidate)) {
+        found.push({ index, spelling: candidate })
+        break
+      }
+    }
+  }
+  return found
+}
+
+function quotedScriptsIn(parsed: powershellParser.ParsedPowerShellCommand, text: string): uncPath.QuotedScript[] {
+  if (!parsed.valid) {
+    return []
+  }
+  let found: uncPath.QuotedScript[] = []
+  for (const command of powershellParser.getAllCommands(parsed)) {
+    const scripts = quotedScriptArguments(command)
+    if (scripts.length == 0) {
+      continue
+    }
+    let at = text.indexOf(command.text)
+    while (at != -1) {
+      let cursor = 0
+      for (const script of scripts) {
+        const inside = command.text.indexOf(script.spelling, cursor)
+        if (inside == -1) {
+          continue
+        }
+        found.push({ start: at + inside + 1, end: at + inside + script.spelling.length - 1 })
+        cursor = inside + script.spelling.length
+      }
+      at = text.indexOf(command.text, at + 1)
+    }
+  }
+  return found
+}
+
+function providerUncScan(parsed: powershellParser.ParsedPowerShellCommand, uncGranted: bool): permissions.PermissionResult | null uses files {
+  for (const statement of powershellParser.getPipelineSegments(parsed)) {
+    for (const command of statement.commands.concat(statement.nestedCommands)) {
+      const scripts = quotedScriptArguments(command).map(script => script.index)
+      for (let index = 0; index < command.args.length; index += 1) {
+        const arg = command.args[index]
+        let a = arg
+        if (regex.test(PS_DASH_HEAD, a)) {
+          const colon = a.indexOf(":", 1)
+          if (colon != -1) {
+            a = a.slice(colon + 1)
+          }
+        }
+        a = a.split("`").join("")
+        if (regex.test(PROVIDER_PREFIX, a)) {
+          return { behavior: "ask", message: `The argument "${arg}" uses a non-filesystem provider path requiring approval.` }
+        }
+        const remote = uncPath.uncPathRisk(a, { command: false, powershell: true, quotedScripts: scripts.includes(index) ? [{ start: 0, end: a.length }] : [] })
+        if (remote.risky && !uncGranted) {
+          return safetyAsk(uncPath.uncPathMessage(arg, remote))
+        }
+      }
+    }
+  }
+  return null
+}
+
+function gitPathWrite(parsed: powershellParser.ParsedPowerShellCommand, subcommands: powershellParser.ParsedCommandElement[], cwd: string, dotGitOnly: bool): bool {
+  const hit = (path: string) => dotGitOnly ? powershellGitSafety.isDotGitPathPS(path, cwd) : powershellGitSafety.isGitInternalPathPS(path, cwd)
+  for (const command of subcommands) {
+    if (GIT_WRITER.includes(powershellReadOnlyValidation.resolveToCanonical(command.name))) {
+      for (const arg of command.args) {
+        if (arg.split(",").some(part => hit(part))) {
+          return true
+        }
+      }
+    }
+    if (command.redirections.some(redirect => hit(redirect.target))) {
+      return true
+    }
+  }
+  return powershellParser.getFileRedirections(parsed).some(redirect => hit(redirect.target))
+}
+
+function fragmentDenyScan(command: string, context: permissions.ToolPermissionContext): permissions.PermissionResult | null uses files, shell {
+  const collapsed = regex.replace(CONTINUATION, command, "").split("`").join("")
+  for (const raw of regex.split(FRAGMENT_CUT, collapsed)) {
+    let fragment = raw.trim()
+    if (fragment == "") {
+      continue
+    }
+    fragment = regex.replace(CALL_HEAD, regex.replace(ASSIGNMENT_HEAD, fragment, ""), "")
+    if (regex.test(QUOTE_HEAD, fragment)) {
+      fragment = regex.replace(QUOTE_TAIL, fragment.slice(1), "")
+    }
+    const words = regex.split(SPACE_RUNS, fragment)
+    if (powershellReadOnlyValidation.resolveToCanonical(words[0]) == "remove-item") {
+      for (const token of words.slice(1)) {
+        if (regex.test(PS_DASH_HEAD, token)) {
+          continue
+        }
+        if (powershellPathValidation.isDangerousRemovalRawPath(token)) {
+          return powershellPathValidation.dangerousRemovalDeny(token)
+        }
+      }
+    }
+    const deny = matchRules(fragment, context, "deny", "prefix")
+    if (deny != null) {
+      return ruledVerdict(context, command, deny, "deny")
+    }
+  }
+  return null
+}
