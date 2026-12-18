@@ -774,13 +774,13 @@ door function taken(): Act {
   return { kind: "submit", text: line.text, pastedContents: line.pastedContents }
 }
 
-door function handedBack(text: string, pastedContents: Map<int, configSchema.PastedContent>, words: string, now: int) {
+door function handedBack(text: string, pastedContents: Map<int, configSchema.PastedContent>, notice: notificationQueue.Notification, now: int) {
   if (app != null) {
     if (app.state.composer.input.text == "") {
       app.state.composer.input = input.insert(input.clear(app.state.composer.input), text)
       app.state.composer.pastedContents = pastedContents
     }
-    app.state.composer.notifications = notificationQueue.enqueueNotification(app.state.composer.notifications, { key: "paste-ref-dangling", text: words, color: "warning", priority: "high", timeoutMs: RECEIPT }, now)
+    app.state.composer.notifications = notificationQueue.enqueueNotification(app.state.composer.notifications, notice, now)
   }
 }
 
