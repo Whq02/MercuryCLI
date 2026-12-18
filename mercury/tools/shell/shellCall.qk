@@ -240,7 +240,7 @@ function finished(toolUseId: string, command: string, p: Plan, notes: string[]):
     o.totalBytes = bytes
     o.noun = "error output"
     o.path = p.output
-    return dialog.result(toolUseId, failure(code, prompts.fullOutputSaved(p.output, cutOutput.readFileCall(p.output), cutOutput.cut(out, o).text), true), true)
+    return dialog.result(toolUseId, failure(code, prompts.fullOutputSaved(p.output, cutOutput.readFileCall(p.output, {}), cutOutput.cut(out, o).text), true), true)
   }
   let result = BashTool.blank()
   result.stdout = shellOutput.formatOutput(shellOutput.stripEmptyLines(out), kept, cap)

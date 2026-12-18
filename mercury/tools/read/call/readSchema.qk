@@ -1,0 +1,38 @@
+const MAX_RANGES_PER_READ = 32
+
+type Input = { file_path: string, ocr: bool, lossless: bool, offset: int | null, limit: int | null, ranges: string[], pages: string, scale: float | null, crop: int[], outline: bool, line_anchors: bool }
+
+type OverCapNote = { tokens: int, maxTokens: int, nextOffset: int, nextLimit: int, room: bool }
+
+type TextFile = { filePath: string, content: string, numLines: int, startLine: int, totalLines: int, reminder: string | null, anchor: string, memoryUpdatedAt: int | null, lossless: bool, overCap: OverCapNote | null }
+
+type Shown = { lineAnchors: bool, outlineBody: string | null, resolvedName: string, preRendered: string | null, withoutProfileHint: bool }
+
+type NotebookOutput = { output_type: string, text: string | null, image: dialog.Picture | null }
+
+type NotebookCell = { cellType: string, source: string, cell_id: string, language: string, execution_count: int | null, outputs: NotebookOutput[] }
+
+type Output =
+  | { type: "text", file: TextFile, shown: Shown }
+  | { type: "image", base64: string, media: string, originalSize: int, caption: string }
+  | { type: "notebook", filePath: string, cells: NotebookCell[] }
+  | { type: "file_unchanged", filePath: string, anchor: string }
+
+function plain(): Shown {
+  return { lineAnchors: false, outlineBody: null, resolvedName: "", preRendered: null, withoutProfileHint: false }
+}
+
+function textFile(filePath: string, content: string, numLines: int, startLine: int, totalLines: int): TextFile {
+  return { filePath, content, numLines, startLine, totalLines, reminder: null, anchor: "", memoryUpdatedAt: null, lossless: false, overCap: null }
+}
+
+function selectedPages(pages: string): string {
+  return pages.trim() != "" ? pages : ""
+}
+
+function selectedCrop(crop: int[]): int[] {
+  if (crop.length != 4 || (crop[0] == 0 && crop[1] == 0 && crop[2] == 0 && crop[3] == 0)) {
+    return []
+  }
+  return crop
+}

@@ -46,3 +46,34 @@ function roughTokenCountEstimationForMessages(turns: dialog.Turn[]): int {
   }
   return (quarters + 3) / 4
 }
+
+function textTokenWeight(text: string, bytesPerToken: int): float {
+  let ascii = 0
+  let wide = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 0x80) {
+      ascii += 1
+    } else if (c >= 0xf0) {
+      wide += 2
+    } else if (c >= 0xc0) {
+      wide += 1
+    }
+  }
+  const asciiWeight: float = ascii
+  const per: float = bytesPerToken
+  const wideWeight: float = wide
+  return asciiWeight / per + wideWeight
+}
+
+function roughTokenCountEstimation(content: string, bytesPerToken: int): int {
+  return Math.round(textTokenWeight(content, bytesPerToken))
+}
+
+function bytesPerTokenForFileType(ext: string): int {
+  return ext == "json" || ext == "jsonl" || ext == "jsonc" ? 2 : DEFAULT_BYTES_PER_TOKEN
+}
+
+function roughTokenCountEstimationForFileType(content: string, ext: string): int {
+  return roughTokenCountEstimation(content, bytesPerTokenForFileType(ext))
+}

@@ -1,0 +1,21 @@
+function readNotebookLane(resolvedPath: string, keyPath: string, input: readSchema.Input, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell fails textLane.Failed {
+  let cells: readSchema.NotebookCell[] = []
+  try {
+    cells = notebook.readNotebook(resolvedPath, "")
+  } catch (e: json.BadJson) {
+    fail textLane.Failed { message: prompts.notebookUnreadable(e.at) }
+  } catch (e: notebook.NotFound) {
+    fail textLane.Failed { message: prompts.notebookCellNotFound(e.id) }
+  }
+  const content = notebook.cellsJson(cells)
+  if (content.length > declared.maxSizeBytes) {
+    fail textLane.Failed { message: prompts.notebookTooLarge(textFormat.formatFileSize(content.length), textFormat.formatFileSize(declared.maxSizeBytes), prompts.notebookSliceRemedy(keyPath)) }
+  }
+  const tokens = readWindow.tokensOverCap(content, "json", declared.maxTokens)
+  if (tokens >= 0) {
+    fail textLane.Failed { message: prompts.maxTokensExceeded(tokens, declared.maxTokens, prompts.notebookOverCap(prompts.notebookSliceRemedy(keyPath))) }
+  }
+  const modified = files.stat(resolvedPath).modified / 1000000
+  fileStateCache.set(seat, keyPath, fileStateCache.held(content, modified, input.offset ?? 0, input.limit, false, false))
+  return { type: "notebook", filePath: resolvedPath, cells }
+}

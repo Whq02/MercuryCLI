@@ -31,7 +31,7 @@ function notCollapsible(): SearchOrReadResult {
 
 function getToolSearchOrReadInfo(toolName: string, toolInput: json.Value): SearchOrReadResult {
   switch (toolName) {
-    case "read":
+    case "Read":
       return { ...notCollapsible(), isCollapsible: true, isRead: true }
     case "Grep", "Glob":
       return { ...notCollapsible(), isCollapsible: true, isSearch: true }
@@ -100,7 +100,7 @@ function absorbToolUse(mut open: OpenGroup, info: SearchOrReadResult, member: Me
     return
   }
   if (info.isRead) {
-    const filePath = call.name == "read" ? toolViewsRegistry.field(input, "path") : ""
+    const filePath = call.name == "Read" ? toolViewsRegistry.field(input, "file_path") : ""
     if (filePath != "") {
       if (!open.group.readFilePaths.includes(filePath)) {
         open.group.readFilePaths.push(filePath)

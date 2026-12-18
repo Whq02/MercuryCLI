@@ -1,4 +1,4 @@
-const READ_TOOL_NAME = "read"
+const READ_TOOL_NAME = "Read"
 const EDIT_TOOL_NAME = "replace"
 const WRITE_TOOL_NAME = "write"
 const REPEATED_RESULT_TAG = "Identical result:"
@@ -47,7 +47,8 @@ function filePathOf(part: dialog.Part): string | null {
   if (part.kind != "call") {
     return null
   }
-  const path = wirecore.text(wirecore.parse(part.text), "path")
+  const input = wirecore.parse(part.text)
+  const path = wirecore.text(input, "file_path") != "" ? wirecore.text(input, "file_path") : wirecore.text(input, "path")
   return path == "" ? null : path
 }
 

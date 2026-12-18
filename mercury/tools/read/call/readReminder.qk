@@ -1,0 +1,17 @@
+let carried: Map<string, bool> = new Map()
+
+door function takeReminder(seat: string): bool {
+  if (carried.has(seat)) {
+    return false
+  }
+  carried.set(seat, true)
+  return true
+}
+
+door function forgetReminder(seat: string) {
+  carried.delete(seat)
+}
+
+function cyberRiskReminderFor(engineModel: string): string {
+  return factsCapabilities.getCanonicalName(engineModel) == "claude-opus-4-6" ? "" : prompts.CYBER_RISK_MITIGATION_REMINDER
+}

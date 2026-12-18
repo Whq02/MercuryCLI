@@ -60,3 +60,28 @@ src/tools/monitor/MonitorTool.ts -> mercury/tools/monitor/MonitorTool.qk
 src/tools/monitor/call.ts -> mercury/tools/monitor/monitorCall.qk
 src/tools/monitor/watchMailbox.ts -> mercury/tools/monitor/watchMailbox.qk
 src/tools/monitor/laneWall.ts -> mercury/tools/monitor/laneWall.qk (the Anthropic window; no other road here says when its window closes)
+src/tools/read/ReadTool.ts -> mercury/tools/read/ReadTool.qk
+src/tools/read/binaryExtensions.ts -> mercury/tools/read/binaryExtensions.qk
+src/tools/read/readTarget.ts -> mercury/tools/read/readTarget.qk
+src/tools/read/regularFile.ts -> mercury/platform/files/regularFile.qk (folded)
+src/tools/read/call/call.ts -> mercury/tools/read/call/readCall.qk
+src/tools/read/call/callParts.ts -> mercury/tools/read/call/readCall.qk (folded)
+src/tools/read/call/checks.ts -> mercury/tools/read/call/readValidate.qk (folded)
+src/tools/read/call/fileReadLimits.ts -> mercury/tools/read/call/fileReadLimits.qk
+src/tools/read/call/multiRangeLane.ts -> mercury/tools/read/call/multiRangeLane.qk
+src/tools/read/call/notebook.ts -> mercury/tools/read/call/readNotebook.qk
+src/tools/read/call/reminder.ts -> mercury/tools/read/call/readReminder.qk
+src/tools/read/call/resultBlock.ts -> mercury/tools/read/call/readCall.qk (folded)
+src/tools/read/call/results.ts -> mercury/tools/read/call/readSchema.qk (folded)
+src/tools/read/call/schema.ts -> mercury/tools/read/call/readSchema.qk
+src/tools/read/call/serialize.ts -> mercury/tools/read/call/readSerialize.qk
+src/tools/read/call/source.ts -> mercury/tools/read/call/readSource.qk
+src/tools/read/call/target.ts -> mercury/tools/read/call/readCallTarget.qk
+src/tools/read/call/textLane.ts -> mercury/tools/read/call/textLane.qk
+src/tools/read/call/validate.ts -> mercury/tools/read/call/readValidate.qk
+src/tools/read/call/window.ts -> mercury/tools/read/call/readWindow.qk
+src/tools/read/call/windowText.ts -> mercury/tools/read/call/windowText.qk
+src/tools/kit/names/read.ts -> mercury/tools/kit/names/namesRead.qk
+src/tools/kit/notebook.ts -> mercury/tools/kit/notebook.qk
+src/tools/kit/pdfSupport.ts -> mercury/tools/read/call/readValidate.qk (folded)
+src/tools/edit/readThrough.ts -> mercury/tools/edit/readThrough.qk

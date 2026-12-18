@@ -1,0 +1,50 @@
+const MAX_DISPLAY_LINE_CHARS = 2000
+
+function numberedReadContent(content: string, startLine: int, anchored: bool, lossless: bool, filePath: string): string {
+  const numbered = anchored ? lineAnchors.addAnchoredLineNumbers(content, startLine) : filesFile.addLineNumbers(content, startLine)
+  if (lossless) {
+    return numbered
+  }
+  const lines = numbered.split("\n")
+  let raw: string[] = []
+  let roads: string[] = []
+  for (let index = 0; index < lines.length; index += 1) {
+    raw.push(lines[index].slice(lines[index].indexOf("\t") + 1))
+    roads.push(filePath == "" ? "" : cutOutput.readFileCall(filePath, { offset: startLine + index, limit: 1, lossless: true }))
+  }
+  const clipped = cutOutput.cutLinesForModel(raw, MAX_DISPLAY_LINE_CHARS, roads)
+  let out: string[] = []
+  for (let index = 0; index < lines.length; index += 1) {
+    out.push(lines[index].slice(0, lines[index].indexOf("\t") + 1) + clipped[index])
+  }
+  return out.join("\n")
+}
+
+function numberedWindow(file: readSchema.TextFile, anchored: bool): string {
+  if (file.content == "" && file.numLines == 1) {
+    return `${anchored ? lineAnchors.formatLineAnchor(file.startLine, "") : `${file.startLine}`}\t`
+  }
+  const numbered = numberedReadContent(file.content, file.startLine, anchored, file.lossless, file.filePath)
+  const phantomPiece = file.content.endsWith("\n") && file.content.split("\n").length == file.numLines + 1
+  return phantomPiece ? numbered.slice(0, numbered.lastIndexOf("\n")) : numbered
+}
+
+function windowSpan(file: readSchema.TextFile): string {
+  return prompts.windowSpan(file.startLine, file.numLines)
+}
+
+function cutMark(file: readSchema.TextFile, outlined: bool): string {
+  const last = file.startLine + file.numLines - 1
+  if (file.startLine <= 1 && last >= file.totalLines) {
+    return ""
+  }
+  if (last >= file.totalLines) {
+    return prompts.cutMarkEnd(windowSpan(file), file.totalLines)
+  }
+  const limit = math.min(file.numLines, file.totalLines - last)
+  return prompts.cutMarkContinues(windowSpan(file), file.totalLines, outlined, last + 1, limit)
+}
+
+function overCapWords(file: readSchema.TextFile, note: readSchema.OverCapNote, outlined: bool): string {
+  return prompts.overCapWords(outlined, note.tokens, note.room, note.maxTokens, windowSpan(file), file.totalLines, file.numLines, prompts.overCapNextWords(outlined, note.nextOffset, note.nextLimit))
+}

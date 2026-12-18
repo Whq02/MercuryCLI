@@ -6,7 +6,7 @@ function mapResultToBlock(output: BashTool.Out): string {
     o.totalBytes = output.persistedOutputSize
     o.noun = "output"
     o.path = output.persistedOutputPath
-    stdout = prompts.persistedOutput(textFormat.formatFileSize(output.persistedOutputSize), output.persistedOutputPath, cutOutput.readFileCall(output.persistedOutputPath), cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.cut(stdout, o).text)
+    stdout = prompts.persistedOutput(textFormat.formatFileSize(output.persistedOutputSize), output.persistedOutputPath, cutOutput.readFileCall(output.persistedOutputPath, { bytes: output.persistedOutputSize }), cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.cut(stdout, o).text)
   }
   let parts: string[] = []
   for (const part of [stdout, wrap.plain(output.stderr).trimEnd(), output.exitNote, output.timeoutClampNotice, output.backgroundTaskId == "" ? "" : backgroundNoticeFor(output)]) {

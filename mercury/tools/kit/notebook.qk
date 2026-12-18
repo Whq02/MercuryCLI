@@ -1,0 +1,184 @@
+const LARGE_OUTPUT_THRESHOLD = 10000
+const DEFAULT_LANGUAGE = "python"
+
+type NotFound = { id: string }
+
+function at(value: json.Value, key: string): json.Value {
+  return value != null && value.kind == "map" ? value.map.get(key) ?? null : null
+}
+
+function joinSource(source: json.Value): string {
+  if (source == null) {
+    return ""
+  }
+  if (source.kind == "string") {
+    return source.string
+  }
+  if (source.kind == "list") {
+    let out = ""
+    for (const piece of source.list) {
+      if (piece != null && piece.kind == "string") {
+        out += piece.string
+      }
+    }
+    return out
+  }
+  return ""
+}
+
+function processText(text: string, maxLength: int): string {
+  return shellOutput.formatOutput(text, false, maxLength)
+}
+
+function withoutSpace(text: string): string {
+  let out = ""
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c != 32 && (c < 9 || c > 13)) {
+      out += text[i]
+    }
+  }
+  return out
+}
+
+function extractImage(data: json.Value): dialog.Picture | null {
+  const png = at(data, "image/png")
+  if (png != null) {
+    return { media: "image/png", data: withoutSpace(joinSource(png)) }
+  }
+  const jpeg = at(data, "image/jpeg")
+  if (jpeg != null) {
+    return { media: "image/jpeg", data: withoutSpace(joinSource(jpeg)) }
+  }
+  return null
+}
+
+function processOutput(output: json.Value, maxLength: int): readSchema.NotebookOutput {
+  const outputType = joinSource(at(output, "output_type"))
+  if (outputType == "stream") {
+    return { output_type: outputType, text: processText(joinSource(at(output, "text")), maxLength), image: null }
+  }
+  if (outputType == "display_data" || outputType == "execute_result") {
+    const data = at(output, "data")
+    const plain = at(data, "text/plain")
+    return { output_type: outputType, text: plain == null ? null : processText(joinSource(plain), maxLength), image: data == null ? null : extractImage(data) }
+  }
+  const traceback = at(output, "traceback")
+  let lines: string[] = []
+  if (traceback != null && traceback.kind == "list") {
+    for (const line of traceback.list) {
+      lines.push(joinSource(line))
+    }
+  }
+  const text = lines.length > 0 ? lines.join("\n") : `${joinSource(at(output, "ename"))}: ${joinSource(at(output, "evalue"))}`
+  return { output_type: outputType, text: processText(text, maxLength), image: null }
+}
+
+function outputWeight(output: readSchema.NotebookOutput): int {
+  const image = output.image
+  return (output.text ?? "").length + (image == null ? 0 : image.data.length)
+}
+
+function processCell(cell: json.Value, index: int, language: string, includeLargeOutputs: bool, maxLength: int): readSchema.NotebookCell {
+  const id = at(cell, "id")
+  const cellType = joinSource(at(cell, "cell_type"))
+  let out: readSchema.NotebookCell = { cellType, source: joinSource(at(cell, "source")), cell_id: id != null && id.kind == "string" ? id.string : `cell-${index}`, language: "", execution_count: null, outputs: [] }
+  if (cellType != "code") {
+    return out
+  }
+  out.language = language
+  const count = at(cell, "execution_count")
+  if (count != null && count.kind == "int" && count.int != 0) {
+    out.execution_count = count.int
+  }
+  const outputs = at(cell, "outputs")
+  if (outputs != null && outputs.kind == "list" && outputs.list.length > 0) {
+    let processed: readSchema.NotebookOutput[] = []
+    let total = 0
+    for (const output of outputs.list) {
+      const done = processOutput(output, maxLength)
+      total += outputWeight(done)
+      processed.push(done)
+    }
+    out.outputs = !includeLargeOutputs && total > LARGE_OUTPUT_THRESHOLD ? [{ output_type: "stream", text: prompts.notebookOutputsTooLarge(index), image: null }] : processed
+  }
+  return out
+}
+
+function readNotebook(notebookPath: string, cellId: string): readSchema.NotebookCell[] uses files, shell fails json.BadJson | NotFound {
+  const notebook = json.parse(utf8.repair(files.read(notebookPath)))
+  const languageName = at(at(at(notebook, "metadata"), "language_info"), "name")
+  const language = languageName != null && languageName.kind == "string" ? languageName.string : DEFAULT_LANGUAGE
+  const cells = at(notebook, "cells")
+  const list = cells != null && cells.kind == "list" ? cells.list : []
+  const maxLength = outputLimits.getMaxOutputLength()
+  let out: readSchema.NotebookCell[] = []
+  if (cellId != "") {
+    for (let index = 0; index < list.length; index += 1) {
+      const id = at(list[index], "id")
+      if ((id != null && id.kind == "string" ? id.string : `cell-${index}`) == cellId) {
+        return [processCell(list[index], index, language, true, maxLength)]
+      }
+    }
+    fail NotFound { id: cellId }
+  }
+  for (let index = 0; index < list.length; index += 1) {
+    out.push(processCell(list[index], index, language, false, maxLength))
+  }
+  return out
+}
+
+function cellsJson(cells: readSchema.NotebookCell[]): string {
+  let out: string[] = []
+  for (const cell of cells) {
+    let fields = [`"cellType":${json.stringify({ kind: "string", string: cell.cellType })}`, `"source":${json.stringify({ kind: "string", string: cell.source })}`, `"cell_id":${json.stringify({ kind: "string", string: cell.cell_id })}`]
+    if (cell.cellType == "code") {
+      fields.push(`"language":${json.stringify({ kind: "string", string: cell.language })}`)
+      const count = cell.execution_count
+      if (count != null) {
+        fields.push(`"execution_count":${count}`)
+      }
+      if (cell.outputs.length > 0) {
+        let outputs: string[] = []
+        for (const output of cell.outputs) {
+          let parts = [`"output_type":${json.stringify({ kind: "string", string: output.output_type })}`]
+          const text = output.text
+          if (text != null) {
+            parts.push(`"text":${json.stringify({ kind: "string", string: text })}`)
+          }
+          const image = output.image
+          if (image != null) {
+            parts.push(`"image":{"image_data":${json.stringify({ kind: "string", string: image.data })},"media_type":${json.stringify({ kind: "string", string: image.media })}}`)
+          }
+          outputs.push(`{${parts.join(",")}}`)
+        }
+        fields.push(`"outputs":[${outputs.join(",")}]`)
+      }
+    }
+    out.push(`{${fields.join(",")}}`)
+  }
+  return `[${out.join(",")}]`
+}
+
+type Blocks = { text: string, images: dialog.Picture[] }
+
+function mapNotebookCells(cells: readSchema.NotebookCell[]): Blocks {
+  let texts: string[] = []
+  let images: dialog.Picture[] = []
+  for (const cell of cells) {
+    const cellType = cell.cellType != "code" ? cell.cellType : ""
+    const language = cell.cellType == "code" && cell.language != "" && cell.language != DEFAULT_LANGUAGE ? cell.language : ""
+    texts.push(prompts.notebookCell(cell.cell_id, cellType, language, cell.source))
+    for (const output of cell.outputs) {
+      const text = output.text
+      if (text != null && text != "") {
+        texts.push(`\n${text}`)
+      }
+      const image = output.image
+      if (image != null) {
+        images.push(image)
+      }
+    }
+  }
+  return { text: texts.join("\n"), images }
+}
