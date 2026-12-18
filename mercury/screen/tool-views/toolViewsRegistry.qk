@@ -76,6 +76,8 @@ function oneLineCommandDisplay(command: string): string {
 
 function renderToolUseMessage(name: string, input: json.Value, verbose: bool): string | null {
   switch (name) {
+    case "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest":
+      return toolViewsLsp.renderToolUseMessage(name, input, verbose)
     case "PowerShell":
       return toolViewsPowerShell.renderToolUseMessage(input, verbose)
     case "ApolloReview":
@@ -185,7 +187,7 @@ function updatedHead(verb: string, output: json.Value): SettledHead | null {
 
 function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash", "PowerShell", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "ApolloReview", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval":
+    case "Bash", "PowerShell", "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "ApolloReview", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval":
       return true
   }
   return false
@@ -197,6 +199,8 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       return BashToolResultMessage.BashToolResultMessage(theme, BashToolResultMessage.contentOf(output), verbose, width)
     case "PowerShell":
       return toolViewsPowerShell.renderToolResultMessage(theme, output, verbose, width)
+    case "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest":
+      return toolViewsLsp.renderToolResultMessage(tok, theme, output, verbose, isTranscriptMode, width)
     case "Read":
       return toolViewsRead.renderToolResultMessage(tok, theme, output, width)
     case "Grep":
@@ -283,6 +287,8 @@ function progressWords(name: string): string {
 
 function renderToolUseErrorMessage(tok: mercuryTokens.Tokens, name: string, result: string, verbose: bool, width: int): string[] {
   switch (name) {
+    case "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest":
+      return toolViewsLsp.renderToolUseErrorMessage(tok, name, result, verbose, width)
     case "Read":
       return toolViewsRead.renderToolUseErrorMessage(tok, result, verbose, width)
     case "Grep", "Glob":
