@@ -50,3 +50,8 @@ src/crew/fold/capture.ts -> mercury/crew/fold/foldCapture.qk
 src/crew/fold/kept.ts -> mercury/crew/fold/foldKept.qk
 src/crew/fold/tokens.ts -> mercury/crew/fold/foldTokens.qk
 src/crew/fold/ladder.ts -> mercury/crew/fold/foldLadder.qk (the structural merge port has no caller in today's and is left out)
+src/crew/fold/leases.ts -> mercury/crew/fold/foldLeases.qk (the lease door is the port's data, "lane" or "session", read here)
+src/crew/fold/carried.ts -> mercury/crew/fold/foldCarried.qk
+src/crew/fold/batch.ts -> mercury/crew/fold/foldBatch.qk
+src/crew/fold/ownRecord.ts -> mercury/crew/fold/foldOwnRecord.qk
+src/crew/fold/verify.ts -> mercury/crew/fold/foldVerify.qk (the command is started, then waited for in glances so a stop ends it)

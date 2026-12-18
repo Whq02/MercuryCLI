@@ -1,0 +1,86 @@
+type Held = { unowned: bool, paths: string[], words: string, holders: string[] }
+
+function holderOf(ports: foldContracts.FoldPorts): leaseHolders.LeaseHolder uses files, shell, clock, random {
+  return leaseHolders.projectLeaseHolder(ports.agentId)
+}
+
+function outside(root: string, leases: string[], given: string[]): string[] uses files fails foldContracts.Stopped {
+  try {
+    return leaseRoutes.pathsOutsideLeases(root, leases, given)
+  } catch (e: leaseRoutes.LeasePathRefused) {
+    fail foldContracts.Stopped { words: e.words }
+  }
+}
+
+function heldElsewhere(ports: foldContracts.FoldPorts, root: string, given: string[], holder: leaseHolders.LeaseHolder | null): Held | null uses files, shell, clock, random {
+  let acting = leaseHolders.acting(ports.seat ?? "")
+  const as = holder ?? (ports.leases == "lane" ? holderOf(ports) : null)
+  if (as != null) {
+    acting.holder = as
+  }
+  let refused: string[] = []
+  let holders: string[] = []
+  let words = ""
+  let unowned = true
+  for (const path of given) {
+    const refusal = leaseGate.leaseRefusalFor(root, [path], acting)
+    if (refusal == null) {
+      continue
+    }
+    if (refused.length == 0) {
+      words = refusal.message
+    }
+    refused.push(path)
+    if (refusal.kind != "unowned") {
+      unowned = false
+    }
+    const named = refusal.holderSeat
+    if (named != null && !holders.includes(named)) {
+      holders.push(named)
+    }
+  }
+  return refused.length == 0 ? null : { unowned, paths: refused, words, holders }
+}
+
+function handOver(ports: foldContracts.FoldPorts, root: string, given: string[]): string[] uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  const holder = holderOf(ports)
+  try {
+    let covering: string[] = []
+    for (const lease of leaseStore.listProjectLeases(root, holder.sessionId, holder.agentId)) {
+      let covers = false
+      for (const path of given) {
+        covers = covers || outside(root, [lease.path], [path]).length == 0
+      }
+      if (covers) {
+        covering.push(lease.path)
+      }
+    }
+    if (covering.length > 0) {
+      leaseStore.releaseProjectLeases(root, holder, covering, null, false)
+    }
+    return covering
+  } catch (e: leaseStore.LeaseError) {
+    fail foldContracts.Stopped { words: e.words }
+  }
+}
+
+function giveBack(ports: foldContracts.FoldPorts, root: string, covering: string[]) uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  if (covering.length == 0) {
+    return
+  }
+  const holder = holderOf(ports)
+  try {
+    if (!leaseStore.takeProjectLeases(root, covering, holder).ok) {
+      debugLog.logForDebugging(`fold: ${holder.agentId} could not take back the leases it handed to a reconciler (${covering.join(", ")})`, "warn")
+    }
+  } catch (e: leaseStore.LeaseError) {
+    fail foldContracts.Stopped { words: e.words }
+  }
+}
+
+function settle(ports: foldContracts.FoldPorts, root: string) uses files, shell, clock, random, screen {
+  const agentId = ports.agentId
+  if (ports.leases == "lane" && agentId != null) {
+    leaseStore.settleLaneLeases(root, agentId)
+  }
+}
