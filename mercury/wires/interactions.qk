@@ -71,6 +71,10 @@ function body(r: dialog.Request): string {
     out.push(r.tools[i].schema)
     out.push(i + 1 == r.tools.length ? "}]" : "}")
   }
+  const forced = r.toolChoiceWire ?? ""
+  if (forced != "" && r.tools.length > 0) {
+    out.push(`,"tool_choice":${forced}`)
+  }
   out.push(",\"generation_config\":{\"thinking_summaries\":\"auto\"")
   if (r.maxOutput > 0) {
     out.push(`,"max_output_tokens":${r.maxOutput}`)

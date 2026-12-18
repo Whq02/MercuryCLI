@@ -134,7 +134,8 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     }
   }
   const plan: toolEconomy.ToolPlan = target.wire == "anthropic" ? { tools: request.tools, form: request.deferral ?? "" } : toolEconomy.planToolPayload(request, request.model)
-  const planned = { ...request, tools: plan.tools, deferral: plan.form }
+  const forced = forcedTool(request, target)
+  const planned = { ...request, tools: plan.tools, deferral: plan.form, toolChoice: forced?.name, toolChoiceWire: forced == null ? null : spelt(target.wire, forced) }
   const bases = route.bases()
   const contract = behaviourContract.resolveBehaviourContract(planned.systemPrompt.filter(segment => segment != ""))
   if (target.family == "openai") {
@@ -149,4 +150,25 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   }
   const chatSystem = target.wire == "completions" || target.wire == "generatecontent" ? prepare.chatSystemOf(contract, target.family, false) : null
   return driver.openWith({ ...planned, chatSystem }, target, headers, streamWindows(target, request), sender, road, bases)
+}
+
+function spelt(wire: string, forced: toolRules.SettledChoice): string | null {
+  const name = json.stringify(forced.name)
+  return match (wire) {
+    "anthropic" => `{"type":"tool","name":${name}}`,
+    "completions" => toolRules.chatNamedToolChoice(forced.name, forced.allowedTools),
+    "responses" => toolRules.responsesNamedToolChoice(forced.name, forced.allowedTools),
+    "generatecontent" => `{"mode":"ANY","allowedFunctionNames":[${name}]}`,
+    "interactions" => `{"allowed_tools":{"mode":"any","tools":[${name}]}}`,
+    _ => null
+  }
+}
+
+function forcedTool(request: dialog.Request, target: route.Target): toolRules.SettledChoice | null {
+  const asked = request.toolChoice ?? ""
+  if (asked == "" || request.tools.length == 0) {
+    return null
+  }
+  const settled = toolRules.settleToolChoice(target.family, { type: "tool", name: asked }, { model: target.model, thinking: (request.thinking ?? "") != "" || request.effort != "" }, null)
+  return settled.kind == "named" ? settled : null
 }

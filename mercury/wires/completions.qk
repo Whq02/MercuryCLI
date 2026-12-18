@@ -195,7 +195,10 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
     out.push(i + 1 == r.tools.length ? "}}]" : "}}")
   }
   const bedrock = family == "bedrock"
-  if (r.tools.length > 0 && (has(variant, "autotool") || extra != null)) {
+  const forced = r.toolChoiceWire ?? ""
+  if (r.tools.length > 0 && forced != "") {
+    out.push(`,"tool_choice":${forced}`)
+  } else if (r.tools.length > 0 && (has(variant, "autotool") || extra != null)) {
     out.push(',"tool_choice":"auto"')
   }
   if (extra != null) {
