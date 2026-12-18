@@ -92,24 +92,12 @@ function planContext(mut request: dialog.Request, mut session: chat.Session, hea
   return freed
 }
 
-function landed(mut request: dialog.Request, mut session: chat.Session, result: foldResult.FoldResult, head: int, carry: dialog.Turn[], seated: autoFoldWindow.Seated, target: route.Target, now: int) uses files, shell, screen, network, clock, random, secrets {
+function landed(mut request: dialog.Request, mut session: chat.Session, result: foldResult.FoldResult, head: int, carry: dialog.Turn[], now: int) uses files, shell, screen, network, clock, random, secrets {
   const seat = request.seat ?? ""
   flush(request, session, head)
-  let history = result.history
-  let entries = result.entries
-  let lines = [foldResult.foldNote(now, result)]
-  const rules = result.rules
-  if (rules != null) {
-    lines.push(operatorRules.rulesNote(now, rules))
-    session.fold.rules = rules
-    session.rules = operatorRules.block(rules)
-  }
-  const merged = foldConversation.mergedEntries(target, request, entries, seated)
-  if (merged != "") {
-    lines.push(foldResult.mergeNote(clock.now(), merged))
-    entries = [{ from: entries[0].from, to: entries[1].to, text: merged }, ...entries.slice(2)]
-    history = [{ ...history[0], parts: [dialog.text(foldEntries.recap(entries, result.now, result.closes)), ...history[0].parts.slice(1)] }, ...history.slice(1)]
-  }
+  const history = result.history
+  const entries = result.entries
+  const lines = [foldResult.foldNote(now, result)]
   if (session.fold.turn > 0) {
     for (const line of lines) {
       session.fold.notes.push(line)
@@ -191,7 +179,7 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
     notice(seat, refusal, request.history.length)
   }
   if (result != null) {
-    landed(request, session, result, split.head, carry, seated, target, now)
+    landed(request, session, result, split.head, carry, now)
     session.fold.tracking = { folded: true, turnCounter: 0, turnId: `${now}`, consecutiveFailures: 0, consecutiveRapidRefills: asked.consecutiveRapidRefills, rapidRefillPaused: pauseHolds }
     session.fold.episode = { pruned: session.fold.episode.pruned, folded: true }
   } else if (asked.consecutiveFailures != null || pauseHolds) {

@@ -244,12 +244,6 @@ function recordsOf(record: string, text: string, line: string): string[] uses fi
     case "rewound":
       tail.parent = note.turn
       messagesOf(tail, note.turns, now, out)
-    case "merge":
-      let fields: Map<string, json.Value> = new Map()
-      fields.set("at", note.at)
-      fields.set("text", note.text)
-      fields.set("sessionId", tail.sessionId)
-      out.push(encoded(tail, meta("fold-merge", fields), now))
     case "title":
       let fields: Map<string, json.Value> = new Map()
       fields.set("customTitle", note.title)

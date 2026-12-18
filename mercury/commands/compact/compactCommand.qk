@@ -42,7 +42,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   const ceiling = autoFoldWindow.getAutoFoldThreshold(seated)
   const refold = projection.isRefold(history)
   const tokenBudget = autoFoldWindow.getFoldTailTokenBudget(seated, null)
-  const projected = projection.projectManualFold(history, meter, past.entries, past.now, {
+  const projected = projection.projectManualFold(history, meter, past.now, {
     keepTail: verbatimTail.isMercuryFoldKeepTailEnabled(),
     tokenBudget,
     ask: null,
@@ -86,14 +86,6 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     foldStatusAndRestore.ended("", "failed", now, "the record could not be written")
     chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), now)
     return refused(chatting, "Error during compaction: the record could not be written")
-  }
-  const rules = result.rules
-  if (rules != null) {
-    operatorRules.ruled(chatting.kept, now, rules)
-  }
-  const merged = foldConversation.mergedEntries(chatting.target, request, result.entries, seated)
-  if (merged != "") {
-    foldResult.merged(chatting.kept, clock.now(), merged)
   }
   foldWarningSuppression.suppressFoldWarning()
   foldStatusAndRestore.ended("", "landed", clock.now(), "")

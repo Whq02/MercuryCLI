@@ -111,8 +111,6 @@ function fold(text: string): Folded fails json.BadJson | json.Mismatch {
       case "prune":
         const replaced: pruneToolResults.Replaced[] = json.parse(json.stringify(entryCodec.orList(entry.get("replacements"))))
         prunes.push(replaced)
-      case "fold-merge":
-        foldResult.rejoined(past, rowGraph.str(entry.get("text")))
       case "file-history-snapshot":
         snapshots.set(rowGraph.str(entry.get("messageId")), entry)
     }
