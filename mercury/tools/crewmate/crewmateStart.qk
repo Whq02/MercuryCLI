@@ -1,0 +1,51 @@
+function named(agent: crew.Agent): string | null {
+  return agent.name == crew.brief(agent.description) ? null : agent.name
+}
+
+function fireCrewmateStart(name: string, agent: crew.Agent, prompt: string, model: string, directory: string): dialog.Part[] uses files, shell, clock, random, screen {
+  const scope = hookFire.scopeOf(name)
+  let fields: Map<string, json.Value> = new Map()
+  const launchName = named(agent)
+  if (launchName != null) {
+    fields.set("name", launchName)
+  }
+  fields.set("prompt", prompt)
+  fields.set("model", model)
+  fields.set("directory", directory)
+  const started = hookFire.fireHooks("crewmate.start", fields, { scope, budgetMs: 0, permissionMode: "", crewmateType: agent.agentType })
+  const definition = crew.definitionOf(name)
+  const hooks = definition == null ? null : definition.hooks
+  if (definition != null && hooks != null && (!extensionOnlyPolicy.isRestrictedToExtensionsOnly("hooks") || extensionOnlyPolicy.isSourceAdminTrusted(definition.source))) {
+    sessionHooks.registerAgentHooks(scope, hooks, definition.agentType)
+  }
+  return toolHooks.hookContexts(started)
+}
+
+function preloadSkills(name: string, use: tool.Use): dialog.Part[] uses files, shell, screen, network, clock, random, secrets {
+  const definition = crew.definitionOf(name)
+  if (definition == null) {
+    return []
+  }
+  const wanted = definition.skills ?? []
+  const commands = loadSkillsDir.getSkillToolCommands(processState.getProjectRoot())
+  let parts: dialog.Part[] = []
+  for (const skillName of wanted) {
+    const command = commands.find(each => each.name == skillName) ?? commands.find(each => each.aliases.includes(skillName))
+    if (command == null) {
+      debugLog.logForDebugging(`runAgent: skill '${skillName}' declared by ${definition.agentType} is not a registered skill command \u{2014} skipped`, "debug")
+      continue
+    }
+    try {
+      const words = loadSkillsDir.getPromptForCommand(command, "", use)
+      if (words != "") {
+        parts.push({ kind: "text", id: "", text: words, meta: true })
+      }
+    } catch (e: promptShellExecution.MalformedCommand) {
+      debugLog.logForDebugging(`runAgent: skill '${skillName}' could not be loaded: ${e}`, "error")
+    } catch (e: bundledSkills.NotYet) {
+      debugLog.logForDebugging(`runAgent: skill '${skillName}' could not be loaded: ${e}`, "error")
+    }
+  }
+  return parts
+}
+

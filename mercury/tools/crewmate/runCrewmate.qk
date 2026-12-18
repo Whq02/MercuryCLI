@@ -1,8 +1,12 @@
 function seatTurn(name: string, prompt: string): int uses files, shell, screen, network, clock, random, secrets {
   let text = prompt
   let status = 0
+  const agent = crew.agentNamed(name)
+  const kept = crew.current(name)
+  let opening: dialog.Part[] = agent == null || kept == null ? [] : crewmateStart.fireCrewmateStart(name, agent, prompt, kept.on.selector, filesCwd.getCwd(name)).concat(crewmateStart.preloadSkills(name, { id: "", seat: name, allowed: kept.allowed, target: kept.on.target, model: kept.on.selector, offered: [], history: [] }))
   while (true) {
-    const turn = spawn oneTurn(name, text)
+    const turn = spawn oneTurn(name, text, opening)
+    opening = []
     try {
       status = await turn
     } catch (e: Fault) {
@@ -30,7 +34,7 @@ function faulted(name: string, what: string): int uses files, shell, screen, net
   return 1
 }
 
-function oneTurn(name: string, text: string): int uses files, shell, screen, network, clock, random, secrets {
+function oneTurn(name: string, text: string, opening: dialog.Part[]): int uses files, shell, screen, network, clock, random, secrets {
   const first = crew.current(name)
   const agent = crew.agentNamed(name)
   if (first == null || agent == null) {
@@ -51,7 +55,7 @@ function oneTurn(name: string, text: string): int uses files, shell, screen, net
   let request = crew.asked(first.on.selector, name, first.on.effort)
   request.history = first.history
   let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "", fold: makeRequest.unrecorded() }
-  request.history.push({ role: "user", parts: [dialog.text(text)].concat(crew.openingNotices(name).map(notice => dialog.text(notice))), at: clock.now() })
+  request.history.push({ role: "user", parts: [dialog.text(text)].concat(crew.openingNotices(name).map(notice => dialog.text(notice))).concat(opening), at: clock.now() })
   makeRequest.opened(session, request.history)
   crew.spoken(session.crew, request.history)
   chat.crewed(crew.change(name, { state: "running", doing: crew.THINKING, since: began, ended: 0, reason: "", model: crew.brief(engineModel.renderModelName(first.on.selector)), effort: first.on.label, selector: first.on.selector, next: "" }))
@@ -237,6 +241,7 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   const outcome: crew.Outcome = completed ? { status: "completed", report, error: "", tokens, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" } : status == 130 ? { status: "stopped", report, error: "", tokens, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: lastToolCallsOf(history), envelope: "", envelopeWhole: "", structuredBlock, statusWord: cutByOperator ? "interrupted" : "", stopReason: agent.stopReason == "" ? (cutByOperator ? prompts.SEAT_INTERRUPTED : "") : agent.stopReason } : { status: "failed", report, error: schemaFailed ? facts.error : why == "" ? prompts.TURN_FAILED : why, tokens, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: schemaFailed ? [] : lastToolCallsOf(history), envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" }
   const observed = agentResultsNormalize.observedOf(name, agent.id, saidText, declared)
   const settledOutcome = { ...outcome, envelope: agentResultsNormalize.envelopeBlock(agent.id, outcome, observed, declared, false), envelopeWhole: agentResultsNormalize.envelopeBlock(agent.id, outcome, observed, declared, true) }
+  crewmateEnd.fireCrewmateEnd(name, agent, settledOutcome, history, began, now)
   chat.crewed(crew.change(name, completed ? { state: "idle", doing: "", last: crew.brief(report == "" ? prompts.NO_REPORT : report), ended: now } : status == 130 ? { state: "stopped", doing: "", last: crew.INTERRUPTED, ended: now, reason: settledOutcome.stopReason } : { state: "failed", doing: "", last: crew.brief(settledOutcome.error), ended: now }))
   crew.ended(name, settledOutcome.status)
   crew.writeSeatMeta(name, false, settledOutcome.status)

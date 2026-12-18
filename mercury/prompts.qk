@@ -2762,7 +2762,7 @@ const CREWMATE_FINISHED_EMPTY = "The crewmate finished without producing any out
 
 function crewmateEngineNote(provider: string, model: string): string { return `engine: ${provider} (${model}) via the native in-process transport` }
 
-function crewmateTypeNotYet(kind: string, field: string): string { return `crewmate type '${kind}' declares ${field}: not built yet \u{2014} waits for ${field == "hooks" ? "tools/crewmate/run/prepare registerAgentHooks" : field == "mcpServers" ? "tools/crewmate/run/prepare agent MCP servers" : "tools/crewmate/runCrewmate skill preload"}` }
+function crewmateTypeNotYet(kind: string, field: string): string { return `crewmate type '${kind}' declares ${field}: not built yet \u{2014} waits for tools/crewmate/run/prepare agent MCP servers` }
 function crewmateNoType(kind: string, offered: string): string { return `No crewmate type named '${kind}'; this session offers: ${offered}` }
 
 const CREWMATE_NAME_ADDRESSABLE = "A crewmate name must be addressable on the crew board and by ResumeCrewmate: it cannot contain \"@\" or be \"*\"."
