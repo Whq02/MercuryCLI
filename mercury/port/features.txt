@@ -22,8 +22,8 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - the blinking cursor in the input box · type in a chat · screen/composer · equal (cc07f4da)
 - the words under the input (`esc interrupt`, a pasted picture's hint line) · mid-turn, paste a picture · screen footer · equal (lane check, 18 Dec)
 - a turn that fails before any reply shows the user row and an API Error card · a 401 or 500 from the provider · screen/messages · equal (f0819835)
-- tool rows folded (`Ran 1 bash command`) and opened on a click · any tool turn · screen/messages · equal (lane check); fold marks are ▸ ▾ by his choice
-- the thinking row · a model that thinks · screen/messages · his fix for hidden notes is pinned, not decided
+- tool rows folded (`Ran 1 bash command`) and opened on a click · any tool turn · screen/messages · equal (lane check); fold marks are ▸ ▾
+- the thinking row · a model that thinks · screen/messages · a fix for hidden notes is pinned, not decided
 
 ## Side cards and pop-ups
 
@@ -31,9 +31,9 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - the usage card · left rail · screen/settings/usage · not seen since his finding (bars not lined up)
 - the model picker · /model · commands/model/picker · equal (lane check)
 - /mcp · /mcp · commands/mcp · on main (be5f5349)
-- the approval card (`allow this?`) · a Bash command in default mode · permissions/cards · differs: no `ctrl+e explain`; don't ask again, the suggested prefix and amending with tab equal (c3347143); the fallback, fetch, skill and git cards are built (28aa1f9a) and wait for the tools' own permission checks to be seen; the notebook, browser, computer, sed, memory-rule, convention, media and PowerShell cards are missing
+- the approval card (`allow this?`) · a Bash command in default mode · permissions/cards · differs: no `ctrl+e explain`; don't ask again, the suggested prefix and amending with tab equal (c3347143, fc1a8bed); the fallback card (`Tool use`, WebSearch) and the fetch card equal (28aa1f9a); the skill and git cards built, not seen; the notebook, browser, computer, sed, memory-rule, convention, media and PowerShell cards are missing
 - the file card (`Create file` / `Overwrite file` / `Edit file`) · Write or Edit in default mode · permissions/cards/file-dialog · equal for Write (1bdc70f4, eec92d3f); Edit differs: an unchanged line's number sits on the canvas colour where today's resets to the terminal's own
-- the change set card (`Apply change set`) · a ChangeSet apply in default mode · permissions/cards/change-set · equal but the plan id and digest (this commit)
+- the change set card (`Apply change set`) · a ChangeSet apply in default mode · permissions/cards/change-set · equal but the plan id and digest (fc1a8bed)
 - the chat while a card waits (`waiting for your answer`) · any card · screen/messages · equal (eec92d3f)
 - the question card · a model calls AskUserQuestion · permissions/cards/ask-user-question · equal (3af16643, ea83448f: tabs, single and multi, typed Other, review, revise, submit, the answered rows, the model's answer text)
 
@@ -58,7 +58,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - Bash · a model's call · tools/shell · differs: today's adds a line naming the node stamps it scrubbed; ours has none (07221691)
 - the code tool (today's Eval) · `quick` · codemode.qk · differs: a Quicksilver program, state through keep.set/get; no pipeline, no parallel over closures, no read_file bytes, no sample
 - Video · ToolSearch "select:Video" with a videoProvider in settings · tools/video, integrations/media-video · differs: held to MiniMax's live docs (c3616c94: H3 takes 480P, H3-Max 1080P); else equal (07221691, 12 calls)
-- ApolloReview · Apollo Mode's closing review · tools/apollo-review · equal: the review card (build, ask first, more questions with a note) and its result (this commit); the tool is equal (26fd74b2, 4 calls)
+- ApolloReview · Apollo Mode's closing review · tools/apollo-review · equal: the review card (build, ask first, more questions with a note) and its result (fc1a8bed); the tool is equal (26fd74b2, 4 calls)
 - Service · a model starts a dev server · tools/service · equal (7bb033a5: 14 calls, and a project-lifecycle service on a pseudo-terminal stops with exit 241 as today's, without Python)
 - Git, AstSearch, Structure, Document, Inspect, Transaction, Skill, Recall, Journey, Sleep · ToolSearch then a call · tools/* · equal (07221691, 1-2 calls each)
 - Git's host ops (reviewContext, hostSearch, prDiff, runs, runWatch, reviewRecord) · a model's call · tools/git over platform/repo-host · differs: reviewContext's diagnostics clause names no live provider where today's counts pending LSP diagnostics; the other five equal (6ccb5ecf)
