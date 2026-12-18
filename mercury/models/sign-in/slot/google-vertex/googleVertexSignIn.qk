@@ -1,0 +1,209 @@
+const GOOGLE_TOKEN_HOST = "oauth2.googleapis.com"
+const GLOBAL = "aiplatform.googleapis.com"
+const IAM_CREDENTIALS = "iamcredentials.googleapis.com"
+const PROJECT_NAMES = ["GOOGLE_CLOUD_PROJECT", "GCP_PROJECT", "GCLOUD_PROJECT"]
+const LOCATION_NAMES = ["GOOGLE_CLOUD_LOCATION", "GOOGLE_VERTEX_LOCATION", "VERTEX_LOCATION"]
+const TOKEN_NAMES = ["GOOGLE_CLOUD_ACCESS_TOKEN", "CLOUDSDK_AUTH_ACCESS_TOKEN"]
+const LOCATION_WORDS = "global, us, eu, or a region such as us-central1"
+
+function lowerWord(text: string): bool {
+  return text != "" && text.split("").every(c => c >= "a" && c <= "z")
+}
+
+function regionShaped(location: string): bool {
+  const parts = location.split("-")
+  if (parts.length != 2 || !lowerWord(parts[0])) {
+    return false
+  }
+  let at = 0
+  while (at < parts[1].length && parts[1][at] >= "a" && parts[1][at] <= "z") {
+    at += 1
+  }
+  const digits = parts[1].slice(at)
+  return at > 0 && digits != "" && digits.split("").every(c => c >= "0" && c <= "9")
+}
+
+function isGoogleTokenHost(host: string): bool {
+  if (!host.endsWith(".googleapis.com")) {
+    return false
+  }
+  const head = host.slice(0, host.length - 15)
+  return head != "" && head.split(".").every(label => label != "" && label.split("").every(c => (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "-"))
+}
+
+function apiHost(location: string): string | null {
+  if (location == "global") {
+    return GLOBAL
+  }
+  if (location == "us") {
+    return "aiplatform.us.rep.googleapis.com"
+  }
+  if (location == "eu") {
+    return "aiplatform.eu.rep.googleapis.com"
+  }
+  return regionShaped(location) ? `${location}-${GLOBAL}` : null
+}
+
+function locationOf(typed: string | null): string | null {
+  const given = (typed ?? "").trim().toLowerCase()
+  const location = given == "" ? "global" : given
+  return apiHost(location) == null ? null : location
+}
+
+function projectOf(typed: string | null): string | null {
+  const project = (typed ?? "").trim().toLowerCase()
+  if (project == "") {
+    return null
+  }
+  const first = project[0]
+  if (!((first >= "a" && first <= "z") || (first >= "0" && first <= "9"))) {
+    return null
+  }
+  return project.split("").every(c => (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "." || c == ":" || c == "-") ? project : null
+}
+
+function firstOf(env: Map<string, string>, names: string[]): string | null {
+  for (const name of names) {
+    const value = (env.get(name) ?? "").trim()
+    if (value != "") {
+      return value
+    }
+  }
+  return null
+}
+
+function hosts(fields: Map<string, string>): string[] {
+  let out = [GLOBAL, GOOGLE_TOKEN_HOST, IAM_CREDENTIALS]
+  const api = apiHost(fields.get("location") ?? "global")
+  if (api != null && !out.includes(api)) {
+    out.push(api)
+  }
+  const tokenHost = fields.get("tokenHost")
+  if (tokenHost != null && isGoogleTokenHost(tokenHost) && !out.includes(tokenHost)) {
+    out.push(tokenHost)
+  }
+  return out
+}
+
+function adcPaths(env: Map<string, string>, home: string, windows: bool): string[] {
+  const named = (env.get("GOOGLE_APPLICATION_CREDENTIALS") ?? "").trim()
+  const appData = (env.get("APPDATA") ?? "").trim()
+  const gcloud = windows && appData != "" ? `${appData}\\gcloud\\application_default_credentials.json` : `${home}/.config/gcloud/application_default_credentials.json`
+  return named != "" ? [named, gcloud] : [gcloud]
+}
+
+function typedLocation(run: slotSignIn.Run): string uses clock, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+  const typed = slotRun.ask(run, { name: "location", label: "Location", hint: `empty for global; ${LOCATION_WORDS}`, optional: true })
+  const location = locationOf(typed)
+  if (location == null) {
+    fail slotSignIn.Failed { message: `${typed.trim()} is not a location Mercury reaches: type ${LOCATION_WORDS}, and sign in again.` }
+  }
+  return location
+}
+
+function typedProject(run: slotSignIn.Run, hint: string, standing: string | null): string | null uses clock, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+  const typed = slotRun.ask(run, { name: "project", label: "Project ID", hint, optional: true }).trim()
+  if (typed == "") {
+    return standing
+  }
+  const project = projectOf(typed)
+  if (project == null) {
+    fail slotSignIn.Failed { message: `${typed} is not a project ID: copy it from the Google Cloud console and sign in again.` }
+  }
+  return project
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  const road = slotRun.ask(run, { name: "road", label: "Sign in with", choices: [["adc", "gcloud's Application Default Credentials"], ["key", "a Vertex AI API key"]] })
+  if (road == "key") {
+    const accessToken = slotRun.ask(run, { name: "key", label: "Vertex AI API key", hint: "APIs & Services \u{203a} Credentials", secret: "masked" }).trim()
+    const project = typedProject(run, "empty for an express-mode key", null)
+    const location = typedLocation(run)
+    let fields: Map<string, string> = { road: "key", location }
+    if (project != null) {
+      fields.set("project", project ?? "")
+    }
+    return { accessToken, fields }
+  }
+  const read = googleVertexAdc.readAdcFile(run)
+  if (read == null) {
+    fail slotSignIn.Failed { message: "Mercury found no Application Default Credentials file: run gcloud auth application-default login, or set GOOGLE_APPLICATION_CREDENTIALS to a credentials file, then sign in again." }
+  }
+  const standing = projectOf(wirecore.text(read.file, "quota_project_id")) ?? projectOf(wirecore.text(read.file, "project_id"))
+  const project = typedProject(run, standing == null ? "the project ID from the Google Cloud console" : `empty for ${standing ?? ""}`, standing)
+  if (project == null) {
+    fail slotSignIn.Failed { message: "Vertex AI needs a project ID with these credentials: copy it from the Google Cloud console and sign in again." }
+  }
+  const location = typedLocation(run)
+  let minted: googleVertexAdc.Minted = { accessToken: "", expiresAtMs: 0, tokenHost: "", rotated: "" }
+  try {
+    minted = googleVertexAdc.mintFromFile(read, run, null)
+  } catch (e: slotSignIn.Ended) {
+    fail slotSignIn.Failed { message: e.message }
+  }
+  let fields: Map<string, string> = { road: "adc", project, location }
+  if (minted.tokenHost != "") {
+    fields.set("tokenHost", minted.tokenHost)
+  }
+  let secrets: Map<string, string> = new Map()
+  if (minted.rotated != "") {
+    secrets.set("refresh", minted.rotated)
+  }
+  return { accessToken: minted.accessToken, expiresAtMs: minted.expiresAtMs, fields, secrets: secrets.size > 0 ? secrets : null }
+}
+
+function ambient(env: Map<string, string>): slotStore.Ambient | null {
+  const location = locationOf(firstOf(env, LOCATION_NAMES))
+  const project = projectOf(firstOf(env, PROJECT_NAMES))
+  const key = (env.get("GOOGLE_CLOUD_API_KEY") ?? "").trim()
+  const envName = key != "" ? "GOOGLE_CLOUD_API_KEY" : TOKEN_NAMES.find(name => (env.get(name) ?? "").trim() != "")
+  if (envName == null) {
+    return null
+  }
+  if (location == null) {
+    return { login: null, envName, lacks: `GOOGLE_CLOUD_LOCATION as ${LOCATION_WORDS}` }
+  }
+  if (key != "") {
+    let fields: Map<string, string> = { road: "key", location }
+    if (project != null) {
+      fields.set("project", project ?? "")
+    }
+    return { login: { accessToken: key, fields }, envName, lacks: "" }
+  }
+  if (project == null) {
+    return { login: null, envName, lacks: "GOOGLE_CLOUD_PROJECT with the project ID" }
+  }
+  return { login: { accessToken: (env.get(envName) ?? "").trim(), fields: { road: "token", project, location } }, envName, lacks: "" }
+}
+
+function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
+  if (login.fields?.get("road") != "adc") {
+    fail slotSignIn.Ended { message: "Google refused this API key" }
+  }
+  return googleVertexAdc.renewFromFile(login, run)
+}
+
+function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
+  const fields = login.fields ?? new Map()
+  const location = locationOf(fields.get("location")) ?? "global"
+  const project = projectOf(fields.get("project"))
+  const gemini4 = ["low", "medium", "high"]
+  return {
+    baseUrl: project == null ? `https://${GLOBAL}/v1` : `https://${apiHost(location) ?? GLOBAL}/v1/projects/${project ?? ""}/locations/${location}`,
+    dialect: "chat-completions",
+    models: project == null ? [
+      { id: "gemini-3.1-pro-preview", contextWindow: 1048576, maxOutputTokens: 65536, images: true },
+      { id: "gemini-3-flash-preview", contextWindow: 1048576, maxOutputTokens: 65536, images: true },
+      { id: "gemini-2.5-pro", contextWindow: 1048576, maxOutputTokens: 65536, images: true },
+      { id: "gemini-2.5-flash", contextWindow: 1048576, maxOutputTokens: 65536, images: true },
+      { id: "gemini-2.5-flash-lite", contextWindow: 1048576, maxOutputTokens: 65536, images: true }
+    ] : [
+      { id: "gemini-4-neon", contextWindow: 1048576, images: true, efforts: ["low", "medium", "high", "xhigh"] },
+      { id: "gemini-4-hydrogen", contextWindow: 1048576, images: true, efforts: ["low", "medium", "high", "xhigh"] },
+      { id: "gemini-4-carbon", contextWindow: 1048576, images: true, efforts: gemini4 },
+      { id: "gemini-4-argon", contextWindow: 1048576, images: true, efforts: gemini4 },
+      { id: "gemini-3.8-flash", contextWindow: 1048576, maxOutputTokens: 65536, images: true }
+    ],
+    liveList: false
+  }
+}
