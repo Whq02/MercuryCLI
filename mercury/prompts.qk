@@ -16,9 +16,7 @@ const SCHEDULE_DESCRIPTION = `Keep a message for this project's model to get lat
 
 function scheduleSchema(year: int): string { return `{"type":"object","properties":{"text":{"type":"string","minLength":1},"at":{"type":"string"},"everyMinutes":{"type":"integer","minimum":1,"maximum":${year}},"cron":{"type":"string"},"cancel":{"type":"string"}},"additionalProperties":false}` }
 
-const REPLACE_DESCRIPTION = "Replace old with new in a file. old must occur exactly once in it."
 
-const REPLACE_SCHEMA = '{"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string","minLength":1},"new":{"type":"string"}},"required":["path","old","new"],"additionalProperties":false}'
 
 const COPY_DESCRIPTION = "Copy the project into .crew/NAME/work, a private copy to edit and build in without touching the project. Names that start with a dot are not copied."
 
@@ -199,13 +197,9 @@ function cannotCreate(path: string): string { return `cannot create ${path}: the
 
 function cannotWrite(path: string): string { return `cannot write ${path}` }
 
-function wrote(bytes: int, path: string): string { return `wrote ${bytes} bytes to ${path}` }
 
-function replaced(path: string): string { return `replaced old in ${path}` }
 
-function noOld(path: string): string { return `${path} does not contain old` }
 
-function twoOld(path: string, first: int, second: int): string { return `${path} contains old on lines ${first} and ${second}: pass more of the text around it` }
 
 function plural(n: int, word: string, pluralWord: string): string { return n == 1 ? word : pluralWord }
 
@@ -2018,3 +2012,82 @@ const LOOP_FILE_DYNAMIC_HEAD = "# /loop tick — loop.md tasks (dynamic pacing)\
 const LOOP_FILE_ABSENT_DYNAMIC_HEAD = "# /loop tick — loop.md absent (dynamic pacing)\n\nloop.md is absent; run the autonomous check from the loop instructions earlier in this conversation.\n\n"
 function loopFileTruncated(cap: int): string { return `\n\n> WARNING: loop.md was truncated to ${cap} bytes. Keep the task list concise.` }
 function loopFileTasks(path: string, content: string, tickBody: string): string { return `# /loop tick — tasks from ${path}\n\nThe user configured a loop-tasks file. Work through the tasks defined below; these are the instructions for this tick and every subsequent tick (the reminder on later fires refers back to this message).\n\n---\n\n${content}\n\n---\n\n${tickBody}` }
+function sectionNotHeading(quoted: string): string { return `section must be a Markdown heading line ("## Name", up to six #), got: ${quoted}` }
+function sectionNotFound(quoted: string): string { return `section heading not found in the file: ${quoted}` }
+function sectionNotUnique(quoted: string, count: int, lines: string): string { return `the heading ${quoted} occurs ${count} times (lines ${lines}) \u{2014} make it unique before editing by section` }
+const SECTION_APPEND_EMPTY = "append is empty \u{2014} there is nothing to add to the section"
+const EDIT_RESULT_CLOSE = "Checking this edit needs no Read; Read only lines this result does not show."
+function editResultHead(path: string, modifiedClause: string, what: string, where: string, lineCount: int, endsWithNewline: bool): string { const size = lineCount == 0 ? "the file is now empty" : `the file has ${lineCount} ${lineCount == 1 ? "line" : "lines"}${endsWithNewline ? "" : " and does not end with a newline"}`; return `The file ${path} has been updated successfully${modifiedClause}: ${what}${where == "" ? "" : `; ${where}`} (${size}).` }
+function editUpdatedBare(path: string, modifiedClause: string, feedback: string): string { return `The file ${path} has been updated successfully${modifiedClause}.${feedback}` }
+function editNoChange(path: string): string { return `No changes made to ${path}: the computed result is byte-identical to the current file content, so nothing was written.` }
+function spellKind(kind: string, one: bool, ranges: string): string { return `${kind} ${one ? "line" : "lines"} ${ranges}` }
+function removedLines(count: int, where: string): string { return `removed ${count} ${count == 1 ? "line" : "lines"} ${where}` }
+function beforeLine(line: int): string { return `before line ${line}` }
+const AT_THE_END = "at the end"
+function moreRemovals(more: int): string { return `and ${more} more ${more == 1 ? "removal" : "removals"}` }
+function readBackDiffers(spelled: string): string { return `Lines ${spelled} as read back right after the write differ from what this edit wrote \u{2014} the file changed again at once; these are what stands and count as read:` }
+const WHOLE_FILE_READ_BACK = "The whole file as read back right after the write; it counts as read:"
+function linesReadBack(spelled: string): string { return `Lines ${spelled} as read back right after the write; they count as read:` }
+function notShownChanged(ranges: string, offset: int, limit: int): string { return `Not shown: changed lines ${ranges} \u{2014} Read(offset: ${offset}, limit: ${limit}) shows the first of them.` }
+function readBackFailed(message: string): string { return `The edit was written, but reading it back failed (${message}); Read the lines to see what stands.` }
+function namedRanges(spelled: string, rest: int): string { return `${spelled}${rest > 0 ? `, and ${rest} more` : ""}` }
+function notUniqueRoad(road: string): string { return road == "quotes" ? " (found after straightening quotes)" : road == "characters" ? " (found after ignoring dash and space characters)" : road == "whitespace" ? " (found after ignoring trailing whitespace)" : road == "indentation" ? " (found after ignoring indentation)" : road == "escapes" ? " (found after reading the \\n, \\t and \\r sequences as the characters they spell)" : "" }
+function notUniqueMessage(count: int, road: string, same: bool, replaceAll: bool, matches: string, offset: int, limit: int, oldString: string): string { const opening = same ? `Found ${count} matches of the string to replace, but replace_all is false, so nothing was written.` : `Found ${count} matches of the string to replace, but they differ from each other in whitespace or characters${replaceAll ? ", so replace_all cannot rewrite them as one string" : ""}; nothing was written.`; const shown = offset < 0 ? "Read the lines to see them" : `Read(offset: ${offset}, limit: ${limit}) shows the first with its neighbours`; const advice = same ? "To change one, send old_string again with a neighbouring line that differs between them; to change every match, set replace_all to true." : "Send old_string spelled as the file spells the one you mean, with a neighbouring line if that spelling occurs more than once."; return `${opening} The matches${notUniqueRoad(road)} are at lines ${matches}; ${shown}. ${advice}\n\nString: ${oldString}` }
+function newStringStands(one: bool, ranges: string): string { return `new_string already stands at ${one ? "line" : "lines"} ${ranges} \u{2014} the edit may have landed on an earlier call.` }
+const CLOSEST_READ_LINES = "The lines read this session closest to old_string, numbered with their anchor:"
+const ESCAPE_SEQUENCES = "old_string spells backslash sequences (\\n, \\t, \\r, \\\", \\', \\\\) where the file has the characters"
+function differOnlyEscaping(): string { return `They differ from old_string only in escaping: ${ESCAPE_SEQUENCES}.` }
+const DIFFER_ONLY_NEWLINE = "They differ from old_string only in the newline after the last line, which the file does not have."
+function differencePairs(where: string, verb: string, escaped: bool): string { const how = escaped ? `only in whitespace and escaping \u{2014} ${ESCAPE_SEQUENCES}; the file's spelling, then old_string's with its sequences read as characters (\u{2192} tab, \u{b7} space):` : "only in whitespace; the file's spelling, then old_string's (\u{2192} tab, \u{b7} space):"; return `Of these, ${where} ${verb} from old_string ${how}` }
+function differenceWhere(one: bool, ranges: string, rest: int): string { return `${one ? "line" : "lines"} ${ranges}${rest > 0 ? ` (and ${rest} more)` : ""}` }
+function pairFile(line: int, text: string): string { return `${line} file: ${text}` }
+function pairOld(line: int, text: string): string { return `${line} old_string: ${text}` }
+const IDENTICAL_EDIT_MESSAGE = "old_string and new_string are identical \u{2014} there is no edit to apply."
+const COMPOSED_ELSEWHERE = " The file spells this text with another Unicode composition of the same letters (accents stored as separate combining marks, or the reverse) \u{2014} a Read of the lines carries the file's own spelling; copy old_string from it."
+function oldStringNotFound(hint: string, words: string, oldString: string): string { return `The old_string was not found in the file.${hint}${words}\nString: ${oldString}` }
+const READ_NEED = "a prior read of the current content (a Read of the lines it touches, or expected_anchor from a full Read of the file as it stands)"
+function readKnowledgeLead(why: string, others: string): string { return `Read the file before editing it \u{2014} ${why}the edit needs ${READ_NEED}.${others}` }
+function anchorMismatchLead(): string { return `expected_anchor does not match the file as it stands \u{2014} Read the lines the edit touches again and carry the anchor that Read returns. The edit needs ${READ_NEED}.` }
+function anchorCoversOnly(ranges: string): string { return `expected_anchor covers lines ${ranges} only, not every line the edit touches \u{2014} Read the lines outside it, then edit again. The edit needs ${READ_NEED}.` }
+const CHANGED_AFTER_READ = "it changed after the lines you read, which may be another session's work; "
+function anchorNotFromRead(path: string): string { return `Anchor check failed: expected_anchor is not from a Read of ${path} as it stands.` }
+function anchorCheckFailed(failure: string): string { return `Anchor check failed: ${failure}` }
+const GENERATION_UNREADABLE = "File generation check failed: the current generation could not be read."
+const GENERATION_EARLIER = "File generation check failed: earlier read coverage belongs to the file before it changed."
+const COVERAGE_FAILED = "Read ownership/coverage check failed: neither a recorded Read nor the current owner's ledger covers all addressed lines."
+function linesReadThisSession(path: string, ranges: string, rest: int, earlier: bool): string { return `Lines of ${path} read this session: ${ranges}${rest > 0 ? ` (and ${rest} more ${rest == 1 ? "range" : "ranges"})` : ""}${earlier ? ", plus a read of the file before it last changed" : ""}` }
+function readOfEarlierFile(path: string): string { return `The lines of ${path} read this session were of the file before it last changed \u{2014} a Read of the file shows what stands.` }
+function attachmentOnlyRead(path: string): string { return `No lines of ${path} were read this session (an automatic attachment showed part of it, which is not a read) \u{2014} a Read of the file shows what stands.` }
+function noLinesRead(path: string): string { return `No lines of ${path} were read this session \u{2014} a Read of the file shows what stands.` }
+function touchedUnknown(reads: string, missing: string): string { return `${reads}; ${missing}, so the lines the edit touches are unknown \u{2014} a Read of the file shows what stands.` }
+function touchesLines(reads: string, one: bool, ranges: string, offset: int, limit: int, covers: string): string { return `${reads}; the edit touches ${one ? "line" : "lines"} ${ranges} \u{2014} Read(offset: ${offset}, limit: ${limit}) ${covers}.` }
+const SHOWS_IN_ONE_READ = "shows them in one read"
+const COVERS_THEM = "covers them"
+const COVERS_THE_GAP = "covers the gap"
+function coversFirstGap(ranges: string): string { return `covers the first gap (unread: ${ranges})` }
+const MISSING_OLD_STRING = "the old_string was not found in the current content"
+const MISSING_SECTION = "the section heading was not found in the current content"
+const MISSING_HUNK = "a hunk's line address does not parse"
+function didNotCountAsRead(one: bool, ranges: string): string { return `${one ? "Line" : "Lines"} ${ranges} did not count as read before this edit` }
+function carriedBelow(unread: string, one: bool, ranges: string): string { return `${unread}; ${one ? "line" : "lines"} ${ranges} as ${one ? "it stands" : "they stand"} now ${one ? "is" : "are"} below, numbered with ${one ? "its" : "their"} anchor, and ${one ? "counts" : "count"} as read:` }
+function tooLargeToEdit(size: string, most: string): string { return `File is too large to edit (${size}; the maximum is ${most}).` }
+const EDIT_DESCRIPTION = "Edits one text file in place: an exact string swapped for another, line-addressed hunks against a read snapshot, text appended, or a Markdown section replaced or appended to. Edits need current read coverage of the lines they touch; append needs none. A landed edit returns the changed lines with context, which count as read, and names any new syntax error."
+function editSchema(anchored: bool): string { const hunks = anchored ? "Line-addressed hunks against the snapshot expected_anchor names, or against the content anchors when every hunk carries one" : "Line-addressed hunks against the snapshot expected_anchor names"; const lines = anchored ? "A 1-based line (\\\"12\\\"), an inclusive range (\\\"12-18\\\"), or the anchored spelling from a line_anchors read (\\\"12#ab3f\\\", \\\"12#ab3f-18#9c2e\\\")" : "A 1-based line (\\\"12\\\") or inclusive range (\\\"12-18\\\") of the snapshot"; return `{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path to the file to modify"},"old_string":{"description":"The exact text to replace, sent with new_string; unique in the file unless replace_all","type":"string"},"new_string":{"description":"The text to replace it with; \\"\\" deletes old_string, including the following line break for nonblank whole lines","type":"string"},"replace_all":{"description":"Replace every occurrence of old_string","default":false,"type":"boolean"},"expected_anchor":{"description":"The bare fa:\u{2026} or ra:\u{2026} value inside the latest \\"(anchor: \u{2026})\\" for this file \u{2014} a Read, or an Edit or Write result \u{2014} without the wrapper","type":"string"},"hunks":{"description":"${hunks}","type":"array","items":{"type":"object","properties":{"lines":{"type":"string","description":"${lines}"},"replace":{"type":"string","description":"The replacement body; \\"\\" deletes the range; with insert, the inserted body"},"insert":{"description":"Insert beside the single anchor line instead of replacing it","type":"string","enum":["before","after"]}},"required":["lines","replace"],"additionalProperties":false}},"append":{"description":"Text added on its own line at the end of the file (created when absent; no prior read needed), or at the end of \`section\`","type":"string"},"section":{"description":"A Markdown heading line exactly as it stands in the file (\\"## Checks\\"), occurring once: with new_string the whole section, heading included, becomes new_string; with append the text is added inside it","type":"string"}},"required":["file_path"],"additionalProperties":false,"description":"One of four shapes: old_string + new_string \u{b7} hunks \u{b7} append \u{b7} section + new_string or append"}` }
+const APPEND_STANDS_ALONE = "append stands alone (or with section): drop old_string, new_string and hunks."
+const SECTION_TAKES_ONE = "section takes exactly one of new_string (replace the section) or append (add inside it), and no old_string or hunks."
+const OLD_NEW_REQUIRED = "old_string and new_string are required unless hunks, append or section are provided."
+const HUNKS_EXCLUSIVE = "hunks and old_string/new_string/replace_all are mutually exclusive \u{2014} use one edit mode per call."
+function hunksNeedAnchor(anchored: bool): string { return `hunks require expected_anchor \u{2014} the bare fa:\u{2026} or ra:\u{2026} value inside the "(anchor: \u{2026})" of your preceding Read of this file, without the wrapper.${anchored ? " (Or anchor-qualify every hunk's lines from a line_anchors read, such as \"12#ab3f\", in place of expected_anchor.)" : ""}` }
+const CANNOT_CREATE_EXISTING = "Cannot create a new file \u{2014} a file already exists at this path with content in it."
+const USE_NOTEBOOK_EDIT = "Use the NotebookEdit tool to edit Jupyter notebooks."
+function nothingWritten(message: string): string { return `${message} Nothing was written.` }
+function nothingWrittenOutcomes(message: string, outcomes: string): string { return `${message} Nothing was written. Outcomes: ${outcomes}.` }
+const FILE_CREATED_WHAT = "file created"
+function allOccurrences(count: int, verb: string): string { return `all ${count} occurrences ${verb}` }
+function onlyOccurrence(verb: string): string { return `1 occurrence ${verb} (the only one)` }
+function oneOccurrence(verb: string): string { return `1 occurrence ${verb}` }
+function hunksApplied(count: int): string { return `${count} ${count == 1 ? "hunk" : "hunks"} applied` }
+const APPENDED_AT_END = "appended at the end"
+function appendedInside(heading: string): string { return `appended inside section "${heading}"` }
+function sectionReplaced(heading: string): string { return `section "${heading}" replaced` }
+function lineEndingsChanged(count: int): string { return `line endings changed at ${count} ${count == 1 ? "place" : "places"} (the bytes differ only in carriage returns)` }

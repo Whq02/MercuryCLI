@@ -115,3 +115,4 @@ src/platform/logs/slowOperations.ts -> mercury/platform/logs/slowOperations.qk
 src/platform/files/mercuryTempDir.ts -> mercury/platform/files/mercuryTempDir.qk
 src/platform/files/fileTree.ts -> mercury/platform/files/fileTree.qk
 src/platform/files/fileTreeGit.ts -> mercury/platform/files/fileTreeGit.qk
+src/platform/text/sectionEdit.ts -> mercury/platform/text/sectionEdit.qk

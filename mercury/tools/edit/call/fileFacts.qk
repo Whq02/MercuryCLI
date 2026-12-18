@@ -11,3 +11,32 @@ function readStillMatches(entry: fileStateCache.FileState, currentContent: strin
   const count = entry.content.split("\n").length
   return currentContent.split("\n").slice(start - 1, start - 1 + count).join("\n") == entry.content
 }
+
+const ONE_GIB = 1073741824
+
+const HUNK_SPAN_ELISION = "\n...\n"
+
+type EditMode = "exact" | "hunks" | "append" | "section"
+
+function splitLeadingBom(content: string): string {
+  return content.startsWith("\u{feff}") ? content.slice(3) : content
+}
+
+function tooLargeToEdit(size: int): string {
+  return prompts.tooLargeToEdit(textFormat.formatFileSize(size), textFormat.formatFileSize(ONE_GIB))
+}
+
+function patchLineCounts(patch: diff.StructuredPatchHunk[]): int[] {
+  let added = 0
+  let removed = 0
+  for (const hunk of patch) {
+    for (const line of hunk.lines) {
+      if (line.startsWith("+")) {
+        added += 1
+      } else if (line.startsWith("-")) {
+        removed += 1
+      }
+    }
+  }
+  return [added, removed]
+}

@@ -5,11 +5,11 @@ const HEAD_RESERVATION_CELLS = 38
 type ToolUse = { call: dialog.Part, result: dialog.Part | null, running: bool, queued: bool, startedAt: int, now: int, sessionModel: string }
 
 function settledVerb(name: string, input: json.Value, result: string, displayName: string): string {
-  if (name == "replace") {
-    return toolViewsRegistry.field(input, "old") == "" ? "Created" : "Updated"
+  if (name == "Edit") {
+    return toolViewsRegistry.field(input, "old_string") == "" ? "Created" : "Updated"
   }
-  if (name == "write") {
-    return result.startsWith("wrote ") ? "Wrote" : displayName
+  if (name == "Write") {
+    return result.startsWith("File created successfully") || result.startsWith("The file ") ? "Wrote" : displayName
   }
   return displayName
 }
@@ -32,8 +32,8 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   const target = toolViewsRegistry.renderToolUseMessage(call.name, input, verbose)
   const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(resolved, errored, false))
   let head = style.paint(showCompactMeta ? settledVerb(call.name, input, output, displayName) : displayName, { ...style.plain(), bold: true })
-  if (showCompactMeta && call.name == "write") {
-    const n = toolViewsRegistry.lineCount(toolViewsRegistry.field(input, "text"))
+  if (showCompactMeta && call.name == "Write") {
+    const n = toolViewsRegistry.lineCount(toolViewsRegistry.field(input, "content"))
     head += ` ${color.bold(`${n}`, theme.text)} ${n == 1 ? "line" : "lines"} to`
   }
   if (target != "") {
@@ -43,7 +43,7 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
     head += ThemedText.dimColor(` \u{b7} ${(use.now - use.startedAt) / 1000}s`)
   }
   let editMeta = ""
-  if (showCompactMeta && call.name == "replace") {
+  if (showCompactMeta && call.name == "Edit") {
     const [added, removed] = StructuredDiffList.counts(UserToolSuccessMessage.hunksOf(call, result))
     if (added > 0 || removed > 0) {
       editMeta = ThemedText.dimColor(" \u{b7} ") + color.paint(`+${added}`, tok.success) + ThemedText.dimColor("/") + color.paint(`-${removed}`, tok.failure)

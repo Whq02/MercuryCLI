@@ -178,11 +178,11 @@ function countUnrecordedEdit(mut c: TurnReceiptCounts, call: dialog.Part): bool 
     return false
   }
   c.fileEdits += 1
-  if (call.name == "write") {
-    c.adds += createdLineCount(input.text?.string ?? "")
+  if (call.name == "Write") {
+    c.adds += createdLineCount(input.content?.string ?? "")
     return true
   }
-  for (const hunk of diff.getPatchFromContents("", input["old"]?.string ?? "", input["new"]?.string ?? "", false)) {
+  for (const hunk of diff.getPatchFromContents("", input["old_string"]?.string ?? "", input["new_string"]?.string ?? "", false)) {
     for (const line of hunk.lines) {
       if (line.startsWith("+")) {
         c.adds += 1

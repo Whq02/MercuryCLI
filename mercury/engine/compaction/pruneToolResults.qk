@@ -1,6 +1,6 @@
 const READ_TOOL_NAME = "Read"
-const EDIT_TOOL_NAME = "replace"
-const WRITE_TOOL_NAME = "write"
+const EDIT_TOOL_NAME = "Edit"
+const WRITE_TOOL_NAME = "Write"
 const REPEATED_RESULT_TAG = "Identical result:"
 const PERSISTED_PATH_PHRASE = "Full output saved to: "
 

@@ -1,0 +1,681 @@
+const EDIT_RESULT_MAX_ROWS = 60
+const EDIT_RESULT_MAX_RENDERED_CHARS = 6000
+const EDIT_RESULT_NAMED_RANGES = 20
+const NO_MATCH_WINDOWS = 3
+const NO_MATCH_MIN_SIMILARITY = 0.6
+const NO_MATCH_COMMON_LINE = 50
+const NO_MATCH_ANCHOR_HITS = 20
+const NO_MATCH_PAIRS = 3
+
+type EditChange = { kind: "changed" | "added" | "removed", start: int, end: int, removedLines: int }
+
+type ShownRange = { start: int, end: int, anchor: string }
+
+type EditedLines = { what: string, where: string, occurrences: int | null, changes: EditChange[], lineCount: int, endsWithNewline: bool, shown: ShownRange[], notShown: readThrough.LineRange[], readBack: "same" | "differs" | "failed", body: string }
+
+type EditedLinesResult = { editedLines: EditedLines, windows: readThrough.CarriedWindow[] }
+
+type ReadThroughPart = { sentence: string, windows: readThrough.LineRange[] }
+
+type Candidate = { start: int, score: float }
+
+type Spelling = { lines: string[], keys: string[], escaped: bool }
+
+type Window = { start: int, rows: string[] }
+
+function editResultBound(): readThrough.ReadThroughBound {
+  return { maxLines: EDIT_RESULT_MAX_ROWS, maxTokens: fileReadLimits.getDefaultFileReadingLimits().maxTokens, maxRenderedChars: EDIT_RESULT_MAX_RENDERED_CHARS }
+}
+
+function wideBound(): readThrough.ReadThroughBound {
+  const read = readThrough.readWindowBound()
+  return { maxLines: read.maxLines + EDIT_RESULT_MAX_ROWS, maxTokens: read.maxTokens + EDIT_RESULT_MAX_RENDERED_CHARS, maxRenderedChars: -1 }
+}
+
+function linesOfText(text: string): string[] {
+  const body = readFileInRange.stripBom(text)
+  if (body == "") {
+    return []
+  }
+  let lines = body.split("\n")
+  if (lines.length > 1 && lines[lines.length - 1] == "") {
+    lines.pop()
+  }
+  return lines
+}
+
+function lineCountOf(text: string): int {
+  return linesOfText(text).length
+}
+
+function changesOfPatch(hunks: diff.StructuredPatchHunk[]): EditChange[] {
+  let out: EditChange[] = []
+  for (const hunk of hunks) {
+    let newLine = hunk.newStart
+    let open = false
+    let removed = 0
+    let plusStart = 0
+    let plusEnd = 0
+    for (const text of hunk.lines) {
+      const mark = text.slice(0, 1)
+      if (mark == "\\") {
+        continue
+      }
+      if (mark == "-" || mark == "+") {
+        if (!open) {
+          open = true
+          removed = 0
+          plusStart = newLine
+          plusEnd = newLine - 1
+        }
+        if (mark == "-") {
+          removed += 1
+        } else {
+          plusEnd = newLine
+          newLine += 1
+        }
+      } else {
+        if (open) {
+          out.push(flushed(removed, plusStart, plusEnd, newLine))
+          open = false
+        }
+        newLine += 1
+      }
+    }
+    if (open) {
+      out.push(flushed(removed, plusStart, plusEnd, newLine))
+    }
+  }
+  return out
+}
+
+function flushed(removed: int, plusStart: int, plusEnd: int, newLine: int): EditChange {
+  if (plusEnd >= plusStart) {
+    return { kind: removed > 0 ? "changed" : "added", start: plusStart, end: plusEnd, removedLines: 0 }
+  }
+  return { kind: "removed", start: newLine, end: newLine, removedLines: removed }
+}
+
+function spellNamedRanges(ranges: readThrough.LineRange[]): string {
+  const named = ranges.slice(0, EDIT_RESULT_NAMED_RANGES)
+  return prompts.namedRanges(readThrough.spellLineRanges(named), ranges.length - named.length)
+}
+
+function spellKind(kind: string, ranges: readThrough.LineRange[]): string {
+  return prompts.spellKind(kind, ranges.length == 1 && ranges[0].start == ranges[0].end, spellNamedRanges(ranges))
+}
+
+function rangesOf(changes: EditChange[], kind: string): readThrough.LineRange[] {
+  let out: readThrough.LineRange[] = []
+  for (const change of changes) {
+    if (change.kind == kind) {
+      out.push({ start: change.start, end: change.end })
+    }
+  }
+  return out
+}
+
+function spellWhere(changes: EditChange[], lineCount: int): string {
+  let parts: string[] = []
+  const changed = rangesOf(changes, "changed")
+  const added = rangesOf(changes, "added")
+  if (changed.length > 0) {
+    parts.push(spellKind("changed", changed))
+  }
+  if (added.length > 0) {
+    parts.push(spellKind("added", added))
+  }
+  let removed: EditChange[] = []
+  for (const change of changes) {
+    if (change.kind == "removed") {
+      removed.push(change)
+    }
+  }
+  for (const run of removed.slice(0, EDIT_RESULT_NAMED_RANGES)) {
+    parts.push(prompts.removedLines(run.removedLines, run.start > lineCount ? prompts.AT_THE_END : prompts.beforeLine(run.start)))
+  }
+  const more = removed.length - math.min(removed.length, EDIT_RESULT_NAMED_RANGES)
+  if (more > 0) {
+    parts.push(prompts.moreRemovals(more))
+  }
+  return parts.join("; ")
+}
+
+function changedLineRanges(changes: EditChange[]): readThrough.LineRange[] {
+  let out: readThrough.LineRange[] = []
+  for (const change of changes) {
+    if (change.kind != "removed") {
+      out.push({ start: change.start, end: change.end })
+    }
+  }
+  return readThrough.coalesceLineRanges(out)
+}
+
+function changeWindowSeeds(changes: EditChange[], lineCount: int): readThrough.LineRange[] {
+  let seeds: readThrough.LineRange[] = []
+  if (lineCount == 0) {
+    return seeds
+  }
+  for (const change of changes) {
+    if (change.kind != "removed") {
+      seeds.push({ start: change.start, end: change.end })
+    } else if (change.start > lineCount) {
+      seeds.push({ start: lineCount, end: lineCount })
+    } else {
+      seeds.push({ start: math.max(1, change.start - 1), end: math.min(lineCount, change.start) })
+    }
+  }
+  return readThrough.coalesceLineRanges(seeds)
+}
+
+type Next = { offset: int, limit: int }
+
+function readNext(range: readThrough.LineRange, lineCount: int): Next {
+  const offset = math.max(1, range.start - readThrough.READ_THROUGH_MARGIN)
+  return { offset, limit: math.max(1, math.min(lineCount, range.end + readThrough.READ_THROUGH_MARGIN) - offset + 1) }
+}
+
+function renderShownWindows(windows: readThrough.CarriedWindow[]): string {
+  let out: string[] = []
+  for (const window of windows) {
+    let rows: string[] = []
+    let index = 0
+    for (const line of window.content.split("\n")) {
+      rows.push(`${window.start + index}\t${line}`)
+      index += 1
+    }
+    out.push(`${rows.join("\n")}\n(anchor: ${window.anchor})`)
+  }
+  return out.join("\n\n")
+}
+
+function readWindow(path: string, start: int, count: int): string[] uses files {
+  const range = readFileInRange.readFileInRange(path, start - 1, count, -1) catch {
+    return []
+  }
+  return range.lineCount == 0 ? [] : range.content.split("\n")
+}
+
+function buildEditedLines(written: string, patch: diff.StructuredPatchHunk[], what: string, occurrences: int | null, path: string, through: ReadThroughPart | null, freshAnchors: string): EditedLinesResult uses files {
+  const text = readFileInRange.stripBom(written)
+  const lines = linesOfText(text)
+  const lineCount = lines.length
+  const endsWithNewline = text.endsWith("\n")
+  const changes = changesOfPatch(patch)
+  const where = spellWhere(changes, lineCount)
+  const changedLines = changedLineRanges(changes)
+  const seeds = readThrough.widenLineRanges(changeWindowSeeds(changes, lineCount), readThrough.READ_THROUGH_MARGIN, lineCount)
+  let planned = readThrough.planReadThrough(text, seeds, path, editResultBound(), 1).windows
+  if (through != null) {
+    let union = through.windows
+    for (const window of planned) {
+      union = union.concat([{ start: window.start, end: window.end }])
+    }
+    planned = readThrough.planReadThrough(text, readThrough.coalesceLineRanges(union), path, wideBound(), 1).windows
+  }
+  let readBack: "same" | "differs" | "failed" = "same"
+  let shownWindows: Window[] = []
+  const wholeFile = planned.length == 1 && planned[0].start == 1 && planned[0].end == lineCount
+  for (const window of planned) {
+    const count = window.end - window.start + 1
+    let rows = readWindow(path, window.start, wholeFile ? count + 1 : count)
+    const expected = window.content.split("\n")
+    if (wholeFile) {
+      const diskEndsWithNewline = rows.length == count + 1 && rows[count] == ""
+      if (diskEndsWithNewline) {
+        rows.pop()
+      }
+      if (rows != expected || diskEndsWithNewline != endsWithNewline) {
+        readBack = "differs"
+      }
+    } else if (rows != expected) {
+      readBack = "differs"
+    }
+    if (rows.length > 0) {
+      shownWindows.push({ start: window.start, rows })
+    }
+  }
+  let windows: readThrough.CarriedWindow[] = []
+  for (const window of shownWindows) {
+    const end = window.start + window.rows.length - 1
+    const isWhole = readBack == "same" && shownWindows.length == 1 && window.start == 1 && end == lineCount
+    const content = window.rows.join("\n")
+    windows.push({ start: window.start, end, content, anchor: isWhole ? snapshotAnchor.mintFileAnchor(text) : snapshotAnchor.mintRangeAnchor(content, window.start, window.rows.length) })
+  }
+  let shownRanges: readThrough.LineRange[] = []
+  let shown: ShownRange[] = []
+  for (const window of windows) {
+    shownRanges.push({ start: window.start, end: window.end })
+    shown.push({ start: window.start, end: window.end, anchor: window.anchor })
+  }
+  const notShown = readThrough.linesOutside(changedLines, shownRanges)
+  let body = freshAnchors
+  if (freshAnchors == "") {
+    let parts: string[] = []
+    if (through != null) {
+      parts.push(through.sentence)
+    } else if (shown.length > 0) {
+      const spelled = readThrough.spellLineRanges(shownRanges)
+      parts.push(readBack == "differs" ? prompts.readBackDiffers(spelled) : wholeFile && shownRanges.length == 1 && shownRanges[0].start == 1 && shownRanges[0].end == lineCount ? prompts.WHOLE_FILE_READ_BACK : prompts.linesReadBack(spelled))
+    }
+    if (shown.length > 0) {
+      parts.push(renderShownWindows(windows))
+    }
+    if (notShown.length > 0) {
+      const next = readNext(notShown[0], lineCount)
+      parts.push(prompts.notShownChanged(spellNamedRanges(notShown), next.offset, next.limit))
+    }
+    body = parts.join("\n")
+  }
+  return { editedLines: { what, where, occurrences, changes, lineCount, endsWithNewline, shown, notShown, readBack, body }, windows }
+}
+
+function matchRangesOf(content: string, actual: string): readThrough.LineRange[] {
+  let ranges: readThrough.LineRange[] = []
+  if (actual == "") {
+    return ranges
+  }
+  const trimmed = actual.endsWith("\n") ? actual.slice(0, actual.length - 1) : actual
+  const height = trimmed.split("\n").length - 1
+  let from = 0
+  let line = 1
+  let at = content.indexOf(actual)
+  while (at != -1) {
+    line += filesFile.newlines(content, from, at)
+    ranges.push({ start: line, end: line + height })
+    if (content.charCodeAt(at) == 10) {
+      line += 1
+    }
+    from = at + 1
+    at = content.indexOf(actual, from)
+  }
+  return ranges
+}
+
+function notUniqueMessage(count: int, road: string, same: bool, replaceAll: bool, matches: readThrough.LineRange[], lineCount: int, oldString: string): string {
+  if (matches.length == 0) {
+    return prompts.notUniqueMessage(count, road, same, replaceAll, spellNamedRanges(matches), -1, 0, oldString)
+  }
+  const next = readNext(matches[0], lineCount)
+  return prompts.notUniqueMessage(count, road, same, replaceAll, spellNamedRanges(matches), next.offset, next.limit, oldString)
+}
+
+function foldWhitespace(line: string): string {
+  let out = ""
+  let i = 0
+  while (i < line.length) {
+    const next = utf8.next(line, i)
+    const c = line.charCodeAt(i)
+    const space = c == 32 || (c >= 9 && c <= 13) || (c >= 128 && editMatching.unicodeSpace(utf8.point(line, i)))
+    if (!space) {
+      out += line.slice(i, next)
+    }
+    i = next
+  }
+  return out
+}
+
+function units(text: string): string[] {
+  let out: string[] = []
+  let i = 0
+  while (i < text.length) {
+    const point = utf8.point(text, i)
+    const next = utf8.next(text, i)
+    if (point >= 65536) {
+      const v = point - 65536
+      out.push(`h${55296 + (v >> 10)}`)
+      out.push(`l${56320 + (v & 1023)}`)
+    } else {
+      out.push(text.slice(i, next))
+    }
+    i = next
+  }
+  return out
+}
+
+function bigramsOf(text: string[]): Map<string, int> {
+  let out: Map<string, int> = new Map()
+  for (let i = 0; i + 1 < text.length; i += 1) {
+    const pair = `${text[i]}\u{0}${text[i + 1]}`
+    out.set(pair, (out.get(pair) ?? 0) + 1)
+  }
+  return out
+}
+
+function lineSimilarity(a: string, b: string): float {
+  if (a == b) {
+    return 1.0
+  }
+  const left = units(a)
+  const right = units(b)
+  if (left.length < 2 || right.length < 2) {
+    return 0.0
+  }
+  const l = bigramsOf(left)
+  const r = bigramsOf(right)
+  let shared = 0
+  for (const [pair, count] of l) {
+    shared += math.min(count, r.get(pair) ?? 0)
+  }
+  const top: float = 2 * shared
+  const bottom: float = left.length - 1 + (right.length - 1)
+  return top / bottom
+}
+
+function unescapeWire(text: string): string {
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    if (text[i] == "\\" && i + 1 < text.length && "ntr\"'\\".includes(text[i + 1])) {
+      const c = text[i + 1]
+      out += c == "n" ? "\n" : c == "t" ? "\t" : c == "r" ? "\r" : c
+      i += 2
+    } else {
+      out += text[i]
+      i += 1
+    }
+  }
+  return out
+}
+
+function linesOfString(text: string): string[] {
+  return (text.endsWith("\n") ? text.slice(0, text.length - 1) : text).split("\n")
+}
+
+function visibleWhitespace(line: string): string {
+  return line.split("\t").join("\u{2192}").split(" ").join("\u{b7}")
+}
+
+function closestStarts(fileKeys: string[], readAt: bool[], oldKeys: string[]): Candidate[] {
+  const k = oldKeys.length
+  const n = fileKeys.length
+  let empty: Candidate[] = []
+  if (k == 0 || k > n) {
+    return empty
+  }
+  let index: Map<string, int[]> = new Map()
+  for (let j = 0; j < n; j += 1) {
+    const key = fileKeys[j]
+    if (key == "" || !readAt[j]) {
+      continue
+    }
+    let at = index.get(key) ?? []
+    at.push(j)
+    index.set(key, at)
+  }
+  let starts: Map<int, bool> = new Map()
+  let anchor = -1
+  for (let i = 0; i < k; i += 1) {
+    const key = oldKeys[i]
+    if (key == "") {
+      continue
+    }
+    if (anchor == -1 || key.length > oldKeys[anchor].length) {
+      anchor = i
+    }
+    const at = index.get(key)
+    if (at != null && at.length <= NO_MATCH_COMMON_LINE) {
+      for (const j of at) {
+        starts.set(j - i, true)
+      }
+    }
+  }
+  if (anchor == -1) {
+    return empty
+  }
+  let near: Candidate[] = []
+  for (let j = 0; j < n; j += 1) {
+    if (!readAt[j] || fileKeys[j] == "") {
+      continue
+    }
+    const score = lineSimilarity(oldKeys[anchor], fileKeys[j])
+    if (score >= NO_MATCH_MIN_SIMILARITY) {
+      near.push({ start: j - anchor, score })
+    }
+  }
+  near.sort((a, b) => a.score != b.score ? (b.score > a.score ? 1 : -1) : a.start - b.start)
+  for (const hit of near.slice(0, NO_MATCH_ANCHOR_HITS)) {
+    starts.set(hit.start, true)
+  }
+  let scored: Candidate[] = []
+  for (const start of starts.keys()) {
+    if (start < 0 || start + k > n) {
+      continue
+    }
+    let total: float = 0.0
+    let inside = true
+    for (let i = 0; i < k; i += 1) {
+      if (!readAt[start + i]) {
+        inside = false
+        break
+      }
+      let best = lineSimilarity(oldKeys[i], fileKeys[start + i])
+      for (const slack of [-1, 1]) {
+        const j = start + i + slack
+        if (best < 1.0 && j >= 0 && j < n && readAt[j]) {
+          const other = lineSimilarity(oldKeys[i], fileKeys[j])
+          if (other > best) {
+            best = other
+          }
+        }
+      }
+      total += best
+    }
+    if (!inside) {
+      continue
+    }
+    const count: float = k
+    const score = total / count
+    if (score >= NO_MATCH_MIN_SIMILARITY) {
+      scored.push({ start, score })
+    }
+  }
+  scored.sort((a, b) => a.score != b.score ? (b.score > a.score ? 1 : -1) : a.start - b.start)
+  let chosen: Candidate[] = []
+  for (const candidate of scored) {
+    if (chosen.length == NO_MATCH_WINDOWS) {
+      break
+    }
+    let near2 = false
+    for (const taken of chosen) {
+      if ((taken.start > candidate.start ? taken.start - candidate.start : candidate.start - taken.start) < k) {
+        near2 = true
+      }
+    }
+    if (!near2) {
+      chosen.push(candidate)
+    }
+  }
+  return chosen
+}
+
+function wordCharacter(c: string): bool {
+  if (c == "") {
+    return false
+  }
+  const code = c.charCodeAt(0)
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95
+}
+
+function wholeMatchRanges(content: string, actual: string): readThrough.LineRange[] {
+  let ranges: readThrough.LineRange[] = []
+  const trimmed = actual.endsWith("\n") ? actual.slice(0, actual.length - 1) : actual
+  const height = trimmed.split("\n").length - 1
+  let from = 0
+  let line = 1
+  let at = content.indexOf(actual)
+  while (at != -1) {
+    line += filesFile.newlines(content, from, at)
+    const before = at == 0 ? "" : content[at - 1]
+    const after = at + actual.length < content.length ? content[at + actual.length] : ""
+    const glued = (wordCharacter(actual[0]) && wordCharacter(before)) || (wordCharacter(actual[actual.length - 1]) && wordCharacter(after))
+    if (!glued) {
+      ranges.push({ start: line, end: line + height })
+    }
+    if (content.charCodeAt(at) == 10) {
+      line += 1
+    }
+    from = at + 1
+    at = content.indexOf(actual, from)
+  }
+  return ranges
+}
+
+function presentAt(content: string, newString: string, read: readThrough.LineRange[]): readThrough.LineRange[] {
+  let out: readThrough.LineRange[] = []
+  if (newString.trim() == "") {
+    return out
+  }
+  const located = editMatching.locateActualString(content, newString)
+  let ranges: readThrough.LineRange[] = []
+  switch (located.kind) {
+    case "none":
+      return out
+    case "ambiguous": {
+      for (const m of located.matches) {
+        ranges.push({ start: m.start, end: m.end })
+      }
+    }
+    case "found":
+      ranges = wholeMatchRanges(content, located.actual)
+  }
+  for (const range of ranges) {
+    if (readThrough.linesOutside([range], read).length == 0) {
+      out.push(range)
+    }
+  }
+  return out
+}
+
+function differenceWords(lines: string[], fileKeys: string[], spelling: Spelling, start: int): string {
+  for (let i = 0; i < spelling.keys.length; i += 1) {
+    if (start + i >= fileKeys.length || spelling.keys[i] != fileKeys[start + i]) {
+      return ""
+    }
+  }
+  let differing: int[] = []
+  for (let i = 0; i < spelling.lines.length; i += 1) {
+    if (spelling.lines[i] != lines[start + i]) {
+      differing.push(i)
+    }
+  }
+  if (differing.length == 0) {
+    return spelling.escaped ? prompts.differOnlyEscaping() : prompts.DIFFER_ONLY_NEWLINE
+  }
+  const named = differing.slice(0, NO_MATCH_PAIRS)
+  const rest = differing.length - named.length
+  let pairs: string[] = []
+  let at: readThrough.LineRange[] = []
+  for (const i of named) {
+    pairs.push(prompts.pairFile(start + i + 1, visibleWhitespace(lines[start + i])))
+    pairs.push(prompts.pairOld(start + i + 1, visibleWhitespace(spelling.lines[i])))
+    at.push({ start: start + i + 1, end: start + i + 1 })
+  }
+  const where = prompts.differenceWhere(named.length == 1, readThrough.spellLineRanges(readThrough.coalesceLineRanges(at)), rest)
+  return [prompts.differencePairs(where, named.length == 1 && rest == 0 ? "differs" : "differ", spelling.escaped)].concat(pairs).join("\n")
+}
+
+function noMatchHint(content: string, oldString: string, newString: string, readRanges: readThrough.LineRange[], path: string): string {
+  const lines = linesOfText(content)
+  const lineCount = lines.length
+  let clamped: readThrough.LineRange[] = []
+  for (const range of readRanges) {
+    clamped.push({ start: math.max(1, range.start), end: math.min(range.end, lineCount) })
+  }
+  const read = readThrough.coalesceLineRanges(clamped)
+  if (lineCount == 0 || read.length == 0) {
+    return ""
+  }
+  let parts: string[] = []
+  const present = presentAt(content, newString, read)
+  if (present.length > 0) {
+    parts.push(prompts.newStringStands(present.length == 1 && present[0].start == present[0].end, spellNamedRanges(present)))
+  }
+  let readAt = repeat(false, lineCount)
+  for (const range of read) {
+    for (let line = range.start; line <= range.end; line += 1) {
+      readAt[line - 1] = true
+    }
+  }
+  let fileKeys: string[] = []
+  for (const line of lines) {
+    fileKeys.push(foldWhitespace(line))
+  }
+  const typed = linesOfString(oldString)
+  let typedKeys: string[] = []
+  for (const line of typed) {
+    typedKeys.push(foldWhitespace(line))
+  }
+  let spellings: Spelling[] = [{ lines: typed, keys: typedKeys, escaped: false }]
+  const unescaped = unescapeWire(oldString)
+  if (unescaped != oldString) {
+    const escapedLines = linesOfString(unescaped)
+    let keys: string[] = []
+    for (const line of escapedLines) {
+      keys.push(foldWhitespace(line))
+    }
+    spellings.push({ lines: escapedLines, keys, escaped: true })
+  }
+  let bestWindows: Candidate[] = []
+  let bestSpelling = spellings[0]
+  for (const spelling of spellings) {
+    const windows = closestStarts(fileKeys, readAt, spelling.keys)
+    if (windows.length > 0 && (bestWindows.length == 0 || windows[0].score > bestWindows[0].score)) {
+      bestWindows = windows
+      bestSpelling = spelling
+    }
+  }
+  if (bestWindows.length > 0) {
+    const k = bestSpelling.lines.length
+    const bound = editResultBound()
+    let rowsLeft = bound.maxLines
+    let charsLeft = bound.maxRenderedChars
+    let shownRanges: readThrough.LineRange[] = []
+    for (const window of bestWindows) {
+      const range: readThrough.LineRange = { start: window.start + 1, end: window.start + k }
+      let within: readThrough.LineRange = range
+      for (const seen of read) {
+        if (seen.start <= range.start && range.end <= seen.end) {
+          within = seen
+          break
+        }
+      }
+      const shown: readThrough.LineRange = { start: math.max(within.start, range.start - readThrough.READ_THROUGH_MARGIN), end: math.min(within.end, range.end + readThrough.READ_THROUGH_MARGIN) }
+      let merged = false
+      for (let t = 0; t < shownRanges.length; t += 1) {
+        if (shownRanges[t].start <= shown.end + 1 && shown.start <= shownRanges[t].end + 1) {
+          shownRanges[t].start = math.min(shownRanges[t].start, shown.start)
+          shownRanges[t].end = math.max(shownRanges[t].end, shown.end)
+          merged = true
+          break
+        }
+      }
+      if (!merged) {
+        shownRanges.push(shown)
+      }
+    }
+    let blocks: string[] = []
+    for (const shown of shownRanges) {
+      if (rowsLeft <= 0 || charsLeft <= 0) {
+        break
+      }
+      const plan = readThrough.planReadThrough(content, [shown], path, { maxLines: rowsLeft, maxTokens: bound.maxTokens, maxRenderedChars: charsLeft }, 1)
+      if (plan.windows.length == 0) {
+        break
+      }
+      const block = readThrough.renderCarriedWindows(plan.windows)
+      blocks.push(block)
+      rowsLeft -= plan.lineCount
+      charsLeft -= block.length
+    }
+    if (blocks.length > 0) {
+      parts.push(prompts.CLOSEST_READ_LINES)
+      parts.push(blocks.join("\n\n"))
+      const difference = differenceWords(lines, fileKeys, bestSpelling, bestWindows[0].start)
+      if (difference != "") {
+        parts.push(difference)
+      }
+    }
+  }
+  return parts.join("\n")
+}

@@ -83,7 +83,7 @@ function lastToolKind(l: streamToScreen.Live): string {
       switch (block.name) {
         case "Read", "Grep", "Glob":
           return "reading"
-        case "write", "replace", "apply":
+        case "Write", "Edit", "apply":
           return "editing"
         case "Bash", "quick", "debug":
           return "shell"

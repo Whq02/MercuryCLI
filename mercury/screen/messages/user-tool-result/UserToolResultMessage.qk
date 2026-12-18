@@ -18,8 +18,8 @@ function isResultTruncated(call: dialog.Part, result: dialog.Part): bool {
   switch (call.name) {
     case "Bash":
       return truncatedOutput.isOutputLineTruncated(BashToolResultMessage.parse(result.text).stdout)
-    case "write":
-      return toolViewsRegistry.lineCount(toolViewsRegistry.field(toolViewsRegistry.parsed(call.text), "text")) > toolViewsWrite.MAX_LINES_TO_RENDER
+    case "Write":
+      return toolViewsRegistry.lineCount(toolViewsRegistry.field(toolViewsRegistry.parsed(call.text), "content")) > toolViewsWrite.MAX_LINES_TO_RENDER
   }
   return false
 }

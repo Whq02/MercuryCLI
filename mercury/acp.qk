@@ -246,7 +246,7 @@ function reason(stop: string): string {
 function run(target: route.Target, id: string, name: string, text: string, allowed: bool, mut session: Session): dialog.Part | null uses files, shell, screen, network, clock, random, secrets {
   const ref = wirecore.quote(id == "" ? `call-${session.calls}` : id)
   const given = wirecore.parse(text)
-  const path = wirecore.text(given, "path")
+  const path = wirecore.text(given, "file_path") != "" ? wirecore.text(given, "file_path") : wirecore.text(given, "path")
   const where = path == "" ? "" : wirecore.quote(tools.reach(path, "").path)
   const detail = name == "Bash" ? wirecore.text(given, "command") : path
   const title = detail == "" ? name : `${name} ${detail}`
@@ -278,10 +278,10 @@ function run(target: route.Target, id: string, name: string, text: string, allow
     }
   }
   let change = ""
-  if (where != "" && name == "replace") {
-    change = `{"type":"diff","path":${where},"oldText":${wirecore.quote(wirecore.text(given, "old"))},"newText":${wirecore.quote(wirecore.text(given, "new"))}},`
-  } else if (where != "" && name == "write") {
-    change = `{"type":"diff","path":${where},"oldText":${earlier(path)},"newText":${wirecore.quote(wirecore.text(given, "text"))}},`
+  if (where != "" && name == "Edit") {
+    change = `{"type":"diff","path":${where},"oldText":${wirecore.quote(wirecore.text(given, "old_string"))},"newText":${wirecore.quote(wirecore.text(given, "new_string"))}},`
+  } else if (where != "" && name == "Write") {
+    change = `{"type":"diff","path":${where},"oldText":${earlier(path)},"newText":${wirecore.quote(wirecore.text(given, "content"))}},`
   }
   screen.print(update(session.id, `{"sessionUpdate":"tool_call_update","toolCallId":${ref},"status":"in_progress"}`))
   const done = toolExecution.invoke(dialog.call(id, name, text), session.request.tools, `model ${session.calls}`, true, target, session.request.model, "")
@@ -307,8 +307,8 @@ function kind(name: string): string {
   switch (name) {
     case "Read":
       return "read"
-    case "write":
-    case "replace":
+    case "Write":
+    case "Edit":
     case "apply":
       return "edit"
     case "Grep", "Glob":
