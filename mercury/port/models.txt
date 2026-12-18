@@ -645,3 +645,6 @@ src/models/roads/documentCount.ts -> mercury/models/roads/documentCount.qk (the 
 src/models/roads/gemini/documentCount.ts -> mercury/models/roads/gemini/geminiDocumentCount.qk
 src/models/roads/workloadContext.ts -> mercury/models/roads/workloadContext.qk (getWorkload and runWithWorkload: the workload rides on dialog.Request.workload, which each caller sets, where today's carries it in the owner context)
 src/models/roads/slotSwitchReceipt.ts -> mercury/models/roads/slotSwitchReceipt.qk (the receipt rides the seat receipts the focused chat draws)
+src/models/roads/primaryBackend.ts -> mercury/models/roads/primaryBackend.qk (a backend's readiness is primaryBackendReadiness(backend), read from modelRegistry's provider rows with today's words)
+src/models/roads/registerCapabilities.ts -> not needed: the capability facts call the roads by name, so nothing is registered to break an import cycle
+src/models/roads/gemini/geminiAdapter.ts -> mercury/models/roads/modelRegistry.qk (folded: Gemini's provider row, its account and no-account reason, as providerAdapter's 26 adapters are)
