@@ -809,7 +809,7 @@ src/screen/chat/screen.ts -> not needed: a type
 src/screen/chat/sessionShapes.ts -> not needed: a type
 src/screen/chat/limits.ts -> mercury/screen/chat/SwitchboardTagBar.qk (folded: STATUS_ROW_RECEIPT_MS)
 src/screen/chat/toolJsxArbitration.ts -> not needed: no tool of ours draws a frame of its own into the chat
-src/screen/chat/useChatTools.ts -> not needed: tools.qk assembles each turn's tool pool and the MCP notices come from integrations/mcp
+src/screen/chat/useChatTools.ts -> not needed: tools.qk assembles each turn's tool pool and the MCP notices come from screen/notifications
 src/screen/chat/useMergedTools.ts -> not needed: tools.qk assembles each turn's tool pool
 src/screen/chat/useChatDraft.ts -> mercury/screen/chat/Chat.qk (folded: the draft saved and given back with promptDraft)
 src/screen/chat/useChatSession.ts -> mercury/screen/chat/useChatSession.qk
@@ -1029,3 +1029,4 @@ src/screen/notifications/useModelDeprecationNotice.tsx -> mercury/screen/notific
 src/screen/notifications/useSettingsErrors.tsx -> mercury/screen/notifications/useSettingsErrors.qk (checked when the settings' generation moves)
 src/screen/notifications/useLspFailureNotice.tsx -> mercury/screen/notifications/useLspFailureNotice.qk (a server's start failure as today's; ours' language-server manager has no failed state or start error of its own to tell)
 src/screen/notifications/useMcpConnectionNotices.tsx -> mercury/screen/notifications/useMcpConnectionNotices.qk (checked when the MCP clients' generation moves)
+src/screen/notifications/useRateLimitWarningNotice.tsx -> mercury/screen/notifications/useRateLimitWarningNotice.qk (read once a second, where today's reads on each change of the limits and every fifteen seconds)
