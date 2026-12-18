@@ -4,6 +4,15 @@ function codingLoopFastChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("resource-plane-fast", "Resource plane", "integrations/resources/resourcePlane.ts"),
     healthReport.waitsFor("ide-plane-fast", "IDE plane", "integrations/ide/idePlane.ts"),
     healthReport.waitsFor("anvil-workbench-fast", "Utility workbench", "tools/engines/workbench/workbench.ts"),
-    healthReport.waitsFor("services-fast", "Project services", "tools/engines/project-services/serviceManager.ts"),
+    { id: "services-fast", label: "Project services", run: () => projectServices() },
   ]
+}
+
+function projectServices(): healthReport.CheckResult uses files, shell, clock, random {
+  if (!serviceContracts.servicesEnabled()) {
+    return { status: "off", evidence: healthReport.flagAsSet("MERCURY_SERVICES") }
+  }
+  const records = serviceManager.reconcileAll(processState.getOriginalCwd())
+  const live = records.filter(r => r.state == "starting" || r.state == "ready" || r.state == "running")
+  return { status: "ok", evidence: `${records.length} record(s), ${live.length} live after reconciliation${live.length > 0 ? `: ${live.map(r => r.spec.name).join(", ")}` : ""}` }
 }
