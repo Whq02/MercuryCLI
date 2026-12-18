@@ -16,8 +16,6 @@ type BrowserCandidates = { kind: "paths", candidates: string[] } | { kind: "bina
 
 type OllamaPlaces = { apps: string[], bins: string[] }
 
-type AsepriteWindowsInstallCandidate = { candidate: string, source: "program-files" | "itch" }
-
 function styleFor(platform: string): paths.Style {
   return platform == "windows" ? "windows" : "posix"
 }
@@ -65,34 +63,6 @@ function ollamaFixedPlaces(home: string, platform: string): OllamaPlaces {
 
 function ollamaWindowsExeCandidate(windowsExePath: string, platform: string): string | null {
   return platform == "windows" ? windowsExePath : null
-}
-
-function asepriteSteamInstallCandidates(platform: string): string[] uses files, shell {
-  const home = filesPath.homedir()
-  const tail = ["steamapps", "common", "Aseprite"]
-  if (platform == "macos") {
-    return [joinAll(platform, [home, "Library", "Application Support", "Steam", ...tail, "Aseprite.app", "Contents", "MacOS", "aseprite"])]
-  }
-  if (platform == "windows") {
-    const pf86 = envOf("ProgramFiles(x86)") != "" ? envOf("ProgramFiles(x86)") : "C:\\Program Files (x86)"
-    const pf = envOf("ProgramFiles") != "" ? envOf("ProgramFiles") : "C:\\Program Files"
-    return [joinAll(platform, [pf86, "Steam", ...tail, "Aseprite.exe"]), joinAll(platform, [pf, "Steam", ...tail, "Aseprite.exe"])]
-  }
-  return [joinAll(platform, [home, ".steam", "steam", ...tail, "aseprite"]), joinAll(platform, [home, ".local", "share", "Steam", ...tail, "aseprite"])]
-}
-
-function asepriteWindowsInstallCandidates(platform: string): AsepriteWindowsInstallCandidate[] uses files, shell {
-  if (platform != "windows") {
-    return []
-  }
-  const pf = envOf("ProgramFiles") != "" ? envOf("ProgramFiles") : "C:\\Program Files"
-  const pf86 = envOf("ProgramFiles(x86)") != "" ? envOf("ProgramFiles(x86)") : "C:\\Program Files (x86)"
-  const localAppData = envOf("LOCALAPPDATA") != "" ? envOf("LOCALAPPDATA") : joinAll(platform, [filesPath.homedir(), "AppData", "Local"])
-  return [
-    { candidate: joinAll(platform, [pf, "Aseprite", "Aseprite.exe"]), source: "program-files" },
-    { candidate: joinAll(platform, [pf86, "Aseprite", "Aseprite.exe"]), source: "program-files" },
-    { candidate: joinAll(platform, [localAppData, "itch", "apps", "aseprite", "Aseprite.exe"]), source: "itch" }
-  ]
 }
 
 function agyProgramName(platform: string): string {
