@@ -1,3 +1,62 @@
+const HEADER_LIMIT = 268435456
+const MAX_SAFE = 9007199254740991
+const LORA_DOWN = regex.compile("(?:lora[._]down|lora_A)(?:\\.default)?\\.weight\\z", "")
+const LORA_TE = regex.compile("lora_te2_|lora_te1_", "")
+const LORA_ATTENTION = regex.compile("attn2[._](?:processor[._])?to_[kv].*(?:lora[._]down|lora_A)", "")
+const FLUX2_LORA = regex.compile("double_stream_modulation_img", "")
+const ZIMAGE_LORA = regex.compile("cap_embedder|noise_refiner|context_refiner", "")
+const SD3_LORA = regex.compile("joint_blocks", "")
+const HF_PATH = regex.compile("\\A/[^/]+/[^/]+/resolve/[^/]+/.+", "")
+const CIVITAI_PATH = regex.compile("\\A/api/download/models/\\d+/?\\z", "")
+const SECRET_KEY = regex.compile("token|secret|api.?key|password", "i")
+const RANGE = regex.compile("\\Abytes (\\d+)-(\\d+)/(\\d+)\\z", "")
+const FILENAME = regex.compile("filename\\*=UTF-8''([^;]+)|filename=\"([^\"]+)\"|filename=([^;]+)", "i")
+const SLUG_DROP = regex.compile("[^a-z0-9._-]+", "gi")
+const SLUG_TRIM = regex.compile("\\A-+|-+\\z", "g")
+const TOKEN = regex.compile("\\A[a-zA-Z0-9][a-zA-Z0-9._-]*\\z", "")
+const CLIP_NAME = regex.compile("\\Aclip_[lg]\\z", "")
+const SDXL_WORD = regex.compile("sdxl|stable-diffusion-xl", "")
+const SD2_WORD = regex.compile("sd-v2|sd2|stable-diffusion-v2", "")
+const SD1_WORD = regex.compile("sd-v1|sd1|stable-diffusion-v1", "")
+const FLUX2_WORD = regex.compile("flux[.-]?2", "")
+const SD3_WORD = regex.compile("sd3|stable-diffusion-v3", "")
+const QWEN21_WORD = regex.compile("qwen.*(?:2[.-]?1|21)", "")
+const SDXL_RECIPE = regex.compile("sdxl|cosxl|pixel-party", "")
+const SD1_RECIPE = regex.compile("sd1|sdxs|instruct-pix2pix", "")
+const SD2_DECLARED = regex.compile("sd[_-]?v?2|stable-diffusion-v2", "")
+const SD1_DECLARED = regex.compile("sd[_-]?v?1|stable-diffusion-v1", "")
+const DIGEST = regex.compile("\\A[a-f0-9]{64}\\z", "")
+const GGUF_BLOCKS: Map<int, int[]> = { [0]: [1, 4], [1]: [1, 2], [2]: [32, 18], [3]: [32, 20], [6]: [32, 22], [7]: [32, 24], [8]: [32, 34], [9]: [32, 36], [10]: [256, 84], [11]: [256, 110], [12]: [256, 144], [13]: [256, 176], [14]: [256, 210], [15]: [256, 292], [16]: [256, 66], [17]: [256, 74], [18]: [256, 98], [19]: [256, 50], [20]: [32, 18], [21]: [256, 110], [22]: [256, 82], [23]: [256, 136], [24]: [1, 1], [25]: [1, 2], [26]: [1, 4], [27]: [1, 8], [28]: [1, 8], [29]: [256, 56], [30]: [1, 2], [34]: [256, 54], [35]: [256, 66], [39]: [32, 17], [40]: [64, 36], [41]: [128, 18], [42]: [64, 18], [43]: [1, 1], [44]: [1, 1] }
+const DTYPE_BYTES: Map<string, int> = { F64: 8, I64: 8, U64: 8, F32: 4, I32: 4, U32: 4, F16: 2, BF16: 2, I16: 2, U16: 2, I8: 1, U8: 1, BOOL: 1, F8_E4M3: 1, F8_E5M2: 1 }
+
+type Tensor = { dtype: string, shape: int[], start: int, end: int }
+
+type Header = { metadata: Map<string, string>, tensors: Map<string, Tensor>, order: string[], dataStart: int, size: int }
+
+type Reader = (offset: int, length: int) => string uses files, network fails mediaSettings.MediaFailed
+
+type Family = { family: string, recipe: string, width: int, cfg: float, referenceImages: bool }
+
+type SourceInfo = { header: Header, name: string, format: string, source: string, remote: bool }
+
+type Inspected = { family: string, recipe: string, width: int, cfg: float, referenceImages: bool, source: string, remote: bool, name: string, bytes: int, format: string }
+
+type Lora = { path: string, name: string, family: string, weight: float, sha256: string, enginePath: string }
+
+type Embedding = { path: string, token: string, family: string, sha256: string }
+
+type EmbeddingSet = { key: string, embeddings: Embedding[] }
+
+type Progress = (event: json.Value) => void uses files, shell, clock, random, screen
+
+function failed(message: string): mediaSettings.MediaFailed {
+  return { message }
+}
+
+function joined(base: string, name: string): string uses files {
+  return paths.join(filesPath.style(), base, name)
+}
+
 function valid(path: string, bytes: int, sha256: string): bool uses files {
   const found = catch files.stat(path)
   if (!found.ok || found.value.size != bytes) {
@@ -5,4 +64,1082 @@ function valid(path: string, bytes: int, sha256: string): bool uses files {
   }
   const digest = catch files.digest(path)
   return digest.ok && digest.value == sha256
+}
+
+function sha256Of(path: string): string uses files fails mediaSettings.MediaFailed {
+  return files.digest(path) catch {
+    NotFound => fail failed(prompts.mediaNoSuchFile("open", path))
+    e => fail failed(prompts.mediaDenied("open", path))
+  }
+}
+
+function tensorBytes(dtype: string, shape: int[]): int fails mediaSettings.MediaFailed {
+  const unit = DTYPE_BYTES.get(dtype)
+  if (unit == null) {
+    fail failed(prompts.mediaDtype(dtype))
+  }
+  let n = unit
+  for (const d of shape) {
+    n = n * d
+  }
+  return n
+}
+
+function parseSafetensorsHeader(text: string, size: int, path: string): Header fails mediaSettings.MediaFailed {
+  const raw = wirecore.parse(text)
+  if (raw == null || raw.kind != "map") {
+    fail failed(prompts.mediaSafetensorsInvalid(path))
+  }
+  const dataStart = 8 + text.length
+  let metadata: Map<string, string> = new Map()
+  let tensors: Map<string, Tensor> = new Map()
+  let order: string[] = []
+  for (const [name, info] of raw.map) {
+    if (name == "__metadata__") {
+      if (info != null && info.kind == "map") {
+        for (const [key, item] of info.map) {
+          if (item != null && item.kind == "string") {
+            metadata.set(key, item.string)
+          }
+        }
+      }
+      continue
+    }
+    const dtype = wirecore.at(info, "dtype")
+    const shapeValue = wirecore.at(info, "shape")
+    const offsets = wirecore.at(info, "data_offsets")
+    let shape: int[] = []
+    let fits = dtype != null && dtype.kind == "string" && shapeValue != null && shapeValue.kind == "list" && offsets != null && offsets.kind == "list" && offsets.list.length == 2
+    if (shapeValue != null && shapeValue.kind == "list") {
+      for (const d of shapeValue.list) {
+        if (d == null || d.kind != "int" || d < 0 || d > MAX_SAFE) {
+          fits = false
+        } else {
+          shape.push(d)
+        }
+      }
+    }
+    let span: int[] = []
+    if (offsets != null && offsets.kind == "list") {
+      for (const n of offsets.list) {
+        if (n == null || n.kind != "int" || n < 0 || n > MAX_SAFE) {
+          fits = false
+        } else {
+          span.push(n)
+        }
+      }
+    }
+    if (!fits || span.length != 2) {
+      fail failed(prompts.mediaTensorEntry(path, name))
+    }
+    const kind = dtype != null && dtype.kind == "string" ? dtype.string : ""
+    if (span[0] > span[1] || dataStart + span[1] > size || span[1] - span[0] != tensorBytes(kind, shape)) {
+      fail failed(prompts.mediaTensorOffsets(path, name))
+    }
+    tensors.set(name, { dtype: kind, shape, start: span[0], end: span[1] })
+    order.push(name)
+  }
+  return { metadata, tensors, order, dataStart, size }
+}
+
+function readSafetensorsHeader(path: string): Header uses files fails mediaSettings.MediaFailed {
+  const info = files.stat(path) catch {
+    NotFound => fail failed(prompts.mediaNoSuchFile("open", path))
+    e => fail failed(prompts.mediaDenied("open", path))
+  }
+  const prefix = files.part(path, 0, 8) catch {
+    e => fail failed(prompts.mediaDenied("read", path))
+  }
+  if (prefix.length != 8) {
+    fail failed(prompts.mediaSafetensorsNot(path))
+  }
+  const length = mediaBytes.u64le(prefix, 0)
+  if (length <= 0 || length > 268435456 || length > info.size - 8) {
+    fail failed(prompts.mediaSafetensorsLength(path))
+  }
+  const text = files.part(path, 8, length) catch {
+    e => fail failed(prompts.mediaDenied("read", path))
+  }
+  if (text.length != length) {
+    fail failed(prompts.mediaSafetensorsTruncated(path))
+  }
+  return parseSafetensorsHeader(text, info.size, path)
+}
+
+function readWeightHeader(read: Reader, size: int, format: string): Header uses files, network fails mediaSettings.MediaFailed {
+  if (format == ".safetensors") {
+    const prefix = read(0, 8)
+    if (prefix.length != 8) {
+      fail failed(prompts.MEDIA_SAFETENSORS_HEADER)
+    }
+    const length = mediaBytes.u64le(prefix, 0)
+    if (length < 2 || length > 268435456 || length > size - 8) {
+      fail failed(prompts.MEDIA_SAFETENSORS_LENGTH)
+    }
+    return parseSafetensorsHeader(read(8, length), size, "Checkpoint")
+  }
+  if (format != ".gguf") {
+    fail failed(prompts.MEDIA_WEIGHT_FORMAT)
+  }
+  let offset = 0
+  let cached = ""
+  let cacheStart = 0
+  function take(n: int): string uses files, network fails mediaSettings.MediaFailed {
+    if (n < 0 || offset + n > size || offset + n > HEADER_LIMIT) {
+      fail failed(prompts.MEDIA_GGUF_LENGTH)
+    }
+    if (offset < cacheStart || offset + n > cacheStart + cached.length) {
+      cacheStart = offset
+      cached = read(offset, math.min(size - offset, math.max(n, 65536)))
+    }
+    const piece = cached.slice(offset - cacheStart, offset - cacheStart + n)
+    offset += n
+    if (piece.length != n) {
+      fail failed(prompts.MEDIA_GGUF_TRUNCATED)
+    }
+    return piece
+  }
+  function u32(): int uses files, network fails mediaSettings.MediaFailed {
+    return mediaBytes.u32le(take(4), 0) & 4294967295
+  }
+  function u64(): int uses files, network fails mediaSettings.MediaFailed {
+    const n = mediaBytes.u64le(take(8), 0)
+    if (n < 0 || n > MAX_SAFE) {
+      fail failed(prompts.MEDIA_GGUF_INTEGER)
+    }
+    return n
+  }
+  function textOf(): string uses files, network fails mediaSettings.MediaFailed {
+    return take(u64())
+  }
+  if (take(4) != "GGUF") {
+    fail failed(prompts.MEDIA_GGUF_VERSION)
+  }
+  const version = u32()
+  if (version != 2 && version != 3) {
+    fail failed(prompts.MEDIA_GGUF_VERSION)
+  }
+  const count = u64()
+  const keys = u64()
+  let metadata: Map<string, string> = new Map()
+  let alignment = 32
+  if (count > size / 24 || keys > size / 12) {
+    fail failed(prompts.MEDIA_GGUF_TABLE)
+  }
+  const widths = [1, 1, 2, 2, 4, 4, 4, 1, 0, 0, 8, 8, 8]
+  function skipValue(type: int, nested: bool) uses files, network fails mediaSettings.MediaFailed {
+    if (type == 8) {
+      textOf()
+      return
+    }
+    if (type == 9) {
+      if (nested) {
+        fail failed(prompts.MEDIA_GGUF_NESTED)
+      }
+      const itemType = u32()
+      const length = u64()
+      if (length > size) {
+        fail failed(prompts.MEDIA_GGUF_ARRAY)
+      }
+      for (let i = 0; i < length; i += 1) {
+        skipValue(itemType, true)
+      }
+      return
+    }
+    const bytes = widths[type] ?? 0
+    if (bytes == 0) {
+      fail failed(prompts.MEDIA_GGUF_METADATA)
+    }
+    take(bytes)
+  }
+  for (let i = 0; i < keys; i += 1) {
+    const key = textOf()
+    const type = u32()
+    if (type == 8) {
+      metadata.set(key, textOf())
+    } else if (type == 4) {
+      const value = u32()
+      if (key == "general.alignment") {
+        alignment = value
+      }
+    } else {
+      skipValue(type, false)
+    }
+  }
+  if (alignment == 0 || (alignment & (alignment - 1)) != 0) {
+    fail failed(prompts.MEDIA_GGUF_ALIGNMENT)
+  }
+  let tensors: Map<string, Tensor> = new Map()
+  let order: string[] = []
+  let spans: int[][] = []
+  for (let i = 0; i < count; i += 1) {
+    const name = textOf()
+    const dimensions = u32()
+    if (name == "" || dimensions < 1 || dimensions > 4 || tensors.has(name)) {
+      fail failed(prompts.MEDIA_GGUF_TENSOR)
+    }
+    let shape: int[] = []
+    for (let d = 0; d < dimensions; d += 1) {
+      const dimension = u64()
+      if (dimension == 0) {
+        fail failed(prompts.MEDIA_GGUF_SHAPE)
+      }
+      shape.push(dimension)
+    }
+    const type = u32()
+    const block = GGUF_BLOCKS.get(type)
+    if (block == null) {
+      fail failed(prompts.mediaGgufType(type))
+    }
+    let elements = 1
+    for (const d of shape) {
+      elements = elements * d
+    }
+    if (shape[0] % block[0] != 0 || elements % block[0] != 0) {
+      fail failed(prompts.MEDIA_GGUF_BLOCK)
+    }
+    const bytes = elements / block[0] * block[1]
+    spans.push([u64(), bytes])
+    tensors.set(name, { dtype: "", shape: shape.reverse(), start: 0, end: 0 })
+    order.push(name)
+  }
+  const dataStart = (offset + alignment - 1) / alignment * alignment
+  spans.sort((a, b) => a[0] - b[0])
+  for (let index = 0; index < spans.length; index += 1) {
+    const start = spans[index][0]
+    const bytes = spans[index][1]
+    if (start % alignment != 0 || dataStart + start + bytes > size || (index > 0 && start < spans[index - 1][0] + spans[index - 1][1])) {
+      fail failed(prompts.MEDIA_GGUF_OFFSETS)
+    }
+  }
+  return { metadata, tensors, order, dataStart, size }
+}
+
+function localWeightHeader(path: string, format: string): Header uses files, network fails mediaSettings.MediaFailed {
+  const info = files.stat(path) catch {
+    NotFound => fail failed(prompts.mediaNoSuchFile("open", path))
+    e => fail failed(prompts.mediaDenied("open", path))
+  }
+  if (info.kind != "file") {
+    fail failed(prompts.MEDIA_WEIGHT_DIRECTORY)
+  }
+  function piece(at: int, length: int): string uses files fails mediaSettings.MediaFailed {
+    return files.part(path, at, length) catch {
+      e => fail failed(prompts.mediaDenied("read", path))
+    }
+  }
+  return readWeightHeader(piece, info.size, format)
+}
+
+function named(header: Header, part: string): bool {
+  return header.order.some(name => name.includes(part))
+}
+
+function shapeOf(header: Header, keys: string[]): int[] | null {
+  for (const key of keys) {
+    const tensor = header.tensors.get(key)
+    if (tensor != null) {
+      return tensor.shape
+    }
+  }
+  return null
+}
+
+function checkpointFamily(header: Header): Family fails mediaSettings.MediaFailed {
+  const vae = named(header, "first_stage_model.decoder.") || named(header, "vae.decoder.")
+  if (named(header, "model.diffusion_model.joint_blocks.")) {
+    if (!vae || !named(header, "text_encoders.clip_l.") || !named(header, "text_encoders.clip_g.") || !named(header, "text_encoders.t5xxl.")) {
+      fail failed(prompts.MEDIA_SD3_COMPONENTS)
+    }
+    return { family: "sd3", recipe: "sd3-medium", width: 1024, cfg: 7.0, referenceImages: false }
+  }
+  const unet = named(header, "model.diffusion_model.input_blocks.") || named(header, "unet.down_blocks.")
+  const xl = unet && ["conditioner.embedders.1", "cond_stage_model.1", "te.1"].some(part => named(header, part))
+  const embedding = shapeOf(header, ["cond_stage_model.transformer.text_model.embeddings.token_embedding.weight", "cond_stage_model.model.token_embedding.weight", "text_model.embeddings.token_embedding.weight", "te.text_model.embeddings.token_embedding.weight", "conditioner.embedders.0.model.token_embedding.weight", "conditioner.embedders.0.transformer.text_model.embeddings.token_embedding.weight"])
+  const width = embedding == null || embedding.length == 0 ? 0 : embedding[embedding.length - 1]
+  const input = shapeOf(header, ["model.diffusion_model.input_blocks.0.0.weight", "unet.conv_in.weight"])
+  if (!unet || input == null || !vae || (!xl && width != 768 && width != 1024)) {
+    if (unet || named(header, "diffusion_model.") || named(header, "double_blocks.") || named(header, "transformer_blocks.")) {
+      fail failed(prompts.MEDIA_COMPONENT_FILE)
+    }
+    fail failed(prompts.MEDIA_CHECKPOINT_FAMILY)
+  }
+  const family = xl ? "sdxl" : width == 1024 ? "sd2" : "sd1"
+  const channels = input.length > 1 ? input[1] : -1
+  let recipe = family == "sd2" ? "sd2-512-checkpoint" : `${family}-checkpoint`
+  if (channels == 9) {
+    recipe = `${family}-inpainting`
+  } else if (channels == 8) {
+    if (family == "sd2") {
+      fail failed(prompts.MEDIA_SD2_EIGHT)
+    }
+    recipe = family == "sdxl" ? "cosxl-edit" : "instruct-pix2pix"
+  } else if (channels != 4) {
+    fail failed(prompts.mediaInputChannels(channels < 0 ? "undefined" : `${channels}`))
+  } else if (family == "sd1" && !named(header, "model.diffusion_model.middle_block.1.") && !named(header, "unet.mid_block.resnets.1.") && !named(header, "model.diffusion_model.output_blocks.7.1") && !named(header, "unet.up_blocks.2.attentions.1")) {
+    recipe = "sdxs"
+  }
+  return { family, recipe, width: xl ? 1024 : 512, cfg: recipe == "sdxs" ? 1.0 : xl ? 5.0 : 7.5, referenceImages: channels == 8 }
+}
+
+function loraFamily(header: Header): string fails mediaSettings.MediaFailed {
+  const adapters = header.order.filter(name => regex.test(LORA_DOWN, name))
+  if (adapters.length == 0 || !adapters.every(name => header.tensors.has(name.replace("lora_down", "lora_up").replace("lora.down", "lora.up").replace("lora_A", "lora_B")))) {
+    fail failed(prompts.MEDIA_LORA_PAIRS)
+  }
+  let families: string[] = []
+  function add(family: string) {
+    if (!families.includes(family)) {
+      families.push(family)
+    }
+  }
+  for (const name of adapters) {
+    if (regex.test(LORA_TE, name)) {
+      add("sdxl")
+    }
+    if (regex.test(LORA_ATTENTION, name)) {
+      const shape = header.tensors.get(name)?.shape ?? []
+      const width = shape.length > 1 ? shape[1] : 0
+      if (width == 768) {
+        add("sd1")
+      }
+      if (width == 1024) {
+        add("sd2")
+      }
+      if (width == 2048) {
+        add("sdxl")
+      }
+    }
+    if (regex.test(FLUX2_LORA, name)) {
+      add("flux2")
+    }
+    if (regex.test(ZIMAGE_LORA, name)) {
+      add("z-image")
+    }
+    if (regex.test(SD3_LORA, name)) {
+      add("sd3")
+    }
+  }
+  const base = (header.metadata.get("ss_base_model_version") ?? header.metadata.get("modelspec.architecture") ?? "").toLowerCase().split("_").join("-")
+  const declared = declaredFamily(base)
+  if (declared != null) {
+    add(declared)
+  }
+  if (families.length != 1) {
+    fail failed(prompts.MEDIA_LORA_FAMILY)
+  }
+  return families[0]
+}
+
+function declaredFamily(base: string): string | null {
+  if (regex.test(SDXL_WORD, base)) {
+    return "sdxl"
+  }
+  if (regex.test(SD2_WORD, base)) {
+    return "sd2"
+  }
+  if (regex.test(SD1_WORD, base)) {
+    return "sd1"
+  }
+  if (regex.test(FLUX2_WORD, base)) {
+    return "flux2"
+  }
+  if (base.includes("flux")) {
+    return "flux"
+  }
+  if (regex.test(SD3_WORD, base)) {
+    return "sd3"
+  }
+  if (base.includes("z-image")) {
+    return "z-image"
+  }
+  if (regex.test(QWEN21_WORD, base)) {
+    return "qwen-image-21"
+  }
+  return base.includes("qwen-image") ? "qwen-image" : null
+}
+
+function sourceUrl(source: string, allowLoopback: bool): webUrl.Url | null fails mediaSettings.MediaFailed {
+  const lower = source.toLowerCase()
+  if (!lower.startsWith("http:") && !lower.startsWith("https:")) {
+    return null
+  }
+  const url = webUrl.parse(source)
+  if (url == null) {
+    fail failed(prompts.MEDIA_SOURCE_LINK)
+  }
+  const hf = url.hostname == "huggingface.co" && regex.test(HF_PATH, url.pathname)
+  const civitai = url.hostname == "civitai.com" && regex.test(CIVITAI_PATH, url.pathname)
+  const fixture = allowLoopback && url.protocol == "http:" && url.hostname == "127.0.0.1"
+  let secret = false
+  for (const pair of url.search.startsWith("?") ? url.search.slice(1).split("&") : []) {
+    const key = webUrl.decodeURIComponent(pair.split("=")[0]) ?? pair
+    if (pair != "" && regex.test(SECRET_KEY, key)) {
+      secret = true
+    }
+  }
+  if (url.username != "" || url.password != "" || url.hash != "" || secret || (!fixture && (url.protocol != "https:" || (!hf && !civitai)))) {
+    fail failed(prompts.MEDIA_SOURCE_LINK)
+  }
+  return url
+}
+
+function headerValue(headers: Map<string, string>, name: string): string | null {
+  for (const [key, value] of headers) {
+    if (key.toLowerCase() == name) {
+      return value
+    }
+  }
+  return null
+}
+
+function baseName(path: string): string uses files {
+  return paths.basename(filesPath.style(), path)
+}
+
+function extension(path: string): string uses files {
+  return paths.extname(filesPath.style(), path).toLowerCase()
+}
+
+function remoteHeader(url: webUrl.Url): SourceInfo uses files, network fails mediaSettings.MediaFailed {
+  const address = webUrl.href(url)
+  let size = 0
+  let name = baseName(webUrl.decodeURIComponent(url.pathname) ?? url.pathname)
+  function read(at: int, length: int): string uses files, network fails mediaSettings.MediaFailed {
+    let headers: Map<string, string> = new Map()
+    headers.set("Range", `bytes=${at}-${at + length - 1}`)
+    headers.set("Accept-Encoding", "identity")
+    const reply = followed(address, headers, 30000)
+    if (reply.status < 200 || reply.status > 299) {
+      fail failed(prompts.mediaHeaderStatus(reply.status))
+    }
+    const range = regex.find(RANGE, headerValue(reply.headers, "content-range") ?? "", 0)
+    const rangeText = headerValue(reply.headers, "content-range") ?? ""
+    const total = range != null ? parseInt(regex.group(range, rangeText, 3) ?? "", 10) : parseInt(headerValue(reply.headers, "content-length") ?? "", 10)
+    if (total == null || total <= 0 || (size != 0 && total != size) || (reply.status == 206 && (range == null || parseInt(regex.group(range, rangeText, 1) ?? "", 10) != at))) {
+      fail failed(prompts.MEDIA_SOURCE_RANGE)
+    }
+    size = total
+    const disposition = headerValue(reply.headers, "content-disposition") ?? ""
+    const file = regex.find(FILENAME, disposition, 0)
+    if (file != null) {
+      const raw = (regex.group(file, disposition, 1) ?? regex.group(file, disposition, 2) ?? regex.group(file, disposition, 3) ?? "").trim()
+      name = baseName(webUrl.decodeURIComponent(raw) ?? raw)
+    }
+    const skip = range != null ? 0 : at
+    const piece = reply.body.slice(skip, skip + length)
+    if (piece.length != length) {
+      fail failed(prompts.MEDIA_SOURCE_TRUNCATED)
+    }
+    return piece
+  }
+  read(0, 8)
+  const format = extension(name)
+  const header = readWeightHeader((at, length) => read(at, length), size, format)
+  return { header, name, format, source: address, remote: true }
+}
+
+function followed(address: string, headers: Map<string, string>, timeoutMs: int): network.Response uses network fails mediaSettings.MediaFailed {
+  let at = address
+  for (let hop = 0; hop < 20; hop += 1) {
+    const reply = network.request({ method: "GET", url: at, headers, timeoutMs }) catch {
+      network.TimedOut => fail failed(prompts.MEDIA_TIMED_OUT)
+      e => fail failed(prompts.MEDIA_FETCH_FAILED)
+    }
+    const location = headerValue(reply.headers, "location")
+    if (reply.status < 300 || reply.status > 399 || location == null) {
+      return reply
+    }
+    const base = webUrl.parse(at)
+    const next = base == null ? null : webUrl.resolve(location, base)
+    if (next == null) {
+      fail failed(prompts.MEDIA_FETCH_FAILED)
+    }
+    at = webUrl.href(next)
+  }
+  fail failed(prompts.MEDIA_FETCH_FAILED)
+}
+
+function sourceHeader(source: string, allowLoopback: bool): SourceInfo uses files, shell, network fails mediaSettings.MediaFailed {
+  const url = sourceUrl(source, allowLoopback)
+  if (url != null) {
+    return remoteHeader(url)
+  }
+  const path = mediaStorage.realOf(paths.join(filesPath.style(), filesCwd.getOriginalCwd(), source))
+  const format = extension(path)
+  return { header: localWeightHeader(path, format), name: baseName(path), format, source: path, remote: false }
+}
+
+function inspectModelFile(path: string): Family uses files, network fails mediaSettings.MediaFailed {
+  return checkpointFamily(localWeightHeader(path, extension(path)))
+}
+
+function inspectSource(source: string, allowLoopback: bool): Inspected uses files, shell, network fails mediaSettings.MediaFailed {
+  const info = sourceHeader(source, allowLoopback)
+  const family = checkpointFamily(info.header)
+  return { family: family.family, recipe: family.recipe, width: family.width, cfg: family.cfg, referenceImages: family.referenceImages, source: info.source, remote: info.remote, name: info.name, bytes: info.header.size, format: info.format }
+}
+
+function sourceId(source: string): string {
+  return hash.sha256Hex(source).slice(0, 20)
+}
+
+function slug(name: string) : string uses files {
+  const stem = paths.basename(filesPath.style(), name)
+  const bare = stem.slice(0, stem.length - extension(stem).length)
+  const cleaned = regex.replace(SLUG_TRIM, regex.replace(SLUG_DROP, bare, "-"), "").slice(0, 64)
+  return cleaned == "" ? "model" : cleaned
+}
+
+function freeBytes(path: string): int uses files {
+  let current = path
+  while (true) {
+    const free = catch files.free(current)
+    if (free.ok) {
+      return free.value
+    }
+    const parent = paths.dirname(filesPath.style(), current)
+    if (parent == current) {
+      return 0
+    }
+    current = parent
+  }
+  return 0
+}
+
+function installSource(root: string, info: SourceInfo, bytes: int, path: string, expected: json.Value, emit: Progress): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const target = joined(joined(root, "models"), path)
+  folders.make(paths.dirname(filesPath.style(), target)) catch {
+    e => fail failed(prompts.mediaDenied("mkdir", target))
+  }
+  const expectedBytes = wirecore.at(expected, "bytes")
+  const expectedSha = wirecore.at(expected, "sha256")
+  if (expected != null) {
+    const present = catch files.stat(target)
+    if (present.ok) {
+      if (expectedSha == null || expectedSha.kind != "string" || expectedBytes == null || expectedBytes.kind != "int" || !valid(target, expectedBytes, expectedSha.string)) {
+        fail failed(prompts.mediaExistingSha(target))
+      }
+      return expected
+    }
+    if (expectedBytes == null || expectedBytes.kind != "int" || bytes != expectedBytes) {
+      fail failed(prompts.MEDIA_SOURCE_SIZE_CHANGED)
+    }
+  }
+  const partSize = catch files.stat(`${target}.part`)
+  const partial = partSize.ok ? partSize.value.size : 0
+  if (info.remote && freeBytes(paths.dirname(filesPath.style(), target)) < bytes - partial) {
+    fail failed(prompts.MEDIA_DISK_SPACE)
+  }
+  let digest = ""
+  if (info.remote) {
+    if (expectedSha != null && expectedSha.kind == "string") {
+      download(info.source, target, bytes, expectedSha.string, emit, false)
+      digest = expectedSha.string
+    } else {
+      digest = download(info.source, target, bytes, "", emit, true)
+    }
+  } else {
+    digest = sha256Of(info.source)
+    if (expectedSha != null && expectedSha.kind == "string" && expectedSha.string != digest) {
+      fail failed(prompts.MEDIA_LOCAL_SHA)
+    }
+    if (paths.normalize(filesPath.style(), target) != info.source) {
+      const present = catch files.stat(target)
+      if (present.ok) {
+        fail failed(prompts.mediaExistingNoSha(target))
+      }
+      const temporary = `${target}.${uuid.randomUUID()}.tmp`
+      const copied = catch copyInto(info.source, temporary, bytes, digest, target)
+      files.remove(temporary) catch {}
+      if (!copied.ok) {
+        fail copied.failure
+      }
+    }
+  }
+  if (!valid(target, bytes, digest)) {
+    fail failed(prompts.MEDIA_IMPORTED_SHA)
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("path", path)
+  out.set("bytes", bytes)
+  out.set("sha256", digest)
+  out.set("origin", info.source)
+  if (info.remote) {
+    out.set("url", info.source)
+  }
+  return { kind: "map", map: out }
+}
+
+function copyInto(source: string, temporary: string, bytes: int, digest: string, target: string) uses files fails mediaSettings.MediaFailed {
+  files.copy(source, temporary) catch {
+    e => fail failed(prompts.mediaDenied("copyfile", temporary))
+  }
+  if (!valid(temporary, bytes, digest)) {
+    fail failed(prompts.MEDIA_LOCAL_CHANGED)
+  }
+  files.rename(temporary, target) catch {
+    e => fail failed(prompts.mediaDenied("rename", target))
+  }
+}
+
+function optionalJson(path: string): json.Value uses files fails mediaSettings.MediaFailed {
+  return mediaConfig.readJson(path) ?? { kind: "map", map: new Map() }
+}
+
+function listAt(row: json.Value, key: string): json.Value[] {
+  return wirecore.list(row, key)
+}
+
+function text(row: json.Value, key: string): string | null {
+  const value = wirecore.at(row, key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function decimal(value: float): json.Value {
+  return { kind: "decimal", literal: `${value}` }
+}
+
+function registerModel(root: string, source: string, emit: Progress, allowLoopback: bool): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const info = inspectSource(source, allowLoopback)
+  const lease = mediaConfig.takeLease(root, "setup", true)
+  const outcome = catch registered(root, info, emit, allowLoopback)
+  mediaConfig.releaseLease(lease)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value
+}
+
+function registered(root: string, info: Inspected, emit: Progress, allowLoopback: bool): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const style = filesPath.style()
+  const file = joined(root, "catalog.json")
+  const custom = optionalJson(file)
+  const existing = listAt(custom, "files").find(row => text(row, "origin") == info.source)
+  const inside = info.remote ? "" : paths.relative(style, paths.join(style, root, "models"), info.source) ?? ""
+  const local = inside != "" && !paths.isAbsolute(style, inside) && !inside.split("/").flatMap(piece => piece.split("\\")).includes("..") ? inside.split("\\").join("/") : ""
+  const path = text(existing, "path") ?? (local != "" ? local : `checkpoints/user-${sourceId(info.source)}${info.format}`)
+  const sourceInfo = sourceHeader(info.source, allowLoopback)
+  const weight = installSource(root, sourceInfo, info.bytes, path, existing, emit)
+  if (inspectModelFile(joined(joined(root, "models"), path)).recipe != info.recipe) {
+    fail failed(prompts.MEDIA_HEADER_CHANGED)
+  }
+  const id = text(listAt(custom, "models").find(row => text(wirecore.at(row, "slots"), "model") == path), "id") ?? `user-${slug(info.name)}-${sourceId(info.source)}`
+  const peak = info.bytes + (info.family == "sdxl" || info.family == "sd3" ? 4 : 2) * 1073741824
+  let slots: Map<string, json.Value> = new Map()
+  slots.set("model", path)
+  let model: Map<string, json.Value> = new Map()
+  model.set("id", id)
+  model.set("kind", "image")
+  model.set("recipe", info.recipe)
+  model.set("family", info.family)
+  model.set("userFile", true)
+  model.set("license", "your own file")
+  model.set("steps", info.recipe == "sdxs" ? 1 : 20)
+  model.set("multiple", info.family == "sd3" ? 8 : 64)
+  model.set("width", info.width)
+  model.set("height", info.width)
+  model.set("cfg", decimal(info.cfg))
+  model.set("residentBytes", info.bytes + 2147483648)
+  model.set("peakBytes", peak)
+  model.set("peakMetalBytes", peak)
+  model.set("memoryEstimated", true)
+  model.set("metalBatchedCfg", false)
+  model.set("referenceImages", info.referenceImages)
+  model.set("slots", { kind: "map", map: slots })
+  const modelValue: json.Value = { kind: "map", map: model }
+  let next: Map<string, json.Value> = new Map()
+  if (custom != null && custom.kind == "map") {
+    for (const [key, value] of custom.map) {
+      next.set(key, value)
+    }
+  }
+  next.set("files", { kind: "list", list: listAt(custom, "files").filter(row => text(row, "path") != path).concat([weight]) })
+  next.set("models", { kind: "list", list: listAt(custom, "models").filter(row => text(row, "id") != id).concat([modelValue]) })
+  mediaConfig.writeJson(file, { kind: "map", map: next })
+  return modelValue
+}
+
+function adapterFamily(model: mediaCatalogue.MediaModel): string {
+  const family = text(model.row, "family")
+  if (family != null) {
+    return family
+  }
+  const recipe = model.recipe ?? model.id
+  if (regex.test(SDXL_RECIPE, recipe)) {
+    return "sdxl"
+  }
+  if (recipe.includes("sd2")) {
+    return "sd2"
+  }
+  if (regex.test(SD1_RECIPE, recipe)) {
+    return "sd1"
+  }
+  if (recipe.includes("sd3")) {
+    return "sd3"
+  }
+  if (recipe.includes("flux2")) {
+    return "flux2"
+  }
+  if (recipe.includes("flux")) {
+    return "flux"
+  }
+  if (recipe.includes("z-image")) {
+    return "z-image"
+  }
+  return recipe.includes("qwen-image-21") ? "qwen-image-21" : recipe
+}
+
+function cachedHeader(root: string, stored: json.Value, url: webUrl.Url | null): SourceInfo | null uses files, network fails mediaSettings.MediaFailed {
+  const path = text(stored, "path")
+  if (url == null || path == null) {
+    return null
+  }
+  const full = joined(joined(root, "models"), path)
+  const found = catch files.stat(full)
+  if (!found.ok) {
+    return null
+  }
+  const sha = text(stored, "sha256")
+  const bytes = wirecore.at(stored, "bytes")
+  return sha == null || bytes == null || bytes.kind != "int" || !valid(full, bytes, sha) ? { header: { metadata: new Map(), tensors: new Map(), order: [], dataStart: -1, size: 0 }, name: "", format: "", source: "", remote: true } : { header: localWeightHeader(full, extension(path)), source: webUrl.href(url), remote: true, name: text(stored, "name") ?? baseName(path), format: extension(path) }
+}
+
+function prepareLoras(root: string, inputs: json.Value[], model: mediaCatalogue.MediaModel, emit: Progress): Lora[] uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  let result: Lora[] = []
+  const family = adapterFamily(model)
+  for (const input of inputs) {
+    const weightValue = wirecore.at(input, "weight")
+    const weight = weightValue == null ? null : weightValue.kind == "int" ? float(`${weightValue}`) : weightValue.kind == "decimal" ? float(weightValue.literal) : null
+    if (weight == null || isNaN(weight)) {
+      fail failed(prompts.MEDIA_LORA_WEIGHT)
+    }
+    const given = text(input, "path") ?? ""
+    const url = sourceUrl(given, false)
+    const stored = url == null ? null : wirecore.at(optionalJson(joined(root, "loras.json")), sourceId(webUrl.href(url)))
+    const cached = cachedHeader(root, stored, url)
+    if (cached != null && cached.header.dataStart < 0) {
+      fail failed(prompts.MEDIA_CACHED_LORA)
+    }
+    const info = cached ?? sourceHeader(given, false)
+    const lora = loraFamily(info.header)
+    if (lora != family) {
+      fail failed(prompts.mediaLoraMismatch(lora, family))
+    }
+    const lease = mediaConfig.takeLease(root, "setup", true)
+    const outcome = catch installedLora(root, info, lora, weight, emit)
+    mediaConfig.releaseLease(lease)
+    if (!outcome.ok) {
+      fail outcome.failure
+    }
+    result.push(outcome.value)
+  }
+  return result
+}
+
+function installedLora(root: string, info: SourceInfo, lora: string, weight: float, emit: Progress): Lora uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const file = joined(root, "loras.json")
+  const registry = optionalJson(file)
+  const key = sourceId(info.source)
+  const path = `loras/user-${key}${info.format}`
+  const installed = installSource(root, info, info.header.size, path, wirecore.at(registry, key), emit)
+  if (loraFamily(localWeightHeader(joined(joined(root, "models"), path), info.format)) != lora) {
+    fail failed(prompts.MEDIA_LORA_CHANGED)
+  }
+  let entry: Map<string, json.Value> = new Map()
+  if (installed != null && installed.kind == "map") {
+    for (const [k, v] of installed.map) {
+      entry.set(k, v)
+    }
+  }
+  entry.set("name", info.name)
+  let next: Map<string, json.Value> = new Map()
+  if (registry != null && registry.kind == "map") {
+    for (const [k, v] of registry.map) {
+      next.set(k, v)
+    }
+  }
+  next.set(key, { kind: "map", map: entry })
+  mediaConfig.writeJson(file, { kind: "map", map: next })
+  const stem = info.name.endsWith(info.format) ? info.name.slice(0, info.name.length - info.format.length) : info.name
+  return { path: info.source, name: baseName(stem), family: lora, weight, sha256: text(installed, "sha256") ?? "", enginePath: baseName(path) }
+}
+
+function embeddingFamily(header: Header): string fails mediaSettings.MediaFailed {
+  let widths: int[] = []
+  let fits = header.order.length > 0
+  for (const name of header.order) {
+    const shape = header.tensors.get(name)?.shape ?? []
+    if (shape.length < 1 || shape.length > 2) {
+      fits = false
+    } else {
+      widths.push(shape[shape.length - 1])
+    }
+  }
+  let seen: int[] = []
+  for (const width of widths) {
+    if ((width != 768 && width != 1024 && width != 1280) || seen.includes(width)) {
+      fits = false
+    }
+    seen.push(width)
+  }
+  if (!fits) {
+    fail failed(prompts.MEDIA_EMBEDDING_VECTORS)
+  }
+  const declared = (header.metadata.get("modelspec.architecture") ?? header.metadata.get("ss_base_model_version") ?? "").toLowerCase()
+  const family = widths.includes(1280) || header.order.some(name => regex.test(CLIP_NAME, name)) || regex.test(SDXL_WORD, declared) ? "sdxl" : widths.includes(1024) ? "sd2" : "sd1"
+  if (family == "sdxl" ? widths.some(width => width != 768 && width != 1280) : widths.some(width => width != (family == "sd2" ? 1024 : 768))) {
+    fail failed(prompts.MEDIA_EMBEDDING_WIDTHS)
+  }
+  if ((regex.test(SD2_DECLARED, declared) && family != "sd2") || (regex.test(SD1_DECLARED, declared) && family != "sd1")) {
+    fail failed(prompts.MEDIA_EMBEDDING_METADATA)
+  }
+  return family
+}
+
+function prepareEmbeddings(root: string, inputs: json.Value[], model: mediaCatalogue.MediaModel, emit: Progress, allowLoopback: bool): EmbeddingSet uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const family = adapterFamily(model)
+  if (family != "sd1" && family != "sd2" && family != "sdxl") {
+    fail failed(prompts.MEDIA_EMBEDDING_RUNTIME)
+  }
+  const lease = mediaConfig.takeLease(root, "setup", true)
+  const outcome = catch preparedEmbeddings(root, inputs, family, emit, allowLoopback)
+  mediaConfig.releaseLease(lease)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value
+}
+
+type Prepared = { embedding: Embedding, path: string, bytes: int, format: string }
+
+function preparedEmbeddings(root: string, inputs: json.Value[], family: string, emit: Progress, allowLoopback: bool): EmbeddingSet uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const file = joined(root, "embeddings.json")
+  let registry: Map<string, json.Value> = new Map()
+  const stored = optionalJson(file)
+  if (stored != null && stored.kind == "map") {
+    for (const [k, v] of stored.map) {
+      registry.set(k, v)
+    }
+  }
+  let prepared: Prepared[] = []
+  for (const input of inputs) {
+    const given = text(input, "path") ?? ""
+    const url = sourceUrl(given, allowLoopback)
+    if (url != null && url.hostname != "huggingface.co" && !(allowLoopback && url.hostname == "127.0.0.1")) {
+      fail failed(prompts.MEDIA_EMBEDDING_LINK)
+    }
+    const kept = url == null ? null : registry.get(sourceId(webUrl.href(url)))
+    const cached = cachedHeader(root, kept, url)
+    if (cached != null && cached.header.dataStart < 0) {
+      fail failed(prompts.MEDIA_CACHED_EMBEDDING)
+    }
+    const info = cached ?? sourceHeader(given, allowLoopback)
+    const actual = embeddingFamily(info.header)
+    if (actual != family) {
+      fail failed(prompts.mediaEmbeddingMismatch(actual, family))
+    }
+    const stem = info.name.endsWith(info.format) ? info.name.slice(0, info.name.length - info.format.length) : info.name
+    const token = text(input, "token") ?? baseName(stem)
+    if (!regex.test(TOKEN, token)) {
+      fail failed(prompts.MEDIA_EMBEDDING_TOKEN)
+    }
+    if (prepared.some(item => item.embedding.token.toLowerCase() == token.toLowerCase())) {
+      fail failed(prompts.MEDIA_EMBEDDING_UNIQUE)
+    }
+    const key = sourceId(info.source)
+    const path = `embeddings/user-${key}${info.format}`
+    const weight = installSource(root, info, info.header.size, path, registry.get(key), emit)
+    if (embeddingFamily(localWeightHeader(joined(joined(root, "models"), path), info.format)) != actual) {
+      fail failed(prompts.MEDIA_EMBEDDING_CHANGED)
+    }
+    let entry: Map<string, json.Value> = new Map()
+    if (weight != null && weight.kind == "map") {
+      for (const [k, v] of weight.map) {
+        entry.set(k, v)
+      }
+    }
+    entry.set("name", info.name)
+    registry.set(key, { kind: "map", map: entry })
+    mediaConfig.writeJson(file, { kind: "map", map: registry })
+    prepared.push({ embedding: { path: info.source, token, family, sha256: text(weight, "sha256") ?? "" }, path, bytes: info.header.size, format: info.format })
+  }
+  let ordered = prepared.slice()
+  ordered.sort((a, b) => a.embedding.token.localeCompare(b.embedding.token))
+  const key = hash.sha256Hex(json.stringify({ kind: "list", list: ordered.map(item => ({ kind: "list", list: [item.embedding.token, item.embedding.sha256, item.format] })) }))
+  const directory = joined(joined(joined(root, "run"), "embedding-sets"), key)
+  folders.make(directory) catch {
+    e => fail failed(prompts.mediaDenied("mkdir", directory))
+  }
+  for (const item of prepared) {
+    const path = joined(directory, `${item.embedding.token}${item.format}`)
+    const present = catch files.stat(path)
+    if (!present.ok) {
+      files.copy(joined(joined(root, "models"), item.path), path) catch {
+        e => fail failed(prompts.mediaDenied("copyfile", path))
+      }
+    }
+    if (!valid(path, item.bytes, item.embedding.sha256)) {
+      fail failed(prompts.MEDIA_EMBEDDING_SHA)
+    }
+  }
+  return { key, embeddings: prepared.map(item => item.embedding) }
+}
+
+function embeddingPrompt(prompt: string, negative: string, embeddings: Embedding[]): string {
+  let parts = [prompt]
+  for (const embedding of embeddings) {
+    const pattern = regex.compile(`(^|[^a-z0-9_.-])${regex.escape(embedding.token)}($|[^a-z0-9_.-])`, "i") catch {
+      continue
+    }
+    if (!regex.test(pattern, prompt) && !regex.test(pattern, negative)) {
+      parts.push(embedding.token)
+    }
+  }
+  return parts.join(", ")
+}
+
+function progressEvent(event: string, path: string, bytes: int, total: int): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("event", event)
+  out.set("file", path)
+  out.set("bytes", bytes)
+  out.set("total", total)
+  return { kind: "map", map: out }
+}
+
+function sizeOf(path: string): int uses files {
+  const found = catch files.stat(path)
+  return found.ok ? found.value.size : -1
+}
+
+function download(url: string, path: string, bytes: int, sha256: string, emit: Progress, first: bool): string uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  if (bytes <= 0 || bytes > MAX_SAFE || (!first && !regex.test(DIGEST, sha256))) {
+    fail failed(prompts.MEDIA_DOWNLOAD_FACTS)
+  }
+  folders.make(paths.dirname(filesPath.style(), path)) catch {
+    e => fail failed(prompts.mediaDenied("mkdir", path))
+  }
+  const part = `${path}.part`
+  const shown = sizeOf(path)
+  emit(progressEvent("progress", path, shown >= 0 ? shown : math.max(0, sizeOf(part)), bytes))
+  if (!first && valid(path, bytes, sha256)) {
+    emit(progressEvent("done", path, bytes, bytes))
+    return "verified"
+  }
+  if (sizeOf(path) >= 0) {
+    fail failed(prompts.mediaExistingFailed(path))
+  }
+  const partMatches = first ? sizeOf(part) == bytes : valid(part, bytes, sha256)
+  if (!partMatches) {
+    if (sizeOf(part) >= bytes) {
+      fail failed(prompts.mediaIncompleteFailed(part))
+    }
+    emit(progressEvent("progress", path, math.max(0, sizeOf(part)), bytes))
+    fetched(url, part, path, bytes, emit)
+    const matched = first ? sizeOf(part) == bytes : valid(part, bytes, sha256)
+    if (!matched) {
+      fail failed(prompts.mediaMismatch(part))
+    }
+  }
+  const digest = first ? sha256Of(part) : ""
+  files.rename(part, path) catch {
+    e => fail failed(prompts.mediaDenied("rename", path))
+  }
+  emit(progressEvent("done", path, bytes, bytes))
+  return first ? digest : "downloaded"
+}
+
+function fetched(url: string, part: string, path: string, total: int, emit: Progress) uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  let lastError = ""
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const outcome = catch streamed(url, part, path, total, emit)
+    if (outcome.ok) {
+      return
+    }
+    lastError = outcome.failure.message
+    if (outcome.failure.message.startsWith("HTTP ") && !outcome.failure.message.startsWith("HTTP 5") && !outcome.failure.message.startsWith("HTTP 408") && !outcome.failure.message.startsWith("HTTP 429")) {
+      break
+    }
+    clock.sleep(1000 << attempt)
+  }
+  fail failed(prompts.mediaCurlExited(22, lastError == "" ? "" : `: curl: (22) The requested URL returned error: ${lastError}`))
+}
+
+function streamed(url: string, part: string, path: string, total: int, emit: Progress) uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  let at = url
+  let have = math.max(0, sizeOf(part))
+  for (let hop = 0; hop < 20; hop += 1) {
+    let headers: Map<string, string> = new Map()
+    if (have > 0) {
+      headers.set("Range", `bytes=${have}-`)
+    }
+    const reply = network.stream({ method: "GET", url: at, headers, timeoutMs: 86400000 }) catch {
+      e => fail failed("connect")
+    }
+    const location = headerValue(reply.headers, "location")
+    if (reply.status >= 300 && reply.status <= 399 && location != null) {
+      let lines = reply.lines
+      network.stop(lines)
+      const base = webUrl.parse(at)
+      const next = base == null ? null : webUrl.resolve(location, base)
+      if (next == null) {
+        fail failed(`HTTP ${reply.status}`)
+      }
+      at = webUrl.href(next)
+      continue
+    }
+    if (reply.status == 416 && have >= total) {
+      return
+    }
+    if (reply.status < 200 || reply.status > 299) {
+      let lines = reply.lines
+      network.stop(lines)
+      fail failed(`HTTP ${reply.status}`)
+    }
+    if (reply.status == 200 && have > 0) {
+      files.write(part, "") catch {
+        e => fail failed(prompts.mediaDenied("open", part))
+      }
+      have = 0
+    }
+    let lines = reply.lines
+    let buffer: string[] = []
+    let buffered = 0
+    let reported = clock.now()
+    while (true) {
+      const line = network.next(lines) catch {
+        e => {
+          flush(part, buffer)
+          fail failed("receive")
+        }
+      }
+      if (line == null) {
+        break
+      }
+      buffer.push(line)
+      buffered += line.length
+      have += line.length
+      if (buffered >= 8388608) {
+        flush(part, buffer)
+        buffer = []
+        buffered = 0
+      }
+      if (clock.now() - reported >= 1000) {
+        reported = clock.now()
+        emit(progressEvent("progress", path, have, total))
+      }
+    }
+    flush(part, buffer)
+    return
+  }
+  fail failed("redirects")
+}
+
+function flush(part: string, buffer: string[]) uses files fails mediaSettings.MediaFailed {
+  if (buffer.length > 0) {
+    files.append(part, buffer.join("")) catch {
+      e => fail failed(prompts.mediaDenied("write", part))
+    }
+  }
 }
