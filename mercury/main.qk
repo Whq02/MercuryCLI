@@ -75,17 +75,31 @@ function rootPage(): commandLine.Page {
   return { usage: `${name} [options] [command] [prompt]`, words: `${name} \u{2014} an interactive session starts by default; run answers a prompt without a terminal UI.`, arguments: [["prompt", "The prompt to start with"]], options: rootOptions.OPTIONS, commands: cliTerms.COMMANDS }
 }
 
-function main(argv: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+function main(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  let argv = given
+  if (projectRoot.projectGiven(argv)) {
+    const moved = projectRoot.applyProjectRoot(argv)
+    if (moved.fault != "") {
+      screen.error(`Project root: ${moved.fault}`)
+      return 1
+    }
+    argv = moved.args
+  }
   debugLog.noteLaunchArgs(argv)
   startupMenu.applyBootMenuEnv()
   memoryLimit.apply()
-  settingsEnv.applyStartupConfigEnvironment()
-  modelEffort.noteSessionEffortFacts()
   const parsed = commandLine.parse(rootOptions.OPTIONS.concat(OWN), commandHelp.names(), argv)
   if (parsed.fault != "") {
     screen.error(parsed.fault)
     return 2
   }
+  const refused = settingsFlags.takeSettingsFlags(parsed.given)
+  if (refused != null) {
+    screen.error(refused.message)
+    return refused.code
+  }
+  settingsEnv.applyStartupConfigEnvironment()
+  modelEffort.noteSessionEffortFacts()
   const found = commandHelp.term(parsed.operands.at(0) ?? "")
   if (found != null) {
     return commanded(found, parsed.unknown, parsed.given)
