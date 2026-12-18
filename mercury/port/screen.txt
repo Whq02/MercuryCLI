@@ -827,3 +827,16 @@ src/screen/tool-views/kit/bridgeToolRows.tsx -> not needed: no tool of ours draw
 src/permissions/cards/MediaPermissionRequest.tsx -> mercury/permissions/cards/MediaPermissionRequest.qk
 src/permissions/cards/PermissionQueueContext.ts -> mercury/permissions/cards/PermissionDialog.qk (folded: the N/M in the card's corner)
 src/permissions/cards/resolveThemeName.ts -> not needed: the card's renderers take the theme itself
+src/screen/composer/composerInsert.ts -> mercury/screen/composer/composer.qk (folded: a surface's insert act puts its text at the caret)
+src/screen/composer/input-core/composer-document.ts -> mercury/screen/composer/input-core/composerDocument.qk
+src/screen/composer/input-core/pending-input.ts -> mercury/screen/composer/input-core/pendingInput.qk (folded: the draft, its mode, pastes and stash live in the composer's state; pendingInput starts a session's draft and cleans what is put in)
+src/screen/composer/text-input/SearchBox.tsx -> mercury/screen/session-chooser/views.qk (folded: searchBox; /config's settings search draws its own)
+src/screen/composer/text-input/TextInput.tsx -> mercury/screen/composer/text-input/BaseTextInput.qk (folded: the blinking caret, the selection paint and the clipboard image hint are drawn there and in composerView)
+src/screen/composer/ShimmeredInput.tsx -> mercury/screen/composer/text-input/BaseTextInput.qk (folded: the highlighted runs; no highlight of the composer's carries a shimmer)
+src/screen/composer/typeahead/fetch.ts -> mercury/screen/composer/typeahead/useTypeahead.qk (folded: the ladder runs on every key and the path and file lists are read then)
+src/screen/composer/typeahead/keys.ts -> mercury/screen/composer/composer.qk (folded: keyed() moves, takes and dismisses the typeahead)
+src/screen/composer/typeahead/tokens.ts -> mercury/screen/composer/typeahead/typeaheadTokens.qk
+src/screen/composer/useComposerSelection.ts -> mercury/screen/composer/composerSelection.qk
+src/screen/composer/useCopyOnSelect.ts -> mercury/screen/chat/ChatKeys.qk (folded: a settled selection is copied where the pointer lets go)
+src/screen/composer/exampleCommands.ts -> not needed: today's shows an example only while promptSuggestionEnabled, which its launch sets false and nothing sets true
+src/screen/composer/usePromptSuggestion.ts -> not needed: today's launch sets promptSuggestionEnabled false and nothing sets it true, so no suggestion is ever made
