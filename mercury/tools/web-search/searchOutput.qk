@@ -1,0 +1,85 @@
+const PROVIDER_ANSWER_MAX_CHARS = 2400
+
+type ResultEntry = { tool_use_id: string, content: searchContract.SearchHit[] }
+
+type Output = { query: string, results: json.Value[], durationSeconds: float, via?: metaWebSearch.SearchBackendId, tier?: metaWebSearch.SearchTier, notes?: string[], hint?: string, cached?: bool }
+
+type Mapped = { text: string, output: json.Value }
+
+function resultsOf(sequence: searchContract.SequenceEntry[]): json.Value[] {
+  let results: json.Value[] = []
+  for (const entry of sequence) {
+    switch (entry.kind) {
+      case "text":
+        results.push({ kind: "string", string: entry.text })
+      case "hits": {
+        const shaped: ResultEntry = { tool_use_id: entry.toolUseId, content: entry.hits }
+        results.push(reparsed(json.stringify(shaped)))
+      }
+    }
+  }
+  return results
+}
+
+function providerAnswerNote(tier: metaWebSearch.SearchTier, via: metaWebSearch.SearchBackendId, sequence: searchContract.SequenceEntry[]): string | null {
+  if (tier != "native") {
+    return null
+  }
+  let parts: string[] = []
+  for (const entry of sequence) {
+    if (entry.kind == "text" && jsSpace.trim(entry.text) != "") {
+      parts.push(jsSpace.trim(entry.text))
+    }
+  }
+  const answer = parts.join("\n")
+  if (answer == "") {
+    return null
+  }
+  return `${metaWebSearch.searchBackendLabel(via)} answer, the provider's own words, unverified: ${cutOutput.lineModeCut(answer, cutOutput.options(PROVIDER_ANSWER_MAX_CHARS, 50)).text}`
+}
+
+function mapSearchResult(run: searchDoor.WebSearchRun) : string {
+  let hits: searchContract.SearchHit[] = []
+  for (const entry of run.sequence) {
+    if (entry.kind == "hits") {
+      hits.push(...entry.hits)
+    }
+  }
+  const answer = providerAnswerNote(run.tier, run.via, run.sequence)
+  let reserved = [metaWebSearch.viaLine(run.via, run.tier)]
+  if (hits.length == 0 && answer == null) {
+    reserved.push("No source answered; try another wording or another source.")
+  }
+  reserved.push("Unverified web text; cite relevant URLs as markdown links.")
+  if (answer != null) {
+    reserved.push(answer)
+  }
+  let notes = run.notes
+  const hint = run.hint
+  if (hint != null) {
+    notes = [...notes, hint]
+  }
+  return searchPayload.searchPayload(hits, notes, reserved)
+}
+
+function outputOf(query: string, run: searchDoor.WebSearchRun, durationSeconds: float): json.Value {
+  let output: Output = { query, results: resultsOf(run.sequence), durationSeconds, via: run.via, tier: run.tier }
+  if (run.notes.length > 0) {
+    output = { ...output, notes: run.notes }
+  }
+  const hint = run.hint
+  if (hint != null) {
+    output = { ...output, hint }
+  }
+  if (run.cached) {
+    output = { ...output, cached: true }
+  }
+  return reparsed(json.stringify(output))
+}
+
+function reparsed(text: string): json.Value {
+  const value = json.parse(text) catch {
+    return null
+  }
+  return value
+}

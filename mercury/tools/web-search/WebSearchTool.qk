@@ -1,0 +1,37 @@
+type Input = { query: string, allowed_domains?: string[], blocked_domains?: string[] }
+
+const TOOL: tool.Tool = { name: "WebSearch", description: prompts.WEBSEARCH_DESCRIPTION, schema: prompts.WEBSEARCH_SCHEMA, call: webSearchCall.call, deferred: true, searchHint: "searches the web for current information", isReadOnly: _ => true }
+
+function validateSearchInput(input: Input): string {
+  if (input.query == "") {
+    return "Error: Missing query"
+  }
+  if ((input.allowed_domains ?? []).length > 0 && (input.blocked_domains ?? []).length > 0) {
+    return "allowed_domains and blocked_domains exclude each other; pass one of them"
+  }
+  return ""
+}
+
+function readInput(given: json.Value): Input fails tools.Refused {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  return input
+}
+
+function requestOf(input: Input): searchContract.SearchRequest {
+  let request: searchContract.SearchRequest = { query: input.query }
+  const allowed = input.allowed_domains
+  if (allowed != null) {
+    request = { ...request, allowedDomains: allowed }
+  }
+  const blocked = input.blocked_domains
+  if (blocked != null) {
+    request = { ...request, blockedDomains: blocked }
+  }
+  return request
+}
+
+function engineModelOf(use: tool.Use): string uses files, shell, secrets {
+  return use.model != "" ? use.model : engineModel.getEngineModel()
+}

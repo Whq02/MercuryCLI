@@ -126,12 +126,16 @@ function parseDuckDuckGoLite(html: string): DuckDuckGoPage {
   return { kind: "results", hits, reason: "" }
 }
 
+door function ddgAnswered(url: string, agent: string, body: string): fetchDeadline.Answered uses network {
+  return fetchDeadline.fetchWithProviderDeadline("DuckDuckGo", REQUEST_TIMEOUT_MS, "POST", url, { "content-type": "application/x-www-form-urlencoded", accept: "text/html", "accept-language": "en-US,en;q=0.9", "user-agent": agent }, body)
+}
+
 function attemptDoor(door: KeylessDoor, url: string, request: searchContract.SearchRequest): searchContract.SearchOutcome uses network, clock, random {
   let pairs = [["q", searchContract.operatorSearchQuery(request)], ["kl", "us-en"]]
   if (door == "duckduckgo") {
     pairs.push(["b", ""])
   }
-  const response = fetchDeadline.fetchWithProviderDeadline("DuckDuckGo", REQUEST_TIMEOUT_MS, "POST", url, { "content-type": "application/x-www-form-urlencoded", accept: "text/html", "accept-language": "en-US,en;q=0.9", "user-agent": searchContract.searchUserAgent() }, searchContract.formBody(pairs))
+  const response = ddgAnswered(url, searchContract.searchUserAgent(), searchContract.formBody(pairs))
   if (response.status == 0) {
     return searchContract.searchFailure("network", door, "the request did not complete")
   }

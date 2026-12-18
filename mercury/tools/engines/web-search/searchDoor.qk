@@ -1,0 +1,300 @@
+const NO_METASEARCH_INSTANCE = "no metasearch instance configured; MERCURY_SEARCH_SEARXNG_INSTANCES adds permitted JSON APIs"
+const SEARCH_BACKEND_OVERRIDES = ["auto", "brave", "tavily", "perplexity", "duckduckgo"]
+const WALK_LINE_BYTES = 2000
+const SPACE_RUN = regex.compile("\\s+", "")
+
+type SearchDoorKind = "native" | "keyed" | "official" | "metasearch" | "keyless"
+
+type SearchDoor = { kind: SearchDoorKind, family: nativeSearchRequest.NativeSearchFamily | null, backend: string, keySource: brave.SearchKeySource | null, official: searchSources.OfficialSearchSource | null, words: string }
+
+type SearchDoorReads = { braveKey: brave.SearchKeySource | null, tavilyKey: brave.SearchKeySource | null, perplexity: brave.SearchKeySource | null, backendOverride: string | null, keylessAllowed: bool, metasearchInstances: int, mainModel: string | null }
+
+type SearchDoorPlan = { doors: SearchDoor[], closed: string[], override: string }
+
+type WebSearchRun = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], sequence: searchContract.SequenceEntry[], queries: string[], notes: string[], hint: string | null, cached: bool }
+
+type Walked = { run: WebSearchRun | null, failure: string }
+
+function door(kind: SearchDoorKind): SearchDoor {
+  return { kind, family: null, backend: "", keySource: null, official: null, words: "" }
+}
+
+function keyedDoor(backend: string, keySource: brave.SearchKeySource): SearchDoor {
+  return { ...door("keyed"), backend, keySource }
+}
+
+function backendLabel(backend: string): string {
+  for (const id of metaWebSearch.SEARCH_BACKEND_IDS) {
+    if (id == backend) {
+      return metaWebSearch.searchBackendLabel(id)
+    }
+  }
+  return backend
+}
+
+function resolveSearchDoorPlan(reads: SearchDoorReads, query: string): SearchDoorPlan {
+  const raw = reads.backendOverride ?? ""
+  const word = raw.trim().toLowerCase()
+  const parsed = word == "" ? "auto" : word
+  if (!SEARCH_BACKEND_OVERRIDES.includes(parsed)) {
+    return { doors: [], closed: [`MERCURY_SEARCH_BACKEND='${raw}' names no door (takes ${SEARCH_BACKEND_OVERRIDES.join(" · ")})`], override: "auto" }
+  }
+  let keyed: SearchDoor[] = []
+  const braveKey = reads.braveKey
+  if (braveKey != null) {
+    keyed.push(keyedDoor("brave", braveKey))
+  }
+  const tavilyKey = reads.tavilyKey
+  if (tavilyKey != null) {
+    keyed.push(keyedDoor("tavily", tavilyKey))
+  }
+  const perplexity = reads.perplexity
+  if (perplexity != null) {
+    keyed.push(keyedDoor("perplexity", perplexity))
+  }
+  if (parsed == "brave" || parsed == "tavily" || parsed == "perplexity") {
+    for (const d of keyed) {
+      if (d.backend == parsed) {
+        return { doors: [d], closed: [], override: parsed }
+      }
+    }
+    const remedy = parsed == "brave" ? "key is present (set BRAVE_API_KEY)" : parsed == "tavily" ? "key is present (set TAVILY_API_KEY)" : "sign-in or key is present (/logins compat/perplexity signs in, or set PERPLEXITY_API_KEY)"
+    return { doors: [], closed: [`MERCURY_SEARCH_BACKEND=${parsed}, but no ${backendLabel(parsed)} ${remedy}`], override: parsed }
+  }
+  if (parsed == "duckduckgo") {
+    if (reads.keylessAllowed) {
+      return { doors: [door("keyless")], closed: [], override: parsed }
+    }
+    return { doors: [], closed: [`MERCURY_SEARCH_BACKEND=duckduckgo, but DuckDuckGo page scraping is off (${searchSetting.DUCKDUCKGO_OFF_DOORS})`], override: parsed }
+  }
+  let doors: SearchDoor[] = []
+  const mainModel = reads.mainModel
+  const family = mainModel == null ? null : nativeSearchFamily.nativeSearchFamilyOf(mainModel)
+  if (family != null) {
+    doors.push({ ...door("native"), family })
+  }
+  doors.push(...keyed)
+  const intent = searchSources.officialSearchIntent(query)
+  if (intent != null) {
+    doors.push({ ...door("official"), official: intent.source, backend: intent.source, words: intent.words })
+  }
+  if (reads.metasearchInstances > 0) {
+    doors.push(door("metasearch"))
+  }
+  if (reads.keylessAllowed) {
+    doors.push(door("keyless"))
+  }
+  let closed: string[] = []
+  if (braveKey == null && tavilyKey == null) {
+    closed.push(`no Brave or Tavily key (${searchContract.KEYED_DOOR_COMMANDS} — ${searchContract.KEYED_DOOR_FREE_TIER})`)
+  }
+  if (reads.metasearchInstances == 0) {
+    closed.push(NO_METASEARCH_INSTANCE)
+  }
+  if (!reads.keylessAllowed) {
+    closed.push(`DuckDuckGo page scraping is off (${searchSetting.DUCKDUCKGO_OFF_DOORS})`)
+  }
+  return { doors, closed, override: parsed }
+}
+
+function liveSearchDoorReads(mainModel: string | null): SearchDoorReads uses files, shell, secrets {
+  return { braveKey: brave.resolveBraveSearchApiKey(), tavilyKey: tavily.resolveTavilyApiKey(), perplexity: null, backendOverride: flagRegistry.flagEnv("MERCURY_SEARCH_BACKEND"), keylessAllowed: searchSetting.duckduckgoScrapingEnabled(), metasearchInstances: searxngInstances.liveSearxngInstances().instances.length, mainModel }
+}
+
+function searchDoorLabel(d: SearchDoor): string {
+  switch (d.kind) {
+    case "native": {
+      const family = d.family
+      return family == null ? "" : `${metaWebSearch.searchBackendLabel(nativeSearch.nativeBackendIdFor(family))} (native, session account)`
+    }
+    case "keyed":
+      return `${backendLabel(d.backend)} (${d.backend == "perplexity" && d.keySource == "stored" ? "signed in" : `keyed, ${d.keySource == "env" ? "env key" : "stored key"}`})`
+    case "official":
+      return `${backendLabel(d.backend)} (official API)`
+    case "metasearch":
+      return "SearXNG (public JSON API)"
+    case "keyless":
+      return "DuckDuckGo (keyless)"
+  }
+}
+
+function describeSearchDoorPlan(plan: SearchDoorPlan): string {
+  let labels: string[] = []
+  for (const d of plan.doors) {
+    labels.push(searchDoorLabel(d))
+  }
+  const walk = labels.length > 0 ? labels.join(" → ") : "no source selected for this query"
+  const pinned = plan.override == "auto" ? "" : ` [MERCURY_SEARCH_BACKEND=${plan.override}]`
+  const closed = plan.closed.length > 0 ? ` · not in the walk: ${plan.closed.join("; ")}` : ""
+  return `${walk}${pinned}${closed}`
+}
+
+function searchDoorFact(mainModel: string): string uses files, shell, secrets {
+  const configured = searxngInstances.liveSearxngInstances()
+  const error = configured.error
+  const metasearch = error != null ? ` · ${error}` : configured.instances.length > 0 ? ` · ${configured.instances.length} metasearch instance(s) configured` : ""
+  return `WebSearch: ${describeSearchDoorPlan(resolveSearchDoorPlan(liveSearchDoorReads(mainModel), ""))} · official APIs selected by query shape${metasearch}`
+}
+
+function openDoor(d: SearchDoor, request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, shell, network, clock, random, secrets {
+  switch (d.kind) {
+    case "native": {
+      const family = d.family
+      return family == null ? searchContract.searchFailure("no-backend", "none", "") : nativeSearch.nativeSearch(family)
+    }
+    case "keyed":
+      if (d.backend == "brave") {
+        return brave.braveSearch(request)
+      }
+      if (d.backend == "tavily") {
+        return tavily.tavilySearch(request)
+      }
+      return searchContract.searchFailure("no-backend", "perplexity", "not built yet — waits for models/sign-in/slot/feed (the Perplexity sign-in feed)")
+    case "official": {
+      const source = d.official
+      return source == null ? searchContract.searchFailure("no-backend", "none", "") : officialSearch.officialSearch(source, d.words, request)
+    }
+    case "metasearch":
+      return searxng.searxngSearch(request)
+    case "keyless":
+      return duckduckgo.keylessSearch(request)
+  }
+}
+
+function emptyAnswerLine(failure: searchContract.SearchFailure, answered: bool): string {
+  return `${failure.message}; ${answered ? "the next source answered" : "no later source answered"}`
+}
+
+function collapseSpaces(text: string): string {
+  return jsSpace.trim(regex.replace(SPACE_RUN, text, " "))
+}
+
+function walkFailureLine(failures: searchContract.SearchFailure[], empties: bool[], plan: SearchDoorPlan): string {
+  let line = "No source answered; try another wording or another source."
+  for (const failure of failures) {
+    if (failure.message.includes(searchSetting.DUCKDUCKGO_TERMS)) {
+      line += ` ${searchSetting.DUCKDUCKGO_TERMS}`
+      break
+    }
+  }
+  let facts: string[] = []
+  for (let i = 0; i < failures.length; i += 1) {
+    facts.push(empties[i] ? emptyAnswerLine(failures[i], false) : searchContract.failureLine(failures[i]))
+  }
+  facts.push(...plan.closed)
+  for (const fact of facts) {
+    const next = `${line} ${collapseSpaces(fact.split(searchSetting.DUCKDUCKGO_TERMS).join(""))}`
+    if (next.length < WALK_LINE_BYTES) {
+      line = next
+    }
+  }
+  return line
+}
+
+function performWebSearch(input: searchContract.SearchRequest, mainModel: string): Walked uses files, shell, network, clock, random, secrets {
+  const plan = resolveSearchDoorPlan(liveSearchDoorReads(mainModel), input.query)
+  let doorKeys: string[] = []
+  for (const d of plan.doors) {
+    doorKeys.push(`${d.kind}:${d.backend}:${d.words}`)
+  }
+  let instances: string[] = []
+  for (const instance of searxngInstances.liveSearxngInstances().instances) {
+    instances.push(instance.url)
+  }
+  const request: searchContract.SearchRequest = { ...input, cacheScope: json.stringify([mainModel, doorKeys.join("|"), plan.closed.join("|"), plan.override, instances.join("|")]) }
+  const cached = searchPacing.takeCachedSearch(request, clock.now())
+  if (cached != null) {
+    const id = searchPacing.nextSearchGroupId(cached.via)
+    let sequence: searchContract.SequenceEntry[] = [{ kind: "hits", toolUseId: id, hits: cached.hits }]
+    for (const text of cached.commentary ?? []) {
+      sequence.push({ kind: "text", text })
+    }
+    return { run: { via: cached.via, tier: cached.tier, hits: cached.hits, sequence, queries: cached.queries, notes: [...(cached.notes ?? []), searchPacing.cachedAnswerNote(metaWebSearch.searchBackendLabel(cached.via))], hint: null, cached: true }, failure: "" }
+  }
+  let failures: searchContract.SearchFailure[] = []
+  let empties: bool[] = []
+  for (const d of plan.doors) {
+    if (d.kind == "keyed") {
+      const left = searchPacing.coolDownRemainingMs(d.backend, clock.now())
+      if (left > 0) {
+        const via: metaWebSearch.SearchVia = d.backend == "brave" ? "brave" : d.backend == "tavily" ? "tavily" : "perplexity"
+        failures.push({ kind: "rate-limited", via, message: `wait ${searchPacing.secondsLeftLabel(left)}; no request made` })
+        empties.push(false)
+        continue
+      }
+    }
+    const outcome = openDoor(d, request)
+    const success = outcome.success
+    if (success != null) {
+      const hits = searchContract.normaliseHits(success.hits, request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS)
+      let commentary: string[] = []
+      if (success.tier == "native" || success.via == "perplexity") {
+        let said = success.commentary
+        if (said == null) {
+          said = []
+          for (const entry of success.sequence ?? []) {
+            if (entry.kind == "text") {
+              said.push(entry.text)
+            }
+          }
+        }
+        for (const entry of said) {
+          if (jsSpace.trim(entry) != "") {
+            commentary.push(jsSpace.trim(entry))
+          }
+        }
+      }
+      if (d.kind == "keyed" && searchPacing.coolDownRemainingMs(d.backend, clock.now()) == 0) {
+        searchPacing.noteAnswered(d.backend)
+      }
+      if (hits.length == 0 && commentary.length == 0) {
+        let said: string[] = []
+        for (const note of success.notes ?? []) {
+          const official = d.official
+          if (d.kind != "official" || official == null || note != searchSources.searchSourcePolicy(official).terms) {
+            said.push(note)
+          }
+        }
+        const message = d.kind == "official" && said.length > 0 ? said.join(" ") : jsSpace.trim(`${said.join(" ")} ${metaWebSearch.searchBackendLabel(success.via)} found no matching links`)
+        failures.push({ kind: "no-backend", via: success.via, message })
+        empties.push(true)
+        continue
+      }
+      const queries = success.queries ?? [request.query]
+      if (success.via != "github") {
+        let keptNotes: string[] = []
+        for (const note of success.notes ?? []) {
+          if (note != searchSetting.DUCKDUCKGO_TERMS) {
+            keptNotes.push(note)
+          }
+        }
+        searchPacing.rememberSearch(request, { via: success.via, tier: success.tier, hits, queries, notes: keptNotes, commentary: commentary.length > 0 ? commentary : null }, clock.now())
+      }
+      const id = searchPacing.nextSearchGroupId(success.via)
+      let hasKeyed = false
+      for (const other of plan.doors) {
+        hasKeyed = hasKeyed || other.kind == "keyed"
+      }
+      const hint = success.tier == "keyless" && !hasKeyed ? searchPacing.takeKeyedDoorHint() : null
+      let sequence: searchContract.SequenceEntry[] = [{ kind: "hits", toolUseId: id, hits }]
+      for (const text of commentary) {
+        sequence.push({ kind: "text", text })
+      }
+      let notes = success.notes ?? []
+      for (let i = 0; i < failures.length; i += 1) {
+        notes.push(empties[i] ? emptyAnswerLine(failures[i], true) : searchContract.failureLine(failures[i]))
+      }
+      return { run: { via: success.via, tier: success.tier, hits, sequence, queries, notes, hint, cached: false }, failure: "" }
+    }
+    const failure = outcome.failure
+    if (failure == null) {
+      continue
+    }
+    if (d.kind == "keyed" && failure.kind == "rate-limited" && searchPacing.coolDownRemainingMs(d.backend, clock.now()) == 0) {
+      searchPacing.noteRateLimited(d.backend, 0)
+    }
+    failures.push(failure)
+    empties.push(false)
+  }
+  return { run: null, failure: walkFailureLine(failures, empties, plan) }
+}

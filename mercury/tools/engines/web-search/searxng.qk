@@ -35,6 +35,10 @@ function decodeSearxng(body: json.Value | null): searchContract.SearchHit[] | nu
   return hits
 }
 
+door function searxngAnswered(url: string, agent: string): fetchDeadline.Answered uses network {
+  return fetchDeadline.fetchWithProviderDeadline("SearXNG", 12000, "GET", url, { accept: "application/json", "user-agent": agent }, "")
+}
+
 function askInstance(instance: searxngInstances.SearxngInstance, request: searchContract.SearchRequest, notes: string[]): searchContract.SearchOutcome uses network, clock, random {
   const waitMs = searchPacing.searchTurn("searxng", searxngInstances.SEARXNG_RATE_POLICY)
   if (waitMs > 0) {
@@ -44,7 +48,7 @@ function askInstance(instance: searxngInstances.SearxngInstance, request: search
     return searchContract.searchFailure("network", "searxng", "instance already failed this session")
   }
   const url = searchContract.withQuery(`${instance.url}search`, [["q", request.query], ["format", "json"]])
-  const response = fetchDeadline.fetchWithProviderDeadline("SearXNG", 12000, "GET", url, { accept: "application/json", "user-agent": searchContract.searchUserAgent() }, "")
+  const response = searxngAnswered(url, searchContract.searchUserAgent())
   if (response.status == 0) {
     markFailed(instance.url, "request did not complete")
     return searchContract.searchFailure("network", "searxng", `${instance.url}: request did not complete`)

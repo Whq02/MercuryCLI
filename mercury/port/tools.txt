@@ -278,3 +278,26 @@ src/tools/shell/call.ts -> mercury/tools/shell/shellCall.qk (the web-content not
 src/tools/kit/sessionEnvNotice.ts -> mercury/tools/kit/sessionEnvNotice.qk
 src/tools/crewmate/frozenWorktreeNotice.ts -> mercury/prompts.qk (folded)
 src/tools/crewmate/worktreePrepareNotice.ts -> mercury/prompts.qk (folded)
+src/tools/engines/web-search/searchContract.ts -> mercury/tools/engines/web-search/searchContract.qk
+src/tools/engines/web-search/searchPayload.ts -> mercury/tools/engines/web-search/searchPayload.qk
+src/tools/engines/web-search/searchSetting.ts -> mercury/tools/engines/web-search/searchSetting.qk
+src/tools/engines/web-search/searchSources.ts -> mercury/tools/engines/web-search/searchSources.qk
+src/tools/engines/web-search/searxngInstances.ts -> mercury/tools/engines/web-search/searxngInstances.qk
+src/tools/engines/web-search/searxng.ts -> mercury/tools/engines/web-search/searxng.qk
+src/tools/engines/web-search/duckduckgo.ts -> mercury/tools/engines/web-search/duckduckgo.qk
+src/tools/engines/web-search/brave.ts -> mercury/tools/engines/web-search/brave.qk
+src/tools/engines/web-search/tavily.ts -> mercury/tools/engines/web-search/tavily.qk
+src/tools/engines/web-search/officialSearch.ts -> mercury/tools/engines/web-search/officialSearch.qk
+src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk
+src/tools/engines/web-search/nativeSearchFamily.ts -> mercury/tools/engines/web-search/nativeSearchFamily.qk
+src/tools/engines/web-search/nativeSearchRequest.ts -> mercury/tools/engines/web-search/nativeSearchRequest.qk
+src/tools/engines/web-search/nativeSearch.ts -> mercury/tools/engines/web-search/nativeSearch.qk (NotYet inside: waits for the road's native web search)
+src/tools/engines/web-search/perplexity.ts -> mercury/tools/engines/web-search/searchDoor.qk (NotYet inside: waits for models/sign-in/slot/feed)
+src/tools/engines/web-search/searchPacing.ts -> mercury/tools/engines/web-search/searchPacing.qk
+src/tools/kit/meta/webSearch.ts -> mercury/tools/kit/meta/metaWebSearch.qk
+src/tools/web-search/WebSearchTool.ts -> mercury/tools/web-search/WebSearchTool.qk
+src/tools/web-search/webSearchCall.ts -> mercury/tools/web-search/webSearchCall.qk
+src/tools/web-search/searchOutput.ts -> mercury/tools/web-search/searchOutput.qk
+src/tools/web-search/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/web-search/ProviderSearchTool.ts -> mercury/tools/web-search/ProviderSearchTool.qk
+src/tools/web-search/providerSearchCall.ts -> mercury/tools/web-search/providerSearchCall.qk
