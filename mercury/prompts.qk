@@ -210,6 +210,8 @@ function runningInBackground(id: string, path: string, pid: int, stopOffered: bo
 
 function persistedOutput(size: string, path: string, road: string, chars: int, preview: string): string { return `<persisted-output>\nOutput of ${size}, too large to carry whole. Full output saved to: ${path} (${road})\n\nPreview (head + tail, ~${chars} chars):\n${preview}\n</persisted-output>` }
 
+function largeToolResult(size: string, cutWords: string, path: string, road: string, chars: int, preview: string): string { return `<persisted-output>\nOutput of ${size}, too large to carry whole${cutWords == "" ? "" : ` (${cutWords})`}. Full output saved to: ${path} (${road})\n\nPreview (head + tail, ~${chars} chars):\n${preview}\n</persisted-output>` }
+
 function fullOutputSaved(path: string, road: string, preview: string): string { return `Full output saved to: ${path} (${road})\n\n${preview}` }
 
 const SHELL_ENDED_UNREAD = "The shell ended before it read this command, so nothing ran. A file the shell reads when it starts can end it or hand it to another program: BASH_ENV names such a file."
