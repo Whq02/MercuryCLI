@@ -214,3 +214,12 @@ src/engine/attachments/reminders.ts -> mercury/engine/attachments/reminders.qk
 src/engine/attachments/agentRoster.ts -> mercury/engine/attachments/agentRoster.qk (the agents in flight at a context turnover, with their words from engine/messages/attachmentText.ts; kept in the fold note so a reopened session reads them back)
 src/engine/compaction/foldLedger.ts -> mercury/engine/compaction/foldLedger.qk (the ledger under a fold's summary and whole in the boundary record; a turn's parts carry their record ids as `row`, kept by sessions/transcripts/transcriptMessages.qk)
 src/engine/messages/apiView.ts -> mercury/engine/messages/apiView.qk (normalizeMessagesForAPI is apiPlan.qk's plan; a call part carries no caller field to strip; normalizeToolInput from apiSystemAndToolSchema.ts lives here)
+src/engine/requests/withRetry.ts -> mercury/engine/requests/withRetry.qk
+src/engine/requests/outputFit.ts -> mercury/engine/requests/outputFit.qk
+src/engine/requests/bedrockThrottle.ts -> mercury/engine/requests/overflowSignal.qk (folded)
+src/engine/requests/querySource.ts -> mercury/engine/requests/withRetry.qk (folded: a request's source is a plain label)
+src/engine/requests/apiCallLogging.ts -> mercury/engine/requests/apiCallLogging.qk (each attempt's time reaches the session's API duration; the error's debug lines are the roads' own)
+src/engine/requests/apiErrorDetails.ts -> mercury/engine/requests/apiErrorDetails.qk (a connection fault carries a system error code once the network door gives one; until then it reads "Connection failed. Check your internet connection.")
+src/engine/turn-entry/transitions.ts -> mercury/engine/loop/agentLoop.qk (folded: a turn's ending reason is a word on its outcome)
+src/engine/turn-entry/turnLoopDeps.ts -> not needed: the loop calls the road, the fold and the prune itself; nothing stands in for them
+src/engine/turn-entry/turnAnswerContext.ts -> mercury/engine/turn-entry/stopHooks.qk (folded: the answer's context is the request the turn ends on)
