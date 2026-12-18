@@ -122,40 +122,6 @@ function shellOutcomeOf(data: json.Value): effectObserver.ShellOutcome | null {
   return { code: code.int, pipelineStatus }
 }
 
-door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, clock, random {
-  try {
-    return shellCall.bashCall(use.id, BashTool.read(given), confined(), use.seat, use.offered)
-  } catch (e: tools.Refused) {
-    return dialog.result(use.id, prompts.toolUseError(e.why), true)
-  }
-}
-
-function permissionToolOf(t: tool.Tool, model: string, seat: string): permissions.PermissionTool uses files, clock, shell, screen, random, secrets {
-  const check = t.checkPermissions
-  let made: permissions.PermissionTool = { name: t.name, aliases: [], capability: toolSearchCall.capabilityToolOf(t, model), checkPermissions: (given, context) => check(given, context, seat) }
-  const info = t.mcpInfo
-  if (info != null) {
-    made.mcpInfo = info
-  }
-  const shellOf = t.shellCommandOf
-  if (shellOf != null) {
-    made.shellCommandOf = shellOf
-  }
-  const interaction = t.requiresUserInteraction
-  if (interaction != null) {
-    made.requiresUserInteraction = interaction
-  }
-  const pathOf = t.getPath
-  if (pathOf != null) {
-    made.getPath = pathOf
-  }
-  const readOnly = t.isReadOnly
-  if (readOnly != null) {
-    made.isReadOnly = given => readOnly(given, seat)
-  }
-  return made
-}
-
 function followShownMode() uses files, shell, clock, random, screen {
   const shown = chat.shownPermissionMode()
   if (shown != null && shown != permissionDoor.toolPermissionContext().mode) {
@@ -171,7 +137,7 @@ function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use): permissions
 }
 
 function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
-  const call: wrapper.Call = { tool: permissionToolOf(t, use.model, use.seat), input: given, toolUseID: use.id, seat: use.seat, agentType: use.seat == "" ? processState.getMainThreadAgentType() : crew.agentTypeOf(use.seat) }
+  const call: wrapper.Call = { tool: tool.permissionView(t, use.model, use.seat), input: given, toolUseID: use.id, seat: use.seat, agentType: use.seat == "" ? processState.getMainThreadAgentType() : crew.agentTypeOf(use.seat) }
   const decided = decisionDoor.hasPermissionsToUseTool(call, permissionDoor.toolPermissionContext)
   if (decided.behavior != "ask") {
     return decided
@@ -270,18 +236,7 @@ function answeredByHost(t: tool.Tool, given: json.Value, use: tool.Use, decided:
 }
 
 function answeredOnCard(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random {
-  const shellOf = t.shellCommandOf
-  const command = shellOf == null ? null : shellOf(given)
-  const shell = PermissionRequest.shellCard(t.name) && command != null
-  const cwd = wirecore.text(given, "cwd")
-  const folder = shell && t.name != "PowerShell" ? filesPath.toTildePath(shellExec.resolveShellCwd(cwd == "" ? null : cwd, use.seat)) : ""
-  const offered = decided.behavior == "ask" && permissionsLoader.shouldShowAlwaysAllowOptions() ? (decided.suggestions ?? []) : []
-  if (t.name == QuestionPermissionRequest.ASK_USER_QUESTION) {
-    QuestionPermissionRequest.present(given, use.id)
-  }
-  const file = shell ? null : FilePermissionDialog.factsFor(t, given, use.seat)
-  const card = shell || file != null ? null : PermissionRequest.cardFor({ toolName: t.name, given, description: PermissionRequest.describedFor(t.name, given, t.description), command, seat: use.seat, suggestions: decided.suggestions ?? [], reasonType: PermissionRequest.reasonTypeOf(decided.decisionReason ?? null), reasonText: PermissionRequest.reasonTextOf(decided.decisionReason ?? null) })
-  const answer = QuestionPermissionRequest.settle(useChatAsks.wait({ id: use.id, source: "local", toolName: t.name, kind: shell ? "shell" : file != null ? "file" : "card", title: shell ? `${t.name} command` : "Tool use", text: shell ? command ?? "" : "", description: shell ? PermissionRequest.shellDescription(t.name, given) : "", folder, crewmate: use.seat, reason: askReason(decided), input: given, shell: shell ? PermissionRequest.shellFacts(t.name, command ?? "", offered, reasonType(decided), filesCwd.getOriginalCwd()) : null, file, card }), given)
+  const answer = QuestionPermissionRequest.settle(useChatAsks.wait(PermissionRequest.askFor(t, given, use, decided, askReason(decided), reasonType(decided))), given)
   if (answer.outcome == "deny") {
     const message = rejection(use.seat, answer.feedback)
     return { behavior: "deny", message, decisionReason: { type: "permissionPromptTool", permissionPromptToolName: t.name, toolResult: answerWire("deny", message) } }
@@ -321,16 +276,6 @@ function liveAllowed(allowed: bool, seat: string): bool {
     return allowed
   }
   return chat.sovereign() ?? allowed
-}
-
-door function quick(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
-  try {
-    return codemode.call(use.id, given, confined(), { ...use, allowed: liveAllowed(use.allowed, use.seat) })
-  } catch (e: json.BadJson) {
-    return dialog.result(use.id, prompts.unreadable(e.at), true)
-  } catch (e: json.Mismatch) {
-    return dialog.result(use.id, prompts.FIELDS, true)
-  }
 }
 
 function visible(command: string): string {

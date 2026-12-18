@@ -206,3 +206,29 @@ function offeredToolNamesClause(offered: string[]): string {
   const rest = names.length - shown.length
   return `: ${shown.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`
 }
+
+function permissionView(t: Tool, model: string, seat: string): permissions.PermissionTool uses files, clock, shell, screen, random, secrets {
+  const check = t.checkPermissions
+  let made: permissions.PermissionTool = { name: t.name, aliases: [], capability: toolSearchCall.capabilityToolOf(t, model), checkPermissions: (given, context) => check(given, context, seat) }
+  const info = t.mcpInfo
+  if (info != null) {
+    made.mcpInfo = info
+  }
+  const shellOf = t.shellCommandOf
+  if (shellOf != null) {
+    made.shellCommandOf = shellOf
+  }
+  const interaction = t.requiresUserInteraction
+  if (interaction != null) {
+    made.requiresUserInteraction = interaction
+  }
+  const pathOf = t.getPath
+  if (pathOf != null) {
+    made.getPath = pathOf
+  }
+  const readOnly = t.isReadOnly
+  if (readOnly != null) {
+    made.isReadOnly = given => readOnly(given, seat)
+  }
+  return made
+}
