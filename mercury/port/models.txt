@@ -534,3 +534,4 @@ src/models/roads/local/toolCallMarkup.ts -> mercury/models/roads/local/toolCallM
 src/models/roads/local/schemaTyping.ts -> mercury/models/roads/local/schemaTyping.qk
 src/models/hosting/runpod.ts -> mercury/models/hosting/runpod.qk (a client is a record and its shapes, policy and cluster failure are door memory by client; the recipes refresh runs as a job; a reply that is not the shape read is HostVendorShapeError's words where today's shows zod's; a log read takes its 3 s deadline whole)
 src/models/hosting/retry.ts -> mercury/models/hosting/hostRetry.qk (a read is not cut at the budget's end but the next try is not made; the dialog's stop is a function the reads ask; an exhausted read's counts are found by its message)
+src/models/hosting/boxes.ts -> mercury/models/hosting/boxes.qk (boxFacts; the box store and its discovery wait on hosting's store)

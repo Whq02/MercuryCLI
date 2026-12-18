@@ -1,0 +1,86 @@
+type BoxGpu = { name: string, memory: float }
+
+type BoxEngine = { kind: string, path: string, version: string, port: int }
+
+type BoxTarget = { host: string, user?: string, key?: string, port?: int }
+
+type HostBox = { name: string, kind: "this-computer" | "ssh", target?: BoxTarget, os: string, arch: string, home: string, uid?: int, memoryGb: float, unifiedMemory: bool, gpus: BoxGpu[], engines: BoxEngine[], bankPaths: string[], discoveredAt: string }
+
+type BoxInput = { name: string, kind: "this-computer" | "ssh", target?: hostSsh.SshTarget }
+
+const GIB: float = 1073741824.0
+
+function valueOf(lines: string[], key: string): string {
+  for (const line of lines) {
+    if (line.startsWith(key + " ")) {
+      return line.slice(key.length + 1).trim()
+    }
+  }
+  return ""
+}
+
+function gpuOf(line: string): BoxGpu | null {
+  const body = line.slice(4)
+  const comma = body.lastIndexOf(",")
+  if (comma <= 0) {
+    return null
+  }
+  const amount = body.slice(comma + 1).trim()
+  if (amount == "" || !amount.split("").every(c => (c >= "0" && c <= "9") || c == ".")) {
+    return null
+  }
+  const mib = parseFloat(amount)
+  return { name: body.slice(0, comma), memory: mib / 1024.0 }
+}
+
+function boxFacts(input: BoxInput, text: string, now: int): HostBox {
+  const lines = text.split("\n").map(line => line.endsWith("\r") ? line.slice(0, line.length - 1) : line)
+  const os = valueOf(lines, "OS").toLowerCase()
+  const arch = valueOf(lines, "ARCH").toLowerCase()
+  const memory = parseFloat(valueOf(lines, "MEMORY"))
+  const memoryGb = memory / GIB
+  const unifiedMemory = os == "darwin" && (arch == "arm64" || arch == "aarch64")
+  let gpus: BoxGpu[] = []
+  for (const line of lines) {
+    if (line.startsWith("GPU ")) {
+      const gpu = gpuOf(line)
+      if (gpu != null) {
+        gpus.push(gpu)
+      }
+    }
+  }
+  const displays = valueOf(lines, "DISPLAYS")
+  if (displays != "") {
+    let parsed: json.Value = null
+    try {
+      parsed = json.parse(displays)
+    } catch (e: json.BadJson) {
+      parsed = null
+    }
+    const listed = wirecore.at(parsed, "SPDisplaysDataType")
+    if (listed != null && listed.kind == "list") {
+      for (const gpu of listed.list) {
+        const model = wirecore.text(gpu, "sppci_model")
+        if (model != "") {
+          gpus.push({ name: model, memory: unifiedMemory ? memoryGb : 0.0 })
+        }
+      }
+    }
+  }
+  let engines: BoxEngine[] = []
+  for (const line of lines) {
+    if (line.startsWith("ENGINE ")) {
+      const cells = line.slice(7).split("|")
+      engines.push({ kind: cells[0] ?? "", path: cells[1] ?? "", version: cells[2] ?? "", port: int(cells[3] ?? "") ?? 0 })
+    }
+  }
+  let bankPaths: string[] = []
+  for (const line of lines) {
+    if (line.startsWith("BANK ")) {
+      bankPaths.push(line.slice(5))
+    }
+  }
+  const uid = valueOf(lines, "UID")
+  const target = input.target
+  return { name: input.name, kind: input.kind, target: target == null ? null : { host: target.host, user: target.user, key: target.key, port: target.port }, os, arch, home: valueOf(lines, "HOME"), uid: uid == "" ? null : int(uid), memoryGb, unifiedMemory, gpus, engines, bankPaths, discoveredAt: dates.format(now) ?? "" }
+}
