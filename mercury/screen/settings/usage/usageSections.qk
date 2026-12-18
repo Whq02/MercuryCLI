@@ -96,6 +96,12 @@ function XaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
   for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", usage.spend, null, look)) {
     rows.push(row)
   }
+  const figures = usageLines.figuresLine(usage, look.now)
+  if (!subscription && figures != null) {
+    for (const row of usageLines.dim(figures, look)) {
+      rows.push(row)
+    }
+  }
   const keyed = usage.readerNote
   if (!subscription && connected && keyed != null) {
     for (const row of usageLines.dim(keyed, look)) {
