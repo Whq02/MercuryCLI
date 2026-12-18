@@ -6,3 +6,52 @@ function Wordmark(version: string): string {
   }
   return version == "" ? out : out + color.paint(` v${version}`, t.textMuted)
 }
+
+const BIG_FONT: Map<string, string[]> = {
+  M: ["#...#", "#####", "#.#.#", "#...#", "#...#"],
+  E: ["####", "#...", "###.", "#...", "####"],
+  R: ["###.", "#..#", "###.", "#.#.", "#..#"],
+  C: ["####", "#...", "#...", "#...", "####"],
+  U: ["#..#", "#..#", "#..#", "#..#", "####"],
+  Y: ["#...#", "#...#", ".###.", "..#..", "..#.."],
+}
+
+function bigWordmarkRows(): string[] {
+  const word = "MERCURY"
+  let rows: string[] = []
+  for (let r = 0; r < 5; r += 2) {
+    let s = ""
+    for (let li = 0; li < word.length; li += 1) {
+      const glyph = BIG_FONT.get(word[li]) ?? []
+      const top = r < glyph.length ? glyph[r] : ""
+      const bot = r + 1 < glyph.length ? glyph[r + 1] : ""
+      for (let x = 0; x < max(top.length, bot.length); x += 1) {
+        const t = x < top.length && top[x] == "#"
+        const b = x < bot.length && bot[x] == "#"
+        s += t && b ? "\u{2588}" : t ? "\u{2580}" : b ? "\u{2584}" : " "
+      }
+      if (li < word.length - 1) {
+        s += "  "
+      }
+    }
+    rows.push(s)
+  }
+  return rows
+}
+
+function BigWordmark(): string[] {
+  const t = useMercuryTokens.tokens()
+  let out: string[] = []
+  for (const row of bigWordmarkRows()) {
+    let line = ""
+    for (const s of focalRamp.rampSegments(row, t.focalRamp, 0, 0)) {
+      line += color.paint(s.text, s.color)
+    }
+    out.push(line)
+  }
+  return out
+}
+
+function wordmarkForm(columns: int, rows: int): "banner" | "compact" {
+  return rows >= 34 && columns >= 48 ? "banner" : "compact"
+}

@@ -1,0 +1,24 @@
+function homeRow(text: string, width: int, command: string, tok: mercuryTokens.Tokens): string {
+  const inner = max(1, width - 2)
+  const spec: InteractiveRow.Spec = { ...InteractiveRow.row(false, false), directActivate: true }
+  return " " + InteractiveRow.InteractiveRow([text], inner, spec, `run ${command}`, tok)[0]
+}
+
+function MercuryHome(state: AppStateStore.AppState, width: int, columns: int, rows: int): string[] {
+  const tok = useMercuryTokens.tokens()
+  let out: string[] = []
+  if (assets.wordmarkForm(columns, rows) == "banner") {
+    for (const row of assets.BigWordmark()) {
+      out.push(" " + row)
+    }
+  } else {
+    out.push(" " + color.paint(glyphs.GLYPH.spark, tok.accent) + " " + assets.Wordmark(""))
+  }
+  out.push("")
+  out.push(homeRow(color.paint("  model   ", tok.textMuted) + color.paint(engineModel.renderModelChip(state.model), tok.textPrimary) + color.paint("   /model", tok.textMuted), width, "/model", tok))
+  const branch = state.branch == "" ? "" : color.paint(`   ${glyphs.branchChip("")}`, tok.textMuted) + color.paint(state.branch, tok.textPrimary)
+  out.push(" " + wrap.clip(color.paint("  dir     ", tok.textMuted) + color.paint(pathLabel.pathTailLabel(state.folder), tok.textPrimary) + branch, max(1, width - 2), "\u{2026}"))
+  out.push("")
+  out.push(" " + wrap.clip(color.paint(`  ${crewmateWords.CREW_VIEW_DOOR}  /schedule  /health  /trace`, tok.textMuted), max(1, width - 2), "\u{2026}"))
+  return out
+}
