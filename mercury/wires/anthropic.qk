@@ -101,6 +101,19 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
     out.push(r.deferral == "block" && r.tools[i].deferred == true ? ",\"defer_loading\":true" : "")
     out.push(r.tools[i].strict == true ? ",\"strict\":true}" : "}")
   }
+  const search = r.nativeWebSearch
+  if (search != null) {
+    out.push(r.tools.length > 0 ? ",{\"type\":\"web_search_20250305\",\"name\":\"web_search\"" : "{\"type\":\"web_search_20250305\",\"name\":\"web_search\"")
+    const allowed = search.allowedDomains ?? []
+    if (allowed.length > 0) {
+      out.push(`,"allowed_domains":${json.stringify(allowed)}`)
+    }
+    const blocked = search.blockedDomains ?? []
+    if (blocked.length > 0) {
+      out.push(`,"blocked_domains":${json.stringify(blocked)}`)
+    }
+    out.push(`,"max_uses":${search.maxUses}}`)
+  }
   out.push("]")
   const forced = r.toolChoiceWire ?? ""
   if (forced != "" && r.tools.length > 0) {
@@ -170,6 +183,8 @@ function wire(part: dialog.Part, role: string, leading: bool, mark: string, defe
       out.push(`${mark}}`)
     case "thinking":
       out.push(part.text)
+    case "server":
+      out.push(part.block)
     case "image":
       if (role != "user" || part.data == "" || (part.media != "image/png" && part.media != "image/jpeg" && part.media != "image/gif" && part.media != "image/webp")) {
         return false
@@ -351,10 +366,24 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
         if (input == null || input.kind != "map") return failed(state, "protocol", "tool input must be a JSON object")
         lead = input.map.size == 0 ? "" : json.stringify(input)
       }
+      if (kind == "server_tool_use") {
+        const asked = member(block, "input")
+        lead = asked == null || asked.kind != "map" || asked.map.size == 0 ? "" : json.stringify(asked)
+      }
+      if (kind == "web_search_tool_result") {
+        const answered = block == null ? "{}" : json.stringify(block)
+        const content = member(block, "content")
+        state.open = true
+        state.blocks.push({ kind: kind, id: text(member(block, "tool_use_id")), name: "web_search", seal: "", pieces: [answered] })
+        return [said("server_result", index, text(member(block, "tool_use_id")), "web_search", content == null ? "null" : json.stringify(content))]
+      }
       state.open = true
       state.blocks.push({ kind: kind, id: id, name: called, seal: text(member(block, "data")), pieces: [lead] })
       if (kind == "tool_use") {
         return [said("call_start", index, id, called, "")]
+      }
+      if (kind == "server_tool_use") {
+        return [said("server_call_start", index, id, called, lead)]
       }
       return kind == "text" ? [said("text-item-start", index, "", "", ""), ...heard(kind, index, lead)] : []
     case "content_block_delta":
@@ -367,10 +396,10 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       if (moved == "tool_use" && (partial == null || partial.kind != "string" || text(member(delta, "type")) != "input_json_delta")) {
         return failed(state, "protocol", "a tool delta must carry JSON text")
       }
-      const piece = moved == "tool_use" ? text(partial) : text(member(delta, "text")) + text(member(delta, "thinking"))
+      const piece = moved == "tool_use" || moved == "server_tool_use" ? text(partial) : text(member(delta, "text")) + text(member(delta, "thinking"))
       state.blocks[last].pieces.push(piece)
       state.blocks[last].seal += text(member(delta, "signature"))
-      return heard(moved == "tool_use" ? "arguments" : moved == "text" || moved == "thinking" ? moved : "", index, piece)
+      return heard(moved == "tool_use" ? "arguments" : moved == "server_tool_use" ? "server_arguments" : moved == "text" || moved == "thinking" ? moved : "", index, piece)
     case "content_block_stop":
       if (!state.open || index != last) {
         return failed(state, "protocol", "a content block stopped that was not open")
@@ -380,6 +409,10 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       if (state.blocks[last].kind == "tool_use") {
         const whole = state.blocks[last].pieces.join("")
         return [said("call_stop", index, state.blocks[last].id, state.blocks[last].name, whole == "" ? "{}" : whole)]
+      }
+      if (state.blocks[last].kind == "server_tool_use") {
+        const whole = state.blocks[last].pieces.join("")
+        return [said("server_call_stop", index, state.blocks[last].id, state.blocks[last].name, whole == "" ? "{}" : whole)]
       }
     case "message_delta":
       const reason = text(member(member(data, "delta"), "stop_reason"))
@@ -517,6 +550,10 @@ function finish(state: Stream): dialog.Reply {
       reply.parts.push(dialog.call(block.id, block.name, whole == "" ? "{}" : whole))
     } else if (block.kind == "thinking" && sound) {
       reply.parts.push(dialog.thinking("", `{"type":"thinking","thinking":${quote(whole)},"signature":${quote(block.seal)}}`))
+    } else if (block.kind == "server_tool_use" && sound) {
+      reply.parts.push(dialog.server(block.id, block.name, `{"type":"server_tool_use","id":${quote(block.id)},"name":${quote(block.name)},"input":${whole == "" ? "{}" : whole}}`))
+    } else if (block.kind == "web_search_tool_result" && sound) {
+      reply.parts.push(dialog.server(block.id, "web_search_tool_result", whole))
     } else if (block.kind == "redacted_thinking" && sound) {
       reply.parts.push(dialog.thinking("", `{"type":"redacted_thinking","data":${quote(block.seal)}}`))
     }
