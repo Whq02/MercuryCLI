@@ -1,2 +1,4 @@
 platform/substrate/flagRegistry.qk merge=union
 port/*.txt merge=union
+sessions/transcripts/transcriptEntries.qk merge=union
+sessions/transcripts/transcriptsFold.qk merge=union

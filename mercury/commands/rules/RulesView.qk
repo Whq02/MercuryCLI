@@ -5,7 +5,7 @@ const ORDER = "rules "
 const HINT = "\u{2191}\u{2193} move \u{b7} \u{21b5} change the line \u{b7} a add \u{b7} d delete \u{b7} esc keep and close"
 const EDIT_HINT = "\u{21b5} keep the line \u{b7} esc leave it as it was"
 
-type Held = { rules: conversation.Rule[], editing: bool, fresh: bool, draft: string, cursor: int, changed: bool }
+type Held = { rules: operatorRules.Rule[], editing: bool, fresh: bool, draft: string, cursor: int, changed: bool }
 
 function kept(h: Held): string {
   return json.stringify(h)
@@ -18,7 +18,7 @@ function held(note: string): Held {
   return h
 }
 
-function request(rules: conversation.Rule[]): settingsPopup.SettingsPopupRequest {
+function request(rules: operatorRules.Rule[]): settingsPopup.SettingsPopupRequest {
   return { ...settingsPopup.request(VIEW, summary(rules.length), HINT, WIDTH, ROWS), bodyOwnsEscape: true, note: kept({ rules, editing: false, fresh: false, draft: "", cursor: 0, changed: false }) }
 }
 
@@ -65,7 +65,7 @@ function typing(h: Held, key: keys.Key, at: int): settingsPopup.Pressed {
   }
   if (key.name == "enter") {
     const text = operatorRules.normal(h.draft)
-    let rules: conversation.Rule[] = []
+    let rules: operatorRules.Rule[] = []
     for (let i = 0; i < h.rules.length; i += 1) {
       if (i != at) {
         rules.push(h.rules[i])
@@ -121,7 +121,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     return { position: min(at, max(0, rules.length - 1)), note: kept({ ...h, rules, changed: true }) }
   }
   if (key.name == "text" && !key.ctrl && !key.alt && key.text == "a") {
-    const added: conversation.Rule = { text: "", said: 0 }
+    const added: operatorRules.Rule = { text: "", said: 0 }
     return { position: h.rules.length, note: kept({ ...h, rules: [...h.rules, added], editing: true, fresh: true, draft: "", cursor: 0 }) }
   }
   return { position: at }

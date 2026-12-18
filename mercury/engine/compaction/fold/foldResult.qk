@@ -1,20 +1,86 @@
+type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int, trigger: string, folded: int, turnAsk: bool, who: string }
+
 type RefoldInfo = { isRefold: bool, turnsSincePreviousFold: int, autoFoldThreshold: int, previousFoldTurnId: string, mustShrink: bool }
 
 type FoldResult = {
   summary: string,
   folded: int,
   kept: int,
-  facts: conversation.Fold,
+  facts: Fold,
   from: string,
   to: string,
   closes: string,
   ask: dialog.Part[],
   results: pruneToolResults.Replacement[],
-  rules: conversation.Rule[] | null,
+  rules: operatorRules.Rule[] | null,
   check: string,
   entries: foldEntries.Entry[],
   now: string,
   history: dialog.Turn[],
   preFoldTokenCount: int,
   truePostFoldTokenCount: int
+}
+
+function foldNote(at: int, result: FoldResult): string {
+  const facts = result.facts
+  let out: string[] = [`{"kind":"fold","at":${at}`]
+  transcriptsWriter.text("summary", result.summary, out)
+  out.push(`,"folded":${result.folded},"kept":${result.kept},"rounds":${facts.rounds},"tail":${facts.tail},"budget":${facts.budget}`)
+  transcriptsWriter.text("reason", facts.reason, out)
+  out.push(`,"before":${facts.before},"after":${facts.after}`)
+  transcriptsWriter.text("from", result.from, out)
+  transcriptsWriter.text("to", result.to, out)
+  transcriptsWriter.text("trigger", facts.trigger, out)
+  transcriptsWriter.text("closes", result.closes, out)
+  out.push(",\"ask\":[")
+  transcriptsWriter.parts(result.ask, out)
+  out.push("],\"results\":[")
+  for (let i = 0; i < result.results.length; i += 1) {
+    out.push(i == 0 ? "{\"id\":" : ",{\"id\":")
+    json.quote(result.results[i].id, out)
+    transcriptsWriter.text("text", result.results[i].text, out)
+    out.push("}")
+  }
+  out.push("]")
+  transcriptsWriter.text("who", facts.who, out)
+  out.push("}")
+  return out.join("")
+}
+
+function folded(kept: transcriptEntries.Kept, at: int, result: FoldResult): bool uses files, screen {
+  return transcriptsWriter.keep(kept.record, foldNote(at, result))
+}
+
+function mergeNote(at: int, entry: string): string {
+  return json.stringify({ kind: "merge", at, text: entry })
+}
+
+function merged(kept: transcriptEntries.Kept, at: int, entry: string): bool uses files, screen {
+  return transcriptsWriter.keep(kept.record, mergeNote(at, entry))
+}
+
+function recalled(mut past: transcriptEntries.Past, note: transcriptEntries.Note) {
+  if (note.kind != "fold") {
+    return
+  }
+  let replaced: Map<string, string> = new Map()
+  for (const each of note.results ?? []) {
+    replaced.set(each.id, each.text)
+  }
+  const tail = verbatimTail.withFoldedResults(past.history.slice(max(0, past.history.length - note.kept)), replaced).map(turn => verbatimTail.carried(turn))
+  const parts = foldEntries.split(note.summary)
+  past.entries.push({ from: note.from ?? "", to: note.to ?? "", text: parts.entry })
+  if (parts.now != "") {
+    past.now = parts.now
+  }
+  past.closes = note.closes ?? ""
+  past.history = [foldConversation.recapTurn(past.entries, past.now, past.closes, note.ask ?? [], note.at), ...tail]
+  past.fold = { rounds: note.rounds ?? 0, tail: note.tail ?? 0, budget: note.budget ?? 0, reason: note.reason ?? "", before: note.before ?? 0, after: note.after ?? -1, trigger: note.trigger ?? "manual", folded: (note.results ?? []).length, turnAsk: (note.ask ?? []).length > 0, who: note.who ?? "" }
+}
+
+function rejoined(mut past: transcriptEntries.Past, text: string) {
+  if (past.entries.length >= 2 && past.history.length > 0) {
+    past.entries = [{ from: past.entries[0].from, to: past.entries[1].to, text }, ...past.entries.slice(2)]
+    past.history = [{ ...past.history[0], parts: [dialog.text(foldEntries.recap(past.entries, past.now, past.closes)), ...past.history[0].parts.slice(1)] }, ...past.history.slice(1)]
+  }
 }

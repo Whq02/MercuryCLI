@@ -12,7 +12,7 @@ function row(turn: dialog.Turn): string {
     out.push(`,"at":${at}`)
   }
   out.push(",\"parts\":[")
-  conversation.parts(turn.parts, out)
+  transcriptsWriter.parts(turn.parts, out)
   out.push("]}")
   return out.join("")
 }

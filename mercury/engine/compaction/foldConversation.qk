@@ -9,8 +9,8 @@ type FoldInput = {
   carry: dialog.Turn[],
   entries: foldEntries.Entry[],
   now: string,
-  rules: conversation.Rule[],
-  asked: conversation.Asked[],
+  rules: operatorRules.Rule[],
+  asked: transcriptEntries.Asked[],
   openerAt: int,
   instructions: string,
   auto: bool,
@@ -51,7 +51,7 @@ function without(answer: string, listed: string): Checked {
   return { text: `${kept.join("\n")}${rules < 0 ? "" : answer.slice(rules)}`, dropped }
 }
 
-function turnsListed(asked: conversation.Asked[], from: int, zone: localtime.Zone): string[] {
+function turnsListed(asked: transcriptEntries.Asked[], from: int, zone: localtime.Zone): string[] {
   let lines: string[] = []
   for (const each of asked) {
     if (each.at >= from) {
@@ -141,7 +141,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const listedFrom = provisionalCut > start ? history[start].at ?? 0 : 0
   const promptText = prompts.foldPrompt(input.instructions, turnsListed(input.asked, listedFrom, input.zone))
   const instructed = input.instructions.trim() != ""
-  const s: summarise.Summariser = { target: input.target, base: { ...input.request, history: [] }, seat: input.seat, family: input.target.family, rules: conversation.block(input.rules), instructed }
+  const s: summarise.Summariser = { target: input.target, base: { ...input.request, history: [] }, seat: input.seat, family: input.target.family, rules: operatorRules.block(input.rules), instructed }
   const priorBase = meter.fixed + meter.carry + roughTokenEstimation.roughTokenCountEstimationForMessages([recapTurn(input.entries, input.now, "", [], null)])
   const summarised = foldSummary.summariseForFold(s, {
     messages: history,

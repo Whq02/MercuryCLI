@@ -31,7 +31,7 @@ function failureLine(e: foldLimits.Failed): string {
 }
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
-  const past = conversation.past(chatting.kept.record)
+  const past = transcriptReader.past(chatting.kept.record)
   const history = past.history
   if (history.length == 0) {
     return refused(chatting, foldLimits.NO_MESSAGES_TO_FOLD)
@@ -83,22 +83,22 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     return refused(chatting, line)
   }
   const now = clock.now()
-  if (!conversation.folded(chatting.kept, now, result)) {
+  if (!foldResult.folded(chatting.kept, now, result)) {
     foldStatusAndRestore.ended("", "failed", now, "the record could not be written")
     chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), now)
     return refused(chatting, "Error during compaction: the record could not be written")
   }
   const rules = result.rules
   if (rules != null) {
-    conversation.ruled(chatting.kept, now, rules)
+    operatorRules.ruled(chatting.kept, now, rules)
   }
   const merged = foldConversation.mergedEntries(chatting.target, request, result.entries, seated)
   if (merged != "") {
-    conversation.merged(chatting.kept, clock.now(), merged)
+    foldResult.merged(chatting.kept, clock.now(), merged)
   }
   foldWarningSuppression.suppressFoldWarning()
   foldStatusAndRestore.ended("", "landed", clock.now(), "")
-  chat.renewed(conversation.past(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), now)
+  chat.renewed(transcriptReader.past(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), now)
   chat.view(manualFoldDisplayText(result.folded, result.preFoldTokenCount, result.facts.after, result.kept, result.check))
   return "done"
 }

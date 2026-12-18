@@ -1,8 +1,8 @@
 function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, screen, clock {
-  const rules: conversation.Rule[] = json.parse(order) catch {
+  const rules: operatorRules.Rule[] = json.parse(order) catch {
     return "done"
   }
-  if (!conversation.ruled(chatting.kept, clock.now(), rules)) {
+  if (!operatorRules.ruled(chatting.kept, clock.now(), rules)) {
     chatting.status = 1
     return "done"
   }
@@ -11,7 +11,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
 }
 
 function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, screen {
-  const rules = conversation.past(chatting.kept.record).rules
+  const rules = transcriptReader.past(chatting.kept.record).rules
   if (!chat.popup(RulesView.request(rules))) {
     chat.show(rules.length == 0 ? "No rules yet.\n" : `${rules.map(rule => prompts.ruleLine(rule.text, rule.said)).join("\n")}\n`)
   }

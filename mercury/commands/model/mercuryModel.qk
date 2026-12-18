@@ -294,7 +294,7 @@ function switched(chatting: chat.Chatting) uses files, shell, secrets {
 }
 
 function applySelection(now: Held, mut chatting: chat.Chatting, value: string, id: string, door: string | null) uses files, shell, screen, clock, secrets {
-  const applied = pickerApply.applyLocally(chatting, value, pickerRows.pickLabelOf(now.options, id), { flip: false, door }, conversation.history(chatting.kept.record), clock.now())
+  const applied = pickerApply.applyLocally(chatting, value, pickerRows.pickLabelOf(now.options, id), { flip: false, door }, transcriptReader.history(chatting.kept.record), clock.now())
   if (applied.refused) {
     say(applied.words)
     return
@@ -336,7 +336,7 @@ function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: 
   const from = pickerApply.seatOf(chatting)
   const probe = modelTransition.settleModelSelection(from, id, false, "idle")
   if (probe.kind == "applied") {
-    const plan = transitionPreview.previewForSelection(conversation.history(chatting.kept.record), from.engineModel, id, clock.now())
+    const plan = transitionPreview.previewForSelection(transcriptReader.history(chatting.kept.record), from.engineModel, id, clock.now())
     if (plan.needsChoice) {
       confirming({ value: id, id, plan, refreshed: false, door })
       return "done"
@@ -358,7 +358,7 @@ function handleEffort(now: Held, mut chatting: chat.Chatting, mode: string) uses
 }
 
 function confirmed(now: Held, confirm: Confirm, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
-  const verdict = transitionPreview.reconfirmTransitionPlan(confirm.plan, conversation.history(chatting.kept.record), clock.now())
+  const verdict = transitionPreview.reconfirmTransitionPlan(confirm.plan, transcriptReader.history(chatting.kept.record), clock.now())
   const fresh = verdict.freshPlan
   if (!verdict.ok && fresh != null) {
     confirming({ ...confirm, plan: fresh, refreshed: true })

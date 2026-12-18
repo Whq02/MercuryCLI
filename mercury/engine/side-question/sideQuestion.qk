@@ -20,7 +20,7 @@ function textOf(reply: dialog.Reply): string {
 function ask(target: route.Target, request: dialog.Request, refusal: string, maxTurns: int, rules: string): Answered uses files, shell, screen, network, clock, random, secrets {
   let asking = request
   const before = asking.history.length
-  let reply = await spawn sent(target, conversation.tailed(asking, rules))
+  let reply = await spawn sent(target, operatorRules.tailed(asking, rules))
   for (let turn = 1; turn < maxTurns && reply.fault == null && !chat.stopped(); turn += 1) {
     let refused: dialog.Part[] = []
     for (const part of reply.parts) {
@@ -33,7 +33,7 @@ function ask(target: route.Target, request: dialog.Request, refusal: string, max
     }
     asking.history.push({ role: "assistant", parts: reply.parts })
     asking.history.push({ role: "user", parts: refused })
-    reply = await spawn sent(target, conversation.tailed(asking, rules))
+    reply = await spawn sent(target, operatorRules.tailed(asking, rules))
   }
   return { text: textOf(reply), reply, asked: asking.history.slice(before) }
 }

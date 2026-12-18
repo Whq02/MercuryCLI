@@ -1,0 +1,50 @@
+function run(target: route.Target, selector: string, allowed: bool, mut kept: transcriptEntries.Kept, line: string, given: dialog.Part[]): transcriptEntries.Kept | null uses files, shell, screen, network, clock, random, secrets {
+  const found = transcriptReader.read(kept.record)
+  if (found == null) {
+    return null
+  }
+  if (found.begun != "") {
+    chat.say("another turn is in progress")
+    return null
+  }
+  const turn = found.turn + 1
+  let out: string[] = [`{"kind":"begin","turn":${turn}`]
+  transcriptsWriter.text("build", files.build(), out)
+  transcriptsWriter.text("setting", kept.setting, out)
+  transcriptsWriter.text("line", line, out)
+  out.push(",\"parts\":[")
+  transcriptsWriter.parts(given, out)
+  out.push("]")
+  if (kept.effort != "") {
+    transcriptsWriter.text("effort", kept.effort, out)
+  }
+  out.push("}")
+  const begun = out.join("")
+  if (!transcriptsWriter.keep(kept.record, begun)) {
+    return null
+  }
+  return pick(target, selector, allowed, kept, found.text, begun, turn, line)
+}
+
+function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptEntries.Kept, before: string, begun: string, turn: int, line: string): transcriptEntries.Kept | null uses files, shell, screen, network, clock, random, secrets {
+  try {
+    const job = spawn chat.turn(target, selector, allowed, before, begun) record `${kept.record}.turn`
+    const ended = await job
+    const note: transcriptEntries.Note = json.parse(ended.slice(ended.lastIndexOf("\n") + 1))
+    if (note.kind != "end" || !transcriptsWriter.keep(kept.record, ended) || !transcriptsWriter.clear(kept.record)) {
+      return null
+    }
+    kept.status = note.status
+    kept.last = line
+    return kept
+  } catch (e: Interrupted) {
+    const moved = transcriptsWriter.aside(`${kept.record}.turn`, `${turn}`) catch (f) {
+      chat.say("cannot open the record")
+      return null
+    }
+    return transcriptsWriter.lose(kept, turn, line, `Turn ${turn} was interrupted at ${e.door}.${e.call}: its outcome is unknown and it was not repeated. Its record is kept as ${moved}.`)
+  } catch (e: json.BadJson | json.Mismatch) {
+    chat.say(`record: ${kept.record} is damaged`)
+    return null
+  }
+}

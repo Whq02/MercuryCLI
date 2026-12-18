@@ -14,7 +14,7 @@ function projected(history: dialog.Turn[]): dialog.Turn[] {
 function runSummarization(s: Summariser, messages: dialog.Turn[], asked: dialog.Turn[], estTokens: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
   const asking: dialog.Request = { ...s.base, history: [...projected(messages), ...asked], querySource: "compact", skipCacheWrite: true }
   foldBound.armFoldBound(s.seat, s.family, estTokens, clock.now())
-  const reply = await spawn sent(s.target, conversation.tailed(asking, s.rules))
+  const reply = await spawn sent(s.target, operatorRules.tailed(asking, s.rules))
   if (foldBound.hitDeadline(s.seat)) {
     fail foldLimits.Failed { message: foldBound.ERROR_MESSAGE_FOLD_TIMEOUT, cause: "error" }
   }

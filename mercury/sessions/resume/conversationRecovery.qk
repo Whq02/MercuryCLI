@@ -1,0 +1,56 @@
+function open(target: route.Target, selector: string, allowed: bool, record: string, setting: string): transcriptEntries.Kept | null uses files, shell, screen, network, clock, random, secrets {
+  const found = transcriptReader.read(record)
+  if (found == null) {
+    return null
+  }
+  const kept: transcriptEntries.Kept = { record: record, setting: setting, status: found.status, last: found.last, effort: "" }
+  const path = `${record}.turn`
+  const present = transcriptsWriter.entries(path) catch (e) {
+    chat.say("cannot open the record")
+    return null
+  }
+  const exists = present.has(path.slice(transcriptsWriter.separator(path) + 1))
+  if (found.begun == "" && !exists) {
+    return kept
+  }
+  let job = false
+  if (exists) {
+    const other = files.notes(path) catch (e) {
+      chat.say("cannot open the record")
+      return null
+    }
+    job = other == null
+    if (other != null && (found.begun == "" || (other != "" && other != "{\"kind\":\"acp\"}\n"))) {
+      chat.say(`cannot open the record: ${path} is not a turn journal`)
+      return null
+    }
+    if (found.begun == "") {
+      const saved = transcriptsWriter.aside(path, `${found.turn}`) catch (e) {
+        chat.say("cannot open the record")
+        return null
+      }
+      chat.say(`The previous turn's record is kept as ${saved}.`)
+      return kept
+    }
+  }
+  const note: transcriptEntries.Note = json.parse(found.begun) catch (e) {
+    chat.say(`record: ${record} is damaged`)
+    return null
+  }
+  if (note.kind != "begin") {
+    return null
+  }
+  if (job && note.build == files.build() && note.setting == setting) {
+    return startTurn.pick(target, selector, allowed, kept, found.text.slice(0, found.start), found.begun, note.turn, note.line)
+  }
+  let moved = ""
+  try {
+    moved = transcriptsWriter.aside(`${record}.turn`, `${note.turn}`)
+  } catch (e: NotFound) {
+    return transcriptsWriter.lose(kept, note.turn, note.line, `Turn ${note.turn} was in flight when this chat stopped. Its journal is missing. It was interrupted: its outcome is unknown and it was not repeated.`)
+  } catch (e: Denied) {
+    chat.say("cannot open the record")
+    return null
+  }
+  return transcriptsWriter.lose(kept, note.turn, note.line, `Turn ${note.turn} was in flight when this chat stopped, under another build of mercury or other options. It was interrupted: its outcome is unknown and it was not repeated. Its record is kept as ${moved}.`)
+}

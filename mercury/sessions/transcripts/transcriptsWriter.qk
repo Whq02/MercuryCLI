@@ -1,0 +1,141 @@
+function keep(record: string, line: string): bool uses files, screen {
+  files.note(record, line) catch (e) {
+    chat.say("cannot write the record")
+    return false
+  }
+  return true
+}
+
+function clear(record: string): bool uses files, screen {
+  try {
+    files.remove(`${record}.turn`)
+  } catch (e: NotFound) {
+    return true
+  } catch (e: Denied) {
+    chat.say("cannot write the record")
+    return false
+  }
+  return true
+}
+
+function lose(mut kept: transcriptEntries.Kept, turn: int, line: string, why: string): transcriptEntries.Kept | null uses files, screen {
+  let out: string[] = [`{"kind":"lost","turn":${turn}`]
+  text("line", line, out)
+  out.push("}")
+  if (!keep(kept.record, out.join(""))) {
+    return null
+  }
+  chat.say(why)
+  kept.status = 1
+  kept.last = line
+  return kept
+}
+
+function cleared(kept: transcriptEntries.Kept, at: int): bool uses files, screen {
+  return keep(kept.record, `{"kind":"clear","at":${at}}`)
+}
+
+function titled(kept: transcriptEntries.Kept, at: int, title: string): bool uses files, screen {
+  let out: string[] = [`{"kind":"title","at":${at}`]
+  text("title", title, out)
+  out.push("}")
+  return keep(kept.record, out.join(""))
+}
+
+function separator(path: string): int uses files {
+  const slash = path.lastIndexOf("/")
+  return files.system() == "windows" ? Math.max(slash, path.lastIndexOf("\\")) : slash
+}
+
+function entries(path: string): Map<string, bool> uses files fails NotFound | Denied {
+  const cut = separator(path)
+  const folder = cut < 0 ? "." : path.slice(0, cut + 1)
+  let taken: Map<string, bool> = new Map()
+  for (const entry of files.list(folder)) {
+    taken.set(entry.name, true)
+  }
+  return taken
+}
+
+function aside(path: string, suffix: string): string uses files fails NotFound | Denied {
+  const cut = separator(path)
+  const base = path.slice(cut + 1)
+  const taken = entries(path)
+  let name = `${base}.${suffix}`
+  let n = 1
+  while (taken.has(name)) {
+    n += 1
+    name = `${base}.${suffix}-${n}`
+  }
+  const moved = cut < 0 ? name : `${path.slice(0, cut + 1)}${name}`
+  files.rename(path, moved)
+  return moved
+}
+
+function partNote(turn: int, turns: dialog.Turn[], user: int, model: int): string {
+  let out: string[] = [`{"kind":"part","turn":${turn},"user":${user},"model":${model},"turns":[`]
+  turned(turns, out)
+  out.push("]}")
+  return out.join("")
+}
+
+function ended(turn: int, status: int, turns: dialog.Turn[], user: int, model: int): string {
+  let out: string[] = [`{"kind":"end","turn":${turn},"status":${status},"user":${user},"model":${model},"turns":[`]
+  turned(turns, out)
+  out.push("]}")
+  return out.join("")
+}
+
+function turned(turns: dialog.Turn[], mut out: string[]) {
+  for (let i = 0; i < turns.length; i += 1) {
+    out.push(i == 0 ? "{" : ",{")
+    out.push("\"role\":")
+    json.quote(turns[i].role, out)
+    out.push(",\"parts\":[")
+    parts(turns[i].parts, out)
+    out.push("]")
+    const at = turns[i].at
+    if (at != null) {
+      out.push(`,"at":${at}`)
+    }
+    const usage = turns[i].usage
+    if (usage != null) {
+      out.push(`,"usage":{"input":${usage.input},"output":${usage.output},"cached":${usage.cached},"reasoning":${usage.reasoning},"total":${usage.total},"written":${usage.written}}`)
+    }
+    out.push("}")
+  }
+}
+
+function parts(given: dialog.Part[], mut out: string[]) {
+  for (let i = 0; i < given.length; i += 1) {
+    const p = given[i]
+    out.push(i == 0 ? "{\"kind\":" : ",{\"kind\":")
+    json.quote(p.kind, out)
+    switch (p.kind) {
+      case "text":
+        text("id", p.id, out)
+        text("text", p.text, out)
+      case "thinking":
+        text("id", p.id, out)
+        text("binding", p.binding, out)
+        text("text", p.text, out)
+      case "call":
+        text("id", p.id, out)
+        text("name", p.name, out)
+        text("text", p.text, out)
+      case "result":
+        text("id", p.id, out)
+        text("text", p.text, out)
+        out.push(p.failed ? ",\"failed\":true" : ",\"failed\":false")
+      case "image":
+        text("media", p.media, out)
+        text("data", p.data, out)
+    }
+    out.push("}")
+  }
+}
+
+function text(name: string, value: string, mut out: string[]) {
+  out.push(`,"${name}":`)
+  json.quote(value, out)
+}

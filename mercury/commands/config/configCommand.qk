@@ -1,7 +1,7 @@
 function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, shell, secrets, memory {
   const model = chatting.target.model
   const route = chatting.target.family
-  const past = conversation.past(chatting.kept.record)
+  const past = transcriptReader.past(chatting.kept.record)
   return {
     model,
     route,

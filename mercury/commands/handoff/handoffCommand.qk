@@ -44,12 +44,12 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
     chat.note(NOTHING_ASKED)
     return "done"
   }
-  const past = conversation.past(record)
+  const past = transcriptReader.past(record)
   const history = past.history
   chat.working(WRITING_THE_NOTE, clock.now())
   const request = chat.offered(chatting)
   const ask: dialog.Turn = { role: "user", parts: [dialog.text(prompts.HANDOFF_ASK)] }
-  const rules = conversation.block(past.rules)
+  const rules = operatorRules.block(past.rules)
   const asking: dialog.Request = { ...request, history: [...history, ask], effort: modelEffort.resolveEffortTruth(chatting.target, "low").wire, querySource: "side_question", skipCacheWrite: true }
   const first = sideQuestion.ask(chatting.target, asking, prompts.HANDOFF_TOOLS, HANDOFF_TURNS, rules)
   if (chat.stopped()) {
