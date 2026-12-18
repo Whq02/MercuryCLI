@@ -28,7 +28,7 @@ const OPTIONS: commandLine.Option[] = [
   { flags: "--mode <mode>", words: "Permission mode: default: asks before each action no rule already allows; dontAsk: never asks, what would have asked is refused; implement: file edits inside the project go ahead without asking; sovereign: no prompts at all, a deny rule still refuses; flow: everything runs except sudo, git push and history rewrites, publishing and deploying, and writes outside the project (the temp folders and this run's own scratch aside), which ask; apollo: the pre-flight interview, then one build on its own (apollo requires the cockpit or a host serving the session over quicksilver runner; quicksilver run alone refuses it)", choices: ["default", "dontAsk", "implement", "sovereign", "flow", "apollo"], waits: "permissions/rules" },
   { flags: "-c, --continue", words: "Continue the most recent conversation" },
   { flags: "-r, --resume [value]", words: "Resume a conversation (session id, title, or picker)" },
-  { flags: "--fork", words: "Fork to a new session id on resume", waits: "sessions/resume" },
+  { flags: "--fork", words: "Fork to a new session id on resume" },
   { flags: "--pr [value]", words: "Resume the session for a PR", waits: "sessions/resume" },
   { flags: "--draft <text>", words: "Prefill the input buffer", hidden: true, waits: "boot/earlyInput" },
   { flags: "--ephemeral", words: "Keep nothing of the run: no transcript, no lineage row, no note for the next session, no journal line", waits: "daemon/runner/runLaunch" },

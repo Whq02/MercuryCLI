@@ -561,3 +561,19 @@ function recordFileHistorySnapshot(messageId: string, snapshot: json.Value, upda
   out.push(`,"snapshot":${json.stringify(snapshot)},"update":${update ? "true" : "false"}}`)
   kept(record, out.join(""))
 }
+
+function forkRecord(record: string, sessionId: string): string | null uses files, shell {
+  const from = transcriptsPaths.sessionIdOf(record)
+  const path = transcriptsPaths.getTranscriptPathForSession(sessionId)
+  if (from == null || path == null) {
+    return null
+  }
+  const text = files.read(record) catch {
+    return null
+  }
+  files.write(path, text.split(`"sessionId":"${from}"`).join(`"sessionId":"${sessionId}"`)) catch {
+    return null
+  }
+  files.chmod(path, 0o600) catch { }
+  return path
+}
