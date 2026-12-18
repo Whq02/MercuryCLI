@@ -80,10 +80,16 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
     }
     let said: string[] = []
     let shown: string[] = []
+    let apart: string[] = []
     for (const part of turn.parts) {
       switch (part.kind) {
         case "text":
-          said.push(part.text)
+          const attachment = part.attachment ?? ""
+          if (attachment != "" && attachment != "user_context") {
+            apart.push(part.text)
+          } else {
+            said.push(part.text)
+          }
         case "image":
           if (part.data == "" || !known(MEDIA, part.media)) {
             return null
@@ -135,6 +141,12 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
         out.push("]")
       }
       out.push("}")
+    }
+    for (const text of apart) {
+      out.push(`${gap}{"role":"user","content":`)
+      json.quote(text, out)
+      out.push("}")
+      gap = ","
     }
   }
   out.push("]")
