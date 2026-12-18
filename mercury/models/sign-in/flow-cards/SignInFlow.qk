@@ -41,6 +41,14 @@ type CopyAsk = { text: string, what: string, again: bool }
 
 type Landed = { label: string, shadow: string }
 
+type HostAfter = { run: bool, closeWith: string }
+
+type HostStep = { flow: Flow, card: compatCardWords.HostCardState | null, after: HostAfter }
+
+type HostPress = { flow: Flow, card: compatCardWords.HostCardState | null, pressed: settingsPopup.Pressed }
+
+type EndpointPress = { flow: Flow, step: string, pressed: settingsPopup.Pressed }
+
 type RunWait = { phase: string, code: string, url: string, expiresAt: int, note: string }
 
 type Wanted = { way: string, id: string, name: string, key: string, plan: string }
@@ -370,6 +378,61 @@ door function copyShot(): CopySaid {
 
 let landedAs: Landed = { label: "", shadow: "" }
 
+let hostCard: compatCardWords.HostCardState | null = null
+let endpointStep = "action"
+
+door function hostShot(): compatCardWords.HostCardState | null {
+  return hostCard
+}
+
+function applyHost(f: Flow, move: compatCardWords.HostCardMove): HostStep {
+  const idle: Flow = { ...f, running: false, level: "idle", field: "", note: "", leg: 0 }
+  if (move.back) {
+    return { flow: idle, card: null, after: { run: false, closeWith: "" } }
+  }
+  const done = move.done
+  if (done != null && !done.ok) {
+    return { flow: idle, card: null, after: { run: false, closeWith: done.receipt } }
+  }
+  if (done != null) {
+    return { flow: { ...f, running: false, level: "receipt", receipt: done.receipt, changed: done.receipt, field: "", note: "" }, card: null, after: { run: false, closeWith: "" } }
+  }
+  const state = move.state
+  const picks = compatCardWords.hostAddressRows(state.host)
+  let at = 0
+  for (let i = 0; i < picks.length; i += 1) {
+    if (picks[i][1] == state.address) {
+      at = i
+    }
+  }
+  const shown: Flow = { ...f, running: move.next == "store", level: "host", field: move.draft, leg: compatCardWords.hostCardPicksAddress(state) ? at : 0 }
+  if (move.next == "store") {
+    return { flow: shown, card: state, after: { run: true, closeWith: "" } }
+  }
+  const page = compatCardWords.hostCardKeyPage(state)
+  if (page != "") {
+    return { flow: { ...shown, page, opened: "" }, card: { ...state, page: "asked" }, after: { run: false, closeWith: "" } }
+  }
+  return { flow: shown, card: state, after: { run: false, closeWith: "" } }
+}
+
+door function hostApplied(move: compatCardWords.HostCardMove): HostAfter {
+  const step = applyHost(flow, move)
+  flow = step.flow
+  hostCard = step.card
+  return step.after
+}
+
+door function endpointEnded(ok: bool, receipt: string, accounts: Map<string, AccountView>): string {
+  flow = { ...flow, running: false, accounts }
+  if (ok) {
+    flow = { ...flow, level: "receipt", receipt, changed: receipt, field: "", note: "" }
+    return ""
+  }
+  flow = { ...flow, level: "idle", field: "", note: "", leg: 0 }
+  return receipt
+}
+
 door function anthropicLanded(label: string, shadow: string) {
   landedAs = { label, shadow }
 }
@@ -410,11 +473,11 @@ door function asked(): Asked {
 
 door function wanted(): Wanted {
   const held = flow.pending == "key" ? anthropicHeld : ""
-  const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.name, key: held != "" ? held : flow.pending == "key" || flow.pending == "stored" || flow.pending == "client" || flow.pending == "add" ? flow.field : "", plan: held != "" ? flow.field : flow.pending == "client" ? guide.clientId : flow.way }
+  const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.name, key: held != "" ? held : flow.pending == "key" || flow.pending == "stored" || flow.pending == "client" || flow.pending == "add" || flow.pending == "host-submit" || flow.pending == "endpoint-key" ? flow.field : "", plan: held != "" ? flow.field : flow.pending == "client" ? guide.clientId : flow.way }
   if (flow.pending == "key") {
     anthropicHeld = ""
   }
-  if (want.way == "stored") {
+  if (want.way == "stored" || want.way == "host-run" || want.way == "endpoint-key" || want.way == "endpoint-remove") {
     flow = { ...flow, pending: "", running: true }
     return want
   }
@@ -558,7 +621,7 @@ door function shot(): Shot {
 }
 
 door function pointed(index: int): bool {
-  const rows = flow.level == "idle" ? shownRows(flow.filter).length : flow.level == "legs" ? armsOf(flow.name).length : flow.level == "region" ? 2 : flow.level == "account" ? choices(flow.accounts.get(flow.name)).length : 0
+  const rows = flow.level == "idle" ? shownRows(flow.filter).length : flow.level == "legs" ? armsOf(flow.name).length : flow.level == "region" ? 2 : flow.level == "account" ? choices(flow.accounts.get(flow.name)).length : flow.level == "endpoint" && endpointStep != "key" ? 2 : flow.level == "host" ? hostPicksOf(hostCard).length : 0
   if (index < 0 || index >= rows) {
     return false
   }
@@ -569,6 +632,95 @@ door function pointed(index: int): bool {
     flow = { ...flow, leg: index, armed: index == was ? flow.armed : "" }
   }
   return was == index
+}
+
+function hostPicksOf(card: compatCardWords.HostCardState | null): string[][] {
+  if (card == null) {
+    return []
+  }
+  return compatCardWords.hostCardPicksAddress(card) ? compatCardWords.hostAddressRows(card.host) : card.step == "confirm" ? compatCardWords.UNNAMED_CONFIRM_ROWS : []
+}
+
+function hostMoveOf(f: Flow, move: compatCardWords.HostCardMove): HostPress {
+  const step = applyHost(f, move)
+  if (step.after.run) {
+    return { flow: { ...step.flow, running: false, pending: "host-run" }, card: step.card, pressed: { position: 0, run: START_LINE } }
+  }
+  if (step.after.closeWith != "") {
+    return { flow: { ...step.flow, changed: step.after.closeWith }, card: step.card, pressed: { position: 0, close: true, run: CLOSE_LINE } }
+  }
+  return { flow: step.flow, card: step.card, pressed: pageRun(step.flow.page) }
+}
+
+function hostPress(f: Flow, card: compatCardWords.HostCardState | null, key: keys.Key, typed: string, erase: bool): HostPress {
+  const still: HostPress = { flow: f, card, pressed: { position: 0 } }
+  if (card == null || f.pending != "" || f.running) {
+    return still
+  }
+  if (key.name == "escape") {
+    return card.step == "storing" ? still : hostMoveOf(f, compatCardWords.hostCardBack(card))
+  }
+  const picks = hostPicksOf(card)
+  if (picks.length > 0) {
+    if (key.name == "enter") {
+      const value = picks[max(0, min(f.leg, picks.length - 1))][1]
+      return hostMoveOf(f, card.step == "confirm" ? compatCardWords.hostCardConfirm(card, value) : compatCardWords.hostCardChoose(card, value))
+    }
+    return { ...still, flow: { ...f, leg: stepped(f.leg, picks.length, key, picks.length) } }
+  }
+  if (card.step == "storing") {
+    return still
+  }
+  if (key.name == "enter") {
+    const guard = card.step == "key" ? keyPasteGuards.keyPasteGuardNote(f.field, `the key for ${card.host.label}`, null) : null
+    if (guard != null) {
+      return { ...still, card: { ...card, note: guard } }
+    }
+    return { flow: { ...f, pending: "host-submit" }, card, pressed: { position: 0, run: START_LINE } }
+  }
+  if (erase || typed != "") {
+    return { ...still, flow: { ...f, field: erase ? f.field.slice(0, grapheme.previous(f.field, f.field.length)) : f.field + typed } }
+  }
+  return still
+}
+
+function endpointPress(f: Flow, step: string, key: keys.Key, typed: string, erase: bool): EndpointPress {
+  const still: EndpointPress = { flow: f, step, pressed: { position: 0 } }
+  if (f.pending != "" || f.running) {
+    return still
+  }
+  const name = f.name.slice(7)
+  if (step == "key") {
+    if (key.name == "escape") {
+      return { flow: { ...f, field: "", note: "", leg: 0 }, step: "action", pressed: { position: 0 } }
+    }
+    if (key.name == "enter") {
+      if (f.field.trim() == "") {
+        return still
+      }
+      const guard = keyPasteGuards.keyPasteGuardNote(f.field, `the key for endpoint ${name}`, null)
+      if (guard != null) {
+        return { ...still, flow: { ...f, note: guard } }
+      }
+      return { flow: { ...f, pending: "endpoint-key", note: "" }, step, pressed: { position: 0, run: START_LINE } }
+    }
+    if (erase || typed != "") {
+      return { ...still, flow: { ...f, field: erase ? f.field.slice(0, grapheme.previous(f.field, f.field.length)) : f.field + typed } }
+    }
+    return still
+  }
+  const rows = step == "remove" ? compatCardWords.ENDPOINT_REMOVE_ROWS : compatCardWords.ENDPOINT_ACTION_ROWS
+  if (key.name == "escape") {
+    return step == "remove" ? { flow: { ...f, leg: 0 }, step: "action", pressed: { position: 0 } } : { flow: { ...f, level: "idle", field: "", note: "", leg: 0 }, step, pressed: { position: 0 } }
+  }
+  if (key.name == "enter") {
+    const value = rows[max(0, min(f.leg, rows.length - 1))][1]
+    if (step == "remove") {
+      return value == "remove" ? { flow: { ...f, pending: "endpoint-remove", note: "" }, step, pressed: { position: 0, run: START_LINE } } : { flow: { ...f, leg: 0 }, step: "action", pressed: { position: 0 } }
+    }
+    return { flow: { ...f, leg: 0, field: "", note: "" }, step: value == "remove" ? "remove" : "key", pressed: { position: 0 } }
+  }
+  return { ...still, flow: { ...f, leg: stepped(f.leg, rows.length, key, rows.length) } }
 }
 
 function clicked(index: int, now: int): string {
@@ -603,6 +755,17 @@ door function pressed(key: keys.Key, capacity: int, header: int, now: int): sett
         if (row.value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE) {
           adding = compatCardWords.ADD_ENDPOINT_START
           flow = { ...flow, name: row.value, id: row.id, leg: 0, way: "", field: "", note: "", armed: "", level: "add", page: "", opened: "" }
+          return { position: 0 }
+        }
+        const compat = row.value.startsWith("compat/") && slotOf(row.value) == "" ? row.value.slice(7) : ""
+        if (compat != "" && compatCardWords.compatCardHostOf(compat) != null) {
+          flow = { ...flow, name: row.value, id: row.id, leg: 0, way: "", field: "", note: "", armed: "", level: "host", page: "", opened: "", pending: "host-start" }
+          hostCard = null
+          return { position: 0, run: START_LINE }
+        }
+        if (compat != "" && loginFamilyRows.heldEndpoints().user.includes(compat)) {
+          endpointStep = "action"
+          flow = { ...flow, name: row.value, id: row.id, leg: 0, way: "", field: "", note: "", armed: "", level: "endpoint", page: "", opened: "" }
           return { position: 0 }
         }
         const level = flow.accounts.get(row.value) != null ? "account" : armsOf(row.value).length > 0 ? "legs" : slotOf(row.value) != "" ? "slot" : "key"
@@ -783,6 +946,18 @@ door function pressed(key: keys.Key, capacity: int, header: int, now: int): sett
       flow.field = erase ? flow.field.slice(0, grapheme.previous(flow.field, flow.field.length)) : flow.field + typed
     }
     return { position: 0 }
+  }
+  if (flow.level == "host") {
+    const out = hostPress(flow, hostCard, key, typed, erase)
+    flow = out.flow
+    hostCard = out.card
+    return out.pressed
+  }
+  if (flow.level == "endpoint") {
+    const out = endpointPress(flow, endpointStep, key, typed, erase)
+    flow = out.flow
+    endpointStep = out.step
+    return out.pressed
   }
   if (flow.level == "add") {
     if (adding.step == "reading" || adding.step == "writing" || flow.pending != "") {
@@ -1342,6 +1517,99 @@ function openaiShown(view: Shot, compact: bool, deviceHint: string): string[] {
   return view.lines.slice(1).filter(said => said != openaiLogin.OPENAI_BROWSER_WORDS && said != openaiLogin.OPENAI_VISIT_WORDS && said != openaiLogin.OPENAI_DEVICE_CODE_WORDS && (deviceHint == "" || said != deviceHint))
 }
 
+function joined(mut rows: string[], blocks: string[][], compact: bool) {
+  for (let i = 0; i < blocks.length; i += 1) {
+    if (i > 0 && !compact) {
+      rows.push("")
+    }
+    for (const row of blocks[i]) {
+      rows.push(row)
+    }
+  }
+}
+
+function pickRows(picks: string[][], leg: int, width: int, pad: string, chosen: string): string[] {
+  let out: string[] = []
+  for (let i = 0; i < picks.length; i += 1) {
+    out.push(clickable(pad + selectRow(`${i + 1}. ${picks[i][0]}${picks[i][1] == chosen ? " \u{2713}" : ""}`, i == leg, width), i))
+  }
+  return out
+}
+
+function hostCardRows(mut rows: string[], view: Shot, inner: int, compact: bool, tok: mercuryTokens.Tokens) {
+  const held = hostShot()
+  if (held == null) {
+    return
+  }
+  const state: compatCardWords.HostCardState = { ...held, page: view.opened != "" && view.opened == held.host.keyPage ? "opened" : held.page }
+  const pad = compact ? "" : " "
+  const width = compact ? inner : inner - 2
+  let blocks: string[][] = []
+  for (const line of compatCardWords.hostCardLines(state)) {
+    let block: string[] = []
+    plainWrapped(block, line, width, pad)
+    blocks.push(block)
+  }
+  const picks = hostPicksOf(held)
+  if (picks.length > 0) {
+    blocks.push(pickRows(picks, view.leg, width, pad, ""))
+  }
+  const prompt = compatCardWords.hostCardPrompt(state)
+  if (prompt != "") {
+    blocks.push([pad + keyField(prompt, state.step == "key" ? repeat("*", view.typed.length).join("") : view.typed, width, !view.running)])
+  }
+  if (state.note != "") {
+    let block: string[] = []
+    wrapped(block, state.note, width, pad, tok.warning)
+    blocks.push(block)
+  }
+  if (!compact) {
+    blocks.push([pad + color.paint(KEY_CARD_BACK, tok.textMuted)])
+  }
+  joined(rows, blocks, compact)
+}
+
+door function endpointShot(): string {
+  return endpointStep
+}
+
+function endpointCardRows(mut rows: string[], view: Shot, inner: int, compact: bool, tok: mercuryTokens.Tokens) {
+  const name = view.name.slice(7)
+  const step = endpointShot()
+  const pad = compact ? "" : " "
+  const width = compact ? inner : inner - 2
+  let blocks: string[][] = []
+  if (step == "key") {
+    blocks.push([pad + `Endpoint ${name} \u{2014} API key`])
+    if (!compact) {
+      const env = compatAccounts.compatKeyEnvName(name) catch {
+        ""
+      }
+      let block: string[] = []
+      plainWrapped(block, `Stored for this endpoint only, auth-scoped (mode 600). ${env} wins over the store.`, width, pad)
+      blocks.push(block)
+    }
+    blocks.push([pad + keyField("Key: ", repeat("*", view.typed.length).join(""), width, !view.running)])
+    if (view.running) {
+      blocks.push([pad + color.paint("Storing the key and reading the model list\u{2026}", tok.textMuted)])
+    }
+  } else {
+    let head: string[] = []
+    plainWrapped(head, step == "remove" ? loginFamilyRows.heldEndpoints().removeLines.get(name) ?? "" : `Endpoint ${name}`, width, pad)
+    blocks.push(head)
+    blocks.push(pickRows(step == "remove" ? compatCardWords.ENDPOINT_REMOVE_ROWS : compatCardWords.ENDPOINT_ACTION_ROWS, view.leg, width, pad, step == "remove" ? "remove" : ""))
+  }
+  if (view.note != "") {
+    let block: string[] = []
+    wrapped(block, view.note, width, pad, tok.warning)
+    blocks.push(block)
+  }
+  if (step == "key" && !compact) {
+    blocks.push([pad + color.paint(KEY_CARD_BACK, tok.textMuted)])
+  }
+  joined(rows, blocks, compact)
+}
+
 function anthropicCard(mut rows: string[], view: Shot, inner: int, compact: bool, now: int, tok: mercuryTokens.Tokens) {
   let blocks: string[][] = []
   if (view.running && view.offered == "") {
@@ -1538,6 +1806,14 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
   if (view.level == "key") {
     keyCard(rows, view, inner, geometry.compact, tok)
     return { rows, line: "", hint: KEY_CARD_HINT }
+  }
+  if (view.level == "host") {
+    hostCardRows(rows, view, inner, geometry.compact, tok)
+    return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
+  }
+  if (view.level == "endpoint") {
+    endpointCardRows(rows, view, inner, geometry.compact, tok)
+    return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
   }
   if (view.level == "add") {
     const state = addShot()

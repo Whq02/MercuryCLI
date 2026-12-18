@@ -196,7 +196,21 @@ function hostOf(baseUrl: string): string {
   return standard ? at.host : `${at.host}:${at.port}`
 }
 
+function compatEndpointPodTerminated(endpoint: compatEndpoints.CompatEndpoint): bool uses files, shell {
+  const pod = endpoint.hostPodId
+  if (pod == null || pod == "") {
+    return false
+  }
+  const record = hostStore.readHostRecord(pod) catch {
+    return false
+  }
+  return record == null
+}
+
 function compatCatalogueStatusWords(endpoint: compatEndpoints.CompatEndpoint): string uses files, shell, clock, random, screen, secrets {
+  if (compatEndpointPodTerminated(endpoint)) {
+    return `${endpoint.label} \u{b7} pod terminated \u{2014} /llmhost rents again`
+  }
   const snapshot = cachedCompatCatalogue(endpoint)
   const error = snapshot?.error
   if (endpoint.builtIn ?? false) {

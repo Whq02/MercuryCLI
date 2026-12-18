@@ -3,6 +3,8 @@ const ADD_ENDPOINT_TITLE = "Add an OpenAI-compatible endpoint"
 
 type LoginFamilyRow = { label: string, value: string, id: string }
 
+type EndpointsHeld = { rows: LoginFamilyRow[], named: string[], user: string[], removeLines: Map<string, string> }
+
 const SIGN_IN_LATER_VALUE = "later"
 const SIGN_IN_LATER_LABEL = "Sign in later to look around. The agent needs a sign-in or a local model (/localsetup)."
 
@@ -65,10 +67,50 @@ function localeOrder(a: string, b: string): int {
   return i < a.length ? 1 : j < b.length ? -1 : 0
 }
 
-function hostRows(): LoginFamilyRow[] {
+function configuredEndpoints(): compatEndpoints.CompatEndpoint[] uses files, shell, secrets {
+  const configured = compatAccounts.configuredCompatEndpoints() catch {
+    return []
+  }
+  return configured
+}
+
+let endpointsHeld: EndpointsHeld = { rows: [], named: [], user: [], removeLines: new Map() }
+
+door function heldEndpoints(): EndpointsHeld {
+  return endpointsHeld
+}
+
+door function holdEndpoints(held: EndpointsHeld) {
+  endpointsHeld = held
+}
+
+function refreshEndpoints() uses files, shell, clock, random, screen, secrets {
+  let held: EndpointsHeld = { rows: [], named: [], user: [], removeLines: new Map() }
+  for (const endpoint of configuredEndpoints()) {
+    if (!endpoint.named) {
+      continue
+    }
+    held.named.push(endpoint.name)
+    if (endpoint.builtIn ?? false) {
+      continue
+    }
+    held.user.push(endpoint.name)
+    held.removeLines.set(endpoint.name, compatCardWords.endpointRemoveLine(endpoint.name))
+    if (keyHost.keyHostById(endpoint.name)?.addressIsYours ?? false) {
+      continue
+    }
+    const silent = compatCatalogue.cachedCompatCatalogue(endpoint)?.error != null || compatCatalogue.compatEndpointPodTerminated(endpoint)
+    held.rows.push({ label: `${endpoint.label} (${endpoint.name}) \u{2014} ${silent ? "server is not answering \u{b7} retry or remove in /model" : "endpoint API key"}`, value: `compat/${endpoint.name}`, id: route.login(`compat/${endpoint.name}`) ?? "" })
+  }
+  holdEndpoints(held)
+}
+
+function hostRows(replaced: LoginFamilyRow[]): LoginFamilyRow[] {
   let rows: LoginFamilyRow[] = []
   for (const host of keyHost.keyHosts()) {
-    rows.push({ label: hostRowLabel(host), value: `compat/${host.id}`, id: route.login(`compat/${host.id}`) ?? "" })
+    if (!replaced.some(row => row.value == `compat/${host.id}`)) {
+      rows.push({ label: hostRowLabel(host), value: `compat/${host.id}`, id: route.login(`compat/${host.id}`) ?? "" })
+    }
   }
   return rows.sorted((a, b) => localeOrder(a.label, b.label))
 }
@@ -110,7 +152,10 @@ function loginFamilySectionOf(row: LoginFamilyRow): string {
     return "sign-in"
   }
   const host = keyHost.keyHostById(name)
-  return host != null && row.label == hostRowLabel(host) ? "host" : "provider"
+  if (host != null && row.label == hostRowLabel(host)) {
+    return "host"
+  }
+  return heldEndpoints().named.includes(name) ? "endpoint" : "provider"
 }
 
 function loginFamilyRows(): LoginFamilyRow[] {
@@ -122,7 +167,11 @@ function loginFamilyRows(): LoginFamilyRow[] {
     rows.push(row)
   }
   rows.push({ label: ADD_ENDPOINT_TITLE, value: ADD_ENDPOINT_ROW_VALUE, id: "" })
-  for (const row of hostRows()) {
+  const endpoints = heldEndpoints().rows
+  for (const row of endpoints) {
+    rows.push(row)
+  }
+  for (const row of hostRows(endpoints)) {
     rows.push(row)
   }
   return rows

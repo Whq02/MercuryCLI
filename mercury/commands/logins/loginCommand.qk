@@ -54,13 +54,68 @@ function storing(name: string, key: string, plan: string): int uses files, shell
   const storePlan = card?.storePlan
   const outcome: compatRoadLogin.Stored = name == "xai" && plan == "management" ? xaiLogin.storeXaiManagementKeyLogin(key.trim()) : store != null ? store(key.trim()) : storePlan != null ? storePlan(key.trim(), plan) : { ok: false, stored: false, receipt: "" }
   SignInFlow.stored(outcome, accounts())
+  openWantedPage()
+  legs()
+  chat.repaint(clock.now())
+  return outcome.ok ? 0 : 1
+}
+
+function openWantedPage() uses files, shell {
   const page = SignInFlow.pageWanted()
   if (page != "" && authCodeListener.openBrowser(page)) {
     SignInFlow.pageOpened(page)
   } else if (page != "") {
     SignInFlow.pageMissed(page)
   }
-  legs()
+}
+
+door function hostRunning(state: compatCardWords.HostCardState): int uses files, shell, screen, network, random, clock, secrets {
+  return jobs.kept(spawn hostRun(state))
+}
+
+function hostRun(state: compatCardWords.HostCardState): int uses files, shell, screen, network, random, clock, secrets {
+  const move = compatCardWords.hostCardRun(state)
+  loginFamilyRows.refreshEndpoints()
+  hostSettled(SignInFlow.hostApplied(move))
+  chat.repaint(clock.now())
+  return move.done != null && (move.done?.ok ?? false) ? 0 : 1
+}
+
+function hostSettled(after: SignInFlow.HostAfter) uses files, shell, screen, network, random, clock, secrets {
+  if (after.run) {
+    const state = SignInFlow.hostShot()
+    if (state != null) {
+      hostRunning(state)
+    }
+    return
+  }
+  if (after.closeWith != "") {
+    chat.unpop("logins")
+    chat.note(after.closeWith)
+    return
+  }
+  openWantedPage()
+}
+
+door function endpointRunning(name: string, key: string, removing: bool): int uses files, shell, screen, network, random, clock, secrets {
+  return jobs.kept(spawn endpointRun(name, key, removing))
+}
+
+function endpointRun(name: string, key: string, removing: bool): int uses files, shell, screen, network, random, clock, secrets {
+  if (removing) {
+    const done = compatCardWords.removeEndpoint(name)
+    loginFamilyRows.refreshEndpoints()
+    const closing = SignInFlow.endpointEnded(done.ok, done.receipt, accounts())
+    if (closing != "") {
+      chat.unpop("logins")
+      chat.note(closing)
+    }
+    chat.repaint(clock.now())
+    return done.ok ? 0 : 1
+  }
+  const outcome = compatLogin.storeCompatApiKeyLogin(name, key, clock.now())
+  loginFamilyRows.refreshEndpoints()
+  SignInFlow.stored(outcome, accounts())
   chat.repaint(clock.now())
   return outcome.ok ? 0 : 1
 }
@@ -77,6 +132,9 @@ function adding(first: string): int uses files, shell, screen, network, random, 
   let next = first
   let move = compatCardWords.addEndpointRun(SignInFlow.addShot(), next)
   while (true) {
+    if (move.done != "") {
+      loginFamilyRows.refreshEndpoints()
+    }
     SignInFlow.addMoved(move)
     chat.repaint(clock.now())
     if (move.next == "") {
@@ -154,6 +212,23 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
       if (move.next != "") {
         addingRun(move.next)
       }
+    } else if (want.way == "host-start") {
+      const host = compatCardWords.compatCardHostOf(want.name.slice(7))
+      if (host != null) {
+        hostSettled(SignInFlow.hostApplied(compatCardWords.hostCardStart(host)))
+      }
+    } else if (want.way == "host-submit") {
+      const state = SignInFlow.hostShot()
+      if (state != null) {
+        hostSettled(SignInFlow.hostApplied(compatCardWords.hostCardSubmit(state, want.key)))
+      }
+    } else if (want.way == "host-run") {
+      const state = SignInFlow.hostShot()
+      if (state != null) {
+        hostRunning(state)
+      }
+    } else if (want.way == "endpoint-key" || want.way == "endpoint-remove") {
+      endpointRunning(want.name.slice(7), want.key, want.way == "endpoint-remove")
     } else if (want.way == "add-run") {
       addingRun("write")
     } else if (want.way == "agy") {
@@ -234,6 +309,7 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
   const named = words.filter(word => !word.startsWith("--"))
   const focus = named.length == 0 ? "" : named[0] == "console" ? "anthropic" : named[0] == "kimi" ? "moonshot/global" : named[0] == "glm" ? "zai" : named[0]
   legs()
+  loginFamilyRows.refreshEndpoints()
   SignInFlow.chipped(chips())
   const asked = loginFamilyRows.loginFamilyRows().some(row => row.value == focus) ? focus : ""
   SignInFlow.opened(asked != "" ? asked : loginFamilyRows.loginFamilyFocusFor(computedDefault.mostRecentSignInFamily() ?? ""), accounts(), bedrockLogin.bedrockKeyStoreLine(), moonshotAccounts.moonshotLoginRegion())
