@@ -1,0 +1,426 @@
+type ShellReading = { text: string, deletes: bool }
+
+type QuotedRun = { start: int, end: int, live: bool, script: ShellReading | null }
+
+type ShellWord = { text: string, start: int, end: int }
+
+type ShellUnit = { start: int, end: int, next: int, runs: QuotedRun[], words: ShellWord[], open: bool }
+
+type HeredocBody = { terminator: string, dashed: bool, literal: bool, commands: bool }
+
+const HEREDOC_OPERATOR = regex.compile("^<<(-?)\\s*(?:'([^']+)'|\"([^\"]+)\"|(\\\\)?([A-Za-z_][A-Za-z0-9_]*))", "")
+const DELETE_WORDS = ["rm", "unlink", "rmdir", "rd", "ri", "del", "erase", "remove-item"]
+const FIND_ACTIONS = ["-delete", "-exec", "-execdir", "-ok", "-okdir"]
+const STRING_RUNNERS = ["eval", "invoke-expression", "iex"]
+const POSIX_SHELL_WORDS = ["sh", "bash", "zsh", "dash", "ksh", "ash", "fish"]
+const STDIN_SHELL_WORDS = ["eval", "source", ".", "su", "sudo", "doas"]
+const HEREDOC_WORD_BREAK = [" ", "\t", "\r", ";", "|", "&", "(", ")", "<", ">"]
+const COMMENT_PRECEDERS = [" ", "\t", "\r", "\n", ";", "|", "&", "("]
+const POWERSHELL_WORDS = ["pwsh", "powershell"]
+const POSIX_SCRIPT_OPTION = regex.compile("^-[a-z]*c[a-z]*$", "i")
+const POWERSHELL_SCRIPT_OPTION = regex.compile("^-c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?$", "i")
+const CMD_SCRIPT_OPTION = regex.compile("^\\/\\/?[ck]$", "i")
+const LIVE_WORD_BREAK = regex.compile("[\\s|&;(){}<>\`]+", "")
+const POWERSHELL_ESCAPED = regex.compile("\`([\"\`\$])", "")
+const POSIX_ESCAPED = regex.compile("\\\\([\"\\\\\$\`])", "")
+const SHELL_READ_DEPTH = 3
+
+function shellVerbOf(word: string): string {
+  const slash = word.lastIndexOf("/")
+  const back = word.lastIndexOf("\\")
+  const cut = slash > back ? slash : back
+  const name = (cut >= 0 ? word.slice(cut + 1) : word).toLowerCase()
+  return name.endsWith(".exe") ? name.slice(0, name.length - 4) : name
+}
+
+function feedsShell(word: string): bool {
+  const verb = shellVerbOf(word)
+  return POSIX_SHELL_WORDS.includes(verb) || STDIN_SHELL_WORDS.includes(verb)
+}
+
+function commentStart(text: string, at: int): bool {
+  return text.charAt(at) == "#" && (at == 0 || COMMENT_PRECEDERS.includes(text.charAt(at - 1)))
+}
+
+function trailingBackslashes(line: string): int {
+  let n = 0
+  while (n < line.length && line[line.length - 1 - n] == "\\") {
+    n += 1
+  }
+  return n
+}
+
+function withoutLeadingTabs(line: string): string {
+  let at = 0
+  while (at < line.length && line[at] == "\t") {
+    at += 1
+  }
+  return line.slice(at)
+}
+
+function dropHeredocBodies(text: string): string {
+  const lines = text.split("\n")
+  let out: string[] = []
+  let bodies: HeredocBody[] = []
+  let quote = ""
+  let i = 0
+  while (i < lines.length) {
+    let line = lines[i]
+    if (bodies.length > 0) {
+      const body = bodies[0]
+      while (!body.literal && i + 1 < lines.length && trailingBackslashes(line) % 2 == 1) {
+        i += 1
+        line = line.slice(0, line.length - 1) + lines[i]
+      }
+      if ((body.dashed ? withoutLeadingTabs(line) : line) == body.terminator) {
+        bodies = bodies.slice(1)
+      } else if (body.commands) {
+        out.push(line)
+      }
+      i += 1
+      continue
+    }
+    out.push(line)
+    const opened = bodies.length
+    let commands = false
+    let word = -1
+    function closeWord(end: int) {
+      if (word >= 0 && feedsShell(line.slice(word, end))) {
+        commands = true
+      }
+      word = -1
+    }
+    let k = 0
+    while (k < line.length) {
+      const ch = line[k]
+      if (quote == "'") {
+        if (ch == "'") {
+          quote = ""
+        }
+      } else if (ch == "\\") {
+        if (quote == "" && word < 0) {
+          word = k
+        }
+        k += 1
+      } else if (quote == "\"") {
+        if (ch == "\"") {
+          quote = ""
+        }
+      } else if (ch == "'" || ch == "\"") {
+        closeWord(k)
+        quote = ch
+      } else if (commentStart(line, k)) {
+        break
+      } else if (ch == "<" && line.charAt(k + 1) == "<") {
+        closeWord(k)
+        const rest = line.slice(k)
+        const m = regex.find(HEREDOC_OPERATOR, rest, 0)
+        if (m != null) {
+          const bare = regex.group(m, rest, 5)
+          bodies.push({ terminator: regex.group(m, rest, 2) ?? regex.group(m, rest, 3) ?? bare ?? "", dashed: regex.group(m, rest, 1) == "-", literal: bare == null || regex.group(m, rest, 4) != null, commands: false })
+          k += m.end - m.start - 1
+        } else {
+          k += 1
+        }
+      } else if (HEREDOC_WORD_BREAK.includes(ch)) {
+        closeWord(k)
+      } else if (word < 0) {
+        word = k
+      }
+      k += 1
+    }
+    closeWord(line.length)
+    for (let b = opened; b < bodies.length; b += 1) {
+      bodies[b].commands = commands
+    }
+    i += 1
+  }
+  return out.join("\n")
+}
+
+function shellTextOutsideFileHeredocs(text: string): string {
+  return dropHeredocBodies(text)
+}
+
+function foldContinuations(text: string, dialect: reading.ShellDialect): string {
+  const joiner = dialect == "powershell" ? "\`" : "\\"
+  let out = ""
+  let quote = ""
+  let comment = false
+  let i = 0
+  while (i < text.length) {
+    const ch = text[i]
+    if (comment) {
+      if (ch == "\n") {
+        comment = false
+      }
+      out += ch
+    } else if (quote == "'") {
+      if (ch == "'") {
+        quote = ""
+      }
+      out += ch
+    } else if (ch == joiner) {
+      const next = text.charAt(i + 1)
+      if (next == "\n") {
+        i += 1
+      } else if (next == "\r" && text.charAt(i + 2) == "\n") {
+        i += 2
+      } else if (next == "") {
+        out += ch
+      } else {
+        out += ch + next
+        i += 1
+      }
+    } else if (quote == "\"") {
+      if (ch == "\"") {
+        quote = ""
+      }
+      out += ch
+    } else if (ch == "'" || ch == "\"") {
+      quote = ch
+      out += ch
+    } else if (commentStart(text, i)) {
+      comment = true
+      out += ch
+    } else if (ch == "|" || (ch == "&" && text.charAt(i + 1) == "&")) {
+      let j = i + 1
+      if (text.charAt(j) == ch || (ch == "|" && text.charAt(j) == "&")) {
+        j += 1
+      }
+      let k = j
+      let newline = false
+      let scanning = true
+      while (scanning) {
+        while (text.charAt(k) == " " || text.charAt(k) == "\t" || text.charAt(k) == "\r") {
+          k += 1
+        }
+        if (text.charAt(k) == "#") {
+          while (k < text.length && text[k] != "\n") {
+            k += 1
+          }
+        }
+        if (text.charAt(k) == "\n") {
+          newline = true
+          k += 1
+        } else {
+          scanning = false
+        }
+      }
+      out += newline ? `${text.slice(i, j)} ` : text.slice(i, j)
+      i = (newline ? k : j) - 1
+    } else {
+      out += ch
+    }
+    i += 1
+  }
+  return out
+}
+
+function lexShellUnit(text: string, start: int, dialect: reading.ShellDialect): ShellUnit {
+  let runs: QuotedRun[] = []
+  let words: ShellWord[] = []
+  const escape = dialect == "powershell" ? "\`" : "\\"
+  let quote = ""
+  let runStart = 0
+  let live = false
+  let word = -1
+  let depth = 0
+  let ticks = false
+  function closeWord(end: int) {
+    if (word >= 0) {
+      words.push({ text: text.slice(word, end), start: word, end })
+    }
+    word = -1
+  }
+  let i = start
+  while (i < text.length) {
+    const ch = text[i]
+    if (quote == "'") {
+      if (ch == "'") {
+        runs.push({ start: runStart, end: i, live: false, script: null })
+        quote = ""
+      }
+    } else if (quote == "\"") {
+      if (ch == escape) {
+        i += 1
+      } else if (ch == "\"") {
+        if (dialect == "powershell" && text.charAt(i + 1) == "\"") {
+          i += 1
+        } else {
+          runs.push({ start: runStart, end: i, live, script: null })
+          quote = ""
+        }
+      } else if ((ch == "\$" && text.charAt(i + 1) == "(") || (dialect == "posix" && ch == "\`")) {
+        live = true
+      }
+    } else if (ch == escape) {
+      if (word < 0) {
+        word = i
+      }
+      i += 1
+    } else if (commentStart(text, i)) {
+      closeWord(i)
+      while (i + 1 < text.length && text[i + 1] != "\n") {
+        i += 1
+      }
+    } else if (ch == "'" || ch == "\"") {
+      closeWord(i)
+      quote = ch
+      runStart = i + 1
+      live = false
+    } else if (ch == "\$" && text.charAt(i + 1) == "(") {
+      closeWord(i)
+      depth += 1
+      i += 1
+    } else if (ch == "(" || ch == ")") {
+      closeWord(i)
+      if (ch == "(") {
+        depth += 1
+      } else if (depth > 0) {
+        depth -= 1
+      }
+    } else if (ch == "\`" && dialect == "posix") {
+      closeWord(i)
+      ticks = !ticks
+    } else {
+      const nested = depth > 0 || ticks
+      if (ch == "\n" || ch == ";") {
+        closeWord(i)
+        if (!nested) {
+          return { start, end: i, next: i + 1, runs, words, open: false }
+        }
+      } else if (ch == "&") {
+        closeWord(i)
+        const pair = text.charAt(i + 1) == "&"
+        if (pair || !(text.charAt(i + 1) == ">" || text.charAt(i - 1) == ">" || text.charAt(i - 1) == "<")) {
+          if (!nested) {
+            return { start, end: i, next: i + (pair ? 2 : 1), runs, words, open: false }
+          }
+          if (pair) {
+            i += 1
+          }
+        }
+      } else if (ch == "|") {
+        closeWord(i)
+        if (text.charAt(i + 1) == "|") {
+          if (!nested) {
+            return { start, end: i, next: i + 2, runs, words, open: false }
+          }
+          i += 1
+        } else if (text.charAt(i + 1) == "&") {
+          i += 1
+        }
+      } else if (ch == " " || ch == "\t" || ch == "\r" || ch == "{" || ch == "}" || ch == "<" || ch == ">") {
+        closeWord(i)
+      } else if (word < 0) {
+        word = i
+      }
+    }
+    i += 1
+  }
+  const stop = i > text.length ? text.length : i
+  closeWord(stop)
+  return { start, end: stop, next: stop, runs, words, open: quote != "" }
+}
+
+function unquoteScript(content: string, quote: string, dialect: reading.ShellDialect): string {
+  if (dialect == "powershell") {
+    return quote == "\"" ? regex.replace(POWERSHELL_ESCAPED, content, "\$1").split("\"\"").join("\"") : content.split("''").join("'")
+  }
+  return quote == "\"" ? regex.replace(POSIX_ESCAPED, content, "\$1") : content
+}
+
+function shellUnitDeletes(text: string, mut unit: ShellUnit, dialect: reading.ShellDialect, byCommandWord: bool, depth: int): bool {
+  let words = unit.words.map(w => w.text)
+  for (const run of unit.runs) {
+    if (run.live) {
+      words = words.concat(regex.split(LIVE_WORD_BREAK, text.slice(run.start, run.end)))
+    }
+  }
+  for (const word of words) {
+    const verb = shellVerbOf(word)
+    if (DELETE_WORDS.includes(verb)) {
+      return true
+    }
+    if (verb == "find" && words.some(w => FIND_ACTIONS.includes(w.toLowerCase()))) {
+      return true
+    }
+  }
+  for (let k = 0; k < unit.words.length; k += 1) {
+    const word = unit.words[k]
+    const verb = shellVerbOf(word.text)
+    const runner = STRING_RUNNERS.includes(verb)
+    let inner: reading.ShellDialect | null = null
+    if (POSIX_SHELL_WORDS.includes(verb) || verb == "cmd") {
+      inner = "posix"
+    } else if (POWERSHELL_WORDS.includes(verb) || (runner && dialect == "powershell")) {
+      inner = "powershell"
+    } else if (runner) {
+      inner = "posix"
+    }
+    if (inner == null) {
+      continue
+    }
+    const optionForm = verb == "cmd" ? CMD_SCRIPT_OPTION : inner == "posix" ? POSIX_SCRIPT_OPTION : POWERSHELL_SCRIPT_OPTION
+    const option = runner ? word : unit.words.slice(k + 1).find(w => regex.test(optionForm, w.text))
+    if (option == null) {
+      continue
+    }
+    const optionEnd = option.end
+    let taken = 0
+    for (let r = 0; r < unit.runs.length; r += 1) {
+      const run = unit.runs[r]
+      if (run.start <= optionEnd || run.live || (!runner && unit.words.some(w => w.start >= optionEnd && w.end < run.start))) {
+        continue
+      }
+      if (!runner && taken > 0) {
+        break
+      }
+      taken += 1
+      if (depth >= SHELL_READ_DEPTH) {
+        return true
+      }
+      const script = readShellText(unquoteScript(text.slice(run.start, run.end), text.charAt(run.start - 1), dialect), inner, byCommandWord, depth + 1)
+      unit.runs[r].script = script
+      if (script.deletes) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function renderShellUnit(text: string, unit: ShellUnit, keepData: bool): string {
+  let out = ""
+  let at = unit.start
+  for (const run of unit.runs) {
+    out += text.slice(at, run.start)
+    const script = run.script
+    out += script != null ? script.text : keepData || run.live ? text.slice(run.start, run.end) : ""
+    at = run.end
+  }
+  return out + text.slice(at, unit.next)
+}
+
+function readShellText(command: string, dialect: reading.ShellDialect, byCommandWord: bool, depth: int): ShellReading {
+  const text = foldContinuations(dialect == "posix" ? dropHeredocBodies(command) : command, dialect)
+  let out = ""
+  let deletes = false
+  let at = 0
+  while (at < text.length) {
+    let unit = lexShellUnit(text, at, dialect)
+    if (unit.open) {
+      return { text, deletes: true }
+    }
+    const unitDeletes = shellUnitDeletes(text, unit, dialect, byCommandWord, depth)
+    deletes = deletes || unitDeletes
+    out += renderShellUnit(text, unit, byCommandWord && unitDeletes)
+    at = unit.next
+  }
+  return { text: out, deletes }
+}
+
+function readShellCommand(command: string, dialect: reading.ShellDialect, byCommandWord: bool): string {
+  return readShellText(command, dialect, byCommandWord, 0).text
+}

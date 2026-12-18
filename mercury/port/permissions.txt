@@ -38,3 +38,4 @@ src/permissions/rules/decision/command-analysis/exactCommands.ts -> mercury/perm
 src/permissions/rules/decision/command-analysis/exactWords.ts -> mercury/permissions/rules/decision/command-analysis/exactWords.qk
 src/permissions/rules/decision/command-analysis/preCheck.ts -> mercury/permissions/rules/decision/command-analysis/preCheck.qk
 src/permissions/rules/decision/command-analysis/reading.ts -> mercury/permissions/rules/decision/command-analysis/reading.qk
+src/permissions/rules/decision/command-analysis/textReader.ts -> mercury/permissions/rules/decision/command-analysis/textReader.qk
