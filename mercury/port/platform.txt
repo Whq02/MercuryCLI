@@ -158,3 +158,4 @@ src/platform/host-os/paths.ts -> mercury/platform/host-os/hostPaths.qk (foldDriv
 src/platform/host-os/processes.ts -> mercury/platform/host-os/processes.qk
 src/platform/processes/availableCores.ts -> mercury/platform/processes/availableCores.qk
 src/platform/processes/processLiveness.ts -> mercury/platform/processes/processLiveness.qk
+src/platform/text/textSegments.ts -> mercury/platform/text/textSegments.qk (getRelativeTimeFormat and getTimeZone are Intl's, not ported)

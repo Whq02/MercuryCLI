@@ -99,6 +99,7 @@ function fullscreenFrame(a: Args): Shown {
   const drawn = click.read(rows)
   const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
   const framed = compositor.frame(lit, a.columns, a.rows, row, below.column, mercuryTokens.estateGroundBg(tokens, a.state.depth), a.state.depth)
-  const frame = raised == null || target == null ? framed : { ...framed, rows: recessBackdrop.applyRecessPass(framed.rows, a.columns, raised, target) }
+  const searched = { ...framed, rows: useChatSearch.highlighted(framed.rows, drawn.zones, a.state, pane.shifted(middle.pane, lanesW), a.columns) }
+  const frame = raised == null || target == null ? searched : { ...searched, rows: recessBackdrop.applyRecessPass(searched.rows, a.columns, raised, target) }
   return { frame, zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, slot: crewSlot, helm }
 }

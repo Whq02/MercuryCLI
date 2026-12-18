@@ -1,11 +1,33 @@
-type Transcript = { frozen: int, before: int }
+type Search = {
+  bar: bool,
+  query: input.Input,
+  committed: string,
+  counts: int[],
+  prefix: int[],
+  total: int,
+  pointer: int,
+  ordinal: int,
+  anchor: int,
+  armed: bool,
+  lit: string,
+}
+
+type Transcript = { frozen: int, before: int, search: Search }
+
+type Layout = { tops: int[], total: int }
+
+const BAR: useSearchInput.Options = { cancels: true, backspaceExitsOnEmpty: false, passthroughCtrlKeys: [], passthroughKeys: [] }
+
+function idle(): Search {
+  return { bar: false, query: input.create(history.create(0)), committed: "", counts: [], prefix: [], total: 0, pointer: -1, ordinal: 0, anchor: -1, armed: false, lit: "" }
+}
 
 function start(): Transcript {
-  return { frozen: -1, before: 0 }
+  return { frozen: -1, before: 0, search: idle() }
 }
 
 function enter(mut state: AppStateStore.AppState) {
-  state.transcript = { frozen: state.history.length, before: state.messages.scroll }
+  state.transcript = { frozen: state.history.length, before: state.messages.scroll, search: idle() }
   state.messages.expanded = true
 }
 
@@ -23,45 +45,263 @@ function toggle(mut state: AppStateStore.AppState) {
   }
 }
 
-function press(mut state: AppStateStore.AppState, key: keys.Key): bool {
-  if (key.ctrl || key.alt) {
-    if (key.name == "text" && key.ctrl && !key.alt && key.text == "c") {
-      exit(state)
-      return true
-    }
-    return false
+function resized(mut state: AppStateStore.AppState) {
+  const search = state.transcript.search
+  if (search.bar || search.committed != "") {
+    state.transcript.search = { ...idle(), anchor: search.anchor }
   }
-  switch (key.name) {
-    case "escape":
-      exit(state)
-    case "up":
-      state.messages.scroll = min(Messages.TOP, state.messages.scroll + 1)
-    case "down":
-      state.messages.scroll = max(0, state.messages.scroll - 1)
-    case "pageup", "pagedown", "mouse", "focus", "blur":
-      return false
-    case "text":
-      if (key.text == "q") {
-        exit(state)
-      } else if (key.text == "g") {
-        state.messages.scroll = Messages.TOP
-      } else if (key.text == "G") {
-        state.messages.scroll = 0
+}
+
+function highlightTextOf(query: string): string {
+  return transcriptSearch.parseSearchQuery(query).text
+}
+
+function layout(state: AppStateStore.AppState, width: int): Layout {
+  const tok = useMercuryTokens.tokens()
+  const theme = useMercuryTokens.theme()
+  const list = Messages.rows(state)
+  let tops: int[] = []
+  let total = 0
+  for (let i = 0; i < list.length; i += 1) {
+    tops.push(total)
+    total += Messages.draw(tok, theme, state, list, i, width).length
+  }
+  return { tops, total }
+}
+
+function topOf(scroll: int, total: int, height: int): int {
+  return scroll <= 0 || height < 2 ? max(0, total - height - max(0, scroll)) : max(0, total - scroll - (height - 1))
+}
+
+function scrollFor(top: int, total: int, height: int): int {
+  if (top >= total - height) {
+    return 0
+  }
+  return height < 2 ? total - height - max(0, top) : total - max(0, top) - (height - 1)
+}
+
+function current(search: Search): int {
+  return search.total == 0 || search.pointer < 0 ? 0 : min(search.total, search.prefix[search.pointer] + search.ordinal + 1)
+}
+
+function seekToMessage(mut state: AppStateStore.AppState, laid: Layout, index: int, ordinal: int, height: int) {
+  if (index < 0 || index >= laid.tops.length) {
+    return
+  }
+  state.transcript.search = { ...state.transcript.search, pointer: index, ordinal, armed: true }
+  state.messages.scroll = scrollFor(laid.tops[index], laid.total, height)
+}
+
+function setSearchQuery(mut state: AppStateStore.AppState, raw: string, width: int, height: int) {
+  const query = transcriptSearch.parseSearchQuery(raw)
+  const counts = transcriptSearch.counts(Messages.rows(state), query)
+  let prefix: int[] = []
+  let total = 0
+  for (const count of counts) {
+    prefix.push(total)
+    total += count
+  }
+  const anchor = state.transcript.search.anchor
+  state.transcript.search = { ...state.transcript.search, counts, prefix, total, pointer: -1, ordinal: 0, armed: false }
+  if (total == 0) {
+    if (anchor >= 0) {
+      state.messages.scroll = anchor
+    }
+    return
+  }
+  const laid = layout(state, width)
+  const reference = topOf(anchor >= 0 ? anchor : state.messages.scroll, laid.total, height)
+  let best = -1
+  let bestDistance = Messages.TOP
+  for (let i = 0; i < counts.length && i < laid.tops.length; i += 1) {
+    const distance = Math.abs(laid.tops[i] - reference)
+    if (counts[i] > 0 && distance <= bestDistance) {
+      bestDistance = distance
+      best = i
+    }
+  }
+  if (best >= 0) {
+    seekToMessage(state, laid, best, max(0, counts[best] - 1), height)
+  }
+}
+
+function step(mut state: AppStateStore.AppState, direction: int, width: int, height: int) {
+  const search = state.transcript.search
+  if (search.total == 0) {
+    return
+  }
+  const laid = layout(state, width)
+  const count = search.pointer >= 0 && search.pointer < search.counts.length ? search.counts[search.pointer] : 0
+  const next = search.ordinal + direction
+  if (search.pointer >= 0 && next >= 0 && next < count) {
+    seekToMessage(state, laid, search.pointer, next, height)
+    return
+  }
+  const many = min(search.counts.length, laid.tops.length)
+  let pointer = search.pointer
+  for (let tries = 0; tries < many; tries += 1) {
+    pointer = (pointer + direction + many) % many
+    if (search.counts[pointer] > 0) {
+      seekToMessage(state, laid, pointer, direction < 0 ? max(0, search.counts[pointer] - 1) : 0, height)
+      return
+    }
+  }
+  state.transcript.search = { ...search, armed: false }
+}
+
+function preview(mut state: AppStateStore.AppState, raw: string, width: int, height: int) {
+  setSearchQuery(state, raw, width, height)
+  state.transcript.search.lit = highlightTextOf(raw)
+}
+
+function commit(mut state: AppStateStore.AppState, raw: string, width: int, height: int) {
+  const found = state.transcript.search.total
+  state.transcript.search.bar = false
+  if (raw == "" || found == 0) {
+    state.transcript.search.committed = ""
+    setSearchQuery(state, "", width, height)
+    state.transcript.search.lit = ""
+    return
+  }
+  state.transcript.search.committed = raw
+  setSearchQuery(state, raw, width, height)
+  state.transcript.search.lit = highlightTextOf(raw)
+}
+
+function cancel(mut state: AppStateStore.AppState, width: int, height: int) {
+  const committed = state.transcript.search.committed
+  state.transcript.search.bar = false
+  setSearchQuery(state, "", width, height)
+  if (committed != "") {
+    setSearchQuery(state, committed, width, height)
+  }
+  state.transcript.search.lit = highlightTextOf(committed)
+}
+
+function scrolled(mut state: AppStateStore.AppState, key: keys.Key): bool {
+  if (key.name == "pageup" || key.name == "pagedown" || (key.ctrl && (key.name == "home" || key.name == "end")) || (key.alt && key.name == "down") || Messages.notch(key) != 0) {
+    state.transcript.search.armed = false
+  }
+  return false
+}
+
+function searching(mut state: AppStateStore.AppState, key: keys.Key, width: int, height: int): bool {
+  if (key.name == "pageup" || key.name == "pagedown" || key.name == "mouse" || key.name == "focus" || key.name == "blur") {
+    return scrolled(state, key)
+  }
+  const before = state.transcript.search.query.text
+  const typed = useSearchInput.processSearchKey(state.transcript.search.query, key, BAR)
+  state.transcript.search.query = typed.input
+  switch (typed.outcome) {
+    case "exit":
+      commit(state, typed.input.text, width, height)
+    case "cancel":
+      cancel(state, width, height)
+    case "edit":
+      if (typed.input.text != before) {
+        preview(state, typed.input.text, width, height)
       }
   }
   return true
 }
 
+function press(mut state: AppStateStore.AppState, key: keys.Key, width: int, height: int): bool {
+  const search = state.transcript.search
+  if (search.bar) {
+    return searching(state, key, width, height)
+  }
+  if (key.name == "text" && key.ctrl && !key.alt && key.text == "c") {
+    exit(state)
+    return true
+  }
+  if (key.ctrl || key.alt) {
+    return scrolled(state, key)
+  }
+  switch (key.name) {
+    case "escape":
+      exit(state)
+    case "up":
+      state.transcript.search.armed = false
+      state.messages.scroll = min(Messages.TOP, state.messages.scroll + 1)
+    case "down":
+      state.transcript.search.armed = false
+      state.messages.scroll = max(0, state.messages.scroll - 1)
+    case "pageup", "pagedown", "mouse", "focus", "blur":
+      return scrolled(state, key)
+    case "text":
+      switch (key.text) {
+        case "/":
+          state.transcript.search = { ...search, bar: true, query: { ...input.create(history.create(0)), cut: state.composer.input.cut }, anchor: state.messages.scroll }
+          preview(state, "", width, height)
+        case "n", "N":
+          if (search.committed != "" && search.total > 0) {
+            step(state, key.text == "n" ? 1 : -1, width, height)
+          }
+        case "q":
+          exit(state)
+        case "g":
+          state.messages.scroll = Messages.TOP
+        case "G":
+          state.messages.scroll = 0
+      }
+  }
+  return true
+}
+
+function highlighted(rows: string[], zones: click.Zone[], state: AppStateStore.AppState, view: pane.Pane, columns: int): string[] {
+  const search = state.transcript.search
+  if (!state.messages.expanded || search.lit == "") {
+    return rows
+  }
+  const out = searchHighlight.applySearchHighlight(rows, zones, search.lit)
+  const list = Messages.rows(state)
+  if (!search.armed || search.pointer < 0 || search.pointer >= list.length) {
+    return out
+  }
+  const item = click.read(Messages.draw(useMercuryTokens.tokens(), useMercuryTokens.theme(), state, list, search.pointer, view.width))
+  const positions = matchPositions.scanPositions(item.rows, item.zones, search.lit)
+  if (positions.length == 0) {
+    return out
+  }
+  const match = positions[min(search.ordinal, positions.length - 1)]
+  for (let r = 0; r < view.items.length; r += 1) {
+    if (view.items[r] == search.pointer && view.lines[r] == match.row) {
+      return matchPositions.applyPositionedHighlight(out, columns, { ...match, row: 0 }, view.top + view.lead + r, view.left, state.depth == "none" || state.depth == "mono")
+    }
+  }
+  return out
+}
+
+function TranscriptSearchBar(search: Search, columns: int): string[] {
+  const tok = useMercuryTokens.tokens()
+  const q = search.query.text
+  const c = search.query.at
+  const right = q.length > 0 && search.total == 0 ? "no matches" : search.total > 0 ? `${current(search)}/${search.total}` : ""
+  const room = max(0, columns - 2 - (right == "" ? 0 : wrap.width(right) + 1))
+  const cursorEnd = c < q.length ? grapheme.next(q, c) : c
+  const atCursor = c < q.length ? q.slice(c, cursorEnd) : " "
+  const left = wrap.clip(color.paint("/", tok.textSecondary) + q.slice(0, c) + style.paint(atCursor, { ...style.plain(), inverse: true }) + q.slice(cursorEnd), room, "")
+  const gap = max(0, columns - 2 - wrap.width(left) - wrap.width(right))
+  const row = " " + left + repeat(" ", gap).join("") + (right == "" ? "" : color.paint(right, search.total == 0 ? tok.failure : tok.textSecondary)) + " "
+  return [click.unselectable(color.paint(repeat("\u{2500}", max(0, columns)).join(""), tok.borderSubtle)), click.unselectable(row)]
+}
+
 function TranscriptFooter(state: AppStateStore.AppState, columns: int): string[] {
   const tok = useMercuryTokens.tokens()
+  const search = state.transcript.search
   const toggleChord = shortcutFormat.getShortcutDisplay("app:toggleTranscript", "Global", "ctrl+o", state.system)
-  const hints = ["detailed transcript", `${toggleChord} to toggle`, "q quits", "/ search", "g/G jump", "arrows scroll", "drag selects and copies"]
-  const left = geometry.packHints(hints, max(0, columns - 2), " \u{b7} ")
-  return [color.paint(repeat("\u{2500}", max(0, columns)).join(""), tok.borderSubtle), " " + color.paint(left, tok.textSecondary)]
+  const badge = search.committed != "" && search.total > 0 ? `${current(search)}/${search.total}` : ""
+  const hints = badge != "" ? ["detailed transcript", `${toggleChord} to toggle`, "n/N navigate matches"] : ["detailed transcript", `${toggleChord} to toggle`, "q quits", "/ search", "g/G jump", "arrows scroll", "drag selects and copies"]
+  const rightWidth = badge == "" ? 0 : min(wrap.width(badge), max(16, (columns - 3) / 2))
+  const left = geometry.packHints(hints, max(0, columns - 2 - (rightWidth > 0 ? rightWidth + 1 : 0)), " \u{b7} ")
+  const gap = max(0, columns - 2 - wrap.width(left) - rightWidth)
+  const row = " " + color.paint(left, tok.textSecondary) + (badge == "" ? "" : repeat(" ", gap).join("") + color.paint(badge, tok.textSecondary))
+  return [color.paint(repeat("\u{2500}", max(0, columns)).join(""), tok.borderSubtle), row]
 }
 
 function view(state: AppStateStore.AppState, columns: int): composer.View {
   const facts = useComposerState.facts(state)
   const lead: string[] = facts.compact ? [] : [SwitchboardTagBar.FocusedSessionStatusRow(facts, columns)]
-  return { rows: [...lead, ...TranscriptFooter(state, columns)], row: -1, column: 0, overlay: [], raised: null }
+  const bottom = state.transcript.search.bar ? TranscriptSearchBar(state.transcript.search, columns) : TranscriptFooter(state, columns)
+  return { rows: [...lead, ...bottom], row: -1, column: 0, overlay: [], raised: null }
 }
