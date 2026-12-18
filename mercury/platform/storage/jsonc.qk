@@ -25,11 +25,8 @@ function withoutComments(text: string): string {
       i = end < 0 ? text.length : end + 2
       continue
     } else if (ch == ",") {
-      let next = i + 1
-      while (next < text.length && (text[next] == " " || text[next] == "\t" || text[next] == "\n" || text[next] == "\r")) {
-        next += 1
-      }
-      if (text.charAt(next) != "}" && text.charAt(next) != "]") {
+      const next = text.charAt(significant(text, i + 1))
+      if (next != "}" && next != "]") {
         out += ch
       }
     } else {
@@ -38,6 +35,25 @@ function withoutComments(text: string): string {
     i += 1
   }
   return out
+}
+
+function significant(text: string, from: int): int {
+  let i = from
+  while (i < text.length) {
+    const ch = text[i]
+    if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r") {
+      i += 1
+    } else if (ch == "/" && text.charAt(i + 1) == "/") {
+      const end = text.indexOf("\n", i + 2)
+      i = end < 0 ? text.length : end + 1
+    } else if (ch == "/" && text.charAt(i + 1) == "*") {
+      const end = text.indexOf("*/", i + 2)
+      i = end < 0 ? text.length : end + 2
+    } else {
+      return i
+    }
+  }
+  return i
 }
 
 function safeParseJSONC(text: string | null): json.Value {
