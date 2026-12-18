@@ -297,3 +297,4 @@ src/engine/tasks/tasks.ts -> mercury/engine/tasks/stopTask.qk (folded: a stop pi
 src/engine/tasks/local-agent/crewmateOverload.ts -> missing: the overload episode of a crewmate (probe, pause, notice), with tools/crewmate's lifecycle
 src/engine/tasks/local-agent/crewmatePause.ts -> missing: a crewmate's pause words and record, with tools/crewmate's lifecycle and the status row
 src/engine/tasks/local-agent/pauseCarry.ts -> missing: paused crewmates carried across a resume, with tools/crewmate's lifecycle and daemon/runner/resumeHydration
+src/engine/message-shapes/replyAddress.ts -> mercury/engine/message-shapes/replyAddress.qk (formatClock is screen/messages/TranscriptNameplate.qk's)

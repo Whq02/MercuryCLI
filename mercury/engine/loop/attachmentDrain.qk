@@ -90,6 +90,30 @@ function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses c
   return parts
 }
 
+function replyMarkOf(part: dialog.Part, now: int): json.Value {
+  if (part.kind != "text" || part.attachment != "queued_command" || runtimePosture.isUnattendedRun()) {
+    return null
+  }
+  const fields = part.fields
+  const uuid = wirecore.text(fields, "source_uuid")
+  if (uuid == "" || entryCodec.yes(wirecore.at(fields, "isMeta")) || wirecore.text(fields, "commandMode") == "task-notification") {
+    return null
+  }
+  const origin = wirecore.at(fields, "origin")
+  if (origin != null && wirecore.text(origin, "kind") != "human") {
+    return null
+  }
+  const sentAt = wirecore.text(fields, "sentAt")
+  let mark: Map<string, json.Value> = new Map()
+  mark.set("uuid", uuid)
+  mark.set("at", sentAt != "" ? sentAt : transcriptMessages.iso(now))
+  return entryCodec.value(mark)
+}
+
+function isReplyText(parts: dialog.Part[]): bool {
+  return parts.some(part => part.kind == "text" && part.text.trim() != "" && part.text != prompts.NO_CONTENT_MESSAGE)
+}
+
 function modeNoticeParts(): dialog.Part[] {
   const reminder = runtimePosture.takeModeNotice()
   if (reminder == null) {

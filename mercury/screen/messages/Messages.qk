@@ -11,7 +11,7 @@ type Row =
   | { kind: "cut", why: string }
   | { kind: "fold", text: string, landing: int }
   | { kind: "thinking", texts: string[], signed: bool, redacted: bool, live: bool, seq: int }
-  | { kind: "reply", at: int | null, text: string, live: bool, withheld: bool, model: string }
+  | { kind: "reply", at: int | null, text: string, live: bool, withheld: bool, model: string, replyTo: json.Value }
   | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int, withheld: bool }
   | { kind: "group", at: int | null, group: collapseReadSearch.CollapsedReadSearchGroup, withheld: bool }
   | { kind: "receipt", counts: turnReceipt.TurnReceiptCounts, delta: int | null, withheld: bool }
@@ -375,13 +375,15 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       }
       const grouped: CrewCall[] = verbose ? [] : groupedCrewCalls(turn.parts.filter(part => part.kind == "call"), results)
       let enlists: Enlist[] = []
+      let replyTo: json.Value = turn.inReplyTo ?? null
       for (const part of turn.parts) {
         if (part.kind == "thinking") {
           thought(w, wirethought.read(part))
         } else if (part.kind == "text" && turn.apiError == true) {
           w.rows.push({ kind: "fault", at: turn.at, text: part.text })
         } else if (part.kind == "text") {
-          w.rows.push({ kind: "reply", at: turn.at, text: part.text, live: false, withheld: false, model: turn.model ?? "" })
+          w.rows.push({ kind: "reply", at: turn.at, text: part.text, live: false, withheld: false, model: turn.model ?? "", replyTo })
+          replyTo = null
           const said = part.text.trim()
           if (said != "") {
             w.answer = w.rows.length - 1
@@ -449,7 +451,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       pondering(w, block.text)
     } else if (block.kind == "text") {
       const streaming = block.round == live.round
-      w.rows.push({ kind: "reply", at: streaming ? null : liveAt, text: block.text, live: streaming, withheld: false, model: "" })
+      w.rows.push({ kind: "reply", at: streaming ? null : liveAt, text: block.text, live: streaming, withheld: false, model: "", replyTo: null })
     } else if (block.kind == "queued") {
       w.rows.push({ kind: "prompt", at: block.at, text: block.text, drained: true })
     } else {
@@ -725,7 +727,7 @@ function disclose(mut w: Walk, target: int) {
   const row = w.rows[target]
   switch (row.kind) {
     case "reply":
-      w.rows[target] = { kind: "reply", at: row.at, text: row.text, live: row.live, withheld: true, model: row.model }
+      w.rows[target] = { kind: "reply", at: row.at, text: row.text, live: row.live, withheld: true, model: row.model, replyTo: row.replyTo }
     case "call":
       w.rows[target] = { kind: "call", at: row.at, call: row.call, result: row.result, running: row.running, started: row.started, withheld: true }
     case "crewgroup":
@@ -982,6 +984,10 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   }
   if (addMargin && body.length > 0) {
     top.push("")
+  }
+  const address = row.kind == "reply" ? replyAddress.replyAddressLine(row.replyTo, zone) : null
+  if (address != null && body.length > 0) {
+    top.push(color.paint(address, mercuryPalette.FAINT))
   }
   let out = item(theme, state, [...top, ...body], key, clickable, row.kind != "receipt", top.length, skip, width)
   for (const line of item(theme, state, under, key, underClickable, true, -1, 0, width)) {
