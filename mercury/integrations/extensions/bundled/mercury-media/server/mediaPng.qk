@@ -1,0 +1,571 @@
+const SIGNATURE = "\x89PNG\r\n\x1a\n"
+const TEXT_TYPES = ["tEXt", "zTXt", "iTXt"]
+
+type Chunk = { type: string, data: string }
+
+type Raster = { width: int, height: int, channels: int, pixels: int[], text: Chunk[] }
+
+type Size = { width: int, height: int }
+
+function failed(message: string): mediaSettings.MediaFailed {
+  return { message }
+}
+
+function chunks(bytes: string): Chunk[] fails mediaSettings.MediaFailed {
+  if (bytes.length < 8 || bytes.slice(0, 8) != SIGNATURE) {
+    fail failed(prompts.MEDIA_EXPECTED_PNG)
+  }
+  let out: Chunk[] = []
+  let offset = 8
+  while (offset + 8 <= bytes.length) {
+    const length = mediaBytes.u32be(bytes, offset)
+    const type = bytes.slice(offset + 4, offset + 8)
+    if (offset + 12 + length > bytes.length) {
+      fail failed(prompts.MEDIA_PNG_TRUNCATED)
+    }
+    out.push({ type, data: bytes.slice(offset + 8, offset + 8 + length) })
+    offset += 12 + length
+    if (type == "IEND") {
+      break
+    }
+  }
+  return out
+}
+
+function chunk(type: string, data: string): string {
+  return `${mediaBytes.be32(data.length)}${type}${data}${mediaBytes.be32(zlib.crc32After(zlib.crc32(type), data))}`
+}
+
+function channelsOf(colour: int): int {
+  return colour == 0 ? 1 : colour == 2 ? 3 : colour == 4 ? 2 : colour == 6 ? 4 : 0
+}
+
+function colourOf(channels: int): int {
+  return channels == 1 ? 0 : channels == 3 ? 2 : channels == 2 ? 4 : 6
+}
+
+function decodePng(bytes: string): Raster fails mediaSettings.MediaFailed {
+  const parts = chunks(bytes)
+  if (parts.length == 0 || parts[0].type != "IHDR" || parts[0].data.length != 13) {
+    fail failed(prompts.MEDIA_EXPECTED_PNG)
+  }
+  const header = parts[0].data
+  const width = mediaBytes.u32be(header, 0)
+  const height = mediaBytes.u32be(header, 4)
+  const depth = header.charCodeAt(8)
+  const channels = channelsOf(header.charCodeAt(9))
+  if (depth != 8 || channels == 0 || header.charCodeAt(12) != 0) {
+    fail failed(prompts.MEDIA_PNG_DEPTH)
+  }
+  const stride = width * channels
+  const packed = parts.filter(part => part.type == "IDAT").map(part => part.data).join("")
+  const raw = zlib.inflate(packed) catch {
+    e => fail failed("incorrect header check")
+  }
+  if (raw.length != (stride + 1) * height) {
+    fail failed(prompts.MEDIA_PNG_SIZE)
+  }
+  let pixels: int[] = repeat(0, stride * height)
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw.charCodeAt(y * (stride + 1))
+    const line = y * (stride + 1) + 1
+    const row = y * stride
+    for (let i = 0; i < stride; i += 1) {
+      const a = i >= channels ? pixels[row + i - channels] : 0
+      const b = y > 0 ? pixels[row - stride + i] : 0
+      const c = y > 0 && i >= channels ? pixels[row - stride + i - channels] : 0
+      let predictor = 0
+      if (filter == 1) {
+        predictor = a
+      } else if (filter == 2) {
+        predictor = b
+      } else if (filter == 3) {
+        predictor = (a + b) >> 1
+      } else if (filter == 4) {
+        const p = a + b - c
+        const pa = Math.abs(p - a)
+        const pb = Math.abs(p - b)
+        const pc = Math.abs(p - c)
+        predictor = pa <= pb && pa <= pc ? a : pb <= pc ? b : c
+      } else if (filter != 0) {
+        fail failed(prompts.MEDIA_PNG_FILTER)
+      }
+      pixels[row + i] = (raw.charCodeAt(line + i) + predictor) & 255
+    }
+  }
+  return { width, height, channels, pixels, text: parts.filter(part => TEXT_TYPES.includes(part.type)) }
+}
+
+function encodePng(raster: Raster): string {
+  const stride = raster.width * raster.channels
+  let raw: string[] = []
+  for (let y = 0; y < raster.height; y += 1) {
+    let line: int[] = [0]
+    for (let i = 0; i < stride; i += 1) {
+      line.push(raster.pixels[y * stride + i])
+    }
+    raw.push(String.fromCharCode(...line))
+  }
+  const header = `${mediaBytes.be32(raster.width)}${mediaBytes.be32(raster.height)}${String.fromCharCode(...[8, colourOf(raster.channels), 0, 0, 0])}`
+  let out = `${SIGNATURE}${chunk("IHDR", header)}`
+  for (const text of raster.text) {
+    out += chunk(text.type, text.data)
+  }
+  out += chunk("IDAT", zlib.deflate(raw.join("")))
+  out += chunk("IEND", "")
+  return out
+}
+
+function downsize(raster: Raster, factor: int): Raster fails mediaSettings.MediaFailed {
+  if (factor < 1) {
+    fail failed(prompts.MEDIA_DOWNSIZE_WHOLE)
+  }
+  if (factor == 1) {
+    return raster
+  }
+  const width = raster.width / factor
+  const height = raster.height / factor
+  if (width == 0 || height == 0) {
+    fail failed(prompts.mediaDownsizeEmpty(factor, raster.width, raster.height))
+  }
+  const channels = raster.channels
+  const centre = factor / 2
+  let pixels: int[] = repeat(0, width * height * channels)
+  for (let y = 0; y < height; y += 1) {
+    const sy = y * factor + centre
+    for (let x = 0; x < width; x += 1) {
+      const sx = x * factor + centre
+      for (let c = 0; c < channels; c += 1) {
+        pixels[(y * width + x) * channels + c] = raster.pixels[(sy * raster.width + sx) * channels + c]
+      }
+    }
+  }
+  return { width, height, channels, pixels, text: raster.text }
+}
+
+function downsizePng(bytes: string, factor: int): string fails mediaSettings.MediaFailed {
+  return encodePng(downsize(decodePng(bytes), factor))
+}
+
+function rgba(raster: Raster, index: int): int[] {
+  const p = index * raster.channels
+  const a = raster.channels == 2 || raster.channels == 4 ? raster.pixels[p + raster.channels - 1] : 255
+  return raster.channels < 3 ? [raster.pixels[p], raster.pixels[p], raster.pixels[p], a] : [raster.pixels[p], raster.pixels[p + 1], raster.pixels[p + 2], a]
+}
+
+function cannyPng(bytes: string): string fails mediaSettings.MediaFailed {
+  const raster = decodePng(bytes)
+  const width = raster.width
+  const height = raster.height
+  const size = width * height
+  const zero: float = 0
+  let grey: float[] = repeat(zero, size)
+  for (let i = 0; i < size; i += 1) {
+    const px = rgba(raster, i)
+    const r: float = px[0]
+    const g: float = px[1]
+    const b: float = px[2]
+    const a: float = px[3]
+    grey[i] = (r * 299.0 + g * 587.0 + b * 114.0) / 1000.0 * a / 255.0 + 255.0 - a
+  }
+  const kernel = [1.0, 4.0, 6.0, 4.0, 1.0]
+  let horizontal: float[] = repeat(zero, size)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let sum = 0.0
+      for (let k = -2; k <= 2; k += 1) {
+        sum += grey[y * width + math.max(0, math.min(width - 1, x + k))] * kernel[k + 2]
+      }
+      horizontal[y * width + x] = sum / 16.0
+    }
+  }
+  let blur: float[] = repeat(zero, size)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let sum = 0.0
+      for (let k = -2; k <= 2; k += 1) {
+        sum += horizontal[math.max(0, math.min(height - 1, y + k)) * width + x] * kernel[k + 2]
+      }
+      blur[y * width + x] = sum / 16.0
+    }
+  }
+  let magnitude: float[] = repeat(zero, size)
+  let direction: int[] = repeat(0, size)
+  for (let y = 1; y < height - 1; y += 1) {
+    for (let x = 1; x < width - 1; x += 1) {
+      const i = y * width + x
+      const gx = 0.0 - blur[i - width - 1] + blur[i - width + 1] - 2.0 * blur[i - 1] + 2.0 * blur[i + 1] - blur[i + width - 1] + blur[i + width + 1]
+      const gy = 0.0 - blur[i - width - 1] - 2.0 * blur[i - width] - blur[i - width + 1] + blur[i + width - 1] + 2.0 * blur[i + width] + blur[i + width + 1]
+      magnitude[i] = Math.hypot(gx, gy)
+      direction[i] = Math.round((Math.atan2(gy, gx) * 180.0 / Math.PI + 180.0) / 45.0) % 4
+    }
+  }
+  let edges: int[] = repeat(0, size)
+  let weak: int[] = repeat(0, size)
+  let stack: int[] = []
+  const offsets = [1, width + 1, width, width - 1]
+  for (let y = 1; y < height - 1; y += 1) {
+    for (let x = 1; x < width - 1; x += 1) {
+      const i = y * width + x
+      const value = magnitude[i]
+      const offset = offsets[direction[i]]
+      if (value <= magnitude[i - offset] || value < magnitude[i + offset] || value < 50.0) {
+        continue
+      }
+      if (value >= 100.0) {
+        edges[i] = 255
+        stack.push(i)
+      } else {
+        weak[i] = 1
+      }
+    }
+  }
+  while (stack.length > 0) {
+    const i = stack.pop() ?? 0
+    const x = i % width
+    const y = i / width
+    for (let dy = -1; dy <= 1; dy += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        if (x + dx < 0 || x + dx >= width || y + dy < 0 || y + dy >= height) {
+          continue
+        }
+        const next = i + dy * width + dx
+        if (weak[next] != 0) {
+          weak[next] = 0
+          edges[next] = 255
+          stack.push(next)
+        }
+      }
+    }
+  }
+  let pixels: int[] = repeat(0, size * 3)
+  for (let i = 0; i < size; i += 1) {
+    pixels[i * 3] = edges[i]
+    pixels[i * 3 + 1] = edges[i]
+    pixels[i * 3 + 2] = edges[i]
+  }
+  return encodePng({ width, height, channels: 3, pixels, text: [] })
+}
+
+const HEX_LINE = regex.compile("\\A#?([a-f0-9]{6})\\z", "i")
+const GPL_LINE = regex.compile("\\A(\\d+)\\s+(\\d+)\\s+(\\d+)(?:\\s+.*)?\\z", "")
+const GPL_SKIP = regex.compile("\\A(#|Name:|Columns:)", "")
+
+function parsePalette(text: string, extension: string): int[][] fails mediaSettings.MediaFailed {
+  let lines = (text.startsWith("\u{feff}") ? text.slice(3) : text).split("\n").map(line => line.endsWith("\r") ? line.slice(0, line.length - 1) : line)
+  if (extension == ".gpl") {
+    const first = lines.length > 0 ? lines[0].trim() : ""
+    lines = lines.slice(1)
+    if (first != "GIMP Palette") {
+      fail failed(prompts.MEDIA_GPL_HEADER)
+    }
+  }
+  if (extension != ".gpl" && extension != ".hex") {
+    fail failed(prompts.MEDIA_PALETTE_FILE)
+  }
+  let colours: int[][] = []
+  for (const raw of lines) {
+    const line = raw.trim()
+    if (line == "" || (extension == ".gpl" && regex.test(GPL_SKIP, line))) {
+      continue
+    }
+    if (extension == ".hex") {
+      const found = regex.find(HEX_LINE, line, 0)
+      if (found == null) {
+        fail failed(prompts.MEDIA_HEX_LINE)
+      }
+      const digits = regex.group(found, line, 1) ?? ""
+      colours.push([0, 2, 4].map(i => parseInt(digits.slice(i, i + 2), 16) ?? 0))
+    } else {
+      const found = regex.find(GPL_LINE, line, 0)
+      if (found == null) {
+        fail failed(prompts.MEDIA_GPL_VALUES)
+      }
+      const values = [1, 2, 3].map(k => parseInt(regex.group(found, line, k) ?? "", 10) ?? 256)
+      if (values.some(value => value > 255)) {
+        fail failed(prompts.MEDIA_GPL_VALUES)
+      }
+      colours.push(values)
+    }
+  }
+  if (colours.length < 2 || colours.length > 256) {
+    fail failed(prompts.MEDIA_PALETTE_COUNT)
+  }
+  return colours
+}
+
+function quantisePng(bytes: string, count: int, given: int[][]): string fails mediaSettings.MediaFailed {
+  const raster = decodePng(bytes)
+  const total = raster.width * raster.height
+  let colours: int[][] = given
+  if (given.length == 0) {
+    if (count < 2 || count > 256) {
+      fail failed(prompts.MEDIA_PALETTE_COUNT)
+    }
+    let histogram: Map<int, int> = new Map()
+    for (let i = 0; i < total; i += 1) {
+      const px = rgba(raster, i)
+      const key = (px[0] << 16) | (px[1] << 8) | px[2]
+      histogram.set(key, (histogram.get(key) ?? 0) + 1)
+    }
+    let ranked: int[][] = []
+    for (const [key, n] of histogram) {
+      ranked.push([key, n])
+    }
+    ranked.sort((a, b) => b[1] != a[1] ? b[1] - a[1] : a[0] - b[0])
+    colours = ranked.slice(0, count).map(pair => [pair[0] >> 16, (pair[0] >> 8) & 255, pair[0] & 255])
+  } else if (given.length < 2 || given.length > 256 || given.some(colour => colour.length != 3 || colour.some(n => n < 0 || n > 255))) {
+    fail failed(prompts.MEDIA_PALETTE_RGB)
+  }
+  const channels = raster.channels == 2 || raster.channels == 4 ? 4 : 3
+  let pixels: int[] = repeat(0, total * channels)
+  let cache: Map<int, int> = new Map()
+  for (let i = 0; i < total; i += 1) {
+    const px = rgba(raster, i)
+    const key = (px[0] << 16) | (px[1] << 8) | px[2]
+    let chosen = cache.get(key) ?? -1
+    if (chosen < 0) {
+      let distance = -1
+      for (let k = 0; k < colours.length; k += 1) {
+        const colour = colours[k]
+        const d = (px[0] - colour[0]) * (px[0] - colour[0]) + (px[1] - colour[1]) * (px[1] - colour[1]) + (px[2] - colour[2]) * (px[2] - colour[2])
+        if (distance < 0 || d < distance) {
+          chosen = k
+          distance = d
+        }
+      }
+      cache.set(key, chosen)
+    }
+    const colour = colours[chosen]
+    pixels[i * channels] = colour[0]
+    pixels[i * channels + 1] = colour[1]
+    pixels[i * channels + 2] = colour[2]
+    if (channels == 4) {
+      pixels[i * channels + 3] = px[3]
+    }
+  }
+  return encodePng({ width: raster.width, height: raster.height, channels, pixels, text: raster.text })
+}
+
+function sheetPng(frames: string[], columns: int, seeds: int[]): string fails mediaSettings.MediaFailed {
+  if (frames.length == 0 || columns < 1 || columns > frames.length) {
+    fail failed(prompts.MEDIA_SHEET_COLUMNS)
+  }
+  if (seeds.length != frames.length) {
+    fail failed(prompts.MEDIA_SHEET_SEEDS)
+  }
+  let images: Raster[] = []
+  for (const frame of frames) {
+    images.push(decodePng(frame))
+  }
+  const first = images[0]
+  if (images.some(image => image.width != first.width || image.height != first.height)) {
+    fail failed(prompts.MEDIA_SHEET_FRAMES)
+  }
+  const width = first.width * columns
+  const height = first.height * ((images.length + columns - 1) / columns)
+  let pixels: int[] = repeat(0, width * height * 4)
+  for (let index = 0; index < images.length; index += 1) {
+    const image = images[index]
+    const left = (index % columns) * first.width
+    const top = (index / columns) * first.height
+    for (let y = 0; y < image.height; y += 1) {
+      for (let x = 0; x < image.width; x += 1) {
+        const px = rgba(image, y * image.width + x)
+        const to = ((top + y) * width + left + x) * 4
+        pixels[to] = px[0]
+        pixels[to + 1] = px[1]
+        pixels[to + 2] = px[2]
+        pixels[to + 3] = px[3]
+      }
+    }
+  }
+  return encodePng({ width, height, channels: 4, pixels, text: [{ type: "tEXt", data: `mercury.seeds\x00${json.stringify({ kind: "list", list: seeds.map(seed => seed) })}` }] })
+}
+
+function rgbPng(bytes: string): string fails mediaSettings.MediaFailed {
+  const raster = decodePng(bytes)
+  if (raster.channels == 3) {
+    return bytes
+  }
+  const total = raster.width * raster.height
+  let pixels: int[] = repeat(0, total * 3)
+  for (let i = 0; i < total; i += 1) {
+    const px = rgba(raster, i)
+    pixels[i * 3] = px[0]
+    pixels[i * 3 + 1] = px[1]
+    pixels[i * 3 + 2] = px[2]
+  }
+  return encodePng({ width: raster.width, height: raster.height, channels: 3, pixels, text: raster.text })
+}
+
+function u16be(bytes: string, at: int): int {
+  return (bytes.charCodeAt(at) << 8) | bytes.charCodeAt(at + 1)
+}
+
+function u24le(bytes: string, at: int): int {
+  return bytes.charCodeAt(at) | (bytes.charCodeAt(at + 1) << 8) | (bytes.charCodeAt(at + 2) << 16)
+}
+
+function imageSize(bytes: string, mime: string): Size fails mediaSettings.MediaFailed {
+  let width = 0
+  let height = 0
+  if (mime == "image/png" && bytes.length >= 33 && bytes.slice(0, 8) == SIGNATURE && mediaBytes.u32be(bytes, 8) == 13 && bytes.slice(12, 16) == "IHDR") {
+    width = mediaBytes.u32be(bytes, 16)
+    height = mediaBytes.u32be(bytes, 20)
+  } else if (mime == "image/jpeg" && bytes.length >= 4 && u16be(bytes, 0) == 65496) {
+    let offset = 2
+    while (offset + 4 <= bytes.length) {
+      if (bytes.charCodeAt(offset) != 255) {
+        break
+      }
+      offset += 1
+      while (offset < bytes.length && bytes.charCodeAt(offset) == 255) {
+        offset += 1
+      }
+      if (offset >= bytes.length) {
+        break
+      }
+      const marker = bytes.charCodeAt(offset)
+      offset += 1
+      if (marker == 218 || marker == 217) {
+        break
+      }
+      if (marker == 1 || (marker >= 208 && marker <= 215)) {
+        continue
+      }
+      if (offset + 2 > bytes.length) {
+        break
+      }
+      const length = u16be(bytes, offset)
+      if (length < 2 || offset + length > bytes.length) {
+        break
+      }
+      if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker) && length >= 8) {
+        height = u16be(bytes, offset + 3)
+        width = u16be(bytes, offset + 5)
+        break
+      }
+      offset += length
+    }
+  } else if (mime == "image/webp" && bytes.length >= 20 && bytes.slice(0, 4) == "RIFF" && bytes.slice(8, 12) == "WEBP") {
+    const type = bytes.slice(12, 16)
+    if (type == "VP8X" && bytes.length >= 30) {
+      width = u24le(bytes, 24) + 1
+      height = u24le(bytes, 27) + 1
+    } else if (type == "VP8 " && bytes.length >= 30 && bytes.charCodeAt(23) == 157 && bytes.charCodeAt(24) == 1 && bytes.charCodeAt(25) == 42) {
+      width = mediaBytes.u16le(bytes, 26) & 16383
+      height = mediaBytes.u16le(bytes, 28) & 16383
+    } else if (type == "VP8L" && bytes.length >= 25 && bytes.charCodeAt(20) == 47) {
+      const bits = mediaBytes.u32le(bytes, 21)
+      width = (bits & 16383) + 1
+      height = ((bits >> 14) & 16383) + 1
+    }
+  }
+  if (width == 0 || height == 0) {
+    fail failed(prompts.MEDIA_IMAGE_DIMENSIONS)
+  }
+  return { width, height }
+}
+
+function maskPng(bytes: string, channel: string, grow: int): string fails mediaSettings.MediaFailed {
+  const raster = decodePng(bytes)
+  const width = raster.width
+  const height = raster.height
+  const channels = raster.channels
+  if (channel == "alpha" && !(channels == 2 || channels == 4)) {
+    fail failed(prompts.MEDIA_MASK_ALPHA)
+  }
+  const index = channel == "alpha" ? channels - 1 : channels < 3 ? 0 : channel == "red" ? 0 : channel == "green" ? 1 : 2
+  let mask: int[] = repeat(0, width * height)
+  for (let i = 0; i < width * height; i += 1) {
+    const value = raster.pixels[i * channels + index]
+    mask[i] = channel == "alpha" ? 255 - value : value
+  }
+  if (grow == 0) {
+    return encodePng({ width, height, channels: 1, pixels: mask, text: [] })
+  }
+  const before = grow / 2
+  const after = grow - 1 - before
+  let rows: int[] = repeat(0, width * height)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let hit = 0
+      for (let k = x - before; k <= x + after && hit == 0; k += 1) {
+        if (k >= 0 && k < width && mask[y * width + k] >= 128) {
+          hit = 255
+        }
+      }
+      rows[y * width + x] = hit
+    }
+  }
+  let grown: int[] = repeat(0, width * height)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let hit = 0
+      for (let k = y - before; k <= y + after && hit == 0; k += 1) {
+        if (k >= 0 && k < height && rows[k * width + x] != 0) {
+          hit = 255
+        }
+      }
+      grown[y * width + x] = hit
+    }
+  }
+  return encodePng({ width, height, channels: 1, pixels: grown, text: [] })
+}
+
+function pngSize(bytes: string): Size fails mediaSettings.MediaFailed {
+  if (bytes.length < 24 || bytes.slice(0, 8) != SIGNATURE) {
+    fail failed(prompts.MEDIA_EXPECTED_PNG)
+  }
+  return { width: mediaBytes.u32be(bytes, 16), height: mediaBytes.u32be(bytes, 20) }
+}
+
+function finishUpscale(source: string, scaled: string, factor: int, nativeFactor: int): string fails mediaSettings.MediaFailed {
+  const before = decodePng(source)
+  const after = decodePng(scaled)
+  if (after.width != before.width * nativeFactor || after.height != before.height * nativeFactor) {
+    fail failed(prompts.MEDIA_UPSCALE_DIMENSIONS)
+  }
+  const alpha = before.channels == 2 || before.channels == 4
+  if (!alpha && factor == nativeFactor) {
+    return encodePng({ width: after.width, height: after.height, channels: after.channels, pixels: after.pixels, text: before.text })
+  }
+  const width = before.width * factor
+  const height = before.height * factor
+  const channels = alpha ? 4 : 3
+  let pixels: int[] = repeat(0, width * height * channels)
+  const ratio: float = nativeFactor
+  const over: float = factor
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const fx: float = x
+      const fy: float = y
+      const maxX: float = after.width - 1
+      const maxY: float = after.height - 1
+      const sx = math.max(0.0, math.min(maxX, (fx + 0.5) * ratio / over - 0.5))
+      const sy = math.max(0.0, math.min(maxY, (fy + 0.5) * ratio / over - 0.5))
+      const x0 = Math.floor(sx)
+      const y0 = Math.floor(sy)
+      const x1 = math.min(after.width - 1, x0 + 1)
+      const y1 = math.min(after.height - 1, y0 + 1)
+      const lowX: float = x0
+      const lowY: float = y0
+      const dx = sx - lowX
+      const dy = sy - lowY
+      const out = (y * width + x) * channels
+      for (let c = 0; c < 3; c += 1) {
+        const k = after.channels < 3 ? 0 : c
+        const a: float = after.pixels[(y0 * after.width + x0) * after.channels + k]
+        const b: float = after.pixels[(y0 * after.width + x1) * after.channels + k]
+        const d: float = after.pixels[(y1 * after.width + x0) * after.channels + k]
+        const e: float = after.pixels[(y1 * after.width + x1) * after.channels + k]
+        pixels[out + c] = Math.round((a * (1.0 - dx) + b * dx) * (1.0 - dy) + (d * (1.0 - dx) + e * dx) * dy)
+      }
+      if (alpha) {
+        pixels[out + 3] = before.pixels[((y / factor) * before.width + x / factor) * before.channels + before.channels - 1]
+      }
+    }
+  }
+  return encodePng({ width, height, channels, pixels, text: before.text })
+}
