@@ -928,3 +928,6 @@ src/screen/boot-face/splash/settingsLayerDeepLink.ts -> mercury/screen/boot-face
 src/screen/concourse/route/launchControls.ts -> mercury/screen/concourse/route/launchControls.qk (previewLaunch has no caller in today's)
 src/screen/concourse/route/controlContext.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the route's refs are the Board's fields)
 src/screen/concourse/screen/capsule.ts -> mercury/screen/concourse/screen/concourseCapsule.qk (renamed: capsule is project-intel's)
+src/screen/concourse/screen/signInPicker.ts -> mercury/screen/concourse/screen/signInPicker.qk
+src/screen/concourse/screen/useConcourseMarks.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: armed, marks, the compact door note, and the pickers reopened after a sign-in)
+src/screen/concourse/screen/keys/chordKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: chatKeys and liveKeys)
