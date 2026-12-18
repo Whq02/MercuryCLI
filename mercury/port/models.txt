@@ -710,7 +710,7 @@ src/models/local-setup/llamaEngine.ts -> mercury/models/local-setup/llamaEngine.
 src/models/local-setup/ggufModels.ts -> mercury/models/local-setup/ggufModels.qk (a GGUF recipe is built as a typed record where today's parses it through the recipe schema; the hub headers are read six at a time as jobs)
 src/models/local-setup/ggufServers.ts -> mercury/models/local-setup/ggufServers.qk
 src/models/local-setup/ggufServer.ts -> mercury/models/local-setup/ggufServer.qk (a start in flight is stopped through a stopAsked check where today's reads its abort signal)
-src/models/local-setup/ggufSizing.ts -> mercury/models/local-setup/ggufSizing.qk (missing: stubGgufModel, the sparse stand-in files that size a hub model before its pull, waits for files.truncate and the blocks of files.Stat, asked of m-library)
+src/models/local-setup/ggufSizing.ts -> mercury/models/local-setup/ggufSizing.qk
 src/models/catalogue/providerFrontier.ts -> mercury/models/catalogue/providerFrontier.qk (the Anthropic bearer door's label candidates wait for anthropicCatalogue's bearer door)
 src/models/catalogue/utilityModel.ts -> mercury/models/catalogue/utilityModel.qk
 src/models/roads/openai/call-model/resumeTrim.ts -> mercury/models/roads/openai/call-model/resumeTrim.qk (a conversation is keyed by its first timed turn; the prior 4xx is the in-process ledger's, and reading it off a reloaded record's error row waits for the turn to carry the row's error class; no unpaired surrogate reaches the wire, json.quote writes ill-formed UTF-8 as U+FFFD, so there is none to sanitize)
