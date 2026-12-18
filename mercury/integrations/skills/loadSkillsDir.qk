@@ -714,7 +714,12 @@ function skillCommands(cwd: string): Skill[] uses files, shell {
   const bundled = bundledSkills.getBundledSkills()
   const displaced = bundled.filter(skill => builtin.includes(skill.name))
   const custom = getSkillDirCommands(cwd).concat(extensionCommands.getExtensionCommands(), extensionCommands.getExtensionSkills(), getDynamicSkills()).filter(skill => !builtin.includes(skill.name))
-  return displaced.concat(bundled.filter(skill => !builtin.includes(skill.name)), custom)
+  const all = displaced.concat(bundled.filter(skill => !builtin.includes(skill.name)), custom)
+  const kit = sessionKitPin.sessionKitOf()
+  if (kit != null) {
+    kitGovernance.noteBootSkillRoster(all.filter(skill => kitGovernance.isKitGovernedSkillCommand(skill)).map(skill => skill.name))
+  }
+  return all.filter(skill => !kitGovernance.kitDropsCommand(kit, skill)).map(skill => kitGovernance.withKitSkillMark(kit, skill))
 }
 
 function listedSkill(skill: Skill): bool {
@@ -753,6 +758,17 @@ function skillsRosterOf(cwd: string): json.Value[] uses files, shell {
     if (skill.disableModelInvocation) {
       row.set("state", { kind: "string", string: "invocable" })
     }
+    rows.push({ kind: "map", map: row })
+  }
+  for (const name of kitGovernance.offSkillNamesOf(sessionKitPin.sessionKitOf(), skillCommands(cwd).map(skill => skill.name))) {
+    if (names.includes(name)) {
+      continue
+    }
+    names.push(name)
+    let row: Map<string, json.Value> = new Map()
+    row.set("name", { kind: "string", string: name })
+    row.set("description", { kind: "string", string: "" })
+    row.set("state", { kind: "string", string: "off" })
     rows.push({ kind: "map", map: row })
   }
   return rows

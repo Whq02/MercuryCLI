@@ -1,0 +1,92 @@
+let bootRoster: string[] | null = null
+
+door function noteBootSkillRoster(governedNames: string[]) {
+  if (bootRoster != null) {
+    return
+  }
+  let names: string[] = []
+  for (const name of governedNames) {
+    if (!names.includes(name)) {
+      names.push(name)
+    }
+  }
+  bootRoster = names
+}
+
+door function bootRosterNames(): string[] | null {
+  return bootRoster
+}
+
+function isBootRosterSkill(name: string): bool {
+  const roster = bootRosterNames()
+  return roster != null && roster.includes(name)
+}
+
+function isKitGovernedSkillCommand(skill: loadSkillsDir.Skill): bool {
+  if (skill.loadedFrom == "skills") {
+    return true
+  }
+  return skill.loadedFrom == "extension" && skill.skillRoot != ""
+}
+
+function kitSkillStateOf(kit: sessionKit.SessionKitV1, name: string, bornLater: bool): string {
+  if (kit.resolved == false) {
+    return kit.deltas?.skillStates.get(name) ?? "on"
+  }
+  if ((kit.skillsOff ?? []).includes(name)) {
+    return "off"
+  }
+  if (kit.skills.includes(name)) {
+    return "on"
+  }
+  if (kit.invocable.includes(name)) {
+    return "invocable"
+  }
+  return bornLater ? "ungoverned" : "off"
+}
+
+function kitDropsCommand(kit: sessionKit.SessionKitV1 | null, skill: loadSkillsDir.Skill): bool {
+  if (kit == null || !isKitGovernedSkillCommand(skill)) {
+    return false
+  }
+  return kitSkillStateOf(kit, skill.name, !isBootRosterSkill(skill.name)) == "off"
+}
+
+function offSkillNamesOf(kit: sessionKit.SessionKitV1 | null, tableNames: string[]): string[] {
+  if (kit == null) {
+    return []
+  }
+  let spoken: string[] = []
+  if (kit.resolved == false) {
+    const deltas = kit.deltas
+    if (deltas != null) {
+      for (const [name, state] of deltas.skillStates) {
+        if (state == "off") {
+          spoken.push(name)
+        }
+      }
+    }
+  } else {
+    spoken = kit.skillsOff ?? []
+  }
+  let out: string[] = []
+  let seen: string[] = []
+  for (const name of (bootRosterNames() ?? []).concat(spoken)) {
+    if (seen.includes(name)) {
+      continue
+    }
+    seen.push(name)
+    if (tableNames.includes(name) || kitSkillStateOf(kit, name, !isBootRosterSkill(name)) != "off") {
+      continue
+    }
+    out.push(name)
+  }
+  return out
+}
+
+function withKitSkillMark(kit: sessionKit.SessionKitV1 | null, skill: loadSkillsDir.Skill): loadSkillsDir.Skill {
+  if (kit == null || !isKitGovernedSkillCommand(skill) || kitSkillStateOf(kit, skill.name, !isBootRosterSkill(skill.name)) != "invocable") {
+    return skill
+  }
+  return { ...skill, disableModelInvocation: true }
+}
