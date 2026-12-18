@@ -672,6 +672,13 @@ function validateInput(input: ChangeSetTool.Input, cwd: string): string uses fil
   return ""
 }
 
+function checkInput(given: json.Value, use: tool.Use): string uses files, shell {
+  const input = json.parse<ChangeSetTool.Input>(json.stringify(given)) catch {
+    return prompts.FIELDS
+  }
+  return validateInput(input, filesCwd.getCwd(use.seat))
+}
+
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
   const input = json.parse<ChangeSetTool.Input>(json.stringify(given)) catch {
     fail tools.Refused { why: prompts.FIELDS }
