@@ -172,3 +172,7 @@ door function populateOAuthAccountInfoIfNeeded(now: int) uses files, shell, cloc
 door function startPopulateOAuthAccountInfo() uses files, shell, clock, random, screen, network, secrets {
   jobs.kept(spawn populateOAuthAccountInfoIfNeeded(clock.now()))
 }
+
+door function revokeInBackground(token: string): int uses files, shell, network, clock, random, screen {
+  return jobs.kept(spawn revokeOAuthToken(token, null))
+}
