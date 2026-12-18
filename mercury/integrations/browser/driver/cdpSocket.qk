@@ -12,9 +12,9 @@ function open(port: int, path: string, limitMs: int): Wire uses network, clock, 
   try {
     fd = network.open("127.0.0.1", port, limitMs)
   } catch (e: network.TimedOut) {
-    return closed(`connecting to 127.0.0.1:${port} timed out`)
+    return closed(prompts.browserSocketTimedOut(port))
   } catch (e: network.Unreachable) {
-    return closed(`127.0.0.1:${port} is unreachable`)
+    return closed(prompts.browserConnectRefused(port))
   }
   const key = wirebase64.encode(random.bytes(16))
   const ask = `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`
@@ -25,29 +25,34 @@ function open(port: int, path: string, limitMs: int): Wire uses network, clock, 
       const left = began + limitMs - clock.now()
       if (left <= 0 || head.length > 65536) {
         network.close(fd)
-        return closed(`127.0.0.1:${port} did not answer the WebSocket opening`)
+        return closed(prompts.browserSocketTimedOut(port))
       }
       const got = network.receive(fd, 65536, left)
       if (got.length == 0) {
         network.close(fd)
-        return closed(`127.0.0.1:${port} closed the connection during the WebSocket opening`)
+        return closed(prompts.BROWSER_SOCKET_HANG_UP)
       }
       head += String.fromCharCode(...got)
     }
     const end = head.indexOf("\r\n\r\n")
     const answer = head.slice(0, end)
     const accept = wirebase64.encode(shaone.digest(`${key}${websocket.GUID}`.bytes()))
-    if (!answer.startsWith("HTTP/1.1 101") || accepted(answer) != accept) {
+    if (!answer.startsWith("HTTP/1.1 101")) {
       network.close(fd)
-      return closed(`127.0.0.1:${port} refused the WebSocket opening: ${answer.split("\r\n")[0]}`)
+      const status = answer.split("\r\n")[0].split(" ")
+      return closed(prompts.browserUnexpectedResponse(status.length > 1 ? status[1] : ""))
+    }
+    if (accepted(answer) != accept) {
+      network.close(fd)
+      return closed(prompts.BROWSER_SOCKET_BAD_ACCEPT)
     }
     const rest = head.slice(end + 4)
     return { fd, buffer: rest, parts: [], arrived: 0, message: [], open: true, error: "" }
   } catch (e: network.TimedOut) {
     network.close(fd)
-    return closed(`127.0.0.1:${port} timed out during the WebSocket opening`)
+    return closed(prompts.browserSocketTimedOut(port))
   } catch (e: network.Closed) {
-    return closed(`127.0.0.1:${port} reset the connection during the WebSocket opening`)
+    return closed(prompts.BROWSER_SOCKET_RESET)
   }
 }
 
@@ -69,7 +74,7 @@ function send(mut w: Wire, text: string) uses network, random, secrets {
   try {
     network.send(w.fd, frame)
   } catch (e: network.Closed) {
-    gone(w, "the browser closed its DevTools connection")
+    gone(w)
   }
 }
 
@@ -104,15 +109,12 @@ function masked(op: int, text: string, mask: int[]): int[] {
   return out
 }
 
-function gone(mut w: Wire, why: string) uses network {
+function gone(mut w: Wire) uses network {
   if (w.fd >= 0) {
     network.close(w.fd)
   }
   w.fd = -1
   w.open = false
-  if (w.error == "") {
-    w.error = why
-  }
 }
 
 function poll(mut w: Wire, until: int): string[] uses network, clock, random, secrets {
@@ -125,7 +127,7 @@ function poll(mut w: Wire, until: int): string[] uses network, clock, random, se
     try {
       const got = network.receive(w.fd, READ, left)
       if (got.length == 0) {
-        gone(w, "the browser closed its DevTools connection")
+        gone(w)
         return found
       }
       w.parts.push(String.fromCharCode(...got))
@@ -134,7 +136,7 @@ function poll(mut w: Wire, until: int): string[] uses network, clock, random, se
     } catch (e: network.TimedOut) {
       return found
     } catch (e: network.Closed) {
-      gone(w, "the browser closed its DevTools connection")
+      gone(w)
       return found
     }
   }
@@ -196,14 +198,14 @@ function frames(mut w: Wire): string[] uses network, random, secrets {
         network.send(w.fd, masked(8, payload.slice(0, 2), random.bytes(4)))
       } catch (e: network.Closed) {
       }
-      gone(w, "the browser closed its DevTools connection")
+      gone(w)
       return out
     }
     if (op == 9) {
       try {
         network.send(w.fd, masked(10, payload, random.bytes(4)))
       } catch (e: network.Closed) {
-        gone(w, "the browser closed its DevTools connection")
+        gone(w)
       }
     } else if (op < 3) {
       w.message.push(payload)
@@ -234,5 +236,5 @@ function close(mut w: Wire) uses network, random, secrets {
     } catch (e: network.Closed) {
     }
   }
-  gone(w, "")
+  gone(w)
 }

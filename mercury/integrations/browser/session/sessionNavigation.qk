@@ -37,7 +37,7 @@ function firstNavigation(mut w: sessionShapes.World, t: int, url: string, waitUn
       const answer = cdpPage.bounded(w, h, w.holds[h].pages[page].session, "Page.navigate", `{"url":${cdp.quote(url)},"frameId":${cdp.quote(x.frame)}}`, x)
       const errorText = cdp.text(answer, "errorText")
       if (errorText != "" && errorText != "net::ERR_HTTP_RESPONSE_CODE_FAILURE") {
-        fail cdp.Protocol { method: "Page.navigate", message: `${errorText} at ${url}` }
+        fail cdp.Protocol { method: "Page.navigate", message: prompts.browserDriverNavigateFailed(errorText, url) }
       }
       x.newDocumentOnly = cdp.text(answer, "loaderId") != ""
       const whole = x.until

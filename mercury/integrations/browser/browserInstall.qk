@@ -211,7 +211,7 @@ function unpackArchive(archivePath: string, folderPath: string) uses files, shel
       fail failures.Failed { message: prompts.BROWSER_NO_ARCHIVER }
     }
     if (got.code != 0) {
-      fail failures.Failed { message: prompts.browserExtractionFailed(got.stderr.trim() == "" ? `Command failed: unzip -o ${archivePath} -d ${folderPath}` : got.stderr) }
+      fail failures.Failed { message: prompts.browserExtractionFailed(got.stderr.trim() == "" ? prompts.browserCommandFailed(`unzip -o ${archivePath} -d ${folderPath}`) : got.stderr) }
     }
     return
   }

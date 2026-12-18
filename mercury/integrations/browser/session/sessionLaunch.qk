@@ -239,14 +239,14 @@ function newHoldPage(mut w: sessionShapes.World, h: int): string uses files, net
     while (true) {
       const at = cdp.hold(w, holdId)
       if (at < 0) {
-        fail cdp.Protocol { method: "Target.createTarget", message: "Protocol error (Target.createTarget): Connection closed." }
+        fail cdp.Protocol { method: "Target.createTarget", message: prompts.browserDriverConnectionClosed("Target.createTarget") }
       }
       const p = cdpPage.pageAt(w, at, made)
       if (p >= 0) {
         break
       }
       if (clock.now() >= until) {
-        fail cdp.Protocol { method: "Target.createTarget", message: "Target.createTarget timed out. Increase the 'protocolTimeout' setting in launch/connect calls for a higher timeout if needed." }
+        fail cdp.Protocol { method: "Target.createTarget", message: prompts.browserDriverTimedOut("Target.createTarget") }
       }
       if (!w.holds[at].watched) {
         armLate(w, at, made)

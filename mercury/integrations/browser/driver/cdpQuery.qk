@@ -379,7 +379,7 @@ type Aria = { name: string | null, role: string | null }
 
 function parseAria(selector: string): Aria fails cdp.Protocol {
   if (selector.length > 10000) {
-    fail cdp.Protocol { method: "aria", message: `Selector ${selector} is too long` }
+    fail cdp.Protocol { method: "aria", message: prompts.browserDriverSelectorTooLong(selector) }
   }
   let rest = ""
   let name: string | null = null
@@ -423,7 +423,7 @@ function parseAria(selector: string): Aria fails cdp.Protocol {
             if (close < selector.length && selector[close] == "]") {
               const value = selector.slice(valueStart, k)
               if (attribute != "name" && attribute != "role") {
-                fail cdp.Protocol { method: "aria", message: `Unknown aria attribute "${attribute}" in selector` }
+                fail cdp.Protocol { method: "aria", message: prompts.browserDriverUnknownAria(attribute) }
               }
               if (attribute == "name") {
                 name = value
@@ -534,14 +534,14 @@ function waitForSelector(mut w: sessionShapes.World, h: int, target: string, fra
   while (true) {
     const left = until - clock.now()
     if (left <= 0) {
-      fail WaitTimeout { message: `Waiting for selector \`${selector}\` failed: Waiting failed: ${timeoutMs}ms exceeded` }
+      fail WaitTimeout { message: prompts.browserDriverSelectorWait(selector, timeoutMs) }
     }
     const util = utilOf(w, h, target, frame, "utility", until)
     try {
       const got = cdpPage.evaluate(w, h, target, frame, "utility", WAIT, [cdpPage.handle(util), cdpPage.value("null"), cdpPage.value(cdp.quote(selector)), cdpPage.value(visibility), cdpPage.value(`${left}`)], false, until + 1000)
       const marked = cdp.field(got, "value")
       if (marked != null && marked.kind == "string" && marked.string == TIMEOUT_MARK) {
-        fail WaitTimeout { message: `Waiting for selector \`${selector}\` failed: Waiting failed: ${timeoutMs}ms exceeded` }
+        fail WaitTimeout { message: prompts.browserDriverSelectorWait(selector, timeoutMs) }
       }
       const object = cdp.text(got, "objectId")
       if (object == "" || cdp.text(got, "subtype") != "node") {
@@ -550,7 +550,7 @@ function waitForSelector(mut w: sessionShapes.World, h: int, target: string, fra
       return transfer(w, h, target, frame, object, "main", until + 1000)
     } catch (e: cdp.Protocol) {
       if (e.message.includes("timed out") && clock.now() >= until) {
-        fail WaitTimeout { message: `Waiting for selector \`${selector}\` failed: Waiting failed: ${timeoutMs}ms exceeded` }
+        fail WaitTimeout { message: prompts.browserDriverSelectorWait(selector, timeoutMs) }
       }
       fail e
     }
@@ -572,7 +572,7 @@ function ariaWait(mut w: sessionShapes.World, h: int, target: string, frame: str
       return transfer(w, h, target, frame, found[0], "main", until + 1000)
     }
     if (clock.now() >= until) {
-      fail WaitTimeout { message: `Waiting for selector \`${selector}\` failed: Waiting failed: ${timeoutMs}ms exceeded` }
+      fail WaitTimeout { message: prompts.browserDriverSelectorWait(selector, timeoutMs) }
     }
     if (browserActor.halting(w.owner)) {
       w.halted = true
@@ -588,10 +588,10 @@ function locate(mut w: sessionShapes.World, h: int, target: string, frame: strin
   while (true) {
     const left = until - clock.now()
     if (left <= 0) {
-      fail WaitTimeout { message: `Timed out after waiting ${timeoutMs}ms` }
+      fail WaitTimeout { message: prompts.browserDriverTimedOutWaiting(timeoutMs) }
     }
     const found = waitForSelector(w, h, target, frame, selector, "attached", left) catch (e: WaitTimeout) {
-      fail WaitTimeout { message: `Timed out after waiting ${timeoutMs}ms` }
+      fail WaitTimeout { message: prompts.browserDriverTimedOutWaiting(timeoutMs) }
     }
     if (found != null && visible(w, h, target, frame, "main", found, true, until + 1000)) {
       return found

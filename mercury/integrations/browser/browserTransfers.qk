@@ -129,7 +129,7 @@ function moveTransfer(mut w: sessionShapes.World, guid: string, state: string, r
     return
   }
   if (state == "canceled") {
-    failTransfer(w, i, "the browser stopped it before the file was whole")
+    failTransfer(w, i, prompts.BROWSER_TRANSFER_STOPPED)
     return
   }
   w.transfers.list[i].landing = true
@@ -145,7 +145,7 @@ function publish(mut w: sessionShapes.World, i: int) uses files, shell {
     makeFolders(held.home)
     files.mkdir(dir)
     if (exists(target)) {
-      fail files.Denied { path: `refusing to overwrite existing destination ${target}` }
+      fail files.Denied { path: prompts.browserRefusingOverwrite(target) }
     }
     files.rename(source, target)
     w.transfers.list[i].bytes = files.stat(target).size
@@ -154,7 +154,7 @@ function publish(mut w: sessionShapes.World, i: int) uses files, shell {
     w.transfers.list[i].state = "complete"
   } catch (e: files.NotFound | files.Denied) {
     removeQuietly(source)
-    w.transfers.list[i].failure = `the bytes arrived but the file could not be put in place: ${e.path}`
+    w.transfers.list[i].failure = prompts.browserNotPutInPlace(e.path)
     w.transfers.list[i].state = "failed"
   }
 }
@@ -205,7 +205,7 @@ function endDownloads(mut w: sessionShapes.World, h: int) uses files {
   for (const a of w.holds[h].arriving) {
     guids.push(a.guid)
   }
-  endTransfers(w, guids, "its browser closed before the file was whole")
+  endTransfers(w, guids, prompts.BROWSER_TRANSFER_BROWSER_CLOSED)
 }
 
 function sweepDownloads(mut w: sessionShapes.World, h: int) uses files, shell {

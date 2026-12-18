@@ -253,7 +253,7 @@ function find(t: Tree, i: int, backend: int): int {
 function snapshot(mut w: sessionShapes.World, h: int, target: string, frame: string, includeIframes: bool, rootBackend: int, until: int): Serialized | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const p = cdpPage.pageAt(w, h, target)
   if (p < 0) {
-    fail cdp.Protocol { method: "Accessibility.getFullAXTree", message: "Protocol error (Accessibility.getFullAXTree): Session closed. Most likely the page has been closed." }
+    fail cdp.Protocol { method: "Accessibility.getFullAXTree", message: prompts.browserDriverSessionClosed("Accessibility.getFullAXTree") }
   }
   const session = cdpPage.frameSession(w, h, p, frame)
   const left = until - clock.now()

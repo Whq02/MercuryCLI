@@ -4,7 +4,6 @@ type Offered = { offered: Package[], absent: string[] }
 
 const PROBE_TIMEOUT_MS = 5000
 const NAMED_LIBRARIES_CAP = 40
-const NO_ARCHIVER = "no zip archiver is available"
 const APT_LISTS = "/var/lib/apt/lists"
 
 const DEBIAN_PACKAGES = [
@@ -151,7 +150,7 @@ function launchFailure(message: string, executablePath: string): string uses fil
 }
 
 function missingArchiverWords(failure: string): string | null uses files, shell {
-  if (files.system() != "linux" || !failure.includes(NO_ARCHIVER)) {
+  if (files.system() != "linux" || !failure.includes(prompts.BROWSER_NO_ARCHIVER)) {
     return null
   }
   let wanted: string[] = ["unzip"]

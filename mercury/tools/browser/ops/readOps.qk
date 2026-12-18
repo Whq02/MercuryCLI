@@ -44,14 +44,14 @@ function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, sc
       read = true
     } catch (e: cdp.Protocol) {
       if (e.message.includes("timed out") && opsSettle.pending(w, s, false)) {
-        return { result: prompts.browserExtractNavigating(page.navigatingWords(w, s, deadline, "the same call")), outcome: "failed" }
+        return { result: prompts.browserExtractNavigating(page.navigatingWords(w, s, deadline, prompts.BROWSER_THE_SAME_CALL)), outcome: "failed" }
       }
       fail e
     } catch (e: cdpPage.Thrown) {
       if (text && root == null) {
         opsSettle.navigationLanded(w, s, until, true)
         if (opsSettle.pending(w, s, false)) {
-          return { result: prompts.browserExtractNavigating(page.navigatingWords(w, s, deadline, "the same call")), outcome: "failed" }
+          return { result: prompts.browserExtractNavigating(page.navigatingWords(w, s, deadline, prompts.BROWSER_THE_SAME_CALL)), outcome: "failed" }
         }
         const at2 = page.where(w, s)
         const got = cdpPage.evaluate(w, at2.h, at2.target, frame, "main", page.bodyText(""), [page.shadowWords()], true, clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)

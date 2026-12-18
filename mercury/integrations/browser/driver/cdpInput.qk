@@ -286,7 +286,7 @@ function modifierBit(key: string): int {
 function describe(w: sessionShapes.World, h: int, p: int, name: string): KeyDescription fails cdp.Protocol {
   const d = definition(name)
   if (d == null) {
-    fail cdp.Protocol { method: "Input.dispatchKeyEvent", message: `Unknown key: "${name}"` }
+    fail cdp.Protocol { method: "Input.dispatchKeyEvent", message: prompts.browserDriverUnknownKey(name) }
   }
   const modifiers = w.holds[h].pages[p].input.modifiers
   const shift = (modifiers & 8) != 0
@@ -381,7 +381,7 @@ function mouseMove(mut w: sessionShapes.World, h: int, p: int, x: float, y: floa
 function mouseDown(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const state = w.holds[h].pages[p].input
   if ((state.buttons & 1) != 0) {
-    fail cdp.Protocol { method: "Input.dispatchMouseEvent", message: "'left' is already pressed." }
+    fail cdp.Protocol { method: "Input.dispatchMouseEvent", message: prompts.browserDriverPressed("left") }
   }
   const buttons = state.buttons | 1
   cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchMouseEvent", `{"type":"mousePressed","modifiers":${state.modifiers},"clickCount":1,"buttons":${buttons},"button":"left","x":${cdp.floatText(state.x)},"y":${cdp.floatText(state.y)}}`)
@@ -391,7 +391,7 @@ function mouseDown(mut w: sessionShapes.World, h: int, p: int) uses files, netwo
 function mouseUp(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const state = w.holds[h].pages[p].input
   if ((state.buttons & 1) == 0) {
-    fail cdp.Protocol { method: "Input.dispatchMouseEvent", message: "'left' is not pressed." }
+    fail cdp.Protocol { method: "Input.dispatchMouseEvent", message: prompts.browserDriverNotPressed("left") }
   }
   const buttons = state.buttons & 30
   cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchMouseEvent", `{"type":"mouseReleased","modifiers":${state.modifiers},"clickCount":1,"buttons":${buttons},"button":"left","x":${cdp.floatText(state.x)},"y":${cdp.floatText(state.y)}}`)

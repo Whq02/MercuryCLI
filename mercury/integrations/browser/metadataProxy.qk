@@ -561,7 +561,7 @@ function forward(id: int, fd: int, head: Head) uses network, clock {
     }
   }
   if (parsed == null || parsed.scheme != "http" && !(upgrade && parsed.scheme == "ws")) {
-    refuse(id, fd, upgrade ? "The browser upgrade target is not an HTTP or WebSocket URL." : "The browser proxy accepts HTTP requests or HTTPS tunnels only.", false)
+    refuse(id, fd, upgrade ? prompts.BROWSER_PROXY_UPGRADE_TARGET : prompts.BROWSER_PROXY_HTTP_ONLY, false)
     return
   }
   const refusal = destination(parsed.host)

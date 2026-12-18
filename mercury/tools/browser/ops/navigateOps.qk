@@ -128,7 +128,7 @@ function openOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.O
     read = opsSettle.pending(w, s, false) ? { done: false, value: -1 } : unlessNavigatingChars(w, s, until)
   }
   if (!read.done) {
-    return { result: prompts.browserOpenStillNavigating(url, page.navigatingWords(w, s, navDeadline, "the same call")), outcome: "failed" }
+    return { result: prompts.browserOpenStillNavigating(url, page.navigatingWords(w, s, navDeadline, prompts.BROWSER_THE_SAME_CALL)), outcome: "failed" }
   }
   if (sessionShapes.isBrowserErrorPage(page.url(w, s))) {
     return { result: page.failedNavigationWords("open", w, s, url, status), outcome: "failed" }
@@ -331,7 +331,7 @@ function waitForOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, de
     if (wired != null && wired.navWatch.pendingUrl != null) {
       opsSettle.navigationLanded(w, s, t0 + deadline, true)
       if (opsSettle.pending(w, s, false)) {
-        return { result: prompts.browserWaitNavigationPending(page.navigatingWords(w, s, deadline, "the same call")), outcome: "failed" }
+        return { result: prompts.browserWaitNavigationPending(page.navigatingWords(w, s, deadline, prompts.BROWSER_THE_SAME_CALL)), outcome: "failed" }
       }
       return { result: prompts.browserWaitLanded(page.url(w, s), clock.now() - t0), outcome: "succeeded" }
     }

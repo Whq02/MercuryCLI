@@ -88,17 +88,6 @@ function refusedAttach(note: string): AttachOutcome {
   return { state: "refused", attached: null, note }
 }
 
-function connectFailure(wire: cdpSocket.Wire, port: int): string {
-  if (wire.error.endsWith("is unreachable")) {
-    return prompts.browserConnectRefused(port)
-  }
-  const said = wire.error.indexOf("refused the WebSocket opening: HTTP/1.1 ")
-  if (said >= 0) {
-    return prompts.browserUnexpectedResponse(wire.error.slice(said + 40, said + 43))
-  }
-  return wire.error
-}
-
 function attachBrowserSession(mut w: sessionShapes.World, endpoint: AttachEndpoint): AttachOutcome uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   owners.reapDeadHolds(w)
   for (let h = 0; h < w.holds.length; h += 1) {
@@ -133,7 +122,7 @@ function attachBrowserSession(mut w: sessionShapes.World, endpoint: AttachEndpoi
     if (!wire.open) {
       w.launching = false
       owners.armIdleLease(w)
-      return refusedAttach(prompts.browserAttachNoConnection(endpoint.address, connectFailure(wire, port)))
+      return refusedAttach(prompts.browserAttachNoConnection(endpoint.address, wire.error))
     }
     if (w.disposed) {
       let gone = wire

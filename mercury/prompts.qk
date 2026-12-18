@@ -857,7 +857,6 @@ function browserLaunchFailed(executable: string, said: string): string { return 
 
 function browserLaunchTimeout(ms: int): string { return `Timed out after ${ms} ms while waiting for the WS endpoint URL to appear in stdout!` }
 
-function browserNoDevtools(error: string): string { return `the browser did not take the DevTools connection: ${error}` }
 
 function browserLacksLibraries(count: int, named: string, more: string, line: string): string { return `the browser did not start \u{2014} this machine lacks ${count} shared ${count == 1 ? "library" : "libraries"} it loads: ${named}${more}${line}` }
 
@@ -2803,3 +2802,37 @@ const SCALE_AT_LEAST_ONE = "scale must be a finite number of at least 1."
 function cropClampedNote(asked: string): string { return ` (the box asked for, ${asked}, passed the image's edge and was cut to it)` }
 function cropScaleNote(scale: string): string { return ` and scaled by ${scale}` }
 function cropCaption(box: string, path: string, clamped: string, width: int, height: int, scaled: string): string { return `This image is the crop ${box} of ${path}${clamped}, cut from the ${width}x${height} px original before any downscale${scaled}; the coordinates below are the crop's own.` }
+const BROWSER_DRIVER_DETACHED_CONTEXT = "Execution context is not available in detached frame (are you trying to evaluate?)"
+const BROWSER_DRIVER_UNSUPPORTED_FRAME = "Unsupported frame type"
+const BROWSER_DRIVER_NOT_CLICKABLE = "Node is either not clickable or not an Element"
+const BROWSER_DRIVER_NOT_VISIBLE = "Node is either not visible or not an HTMLElement"
+const BROWSER_DRIVER_ZERO_WIDTH = "Node has 0 width."
+const BROWSER_DRIVER_ZERO_HEIGHT = "Node has 0 height."
+const BROWSER_DRIVER_NAVIGATING_DETACHED = "Navigating frame was detached"
+function browserDriverUnknownKey(name: string): string { return `Unknown key: "${name}"` }
+function browserDriverPressed(button: string): string { return `'${button}' is already pressed.` }
+function browserDriverNotPressed(button: string): string { return `'${button}' is not pressed.` }
+function browserDriverDetachedFrame(frame: string): string { return `Attempted to use detached Frame '${frame}'.` }
+function browserDriverConnectionClosed(method: string): string { return `Protocol error (${method}): Connection closed.` }
+function browserDriverSessionClosed(method: string): string { return `Protocol error (${method}): Session closed. Most likely the page has been closed.` }
+function browserDriverTimedOut(method: string): string { return `${method} timed out. Increase the 'protocolTimeout' setting in launch/connect calls for a higher timeout if needed.` }
+function browserDriverProtocolError(method: string, message: string, data: string): string { return `Protocol error (${method}): ${message}${data == "" ? "" : ` ${data}`}` }
+function browserDriverNavigationTimeout(ms: int): string { return `Navigation timeout of ${ms} ms exceeded` }
+function browserDriverNavigateFailed(errorText: string, url: string): string { return `${errorText} at ${url}` }
+function browserDriverSelectorTooLong(selector: string): string { return `Selector ${selector} is too long` }
+function browserDriverUnknownAria(attribute: string): string { return `Unknown aria attribute "${attribute}" in selector` }
+function browserDriverSelectorWait(selector: string, ms: int): string { return `Waiting for selector \`${selector}\` failed: Waiting failed: ${ms}ms exceeded` }
+function browserDriverTimedOutWaiting(ms: int): string { return `Timed out after waiting ${ms}ms` }
+const BROWSER_TRANSFER_STOPPED = "the browser stopped it before the file was whole"
+const BROWSER_TRANSFER_BROWSER_CLOSED = "its browser closed before the file was whole"
+function browserRefusingOverwrite(target: string): string { return `refusing to overwrite existing destination ${target}` }
+function browserNotPutInPlace(detail: string): string { return `the bytes arrived but the file could not be put in place: ${detail}` }
+function browserSocketTimedOut(port: int): string { return `connect ETIMEDOUT 127.0.0.1:${port}` }
+const BROWSER_SOCKET_HANG_UP = "socket hang up"
+const BROWSER_SOCKET_RESET = "read ECONNRESET"
+const BROWSER_SOCKET_BAD_ACCEPT = "Invalid Sec-WebSocket-Accept header"
+function browserCommandFailed(command: string): string { return `Command failed: ${command}` }
+function browserPermissionDenied(call: string, path: string): string { return `EACCES: permission denied, ${call} '${path}'` }
+const BROWSER_THE_SAME_CALL = "the same call"
+const BROWSER_PROXY_UPGRADE_TARGET = "The browser upgrade target is not an HTTP or WebSocket URL."
+const BROWSER_PROXY_HTTP_ONLY = "The browser proxy accepts HTTP requests or HTTPS tunnels only."

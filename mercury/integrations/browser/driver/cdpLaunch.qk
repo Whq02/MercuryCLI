@@ -205,7 +205,7 @@ function launch(executable: string, args: string[], ignored: string[], userDataD
     shell.stop(child)
     owners.removeTree(tempDir)
     removeQuietly(logFile)
-    fail LaunchFailed { message: prompts.browserNoDevtools(wire.error) }
+    fail LaunchFailed { message: wire.error }
   }
   return { child, wire, tempDir, logFile }
 }

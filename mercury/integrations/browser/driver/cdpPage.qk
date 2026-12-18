@@ -385,14 +385,15 @@ function contextOf(w: sessionShapes.World, h: int, p: int, frame: string, world:
 }
 
 function waitContext(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, until: int): int uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached {
+  const started = clock.now()
   let asked = false
   while (true) {
     const p = pageAt(w, h, target)
     if (p < 0) {
-      fail Detached { message: "Execution context is not available in detached frame (are you trying to evaluate?)" }
+      fail Detached { message: prompts.BROWSER_DRIVER_DETACHED_CONTEXT }
     }
     if (frameAt(w, h, p, frame) < 0) {
-      fail Detached { message: `Attempted to use detached Frame '${frame}'.` }
+      fail Detached { message: prompts.browserDriverDetachedFrame(frame) }
     }
     const at = contextOf(w, h, p, frame, world)
     if (at >= 0) {
@@ -403,7 +404,7 @@ function waitContext(mut w: sessionShapes.World, h: int, target: string, frame: 
       asked = true
     }
     if (clock.now() >= until) {
-      fail cdp.Protocol { method: "Runtime.callFunctionOn", message: `Waiting failed: execution context of frame ${frame} did not appear` }
+      fail cdp.Protocol { method: "Runtime.callFunctionOn", message: prompts.browserDriverTimedOutWaiting(until - started) }
     }
     if (browserActor.halting(w.owner)) {
       w.halted = true
@@ -599,10 +600,10 @@ function watch(mut w: sessionShapes.World, h: int, x: Watch): Response | null us
   while (true) {
     const p = pageAt(w, h, x.target)
     if (p < 0 || frameAt(w, h, p, x.frame) < 0) {
-      fail Detached { message: "Navigating frame was detached" }
+      fail Detached { message: prompts.BROWSER_DRIVER_NAVIGATING_DETACHED }
     }
     if (!w.holds[h].connected) {
-      fail cdp.Protocol { method: "Page.navigate", message: "Protocol error (Page.navigate): Connection closed." }
+      fail cdp.Protocol { method: "Page.navigate", message: prompts.browserDriverConnectionClosed("Page.navigate") }
     }
     if (lifecycleDone(w, h, p, x.frame, x.expected)) {
       const now = loaderOf(w, h, p, x.frame)
@@ -615,7 +616,7 @@ function watch(mut w: sessionShapes.World, h: int, x: Watch): Response | null us
     }
     const left = x.until - clock.now()
     if (left <= 0) {
-      fail NavigationTimeout { message: `Navigation timeout of ${x.timeoutMs} ms exceeded` }
+      fail NavigationTimeout { message: prompts.browserDriverNavigationTimeout(x.timeoutMs) }
     }
     if (browserActor.halting(w.owner)) {
       w.halted = true
@@ -632,7 +633,7 @@ function bounded(mut w: sessionShapes.World, h: int, session: string, method: st
     return cdp.callWithin(w, h, session, method, params, left < 1 ? 1 : left)
   } catch (e: cdp.Protocol) {
     if (clock.now() >= x.until && e.message.includes("timed out")) {
-      fail NavigationTimeout { message: `Navigation timeout of ${x.timeoutMs} ms exceeded` }
+      fail NavigationTimeout { message: prompts.browserDriverNavigationTimeout(x.timeoutMs) }
     }
     fail e
   }
@@ -644,7 +645,7 @@ function goto(mut w: sessionShapes.World, h: int, target: string, url: string, w
   const answer = bounded(w, h, w.holds[h].pages[p].session, "Page.navigate", `{"url":${cdp.quote(url)},"frameId":${cdp.quote(x.frame)}}`, x)
   const errorText = cdp.text(answer, "errorText")
   if (errorText != "" && errorText != "net::ERR_HTTP_RESPONSE_CODE_FAILURE") {
-    fail cdp.Protocol { method: "Page.navigate", message: `${errorText} at ${url}` }
+    fail cdp.Protocol { method: "Page.navigate", message: prompts.browserDriverNavigateFailed(errorText, url) }
   }
   x.newDocumentOnly = cdp.text(answer, "loaderId") != ""
   return watch(w, h, x)
@@ -665,7 +666,7 @@ function reload(mut w: sessionShapes.World, h: int, target: string, waitUntil: s
 function captureScreenshot(mut w: sessionShapes.World, h: int, target: string, beyond: bool, clip: string): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached {
   const p = pageAt(w, h, target)
   if (p < 0) {
-    fail Detached { message: "Execution context is not available in detached frame (are you trying to evaluate?)" }
+    fail Detached { message: prompts.BROWSER_DRIVER_DETACHED_CONTEXT }
   }
   const clipped = clip == "" ? "" : `,"clip":${clip}`
   const got = cdp.call(w, h, w.holds[h].pages[p].session, "Page.captureScreenshot", `{"format":"png","optimizeForSpeed":false,"fromSurface":true${clipped},"captureBeyondViewport":${beyond}}`)

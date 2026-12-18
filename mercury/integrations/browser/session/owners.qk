@@ -128,7 +128,7 @@ function endChild(mut w: sessionShapes.World, h: int) uses files, network, shell
     w.holds[h].child = -1
   }
   let wire = w.holds[h].wire
-  cdpSocket.gone(wire, "")
+  cdpSocket.gone(wire)
   w.holds[h].wire = wire
   w.holds[h].connected = false
   removeTempProfile(w, h)

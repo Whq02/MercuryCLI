@@ -35,7 +35,7 @@ function call(mut w: sessionShapes.World, h: int, session: string, method: strin
 
 function callWithin(mut w: sessionShapes.World, h: int, session: string, method: string, params: string, limitMs: int): json.Value uses files, network, shell, clock, random, secrets fails Protocol | Halted {
   if (h < 0 || h >= w.holds.length || !w.holds[h].connected) {
-    fail Protocol { method, message: `Protocol error (${method}): Connection closed.` }
+    fail Protocol { method, message: prompts.browserDriverConnectionClosed(method) }
   }
   const holdId = w.holds[h].id
   const id = post(w, h, session, method, params)
@@ -43,14 +43,14 @@ function callWithin(mut w: sessionShapes.World, h: int, session: string, method:
   while (true) {
     const at = hold(w, holdId)
     if (at < 0 || !w.holds[at].connected) {
-      fail Protocol { method, message: `Protocol error (${method}): Connection closed.` }
+      fail Protocol { method, message: prompts.browserDriverConnectionClosed(method) }
     }
     if (session != "" && !wiring.sessionAlive(w, at, session)) {
-      fail Protocol { method, message: `Protocol error (${method}): Session closed. Most likely the page has been closed.` }
+      fail Protocol { method, message: prompts.browserDriverSessionClosed(method) }
     }
     const now = clock.now()
     if (now >= until) {
-      fail Protocol { method, message: `${method} timed out. Increase the 'protocolTimeout' setting in launch/connect calls for a higher timeout if needed.` }
+      fail Protocol { method, message: prompts.browserDriverTimedOut(method) }
     }
     if (browserActor.halting(w.owner)) {
       w.halted = true
@@ -62,7 +62,7 @@ function callWithin(mut w: sessionShapes.World, h: int, session: string, method:
       if (error != null) {
         const message = text(error, "message")
         const data = text(error, "data")
-        fail Protocol { method, message: `Protocol error (${method}): ${message}${data == "" ? "" : ` ${data}`}` }
+        fail Protocol { method, message: prompts.browserDriverProtocolError(method, message, data) }
       }
       return field(got, "result")
     }
@@ -74,7 +74,7 @@ type Soft = { got: json.Value, abandoned: bool }
 
 function callSoft(mut w: sessionShapes.World, h: int, session: string, method: string, params: string, soft: int, target: string): Soft uses files, network, shell, clock, random, secrets fails Protocol | Halted {
   if (h < 0 || h >= w.holds.length || !w.holds[h].connected) {
-    fail Protocol { method, message: `Protocol error (${method}): Connection closed.` }
+    fail Protocol { method, message: prompts.browserDriverConnectionClosed(method) }
   }
   const holdId = w.holds[h].id
   const id = post(w, h, session, method, params)
@@ -83,10 +83,10 @@ function callSoft(mut w: sessionShapes.World, h: int, session: string, method: s
   while (true) {
     const at = hold(w, holdId)
     if (at < 0 || !w.holds[at].connected) {
-      fail Protocol { method, message: `Protocol error (${method}): Connection closed.` }
+      fail Protocol { method, message: prompts.browserDriverConnectionClosed(method) }
     }
     if (session != "" && !wiring.sessionAlive(w, at, session)) {
-      fail Protocol { method, message: `Protocol error (${method}): Session closed. Most likely the page has been closed.` }
+      fail Protocol { method, message: prompts.browserDriverSessionClosed(method) }
     }
     const now = clock.now()
     if (!checked && now >= soft) {
@@ -97,7 +97,7 @@ function callSoft(mut w: sessionShapes.World, h: int, session: string, method: s
       }
     }
     if (now >= until) {
-      fail Protocol { method, message: `${method} timed out. Increase the 'protocolTimeout' setting in launch/connect calls for a higher timeout if needed.` }
+      fail Protocol { method, message: prompts.browserDriverTimedOut(method) }
     }
     if (browserActor.halting(w.owner)) {
       w.halted = true
@@ -110,7 +110,7 @@ function callSoft(mut w: sessionShapes.World, h: int, session: string, method: s
       if (error != null) {
         const message = text(error, "message")
         const data = text(error, "data")
-        fail Protocol { method, message: `Protocol error (${method}): ${message}${data == "" ? "" : ` ${data}`}` }
+        fail Protocol { method, message: prompts.browserDriverProtocolError(method, message, data) }
       }
       return { got: field(got, "result"), abandoned: false }
     }

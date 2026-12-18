@@ -105,7 +105,7 @@ const FOCUS = `element => {
 function sessionOf(w: sessionShapes.World, h: int, target: string, frame: string): string fails cdpPage.Detached {
   const p = cdpPage.pageAt(w, h, target)
   if (p < 0) {
-    fail cdpPage.Detached { message: "Execution context is not available in detached frame (are you trying to evaluate?)" }
+    fail cdpPage.Detached { message: prompts.BROWSER_DRIVER_DETACHED_CONTEXT }
   }
   return cdpPage.frameSession(w, h, p, frame)
 }
@@ -181,7 +181,7 @@ function contentFrame(mut w: sessionShapes.World, h: int, target: string, frame:
 function frameCorner(mut w: sessionShapes.World, h: int, target: string, frame: string, until: int): Corner | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const holder = frameElement(w, h, target, frame, until)
   if (holder == "") {
-    fail cdpPage.Thrown { message: "Unsupported frame type" }
+    fail cdpPage.Thrown { message: prompts.BROWSER_DRIVER_UNSUPPORTED_FRAME }
   }
   const got = onElement(w, h, target, parentOf(w, h, target, frame), holder, PARENT_BOX, [], true, until)
   const box = cdp.field(got, "value")
@@ -222,7 +222,7 @@ function clickableBox(mut w: sessionShapes.World, h: int, target: string, frame:
 function clickablePoint(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): sessionShapes.Point uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const box = clickableBox(w, h, target, frame, object, until)
   if (box == null) {
-    fail cdpPage.Thrown { message: "Node is either not clickable or not an Element" }
+    fail cdpPage.Thrown { message: prompts.BROWSER_DRIVER_NOT_CLICKABLE }
   }
   return { x: box.x + box.width / 2.0, y: box.y + box.height / 2.0 }
 }
@@ -309,13 +309,13 @@ function screenshotClip(mut w: sessionShapes.World, h: int, target: string, fram
   }
   const box = boundingBox(w, h, target, frame, object, until)
   if (box == null) {
-    fail cdpPage.Thrown { message: "Node is either not visible or not an HTMLElement" }
+    fail cdpPage.Thrown { message: prompts.BROWSER_DRIVER_NOT_VISIBLE }
   }
   if (box.width == 0.0) {
-    fail cdpPage.Thrown { message: "Node has 0 width." }
+    fail cdpPage.Thrown { message: prompts.BROWSER_DRIVER_ZERO_WIDTH }
   }
   if (box.height == 0.0) {
-    fail cdpPage.Thrown { message: "Node has 0 height." }
+    fail cdpPage.Thrown { message: prompts.BROWSER_DRIVER_ZERO_HEIGHT }
   }
   const offsets = cdp.field(onElement(w, h, target, frame, isolated, PAGE_OFFSET, [], true, until), "value")
   let pageLeft = 0.0
