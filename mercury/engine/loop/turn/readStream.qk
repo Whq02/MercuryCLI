@@ -34,13 +34,28 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
     runnerRows.waited(clock.now())
     return withRetry.problem("auth", e.why)
   }
+  crewmateWatch.opened(crewmate, false)
   let newline = false
   const bounded = request.querySource == "compact"
   let watch = chantGuard.streamChantWatch()
   let chanted = false
   chantGuard.dropStreamChant(request.seat ?? "")
   while (!stream.done && !chanted && !crew.halted(request.seat ?? "") && !(bounded && foldBound.expired(request.seat ?? "", clock.now()))) {
+    if (crewmateWatch.resendOwed(crewmate)) {
+      debugLog.logForDebugging(`runAgent: ${crew.agentOf(crewmate)} stalled request \u{2014} retrying the same request once on ${request.model}`, "warn")
+      driver.close(stream)
+      crewmateWatch.opened(crewmate, true)
+      stream = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
+        runnerRows.waited(clock.now())
+        crewmateWatch.closed(crewmate)
+        return withRetry.problem("auth", e.why)
+      }
+      continue
+    }
     const batch = driver.within(stream, GLANCE)
+    if (batch.length > 0) {
+      crewmateWatch.produced(crewmate)
+    }
     if (stream.head || stream.done) {
       runnerRows.waited(clock.now())
       if (!headed) {
@@ -74,6 +89,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
     }
   }
   runnerRows.waited(clock.now())
+  crewmateWatch.closed(crewmate)
   providerUsage.recordRateHeaders(road.kind, stream.headers, clock.now())
   const reply = driver.finish(stream)
   driver.close(stream)

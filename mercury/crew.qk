@@ -340,6 +340,13 @@ door function keep(name: string, on: callModelRouter.Opened, wanted: string, all
 }
 
 function streaming(name: string, batch: dialog.Event[], now: int) {
+  if (name != "" && batch.length > 0) {
+    let declaredMs = 0
+    for (const event of batch) {
+      declaredMs = max(declaredMs, event.retry?.waitMs ?? 0)
+    }
+    crewmateWatch.touched(name, now, batch.length, declaredMs)
+  }
   if (name == "" || !batch.some(event => event.kind == "thinking" || event.kind == "text" || event.kind == "arguments" || event.kind == "retry")) {
     return
   }
