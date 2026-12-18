@@ -298,6 +298,7 @@ function dispatch(t: schema.Tree, mut p: schema.Piece, decls: int[], slot: int, 
   }
   if (top) {
     ilist.load(p, slot)
+    ilist.call(p, holds.GAIN, 1)
     ilist.raise(p)
   }
 }
