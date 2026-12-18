@@ -288,3 +288,5 @@ src/integrations/ide/launchTasks.ts -> mercury/integrations/ide/launchTasks.qk (
 src/integrations/ide/cppProjectProfile.ts -> mercury/integrations/ide/cppProjectProfile.qk
 src/integrations/unity-protocol/unityProject.ts -> mercury/integrations/unity-protocol/unityProject.qk
 src/integrations/blender-protocol/blenderProject.ts -> mercury/integrations/blender-protocol/blenderProject.qk
+src/integrations/ide/cppBuild.ts -> mercury/integrations/ide/cppBuild.qk (configurePreset and configureConventional take the folder the call runs from, which today's reads from the session)
+src/integrations/ide/cppProject.ts -> mercury/integrations/ide/cppBuild.qk (folded: it only named cppProjectProfile's and cppBuild's functions)
