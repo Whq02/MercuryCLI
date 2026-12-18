@@ -116,7 +116,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       openaiClient.headers(road, wired)
       body = responses.encode(request, target.variant, target.family)
     case "completions":
-      body = completions.encode(request, target.variant, target.family, request.extra ?? "")
+      body = completions.encode(request, target.variant, target.family, request.extra)
     case "generatecontent":
       body = permits(target, request.effort) ? generatecontent.body(request) : null
     case "interactions":

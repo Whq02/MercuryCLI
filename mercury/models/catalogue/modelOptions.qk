@@ -525,10 +525,6 @@ function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails or
       const together = togetherCatalogue.togetherCatalogueRows()
       const togetherRead = togetherCatalogue.getCachedTogetherCatalogue()
       return { pins: together.rows.map(row => ({ id: row.id, displayName: row.free && !row.displayName.endsWith("(free)") ? `${row.displayName} (free)` : row.displayName, observedAt: row.observedAt, contextWindow: row.contextWindow, listedLive: row.listedLive, liveUnknown: togetherPins.togetherDisplayPin(row.id) == null ? true : null })), state: listStateOf(together.source, togetherRead?.lastError) }
-    case "cohere":
-      const cohere = cohereCatalogue.cohereCatalogueRows()
-      const cohereRead = cohereCatalogue.getCachedCohereCatalogue()
-      return { pins: cohere.rows.map(row => pinOf(row, coherePins.cohereDisplayPin(row.id) == null)), state: listStateOf(cohere.source, cohereRead?.lastError) }
     case "melious":
       const melious = meliousCatalogue.meliousCatalogueRows()
       const meliousRead = meliousCatalogue.getCachedMeliousCatalogue()

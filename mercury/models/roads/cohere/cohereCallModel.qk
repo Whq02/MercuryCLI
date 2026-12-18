@@ -1,0 +1,40 @@
+function buildCohereExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  const facts = cohereCatalogue.cohereModelFacts(args.wireModel)
+  let extras: Map<string, json.Value> = new Map()
+  if (facts.reasoning ?? false) {
+    extras.set("reasoning_effort", args.thinkingEnabled && args.effortValue != "none" ? "high" : "none")
+  }
+  const output = args.maxOutputTokensOverride
+  if (output != null) {
+    extras.set("max_tokens", output)
+  }
+  return extras
+}
+
+function cohereToolRefusal(model: string): string {
+  return cohereCatalogue.cohereModelFacts(model).tools == false ? `Cohere model '${model}' does not support tool calls.` : ""
+}
+
+function cohereAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null, account: string): compatChatCallModel.Verdict {
+  const listed = compatRoadCatalogue.listedModel("cohere", snapshot, asked)
+  const model = asked.trim().toLowerCase() == "cohere" ? cohereCatalogue.newestCohereModel() : listed?.id ?? asked
+  const lastError = snapshot?.lastError ?? ""
+  const refused = lastError.includes("refused the credential")
+  const kind = refused ? "auth" : "bad_request"
+  if (compatChatCallModel.empty(snapshot)) {
+    return { refusal: catalogueBody.EMPTY_CATALOGUE, kind, model: asked }
+  }
+  if (refused) {
+    return { refusal: `${lastError} \u{2014} /logins cohere replaces the key.`, kind, model: asked }
+  }
+  if (model == null) {
+    return { refusal: "Cohere cannot resolve 'cohere' until the account's live list serves a chat model; /model refreshes the list.", kind, model: asked }
+  }
+  if (!coherePins.isCohereChatModelId(model)) {
+    return { refusal: `Cohere model '${model}' is not on the chat-completions road; the embed, rerank and classify endpoints are not supported here.`, kind, model }
+  }
+  if (snapshot != null && snapshot.models.length > 0 && compatRoadCatalogue.listedModel("cohere", snapshot, model) == null) {
+    return { refusal: catalogueAdmission.modelNotOfferedByCatalogue(model, account, snapshot.models.map(row => row.id)), kind, model }
+  }
+  return { refusal: "", kind: "", model }
+}
