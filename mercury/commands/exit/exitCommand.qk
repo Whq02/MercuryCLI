@@ -1,0 +1,61 @@
+const FAREWELL = "Session saved. Reopen it any time with /sessions."
+const VIEW = "exit"
+const ORDER = "exit:quit"
+
+type LiveWorkCounts = { total: int, shells: int, agents: int }
+
+function liveWorkAtExit(): LiveWorkCounts {
+  const shells = shellTaskState.owned("").length
+  const agents = crew.working()
+  return { total: shells + agents, shells, agents }
+}
+
+function liveWorkWords(counts: LiveWorkCounts): string {
+  let parts: string[] = []
+  if (counts.shells > 0) {
+    parts.push(`${counts.shells} ${counts.shells == 1 ? "shell command" : "shell commands"}`)
+  }
+  if (counts.agents > 0) {
+    parts.push(`${counts.agents} ${counts.agents == 1 ? "crewmate" : "crewmates"}`)
+  }
+  if (parts.length == 0) {
+    return "nothing"
+  }
+  if (parts.length == 1) {
+    return parts[0]
+  }
+  return `${parts.slice(0, parts.length - 1).join(", ")} and ${parts[parts.length - 1]}`
+}
+
+function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const t = useMercuryTokens.tokens()
+  const counts = liveWorkAtExit()
+  const head = `${color.bold("Leave Mercury?", t.textPrimary)} ${color.paint(`${liveWorkWords(counts)} still running`, t.textSecondary)}`
+  const second = color.paint(counts.total > 0 ? "quitting stops them \u{b7} see them with /runs \u{b7} the session itself stays resumable" : "the session itself stays resumable", t.textMuted)
+  const keysLine = `${color.paint("[y]", t.failure)} ${color.paint("quit", t.textSecondary)}${color.paint(" \u{b7} \u{21b5} quit", t.textMuted)}   ${color.paint("[n]", t.success)} ${color.paint("stay", t.textSecondary)}${color.paint(" \u{b7} esc stay", t.textMuted)}`
+  return { rows: [wrap.clip(head, geometry.inner, "\u{2026}"), wrap.clip(second, geometry.inner, "\u{2026}"), keysLine] }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
+  if (key.name == "escape" || (key.name == "text" && (key.text == "n" || key.text == "N"))) {
+    return { position: request.position, close: true }
+  }
+  if (key.name == "enter" || (key.name == "text" && (key.text == "y" || key.text == "Y"))) {
+    state.order = ORDER
+    return { position: request.position, close: true }
+  }
+  return { position: request.position }
+}
+
+function quit(): processSlashCommand.Answer uses screen {
+  chat.end()
+  screen.print(FAREWELL)
+  return "close"
+}
+
+function call(): processSlashCommand.Answer uses screen {
+  if (liveWorkAtExit().total > 0 && chat.popup(settingsPopup.request(VIEW, "", "", 0, 0))) {
+    return "done"
+  }
+  return quit()
+}

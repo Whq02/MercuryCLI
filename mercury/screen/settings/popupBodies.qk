@@ -2,6 +2,7 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
   switch (request.view) {
     case "logins": return SignInFlow.body(geometry)
     case "usage": return Usage.body(request, state, geometry)
+    case "exit": return exitCommand.body(geometry)
     case "export": return ExportDialog.body(request, geometry)
     case "rules": return RulesView.body(request, geometry)
     case "caching": return caching.body(request, geometry)
@@ -14,6 +15,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
   switch (request.view) {
     case "logins": return SignInFlow.press(geometry, key, state.now)
     case "usage": return Usage.press(request, state, geometry, key)
+    case "exit": return exitCommand.press(request, state, key)
     case "export": return ExportDialog.press(request, state, key)
     case "rules": return RulesView.press(request, state, key)
     case "caching": return caching.press(request, state, geometry, key)

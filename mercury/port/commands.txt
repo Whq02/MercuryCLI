@@ -132,3 +132,6 @@ src/sessions/mission/goalJudge.ts -> mercury/sessions/mission/goalJudge.qk (NotY
 src/sessions/mission-card/missionCard.ts -> mercury/sessions/mission-card/missionCard.qk
 src/commands/verbs/healthPresentation.ts -> mercury/commands/verbs/healthPresentation.qk
 src/commands/verbs/verbActions.ts -> mercury/commands/verbs/verbActions.qk (NotYet inside)
+src/commands/exit/exit.tsx -> mercury/commands/exit/exitCommand.qk (NotYet inside: the tester-door line waits for screen/cockpit/awaySummary, the closing count of working sessions for the daemon's windowHold)
+src/commands/exit/MercuryExitConfirm.tsx -> mercury/commands/exit/exitCommand.qk (folded)
+src/commands/exit/index.ts -> mercury/commands/catalogue/commandList.qk (folded)

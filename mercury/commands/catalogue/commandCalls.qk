@@ -8,7 +8,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "context": return contextCommand.call(chatting)
     case "crewmates": return crewmatesCommand.call(command, args, chatting)
     case "effort": return effortCommand.call(args, chatting)
-    case "exit": return "close"
+    case "exit": return exitCommand.call()
     case "export": return exportCommand.call(command, args, chatting)
     case "handoff": return handoffCommand.call(chatting)
     case "help": return help.call(command)
