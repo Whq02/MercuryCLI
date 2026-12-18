@@ -42,3 +42,21 @@ function extensionsHealthRow(): ExtensionsHealthRow uses files, shell, clock, ra
   }
   return { summary: extensionHealth.summariseHealth(rows), problems: set.roster.problems, brokenReasons, onlyPlatformUnavailable: partials > 0 && platformOnly == partials }
 }
+
+function extensionReadinessRows(): readiness.ReadinessRecord[] uses files, shell, clock, random {
+  const row = extensionsHealthRow()
+  const summary = row.summary
+  const source = "extensions health (one owner)"
+  if (row.problems.length > 0) {
+    return [readiness.record("extension:health", "extension", "extensions", "unavailable", row.problems[0], source, "fix or remove the record file it names under <config home>/extensions")]
+  }
+  if (summary.status == "off") {
+    return [readiness.record("extension:health", "extension", "extensions", "disabled", "no extensions installed", source)]
+  }
+  const state: readiness.ReadinessState = summary.status == "fail" ? "failed" : summary.status == "warn" && !row.onlyPlatformUnavailable ? "degraded" : "ready"
+  let rows = [readiness.record("extension:health", "extension", "extensions", state, row.onlyPlatformUnavailable ? `${summary.evidence} (bundled extensions with no release for this platform)` : summary.evidence, source)]
+  for (const broken of row.brokenReasons.slice(0, 3)) {
+    rows.push(readiness.record(`extension:${broken.id}:broken`, "extension", broken.id, "failed", broken.reason, source, "/extensions shows the reason; x uninstalls a copy whose folder is gone"))
+  }
+  return rows
+}
