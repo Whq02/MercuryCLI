@@ -31,12 +31,10 @@ function opMoveSymbol(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
     return opsCodeActions.opCodeActions(w, env, target, useId)
   }
   opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
-  if (language == "rust") {
-    fail mercuryOps.NotYet { operation: "Rust moveSymbol", waits: "tools/lsp/mercury-ops/rustModule" }
-  }
   const uri = hostPaths.pathToFileURL(env.absolutePath)
   const params = `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${(input.line ?? 1) - 1},"character":${(input.character ?? 1) - 1}},"targetUri":${json.stringify(hostPaths.pathToFileURL(target))}}`
-  const prepared = opsPrepare.prepareApply(w, env, opsPrepare.managerRequest("mercury/moveToFile", params), true, "")
+  const request = language == "rust" ? opsPrepare.rustRequest(target) : opsPrepare.managerRequest("mercury/moveToFile", params)
+  const prepared = opsPrepare.prepareApply(w, env, request, true, "")
   if (!prepared.ok) {
     if (opsShared.isMethodNotFoundError(prepared.reason)) {
       return opsTypes.out(prompts.lspNoSymbolMove(claimantName), 0, 0, "no-change", "symbol move unsupported by the claimant")
