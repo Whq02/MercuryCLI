@@ -1,0 +1,296 @@
+type DurableOperationState = "prepared" | "applying" | "committed" | "compensating" | "aborted"
+
+type DurableStepState = "pending" | "applied" | "compensated"
+
+type DurableOperationStep = { id: string, target: string, expectedRevision?: int, state: DurableStepState, resultDigest?: string }
+
+type DurableOperation = {
+  schema: int,
+  operationId: string,
+  ownerKey: string,
+  kind: string,
+  idempotencyKey: string,
+  state: DurableOperationState,
+  steps: DurableOperationStep[],
+  createdAt: string,
+  updatedAt: string,
+  writerPid: int,
+  result?: json.Value,
+  failure?: string,
+  payload?: json.Value
+}
+
+type JournalFile = { name: string, op: DurableOperation }
+
+type JournalScan = { records: JournalFile[], rejected: string[] }
+
+type JournalRecoverySummary = { scanned: int, rolledForward: string[], compensated: string[], waiting: string[], unrecoverable: string[] }
+
+type JournalStepSpec = { id: string, target: string, run: () => string uses files, shell, clock, random, screen, secrets fails JournalStepFailed }
+
+type JournaledOperationSpec = {
+  journalDir: string,
+  ownerKey: string,
+  kind: string,
+  idempotencyKey: string,
+  payload?: json.Value,
+  steps: JournalStepSpec[],
+  compensate?: (() => void uses files, shell, clock, random, screen, secrets fails JournalStepFailed),
+  result?: (() => json.Value uses files, shell, clock, random, screen, secrets)
+}
+
+type JournaledOperationOutcome = { outcome: "committed" | "replayed" | "in-flight", operationId: string, result: json.Value | null }
+
+failure JournalStepFailed { message: string }
+
+failure JournalUnlisted { dir: string, message: string }
+
+failure JournalBusy { dir: string }
+
+const OP_PREFIX = "op-"
+
+const OP_SUFFIX = ".json"
+
+const KEEP_TERMINAL_OPS = 20
+
+const LOCK_RETRIES = 30
+
+let liveInProcessOperations: string[] = []
+
+door function markOperationLiveInProcess(operationId: string) {
+  liveInProcessOperations.push(operationId)
+}
+
+door function clearOperationLiveInProcess(operationId: string) {
+  liveInProcessOperations = liveInProcessOperations.filter(id => id != operationId)
+}
+
+door function liveInProcess(operationId: string): bool {
+  return liveInProcessOperations.includes(operationId)
+}
+
+function opPath(dir: string, id: string): string uses files {
+  return paths.join(filesPath.style(), dir, `${OP_PREFIX}${id}${OP_SUFFIX}`)
+}
+
+function isTerminalJournalState(state: DurableOperationState): bool {
+  return state == "committed" || state == "aborted"
+}
+
+function isJournalWriterAlive(op: DurableOperation): bool uses shell {
+  if (liveInProcess(op.operationId)) {
+    return true
+  }
+  return op.writerPid != shell.self() && shell.alive(op.writerPid)
+}
+
+function publishOp(dir: string, op: DurableOperation) uses files, shell, clock, random fails durablePublish.DurablePublishError {
+  const next: DurableOperation = { ...op, updatedAt: dates.format(clock.now()) ?? "" }
+  durablePublish.durableAtomicPublishSync(opPath(dir, op.operationId), slowOperations.jsonStringify(json.parse(json.stringify(next)), 2), {})
+}
+
+function republishJournalOperation(dir: string, op: DurableOperation) uses files, shell, clock, random fails durablePublish.DurablePublishError {
+  publishOp(dir, op)
+}
+
+function decodeOp(raw: string): DurableOperation | null {
+  const op = json.parse<DurableOperation>(raw) catch {
+    return null
+  }
+  return op.schema == 1 ? op : null
+}
+
+function refuse(dir: string, name: string, reason: string) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(`[journal] ${reason}`, "debug")
+  storeRecovery.recordRefusedDurableFile("operation-journal", paths.join(filesPath.style(), dir, name), reason)
+}
+
+function scanJournalDir(dir: string, strict: bool): JournalScan uses files, shell, clock, random, screen fails JournalUnlisted {
+  let entries: files.Entry[] = []
+  try {
+    entries = files.list(dir)
+  } catch (e: files.NotFound) {
+    return { records: [], rejected: [] }
+  } catch (e: files.Denied) {
+    if (strict) {
+      fail JournalUnlisted { dir, message: `${dir} could not be listed (EACCES)` }
+    }
+    debugLog.logForDebugging(`[journal] ${dir} could not be listed (EACCES)`, "debug")
+    return { records: [], rejected: [] }
+  }
+  let records: JournalFile[] = []
+  let rejected: string[] = []
+  for (const entry of entries) {
+    const name = entry.name
+    if (!name.startsWith(OP_PREFIX) || !name.endsWith(OP_SUFFIX)) {
+      continue
+    }
+    const full = paths.join(filesPath.style(), dir, name)
+    let raw = ""
+    try {
+      raw = files.read(full)
+    } catch (e: files.NotFound) {
+      continue
+    } catch (e: files.Denied) {
+      refuse(dir, name, `${full} could not be read (EACCES): left in place, reported`)
+      rejected.push(name)
+      continue
+    }
+    const op = decodeOp(raw)
+    if (op == null) {
+      refuse(dir, name, `${full} is not a decodable operation: left in place, reported`)
+      rejected.push(name)
+      continue
+    }
+    if (name != `${OP_PREFIX}${op.operationId}${OP_SUFFIX}`) {
+      refuse(dir, name, `${full} names operation ${op.operationId} under another file name: left in place, reported`)
+      rejected.push(name)
+      continue
+    }
+    records.push({ name, op })
+  }
+  return { records: records.sorted((a, b) => a.op.createdAt.localeCompare(b.op.createdAt)), rejected }
+}
+
+function listJournalOperations(dir: string, strict: bool = false): DurableOperation[] uses files, shell, clock, random, screen fails JournalUnlisted {
+  return scanJournalDir(dir, strict).records.map(r => r.op)
+}
+
+function takeJournalLock(dir: string): int uses files, clock, random fails JournalBusy {
+  folders.make(dir) catch {
+  }
+  const lockTarget = paths.join(filesPath.style(), dir, ".lock")
+  for (let attempt = 0; attempt <= LOCK_RETRIES; attempt += 1) {
+    try {
+      return files.lock(lockTarget)
+    } catch (e: files.Locked) {
+      clock.sleep(5 + random.bytes(1)[0] % 96)
+    } catch (e: files.NotFound | files.Denied) {
+      fail JournalBusy { dir }
+    }
+  }
+  fail JournalBusy { dir }
+}
+
+function transition(dir: string, op: DurableOperation, state: DurableOperationState, failure: string | null) uses files, shell, clock, random fails durablePublish.DurablePublishError {
+  publishOp(dir, failure != null ? { ...op, state, failure } : { ...op, state })
+}
+
+type Prepared = { op: DurableOperation | null, done: JournaledOperationOutcome | null }
+
+function prepareLocked(spec: JournaledOperationSpec): Prepared uses files, shell, clock, random, screen, secrets fails JournalUnlisted | durablePublish.DurablePublishError | JournalStepFailed {
+  const dir = spec.journalDir
+  const existing = listJournalOperations(dir).filter(o => o.idempotencyKey == spec.idempotencyKey)
+  const committed = existing.filter(o => o.state == "committed").at(-1)
+  if (committed != null) {
+    return { op: null, done: { outcome: "replayed", operationId: committed.operationId, result: committed.result ?? null } }
+  }
+  for (const incomplete of existing) {
+    if (isTerminalJournalState(incomplete.state)) {
+      continue
+    }
+    if (isJournalWriterAlive(incomplete)) {
+      return { op: null, done: { outcome: "in-flight", operationId: incomplete.operationId, result: null } }
+    }
+    const compensate = spec.compensate
+    if (compensate != null) {
+      transition(dir, incomplete, "compensating", "writer died mid-operation; compensated before re-run")
+      compensate()
+      transition(dir, incomplete, "aborted", null)
+    } else {
+      transition(dir, incomplete, "aborted", "writer died mid-operation; no compensation declared")
+    }
+    break
+  }
+  const now = dates.format(clock.now()) ?? ""
+  let op: DurableOperation = {
+    schema: 1,
+    operationId: oauthLifecycle.uuid(random.bytes(16)),
+    ownerKey: spec.ownerKey,
+    kind: spec.kind,
+    idempotencyKey: spec.idempotencyKey,
+    state: "prepared",
+    steps: spec.steps.map(s => ({ id: s.id, target: s.target, state: "pending" })),
+    createdAt: now,
+    updatedAt: now,
+    writerPid: shell.self()
+  }
+  const payload = spec.payload
+  if (payload != null) {
+    op.payload = payload
+  }
+  markOperationLiveInProcess(op.operationId)
+  try {
+    publishOp(dir, op)
+  } catch (e: durablePublish.DurablePublishError) {
+    clearOperationLiveInProcess(op.operationId)
+    fail e
+  }
+  return { op, done: null }
+}
+
+function runJournaledOperation(spec: JournaledOperationSpec): JournaledOperationOutcome uses files, shell, clock, random, screen, secrets fails JournalUnlisted | JournalBusy | durablePublish.DurablePublishError | JournalStepFailed {
+  const dir = spec.journalDir
+  const lock = takeJournalLock(dir)
+  const held = catch prepareLocked(spec)
+  files.unlock(lock)
+  if (!held.ok) {
+    fail held.failure
+  }
+  const prepared = held.value
+  const done = prepared.done
+  if (done != null) {
+    return done
+  }
+  let op: DurableOperation = prepared.op ?? fail JournalBusy { dir }
+  const id = op.operationId
+  try {
+    op = { ...op, state: "applying" }
+    publishOp(dir, op)
+    for (const stepSpec of spec.steps) {
+      const digest = stepSpec.run()
+      op = { ...op, steps: op.steps.map(s => s.id == stepSpec.id ? (digest != "" ? { ...s, state: "applied", resultDigest: digest } : { ...s, state: "applied" }) : s) }
+      publishOp(dir, op)
+    }
+    const resultOf = spec.result
+    const result = resultOf != null ? resultOf() : null
+    op = result != null ? { ...op, state: "committed", result } : { ...op, state: "committed" }
+    publishOp(dir, op)
+    compactJournalDir(dir)
+    clearOperationLiveInProcess(id)
+    return { outcome: "committed", operationId: id, result }
+  } catch (e) {
+    try {
+      op = { ...op, state: "compensating", failure: `${e}`.slice(0, 300) }
+      publishOp(dir, op)
+      const compensate = spec.compensate
+      if (compensate != null) {
+        compensate()
+      }
+      op = { ...op, state: "aborted", steps: op.steps.map(s => s.state == "applied" ? { ...s, state: "compensated" } : s) }
+      publishOp(dir, op)
+    } catch (inner) {
+      debugLog.logForDebugging(`[journal] compensation for ${op.kind}/${id} incomplete (recovery will resume): ${inner}`, "debug")
+    }
+    clearOperationLiveInProcess(id)
+    fail e
+  }
+  return { outcome: "committed", operationId: id, result: null }
+}
+
+function compactJournalDir(dir: string): int uses files, shell, clock, random, screen {
+  const scan = scanJournalDir(dir, false) catch {
+    return 0
+  }
+  const terminal = scan.records.filter(r => isTerminalJournalState(r.op.state))
+  const excess = Math.max(0, terminal.length - KEEP_TERMINAL_OPS)
+  let removed = 0
+  for (const r of terminal.slice(0, excess)) {
+    try {
+      files.remove(paths.join(filesPath.style(), dir, r.name))
+      removed += 1
+    } catch (e: files.NotFound | files.Denied) {
+    }
+  }
+  return removed
+}
