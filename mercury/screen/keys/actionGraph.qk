@@ -22,7 +22,6 @@ const ACTION_GRAPH: ActionMeta[] = [
   { action: "chat:backgroundShell", description: "background the command", contexts: ["Chat"], rebindOnly: "" },
   { action: "chat:cycleMode", description: "Cycle the permission mode", contexts: ["Chat"], rebindOnly: "" },
   { action: "chat:modelPicker", description: "Open the model picker", contexts: ["Chat"], rebindOnly: "" },
-  { action: "chat:thinkingToggle", description: "Toggle extended thinking", contexts: ["Chat"], rebindOnly: "" },
   { action: "chat:newline", description: "Insert a newline in the composer", contexts: ["Chat"], rebindOnly: "the editor already inserts newlines via shift+enter/backslash-enter; bind a chord if your terminal delivers neither" },
   { action: "chat:undo", description: "Undo the last composer edit", contexts: ["Chat"], rebindOnly: "" },
   { action: "chat:redo", description: "Redo the undone composer edit", contexts: ["Chat"], rebindOnly: "" },

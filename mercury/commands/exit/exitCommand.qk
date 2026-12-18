@@ -3,35 +3,19 @@ const VIEW = "exit"
 const ORDER = "exit:quit"
 const ASK = "exit:ask"
 
-type LiveWorkCounts = { total: int, shells: int, agents: int }
-
-function liveWorkAtExit(): LiveWorkCounts {
-  const shells = shellTaskState.owned("").length
-  const agents = crew.working()
-  return { total: shells + agents, shells, agents }
-}
-
-function liveWorkWords(counts: LiveWorkCounts): string {
-  let parts: string[] = []
-  if (counts.shells > 0) {
-    parts.push(`${counts.shells} ${counts.shells == 1 ? "shell command" : "shell commands"}`)
+function liveWorkAtExit(): taskRegistry.LiveWorkCounts {
+  const counts = taskRegistry.liveBackgroundCounts()
+  if (!focusedConnector.hasFocusedSession()) {
+    return counts
   }
-  if (counts.agents > 0) {
-    parts.push(`${counts.agents} ${counts.agents == 1 ? "crewmate" : "crewmates"}`)
-  }
-  if (parts.length == 0) {
-    return "nothing"
-  }
-  if (parts.length == 1) {
-    return parts[0]
-  }
-  return `${parts.slice(0, parts.length - 1).join(", ")} and ${parts[parts.length - 1]}`
+  const hosted = workCounts.workCounts(focusedConnector.workRoster().rows)
+  return { ...counts, total: counts.total + hosted.shells + hosted.agents, shells: counts.shells + hosted.shells, agents: counts.agents + hosted.agents }
 }
 
 function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const t = useMercuryTokens.tokens()
   const counts = liveWorkAtExit()
-  const head = `${assets.SessionMark()} ${color.bold("Leave Mercury?", t.textPrimary)} ${color.paint(`${liveWorkWords(counts)} still running`, t.textSecondary)}`
+  const head = `${assets.SessionMark()} ${color.bold("Leave Mercury?", t.textPrimary)} ${color.paint(`${taskRegistry.liveWorkWords(counts)} still running`, t.textSecondary)}`
   const second = color.paint(counts.total > 0 ? "quitting stops them \u{b7} see them with /runs \u{b7} the session itself stays resumable" : "the session itself stays resumable", t.textMuted)
   const keysLine = `${color.paint("[y]", t.failure)} ${color.paint("quit", t.textSecondary)}${color.paint(" \u{b7} \u{21b5} quit", t.textMuted)}   ${color.paint("[n]", t.success)} ${color.paint("stay", t.textSecondary)}${color.paint(" \u{b7} esc stay", t.textMuted)}`
   const rows = [wrap.clip(head, geometry.inner, "\u{2026}"), wrap.clip(second, geometry.inner, "\u{2026}"), keysLine]

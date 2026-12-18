@@ -22,7 +22,6 @@ function DEFAULT_BINDINGS(system: string): keysTypes.KeybindingBlock[] {
   let chat: Map<string, string | null> = { escape: "chat:cancel", "ctrl+x ctrl+k": "chat:killAgents", "shift+b": "chat:backgroundShell" }
   chat.set(host.modeCycle, "chat:cycleMode")
   chat.set("meta+p", "chat:modelPicker")
-  chat.set("meta+t", "chat:thinkingToggle")
   chat.set("ctrl+_", "chat:undo")
   chat.set("ctrl+shift+-", "chat:undo")
   chat.set("ctrl+x ctrl+r", "chat:redo")
