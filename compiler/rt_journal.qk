@@ -361,6 +361,9 @@ function close(h: int): int {
     rt_heap.free(h, load(j + HELD))
   }
   rt_ospath.released(h, fd)
+  rt_heap.free(h, load(j + BASE) - layout.TEXT)
+  rt_share.lose(h, load(j + KINDS))
+  rt_heap.free(h, j)
   return rt_os.close(fd)
 }
 
