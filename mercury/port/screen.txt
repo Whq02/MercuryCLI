@@ -256,3 +256,4 @@ src/screen/settings/usage/lines.tsx -> mercury/screen/settings/usage/usageLines.
 src/screen/settings/usage/plan.ts -> mercury/screen/settings/usage/usagePlan.qk
 src/screen/settings/usage/sections.tsx -> mercury/screen/settings/usage/usageSections.qk
 src/screen/widgets/theme.ts -> mercury/screen/widgets/widgetsTheme.qk
+src/screen/widgets/faces/keyPasteGuards.ts -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded)

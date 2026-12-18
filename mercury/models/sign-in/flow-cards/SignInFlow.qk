@@ -9,6 +9,7 @@ const LOGINS_EXIT = "esc back \u{b7} click outside closes"
 const KEY_CARD_HINT = "esc or click outside closes"
 const START_LINE = "/logins --start"
 const COPY_LINE = "/logins --copy"
+const PAGE_LINE = "/logins --page"
 const CLOSE_LINE = "/logins --closed"
 const CONTINUE = "press Enter to continue"
 const BUSY = "The last sign-in is still closing \u{2014} press \u{21b5} again in a moment."
@@ -22,7 +23,7 @@ const CONFIRM_MS = 8000
 type Flow = {
   level: string, name: string, id: string, filter: string, searching: bool, cursor: int, offset: int, leg: int, way: string, next: string,
   lines: string[], offered: string, receipt: string, field: string, line: string, pending: string, note: string,
-  cancel: bool, running: bool, status: int, changed: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>, armed: string, armedAt: int
+  cancel: bool, running: bool, status: int, changed: string, page: string, opened: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>, armed: string, armedAt: int
 }
 
 type Asked = { cancel: bool, line: string }
@@ -30,14 +31,14 @@ type Asked = { cancel: bool, line: string }
 type Wanted = { way: string, id: string, name: string, key: string }
 
 type Shot = {
-  level: string, name: string, id: string, filter: string, searching: bool, cursor: int, offset: int, leg: int, way: string,
+  opened: string, receipt: string, level: string, name: string, id: string, filter: string, searching: bool, cursor: int, offset: int, leg: int, way: string,
   lines: string[], typed: string, note: string, running: bool, status: int, states: Map<string, string>, slots: signin.Slot[]
 }
 
 let flow: Flow = {
   level: "idle", name: "", id: "", filter: "", searching: false, cursor: 0, offset: 0, leg: 0, way: "", next: "",
   lines: [], offered: "", receipt: "", field: "", line: "", pending: "", note: "",
-  cancel: false, running: false, status: -1, changed: "", states: new Map(), slots: new Map(), armed: "", armedAt: 0
+  cancel: false, running: false, status: -1, changed: "", page: "", opened: "", states: new Map(), slots: new Map(), armed: "", armedAt: 0
 }
 
 function shownRows(filter: string): loginFamilyRows.LoginFamilyRow[] {
@@ -177,13 +178,75 @@ door function asked(): Asked {
 }
 
 door function wanted(): Wanted {
-  const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.name, key: flow.pending == "key" ? flow.field : "" }
+  const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.name, key: flow.pending == "key" || flow.pending == "stored" ? flow.field : "" }
+  if (want.way == "stored") {
+    flow = { ...flow, pending: "", running: true }
+    return want
+  }
   flow.pending = ""
   flow.field = ""
   if (want.way == "key" || want.way == "browser" || want.way == "device") {
     flow = { ...flow, running: true, cancel: false, lines: [], offered: "", receipt: "", status: -1, way: want.way, line: "", next: "" }
   }
   return want
+}
+
+door function stored(outcome: compatRoadLogin.Stored, states: Map<string, string>, slots: Map<string, signin.Slot[]>) {
+  if (!outcome.stored) {
+    flow = { ...flow, running: false, note: outcome.receipt, states, slots }
+    return
+  }
+  flow = { ...flow, running: false, level: "receipt", receipt: outcome.receipt, changed: outcome.receipt, field: "", note: "", states, slots }
+}
+
+function keyPageOf(name: string): string {
+  const host = name.startsWith("compat/") ? keyHost.keyHostById(name.slice(7)) : null
+  if (host != null) {
+    return host.keyPage
+  }
+  const page = name == "zai" || name == "gemini" ? "" : loginFamilyRows.cardOf(name)?.keyPage ?? ""
+  return page == "" ? "" : `https://${page}`
+}
+
+function pageRun(page: string): settingsPopup.Pressed {
+  return page == "" ? { position: 0 } : { position: 0, run: PAGE_LINE }
+}
+
+door function pageWanted(): string {
+  const page = flow.page
+  flow.page = ""
+  return page
+}
+
+door function pageOpened(page: string) {
+  flow.opened = page
+}
+
+function storesOf(name: string): string {
+  if (name == "openai") {
+    return "an OpenAI key. Anthropic usage-based billing signs in through the Anthropic row, under Usage-based billing, instead"
+  }
+  const host = name.startsWith("compat/") ? keyHost.keyHostById(name.slice(7)) : null
+  if (host != null) {
+    return `the key for ${host.label}`
+  }
+  return loginFamilyRows.cardOf(name)?.stores ?? "an API key"
+}
+
+function keyPasteGuardNote(raw: string, stores: string): string {
+  const value = raw.trim()
+  if (value == "") {
+    return ""
+  }
+  if (value.toLowerCase().startsWith("sk-ant-")) {
+    return `That is an Anthropic API key (sk-ant-\u{2026}) \u{2014} this step stores ${stores}.`
+  }
+  for (const c of [" ", "\t", "\n", "\r"]) {
+    if (value.includes(c)) {
+      return "That does not look like an API key (it contains whitespace)."
+    }
+  }
+  return ""
 }
 
 door function told(outcome: signin.Outcome, states: Map<string, string>, slots: Map<string, signin.Slot[]>) {
@@ -207,8 +270,8 @@ door function changed(): string {
 door function shot(): Shot {
   const masked = flow.level == "key" || (flow.level == "card" && flow.id == "anthropic")
   return {
-    level: flow.level, name: flow.name, id: flow.id, filter: flow.filter, searching: flow.searching, cursor: flow.cursor, offset: flow.offset, leg: flow.leg, way: flow.way,
-    lines: [...flow.lines], typed: masked ? repeat("*", flow.field.length).join("") : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, states: flow.states, slots: flow.slots.get(flow.id) ?? []
+    opened: flow.opened, receipt: flow.receipt, level: flow.level, name: flow.name, id: flow.id, filter: flow.filter, searching: flow.searching, cursor: flow.cursor, offset: flow.offset, leg: flow.leg, way: flow.way,
+    lines: [...flow.lines], typed: masked ? maskLine(flow.field) : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, states: flow.states, slots: flow.slots.get(flow.id) ?? []
   }
 }
 
@@ -256,7 +319,10 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
       if (rows.length > 0) {
         const row = rows[max(0, min(flow.cursor, rows.length - 1))]
         const held = flow.slots.get(row.id) ?? []
-        flow = { ...flow, name: row.value, id: row.id, leg: 0, way: "", field: "", note: "", armed: "", level: held.length > 0 ? "account" : armsOf(row.value).length > 0 ? "legs" : "key" }
+        const level = held.length > 0 ? "account" : armsOf(row.value).length > 0 ? "legs" : "key"
+        const page = level == "key" ? keyPageOf(row.value) : ""
+        flow = { ...flow, name: row.value, id: row.id, leg: 0, way: "", field: "", note: "", armed: "", level, page, opened: "" }
+        return pageRun(page)
       }
       return { position: 0 }
     }
@@ -311,8 +377,9 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
         return { position: 0 }
       }
       if (way == "key" || way == "coding" || way == "general") {
-        flow = { ...flow, level: "key", way, field: "", note: "" }
-        return { position: 0 }
+        const page = keyPageOf(flow.name)
+        flow = { ...flow, level: "key", way, field: "", note: "", page, opened: "" }
+        return pageRun(page)
       }
       if (flow.running) {
         flow.note = BUSY
@@ -330,18 +397,26 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
       return { position: 0 }
     }
     if (key.name == "enter") {
-      if (flow.field.trim() == "") {
+      if (flow.field.trim() == "" || flow.running) {
         return { position: 0 }
       }
-      if (flow.running) {
-        flow.note = BUSY
+      const guard = keyPasteGuardNote(flow.field, storesOf(flow.name))
+      if (guard != "") {
+        flow.note = guard
         return { position: 0 }
       }
-      flow = { ...flow, level: "card", pending: "key", lines: [], status: -1, note: "" }
+      const card = loginFamilyRows.cardOf(flow.name)
+      flow = card?.store != null ? { ...flow, pending: "stored", note: "" } : { ...flow, level: "card", pending: "key", lines: [], status: -1, note: "" }
       return { position: 0, run: START_LINE }
     }
     if (erase || typed != "") {
       flow.field = erase ? flow.field.slice(0, grapheme.previous(flow.field, flow.field.length)) : flow.field + typed
+    }
+    return { position: 0 }
+  }
+  if (flow.level == "receipt") {
+    if (key.name == "enter" || key.name == "escape") {
+      return { position: 0, close: true, run: CLOSE_LINE }
     }
     return { position: 0 }
   }
@@ -401,6 +476,26 @@ function closed(ms: int): bool uses clock {
   return asked().cancel
 }
 
+const MASK_SHOWS_A_TAIL_FROM = 20
+const MASK_TAIL = 4
+
+function maskLine(text: string): string {
+  const masked = text.length >= MASK_SHOWS_A_TAIL_FROM ? text.length - MASK_TAIL : text.length
+  return repeat("*", masked).join("") + text.slice(masked)
+}
+
+function keyField(label: string, typed: string, inner: int, focused: bool): string {
+  const room = max(4, inner - wrap.width(label) - 1)
+  const tail = typed.length > room ? typed.slice(typed.length - room) : typed
+  return label + tail + (focused ? style.paint(" ", { ...style.plain(), inverse: true }) : "")
+}
+
+function plainWrapped(mut rows: string[], text: string, inner: int, pad: string) {
+  for (const part of wrap.lines(text, max(1, inner))) {
+    rows.push(pad + part.trimEnd())
+  }
+}
+
 function field(label: string, typed: string, inner: int, tok: mercuryTokens.Tokens): string {
   const room = max(4, inner - wrap.width(label) - 1)
   const tail = typed.length > room ? typed.slice(typed.length - room) : typed
@@ -420,7 +515,7 @@ function wrapped(mut rows: string[], text: string, inner: int, pad: string, ink:
 function keyLines(view: Shot): string[] {
   const card = loginFamilyRows.cardOf(view.name)
   if (view.name == "openai") {
-    return [loginFamilyRows.keyPageLine("openai"), "Paste your OpenAI API key. Stored auth-scoped (mode 600), never logged; an OPENAI_API_KEY env var always wins over the store."]
+    return [view.opened != "" ? `platform.openai.com/api-keys is open in your browser: sign in, API Keys, create, paste it here.` : loginFamilyRows.keyPageLine("openai"), "Paste your OpenAI API key. Stored auth-scoped (mode 600), never logged; an OPENAI_API_KEY env var always wins over the store."]
   }
   if (view.name == "anthropic") {
     return ["Paste your Anthropic API key"]
@@ -433,7 +528,7 @@ function keyLines(view: Shot): string[] {
       if (note != null) {
         lines.push(`${host.label} \u{2014} ${note}`)
       }
-      lines.push(`Make a key at ${host.keyPage}, then paste it here.`)
+      lines.push(view.opened != "" ? `${host.keyPage} is open in your browser: make a key there, then paste the key here.` : `Make a key at ${host.keyPage}, then paste it here.`)
       lines.push(`The key is stored for compat/${host.id} (auth-scoped, mode 600); ${[`MERCURY_COMPAT_${host.id.toUpperCase().split("-").join("_")}_API_KEY`, ...host.keyEnv].join(" or ")}, when set, wins over it.`)
       return lines
     }
@@ -441,7 +536,7 @@ function keyLines(view: Shot): string[] {
   if (card == null) {
     return [view.name]
   }
-  let lines = [card.title ?? `Connect ${loginFamilyRows.loginFamilyNameOf({ label: card.row, value: card.family, id: "" })} \u{2014} API key`, loginFamilyRows.keyPageLine(view.name)]
+  let lines = [card.title ?? `Connect ${loginFamilyRows.loginFamilyNameOf({ label: card.row, value: card.family, id: "" })} \u{2014} API key`, view.opened != "" ? `${card.keyPage ?? ""} is open in your browser: sign in, ${loginFamilyRows.keyPageMenuWord(view.name)}, create, paste it here.` : loginFamilyRows.keyPageLine(view.name)]
   for (const line of card.lines ?? []) {
     lines.push(line)
   }
@@ -456,12 +551,17 @@ function keyCard(mut rows: string[], view: Shot, inner: int, tok: mercuryTokens.
     if (i == 0 && padded) {
       rows.push(pad + color.bold(wrap.clip(lines[0], inner - 2, "\u{2026}"), tok.accent))
     } else {
-      wrapped(rows, lines[i], inner - 2, pad, tok.textPrimary)
+      plainWrapped(rows, lines[i], inner - 2, pad)
     }
     rows.push("")
   }
-  rows.push(pad + field("Key: ", view.typed, inner - 2, tok))
+  rows.push(pad + keyField("Key: ", view.typed, inner - 2, !view.running))
   rows.push("")
+  const storing = loginFamilyRows.cardOf(view.name)?.storing ?? ""
+  if (view.running && storing != "") {
+    rows.push(pad + color.paint(storing, tok.textMuted))
+    rows.push("")
+  }
   if (view.note != "") {
     wrapped(rows, view.note, inner - 2, pad, tok.warning)
     rows.push("")
@@ -551,6 +651,12 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   }
   if (view.level == "key") {
     keyCard(rows, view, inner, tok)
+    return { rows, line: "", hint: KEY_CARD_HINT }
+  }
+  if (view.level == "receipt") {
+    wrapped(rows, view.receipt, inner, "", tok.textPrimary)
+    rows.push("")
+    rows.push(color.paint(CONTINUE, tok.textMuted))
     return { rows, line: "", hint: KEY_CARD_HINT }
   }
   for (const said of view.lines) {

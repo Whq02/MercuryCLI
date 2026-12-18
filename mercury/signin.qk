@@ -311,3 +311,26 @@ door function remove(name: string): int uses files, shell, screen, secrets {
   }
   return 0
 }
+
+door function kept(id: string, key: string): string uses secrets {
+  try {
+    secrets.set(id, key)
+  } catch (e: secrets.Exposed) {
+    return "the sign-in store is not private"
+  } catch (e: secrets.Denied) {
+    return "the sign-in store cannot be updated"
+  }
+  if (selected == id) {
+    selected = ""
+  }
+  return ""
+}
+
+door function shadowOf(names: string[]): string uses secrets {
+  for (const name of names) {
+    if (secrets.env(name) != null) {
+      return name
+    }
+  }
+  return ""
+}

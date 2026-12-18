@@ -1,0 +1,3 @@
+function storeTogetherApiKeyLogin(key: string): compatRoadLogin.Stored uses files, shell, network, secrets {
+  return compatRoadLogin.compatRoadKeyLogin({ lane: "together", keyOf: "Together AI", keyPage: "create a key at api.together.ai/settings (the project's API Keys page)", receiptTail: "Requests draw the prepaid balance at the vendor's per-model prices; the balance and spend controls live at api.together.ai/settings/billing.", setAside: "image, video and audio rows" }, key)
+}

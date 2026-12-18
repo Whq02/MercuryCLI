@@ -32,8 +32,16 @@ door function slots(): Map<string, signin.Slot[]> uses files, shell, secrets {
   return found
 }
 
-door function begin(id: string, name: string, way: string): int uses files, shell, screen, network, random, clock, secrets {
-  return jobs.kept(spawn signingIn(id, name, way))
+door function begin(id: string, name: string, way: string, key: string): int uses files, shell, screen, network, random, clock, secrets {
+  return way == "stored" ? jobs.kept(spawn storing(name, key)) : jobs.kept(spawn signingIn(id, name, way))
+}
+
+function storing(name: string, key: string): int uses files, shell, screen, network, random, clock, secrets {
+  const store = loginFamilyRows.cardOf(name)?.store
+  const outcome: compatRoadLogin.Stored = store != null ? store(key.trim()) : { ok: false, stored: false, receipt: "" }
+  SignInFlow.stored(outcome, states(), slots())
+  chat.repaint(clock.now())
+  return outcome.ok ? 0 : 1
 }
 
 function signingIn(id: string, name: string, first: string): int uses files, shell, screen, network, random, clock, secrets {
@@ -56,14 +64,23 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
   }
   if (flag == "--start") {
     const want = SignInFlow.wanted()
-    if (want.way == "key") {
+    if (want.way == "stored") {
+      begin(want.id, want.name, want.way, want.key)
+    } else if (want.way == "key") {
       const status = signin.keep(want.id, want.key)
       SignInFlow.settled(status != 0 ? "" : want.id == "openai" ? OPENAI_KEY_RECEIPT : loginSuccessReceipt(""))
       SignInFlow.ended(status, states(), slots())
     } else if (want.way == "switch" || want.way.startsWith("remove ")) {
       SignInFlow.told(want.way == "switch" ? signin.switched(want.id) : signin.forgot(want.id, want.way.slice(7)), states(), slots())
     } else if (want.way != "") {
-      begin(want.id, want.name, want.way)
+      begin(want.id, want.name, want.way, "")
+    }
+    return "done"
+  }
+  if (flag == "--page") {
+    const page = SignInFlow.pageWanted()
+    if (page != "" && authCodeListener.openBrowser(page)) {
+      SignInFlow.pageOpened(page)
     }
     return "done"
   }

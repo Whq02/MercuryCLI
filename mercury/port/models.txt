@@ -175,3 +175,16 @@ src/models/usage/sessionCost.ts -> mercury/models/usage/sessionCost.qk (NotYet i
 src/models/usage/spendCredential.ts -> mercury/models/usage/spendCredential.qk (NotYet inside)
 src/models/catalogue/modelOverrides.ts -> mercury/models/catalogue/modelOverrides.qk (NotYet inside)
 src/models/roads/provider-usage/spend.ts -> mercury/models/roads/provider-usage/providerUsageSpend.qk (NotYet inside)
+src/models/roads/openaicompat/compatRoadLogin.ts -> mercury/models/roads/openaicompat/compatRoadLogin.qk
+src/models/roads/openaicompat/CompatRoadConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded)
+src/models/roads/groq/groqLogin.ts -> mercury/models/roads/groq/groqLogin.qk
+src/models/roads/cerebras/cerebrasLogin.ts -> mercury/models/roads/cerebras/cerebrasLogin.qk
+src/models/roads/fireworks/fireworksLogin.ts -> mercury/models/roads/fireworks/fireworksLogin.qk
+src/models/roads/together/togetherLogin.ts -> mercury/models/roads/together/togetherLogin.qk
+src/models/roads/cohere/cohereLogin.ts -> mercury/models/roads/cohere/cohereLogin.qk
+src/models/roads/groq/GroqConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
+src/models/roads/cerebras/CerebrasConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
+src/models/roads/fireworks/FireworksConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
+src/models/sign-in/flow-cards/TogetherConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
+src/models/sign-in/flow-cards/CohereConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
+src/models/sign-in/flow-cards/keyPage.ts -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded)
