@@ -29,6 +29,27 @@ function read(sources: string[], given: Map<string, string>, target: schema.Targ
   return settled(t, runtime, pack, front.compile(t, check, counting, timing))
 }
 
+function links(sources: string[], target: schema.Target, runtime: string, doors: string): front.Front uses files, clock fails NotFound | Denied {
+  let built = linked(sources, target, runtime, doors)
+  let door = doors
+  while (built.lacks != "" && (" " + door).indexOf(" " + built.lacks + ".") < 0) {
+    door = door + built.lacks + ". "
+    built = linked(sources, target, runtime, door)
+  }
+  return built
+}
+
+function linked(sources: string[], target: schema.Target, runtime: string, door: string): front.Front uses files, clock fails NotFound | Denied {
+  let t = schema.empty([], target)
+  shelf.open(t, sources, new Map(), runtime, door)
+  if (t.error != "") {
+    const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
+    return { program: nothing, error: t.error, lacks: "", claims: false, meter: times.start(false), doors: [] }
+  }
+  t.whole = true
+  return front.examine(t, true, false, times.start(false), { path: "", at: 0, links: true })
+}
+
 function settled(mut t: schema.Tree, runtime: string, pack: int, built: front.Front): front.Front uses files fails NotFound | Denied {
   if (built.error != "" || !built.claims) {
     return built

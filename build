@@ -52,5 +52,7 @@ if [ ! -x "$quick" ] || [ ! -d "$from" ]; then
         from=compiler
     fi
 fi
-"$quick" "$d/bin/builder" library/builder.qk library/seedstop.qk $(ls "$from"/*.qk | grep -v '/main\.qk$')
+if [ ! -x "$d/bin/builder" ] || [ "$from" = compiler ] || diff -rq "$from" compiler > /dev/null 2>&1; then
+    "$quick" "$d/bin/builder" library/builder.qk library/seedstop.qk $(ls "$from"/*.qk | grep -v '/main\.qk$')
+fi
 "$d/bin/builder" "$@"
