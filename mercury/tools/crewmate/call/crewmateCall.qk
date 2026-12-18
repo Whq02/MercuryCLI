@@ -47,10 +47,7 @@ function prelaunch(part: dialog.Part, target: route.Target, allowed: bool) uses 
   }
 }
 
-function notYet(input: Input): string uses files, shell {
-  if (input.merge_back == true || (input.isolation == "worktree" && input.merge_back == null && foldAuto())) {
-    return "merge_back"
-  }
+function notYet(input: Input): string {
   if (input.review_receipt != null) {
     return "review_receipt"
   }
@@ -68,11 +65,6 @@ function definitionWaits(definition: agentDefinition.AgentDefinition): string {
     return "skills"
   }
   return ""
-}
-
-function foldAuto(): bool uses files, shell {
-  const auto = wirecore.at(wirecore.at(settings.getInitialSettings(), "fold"), "auto")
-  return auto != null && auto.kind == "bool" && auto.bool
 }
 
 function launch(callId: string, given: json.Value, target: route.Target, allowed: bool): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
@@ -177,6 +169,9 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   }
   if (input.strict_leases != null) {
     admitted.strictLeases = input.strict_leases
+  }
+  if (input.merge_back != null) {
+    admitted.mergeBack = input.merge_back
   }
   crew.admit(admitted)
   runnerRows.taskStarted(agentId, callId, admitted.description, input.prompt, clock.now())

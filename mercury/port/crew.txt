@@ -62,3 +62,4 @@ src/crew/fold/queue.ts -> mercury/crew/fold/foldQueue.qk
 src/crew/fold/door.ts -> mercury/crew/fold/foldDoor.qk
 src/crew/fold/atStart.ts -> mercury/crew/fold/foldAtStart.qk
 src/crew/agent-results/symbols.ts -> mercury/crew/agent-results/symbols.qk (TypeScript and JavaScript read from the tree-sitter tree the Structure tool reads, where today's asks the project's TypeScript compiler)
+src/tools/crewmate/laneSettle.ts -> mercury/tools/crewmate/laneSettle.qk (laneAskOf is crew.Agent's own fields; takeLaunchLeases is leaseDoor's; the result file's payloads amended after the fold wait for agent-results/observe)

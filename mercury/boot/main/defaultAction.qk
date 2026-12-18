@@ -186,6 +186,7 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
       return setup == "exit" ? 0 : 1
     }
   }
+  foldAtStart.recoverFoldsAtStart(filesCwd.getOriginalCwd())
   let chosen = resumed
   if (chosen == "" && prompt == null && request.message == null) {
     const landing = BootSplashScreen.BootSplashScreen()

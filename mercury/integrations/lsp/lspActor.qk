@@ -189,6 +189,7 @@ function landed(writes: afterWrite.Write[], closes: string[], seat: string): Set
 }
 
 function wrote(path: string, before: string | null, after: string, seat: string): bool uses files, network, clock, shell, screen, random {
+  observedLedger.toolWrote(seat, path, before)
   if (!lspFacts.isLspToolMounted()) {
     return false
   }

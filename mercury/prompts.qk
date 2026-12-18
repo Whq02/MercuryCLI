@@ -2598,7 +2598,7 @@ function crewmateNoType(kind: string, offered: string): string { return `No crew
 
 const CREWMATE_NAME_ADDRESSABLE = "A crewmate name must be addressable on the crew board and by ResumeCrewmate: it cannot contain \"@\" or be \"*\"."
 
-function crewmateParamNotYet(param: string): string { return `${param} is not built yet \u{2014} waits for ${param == "merge_back" ? "crew/fold" : param == "review_receipt" ? "tools/crewmate/reviewerPolicy" : "tools/structured-output/schemaBound"}` }
+function crewmateParamNotYet(param: string): string { return `${param} is not built yet \u{2014} waits for ${param == "review_receipt" ? "tools/crewmate/reviewerPolicy" : "tools/structured-output/schemaBound"}` }
 
 const CREW_PASS_ON_NOT_YET = "passing on what Mercury observed of an agent is not built yet \u{2014} waits for crew/agent-results/observedLedger; declare the records yourself, or put the facts in the message"
 
