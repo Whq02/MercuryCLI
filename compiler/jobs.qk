@@ -222,7 +222,10 @@ function target(code: int, text: string): string {
   if (code == opcode.CALL && text == "rt_door.call") {
     return "rt_job.door"
   }
-  return code == opcode.CALL && text == "rt_heap.alloc" ? "rt_lifetime.alloc" : text
+  if (code == opcode.CALL && (text == "rt_heap.alloc" || text == "rt_heap.spare")) {
+    return "rt_lifetime.alloc"
+  }
+  return code == opcode.CALL && (text == "rt_heap.resize" || text == "rt_heap.regrow" || text == "rt_heap.trim") ? "rt_lifetime" + text.slice(7, text.length) : text
 }
 
 function waits(p: schema.Piece, codes: Map<string, int>, index: Map<string, int>): int[] {

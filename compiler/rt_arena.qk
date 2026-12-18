@@ -11,23 +11,20 @@ const PARENT = 0
 const SAVED_NEXT = 8
 const SAVED_LIMIT = 16
 const NEWEST = 24
-const SAVED_FREE = 32
-const RECORD = 40
+const SAVED_ROOM = 32
+const SAVED_SHELF = 40
+const TABLE = 48
 const MOVED = 1
 const PEAK = 8
 const ENTRIES = 16
 
-function grow(h: int, size: int): int {
+function region(h: int, total: int): int {
   const c = load(h + layout.ARENA)
-  const need = (size + 15) & -16
-  if (c == 0 || (size | need) < 0) {
-    return rt_heap.grow(h, size)
+  const r = c == 0 ? 0 : load(c + CURRENT)
+  if (c == 0 || r == 0 && load(c + SPARE) == 0) {
+    return rt_heap.region(h, total)
   }
-  const r = load(c + CURRENT)
-  if (r == 0 && load(c + SPARE) == 0) {
-    return rt_heap.grow(h, size)
-  }
-  const chunk = take(c, need)
+  const chunk = take(c, total)
   if (r == 0) {
     store(c + BASE, chunk)
   } else {
@@ -36,9 +33,11 @@ function grow(h: int, size: int): int {
     store(chunk + LINK, newest)
     store(r + NEWEST, chunk)
   }
-  jump(h, chunk + HEAD, chunk + HEAD + need)
+  const at = chunk + HEAD
+  jump(h, at, at + total)
   store(h + layout.LIMIT, chunk + load(chunk + SIZE))
-  return chunk + HEAD
+  store(at, total | load(h + layout.ROOM))
+  return at + 8
 }
 
 function jump(h: int, from: int, next: int): int {
@@ -53,16 +52,19 @@ function open(h: int): int {
     c = rt_heap.alloc(h, CONTROL)
     store(h + layout.ARENA, c)
   }
-  const chunk = take(c, RECORD)
+  const size = TABLE + rt_heap.SHELVES
+  const chunk = take(c, size)
   const r = chunk + HEAD
   store(r + PARENT, load(c + CURRENT))
   store(r + SAVED_NEXT, load(h + layout.NEXT))
   store(r + SAVED_LIMIT, load(h + layout.LIMIT))
   store(r + NEWEST, chunk)
-  store(r + SAVED_FREE, load(h + layout.FREE))
-  store(h + layout.FREE, load(h + layout.FREE) >> 63)
+  store(r + SAVED_ROOM, load(h + layout.ROOM))
+  store(r + SAVED_SHELF, load(h + layout.SHELF))
+  store(h + layout.ROOM, load(h + layout.ROOM) + rt_heap.WIDE)
+  store(h + layout.SHELF, r + TABLE)
   store(c + CURRENT, r)
-  jump(h, r + RECORD, r + RECORD)
+  jump(h, r + size, r + size)
   store(h + layout.LIMIT, chunk + load(chunk + SIZE))
   return 0
 }
@@ -75,7 +77,8 @@ function close(h: int, value: int, refs: int): int {
   store(c + CURRENT, load(r + PARENT))
   jump(h, load(r + SAVED_NEXT), load(r + SAVED_NEXT))
   store(h + layout.LIMIT, load(r + SAVED_LIMIT))
-  store(h + layout.FREE, load(r + SAVED_FREE))
+  store(h + layout.ROOM, load(r + SAVED_ROOM))
+  store(h + layout.SHELF, load(r + SAVED_SHELF))
   const kept = refs != 0 && inside(chain, value) ? move(h, c, chain, value) : value
   release(c, chain)
   if (load(r + PARENT) == 0) {
@@ -90,11 +93,7 @@ function settle(h: int, c: int): int {
   if (load(c + SPARE) == 0 || base != 0 && at >= base && at <= base + load(base + SIZE)) {
     return 0
   }
-  const chunk = take(c, 0)
-  store(c + BASE, chunk)
-  jump(h, chunk + HEAD, chunk + HEAD)
-  store(h + layout.LIMIT, chunk + load(chunk + SIZE))
-  return 0
+  return region(h, 0)
 }
 
 function high(h: int, chunk: int): int {
@@ -207,13 +206,7 @@ function forward(h: int, s: int, chain: int, v: int): int {
     return copied(h, s, v, shape, kind)
   }
   const size = text ? layout.TEXT + load(v + layout.LENGTH) + 1 : kind < 0 ? layout.FIELDS + 8 : layout.FIELDS + kind * 8
-  let q = load(h + layout.NEXT)
-  const next = q + ((size + 15) & -16)
-  if (next <= load(h + layout.LIMIT)) {
-    store(h + layout.NEXT, next)
-  } else {
-    q = grow(h, size)
-  }
+  const q = rt_heap.spare(h, size)
   if (size > 64) {
     rt_bytes.copy(q, v, size)
   } else {
@@ -344,16 +337,18 @@ function pause(h: int): int {
   if (r == 0) {
     return 0
   }
-  const token = rt_heap.alloc(h, 32)
+  const token = rt_heap.alloc(h, 40)
   const outer = outermost(r)
   store(token, r)
   store(token + 8, load(h + layout.NEXT))
   store(token + 16, load(h + layout.LIMIT))
-  store(token + 24, load(h + layout.FREE))
+  store(token + 24, load(h + layout.ROOM))
+  store(token + 32, load(h + layout.SHELF))
   store(c + CURRENT, 0)
   jump(h, load(outer + SAVED_NEXT), load(outer + SAVED_NEXT))
   store(h + layout.LIMIT, load(outer + SAVED_LIMIT))
-  store(h + layout.FREE, load(outer + SAVED_FREE))
+  store(h + layout.ROOM, load(outer + SAVED_ROOM))
+  store(h + layout.SHELF, load(outer + SAVED_SHELF))
   return token
 }
 
@@ -365,11 +360,11 @@ function resume(h: int, token: int): int {
   const outer = outermost(r)
   store(outer + SAVED_NEXT, load(h + layout.NEXT))
   store(outer + SAVED_LIMIT, load(h + layout.LIMIT))
-  store(outer + SAVED_FREE, load(h + layout.FREE))
   store(load(h + layout.ARENA) + CURRENT, r)
   jump(h, load(token + 8), load(token + 8))
   store(h + layout.LIMIT, load(token + 16))
-  store(h + layout.FREE, load(token + 24))
+  store(h + layout.ROOM, load(token + 24))
+  store(h + layout.SHELF, load(token + 32))
   return 0
 }
 

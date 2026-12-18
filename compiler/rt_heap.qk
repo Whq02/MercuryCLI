@@ -3,6 +3,11 @@ const BIG = 0x100000
 const NONE = 0x7fffffffffffffff
 const STEP = 0x10000
 const MOST = 0x1000000000000
+const START = 0x1000
+const SMALL = 512
+const LARGE = 520
+const SHELVES = 1384
+const WIDE = 0x1000000000
 
 function begin(): int {
   const h = rt_os.reserve(BIG)
@@ -10,9 +15,10 @@ function begin(): int {
     rt_fail.stop(4)
   }
   store(h + layout.HELD, BIG)
-  store(h + layout.NEXT, h + 0xFE0)
-  store(h + layout.SPENT, -h - 0xFE0)
+  store(h + layout.NEXT, h + START)
+  store(h + layout.SPENT, -h - START)
   store(h + layout.LIMIT, h + BIG)
+  store(h + layout.SHELF, h + layout.BINS)
   store(h + layout.STRING_SHAPE, layout.STRING_TAG)
   store(h + layout.INTS_SHAPE, layout.INTS_TAG)
   store(h + layout.REFS_SHAPE, layout.REFS_TAG)
@@ -30,42 +36,158 @@ function begin(): int {
 }
 
 function alloc(h: int, size: int): int {
-  const at = load(h + layout.NEXT)
-  const next = at + ((size + 7) & -8)
-  if ((size | (load(h + layout.LIMIT) - next)) >= 0) {
-    store(h + layout.NEXT, next)
-    return at
+  const total = (size + 15) & -8
+  if ((size - 1 | total | (SMALL - total)) >= 0) {
+    const bin = load(h + layout.SHELF) + total
+    const block = load(bin)
+    if (block != 0) {
+      store(bin, load(block))
+      store(h + layout.REUSED, load(h + layout.REUSED) + total)
+      return clear(block, total)
+    }
+    const at = load(h + layout.NEXT)
+    if (at + total <= load(h + layout.LIMIT)) {
+      store(h + layout.NEXT, at + total)
+      store(at, total | load(h + layout.ROOM))
+      return at + 8
+    }
   }
-  return grow(h, size)
+  return grow(h, size, 1)
 }
 
-function grow(h: int, size: int): int {
-  const need = (size + 7) & -8
-  if ((size | need) < 0) {
+function spare(h: int, size: int): int {
+  const total = (size + 15) & -8
+  if ((size - 1 | total | (SMALL - total)) < 0) {
+    return grow(h, size, 0)
+  }
+  const bin = load(h + layout.SHELF) + total
+  const block = load(bin)
+  if (block == 0) {
+    return alloc(h, size)
+  }
+  store(bin, load(block))
+  store(h + layout.REUSED, load(h + layout.REUSED) + total)
+  return block
+}
+
+function grow(h: int, size: int, zero: int): int {
+  const total = span(size)
+  if ((size | total) < 0 || total >= WIDE) {
     return rt_fail.stop(4)
   }
-  if (need > BIG) {
-    store(h + layout.SPENT, load(h + layout.SPENT) + need)
-    return fresh(need)
+  let bin = load(h + layout.SHELF) + (total > SMALL ? slot(total) : total)
+  let block = load(bin)
+  if (total > SMALL && (block == 0 || (load(block - 8) & (WIDE - 1)) < total)) {
+    bin = load(h + layout.SHELF) + slot(rounded(total))
+    block = load(bin)
   }
-  const size = fit(h, need, SLAB)
+  if (block != 0) {
+    const whole = load(block - 8) & (WIDE - 1)
+    store(bin, load(block))
+    store(h + layout.REUSED, load(h + layout.REUSED) + whole)
+    return zero != 0 ? clear(block, whole) : block
+  }
+  const at = load(h + layout.NEXT)
+  if (at + total <= load(h + layout.LIMIT)) {
+    store(h + layout.NEXT, at + total)
+    store(at, total | load(h + layout.ROOM))
+    return at + 8
+  }
+  return region(h, total)
+}
+
+function region(h: int, total: int): int {
+  if (total >= BIG) {
+    const base = fresh(total)
+    store(h + layout.SPENT, load(h + layout.SPENT) + total)
+    store(base, total)
+    return base + 8
+  }
+  const size = fit(h, total, SLAB)
   const slab = fresh(size)
   store(h + layout.SPENT, load(h + layout.SPENT) + load(h + layout.NEXT) - slab)
-  store(h + layout.NEXT, slab + need)
+  store(h + layout.NEXT, slab + total)
   store(h + layout.LIMIT, slab + size)
-  return slab
+  store(slab, total)
+  return slab + 8
+}
+
+function span(size: int): int {
+  return size == 0 ? 16 : (size + 15) & -8
+}
+
+function rounded(total: int): int {
+  let shift = 7
+  while (total >> shift >= 8) {
+    shift += 1
+  }
+  const step = 1 << shift
+  return (total + step - 1) & -step
+}
+
+function slot(total: int): int {
+  let shift = 7
+  while (total >> shift >= 8) {
+    shift += 1
+  }
+  return LARGE + ((shift - 7) * 4 + (total >> shift) - 4) * 8
+}
+
+function clear(block: int, total: int): int {
+  const end = block + total - 8
+  let at = block
+  while (at < end) {
+    store(at, 0)
+    at += 8
+  }
+  return block
+}
+
+function free(h: int, ptr: int): int {
+  return load(h + layout.COUNTED) == 0 ? 0 : file(h, ptr)
+}
+
+function file(h: int, ptr: int): int {
+  const word = load(ptr - 8)
+  const born = word & -WIDE
+  const total = word - born
+  if (born != 0 && born != load(h + layout.ROOM)) {
+    return 0
+  }
+  const bin = (born == 0 ? h + layout.BINS : load(h + layout.SHELF)) + (total > SMALL ? slot(total) : total)
+  store(ptr, load(bin))
+  store(bin, ptr)
+  store(h + layout.FREED, load(h + layout.FREED) + total)
+  return 0
+}
+
+function stretch(h: int, ptr: int, size: int): int {
+  const start = ptr - 8
+  const word = load(start)
+  const born = word & -WIDE
+  const have = word - born
+  const total = span(size)
+  if (total <= have) {
+    return 1
+  }
+  if (start + have != load(h + layout.NEXT) || start + total > load(h + layout.LIMIT)) {
+    return 0
+  }
+  store(h + layout.NEXT, start + total)
+  store(start, total | born)
+  return 1
 }
 
 function resize(h: int, ptr: int, old: int, size: int): int {
   if (size <= old) {
     return size < 0 ? rt_fail.stop(4) : ptr
   }
-  const next = (ptr + size + 15) & -16
-  if (((ptr + old + 7) & -8) == load(h + layout.NEXT) && load(h + layout.LIMIT) - next >= 0) {
-    store(h + layout.NEXT, next)
+  if (stretch(h, ptr, size) != 0) {
     return ptr
   }
-  return rt_bytes.copy(alloc(h, size), ptr, old)
+  const out = rt_bytes.copy(alloc(h, size), ptr, old)
+  free(h, ptr)
+  return out
 }
 
 function regrow(h: int, list: int, old: int, size: int): int {
@@ -73,101 +195,31 @@ function regrow(h: int, list: int, old: int, size: int): int {
   if (size <= old) {
     return size < 0 ? rt_fail.stop(4) : ptr
   }
-  const next = (ptr + size + 15) & -16
-  if (((ptr + old + 7) & -8) == load(h + layout.NEXT) && load(h + layout.LIMIT) - next >= 0) {
-    store(h + layout.NEXT, next)
+  if (ptr == list + layout.ITEMS) {
+    return stretch(h, list, layout.ITEMS + size) != 0 ? ptr : rt_bytes.copy(spare(h, size), ptr, old)
+  }
+  if (stretch(h, ptr, size) != 0) {
     return ptr
   }
-  const out = spare(h, size)
-  rt_bytes.copy(out, ptr, old)
-  let table = load(h + layout.FREE)
-  if (table >= 0 && ptr != list + layout.ITEMS && old >= 16) {
-    if (table == 0) {
-      table = alloc(h, 264)
-      for (let i = 0; i < 264; i += 8) {
-        store(table + i, 0)
-      }
-      store(h + layout.FREE, table)
-    }
-    file(table, ptr, old)
-  }
+  const out = rt_bytes.copy(spare(h, size), ptr, old)
+  file(h, ptr)
   return out
 }
 
-function spare(h: int, size: int): int {
-  const table = load(h + layout.FREE)
-  const block = table > 0 ? reuse(table, size) : 0
-  return block != 0 ? block : alloc(h, size)
-}
-
-function reuse(table: int, size: int): int {
-  const k = rank(size)
-  let j = k
-  let block = load(table + k * 8)
-  if (block == 0 || load(block + 8) < size) {
-    let above = load(table + 256) >> (k + 1)
-    if (above == 0) {
-      return 0
-    }
-    j = k + 1
-    while ((above & 1) == 0) {
-      above = above >> 1
-      j += 1
-    }
-    block = load(table + j * 8)
-  }
-  const rest = load(block)
-  store(table + j * 8, rest)
-  if (rest == 0) {
-    store(table + 256, load(table + 256) & ((1 << j) ^ -1))
-  }
-  const need = (size + 15) & -16
-  if (j > k && load(block + 8) - need >= 32) {
-    file(table, block + need, load(block + 8) - need)
-  }
-  return block
-}
-
-function file(table: int, block: int, size: int): int {
-  const k = rank(size)
-  store(block, load(table + k * 8))
-  store(block + 8, size)
-  store(table + k * 8, block)
-  store(table + 256, load(table + 256) | (1 << k))
-  return 0
-}
-
-function rank(size: int): int {
-  let n = size
-  let k = 0
-  if (n >= 0x10000) {
-    n = n >> 16
-    k = 16
-  }
-  if (n >= 0x100) {
-    n = n >> 8
-    k += 8
-  }
-  if (n >= 0x10) {
-    n = n >> 4
-    k += 4
-  }
-  if (n >= 4) {
-    n = n >> 2
-    k += 2
-  }
-  return n >= 2 ? k + 1 : k
-}
-
 function trim(h: int, ptr: int, old: int, size: int): int {
-  if (((ptr + old + 7) & -8) == load(h + layout.NEXT)) {
-    store(h + layout.NEXT, (ptr + size + 15) & -16)
+  const start = ptr - 8
+  const word = load(start)
+  const born = word & -WIDE
+  const total = span(size)
+  if (size < old && total < word - born && start + word - born == load(h + layout.NEXT)) {
+    store(h + layout.NEXT, start + total)
+    store(start, total | born)
   }
   return ptr
 }
 
 function allocated(h: int): int {
-  return load(h + layout.SPENT) + load(h + layout.NEXT)
+  return load(h + layout.SPENT) + load(h + layout.NEXT) + load(h + layout.REUSED)
 }
 
 function box(h: int, value: int): int {

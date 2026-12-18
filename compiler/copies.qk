@@ -46,9 +46,7 @@ function mark(t: schema.Tree, program: schema.Program): schema.Program {
 function link(program: schema.Program): schema.Program {
   let functions: schema.Piece[] = []
   for (const p of program.functions) {
-    if (p.name == "rt_heap.begin") {
-      functions.push(reserve(p))
-    } else if (p.name == "rt_bytes.copy") {
+    if (p.name == "rt_bytes.copy") {
       functions.push(counted(p, 2, -1))
     } else if (p.name == "rt_record.copy") {
       functions.push(counted(p, 1, layout.SHAPE))
@@ -263,42 +261,6 @@ function counted(p: schema.Piece, subject: int, offset: int): schema.Piece {
   ilist.here(q, skip)
   for (const word of p.ops) {
     ilist.copy(q, p, word)
-  }
-  return q
-}
-
-function reserve(p: schema.Piece): schema.Piece {
-  let q = lower.piece(p.name, p.argc, p.slots)
-  q.labels = p.labels
-  const h = ilist.temp(q)
-  const gap = ilist.temp(q)
-  for (const word of p.ops) {
-    if ((word & 127) != opcode.RETURN) {
-      ilist.copy(q, p, word)
-    } else {
-      const done = ilist.label(q)
-      ilist.save(q, h)
-      plus(q, h, layout.COPIES + 32)
-      plus(q, h, layout.NEXT)
-      ilist.read(q)
-      ilist.binary(q, "-")
-      keep(q, gap)
-      apply(q, "-", 1)
-      ilist.number(q, layout.COPIES + 32)
-      ilist.load(q, gap)
-      ilist.binary(q, "-")
-      ilist.binary(q, "|")
-      apply(q, ">=", 0)
-      ilist.zero(q, done)
-      add(q, h, layout.NEXT, gap)
-      ilist.load(q, gap)
-      ilist.unary(q, "-")
-      ilist.save(q, gap)
-      add(q, h, layout.SPENT, gap)
-      ilist.here(q, done)
-      ilist.load(q, h)
-      ilist.finish(q)
-    }
   }
   return q
 }
