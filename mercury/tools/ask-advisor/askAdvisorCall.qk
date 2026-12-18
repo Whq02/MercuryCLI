@@ -1,0 +1,13 @@
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  const seat: advisorSettings.AdvisorSeat = use.seat == "" ? "main" : "crewmate"
+  const agentId = use.seat == "" ? processState.getSessionId() : use.seat
+  const result = askAdvisor.askAdvisor(agentId, wirecore.text(given, "question"), use.history, seat)
+  let output: Map<string, json.Value> = new Map()
+  output.set("status", result.ok ? "ok" : "refused")
+  const said = result.ok ? result.reply : prompts.askAdvisorRefused(result.reason)
+  output.set("text", said)
+  if (result.ok) {
+    output.set("model", result.model)
+  }
+  return { ...tool.answer(use, said), toolUseResult: entryCodec.value(output) }
+}

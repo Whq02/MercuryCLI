@@ -1,0 +1,212 @@
+type AdvisorRowKind = "digest" | "note" | "question" | "reply" | "summary"
+
+type AdvisorRow = { kind: AdvisorRowKind, at: string, text: string, folded?: int, cursor?: string, model?: string }
+
+type RowLine = { schema: int, kind: AdvisorRowKind, at: string, text: string, folded?: int, cursor?: string, model?: string }
+
+type HeadLine = { schema: int, kind: string, agentId: string }
+
+type AdvisorContext = { agentId: string, cursor: string | null, rows: AdvisorRow[], path: string, openedAt: int, lookedAt: int | null }
+
+type AdvisorFoldResult = { compacted: int, refused: string | null }
+
+const ADVISOR_CONTEXT_SCHEMA = 1
+const ADVISOR_CONTEXT_DIR = "advisor"
+const ADVISOR_FOLD_KEEP = 6
+const ADVISOR_FOLD_RESERVE_TOKENS = 20000
+const ADVISOR_SUMMARY_MAX_CHARS = 4000
+const ADVISOR_BYTES_PER_TOKEN = 4
+const ADVISOR_ROW_TOKEN_OVERHEAD = 8
+const FOLD_TRANSCRIPT_MAX_CHARS = 60000
+
+let contexts: Map<string, AdvisorContext> = new Map()
+
+function advisorContextPath(agentId: string): string uses files, shell, random {
+  const projectDir = processState.getSessionProjectDir() ?? transcriptsPaths.activeProjectDir()
+  if (projectDir == null) {
+    return ""
+  }
+  const style = gitRoot.style()
+  return paths.join(style, paths.join(style, paths.join(style, projectDir, processState.getSessionId()), ADVISOR_CONTEXT_DIR), `${agentId}.jsonl`)
+}
+
+function rowLine(row: AdvisorRow): string {
+  const line: RowLine = { schema: ADVISOR_CONTEXT_SCHEMA, kind: row.kind, at: row.at, text: row.text, folded: row.folded, cursor: row.cursor, model: row.model }
+  return `${json.stringify(line)}\n`
+}
+
+function headLine(agentId: string): string {
+  const head: HeadLine = { schema: ADVISOR_CONTEXT_SCHEMA, kind: "head", agentId }
+  return `${json.stringify(head)}\n`
+}
+
+function parseAdvisorContextLines(agentId: string, text: string): AdvisorRow[] uses files, shell, clock, random, screen {
+  let rows: AdvisorRow[] = []
+  for (const line of text.split("\n")) {
+    if (line.trim() == "") {
+      continue
+    }
+    const parsed = json.parse<RowLine>(line) catch {
+      continue
+    }
+    const row: AdvisorRow = { kind: parsed.kind, at: parsed.at, text: parsed.text, folded: parsed.folded, cursor: parsed.cursor, model: parsed.model }
+    const folded = row.folded ?? 0
+    if (row.kind == "summary" && folded > 0) {
+      rows = [row].concat(rows.slice(min(folded, rows.length)))
+      continue
+    }
+    rows.push(row)
+  }
+  if (rows.length == 0) {
+    debugLog.logForDebugging(`advisor: no rows read back for ${agentId}`, "debug")
+  }
+  return rows
+}
+
+function lastCursor(rows: AdvisorRow[]): string | null {
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const cursor = rows[i].cursor
+    if (cursor != null) {
+      return cursor
+    }
+  }
+  return null
+}
+
+function readContext(agentId: string, now: int): AdvisorContext uses files, shell, clock, random, screen {
+  const path = advisorContextPath(agentId)
+  let rows: AdvisorRow[] = []
+  if (path != "") {
+    try {
+      rows = parseAdvisorContextLines(agentId, files.read(path))
+    } catch (e: NotFound | Denied) {
+      rows = []
+    }
+  }
+  return { agentId, cursor: lastCursor(rows), rows, path, openedAt: now, lookedAt: null }
+}
+
+door function loadAdvisorContext(agentId: string): AdvisorContext uses files, shell, clock, random, screen {
+  const known = contexts.get(agentId)
+  if (known != null) {
+    return known
+  }
+  const context = readContext(agentId, clock.now())
+  contexts.set(agentId, context)
+  return context
+}
+
+door function lookedAt(agentId: string, now: int) uses files, shell, clock, random, screen {
+  let context = contexts.get(agentId) ?? readContext(agentId, now)
+  context.lookedAt = now
+  contexts.set(agentId, context)
+}
+
+function appended(path: string, text: string) uses files, shell, clock, random, screen {
+  if (path == "") {
+    return
+  }
+  try {
+    ledger.ensured(paths.dirname(gitRoot.style(), path))
+    files.append(path, text)
+  } catch (e: NotFound | Denied) {
+    debugLog.logForDebugging(`advisor: could not append to ${path} \u{2014} ${e.path}`, "debug")
+  }
+}
+
+door function appendAdvisorRow(agentId: string, row: AdvisorRow) uses files, shell, clock, random, screen {
+  let context = contexts.get(agentId) ?? readContext(agentId, clock.now())
+  const fresh = context.rows.length == 0
+  context.rows.push(row)
+  const cursor = row.cursor
+  if (cursor != null) {
+    context.cursor = cursor
+  }
+  contexts.set(agentId, context)
+  appended(context.path, (fresh ? headLine(agentId) : "") + rowLine(row))
+}
+
+door function commitFold(agentId: string, marker: AdvisorRow, folded: int) uses files, shell, clock, random, screen {
+  let context = contexts.get(agentId) ?? readContext(agentId, clock.now())
+  context.rows = [marker].concat(context.rows.slice(min(folded, context.rows.length)))
+  const cursor = marker.cursor
+  if (cursor != null) {
+    context.cursor = cursor
+  }
+  contexts.set(agentId, context)
+  appended(context.path, rowLine(marker))
+}
+
+function advisorLastNoteAt(rows: AdvisorRow[]): int | null {
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    if (rows[i].kind != "note") {
+      continue
+    }
+    const at = dates.parse(rows[i].at) catch {
+      return null
+    }
+    return at
+  }
+  return null
+}
+
+function advisorClockStart(context: AdvisorContext): int {
+  return context.lookedAt ?? advisorLastNoteAt(context.rows) ?? context.openedAt
+}
+
+function advisorRowTokens(row: AdvisorRow): int {
+  return (row.text.length + ADVISOR_BYTES_PER_TOKEN - 1) / ADVISOR_BYTES_PER_TOKEN + ADVISOR_ROW_TOKEN_OVERHEAD
+}
+
+function advisorGaugeTokens(rows: AdvisorRow[]): int {
+  let total = 0
+  for (const row of rows) {
+    total += advisorRowTokens(row)
+  }
+  return total
+}
+
+function advisorShouldFold(tokens: int, window: int): bool {
+  return window > 0 && tokens >= max(window / 2, window - ADVISOR_FOLD_RESERVE_TOKENS)
+}
+
+function renderAdvisorFoldTranscript(rows: AdvisorRow[]): string {
+  let lines: string[] = []
+  for (const row of rows) {
+    if (row.text.trim() != "") {
+      lines.push(`[${prompts.advisorFoldRole(row.kind)}] ${row.text}`)
+    }
+  }
+  return advisorProjection.advisorTranscriptTail(lines, FOLD_TRANSCRIPT_MAX_CHARS)
+}
+
+function foldAdvisorContext(context: AdvisorContext, model: string): AdvisorFoldResult uses files, shell, screen, network, clock, random, secrets {
+  if (context.rows.length <= ADVISOR_FOLD_KEEP) {
+    return { compacted: 0, refused: null }
+  }
+  const count = context.rows.length - ADVISOR_FOLD_KEEP
+  const fold = context.rows.slice(0, count)
+  const tail = context.rows.slice(count)
+  let summary = ""
+  try {
+    summary = advisorProjection.clipAdvisorText(advisorSummarizer.liveAdvisorSummarizer(prompts.advisorFoldSummaryPrompt(), renderAdvisorFoldTranscript(fold), model).trim(), ADVISOR_SUMMARY_MAX_CHARS)
+  } catch (e: advisorSummarizer.SummaryFailed) {
+    return { compacted: 0, refused: e.message == "the summarizer returned no text" ? "the summarizer returned no text \u{2014} nothing was folded" : `the summary call failed \u{2014} ${e.message}; nothing was folded` }
+  }
+  const keepCursor = context.cursor != null && !tail.some(row => row.cursor != null)
+  const marker: AdvisorRow = { kind: "summary", at: transcriptMessages.iso(clock.now()), text: summary, folded: fold.length, cursor: keepCursor ? context.cursor : null }
+  commitFold(context.agentId, marker, fold.length)
+  return { compacted: fold.length, refused: null }
+}
+
+function maybeFoldAdvisorContext(agentId: string, model: string) uses files, shell, screen, network, clock, random, secrets {
+  const window = autoFoldWindow.getEffectiveContextWindowSize(autoFoldWindow.seated(model), null)
+  const context = loadAdvisorContext(agentId)
+  if (!advisorShouldFold(advisorGaugeTokens(context.rows), window)) {
+    return
+  }
+  const refused = foldAdvisorContext(context, model).refused
+  if (refused != null) {
+    debugLog.logForDebugging(`advisor: ${agentId} memory fold refused \u{2014} ${refused}`, "debug")
+  }
+}

@@ -57,6 +57,7 @@ const TOOLS: tool.Tool[] = [
   VideoTool.TOOL,
   ApolloReviewTool.TOOL,
   JevEvalTool.TOOL,
+  AskAdvisorTool.TOOL,
   TestTool.TOOL,
   LaunchTool.TOOL,
   JournalTool.TOOL,

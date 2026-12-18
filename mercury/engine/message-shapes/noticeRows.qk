@@ -84,6 +84,16 @@ function backgroundNoticeBlocks(text: string): TaskNotice[] {
   return found
 }
 
+type AdvisorOrigin = { kind: "advisor", model: string, minutes: int, at: string }
+
+function advisorMinutesWords(minutes: int): string {
+  return `every ${minutes} minute${minutes == 1 ? "" : "s"}`
+}
+
+function advisorFirstLine(origin: AdvisorOrigin): string {
+  return `${origin.model} \u{b7} ${advisorMinutesWords(origin.minutes)}`
+}
+
 type SaturnOrigin = { kind: "saturn", fire: "wake" | "cron", firedAt: string, scheduleId?: string, title?: string, spelling?: string, reason?: string, heldSince?: string, heldWhy?: "window" | "parked" }
 
 const WAKE_SPELLING = regex.compile("^in ~(\\d+)s$", "")

@@ -1,3 +1,14 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "models/advisor/advisorSettings" }
+function runAdviseCommand(rawArg: string, record: string): string uses files, shell, clock, random {
+  const arg = rawArg.trim().toLowerCase()
+  if (arg != "" && arg != "on" && arg != "off") {
+    return prompts.ADVISE_USAGE
+  }
+  if (arg != "") {
+    advisorSettings.saveAdvisorSwitch(record, arg == "on")
+  }
+  return advisorSettings.advisorChatLine()
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  return processSlashCommand.closed("advise", args, runAdviseCommand(args, chatting.kept.record), "system", false, chatting)
 }

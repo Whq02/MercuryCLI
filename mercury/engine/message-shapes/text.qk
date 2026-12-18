@@ -103,6 +103,9 @@ function wrapCommandText(raw: string, origin: string): string {
   if (origin == "task-notification") {
     return wholeReminderWords(raw) ?? `${taskNoticeHead(raw)}\n${raw}`
   }
+  if (origin == "advisor") {
+    return `${prompts.ADVISOR_NOTE_HEAD}\n${raw}\n\n${prompts.ADVISOR_NOTE_TAIL}`
+  }
   return `${prompts.RUNTIME_NOTICE_HEAD}\n${raw}`
 }
 

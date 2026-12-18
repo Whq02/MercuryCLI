@@ -6,9 +6,15 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
     runStop.registerRunStopGuard(processState.getSessionId())
   }
   runTurnObserver.observeTurnStart(request.history, request.querySource ?? null, seat)
+  if (seat == "") {
+    advisorRoads.advisorMainTurnOpened()
+  }
   let ended: Ended = { reason: "completed" }
   const status = answered(target, request, session, allowed, ended)
   runTurnObserver.observeTurnEnd(request.querySource ?? null, seat, ended.reason, status == 130)
+  if (seat == "") {
+    advisorRoads.advisorMainTurnSettled(request.history, true)
+  }
   return status
 }
 
@@ -265,6 +271,9 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       }
       request.history.push({ role: "user", parts: results, at: clock.now() })
       crew.spoken(session.crew, request.history)
+      if (seat == "") {
+        advisorRoads.advisorMainRound(request.history)
+      }
       if (guarded.endTurn) {
         return 0
       }

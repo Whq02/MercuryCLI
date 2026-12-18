@@ -103,6 +103,7 @@ type Request = {
   diagnostics?: string,
   temperature?: int,
   deferral?: string,
+  workload?: string,
 }
 
 type Usage = {

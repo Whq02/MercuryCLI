@@ -512,3 +512,9 @@ src/tools/kit/names/powershell.ts -> mercury/tools/powershell/PowerShellTool.qk 
 src/tools/kit/shellTools.ts -> mercury/tools/kit/shellTools.qk
 src/tools/lsp/mercury-ops/goRefactor.ts -> mercury/tools/lsp/mercury-ops/goRefactor.qk
 src/tools/lsp/mercury-ops/sourceHeader.ts -> not needed: no tool reaches it in today's (lspEngineOperation never names switchSourceHeader)
+src/tools/ask-advisor/AskAdvisorTool.ts -> mercury/tools/ask-advisor/AskAdvisorTool.qk
+src/tools/ask-advisor/call.ts -> mercury/tools/ask-advisor/askAdvisorCall.qk
+src/tools/ask-advisor/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/ask-advisor/constants.ts -> mercury/tools/ask-advisor/AskAdvisorTool.qk (folded; the search hint in mercury/prompts.qk)
+src/tools/kit/names/askAdvisor.ts -> mercury/tools/kit/names/namesAskAdvisor.qk
+src/tools/kit/meta/askAdvisor.ts -> mercury/tools/kit/meta/metaAskAdvisor.qk

@@ -1,0 +1,169 @@
+type AdvisorNote = { text: string, origin: noticeRows.AdvisorOrigin }
+
+type NoteStart = { agentId: string, model: string, minutes: int, prompt: string, digestText: string, digestCursor: string | null }
+
+let inFlight: string[] = []
+let pendingNotes: Map<string, AdvisorNote[]> = new Map()
+let turnOpen = false
+let deferredQuiet: advisorQuiet.AdvisorQuiet[] = []
+
+door function claimRound(agentId: string): bool {
+  if (inFlight.includes(agentId)) {
+    return false
+  }
+  inFlight.push(agentId)
+  return true
+}
+
+door function releaseRound(agentId: string) {
+  inFlight = inFlight.filter(id => id != agentId)
+}
+
+door function stashAdvisorNote(agentId: string, note: AdvisorNote) {
+  let list = pendingNotes.get(agentId) ?? []
+  list.push(note)
+  pendingNotes.set(agentId, list)
+}
+
+door function takeAdvisorNotes(agentId: string): AdvisorNote[] {
+  const list = pendingNotes.get(agentId) ?? []
+  pendingNotes.delete(agentId)
+  return list
+}
+
+door function openTurn() {
+  turnOpen = true
+}
+
+door function closeTurn(): advisorQuiet.AdvisorQuiet[] {
+  turnOpen = false
+  const held = deferredQuiet
+  deferredQuiet = []
+  return held
+}
+
+door function heldForTurn(quiet: advisorQuiet.AdvisorQuiet): bool {
+  if (!turnOpen) {
+    return false
+  }
+  deferredQuiet.push(quiet)
+  return true
+}
+
+function landAdvisorQuiet(quiet: advisorQuiet.AdvisorQuiet) uses screen {
+  chat.noticed("info", advisorQuiet.advisorQuietRow(quiet))
+}
+
+function quieted(quiet: advisorQuiet.AdvisorQuiet) uses screen {
+  if (!heldForTurn(quiet)) {
+    landAdvisorQuiet(quiet)
+  }
+}
+
+function writeNote(start: NoteStart): int uses files, shell, screen, network, clock, random, secrets {
+  const reply = advisorCall.callAdvisorOnceMore({ model: start.model, system: prompts.advisorSystemPrompt(), prompt: start.prompt, effort: advisorSettings.advisorDispatchEffort(start.model) })
+  if (!reply.ok) {
+    quieted({ origin: { kind: "advisor", model: start.model, minutes: start.minutes, at: transcriptMessages.iso(clock.now()) }, reason: reply.reason, empty: reply.empty })
+    return 0
+  }
+  const at = transcriptMessages.iso(clock.now())
+  advisorContext.appendAdvisorRow(start.agentId, { kind: "digest", at, text: start.digestText, cursor: start.digestCursor })
+  const text = advisorNote.clampNoteLines(reply.text)
+  advisorContext.appendAdvisorRow(start.agentId, { kind: "note", at, text, model: start.model })
+  advisorContext.maybeFoldAdvisorContext(start.agentId, start.model)
+  if (text.trim().toLowerCase() != prompts.ADVISOR_CARRY_ON) {
+    stashAdvisorNote(start.agentId, { text, origin: { kind: "advisor", model: start.model, minutes: start.minutes, at } })
+  }
+  return 0
+}
+
+function noteJob(start: NoteStart): int uses files, shell, screen, network, clock, random, secrets {
+  const work = spawn writeNote(start)
+  try {
+    await work
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`advisor: the round for ${start.agentId} failed \u{2014} ${e.what} at ${e.at}`, "debug")
+  } catch (e: shell.NotStarted) {
+    debugLog.logForDebugging(`advisor: the round for ${start.agentId} failed \u{2014} ${e.command}`, "debug")
+  }
+  releaseRound(start.agentId)
+  return 0
+}
+
+door function startNote(start: NoteStart) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn noteJob(start))
+}
+
+function advisorRound(agentId: string, rows: dialog.Turn[], seat: advisorSettings.AdvisorSeat) uses files, shell, screen, network, clock, random, secrets {
+  const settings = advisorSettings.readAdvisorSettings()
+  if (advisorSettings.advisorSeatRefusal(seat, settings) != null) {
+    return
+  }
+  const context = advisorContext.loadAdvisorContext(agentId)
+  if (!advisorNote.advisorNoteDue(context, settings.minutes, clock.now())) {
+    return
+  }
+  if (!claimRound(agentId)) {
+    debugLog.logForDebugging(`advisor: a note for ${agentId} is still being written \u{2014} this boundary's note is skipped`, "debug")
+    return
+  }
+  const resolved = advisorSettings.resolveAdvisorModel()
+  if (resolved.origin == "unset") {
+    debugLog.logForDebugging(`advisor: no advisor model pinned \u{2014} ${resolved.hint}; no note for ${agentId}`, "debug")
+    releaseRound(agentId)
+    return
+  }
+  const digest = advisorNote.renderAgentDigest(rows, context.cursor)
+  if (digest.count == 0) {
+    debugLog.logForDebugging(`advisor: nothing new for ${agentId} since the last note`, "debug")
+    releaseRound(agentId)
+    return
+  }
+  advisorContext.lookedAt(agentId, clock.now())
+  startNote({ agentId, model: resolved.model, minutes: settings.minutes, prompt: prompts.advisorNotePrompt(advisorNote.renderAdvisorMemory(context.rows), digest.text), digestText: digest.text, digestCursor: digest.cursor })
+}
+
+function advisorMainRound(rows: dialog.Turn[]) uses files, shell, screen, network, clock, random, secrets {
+  advisorRound(processState.getSessionId(), rows, "main")
+}
+
+function advisorMainTurnOpened() {
+  openTurn()
+}
+
+function advisorMainTurnSettled(rows: dialog.Turn[], reachedModel: bool) uses files, shell, screen, network, clock, random, secrets {
+  for (const quiet of closeTurn()) {
+    landAdvisorQuiet(quiet)
+  }
+  if (reachedModel) {
+    advisorMainRound(rows)
+  }
+}
+
+function notePart(note: AdvisorNote): dialog.Part {
+  let origin: Map<string, json.Value> = new Map()
+  origin.set("kind", "advisor")
+  origin.set("model", note.origin.model)
+  origin.set("minutes", note.origin.minutes)
+  origin.set("at", note.origin.at)
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", "queued_command")
+  fields.set("prompt", note.text)
+  fields.set("origin", entryCodec.value(origin))
+  return { kind: "text", id: "", text: text.wrapInSystemReminder(text.wrapCommandText(note.text, "advisor")), meta: true, attachment: "queued_command", fields: entryCodec.value(fields) }
+}
+
+function advisorNoteParts(request: dialog.Request): dialog.Part[] uses files, shell, random {
+  let parts: dialog.Part[] = []
+  const source = request.querySource ?? ""
+  if ((request.seat ?? "") != "" || !(source == "" || source == "sdk" || source.startsWith("main_thread"))) {
+    return parts
+  }
+  if (advisorSettings.advisorSeatRefusal("main", advisorSettings.readAdvisorSettings()) != null) {
+    return parts
+  }
+  for (const note of takeAdvisorNotes(processState.getSessionId())) {
+    parts.push(notePart(note))
+  }
+  return parts
+}

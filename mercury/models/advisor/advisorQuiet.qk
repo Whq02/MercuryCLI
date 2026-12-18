@@ -1,0 +1,36 @@
+type AdvisorQuiet = { origin: noticeRows.AdvisorOrigin, reason: string, empty: bool }
+
+const ADVISOR_QUIET_HEAD = "had nothing to say this round"
+const ADVISOR_QUIET_EMPTY_TAIL = "answered with no text, twice"
+const ADVISOR_QUIET_REASON_CLIP = 160
+
+function flattened(text: string): string {
+  let out = ""
+  let space = false
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    if (c == " " || c == "\n" || c == "\t" || c == "\r" || c == "\f" || c == "\u{b}") {
+      space = true
+      continue
+    }
+    if (space && out != "") {
+      out += " "
+    }
+    space = false
+    out += c
+  }
+  return out
+}
+
+function advisorQuietWords(quiet: AdvisorQuiet): string {
+  if (quiet.empty || quiet.reason == prompts.ADVISOR_EMPTY_TWICE_REASON) {
+    return `${ADVISOR_QUIET_HEAD} \u{2014} ${ADVISOR_QUIET_EMPTY_TAIL}`
+  }
+  const flat = flattened(quiet.reason)
+  const clipped = flat.length > ADVISOR_QUIET_REASON_CLIP ? `${flat.slice(0, ADVISOR_QUIET_REASON_CLIP)}\u{2026}` : flat
+  return clipped == "" ? ADVISOR_QUIET_HEAD : `${ADVISOR_QUIET_HEAD} \u{2014} ${clipped}`
+}
+
+function advisorQuietRow(quiet: AdvisorQuiet): string {
+  return `[advisor] \u{b7} ${noticeRows.advisorFirstLine(quiet.origin)}\n${advisorQuietWords(quiet)}`
+}
