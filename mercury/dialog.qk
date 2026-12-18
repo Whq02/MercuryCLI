@@ -1,4 +1,10 @@
 type Tool = { name: string, description: string, schema: string, eager?: bool }
+type Tool = {
+  name: string,
+  description: string,
+  schema: string,
+  deferred?: bool,
+}
 
 type Picture = { media: string, data: string }
 
@@ -20,6 +26,7 @@ type Part =
     text: string,
     failed: bool,
     images?: Picture[],
+    references?: string[],
     toolUseResult?: json.Value,
     blocks?: Block[],
     statesError?: bool,
