@@ -14,8 +14,11 @@ type LaneRoad = {
   replay?: bool,
   replays?: (id: string) => bool,
   headers?: (conversationKey: string) => Map<string, string>,
-  admit?: ((id: string, snapshot: compatRoadCatalogue.Snapshot | null) => compatChatCallModel.Verdict uses secrets),
+  admit?: ((id: string, snapshot: compatRoadCatalogue.Snapshot | null) => compatChatCallModel.Verdict uses shell, secrets fails shell.NotStarted),
   toolRefusal?: (model: string) => string,
   bareList?: bool,
   refusedBody?: (parsed: json.Value) => int,
+  list?: (() => compatRoadCatalogue.Listed uses files, shell, network, secrets fails shell.NotStarted),
+  elsewhere?: ((target: route.Target) => route.Target | null uses shell fails shell.NotStarted),
+  settled?: ((target: route.Target) => void),
 }

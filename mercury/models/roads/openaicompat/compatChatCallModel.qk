@@ -31,10 +31,10 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
   if (refused != "") {
     return { refusal: refused, kind: "bad_request", target }
   }
-  return { refusal: "", kind: "", target: { ...target, model: verdict.model, variant: flags(lane, verdict.model) } }
+  return { refusal: "", kind: "", target: { ...target, model: verdict.model, variant: flags(lane, verdict.model), path: verdict.path ?? target.path } }
 }
 
-type Verdict = { refusal: string, kind: string, model: string }
+type Verdict = { refusal: string, kind: string, model: string, path?: string }
 
 function pinned(family: string, label: string, id: string, snapshot: compatRoadCatalogue.Snapshot | null): Verdict {
   const listed = compatRoadCatalogue.listedModel(family, snapshot, id)
@@ -78,6 +78,19 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   const extras = lane.extras({ wireModel: target.model, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.effort != "none", maxOutputTokensOverride: request.maxOutput > 0 ? request.maxOutput : null, conversationKey, session: processState.getSessionId(), owner })
   const headers = lane.headers
   return { ...request, extra: json.stringify(extras), extraHeaders: headers == null ? null : headers(conversationKey) }
+}
+
+function elsewhere(target: route.Target, reply: dialog.Reply): route.Target | null uses shell {
+  const fault = reply.fault
+  const other = road(target.family)?.elsewhere
+  return other == null || fault == null || (fault.kind != "auth" && fault.kind != "billing") || reply.parts.length > 0 ? null : other(target)
+}
+
+function settled(target: route.Target) {
+  const own = road(target.family)?.settled
+  if (own != null) {
+    own(target)
+  }
 }
 
 function worded(target: route.Target, fault: dialog.Fault): dialog.Fault {

@@ -105,7 +105,7 @@ src/models/roads/transitionPreview.ts -> mercury/models/roads/transitionPreview.
 src/models/roads/usageFreshness.ts -> mercury/models/roads/usageFreshness.qk
 src/models/roads/xai/xaiAccounts.ts -> mercury/models/roads/laneList.qk (folded: its key-road line; the Grok sign-in is accounts')
 src/models/roads/xai/xaiCatalogue.ts -> mercury/models/roads/xai/xaiCatalogue.qk
-src/models/roads/zai/zaiAccounts.ts -> mercury/models/roads/zai/zaiAccounts.qk
+src/models/roads/zai/zaiAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line; the key plan is zaiCatalogue's)
 src/models/roads/zai/zaiCatalogue.ts -> mercury/models/roads/zai/zaiCatalogue.qk
 src/models/roads/zen/zenAccounts.ts -> mercury/models/roads/zen/zenAccounts.qk
 src/models/roads/zen/zenCatalogue.ts -> mercury/models/roads/zen/zenCatalogue.qk
@@ -214,3 +214,8 @@ src/models/roads/xai/xaiCallModel.ts -> mercury/models/roads/xai/xaiCallModel.qk
 src/models/roads/xai/xaiAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
 src/models/roads/deepseek/deepseekCallModel.ts -> mercury/models/roads/deepseek/deepseekCallModel.qk
 src/models/roads/deepseek/deepseekAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/zai/zaiCallModel.ts -> mercury/models/roads/zai/zaiCallModel.qk
+src/models/roads/zai/zaiKeyPlan.ts -> mercury/models/roads/zai/zaiCatalogue.qk (folded)
+src/models/roads/zai/zaiAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/zai/zaiClient.ts -> mercury/wires/completions.qk (folded: the shared chat-completions wire; its fault codes are wirefault.compat's numbered codes)
+src/models/roads/zai/zaiCodec.ts -> mercury/wires/completions.qk (folded)

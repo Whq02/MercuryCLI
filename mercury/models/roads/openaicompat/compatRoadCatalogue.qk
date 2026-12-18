@@ -106,7 +106,7 @@ type Pin = { id: string, contextWindow?: int, outputMax?: int }
 
 type Snapshot = { models: Live[], tally: int, fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
 
-type Listed = { models: Live[], tally: int, error: string, status: int }
+type Listed = { models: Live[], tally: int, error: string, status: int, unread?: bool }
 
 let lives: Map<string, Live[]> = new Map()
 
@@ -115,6 +115,10 @@ function fetchLive(lane: string): Listed uses files, shell, network, secrets {
   const road = compatChatCallModel.road(lane)
   if (line == null || road == null) {
     return { models: [], tally: 0, error: `${lane} has no live model list`, status: 0 }
+  }
+  const own = road.list
+  if (own != null) {
+    return own()
   }
   const label = line.listLabel ?? line.label ?? lane
   const got = fetchRoadModelsBody(lane, label, `${compatRoadAccounts.apiBase(lane)}${line.modelsPath ?? "/models"}`)
@@ -193,7 +197,11 @@ function refresh(lane: string, force: bool, now: int): Refreshed uses files, she
   let changed = false
   if (listed.error == "") {
     changed = keep(lane, listed.models) && before != null && before.fetchedAtMs > 0
-    landed(lane, listed.tally, now)
+    if (listed.unread ?? false) {
+      attempted(lane, now)
+    } else {
+      landed(lane, listed.tally, now)
+    }
   } else if (failed(lane, listed.error, listed.status, now)) {
     keep(lane, [])
   }
