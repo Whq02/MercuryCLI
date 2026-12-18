@@ -1,17 +1,5 @@
 type Letter = { kind: string, input: opsSchema.Input }
 
-let images: Map<string, dialog.Part> = new Map()
-
-door function keepImage(seat: string, image: dialog.Part) {
-  images.set(seat, image)
-}
-
-door function takeImage(seat: string): dialog.Part | null {
-  const held = images.get(seat)
-  images.delete(seat)
-  return held
-}
-
 function owner(seat: string): string {
   return seat == "" ? "main" : seat
 }
@@ -53,23 +41,24 @@ function call(part: dialog.Part, allowed: bool, seat: string): dialog.Part uses 
   const out = json.parse<opsSchema.Output>(reply) catch {
     return dialog.result(part.id, prompts.browserNoOp(asked.op), true)
   }
-  return dialog.result(part.id, imageResultBlock(out, seat), out.outcome == "failed")
+  return imageResultBlock(out, part.id)
 }
 
-function imageResultBlock(out: opsSchema.Output, seat: string): string uses files {
+function imageResultBlock(out: opsSchema.Output, id: string): dialog.Part uses files {
+  const failed = out.outcome == "failed"
   const imagePath = out.imagePath
   if (imagePath == null) {
-    return out.result
+    return dialog.result(id, out.result, failed)
   }
   const path = out.inlinePath ?? imagePath
   if (out.unread != "") {
-    return `${out.result}${prompts.browserImageUnread(path, out.unread)}`
+    return dialog.result(id, `${out.result}${prompts.browserImageUnread(path, out.unread)}`, failed)
   }
-  const bytes = files.read(path) catch (e) {
-    return `${out.result}${prompts.browserImageUnread(path, prompts.browserFileUnread(path))}`
+  const bytes = files.read(path) catch {
+    return dialog.result(id, `${out.result}${prompts.browserImageUnread(path, prompts.browserFileUnread(path))}`, failed)
   }
-  keepImage(seat, { kind: "image", media: out.inlinePath == null ? "image/png" : out.inlineMediaType ?? "image/png", data: wirebase64.encode(httpwire.bytes(bytes)) })
-  return out.result
+  const media = out.inlinePath == null ? "image/png" : out.inlineMediaType ?? "image/png"
+  return { kind: "result", id, text: out.result, failed, images: [{ media, data: wirebase64.encode(httpwire.bytes(bytes)) }] }
 }
 
 function consent(message: string, reason: string): string uses screen {
