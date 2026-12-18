@@ -6,7 +6,7 @@ const NO_ROOM_FOR_ROUND = "The latest complete round does not fit with the fold 
 
 type Ask = { at: int, parts: dialog.Part[] }
 
-type TailOpts = { tokenBudget: int, maxRounds?: int, fits?: (keep: dialog.Turn[]) => bool, ask?: Ask }
+type TailOpts = { tokenBudget: int, density?: float, maxRounds?: int, fits?: (keep: dialog.Turn[]) => bool, ask?: Ask }
 
 type Tail = { keep: int, roundsKept: int, tokenBudget: int, estimatedTokens: int, reason: string }
 
@@ -30,15 +30,20 @@ function carried(turn: dialog.Turn): dialog.Turn {
   return { role: kept.role, parts: kept.parts, at: kept.at, row: kept.row }
 }
 
-function verbatimTailTokens(turns: dialog.Turn[]): int {
-  return roughTokenEstimation.roughTokenCountEstimationForMessages(turns.map(turn => withoutThinking(turn)))
+function scaleOf(density: float): float {
+  return Number.isFinite(density) && density > 0.0 ? density : 1.0
 }
 
-function askTokens(ask: Ask | null, from: int): int {
+function verbatimTailTokens(turns: dialog.Turn[], density: float = 1.0): int {
+  const raw: float = roughTokenEstimation.roughTokenCountEstimationForMessages(turns.map(turn => withoutThinking(turn)))
+  return Math.ceil(raw * scaleOf(density))
+}
+
+function askTokens(ask: Ask | null, from: int, density: float = 1.0): int {
   if (ask == null || ask.at >= from) {
     return 0
   }
-  return roughTokenEstimation.roughTokenCountEstimationForMessages([{ role: "user", parts: ask.parts }])
+  return verbatimTailTokens([{ role: "user", parts: ask.parts }], density)
 }
 
 function closedTail(turns: dialog.Turn[]): bool {
@@ -76,7 +81,7 @@ function workingRounds(history: dialog.Turn[]): int {
   return rounds
 }
 
-function workingRoundsTokens(history: dialog.Turn[]): int {
+function workingRoundsTokens(history: dialog.Turn[], density: float = 1.0): int {
   const groups = groupByApiRound.groupMessagesByApiRound(history)
   let working: dialog.Turn[] = []
   for (let g = 0; g < groups.length; g += 1) {
@@ -87,7 +92,7 @@ function workingRoundsTokens(history: dialog.Turn[]): int {
       }
     }
   }
-  return verbatimTailTokens(working)
+  return verbatimTailTokens(working, density)
 }
 
 function foldedResultPlaceholder(result: FoldableResult): string {
@@ -159,15 +164,16 @@ function computeVerbatimRecentTail(history: dialog.Turn[], opts: TailOpts): Tail
     return null
   }
   const ask = opts.ask
+  const density = opts.density ?? 1.0
   let counts = [1]
-  let tokens = verbatimTailTokens(history.slice(groups[groups.length - 1]))
+  let tokens = verbatimTailTokens(history.slice(groups[groups.length - 1]), density)
   for (let n = 2; n <= available; n += 1) {
-    tokens += verbatimTailTokens(history.slice(groups[groups.length - n], groups[groups.length - n + 1]))
+    tokens += verbatimTailTokens(history.slice(groups[groups.length - n], groups[groups.length - n + 1]), density)
     if (tokens > budget) {
       break
     }
     const from = groups[groups.length - n]
-    if (tokens + askTokens(ask, from) <= budget) {
+    if (tokens + askTokens(ask, from, density) <= budget) {
       counts.push(n)
     }
   }
@@ -182,19 +188,20 @@ function computeVerbatimRecentTail(history: dialog.Turn[], opts: TailOpts): Tail
     if (opts.fits?.(keep) == false) {
       continue
     }
-    const estimatedTokens = verbatimTailTokens(keep) + askTokens(ask, from)
+    const estimatedTokens = verbatimTailTokens(keep, density) + askTokens(ask, from, density)
     const reason = n < within ? "request-budget" : estimatedTokens > budget ? "over-budget" : within < available ? "tail-budget" : "available-rounds"
     return { keep: history.length - from, roundsKept: n, tokenBudget: budget, estimatedTokens, reason }
   }
   fail foldLimits.Failed { message: NO_ROOM_FOR_ROUND, cause: "error" }
 }
 
-function foldLandingCeiling(threshold: int, history: dialog.Turn[], turnReserve: int): int {
+function foldLandingCeiling(threshold: int, history: dialog.Turn[], ratio: float, residuals: int[], turnReserve: int): int {
   const groups = groupByApiRound.groupMessagesByApiRound(history)
   let largest = 0
   for (let g = 0; g < groups.length; g += 1) {
     largest = max(largest, roughTokenEstimation.roughTokenCountEstimationForMessages(history.slice(groups[g], g + 1 < groups.length ? groups[g + 1] : history.length)))
   }
-  const room = min(max(largest, turnReserve), threshold / LANDING_ROOM_MAX_SHARE)
+  const whole: float = largest
+  const room = min(max(Math.ceil(whole * scaleOf(ratio) + Math.max(0, ...residuals)), turnReserve), threshold / LANDING_ROOM_MAX_SHARE)
   return max(1, threshold - room)
 }

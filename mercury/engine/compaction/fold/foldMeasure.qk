@@ -1,7 +1,7 @@
-type FoldMeter = { context: int, fixed: int, carry: int, before: int, reading: int }
+type FoldMeter = { context: int, fixed: int, carry: int, before: int, reading: int, density: requestGauge.RequestGaugeDensity }
 
 function count(m: FoldMeter, rows: dialog.Turn[]): int {
-  return m.fixed + m.carry + roughTokenEstimation.roughTokenCountEstimationForMessages(rows)
+  return m.fixed + m.carry + requestGauge.weightedEstimate(rows, m.density.ratio)
 }
 
 function standing(history: dialog.Turn[]): dialog.Turn[] {
@@ -39,12 +39,44 @@ function uncarriedThinkingInUsage(history: dialog.Turn[]): int {
   return anchorThinking + thinkingIn(history.slice(usageIndex + 1))
 }
 
-function createFoldMeter(history: dialog.Turn[], carry: dialog.Turn[], fixed: int): FoldMeter {
+function withoutSkillsList(rows: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (const turn of rows) {
+    if (!turn.parts.some(part => part.kind == "text" && (part.attachment == "skill_listing" || part.attachment == "context_capsule"))) {
+      out.push(turn)
+      continue
+    }
+    let parts: dialog.Part[] = []
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "skill_listing") {
+        continue
+      }
+      const fields = part.kind == "text" && part.attachment == "context_capsule" ? entryCodec.object(part.fields) : null
+      const sections = fields == null ? null : fields.get("sections")
+      if (part.kind == "text" && fields != null && sections != null && sections.kind == "list") {
+        let next: Map<string, json.Value> = fields
+        next.set("sections", { kind: "list", list: sections.list.filter(section => !attachmentText.strings(wirecore.at(section, "kinds")).includes("skill_listing")) })
+        const without = entryCodec.value(next)
+        parts.push({ ...part, text: attachmentText.attachmentPart("context_capsule", without) ?? "", fields: without })
+        continue
+      }
+      parts.push(part)
+    }
+    if (parts.length > 0) {
+      out.push({ ...turn, parts })
+    }
+  }
+  return out
+}
+
+function createFoldMeter(history: dialog.Turn[], carry: dialog.Turn[], fixed: int, model: string): FoldMeter {
   const fill = messageContextFill.messageContextFill(history)
-  const carried = roughTokenEstimation.roughTokenCountEstimationForMessages(carry)
-  const before = fixed + carried + roughTokenEstimation.roughTokenCountEstimationForMessages(standing(history))
+  const gauge = requestGauge.readRequestGauge(history, model)
+  const density = gauge == null ? requestGauge.freshDensity() : gauge.density
+  const carried = requestGauge.weightedEstimate(carry, density.ratio)
+  const before = fixed + carried + requestGauge.weightedEstimate(withoutSkillsList(standing(history)), density.ratio)
   const reading = fill.source == "usage" ? max(0, fill.tokens - uncarriedThinkingInUsage(history)) : min(fill.tokens, before)
-  return { context: fill.tokens, fixed, carry: carried, before, reading }
+  return { context: fill.tokens, fixed, carry: carried, before, reading, density }
 }
 
 function contextAfterFold(context: int, before: int, after: int): int {

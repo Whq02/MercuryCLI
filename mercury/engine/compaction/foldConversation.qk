@@ -23,16 +23,16 @@ function obligationsOverThresholdMessage(estimate: int, threshold: int): string 
   return `${foldLimits.ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: the fixed material (${estimate} tokens: the system prompt, the tool definitions and the entries of earlier folds) exceeds the window's ceiling (${threshold} tokens) \u{2014} compaction cannot run here, so no summary was requested and the original context is kept whole; nothing moved. Start a fresh conversation with /clear, or switch to a model with a larger window.`
 }
 
-type FitsParams = { messages: dialog.Turn[], turnAsk: verbatimTail.Ask | null, count: (rows: dialog.Turn[]) => int }
+type FitsParams = { messages: dialog.Turn[], turnAsk: verbatimTail.Ask | null, density: float }
 
 function makeFitsUnder(params: FitsParams): foldTail.FitsUnder {
-  const { messages, turnAsk, count } = params
+  const { messages, turnAsk, density } = params
   return (limit, resultsFolded, base) => keep => {
     if (limit == null) {
       return true
     }
-    const candidateTail = resultsFolded ? verbatimTail.allFolded(keep) : keep
-    return base + verbatimTail.askTokens(turnAsk, messages.length - keep.length) + count(candidateTail) < limit
+    const candidateTail = foldMeasure.standing(resultsFolded ? verbatimTail.allFolded(keep) : keep)
+    return base + verbatimTail.askTokens(turnAsk, messages.length - keep.length, density) + requestGauge.weightedEstimate(candidateTail, density) < limit
   }
 }
 
@@ -62,7 +62,8 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const ledger = foldLedger.buildFoldLedger(handedIn, priorLedger, owner, max(contextEpochs.getContextEpoch(owner).epoch, priorLedger == null ? 0 : priorLedger.epoch) + 1, boundary)
   const seated = autoFoldWindow.seated(input.selector)
   const fixed = summariserFit.fixedRequestTokens(history, input.request)
-  const meter = foldMeasure.createFoldMeter(history, input.carry, fixed)
+  const meter = foldMeasure.createFoldMeter(history, input.carry, fixed, input.request.model)
+  const density = meter.density.ratio
   const preFoldTokenCount = meter.context
   const overflow = input.overflow
   const refold = input.refold
@@ -70,7 +71,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   foldStatusAndRestore.progress(input.seat, { kind: "compact_start" })
   const turnReserve = autoFoldWindow.getTurnReserveTokens(seated)
   let ceiling: int | null = refold == null ? null : refold.autoFoldThreshold
-  let landing: int | null = ceiling == null ? null : verbatimTail.foldLandingCeiling(ceiling, history, turnReserve)
+  let landing: int | null = ceiling == null ? null : verbatimTail.foldLandingCeiling(ceiling, history, density, meter.density.residuals, turnReserve)
   const own = autoFoldWindow.getModelFoldThreshold(seated, fixed)
   let wall: int | null = ceiling != null && autoFoldWindow.chosenBelowModel(seated) && own > ceiling ? own : null
   const obligations = foldMeasure.count(meter, [recapTurn(input.entries, input.now, "", [], null, ledger)])
@@ -89,13 +90,13 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const keepTail = verbatimTail.isMercuryFoldKeepTailEnabled()
   const tokenBudget = autoFoldWindow.getFoldTailTokenBudget(seated, null)
   const start = firstWorking(history)
-  const fitsUnder = makeFitsUnder({ messages: history, turnAsk: ask, count: verbatimTail.verbatimTailTokens })
-  const selectTail: foldTail.TailSelector = opts => verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, maxRounds: opts.maxRounds, fits: opts.fits, ask })
+  const fitsUnder = makeFitsUnder({ messages: history, turnAsk: ask, density })
+  const selectTail: foldTail.TailSelector = opts => verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, density, maxRounds: opts.maxRounds, fits: opts.fits, ask })
   const capsule = runContinuationCapsule.buildRunContinuationCapsule(owner, [])
   const promptText = prompts.foldPrompt(input.instructions, capsule != null)
   const instructed = input.instructions.trim() != ""
   const s: summarise.Summariser = { target: input.target, base: { ...input.request, history: [] }, seat: input.seat, family: input.target.family, rules: operatorRules.block(input.rules), instructed }
-  const priorBase = meter.fixed + meter.carry + roughTokenEstimation.roughTokenCountEstimationForMessages([recapTurn(input.entries, input.now, "", [], null, ledger)])
+  const priorBase = foldMeasure.count(meter, [recapTurn(input.entries, input.now, "", [], null, ledger)])
   const summarised = foldSummary.summariseForFold(s, {
     messages: history,
     seated,
@@ -103,7 +104,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     promptText,
     overflow: overflow != null,
     preFoldTokenCount,
-    tail: { keepTail, tokenBudget, ask, selectTail, fitsUnder, base: priorBase, landing, ceiling, wall },
+    tail: { keepTail, tokenBudget, density, ask, selectTail, fitsUnder, base: priorBase, landing, ceiling, wall },
     instructed
   })
   const answer = summarised.rawSummary
@@ -112,7 +113,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     if (providerLimit != null) {
       ceiling = ceiling == null ? providerLimit : min(ceiling, providerLimit)
       wall = wall != null && providerLimit > ceiling ? min(wall, providerLimit) : null
-      const providerLanding = verbatimTail.foldLandingCeiling(providerLimit, history, turnReserve)
+      const providerLanding = verbatimTail.foldLandingCeiling(providerLimit, history, density, meter.density.residuals, turnReserve)
       landing = landing == null ? providerLanding : min(landing, providerLanding)
     }
   }
@@ -121,8 +122,8 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const now = parts.now == "" ? input.now : parts.now
   const closes = foldEntries.closing(true, newestMessageFollows, input.auto || overflow != null, input.seat)
   const sample = entryPage.stampLocal(input.zone, clock.now())
-  const base = meter.fixed + meter.carry + roughTokenEstimation.roughTokenCountEstimationForMessages([recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry, capsule }], now, closes, [], null, ledger)])
-  const wants: foldTail.Needs = { keepTail, tokenBudget, ask, selectTail, fitsUnder, base, landing, ceiling, wall }
+  const base = foldMeasure.count(meter, [recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry, capsule }], now, closes, [], null, ledger)])
+  const wants: foldTail.Needs = { keepTail, tokenBudget, density, ask, selectTail, fitsUnder, base, landing, ceiling, wall }
   const choice = foldTail.chooseFoldTail(wants) catch (e: foldLimits.Failed) {
     fail foldLimits.Failed { message: `${foldLimits.ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: ${e.message}`, cause: "error" }
   }
@@ -132,7 +133,8 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   fileStateCache.clear(input.seat)
   nestedInstructions.forgetLoaded(input.seat)
   let attached = foldAttachments.assembleAttachments(input.request, held, preserved, [recapTurn(input.entries, now, closes, [], null, ledger), ...preserved])
-  const estimateWith = (parts: dialog.Part[]): int => foldLanding.estimate(history, preserved.length, { ...wants, base: base + foldAttachments.tokensOf(parts) }, new Map())
+  const weighed = (parts: dialog.Part[]): int => parts.length == 0 ? 0 : requestGauge.weightedEstimate([{ role: "user", parts }], density)
+  const estimateWith = (parts: dialog.Part[]): int => foldLanding.estimate(history, preserved.length, { ...wants, base: base + weighed(parts) }, new Map())
   const room = landing ?? ceiling
   if (room != null) {
     attached = foldAttachments.fitPostFoldUnderThreshold(attached, room, estimateWith)
@@ -140,7 +142,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   if (estimateWith(attached) >= meter.before && attached.some(part => foldAttachments.isRestoredFile(part))) {
     attached = foldAttachments.withoutRestoredFiles(attached)
   }
-  const landed = foldLanding.landFold(history, choice, { ...wants, base: base + foldAttachments.tokensOf(attached) }, meter.before, summarised.splitRounds) catch (e: foldLimits.Failed) {
+  const landed = foldLanding.landFold(history, choice, { ...wants, base: base + weighed(attached) }, meter.before, summarised.splitRounds) catch (e: foldLimits.Failed) {
     foldAttachments.restoreReadState(input.seat, held)
     fail foldLimits.Failed { message: e.message, cause: e.cause }
   }

@@ -148,9 +148,7 @@ function foldedWorkOf(history: dialog.Turn[], start: int, cut: int, prior: FoldW
   }
   for (let i = start; i < cut; i += 1) {
     const turn = history[i]
-    if (operatorTurns.isOperatorTurn(turn)) {
-      turns += 1
-    }
+    turns += operatorTurns.operatorRows(turn)
     if (turn.role != "assistant") {
       continue
     }

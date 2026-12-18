@@ -64,8 +64,7 @@ function projectManualFold(history: dialog.Turn[], meter: foldMeasure.FoldMeter,
     return null
   }
   const recap: dialog.Turn = { role: "user", parts: [dialog.text(foldEntries.recap([{ from: "", to: "", text: standInEntry() }], now, "", null))] }
-  const recapTokens = roughTokenEstimation.roughTokenCountEstimationForMessages([recap])
-  const wants: foldTail.Needs = { ...tail, base: meter.fixed + meter.carry + recapTokens, wall: null }
+  const wants: foldTail.Needs = { ...tail, base: foldMeasure.count(meter, [recap]), wall: null }
   const choice = foldTail.chooseFoldTail(wants) catch (e: foldLimits.Failed) {
     return null
   }
@@ -73,14 +72,14 @@ function projectManualFold(history: dialog.Turn[], meter: foldMeasure.FoldMeter,
   const kept = chosen == null ? 0 : chosen.keep
   const from = history.length - kept
   const keep = foldMeasure.standing(history.slice(from))
-  const keptTokens = roughTokenEstimation.roughTokenCountEstimationForMessages(keep)
+  const keptTokens = verbatimTail.verbatimTailTokens(keep, tail.density)
   return {
     context: meter.context,
     before: meter.before,
-    after: wants.base + verbatimTail.askTokens(tail.ask, from) + keptTokens + roughTokenEstimation.roughTokenCountEstimationForMessages(announcedAgain(history.slice(0, from))),
+    after: wants.base + verbatimTail.askTokens(tail.ask, from, tail.density) + keptTokens + requestGauge.weightedEstimate(announcedAgain(history.slice(0, from)), tail.density),
     kept,
     keptTokens,
-    recent: tail.keepTail ? { tokens: verbatimTail.workingRoundsTokens(history), keptWholeUpTo: tail.tokenBudget } : null,
+    recent: tail.keepTail ? { tokens: verbatimTail.workingRoundsTokens(history, tail.density), keptWholeUpTo: tail.tokenBudget } : null,
     folds: from,
     totalRounds: verbatimTail.workingRounds(history),
     workingRoundsFolded: verbatimTail.workingRounds(history.slice(0, from))
