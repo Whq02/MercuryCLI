@@ -4,6 +4,22 @@ const HEX = "0123456789abcdef"
 const GEMINI_KEY_INTERACTIONS_MODELS = ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"]
 
 let routedModelsTold: string[] = []
+let planLastGoodBase: Map<string, string> = new Map()
+let planOrderedBases: Map<string, string[]> = new Map()
+
+door function orderedGeminiPlanBases(projectId: string, bases: string[]): string[] {
+  const lastGood = planLastGoodBase.get(projectId)
+  const ordered = lastGood != null && bases.includes(lastGood) ? [lastGood, ...bases.filter(base => base != lastGood)] : [...bases]
+  planOrderedBases.set(projectId, ordered)
+  return ordered
+}
+
+door function servedBy(projectId: string, via: int) {
+  const ordered = planOrderedBases.get(projectId) ?? []
+  if (via >= 0 && via < ordered.length) {
+    planLastGoodBase.set(projectId, ordered[via])
+  }
+}
 
 door function toldRouted(model: string): bool {
   if (routedModelsTold.includes(model)) {
@@ -51,14 +67,17 @@ function planTarget(model: string, effort: string, auth: geminiAccounts.GeminiRe
   if (plan == null || plan.bases.length == 0) {
     return null
   }
-  const origin = route.address(geminiPlanAccess.ANTIGRAVITY_CODE_ASSIST_BASES[0])
+  const ordered = orderedGeminiPlanBases(plan.projectId, plan.bases)
+  const suffix = "/v1internal:streamGenerateContent?alt=sse"
+  const first = route.address(ordered[0])
+  const origin = first != null && !first.plain && first.port == 443 ? first : route.address(geminiPlanAccess.ANTIGRAVITY_CODE_ASSIST_BASES[0])
   if (origin == null) {
     return null
   }
   const wire = geminiCatalogue.geminiPlanWireModel(routeLaw.qualifiedWireId(model), effort == "" ? null : effort)
   const row = geminiCatalogue.geminiPlanEffortVocabularyFor(wire)
   const vocabulary = row.length > 0 ? row : geminiCatalogue.geminiPlanEffortVocabularyFor(model)
-  return { family: "gemini", wire: "generatecontent", host: origin.host, port: origin.port, path: `${origin.path}/v1internal:streamGenerateContent?alt=sse`, model: wire, auth: "bearer", variant: vocabulary.length == 0 ? "plan+noeffort" : `plan+${vocabulary.join("+")}` }
+  return { family: "gemini", wire: "generatecontent", host: origin.host, port: origin.port, path: `${origin.path}${suffix}`, model: wire, auth: "bearer", variant: vocabulary.length == 0 ? "plan+noeffort" : `plan+${vocabulary.join("+")}`, failover: ordered.slice(1).map(base => `${base}${suffix}`) }
 }
 
 function admitPlan(target: route.Target, request: dialog.Request, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
@@ -212,4 +231,15 @@ function generationConfig(model: string, maxOutput: int, effort: string): string
     fields.push(`"thinkingConfig":${thought}`)
   }
   return fields.length == 0 ? null : `{${fields.join(",")}}`
+}
+
+function observed(target: route.Target, reply: dialog.Reply) uses files, shell, secrets {
+  const fault = reply.fault
+  if (!target.variant.startsWith("plan") || (fault != null && fault.status != null)) {
+    return
+  }
+  const facts = geminiAccounts.geminiPlanFacts()
+  if (facts != null) {
+    servedBy(facts.projectId, reply.via ?? 0)
+  }
 }

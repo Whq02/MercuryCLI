@@ -162,6 +162,10 @@ function observed(target: route.Target, reply: dialog.Reply, now: int, tools: di
   if (target.family == "openai-compat") {
     return compatCallModel.observed(target, reply, now)
   }
+  if (target.family == "gemini") {
+    geminiCallModel.observed(target, reply)
+    return reply
+  }
   const lane = road(target.family)
   if (lane == null) {
     return reply
