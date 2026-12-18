@@ -263,3 +263,4 @@ src/commands/memory/memoryPage.ts -> mercury/commands/memory/memoryPage.qk
 src/commands/feedback/issueForms.ts -> mercury/commands/feedback/issueForms.qk
 src/commands/appearance/ThemePicker.tsx -> mercury/commands/appearance/ThemePicker.qk
 src/commands/trace/TraceView.tsx -> mercury/commands/trace/TraceView.qk (read when opened and on r, where today's vitals bus refreshes it)
+src/commands/model/engine/facts.ts -> mercury/commands/model/engine/engineFacts.qk (renamed: facts is too wide a namespace)
