@@ -79,6 +79,8 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
       return toolViewsService.renderToolUseMessage(input)
     case "Debug":
       return toolViewsDebug.renderToolUseMessage(input, verbose)
+    case "Browser":
+      return toolViewsBrowser.renderToolUseMessage(input)
   }
   if (input == null || input.kind != "map") {
     return ""
@@ -126,7 +128,7 @@ function updatedHead(verb: string, output: json.Value): SettledHead | null {
 
 function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch":
+    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser":
       return true
   }
   return false
@@ -154,6 +156,8 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       return toolViewsService.renderToolResultMessage(tok, output, verbose, width)
     case "Debug":
       return toolViewsDebug.renderToolResultMessage(tok, output, verbose, width)
+    case "Browser":
+      return toolViewsBrowser.renderToolResultMessage(tok, output, verbose, width)
   }
   return []
 }

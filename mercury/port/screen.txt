@@ -453,3 +453,4 @@ src/screen/messages/AttachmentMessage.tsx -> mercury/screen/messages/AttachmentM
 src/screen/messages/DiagnosticsDisplay.tsx -> mercury/screen/messages/DiagnosticsDisplay.qk
 src/screen/concourse/CompactConcourse.tsx -> mercury/screen/concourse/CompactConcourse.qk
 src/screen/concourse/compactBoard.ts -> mercury/screen/concourse/compactBoard.qk
+src/screen/tool-views/browser.tsx -> mercury/screen/tool-views/toolViewsBrowser.qk

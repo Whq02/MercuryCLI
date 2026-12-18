@@ -1,0 +1,168 @@
+const SHOWN_LINES = 10
+
+function clip(text: string, n: int): string {
+  let count = 0
+  let at = 0
+  for (const piece of text) {
+    if (count == n) {
+      return `${text.slice(0, at)}\u{2026}`
+    }
+    count += 1
+    at += piece.length
+  }
+  return text
+}
+
+function named(values: json.Value[]): string[] {
+  let out: string[] = []
+  for (const value of values) {
+    if (value != null && value.kind == "string") {
+      out.push(value.string)
+    }
+  }
+  return out
+}
+
+function numberText(value: json.Value): string {
+  if (value == null) {
+    return ""
+  }
+  if (value.kind == "int") {
+    return `${value.int}`
+  }
+  return value.kind == "decimal" ? value.literal : ""
+}
+
+function renderToolUseMessage(input: json.Value): string {
+  const op = wirecore.text(input, "op")
+  if (op == "") {
+    return ""
+  }
+  let parts = [op]
+  const selector = wirecore.at(input, "selector")
+  const given = selector != null && selector.kind == "string" ? selector.string : ""
+  const hasSelector = selector != null && selector.kind == "string"
+  if (op == "open" && wirecore.text(input, "url") != "") {
+    parts.push(clip(wirecore.text(input, "url"), 70))
+  }
+  if (op == browserWords.ATTACH_OP && wirecore.text(input, "endpoint") != "") {
+    parts.push(clip(wirecore.text(input, "endpoint"), 70))
+  }
+  if (op == "click") {
+    const x = numberText(wirecore.at(input, "x"))
+    parts.push(hasSelector ? given : x != "" ? `(${x}, ${numberText(wirecore.at(input, "y"))})` : "")
+  }
+  if (op == "type") {
+    const text = wirecore.at(input, "text")
+    if (text != null && text.kind == "string") {
+      parts.push(`"${clip(text.string, 30)}"`)
+    }
+    parts.push(`into ${hasSelector ? given : "(focused)"}`)
+    const enter = wirecore.at(input, "enter")
+    if (enter != null && enter.kind == "bool" && enter.bool) {
+      parts.push("+ Enter")
+    }
+  }
+  if (op == "scroll") {
+    const dy = numberText(wirecore.at(input, "dy"))
+    parts.push(hasSelector ? given : dy != "" ? `by ${dy}` : "")
+  }
+  if (op == "select") {
+    parts.push(`${given} \u{2190} [${named(wirecore.list(input, "values")).join(", ")}]`)
+  }
+  if (op == "press") {
+    let keys = named(wirecore.list(input, "modifiers"))
+    if (wirecore.text(input, "key") != "") {
+      keys.push(wirecore.text(input, "key"))
+    }
+    parts.push(keys.join("+"))
+  }
+  if (op == "hover") {
+    parts.push(given)
+  }
+  if (op == "waitFor") {
+    const text = wirecore.at(input, "text")
+    parts.push(hasSelector ? given : text != null && text.kind == "string" ? `text "${clip(text.string, 30)}"` : "navigation")
+  }
+  if (op == "extract") {
+    const mode = wirecore.text(input, "mode")
+    parts.push(mode == "" ? "text" : mode)
+    if (given != "") {
+      parts.push(given)
+    }
+  }
+  if (op == "viewport") {
+    const width = numberText(wirecore.at(input, "width"))
+    const height = numberText(wirecore.at(input, "height"))
+    if (width != "" || height != "") {
+      parts.push(`${width == "" ? "(kept)" : width}x${height == "" ? "(kept)" : height}`)
+    }
+    const emulation = wirecore.at(input, "emulation")
+    if (emulation != null) {
+      let keys: string[] = []
+      if (emulation.kind == "map") {
+        for (const key of emulation.map.keys()) {
+          keys.push(key)
+        }
+      }
+      parts.push(`emulation: ${keys.length == 0 ? "(none)" : keys.join(", ")}`)
+    }
+  }
+  if (op == "provision") {
+    const build = wirecore.at(input, "buildId")
+    parts.push(build != null && build.kind == "string" ? build.string : "(current stable)")
+  }
+  if (op == "console") {
+    const limit = numberText(wirecore.at(input, "limit"))
+    if (limit != "") {
+      parts.push(`last ${limit}`)
+    }
+  }
+  if (op == "screenshot" && given != "") {
+    parts.push(given)
+  }
+  const fullPage = wirecore.at(input, "fullPage")
+  if (op == "screenshot" && fullPage != null && fullPage.kind == "bool" && fullPage.bool) {
+    parts.push("(full page)")
+  }
+  if (op == "upload") {
+    const files = named(wirecore.list(input, "files"))
+    let shown: string[] = []
+    for (const file of files.slice(0, 3)) {
+      shown.push(clip(file, 60))
+    }
+    parts.push(`${shown.join(", ")}${files.length > 3 ? ` and ${files.length - 3} more` : ""}${files.length == 0 ? "(clear)" : ""} \u{2192} ${given}`)
+  }
+  if (op == "download") {
+    const id = wirecore.text(input, "downloadId")
+    const url = wirecore.text(input, "url")
+    parts.push(id != "" ? id : url != "" ? clip(url, 70) : given)
+  }
+  const tab = wirecore.at(input, "tab")
+  if (tab != null && tab.kind == "string") {
+    parts.push(`(tab ${tab.string})`)
+  }
+  let kept: string[] = []
+  for (const part of parts) {
+    if (part != "") {
+      kept.push(part)
+    }
+  }
+  return wrap.plain(kept.join(" "))
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, verbose: bool, width: int): string[] {
+  const tone = toolCardGrammar.cardToneOf(tok, wirecore.text(output, "outcome"))
+  let rows = [color.paint(`${tone.glyph} `, tone.tone) + color.paint(`browser ${wirecore.text(output, "op")}`, mercuryPalette.FAINT)]
+  const lines = wrap.plain(wirecore.text(output, "result")).split("\n")
+  const shown = verbose ? lines : lines.slice(0, SHOWN_LINES)
+  for (const line of shown) {
+    for (const row of wrap.lines(`  ${line}`, max(1, width))) {
+      rows.push(color.paint(row, mercuryPalette.FAINT))
+    }
+  }
+  if (!verbose && lines.length > shown.length) {
+    rows.push(color.paint(`  \u{2026} ${lines.length - shown.length} more line(s)`, mercuryPalette.FAINT))
+  }
+  return rows
+}

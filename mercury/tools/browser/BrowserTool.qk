@@ -35,7 +35,27 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, network
   const out = json.parse<opsSchema.Output>(reply) catch {
     return dialog.result(use.id, prompts.browserNoOp(asked.op), true)
   }
-  return imageResultBlock(out, use.id)
+  return { ...imageResultBlock(out, use.id), toolUseResult: outputOf(out) }
+}
+
+function outputOf(out: opsSchema.Output): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("op", { kind: "string", string: out.op })
+  fields.set("result", { kind: "string", string: out.result })
+  fields.set("outcome", { kind: "string", string: out.outcome })
+  const imagePath = out.imagePath
+  if (imagePath != null) {
+    fields.set("imagePath", { kind: "string", string: imagePath })
+  }
+  const inlinePath = out.inlinePath
+  if (inlinePath != null) {
+    fields.set("inlinePath", { kind: "string", string: inlinePath })
+  }
+  const inlineMediaType = out.inlineMediaType
+  if (inlineMediaType != null) {
+    fields.set("inlineMediaType", { kind: "string", string: inlineMediaType })
+  }
+  return { kind: "map", map: fields }
 }
 
 function imageResultBlock(out: opsSchema.Output, id: string): dialog.Part uses files {
