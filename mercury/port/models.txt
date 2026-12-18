@@ -661,3 +661,5 @@ src/models/roads/gemini/documentCount.ts -> mercury/models/roads/gemini/geminiDo
 src/models/local-engine/server/llama.ts -> mercury/models/local-engine/server/localEngineLlama.qk (the download's byte count is read from the part file as it grows)
 src/models/roads/workloadContext.ts -> mercury/models/roads/workloadContext.qk (getWorkload and runWithWorkload: the workload rides on dialog.Request.workload, which each caller sets, where today's carries it in the owner context)
 src/models/roads/openai/streamCutForensics.ts -> mercury/models/roads/openai/streamCutForensics.qk (the tally is transport/driver.qk's; the line is logged by attemptSettle.settledCut, and the detail waits for a fault row that carries error details)
+src/models/roads/anthropic/documentCount.ts -> mercury/models/roads/anthropic/anthropicDocumentCount.qk (named apart from models/roads/documentCount.qk)
+src/models/roads/openai/documentCount.ts -> mercury/models/roads/openai/openaiDocumentCount.qk (named apart from models/roads/documentCount.qk)
