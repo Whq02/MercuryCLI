@@ -518,3 +518,8 @@ src/tools/ask-advisor/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/ask-advisor/constants.ts -> mercury/tools/ask-advisor/AskAdvisorTool.qk (folded; the search hint in mercury/prompts.qk)
 src/tools/kit/names/askAdvisor.ts -> mercury/tools/kit/names/namesAskAdvisor.qk
 src/tools/kit/meta/askAdvisor.ts -> mercury/tools/kit/meta/metaAskAdvisor.qk
+src/tools/lsp/workspace/manifests.ts -> mercury/tools/lsp/workspace/manifests.qk
+src/tools/lsp/workspace/cmake.ts -> mercury/tools/lsp/workspace/cmakeTargets.qk (a File API reply of the wrong shape reads `could not read CMake replies` where today's prints zod's issue list)
+src/tools/lsp/workspace/graph.ts -> mercury/tools/lsp/workspace/workspaceGraph.qk (picomatch's rules are mercury/tools/lsp/workspace/globRegex.qk, on our regex)
+src/tools/lsp/workspace/targets.ts -> mercury/tools/lsp/workspace/testTargets.qk
+src/tools/lsp/workspace/testMap.ts -> mercury/tools/lsp/workspace/testMap.qk (the map is .quicksilver/test-map.json)
