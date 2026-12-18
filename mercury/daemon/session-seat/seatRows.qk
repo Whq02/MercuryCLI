@@ -222,6 +222,9 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
       if (!tagged && kind == "text") {
         seatStream.onSeatTextRow(seat, row, now)
       }
+      if (!tagged && kind == "tool_call") {
+        seatStream.onSeatToolCall(seat, row)
+      }
       seatState.putSeat(seat)
       if (!tagged) {
         seatState.publishActivity(short, now)

@@ -675,7 +675,7 @@ door function relay(event: dialog.Event): bool uses screen, clock {
   return true
 }
 
-door function mirrored(history: dialog.Turn[], tail: string, busy: bool, startedAt: int, queued: string[], tools: string[], now: int): bool uses screen {
+door function mirrored(history: dialog.Turn[], tail: string, busy: bool, startedAt: int, queued: string[], tools: string[], calls: Map<string, seatProjections.SessionCallV1>, now: int): bool uses screen {
   if (app == null) {
     return false
   }
@@ -684,6 +684,12 @@ door function mirrored(history: dialog.Turn[], tail: string, busy: bool, started
   if (busy) {
     let live = app.state.busy ? app.state.live : streamToScreen.start(startedAt)
     live.blocks = tail == "" ? [] : [{ kind: "text", round: live.round, index: -1, id: "", name: "", text: tail }]
+    for (const id of tools) {
+      const call = calls.get(id)
+      if (call != null) {
+        live.blocks.push({ kind: "call", round: live.round, index: live.blocks.length, id, name: call.tool, text: call.input })
+      }
+    }
     live.mode = tail == "" ? "thinking" : "responding"
     live.running = tools
     app.state.live = live
