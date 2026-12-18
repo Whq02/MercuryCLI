@@ -3,6 +3,8 @@ const UPDATE_NOTICE_DAILY_MS = 86400000
 const UPDATE_NOTICE_FIRST_DELAY_MS = 8000
 const UPDATE_NOTICE_KEY = "update-available"
 const UPDATE_NOTICE_STAY_MS = 300000
+const POINTER_WATCH_COALESCE_MS = 100
+const POINTER_WATCH_WAIT_MS = 1000
 
 type Available = { version: string, tag: string }
 
@@ -163,10 +165,30 @@ function noticing(): int uses files, shell, network, clock, random, screen {
   if (!chat.alive()) {
     return 0
   }
-  const version = runQuietUpdateCheck(installLayout.resolveLayoutRoots(), product.MERCURY_VERSION)
+  const roots = installLayout.resolveLayoutRoots()
+  const version = runQuietUpdateCheck(roots, product.MERCURY_VERSION)
   if (version != null && chat.alive()) {
     chat.toast({ key: UPDATE_NOTICE_KEY, text: updateNoticeText(version), priority: "high", color: "warning", timeoutMs: notificationQueue.STANDS }, clock.now())
     chat.repaint(clock.now())
+    watchPointer(roots, version)
   }
   return 0
+}
+
+function watchPointer(roots: installLayout.LayoutRoots, advertised: string) uses files, shell, clock, random, screen {
+  const watch = files.watch(roots.versionsDir, false) catch {
+    debugLog.logForDebugging("update notice: pointer watch did not arm", "debug")
+    return
+  }
+  while (chat.alive() && updateVersionStillAvailable(advertised, product.MERCURY_VERSION, installLayout.readCurrentVersion(roots))) {
+    const changed = files.changes(watch, POINTER_WATCH_WAIT_MS)
+    if (changed.some(change => change.name == "current.txt")) {
+      clock.sleep(POINTER_WATCH_COALESCE_MS)
+    }
+  }
+  files.unwatch(watch)
+  if (chat.alive()) {
+    chat.untoast(UPDATE_NOTICE_KEY, clock.now())
+    chat.repaint(clock.now())
+  }
 }
