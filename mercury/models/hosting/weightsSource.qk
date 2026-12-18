@@ -1,5 +1,7 @@
 type WeightsSource = { kind: "huggingface" } | { kind: "private-repo", repo: string, patterns?: string[], bytes?: int, files?: int } | { kind: "bank", folder: string } | { kind: "volume", volumeId: string }
 
+const WEIGHTS_SOURCE_ROW = "weights-source"
+
 type WeightsSourceDefaults = { recipe: recipes.HostRecipe, vendor: hostVendors.HostVendorId, managed: bool, volume: hostVolumes.KeptVolume | null }
 
 function weightsSourceDefault(context: WeightsSourceDefaults): WeightsSource uses files, shell {

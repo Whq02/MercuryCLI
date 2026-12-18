@@ -23,3 +23,36 @@ function fastLoadRecipes(): recipes.HostRecipe[] uses files, shell, clock, rando
   }
   return byModel.values()
 }
+
+function runpodKeptOrNone(): hostVolumes.KeptVolume[] uses files, shell {
+  return hostVolumes.runpodKeptVolumes() catch {
+    return []
+  }
+}
+
+function volumeFitsOffer(offer: runpod.HostOffer): bool uses files, shell {
+  const volume = runpodKeptOrNone().find(row => hostVolumes.matchesVolume(row, offer.recipe) && row.state != "gone")
+  return volume == null || volume.kind == "global" || offer.dataCenter == null || volume.dataCenter == offer.dataCenter
+}
+
+function keptOf(id: string): hostVolumes.KeptVolume | null uses files, shell {
+  return hostVolumes.readKeptVolume(id) catch {
+    return null
+  }
+}
+
+function keptDiskForPod(pod: runpod.HostPod, record: hostStore.HostRecord | null): string | null uses files, shell {
+  const mounts = pod.mounts
+  const all = [...(mounts?.network ?? []), ...(mounts?.global ?? [])]
+  return all.find(row => keptOf(row.volumeId) != null)?.volumeId ?? record?.volumeId
+}
+
+function terminateVolumeChoice(id: string | null, ask: llmHost.LlmHostAsk): string | null uses files, shell, clock, screen {
+  const volume = id == null ? null : keptOf(id)
+  if (volume == null || volume.state == "gone") {
+    return "keep"
+  }
+  const price = hostVolumes.volumePrice(volume.kind, volume.price)
+  const choice = ask({ step: "terminate-weights", title: "Keep the weights disk or delete it?", found: `${volume.id} \u{b7} ${price}`, willRun: "Keep: disk bills without a pod. Delete: weights are gone; the next rental downloads them again.", rows: [{ value: "keep", label: `Keep the weights disk (${price})` }, { value: "delete", label: "Delete the weights disk too" }, { value: "cancel", label: "Cancel termination" }] })
+  return choice == "keep" || choice == "delete" ? choice : null
+}

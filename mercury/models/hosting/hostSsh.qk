@@ -33,3 +33,47 @@ function inspectBoxMachine(target: SshTarget | null, os: string | null): BoxInsp
   }
   return { ok: true, text: ran.stdout, said: "" }
 }
+
+type HostKey = { path: string, publicKey: string }
+
+function keygen(args: string[]): string uses files, shell fails hostStore.HostFailed {
+  const ran = shell.run(spawnPlan.commandLineOf(args), { timeout: 60000, env: subprocessEnv.subprocessEnv(false) }) catch (e) {
+    fail hostStore.HostFailed { message: `ssh-keygen could not run: ${e}` }
+  }
+  if (ran.code != 0) {
+    fail hostStore.HostFailed { message: `ssh-keygen exited ${ran.code}: ${(ran.stdout + ran.stderr).trim()}` }
+  }
+  return ran.stdout
+}
+
+function publicKeyFits(text: string): bool {
+  if (!text.startsWith("ssh-ed25519 ")) {
+    return false
+  }
+  const body = text.slice(12).split(" ")[0]
+  return body != "" && body.split("").every(c => (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "+" || c == "/" || c == "=")
+}
+
+function keyListed(dir: string): bool uses files {
+  const names = files.list(dir) catch {
+    return false
+  }
+  return names.some(entry => entry.name == "id_ed25519")
+}
+
+function ensureHostKey(): HostKey uses files, shell fails hostStore.HostFailed {
+  const dir = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "keys"))
+  files.chmod(dir, 0o700) catch {
+  }
+  const path = hostStore.joined(dir, "id_ed25519")
+  if (!keyListed(dir)) {
+    keygen(["ssh-keygen", "-t", "ed25519", "-N", "", "-C", "mercury-host", "-f", path])
+  }
+  files.chmod(path, 0o600) catch {
+  }
+  const publicKey = keygen(["ssh-keygen", "-y", "-f", path]).trim()
+  if (!publicKeyFits(publicKey)) {
+    fail hostStore.HostFailed { message: "Could not read the host SSH public key." }
+  }
+  return { path, publicKey }
+}
