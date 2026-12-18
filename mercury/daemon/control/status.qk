@@ -17,6 +17,7 @@ type MercuryDaemonStatus = {
   degradedReason: string,
   warmRunners: int | null,
   versionLine: string | null,
+  handshakeState: string,
   workers: Map<string, json.Value>[],
   helpers: HelperRow[],
 }
@@ -53,7 +54,7 @@ function getMercuryDaemonStatus(): MercuryDaemonStatus uses files, shell, networ
   }
   let snapshot: MercuryDaemonStatus = {
     daemon, daemonRecordError: record == null ? readDaemonRecordError() : "", controlSock: sockPathOrPlaceholder(), controlReachable: ping.ok, controlError: ping.ok ? "" : ping.error,
-    workersLive: null, workersTotal: null, maxInflight: null, leaseCount: null, proto: null, degraded: false, degradedReason: "", warmRunners: null, versionLine: null, workers: [], helpers: []
+    workersLive: null, workersTotal: null, maxInflight: null, leaseCount: null, proto: null, degraded: false, degradedReason: "", warmRunners: null, versionLine: null, handshakeState: "", workers: [], helpers: []
   }
   if (!ping.ok) {
     snapshot.helpers = helperCensus(record != null && shell.alive(record.pid) ? [{ pid: record.pid, live: null }] : [], [])
@@ -61,6 +62,7 @@ function getMercuryDaemonStatus(): MercuryDaemonStatus uses files, shell, networ
   }
   const verdict = handshake.handshakeDaemon(1000)
   snapshot.versionLine = handshake.daemonHandshakeEvidence(verdict)
+  snapshot.handshakeState = verdict.state
   const answering = verdict.daemon?.pid
   let known: HelperRow[] = []
   if (answering != null) {

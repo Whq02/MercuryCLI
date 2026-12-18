@@ -1,0 +1,60 @@
+type DaemonBadge = "off" | "live" | "unavailable"
+
+type DaemonWorkerRow = { short: string, state: string, model: string, effort: string, ctx: string, respawns: int, busy: bool, elapsed: string, stalled: bool, outcome: string }
+
+type DaemonRows = { badge: DaemonBadge, badgeLabel: string, daemonLine: string, dir: string, degraded: string, orphanWarning: string, workers: DaemonWorkerRow[], leases: int | null, fireLine: string, recentLine: string, empty: string, version: string }
+
+function fmtDur(ms: int): string {
+  const s = ms / 1000
+  if (s < 60) {
+    return `${s}s`
+  }
+  const m = s / 60
+  if (m < 60) {
+    return `${m}m`
+  }
+  return `${m / 60}h${m % 60}m`
+}
+
+function workerRow(w: Map<string, json.Value>, stallMs: int): DaemonWorkerRow {
+  const busy = protocol.flag(w, "busy")
+  const turnMs = protocol.number(w, "turnElapsedMs")
+  const model = protocol.text(w, "model")
+  const effort = protocol.text(w, "effort")
+  const ctx = protocol.number(w, "contextPct")
+  return {
+    short: protocol.text(w, "short"),
+    state: protocol.text(w, "state"),
+    model: model != "" ? model : "?",
+    effort: effort != "" ? effort : "?",
+    ctx: ctx != null ? `${ctx}%` : "\u{2013}",
+    respawns: protocol.number(w, "respawns") ?? 0,
+    busy,
+    elapsed: busy && turnMs != null && turnMs > 0 ? fmtDur(turnMs) : "",
+    stalled: busy && turnMs != null && turnMs > stallMs,
+    outcome: protocol.text(w, "outcome")
+  }
+}
+
+function deriveDaemonRows(status: status.MercuryDaemonStatus | null): DaemonRows uses shell {
+  const s = status?.daemon
+  if (status == null || s == null) {
+    return { badge: "off", badgeLabel: "no daemon running", daemonLine: "", dir: "", degraded: "", orphanWarning: "", workers: [], leases: null, fireLine: "", recentLine: "", empty: `run \`${product.binaryName()} daemon\` to start one`, version: "" }
+  }
+  const reachable = status.controlReachable
+  const stallMs = (longLivedRespawn.getMaxTurnMs(flagRegistry.flagEnv("MERCURY_WORKER_MAX_TURN_MS")) + 1) / 2
+  return {
+    badge: reachable ? "live" : "unavailable",
+    badgeLabel: reachable ? "daemon live" : "record present \u{b7} socket dead",
+    daemonLine: `pid ${s.pid} \u{b7} v${s.version} \u{b7} up ${s.uptimeSec}s`,
+    dir: s.dir,
+    degraded: status.degraded ? (status.degradedReason != "" ? status.degradedReason : "a long-lived worker exhausted its respawn budget") : "",
+    orphanWarning: reachable ? "" : `daemon record present but control socket unreachable \u{2014} run \`${product.binaryName()} daemon stop\` to clear it`,
+    workers: status.workers.map(w => workerRow(w, stallMs)),
+    leases: status.leaseCount,
+    fireLine: "",
+    recentLine: "",
+    empty: "",
+    version: status.handshakeState != "" && status.handshakeState != "matched" ? status.versionLine ?? "" : ""
+  }
+}
