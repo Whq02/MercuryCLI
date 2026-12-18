@@ -642,3 +642,4 @@ src/models/sign-in/oauth/client.ts -> mercury/models/sign-in/oauth/oauthClient.q
 src/models/sign-in/oauth/refresh.ts -> mercury/models/sign-in/oauth/oauthRefresh.qk (NotYet inside: the background daemon's restart after a fresh sign-in waits for daemon/control/ownedDaemon's restartOwnedDaemonForFreshSignin; readStoredCredential is oauthLifecycle's secrets)
 src/models/sign-in/oauth/index.ts -> mercury/models/sign-in/oauth/oauthIndex.qk
 src/models/sign-in/credentials/authPortable.ts -> mercury/models/sign-in/credentials/authPortable.qk (the async and sync removals are one function here)
+src/models/sign-in/accounts/signInFreshness.ts -> mercury/models/sign-in/accounts/signInFreshness.qk
