@@ -1,0 +1,18 @@
+const CHANNEL_RE = regex.compile("<channel source=\"([^\"]+)\"([^>]*)>\\n?([\\s\\S]*?)\\n?</channel>", "")
+const USER_RE = regex.compile("\\buser=\"([^\"]+)\"", "")
+
+function UserChannelMessage(theme: themeTheme.Theme, text: string): string[] {
+  const match = regex.find(CHANNEL_RE, text, 0)
+  if (match == null) {
+    return []
+  }
+  const source = regex.group(match, text, 1) ?? ""
+  const attrs = regex.group(match, text, 2) ?? ""
+  const body = regex.group(match, text, 3) ?? ""
+  const userMatch = regex.find(USER_RE, attrs, 0)
+  const user = userMatch == null ? "" : regex.group(userMatch, attrs, 1) ?? ""
+  const colon = source.lastIndexOf(":")
+  const serverName = colon >= 0 ? source.slice(colon + 1) : source
+  const preview = glyphs.truncateToWidth(body.trim().split("\n").join(" ").split("\t").join(" ").split(" ").filter(word => word != "").join(" "), 60)
+  return [`${color.paint(rowGlyphs.CHANNEL_ARROW, theme.suggestion)} ${ThemedText.dimColor(`${wrap.plain(serverName)}${user != "" ? ` \u{b7} ${wrap.plain(user)}` : ""}:`)} ${wrap.plain(preview)}`]
+}

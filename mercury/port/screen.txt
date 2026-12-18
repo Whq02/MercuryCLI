@@ -527,3 +527,8 @@ src/screen/session-chooser/crossProjectResume.ts -> mercury/screen/session-choos
 src/screen/chat/ResumeSession.tsx -> mercury/screen/chat/ResumeSession.qk (a picked session opens in this process's chat; the daemon's hop waits for daemon/switchboard/hopIntoSession.ts)
 src/screen/messages/UserBashInputMessage.tsx -> mercury/screen/messages/UserBashInputMessage.qk
 src/screen/messages/UserBashOutputMessage.tsx -> mercury/screen/messages/UserBashOutputMessage.qk
+src/screen/messages/UserMemoryInputMessage.tsx -> mercury/screen/messages/UserMemoryInputMessage.qk
+src/screen/messages/UserChannelMessage.tsx -> mercury/screen/messages/UserChannelMessage.qk
+src/screen/messages/UserResourceUpdateMessage.tsx -> mercury/screen/messages/UserResourceUpdateMessage.qk
+src/screen/messages/UserImageMessage.tsx -> mercury/screen/messages/UserImageMessage.qk
+src/screen/messages/UserTextMessage.tsx -> mercury/screen/messages/Messages.qk (folded: userText dispatches a user line to its row)
