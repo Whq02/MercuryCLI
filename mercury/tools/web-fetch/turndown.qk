@@ -10,12 +10,20 @@ function turndown(html: string): string {
     return ""
   }
   let dom = htmlDom.parse(html, "X-TURNDOWN")
-  return convert(dom, 0)
+  return convert(dom, 0, false)
 }
 
-function convert(mut dom: htmlDom.Dom, root: int): string {
+function turndownDocument(html: string): string {
+  if (html == "") {
+    return ""
+  }
+  let dom = htmlDom.parse(html, "X-TURNDOWN")
+  return convert(dom, 0, true)
+}
+
+function convert(mut dom: htmlDom.Dom, root: int, doc: bool): string {
   collapse(dom, root)
-  return postProcess(process(dom, root, false))
+  return postProcess(process(dom, root, false, doc))
 }
 
 function isBlock(dom: htmlDom.Dom, at: int): bool {
@@ -130,14 +138,14 @@ function withoutTrailingSpace(text: string): string {
   return text.endsWith(" ") ? text.slice(0, text.length - 1) : text
 }
 
-function process(mut dom: htmlDom.Dom, at: int, code: bool): string {
+function process(mut dom: htmlDom.Dom, at: int, code: bool, doc: bool): string {
   let out = ""
   for (const child of dom.nodes[at].children.slice()) {
     let piece = ""
     if (!dom.nodes[child].element) {
-      piece = code ? dom.nodes[child].data : escape(dom.nodes[child].data)
+      piece = code ? dom.nodes[child].data : doc ? escapeBase(dom.nodes[child].data) : escape(dom.nodes[child].data)
     } else {
-      piece = replacementFor(dom, child, code || dom.nodes[child].name == "CODE")
+      piece = replacementFor(dom, child, code || dom.nodes[child].name == "CODE", doc)
     }
     out = join(out, piece)
   }
@@ -225,24 +233,27 @@ function flankedBySpace(dom: htmlDom.Dom, at: int, left: bool): bool {
   return false
 }
 
-function replacementFor(mut dom: htmlDom.Dom, at: int, code: bool): string {
-  let content = process(dom, at, code)
+function replacementFor(mut dom: htmlDom.Dom, at: int, code: bool, doc: bool): string {
+  let content = process(dom, at, code, doc)
   const flank = flanking(dom, at)
   if (flank.leading != "" || flank.trailing != "") {
     content = jsSpace.trim(content)
   }
-  return flank.leading + rule(dom, at, content) + flank.trailing
+  return flank.leading + rule(dom, at, content, doc) + flank.trailing
 }
 
-function rule(mut dom: htmlDom.Dom, at: int, content: string): string {
+function rule(mut dom: htmlDom.Dom, at: int, content: string, doc: bool): string {
   const name = dom.nodes[at].name
   const block = isBlock(dom, at)
+  if (doc && ["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "LINK", "META"].includes(name)) {
+    return ""
+  }
   if (isBlank(dom, at)) {
     return block ? "\n\n" : ""
   }
   switch (name) {
     case "TABLE":
-      return table(dom, at)
+      return doc ? documentTable(dom, at) : table(dom, at)
     case "P":
       return `\n\n${content}\n\n`
     case "BR":
@@ -510,7 +521,7 @@ function wordy(text: string, at: int): bool {
 }
 
 function cellText(mut dom: htmlDom.Dom, cell: int): string {
-  return jsSpace.trim(jsSpace.collapse(convert(dom, cell)))
+  return jsSpace.trim(jsSpace.collapse(convert(dom, cell, false)))
 }
 
 function rowsOf(dom: htmlDom.Dom, at: int): int[][] {
@@ -618,4 +629,42 @@ function piped(mut dom: htmlDom.Dom, row: int[]): string {
     cells.push(cellText(dom, cell).split("|").join("\\|"))
   }
   return `| ${cells.join(" | ")} |`
+}
+
+function documentRows(dom: htmlDom.Dom, at: int, mut rows: int[]) {
+  for (const child of htmlDom.elementChildren(dom, at)) {
+    if (dom.nodes[child].name == "TR") {
+      rows.push(child)
+    }
+    documentRows(dom, child, rows)
+  }
+}
+
+function documentCells(dom: htmlDom.Dom, at: int, mut cells: int[]) {
+  for (const child of htmlDom.elementChildren(dom, at)) {
+    if (dom.nodes[child].name == "TH" || dom.nodes[child].name == "TD") {
+      cells.push(child)
+    }
+    documentCells(dom, child, cells)
+  }
+}
+
+function documentTable(dom: htmlDom.Dom, at: int): string {
+  let rows: int[] = []
+  documentRows(dom, at, rows)
+  let lines: string[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    let cells: int[] = []
+    documentCells(dom, rows[i], cells)
+    let texts: string[] = []
+    for (const cell of cells) {
+      texts.push(jsSpace.trim(htmlDom.textContent(dom, cell)).split("|").join("\\|").split("\n").join(" "))
+    }
+    let line = `| ${texts.join(" | ")} |`
+    if (i == 0) {
+      line += `\n| ${repeat("---", texts.length).join(" | ")} |`
+    }
+    lines.push(line)
+  }
+  return `\n\n${lines.join("\n")}\n\n`
 }
