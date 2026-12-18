@@ -1,0 +1,45 @@
+function foldWorkerRecord(rec: json.Value, fallbackUuid: string): Map<string, json.Value> | null {
+  const env = entryCodec.object(rec)
+  if (env == null) {
+    return null
+  }
+  const version = env.get("schemaVersion")
+  if (version == null || version.kind != "int" || entryCodec.object(env.get("payload")) == null) {
+    return null
+  }
+  let entry = entryCodec.recordToEntry(env)
+  const kind = rowGraph.typeOf(entry)
+  if (kind != "user" && kind != "assistant" && kind != "system") {
+    return null
+  }
+  const message = entryCodec.object(entry.get("message"))
+  if (kind != "system" && message == null) {
+    return null
+  }
+  const uuid = rowGraph.uuidOf(entry)
+  entry.set("uuid", uuid != "" ? uuid : fallbackUuid)
+  const stamp = entry.get("timestamp")
+  if (stamp == null || stamp.kind != "string") {
+    entry.set("timestamp", "1970-01-01T00:00:00.000Z")
+  }
+  if (message != null && kind == "assistant") {
+    const content = message.get("content")
+    if (content != null && content.kind == "string") {
+      let block: Map<string, json.Value> = new Map()
+      block.set("type", "text")
+      block.set("text", content)
+      let rewritten = message
+      rewritten.set("content", entryCodec.list([entryCodec.value(block)]))
+      entry.set("message", entryCodec.value(rewritten))
+    } else if (content == null || content.kind != "list") {
+      return null
+    }
+  }
+  if (message != null && kind == "user") {
+    const content = message.get("content")
+    if (content == null || (content.kind != "string" && content.kind != "list")) {
+      return null
+    }
+  }
+  return entry
+}
