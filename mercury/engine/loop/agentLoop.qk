@@ -135,6 +135,9 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       if (!cut) {
         results = results.concat(attachmentDrain.drainQueuedCommands(request.seat ?? "", reply.parts.some(part => part.kind == "call" && part.name == "Sleep")))
       }
+      if (seat == "") {
+        request.tools = refreshedTools(request)
+      }
       results = results.concat(turnAttachments.getAttachmentParts({ ...request, history: [...request.history, { role: "user", parts: results }] }, request.seat ?? "", null))
       for (const packet of boardSeam.boundaryParts(request.seat ?? "")) {
         results.push(dialog.text(packet))
@@ -176,6 +179,15 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       return 1
     }
   }
+}
+
+function refreshedTools(request: dialog.Request): dialog.Tool[] uses files, shell, clock {
+  const offered = request.tools.filter(t => t.name.startsWith("mcp__")).map(t => t.name)
+  const current = MCPTool.tools().map(t => t.name)
+  if (offered.length == current.length && current.every(name => offered.includes(name))) {
+    return request.tools
+  }
+  return tools.catalogue(request.model, "")
 }
 
 function streamFaultRecovered(mut request: dialog.Request, session: chat.Session, mut state: turnState.TurnState, partial: dialog.Part[], faultText: string): bool uses files, shell, screen, clock {
