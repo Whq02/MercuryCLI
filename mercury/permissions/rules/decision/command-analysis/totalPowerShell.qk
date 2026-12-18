@@ -1,0 +1,835 @@
+const PS_STATEMENT_WORDS = ["foreach", "for", "if", "elseif", "while", "switch", "until"]
+const PS_LOOP_VARIABLE = regex.compile("^(?:\\[.*\\])?\\\$(?:\u{fffc}|[\\p{L}\\p{N}_?^\$])", "u")
+const PS_VALUE_START = "\$[('\"@{"
+const PS_OPERATOR_WORDS = ["f", "join", "is", "isnot", "as", "and", "or", "xor", "band", "bor", "bxor", "shl", "shr"]
+const PS_COMPARISONS = ["eq", "ne", "gt", "ge", "lt", "le", "like", "notlike", "match", "notmatch", "contains", "notcontains", "in", "notin", "replace", "split"]
+const PS_HOME_CONSTANT = regex.compile("^\\\$(?:home|env:(?:userprofile|home))\$", "i")
+const PS_VARIABLE = regex.compile("^\\\$(?:(?:script|global|local|private):)?([a-z_]\\w*)\$", "i")
+const PS_GIVEN = regex.compile("^\\\$(?:(?:script|global|local|private):)?([a-z_]\\w*)\\s*((?:[-+*/%]|\\?\\?)?=)(?!=)", "i")
+const PS_COMBINE = regex.compile("^\\[(?:System\\.)?IO\\.Path\\]::Combine\\(([\\s\\S]*)\\)\$", "i")
+const PS_BRACED_NAME = regex.compile("^\\{((?:[a-z_]\\w*:)?[a-z_]\\w*|\\?)\\}", "i")
+const PS_SPLAT = regex.compile("^@([a-z_]\\w*)\$", "i")
+const PS_TRAP = regex.compile("\\btrap\\b", "i")
+const PS_JOIN_PATH_NAMES = ["-path", "-childpath", "-additionalchildpath"]
+const PS_MOVES = ["cd", "chdir", "sl", "set-location", "pushd", "push-location"]
+
+type PsEntry = { key: string, value: string }
+
+type PsToken = { value: string, text: string, inner: int[], bare: bool, other: string | null, table: PsEntry[] | null }
+
+type PsValue = { value: string, sure: bool }
+
+type Assigns = { target: string, value: string }
+
+type Valued = { words: PsToken[], assigned: bool }
+
+type Walk = { source: string, frame: total.Frame, at: int, typed: bool, said: string | null, maybe: string | null, values: Map<string, string>, tables: Map<string, PsEntry[]>, entries: PsEntry[], parts: PsToken[], gates: int[][], maybes: int[], previous: int[] | null }
+
+function newWalk(source: string, frame: total.Frame): Walk {
+  return { source, frame, at: 0, typed: false, said: null, maybe: null, values: new Map(), tables: new Map(), entries: [], parts: [], gates: [], maybes: [], previous: null }
+}
+
+function charAt(text: string, at: int): string {
+  return at >= 0 && at < text.length ? text[at] : ""
+}
+
+function wordChar(c: string): bool {
+  return (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "_"
+}
+
+function groupText(text: string, m: regex.Match, n: int): string | null {
+  const start = m.groups[2 * n]
+  return start < 0 ? null : text.slice(start, m.groups[2 * n + 1])
+}
+
+function lineAt(w: Walk, at: int): int {
+  let line = w.frame.line
+  for (let i = 0; i < at && i < w.source.length; i += 1) {
+    if (w.source[i] == "\n") {
+      line += 1
+    }
+  }
+  return line
+}
+
+function statementHead(value: string): bool {
+  const lower = value.toLowerCase()
+  for (const word of PS_STATEMENT_WORDS) {
+    if (lower.endsWith(word)) {
+      const before = value.slice(0, value.length - word.length)
+      if (before == "" || before.endsWith(reading.UNREAD_PART)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function psOperator(value: string): bool {
+  if (["-", "+", "*", "/", "%", ",", ".."].includes(value)) {
+    return true
+  }
+  if (!value.startsWith("-")) {
+    return false
+  }
+  const rest = value.slice(1).toLowerCase()
+  if (PS_OPERATOR_WORDS.includes(rest) || PS_COMPARISONS.includes(rest)) {
+    return true
+  }
+  return rest.length > 1 && (rest[0] == "c" || rest[0] == "i") && PS_COMPARISONS.includes(rest.slice(1))
+}
+
+function psAssigns(value: string): Assigns | null {
+  const eq = value.indexOf("=")
+  if (eq < 0) {
+    return null
+  }
+  let cut = eq
+  if (eq >= 2 && value.slice(eq - 2, eq) == "??") {
+    cut = eq - 2
+  } else if (eq >= 1 && "-+*/%".includes(value[eq - 1])) {
+    cut = eq - 1
+  }
+  return { target: value.slice(0, cut), value: value.slice(eq + 1) }
+}
+
+function kept(w: Walk, word: PsToken): string | null {
+  if (!word.bare) {
+    return null
+  }
+  const m = regex.find(PS_VARIABLE, word.value, 0)
+  if (m == null) {
+    return null
+  }
+  return w.values.get((groupText(word.value, m, 1) ?? "").toLowerCase())
+}
+
+function part(w: Walk, word: PsToken, loose: bool): PsValue | null {
+  if (word.value.includes(reading.UNREAD_PART)) {
+    const other = word.other
+    return other == null ? null : { value: other, sure: false }
+  }
+  if (!word.bare || regex.test(PS_HOME_CONSTANT, word.value)) {
+    return { value: word.value, sure: true }
+  }
+  const held = kept(w, word)
+  if (held != null) {
+    return { value: held, sure: false }
+  }
+  return loose && layers.wordKnown(word.value) && !word.value.startsWith("-") ? { value: word.value, sure: true } : null
+}
+
+function trimEnds(value: string, leading: bool): string {
+  if (leading) {
+    let at = 0
+    while (at < value.length && (value[at] == "\\" || value[at] == "/")) {
+      at += 1
+    }
+    return value.slice(at)
+  }
+  let end = value.length
+  while (end > 0 && (value[end - 1] == "\\" || value[end - 1] == "/")) {
+    end -= 1
+  }
+  return value.slice(0, end)
+}
+
+function whole(parts: PsValue[], joint: string): PsValue {
+  let pieces: string[] = []
+  for (let at = 0; at < parts.length; at += 1) {
+    pieces.push(joint == "" ? parts[at].value : trimEnds(parts[at].value, at > 0))
+  }
+  return { value: pieces.join(joint), sure: parts.every(one => one.sure) }
+}
+
+function withoutComma(word: PsToken): PsToken {
+  return word.text.endsWith(",") ? { ...word, value: word.value.endsWith(",") ? word.value.slice(0, word.value.length - 1) : word.value } : word
+}
+
+function combinePieces(text: string): string[] {
+  let pieces: string[] = []
+  let i = 0
+  while (i < text.length) {
+    const ch = text[i]
+    if (ch == "'" || ch == "\"") {
+      const close = text.indexOf(ch, i + 1)
+      if (close >= 0) {
+        pieces.push(text.slice(i, close + 1))
+        i = close + 1
+        continue
+      }
+    }
+    if (ch == ",") {
+      i += 1
+      continue
+    }
+    let end = i
+    while (end < text.length && text[end] != ",") {
+      end += 1
+    }
+    pieces.push(text.slice(i, end))
+    i = end
+  }
+  return pieces
+}
+
+function formatIndexed(head: string): bool {
+  let i = head.indexOf("{")
+  while (i >= 0) {
+    let j = i + 1
+    while (j < head.length && head[j] >= "0" && head[j] <= "9") {
+      j += 1
+    }
+    if (j > i + 1 && j < head.length && (head[j] == "," || head[j] == ":")) {
+      return true
+    }
+    i = head.indexOf("{", i + 1)
+  }
+  return false
+}
+
+function literal(w: Walk, words: PsToken[]): PsValue | null {
+  if (words.length == 0) {
+    return null
+  }
+  const head = words[0]
+  let parts: PsValue[] = []
+  if (head.bare && head.value.toLowerCase() == "join-path") {
+    for (const word of words.slice(1)) {
+      if (word.bare && PS_JOIN_PATH_NAMES.includes(word.value.toLowerCase())) {
+        continue
+      }
+      const one = word.bare && word.value.startsWith("-") ? null : part(w, withoutComma(word), true)
+      if (one == null) {
+        return null
+      }
+      parts.push(one)
+    }
+    return parts.length < 2 ? null : whole(parts, "\\")
+  }
+  if (words.length == 1 && head.bare) {
+    const combine = regex.find(PS_COMBINE, head.value, 0)
+    if (combine != null) {
+      for (const piece of combinePieces(groupText(head.value, combine, 1) ?? "")) {
+        const text = piece.trim()
+        if (text == "") {
+          continue
+        }
+        let one: PsValue | null = null
+        if (text.length >= 2 && (text[0] == "'" || text[0] == "\"") && text[text.length - 1] == text[0]) {
+          const inner = text.slice(1, text.length - 1)
+          one = inner.includes("\$(") ? null : { value: inner, sure: true }
+        } else {
+          one = part(w, { value: text, text, inner: [], bare: true, other: null, table: null }, false)
+        }
+        if (one == null) {
+          return null
+        }
+        parts.push(one)
+      }
+      return parts.length < 2 ? null : whole(parts, "\\")
+    }
+  }
+  if (words.length >= 3 && !head.bare && words[1].bare && words[1].value.toLowerCase() == "-f" && !formatIndexed(head.value) && !head.value.includes(reading.UNREAD_PART)) {
+    for (const word of words.slice(2)) {
+      if (word.bare && word.value == ",") {
+        continue
+      }
+      const one = part(w, withoutComma(word), false)
+      if (one == null) {
+        return null
+      }
+      parts.push(one)
+    }
+    const sure = parts.every(one => one.sure)
+    let value = ""
+    let i = 0
+    while (i < head.value.length) {
+      if (head.value[i] == "{") {
+        let j = i + 1
+        while (j < head.value.length && head.value[j] >= "0" && head.value[j] <= "9") {
+          j += 1
+        }
+        if (j > i + 1 && j < head.value.length && head.value[j] == "}") {
+          let index = 0
+          for (const c of head.value.slice(i + 1, j).split("")) {
+            index = index * 10 + "0123456789".indexOf(c)
+          }
+          if (index >= parts.length || j - i > 10) {
+            return null
+          }
+          value += parts[index].value
+          i = j + 1
+          continue
+        }
+      }
+      value += head.value[i]
+      i += 1
+    }
+    return { value, sure }
+  }
+  if (words.length % 2 == 0) {
+    return null
+  }
+  for (let at = 0; at < words.length; at += 1) {
+    const word = words[at]
+    if (at % 2 == 1) {
+      if (!word.bare || word.value != "+") {
+        return null
+      }
+      continue
+    }
+    const one = part(w, word, false)
+    if (one == null) {
+      return null
+    }
+    parts.push(one)
+  }
+  return whole(parts, "")
+}
+
+function plainMove(w: Walk, r: total.Reading, at: int): string | null {
+  if (at < 0 || at >= r.commands.length || r.commands[at].background) {
+    return null
+  }
+  const argv = r.commands[at].argv
+  if (argv.length < 2) {
+    return null
+  }
+  const target = argv[1]
+  if (!PS_MOVES.includes(layers.programOf(argv[0])) || target.startsWith("-") || !layers.wordKnown(target)) {
+    return null
+  }
+  if (argv.length == 2) {
+    return "joined"
+  }
+  let stops = false
+  if (argv.length == 4) {
+    const flag = argv[2].toLowerCase()
+    stops = (flag == "-erroraction" || flag == "-ea") && argv[3].toLowerCase() == "stop"
+  } else if (argv.length == 3) {
+    const flag = argv[2].toLowerCase()
+    stops = flag == "-erroraction:stop" || flag == "-ea:stop"
+  }
+  return stops && !regex.test(PS_TRAP, w.source) ? "stops" : null
+}
+
+function targetWord(text: string): bool {
+  return text.startsWith("\$") || text.startsWith("[") || text.startsWith(",")
+}
+
+function valueOf(words: PsToken[]): Valued {
+  let targets = true
+  for (let at = 0; at < words.length; at += 1) {
+    const word = words[at]
+    const found = word.bare ? psAssigns(word.value) : null
+    const parts = found != null && !found.target.includes("(") ? found : null
+    const target = word.bare && targetWord(parts == null ? word.value : parts.target)
+    if (parts == null || parts.target != "") {
+      if (at > 0 && !(targets && target)) {
+        return { words, assigned: false }
+      }
+      targets = targets && target
+      if (parts == null) {
+        continue
+      }
+    } else if (at == 0 || !(targets || at == 1)) {
+      return { words, assigned: false }
+    }
+    const rest = parts.value == "" ? words.slice(at + 1) : [{ ...word, value: parts.value, text: parts.value }].concat(words.slice(at + 1))
+    return { words: valueOf(rest).words, assigned: true }
+  }
+  return { words, assigned: false }
+}
+
+function handed(mut w: Walk, mut r: total.Reading, stages: reading.Stage[]): int[] uses random {
+  let made: int[] = []
+  let parts: PsToken[] = []
+  const typed = w.typed
+  w.typed = !w.frame.cmd
+  while (w.at < w.source.length) {
+    blank(w, true)
+    if (w.at >= w.source.length || w.source[w.at] == ")") {
+      break
+    }
+    const one = token(w, r, stages)
+    if (one == null) {
+      w.at += 1
+    } else {
+      made = made.concat(one.inner)
+      parts.push(one)
+    }
+  }
+  if (charAt(w.source, w.at) == ")") {
+    w.at += 1
+  }
+  w.typed = typed
+  w.parts = parts
+  return made
+}
+
+function asksSuccess(r: total.Reading, tokens: PsToken[]): bool {
+  if (tokens.length != 2 || tokens[1].value != reading.UNREAD_PART || tokens[1].inner.length != 1) {
+    return false
+  }
+  const at = tokens[1].inner[0]
+  if (at < 0 || at >= r.commands.length) {
+    return false
+  }
+  const asked = r.commands[at]
+  return tokens[0].bare && tokens[0].value.toLowerCase() == "if" && asked.argv.length == 1 && asked.argv[0] == "\$?"
+}
+
+function blank(mut w: Walk, lines: bool) {
+  const text = w.source
+  while (w.at < text.length) {
+    const ch = text[w.at]
+    if (ch == " " || ch == "\t" || ch == "\r" || (lines && ch == "\n")) {
+      w.at += 1
+    } else if (ch == "`" && (charAt(text, w.at + 1) == "\n" || (charAt(text, w.at + 1) == "\r" && charAt(text, w.at + 2) == "\n"))) {
+      w.at += charAt(text, w.at + 1) == "\n" ? 2 : 3
+    } else if (ch == "<" && charAt(text, w.at + 1) == "#") {
+      const end = text.indexOf("#>", w.at + 2)
+      w.at = end < 0 ? text.length : end + 2
+    } else if (ch == "#") {
+      while (w.at < text.length && text[w.at] != "\n") {
+        w.at += 1
+      }
+    } else {
+      return
+    }
+  }
+}
+
+function group(mut w: Walk, mut r: total.Reading, closer: string, stages: reading.Stage[], typed: bool): int[] uses random {
+  const before = r.commands.length
+  const cwd = r.cwd
+  const outer = w.typed
+  w.typed = typed
+  statements(w, r, closer, stages)
+  w.typed = outer
+  if (charAt(w.source, w.at) == closer) {
+    w.at += 1
+  }
+  r.cwd = cwd
+  let made: int[] = []
+  for (let i = before; i < r.commands.length; i += 1) {
+    made.push(i)
+  }
+  return made
+}
+
+function statements(mut w: Walk, mut r: total.Reading, closer: string | null, stages: reading.Stage[]): int[] uses random {
+  let made: int[] = []
+  const text = w.source
+  const outerGates = w.gates
+  const outerMaybes = w.maybes
+  const outerPrevious = w.previous
+  let held = outerGates
+  let last: int[] | null = null
+  let said: string | null = null
+  let maybe: string | null = null
+  let read = 0
+  while (w.at < text.length) {
+    blank(w, true)
+    if (w.at >= text.length) {
+      break
+    }
+    const ch = text[w.at]
+    if (closer != null && ch == closer) {
+      break
+    }
+    if (ch == ")" || ch == "}") {
+      w.at += 1
+      continue
+    }
+    const from = r.commands.length
+    w.previous = last
+    const own = pipeline(w, r, closer, stages)
+    said = read == 0 ? w.said : null
+    maybe = read == 0 ? w.maybe : null
+    read += 1
+    made = made.concat(own)
+    const moved = own.length == 1 && r.commands.length == from + 1 ? plainMove(w, r, from) : null
+    last = moved == null ? null : [from, from + 1]
+    const next = charAt(text, w.at)
+    if (next == "&" && charAt(text, w.at + 1) == "&") {
+      w.at += 2
+      if (last == null) {
+        r.contexts += 1
+        w.maybes = w.maybes.concat([r.contexts])
+      } else {
+        w.gates = w.gates.concat([last])
+      }
+      continue
+    }
+    if (moved == "stops" && last != null) {
+      held = held.concat([last])
+    }
+    w.gates = held
+    w.maybes = outerMaybes
+    if (next == ";" || next == "\n") {
+      w.at += 1
+    } else if (next == "|" && charAt(text, w.at + 1) == "|") {
+      w.at += 2
+    } else if (next == "&") {
+      w.at += 1
+    }
+  }
+  w.gates = outerGates
+  w.maybes = outerMaybes
+  w.previous = outerPrevious
+  w.said = said
+  w.maybe = maybe
+  return made
+}
+
+function redirectAt(text: string): string {
+  let j = 0
+  if (j + 1 < text.length && "0123456789*".includes(text[j]) && text[j + 1] == ">") {
+    j += 1
+  }
+  if (j >= text.length || text[j] != ">") {
+    return ""
+  }
+  j += 1
+  if (j < text.length && text[j] == ">") {
+    j += 1
+  }
+  if (j + 1 < text.length && text[j] == "&" && text[j + 1] >= "0" && text[j + 1] <= "9") {
+    j += 2
+  }
+  return text.slice(0, j)
+}
+
+function pipeline(mut w: Walk, mut r: total.Reading, closer: string | null, outer: reading.Stage[]): int[] uses random {
+  const text = w.source
+  let made: int[] = []
+  r.pipelineSizes.push(1)
+  const pipelineAt = r.pipelineSizes.length - 1
+  const begun = w.at
+  let stage = 0
+  let lone: PsValue | null = null
+  let givenName = ""
+  let givenOp = ""
+  let given = false
+  let before: string | null = null
+  while (true) {
+    const stages = outer.concat([{ pipeline: pipelineAt, stage }])
+    const start = w.at
+    let tokens: PsToken[] = []
+    let redirects: reading.ReadRedirect[] = []
+    while (true) {
+      blank(w, false)
+      if (w.at >= text.length) {
+        break
+      }
+      const ch = text[w.at]
+      if (ch == "\n" || ch == ";" || ch == "|" || (closer != null && ch == closer) || ch == ")" || ch == "}") {
+        break
+      }
+      if (ch == "&" && (charAt(text, w.at + 1) == "&" || (tokens.length > 0 && valueOf(tokens).words.length > 0))) {
+        break
+      }
+      const redirect = redirectAt(text.slice(w.at, w.at + 5 < text.length ? w.at + 5 : text.length))
+      if (redirect != "") {
+        w.at += redirect.length
+        if (redirect.includes("&")) {
+          continue
+        }
+        blank(w, false)
+        const target = token(w, r, stages)
+        if (target != null) {
+          redirects.push({ op: "0123456789*".includes(redirect[0]) ? redirect.slice(1) : redirect, target: target.value })
+        }
+        continue
+      }
+      const keptGates = w.gates
+      const previous = w.previous
+      if (previous != null && asksSuccess(r, tokens)) {
+        w.gates = keptGates.concat([previous])
+      }
+      const one = token(w, r, stages)
+      w.gates = keptGates
+      if (one == null) {
+        break
+      }
+      tokens.push(one)
+    }
+    const background = charAt(text, w.at) == "&" && charAt(text, w.at + 1) != "&"
+    const valued = valueOf(tokens)
+    let words = valued.words
+    const assigned = valued.assigned
+    if (!assigned && words.length > 2 && words[0].bare && regex.test(PS_LOOP_VARIABLE, words[0].value) && words[1].bare && words[1].value.toLowerCase() == "in") {
+      words = words.slice(2)
+    }
+    const called = words.length > 0 && words[0].bare && (words[0].value == "&" || words[0].value == ".")
+    if (called) {
+      words = words.slice(1)
+    }
+    if (stage == 0) {
+      lone = called || redirects.length > 0 || background || w.frame.cmd ? null : literal(w, words)
+      given = false
+      if (assigned && !w.frame.cmd) {
+        const said = text.slice(start, w.at).trimStart()
+        const m = regex.find(PS_GIVEN, said, 0)
+        if (m != null) {
+          given = true
+          givenName = (groupText(said, m, 1) ?? "").toLowerCase()
+          givenOp = groupText(said, m, 2) ?? ""
+        }
+      }
+      if (assigned && !given && lone != null && tokens.length > 1 && tokens[1].bare && tokens[1].value == "=") {
+        w.entries.push({ key: tokens[0].value, value: lone.value })
+      }
+    }
+    const first: PsToken[] = words.length > 0 ? [words[0]] : []
+    const worded = (w.typed || assigned) && first.length > 0 && !first[0].bare && (words.length == 1 || first[0].text.endsWith(",") || (words[1].bare && psOperator(words[1].value)))
+    const value = !w.frame.cmd && !called && (worded || (words.length == 1 && words[0].value == reading.UNREAD_PART && words[0].inner.length == 0))
+    let argv: string[] = []
+    let inner: int[][] = []
+    let second: string[] = []
+    let secondInner: int[][] = []
+    let written: string[] = []
+    let secondWritten: string[] = []
+    let varied = false
+    const unlisted: PsToken[] = []
+    const listed = value ? unlisted : words
+    for (let at = 0; at < listed.length; at += 1) {
+      const word = listed[at]
+      const parts = word.bare && word.value.includes(",") && !word.value.includes(reading.UNREAD_PART) ? word.value.split(",").filter(one => one != "") : [word.value]
+      const swapped = !w.frame.cmd && (at > 0 || called) ? (word.other ?? kept(w, word)) : null
+      let splatted: PsEntry[] | null = null
+      if (!w.frame.cmd && at > 0 && word.bare) {
+        const m = regex.find(PS_SPLAT, word.value, 0)
+        splatted = w.tables.get(m == null ? "" : (groupText(word.value, m, 1) ?? "").toLowerCase())
+      }
+      if (swapped != null || splatted != null) {
+        varied = true
+      }
+      for (const one of parts) {
+        argv.push(one)
+        inner.push(word.inner)
+        written.push(parts.length == 1 ? word.text : one)
+      }
+      let alternates: string[] = parts
+      if (splatted != null) {
+        alternates = []
+        for (const entry of splatted) {
+          alternates.push(`-${entry.key}`, entry.value)
+        }
+      } else if (swapped != null) {
+        alternates = [swapped]
+      }
+      for (const one of alternates) {
+        second.push(one)
+        secondInner.push(word.inner)
+        secondWritten.push(word.text)
+      }
+    }
+    const both = varied && layers.moveOf(second, "powershell") == null
+    if (argv.length > 0 || redirects.length > 0) {
+      for (let pass = 0; pass < (both ? 2 : 1); pass += 1) {
+        const index = total.push(r, { argv: pass == 0 ? argv : second, env: [], redirects, text: text.slice(start, w.at).trim(), line: lineAt(w, start), cwd: r.cwd, background: background || w.frame.background, stages, input: null, inner: pass == 0 ? inner : secondInner, inputInner: [], body: w.frame.body, dialect: "powershell", around: w.frame.around, gates: w.gates.length > 0 ? w.gates : null, maybes: w.maybes.length > 0 ? w.maybes : null, substituted: false, called: called ? (words.length > 0 && words[0].text.startsWith("{") ? "block" : "name") : null, handed: before })
+        made.push(index)
+        r.commands[index].written = pass == 0 ? written : secondWritten
+      }
+    }
+    if (stage == 0 && given) {
+      const table = givenOp == "=" && words.length == 1 ? words[0].table : null
+      if (table == null) {
+        w.tables.delete(givenName)
+      } else {
+        w.tables.set(givenName, table)
+      }
+    }
+    before = !w.frame.cmd && !called && redirects.length == 0 && words.length == 1 && !words[0].bare && !words[0].value.includes(reading.UNREAD_PART) ? words[0].value : null
+    if (charAt(text, w.at) == "|" && charAt(text, w.at + 1) != "|") {
+      w.at += 1
+      stage += 1
+      blank(w, true)
+      continue
+    }
+    break
+  }
+  r.pipelineSizes[pipelineAt] = stage + 1
+  w.said = stage == 0 && lone != null && lone.sure ? lone.value : null
+  w.maybe = stage == 0 && lone != null && !lone.sure ? lone.value : null
+  if (given) {
+    if (stage == 0 && givenOp == "=" && lone != null) {
+      w.values.set(givenName, lone.value)
+    } else {
+      w.values.delete(givenName)
+    }
+  }
+  const wholeText = text.slice(begun, w.at).trim()
+  for (const index of made) {
+    if (index < r.commands.length && r.commands[index].around == null && stage > 0) {
+      r.commands[index].around = wholeText
+    }
+  }
+  return made
+}
+
+function token(mut w: Walk, mut r: total.Reading, stages: reading.Stage[]): PsToken | null uses random {
+  const text = w.source
+  const start = w.at
+  let value = ""
+  let bare = true
+  let inner: int[] = []
+  let swapAt: int[] = []
+  let swapWith: string[] = []
+  let table: PsEntry[] | null = null
+  while (w.at < text.length) {
+    const ch = text[w.at]
+    if (ch == " " || ch == "\t" || ch == "\r" || ch == "\n" || ch == ";" || ch == "|" || ch == ")" || ch == "}") {
+      break
+    }
+    if (ch == "&") {
+      if (w.at == start) {
+        value += ch
+        w.at += 1
+      }
+      break
+    }
+    if (ch == ">" && w.at > start) {
+      break
+    }
+    if (ch == "@" && (charAt(text, w.at + 1) == "'" || charAt(text, w.at + 1) == "\"") && charAt(text, w.at + 2) == "\n") {
+      const quote = text[w.at + 1]
+      const end = text.indexOf(`\n${quote}@`, w.at + 2)
+      value += end < 0 ? text.slice(w.at + 3) : text.slice(w.at + 3, end)
+      w.at = end < 0 ? text.length : end + 3
+      bare = false
+      continue
+    }
+    if (ch == "'") {
+      bare = false
+      w.at += 1
+      while (w.at < text.length) {
+        if (text[w.at] != "'") {
+          value += text[w.at]
+        } else if (charAt(text, w.at + 1) == "'") {
+          value += "'"
+          w.at += 1
+        } else {
+          break
+        }
+        w.at += 1
+      }
+      w.at += 1
+      continue
+    }
+    if (ch == "\"") {
+      bare = false
+      w.at += 1
+      while (w.at < text.length) {
+        const c = text[w.at]
+        if (c == "`" && w.at + 1 < text.length) {
+          w.at += 1
+          const escaped = text[w.at]
+          if (escaped == "n") {
+            value += "\n"
+          } else if (escaped == "t") {
+            value += "\t"
+          } else if (escaped != "0") {
+            value += escaped
+          }
+        } else if (c == "\"") {
+          if (charAt(text, w.at + 1) != "\"") {
+            break
+          }
+          value += "\""
+          w.at += 1
+        } else if (c == "\$" && charAt(text, w.at + 1) == "(") {
+          w.at += 2
+          inner = inner.concat(group(w, r, ")", [], w.typed))
+          w.at -= 1
+          value += reading.UNREAD_PART
+        } else {
+          value += c
+        }
+        w.at += 1
+      }
+      w.at += 1
+      continue
+    }
+    if (ch == "`" && w.at + 1 < text.length) {
+      value += text[w.at + 1] == "\n" ? "" : text[w.at + 1]
+      w.at += 2
+      continue
+    }
+    if (ch == "(" && bare && statementHead(value)) {
+      break
+    }
+    if (ch == "(" || ((ch == "\$" || ch == "@") && charAt(text, w.at + 1) == "(")) {
+      if (ch == "(" && value != "" && (wordChar(value[value.length - 1]) || value.endsWith("]"))) {
+        if (!PS_VALUE_START.includes(text[start])) {
+          break
+        }
+        const open = w.at
+        w.at += 1
+        inner = inner.concat(value.endsWith("]") ? group(w, r, ")", [], !w.frame.cmd) : handed(w, r, stages))
+        const made = value.toLowerCase() == "[scriptblock]::create" && w.parts.length == 1 && !w.parts[0].bare && !w.parts[0].value.includes(reading.UNREAD_PART) ? w.parts[0].value : null
+        if (made != null && !w.frame.cmd) {
+          const from = total.push(r, { argv: [], env: [], redirects: [], text: text.slice(start, w.at), line: lineAt(w, start), cwd: r.cwd, background: w.frame.background, stages, input: null, inner: [], inputInner: [], body: w.frame.body, dialect: "powershell", around: w.frame.around, gates: null, maybes: null, substituted: false, called: null, handed: null })
+          r.pending.push({ text: made, dialect: "powershell", from })
+          inner.push(from)
+        }
+        value += text.slice(open, w.at)
+        continue
+      }
+      w.at += ch == "(" ? 1 : 2
+      inner = inner.concat(group(w, r, ")", [], !w.frame.cmd))
+      const said = w.said
+      if (said == null) {
+        const maybe = w.maybe
+        if (maybe != null) {
+          swapAt.push(value.length)
+          swapWith.push(maybe)
+        }
+        value += reading.UNREAD_PART
+      } else {
+        value += said
+        bare = false
+      }
+      continue
+    }
+    if (ch == "{" && w.at > start && text[w.at - 1] == "\$" && charAt(text, w.at - 2) != "`") {
+      const window = text.slice(w.at, w.at + 160 < text.length ? w.at + 160 : text.length)
+      const named = regex.find(PS_BRACED_NAME, window, 0)
+      if (named != null) {
+        w.at += named.end
+        const next = charAt(text, w.at)
+        value += next != "" && (wordChar(next) || next == ":") ? window.slice(0, named.end) : (groupText(window, named, 1) ?? "")
+        continue
+      }
+    }
+    if (ch == "{" || (ch == "@" && charAt(text, w.at + 1) == "{")) {
+      const outerEntries = w.entries
+      w.entries = []
+      w.at += ch == "{" ? 1 : 2
+      inner = inner.concat(group(w, r, "}", stages, w.typed))
+      if (ch == "@" && value == "") {
+        table = w.entries
+      }
+      w.entries = outerEntries
+      value += reading.UNREAD_PART
+      continue
+    }
+    value += ch
+    w.at += 1
+  }
+  if (w.at == start) {
+    return null
+  }
+  let other: string | null = null
+  if (swapAt.length > 0) {
+    let swapped = value
+    for (let i = swapAt.length - 1; i >= 0; i -= 1) {
+      swapped = swapped.slice(0, swapAt[i]) + swapWith[i] + swapped.slice(swapAt[i] + reading.UNREAD_PART.length)
+    }
+    other = swapped
+  }
+  return { value, text: text.slice(start, w.at), inner, bare, other, table: value == reading.UNREAD_PART ? table : null }
+}

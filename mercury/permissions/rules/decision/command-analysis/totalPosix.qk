@@ -1,0 +1,942 @@
+const PASSTHROUGH = ["cat", "tee"]
+const READING_CAP = 8
+const WORD_KINDS = ["word", "number", "raw_string", "string", "concatenation", "ansi_c_string", "translated_string", "simple_expansion", "expansion", "command_substitution", "process_substitution", "arithmetic_expansion", "brace_expression"]
+const WRITE_KEEPERS = ["file_redirect", "heredoc_redirect", "herestring_redirect"]
+const COVERED_IN_EXPANSION = ["command_substitution", "process_substitution", "regex", "string", "translated_string", "expansion"]
+const BRACE_CAP = 64
+const LEAD_BREAKS = " \t\n\r\u{b}\u{c};&|(=:"
+
+type Words = { values: string[], inner: int[] }
+
+type ExpandedWord = { values: string[], written: string, inner: int[] }
+
+type BraceToken = { kind: string, word: ExpandedWord }
+
+type Expansion = { words: ExpandedWord[] | null, next: int }
+
+type Assigned = { name: string, values: string[] }
+
+type Late = { held: bashParser.TsNode[], frame: total.Frame, done: bool, redirects: reading.ReadRedirect[], inputInner: int[] }
+
+type Walk = { source: string, inDoubleQuotes: int, late: Map<string, Late> }
+
+type Span = { start: int, end: int }
+
+function newWalk(source: string): Walk {
+  return { source, inDoubleQuotes: 0, late: new Map() }
+}
+
+function unescapeBackslashes(text: string): string {
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    if (text[i] == "\\" && i + 1 < text.length) {
+      if (text[i + 1] != "\n") {
+        out += text[i + 1]
+      }
+      i += 2
+      continue
+    }
+    out += text[i]
+    i += 1
+  }
+  return out
+}
+
+function unescapeInQuotes(text: string): string {
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    if (text[i] == "\\" && i + 1 < text.length && "\$`\"\\\n".includes(text[i + 1])) {
+      if (text[i + 1] != "\n") {
+        out += text[i + 1]
+      }
+      i += 2
+      continue
+    }
+    out += text[i]
+    i += 1
+  }
+  return out
+}
+
+function cross(left: string[], right: string[]): string[] {
+  let out: string[] = []
+  for (const a of left) {
+    for (const b of right) {
+      if (out.length < READING_CAP) {
+        out.push(a + b)
+      }
+    }
+  }
+  return out
+}
+
+function joinExpanded(left: ExpandedWord[], right: ExpandedWord[]): ExpandedWord[] | null {
+  let out: ExpandedWord[] = []
+  for (const a of left) {
+    for (const b of right) {
+      if (out.length >= BRACE_CAP) {
+        return null
+      }
+      out.push({ values: cross(a.values, b.values), written: a.written + b.written, inner: a.inner.concat(b.inner) })
+    }
+  }
+  return out
+}
+
+function literalWord(ch: string): ExpandedWord {
+  return { values: [ch], written: ch, inner: [] }
+}
+
+function parseSeq(tokens: BraceToken[], from: int, inBrace: bool): Expansion {
+  let acc: ExpandedWord[] | null = [{ values: [""], written: "", inner: [] }]
+  let i = from
+  while (i < tokens.length) {
+    const tok = tokens[i]
+    if (inBrace && (tok.kind == "comma" || tok.kind == "close")) {
+      break
+    }
+    if (tok.kind == "atom") {
+      if (acc != null) {
+        acc = joinExpanded(acc, [tok.word])
+      }
+      i += 1
+    } else if (tok.kind == "open") {
+      const group = parseBrace(tokens, i)
+      if (group != null) {
+        if (acc != null) {
+          const words = group.words
+          acc = words == null ? null : joinExpanded(acc, words)
+        }
+        i = group.next
+      } else {
+        if (acc != null) {
+          acc = joinExpanded(acc, [literalWord("{")])
+        }
+        i += 1
+      }
+    } else {
+      if (acc != null) {
+        acc = joinExpanded(acc, [literalWord(tok.kind == "comma" ? "," : "}")])
+      }
+      i += 1
+    }
+  }
+  return { words: acc, next: i }
+}
+
+function parseBrace(tokens: BraceToken[], openAt: int): Expansion | null {
+  let alts: Expansion[] = []
+  let i = openAt + 1
+  let commas = 0
+  while (i < tokens.length) {
+    const part = parseSeq(tokens, i, true)
+    alts.push(part)
+    i = part.next
+    if (i >= tokens.length) {
+      return null
+    }
+    if (tokens[i].kind == "comma") {
+      commas += 1
+      i += 1
+    } else if (tokens[i].kind == "close") {
+      if (commas == 0) {
+        return null
+      }
+      let out: ExpandedWord[] = []
+      for (const alt of alts) {
+        const words = alt.words
+        if (words == null) {
+          return { words: null, next: i + 1 }
+        }
+        for (const w of words) {
+          if (out.length >= BRACE_CAP) {
+            return { words: null, next: i + 1 }
+          }
+          out.push(w)
+        }
+      }
+      return { words: out, next: i + 1 }
+    }
+  }
+  return null
+}
+
+function hasBraceListCandidate(node: bashParser.TsNode): bool {
+  let open = false
+  let comma = false
+  let close = false
+  for (const child of node.children) {
+    if (child.type != "word") {
+      continue
+    }
+    const text = child.text
+    let i = 0
+    while (i < text.length) {
+      const ch = text[i]
+      if (ch == "\\") {
+        i += 2
+        continue
+      }
+      if (ch == "{") {
+        open = true
+      } else if (ch == ",") {
+        comma = true
+      } else if (ch == "}") {
+        close = true
+      }
+      i += 1
+    }
+  }
+  return open && comma && close
+}
+
+function lastOf(list: bashParser.TsNode): bashParser.TsNode {
+  for (let i = list.children.length - 1; i >= 0; i -= 1) {
+    const child = list.children[i]
+    if (child.type != "&&" && child.type != "||" && child.type != ";" && child.type != "&") {
+      return child.type == "list" ? lastOf(child) : child
+    }
+  }
+  return list
+}
+
+function nodeKey(node: bashParser.TsNode): string {
+  return `${node.type}@${node.startIndex}-${node.endIndex}`
+}
+
+function lineOf(w: Walk, node: bashParser.TsNode, frame: total.Frame): int {
+  let line = frame.line
+  for (let i = 0; i < node.startIndex && i < w.source.length; i += 1) {
+    if (w.source[i] == "\n") {
+      line += 1
+    }
+  }
+  return line
+}
+
+function children(mut w: Walk, mut r: total.Reading, parent: bashParser.TsNode, frame: total.Frame) uses random {
+  for (let i = 0; i < parent.children.length; i += 1) {
+    const background = i + 1 < parent.children.length && parent.children[i + 1].type == "&"
+    visit(w, r, parent.children[i], background && !frame.background ? { ...frame, background: true } : frame)
+  }
+}
+
+function isolatedChildren(mut w: Walk, mut r: total.Reading, parent: bashParser.TsNode, frame: total.Frame) uses random {
+  const spot = total.spotOf(r)
+  children(w, r, parent, frame)
+  total.backTo(r, spot)
+}
+
+function isolatedVisit(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame) uses random {
+  const spot = total.spotOf(r)
+  visit(w, r, node, frame)
+  total.backTo(r, spot)
+}
+
+function buried(mut r: total.Reading, node: bashParser.TsNode, line: int, frame: total.Frame, quoted: bool, text: string): int[] uses random {
+  const found = scripts.buriedScripts(text, quoted)
+  if (found.length == 0) {
+    return []
+  }
+  const at = total.push(r, { argv: [], env: [], redirects: [], text: node.text, line, cwd: r.cwd, background: frame.background, stages: frame.stages, input: null, inner: [], inputInner: [], body: frame.body, dialect: frame.dialect, around: frame.around, gates: frame.gates, maybes: frame.maybes, substituted: true, called: null, handed: null })
+  for (const script of found) {
+    r.pending.push({ text: script, dialect: "posix", from: at })
+  }
+  return [at]
+}
+
+function visit(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame) uses random {
+  const key = nodeKey(node)
+  const late = w.late.get(key)
+  if (late != null && !late.done) {
+    let ran = late
+    ran.done = true
+    for (const held of late.held) {
+      redirect(w, r, held, late.frame, ran.redirects, ran.inputInner)
+    }
+    w.late.set(key, ran)
+  }
+  posixNode(w, r, node, frame)
+}
+
+function valueChild(node: bashParser.TsNode): bashParser.TsNode[] {
+  for (const child of node.children) {
+    if (child.type != "variable_name" && child.type != "=" && child.type != "+=") {
+      return [child]
+    }
+  }
+  return []
+}
+
+function assignment(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame): Assigned | null uses random {
+  const nameNode = exactWords.childOfKind(node, "variable_name")
+  const value = valueChild(node)
+  const values = value.length == 0 ? [""] : word(w, r, value[0], frame).values
+  if (nameNode == null) {
+    return null
+  }
+  total.assign(r, nameNode.text, values)
+  return { name: nameNode.text, values }
+}
+
+function loop(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame) uses random {
+  const nameNode = exactWords.childOfKind(node, "variable_name")
+  let items: string[] = []
+  for (const child of node.children) {
+    if (child.type == "do_group") {
+      if (nameNode != null) {
+        r.scope.set(nameNode.text, items.length > 0 ? items.slice(0, READING_CAP) : [`\$${nameNode.text}`])
+      }
+      const inside = total.maybe(r, frame)
+      children(w, r, child, inside)
+    } else if (WORD_KINDS.includes(child.type)) {
+      for (const item of expandWord(w, r, child, frame)) {
+        items = items.concat(item.values)
+      }
+    }
+  }
+}
+
+function pwdFlags(word: string): bool {
+  return word.length >= 2 && word[0] == "-" && word.slice(1).split("").every(c => c == "L" || c == "P")
+}
+
+function userPrintedBy(r: total.Reading, inner: int[]): string | null {
+  if (inner.length != 1) {
+    return null
+  }
+  const at = inner[0]
+  const argv = at >= 0 && at < r.commands.length ? r.commands[at].argv : []
+  const program = layers.programOf(argv.length > 0 ? argv[0] : "")
+  if (program == "pwd" && argv.slice(1).every(pwdFlags)) {
+    return at >= 0 && at < r.commands.length ? r.commands[at].cwd : null
+  }
+  if ((program == "whoami" || program == "logname") && argv.length == 1) {
+    return r.world.user
+  }
+  if (program != "id") {
+    return null
+  }
+  const flags = argv.slice(1).join("")
+  if (flags == "-un" || flags == "-nu" || flags == "-u-n" || flags == "-n-u") {
+    return r.world.user
+  }
+  return flags == "-u" || flags == "-ru" || flags == "-ur" ? r.world.uid : null
+}
+
+function redirect(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame, mut redirects: reading.ReadRedirect[], mut inputInner: int[]) uses random {
+  let op = ""
+  for (const child of node.children) {
+    if (child.type == "file_descriptor") {
+      continue
+    }
+    if (op == "") {
+      op = child.type
+      continue
+    }
+    const read = word(w, r, child, frame)
+    if (child.type == "process_substitution") {
+      if (op == "<") {
+        inputInner = inputInner.concat(read.inner)
+      }
+      continue
+    }
+    for (const target of read.values) {
+      redirects.push({ op, target })
+    }
+  }
+}
+
+function command(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame, redirects: reading.ReadRedirect[], input: string | null, inputInner: int[]): int uses random {
+  let words: Words[] = []
+  let written: string[] = []
+  let env: reading.EnvVar[] = []
+  let own = redirects
+  let ownInner = inputInner
+  let text = input
+  for (const child of node.children) {
+    if (child.type == "variable_assignment") {
+      const nameNode = exactWords.childOfKind(child, "variable_name")
+      const value = valueChild(child)
+      if (nameNode != null) {
+        let given = ""
+        if (value.length > 0) {
+          const read = word(w, r, value[0], frame)
+          given = read.values.length > 0 ? read.values[0] : ""
+        }
+        env.push({ name: nameNode.text, value: given })
+      }
+    } else if (child.type == "command_name") {
+      const target = child.children.length > 0 ? child.children[0] : child
+      for (const item of expandWord(w, r, target, frame)) {
+        words.push({ values: item.values, inner: item.inner })
+        written.push(item.written)
+      }
+    } else if (child.type == "file_redirect") {
+      redirect(w, r, child, frame, own, ownInner)
+    } else if (child.type == "herestring_redirect") {
+      for (const part of child.children) {
+        if (part.type != "<<<" && part.type != "file_descriptor") {
+          const read = word(w, r, part, frame)
+          text = read.values.length > 0 ? read.values[0] : null
+          break
+        }
+      }
+    } else if (WORD_KINDS.includes(child.type)) {
+      for (const item of expandWord(w, r, child, frame)) {
+        words.push({ values: item.values, inner: item.inner })
+        written.push(item.written)
+      }
+    } else {
+      visit(w, r, child, frame)
+    }
+  }
+  let readings = 1
+  for (const one of words) {
+    if (one.values.length > readings) {
+      readings = one.values.length
+    }
+  }
+  if (readings > READING_CAP) {
+    readings = READING_CAP
+  }
+  let first = -1
+  for (let k = 0; k < readings; k += 1) {
+    let argv: string[] = []
+    for (const one of words) {
+      const at = k < one.values.length - 1 ? k : one.values.length - 1
+      argv.push(at >= 0 ? one.values[at] : "")
+    }
+    const index = total.push(r, { argv, env, redirects: own, text: node.text, line: lineOf(w, node, frame), cwd: r.cwd, background: frame.background, stages: frame.stages, input: text, inner: words.map(one => one.inner), inputInner: ownInner, body: frame.body, dialect: frame.dialect, around: frame.around, gates: frame.gates, maybes: frame.maybes, substituted: frame.substituted, called: null, handed: null })
+    r.commands[index].written = written
+    if (first < 0) {
+      first = index
+    }
+  }
+  return first
+}
+
+function heredocExpands(node: bashParser.TsNode): bool {
+  const start = exactWords.childOfKind(node, "heredoc_start")
+  const text = start == null ? "" : start.text
+  return !text.includes("'") && !text.includes("\"") && !text.includes("\\")
+}
+
+function emptyAt(r: total.Reading, node: bashParser.TsNode, line: int, frame: total.Frame, stages: reading.Stage[], redirects: reading.ReadRedirect[], input: string | null, inputInner: int[]): reading.ReadCommand {
+  return { argv: [], env: [], redirects, text: node.text, line, cwd: r.cwd, background: frame.background, stages, input, inner: [], inputInner, body: frame.body, dialect: frame.dialect, around: frame.around, gates: null, maybes: null, substituted: false, called: null, handed: null }
+}
+
+function redirected(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, outer: total.Frame) uses random {
+  const frame = outer.around == null ? { ...outer, around: node.text } : outer
+  let redirects: reading.ReadRedirect[] = []
+  let inputInner: int[] = []
+  let input: string | null = null
+  let body: bashParser.TsNode[] = []
+  let continuations: bashParser.TsNode[] = []
+  let held: bashParser.TsNode[] = []
+  for (const child of node.children) {
+    if (child.type == "file_redirect") {
+      if (body.length > 0 && body[0].type == "list") {
+        held.push(child)
+      } else {
+        redirect(w, r, child, frame, redirects, inputInner)
+      }
+    } else if (child.type == "herestring_redirect") {
+      for (const part of child.children) {
+        if (part.type != "<<<" && part.type != "file_descriptor") {
+          const read = word(w, r, part, frame)
+          input = read.values.length > 0 ? read.values[0] : null
+          break
+        }
+      }
+    } else if (child.type == "heredoc_redirect") {
+      const expands = heredocExpands(child)
+      for (const part of child.children) {
+        if (part.type == "heredoc_body") {
+          input = part.text
+          children(w, r, part, frame)
+          if (expands) {
+            const leaves = part.children.length == 0 ? [part] : part.children.filter(piece => piece.type == "heredoc_content")
+            for (const leaf of leaves) {
+              buried(r, leaf, lineOf(w, leaf, frame), frame, false, leaf.text)
+            }
+          }
+        } else if (part.type == "file_redirect") {
+          if (body.length > 0 && body[0].type == "list") {
+            held.push(part)
+          } else {
+            redirect(w, r, part, frame, redirects, inputInner)
+          }
+        } else if (!["<<", "<<-", "heredoc_start", "heredoc_end", "file_descriptor"].includes(part.type)) {
+          continuations.push(part)
+        }
+      }
+    } else if (!WRITE_KEEPERS.includes(child.type) && body.length == 0) {
+      body.push(child)
+    } else {
+      visit(w, r, child, frame)
+    }
+  }
+  let pipedAt = -1
+  for (let i = 0; i < continuations.length; i += 1) {
+    if (pipedAt < 0 && continuations[i].type == "pipeline") {
+      pipedAt = i
+    }
+  }
+  let pipeline = -1
+  if (pipedAt >= 0) {
+    r.pipelineSizes.push(1 + continuations[pipedAt].children.filter(part => part.type != "|" && part.type != "|&").length)
+    pipeline = r.pipelineSizes.length - 1
+  }
+  const inside = pipeline < 0 ? frame : { ...frame, stages: frame.stages.concat([{ pipeline, stage: 0 }]) }
+  const before = r.commands.length
+  if (body.length == 0) {
+    total.push(r, emptyAt(r, node, lineOf(w, node, frame), frame, inside.stages, redirects, input, inputInner))
+  } else if (body[0].type == "command") {
+    command(w, r, body[0], inside, redirects, input, inputInner)
+  } else {
+    let ownerKey = ""
+    if (held.length > 0) {
+      ownerKey = nodeKey(lastOf(body[0]))
+      w.late.set(ownerKey, { held, frame, done: false, redirects: [], inputInner: [] })
+    }
+    visit(w, r, body[0], inside)
+    const at = r.commands.length - 1
+    if (ownerKey != "") {
+      const late = w.late.get(ownerKey)
+      w.late.delete(ownerKey)
+      if (late != null && late.done) {
+        redirects = redirects.concat(late.redirects)
+        inputInner = inputInner.concat(late.inputInner)
+      } else {
+        for (const part of held) {
+          redirect(w, r, part, frame, redirects, inputInner)
+        }
+      }
+    }
+    if (at >= before && at < r.commands.length) {
+      let last = r.commands[at]
+      last.redirects = last.redirects.concat(redirects)
+      if (last.input == null) {
+        last.input = input
+      }
+      last.inputInner = last.inputInner.concat(inputInner)
+      r.commands[at] = last
+      for (const script of scripts.nestedScripts(last, at, r.commands)) {
+        if (input != null && script.text == input) {
+          r.pending.push(script)
+        }
+      }
+    } else {
+      total.push(r, emptyAt(r, node, lineOf(w, node, frame), frame, inside.stages, redirects, input, inputInner))
+    }
+  }
+  for (let i = 0; i < continuations.length; i += 1) {
+    const part = continuations[i]
+    if (i != pipedAt || pipeline < 0) {
+      visit(w, r, part, frame)
+      continue
+    }
+    let stage = 0
+    for (const member of part.children) {
+      if (member.type == "|" || member.type == "|&") {
+        continue
+      }
+      stage += 1
+      isolatedVisit(w, r, member, { ...frame, stages: frame.stages.concat([{ pipeline, stage }]) })
+    }
+    feed(r, pipeline, stage + 1)
+  }
+}
+
+function pipelineOf(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, outer: total.Frame) uses random {
+  const frame = outer.around == null ? { ...outer, around: node.text } : outer
+  const members = node.children.filter(child => child.type != "|" && child.type != "|&")
+  r.pipelineSizes.push(members.length)
+  const pipeline = r.pipelineSizes.length - 1
+  for (let stage = 0; stage < members.length; stage += 1) {
+    isolatedVisit(w, r, members[stage], { ...frame, stages: frame.stages.concat([{ pipeline, stage }]) })
+  }
+  feed(r, pipeline, members.length)
+}
+
+function lastLayerOf(argv: string[]): reading.Layer[] {
+  const found = layers.layersOf(argv, null)
+  return found.length == 0 ? [] : [found[found.length - 1]]
+}
+
+function feed(mut r: total.Reading, pipeline: int, size: int) {
+  for (let stage = 1; stage < size; stage += 1) {
+    const at = r.stageHeads.get(`${pipeline}:${stage}`)
+    if (at == null || at >= r.commands.length || r.commands[at].input != null) {
+      continue
+    }
+    const reader = r.commands[at]
+    if (!layers.layersOf(reader.argv, null).some(layer => scripts.POSIX_SHELLS.includes(layer.program) && scripts.readsStdin(layer.argv))) {
+      continue
+    }
+    for (let earlier = stage - 1; earlier >= 0; earlier -= 1) {
+      const head = r.stageHeads.get(`${pipeline}:${earlier}`)
+      if (head == null || head >= r.commands.length) {
+        break
+      }
+      const writer = r.commands[head]
+      const last = lastLayerOf(writer.argv)
+      if (last.length == 0) {
+        break
+      }
+      const writerInput = writer.input
+      if (PASSTHROUGH.includes(last[0].program) && writerInput != null) {
+        r.pending.push({ text: writerInput, dialect: "posix", from: at })
+        break
+      }
+      const printed = scripts.printedBy(r.commands, head)
+      if (printed != null) {
+        r.pending.push({ text: printed, dialect: "posix", from: at })
+        break
+      }
+      if (!PASSTHROUGH.includes(last[0].program)) {
+        break
+      }
+    }
+  }
+}
+
+function firstIndexOf(node: bashParser.TsNode, kind: string): int {
+  for (let i = 0; i < node.children.length; i += 1) {
+    if (node.children[i].type == kind) {
+      return i
+    }
+  }
+  return -1
+}
+
+function posixNode(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame) uses random {
+  switch (node.type) {
+    case "command":
+      command(w, r, node, frame, [], null, [])
+    case "pipeline":
+      pipelineOf(w, r, node, frame)
+    case "redirected_statement":
+      redirected(w, r, node, frame)
+    case "subshell":
+      isolatedChildren(w, r, node, frame)
+    case "command_substitution", "process_substitution":
+      isolatedChildren(w, r, node, { ...frame, substituted: true })
+    case "if_statement": {
+      let body: total.Frame[] = []
+      for (let at = 0; at < node.children.length; at += 1) {
+        const child = node.children[at]
+        if (child.type == "then") {
+          body = [total.maybe(r, frame)]
+          continue
+        }
+        let base = body.length > 0 ? body[0] : frame
+        if (child.type == "elif_clause" || child.type == "else_clause") {
+          base = total.maybe(r, frame)
+        }
+        const background = at + 1 < node.children.length && node.children[at + 1].type == "&"
+        visit(w, r, child, background && !base.background ? { ...base, background: true } : base)
+      }
+    }
+    case "do_group", "case_item": {
+      const inside = total.maybe(r, frame)
+      children(w, r, node, inside)
+    }
+    case "list": {
+      const joined = firstIndexOf(node, "&&")
+      const either = firstIndexOf(node, "||")
+      if (joined <= 0 && either > 0) {
+        for (const child of node.children.slice(0, either)) {
+          visit(w, r, child, frame)
+        }
+        const right = total.maybe(r, frame)
+        for (const child of node.children.slice(either + 1)) {
+          visit(w, r, child, right)
+        }
+        return
+      }
+      if (joined <= 0) {
+        children(w, r, node, frame)
+        return
+      }
+      const from = r.commands.length
+      for (const child of node.children.slice(0, joined)) {
+        visit(w, r, child, frame)
+      }
+      const gate = [from, r.commands.length]
+      for (const child of node.children.slice(joined + 1)) {
+        visit(w, r, child, { ...frame, gates: (frame.gates ?? []).concat([gate]) })
+      }
+    }
+    case "for_statement":
+      loop(w, r, node, frame)
+    case "function_definition": {
+      const nameNode = exactWords.childOfKind(node, "word")
+      let block: bashParser.TsNode[] = []
+      for (const child of node.children) {
+        if (block.length == 0 && (child.type == "compound_statement" || child.type == "subshell")) {
+          block.push(child)
+        }
+      }
+      if (nameNode != null && block.length > 0) {
+        r.functions.set(nameNode.text, block[0].text)
+      }
+      const from = r.commands.length
+      isolatedChildren(w, r, node, { ...frame, body: nameNode == null ? frame.body : nameNode.text, background: false, stages: [] })
+      if (nameNode != null && block.length > 0) {
+        total.define(r, nameNode.text, block[0], w.source, from)
+      }
+    }
+    case "variable_assignment":
+      assignment(w, r, node, frame)
+    case "regex":
+      buried(r, node, lineOf(w, node, frame), frame, true, node.text)
+    case "declaration_command": {
+      for (const child of node.children) {
+        if (child.type != "variable_assignment") {
+          visit(w, r, child, frame)
+          continue
+        }
+        const assigned = assignment(w, r, child, frame)
+        if (assigned != null && node.children.length > 0 && node.children[0].type == "export") {
+          r.exported.set(assigned.name, assigned.values)
+        }
+      }
+    }
+    case "ERROR": {
+      total.markUnread(r, "the shell parser found incomplete or invalid syntax in it", w.source)
+      children(w, r, node, frame)
+    }
+    default: {
+      if (WORD_KINDS.includes(node.type)) {
+        word(w, r, node, frame)
+        return
+      }
+      children(w, r, node, frame)
+    }
+  }
+}
+
+function leadsWord(w: Walk, node: bashParser.TsNode): bool {
+  return node.startIndex == 0 || (node.startIndex - 1 < w.source.length && LEAD_BREAKS.includes(w.source[node.startIndex - 1]))
+}
+
+function tildePlus(text: string): bool {
+  return text.startsWith("~+") && (text.length == 2 || text[2] == "/")
+}
+
+function word(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame): Words uses random {
+  switch (node.type) {
+    case "word": {
+      const text = unescapeBackslashes(node.text)
+      const stands = r.cwd
+      if (stands != null && leadsWord(w, node) && tildePlus(node.text)) {
+        return { values: [stands + text.slice(2)], inner: [] }
+      }
+      return { values: [text], inner: [] }
+    }
+    case "raw_string":
+      return { values: [node.text.slice(1, node.text.length - 1)], inner: [] }
+    case "ansi_c_string":
+      return { values: [scripts.ansiC(node.text.slice(2, node.text.length - 1))], inner: [] }
+    case "simple_expansion", "expansion":
+      return variable(w, r, node, frame)
+    case "command_substitution", "process_substitution": {
+      const before = r.commands.length
+      const saved = w.inDoubleQuotes
+      w.inDoubleQuotes = 0
+      visit(w, r, node, frame)
+      w.inDoubleQuotes = saved
+      let inner: int[] = []
+      for (let i = before; i < r.commands.length; i += 1) {
+        inner.push(i)
+      }
+      const named = node.type == "command_substitution" ? userPrintedBy(r, inner) : null
+      return { values: [named ?? reading.UNREAD_PART], inner }
+    }
+    case "arithmetic_expansion": {
+      children(w, r, node, frame)
+      return { values: [reading.UNREAD_PART], inner: [] }
+    }
+    case "string", "translated_string": {
+      let values = [""]
+      let inner: int[] = []
+      let cursor = -1
+      w.inDoubleQuotes += 1
+      for (const child of node.children) {
+        if (cursor >= 0 && child.startIndex > cursor) {
+          values = cross(values, [unescapeInQuotes(w.source.slice(cursor, child.startIndex))])
+        }
+        cursor = child.endIndex
+        if (child.type == "\"" || child.type == "\$\"") {
+          continue
+        }
+        if (child.type == "string_content") {
+          values = cross(values, [unescapeInQuotes(child.text)])
+          continue
+        }
+        if (WORD_KINDS.includes(child.type)) {
+          const part = word(w, r, child, frame)
+          values = cross(values, part.values)
+          inner = inner.concat(part.inner)
+        } else {
+          values = cross(values, [child.text])
+        }
+      }
+      w.inDoubleQuotes -= 1
+      return { values, inner }
+    }
+    case "concatenation": {
+      let values = [""]
+      let inner: int[] = []
+      for (const child of node.children) {
+        const part = word(w, r, child, frame)
+        values = cross(values, part.values)
+        inner = inner.concat(part.inner)
+      }
+      return { values, inner }
+    }
+    default: {
+      children(w, r, node, frame)
+      return { values: [node.text], inner: [] }
+    }
+  }
+}
+
+function within(mut w: Walk, mut r: total.Reading, part: bashParser.TsNode, frame: total.Frame, mut inner: int[]) uses random {
+  for (const child of part.children) {
+    if (child.type == "regex") {
+      inner = inner.concat(buried(r, child, lineOf(w, child, frame), frame, true, child.text))
+    } else if (WORD_KINDS.includes(child.type)) {
+      inner = inner.concat(word(w, r, child, frame).inner)
+    } else {
+      within(w, r, child, frame, inner)
+    }
+  }
+}
+
+function markCovered(w: Walk, part: bashParser.TsNode, mut covered: Span[]) {
+  for (const child of part.children) {
+    if (COVERED_IN_EXPANSION.includes(child.type) || (child.type == "raw_string" && w.inDoubleQuotes == 0)) {
+      let at = covered.length
+      while (at > 0 && covered[at - 1].start > child.startIndex) {
+        at -= 1
+      }
+      covered = covered.slice(0, at).concat([{ start: child.startIndex, end: child.endIndex }], covered.slice(at))
+    } else {
+      markCovered(w, child, covered)
+    }
+  }
+}
+
+function variable(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame): Words uses random {
+  const nameNode = exactWords.childOfKind(node, "variable_name") ?? exactWords.childOfKind(node, "special_variable_name")
+  let inner: int[] = []
+  within(w, r, node, frame, inner)
+  if (node.type == "expansion" && (node.text.includes("`") || (w.inDoubleQuotes > 0 && node.text.includes("\$(")))) {
+    let covered: Span[] = []
+    markCovered(w, node, covered)
+    let uncovered = ""
+    let cursor = node.startIndex
+    for (const span of covered) {
+      if (span.start > cursor) {
+        uncovered += w.source.slice(cursor, span.start)
+      }
+      if (span.end > cursor) {
+        uncovered += " "
+        cursor = span.end
+      }
+    }
+    if (node.endIndex > cursor) {
+      uncovered += w.source.slice(cursor, node.endIndex)
+    }
+    inner = inner.concat(buried(r, node, lineOf(w, node, frame), frame, w.inDoubleQuotes == 0, uncovered))
+  }
+  const known = nameNode == null ? null : r.scope.get(nameNode.text)
+  if (known != null && known.length > 0) {
+    let values: string[] = []
+    for (let i = known.length - 1; i >= 0; i -= 1) {
+      values.push(known[i])
+    }
+    return { values, inner }
+  }
+  const name = nameNode == null ? "" : nameNode.text
+  const cwd = r.cwd
+  if (name == "PWD" && cwd != null && (node.type == "simple_expansion" || node.text == "\${PWD}")) {
+    return { values: [cwd], inner }
+  }
+  const old = r.world.returnsTo ?? r.oldpwd
+  if (name == "OLDPWD" && old != null && (node.type == "simple_expansion" || node.text == "\${OLDPWD}")) {
+    return { values: [old], inner }
+  }
+  return { values: [node.text], inner }
+}
+
+function expandWord(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame): ExpandedWord[] uses random {
+  if (node.type != "concatenation" || !hasBraceListCandidate(node)) {
+    const part = word(w, r, node, frame)
+    return [{ values: part.values, written: node.text, inner: part.inner }]
+  }
+  let tokens: BraceToken[] = []
+  let fallbackValues = [""]
+  let fallbackInner: int[] = []
+  const stands = r.cwd
+  const blank: ExpandedWord = { values: [], written: "", inner: [] }
+  for (const child of node.children) {
+    if (child.type != "word") {
+      const part = word(w, r, child, frame)
+      fallbackValues = cross(fallbackValues, part.values)
+      fallbackInner = fallbackInner.concat(part.inner)
+      tokens.push({ kind: "atom", word: { values: part.values, written: child.text, inner: part.inner } })
+      continue
+    }
+    const raw = child.text
+    const plain = unescapeBackslashes(raw)
+    const expandedLead = stands != null && leadsWord(w, child) && tildePlus(raw)
+    fallbackValues = cross(fallbackValues, [expandedLead && stands != null ? stands + plain.slice(2) : plain])
+    let valBuf = ""
+    let rawBuf = ""
+    let start = 0
+    if (expandedLead && stands != null) {
+      valBuf = stands
+      rawBuf = "~+"
+      start = 2
+    }
+    let i = start
+    while (i < raw.length) {
+      const ch = raw[i]
+      if (ch == "\\" && i + 1 < raw.length) {
+        const next = raw[i + 1]
+        if (next != "\n") {
+          valBuf += next
+        }
+        rawBuf += `\\${next}`
+        i += 2
+        continue
+      }
+      if (ch == "{" || ch == "," || ch == "}") {
+        if (valBuf != "" || rawBuf != "") {
+          tokens.push({ kind: "atom", word: { values: [valBuf], written: rawBuf, inner: [] } })
+          valBuf = ""
+          rawBuf = ""
+        }
+        tokens.push({ kind: ch == "{" ? "open" : (ch == "," ? "comma" : "close"), word: blank })
+      } else {
+        valBuf += ch
+        rawBuf += ch
+      }
+      i += 1
+    }
+    if (valBuf != "" || rawBuf != "") {
+      tokens.push({ kind: "atom", word: { values: [valBuf], written: rawBuf, inner: [] } })
+    }
+  }
+  const expanded = parseSeq(tokens, 0, false).words
+  if (expanded != null && expanded.length > 1) {
+    return expanded
+  }
+  return [{ values: fallbackValues, written: node.text, inner: fallbackInner }]
+}

@@ -39,3 +39,12 @@ src/permissions/rules/decision/command-analysis/exactWords.ts -> mercury/permiss
 src/permissions/rules/decision/command-analysis/preCheck.ts -> mercury/permissions/rules/decision/command-analysis/preCheck.qk
 src/permissions/rules/decision/command-analysis/reading.ts -> mercury/permissions/rules/decision/command-analysis/reading.qk
 src/permissions/rules/decision/command-analysis/textReader.ts -> mercury/permissions/rules/decision/command-analysis/textReader.qk
+src/permissions/rules/decision/command-analysis/exactParse.ts -> mercury/permissions/rules/decision/command-analysis/exactParse.qk
+src/permissions/rules/decision/command-analysis/shellViews.ts -> mercury/permissions/rules/decision/command-analysis/shellViews.qk
+src/permissions/rules/decision/command-analysis/written.ts -> mercury/permissions/rules/decision/command-analysis/written.qk
+src/permissions/rules/decision/command-analysis/layers.ts -> mercury/permissions/rules/decision/command-analysis/layers.qk
+src/permissions/rules/decision/command-analysis/scripts.ts -> mercury/permissions/rules/decision/command-analysis/scripts.qk
+src/permissions/rules/decision/command-analysis/total.ts -> mercury/permissions/rules/decision/command-analysis/total.qk
+src/permissions/rules/decision/command-analysis/totalPosix.ts -> mercury/permissions/rules/decision/command-analysis/totalPosix.qk
+src/permissions/rules/decision/command-analysis/textCommands.ts -> mercury/permissions/rules/decision/command-analysis/textCommands.qk
+src/permissions/rules/decision/command-analysis/totalPowerShell.ts -> mercury/permissions/rules/decision/command-analysis/totalPowerShell.qk

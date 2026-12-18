@@ -1,0 +1,392 @@
+const PRODUCT_WRAPPERS = ["nohup", "timeout", "nice", "env", "stdbuf"]
+const PLAIN_WRAPPERS = ["time", "exec", "builtin", "noglob", "nocorrect", "unbuffer", "chronic", "setsid", "ionice", "caffeinate", "arch", "watch", "xargs"]
+const WRAPPER_NAMES = ["nohup", "timeout", "nice", "env", "stdbuf", "time", "exec", "builtin", "noglob", "nocorrect", "unbuffer", "chronic", "setsid", "ionice", "caffeinate", "arch", "watch", "xargs", "command", "coproc", "busybox", "chrt", "taskset"]
+const FIND_EXEC = ["-exec", "-execdir", "-ok", "-okdir"]
+const MOVES = ["cd", "chdir", "set-location", "sl", "pushd", "push-location", "popd", "pop-location"]
+const SAME_SHELL = ["builtin", "command", "time", "noglob", "nocorrect"]
+const MOVE_VALUED = ["path", "literalpath", "stackname", "erroraction", "warningaction", "informationaction", "progressaction", "errorvariable", "warningvariable", "informationvariable", "outvariable", "outbuffer", "pipelinevariable"]
+const MOVE_SWITCHES = ["passthru", "verbose", "debug", "usetransaction"]
+
+type Step = { words: string[], opaque: string | null }
+
+type FindParts = { roots: string[], execs: string[][] }
+
+type Move = { program: string, operands: string[] }
+
+function plainWrapperValued(program: string): string[] {
+  switch (program) {
+    case "time":
+      return ["-f", "-o", "--format", "--output"]
+    case "exec":
+      return ["-a"]
+    case "ionice":
+      return ["-c", "-n", "--class", "--classdata"]
+    case "caffeinate":
+      return ["-t", "-w"]
+    case "arch":
+      return ["-arch", "-e", "-d"]
+    case "watch":
+      return ["-n", "--interval"]
+    case "xargs":
+      return ["-n", "-L", "-I", "-P", "-s", "-E", "-d", "-a", "-J", "-R", "-S", "--max-args", "--max-lines", "--max-procs", "--max-chars", "--delimiter", "--arg-file"]
+  }
+  return []
+}
+
+function moveAlias(name: string): string | null {
+  switch (name) {
+    case "pspath", "lp":
+      return "literalpath"
+    case "ea":
+      return "erroraction"
+    case "wa":
+      return "warningaction"
+    case "infa":
+      return "informationaction"
+    case "proga":
+      return "progressaction"
+    case "ev":
+      return "errorvariable"
+    case "wv":
+      return "warningvariable"
+    case "iv":
+      return "informationvariable"
+    case "ov":
+      return "outvariable"
+    case "ob":
+      return "outbuffer"
+    case "pv":
+      return "pipelinevariable"
+    case "vb":
+      return "verbose"
+    case "db":
+      return "debug"
+    case "usetx":
+      return "usetransaction"
+  }
+  return null
+}
+
+function letter(c: string): bool {
+  return (c >= "A" && c <= "Z") || (c >= "a" && c <= "z")
+}
+
+function identifier(text: string): bool {
+  if (text == "" || !(letter(text[0]) || text[0] == "_")) {
+    return false
+  }
+  return text.split("").every(c => letter(c) || (c >= "0" && c <= "9") || c == "_")
+}
+
+function programOf(word: string): string {
+  const slash = word.lastIndexOf("/")
+  const back = word.lastIndexOf("\\")
+  const cut = slash > back ? slash : back
+  const name = (cut >= 0 ? word.slice(cut + 1) : word).toLowerCase()
+  for (const suffix of [".exe", ".com", ".cmd", ".bat"]) {
+    if (name.endsWith(suffix)) {
+      return name.slice(0, name.length - suffix.length)
+    }
+  }
+  return name
+}
+
+function wordKnown(word: string): bool {
+  return !word.includes(reading.UNREAD_PART) && !word.includes("\$") && !word.includes("`")
+}
+
+function collapseDots(path: string): string {
+  const collapsed = paths.normalize("posix", path)
+  if (collapsed == ".") {
+    return ""
+  }
+  return collapsed.length > 1 && collapsed.endsWith("/") ? collapsed.slice(0, collapsed.length - 1) : collapsed
+}
+
+function expandTilde(word: string, world: reading.ReadWorld): string {
+  if (!word.startsWith("~")) {
+    return word
+  }
+  const home = world.home
+  if (word == "~" || word.startsWith("~/")) {
+    return home == null ? word : home + word.slice(1)
+  }
+  const rest = word.slice(1)
+  const slash = rest.indexOf("/")
+  const name = slash < 0 ? rest : rest.slice(0, slash)
+  if (name == "" || !name.split("").every(c => letter(c) || (c >= "0" && c <= "9") || c == "." || c == "_" || c == "-")) {
+    return word
+  }
+  const tail = slash < 0 ? "" : rest.slice(slash)
+  if (world.ownNames.includes(name) && home != null) {
+    return `${home}${tail}`
+  }
+  return `${world.homesRoot}/${name}${tail}`
+}
+
+function driveAt(slashed: string, prefix: int): bool {
+  return slashed.length > prefix && letter(slashed[prefix]) && (slashed.length == prefix + 1 || slashed[prefix + 1] == "/")
+}
+
+function windowsSpelling(word: string): string {
+  let slashed = word.split("\\").join("/")
+  if ((slashed.startsWith("//?/") || slashed.startsWith("//./")) && slashed.length > 5 && letter(slashed[4]) && slashed[5] == ":") {
+    slashed = slashed.slice(4)
+  }
+  let matched = 0
+  if (slashed.startsWith("/mnt/") && driveAt(slashed, 5)) {
+    matched = 6
+  } else if (slashed.startsWith("/cygdrive/") && driveAt(slashed, 10)) {
+    matched = 11
+  } else if (slashed.startsWith("/") && driveAt(slashed, 1)) {
+    matched = 2
+  }
+  if (matched > 0) {
+    const tail = slashed.slice(matched)
+    return `${slashed[matched - 1]}:${tail == "" ? "/" : tail}`
+  }
+  return slashed.length == 2 && letter(slashed[0]) && slashed[1] == ":" ? `${slashed}/` : slashed
+}
+
+function absolutePath(word: string, cwd: string | null, world: reading.ReadWorld): string | null {
+  const expanded = world.windows ? windowsSpelling(expandTilde(word, world)) : expandTilde(word, world)
+  if (expanded.startsWith("/") || (world.windows && expanded.length >= 3 && letter(expanded[0]) && expanded[1] == ":" && expanded[2] == "/")) {
+    const collapsed = collapseDots(expanded)
+    return collapsed == "" ? "/" : collapsed
+  }
+  if (cwd == null) {
+    return null
+  }
+  const joined = collapseDots(`${cwd}/${expanded}`)
+  return joined == "" ? "/" : joined
+}
+
+function skipOptions(argv: string[], valued: string[]): string[] | null {
+  let i = 1
+  while (i < argv.length) {
+    const word = argv[i]
+    if (word == "--") {
+      i += 1
+      break
+    }
+    if (!word.startsWith("-") || word == "-") {
+      break
+    }
+    i += valued.includes(word) ? 2 : 1
+  }
+  return i < argv.length ? argv.slice(i) : null
+}
+
+function stepOf(words: string[] | null): Step | null {
+  return words == null ? null : { words, opaque: null }
+}
+
+function valueFlagV(word: string): bool {
+  if (word.length < 2 || word[0] != "-") {
+    return false
+  }
+  let i = 1
+  while (i < word.length && letter(word[i])) {
+    if (word[i] == "v" || word[i] == "V") {
+      return true
+    }
+    i += 1
+  }
+  return false
+}
+
+function peelOnce(program: string, argv: string[]): Step | null {
+  if (PRODUCT_WRAPPERS.includes(program)) {
+    const peeled = wrappers.peelWrappers([program].concat(argv.slice(1)))
+    if (peeled.failReason != "") {
+      return { words: [], opaque: peeled.failReason }
+    }
+    return peeled.words.length == argv.length ? null : { words: peeled.words, opaque: null }
+  }
+  if (PLAIN_WRAPPERS.includes(program)) {
+    return stepOf(skipOptions(argv, plainWrapperValued(program)))
+  }
+  if (program == "command") {
+    return argv.slice(1).some(valueFlagV) ? null : stepOf(skipOptions(argv, []))
+  }
+  if (program == "coproc") {
+    let body = argv.slice(1)
+    if (argv.length > 1 && argv[1] == "{") {
+      body = argv.slice(2)
+    } else if (argv.length > 2 && argv[2] == "{") {
+      body = argv.slice(3)
+    }
+    return body.length > 0 ? { words: body, opaque: null } : null
+  }
+  if (program == "busybox") {
+    return argv.length > 1 ? { words: argv.slice(1), opaque: null } : null
+  }
+  if (program == "do" || program == "then" || program == "else") {
+    return argv.length > 1 && wordKnown(argv[1]) ? { words: argv.slice(1), opaque: null } : null
+  }
+  if (program == "chrt" || program == "taskset") {
+    const rest = skipOptions(argv, ["-c", "--cpu-list", "-p", "--pid"])
+    if (rest == null) {
+      return null
+    }
+    if (argv.includes("-c") || argv.includes("--cpu-list")) {
+      return { words: rest, opaque: null }
+    }
+    return rest.length > 1 ? { words: rest.slice(1), opaque: null } : null
+  }
+  return null
+}
+
+function findGlobalOption(word: string): bool {
+  if (word == "-D") {
+    return true
+  }
+  if (word.startsWith("-O")) {
+    return word.length == 2 || (word.length == 3 && word[2] >= "0" && word[2] <= "9")
+  }
+  return word.length >= 2 && word[0] == "-" && word.slice(1).split("").every(c => c == "H" || c == "L" || c == "P")
+}
+
+function findParts(argv: string[]): FindParts {
+  let roots: string[] = []
+  let execs: string[][] = []
+  let i = 1
+  while (i < argv.length && findGlobalOption(argv[i])) {
+    i += argv[i] == "-D" ? 2 : 1
+  }
+  while (i < argv.length) {
+    const word = argv[i]
+    if (word.startsWith("-") || word == "(" || word == "!" || word == ")") {
+      break
+    }
+    roots.push(word)
+    i += 1
+  }
+  while (i < argv.length) {
+    if (FIND_EXEC.includes(argv[i])) {
+      let inner: string[] = []
+      i += 1
+      while (i < argv.length && argv[i] != ";" && argv[i] != "+") {
+        inner.push(argv[i])
+        i += 1
+      }
+      if (inner.length > 0) {
+        execs.push(inner)
+      }
+    }
+    i += 1
+  }
+  return { roots, execs }
+}
+
+function layersOf(argv: string[], findRoots: string[] | null): reading.Layer[] {
+  let out: reading.Layer[] = []
+  let wrapped: string[] = []
+  let env: reading.EnvVar[] = []
+  let current = argv
+  for (let turn = 0; turn < 32 && current.length > 0; turn += 1) {
+    const program = programOf(current[0])
+    out.push({ argv: current, program, wrappers: wrapped, env, opaque: null, findRoots })
+    if (program == "find") {
+      const parts = findParts(current)
+      out[out.length - 1].findRoots = parts.roots
+      for (const inner of parts.execs) {
+        for (const found of layersOf(inner, parts.roots)) {
+          out.push({ ...found, wrappers: wrapped.concat(["find"], found.wrappers) })
+        }
+      }
+      break
+    }
+    const step = peelOnce(program, current)
+    if (step == null) {
+      break
+    }
+    const opaque = step.opaque
+    if (opaque != null) {
+      out[out.length - 1].opaque = opaque
+      break
+    }
+    for (const skipped of current.slice(0, current.length - step.words.length)) {
+      const name = programOf(skipped)
+      if (WRAPPER_NAMES.includes(name)) {
+        wrapped.push(name)
+      }
+      const eq = skipped.indexOf("=")
+      if (eq > 0 && identifier(skipped.slice(0, eq))) {
+        env.push({ name: skipped.slice(0, eq), value: skipped.slice(eq + 1) })
+      }
+    }
+    current = step.words
+  }
+  return out
+}
+
+function inSameShell(layer: reading.Layer): bool {
+  return layer.wrappers.every(name => SAME_SHELL.includes(name))
+}
+
+function moveOf(argv: string[], dialect: reading.ShellDialect): Move | null {
+  let chosen: reading.Layer[] = []
+  for (const found of layersOf(argv, null)) {
+    if (chosen.length == 0 && MOVES.includes(found.program)) {
+      chosen.push(found)
+    }
+  }
+  if (chosen.length == 0 || chosen[0].wrappers.some(name => !SAME_SHELL.includes(name))) {
+    return null
+  }
+  const layer = chosen[0]
+  const words = layer.argv.slice(1)
+  if (dialect == "posix") {
+    const ends = words.indexOf("--")
+    let operands: string[] = []
+    for (let at = 0; at < words.length; at += 1) {
+      const word = words[at]
+      const flag = word.length >= 2 && word[0] == "-" && word.slice(1).split("").every(letter)
+      if ((ends >= 0 && at > ends) || (at != ends && !flag)) {
+        operands.push(word)
+      }
+    }
+    return { program: layer.program, operands }
+  }
+  let named: string[] = []
+  let loose: string[] = []
+  let unknown: string[] = []
+  let i = 0
+  while (i < words.length) {
+    const word = words[i]
+    if (word == "--") {
+      loose = loose.concat(words.slice(i + 1))
+      break
+    }
+    if (!(word.length >= 2 && word[0] == "-" && letter(word[1]))) {
+      loose.push(word)
+      i += 1
+      continue
+    }
+    const colon = word.indexOf(":")
+    const name = (colon < 0 ? word.slice(1) : word.slice(1, colon)).toLowerCase()
+    const meant = MOVE_VALUED.concat(MOVE_SWITCHES).filter(full => full.startsWith(name))
+    let full = moveAlias(name)
+    if (full == null) {
+      full = meant.includes(name) ? name : (meant.length == 1 ? meant[0] : null)
+    }
+    if (full == null) {
+      unknown.push(word)
+    } else if (MOVE_VALUED.includes(full)) {
+      let value: string | null = null
+      if (colon < 0) {
+        i += 1
+        value = i < words.length ? words[i] : null
+      } else {
+        value = word.slice(colon + 1)
+      }
+      if (value != null && (full == "path" || full == "literalpath")) {
+        named.push(value)
+      }
+    }
+    i += 1
+  }
+  const operands = named.length + loose.length == 0 && unknown.length > 0 ? ["."].concat(unknown) : named.concat(loose, unknown)
+  return { program: layer.program, operands }
+}
