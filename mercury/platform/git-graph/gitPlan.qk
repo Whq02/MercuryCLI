@@ -1,0 +1,739 @@
+const PLAN_RING = 16
+const OWNER_CAP = 32
+const GIT_TIMEOUT_MS = 30000
+const B_PATH = regex.compile(" b/(.+)$", "")
+
+type OwnerPlans = { plans: Map<string, gitGraphContracts.GitPlan>, order: string[], evicted: string[] }
+
+type RawHunk = { id: string, file: string, header: string, raw: string[] }
+
+type RawFilePatch = { file: string, headerLines: string[], hunks: RawHunk[] }
+
+type Ran = { status: int, stdout: string, message: string }
+
+type Ordered = { groups: gitGraphContracts.GitPlanGroup[], originalGroups: int[] | null, reason: string }
+
+type Prepared = { plan: gitGraphContracts.GitPlan | null, reason: string }
+
+type CommitCreated = { sha: string, message: string }
+
+type Applied = { state: "applied" | "refused", plan: gitGraphContracts.GitPlan | null, commits: gitGraphContracts.PlanCommit[], code: string, reason: string, commitsCreated: CommitCreated[] }
+
+type IndexOp = { ok: bool, detail: string, reason: string }
+
+let owners: Map<string, OwnerPlans> = new Map()
+
+door function peek(owner: string): OwnerPlans | null {
+  return owners.get(owner)
+}
+
+door function put(owner: string, owned: OwnerPlans) {
+  owners.delete(owner)
+  owners.set(owner, owned)
+  while (owners.size > OWNER_CAP) {
+    owners.delete(owners.keys()[0])
+  }
+}
+
+door function everyOwner(): string[] {
+  return owners.keys()
+}
+
+function getPlan(owner: string, id: string): gitGraphContracts.GitPlan | null {
+  const owned = peek(owner)
+  return owned == null ? null : owned.plans.get(id)
+}
+
+function findPlan(id: string): gitGraphContracts.GitPlan | null {
+  for (const owner of everyOwner()) {
+    const found = getPlan(owner, id)
+    if (found != null) {
+      return found
+    }
+  }
+  return null
+}
+
+function listPlans(owner: string): gitGraphContracts.GitPlan[] {
+  const owned = peek(owner)
+  let out: gitGraphContracts.GitPlan[] = []
+  if (owned == null) {
+    return out
+  }
+  for (const id of owned.order) {
+    const plan = owned.plans.get(id)
+    if (plan != null) {
+      out.push(plan)
+    }
+  }
+  return out
+}
+
+function planExpired(owner: string, id: string): bool {
+  const owned = peek(owner)
+  return owned != null && owned.evicted.includes(id)
+}
+
+function remember(owner: string, plan: gitGraphContracts.GitPlan) {
+  let owned = peek(owner) ?? { plans: new Map(), order: [], evicted: [] }
+  if (!owned.plans.has(plan.id)) {
+    owned.order.push(plan.id)
+  }
+  owned.plans.set(plan.id, plan)
+  while (owned.order.length > PLAN_RING) {
+    const dropped = owned.order[0]
+    owned.order = owned.order.slice(1)
+    owned.plans.delete(dropped)
+    owned.evicted.push(dropped)
+  }
+  put(owner, owned)
+}
+
+function keepPlan(owner: string, plan: gitGraphContracts.GitPlan) {
+  let owned = peek(owner)
+  if (owned != null && owned.plans.has(plan.id)) {
+    owned.plans.set(plan.id, plan)
+    put(owner, owned)
+  }
+}
+
+function parseRawPatches(raw: string): RawFilePatch[] {
+  let out: RawFilePatch[] = []
+  let header = ""
+  let lines: string[] = []
+  let open = false
+  for (const line of raw.split("\n")) {
+    if (line.startsWith("diff --git ") || line.startsWith("@@")) {
+      if (open && out.length > 0) {
+        const file = out[out.length - 1].file
+        out[out.length - 1].hunks.push({ id: observe.hunkId(file, header, lines.join("\n")), file, header, raw: lines })
+      }
+      open = false
+      if (line.startsWith("@@")) {
+        header = line
+        lines = []
+        open = true
+      } else {
+        const found = regex.find(B_PATH, line, 0)
+        out.push({ file: found == null ? "" : regex.group(found, line, 1) ?? "", headerLines: [line], hunks: [] })
+      }
+    } else if (open) {
+      if (line.startsWith("+") || line.startsWith("-") || line.startsWith(" ") || line == "\\ No newline at end of file") {
+        lines.push(line)
+      }
+    } else if (out.length > 0) {
+      out[out.length - 1].headerLines.push(line)
+    }
+  }
+  if (open && out.length > 0) {
+    const file = out[out.length - 1].file
+    out[out.length - 1].hunks.push({ id: observe.hunkId(file, header, lines.join("\n")), file, header, raw: lines })
+  }
+  return out
+}
+
+function ran(root: string, args: string[], env: Map<string, string>, input: string | null): Ran uses files, shell, random {
+  const argv = ["git", ...spawnArgs.gitArgs(args, root)]
+  let fed = "</dev/null"
+  let inputFile = ""
+  if (input != null) {
+    inputFile = paths.join(filesPath.style(), pdf.tmpdir(), `mercury-gitplan-input-${transactionPlane.hex(random.bytes(8))}`)
+    files.write(inputFile, input) catch {
+      return { status: -1, stdout: "", message: `Command failed: ${argv.join(" ")}` }
+    }
+    fed = `< ${shellQuote.quoteOne(inputFile)}`
+  }
+  let out: Ran = { status: -1, stdout: "", message: `Command failed: ${argv.join(" ")}` }
+  try {
+    const run = shell.run({ command: `cd ${shellQuote.quoteOne(root)} && ${shellQuote.quote(argv)} ${fed}`, timeout: GIT_TIMEOUT_MS, env })
+    out = { status: run.code, stdout: run.stdout, message: run.code == 0 ? "" : `Command failed: ${argv.join(" ")}\n${run.stderr}` }
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+  }
+  if (inputFile != "") {
+    files.remove(inputFile) catch {
+    }
+  }
+  return out
+}
+
+function patchText(patch: RawFilePatch, chosen: RawHunk[]): string {
+  let lines = patch.headerLines.slice()
+  for (const h of chosen) {
+    lines.push(h.header)
+    lines = lines.concat(h.raw)
+  }
+  return `${lines.join("\n")}\n`
+}
+
+function chosenHunks(patch: RawFilePatch, ids: string[]): RawHunk[] {
+  let out: RawHunk[] = []
+  for (const h of patch.hunks) {
+    if (ids.includes(h.id)) {
+      out.push(h)
+    }
+  }
+  return out
+}
+
+function tempIndex(kind: string): string uses shell, random, files {
+  return paths.join(filesPath.style(), pdf.tmpdir(), `mercury-gitplan-${kind}-${transactionPlane.hex(random.bytes(8))}`)
+}
+
+function simulateHunkSequence(root: string, groups: gitGraphContracts.GitPlanGroup[], patches: Map<string, RawFilePatch>): string | null uses files, shell, random {
+  const index = tempIndex("sim")
+  let env = subprocessEnv.subprocessEnv(false)
+  env.set("GIT_INDEX_FILE", index)
+  let fault: string | null = null
+  const read = ran(root, ["read-tree", "HEAD"], env, null)
+  if (read.status != 0) {
+    fault = `simulation setup failed: ${read.message.split("\n")[0]}`
+  }
+  for (let gi = 0; gi < groups.length && fault == null; gi += 1) {
+    const g = groups[gi]
+    const hunks = g.hunks
+    if (hunks == null) {
+      continue
+    }
+    for (const [file, ids] of hunks) {
+      const patch = patches.get(file)
+      if (patch == null || fault != null) {
+        continue
+      }
+      const chosen = chosenHunks(patch, ids)
+      if (chosen.length == 0) {
+        continue
+      }
+      const applied = ran(root, ["apply", "--cached", "--whitespace=nowarn", "-"], env, patchText(patch, chosen))
+      if (applied.status != 0) {
+        fault = `group ${gi + 1} ('${g.message.slice(0, 40)}'), file '${file}': ${applied.message.split("\n")[0]}`
+      }
+    }
+  }
+  files.remove(index) catch {
+  }
+  return fault
+}
+
+function dependencyOrder(groups: gitGraphContracts.GitPlanGroup[]): Ordered {
+  let any = false
+  for (const g of groups) {
+    any = any || g.dependsOn != null
+  }
+  if (!any) {
+    return { groups, originalGroups: null, reason: "" }
+  }
+  let dependencies: int[][] = []
+  for (let i = 0; i < groups.length; i += 1) {
+    let unique: int[] = []
+    for (const reference of groups[i].dependsOn ?? []) {
+      if (unique.includes(reference)) {
+        continue
+      }
+      if (reference < 0) {
+        return { groups: [], originalGroups: null, reason: `group ${i} dependsOn ${reference} is not a whole non-negative group reference` }
+      }
+      if (reference >= groups.length) {
+        return { groups: [], originalGroups: null, reason: `group ${i} dependsOn unknown group ${reference}` }
+      }
+      if (reference == i) {
+        return { groups: [], originalGroups: null, reason: `group ${i} depends on itself` }
+      }
+      unique.push(reference)
+    }
+    dependencies.push(unique)
+  }
+  let incoming: int[] = []
+  let followers: int[][] = []
+  for (const deps of dependencies) {
+    incoming.push(deps.length)
+    followers.push([])
+  }
+  for (let i = 0; i < dependencies.length; i += 1) {
+    for (const d of dependencies[i]) {
+      followers[d].push(i)
+    }
+  }
+  let ordered: int[] = []
+  for (let i = 0; i < incoming.length; i += 1) {
+    if (incoming[i] == 0) {
+      ordered.push(i)
+    }
+  }
+  for (let next = 0; next < ordered.length; next += 1) {
+    for (const follower of followers[ordered[next]]) {
+      incoming[follower] -= 1
+      if (incoming[follower] == 0) {
+        ordered.push(follower)
+      }
+    }
+  }
+  if (ordered.length != groups.length) {
+    let chain: int[] = []
+    let current = 0
+    for (let i = 0; i < incoming.length; i += 1) {
+      if (incoming[i] > 0) {
+        current = i
+        break
+      }
+    }
+    while (!chain.includes(current)) {
+      chain.push(current)
+      for (const d of dependencies[current]) {
+        if (incoming[d] > 0) {
+          current = d
+          break
+        }
+      }
+    }
+    let named: string[] = []
+    for (const link of chain.slice(chain.indexOf(current)).concat([current])) {
+      named.push(String(link))
+    }
+    return { groups: [], originalGroups: null, reason: `dependency cycle: groups ${named.join(" → ")}` }
+  }
+  let out: gitGraphContracts.GitPlanGroup[] = []
+  for (const i of ordered) {
+    out.push(groups[i])
+  }
+  return { groups: out, originalGroups: ordered, reason: "" }
+}
+
+function planRecovery(plan: gitGraphContracts.GitPlan, completed: int): gitGraphContracts.PlanRecovery {
+  let order = plan.originalGroups
+  if (order == null) {
+    order = []
+    for (let i = 0; i < plan.groups.length; i += 1) {
+      order.push(i)
+    }
+  }
+  const remainingGroups = order.slice(completed)
+  const firstUnapplied = remainingGroups.length > 0 ? remainingGroups[0] : null
+  let blocked: int[] = []
+  if (firstUnapplied != null) {
+    blocked.push(firstUnapplied)
+  }
+  for (let i = completed + 1; i < plan.groups.length; i += 1) {
+    let waits = false
+    for (const d of plan.groups[i].dependsOn ?? []) {
+      waits = waits || blocked.includes(d)
+    }
+    if (waits && !blocked.includes(order[i])) {
+      blocked.push(order[i])
+    }
+  }
+  return { firstUnapplied, blockedDependents: blocked.filter(b => b != firstUnapplied), remainingGroups }
+}
+
+function recoveryLine(recovery: gitGraphContracts.PlanRecovery): string {
+  const first = recovery.firstUnapplied
+  return `first unapplied: ${first == null ? "(none)" : `group ${first}`}; blocked dependents: ${recovery.blockedDependents.length == 0 ? "(none)" : recovery.blockedDependents.map(b => String(b)).join(", ")}; remaining work unchanged; prepare a new plan for that remainder`
+}
+
+function hunksOf(g: gitGraphContracts.GitPlanGroup, file: string): string[] {
+  const hunks = g.hunks
+  return hunks == null ? [] : hunks.get(file) ?? []
+}
+
+function hunksIn(patch: RawFilePatch | null): RawHunk[] {
+  return patch == null ? [] : patch.hunks
+}
+
+function refusedPlan(reason: string): Prepared {
+  return { plan: null, reason }
+}
+
+function sliced(message: string): string {
+  return message.slice(0, 40)
+}
+
+function preparePlan(owner: string, root: string, given: gitGraphContracts.GitPlanGroup[], mercuryTouched: string[] | null): Prepared uses files, shell, clock, random {
+  const ordered = dependencyOrder(given)
+  if (ordered.reason != "") {
+    return refusedPlan(ordered.reason)
+  }
+  const groups = ordered.groups
+  const originalGroups = ordered.originalGroups
+  const read = observe.gitStatus(root)
+  const status = read.status
+  if (status == null) {
+    return refusedPlan(read.unavailable?.note ?? "")
+  }
+  if (groups.length == 0) {
+    return refusedPlan("a plan needs at least one group")
+  }
+  for (const g of groups) {
+    if (g.message.trim() == "") {
+      return refusedPlan("every group needs a commit message")
+    }
+  }
+  let changed: string[] = []
+  for (const f of status.files) {
+    changed.push(f.path)
+  }
+  let seen: string[] = []
+  let appearances: Map<string, int> = new Map()
+  for (const g of groups) {
+    if (g.files.length == 0) {
+      return refusedPlan(`group '${sliced(g.message)}' has no files`)
+    }
+    for (const f of g.files) {
+      if (!changed.includes(f)) {
+        const prefix = f.endsWith("/") ? f : `${f}/`
+        const under = changed.filter(p => p.startsWith(prefix))
+        return refusedPlan(under.length > 0 ? `'${f}' is a folder — status lists the changed files under it one by one (${under.join(", ")}); a plan names files` : `'${f}' has no changes — a plan names only really-changed files`)
+      }
+      appearances.set(f, (appearances.get(f) ?? 0) + 1)
+      if (!seen.includes(f)) {
+        seen.push(f)
+      }
+    }
+    const hunks = g.hunks
+    if (hunks != null) {
+      for (const [file, ids] of hunks) {
+        if (!g.files.includes(file)) {
+          return refusedPlan(`hunks name '${file}' which is not in the group's files`)
+        }
+        if (ids.length == 0) {
+          return refusedPlan(`'${file}' has an empty hunk selection`)
+        }
+      }
+    }
+  }
+  let spanningFiles: string[] = []
+  for (const [f, n] of appearances) {
+    if (n > 1) {
+      spanningFiles.push(f)
+    }
+  }
+  for (const f of spanningFiles) {
+    let flat: string[] = []
+    for (const g of groups) {
+      if (!g.files.includes(f)) {
+        continue
+      }
+      const ids = hunksOf(g, f)
+      if (ids.length == 0) {
+        return refusedPlan(`'${f}' appears in more than one group — that is allowed only when EVERY appearance selects explicit hunk ids (op:"diff" lists them); group '${sliced(g.message)}' selects the whole file`)
+      }
+      flat = flat.concat(ids)
+    }
+    let dupes: string[] = []
+    for (let i = 0; i < flat.length; i += 1) {
+      if (flat.indexOf(flat[i]) != i && !dupes.includes(flat[i])) {
+        dupes.push(flat[i])
+      }
+    }
+    if (dupes.length > 0) {
+      return refusedPlan(`'${f}': hunk id(s) ${dupes.join(", ")} are selected by more than one group — one hunk belongs to exactly one commit`)
+    }
+  }
+  let checkedHunkFiles = spanningFiles
+  if (originalGroups != null) {
+    checkedHunkFiles = []
+    for (const g of groups) {
+      const hunks = g.hunks
+      if (hunks != null) {
+        for (const file of hunks.keys()) {
+          if (!checkedHunkFiles.includes(file)) {
+            checkedHunkFiles.push(file)
+          }
+        }
+      }
+    }
+  }
+  if (checkedHunkFiles.length > 0) {
+    const raw = observe.tryGit(root, ["diff", "--no-color", "--unified=3", "--", ...checkedHunkFiles]) ?? ""
+    let patches: Map<string, RawFilePatch> = new Map()
+    for (const p of parseRawPatches(raw)) {
+      patches.set(p.file, p)
+    }
+    for (const f of checkedHunkFiles) {
+      let available: string[] = []
+      for (const h of hunksIn(patches.get(f))) {
+        available.push(h.id)
+      }
+      let missing: string[] = []
+      for (const g of groups) {
+        if (g.files.includes(f)) {
+          for (const id of hunksOf(g, f)) {
+            if (!available.includes(id)) {
+              missing.push(id)
+            }
+          }
+        }
+      }
+      if (missing.length > 0) {
+        return refusedPlan(`'${f}': hunk id(s) ${missing.join(", ")} do not reproduce against the current diff — re-run op:"diff" and re-plan`)
+      }
+    }
+    const sim = simulateHunkSequence(root, groups, patches)
+    if (sim != null) {
+      return refusedPlan(`the commit sequence does not apply cleanly: ${sim} — nothing was staged or committed`)
+    }
+  }
+  let exclusions: string[] = []
+  let ambiguous: string[] = []
+  let provenance: Map<string, string> = new Map()
+  for (const f of status.files) {
+    if (!seen.includes(f.path)) {
+      exclusions.push(f.path)
+    } else if (f.staged != "" && f.unstaged != "") {
+      ambiguous.push(f.path)
+    }
+    if (mercuryTouched != null) {
+      provenance.set(f.path, mercuryTouched.includes(paths.join(filesPath.style(), root, f.path)) ? "mercury" : "external")
+    }
+  }
+  let identity: Map<string, json.Value> = { digest: status.digest, groups: wirecore.parse(json.stringify(groups)) }
+  if (originalGroups != null) {
+    let list: json.Value[] = []
+    for (const g of originalGroups) {
+      list.push(g)
+    }
+    identity.set("originalGroups", list)
+  }
+  let plan: gitGraphContracts.GitPlan = { id: `gp-${hash.sha1Hex(json.stringify(identity)).slice(0, 12)}`, createdAt: clock.now(), state: "proposed", root, digest: status.digest, head: status.head, groups, exclusions, ambiguous }
+  if (mercuryTouched != null) {
+    plan.provenance = provenance
+  }
+  if (originalGroups != null) {
+    plan.originalGroups = originalGroups
+  }
+  remember(owner, plan)
+  return { plan, reason: "" }
+}
+
+function refusedApply(code: string, reason: string, commits: gitGraphContracts.PlanCommit[]): Applied {
+  let created: CommitCreated[] = []
+  for (const c of commits) {
+    created.push({ sha: c.sha, message: c.message })
+  }
+  return { state: "refused", plan: null, commits: [], code, reason, commitsCreated: created }
+}
+
+function sortedLines(text: string): string[] {
+  return text.split("\n").filter(line => line != "").sorted()
+}
+
+function failedPlan(owner: string, plan: gitGraphContracts.GitPlan, note: string, commits: gitGraphContracts.PlanCommit[]): string {
+  let next: gitGraphContracts.GitPlan = { ...plan, state: "failed", note, commits }
+  let suffix = ""
+  if (plan.originalGroups != null) {
+    const recovery = planRecovery(plan, commits.length)
+    next.recovery = recovery
+    suffix = `\n${recoveryLine(recovery)}`
+  }
+  keepPlan(owner, next)
+  return suffix
+}
+
+function applyPlan(owner: string, planId: string, cancelled: () => bool): Applied uses files, shell, clock, random {
+  const plan = getPlan(owner, planId)
+  if (plan == null) {
+    return refusedApply("absent", `no plan '${planId}' in this conversation`, [])
+  }
+  if (plan.state == "applied") {
+    return refusedApply("already-applied", `${planId} already applied — commits exist`, [])
+  }
+  if (plan.state != "proposed") {
+    const note = plan.note
+    return refusedApply("stale", `${planId} is '${plan.state}'${note != null && note != "" ? ` — ${note}` : ""}`, [])
+  }
+  if (cancelled()) {
+    let next: gitGraphContracts.GitPlan = { ...plan, state: "cancelled", note: "cancelled before applying" }
+    let suffix = ""
+    if (plan.originalGroups != null) {
+      const recovery = planRecovery(plan, 0)
+      next.recovery = recovery
+      suffix = `\n${recoveryLine(recovery)}`
+    }
+    keepPlan(owner, next)
+    return refusedApply("cancelled", `cancelled before applying — nothing committed${suffix}`, [])
+  }
+  const now = observe.gitStatus(plan.root)
+  const status = now.status
+  if (status == null) {
+    return refusedApply("io", now.unavailable?.note ?? "", [])
+  }
+  if (status.digest != plan.digest) {
+    keepPlan(owner, { ...plan, state: "stale", note: "the tree changed since prepare" })
+    return refusedApply("stale", `stale plan — the tree changed since prepare (digest ${plan.digest} → ${status.digest}); re-prepare`, [])
+  }
+  let rawPatches: Map<string, RawFilePatch> = new Map()
+  let hunkFiles: string[] = []
+  for (const g of plan.groups) {
+    const hunks = g.hunks
+    if (hunks != null) {
+      hunkFiles = hunkFiles.concat(hunks.keys())
+    }
+  }
+  if (hunkFiles.length > 0) {
+    for (const p of parseRawPatches(observe.tryGit(plan.root, ["diff", "--no-color", "--unified=3", "--", ...hunkFiles]) ?? "")) {
+      rawPatches.set(p.file, p)
+    }
+  }
+  let commits: gitGraphContracts.PlanCommit[] = []
+  for (let index = 0; index < plan.groups.length; index += 1) {
+    const group = plan.groups[index]
+    if (cancelled()) {
+      const suffix = failedPlan(owner, plan, `cancelled after ${commits.length}/${plan.groups.length} commit(s)`, commits)
+      return refusedApply("cancelled", `cancelled after ${commits.length} commit(s) — created commits stand, remaining changes untouched${suffix}`, commits)
+    }
+    const tmpIndex = tempIndex("commit")
+    let env = subprocessEnv.subprocessEnv(false)
+    env.set("GIT_OPTIONAL_LOCKS", "0")
+    env.set("GIT_INDEX_FILE", tmpIndex)
+    let fault = ""
+    const parent = (observe.tryGit(plan.root, ["rev-parse", "--verify", "--quiet", "HEAD"]) ?? "").trim()
+    const seeded = ran(plan.root, parent == "" ? ["read-tree", "--empty"] : ["read-tree", parent], env, null)
+    if (seeded.status != 0) {
+      fault = seeded.message
+    }
+    for (const file of group.files) {
+      if (fault != "") {
+        break
+      }
+      const selections = group.hunks
+      const wanted = selections == null ? null : selections.get(file)
+      if (wanted == null) {
+        const added = ran(plan.root, ["add", "--", file], env, null)
+        fault = added.status == 0 ? "" : added.message
+        continue
+      }
+      const patch = rawPatches.get(file)
+      if (patch == null) {
+        fault = `no worktree patch for '${file}' (hunk selection)`
+        continue
+      }
+      const chosen = chosenHunks(patch, wanted)
+      if (chosen.length != wanted.length) {
+        let known: string[] = []
+        for (const h of patch.hunks) {
+          known.push(h.id)
+        }
+        fault = `hunk id(s) no longer reproduce for '${file}': ${wanted.filter(id => !known.includes(id)).join(", ")}`
+        continue
+      }
+      const applied = ran(plan.root, ["apply", "--cached", "--whitespace=nowarn", "-"], env, patchText(patch, chosen))
+      fault = applied.status == 0 ? "" : applied.message
+    }
+    const wantedFiles = group.files.sorted()
+    let committed: string[] = []
+    let sha = ""
+    if (fault == "") {
+      const staged = sortedLines(ran(plan.root, parent == "" ? ["ls-files"] : ["diff", "--cached", "--name-only", parent], env, null).stdout)
+      if (staged.join("\n") != wantedFiles.join("\n")) {
+        fault = `staged set [${staged.join(", ")}] ≠ planned [${wantedFiles.join(", ")}]`
+      } else if (staged.length == 0) {
+        fault = "empty staged set — an empty commit is refused"
+      } else {
+        const made = ran(plan.root, ["commit", "--quiet", "--no-verify", "-m", group.message], env, null)
+        fault = made.status == 0 ? "" : made.message
+      }
+    }
+    if (fault == "") {
+      sha = (observe.tryGit(plan.root, ["rev-parse", "HEAD"]) ?? "").trim()
+      committed = sortedLines(observe.tryGit(plan.root, ["show", "--name-only", "--format=", sha]) ?? "")
+    }
+    files.remove(tmpIndex) catch {
+    }
+    if (fault != "") {
+      const suffix = failedPlan(owner, plan, `group ${index + 1} failed: ${fault.slice(0, 200)}`, commits)
+      return refusedApply("io", `group ${index + 1}/${plan.groups.length} FAILED (${fault.slice(0, 200)}) — ${commits.length} earlier commit(s) stand; working content untouched${suffix}`, commits)
+    }
+    const matches = committed.join("\n") == wantedFiles.join("\n")
+    const txn = transactionPlane.beginTransaction({ owner, kind: "git.commit", inputRefs: [`mercury://git/plan/${planId}`], expectedVersions: [plan.digest] })
+    let details: Map<string, json.Value> = { sha }
+    let listed: json.Value[] = []
+    for (const f of committed) {
+      listed.push(f)
+    }
+    details.set("files", listed)
+    const ev = evidencePlane.recordCanonicalEvidence({ owner, kind: "change", origin: "observed", claim: matches ? `git commit ${sha.slice(0, 8)} created (group ${index + 1}/${plan.groups.length}): ${group.message.split("\n")[0].slice(0, 80)} — name-only verified ${committed.length} file(s)` : `commit ${sha.slice(0, 8)} contains [${committed.join(", ")}] ≠ planned — STOPPED`, refs: [`mercury://git/commit/${sha}`, `mercury://git/plan/${planId}`], details })
+    transactionPlane.transitionTransaction(owner, txn.id, "applying", {})
+    transactionPlane.transitionTransaction(owner, txn.id, "applied", { effectRef: `mercury://evidence/${ev.id}`, resultRefs: [`mercury://git/commit/${sha}`] })
+    transactionPlane.transitionTransaction(owner, txn.id, "settled", {})
+    commits.push({ sha, message: group.message, files: committed, transactionId: txn.id })
+    observe.tryGit(plan.root, ["reset", "--quiet", "--", ...group.files])
+    if (!matches) {
+      const suffix = failedPlan(owner, plan, `commit ${sha.slice(0, 8)} contains [${committed.join(", ")}] ≠ planned — STOPPED`, commits)
+      return refusedApply("verify", `commit ${sha.slice(0, 8)} contains unplanned content ([${committed.join(", ")}] ≠ [${wantedFiles.join(", ")}]) — application STOPPED; created commits stand (history is never rewritten)${suffix}`, commits)
+    }
+  }
+  const updated: gitGraphContracts.GitPlan = { ...plan, state: "applied", appliedAt: clock.now(), commits }
+  keepPlan(owner, updated)
+  return { state: "applied", plan: updated, commits, code: "", reason: "", commitsCreated: [] }
+}
+
+function refusedIndex(reason: string): IndexOp {
+  return { ok: false, detail: "", reason }
+}
+
+function stageSelection(root: string, chosenFiles: string[], hunks: Map<string, string[]> | null): IndexOp uses files, shell, random {
+  if (!observe.isGitRepo(root)) {
+    return refusedIndex("not a git repository")
+  }
+  if (chosenFiles.length == 0) {
+    return refusedIndex("stage needs files")
+  }
+  const env = subprocessEnv.subprocessEnv(false)
+  for (const file of chosenFiles) {
+    const wanted = hunks == null ? null : hunks.get(file)
+    if (wanted == null) {
+      const added = ran(root, ["add", "--", file], env, null)
+      if (added.status != 0) {
+        return refusedIndex(`stage failed: ${added.message.slice(0, 200)}`)
+      }
+      continue
+    }
+    const patches = parseRawPatches(observe.tryGit(root, ["diff", "--no-color", "--unified=3", "--", file]) ?? "")
+    if (patches.length == 0) {
+      return refusedIndex(`'${file}' has no unstaged patch to select hunks from`)
+    }
+    const chosen = chosenHunks(patches[0], wanted)
+    if (chosen.length != wanted.length) {
+      return refusedIndex(`hunk id(s) not found for '${file}' — re-inspect hunks (they are content-derived)`)
+    }
+    const applied = ran(root, ["apply", "--cached", "--whitespace=nowarn", "-"], env, patchText(patches[0], chosen))
+    if (applied.status != 0) {
+      return refusedIndex(`stage failed: ${applied.message.slice(0, 200)}`)
+    }
+  }
+  const staged = (observe.tryGit(root, ["diff", "--cached", "--name-only"]) ?? "").split("\n").filter(line => line != "")
+  return { ok: true, detail: [`staged: ${staged.length == 0 ? "(nothing)" : staged.join(", ")}`, ...spawnArgs.gitFilterSkipMessages(root)].join("\n"), reason: "" }
+}
+
+function restoreStaged(root: string, chosenFiles: string[]): IndexOp uses files, shell, random {
+  if (!observe.isGitRepo(root)) {
+    return refusedIndex("not a git repository")
+  }
+  if (chosenFiles.length == 0) {
+    return refusedIndex("restore needs files")
+  }
+  const restored = ran(root, ["restore", "--staged", "--", ...chosenFiles], subprocessEnv.subprocessEnv(false), null)
+  if (restored.status != 0) {
+    return refusedIndex(`restore failed: ${restored.message.slice(0, 200)}`)
+  }
+  return { ok: true, detail: `unstaged (working copy untouched): ${chosenFiles.join(", ")}`, reason: "" }
+}
+
+function verifyPlan(owner: string, root: string, planId: string): string uses files, shell {
+  const plan = getPlan(owner, planId)
+  if (plan == null) {
+    return `no plan '${planId}' in this conversation`
+  }
+  const read = observe.gitStatus(root)
+  const status = read.status
+  if (status == null) {
+    return read.unavailable?.note ?? ""
+  }
+  const verification = plan.originalGroups != null ? "; applicability/tree evidence only; checks recorded, not run" : ""
+  if (plan.state == "applied") {
+    let shas: string[] = []
+    for (const c of plan.commits ?? []) {
+      shas.push(c.sha.slice(0, 8))
+    }
+    return `${planId} applied — commits: ${shas.join(", ")}; tree digest now ${status.digest} (clean: ${status.clean})${verification}`
+  }
+  return status.digest == plan.digest ? `${planId} [${plan.state}] — the tree still matches the plan digest (${plan.digest}); applicable${verification}` : `${planId} [${plan.state}] — the tree DRIFTED (${plan.digest} → ${status.digest}); application would refuse; re-prepare${verification}`
+}
