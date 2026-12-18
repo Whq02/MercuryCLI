@@ -13,6 +13,15 @@ function geminiPlanServesClaude(wireModel: string): bool {
   return wireModel.startsWith("claude-")
 }
 
+function anthropicToolCallId(id: string): string {
+  let allowed = ""
+  for (let i = 0; i < id.length; i += 1) {
+    const c = id.charCodeAt(i)
+    allowed += (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 || c == 45 ? id[i] : "_"
+  }
+  return allowed == "" ? "call" : allowed
+}
+
 function codeAssistGrammarFor(wireModel: string): string[] {
   return wireModel.startsWith("gemini-") ? GEMINI_SCHEMA_GRAMMAR : CODE_ASSIST_SUBSET_GRAMMAR
 }

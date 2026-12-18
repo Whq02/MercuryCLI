@@ -27,6 +27,11 @@ function body(r: dialog.Request): string | null {
       role = speaker
     }
     let cover = ""
+    let replayed = false
+    for (const part of turn.parts) {
+      replayed = replayed || part.kind == "thinking"
+    }
+    let marked = speaker != "model" || replayed || !geminiCodec.geminiValidatesSignatures(r.model)
     for (const part of turn.parts) {
       const comma = out.length > opened ? "," : ""
       const covered = cover
@@ -54,11 +59,20 @@ function body(r: dialog.Request): string | null {
         case "call":
           names.set(part.id, part.name)
           if (covered == "" || part.id != covered) {
+            const claude = geminiCodec.geminiPlanServesClaude(r.model)
+            if (claude) {
+              natives.set(part.id, true)
+            }
             out.push(`${comma}{"functionCall":{"name":`)
             json.quote(part.name, out)
             out.push(",\"args\":")
             out.push(part.text == "" ? "{}" : part.text)
-            out.push("}}")
+            if (claude) {
+              out.push(",\"id\":")
+              json.quote(geminiCodec.anthropicToolCallId(part.id), out)
+            }
+            out.push(marked ? "}}" : `},"thoughtSignature":"${geminiCodec.GEMINI_SKIP_SIGNATURE_VALIDATION}"}`)
+            marked = true
           }
         case "result":
           const called = names.get(part.id)
@@ -67,7 +81,7 @@ function body(r: dialog.Request): string | null {
           json.quote(called == null ? "" : called, out)
           if (natives.has(part.id)) {
             out.push(',"id":')
-            json.quote(part.id, out)
+            json.quote(geminiCodec.geminiPlanServesClaude(r.model) ? geminiCodec.anthropicToolCallId(part.id) : part.id, out)
           }
           out.push(part.failed ? ",\"response\":{\"error\":" : ",\"response\":{\"output\":")
           json.quote(part.text, out)
