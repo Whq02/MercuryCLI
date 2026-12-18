@@ -748,3 +748,18 @@ src/screen/spinner/useOutputRate.ts -> mercury/screen/messages-list/streamToScre
 src/screen/spinner/useShimmerAnimation.ts -> mercury/screen/spinner/Spinner.qk (folded: shimmerIndex)
 src/screen/spinner/useStalledAnimation.ts -> mercury/screen/spinner/Spinner.qk (folded: attentionIntensity)
 src/screen/spinner/workingWords.ts -> mercury/chat.qk (folded: chat.working puts the words in the spinner)
+src/screen/keys/match.ts -> mercury/screen/keys/keysMatch.qk
+src/screen/keys/parser.ts -> mercury/screen/keys/keysParser.qk
+src/screen/keys/resolver.ts -> mercury/screen/keys/keysResolver.qk
+src/screen/keys/schema.ts -> mercury/screen/keys/keysSchema.qk
+src/screen/keys/template.ts -> mercury/screen/keys/keysTemplate.qk
+src/screen/keys/types.ts -> mercury/screen/keys/keysTypes.qk
+src/screen/keys/validate.ts -> mercury/screen/keys/keysValidate.qk
+src/screen/keys/KeybindingContext.tsx -> mercury/screen/keys/KeybindingProviderSetup.qk (folded: the bindings and their display text are read where a key is pressed)
+src/screen/keys/useKeybinding.ts -> mercury/screen/keys/KeybindingProviderSetup.qk (folded: ChordInterceptor resolves each key and the composer runs the action)
+src/screen/keys/useShortcutDisplay.ts -> mercury/screen/keys/shortcutFormat.qk (folded: getShortcutDisplay)
+src/screen/keys/ConfigurableShortcutHint.tsx -> mercury/screen/keys/shortcutFormat.qk (folded: KeyboardShortcutHint over getShortcutDisplay)
+src/screen/keys/pendingChordMirror.ts -> mercury/screen/keys/KeybindingProviderSetup.qk (folded: the pending chord lives in the composer's chords)
+src/screen/keys/RouteSurfaceScope.ts -> not needed: React context for the route surface
+src/screen/keys/useEscapeOwned.ts -> mercury/screen/composer/useComposerState.qk (folded: Facts.escapeOwned is an open overlay, the help, history search or the message cursor)
+src/screen/keys/useExitChord.ts -> mercury/screen/composer/composer.qk (folded: interrupt and exit arm useDoublePress for ctrl+c and ctrl+d)

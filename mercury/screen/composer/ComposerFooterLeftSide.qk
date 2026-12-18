@@ -21,7 +21,7 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
   let parts: string[] = []
   const viewedLive = facts.viewedLive
   if (viewedLive == null ? facts.busy : viewedLive) {
-    if (!composer.covered(c)) {
+    if (!facts.escapeOwned) {
       parts.push(KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("chat:cancel", "Chat", "esc", facts.system), "interrupt", false))
     }
     if (viewedLive == null && facts.shellRunning) {
