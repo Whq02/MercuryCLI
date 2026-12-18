@@ -124,7 +124,7 @@ function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, now: int, 
 }
 
 function openAction(open: string | null): string {
-  return open != null && open.startsWith("/") ? `run ${open}` : ""
+  return open == null || open == "" ? "" : open == "files" ? "run /browse" : `run ${open}`
 }
 
 function rowOf(spec: helmLanesModelTypes.LanesRowSpec): helmFocus.HelmRow | null {
