@@ -22,6 +22,7 @@ function unavailableReason(id: string): string {
   return match (id) {
     "openai" | "gemini" | "devin" => `no-account:${id}`,
     "moonshot" => "no-credential:moonshot",
+    "openai-compat" => "not-configured:openai-compat",
     "local" => "no-server:local",
     _ => `no-api-key:${id}`
   }
@@ -67,4 +68,39 @@ function buildProviderSnapshot(): ProviderRow[] uses files, shell, secrets {
     providers.push(row)
   }
   return providers
+}
+
+type ProviderModelRef = { provider: string, model: string, modelClass: string, effort: string, contextWindow: int }
+
+function anthropicClassDefaultModel(modelClass: string): string uses shell {
+  if (modelClass == "opus") {
+    return engineModel.getDefaultOpusModel()
+  }
+  if (modelClass == "sonnet") {
+    return engineModel.getDefaultSonnetModel()
+  }
+  const fable = engineModel.getDefaultFableModel()
+  return factsCapabilities.getContextWindowForModel(fable) >= 1000000 ? fable : `${fable}[1m]`
+}
+
+function resolveProviderModel(providers: ProviderRow[], modelClass: string): ProviderModelRef | null uses files, shell, secrets {
+  for (const row of providers) {
+    if (!row.available) {
+      continue
+    }
+    if (row.id == "anthropic" && (modelClass == "opus" || modelClass == "sonnet" || modelClass == "fable")) {
+      const model = anthropicClassDefaultModel(modelClass)
+      return { provider: "anthropic", model, modelClass, effort: modelClass == "opus" ? "xhigh" : "high", contextWindow: factsCapabilities.getContextWindowForModel(model) }
+    }
+    if (row.id == "openai" && modelClass == "gpt") {
+      const account = openaiCatalogue.resolveOpenaiAccount()
+      const noCandidates: openaiCatalogue.GptCandidate[] = []
+      const candidates = account == null ? noCandidates : openaiCatalogue.qualifiedGptCandidates(account.kind)
+      if (candidates.length > 0) {
+        const head = candidates[0]
+        return { provider: "openai", model: head.canonicalId, modelClass: "gpt", effort: "high", contextWindow: head.live.contextWindow ?? head.pin?.contextWindow ?? 0 }
+      }
+    }
+  }
+  return null
 }
