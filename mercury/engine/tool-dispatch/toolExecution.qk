@@ -1,5 +1,4 @@
 const DIGITS = "0123456789abcdef"
-const FALLBACK_RUNS_CODE = ["Debug", "Eval", "Launch", "Test"]
 
 type Messages = { seat: string, parts: dialog.Part[] }
 
@@ -268,22 +267,19 @@ function answeredByHost(t: tool.Tool, given: json.Value, use: tool.Use, decided:
 function answeredOnCard(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random {
   const shellOf = t.shellCommandOf
   const command = shellOf == null ? null : shellOf(given)
-  const runsCode = shellOf != null || FALLBACK_RUNS_CODE.includes(t.name)
-  const alwaysName = !runsCode && permissionsLoader.shouldShowAlwaysAllowOptions() ? t.name : ""
+  const shell = PermissionRequest.shellCard(t.name) && command != null
   const cwd = wirecore.text(given, "cwd")
-  const folder = command == null ? "" : filesPath.toTildePath(shellExec.resolveShellCwd(cwd == "" ? null : cwd, use.seat))
+  const folder = shell ? filesPath.toTildePath(shellExec.resolveShellCwd(cwd == "" ? null : cwd, use.seat)) : ""
   const offered = decided.behavior == "ask" && permissionsLoader.shouldShowAlwaysAllowOptions() ? (decided.suggestions ?? []) : []
   if (t.name == QuestionPermissionRequest.ASK_USER_QUESTION) {
     QuestionPermissionRequest.present(given, use.id)
   }
-  const file = command == null ? FilePermissionDialog.factsFor(t, given, use.seat) : null
-  const answer = QuestionPermissionRequest.settle(useChatAsks.wait({ id: use.id, source: "local", toolName: t.name, kind: command != null ? "shell" : file != null ? "file" : "fallback", title: command == null ? t.name : `${t.name} command`, text: command ?? json.stringify(given), description: wirecore.text(given, "description"), folder, crewmate: use.seat, reason: askReason(decided), alwaysName, input: given, shell: command == null ? null : PermissionRequest.shellFacts(command, offered, reasonType(decided), filesCwd.getOriginalCwd()), file }), given)
+  const file = shell ? null : FilePermissionDialog.factsFor(t, given, use.seat)
+  const card = shell || file != null ? null : PermissionRequest.cardFor(t.name, given, PermissionRequest.describedFor(t.name, given, t.description), command)
+  const answer = QuestionPermissionRequest.settle(useChatAsks.wait({ id: use.id, source: "local", toolName: t.name, kind: shell ? "shell" : file != null ? "file" : "card", title: shell ? `${t.name} command` : "Tool use", text: shell ? command ?? "" : "", description: shell ? wirecore.text(given, "description") : "", folder, crewmate: use.seat, reason: askReason(decided), input: given, shell: shell ? PermissionRequest.shellFacts(command ?? "", offered, reasonType(decided), filesCwd.getOriginalCwd()) : null, file, card }), given)
   if (answer.outcome == "deny") {
     const message = rejection(use.seat, answer.feedback)
     return { behavior: "deny", message, decisionReason: { type: "permissionPromptTool", permissionPromptToolName: t.name, toolResult: answerWire("deny", message) } }
-  }
-  if (answer.outcome == "allow-always") {
-    granted([{ type: "addRules", rules: [{ toolName: t.name }], behavior: "allow", destination: "localSettings" }])
   }
   granted(answer.rules ?? [])
   const allowed: permissions.PermissionResult = { behavior: "allow", message: "", updatedInput: answer.input ?? given, userModified: false, decisionReason: { type: "permissionPromptTool", permissionPromptToolName: t.name, toolResult: answerWire("allow", "") } }

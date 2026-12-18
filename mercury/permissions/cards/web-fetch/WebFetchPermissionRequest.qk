@@ -1,0 +1,15 @@
+function hostOf(url: string): string {
+  const parsed = url == "" ? null : webUrl.parse(url)
+  return parsed == null ? "" : parsed.hostname
+}
+
+function webFetchCard(given: json.Value): PermissionRequest.CardFacts uses files, shell {
+  const url = wirecore.text(given, "url")
+  const host = hostOf(url)
+  let choices: PermissionRequest.CardChoice[] = [{ value: "yes", label: "Yes", outcome: "allow", rules: [], feedback: "" }]
+  if (host != "" && permissionsLoader.shouldShowAlwaysAllowOptions()) {
+    choices.push({ value: "yes-dont-ask-domain", label: `Yes, and don't ask again for ${style.paint(host, { ...style.plain(), bold: true })}`, outcome: "allow", rules: [{ type: "addRules", rules: [{ toolName: "WebFetch", ruleContent: `domain:${host}` }], behavior: "allow", destination: "localSettings" }], feedback: "" })
+  }
+  choices.push({ value: "no", label: PermissionRequest.NO_LABEL, outcome: "deny", rules: [], feedback: "" })
+  return { title: "Fetch", body: toolViewsRegistry.renderToolUseMessage("WebFetch", given, false) ?? "", after: "", started: "", lines: [], lead: "", description: host != "" ? `Mercury wants to fetch content from ${host}` : "Mercury wants to fetch content from this URL", question: "Do you want to allow Mercury to fetch this content?", prompt: false, choices }
+}
