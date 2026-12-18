@@ -53,7 +53,7 @@ function oneTurn(name: string, text: string): int uses files, shell, screen, net
   request.history.push({ role: "user", parts: [dialog.text(text)].concat(crew.openingNotices(name).map(notice => dialog.text(notice))), at: clock.now() })
   makeRequest.opened(session, request.history)
   crew.spoken(session.crew, request.history)
-  chat.crewed(crew.change(name, { state: "running", doing: crew.THINKING, since: began, ended: 0, reason: "", phase: "requesting", streamed: 0, model: crew.brief(engineModel.renderModelName(first.on.selector)), effort: first.on.label, selector: first.on.selector, next: "" }))
+  chat.crewed(crew.change(name, { state: "running", doing: crew.THINKING, since: began, ended: 0, reason: "", model: crew.brief(engineModel.renderModelName(first.on.selector)), effort: first.on.label, selector: first.on.selector, next: "" }))
   let status = answered(name, first.on.target, request, session)
   while (status == 0) {
     const contract = crew.contractOf(name)

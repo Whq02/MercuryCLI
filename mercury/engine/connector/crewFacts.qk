@@ -2,8 +2,6 @@ type CrewmateState = "running" | "idle" | "paused" | "landed" | "stopped" | "int
 
 type CrewmateTokens = { total: int, context: int | null, input: int | null, output: int | null }
 
-type CrewmatePhase = { phase: "requesting" | "reasoning" | "streaming" | "tool", streamedChars: int }
-
 type CrewmateFacts = {
   id: string,
   name: string,
@@ -23,7 +21,7 @@ type CrewmateFacts = {
   description: string | null,
   error: string | null,
   stopReason: string | null,
-  phase: CrewmatePhase | null,
+  phase: crewmateWait.CrewmateWaitV1 | null,
   pendingAsks: int,
   unreadNotices: int,
   worktree: string | null
@@ -52,15 +50,6 @@ function word(value: string): string | null {
 function tokensOf(seat: helmLanesModelTypes.CrewSeat): CrewmateTokens | null {
   if (seat.input + seat.output > 0 || seat.tokens > 0) {
     return { total: max(seat.spent, seat.input + seat.output), context: seat.tokens > 0 ? seat.tokens : null, input: seat.input, output: seat.output }
-  }
-  return null
-}
-
-function phaseOf(seat: helmLanesModelTypes.CrewSeat): CrewmatePhase | null {
-  const phase = seat.phase
-  switch (phase) {
-    case "requesting", "reasoning", "streaming", "tool":
-      return { phase, streamedChars: seat.streamed }
   }
   return null
 }
@@ -118,7 +107,7 @@ function crewmateFactsOf(seat: helmLanesModelTypes.CrewSeat): CrewmateFacts {
     description: word(seat.task),
     error: seat.state == "failed" ? word(seat.last) : null,
     stopReason: word(seat.reason),
-    phase: running ? phaseOf(seat) : null,
+    phase: running ? seat.phase : null,
     pendingAsks: 0,
     unreadNotices: 0,
     worktree: null
@@ -154,11 +143,11 @@ function crewWaitLine(facts: CrewmateFacts): string | null {
   return facts.running ? facts.wait : null
 }
 
-function crewPhaseWords(facts: CrewmateFacts): string | null {
+function crewPhaseWords(facts: CrewmateFacts, nowMs: int): string | null {
   if (!facts.running || facts.state == "idle") {
     return null
   }
-  return facts.wait ?? facts.activity
+  return facts.wait ?? crewmateWait.crewmateWaitWords(facts.phase, nowMs) ?? facts.activity
 }
 
 function crewStatusWords(facts: CrewmateFacts): string {

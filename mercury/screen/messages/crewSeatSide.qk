@@ -16,7 +16,7 @@ function seatSideOf(facts: crewFacts.CrewmateFacts, nowMs: int): SeatSide {
     if (flow != null) {
       counts.push(flow)
     }
-    return { counts, words: crewFacts.crewPhaseWords(facts) ?? (counts.length == 0 ? SEAT_STARTING_WORDS : ""), after: [] }
+    return { counts, words: crewFacts.crewPhaseWords(facts, nowMs) ?? (counts.length == 0 ? SEAT_STARTING_WORDS : ""), after: [] }
   }
   const context = crewFacts.crewTokensLabel(facts)
   return { counts: [], words: crewFacts.crewTimeWords(facts, nowMs), after: context == null ? [] : [context] }

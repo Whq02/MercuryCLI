@@ -10,7 +10,7 @@ const VIA_MESSAGE = "message"
 
 type Line = { from: string, to: string, kind: string, text: string, at: int, via: string }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
-type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, phase?: string, streamed?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
+type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
 type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
 type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string, leases?: string[], strictLeases?: bool, resumed?: bool, output?: string, rowCallId?: string }
@@ -134,20 +134,48 @@ door function takeLaunch(callId: string): Launch | null {
   return done
 }
 
-function running(crew: Crew, call: dialog.Part) {
+function running(crew: Crew, call: dialog.Part) uses clock {
   if (crew.name == LEAD) {
     chat.running(call)
   } else {
-    chat.crewed(worked(crew.name, activity(call), call.kind == "call" && (call.name != structuredResult.TOOL || contractOf(crew.name).source != "built-in")))
+    chat.crewed(worked(crew.name, activity(call), call.kind == "call" && (call.name != structuredResult.TOOL || contractOf(crew.name).source != "built-in"), clock.now()))
   }
 }
 
-function finished(crew: Crew, result: dialog.Part) {
+function finished(crew: Crew, result: dialog.Part) uses clock {
   if (crew.name == LEAD) {
     chat.finished(result)
   } else {
-    chat.crewed(change(crew.name, { doing: THINKING, phase: "requesting", streamed: 0 }))
+    change(crew.name, { doing: THINKING })
+    chat.crewed(requesting(crew.name, clock.now()))
   }
+}
+
+door function requesting(name: string, now: int): helmLanesModelTypes.CrewSeat[] {
+  for (let i = 0; i < roster.length; i += 1) {
+    if (roster[i].name == name) {
+      roster[i].phase = crewmateWait.requestSent(roster[i].phase, now)
+    }
+  }
+  return roster
+}
+
+door function asking(name: string, budgetMs: int, now: int): helmLanesModelTypes.CrewSeat[] {
+  for (let i = 0; i < roster.length; i += 1) {
+    if (roster[i].name == name) {
+      roster[i].phase = crewmateWait.firstByte(crewmateWait.requestSent(roster[i].phase, now), budgetMs, now)
+    }
+  }
+  return roster
+}
+
+door function headed(name: string, now: int): helmLanesModelTypes.CrewSeat[] {
+  for (let i = 0; i < roster.length; i += 1) {
+    if (roster[i].name == name) {
+      roster[i].phase = crewmateWait.headed(roster[i].phase, now)
+    }
+  }
+  return roster
 }
 
 function replied(crew: Crew, usage: dialog.Usage) {
@@ -159,7 +187,7 @@ function replied(crew: Crew, usage: dialog.Usage) {
 door function spent(name: string, input: int, output: int): helmLanesModelTypes.CrewSeat[] {
   for (let i = 0; i < roster.length; i += 1) {
     if (roster[i].name == name) {
-      roster[i] = { ...roster[i], tokens: input + output, input: roster[i].input + input, output: roster[i].output + output, spent: roster[i].spent + input + output, streamed: 0 }
+      roster[i] = { ...roster[i], tokens: input + output, input: roster[i].input + input, output: roster[i].output + output, spent: roster[i].spent + input + output }
     }
   }
   return roster
@@ -298,30 +326,21 @@ door function keep(name: string, on: callModelRouter.Opened, wanted: string, all
   talks.set(name, { on, wanted, allowed, history })
 }
 
-function streaming(name: string, batch: dialog.Event[]) {
-  if (name == "") {
+function streaming(name: string, batch: dialog.Event[], now: int) {
+  if (name == "" || !batch.some(event => event.kind == "thinking" || event.kind == "text" || event.kind == "arguments" || event.kind == "retry")) {
     return
   }
-  let chars = 0
-  let phase = ""
-  for (const event of batch) {
-    if (event.kind == "thinking") {
-      chars += event.text.length
-      phase = "reasoning"
-    } else if (event.kind == "text" || event.kind == "arguments") {
-      chars += event.text.length
-      phase = "streaming"
-    }
-  }
-  if (phase != "") {
-    chat.crewed(flowed(name, chars, phase))
-  }
+  chat.crewed(flowed(name, batch, now))
 }
 
-door function flowed(name: string, chars: int, phase: string): helmLanesModelTypes.CrewSeat[] {
+door function flowed(name: string, batch: dialog.Event[], now: int): helmLanesModelTypes.CrewSeat[] {
   for (let i = 0; i < roster.length; i += 1) {
     if (roster[i].name == name) {
-      roster[i] = { ...roster[i], streamed: roster[i].streamed + chars, phase }
+      let phase = roster[i].phase
+      for (const event of batch) {
+        phase = crewmateWait.foldCrewmateWaitEvent(phase, event, now)
+      }
+      roster[i].phase = phase
     }
   }
   return roster
@@ -419,15 +438,15 @@ door function enrol(name: string, model: string, effort: string, selector: strin
       kept.push(seat)
     }
   }
-  kept.push({ name, model, effort, state: "running", doing: THINKING, tokens: 0, tools: 0, task, last: "", began: now, since: now, ended: 0, selector, input: 0, output: 0, spent: 0, phase: "requesting", streamed: 0, reason: "", wait: "", next: "", description, cleared: false })
+  kept.push({ name, model, effort, state: "running", doing: THINKING, tokens: 0, tools: 0, task, last: "", began: now, since: now, ended: 0, selector, input: 0, output: 0, spent: 0, phase: null, reason: "", wait: "", next: "", description, cleared: false })
   roster = kept
   return kept
 }
 
-door function worked(name: string, doing: string, counted: bool): helmLanesModelTypes.CrewSeat[] {
+door function worked(name: string, doing: string, counted: bool, now: int): helmLanesModelTypes.CrewSeat[] {
   for (let i = 0; i < roster.length; i += 1) {
     if (roster[i].name == name) {
-      roster[i] = { ...roster[i], doing, tools: roster[i].tools + (counted ? 1 : 0), phase: "tool" }
+      roster[i] = { ...roster[i], doing, tools: roster[i].tools + (counted ? 1 : 0), phase: crewmateWait.toolCalled(roster[i].phase, now) }
     }
   }
   return roster
@@ -569,7 +588,7 @@ door function change(name: string, to: Change): helmLanesModelTypes.CrewSeat[] {
       const was = roster[i]
       roster[i] = {
         ...was, state: to.state ?? was.state, doing: to.doing ?? was.doing, tokens: to.tokens ?? was.tokens, last: to.last ?? was.last, since: to.since ?? was.since, ended: to.ended ?? was.ended,
-        input: to.input ?? was.input, output: to.output ?? was.output, spent: to.spent ?? was.spent, phase: to.phase ?? was.phase, streamed: to.streamed ?? was.streamed, reason: to.reason ?? was.reason,
+        input: to.input ?? was.input, output: to.output ?? was.output, spent: to.spent ?? was.spent, phase: to.state == "running" ? null : was.phase, reason: to.reason ?? was.reason,
         wait: to.wait ?? was.wait, model: to.model ?? was.model, effort: to.effort ?? was.effort, selector: to.selector ?? was.selector, next: to.next ?? was.next,
         cleared: was.cleared && to.state != "running"
       }

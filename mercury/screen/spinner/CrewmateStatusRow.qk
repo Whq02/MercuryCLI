@@ -2,7 +2,7 @@ const CREWMATE_WORKING_VERB = "Working"
 
 type StaticRow = { glyph: string, color: int, label: string }
 
-function crewmateSpinnerMode(phase: crewFacts.CrewmatePhase | null): streamToScreen.SpinnerMode {
+function crewmateSpinnerMode(phase: crewmateWait.CrewmateWaitV1 | null): streamToScreen.SpinnerMode {
   if (phase == null || phase.phase == "reasoning") {
     return "thinking"
   }
@@ -22,7 +22,7 @@ function crewmateTurnFacts(facts: crewFacts.CrewmateFacts | null): streamToScree
   const tokens = facts.tokens
   const wire: int | null = tokens == null ? null : tokens.output
   const phase = facts.phase
-  const streamed = phase == null ? 0 : phase.streamedChars
+  const streamed = phase?.streamedChars ?? 0
   const hasStreamed = streamed > 0
   const baseChars = wire != null && wire > 0 ? wire * liveCounterWords.LIVE_CHARS_PER_TOKEN : 0
   const totalChars = hasStreamed ? baseChars + streamed : 0
@@ -39,7 +39,7 @@ function crewmateTurnFacts(facts: crewFacts.CrewmateFacts | null): streamToScree
   }
 }
 
-function staticRowPresentation(facts: crewFacts.CrewmateFacts, operatorPaused: bool, tokens: mercuryTokens.Tokens): StaticRow {
+function staticRowPresentation(facts: crewFacts.CrewmateFacts, operatorPaused: bool, tokens: mercuryTokens.Tokens, nowMs: int): StaticRow {
   if (operatorPaused) {
     return { glyph: glyphs.GLYPH.pending, color: tokens.warning, label: "Paused by operator \u{b7} p resumes" }
   }
@@ -50,7 +50,7 @@ function staticRowPresentation(facts: crewFacts.CrewmateFacts, operatorPaused: b
     if (facts.state == "idle") {
       return { glyph: glyphs.GLYPH.pending, color: tokens.textMuted, label: crewFacts.crewStateLabel(facts) }
     }
-    const waitWords = crewFacts.crewPhaseWords(facts)
+    const waitWords = crewFacts.crewPhaseWords(facts, nowMs)
     if (waitWords != null) {
       return { glyph: glyphs.GLYPH.pending, color: tokens.warning, label: waitWords }
     }
@@ -79,7 +79,7 @@ function CrewmateStatusRow(crewmate: useCrewmateView.CrewmateInView, compact: bo
     return Spinner.SpinnerWithVerb(crewmateTurnFacts(facts), useMercuryTokens.theme(), now, columns, inWorkCapsule || compact, false)
   }
   const tokens = useMercuryTokens.tokens()
-  const shown = staticRowPresentation(facts, operatorPaused, tokens)
+  const shown = staticRowPresentation(facts, operatorPaused, tokens, now)
   const elapsed = liveCounterWords.formatDuration(max(0, (facts.endedAt ?? now) - facts.startedAt))
   const spent = facts.tokens
   const out: int | null = spent == null ? null : spent.output

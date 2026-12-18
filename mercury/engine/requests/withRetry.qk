@@ -402,7 +402,7 @@ function notice(fault: dialog.Fault, waitMs: int, attempt: int, total: int, show
   if (show) {
     chat.relay(event)
   } else {
-    crew.streaming(request.seat ?? "", [event])
+    crew.streaming(request.seat ?? "", [event], clock.now())
   }
 }
 

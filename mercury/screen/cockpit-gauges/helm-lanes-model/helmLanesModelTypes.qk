@@ -1,6 +1,6 @@
 type CrewSeat = {
   name: string, model: string, effort: string, state: "running" | "idle" | "stopped" | "ended" | "failed", doing: string, tokens: int, tools: int, task: string, last: string, began: int, since: int, ended: int,
-  selector: string, input: int, output: int, spent: int, phase: string, streamed: int, reason: string, wait: string, next: string, description: string, cleared: bool
+  selector: string, input: int, output: int, spent: int, phase: crewmateWait.CrewmateWaitV1 | null, reason: string, wait: string, next: string, description: string, cleared: bool
 }
 
 type CrewRow = { id: string, label: string, status: string, facts: crewFacts.CrewmateFacts }
