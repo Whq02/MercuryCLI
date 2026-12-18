@@ -59,6 +59,7 @@ Use his words for the name where he has used some. Add a line when a piece lands
 - Git, AstSearch, Structure, Document, Inspect, Transaction, Skill, Recall, Journey, Sleep · ToolSearch then a call · tools/* · equal (07221691, 1-2 calls each)
 - ContextLeft, Checkpoint · ToolSearch then a call · tools/context-left, checkpoint · differs: their counts read each side's own transcript (07221691)
 - ChangeSet, AstEdit, Rewind, Monitor, Debug, WebFetch, WebSearch, ProviderSearch, Browser, RecordConvention, Lsp tools, MCP tools · a model's call · tools/* · not seen
+- LspRead and LspRequest on C with clangd (definition, hover, references, symbols, callers, callees, type definition, diagnostics, serverStatus) · a model's call · integrations/lsp, tools/lsp · differs: serverStatus lists no mercury-ts, mercury-pyright or mercury-web (they ship node inside today's), check and impact wait for tools/lsp/workspace; the other 14 calls equal (78e0a97f)
 - Test, Launch · ToolSearch · tools/test, tools/launch · missing
 - Computer · ToolSearch · tools/computer · missing
 - JevEval, Copyedit, AskAdvisor, Journal, PowerShell, Godot, Unity, Blender, Aseprite · gated in today's (provider, flag, Windows, the app) · missing
