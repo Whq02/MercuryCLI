@@ -1,0 +1,22 @@
+type RequestFate = "unread" | "read" | "streamed"
+
+const UNREAD_STATUSES = [400, 401, 403, 404, 413, 422, 429, 529]
+const BEFORE_HEADERS_CODES = ["fetch-failed", "first-byte-timeout"]
+
+function fateOfRefusal(status: int | null, neverReached: bool): RequestFate {
+  return neverReached || (status != null && UNREAD_STATUSES.includes(status)) ? "unread" : "read"
+}
+
+function fateOfFault(fault: dialog.Fault, outage: bool): RequestFate {
+  if (outage) {
+    return "unread"
+  }
+  if (fault.inStream == true) {
+    return "streamed"
+  }
+  const status = fault.status ?? 0
+  if (status >= 400) {
+    return fateOfRefusal(status, false)
+  }
+  return BEFORE_HEADERS_CODES.includes(fault.code ?? "") ? "read" : "streamed"
+}

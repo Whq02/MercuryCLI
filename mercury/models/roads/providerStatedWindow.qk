@@ -1,0 +1,45 @@
+let stated: Map<string, int> = new Map()
+
+function untagged(model: string): string {
+  let out = ""
+  let depth = 0
+  for (let i = 0; i < model.length; i += 1) {
+    const c = model[i]
+    if (c == "[") {
+      depth += 1
+    } else if (c == "]" && depth > 0) {
+      depth -= 1
+    } else if (depth == 0) {
+      out += c
+    }
+  }
+  return out
+}
+
+function scopeOf(model: string): string {
+  return untagged(model.trim()).toLowerCase() + "\n"
+}
+
+door function noteAt(scope: string, limitTokens: int): bool {
+  if (limitTokens <= 0) {
+    return false
+  }
+  const held = stated.get(scope)
+  if (held != null && held <= limitTokens) {
+    return false
+  }
+  stated.set(scope, limitTokens)
+  return true
+}
+
+door function statedAt(scope: string): int | null {
+  return stated.size == 0 ? null : stated.get(scope)
+}
+
+function noteProviderStatedWindow(model: string, limitTokens: int): bool {
+  return noteAt(scopeOf(model), limitTokens)
+}
+
+function providerStatedWindow(model: string): int | null {
+  return statedAt(scopeOf(model))
+}

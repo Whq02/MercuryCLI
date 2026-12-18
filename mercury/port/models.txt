@@ -411,3 +411,7 @@ src/models/sign-in/slot/factory-droid/signIn.ts -> mercury/models/sign-in/slot/f
 src/models/sign-in/slot/xiaomi/signIn.ts -> mercury/models/sign-in/slot/xiaomi/xiaomiSignIn.qk
 src/models/sign-in/slot/otari/signIn.ts -> mercury/models/sign-in/slot/otari/otariSignIn.qk
 src/models/sign-in/slot/azure/signIn.ts -> mercury/models/sign-in/slot/azure/azureSignIn.qk
+src/models/roads/pdfBlock.ts -> mercury/models/roads/pdfBlock.qk
+src/models/roads/requestGate.ts -> mercury/models/roads/requestGate.qk (the fates; the gate itself is the crew's)
+src/models/roads/lawfulPrefixChange.ts -> mercury/models/roads/lawfulPrefixChange.qk (requestDeliberateToolChange waits for the tool roster latch)
+src/models/roads/providerStatedWindow.ts -> mercury/models/roads/providerStatedWindow.qk (noted from a provider's overflow refusal in withRetry, which warns as today's in a chat; the scope keys on the model until familySpendCredential gives the credential)
