@@ -6,6 +6,7 @@ function empty(): schema.Table {
 
 function root(mut t: schema.Tree, mut b: schema.Table, root: int, file: int) {
   t.roots.push(root)
+  t.shadows.set(String(file) + ":" + t.nodes[root].text, true)
   if (t.nodes[root].tag == tag.MEMORY) {
     const had = t.memories.get(t.files[file].name)
     let held: int[] = had == null ? [] : had
@@ -178,7 +179,12 @@ function home(t: schema.Tree, s: schema.Scope, id: int): string {
 function meant(t: schema.Tree, id: int): int {
   const word = ast.key(t, id)
   const file = word < 0 ? -1 : t.homes[word]
-  return file < 0 ? unit(t, t.nodes[id].text) : file
+  if (file >= 0) {
+    return file
+  }
+  const text = t.nodes[id].text
+  const folded = unit(t, text)
+  return folded >= 0 && !t.spaces.has(text) && t.shadows.has(String(syntax.unit(t, t.nodes[id].tok)) + ":" + text) ? -1 : folded
 }
 
 function namespace(t: schema.Tree, word: string): string {
