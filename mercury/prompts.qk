@@ -3953,3 +3953,22 @@ function tcpBridgeUnreachable(host: string, port: int, attempts: int, last: stri
 function tcpBridgeUsage(error: string): string { return `mercury-tcp-bridge: ${error}\nusage: tcp-bridge <host:port> [--hint <text>]` }
 function tcpBridgeFailed(error: string, hint: string): string { return `mercury-tcp-bridge: ${error}${hint != "" ? ` \u{2014} ${hint}` : ""}` }
 const TCP_BRIDGE_SOCKET_ERROR = "mercury-tcp-bridge: socket error: read ECONNRESET"
+function blenderDebugSteps(blender: string, quotedExpr: string, vendorRoot: string | null, port: int): string[] { return [`1. start Blender with the listener (or paste the expression into Blender's Python console): ${blender} --python-expr "${quotedExpr}"`, vendorRoot != null ? `   (the bundled debugpy at ${vendorRoot} serves \u{2014} nothing to install)` : "   (no bundled debugpy beside this build \u{2014} first make debugpy importable in Blender's own Python: its pip, `pip install debugpy`)", `2. attach Mercury's debugger: Debug op:"attach" adapter:"python" port:${port} (the landed debugpy attach contract \u{2014} {connect:{host,port}})`, "3. breakpoints in your addon/script files bind normally; add debugpy.wait_for_client() after listen when you must catch startup code"] }
+const VULCAN_SECTION = "# Godot control surface (VULCAN)\nThe Godot tool drives the running editor directly over a loopback bridge. Editor state is the source of truth \u{2014} query first (scene_tree, node_get, editor_state), then mutate; every mutation is one undo step in the editor (Ctrl+Z reverts). Prefer scene/node/resource ops over hand-editing .tscn/.tres text. Play-test natively: scene_play, runtime_* inspection, input simulation, then scene_stop. GDScript symbol work (outline, definitions, rename) stays with LspRead (and LspRename for rename); breakpoint debugging stays with the Debug tool's godot adapter. Save durable project facts (scene conventions, physics layers, autoload roles) to memory."
+const VULCAN_DOCTRINE_LINE = "- The VULCAN Godot surface is armed here: prefer the Godot tool (editor state, scene/node ops, play-test) over text-editing scene/resource files \u{2014} editor state outranks file guesses."
+const VULCAN_HARNESS_MAP_LINE = "- Godot control (VULCAN) is armed: the Godot tool drives the editor (scenes, nodes, play-test, runtime inspection) over the loopback bridge; /health shows editor reachability."
+const GODOT_LANES_ARM_SURFACE = "arm via the boot menu (miscellaneous > \"Godot language lanes\") or MERCURY_GODOT=1"
+const VULCAN_ARM_SURFACE = "arm via the boot menu (miscellaneous > \"Godot control surface (VULCAN)\") or MERCURY_GODOT_TOOLS=1"
+const GODOT_LSP_BRIDGE_OFF = "the IDE bridge is off (MERCURY_LSP=0) \u{2014} no lane can register"
+function godotDisarmed(surface: string): string { return `disarmed \u{2014} ${surface}` }
+const GODOT_LANE_NOTHING = "lane config source produced nothing"
+function godotLspRegisters(workspace: string, port: int): string { return `mercury-godot registers (workspace ${workspace}; editor LSP on 127.0.0.1:${port}; servers lazy-start on the first .gd touch)` }
+const GODOT_DAP_OFF = "the Debug tool is off (MERCURY_DAP=0)"
+function godotDapDials(port: int): string { return `the 'godot' adapter dials the editor DAP on 127.0.0.1:${port} via the loopback bridge (launch speaks {project, scene, playArgs})` }
+const GODOT_DAP_UNRESOLVABLE = "the godot adapter row is unresolvable (no bridge entry)"
+const VULCAN_NO_PROJECT = "armed, but no project.godot here \u{2014} VULCAN activates only inside a Godot project"
+function godotEditorUnavailable(why: string, detail: string): string { return `unavailable (${why}) \u{2014} ${detail}` }
+function godotNoProjectWalk(from: string): string { return `no project.godot from ${from} (walk-up)` }
+function godotProjectUnreadable(error: string): string { return `project.godot could not be read (${error})` }
+const GODOT_MAIN_SCENE_LABEL = "main scene (project.godot run/main_scene)"
+const GODOT_CURRENT_SCENE_LABEL = "current editor scene (VULCAN scene_current)"
