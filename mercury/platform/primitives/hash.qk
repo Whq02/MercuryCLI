@@ -108,3 +108,23 @@ function sha1Hex(data: string): string {
 function sha512Hex(data: string): string {
   return hexOf(shash512.digest(data.bytes()))
 }
+
+function sortKeysDeep(value: json.Value): json.Value {
+  if (value != null && value.kind == "list") {
+    let out: json.Value[] = []
+    for (const item of value.list) {
+      out.push(sortKeysDeep(item))
+    }
+    return { kind: "list", list: out }
+  }
+  if (value != null && value.kind == "map") {
+    let keys = value.map.keys()
+    keys.sort()
+    let out: Map<string, json.Value> = new Map()
+    for (const key of keys) {
+      out.set(key, sortKeysDeep(value.map.get(key)))
+    }
+    return { kind: "map", map: out }
+  }
+  return value
+}

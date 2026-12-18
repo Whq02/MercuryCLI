@@ -76,7 +76,7 @@ function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell
       continue
     }
     try {
-      offered.push({ name: t.name, description: tool.describe(t, model), schema: normalizeToolSchema.wireSchema(t, model), deferred: searching && deferred.includes(t.name) })
+      offered.push({ name: t.name, description: tool.describe(t, model), schema: normalizeToolSchema.wireSchema(t, model), deferred: searching && deferred.includes(t.name), searchHint: t.searchHint })
     } catch (e: FileError | ShellError) {
     }
   }
