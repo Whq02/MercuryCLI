@@ -10,8 +10,8 @@ function startFailure(server: string, attempts: int, message: string): lspServer
   return { message: prompts.lspServerDidNotStart(server, attempts, cause), server, attempts, cause, start: true, code: 0, aborted: false, timedOut: false }
 }
 
-function halted(w: lspServerManager.World): bool {
-  return rpcMail.halting(lspActor.ACTOR, w.owner)
+function halted(w: lspServerManager.World): bool uses clock {
+  return rpcMail.halting(lspActor.ACTOR, w.owner) || w.cutoff > 0 && clock.now() >= w.cutoff
 }
 
 function assertStartAllowed(mut w: lspServerManager.World, i: int) fails lspServerManager.LspError {

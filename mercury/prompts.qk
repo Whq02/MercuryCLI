@@ -4233,3 +4233,25 @@ function impactGoConstrained(count: int, list: string): string { return `${count
 function impactSourcesUnread(count: int): string { return `${count} source file(s) could not be read for imports` }
 function impactNoOwner(file: string): string { return `no package owner found for ${file}` }
 const IMPACT_NO_NATIVE_SELECTION = "no native test selection was established"
+const IMPACT_NOT_READ_YET = "not read yet"
+const IMPACT_SHOWN_EARLIER = "shown by an earlier call of this request"
+function impactPastCap(cap: int): string { return `not read: past the ${cap}-chunk cap` }
+const IMPACT_TIME_LIMIT = "time limit"
+function impactStillIndexing(name: string, server: string): string { return `${name}: ${server} was still indexing; uses were not read` }
+function impactNoReferenceReport(name: string): string { return `${name}: no reference report` }
+function impactReferencesFailed(name: string, detail: string): string { return `${name}: references \u{2014} ${detail}` }
+function impactNoCallers(name: string, server: string): string { return `${name}: ${server} does not advertise callers` }
+function impactCallersFailed(name: string, detail: string): string { return `${name}: callers \u{2014} ${detail}` }
+const IMPACT_NO_PROJECT_REPORT = "not read: no project report"
+const IMPACT_NOT_READABLE_FILE = "not a readable workspace file"
+const IMPACT_NO_DECLARATIONS = "no declaration positions returned"
+const IMPACT_NO_TYPESCRIPT_CONFIG = "not read (no TypeScript config)"
+const IMPACT_PROGRAMS_UNREAD = "not all dependent programs could be read"
+function impactEarlierChunks(count: int): string { return `${count} chunk(s) shown by an earlier call of this request were not read again, because they could not be kept for reuse` }
+function impactCappedChunks(count: int, cap: int): string { return `${count} chunk(s) past the ${cap}-chunk cap are never read, not even on a repeat; ask about fewer files or one symbol` }
+function impactOutsideLocations(count: int): string { return `${count} locations outside the readable workspace omitted` }
+const IMPACT_REPEAT_CONTINUES = "repeat this request in this session to continue"
+const IMPACT_REPEAT_MAY_NOT_ADVANCE = "a repeat may not advance; narrow the request to fewer files or one symbol"
+function impactChunksLeft(count: int, symbols: int, programs: int, next: string): string { return `${count} chunk(s) not read yet: one call reads up to ${symbols} symbols and ${programs} dependent programs in 20 s; ${next}` }
+function impactShownEarlier(count: int): string { return `${count} location(s) shown by an earlier call of this request are not repeated` }
+function impactMoreLocations(count: int, next: string): string { return `${count} more locations not shown; ${next}` }

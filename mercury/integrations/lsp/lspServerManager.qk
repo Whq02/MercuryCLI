@@ -58,7 +58,9 @@ type World = {
   awaiting: Map<string, lspDiagnosticRegistry.Awaiting>,
   delivered: Map<string, string[]>,
   writers: Map<string, string>,
-  pulls: Map<string, lspDiagnosticRegistry.PullBaseline>
+  pulls: Map<string, lspDiagnosticRegistry.PullBaseline>,
+  cutoff: int,
+  evidence: impactEvidence.Store
 }
 
 function world(cwd: string): World {
@@ -78,7 +80,9 @@ function world(cwd: string): World {
     awaiting: new Map(),
     delivered: new Map(),
     writers: new Map(),
-    pulls: new Map()
+    pulls: new Map(),
+    cutoff: 0,
+    evidence: impactEvidence.store()
   }
 }
 
