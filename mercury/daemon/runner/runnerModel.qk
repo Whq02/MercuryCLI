@@ -8,6 +8,11 @@ function applySeatModel(selector: string) uses files, shell, screen, network, cl
 }
 
 function applySeatEffort(level: string) uses files, shell, screen, network, clock, random, secrets {
+  if (!effortLadder.isEffortLevel(level)) {
+    return
+  }
+  shell.setenv("MERCURY_EFFORT_LEVEL", level)
+  modelEffort.noteSessionEffortFacts()
   const live = runnerPorts.state()
   runnerPorts.chose(live.target, live.selector, level, live.mode, live.allowed)
 }

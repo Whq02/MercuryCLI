@@ -8,9 +8,9 @@ type EffortCommandResult = { message: string, changed: bool, value: string }
 function helpText(): string {
   let lines = [`Usage: /effort [${OPTION_LIST}]`]
   for (const level of effortLadder.EFFORT_LEVELS) {
-    lines.push(`  ${level}: ${modelEffort.getEffortLevelDescription(level)}`)
+    lines.push(`  ${level.padEnd(9)} ${modelEffort.getEffortLevelDescription(level)}`)
   }
-  lines.push("  auto: the model's own default")
+  lines.push("  auto      use the model's default")
   return lines.join("\n")
 }
 
@@ -24,6 +24,24 @@ function showCurrentEffort(stored: string, target: route.Target, model: string):
   }
   const clause = truth.wire == "" ? ` ${model} runs its provider default this session.` : truth.label != stored ? ` It runs ${truth.label} on ${model}.` : ""
   return `Effort is ${stored} \u{2014} ${modelEffort.getEffortValueDescription(stored, model)}.${clause}`
+}
+
+function showSeatEffort(facts: connectorTypes.ModelFactsV1): string {
+  const model = facts.effective
+  const target = route.pick(model)
+  if (target == null || !modelEffort.modelSupportsEffort(target)) {
+    return `Effort is automatic \u{2014} ${model} takes no effort setting.`
+  }
+  const value = effortLadder.normalizeEffortLevelString(facts.effort ?? "")
+  if (value == null) {
+    return `Effort is automatic \u{2014} this session carries no effort word; currently ${modelEffort.resolveStampedEffortTruth(target, "", {}).label} on ${model}.`
+  }
+  if (facts.effectiveSource != "live") {
+    return `Effort is ${value} (asked; the seat has not sent a request yet): ${modelEffort.getEffortValueDescription(value, model)}.`
+  }
+  const runs = facts.effortSent
+  const clause = runs == null ? ` (${model} runs its provider default this session)` : runs != value ? ` (it runs ${runs} on ${model})` : ""
+  return `Effort is ${value}${clause} \u{2014} ${modelEffort.getEffortValueDescription(value, model)}.`
 }
 
 function executeEffort(args: string, stored: string, target: route.Target, model: string, saved: string, env: modelEffort.EffortEnvOverrideView): EffortCommandResult {
@@ -105,22 +123,56 @@ function opened(chatting: chat.Chatting): bool uses files, shell, screen, secret
   return true
 }
 
-function settle(args: string, mut chatting: chat.Chatting): string uses files, shell, screen, secrets {
+function applied(result: EffortCommandResult, mut chatting: chat.Chatting) uses files, shell, screen, secrets {
+  chatting.effort = result.value
+  const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
+  chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
+}
+
+function seated(session: string, level: string, result: EffortCommandResult, model: string, mut chatting: chat.Chatting): string uses files, shell, screen, secrets, network, clock, random {
+  if (level == "") {
+    return `Effort settings cleared for future sessions \u{2014} this session keeps running ${focusedConnector.modelFacts().effort ?? "its own word"}; pick a level to change it.`
+  }
+  const receipt = dials.setEffort(session, level, clock.now())
+  const saved = " Saved as your default for future sessions."
+  if (receipt.state == "refused") {
+    return `${level} was not applied to this session: ${receipt.detail}.${saved}`
+  }
+  applied(result, chatting)
+  if (receipt.state == "no-op") {
+    return `Already on ${level} \u{2014} nothing to change.`
+  }
+  if (receipt.state == "queued") {
+    return `Effort switch queued: ${level} applies when this session's turn settles \u{2014} the running turn keeps its effort.${saved}`
+  }
+  if (!modelEffort.modelSupportsEffort(chatting.target)) {
+    return `${model} takes no effort setting \u{2014} ${level} is kept for the next model that takes one.${saved}`
+  }
+  return `Effort set to ${level} for this session \u{2014} its next request runs it.${saved}`
+}
+
+function settle(args: string, mut chatting: chat.Chatting): string uses files, shell, screen, secrets, network, clock, random {
   const want = wanted(args)
   const model = engineModel.renderModelName(chatting.selector)
+  const session = focusedConnector.focusedSessionId()
+  const lower = args.trim().toLowerCase()
+  if (session != "" && (lower == "status" || lower == "current")) {
+    return showSeatEffort(focusedConnector.modelFacts())
+  }
   const trouble = want == null ? "" : settings.updateSettingsAt(["engine", "effort"], want == "" ? null : { kind: "string", string: want })
   const result = executeEffort(args, chatting.effort, chatting.target, model, trouble, modelEffort.describeEffortEnvOverride())
+  if (result.changed && session != "" && want != null) {
+    return seated(session, modelEffort.toPersistableEffort(want), result, model, chatting)
+  }
   if (result.changed) {
-    chatting.effort = result.value
-    const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
-    chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
+    applied(result, chatting)
   } else if (want != null || !(HELP_TOKENS.includes(args.trim().toLowerCase()) || INFO_TOKENS.includes(args.trim().toLowerCase()))) {
     chatting.status = 1
   }
   return result.message
 }
 
-function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, clock, random {
+function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, network, clock, random {
   const now = EffortPopup.view()
   if (now == null || now.event == "") {
     return "done"
@@ -137,7 +189,7 @@ function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   return processSlashCommand.receipted("effort", value, settle(value, chatting), chatting)
 }
 
-function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, clock, random {
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, network, clock, random {
   if (args.trim() == "" && opened(chatting)) {
     return "done"
   }
