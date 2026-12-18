@@ -1,0 +1,50 @@
+function concourse(short: string): bool {
+  return short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)
+}
+
+function degraded(reason: string, short: string | null) uses files, shell, screen, network, clock, random, secrets {
+  daemonLogStamp.say(`[daemon] \u{25b2} DAEMON DEGRADED \u{2014} ${reason}`)
+  if (short == null || !concourse(short)) {
+    return
+  }
+  try {
+    settle.settleConcourseWorker(short)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] ${short}: its session record was not settled after the degrade, so it reads working until the next daemon boot: ${e.words}`)
+  }
+}
+
+function idle(short: string) uses files, shell, screen, network, clock, random, secrets {
+  if (!concourse(short)) {
+    return
+  }
+  try {
+    if (park.completeRequestedPark(short)) {
+      daemonLogStamp.say(`[daemon] ${short} finished its turn and parked (a park was requested while it worked)`)
+    }
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] ${short}: the requested park was not completed: ${e.words}`)
+  }
+}
+
+function makeDaemonRoster(dir: string, maxInflight: int) {
+  roster.configure({
+    dir, maxInflight,
+    onDegraded: (reason, short) => {
+      try {
+        degraded(reason, short)
+      } catch (e: shell.NotStarted | FileError) {
+        daemonLogStamp.say(`[daemon] ${short ?? "a worker"}: its session record was not settled after the degrade, so it reads working until the next daemon boot: ${e}`)
+      }
+    },
+    onIdle: short => {
+      try {
+        idle(short)
+      } catch (e: shell.NotStarted | FileError) {
+        daemonLogStamp.say(`[daemon] ${short}: the requested park was not completed: ${e}`)
+      }
+    },
+    onRow: null, onApplied: null, onChildRelaunched: null, onChildReady: null, onChildCrashed: null, onAsk: null,
+    onScheduleEdit: null, onCloudSeatAsk: null
+  })
+}
