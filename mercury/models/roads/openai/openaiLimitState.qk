@@ -225,6 +225,11 @@ door function recordOpenaiUsageLimit(resetsAtMs: int | null, source: string, now
   }
 }
 
+door function clearOpenaiUsageLimit(source: string, nowMs: int) {
+  const held = wallBySource.get(source)
+  wallBySource.set(source, { resetsAtMs: 0, observedAtMs: max(nowMs, (held?.observedAtMs ?? 0) + 1), stated: false })
+}
+
 door function openaiLimitWindow(source: string, nowMs: int): OpenaiLimitWindow {
   const observed = wallBySource.get(source)
   if (observed == null || observed.resetsAtMs <= nowMs) {
