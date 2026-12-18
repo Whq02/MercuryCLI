@@ -18,3 +18,4 @@ src/daemon/saturn/saturnBirth.ts -> mercury/daemon/saturn/saturnBirth.qk
 src/daemon/saturn/saturnTicker.ts -> mercury/daemon/saturn/saturnTicker.qk
 src/daemon/saturn/sessionScheduleBridge.ts -> mercury/daemon/saturn/sessionScheduleBridge.qk
 src/daemon/runner-link/runnerScript.ts -> mercury/daemon/runner-link/runnerScript.qk
+src/daemon/runner/idleTimeout.ts -> not needed: its delay is always null, so the runner never times out idle
