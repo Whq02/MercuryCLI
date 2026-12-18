@@ -160,7 +160,7 @@ function withHookNotices(turn: dialog.Turn): dialog.Turn {
 }
 
 function planned(history: dialog.Turn[]): dialog.Turn[] {
-  return apiFilters.withoutOrphanCaveats(apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(history))).map(withHookNotices)
+  return apiFilters.withoutOrphanCaveats(apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(history.filter(turn => turn.apiError != true)))).map(withHookNotices)
 }
 
 function projectForAnthropic(history: dialog.Turn[]): dialog.Turn[] {

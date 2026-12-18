@@ -63,7 +63,11 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
         if (partial.length > 0 && apiErrorRows.isContinuableStreamFaultText(fault.message) && streamFaultRecovered(request, session, state, partial, fault.message)) {
           continue
         }
-        crew.failed(session.crew, fault.message)
+        if (session.crew.name != crew.LEAD || !chat.screened()) {
+          crew.failed(session.crew, fault.message)
+        }
+        request.history.push({ role: "assistant", parts: [dialog.text(apiErrorPrefix.startsWithApiErrorPrefix(fault.message) ? fault.message : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${fault.message}`)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true })
+        crew.spoken(session.crew, request.history)
         ended.reason = "model_error"
         return 1
       }

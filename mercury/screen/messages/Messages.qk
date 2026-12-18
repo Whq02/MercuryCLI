@@ -367,6 +367,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       for (const part of turn.parts) {
         if (part.kind == "thinking") {
           thought(w, wirethought.read(part))
+        } else if (part.kind == "text" && turn.apiError == true) {
+          w.rows.push({ kind: "fault", text: part.text })
         } else if (part.kind == "text") {
           w.rows.push({ kind: "reply", at: turn.at, text: part.text, live: false, withheld: false, model: turn.model ?? "" })
           const said = part.text.trim()
@@ -875,7 +877,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "fault":
       body = row.text.startsWith(overflowRecovery.PROMPT_TOO_LONG_ERROR_MESSAGE)
         ? AssistantTextMessage.AssistantTextMessage(theme, row.text, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: null, agent: true, queued: false }, user, state.crewmatePlate), width)
-        : AssistantTextMessage.ErrorCard(tok, `${AssistantTextMessage.API_ERROR_MESSAGE_PREFIX}: ${row.text}`, expanded, width)
+        : AssistantTextMessage.ErrorCard(tok, apiErrorPrefix.startsWithApiErrorPrefix(row.text) ? row.text : `${AssistantTextMessage.API_ERROR_MESSAGE_PREFIX}: ${row.text}`, expanded, width)
     case "bash-input":
       body = UserBashInputMessage.UserBashInputMessage(theme, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: false, queued: false }, user, state.crewmatePlate), row.text, width)
     case "bash-output":
