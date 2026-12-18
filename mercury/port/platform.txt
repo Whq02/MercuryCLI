@@ -182,3 +182,4 @@ src/platform/settings/projectConsent.ts -> mercury/platform/settings/projectCons
 src/platform/files/sqliteTargetPreview.ts -> mercury/platform/files/sqliteTargetPreview.qk (rich targets and the container bound; the SQLite half waits on a SQLite engine)
 src/platform/primitives/uuid.ts -> mercury/platform/primitives/uuid.qk
 src/platform/product/artifactIdentity.ts -> mercury/platform/product/artifactIdentity.qk
+src/platform/files/scratchpad.ts -> mercury/platform/files/scratchpad.qk (sweepScratchpadDir added)

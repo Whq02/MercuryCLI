@@ -1,0 +1,183 @@
+type ConcoursePauseOutcome = { outcome: "applied" | "noop" | "refused", reason: "" | "already-paused" | "not-paused" | "unknown-worker" | "terminal-immutable" | "not-pausable-yet" }
+
+type ConcourseReconcileReceipt = { settled: string[], live: string[], newbornsReleased: string[], parked: string[] }
+
+const CRASHED_WORDS = "crashed \u{2014} ended unexpectedly; enter to resume, or x x releases it"
+
+function pauseConcourseWorker(runnerId: string, by: string): ConcoursePauseOutcome uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let out: ConcoursePauseOutcome = { outcome: "refused", reason: "unknown-worker" }
+  const now = clock.now()
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const rec = workers.get(runnerId)
+    if (rec == null) {
+      return workers
+    }
+    if (rec.endedAt != null) {
+      out = { outcome: "refused", reason: "terminal-immutable" }
+      return workers
+    }
+    if (rec.pausedAt != null) {
+      out = { outcome: "noop", reason: "already-paused" }
+      return workers
+    }
+    const d = concourseLifecycle.decideTransition(workerIdentity.workerPidAlive(rec) ? "working" : "starting", "paused")
+    if (!d.legal) {
+      out = { outcome: "refused", reason: d.reason == "terminal-immutable" ? "terminal-immutable" : "not-pausable-yet" }
+      return workers
+    }
+    workers.set(runnerId, { ...rec, pausedAt: now, pausedBy: by })
+    out = { outcome: "applied", reason: "" }
+    return workers
+  })
+  return out
+}
+
+function resumeConcourseWorker(runnerId: string): ConcoursePauseOutcome uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let out: ConcoursePauseOutcome = { outcome: "refused", reason: "unknown-worker" }
+  const now = clock.now()
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const rec = workers.get(runnerId)
+    if (rec == null) {
+      return workers
+    }
+    if (rec.endedAt != null) {
+      out = { outcome: "refused", reason: "terminal-immutable" }
+      return workers
+    }
+    if (rec.pausedAt == null && rec.attachRequestedAt == null) {
+      out = { outcome: "noop", reason: "not-paused" }
+      return workers
+    }
+    if (rec.pausedAt != null && !concourseLifecycle.decideTransition("paused", "starting").legal) {
+      out = { outcome: "refused", reason: "not-pausable-yet" }
+      return workers
+    }
+    workers.set(runnerId, { ...rec, pausedAt: null, pausedBy: null, attachRequestedAt: null, attachRequestedBy: null, lastLiveAt: now })
+    out = { outcome: "applied", reason: "" }
+    return workers
+  })
+  return out
+}
+
+function settleConcourseWorker(runnerId: string): bool uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let settledRec: concourseRecord.ConcourseWorkerRecordV1 | null = null
+  const now = clock.now()
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const rec = workers.get(runnerId)
+    if (rec != null && rec.endedAt == null) {
+      const ended: concourseRecord.ConcourseWorkerRecordV1 = { ...rec, endedAt: now, focusedAt: null, focusedBy: null, focusedAlso: null }
+      workers.set(runnerId, ended)
+      settledRec = ended
+    }
+    return workers
+  })
+  const rec = settledRec
+  if (rec == null) {
+    return false
+  }
+  const home = sessionStoragePortable.getProjectDir(rec.workspaceId)
+  if (rec.parkedAt == null && !concourseRecord.isNewbornRecord(rec) && home != null) {
+    try {
+      sessionReceipts.writeSessionCloseReceipts(home, rec.sessionId, "settle", rec.agentName)
+    } catch (e: sessionReceipts.NotYet) {
+      screen.error(`[daemon] ${runnerId}: the settle close receipts of session ${rec.sessionId} were not written: not built yet \u{2014} waits for ${e.waits}`)
+    } catch (e: files.NotFound | files.Denied) {
+      screen.error(`[daemon] ${runnerId}: the settle close receipts of session ${rec.sessionId} were not written: ${e.path} could not be written`)
+    }
+  }
+  if (rec.worktreePath != null) {
+    screen.error(`[daemon] ${runnerId}: its worktree ${rec.worktreePath} is kept: ${cli.notBuilt("reaping a settled session's worktree", "daemon/concourse-workers/concourseWorktrees")}`)
+  }
+  seatProjections.retireSeatProjections(rec.sessionId)
+  scratchpad.sweepScratchpadDir(filesystem.scratchpadDirFor(rec.worktreePath ?? rec.workspaceId, rec.sessionId))
+  return true
+}
+
+function reconcileConcourseWorkers(rosterLiveShorts: string[]): ConcourseReconcileReceipt uses files, shell, clock, random, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let receipt: ConcourseReconcileReceipt = { settled: [], live: [], newbornsReleased: [], parked: [] }
+  const now = clock.now()
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    for (const standing of workers.values()) {
+      let rec = standing
+      if (rec.endedAt != null) {
+        continue
+      }
+      if (rec.focusedAt != null) {
+        const seatPid = concourseRecord.stampedTerminalPid(rec.focusedBy)
+        if (seatPid == null || !ownerWatch.isProcessAlive(seatPid)) {
+          debugLog.logForDebugging(`[concourse] focus stamp healed off ${rec.runnerId} (terminal ${rec.focusedBy ?? "unnamed"} is gone)`, "debug")
+          rec = concourseFocus.handFocusBack(rec)
+          workers.set(rec.runnerId, rec)
+        }
+      }
+      if (rec.parkedAt != null) {
+        receipt.parked.push(rec.runnerId)
+        continue
+      }
+      const rosterLive = rosterLiveShorts.includes(rec.runnerId)
+      const intent = rec.parkIntent
+      if (intent != null || rec.parkRequestedAt != null) {
+        if (!rosterLive && !workerIdentity.workerPidAlive(rec)) {
+          workers.set(rec.runnerId, concourseRecord.stampParked(rec, intent?.by ?? rec.parkRequestedBy ?? "daemon:reconcile", intent?.reason ?? rec.parkRequestedReason, now))
+          receipt.parked.push(rec.runnerId)
+          continue
+        }
+        if (intent != null && rec.pid != intent.pid) {
+          rec = { ...rec, parkIntent: null }
+          workers.set(rec.runnerId, rec)
+        }
+      }
+      if (rec.stopRequestedAt != null && !rosterLive && !workerIdentity.workerPidAlive(rec)) {
+        workers.set(rec.runnerId, concourseRecord.stampStopped(rec, rec.stopRequestedBy ?? "daemon:reconcile", rec.stopRequestedRetired, now))
+        receipt.live.push(rec.runnerId)
+        continue
+      }
+      if (rec.attachedAt != null || rec.stoppedAt != null || concourseRecord.turnCutStanding(rec)) {
+        receipt.live.push(rec.runnerId)
+        continue
+      }
+      if (rosterLive || workerIdentity.workerPidAlive(rec)) {
+        workers.set(rec.runnerId, { ...rec, lastLiveAt: now })
+        receipt.live.push(rec.runnerId)
+        continue
+      }
+      if (rec.bornBlankAt != null && rec.lastDeliveryAt == null) {
+        receipt.newbornsReleased.push(rec.runnerId)
+        continue
+      }
+      const crash = rec.crash
+      if (crash != null) {
+        if (crash.respawning) {
+          receipt.settled.push(rec.runnerId)
+          workers.set(rec.runnerId, { ...rec, crash: { at: crash.at, reason: CRASHED_WORDS, respawning: false } })
+        }
+        continue
+      }
+      workers.set(rec.runnerId, { ...rec, crash: { at: now, reason: CRASHED_WORDS, respawning: false } })
+      receipt.settled.push(rec.runnerId)
+    }
+    return workers
+  })
+  for (const runnerId of receipt.newbornsReleased) {
+    settleConcourseWorker(runnerId)
+  }
+  if (receipt.newbornsReleased.length > 0) {
+    debugLog.logForDebugging(`[concourse] reconciled ${receipt.newbornsReleased.length} blank newborn(s) found dead as RELEASED (nothing to bring back): ${receipt.newbornsReleased.join(", ")}`, "debug")
+  }
+  if (receipt.settled.length > 0) {
+    debugLog.logForDebugging(`[concourse] reconciled ${receipt.settled.length} worker record(s) now crashed with no automatic restart (rows kept): ${receipt.settled.join(", ")}`, "debug")
+  }
+  return receipt
+}
+
+function listConcourseWorkers(rosterLiveShorts: string[] | null): concourseRecord.ConcourseWorkerRecordV1[] uses files, shell {
+  const records = concourseStore.readSessionWorkers().values().filter(r => r.endedAt == null)
+  if (rosterLiveShorts == null) {
+    return records
+  }
+  return records.filter(r => rosterLiveShorts.includes(r.runnerId))
+}

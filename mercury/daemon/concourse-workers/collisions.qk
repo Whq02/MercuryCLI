@@ -1,0 +1,53 @@
+type Holder = { workerId: string, sessionId?: string, isolation?: concourseAdmission.WorkspaceIsolation }
+
+type CollisionEvidenceV1 = {
+  schema: int,
+  kind: "exclusive-overlap" | "authored-work-retained",
+  workspaceId: string,
+  holders: Holder[],
+  observedAt: int,
+  refusedClientMessageId?: string,
+  detail?: string,
+  files?: string[],
+  branchName?: string,
+  consumedAt?: int,
+}
+
+type CollisionFileV1 = { version: int, rows: CollisionEvidenceV1[] }
+
+const COLLISION_EVIDENCE_CAP = 100
+
+function concourseCollisionsPath(): string uses files, shell {
+  return `${controlSocket.daemonDir()}/concourse-collisions.json`
+}
+
+function readCollisionEvidence(): CollisionEvidenceV1[] uses files, shell {
+  try {
+    const raw = json.parse<CollisionFileV1>(files.read(concourseCollisionsPath()))
+    return raw.version == 1 ? raw.rows : []
+  } catch (e: NotFound | Denied | json.BadJson | json.Mismatch) {
+    return []
+  }
+}
+
+function recordCollisionEvidence(row: CollisionEvidenceV1) uses files, shell, clock, random, screen fails storeLock.LockBusy {
+  const path = concourseCollisionsPath()
+  storeLock.withDaemonStoreLock("the collision evidence", path, () => {
+    let rows: CollisionEvidenceV1[] = []
+    try {
+      const raw = json.parse<CollisionFileV1>(files.read(path))
+      rows = raw.version == 1 ? raw.rows : []
+    } catch (e: NotFound | json.BadJson | json.Mismatch) {
+      rows = []
+    } catch (e: Denied) {
+      debugLog.logForDebugging(`[concourse] the collision evidence at ${path} could not be read (EACCES), so it is not written over`, "debug")
+      return false
+    }
+    rows.push(row)
+    const kept: CollisionFileV1 = { version: 1, rows: rows.slice(rows.length > COLLISION_EVIDENCE_CAP ? rows.length - COLLISION_EVIDENCE_CAP : 0) }
+    const value = json.parse(json.stringify(kept)) catch {
+      return false
+    }
+    return daemonHome.daemonHomeStands("the collision evidence") && daemonHome.publishInDaemonHome("the collision evidence", path, `${slowOperations.jsonStringify(value, 1)}\n`)
+  })
+}

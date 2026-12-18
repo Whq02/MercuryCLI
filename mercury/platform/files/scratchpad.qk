@@ -63,3 +63,30 @@ function ensureScratchpadDir(agentId: string | null): string uses files, shell, 
   }
   return dir
 }
+
+type ScratchpadSweep = { swept: bool, dir: string, refusal: string }
+
+function removeTree(path: string) uses files {
+  try {
+    if (files.lstat(path).kind == "folder") {
+      for (const entry of files.list(path)) {
+        removeTree(`${path}/${entry.name}`)
+      }
+    }
+    files.remove(path)
+  } catch (e: NotFound | Denied) {
+    return
+  }
+}
+
+function sweepScratchpadDir(dir: string): ScratchpadSweep uses files, shell {
+  const root = mercuryTempDir.getMercuryTempDir()
+  if (!dir.startsWith(root) || dir.length <= root.length) {
+    return { swept: false, dir, refusal: `${dir} is outside the temp root ${root} \u{2014} nothing swept` }
+  }
+  if (!dir.endsWith("/scratchpad")) {
+    return { swept: false, dir, refusal: `${dir} is not a scratchpad directory \u{2014} nothing swept` }
+  }
+  removeTree(dir)
+  return { swept: true, dir, refusal: "" }
+}

@@ -1,5 +1,59 @@
 type Stamped = { pid: int, at: int }
 
+type ConcourseTagOutcome = { outcome: "applied" | "noop" | "refused", reason: "" | "already-granted" | "not-granted" | "unknown-session" | "cap-one", detail: string }
+
+type ConcourseFocusOutcome = { outcome: "applied" | "noop" | "refused", runnerId: string, cleared: string[], reason: "" | "already-focused" | "not-focused" | "unknown-session" }
+
+type TitleOutcome = { outcome: "applied" | "noop" | "refused", detail: string }
+
+function liveRecordOf(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>, sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null {
+  return workers.values().find(r => r.sessionId == sessionId && r.endedAt == null)
+}
+
+function grantConcourseWorkflows(sessionId: string, by: string): ConcourseTagOutcome uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let out: ConcourseTagOutcome = { outcome: "refused", reason: "unknown-session", detail: "" }
+  const now = clock.now()
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const rec = liveRecordOf(workers, sessionId)
+    if (rec == null) {
+      return workers
+    }
+    if (rec.workflowsAllowed == true) {
+      out = { outcome: "noop", reason: "already-granted", detail: "" }
+      return workers
+    }
+    const holder = workers.values().find(r => r.endedAt == null && r.workflowsAllowed == true)
+    if (holder != null) {
+      out = { outcome: "refused", reason: "cap-one", detail: `"${holder.title ?? holder.runnerId}" already holds crewmates-allowed \u{2014} one tagged session at a time; revoke it first` }
+      return workers
+    }
+    workers.set(rec.runnerId, { ...rec, workflowsAllowed: true, workflowsGrantedBy: by, workflowsGrantedAt: now })
+    out = { outcome: "applied", reason: "", detail: "" }
+    return workers
+  })
+  return out
+}
+
+function revokeConcourseWorkflows(sessionId: string): ConcourseTagOutcome uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let out: ConcourseTagOutcome = { outcome: "refused", reason: "unknown-session", detail: "" }
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const rec = liveRecordOf(workers, sessionId)
+    if (rec == null) {
+      return workers
+    }
+    if (rec.workflowsAllowed != true) {
+      out = { outcome: "noop", reason: "not-granted", detail: "" }
+      return workers
+    }
+    workers.set(rec.runnerId, { ...rec, workflowsAllowed: null, workflowsGrantedBy: null, workflowsGrantedAt: null })
+    out = { outcome: "applied", reason: "", detail: "" }
+    return workers
+  })
+  return out
+}
+
 function nextLiveCockpitOwner(exceptPid: int | null): int | null uses files, shell {
   let best: Stamped | null = null
   for (const rec of concourseStore.readSessionWorkers().values()) {
@@ -26,4 +80,140 @@ function nextLiveCockpitOwner(exceptPid: int | null): int | null uses files, she
     }
   }
   return best?.pid
+}
+
+function withoutVisitor(rec: concourseRecord.ConcourseWorkerRecordV1, by: string): concourseRecord.ConcourseWorkerRecordV1 {
+  const rest = (rec.focusedAlso ?? []).filter(stamp => stamp.by != by)
+  return { ...rec, focusedAlso: rest.length > 0 ? rest : null }
+}
+
+function visits(rec: concourseRecord.ConcourseWorkerRecordV1, by: string): bool {
+  return (rec.focusedAlso ?? []).some(stamp => stamp.by == by)
+}
+
+function terminalLives(by: string): bool uses shell {
+  const pid = concourseRecord.stampedTerminalPid(by)
+  return pid != null && ownerWatch.isProcessAlive(pid)
+}
+
+function terminalsFocusing(rec: concourseRecord.ConcourseWorkerRecordV1): string[] uses shell {
+  let terminals = (rec.focusedAlso ?? []).map(stamp => stamp.by)
+  const holder = rec.focusedBy
+  if (rec.focusedAt != null && holder != null) {
+    terminals.push(holder)
+  }
+  return terminals.filter(terminalLives)
+}
+
+function handFocusBack(rec: concourseRecord.ConcourseWorkerRecordV1): concourseRecord.ConcourseWorkerRecordV1 uses shell {
+  let earlier = (rec.focusedAlso ?? []).filter(stamp => terminalLives(stamp.by))
+  const next = earlier.pop()
+  if (next == null) {
+    return { ...rec, focusedAlso: null, focusedAt: null, focusedBy: null, terminalApplication: null }
+  }
+  return { ...rec, focusedAlso: earlier.length > 0 ? earlier : null, focusedAt: next.at, focusedBy: next.by, terminalApplication: next.terminalApplication }
+}
+
+function sameTerminal(a: concourseRecord.TerminalApplication | null, b: concourseRecord.TerminalApplication | null): bool {
+  return a?.identity == b?.identity && a?.name == b?.name && a?.windowId == b?.windowId && a?.tty == b?.tty
+}
+
+function focusConcourseSession(sessionId: string, by: string, names: bool, terminalApplication: concourseRecord.TerminalApplication | null): ConcourseFocusOutcome uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let out: ConcourseFocusOutcome = { outcome: "refused", runnerId: "", cleared: [], reason: "unknown-session" }
+  const now = clock.now()
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const found = liveRecordOf(workers, sessionId)
+    if (found == null) {
+      return workers
+    }
+    let rec = found
+    let cleared: string[] = []
+    for (const other of workers.values()) {
+      if (other.runnerId == rec.runnerId || other.endedAt != null) {
+        continue
+      }
+      let stepped = withoutVisitor(other, by)
+      if (stepped.focusedBy == by) {
+        stepped = handFocusBack(stepped)
+        cleared.push(other.runnerId)
+      }
+      workers.set(other.runnerId, stepped)
+    }
+    const terminalChanged = names && !sameTerminal(rec.terminalApplication, terminalApplication)
+    if (rec.focusedAt != null && rec.focusedBy == by && cleared.length == 0 && !terminalChanged) {
+      out = { outcome: "noop", runnerId: "", cleared: [], reason: "already-focused" }
+      return workers
+    }
+    const holder = rec.focusedBy
+    const heldAt = rec.focusedAt
+    if (holder != null && holder != by && heldAt != null) {
+      const stepped: concourseRecord.FocusStamp = { by: holder, at: heldAt, terminalApplication: rec.terminalApplication }
+      rec = { ...rec, focusedAlso: (rec.focusedAlso ?? []).filter(stamp => stamp.by != holder).concat([stepped]) }
+    }
+    rec = withoutVisitor(rec, by)
+    if (rec.focusedBy != by || names) {
+      rec = { ...rec, terminalApplication }
+    }
+    rec = { ...rec, focusedAt: now, focusedBy: by }
+    workers.set(rec.runnerId, concourseRecord.withdrawTerminalParkRequest(rec) ?? rec)
+    out = { outcome: "applied", runnerId: rec.runnerId, cleared, reason: "" }
+    return workers
+  })
+  return out
+}
+
+function blurConcourseSession(sessionId: string, by: string): ConcourseFocusOutcome uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let out: ConcourseFocusOutcome = { outcome: "refused", runnerId: "", cleared: [], reason: "unknown-session" }
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const rec = liveRecordOf(workers, sessionId)
+    if (rec == null) {
+      return workers
+    }
+    if (rec.focusedAt == null || rec.focusedBy != by) {
+      out = visits(rec, by) ? { outcome: "applied", runnerId: rec.runnerId, cleared: [], reason: "" } : { outcome: "noop", runnerId: "", cleared: [], reason: "not-focused" }
+      workers.set(rec.runnerId, withoutVisitor(rec, by))
+      return workers
+    }
+    workers.set(rec.runnerId, handFocusBack(rec))
+    out = { outcome: "applied", runnerId: rec.runnerId, cleared: [rec.runnerId], reason: "" }
+    return workers
+  })
+  return out
+}
+
+function setConcourseSessionTitle(sessionId: string, rawTitle: string, source: "operator" | "minted"): TitleOutcome uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const cleaned = unicodeSanitization.partiallySanitizeUnicode(rawTitle) catch {
+    return { outcome: "refused", detail: "a title needs words" }
+  }
+  const title = jsSpace.collapse(cleaned).trim().slice(0, 200)
+  if (title.length == 0) {
+    return { outcome: "refused", detail: "a title needs words" }
+  }
+  let out: TitleOutcome = { outcome: "refused", detail: "unknown-session: no live worker record owns this session" }
+  const now = clock.now()
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const found = liveRecordOf(workers, sessionId)
+    if (found == null) {
+      return workers
+    }
+    let rec = found
+    if (source == "minted") {
+      if (rec.titleMintedAt != null) {
+        out = { outcome: "noop", detail: "minted once already \u{2014} the mint never runs twice" }
+        return workers
+      }
+      if ((rec.title ?? "").trim().length > 0) {
+        out = { outcome: "noop", detail: "a title already stands \u{2014} the mint fills empty titles only" }
+        return workers
+      }
+      rec = { ...rec, titleMintedAt: now }
+    }
+    workers.set(rec.runnerId, { ...rec, title, titleSource: source })
+    out = { outcome: "applied", detail: "" }
+    return workers
+  })
+  return out
 }
