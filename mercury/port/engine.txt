@@ -281,7 +281,7 @@ src/engine/message-shapes/tailRetirement.ts -> mercury/engine/connector/daemon/d
 src/engine/message-shapes/text.ts -> mercury/engine/message-shapes/text.qk (extractTag, wrapInSystemReminder, wrapCommandText and the notice heads; missing: stripPromptXMLTags, textForResubmit and the message-text readers, with their screen readers)
 src/engine/message-shapes/thinkingBlock.ts -> not needed: a thinking part is kind "thinking"
 src/engine/message-shapes/wire.ts -> mercury/dialog.qk (folded: the wire shapes are each road's own in mercury/wires)
-src/engine/message-shapes/authWallHold.ts -> missing: promptBehindAuthWall, with screen/chat/useAuthWallHold (the prompt a sign-in wall held, sent again after sign-in)
+src/engine/message-shapes/authWallHold.ts -> mercury/engine/message-shapes/authWallHold.qk (over dialog.Turn: an API error turn keeps its class, written to and read from the transcript as today's error field)
 src/engine/connector/focusedCall.ts -> not needed: the screen reads a call's start and its ask from the focused seat's live state each frame
 src/engine/connector/localCommandRows.ts -> missing: a local command's echo and output placed by their time among the hosted transcript's rows
 src/engine/connector/midTurnText.ts -> mercury/engine/connector/daemon/daemonTail.qk (folded: textRowLanded and the committed text row; missing: withoutRetractedReplies)

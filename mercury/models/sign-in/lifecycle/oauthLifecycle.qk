@@ -194,3 +194,7 @@ function checkAndRefreshOAuthTokenIfNeeded(now: int): string uses files, shell, 
 function handleOAuth401Error(now: int): string uses files, shell, clock, network, secrets {
   return refresh(now)
 }
+
+function invalidateOnDiskChange() uses files, shell {
+  globalConfig.readGlobalConfigAgain()
+}

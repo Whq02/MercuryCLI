@@ -1,0 +1,84 @@
+type AuthWallHold = { errorUuid: string, text: string, mode: "prompt" | "bash" }
+
+const FINISHED_LOCAL_COMMAND = regex.compile(`^\\s*<(${messageTags.LOCAL_COMMAND_STDOUT_TAG}|${messageTags.LOCAL_COMMAND_STDERR_TAG})>`, "")
+
+const HARNESS_ROW = regex.compile(`^\\s*<(${messageTags.TASK_NOTIFICATION_TAG}|system-reminder|mcp-resource-update|mcp-polling-update)\\b`, "")
+
+function isHarnessRow(turn: dialog.Turn, content: string): bool {
+  const origin = turn.origin
+  const kind = origin == null ? null : wirecore.text(origin, "kind")
+  if (origin != null && kind != "human") {
+    return true
+  }
+  return regex.test(HARNESS_ROW, content) || noticeRows.isMonitorText(content)
+}
+
+function userWords(turn: dialog.Turn): string | null {
+  let words: string[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "text" && part.meta != true) {
+      words.push(part.text)
+    }
+  }
+  return words.length == 0 ? null : words.join("\n")
+}
+
+function textForResubmit(content: string): AuthWallHold | null {
+  const command = text.extractTag(content, messageTags.BASH_INPUT_TAG)
+  if (command != null && command != "") {
+    return { errorUuid: "", text: command, mode: "bash" }
+  }
+  const name = text.extractTag(content, messageTags.COMMAND_NAME_TAG)
+  if (name != null) {
+    return { errorUuid: "", text: `${name} ${text.extractTag(content, messageTags.COMMAND_ARGS_TAG) ?? ""}`, mode: "prompt" }
+  }
+  return { errorUuid: "", text: displayTags.stripIdeContextTags(content), mode: "prompt" }
+}
+
+function promptBehindAuthWall(records: dialog.Turn[], notBefore: int | null): AuthWallHold | null {
+  let i = records.length - 1
+  while (i >= 0 && records[i].role != "assistant" && records[i].role != "user") {
+    i -= 1
+  }
+  if (i < 0) {
+    return null
+  }
+  const tail = records[i]
+  if (tail.role != "assistant" || tail.apiError != true || tail.error != "authentication_failed") {
+    return null
+  }
+  if (notBefore != null && (tail.at ?? 0) < notBefore) {
+    return null
+  }
+  for (let j = i - 1; j >= 0; j -= 1) {
+    const row = records[j]
+    if (row.role == "assistant") {
+      if (row.apiError == true) {
+        continue
+      }
+      return null
+    }
+    if (row.role != "user") {
+      continue
+    }
+    if (row.parts.some(part => part.kind == "result")) {
+      return null
+    }
+    const content = userWords(row)
+    if (content == null) {
+      continue
+    }
+    if (regex.test(FINISHED_LOCAL_COMMAND, content)) {
+      return null
+    }
+    if (isHarnessRow(row, content)) {
+      continue
+    }
+    const words = textForResubmit(content)
+    if (words == null || words.text.trim() == "") {
+      return null
+    }
+    return { ...words, errorUuid: tail.row ?? `${tail.at ?? 0}` }
+  }
+  return null
+}

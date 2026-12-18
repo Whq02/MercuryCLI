@@ -751,6 +751,10 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
     if (turns[i].apiError == true) {
       out.push(",\"apiError\":true")
     }
+    const errorClass = turns[i].error
+    if (errorClass != null) {
+      text("error", errorClass, out)
+    }
     const origin = turns[i].origin
     if (origin != null) {
       out.push(",\"origin\":")

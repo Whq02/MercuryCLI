@@ -171,7 +171,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     }
     anthropicLimits.extractQuotaStatusFromError(fault, clock.now())
     const row = apiErrorRows.getAssistantMessageFromError(fault, request.model, processState.getIsNonInteractiveSession(), clock.now())
-    reply.fault = { ...fault, message: row.content, failover: row.failover }
+    reply.fault = { ...fault, message: row.content, failover: row.failover, error: row.error }
     return reply
   }
   if (fault != null && (compatChatCallModel.road(target.family) != null || target.family == "local" || target.family == "openai-compat" || target.family == "qwen")) {
