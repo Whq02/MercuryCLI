@@ -25,13 +25,13 @@ const THROWAWAY_NOUNS = ["lane", "bench", "desk", "nook", "yard", "shed"]
 
 failure WorktreeError { message: string }
 
-failure NotYet { asked: string }
-
 type CreateOrResumeResult = { worktreePath: string, worktreeBranch?: string, headCommit: string | null, existed: bool, baseBranch?: string }
 
 type CreateOrResumeOptions = { prNumber?: int, at?: string, baseFrom?: string }
 
 type SessionRules = { unknown: bool, context: permissions.ToolPermissionContext | null }
+
+type Hold = { all: bool, under: worktreeClone.HeldUnder | null }
 
 type SetUp = { prepareFailure: string | null, links: string[] }
 
@@ -432,24 +432,115 @@ function allHeld(root: string): worktreeClone.HeldBack {
   return path => root == root && path == path
 }
 
-function readRulesHeld(permission: SessionRules, sourceRoot: string, always: bool): worktreeClone.HeldUnder | null fails NotYet {
-  fail NotYet { asked: `the Read rules over ${sourceRoot} (${permission.context == null ? "settings" : "session"}${always ? ", always" : ""}): permissions/rules/filesystem readDenialFilter, ruleMatcherFor and protectedPaths mercurySecretReadIgnores` }
+function sameFile(one: string, other: string): bool uses files {
+  try {
+    return files.realpath(one) == files.realpath(other)
+  } catch (e: NotFound | Denied) {
+    return git.resolved(one, ".") == git.resolved(other, ".")
+  }
 }
 
-function heldBackUnder(permission: SessionRules, sourceRoot: string, always: bool): worktreeClone.HeldUnder | null uses files, shell, clock, random, screen {
+function ownSettingsDenyReads(sourceRoot: string): bool uses files, shell, clock, random, screen {
+  for (const pair of [["projectSettings", "settings.json"], ["localSettings", "settings.local.json"]]) {
+    const theirs = projectConfig.resolveProjectConfigPath(sourceRoot, pair[1]) ?? join(join(sourceRoot, projectConfig.MERCURY_PROJECT_DIR), pair[1])
+    const ours = pair[0] == "projectSettings" ? settings.getSettingsFilePathForSource("projectSettings") : settings.getSettingsFilePathForSource("localSettings")
+    if (ours != null && sameFile(ours, theirs)) {
+      continue
+    }
+    let text = ""
+    try {
+      text = files.read(theirs)
+    } catch (e: NotFound) {
+      continue
+    } catch (e: Denied) {
+      log(`worktree clone: ${theirs} could not be read (EACCES), so its Read rules are unknown; every folder is held back`, "warn")
+      return true
+    }
+    const parsed = wirecore.parse(text)
+    if (parsed == null) {
+      return true
+    }
+    const guardrails = wirecore.at(parsed, "guardrails")
+    if (guardrails == null || guardrails.kind != "map" || !guardrails.map.has("deny")) {
+      continue
+    }
+    const deny = guardrails.map.get("deny") ?? null
+    if (deny == null || deny.kind != "list") {
+      return true
+    }
+    let rules: permissions.PermissionRule[] = []
+    for (const entry of deny.list) {
+      if (entry != null && entry.kind == "string") {
+        rules.push({ source: "session", ruleBehavior: "deny", ruleValue: permissionRuleParser.permissionRuleValueFromString(entry.string) })
+      }
+    }
+    const context = permissionDoor.applyPermissionRulesToPermissionContext(permissions.getEmptyToolPermissionContext(), rules)
+    if (filesystem.ruleMatcherFor(context, "read", "deny", null) != null) {
+      return true
+    }
+  }
+  return false
+}
+
+function heldBackUnder(permission: SessionRules, sourceRoot: string, always: bool): Hold uses files, shell, clock, random, screen {
   if (permission.unknown) {
-    return allHeld
+    return { all: true, under: allHeld }
   }
   try {
-    return readRulesHeld(permission, sourceRoot, always)
-  } catch (e: NotYet) {
-    log(`worktree clone: the Read rules could not be read (NotYet: ${e.asked}); the folders are linked as before`, "warn")
-    return allHeld
+    return rulesHeld(permission, sourceRoot, always)
+  } catch (e: files.Denied | json.Mismatch) {
+    log(`worktree clone: the Read rules could not be read (${e}); the folders are linked as before`, "warn")
+    return { all: true, under: allHeld }
   }
 }
 
-function instructionFileTest(): worktreeClone.HeldBack fails NotYet {
-  fail NotYet { asked: "the instruction-file conventions (sessions/instructions/instructionFiles conventionsForProfile and isInstructionFilePath)" }
+function rulesHeld(permission: SessionRules, sourceRoot: string, always: bool): Hold uses files, shell, clock, random, screen {
+  let rules = permission.context
+  if (rules == null) {
+    if (ownSettingsDenyReads(sourceRoot)) {
+      return { all: true, under: allHeld }
+    }
+    rules = permissionDoor.applyPermissionRulesToPermissionContext(permissions.getEmptyToolPermissionContext(), permissionsLoader.loadAllPermissionRulesFromDisk())
+  }
+  const narrowing = rules.alwaysAllowRules.get("toolsNarrowing") ?? []
+  if (!always && filesystem.ruleMatcherFor(rules, "read", "deny", null) == null && narrowing.length == 0) {
+    const real = files.realpath(sourceRoot) catch {
+      log(`worktree clone: the Read rules could not be read (Error: ENOENT: no such file or directory, realpath '${sourceRoot}'); the folders are linked as before`, "warn")
+      return { all: true, under: allHeld }
+    }
+    const root = hostPaths.foldCaseInsensitivePath(unicodeNormalize.normalize(real, "NFC"))
+    const sep = style() == "windows" ? "\\" : "/"
+    const inside = protectedPaths.mercurySecretReadIgnores().some(ignored => {
+      const home = hostPaths.foldCaseInsensitivePath(unicodeNormalize.normalize(ignored.home, "NFC"))
+      return home == root || home.startsWith(root.endsWith(sep) ? root : root + sep)
+    })
+    if (!inside) {
+      return { all: false, under: null }
+    }
+  }
+  const read = rules
+  return { all: false, under: (root: string): worktreeClone.HeldBack => (file: string): bool => filesystem.readDenied(read, root, file) }
+}
+
+function instructionFileTest(): worktreeClone.HeldBack {
+  let names: string[] = []
+  for (const convention of compositionOrder.conventionsForProfile("auto")) {
+    for (const name of convention.instructionFileNames) {
+      if (!names.includes(name)) {
+        names.push(name)
+      }
+    }
+  }
+  return (path: string): bool => {
+    if (names.includes(paths.basename(gitRoot.style(), path))) {
+      return true
+    }
+    try {
+      return instructionFiles.isInstructionFilePath(path)
+    } catch (e: files.Denied) {
+      return true
+    }
+  }
 }
 
 function sameDevice(path: string, device: int, inode: int): bool uses files {
@@ -535,23 +626,29 @@ function carryIgnoredEntries(sourceRoot: string, worktreePath: string, placed: s
     }
     return !placed.some(kept => name == kept || name.startsWith(`${kept}/`) || kept.startsWith(`${name}/`))
   })
-  const refusedUnder = heldBackUnder(permission, sourceRoot, true) ?? allHeld
-  let instructions: worktreeClone.HeldBack = allHeld("")
-  try {
-    instructions = instructionFileTest()
-  } catch (e: NotYet) {
-    log(`worktree carry: nothing ignored is carried into ${worktreePath} (NotYet: ${e.asked})`, "warn")
-    return false
-  }
+  const refusedUnder = heldBackUnder(permission, sourceRoot, true).under ?? allHeld
+  const instructions = instructionFileTest()
+  const ownHomes = protectedPaths.mercurySecretReadIgnores().map(ignored => hostPaths.foldCaseInsensitivePath(unicodeNormalize.normalize(ignored.home, "NFC")))
   const staysBehind = (root: string): worktreeClone.HeldBack => {
     const refused = refusedUnder(root)
-    return path => refused(path) || instructions(path)
+    const checkout = hostPaths.foldCaseInsensitivePath(unicodeNormalize.normalize(root, "NFC"))
+    if (ownHomes.some(own => checkout == own || checkout.startsWith(`${own}/`))) {
+      return allHeld(root)
+    }
+    const inside = ownHomes.filter(own => own.startsWith(`${checkout}/`))
+    return (path: string): bool => {
+      if (refused(path) || instructions(path)) {
+        return true
+      }
+      const folded = hostPaths.foldCaseInsensitivePath(unicodeNormalize.normalize(path, "NFC"))
+      return inside.some(own => folded == own || folded.startsWith(`${own}/`))
+    }
   }
   worktreeClone.recordWorktreeClones(worktreePath, worktreeClone.carryEntries(entries, sourceRoot, worktreePath, staysBehind))
   return true
 }
 
-function copyTreeHolding(source: string, target: string, isHeld: ((path: string) => bool uses files) | null): bool uses files, shell {
+function copyTreeHolding(source: string, target: string, isHeld: ((path: string) => bool uses files, shell fails shell.NotStarted) | null): bool uses files, shell {
   if (isHeld != null && isHeld(source)) {
     return true
   }
@@ -581,9 +678,14 @@ function copyTreeHolding(source: string, target: string, isHeld: ((path: string)
   return true
 }
 
-function copyDirectoryWithHoldback(sourceRoot: string, source: string, target: string, relPath: string, heldUnder: () => worktreeClone.HeldUnder | null uses files, shell, clock, random, screen fails shell.NotStarted): bool uses files, shell, clock, random, screen {
-  const heldFactory = heldUnder()
-  let isHeld: ((path: string) => bool uses files) | null = null
+function copyDirectoryWithHoldback(sourceRoot: string, source: string, target: string, relPath: string, heldUnder: () => Hold uses files, shell, clock, random, screen fails shell.NotStarted): bool uses files, shell, clock, random, screen {
+  const hold = heldUnder()
+  if (hold.all) {
+    log(`worktree copy skipped (the Read rules could not be read, and this account may not link it): ${relPath}`, "warn")
+    return false
+  }
+  const heldFactory = hold.under
+  let isHeld: ((path: string) => bool uses files, shell fails shell.NotStarted) | null = null
   if (heldFactory != null) {
     const sourceRootReal = files.realpath(sourceRoot) catch {
       log(`worktree copy skipped (the Read rules could not be read, and this account may not link it): ${relPath}`, "warn")
@@ -591,10 +693,6 @@ function copyDirectoryWithHoldback(sourceRoot: string, source: string, target: s
     }
     const heldAtSpelling = heldFactory(git.resolved(sourceRoot, "."))
     const heldAtReal = heldFactory(sourceRootReal)
-    if (heldAtSpelling(source) && heldAtReal(source) && heldAtSpelling(sourceRootReal + "/\0")) {
-      log(`worktree copy skipped (the Read rules could not be read, and this account may not link it): ${relPath}`, "warn")
-      return false
-    }
     isHeld = (entryPath: string): bool => {
       if (heldAtSpelling(entryPath) || heldAtReal(entryPath)) {
         return true
@@ -626,7 +724,7 @@ function linkedByJunction(source: string, target: string): bool uses files, shel
   return false
 }
 
-function linkCheckoutDirectories(sourceRoot: string, worktreePath: string, relPaths: string[], heldUnder: () => worktreeClone.HeldUnder | null uses files, shell, clock, random, screen fails shell.NotStarted): string[] uses files, shell, clock, random, screen {
+function linkCheckoutDirectories(sourceRoot: string, worktreePath: string, relPaths: string[], heldUnder: () => Hold uses files, shell, clock, random, screen fails shell.NotStarted): string[] uses files, shell, clock, random, screen {
   let placed: string[] = []
   let junctions: string[] = []
   for (const relPath of relPaths) {
@@ -750,16 +848,20 @@ function placeCheckoutFolders(repoRoot: string, worktreePath: string, dependency
   const keptAsLinks = symlinkDirectories.map(checkoutRelativeName)
   const toClone = dependencyLinks.filter(name => !keptAsLinks.includes(name))
   const carries = carry && dependencyLinksFrom != null && worktreeClone.canCloneHere() && worktreeStrings("sparsePaths").length == 0
-  let held: worktreeClone.HeldUnder | null = null
+  let held: Hold = { all: false, under: null }
   let heldRead = false
-  const heldUnder = (): worktreeClone.HeldUnder | null => {
+  const heldUnder = (): Hold => {
     if (!heldRead) {
       held = heldBackUnder(permission, sourceRoot, false)
       heldRead = true
     }
     return held
   }
-  const cloned = cloneCheckoutDirectories(sourceRoot, worktreePath, toClone, worktreeClone.canCloneHere() && toClone.length > 0 ? heldUnder() : null)
+  let cloneHeld: worktreeClone.HeldUnder | null = null
+  if (worktreeClone.canCloneHere() && toClone.length > 0) {
+    cloneHeld = heldUnder().under
+  }
+  const cloned = cloneCheckoutDirectories(sourceRoot, worktreePath, toClone, cloneHeld)
   if (cloned == null) {
     return null
   }
