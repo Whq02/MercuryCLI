@@ -74,10 +74,13 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
   const started = clock.now()
   effectObserver.observeToolStart({ owner, toolName: named.name, toolUseId: part.id })
   let result = dialog.result(part.id, prompts.interrupted(part.name), true)
+  const call = spawn tools.invoke(named.name == part.name ? part : { ...part, name: named.name }, seat, allowed, target, model, names, history)
   try {
-    result = tools.invoke(named.name == part.name ? part : { ...part, name: named.name }, seat, allowed, target, model, names, history)
+    result = await call
   } catch (e: Interrupted) {
     result = dialog.result(part.id, prompts.interrupted(part.name), true)
+  } catch (e: Fault) {
+    result = dialog.result(part.id, prompts.toolUseError(`${e.what} at ${e.at}`), true)
   }
   if (result.kind == "result" && !result.failed && result.effect?.outcome == "failed") {
     result = { ...result, failed: true }
