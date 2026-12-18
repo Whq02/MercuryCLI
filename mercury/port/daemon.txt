@@ -60,7 +60,7 @@ src/daemon/switchboard/windowLeaves.ts -> mercury/daemon/switchboard/windowLeave
 src/daemon/switchboard-capacity/capacityCheck.ts -> mercury/daemon/switchboard-capacity/capacityCheck.qk
 src/daemon/control/hostedCaller.ts -> mercury/daemon/control/hostedCaller.qk
 src/daemon/runner/runLaunch.ts -> mercury/daemon/runner/runLaunch.qk (missing: most of today's boot steps: signals, relaunch, mission, crew and build-behind watches, live MCP, briefs)
-src/daemon/runner/runHeadless.ts -> mercury/daemon/runner/runLaunch.qk (folded; missing: boot doors, orphan adoption)
+src/daemon/runner/runHeadless.ts -> mercury/daemon/runner/runLaunch.qk (folded; missing: boot doors)
 src/daemon/runner/runnerPorts.ts -> mercury/daemon/runner/runnerPorts.qk
 src/daemon/runner/runnerMethods.ts -> mercury/daemon/runner/runnerMethods.qk
 src/daemon/runner/runnerArms.ts -> mercury/daemon/runner/runnerArms.qk (missing: project/query, mcp, kit, pause gate, screen companion, board post, agent stop and resume, spawn switch, credentials and extensions changed)

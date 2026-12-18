@@ -43,7 +43,7 @@ src/boot/entrypoints/dispatchStart.ts -> mercury/main.qk (folded: the settings e
 src/boot/entrypoints/init.ts -> mercury/main.qk (folded: settings environment, project root, boot menu, memory limit; the CA certificates, proxy and mTLS wait for platform/network; the scratchpad sweep for platform/files/scratchpad)
 src/boot/entrypoints/localEngine.ts -> not needed: the local engine is its own verb of models/local-engine
 src/boot/entrypoints/noStartFolderLookup.ts -> mercury/main.qk (folded: NoDefaultCurrentDirectoryInExePath on Windows)
-src/boot/entrypoints/preflight.ts -> mercury/main.qk (folded: --project first, then the verb; the node compile cache and the splash process are node's)
+src/boot/entrypoints/preflight.ts -> mercury/main.qk (folded: --hold-session-job first, then --project, then the Windows session job and its waiters once the command line is read, then the verb; the node compile cache and the splash process are node's)
 src/boot/entrypoints/runner.ts -> not needed: lazy module loaders
 src/boot/entrypoints/sessionDispatch.ts -> mercury/boot/sessionSetup.qk (folded: -w with --multiplex; --lean is rootOptions')
 src/boot/entrypoints/sessionJobHold.ts -> not needed: a re-export of platform/processes/holdSessionJob

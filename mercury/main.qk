@@ -59,6 +59,12 @@ function enroll(): bool uses files, screen {
   return true
 }
 
+const STARTS_NOTHING = ["auth", "cloud", "health", "help", "host", "install", "models", "roster", "sessions", "trust", "usage", "version"]
+
+const OUTLIVES_ITS_CALLER = ["update", "upgrade"]
+
+const OUTPUT_REQUESTS = ["--help", "-h", "--version", "-v", "-V"]
+
 const OWN: commandLine.Option[] = [
   { flags: "--confine", words: "", hidden: true },
   { flags: "--login <name>", words: "", hidden: true },
@@ -119,6 +125,10 @@ function cfUserTextEncoding(): string uses files, shell {
 }
 
 function main(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  if (files.system() == "windows" && given.at(0) == sessionJobName.HOLD_SESSION_JOB) {
+    holdSessionJob.keepSessionJob(given.at(1))
+    return 0
+  }
   startupProfiler.profileCheckpoint("cli_entry")
   if (given.at(0) == localEngineIdentity.ENGINE_FLAG) {
     return localEngineMain.runLocalEngine(given.slice(1))
@@ -160,6 +170,19 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
   if (parsed.fault != "") {
     screen.error(parsed.fault)
     return 2
+  }
+  const waitedBy = flagRegistry.flagEnv("MERCURY_WAITED_BY")
+  shell.setenv("MERCURY_WAITED_BY", null)
+  const command = parsed.operands.at(0) ?? ""
+  if (files.system() == "windows" && !argv.some(word => OUTPUT_REQUESTS.includes(word.split("=")[0])) && !STARTS_NOTHING.includes(command)) {
+    const refused = holdSessionJob.holdSessionJob()
+    if (refused != null) {
+      screen.error(`Mercury did not start: it could not put itself in a process job of its own (${refused}). On Windows that job is how mercury trust and the cloud's yes tell this session's tool shells from your own terminal.`)
+      return 1
+    }
+    if (waitedBy != null && !OUTLIVES_ITS_CALLER.includes(command) && !holdSessionJob.endWithWaiters(waitedBy)) {
+      return 1
+    }
   }
   const refused = settingsFlags.takeSettingsFlags(parsed.given)
   if (refused != null) {

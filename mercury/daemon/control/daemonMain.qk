@@ -218,6 +218,10 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   if (lock != null) {
     daemonRunState.lockTaken(lock)
   }
+  const unadopted = adoptOrphans.adoptOrphans()
+  if (unadopted != null) {
+    daemonLogStamp.say(`[daemon] processes its sessions leave behind are not adopted, so on leaving its tree they can no longer be told apart from the operator's: ${unadopted}`)
+  }
   daemonRunState.atBootStep("the roster")
   daemonRoster.makeDaemonRoster(dir, MAX_INFLIGHT)
   daemonRunState.atBootStep("the control key")
