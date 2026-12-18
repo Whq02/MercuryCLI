@@ -1,0 +1,48 @@
+type WatchedRoot = { watch: int, root: string }
+
+type WatchRead = { gone: bool, changes: rt_fileops.Change[] }
+
+function ignoringSpecialFiles(rule: ((candidatePath: string, kind: string) => bool) | null): (candidatePath: string, kind: string) => bool {
+  return (candidatePath, kind) => kind == "pipe" || kind == "socket" || kind == "device" || (rule != null && rule(candidatePath, kind))
+}
+
+function resolveWatchRoot(p: string): string uses files {
+  if (files.system() != "windows") {
+    return p
+  }
+  const style = filesPath.style()
+  let base = p
+  let tail: string[] = []
+  while (!fsOperations.exists(base)) {
+    const parent = paths.dirname(style, base)
+    if (parent == base) {
+      return p
+    }
+    tail.unshift(paths.basename(style, base))
+    base = parent
+  }
+  let real = files.realpath(base) catch {
+    return p
+  }
+  for (const part of tail) {
+    real = paths.join(style, real, part)
+  }
+  return real
+}
+
+function watchDirectory(root: string, recursive: bool): WatchedRoot uses files fails files.NotFound | files.Denied {
+  return { watch: files.watch(resolveWatchRoot(root), recursive), root }
+}
+
+function readWatch(w: WatchedRoot, limitMs: int): WatchRead uses files, clock {
+  const changes = files.changes(w.watch, limitMs)
+  if (files.system() == "windows" && !fsOperations.exists(w.root)) {
+    files.unwatch(w.watch)
+    return { gone: true, changes: [] }
+  }
+  return { gone: false, changes }
+}
+
+function stopWatch(w: WatchedRoot) uses files {
+  files.unwatch(w.watch)
+}
