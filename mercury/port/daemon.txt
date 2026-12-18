@@ -98,3 +98,4 @@ src/daemon/switchboard/runnerArgv.ts -> mercury/daemon/switchboard/runnerArgv.qk
 src/daemon/switchboard/spawnSwitches.ts -> mercury/daemon/switchboard/spawnSwitches.qk
 src/daemon/switchboard/launchAuthority.ts -> mercury/daemon/switchboard/launchAuthority.qk
 src/daemon/run/concourseControl.ts -> mercury/daemon/run/concourseControl.qk (NotYet inside: the session-seat verbs, attach and detach, reviving on resume; missing: the applied-ops ledger, retiring an idle runner through its fence)
+src/daemon/control/directoryIdentity.ts -> mercury/daemon/control/directoryIdentity.qk

@@ -143,3 +143,8 @@ function fileURLToPath(uri: string): string | null uses files {
   }
   return decoded
 }
+
+function foldCaseInsensitivePath(filePath: string): string uses files {
+  const system = files.system()
+  return system == "macos" || system == "windows" ? filePath.toLowerCase() : filePath
+}

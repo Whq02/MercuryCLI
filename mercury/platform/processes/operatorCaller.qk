@@ -1,0 +1,12 @@
+failure NotYet { asked: string }
+
+function toolShellStamped(): bool uses shell {
+  return shell.env("MERCURY") == "1" || shell.env("AGENT") == "1" || shell.env("AI_AGENT") == "mercury" || shell.env("MERCURY_HOOK_EVENT") != null
+}
+
+function callerInsideMercury(): string | null uses shell fails NotYet {
+  if (toolShellStamped()) {
+    return "it runs in a Mercury tool shell or hook"
+  }
+  fail NotYet { asked: "whether this process runs under a Mercury session or command (today's process-table walk over the session records, tool-shell groups and the family's homes)" }
+}
