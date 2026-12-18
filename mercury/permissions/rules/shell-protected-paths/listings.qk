@@ -1,4 +1,717 @@
 const GIT_OPTION_VALUED = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path"]
+const ROOTED = regex.compile("^(?:[/~]|[A-Za-z]:)", "")
+const NO_INDEX = regex.compile("^--no-ind(?:e(?:x)?)?\$", "")
+const GIT_GREP_VALUED = regex.compile("^(?:-[A-Za-z]*[efABCm]|--(?:max-depth|max-count|threads|context|after-context|before-context|parent-basename))\$", "")
+const PATTERN_LETTER = regex.compile("^-[A-Za-z]*[ef]\$", "")
+const LETTER_CLUSTER = regex.compile("^-[A-Za-z]+\$", "")
+const RECURSE_PARAMETER = regex.compile("^-r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?\$", "i")
+const TAR_WRITES = regex.compile("^-?[A-Za-z]*[cru]", "")
+const FIND_ACTS = regex.compile("^-(?:exec|execdir|ok|okdir|print0|fprint|fls)\$", "")
+const FINDSTR_FLAG = regex.compile("^(?:\\/\\/?|-)[A-Za-z]+(?::.*)?\$", "")
+const FINDSTR_LEAD = regex.compile("^[-/]+", "")
+const RUNTIME_FILE_READ = regex.compile("ReadAllText|ReadAllBytes|ReadAllLines|ReadLines|OpenText|OpenRead|ReadToEnd|StreamReader", "i")
+const POWERSHELL_FOREACH = regex.compile("^foreach\$", "i")
+const SCOPED_NAME = regex.compile("^@[\\w:?]+\$", "")
+const DIGITS = regex.compile("^\\d+\$", "")
+const PATH_BREAK = regex.compile("[\\\\/]", "")
+const PATH_PARAMETER = regex.compile("^-(?:path|pspath|lp|lit[a-z]*)(?::|\$)", "i")
+const TEXT_MEMBER = regex.compile("^(?:fullname|name|basename|directoryname|extension)\$", "i")
+const STANDING_PWD = regex.compile("^\\\$\\{?pwd\\}?(?=[\\\\/]|\$)", "i")
+const JOIN_PARAMETER = regex.compile("^-(?:path|childpath)\$", "i")
+const PWD_WORD = regex.compile("^(?:\\.|\\\$\\{?pwd\\}?)\$", "i")
+const SURROUNDING_QUOTES = regex.compile("^(['\"])(.*)\\1\$", "")
+const EXTENSION = regex.compile("\\.[^.*?[\\]]+\$", "")
+const DYNAMIC_ROOT = regex.compile("[\$(@]", "")
+const SLASH_HEAD = regex.compile("^[\\\\/]", "")
+const DOT_CLUSTER = regex.compile("^-[A-Za-z]*\\.[A-Za-z.]*\$", "")
+const DOTTED_CLUSTER = regex.compile("^-[A-Za-z.]+\$", "")
+const TARGET_FLAG = regex.compile("^(?:-t|--target-directory|-destination)\$", "i")
+const TAR_FILE_FLAG = regex.compile("^-[A-Za-z]*f\$", "")
+const HOME_ROOTED = regex.compile("^[/~]", "")
+const FINDSTR_FILES = regex.compile("^[cg]\$", "i")
+const FINDSTR_FOLDERS = regex.compile("^d\$", "i")
+const LAST_SEGMENT = regex.compile("[\\\\/]?[^\\\\/]*\$", "")
+const PATTERN_FLAG = regex.compile("^(?:-[A-Za-z]*[ef]|--regexp|--file)\$", "")
+const PATTERN_ASSIGNED = regex.compile("^--(?:regexp|file)=", "")
+const FIND_EITHER = regex.compile("^(?:-o|-or|-not|!|,)\$", "")
+const FIND_NAME = regex.compile("^-i?name\$", "")
+const CURL_SENDS = regex.compile("^(?:-F|--form|-d|--data|--data-binary)\$", "")
+const CURL_SENDS_ASSIGNED = regex.compile("^--(?:form|data|data-binary)=", "")
+const GIT_VALUED_BEFORE = regex.compile("^(?:-C|-c|--git-dir|--work-tree|--namespace)\$", "")
+const DUMPS_SECRETS = regex.compile("^-[A-Za-z]*d", "")
+const OWN_SERVICE = regex.compile("^mercury(?:-[a-z]+)*-[0-9a-f]{8}\$", "i")
+const TREE_COPIERS = ["cp", "scp", "copy-item", "cpi", "rsync", "ditto", "rclone"]
+const FILE_READERS = ["cp", "scp", "copy-item", "cpi", "rsync", "ditto", "rclone", "mv", "move-item", "mi", "install", "ln", "dd", "tar", "bsdtar", "gtar", "zip", "7z", "7za", "gzip", "gunzip", "zcat", "bzip2", "bzcat", "xz", "xzcat", "zstd", "zstdcat", "cat", "tac", "nl", "head", "tail", "less", "more", "most", "bat", "view", "strings", "xxd", "od", "hexdump", "base64", "base32", "openssl", "jq", "yq", "awk", "gawk", "sed", "cut", "sort", "uniq", "paste", "column", "fold", "rev", "diff", "cmp", "comm", "grep", "egrep", "fgrep", "zgrep", "rg", "ag", "ack", "source", ".", "get-content", "gc", "type", "select-string", "sls", "findstr"]
+const TREE_SEARCHERS = ["rg", "ag", "ack", "grep", "egrep", "fgrep", "zgrep", "findstr"]
+const POWERSHELL_LISTERS = ["get-childitem", "gci", "dir", "ls"]
+const PIPED_FILE_READERS = ["get-content", "gc", "cat", "type", "select-string", "sls", "copy-item", "cpi", "cp", "copy", "move-item", "mi", "mv", "move", "format-hex", "fhx", "compress-archive", "import-csv", "ipcsv", "import-clixml"]
+const LISTER_VALUED = ["path", "literalpath", "filter", "include", "exclude", "depth", "attributes", "erroraction", "errorvariable", "warningaction", "warningvariable", "informationaction", "informationvariable", "outvariable", "outbuffer", "pipelinevariable"]
+const LISTER_VALUED_ALIASES = ["pspath", "lp", "ea", "ev", "wa", "wv", "infa", "iv", "ov", "ob", "pv"]
+const LISTER_SWITCHES = ["recurse", "force", "name", "directory", "file", "hidden", "readonly", "system", "followsymlink", "verbose", "debug"]
+const LISTER_SWITCH_ALIASES = ["s", "ad", "af", "ah", "h", "ar", "as", "vb", "db"]
+const OPERAND_SEARCHERS = ["findstr", "grep", "egrep", "fgrep", "rg"]
+const FIND_VALUED = ["-maxdepth", "-mindepth", "-type", "-name", "-iname", "-newer", "-mtime", "-mmin", "-size"]
+const FIND_PLAIN = ["-a", "-and", "-empty", "-print", "-print0", "(", ")"]
+const FIND_NON_READERS = ["ls", "stat", "echo", "printf", "file", "du", "wc", "basename", "dirname", "realpath", "readlink", "test", "[", "true", "touch", "chmod", "chown", "rm", "rmdir", "unlink", "mv"]
+const KEYCHAIN_READS = ["find-generic-password", "find-internet-password", "export"]
+
+type UnindexedGrep = { folder: string | null, rest: string[] }
+
+type PowershellListing = { roots: string[], deep: bool, names: bool, patterned: string[], sifts: string[][] }
+
+function gitUnindexedGrep(layer: reading.Layer): UnindexedGrep | null {
+  if (layer.program != "git") {
+    return null
+  }
+  const words = layer.argv
+  let folder: string | null = null
+  let at = 1
+  while (at < words.length && words[at].startsWith("-")) {
+    if (words[at] == "-C" && at + 1 < words.length) {
+      const named = words[at + 1]
+      const base = folder
+      folder = base == null || regex.test(ROOTED, named) ? named : `${base}/${named}`
+    }
+    at += GIT_OPTION_VALUED.includes(words[at]) ? 2 : 1
+  }
+  const rest = words.slice(at + 1)
+  if (at < words.length && words[at] == "grep" && rest.some(word => regex.test(NO_INDEX, word))) {
+    return { folder, rest }
+  }
+  return null
+}
+
+function underFolder(folder: string | null, root: string): string {
+  if (folder == null || regex.test(ROOTED, root)) {
+    return root
+  }
+  return root == "." ? folder : `${folder}/${root}`
+}
+
+function existsAt(word: string, cwd: string): bool uses files, shell {
+  return fsOperations.exists(filesPath.expandPath(shellWordPaths.spelling(word), cwd))
+}
+
+function gitGrepRoots(layer: reading.Layer, cwd: string): string[] | null uses files, shell {
+  const grep = gitUnindexedGrep(layer)
+  if (grep == null) {
+    return null
+  }
+  const rest = grep.rest
+  const split = rest.indexOf("--")
+  const before = split < 0 ? rest : rest.slice(0, split)
+  let loose: string[] = []
+  let patterned = false
+  let i = 0
+  while (i < before.length) {
+    const word = before[i]
+    if (regex.test(PATTERN_LETTER, word)) {
+      patterned = true
+    }
+    if (regex.test(GIT_GREP_VALUED, word)) {
+      i += 1
+    } else if (word != "" && !word.startsWith("-")) {
+      loose.push(word)
+    }
+    i += 1
+  }
+  const named = (patterned ? loose : loose.slice(1)).concat(split < 0 ? rest.slice(rest.length) : rest.slice(split + 1).filter(word => word != ""))
+  const specs = named.map(spec => underFolder(grep.folder, regex.test(storeHomes.GLOB_PART, spec) || spec.startsWith(":") ? "." : spec))
+  const narrowed = split >= 0 ? specs.length > 0 : specs.some(spec => !layers.wordKnown(spec) || existsAt(spec, cwd))
+  return narrowed ? specs : specs.concat([underFolder(grep.folder, ".")])
+}
+
+function flagged(argv: string[], letters: string, long: string[]): bool {
+  return argv.slice(1).some(word => word.startsWith("--") ? long.includes(word.split("=")[0]) : regex.test(LETTER_CLUSTER, word) && word.slice(1).split("").some(letter => letters.includes(letter)))
+}
+
+function readsWholeTree(layer: reading.Layer): bool {
+  const argv = layer.argv
+  const program = layer.program
+  if (["rg", "ag", "ack", "ditto", "rclone"].includes(program)) {
+    return true
+  }
+  if (["grep", "egrep", "fgrep", "zgrep"].includes(program)) {
+    return flagged(argv, "rR", ["--recursive", "--dereference-recursive"])
+  }
+  if (["cp", "scp", "copy-item", "cpi"].includes(program)) {
+    return flagged(argv, "rRa", ["--recursive", "--archive"]) || argv.slice(1).some(word => regex.test(RECURSE_PARAMETER, word))
+  }
+  if (program == "rsync") {
+    return flagged(argv, "ra", ["--recursive", "--archive"])
+  }
+  if (["tar", "bsdtar", "gtar"].includes(program)) {
+    return regex.test(TAR_WRITES, argv.length > 1 ? argv[1] : "") || flagged(argv, "cru", ["--create", "--append", "--update"])
+  }
+  if (program == "zip") {
+    return flagged(argv, "r", ["--recurse-paths"])
+  }
+  if (program == "7z" || program == "7za") {
+    return argv.length > 1 && argv[1] == "a"
+  }
+  if (program == "find") {
+    return argv.some(word => regex.test(FIND_ACTS, word))
+  }
+  if (program == "findstr") {
+    return argv.slice(1).some(word => regex.test(FINDSTR_FLAG, word) && word.split(":")[0].toLowerCase().includes("s"))
+  }
+  if (program == "git") {
+    return gitUnindexedGrep(layer) != null
+  }
+  return false
+}
+
+function findstrFlagOf(word: string): string {
+  return regex.test(FINDSTR_FLAG, word) ? regex.replace(FINDSTR_LEAD, word, "").split(":")[0].toLowerCase() : ""
+}
+
+function findstrFolderFiles(words: string[]): string[] {
+  let folders: string[] = []
+  for (const word of words) {
+    if (findstrFlagOf(word) == "d") {
+      folders = folders.concat(word.slice(word.indexOf(":") + 1).split(";").filter(part => part != ""))
+    }
+  }
+  if (folders.length == 0) {
+    return []
+  }
+  const loose = words.filter(word => word != "" && !regex.test(FINDSTR_FLAG, word))
+  const named = words.some(word => findstrFlagOf(word) == "c" || findstrFlagOf(word) == "g") ? loose : loose.slice(1)
+  let out: string[] = []
+  for (const folder of folders) {
+    if (named.length == 0) {
+      out.push(folder)
+    } else {
+      out = out.concat(named.map(file => `${folder}/${file}`))
+    }
+  }
+  return out
+}
+
+function readsHandedFiles(found: reading.Layer): bool {
+  if (found.argv.some(word => regex.test(RUNTIME_FILE_READ, word))) {
+    return true
+  }
+  if (OPERAND_SEARCHERS.includes(found.program)) {
+    return found.argv.slice(1).some(word => word.includes("\$"))
+  }
+  return PIPED_FILE_READERS.includes(found.program)
+}
+
+function callsUnreadName(later: reading.ReadCommand): bool {
+  const called = later.called
+  if (later.dialect != "powershell" || called == null || layers.wordKnown(later.argv.length > 0 ? later.argv[0] : "")) {
+    return false
+  }
+  const lastStage = later.stages.length > 0 ? later.stages[later.stages.length - 1].stage : 0
+  return (lastStage > 0 && called == "name") || later.argv.slice(1).some(word => !layers.wordKnown(word) || regex.test(SCOPED_NAME, word))
+}
+
+function receivesListing(at: int, lister: reading.ReadCommand, later: reading.ReadCommand, index: int, read: reading.ShellRead): bool {
+  for (const group of later.inner) {
+    if (group.includes(at)) {
+      return true
+    }
+  }
+  const depth = lister.stages.length
+  if (depth > 0 && depth - 1 < later.stages.length) {
+    const last = lister.stages[depth - 1]
+    const next = later.stages[depth - 1]
+    let beside = true
+    for (let k = 0; k < depth - 1; k += 1) {
+      beside = beside && k < later.stages.length && later.stages[k].pipeline == lister.stages[k].pipeline && later.stages[k].stage == lister.stages[k].stage
+    }
+    if (beside && next.pipeline == last.pipeline && next.stage == last.stage + 1) {
+      return true
+    }
+  }
+  return read.commands.some(loop => loop.dialect == "powershell" && regex.test(POWERSHELL_FOREACH, loop.argv.length > 0 ? loop.argv[0] : "") && loop.inner.length > 2 && loop.inner[1].includes(at) && loop.inner[2].includes(index))
+}
+
+function findMaxDepth(argv: string[]): int | null {
+  let depths: string[] = []
+  let kinds: string[] = []
+  let acted = false
+  let onlyFiles = false
+  let i = 1
+  while (i < argv.length) {
+    const word = argv[i]
+    if (word == "-exec" || word == "-execdir") {
+      acted = true
+      i += 1
+      while (i < argv.length && argv[i] != ";" && !(argv[i] == "+" && argv[i - 1] == "{}")) {
+        i += 1
+      }
+    } else if (FIND_VALUED.includes(word)) {
+      i += 1
+      const value = i < argv.length ? argv[i] : ""
+      if (word == "-maxdepth") {
+        depths.push(value)
+      }
+      if (word == "-type") {
+        kinds.push(value)
+        if (value == "f" && !acted) {
+          onlyFiles = true
+        }
+      }
+    } else if (FIND_PLAIN.includes(word)) {
+      acted = acted || word == "-print" || word == "-print0"
+    } else if (word.startsWith("-") || word == "!" || word == ",") {
+      return null
+    }
+    i += 1
+  }
+  if (depths.length == 1 && regex.test(DIGITS, depths[0]) && kinds.length == 1 && onlyFiles) {
+    return parseInt(depths[0])
+  }
+  return null
+}
+
+function storeBelowDepth(word: string, cwd: string, homes: string[], depth: int): bool uses files, shell {
+  return shellWordPaths.protectedPathForms(word, cwd).every(form => (!regex.test(storeHomes.HOLDS_CONVENTIONAL_HOME, form) || depth <= 1) && homes.every(home => !home.startsWith(`${form}/`) || regex.split(PATH_BREAK, home.slice(form.length + 1)).length >= depth))
+}
+
+function searchesText(found: reading.Layer): bool {
+  if (found.program != "select-string" && found.program != "sls") {
+    return false
+  }
+  return !found.argv.slice(1).some(word => word.includes("\$") || word.includes(reading.UNREAD_PART) || regex.test(PATH_PARAMETER, word))
+}
+
+function stagesApart(lister: reading.ReadCommand, later: reading.ReadCommand): int | null {
+  const from = lister.stages
+  const next = later.stages
+  if (from.length == 0 || next.length == 0 || from.length != next.length) {
+    return null
+  }
+  const last = from[from.length - 1]
+  const reader = next[next.length - 1]
+  if (last.pipeline != reader.pipeline) {
+    return null
+  }
+  for (let index = 0; index < next.length - 1; index += 1) {
+    if (next[index].pipeline != from[index].pipeline || next[index].stage != from[index].stage) {
+      return null
+    }
+  }
+  return reader.stage - last.stage
+}
+
+function makesText(layer: reading.Layer): bool {
+  if (layer.program == "out-string") {
+    return true
+  }
+  return (layer.program == "%" || layer.program == "foreach-object" || layer.program == "foreach") && layer.argv.length == 2 && regex.test(TEXT_MEMBER, layer.argv[1])
+}
+
+function searchesTextOfListing(lister: reading.ReadCommand, later: reading.ReadCommand, found: reading.Layer, commands: reading.ReadCommand[]): bool {
+  if (!searchesText(found) || stagesApart(lister, later) != 2) {
+    return false
+  }
+  const between = commands.filter(command => stagesApart(lister, command) == 1)
+  return between.length == 1 && layers.layersOf(between[0].argv, null).every(makesText)
+}
+
+function sameStagesAbove(other: reading.ReadCommand, from: reading.Stage[]): bool {
+  if (other.stages.length < from.length) {
+    return false
+  }
+  for (let index = 0; index < from.length - 1; index += 1) {
+    if (other.stages[index].pipeline != from[index].pipeline || other.stages[index].stage != from[index].stage) {
+      return false
+    }
+  }
+  return true
+}
+
+function searchesNamesAsText(lister: reading.ReadCommand, listerAt: int, later: reading.ReadCommand, found: reading.Layer, read: reading.ShellRead): bool {
+  if (!searchesText(found)) {
+    return false
+  }
+  if (stagesApart(lister, later) == 1) {
+    return true
+  }
+  const from = lister.stages
+  const next = later.stages
+  if (from.length < 2 || next.length == 0 || from.length != next.length + 1) {
+    return false
+  }
+  const last = from[from.length - 1]
+  const block = from[from.length - 2]
+  const reader = next[next.length - 1]
+  if (last.pipeline >= read.pipelineSizes.length || read.pipelineSizes[last.pipeline] != 1) {
+    return false
+  }
+  for (let k = 0; k < read.commands.length; k += 1) {
+    if (k != listerAt && sameStagesAbove(read.commands[k], from)) {
+      return false
+    }
+  }
+  for (let index = 0; index < next.length - 1; index += 1) {
+    if (next[index].pipeline != from[index].pipeline || next[index].stage != from[index].stage) {
+      return false
+    }
+  }
+  return block.pipeline == reader.pipeline && block.stage + 1 == reader.stage
+}
+
+function standingSpelled(root: string): string {
+  return regex.replace(STANDING_PWD, root, ".")
+}
+
+function joinedUnderStanding(word: string, inner: int[] | null, read: reading.ShellRead): string {
+  if (word != reading.UNREAD_PART || inner == null || inner.length != 1 || inner[0] < 0 || inner[0] >= read.commands.length) {
+    return word
+  }
+  const layered = layers.layersOf(read.commands[inner[0]].argv, null)
+  if (layered.length == 0 || layered[0].program != "join-path") {
+    return word
+  }
+  const parts = layered[0].argv.slice(1).filter(part => !regex.test(JOIN_PARAMETER, part))
+  return parts.length == 2 && regex.test(PWD_WORD, parts[0]) && layers.wordKnown(parts[1]) && !regex.test(storeHomes.GLOB_PART, parts[1]) ? `./${parts[1]}` : word
+}
+
+function listOf(value: string): string[] {
+  return value.split(",").map(part => regex.replace(SURROUNDING_QUOTES, part.trim(), "\$2")).filter(part => part != "")
+}
+
+function filterSifts(patterns: string[]): string[] {
+  return patterns.map(pattern => {
+    const ending = regex.find(EXTENSION, pattern, 0)
+    return `*${ending == null ? "" : pattern.slice(ending.start, ending.end)}*`
+  })
+}
+
+function powershellListing(argv: string[]): PowershellListing {
+  let named: string[] = []
+  let loose: string[] = []
+  let sifts: string[][] = []
+  let deep = false
+  let unsure = false
+  let names = false
+  let i = 1
+  while (i < argv.length) {
+    const word = argv[i]
+    i += 1
+    if (!word.startsWith("-") || word == "-") {
+      loose = loose.concat(listOf(word))
+      continue
+    }
+    const colon = word.indexOf(":")
+    const name = (colon < 0 ? word.slice(1) : word.slice(1, colon)).toLowerCase()
+    let valued: string | null = null
+    if (LISTER_VALUED_ALIASES.includes(name)) {
+      valued = name
+    } else if (name != "") {
+      for (const full of LISTER_VALUED) {
+        if (valued == null && full.startsWith(name)) {
+          valued = full
+        }
+      }
+    }
+    const plain = LISTER_SWITCH_ALIASES.includes(name) || (name != "" && LISTER_SWITCHES.some(full => full.startsWith(name)))
+    if (name == "s" || (name != "" && "recurse".startsWith(name)) || valued == "depth") {
+      deep = true
+    }
+    if (colon < 0 && name != "" && "name".startsWith(name)) {
+      names = true
+    }
+    if (valued == null || plain) {
+      if (valued != null || !plain) {
+        unsure = true
+      }
+      continue
+    }
+    let value: string | null = null
+    if (colon < 0) {
+      value = i < argv.length ? argv[i] : null
+      i += 1
+    } else {
+      value = word.slice(colon + 1)
+    }
+    if (value == null) {
+      continue
+    }
+    if (valued == "path" || valued == "literalpath" || valued == "pspath" || valued == "lp") {
+      named = named.concat(listOf(value))
+    }
+    if (valued == "filter" || valued == "include") {
+      let patterns = listOf(value)
+      for (let next = i; next < argv.length && !argv[next].startsWith("-"); next += 1) {
+        patterns = patterns.concat(listOf(argv[next]))
+      }
+      sifts.push(valued == "filter" ? filterSifts(patterns) : patterns)
+    }
+  }
+  let patterned: string[] = []
+  let roots: string[] = []
+  for (const root of named.concat(loose)) {
+    const segments = regex.split(PATH_BREAK, standingSpelled(root))
+    let at = -1
+    for (let k = 0; k < segments.length && at < 0; k += 1) {
+      if (regex.test(storeHomes.GLOB_PART, segments[k])) {
+        at = k
+      }
+    }
+    if (at < 0) {
+      roots.push(root)
+      continue
+    }
+    const fixed = segments.slice(0, at).join("/")
+    patterned.push(segments.join("/"))
+    if (regex.test(DYNAMIC_ROOT, fixed) || fixed.includes(reading.UNREAD_PART)) {
+      patterned.push(segments.slice(at).join("/"))
+    }
+    roots.push(fixed != "" ? fixed : (regex.test(SLASH_HEAD, root) ? "/" : "."))
+  }
+  if (roots.length == 0 || unsure || roots.some(root => regex.test(DYNAMIC_ROOT, standingSpelled(root)) || root.includes(reading.UNREAD_PART))) {
+    roots.push(".")
+  }
+  return { roots, deep, names, patterned, sifts }
+}
+
+function ripgrepReachesHidden(layer: reading.Layer, simple: reading.ReadCommand, read: reading.ShellRead): bool uses files, shell {
+  const words = layer.argv.slice(1)
+  if (words.some(word => word == "--hidden" || regex.test(DOT_CLUSTER, word))) {
+    return true
+  }
+  let unrestricted = 0
+  for (const word of words) {
+    if (word == "--unrestricted") {
+      unrestricted += 1
+    } else if (regex.test(DOTTED_CLUSTER, word)) {
+      unrestricted += word.split("").filter(letter => letter == "u").length
+    }
+  }
+  if (unrestricted >= 2) {
+    return true
+  }
+  if (words.includes("--no-config")) {
+    return false
+  }
+  const named = simple.env.some(entry => entry.name == "RIPGREP_CONFIG_PATH" && entry.value != "") || layer.env.some(entry => entry.name == "RIPGREP_CONFIG_PATH" && entry.value != "")
+  const exported = read.exported.get("RIPGREP_CONFIG_PATH") ?? []
+  return named || exported.some(value => value != "") || (hostEnv.hostEnv().get("RIPGREP_CONFIG_PATH") ?? "") != ""
+}
+
+function findstrParent(file: string): string {
+  const parent = regex.replace(LAST_SEGMENT, file, "")
+  return parent != "" ? parent : (regex.test(SLASH_HEAD, file) ? "/" : ".")
+}
+
+function treeReadRoots(layer: reading.Layer, fed: bool, cwd: string, cwdHolds: bool): string[] uses files, shell {
+  const searched = gitGrepRoots(layer, cwd)
+  if (searched != null) {
+    return searched
+  }
+  const words = layer.argv.slice(1)
+  const plain = words.filter(word => word != "" && !word.startsWith("-"))
+  const program = layer.program
+  if (TREE_COPIERS.includes(program)) {
+    for (let flag = 0; flag < words.length; flag += 1) {
+      if (regex.test(TARGET_FLAG, words[flag])) {
+        const target = flag + 1 < words.length ? words[flag + 1] : ""
+        return plain.filter(word => word != target)
+      }
+    }
+    return words.some(word => word.startsWith("--target-directory=")) ? plain : plain.slice(0, plain.length == 0 ? 0 : plain.length - 1)
+  }
+  if (program == "tar" || program == "bsdtar" || program == "gtar") {
+    let roots: string[] = []
+    let base: string | null = null
+    let i = 0
+    while (i < words.length) {
+      const word = words[i]
+      if (i == 0 && !word.startsWith("-")) {
+        if (word.includes("f")) {
+          i += 1
+        }
+      } else if (word == "-C" || word == "--directory") {
+        i += 1
+        base = i < words.length ? words[i] : null
+      } else if (word.startsWith("--directory=")) {
+        base = word.slice(12)
+      } else if (word == "--file" || regex.test(TAR_FILE_FLAG, word)) {
+        i += 1
+      } else if (!word.startsWith("-")) {
+        const under = base
+        roots.push(under == null || regex.test(HOME_ROOTED, word) ? word : `${under}/${word}`)
+      }
+      i += 1
+    }
+    return roots
+  }
+  if (program == "zip") {
+    return plain.slice(1)
+  }
+  if (program == "7z" || program == "7za") {
+    return plain.slice(2)
+  }
+  if (program == "findstr") {
+    const loose = words.filter(word => word != "" && !regex.test(FINDSTR_FLAG, word))
+    const named = words.some(word => regex.test(FINDSTR_FLAG, word) && regex.test(FINDSTR_FILES, regex.replace(FINDSTR_LEAD, word, "").split(":")[0])) ? loose : loose.slice(1)
+    let folders: string[] = []
+    for (const word of words) {
+      if (regex.test(FINDSTR_FLAG, word) && regex.test(FINDSTR_FOLDERS, regex.replace(FINDSTR_LEAD, word, "").split(":")[0])) {
+        folders = folders.concat(word.slice(word.indexOf(":") + 1).split(";").filter(part => part != ""))
+      }
+    }
+    return folders.concat(named.map(findstrParent))
+  }
+  if (TREE_SEARCHERS.includes(program)) {
+    const patterned = words.some(word => regex.test(PATTERN_FLAG, word) || regex.test(PATTERN_ASSIGNED, word))
+    const rest = patterned ? plain : plain.slice(1)
+    return fed || !cwdHolds || rest.some(word => !layers.wordKnown(word) || existsAt(word, cwd)) ? rest : rest.concat(["."])
+  }
+  return plain
+}
+
+function namesNoSecret(patterns: string[], homes: string[]): bool uses files, shell {
+  let secrets: string[] = storeHomes.SECRET_NAME_SAMPLES.slice(0)
+  for (const home of homes) {
+    secrets = secrets.concat(storeHomes.secretsHeld(home))
+  }
+  for (const home of homes) {
+    secrets = secrets.concat(regex.split(PATH_BREAK, home))
+  }
+  secrets.push(paths.basename("posix", envUtils.defaultMercuryHome().split("\\").join("/")))
+  const lowered = secrets.filter(name => name != "").map(name => name.toLowerCase())
+  if (patterns.length == 0) {
+    return false
+  }
+  for (const pattern of patterns) {
+    if (!layers.wordKnown(pattern)) {
+      return false
+    }
+    const made = regex.built(`^${storeHomes.wildcardSource(pattern.toLowerCase())}\$`, "")
+    if (made.kind != "made" || lowered.some(secret => regex.test(made.regex, secret))) {
+      return false
+    }
+  }
+  return true
+}
+
+function findNamesASecret(argv: string[], homes: string[]): bool uses files, shell {
+  if (argv.some(word => regex.test(FIND_EITHER, word))) {
+    return true
+  }
+  let names: string[] = []
+  for (let index = 0; index < argv.length; index += 1) {
+    if (regex.test(FIND_NAME, argv[index])) {
+      names.push(index + 1 < argv.length ? argv[index + 1] : "")
+    }
+  }
+  if (names.length == 0) {
+    return true
+  }
+  let secrets: string[] = storeHomes.SECRET_NAME_SAMPLES.slice(0)
+  for (const home of homes) {
+    secrets = secrets.concat(storeHomes.secretsHeld(home))
+  }
+  const lowered = secrets.map(name => name.toLowerCase())
+  for (const name of names) {
+    const made = regex.built(`^${storeHomes.wildcardSource(name.toLowerCase())}\$`, "")
+    if (made.kind == "made" && !lowered.some(secret => regex.test(made.regex, secret))) {
+      return false
+    }
+  }
+  return true
+}
+
+function gitVerbAt(argv: string[]): int {
+  for (let index = 1; index < argv.length; index += 1) {
+    if (!argv[index].startsWith("-") && !regex.test(GIT_VALUED_BEFORE, argv[index - 1])) {
+      return index
+    }
+  }
+  return -1
+}
+
+function filesSentOrPrinted(layer: reading.Layer): string[] {
+  const argv = layer.argv
+  let out: string[] = []
+  if (layer.program == "curl") {
+    for (let at = 0; at < argv.length; at += 1) {
+      const word = argv[at]
+      const before = at > 0 ? argv[at - 1] : ""
+      const uploads = before == "-T" || before == "--upload-file" || word.startsWith("--upload-file=")
+      const sends = (regex.test(CURL_SENDS, before) || regex.test(CURL_SENDS_ASSIGNED, word)) && word.includes("@")
+      if ((uploads || sends) && !out.includes(word)) {
+        out.push(word)
+      }
+    }
+  } else if (layer.program == "wget") {
+    for (let at = 0; at < argv.length; at += 1) {
+      if (((at > 0 && argv[at - 1] == "--post-file") || argv[at].startsWith("--post-file=")) && !out.includes(argv[at])) {
+        out.push(argv[at])
+      }
+    }
+  } else if (layer.program == "gh") {
+    const plain = argv.slice(1).filter(word => !word.startsWith("-"))
+    if (plain.length > 1 && plain[0] == "gist" && plain[1] == "create") {
+      for (const word of plain.slice(2)) {
+        if (!out.includes(word)) {
+          out.push(word)
+        }
+      }
+    }
+  } else if (layer.program == "git") {
+    const at = gitVerbAt(argv)
+    const rest = at < 0 ? argv.slice(argv.length) : argv.slice(at + 1)
+    const verb = at < 0 ? "" : argv[at]
+    if (verb == "hash-object" || verb == "add" || (verb == "diff" && rest.includes("--no-index"))) {
+      for (const word of rest) {
+        if (!word.startsWith("-") && !out.includes(word)) {
+          out.push(word)
+        }
+      }
+    }
+  }
+  return out
+}
+
+function searcherOf(layer: reading.Layer): reading.Layer | null {
+  if (TREE_SEARCHERS.includes(layer.program)) {
+    return readsWholeTree(layer) ? layer : null
+  }
+  if (layer.program != "git") {
+    return null
+  }
+  const at = gitVerbAt(layer.argv)
+  return at > 0 && layer.argv[at] == "grep" ? { ...layer, program: "grep", argv: ["grep"].concat(layer.argv.slice(at + 1)) } : null
+}
+
+function keychainItemRead(layer: reading.Layer): string | null uses files, shell {
+  if (layer.program != "security") {
+    return null
+  }
+  const argv = layer.argv
+  let at = -1
+  for (let i = 1; i < argv.length && at < 0; i += 1) {
+    if (!argv[i].startsWith("-")) {
+      at = i
+    }
+  }
+  const verb = at < 0 ? "" : argv[at].toLowerCase()
+  if (verb == "dump-keychain") {
+    return argv.slice(at + 1).some(word => regex.test(DUMPS_SECRETS, word)) ? "the keychain" : null
+  }
+  if (!KEYCHAIN_READS.includes(verb)) {
+    return null
+  }
+  let own: string[] = [macOsKeychainHelpers.getMacOsKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX), macOsKeychainHelpers.getMacOsKeychainStorageServiceName("")]
+  for (const raw of [macOsKeychainHelpers.getRawSpellingKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX), macOsKeychainHelpers.getRawSpellingKeychainStorageServiceName("")]) {
+    if (raw != null) {
+      own.push(raw)
+    }
+  }
+  for (const word of argv.slice(at + 1)) {
+    if (own.includes(word) || regex.test(OWN_SERVICE, word)) {
+      return `the keychain item ${word}`
+    }
+  }
+  return null
+}
 
 function sharesEarlierStage(earlier: reading.ReadCommand, later: reading.ReadCommand): bool {
   for (const a of earlier.stages) {

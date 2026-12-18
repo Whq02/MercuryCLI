@@ -1,0 +1,20 @@
+const CREDENTIALS_SERVICE_SUFFIX = "-credentials"
+
+function serviceName(serviceSuffix: string, home: string): string {
+  return `Mercury${serviceSuffix}-${hash.sha256Hex(home).slice(0, 8)}`
+}
+
+function getMacOsKeychainStorageServiceName(serviceSuffix: string): string uses files, shell {
+  return serviceName(serviceSuffix, unicodeNormalize.normalize(envUtils.getAuthConfigHomeDir(), "NFC"))
+}
+
+function getRawSpellingKeychainStorageServiceName(serviceSuffix: string): string | null uses files, shell {
+  if (envUtils.getAuthScope() != null) {
+    return null
+  }
+  const raw = envUtils.rawConfigHomePinSpelling()
+  if (raw == null || raw == unicodeNormalize.normalize(envUtils.getAuthConfigHomeDir(), "NFC")) {
+    return null
+  }
+  return serviceName(serviceSuffix, raw)
+}

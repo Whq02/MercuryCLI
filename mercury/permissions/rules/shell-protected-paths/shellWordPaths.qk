@@ -1,0 +1,172 @@
+const NAMED_VALUE = regex.compile("\\\$\\{(env:)?([a-z_]\\w*)(?:(:?)[-=]((?:[^{}]|\\{[^{}]*\\})*))?\\}|\\\$(env:)?([a-z_]\\w*)|%([a-z_][\\w()]*)%", "gi")
+const SHELL_SETS = regex.compile("^(?:_|SHLVL|SHELL|OLDPWD|IFS|S?RANDOM|SECONDS|EPOCH\\w+|LINENO|HOSTNAME|HOSTTYPE|OSTYPE|MACHTYPE|PPID|E?UID|GROUPS|COLUMNS|LINES|OPT(?:IND|ARG|ERR)|PS[0-4]|BASH\\w*|FUNCNAME|PIPESTATUS|DIRSTACK|REPLY)\$", "")
+const UNKNOWN_PARTS = regex.compile("(?:\u{fffc}|\\\$\\{[^}]*\\}|\\\$\\((?:[^()]|\\([^()]*\\))*\\)|`[^`]*`|\\\$(?:[a-z]+:)?[a-z_]\\w*|\\\$[0-9@*#?!\$_-]|%[a-z_][\\w()]*%)", "gi")
+const UNKNOWN_FOLDER = regex.compile("^(?:\u{fffc}|\\\$\\{[^}]*\\}|\\\$\\((?:[^()]|\\([^()]*\\))*\\)|`[^`]*`|\\\$(?:[a-z]+:)?[a-z_]\\w*|\\\$[0-9@*#?!\$_-]|%[a-z_][\\w()]*%)+(?:[\\\\/]\\.{1,2}(?=[\\\\/]))*(?=[\\\\/])", "i")
+const NAMES_A_VALUE = regex.compile("[\$%]", "")
+const PARENS = regex.compile("[()]", "g")
+const SHELL_TEMP = regex.compile("^[\\\\/]tmp(?=[\\\\/]|\$)", "i")
+const TEMP_NAME = regex.compile("^te?mp\$", "i")
+
+type Held = { value: string | null }
+
+type StoreBehind = { path: string, unknown: string | null }
+
+function groupOf(text: string, found: regex.Match, n: int): string | null {
+  return found.groups[2 * n] < 0 ? null : text.slice(found.groups[2 * n], found.groups[2 * n + 1])
+}
+
+function givesAValue(command: string, name: string): bool {
+  const spelled = regex.replace(PARENS, name, "\\\$&")
+  const made = regex.built(`\\\$\\{?(?:env:)?${spelled}\\}?[ \\t]*(?:[-+*/%]|\\?\\?)?=(?!=)|(?<![\\w\$%]|\\\$\\{|\\\$env:|\\\$\\{env:)${spelled}(?![\\w%])`, "i")
+  return made.kind == "made" && regex.test(made.regex, command)
+}
+
+function held(name: string, anyCase: bool, cwd: string | null, command: string | null, env: Map<string, string>): Held | null {
+  if (command != null && givesAValue(command, name)) {
+    return null
+  }
+  if (name.toUpperCase() == "PWD") {
+    return { value: cwd }
+  }
+  if (regex.test(SHELL_SETS, name)) {
+    return null
+  }
+  const exact = env.get(name)
+  if (exact != null || !anyCase) {
+    return { value: exact }
+  }
+  for (const key of env.keys()) {
+    if (key.toLowerCase() == name.toLowerCase()) {
+      return { value: env.get(key) }
+    }
+  }
+  return { value: env.get("") }
+}
+
+function valued(text: string, cwd: string | null, command: string | null, unset: string | null, env: Map<string, string>): string {
+  let out = ""
+  let last = 0
+  for (const found of regex.all(NAMED_VALUE, text)) {
+    out += text.slice(last, found.start)
+    last = found.end
+    const written = text.slice(found.start, found.end)
+    const bracedEnv = groupOf(text, found, 1)
+    const braced = groupOf(text, found, 2)
+    const orEmpty = groupOf(text, found, 3)
+    const otherwise = groupOf(text, found, 4)
+    const plainEnv = groupOf(text, found, 5)
+    const plain = groupOf(text, found, 6)
+    const percent = groupOf(text, found, 7)
+    const known = held(braced ?? plain ?? percent ?? "", bracedEnv != null || plainEnv != null || percent != null, cwd, command, env)
+    if (known == null) {
+      out += written
+    } else if (otherwise == null) {
+      out += known.value ?? (percent == null ? (unset ?? written) : written)
+    } else {
+      const value = known.value
+      out += value == null || (orEmpty == ":" && value == "") ? valued(otherwise, cwd, command, unset, env) : value
+    }
+  }
+  return out + text.slice(last)
+}
+
+function shellWord(word: string, cwd: string | null, command: string | null, unset: string | null): string uses files, shell {
+  if (!regex.test(NAMES_A_VALUE, word)) {
+    return word
+  }
+  return valued(word, cwd, command, unset, startingEnvironment.toolShellStartingEnv())
+}
+
+function spelling(path: string): string uses files, shell {
+  return protectedPaths.spelling(path)
+}
+
+function standingCwd(cwd: string | null): string uses files, shell {
+  return cwd ?? filesCwd.getCwd("")
+}
+
+function mercurySecretPath(path: string, cwd: string | null): string | null uses files, shell {
+  return protectedPaths.mercurySecretPath(runtimeProtection.placedUnder(path, cwd), standingCwd(cwd))
+}
+
+function protectedPathForms(path: string, cwd: string | null): string[] uses files, shell {
+  return protectedPaths.protectedPathForms(runtimeProtection.placedUnder(path, cwd), standingCwd(cwd))
+}
+
+function underShellTemp(word: string): string[] uses files, shell {
+  if (!regex.test(SHELL_TEMP, word) || !windowsShellRoad.windowsShellRoadActive()) {
+    return []
+  }
+  const env = startingEnvironment.toolShellStartingEnv()
+  let out: string[] = []
+  for (const name of env.keys()) {
+    const value = env.get(name) ?? ""
+    if (regex.test(TEMP_NAME, name) && value != "") {
+      out.push(value + word.slice(4))
+    }
+  }
+  return out
+}
+
+function storeAt(reading: string, cwd: string | null): string | null uses files, shell {
+  for (const one of [reading].concat(underShellTemp(reading))) {
+    const store = protectedPaths.credentialStorePath(runtimeProtection.placedUnder(one, cwd), standingCwd(cwd))
+    if (store != null) {
+      return store
+    }
+  }
+  return null
+}
+
+function credentialStorePath(path: string, cwd: string | null, command: string | null): string | null uses files, shell {
+  const at = storeAt(path, cwd)
+  if (at != null) {
+    return at
+  }
+  const word = shellWord(path, cwd, command, null)
+  return word == path || word == "" ? null : storeAt(word, cwd)
+}
+
+function withoutUnknown(text: string): string {
+  return regex.replace(UNKNOWN_PARTS, text, "")
+}
+
+function credentialStoreBehind(path: string, cwd: string, command: string): StoreBehind | null uses files, shell {
+  const known = credentialStorePath(path, cwd, command)
+  if (known != null) {
+    return { path: known, unknown: null }
+  }
+  const word = shellWord(path, cwd, command, null)
+  const first = regex.find(UNKNOWN_PARTS, word, 0)
+  if (first == null) {
+    return null
+  }
+  const unknown = word.slice(first.start, first.end)
+  const folder = regex.find(UNKNOWN_FOLDER, word, 0)
+  const env = hostEnv.hostEnv()
+  let homes: string[] = []
+  for (const home of [env.get("HOME"), env.get("USERPROFILE"), filesPath.homedir(), envUtils.getMercuryHome(), envUtils.getAuthScope(), envUtils.defaultMercuryHome()]) {
+    if (home != null && home != "") {
+      homes.push(home)
+    }
+  }
+  const emptied = shellWord(path, cwd, command, "")
+  let readings: string[] = [emptied == word ? "" : emptied]
+  if (folder != null) {
+    for (const home of homes) {
+      readings.push(home + withoutUnknown(word.slice(folder.end)))
+    }
+  }
+  let seen: string[] = []
+  for (const reading of readings) {
+    if (seen.includes(reading)) {
+      continue
+    }
+    seen.push(reading)
+    const store = reading == "" ? null : storeAt(reading, cwd)
+    if (store != null) {
+      return { path: store, unknown: unknown == "\u{fffc}" ? "\$(\u{2026})" : unknown }
+    }
+  }
+  return null
+}

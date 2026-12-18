@@ -1,0 +1,280 @@
+const POWERSHELL_CONSTANT = regex.compile("(?:^|[;\\n])\\s*\\\$([a-z_]\\w*)\\s*=\\s*('[^']*'|\"(?:[^\"`]|`.)*\"|[^\\s;|&><\"']+)", "gi")
+const POSIX_CONSTANT = regex.compile("(?:^|[;\\n]|&&|\\|\\|)\\s*(?:export\\s+|local\\s+)?([a-z_]\\w*)=('[^']*'|\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s;|&><\"']+)", "gi")
+const NAMED_VALUE = regex.compile("\\\$\\{?([a-z_]\\w*)\\}?", "gi")
+const STATEMENT_BREAK = regex.compile("[;\\n]|&&|\\|\\|", "g")
+const POWERSHELL_ASSIGNMENT = regex.compile("^\\\$[a-z_]\\w*\\s*=\\s*(?:'[^']*'|\"(?:[^\"`]|`.)*\"|[^\\s;|&><\"']+)\\s*\$", "i")
+const POSIX_ASSIGNMENT = regex.compile("^(?:export\\s+|local\\s+)?[a-z_]\\w*=(?:'[^']*'|\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s;|&><\"']+)\\s*\$", "i")
+const VALUE_TOKEN = regex.compile("`.|\\\\.|''|['\"]|\\\$\\{([a-z_]\\w*)\\}|\\\$([a-z_]\\w*)", "gi")
+const FIND_EXEC = regex.compile("^-(?:exec|execdir)\$", "i")
+const XARGS_VALUED = regex.compile("^-[nLIsdEJP]\$", "")
+const SHELL_NAMES = regex.compile("^(?:bash|sh|zsh|dash|ksh|pwsh|powershell|cmd)\$", "")
+const POWERSHELL_NAMES = regex.compile("^(?:pwsh|powershell|cmd)\$", "")
+const COMMAND_FLAG = regex.compile("^(?:-(?:[a-z]*c|command)|\\/[ck])\$", "i")
+const OUTPUT_OPS = [">", ">>", ">|", "&>", "&>>"]
+const FOLDER_CHANGERS = ["cd", "chdir", "set-location", "sl", "pushd", "push-location"]
+const HOME_CHANGERS = ["cd", "chdir", "set-location", "sl"]
+
+type WalkedCommand = { argv: string[], end: int }
+
+type WalkState = { argv: string[], end: int, commands: WalkedCommand[], cwd: string, text: string, powershell: bool }
+
+type Pending = { text: string, cwd: string, powershell: bool }
+
+function groupOf(text: string, found: regex.Match, n: int): string | null {
+  return found.groups[2 * n] < 0 ? null : text.slice(found.groups[2 * n], found.groups[2 * n + 1])
+}
+
+function resolvedValue(text: string, values: Map<string, string>): string {
+  let out = ""
+  let last = 0
+  for (const found of regex.all(NAMED_VALUE, text)) {
+    out += text.slice(last, found.start)
+    last = found.end
+    const key = (groupOf(text, found, 1) ?? "").toLowerCase()
+    out += values.get(key) ?? text.slice(found.start, found.end)
+  }
+  return out + text.slice(last)
+}
+
+function statementsOf(text: string): string[] {
+  let parts: string[] = []
+  let last = 0
+  for (const found of regex.all(STATEMENT_BREAK, text)) {
+    parts.push(text.slice(last, found.start))
+    parts.push(text.slice(found.start, found.end))
+    last = found.end
+  }
+  parts.push(text.slice(last))
+  return parts
+}
+
+function expandShellConstants(text: string, powershell: bool): string {
+  let values: Map<string, string> = new Map()
+  for (const found of regex.all(powershell ? POWERSHELL_CONSTANT : POSIX_CONSTANT, text)) {
+    const key = (groupOf(text, found, 1) ?? "").toLowerCase()
+    const raw = groupOf(text, found, 2) ?? ""
+    const quoted = raw.length >= 2 && ((raw.startsWith("'") && raw.endsWith("'")) || (raw.startsWith("\"") && raw.endsWith("\"")))
+    values.set(key, resolvedValue(quoted ? raw.slice(1, raw.length - 1) : raw, values))
+  }
+  if (values.size == 0) {
+    return text
+  }
+  const assignment = powershell ? POWERSHELL_ASSIGNMENT : POSIX_ASSIGNMENT
+  const body = statementsOf(text).filter(part => !regex.test(assignment, part.trim())).join("")
+  let out = ""
+  let last = 0
+  let quote = ""
+  for (const found of regex.all(VALUE_TOKEN, body)) {
+    out += body.slice(last, found.start)
+    last = found.end
+    const token = body.slice(found.start, found.end)
+    if (token.startsWith("`") || token.startsWith("\\") || token == "''") {
+      out += token
+      continue
+    }
+    if (token == "'" || token == "\"") {
+      if (quote == "") {
+        quote = token
+      } else if (quote == token) {
+        quote = ""
+      }
+      out += token
+      continue
+    }
+    const key = (groupOf(body, found, 1) ?? groupOf(body, found, 2) ?? "").toLowerCase()
+    const value = key != "" && quote != "'" ? values.get(key) : null
+    out += value ?? token
+  }
+  return out + body.slice(last)
+}
+
+function rooted(words: string[], root: string): string[] {
+  return words.map(word => word == "{}" ? root : word.split("{}").join(root))
+}
+
+function withoutTerminators(words: string[]): string[] {
+  return words.filter(word => word != ";" && word != "\\;" && word != "+")
+}
+
+function expandSubcommands(commands: WalkedCommand[]): WalkedCommand[] {
+  let out = commands.slice(0)
+  for (let i = 0; i < commands.length; i += 1) {
+    const argv = commands[i].argv
+    const end = commands[i].end
+    const name = shellWords.verb(argv.length > 0 ? argv[0] : "")
+    if (name == "find") {
+      let execIdx = -1
+      for (let idx = 1; idx < argv.length && execIdx < 0; idx += 1) {
+        if (regex.test(FIND_EXEC, argv[idx])) {
+          execIdx = idx
+        }
+      }
+      if (execIdx <= 0) {
+        continue
+      }
+      let firstFlag = -1
+      for (let idx = 1; idx < argv.length && firstFlag < 0; idx += 1) {
+        if (argv[idx].startsWith("-") || argv[idx] == "!" || argv[idx] == "(") {
+          firstFlag = idx
+        }
+      }
+      const roots = argv.slice(1, firstFlag > 0 ? firstFlag : execIdx)
+      const sub = withoutTerminators(argv.slice(execIdx + 1))
+      for (const root of roots.length > 0 ? roots : ["."]) {
+        const expanded = shellWords.unwrapCommand(rooted(sub, root))
+        const expandedEnd = end < 0 ? -1 : shellWords.unwrapCommand(rooted(withoutTerminators(argv.slice(execIdx + 1, end)), root)).length
+        out.push({ argv: expanded, end: expandedEnd })
+      }
+    } else if (name == "xargs") {
+      const args = argv.slice(1)
+      let j = 0
+      while (j < args.length) {
+        const word = args[j]
+        if (word == "--") {
+          j += 1
+          break
+        }
+        if (regex.test(XARGS_VALUED, word)) {
+          j += 2
+          continue
+        }
+        if (word.startsWith("-")) {
+          j += 1
+          continue
+        }
+        break
+      }
+      const sub = args.slice(j)
+      if (sub.length == 0 || i == 0) {
+        continue
+      }
+      const previous = commands[i - 1].argv
+      const previousName = shellWords.verb(previous.length > 0 ? previous[0] : "")
+      if (!["echo", "printf", "write-output"].includes(previousName)) {
+        continue
+      }
+      const piped = previous.slice(1).filter(word => !word.startsWith("-") && !(previousName == "printf" && word.includes("%")))
+      if (piped.length > 0) {
+        const expandedEnd = end < 0 ? -1 : shellWords.unwrapCommand(argv.slice(1 + j, end)).length
+        out.push({ argv: shellWords.unwrapCommand(sub.concat(piped)), end: expandedEnd })
+      }
+    }
+  }
+  return out
+}
+
+function updateTrackedCwd(argv: string[], cwd: string): string uses files, shell {
+  const name = shellWords.verb(argv.length > 0 ? argv[0] : "")
+  if (!FOLDER_CHANGERS.includes(name)) {
+    return cwd
+  }
+  for (const word of argv.slice(1)) {
+    if (!word.startsWith("-") && word != "") {
+      return filesPath.hasNulByte(word) ? cwd : filesPath.expandPath(shellWordPaths.spelling(word), cwd)
+    }
+  }
+  if (HOME_CHANGERS.includes(name) && !argv.includes("-")) {
+    return filesPath.expandPath(shellWordPaths.spelling("~"), cwd)
+  }
+  return cwd
+}
+
+function redirectWords(redirect: reading.Redirect): string[] {
+  if (OUTPUT_OPS.includes(redirect.op)) {
+    return [">", "", redirect.target]
+  }
+  return redirect.op == "<" ? ["<", "", redirect.target] : []
+}
+
+function walkShellCommands(command: string, powershell: bool, visitor: (state: WalkState) => string | null uses files, shell, clock, random, screen, cwd: string): string | null uses files, shell, clock, random, screen {
+  let pending: Pending[] = [{ text: command, cwd, powershell }]
+  while (pending.length > 0) {
+    const popped = pending[pending.length - 1]
+    pending = pending.slice(0, pending.length - 1)
+    const currentText = expandShellConstants(popped.text, popped.powershell)
+    const extracted = heredoc.extractHeredocs(currentText, false)
+    const text = extracted.processedCommand
+    let views: string[] = []
+    let root: bashParser.TsNode | null = null
+    if (!popped.powershell) {
+      const raw = parser.parseCommandRaw(text)
+      if (raw.kind == "tree") {
+        root = raw.root
+      }
+    }
+    if (root != null) {
+      views = views.concat(shellViews.commandViewTexts(root))
+    } else {
+      views.push(text)
+    }
+    if (!popped.powershell && extracted.heredocs.size > 0) {
+      const original = parser.parseCommandRaw(currentText)
+      if (original.kind == "tree") {
+        views = views.concat(shellViews.commandSubstitutionTexts(original.root))
+      }
+    }
+    if (root != null) {
+      const parsed = exactParse.parseForSecurityFromAst(text, { kind: "tree", root })
+      if (parsed.kind == "simple") {
+        let here = popped.cwd
+        for (const simple of parsed.commands) {
+          let words = simple.argv.slice(0)
+          for (const redirect of simple.redirects) {
+            words = words.concat(redirectWords(redirect))
+          }
+          const argv = shellWords.unwrapCommand(words)
+          here = updateTrackedCwd(argv, here)
+          const end = shellWords.unwrapCommand(simple.argv).length
+          const hit = visitor({ argv, end, commands: [{ argv, end }], cwd: here, text: currentText, powershell: popped.powershell })
+          if (hit != null) {
+            return hit
+          }
+        }
+      }
+    }
+    let here = popped.cwd
+    for (const view of views) {
+      const grouped = shellWords.groups(view, popped.powershell)
+      let rawCommands: WalkedCommand[] = []
+      for (let g = 0; g < grouped.groups.length; g += 1) {
+        const group = grouped.groups[g]
+        const end = grouped.ends[g]
+        rawCommands.push({ argv: shellWords.unwrapCommand(group), end: end < 0 ? -1 : shellWords.unwrapCommand(group.slice(0, end)).length })
+      }
+      const commands = expandSubcommands(rawCommands)
+      for (const entry of commands) {
+        const argv = entry.argv
+        here = updateTrackedCwd(argv, here)
+        const hit = visitor({ argv, end: entry.end, commands, cwd: here, text: currentText, powershell: popped.powershell })
+        if (hit != null) {
+          return hit
+        }
+        const name = shellWords.verb(argv.length > 0 ? argv[0] : "")
+        if (regex.test(SHELL_NAMES, name)) {
+          let flag = -1
+          for (let k = 1; k < argv.length && flag < 0; k += 1) {
+            if (regex.test(COMMAND_FLAG, argv[k])) {
+              flag = k
+            }
+          }
+          if (flag >= 0 && flag + 1 < argv.length && argv[flag + 1] != "" && argv[flag + 1].length < currentText.length) {
+            pending.push({ text: argv[flag + 1], cwd: here, powershell: regex.test(POWERSHELL_NAMES, name) })
+          }
+          for (const placeholder of extracted.heredocs.keys()) {
+            const doc = extracted.heredocs.get(placeholder)
+            if (doc != null && view.includes(placeholder)) {
+              pending.push({ text: currentText.slice(doc.contentStartIndex, doc.contentEndIndex), cwd: here, powershell: false })
+            }
+          }
+        }
+        if (["eval", "iex", "invoke-expression"].includes(name)) {
+          const script = argv.slice(1).join(" ")
+          if (script.length < currentText.length) {
+            pending.push({ text: script, cwd: here, powershell: popped.powershell })
+          }
+        }
+      }
+    }
+  }
+  return null
+}

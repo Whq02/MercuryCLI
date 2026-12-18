@@ -3,7 +3,7 @@ src/platform/cache-clock/cacheClockCore.ts -> mercury/platform/cache-clock/cache
 src/platform/cache-clock/cacheDomain.ts -> mercury/platform/cache-clock/cacheDomain.qk
 src/platform/config/derived.ts -> mercury/platform/config/derived.qk
 src/platform/editor/externalEditor.ts -> mercury/platform/editor/externalEditor.qk
-src/platform/environment/envUtils.ts -> mercury/platform/environment/envUtils.qk
+src/platform/environment/envUtils.ts -> mercury/platform/environment/envUtils.qk (getAuthConfigHomeDir reads the auth scope and the home; a run owner's auth home comes with engine/run-owner/ownerContext)
 src/platform/git/git.ts -> mercury/platform/git/git.qk
 src/platform/git/gitRoot.ts -> mercury/platform/git/gitRoot.qk
 src/platform/health/healthCertCore.ts -> mercury/platform/health/healthCertCore.qk
@@ -224,3 +224,5 @@ src/platform/shell/bash/pathValidation.ts -> mercury/platform/shell/bash/bashPat
 src/platform/shell/bash/prefix.ts -> mercury/platform/shell/bash/commandPrefix.qk (named commandPrefix: a module named prefix would take every local named prefix)
 src/platform/shell/bash/quotedScripts.ts -> mercury/platform/shell/bash/quotedScripts.qk
 src/platform/shell/bash/readOnlyValidation.ts -> mercury/platform/shell/bash/readOnlyValidation.qk (prepareBashReadOnly is not needed: the parse is synchronous here, so preparedBashReadsOnly reads the command when asked)
+src/platform/secure-storage/macOsKeychainHelpers.ts -> mercury/platform/secure-storage/macOsKeychainHelpers.qk (the service names; the keychain store comes with secure storage)
+src/platform/shell/windowsShellRoad.ts -> mercury/platform/shell/windowsShellRoad.qk (windowsShellRoadActive; the bash road on Windows comes with the shell)

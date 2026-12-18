@@ -1,0 +1,3 @@
+function windowsShellRoadActive(): bool uses files {
+  return files.system() == "windows"
+}
