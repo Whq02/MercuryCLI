@@ -1,0 +1,141 @@
+type Way = { host: string, port: int, auth: string, secure: bool }
+
+function open(host: string, port: int, limitMs: int): int uses network fails Unreachable | TimedOut {
+  const via = way(host, port)
+  if (via == null) {
+    return network.open(host, port, limitMs)
+  }
+  if (via.secure || via.host == "") {
+    fail Unreachable { host: via.host, code: "EPROTONOSUPPORT" }
+  }
+  const until = network.now() + limitMs
+  const fd = network.open(via.host, via.port, limitMs)
+  const target = `${host}:${port}`
+  const credit = via.auth == "" ? "" : `Proxy-Authorization: Basic ${via.auth}\r\n`
+  let reply: int[] = []
+  try {
+    network.send(fd, `CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n${credit}\r\n`.bytes(), until - network.now())
+    while (!ended(reply) && reply.length <= 16384) {
+      const got = network.receive(fd, 4096, until - network.now())
+      if (got.length == 0) {
+        break
+      }
+      reply = reply.concat(got)
+    }
+  } catch (e: network.TimedOut) {
+    network.close(fd)
+    fail TimedOut { ms: limitMs }
+  } catch (e: network.Closed) {
+    network.close(fd)
+    fail Unreachable { host: via.host, code: "ECONNRESET" }
+  }
+  if (!ended(reply) || status(reply) != 200) {
+    network.close(fd)
+    fail Unreachable { host: via.host, code: ended(reply) ? `EPROXY ${status(reply)}` : "ECONNRESET" }
+  }
+  return fd
+}
+
+function ended(reply: int[]): bool {
+  const n = reply.length
+  return n >= 4 && reply[n - 4] == 13 && reply[n - 3] == 10 && reply[n - 2] == 13 && reply[n - 1] == 10
+}
+
+function status(reply: int[]): int {
+  let at = 0
+  while (at < reply.length && reply[at] != 32) {
+    at += 1
+  }
+  let code = 0
+  for (let i = at + 1; i < reply.length && i < at + 4 && reply[i] >= 48 && reply[i] <= 57; i += 1) {
+    code = code * 10 + reply[i] - 48
+  }
+  return code
+}
+
+function way(host: string, port: int): Way | null uses network {
+  const url = network.proxy()
+  if (url == "" || bypassed(host.toLowerCase(), port, network.unproxied())) {
+    return null
+  }
+  const secure = url.toLowerCase().startsWith("https://")
+  if (!secure && !url.toLowerCase().startsWith("http://")) {
+    return { host: "", port: 0, auth: "", secure: false }
+  }
+  let rest = url.slice(secure ? 8 : 7, url.length)
+  for (const stop of ["/", "?", "#"]) {
+    const cut = rest.indexOf(stop)
+    if (cut >= 0) {
+      rest = rest.slice(0, cut)
+    }
+  }
+  const at = rest.lastIndexOf("@")
+  const name = at < 0 ? rest : rest.slice(at + 1, rest.length)
+  const colon = name.lastIndexOf(":")
+  const digits = colon < 0 ? "" : name.slice(colon + 1, name.length)
+  const given = parseInt(digits, 10) ?? 0
+  let auth = ""
+  if (at >= 0) {
+    const user = rest.slice(0, at)
+    const split = user.indexOf(":")
+    const who = split < 0 ? user : user.slice(0, split)
+    const pass = split < 0 ? "" : user.slice(split + 1, user.length)
+    auth = wirebase64.encode(`${plain(who)}:${plain(pass)}`.bytes())
+  }
+  return { host: (colon < 0 ? name : name.slice(0, colon)).toLowerCase(), port: colon < 0 ? (secure ? 443 : 80) : given, auth, secure }
+}
+
+function plain(text: string): string {
+  let out: int[] = []
+  const bytes = text.bytes()
+  let i = 0
+  while (i < bytes.length) {
+    const high = i + 2 < bytes.length && bytes[i] == 37 ? hex(bytes[i + 1]) : -1
+    const low = high < 0 ? -1 : hex(bytes[i + 2])
+    if (low >= 0) {
+      out.push(high * 16 + low)
+      i += 3
+    } else {
+      out.push(bytes[i])
+      i += 1
+    }
+  }
+  return String.fromCharCode(...out)
+}
+
+function hex(c: int): int {
+  const lower = c | 32
+  return c >= 48 && c <= 57 ? c - 48 : lower >= 97 && lower <= 102 ? lower - 87 : -1
+}
+
+function bypassed(host: string, port: int, list: string): bool {
+  let entries: string[] = []
+  let word = ""
+  for (const c of list.toLowerCase() + ",") {
+    if (c == "," || c == " " || c == "\t" || c == "\n" || c == "\r") {
+      if (word != "") {
+        entries.push(word)
+      }
+      word = ""
+    } else {
+      word += c
+    }
+  }
+  if (entries.length == 1 && entries[0] == "*") {
+    return true
+  }
+  for (const entry of entries) {
+    if (entry.includes(":")) {
+      if (entry == `${host}:${port}`) {
+        return true
+      }
+    } else if (entry.startsWith(".")) {
+      if (host == entry.slice(1, entry.length) || host.endsWith(entry)) {
+        return true
+      }
+    } else if (host == entry) {
+      return true
+    }
+  }
+  return false
+}

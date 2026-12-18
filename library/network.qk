@@ -345,7 +345,7 @@ function dial(at: Target, r: Request, whole: bool): Held uses network fails Unre
     fail Untrusted { host: at.host, reason: refusal(r.method, at.path) }
   }
   if (at.bare) {
-    network.close(network.open(at.host, at.port, connect))
+    network.close(tunnel.open(at.host, at.port, connect))
     fail Untrusted { host: at.host, reason: `ERR_TLS_CERT_ALTNAME_INVALID: https needs a host name with a dot in it: a certificate is not checked against ${at.host}` }
   }
   let c = secureio.connect(at.host, at.port, message, limit)

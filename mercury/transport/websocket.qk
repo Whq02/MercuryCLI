@@ -45,7 +45,7 @@ function dial(secure: bool, host: string, port: int, path: string, headers: Map<
     keep(s, secureio.connectBytes(host, port, upgrade(authority, path, headers, key, protocol), limitMs))
   } else {
     try {
-      s.fd = network.open(host, port, budget)
+      s.fd = tunnel.open(host, port, budget)
     } catch (e: network.TimedOut) {
       halt(s, `connecting to ${host}:${port} timed out`)
     } catch (e: network.Unreachable) {
