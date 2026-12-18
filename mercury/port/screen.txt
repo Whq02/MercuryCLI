@@ -996,3 +996,8 @@ src/screen/scroll-keys/scrollKeyHandlers.ts -> mercury/screen/scroll-keys/scroll
 src/screen/tips/tipRegistry.ts -> mercury/screen/tips/tipRegistry.qk (the cycle-mode tip names flow, Yolo mode - No permissions and default, the apollo tip is gone with the mode, the skills tip names .quicksilver; the context overrides nothing sets are not carried)
 src/screen/tips/tipScheduler.ts -> mercury/screen/tips/tipScheduler.qk (the tip is chosen as the turn starts and held on the turn's live state, so it goes when the turn ends)
 src/screen/tips/types.ts -> mercury/screen/tips/tipRegistry.qk (folded)
+
+src/screen/chat/crashResume.ts -> mercury/screen/chat/crashResume.qk
+src/screen/chat/CrashResumeDialog.tsx -> mercury/screen/chat/CrashResumeDialog.qk (a card on the composer surface, as the cost card)
+src/screen/chat/useChatBoot.tsx -> mercury/screen/chat/useChatBoot.qk (today's subscriptions read once a second while the window lives; the session title mint, settings change, extensions, cost summary, daemon warm, update notice, sovereign killswitch and tmux hint stand in Chat.qk, background housekeeping in boot/main/deferredPrefetches; finish marks, skills and agents change, fps metrics, key reverify, project snapshot, settings errors, rate limit, model deprecation and LSP failure notices, and the transcript load degradation line wait for their own files)
+src/screen/chat/useChatDialogs.tsx -> mercury/screen/chat/useChatDialogs.qk (the crash card's resume; the cost card's due check is CostThresholdDialog's, the dialog slot and centred modal are frame.qk and panes.qk; the worktree exit flow waits for commands/exit/ExitFlow.tsx)

@@ -40,7 +40,6 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     concurrentSessions.registerSession("interactive")
     windowLeaves.armWindowLeaves()
     sessionScheduleBridge.registerLocalWakeSink()
-    resumeFoldToasts(clock.now())
     ensureDaemon.ensureAtBoot()
     useExtensions.useExtensions()
     elicitationHandler.attachAnswerer()
@@ -102,6 +101,9 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   if (switchedOff != null) {
     chat.toast(switchedOff, clock.now())
   }
+  useChatBoot.useChatBootNotices(clock.now())
+  useChatBoot.useChatBootStart()
+  useChatBoot.useChatBootLines()
   chat.queue(first)
   chat.entitled(transcriptReader.past(chatting.kept.record).title)
   watch()
@@ -197,20 +199,6 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
     if (chatting.status != 130) {
       holding = spent
     }
-  }
-}
-
-function resumeFoldToasts(now: int) {
-  const notice = runCoordinator.takeResumeFoldNotice()
-  if (notice == null) {
-    return
-  }
-  if (notice.interruptedTools > 0) {
-    chat.toast({ key: "resume-run-fold", text: `${notice.interruptedTools} tool call(s) interrupted \u{2014} /run for details`, priority: "high", timeoutMs: 60000 }, now)
-  }
-  const blocker = notice.blocker
-  if (blocker != null) {
-    chat.toast({ key: "resume-run-blocker", text: `${blocker.description} \u{2014} ${blocker.resumeCondition}`, priority: "high", timeoutMs: 60000 }, now)
   }
 }
 
