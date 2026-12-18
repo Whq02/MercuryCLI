@@ -1,0 +1,9 @@
+const REPO_SLUG_OF_URL = regex.compile("github\\.com[/:]([^/]+)/([^/]+?)(?:\\.git)?/?$", "")
+
+function repoSlugFromUrl(url: string): string | null {
+  const m = regex.find(REPO_SLUG_OF_URL, url, 0)
+  if (m == null) {
+    return null
+  }
+  return `${regex.group(m, url, 1) ?? ""}/${regex.group(m, url, 2) ?? ""}`
+}

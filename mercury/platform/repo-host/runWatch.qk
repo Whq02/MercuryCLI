@@ -1,0 +1,116 @@
+const POLL_MS = 5000
+
+const MAX_WATCH_MS = 1800000
+
+const MAX_POLL_FAILURES = 3
+
+type RunWatchOutcome = { state: "watching", record: execution.ExecutionRecord, view: repoHost.RunView | null } | { state: "unavailable", note: string, remedy: string }
+
+let lastViews: Map<string, repoHost.RunView> = new Map()
+
+door function rememberView(key: string, view: repoHost.RunView) {
+  lastViews.set(key, view)
+}
+
+door function lastView(key: string): repoHost.RunView | null {
+  return lastViews.get(key)
+}
+
+door function forgetView(key: string) {
+  lastViews.delete(key)
+}
+
+function watchKey(owner: string, id: string): string {
+  return `${owner}\u{241f}${id}`
+}
+
+function finishWatch(owner: string, id: string, state: execution.ExecutionState, reason: string) uses clock, random {
+  forgetView(watchKey(owner, id))
+  executionPlane.clearStop("host-run-watch", id)
+  executionPlane.settleExecution(owner, id, state, { outcome: { reason } }) catch {
+    return
+  }
+}
+
+function concluded(view: repoHost.RunView): execution.ExecutionState {
+  return view.conclusion == "success" ? "succeeded" : "failed"
+}
+
+function conclusionWords(view: repoHost.RunView): string {
+  return `conclusion: ${view.conclusion != "" ? view.conclusion : "unknown"}`
+}
+
+function poll(owner: string, id: string, root: string, runId: string, startedAt: int) uses files, shell, clock, random {
+  let failures = 0
+  while (true) {
+    clock.sleep(POLL_MS)
+    if (executionPlane.getExecution(owner, id) == null) {
+      forgetView(watchKey(owner, id))
+      return
+    }
+    if (executionPlane.stopRequested("host-run-watch", id)) {
+      finishWatch(owner, id, "stopped", "stopped by request")
+      return
+    }
+    if (clock.now() - startedAt > MAX_WATCH_MS) {
+      finishWatch(owner, id, "failed", `watch timeout after ${MAX_WATCH_MS / 60000}min \u{2014} the run may still be in progress on the host`)
+      return
+    }
+    const view = repoHost.fetchRun(root, runId, true)
+    if (executionPlane.stopRequested("host-run-watch", id)) {
+      finishWatch(owner, id, "stopped", "stopped by request")
+      return
+    }
+    if (view.state == "unavailable") {
+      failures += 1
+      if (failures >= MAX_POLL_FAILURES) {
+        finishWatch(owner, id, "failed", `${MAX_POLL_FAILURES} consecutive poll failures: ${view.note}`)
+        return
+      }
+    } else {
+      failures = 0
+      rememberView(watchKey(owner, id), view.run)
+      if (view.run.status == "completed") {
+        finishWatch(owner, id, concluded(view.run), conclusionWords(view.run))
+        return
+      }
+    }
+  }
+}
+
+door function keepPoll(owner: string, id: string, root: string, runId: string, startedAt: int): int uses files, shell, clock, random {
+  return jobs.kept(spawn poll(owner, id, root, runId, startedAt))
+}
+
+function watchRun(owner: string, root: string, runId: string): RunWatchOutcome uses files, shell, clock, random fails executionPlane.ExecutionRegistrationError {
+  if (!repoHost.repoHostEnabled()) {
+    return { state: "unavailable", note: "repository-host reads are disabled (MERCURY_REPO_HOST=0)", remedy: "unset MERCURY_REPO_HOST to watch runs" }
+  }
+  const id = `run-watch-${runId}`
+  const live = lastView(watchKey(owner, id))
+  if (live != null) {
+    const record = executionPlane.getExecution(owner, id)
+    if (record != null && !execution.isTerminalExecutionState(record.state)) {
+      return { state: "watching", record, view: live }
+    }
+  }
+  const first = repoHost.fetchRun(root, runId, true)
+  if (first.state == "unavailable") {
+    return { state: "unavailable", note: first.note, remedy: first.remedy }
+  }
+  const metadata = json.parse(json.stringify({ runId, workflow: first.run.workflow, title: first.run.title })) catch {
+    return { state: "unavailable", note: "the run's facts are not readable", remedy: "retry" }
+  }
+  const record = executionPlane.registerExecution({ owner, id, kind: "host-run-watch", label: `gh run ${runId}${first.run.workflow != "" ? ` (${first.run.workflow})` : ""}`, lifecycle: "owner", cwd: root, startedBy: "Git op:runWatch", metadata, initialState: "running" })
+  rememberView(watchKey(owner, id), first.run)
+  if (first.run.status == "completed") {
+    finishWatch(owner, id, concluded(first.run), conclusionWords(first.run))
+    return { state: "watching", record: executionPlane.getExecution(owner, id) ?? record, view: first.run }
+  }
+  keepPoll(owner, id, root, runId, clock.now())
+  return { state: "watching", record, view: first.run }
+}
+
+function cancelRunWatch(owner: string, runId: string): execution.ExecutionRecord | null uses files, shell, clock, random fails execution.ExecutionTransitionError | executionPlane.ExecutionGenerationError {
+  return executionPlane.requestStopExecution(owner, `run-watch-${runId}`)
+}

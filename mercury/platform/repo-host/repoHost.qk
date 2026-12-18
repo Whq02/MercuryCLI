@@ -1,0 +1,448 @@
+const GH_TIMEOUT_MS = 15000
+
+const MAX_GH_BYTES = 2097152
+
+const CACHE_TTL_MS = 30000
+
+const BODY_CAP = 4000
+
+const FILE_CAP = 60
+
+const CHECK_CAP = 40
+
+const SEARCH_LIMIT_MAX = 50
+
+const SEARCH_LIMIT_DEFAULT = 10
+
+const DIFF_PAGE_LINES = 80
+
+const RUNS_LIMIT_MAX = 20
+
+const RUN_JOB_CAP = 20
+
+const RANGE_SHAPE = regex.compile("^L\\d+(-L?\\d+)?$", "")
+
+type Unavailable = { state: "unavailable", note: string, remedy: string }
+
+type GhOutOk = { state: "ok", stdout: string }
+
+type GhOut = GhOutOk | Unavailable
+
+type ParsedOk = { state: "ok", data: json.Value }
+
+type Parsed = ParsedOk | Unavailable
+
+type CachedGh = { at: int, value: GhOut }
+
+type PrFile = { path: string, additions: int, deletions: int }
+
+type PrSummary = { number: int, title: string, state: string, baseRefName: string, headRefName: string, url?: string, body: string, files: PrFile[], filesTruncated: int }
+
+type PrReadOk = { state: "ok", pr: PrSummary }
+
+type PrRead = PrReadOk | Unavailable
+
+type IssueSummary = { number: int, title: string, state: string, url?: string, body: string }
+
+type IssueReadOk = { state: "ok", issue: IssueSummary }
+
+type IssueRead = IssueReadOk | Unavailable
+
+type CheckRow = { name: string, status: string, duration?: string, link?: string }
+
+type ChecksReadOk = { state: "ok", checks: CheckRow[], truncated: int }
+
+type ChecksRead = ChecksReadOk | Unavailable
+
+type ReviewFinding = { class: "defect" | "question" | "polish", severity: "blocker" | "major" | "minor", path: string, range: string, claim: string, evidence: string, nextAction: string }
+
+type ReviewRecord = { schema: int, id: string, at: int, scope: string, inspected: string[], findings: ReviewFinding[], note?: string }
+
+type RecordReviewInput = { root?: string, scope: string, inspected: string[], findings: ReviewFinding[], allowedPaths: string[], note?: string }
+
+type RecordReviewOutcome = { state: "ok", record: ReviewRecord } | { state: "refused", reason: string }
+
+type ReviewContext = { scope: string, root: string, files: PrFile[], hunkCount: int, truncated: bool, prTitle?: string, prBody?: string, impactRef: string, diagnosticsNote: string, unavailable: string[] }
+
+type ReviewContextReadOk = { state: "ok", context: ReviewContext }
+
+type ReviewContextRead = ReviewContextReadOk | Unavailable
+
+type LocalRepoSummaryOk = { state: "ok", branch: string, head: string, upstream?: string, ahead?: int, behind?: int, clean: bool }
+
+type LocalRepoSummary = LocalRepoSummaryOk | Unavailable
+
+type HostSearchKind = "code" | "commits" | "prs" | "issues"
+
+type HostSearchRow = { title: string, repo: string, url?: string, detail?: string }
+
+type SearchReadOk = { state: "ok", kind: HostSearchKind, rows: HostSearchRow[] }
+
+type SearchRead = SearchReadOk | Unavailable
+
+type PrDiffFileRow = { index: int, path: string, additions: int, deletions: int, hunks: int }
+
+type PrDiffFilesReadOk = { state: "ok", files: PrDiffFileRow[], totalFiles: int, bounded: bool }
+
+type PrDiffFilesRead = PrDiffFilesReadOk | Unavailable
+
+type PrDiffPageOk = { state: "ok", file: string, page: int, pages: int, lines: string[], additions: int, deletions: int, incompleteNote?: string }
+
+type PrDiffPage = PrDiffPageOk | Unavailable
+
+type RunRow = { id: string, title: string, workflow: string, status: string, conclusion: string, branch: string, createdAt: string, url?: string }
+
+type RunsReadOk = { state: "ok", runs: RunRow[] }
+
+type RunsRead = RunsReadOk | Unavailable
+
+type RunJob = { name: string, status: string, conclusion: string }
+
+type RunView = { id: string, title: string, workflow: string, status: string, conclusion: string, jobs: RunJob[], url?: string }
+
+type RunReadOk = { state: "ok", run: RunView }
+
+type RunRead = RunReadOk | Unavailable
+
+let ghCache: Map<string, CachedGh> = new Map()
+
+function repoHostEnabled(): bool uses shell {
+  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_REPO_HOST"))
+}
+
+door function cachedGh(key: string, now: int): GhOut | null {
+  const hit = ghCache.get(key)
+  return hit != null && now - hit.at < CACHE_TTL_MS ? hit.value : null
+}
+
+door function keepGh(key: string, now: int, value: GhOut) {
+  ghCache.set(key, { at: now, value })
+}
+
+function gh(root: string, args: string[], fresh: bool): GhOut uses files, shell, clock {
+  const key = json.stringify([root].concat(args))
+  if (!fresh) {
+    const hit = cachedGh(key, clock.now())
+    if (hit != null) {
+      return hit
+    }
+  }
+  const res = ghRelease.gh(args, { cwd: root, timeoutMs: GH_TIMEOUT_MS, maxBuffer: MAX_GH_BYTES })
+  let value: GhOut = { state: "ok", stdout: "" }
+  if (res.state == "error") {
+    value = { state: "unavailable", note: res.enoent ? "the GitHub CLI (gh) is not on PATH" : `gh ${args[0]} ${args[1] ?? ""} failed: ${res.stderr.slice(0, 200)}`, remedy: res.enoent ? "install the GitHub CLI and authenticate (gh auth login)" : "check gh auth status and that this branch/PR exists on the host" }
+  } else {
+    value = { state: "ok", stdout: res.stdout }
+  }
+  keepGh(key, clock.now(), value)
+  return value
+}
+
+function parseJson(raw: string, what: string): Parsed {
+  const data = json.parse(raw) catch {
+    return { state: "unavailable", note: `${what}: gh returned unparseable output (${raw.trim().slice(0, 80)}\u{2026})`, remedy: "upgrade gh or retry \u{2014} the CLI contract drifted" }
+  }
+  return { state: "ok", data }
+}
+
+function text(v: json.Value): string {
+  if (v == null) {
+    return ""
+  }
+  switch (v.kind) {
+    case "string":
+      return v.string
+    case "int":
+      return `${v.int}`
+    case "bool":
+      return v.bool ? "true" : "false"
+    case "decimal":
+      return v.literal
+  }
+  return json.stringify(v)
+}
+
+function number(v: json.Value, fallback: int): int {
+  if (v == null) {
+    return fallback
+  }
+  if (v.kind == "int") {
+    return v.int
+  }
+  if (v.kind == "string") {
+    return int(v.string.trim()) ?? 0
+  }
+  return 0
+}
+
+function urlOf(v: json.Value): string | null {
+  const u = text(v)
+  return u == "" ? null : u
+}
+
+function fetchPr(root: string, n: int | null): PrRead uses files, shell, clock {
+  const numbered: string[] = n == null ? [] : [`${n}`]
+  const args = ["pr", "view"].concat(numbered, ["--json", "number,title,state,baseRefName,headRefName,url,body,files"])
+  const out = gh(root, args, false)
+  if (out.state == "unavailable") {
+    return out
+  }
+  const parsed = parseJson(out.stdout, "pr view")
+  if (parsed.state == "unavailable") {
+    return parsed
+  }
+  const d = parsed.data
+  const all = d.files
+  const files: json.Value[] = all != null && all.kind == "list" ? all.list : []
+  return { state: "ok", pr: { number: number(d.number, n ?? 0), title: text(d.title), state: d.state == null ? "UNKNOWN" : text(d.state), baseRefName: text(d.baseRefName), headRefName: text(d.headRefName), url: urlOf(d.url), body: text(d.body).slice(0, BODY_CAP), files: files.slice(0, FILE_CAP).map(f => ({ path: text(f.path), additions: number(f.additions, 0), deletions: number(f.deletions, 0) })), filesTruncated: max(0, files.length - FILE_CAP) } }
+}
+
+function fetchIssue(root: string, n: int): IssueRead uses files, shell, clock {
+  const out = gh(root, ["issue", "view", `${n}`, "--json", "number,title,state,url,body"], false)
+  if (out.state == "unavailable") {
+    return out
+  }
+  const parsed = parseJson(out.stdout, "issue view")
+  if (parsed.state == "unavailable") {
+    return parsed
+  }
+  const d = parsed.data
+  return { state: "ok", issue: { number: number(d.number, n), title: text(d.title), state: d.state == null ? "UNKNOWN" : text(d.state), url: urlOf(d.url), body: text(d.body).slice(0, BODY_CAP) } }
+}
+
+function fetchChecks(root: string, n: int | null): ChecksRead uses files, shell, clock {
+  const numbered: string[] = n == null ? [] : [`${n}`]
+  const out = gh(root, ["pr", "checks"].concat(numbered), false)
+  if (out.state == "unavailable") {
+    return out
+  }
+  const lines = out.stdout.split("\n").filter(l => l.trim().length > 0)
+  const rows: CheckRow[] = lines.map(line => {
+    const parts = line.split("\t")
+    if (parts.length >= 2) {
+      const duration = parts.length > 2 && parts[2] != "" ? parts[2].trim() : null
+      const link = parts.length > 3 && parts[3] != "" ? parts[3].trim() : null
+      return { name: parts[0].trim(), status: parts[1].trim(), duration, link }
+    }
+    return { name: line.trim(), status: "unparsed" }
+  })
+  return { state: "ok", checks: rows.slice(0, CHECK_CAP), truncated: max(0, rows.length - CHECK_CAP) }
+}
+
+function reviewsDir(root: string): string uses files, shell, clock, random, screen {
+  return projectHomeStores.projectHomeStore(root, ["reviews"])
+}
+
+function latestReview(root: string): ReviewRecord | null uses files, shell, clock, random, screen fails files.Denied | json.Mismatch | json.BadJson {
+  try {
+    return json.parse<ReviewRecord>(files.read(`${reviewsDir(root)}/latest.json`))
+  } catch (e: files.NotFound) {
+    return null
+  }
+}
+
+function recordReview(input: RecordReviewInput): RecordReviewOutcome uses files, shell, clock, random, screen fails durablePublish.DurablePublishError {
+  const root = input.root ?? filesCwd.getCwd("")
+  if (input.findings.length == 0 && input.inspected.length == 0) {
+    return { state: "refused", reason: "an empty review must name what it inspected (inspected: [])" }
+  }
+  for (let i = 0; i < input.findings.length; i += 1) {
+    const f = input.findings[i]
+    if (!input.allowedPaths.includes(f.path)) {
+      return { state: "refused", reason: `finding ${i + 1} names '${f.path}' which is not in the reviewed set (${input.allowedPaths.slice(0, 8).join(", ")}${input.allowedPaths.length > 8 ? ", \u{2026}" : ""}) \u{2014} reviews never invent locations` }
+    }
+    if (!regex.test(RANGE_SHAPE, f.range)) {
+      return { state: "refused", reason: `finding ${i + 1}: range '${f.range}' must be 'L<start>' or 'L<start>-L<end>'` }
+    }
+    if (f.claim.trim() == "" || f.evidence.trim() == "" || f.nextAction.trim() == "") {
+      return { state: "refused", reason: `finding ${i + 1}: claim, evidence and nextAction are all required` }
+    }
+  }
+  const now = clock.now()
+  const note = input.note
+  const record: ReviewRecord = { schema: 1, id: `rev-${now}-${hash.hexOf(random.bytes(3))}`, at: now, scope: input.scope, inspected: input.inspected.slice(0, 100), findings: input.findings.slice(0, 50), note: note != null && note != "" ? note.slice(0, 500) : null }
+  const dir = reviewsDir(root)
+  const body = `${json.stringify(record, 2)}\n`
+  durablePublish.durableAtomicPublishSync(`${dir}/${record.id}.json`, body, {})
+  durablePublish.durableAtomicPublishSync(`${dir}/latest.json`, body, {})
+  return { state: "ok", record }
+}
+
+function composeReviewContext(root: string, pr: int | null): ReviewContextRead uses files, shell, clock {
+  if (!observe.isGitRepo(root)) {
+    return { state: "unavailable", note: "not a git repository", remedy: "run inside a checkout" }
+  }
+  let unavailable: string[] = []
+  let files: PrFile[] = []
+  let hunkCount = 0
+  let truncated = false
+  let prTitle: string | null = null
+  let prBody: string | null = null
+  let scope = "worktree"
+  if (pr != null && repoHostEnabled()) {
+    const read = fetchPr(root, pr)
+    if (read.state == "unavailable") {
+      return read
+    }
+    scope = `pr#${read.pr.number}`
+    files = read.pr.files
+    prTitle = read.pr.title
+    prBody = read.pr.body
+  } else {
+    if (pr != null) {
+      unavailable.push("repository host disabled (MERCURY_REPO_HOST=0) \u{2014} reviewed the worktree instead")
+    }
+    const d = observe.gitDiff(root, { scope: "worktree" })
+    const diff = d.diff
+    if (diff == null) {
+      return { state: "unavailable", note: d.unavailable?.note ?? "diff unavailable", remedy: "check the repository state" }
+    }
+    files = diff.files.map(f => ({ path: f.path, additions: f.additions, deletions: f.deletions }))
+    hunkCount = diff.hunks.length
+    truncated = diff.truncated
+  }
+  let impactRef = "mercury://project/impact (project intelligence disabled)"
+  if (projectIntelContracts.projectIntelEnabled()) {
+    impactRef = "mercury://project/impact"
+  } else {
+    unavailable.push("project-intel impact (MERCURY_PROJECT_INTEL=0)")
+  }
+  return { state: "ok", context: { scope, root, files, hunkCount, truncated, prTitle, prBody, impactRef, diagnosticsNote: "no live diagnostics provider", unavailable } }
+}
+
+function localRepoSummary(root: string): LocalRepoSummary uses files, shell {
+  const read = observe.gitStatus(root)
+  const st = read.status
+  if (st == null) {
+    return { state: "unavailable", note: read.unavailable?.note ?? "not a git repository", remedy: "run inside a checkout" }
+  }
+  const upstream = st.upstream
+  if (upstream != null && upstream != "") {
+    return { state: "ok", branch: st.branch, head: st.head, upstream, ahead: st.ahead, behind: st.behind, clean: st.clean }
+  }
+  return { state: "ok", branch: st.branch, head: st.head, clean: st.clean }
+}
+
+function repoOf(d: json.Value): string {
+  const repo = d.repository
+  const named = text(repo.nameWithOwner)
+  return named != "" ? named : text(repo.fullName)
+}
+
+function searchFields(kind: HostSearchKind): string {
+  return match (kind) {
+    "code" => "path,repository,url",
+    "commits" => "sha,commit,repository,url",
+    "prs" => "number,title,state,repository,url",
+    "issues" => "number,title,state,repository,url",
+  }
+}
+
+function searchRow(kind: HostSearchKind, d: json.Value): HostSearchRow {
+  switch (kind) {
+    case "code":
+      return { title: text(d.path), repo: repoOf(d), url: urlOf(d.url) }
+    case "commits":
+      return { title: text(d.commit.message).split("\n")[0].slice(0, 120), repo: repoOf(d), detail: text(d.sha).slice(0, 12), url: urlOf(d.url) }
+    case "prs", "issues":
+      return { title: `#${text(d.number)} ${text(d.title)}`.slice(0, 140), repo: repoOf(d), detail: text(d.state), url: urlOf(d.url) }
+  }
+  return { title: "", repo: "" }
+}
+
+function searchHost(root: string, kind: HostSearchKind, query: string, limit: int | null): SearchRead uses files, shell, clock {
+  if (query.trim() == "") {
+    return { state: "unavailable", note: "an empty search query", remedy: "pass a query (GitHub search syntax works)" }
+  }
+  const n = min(max(limit ?? SEARCH_LIMIT_DEFAULT, 1), SEARCH_LIMIT_MAX)
+  const out = gh(root, ["search", kind, query, "--json", searchFields(kind), "--limit", `${n}`], false)
+  if (out.state == "unavailable") {
+    return out
+  }
+  const parsed = parseJson(out.stdout, `search ${kind}`)
+  if (parsed.state == "unavailable") {
+    return parsed
+  }
+  const data = parsed.data
+  if (data == null || data.kind != "list") {
+    return { state: "unavailable", note: `search ${kind}: gh returned a non-array`, remedy: "upgrade gh \u{2014} the CLI contract drifted" }
+  }
+  return { state: "ok", kind, rows: data.list.slice(0, n).map(d => searchRow(kind, d)) }
+}
+
+function fetchPrDiffFiles(root: string, n: int | null): PrDiffFilesRead uses files, shell, clock {
+  const numbered: string[] = n == null ? [] : [`${n}`]
+  const out = gh(root, ["pr", "diff"].concat(numbered), false)
+  if (out.state == "unavailable") {
+    return out
+  }
+  const parsed = observe.parseUnifiedDiff(out.stdout)
+  let rows: PrDiffFileRow[] = []
+  const shown = parsed.files.slice(0, FILE_CAP)
+  for (let i = 0; i < shown.length; i += 1) {
+    const f = shown[i]
+    rows.push({ index: i, path: f.path, additions: f.additions, deletions: f.deletions, hunks: parsed.hunks.filter(h => h.file == f.path).length })
+  }
+  return { state: "ok", files: rows, totalFiles: parsed.files.length, bounded: parsed.truncated }
+}
+
+function fetchPrDiffPage(root: string, file: string, page: int, n: int | null): PrDiffPage uses files, shell, clock {
+  const numbered: string[] = n == null ? [] : [`${n}`]
+  const out = gh(root, ["pr", "diff"].concat(numbered), false)
+  if (out.state == "unavailable") {
+    return out
+  }
+  const parsed = observe.parseUnifiedDiff(out.stdout)
+  let fileRow: gitGraphContracts.DiffFile | null = null
+  for (const f of parsed.files) {
+    if (fileRow == null && f.path == file) {
+      fileRow = f
+    }
+  }
+  if (fileRow == null) {
+    return { state: "unavailable", note: `'${file}' is not in this PR's diff`, remedy: "pick a path from the diff file list (Git op:\"prDiff\" without file)" }
+  }
+  let lines: string[] = []
+  for (const h of parsed.hunks) {
+    if (h.file == file) {
+      lines.push(h.header)
+      lines = lines.concat(h.lines)
+    }
+  }
+  const reconstructed = lines.filter(l => l.startsWith("+") || l.startsWith("-")).length
+  const changed = fileRow.additions + fileRow.deletions
+  const incomplete = parsed.truncated && reconstructed < changed
+  const pages = max(1, (lines.length + DIFF_PAGE_LINES - 1) / DIFF_PAGE_LINES)
+  const wanted = min(max(page, 0), pages - 1)
+  return { state: "ok", file, page: wanted, pages, lines: lines.slice(wanted * DIFF_PAGE_LINES, (wanted + 1) * DIFF_PAGE_LINES), additions: fileRow.additions, deletions: fileRow.deletions, incompleteNote: incomplete ? `the bounded parse carries ${reconstructed} of ${changed} changed line(s) for this file \u{2014} for the full diff use local git (fetch the PR head, then Git op:"diff" scope:"range")` : null }
+}
+
+function fetchRuns(root: string, limit: int | null): RunsRead uses files, shell, clock {
+  const n = min(max(limit ?? 10, 1), RUNS_LIMIT_MAX)
+  const out = gh(root, ["run", "list", "--json", "databaseId,displayTitle,workflowName,status,conclusion,headBranch,createdAt,url", "--limit", `${n}`], false)
+  if (out.state == "unavailable") {
+    return out
+  }
+  const parsed = parseJson(out.stdout, "run list")
+  if (parsed.state == "unavailable") {
+    return parsed
+  }
+  const data = parsed.data
+  const list: json.Value[] = data != null && data.kind == "list" ? data.list : []
+  return { state: "ok", runs: list.slice(0, n).map(d => ({ id: text(d.databaseId), title: text(d.displayTitle).slice(0, 120), workflow: text(d.workflowName), status: text(d.status), conclusion: text(d.conclusion), branch: text(d.headBranch), createdAt: text(d.createdAt), url: urlOf(d.url) })) }
+}
+
+function fetchRun(root: string, id: string, fresh: bool): RunRead uses files, shell, clock {
+  const out = gh(root, ["run", "view", id, "--json", "databaseId,displayTitle,workflowName,status,conclusion,jobs,url"], fresh)
+  if (out.state == "unavailable") {
+    return out
+  }
+  const parsed = parseJson(out.stdout, "run view")
+  if (parsed.state == "unavailable") {
+    return parsed
+  }
+  const d = parsed.data
+  const all = d.jobs
+  const jobs: json.Value[] = all != null && all.kind == "list" ? all.list : []
+  return { state: "ok", run: { id: d.databaseId == null ? id : text(d.databaseId), title: text(d.displayTitle).slice(0, 120), workflow: text(d.workflowName), status: text(d.status), conclusion: text(d.conclusion), jobs: jobs.slice(0, RUN_JOB_CAP).map(j => ({ name: text(j.name), status: text(j.status), conclusion: text(j.conclusion) })), url: urlOf(d.url) } }
+}
