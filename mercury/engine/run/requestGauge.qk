@@ -83,6 +83,8 @@ function partJson(part: dialog.Part): string {
       return `{"type":"tool_result","tool_use_id":${json.stringify(part.id)},"content":${json.stringify(part.text)},"is_error":${part.failed}}`
     case "image":
       return `{"type":"image","media":${json.stringify(part.media)},"bytes":${part.data.length}}`
+    case "document":
+      return `{"type":"document","media":${json.stringify(part.media)},"bytes":${part.data.length}}`
   }
 }
 

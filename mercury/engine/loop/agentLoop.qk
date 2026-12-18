@@ -71,6 +71,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           }
         }
       }
+      results = results.concat(toolExecution.takenMessages(request.seat ?? ""))
       if (results.length == 0) {
         if (halted) {
           request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE)], at: clock.now() })

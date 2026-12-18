@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 const SEARCHABLE_DOCUMENT_EXTENSIONS = ["pdf", "docx", "pptx", "xlsx", "odt", "ods", "odp", "epub", "rtf"]
 
 function isSearchableDocument(path: string): bool {
@@ -19,10 +17,33 @@ function extensionOf(path: string): string {
   return dot <= slash + 1 ? "" : path.slice(dot + 1).toLowerCase()
 }
 
-function extractDocumentText(path: string): string uses files, shell, random fails NotYet | DocumentRefusal {
+function extractDocumentText(path: string): string uses files, shell, random fails DocumentRefusal {
   const ext = extensionOf(path)
   if (ext == "pdf") {
-    fail NotYet { asked: `the text of the PDF ${path} (tools/kit/pdfText)` }
+    let document: pdfText.PdfTextDocument = { pageCount: 0, pages: [], metadata: new Map() }
+    try {
+      document = pdfText.extractPdfText(path, mediaLimits.PDF_MAX_EXTRACT_SIZE)
+    } catch (e: pdfText.PdfTextRefusal) {
+      fail DocumentRefusal { message: e.message }
+    }
+    let pages = document.pages
+    let bytes = ""
+    for (let i = 0; i < pages.length; i += 1) {
+      if (pages[i].hasTextLayer) {
+        continue
+      }
+      if (bytes == "") {
+        bytes = files.read(path) catch {
+          fail DocumentRefusal { message: prompts.lspNoSuchFile("open", path) }
+        }
+      }
+      const read = ocr.recognisePdfPage(path, bytes, pages[i].pageNumber)
+      if (!read.ok) {
+        fail DocumentRefusal { message: prompts.pdfPageUnreadable(path, pages[i].pageNumber, pages[i].hasImages, read.message) }
+      }
+      pages[i].text = ocr.renderOcr(read)
+    }
+    return pdfText.renderPdfText({ ...document, pages }, 1, document.pageCount)
   }
   const info = files.stat(path) catch {
     fail DocumentRefusal { message: prompts.documentNotRegular(path) }

@@ -3325,3 +3325,27 @@ function wardUntrustedFolderDenial(toolName: string): string { return `A rule of
 const WARD_ROAD_THAT_OUTLIVES_THE_RUN = "; a process that must stay up after that (a server something checks once the run has ended) is a Service with lifecycle project."
 function wardWouldHaveBlocked(name: string, toolName: string, excerpt: string, target: string, line: int): string { return `Ward '${name}' would have blocked this ${toolName} call \u{2014} matched "${excerpt}" (${target}:${line}); MERCURY_WARDS=warn let it run.` }
 function wardsCouldNotCheck(toolName: string, why: string): string { return `The wards could not check this ${toolName} call (${why}), so this call and any later one they cannot check run without them.` }
+const PDF_BAD_STREAM = "Invalid or damaged PDF structure."
+function pdfEmpty(path: string): string { return `The PDF file is empty: ${path}` }
+function pdfOverInlineLimit(size: string, limit: string): string { return `PDF (${size}) exceeds the ${limit} limit for inline reading.` }
+function pdfOverExtractLimit(size: string, limit: string): string { return `PDF (${size}) exceeds the ${limit} limit for page extraction.` }
+function pdfMissingHeader(path: string): string { return `The file is not a valid PDF (missing the %PDF- header): ${path}` }
+function pdfCorrupted(path: string): string { return `The PDF appears to be corrupted: ${path}` }
+const PDFTOPPM_MISSING = "The pdftoppm utility is not installed. Install the poppler tool suite (macOS: `brew install poppler`; Debian/Ubuntu: `sudo apt-get install poppler-utils`) to read large PDFs page by page."
+const PDFTOPPM_FAILED = "pdftoppm failed"
+const PDF_PASSWORD_PROTECTED = "The PDF is password protected. Provide an unprotected copy."
+const PDF_NO_PAGE_IMAGES = "The PDF renderer produced no page images; the file may be malformed."
+const PDF_RENDERER_NO_IMAGES = "The PDF renderer produced no page images."
+function pdfOverTextExtraction(maxBytes: int): string { return `The PDF file exceeds the ${maxBytes}-byte limit for text extraction.` }
+function pdfOverTextLimit(path: string, maxBytes: int): string { return `${path}: PDF exceeds the ${maxBytes}-byte text limit. Split it into smaller PDFs and read one at a time.` }
+const PDF_NO_HEADER = "The file is not a valid PDF (missing the %PDF- header)."
+const PDF_TRUNCATED = "The PDF is truncated: its end marker is missing."
+const PDF_ENCRYPTED = "The PDF is encrypted. Open it with its password in a PDF reader and save an unencrypted copy."
+const PDF_FIGURE_REGION = "[Figure or image region.]"
+function pdfPageUnreadable(path: string, page: int, images: bool, why: string): string { return `${path}: page ${page} ${images ? "is image-only" : "has no text layer"}. ${why}` }
+function pdfPageMissing(count: int, page: int): string { return `This PDF has ${count} pages; page ${page} does not exist.` }
+function pdfUnreadable(path: string, images: bool, why: string): string { return `${path}: ${images ? "image-only PDF" : "PDF has no text layer"}. ${why}` }
+function pdfTooManyPages(count: int, max: int): string { return `This PDF has ${count} pages. Use the \`pages\` parameter to read up to ${max} pages at a time (e.g. pages: "1-${max}").` }
+function pdfWholeUnsupported(images: bool, max: int): string { return `Reading a whole PDF inline is not supported for the current model — switch to a model that takes PDF input${images ? `, or use the \`pages\` parameter to read up to ${max} pages at a time as images` : " (image-based page reading is also unavailable on this model — extract the text with a shell tool such as `pdftotext` instead)"}. Page extraction requires the poppler tools (macOS: \`brew install poppler\`; Debian/Ubuntu: \`sudo apt-get install poppler-utils\`).` }
+function pdfInlineAnswer(path: string, size: string): string { return `PDF file: ${path} (${size}). The document content was provided alongside this result.` }
+function pdfPagesAnswer(count: int, path: string, size: string): string { return `Extracted ${count} page(s) from ${path} (${size}) as images.` }

@@ -203,7 +203,7 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
     return readImage.readImageLane(resolvedPath, request, declared, model)
   }
   if (ext == "pdf") {
-    fail textLane.Failed { message: prompts.browserNotYet("a PDF read (tools/read/call/pdfLane)") }
+    return pdfLane.readPdfLane(resolvedPath, resolvedPath, request, parsedRanges, seat, declared, model)
   }
   if (richTarget != null) {
     return richFormatLane.readRichFormatLane(resolvedPath, richTarget.subtarget, request, parsedRanges, seat, declared, richFormatLane.renderTarget(resolvedPath, richTarget))
@@ -225,6 +225,10 @@ function answer(data: readSchema.Output): Answer {
       const blocks = notebook.mapNotebookCells(data.cells)
       return { text: blocks.text, images: blocks.images }
     }
+    case "pdf":
+      return { text: prompts.pdfInlineAnswer(data.filePath, textFormat.formatFileSize(data.originalSize)), images: [] }
+    case "parts":
+      return { text: prompts.pdfPagesAnswer(data.count, data.filePath, textFormat.formatFileSize(data.originalSize)), images: [] }
     case "file_unchanged":
       return { text: `${prompts.FILE_UNCHANGED_STUB}${data.anchor != "" ? `\n(anchor: ${data.anchor})` : ""}`, images: [] }
     case "text": {
@@ -248,6 +252,10 @@ function toolUseResult(data: readSchema.Output): json.Value {
       body = `{"type":"notebook","file":{"filePath":${quoted(data.filePath)},"cells":${notebook.cellsJson(data.cells)}}}`
     case "file_unchanged":
       body = `{"type":"file_unchanged","file":{"filePath":${quoted(data.filePath)}}}`
+    case "pdf":
+      body = `{"type":"pdf","file":{"filePath":${quoted(data.filePath)},"base64":${quoted(data.base64)},"originalSize":${data.originalSize}}}`
+    case "parts":
+      body = `{"type":"parts","file":{"filePath":${quoted(data.filePath)},"originalSize":${data.originalSize},"count":${data.count},"outputDir":${quoted(data.outputDir)}}}`
     case "text":
       body = `{"type":"text","file":{"filePath":${quoted(data.file.filePath)},"content":${quoted(data.file.content)},"numLines":${data.file.numLines},"startLine":${data.file.startLine},"totalLines":${data.file.totalLines}}}`
   }

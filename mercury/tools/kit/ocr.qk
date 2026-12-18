@@ -75,35 +75,73 @@ function tesseract(bytes: string, languages: string[]): string uses shell fails 
 
 type OcrFailed = { message: string }
 
-function recogniseImage(bytes: string): OcrResult uses files, shell, random {
-  const engine = resolveOcrEngine()
+function cachedOcr(bytes: string, engine: OcrEngine, page: int, path: string): OcrResult uses files, shell, random {
   if (engine.kind == "unavailable") {
     return failed(engine.message)
   }
-  const digest = hash.sha256Hex(`${bytes}${engine.name}:v2:${engine.languages.join("+")}:image`)
+  const digest = hash.sha256Hex(`${bytes}${engine.name}:v2:${engine.languages.join("+")}:${page > 0 ? `${page}` : "image"}`)
   const dir = toolResultStorage.getToolResultsDir()
-  const path = dir == null ? "" : paths.join(filesPath.style(), dir, `ocr-${digest}.txt`)
-  if (path != "") {
+  const cached = dir == null ? "" : paths.join(filesPath.style(), dir, `ocr-${digest}.txt`)
+  if (cached != "") {
     try {
-      return { ok: true, engine: engine.name, languages: engine.languages, text: files.read(path), message: "" }
+      return { ok: true, engine: engine.name, languages: engine.languages, text: files.read(cached), message: "" }
     } catch (e: files.NotFound | files.Denied) {
     }
   }
+  let text = ""
   try {
-    const text = tesseract(bytes, engine.languages)
-    if (path != "") {
-      toolResultStorage.ensureToolResultsDir()
-      files.write(path, text) catch {
-        return { ok: true, engine: engine.name, languages: engine.languages, text, message: "" }
-      }
-      files.chmod(path, 0o600) catch {
-        return { ok: true, engine: engine.name, languages: engine.languages, text, message: "" }
-      }
-    }
-    return { ok: true, engine: engine.name, languages: engine.languages, text, message: "" }
+    text = page > 0 ? pageText(path, page, engine.languages) : tesseract(bytes, engine.languages)
   } catch (e: OcrFailed) {
     return failed(prompts.ocrFailed(engine.name, e.message))
   }
+  if (cached != "") {
+    toolResultStorage.ensureToolResultsDir()
+    try {
+      files.write(cached, text)
+      files.chmod(cached, 0o600)
+    } catch (e: files.NotFound | files.Denied) {
+      return failed(prompts.ocrFailed(engine.name, prompts.lspNoAccess("open", cached)))
+    }
+  }
+  return { ok: true, engine: engine.name, languages: engine.languages, text, message: "" }
+}
+
+function pageText(path: string, page: int, languages: string[]): string uses files, shell, random fails OcrFailed {
+  let rendered: pdf.PDFExtractPages = { filePath: path, originalSize: 0, count: 0, outputDir: "" }
+  try {
+    rendered = pdf.extractPDFPages(path, page, page)
+  } catch (e: pdf.PDFError) {
+    fail OcrFailed { message: e.message }
+  }
+  const dir = rendered.outputDir
+  const names = pdf.pageImages(dir)
+  if (names.length == 0) {
+    pdf.removePDFPages(dir)
+    fail OcrFailed { message: prompts.PDF_RENDERER_NO_IMAGES }
+  }
+  let image = ""
+  try {
+    image = files.read(`${dir}/${names[0]}`)
+  } catch (e: files.NotFound | files.Denied) {
+    pdf.removePDFPages(dir)
+    fail OcrFailed { message: prompts.lspNoSuchFile("open", `${dir}/${names[0]}`) }
+  }
+  try {
+    const text = tesseract(image, languages)
+    pdf.removePDFPages(dir)
+    return text
+  } catch (e: OcrFailed) {
+    pdf.removePDFPages(dir)
+    fail OcrFailed { message: e.message }
+  }
+}
+
+function recogniseImage(bytes: string): OcrResult uses files, shell, random {
+  return cachedOcr(bytes, resolveOcrEngine(), 0, "")
+}
+
+function recognisePdfPage(path: string, bytes: string, page: int): OcrResult uses files, shell, random {
+  return cachedOcr(bytes, resolveOcrEngine(), page, path)
 }
 
 function renderOcr(result: OcrResult): string {

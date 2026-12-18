@@ -1,7 +1,41 @@
 const DIGITS = "0123456789abcdef"
 
+type Messages = { seat: string, parts: dialog.Part[] }
+
 let always = false
 let confining = false
+let messages: Messages[] = []
+
+door function newMessages(seat: string, parts: dialog.Part[]) {
+  let kept: Messages[] = []
+  let added = false
+  for (const had of messages) {
+    if (had.seat == seat) {
+      kept.push({ seat, parts: had.parts.concat(parts) })
+      added = true
+    } else {
+      kept.push(had)
+    }
+  }
+  if (!added) {
+    kept.push({ seat, parts })
+  }
+  messages = kept
+}
+
+door function takenMessages(seat: string): dialog.Part[] {
+  let out: dialog.Part[] = []
+  let kept: Messages[] = []
+  for (const had of messages) {
+    if (had.seat == seat) {
+      out = had.parts
+    } else {
+      kept.push(had)
+    }
+  }
+  messages = kept
+  return out
+}
 
 door function confine() {
   confining = true

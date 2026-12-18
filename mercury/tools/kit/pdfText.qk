@@ -1,0 +1,297 @@
+type PdfTextPage = { pageNumber: int, text: string, rawText: string, hasTextLayer: bool, hasImages: bool }
+
+type PdfTextDocument = { pageCount: int, pages: PdfTextPage[], metadata: Map<string, string> }
+
+type PdfTextRefusal = { message: string }
+
+type PageNode = { page: pdfEngine.PObj, resources: pdfEngine.PObj, mediaBox: pdfEngine.PObj, cropBox: pdfEngine.PObj }
+
+const PDF_DOC_LOW: int[] = [728, 711, 710, 729, 733, 731, 730, 732]
+const PDF_DOC_HIGH: int[] = [8226, 8224, 8225, 8230, 8212, 8211, 402, 8260, 8249, 8250, 8722, 8240, 8222, 8220, 8221, 8216, 8217, 8218, 8482, 64257, 64258, 321, 338, 352, 376, 381, 305, 322, 339, 353, 382, 0, 8364]
+const EOF_MARK = regex.compile("%%EOF\\s*$", "")
+const VERSION = regex.compile("^[1-9]\\.\\d$", "")
+const INFO_KEYS = ["Title", "Author", "Subject", "Keywords", "Creator", "Producer", "CreationDate", "ModDate"]
+
+function utf16Text(bytes: string, little: bool): string {
+  let out = ""
+  let i = 0
+  while (i + 1 < bytes.length) {
+    const unit = little ? bytes.charCodeAt(i) + bytes.charCodeAt(i + 1) * 256 : bytes.charCodeAt(i) * 256 + bytes.charCodeAt(i + 1)
+    i += 2
+    if (unit >= 55296 && unit <= 56319 && i + 1 < bytes.length) {
+      const low = little ? bytes.charCodeAt(i) + bytes.charCodeAt(i + 1) * 256 : bytes.charCodeAt(i) * 256 + bytes.charCodeAt(i + 1)
+      if (low >= 56320 && low <= 57343) {
+        out += String.fromCodePoint(65536 + ((unit - 55296) << 10) + (low - 56320))
+        i += 2
+        continue
+      }
+    }
+    out += String.fromCodePoint(unit >= 55296 && unit <= 57343 ? 65533 : unit)
+  }
+  return out
+}
+
+function withoutEscapes(text: string): string {
+  if (!text.includes("\u{1b}")) {
+    return text
+  }
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    if (text.charCodeAt(i) == 27) {
+      const end = text.indexOf("\u{1b}", i + 1)
+      i = end < 0 ? text.length : end + 1
+      continue
+    }
+    out += text[i]
+    i += 1
+  }
+  return out
+}
+
+function stringToPDFString(raw: string): string {
+  if (raw.length >= 2 && raw.charCodeAt(0) == 254 && raw.charCodeAt(1) == 255) {
+    return withoutEscapes(utf16Text(raw.slice(2), false))
+  }
+  if (raw.length >= 2 && raw.charCodeAt(0) == 255 && raw.charCodeAt(1) == 254) {
+    return withoutEscapes(utf16Text(raw.slice(2), true))
+  }
+  if (raw.length >= 3 && raw.charCodeAt(0) == 239 && raw.charCodeAt(1) == 187 && raw.charCodeAt(2) == 191) {
+    const body = raw.slice(3)
+    if (utf8.valid(body)) {
+      return withoutEscapes(body)
+    }
+  }
+  let out = ""
+  let i = 0
+  while (i < raw.length) {
+    const code = raw.charCodeAt(i)
+    if (code == 27) {
+      i += 1
+      while (i < raw.length && raw.charCodeAt(i) != 27) {
+        i += 1
+      }
+      i += 1
+      continue
+    }
+    let mapped = 0
+    if (code >= 24 && code <= 31) {
+      mapped = PDF_DOC_LOW[code - 24]
+    } else if (code >= 128 && code <= 160) {
+      mapped = PDF_DOC_HIGH[code - 128]
+    }
+    out += String.fromCodePoint(mapped != 0 ? mapped : code)
+    i += 1
+  }
+  return out
+}
+
+function headerVersion(bytes: string): string {
+  let i = 5
+  let version = ""
+  while (i < bytes.length && i < 1024) {
+    const c = bytes.charCodeAt(i)
+    if (c <= 32) {
+      break
+    }
+    version += bytes[i]
+    i += 1
+  }
+  return regex.test(VERSION, version) ? version : ""
+}
+
+function box(mut doc: pdfEngine.Doc, value: pdfEngine.PObj): float[] fails pdfEngine.PdfError {
+  const resolved = pdfEngine.resolve(doc, value)
+  if (resolved.kind != "array" || resolved.items.length != 4) {
+    return []
+  }
+  let n: float[] = []
+  for (const item of resolved.items) {
+    const v = pdfEngine.resolve(doc, item)
+    if (v.kind != "num") {
+      return []
+    }
+    n.push(v.n)
+  }
+  const out: float[] = [Math.min(n[0], n[2]), Math.min(n[1], n[3]), Math.max(n[0], n[2]), Math.max(n[1], n[3])]
+  return out[2] - out[0] > 0.0 && out[3] - out[1] > 0.0 ? out : []
+}
+
+function viewOf(mut doc: pdfEngine.Doc, node: PageNode): float[] fails pdfEngine.PdfError {
+  let media = box(doc, node.mediaBox)
+  if (media.length == 0) {
+    media = [0.0, 0.0, 612.0, 792.0]
+  }
+  const crop = box(doc, node.cropBox)
+  if (crop.length == 0) {
+    return media
+  }
+  const out: float[] = [Math.max(media[0], crop[0]), Math.max(media[1], crop[1]), Math.min(media[2], crop[2]), Math.min(media[3], crop[3])]
+  return out[0] < out[2] && out[1] < out[3] ? out : media
+}
+
+function collectPages(mut doc: pdfEngine.Doc, node: pdfEngine.PObj, inherited: PageNode, depth: int, mut out: PageNode[]) fails pdfEngine.PdfError {
+  if (depth > 64) {
+    fail pdfEngine.PdfError { message: pdfEngine.DAMAGED }
+  }
+  const dict = pdfEngine.resolve(doc, node)
+  if (dict.kind != "dict") {
+    return
+  }
+  let here = inherited
+  for (const key of ["Resources", "MediaBox", "CropBox"]) {
+    if (dict.dict.has(key)) {
+      const value = pdfEngine.getR(doc, dict, key)
+      if (key == "Resources") {
+        here = { ...here, resources: value }
+      } else if (key == "MediaBox") {
+        here = { ...here, mediaBox: value }
+      } else {
+        here = { ...here, cropBox: value }
+      }
+    }
+  }
+  const kids = pdfEngine.getR(doc, dict, "Kids")
+  if (pdfEngine.getR(doc, dict, "Type").s == "Pages" || kids.kind == "array") {
+    for (const kid of kids.items) {
+      collectPages(doc, kid, here, depth + 1, out)
+    }
+    return
+  }
+  out.push({ ...here, page: dict })
+}
+
+function documentInfo(mut doc: pdfEngine.Doc, catalog: pdfEngine.PObj, bytes: string): Map<string, string> fails pdfEngine.PdfError {
+  let metadata: Map<string, string> = new Map()
+  const catalogVersion = pdfEngine.getR(doc, catalog, "Version")
+  const version = catalogVersion.kind == "name" && regex.test(VERSION, catalogVersion.s) ? catalogVersion.s : headerVersion(bytes)
+  if (version != "") {
+    metadata.set("PDFFormatVersion", version)
+  }
+  const lang = pdfEngine.getR(doc, catalog, "Lang")
+  if (lang.kind == "str" && lang.s != "") {
+    metadata.set("Language", stringToPDFString(lang.s))
+  }
+  const info = pdfEngine.resolve(doc, doc.trailer.get("Info") ?? pdfEngine.pnull())
+  if (info.kind != "dict") {
+    return metadata
+  }
+  for (const [key, raw] of info.dict) {
+    if (!INFO_KEYS.includes(key)) {
+      continue
+    }
+    const value = pdfEngine.resolve(doc, raw)
+    if (value.kind == "str") {
+      metadata.set(key, stringToPDFString(value.s))
+    }
+  }
+  return metadata
+}
+
+function parsePdfText(bytes: string, maxBytes: int): PdfTextDocument fails PdfTextRefusal {
+  if (bytes.length > maxBytes) {
+    fail PdfTextRefusal { message: prompts.pdfOverTextExtraction(maxBytes) }
+  }
+  if (!bytes.startsWith("%PDF-")) {
+    fail PdfTextRefusal { message: prompts.PDF_NO_HEADER }
+  }
+  if (!regex.test(EOF_MARK, bytes.slice(math.max(0, bytes.length - 1024)))) {
+    fail PdfTextRefusal { message: prompts.PDF_TRUNCATED }
+  }
+  try {
+    let doc = pdfEngine.openDocument(bytes)
+    if (doc.trailer.has("Encrypt")) {
+      fail PdfTextRefusal { message: prompts.PDF_ENCRYPTED }
+    }
+    const catalog = pdfEngine.resolve(doc, doc.trailer.get("Root") ?? pdfEngine.pnull())
+    if (catalog.kind != "dict") {
+      fail PdfTextRefusal { message: prompts.PDF_BAD_STREAM }
+    }
+    const metadata = documentInfo(doc, catalog, bytes)
+    let nodes: PageNode[] = []
+    const empty = pdfEngine.pnull()
+    collectPages(doc, pdfEngine.get(catalog, "Pages"), { page: empty, resources: empty, mediaBox: empty, cropBox: empty }, 0, nodes)
+    let pages: PdfTextPage[] = []
+    for (let i = 0; i < nodes.length; i += 1) {
+      const node = nodes[i]
+      const run = pdfContent.pageItems(doc, node.page, node.resources, viewOf(doc, node))
+      const text = pdfContent.pageLines(run.items)
+      let raw: string[] = []
+      for (const item of run.items) {
+        raw.push(item.str)
+      }
+      pages.push({ pageNumber: i + 1, text: normaliseForMatch.normaliseForMatch(text), rawText: raw.join("\n"), hasTextLayer: text.trim().length > 0, hasImages: run.hasImages })
+    }
+    return { pageCount: nodes.length, pages, metadata }
+  } catch (e: pdfEngine.PdfError) {
+    fail PdfTextRefusal { message: e.message }
+  }
+}
+
+function cachedDocument(path: string): PdfTextDocument | null uses files {
+  let text = ""
+  try {
+    text = files.read(path)
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+  try {
+    const cached = json.parse<PdfTextDocument>(text)
+    return cached.pages.length == cached.pageCount ? cached : null
+  } catch (e: json.BadJson | json.Mismatch) {
+    return null
+  }
+}
+
+function extractPdfText(filePath: string, maxBytes: int): PdfTextDocument uses files, shell, random fails PdfTextRefusal {
+  let info = files.stat(filePath) catch {
+    fail PdfTextRefusal { message: prompts.lspNoSuchFile("stat", filePath) }
+  }
+  if (info.kind != "file") {
+    fail PdfTextRefusal { message: prompts.notRegularFileAt(filePath) }
+  }
+  if (info.size > maxBytes) {
+    fail PdfTextRefusal { message: prompts.pdfOverTextLimit(filePath, maxBytes) }
+  }
+  const bytes = files.read(filePath) catch {
+    fail PdfTextRefusal { message: prompts.lspNoSuchFile("open", filePath) }
+  }
+  const dir = toolResultStorage.getToolResultsDir()
+  const path = dir == null ? "" : paths.join(filesPath.style(), dir, `pdf-text-6.4.299-v4-${hash.sha256Hex(bytes)}.json`)
+  if (path != "") {
+    const cached = cachedDocument(path)
+    if (cached != null) {
+      return cached
+    }
+  }
+  let result: PdfTextDocument = { pageCount: 0, pages: [], metadata: new Map() }
+  try {
+    result = parsePdfText(bytes, maxBytes)
+  } catch (e: PdfTextRefusal) {
+    fail PdfTextRefusal { message: `${filePath}: ${e.message}` }
+  }
+  if (path != "") {
+    toolResultStorage.ensureToolResultsDir()
+    const stage = `${path}.${oauthLifecycle.uuid(random.bytes(16))}`
+    try {
+      files.write(stage, json.stringify(result))
+      files.chmod(stage, 0o600)
+      files.rename(stage, path)
+    } catch (e: files.NotFound | files.Denied) {
+      return result
+    }
+  }
+  return result
+}
+
+function renderPdfText(document: PdfTextDocument, first: int, last: int): string {
+  let parts: string[] = []
+  for (const page of document.pages) {
+    if (page.pageNumber < first || page.pageNumber > last) {
+      continue
+    }
+    const figure = page.hasImages ? `${page.text != "" ? "\n" : ""}${prompts.PDF_FIGURE_REGION}` : ""
+    parts.push(`--- page ${page.pageNumber} ---\n${page.text}${figure}`)
+  }
+  return parts.join("\n\n")
+}

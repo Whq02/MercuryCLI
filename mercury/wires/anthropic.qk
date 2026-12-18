@@ -134,6 +134,15 @@ function wire(part: dialog.Part, role: string, leading: bool, mark: string, defe
       out.push(",\"data\":")
       json.quote(part.data, out)
       out.push(`}${mark}}`)
+    case "document":
+      if (role != "user" || part.data == "") {
+        return false
+      }
+      out.push("{\"type\":\"document\",\"source\":{\"type\":\"base64\",\"media_type\":")
+      json.quote(part.media, out)
+      out.push(",\"data\":")
+      json.quote(part.data, out)
+      out.push(`}${mark}}`)
     case "result":
       if (role != "user" || !leading) {
         return false

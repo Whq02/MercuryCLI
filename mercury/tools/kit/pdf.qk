@@ -1,0 +1,174 @@
+const PDF_MAGIC = "%PDF-"
+const PDFINFO_TIMEOUT_MS = 10000
+const PDFTOPPM_PROBE_TIMEOUT_MS = 5000
+const PDFTOPPM_RENDER_TIMEOUT_MS = 120000
+
+type PDFError = { reason: "empty" | "too_large" | "password_protected" | "corrupted" | "unknown" | "unavailable", message: string }
+
+type PdfFile = { filePath: string, base64: string, originalSize: int }
+
+type PDFExtractPages = { filePath: string, originalSize: int, count: int, outputDir: string }
+
+const PASSWORD = regex.compile("password", "i")
+const DAMAGE = regex.compile("damage|corrupt|invalid", "i")
+const PAGES = regex.compile("^Pages:\\s*(\\d+)", "m")
+
+let pdftoppmAvailable: int = -1
+
+function readPDF(filePath: string): PdfFile uses files fails PDFError {
+  const info = statOf(filePath)
+  if (info.size == 0) {
+    fail PDFError { reason: "empty", message: prompts.pdfEmpty(filePath) }
+  }
+  if (info.size > mediaLimits.PDF_TARGET_RAW_SIZE) {
+    fail PDFError { reason: "too_large", message: prompts.pdfOverInlineLimit(textFormat.formatFileSize(info.size), textFormat.formatFileSize(mediaLimits.PDF_TARGET_RAW_SIZE)) }
+  }
+  let buffer = ""
+  try {
+    buffer = files.read(filePath)
+  } catch (e: files.NotFound) {
+    fail PDFError { reason: "unknown", message: prompts.lspNoSuchFile("open", e.path) }
+  } catch (e: files.Denied) {
+    fail PDFError { reason: "unknown", message: prompts.lspNoAccess("open", e.path) }
+  }
+  if (buffer.length == 0) {
+    fail PDFError { reason: "empty", message: prompts.pdfEmpty(filePath) }
+  }
+  if (buffer.length > mediaLimits.PDF_TARGET_RAW_SIZE) {
+    fail PDFError { reason: "too_large", message: prompts.pdfOverInlineLimit(textFormat.formatFileSize(buffer.length), textFormat.formatFileSize(mediaLimits.PDF_TARGET_RAW_SIZE)) }
+  }
+  if (!buffer.startsWith(PDF_MAGIC)) {
+    fail PDFError { reason: "corrupted", message: prompts.pdfMissingHeader(filePath) }
+  }
+  return { filePath, base64: wirebase64.encode(httpwire.bytes(buffer)), originalSize: info.size }
+}
+
+function statOf(filePath: string): files.Stat uses files fails PDFError {
+  try {
+    return files.stat(filePath)
+  } catch (e: files.NotFound) {
+    fail PDFError { reason: "unknown", message: prompts.lspNoSuchFile("stat", e.path) }
+  } catch (e: files.Denied) {
+    fail PDFError { reason: "unknown", message: prompts.lspNoAccess("stat", e.path) }
+  }
+}
+
+function getPDFPageCount(filePath: string): int uses shell {
+  const result = shell.run(shellQuote.quote(["pdfinfo", filePath]), { timeout: PDFINFO_TIMEOUT_MS }) catch {
+    return -1
+  }
+  if (result.code != 0) {
+    return -1
+  }
+  const m = regex.find(PAGES, result.stdout, 0)
+  if (m == null) {
+    return -1
+  }
+  return int(result.stdout.slice(m.groups[2], m.groups[3])) ?? -1
+}
+
+door function isPdftoppmAvailable(): bool uses shell {
+  if (pdftoppmAvailable < 0) {
+    const result = shell.run("pdftoppm -v", { timeout: PDFTOPPM_PROBE_TIMEOUT_MS }) catch {
+      pdftoppmAvailable = 0
+      return false
+    }
+    pdftoppmAvailable = result.code == 0 || result.stderr.length > 0 ? 1 : 0
+  }
+  return pdftoppmAvailable == 1
+}
+
+function tmpdir(): string uses shell {
+  const given = shell.env("TMPDIR") ?? ""
+  if (given == "") {
+    return "/tmp"
+  }
+  return given.endsWith("/") && given.length > 1 ? given.slice(0, given.length - 1) : given
+}
+
+function pdfPageOutputDir(): string uses shell, random {
+  return `${tmpdir()}/mercury-pdf-${oauthLifecycle.uuid(random.bytes(16))}`
+}
+
+function removePDFPages(outputDir: string) uses files {
+  const entries = files.list(outputDir) catch {
+    return
+  }
+  for (const entry of entries) {
+    try {
+      files.remove(`${outputDir}/${entry.name}`)
+    } catch (e: files.NotFound | files.Denied) {
+    }
+  }
+  try {
+    files.remove(outputDir)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+}
+
+function pageImages(outputDir: string): string[] uses files {
+  let names: string[] = []
+  const entries = files.list(outputDir) catch {
+    return names
+  }
+  for (const entry of entries) {
+    if (entry.name.endsWith(".jpg")) {
+      names.push(entry.name)
+    }
+  }
+  return names
+}
+
+function extractPDFPages(filePath: string, firstPage: int, lastPage: int): PDFExtractPages uses files, shell, random fails PDFError {
+  const info = statOf(filePath)
+  if (info.size == 0) {
+    fail PDFError { reason: "empty", message: prompts.pdfEmpty(filePath) }
+  }
+  if (info.size > mediaLimits.PDF_MAX_EXTRACT_SIZE) {
+    fail PDFError { reason: "too_large", message: prompts.pdfOverExtractLimit(textFormat.formatFileSize(info.size), textFormat.formatFileSize(mediaLimits.PDF_MAX_EXTRACT_SIZE)) }
+  }
+  if (!isPdftoppmAvailable()) {
+    fail PDFError { reason: "unavailable", message: prompts.PDFTOPPM_MISSING }
+  }
+  const outputDir = pdfPageOutputDir()
+  try {
+    files.mkdir(outputDir)
+  } catch (e: files.NotFound) {
+    fail PDFError { reason: "unknown", message: prompts.lspNoSuchFile("mkdir", e.path) }
+  } catch (e: files.Denied) {
+    fail PDFError { reason: "unknown", message: prompts.lspNoAccess("mkdir", e.path) }
+  }
+  try {
+    files.chmod(outputDir, 0o700)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  let args = ["pdftoppm", "-jpeg", "-r", "100"]
+  if (firstPage > 0) {
+    args = args.concat(["-f", `${firstPage}`])
+  }
+  if (lastPage > 0) {
+    args = args.concat(["-l", `${lastPage}`])
+  }
+  args = args.concat([filePath, `${outputDir}/page`])
+  const result = shell.run(shellQuote.quote(args), { timeout: PDFTOPPM_RENDER_TIMEOUT_MS }) catch {
+    removePDFPages(outputDir)
+    fail PDFError { reason: "unknown", message: prompts.PDFTOPPM_FAILED }
+  }
+  if (result.code != 0) {
+    removePDFPages(outputDir)
+    const detail = result.stderr.trim()
+    if (regex.test(PASSWORD, detail)) {
+      fail PDFError { reason: "password_protected", message: prompts.PDF_PASSWORD_PROTECTED }
+    }
+    if (regex.test(DAMAGE, detail)) {
+      fail PDFError { reason: "corrupted", message: detail != "" ? detail : prompts.pdfCorrupted(filePath) }
+    }
+    fail PDFError { reason: "unknown", message: detail != "" ? detail : prompts.PDFTOPPM_FAILED }
+  }
+  const entries = pageImages(outputDir)
+  if (entries.length == 0) {
+    removePDFPages(outputDir)
+    fail PDFError { reason: "corrupted", message: prompts.PDF_NO_PAGE_IMAGES }
+  }
+  return { filePath, originalSize: info.size, count: entries.length, outputDir }
+}

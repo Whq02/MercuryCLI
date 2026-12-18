@@ -1,0 +1,933 @@
+type Item = { str: string, dir: string, width: float, height: float, transform: float[], hasEOL: bool }
+
+type TextState = { ctm: float[], textMatrix: float[], textLineMatrix: float[], charSpacing: float, wordSpacing: float, textHScale: float, leading: float, textRise: float, fontSize: float, fontName: string, fontKey: string }
+
+type Chunk = { initialized: bool, str: string[], totalWidth: float, totalHeight: float, width: float, height: float, vertical: bool, prevTransform: float[], hasPrev: bool, prevTextRise: float, textAdvanceScale: float, spaceInFlowMin: float, spaceInFlowMax: float, trackingSpaceMin: float, negativeSpaceMax: float, notASpace: float, transform: float[], hasEOL: bool }
+
+type Run = { fonts: Map<string, pdfFonts.Font>, items: Item[], chunk: Chunk, state: TextState, stack: TextState[], current: TextState, lastChars: string[], lastPos: int, viewBox: float[], hasImages: bool, depth: int }
+
+const TRACKING_SPACE_FACTOR = 0.102
+const NOT_A_SPACE_FACTOR = 0.03
+const NEGATIVE_SPACE_FACTOR = -0.2
+const SPACE_IN_FLOW_MIN_FACTOR = 0.102
+const SPACE_IN_FLOW_MAX_FACTOR = 0.6
+const VERTICAL_SHIFT_RATIO = 0.25
+const SPECIAL = regex.compile("^(\\s)|(\\p{Mn})|(\\p{Cf})$", "u")
+const LETTER = regex.compile("\\p{L}", "u")
+
+const IDENTITY: float[] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+
+function multiply(m1: float[], m2: float[]): float[] {
+  return [m1[0] * m2[0] + m1[2] * m2[1], m1[1] * m2[0] + m1[3] * m2[1], m1[0] * m2[2] + m1[2] * m2[3], m1[1] * m2[2] + m1[3] * m2[3], m1[0] * m2[4] + m1[2] * m2[5] + m1[4], m1[1] * m2[4] + m1[3] * m2[5] + m1[5]]
+}
+
+function freshState(ctm: float[]): TextState {
+  return { ctm, textMatrix: IDENTITY, textLineMatrix: IDENTITY, charSpacing: 0.0, wordSpacing: 0.0, textHScale: 1.0, leading: 0.0, textRise: 0.0, fontSize: 0.0, fontName: "", fontKey: "" }
+}
+
+function freshChunk(): Chunk {
+  const zero: float = 0.0
+  return { initialized: false, str: [], totalWidth: zero, totalHeight: zero, width: zero, height: zero, vertical: false, prevTransform: IDENTITY, hasPrev: false, prevTextRise: zero, textAdvanceScale: zero, spaceInFlowMin: zero, spaceInFlowMax: zero, trackingSpaceMin: 1.0e308, negativeSpaceMax: -1.0e308, notASpace: -1.0e308, transform: IDENTITY, hasEOL: false }
+}
+
+function hypot(a: float, b: float): float {
+  return Math.sqrt(a * a + b * b)
+}
+
+function sign(x: float): float {
+  return x > 0.0 ? 1.0 : x < 0.0 ? -1.0 : 0.0
+}
+
+function absf(x: float): float {
+  return x < 0.0 ? 0.0 - x : x
+}
+
+function font(run: Run): pdfFonts.Font | null {
+  return run.fonts.get(run.state.fontKey)
+}
+
+function fontMatrix(run: Run): float[] {
+  const f = font(run)
+  return f == null ? [0.001, 0.0, 0.0, 0.001, 0.0, 0.0] : f.matrix
+}
+
+function vertical(run: Run): bool {
+  const f = font(run)
+  return f != null && f.vertical
+}
+
+function currentTextTransform(run: Run): float[] {
+  const s = run.state
+  let tsm: float[] = [s.fontSize * s.textHScale, 0.0, 0.0, s.fontSize, 0.0, s.textRise]
+  const f = font(run)
+  if (f != null && f.isType3 && s.fontSize <= 1.0 && !(f.matrix[0] == 0.001 && f.matrix[1] == 0.0 && f.matrix[2] == 0.0 && f.matrix[3] == 0.001 && f.matrix[4] == 0.0 && f.matrix[5] == 0.0)) {
+    const glyphHeight = f.bbox[3] - f.bbox[1]
+    if (glyphHeight > 0.0) {
+      tsm[3] = tsm[3] * glyphHeight * f.matrix[3]
+    }
+  }
+  return multiply(s.ctm, multiply(s.textMatrix, tsm))
+}
+
+function translateTextMatrix(mut run: Run, x: float, y: float) {
+  let m = run.state.textMatrix
+  m = [m[0], m[1], m[2], m[3], x * m[0] + y * m[2] + m[4], x * m[1] + y * m[3] + m[5]]
+  run.state.textMatrix = m
+}
+
+function translateTextLineMatrix(mut run: Run, x: float, y: float) {
+  const m = run.state.textLineMatrix
+  run.state.textLineMatrix = [m[0], m[1], m[2], m[3], m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]
+}
+
+function carriageReturn(mut run: Run) {
+  translateTextLineMatrix(run, 0.0, 0.0 - run.state.leading)
+  run.state.textMatrix = run.state.textLineMatrix
+}
+
+function saveLastChar(mut run: Run, char: string): bool {
+  const nextPos = (run.lastPos + 1) % 2
+  const ret = run.lastChars[run.lastPos] != " " && run.lastChars[nextPos] == " "
+  run.lastChars[run.lastPos] = char
+  run.lastPos = nextPos
+  return ret
+}
+
+function shouldAddWhitespace(run: Run): bool {
+  return run.lastChars[run.lastPos] != " " && run.lastChars[(run.lastPos + 1) % 2] == " "
+}
+
+function resetLastChars(mut run: Run) {
+  run.lastChars = [" ", " "]
+  run.lastPos = 0
+}
+
+let bidiTables: string[][] = []
+
+door function bidiTypes(): string[][] {
+  if (bidiTables.length == 0) {
+    bidiTables = [pdfTables.BIDI_BASE_TYPES.split(" "), pdfTables.BIDI_ARABIC_TYPES.split(" ")]
+  }
+  return bidiTables
+}
+
+function bidiType(code: int): string {
+  if (code <= 255) {
+    return bidiTypes()[0][code]
+  }
+  if (code >= 1424 && code <= 1524) {
+    return "R"
+  }
+  if (code >= 1536 && code <= 1791) {
+    const t = bidiTypes()[1][code & 255]
+    return t == "-" ? "" : t
+  }
+  if ((code >= 1792 && code <= 2220) || (code >= 64336 && code <= 65023) || (code >= 65136 && code <= 65279)) {
+    return "AL"
+  }
+  return "L"
+}
+
+function bidi(text: string, vertical: bool): string[] {
+  if (text == "" || vertical) {
+    return [text, vertical ? "ttb" : "ltr"]
+  }
+  let chars: string[] = []
+  let types: string[] = []
+  let units = 0
+  let numBidi = 0
+  let at = 0
+  while (at < text.length) {
+    const next = utf8.next(text, at)
+    const point = utf8.point(text, at)
+    chars.push(text.slice(at, next))
+    const t = bidiType(point >= 65536 ? 65533 : point)
+    if (t == "R" || t == "AL" || t == "AN") {
+      numBidi += 1
+    }
+    types.push(t)
+    units += point >= 65536 ? 2 : 1
+    at = next
+  }
+  if (numBidi == 0) {
+    return [text, "ltr"]
+  }
+  let isLTR = true
+  let startLevel = 0
+  if (numBidi * 10 < units * 3 && units > 4) {
+    startLevel = 0
+  } else {
+    isLTR = false
+    startLevel = 1
+  }
+  const n = chars.length
+  let levels = repeat(startLevel, n)
+  const e = startLevel % 2 == 1 ? "R" : "L"
+  const sor = e
+  const eor = sor
+  let lastType = sor
+  for (let i = 0; i < n; i += 1) {
+    if (types[i] == "NSM") {
+      types[i] = lastType
+    } else {
+      lastType = types[i]
+    }
+  }
+  lastType = sor
+  for (let i = 0; i < n; i += 1) {
+    const t = types[i]
+    if (t == "EN") {
+      types[i] = lastType == "AL" ? "AN" : "EN"
+    } else if (t == "R" || t == "L" || t == "AL") {
+      lastType = t
+    }
+  }
+  for (let i = 0; i < n; i += 1) {
+    if (types[i] == "AL") {
+      types[i] = "R"
+    }
+  }
+  for (let i = 1; i < n - 1; i += 1) {
+    if (types[i] == "ES" && types[i - 1] == "EN" && types[i + 1] == "EN") {
+      types[i] = "EN"
+    }
+    if (types[i] == "CS" && (types[i - 1] == "EN" || types[i - 1] == "AN") && types[i + 1] == types[i - 1]) {
+      types[i] = types[i - 1]
+    }
+  }
+  for (let i = 0; i < n; i += 1) {
+    if (types[i] == "EN") {
+      let j = i - 1
+      while (j >= 0 && types[j] == "ET") {
+        types[j] = "EN"
+        j -= 1
+      }
+      j = i + 1
+      while (j < n && types[j] == "ET") {
+        types[j] = "EN"
+        j += 1
+      }
+    }
+  }
+  for (let i = 0; i < n; i += 1) {
+    const t = types[i]
+    if (t == "WS" || t == "ES" || t == "ET" || t == "CS") {
+      types[i] = "ON"
+    }
+  }
+  lastType = sor
+  for (let i = 0; i < n; i += 1) {
+    const t = types[i]
+    if (t == "EN") {
+      types[i] = lastType == "L" ? "L" : "EN"
+    } else if (t == "R" || t == "L") {
+      lastType = t
+    }
+  }
+  let i = 0
+  while (i < n) {
+    if (types[i] == "ON") {
+      let end = i + 1
+      while (end < n && types[end] == "ON") {
+        end += 1
+      }
+      let before = sor
+      for (let j = i - 1; j >= 0; j -= 1) {
+        const tt = types[j]
+        if (tt == "L") {
+          before = "L"
+          break
+        }
+        if (tt == "R" || tt == "EN" || tt == "AN") {
+          before = "R"
+          break
+        }
+      }
+      let after = eor
+      for (let j = end; j < n; j += 1) {
+        const tt = types[j]
+        if (tt == "L") {
+          after = "L"
+          break
+        }
+        if (tt == "R" || tt == "EN" || tt == "AN") {
+          after = "R"
+          break
+        }
+      }
+      if (before == after) {
+        for (let k = i; k < end; k += 1) {
+          types[k] = before
+        }
+      }
+      i = end
+    } else {
+      i += 1
+    }
+  }
+  for (let k = 0; k < n; k += 1) {
+    if (types[k] == "ON") {
+      types[k] = e
+    }
+  }
+  for (let k = 0; k < n; k += 1) {
+    const t = types[k]
+    if (levels[k] % 2 == 0) {
+      if (t == "R") {
+        levels[k] += 1
+      } else if (t == "AN" || t == "EN") {
+        levels[k] += 2
+      }
+    } else if (t == "L" || t == "AN" || t == "EN") {
+      levels[k] += 1
+    }
+  }
+  let highest = -1
+  let lowestOdd = 99
+  for (const level of levels) {
+    if (highest < level) {
+      highest = level
+    }
+    if (lowestOdd > level && level % 2 == 1) {
+      lowestOdd = level
+    }
+  }
+  for (let level = highest; level >= lowestOdd; level -= 1) {
+    let start = -1
+    for (let k = 0; k < n; k += 1) {
+      if (levels[k] < level) {
+        if (start >= 0) {
+          chars = reversed(chars, start, k)
+          start = -1
+        }
+      } else if (start < 0) {
+        start = k
+      }
+    }
+    if (start >= 0) {
+      chars = reversed(chars, start, n)
+    }
+  }
+  for (let k = 0; k < n; k += 1) {
+    if (chars[k] == "<" || chars[k] == ">") {
+      chars[k] = ""
+    }
+  }
+  return [chars.join(""), isLTR ? "ltr" : "rtl"]
+}
+
+function reversed(list: string[], start: int, end: int): string[] {
+  let out = list
+  let i = start
+  let j = end - 1
+  while (i < j) {
+    const t = out[i]
+    out[i] = out[j]
+    out[j] = t
+    i += 1
+    j -= 1
+  }
+  return out
+}
+
+function runBidi(chunk: Chunk): Item {
+  const result = bidi(chunk.str.join(""), chunk.vertical)
+  return { str: result[0], dir: result[1], width: absf(chunk.totalWidth), height: absf(chunk.totalHeight), transform: chunk.transform, hasEOL: chunk.hasEOL }
+}
+
+function flush(mut run: Run) {
+  if (!run.chunk.initialized) {
+    return
+  }
+  if (!run.chunk.vertical) {
+    run.chunk.totalWidth += run.chunk.width * run.chunk.textAdvanceScale
+  } else {
+    run.chunk.totalHeight += run.chunk.height * run.chunk.textAdvanceScale
+  }
+  run.items.push(runBidi(run.chunk))
+  run.chunk.initialized = false
+  run.chunk.str = []
+}
+
+function pushWhitespace(mut run: Run, width: float, height: float, transform: float[]) {
+  run.items.push({ str: " ", dir: "ltr", width, height, transform, hasEOL: false })
+}
+
+function ensureChunk(mut run: Run) {
+  if (run.chunk.initialized) {
+    return
+  }
+  const trm = currentTextTransform(run)
+  run.chunk.transform = trm
+  if (!vertical(run)) {
+    run.chunk.width = 0.0
+    run.chunk.totalWidth = 0.0
+    run.chunk.height = hypot(trm[2], trm[3])
+    run.chunk.totalHeight = run.chunk.height
+    run.chunk.vertical = false
+  } else {
+    run.chunk.width = hypot(trm[0], trm[1])
+    run.chunk.totalWidth = run.chunk.width
+    run.chunk.height = 0.0
+    run.chunk.totalHeight = 0.0
+    run.chunk.vertical = true
+  }
+  const line = run.state.textLineMatrix
+  const ctm = run.state.ctm
+  run.chunk.textAdvanceScale = hypot(ctm[0], ctm[1]) * hypot(line[0], line[1])
+  const size = run.state.fontSize
+  run.chunk.trackingSpaceMin = size * TRACKING_SPACE_FACTOR
+  run.chunk.notASpace = size * NOT_A_SPACE_FACTOR
+  run.chunk.negativeSpaceMax = size * NEGATIVE_SPACE_FACTOR
+  run.chunk.spaceInFlowMin = size * SPACE_IN_FLOW_MIN_FACTOR
+  run.chunk.spaceInFlowMax = size * SPACE_IN_FLOW_MAX_FACTOR
+  run.chunk.hasEOL = false
+  run.chunk.initialized = true
+}
+
+function updateAdvanceScale(mut run: Run) {
+  if (!run.chunk.initialized) {
+    return
+  }
+  const line = run.state.textLineMatrix
+  const ctm = run.state.ctm
+  const factor = hypot(ctm[0], ctm[1]) * hypot(line[0], line[1])
+  if (factor == run.chunk.textAdvanceScale) {
+    return
+  }
+  if (!run.chunk.vertical) {
+    run.chunk.totalWidth += run.chunk.width * run.chunk.textAdvanceScale
+    run.chunk.width = 0.0
+  } else {
+    run.chunk.totalHeight += run.chunk.height * run.chunk.textAdvanceScale
+    run.chunk.height = 0.0
+  }
+  run.chunk.textAdvanceScale = factor
+}
+
+function appendEOL(mut run: Run) {
+  resetLastChars(run)
+  if (run.chunk.initialized) {
+    run.chunk.hasEOL = true
+    flush(run)
+  } else {
+    run.items.push({ str: "", dir: "ltr", width: 0.0, height: 0.0, transform: currentTextTransform(run), hasEOL: true })
+  }
+}
+
+function addFakeSpaces(mut run: Run, width: float, transform: float[], orientation: float): bool {
+  if (orientation * run.chunk.spaceInFlowMin <= width && width <= orientation * run.chunk.spaceInFlowMax) {
+    if (run.chunk.initialized) {
+      resetLastChars(run)
+      run.chunk.str.push(" ")
+    }
+    return false
+  }
+  let w = width
+  let h: float = 0.0
+  if (run.chunk.vertical) {
+    h = width
+    w = 0.0
+  }
+  flush(run)
+  resetLastChars(run)
+  pushWhitespace(run, absf(w), absf(h), run.chunk.hasPrev ? transform : currentTextTransform(run))
+  return true
+}
+
+function inverseRotation(x: float, y: float, m: float[]): float[] {
+  const scale = hypot(m[0], m[1])
+  return [(m[0] * x + m[1] * y) / scale, (m[2] * x + m[3] * y) / scale]
+}
+
+function compareWithLastPosition(mut run: Run, glyphWidth: float): bool {
+  const current = currentTextTransform(run)
+  let posX = current[4]
+  let posY = current[5]
+  const vb = run.viewBox
+  if (vertical(run)) {
+    if (posX < vb[0] || posX > vb[2] || posY + glyphWidth < vb[1] || posY > vb[3]) {
+      return false
+    }
+  } else if (posX + glyphWidth < vb[0] || posX > vb[2] || posY < vb[1] || posY > vb[3]) {
+    return false
+  }
+  if (font(run) == null || !run.chunk.hasPrev) {
+    return true
+  }
+  const prev = run.chunk.prevTransform
+  let lastX = prev[4]
+  let lastY = prev[5]
+  if (lastX == posX && lastY == posY) {
+    return true
+  }
+  let rotate = -1
+  if (current[0] != 0.0 && current[1] == 0.0 && current[2] == 0.0) {
+    rotate = current[0] > 0.0 ? 0 : 180
+  } else if (current[1] != 0.0 && current[0] == 0.0 && current[3] == 0.0) {
+    rotate = current[1] > 0.0 ? 90 : 270
+  }
+  if (rotate == 90) {
+    const t = posX
+    posX = posY
+    posY = t
+    const u = lastX
+    lastX = lastY
+    lastY = u
+  } else if (rotate == 180) {
+    posX = 0.0 - posX
+    posY = 0.0 - posY
+    lastX = 0.0 - lastX
+    lastY = 0.0 - lastY
+  } else if (rotate == 270) {
+    const t = posX
+    posX = 0.0 - posY
+    posY = 0.0 - t
+    const u = lastX
+    lastX = 0.0 - lastY
+    lastY = 0.0 - u
+  } else if (rotate == -1) {
+    const p = inverseRotation(posX, posY, current)
+    posX = p[0]
+    posY = p[1]
+    const l = inverseRotation(lastX, lastY, prev)
+    lastX = l[0]
+    lastY = l[1]
+  }
+  if (vertical(run)) {
+    const advanceY = (lastY - posY) / run.chunk.textAdvanceScale
+    const advanceX = posX - lastX
+    const orientation = sign(run.chunk.height != 0.0 ? run.chunk.height : run.chunk.totalHeight)
+    if (advanceY < orientation * run.chunk.negativeSpaceMax) {
+      if (absf(advanceX) > 0.5 * run.chunk.width) {
+        appendEOL(run)
+        return true
+      }
+      resetLastChars(run)
+      flush(run)
+      return true
+    }
+    if (absf(advanceX) > run.chunk.width) {
+      appendEOL(run)
+      return true
+    }
+    if (advanceY <= orientation * run.chunk.notASpace) {
+      resetLastChars(run)
+    }
+    if (advanceY <= orientation * run.chunk.trackingSpaceMin) {
+      if (shouldAddWhitespace(run)) {
+        resetLastChars(run)
+        flush(run)
+        pushWhitespace(run, 0.0, absf(advanceY), run.chunk.prevTransform)
+      } else {
+        run.chunk.height += advanceY
+      }
+    } else if (!addFakeSpaces(run, advanceY, run.chunk.prevTransform, orientation)) {
+      if (run.chunk.str.length == 0) {
+        resetLastChars(run)
+        pushWhitespace(run, 0.0, absf(advanceY), run.chunk.prevTransform)
+      } else {
+        run.chunk.height += advanceY
+      }
+    }
+    if (absf(advanceX) > run.chunk.width * VERTICAL_SHIFT_RATIO) {
+      flush(run)
+    }
+    return true
+  }
+  const advanceX = (posX - lastX) / run.chunk.textAdvanceScale
+  const advanceY = posY - lastY
+  const orientation = sign(run.chunk.width != 0.0 ? run.chunk.width : run.chunk.totalWidth)
+  if (advanceX < orientation * run.chunk.negativeSpaceMax) {
+    if (absf(advanceY) > 0.5 * run.chunk.height) {
+      appendEOL(run)
+      return true
+    }
+    resetLastChars(run)
+    flush(run)
+    return true
+  }
+  const riseDelta = run.state.textRise - run.chunk.prevTextRise
+  const corrected = riseDelta == 0.0 ? advanceY : advanceY - current[3] / run.state.fontSize * riseDelta
+  if (absf(corrected) > run.chunk.height) {
+    appendEOL(run)
+    return true
+  }
+  if (advanceX <= orientation * run.chunk.notASpace) {
+    resetLastChars(run)
+  }
+  if (advanceX <= orientation * run.chunk.trackingSpaceMin) {
+    if (shouldAddWhitespace(run)) {
+      resetLastChars(run)
+      flush(run)
+      pushWhitespace(run, absf(advanceX), 0.0, run.chunk.prevTransform)
+    } else {
+      run.chunk.width += advanceX
+    }
+  } else if (!addFakeSpaces(run, advanceX, run.chunk.prevTransform, orientation)) {
+    if (run.chunk.str.length == 0) {
+      resetLastChars(run)
+      pushWhitespace(run, absf(advanceX), 0.0, run.chunk.prevTransform)
+    } else {
+      run.chunk.width += advanceX
+    }
+  }
+  if (absf(advanceY) > run.chunk.height * VERTICAL_SHIFT_RATIO) {
+    flush(run)
+  }
+  return true
+}
+
+function sameFont(run: Run): bool {
+  const a = run.fonts.get(run.current.fontKey)
+  const b = run.fonts.get(run.state.fontKey)
+  if (a == null || b == null) {
+    return a == null && b == null
+  }
+  return a.name == b.name && a.vertical == b.vertical
+}
+
+function buildText(mut run: Run, chars: string, hasChars: bool, extraSpacing: float) {
+  if (run.current.fontSize != run.state.fontSize || (run.current.fontName != run.state.fontName && !sameFont(run))) {
+    flush(run)
+    run.current = run.state
+  }
+  const f = font(run)
+  if (f == null) {
+    return
+  }
+  const baseCharSpacing = f.vertical ? 0.0 - run.state.charSpacing : run.state.charSpacing
+  if (!hasChars) {
+    const spacing = baseCharSpacing + extraSpacing
+    if (spacing != 0.0) {
+      if (!f.vertical) {
+        translateTextMatrix(run, spacing * run.state.textHScale, 0.0)
+      } else {
+        translateTextMatrix(run, 0.0, 0.0 - spacing)
+      }
+    }
+    return
+  }
+  const glyphs = pdfFonts.charsToGlyphs(f, chars)
+  const scale = fontMatrix(run)[0] * run.state.fontSize
+  for (let i = 0; i < glyphs.length; i += 1) {
+    const glyph = glyphs[i]
+    const m = regex.find(SPECIAL, glyph.unicode, 0)
+    const isWhitespace = m != null && m.groups[2] >= 0
+    const isDiacritic = m != null && m.groups[4] >= 0
+    const isFormat = m != null && m.groups[6] >= 0
+    if (isFormat) {
+      continue
+    }
+    let charSpacing = baseCharSpacing + (i + 1 == glyphs.length ? extraSpacing : 0.0)
+    let scaled = (f.vertical ? glyph.vertical : glyph.width) * scale
+    if (glyph.code == 32 && !f.composite) {
+      charSpacing += run.state.wordSpacing
+    }
+    if (isWhitespace) {
+      if (!f.vertical) {
+        charSpacing += scaled
+        translateTextMatrix(run, charSpacing * run.state.textHScale, 0.0)
+      } else {
+        charSpacing += 0.0 - scaled
+        translateTextMatrix(run, 0.0, 0.0 - charSpacing)
+      }
+      saveLastChar(run, " ")
+      continue
+    }
+    if (!isDiacritic && !compareWithLastPosition(run, scaled)) {
+      if (!f.vertical) {
+        translateTextMatrix(run, scaled * run.state.textHScale, 0.0)
+      } else {
+        translateTextMatrix(run, 0.0, scaled)
+      }
+      continue
+    }
+    ensureChunk(run)
+    if (isDiacritic) {
+      scaled = 0.0
+    }
+    if (!f.vertical) {
+      scaled = scaled * run.state.textHScale
+      translateTextMatrix(run, scaled, 0.0)
+      run.chunk.width += scaled
+    } else {
+      translateTextMatrix(run, 0.0, scaled)
+      scaled = absf(scaled)
+      run.chunk.height += scaled
+    }
+    if (scaled != 0.0) {
+      run.chunk.prevTransform = currentTextTransform(run)
+      run.chunk.hasPrev = true
+      run.chunk.prevTextRise = run.state.textRise
+    }
+    if (saveLastChar(run, glyph.unicode)) {
+      run.chunk.str.push(" ")
+    }
+    run.chunk.str.push(glyph.unicode)
+    if (charSpacing != 0.0) {
+      if (!f.vertical) {
+        translateTextMatrix(run, charSpacing * run.state.textHScale, 0.0)
+      } else {
+        translateTextMatrix(run, 0.0, 0.0 - charSpacing)
+      }
+    }
+  }
+}
+
+function setFont(mut run: Run, mut doc: pdfEngine.Doc, resources: pdfEngine.PObj, name: string, size: float) fails pdfEngine.PdfError {
+  run.state.fontName = name
+  run.state.fontSize = size
+  const fonts = pdfEngine.getR(doc, resources, "Font")
+  const ref = pdfEngine.get(fonts, name)
+  const key = ref.kind == "ref" ? `r${ref.num}` : `n${name}${run.depth}`
+  if (!run.fonts.has(key)) {
+    const target = pdfEngine.resolve(doc, ref)
+    if (target.kind != "dict") {
+      run.state.fontKey = ""
+      return
+    }
+    run.fonts.set(key, pdfFonts.loadFont(doc, ref))
+  }
+  run.state.fontKey = key
+}
+
+function numberArg(args: pdfEngine.PObj[], i: int): float {
+  return i < args.length ? args[i].n : 0.0
+}
+
+function skipInlineImage(mut lx: pdfEngine.Lexer) {
+  const d = lx.data
+  let i = lx.at + 1
+  while (i + 1 < d.length) {
+    if (d.charCodeAt(i) == 69 && d.charCodeAt(i + 1) == 73 && pdfEngine.white(d.charCodeAt(i - 1)) && (i + 2 >= d.length || pdfEngine.white(d.charCodeAt(i + 2)))) {
+      lx.at = i + 2
+      return
+    }
+    i += 1
+  }
+  lx.at = d.length
+}
+
+function interpret(mut run: Run, mut doc: pdfEngine.Doc, content: string, resources: pdfEngine.PObj) fails pdfEngine.PdfError {
+  let lx: pdfEngine.Lexer = { data: content, at: 0 }
+  let args: pdfEngine.PObj[] = []
+  while (true) {
+    pdfEngine.skipSpace(lx)
+    if (lx.at >= content.length) {
+      break
+    }
+    const token = pdfEngine.readObject(lx, 0) catch {
+      break
+    }
+    if (token.kind != "op") {
+      args.push(token)
+      continue
+    }
+    switch (token.s) {
+      case "q":
+        run.stack.push(run.state)
+      case "Q":
+        if (run.stack.length > 0) {
+          run.state = run.stack.pop() ?? run.state
+        }
+      case "cm":
+        if (args.length >= 6) {
+          run.state.ctm = multiply(run.state.ctm, [args[0].n, args[1].n, args[2].n, args[3].n, args[4].n, args[5].n])
+        }
+      case "BT":
+        run.state.textMatrix = IDENTITY
+        run.state.textLineMatrix = IDENTITY
+      case "Tf":
+        if (args.length >= 2 && args[0].kind == "name") {
+          setFont(run, doc, resources, args[0].s, args[1].n)
+        }
+      case "Ts":
+        run.state.textRise = numberArg(args, 0)
+      case "Tz":
+        run.state.textHScale = numberArg(args, 0) / 100.0
+      case "TL":
+        run.state.leading = numberArg(args, 0)
+      case "Td":
+        translateTextLineMatrix(run, numberArg(args, 0), numberArg(args, 1))
+        run.state.textMatrix = run.state.textLineMatrix
+      case "TD":
+        run.state.leading = 0.0 - numberArg(args, 1)
+        translateTextLineMatrix(run, numberArg(args, 0), numberArg(args, 1))
+        run.state.textMatrix = run.state.textLineMatrix
+      case "T*":
+        carriageReturn(run)
+      case "Tm":
+        if (args.length >= 6) {
+          const m: float[] = [args[0].n, args[1].n, args[2].n, args[3].n, args[4].n, args[5].n]
+          run.state.textMatrix = m
+          run.state.textLineMatrix = m
+          updateAdvanceScale(run)
+        }
+      case "Tc":
+        run.state.charSpacing = numberArg(args, 0)
+      case "Tw":
+        run.state.wordSpacing = numberArg(args, 0)
+      case "Tj":
+        if (args.length >= 1) {
+          buildText(run, args[0].s, true, 0.0)
+        }
+      case "'":
+        if (args.length >= 1) {
+          carriageReturn(run)
+          buildText(run, args[0].s, true, 0.0)
+        }
+      case "\"":
+        if (args.length >= 3) {
+          run.state.wordSpacing = args[0].n
+          run.state.charSpacing = args[1].n
+          carriageReturn(run)
+          buildText(run, args[2].s, true, 0.0)
+        }
+      case "TJ":
+        if (args.length >= 1 && font(run) != null) {
+          const spaceFactor = (vertical(run) ? 1.0 : -1.0) * run.state.fontSize / 1000.0
+          let buffer = ""
+          for (const item of args[0].items) {
+            if (item.kind == "str") {
+              buffer += item.s
+            } else if (item.kind == "num" && item.n != 0.0) {
+              buildText(run, buffer, buffer != "", item.n * spaceFactor)
+              buffer = ""
+            }
+          }
+          if (buffer != "") {
+            buildText(run, buffer, true, 0.0)
+          }
+        }
+      case "gs":
+        if (args.length >= 1 && args[0].kind == "name") {
+          const ext = pdfEngine.getR(doc, pdfEngine.getR(doc, resources, "ExtGState"), args[0].s)
+          const fontEntry = pdfEngine.getR(doc, ext, "Font")
+          if (fontEntry.kind == "array" && fontEntry.items.length >= 2) {
+            const target = pdfEngine.resolve(doc, fontEntry.items[0])
+            if (target.kind == "dict") {
+              const key = fontEntry.items[0].kind == "ref" ? `r${fontEntry.items[0].num}` : `g${args[0].s}`
+              if (!run.fonts.has(key)) {
+                run.fonts.set(key, pdfFonts.loadFont(doc, fontEntry.items[0]))
+              }
+              run.state.fontKey = key
+              run.state.fontSize = fontEntry.items[1].n
+            }
+          }
+        }
+      case "Do":
+        flush(run)
+        if (args.length >= 1 && args[0].kind == "name") {
+          const xobject = pdfEngine.getR(doc, pdfEngine.getR(doc, resources, "XObject"), args[0].s)
+          const subtype = pdfEngine.getR(doc, xobject, "Subtype").s
+          if (subtype == "Image") {
+            run.hasImages = true
+          } else if (subtype == "Form" && xobject.kind == "stream" && run.depth < 12) {
+            const saved = run.state
+            const matrix = pdfEngine.getR(doc, xobject, "Matrix")
+            if (matrix.kind == "array" && matrix.items.length == 6) {
+              run.state.ctm = multiply(run.state.ctm, [matrix.items[0].n, matrix.items[1].n, matrix.items[2].n, matrix.items[3].n, matrix.items[4].n, matrix.items[5].n])
+            }
+            const own = pdfEngine.getR(doc, xobject, "Resources")
+            const outerChunk = run.chunk
+            const outerCurrent = run.current
+            const outerStack = run.stack
+            run.chunk = freshChunk()
+            run.current = run.state
+            run.stack = []
+            resetLastChars(run)
+            run.depth += 1
+            interpret(run, doc, pdfEngine.decodeStream(doc, xobject), own.kind == "dict" ? own : resources)
+            flush(run)
+            run.depth -= 1
+            run.chunk = outerChunk
+            run.current = outerCurrent
+            run.stack = outerStack
+            run.state = saved
+          }
+        }
+      case "BI":
+        run.hasImages = true
+      case "ID":
+        skipInlineImage(lx)
+    }
+    args = []
+  }
+}
+
+function pageItems(mut doc: pdfEngine.Doc, page: pdfEngine.PObj, resources: pdfEngine.PObj, viewBox: float[]): Run fails pdfEngine.PdfError {
+  const contents = pdfEngine.getR(doc, page, "Contents")
+  let data = ""
+  if (contents.kind == "stream") {
+    data = pdfEngine.decodeStream(doc, contents)
+  } else if (contents.kind == "array") {
+    for (const part of contents.items) {
+      const stream = pdfEngine.resolve(doc, part)
+      if (stream.kind == "stream") {
+        data += pdfEngine.decodeStream(doc, stream)
+      }
+    }
+  }
+  let run: Run = { fonts: new Map(), items: [], chunk: freshChunk(), state: freshState(IDENTITY), stack: [], current: freshState(IDENTITY), lastChars: [" ", " "], lastPos: 0, viewBox, hasImages: false, depth: 0 }
+  interpret(run, doc, data, resources)
+  flush(run)
+  return run
+}
+
+type Row = { y: float, height: float, items: Item[] }
+
+function letters(text: string): int {
+  return regex.all(LETTER, text).length
+}
+
+function pageLines(items: Item[]): string {
+  let rows: Row[] = []
+  for (const item of items) {
+    if (item.str.trim() == "") {
+      continue
+    }
+    const y = item.transform[5]
+    const height = Math.max(1.0, item.height)
+    let found = -1
+    for (let r = 0; r < rows.length && found == -1; r += 1) {
+      if (absf(rows[r].y - y) <= Math.min(rows[r].height, height) * 0.3) {
+        found = r
+      }
+    }
+    if (found == -1) {
+      rows.push({ y, height, items: [item] })
+    } else {
+      rows[found].items.push(item)
+    }
+  }
+  rows.sort((a, b) => b.y > a.y ? 1 : b.y < a.y ? -1 : 0)
+  let lines: string[] = []
+  for (const row of rows) {
+    let balance = 0
+    for (const item of row.items) {
+      balance += item.dir == "rtl" ? letters(item.str) : 0 - letters(item.str)
+    }
+    const rtl = balance > 0
+    const ordered = row.items.sorted((a, b) => {
+      const d = (a.transform[4] - b.transform[4]) * (rtl ? -1.0 : 1.0)
+      return d > 0.0 ? 1 : d < 0.0 ? -1 : 0
+    })
+    let line = ""
+    let previous: Item | null = null
+    for (const item of ordered) {
+      if (previous != null) {
+        const gap = rtl ? previous.transform[4] - item.transform[4] - item.width : item.transform[4] - previous.transform[4] - previous.width
+        if (gap > row.height * 1.5) {
+          line += "\t"
+        } else if (gap > row.height * 0.15 && !line.endsWith(" ") && !item.str.startsWith(" ")) {
+          line += " "
+        }
+      }
+      line += item.str
+      previous = item
+    }
+    lines.push(line.trim())
+  }
+  return lines.join("\n")
+}

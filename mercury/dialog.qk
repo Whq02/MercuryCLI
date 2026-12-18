@@ -37,6 +37,7 @@ type Part =
     statesError?: bool,
   }
   | { kind: "image", media: string, data: string }
+  | { kind: "document", media: string, data: string }
 
 type Turn = {
   role: string,

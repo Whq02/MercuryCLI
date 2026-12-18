@@ -17,6 +17,8 @@ type Output =
   | { type: "image", base64: string, media: string, originalSize: int, caption: string, dimensions: imageResizer.ImageDimensions | null }
   | { type: "notebook", filePath: string, cells: NotebookCell[] }
   | { type: "file_unchanged", filePath: string, anchor: string }
+  | { type: "pdf", filePath: string, base64: string, originalSize: int }
+  | { type: "parts", filePath: string, originalSize: int, count: int, outputDir: string }
 
 function plain(): Shown {
   return { lineAnchors: false, outlineBody: null, resolvedName: "", preRendered: null, withoutProfileHint: false }

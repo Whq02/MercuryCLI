@@ -524,7 +524,7 @@ function parts(given: dialog.Part[], mut out: string[]) {
           out.push(",\"hooks\":")
           out.push(json.stringify(hooks))
         }
-      case "image":
+      case "image", "document":
         text("media", p.media, out)
         text("data", p.data, out)
     }

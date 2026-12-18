@@ -1,0 +1,127 @@
+function readPdfLane(resolvedPath: string, keyPath: string, input: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], seat: string, declared: fileReadLimits.FileReadingLimits, model: string): readSchema.Output uses files, shell, random fails textLane.Failed {
+  const pages = readSchema.selectedPages(input.pages)
+  const media = factsCapabilities.resolveModelMedia(model)
+  let document: pdfText.PdfTextDocument = { pageCount: 0, pages: [], metadata: new Map() }
+  try {
+    document = pdfText.extractPdfText(resolvedPath, mediaLimits.PDF_MAX_EXTRACT_SIZE)
+  } catch (e: pdfText.PdfTextRefusal) {
+    fail textLane.Failed { message: e.message }
+  }
+  const selection = pages == "" ? null : readValidate.parsePDFPageRange(pages)
+  if (selection != null && selection.firstPage > document.pageCount) {
+    fail textLane.Failed { message: prompts.pdfPageMissing(document.pageCount, selection.firstPage) }
+  }
+  if (pages == "" || !media.images) {
+    const first = selection == null ? 1 : selection.firstPage
+    const last = selection == null ? document.pageCount : selection.lastPage
+    let selected: pdfText.PdfTextPage[] = []
+    let readable = false
+    for (const page of document.pages) {
+      if (page.pageNumber >= first && page.pageNumber <= last) {
+        selected.push(page)
+        if (page.hasTextLayer) {
+          readable = true
+        }
+      }
+    }
+    let ocrFailure = ""
+    let bytes = ""
+    for (let i = 0; i < selected.length; i += 1) {
+      if (selected[i].hasTextLayer) {
+        continue
+      }
+      if (bytes == "") {
+        bytes = files.read(resolvedPath) catch {
+          fail textLane.Failed { message: prompts.lspNoSuchFile("open", resolvedPath) }
+        }
+      }
+      const read = ocr.recognisePdfPage(resolvedPath, bytes, selected[i].pageNumber)
+      if (read.ok) {
+        selected[i].text = ocr.renderOcr(read)
+        readable = true
+      } else {
+        selected[i].text = `[${read.message}]`
+        ocrFailure = read.message
+      }
+    }
+    if (readable) {
+      return richFormatLane.readRichFormatLane(resolvedPath, "", input, parsedRanges, seat, declared, { text: pdfText.renderPdfText({ ...document, pages: selected }, 1, document.pageCount), ownBytes: false })
+    }
+    if (!media.pdf && ocrFailure != "") {
+      let images = false
+      for (const page of selected) {
+        if (page.hasImages) {
+          images = true
+        }
+      }
+      fail textLane.Failed { message: prompts.pdfUnreadable(resolvedPath, images, ocrFailure) }
+    }
+  }
+  if (pages != "" && media.images) {
+    const range = readValidate.parsePDFPageRange(pages)
+    let extraction: pdf.PDFExtractPages = { filePath: resolvedPath, originalSize: 0, count: 0, outputDir: "" }
+    try {
+      extraction = pdf.extractPDFPages(resolvedPath, range == null ? 0 : range.firstPage, range == null || range.lastPage == 4611686018427387903 ? 0 : range.lastPage)
+    } catch (e: pdf.PDFError) {
+      fail textLane.Failed { message: e.message }
+    }
+    const outputDir = extraction.outputDir
+    let entries = pdf.pageImages(outputDir)
+    entries.sort()
+    let parts: dialog.Part[] = []
+    for (const name of entries) {
+      let pageBuffer = ""
+      try {
+        pageBuffer = files.read(`${outputDir}/${name}`)
+      } catch (e: files.NotFound | files.Denied) {
+        pdf.removePDFPages(outputDir)
+        fail textLane.Failed { message: prompts.lspNoSuchFile("open", `${outputDir}/${name}`) }
+      }
+      let resized: imageResizer.ResizeResult = { buffer: pageBuffer, mediaType: "jpeg", dimensions: null }
+      try {
+        resized = imageResizer.maybeResizeAndDownsampleImageBuffer(pageBuffer, pageBuffer.length, "jpeg", { model: model == "" ? null : model, imagesInRequest: 0, role: "tool-result" })
+      } catch (e: imageResizer.ImageResizeError) {
+        pdf.removePDFPages(outputDir)
+        fail textLane.Failed { message: e.message }
+      }
+      const words = readImage.recogniseImageCaption(pageBuffer)
+      if (words != "") {
+        parts.push({ kind: "text", id: "", text: `${resolvedPath}: ${name}\n${words}`, meta: true })
+      }
+      parts.push({ kind: "image", media: `image/${resized.mediaType}`, data: wirebase64.encode(httpwire.bytes(resized.buffer)) })
+    }
+    pdf.removePDFPages(outputDir)
+    if (!target.isRemotePath(keyPath)) {
+      nestedInstructions.trigger(seat, keyPath)
+    }
+    toolExecution.newMessages(seat, parts)
+    return { type: "parts", filePath: resolvedPath, originalSize: extraction.originalSize, count: entries.length, outputDir }
+  }
+  if (document.pageCount > namesRead.MAX_PDF_PAGES_PER_REQUEST) {
+    fail textLane.Failed { message: prompts.pdfTooManyPages(document.pageCount, namesRead.MAX_PDF_PAGES_PER_REQUEST) }
+  }
+  const stats = files.stat(resolvedPath) catch {
+    fail textLane.Failed { message: prompts.lspNoSuchFile("stat", resolvedPath) }
+  }
+  if (!media.pdf || stats.size > mediaLimits.PDF_TARGET_RAW_SIZE) {
+    try {
+      const probe = pdf.extractPDFPages(resolvedPath, 0, 0)
+      pdf.removePDFPages(probe.outputDir)
+    } catch (e: pdf.PDFError) {
+    }
+  }
+  if (!media.pdf) {
+    fail textLane.Failed { message: prompts.pdfWholeUnsupported(media.images, namesRead.MAX_PDF_PAGES_PER_REQUEST) }
+  }
+  let read: pdf.PdfFile = { filePath: resolvedPath, base64: "", originalSize: 0 }
+  try {
+    read = pdf.readPDF(resolvedPath)
+  } catch (e: pdf.PDFError) {
+    fail textLane.Failed { message: e.message }
+  }
+  if (!target.isRemotePath(keyPath)) {
+    nestedInstructions.trigger(seat, keyPath)
+  }
+  toolExecution.newMessages(seat, [{ kind: "document", media: "application/pdf", data: read.base64 }])
+  return { type: "pdf", filePath: read.filePath, base64: read.base64, originalSize: read.originalSize }
+}

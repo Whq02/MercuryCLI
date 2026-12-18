@@ -1,0 +1,818 @@
+type PdfError = { message: string }
+
+type PObj = { kind: "null" | "bool" | "num" | "str" | "name" | "array" | "dict" | "ref" | "stream" | "op", b: bool, n: float, s: string, items: PObj[], dict: Map<string, PObj>, num: int, gen: int, data: string }
+
+type XEntry = { kind: "offset" | "compressed", offset: int, stream: int, index: int }
+
+type Doc = { bytes: string, xref: Map<int, XEntry>, trailer: Map<string, PObj>, cache: Map<int, PObj> }
+
+type Lexer = { data: string, at: int }
+
+const DAMAGED = "The PDF cross-reference table is damaged."
+
+function pnull(): PObj {
+  return { kind: "null", b: false, n: 0.0, s: "", items: [], dict: new Map(), num: 0, gen: 0, data: "" }
+}
+
+function pnum(n: float): PObj {
+  return { ...pnull(), kind: "num", n }
+}
+
+function pstr(kind: "str" | "name" | "op", s: string): PObj {
+  return { ...pnull(), kind, s }
+}
+
+function white(c: int): bool {
+  return c == 32 || c == 10 || c == 13 || c == 9 || c == 12 || c == 0
+}
+
+function delimiter(c: int): bool {
+  return c == 40 || c == 41 || c == 60 || c == 62 || c == 91 || c == 93 || c == 123 || c == 125 || c == 47 || c == 37
+}
+
+function skipSpace(mut lx: Lexer) {
+  while (lx.at < lx.data.length) {
+    const c = lx.data.charCodeAt(lx.at)
+    if (white(c)) {
+      lx.at += 1
+    } else if (c == 37) {
+      while (lx.at < lx.data.length && lx.data.charCodeAt(lx.at) != 10 && lx.data.charCodeAt(lx.at) != 13) {
+        lx.at += 1
+      }
+    } else {
+      return
+    }
+  }
+}
+
+function hexValue(c: int): int {
+  if (c >= 48 && c <= 57) {
+    return c - 48
+  }
+  if (c >= 65 && c <= 70) {
+    return c - 55
+  }
+  if (c >= 97 && c <= 102) {
+    return c - 87
+  }
+  return -1
+}
+
+function readLiteral(mut lx: Lexer): string {
+  let out: int[] = []
+  let depth = 1
+  lx.at += 1
+  const d = lx.data
+  while (lx.at < d.length) {
+    const c = d.charCodeAt(lx.at)
+    lx.at += 1
+    if (c == 40) {
+      depth += 1
+      out.push(c)
+    } else if (c == 41) {
+      depth -= 1
+      if (depth == 0) {
+        break
+      }
+      out.push(c)
+    } else if (c == 92) {
+      if (lx.at >= d.length) {
+        break
+      }
+      const e = d.charCodeAt(lx.at)
+      lx.at += 1
+      if (e == 110) {
+        out.push(10)
+      } else if (e == 114) {
+        out.push(13)
+      } else if (e == 116) {
+        out.push(9)
+      } else if (e == 98) {
+        out.push(8)
+      } else if (e == 102) {
+        out.push(12)
+      } else if (e >= 48 && e <= 55) {
+        let v = e - 48
+        for (let k = 0; k < 2 && lx.at < d.length; k += 1) {
+          const o = d.charCodeAt(lx.at)
+          if (o < 48 || o > 55) {
+            break
+          }
+          v = v * 8 + (o - 48)
+          lx.at += 1
+        }
+        out.push(v & 255)
+      } else if (e == 13) {
+        if (lx.at < d.length && d.charCodeAt(lx.at) == 10) {
+          lx.at += 1
+        }
+      } else if (e != 10) {
+        out.push(e)
+      }
+    } else {
+      out.push(c)
+    }
+  }
+  return bytesText(out)
+}
+
+function bytesText(bytes: int[]): string {
+  let parts: string[] = []
+  let at = 0
+  while (at < bytes.length) {
+    const end = math.min(bytes.length, at + 4096)
+    parts.push(String.fromCharCode(...bytes.slice(at, end)))
+    at = end
+  }
+  return parts.join("")
+}
+
+function readHex(mut lx: Lexer): string {
+  lx.at += 1
+  let out: int[] = []
+  let high = -1
+  const d = lx.data
+  while (lx.at < d.length) {
+    const c = d.charCodeAt(lx.at)
+    lx.at += 1
+    if (c == 62) {
+      break
+    }
+    const v = hexValue(c)
+    if (v < 0) {
+      continue
+    }
+    if (high < 0) {
+      high = v
+    } else {
+      out.push(high * 16 + v)
+      high = -1
+    }
+  }
+  if (high >= 0) {
+    out.push(high * 16)
+  }
+  return bytesText(out)
+}
+
+function readName(mut lx: Lexer): string {
+  lx.at += 1
+  let out = ""
+  const d = lx.data
+  while (lx.at < d.length) {
+    const c = d.charCodeAt(lx.at)
+    if (white(c) || delimiter(c)) {
+      break
+    }
+    if (c == 35 && lx.at + 2 < d.length && hexValue(d.charCodeAt(lx.at + 1)) >= 0 && hexValue(d.charCodeAt(lx.at + 2)) >= 0) {
+      out += String.fromCharCode(hexValue(d.charCodeAt(lx.at + 1)) * 16 + hexValue(d.charCodeAt(lx.at + 2)))
+      lx.at += 3
+      continue
+    }
+    out += d[lx.at]
+    lx.at += 1
+  }
+  return out
+}
+
+function readToken(mut lx: Lexer): string {
+  const start = lx.at
+  while (lx.at < lx.data.length) {
+    const c = lx.data.charCodeAt(lx.at)
+    if (white(c) || delimiter(c)) {
+      break
+    }
+    lx.at += 1
+  }
+  if (lx.at == start) {
+    lx.at += 1
+  }
+  return lx.data.slice(start, lx.at)
+}
+
+function numeric(token: string): bool {
+  if (token == "") {
+    return false
+  }
+  let digits = 0
+  for (let i = 0; i < token.length; i += 1) {
+    const c = token.charCodeAt(i)
+    if (c >= 48 && c <= 57) {
+      digits += 1
+    } else if (!(c == 46 || ((c == 45 || c == 43) && i == 0))) {
+      return false
+    }
+  }
+  return digits > 0
+}
+
+function numberOf(token: string): float {
+  const f = float(token)
+  return f ?? 0.0
+}
+
+function wholeOf(token: string): int {
+  return int(token) ?? 0
+}
+
+function readObject(mut lx: Lexer, depth: int): PObj fails PdfError {
+  if (depth > 64) {
+    fail PdfError { message: DAMAGED }
+  }
+  skipSpace(lx)
+  if (lx.at >= lx.data.length) {
+    fail PdfError { message: DAMAGED }
+  }
+  const c = lx.data.charCodeAt(lx.at)
+  if (c == 40) {
+    return pstr("str", readLiteral(lx))
+  }
+  if (c == 60) {
+    if (lx.at + 1 < lx.data.length && lx.data.charCodeAt(lx.at + 1) == 60) {
+      lx.at += 2
+      let dict: Map<string, PObj> = new Map()
+      while (true) {
+        skipSpace(lx)
+        if (lx.at >= lx.data.length) {
+          fail PdfError { message: DAMAGED }
+        }
+        if (lx.data.charCodeAt(lx.at) == 62) {
+          lx.at += 2
+          break
+        }
+        if (lx.data.charCodeAt(lx.at) != 47) {
+          readObject(lx, depth + 1)
+          continue
+        }
+        const key = readName(lx)
+        dict.set(key, readObject(lx, depth + 1))
+      }
+      return { ...pnull(), kind: "dict", dict }
+    }
+    return pstr("str", readHex(lx))
+  }
+  if (c == 91) {
+    lx.at += 1
+    let items: PObj[] = []
+    while (true) {
+      skipSpace(lx)
+      if (lx.at >= lx.data.length) {
+        fail PdfError { message: DAMAGED }
+      }
+      if (lx.data.charCodeAt(lx.at) == 93) {
+        lx.at += 1
+        break
+      }
+      items.push(readObject(lx, depth + 1))
+    }
+    return { ...pnull(), kind: "array", items }
+  }
+  if (c == 47) {
+    return pstr("name", readName(lx))
+  }
+  const token = readToken(lx)
+  if (numeric(token)) {
+    const save = lx.at
+    if (!token.includes(".") && !token.startsWith("-") && !token.startsWith("+")) {
+      skipSpace(lx)
+      const genStart = lx.at
+      const gen = readToken(lx)
+      if (numeric(gen) && !gen.includes(".")) {
+        skipSpace(lx)
+        if (lx.at < lx.data.length && lx.data.charCodeAt(lx.at) == 82 && (lx.at + 1 >= lx.data.length || white(lx.data.charCodeAt(lx.at + 1)) || delimiter(lx.data.charCodeAt(lx.at + 1)))) {
+          lx.at += 1
+          return { ...pnull(), kind: "ref", num: wholeOf(token), gen: wholeOf(gen) }
+        }
+      }
+      lx.at = genStart
+      lx.at = save
+    }
+    return pnum(numberOf(token))
+  }
+  if (token == "true" || token == "false") {
+    return { ...pnull(), kind: "bool", b: token == "true" }
+  }
+  if (token == "null") {
+    return pnull()
+  }
+  return pstr("op", token)
+}
+
+function get(o: PObj, key: string): PObj {
+  return o.dict.get(key) ?? pnull()
+}
+
+function resolve(mut doc: Doc, o: PObj): PObj fails PdfError {
+  let current = o
+  let hops = 0
+  while (current.kind == "ref" && hops < 32) {
+    current = fetch(doc, current.num)
+    hops += 1
+  }
+  return current
+}
+
+function getR(mut doc: Doc, o: PObj, key: string): PObj fails PdfError {
+  return resolve(doc, get(o, key))
+}
+
+function findEndstream(bytes: string, from: int): int {
+  return bytes.indexOf("endstream", from)
+}
+
+function parseIndirect(mut doc: Doc, offset: int, expected: int): PObj fails PdfError {
+  let lx: Lexer = { data: doc.bytes, at: offset }
+  skipSpace(lx)
+  const num = readToken(lx)
+  skipSpace(lx)
+  readToken(lx)
+  skipSpace(lx)
+  const keyword = readToken(lx)
+  if (!numeric(num) || wholeOf(num) != expected || keyword != "obj") {
+    fail PdfError { message: DAMAGED }
+  }
+  const value = readObject(lx, 0)
+  skipSpace(lx)
+  if (value.kind == "dict" && doc.bytes.startsWith("stream", lx.at)) {
+    let start = lx.at + 6
+    if (start < doc.bytes.length && doc.bytes.charCodeAt(start) == 13) {
+      start += 1
+    }
+    if (start < doc.bytes.length && doc.bytes.charCodeAt(start) == 10) {
+      start += 1
+    }
+    let length = -1
+    const lengthObj = get(value, "Length")
+    if (lengthObj.kind == "num") {
+      length = Math.trunc(lengthObj.n)
+    } else if (lengthObj.kind == "ref" && lengthObj.num != expected) {
+      const resolved = resolve(doc, lengthObj)
+      if (resolved.kind == "num") {
+        length = Math.trunc(resolved.n)
+      }
+    }
+    let end = start + length
+    const near = length >= 0 && end <= doc.bytes.length ? doc.bytes.slice(end, math.min(doc.bytes.length, end + 32)) : ""
+    if (length < 0 || !near.trimStart().startsWith("endstream")) {
+      const found = findEndstream(doc.bytes, start)
+      if (found < 0) {
+        fail PdfError { message: DAMAGED }
+      }
+      end = found
+      while (end > start && (doc.bytes.charCodeAt(end - 1) == 10 || doc.bytes.charCodeAt(end - 1) == 13)) {
+        end -= 1
+      }
+    }
+    return { ...value, kind: "stream", data: doc.bytes.slice(start, end) }
+  }
+  return value
+}
+
+function fetch(mut doc: Doc, num: int): PObj fails PdfError {
+  const known = doc.cache.get(num)
+  if (known != null) {
+    return known
+  }
+  const entry = doc.xref.get(num)
+  if (entry == null) {
+    return pnull()
+  }
+  let value = pnull()
+  if (entry.kind == "offset") {
+    if (entry.offset <= 0 || entry.offset >= doc.bytes.length) {
+      fail PdfError { message: DAMAGED }
+    }
+    value = parseIndirect(doc, entry.offset, num)
+  } else {
+    value = fromObjectStream(doc, entry.stream, entry.index, num)
+  }
+  doc.cache.set(num, value)
+  return value
+}
+
+function fromObjectStream(mut doc: Doc, streamNum: int, index: int, num: int): PObj fails PdfError {
+  const stream = fetch(doc, streamNum)
+  if (stream.kind != "stream") {
+    fail PdfError { message: DAMAGED }
+  }
+  const data = decodeStream(doc, stream)
+  const n = Math.trunc(getR(doc, stream, "N").n)
+  const first = Math.trunc(getR(doc, stream, "First").n)
+  let lx: Lexer = { data, at: 0 }
+  let offsets: int[] = []
+  let numbers: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    skipSpace(lx)
+    numbers.push(wholeOf(readToken(lx)))
+    skipSpace(lx)
+    offsets.push(wholeOf(readToken(lx)))
+  }
+  if (index < 0 || index >= n || numbers[index] != num) {
+    for (let i = 0; i < n; i += 1) {
+      if (numbers[i] == num) {
+        let at: Lexer = { data, at: first + offsets[i] }
+        return readObject(at, 0)
+      }
+    }
+    fail PdfError { message: DAMAGED }
+  }
+  let at: Lexer = { data, at: first + offsets[index] }
+  return readObject(at, 0)
+}
+
+function names(o: PObj): string[] {
+  if (o.kind == "name") {
+    return [o.s]
+  }
+  let out: string[] = []
+  if (o.kind == "array") {
+    for (const item of o.items) {
+      if (item.kind == "name") {
+        out.push(item.s)
+      }
+    }
+  }
+  return out
+}
+
+function flate(data: string): string fails PdfError {
+  try {
+    return zlib.inflate(data)
+  } catch (e: zlib.BadData) {
+  }
+  try {
+    return zlib.inflateRaw(data.slice(2))
+  } catch (e: zlib.BadData) {
+    fail PdfError { message: prompts.PDF_BAD_STREAM }
+  }
+}
+
+function asciiHex(data: string): string {
+  let out: int[] = []
+  let high = -1
+  for (let i = 0; i < data.length; i += 1) {
+    const c = data.charCodeAt(i)
+    if (c == 62) {
+      break
+    }
+    const v = hexValue(c)
+    if (v < 0) {
+      continue
+    }
+    if (high < 0) {
+      high = v
+    } else {
+      out.push(high * 16 + v)
+      high = -1
+    }
+  }
+  if (high >= 0) {
+    out.push(high * 16)
+  }
+  return bytesText(out)
+}
+
+function ascii85(data: string): string {
+  let out: int[] = []
+  let group: int[] = []
+  let i = data.startsWith("<~") ? 2 : 0
+  while (i < data.length) {
+    const c = data.charCodeAt(i)
+    i += 1
+    if (c == 126) {
+      break
+    }
+    if (white(c)) {
+      continue
+    }
+    if (c == 122 && group.length == 0) {
+      out.push(0)
+      out.push(0)
+      out.push(0)
+      out.push(0)
+      continue
+    }
+    if (c < 33 || c > 117) {
+      continue
+    }
+    group.push(c - 33)
+    if (group.length == 5) {
+      let v = 0
+      for (const g of group) {
+        v = v * 85 + g
+      }
+      out.push((v >> 24) & 255)
+      out.push((v >> 16) & 255)
+      out.push((v >> 8) & 255)
+      out.push(v & 255)
+      group = []
+    }
+  }
+  if (group.length > 1) {
+    const kept = group.length - 1
+    while (group.length < 5) {
+      group.push(84)
+    }
+    let v = 0
+    for (const g of group) {
+      v = v * 85 + g
+    }
+    for (let k = 0; k < kept; k += 1) {
+      out.push((v >> (24 - 8 * k)) & 255)
+    }
+  }
+  return bytesText(out)
+}
+
+function lzw(data: string, early: int): string {
+  let out: int[] = []
+  let table: int[][] = []
+  for (let i = 0; i < 256; i += 1) {
+    table.push([i])
+  }
+  table.push([])
+  table.push([])
+  let bits = 9
+  let buffer = 0
+  let count = 0
+  let previous: int[] = []
+  for (let i = 0; i < data.length; i += 1) {
+    buffer = (buffer << 8) | data.charCodeAt(i)
+    count += 8
+    while (count >= bits) {
+      const code = (buffer >> (count - bits)) & ((1 << bits) - 1)
+      count -= bits
+      if (code == 256) {
+        table = table.slice(0, 258)
+        bits = 9
+        previous = []
+        continue
+      }
+      if (code == 257) {
+        return bytesText(out)
+      }
+      let entry: int[] = []
+      if (code < table.length) {
+        entry = table[code]
+      } else if (previous.length > 0) {
+        entry = previous.concat([previous[0]])
+      } else {
+        return bytesText(out)
+      }
+      out = out.concat(entry)
+      if (previous.length > 0) {
+        table.push(previous.concat([entry[0]]))
+      }
+      previous = entry
+      if (table.length + early >= (1 << bits) && bits < 12) {
+        bits += 1
+      }
+    }
+    buffer = buffer & 65535
+  }
+  return bytesText(out)
+}
+
+function runLength(data: string): string {
+  let out = ""
+  let i = 0
+  while (i < data.length) {
+    const n = data.charCodeAt(i)
+    i += 1
+    if (n == 128) {
+      break
+    }
+    if (n < 128) {
+      out += data.slice(i, i + n + 1)
+      i += n + 1
+    } else if (i < data.length) {
+      out += repeat(data[i], 257 - n).join("")
+      i += 1
+    }
+  }
+  return out
+}
+
+function paeth(a: int, b: int, c: int): int {
+  const p = a + b - c
+  const pa = p > a ? p - a : a - p
+  const pb = p > b ? p - b : b - p
+  const pc = p > c ? p - c : c - p
+  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c
+}
+
+function predicted(data: string, params: PObj): string {
+  const predictor = params.kind == "dict" ? Math.trunc(get(params, "Predictor").n) : 1
+  if (predictor < 2) {
+    return data
+  }
+  const colors = math.max(1, params.dict.has("Colors") ? Math.trunc(get(params, "Colors").n) : 1)
+  const bpc = math.max(1, params.dict.has("BitsPerComponent") ? Math.trunc(get(params, "BitsPerComponent").n) : 8)
+  const columns = math.max(1, params.dict.has("Columns") ? Math.trunc(get(params, "Columns").n) : 1)
+  const bpp = math.max(1, (colors * bpc + 7) / 8)
+  const rowBytes = (colors * bpc * columns + 7) / 8
+  let out: int[] = []
+  if (predictor == 2) {
+    let i = 0
+    while (i < data.length) {
+      const row = data.slice(i, i + rowBytes)
+      let line: int[] = []
+      for (let k = 0; k < row.length; k += 1) {
+        const left = k >= bpp ? line[k - bpp] : 0
+        line.push((row.charCodeAt(k) + left) & 255)
+      }
+      out = out.concat(line)
+      i += rowBytes
+    }
+    return bytesText(out)
+  }
+  let prior = repeat(0, rowBytes)
+  let i = 0
+  while (i < data.length) {
+    const kind = data.charCodeAt(i)
+    i += 1
+    let line = repeat(0, rowBytes)
+    for (let k = 0; k < rowBytes && i + k < data.length; k += 1) {
+      const raw = data.charCodeAt(i + k)
+      const left = k >= bpp ? line[k - bpp] : 0
+      const up = prior[k]
+      const upLeft = k >= bpp ? prior[k - bpp] : 0
+      let v = raw
+      if (kind == 1) {
+        v = raw + left
+      } else if (kind == 2) {
+        v = raw + up
+      } else if (kind == 3) {
+        v = raw + ((left + up) >> 1)
+      } else if (kind == 4) {
+        v = raw + paeth(left, up, upLeft)
+      }
+      line[k] = v & 255
+    }
+    out = out.concat(line)
+    prior = line
+    i += rowBytes
+  }
+  return bytesText(out)
+}
+
+function decodeStream(mut doc: Doc, stream: PObj): string fails PdfError {
+  let data = stream.data
+  const filters = names(getR(doc, stream, "Filter"))
+  const paramsObj = getR(doc, stream, "DecodeParms")
+  for (let i = 0; i < filters.length; i += 1) {
+    let params = paramsObj
+    if (paramsObj.kind == "array") {
+      params = i < paramsObj.items.length ? resolve(doc, paramsObj.items[i]) : pnull()
+    }
+    switch (filters[i]) {
+      case "FlateDecode", "Fl":
+        data = predicted(flate(data), params)
+      case "ASCIIHexDecode", "AHx":
+        data = asciiHex(data)
+      case "ASCII85Decode", "A85":
+        data = ascii85(data)
+      case "LZWDecode", "LZW":
+        data = predicted(lzw(data, params.kind == "dict" && params.dict.has("EarlyChange") ? Math.trunc(get(params, "EarlyChange").n) : 1), params)
+      case "RunLengthDecode", "RL":
+        data = runLength(data)
+      default:
+        return data
+    }
+  }
+  return data
+}
+
+function xrefTable(mut doc: Doc, at: int): Map<string, PObj> fails PdfError {
+  let lx: Lexer = { data: doc.bytes, at: at + 4 }
+  while (true) {
+    skipSpace(lx)
+    if (doc.bytes.startsWith("trailer", lx.at)) {
+      lx.at += 7
+      break
+    }
+    const first = readToken(lx)
+    skipSpace(lx)
+    const count = readToken(lx)
+    if (!numeric(first) || !numeric(count)) {
+      fail PdfError { message: DAMAGED }
+    }
+    const start = wholeOf(first)
+    const n = wholeOf(count)
+    for (let i = 0; i < n; i += 1) {
+      skipSpace(lx)
+      const offset = readToken(lx)
+      skipSpace(lx)
+      readToken(lx)
+      skipSpace(lx)
+      const kind = readToken(lx)
+      if (!numeric(offset) || (kind != "n" && kind != "f")) {
+        fail PdfError { message: DAMAGED }
+      }
+      if (kind == "n" && !doc.xref.has(start + i)) {
+        doc.xref.set(start + i, { kind: "offset", offset: wholeOf(offset), stream: 0, index: 0 })
+      }
+    }
+  }
+  const trailer = readObject(lx, 0)
+  if (trailer.kind != "dict") {
+    fail PdfError { message: DAMAGED }
+  }
+  const hybrid = get(trailer, "XRefStm")
+  if (hybrid.kind == "num") {
+    xrefStream(doc, Math.trunc(hybrid.n))
+  }
+  return trailer.dict
+}
+
+function field(data: string, at: int, width: int): int {
+  let v = 0
+  for (let k = 0; k < width; k += 1) {
+    v = v * 256 + data.charCodeAt(at + k)
+  }
+  return v
+}
+
+function xrefStream(mut doc: Doc, at: int): Map<string, PObj> fails PdfError {
+  let lx: Lexer = { data: doc.bytes, at }
+  skipSpace(lx)
+  const num = wholeOf(readToken(lx))
+  const stream = parseIndirect(doc, at, num)
+  if (stream.kind != "stream" || get(stream, "Type").s != "XRef") {
+    fail PdfError { message: DAMAGED }
+  }
+  const data = decodeStream(doc, stream)
+  const w = get(stream, "W").items
+  if (w.length < 3) {
+    fail PdfError { message: DAMAGED }
+  }
+  const w0 = Math.trunc(w[0].n)
+  const w1 = Math.trunc(w[1].n)
+  const w2 = Math.trunc(w[2].n)
+  const size = Math.trunc(get(stream, "Size").n)
+  let index: int[] = [0, size]
+  const given = get(stream, "Index")
+  if (given.kind == "array") {
+    index = []
+    for (const item of given.items) {
+      index.push(Math.trunc(item.n))
+    }
+  }
+  let pos = 0
+  const row = w0 + w1 + w2
+  for (let k = 0; k + 1 < index.length; k += 2) {
+    for (let i = 0; i < index[k + 1]; i += 1) {
+      if (pos + row > data.length) {
+        break
+      }
+      const kind = w0 == 0 ? 1 : field(data, pos, w0)
+      const a = field(data, pos + w0, w1)
+      const b = field(data, pos + w0 + w1, w2)
+      pos += row
+      const objNum = index[k] + i
+      if (doc.xref.has(objNum)) {
+        continue
+      }
+      if (kind == 1) {
+        doc.xref.set(objNum, { kind: "offset", offset: a, stream: 0, index: 0 })
+      } else if (kind == 2) {
+        doc.xref.set(objNum, { kind: "compressed", offset: 0, stream: a, index: b })
+      }
+    }
+  }
+  return stream.dict
+}
+
+function openDocument(bytes: string): Doc fails PdfError {
+  let doc: Doc = { bytes, xref: new Map(), trailer: new Map(), cache: new Map() }
+  const marker = bytes.lastIndexOf("startxref")
+  if (marker < 0) {
+    fail PdfError { message: DAMAGED }
+  }
+  let lx: Lexer = { data: bytes, at: marker + 9 }
+  skipSpace(lx)
+  let at = wholeOf(readToken(lx))
+  let seen: int[] = []
+  let first = true
+  while (at > 0 && at < bytes.length && !seen.includes(at)) {
+    seen.push(at)
+    let probe: Lexer = { data: bytes, at }
+    skipSpace(probe)
+    let trailer: Map<string, PObj> = new Map()
+    if (bytes.startsWith("xref", probe.at)) {
+      trailer = xrefTable(doc, probe.at)
+    } else {
+      trailer = xrefStream(doc, probe.at)
+    }
+    if (first) {
+      doc.trailer = trailer
+      first = false
+    }
+    const prev = trailer.get("Prev")
+    at = prev != null && prev.kind == "num" ? Math.trunc(prev.n) : 0
+  }
+  if (first || !doc.trailer.has("Root")) {
+    fail PdfError { message: DAMAGED }
+  }
+  return doc
+}

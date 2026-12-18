@@ -37,12 +37,16 @@ function textBlock(text: string): json.Value {
 }
 
 function imageBlock(media: string, data: string): json.Value {
+  return mediaBlock("image", media, data)
+}
+
+function mediaBlock(kind: string, media: string, data: string): json.Value {
   let source: Map<string, json.Value> = new Map()
   source.set("type", "base64")
   source.set("media_type", media)
   source.set("data", data)
   let block: Map<string, json.Value> = new Map()
-  block.set("type", "image")
+  block.set("type", kind)
   block.set("source", value(source))
   return value(block)
 }
@@ -331,6 +335,8 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       }
     } else if (part.kind == "image") {
       blocks.push(imageBlock(part.media, part.data))
+    } else if (part.kind == "document") {
+      blocks.push(mediaBlock("document", part.media, part.data))
     } else if (part.kind == "result") {
       said(chain, at, blocks, out, turn.origin, id)
       blocks = []
@@ -511,6 +517,9 @@ function partsOf(row: Map<string, json.Value>): dialog.Part[] {
     } else if (kind == "image") {
       const source = entryCodec.object(b.get("source")) ?? new Map()
       parts.push({ kind: "image", media: rowGraph.str(source.get("media_type")), data: rowGraph.str(source.get("data")) })
+    } else if (kind == "document") {
+      const source = entryCodec.object(b.get("source")) ?? new Map()
+      parts.push({ kind: "document", media: rowGraph.str(source.get("media_type")), data: rowGraph.str(source.get("data")) })
     }
   }
   return parts

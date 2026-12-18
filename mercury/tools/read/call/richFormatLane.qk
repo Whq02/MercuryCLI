@@ -108,7 +108,5 @@ function renderTarget(resolvedContainerPath: string, rich: sqliteTargetPreview.P
     return { text: documentText.extractDocumentText(resolvedContainerPath), ownBytes: false }
   } catch (e: documentText.DocumentRefusal) {
     fail textLane.Failed { message: e.message }
-  } catch (e: documentText.NotYet) {
-    fail textLane.Failed { message: prompts.notBuiltYet(e.asked) }
   }
 }

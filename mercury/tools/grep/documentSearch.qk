@@ -80,7 +80,7 @@ function searchDocuments(root: string, args: string[], pattern: string, director
   for (const path of candidates.slice(0, MAX_DOCUMENTS)) {
     try {
       documentText.extractDocumentText(path)
-    } catch (e: documentText.NotYet | documentText.DocumentRefusal) {
+    } catch (e: documentText.DocumentRefusal) {
       skipped += 1
     }
   }

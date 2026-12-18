@@ -1,0 +1,448 @@
+type Glyph = { unicode: string, width: float, vertical: float, code: int }
+
+type Range = { low: int, high: int, bytes: int }
+
+type Font = { name: string, vertical: bool, composite: bool, isType3: bool, matrix: float[], bbox: float[], toUnicode: Map<int, string>, widths: Map<int, float>, defaultWidth: float, verticalWidths: Map<int, float>, defaultVertical: float, metricsOnly: bool, encoding: string[], codespace: Range[], cidOf: Map<int, int>, standard: string }
+
+type Tables = { glyphs: Map<string, int>, metrics: Map<string, Map<string, int>>, fixed: Map<string, int>, stdNames: Map<string, string>, serif: string[] }
+
+let loadedTables: Tables | null = null
+
+door function tables(): Tables {
+  const known = loadedTables
+  if (known != null) {
+    return known
+  }
+  let glyphs: Map<string, int> = new Map()
+  for (const line of pdfTables.GLYPH_LIST.split("\n")) {
+    const space = line.indexOf(" ")
+    glyphs.set(line.slice(0, space), int(line.slice(space + 1), 16) ?? 0)
+  }
+  let metrics: Map<string, Map<string, int>> = new Map()
+  let fixed: Map<string, int> = new Map()
+  for (const line of pdfTables.STANDARD_METRICS.split("\n")) {
+    const space = line.indexOf(" ")
+    const font = line.slice(0, space)
+    const rest = line.slice(space + 1)
+    if (rest.startsWith("* ")) {
+      fixed.set(font, int(rest.slice(2)) ?? 0)
+      continue
+    }
+    let widths: Map<string, int> = new Map()
+    for (const pair of rest.split(",")) {
+      const eq = pair.lastIndexOf("=")
+      widths.set(pair.slice(0, eq), int(pair.slice(eq + 1)) ?? 0)
+    }
+    metrics.set(font, widths)
+  }
+  let stdNames: Map<string, string> = new Map()
+  for (const source of [pdfTables.STD_FONT_MAP, pdfTables.NON_STD_FONT_MAP]) {
+    for (const line of source.split("\n")) {
+      const space = line.indexOf(" ")
+      stdNames.set(line.slice(0, space), line.slice(space + 1))
+    }
+  }
+  const made: Tables = { glyphs, metrics, fixed, stdNames, serif: pdfTables.SERIF_FONTS.split("\n") }
+  loadedTables = made
+  return made
+}
+
+function encodingNamed(name: string): string[] {
+  switch (name) {
+    case "WinAnsiEncoding":
+      return pdfTables.WIN_ANSI_ENCODING.split(" ")
+    case "MacRomanEncoding":
+      return pdfTables.MAC_ROMAN_ENCODING.split(" ")
+    case "MacExpertEncoding":
+      return pdfTables.MAC_EXPERT_ENCODING.split(" ")
+    case "SymbolSetEncoding":
+      return pdfTables.SYMBOL_SET_ENCODING.split(" ")
+    case "ZapfDingbatsEncoding":
+      return pdfTables.ZAPF_DINGBATS_ENCODING.split(" ")
+  }
+  return pdfTables.STANDARD_ENCODING.split(" ")
+}
+
+function unicodeForGlyph(name: string, glyphs: Map<string, int>): int {
+  const known = glyphs.get(name)
+  if (known != null) {
+    return known
+  }
+  if (name == "" || name[0] != "u") {
+    return -1
+  }
+  let hex = ""
+  if (name.length == 7 && name[1] == "n" && name[2] == "i") {
+    hex = name.slice(3)
+  } else if (name.length >= 5 && name.length <= 7) {
+    hex = name.slice(1)
+  } else {
+    return -1
+  }
+  if (hex != hex.toUpperCase()) {
+    return -1
+  }
+  return int(hex, 16) ?? -1
+}
+
+function utf16be(bytes: string): string {
+  let out = ""
+  let i = 0
+  while (i + 1 < bytes.length) {
+    const unit = bytes.charCodeAt(i) * 256 + bytes.charCodeAt(i + 1)
+    i += 2
+    if (unit >= 55296 && unit <= 56319 && i + 1 < bytes.length) {
+      const low = bytes.charCodeAt(i) * 256 + bytes.charCodeAt(i + 1)
+      if (low >= 56320 && low <= 57343) {
+        out += String.fromCodePoint(65536 + ((unit - 55296) << 10) + (low - 56320))
+        i += 2
+        continue
+      }
+    }
+    out += String.fromCodePoint(unit >= 55296 && unit <= 57343 ? 65533 : unit)
+  }
+  return out
+}
+
+function codeOf(bytes: string): int {
+  let v = 0
+  for (let i = 0; i < bytes.length; i += 1) {
+    v = v * 256 + bytes.charCodeAt(i)
+  }
+  return v
+}
+
+type CMap = { toUnicode: Map<int, string>, codespace: Range[], cids: Map<int, int> }
+
+function parseCMap(data: string): CMap {
+  let out: CMap = { toUnicode: new Map(), codespace: [], cids: new Map() }
+  let lx: pdfEngine.Lexer = { data, at: 0 }
+  let operands: pdfEngine.PObj[] = []
+  while (lx.at < data.length) {
+    pdfEngine.skipSpace(lx)
+    if (lx.at >= data.length) {
+      break
+    }
+    const value = pdfEngine.readObject(lx, 0) catch {
+      break
+    }
+    if (value.kind != "op") {
+      operands.push(value)
+      continue
+    }
+    switch (value.s) {
+      case "endcodespacerange": {
+        for (let i = 0; i + 1 < operands.length; i += 2) {
+          const low = operands[i].s
+          out.codespace.push({ low: codeOf(low), high: codeOf(operands[i + 1].s), bytes: math.max(1, low.length) })
+        }
+      }
+      case "endbfchar": {
+        for (let i = 0; i + 1 < operands.length; i += 2) {
+          const dst = operands[i + 1]
+          out.toUnicode.set(codeOf(operands[i].s), dst.kind == "name" ? namedUnicode(dst.s) : utf16be(dst.s))
+        }
+      }
+      case "endbfrange": {
+        for (let i = 0; i + 2 < operands.length; i += 3) {
+          const low = codeOf(operands[i].s)
+          const high = codeOf(operands[i + 1].s)
+          const dst = operands[i + 2]
+          if (high - low > 65535) {
+            continue
+          }
+          if (dst.kind == "array") {
+            for (let k = 0; k < dst.items.length && low + k <= high; k += 1) {
+              out.toUnicode.set(low + k, utf16be(dst.items[k].s))
+            }
+          } else {
+            const base = dst.s
+            for (let code = low; code <= high; code += 1) {
+              if (base.length == 0) {
+                break
+              }
+              const last = base.charCodeAt(base.length - 1) + (code - low)
+              let text = base.slice(0, base.length - 1) + String.fromCharCode(last & 255)
+              if (last > 255 && base.length >= 2) {
+                const carry = base.charCodeAt(base.length - 2) + (last >> 8)
+                text = base.slice(0, base.length - 2) + String.fromCharCode(carry & 255) + String.fromCharCode(last & 255)
+              }
+              out.toUnicode.set(code, utf16be(text))
+            }
+          }
+        }
+      }
+      case "endcidchar": {
+        for (let i = 0; i + 1 < operands.length; i += 2) {
+          out.cids.set(codeOf(operands[i].s), Math.trunc(operands[i + 1].n))
+        }
+      }
+      case "endcidrange": {
+        for (let i = 0; i + 2 < operands.length; i += 3) {
+          const low = codeOf(operands[i].s)
+          const high = codeOf(operands[i + 1].s)
+          const cid = Math.trunc(operands[i + 2].n)
+          if (high - low > 65535) {
+            continue
+          }
+          for (let code = low; code <= high; code += 1) {
+            out.cids.set(code, cid + code - low)
+          }
+        }
+      }
+    }
+    operands = []
+  }
+  return out
+}
+
+function namedUnicode(name: string): string {
+  const code = unicodeForGlyph(name, tables().glyphs)
+  return code < 0 ? "" : String.fromCodePoint(code)
+}
+
+function numbersOf(o: pdfEngine.PObj): float[] {
+  let out: float[] = []
+  for (const item of o.items) {
+    out.push(item.n)
+  }
+  return out
+}
+
+function standardName(baseFont: string): string {
+  let name = baseFont
+  const plus = name.indexOf("+")
+  if (plus == 6) {
+    name = name.slice(7)
+  }
+  const mapped = tables().stdNames.get(name)
+  if (mapped != null) {
+    return mapped
+  }
+  const comma = name.split(",").join("-")
+  return tables().stdNames.get(comma) ?? comma
+}
+
+function loadFont(mut doc: pdfEngine.Doc, fontObj: pdfEngine.PObj): Font fails pdfEngine.PdfError {
+  const dict = pdfEngine.resolve(doc, fontObj)
+  const subtype = pdfEngine.getR(doc, dict, "Subtype").s
+  const baseFont = pdfEngine.getR(doc, dict, "BaseFont").s
+  let font: Font = { name: baseFont, vertical: false, composite: subtype == "Type0", isType3: subtype == "Type3", matrix: [0.001, 0.0, 0.0, 0.001, 0.0, 0.0], bbox: [0.0, 0.0, 0.0, 0.0], toUnicode: new Map(), widths: new Map(), defaultWidth: 0.0, verticalWidths: new Map(), defaultVertical: -1000.0, metricsOnly: false, encoding: [], codespace: [], cidOf: new Map(), standard: "" }
+  const toUnicode = pdfEngine.getR(doc, dict, "ToUnicode")
+  if (toUnicode.kind == "stream") {
+    font.toUnicode = parseCMap(pdfEngine.decodeStream(doc, toUnicode)).toUnicode
+  }
+  if (font.composite) {
+    const encoding = pdfEngine.getR(doc, dict, "Encoding")
+    if (encoding.kind == "name") {
+      font.vertical = encoding.s.endsWith("-V")
+      font.codespace = [{ low: 0, high: 65535, bytes: 2 }]
+    } else if (encoding.kind == "stream") {
+      const cmap = parseCMap(pdfEngine.decodeStream(doc, encoding))
+      font.codespace = cmap.codespace.length > 0 ? cmap.codespace : [{ low: 0, high: 65535, bytes: 2 }]
+      font.cidOf = cmap.cids
+      font.vertical = pdfEngine.getR(doc, encoding, "WMode").n == 1.0
+    }
+    const descendants = pdfEngine.getR(doc, dict, "DescendantFonts")
+    if (descendants.kind == "array" && descendants.items.length > 0) {
+      const cidFont = pdfEngine.resolve(doc, descendants.items[0])
+      const dw = pdfEngine.getR(doc, cidFont, "DW")
+      font.defaultWidth = dw.kind == "num" ? dw.n : 1000.0
+      const w = pdfEngine.getR(doc, cidFont, "W")
+      let i = 0
+      while (i < w.items.length) {
+        const first = Math.trunc(pdfEngine.resolve(doc, w.items[i]).n)
+        if (i + 1 >= w.items.length) {
+          break
+        }
+        const next = pdfEngine.resolve(doc, w.items[i + 1])
+        if (next.kind == "array") {
+          for (let k = 0; k < next.items.length; k += 1) {
+            font.widths.set(first + k, pdfEngine.resolve(doc, next.items[k]).n)
+          }
+          i += 2
+        } else {
+          if (i + 2 >= w.items.length) {
+            break
+          }
+          const last = Math.trunc(next.n)
+          const width = pdfEngine.resolve(doc, w.items[i + 2]).n
+          for (let c = first; c <= last && c - first < 65536; c += 1) {
+            font.widths.set(c, width)
+          }
+          i += 3
+        }
+      }
+      const dw2 = pdfEngine.getR(doc, cidFont, "DW2")
+      if (dw2.kind == "array" && dw2.items.length == 2) {
+        font.defaultVertical = pdfEngine.resolve(doc, dw2.items[1]).n
+      }
+      const w2 = pdfEngine.getR(doc, cidFont, "W2")
+      let k = 0
+      while (k + 1 < w2.items.length) {
+        const first = Math.trunc(pdfEngine.resolve(doc, w2.items[k]).n)
+        const next = pdfEngine.resolve(doc, w2.items[k + 1])
+        if (next.kind == "array") {
+          for (let j = 0; j + 2 < next.items.length; j += 3) {
+            font.verticalWidths.set(first + j / 3, pdfEngine.resolve(doc, next.items[j]).n)
+          }
+          k += 2
+        } else {
+          if (k + 4 >= w2.items.length) {
+            break
+          }
+          const last = Math.trunc(next.n)
+          const vy = pdfEngine.resolve(doc, w2.items[k + 2]).n
+          for (let c = first; c <= last && c - first < 65536; c += 1) {
+            font.verticalWidths.set(c, vy)
+          }
+          k += 5
+        }
+      }
+    }
+    return font
+  }
+  if (font.isType3) {
+    const m = pdfEngine.getR(doc, dict, "FontMatrix")
+    if (m.kind == "array" && m.items.length == 6) {
+      font.matrix = numbersOf(m)
+    }
+    const box = pdfEngine.getR(doc, dict, "FontBBox")
+    if (box.kind == "array" && box.items.length == 4) {
+      font.bbox = numbersOf(box)
+    }
+  }
+  const descriptor = pdfEngine.getR(doc, dict, "FontDescriptor")
+  font.metricsOnly = descriptor.kind != "dict" && !font.isType3
+  const flags = Math.trunc(pdfEngine.getR(doc, descriptor, "Flags").n)
+  const symbolic = (flags & 4) != 0 && (flags & 32) == 0
+  font.standard = standardName(baseFont)
+  let base: string[] = []
+  const encoding = pdfEngine.getR(doc, dict, "Encoding")
+  let baseName = ""
+  if (encoding.kind == "name") {
+    baseName = encoding.s
+  } else if (encoding.kind == "dict") {
+    baseName = pdfEngine.getR(doc, encoding, "BaseEncoding").s
+  }
+  if (baseName != "") {
+    base = encodingNamed(baseName)
+  } else if (font.standard == "Symbol") {
+    base = encodingNamed("SymbolSetEncoding")
+  } else if (font.standard == "ZapfDingbats") {
+    base = encodingNamed("ZapfDingbatsEncoding")
+  } else if (!symbolic && subtype == "TrueType") {
+    base = encodingNamed("WinAnsiEncoding")
+  } else if (!symbolic || font.isType3) {
+    base = encodingNamed("StandardEncoding")
+  }
+  font.encoding = base
+  if (encoding.kind == "dict") {
+    const differences = pdfEngine.getR(doc, encoding, "Differences")
+    let code = 0
+    let enc = base.length == 256 ? base : repeat("", 256)
+    for (const item of differences.items) {
+      if (item.kind == "num") {
+        code = Math.trunc(item.n)
+      } else if (item.kind == "name") {
+        if (code >= 0 && code < 256) {
+          enc[code] = item.s
+        }
+        code += 1
+      }
+    }
+    font.encoding = enc
+  }
+  const firstChar = Math.trunc(pdfEngine.getR(doc, dict, "FirstChar").n)
+  const widths = pdfEngine.getR(doc, dict, "Widths")
+  for (let k = 0; k < widths.items.length; k += 1) {
+    font.widths.set(firstChar + k, pdfEngine.resolve(doc, widths.items[k]).n)
+  }
+  font.defaultWidth = pdfEngine.getR(doc, descriptor, "MissingWidth").n
+  return font
+}
+
+function glyphName(font: Font, code: int): string {
+  return code >= 0 && code < font.encoding.length ? font.encoding[code] : ""
+}
+
+function metricsName(font: Font): string {
+  const normal = font.name.split(",").join("-").split("_").join("-").split(" ").join("")
+  const mapped = tables().stdNames.get(normal) ?? normal
+  if (tables().metrics.has(mapped) || tables().fixed.has(mapped)) {
+    return mapped
+  }
+  const head = font.name.split("-")[0]
+  return tables().serif.includes(head) || head.toLowerCase().includes("serif") ? "Times-Roman" : "Helvetica"
+}
+
+function standardWidth(font: Font, code: int): float {
+  const name = metricsName(font)
+  const fixed = tables().fixed.get(name)
+  if (fixed != null) {
+    return fixed
+  }
+  const table = tables().metrics.get(name)
+  if (table == null) {
+    return 0.0
+  }
+  const width = table.get(glyphName(font, code))
+  return width == null ? 0.0 : width
+}
+
+function glyphFor(font: Font, code: int, cid: int): Glyph {
+  let unicode = font.toUnicode.get(code) ?? ""
+  if (unicode == "" && !font.composite) {
+    const name = glyphName(font, code)
+    if (name != "") {
+      const u = unicodeForGlyph(name, tables().glyphs)
+      if (u >= 0) {
+        unicode = String.fromCodePoint(u)
+      }
+    }
+  }
+  if (unicode == "" && !font.toUnicode.has(code)) {
+    unicode = String.fromCodePoint(code)
+  }
+  let width = font.widths.get(font.composite ? cid : code) ?? -1.0
+  if (width < 0.0 && font.metricsOnly) {
+    width = standardWidth(font, code)
+  }
+  if (width < 0.0) {
+    width = font.defaultWidth
+  }
+  return { unicode, width, vertical: font.verticalWidths.get(cid) ?? font.defaultVertical, code }
+}
+
+function charsToGlyphs(font: Font, chars: string): Glyph[] {
+  let out: Glyph[] = []
+  if (!font.composite) {
+    for (let i = 0; i < chars.length; i += 1) {
+      const code = chars.charCodeAt(i)
+      out.push(glyphFor(font, code, code))
+    }
+    return out
+  }
+  let i = 0
+  while (i < chars.length) {
+    let taken = 0
+    let code = 0
+    for (let n = 1; n <= 4 && i + n <= chars.length && taken == 0; n += 1) {
+      const candidate = codeOf(chars.slice(i, i + n))
+      for (const range of font.codespace) {
+        if (range.bytes == n && candidate >= range.low && candidate <= range.high) {
+          taken = n
+          code = candidate
+        }
+      }
+    }
+    if (taken == 0) {
+      taken = math.min(2, chars.length - i)
+      code = codeOf(chars.slice(i, i + taken))
+    }
+    i += taken
+    const cid = font.cidOf.get(code) ?? code
+    out.push(glyphFor(font, code, cid))
+  }
+  return out
+}
