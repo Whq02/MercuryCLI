@@ -1,0 +1,330 @@
+const NODE_FILE = regex.compile("^(?:package\\.json|(?:ts|js)config(?:\\..+)?\\.json)$|\\.[cm]?[jt]sx?$", "i")
+const PYTHON_FILE = regex.compile("^(?:pyproject\\.toml|pyrightconfig\\.json)$|\\.pyi?$", "")
+const CARGO_FILE = regex.compile("^Cargo\\.toml$|\\.rs$", "")
+const GO_FILE = regex.compile("^go\\.(mod|work)$|\\.go$", "")
+const CMAKE_SOURCE = regex.compile("^CMakeLists\\.txt$|\\.(?:h|hpp|hh|hxx|c|cpp|cc|cxx)$", "i")
+const MANIFEST = regex.compile("^(?:package\\.json|(?:ts|js)config(?:\\..+)?\\.json|Cargo\\.toml|pyproject\\.toml|go\\.mod|go\\.work)$", "")
+const CMAKE_FILE = regex.compile("^(?:CMakeLists\\.txt|CMakeCache\\.txt|(?:index|codemodel|target)-.*\\.json)$", "")
+
+type Graph = {
+  root: string,
+  units: manifests.Unit[],
+  files: string[],
+  goImporters: Map<string, string[]>,
+  workspace: Map<int, int>,
+  reverse: Map<int, int[]>,
+  gaps: string[],
+  folders: Map<string, int[]>
+}
+
+function family(file: string): manifests.Ecosystem | null uses files {
+  const name = paths.basename(filesPath.style(), file)
+  if (regex.test(NODE_FILE, name)) {
+    return "node"
+  }
+  if (regex.test(PYTHON_FILE, name)) {
+    return "python"
+  }
+  if (regex.test(CARGO_FILE, name)) {
+    return "cargo"
+  }
+  if (regex.test(GO_FILE, name)) {
+    return "go"
+  }
+  if (regex.test(CMAKE_SOURCE, name)) {
+    return "cmake"
+  }
+  return null
+}
+
+function cmakeFile(name: string): bool {
+  return regex.test(CMAKE_FILE, name)
+}
+
+function workspaceOf(project: manifests.Unit, units: manifests.Unit[]): int uses files {
+  for (const parent of units) {
+    const members = parent.members
+    if (parent.kind != project.kind || members == null || !workspaceFiles.inside(parent.dir, project.dir)) {
+      continue
+    }
+    if (project.id == parent.id) {
+      return parent.id
+    }
+    const name = workspaceFiles.relativeKey(parent.dir, project.dir)
+    function matches(pattern: string): bool {
+      let own = pattern.startsWith("./") ? pattern.slice(2) : pattern
+      if (own.endsWith("/")) {
+        own = own.slice(0, own.length - 1)
+      }
+      return globRegex.isMatch(name, own, { dot: false, noext: false, strict: false })
+    }
+    let excluded = false
+    for (const pattern of parent.excluded ?? []) {
+      if (matches(pattern)) {
+        excluded = true
+      }
+    }
+    for (const member of members) {
+      if (member.startsWith("!") && matches(member.slice(1))) {
+        excluded = true
+      }
+    }
+    if (excluded) {
+      continue
+    }
+    for (const member of members) {
+      if (!member.startsWith("!") && matches(member)) {
+        return parent.id
+      }
+    }
+  }
+  return -1
+}
+
+function unitsForFile(units: manifests.Unit[], file: string): int[] uses files {
+  const kind = family(file)
+  if (kind == "cmake") {
+    let found: int[] = []
+    const listsFile = paths.basename(filesPath.style(), file) == "CMakeLists.txt"
+    for (const u of units) {
+      if (u.kind == "cmake" && ((u.sources ?? []).includes(file) || listsFile && workspaceFiles.inside(u.dir, file))) {
+        found.push(u.id)
+      }
+    }
+    return found
+  }
+  for (const u of units) {
+    if ((kind == null || u.kind == kind) && workspaceFiles.inside(u.dir, file)) {
+      return [u.id]
+    }
+  }
+  return []
+}
+
+function folderKey(kind: manifests.Ecosystem, path: string): string uses files {
+  return `${kind}\n${paths.dirname(filesPath.style(), path)}`
+}
+
+function owners(graph: Graph, file: string): int[] uses files {
+  const path = paths.join(filesPath.style(), graph.root, file)
+  const kind = family(path)
+  if (kind == null || kind == "cmake") {
+    return unitsForFile(graph.units, path)
+  }
+  return graph.folders.get(folderKey(kind, path)) ?? unitsForFile(graph.units, path)
+}
+
+function firstOwner(graph: Graph, file: string): int uses files {
+  return owners(graph, file)[0] ?? -1
+}
+
+function ownersOfAll(graph: Graph, list: string[]): int[] uses files {
+  let found: int[] = []
+  for (const file of list) {
+    for (const id of owners(graph, file)) {
+      found.push(id)
+    }
+  }
+  return found
+}
+
+function dependencyEdges(units: manifests.Unit[], workspace: Map<int, int>, mut gaps: string[]): Map<int, int[]> {
+  let reverse: Map<int, int[]> = new Map()
+  function key(kind: manifests.Ecosystem, name: string): string {
+    return `${kind}:${kind == "python" ? manifests.pyName(name) : name}`
+  }
+  let byName: Map<string, int[]> = new Map()
+  let byDir: Map<string, int> = new Map()
+  for (const target of units) {
+    const id = key(target.kind, target.name)
+    let named = byName.get(id) ?? []
+    named.push(target.id)
+    byName.set(id, named)
+    byDir.set(`${target.kind}:${target.dir}`, target.id)
+  }
+  for (const from of units) {
+    for (const raw of from.deps) {
+      const owner = workspace.get(from.id) ?? -1
+      const home = owner >= 0 ? units[owner] : null
+      let dep = raw
+      const inherited = raw.inherited
+      const rawName = raw.name
+      if (inherited != null && inherited != "") {
+        dep = home?.inherited?.get(inherited) ?? raw
+      } else if (from.kind == "go" && rawName != null && rawName != "") {
+        dep = from.inherited?.get(rawName) ?? home?.inherited?.get(rawName) ?? raw
+      }
+      const depName = dep.name
+      const matches = depName != null && depName != "" ? byName.get(key(from.kind, depName)) ?? [] : []
+      let local: int[] = []
+      for (const target of matches) {
+        if (owner < 0 || (workspace.get(target) ?? -1) == owner) {
+          local.push(target)
+        }
+      }
+      const dir = dep.dir
+      if ((dir == null || dir == "") && local.length > 1) {
+        gaps.push(prompts.impactMoreThanOneLocal(from.name, depName ?? ""))
+        continue
+      }
+      const target = dir != null && dir != "" ? byDir.get(`${from.kind}:${dir}`) ?? -1 : local[0] ?? -1
+      if (target < 0 || target == from.id) {
+        continue
+      }
+      let callers = reverse.get(target) ?? []
+      if (!callers.includes(from.id)) {
+        callers.push(from.id)
+      }
+      reverse.set(target, callers)
+    }
+  }
+  return reverse
+}
+
+function dependants(graph: Graph, seeds: int[]): int[] {
+  let found: int[] = []
+  for (const seed of seeds) {
+    if (!found.includes(seed)) {
+      found.push(seed)
+    }
+  }
+  let at = 0
+  while (at < found.length) {
+    for (const consumer of graph.reverse.get(found[at]) ?? []) {
+      if (!found.includes(consumer)) {
+        found.push(consumer)
+      }
+    }
+    at += 1
+  }
+  return found
+}
+
+function readGraph(root: string, changed: string[], mut scope: workspaceScope.ReadScope): Graph uses files, shell, clock, random {
+  const style = filesPath.style()
+  let kinds: manifests.Ecosystem[] = []
+  for (const file of changed) {
+    const kind = family(file)
+    if (kind != null && !kinds.includes(kind)) {
+      kinds.push(kind)
+    }
+  }
+  const wanted = (name: string): bool => {
+    const kind = family(name)
+    return kind != null ? kinds.includes(kind) : kinds.includes("cmake") && cmakeFile(name)
+  }
+  let gaps: string[] = []
+  const boundary = projectBoundary.gitInitRefusal(root)
+  const refused = boundary != null && boundary.kind != "not-a-project"
+  let files: string[] = []
+  if (!refused) {
+    files = workspaceFiles.workspaceFiles(root, wanted, scope, gaps)
+  }
+  if (boundary != null && refused) {
+    gaps.push(boundary.words)
+  }
+  let groups: Map<string, manifests.Unit> = new Map()
+  for (const file of files) {
+    const base = paths.basename(style, file)
+    const kind = family(file)
+    if (!regex.test(MANIFEST, base) || kind == null) {
+      continue
+    }
+    const dir = paths.dirname(style, file)
+    const id = `${kind}:${dir}`
+    let target = groups.get(id) ?? manifests.unit(kind, dir)
+    try {
+      const text = workspaceFiles.readWorkspaceText(file, scope)
+      if (kind == "node") {
+        manifests.nodeManifest(target, file, text)
+      } else if (kind == "go") {
+        manifests.goManifest(target, text, base == "go.work")
+      } else {
+        manifests.tomlManifest(target, text)
+      }
+      groups.set(id, target)
+    } catch (e: workspaceFiles.WorkspaceRead) {
+      gaps.push(`${workspaceFiles.relativeKey(root, file)}: ${e.message}`)
+    } catch (e: manifests.InvalidManifest) {
+      gaps.push(`${workspaceFiles.relativeKey(root, file)}: ${e.message}`)
+    } catch (e: tomlRead.TomlUnavailable) {
+      gaps.push(`${workspaceFiles.relativeKey(root, file)}: ${e.message}`)
+    }
+  }
+  let units = groups.values()
+  if (kinds.includes("cmake")) {
+    units = units.concat(cmakeTargets.cmakeTargets(root, new Set(files), scope, gaps))
+  }
+  units.sort((a, b) => b.dir.length != a.dir.length ? b.dir.length - a.dir.length : a.dir.localeCompare(b.dir))
+  for (let k = 0; k < units.length; k += 1) {
+    units[k].id = k
+  }
+  let workspace: Map<int, int> = new Map()
+  for (let k = 0; k < units.length; k += 1) {
+    if (units[k].name == "") {
+      const key = workspaceFiles.relativeKey(root, units[k].dir)
+      units[k].name = key != "" ? key : paths.basename(style, root)
+    }
+    const home = workspaceOf(units[k], units)
+    if (home >= 0) {
+      workspace.set(k, home)
+    }
+  }
+  let folders: Map<string, int[]> = new Map()
+  for (const file of files) {
+    const kind = family(file)
+    if (kind != null && kind != "cmake") {
+      const key = folderKey(kind, file)
+      if (!folders.has(key)) {
+        folders.set(key, unitsForFile(units, file))
+      }
+    }
+  }
+  let goImporters: Map<string, string[]> = new Map()
+  if (kinds.includes("go")) {
+    let modules: manifests.Unit[] = []
+    for (const u of units) {
+      if (u.kind == "go" && files.includes(paths.join(style, u.dir, "go.mod"))) {
+        modules.push(u)
+      }
+    }
+    modules.sort((a, b) => b.name.length - a.name.length)
+    for (const file of files) {
+      if (paths.extname(style, file) != ".go") {
+        continue
+      }
+      const from = (folders.get(folderKey("go", file)) ?? unitsForFile(units, file))[0] ?? -1
+      if (from < 0) {
+        continue
+      }
+      const text = workspaceFiles.readWorkspaceText(file, scope) catch {
+        gaps.push(prompts.impactGoImportsUnread(workspaceFiles.relativeKey(root, file)))
+        continue
+      }
+      for (const row of goEntries.goEntries(text, "import")) {
+        const path = row[row.length - 1]
+        let dep: manifests.Unit | null = null
+        for (const u of modules) {
+          if (dep == null && (path == u.name || path.startsWith(`${u.name}/`))) {
+            dep = u
+          }
+        }
+        if (dep == null) {
+          continue
+        }
+        if (dep.id != from) {
+          units[from].deps.push(manifests.named(dep.name))
+        }
+        const dir = paths.join(style, dep.dir, path.slice(dep.name.length + 1))
+        let consumers = goImporters.get(dir) ?? []
+        const consumer = paths.dirname(style, file)
+        if (!consumers.includes(consumer)) {
+          consumers.push(consumer)
+        }
+        goImporters.set(dir, consumers)
+      }
+    }
+  }
+  const reverse = dependencyEdges(units, workspace, gaps)
+  return { root, units, files, goImporters, workspace, reverse, gaps, folders }
+}

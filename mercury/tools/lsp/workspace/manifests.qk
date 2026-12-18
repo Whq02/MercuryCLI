@@ -1,0 +1,240 @@
+const PY_SEPARATORS = regex.compile("[-_.]+", "")
+const LOCAL_VERSION = regex.compile("^(?:file|link|workspace):\\.{1,2}/", "")
+const ALIAS_VERSION = regex.compile("^(?:npm|workspace):((?:@[^/]+/)?[^@]+)@", "")
+const VITEST_WORD = regex.compile("\\bvitest\\b", "")
+const JEST_WORD = regex.compile("\\bjest\\b", "")
+const NODE_TEST = regex.compile("\\bnode\\s+--test\\b", "")
+const BUN_TEST = regex.compile("\\bbun test\\b", "")
+const PY_SPEC_NAME = regex.compile("^\\s*([\\w.-]+)", "")
+const CARGO_TABLE = regex.compile("^(?:dev-|build-)?dependencies$", "")
+
+type Ecosystem = "node" | "cargo" | "go" | "python" | "cmake"
+
+type Runner = "jest" | "vitest" | "node" | "bun"
+
+type Dependency = { name: string | null, dir: string | null, inherited: string | null }
+
+type Unit = {
+  id: int,
+  dir: string,
+  name: string,
+  kind: Ecosystem,
+  deps: Dependency[],
+  configs: string[],
+  members: string[] | null,
+  excluded: string[] | null,
+  inherited: Map<string, Dependency> | null,
+  runner: Runner | null,
+  sources: string[] | null,
+  testNames: string[] | null,
+  build: string | null
+}
+
+failure InvalidManifest { message: string }
+
+function unit(kind: Ecosystem, dir: string, name: string = ""): Unit {
+  return { id: -1, dir, name, kind, deps: [], configs: [], members: null, excluded: null, inherited: null, runner: null, sources: null, testNames: null, build: null }
+}
+
+function named(name: string): Dependency {
+  return { name, dir: null, inherited: null }
+}
+
+function placed(dir: string): Dependency {
+  return { name: null, dir, inherited: null }
+}
+
+function pyName(name: string): string {
+  return regex.replace(PY_SEPARATORS, name.toLowerCase(), "-")
+}
+
+function record(value: json.Value): Map<string, json.Value> {
+  return value != null && value.kind == "map" ? value.map : new Map()
+}
+
+function strings(value: json.Value): string[] {
+  let out: string[] = []
+  if (value != null && value.kind == "list") {
+    for (const item of value.list) {
+      if (item != null && item.kind == "string") {
+        out.push(item.string)
+      }
+    }
+  }
+  return out
+}
+
+function text(value: json.Value): string | null {
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function jsonManifest(source: string): Map<string, json.Value> fails InvalidManifest {
+  const parsed = json.parse(jsonc.withoutComments(source)) catch {
+    fail InvalidManifest { message: prompts.IMPACT_INVALID_JSON_MANIFEST }
+  }
+  if (parsed == null || parsed.kind != "map") {
+    fail InvalidManifest { message: prompts.IMPACT_INVALID_JSON_MANIFEST }
+  }
+  return parsed.map
+}
+
+function resolve(dir: string, path: string): string uses files {
+  return paths.join(filesPath.style(), dir, path)
+}
+
+function nodeManifest(mut target: Unit, file: string, source: string) uses files fails InvalidManifest {
+  const data = jsonManifest(source)
+  const style = filesPath.style()
+  if (!file.endsWith("package.json")) {
+    target.configs.push(file)
+    const references = data.get("references") ?? null
+    if (references != null && references.kind == "list") {
+      for (const reference of references.list) {
+        const path = text(record(reference).get("path") ?? null)
+        if (path != null) {
+          target.deps.push(placed(resolve(target.dir, path.endsWith(".json") ? paths.dirname(style, path) : path)))
+        }
+      }
+    }
+    return
+  }
+  const name = text(data.get("name") ?? null)
+  if (name != null) {
+    target.name = name
+  }
+  const workspaces = data.get("workspaces") ?? null
+  const members = strings(workspaces != null && workspaces.kind == "list" ? workspaces : record(workspaces).get("packages") ?? null)
+  if (members.length > 0) {
+    target.members = members
+  }
+  let dependencies: Map<string, json.Value> = new Map()
+  for (const field of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
+    for (const [dep, version] of record(data.get(field) ?? null)) {
+      dependencies.set(dep, version)
+    }
+  }
+  for (const [dep, version] of dependencies) {
+    const spec = text(version)
+    if (spec != null && regex.test(LOCAL_VERSION, spec)) {
+      target.deps.push(placed(resolve(target.dir, spec.slice(spec.indexOf(":") + 1))))
+      continue
+    }
+    const alias = spec != null ? regex.find(ALIAS_VERSION, spec, 0) : null
+    target.deps.push(named(alias != null && spec != null ? regex.group(alias, spec, 1) ?? dep : dep))
+  }
+  const test = text(record(data.get("scripts") ?? null).get("test") ?? null) ?? ""
+  if (regex.test(VITEST_WORD, test) || dependencies.has("vitest")) {
+    target.runner = "vitest"
+  } else if (regex.test(JEST_WORD, test) || dependencies.has("jest")) {
+    target.runner = "jest"
+  } else if (regex.test(NODE_TEST, test)) {
+    target.runner = "node"
+  } else if (regex.test(BUN_TEST, test)) {
+    target.runner = "bun"
+  }
+}
+
+function tomlManifest(mut target: Unit, source: string) uses files, shell fails tomlRead.TomlUnavailable {
+  const read = tomlRead.readToml(source)
+  const cargo = target.kind == "cargo"
+  let dependencies: Map<string, Dependency> = new Map()
+  for (const pair of read.pairs) {
+    const key = pair.key
+    const field = key.join(".")
+    const first = pair.values[0] ?? null
+    if (field == (cargo ? "package.name" : "project.name") || (!cargo && field == "tool.poetry.name")) {
+      target.name = first ?? ""
+    }
+    const workspace = cargo ? "workspace" : "tool.uv.workspace"
+    if (field == `${workspace}.members`) {
+      target.members = pair.values
+    }
+    if (field == `${workspace}.exclude`) {
+      target.excluded = pair.values
+    }
+    if (!cargo) {
+      if (field == "project.dependencies" || field.startsWith("project.optional-dependencies.") || field == "tool.uv.dev-dependencies" || field.startsWith("dependency-groups.")) {
+        for (const spec of pair.values) {
+          const m = regex.find(PY_SPEC_NAME, spec, 0)
+          const name = m != null ? regex.group(m, spec, 1) ?? "" : ""
+          if (name != "") {
+            target.deps.push(named(pyName(name)))
+          }
+        }
+      }
+      const tool = (key[0] ?? "") == "tool"
+      const sources = tool && (((key[1] ?? "") == "uv" && (key[2] ?? "") == "sources") || ((key[1] ?? "") == "poetry" && (key[2] ?? "") == "dependencies"))
+      const package = key[3] ?? ""
+      if (sources && package != "") {
+        if ((key[4] ?? "") == "path" && first != null && first != "") {
+          target.deps.push(placed(resolve(target.dir, first)))
+        } else if ((key[1] ?? "") == "poetry" || (key[4] ?? "") == "workspace" && first == "true") {
+          target.deps.push(named(pyName(package)))
+        }
+      }
+      continue
+    }
+    let start = -1
+    for (let k = 0; k < key.length && start < 0; k += 1) {
+      if (regex.test(CARGO_TABLE, key[k])) {
+        start = k
+      }
+    }
+    const name = key[start + 1] ?? ""
+    if (start < 0 || name == "") {
+      continue
+    }
+    const fieldAfter = key[start + 2] ?? ""
+    const inheritedTable = (key[0] ?? "") == "workspace"
+    let entries: Map<string, Dependency> = inheritedTable ? target.inherited ?? new Map() : dependencies
+    let dep = entries.get(name) ?? named(name)
+    if (first != null && first != "" && fieldAfter == "path") {
+      dep.dir = resolve(target.dir, first)
+    }
+    if (first != null && first != "" && fieldAfter == "package") {
+      dep.name = first
+    }
+    if (first == "true" && fieldAfter == "workspace") {
+      dep.inherited = name
+    }
+    entries.set(name, dep)
+    if (inheritedTable) {
+      target.inherited = entries
+    } else {
+      dependencies = entries
+    }
+  }
+  for (const dep of dependencies.values()) {
+    target.deps.push(dep)
+  }
+}
+
+function goManifest(mut target: Unit, source: string, work: bool) uses files {
+  if (work) {
+    let members: string[] = []
+    for (const row of goEntries.goEntries(source, "use")) {
+      if (row.length > 0) {
+        members.push(row[0])
+      }
+    }
+    target.members = members
+  } else {
+    const module = goEntries.goEntries(source, "module")
+    target.name = module.length > 0 ? module[0][0] ?? "" : ""
+    for (const row of goEntries.goEntries(source, "require")) {
+      const name = row[0] ?? ""
+      if (name != "") {
+        target.deps.push(named(name))
+      }
+    }
+  }
+  for (const row of goEntries.goEntries(source, "replace")) {
+    const arrow = row.indexOf("=>")
+    const local = row[arrow + 1] ?? ""
+    if (arrow > 0 && local != "" && local.startsWith(".")) {
+      let inherited = target.inherited ?? new Map()
+      inherited.set(row[0], placed(resolve(target.dir, local)))
+      target.inherited = inherited
+    }
+  }
+}

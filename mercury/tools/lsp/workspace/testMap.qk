@@ -1,0 +1,269 @@
+const DECLARED_CHECKS = 8
+const AREAS = 64
+const PATTERNS = 32
+const CANDIDATES = 400
+const LISTED = 3
+const MAGIC = regex.compile("[*?[\\]{}]", "")
+const UNSAFE_PATTERN = regex.compile("[\\x00-\\x1f\\x7f\\\\]", "")
+const LEADING_HERE = regex.compile("^(?:\\./)+", "")
+const TRAILING_SLASHES = regex.compile("/+$", "")
+const OUTSIDE = regex.compile("^(?:/|~|!|[a-z][\\w+.-]*:)", "i")
+
+type Pattern = { pattern: string, wide: bool, glob: globRegex.Glob | null }
+
+type Notes = { refused: string[], long: bool }
+
+type Named = { pattern: string, wide: bool, reason: string, files: string[], hidden: int, packaged: int }
+
+type DeclaredTests = { files: Map<string, string[]>, sources: string[], faults: string[], named: Named[], plain: string[] }
+
+function testMapPath(): string {
+  return `${projectConfig.MERCURY_PROJECT_DIR}/test-map.json`
+}
+
+function undeclared(): DeclaredTests {
+  return { files: new Map(), sources: [], faults: [], named: [], plain: [] }
+}
+
+function only(words: string): DeclaredTests {
+  return { files: new Map(), sources: [], faults: [], named: [], plain: [words] }
+}
+
+function matches(row: Pattern, path: string): bool {
+  const glob = row.glob
+  return glob != null ? globRegex.matches(glob, path) : path == row.pattern || path.startsWith(`${row.pattern}/`)
+}
+
+function patterns(value: json.Value, mut notes: Notes): Pattern[] {
+  let rows: Pattern[] = []
+  const items: json.Value[] = value != null && value.kind == "list" ? value.list : []
+  if (items.length > PATTERNS) {
+    notes.long = true
+  }
+  for (const item of items.slice(0, PATTERNS)) {
+    const raw = item != null && item.kind == "string" ? item.string : null
+    const pattern = raw != null && raw.length <= 256 && !regex.test(UNSAFE_PATTERN, raw) ? regex.replace(TRAILING_SLASHES, regex.replace(LEADING_HERE, raw, ""), "") : ""
+    if (pattern == "" || pattern == "." || regex.test(OUTSIDE, pattern) || pattern.split("/").includes("..")) {
+      notes.refused.push(raw != null ? json.stringify(raw.slice(0, 60)) : prompts.TEST_MAP_NON_STRING)
+      continue
+    }
+    let known = false
+    for (const row of rows) {
+      if (row.pattern == pattern) {
+        known = true
+      }
+    }
+    if (known) {
+      continue
+    }
+    const wide = regex.test(MAGIC, pattern)
+    let glob: globRegex.Glob | null = null
+    if (wide) {
+      const made = globRegex.compile(pattern, { dot: true, noext: true, strict: true })
+      if (made.error != "") {
+        notes.refused.push(json.stringify(pattern.slice(0, 60)))
+        continue
+      }
+      glob = made
+    }
+    rows.push({ pattern, wide, glob })
+  }
+  return rows
+}
+
+function some(items: string[]): string {
+  return `${items.slice(0, LISTED).join(", ")}${items.length > LISTED ? ` and ${items.length - LISTED} more` : ""}`
+}
+
+function testMapHonoured(root: string): bool uses files, shell {
+  if (!settingSources.getLaunchSettingSources().includes("projectSettings")) {
+    return false
+  }
+  return trust.isPathTrusted(root) || workspaceFiles.inside(processState.getOriginalCwd(), root) && trust.checkHasTrustDialogAccepted()
+}
+
+function kindOf(path: string): string uses files {
+  const seen = files.lstat(path) catch {
+    return ""
+  }
+  return seen.kind
+}
+
+function declaredTests(root: string, changed: string[], mut scope: workspaceScope.ReadScope): DeclaredTests uses files, shell, random {
+  const style = filesPath.style()
+  const home = paths.join(style, root, projectConfig.MERCURY_PROJECT_DIR)
+  const file = paths.join(style, home, "test-map.json")
+  const map = testMapPath()
+  if (kindOf(home) != "folder" || !workspaceScope.allowed(scope, home)) {
+    return undeclared()
+  }
+  const kind = kindOf(file)
+  if (kind == "") {
+    return undeclared()
+  }
+  if (kind != "file") {
+    return only(prompts.testMapNotRegular(map))
+  }
+  if (!testMapHonoured(root)) {
+    return only(prompts.testMapNotTrusted(map))
+  }
+  if (!workspaceScope.allowed(scope, file)) {
+    return only(prompts.testMapMayNotRead(map))
+  }
+  const text = workspaceFiles.readWorkspaceText(file, scope) catch {
+    return only(prompts.testMapUnreadable(map))
+  }
+  let rows: json.Value[] = []
+  try {
+    const data = manifests.jsonManifest(text)
+    const schema = data.get("schema") ?? null
+    const areas = data.get("areas") ?? null
+    if (schema == null || schema.kind != "int" || schema.int != 1 || areas == null || areas.kind != "list") {
+      return only(prompts.testMapShape(map))
+    }
+    rows = areas.list
+  } catch (e: manifests.InvalidManifest) {
+    return only(prompts.testMapShape(map))
+  }
+  let local: Map<string, string> = new Map()
+  for (const path of changed) {
+    if (workspaceFiles.inside(root, path) && workspaceScope.allowed(scope, path)) {
+      local.set(path, workspaceFiles.relativeKey(root, path))
+    }
+  }
+  let faults: string[] = []
+  let notes: Notes = { refused: [], long: false }
+  let found: Map<string, string[]> = new Map()
+  let sources: string[] = []
+  let named: Named[] = []
+  let cut = false
+  let walked: string[][] | null = null
+  if (rows.length > AREAS) {
+    faults.push(prompts.testMapFirstAreas(AREAS))
+  }
+  for (const row of rows.slice(0, AREAS)) {
+    const area = manifests.record(row)
+    let hit: string[] = []
+    for (const source of patterns(area.get("sources") ?? null, notes)) {
+      let any = false
+      for (const [path, name] of local) {
+        if (!matches(source, name)) {
+          continue
+        }
+        if (!sources.includes(path)) {
+          sources.push(path)
+        }
+        any = true
+      }
+      if (any) {
+        hit.push(source.pattern)
+      }
+    }
+    if (hit.length == 0) {
+      continue
+    }
+    const reason = hit.join(", ")
+    const tests = patterns(area.get("tests") ?? null, notes)
+    if (tests.length == 0) {
+      faults.push(prompts.testMapAreaNoTest(reason))
+    }
+    for (const test of tests) {
+      if (walked == null) {
+        let listed: string[][] = []
+        let ignored: string[] = []
+        for (const path of workspaceFiles.workspaceFiles(root, (_name: string): bool => true, scope, ignored)) {
+          listed.push([path, workspaceFiles.relativeKey(root, path)])
+        }
+        walked = listed
+      }
+      let hits: string[] = []
+      for (const pair of walked ?? []) {
+        if (matches(test, pair[1])) {
+          hits.push(pair[0])
+        }
+      }
+      let entry: Named = { pattern: test.pattern, wide: test.wide || !hits.includes(paths.join(style, root, test.pattern)), reason, files: [], hidden: 0, packaged: 0 }
+      for (const path of hits) {
+        const built = workspaceGraph.family(path)
+        if (!workspaceScope.allowed(scope, path)) {
+          entry.hidden += 1
+        } else if (built == "cmake") {
+          entry.packaged += 1
+        } else if (!found.has(path) && found.size >= CANDIDATES) {
+          cut = true
+        } else {
+          let reasons = found.get(path) ?? []
+          for (const pattern of hit) {
+            if (!reasons.includes(pattern)) {
+              reasons.push(pattern)
+            }
+          }
+          found.set(path, reasons)
+          entry.files.push(path)
+        }
+      }
+      named.push(entry)
+    }
+  }
+  if (notes.long) {
+    faults.push(prompts.testMapFirstPaths(PATTERNS))
+  }
+  if (notes.refused.length > 0) {
+    faults.push(prompts.testMapRefused(some(notes.refused), notes.refused.length))
+  }
+  if (cut) {
+    faults.push(prompts.testMapTooMany(CANDIDATES))
+  }
+  return { files: found, sources, faults, named, plain: [] }
+}
+
+function limits(map: DeclaredTests, selected: string[]): string[] {
+  let rows: string[] = []
+  function add(line: string) {
+    if (!rows.includes(line)) {
+      rows.push(line)
+    }
+  }
+  for (const entry of map.named) {
+    const what = `${json.stringify(entry.pattern)} (for ${entry.reason})`
+    let lines: string[] = []
+    if (entry.hidden > 0) {
+      lines.push(prompts.testMapHidden(what, entry.hidden))
+    }
+    if (entry.packaged > 0) {
+      lines.push(prompts.testMapPackaged(what, entry.packaged))
+    }
+    let picked = false
+    for (const path of entry.files) {
+      if (selected.includes(path)) {
+        picked = true
+      }
+    }
+    if (lines.length > 0 || picked) {
+      for (const line of lines) {
+        add(line)
+      }
+      continue
+    }
+    if (entry.files.length == 0) {
+      add(prompts.testMapMatchesNone(what))
+      continue
+    }
+    add(entry.wide ? prompts.testMapNoneCollected(what, entry.files.length) : prompts.testMapNotCollected(what))
+  }
+  if (map.plain.length > 0) {
+    return map.plain
+  }
+  let out: string[] = []
+  const prefix = testMapPath()
+  for (const words of map.faults) {
+    out.push(`${prefix}: ${words}`)
+  }
+  for (const row of rows.slice(0, LISTED)) {
+    out.push(`${prefix}: ${row}`)
+  }
+  if (rows.length > LISTED) {
+    out.push(`${prefix}: ${prompts.testMapMoreSelectedNothing(rows.length - LISTED)}`)
+  }
+  return out
+}

@@ -4191,3 +4191,29 @@ const ADVISOR_NO_MODEL_WORDS = "no advisor model pinned \u{2014} /submodels sets
 const ADVISOR_ON_FOR_CHAT = "advisor on for this chat"
 const ADVISOR_OFF_FOR_CHAT = "advisor off for this chat \u{2014} /advise on turns it on"
 const ADVISOR_OFF_IN_SETTINGS = "off in the settings \u{2014} /config \u{2192} Advisor must be on for any chat to get notes"
+const IMPACT_INVALID_JSON_MANIFEST = "invalid JSON manifest"
+const CMAKE_MISSING_REPLY = "missing CMake File API reply"
+const CMAKE_UNREAD_REPLIES = "could not read CMake replies"
+const CMAKE_NO_CODEMODEL = "no CMake codemodel"
+const CMAKE_OTHER_TREE = "CMake reply belongs to another tree"
+function cmakeCouldNotRead(file: string): string { return `could not read ${file}` }
+const CMAKE_LITERAL_ONLY = "only literal CMake targets and links were visible without a File API codemodel"
+function impactMoreThanOneLocal(from: string, name: string): string { return `${from}: more than one local package named ${name}` }
+function impactGoImportsUnread(file: string): string { return `could not read Go imports in ${file}` }
+const TEST_MAP_NON_STRING = "a non-string entry"
+function testMapNotRegular(map: string): string { return `${map} is not a regular file, so it declares no test` }
+function testMapNotTrusted(map: string): string { return `${map} was not read: this folder is not trusted or project settings are off` }
+function testMapMayNotRead(map: string): string { return `${map} may not be read, so it declares no test here` }
+function testMapUnreadable(map: string): string { return `${map} could not be read, so it declares no test here` }
+function testMapShape(map: string): string { return `${map} is not {"schema": 1, "areas": [{"sources": [...], "tests": [...]}]}, so it declares no test` }
+function testMapFirstAreas(n: int): string { return `only the first ${n} areas were read` }
+function testMapAreaNoTest(reason: string): string { return `the area for ${reason} lists no test` }
+function testMapFirstPaths(n: int): string { return `only the first ${n} paths of a list were read` }
+function testMapRefused(list: string, count: int): string { return `${list} ${count == 1 ? "is" : "are"} not a path or pattern inside the repository and ${count == 1 ? "was" : "were"} skipped` }
+function testMapTooMany(n: int): string { return `more than ${n} files match its test patterns; the rest were left out` }
+function testMapHidden(what: string, n: int): string { return `${what} names ${n} file(s) that may not be read` }
+function testMapPackaged(what: string, n: int): string { return `${what} names ${n} CTest file(s); those tests are selected by target, not by file` }
+function testMapMatchesNone(what: string): string { return `${what} matches no file` }
+function testMapNoneCollected(what: string, n: int): string { return `${what} matches ${n} file(s), none a test that a declared run collects` }
+function testMapNotCollected(what: string): string { return `${what} is not a test that a declared run collects` }
+function testMapMoreSelectedNothing(n: int): string { return `${n} more of its test patterns selected nothing` }

@@ -4,45 +4,26 @@ type TomlRead = { tables: string[][], pairs: TomlPair[] }
 
 failure TomlUnavailable { message: string }
 
-let tomlEngine: grammarFacility.LoadedEngine | null = null
-
-door function tomlTree(text: string): treesitter.Tree uses files, shell fails TomlUnavailable {
+function tomlTree(text: string): treesitter.Tree fails TomlUnavailable {
   const language = grammarFacility.languageByName("toml")
   if (language == null) {
     fail TomlUnavailable { message: prompts.TOML_UNAVAILABLE }
   }
-  try {
-    if (tomlEngine == null) {
-      tomlEngine = grammarFacility.loadGrammarEngine()
-    }
-    const engine = tomlEngine
-    if (engine == null) {
-      fail TomlUnavailable { message: prompts.TOML_UNAVAILABLE }
-    }
-    let held = engine
-    const parsed = grammarFacility.parsePolyglot(held, language, text, false)
-    tomlEngine = held
-    if (parsed.parseErrors.length > 0) {
-      fail TomlUnavailable { message: prompts.tomlParse(parsed.parseErrors[0]) }
-    }
-    return parsed.tree
-  } catch (e: grammarFacility.Unavailable) {
+  const parsed = workspaceSyntax.parsed(language, text) catch (e: grammarFacility.Unavailable) {
     fail TomlUnavailable { message: e.note }
   }
+  if (parsed.parseErrors.length > 0) {
+    fail TomlUnavailable { message: prompts.tomlParse(parsed.parseErrors[0]) }
+  }
+  return parsed.tree
 }
 
 function nodeText(tree: treesitter.Tree, i: int): string {
-  return tree.text.slice(tree.nodes[i].start, tree.nodes[i].end)
+  return workspaceSyntax.nodeText(tree, i)
 }
 
 function namedKids(tree: treesitter.Tree, i: int): int[] {
-  let out: int[] = []
-  for (const child of tree.nodes[i].children) {
-    if (tree.nodes[child].named) {
-      out.push(child)
-    }
-  }
-  return out
+  return workspaceSyntax.namedKids(tree, i)
 }
 
 function unquote(value: string): string {

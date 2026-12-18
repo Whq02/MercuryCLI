@@ -1,0 +1,190 @@
+const INDEX_REPLY = regex.compile("^index-.*\\.json$", "")
+const CMAKE_COMMENT = regex.compile("#[^\\n]*", "g")
+const CMAKE_COMMAND = regex.compile("^\\s*(add_library|add_executable|target_link_libraries|add_test)\\s*\\(([^()]*)\\)", "gim")
+const BLANKS = regex.compile("\\s+", "")
+const OUTER_QUOTE = regex.compile("^\"|\"$", "g")
+const TEST_NAME = regex.compile("^[\\w.:+-]+$", "")
+
+type IndexObject = { kind: string, jsonFile: string }
+
+type ReplyIndex = { objects: IndexObject[] }
+
+type ReplyPaths = { source: string, build: string }
+
+type ReplyTarget = { name: string, id: string, jsonFile: string }
+
+type ReplyConfiguration = { targets: ReplyTarget[] }
+
+type CodeModel = { paths: ReplyPaths, configurations: ReplyConfiguration[] }
+
+type SourceRow = { path: string }
+
+type DependencyRow = { id: string }
+
+type TargetDetails = { sources: SourceRow[] | null, dependencies: DependencyRow[] | null }
+
+failure CMakeReply { message: string }
+
+function readReply(file: string, name: string, files: Set<string>, mut scope: workspaceScope.ReadScope): string uses files, shell, random fails CMakeReply {
+  const style = filesPath.style()
+  const path = paths.join(style, paths.dirname(style, file), name)
+  if (paths.basename(style, name) != name || !files.has(path)) {
+    fail CMakeReply { message: prompts.CMAKE_MISSING_REPLY }
+  }
+  const text = workspaceFiles.readWorkspaceText(path, scope) catch (e: workspaceFiles.WorkspaceRead) {
+    fail CMakeReply { message: e.message }
+  }
+  const fault = jsonfault.message(text)
+  if (fault != null) {
+    fail CMakeReply { message: fault }
+  }
+  return text
+}
+
+function codemodel(file: string, root: string, files: Set<string>, mut scope: workspaceScope.ReadScope): manifests.Unit[] uses files, shell, random fails CMakeReply {
+  const style = filesPath.style()
+  const index = json.parse<ReplyIndex>(readReply(file, paths.basename(style, file), files, scope)) catch {
+    fail CMakeReply { message: prompts.CMAKE_UNREAD_REPLIES }
+  }
+  let reply: IndexObject | null = null
+  for (const object of index.objects) {
+    if (reply == null && object.kind == "codemodel") {
+      reply = object
+    }
+  }
+  if (reply == null) {
+    fail CMakeReply { message: prompts.CMAKE_NO_CODEMODEL }
+  }
+  const model = json.parse<CodeModel>(readReply(file, reply.jsonFile, files, scope)) catch {
+    fail CMakeReply { message: prompts.CMAKE_UNREAD_REPLIES }
+  }
+  if (!workspaceFiles.inside(root, model.paths.source) || !workspaceFiles.inside(root, model.paths.build)) {
+    fail CMakeReply { message: prompts.CMAKE_OTHER_TREE }
+  }
+  let targets: Map<string, manifests.Unit> = new Map()
+  for (const config of model.configurations) {
+    let names: Map<string, string> = new Map()
+    for (const target of config.targets) {
+      names.set(target.id, target.name)
+    }
+    for (const target of config.targets) {
+      const row = json.parse<TargetDetails>(readReply(file, target.jsonFile, files, scope)) catch {
+        fail CMakeReply { message: prompts.CMAKE_UNREAD_REPLIES }
+      }
+      let current = targets.get(target.name) ?? manifests.unit("cmake", model.paths.source, target.name)
+      current.build = model.paths.build
+      let sources = current.sources ?? []
+      for (const source of row.sources ?? []) {
+        sources.push(paths.join(style, model.paths.source, source.path))
+      }
+      current.sources = sources
+      for (const dep of row.dependencies ?? []) {
+        const name = names.get(dep.id)
+        if (name != null) {
+          current.deps.push(manifests.named(name))
+        }
+      }
+      targets.set(target.name, current)
+    }
+  }
+  return targets.values()
+}
+
+function cmakeTargets(root: string, files: Set<string>, mut scope: workspaceScope.ReadScope, mut gaps: string[]): manifests.Unit[] uses files, shell, random {
+  const style = filesPath.style()
+  const replies = paths.join(style, paths.join(style, paths.join(style, ".cmake", "api"), "v1"), "reply")
+  let targets: manifests.Unit[] = []
+  let seen: Set<string> = new Set()
+  const listed = [...files]
+  for (let k = listed.length - 1; k >= 0; k -= 1) {
+    const file = listed[k]
+    const dir = paths.dirname(style, file)
+    if (!regex.test(INDEX_REPLY, paths.basename(style, file)) || !dir.endsWith(replies) || seen.has(dir)) {
+      continue
+    }
+    seen.add(dir)
+    try {
+      targets = targets.concat(codemodel(file, root, files, scope))
+    } catch (e: CMakeReply) {
+      gaps.push(`${workspaceFiles.relativeKey(root, file)}: ${e.message}`)
+    }
+  }
+  let links: string[][] = []
+  let tests: string[][] = []
+  let literal: Map<string, manifests.Unit> = new Map()
+  for (const file of files) {
+    if (paths.basename(style, file) != "CMakeLists.txt") {
+      continue
+    }
+    const text = workspaceFiles.readWorkspaceText(file, scope) catch {
+      gaps.push(prompts.cmakeCouldNotRead(workspaceFiles.relativeKey(root, file)))
+      continue
+    }
+    const dir = paths.dirname(style, file)
+    let configured = false
+    for (const target of targets) {
+      if (workspaceFiles.inside(target.dir, dir)) {
+        configured = true
+      }
+    }
+    const body = regex.replace(CMAKE_COMMENT, text, "")
+    for (const m of regex.all(CMAKE_COMMAND, body)) {
+      const command = (regex.group(m, body, 1) ?? "").toLowerCase()
+      const words = regex.split(BLANKS, (regex.group(m, body, 2) ?? "").trim()).map(word => regex.replace(OUTER_QUOTE, word, ""))
+      const name = words[0] ?? ""
+      if (name == "" || name.includes("$")) {
+        continue
+      }
+      if (command == "add_test") {
+        tests.push(words)
+      } else if (!configured && command == "target_link_libraries") {
+        links.push(words)
+      } else if (!configured) {
+        let target = manifests.unit("cmake", dir, name)
+        let sources: string[] = []
+        for (const word of words.slice(1)) {
+          if (!word.includes("$") && word.includes(".")) {
+            sources.push(paths.join(style, dir, word))
+          }
+        }
+        target.sources = sources
+        const build = paths.join(style, dir, "build")
+        if (files.has(paths.join(style, build, "CMakeCache.txt"))) {
+          target.build = build
+        }
+        literal.set(name, target)
+      }
+    }
+  }
+  if (literal.size > 0) {
+    gaps.push(prompts.CMAKE_LITERAL_ONLY)
+  }
+  for (const words of links) {
+    const name = words[0] ?? ""
+    for (const dep of words.slice(1)) {
+      const owner = literal.get(name)
+      if (name != "" && literal.has(dep) && owner != null) {
+        let linked = owner
+        linked.deps.push(manifests.named(dep))
+        literal.set(name, linked)
+      }
+    }
+  }
+  targets = targets.concat(literal.values())
+  for (const words of tests) {
+    const named = (words[0] ?? "").toUpperCase() == "NAME"
+    const test = words[named ? 1 : 0] ?? ""
+    const command = words[named ? 3 : 1] ?? ""
+    if (test == "" || command == "" || !regex.test(TEST_NAME, test)) {
+      continue
+    }
+    for (let k = 0; k < targets.length; k += 1) {
+      if (targets[k].name == command) {
+        let names = targets[k].testNames ?? []
+        names.push(test)
+        targets[k].testNames = names
+      }
+    }
+  }
+  return targets
+}

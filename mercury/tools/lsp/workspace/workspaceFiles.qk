@@ -12,7 +12,7 @@ function relativeKey(root: string, file: string): string uses files {
   return rel.split("\\").join("/")
 }
 
-function workspaceFiles(root: string, wanted: (name: string) => bool, mut scope: workspaceScope.ReadScope, mut gaps: string[]): string[] uses files, shell, random {
+function workspaceFiles(root: string, wanted: ((name: string) => bool uses files), mut scope: workspaceScope.ReadScope, mut gaps: string[]): string[] uses files, shell, random {
   let found: string[] = []
   let pending = [root]
   const style = filesPath.style()
