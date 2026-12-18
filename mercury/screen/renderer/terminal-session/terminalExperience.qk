@@ -1,0 +1,39 @@
+type ExperienceSource = "canonical-env" | "default"
+
+type ResolvedExperienceControl = { effective: bool, source: ExperienceSource }
+
+type TerminalExperienceResolution = { terminalTitle: ResolvedExperienceControl, accessibility: ResolvedExperienceControl, virtualScroll: ResolvedExperienceControl }
+
+function positiveControl(canonical: flagNames.Flag, defaultOn: bool): ResolvedExperienceControl uses shell {
+  const c = flagRegistry.flagEnv(canonical)
+  if (c != null) {
+    return { effective: c != "0", source: "canonical-env" }
+  }
+  return { effective: defaultOn, source: "default" }
+}
+
+function positiveOptIn(canonical: flagNames.Flag, defaultOn: bool): ResolvedExperienceControl uses shell {
+  const c = flagRegistry.flagEnv(canonical)
+  if (c != null) {
+    return { effective: c != "0" && envUtils.isEnvTruthy(c), source: "canonical-env" }
+  }
+  return { effective: defaultOn, source: "default" }
+}
+
+function resolveTerminalExperience(): TerminalExperienceResolution uses shell {
+  return {
+    terminalTitle: positiveControl("MERCURY_TERMINAL_TITLE", true),
+    accessibility: positiveOptIn("MERCURY_ACCESSIBILITY", false),
+    virtualScroll: positiveControl("MERCURY_VIRTUAL_SCROLL", true)
+  }
+}
+
+let titled = true
+
+door function armTitles(on: bool) {
+  titled = on
+}
+
+door function titles(): bool {
+  return titled
+}

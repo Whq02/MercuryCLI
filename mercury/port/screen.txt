@@ -748,3 +748,6 @@ src/screen/spinner/useOutputRate.ts -> mercury/screen/messages-list/streamToScre
 src/screen/spinner/useShimmerAnimation.ts -> mercury/screen/spinner/Spinner.qk (folded: shimmerIndex)
 src/screen/spinner/useStalledAnimation.ts -> mercury/screen/spinner/Spinner.qk (folded: attentionIntensity)
 src/screen/spinner/workingWords.ts -> mercury/chat.qk (folded: chat.working puts the words in the spinner)
+src/screen/renderer/terminal-session/terminalExperience.ts -> mercury/screen/renderer/terminal-session/terminalExperience.qk
+src/screen/renderer/terminalWrite.ts -> mercury/screen/renderer/terminalWrite.qk
+src/screen/renderer/terminal-session/capabilities.ts -> mercury/screen/renderer/terminal-session/capabilities.qk (hyperlinks and progress reporting; synchronized output is always on, where today's turns it off for terminals it knows don't take it)

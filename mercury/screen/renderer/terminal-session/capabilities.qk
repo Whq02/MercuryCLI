@@ -96,3 +96,25 @@ function keyboardModes(): KeyboardModes uses shell, screen {
   }
   return { on: ENABLE_KITTY_KEYBOARD + ENABLE_MODIFY_OTHER_KEYS, off: DISABLE_KITTY_KEYBOARD + DISABLE_MODIFY_OTHER_KEYS }
 }
+
+function isProgressReportingAvailable(): bool uses shell, files, screen {
+  const setting = wirecore.at(wirecore.at(settings.getInitialSettings(), "activity"), "progress")
+  if (setting != null && setting.kind == "bool") {
+    return setting.bool
+  }
+  if (!screen.isTerminal()) {
+    return false
+  }
+  if (shell.env("WT_SESSION") != null || shell.env("ConEmuANSI") != null || shell.env("ConEmuPID") != null || shell.env("ConEmuTask") != null) {
+    return true
+  }
+  const version = semver.coerce(shell.env("TERM_PROGRAM_VERSION"))
+  if (version == null) {
+    return false
+  }
+  const program = shell.env("TERM_PROGRAM") ?? ""
+  if (program == "ghostty") {
+    return semver.gte(version, "1.2.0")
+  }
+  return program == "iTerm.app" && semver.gte(version, "3.6.6")
+}
