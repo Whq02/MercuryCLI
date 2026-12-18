@@ -83,7 +83,7 @@ function freemem(): int uses files, shell {
 function totalmem(): int uses files, shell {
   const system = files.system()
   if (system == "macos") {
-    return int((runProbeOutput("sysctl -n hw.memsize") ?? "").trim()) ?? 0
+    return int((runProbeOutput("/usr/sbin/sysctl -n hw.memsize") ?? "").trim()) ?? 0
   }
   if (system == "linux") {
     try {
