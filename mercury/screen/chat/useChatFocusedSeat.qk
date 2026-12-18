@@ -40,6 +40,9 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
       if (chat.mirrored(daemonConnector.records(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? now, now)) {
         daemonConnector.interrupt(id, now)
       }
+      if (CostThresholdDialog.costThresholdDue()) {
+        chat.surface(CostThresholdDialog.opened())
+      }
     }
     const asks = daemonConnector.asks(id)
     for (const ask of asks) {

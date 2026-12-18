@@ -443,3 +443,4 @@ src/models/roads/inlineSchemaRefs.ts -> mercury/models/roads/inlineSchemaRefs.qk
 src/models/hosting/recipes.ts -> mercury/models/hosting/recipes.qk (the hardware lists are written out recipe by recipe; LLAMACPP_ENGINE_SHA stands here until local-engine's identity carries LLAMACPP_RELEASE)
 src/models/hosting/hfCli.ts -> mercury/models/hosting/hfCli.qk
 src/models/roads/providerIdentityLine.ts -> mercury/models/roads/providerIdentityLine.qk (providerIdentityLine, the sentence, the door account and shown words; familySpendCredential and credentialOfSentSecrets are q-models' spendCredential)
+src/models/usage/CostThresholdDialog.tsx -> mercury/models/usage/CostThresholdDialog.qk (with useChatDialogs' cost-threshold check: it opens over the composer after a turn once the session passes $5 on console billing)

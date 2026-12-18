@@ -1,0 +1,70 @@
+const ORDER = "cost-threshold"
+const COST_THRESHOLD_USD = 5.0
+
+let shown = false
+
+door function costThresholdShown(): bool {
+  return shown
+}
+
+door function costThresholdMarked() {
+  shown = true
+}
+
+function options(): optionMap.SelectOption[] {
+  return [optionMap.textOption("ok", "Got it", "")]
+}
+
+function start(): Select.State {
+  return Select.start(options(), 5, null, null)
+}
+
+function costThresholdDue(): bool uses files, shell, secrets {
+  if (costThresholdShown() || globalConfig.getGlobalConfig().hasAcknowledgedCostThreshold == true) {
+    return false
+  }
+  const id = focusedConnector.focusedSessionId()
+  const cost = id == "" ? processState.getTotalCostUSD() : daemonConnector.usage(id).totalCostUSD
+  if (cost < COST_THRESHOLD_USD) {
+    return false
+  }
+  costThresholdMarked()
+  if (id != "") {
+    return daemonConnector.identity(id).consoleBilling
+  }
+  const billing = wirecore.at(sessionFactsArm.identityFacts(), "consoleBilling")
+  return billing != null && billing.kind == "bool" && billing.bool
+}
+
+function opened(): composerSurface.Open {
+  const id = focusedConnector.focusedSessionId()
+  return { kind: "costThreshold", costThreshold: start(), cost: id == "" ? processState.getTotalCostUSD() : daemonConnector.usage(id).totalCostUSD }
+}
+
+function press(s: Select.State, key: keys.Key, columns: int): [Select.State | null, string] {
+  if (key.name == "escape") {
+    return [null, ORDER]
+  }
+  const pressed = Select.press(s, Select.props(options()), key, columns)
+  return pressed.event == "change" ? [null, ORDER] : [pressed.state, ""]
+}
+
+function CostThresholdDialog(s: Select.State, cost: float, columns: int, rows: int, compact: bool): string[] {
+  const t = useMercuryTokens.tokens()
+  const center: widgetsComponents.Center = { view: "cost threshold", subtitle: "", footer: "\u{21b5} acknowledge to continue \u{b7} esc close", footerWarning: "", captureInput: true, closeKeys: "esc", bodyScrolls: false }
+  const width = max(1, columns - 4)
+  const body = [
+    "",
+    ...wrap.lines(color.paint("You've spent ", t.textPrimary) + color.bold(`$${cost.toFixed(2)}`, t.accent) + color.paint(" on the Anthropic API this session.", t.textPrimary), width),
+    "",
+    ...wrap.lines(color.paint("Track your spending anytime with /usage.", t.textSecondary), width),
+    "",
+    ...Select.view(s, Select.props(options()), columns, width)
+  ]
+  return widgetsComponents.CommandCenter(center, body, columns, rows, compact, t)
+}
+
+function obey(): processSlashCommand.Answer uses files, shell, clock {
+  globalConfig.saveGlobalConfig("hasAcknowledgedCostThreshold", { kind: "bool", bool: true })
+  return "done"
+}
