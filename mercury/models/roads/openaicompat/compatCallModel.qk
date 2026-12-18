@@ -72,6 +72,23 @@ function imagesSupported(model: string): bool uses files, shell, secrets {
   return compatProbe.compatModelImageReading(model)?.supported ?? true
 }
 
+type Turned = { idSlot: int | null, prefill: int | null, dialect: string }
+
+let turned: Map<string, Turned> = new Map()
+
+door function keepTurned(key: string, turn: Turned) {
+  turned.set(key, turn)
+}
+
+door function turnedOf(key: string): Turned | null {
+  return turned.get(key)
+}
+
+function seatOf(request: dialog.Request): string | null {
+  const seat = request.seat ?? ""
+  return seat == "" || seat == crew.LEAD ? null : seat
+}
+
 function admit(target: route.Target, request: dialog.Request, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
   const model = `${idSpaces.COMPAT_MODEL_PREFIX}${target.model}`
   const modelId = engineModel.normalizeModelStringForAPI(model)
@@ -126,6 +143,13 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
   if (preservedReasoning(road)) {
     words.push("replay")
   }
+  let idSlot: int | null = null
+  if (road.dialect == "llamacpp") {
+    const total = compatProbe.resolveLlamacppTotalSlots(road.endpoint, key.key, road.wireId)
+    const seat = seatOf(request)
+    idSlot = total == null ? null : compatSlots.assignLlamacppSlot(road.endpoint.baseUrl, resolveOwner.processOwnerForLane(seat), total, seat != null)
+  }
+  keepTurned(`${road.endpoint.name}|${road.wireId}`, { idSlot, prefill: compatPrefill.readCompatPrefillSpeed(road.endpoint, road.wireId, key.key, now), dialect: road.dialect })
   return { refusal: "", kind: "", target: { family: "openai-compat", wire: responses ? "responses" : "completions", host: at.host, port: at.port, path: at.path, model: road.wireId, auth: key.key == null ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: road.endpoint.name } }
 }
 
@@ -142,12 +166,15 @@ function outputCeiling(road: Road, modelId: string): int | null uses files, shel
   return null
 }
 
-function extras(road: Road, args: compatWire.LaneExtrasArgs, model: string): Map<string, json.Value> uses files, shell, clock, random, screen, secrets {
+function extras(road: Road, args: compatWire.LaneExtrasArgs, model: string, idSlot: int | null): Map<string, json.Value> uses files, shell, clock, random, screen, secrets {
   const facts = hostRequest.hostRequestFacts(road.endpoint)
   if (road.dialect != "responses" && kimiReplay.isKimiK3WireModel(road.wireId)) {
     let kimi = compatWire.buildCompatSlotExtras(args)
     if (road.dialect == "llamacpp") {
       kimi.set("cache_prompt", true)
+      if (idSlot != null) {
+        kimi.set("id_slot", idSlot)
+      }
     }
     const effort = kimiPins.kimiWireEffort("kimi-k3", args.effortValue ?? "max") ?? gptPins.nearestSupportedWireEffort(args.effortValue ?? "max", kimiPins.kimiEffortsFor("kimi-k3"))
     if (effort != null) {
@@ -160,9 +187,12 @@ function extras(road: Road, args: compatWire.LaneExtrasArgs, model: string): Map
     }
     return hostRequest.shapeHostExtras(facts, road.wireId, road.dialect, kimi)
   }
-  let hosted = compatWire.buildHostedExtras(args, road.dialect, compatEffort.compatModelEfforts(model), null)
+  let hosted = compatWire.buildHostedExtras(args, road.dialect, compatEffort.compatModelEfforts(model), idSlot)
   if (road.dialect == "llamacpp") {
     hosted.set("cache_prompt", true)
+    if (idSlot != null) {
+      hosted.set("id_slot", idSlot)
+    }
   }
   return hostRequest.shapeHostExtras(facts, road.wireId, road.dialect, hosted)
 }
@@ -176,7 +206,7 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
   const cacheDomainKey = compatChatCallModel.cacheDomainKeyOf(target, request)
   const asked = request.maxOutput > 0 ? request.maxOutput : outputCeiling(road, model)
-  let built = extras(road, { wireModel: road.wireId, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: asked, conversationKey: cacheDomainKey, session: processState.getSessionId(), owner, cacheDomainKey, policy: null }, model)
+  let built = extras(road, { wireModel: road.wireId, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: asked, conversationKey: cacheDomainKey, session: processState.getSessionId(), owner, cacheDomainKey, policy: null }, model, turnedOf(`${road.endpoint.name}|${road.wireId}`)?.idSlot)
   built.set("prompt_cache_key", cacheDomainKey)
   for (const name of hostRequest.hostRequestFacts(road.endpoint)?.neverSend ?? []) {
     built.delete(name)
@@ -213,4 +243,23 @@ function remedy(target: route.Target): compatChatCallModel.Remedy uses files, sh
 
 function label(target: route.Target): string uses files, shell, secrets {
   return roadOf(target)?.endpoint.label ?? "Custom endpoint"
+}
+
+function turnFacts(target: route.Target): Turned | null {
+  return turnedOf(`${target.endpoint ?? ""}|${target.model}`)
+}
+
+function observed(target: route.Target, reply: dialog.Reply, now: int): dialog.Reply uses files, shell, clock, random, screen, secrets {
+  const road = roadOf(target)
+  if (road == null) {
+    return reply
+  }
+  const status = reply.fault?.status ?? 0
+  if (road.dialect == "llamacpp" && status >= 500) {
+    compatProbe.invalidateLlamacppTotalSlots(road.endpoint)
+  }
+  if (reply.fault == null && reply.stop != "") {
+    compatPrefixCache.noteCompatPrefixCache(road.endpoint.baseUrl, road.wireId, reply.usage, now)
+  }
+  return reply
 }

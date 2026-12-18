@@ -1,0 +1,31 @@
+function cacheHome(): string uses files, shell {
+  return paths.join(filesPath.style(), localEngineIdentity.engineHome(), "cache/compat-prefix")
+}
+
+function cachePath(baseUrl: string): string uses files, shell {
+  return paths.join(filesPath.style(), cacheHome(), `${compatSlots.compatEndpointDigest(baseUrl)}.json`)
+}
+
+function noteCompatPrefixCache(baseUrl: string, model: string, usage: dialog.Usage | null, now: int) uses files, shell, clock, random, screen {
+  let row: Map<string, json.Value> = { model }
+  if (usage != null && usage.input > 0 && usage.cached >= 0 && usage.cached <= usage.input) {
+    row.set("total", usage.input)
+    row.set("cached", usage.cached)
+  }
+  row.set("at", now)
+  folders.make(cacheHome()) catch {
+  }
+  try {
+    fileStore.publishAtomicSync(cachePath(baseUrl), json.stringify(row) + "\n", { mode: 0o600 })
+  } catch (e: durablePublish.DurablePublishError) {
+    debugLog.logForDebugging(`Prefix cache reading could not be saved: ${e.message}`, "warn")
+  }
+}
+
+function compatEndpointLastTurnAt(baseUrl: string): int | null uses files, shell {
+  const raw = files.read(cachePath(baseUrl)) catch {
+    return null
+  }
+  const at = wirecore.at(wirecore.parse(raw), "at")
+  return at != null && at.kind == "int" ? at.int : null
+}

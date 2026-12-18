@@ -1,0 +1,135 @@
+type Reading = { at: int, speed: int | null }
+
+type Series = { key: string, values: Map<string, float> }
+
+const METRIC_ROW = regex.compile("^([a-zA-Z_:][\\w:]*)(\\{[^}]*\\})?\\s+([^\\s]+)(?:\\s+\\S+)?\\s*$", "")
+const LABEL = regex.compile("(\\w+)=\"((?:\\\\.|[^\"\\\\])*)\"", "")
+const READING_FRESH_MS = 30000
+const METRICS_CEILING = 524288
+
+let readings: Map<string, Reading> = new Map()
+
+door function readingOf(key: string): Reading | null {
+  return readings.get(key)
+}
+
+door function keepReading(key: string, reading: Reading) {
+  readings.delete(key)
+  readings.set(key, reading)
+  if (readings.size > 128) {
+    readings.delete(readings.keys()[0])
+  }
+}
+
+function prefillSpeedFromMetrics(dialect: string, text: string, model: string): int | null {
+  let series: Series[] = []
+  for (const line of text.split("\n")) {
+    const row = regex.find(METRIC_ROW, line, 0)
+    if (row == null) {
+      continue
+    }
+    const name = regex.group(row, line, 1) ?? ""
+    if (dialect == "llamacpp" && name != "llamacpp:prompt_tokens_seconds") {
+      continue
+    }
+    if (dialect == "sglang" && name != "sglang:prompt_tokens_total" && name != "sglang:time_to_first_token_seconds_sum") {
+      continue
+    }
+    const braces = regex.group(row, line, 2) ?? ""
+    let labels: string[][] = []
+    for (const m of regex.all(LABEL, braces)) {
+      const raw = regex.group(m, braces, 2) ?? ""
+      const parsed = wirecore.parse(`"${raw}"`)
+      labels.push([regex.group(m, braces, 1) ?? "", parsed != null && parsed.kind == "string" ? parsed.string : raw])
+    }
+    const named = labels.find(pair => pair[0] == "model_name" || pair[0] == "model")
+    const modelName = named == null ? null : named[1]
+    if ((dialect == "sglang" && modelName != model) || (modelName != null && modelName != model)) {
+      continue
+    }
+    const value = parseNumber(regex.group(row, line, 3) ?? "")
+    if (value == null || !Number.isFinite(value) || value <= 0.0) {
+      continue
+    }
+    labels.sort((a, b) => a[0].localeCompare(b[0]))
+    const key = json.stringify(labels)
+    const at = series.findIndex(each => each.key == key)
+    if (at < 0) {
+      let values: Map<string, float> = new Map()
+      values.set(name, value)
+      series.push({ key, values })
+    } else {
+      series[at].values.set(name, value)
+    }
+  }
+  let least: float | null = null
+  for (const each of series) {
+    let speed: float | null = null
+    if (dialect == "llamacpp") {
+      speed = each.values.get("llamacpp:prompt_tokens_seconds")
+    } else {
+      const total = each.values.get("sglang:prompt_tokens_total") ?? 0.0
+      const seconds = each.values.get("sglang:time_to_first_token_seconds_sum") ?? 0.0
+      const ratio = seconds > 0.0 ? total / seconds : 0.0
+      speed = ratio > 0.0 && Number.isFinite(ratio) ? ratio : null
+    }
+    if (speed != null && (least == null || speed < least)) {
+      least = speed
+    }
+  }
+  return least == null ? null : Math.max(1, Math.round(least))
+}
+
+function readText(endpoint: compatEndpoints.CompatEndpoint, key: string | null, url: string): string | null uses shell, network {
+  let headers: Map<string, string> = new Map()
+  for (const [name, value] of endpoint.headers ?? new Map()) {
+    headers.set(name, value)
+  }
+  headers.set("accept", "text/plain, application/json")
+  headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
+  if (key != null) {
+    headers.set("authorization", `Bearer ${key}`)
+  }
+  const got = fetchDeadline.fetchWithProviderDeadline(endpoint.label, 1000, "GET", url, headers, "")
+  if (got.status < 200 || got.status > 299 || got.body.length > METRICS_CEILING) {
+    return null
+  }
+  return got.body
+}
+
+function readCompatPrefillSpeed(endpoint: compatEndpoints.CompatEndpoint, model: string, key: string | null, now: int): int | null uses shell, network {
+  const dialect = endpoint.dialect ?? ""
+  if (dialect != "llamacpp" && dialect != "sglang") {
+    return null
+  }
+  const base = compatProbe.compatServerBase(endpoint.baseUrl) catch {
+    return null
+  }
+  const root = base.endsWith("/v1") ? base.slice(0, base.length - 3) : base
+  const cacheKey = `${dialect}:${root}:${model}`
+  const cached = readingOf(cacheKey)
+  if (cached != null && now - cached.at < READING_FRESH_MS) {
+    return cached.speed
+  }
+  let speed: int | null = null
+  let servedModel = model
+  let asked = true
+  if (dialect == "sglang") {
+    const info = readText(endpoint, key, `${root}${compatProbe.SGLANG_MODEL_INFO_PATH}`) ?? readText(endpoint, key, `${root}${compatProbe.SGLANG_LEGACY_MODEL_INFO_PATH}`)
+    const body = info == null ? null : wirecore.parse(info)
+    const served = wirecore.text(body, "served_model_name")
+    if (info == null || (served != model && wirecore.text(body, "model_path") != model)) {
+      asked = false
+    } else if (served != "") {
+      servedModel = served
+    }
+  }
+  if (asked) {
+    const metrics = readText(endpoint, key, dialect == "llamacpp" ? `${root}/metrics?model=${percent.encode(model)}` : `${root}/metrics`)
+    if (metrics != null) {
+      speed = prefillSpeedFromMetrics(dialect, metrics, servedModel)
+    }
+  }
+  keepReading(cacheKey, { at: now, speed })
+  return speed
+}

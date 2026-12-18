@@ -149,9 +149,12 @@ function elsewhere(target: route.Target, reply: dialog.Reply): route.Target | nu
   return other == null || fault == null || reply.parts.length > 0 ? null : other(target, fault)
 }
 
-function observed(target: route.Target, reply: dialog.Reply, now: int, tools: dialog.Tool[]): dialog.Reply uses files, shell, network, clock, random, secrets {
+function observed(target: route.Target, reply: dialog.Reply, now: int, tools: dialog.Tool[]): dialog.Reply uses files, shell, network, clock, random, screen, secrets {
   if (target.family == "local" && target.plain != null) {
     return localCallModel.observed(target, reply, tools, now)
+  }
+  if (target.family == "openai-compat") {
+    return compatCallModel.observed(target, reply, now)
   }
   const lane = road(target.family)
   if (lane == null) {
