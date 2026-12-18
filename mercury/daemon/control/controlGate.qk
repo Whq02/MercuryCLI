@@ -1,4 +1,29 @@
+const AT_THE_SCREEN = "Do it at the session\u{2019}s screen, or from a terminal of your own outside any Mercury session"
+const OUTSIDE_KEPT = 256
+
 type GateVerdict = { admit: bool, code: string, error: string, passagePid: int }
+
+type PeerStanding =
+  | { kind: "unread", why: string }
+  | { kind: "daemon", pid: int }
+  | { kind: "runner", pid: int, short: string, session: string | null }
+  | { kind: "service", pid: int, name: string, session: string }
+  | { kind: "outside", pid: int }
+  | { kind: "inside", pid: int, why: string, session: string | null }
+
+let outside: string[] = []
+
+door function knownOutside(key: string): bool {
+  return outside.includes(key)
+}
+
+door function rememberOutside(key: string) {
+  outside = outside.filter(one => one != key)
+  outside.push(key)
+  if (outside.length > OUTSIDE_KEPT) {
+    outside = outside.slice(outside.length - OUTSIDE_KEPT)
+  }
+}
 
 function callerOf(op: string, action: string): string {
   let whole = ""
@@ -30,16 +55,93 @@ function canonicalOp(op: string): string {
   return op
 }
 
-function gateControlRequest(controlKey: string, conn: int, op: string, raw: Map<string, json.Value>): GateVerdict uses network {
-  const caller = callerOf(op, protocol.text(raw, "action"))
+function runnerSessions(): Map<int, string> uses files, shell {
+  let sessions: Map<int, string> = new Map()
+  for (const fact of roster.liveWorkerFacts()) {
+    const pid = fact.pid
+    const session = roster.sessionOfRunner(fact.short)
+    if (pid != null && session != null) {
+      sessions.set(pid, session)
+    }
+  }
+  return sessions
+}
+
+function standingOfPeer(peer: peerProcess.PeerRead): PeerStanding uses files, shell, clock {
+  if (peer.kind == "unread") {
+    return { kind: "unread", why: peer.unread }
+  }
+  const who = peer.process
+  if (who.pid == shell.self()) {
+    return { kind: "daemon", pid: who.pid }
+  }
+  const short = roster.runnerOf(who.pid)
+  if (short != null) {
+    return { kind: "runner", pid: who.pid, short, session: roster.sessionOfRunner(short) }
+  }
+  for (const live of serviceManager.liveServiceChildren()) {
+    if (live.pid == who.pid) {
+      return { kind: "service", pid: who.pid, name: live.key, session: live.session }
+    }
+  }
+  const key = `${who.pid}:${who.startedAtMs}`
+  if (knownOutside(key)) {
+    return { kind: "outside", pid: who.pid }
+  }
+  const sessions = runnerSessions()
+  const judged = operatorCaller.judgePeer(who, pid => sessions.get(pid)) catch (e: operatorCaller.NotYet) {
+    return { kind: "unread", why: e.asked }
+  }
+  const inside = judged.inside
+  if (inside != null) {
+    return { kind: "inside", pid: who.pid, why: inside, session: judged.session }
+  }
+  rememberOutside(key)
+  return { kind: "outside", pid: who.pid }
+}
+
+function admitted(pid: int): GateVerdict {
+  return { admit: true, code: "", error: "", passagePid: pid }
+}
+
+function refusal(verb: string, why: string, remedy: string): GateVerdict {
+  return { admit: false, code: "EOPERATOR", error: `${verb} acts for the operator, so the daemon did not take it: ${why}. ${remedy}`, passagePid: 0 }
+}
+
+function gateControlRequest(controlKey: string, conn: int, op: string, raw: Map<string, json.Value>): GateVerdict uses files, shell, clock, network {
+  const action = protocol.text(raw, "action")
+  const caller = callerOf(op, action)
   if (caller == "" || caller == "anyone") {
-    return { admit: true, code: "", error: "", passagePid: 0 }
+    return admitted(0)
   }
   if (!controlSocket.verifyControlAuth(protocol.text(raw, "auth"), controlKey)) {
     return { admit: false, code: "EAUTH", error: `${op} rejected: this client didn't present the daemon control key`, passagePid: 0 }
   }
   if (caller == "keyholder") {
-    return { admit: true, code: "", error: "", passagePid: 0 }
+    return admitted(0)
   }
-  return { admit: true, code: "", error: "", passagePid: network.peer(conn).pid }
+  const verb = op == sessionVerbs.daemonOp("sessionControl") && action != "" ? `\`${action}\`` : `\`${op}\``
+  const remedy = caller == "operator-or-own-session-report" ? `${AT_THE_SCREEN}; from inside a session, talk to the other seats on the crew board` : AT_THE_SCREEN
+  const ownRunner = caller == "operator-or-own-runner"
+  const session = protocol.text(raw, "sessionId")
+  const standing = standingOfPeer(peerProcess.readPeerProcess(conn))
+  if (standing.kind == "unread") {
+    return refusal(verb, `${standing.why}, so it cannot be told apart from a Mercury session`, remedy)
+  }
+  if (standing.kind == "daemon" || standing.kind == "outside") {
+    return admitted(standing.pid)
+  }
+  if (standing.kind == "runner") {
+    if (ownRunner && session != "" && session == standing.session) {
+      return admitted(standing.pid)
+    }
+    return refusal(verb, `it comes from runner ${standing.short} of this daemon, and that runner may not ${ownRunner ? "act on another session" : "send it"}`, remedy)
+  }
+  if (standing.kind == "service") {
+    if (ownRunner && session != "" && session == standing.session) {
+      return admitted(standing.pid)
+    }
+    return refusal(verb, `it comes from ${standing.name}, a service this daemon started, and that service may not ${ownRunner ? "act on a session other than the one that started it" : "send it"}`, remedy)
+  }
+  return refusal(verb, `process ${standing.pid} cannot be the operator \u{2014} ${standing.why}`, remedy)
 }

@@ -1,0 +1,83 @@
+const PS = "/bin/ps"
+const PROC_TICKS_PER_SECOND = 100
+const READ_WITHIN_MS = 3000
+const STARTED = regex.compile("^\\s*(\\d+)\\s+(.+?)\\s*$", "")
+
+type PeerRead = { kind: "process", process: operatorCaller.PeerProcess } | { kind: "unread", unread: string }
+
+type Ran = { said: string, fault: string | null }
+
+type Started = { processes: operatorCaller.PeerProcess[], fault: string | null }
+
+function baseOf(file: string): string {
+  return file.slice(file.lastIndexOf("/") + 1)
+}
+
+function ran(file: string, args: string[], prefix: string): Ran uses files, shell {
+  const words = [file].concat(args).map(word => shellQuote.quote([word])).join(" ")
+  try {
+    const out = shell.run(`${prefix}${words} < /dev/null`, READ_WITHIN_MS)
+    if (out.timedOut) {
+      return { said: "", fault: `${baseOf(file)} did not answer within ${READ_WITHIN_MS / 1000} s` }
+    }
+    if (out.code == 0) {
+      return { said: out.stdout, fault: null }
+    }
+    const complaint = out.stderr.trim().split("\n")[0] ?? ""
+    return { said: out.stdout, fault: complaint == "" ? null : `${baseOf(file)} said: ${complaint}` }
+  } catch (e: shell.NotStarted) {
+    return { said: "", fault: `${file} could not be run (ENOENT)` }
+  }
+}
+
+function startedOnDarwin(pids: int[]): Started uses files, shell {
+  const listed = ran(PS, ["-o", "pid=,lstart=", "-p", pids.map(one => String(one)).join(",")], "LC_ALL=C TZ=UTC ")
+  let processes: operatorCaller.PeerProcess[] = []
+  for (const line of listed.said.split("\n")) {
+    const m = regex.find(STARTED, line, 0)
+    if (m == null) continue
+    const pid = int(regex.group(m, line, 1) ?? "") ?? 0
+    const at = processSweep.parseProcessStartToken(regex.group(m, line, 2) ?? "")
+    if (pids.includes(pid) && at != null) {
+      processes.push({ pid, startedAtMs: at })
+    }
+  }
+  return { processes, fault: listed.fault }
+}
+
+function startedOnLinux(pid: int): int | null uses files {
+  try {
+    const stat = files.read(`/proc/${pid}/stat`)
+    const ticks = int(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? "")
+    let booted: int | null = null
+    for (const line of files.read("/proc/stat").split("\n")) {
+      if (line.startsWith("btime ")) booted = int(line.slice(6).trim())
+    }
+    return ticks == null || booted == null ? null : booted * 1000 + ticks * 1000 / PROC_TICKS_PER_SECOND
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function readPeerProcess(conn: int): PeerRead uses files, shell, network {
+  const system = files.system()
+  if (system != "macos" && system != "linux") {
+    return { kind: "unread", unread: `Mercury reads the process on the other end of a connection only on macOS and Linux, and this is ${system}` }
+  }
+  const peer = network.peer(conn)
+  if (peer.pid <= 0) {
+    return { kind: "unread", unread: "the kernel did not name the process that connected (no reason given)" }
+  }
+  if (peer.uid != shell.uid()) {
+    return { kind: "unread", unread: `process ${peer.pid} runs as another user` }
+  }
+  if (system == "linux") {
+    const at = startedOnLinux(peer.pid)
+    return at == null ? { kind: "unread", unread: `process ${peer.pid} ended before it could be read (no reason given)` } : { kind: "process", process: { pid: peer.pid, startedAtMs: at } }
+  }
+  const started = startedOnDarwin([peer.pid])
+  if (started.processes.length == 0) {
+    return { kind: "unread", unread: `process ${peer.pid} ended before it could be read (${started.fault ?? "no reason given"})` }
+  }
+  return { kind: "process", process: started.processes[0] }
+}
