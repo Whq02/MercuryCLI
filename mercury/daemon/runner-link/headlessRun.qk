@@ -142,6 +142,7 @@ function buildRunnerInvocation(spec: RunnerChildSpec, respawn: bool): RunnerInvo
     env.delete(name)
   }
   env.set(spec.role, "1")
+  envStamps.stampSpawnReceipt(env, [...spec.extraEnv.keys(), "MERCURY_MODEL", "MERCURY_EFFORT_LEVEL", spec.role])
   return { program: shell.program(), argv, env, capabilities: daemonCapabilities(spec) }
 }
 
@@ -158,6 +159,7 @@ function spawnRunnerChild(spec: RunnerChildSpec, respawn: bool): RunnerChild use
   let invocation = buildRunnerInvocation(spec, respawn)
   invocation.env.set(WORKER_PARENT_PID_ENV, `${shell.self()}`)
   invocation.env.set(SPAWNED_BY_ENV, `daemon-${spec.role.toLowerCase()}:${spec.agentId}#${shell.self()}`)
+  envStamps.stampSpawnReceipt(invocation.env, [WORKER_PARENT_PID_ENV, SPAWNED_BY_ENV])
   const child = shell.start(commandLine(invocation.argv, spec.cwd), { env: invocation.env })
   return { child, pid: shell.pid(child), argv: invocation.argv, env: invocation.env, capabilities: invocation.capabilities }
 }
