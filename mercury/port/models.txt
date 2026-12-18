@@ -170,3 +170,8 @@ src/models/sign-in/slot/list.ts -> mercury/models/sign-in/slot/signInList.qk
 src/models/sign-in/slot/all.ts -> mercury/models/sign-in/slot/signInList.qk (folded)
 src/models/sign-in/slot/rows.ts -> mercury/models/sign-in/flow-cards/loginFamilyRows.qk (folded)
 src/models/sign-in/credentials/credentialEnvSpellings.ts -> mercury/models/sign-in/credentials/credentialEnvSpellings.qk (key hosts' and sign-ins' own variables join when accounts ports them)
+src/models/usage/usageActivity.ts -> mercury/models/usage/usageActivity.qk
+src/models/usage/sessionCost.ts -> mercury/models/usage/sessionCost.qk (NotYet inside)
+src/models/usage/spendCredential.ts -> mercury/models/usage/spendCredential.qk (NotYet inside)
+src/models/catalogue/modelOverrides.ts -> mercury/models/catalogue/modelOverrides.qk (NotYet inside)
+src/models/roads/provider-usage/spend.ts -> mercury/models/roads/provider-usage/providerUsageSpend.qk (NotYet inside)

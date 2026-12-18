@@ -36,7 +36,9 @@ type SourceKind = "subscription-oauth" | "oauth" | "api-key" | "keyless" | "none
 
 type SpendPricing = { estimatedModels: int, unpricedModels: int, unpricedTurns: int }
 
-type ProviderSessionSpend = { inputTokens: int, outputTokens: int, costUSD: float, models: int, pricing?: SpendPricing }
+type ProviderSessionSpend = { inputTokens: int, outputTokens: int, costUSD: float, models: int, pricing?: SpendPricing, scheduled?: ProviderSessionSpend, advisor?: ProviderSessionSpend, apart?: SpendApart }
+
+type SpendApart = { signIn?: ProviderSessionSpend, keys?: ProviderSessionSpend, otherKeys?: ProviderSessionSpend, unrecorded?: ProviderSessionSpend }
 
 type UsageLimited = { resetsAtMs: int, claim?: string, windowName?: string }
 

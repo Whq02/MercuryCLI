@@ -73,3 +73,4 @@ src/engine/gitSettings.ts -> mercury/engine/gitSettings.qk
 src/engine/attributionText.ts -> mercury/engine/attributionText.qk
 src/engine/attachments/userContextReminder.ts -> mercury/engine/attachments/userContextReminder.qk
 src/engine/attachment-shapes/userContext.ts -> mercury/engine/attachment-shapes/userContext.qk
+src/engine/connector/modelSpendFacts.ts -> mercury/engine/connector/modelSpendFacts.qk

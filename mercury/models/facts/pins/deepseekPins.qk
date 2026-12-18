@@ -39,3 +39,23 @@ function deepseekDisplayName(id: string): string {
   }
   return id.trim().toLowerCase().split("-").map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(" ")
 }
+
+const HOLIDAYS_2026 = [["01-01", "01-03"], ["02-15", "02-23"], ["04-04", "04-06"], ["05-01", "05-05"], ["06-19", "06-21"], ["09-25", "09-27"], ["10-01", "10-07"]]
+
+function deepseekRatePeriod(startedAtMs: int): "peak" | "off-peak" | "holiday-unknown" {
+  const date = dates.civil(startedAtMs)
+  const stamp = dates.format(startedAtMs)
+  if (date == null || stamp == null) {
+    return "holiday-unknown"
+  }
+  const day = dates.weekday(startedAtMs)
+  const hour = date.hour
+  if (day == 0 || day == 6 || !((hour >= 1 && hour < 4) || (hour >= 6 && hour < 10))) {
+    return "off-peak"
+  }
+  if (date.year != 2026) {
+    return "holiday-unknown"
+  }
+  const monthDay = stamp.slice(5, 10)
+  return HOLIDAYS_2026.some(row => monthDay >= row[0] && monthDay <= row[1]) ? "off-peak" : "peak"
+}

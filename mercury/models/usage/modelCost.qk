@@ -1,11 +1,415 @@
 failure NotYet { asked: string }
 
-type ModelCosts = { inputTokens: float, outputTokens: float, promptCacheWriteTokens: float, promptCacheReadTokens: float, webSearchRequests: float }
+type ModelCosts = { inputTokens: float, outputTokens: float, promptCacheWriteTokens: float, promptCacheReadTokens: float, longWritePerInput?: float, fastMultiplier?: float, webSearchRequests: float }
 
 type PricingBasis = "recorded" | "floor" | "family-estimate" | "unpriced"
 
-type ResolvedModelPricing = { costs: ModelCosts, basis: PricingBasis }
+type MissingCache = { read: bool, write: bool }
 
-function resolveModelPricing(model: string): ResolvedModelPricing fails NotYet {
-  fail NotYet { asked: `the prices of ${model}` }
+type ResolvedModelPricing = { costs: ModelCosts, basis: PricingBasis, missingCache?: MissingCache }
+
+type CacheCreation = { ephemeral_5m_input_tokens?: int, ephemeral_1h_input_tokens?: int }
+
+type ServerToolUse = { web_search_requests?: int }
+
+type UsageLike = { service_tier?: string, input_tokens: int, output_tokens: int, request_started_at_ms?: int, cache_read_input_tokens?: int, cache_creation_input_tokens?: int, cache_creation?: CacheCreation, server_tool_use?: ServerToolUse }
+
+type PricedBasis = "wire-stated" | "recorded" | "floor" | "family-estimate" | "unpriced"
+
+type Priced = { costUSD: float, basis: PricedBasis }
+
+type Asked = { model: string, promptTokens: int | null, startedAtMs: int | null, firstPartyDefault: string | null }
+
+type PricingOwner = { route: string, price: (asked: Asked) => ResolvedModelPricing | null fails NotYet }
+
+const WEB_SEARCH_PER_REQUEST = 0.01
+const OPENAI_WEB_SEARCH_TOOL_PER_CALL = 0.01
+const OPENAI_12H_WRITE_PER_INPUT = 2.5
+
+function tierFromInputOutput(input: float, output: float): ModelCosts {
+  return { inputTokens: input, outputTokens: output, promptCacheWriteTokens: input * 1.25, promptCacheReadTokens: input * 0.1, webSearchRequests: WEB_SEARCH_PER_REQUEST }
+}
+
+function readAt(costs: ModelCosts, read: float): ModelCosts {
+  return { ...costs, promptCacheReadTokens: read }
+}
+
+const COST_TIER_2_10 = tierFromInputOutput(2.0, 10.0)
+const COST_TIER_3_15 = tierFromInputOutput(3.0, 15.0)
+const COST_TIER_15_75 = tierFromInputOutput(15.0, 75.0)
+const COST_TIER_5_25 = tierFromInputOutput(5.0, 25.0)
+const COST_TIER_10_50 = tierFromInputOutput(10.0, 50.0)
+const COST_FABLE_5_1 = readAt(COST_TIER_10_50, 0.25)
+const COST_FABLE_5_2 = readAt(tierFromInputOutput(8.0, 40.0), 0.2)
+const COST_OPUS_5_5 = readAt(tierFromInputOutput(4.0, 20.0), 0.2)
+const COST_SONNET_5_5 = readAt(COST_TIER_2_10, 0.1)
+const COST_HAIKU_45 = tierFromInputOutput(1.0, 5.0)
+const COST_HAIKU_55 = tierFromInputOutput(0.1, 0.5)
+const COST_HAIKU_55_LONG = tierFromInputOutput(0.5, 2.5)
+const COST_LOCAL_SERVER: ModelCosts = { inputTokens: 0.0, outputTokens: 0.0, promptCacheWriteTokens: 0.0, promptCacheReadTokens: 0.0, webSearchRequests: 0.0 }
+const COST_UNPRICED = COST_LOCAL_SERVER
+const FIRST_PARTY_FALLBACK_TIER = COST_TIER_5_25
+
+const MODEL_COSTS: Map<string, ModelCosts> = {
+  "claude-haiku-4-5": COST_HAIKU_45,
+  "claude-haiku-5-5": COST_HAIKU_55,
+  "claude-sonnet-4-5": COST_TIER_3_15,
+  "claude-sonnet-4-6": COST_TIER_3_15,
+  "claude-sonnet-5": COST_TIER_2_10,
+  "claude-sonnet-5-5": COST_SONNET_5_5,
+  "claude-opus-4-1": COST_TIER_15_75,
+  "claude-opus-4-5": COST_TIER_5_25,
+  "claude-opus-4-6": COST_TIER_5_25,
+  "claude-opus-5": COST_TIER_5_25,
+  "claude-opus-5-5": COST_OPUS_5_5,
+  "claude-fable-5": COST_TIER_10_50,
+  "claude-fable-5-1": COST_FABLE_5_1,
+  "claude-fable-5-2": COST_FABLE_5_2
+}
+
+const PRICING_OWNERS: PricingOwner[] = [
+  { route: "anthropic", price: firstPartyPricing },
+  { route: "openai", price: openaiPricing },
+  { route: "zai", price: zaiPricing },
+  { route: "moonshot", price: moonshotPricing },
+  { route: "deepseek", price: deepseekPricing },
+  { route: "xai", price: xaiPricing },
+  { route: "meta", price: metaPricing },
+  { route: "gemini", price: geminiPricing },
+  { route: "openrouter", price: openrouterCataloguePricing },
+  { route: "huggingface", price: huggingfaceFloorPricing },
+  { route: "local", price: localPricing },
+  { route: "mistral", price: mistralPricing },
+  { route: "nous", price: nousCataloguePricing },
+  { route: "zen", price: zenPricing },
+  { route: "minimax", price: minimaxPricing },
+  { route: "together", price: togetherPricing },
+  { route: "cohere", price: coherePricing },
+  { route: "groq", price: groqPricing },
+  { route: "orcarouter", price: orcarouterPricing },
+  { route: "cerebras", price: cerebrasPricing },
+  { route: "fireworks", price: fireworksPricing },
+  { route: "qwen", price: qwenPricing },
+  { route: "bedrock", price: bedrockPricing }
+]
+
+function engineTier(costIn: float | null, costOut: float | null, cachedIn: float | null, cacheWrite: float | null): ModelCosts | null {
+  if (costIn == null || costOut == null) {
+    return null
+  }
+  return { inputTokens: costIn, outputTokens: costOut, promptCacheWriteTokens: cacheWrite ?? costIn, promptCacheReadTokens: cachedIn ?? costIn * 0.1, webSearchRequests: 0.0 }
+}
+
+function recorded(costs: ModelCosts | null): ResolvedModelPricing | null {
+  return costs == null ? null : { costs, basis: "recorded" }
+}
+
+function over(promptTokens: int | null, threshold: int | null): bool {
+  return promptTokens != null && threshold != null && promptTokens > threshold
+}
+
+function firstPartyCosts(model: string, promptTokens: int | null): ModelCosts | null {
+  const canonical = factsCapabilities.getCanonicalName(model)
+  if (canonical == "claude-haiku-5-5" && promptTokens != null && promptTokens > 100000) {
+    return COST_HAIKU_55_LONG
+  }
+  return MODEL_COSTS.get(canonical)
+}
+
+function firstPartyDefaultSetting(): string | null uses files, shell, secrets {
+  const byDefault = engineModel.getDefaultEngineModelSetting()
+  return routeLaw.declaredRouteOf(byDefault) == "anthropic" ? byDefault : null
+}
+
+function firstPartyPricing(asked: Asked): ResolvedModelPricing | null {
+  const tier = firstPartyCosts(asked.model, asked.promptTokens)
+  if (tier != null) {
+    return { costs: tier, basis: "recorded" }
+  }
+  const head = builtInModelTable.familyHeadOf(asked.model)
+  let estimateFrom = asked.firstPartyDefault
+  if (head != null) {
+    estimateFrom = builtInModelTable.firstPartyOf(head)
+  }
+  if (estimateFrom != null) {
+    const fallback = firstPartyCosts(estimateFrom, asked.promptTokens)
+    if (fallback != null) {
+      return { costs: fallback, basis: "family-estimate" }
+    }
+  }
+  return { costs: FIRST_PARTY_FALLBACK_TIER, basis: "family-estimate" }
+}
+
+function utcDayOf(startedAtMs: int | null): string {
+  return startedAtMs == null ? "" : cacheClock.iso(startedAtMs).slice(0, 10)
+}
+
+function openaiPricing(asked: Asked): ResolvedModelPricing | null {
+  const pin = gptPins.gptDisplayPin(asked.model)
+  if (pin == null) {
+    return null
+  }
+  const price = gptPins.gptPriceTierFor(pin, asked.promptTokens, utcDayOf(asked.startedAtMs))
+  const tier = engineTier(price.costInPerMtok, price.costOutPerMtok, price.cachedInPerMtok, price.cacheWritePerMtok)
+  if (tier == null) {
+    return null
+  }
+  let costs: ModelCosts = { ...tier, fastMultiplier: pin.fastMultiplier, webSearchRequests: OPENAI_WEB_SEARCH_TOOL_PER_CALL }
+  if (price.cacheWritePerMtok != null) {
+    costs.longWritePerInput = OPENAI_12H_WRITE_PER_INPUT
+  }
+  return { costs, basis: "recorded" }
+}
+
+function zaiPricing(asked: Asked): ResolvedModelPricing | null {
+  const pin = glmPins.glmPricePin(asked.model)
+  if (pin == null) {
+    return null
+  }
+  return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, pin.cachedInPerMtok, null))
+}
+
+function moonshotPricing(asked: Asked): ResolvedModelPricing | null {
+  const pin = kimiPins.kimiDisplayPin(asked.model)
+  if (pin == null) {
+    return null
+  }
+  return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, pin.cachedInPerMtok, null))
+}
+
+function deepseekPricing(asked: Asked): ResolvedModelPricing | null {
+  const pin = deepseekPins.deepseekDisplayPin(asked.model)
+  if (pin == null) {
+    return null
+  }
+  const resolved = recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, pin.cachedInPerMtok, null))
+  const startedAtMs = asked.startedAtMs
+  if (resolved == null || startedAtMs == null) {
+    return resolved
+  }
+  const period = deepseekPins.deepseekRatePeriod(startedAtMs)
+  if (period == "holiday-unknown") {
+    return { ...resolved, basis: "family-estimate" }
+  }
+  if (period != "off-peak") {
+    return resolved
+  }
+  const costs = resolved.costs
+  return { basis: resolved.basis, costs: { inputTokens: costs.inputTokens / 2.0, outputTokens: costs.outputTokens / 2.0, promptCacheReadTokens: costs.promptCacheReadTokens / 2.0, promptCacheWriteTokens: costs.promptCacheWriteTokens / 2.0, webSearchRequests: costs.webSearchRequests } }
+}
+
+function xaiPricing(asked: Asked): ResolvedModelPricing | null {
+  const pin = xaiCatalogue.xaiModelFacts(asked.model)
+  if (pin == null) {
+    return null
+  }
+  const long = pin.longContext
+  const tokens = asked.promptTokens
+  const threshold = pin.longContextThreshold
+  if (long != null && tokens != null && threshold != null && tokens >= threshold) {
+    return recorded(engineTier(long.costInPerMtok, long.costOutPerMtok, long.cachedInPerMtok, null))
+  }
+  return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, pin.cachedInPerMtok, null))
+}
+
+function metaPricing(asked: Asked): ResolvedModelPricing | null {
+  const pin = metaPins.metaDisplayPin(asked.model)
+  if (pin == null) {
+    return null
+  }
+  const long = pin.longContext
+  if (long != null && over(asked.promptTokens, pin.longContextThreshold)) {
+    return recorded(engineTier(long.costInPerMtok, long.costOutPerMtok, long.cachedInPerMtok, null))
+  }
+  return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, pin.cachedInPerMtok, null))
+}
+
+function geminiPricing(asked: Asked): ResolvedModelPricing | null fails NotYet {
+  fail NotYet { asked: `geminiPins.geminiPricePin for ${asked.model}` }
+}
+
+function openrouterCataloguePricing(asked: Asked): ResolvedModelPricing | null fails NotYet {
+  fail NotYet { asked: `openrouterCatalogue.openrouterListedModel for ${asked.model}` }
+}
+
+function nousCataloguePricing(asked: Asked): ResolvedModelPricing | null fails NotYet {
+  fail NotYet { asked: `nousCatalogue.nousListedModel for ${asked.model}` }
+}
+
+function huggingfaceFloorPricing(asked: Asked): ResolvedModelPricing | null fails NotYet {
+  fail NotYet { asked: `huggingfacePins.huggingfaceDisplayPin for ${asked.model}` }
+}
+
+function orcarouterPricing(asked: Asked): ResolvedModelPricing | null fails NotYet {
+  fail NotYet { asked: `orcarouterCatalogue.orcarouterListedModel for ${asked.model}` }
+}
+
+function qwenPricing(asked: Asked): ResolvedModelPricing | null fails NotYet {
+  fail NotYet { asked: `qwenPricing.qwenResolvedPricing for ${asked.model}` }
+}
+
+function localPricing(asked: Asked): ResolvedModelPricing | null {
+  const record = localCatalogue.localRecordFor(asked.model)
+  if (record == null || record.executionOrigin?.kind == "remote") {
+    return null
+  }
+  return { costs: COST_LOCAL_SERVER, basis: "recorded" }
+}
+
+function mistralPricing(asked: Asked): ResolvedModelPricing | null {
+  const pin = mistralPins.mistralDisplayPin(asked.model)
+  if (pin == null) {
+    return null
+  }
+  return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, pin.cachedInPerMtok, null))
+}
+
+function zenPricing(asked: Asked): ResolvedModelPricing | null {
+  const listed = zenCatalogue.zenListedPrice(asked.model)
+  if (listed != null) {
+    return recorded(engineTier(listed.costInPerMtok, listed.costOutPerMtok, listed.cachedInPerMtok, listed.cacheWritePerMtok))
+  }
+  const pin = zenPins.zenDisplayPin(asked.model)
+  if (pin == null) {
+    return null
+  }
+  const long = pin.longContext
+  if (long != null && over(asked.promptTokens, pin.longContextThreshold)) {
+    return recorded(engineTier(long.costInPerMtok, long.costOutPerMtok, long.cachedInPerMtok, long.cacheWritePerMtok))
+  }
+  return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, pin.cachedInPerMtok, pin.cacheWritePerMtok))
+}
+
+function minimaxPricing(asked: Asked): ResolvedModelPricing | null {
+  const pin = minimaxPins.minimaxDisplayPin(asked.model)
+  if (pin == null) {
+    return null
+  }
+  const long = pin.longContext
+  if (long != null && over(asked.promptTokens, pin.longContextThreshold)) {
+    return recorded(engineTier(long.costInPerMtok, long.costOutPerMtok, long.cachedInPerMtok, null))
+  }
+  return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, pin.cachedInPerMtok, null))
+}
+
+function togetherPricing(asked: Asked): ResolvedModelPricing | null {
+  const pin = togetherPins.togetherDisplayPin(asked.model)
+  if (pin == null) {
+    return null
+  }
+  return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, pin.cachedInPerMtok, null))
+}
+
+function coherePricing(asked: Asked): ResolvedModelPricing | null {
+  const pin = coherePins.cohereDisplayPin(asked.model)
+  if (pin == null) {
+    return null
+  }
+  return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, null, null))
+}
+
+function groqPricing(asked: Asked): ResolvedModelPricing | null {
+  const pin = groqPins.groqDisplayPin(asked.model)
+  if (pin == null) {
+    return null
+  }
+  return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, pin.cachedInPerMtok, null))
+}
+
+function cerebrasPricing(asked: Asked): ResolvedModelPricing | null {
+  const pin = cerebrasPins.cerebrasDisplayPin(asked.model)
+  if (pin == null) {
+    return null
+  }
+  return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, pin.cachedInPerMtok, null))
+}
+
+function fireworksPricing(asked: Asked): ResolvedModelPricing | null {
+  const pin = fireworksPins.fireworksDisplayPin(asked.model)
+  if (pin == null) {
+    return null
+  }
+  return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, pin.cachedInPerMtok, null))
+}
+
+function bedrockPricing(asked: Asked): ResolvedModelPricing | null {
+  const pin = bedrockPins.bedrockDisplayPin(asked.model)
+  if (pin == null) {
+    return null
+  }
+  return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, pin.cachedInPerMtok, pin.cacheWritePerMtok))
+}
+
+function owned(route: string | null, asked: Asked): ResolvedModelPricing | null fails NotYet {
+  for (const owner of PRICING_OWNERS) {
+    if (owner.route == route) {
+      return owner.price(asked)
+    }
+  }
+  return null
+}
+
+function resolveModelPricing(model: string, promptTokens: int | null, startedAtMs: int | null): ResolvedModelPricing uses files, shell, secrets fails NotYet | modelOverrides.NotYet {
+  const route = routeLaw.declaredRouteOf(model)
+  let firstPartyDefault: string | null = null
+  if (route == "anthropic" && firstPartyCosts(model, promptTokens) == null && builtInModelTable.familyHeadOf(model) == null) {
+    firstPartyDefault = firstPartyDefaultSetting()
+  }
+  const base = owned(route, { model, promptTokens, startedAtMs, firstPartyDefault }) ?? { costs: COST_UNPRICED, basis: "unpriced" }
+  const prices = modelOverrides.operatorModelFacts(model, {})?.prices
+  if (prices == null) {
+    return base
+  }
+  const missing = base.missingCache
+  const read = missing != null && missing.read && prices.cacheRead == null
+  const write = missing != null && missing.write && prices.cacheWrite == null
+  const costs: ModelCosts = { ...base.costs, inputTokens: prices.input ?? base.costs.inputTokens, outputTokens: prices.output ?? base.costs.outputTokens, promptCacheReadTokens: prices.cacheRead ?? base.costs.promptCacheReadTokens, promptCacheWriteTokens: prices.cacheWrite ?? base.costs.promptCacheWriteTokens }
+  if (read || write) {
+    return { costs, basis: "unpriced", missingCache: { read, write } }
+  }
+  return { costs, basis: missing != null || (prices.input != null && prices.output != null) ? "recorded" : base.basis }
+}
+
+function modelPricingBasis(model: string): PricingBasis uses files, shell, secrets fails NotYet | modelOverrides.NotYet {
+  return resolveModelPricing(model, null, null).basis
+}
+
+function finite(value: float): bool {
+  return value - value == 0.0
+}
+
+function statedChargeUSD(value: float | null): float | null {
+  return value != null && finite(value) && value >= 0.0 ? value : null
+}
+
+function usageCount(value: int | null): int {
+  return value != null && value >= 0 ? value : 0
+}
+
+function priceRequest(resolvedModel: string, usage: UsageLike, stated: float | null): Priced uses files, shell, secrets fails NotYet | modelOverrides.NotYet {
+  const charge = statedChargeUSD(stated)
+  if (charge != null) {
+    return { costUSD: charge, basis: "wire-stated" }
+  }
+  const input = usageCount(usage.input_tokens)
+  const output = usageCount(usage.output_tokens)
+  const reads = usageCount(usage.cache_read_input_tokens)
+  const writes = usageCount(usage.cache_creation_input_tokens)
+  const longWrites = min(writes, usageCount(usage.cache_creation?.ephemeral_1h_input_tokens))
+  const searches = usageCount(usage.server_tool_use?.web_search_requests)
+  const pricing = resolveModelPricing(resolvedModel, input + reads + writes, usage.request_started_at_ms)
+  const costs = pricing.costs
+  const missing = pricing.missingCache
+  const basis: PricingBasis = missing != null && !(missing.read && reads > 0) && !(missing.write && writes > 0) ? "recorded" : pricing.basis
+  if (basis != "recorded") {
+    processState.setHasUnknownModelCost()
+  }
+  const longWritePrice = missing != null && missing.write ? 0.0 : modelOverrides.operatorModelFacts(resolvedModel, {})?.prices?.cacheWrite ?? (costs.longWritePerInput ?? 2.0) * costs.inputTokens
+  const tokens = input * costs.inputTokens / 1000000.0 + output * costs.outputTokens / 1000000.0 + reads * costs.promptCacheReadTokens / 1000000.0 + (writes - longWrites) * costs.promptCacheWriteTokens / 1000000.0 + longWrites * longWritePrice / 1000000.0
+  const multiplier = usage.service_tier == "priority" ? costs.fastMultiplier ?? 1.0 : 1.0
+  return { costUSD: tokens * multiplier + searches * costs.webSearchRequests, basis }
+}
+
+function calculateUSDCost(resolvedModel: string, usage: UsageLike): float uses files, shell, secrets fails NotYet | modelOverrides.NotYet {
+  return priceRequest(resolvedModel, usage, null).costUSD
 }

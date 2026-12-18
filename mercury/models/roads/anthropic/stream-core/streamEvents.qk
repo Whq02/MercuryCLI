@@ -1,13 +1,16 @@
-function readMultiplier(model: string): float | null {
-  try {
-    const costs = modelCost.resolveModelPricing(model).costs
-    return costs.inputTokens > 0.0 ? costs.promptCacheReadTokens / costs.inputTokens : null
-  } catch (e: modelCost.NotYet) {
+function readMultiplier(model: string): float | null uses files, shell, secrets {
+  const priced = catch modelCost.resolveModelPricing(model, null, null)
+  if (!priced.ok) {
     return null
   }
+  const costs = priced.value.costs
+  if (costs.inputTokens > 0.0) {
+    return costs.promptCacheReadTokens / costs.inputTokens
+  }
+  return null
 }
 
-function observeStreamEnd(cacheRequest: requestParams.CacheRequest | null, reply: dialog.Reply, turnOwning: bool, prefixKey: string) uses files, shell, clock, random {
+function observeStreamEnd(cacheRequest: requestParams.CacheRequest | null, reply: dialog.Reply, turnOwning: bool, prefixKey: string) uses files, shell, clock, random, secrets {
   if (cacheRequest == null || cacheRequest.ttl == null || reply.fault != null) {
     return
   }

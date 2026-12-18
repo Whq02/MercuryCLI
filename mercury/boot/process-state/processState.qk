@@ -119,3 +119,266 @@ door function getSessionTrustAccepted(): bool {
 door function setSessionTrustAccepted(value: bool) {
   sessionTrustAccepted = value
 }
+
+const EVERY_WORKLOAD = ""
+
+type ModelUsage = { inputTokens: int, outputTokens: int, cacheReadInputTokens: int, cacheCreationInputTokens: int, webSearchRequests: int, costUSD: float, contextWindow?: int, maxOutputTokens?: int, lastUsedAtMs?: int }
+
+type CostStateRestore = { totalCostUSD: float, totalAPIDuration: int, totalAPIDurationWithoutRetries: int, totalToolDuration: int, totalLinesAdded: int, totalLinesRemoved: int, lastDuration?: int, modelUsage?: Map<string, ModelUsage>, unpricedTurns?: Map<string, int>, workloadUsage?: Map<string, Map<string, ModelUsage>>, workloadUnpricedTurns?: Map<string, Map<string, int>>, credentialUsage: Map<string, Map<string, Map<string, ModelUsage>>>, credentialUnpricedTurns: Map<string, Map<string, Map<string, int>>> }
+
+let totalCostUSD = 0.0
+let totalAPIDuration = 0
+let totalAPIDurationWithoutRetries = 0
+let totalToolDuration = 0
+let startTime = 0
+let totalLinesAdded = 0
+let totalLinesRemoved = 0
+let unknownModelCost = false
+let modelUsage: Map<string, ModelUsage> = new Map()
+let unpricedTurns: Map<string, int> = new Map()
+let workloadUsage: Map<string, Map<string, ModelUsage>> = new Map()
+let workloadUnpricedTurns: Map<string, Map<string, int>> = new Map()
+let credentialUsage: Map<string, Map<string, Map<string, ModelUsage>>> = new Map()
+let credentialUnpricedTurns: Map<string, Map<string, Map<string, int>>> = new Map()
+
+function noUsage(): ModelUsage {
+  return { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 0.0 }
+}
+
+function addUsage(byModel: Map<string, ModelUsage>, delta: ModelUsage, model: string): Map<string, ModelUsage> {
+  let out = byModel
+  const entry = out.get(model) ?? noUsage()
+  const last = delta.lastUsedAtMs
+  out.set(model, {
+    ...entry,
+    inputTokens: entry.inputTokens + delta.inputTokens,
+    outputTokens: entry.outputTokens + delta.outputTokens,
+    cacheReadInputTokens: entry.cacheReadInputTokens + delta.cacheReadInputTokens,
+    cacheCreationInputTokens: entry.cacheCreationInputTokens + delta.cacheCreationInputTokens,
+    webSearchRequests: entry.webSearchRequests + delta.webSearchRequests,
+    costUSD: entry.costUSD + delta.costUSD,
+    lastUsedAtMs: last != null && last > (entry.lastUsedAtMs ?? 0) ? last : entry.lastUsedAtMs
+  })
+  return out
+}
+
+function addTurn(byModel: Map<string, int>, model: string): Map<string, int> {
+  let out = byModel
+  out.set(model, (out.get(model) ?? 0) + 1)
+  return out
+}
+
+function workloadsOf(workload: string | null): string[] {
+  return workload == null ? [EVERY_WORKLOAD] : [EVERY_WORKLOAD, workload]
+}
+
+door function addToTotalDurationState(duration: int, durationWithoutRetries: int) {
+  totalAPIDuration += duration
+  totalAPIDurationWithoutRetries += durationWithoutRetries
+}
+
+door function addToTotalCostState(cost: float, usageRecord: ModelUsage, modelName: string) uses clock {
+  if (startTime == 0) {
+    startTime = clock.now()
+  }
+  totalCostUSD += cost
+  modelUsage.set(modelName, usageRecord)
+}
+
+door function getTotalCostUSD(): float {
+  return totalCostUSD
+}
+
+door function getTotalAPIDuration(): int {
+  return totalAPIDuration
+}
+
+door function getTotalDuration(): int uses clock {
+  if (startTime == 0) {
+    startTime = clock.now()
+  }
+  return clock.now() - startTime
+}
+
+door function getTotalAPIDurationWithoutRetries(): int {
+  return totalAPIDurationWithoutRetries
+}
+
+door function getTotalToolDuration(): int {
+  return totalToolDuration
+}
+
+door function addToTotalLinesChanged(added: int, removed: int) {
+  totalLinesAdded += added
+  totalLinesRemoved += removed
+}
+
+door function getTotalLinesAdded(): int {
+  return totalLinesAdded
+}
+
+door function getTotalLinesRemoved(): int {
+  return totalLinesRemoved
+}
+
+door function getTotalInputTokens(): int {
+  let sum = 0
+  for (const usage of modelUsage.values()) {
+    sum += usage.inputTokens
+  }
+  return sum
+}
+
+door function getTotalOutputTokens(): int {
+  let sum = 0
+  for (const usage of modelUsage.values()) {
+    sum += usage.outputTokens
+  }
+  return sum
+}
+
+door function getTotalCacheReadInputTokens(): int {
+  let sum = 0
+  for (const usage of modelUsage.values()) {
+    sum += usage.cacheReadInputTokens
+  }
+  return sum
+}
+
+door function getTotalCacheCreationInputTokens(): int {
+  let sum = 0
+  for (const usage of modelUsage.values()) {
+    sum += usage.cacheCreationInputTokens
+  }
+  return sum
+}
+
+door function getTotalWebSearchRequests(): int {
+  let sum = 0
+  for (const usage of modelUsage.values()) {
+    sum += usage.webSearchRequests
+  }
+  return sum
+}
+
+door function getModelUsage(): Map<string, ModelUsage> {
+  return modelUsage
+}
+
+door function getUsageForModel(modelName: string): ModelUsage | null {
+  return modelUsage.get(modelName)
+}
+
+door function setHasUnknownModelCost() {
+  unknownModelCost = true
+}
+
+door function hasUnknownModelCost(): bool {
+  return unknownModelCost
+}
+
+door function recordUnpricedTurn(modelName: string) {
+  unpricedTurns = addTurn(unpricedTurns, modelName)
+}
+
+door function getUnpricedTurns(): Map<string, int> {
+  return unpricedTurns
+}
+
+door function getTotalUnpricedTurns(): int {
+  let sum = 0
+  for (const count of unpricedTurns.values()) {
+    sum += count
+  }
+  return sum
+}
+
+door function addToWorkloadUsageState(workload: string, delta: ModelUsage, modelName: string) {
+  workloadUsage.set(workload, addUsage(workloadUsage.get(workload) ?? new Map(), delta, modelName))
+}
+
+door function recordWorkloadUnpricedTurn(workload: string, modelName: string) {
+  workloadUnpricedTurns.set(workload, addTurn(workloadUnpricedTurns.get(workload) ?? new Map(), modelName))
+}
+
+door function getWorkloadUsage(): Map<string, Map<string, ModelUsage>> {
+  return workloadUsage
+}
+
+door function getWorkloadUnpricedTurns(): Map<string, Map<string, int>> {
+  return workloadUnpricedTurns
+}
+
+door function addToCredentialUsageState(credential: string, workload: string | null, delta: ModelUsage, modelName: string) {
+  let byWorkload = credentialUsage.get(credential) ?? new Map()
+  for (const key of workloadsOf(workload)) {
+    byWorkload.set(key, addUsage(byWorkload.get(key) ?? new Map(), delta, modelName))
+  }
+  credentialUsage.set(credential, byWorkload)
+}
+
+door function recordCredentialUnpricedTurn(credential: string, workload: string | null, modelName: string) {
+  let byWorkload = credentialUnpricedTurns.get(credential) ?? new Map()
+  for (const key of workloadsOf(workload)) {
+    byWorkload.set(key, addTurn(byWorkload.get(key) ?? new Map(), modelName))
+  }
+  credentialUnpricedTurns.set(credential, byWorkload)
+}
+
+door function getCredentialUsage(): Map<string, Map<string, Map<string, ModelUsage>>> {
+  return credentialUsage
+}
+
+door function getCredentialUnpricedTurns(): Map<string, Map<string, Map<string, int>>> {
+  return credentialUnpricedTurns
+}
+
+door function resetCostState() uses clock {
+  totalCostUSD = 0.0
+  totalAPIDuration = 0
+  totalAPIDurationWithoutRetries = 0
+  totalToolDuration = 0
+  startTime = clock.now()
+  totalLinesAdded = 0
+  totalLinesRemoved = 0
+  unknownModelCost = false
+  modelUsage = new Map()
+  unpricedTurns = new Map()
+  workloadUsage = new Map()
+  workloadUnpricedTurns = new Map()
+  credentialUsage = new Map()
+  credentialUnpricedTurns = new Map()
+}
+
+door function setCostStateForRestore(restore: CostStateRestore) uses clock {
+  totalCostUSD = restore.totalCostUSD
+  totalAPIDuration = restore.totalAPIDuration
+  totalAPIDurationWithoutRetries = restore.totalAPIDurationWithoutRetries
+  totalToolDuration = restore.totalToolDuration
+  totalLinesAdded = restore.totalLinesAdded
+  totalLinesRemoved = restore.totalLinesRemoved
+  const lastDuration = restore.lastDuration
+  if (lastDuration != null && lastDuration != 0) {
+    startTime = clock.now() - lastDuration
+  }
+  modelUsage = restore.modelUsage ?? modelUsage
+  unpricedTurns = restore.unpricedTurns ?? unpricedTurns
+  workloadUsage = restore.workloadUsage ?? workloadUsage
+  workloadUnpricedTurns = restore.workloadUnpricedTurns ?? workloadUnpricedTurns
+  credentialUsage = restore.credentialUsage
+  credentialUnpricedTurns = restore.credentialUnpricedTurns
+}
+
+door function addToToolDuration(duration: int) {
+  totalToolDuration += duration
+}
+
+let pricingBases: Map<string, string> = new Map()
+
+door function recordPricingBasis(modelName: string, basis: string) {
+  pricingBases.set(modelName, basis)
+}
+
+door function getPricingBasis(modelName: string): string | null {
+  return pricingBases.get(modelName)
+}
