@@ -714,3 +714,19 @@ src/screen/widgets/signInPageLook.ts -> mercury/screen/widgets/signInPageLook.qk
 src/screen/tool-views/crewmate.tsx -> mercury/screen/tool-views/toolViewsCrewmate.qk (the nested progress rows, In progress…, +N more tool uses and the running group header are not needed: no crewmate progress reaches today's screen, which reads the transcript where progress is not kept, and a crewmate group forms only of settled calls)
 src/screen/tool-views/kit/crewmateProgressRows.ts -> not needed: it feeds only the nested progress rows today's screen never receives
 src/screen/renderer/terminal-session/shutdownRestoration.ts -> mercury/screen/renderer/terminal-session/shutdownRestoration.qk (the terminal's ground is given back by oasisBg on leaving; keyboard protocols are never pushed)
+src/screen/widgets/CursorRow.tsx -> library/compositor.qk (folded: the frame's cursor; /caching, /run and the task list don't put it on their selected row yet)
+src/screen/widgets/GroundFill.tsx -> library/compositor.qk (folded: compositor.frame paints the estate ground)
+src/screen/widgets/InteractiveDisclosure.tsx -> mercury/screen/messages/Messages.qk (folded)
+src/screen/widgets/WorkCapsule.tsx -> mercury/screen/spinner/Spinner.qk (folded: inWorkCapsule and the width are arguments)
+src/screen/widgets/useElevatedSurface.ts -> not needed: keys and the wheel reach the open popup by the screen's own order
+src/screen/widgets/useHoverOwned.ts -> mercury/screen/mouse/click.qk (folded: the hovered zone is lit)
+src/screen/widgets/SceneCanvas.tsx -> not needed: the splash core's SGR runs are written as they are
+src/screen/widgets/splashRuns.ts -> not needed: the splash core's SGR runs are written as they are
+src/screen/widgets/useGreetingShimmer.ts -> mercury/screen/boot-face/splashCore.qk (folded: glowPhaseAt, glowSettled)
+src/screen/widgets/useSplashCoreAccent.ts -> mercury/screen/boot-face/BootSplashScreen.qk (folded: the accent and the 16-colour art rows)
+src/screen/widgets/useStableSelection.ts -> mercury/screen/widgets/faces/CrewView.qk (folded: each list keeps its selected row's id, as SessionManagerView.settled)
+src/screen/widgets/needsYouJump.ts -> mercury/screen/widgets/needsYouJump.qk
+src/screen/widgets/FailoverMark.tsx -> mercury/screen/widgets/FailoverMark.qk
+src/screen/widgets/appearanceSnapshot.ts -> mercury/screen/widgets/appearanceSnapshot.qk
+src/screen/widgets/TrimChip.tsx -> mercury/screen/widgets/TrimChip.qk (its snapshot waits for sessions/instructions/effectiveSize)
+src/screen/widgets/EffortChip.tsx -> mercury/screen/chat/Chat.qk (folded: the session's effort label where the model takes one; the seat's served, sent and born effort wait for screen/model-picker/useDisplayedSessionModel)
