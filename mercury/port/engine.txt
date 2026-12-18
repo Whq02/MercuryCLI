@@ -74,3 +74,4 @@ src/engine/attributionText.ts -> mercury/engine/attributionText.qk
 src/engine/attachments/userContextReminder.ts -> mercury/engine/attachments/userContextReminder.qk
 src/engine/attachment-shapes/userContext.ts -> mercury/engine/attachment-shapes/userContext.qk
 src/engine/system-prompt/mercuryContract.ts -> mercury/engine/system-prompt/mercuryContract.qk
+src/engine/rows/read.ts -> mercury/engine/rows/read.qk

@@ -1,0 +1,173 @@
+type Flight = { turn: int, turnId: string, message: int, block: int, open: string, callId: string, steps: int, startedAt: int, answer: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string }
+
+let armed = false
+let partial = false
+let session = ""
+let turns = 0
+let flight: Flight | null = null
+let rows: json.Value[] = []
+
+door function arm(sessionId: string, partialRows: bool) {
+  armed = true
+  partial = partialRows
+  session = sessionId
+}
+
+door function claimed(sessionId: string) {
+  session = sessionId
+}
+
+door function isArmed(): bool {
+  return armed
+}
+
+door function sessionId(): string {
+  return session
+}
+
+door function take(): json.Value[] {
+  const out = rows
+  rows = []
+  return out
+}
+
+function scopeOf(id: string, turn: int): project.RowScope {
+  return { session_id: id, turn, parent_call_id: "" }
+}
+
+function zero(): dialog.Usage {
+  return { input: 0, output: 0, cached: 0, reasoning: 0, total: 0, written: 0 }
+}
+
+function messageIdOf(f: Flight): string {
+  return `${f.turnId}.m${f.message}`
+}
+
+door function push(row: json.Value, now: int) {
+  if (armed) {
+    rows.push(project.stamp(row, now))
+  }
+}
+
+door function began(turnId: string, model: string, now: int) {
+  if (!armed) {
+    return
+  }
+  turns += 1
+  flight = { turn: turns, turnId, message: 1, block: 0, open: "", callId: "", steps: 0, startedAt: now, answer: "", denials: [], notices: [], usage: zero(), model }
+  rows.push(project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, [`${turnId}.m1`], model), now))
+}
+
+door function relay(event: dialog.Event, now: int): bool {
+  if (!armed) {
+    return false
+  }
+  const f = flight
+  if (f == null || !partial) {
+    return true
+  }
+  let g: Flight = f
+  const scope = scopeOf(session, g.turn)
+  const message = messageIdOf(g)
+  if (event.kind == "text" || event.kind == "thinking") {
+    const block = event.kind == "text" ? "text" : "reasoning"
+    if (g.open != block) {
+      if (g.open != "") {
+        g.block += 1
+      }
+      g.open = block
+      rows.push(project.stamp(project.blockStartRow(scope, message, g.block, block, "", ""), now))
+    }
+    rows.push(project.stamp(project.deltaRow(scope, event.kind == "text" ? "text_delta" : "reasoning_delta", message, g.block, event.text), now))
+  } else if (event.kind == "call_start") {
+    if (g.open != "") {
+      g.block += 1
+    }
+    g.open = "tool_call"
+    g.callId = event.id
+    rows.push(project.stamp(project.blockStartRow(scope, message, g.block, "tool_call", event.id, event.name), now))
+  } else if (event.kind == "arguments") {
+    rows.push(project.stamp(project.deltaRow(scope, "tool_input_delta", message, g.block, event.text), now))
+  } else if (event.kind == "call_stop") {
+    g.open = ""
+    g.block += 1
+  }
+  flight = g
+  return true
+}
+
+door function replied(parts: dialog.Part[], usage: dialog.Usage, stop: string, now: int) {
+  const f = flight
+  if (!armed || f == null) {
+    return
+  }
+  let g: Flight = f
+  const scope = scopeOf(session, g.turn)
+  const message = messageIdOf(g)
+  for (const row of project.itemRowsOf(scope, message, parts, 0)) {
+    rows.push(project.stamp(row, now))
+  }
+  rows.push(project.stamp(project.stepRow(scope, message, g.model, stop == "" ? null : stop, usage), now))
+  let answer: string[] = []
+  for (const part of parts) {
+    if (part.kind == "text" && part.text != "") {
+      answer.push(part.text)
+    }
+  }
+  g.answer = answer.join("\n")
+  g.steps += 1
+  g.usage = {
+    input: g.usage.input + usage.input,
+    output: g.usage.output + usage.output,
+    cached: g.usage.cached + usage.cached,
+    reasoning: g.usage.reasoning + usage.reasoning,
+    total: g.usage.total + usage.total,
+    written: g.usage.written + usage.written,
+  }
+  g.message += 1
+  g.block = 0
+  g.open = ""
+  flight = g
+}
+
+door function running(call: dialog.Part, now: int) {
+  const f = flight
+  if (armed && f != null) {
+    rows.push(project.stamp(project.toolStartRow(scopeOf(session, f.turn), call.id), now))
+  }
+}
+
+door function finished(result: dialog.Part, now: int) {
+  const f = flight
+  if (armed && f != null) {
+    rows.push(project.stamp(project.toolResultRow(scopeOf(session, f.turn), result.id, result.failed ? "error" : "ok", result.text), now))
+  }
+}
+
+door function noticed(level: "warning" | "error", text: string, code: string, now: int) {
+  if (!armed) {
+    return
+  }
+  const f = flight
+  rows.push(project.stamp(project.noticeRow(scopeOf(session, f == null ? 0 : f.turn), level, text, code), now))
+  if (f != null) {
+    let g: Flight = f
+    g.notices.push({ kind: "map", map: { level: { kind: "string", string: level }, text: { kind: "string", string: text } } })
+    flight = g
+  }
+}
+
+door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: int) {
+  const f = flight
+  if (!armed || f == null) {
+    return
+  }
+  let models: Map<string, json.Value> = new Map()
+  models.set(f.model, vocabulary.usageOf(f.usage))
+  rows.push(project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: null, answer: f.answer, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: -1, usage: f.usage, models: { kind: "map", map: models }, denials: f.denials, notices: f.notices }), now))
+  flight = null
+}
+
+door function inTurn(): bool {
+  return flight != null
+}

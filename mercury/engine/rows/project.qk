@@ -1,0 +1,229 @@
+type RowScope = { session_id: string, turn: int, parent_call_id: string }
+
+type SessionFacts = { version: string, build: string, resumeOf: string, cwd: string, model: string, mode: string, tools: string[], mcpServers: json.Value[], commands: string[], agents: string[], skills: string[], extensions: json.Value[] }
+
+type OutcomeFacts = { turnId: string, status: vocabulary.OutcomeStatus, stopReason: string | null, answer: string | null, error: json.Value, steps: int, wallMs: int, apiMs: int, usage: dialog.Usage, models: json.Value, denials: json.Value[], notices: json.Value[] }
+
+let seq = 0
+
+door function stamp(draft: json.Value, now: int): json.Value {
+  if (draft == null || draft.kind != "map") {
+    return draft
+  }
+  seq += 1
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of draft.map) {
+    out.set(key, value)
+  }
+  out.set("seq", int(seq))
+  out.set("timestamp", str(dates.format(now) ?? ""))
+  return { kind: "map", map: out }
+}
+
+door function stamped(): int {
+  return seq
+}
+
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function int(n: int): json.Value {
+  return { kind: "int", int: n }
+}
+
+function texts(items: string[]): json.Value {
+  return { kind: "list", list: items.map(item => str(item)) }
+}
+
+function scoped(scope: RowScope, fields: Map<string, json.Value>): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of fields) {
+    out.set(key, value)
+  }
+  out.set("session_id", str(scope.session_id))
+  if (scope.turn > 0) {
+    out.set("turn", int(scope.turn))
+  }
+  if (scope.parent_call_id != "") {
+    out.set("parent_call_id", str(scope.parent_call_id))
+  }
+  return { kind: "map", map: out }
+}
+
+function sessionRow(scope: RowScope, facts: SessionFacts): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", str("session"))
+  fields.set("schema", int(vocabulary.ROWS_SCHEMA))
+  fields.set("version", str(facts.version))
+  if (facts.build != "") {
+    fields.set("build", str(facts.build))
+  }
+  if (facts.resumeOf != "") {
+    fields.set("resume_of", str(facts.resumeOf))
+  }
+  fields.set("cwd", str(facts.cwd))
+  fields.set("model", str(facts.model))
+  fields.set("mode", str(facts.mode))
+  fields.set("tools", texts(facts.tools))
+  fields.set("mcp_servers", { kind: "list", list: facts.mcpServers })
+  fields.set("commands", texts(facts.commands))
+  fields.set("agents", texts(facts.agents))
+  fields.set("skills", texts(facts.skills))
+  fields.set("extensions", { kind: "list", list: facts.extensions })
+  return scoped({ session_id: scope.session_id, turn: 0, parent_call_id: "" }, fields)
+}
+
+function turnStartedRow(scope: RowScope, turnId: string, messageIds: string[], model: string): json.Value {
+  return scoped(scope, { type: str("turn"), state: str("started"), turn_id: str(turnId), message_ids: texts(messageIds), model: str(model) })
+}
+
+function turnWaitingRow(scope: RowScope, turnId: string, agents: int): json.Value {
+  return scoped(scope, { type: str("turn"), state: str("waiting"), turn_id: str(turnId), agents: int(agents) })
+}
+
+function itemRowsOf(scope: RowScope, messageId: string, parts: dialog.Part[], firstBlock: int): json.Value[] {
+  let rows: json.Value[] = []
+  for (let offset = 0; offset < parts.length; offset += 1) {
+    const part = parts[offset]
+    const index = firstBlock + offset
+    if (part.kind == "text") {
+      if (part.text != "") {
+        rows.push(scoped(scope, { type: str("text"), message_id: str(messageId), block: int(index), text: str(part.text) }))
+      }
+    } else if (part.kind == "thinking") {
+      rows.push(scoped(scope, { type: str("reasoning"), message_id: str(messageId), block: int(index), text: str(part.text) }))
+    } else if (part.kind == "call") {
+      const given = wirecore.parse(part.text)
+      const input: json.Value = given != null && given.kind == "map" ? given : { kind: "map", map: new Map() }
+      rows.push(scoped(scope, { type: str("tool_call"), message_id: str(messageId), block: int(index), call_id: str(part.id == "" ? `${messageId}.${index}` : part.id), tool: str(part.name), input }))
+    }
+  }
+  return rows
+}
+
+function toolResultRow(scope: RowScope, callId: string, status: "ok" | "error" | "aborted" | "refused", output: string): json.Value {
+  return scoped(scope, { type: str("tool_result"), call_id: str(callId), status: str(status), output: str(output) })
+}
+
+function toolStartRow(scope: RowScope, callId: string): json.Value {
+  return scoped(scope, { type: str("tool_start"), call_id: str(callId) })
+}
+
+function stepRow(scope: RowScope, messageId: string, model: string, stopReason: string | null, usage: dialog.Usage): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", str("step"))
+  fields.set("message_id", str(messageId))
+  fields.set("model", str(model))
+  const stop = vocabulary.stopWordOf(stopReason)
+  if (stop != null) {
+    fields.set("stop", str(stop))
+  }
+  fields.set("usage", vocabulary.usageOf(usage))
+  return scoped(scope, fields)
+}
+
+function outcomeRow(scope: RowScope, facts: OutcomeFacts): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", str("outcome"))
+  fields.set("schema", int(vocabulary.ROWS_SCHEMA))
+  fields.set("turn", int(scope.turn))
+  fields.set("turn_id", str(facts.turnId))
+  fields.set("status", str(facts.status))
+  const stop = vocabulary.stopWordOf(facts.stopReason)
+  if (stop != null) {
+    fields.set("stop", str(stop))
+  }
+  const answer = facts.answer
+  if ((facts.status == "completed" || facts.status == "blocked" || facts.status == "turn_limit") && answer != null) {
+    fields.set("answer", str(answer))
+  }
+  if (facts.error != null) {
+    fields.set("error", facts.error)
+  }
+  fields.set("steps", int(facts.steps))
+  fields.set("wall_ms", int(facts.wallMs))
+  if (facts.apiMs >= 0) {
+    fields.set("api_ms", int(facts.apiMs))
+  }
+  fields.set("usage", vocabulary.usageOf(facts.usage))
+  fields.set("models", facts.models)
+  fields.set("denials", { kind: "list", list: facts.denials })
+  if (facts.notices.length > 0) {
+    fields.set("notices", { kind: "list", list: facts.notices })
+  }
+  return scoped(scope, fields)
+}
+
+function outcomeError(message: string, errorClass: vocabulary.ErrorClass): json.Value {
+  return { kind: "map", map: { message: str(message), class: str(errorClass) } }
+}
+
+function waitDoneRow(scope: RowScope): json.Value {
+  return scoped(scope, { type: str("wait"), state: str("done") })
+}
+
+function heartbeatRow(scope: RowScope): json.Value {
+  return scoped(scope, { type: str("heartbeat") })
+}
+
+function modeRow(scope: RowScope, mode: string): json.Value {
+  return scoped(scope, { type: str("mode"), mode: str(mode) })
+}
+
+function noticeRow(scope: RowScope, level: "warning" | "error", text: string, code: string): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", str("notice"))
+  fields.set("level", str(level))
+  fields.set("text", str(text))
+  if (code != "") {
+    fields.set("code", str(code))
+  }
+  return scoped(scope, fields)
+}
+
+function commandOutputRow(scope: RowScope, text: string, command: string): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", str("command_output"))
+  if (command != "") {
+    fields.set("command", str(command))
+  }
+  fields.set("text", str(text))
+  return scoped(scope, fields)
+}
+
+function missionUpdatedRow(scope: RowScope): json.Value {
+  return scoped(scope, { type: str("mission_updated") })
+}
+
+function samplesUpdatedRow(scope: RowScope): json.Value {
+  return scoped(scope, { type: str("samples_updated") })
+}
+
+function blockStartRow(scope: RowScope, messageId: string, block: int, what: string, callId: string, tool: string): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", str("block_start"))
+  fields.set("message_id", str(messageId))
+  fields.set("block", int(block))
+  fields.set("of", str(what))
+  if (callId != "") {
+    fields.set("call_id", str(callId))
+  }
+  if (tool != "") {
+    fields.set("tool", str(tool))
+  }
+  return scoped(scope, fields)
+}
+
+function deltaRow(scope: RowScope, kind: "text_delta" | "reasoning_delta" | "tool_input_delta", messageId: string, block: int, text: string): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", str(kind))
+  fields.set("message_id", str(messageId))
+  fields.set("block", int(block))
+  fields.set(kind == "tool_input_delta" ? "json" : "text", str(text))
+  return scoped(scope, fields)
+}
+
+function retractedRow(scope: RowScope, messageId: string): json.Value {
+  return scoped(scope, { type: str("retracted"), message_id: str(messageId) })
+}

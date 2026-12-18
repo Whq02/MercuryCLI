@@ -18,7 +18,7 @@ const COMMANDS: commandLine.Term[] = [
   { term: "models [options]", words: "Print the models the signed-in accounts reach (the mercury://models reference)", waits: "models/catalogue" },
   { term: "roster [options]", words: "Print the agent inventory", waits: "tools/crewmate/agentRoster" },
   { term: "run [options] [prompt]", words: "Run a prompt without a terminal UI; use only in directories you trust", page: sessionDoors.runPage },
-  { term: "runner [options]", words: "Serve a session to a host over stdio (JSON-RPC 2.0, one message per line): the host sends the prompts and answers the permission asks", waits: "daemon/runner" },
+  { term: "runner [options]", words: "Serve a session to a host over stdio (JSON-RPC 2.0, one message per line): the host sends the prompts and answers the permission asks" },
   { term: "sessions [options]", words: "Saved sessions: list, delete", waits: "sessions/transcripts" },
   { term: "trust [options]", words: "Show what changed in this project's settings since you approved them, and approve it", waits: "platform/settings" },
   { term: "tune [options] [args...]", words: "Train your own model on your own sessions", waits: "commands/verbs (tune)" },

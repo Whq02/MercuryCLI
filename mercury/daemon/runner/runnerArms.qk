@@ -1,0 +1,134 @@
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function flag(on: bool): json.Value {
+  return { kind: "bool", bool: on }
+}
+
+function seatVerbAt(held: bool): string {
+  return held ? "turn_end" : "now"
+}
+
+function initialize(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  if (!(params is wireMethods.InitializeParams)) {
+    const refusal = wireErrors.invalidParams("initialize", { kind: "list", list: [] })
+    fail refusal
+  }
+  runnerMethods.checkProtocol(params.protocol)
+  runnerPorts.capable(params.capabilities)
+  runnerRows.arm(runnerPorts.state().sessionId, params.capabilities.partial_rows)
+  const live = runnerPorts.state()
+  return runnerMethods.initializeResultOf(live.awaitingClaim ? null : live.sessionId, { capture: false, source: "headless" }, product.MERCURY_VERSION, shell.self())
+}
+
+function claim(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  if (!(params is wireMethods.ClaimParams)) {
+    const refusal = wireErrors.invalidParams("session/claim", { kind: "list", list: [] })
+    fail refusal
+  }
+  return claimSession.claimSession(params)
+}
+
+function queueAdd(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  return inputDoor.acceptInputRow(params)
+}
+
+function queueWithdraw(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const popped = runnerPorts.withdraw(wirecore.text(params, "id"))
+  if (popped == null) {
+    return { kind: "map", map: { withdrawn: flag(false), reason: str("unknown") } }
+  }
+  return { kind: "map", map: { withdrawn: flag(true), text: str(popped.text) } }
+}
+
+function interrupt(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  return { kind: "map", map: { interrupted: flag(interruptArm.interruptArm()) } }
+}
+
+function sessionFacts(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  return sessionFactsArm.answerSessionFacts()
+}
+
+function setModel(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const wanted = wirecore.text(params, "model")
+  const requested = wanted == "" || wanted == "default" ? engineModel.getEngineModel() : wanted
+  const opened = callModelRouter.resolve(requested, "") catch (e: callModelRouter.Refused) {
+    const refusal = wireErrors.refused(callModelRouter.words(e), "model", new Map())
+    fail refusal
+  }
+  if (runnerPorts.state().inFlight) {
+    runnerPorts.holdModel(opened.selector)
+    return { kind: "map", map: { model: str(opened.selector), at: str(seatVerbAt(true)) } }
+  }
+  runnerModel.applySeatModel(opened.selector)
+  return { kind: "map", map: { model: str(opened.selector), at: str(seatVerbAt(false)) } }
+}
+
+function setEffort(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const requested = wirecore.text(params, "effort")
+  if (!effortLadder.isEffortLevel(requested)) {
+    const refusal = wireErrors.refused(`effort refused ('${requested}' is not on the shared ladder)`, "effort", new Map())
+    fail refusal
+  }
+  if (runnerPorts.state().inFlight) {
+    runnerPorts.holdEffort(requested)
+    return { kind: "map", map: { effort: str(requested), at: str(seatVerbAt(true)) } }
+  }
+  runnerModel.applySeatEffort(requested)
+  return { kind: "map", map: { effort: str(requested), at: str(seatVerbAt(false)) } }
+}
+
+function setMode(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const mode = wirecore.text(params, "mode")
+  const live = runnerPorts.state()
+  runnerPorts.chose(live.target, live.selector, live.effort, mode, mode == "sovereign" || mode == "dontAsk")
+  return { kind: "map", map: { mode: str(mode) } }
+}
+
+function leave(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const live = runnerPorts.state()
+  if (live.inFlight || live.record == "") {
+    return { kind: "map", map: { ledger: str("absent"), note: str("none") } }
+  }
+  lineage.close(0, transcriptReader.past(live.record).title, clock.now())
+  return { kind: "map", map: { ledger: str("closed"), note: str("none") } }
+}
+
+function quiesce(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const action = wirecore.text(params, "action")
+  const token = wirecore.text(params, "token")
+  const live = runnerPorts.state()
+  if (action == "prepare") {
+    if (live.inFlight || live.queue.length > 0) {
+      const refusal = wireErrors.refused("the session is busy", "quiesce", new Map())
+      fail refusal
+    }
+    return { kind: "map", map: { token: str(token), phase: str("prepared") } }
+  }
+  if (action == "commit") {
+    runnerPorts.closeInput()
+    return { kind: "map", map: { token: str(token), phase: str("committed") } }
+  }
+  return { kind: "map", map: { token: str(token), phase: str("cancelled") } }
+}
+
+function arm(method: string, asked: peer.Asked): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  switch (method) {
+    case "initialize": return initialize(asked.params)
+    case "session/claim": return claim(asked.params)
+    case "queue/add": return queueAdd(asked.params)
+    case "queue/withdraw": return queueWithdraw(asked.params)
+    case "turn/interrupt": return interrupt()
+    case "session/facts": return sessionFacts()
+    case "session/set_model": return setModel(asked.params)
+    case "session/set_effort": return setEffort(asked.params)
+    case "session/set_mode": return setMode(asked.params)
+    case "session/leave": return leave()
+    case "session/quiesce": return quiesce(asked.params)
+  }
+  const refusal = wireErrors.methodNotFound(method)
+  fail refusal
+}
+
+const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/set_model", "session/set_effort", "session/set_mode", "session/leave", "session/quiesce"]

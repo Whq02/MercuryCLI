@@ -1,0 +1,7 @@
+function interruptArm(): bool {
+  return runnerPorts.interrupt()
+}
+
+function cut(): bool {
+  return runnerPorts.interrupted()
+}

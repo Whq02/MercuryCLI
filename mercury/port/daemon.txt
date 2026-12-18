@@ -11,3 +11,4 @@ src/daemon/concourse-workers/record.ts -> mercury/daemon/concourse-workers/conco
 src/daemon/concourse-workers/recordState.ts -> mercury/daemon/concourse-workers/recordState.qk
 src/daemon/concourse-workers/workerRole.ts -> mercury/daemon/concourse-workers/workerRole.qk
 src/daemon/concourse-workers/concourseWorkers.ts -> not needed: it only re-exports; callers name the file that defines each
+src/daemon/runner/wireStdoutGuard.ts -> mercury/daemon/runner/wireStdoutGuard.qk

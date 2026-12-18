@@ -1,0 +1,150 @@
+type Queued = { id: string, kind: "prompt" | "shell", text: string, parts: dialog.Part[], priority: string }
+
+type Live = {
+  peer: int,
+  sessionId: string,
+  awaitingClaim: bool,
+  record: string,
+  target: route.Target | null,
+  selector: string,
+  effort: string,
+  mode: string,
+  allowed: bool,
+  capabilities: wireMethods.Capabilities,
+  queue: Queued[],
+  received: string[],
+  inFlight: bool,
+  turnId: string,
+  inputClosed: bool,
+  interrupted: bool,
+  heldModel: string,
+  heldEffort: string,
+  title: string,
+}
+
+let live: Live = {
+  peer: 0,
+  sessionId: "",
+  awaitingClaim: true,
+  record: "",
+  target: null,
+  selector: "",
+  effort: "",
+  mode: "default",
+  allowed: true,
+  capabilities: { holds_asks: false, elicitation: false, partial_rows: false },
+  queue: [],
+  received: [],
+  inFlight: false,
+  turnId: "",
+  inputClosed: false,
+  interrupted: false,
+  heldModel: "",
+  heldEffort: "",
+  title: "",
+}
+
+door function state(): Live {
+  return live
+}
+
+door function opened(peer: int) {
+  live.peer = peer
+}
+
+door function chose(target: route.Target | null, selector: string, effort: string, mode: string, allowed: bool) {
+  live.target = target
+  live.selector = selector
+  live.effort = effort
+  live.mode = mode
+  live.allowed = allowed
+}
+
+door function seated(sessionId: string, record: string, title: string) {
+  live.sessionId = sessionId
+  live.record = record
+  live.awaitingClaim = false
+  live.title = title
+}
+
+door function capable(capabilities: wireMethods.Capabilities) {
+  live.capabilities = capabilities
+}
+
+door function enqueue(item: Queued): bool {
+  if (item.id != "") {
+    if (live.received.includes(item.id)) {
+      return false
+    }
+    live.received.push(item.id)
+  }
+  if (item.priority == "now") {
+    live.queue = [item, ...live.queue]
+  } else {
+    live.queue.push(item)
+  }
+  return true
+}
+
+door function withdraw(id: string): Queued | null {
+  for (let i = 0; i < live.queue.length; i += 1) {
+    if (live.queue[i].id == id) {
+      const found = live.queue[i]
+      live.queue = live.queue.slice(0, i).concat(live.queue.slice(i + 1))
+      return found
+    }
+  }
+  return null
+}
+
+door function dequeue(): Queued | null {
+  if (live.inFlight || live.queue.length == 0) {
+    return null
+  }
+  const next = live.queue[0]
+  live.queue = live.queue.slice(1)
+  return next
+}
+
+door function flying(turnId: string) {
+  live.inFlight = true
+  live.turnId = turnId
+  live.interrupted = false
+}
+
+door function landed() {
+  live.inFlight = false
+  live.turnId = ""
+  live.interrupted = false
+}
+
+door function interrupt(): bool {
+  if (!live.inFlight) {
+    return false
+  }
+  live.interrupted = true
+  return true
+}
+
+door function interrupted(): bool {
+  return live.interrupted
+}
+
+door function closeInput() {
+  live.inputClosed = true
+}
+
+door function holdModel(selector: string) {
+  live.heldModel = selector
+}
+
+door function holdEffort(effort: string) {
+  live.heldEffort = effort
+}
+
+door function takeHeld(): Live {
+  const was = live
+  live.heldModel = ""
+  live.heldEffort = ""
+  return was
+}

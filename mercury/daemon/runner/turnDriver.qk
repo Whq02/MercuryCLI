@@ -1,0 +1,54 @@
+const IDLE_NAP = 10
+
+function drive(p: int): int uses files, shell, screen, network, clock, random, secrets {
+  while (true) {
+    const next = runnerPorts.dequeue()
+    if (next == null) {
+      const live = runnerPorts.state()
+      if (live.inputClosed && live.queue.length == 0) {
+        structuredIO.flush(p)
+        return 0
+      }
+      clock.sleep(IDLE_NAP)
+      continue
+    }
+    runTurn(next)
+    structuredIO.flush(p)
+  }
+  return 0
+}
+
+function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, clock, random, secrets {
+  const turnId = oauthLifecycle.uuid(random.bytes(16))
+  runnerPorts.flying(turnId)
+  const live = runnerPorts.state()
+  runnerRows.began(turnId, live.selector, clock.now())
+  const target = live.target
+  if (live.awaitingClaim || target == null) {
+    runnerRows.settled("failed", project.outcomeError(live.awaitingClaim ? "no session is claimed on this runner" : "no model is set on this runner", "load"), clock.now())
+    runnerPorts.landed()
+    return
+  }
+  let opened = conversationRecovery.open(target, live.selector, live.allowed, live.record, modelCommand.setting(target, live.selector, live.allowed))
+  if (opened == null) {
+    runnerRows.settled("failed", project.outcomeError("the session's record could not be opened", "load"), clock.now())
+    runnerPorts.landed()
+    return
+  }
+  let kept: transcriptsWriter.Kept = opened
+  kept.effort = modelEffort.resolveEffortTruth(target, live.effort).wire
+  shellTaskState.live("turn")
+  useChatSession.joined(live.record, live.selector)
+  lineage.asked(item.text, clock.now())
+  const ran = startTurn.run(target, live.selector, live.allowed, kept, item.text, item.parts)
+  const status = ran == null ? 70 : ran.status
+  if (status == 0) {
+    runnerRows.settled("completed", null, clock.now())
+  } else if (status == 130 || runnerPorts.interrupted()) {
+    runnerRows.settled("interrupted", null, clock.now())
+  } else {
+    runnerRows.settled("failed", project.outcomeError(ran == null ? "the turn could not be recorded" : "the turn failed", "model"), clock.now())
+  }
+  runnerPorts.landed()
+  runnerModel.applyHeld()
+}

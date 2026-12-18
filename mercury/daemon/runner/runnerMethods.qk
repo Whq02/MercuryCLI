@@ -1,0 +1,23 @@
+const DEFAULT_CAPABILITIES: wireMethods.Capabilities = { holds_asks: false, elicitation: false, partial_rows: false }
+
+function initializeResultOf(sessionId: string | null, fileCheckpoints: wireMethods.FileCheckpointsFact, version: string, pid: int): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("protocol", { kind: "int", int: sessionVerbs.RUNNER_PROTOCOL })
+  out.set("runner", { kind: "map", map: { version: { kind: "string", string: version }, pid: { kind: "int", int: pid } } })
+  out.set("session_id", sessionId == null ? null : { kind: "string", string: sessionId })
+  out.set("file_checkpoints", { kind: "map", map: { capture: { kind: "bool", bool: fileCheckpoints.capture }, source: { kind: "string", string: fileCheckpoints.source } } })
+  return { kind: "map", map: out }
+}
+
+function checkProtocol(protocol: int) fails wireErrors.RpcError {
+  if (protocol != sessionVerbs.RUNNER_PROTOCOL) {
+    const refusal = wireErrors.refused(`this runner speaks protocol ${sessionVerbs.RUNNER_PROTOCOL}; the host asked for ${protocol}`, "protocol", { protocol: { kind: "int", int: sessionVerbs.RUNNER_PROTOCOL } })
+    fail refusal
+  }
+}
+
+function bindRunnerMethods(p: int) {
+  for (const name of runnerArms.ARMED) {
+    peer.onRequest(p, name, asked => runnerArms.arm(name, asked))
+  }
+}

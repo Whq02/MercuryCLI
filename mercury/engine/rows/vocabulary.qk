@@ -1,0 +1,66 @@
+const ROWS_SCHEMA = 1
+
+const ROW_TYPES = ["session", "turn", "text", "reasoning", "tool_call", "tool_start", "tool_result", "tool_update", "step", "outcome", "wait", "heartbeat", "compaction", "mode", "rate_limit", "task", "notice", "command_output", "mission_updated", "samples_updated"]
+
+const PARTIAL_ROW_TYPES = ["block_start", "text_delta", "reasoning_delta", "tool_input_delta", "retracted"]
+
+const INPUT_ROW_TYPES = ["prompt", "shell", "note", "outside-report"]
+
+type OutcomeStatus = "completed" | "blocked" | "refused" | "interrupted" | "turn_limit" | "budget_limit" | "time_limit" | "schema_unmet" | "loop_stopped" | "failed"
+
+const OUTCOME_STATUSES: OutcomeStatus[] = ["completed", "blocked", "refused", "interrupted", "turn_limit", "budget_limit", "time_limit", "schema_unmet", "loop_stopped", "failed"]
+
+const STOP_WORDS = ["end_turn", "max_tokens", "stop_sequence", "tool_use", "refusal", "pause", "hook"]
+
+type RecoveryKind = "announced_step" | "empty_reply"
+
+type ErrorClass = "model" | "auth" | "billing" | "rate_limit" | "invalid_request" | "server" | "output_limit" | "context_overflow" | "context_limit" | "image" | "refill_breaker" | "idle_timeout" | "cut" | "internal" | "option" | "command" | "hook" | "load" | "interrupt" | "turn_limit" | "budget_limit" | "time_limit" | "schema_unmet" | "loop_stopped" | "blocked"
+
+const ERROR_CLASSES: ErrorClass[] = ["model", "auth", "billing", "rate_limit", "invalid_request", "server", "output_limit", "context_overflow", "context_limit", "image", "refill_breaker", "idle_timeout", "cut", "internal", "option", "command", "hook", "load", "interrupt", "turn_limit", "budget_limit", "time_limit", "schema_unmet", "loop_stopped", "blocked"]
+
+const HOOK_ENDING_CLASSES = ["cancelled", "timed_out", "exit", "spawn", "answer"]
+
+const TOOL_WITHHELD_CODE = "tool_withheld"
+const MCP_SERVER_FAILED_CODE = "mcp_server_failed"
+const MCP_SERVER_SKIPPED_CODE = "mcp_server_skipped"
+const MENTION_DROPPED_CODE = "mention_dropped"
+
+type Usage = { input_tokens: int, cached_input_tokens: int, cache_write_input_tokens: int, output_tokens: int, reasoning_output_tokens?: int }
+
+function stopWordOf(reason: string | null): string | null {
+  if (reason == null) {
+    return null
+  }
+  for (const word of STOP_WORDS) {
+    if (word == reason) {
+      return word
+    }
+  }
+  return null
+}
+
+function nonNegative(n: int): int {
+  return n < 0 ? 0 : n
+}
+
+function usageOf(usage: dialog.Usage): json.Value {
+  const cached = nonNegative(usage.cached)
+  const written = nonNegative(usage.written)
+  let out: Map<string, json.Value> = new Map()
+  out.set("input_tokens", { kind: "int", int: nonNegative(usage.input) + cached + written })
+  out.set("cached_input_tokens", { kind: "int", int: cached })
+  out.set("cache_write_input_tokens", { kind: "int", int: written })
+  out.set("output_tokens", { kind: "int", int: nonNegative(usage.output) })
+  if (usage.reasoning > 0) {
+    out.set("reasoning_output_tokens", { kind: "int", int: usage.reasoning })
+  }
+  return { kind: "map", map: out }
+}
+
+function rowType(name: string): bool {
+  return ROW_TYPES.includes(name) || PARTIAL_ROW_TYPES.includes(name)
+}
+
+function inputRowType(name: string): bool {
+  return INPUT_ROW_TYPES.includes(name)
+}
