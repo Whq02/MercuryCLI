@@ -46,3 +46,12 @@ src/permissions/guards/wardsGuard.ts -> mercury/permissions/guards/wardsGuard.qk
 src/permissions/rules/askClock.ts -> mercury/permissions/rules/askClock.qk
 src/permissions/rules/askWords.ts -> mercury/permissions/rules/askWords.qk (missing: parkedAskRowWords, waits for engine/tasks/local-agent/crewmatePause)
 src/permissions/rules/decisionReasonWire.ts -> mercury/permissions/rules/decisionReasonWire.qk (missing: encodeDecisionReasonForWire and the typed decode; the wire check is whole)
+src/permissions/rules/decision/command-analysis/exactParse.ts -> mercury/permissions/rules/decision/command-analysis/exactParse.qk
+src/permissions/rules/decision/command-analysis/shellViews.ts -> mercury/permissions/rules/decision/command-analysis/shellViews.qk
+src/permissions/rules/decision/command-analysis/written.ts -> mercury/permissions/rules/decision/command-analysis/written.qk
+src/permissions/rules/decision/command-analysis/layers.ts -> mercury/permissions/rules/decision/command-analysis/layers.qk
+src/permissions/rules/decision/command-analysis/scripts.ts -> mercury/permissions/rules/decision/command-analysis/scripts.qk
+src/permissions/rules/decision/command-analysis/total.ts -> mercury/permissions/rules/decision/command-analysis/total.qk
+src/permissions/rules/decision/command-analysis/totalPosix.ts -> mercury/permissions/rules/decision/command-analysis/totalPosix.qk
+src/permissions/rules/decision/command-analysis/textCommands.ts -> mercury/permissions/rules/decision/command-analysis/textCommands.qk
+src/permissions/rules/decision/command-analysis/totalPowerShell.ts -> mercury/permissions/rules/decision/command-analysis/totalPowerShell.qk

@@ -34,6 +34,7 @@ type ReadCommand = {
   substituted: bool,
   called: "name" | "block" | null,
   handed: string | null,
+  written?: string[],
 }
 
 type Layer = { argv: string[], program: string, wrappers: string[], env: EnvVar[], opaque: string | null, findRoots: string[] | null }

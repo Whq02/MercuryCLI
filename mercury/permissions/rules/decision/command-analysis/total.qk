@@ -1,0 +1,460 @@
+const SCRIPT_DEPTH_CAP = 64
+const SCRIPT_COUNT_CAP = 256
+const LEAVE_DEPTH_CAP = 8
+const LEAVE_COUNT_CAP = 64
+const EXPANSION_CAP = 4
+const POSITIONAL_KEYS = "123456789@*"
+
+type Folder = { cwd: string | null }
+
+type Body = { node: bashParser.TsNode, source: string }
+
+type Spot = { cwd: string | null, oldpwd: string | null, depth: int }
+
+type Frame = { background: bool, stages: reading.Stage[], body: string | null, line: int, dialect: reading.ShellDialect, around: string | null, gates: int[][] | null, maybes: int[] | null, substituted: bool, cmd: bool }
+
+type Job = { kind: "posix", node: bashParser.TsNode, source: string, frame: Frame } | { kind: "text", source: string, frame: Frame } | { kind: "powershell", source: string, frame: Frame }
+
+type Reading = {
+  world: reading.ReadWorld,
+  commands: reading.ReadCommand[],
+  pipelineSizes: int[],
+  exported: Map<string, string[]>,
+  scope: Map<string, string[]>,
+  stageHeads: Map<string, int>,
+  pending: scripts.Pending[],
+  folders: Folder[],
+  functions: Map<string, string>,
+  aliases: Map<string, string>,
+  expansions: Map<string, int>,
+  bodies: Map<string, Body>,
+  textBodies: Map<string, string>,
+  movers: string[],
+  roots: Map<string, bashParser.TsNode>,
+  walksLeft: int,
+  moved: bool,
+  second: bool,
+  depth: int,
+  unread: reading.Unread | null,
+  scriptsRead: int,
+  contexts: int,
+  cwd: string | null,
+  oldpwd: string | null,
+}
+
+function frameOf(dialect: reading.ShellDialect, body: string | null): Frame {
+  return { background: false, stages: [], body, line: 1, dialect, around: null, gates: null, maybes: null, substituted: false, cmd: false }
+}
+
+function newReading(world: reading.ReadWorld): Reading {
+  let scope: Map<string, string[]> = new Map()
+  const home = world.home
+  if (home != null) {
+    scope.set("HOME", [home])
+  }
+  const user = world.user
+  if (user != null) {
+    for (const name of ["USER", "LOGNAME", "USERNAME"]) {
+      scope.set(name, [user])
+    }
+  }
+  const uid = world.uid
+  if (uid != null) {
+    for (const name of ["UID", "EUID"]) {
+      scope.set(name, [uid])
+    }
+  }
+  return { world, commands: [], pipelineSizes: [], exported: new Map(), scope, stageHeads: new Map(), pending: [], folders: [], functions: new Map(), aliases: new Map(), expansions: new Map(), bodies: new Map(), textBodies: new Map(), movers: [], roots: new Map(), walksLeft: LEAVE_COUNT_CAP, moved: false, second: false, depth: 0, unread: null, scriptsRead: 0, contexts: 0, cwd: world.cwd, oldpwd: null }
+}
+
+function spotOf(r: Reading): Spot {
+  return { cwd: r.cwd, oldpwd: r.oldpwd, depth: r.folders.length }
+}
+
+function backTo(mut r: Reading, spot: Spot) {
+  r.cwd = spot.cwd
+  r.oldpwd = spot.oldpwd
+  if (r.folders.length > spot.depth) {
+    r.folders = r.folders.slice(0, spot.depth)
+  }
+  while (r.folders.length < spot.depth) {
+    r.folders.push({ cwd: null })
+  }
+}
+
+function maybe(mut r: Reading, frame: Frame): Frame {
+  r.contexts += 1
+  return { ...frame, maybes: (frame.maybes ?? []).concat([r.contexts]) }
+}
+
+function markUnread(mut r: Reading, why: string, text: string) {
+  if (r.unread == null) {
+    r.unread = { why, text }
+  }
+}
+
+function assign(mut r: Reading, name: string, values: string[]) {
+  let known = r.scope.get(name) ?? []
+  for (const value of values) {
+    if (!known.includes(value)) {
+      known.push(value)
+    }
+  }
+  r.scope.set(name, known.length > totalPosix.READING_CAP ? known.slice(known.length - totalPosix.READING_CAP) : known)
+}
+
+function plainPositional(value: string): string {
+  let out = ""
+  for (const c of value.split("")) {
+    out += c == "\"" || c == "\\" || c == "\$" || c == "`" ? `\\${c}` : c
+  }
+  return out
+}
+
+function withPositionals(body: string, args: string[]): string {
+  let out = ""
+  let i = 0
+  while (i < body.length) {
+    if (body[i] == "\$" && i + 1 < body.length) {
+      let key = ""
+      let used = 0
+      if (body[i + 1] == "{" && i + 3 < body.length && POSITIONAL_KEYS.includes(body[i + 2]) && body[i + 3] == "}") {
+        key = body[i + 2]
+        used = 4
+      } else if (POSITIONAL_KEYS.includes(body[i + 1])) {
+        key = body[i + 1]
+        used = 2
+      }
+      if (used > 0) {
+        if (key == "@" || key == "*") {
+          out += args.map(plainPositional).join(" ")
+        } else {
+          const at = "123456789".indexOf(key)
+          out += plainPositional(at < args.length ? args[at] : "")
+        }
+        i += used
+        continue
+      }
+    }
+    out += body[i]
+    i += 1
+  }
+  return out
+}
+
+function walkable(root: bashParser.TsNode): bashParser.TsNode {
+  return root.type == "ERROR" ? { ...root, type: "program" } : root
+}
+
+function push(mut r: Reading, command: reading.ReadCommand): int uses random {
+  r.commands.push(command)
+  const index = r.commands.length - 1
+  if (command.stages.length > 0) {
+    const stage = command.stages[command.stages.length - 1]
+    const key = `${stage.pipeline}:${stage.stage}`
+    if (!r.stageHeads.has(key)) {
+      r.stageHeads.set(key, index)
+    }
+  }
+  for (const entry of command.env) {
+    assign(r, entry.name, [entry.value])
+  }
+  for (const layer of layers.layersOf(command.argv, null)) {
+    for (const entry of layer.env) {
+      assign(r, entry.name, [entry.value])
+    }
+  }
+  follow(r, command)
+  const from = r.pending.length
+  r.pending = r.pending.concat(scripts.nestedScripts(command, index, r.commands))
+  expand(r, command, index)
+  if (r.second) {
+    leave(r, command, r.pending.slice(from))
+  }
+  return index
+}
+
+function once(mut r: Reading, name: string): bool {
+  const made = r.expansions.get(name) ?? 0
+  r.expansions.set(name, made + 1)
+  return made < EXPANSION_CAP
+}
+
+function aliasHead(word: string): int {
+  const eq = word.indexOf("=")
+  if (eq <= 0) {
+    return -1
+  }
+  for (const c of word.slice(0, eq).split("")) {
+    if (c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\u{b}" || c == "\u{c}") {
+      return -1
+    }
+  }
+  return eq
+}
+
+function expand(mut r: Reading, command: reading.ReadCommand, index: int) {
+  if (command.argv.length == 0 || command.dialect != "posix") {
+    return
+  }
+  const head = command.argv[0]
+  const alias = r.aliases.get(head)
+  if (alias != null && once(r, `alias ${head}`)) {
+    r.pending.push({ text: `${alias} ${bashAst.shellCommandText(command.argv.slice(1))}`.trim(), dialect: "posix", from: index, same: true })
+  }
+  const body = r.functions.get(head)
+  if (body != null && command.body == null && command.argv.length > 1 && once(r, `function ${head}`)) {
+    r.pending.push({ text: withPositionals(body, command.argv.slice(1)), dialect: "posix", from: index, body: head, same: true })
+  }
+  if (body != null && command.body == null && command.argv.length == 1 && r.movers.includes(head)) {
+    r.moved = true
+  }
+  if (layers.programOf(head) != "alias") {
+    return
+  }
+  for (const word of command.argv.slice(1)) {
+    const eq = aliasHead(word)
+    if (eq > 0) {
+      r.aliases.set(word.slice(0, eq), word.slice(eq + 1))
+    }
+  }
+}
+
+function follow(mut r: Reading, command: reading.ReadCommand) {
+  const move = layers.moveOf(command.argv, command.dialect)
+  if (move == null) {
+    return
+  }
+  const pushes = move.program == "pushd" || move.program == "push-location"
+  if (move.program == "popd" || move.program == "pop-location") {
+    if (r.folders.length == 0) {
+      r.cwd = null
+    } else {
+      r.cwd = r.folders[r.folders.length - 1].cwd
+      r.folders = r.folders.slice(0, r.folders.length - 1)
+    }
+    return
+  }
+  if (pushes) {
+    r.folders.push({ cwd: r.cwd })
+  }
+  const operands = move.operands
+  let target: string | null = operands.length > 0 ? operands[0] : null
+  if (r.world.windows && operands.length > 1 && operands[0].toLowerCase() == "/d") {
+    target = operands[1]
+  }
+  const left = r.cwd
+  const old = r.world.returnsTo ?? r.oldpwd
+  const folderOf = r.world.folderOf
+  if (target == null) {
+    const homes = r.scope.get("HOME") ?? []
+    r.cwd = pushes ? null : (homes.length > 0 ? homes[homes.length - 1] : r.world.home)
+  } else if (target == "-") {
+    r.cwd = old
+  } else if (command.dialect == "posix" && old != null && target.startsWith("~-") && (target.length == 2 || target[2] == "/")) {
+    r.cwd = layers.absolutePath(old + target.slice(2), null, r.world)
+  } else if (!layers.wordKnown(target)) {
+    r.cwd = folderOf == null ? null : folderOf(target)
+  } else {
+    const named = folderOf == null ? null : folderOf(target)
+    r.cwd = named ?? layers.absolutePath(command.dialect == "powershell" ? target.split("\\").join("/") : target, r.cwd, r.world)
+  }
+  r.oldpwd = left
+}
+
+function moves(r: Reading, from: int): bool {
+  return r.commands.slice(from).some(command => layers.moveOf(command.argv, command.dialect) != null)
+}
+
+function noteMover(mut r: Reading, name: string, from: int) {
+  r.movers = r.movers.filter(mover => mover != name)
+  if (moves(r, from)) {
+    r.movers.push(name)
+  }
+}
+
+function define(mut r: Reading, name: string, node: bashParser.TsNode, source: string, from: int) {
+  r.bodies.set(name, { node, source })
+  noteMover(r, name, from)
+}
+
+function defineText(mut r: Reading, name: string, source: string, from: int) {
+  r.textBodies.set(name, source)
+  noteMover(r, name, from)
+}
+
+function leave(mut r: Reading, command: reading.ReadCommand, given: scripts.Pending[]) uses random {
+  if (command.background) {
+    return
+  }
+  const bare = command.argv.length == 1 && command.dialect == "posix" && command.body == null
+  if (bare) {
+    const head = command.argv[0]
+    const called = r.bodies.get(head)
+    if (called != null) {
+      walked(r, { kind: "posix", node: called.node, source: called.source, frame: frameOf("posix", head) })
+    } else {
+      const textBody = r.textBodies.get(head)
+      if (textBody != null) {
+        walked(r, { kind: "text", source: textBody, frame: frameOf("posix", head) })
+      }
+    }
+  }
+  for (const script of given) {
+    if (script.same != true) {
+      continue
+    }
+    const frame: Frame = { ...frameOf(script.dialect, script.body), cmd: script.cmd == true }
+    if (script.dialect == "powershell") {
+      walked(r, { kind: "powershell", source: script.text, frame })
+      continue
+    }
+    const root = r.roots.get(script.text)
+    if (root != null) {
+      walked(r, { kind: "posix", node: walkable(root), source: script.text, frame })
+    } else {
+      walked(r, { kind: "text", source: script.text, frame })
+    }
+  }
+}
+
+function runJob(mut r: Reading, job: Job) uses random {
+  switch (job.kind) {
+    case "posix": {
+      let walk = totalPosix.newWalk(job.source)
+      totalPosix.visit(walk, r, job.node, job.frame)
+    }
+    case "text": {
+      let walk = textCommands.newWalk(job.source, 0)
+      textCommands.walk(walk, r, job.frame)
+    }
+    case "powershell": {
+      let walk = totalPowerShell.newWalk(job.source, job.frame)
+      totalPowerShell.statements(walk, r, null, job.frame.stages)
+    }
+  }
+}
+
+function walked(mut r: Reading, job: Job) uses random {
+  if (r.depth >= LEAVE_DEPTH_CAP) {
+    return
+  }
+  const left = r.walksLeft
+  r.walksLeft = left - 1
+  if (left <= 0) {
+    return
+  }
+  let copy = newReading(r.world)
+  copy.walksLeft = r.walksLeft
+  copy.cwd = r.cwd
+  copy.oldpwd = r.oldpwd
+  copy.folders = r.folders
+  for (const [name, values] of r.scope) {
+    copy.scope.set(name, values)
+  }
+  copy.functions = r.functions
+  copy.aliases = r.aliases
+  copy.bodies = r.bodies
+  copy.textBodies = r.textBodies
+  copy.roots = r.roots
+  copy.second = true
+  copy.depth = r.depth + 1
+  runJob(copy, job)
+  r.walksLeft = copy.walksLeft
+  r.cwd = copy.cwd
+  r.oldpwd = copy.oldpwd
+  r.folders = copy.folders
+}
+
+function pendingFrame(parent: reading.ReadCommand, script: scripts.Pending): Frame {
+  return { background: parent.background, stages: parent.stages, body: script.body ?? parent.body, line: parent.line, dialect: script.dialect, around: null, gates: null, maybes: null, substituted: false, cmd: script.cmd == true }
+}
+
+function readInto(mut r: Reading, text: string, frame: Frame, depth: int, parsed: bool) uses random {
+  r.scriptsRead += 1
+  if (depth > SCRIPT_DEPTH_CAP || r.scriptsRead > SCRIPT_COUNT_CAP) {
+    markUnread(r, "it nests more scripts than are read", text)
+    return
+  }
+  if (text.trim() == "") {
+    return
+  }
+  const from = r.pending.length
+  if (frame.dialect == "powershell") {
+    let walk = totalPowerShell.newWalk(text, frame)
+    totalPowerShell.statements(walk, r, null, frame.stages)
+  } else if (!parsed) {
+    let walk = textCommands.newWalk(text, 0)
+    textCommands.walk(walk, r, frame)
+  } else {
+    const kept = r.roots.get(text)
+    let root: bashParser.TsNode | null = kept
+    if (kept == null) {
+      const raw = parser.parseCommandRaw(text)
+      if (raw.kind == "tree") {
+        root = raw.root
+      }
+    }
+    if (root == null) {
+      markUnread(r, text.length > 10000 ? "it is longer than the shell parser reads" : "the shell parser is not available", text)
+      let walk = textCommands.newWalk(text, 0)
+      textCommands.walk(walk, r, frame)
+    } else {
+      r.roots.set(text, root)
+      if (root.type == "ERROR") {
+        markUnread(r, parser.misreadWordList(root) == null ? "the shell parser found incomplete or invalid syntax in it" : "a line break stands between the words of one command in it", text)
+      }
+      let walk = totalPosix.newWalk(text)
+      totalPosix.visit(walk, r, walkable(root), frame)
+    }
+  }
+  const given = r.pending.slice(from)
+  r.pending = r.pending.slice(0, from)
+  for (const script of given) {
+    if (script.from < 0 || script.from >= r.commands.length) {
+      continue
+    }
+    const parent = r.commands[script.from]
+    const cwd = r.cwd
+    const before = r.commands.length
+    r.cwd = parent.cwd
+    readInto(r, script.text, pendingFrame(parent, script), depth + 1, parsed)
+    if (script.same == true && moves(r, before)) {
+      r.moved = true
+    }
+    r.cwd = cwd
+  }
+}
+
+function followed(first: Reading, text: string, dialect: reading.ShellDialect, parsed: bool): Reading uses random {
+  let again = newReading(first.world)
+  if (parsed) {
+    again.roots = first.roots
+  }
+  again.second = true
+  readInto(again, text, frameOf(dialect, null), 0, parsed)
+  return again.commands.length == first.commands.length ? again : first
+}
+
+function shellRead(r: Reading): reading.ShellRead {
+  return { commands: r.commands, pipelineSizes: r.pipelineSizes, exported: r.exported, homes: r.scope.get("HOME") ?? [], unread: r.unread }
+}
+
+function readShellCommands(text: string, dialect: reading.ShellDialect, world: reading.ReadWorld): reading.ShellRead uses random {
+  let r = newReading(world)
+  readInto(r, text, frameOf(dialect, null), 0, true)
+  if (r.moved) {
+    r = followed(r, text, dialect, true)
+  }
+  return shellRead(r)
+}
+
+function readShellCommandsFromText(text: string, dialect: reading.ShellDialect, world: reading.ReadWorld, why: string): reading.ShellRead uses random {
+  let r = newReading(world)
+  markUnread(r, why, text)
+  readInto(r, text, frameOf(dialect, null), 0, false)
+  if (r.moved) {
+    r = followed(r, text, dialect, false)
+  }
+  return shellRead(r)
+}

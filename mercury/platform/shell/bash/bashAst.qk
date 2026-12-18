@@ -1,0 +1,294 @@
+const ARITHMETIC_COMPARISONS = ["-eq", "-ne", "-lt", "-le", "-gt", "-ge"]
+const UNKNOWN_VALUE_REASON = "Bash needs approval for this argument or redirect because its value is unknown. Use literal arguments and paths; set the working directory with cwd."
+const SUBSCRIPT_REASON = "with a bracketed name evaluates array subscripts, which can execute code"
+
+type SemanticCheckResult = { ok: bool, reason: string }
+
+let preparedSimpleCommands: Map<string, reading.SimpleCommand> = new Map()
+
+door function rememberCommandText(text: string, command: reading.SimpleCommand) {
+  preparedSimpleCommands.set(text, command)
+}
+
+door function preparedSimpleCommand(text: string): reading.SimpleCommand | null {
+  return preparedSimpleCommands.get(text)
+}
+
+door function forgetPreparedCommands() {
+  preparedSimpleCommands = new Map()
+}
+
+function rememberCommands(commands: reading.SimpleCommand[]) {
+  for (const command of commands) {
+    rememberCommandText(command.text, command)
+    rememberCommandText(command.argv.map(exactCommands.quoteArgv).join(" "), command)
+  }
+}
+
+function parseForSecurity(command: string): reading.ParseForSecurityResult uses random {
+  if (command == "") {
+    return { kind: "simple", commands: [] }
+  }
+  const root = parser.parseCommandRaw(command)
+  if (root.kind == "none") {
+    return { kind: "parse-unavailable" }
+  }
+  const result = exactParse.parseForSecurityFromAst(command, root)
+  if (result.kind == "simple") {
+    rememberCommands(result.commands)
+  }
+  return result
+}
+
+function preparedSecurityParse(command: string): reading.ParseForSecurityResult uses random {
+  const root = parser.preparedCommandRoot(command)
+  if (root != null) {
+    return exactParse.parseForSecurityFromAst(command, { kind: "tree", root })
+  }
+  const simple = preparedSimpleCommand(command)
+  return simple == null ? { kind: "parse-unavailable" } : { kind: "simple", commands: [simple] }
+}
+
+function shellCommandText(argv: string[]): string {
+  return argv.map(exactCommands.quoteArgv).join(" ")
+}
+
+function subscriptFlags(name: string): string[] {
+  switch (name) {
+    case "test", "[", "[[":
+      return ["-v", "-R"]
+    case "printf":
+      return ["-v"]
+    case "read":
+      return ["-a"]
+    case "unset":
+      return ["-v"]
+    case "wait":
+      return ["-p"]
+  }
+  return []
+}
+
+function readClusterTakesNext(cluster: string): bool {
+  for (let i = 1; i < cluster.length; i += 1) {
+    if (exactCommands.READ_DATA_FLAGS.includes(cluster[i])) {
+      return i == cluster.length - 1
+    }
+  }
+  return false
+}
+
+function letterCluster(arg: string): bool {
+  return arg.length >= 2 && arg[0] == "-" && arg.slice(1).split("").every(c => (c >= "A" && c <= "Z") || (c >= "a" && c <= "z"))
+}
+
+function subscriptOperands(name: string, argv: string[]): string | null {
+  const flags = subscriptFlags(name)
+  if (flags.length == 0) {
+    return null
+  }
+  for (let i = 1; i < argv.length; i += 1) {
+    const arg = argv[i]
+    if (!arg.startsWith("-") || arg.startsWith("--")) {
+      continue
+    }
+    for (const flag of flags) {
+      const letter = flag[1]
+      const next = i + 1 < argv.length ? argv[i + 1] : ""
+      if (arg == flag) {
+        if (next.includes("[")) {
+          return `${name} ${flag} ${SUBSCRIPT_REASON}`
+        }
+      } else if (arg.startsWith(flag) && arg.slice(flag.length).includes("[")) {
+        return `${name} ${flag} ${SUBSCRIPT_REASON}`
+      } else if (letterCluster(arg) && arg.includes(letter)) {
+        if (next.includes("[")) {
+          return `${name} ${flag} ${SUBSCRIPT_REASON}`
+        }
+      }
+    }
+  }
+  return null
+}
+
+function arithmeticComparison(name: string, argv: string[]): string | null {
+  if (name != "[[") {
+    return null
+  }
+  for (let i = 2; i < argv.length; i += 1) {
+    if (!ARITHMETIC_COMPARISONS.includes(argv[i])) {
+      continue
+    }
+    if (argv[i - 1].includes("[") || (i + 1 < argv.length && argv[i + 1].includes("["))) {
+      return "arithmetic comparison inside [[ ]] evaluates bracketed subscripts, which can execute code"
+    }
+  }
+  return null
+}
+
+function bareNameOperands(name: string, argv: string[]): string | null {
+  if (name != "read" && name != "unset") {
+    return null
+  }
+  let i = 1
+  while (i < argv.length) {
+    const arg = argv[i]
+    if (arg.startsWith("-")) {
+      if (name == "read" && readClusterTakesNext(arg)) {
+        i += 1
+      }
+      i += 1
+      continue
+    }
+    if (arg.includes("[")) {
+      return `${name} with a bracketed name operand evaluates array subscripts, which can execute code`
+    }
+    i += 1
+  }
+  return null
+}
+
+function newlineComment(command: reading.SimpleCommand): string | null {
+  for (const arg of command.argv) {
+    if (regex.test(exactWords.NEWLINE_COMMENT_RE, arg)) {
+      return "a command argument contains a newline followed by a comment, which can hide arguments from validation"
+    }
+  }
+  for (const envVar of command.envVars) {
+    if (regex.test(exactWords.NEWLINE_COMMENT_RE, envVar.value)) {
+      return "an environment variable value contains a newline followed by a comment, which can hide arguments from validation"
+    }
+  }
+  for (const redirect of command.redirects) {
+    if (regex.test(exactWords.NEWLINE_COMMENT_RE, redirect.target)) {
+      return "a redirect target contains a newline followed by a comment, which can hide arguments from validation"
+    }
+  }
+  return null
+}
+
+function jqFileFlag(arg: string): bool {
+  if (arg.startsWith("-f") || arg.startsWith("-L")) {
+    return arg.length == 2 || !((arg[2] >= "A" && arg[2] <= "Z") || (arg[2] >= "a" && arg[2] <= "z"))
+  }
+  for (const long of ["--from-file", "--rawfile", "--slurpfile", "--library-path"]) {
+    if (arg == long || arg.startsWith(`${long}=`)) {
+      return true
+    }
+  }
+  return false
+}
+
+function jqProgram(name: string, argv: string[]): string | null {
+  if (name != "jq") {
+    return null
+  }
+  for (const arg of argv.slice(1)) {
+    if (regex.test(exactWords.SYSTEM_CALL_RE, arg)) {
+      return "jq program contains a system() call, which executes arbitrary commands"
+    }
+    if (jqFileFlag(arg)) {
+      return `jq flag ${json.stringify(arg)} enables code execution or arbitrary file reads`
+    }
+  }
+  return null
+}
+
+function aliasName(arg: string): bool {
+  if (arg == "") {
+    return false
+  }
+  const first = arg[0]
+  const head = (first >= "A" && first <= "Z") || (first >= "a" && first <= "z") || (first >= "0" && first <= "9") || first == "_" || first == "." || first == ":"
+  return head && arg.slice(1).split("").every(c => (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "_" || c == "." || c == "+" || c == ":" || c == "-")
+}
+
+function shortFlagWith(arg: string, letters: string): bool {
+  return arg.startsWith("-") && !arg.startsWith("--") && arg.split("").some(c => letters.includes(c))
+}
+
+function evaluatingBuiltin(name: string, argv: string[]): string | null {
+  if (!exactCommands.EVALUATING_BUILTINS.includes(name)) {
+    return null
+  }
+  if (name == "command") {
+    const first = argv.length > 1 ? argv[1] : ""
+    return first != "-v" && first != "-V" ? "command bypasses function and alias lookup, so the effective target cannot be validated" : null
+  }
+  if (name == "fc") {
+    return argv.slice(1).some(arg => shortFlagWith(arg, "es")) ? "fc in editor or re-execute mode runs the resulting command" : null
+  }
+  if (name == "compgen") {
+    return argv.slice(1).some(arg => shortFlagWith(arg, "CFW")) ? "compgen with -C, -F or -W executes code while generating completions" : null
+  }
+  if (name == "alias") {
+    return argv.slice(1).every(arg => arg == "-p" || aliasName(arg)) ? null : "alias can define a name that later commands run"
+  }
+  return `${name} evaluates its arguments as shell code`
+}
+
+function processEnvironment(command: reading.SimpleCommand): string | null {
+  for (const arg of command.argv) {
+    if (regex.test(exactWords.PROCESS_ENVIRON_RE, arg)) {
+      return "references a process environment file, which may expose secrets"
+    }
+  }
+  for (const redirect of command.redirects) {
+    if (regex.test(exactWords.PROCESS_ENVIRON_RE, redirect.target)) {
+      return "redirects from a process environment file, which may expose secrets"
+    }
+  }
+  return null
+}
+
+function semanticReason(name: string, argv: string[], command: reading.SimpleCommand): string | null {
+  if (name == "") {
+    return "command name is empty, so argv[0] may not reflect what the shell runs"
+  }
+  if (!exactWords.isKnown(name)) {
+    return "command name is determined at runtime"
+  }
+  if (name.startsWith("-") || name.startsWith("|") || name.startsWith("&")) {
+    return `argv starts with the incomplete fragment ${json.stringify(name)}`
+  }
+  const reason = subscriptOperands(name, argv) ?? arithmeticComparison(name, argv) ?? bareNameOperands(name, argv)
+  if (reason != null) {
+    return reason
+  }
+  if (bashParser.SHELL_KEYWORDS.includes(name)) {
+    return `reserved word ${json.stringify(name)} as a command name indicates a mis-parsed command`
+  }
+  return newlineComment(command) ?? jqProgram(name, argv) ?? evaluatingBuiltin(name, argv) ?? processEnvironment(command)
+}
+
+function checkSemantics(commands: reading.SimpleCommand[]): SemanticCheckResult {
+  for (const command of commands) {
+    const isEcho = command.argv.length > 0 && command.argv[0] == "echo"
+    for (let i = 0; i < command.argv.length; i += 1) {
+      if (!(isEcho && i > 0) && !exactWords.isKnown(command.argv[i])) {
+        return { ok: false, reason: UNKNOWN_VALUE_REASON }
+      }
+    }
+    for (const redirect of command.redirects) {
+      if (!exactWords.isKnown(redirect.target)) {
+        return { ok: false, reason: UNKNOWN_VALUE_REASON }
+      }
+    }
+    const peeled = wrappers.peelWrappers(command.argv)
+    if (peeled.failReason != "") {
+      return { ok: false, reason: peeled.failReason }
+    }
+    if (peeled.words.length == 0) {
+      continue
+    }
+    const name = peeled.words[0]
+    if (name == "xargs" && peeled.words.length == 1) {
+      return { ok: false, reason: "bare xargs chooses its command implicitly; spell out the command, or approve" }
+    }
+    const reason = semanticReason(name, peeled.words, command)
+    if (reason != null) {
+      return { ok: false, reason }
+    }
+  }
+  return { ok: true, reason: "" }
+}

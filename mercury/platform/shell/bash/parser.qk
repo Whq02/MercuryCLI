@@ -221,7 +221,37 @@ function parseCommandRaw(command: string): RawParse {
   if (p.bad || misreadWordList(root) != null) {
     root.type = "ERROR"
   }
+  rememberTree(command, root)
   return { kind: "tree", root }
+}
+
+let preparedTrees: Map<string, bashParser.TsNode> = new Map()
+
+door function rememberTreeText(text: string, node: bashParser.TsNode) {
+  preparedTrees.set(text, node)
+}
+
+door function preparedCommandRoot(command: string): bashParser.TsNode | null {
+  return preparedTrees.get(command)
+}
+
+door function forgetPreparedTrees() {
+  preparedTrees = new Map()
+}
+
+function rememberNodes(node: bashParser.TsNode) {
+  if (["command", "redirected_statement", "pipeline", "list", "declaration_command"].includes(node.type)) {
+    rememberTreeText(node.text, node)
+  }
+  for (const child of node.children) {
+    rememberNodes(child)
+  }
+}
+
+function rememberTree(command: string, root: bashParser.TsNode) {
+  rememberNodes(root)
+  rememberTreeText(command, root)
+  rememberTreeText(command.trim(), root)
 }
 
 function stopsAt(p: P, stops: string[]): bool {
