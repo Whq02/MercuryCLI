@@ -827,3 +827,5 @@ src/screen/tool-views/kit/bridgeToolRows.tsx -> not needed: no tool of ours draw
 src/permissions/cards/MediaPermissionRequest.tsx -> mercury/permissions/cards/MediaPermissionRequest.qk
 src/permissions/cards/PermissionQueueContext.ts -> mercury/permissions/cards/PermissionDialog.qk (folded: the N/M in the card's corner)
 src/permissions/cards/resolveThemeName.ts -> not needed: the card's renderers take the theme itself
+src/screen/tool-views/computer.tsx -> mercury/screen/tool-views/toolViewsComputer.qk
+src/permissions/cards/computer/ComputerPermissionRequest.tsx -> mercury/permissions/cards/computer/ComputerPermissionRequest.qk (the grant a choice writes is applied where the answer is taken, useChatAsks.wait)
