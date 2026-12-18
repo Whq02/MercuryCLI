@@ -385,3 +385,8 @@ src/integrations/voice/fileTranscript.ts -> mercury/integrations/voice/fileTrans
 src/integrations/event-hooks/runnerRegistry.ts -> mercury/integrations/event-hooks/runnerRegistry.qk (the run and end shapes; the register seam is not needed: hookFire calls the runners)
 src/integrations/event-hook-runners/registerRunners.ts -> not needed: a seam that breaks a JavaScript import cycle
 src/integrations/event-hook-runners/questionRunner.ts -> mercury/integrations/event-hook-runners/questionRunner.qk (a reply that is not JSON is told in ours' words, not V8's parse message; the call runs as a kept job its deadline leaves behind)
+src/integrations/sample-contracts/contracts.ts -> mercury/integrations/sample-contracts/sampleContracts.qk (contracts is the concourse's name)
+src/integrations/samples/store.ts -> mercury/integrations/samples/sampleStore.qk (store is taken; the change listeners are the revision the list reads)
+src/integrations/samples/marks.ts -> mercury/integrations/samples/sampleMarks.qk
+src/integrations/samples/look.ts -> mercury/integrations/samples/sampleLook.qk
+src/integrations/samples/open.ts -> mercury/integrations/samples/sampleOpen.qk
