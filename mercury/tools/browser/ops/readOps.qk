@@ -1,4 +1,7 @@
-failure NotYet { asked: string }
+const GENERIC_NATIVE_LONG_EDGE_PX = 1568
+const GENERIC_MAX_BASE64_BYTES = 5242880
+
+type Pixels = { width: int, height: int }
 
 function statusOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random {
   return { result: page.statusReport(w, run.input), outcome: "no-change" }
@@ -108,6 +111,107 @@ function infoOp(mut w: sessionShapes.World, s: int, origin: string, approval: st
   return { result: lines.join("\n"), outcome: "no-change" }
 }
 
-function screenshotOp(file: string): browserOps.OpDone fails NotYet {
-  fail NotYet { asked: `the screenshot ${file}` }
+function saveBase64(path: string, data: string) uses files fails failures.Failed {
+  const bytes = wirebase64.decode(data)
+  if (bytes == null) {
+    fail failures.Failed { message: prompts.browserShotUnreadable(path) }
+  }
+  let parts: string[] = []
+  for (let i = 0; i < bytes.length; i += 8192) {
+    parts.push(String.fromCharCode(...bytes.slice(i, i + 8192 < bytes.length ? i + 8192 : bytes.length)))
+  }
+  files.write(path, parts.join(""))
+}
+
+function pixelsOf(path: string): Pixels | null uses files {
+  const head = files.read(path) catch {
+    return null
+  }
+  if (head.length < 24 || head.charCodeAt(0) != 137 || head.slice(1, 4) != "PNG") {
+    return null
+  }
+  const width = (head.charCodeAt(16) << 24) | (head.charCodeAt(17) << 16) | (head.charCodeAt(18) << 8) | head.charCodeAt(19)
+  const height = (head.charCodeAt(20) << 24) | (head.charCodeAt(21) << 16) | (head.charCodeAt(22) << 8) | head.charCodeAt(23)
+  return { width, height }
+}
+
+function precision6(x: float): float {
+  if (x == 0.0) {
+    return 0.0
+  }
+  let magnitude = x < 0.0 ? -x : x
+  let shift = 0
+  while (magnitude >= 1000000.0) {
+    magnitude = magnitude / 10.0
+    shift -= 1
+  }
+  while (magnitude < 100000.0) {
+    magnitude = magnitude * 10.0
+    shift += 1
+  }
+  let scale = 1.0
+  let steps = shift < 0 ? -shift : shift
+  while (steps > 0) {
+    scale = scale * 10.0
+    steps -= 1
+  }
+  const scaled = shift >= 0 ? x * scale : x / scale
+  const whole: float = Math.round(scaled)
+  return shift >= 0 ? whole / scale : whole * scale
+}
+
+function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, file: string): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed | imageResizer.NotYet {
+  const input = run.input
+  const selector = input.selector ?? ""
+  const at = page.where(w, s)
+  let data = ""
+  if (selector != "") {
+    const handle = opsTargets.resolveActTarget(w, s, selector, opsTargets.actDeadline(input), input)
+    const now = page.where(w, s)
+    const clip = cdpElement.screenshotClip(w, now.h, now.target, handle.frame, handle.object, opsTargets.protocolUntil())
+    data = cdpPage.captureScreenshot(w, now.h, now.target, true, clip)
+  } else {
+    data = cdpPage.captureScreenshot(w, at.h, at.target, input.fullPage ?? false, "")
+  }
+  saveBase64(file, data)
+  w.call.imagePath = file
+  const saved = pixelsOf(file)
+  const shown = saved
+  if (saved != null) {
+    const longEdge = saved.width > saved.height ? saved.width : saved.height
+    if (longEdge > GENERIC_NATIVE_LONG_EDGE_PX || data.length > GENERIC_MAX_BASE64_BYTES) {
+      try {
+        imageResizer.maybeResizeAndDownsampleImageBuffer(data.length / 4 * 3, "png")
+      } catch (e: imageResizer.NotYet) {
+        w.call.unread = prompts.browserNotYet(e.asked)
+      }
+    }
+  }
+  const now = page.where(w, s)
+  const vp = page.viewportOf(w, now)
+  let ratio = 0.0
+  if (vp != null && vp.deviceScaleFactor != 0.0) {
+    ratio = vp.deviceScaleFactor
+  } else if (selector == "" && !(input.fullPage ?? false) && saved != null && vp != null && vp.width > 0) {
+    const across: float = saved.width
+    ratio = across / vp.width
+  } else {
+    try {
+      const got = cdpPage.evaluate(w, now.h, now.target, cdpPage.mainFrame(w, now.h, now.p), "main", "() => window.devicePixelRatio", [], true, opsTargets.protocolUntil())
+      ratio = cdp.number(got, "value")
+    } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    }
+  }
+  let scaleNote = ""
+  if (saved != null && shown != null && ratio > 0.0) {
+    const sw: float = saved.width
+    const sh: float = saved.height
+    const horizontal = precision6(sw / ratio / shown.width)
+    const vertical = precision6(sh / ratio / shown.height)
+    if (horizontal != 1.0 || vertical != 1.0) {
+      scaleNote = prompts.browserShotScale(shown.width, shown.height, Math.round(sw / ratio), Math.round(sh / ratio), cdp.floatText(horizontal), cdp.floatText(vertical))
+    }
+  }
+  const viewport = vp == null && owners.sessionAttached(w, s) ? prompts.BROWSER_WINDOW_OWN_SIZE : vp == null ? prompts.browserViewportFact(-1, -1) : prompts.browserViewportFact(vp.width, vp.height)
+  return { result: prompts.browserScreenshot(file, selector, page.pageWhere(w, s), viewport, "", scaleNote), outcome: "succeeded" }
 }

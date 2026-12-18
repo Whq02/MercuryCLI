@@ -6,7 +6,7 @@ function noSession(w: sessionShapes.World, tab: string): OpDone {
   return { result: failures.noSessionWords(w, tab), outcome: "failed" }
 }
 
-function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed | readOps.NotYet | sessionOps.NotYet | sessionAttach.NotYet | browserInstall.NotYet | browserSecrets.NotYet | viewportOps.NotYet | upload.NotYet | browserEmulation.NotYet {
+function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed | imageResizer.NotYet | sessionOps.NotYet | sessionAttach.NotYet | browserInstall.NotYet | browserSecrets.NotYet | upload.NotYet {
   const input = run.input
   const op = run.crashedAtEntry && !failures.CRASH_OPEN_OPS.includes(input.op) ? "crashed" : input.op
   switch (op) {
@@ -85,12 +85,69 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
       if (s < 0) {
         return noSession(w, run.tab)
       }
-      return viewportOps.viewportOp(op)
+      if (input.emulationGiven && browserActor.halting(w.owner)) {
+        w.halted = true
+        fail cdp.Halted
+      }
+      const at = page.where(w, s)
+      const held = browserEmulation.heldDevice(w, at.h, at.p)
+      if (!input.emulationGiven && held == null) {
+        const width = Math.floor(input.width ?? 0.0)
+        const height = Math.floor(input.height ?? 0.0)
+        let scale: float | null = null
+        const asked = input.deviceScaleFactor
+        if (asked != null) {
+          scale = asked < 1.0 ? 1.0 : asked > 3.0 ? 3.0 : asked
+        }
+        return viewportOps.viewportSizeOp(w, s, width < 320 ? 320 : width > 3840 ? 3840 : width, height < 240 ? 240 : height > 2160 ? 2160 : height, scale)
+      }
+      if (!input.emulationGiven) {
+        return viewportOps.viewportHeldOp(w, s, run, held)
+      }
+      const parsed = browserEmulation.parseEmulation(input.emulation)
+      if (parsed.refusal != "") {
+        return { result: prompts.browserViewportRefused(parsed.refusal), outcome: "failed" }
+      }
+      let answers = ""
+      if (opsPermissions.sendsByEmulation(input)) {
+        const checked = owners.consumeCheckedActOrigin(w, input.op)
+        let bound: sessionShapes.CheckedTarget | null = null
+        if (checked != null) {
+          bound = checked.bound
+        }
+        const replaced = opsTargets.replacedSinceCheck(input.op, w, s, bound, cdpPage.mainFrame(w, at.h, at.p))
+        if (replaced != "") {
+          return { result: replaced, outcome: "failed" }
+        }
+        let judged: string | null = null
+        if (checked != null && (bound == null || bound.tab == w.tabs[s].tab)) {
+          judged = checked.origin
+        }
+        answers = page.sendOrigin(w, s)
+        if (judged != null && judged != answers) {
+          return { result: prompts.browserMoved(input.op, judged, answers), outcome: "failed" }
+        }
+        owners.approveWebOrigin(w, answers)
+        const credentials = cdp.field(parsed.request, "credentials")
+        if (credentials != null) {
+          if (!answers.startsWith("http")) {
+            return { result: prompts.browserCredentialsNeedWeb(answers), outcome: "failed" }
+          }
+          const secret = cdp.maybe(credentials, "secret")
+          if (secret != null) {
+            const resolved = browserSecrets.resolveBrowserSecret(secret, answers)
+            if (resolved.state != "ok") {
+              return { result: prompts.browserViewportRefused(resolved.note), outcome: "failed" }
+            }
+            w.call.secretValue = resolved.value
+            w.call.secretRef = secret
+          }
+        }
+      }
+      return viewportOps.viewportEmulationOp(w, s, run, held, parsed.request, answers)
     }
-    case "devices": {
-      const names = browserEmulation.deviceNames()
-      return { result: prompts.browserDevices(names), outcome: "no-change" }
-    }
+    case "devices":
+      return viewportOps.devicesOp()
     case "extract": {
       const s = owners.activeSession(w, run.tab)
       if (s < 0) {
@@ -131,7 +188,7 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
         return noSession(w, run.tab)
       }
       const host = owners.parseUrl(page.url(w, s))
-      return readOps.screenshotOp(browserSession.screenshotPath(input.label ?? (host == null ? "" : host.host)))
+      return readOps.screenshotOp(w, s, run, browserSession.screenshotPath(input.label ?? (host == null ? "" : host.host)))
     }
     case "download": {
       const id = input.downloadId

@@ -1,5 +1,107 @@
-failure NotYet { asked: string }
+function reloadIfNeeded(mut w: sessionShapes.World, s: int, needed: bool) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.NavigationTimeout {
+  if (!needed) {
+    return
+  }
+  const at = page.where(w, s)
+  cdpPage.reload(w, at.h, at.target, "load", 30000)
+}
 
-function viewportOp(op: string): browserOps.OpDone fails NotYet {
-  fail NotYet { asked: `the ${op} op` }
+function viewportSizeOp(mut w: sessionShapes.World, s: int, width: int, height: int, scale: float | null): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.NavigationTimeout {
+  const at = page.where(w, s)
+  const reload = browserEmulation.setViewport(w, at.h, at.p, { width, height, deviceScaleFactor: scale ?? 0.0, isMobile: false, hasTouch: false, isLandscape: false })
+  reloadIfNeeded(w, s, reload)
+  const now = page.where(w, s)
+  browserEmulation.notePlainSize(w, now.h, now.p, width, height, scale)
+  const vp = page.viewportOf(w, now)
+  let shown = ""
+  if (vp != null && vp.deviceScaleFactor != 0.0) {
+    shown = cdp.floatText(vp.deviceScaleFactor)
+  }
+  return { result: prompts.browserViewportSet(width, height, shown, page.pageWhere(w, s)), outcome: "succeeded" }
+}
+
+function size(width: float | null, height: float | null, scale: float | null): browserEmulation.Size {
+  return { width, height, scale }
+}
+
+function viewportHeldOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, held: browserEmulation.Held | null): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const input = run.input
+  const width = Math.floor(input.width ?? 0.0)
+  const height = Math.floor(input.height ?? 0.0)
+  let scale: float | null = null
+  const asked = input.deviceScaleFactor
+  if (asked != null) {
+    scale = asked < 1.0 ? 1.0 : asked > 3.0 ? 3.0 : asked
+  }
+  const at = page.where(w, s)
+  const applied = browserEmulation.applyEmulation(w, at.h, at.p, null, size(0.0 + (width < 320 ? 320 : width > 3840 ? 3840 : width), 0.0 + (height < 240 ? 240 : height > 2160 ? 2160 : height), scale), "", owners.sessionAttached(w, s))
+  return viewportAnswer(w, s, run, held, applied)
+}
+
+function viewportEmulationOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, held: browserEmulation.Held | null, request: json.Value, answers: string): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const input = run.input
+  const at = page.where(w, s)
+  const applied = browserEmulation.applyEmulation(w, at.h, at.p, request, size(input.width, input.height, input.deviceScaleFactor), answers, owners.sessionAttached(w, s))
+  const paired = cdp.maybe(cdp.field(request, "credentials"), "secret")
+  let failedCredentials = false
+  for (const line of applied.failures) {
+    if (line.startsWith("credentials")) {
+      failedCredentials = true
+    }
+  }
+  if (paired != null && applied.refusal == "" && !failedCredentials) {
+    owners.approveSecretPairing(w, paired, answers)
+  }
+  return viewportAnswer(w, s, run, held, applied)
+}
+
+function viewportAnswer(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, held: browserEmulation.Held | null, applied: browserEmulation.Outcome): browserOps.OpDone {
+  const input = run.input
+  if (applied.refusal != "") {
+    return { result: prompts.browserViewportRefusedNothing(applied.refusal), outcome: "failed" }
+  }
+  const at = page.where(w, s)
+  if (at.p < 0) {
+    return { result: prompts.BROWSER_PAGE_GONE, outcome: "failed" }
+  }
+  if (applied.reloaded) {
+    w.holds[at.h].pages[at.p].wiring.nav.seen = w.holds[at.h].pages[at.p].wiring.nav.seq
+  }
+  let emulated: string | null = null
+  if (browserEmulation.emulationActive(w, at.h, at.p)) {
+    emulated = w.holds[at.h].pages[at.p].target
+  }
+  owners.noteEmulatedPage(w, emulated, run.tab)
+  let lines: string[] = []
+  if (!input.emulationGiven && held != null) {
+    const device = held.device
+    lines.push(device == null ? prompts.BROWSER_KEPT_EMULATED : prompts.browserKeptDevice(device, input.deviceScaleFactor == null))
+  }
+  const reset = cdp.field(input.emulation, "reset")
+  if (reset != null && reset.kind == "bool" && reset.bool && applied.lines.length == 0 && applied.failures.length == 0) {
+    lines.push(prompts.BROWSER_BASELINE_RESTORED)
+  }
+  if (input.emulationGiven) {
+    for (const line of applied.lines) {
+      lines.push(line)
+    }
+  }
+  for (const line of applied.failures) {
+    lines.push(line)
+  }
+  if (applied.stale) {
+    lines.push(prompts.BROWSER_STALE_AGENT)
+  }
+  for (const note of applied.notes) {
+    lines.push(prompts.browserNoteLine(note))
+  }
+  let out: string[] = [prompts.browserViewportAnswer(page.viewportWords(w, s), page.pageWhere(w, s), applied.reloaded)]
+  for (const line of lines) {
+    out.push(`  ${line}`)
+  }
+  return { result: out.join("\n"), outcome: applied.failures.length > 0 ? "failed" : "succeeded" }
+}
+
+function devicesOp(): browserOps.OpDone {
+  return { result: prompts.browserDevices(browserEmulation.deviceNames()), outcome: "no-change" }
 }

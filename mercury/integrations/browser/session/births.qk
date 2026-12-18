@@ -47,7 +47,8 @@ function hint(hints: sessionShapes.Header[] | null, name: string): string | null
 
 function identityJson(identity: sessionShapes.PageIdentity): string {
   const meta = identity.userAgentMetadata
-  const base = `"userAgent":${cdp.quote(identity.userAgent)},"acceptLanguage":${cdp.quote(identity.acceptLanguage)},"platform":${cdp.quote(identity.platform)}`
+  const platform = identity.platform == "" ? "" : `,"platform":${cdp.quote(identity.platform)}`
+  const base = `"userAgent":${cdp.quote(identity.userAgent)},"acceptLanguage":${cdp.quote(identity.acceptLanguage)}${platform}`
   if (meta == null) {
     return `{${base}}`
   }
@@ -164,6 +165,7 @@ function childAttached(mut w: sessionShapes.World, h: int, p: int, parent: strin
   const id = cdp.post(w, h, session, "Page.getFrameTree", "{}")
   wiring.waitFor(w, h, id, "tree", w.holds[h].pages[p].target, session)
   cdp.post(w, h, session, "Page.addScriptToEvaluateOnNewDocument", `{"source":${cdp.quote(stealth.stealthSource(presentedOf(kit).languages))}}`)
+  browserEmulation.frameJoined(w, h, p, session)
   watchFrames(w, h, session)
   cdp.post(w, h, session, "Runtime.runIfWaitingForDebugger", "{}")
 }
@@ -217,7 +219,7 @@ function newPage(mut w: sessionShapes.World, h: int, target: string, session: st
   w.holds[h].pages.push({
     target, session, url, frames: [{ id: target, parent: "", url, name: "", loader: "", events: [], started: false, session }], contexts: [], requests: [], viewport: null,
     closed: false, crashed: false, kit, wiring: sessionShapes.newWiring(), birth, observe: null, mend: null, opening: null, consoleWaits: [], shown: "", emulation: null,
-    input: { x: 0.0, y: 0.0, buttons: 0, modifiers: 0, pressed: [] }
+    input: { x: 0.0, y: 0.0, buttons: 0, modifiers: 0, pressed: [] }, emulatingMobile: false, emulatingTouch: false, emulatedNetwork: null, extraHeaders: null
   })
   return w.holds[h].pages.length - 1
 }

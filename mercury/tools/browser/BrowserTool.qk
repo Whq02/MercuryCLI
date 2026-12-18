@@ -1,5 +1,17 @@
 type Letter = { kind: string, input: opsSchema.Input }
 
+let images: Map<string, dialog.Part> = new Map()
+
+door function keepImage(seat: string, image: dialog.Part) {
+  images.set(seat, image)
+}
+
+door function takeImage(seat: string): dialog.Part | null {
+  const held = images.get(seat)
+  images.delete(seat)
+  return held
+}
+
 function owner(seat: string): string {
   return seat == "" ? "main" : seat
 }
@@ -41,7 +53,23 @@ function call(part: dialog.Part, allowed: bool, seat: string): dialog.Part uses 
   const out = json.parse<opsSchema.Output>(reply) catch {
     return dialog.result(part.id, prompts.browserNoOp(asked.op), true)
   }
-  return dialog.result(part.id, out.result, out.outcome == "failed")
+  return dialog.result(part.id, imageResultBlock(out, seat), out.outcome == "failed")
+}
+
+function imageResultBlock(out: opsSchema.Output, seat: string): string uses files {
+  const imagePath = out.imagePath
+  if (imagePath == null) {
+    return out.result
+  }
+  const path = out.inlinePath ?? imagePath
+  if (out.unread != "") {
+    return `${out.result}${prompts.browserImageUnread(path, out.unread)}`
+  }
+  const bytes = files.read(path) catch (e) {
+    return `${out.result}${prompts.browserImageUnread(path, prompts.browserFileUnread(path))}`
+  }
+  keepImage(seat, { kind: "image", media: out.inlinePath == null ? "image/png" : out.inlineMediaType ?? "image/png", data: wirebase64.encode(httpwire.bytes(bytes)) })
+  return out.result
 }
 
 function consent(message: string, reason: string): string uses screen {

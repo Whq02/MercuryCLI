@@ -425,7 +425,7 @@ function placeTab(mut w: sessionShapes.World, tab: string, opts: sessionShapes.E
         sandboxDowngraded: args.sandboxDowngraded, profileOrigin, profileDir, tempDir: launched.tempDir, logFile: launched.logFile, headless,
         proxy, networkRefusal: { count: 0, last: null }, baseline: { identity: null, languages: hostLang.languages, timeZone: hostTimeZone, locale: null, headers: null, touch: false },
         pages: [], front: "", watched: false, birthsAsked: opts.births, downloads: null, arriving: [], unwanted: [], launchArrivals: { origins: [], madeProfile },
-        creating: 0, product: "", userAgent: "", waits: [], frameTrees: [], claiming: []
+        creating: 0, product: "", userAgent: "", waits: [], frameTrees: [], claiming: [], grantHolders: [], rememberedAuth: []
       })
       h = w.holds.length - 1
       launchedHold = id

@@ -662,6 +662,16 @@ function reload(mut w: sessionShapes.World, h: int, target: string, waitUntil: s
   return watch(w, h, x)
 }
 
+function captureScreenshot(mut w: sessionShapes.World, h: int, target: string, beyond: bool, clip: string): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached {
+  const p = pageAt(w, h, target)
+  if (p < 0) {
+    fail Detached { message: "Execution context is not available in detached frame (are you trying to evaluate?)" }
+  }
+  const clipped = clip == "" ? "" : `,"clip":${clip}`
+  const got = cdp.call(w, h, w.holds[h].pages[p].session, "Page.captureScreenshot", `{"format":"png","optimizeForSpeed":false,"fromSurface":true${clipped},"captureBeyondViewport":${beyond}}`)
+  return cdp.text(got, "data")
+}
+
 function goBack(mut w: sessionShapes.World, h: int, target: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
   const p = pageAt(w, h, target)
   const session = w.holds[h].pages[p].session

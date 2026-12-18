@@ -86,6 +86,7 @@ function event(mut w: sessionShapes.World, h: int, method: string, session: stri
     finished = requestOf(w, h, p, cdp.text(params, "requestId"))
   }
   cdpPage.applyEvent(w, h, p, method, session, params)
+  browserEmulation.challenged(w, h, p, method, params)
   listenProtocol(w, h, p, method, params)
   if (w.holds[h].downloads == null && (method == "Browser.downloadWillBegin" || method == "Browser.downloadProgress")) {
     listenDownloads(w, h, p, method, params)
@@ -188,6 +189,7 @@ function pageClosed(mut w: sessionShapes.World, h: int, target: string) uses fil
     births.birthGone(w, h, p)
     return
   }
+  browserEmulation.closed(w, h, p)
   w.holds[h].pages[p].closed = true
   const t = tabOf(w, h, target)
   if (t >= 0) {
@@ -228,6 +230,12 @@ function answered(mut w: sessionShapes.World, h: int, id: int, response: json.Va
           births.frameTree(w, h, p, cdp.field(cdp.field(response, "result"), "frameTree"), wait.session)
         case "console":
           consoleValue(w, h, p, id, response)
+        case "grant": {
+          const error = cdp.field(response, "error")
+          if (error != null) {
+            browserEmulation.grantRefused(w, h, p, wait.session, cdp.text(error, "message"))
+          }
+        }
       }
       return
     }
@@ -354,7 +362,7 @@ function listenPage(mut w: sessionShapes.World, h: int, p: int, t: int, method: 
   }
 }
 
-function framenavigated(mut w: sessionShapes.World, h: int, p: int, t: int) uses clock {
+function framenavigated(mut w: sessionShapes.World, h: int, p: int, t: int) uses clock, network, random {
   forgetClicked(w, t)
   w.holds[h].pages[p].wiring.navWatch.frames = 0
   w.holds[h].pages[p].wiring.nav.seq += 1
@@ -372,6 +380,7 @@ function framenavigated(mut w: sessionShapes.World, h: int, p: int, t: int) uses
   }
   w.holds[h].pages[p].shown = landed
   capture(w, h, p, "nav", prompts.browserNavigated(redactUrl(url)))
+  browserEmulation.regrant(w, h, p)
 }
 
 function requestFailed(mut w: sessionShapes.World, h: int, p: int, request: sessionShapes.Request, chromeText: string) uses clock {

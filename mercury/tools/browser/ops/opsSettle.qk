@@ -149,7 +149,7 @@ function firstRequestWords(w: sessionShapes.World, t: int): string {
   return prompts.browserFirstRequest(w.tabs[t].tab)
 }
 
-function popupWords(mut w: sessionShapes.World, t: int, since: int): string uses files, network, shell, clock, random fails cdp.Halted {
+function popupWords(mut w: sessionShapes.World, t: int, since: int): string uses files, network, shell, clock, random, secrets fails cdp.Halted {
   sessionNavigation.popupsSettled(w, t)
   const wired = wiringOf(w, t)
   if (wired == null) {
@@ -170,10 +170,35 @@ function popupWords(mut w: sessionShapes.World, t: int, since: int): string uses
       continue
     }
     const origin = owners.originOf(page.url(w, kept))
-    notes.push(prompts.browserPopupKept(w.tabs[kept].tab, page.pageWhere(w, kept), origin.startsWith("http") && !owners.originApproved(w, origin)))
+    const from = page.where(w, t)
+    const to = page.where(w, kept)
+    let carried: browserEmulation.Outcome | null = null
+    if (from.p >= 0 && to.p >= 0) {
+      const openedBy = w.tabs[kept].openedBy
+      carried = browserEmulation.inheritEmulation(w, from.h, from.p, to.h, to.p, openedBy == null || !openedBy.posted)
+    }
+    let came = ""
+    if (carried != null) {
+      const now = page.where(w, kept)
+      let active: string | null = null
+      if (now.p >= 0 && browserEmulation.emulationActive(w, now.h, now.p)) {
+        active = w.tabs[kept].target
+      }
+      owners.noteEmulatedPage(w, active, w.tabs[kept].tab)
+      came = prompts.browserEmulationCame(now.p < 0 ? "" : browserEmulation.emulationSummary(w, now.h, now.p), carried.reloaded)
+    }
+    notes.push(`${prompts.browserPopupKept(w.tabs[kept].tab, page.pageWhere(w, kept), origin.startsWith("http") && !owners.originApproved(w, origin))}${came}`)
     const at = page.where(w, kept)
     if (at.p >= 0 && w.holds[at.h].pages[at.p].kit.firstRequestUnarmed) {
       notes.push(firstRequestWords(w, kept))
+    }
+    if (carried != null) {
+      for (const line of carried.failures) {
+        notes.push(prompts.browserTabNote(w.tabs[kept].tab, line))
+      }
+      for (const line of carried.notes) {
+        notes.push(prompts.browserTabNote(w.tabs[kept].tab, line))
+      }
     }
   }
   let out = ""

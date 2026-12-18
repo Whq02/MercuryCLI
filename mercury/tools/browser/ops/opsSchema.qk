@@ -8,7 +8,7 @@ type Input = {
   emulationGiven: bool, offset: float | null, limit: float | null, fullPage: bool | null, downloadId: string | null, files: string[] | null, label: string | null
 }
 
-type Output = { op: string, result: string, outcome: string, imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null }
+type Output = { op: string, result: string, outcome: string, imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null, unread: string }
 
 const OPS = ["status", "open", "attach", "click", "type", "scroll", "waitFor", "back", "reload", "select", "press", "hover", "viewport", "devices", "provision", "extract", "console", "info", "screenshot", "upload", "download", "close"]
 

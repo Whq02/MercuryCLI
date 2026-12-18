@@ -98,10 +98,13 @@ function validateBrowserInput(asked: opsSchema.Input): string uses shell {
     if (input.op != "viewport") {
       return prompts.BROWSER_EMULATION_NEEDS_VIEWPORT
     }
-    try {
-      browserEmulation.parseEmulation(input.emulation)
-    } catch (e: browserEmulation.NotYet) {
-      return prompts.browserNotYet(input.op)
+    const parsed = browserEmulation.parseEmulation(input.emulation)
+    if (parsed.refusal != "") {
+      return parsed.refusal
+    }
+    const ref = cdp.maybe(cdp.field(input.emulation, "credentials"), "secret")
+    if (ref != null && !browserSecrets.secretRefShaped(ref)) {
+      return prompts.browserSecretGrammar("emulation.credentials.secret", ref)
     }
   }
   if (input.op == "viewport" && !input.emulationGiven && (input.width == null || input.height == null)) {

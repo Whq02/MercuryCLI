@@ -1,40 +1,1599 @@
-failure NotYet { asked: string }
+type Parsed = { request: json.Value, refusal: string }
+
+type Size = { width: float | null, height: float | null, scale: float | null }
+
+type Outcome = { refusal: string, reloaded: bool, stale: bool, lines: string[], failures: string[], notes: string[] }
 
 type Held = { device: string | null }
 
-function parseEmulation(raw: json.Value): string fails NotYet {
-  fail NotYet { asked: `the emulation ${json.stringify(raw)}` }
+type Applied = { reloaded: bool, failed: string, settled: bool }
+
+type Derived = { platform: string, meta: sessionShapes.IdentityMeta | null }
+
+const REQUEST_NAMES = ["device", "userAgent", "mobile", "touch", "landscape", "timezone", "locale", "cpuSlowdown", "network", "offline", "geolocation", "colorScheme", "reducedMotion", "headers", "credentials", "reset"]
+
+const ASPECTS = ["identity", "locale", "timezone", "cpu", "media", "network", "geolocation", "headers", "credentials", "viewport"]
+
+const GEOMETRY = ["width", "height", "scale", "mobile", "touch", "landscape", "userAgent"]
+
+const LAUNCH_WIDTH = 1280
+const LAUNCH_HEIGHT = 800
+
+const APPLE = regex.compile("\\b(iPhone|iPad|iPod)\\b", "")
+const WINDOWS_PHONE = regex.compile("Windows Phone|IEMobile", "")
+const ANDROID = regex.compile("Android ?([\\d.]*)", "")
+const ANDROID_MODEL = regex.compile("Android [^;)]*; ([^;)]+?)(?: Build/[^;)]*)?\\)", "")
+const MAC = regex.compile("Macintosh|Mac OS X", "")
+const MAC_VERSION = regex.compile("Mac OS X ([\\d_.]+)", "")
+const UNIX = regex.compile("CrOS|Linux|X11", "")
+const ARM = regex.compile("aarch64|armv", "")
+const CHROME = regex.compile("Chrome/(\\d+(?:\\.\\d+){0,3})", "")
+const VERSION_OR_EDGE = regex.compile("Version/|Edge/", "")
+const EDGE = regex.compile("Edg[A-Za-z]*/", "")
+const PROTOCOL_PREFIX = regex.compile("^Protocol error \\([A-Za-z.]+\\): ", "")
+
+type Spot = { h: int, p: int }
+
+function locate(w: sessionShapes.World, target: string): Spot {
+  for (let h = 0; h < w.holds.length; h += 1) {
+    for (let p = 0; p < w.holds[h].pages.length; p += 1) {
+      if (w.holds[h].pages[p].target == target) {
+        return { h, p }
+      }
+    }
+  }
+  return { h: -1, p: -1 }
 }
 
-function deviceNames(): string[] fails NotYet {
-  fail NotYet { asked: "the device profiles" }
+function emptyFields(): sessionShapes.Fields {
+  return {
+    device: null, width: null, height: null, scale: null, userAgent: null, mobile: null, touch: null, landscape: null, timezone: null, locale: null, cpuSlowdown: null,
+    networkPreset: null, networkNumbers: null, offline: null, geolocation: null, colorScheme: null, reducedMotion: null, headers: null, credentials: null
+  }
 }
 
-function carryEmulation(from: string, to: string): string fails NotYet {
-  fail NotYet { asked: `carrying the emulation of ${from} to ${to}` }
+function fresh(): sessionShapes.PageEmulation {
+  return { fields: emptyFields(), environment: null, unsettled: [], grants: [], grantError: null, regrant: false, grantChecked: false, answering: false, credentials: null, answered: [], usedFor: [], intercepted: [], authed: [] }
+}
+
+function stateOf(w: sessionShapes.World, h: int, p: int): sessionShapes.PageEmulation {
+  const held = w.holds[h].pages[p].emulation
+  if (held == null) {
+    return fresh()
+  }
+  return held
+}
+
+function isNumber(value: json.Value): bool {
+  return value != null && (value.kind == "int" || value.kind == "decimal")
+}
+
+function numberOf(value: json.Value): float {
+  if (value != null && value.kind == "int") {
+    return 0.0 + value.int
+  }
+  if (value != null && value.kind == "decimal") {
+    return parseFloat(value.literal)
+  }
+  return 0.0
+}
+
+function onlyKeys(value: json.Value, allowed: string[]): bool {
+  if (value == null || value.kind != "map") {
+    return false
+  }
+  for (const key of value.map.keys()) {
+    if (!allowed.includes(key)) {
+      return false
+    }
+  }
+  return true
+}
+
+function fieldFits(name: string, value: json.Value): bool {
+  switch (name) {
+    case "device", "userAgent", "timezone", "locale":
+      return value != null && value.kind == "string" && value.string != ""
+    case "mobile", "touch", "landscape", "offline", "reducedMotion", "reset":
+      return value != null && value.kind == "bool"
+    case "cpuSlowdown":
+      return isNumber(value)
+    case "network": {
+      if (value != null && value.kind == "string") {
+        return emulationWords.NETWORK_PRESET_NAMES.includes(value.string)
+      }
+      return value != null && value.kind == "map" && isNumber(value.map.get("download")) && isNumber(value.map.get("upload")) && isNumber(value.map.get("latency")) && value.map.size == 3
+    }
+    case "geolocation": {
+      if (value == null || value.kind != "map") {
+        return false
+      }
+      const accuracy = value.map.get("accuracy")
+      return isNumber(value.map.get("latitude")) && isNumber(value.map.get("longitude")) && (!value.map.has("accuracy") || isNumber(accuracy)) && onlyKeys(value, ["latitude", "longitude", "accuracy"])
+    }
+    case "colorScheme":
+      return value != null && value.kind == "string" && (value.string == "dark" || value.string == "light" || value.string == "no-preference")
+    case "headers": {
+      if (value == null || value.kind != "map") {
+        return false
+      }
+      for (const key of value.map.keys()) {
+        const held = value.map.get(key)
+        if (key == "" || held == null || held.kind != "string") {
+          return false
+        }
+      }
+      return true
+    }
+    case "credentials": {
+      if (value == null || value.kind != "map") {
+        return false
+      }
+      const username = value.map.get("username")
+      const password = value.map.get("password")
+      const secret = value.map.get("secret")
+      const hasPassword = password != null && password.kind == "string"
+      const hasSecret = secret != null && secret.kind == "string"
+      return username != null && username.kind == "string" && username.string != "" && hasPassword != hasSecret && value.map.size == 2
+    }
+  }
+  return false
+}
+
+function parseEmulation(raw: json.Value): Parsed {
+  if (raw == null || raw.kind != "map") {
+    return { request: null, refusal: prompts.browserEmulationObject(REQUEST_NAMES) }
+  }
+  let unknown: string[] = []
+  for (const key of raw.map.keys()) {
+    if (!REQUEST_NAMES.includes(key)) {
+      unknown.push(cdp.quote(key))
+    }
+  }
+  if (unknown.length > 0) {
+    return { request: null, refusal: prompts.browserEmulationUnknown(REQUEST_NAMES, unknown) }
+  }
+  for (const name of REQUEST_NAMES) {
+    if (!raw.map.has(name)) {
+      continue
+    }
+    const value = raw.map.get(name)
+    if (value == null && name != "reset") {
+      continue
+    }
+    if (!fieldFits(name, value)) {
+      return { request: null, refusal: prompts.browserEmulationField(name) }
+    }
+  }
+  return { request: raw, refusal: "" }
+}
+
+function presetName(key: string): string {
+  switch (key) {
+    case "slow3g":
+      return "Slow 3G"
+    case "fast3g":
+      return "Fast 3G"
+    case "slow4g":
+      return "Slow 4G"
+  }
+  return "Fast 4G"
+}
+
+function deviceNames(): string[] {
+  return cdpDevices.deviceNames()
+}
+
+function chromiumHints(userAgent: string, base: sessionShapes.PageIdentity | null, platform: string, platformVersion: string, model: string, mobile: bool, architecture: string, bitness: string): sessionShapes.IdentityMeta | null {
+  const found = regex.find(CHROME, userAgent, 0)
+  if (found == null || regex.test(VERSION_OR_EDGE, userAgent)) {
+    return null
+  }
+  const full = regex.group(found, userAgent, 1) ?? ""
+  const major = full.split(".")[0]
+  if ((parseInt(major) ?? 0) < 89) {
+    return null
+  }
+  const fullVersion = full.split(".").length == 4 ? full : `${major}.0.0.0`
+  let grease: sessionShapes.BrandVersion = { brand: "Not(A:Brand", version: "24" }
+  let greaseFull: sessionShapes.BrandVersion | null = null
+  if (base != null) {
+    const meta = base.userAgentMetadata
+    if (meta != null && meta.brands.length > 0) {
+      grease = meta.brands[0]
+    }
+    if (meta != null && meta.fullVersionList.length > 0) {
+      greaseFull = meta.fullVersionList[0]
+    }
+  }
+  const first = greaseFull ?? { brand: grease.brand, version: `${grease.version}.0.0.0` }
+  const product = regex.test(EDGE, userAgent) ? "Microsoft Edge" : userAgent.includes("OPR/") ? "Opera" : "Google Chrome"
+  return {
+    brands: [grease, { brand: "Chromium", version: major }, { brand: product, version: major }],
+    fullVersionList: [first, { brand: "Chromium", version: fullVersion }, { brand: product, version: fullVersion }],
+    fullVersion, platform, platformVersion, architecture, bitness, model, mobile, wow64: false
+  }
+}
+
+function threeParts(version: string, fallback: string): string {
+  let parts: string[] = []
+  for (const piece of version.split(".")) {
+    for (const part of piece.split("_")) {
+      if (part != "") {
+        parts.push(part)
+      }
+    }
+  }
+  if (parts.length == 0) {
+    return fallback
+  }
+  while (parts.length < 3) {
+    parts.push("0")
+  }
+  return parts.slice(0, 3).join(".")
+}
+
+function derivedIdentity(userAgent: string, base: sessionShapes.PageIdentity | null): Derived {
+  const apple = regex.find(APPLE, userAgent, 0)
+  if (apple != null) {
+    return { platform: regex.group(apple, userAgent, 1) ?? "", meta: null }
+  }
+  if (regex.test(WINDOWS_PHONE, userAgent)) {
+    return { platform: "Win32", meta: null }
+  }
+  const android = regex.find(ANDROID, userAgent, 0)
+  if (android != null) {
+    const named = regex.find(ANDROID_MODEL, userAgent, 0)
+    let model = ""
+    if (named != null) {
+      model = (regex.group(named, userAgent, 1) ?? "").trim()
+    }
+    return { platform: "Linux armv81", meta: chromiumHints(userAgent, base, "Android", threeParts(regex.group(android, userAgent, 1) ?? "", "0.0.0"), model, userAgent.includes("Mobile"), "", "") }
+  }
+  if (userAgent.includes("Windows")) {
+    return { platform: "Win32", meta: chromiumHints(userAgent, base, "Windows", "10.0.0", "", false, "x86", "64") }
+  }
+  if (regex.test(MAC, userAgent)) {
+    const version = regex.find(MAC_VERSION, userAgent, 0)
+    let given = ""
+    if (version != null) {
+      given = regex.group(version, userAgent, 1) ?? ""
+    }
+    return { platform: "MacIntel", meta: chromiumHints(userAgent, base, "macOS", threeParts(given, "10.15.7"), "", false, "arm", "64") }
+  }
+  if (regex.test(UNIX, userAgent)) {
+    const arm = regex.test(ARM, userAgent)
+    return { platform: arm ? "Linux aarch64" : "Linux x86_64", meta: chromiumHints(userAgent, base, userAgent.includes("CrOS") ? "Chrome OS" : "Linux", "6.5.0", "", false, arm ? "arm" : "x86", "64") }
+  }
+  return { platform: "", meta: null }
+}
+
+function languagesOf(locale: string): string[] {
+  const head = locale.split("-")[0]
+  if (head == locale) {
+    return [locale]
+  }
+  return [locale, head]
+}
+
+function environmentOf(fields: sessionShapes.Fields, kit: sessionShapes.PageKit): sessionShapes.Environment {
+  let found: cdpDevices.Device | null = null
+  const named = fields.device
+  if (named != null) {
+    found = cdpDevices.device(named)
+  }
+  let scale = 0.0
+  let width: float = LAUNCH_WIDTH
+  let height: float = LAUNCH_HEIGHT
+  let mobile = false
+  let touch = false
+  let landscape = false
+  let deviceAgent: string | null = null
+  if (found != null) {
+    scale = found.deviceScaleFactor
+    width = 0.0 + found.width
+    height = 0.0 + found.height
+    mobile = found.isMobile
+    touch = found.hasTouch
+    landscape = found.isLandscape
+    deviceAgent = found.userAgent
+  }
+  const viewport: sessionShapes.Viewport = {
+    width: Math.floor(fields.width ?? width), height: Math.floor(fields.height ?? height), deviceScaleFactor: fields.scale ?? scale,
+    isMobile: fields.mobile ?? mobile, hasTouch: fields.touch ?? touch, isLandscape: fields.landscape ?? landscape
+  }
+  const locale = fields.locale
+  let languages = kit.languages
+  if (locale != null) {
+    languages = languagesOf(locale)
+  }
+  const kitIdentity = kit.identity
+  let acceptLanguage = languages.join(",")
+  if (locale == null && kitIdentity != null) {
+    acceptLanguage = kitIdentity.acceptLanguage
+  }
+  let userAgent: string | null = deviceAgent
+  const ownAgent = fields.userAgent
+  if (ownAgent != null) {
+    userAgent = ownAgent
+  }
+  let identity: sessionShapes.PageIdentity | null = null
+  if (userAgent == null || kitIdentity != null && userAgent == kitIdentity.userAgent) {
+    if (kitIdentity != null) {
+      identity = { userAgent: kitIdentity.userAgent, acceptLanguage, platform: kitIdentity.platform, userAgentMetadata: kitIdentity.userAgentMetadata }
+    }
+  } else {
+    const derived = derivedIdentity(userAgent, kitIdentity)
+    identity = { userAgent, acceptLanguage, platform: derived.platform, userAgentMetadata: derived.meta }
+  }
+  let media: sessionShapes.Media[] = []
+  const scheme = fields.colorScheme
+  if (scheme != null) {
+    media.push({ name: "prefers-color-scheme", value: scheme })
+  }
+  const motion = fields.reducedMotion
+  if (motion != null) {
+    media.push({ name: "prefers-reduced-motion", value: motion ? "reduce" : "no-preference" })
+  }
+  let download = -1.0
+  let upload = -1.0
+  let latency = 0.0
+  const preset = fields.networkPreset
+  const numbers = fields.networkNumbers
+  if (preset != null) {
+    const conditions = cdpDevices.network(presetName(preset))
+    if (conditions != null) {
+      download = conditions.download
+      upload = conditions.upload
+      latency = conditions.latency
+    }
+  } else if (numbers != null) {
+    download = numbers.download
+    upload = numbers.upload
+    latency = numbers.latency
+  }
+  return {
+    viewport, identity, languages, locale, timezone: fields.timezone ?? kit.timeZone, cpu: fields.cpuSlowdown ?? 1.0, media,
+    network: { download, upload, latency, offline: fields.offline ?? false }, geolocation: fields.geolocation, headers: fields.headers, credentials: fields.credentials
+  }
+}
+
+function differs(aspect: string, a: sessionShapes.Environment, b: sessionShapes.Environment): bool {
+  switch (aspect) {
+    case "identity":
+      return a.identity != b.identity
+    case "locale":
+      return a.locale != b.locale
+    case "viewport":
+      return a.viewport != b.viewport
+    case "timezone":
+      return a.timezone != b.timezone
+    case "cpu":
+      return a.cpu != b.cpu
+    case "media":
+      return a.media != b.media
+    case "network":
+      return a.network != b.network
+    case "geolocation":
+      return a.geolocation != b.geolocation
+    case "headers":
+      return a.headers != b.headers
+  }
+  return a.credentials != b.credentials
+}
+
+function aspectFields(aspect: string): string[] {
+  switch (aspect) {
+    case "identity":
+      return ["device", "userAgent", "locale"]
+    case "locale":
+      return ["locale"]
+    case "viewport":
+      return ["device", "width", "height", "scale", "mobile", "touch", "landscape"]
+    case "timezone":
+      return ["timezone"]
+    case "cpu":
+      return ["cpuSlowdown"]
+    case "media":
+      return ["colorScheme", "reducedMotion"]
+    case "network":
+      return ["network", "offline"]
+    case "geolocation":
+      return ["geolocation"]
+    case "headers":
+      return ["headers"]
+  }
+  return ["credentials"]
+}
+
+function fieldSet(f: sessionShapes.Fields, name: string): bool {
+  switch (name) {
+    case "device":
+      return f.device != null
+    case "width":
+      return f.width != null
+    case "height":
+      return f.height != null
+    case "scale":
+      return f.scale != null
+    case "userAgent":
+      return f.userAgent != null
+    case "mobile":
+      return f.mobile != null
+    case "touch":
+      return f.touch != null
+    case "landscape":
+      return f.landscape != null
+    case "timezone":
+      return f.timezone != null
+    case "locale":
+      return f.locale != null
+    case "cpuSlowdown":
+      return f.cpuSlowdown != null
+    case "network":
+      return f.networkPreset != null || f.networkNumbers != null
+    case "offline":
+      return f.offline != null
+    case "geolocation":
+      return f.geolocation != null
+    case "colorScheme":
+      return f.colorScheme != null
+    case "reducedMotion":
+      return f.reducedMotion != null
+    case "headers":
+      return f.headers != null
+  }
+  return f.credentials != null
+}
+
+function fieldSame(a: sessionShapes.Fields, b: sessionShapes.Fields, name: string): bool {
+  switch (name) {
+    case "device":
+      return a.device == b.device
+    case "width":
+      return a.width == b.width
+    case "height":
+      return a.height == b.height
+    case "scale":
+      return a.scale == b.scale
+    case "userAgent":
+      return a.userAgent == b.userAgent
+    case "mobile":
+      return a.mobile == b.mobile
+    case "touch":
+      return a.touch == b.touch
+    case "landscape":
+      return a.landscape == b.landscape
+    case "timezone":
+      return a.timezone == b.timezone
+    case "locale":
+      return a.locale == b.locale
+    case "cpuSlowdown":
+      return a.cpuSlowdown == b.cpuSlowdown
+    case "network":
+      return a.networkPreset == b.networkPreset && a.networkNumbers == b.networkNumbers
+    case "offline":
+      return a.offline == b.offline
+    case "geolocation":
+      return a.geolocation == b.geolocation
+    case "colorScheme":
+      return a.colorScheme == b.colorScheme
+    case "reducedMotion":
+      return a.reducedMotion == b.reducedMotion
+    case "headers":
+      return a.headers == b.headers
+  }
+  return a.credentials == b.credentials
+}
+
+function copyField(mut to: sessionShapes.Fields, from: sessionShapes.Fields, name: string) {
+  switch (name) {
+    case "device":
+      to.device = from.device
+    case "width":
+      to.width = from.width
+    case "height":
+      to.height = from.height
+    case "scale":
+      to.scale = from.scale
+    case "userAgent":
+      to.userAgent = from.userAgent
+    case "mobile":
+      to.mobile = from.mobile
+    case "touch":
+      to.touch = from.touch
+    case "landscape":
+      to.landscape = from.landscape
+    case "timezone":
+      to.timezone = from.timezone
+    case "locale":
+      to.locale = from.locale
+    case "cpuSlowdown":
+      to.cpuSlowdown = from.cpuSlowdown
+    case "network": {
+      to.networkPreset = from.networkPreset
+      to.networkNumbers = from.networkNumbers
+    }
+    case "offline":
+      to.offline = from.offline
+    case "geolocation":
+      to.geolocation = from.geolocation
+    case "colorScheme":
+      to.colorScheme = from.colorScheme
+    case "reducedMotion":
+      to.reducedMotion = from.reducedMotion
+    case "headers":
+      to.headers = from.headers
+    case "credentials":
+      to.credentials = from.credentials
+  }
+}
+
+function fieldValueText(f: sessionShapes.Fields, name: string): string {
+  switch (name) {
+    case "device":
+      return jsonText(f.device)
+    case "width":
+      return numberText(f.width)
+    case "height":
+      return numberText(f.height)
+    case "scale":
+      return numberText(f.scale)
+    case "userAgent":
+      return jsonText(f.userAgent)
+    case "mobile":
+      return flagText(f.mobile)
+    case "touch":
+      return flagText(f.touch)
+    case "landscape":
+      return flagText(f.landscape)
+    case "timezone":
+      return jsonText(f.timezone)
+    case "locale":
+      return jsonText(f.locale)
+    case "cpuSlowdown":
+      return numberText(f.cpuSlowdown)
+    case "network": {
+      const preset = f.networkPreset
+      const numbers = f.networkNumbers
+      if (preset != null) {
+        return cdp.quote(preset)
+      }
+      if (numbers != null) {
+        return `{"download":${cdp.floatText(numbers.download)},"upload":${cdp.floatText(numbers.upload)},"latency":${cdp.floatText(numbers.latency)}}`
+      }
+      return "null"
+    }
+    case "offline":
+      return flagText(f.offline)
+    case "geolocation": {
+      const g = f.geolocation
+      if (g == null) {
+        return "null"
+      }
+      const accuracy = g.accuracy
+      return `{"latitude":${cdp.floatText(g.latitude)},"longitude":${cdp.floatText(g.longitude)}${accuracy == null ? "" : `,"accuracy":${cdp.floatText(accuracy)}`}}`
+    }
+    case "colorScheme":
+      return jsonText(f.colorScheme)
+  }
+  return flagText(f.reducedMotion)
+}
+
+function jsonText(value: string | null): string {
+  if (value == null) {
+    return "null"
+  }
+  return cdp.quote(value)
+}
+
+function numberText(value: float | null): string {
+  if (value == null) {
+    return "null"
+  }
+  return cdp.floatText(value)
+}
+
+function flagText(value: bool | null): string {
+  if (value == null) {
+    return "null"
+  }
+  return value ? "true" : "false"
+}
+
+function fieldWords(f: sessionShapes.Fields, name: string): string {
+  if (name == "credentials") {
+    const credentials = f.credentials
+    return credentials == null ? prompts.BROWSER_CREDENTIALS_CLEARED : prompts.browserCredentialsOf(credentials.username)
+  }
+  if (name == "headers") {
+    const headers = f.headers
+    if (headers == null) {
+      return prompts.BROWSER_HEADERS_CLEARED
+    }
+    let names: string[] = []
+    for (const header of headers) {
+      names.push(header.name)
+    }
+    return prompts.browserHeadersOf(names)
+  }
+  return `${name} ${fieldValueText(f, name)}`
+}
+
+function headersOf(value: json.Value): sessionShapes.Header[] {
+  let out: sessionShapes.Header[] = []
+  if (value != null && value.kind == "map") {
+    for (const key of value.map.keys()) {
+      const held = value.map.get(key)
+      if (held != null && held.kind == "string") {
+        out.push({ name: key, value: held.string })
+      }
+    }
+  }
+  return out
+}
+
+function merged(before: sessionShapes.Fields, request: json.Value, size: Size, origin: string): sessionShapes.Fields {
+  let next = before
+  let reset = false
+  let named: string | null = null
+  let cleared = false
+  let keys: string[] = []
+  if (request != null && request.kind == "map") {
+    const asked = request.map.get("reset")
+    reset = asked != null && asked.kind == "bool" && asked.bool
+    const device = request.map.get("device")
+    if (device != null && device.kind == "string") {
+      named = device.string
+    }
+    cleared = request.map.has("device") && device == null
+    keys = request.map.keys()
+  }
+  if (reset) {
+    next = emptyFields()
+  }
+  if (named != null) {
+    next.width = null
+    next.height = null
+    next.scale = null
+    next.mobile = null
+    next.touch = null
+    next.landscape = null
+    next.userAgent = null
+    next.device = named
+  }
+  for (const name of keys) {
+    if (name == "reset" || name == "device" || request == null) {
+      continue
+    }
+    const value = request.map.get(name)
+    if (value == null) {
+      clearField(next, name)
+    } else {
+      setField(next, name, value, origin)
+    }
+  }
+  if (cleared) {
+    next.device = null
+  }
+  const width = size.width
+  if (width != null) {
+    next.width = width
+  }
+  const height = size.height
+  if (height != null) {
+    next.height = height
+  }
+  const scale = size.scale
+  if (scale != null) {
+    next.scale = scale
+  }
+  return next
+}
+
+function clearField(mut f: sessionShapes.Fields, name: string) {
+  copyField(f, emptyFields(), name)
+}
+
+function setField(mut f: sessionShapes.Fields, name: string, value: json.Value, origin: string) {
+  switch (name) {
+    case "userAgent":
+      f.userAgent = value.string
+    case "mobile":
+      f.mobile = value.bool
+    case "touch":
+      f.touch = value.bool
+    case "landscape":
+      f.landscape = value.bool
+    case "timezone":
+      f.timezone = value.string
+    case "locale":
+      f.locale = value.string
+    case "cpuSlowdown":
+      f.cpuSlowdown = numberOf(value)
+    case "network": {
+      if (value.kind == "string") {
+        f.networkPreset = value.string
+        f.networkNumbers = null
+      } else {
+        f.networkPreset = null
+        f.networkNumbers = { download: numberOf(value.map.get("download")), upload: numberOf(value.map.get("upload")), latency: numberOf(value.map.get("latency")) }
+      }
+    }
+    case "offline":
+      f.offline = value.bool
+    case "geolocation": {
+      let accuracy: float | null = null
+      if (value.map.has("accuracy")) {
+        accuracy = numberOf(value.map.get("accuracy"))
+      }
+      f.geolocation = { latitude: numberOf(value.map.get("latitude")), longitude: numberOf(value.map.get("longitude")), accuracy }
+    }
+    case "colorScheme":
+      f.colorScheme = value.string
+    case "reducedMotion":
+      f.reducedMotion = value.bool
+    case "headers":
+      f.headers = headersOf(value)
+    case "credentials": {
+      let password: string | null = null
+      let secret: string | null = null
+      const given = value.map.get("password")
+      if (given != null && given.kind == "string") {
+        password = given.string
+      }
+      const named = value.map.get("secret")
+      if (named != null && named.kind == "string") {
+        secret = named.string
+      }
+      f.credentials = { username: cdp.text(value, "username"), password, secret, origin }
+    }
+  }
+}
+
+function browserWords(message: string): string {
+  return regex.replace(PROTOCOL_PREFIX, message, "")
+}
+
+function present(mut w: sessionShapes.World, h: int, p: int, environment: sessionShapes.Environment) uses network, random {
+  w.holds[h].pages[p].kit.presented = { identity: environment.identity, languages: environment.languages, timeZone: environment.timezone, locale: environment.locale, headers: environment.headers, touch: environment.viewport.hasTouch }
+  births.presentToFrames(w, h, p)
+}
+
+function sessions(w: sessionShapes.World, h: int, p: int): string[] {
+  let out: string[] = [w.holds[h].pages[p].session]
+  for (const frame of w.holds[h].pages[p].kit.frames) {
+    out.push(frame.session)
+  }
+  return out
+}
+
+function headersJson(headers: sessionShapes.Header[] | null): string {
+  let out: string[] = []
+  for (const header of headers ?? []) {
+    out.push(`${cdp.quote(header.name.toLowerCase())}:${cdp.quote(header.value)}`)
+  }
+  return `{${out.join(",")}}`
+}
+
+function networkJson(state: sessionShapes.NetworkState): string {
+  return `{"offline":${state.offline},"latency":${cdp.floatText(state.latency)},"uploadThroughput":${cdp.floatText(state.upload)},"downloadThroughput":${cdp.floatText(state.download)}}`
+}
+
+function ignorable(message: string): bool {
+  return message.includes("Target closed") || message.includes("Session closed") || message.includes("Connection closed")
+}
+
+function applyToFrames(mut w: sessionShapes.World, h: int, p: int, method: string, params: string) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  for (const session of sessions(w, h, p)) {
+    try {
+      cdp.call(w, h, session, method, params)
+    } catch (e: cdp.Protocol) {
+      if (!ignorable(e.message)) {
+        fail e
+      }
+    }
+  }
+}
+
+function frameJoined(mut w: sessionShapes.World, h: int, p: int, session: string) uses network, random {
+  const headers = w.holds[h].pages[p].extraHeaders
+  if (headers != null) {
+    cdp.post(w, h, session, "Network.setExtraHTTPHeaders", `{"headers":${headersJson(headers)}}`)
+  }
+  const conditions = w.holds[h].pages[p].emulatedNetwork
+  if (conditions != null) {
+    cdp.post(w, h, session, "Network.emulateNetworkConditions", networkJson(conditions))
+  }
+}
+
+function setViewport(mut w: sessionShapes.World, h: int, p: int, v: sessionShapes.Viewport): bool uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  const session = w.holds[h].pages[p].session
+  const orientation = v.isLandscape ? `{"angle":90,"type":"landscapePrimary"}` : `{"angle":0,"type":"portraitPrimary"}`
+  const scale = v.deviceScaleFactor == 0.0 ? "1" : cdp.floatText(v.deviceScaleFactor)
+  try {
+    cdp.call(w, h, session, "Emulation.setDeviceMetricsOverride", `{"mobile":${v.isMobile},"width":${v.width},"height":${v.height},"deviceScaleFactor":${scale},"screenOrientation":${orientation}}`)
+  } catch (e: cdp.Protocol) {
+    if (!e.message.includes("Target does not support metrics override")) {
+      fail e
+    }
+  }
+  cdp.call(w, h, session, "Emulation.setTouchEmulationEnabled", `{"enabled":${v.hasTouch}}`)
+  const reload = w.holds[h].pages[p].emulatingMobile != v.isMobile || w.holds[h].pages[p].emulatingTouch != v.hasTouch
+  w.holds[h].pages[p].emulatingMobile = v.isMobile
+  w.holds[h].pages[p].emulatingTouch = v.hasTouch
+  w.holds[h].pages[p].viewport = v
+  return reload
+}
+
+function setGrant(mut w: sessionShapes.World, h: int, origin: string, state: string) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  cdp.call(w, h, "", "Browser.setPermission", `{"origin":${cdp.quote(origin)},"permission":{"name":"geolocation"},"setting":${cdp.quote(state)}}`)
+}
+
+function grantLocation(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  const origin = owners.originOf(w.holds[h].pages[p].url)
+  let state = stateOf(w, h, p)
+  if (!origin.startsWith("http") || state.grants.includes(origin)) {
+    return
+  }
+  if (state.grantChecked && !owners.originApproved(w, origin)) {
+    return
+  }
+  const target = w.holds[h].pages[p].target
+  let at = -1
+  for (let i = 0; i < w.holds[h].grantHolders.length; i += 1) {
+    if (w.holds[h].grantHolders[i].origin == origin) {
+      at = i
+    }
+  }
+  if (at < 0) {
+    w.holds[h].grantHolders.push({ origin, pages: [] })
+    at = w.holds[h].grantHolders.length - 1
+  }
+  if (w.holds[h].grantHolders[at].pages.length == 0) {
+    setGrant(w, h, origin, "granted")
+  }
+  if (!w.holds[h].grantHolders[at].pages.includes(target)) {
+    w.holds[h].grantHolders[at].pages.push(target)
+  }
+  state = stateOf(w, h, p)
+  state.grants.push(origin)
+  state.grantError = null
+  w.holds[h].pages[p].emulation = state
+}
+
+function releaseLocation(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  const target = w.holds[h].pages[p].target
+  let state = stateOf(w, h, p)
+  let kept: string[] = []
+  let firstError = ""
+  for (const origin of state.grants) {
+    for (let i = 0; i < w.holds[h].grantHolders.length; i += 1) {
+      if (w.holds[h].grantHolders[i].origin != origin) {
+        continue
+      }
+      let left: string[] = []
+      for (const page of w.holds[h].grantHolders[i].pages) {
+        if (page != target) {
+          left.push(page)
+        }
+      }
+      w.holds[h].grantHolders[i].pages = left
+      if (left.length == 0) {
+        try {
+          setGrant(w, h, origin, "prompt")
+        } catch (e: cdp.Protocol) {
+          w.holds[h].grantHolders[i].pages.push(target)
+          kept.push(origin)
+          if (firstError == "") {
+            firstError = e.message
+          }
+        }
+      }
+    }
+  }
+  state = stateOf(w, h, p)
+  state.grants = kept
+  if (firstError != "") {
+    w.holds[h].pages[p].emulation = state
+    fail cdp.Protocol { method: "Browser.setPermission", message: firstError }
+  }
+  state.grantError = null
+  state.regrant = false
+  w.holds[h].pages[p].emulation = state
+}
+
+function regrant(mut w: sessionShapes.World, h: int, p: int) uses network, random {
+  const held = w.holds[h].pages[p].emulation
+  if (held == null || !held.regrant) {
+    return
+  }
+  const origin = owners.originOf(w.holds[h].pages[p].url)
+  if (!origin.startsWith("http") || held.grants.includes(origin) || held.grantChecked && !owners.originApproved(w, origin)) {
+    return
+  }
+  const target = w.holds[h].pages[p].target
+  let at = -1
+  for (let i = 0; i < w.holds[h].grantHolders.length; i += 1) {
+    if (w.holds[h].grantHolders[i].origin == origin) {
+      at = i
+    }
+  }
+  if (at < 0) {
+    w.holds[h].grantHolders.push({ origin, pages: [] })
+    at = w.holds[h].grantHolders.length - 1
+  }
+  if (w.holds[h].grantHolders[at].pages.length == 0) {
+    const id = cdp.post(w, h, "", "Browser.setPermission", `{"origin":${cdp.quote(origin)},"permission":{"name":"geolocation"},"setting":"granted"}`)
+    wiring.waitFor(w, h, id, "grant", target, origin)
+  }
+  w.holds[h].grantHolders[at].pages.push(target)
+  let state = held
+  state.grants.push(origin)
+  state.grantError = null
+  w.holds[h].pages[p].emulation = state
+}
+
+function grantRefused(mut w: sessionShapes.World, h: int, p: int, origin: string, message: string) {
+  const target = w.holds[h].pages[p].target
+  for (let i = 0; i < w.holds[h].grantHolders.length; i += 1) {
+    if (w.holds[h].grantHolders[i].origin == origin) {
+      let left: string[] = []
+      for (const page of w.holds[h].grantHolders[i].pages) {
+        if (page != target) {
+          left.push(page)
+        }
+      }
+      w.holds[h].grantHolders[i].pages = left
+    }
+  }
+  let state = stateOf(w, h, p)
+  let kept: string[] = []
+  for (const granted of state.grants) {
+    if (granted != origin) {
+      kept.push(granted)
+    }
+  }
+  state.grants = kept
+  state.grantError = { origin, message: browserWords(message) }
+  w.holds[h].pages[p].emulation = state
+}
+
+function closed(mut w: sessionShapes.World, h: int, p: int) uses network, random {
+  const held = w.holds[h].pages[p].emulation
+  if (held == null || !held.regrant) {
+    return
+  }
+  const target = w.holds[h].pages[p].target
+  for (const origin of held.grants) {
+    for (let i = 0; i < w.holds[h].grantHolders.length; i += 1) {
+      if (w.holds[h].grantHolders[i].origin != origin) {
+        continue
+      }
+      let left: string[] = []
+      for (const page of w.holds[h].grantHolders[i].pages) {
+        if (page != target) {
+          left.push(page)
+        }
+      }
+      w.holds[h].grantHolders[i].pages = left
+      if (left.length == 0) {
+        cdp.post(w, h, "", "Browser.setPermission", `{"origin":${cdp.quote(origin)},"permission":{"name":"geolocation"},"setting":"prompt"}`)
+      }
+    }
+  }
+  let state = held
+  state.grants = []
+  state.regrant = false
+  w.holds[h].pages[p].emulation = state
+}
+
+function authAnswer(mut w: sessionShapes.World, h: int, p: int, requestId: string, challenge: json.Value): string {
+  let state = stateOf(w, h, p)
+  const held = state.credentials
+  if (held == null || cdp.text(challenge, "source") == "Proxy" || owners.originOf(cdp.text(challenge, "origin")) != held.origin) {
+    return `{"response":"CancelAuth"}`
+  }
+  if (state.answered.includes(requestId)) {
+    return `{"response":"CancelAuth"}`
+  }
+  state.answered.push(requestId)
+  if (state.answered.length > 256) {
+    state.answered = state.answered.slice(1)
+  }
+  let password = held.password ?? ""
+  if (held.password == null) {
+    const resolved = browserSecrets.resolveBrowserSecret(held.secret ?? "", held.origin) catch {
+      w.holds[h].pages[p].emulation = state
+      return `{"response":"CancelAuth"}`
+    }
+    if (resolved.state != "ok") {
+      w.holds[h].pages[p].emulation = state
+      return `{"response":"CancelAuth"}`
+    }
+    password = resolved.value
+  }
+  if (!state.usedFor.includes(held.origin)) {
+    state.usedFor.push(held.origin)
+  }
+  w.holds[h].pages[p].emulation = state
+  return `{"response":"ProvideCredentials","username":${cdp.quote(held.username)},"password":${cdp.quote(password)}}`
+}
+
+function challenged(mut w: sessionShapes.World, h: int, p: int, method: string, params: json.Value) uses network, random {
+  const state = w.holds[h].pages[p].emulation
+  if (state == null || !state.answering) {
+    return
+  }
+  const session = w.holds[h].pages[p].session
+  switch (method) {
+    case "Network.responseReceived":
+      received(w, h, p, cdp.text(params, "requestId"), cdp.whole(cdp.field(params, "response"), "status"))
+    case "Network.requestWillBeSent": {
+      const redirect = cdp.field(params, "redirectResponse")
+      if (redirect != null) {
+        received(w, h, p, cdp.text(params, "requestId"), cdp.whole(redirect, "status"))
+      }
+    }
+    case "Network.loadingFailed":
+      forgetRequest(w, h, p, cdp.text(params, "requestId"))
+    case "Fetch.requestPaused": {
+      const network = cdp.text(params, "networkId")
+      if (network != "") {
+        let held = stateOf(w, h, p)
+        held.intercepted.push({ paused: cdp.text(params, "requestId"), network })
+        if (held.intercepted.length > 256) {
+          held.intercepted = held.intercepted.slice(1)
+        }
+        w.holds[h].pages[p].emulation = held
+      }
+      cdp.post(w, h, session, "Fetch.continueRequest", `{"requestId":${cdp.quote(cdp.text(params, "requestId"))}}`)
+    }
+    case "Fetch.authRequired": {
+      const requestId = cdp.text(params, "requestId")
+      const challenge = cdp.field(params, "authChallenge")
+      const answer = authAnswer(w, h, p, requestId, challenge)
+      let held = stateOf(w, h, p)
+      let network = ""
+      for (const link of held.intercepted) {
+        if (link.paused == requestId) {
+          network = link.network
+        }
+      }
+      if (answer.includes("ProvideCredentials") && network != "") {
+        held.authed.push({ network, origin: owners.originOf(cdp.text(challenge, "origin")) })
+        if (held.authed.length > 256) {
+          held.authed = held.authed.slice(1)
+        }
+        w.holds[h].pages[p].emulation = held
+      }
+      cdp.post(w, h, session, "Fetch.continueWithAuth", `{"requestId":${cdp.quote(requestId)},"authChallengeResponse":${answer}}`)
+    }
+  }
+}
+
+function received(mut w: sessionShapes.World, h: int, p: int, requestId: string, status: int) {
+  const state = stateOf(w, h, p)
+  for (const link of state.authed) {
+    if (link.network == requestId && status != 401 && status != 407 && !w.holds[h].rememberedAuth.includes(link.origin)) {
+      w.holds[h].rememberedAuth.push(link.origin)
+    }
+  }
+  forgetRequest(w, h, p, requestId)
+}
+
+function forgetRequest(mut w: sessionShapes.World, h: int, p: int, requestId: string) {
+  let state = stateOf(w, h, p)
+  let authed: sessionShapes.AuthLink[] = []
+  for (const link of state.authed) {
+    if (link.network != requestId) {
+      authed.push(link)
+    }
+  }
+  let intercepted: sessionShapes.PausedLink[] = []
+  for (const link of state.intercepted) {
+    if (link.network != requestId) {
+      intercepted.push(link)
+    }
+  }
+  state.authed = authed
+  state.intercepted = intercepted
+  w.holds[h].pages[p].emulation = state
+}
+
+function answerChallenges(mut w: sessionShapes.World, h: int, p: int, on: bool) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  const session = w.holds[h].pages[p].session
+  w.holds[h].pages[p].kit.fetchHeld = on
+  let state = stateOf(w, h, p)
+  if (!on) {
+    if (state.answering) {
+      cdp.call(w, h, session, "Fetch.disable", "{}")
+    }
+    return
+  }
+  state.answering = true
+  w.holds[h].pages[p].emulation = state
+  cdp.call(w, h, session, "Fetch.enable", `{"handleAuthRequests":true,"patterns":[{"urlPattern":"*"}]}`)
+}
+
+function applyAspect(mut w: sessionShapes.World, h: int, p: int, aspect: string, environment: sessionShapes.Environment) : Applied uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  const session = w.holds[h].pages[p].session
+  switch (aspect) {
+    case "headers": {
+      w.holds[h].pages[p].extraHeaders = environment.headers ?? []
+      applyToFrames(w, h, p, "Network.setExtraHTTPHeaders", `{"headers":${headersJson(environment.headers)}}`)
+    }
+    case "credentials": {
+      let state = stateOf(w, h, p)
+      state.credentials = environment.credentials
+      w.holds[h].pages[p].emulation = state
+      answerChallenges(w, h, p, environment.credentials != null)
+    }
+    case "identity": {
+      const identity = environment.identity
+      if (identity != null) {
+        cdp.call(w, h, session, "Emulation.setUserAgentOverride", births.identityJson(identity))
+      }
+    }
+    case "locale": {
+      const locale = environment.locale
+      cdp.call(w, h, session, "Emulation.setLocaleOverride", locale == null ? "{}" : `{"locale":${cdp.quote(locale)}}`)
+    }
+    case "viewport": {
+      const target = w.holds[h].pages[p].target
+      const seq = w.holds[h].pages[p].wiring.nav.seq
+      if (setViewport(w, h, p, environment.viewport)) {
+        try {
+          cdpPage.reload(w, h, target, "load", 30000)
+        } catch (e: cdp.Protocol) {
+          return { reloaded: true, failed: prompts.browserReloadForViewport(e.message), settled: true }
+        } catch (e: cdpPage.Detached | cdpPage.NavigationTimeout) {
+          return { reloaded: true, failed: prompts.browserReloadForViewport(e.message), settled: true }
+        }
+      }
+      const q = cdpPage.pageAt(w, h, target)
+      return { reloaded: q >= 0 && w.holds[h].pages[q].wiring.nav.seq != seq, failed: "", settled: false }
+    }
+    case "timezone": {
+      cdp.call(w, h, session, "Emulation.setTimezoneOverride", `{"timezoneId":""}`)
+      cdp.call(w, h, session, "Emulation.setTimezoneOverride", `{"timezoneId":${cdp.quote(environment.timezone)}}`)
+    }
+    case "cpu":
+      cdp.call(w, h, session, "Emulation.setCPUThrottlingRate", `{"rate":${cdp.floatText(environment.cpu)}}`)
+    case "media": {
+      let features: string[] = []
+      for (const m of environment.media) {
+        features.push(`{"name":${cdp.quote(m.name)},"value":${cdp.quote(m.value)}}`)
+      }
+      cdp.call(w, h, session, "Emulation.setEmulatedMedia", `{"features":[${features.join(",")}]}`)
+    }
+    case "network": {
+      w.holds[h].pages[p].emulatedNetwork = environment.network
+      applyToFrames(w, h, p, "Network.emulateNetworkConditions", networkJson(environment.network))
+    }
+    case "geolocation": {
+      const g = environment.geolocation
+      if (g == null) {
+        cdp.call(w, h, session, "Emulation.clearGeolocationOverride", "{}")
+        releaseLocation(w, h, p)
+      } else {
+        cdp.call(w, h, session, "Emulation.setGeolocationOverride", `{"latitude":${cdp.floatText(g.latitude)},"longitude":${cdp.floatText(g.longitude)},"accuracy":${cdp.floatText(g.accuracy ?? 0.0)}}`)
+        grantLocation(w, h, p)
+        let state = stateOf(w, h, p)
+        state.regrant = true
+        w.holds[h].pages[p].emulation = state
+      }
+    }
+  }
+  return { reloaded: false, failed: "", settled: false }
+}
+
+function networkWords(fields: sessionShapes.Fields, environment: sessionShapes.Environment): string {
+  let parts: string[] = []
+  if (fields.networkPreset != null || fields.networkNumbers != null) {
+    const preset = fields.networkPreset
+    parts.push(prompts.browserThrottle(preset ?? "", cdp.floatText(environment.network.download), cdp.floatText(environment.network.upload), cdp.floatText(environment.network.latency)))
+  }
+  if (environment.network.offline) {
+    parts.push(prompts.BROWSER_OFFLINE)
+  } else if (fields.offline == false) {
+    parts.push(prompts.BROWSER_ONLINE)
+  }
+  return parts.join(" \u{b7} ")
+}
+
+function identityWords(identity: sessionShapes.PageIdentity): string {
+  const hints = identity.userAgentMetadata
+  const hintWords = hints == null ? prompts.BROWSER_NO_CLIENT_HINTS : prompts.browserClientHints(hints.platform, hints.mobile, hints.model)
+  return prompts.browserIdentity(identity.userAgent, identity.platform, hintWords)
+}
+
+function describe(state: sessionShapes.PageEmulation, kit: sessionShapes.PageKit): string[] {
+  const environment = state.environment
+  if (environment == null) {
+    return []
+  }
+  const fields = state.fields
+  let lines: string[] = []
+  const device = fields.device
+  if (device != null) {
+    lines.push(prompts.browserDeviceLine(device, cdpDevices.DRIVER_TABLES))
+  }
+  const identity = environment.identity
+  const kitIdentity = kit.identity
+  if (identity != null && (kitIdentity == null || identity.userAgent != kitIdentity.userAgent)) {
+    lines.push(prompts.browserUserAgentLine(identityWords(identity)))
+  }
+  const timezone = fields.timezone
+  if (timezone != null) {
+    lines.push(prompts.browserTimezoneLine(timezone))
+  }
+  const locale = fields.locale
+  if (locale != null) {
+    lines.push(prompts.browserLocaleLine(locale, environment.languages))
+  }
+  const cpu = fields.cpuSlowdown
+  if (cpu != null) {
+    lines.push(prompts.browserCpuLine(cdp.floatText(cpu)))
+  }
+  if (fields.networkPreset != null || fields.networkNumbers != null || fields.offline != null) {
+    lines.push(prompts.browserNetworkLine(networkWords(fields, environment)))
+  }
+  const g = fields.geolocation
+  if (g != null) {
+    const accuracy = g.accuracy
+    lines.push(prompts.browserGeolocationLine(cdp.floatText(g.latitude), cdp.floatText(g.longitude), accuracy == null ? "" : cdp.floatText(accuracy), state.grants))
+    const grantError = state.grantError
+    if (grantError != null) {
+      lines.push(prompts.browserGrantFailedLine(grantError.origin, grantError.message))
+    }
+  }
+  if (environment.media.length > 0) {
+    let parts: string[] = []
+    for (const m of environment.media) {
+      parts.push(`${m.name} ${m.value}`)
+    }
+    lines.push(prompts.browserMediaLine(parts.join("; ")))
+  }
+  const headers = fields.headers
+  if (headers != null) {
+    let names: string[] = []
+    for (const header of headers) {
+      names.push(header.name.toLowerCase())
+    }
+    lines.push(prompts.browserHeadersLine(names))
+  }
+  const credentials = fields.credentials
+  if (credentials != null) {
+    lines.push(prompts.browserCredentialsLine(credentials.username, credentials.origin, credentials.secret ?? ""))
+  }
+  return lines
+}
+
+function aspectWords(aspect: string): string {
+  return prompts.browserAspect(aspect)
+}
+
+function settle(mut w: sessionShapes.World, h: int, p: int, target: string, nextAsked: sessionShapes.Fields, held: string[]): Outcome uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  let next = nextAsked
+  const start = stateOf(w, h, p)
+  const before = start.fields
+  const kit = w.holds[h].pages[p].kit
+  const fromHeld = start.environment
+  const from = fromHeld ?? environmentOf(before, kit)
+  const wanted = environmentOf(next, kit)
+  let pending: string[] = []
+  let unsettled = start.unsettled
+  for (const aspect of ASPECTS) {
+    if (!held.includes(aspect) && (unsettled.includes(aspect) || differs(aspect, wanted, from))) {
+      pending.push(aspect)
+    }
+  }
+  for (const aspect of held) {
+    if (differs(aspect, wanted, from) && !unsettled.includes(aspect)) {
+      unsettled.push(aspect)
+    }
+  }
+  let state = start
+  state.unsettled = unsettled
+  w.holds[h].pages[p].emulation = state
+  let tried: string[] = []
+  let failures: string[] = []
+  let reloaded = false
+  while (pending.length > 0) {
+    const aspect = pending[0]
+    pending = pending.slice(1)
+    const q = cdpPage.pageAt(w, h, target)
+    if (q < 0) {
+      break
+    }
+    const environment = environmentOf(next, w.holds[h].pages[q].kit)
+    if (aspect == "viewport") {
+      present(w, h, q, environment)
+    }
+    try {
+      const applied = applyAspect(w, h, q, aspect, environment)
+      if (applied.settled) {
+        reloaded = applied.reloaded || reloaded
+        failures.push(applied.failed)
+        continue
+      }
+      reloaded = applied.reloaded || reloaded
+      let now = stateOf(w, h, q)
+      let left: string[] = []
+      for (const a of now.unsettled) {
+        if (a != aspect) {
+          left.push(a)
+        }
+      }
+      now.unsettled = left
+      w.holds[h].pages[q].emulation = now
+    } catch (e: cdp.Protocol) {
+      if (tried.includes(aspect)) {
+        let now = stateOf(w, h, q)
+        if (!now.unsettled.includes(aspect)) {
+          now.unsettled.push(aspect)
+        }
+        w.holds[h].pages[q].emulation = now
+        failures.push(prompts.browserNotPutBack(aspectWords(aspect), browserWords(e.message)))
+        continue
+      }
+      tried.push(aspect)
+      let reverted: string[] = []
+      for (const name of aspectFields(aspect)) {
+        if (!fieldSame(next, before, name)) {
+          reverted.push(name)
+        }
+      }
+      let words: string[] = []
+      for (const name of reverted) {
+        words.push(fieldWords(next, name))
+      }
+      failures.push(prompts.browserNotApplied(aspectWords(aspect), words, browserWords(e.message)))
+      for (const name of reverted) {
+        copyField(next, before, name)
+      }
+      for (const other of ASPECTS) {
+        if (pending.includes(other)) {
+          continue
+        }
+        let touched = other == aspect
+        for (const name of aspectFields(other)) {
+          if (reverted.includes(name)) {
+            touched = true
+          }
+        }
+        if (touched) {
+          pending.push(other)
+        }
+      }
+    }
+  }
+  const q = cdpPage.pageAt(w, h, target)
+  if (q < 0) {
+    return { refusal: "", reloaded, stale: false, lines: [], failures, notes: [] }
+  }
+  let done = stateOf(w, h, q)
+  done.fields = next
+  const environment = environmentOf(next, w.holds[h].pages[q].kit)
+  done.environment = environment
+  w.holds[h].pages[q].emulation = done
+  present(w, h, q, environment)
+  const fromIdentity = from.identity
+  const nowIdentity = environment.identity
+  const fromAgent = fromIdentity == null ? "" : fromIdentity.userAgent
+  const nowAgent = nowIdentity == null ? "" : nowIdentity.userAgent
+  const stale = !reloaded && owners.originOf(w.holds[h].pages[q].url).startsWith("http") && nowAgent != fromAgent
+  let notes: string[] = []
+  const earlier = before.credentials
+  if (earlier != null && done.usedFor.includes(earlier.origin) && earlier != next.credentials) {
+    notes.push(prompts.browserChallengesChanged(next.credentials == null, earlier.origin))
+  }
+  return { refusal: "", reloaded, stale, lines: describe(done, w.holds[h].pages[q].kit), failures, notes }
+}
+
+function refused(words: string): Outcome {
+  return { refusal: words, reloaded: false, stale: false, lines: [], failures: [], notes: [] }
+}
+
+function applyEmulation(mut w: sessionShapes.World, h: int, p: int, request: json.Value, size: Size, origin: string, checked: bool): Outcome uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  if (request != null && request.kind == "map") {
+    const device = request.map.get("device")
+    if (device != null && device.kind == "string") {
+      const names = deviceNames()
+      if (!names.includes(device.string)) {
+        const head = device.string.toLowerCase().trim().split(" ")[0]
+        let near: string[] = []
+        if (head != "") {
+          for (const name of names) {
+            if (name.toLowerCase().includes(head) && near.length < 6) {
+              near.push(name)
+            }
+          }
+        }
+        return refused(prompts.browserNoDevice(cdp.quote(device.string), cdpDevices.DRIVER_TABLES, near, names.length))
+      }
+    }
+  }
+  let state = stateOf(w, h, p)
+  state.grantChecked = checked
+  w.holds[h].pages[p].emulation = state
+  return settle(w, h, p, w.holds[h].pages[p].target, merged(state.fields, request, size, origin), [])
+}
+
+function notePlainSize(mut w: sessionShapes.World, h: int, p: int, width: int, height: int, scale: float | null) {
+  let state = stateOf(w, h, p)
+  state.fields.width = 0.0 + width
+  state.fields.height = 0.0 + height
+  state.fields.scale = scale
+  const environment = state.environment
+  if (environment != null) {
+    let e = environment
+    e.viewport = { width, height, deviceScaleFactor: scale ?? 0.0, isMobile: false, hasTouch: false, isLandscape: false }
+    state.environment = e
+  }
+  w.holds[h].pages[p].emulation = state
 }
 
 function heldDevice(w: sessionShapes.World, h: int, p: int): Held | null {
-  const held = w.holds[h].pages[p].emulation
-  if (held == null) {
+  const state = w.holds[h].pages[p].emulation
+  if (state == null) {
     return null
   }
-  return { device: held.device }
+  const fields = state.fields
+  if (fields.device != null) {
+    return { device: fields.device }
+  }
+  if (fields.mobile != null || fields.touch != null || fields.landscape != null) {
+    return { device: null }
+  }
+  return null
 }
 
 function emulationActive(w: sessionShapes.World, h: int, p: int): bool {
-  return w.holds[h].pages[p].emulation != null
+  const state = w.holds[h].pages[p].emulation
+  if (state == null) {
+    return false
+  }
+  for (const name of ["device", "userAgent", "mobile", "touch", "landscape", "timezone", "locale", "cpuSlowdown", "network", "offline", "geolocation", "colorScheme", "reducedMotion", "headers", "credentials"]) {
+    if (fieldSet(state.fields, name)) {
+      return true
+    }
+  }
+  return false
 }
 
 function emulationLines(w: sessionShapes.World, h: int, p: int): string[] {
-  const held = w.holds[h].pages[p].emulation
-  if (held == null) {
-    return []
+  const state = w.holds[h].pages[p].emulation
+  let lines: string[] = []
+  if (state != null) {
+    lines = describe(state, w.holds[h].pages[p].kit)
   }
-  return held.lines
+  for (const origin of w.holds[h].rememberedAuth) {
+    let own = ""
+    if (state != null) {
+      const credentials = state.fields.credentials
+      if (credentials != null) {
+        own = credentials.origin
+      }
+    }
+    if (own != origin) {
+      lines.push(prompts.browserRememberedCredentials(origin))
+    }
+  }
+  return lines
 }
 
 function emulationSummary(w: sessionShapes.World, h: int, p: int): string {
-  const held = w.holds[h].pages[p].emulation
-  return held == null ? "" : held.summary
+  const state = w.holds[h].pages[p].emulation
+  if (state == null) {
+    return ""
+  }
+  const fields = state.fields
+  let parts: string[] = []
+  const device = fields.device
+  if (device != null) {
+    parts.push(prompts.browserSummaryDevice(device))
+  }
+  if (fields.userAgent != null) {
+    parts.push(prompts.BROWSER_SUMMARY_USER_AGENT)
+  }
+  for (const name of ["mobile", "touch", "landscape", "offline", "reducedMotion"]) {
+    if (fieldSet(fields, name)) {
+      parts.push(`${name} ${fieldValueText(fields, name)}`)
+    }
+  }
+  const timezone = fields.timezone
+  if (timezone != null) {
+    parts.push(`timezone ${timezone}`)
+  }
+  const locale = fields.locale
+  if (locale != null) {
+    parts.push(`locale ${locale}`)
+  }
+  const scheme = fields.colorScheme
+  if (scheme != null) {
+    parts.push(`colorScheme ${scheme}`)
+  }
+  const cpu = fields.cpuSlowdown
+  if (cpu != null) {
+    parts.push(prompts.browserSummaryCpu(cdp.floatText(cpu)))
+  }
+  if (fields.networkPreset != null || fields.networkNumbers != null) {
+    parts.push(prompts.browserSummaryNetwork(fields.networkPreset ?? ""))
+  }
+  const g = fields.geolocation
+  if (g != null) {
+    parts.push(prompts.browserSummaryGeolocation(cdp.floatText(g.latitude), cdp.floatText(g.longitude)))
+  }
+  if (fields.headers != null) {
+    parts.push(prompts.BROWSER_SUMMARY_HEADERS)
+  }
+  const credentials = fields.credentials
+  if (credentials != null) {
+    parts.push(prompts.browserSummaryCredentials(credentials.origin))
+  }
+  return parts.join(", ")
+}
+
+function carryEmulation(mut w: sessionShapes.World, fromHold: int, fromPage: int, h: int, p: int): Outcome | null uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const earlier = w.holds[fromHold].pages[fromPage].emulation
+  if (earlier == null || !emulationActive(w, fromHold, fromPage)) {
+    return null
+  }
+  let state = stateOf(w, h, p)
+  state.grantChecked = earlier.grantChecked
+  w.holds[h].pages[p].emulation = state
+  return settle(w, h, p, w.holds[h].pages[p].target, earlier.fields, [])
+}
+
+function inheritEmulation(mut w: sessionShapes.World, fromHold: int, fromPage: int, h: int, p: int, reloadSafe: bool): Outcome | null uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const earlier = w.holds[fromHold].pages[fromPage].emulation
+  if (earlier == null || !emulationActive(w, fromHold, fromPage)) {
+    return null
+  }
+  const kit = w.holds[h].pages[p].kit
+  let state = stateOf(w, h, p)
+  state.grantChecked = earlier.grantChecked
+  const next = earlier.fields
+  const baseline = environmentOf(emptyFields(), kit)
+  const born = kit.born
+  if (born == null) {
+    state.environment = baseline
+  } else {
+    let e = baseline
+    e.identity = born.identity
+    e.languages = born.languages
+    e.locale = born.locale
+    e.timezone = born.timeZone
+    state.environment = e
+  }
+  w.holds[h].pages[p].emulation = state
+  const wanted = environmentOf(next, kit).viewport
+  const reloads = wanted.isMobile != baseline.viewport.isMobile || wanted.hasTouch != baseline.viewport.hasTouch
+  const whole = reloadSafe || !reloads
+  let held: string[] = []
+  if (!whole) {
+    held.push("viewport")
+  }
+  let outcome = settle(w, h, p, w.holds[h].pages[p].target, next, held)
+  if (born != null && born.headers != null) {
+    const q = cdpPage.pageAt(w, h, w.holds[h].pages[p].target)
+    if (q >= 0) {
+      try {
+        cdp.call(w, h, w.holds[h].pages[q].session, "Network.setExtraHTTPHeaders", `{"headers":{}}`)
+      } catch (e: cdp.Protocol) {
+        let now = stateOf(w, h, q)
+        if (!now.unsettled.includes("headers")) {
+          now.unsettled.push("headers")
+        }
+        w.holds[h].pages[q].emulation = now
+        outcome.failures.push(prompts.browserNotPutBack(aspectWords("headers"), browserWords(e.message)))
+      }
+    }
+  }
+  if (!whole) {
+    outcome.notes.push(prompts.BROWSER_FORM_POST_HELD)
+  }
+  return outcome
 }

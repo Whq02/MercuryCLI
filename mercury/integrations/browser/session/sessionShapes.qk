@@ -72,14 +72,46 @@ type Birth = { opener: string | null, keep: bool, posted: bool, ready: bool, due
 
 type ConsoleWait = { kind: string, parts: string[], asked: int[], where: string, text: string, shown: string }
 
-type PageEmulation = { device: string | null, lines: string[], summary: string }
+type Geolocation = { latitude: float, longitude: float, accuracy: float | null }
+
+type NetworkNumbers = { download: float, upload: float, latency: float }
+
+type Credentials = { username: string, password: string | null, secret: string | null, origin: string }
+
+type Fields = {
+  device: string | null, width: float | null, height: float | null, scale: float | null, userAgent: string | null, mobile: bool | null, touch: bool | null,
+  landscape: bool | null, timezone: string | null, locale: string | null, cpuSlowdown: float | null, networkPreset: string | null, networkNumbers: NetworkNumbers | null,
+  offline: bool | null, geolocation: Geolocation | null, colorScheme: string | null, reducedMotion: bool | null, headers: Header[] | null, credentials: Credentials | null
+}
+
+type Media = { name: string, value: string }
+
+type NetworkState = { download: float, upload: float, latency: float, offline: bool }
+
+type Environment = {
+  viewport: Viewport, identity: PageIdentity | null, languages: string[], locale: string | null, timezone: string, cpu: float, media: Media[], network: NetworkState,
+  geolocation: Geolocation | null, headers: Header[] | null, credentials: Credentials | null
+}
+
+type GrantError = { origin: string, message: string }
+
+type PausedLink = { paused: string, network: string }
+
+type AuthLink = { network: string, origin: string }
+
+type PageEmulation = {
+  fields: Fields, environment: Environment | null, unsettled: string[], grants: string[], grantError: GrantError | null, regrant: bool, grantChecked: bool,
+  answering: bool, credentials: Credentials | null, answered: string[], usedFor: string[], intercepted: PausedLink[], authed: AuthLink[]
+}
+
+type GrantHolder = { origin: string, pages: string[] }
 
 type InputState = { x: float, y: float, buttons: int, modifiers: int, pressed: string[] }
 
 type Page = {
   target: string, session: string, url: string, frames: Frame[], contexts: Context[], requests: Request[], viewport: Viewport | null, closed: bool, crashed: bool, kit: PageKit,
   wiring: Wiring, birth: Birth | null, observe: FirstRequest | null, mend: Mend | null, opening: string | null, consoleWaits: ConsoleWait[], shown: string, emulation: PageEmulation | null,
-  input: InputState
+  input: InputState, emulatingMobile: bool, emulatingTouch: bool, emulatedNetwork: NetworkState | null, extraHeaders: Header[] | null
 }
 
 type Mend = { armed: bool, own: Header[] | null, hints: Header[] }
@@ -99,7 +131,7 @@ type Hold = {
   sandboxDowngraded: bool, profileOrigin: string | null, profileDir: string | null, tempDir: string, logFile: string, headless: bool,
   proxy: int, networkRefusal: NetworkRefusal, baseline: PagePresented, pages: Page[], front: string, watched: bool, birthsAsked: bool,
   downloads: DownloadHome | null, arriving: Arriving[], unwanted: string[], launchArrivals: LaunchArrivals | null, creating: int, product: string, userAgent: string,
-  waits: Wait[], frameTrees: int[], claiming: string[]
+  waits: Wait[], frameTrees: int[], claiming: string[], grantHolders: GrantHolder[], rememberedAuth: string[]
 }
 
 type Wait = { id: int, kind: string, target: string, session: string }
@@ -122,7 +154,7 @@ type Emulated = { tab: string, page: string }
 
 type Acted = { tab: string, popups: int }
 
-type CallState = { acted: Acted[], secretValue: string, secretRef: string, imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null }
+type CallState = { acted: Acted[], secretValue: string, secretRef: string, imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null, unread: string }
 
 type World = {
   owner: string, lane: string, holds: Hold[], tabs: Tab[], ended: Ended[], emulated: Emulated[], pages: int, popups: int,
@@ -131,7 +163,7 @@ type World = {
 }
 
 function freshCall(): CallState {
-  return { acted: [], secretValue: "", secretRef: "", imagePath: null, inlinePath: null, inlineMediaType: null }
+  return { acted: [], secretValue: "", secretRef: "", imagePath: null, inlinePath: null, inlineMediaType: null, unread: "" }
 }
 
 const BROWSER_CLOSE_BOUND_MS = 3000

@@ -2016,6 +2016,238 @@ function browserCredentialMidAct(desc: string): string {
 
 const BROWSER_FOCUS_LEFT_FRAME = "type refused mid-act: focus left the target frame; nothing typed"
 
+function browserEmulationObject(names: string[]): string {
+  return `emulation takes an object of ${names.join(", ")}`
+}
+
+function browserEmulationUnknown(names: string[], unknown: string[]): string {
+  return `emulation takes ${names.join(", ")} \u{2014} not ${unknown.join(", ")}`
+}
+
+function browserFieldShape(name: string): string {
+  switch (name) {
+    case "device":
+      return "a name from op:\"devices\""
+    case "userAgent":
+      return "a string"
+    case "mobile", "touch", "landscape", "offline", "reducedMotion":
+      return "true or false"
+    case "timezone":
+      return "a zone name such as Europe/Paris"
+    case "locale":
+      return "a locale such as fr-FR"
+    case "cpuSlowdown":
+      return "a slowdown factor, 1 or more"
+    case "network":
+      return "slow3g, fast3g, slow4g, fast4g or {download, upload, latency} in bytes/s and ms"
+    case "geolocation":
+      return "{latitude, longitude, accuracy} in degrees and metres"
+    case "colorScheme":
+      return "dark, light or no-preference"
+    case "headers":
+      return "{name: value} with string values"
+    case "credentials":
+      return "{username, password} or {username, secret} with a registered secret's name"
+  }
+  return "true"
+}
+
+function browserEmulationField(name: string): string {
+  return `emulation.${name} takes ${browserFieldShape(name)}${name == "reset" ? "" : ", or null to clear it"}`
+}
+
+function browserAspect(aspect: string): string {
+  return aspect == "identity" ? "user agent" : aspect
+}
+
+function browserReloadForViewport(message: string): string {
+  return `the size is set, and the reload the browser needs for mobile and touch failed: ${message} \u{2014} op:"reload" tries it again`
+}
+
+function browserThrottle(preset: string, download: string, upload: string, latency: string): string {
+  return `${preset == "" ? "" : `${preset}: `}${download} B/s down, ${upload} B/s up, ${latency} ms latency`
+}
+
+const BROWSER_OFFLINE = "offline"
+const BROWSER_ONLINE = "online"
+const BROWSER_NO_CLIENT_HINTS = "client hints not sent"
+
+function browserClientHints(platform: string, mobile: bool, model: string): string {
+  return `client hints ${platform}${mobile ? ", mobile" : ""}${model == "" ? "" : `, model ${model}`}`
+}
+
+function browserIdentity(userAgent: string, platform: string, hints: string): string {
+  return `${userAgent} \u{2014} platform ${platform == "" ? "the browser's own" : platform}; ${hints}`
+}
+
+function browserDeviceLine(device: string, tables: string): string {
+  return `device: ${device} (${tables})`
+}
+
+function browserUserAgentLine(words: string): string {
+  return `user agent: ${words}`
+}
+
+function browserTimezoneLine(zone: string): string {
+  return `timezone: ${zone}`
+}
+
+function browserLocaleLine(locale: string, languages: string[]): string {
+  return `locale: ${locale} (languages ${languages.join(", ")})`
+}
+
+function browserCpuLine(rate: string): string {
+  return `cpu: ${rate}x slowdown`
+}
+
+function browserNetworkLine(words: string): string {
+  return `network: ${words}`
+}
+
+function browserGeolocationLine(latitude: string, longitude: string, accuracy: string, grants: string[]): string {
+  return `geolocation: ${latitude}, ${longitude}${accuracy == "" ? "" : ` (\u{b1}${accuracy} m)`}; the browser's own location permission is granted to ${grants.length > 0 ? grants.join(", ") : "no web origin yet"}`
+}
+
+function browserGrantFailedLine(origin: string, message: string): string {
+  return `geolocation: location permission could not be granted to ${origin} (${message}) \u{2014} emulated location may not apply on that origin`
+}
+
+function browserMediaLine(features: string): string {
+  return `media: ${features}`
+}
+
+function browserHeadersLine(names: string[]): string {
+  return `headers: ${names.length == 0 ? "none" : names.join(", ")}`
+}
+
+function browserCredentialsLine(username: string, origin: string, secret: string): string {
+  return `credentials: ${username} answers ${origin} only (${secret == "" ? "password withheld" : `secret ${secret}`}); once answered, the browser answers ${origin} in every tab until it closes`
+}
+
+const BROWSER_CREDENTIALS_CLEARED = "credentials cleared"
+const BROWSER_HEADERS_CLEARED = "headers cleared"
+
+function browserCredentialsOf(username: string): string {
+  return `credentials of ${username}`
+}
+
+function browserHeadersOf(names: string[]): string {
+  return `headers ${names.join(",")}`
+}
+
+function browserNotPutBack(aspect: string, message: string): string {
+  return `${aspect}: the earlier value could not be put back either (${message}) \u{2014} the next emulation call applies it again`
+}
+
+function browserNotApplied(aspect: string, fields: string[], message: string): string {
+  return `${aspect} NOT applied (${fields.length == 0 ? "unchanged fields" : fields.join(", ")}): ${message} \u{2014} the earlier value stays`
+}
+
+function browserChallengesChanged(cleared: bool, origin: string): string {
+  return `${cleared ? "this tab no longer answers new challenges" : "this tab answers new challenges with the new credentials"}; what the browser already answered for ${origin} stays answered in every tab until it closes`
+}
+
+function browserNoDevice(name: string, tables: string, near: string[], count: int): string {
+  return `no device named ${name} in ${tables}${near.length > 0 ? ` (near: ${near.join(", ")})` : ""} \u{2014} op:"devices" lists the ${count} names`
+}
+
+function browserRememberedCredentials(origin: string): string {
+  return `credentials: ${origin} \u{2014} answered by the browser's memory until it closes`
+}
+
+function browserSummaryDevice(device: string): string {
+  return `device ${device}`
+}
+
+const BROWSER_SUMMARY_USER_AGENT = "user agent"
+const BROWSER_SUMMARY_HEADERS = "headers"
+
+function browserSummaryCpu(rate: string): string {
+  return `cpu ${rate}x`
+}
+
+function browserSummaryNetwork(preset: string): string {
+  return `network ${preset == "" ? "custom" : preset}`
+}
+
+function browserSummaryGeolocation(latitude: string, longitude: string): string {
+  return `geolocation ${latitude}, ${longitude}`
+}
+
+function browserSummaryCredentials(origin: string): string {
+  return `credentials for ${origin}`
+}
+
+const BROWSER_FORM_POST_HELD = "its size, mobile and touch did not come: this tab holds the answer to a form post, and applying them reloads the page, which would send the form again \u{2014} op:\"viewport\" on this tab applies them when that is safe"
+
+const BROWSER_WINDOW_OWN_SIZE = "the browser window's own size"
+
+function browserShotUnreadable(path: string): string {
+  return `the browser's screenshot could not be decoded for ${path}`
+}
+
+function browserShotScale(width: int, height: int, cssWidth: int, cssHeight: int, horizontal: string, vertical: string): string {
+  const factor = horizontal == vertical ? `${horizontal} CSS px` : `${horizontal} CSS px horizontally, ${vertical} vertically`
+  return ` \u{2014} the image is ${width}x${height} px for ${cssWidth}x${cssHeight} CSS px: 1 image px = ${factor}`
+}
+
+function browserScreenshot(file: string, selector: string, where: string, viewport: string, sizeNote: string, scaleNote: string): string {
+  return `screenshot: ${file}${selector == "" ? "" : ` (element ${selector})`} (${where}, ${viewport})${sizeNote}${scaleNote}`
+}
+
+function browserFileUnread(path: string): string {
+  return `ENOENT: no such file or directory, open '${path}'`
+}
+
+function browserImageUnread(path: string, message: string): string {
+  return `\n(image not inlined \u{2014} could not read ${path} (${message}))`
+}
+
+function browserEmulationCarried(summary: string): string {
+  return `\n  note: this page is in another browser; the emulation came with it before it loaded (${summary == "" ? "nothing" : summary})`
+}
+
+function browserEmulationLost(several: bool, tab: string, summary: string): string {
+  return `\n  note: ${several ? `the earlier page of tab ${tab} is gone` : "the earlier browser is gone"} and its emulation with it (${summary}) \u{2014} this page starts at the launch baseline`
+}
+
+function browserEmulationCame(summary: string, reloaded: bool): string {
+  return `; the emulation came with it (${summary == "" ? "nothing" : summary})${reloaded ? ", and it was reloaded for mobile or touch" : ""}`
+}
+
+function browserTabNote(tab: string, line: string): string {
+  return `tab ${tab}: ${line}`
+}
+
+function browserViewportSet(width: int, height: int, scale: string, where: string): string {
+  return `viewport: ${width}x${height}${scale == "" ? "" : ` @${scale}x`} at ${where}`
+}
+
+function browserViewportRefused(words: string): string {
+  return `viewport refused: ${words}`
+}
+
+function browserViewportRefusedNothing(words: string): string {
+  return `viewport refused: ${words} \u{2014} nothing changed`
+}
+
+function browserCredentialsNeedWeb(origin: string): string {
+  return `viewport refused: credentials answer a web origin, and this page is ${origin} content \u{2014} op:"open" the site first (it fails while the site asks for credentials), set them, then op:"reload"`
+}
+
+const BROWSER_KEPT_EMULATED = "kept: the emulated mobile, touch and orientation"
+
+function browserKeptDevice(device: string, scale: bool): string {
+  return `kept: device ${device} with its mobile, touch${scale ? ", scale" : ""} and user agent`
+}
+
+const BROWSER_BASELINE_RESTORED = "emulation: none, the launch baseline is restored"
+const BROWSER_STALE_AGENT = "note: this document was fetched before the user agent changed; op:\"reload\" asks the server again"
+
+function browserViewportAnswer(viewport: string, where: string, reloaded: bool): string {
+  return `${viewport} at ${where}${reloaded ? " (the page was reloaded: mobile or touch changed)" : ""}`
+}
+
 function browserTyped(chars: int, desc: string, enter: bool, valueLength: int, where: string): string {
   return `type: ${chars} chars into ${desc}${enter ? " + Enter" : ""}${valueLength < 0 ? "" : ` (value now ${valueLength} chars)`} at ${where}`
 }

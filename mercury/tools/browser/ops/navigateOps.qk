@@ -68,11 +68,12 @@ function openOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.O
   }
   const lease = persist == null ? "" : prompts.browserLease(run.tab, persist)
   sessionNavigation.bringTabToFront(w, s)
+  const environment = carriedEmulation(w, s, run)
   const h = owners.holdOf(w, s)
   const resolution = w.holds[h].resolution
   if (url == null) {
     return {
-      result: held < 0 ? prompts.browserOpenBlank(run.tab, resolution.source, resolution.label, lease) : prompts.browserOpenStays(run.tab, page.pageWhere(w, s), lease),
+      result: held < 0 ? prompts.browserOpenBlank(run.tab, resolution.source, resolution.label, `${environment}${lease}`) : prompts.browserOpenStays(run.tab, page.pageWhere(w, s), `${environment}${lease}`),
       outcome: held < 0 || persist != null ? "succeeded" : "no-change"
     }
   }
@@ -147,7 +148,38 @@ function openOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.O
   if (s == run.sessionAtEntry) {
     w.tabs[s].crashed = false
   }
-  return { result: prompts.browserOpened(page.url(w, s), statusBit, face.title, resolution.source, resolution.label, crossed, census, face.layer, lease, recovered), outcome: "succeeded" }
+  return { result: prompts.browserOpened(page.url(w, s), statusBit, face.title, resolution.source, resolution.label, `${environment}${crossed}`, census, face.layer, lease, recovered), outcome: "succeeded" }
+}
+
+function carriedEmulation(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): string uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const earlier = owners.emulatedPageOf(w, run.tab)
+  const target = w.tabs[s].target
+  if (earlier == null || earlier == target) {
+    return ""
+  }
+  const before = browserEmulation.locate(w, earlier)
+  const entry = run.sessionAtEntry >= 0 && run.sessionAtEntry < w.tabs.length ? w.tabs[run.sessionAtEntry].target : ""
+  let environment = ""
+  if (earlier == entry && before.h >= 0) {
+    const at = page.where(w, s)
+    const carried = browserEmulation.carryEmulation(w, before.h, before.p, at.h, at.p)
+    if (carried != null) {
+      const now = page.where(w, s)
+      environment = prompts.browserEmulationCarried(browserEmulation.emulationSummary(w, now.h, now.p))
+      for (const line of carried.failures) {
+        environment += prompts.browserNote(line)
+      }
+    }
+  } else {
+    environment = prompts.browserEmulationLost(owners.browserTabs(w).length > 1, run.tab, before.h < 0 ? "" : browserEmulation.emulationSummary(w, before.h, before.p))
+  }
+  const now = page.where(w, s)
+  let active: string | null = null
+  if (now.p >= 0 && browserEmulation.emulationActive(w, now.h, now.p)) {
+    active = target
+  }
+  owners.noteEmulatedPage(w, active, run.tab)
+  return environment
 }
 
 function clampMs(value: float, low: int, high: int): int {

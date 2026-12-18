@@ -271,6 +271,96 @@ function scrollIntoView(mut w: sessionShapes.World, h: int, target: string, fram
   }
 }
 
+const SVG_OWNER = `element => {
+      if (!(element instanceof SVGElement)) {
+        return element;
+      }
+      if (element instanceof SVGSVGElement) {
+        return element;
+      }
+      return element.ownerSVGElement;
+    }`
+
+const INTERSECTING = `async (element, threshold) => {
+        const visibleRatio = await new Promise(resolve => {
+          const observer = new IntersectionObserver(entries => {
+            resolve(entries[0].intersectionRatio);
+            observer.disconnect();
+          });
+          observer.observe(element);
+        });
+        return threshold === 1 ? visibleRatio === 1 : visibleRatio > threshold;
+      }`
+
+const PAGE_OFFSET = `() => {
+      if (!window.visualViewport) {
+        throw new Error('window.visualViewport is not supported.');
+      }
+      return [
+        window.visualViewport.pageLeft,
+        window.visualViewport.pageTop,
+      ];
+    }`
+
+function screenshotClip(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const isolated = cdpQuery.transfer(w, h, target, frame, object, "utility", until)
+  const checked = onElement(w, h, target, frame, isolated, CONNECTED, [], true, until)
+  const error = cdp.text(checked, "value")
+  if (error != "") {
+    fail cdpPage.Thrown { message: error }
+  }
+  const owner = onElement(w, h, target, frame, isolated, SVG_OWNER, [], false, until)
+  const looked = cdp.text(owner, "objectId")
+  const seen = onElement(w, h, target, frame, looked == "" ? isolated : looked, INTERSECTING, [cdpPage.value("1")], true, until)
+  if (!cdp.flag(seen, "value")) {
+    scrollIntoView(w, h, target, frame, object, until)
+  }
+  const box = boundingBox(w, h, target, frame, object, until)
+  if (box == null) {
+    fail cdpPage.Thrown { message: "Node is either not visible or not an HTMLElement" }
+  }
+  if (box.width == 0.0) {
+    fail cdpPage.Thrown { message: "Node has 0 width." }
+  }
+  if (box.height == 0.0) {
+    fail cdpPage.Thrown { message: "Node has 0 height." }
+  }
+  const offsets = cdp.field(onElement(w, h, target, frame, isolated, PAGE_OFFSET, [], true, until), "value")
+  let pageLeft = 0.0
+  let pageTop = 0.0
+  if (offsets != null && offsets.kind == "list" && offsets.list.length == 2) {
+    pageLeft = numberOf(offsets.list[0])
+    pageTop = numberOf(offsets.list[1])
+  }
+  let x = box.x + pageLeft
+  let y = box.y + pageTop
+  let width = box.width
+  let height = box.height
+  if (width < 0.0) {
+    x += width
+    width = -width
+  }
+  if (height < 0.0) {
+    y += height
+    height = -height
+  }
+  const left = Math.round(x)
+  const top = Math.round(y)
+  const fx: float = left
+  const fy: float = top
+  return `{"x":${left},"y":${top},"height":${Math.round(height + y - fy)},"width":${Math.round(width + x - fx)},"scale":1}`
+}
+
+function numberOf(value: json.Value): float {
+  if (value != null && value.kind == "int") {
+    return 0.0 + value.int
+  }
+  if (value != null && value.kind == "decimal") {
+    return parseFloat(value.literal)
+  }
+  return 0.0
+}
+
 function select(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, values: string[], until: int): string[] uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   let quoted: string[] = []
   for (const v of values) {

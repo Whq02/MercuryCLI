@@ -14,7 +14,7 @@ function acting(mut w: sessionShapes.World, run: browserOps.OpRun, t: int) {
 }
 
 function output(op: string, result: string, outcome: string): string {
-  const out: opsSchema.Output = { op, result, outcome, imagePath: null, inlinePath: null, inlineMediaType: null }
+  const out: opsSchema.Output = { op, result, outcome, imagePath: null, inlinePath: null, inlineMediaType: null, unread: "" }
   return json.stringify(out)
 }
 
@@ -67,7 +67,7 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
   } catch (e: cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed) {
     result = failed(w, input, tab, sessionAtEntry, entryTarget, crashedAtEntry, startedAt, e.message)
     outcome = "failed"
-  } catch (e: readOps.NotYet | sessionOps.NotYet | sessionAttach.NotYet | browserInstall.NotYet | browserSecrets.NotYet | viewportOps.NotYet | upload.NotYet | browserEmulation.NotYet) {
+  } catch (e: imageResizer.NotYet | sessionOps.NotYet | sessionAttach.NotYet | browserInstall.NotYet | browserSecrets.NotYet | upload.NotYet) {
     result = prompts.browserNotYet(input.op)
     outcome = "failed"
   }
@@ -130,7 +130,7 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
       result = `[${tab}] ${result}`
     }
   }
-  const out: opsSchema.Output = { op: asked.op, result, outcome, imagePath: w.call.imagePath, inlinePath: w.call.inlinePath, inlineMediaType: w.call.inlineMediaType }
+  const out: opsSchema.Output = { op: asked.op, result, outcome, imagePath: w.call.imagePath, inlinePath: w.call.inlinePath, inlineMediaType: w.call.inlineMediaType, unread: w.call.unread }
   return json.stringify(out)
 }
 
