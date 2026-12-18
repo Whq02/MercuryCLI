@@ -84,7 +84,11 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - JevEval · ToolSearch "select:JevEval" with JEV on in /jev and a TypeSafe or OpenRouter key · tools/jev-eval · equal (d1e2feb6, 8 calls, the requests byte for byte)
 - Copyedit, AskAdvisor, Journal, PowerShell · gated in today's (local engine, advisor, memory, Windows) · missing
 - (the models lanes keep one line a provider: equal, or what differs; fold it in here)
+- an MCP server over HTTP or SSE · `"type": "http"` or `"sse"` in .mcp.json, or `--mcp` · integrations/mcp/mcpHttp.qk, client/mcpSse.qk · equal (189d3bc2: tool calls and the HTTP wire, on the SDK's streamable HTTP server and an SSE server)
+- a server's tools, prompts or resources changing while connected · its list_changed notice · integrations/mcp/mcpClient.qk · not seen
+- an MCP server's prompts as slash commands · /server:prompt · integrations/mcp/mcpPromptCommands.qk · not seen
 
 ## Command line, settings, updates
 
 - (q-platform: the verbs, settings, how an update reaches him)
+- Mercury's tools served to another program · `quicksilver mcp serve` · integrations/mcp/mcpServer.qk · differs: tools/list also carries ProviderSearch and the Lsp tools (6d346d4d)
