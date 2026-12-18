@@ -118,6 +118,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   suggest()
   hint()
   notifications.watchNotices()
+  vitalsBus.watchVitals()
   quietUpdateNotice.scheduleQuietUpdateNotice()
   agentWatch.startAgentWatch(filesCwd.getOriginalCwd())
   recents(focusedConnector.conversationIdHere())

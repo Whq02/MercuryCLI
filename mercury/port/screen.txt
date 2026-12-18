@@ -1067,3 +1067,4 @@ src/screen/select/popup-list.tsx -> mercury/screen/select/popupList.qk (the page
 src/screen/select/index.ts -> mercury/screen/select/Select.qk (folded: re-exports)
 src/screen/chat/computerPilot.ts -> mercury/screen/chat/computerPilot.qk (the pilot's state is door memory driven by the window's tick in place of a class with subscriptions)
 src/screen/chat/useComputerPilot.ts -> mercury/screen/chat/useComputerPilot.qk (a settings change is seen on the tick, where today's subscribes to the change detector)
+src/screen/app-state/vitalsBus.ts -> mercury/screen/app-state/vitalsBus.qk (refreshed by one job: every 15 s, or half a second after a poke; the compact work count reads its sessions glance)
