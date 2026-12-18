@@ -38,12 +38,57 @@ function withToolReferenceTurnBoundary(parts: dialog.Part[]): dialog.Part[] {
   return referenced ? [...parts.slice(0, at + 1), dialog.text(prompts.TOOL_REFERENCE_TURN_BOUNDARY), ...parts.slice(at + 1)] : parts
 }
 
+function sameRecord(left: dialog.Part, right: dialog.Part): bool {
+  const a = dialog.rowOf(left)
+  const b = dialog.rowOf(right)
+  return a == null || b == null || a == b
+}
+
+function reorderedRun(run: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Part[] = []
+  let attachments: dialog.Part[] = []
+  let rest: dialog.Part[] = []
+  let moved = false
+  for (const turn of run) {
+    const answers = turn.parts.some(part => part.kind == "result")
+    for (const part of turn.parts) {
+      if (part.kind == "result") {
+        out = out.concat(attachments, rest, [part])
+        attachments = []
+        rest = []
+      } else if (answers || rowKind(part) == "attachment") {
+        moved = moved || rest.length > 0
+        attachments.push(part)
+      } else {
+        rest.push(part)
+      }
+    }
+  }
+  return moved ? [{ ...run[0], parts: out.concat(attachments, rest) }] : run
+}
+
+function reorderAttachmentsForAPI(history: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  let at = 0
+  while (at < history.length) {
+    let end = at + 1
+    if (history[at].role == "user") {
+      while (end < history.length && history[end].role == "user") {
+        end += 1
+      }
+    }
+    out = out.concat(end - at > 1 ? reorderedRun(history.slice(at, end)) : [history[at]])
+    at = end
+  }
+  return out
+}
+
 function rowsOf(given: dialog.Part[]): Row[] {
   let rows: Row[] = []
   for (const part of withToolReferenceTurnBoundary(given.filter(each => !capsuleReceipt(each)))) {
     const kind = rowKind(part)
     const last = rows.length - 1
-    if (last >= 0 && (kind == "plain" || kind == "result") && rows[last].kind == kind) {
+    if (last >= 0 && (kind == "plain" || kind == "result") && rows[last].kind == kind && (kind == "result" || sameRecord(rows[last].parts[rows[last].parts.length - 1], part))) {
       rows[last].parts.push(part)
     } else if (kind == "result") {
       rows.push({ kind: "result", parts: [part] })
@@ -160,7 +205,7 @@ function withHookNotices(turn: dialog.Turn): dialog.Turn {
 }
 
 function planned(history: dialog.Turn[]): dialog.Turn[] {
-  return apiFilters.withoutOrphanCaveats(apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(history.filter(turn => turn.apiError != true)))).map(withHookNotices)
+  return reorderAttachmentsForAPI(apiFilters.withoutOrphanCaveats(apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(history.filter(turn => turn.apiError != true)))).map(withHookNotices))
 }
 
 function projectForAnthropic(history: dialog.Turn[]): dialog.Turn[] {

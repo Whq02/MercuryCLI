@@ -152,6 +152,7 @@ function skillCall(given: json.Value, use: tool.Use): dialog.Part uses files, sh
     if (command.hooks != null && command.skillRoot != "") {
       sessionHooks.registerSkillHooks(hookFire.scopeOf(use.seat), command.hooks, command.name, command.skillRoot)
     }
+    processState.addInvokedSkill(command.name, command.source != "" ? command.source : command.name, expansion, use.seat == "" ? null : crew.agentOf(use.seat))
     skillUsage.recordSkillUsage(name)
     toolHooks.pend(use.seat, [dialog.text(expansion)])
     return tool.answer(use, prompts.skillLaunching(commandName))

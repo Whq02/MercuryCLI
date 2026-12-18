@@ -38,11 +38,206 @@ function collectPreservedReadPaths(preserved: dialog.Turn[], resultIds: string[]
   return paths
 }
 
-function assembleAttachments(seat: string): dialog.Part[] uses files, shell, random {
-  let attached: dialog.Part[] = []
+type HeldRead = { key: string, state: fileStateCache.FileState }
+
+type HeldReads = { reads: HeldRead[], nested: string[] }
+
+function heldReads(seat: string): HeldReads uses files {
+  let reads: HeldRead[] = []
+  for (const key of [...fileStateCache.keys(seat)]) {
+    const state = fileStateCache.get(seat, key)
+    if (state != null) {
+      reads.push({ key, state })
+    }
+  }
+  return { reads, nested: nestedInstructions.loaded(seat) }
+}
+
+function restoreReadState(seat: string, held: HeldReads) uses files {
+  fileStateCache.clear(seat)
+  for (const each of held.reads) {
+    fileStateCache.set(seat, each.key, each.state)
+  }
+  nestedInstructions.reload(seat, held.nested)
+}
+
+function partsOf(raw: contextCapsule.Raw): dialog.Part[] uses random {
+  const blocks = raw.blocks ?? [raw.text]
+  let parts: dialog.Part[] = []
+  for (let i = 0; i < blocks.length; i += 1) {
+    parts.push({ kind: "text", id: "", text: blocks[i], meta: true, attachment: raw.type, fields: i == 0 ? raw.fields : null, row: transcriptMessages.mint() })
+  }
+  return parts
+}
+
+function tokensOf(parts: dialog.Part[]): int {
+  return parts.length == 0 ? 0 : roughTokenEstimation.roughTokenCountEstimationForMessages([{ role: "user", parts }])
+}
+
+function createPostFoldFileAttachments(seat: string, held: HeldReads, preserved: dialog.Turn[]): dialog.Part[] uses files, shell, clock, random, screen {
+  const cwd = filesCwd.getCwd(seat)
+  const preservedReads = collectPreservedReadPaths(preserved, null, cwd)
+  let candidates: HeldRead[] = []
+  for (const each of held.reads) {
+    const expanded = filesPath.expandPath(each.key, cwd)
+    if (fileStateCache.shownOf(each.state) != null && !instructionFiles.isInstructionFilePath(expanded) && !preservedReads.includes(expanded)) {
+      candidates.push(each)
+    }
+  }
+  candidates.sort((a, b) => b.state.timestamp - a.state.timestamp)
+  let kept: dialog.Part[] = []
+  let totalTokens = 0
+  for (const each of candidates.slice(0, foldLimits.POST_FOLD_MAX_FILES_TO_RESTORE)) {
+    const raw = fileAttachments.generateFoldFileAttachment(seat, filesPath.expandPath(each.key, cwd), foldLimits.POST_FOLD_MAX_TOKENS_PER_FILE)
+    if (raw == null) {
+      continue
+    }
+    const parts = partsOf(raw)
+    const tokens = tokensOf(parts)
+    if (totalTokens + tokens <= foldLimits.POST_FOLD_TOKEN_BUDGET) {
+      kept = kept.concat(parts)
+      totalTokens += tokens
+    }
+  }
+  return kept
+}
+
+function restorePreservedReads(seat: string, held: HeldReads, preserved: dialog.Turn[]) uses files, shell {
+  const cwd = filesCwd.getCwd(seat)
+  const preservedReads = collectPreservedReadPaths(preserved, null, cwd)
+  for (const each of held.reads) {
+    if (preservedReads.includes(filesPath.expandPath(each.key, cwd))) {
+      fileStateCache.set(seat, each.key, each.state)
+    }
+  }
+}
+
+function createSkillAttachmentIfNeeded(seat: string): contextCapsule.Raw | null uses files, shell {
+  const invoked = processState.getInvokedSkillsForAgent(seat == "" ? null : crew.agentOf(seat))
+  if (invoked.size == 0) {
+    return null
+  }
+  const allowed = loadSkillsDir.getSkillToolCommands(filesCwd.getOriginalCwd()).map(skill => skill.name)
+  let entries = [...invoked.values()].filter(skill => allowed.includes(skill.skillName))
+  entries.sort((a, b) => b.invokedAt - a.invokedAt)
+  const maxChars = foldLimits.POST_FOLD_MAX_TOKENS_PER_SKILL * 4
+  let skills: json.Value[] = []
+  let shown: string[] = []
+  let totalTokens = 0
+  for (const skill of entries) {
+    const content = skill.content.length > maxChars ? skill.content.slice(0, max(0, maxChars - prompts.SKILL_TRUNCATION_MARKER.length)) + prompts.SKILL_TRUNCATION_MARKER : skill.content
+    const tokens = roughTokenEstimation.roughTokenCountEstimation(content, roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN)
+    if (totalTokens + tokens > foldLimits.POST_FOLD_SKILLS_TOKEN_BUDGET) {
+      continue
+    }
+    totalTokens += tokens
+    skills.push({ kind: "map", map: { name: { kind: "string", string: skill.skillName }, path: { kind: "string", string: skill.skillPath }, content: { kind: "string", string: content } } })
+    shown.push(prompts.invokedSkill(skill.skillName, skill.skillPath, content))
+  }
+  if (skills.length == 0) {
+    return null
+  }
+  return { type: "invoked_skills", text: attachmentText.reminder(prompts.INVOKED_SKILLS_HEAD + shown.join("\n\n---\n\n")), fields: { kind: "map", map: { skills: { kind: "list", list: skills } } } }
+}
+
+function isRestoredFile(part: dialog.Part): bool {
+  return part.kind == "text" && (part.attachment == "file" || part.attachment == "compact_file_reference")
+}
+
+function withoutRestoredFiles(attached: dialog.Part[]): dialog.Part[] {
+  return attached.filter(part => !isRestoredFile(part))
+}
+
+type Group = { lead: string, size: int }
+
+function groupsOf(attached: dialog.Part[], kind: string): Group[] {
+  let groups: Group[] = []
+  for (const part of attached) {
+    if (part.kind != "text" || part.attachment != kind) {
+      continue
+    }
+    if (part.fields != null || groups.length == 0) {
+      groups.push({ lead: part.row ?? "", size: tokensOf([part]) })
+    } else {
+      groups[groups.length - 1].size += tokensOf([part])
+    }
+  }
+  return groups
+}
+
+function fitPostFoldUnderThreshold(attached: dialog.Part[], threshold: int, estimate: (parts: dialog.Part[]) => int): dialog.Part[] {
+  let current = attached
+  for (const kind of ["file", "compact_file_reference", "invoked_skills"]) {
+    while (estimate(current) >= threshold) {
+      const groups = groupsOf(current, kind)
+      if (groups.length == 0) {
+        break
+      }
+      let victim = groups[0]
+      for (const group of groups) {
+        if (group.size > victim.size) {
+          victim = group
+        }
+      }
+      current = dropped(current, kind, victim.lead)
+    }
+    if (estimate(current) < threshold) {
+      break
+    }
+  }
+  return current
+}
+
+function dropped(attached: dialog.Part[], kind: string, lead: string): dialog.Part[] {
+  let out: dialog.Part[] = []
+  let dropping = false
+  for (const part of attached) {
+    if (part.kind == "text" && part.attachment == kind && part.fields != null) {
+      dropping = part.row == lead
+    } else if (!(part.kind == "text" && part.attachment == kind)) {
+      dropping = false
+    }
+    if (!dropping) {
+      out.push(part)
+    }
+  }
+  return out
+}
+
+function assembleAttachments(request: dialog.Request, held: HeldReads, preserved: dialog.Turn[], standing: dialog.Turn[]): dialog.Part[] uses files, shell, clock, random, screen {
+  const seat = request.seat ?? ""
+  let attached = createPostFoldFileAttachments(seat, held, preserved)
   const roster = agentRoster.agentRosterText(seat)
   if (roster != "") {
     attached.push({ kind: "text", id: "", text: roster, meta: true, attachment: "agent_roster", row: transcriptMessages.mint() })
   }
+  restorePreservedReads(seat, held, preserved)
+  const skills = createSkillAttachmentIfNeeded(seat)
+  if (skills != null) {
+    attached = attached.concat(partsOf(skills))
+  }
+  for (const raw of [...turnAttachments.deferredToolsDelta({ ...request, history: standing }), ...turnAttachments.mcpInstructionsDelta(standing)]) {
+    attached = attached.concat(partsOf(raw))
+  }
+  if (seat == "") {
+    for (const part of userContext.getUserContextAttachment(standing, turnAttachments.firstTurnUserContext({ ...request, history: standing }, null), true)) {
+      attached.push(transcriptMessages.rowed(part, transcriptMessages.mint()))
+    }
+  }
   return attached
+}
+
+function pruneReadFileState(seat: string, attached: dialog.Part[], kept: dialog.Turn[]) uses files, shell {
+  const cwd = filesCwd.getCwd(seat)
+  let keptReadPaths = collectPreservedReadPaths(kept, null, cwd)
+  for (const part of attached) {
+    if (part.kind == "text" && part.attachment == "file" && part.fields != null) {
+      keptReadPaths.push(filesPath.expandPath(wirecore.text(part.fields, "filename"), cwd))
+    }
+  }
+  for (const key of [...fileStateCache.keys(seat)]) {
+    if (!keptReadPaths.includes(filesPath.expandPath(key, cwd))) {
+      fileStateCache.delete(seat, key)
+    }
+  }
 }

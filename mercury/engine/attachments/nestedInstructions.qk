@@ -23,6 +23,18 @@ door function loadedBefore(seat: string, path: string): bool {
   return false
 }
 
+door function loaded(seat: string): string[] {
+  return ledger.get(seat) ?? []
+}
+
+door function reload(seat: string, paths: string[]) {
+  ledger.set(seat, paths)
+}
+
+door function forgetLoaded(seat: string) {
+  ledger.delete(seat)
+}
+
 door function forget(seat: string) {
   triggers.delete(seat)
   ledger.delete(seat)

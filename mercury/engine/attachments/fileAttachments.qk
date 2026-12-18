@@ -208,3 +208,37 @@ function standing(filename: string): bool uses files {
   }
   return stats.kind == "file"
 }
+
+function linesWithinTokenCeiling(lines: string[], maxTokens: int): int {
+  let shown = ""
+  for (let count = 0; count < lines.length; count += 1) {
+    shown += `${lines[count]}\n`
+    if (roughTokenEstimation.roughTokenCountEstimation(shown, roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN) > maxTokens) {
+      return max(1, count)
+    }
+  }
+  return lines.length
+}
+
+function foldFileReference(seat: string, filename: string): contextCapsule.Raw uses files, shell {
+  return { type: "compact_file_reference", text: attachmentText.reminder(prompts.compactFileReference(filename, namesRead.READ_TOOL_NAME)), fields: wirecore.parse(json.stringify({ filename, displayPath: displayOf(seat, filename) })) }
+}
+
+function generateFoldFileAttachment(seat: string, filename: string, maxTokens: int): contextCapsule.Raw | null uses files, shell, clock, random, screen {
+  if (target.isRemotePath(filename) || fileReadDenied.isFileReadDenied(filename, permissionDoor.toolPermissionContext())) {
+    return null
+  }
+  try {
+    const whole = fileRow(seat, filename, null, namesRead.MAX_LINES_TO_READ, false)
+    if (whole == null) {
+      return null
+    }
+    const lines = wirecore.text(wirecore.at(wirecore.at(whole.fields, "content"), "file"), "content").split("\n")
+    const count = linesWithinTokenCeiling(lines, maxTokens)
+    return count >= lines.length ? whole : fileRow(seat, filename, null, count, true)
+  } catch (e: textLane.Failed) {
+    return foldFileReference(seat, filename)
+  } catch (e: readFileInRange.IsDirectory | regularFile.NotARegularFile) {
+    return null
+  }
+}
