@@ -1,0 +1,93 @@
+function megabytes(bytes: int): int {
+  const size: float = bytes
+  return Math.round(size / 1048576)
+}
+
+function statusText(): string uses files, shell {
+  let lines: string[] = [prompts.BROWSER_DRIVER_LINE]
+  const r = browserResolver.resolveBrowser()
+  const ok = r.ok
+  const missing = r.unavailable
+  if (ok != null) {
+    const v = browserResolver.browserVersionOf(ok.executablePath) ?? ""
+    lines.push(`resolves: ${ok.source} \u{2014} ${ok.label}${v != "" ? ` (${v})` : ""}`, `  ${ok.executablePath}`)
+  } else if (missing != null) {
+    lines.push(`resolves: UNAVAILABLE \u{2014} ${missing.note}`)
+    for (const remedy of missing.remedies) {
+      lines.push(`  remedy: ${remedy}`)
+    }
+  }
+  const installed = browserResolver.detectInstalledBrowsers()
+  if (installed.length == 0) {
+    lines.push("installed: none found")
+  }
+  for (const b of installed) {
+    lines.push(`installed: ${b.label} (${b.executablePath}) \u{2014} ${prompts.BROWSER_INSTALLED_NOT_DRIVEN}`)
+  }
+  const managed = browserResolver.listManagedBrowsers()
+  lines.push(managed.length > 0 ? `managed cache: ${managed.map(m => `${m.buildId} (${megabytes(m.sizeBytes)} MB)`).join(" \u{b7} ")}` : "managed cache: empty \u{2014} /browser install downloads Chrome for Testing once with your consent")
+  lines.push(prompts.BROWSER_APPROVAL_RULE_LINE)
+  return lines.join("\n")
+}
+
+function buildId(token: string): bool {
+  if (token == "" || token.startsWith(".") || token.endsWith(".") || token.includes("..")) {
+    return false
+  }
+  for (const c of token) {
+    if (c != "." && (c < "0" || c > "9")) {
+      return false
+    }
+  }
+  return true
+}
+
+function install(parts: string[]): string uses files, shell fails command.NotYet {
+  let confirming = false
+  let pinned: string | null = null
+  for (const token of parts.slice(1)) {
+    if (token == "confirm" && !confirming) {
+      confirming = true
+    } else if (pinned == null && buildId(token)) {
+      pinned = token
+    } else {
+      return `unrecognized install argument '${token}' \u{2014} usage: /browser install [build-id] [confirm]`
+    }
+  }
+  if (confirming && pinned == null) {
+    fail command.NotYet { asked: "integrations/browser/browserInstall.readPersistedInstallPlan" }
+  }
+  try {
+    if (confirming && pinned != null) {
+      const result = browserInstall.installManagedBrowser(pinned)
+      return `installed Chrome for Testing ${result.buildId} \u{2014} ${megabytes(result.sizeBytes)} MB on disk\n  ${result.executablePath}\nremove any time: /browser remove ${result.buildId}`
+    }
+    const plan = browserInstall.planBrowserInstall(pinned)
+    return `install plan (nothing downloaded yet):\n  ${plan.consentLine}\nconfirm with: /browser install confirm  (or: /browser install ${plan.buildId} confirm)`
+  } catch (e: browserInstall.NotYet) {
+    fail command.NotYet { asked: e.asked }
+  }
+}
+
+function answer(arg: string): string uses files, shell fails command.NotYet {
+  const parts = arg.trim().split(" ").filter(part => part != "")
+  const verb = parts.length > 0 ? parts[0] : "status"
+  if (verb == "status") {
+    return statusText()
+  }
+  if (verb == "install") {
+    return install(parts)
+  }
+  if (verb == "remove") {
+    if (parts.length < 2) {
+      return "usage: /browser remove build-id (the ids are listed by /browser status)"
+    }
+    return browserResolver.removeManagedBrowser(parts[1]) ? `removed Chrome for Testing ${parts[1]}` : `no managed build '${parts[1]}'`
+  }
+  return `unknown verb '${verb}' \u{2014} usage: /browser [status | install [build-id] [confirm] | remove build-id]`
+}
+
+function call(args: string): processSlashCommand.Answer uses files, shell, screen fails command.NotYet {
+  chat.show(answer(args))
+  return "done"
+}

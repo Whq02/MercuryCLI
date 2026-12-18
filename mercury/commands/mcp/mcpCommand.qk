@@ -1,0 +1,3 @@
+function call(): processSlashCommand.Answer fails command.NotYet {
+  fail command.NotYet { asked: "integrations/mcp/client" }
+}
