@@ -25,6 +25,8 @@ function unaryWords(status: int, connect: devinFrames.ConnectError | null): stri
 function devinUnaryCall(base: string, path: string, token: string, identity: "cli" | "catalogue"): string uses files, network fails DevinUnaryError {
   let headers = devinHeaders(token, "application/proto")
   headers.set("accept", "*/*")
+  headers.set("accept-language", "*")
+  headers.set("sec-fetch-mode", "cors")
   const answered = fetchDeadline.fetchWithProviderDeadline("devin", UNARY_TIMEOUT_MS, "POST", `${base}${path}`, headers, devinCodec.devinUnaryRequest(token, identity))
   if (answered.status == 0) {
     fail DevinUnaryError { status: 0, code: "", message: answered.error, refusesCredential: false }

@@ -124,6 +124,9 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   if (target.family == "qwen") {
     return qwenCallModel.prepared(target, request)
   }
+  if (target.family == "devin") {
+    return devinCallModel.prepared(target, request)
+  }
   const lane = road(target.family)
   if (lane == null) {
     return request

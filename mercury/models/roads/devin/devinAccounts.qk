@@ -102,8 +102,12 @@ function markDevinSignInExpired(token: string, message: string): bool uses files
   return writeAuthFile({ signedInAtMs: current.signedInAtMs, expiredMessage: message }) == ""
 }
 
+door function envDevinKey(): string uses secrets {
+  return (secrets.env(DEVIN_ENV_KEY) ?? "").trim()
+}
+
 function resolveDevinCredential(): DevinCredential | null uses files, shell, clock, random, screen, secrets {
-  const envKey = (shell.env(DEVIN_ENV_KEY) ?? "").trim()
+  const envKey = envDevinKey()
   if (envKey != "") {
     return { token: envKey, source: "env" }
   }
