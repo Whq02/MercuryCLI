@@ -357,7 +357,7 @@ function keptLlamaServer(): LlamaKept | null uses files, shell {
     if (seen.kind != "file") {
       return null
     }
-    modified = seen.modified
+    modified = seen.modified / 1000000
   } catch (e: files.NotFound | files.Denied) {
     return null
   }
