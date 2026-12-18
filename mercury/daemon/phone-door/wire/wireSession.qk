@@ -1,0 +1,55 @@
+const PARTIAL_TYPES = ["block_start", "text_delta", "reasoning_delta", "tool_input_delta", "retracted"]
+
+function sentPrompt(): wireShape.Shape {
+  return wireShape.foreign("a prompt row with a UUID for its id, its content and the time it was sent", "sentPrompt")
+}
+
+function permissionAsk(): wireShape.Shape {
+  return wireShape.foreign("a permission request with a tool name, a tool use id and an input", "permissionAsk")
+}
+
+function permissionAnswer(): wireShape.Shape {
+  return wireShape.foreign("a permission answer whose outcome is allow or deny", "permissionAnswer")
+}
+
+function wholeRow(): wireShape.Shape {
+  return wireShape.foreign("a session row with a type, a seq, a session_id and a timestamp", "wholeRow")
+}
+
+function partialRow(): wireShape.Shape {
+  return wireShape.foreign("a partial row with a type, a seq, a session_id and a timestamp", "partialRow")
+}
+
+function settler(): wireShape.Shape {
+  return wireShape.variants("kind", [
+    wireShape.arm("phone", [wireShape.field("device", wireShape.id())]),
+    wireShape.arm("terminal", []),
+    wireShape.arm("timeout", []),
+    wireShape.arm("turn_end", []),
+  ])
+}
+
+function entry(): wireShape.Shape {
+  return wireShape.variants("is", [
+    wireShape.arm("row", [wireShape.field("row", wholeRow())]),
+    wireShape.arm("queued", [wireShape.field("prompt", sentPrompt())]),
+    wireShape.arm("prompt", [wireShape.field("prompt", sentPrompt())]),
+    wireShape.arm("withdrawn", [wireShape.field("id", wireShape.text()), wireShape.field("why", wireShape.oneOf(["taken_back", "ended"]))]),
+    wireShape.arm("ask", [wireShape.field("id", wireShape.id()), wireShape.field("expires", wireShape.orNull(wireShape.instant())), wireShape.field("request", permissionAsk())]),
+    wireShape.arm("settled", [wireShape.field("ask", wireShape.id()), wireShape.field("by", settler()), wireShape.field("answer", permissionAnswer())]),
+  ])
+}
+
+function wordsOf(prompt: json.Value): string {
+  const content = wirecore.at(prompt, "content")
+  if (content != null && content.kind == "string") {
+    return content.string
+  }
+  let words: string[] = []
+  if (content != null && content.kind == "list") {
+    for (const block of content.list) {
+      words.push(wirecore.text(block, "type") == "text" ? wirecore.text(block, "text") : "[image]")
+    }
+  }
+  return words.join(" ")
+}

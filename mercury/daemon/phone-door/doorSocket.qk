@@ -1,0 +1,162 @@
+const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+const KEY = regex.compile("^[+/0-9A-Za-z]{22}==$", "")
+const CLOSE_WAIT_MS = 30000
+
+type Socket = { wire: listener.Wire, opcode: int, message: int[], code: int, sentClose: bool, heardClose: bool, cap: int }
+
+type Heard = { kind: "text", text: string } | { kind: "binary" } | { kind: "close", code: int, reason: string } | { kind: "fault", code: int, reason: string }
+
+type Refusal = { status: int, words: string, version: bool }
+
+function opened(w: listener.Wire, cap: int): Socket {
+  return { wire: w, opcode: 0, message: [], code: 1006, sentClose: false, heardClose: false, cap }
+}
+
+function acceptKey(key: string): string {
+  return wirebase64.encode(shaone.digest(`${key}${GUID}`.bytes()))
+}
+
+function refusalOf(r: listener.Request): Refusal | null {
+  if (r.method != "GET") {
+    return { status: 405, words: "Invalid HTTP method", version: false }
+  }
+  if ((listener.one(r, "upgrade") ?? "").toLowerCase() != "websocket") {
+    return { status: 400, words: "Invalid Upgrade header", version: false }
+  }
+  const key = listener.one(r, "sec-websocket-key")
+  if (key == null || !regex.test(KEY, key)) {
+    return { status: 400, words: "Missing or invalid Sec-WebSocket-Key header", version: false }
+  }
+  const version = listener.one(r, "sec-websocket-version") ?? ""
+  if (version != "13" && version != "8") {
+    return { status: 400, words: "Missing or invalid Sec-WebSocket-Version header", version: true }
+  }
+  return null
+}
+
+function refusalBytes(refusal: Refusal): string {
+  return `${listener.statusLine(refusal.status)}\r\nConnection: close\r\nContent-Type: text/html\r\nContent-Length: ${refusal.words.length}\r\n${refusal.version ? "Sec-WebSocket-Version: 13, 8\r\n" : ""}\r\n${refusal.words}`
+}
+
+function upgradeBytes(key: string): string {
+  return `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acceptKey(key)}\r\n\r\n`
+}
+
+function head(op: int, n: int): int[] {
+  const wide = n < 126 ? 0 : n < 65536 ? 2 : 8
+  let out: int[] = [128 | op, wide == 0 ? n : wide == 2 ? 126 : 127]
+  for (let k = wide - 1; k >= 0; k -= 1) out.push(n >> 8 * k & 255)
+  return out
+}
+
+function frameOf(op: int, payload: string): int[] {
+  return head(op, payload.length).concat(payload.bytes())
+}
+
+function sendText(fd: int, text: string, limitMs: int): bool uses network {
+  try {
+    network.send(fd, frameOf(1, text), limitMs)
+    return true
+  } catch (e: Closed | TimedOut) {
+    return false
+  }
+}
+
+function closePayload(code: int, reason: string): string {
+  return code == 1005 ? "" : String.fromCharCode(code >> 8) + String.fromCharCode(code & 255) + reason
+}
+
+function sendClose(mut s: Socket, code: int, reason: string) uses network {
+  if (s.sentClose) {
+    return
+  }
+  s.sentClose = true
+  try {
+    network.send(s.wire.fd, frameOf(8, closePayload(code, reason)), CLOSE_WAIT_MS)
+  } catch (e: Closed | TimedOut) {
+    s.wire.ended = true
+  }
+}
+
+function rule(s: Socket, first: int, second: int, wide: int, size: int): int {
+  const op = first & 15
+  if ((first & 112) != 0 || second < 128 || op > 10 || op > 2 && op < 8 || op > 7 && (first < 128 || size > 125) || op < 3 && (op == 0) == (s.opcode == 0) || wide == 126 && size < 126 || wide == 127 && size < 65536) {
+    return 1002
+  }
+  return op < 8 && s.message.length + size > s.cap ? 1009 : 0
+}
+
+function reasonOf(code: int): string {
+  return code == 1009 ? "Max payload size exceeded" : code == 1007 ? "Invalid UTF-8 sequence" : "Invalid WebSocket frame"
+}
+
+function decode(mut s: Socket): Heard[] uses network {
+  let heard: Heard[] = []
+  let at = 0
+  const input = s.wire.held
+  while (!s.heardClose && input.length - at >= 2) {
+    const first = input[at]
+    const second = input[at + 1]
+    const wide = second & 127
+    const size0 = wide == 126 ? 4 : wide == 127 ? 10 : 2
+    const headSize = size0 + 4
+    if (input.length - at < headSize) break
+    let size = size0 > 2 ? 0 : wide
+    for (let i = at + 2; i < at + size0; i += 1) size = size << 8 | input[i]
+    const fault = rule(s, first, second, wide, size)
+    if (fault != 0) {
+      heard.push({ kind: "fault", code: fault, reason: reasonOf(fault) })
+      s.heardClose = true
+      break
+    }
+    if (input.length - at - headSize < size) break
+    const mask = input.slice(at + size0, at + headSize)
+    let payload: int[] = []
+    for (let i = 0; i < size; i += 1) payload.push(input[at + headSize + i] ^ mask[i % 4])
+    at += headSize + size
+    const op = first & 15
+    if (op == 8) {
+      s.heardClose = true
+      const code = payload.length > 1 ? payload[0] << 8 | payload[1] : 1005
+      const bad = payload.length == 1 || payload.length > 1 && (code < 1000 || code > 4999 || code > 1014 && code < 3000 || code > 1003 && code < 1007)
+      if (bad || !websocket.utf8(payload, 2)) {
+        heard.push({ kind: "fault", code: bad ? 1002 : 1007, reason: bad ? "Invalid WebSocket frame" : "Invalid UTF-8 sequence" })
+      } else {
+        heard.push({ kind: "close", code, reason: payload.length > 2 ? String.fromCharCode(...payload.slice(2)) : "" })
+      }
+    } else if (op == 9) {
+      try {
+        network.send(s.wire.fd, head(10, payload.length).concat(payload), CLOSE_WAIT_MS)
+      } catch (e: Closed | TimedOut) {
+        s.wire.ended = true
+      }
+    } else if (op < 3) {
+      if (op > 0) {
+        s.opcode = op
+        s.message = payload
+      } else {
+        for (const b of payload) s.message.push(b)
+      }
+      if (first > 127) {
+        if (s.opcode == 1 && !websocket.utf8(s.message, 0)) {
+          heard.push({ kind: "fault", code: 1007, reason: "Invalid UTF-8 sequence" })
+          s.heardClose = true
+          break
+        }
+        heard.push(s.opcode == 1 ? { kind: "text", text: String.fromCharCode(...s.message) } : { kind: "binary" })
+        s.opcode = 0
+        s.message = []
+      }
+    }
+  }
+  s.wire.held = input.slice(at)
+  return heard
+}
+
+function heardWithin(mut s: Socket, limitMs: int): Heard[] uses network {
+  if (s.wire.ended) {
+    return []
+  }
+  listener.more(s.wire, limitMs)
+  return decode(s)
+}
