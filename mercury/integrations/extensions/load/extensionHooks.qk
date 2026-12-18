@@ -1,0 +1,16 @@
+function extensionHooksFor(event: string): hooksConfigSnapshot.LayeredHook[] {
+  let out: hooksConfigSnapshot.LayeredHook[] = []
+  for (const ext of activeExtensions.activeFor("hooks")) {
+    for (const hook of ext.resolution.hooks) {
+      if (hook.event != event) {
+        continue
+      }
+      let problems: string[] = []
+      const entry = hookSchema.entryOf({ kind: "map", map: hook.hook }, problems)
+      if (entry != null) {
+        out.push({ event, entry, source: { kind: "extension", layer: "", name: extensionManifest.textOf(ext.manifest, "name"), id: ext.entry.id, root: ext.root } })
+      }
+    }
+  }
+  return out
+}

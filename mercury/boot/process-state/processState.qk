@@ -7,6 +7,7 @@ let isInteractive = false
 let runInputClosed = false
 let engineModelOverride: string | null = null
 let systemPromptSectionCache: SectionEntry[] = []
+let sessionExtensions: string[] = []
 
 let stepsHeldForTrust: (() => void uses files, shell, clock, random, screen fails files.Denied | shell.NotStarted)[] = []
 
@@ -31,6 +32,14 @@ door function setRunInputClosed(closed: bool) {
 
 door function isRunInputClosed(): bool {
   return runInputClosed
+}
+
+door function getSessionExtensions(): string[] {
+  return sessionExtensions
+}
+
+door function setSessionExtensions(paths: string[]) {
+  sessionExtensions = paths
 }
 
 door function getIsNonInteractiveSession(): bool {

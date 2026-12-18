@@ -690,6 +690,9 @@ function userFacingName(skill: Skill): string {
 }
 
 function getPromptForCommand(skill: Skill, args: string, use: tool.Use): string uses files, shell, screen, network, clock, random, secrets fails promptShellExecution.MalformedCommand | bundledSkills.NotYet {
+  if (skill.loadedFrom == "extension") {
+    return extensionCommands.extensionPrompt(skill, args, use)
+  }
   if (skill.loadedFrom == "bundled") {
     const history: dialog.Turn[] = []
     return bundledSkills.bundledPrompt(skill, args, history)
@@ -712,7 +715,7 @@ function getSkillToolCommands(cwd: string): Skill[] uses files, shell {
   const builtin = commands.builtInCommandNames()
   const bundled = bundledSkills.getBundledSkills()
   const displaced = bundled.filter(skill => builtin.includes(skill.name))
-  const custom = getSkillDirCommands(cwd).concat(getDynamicSkills()).filter(skill => !builtin.includes(skill.name))
+  const custom = getSkillDirCommands(cwd).concat(extensionCommands.getExtensionCommands(), extensionCommands.getExtensionSkills(), getDynamicSkills()).filter(skill => !builtin.includes(skill.name))
   for (const skill of displaced.concat(bundled.filter(skill => !builtin.includes(skill.name)), custom)) {
     if (names.includes(skill.name)) {
       continue

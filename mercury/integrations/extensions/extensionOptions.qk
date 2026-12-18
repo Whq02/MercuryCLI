@@ -1,0 +1,96 @@
+const OPTION_PATTERN = regex.compile("\\$\\{option\\.([A-Za-z_][A-Za-z0-9_]*)\\}", "")
+const OPTION_ENV_PREFIX = "MERCURY_EXTENSION_OPTION_"
+
+function substituteRootAndData(text: string, root: string, id: string): string uses files, shell {
+  return text.split("${MERCURY_EXTENSION_ROOT}").join(root).split("${MERCURY_EXTENSION_DATA}").join(extensionPaths.getExtensionDataDir(id))
+}
+
+function valueText(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  if (value.kind == "string") {
+    return value.string
+  }
+  if (value.kind == "list") {
+    return value.list.map(valueText).join(",")
+  }
+  return json.stringify(value)
+}
+
+function substituted(text: string, values: Map<string, json.Value>, schema: Map<string, json.Value>, content: bool): string {
+  let out = ""
+  let from = 0
+  for (const found of regex.all(OPTION_PATTERN, text)) {
+    out += text.slice(from, found.start)
+    const key = regex.group(found, text, 1) ?? ""
+    const declared = schema.get(key)
+    const value = values.get(key)
+    if (content && declared != null && declared.kind == "map" && extensionRecords.flag(declared.map, "sensitive")) {
+      out += `<option ${key}: set by the operator, not shown>`
+    } else if (value == null && !values.has(key)) {
+      out += text.slice(found.start, found.end)
+    } else {
+      out += valueText(value)
+    }
+    from = found.end
+  }
+  return out + text.slice(from)
+}
+
+function substituteOptionsInCommand(text: string, values: Map<string, json.Value>): string {
+  return substituted(text, values, new Map(), false)
+}
+
+function substituteOptionsInContent(text: string, values: Map<string, json.Value>, schema: Map<string, json.Value>): string {
+  return substituted(text, values, schema, true)
+}
+
+function optionEnvName(key: string): string {
+  let out = ""
+  for (const c of key) {
+    const code = c.charCodeAt(0)
+    out += c.length == 1 && ((code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || c == "_") ? c : "_"
+  }
+  return `${OPTION_ENV_PREFIX}${out.toUpperCase()}`
+}
+
+function loadOptionValues(id: string, schema: Map<string, json.Value>) : Map<string, json.Value> uses files, shell {
+  let values: Map<string, json.Value> = new Map()
+  for (const [key, option] of schema) {
+    if (option != null && option.kind == "map" && option.map.has("default")) {
+      values.set(key, option.map.get("default"))
+    }
+  }
+  const stored = extensionBlocklist.at(settings.getInitialSettings(), ["extensions", "options", id])
+  if (stored != null && stored.kind == "map") {
+    for (const [key, value] of stored.map) {
+      if (value != null) {
+        values.set(key, value)
+      }
+    }
+  }
+  return values
+}
+
+function isOptionSet(id: string, schema: Map<string, json.Value>, key: string): bool uses files, shell {
+  const value = loadOptionValues(id, schema).get(key)
+  if (value == null) {
+    return false
+  }
+  if (value.kind == "string") {
+    return value.string != ""
+  }
+  if (value.kind == "list") {
+    return value.list.length > 0
+  }
+  return true
+}
+
+function optionEnv(values: Map<string, json.Value>): Map<string, string> {
+  let env: Map<string, string> = new Map()
+  for (const [key, value] of values) {
+    env.set(optionEnvName(key), valueText(value))
+  }
+  return env
+}

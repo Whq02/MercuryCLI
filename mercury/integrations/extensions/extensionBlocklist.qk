@@ -1,0 +1,123 @@
+const SCP_HOST = regex.compile("^[^@\\s]+@([^:\\s]+):", "")
+const URL_HOST = regex.compile("^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/?#]*@)?(\\[[^\\]]*\\]|[^:/?#]*)", "")
+
+type BlockMatch = { by: "operator" | "policy", entry: string }
+
+function at(value: json.Value, keys: string[]): json.Value {
+  let current = value
+  for (const key of keys) {
+    if (current == null || current.kind != "map") {
+      return null
+    }
+    current = current.map.get(key)
+  }
+  return current
+}
+
+function entriesFor(source: settingSources.SettingSource): string[] uses files, shell {
+  let out: string[] = []
+  const list = at(settings.getSettingsForSource(source), ["extensions", "blocked"])
+  if (list != null && list.kind == "list") {
+    for (const entry of list.list) {
+      if (entry != null && entry.kind == "string" && entry.string.trim() != "") {
+        out.push(entry.string.trim())
+      }
+    }
+  }
+  return out
+}
+
+function hostOf(text: string): string | null {
+  const scp = regex.find(SCP_HOST, text, 0)
+  if (scp != null) {
+    return (regex.group(scp, text, 1) ?? "").toLowerCase()
+  }
+  const url = regex.find(URL_HOST, text, 0)
+  if (url == null) {
+    return null
+  }
+  const host = regex.group(url, text, 1) ?? ""
+  return host != "" ? host.toLowerCase() : null
+}
+
+function normalise(text: string): string {
+  let out = text.trim().toLowerCase()
+  while (out.endsWith("/")) {
+    out = out.slice(0, out.length - 1)
+  }
+  return out
+}
+
+function hit(entries: string[], wanted: string[]): string | null {
+  for (const entry of entries) {
+    if (wanted.includes(normalise(entry))) {
+      return entry
+    }
+    const host = hostOf(entry)
+    if (host != null && wanted.includes(host)) {
+      return entry
+    }
+  }
+  return null
+}
+
+function matchBlock(candidates: (string | null)[]): BlockMatch | null uses files, shell {
+  let wanted: string[] = []
+  for (const candidate of candidates) {
+    if (candidate == null || candidate == "") {
+      continue
+    }
+    wanted.push(normalise(candidate))
+    const host = hostOf(candidate)
+    if (host != null) {
+      wanted.push(host)
+    }
+  }
+  if (wanted.length == 0) {
+    return null
+  }
+  const byPolicy = hit(entriesFor("policySettings"), wanted)
+  if (byPolicy != null) {
+    return { by: "policy", entry: byPolicy }
+  }
+  const byOperator = hit(entriesFor("userSettings"), wanted)
+  if (byOperator != null) {
+    return { by: "operator", entry: byOperator }
+  }
+  return null
+}
+
+function blockReason(found: BlockMatch, surface: "board" | "shell"): string {
+  if (found.by == "policy") {
+    return `blocked by policy (${found.entry}) \u{2014} ask your administrator`
+  }
+  return `blocked (${found.entry}) \u{2014} ${surface == "shell" ? `mercury extensions unfence ${found.entry}` : "b unblocks"}`
+}
+
+function block(entry: string): string uses files, shell {
+  const current = entriesFor("userSettings")
+  if (current.includes(entry.trim())) {
+    return ""
+  }
+  return settings.updateSettingsForSource("userSettings", settings.patchAt(["extensions", "blocked"], listOf([...current, entry.trim()])))
+}
+
+function unblock(entry: string): string uses files, shell {
+  if (entriesFor("policySettings").includes(entry.trim())) {
+    return "blocked by policy \u{2014} ask your administrator"
+  }
+  const current = entriesFor("userSettings")
+  const next = current.filter(each => each != entry.trim())
+  if (next.length == current.length) {
+    return ""
+  }
+  return settings.updateSettingsForSource("userSettings", settings.patchAt(["extensions", "blocked"], listOf(next)))
+}
+
+function listOf(words: string[]): json.Value {
+  let list: json.Value[] = []
+  for (const word of words) {
+    list.push(word)
+  }
+  return { kind: "list", list }
+}

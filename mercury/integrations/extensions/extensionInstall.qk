@@ -1,0 +1,146 @@
+type Switch = { on: bool, scope: "everywhere" | "project" | "off", committedProposal: bool | null }
+
+function nowIso(): string uses clock {
+  return dates.format(clock.now()) ?? ""
+}
+
+function enabledAt(source: settingSources.SettingSource, keys: string[]): json.Value uses files, shell {
+  return extensionBlocklist.at(settings.getEnabledSettingsForSource(source), keys)
+}
+
+function boolOf(value: json.Value): bool | null {
+  return value != null && value.kind == "bool" ? value.bool : null
+}
+
+function readSwitch(id: string): Switch uses files, shell {
+  if (id == "mercury-media@mercury") {
+    const local = boolOf(enabledAt("localSettings", ["media", "enabled"]))
+    const user = boolOf(enabledAt("userSettings", ["media", "enabled"]))
+    return { on: local ?? user ?? false, scope: local != null ? "project" : "everywhere", committedProposal: null }
+  }
+  const local = boolOf(enabledAt("localSettings", ["extensions", "enabled", id]))
+  const committed = id == "paraphrase@mercury" ? null : boolOf(enabledAt("projectSettings", ["extensions", "enabled", id]))
+  const user = boolOf(enabledAt("userSettings", ["extensions", "enabled", id]))
+  if (local != null) {
+    return { on: local, scope: "project", committedProposal: committed }
+  }
+  if (user != null) {
+    return { on: user, scope: "everywhere", committedProposal: committed }
+  }
+  return { on: false, scope: "off", committedProposal: committed }
+}
+
+function approvedHash(record: Map<string, json.Value>): bool {
+  const approval = extensionRecords.sub(record, "approval")
+  return approval != null && extensionRecords.textOr(approval, "contributionsHash") == extensionRecords.textOr(record, "contributionsHash")
+}
+
+function sameNameEnabledElsewhere(id: string, name: string): string | null uses files, shell {
+  for (const [otherId, record] of extensionRecords.installedOrEmpty()) {
+    const label = extensionRecords.textOr(record, "label")
+    if (otherId == id || extensionRecords.textOr(record, "name") != name) {
+      continue
+    }
+    if (label == "project" || label == "session" || label == "mercury" || !approvedHash(record)) {
+      continue
+    }
+    if (readSwitch(otherId).on) {
+      return label
+    }
+  }
+  return null
+}
+
+function setSwitch(id: string, on: bool, scope: "everywhere" | "project", surface: "board" | "shell"): string uses files, shell, clock, random {
+  const parsed = extensionManifest.parseExtensionId(id)
+  if (parsed == null) {
+    return `not an extension id: ${id}`
+  }
+  if (on) {
+    const blocked = extensionBlocklist.matchBlock([id, parsed.label])
+    if (blocked != null) {
+      return extensionBlocklist.blockReason(blocked, surface)
+    }
+    const record = extensionRecords.installedOrEmpty().get(id)
+    if (parsed.label != "mercury") {
+      if (record == null) {
+        return `${id} is not installed`
+      }
+      if (!approvedHash(record)) {
+        return "not approved \u{b7} i approves"
+      }
+    }
+    if (parsed.label != "project" && parsed.label != "session" && parsed.label != "mercury") {
+      const elsewhere = sameNameEnabledElsewhere(id, parsed.name)
+      if (elsewhere != null) {
+        return `${parsed.name} is already enabled from ${elsewhere}`
+      }
+    }
+  }
+  const source: settingSources.EditableSettingSource = scope == "project" ? "localSettings" : "userSettings"
+  const patch = id == "mercury-media@mercury" ? settings.patchAt(["media", "enabled"], on) : settings.patchAt(["extensions", "enabled", id], on)
+  const error = settings.updateSettingsForSource(source, patch)
+  if (error != "") {
+    return error.startsWith("Could not ") ? error : `settings write failed: ${error}`
+  }
+  if (on && parsed.label == "mercury") {
+    for (const def of bundledExtensions.bundledRoster()) {
+      if (def.name == parsed.name) {
+        bundledExtensions.materialize(def)
+      }
+    }
+  }
+  extensionRecords.logAct(`switch: ${id} ${on ? "on" : "off"} (${scope})`)
+  return ""
+}
+
+function bundledApproval(def: bundledExtensions.BundledExtension, existing: Map<string, json.Value> | null, now: string): Map<string, json.Value> | null uses files {
+  const manifest = bundledExtensions.declaredManifest(def.metadata)
+  if (manifest == null) {
+    return null
+  }
+  const hash = def.metadata.contributionsHash
+  const root = paths.normalize(filesPath.style(), def.root)
+  const version = extensionManifest.textOf(manifest, "version")
+  if (existing != null && extensionRecords.textOr(existing, "contributionsHash") == hash && approvedHash(existing) && paths.normalize(filesPath.style(), extensionRecords.textOr(existing, "path")) == root) {
+    return existing
+  }
+  let record: Map<string, json.Value> = existing ?? new Map()
+  record.set("name", def.name)
+  record.set("label", "mercury")
+  record.set("version", version)
+  record.set("commit", null)
+  record.set("contentHash", def.metadata.contentHash)
+  record.set("contributionsHash", hash)
+  record.set("installedAt", existing != null ? existing.get("installedAt") ?? now : now)
+  record.set("updatedAt", now)
+  record.set("path", root)
+  record.set("previous", null)
+  let approval: Map<string, json.Value> = new Map()
+  approval.set("version", version)
+  approval.set("contributionsHash", hash)
+  approval.set("at", now)
+  record.set("approval", { kind: "map", map: approval })
+  const switches = existing != null ? extensionRecords.sub(existing, "switches") : null
+  record.set("switches", { kind: "map", map: switches ?? extensionRecords.defaultSwitches() })
+  if (existing != null && extensionRecords.textOr(existing, "contributionsHash") != hash) {
+    record.set("bundledNote", `updated with Mercury ${product.MERCURY_VERSION}`)
+  } else {
+    record.set("bundledNote", existing != null ? existing.get("bundledNote") : null)
+  }
+  return record
+}
+
+function withBundledApprovals(current: Map<string, Map<string, json.Value>>, bundled: bundledExtensions.BundledExtension[], now: string): Map<string, Map<string, json.Value>> uses files {
+  let next = current
+  for (const def of bundled) {
+    const id = extensionManifest.extensionId(def.name, "mercury")
+    const existing = next.get(id)
+    const record = bundledApproval(def, existing, now)
+    if (record == null || (existing != null && record == existing)) {
+      continue
+    }
+    next.set(id, record)
+  }
+  return next
+}

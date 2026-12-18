@@ -1,0 +1,68 @@
+type Loaded = { servers: Map<string, mcpServerRecords.ServerConfig>, warnings: string[] }
+
+const CRAFT_APPS = ["filmcraft", "photocraft", "lightcraft"]
+
+function substitute(ext: activeExtensions.ActiveExtension, text: string): string uses files, shell {
+  return extensionOptions.substituteOptionsInCommand(extensionOptions.substituteRootAndData(text, ext.root, ext.entry.id), ext.options)
+}
+
+function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Loaded uses files, shell, random {
+  let out: Map<string, mcpServerRecords.ServerConfig> = new Map()
+  let warnings: string[] = []
+  for (const ext of active.filter(each => extensionRecords.flag(each.switches, "servers"))) {
+    const id = ext.entry.id
+    const name = extensionManifest.textOf(ext.manifest, "name")
+    if (id == "mercury-media@mercury") {
+      warnings.push(`${name}: its media server was not loaded (integrations/media is not built yet)`)
+      continue
+    }
+    for (const server of ext.resolution.servers) {
+      let config = mcpServerRecords.blank("dynamic")
+      if (server.transport == "stdio") {
+        const dataDir = extensionPaths.getExtensionDataDir(id)
+        extensionRecords.makeFolder(dataDir)
+        const made = catch files.stat(dataDir)
+        if (!made.ok) {
+          warnings.push(`${name}: its data folder ${dataDir} could not be made (EACCES: permission denied, mkdir '${dataDir}')`)
+        }
+        let env: Map<string, string> = new Map()
+        env.set("MERCURY_EXTENSION_ROOT", ext.root)
+        env.set("MERCURY_EXTENSION_DATA", dataDir)
+        for (const [key, value] of extensionOptions.optionEnv(ext.options)) {
+          env.set(key, value)
+        }
+        for (const [key, value] of extensionManifest.entries(server.config.get("env"))) {
+          if (value != null && value.kind == "string") {
+            env.set(key, substitute(ext, value.string))
+          }
+        }
+        if (ext.entry.home == "bundled" && CRAFT_APPS.includes(name)) {
+          env.set("MERCURY_CRAFT_INSTALL_KEY", installConsent.registerBundledAppInstall(server.runtimeName, ext.root, dataDir))
+        }
+        const declared = extensionRecords.textOr(server.config, "command")
+        config.type = "stdio"
+        config.command = declared == "${MERCURY_NODE}" ? extensionContributions.nodeCommand() : substitute(ext, declared)
+        config.args = extensionManifest.strings(server.config.get("args")).map(arg => substitute(ext, arg))
+        config.env = env
+      } else {
+        let headers: Map<string, string> = new Map()
+        for (const [key, value] of extensionManifest.entries(server.config.get("headers"))) {
+          if (value != null && value.kind == "string") {
+            headers.set(key, substitute(ext, value.string))
+          }
+        }
+        config.type = server.transport
+        config.url = substitute(ext, extensionRecords.textOr(server.config, "url"))
+        config.headers = headers.size > 0 ? headers : null
+      }
+      config.extensionSource = id
+      out.set(server.runtimeName, config)
+    }
+  }
+  return { servers: out, warnings }
+}
+
+function getExtensionMcpServers(): Map<string, mcpServerRecords.ServerConfig> {
+  const kept = activeExtensions.held()
+  return kept == null ? new Map() : kept.servers.servers
+}

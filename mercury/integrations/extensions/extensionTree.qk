@@ -1,0 +1,88 @@
+const SKIP = [".git", "node_modules", "__pycache__", ".DS_Store"]
+
+type WalkEntry = { path: string, rel: string, unreadableDir: bool }
+
+function walk(root: string, dir: string, rel: string, mut out: WalkEntry[], bestEffort: bool) uses files {
+  let entries: files.Entry[] = []
+  try {
+    entries = files.list(dir)
+  } catch (e: files.NotFound) {
+    return
+  } catch (e: files.Denied) {
+    if (!bestEffort) {
+      out.push({ path: dir, rel, unreadableDir: true })
+    }
+    return
+  }
+  for (const entry of entries) {
+    if (SKIP.includes(entry.name)) {
+      continue
+    }
+    const path = extensionPaths.joined(dir, entry.name)
+    const childRel = rel == "" ? entry.name : `${rel}/${entry.name}`
+    if (entry.kind == "folder") {
+      walk(root, path, childRel, out, bestEffort)
+    } else if (entry.kind == "file" || entry.kind == "link") {
+      out.push({ path, rel: childRel, unreadableDir: false })
+    }
+  }
+}
+
+function hashTree(root: string): string uses files {
+  let entries: WalkEntry[] = []
+  walk(root, root, "", entries, false)
+  let rows = entries.map(entry => entry.unreadableDir ? { ...entry, rel: `${entry.rel != "" ? entry.rel : "."}/` } : entry)
+  rows.sort((a, b) => a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0)
+  let bytes: int[] = []
+  for (const row of rows) {
+    bytes = bytes.concat(row.rel.bytes(), [0])
+    if (row.unreadableDir) {
+      bytes = bytes.concat("<unreadable-dir>".bytes())
+    } else {
+      const text = files.read(row.path) catch {
+        bytes = bytes.concat("<unreadable>".bytes(), [0])
+        continue
+      }
+      bytes = bytes.concat(text.bytes())
+    }
+    bytes.push(0)
+  }
+  return `sha256:${loadSkillsDir.hex(shash256.digest(bytes))}`
+}
+
+function treeFileDigests(root: string, except: string[]): Map<string, string> uses files {
+  let entries: WalkEntry[] = []
+  walk(root, root, "", entries, false)
+  let out: Map<string, string> = new Map()
+  for (const entry of entries) {
+    if (entry.unreadableDir) {
+      out.set(`${entry.rel != "" ? entry.rel : "."}/`, "<unreadable-dir>")
+      continue
+    }
+    if (except.includes(entry.rel)) {
+      continue
+    }
+    const text = files.read(entry.path) catch {
+      out.set(entry.rel, "<unreadable>")
+      continue
+    }
+    out.set(entry.rel, loadSkillsDir.hex(shash256.digest(text.bytes())))
+  }
+  return out
+}
+
+function folderSize(root: string): int uses files {
+  let entries: WalkEntry[] = []
+  walk(root, root, "", entries, true)
+  let total = 0
+  for (const entry of entries) {
+    if (entry.unreadableDir) {
+      continue
+    }
+    try {
+      total += files.stat(entry.path).size
+    } catch (e: files.NotFound | files.Denied) {
+    }
+  }
+  return total
+}

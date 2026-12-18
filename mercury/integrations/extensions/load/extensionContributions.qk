@@ -1,0 +1,511 @@
+const SKILL_FILE = "SKILL.md"
+const SCRIPT_RUNNERS: string[] = ["sh", "bash", "zsh", "node", "bun", "python", "python3", "ruby", "perl", "pwsh", "powershell", "deno"]
+const PRIVILEGED = ["permissionMode", "hooks", "mcpServers", "servers"]
+const FRONTMATTER_BLOCK = regex.compile("^---\\r?\\n([\\s\\S]*?)\\r?\\n---", "")
+const SKILL_NAME_HOSTILE = regex.compile("[\\x00-\\x1f\\x7f\\s/\\\\:]", "")
+const AGENT_IDENTIFIER = regex.compile("^[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9]$", "")
+
+type ResolvedSkill = { name: string, skillName: string, dir: string, file: string, body: string, frontmatter: Map<string, json.Value> }
+
+type ResolvedCommand = { name: string, file: string, body: string, frontmatter: Map<string, json.Value> }
+
+type ResolvedAgent = { agentType: string, file: string, body: string, frontmatter: Map<string, json.Value>, ignoredFields: string[] }
+
+type ResolvedHook = { event: string, hook: Map<string, json.Value>, commandLine: string, scriptPath: string | null }
+
+type ResolvedServer = { key: string, runtimeName: string, config: Map<string, json.Value>, transport: string }
+
+type ResolvedLanguage = { key: string, runtimeName: string, config: Map<string, json.Value> }
+
+type ResolvedKeybinding = { chord: string, target: string }
+
+type Resolution = {
+  skills: ResolvedSkill[],
+  commands: ResolvedCommand[],
+  agents: ResolvedAgent[],
+  hooks: ResolvedHook[],
+  servers: ResolvedServer[],
+  language: ResolvedLanguage[],
+  keybindings: ResolvedKeybinding[],
+  defects: string[],
+  notes: string[],
+}
+
+type Listed = { name: string, isDir: bool }
+
+type DirListing = { ok: bool, missing: bool, reason: string, entries: Listed[] }
+
+type MarkdownRead = { ok: bool, reason: string, body: string, frontmatter: Map<string, json.Value>, parsed: bool }
+
+type Content = { root: string, shipped: [string, string][] | null }
+
+type ScriptPath = { path: string, direct: bool, escaped: string }
+
+function isLegalSkillName(name: string): bool {
+  if (name.length == 0 || name.length > 64 || name.startsWith(".")) {
+    return false
+  }
+  return !regex.test(SKILL_NAME_HOSTILE, name)
+}
+
+function inside(content: Content, path: string): string | null uses files {
+  if (content.shipped == null) {
+    return null
+  }
+  const rel = paths.relative(filesPath.style(), content.root, path)
+  if (rel == null) {
+    return null
+  }
+  if (rel == "" || rel == ".") {
+    return ""
+  }
+  return rel.startsWith("..") || paths.isAbsolute(filesPath.style(), rel) ? null : rel.split("\\").join("/")
+}
+
+function shippedUnder(shipped: [string, string][], rel: string): string[] {
+  let out: string[] = []
+  for (const pair of shipped) {
+    if (rel == "" || pair[0].startsWith(`${rel}/`)) {
+      out.push(pair[0])
+    }
+  }
+  return out
+}
+
+function shippedText(shipped: [string, string][], rel: string): string | null {
+  for (const pair of shipped) {
+    if (pair[0] == rel) {
+      return pair[1]
+    }
+  }
+  return null
+}
+
+function listDir(content: Content, dir: string): DirListing uses files {
+  const shipped = content.shipped
+  const rel = inside(content, dir)
+  if (shipped != null && rel != null) {
+    let names: string[] = []
+    let dirs: Map<string, bool> = new Map()
+    for (const key of shippedUnder(shipped, rel)) {
+      const tail = rel == "" ? key : key.slice(rel.length + 1)
+      const cut = tail.indexOf("/")
+      const head = cut == -1 ? tail : tail.slice(0, cut)
+      if (!dirs.has(head)) {
+        names.push(head)
+        dirs.set(head, false)
+      }
+      if (cut != -1) {
+        dirs.set(head, true)
+      }
+    }
+    if (names.length == 0) {
+      return { ok: false, missing: true, reason: "", entries: [] }
+    }
+    return { ok: true, missing: false, reason: "", entries: names.map(name => { const listed: Listed = { name, isDir: dirs.get(name) ?? false }; return listed }) }
+  }
+  let entries: Listed[] = []
+  try {
+    for (const entry of files.list(dir)) {
+      let isDir = entry.kind == "folder"
+      if (entry.kind == "link") {
+        const target = catch files.stat(extensionPaths.joined(dir, entry.name))
+        isDir = target.ok && target.value.kind == "folder"
+      }
+      entries.push({ name: entry.name, isDir })
+    }
+  } catch (e: files.NotFound) {
+    return { ok: false, missing: true, reason: "", entries: [] }
+  } catch (e: files.Denied) {
+    return { ok: false, missing: false, reason: `EACCES: permission denied, scandir '${dir}'`, entries: [] }
+  }
+  return { ok: true, missing: false, reason: "", entries }
+}
+
+function exists(content: Content, path: string): bool uses files {
+  const shipped = content.shipped
+  const rel = inside(content, path)
+  if (shipped != null && rel != null) {
+    return shippedText(shipped, rel) != null || shippedUnder(shipped, rel).length > 0
+  }
+  const found = catch files.stat(path)
+  return found.ok
+}
+
+function readText(content: Content, path: string): string uses files fails files.NotFound | files.Denied {
+  const shipped = content.shipped
+  const rel = inside(content, path)
+  if (shipped != null && rel != null) {
+    return shippedText(shipped, rel) ?? fail files.NotFound { path: `${rel} is not in the payload shipped with Mercury` }
+  }
+  return files.read(path)
+}
+
+function executable(content: Content, path: string): bool uses files {
+  const shipped = content.shipped
+  const rel = inside(content, path)
+  if (shipped != null && rel != null) {
+    return false
+  }
+  const found = catch files.stat(path)
+  return found.ok && found.value.kind == "file" && (found.value.mode & 0o111) != 0
+}
+
+function readMarkdown(content: Content, file: string): MarkdownRead uses files {
+  const raw = readText(content, file) catch (e) {
+    return { ok: false, reason: `ENOENT: no such file or directory, open '${file}'`, body: "", frontmatter: new Map(), parsed: false }
+  }
+  const md = frontmatterParser.parseFrontmatter(raw)
+  const block = regex.find(FRONTMATTER_BLOCK, raw, 0)
+  const blockText = block != null ? regex.group(block, raw, 1) ?? "" : ""
+  const parsed = md.parseError == null && !(block != null && blockText.trim() != "" && md.frontmatter.size == 0)
+  return { ok: true, reason: "", body: md.content, frontmatter: md.frontmatter, parsed }
+}
+
+function tokenise(command: string): string[] {
+  let out: string[] = []
+  let current = ""
+  let quote = ""
+  for (const ch of command) {
+    if (quote != "") {
+      if (ch == quote) {
+        quote = ""
+      } else {
+        current += ch
+      }
+    } else if (ch == "\"" || ch == "'") {
+      quote = ch
+    } else if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r") {
+      if (current != "") {
+        out.push(current)
+      }
+      current = ""
+    } else {
+      current += ch
+    }
+  }
+  if (current != "") {
+    out.push(current)
+  }
+  return out
+}
+
+function hookScriptPath(commandLine: string, root: string): ScriptPath | null uses files {
+  const tokens = tokenise(commandLine)
+  if (tokens.length == 0) {
+    return null
+  }
+  const first = tokens[0]
+  const style = filesPath.style()
+  const shaped = (token: string): bool => paths.isAbsolute(style, token) || token.startsWith(".")
+  if (shaped(first)) {
+    const direct = extensionManifest.resolveInsideRoot(root, paths.join(style, root, first))
+    return direct != null ? { path: direct, direct: true, escaped: "" } : { path: "", direct: false, escaped: first }
+  }
+  if (SCRIPT_RUNNERS.includes(paths.basename(style, first)) && tokens.length > 1 && shaped(tokens[1])) {
+    const script = extensionManifest.resolveInsideRoot(root, paths.join(style, root, tokens[1]))
+    return script != null ? { path: script, direct: false, escaped: "" } : { path: "", direct: false, escaped: tokens[1] }
+  }
+  return null
+}
+
+function onPath(binary: string): bool uses files, shell {
+  if (binary == "") {
+    return false
+  }
+  if (binary.includes("/") || binary.includes("\\")) {
+    const found = catch files.stat(binary)
+    return found.ok
+  }
+  return programs.resolveProgramInPath(binary, shell.env("PATH") ?? "", files.system()) != null
+}
+
+function envSet(name: string): bool uses shell {
+  const value = shell.env(name)
+  return value != null && value != ""
+}
+
+function nodeCommand(): string uses files, shell {
+  return programs.resolveProgramInPath("node", shell.env("PATH") ?? "", files.system()) ?? "node"
+}
+
+function declaredName(frontmatter: Map<string, json.Value>): string | null {
+  const value = frontmatter.get("name")
+  return value != null && value.kind == "string" && value.string.trim() != "" ? value.string.trim() : null
+}
+
+function resolveContributions(manifest: json.Value, root: string, id: string, options: Map<string, json.Value>, shipped: [string, string][] | null): Resolution uses files, shell {
+  const name = extensionManifest.textOf(manifest, "name")
+  const given = extensionManifest.contributes(manifest)
+  const wanted = extensionManifest.needsOf(manifest)
+  let result: Resolution = { skills: [], commands: [], agents: [], hooks: [], servers: [], language: [], keybindings: [], defects: [], notes: [] }
+  const rootStands = catch files.stat(root)
+  const content: Content = { root, shipped: rootStands.ok ? null : shipped }
+  const style = filesPath.style()
+
+  for (const dir of extensionManifest.strings(given.get("skills"))) {
+    const abs = extensionManifest.resolveInsideRoot(root, dir)
+    if (abs == null) {
+      continue
+    }
+    const listed = listDir(content, abs)
+    if (!listed.ok) {
+      result.defects.push(listed.missing ? `skills ${dir}: folder missing` : `skills ${dir}: folder unreadable: ${listed.reason}`)
+      continue
+    }
+    let loaded = 0
+    const own = exists(content, paths.join(style, abs, SKILL_FILE))
+    let candidates: Listed[] = own ? [{ name: paths.basename(style, abs), isDir: true }] : listed.entries.filter(entry => entry.isDir)
+    for (const entry of candidates) {
+      const skillDir = own ? abs : paths.join(style, abs, entry.name)
+      const file = paths.join(style, skillDir, SKILL_FILE)
+      if (!exists(content, file)) {
+        continue
+      }
+      const md = readMarkdown(content, file)
+      if (!md.ok) {
+        result.defects.push(`skill ${dir}/${entry.name}/${SKILL_FILE}: file unreadable: ${md.reason} \u{2014} skipped`)
+        continue
+      }
+      if (!md.parsed) {
+        result.defects.push(`skill ${dir}/${entry.name}/${SKILL_FILE}: frontmatter did not parse \u{2014} skipped`)
+        continue
+      }
+      const declared = declaredName(md.frontmatter)
+      if (declared != null && !isLegalSkillName(declared)) {
+        result.defects.push(`skill ${dir}/${entry.name}/${SKILL_FILE}: name in frontmatter is not a legal skill name \u{2014} skipped`)
+        continue
+      }
+      const skillName = declared ?? entry.name
+      result.skills.push({ name: `${name}:${skillName}`, skillName, dir: skillDir, file, body: md.body, frontmatter: md.frontmatter })
+      loaded += 1
+    }
+    if (loaded == 0) {
+      result.defects.push(`skills ${dir}: no skill found (a skill is a folder holding ${SKILL_FILE})`)
+    }
+  }
+
+  for (const dir of extensionManifest.strings(given.get("commands"))) {
+    const abs = extensionManifest.resolveInsideRoot(root, dir)
+    if (abs == null) {
+      continue
+    }
+    const listed = listDir(content, abs)
+    if (!listed.ok) {
+      result.defects.push(listed.missing ? `commands ${dir}: folder missing` : `commands ${dir}: folder unreadable: ${listed.reason}`)
+      continue
+    }
+    const before = result.commands.length
+    visitCommands(content, dir, name, abs, [], 0, result)
+    if (result.commands.length == before) {
+      result.defects.push(`commands ${dir}: no command found (a command is a <cmd>.md prompt file)`)
+    }
+  }
+
+  for (const dir of extensionManifest.strings(given.get("agents"))) {
+    const abs = extensionManifest.resolveInsideRoot(root, dir)
+    if (abs == null) {
+      continue
+    }
+    const listed = listDir(content, abs)
+    if (!listed.ok) {
+      result.defects.push(listed.missing ? `agents ${dir}: folder missing` : `agents ${dir}: folder unreadable: ${listed.reason}`)
+      continue
+    }
+    let loaded = 0
+    for (const entry of listed.entries) {
+      if (entry.isDir || !entry.name.toLowerCase().endsWith(".md")) {
+        continue
+      }
+      const file = paths.join(style, abs, entry.name)
+      const md = readMarkdown(content, file)
+      if (!md.ok) {
+        result.defects.push(`agent ${dir}/${entry.name}: file unreadable: ${md.reason} \u{2014} skipped`)
+        continue
+      }
+      if (!md.parsed) {
+        result.defects.push(`agent ${dir}/${entry.name}: frontmatter did not parse \u{2014} skipped`)
+        continue
+      }
+      const base = declaredName(md.frontmatter) ?? entry.name.slice(0, entry.name.length - 3)
+      if (!regex.test(AGENT_IDENTIFIER, base) || base.length < 3 || base.length > 50) {
+        result.defects.push(`agent ${dir}/${entry.name}: name is not a legal agent identifier \u{2014} skipped`)
+        continue
+      }
+      const ignored = PRIVILEGED.filter(key => { const value = md.frontmatter.get(key); return value != null })
+      for (const key of ignored) {
+        result.notes.push(`agent ${base}: ${key} field ignored`)
+      }
+      result.agents.push({ agentType: `${name}:${base}`, file, body: md.body, frontmatter: md.frontmatter, ignoredFields: ignored })
+      loaded += 1
+    }
+    if (loaded == 0) {
+      result.defects.push(`agents ${dir}: no agent found (an agent is an <agent>.md definition)`)
+    }
+  }
+
+  for (const [event, list] of extensionManifest.entries(given.get("hooks"))) {
+    if (!contract.isHookEvent(event)) {
+      result.defects.push(`hook ${event}: not a hook event Mercury fires \u{2014} skipped`)
+      continue
+    }
+    if (list == null || list.kind != "list") {
+      continue
+    }
+    for (const raw of list.list) {
+      if (raw == null || raw.kind != "map") {
+        continue
+      }
+      const commandLine = extensionOptions.substituteRootAndData(extensionRecords.textOr(raw.map, "run"), root, id)
+      const script = hookScriptPath(commandLine, root)
+      if (script != null && script.escaped != "") {
+        result.defects.push(`hook ${event}: script ${script.escaped} escapes the extension root \u{2014} skipped`)
+        continue
+      }
+      let scriptPath: string | null = null
+      if (script != null) {
+        scriptPath = script.path
+        if (!exists(content, script.path)) {
+          result.defects.push(`hook ${paths.basename(style, script.path)}: file missing (${event})`)
+          continue
+        }
+        if (script.direct && !executable(content, script.path)) {
+          result.defects.push(`hook ${paths.basename(style, script.path)}: not executable (${event}) \u{2014} chmod +x fixes it`)
+          continue
+        }
+      }
+      result.hooks.push({ event, hook: raw.map, commandLine, scriptPath })
+    }
+  }
+
+  for (const [key, raw] of extensionManifest.entries(given.get("servers"))) {
+    if (raw == null || raw.kind != "map") {
+      continue
+    }
+    const declaredType = extensionRecords.text(raw.map, "type")
+    const transport = declaredType != null && declaredType != "" ? declaredType : "stdio"
+    if (transport == "stdio") {
+      const declaredCommand = extensionRecords.textOr(raw.map, "command")
+      const command = declaredCommand == "${MERCURY_NODE}" ? nodeCommand() : extensionOptions.substituteRootAndData(declaredCommand, root, id)
+      const isPath = command.includes("/") || command.includes("\\")
+      if (isPath ? !exists(content, command) : !onPath(command)) {
+        result.defects.push(`server ${key}: ${command} not on PATH`)
+        continue
+      }
+      const label = extensionManifest.parseExtensionId(id)
+      const missing = label != null && label.label == "mercury" ? bundledExtensions.bundledReleaseMissingFor(content, root, name) : null
+      if (missing != null) {
+        result.defects.push(bundledExtensions.bundledNoReleaseDefect(key, missing))
+        continue
+      }
+    }
+    result.servers.push({ key, runtimeName: extensionManifest.serverRuntimeName(name, key), config: raw.map, transport })
+  }
+
+  for (const [key, raw] of extensionManifest.entries(given.get("language"))) {
+    if (raw == null || raw.kind != "map") {
+      continue
+    }
+    const command = extensionOptions.substituteRootAndData(extensionRecords.textOr(raw.map, "command"), root, id)
+    const isPath = command.includes("/") || command.includes("\\")
+    if (isPath ? !exists(content, command) : !onPath(command)) {
+      result.defects.push(`language ${key}: ${command} not on PATH`)
+      continue
+    }
+    result.language.push({ key, runtimeName: extensionManifest.serverRuntimeName(name, key), config: raw.map })
+  }
+
+  for (const binary of extensionManifest.strings(wanted.get("binaries"))) {
+    if (!onPath(binary)) {
+      result.defects.push(`${binary} not on PATH`)
+    }
+  }
+  for (const variable of extensionManifest.strings(wanted.get("env"))) {
+    if (!envSet(variable)) {
+      result.defects.push(`${variable} unset`)
+    }
+  }
+  for (const [key, raw] of options) {
+    if (raw != null && raw.kind == "map" && extensionRecords.flag(raw.map, "required") && !raw.map.has("default") && !extensionOptions.isOptionSet(id, options, key)) {
+      result.defects.push(`option ${key} not set \u{2014} o edits`)
+    }
+  }
+
+  let ownTargets: string[] = []
+  for (const skill of result.skills) {
+    ownTargets.push(`/${skill.name}`)
+  }
+  for (const command of result.commands) {
+    ownTargets.push(`/${command.name}`)
+  }
+  for (const [chord, raw] of extensionManifest.entries(given.get("keybindings"))) {
+    const target = raw != null && raw.kind == "string" ? raw.string : ""
+    if (!target.startsWith(`/${name}:`)) {
+      result.defects.push(`keybinding ${chord}: ${target} is not this extension's command`)
+      continue
+    }
+    if (!ownTargets.includes(target)) {
+      result.defects.push(`keybinding ${chord}: ${target} is not declared by this extension`)
+      continue
+    }
+    result.keybindings.push({ chord, target })
+  }
+  return result
+}
+
+function holdsMarkdownAnywhere(content: Content, dir: string, folder: string, namespace: string[], mut result: Resolution): bool uses files {
+  const sub = listDir(content, folder)
+  if (!sub.ok) {
+    if (!sub.missing) {
+      result.defects.push(`command ${dir}/${namespace.join("/")}: folder unreadable: ${sub.reason}`)
+    }
+    return false
+  }
+  for (const entry of sub.entries) {
+    if (entry.isDir) {
+      if (holdsMarkdownAnywhere(content, dir, paths.join(filesPath.style(), folder, entry.name), [...namespace, entry.name], result)) {
+        return true
+      }
+    } else if (entry.name.toLowerCase().endsWith(".md")) {
+      return true
+    }
+  }
+  return false
+}
+
+function visitCommands(content: Content, dir: string, owner: string, folder: string, namespace: string[], depth: int, mut result: Resolution) uses files {
+  const sub = listDir(content, folder)
+  if (!sub.ok) {
+    if (!sub.missing) {
+      result.defects.push(`command ${dir}/${namespace.join("/")}: folder unreadable: ${sub.reason}`)
+    }
+    return
+  }
+  const style = filesPath.style()
+  for (const entry of sub.entries) {
+    if (entry.isDir) {
+      const nested = paths.join(style, folder, entry.name)
+      if (depth == 0) {
+        visitCommands(content, dir, owner, nested, [...namespace, entry.name], 1, result)
+      } else if (holdsMarkdownAnywhere(content, dir, nested, [...namespace, entry.name], result)) {
+        result.defects.push(`command ${dir}/${[...namespace, entry.name].join("/")}: nested deeper than one level \u{2014} its .md files are not loaded (the commands namespace is one folder deep)`)
+      }
+      continue
+    }
+    if (!entry.name.toLowerCase().endsWith(".md")) {
+      continue
+    }
+    const file = paths.join(style, folder, entry.name)
+    const md = readMarkdown(content, file)
+    if (!md.ok) {
+      result.defects.push(`command ${dir}/${[...namespace, entry.name].join("/")}: file unreadable: ${md.reason} \u{2014} skipped`)
+      continue
+    }
+    if (!md.parsed) {
+      result.defects.push(`command ${dir}/${[...namespace, entry.name].join("/")}: frontmatter did not parse \u{2014} skipped`)
+      continue
+    }
+    const commandName = [owner, ...namespace, entry.name.slice(0, entry.name.length - 3)].join(":")
+    result.commands.push({ name: commandName, file, body: md.body, frontmatter: md.frontmatter })
+  }
+}

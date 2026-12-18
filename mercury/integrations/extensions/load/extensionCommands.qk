@@ -1,0 +1,86 @@
+function frontText(frontmatter: Map<string, json.Value>, key: string): string | null {
+  return frontmatterParser.coerceDescriptionToString(frontmatter.get(key))
+}
+
+function buildSkill(ext: activeExtensions.ActiveExtension, name: string, body: string, frontmatter: Map<string, json.Value>, skill: bool, skillDir: string): loadSkillsDir.Skill uses files, shell {
+  const owner = extensionManifest.textOf(ext.manifest, "name")
+  const declared = frontText(frontmatter, "description")
+  const description = declared ?? markdownConfigLoader.extractDescriptionFromMarkdown(body, skill ? `A skill from the ${owner} extension` : `A command from the ${owner} extension`)
+  let allowedRaw = frontmatter.get("allowed-tools")
+  if (allowedRaw != null && allowedRaw.kind == "string") {
+    allowedRaw = extensionOptions.substituteOptionsInCommand(extensionOptions.substituteRootAndData(allowedRaw.string, ext.root, ext.entry.id), ext.options)
+  } else if (allowedRaw != null && allowedRaw.kind == "list") {
+    let list: json.Value[] = []
+    for (const entry of allowedRaw.list) {
+      list.push(entry != null && entry.kind == "string" ? extensionOptions.substituteOptionsInCommand(extensionOptions.substituteRootAndData(entry.string, ext.root, ext.entry.id), ext.options) : entry)
+    }
+    allowedRaw = { kind: "list", list }
+  }
+  const rawModel = frontText(frontmatter, "model")
+  const invocable = frontmatter.get("user-invocable")
+  return {
+    name,
+    description,
+    hasUserSpecifiedDescription: declared != null,
+    displayName: frontText(frontmatter, "name"),
+    aliases: [],
+    allowedTools: markdownConfigLoader.parseSlashCommandToolsFromFrontmatter(allowedRaw),
+    argumentHint: frontText(frontmatter, "argument-hint"),
+    argNames: loadSkillsDir.parseArgumentNames(frontmatter.get("arguments")),
+    whenToUse: frontText(frontmatter, "when-to-use"),
+    version: frontText(frontmatter, "version"),
+    model: rawModel != null && rawModel != "" && rawModel != "inherit" ? engineModel.parseUserSpecifiedModel(rawModel) : null,
+    disableModelInvocation: frontmatterParser.parseBooleanFrontmatter(frontmatter.get("disable-model-invocation")),
+    userInvocable: invocable == null ? true : frontmatterParser.parseBooleanFrontmatter(invocable),
+    hooks: null,
+    context: "",
+    agent: null,
+    effort: loadSkillsDir.parseEffortValue(frontmatter.get("effort")),
+    shell: frontmatterParser.parseShellFrontmatter(frontmatter.get("shell")),
+    source: "extension",
+    loadedFrom: "extension",
+    skillRoot: skill ? skillDir : "",
+    markdown: body,
+    pathFilters: [],
+    extensionName: ext.entry.id,
+  }
+}
+
+function getExtensionSkills(): loadSkillsDir.Skill[] uses files, shell {
+  let out: loadSkillsDir.Skill[] = []
+  for (const ext of activeExtensions.activeFor("skills")) {
+    for (const skill of ext.resolution.skills) {
+      out.push(buildSkill(ext, skill.name, skill.body, skill.frontmatter, true, skill.dir))
+    }
+  }
+  return out
+}
+
+function getExtensionCommands(): loadSkillsDir.Skill[] uses files, shell {
+  let out: loadSkillsDir.Skill[] = []
+  for (const ext of activeExtensions.activeFor("skills")) {
+    for (const command of ext.resolution.commands) {
+      out.push(buildSkill(ext, command.name, command.body, command.frontmatter, false, ""))
+    }
+  }
+  return out
+}
+
+function activeById(id: string): activeExtensions.ActiveExtension | null {
+  return activeExtensions.activeFor("skills").find(ext => ext.entry.id == id)
+}
+
+function extensionPrompt(skill: loadSkillsDir.Skill, args: string, use: tool.Use): string uses files, shell, screen, network, clock, random, secrets fails promptShellExecution.MalformedCommand {
+  let text = skill.skillRoot != "" ? prompts.baseDirLine(skill.skillRoot) + skill.markdown : skill.markdown
+  text = argumentSubstitution.substituteArguments(text, args, true, skill.argNames)
+  const ext = activeById(skill.extensionName)
+  if (ext != null) {
+    text = extensionOptions.substituteRootAndData(text, ext.root, ext.entry.id)
+    text = extensionOptions.substituteOptionsInContent(text, ext.options, extensionManifest.entries(extensionManifest.needsOf(ext.manifest).get("options")))
+  }
+  if (skill.skillRoot != "") {
+    text = text.split("${MERCURY_SKILL_DIR}").join(skill.skillRoot.split("\\").join("/"))
+  }
+  text = text.split("${MERCURY_SESSION_ID}").join(processState.getSessionId())
+  return promptShellExecution.executeShellCommandsInPrompt(text, use)
+}

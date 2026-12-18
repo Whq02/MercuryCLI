@@ -26,6 +26,9 @@ function runSessionStartHooks(reason: "new" | "resumed", sessionId: string, mode
   if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))) {
     return
   }
+  if (!hooksConfigSnapshot.managedHooksOnly()) {
+    activeExtensions.ensureExtensionsLoaded()
+  }
   let fields: Map<string, json.Value> = new Map()
   fields.set("reason", reason)
   fields.set("model", model)

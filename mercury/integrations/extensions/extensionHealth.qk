@@ -1,0 +1,119 @@
+type Health = { outcome: "loads" | "partial" | "broken", reasons: string[], notes: string[] }
+
+type HealthComputation = { health: Health, resolution: extensionContributions.Resolution | null }
+
+type HookFailure = { id: string, hook: string, count: int, last: string }
+
+let hookFailures: HookFailure[] = []
+
+door function recordHookFailure(extensionId: string, hookLabel: string, reason: string) {
+  let found = false
+  let kept: HookFailure[] = []
+  for (const failure of hookFailures) {
+    if (failure.id == extensionId && failure.hook == hookLabel) {
+      kept.push({ ...failure, count: failure.count + 1, last: reason })
+      found = true
+    } else {
+      kept.push(failure)
+    }
+  }
+  if (!found) {
+    kept.push({ id: extensionId, hook: hookLabel, count: 1, last: reason })
+  }
+  hookFailures = kept
+}
+
+door function hookFailuresFor(extensionId: string): HookFailure[] {
+  return hookFailures.filter(failure => failure.id == extensionId)
+}
+
+function versionParts(version: string): int[] {
+  let text = version.startsWith("v") ? version.slice(1) : version
+  text = text.split("-")[0]
+  return text.split(".").map(part => int(part) ?? 0)
+}
+
+function compareVersions(a: string, b: string): int {
+  const pa = versionParts(a)
+  const pb = versionParts(b)
+  const most = pa.length > pb.length ? pa.length : pb.length
+  for (let i = 0; i < most; i += 1) {
+    const da = i < pa.length ? pa[i] : 0
+    const db = i < pb.length ? pb[i] : 0
+    if (da != db) {
+      return da < db ? -1 : 1
+    }
+  }
+  return 0
+}
+
+function versionFloorUnmet(floor: string): string | null {
+  if (floor == "") {
+    return null
+  }
+  const wanted = (floor.startsWith(">=") ? floor.slice(2) : floor).trim()
+  if (compareVersions(product.MERCURY_VERSION, wanted) < 0) {
+    return `needs Mercury \u{2265} ${wanted} (this is ${product.MERCURY_VERSION})`
+  }
+  return null
+}
+
+function broken(reason: string, notes: string[]): HealthComputation {
+  return { health: { outcome: "broken", reasons: [reason], notes }, resolution: null }
+}
+
+function computeHealth(entry: extensionRoster.RosterEntry): HealthComputation uses files, shell {
+  let reasons: string[] = []
+  let notes: string[] = []
+  const root = entry.root
+  const record = entry.record
+  if (root == null || !extensionRoster.exists(root)) {
+    return broken(record != null ? `folder missing: ${extensionRecords.textOr(record, "path")}` : "folder missing", notes)
+  }
+  const manifest = entry.manifest
+  if (manifest == null) {
+    const first = entry.manifestErrors.length > 0 ? entry.manifestErrors[0] : "manifest invalid"
+    if (first == extensionManifest.RESERVED_MODULE_REASON) {
+      return broken(first, notes)
+    }
+    return broken(first == "manifest missing" ? "manifest missing" : `manifest invalid: ${first}`, notes)
+  }
+  if (record != null && entry.home == "installed") {
+    const version = extensionManifest.textOf(manifest, "version")
+    const name = extensionManifest.textOf(manifest, "name")
+    if (extensionRecords.textOr(record, "version") != version) {
+      return broken(`record says ${extensionRecords.textOr(record, "version")}, copy says ${version}`, notes)
+    }
+    if (extensionRecords.textOr(record, "name") != name) {
+      return broken(`record says ${extensionRecords.textOr(record, "name")}, copy says ${name}`, notes)
+    }
+    if (extensionTree.hashTree(root) != extensionRecords.textOr(record, "contentHash")) {
+      return broken("changed since install (the copy no longer matches the installed record)", notes)
+    }
+  }
+  const floor = versionFloorUnmet(extensionManifest.textOf(manifest, "mercury"))
+  if (floor != null) {
+    return broken(floor, notes)
+  }
+  const schema = extensionManifest.entries(extensionManifest.needsOf(manifest).get("options"))
+  const resolution = extensionContributions.resolveContributions(manifest, root, entry.id, schema, entry.home == "bundled" ? bundledExtensions.shippedFilesOf(entry.name) : null)
+  reasons = reasons.concat(resolution.defects)
+  notes = notes.concat(resolution.notes)
+  for (const failure of hookFailuresFor(entry.id)) {
+    reasons.push(`hook ${failure.hook}: ${failure.count} failure${failure.count == 1 ? "" : "s"} this session \u{b7} last: ${failure.last}`)
+  }
+  return { health: { outcome: reasons.length == 0 ? "loads" : "partial", reasons, notes }, resolution }
+}
+
+function healthGlyph(outcome: string): string {
+  return outcome == "loads" ? "\u{25cf}" : outcome == "partial" ? "\u{25d1}" : "\u{2715}"
+}
+
+function healthWord(outcome: string): string {
+  return outcome == "loads" ? "on" : outcome == "partial" ? "partial" : "broken"
+}
+
+function healthLine(health: Health): string {
+  const head = `${healthGlyph(health.outcome)} ${healthWord(health.outcome)}`
+  return health.reasons.length > 0 ? `${head} \u{b7} ${health.reasons[0]}` : head
+}
