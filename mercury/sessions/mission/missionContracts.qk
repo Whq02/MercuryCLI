@@ -1,0 +1,38 @@
+const MISSION_SCHEMA = 1
+const MISSION_MEMORY_CAP = 6
+const MISSION_EXECUTION_CAP = 12
+
+type MissionGoal = { source: "run-objective" | "mission-card" | "none", text: string | null }
+
+type MissionCardView = { sessionId: string, goal: string, state: string, nextStep: string | null, iterations: int, updatedAt: string }
+
+type MissionFingerprint = { available: bool, workspace: string, treeDigest: string | null, headSha: string | null, branch: string | null, changedCount: int, provenance: string | null }
+
+type MissionMemoryRef = { refId: string, status: string, why: string }
+
+type MissionPolicy = { model: string | null, source: "session-model" }
+
+type MissionExecutionRef = { kind: string, id: string, state: string }
+
+type MissionEvidenceRef = { treeDigest: string | null, available: bool }
+
+type MissionOutcome = { state: "accepted" | "failed" | "cancelled" | "completed", at: int }
+
+type MissionView = {
+  schema: int,
+  missionId: string,
+  workspace: string,
+  goal: MissionGoal,
+  fingerprint: MissionFingerprint,
+  card: MissionCardView | null,
+  memory: MissionMemoryRef[],
+  policy: MissionPolicy,
+  executions: MissionExecutionRef[],
+  evidence: MissionEvidenceRef,
+  outcome: MissionOutcome | null,
+  generatedAtMs: int,
+}
+
+function missionEnabled(): bool uses shell {
+  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_MISSION"))
+}

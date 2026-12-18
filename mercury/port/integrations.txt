@@ -217,7 +217,7 @@ src/integrations/resources/adapters/execution.ts -> mercury/integrations/resourc
 src/integrations/resources/adapters/git.ts -> mercury/integrations/resources/adapters/gitAdapter.qk (paths a permission rule denies reading are left out of tree and conflict lists by the session's permission rules)
 src/integrations/resources/adapters/ide.ts -> mercury/integrations/resources/adapters/ideAdapter.qk (stub: fails NotYet naming what it waits for)
 src/integrations/resources/adapters/journey.ts -> mercury/integrations/resources/adapters/journeyAdapter.qk
-src/integrations/resources/adapters/mission.ts -> mercury/integrations/resources/adapters/missionAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/mission.ts -> mercury/integrations/resources/adapters/missionAdapter.qk
 src/integrations/resources/adapters/models.ts -> mercury/integrations/resources/adapters/modelsAdapter.qk (stub: fails NotYet naming what it waits for)
 src/integrations/resources/adapters/owner.ts -> mercury/integrations/resources/adapters/ownerAdapter.qk
 src/integrations/resources/adapters/project.ts -> mercury/integrations/resources/adapters/projectAdapter.qk (stub: fails NotYet naming what it waits for)
