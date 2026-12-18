@@ -275,3 +275,4 @@ src/models/roads/catalogueGate.ts -> mercury/models/roads/catalogueGate.qk
 src/models/roads/catalogueOnDemand.ts -> mercury/models/roads/catalogueOnDemand.qk (NotYet inside: a family whose catalogue is not a laneRoads line yet)
 src/models/roads/modelRegistry.ts -> mercury/models/roads/modelRegistry.qk (the providers half; resolve/listAvailable ride modelOptions)
 src/models/roads/providerAdapter.ts -> skipped (26 adapters folded into laneRoads.qk and modelRegistry.qk)
+src/models/roads/signInRefusal.ts -> mercury/models/roads/signInRefusal.qk
