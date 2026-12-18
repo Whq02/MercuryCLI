@@ -153,7 +153,7 @@ src/platform/git/spawnArgs.ts -> mercury/platform/git/spawnArgs.qk
 src/platform/git/worktrees.ts -> mercury/platform/git/worktrees.qk
 src/platform/git/detectRepository.ts -> mercury/platform/git/detectRepository.qk
 src/platform/git/ghPrStatus.ts -> mercury/platform/git/ghPrStatus.qk
-src/platform/host-os/paths.ts -> mercury/platform/host-os/hostPaths.qk (foldDriveCase, documentPath, documentUri and their URL helpers, foldCaseInsensitivePath, the path case and tilde helpers, the shell and Windows spellings; the rest come with their callers)
+src/platform/host-os/paths.ts -> mercury/platform/host-os/hostPaths.qk (foldDriveCase, documentPath, documentUri and their URL helpers, foldCaseInsensitivePath, the path case and tilde helpers, the shell and Windows spellings, localAppDataFolders; the rest come with their callers)
 src/platform/host-os/processes.ts -> mercury/platform/host-os/processes.qk
 src/platform/processes/availableCores.ts -> mercury/platform/processes/availableCores.qk
 src/platform/processes/processLiveness.ts -> mercury/platform/processes/processLiveness.qk
@@ -446,3 +446,4 @@ src/platform/environment/envProbes.ts -> not needed: its reader, the bug report,
 src/platform/host-os/host.ts -> not needed: files.system() is the system the binary was built for, which rememberedPlatform spells in node's words
 src/platform/host-os/publishTemp.ts -> missing: on Windows a 0o600 file is not made owner-only (today's ownerFileCreate); files.writeNew(path, text, 0o600) does it on macOS and Linux, and m-library has the Windows half
 src/platform/settings/readOnce.ts -> missing: withFrozenSettings holds one read of every settings source and the environment for a cloud command's whole run; it comes with commands/cloud, its one caller
+src/platform/archive/zip.ts -> mercury/platform/archive/zip.qk
