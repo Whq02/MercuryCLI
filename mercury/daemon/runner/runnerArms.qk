@@ -101,21 +101,15 @@ function leave(): json.Value uses files, shell, screen, network, clock, random, 
 }
 
 function quiesce(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
-  const action = wirecore.text(params, "action")
-  const token = wirecore.text(params, "token")
-  const live = runnerPorts.state()
-  if (action == "prepare") {
-    if (live.inFlight || live.queue.length > 0) {
-      const refusal = wireErrors.refused("the session is busy", "quiesce", new Map())
-      fail refusal
-    }
-    return { kind: "map", map: { token: str(token), phase: str("prepared") } }
+  const answer = runnerQuiescence.request({ subtype: "quiesce", action: wirecore.text(params, "action"), token: wirecore.text(params, "token") }, () => parkRefusal.runnerParkRefusal(), () => {})
+  if (!answer.ok) {
+    const refusal = wireErrors.refused(answer.reason, "quiesce", new Map())
+    fail refusal
   }
-  if (action == "commit") {
-    runnerPorts.closeInput()
-    return { kind: "map", map: { token: str(token), phase: str("committed") } }
+  if (answer.phase == "committed") {
+    runnerPorts.endWith(0)
   }
-  return { kind: "map", map: { token: str(token), phase: str("cancelled") } }
+  return { kind: "map", map: { token: str(answer.token), phase: str(answer.phase) } }
 }
 
 function arm(method: string, asked: peer.Asked): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {

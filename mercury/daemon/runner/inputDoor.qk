@@ -27,6 +27,7 @@ function contentText(parts: dialog.Part[]): string {
 
 function accepted(ok: bool): json.Value {
   if (ok) {
+    runnerQuiescence.invalidate()
     return { kind: "map", map: { accepted: { kind: "bool", bool: true } } }
   }
   return { kind: "map", map: { accepted: { kind: "bool", bool: false }, reason: { kind: "string", string: "duplicate" } } }

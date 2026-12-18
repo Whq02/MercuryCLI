@@ -6,6 +6,7 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
     if (next == null) {
       const live = runnerPorts.state()
       if (live.exitCode >= 0) {
+        clock.sleep(50)
         structuredIO.flush(p)
         return live.exitCode
       }

@@ -1,0 +1,17 @@
+function runnerParkRefusal(): string | null uses files, shell, clock {
+  const live = runnerPorts.state()
+  if (live.inFlight) {
+    return "a turn is running"
+  }
+  if (live.queue.length > 0) {
+    return "a prompt is queued"
+  }
+  let busy = shellTaskState.owned("").length
+  for (const seat of crew.seated()) {
+    busy += shellTaskState.owned(seat.name).length + (seat.state == "running" ? 1 : 0)
+  }
+  if (busy > 0) {
+    return `${busy} background task(s) still running`
+  }
+  return runnerCapabilityCensus.capabilityHoldWords(runnerCapabilityCensus.runnerCapabilityHolds(peer.pendingCount(live.peer)))
+}

@@ -79,3 +79,6 @@ src/daemon/runner-link/headlessRun.ts -> mercury/daemon/runner-link/headlessRun.
 src/daemon/runner-link/runnerConnection.ts -> mercury/daemon/runner-link/runnerConnection.qk
 src/daemon/run/restart.ts -> mercury/daemon/run/restart.qk (missing: another installed build, waits for platform/update-channel)
 src/daemon/switchboard/backgroundLaunch.ts -> mercury/daemon/switchboard/backgroundLaunch.qk
+src/daemon/runner-link/runnerQuiescence.ts -> mercury/daemon/runner-link/runnerQuiescence.qk
+src/daemon/runner-link/runnerCapabilityCensus.ts -> mercury/daemon/runner-link/runnerCapabilityCensus.qk (missing: live debug sessions, waiting on dapClient.liveDapSessionCount; eval kernels and waiting crewmates join when those are ported)
+src/daemon/runner/parkRefusal.ts -> mercury/daemon/runner/parkRefusal.qk

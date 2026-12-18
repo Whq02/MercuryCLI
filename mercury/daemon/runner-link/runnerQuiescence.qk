@@ -1,0 +1,332 @@
+type QuiescenceRequest = { subtype: "quiesce", action: string, token: string }
+
+type QuiescenceAnswer = { ok: bool, token: string, phase: "prepared" | "committed" | "cancelled" | "", reason: string }
+
+type Preparation = { token: string, revision: int, ready: bool }
+
+type Quiescence = { preparation: Preparation | null, revision: int, committedToken: string | null }
+
+type RetirementResult = { outcome: "parked" | "refused", reason: string, fenced: bool }
+
+type FencePhase = "open" | "preparing" | "committing" | "exited"
+
+type Fence = { cancelled: bool, phase: FencePhase, pending: bool, result: RetirementResult | null, token: string | null }
+
+type FenceEffects = {
+  request: ((request: QuiescenceRequest) => QuiescenceAnswer uses files, shell, screen, network, clock, random, secrets fails peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError),
+  refusal: (() => string | null uses files, shell, screen, network, clock, random, secrets),
+  persistIntent: ((token: string) => void uses files, shell, screen, network, clock, random, secrets fails FileError),
+  clearIntent: ((token: string) => void uses files, shell, screen, network, clock, random, secrets),
+  expectExit: ((expected: bool) => void uses files, shell, screen, network, clock, random, secrets),
+  observeExit: (() => bool uses files, shell, screen, network, clock, random, secrets),
+  persistParked: ((token: string) => void uses files, shell, screen, network, clock, random, secrets),
+}
+
+let runner: Quiescence = { preparation: null, revision: 0, committedToken: null }
+let fences: Map<string, Fence> = new Map()
+
+function tokenShaped(token: string): bool {
+  if (token.length < 16 || token.length > 128) {
+    return false
+  }
+  for (let i = 0; i < token.length; i += 1) {
+    const c = token[i]
+    if (!((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "_" || c == "-")) {
+      return false
+    }
+  }
+  return true
+}
+
+function durableRefusal(lead: string, why: string) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(`[quiesce] ${lead}: ${why}`, "warn")
+}
+
+function answered(token: string, phase: "prepared" | "committed" | "cancelled"): QuiescenceAnswer {
+  return { ok: true, token, phase, reason: "" }
+}
+
+function refusedAnswer(token: string, reason: string): QuiescenceAnswer {
+  return { ok: false, token, phase: "", reason }
+}
+
+door function quiescence(): Quiescence {
+  return runner
+}
+
+door function committed(): bool {
+  return runner.committedToken != null
+}
+
+door function invalidate(): bool {
+  if (runner.committedToken != null) {
+    return false
+  }
+  runner.revision += 1
+  runner.preparation = null
+  return true
+}
+
+door function prepareFor(token: string): bool {
+  if (runner.preparation != null) {
+    return false
+  }
+  runner.preparation = { token, revision: runner.revision, ready: false }
+  return true
+}
+
+door function current(prep: Preparation): bool {
+  const now = runner.preparation
+  return now != null && now.token == prep.token && now.revision == prep.revision && runner.revision == prep.revision
+}
+
+door function markReady(prep: Preparation) {
+  runner.preparation = { token: prep.token, revision: prep.revision, ready: true }
+}
+
+door function commitWith(token: string) {
+  runner.committedToken = token
+  runner.preparation = null
+}
+
+function request(request: QuiescenceRequest, refusal: (() => string | null uses files, shell, screen, network, clock, random, secrets), flush: (() => void uses files, shell, screen, network, clock, random, secrets fails FileError)): QuiescenceAnswer uses files, shell, screen, network, clock, random, secrets {
+  const token = request.token
+  const action = request.action
+  if (!tokenShaped(token)) {
+    return refusedAnswer(token, "invalid preparation token")
+  }
+  const seen = quiescence()
+  const committedToken = seen.committedToken
+  if (committedToken != null) {
+    return token == committedToken && action == "commit" ? answered(token, "committed") : refusedAnswer(token, "retirement already committed")
+  }
+  if (action == "cancel") {
+    const outstanding = seen.preparation
+    if (outstanding != null && outstanding.token != token) {
+      return refusedAnswer(token, "preparation token changed")
+    }
+    invalidate()
+    return answered(token, "cancelled")
+  }
+  if (action != "prepare" && action != "commit") {
+    return refusedAnswer(token, "unknown quiescence action")
+  }
+  if (action == "prepare" && !prepareFor(token)) {
+    return refusedAnswer(token, "another preparation is outstanding")
+  }
+  const prep = quiescence().preparation
+  if (prep == null || prep.token != token || (action == "commit" && !prep.ready)) {
+    return refusedAnswer(token, "preparation is absent or invalidated")
+  }
+  const before = refusal()
+  if (before != null) {
+    if (current(prep)) {
+      invalidate()
+    }
+    return refusedAnswer(token, before)
+  }
+  try {
+    flush()
+  } catch (e: FileError) {
+    if (current(prep)) {
+      invalidate()
+    }
+    durableRefusal("durable state unavailable", `${e.path} could not be written`)
+    return refusedAnswer(token, "its record could not be saved")
+  }
+  if (!current(prep)) {
+    return refusedAnswer(token, "new activity invalidated preparation")
+  }
+  const after = refusal()
+  if (after != null) {
+    invalidate()
+    return refusedAnswer(token, after)
+  }
+  if (action == "prepare") {
+    markReady(prep)
+    return answered(token, "prepared")
+  }
+  commitWith(token)
+  return answered(token, "committed")
+}
+
+function openFence(): Fence {
+  return { cancelled: false, phase: "open", pending: false, result: null, token: null }
+}
+
+door function fenceOf(short: string): Fence {
+  return fences.get(short) ?? openFence()
+}
+
+door function putFence(short: string, f: Fence) {
+  fences.set(short, f)
+}
+
+door function dropFence(short: string) {
+  fences.delete(short)
+}
+
+function isFenced(f: Fence): bool {
+  return f.phase == "preparing" || f.phase == "committing"
+}
+
+function fenced(short: string): bool {
+  return isFenced(fenceOf(short))
+}
+
+function waitPending(short: string): RetirementResult uses clock {
+  while (true) {
+    const f = fenceOf(short)
+    if (!f.pending) {
+      return f.result ?? { outcome: "refused", reason: "new demand", fenced: isFenced(f) }
+    }
+    clock.sleep(5)
+  }
+  return { outcome: "refused", reason: "new demand", fenced: false }
+}
+
+function demand(short: string): RetirementResult uses clock {
+  let f = fenceOf(short)
+  if (f.phase == "preparing") {
+    f.cancelled = true
+    putFence(short, f)
+  }
+  if (f.pending) {
+    return waitPending(short)
+  }
+  if (f.phase == "exited") {
+    return { outcome: "parked", reason: "", fenced: false }
+  }
+  return { outcome: "refused", reason: isFenced(f) ? "retirement awaits confirmed exit or cancellation" : "new demand", fenced: isFenced(f) }
+}
+
+function settled(short: string, result: RetirementResult): RetirementResult {
+  let f = fenceOf(short)
+  f.pending = false
+  f.result = result
+  putFence(short, f)
+  return result
+}
+
+function retire(short: string, token: string, effects: FenceEffects): RetirementResult uses files, shell, screen, network, clock, random, secrets {
+  const f = fenceOf(short)
+  if (f.pending) {
+    return waitPending(short)
+  }
+  if (f.phase != "open") {
+    return demand(short)
+  }
+  putFence(short, { cancelled: false, phase: "preparing", pending: true, result: null, token })
+  return settled(short, run(short, token, effects))
+}
+
+function standDown(short: string, effects: FenceEffects): string | null uses files, shell, screen, network, clock, random, secrets {
+  return fenceOf(short).cancelled ? "new demand cancelled retirement" : effects.refusal()
+}
+
+function cancel(short: string, token: string, reason: string, effects: FenceEffects): RetirementResult uses files, shell, screen, network, clock, random, secrets {
+  const commitSent = fenceOf(short).phase == "committing"
+  let confirmed = false
+  try {
+    const answer = effects.request({ subtype: "quiesce", action: "cancel", token })
+    confirmed = answer.ok && answer.token == token && answer.phase == "cancelled"
+  } catch (e: peer.PeerClosed) {
+    confirmed = false
+  } catch (e: peer.PeerDeadline) {
+    confirmed = false
+  } catch (e: wireErrors.RpcError) {
+    confirmed = false
+  }
+  if (confirmed || !commitSent) {
+    effects.clearIntent(token)
+    effects.expectExit(false)
+    let f = fenceOf(short)
+    f.phase = "open"
+    f.token = null
+    putFence(short, f)
+  }
+  return { outcome: "refused", reason, fenced: isFenced(fenceOf(short)) }
+}
+
+function finish(short: string, token: string, effects: FenceEffects): RetirementResult uses files, shell, screen, network, clock, random, secrets {
+  if (!effects.observeExit()) {
+    return { outcome: "refused", reason: "retirement awaits observed process exit", fenced: true }
+  }
+  effects.persistParked(token)
+  let f = fenceOf(short)
+  f.phase = "exited"
+  f.token = null
+  putFence(short, f)
+  return { outcome: "parked", reason: "", fenced: false }
+}
+
+function reconcileExit(short: string, effects: FenceEffects): RetirementResult uses files, shell, screen, network, clock, random, secrets {
+  const f = fenceOf(short)
+  if (f.pending) {
+    return waitPending(short)
+  }
+  const token = f.token
+  if (f.phase != "committing" || token == null) {
+    return demand(short)
+  }
+  let held = f
+  held.pending = true
+  putFence(short, held)
+  return settled(short, finish(short, token, effects))
+}
+
+function run(short: string, token: string, effects: FenceEffects): RetirementResult uses files, shell, screen, network, clock, random, secrets {
+  const first = effects.refusal()
+  if (first != null) {
+    let f = fenceOf(short)
+    f.phase = "open"
+    f.token = null
+    putFence(short, f)
+    return { outcome: "refused", reason: first, fenced: false }
+  }
+  let prepared: QuiescenceAnswer = refusedAnswer(token, "")
+  try {
+    prepared = effects.request({ subtype: "quiesce", action: "prepare", token })
+  } catch (e: peer.PeerClosed) {
+    return cancel(short, token, `retirement not confirmed: ${e.method}: the peer closed (${e.reason})`, effects)
+  } catch (e: peer.PeerDeadline) {
+    return cancel(short, token, `retirement not confirmed: ${e.method}: no answer within ${e.deadlineMs} ms`, effects)
+  } catch (e: wireErrors.RpcError) {
+    return cancel(short, token, `retirement not confirmed: ${e.message}`, effects)
+  }
+  if (!prepared.ok || prepared.token != token || prepared.phase != "prepared") {
+    return cancel(short, token, prepared.ok ? "runner did not prepare this token" : prepared.reason, effects)
+  }
+  const changed = standDown(short, effects)
+  if (changed != null) {
+    return cancel(short, token, changed, effects)
+  }
+  try {
+    effects.persistIntent(token)
+  } catch (e: FileError) {
+    durableRefusal("retirement not confirmed", `${e.path} could not be written`)
+    return cancel(short, token, "its record could not be saved", effects)
+  }
+  const changedSince = standDown(short, effects)
+  if (changedSince != null) {
+    return cancel(short, token, changedSince, effects)
+  }
+  let f = fenceOf(short)
+  f.phase = "committing"
+  putFence(short, f)
+  effects.expectExit(true)
+  let committedAnswer: QuiescenceAnswer = refusedAnswer(token, "")
+  try {
+    committedAnswer = effects.request({ subtype: "quiesce", action: "commit", token })
+  } catch (e: peer.PeerClosed) {
+    return cancel(short, token, `retirement not confirmed: ${e.method}: the peer closed (${e.reason})`, effects)
+  } catch (e: peer.PeerDeadline) {
+    return cancel(short, token, `retirement not confirmed: ${e.method}: no answer within ${e.deadlineMs} ms`, effects)
+  } catch (e: wireErrors.RpcError) {
+    return cancel(short, token, `retirement not confirmed: ${e.message}`, effects)
+  }
+  if (!committedAnswer.ok || committedAnswer.token != token || committedAnswer.phase != "committed") {
+    return cancel(short, token, committedAnswer.ok ? "runner did not commit this token" : committedAnswer.reason, effects)
+  }
+  return finish(short, token, effects)
+}
