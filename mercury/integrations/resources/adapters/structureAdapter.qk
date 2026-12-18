@@ -1,5 +1,100 @@
-const ADAPTER: resourceContracts.ResourceAdapter = { kind: "structure", describe: prompts.RESOURCE_STRUCTURE_DESCRIBE, resolve: (ref, _ctx) => waiting(ref) }
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "structure", describe: prompts.RESOURCE_STRUCTURE_DESCRIBE, resolve }
 
-function waiting(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult fails resourceContracts.NotYet {
-  fail resourceContracts.NotYet { asked: `${ref.canonical}: not built yet \u{2014} waits for tools/engines/structure/contracts` }
+function listed(owner: string): resourceContracts.ResourceChild[] {
+  let children: resourceContracts.ResourceChild[] = []
+  for (const q of structureStore.listQueries(owner)) {
+    const name = q.query.name ?? ""
+    children.push({ ref: `mercury://structure/query/${q.id}`, title: q.id, summary: `${q.query.select ?? "undefined"}${name != "" ? ` '${name}'` : ""} \u{2014} ${q.matches.length} match(es)` })
+  }
+  for (const p of structureStore.listPreviews(owner)) {
+    children.push({ ref: `mercury://structure/preview/${p.id}`, title: p.id, summary: `[${p.state}] ${p.transform.action} \u{b7} ${p.matchCount} match(es) \u{b7} ${p.files.length} file(s)` })
+  }
+  return children
+}
+
+function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, random {
+  if (!structureContracts.structureEnabled()) {
+    return resourceContracts.missing("unavailable", "the structural plane is disabled (MERCURY_STRUCTURE=0)")
+  }
+  const owner = receiptAdapter.ownerOf(ctx)
+  const slash = ref.id.indexOf("/")
+  const sub = slash < 0 ? ref.id : ref.id.slice(0, slash)
+  const id = slash < 0 ? "" : ref.id.slice(slash + 1)
+  if (sub == "") {
+    const children = listed(owner)
+    return resourceContracts.found({ ref: "mercury://structure", kind: "structure", title: "structural plane", summary: `${children.length} recorded object(s) this conversation`, mutable: true, children })
+  }
+  if (sub == "query") {
+    const q = structureStore.getQuery(owner, id)
+    if (q == null) {
+      if (structureStore.structureIdExpired(owner, id)) {
+        return resourceContracts.missing("expired", `query '${id}' fell off the bounded ring (16 kept) \u{2014} re-run the query`)
+      }
+      return resourceContracts.missing("absent", `no query '${id}' in this conversation`)
+    }
+    let matches: json.Value[] = []
+    for (const m of q.matches) {
+      let row: Map<string, json.Value> = new Map()
+      row.set("id", m.id)
+      row.set("file", m.file)
+      row.set("range", wirecore.parse(json.stringify(m.range)))
+      row.set("kind", m.kind)
+      row.set("context", m.context)
+      matches.push({ kind: "map", map: row })
+    }
+    let structured: Map<string, json.Value> = new Map()
+    structured.set("query", wirecore.parse(structureQuery.queryJson(q.query)))
+    structured.set("matches", { kind: "list", list: matches })
+    structured.set("parseFailures", wirecore.parse(json.stringify(q.parseFailures)))
+    structured.set("truncated", q.truncated)
+    return resourceContracts.found({ ref: `mercury://structure/query/${q.id}`, kind: "structure", title: q.id, summary: `${q.matches.length} match(es) \u{b7} ${q.parsed} parsed of ${q.scanned} scanned${q.truncated ? " \u{b7} TRUNCATED" : ""}`, mutable: false, structured: { kind: "map", map: structured } })
+  }
+  if (sub == "preview") {
+    const p = structureStore.getPreview(owner, id)
+    if (p == null) {
+      if (structureStore.structureIdExpired(owner, id)) {
+        return resourceContracts.missing("expired", `preview '${id}' fell off the bounded ring (16 kept) \u{2014} re-preview`)
+      }
+      return resourceContracts.missing("absent", `no preview '${id}' in this conversation`)
+    }
+    let rows: json.Value[] = []
+    for (const f of p.files) {
+      let row: Map<string, json.Value> = new Map()
+      row.set("file", f.file)
+      row.set("edits", f.edits.length)
+      row.set("before", wirecore.parse(json.stringify(f.before)))
+      row.set("after", wirecore.parse(json.stringify(f.after)))
+      row.set("anchor", f.anchor)
+      row.set("changedLines", f.changedLines)
+      rows.push({ kind: "map", map: row })
+    }
+    let structured: Map<string, json.Value> = new Map()
+    structured.set("state", p.state)
+    structured.set("queryId", p.queryId)
+    structured.set("transform", wirecore.parse(structureTransform.transformJson(p.transform)))
+    structured.set("files", { kind: "list", list: rows })
+    structured.set("diagnosticsPlanned", wirecore.parse(json.stringify(p.diagnosticsPlanned)))
+    const note = p.note
+    if (note != null) {
+      structured.set("note", note)
+    }
+    const changedPaths = p.changedPaths
+    if (changedPaths != null) {
+      structured.set("changedPaths", wirecore.parse(json.stringify(changedPaths)))
+    }
+    const receiptRef = p.receiptRef
+    if (receiptRef != null) {
+      structured.set("receiptRef", receiptRef)
+    }
+    const transactionRef = p.transactionRef
+    if (transactionRef != null) {
+      structured.set("transactionRef", transactionRef)
+    }
+    const evidenceRefs = p.evidenceRefs
+    if (evidenceRefs != null) {
+      structured.set("evidenceRefs", wirecore.parse(json.stringify(evidenceRefs)))
+    }
+    return resourceContracts.found({ ref: `mercury://structure/preview/${p.id}`, kind: "structure", title: `${p.id} [${p.state}]`, summary: `${p.transform.action} \u{b7} ${p.matchCount} match(es) \u{b7} ${p.files.length} file(s) \u{b7} ~${p.totalChangedLines} changed line(s)`, mutable: p.state == "proposed", structured: { kind: "map", map: structured } })
+  }
+  return resourceContracts.missing("absent", `unknown structure sub-resource '${sub}' \u{2014} use query/<id> or preview/<id>`)
 }

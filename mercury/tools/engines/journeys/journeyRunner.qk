@@ -324,6 +324,31 @@ function stepValue(step: journeyContracts.JourneyStep, ctx: StepContext): StepOu
   return { ok: true, detail: `json ${path} = '${equals}'` }
 }
 
+function stepDiagnostic(step: journeyContracts.JourneyStep, ctx: StepContext): StepOut uses files {
+  const named = step.files ?? []
+  if (named.length == 0) {
+    return { ok: false, detail: "no file was named, so nothing was checked" }
+  }
+  let problems: string[] = []
+  for (const rel of named) {
+    const full = joinPath(ctx.root, rel)
+    const text = files.read(full) catch {
+      problems.push(`${rel}: absent`)
+      continue
+    }
+    const errors = structureQuery.parseErrorsOf(full, text) catch (e: grammarFacility.Unavailable) {
+      return { ok: false, detail: e.note }
+    }
+    if (errors.length > 0) {
+      problems.push(`${rel}: ${errors[0]}`)
+    }
+  }
+  if (problems.length > 0) {
+    return { ok: false, detail: `parse diagnostics in ${problems.length} of ${named.length} file(s): ${problems.slice(0, 20).join(" \u{b7} ")}${problems.length > 20 ? ` \u{b7} and ${problems.length - 20} more` : ""}` }
+  }
+  return { ok: true, detail: `parse diagnostics clean on ${named.length} file(s) (semantic diagnostics ride the LSP owner)` }
+}
+
 function runStep(step: journeyContracts.JourneyStep, mut ctx: StepContext): StepOut uses files, shell, network, clock, random {
   switch (step.kind) {
     case "service.start": {
@@ -360,7 +385,7 @@ function runStep(step: journeyContracts.JourneyStep, mut ctx: StepContext): Step
     case "log.match":
       return stepLog(step, ctx)
     case "diagnostic.check":
-      return { ok: false, detail: "not built yet — waits for tools/engines/structure/tsFacility (the TypeScript parse the diagnostics come from)" }
+      return stepDiagnostic(step, ctx)
     case "value.assert":
       return stepValue(step, ctx)
     case "service.stop": {

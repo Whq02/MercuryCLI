@@ -244,7 +244,7 @@ src/integrations/resources/adapters/receipt.ts -> mercury/integrations/resources
 src/integrations/resources/adapters/repo.ts -> mercury/integrations/resources/adapters/repoAdapter.qk (stub: fails NotYet naming what it waits for)
 src/integrations/resources/adapters/run.ts -> mercury/integrations/resources/adapters/runAdapter.qk (stub: fails NotYet naming what it waits for)
 src/integrations/resources/adapters/seat.ts -> mercury/integrations/resources/adapters/seatAdapter.qk (stub: fails NotYet naming what it waits for)
-src/integrations/resources/adapters/structure.ts -> mercury/integrations/resources/adapters/structureAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/structure.ts -> mercury/integrations/resources/adapters/structureAdapter.qk
 src/integrations/resources/adapters/test.ts -> mercury/integrations/resources/adapters/testAdapter.qk (stub: fails NotYet naming what it waits for)
 src/integrations/resources/adapters/transaction.ts -> mercury/integrations/resources/adapters/transactionAdapter.qk
 src/integrations/resources/adapters/transcript.ts -> mercury/integrations/resources/adapters/transcriptAdapter.qk (stub: fails NotYet naming what it waits for)

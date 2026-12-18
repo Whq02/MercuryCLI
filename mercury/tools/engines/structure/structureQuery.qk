@@ -26,6 +26,8 @@ type Plan = { parseError: string, located: Located[] }
 
 type Explained = { parseError: string, ancestry: string[] | null }
 
+type Opening = { parseError: string, opens: bool, start: int, end: int, startLine: int, endLine: int, kind: string }
+
 let grammarEngine: grammarFacility.LoadedEngine | null = null
 
 function matchesGlob(value: string, glob: string): bool {
@@ -597,6 +599,40 @@ function explainWith(mut engine: grammarFacility.LoadedEngine, fileName: string,
     return { parseError: "", ancestry: chain }
   }
   return { parseError: "", ancestry: null }
+}
+
+door function blockAt(fileName: string, text: string, line: int): Opening fails grammarFacility.Unavailable {
+  if (grammarEngine == null) {
+    grammarEngine = grammarFacility.loadGrammarEngine()
+  }
+  return blockWith(grammarEngine, fileName, text, line)
+}
+
+function blockWith(mut engine: grammarFacility.LoadedEngine, fileName: string, text: string, line: int): Opening fails grammarFacility.Unavailable {
+  const parsed = tsFacility.parseSource(engine, fileName, text)
+  let made: Opening = { parseError: parsed.parseErrors.length > 0 ? parsed.parseErrors[0] : "", opens: false, start: 0, end: 0, startLine: 0, endLine: 0, kind: "" }
+  if (made.parseError != "") {
+    return made
+  }
+  let stack = [0]
+  while (stack.length > 0) {
+    const i = stack[stack.length - 1]
+    stack.pop()
+    const s = seen(parsed.tree, i)
+    if (s != null) {
+      if (s.startRow + 1 == line) {
+        return { parseError: "", opens: true, start: s.start, end: s.end, startLine: s.startRow + 1, endLine: s.endRow + 1, kind: s.kind }
+      }
+      if (s.startRow + 1 > line) {
+        continue
+      }
+    }
+    const children = parsed.tree.nodes[i].children
+    for (let k = children.length - 1; k >= 0; k -= 1) {
+      stack.push(children[k])
+    }
+  }
+  return made
 }
 
 function queryJson(query: structureContracts.StructureQuery): string {
