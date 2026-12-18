@@ -168,7 +168,7 @@ function row(match: SearchMatch, query: string, here: bool, tokens: mercuryToken
 function MercuryContentSearch(s: State, columns: int, termRows: int, cockpit: bool, isCompact: bool): Drawn {
   const tokens = useMercuryTokens.tokens()
   const inner = isCompact ? max(1, columns) : max(1, columns - 4)
-  const typed = BaseTextInput.BaseTextInput(s.query.text, s.query.at, QUERY_WIDTH, 1, PLACEHOLDER, "", tokens.textPrimary, null, [], null)
+  const typed = BaseTextInput.BaseTextInput(s.query.text, s.query.at, QUERY_WIDTH, 1, PLACEHOLDER, "", tokens.textPrimary, true, null, [], null)
   const q = s.query.text.trim()
   const tooShort = q.length < MIN_QUERY
   const found = held(s)

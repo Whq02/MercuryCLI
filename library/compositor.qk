@@ -6,8 +6,6 @@ const LEAVE = "\x1b[?25h\x1b[?1049l"
 
 const HIDE = "\x1b[?25l"
 
-const SHOW = "\x1b[?25h"
-
 const CLEAR = "\x1b[2J"
 
 const HOLD = "\x1b[?2026h"
@@ -144,9 +142,9 @@ function draw(previous: Frame, next: Frame): string {
   if (body.length == 0 && previous.row == next.row && previous.column == next.column) {
     return ""
   }
-  const cursor = next.row < 0 ? "" : `\x1b[${next.row + 1};${next.column + 1}H${SHOW}`
+  const cursor = next.row < 0 ? "" : `\x1b[${next.row + 1};${next.column + 1}H`
   if (body.length == 0) {
-    return next.row < 0 ? HIDE : cursor
+    return cursor
   }
   return HOLD + HIDE + body.join("") + cursor + RELEASE
 }

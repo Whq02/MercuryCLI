@@ -8,6 +8,7 @@ function paint(mut s: chat.Screen, now: int) uses screen {
   }
   s.state.now = now
   critterSleep.observe(s.state.busy, now)
+  useBlink.observe(s.state.pointer.focused, now)
   oasisBg.syncPainted(useMercuryTokens.themeName())
   if (columns != s.state.columns) {
     let resizing = s.state
