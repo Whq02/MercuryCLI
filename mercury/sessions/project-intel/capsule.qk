@@ -1,0 +1,499 @@
+type CapsuleRole = "primary edit" | "test" | "import neighbour" | "active work" | "recent change" | "instruction" | "knowledge"
+
+type CapsuleItem = { ref: string, path: string, role: CapsuleRole, reason: string, tier: int, freshness: string, bodyPresent: bool }
+
+type Omitted = { count: int, reasons: string[] }
+
+type CapsuleCaps = { maxItems: int, maxBytes: int, omitted: Omitted }
+
+type ContextCapsule = { schema: int, workspace: string, generation: projectIntelContracts.SnapshotGeneration, task: string, goal: string | null, items: CapsuleItem[], caps: CapsuleCaps, digest: string, assembleMs: int }
+
+type CapsuleInput = {
+  workspace: string,
+  task: string,
+  goal: string | null,
+  activeTaskSubjects: string[],
+  zonePaths: string[],
+  recentFiles: string[],
+  pins: string[],
+  drops: string[],
+  maxItems: int | null,
+  maxBytes: int | null,
+  snapshotMaxStaleMs: int | null,
+  snapshotRead: projectIntelContracts.SnapshotRead | null,
+  snapshotGiven: bool,
+}
+
+type CodeScan = { files: string[], capped: bool }
+
+const DEFAULT_MAX_ITEMS = 12
+const DEFAULT_MAX_BYTES = 4096
+const IMPORT_SCAN_FILES = 8
+const IMPORT_SCAN_LINES = 60
+const SCAN_FILE_CAP = 400
+const RECENTLY_OBSERVED_REASON = "recently observed this session"
+const SKIPPED_FOLDERS = ["node_modules", "dist", "build", "out", "vendor", "venv", "__pycache__", "coverage"]
+
+const TEST_PATH_RE = regex.compile("(^|\\/)((tests?|__tests__|spec)\\/|test_[^/]+\\.py\$)|\\.(test|spec)\\.[a-z]+\$", "")
+const PATHISH_RE = regex.compile("[A-Za-z0-9_@./-]+", "")
+const WINDOWS_ABSOLUTE_RE = regex.compile("(?<![A-Za-z0-9_])[A-Za-z]:[\\\\/][A-Za-z0-9_@.~\\\\/-]*", "")
+const CODE_FILE = regex.compile("\\.(ts|tsx|js|jsx|mjs|cjs|py)\$", "")
+const SCRIPT_FILE = regex.compile("\\.[cm]?[jt]sx?\$", "")
+const SHORT_EXTENSION = regex.compile("\\.[a-z]{1,4}\$", "i")
+const SYMBOL = regex.compile("^[A-Za-z_][A-Za-z0-9_]*\$", "")
+const WORD = regex.compile("[A-Za-z_][A-Za-z0-9_]*", "")
+const DECLARED = regex.compile("^(?:export\\s+)?(?:default\\s+)?(?:declare\\s+)?(?:abstract\\s+)?(?:async\\s+)?(?:function\\*?|class|interface|type|enum|namespace|module|const|let|var)\\s+([A-Za-z_][A-Za-z0-9_]*)", "")
+const IMPORTED = regex.compile("from\\s+['\"]([^'\"]+)['\"]|require\\(\\s*['\"]([^'\"]+)['\"]\\s*\\)", "")
+const PY_IMPORTED = regex.compile("^from\\s+(\\.+)([A-Za-z_][A-Za-z0-9_.]*)?\\s+import\\s+([A-Za-z_][A-Za-z0-9_]*)", "m")
+const DOC_EXTENSION = regex.compile("\\.[a-z]+\$", "")
+const NOT_WORD = regex.compile("[^a-z0-9]+", "")
+
+function fileRef(path: string): string {
+  return `mercury://file/${path}`
+}
+
+function isTestPath(path: string): bool {
+  return regex.test(TEST_PATH_RE, path)
+}
+
+function toPosixSeparators(path: string): string uses files {
+  return files.system() == "windows" ? path.split("\\").join("/") : path
+}
+
+function standsInside(folder: string, path: string): bool uses files {
+  const style = filesPath.style()
+  const climb = paths.relative(style, folder, path)
+  return climb != null && climb != "" && climb != ".." && !climb.startsWith(style == "windows" ? "..\\" : "../") && !paths.isAbsolute(style, climb)
+}
+
+function relativeTo(workspace: string, path: string): string uses files {
+  return toPosixSeparators(paths.relative(filesPath.style(), workspace, path) ?? path)
+}
+
+function existsFile(workspace: string, rel: string): bool uses files {
+  try {
+    const root = files.realpath(workspace)
+    const target = files.realpath(paths.join(filesPath.style(), workspace, rel))
+    return standsInside(root, target) && files.stat(target).kind == "file"
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function joined(dir: string, tail: string): string {
+  const absolute = dir.startsWith("/")
+  let out: string[] = []
+  for (const segment of [...dir.split("/"), ...tail.split("/")]) {
+    if (segment == "" || segment == ".") {
+      continue
+    }
+    if (segment == "..") {
+      if (out.length > 0 && out[out.length - 1] != "..") {
+        out.pop()
+      } else if (!absolute) {
+        out.push("..")
+      }
+      continue
+    }
+    out.push(segment)
+  }
+  const body = out.join("/")
+  return absolute ? `/${body}` : body == "" ? "." : body
+}
+
+function folderOf(rel: string): string {
+  const cut = rel.lastIndexOf("/")
+  return cut < 0 ? "." : cut == 0 ? "/" : rel.slice(0, cut)
+}
+
+function nameOf(rel: string): string {
+  return rel.slice(rel.lastIndexOf("/") + 1)
+}
+
+function collectCodeFiles(workspace: string): CodeScan uses files {
+  let scan: CodeScan = { files: [], capped: false }
+  function walk(rel: string, depth: int) uses files {
+    if (depth > 5 || scan.capped) {
+      return
+    }
+    const entries = files.list(paths.join(filesPath.style(), workspace, rel)) catch {
+      return
+    }
+    for (const entry of entries.sorted((a, b) => tools.localeOrder(a.name, b.name))) {
+      if (scan.capped) {
+        return
+      }
+      if (entry.name.startsWith(".") && entry.name != ".github") {
+        continue
+      }
+      const child = rel != "" ? `${rel}/${entry.name}` : entry.name
+      if (entry.kind == "folder" && !SKIPPED_FOLDERS.includes(entry.name)) {
+        walk(child, depth + 1)
+      } else if (entry.kind == "file" && regex.test(CODE_FILE, entry.name)) {
+        if (scan.files.length >= SCAN_FILE_CAP) {
+          scan.capped = true
+          return
+        }
+        scan.files.push(child)
+      }
+    }
+  }
+  walk("", 0)
+  return scan
+}
+
+function aliasBases(workspace: string, spec: string, from: string, mut bases: string[]) uses files {
+  const style = filesPath.style()
+  const root = paths.normalize(style, workspace)
+  let directory = paths.dirname(style, paths.join(style, workspace, from != "" ? from : "index.ts"))
+  for (let depth = 0; depth <= 5 && (directory == root || standsInside(workspace, directory)); depth += 1) {
+    const file = paths.join(style, directory, "tsconfig.json")
+    try {
+      if (files.stat(file).size > 65536) {
+        return
+      }
+      const options = wirecore.at(jsonc.safeParseJSONC(files.read(file)), "compilerOptions")
+      const baseUrl = wirecore.text(options, "baseUrl")
+      const base = paths.join(style, directory, baseUrl != "" ? baseUrl : ".")
+      const declared = wirecore.at(options, "paths")
+      let patterns: string[] = declared != null && declared.kind == "map" ? declared.map.keys() : []
+      patterns = patterns.sorted((a, b) => (b.includes("*") ? b.length - 1 : b.length) - (a.includes("*") ? a.length - 1 : a.length))
+      for (const pattern of patterns) {
+        const star = pattern.indexOf("*")
+        const matches = star < 0 ? spec == pattern : spec.startsWith(pattern.slice(0, star)) && spec.endsWith(pattern.slice(star + 1))
+        const targets = wirecore.at(declared, pattern)
+        if (!matches || targets == null || targets.kind != "list") {
+          continue
+        }
+        const captured = star < 0 ? "" : spec.slice(star, spec.length - (pattern.length - star - 1))
+        let fronted: string[] = []
+        for (const target of targets.list) {
+          if (target != null && target.kind == "string") {
+            const at = target.string.indexOf("*")
+            fronted.push(relativeTo(workspace, paths.join(style, base, at < 0 ? target.string : `${target.string.slice(0, at)}${captured}${target.string.slice(at + 1)}`)))
+          }
+        }
+        bases = [...fronted, ...bases]
+        break
+      }
+      if (baseUrl != "") {
+        bases.push(relativeTo(workspace, paths.join(style, base, spec)))
+      }
+      return
+    } catch (e: NotFound | Denied) {
+    }
+    directory = paths.dirname(style, directory)
+  }
+}
+
+function resolveSpecifier(workspace: string, spec: string, from: string): string | null uses files {
+  let bases: string[] = spec.startsWith(".") ? [joined(folderOf(from), spec)] : from != "" && !spec.startsWith("/") ? [] : [spec]
+  if (!spec.startsWith(".") && !spec.startsWith("/")) {
+    aliasBases(workspace, spec, from, bases)
+  }
+  for (const base of bases) {
+    for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, base.endsWith(".js") ? `${base.slice(0, base.length - 3)}.ts` : base, `${base}/index.ts`, `${base}/index.tsx`, `${base}/index.js`]) {
+      if (existsFile(workspace, candidate)) {
+        return relativeTo(workspace, paths.join(filesPath.style(), workspace, candidate))
+      }
+    }
+  }
+  return null
+}
+
+function headOf(workspace: string, rel: string): string | null uses files {
+  const text = files.read(paths.join(filesPath.style(), workspace, rel)) catch {
+    return null
+  }
+  return text.split("\n").slice(0, IMPORT_SCAN_LINES).join("\n")
+}
+
+function withoutTrailingDots(raw: string): string {
+  let end = raw.length
+  while (end > 0 && raw[end - 1] == ".") {
+    end -= 1
+  }
+  return raw.slice(0, end)
+}
+
+function definedIn(workspace: string, scan: CodeScan, symbols: string[]): string[] uses files {
+  let names: string[] = []
+  let holders: string[][] = []
+  for (const file of scan.files) {
+    if (!regex.test(SCRIPT_FILE, file)) {
+      continue
+    }
+    const text = headOf(workspace, file)
+    if (text == null) {
+      continue
+    }
+    for (const line of text.split("\n")) {
+      const m = regex.find(DECLARED, line, 0)
+      const name = m == null ? null : regex.group(m, line, 1)
+      if (name != null && symbols.includes(name)) {
+        const at = names.indexOf(name)
+        if (at < 0) {
+          names.push(name)
+          holders.push([file])
+        } else if (!holders[at].includes(file)) {
+          holders[at].push(file)
+        }
+      }
+    }
+  }
+  return holders.filter(files => files.length == 1).map(files => files[0])
+}
+
+function pathTokens(task: string, workspace: string): string[] uses files {
+  let seen: string[] = []
+  let basenames: string[] = []
+  function add(path: string) {
+    if (!seen.includes(path)) {
+      seen.push(path)
+    }
+  }
+  if (files.system() == "windows") {
+    for (const m of regex.all(WINDOWS_ABSOLUTE_RE, task)) {
+      const named = withoutTrailingDots(task.slice(m.start, m.end))
+      if (standsInside(workspace, named)) {
+        const resolved = resolveSpecifier(workspace, relativeTo(workspace, named), "")
+        if (resolved != null) {
+          add(resolved)
+        }
+      }
+    }
+  }
+  const words = regex.all(PATHISH_RE, task).map(m => task.slice(m.start, m.end))
+  for (const raw of words) {
+    const slash = raw.indexOf("/")
+    const dot = raw.indexOf(".")
+    const separator = slash < 0 ? dot : dot < 0 ? slash : slash < dot ? slash : dot
+    if (separator < 0 || separator == raw.length - 1) {
+      continue
+    }
+    const trimmed = withoutTrailingDots(raw)
+    let cleaned = joined(trimmed.startsWith("/") ? "/" : "", trimmed)
+    if (cleaned == "." || cleaned.startsWith("..")) {
+      continue
+    }
+    if (trimmed.endsWith("/") && cleaned != "/") {
+      cleaned = `${cleaned}/`
+    }
+    if (cleaned.startsWith("/")) {
+      const prefix = workspace.endsWith("/") ? workspace : `${workspace}/`
+      if (!cleaned.startsWith(prefix)) {
+        continue
+      }
+      cleaned = cleaned.slice(prefix.length)
+      if (cleaned == "" || cleaned.startsWith("..")) {
+        continue
+      }
+    }
+    if ((!cleaned.includes("/") && !regex.test(SHORT_EXTENSION, cleaned)) || seen.includes(cleaned)) {
+      continue
+    }
+    const resolved = resolveSpecifier(workspace, cleaned, "")
+    if (resolved != null) {
+      add(resolved)
+    } else if (!cleaned.includes("/") && !basenames.includes(cleaned)) {
+      basenames.push(cleaned)
+    }
+  }
+  const symbols = words.filter(word => regex.test(SYMBOL, word))
+  if (basenames.length > 0 || symbols.length > 0) {
+    const scan = collectCodeFiles(workspace)
+    if (!scan.capped) {
+      for (const name of basenames) {
+        const matches = scan.files.filter(file => nameOf(file) == name)
+        if (matches.length == 1) {
+          add(matches[0])
+        }
+      }
+      if (symbols.length > 0) {
+        for (const file of definedIn(workspace, scan, symbols)) {
+          add(file)
+        }
+      }
+    }
+  }
+  return seen.sorted()
+}
+
+function importNeighbours(workspace: string, rel: string): string[] uses files {
+  const head = headOf(workspace, rel)
+  if (head == null) {
+    return []
+  }
+  let out: string[] = []
+  const dir = folderOf(rel)
+  function addIfExists(candidate: string): bool uses files {
+    if (candidate.startsWith("..") || !existsFile(workspace, candidate)) {
+      return false
+    }
+    if (!out.includes(candidate)) {
+      out.push(candidate)
+    }
+    return true
+  }
+  for (const m of regex.all(IMPORTED, head)) {
+    const resolved = resolveSpecifier(workspace, regex.group(m, head, 1) ?? regex.group(m, head, 2) ?? "", rel)
+    if (resolved != null && !out.includes(resolved)) {
+      out.push(resolved)
+    }
+  }
+  for (const m of regex.all(PY_IMPORTED, head)) {
+    const dots = (regex.group(m, head, 1) ?? "").length
+    let baseDir = dir
+    for (let i = 1; i < dots; i += 1) {
+      baseDir = folderOf(baseDir)
+    }
+    const modulePath = regex.group(m, head, 2) ?? ""
+    if (modulePath != "") {
+      const target = joined(baseDir, modulePath.split(".").join("/"))
+      if (!addIfExists(`${target}.py`)) {
+        addIfExists(joined(target, "__init__.py"))
+      }
+    } else {
+      const imported = regex.group(m, head, 3) ?? ""
+      if (!addIfExists(joined(baseDir, `${imported}.py`))) {
+        addIfExists(joined(baseDir, `${imported}/__init__.py`))
+      }
+    }
+  }
+  return out.sorted()
+}
+
+function withoutLeadingDot(path: string): string {
+  return path.startsWith("./") ? path.slice(2) : path
+}
+
+function assembleContextCapsule(input: CapsuleInput): ContextCapsule | null uses files, shell, clock, random, screen {
+  if (!projectIntelContracts.projectIntelEnabled()) {
+    return null
+  }
+  const t0 = clock.now()
+  const read = input.snapshotGiven ? input.snapshotRead : projectSnapshot.getProjectSnapshot(input.workspace, input.snapshotMaxStaleMs)
+  if (read == null) {
+    return null
+  }
+  const snapshot = read.snapshot
+  const treeDigest = snapshot.generation.treeDigest
+  const genStamp = treeDigest == null ? "live" : treeDigest.slice(0, 12)
+  const wantedItems = input.maxItems ?? DEFAULT_MAX_ITEMS
+  const maxItems = wantedItems > 1 ? wantedItems : 1
+  const wantedBytes = input.maxBytes ?? DEFAULT_MAX_BYTES
+  const maxBytes = wantedBytes > 512 ? wantedBytes : 512
+  const dropped = input.drops.map(d => withoutLeadingDot(d))
+  let droppedHits = 0
+  let candidates: CapsuleItem[] = []
+  let taken: string[] = []
+  function add(path: string, role: CapsuleRole, tier: int, reason: string) {
+    if (dropped.includes(path)) {
+      droppedHits += 1
+      return
+    }
+    if (taken.includes(path)) {
+      return
+    }
+    taken.push(path)
+    candidates.push({ ref: fileRef(path), path, role, reason, tier, freshness: genStamp, bodyPresent: false })
+  }
+  const exact = pathTokens(input.task, input.workspace)
+  for (const p of exact) {
+    add(p, isTestPath(p) ? "test" : "primary edit", 1, "named exactly in the task")
+  }
+  for (const p of input.pins.sorted()) {
+    if (existsFile(input.workspace, p)) {
+      add(p, "active work", 2, "operator-pinned")
+    }
+  }
+  for (const z of input.zonePaths.sorted()) {
+    if (existsFile(input.workspace, z)) {
+      add(z, "active work", 2, "inside an accepted work zone")
+    }
+  }
+  const goal = input.goal ?? ""
+  for (const text of goal != "" ? [...input.activeTaskSubjects, goal] : input.activeTaskSubjects) {
+    for (const p of pathTokens(text, input.workspace)) {
+      add(p, "active work", 2, "named by the active goal/task")
+    }
+  }
+  for (const p of exact.slice(0, IMPORT_SCAN_FILES)) {
+    for (const n of importNeighbours(input.workspace, p)) {
+      add(n, isTestPath(n) ? "test" : "import neighbour", 3, `imported by ${p}`)
+    }
+  }
+  if (snapshot.git.state == "ok" && read.from != "cache-ttl") {
+    for (const c of snapshot.git.changed.sorted((a, b) => tools.localeOrder(a.path, b.path))) {
+      add(c.path, "recent change", 4, "currently changed in the working tree")
+    }
+  }
+  for (const r of input.recentFiles) {
+    if (existsFile(input.workspace, r)) {
+      add(r, "recent change", 4, RECENTLY_OBSERVED_REASON)
+    }
+  }
+  if (snapshot.instructions.mercuryMd) {
+    add("MERCURY.md", "instruction", 5, "repository instructions")
+  }
+  if (snapshot.instructions.agentsMd) {
+    add("AGENTS.md", "instruction", 5, "repository agent instructions")
+  }
+  if (snapshot.knowledge.wikiIndex) {
+    add("docs/wiki/INDEX.md", "instruction", 5, "the repo's architecture router")
+  }
+  if (existsFile(input.workspace, "docs/ARCHITECTURE.md")) {
+    add("docs/ARCHITECTURE.md", "instruction", 5, "architecture overview")
+  }
+  const taskTokens = mnemeLookup.lookupTokens(input.task)
+  const surface = snapshot.surface
+  if (surface != null) {
+    for (const doc of surface.docs) {
+      const nameWords = regex.split(NOT_WORD, regex.replace(DOC_EXTENSION, nameOf(doc).toLowerCase(), ""))
+      if (taskTokens.some(t => nameWords.includes(t)) && existsFile(input.workspace, doc)) {
+        add(doc, "knowledge", 6, "doc name matches the task")
+      }
+    }
+  }
+  candidates = candidates.sorted((a, b) => a.tier != b.tier ? a.tier - b.tier : tools.localeOrder(a.path, b.path))
+  let omittedReasons: string[] = []
+  if (droppedHits > 0) {
+    omittedReasons.push(`${droppedHits} candidate(s) operator-dropped (/orient drop)`)
+  }
+  let items = candidates
+  if (items.length > maxItems) {
+    omittedReasons.push(`${items.length - maxItems} candidate(s) over the ${maxItems}-item cap`)
+    items = items.slice(0, maxItems)
+  }
+  while (json.stringify(items).length > maxBytes && items.length > 1) {
+    items = items.slice(0, items.length - 1)
+  }
+  if (items.length < candidates.length && omittedReasons.length == 0) {
+    omittedReasons.push(`${candidates.length - items.length} candidate(s) over the ${maxBytes}-byte cap`)
+  } else if (json.stringify(candidates.slice(0, maxItems)).length > maxBytes) {
+    omittedReasons.push(`byte cap ${maxBytes} trimmed further`)
+  }
+  return {
+    schema: 1,
+    workspace: input.workspace,
+    generation: snapshot.generation,
+    task: input.task.slice(0, 400),
+    goal: input.goal,
+    items,
+    caps: { maxItems, maxBytes, omitted: { count: candidates.length - items.length + droppedHits, reasons: omittedReasons } },
+    digest: hash.sha1Hex(items.map(i => `${i.ref}\u{b7}${i.role}\u{b7}${i.tier}`).join("|")).slice(0, 16),
+    assembleMs: clock.now() - t0,
+  }
+}
+
+function renderCapsule(capsule: ContextCapsule): string {
+  const treeDigest = capsule.generation.treeDigest
+  let lines: string[] = [`# Working set (task-scoped, generation ${treeDigest == null ? "no-digest" : treeDigest.slice(0, 12)})`]
+  for (const item of capsule.items) {
+    lines.push(`- ${item.path} \u{2014} ${item.role}; ${item.reason}`)
+  }
+  if (capsule.caps.omitted.count > 0 || capsule.caps.omitted.reasons.length > 0) {
+    lines.push(`(${capsule.caps.omitted.count} omitted: ${capsule.caps.omitted.reasons.join("; ")})`)
+  }
+  return lines.join("\n")
+}
