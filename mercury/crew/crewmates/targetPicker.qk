@@ -1,0 +1,31 @@
+type TargetPickerRow = {
+  agentId: string,
+  label: string,
+  presence: crewProjection.Presence,
+  lifecycle?: crewProjection.Lifecycle,
+  endpoint: "seat" | "local-queue" | "none",
+  dispatchable: bool,
+  seatId?: string
+}
+
+function targetPickerRows(snapshot: crewProjection.CrewSnapshotV1 | null): TargetPickerRow[] {
+  if (snapshot == null) {
+    return []
+  }
+  const seats = seatBridge.listAttachedSeats()
+  let rows: TargetPickerRow[] = []
+  for (const member of snapshot.members) {
+    const seat = seats.findLast(one => one.agentId == member.agentId)
+    const endpoint: "seat" | "local-queue" | "none" = seat != null ? "seat" : member.presence.source == "session" ? "local-queue" : "none"
+    let row: TargetPickerRow = { agentId: member.agentId, label: member.label, presence: member.presence, endpoint, dispatchable: endpoint != "none" }
+    const lifecycle = member.lifecycle
+    if (lifecycle != null) {
+      row.lifecycle = lifecycle
+    }
+    if (seat != null) {
+      row.seatId = seat.seatId
+    }
+    rows.push(row)
+  }
+  return rows
+}
