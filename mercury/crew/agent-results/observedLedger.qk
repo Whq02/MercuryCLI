@@ -1,0 +1,81 @@
+const BASELINE_FILES = 256
+const BASELINE_BYTES = 4194304
+const NOTED_KEPT = 8
+const OWNERS_KEPT = 32
+
+type Baseline = { text: string | null }
+
+type Settled = { stamp: string, payloads: json.Value[] }
+
+type Observed = { baselines: Map<string, Baseline>, baselineBytes: int, noted: json.Value[], version: int, settled: Settled | null }
+
+let store: Map<string, Observed> = new Map()
+
+door function held(owner: string): Observed | null {
+  return store.get(owner)
+}
+
+door function keep(owner: string, state: Observed) {
+  if (!store.has(owner) && store.size >= OWNERS_KEPT) {
+    store.delete(store.keys()[0])
+  }
+  store.set(owner, state)
+}
+
+function stateOf(owner: string): Observed {
+  return held(owner) ?? { baselines: new Map(), baselineBytes: 0, noted: [], version: 0, settled: null }
+}
+
+function toolWrote(seat: string, path: string, before: string | null) uses files, shell, clock, random, screen {
+  if (seat == "") {
+    return
+  }
+  const owner = resolveOwner.processOwnerForLane(seat)
+  let state = stateOf(owner)
+  const file = paths.normalize(gitRoot.style(), paths.join(gitRoot.style(), filesCwd.getCwd(seat), path))
+  state.version += 1
+  if (!state.baselines.has(file)) {
+    const bytes = before == null ? 0 : before.length
+    if (state.baselines.size >= BASELINE_FILES || state.baselineBytes + bytes > BASELINE_BYTES) {
+      debugLog.logForDebugging(`observed payloads: no first-write copy kept for ${file} (the helper's ${BASELINE_FILES} files or ${BASELINE_BYTES} bytes are full); its symbols will not be compared`, "debug")
+    } else {
+      state.baselines.set(file, { text: before })
+      state.baselineBytes += bytes
+    }
+  }
+  keep(owner, state)
+}
+
+function contentBeforeFirstWrite(owner: string, path: string): Baseline | null {
+  return held(owner)?.baselines.get(path)
+}
+
+function noteObservedPayloads(seat: string, payloads: json.Value[]) uses files, shell, random {
+  if (payloads.length == 0) {
+    return
+  }
+  const owner = resolveOwner.processOwnerForLane(seat)
+  let state = stateOf(owner)
+  const noted = state.noted.concat(payloads)
+  state.noted = noted.slice(max(0, noted.length - NOTED_KEPT))
+  keep(owner, state)
+}
+
+function notedPayloads(owner: string): json.Value[] {
+  return (held(owner)?.noted ?? []).slice().reverse()
+}
+
+function observedVersion(owner: string): int {
+  return held(owner)?.version ?? 0
+}
+
+function settledRecords(owner: string, stamp: string): json.Value[] | null {
+  const settled = held(owner)?.settled
+  return settled != null && settled.stamp == stamp ? settled.payloads : null
+}
+
+function keepSettledRecords(owner: string, stamp: string, payloads: json.Value[]) {
+  let state = stateOf(owner)
+  state.settled = { stamp, payloads }
+  keep(owner, state)
+}

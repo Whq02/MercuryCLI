@@ -1,0 +1,25 @@
+function untilSettled(agent: crew.Agent): bool uses files, shell {
+  return agent.worktreePath != "" && foldDoor.foldAsked(agent.mergeBack)
+}
+
+function foldLaneAtSettle(agent: crew.Agent, completed: bool, reconciler: foldContracts.Launcher | null): bool uses files, shell, screen, network, clock, random, secrets fails foldContracts.Stopped {
+  try {
+    const verdict = foldDoor.foldFinishedLane({ agentId: agent.id, worktreePath: agent.worktreePath, completed, mergeBack: agent.mergeBack, leases: agent.leases, name: agent.name }, { reconciler })
+    if (verdict == null) {
+      if ((agent.leases ?? []).length > 0) {
+        leaseStore.settleLaneLeases(agent.worktreePath, agent.id)
+      }
+      return false
+    }
+    const record = json.parse(json.stringify(verdict)) catch {
+      return true
+    }
+    observedLedger.noteObservedPayloads(agent.name, [record])
+    const reason = verdict.reason
+    debugLog.logForDebugging(`AgentTool: fold ${verdict.status}${reason == null ? "" : ` (${reason})`}`, "debug")
+    return true
+  } catch (e: foldContracts.Stopped) {
+    leaseStore.settleLaneLeases(agent.worktreePath, agent.id)
+    fail e
+  }
+}

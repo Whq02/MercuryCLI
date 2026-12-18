@@ -41,7 +41,7 @@ function oneTurn(name: string, text: string): int uses files, shell, screen, net
   const toolsBefore = facts == null ? 0 : facts.tools
   boardSeam.running(agent.id, name)
   crew.writeSeatMeta(name, true, "running")
-  const ungranted = leaseDoor.takeLaunchLeases(agent.id, agent.worktreePath != "" ? agent.worktreePath : filesCwd.getCwd(name), agent.leases, agent.strictLeases, name, false)
+  const ungranted = leaseDoor.takeLaunchLeases(agent.id, agent.worktreePath != "" ? agent.worktreePath : filesCwd.getCwd(name), agent.leases, agent.strictLeases, name, laneSettle.untilSettled(agent))
   if (ungranted != "") {
     crew.blame(name, ungranted)
     settle(name, agent, 1, first.history, began, 0, 0)
@@ -206,14 +206,6 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   const wasCut = crew.uncut(name)
   const stopped = crew.halts_(name)
   const now = clock.now()
-  if (agent.worktreePath != "") {
-    if (agent.gitRoot != "") {
-      worktree.unlockCrewmateWorktree(agent.worktreePath, agent.gitRoot)
-    }
-    if (agent.resumed != true) {
-      crewWorktreeReminder.noteCrewWorktreeLeftover(crewWorktreeReminder.crewWorktreeLeftoverOf(agent.name, agent.worktreePath, agent.worktreeBranch == "" ? null : agent.worktreeBranch, agent.gitRoot == "" ? null : agent.gitRoot, now))
-    }
-  }
   const contract = crew.contractOf(name)
   const yielded = structuredResult.settle(history)
   const facts = structuredResult.factsOf(yielded, contract)
@@ -223,6 +215,19 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   }
   const schemaFailed = status == 0 && facts.error != "" && facts.mode == "strict"
   const completed = status == 0 && !schemaFailed
+  if (agent.worktreePath != "") {
+    if (agent.gitRoot != "") {
+      worktree.unlockCrewmateWorktree(agent.worktreePath, agent.gitRoot)
+    }
+    try {
+      const folded = laneSettle.foldLaneAtSettle(agent, completed, agent.resumed == true || seated == null ? null : { target: seated.on.target, allowed: seated.allowed, callId: agent.toolUseId })
+      if (!folded && agent.resumed != true) {
+        crewWorktreeReminder.noteCrewWorktreeLeftover(crewWorktreeReminder.crewWorktreeLeftoverOf(agent.name, agent.worktreePath, agent.worktreeBranch == "" ? null : agent.worktreeBranch, agent.gitRoot == "" ? null : agent.gitRoot, now))
+      }
+    } catch (e: foldContracts.Stopped) {
+      debugLog.logForDebugging(agent.resumed == true ? `resume: the fold of lane ${agent.id} could not run: ${e.words}` : `AgentTool: the worktree's leftover could not be read: ${e.words}`, "debug")
+    }
+  }
   const report = completed ? structuredResult.reportOf(history, true) : partialResultOf(history)
   const cutByOperator = status == 130 && wasCut && !stopped
   const structuredBlock = structuredResult.blockShown(facts) ? structuredResult.structuredResultBlock(facts) : ""

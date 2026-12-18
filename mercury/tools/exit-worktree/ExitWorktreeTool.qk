@@ -82,11 +82,36 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (branch != null) {
     out.set("worktreeBranch", branch)
   }
-  if (input.action == "merge") {
-    fail tools.Refused { why: prompts.browserNotYet("ExitWorktree's merge (crew/fold)") }
-  }
   let message = ""
-  if (input.action == "keep") {
+  if (input.action == "merge") {
+    const folded = catch foldDoor.foldWithSettings({ worktreePath: held.worktreePath, name: held.worktreeName, target: held.originalBranch }, { recordRoot: held.originalCwd, seat: use.seat, reconciler: { target: use.target, allowed: use.allowed, callId: use.id }, leases: "session", agentId: use.seat == "" ? null : crew.agentOf(use.seat) })
+    foldDoor.seatWaits(use.seat, "")
+    if (!folded.ok) {
+      fail tools.Refused { why: folded.failure.words }
+    }
+    const verdict = folded.value
+    const landed = verdict.status == "landed"
+    const left = landed ? foldDoor.foldLeftIn(held.worktreePath, verdict) : null
+    const emptied = left != null && left.files.length + left.commits == 0
+    if (emptied) {
+      endTmux(held)
+      worktree.cleanupWorktree() catch (e: worktree.WorktreeError) {
+        fail tools.Refused { why: e.message }
+      }
+      restoreOriginalDirectory(held.originalCwd)
+    }
+    const stays = `The session stays in the worktree at ${held.worktreePath}.`
+    const kept = left == null ? "The worktree could not be read after the fold, so it is kept" : foldDoor.foldLeftWords(left, verdict.target)
+    const where = emptied ? `The worktree is removed and the session is back in ${held.originalCwd}.` : landed ? `${kept}. ${stays}` : stays
+    const record = json.parse(json.stringify(verdict)) catch {
+      fail tools.Refused { why: prompts.FIELDS }
+    }
+    out.set("verdict", record)
+    if (landed && !emptied) {
+      out.set("worktreeKept", true)
+    }
+    message = `${foldDoor.foldVerdictLine(verdict)}\n${where}`
+  } else if (input.action == "keep") {
     worktree.keepWorktree() catch (e: worktree.WorktreeError) {
       fail tools.Refused { why: e.message }
     }
