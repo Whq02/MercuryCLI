@@ -67,6 +67,17 @@ function parseAgentToolsFromFrontmatter(value: json.Value, given: bool): string[
   return parsed.includes("*") ? null : parsed
 }
 
+function agentToolsFrontmatterProblem(value: json.Value): string | null {
+  if (value == null || value.kind == "string" || value.kind == "bool" || value.kind == "map") {
+    return null
+  }
+  if (value.kind == "list") {
+    const dropped = value.list.filter(item => item == null || item.kind != "string").length
+    return dropped > 0 ? `a list carrying ${dropped} non-string entr${dropped == 1 ? "y" : "ies"}` : null
+  }
+  return `a ${value.kind == "int" || value.kind == "decimal" ? "number" : value.kind} where a tool list belongs`
+}
+
 function parseSlashCommandToolsFromFrontmatter(value: json.Value): string[] {
   const raw = toToolStrings(value)
   if (raw == null) {

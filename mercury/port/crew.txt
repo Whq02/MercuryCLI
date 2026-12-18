@@ -21,3 +21,10 @@ src/crew/crewmates/obligations.ts -> mercury/crew/crewmates/obligations.qk
 src/crew/crewmates/crewWorktreeReminder.ts -> mercury/crew/crewmates/crewWorktreeReminder.qk
 src/crew/leases/door.ts -> mercury/crew/leases/leaseDoor.qk (not ported yet: fails NotYet, and the permission check lets the write go on as today's does when the gate cannot be read)
 src/crew/crewmates/channelCommand.ts -> mercury/crew/crewmates/channelCommand.qk
+src/crew/agents/agentDefinition.ts -> mercury/crew/agents/agentDefinition.qk
+src/crew/agents/contracts.ts -> mercury/crew/agents/agentContracts.qk (renamed: screen/concourse/contracts.qk holds the name)
+src/crew/agents/codec.ts -> mercury/crew/agents/agentCodec.qk (renamed: codec is too wide a namespace)
+src/crew/agents/overrides.ts -> mercury/crew/agents/agentOverrides.qk (renamed)
+src/crew/agents/resolver.ts -> mercury/crew/agents/agentResolver.qk (renamed)
+src/crew/agents/store.ts -> mercury/crew/agents/agentStore.qk (renamed)
+src/crew/agents/crewmateDefaults.ts -> mercury/crew/agents/crewmateDefaults.qk

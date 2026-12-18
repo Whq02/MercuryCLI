@@ -1,0 +1,177 @@
+const AGENT_OVERRIDES_BASENAME = "agent-overrides.json"
+
+type AgentOverridePatch = { model?: string, effort?: string }
+
+type AgentOverrideProvenance = { from: "user" | "project", model?: string, effort?: string, intentModel?: string, intentEffort?: string }
+
+type AgentOverridesFile = { disabled: string[], agents: Map<string, AgentOverridePatch> }
+
+type LoadedAgentOverrides = { user: AgentOverridesFile, project: AgentOverridesFile, disabled: string[] }
+
+type AgentOverridesError = { message: string }
+
+function empty(): AgentOverridesFile {
+  return { disabled: [], agents: new Map() }
+}
+
+function userOverridesPath(): string uses files, shell {
+  return paths.join(filesPath.style(), envUtils.getMercuryHome() ?? envUtils.defaultMercuryHome(), AGENT_OVERRIDES_BASENAME)
+}
+
+function projectOverridesPath(cwd: string): string uses files {
+  return projectConfig.projectLocalPath(gitRoot.findGitRoot(cwd) ?? cwd, AGENT_OVERRIDES_BASENAME)
+}
+
+function parseOverridesFile(raw: string, path: string, strict: bool): AgentOverridesFile fails AgentOverridesError {
+  const parsed = json.parse(raw) catch (e: json.BadJson) {
+    if (strict) {
+      fail AgentOverridesError { message: `agent-overrides at ${path}: unreadable (Unexpected token in JSON at position ${e.at})` }
+    }
+    return empty()
+  }
+  const version = wirecore.at(parsed, "version")
+  if (parsed == null || parsed.kind != "map" || version == null || version.kind != "int" || version.int != 1) {
+    if (strict) {
+      fail AgentOverridesError { message: `agent-overrides at ${path}: unrecognized shape` }
+    }
+    return empty()
+  }
+  let disabled: string[] = []
+  for (const item of wirecore.list(parsed, "disabled")) {
+    if (item != null && item.kind == "string") {
+      disabled.push(item.string)
+    }
+  }
+  let agents: Map<string, AgentOverridePatch> = new Map()
+  const listed = wirecore.at(parsed, "agents")
+  if (listed != null && listed.kind == "map") {
+    for (const name of listed.map.keys()) {
+      const patch = listed.map.get(name) ?? null
+      if (patch == null || patch.kind != "map") {
+        continue
+      }
+      let out: AgentOverridePatch = {}
+      const model = wirecore.text(patch, "model").trim()
+      if (model != "") {
+        out.model = model
+      }
+      const effortRaw = wirecore.at(patch, "effort")
+      if (effortRaw != null) {
+        const effort = loadSkillsDir.parseEffortValue(effortRaw)
+        if (effort != null) {
+          out.effort = effort
+        }
+      }
+      if (out.model != null || out.effort != null) {
+        agents.set(name, out)
+      }
+    }
+  }
+  return { disabled, agents }
+}
+
+function readOverridesFile(path: string, strict: bool): AgentOverridesFile uses files fails AgentOverridesError {
+  if (!filesFile.pathExists(path)) {
+    return empty()
+  }
+  const raw = files.read(path) catch (e: NotFound | Denied) {
+    if (strict) {
+      fail AgentOverridesError { message: `agent-overrides at ${path}: unreadable` }
+    }
+    return empty()
+  }
+  return parseOverridesFile(raw, path, strict)
+}
+
+function loadAgentOverrides(cwd: string): LoadedAgentOverrides uses files, shell {
+  const user = readOverridesFile(userOverridesPath(), false) catch (e: AgentOverridesError) {
+    return { user: empty(), project: empty(), disabled: [] }
+  }
+  const project = readOverridesFile(projectOverridesPath(cwd), false) catch (e: AgentOverridesError) {
+    return { user, project: empty(), disabled: user.disabled }
+  }
+  return { user, project, disabled: [...user.disabled, ...project.disabled] }
+}
+
+function provenance(patch: AgentOverridePatch, from: "user" | "project"): AgentOverrideProvenance {
+  let out: AgentOverrideProvenance = { from }
+  const model = patch.model
+  if (model != null) {
+    out.model = model
+  }
+  const effort = patch.effort
+  if (effort != null) {
+    out.effort = effort
+  }
+  return out
+}
+
+function overrideFor(loaded: LoadedAgentOverrides, name: string): AgentOverrideProvenance | null {
+  const fromProject = loaded.project.agents.get(name) ?? null
+  if (fromProject != null) {
+    return provenance(fromProject, "project")
+  }
+  const fromUser = loaded.user.agents.get(name) ?? null
+  return fromUser == null ? null : provenance(fromUser, "user")
+}
+
+function fileJson(file: AgentOverridesFile): json.Value {
+  let agents: Map<string, json.Value> = new Map()
+  for (const name of file.agents.keys()) {
+    const patch = file.agents.get(name) ?? {}
+    let fields: Map<string, json.Value> = new Map()
+    const model = patch.model
+    if (model != null) {
+      fields.set("model", { kind: "string", string: model })
+    }
+    const effort = patch.effort
+    if (effort != null) {
+      fields.set("effort", { kind: "string", string: effort })
+    }
+    agents.set(name, { kind: "map", map: fields })
+  }
+  let top: Map<string, json.Value> = new Map()
+  top.set("version", { kind: "int", int: 1 })
+  top.set("disabled", { kind: "list", list: file.disabled.map(name => ({ kind: "string", string: name })) })
+  top.set("agents", { kind: "map", map: agents })
+  return { kind: "map", map: top }
+}
+
+function writeOverridesFile(path: string, file: AgentOverridesFile) uses files, shell, clock, random fails AgentOverridesError {
+  fileStore.publishAtomic(path, json.stringify(fileJson(file), 2) + "\n") catch (e: durablePublish.DurablePublishError) {
+    fail AgentOverridesError { message: e.message }
+  }
+}
+
+function pathFor(scope: "user" | "project", cwd: string): string uses files, shell {
+  return scope == "user" ? userOverridesPath() : projectOverridesPath(cwd)
+}
+
+function setAgentDisabled(scope: "user" | "project", cwd: string, agentType: string, disabled: bool): AgentOverridesFile uses files, shell, clock, random fails AgentOverridesError {
+  const path = pathFor(scope, cwd)
+  const current = readOverridesFile(path, true)
+  let names = current.disabled.filter(name => name != agentType)
+  if (disabled) {
+    names.push(agentType)
+  }
+  const next = { ...current, disabled: names.sorted((a, b) => a < b ? -1 : a > b ? 1 : 0) }
+  writeOverridesFile(path, next)
+  return next
+}
+
+function setAgentOverride(scope: "user" | "project", cwd: string, agentType: string, patch: AgentOverridePatch | null): AgentOverridesFile uses files, shell, clock, random fails AgentOverridesError {
+  const path = pathFor(scope, cwd)
+  const current = readOverridesFile(path, true)
+  let agents: Map<string, AgentOverridePatch> = new Map()
+  for (const name of current.agents.keys()) {
+    if (name != agentType) {
+      agents.set(name, current.agents.get(name) ?? {})
+    }
+  }
+  if (patch != null && (patch.model != null || patch.effort != null)) {
+    agents.set(agentType, patch)
+  }
+  const next = { ...current, agents }
+  writeOverridesFile(path, next)
+  return next
+}

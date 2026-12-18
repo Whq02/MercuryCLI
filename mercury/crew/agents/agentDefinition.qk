@@ -1,0 +1,54 @@
+type AgentSource = "built-in" | "extension" | "userSettings" | "projectSettings" | "localSettings" | "policySettings" | "flagSettings"
+
+type AgentDefinition = {
+  agentType: string,
+  whenToUse: string,
+  source: AgentSource,
+  prompt: string,
+  outputSchema?: json.Value,
+  schemaMode?: string,
+  tools?: string[],
+  disallowedTools?: string[],
+  skills?: string[],
+  mcpServers?: json.Value[],
+  hooks?: json.Value,
+  color?: string,
+  model?: string,
+  effort?: string,
+  instructionProfile?: string,
+  permissionMode?: string,
+  maxTurns?: int,
+  filename?: string,
+  baseDir?: string,
+  standingRule?: string,
+  requiredMcpServers?: string[],
+  background?: bool,
+  initialPrompt?: string,
+  memory?: string,
+  isolation?: string,
+  omitProjectInstructions?: bool,
+  operatorOverride?: agentOverrides.AgentOverrideProvenance,
+  disabled?: bool,
+  filePath?: string,
+  revision?: string,
+  extensionName?: string
+}
+
+type AgentDefinitionsResult = { activeAgents: AgentDefinition[], allAgents: AgentDefinition[], failedFiles: FailedFile[], allowedAgentTypes?: string[] }
+
+type FailedFile = { path: string, error: string }
+
+function isBuiltInAgent(def: AgentDefinition): bool {
+  return def.source == "built-in"
+}
+
+function getSystemPrompt(def: AgentDefinition): string uses files, shell {
+  if (def.source == "built-in") {
+    return builtInAgents.ownPrompt(def.agentType)
+  }
+  const memory = def.memory ?? ""
+  if (memory != "" && mnemePaths.isMnemeEnabled()) {
+    return `${def.prompt}\n\n${agentMemory.loadAgentMemoryPrompt(memory == "user" ? "user" : memory == "project" ? "project" : "local")}`
+  }
+  return def.prompt
+}

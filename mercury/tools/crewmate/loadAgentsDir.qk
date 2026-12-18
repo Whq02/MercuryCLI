@@ -1,0 +1,408 @@
+const PRECEDENCE_DESCENDING = ["policySettings", "flagSettings", "projectSettings", "userSettings", "extension", "built-in"]
+const EMISSION_ASCENDING = ["built-in", "extension", "userSettings", "projectSettings", "flagSettings", "policySettings"]
+const AGENTS_SUBDIR = "agents"
+const MARKDOWN_EXTENSION = regex.compile("\\.md$", "i")
+
+let held: Map<string, agentDefinition.AgentDefinitionsResult> = new Map()
+
+door function cached(cwd: string): agentDefinition.AgentDefinitionsResult | null {
+  return held.get(cwd) ?? null
+}
+
+door function keep(cwd: string, result: agentDefinition.AgentDefinitionsResult) {
+  held.set(cwd, result)
+}
+
+door function forget() {
+  held = new Map()
+}
+
+function getActiveAgentsFromList(allAgents: agentDefinition.AgentDefinition[]): agentDefinition.AgentDefinition[] {
+  let winners: Map<string, agentDefinition.AgentDefinition> = new Map()
+  for (const source of PRECEDENCE_DESCENDING) {
+    for (const agent of allAgents) {
+      if (agent.source == source && !winners.has(agent.agentType)) {
+        winners.set(agent.agentType, agent)
+      }
+    }
+  }
+  let emitted: string[] = []
+  let active: agentDefinition.AgentDefinition[] = []
+  for (const source of EMISSION_ASCENDING) {
+    for (const agent of allAgents) {
+      if (agent.source != source || emitted.includes(agent.agentType)) {
+        continue
+      }
+      emitted.push(agent.agentType)
+      const winner = winners.get(agent.agentType) ?? null
+      if (winner != null) {
+        active.push(winner)
+      }
+    }
+  }
+  return active
+}
+
+function computeActiveAgents(allAgents: agentDefinition.AgentDefinition[]): agentDefinition.AgentDefinition[] {
+  return getActiveAgentsFromList(allAgents).filter(agent => !(agent.disabled ?? false))
+}
+
+function validMcpServers(raw: json.Value[] | null): json.Value[] | null {
+  if (raw == null) {
+    return null
+  }
+  const valid = raw.filter(entry => entry != null && (entry.kind == "string" || entry.kind == "map"))
+  return valid.length > 0 ? valid : null
+}
+
+function validHooks(raw: json.Value): json.Value {
+  if (raw == null) {
+    return null
+  }
+  return hookSchema.readHooksMap(raw).hooks.size > 0 ? raw : null
+}
+
+function readStandingRule(record: Map<string, json.Value>): string | null {
+  const current = record.get("standingRule") ?? null
+  return current != null && current.kind == "string" && current.string.trim() != "" ? current.string : null
+}
+
+function basenameWithoutMarkdownExtension(filePath: string): string {
+  const parts = filePath.split("\\").join("/").split("/")
+  return regex.replace(MARKDOWN_EXTENSION, parts[parts.length - 1], "")
+}
+
+function withFields(base: agentDefinition.AgentDefinition, fields: agentContracts.AgentSpecFields, tools: string[] | null): agentDefinition.AgentDefinition {
+  let out = base
+  if (tools != null) {
+    out.tools = tools
+  }
+  const disallowed = fields.disallowedTools
+  if (disallowed != null) {
+    out.disallowedTools = disallowed
+  }
+  const skills = fields.skills
+  if (skills != null) {
+    out.skills = skills
+  }
+  const color = fields.color
+  if (color != null) {
+    out.color = color
+  }
+  const model = fields.model
+  if (model != null) {
+    out.model = model
+  }
+  const effort = fields.effort
+  if (effort != null) {
+    out.effort = effort
+  }
+  const profile = fields.instructionProfile
+  if (profile != null) {
+    out.instructionProfile = profile
+  }
+  const mode = fields.permissionMode
+  if (mode != null) {
+    out.permissionMode = mode
+  }
+  const maxTurns = fields.maxTurns
+  if (maxTurns != null) {
+    out.maxTurns = maxTurns
+  }
+  const background = fields.background
+  if (background != null) {
+    out.background = background
+  }
+  const initialPrompt = fields.initialPrompt
+  if (initialPrompt != null) {
+    out.initialPrompt = initialPrompt
+  }
+  const memory = fields.memory
+  if (memory != null) {
+    out.memory = memory
+  }
+  const isolation = fields.isolation
+  if (isolation != null) {
+    out.isolation = isolation
+  }
+  const schema = fields.outputSchema ?? null
+  if (schema != null) {
+    out.outputSchema = schema
+  }
+  const schemaMode = fields.schemaMode
+  if (schemaMode != null) {
+    out.schemaMode = schemaMode
+  }
+  return out
+}
+
+function parseAgentFromMarkdown(file: markdownConfigLoader.MarkdownFile, mut failures: agentDefinition.FailedFile[]): agentDefinition.AgentDefinition | null uses files, shell {
+  const doc = agentCodec.decodeAgentDocument(file.rawContent)
+  const errors = doc.diagnostics.filter(d => d.severity == "error")
+  if (errors.length > 0) {
+    for (const err of errors) {
+      const line = err.line
+      failures.push({ path: file.filePath, error: `${line != null ? `line ${line}: ` : ""}[${err.code}] ${err.message}` })
+    }
+    return null
+  }
+  const fields = doc.fields
+  if (fields.name == "") {
+    return null
+  }
+  const base: agentDefinition.AgentDefinition = { agentType: fields.name, whenToUse: fields.description, source: file.source, prompt: doc.body.trim(), filename: basenameWithoutMarkdownExtension(file.filePath), baseDir: file.baseDir, filePath: file.filePath, revision: agentContracts.revisionDigest(file.rawContent) }
+  let out = withFields(base, fields, agentMemory.withMemoryVerbs(fields.tools ?? null, fields.memory ?? ""))
+  const servers = validMcpServers(fields.mcpServers ?? null)
+  if (servers != null) {
+    out.mcpServers = servers
+  }
+  const hooks = validHooks(file.frontmatter.get("hooks") ?? null)
+  if (hooks != null) {
+    out.hooks = hooks
+  }
+  const rule = readStandingRule(file.frontmatter)
+  if (rule != null) {
+    out.standingRule = rule
+  }
+  return out
+}
+
+function stringsOf(value: json.Value): string[] | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const item of value.list) {
+    if (item == null || item.kind != "string") {
+      return null
+    }
+    out.push(item.string)
+  }
+  return out
+}
+
+function parseAgentFromJson(name: string, definition: json.Value, source: agentDefinition.AgentSource): agentDefinition.AgentDefinition | null uses files, shell {
+  if (definition == null || definition.kind != "map") {
+    return null
+  }
+  const description = wirecore.text(definition, "description")
+  const prompt = wirecore.text(definition, "prompt")
+  if (description == "" || prompt == "") {
+    return null
+  }
+  let fields: agentContracts.AgentSpecFields = { name, description }
+  for (const key of ["tools", "disallowedTools"]) {
+    const raw = wirecore.at(definition, key)
+    if (raw == null) {
+      continue
+    }
+    const specs = stringsOf(raw)
+    if (specs == null || specs.some(spec => agentToolRules.agentToolRuleProblem(spec) != null)) {
+      return null
+    }
+    if (key == "tools") {
+      fields.tools = specs
+    } else {
+      fields.disallowedTools = specs
+    }
+  }
+  const model = wirecore.text(definition, "model").trim()
+  if (model != "") {
+    fields.model = model.toLowerCase() == "inherit" ? "inherit" : model
+  }
+  const effortRaw = wirecore.at(definition, "effort")
+  if (effortRaw != null) {
+    const effort = loadSkillsDir.parseEffortValue(effortRaw)
+    if (effort == null) {
+      return null
+    }
+    fields.effort = effort
+  }
+  for (const key of ["instructionProfile", "memory", "isolation"]) {
+    const raw = wirecore.at(definition, key)
+    if (raw == null) {
+      continue
+    }
+    const allowed = key == "instructionProfile" ? ["auto", "native"] : key == "memory" ? ["user", "project", "local"] : ["worktree"]
+    if (raw.kind != "string" || !allowed.includes(raw.string)) {
+      return null
+    }
+    if (key == "instructionProfile") {
+      fields.instructionProfile = raw.string
+    } else if (key == "memory") {
+      fields.memory = raw.string
+    } else {
+      fields.isolation = raw.string
+    }
+  }
+  const modeRaw = wirecore.at(definition, "permissionMode")
+  if (modeRaw != null) {
+    if (modeRaw.kind != "string" || !permissions.PERMISSION_MODES.some(mode => mode == modeRaw.string)) {
+      return null
+    }
+    fields.permissionMode = modeRaw.string
+  }
+  const turns = wirecore.at(definition, "maxTurns")
+  if (turns != null) {
+    if (turns.kind != "int" || turns.int <= 0) {
+      return null
+    }
+    fields.maxTurns = turns.int
+  }
+  const skills = stringsOf(wirecore.at(definition, "skills"))
+  if (skills != null && skills.length > 0) {
+    fields.skills = skills
+  }
+  const initial = wirecore.at(definition, "initialPrompt")
+  if (initial != null && initial.kind == "string") {
+    fields.initialPrompt = initial.string
+  }
+  const background = wirecore.at(definition, "background")
+  if (background != null && background.kind == "bool") {
+    fields.background = background.bool
+  }
+  const contract = agentCodec.readOutputContract(definition.map)
+  if (contract.problems.length > 0) {
+    return null
+  }
+  if (contract.outputSchema != null) {
+    fields.outputSchema = contract.outputSchema
+  }
+  const schemaMode = contract.schemaMode
+  if (schemaMode != null) {
+    fields.schemaMode = schemaMode
+  }
+  let out = withFields({ agentType: name, whenToUse: description, source, prompt }, fields, agentMemory.withMemoryVerbs(fields.tools ?? null, fields.memory ?? ""))
+  const servers = wirecore.at(definition, "mcpServers")
+  const kept = validMcpServers(servers != null && servers.kind == "list" ? servers.list : null)
+  if (kept != null) {
+    out.mcpServers = kept
+  }
+  const hooks = validHooks(wirecore.at(definition, "hooks"))
+  if (hooks != null) {
+    out.hooks = hooks
+  }
+  const rule = readStandingRule(definition.map)
+  if (rule != null) {
+    out.standingRule = rule
+  }
+  return out
+}
+
+function parseAgentsFromJson(agentsJson: json.Value, source: agentDefinition.AgentSource): agentDefinition.AgentDefinition[] uses files, shell {
+  if (agentsJson == null || agentsJson.kind != "map") {
+    return []
+  }
+  let agents: agentDefinition.AgentDefinition[] = []
+  for (const name of agentsJson.map.keys()) {
+    const parsed = parseAgentFromJson(name, agentsJson.map.get(name) ?? null, source)
+    if (parsed == null) {
+      return []
+    }
+    agents.push(parsed)
+  }
+  return agents
+}
+
+function loadAgentDefinitionsUncached(cwd: string, nonInteractive: bool): agentDefinition.AgentDefinitionsResult uses files, shell, clock {
+  if (envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))) {
+    const builtIns = builtInAgents.getBuiltInAgents(nonInteractive)
+    return { activeAgents: builtIns, allAgents: builtIns, failedFiles: [] }
+  }
+  let failedFiles: agentDefinition.FailedFile[] = []
+  let customAgents: agentDefinition.AgentDefinition[] = []
+  for (const file of markdownConfigLoader.loadMarkdownFilesForSubdir(AGENTS_SUBDIR, cwd)) {
+    const parseError = file.parseError
+    if (parseError != null) {
+      failedFiles.push({ path: file.filePath, error: `frontmatter did not parse: ${parseError}` })
+      continue
+    }
+    const rawName = file.frontmatter.get("name") ?? null
+    if (rawName == null || (rawName.kind == "string" && rawName.string == "")) {
+      continue
+    }
+    if (rawName.kind != "string") {
+      failedFiles.push({ path: file.filePath, error: `name must be a string (got ${rawName.kind == "int" || rawName.kind == "decimal" ? "number" : rawName.kind == "bool" ? "boolean" : "object"})` })
+      continue
+    }
+    const identifierError = agentCodec.validateAgentIdentifier(rawName.string)
+    if (identifierError != null) {
+      failedFiles.push({ path: file.filePath, error: `name is not a legal agent identifier: ${identifierError}` })
+      continue
+    }
+    const rawDescription = file.frontmatter.get("description") ?? null
+    if (rawDescription == null || (rawDescription.kind == "string" && rawDescription.string == "")) {
+      failedFiles.push({ path: file.filePath, error: "missing description in frontmatter" })
+      continue
+    }
+    if (rawDescription.kind != "string") {
+      failedFiles.push({ path: file.filePath, error: `description must be a string (got ${rawDescription.kind == "int" || rawDescription.kind == "decimal" ? "number" : rawDescription.kind == "bool" ? "boolean" : "object"})` })
+      continue
+    }
+    const before = failedFiles.length
+    const parsed = parseAgentFromMarkdown(file, failedFiles)
+    if (parsed != null) {
+      customAgents.push(parsed)
+    } else if (failedFiles.length == before) {
+      failedFiles.push({ path: file.filePath, error: "unknown error parsing agent file" })
+    }
+  }
+  const allAgents = [...builtInAgents.getBuiltInAgents(nonInteractive), ...customAgents]
+  const overrides = agentOverrides.loadAgentOverrides(cwd)
+  let withOverrides: agentDefinition.AgentDefinition[] = []
+  for (const agent of allAgents) {
+    const found = agentOverrides.overrideFor(overrides, agent.agentType)
+    const disabled = overrides.disabled.includes(agent.agentType) && !agentDefinition.isBuiltInAgent(agent)
+    let patched = agent
+    if (found != null) {
+      let provenance = found
+      const intentModel = agent.model
+      if (intentModel != null) {
+        provenance.intentModel = intentModel
+      }
+      const intentEffort = agent.effort
+      if (intentEffort != null) {
+        provenance.intentEffort = intentEffort
+      }
+      const model = found.model
+      if (model != null) {
+        patched.model = model
+      }
+      const effort = found.effort
+      if (effort != null) {
+        patched.effort = effort
+      }
+      patched.operatorOverride = provenance
+    }
+    if (disabled) {
+      patched.disabled = true
+    }
+    withOverrides.push(patched)
+  }
+  const activeAgents = computeActiveAgents(withOverrides)
+  for (const agent of activeAgents) {
+    const color = agent.color
+    if (color != null) {
+      agentColors.setAgentColor(agent.agentType, color)
+    }
+  }
+  return { activeAgents, allAgents: withOverrides, failedFiles }
+}
+
+function getAgentDefinitionsWithOverrides(cwd: string, nonInteractive: bool): agentDefinition.AgentDefinitionsResult uses files, shell, clock {
+  const known = cached(cwd)
+  if (known != null) {
+    return known
+  }
+  const loaded = loadAgentDefinitionsUncached(cwd, nonInteractive)
+  keep(cwd, loaded)
+  return loaded
+}
+
+function clearAgentDefinitionsCache() {
+  forget()
+  markdownConfigLoader.clearMarkdownFileCache()
+}

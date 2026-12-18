@@ -1,0 +1,36 @@
+const CREWMATE_DEFAULT_EFFORT = "high"
+const CREWMATE_DEFAULT_MAX_CONCURRENT = 8
+
+type CrewmateDefaults = { effort: string, effortSource: "setting" | "convention", model: string | null, maxConcurrent: int, maxConcurrentSource: "setting" | "convention" }
+
+type Concurrency = { cap: int, source: "env" | "setting" | "convention" }
+
+function crewmateDefaultsOf(record: json.Value): CrewmateDefaults {
+  const effortWord = wirecore.text(record, "defaultEffort")
+  const effort = effortLadder.EFFORT_LEVELS.includes(effortWord) ? effortWord : ""
+  const modelWord = wirecore.text(record, "defaultModel").trim()
+  const model: string | null = modelWord != "" && modelWord.toLowerCase() != "inherit" ? modelWord : null
+  const capRaw = wirecore.at(record, "maxConcurrent")
+  const cap = capRaw != null && capRaw.kind == "int" && capRaw.int > 0 ? capRaw.int : 0
+  return { effort: effort != "" ? effort : CREWMATE_DEFAULT_EFFORT, effortSource: effort != "" ? "setting" : "convention", model, maxConcurrent: cap > 0 ? cap : CREWMATE_DEFAULT_MAX_CONCURRENT, maxConcurrentSource: cap > 0 ? "setting" : "convention" }
+}
+
+function crewmateDefaults(): CrewmateDefaults uses files, shell {
+  return crewmateDefaultsOf(globalConfig.getGlobalConfigRaw().get("agents") ?? null)
+}
+
+function defaultCrewmateEffort(): string uses files, shell {
+  return crewmateDefaults().effort
+}
+
+function defaultCrewmateModel(): string | null uses files, shell {
+  return crewmateDefaults().model
+}
+
+function crewmateConcurrencyCap(envCap: int | null) : Concurrency uses files, shell {
+  if (envCap != null) {
+    return { cap: envCap, source: "env" }
+  }
+  const defaults = crewmateDefaults()
+  return { cap: defaults.maxConcurrent, source: defaults.maxConcurrentSource }
+}

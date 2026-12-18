@@ -1,0 +1,333 @@
+const RECEIPTS_KEEP = 200
+const TRASH_KEEP = 50
+
+type AgentStoreError = { code: "validation" | "revision-conflict" | "source-missing" | "already-exists" | "io", message: string, path: string }
+
+type AgentSaveReceipt = { path: string, beforeRevision: string, afterRevision: string, semanticChanges: string[], bytes: int, at: string }
+
+type AgentSaveTarget = { kind: "existing", identity: agentContracts.AgentFileIdentity } | { kind: "new", scope: "user" | "project", cwd: string, slug: string }
+
+type AgentTrashEntry = { id: string, agentType: string, source: string, originalPath: string, revision: string, deletedAt: string }
+
+type TrashSidecar = { path: string, entry: AgentTrashEntry }
+
+type Restored = { path: string, revision: string }
+
+type AgentDraft = { savedAt: string, baseIdentity: agentContracts.AgentFileIdentity | null, newScope: string, newCwd: string, raw: string }
+
+type ListedDraft = { path: string, draft: AgentDraft }
+
+type DraftListing = { drafts: ListedDraft[], error: string }
+
+function mercuryHome(): string uses files, shell {
+  return envUtils.getMercuryHome() ?? envUtils.defaultMercuryHome()
+}
+
+function join(a: string, b: string): string uses files {
+  return paths.join(filesPath.style(), a, b)
+}
+
+function newAgentDirectory(scope: "user" | "project", cwd: string): string uses files, shell {
+  return scope == "user" ? join(mercuryHome(), "agents") : projectConfig.projectLocalPath(gitRoot.findGitRoot(cwd) ?? cwd, "agents")
+}
+
+function newAgentPath(scope: "user" | "project", cwd: string, slug: string): string uses files, shell {
+  return join(newAgentDirectory(scope, cwd), `${slug}.md`)
+}
+
+function fieldChanges(before: agentContracts.AgentSpecFields | null, after: agentContracts.AgentSpecFields, bodyChanged: bool): string[] {
+  let changes: string[] = []
+  for (const key of agentContracts.KNOWN_AGENT_KEYS) {
+    const a = before == null ? null : agentCodec.fieldValue(before, key)
+    const b = agentCodec.fieldValue(after, key)
+    if ((a == null) != (b == null) || (a != null && json.stringify(a) != json.stringify(b))) {
+      changes.push(key)
+    }
+  }
+  if (bodyChanged) {
+    changes.push("body")
+  }
+  return changes.sorted((x, y) => x < y ? -1 : x > y ? 1 : 0)
+}
+
+function receiptsPath(): string uses files, shell {
+  return join(mercuryHome(), "agent-receipts.jsonl")
+}
+
+function appendReceipt(record: Map<string, json.Value>) uses files, shell, clock, random {
+  let existing: string[] = []
+  if (filesFile.pathExists(receiptsPath())) {
+    const raw = files.read(receiptsPath()) catch (e: NotFound | Denied) {
+      return
+    }
+    existing = raw.split("\n").filter(line => line != "")
+  }
+  existing.push(json.stringify({ kind: "map", map: record }))
+  fileStore.publishAtomic(receiptsPath(), existing.slice(-RECEIPTS_KEEP).join("\n") + "\n") catch (e: durablePublish.DurablePublishError) {
+    return
+  }
+}
+
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function publish(path: string, contents: string) uses files, shell, clock, random fails AgentStoreError {
+  fileStore.publishAtomic(path, contents) catch (e: durablePublish.DurablePublishError) {
+    fail AgentStoreError { code: "io", message: `Failed to write ${path}: ${e.message}`, path }
+  }
+}
+
+function saveAgentDocument(target: AgentSaveTarget, document: agentContracts.AgentDocument) : AgentSaveReceipt uses files, shell, clock, random fails AgentStoreError {
+  const idError = agentCodec.validateAgentIdentifier(document.fields.name)
+  if (idError != null) {
+    fail AgentStoreError { code: "validation", message: idError, path: "" }
+  }
+  if (document.fields.description == "") {
+    fail AgentStoreError { code: "validation", message: "Description is required", path: "" }
+  }
+  const errors = document.diagnostics.filter(d => d.severity == "error")
+  if (errors.length > 0) {
+    fail AgentStoreError { code: "validation", message: `Definition has ${errors.length} error(s): ${errors.map(e => e.code).join(", ")}`, path: "" }
+  }
+  let path = ""
+  let beforeRevision = ""
+  let beforeFields: agentContracts.AgentSpecFields | null = null
+  let beforeBody: string | null = null
+  if (target.kind == "existing") {
+    path = target.identity.filePath
+    const known = path
+    const currentRaw = files.read(known) catch (e: NotFound | Denied) {
+      fail AgentStoreError { code: "source-missing", message: `The definition file no longer exists at ${known} \u{2014} it was moved or deleted outside this session`, path: known }
+    }
+    const currentRevision = agentContracts.revisionDigest(currentRaw)
+    if (currentRevision != target.identity.revision) {
+      fail AgentStoreError { code: "revision-conflict", message: `The file at ${path} changed since it was loaded (expected ${target.identity.revision}, found ${currentRevision})`, path }
+    }
+    beforeRevision = currentRevision
+    const beforeDoc = agentCodec.decodeAgentDocument(currentRaw)
+    beforeFields = beforeDoc.fields
+    beforeBody = beforeDoc.body
+  } else {
+    path = newAgentPath(target.scope, target.cwd, target.slug)
+    if (filesFile.pathExists(path)) {
+      fail AgentStoreError { code: "already-exists", message: `Agent file already exists: ${path}`, path }
+    }
+  }
+  publish(path, document.raw)
+  const at = cacheClock.iso(clock.now())
+  const receipt: AgentSaveReceipt = { path, beforeRevision, afterRevision: agentContracts.revisionDigest(document.raw), semanticChanges: fieldChanges(beforeFields, document.fields, beforeBody == null || beforeBody != document.body), bytes: document.raw.bytes().length, at }
+  let record: Map<string, json.Value> = new Map()
+  record.set("kind", str("save"))
+  record.set("path", str(path))
+  if (beforeRevision != "") {
+    record.set("beforeRevision", str(beforeRevision))
+  }
+  record.set("afterRevision", str(receipt.afterRevision))
+  record.set("semanticChanges", { kind: "list", list: receipt.semanticChanges.map(change => str(change)) })
+  record.set("bytes", { kind: "int", int: receipt.bytes })
+  record.set("at", str(at))
+  appendReceipt(record)
+  return receipt
+}
+
+function trashDir(): string uses files, shell {
+  return join(mercuryHome(), "agent-trash")
+}
+
+function entryOf(value: json.Value): AgentTrashEntry | null {
+  const id = wirecore.text(value, "id")
+  const originalPath = wirecore.text(value, "originalPath")
+  if (id == "" || originalPath == "") {
+    return null
+  }
+  return { id, agentType: wirecore.text(value, "agentType"), source: wirecore.text(value, "source"), originalPath, revision: wirecore.text(value, "revision"), deletedAt: wirecore.text(value, "deletedAt") }
+}
+
+function entryJson(entry: AgentTrashEntry): json.Value {
+  let map: Map<string, json.Value> = new Map()
+  map.set("id", str(entry.id))
+  map.set("agentType", str(entry.agentType))
+  map.set("source", str(entry.source))
+  map.set("originalPath", str(entry.originalPath))
+  map.set("revision", str(entry.revision))
+  map.set("deletedAt", str(entry.deletedAt))
+  return { kind: "map", map }
+}
+
+function listTrashSidecars() : TrashSidecar[] uses files, shell {
+  const dir = trashDir()
+  if (!filesFile.pathExists(dir)) {
+    return []
+  }
+  const names = files.list(dir) catch {
+    return []
+  }
+  let out: TrashSidecar[] = []
+  for (const name of names) {
+    if (!name.name.endsWith(".json")) {
+      continue
+    }
+    const path = join(dir, name.name)
+    const raw = files.read(path) catch (e: NotFound | Denied) {
+      continue
+    }
+    const parsed = json.parse(raw) catch (e: json.BadJson) {
+      continue
+    }
+    const entry = entryOf(parsed)
+    if (entry != null) {
+      out.push({ path, entry })
+    }
+  }
+  return out.sorted((a, b) => a.entry.deletedAt < b.entry.deletedAt ? 1 : -1)
+}
+
+function listAgentTrash(): AgentTrashEntry[] uses files, shell {
+  return listTrashSidecars().map(sidecar => sidecar.entry)
+}
+
+function deleteAgentToTrash(identity: agentContracts.AgentFileIdentity, agentType: string, source: string): AgentTrashEntry uses files, shell, clock, random fails AgentStoreError {
+  const raw = files.read(identity.filePath) catch (e: NotFound | Denied) {
+    fail AgentStoreError { code: "source-missing", message: `Cannot delete: no file at ${identity.filePath}`, path: identity.filePath }
+  }
+  const currentRevision = agentContracts.revisionDigest(raw)
+  if (currentRevision != identity.revision) {
+    fail AgentStoreError { code: "revision-conflict", message: `The file at ${identity.filePath} changed since it was loaded \u{2014} reload before deleting`, path: identity.filePath }
+  }
+  files.mkdir(trashDir()) catch {
+    fail AgentStoreError { code: "io", message: `Could not make ${trashDir()}`, path: trashDir() }
+  }
+  const deletedAt = cacheClock.iso(clock.now())
+  const id = `${deletedAt.split(":").join("-").split(".").join("-")}-${agentType}`
+  const entry: AgentTrashEntry = { id, agentType, source, originalPath: identity.filePath, revision: currentRevision, deletedAt }
+  publish(join(trashDir(), `${id}.md`), raw)
+  publish(join(trashDir(), `${id}.json`), json.stringify(entryJson(entry), 2) + "\n")
+  files.remove(identity.filePath) catch {
+    fail AgentStoreError { code: "io", message: "Trash copy written but the source could not be removed", path: identity.filePath }
+  }
+  let record: Map<string, json.Value> = new Map()
+  record.set("kind", str("delete"))
+  record.set("path", str(identity.filePath))
+  record.set("beforeRevision", str(currentRevision))
+  record.set("trashId", str(id))
+  record.set("at", str(deletedAt))
+  appendReceipt(record)
+  for (const stale of listTrashSidecars().slice(TRASH_KEEP)) {
+    files.remove(stale.path) catch {
+      continue
+    }
+    files.remove(`${stale.path.slice(0, stale.path.length - 5)}.md`) catch {
+      continue
+    }
+  }
+  return entry
+}
+
+function restoreAgentFromTrash(id: string, toPath: string, overwrite: bool): Restored uses files, shell, clock, random fails AgentStoreError {
+  let found: TrashSidecar | null = null
+  for (const sidecar of listTrashSidecars()) {
+    if (sidecar.entry.id == id) {
+      found = sidecar
+    }
+  }
+  if (found == null) {
+    fail AgentStoreError { code: "source-missing", message: `No trash entry '${id}'`, path: "" }
+  }
+  const bytesPath = `${found.path.slice(0, found.path.length - 5)}.md`
+  const raw = files.read(bytesPath) catch (e: NotFound | Denied) {
+    fail AgentStoreError { code: "source-missing", message: `Trash entry '${id}' has no content file (${paths.basename(filesPath.style(), bytesPath)})`, path: bytesPath }
+  }
+  const dest = toPath != "" ? toPath : found.entry.originalPath
+  if (!overwrite && filesFile.pathExists(dest)) {
+    fail AgentStoreError { code: "already-exists", message: `A file already exists at ${dest} \u{2014} restore elsewhere or overwrite explicitly`, path: dest }
+  }
+  publish(dest, raw)
+  files.remove(found.path) catch {}
+  files.remove(bytesPath) catch {}
+  let record: Map<string, json.Value> = new Map()
+  record.set("kind", str("restore"))
+  record.set("path", str(dest))
+  record.set("afterRevision", str(agentContracts.revisionDigest(raw)))
+  record.set("trashId", str(id))
+  record.set("at", str(cacheClock.iso(clock.now())))
+  appendReceipt(record)
+  return { path: dest, revision: agentContracts.revisionDigest(raw) }
+}
+
+function draftsDir(): string uses files, shell {
+  return join(mercuryHome(), "agent-drafts")
+}
+
+function draftKey(baseIdentity: agentContracts.AgentFileIdentity | null): string {
+  return baseIdentity == null ? "new" : `edit-${agentContracts.revisionDigest(baseIdentity.filePath)}`
+}
+
+function draftJson(draft: AgentDraft): json.Value {
+  let map: Map<string, json.Value> = new Map()
+  map.set("version", { kind: "int", int: 1 })
+  map.set("savedAt", str(draft.savedAt))
+  const base = draft.baseIdentity
+  if (base != null) {
+    let identity: Map<string, json.Value> = new Map()
+    identity.set("filePath", str(base.filePath))
+    identity.set("revision", str(base.revision))
+    map.set("baseIdentity", { kind: "map", map: identity })
+  } else if (draft.newScope != "") {
+    let target: Map<string, json.Value> = new Map()
+    target.set("scope", str(draft.newScope))
+    target.set("cwd", str(draft.newCwd))
+    map.set("newTarget", { kind: "map", map: target })
+  }
+  map.set("raw", str(draft.raw))
+  return { kind: "map", map }
+}
+
+function saveAgentDraft(baseIdentity: agentContracts.AgentFileIdentity | null, newScope: string, newCwd: string, raw: string): string uses files, shell, clock, random fails AgentStoreError {
+  files.mkdir(draftsDir()) catch {}
+  const path = join(draftsDir(), `${draftKey(baseIdentity)}.json`)
+  publish(path, json.stringify(draftJson({ savedAt: cacheClock.iso(clock.now()), baseIdentity, newScope, newCwd, raw }), 2) + "\n")
+  return path
+}
+
+function listAgentDraftsWithError(): DraftListing uses files, shell {
+  const dir = draftsDir()
+  if (!filesFile.pathExists(dir)) {
+    return { drafts: [], error: "" }
+  }
+  const names = files.list(dir) catch {
+    return { drafts: [], error: `could not read ${dir}` }
+  }
+  let drafts: ListedDraft[] = []
+  for (const name of names) {
+    if (!name.name.endsWith(".json")) {
+      continue
+    }
+    const path = join(dir, name.name)
+    const raw = files.read(path) catch (e: NotFound | Denied) {
+      continue
+    }
+    const parsed = json.parse(raw) catch (e: json.BadJson) {
+      continue
+    }
+    const version = wirecore.at(parsed, "version")
+    const body = wirecore.at(parsed, "raw")
+    if (version == null || version.kind != "int" || version.int != 1 || body == null || body.kind != "string") {
+      continue
+    }
+    const base = wirecore.at(parsed, "baseIdentity")
+    const target = wirecore.at(parsed, "newTarget")
+    drafts.push({ path, draft: { savedAt: wirecore.text(parsed, "savedAt"), baseIdentity: base == null ? null : { filePath: wirecore.text(base, "filePath"), revision: wirecore.text(base, "revision") }, newScope: wirecore.text(target, "scope"), newCwd: wirecore.text(target, "cwd"), raw: body.string } })
+  }
+  return { drafts, error: "" }
+}
+
+function discardAgentDraft(path: string): string uses files {
+  if (!filesFile.pathExists(path)) {
+    return ""
+  }
+  files.remove(path) catch {
+    return `could not remove ${path}`
+  }
+  return ""
+}

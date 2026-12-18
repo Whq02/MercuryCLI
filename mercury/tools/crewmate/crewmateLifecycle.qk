@@ -1,0 +1,66 @@
+type ResolvedAgentTools = { hasWildcard: bool, readOnly: bool, validTools: string[], invalidTools: string[], resolvedTools: string[], allowedAgentTypes?: string[] }
+
+function resolveAgentTools(definition: agentDefinition.AgentDefinition, availableTools: string[], isMainThread: bool): ResolvedAgentTools {
+  const basePool = isMainThread ? availableTools : availableTools.filter(name => !crewmateBarredTools.ALL_CREWMATE_DISALLOWED_TOOLS.includes(name))
+  let deniedNames: string[] = []
+  for (const entry of definition.disallowedTools ?? []) {
+    const parsed = permissionRuleParser.permissionRuleValueFromString(entry)
+    if (parsed.ruleContent == null) {
+      deniedNames = deniedNames.concat(toolFamily.expandLspFamily(parsed.toolName))
+    }
+  }
+  const surviving = basePool.filter(name => !deniedNames.includes(name))
+  const readOnly = definition.source == "built-in" && definition.agentType == crewmate.MERCURY_SCOUT_AGENT_TYPE
+  const declared = definition.tools
+  if (declared == null || (declared.length == 1 && declared[0] == "*")) {
+    return { hasWildcard: true, readOnly, validTools: [], invalidTools: [], resolvedTools: surviving }
+  }
+  let validTools: string[] = []
+  let invalidTools: string[] = []
+  let resolvedTools: string[] = []
+  let allowedAgentTypes: string[] | null = null
+  for (const spec of declared) {
+    const parsed = permissionRuleParser.permissionRuleValueFromString(spec)
+    const content = parsed.ruleContent
+    if (parsed.toolName == crewmate.CREWMATE_TOOL_NAME && content != null) {
+      allowedAgentTypes = content.split(",").map(part => part.trim()).filter(part => part != "")
+      validTools.push(spec)
+      if (isMainThread && surviving.includes(crewmate.CREWMATE_TOOL_NAME) && !resolvedTools.includes(crewmate.CREWMATE_TOOL_NAME)) {
+        resolvedTools.push(crewmate.CREWMATE_TOOL_NAME)
+      }
+      continue
+    }
+    let matched = false
+    if (content == null) {
+      for (const name of surviving) {
+        if (toolFamily.lspFamilyMatches(parsed.toolName, name)) {
+          matched = true
+          if (!resolvedTools.includes(name)) {
+            resolvedTools.push(name)
+          }
+        }
+      }
+    }
+    if (!matched && surviving.includes(parsed.toolName)) {
+      matched = true
+      if (!resolvedTools.includes(parsed.toolName)) {
+        resolvedTools.push(parsed.toolName)
+      }
+    }
+    if (matched) {
+      if (!validTools.includes(spec)) {
+        validTools.push(spec)
+      }
+    } else {
+      invalidTools.push(spec)
+    }
+  }
+  if (!isMainThread && resolvedTools.length > 0 && surviving.includes(crewBoard.CREW_BOARD_TOOL_NAME) && !resolvedTools.includes(crewBoard.CREW_BOARD_TOOL_NAME)) {
+    resolvedTools.push(crewBoard.CREW_BOARD_TOOL_NAME)
+  }
+  const types = allowedAgentTypes
+  if (types != null) {
+    return { hasWildcard: false, readOnly, validTools, invalidTools, resolvedTools, allowedAgentTypes: types }
+  }
+  return { hasWildcard: false, readOnly, validTools, invalidTools, resolvedTools }
+}

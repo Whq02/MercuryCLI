@@ -1,0 +1,56 @@
+const AGENT_SPEC_VERSION = 1
+
+type AgentSpecFields = {
+  name: string,
+  description: string,
+  tools?: string[],
+  disallowedTools?: string[],
+  skills?: string[],
+  mcpServers?: json.Value[],
+  hooks?: json.Value,
+  color?: string,
+  model?: string,
+  effort?: string,
+  instructionProfile?: string,
+  permissionMode?: string,
+  maxTurns?: int,
+  background?: bool,
+  initialPrompt?: string,
+  memory?: string,
+  isolation?: string,
+  outputSchema?: json.Value,
+  schemaMode?: string,
+  specVersion?: int
+}
+
+const KNOWN_AGENT_KEYS = ["name", "description", "tools", "disallowedTools", "skills", "mcpServers", "hooks", "color", "model", "effort", "instructionProfile", "permissionMode", "maxTurns", "background", "initialPrompt", "memory", "isolation", "outputSchema", "schemaMode", "specVersion"]
+
+type AgentDiagnostic = { severity: "error" | "warning" | "info", code: string, message: string, line?: int, field?: string }
+
+type FrontmatterEntrySpan = { key: string, startLine: int, endLine: int, style: "scalar" | "flow-list" | "block-seq" | "nested" | "empty" }
+
+type AgentDocument = {
+  raw: string,
+  newline: string,
+  hasFrontmatter: bool,
+  frontmatterStart: int,
+  frontmatterEnd: int,
+  frontmatterLines: string[],
+  entries: FrontmatterEntrySpan[],
+  body: string,
+  fields: AgentSpecFields,
+  unknownKeys: string[],
+  diagnostics: AgentDiagnostic[]
+}
+
+type AgentFileIdentity = { filePath: string, revision: string }
+
+type FieldEdit = { field: string, value: json.Value }
+
+type AgentDocumentEdit = { set: FieldEdit[], remove: string[], body: string | null }
+
+type AgentCodecPatchError = { message: string, key: string }
+
+function revisionDigest(raw: string): string {
+  return hash.sha256Hex(raw).slice(0, 16)
+}

@@ -1,0 +1,59 @@
+type AgentCandidateResolution = { agent: agentDefinition.AgentDefinition, winner: bool, shadowReason: string }
+
+type AgentEstateEntry = { name: string, winner: agentDefinition.AgentDefinition | null, candidates: AgentCandidateResolution[] }
+
+type EffectiveAgentRuntime = { modelIntent: string, model: string, effortIntent: string | null, effort: modelEffort.EffortResolution, tools: crewmateLifecycle.ResolvedAgentTools | null, override: agentOverrides.AgentOverrideProvenance | null, disabled: bool }
+
+type RuntimeContext = { parentModel: string, sessionEffort: string, tools: string[] | null, defaultModel: string | null }
+
+function dirDepth(agent: agentDefinition.AgentDefinition): int {
+  const baseDir = agent.baseDir ?? ""
+  if (baseDir == "") {
+    return -1
+  }
+  return baseDir.split("/").join("\\").split("\\").filter(part => part != "").length
+}
+
+function shadowReasonFor(candidate: agentDefinition.AgentDefinition, winner: agentDefinition.AgentDefinition): string {
+  if (candidate.source != winner.source) {
+    return "scope-precedence"
+  }
+  const candidateBase = candidate.baseDir
+  if (candidateBase != null && candidateBase == winner.baseDir) {
+    return "duplicate-in-tree"
+  }
+  return dirDepth(winner) != dirDepth(candidate) ? "nearer-directory" : "duplicate-in-tree"
+}
+
+function sameAgent(a: agentDefinition.AgentDefinition, b: agentDefinition.AgentDefinition): bool {
+  return a.agentType == b.agentType && a.source == b.source && a.filePath == b.filePath && a.baseDir == b.baseDir
+}
+
+function resolveAgentEstate(result: agentDefinition.AgentDefinitionsResult): Map<string, AgentEstateEntry> {
+  let entries: Map<string, AgentEstateEntry> = new Map()
+  for (const agent of result.allAgents) {
+    const name = agent.agentType
+    let winner: agentDefinition.AgentDefinition | null = null
+    for (const active of result.activeAgents) {
+      if (active.agentType == name) {
+        winner = active
+      }
+    }
+    const entry = entries.get(name) ?? { name, winner, candidates: [] }
+    const won = winner
+    const isWinner = won != null && sameAgent(won, agent) && !(agent.disabled ?? false)
+    const reason = isWinner ? "" : (agent.disabled ?? false) || won == null ? "disabled" : shadowReasonFor(agent, won)
+    entries.set(name, { ...entry, candidates: [...entry.candidates, { agent, winner: isWinner, shadowReason: reason }] })
+  }
+  return entries
+}
+
+function resolveEffectiveAgentRuntime(agent: agentDefinition.AgentDefinition, ctx: RuntimeContext): EffectiveAgentRuntime {
+  const modelIntent = agent.model ?? crewmateModel.getDefaultCrewmateModel()
+  const model = crewmateModel.getCrewmateModel(agent.model ?? null, ctx.parentModel, "", ctx.defaultModel)
+  const effortInput = agent.effort ?? ctx.sessionEffort
+  const target = route.pick(model)
+  const effort: modelEffort.EffortResolution = target == null ? { supportsEffort: false, selectable: [], requested: effortInput, requestedSource: "none", wire: "", label: modelEffort.NO_EFFORT_CONTROL_LABEL, adjustedFrom: "" } : modelEffort.resolveEffortTruth(target, effortInput)
+  const pool = ctx.tools
+  return { modelIntent, model, effortIntent: agent.effort ?? null, effort, tools: pool == null ? null : crewmateLifecycle.resolveAgentTools(agent, pool, false), override: agent.operatorOverride ?? null, disabled: agent.disabled ?? false }
+}

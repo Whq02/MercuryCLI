@@ -1,0 +1,41 @@
+const INHERIT = "inherit"
+const FIRST_PARTY_TIER = regex.compile("claude-(opus|sonnet|haiku|fable)", "")
+
+function getDefaultCrewmateModel(): string {
+  return INHERIT
+}
+
+function firstPartyFamilyToken(canonical: string): string | null {
+  const m = regex.find(FIRST_PARTY_TIER, canonical, 0)
+  return m == null ? null : regex.group(m, canonical, 1)
+}
+
+function wordNamesParentFamily(word: string, parentModel: string): bool {
+  const lowered = word.trim().toLowerCase()
+  const parent = route.pick(parentModel)
+  if (parent == null) {
+    return false
+  }
+  const wordRoute = modelFamilies.routeOfFamilyWord(lowered)
+  if (wordRoute != null) {
+    return wordRoute == parent.family
+  }
+  if (!modelNameRoad.FIRST_PARTY_FAMILY_WORDS.includes(lowered) || parent.family != "anthropic") {
+    return false
+  }
+  const parentFamily = firstPartyFamilyToken(factsCapabilities.getCanonicalName(parentModel))
+  const wordFamily = firstPartyFamilyToken(factsCapabilities.getCanonicalName(engineModel.parseUserSpecifiedModel(lowered)))
+  return parentFamily != null && parentFamily == wordFamily
+}
+
+function resolveModelWord(word: string, parentModel: string): string {
+  return wordNamesParentFamily(word, parentModel) ? parentModel : engineModel.parseUserSpecifiedModel(word)
+}
+
+function getCrewmateModel(agentModel: string | null, parentModel: string, toolSpecifiedModel: string, defaultModel: string | null): string {
+  if (toolSpecifiedModel != "") {
+    return resolveModelWord(toolSpecifiedModel, parentModel)
+  }
+  const declared = agentModel ?? defaultModel ?? INHERIT
+  return declared == INHERIT ? parentModel : resolveModelWord(declared, parentModel)
+}

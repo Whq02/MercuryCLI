@@ -1,0 +1,47 @@
+const UNBRANDED_AGENT_TYPE = "mercury-crew"
+
+const AGENT_COLORS = ["red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"]
+
+let registry: Map<string, string> = new Map()
+
+door function setAgentColor(agentType: string, color: string | null) {
+  if (color == null) {
+    registry.delete(agentType)
+  } else if (AGENT_COLORS.includes(color)) {
+    registry.set(agentType, color)
+  }
+}
+
+door function agentColorName(agentType: string): string | null {
+  if (agentType == UNBRANDED_AGENT_TYPE) {
+    return null
+  }
+  return registry.get(agentType) ?? null
+}
+
+function themeColorOf(theme: themeTheme.Theme, color: string): int | null {
+  switch (color) {
+    case "red":
+      return theme.red_FOR_SUBAGENTS_ONLY
+    case "blue":
+      return theme.blue_FOR_SUBAGENTS_ONLY
+    case "green":
+      return theme.green_FOR_SUBAGENTS_ONLY
+    case "yellow":
+      return theme.yellow_FOR_SUBAGENTS_ONLY
+    case "purple":
+      return theme.purple_FOR_SUBAGENTS_ONLY
+    case "orange":
+      return theme.orange_FOR_SUBAGENTS_ONLY
+    case "pink":
+      return theme.pink_FOR_SUBAGENTS_ONLY
+    case "cyan":
+      return theme.cyan_FOR_SUBAGENTS_ONLY
+  }
+  return null
+}
+
+function getAgentColor(theme: themeTheme.Theme, agentType: string): int | null {
+  const name = agentColorName(agentType)
+  return name == null ? null : themeColorOf(theme, name)
+}

@@ -309,3 +309,4 @@ src/models/roads/anthropic/toolIds.ts -> mercury/wires/anthropic.qk (normalizeAn
 src/models/roads/openai/openaiSystemText.ts -> mercury/models/roads/openai/openaiSystemText.qk (the 12h cache time from routing.openai.promptCacheTtl waits)
 src/models/roads/openai/openaiHost.ts -> mercury/models/roads/openai/openaiHost.qk
 src/models/roads/openai/openaiCacheBreakpoint.ts -> mercury/models/roads/openai/openaiCacheBreakpoint.qk
+src/models/catalogue/crewmateModel.ts -> mercury/models/catalogue/crewmateModel.qk (the parent's family read from route.pick)

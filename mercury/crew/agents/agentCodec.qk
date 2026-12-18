@@ -1,0 +1,611 @@
+const YAML_SPECIAL_CHARS = regex.compile("[{}\\[\\]*&#!|>%@`'\"]|: ", "")
+const TOP_LEVEL_KEY = regex.compile("^([A-Za-z0-9_-]+)\\s*:(.*)$", "")
+const BLOCK_SEQ_ITEM = regex.compile("^\\s*-\\s", "")
+const EDGE_SPACE_OR_MARK = regex.compile("^[\\s?:,-]|\\s$", "")
+const YAML_WORD = regex.compile("^(true|false|null|yes|no|on|off|~)$", "i")
+const NUMBER_START = regex.compile("^[\\d.+-]", "")
+const IDENTIFIER = regex.compile("^[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9]$", "")
+const NESTED_FIELDS = ["mcpServers", "hooks", "outputSchema"]
+const SCHEMA_MODES = ["permissive", "strict"]
+const MEMORY_SCOPES = ["user", "project", "local"]
+
+type OutputContractProblem = { field: string, code: string, message: string }
+
+type OutputContractReading = { outputSchema: json.Value, schemaMode: string | null, problems: OutputContractProblem[] }
+
+type Decoded = { fields: agentContracts.AgentSpecFields, unknownKeys: string[] }
+
+function isNestedField(field: string): bool {
+  return NESTED_FIELDS.includes(field)
+}
+
+function stripCr(line: string): string {
+  return line.endsWith("\r") ? line.slice(0, line.length - 1) : line
+}
+
+function isBlankOrComment(line: string): bool {
+  const s = stripCr(line).trim()
+  return s == "" || s.startsWith("#")
+}
+
+function text(value: json.Value): string {
+  if (value == null) {
+    return "undefined"
+  }
+  switch (value.kind) {
+    case "string":
+      return value.string
+    case "int":
+      return `${value.int}`
+    case "decimal":
+      return value.literal
+    case "bool":
+      return value.bool ? "true" : "false"
+    case "list":
+      return value.list.map(item => text(item)).join(",")
+  }
+  return "[object Object]"
+}
+
+type SchemaRead = { schema: json.Value, problem: string }
+
+function outputSchemaOf(raw: json.Value): SchemaRead {
+  let value = raw
+  if (value != null && value.kind == "string") {
+    const read = value.string
+    try {
+      value = json.parse(read)
+    } catch (e: json.BadJson) {
+      return { schema: null, problem: `outputSchema must be a JSON Schema, written as a mapping or as one JSON string; the string given does not parse as JSON (Unexpected token in JSON at position ${e.at})` }
+    }
+  }
+  if (value == null || value.kind != "map") {
+    return { schema: null, problem: `outputSchema must be a JSON Schema object; got ${value != null && value.kind == "list" ? "a list" : value == null ? "object" : value.kind == "int" || value.kind == "decimal" ? "number" : value.kind == "bool" ? "boolean" : value.kind}` }
+  }
+  const compiled = jsonSchemaEngine.compileJsonSchema(value)
+  return compiled.ok ? { schema: value, problem: "" } : { schema: null, problem: `outputSchema is not a valid JSON Schema: ${compiled.error}` }
+}
+
+function readOutputContract(record: Map<string, json.Value>): OutputContractReading {
+  let reading: OutputContractReading = { outputSchema: null, schemaMode: null, problems: [] }
+  const schemaRaw = record.get("outputSchema") ?? null
+  if (schemaRaw != null) {
+    const read = outputSchemaOf(schemaRaw)
+    if (read.problem != "") {
+      reading.problems.push({ field: "outputSchema", code: "invalid-output-schema", message: read.problem })
+    } else {
+      reading.outputSchema = read.schema
+    }
+  }
+  const modeRaw = record.get("schemaMode") ?? null
+  if (modeRaw != null) {
+    if (modeRaw.kind == "string" && SCHEMA_MODES.includes(modeRaw.string)) {
+      reading.schemaMode = modeRaw.string
+    } else {
+      reading.problems.push({ field: "schemaMode", code: "invalid-schema-mode", message: `Invalid schemaMode '${text(modeRaw)}'. Valid options: ${SCHEMA_MODES.join(", ")}` })
+    }
+  }
+  return reading
+}
+
+function styleOfRest(rest: string): "scalar" | "flow-list" | "block-seq" | "nested" | "empty" {
+  if (rest == "") {
+    return "empty"
+  }
+  if (rest.startsWith("[")) {
+    return "flow-list"
+  }
+  return rest.startsWith("|") || rest.startsWith(">") ? "nested" : "scalar"
+}
+
+function computeEntrySpans(lines: string[]): agentContracts.FrontmatterEntrySpan[] {
+  let spans: agentContracts.FrontmatterEntrySpan[] = []
+  let current: agentContracts.FrontmatterEntrySpan | null = null
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = stripCr(lines[i])
+    const m = regex.find(TOP_LEVEL_KEY, line, 0)
+    const open = current
+    if (m != null && !line.startsWith(" ") && !line.startsWith("\t")) {
+      if (open != null) {
+        spans.push({ ...open, endLine: i })
+      }
+      const rest = (regex.group(m, line, 2) ?? "").trim()
+      current = { key: regex.group(m, line, 1) ?? "", startLine: i, endLine: i + 1, style: styleOfRest(rest) }
+    } else if (open != null) {
+      let next = { ...open, endLine: i + 1 }
+      if (next.style == "empty" && !isBlankOrComment(line)) {
+        next.style = regex.test(BLOCK_SEQ_ITEM, line) ? "block-seq" : "nested"
+      }
+      current = next
+    }
+  }
+  const last = current
+  if (last != null) {
+    spans.push({ ...last, endLine: lines.length })
+  }
+  for (let s = 0; s < spans.length - 1; s += 1) {
+    let end = spans[s].endLine
+    while (end > spans[s].startLine + 1 && isBlankOrComment(lines[end - 1])) {
+      end -= 1
+    }
+    if (end != spans[s].endLine) {
+      spans[s + 1] = { ...spans[s + 1], startLine: end }
+      spans[s] = { ...spans[s], endLine: end }
+    }
+  }
+  return spans
+}
+
+function lineOf(entries: agentContracts.FrontmatterEntrySpan[], lines: string[], field: string): int | null {
+  for (const span of entries) {
+    if (span.key == field) {
+      let keyLine = span.startLine
+      while (keyLine < span.endLine && isBlankOrComment(lines[keyLine])) {
+        keyLine += 1
+      }
+      return keyLine + 2
+    }
+  }
+  return null
+}
+
+function diag(mut diagnostics: agentContracts.AgentDiagnostic[], entries: agentContracts.FrontmatterEntrySpan[], lines: string[], severity: "error" | "warning" | "info", code: string, field: string, message: string) {
+  const line = lineOf(entries, lines, field)
+  if (line == null) {
+    diagnostics.push({ severity, code, message, field })
+  } else {
+    diagnostics.push({ severity, code, message, field, line })
+  }
+}
+
+function toolItems(raw: json.Value): string[] {
+  if (raw == null) {
+    return []
+  }
+  if (raw.kind == "string") {
+    return [raw.string]
+  }
+  if (raw.kind == "list") {
+    let out: string[] = []
+    for (const item of raw.list) {
+      if (item != null && item.kind == "string") {
+        out.push(item.string)
+      }
+    }
+    return out
+  }
+  if (raw.kind == "map") {
+    return [...raw.map.keys()]
+  }
+  return []
+}
+
+function extractFields(frontmatter: Map<string, json.Value>, mut diagnostics: agentContracts.AgentDiagnostic[], entries: agentContracts.FrontmatterEntrySpan[], lines: string[]): Decoded {
+  const nameRaw = frontmatter.get("name") ?? null
+  const name = nameRaw != null && nameRaw.kind == "string" && nameRaw.string.trim() != "" ? nameRaw.string.trim() : ""
+  if (name == "") {
+    diagnostics.push({ severity: "error", code: "missing-name", message: "Missing required 'name' field in frontmatter", field: "name" })
+  }
+  const descRaw = frontmatter.get("description") ?? null
+  let description = ""
+  if (descRaw != null && descRaw.kind == "string" && descRaw.string != "") {
+    description = descRaw.string.split("\\n").join("\n")
+  } else {
+    diag(diagnostics, entries, lines, "error", "missing-description", "description", "Missing required 'description' field in frontmatter")
+  }
+  let fields: agentContracts.AgentSpecFields = { name, description }
+  const toolsRaw = frontmatter.get("tools") ?? null
+  const toolsProblem = markdownConfigLoader.agentToolsFrontmatterProblem(toolsRaw)
+  if (toolsProblem != null) {
+    diag(diagnostics, entries, lines, "error", "invalid-tools", "tools", `tools must be a list of tool names \u{2014} got ${toolsProblem}`)
+  } else {
+    const tools = markdownConfigLoader.parseAgentToolsFromFrontmatter(toolsRaw, frontmatter.has("tools"))
+    if (tools != null) {
+      fields.tools = tools
+    }
+  }
+  if (frontmatter.has("disallowedTools")) {
+    const disallowedRaw = frontmatter.get("disallowedTools") ?? null
+    const disallowedProblem = markdownConfigLoader.agentToolsFrontmatterProblem(disallowedRaw)
+    if (disallowedProblem != null) {
+      diag(diagnostics, entries, lines, "error", "invalid-disallowed-tools", "disallowedTools", `disallowedTools must be a list of tool names \u{2014} got ${disallowedProblem}`)
+    } else {
+      const disallowed = markdownConfigLoader.parseAgentToolsFromFrontmatter(disallowedRaw, true)
+      if (disallowed != null) {
+        fields.disallowedTools = disallowed
+      }
+    }
+  }
+  for (const field of ["tools", "disallowedTools"]) {
+    for (const spec of permissionSetup.parseToolListFromCLI(toolItems(frontmatter.get(field) ?? null))) {
+      const problem = agentToolRules.agentToolRuleProblem(spec)
+      if (problem != null) {
+        diag(diagnostics, entries, lines, "error", "invalid-tool-rule", field, problem)
+      }
+    }
+  }
+  const skills = markdownConfigLoader.parseSlashCommandToolsFromFrontmatter(frontmatter.get("skills") ?? null)
+  if (skills.length > 0) {
+    fields.skills = skills
+  }
+  if (frontmatter.has("mcpServers")) {
+    const servers = frontmatter.get("mcpServers") ?? null
+    if (servers != null && servers.kind == "list") {
+      fields.mcpServers = servers.list
+    } else {
+      diag(diagnostics, entries, lines, "error", "invalid-mcp-servers", "mcpServers", "mcpServers must be a list of server names or inline definitions")
+    }
+  }
+  const hooks = frontmatter.get("hooks") ?? null
+  if (hooks != null) {
+    fields.hooks = hooks
+  }
+  if (frontmatter.has("color")) {
+    const colorRaw = frontmatter.get("color") ?? null
+    if (colorRaw != null && colorRaw.kind == "string" && agentColors.AGENT_COLORS.includes(colorRaw.string)) {
+      fields.color = colorRaw.string
+    } else {
+      diag(diagnostics, entries, lines, "warning", "invalid-color", "color", `Invalid color '${text(colorRaw)}'. Valid options: ${agentColors.AGENT_COLORS.join(", ")}`)
+    }
+  }
+  const modelRaw = frontmatter.get("model") ?? null
+  if (modelRaw != null && modelRaw.kind == "string" && modelRaw.string.trim() != "") {
+    const trimmed = modelRaw.string.trim()
+    fields.model = trimmed.toLowerCase() == "inherit" ? "inherit" : trimmed
+  }
+  const effortRaw = frontmatter.get("effort") ?? null
+  if (effortRaw != null) {
+    const parsed = loadSkillsDir.parseEffortValue(effortRaw)
+    if (parsed != null) {
+      fields.effort = parsed
+    } else {
+      diag(diagnostics, entries, lines, "error", "invalid-effort", "effort", `Invalid effort '${text(effortRaw)}'. Valid options: ${effortLadder.EFFORT_LEVELS.join(", ")} or an integer`)
+    }
+  }
+  if (frontmatter.has("instructionProfile")) {
+    const profileRaw = frontmatter.get("instructionProfile") ?? null
+    if (profileRaw != null && profileRaw.kind == "string" && profile.isInstructionProfile(profileRaw.string)) {
+      fields.instructionProfile = profileRaw.string
+    } else {
+      diag(diagnostics, entries, lines, "error", "invalid-instruction-profile", "instructionProfile", `Invalid instructionProfile '${text(profileRaw)}'. Valid options: auto, native`)
+    }
+  }
+  if (frontmatter.has("permissionMode")) {
+    const modeRaw = frontmatter.get("permissionMode") ?? null
+    if (modeRaw != null && modeRaw.kind == "string" && permissions.PERMISSION_MODES.some(mode => mode == modeRaw.string)) {
+      fields.permissionMode = modeRaw.string
+    } else {
+      diag(diagnostics, entries, lines, "error", "invalid-permission-mode", "permissionMode", `Invalid permissionMode '${text(modeRaw)}'. Valid options: ${permissions.PERMISSION_MODES.join(", ")}`)
+    }
+  }
+  if (frontmatter.has("maxTurns")) {
+    const maxTurnsRaw = frontmatter.get("maxTurns") ?? null
+    const maxTurns = frontmatterParser.parsePositiveIntFromFrontmatter(maxTurnsRaw)
+    if (maxTurns != null) {
+      fields.maxTurns = maxTurns
+    } else {
+      diag(diagnostics, entries, lines, "error", "invalid-max-turns", "maxTurns", `Invalid maxTurns '${text(maxTurnsRaw)}'. Must be a positive integer.`)
+    }
+  }
+  if (frontmatter.has("background")) {
+    const backgroundRaw = frontmatter.get("background") ?? null
+    const word = backgroundRaw == null ? "" : backgroundRaw.kind == "bool" ? (backgroundRaw.bool ? "true" : "false") : backgroundRaw.kind == "string" ? backgroundRaw.string : "?"
+    if (word == "true" || word == "false") {
+      if (word == "true") {
+        fields.background = true
+      }
+    } else {
+      diag(diagnostics, entries, lines, "error", "invalid-background", "background", `Invalid background value '${text(backgroundRaw)}'. Must be 'true', 'false', or omitted.`)
+    }
+  }
+  const initialPromptRaw = frontmatter.get("initialPrompt") ?? null
+  if (initialPromptRaw != null && initialPromptRaw.kind == "string" && initialPromptRaw.string.trim() != "") {
+    fields.initialPrompt = initialPromptRaw.string
+  }
+  const memoryRaw = frontmatter.get("memory") ?? null
+  if (memoryRaw != null) {
+    if (memoryRaw.kind == "string" && MEMORY_SCOPES.includes(memoryRaw.string)) {
+      fields.memory = memoryRaw.string
+    } else {
+      diag(diagnostics, entries, lines, "error", "invalid-memory", "memory", `Invalid memory value '${text(memoryRaw)}'. Valid options: ${MEMORY_SCOPES.join(", ")}`)
+    }
+  }
+  const isolationRaw = frontmatter.get("isolation") ?? null
+  if (isolationRaw != null) {
+    if (isolationRaw.kind == "string" && isolationRaw.string == "worktree") {
+      fields.isolation = "worktree"
+    } else {
+      diag(diagnostics, entries, lines, "error", "invalid-isolation", "isolation", `Invalid isolation value '${text(isolationRaw)}'. Valid options: worktree`)
+    }
+  }
+  const contract = readOutputContract(frontmatter)
+  for (const problem of contract.problems) {
+    diag(diagnostics, entries, lines, "error", problem.code, problem.field, problem.message)
+  }
+  if (contract.outputSchema != null) {
+    fields.outputSchema = contract.outputSchema
+  }
+  const schemaMode = contract.schemaMode
+  if (schemaMode != null) {
+    fields.schemaMode = schemaMode
+  }
+  const specVersionRaw = frontmatter.get("specVersion") ?? null
+  if (specVersionRaw != null) {
+    const v = frontmatterParser.parsePositiveIntFromFrontmatter(specVersionRaw)
+    if (v != null) {
+      fields.specVersion = v
+      if (v > agentContracts.AGENT_SPEC_VERSION) {
+        diag(diagnostics, entries, lines, "info", "future-spec-version", "specVersion", `Declared specVersion ${v} is newer than this build (${agentContracts.AGENT_SPEC_VERSION}); all content is preserved as-is.`)
+      }
+    } else {
+      diag(diagnostics, entries, lines, "error", "invalid-spec-version", "specVersion", `Invalid specVersion '${text(specVersionRaw)}'. Must be a positive integer.`)
+    }
+  }
+  let unknownKeys: string[] = []
+  for (const key of frontmatter.keys()) {
+    if (!agentContracts.KNOWN_AGENT_KEYS.includes(key)) {
+      unknownKeys.push(key)
+    }
+  }
+  return { fields, unknownKeys }
+}
+
+function validateAgentIdentifier(name: string): string | null {
+  if (name == "") {
+    return "Agent identifier is required"
+  }
+  if (!regex.test(IDENTIFIER, name)) {
+    return "Identifier must start and end with alphanumerics and contain only letters, numbers, and hyphens"
+  }
+  if (name.length < 3) {
+    return "Identifier must be at least 3 characters"
+  }
+  if (name.length > 50) {
+    return "Identifier must be at most 50 characters"
+  }
+  return null
+}
+
+function decodeAgentDocument(raw: string): agentContracts.AgentDocument {
+  const newline = raw.includes("\r\n") ? "\r\n" : "\n"
+  let diagnostics: agentContracts.AgentDiagnostic[] = []
+  const found = frontmatterParser.fence(raw)
+  if (found == null) {
+    if (raw.trimStart().startsWith("---")) {
+      diagnostics.push({ severity: "error", code: "unterminated-frontmatter", message: "Frontmatter opening fence found but no closing fence \u{2014} the whole file is treated as body", line: 1 })
+    } else {
+      diagnostics.push({ severity: "error", code: "missing-frontmatter", message: "No YAML frontmatter block found (expected `---` fences)", line: 1 })
+    }
+    return { raw, newline, hasFrontmatter: false, frontmatterStart: 0, frontmatterEnd: 0, frontmatterLines: [], entries: [], body: raw, fields: { name: "", description: "" }, unknownKeys: [], diagnostics }
+  }
+  const openEnd = raw.indexOf("\n") + 1
+  const inner = found.block
+  const frontmatterStart = openEnd
+  const frontmatterEnd = openEnd + inner.length
+  const body = raw.slice(found.end)
+  let frontmatterLines: string[] = inner.length == 0 ? [] : inner.split("\n")
+  if (frontmatterLines.length > 0 && frontmatterLines[frontmatterLines.length - 1] == "") {
+    frontmatterLines = frontmatterLines.slice(0, frontmatterLines.length - 1)
+  }
+  const entries = computeEntrySpans(frontmatterLines)
+  const parsed = frontmatterParser.parseFrontmatter(raw)
+  const decoded = extractFields(parsed.frontmatter, diagnostics, entries, frontmatterLines)
+  return { raw, newline, hasFrontmatter: true, frontmatterStart, frontmatterEnd, frontmatterLines, entries, body, fields: decoded.fields, unknownKeys: decoded.unknownKeys, diagnostics }
+}
+
+function quoteDouble(value: string): string {
+  return `"${value.split("\\").join("\\\\").split("\"").join("\\\"").split("\n").join("\\\\n")}"`
+}
+
+function emitScalar(value: string): string {
+  if (value == "") {
+    return "''"
+  }
+  if (regex.test(YAML_SPECIAL_CHARS, value) || regex.test(EDGE_SPACE_OR_MARK, value) || regex.test(YAML_WORD, value) || regex.test(NUMBER_START, value)) {
+    return quoteDouble(value)
+  }
+  return value
+}
+
+function strings(value: json.Value): string[] {
+  let out: string[] = []
+  if (value != null && value.kind == "list") {
+    for (const item of value.list) {
+      out.push(text(item))
+    }
+  }
+  return out
+}
+
+function emitEntryLines(field: string, value: json.Value, existingStyle: string): string[] fails agentContracts.AgentCodecPatchError {
+  if (value == null) {
+    return []
+  }
+  if (isNestedField(field)) {
+    fail agentContracts.AgentCodecPatchError { message: `Field '${field}' is a nested structure \u{2014} edit it in the raw view; the codec preserves it but never rewrites it`, key: field }
+  }
+  switch (field) {
+    case "name", "model", "color", "memory", "isolation", "permissionMode", "instructionProfile", "schemaMode":
+      return [`${field}: ${emitScalar(text(value))}`]
+    case "description", "initialPrompt":
+      return [`${field}: ${quoteDouble(text(value))}`]
+    case "maxTurns", "specVersion":
+      return [`${field}: ${text(value)}`]
+    case "background":
+      return [`${field}: ${value.kind == "bool" && value.bool ? "true" : "false"}`]
+    case "effort":
+      return [`${field}: ${value.kind == "int" ? text(value) : emitScalar(text(value))}`]
+    case "tools", "disallowedTools", "skills": {
+      const items = strings(value)
+      if (items.length == 0) {
+        return [`${field}:`]
+      }
+      if (existingStyle == "block-seq") {
+        return [`${field}:`, ...items.map(item => `  - ${emitScalar(item)}`)]
+      }
+      return [`${field}: ${items.join(", ")}`]
+    }
+  }
+  fail agentContracts.AgentCodecPatchError { message: `Unpatchable field '${field}'`, key: field }
+}
+
+function stringList(items: string[]): json.Value {
+  return { kind: "list", list: items.map(item => ({ kind: "string", string: item })) }
+}
+
+function listOrNull(items: string[] | null): json.Value {
+  return items == null ? null : stringList(items)
+}
+
+function intOrNull(value: int | null): json.Value {
+  return value == null ? null : { kind: "int", int: value }
+}
+
+function fieldValue(fields: agentContracts.AgentSpecFields, field: string): json.Value {
+  switch (field) {
+    case "name":
+      return { kind: "string", string: fields.name }
+    case "description":
+      return { kind: "string", string: fields.description }
+    case "tools":
+      return listOrNull(fields.tools)
+    case "disallowedTools":
+      return listOrNull(fields.disallowedTools)
+    case "skills":
+      return listOrNull(fields.skills)
+    case "mcpServers": {
+      const servers = fields.mcpServers
+      return servers == null ? null : { kind: "list", list: servers }
+    }
+    case "hooks":
+      return fields.hooks ?? null
+    case "outputSchema":
+      return fields.outputSchema ?? null
+    case "maxTurns":
+      return intOrNull(fields.maxTurns)
+    case "specVersion":
+      return intOrNull(fields.specVersion)
+    case "background": {
+      const background = fields.background
+      return background == null ? null : { kind: "bool", bool: background }
+    }
+  }
+  const word = scalarOf(fields, field)
+  return word == null ? null : { kind: "string", string: word }
+}
+
+function scalarOf(fields: agentContracts.AgentSpecFields, field: string): string | null {
+  switch (field) {
+    case "color":
+      return fields.color ?? null
+    case "model":
+      return fields.model ?? null
+    case "effort":
+      return fields.effort ?? null
+    case "instructionProfile":
+      return fields.instructionProfile ?? null
+    case "permissionMode":
+      return fields.permissionMode ?? null
+    case "initialPrompt":
+      return fields.initialPrompt ?? null
+    case "memory":
+      return fields.memory ?? null
+    case "isolation":
+      return fields.isolation ?? null
+    case "schemaMode":
+      return fields.schemaMode ?? null
+  }
+  return null
+}
+
+function fieldsEqual(field: string, a: json.Value, b: json.Value): bool {
+  if (field == "description" || field == "initialPrompt") {
+    return (a == null ? "" : text(a)) == (b == null ? "" : text(b))
+  }
+  if (field == "effort" && a != null && b != null) {
+    return text(a) == text(b)
+  }
+  return json.stringify(a) == json.stringify(b)
+}
+
+function spliceEntry(lines: string[], field: string, newLines: string[] | null, cr: string): string[] {
+  const spans = computeEntrySpans(lines)
+  const added = (newLines ?? []).map(line => line + cr)
+  for (const span of spans) {
+    if (span.key == field) {
+      let keyLine = span.startLine
+      while (keyLine < span.endLine && isBlankOrComment(lines[keyLine])) {
+        keyLine += 1
+      }
+      return [...lines.slice(0, keyLine), ...added, ...lines.slice(span.endLine)]
+    }
+  }
+  return newLines == null ? lines : [...lines, ...added]
+}
+
+function styleOf(lines: string[], field: string): string {
+  for (const span of computeEntrySpans(lines)) {
+    if (span.key == field) {
+      return span.style
+    }
+  }
+  return ""
+}
+
+function patchAgentDocument(doc: agentContracts.AgentDocument, edit: agentContracts.AgentDocumentEdit): agentContracts.AgentDocument fails agentContracts.AgentCodecPatchError {
+  const cr = doc.newline == "\r\n" ? "\r" : ""
+  let lines = doc.frontmatterLines.slice(0)
+  for (const entry of edit.set) {
+    lines = spliceEntry(lines, entry.field, entry.value == null ? null : emitEntryLines(entry.field, entry.value, styleOf(lines, entry.field)), cr)
+  }
+  for (const field of edit.remove) {
+    lines = spliceEntry(lines, field, null, cr)
+  }
+  let newInner = lines.join("\n")
+  if (newInner.length > 0) {
+    newInner += "\n"
+  }
+  let newRaw = ""
+  const body = edit.body
+  if (doc.hasFrontmatter) {
+    newRaw = doc.raw.slice(0, doc.frontmatterStart) + newInner + doc.raw.slice(doc.frontmatterEnd)
+    if (body != null) {
+      newRaw = doc.raw.slice(0, doc.frontmatterStart) + newInner + doc.raw.slice(doc.frontmatterEnd, doc.raw.length - doc.body.length) + body
+    }
+  } else {
+    newRaw = `---${cr}\n${newInner}---${cr}\n${cr}\n${body ?? doc.body}`
+  }
+  const patched = decodeAgentDocument(newRaw)
+  for (const entry of edit.set) {
+    const got = fieldValue(patched.fields, entry.field)
+    if (entry.value == null) {
+      if (got != null) {
+        fail agentContracts.AgentCodecPatchError { message: `Patched document still carries '${entry.field}' after removal`, key: entry.field }
+      }
+    } else if (!fieldsEqual(entry.field, got, entry.value)) {
+      fail agentContracts.AgentCodecPatchError { message: `Patched document decodes '${entry.field}' as ${got == null ? "undefined" : json.stringify(got)} \u{2014} expected ${json.stringify(entry.value)}`, key: entry.field }
+    }
+  }
+  for (const field of edit.remove) {
+    if (fieldValue(patched.fields, field) != null) {
+      fail agentContracts.AgentCodecPatchError { message: `Patched document still carries '${field}' after removal`, key: field }
+    }
+  }
+  if (body != null && patched.body != body) {
+    fail agentContracts.AgentCodecPatchError { message: "Patched body does not match intent", key: "body" }
+  }
+  return patched
+}
+
+function serializeAgentMarkdown(fields: agentContracts.AgentSpecFields, body: string): string fails agentContracts.AgentCodecPatchError {
+  for (const field of NESTED_FIELDS) {
+    if (fieldValue(fields, field) != null) {
+      fail agentContracts.AgentCodecPatchError { message: `serializeAgentMarkdown cannot author nested structures (${NESTED_FIELDS.join("/")}) \u{2014} clone the source document instead`, key: field }
+    }
+  }
+  let lines: string[] = []
+  for (const field of ["name", "description", "tools", "disallowedTools", "skills", "model", "effort", "permissionMode", "maxTurns", "memory", "background", "isolation", "schemaMode", "initialPrompt", "instructionProfile", "color"]) {
+    lines = lines.concat(emitEntryLines(field, fieldValue(fields, field), ""))
+  }
+  return `---\n${lines.join("\n")}\n---\n\n${body.trimEnd()}\n`
+}
