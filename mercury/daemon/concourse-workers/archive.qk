@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 type ArchiveOutcome = { outcome: "applied" | "refused", detail: string }
 
 const BUSY: ArchiveOutcome = { outcome: "refused", detail: "This chat is still active. Nothing was archived." }
@@ -40,7 +38,7 @@ function refusal(rec: concourseRecord.ConcourseWorkerRecordV1): ArchiveOutcome |
   return null
 }
 
-function archiveIdleSession(rec: concourseRecord.ConcourseWorkerRecordV1, by: string): ArchiveOutcome uses files, shell, screen, clock fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+function archiveIdleSession(rec: concourseRecord.ConcourseWorkerRecordV1, by: string): ArchiveOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
   const check = refusal(rec)
   if (check != null) {
     return check
@@ -49,7 +47,11 @@ function archiveIdleSession(rec: concourseRecord.ConcourseWorkerRecordV1, by: st
     if (!workerIdentity.workerPidAlive(rec)) {
       return UNAVAILABLE
     }
-    fail NotYet { asked: "archiving a chat whose runner is live (waits for concourse-workers/park retireConcourseSession, which asks the runner to leave at rest)" }
+    if (park.retireConcourseSession(rec.sessionId, by, concourseRecord.ARCHIVE_REASON, false).outcome != "parked") {
+      return BUSY
+    }
+    const retired = concourseStore.readSessionWorkers().get(rec.runnerId)
+    return retired != null && retired.sessionId == rec.sessionId && retired.parkedAt != null && retired.parkReason == concourseRecord.ARCHIVE_REASON ? { outcome: "applied", detail: "" } : UNAVAILABLE
   }
   const now = clock.now()
   const stored = concourseStore.updateConcourseWorkers(held => {

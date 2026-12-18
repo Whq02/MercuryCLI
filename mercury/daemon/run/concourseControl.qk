@@ -353,12 +353,8 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     return seated(seatVerbs.pauseSessionGate(sessionId, paused.bool))
   }
   if (action == sessionVerbs.daemonAction("archiveIdle")) {
-    try {
-      const out = archive.archiveIdleSession(rec, by)
-      return { outcome: out.outcome, detail: out.detail }
-    } catch (e: archive.NotYet) {
-      fail NotYet { asked: e.asked }
-    }
+    const out = archive.archiveIdleSession(rec, by)
+    return { outcome: out.outcome, detail: out.detail }
   }
   if (action == sessionVerbs.daemonAction("attach")) {
     const out = revive.attachYieldConcourseSession(sessionId, by)
