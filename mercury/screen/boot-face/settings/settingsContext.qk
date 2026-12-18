@@ -1,0 +1,19 @@
+type WorkerApplySummary = { runnerId: string, sessionId: string, snapshotRevision: int | null, receipts: startupMenu.ExplicitApplyReceipt[] | null }
+
+type ApplyState = { phase: "closed" | "loading" | "ready", workers: WorkerApplySummary[], error: string | null }
+
+type SettingsRow = { editor: string, label: string, summary: string, menu: startupMenu.MenuRow | null }
+
+type SettingsContext = {
+  path: string,
+  saved: Map<string, string>,
+  profileReadError: string | null,
+  effective: Map<string, startupMenu.EffectiveSettingRow>,
+  seatFacts: capacityCheck.SeatCeilingFacts | null,
+  motionSetting: string,
+  jevSettings: jevSetting.JevSettings,
+  jevDetailLines: string[],
+  backgroundLaunchOn: bool,
+  liveCount: int | null,
+  lastReceipt: string | null
+}

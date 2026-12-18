@@ -1,0 +1,5 @@
+function bootEnvironment(mainModel: string, dir: string, dirTail: string): splashCore.BootMenuEnvironment {
+  const critterKey = sessionAccentState.getSessionCritterKey()
+  const base = paths.basename("posix", dir)
+  return { model: engineModel.renderModelChip(mainModel), critter: critterKey.slice(0, 1).toUpperCase() + critterKey.slice(1), critterHue: sessionAccentState.getSessionAccent().accent, dirBase: base != "" ? base : dir, dirTail }
+}

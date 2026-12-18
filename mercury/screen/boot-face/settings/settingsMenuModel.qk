@@ -1,0 +1,87 @@
+const SETTINGS_EDITORS: settingsContext.SettingsRow[] = [
+  { editor: "kit", label: "MCPs & Skills", summary: "what the next session loads", menu: null },
+  { editor: "agents", label: "Agents", summary: "create and edit agents", menu: null }
+]
+
+function applyOverrideRows(workers: settingsContext.WorkerApplySummary[], error: string | null): string[] {
+  if (error != null) {
+    return ["apply to established sessions", `established sessions could not be read (${error})`]
+  }
+  if (workers.length == 0) {
+    return ["apply to established sessions", "no established sessions \u{2014} saved defaults reach", "the next session at creation"]
+  }
+  let rows = [`apply to established sessions \u{b7} ${workers.length}`]
+  for (const w of workers.slice(0, 6)) {
+    const receipts = w.receipts
+    if (receipts == null) {
+      rows.push(`${w.runnerId} \u{b7} ${w.sessionId.slice(0, 8)} \u{2014} no captured snapshot`)
+      continue
+    }
+    const refused = receipts.filter(r => r.outcome == "refused")
+    const noChange = receipts.filter(r => r.outcome == "no-change")
+    const live = receipts.filter(r => r.outcome == "applied" || r.outcome == "queued")
+    rows.push(`${w.runnerId} \u{b7} ${w.sessionId.slice(0, 8)} \u{2014} snapshot r${w.snapshotRevision ?? 0} \u{b7} ${noChange.length} as saved \u{b7} ${refused.length} refused${live.length > 0 ? ` \u{b7} ${live.length} live (${live.map(r => r.outcome).join(", ")})` : ""}`)
+    if (live.length > 0 && live[0].reason != "") {
+      rows.push(`  \u{b7} ${live[0].reason}`)
+    }
+    if (refused.length > 0 && refused[0].reason != "") {
+      rows.push(`  \u{b7} ${refused[0].reason}`)
+    }
+  }
+  return rows
+}
+
+function entryOf(ctx: settingsContext.SettingsContext, row: settingsContext.SettingsRow): splashCore.BootMenuEntry uses files, shell {
+  const menu = row.menu
+  if (menu == null) {
+    return { label: row.label, detailLabel: null, group: "NEXT SESSION", groupTitle: null, summary: row.summary, valueLabel: "\u{21b5} open", valueIsDefault: true, pinnedVal: null, detail: null, detailExtra: [], inert: false, warn: null }
+  }
+  const d = menu.detail
+  const detail: splashCore.MenuDetail | null = d == null ? null : { controls: d.controls, on: d.on, off: d.off }
+  const base: splashCore.BootMenuEntry = { label: menu.label, detailLabel: null, group: menu.group, groupTitle: null, summary: menu.summary, valueLabel: "", valueIsDefault: true, pinnedVal: null, detail, detailExtra: [], inert: false, warn: null }
+  if (settingsCommits.isSeatsRow(menu)) {
+    const facts = ctx.seatFacts
+    return { ...base, valueLabel: facts == null ? "reading capacity\u{2026}" : capacityCheck.seatCeilingValueWords(facts), valueIsDefault: facts == null || facts.source != "operator", detailExtra: facts == null ? ["reading capacity\u{2026}"] : capacityCheck.seatCeilingDetailLines(facts) }
+  }
+  if (settingsCommits.isMotionRow(menu)) {
+    return { ...base, valueLabel: motionSetting.motionValueWords(ctx.motionSetting), valueIsDefault: ctx.motionSetting == "auto", detailExtra: motionSetting.motionDetailLines() }
+  }
+  if (settingsCommits.isJevRow(menu)) {
+    return { ...base, valueLabel: jevSetting.jevValueWords(ctx.jevSettings), valueIsDefault: !ctx.jevSettings.enabled, detailExtra: ctx.jevDetailLines }
+  }
+  if (settingsCommits.isBackgroundLaunchRow(menu)) {
+    return { ...base, valueLabel: backgroundLaunch.backgroundLaunchValueWords(ctx.backgroundLaunchOn), valueIsDefault: !ctx.backgroundLaunchOn, detailExtra: settingsDetailLines.backgroundLaunchBootDetailLines(ctx.backgroundLaunchOn) }
+  }
+  const effective = ctx.effective.get(menu.env)
+  const envPinned = effective != null && effective.source == "process-env"
+  const savedValue = ctx.saved.get(menu.env)
+  const sessionDiffers = envPinned || (effective != null && effective.value != savedValue)
+  const valueLabel = startupMenu.menuRowValueLabel(menu, savedValue, env => {
+    const other = ctx.effective.get(env)
+    return other != null && other.source == "process-env" ? other.value : ctx.saved.get(env)
+  })
+  const pinned = envPinned && effective != null ? effective.value ?? "" : null
+  const shownSource = effective == null ? "default" : effective.source == "profile" ? "saved" : effective.source
+  return { ...base, valueLabel, valueIsDefault: savedValue == null, pinnedVal: pinned, warn: startupMenu.menuRowWarning(menu, envPinned && effective != null ? effective.value : savedValue), detailExtra: sessionDiffers ? [`this session  ${effective != null ? effective.value ?? "default" : "default"} (${shownSource})`] : [] }
+}
+
+function settingsMenuModel(ctx: settingsContext.SettingsContext, rows: settingsContext.SettingsRow[], selIdx: int, note: string | null, apply: settingsContext.ApplyState, concourseLive: bool, chatBoot: bool, plainWorld: bool, environment: splashCore.BootMenuEnvironment, glowWord: splashCore.Phase | null, changed: int): splashCore.BootMenuData uses files, shell {
+  const entries = rows.map(row => entryOf(ctx, row))
+  const harness = fullscreen.isHelmHomeEnabled() ? "helm" : "none"
+  const profileError = ctx.profileReadError
+  const live = ctx.liveCount ?? 0
+  const idleStatus = profileError != null ? `could not be read (${profileError})` : (changed > 0 ? "applies to new sessions" : "changes reach new sessions") + (live > 0 ? `  \u{b7}  ${live} established session${live == 1 ? "" : "s"} unchanged` : "")
+  const selected = selIdx >= 0 && selIdx < rows.length ? rows[selIdx] : null
+  const opener = selected != null && selected.menu == null ? "\u{21b5} open" : "\u{21b5} change \u{b7} \u{232b} default"
+  const legend = `\u{2191}\u{2193} move \u{b7} ${opener} \u{b7} a receipts${concourseLive && !chatBoot ? ` \u{b7} o ${plainWorld ? "live view" : "sessions"}` : ""} \u{b7} esc ${apply.phase == "closed" ? "back" : "close receipts"}`
+  let data = splashCore.bootMenuData(entries, selIdx, environment, note ?? ctx.lastReceipt ?? idleStatus, legend)
+  data.summaryProfile = profileError != null ? `could not be read (${profileError})` : changed > 0 ? `${changed} set` : "default"
+  data.summaryHarness = harness
+  data.glowWord = glowWord
+  if (apply.phase == "loading") {
+    data.detailOverride = ["reading established sessions\u{2026}"]
+  } else if (apply.phase == "ready") {
+    data.detailOverride = applyOverrideRows(apply.workers, apply.error)
+  }
+  return data
+}

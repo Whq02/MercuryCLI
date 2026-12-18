@@ -860,6 +860,17 @@ function bootMenuData(entries: BootMenuEntry[], selIdx: int, environment: BootMe
   return { entries, selIdx, summaryProfile: "", summaryHarness: "", environment, statusRight, legend, legendClassic: null, legendMicro: null, asking: null, detailOverride: null, detailOverrideConfirms: false, detailOverrideWhole: null, detailOverrideOverList: false, glowWord: null, title: null, fitLabels: false, summaryRows: null, noticeLine: null, moreHint: null, search: null, pointer: null, steadyLeft: false }
 }
 
+function jsLength(s: string): int {
+  let n = 0
+  for (let i = 0; i < s.length; i += 1) {
+    const b = s.charCodeAt(i)
+    if (b < 0x80 || b >= 0xC0) {
+      n += b >= 0xF0 ? 2 : 1
+    }
+  }
+  return n
+}
+
 function bootMenuMicro(cols: int, rowsAvail: int): bool {
   return rowsAvail < 10 || cols < 48
 }
@@ -903,7 +914,7 @@ function wrapWords(txt: string, w: int): string[] {
   let lines: string[] = []
   let cur = ""
   for (const wd of wordsOf(txt)) {
-    if (cur != "" && (cur + " " + wd).length > w) {
+    if (cur != "" && jsLength(cur + " " + wd) > w) {
       lines.push(cur)
       cur = wd
     } else {
@@ -1098,7 +1109,7 @@ function composeBootMenuMicro(core: Core, cols: int, rowsAvail: int, m: BootMenu
       const rawVal = pinned != null ? `env=${pinned} wins` : r2.valueLabel
       const labTxt = m.fitLabels ? clipWords(r2.label, max(1, cols - 2 - (rawVal != "" ? min(16, vis(rawVal) + 3) : 0))) : r2.label
       const label = (isSel ? iv : r2.inert ? fa : mid) + labTxt + R
-      const valRem = m.fitLabels ? max(1, cols - 2 - vis(labTxt) - 3) : rawVal.length
+      const valRem = m.fitLabels ? max(1, cols - 2 - vis(labTxt) - 3) : jsLength(rawVal)
       const val = fa + " \u{b7} " + (m.fitLabels ? clipWords(rawVal, valRem) : rawVal) + R
       entryLines.push({ entry: i, line: lines.length })
       lines.push(clip(lead + label + val))
@@ -1220,7 +1231,7 @@ function composeBootMenuWide(core: Core, cols: int, rowsAvail: int, m: BootMenuD
       }
     } else {
       const lab = sel ? red + (m.pointer ?? "\u{276f}") + " " + R + BOLD_UL + iv + r2.label + R : "  " + (r2.inert ? fa : mid) + r2.label + R
-      const gap = max(1, innerW - vis(" " + lab) - valTxt.length - 1)
+      const gap = max(1, innerW - vis(" " + lab) - jsLength(valTxt) - 1)
       if (sel) {
         selLine = cRows.length
       }
@@ -1304,7 +1315,7 @@ function composeBootMenuWide(core: Core, cols: int, rowsAvail: int, m: BootMenuD
   const fullTail = m.environment.dirTail
   const branchTail = fullTail.includes(" \u{b7} ") ? fullTail.slice(0, fullTail.indexOf(" \u{b7} ")) : fullTail
   const dirBase = m.environment.dirBase
-  const dirTail = dirBase.length + fullTail.length <= dirBudget ? fullTail : dirBase.length + branchTail.length <= dirBudget ? branchTail : ""
+  const dirTail = jsLength(dirBase) + jsLength(fullTail) <= dirBudget ? fullTail : jsLength(dirBase) + jsLength(branchTail) <= dirBudget ? branchTail : ""
   const hue = m.environment.critterHue
   const envBlock = ["", kv("Mercury", m.environment.model, null), kv("Critter", m.environment.critter, hue != null ? hexFg(core, hue) : accentFg(core)), kv("Dir", "", null) + iv + dirBase + R + fa + dirTail + R]
   const dLines = expandDetailRows(core, dItems, detailLineW, textW)
@@ -1413,7 +1424,7 @@ function composeBootMenuClassic(core: Core, cols: int, rowsAvail: int, m: BootMe
   const labels = m.fitLabels ? m.entries.map(r => clipWords(r.label, maxLabelW)) : m.entries.map(r => r.label)
   let LW = 0
   for (const l of labels) {
-    LW = max(LW, l.length)
+    LW = max(LW, jsLength(l))
   }
   const legend = m.legendClassic ?? m.legend
   const legendLines = vis(legend) <= cols ? [legend] : wrapWords(legend, max(1, cols))
@@ -1433,7 +1444,7 @@ function composeBootMenuClassic(core: Core, cols: int, rowsAvail: int, m: BootMe
     const labelTxt = labels[i]
     const valBudget = max(1, cols - 2 - LW - 2)
     const valShown = m.fitLabels && row.valueLabel != "" ? clipWords(row.valueLabel, valBudget) : row.valueLabel
-    let line = (sel ? red + (m.pointer ?? "\u{276f}") + " " + R : "  ") + (sel ? BOLD_UL + iv + labelTxt + R : (row.inert ? fa : paint(core, MIDCREAM)) + labelTxt + R) + spaces(max(0, LW - labelTxt.length)) + "  " + (row.valueIsDefault ? fa : paint(core, CREAM)) + valShown + R
+    let line = (sel ? red + (m.pointer ?? "\u{276f}") + " " + R : "  ") + (sel ? BOLD_UL + iv + labelTxt + R : (row.inert ? fa : paint(core, MIDCREAM)) + labelTxt + R) + spaces(max(0, LW - jsLength(labelTxt))) + "  " + (row.valueIsDefault ? fa : paint(core, CREAM)) + valShown + R
     if (pinned != null) {
       line += fa + " \u{b7} env=" + pinned + " wins" + R
     }
@@ -1511,7 +1522,7 @@ function composeBootMenuClassic(core: Core, cols: int, rowsAvail: int, m: BootMe
   const listStart = lines.length
   lines = [...lines, ...shownList, ""]
   const rowsW = cols - 4
-  const clamp = (s: string): string => m.fitLabels ? clipWords(s, rowsW) : s.length > rowsW ? s.slice(0, rowsW - 1) + "\u{2026}" : s
+  const clamp = (s: string): string => m.fitLabels ? clipWords(s, rowsW) : jsLength(s) > rowsW ? graphemesOf(s).slice(0, rowsW - 1).join("") + "\u{2026}" : s
   const summary = menuBelowFloor(cols, rowsAvail) ? `${m.title ?? "boot menu"} ${menuWantsLine(cols, rowsAvail)}` : m.selIdx >= 0 && m.selIdx < m.entries.length ? m.entries[m.selIdx].summary : ""
   lines.push(fa + clamp(summary) + R)
   lines = [...lines, ...footLines]

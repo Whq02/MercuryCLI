@@ -23,3 +23,15 @@ function maybeGetTmuxMouseHint(): string | null uses shell {
   const shown = shell.run("tmux show -Av mouse")
   return shown.code == 0 && shown.stdout.trim() != "on" ? TMUX_MOUSE_HINT : null
 }
+
+function isFullscreenEnvEnabled(): bool uses shell {
+  const flag = flagRegistry.flagEnv("MERCURY_FULLSCREEN")
+  if (envUtils.isEnvDefinedFalsy(flag)) {
+    return false
+  }
+  return envUtils.isEnvTruthy(flag) || !inTmuxControlMode()
+}
+
+function isHelmHomeEnabled(): bool uses shell {
+  return isFullscreenEnvEnabled() && !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_HELM_HOME"))
+}

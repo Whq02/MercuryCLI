@@ -1,0 +1,18 @@
+const JEV_BOOT_DETAIL_WIDTH = 41
+
+function bootDetailLines(facts: string[]): string[] {
+  let out: string[] = []
+  for (const line of facts) {
+    out = [...out, ...wrap.lines(line, JEV_BOOT_DETAIL_WIDTH)]
+  }
+  return out
+}
+
+function jevBootDetailLines(now: int): string[] uses files, shell, secrets {
+  const settings = jevSetting.readJevSettings()
+  return bootDetailLines([jevStatus.jevStatusLine(jevStatus.jevStatus(now)), jevKey.jevKeySourceWords(jevKey.jevKeyPresence(settings.road), settings.road), ...jevSetting.jevSettingLines(settings)])
+}
+
+function backgroundLaunchBootDetailLines(on: bool): string[] {
+  return bootDetailLines(backgroundLaunch.backgroundLaunchDetailLines(on))
+}

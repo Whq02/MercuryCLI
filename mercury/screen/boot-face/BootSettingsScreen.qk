@@ -1,0 +1,366 @@
+const TICK = 80
+
+const IDLE = 500
+
+const HELD = 30
+
+const PASTE = 1048576
+
+type Menu = {
+  core: splashCore.Core,
+  ctx: settingsContext.SettingsContext,
+  rows: settingsContext.SettingsRow[],
+  sel: int,
+  note: string | null,
+  apply: settingsContext.ApplyState,
+  hover: int,
+  entryAt: Map<int, int>,
+  began: int,
+  motion: bool,
+  info: int,
+  mainModel: string,
+  dirTail: string,
+  reader: keys.Reader,
+  previous: compositor.Frame,
+  fed: int,
+  depth: style.Depth,
+  ground: style.Style,
+  done: bool,
+  concourse: bool
+}
+
+function savedChoicesByRow(profile: startupMenu.BootDefaultsProfileV1 | null): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  if (profile == null) {
+    return out
+  }
+  for (const row of startupMenu.STARTUP_MENU) {
+    const value = profile.env.get(row.env)
+    if (value != null && startupMenu.menuRowChoices(row).some(c => c.value == value)) {
+      out.set(row.env, value)
+    }
+  }
+  return out
+}
+
+function withGroupRow(rows: startupMenu.MenuRow[], row: startupMenu.MenuRow): startupMenu.MenuRow[] {
+  let after = -1
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows[i].group == row.group) {
+      after = i
+    }
+  }
+  if (after < 0) {
+    return [...rows, row]
+  }
+  return [...rows.slice(0, after + 1), row, ...rows.slice(after + 1)]
+}
+
+function backgroundRow(): startupMenu.MenuRow {
+  const r = backgroundLaunch.BACKGROUND_LAUNCH_MENU_ROW
+  return { env: r.env, label: r.label, group: r.group, kind: "toggle", options: r.options, defaultLabel: r.defaultLabel, applicationClass: "live", summary: r.summary, detail: { controls: r.detail.controls, on: r.detail.on, off: r.detail.off } }
+}
+
+function seatsRow(): startupMenu.MenuRow {
+  const r = capacityCheck.SEATS_MENU_ROW
+  return { env: r.env, label: r.label, group: r.group, kind: "string", options: r.options, defaultLabel: r.defaultLabel, applicationClass: "live", summary: r.summary, detail: { controls: r.detail.controls, on: r.detail.on, off: r.detail.off } }
+}
+
+function menuRows(): settingsContext.SettingsRow[] {
+  let rows = settingsMenuModel.SETTINGS_EDITORS
+  for (const row of [...withGroupRow(withGroupRow(startupMenu.STARTUP_MENU, backgroundRow()), jevSetting.JEV_MENU_ROW), seatsRow(), motionSetting.MOTION_MENU_ROW]) {
+    rows.push({ editor: "", label: row.label, summary: row.summary, menu: row })
+  }
+  return rows
+}
+
+function gitTail(cwd: string): string uses files, shell {
+  const branch = worktreeGit.runGitProgram([gitExe.gitExe(), ...spawnArgs.gitArgs(["rev-parse", "--abbrev-ref", "HEAD"], cwd)], cwd, 800)
+  const name = branch.stdout.trim()
+  if (branch.code != 0 || name == "") {
+    return ""
+  }
+  const status = worktreeGit.runGitProgram([gitExe.gitExe(), ...spawnArgs.gitArgs(["status", "--porcelain", "-uno"], cwd)], cwd, 1500)
+  return `  ${glyphs.branchChip(name)}` + (status.code != 0 ? "" : status.stdout.trim() == "" ? " \u{b7} clean" : " \u{b7} uncommitted")
+}
+
+function contextOf(now: int): settingsContext.SettingsContext uses files, shell, clock, secrets, random {
+  const path = startupMenu.bootEnvPath() ?? ""
+  const read = startupMenu.readBootDefaultsProfileStrict(path)
+  const profile = read.ok ? read.profile : null
+  const snapshot = startupMenu.bootAdmissionSnapshot() ?? startupMenu.resolveEffectiveSettingsSnapshot(processState.getSessionId())
+  let effective: Map<string, startupMenu.EffectiveSettingRow> = new Map()
+  for (const r of snapshot.rows) {
+    effective.set(r.env, r)
+  }
+  return {
+    path,
+    saved: savedChoicesByRow(profile),
+    profileReadError: read.ok ? null : read.reason,
+    effective,
+    seatFacts: capacityCheck.seatCeilingFacts(),
+    motionSetting: motionSetting.readMotionSetting(),
+    jevSettings: jevSetting.readJevSettings(),
+    jevDetailLines: settingsDetailLines.jevBootDetailLines(now),
+    backgroundLaunchOn: backgroundLaunch.backgroundSessionsLaunchCrewmates(),
+    liveCount: queries.countLiveConcourseWorkers(),
+    lastReceipt: null
+  }
+}
+
+function refresh(mut m: Menu, now: int) uses files, shell, clock, secrets, random {
+  const receipt = m.ctx.lastReceipt
+  let ctx = contextOf(now)
+  ctx.lastReceipt = receipt
+  m.ctx = ctx
+}
+
+function changedCount(ctx: settingsContext.SettingsContext): int {
+  return startupMenu.STARTUP_MENU.filter(r => ctx.saved.has(r.env)).length
+}
+
+function selectedMenuRow(m: Menu): startupMenu.MenuRow | null {
+  return m.sel >= 0 && m.sel < m.rows.length ? m.rows[m.sel].menu : null
+}
+
+function editorNote(editor: string): string {
+  return editor == "kit" ? "MCPs & Skills is not built yet \u{2014} waits for screen/boot-face/KitMenuScreen.tsx" : "Agents is not built yet \u{2014} waits for screen/boot-face/BootAgentsScreen.tsx"
+}
+
+function activate(mut m: Menu, direction: int, now: int) uses files, shell, clock, secrets, random {
+  if (m.sel < 0 || m.sel >= m.rows.length) {
+    return
+  }
+  const row = m.rows[m.sel]
+  const menu = row.menu
+  if (menu == null) {
+    m.note = editorNote(row.editor)
+    return
+  }
+  let ctx = m.ctx
+  m.note = settingsCommits.cycleRowOf(ctx, menu, direction, now)
+  m.ctx = ctx
+  refresh(m, now)
+}
+
+function toDefault(mut m: Menu, now: int) uses files, shell, clock, secrets, random {
+  const menu = selectedMenuRow(m)
+  if (menu == null) {
+    return
+  }
+  let ctx = m.ctx
+  m.note = settingsCommits.commitRowOf(ctx, menu, null, now)
+  m.ctx = ctx
+  refresh(m, now)
+}
+
+function deliverSpawnSwitch(sessionId: string, receipt: startupMenu.ExplicitApplyReceipt): startupMenu.ExplicitApplyReceipt uses files, shell, network, clock {
+  const kind = spawnSwitches.spawnSwitchKindOfEnv(receipt.env)
+  if (kind == null) {
+    return receipt
+  }
+  let spawnSwitch: Map<string, json.Value> = new Map()
+  spawnSwitch.set("kind", kind)
+  spawnSwitch.set("on", spawnSwitches.spawnSwitchOnFromValue(receipt.target))
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", "sessionControl")
+  asked.set("action", "set-spawn-switch")
+  asked.set("sessionId", sessionId)
+  asked.set("by", "operator")
+  asked.set("spawnSwitch", entryCodec.value(spawnSwitch))
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 3000 })
+  const outcomeValue = reply.fields.get("outcome")
+  const detailValue = reply.fields.get("detail")
+  const outcome = reply.ok && outcomeValue != null && outcomeValue.kind == "string" ? outcomeValue.string : "refused"
+  const detail = reply.ok ? (detailValue != null && detailValue.kind == "string" ? detailValue.string : "") : reply.error
+  return { ...receipt, outcome: outcome == "applied" || outcome == "queued" ? outcome : outcome == "noop" ? "no-change" : "refused", reason: detail != "" ? detail : receipt.reason }
+}
+
+function readApply(path: string): settingsContext.ApplyState uses files, shell, network, clock {
+  const profile = startupMenu.readBootDefaultsProfile(path)
+  const savedAt = catch dates.parse(profile == null ? "" : profile.savedAt)
+  const savedAtMs = profile != null && savedAt.ok ? savedAt.value : null
+  let workers: settingsContext.WorkerApplySummary[] = []
+  for (const rec of settle.listConcourseWorkers(null)) {
+    const delivered = rec.lastDeliveryAt
+    const turnRanSinceSave = savedAtMs != null && delivered != null && delivered >= savedAtMs
+    let liveValues: Map<string, string | null> = new Map()
+    if (turnRanSinceSave) {
+      for (const r of startupMenu.STARTUP_MENU.filter(startupMenu.isLiveEnvRow)) {
+        liveValues.set(r.env, profile == null ? null : profile.env.get(r.env))
+      }
+    }
+    const live = spawnSwitches.spawnSwitchFactsOfRecord(rec)
+    liveValues.set(spawnSwitches.spawnSwitchEnv("subagents"), live.subagents.on ? null : "0")
+    const snapshot = rec.settingsSnapshot
+    let receipts: startupMenu.ExplicitApplyReceipt[] | null = null
+    if (snapshot != null) {
+      receipts = startupMenu.evaluateExplicitApply(snapshot, profile, liveValues).map(r => r.outcome == "queued" ? deliverSpawnSwitch(rec.sessionId, r) : r)
+    }
+    workers.push({ runnerId: rec.runnerId, sessionId: rec.sessionId, snapshotRevision: snapshot == null ? null : snapshot.profileRevision, receipts })
+  }
+  return { phase: "ready", workers, error: null }
+}
+
+function select(mut m: Menu, index: int) {
+  if (index != m.sel) {
+    m.note = null
+  }
+  m.sel = max(0, min(m.rows.length - 1, index))
+}
+
+function press(mut m: Menu, key: keys.Key, now: int) uses files, shell, network, clock, secrets, random {
+  const mouse = key.mouse
+  if (mouse != null) {
+    const index = m.entryAt.get(mouse.row)
+    m.hover = index ?? -1
+    if (mouse.action == "press" && mouse.button == "left" && index != null) {
+      if (index == m.sel) {
+        activate(m, 1, now)
+      } else {
+        select(m, index)
+      }
+      return
+    }
+    if (mouse.action != "wheelup" && mouse.action != "wheeldown") {
+      return
+    }
+  }
+  const plain = key.name == "text" && !key.ctrl && !key.alt
+  if (m.apply.phase == "closed" && (key.name == "left" || key.name == "right") && selectedMenuRow(m) != null) {
+    activate(m, key.name == "left" ? -1 : 1, now)
+    return
+  }
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (action == "cancel") {
+    if (m.apply.phase != "closed") {
+      m.apply = { phase: "closed", workers: [], error: null }
+      return
+    }
+    m.done = true
+    return
+  }
+  if (action == "activate") {
+    activate(m, 1, now)
+    return
+  }
+  if (action != null) {
+    const target = navSemantics.applyNavMotion(action, m.sel, m.rows.length, 1, m.rows.length)
+    if (target != null) {
+      select(m, target)
+    }
+    return
+  }
+  if (key.name == "backspace" || key.name == "delete") {
+    toDefault(m, now)
+    return
+  }
+  if (plain && key.text == " ") {
+    activate(m, 1, now)
+  } else if (plain && key.text == "a") {
+    m.apply = m.apply.phase == "closed" ? readApply(m.ctx.path) : { phase: "closed", workers: [], error: null }
+  } else if (plain && key.text == "o" && fullscreen.isFullscreenEnvEnabled()) {
+    m.concourse = true
+    m.done = true
+  }
+}
+
+function settingsRowLine(core: splashCore.Core, line: string, label: string, hover: bool, info: int): string {
+  if (!hover) {
+    return line
+  }
+  for (const ink of [splashCore.MIDCREAM, splashCore.FAINT]) {
+    const from = splashCore.paint(core, ink)
+    const at = line.indexOf(from + label)
+    if (at >= 0) {
+      return line.slice(0, at) + splashCore.rgbFg(info) + line.slice(at + from.length)
+    }
+  }
+  return line
+}
+
+function paint(mut m: Menu, now: int) uses files, shell, screen {
+  const columns = screen.columns()
+  const rows = screen.rows()
+  if (columns < 1 || rows < 1) {
+    return
+  }
+  const glow = m.motion ? splashCore.glowPhaseAt(now - m.began, splashCore.WORD_W) : null
+  const environment = bootEnvironment.bootEnvironment(m.mainModel, processState.getOriginalCwd(), m.dirTail)
+  const data = settingsMenuModel.settingsMenuModel(m.ctx, m.rows, m.sel, m.note, m.apply, fullscreen.isFullscreenEnvEnabled(), false, false, environment, glow, changedCount(m.ctx))
+  const menu = splashCore.composeBootMenu(m.core, columns, rows, data)
+  const placed = splashCore.placeBlock(menu.lines, rows)
+  let entryAt: Map<int, int> = new Map()
+  for (const e of menu.entryLines) {
+    entryAt.set(e.line + placed.top, e.entry)
+  }
+  m.entryAt = entryAt
+  let lines: string[] = []
+  for (let i = 0; i < rows; i += 1) {
+    const line = i < placed.placed.length ? placed.placed[i] : ""
+    const entry = entryAt.get(i)
+    const hover = entry != null && entry == m.hover && entry != m.sel
+    lines.push(entry != null ? settingsRowLine(m.core, line, m.rows[entry].label, hover, m.info) : line)
+  }
+  const next = compositor.frame(lines, columns, rows, -1, 0, m.ground, m.depth)
+  const changed = compositor.draw(m.previous, next)
+  if (changed != "") {
+    screen.write(changed)
+  }
+  m.previous = next
+}
+
+function BootSettingsScreen(core: splashCore.Core, motion: bool): bool uses files, shell, screen, network, clock, random, secrets {
+  const now = clock.now()
+  const tokens = useMercuryTokens.tokens()
+  const depth = compositor.depth()
+  let m: Menu = {
+    core,
+    ctx: contextOf(now),
+    rows: menuRows(),
+    sel: 0,
+    note: null,
+    apply: { phase: "closed", workers: [], error: null },
+    hover: -1,
+    entryAt: new Map(),
+    began: now,
+    motion,
+    info: tokens.info,
+    mainModel: engineModel.getEngineModel(),
+    dirTail: gitTail(processState.getOriginalCwd()),
+    reader: keys.start(PASTE),
+    previous: compositor.start(),
+    fed: now,
+    depth,
+    ground: mercuryTokens.estateGroundBg(tokens, depth),
+    done: false,
+    concourse: false
+  }
+  paint(m, clock.now())
+  while (!m.done) {
+    const shimmering = m.motion && !splashCore.glowSettled(clock.now() - m.began)
+    const bytes = screen.keys(m.reader.pending != "" ? HELD : shimmering ? TICK : IDLE)
+    if (bytes == null) {
+      break
+    }
+    let reader = m.reader
+    let found: keys.Key[] = []
+    if (bytes != "") {
+      found = keys.feed(reader, bytes)
+      m.fed = clock.now()
+    } else if (clock.now() - m.fed >= HELD) {
+      found = keys.flush(reader)
+    }
+    m.reader = reader
+    for (const key of found) {
+      press(m, key, clock.now())
+      if (m.done) {
+        break
+      }
+    }
+    if (!m.done) {
+      paint(m, clock.now())
+    }
+  }
+  return m.concourse
+}

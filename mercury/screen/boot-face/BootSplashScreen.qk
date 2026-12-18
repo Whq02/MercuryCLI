@@ -31,6 +31,7 @@ type Face = {
   system: string,
   liveCount: int,
   concourse: bool,
+  menu: bool,
   landing: Landing | null
 }
 
@@ -193,7 +194,6 @@ function select(mut f: Face, target: int) {
 function doorNote(door: string): string {
   return match (door) {
     "logins" => "Logins/Keys is not built yet \u{2014} waits for screen/boot-face/BootLoginsScreen.tsx",
-    "menu" => "Boot Menu is not built yet \u{2014} waits for screen/boot-face/BootSettingsScreen.tsx",
     _ => "Profiles is not built yet \u{2014} waits for screen/boot-face/BootProfilesScreen.tsx"
   }
 }
@@ -216,6 +216,8 @@ function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell {
     case "door":
       if (outcome.door == "concourse") {
         f.concourse = true
+      } else if (outcome.door == "menu") {
+        f.menu = true
       } else {
         f.note = doorNote(outcome.door)
       }
@@ -276,10 +278,24 @@ function press(mut f: Face, key: keys.Key, now: int) uses files, shell {
   if (key.text == "o") {
     f.concourse = true
   } else if (key.text == "m") {
-    f.note = f.modelDefaultDoor ? "the model-default picker is not built yet \u{2014} waits for commands/model/mercuryModel.tsx" : doorNote("menu")
+    if (f.modelDefaultDoor) {
+      f.note = "the model-default picker is not built yet \u{2014} waits for commands/model/mercuryModel.tsx"
+    } else {
+      f.menu = true
+    }
   } else if (key.text == "s") {
-    f.note = doorNote("menu")
+    f.menu = true
   }
+}
+
+function visitMenu(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
+  f.menu = false
+  f.concourse = BootSettingsScreen.BootSettingsScreen(f.basic ?? f.core, f.motion)
+  f.previous = compositor.start()
+  f.reader = keys.start(PASTE)
+  f.liveCount = queries.countLiveConcourseWorkers()
+  f.chips = chipsOf(processState.getOriginalCwd())
+  f.began = clock.now()
 }
 
 function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
@@ -341,6 +357,7 @@ function start(now: int): Face uses files, shell, random, secrets {
     system: files.system(),
     liveCount: queries.countLiveConcourseWorkers(),
     concourse: false,
+    menu: false,
     landing: null
   }
 }
@@ -373,9 +390,12 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
     f.reader = reader
     for (const key of found) {
       press(f, key, clock.now())
-      if (f.landing != null || f.concourse) {
+      if (f.landing != null || f.concourse || f.menu) {
         break
       }
+    }
+    if (f.menu) {
+      visitMenu(f)
     }
     if (f.concourse) {
       visitConcourse(f)

@@ -1,0 +1,107 @@
+function isSeatsRow(row: startupMenu.MenuRow): bool {
+  return row.env == capacityCheck.SEATS_MENU_ROW.env
+}
+
+function isMotionRow(row: startupMenu.MenuRow): bool {
+  return row.env == motionSetting.MOTION_MENU_ROW.env
+}
+
+function isJevRow(row: startupMenu.MenuRow): bool {
+  return row.env == jevSetting.JEV_MENU_ROW.env
+}
+
+function isBackgroundLaunchRow(row: startupMenu.MenuRow): bool {
+  return row.env == backgroundLaunch.BACKGROUND_LAUNCH_MENU_ROW.env
+}
+
+function commitBackgroundLaunchOf(mut ctx: settingsContext.SettingsContext, next: bool): string uses files, shell, clock {
+  const on = backgroundLaunch.setBackgroundSessionsLaunchCrewmates(next)
+  ctx.backgroundLaunchOn = backgroundLaunch.backgroundSessionsLaunchCrewmates()
+  const words = backgroundLaunch.backgroundLaunchReceiptWords(on)
+  ctx.lastReceipt = words
+  return words
+}
+
+function commitMotionOf(mut ctx: settingsContext.SettingsContext, next: string): string uses files, shell, clock {
+  motionSetting.setMotionSetting(next)
+  ctx.motionSetting = motionSetting.readMotionSetting()
+  const words = motionSetting.motionReceiptWords(next)
+  ctx.lastReceipt = words
+  return words
+}
+
+function commitJevOf(mut ctx: settingsContext.SettingsContext, next: bool, now: int): string uses files, shell, clock, secrets {
+  const settings = jevSetting.setJevEnabled(next)
+  ctx.jevSettings = jevSetting.readJevSettings()
+  ctx.jevDetailLines = settingsDetailLines.jevBootDetailLines(now)
+  const words = jevSetting.jevReceiptWords(settings)
+  ctx.lastReceipt = words
+  return words
+}
+
+function commitSeatsOf(mut ctx: settingsContext.SettingsContext, next: int | null): string uses files, shell, clock {
+  const facts = capacityCheck.setOperatorSeats(next)
+  ctx.seatFacts = facts
+  const warning = capacityCheck.seatCostWarning(facts)
+  const words = next == null ? `seats follow ${capacityCheck.seatSourceWords(facts.source)}: ${facts.seats} \u{2014} applies to the next admission` : `seats ${facts.seats} \u{b7} set by you \u{2014} applies to the next admission${warning != null ? ` \u{b7} ${warning}` : ""}`
+  ctx.lastReceipt = words
+  return words
+}
+
+function commitRowOf(mut ctx: settingsContext.SettingsContext, row: startupMenu.MenuRow, value: string | null, now: int): string uses files, shell, clock, secrets {
+  if (isSeatsRow(row)) {
+    return commitSeatsOf(ctx, value == null ? null : parseInt(value))
+  }
+  if (isMotionRow(row)) {
+    return commitMotionOf(ctx, value ?? "auto")
+  }
+  if (isJevRow(row)) {
+    return commitJevOf(ctx, value == "on", now)
+  }
+  if (isBackgroundLaunchRow(row)) {
+    return commitBackgroundLaunchOf(ctx, value == "on")
+  }
+  let env: Map<string, string> = new Map()
+  for (const [k, v] of ctx.saved) {
+    env.set(k, v)
+  }
+  if (value == null) {
+    env.delete(row.env)
+  } else {
+    env.set(row.env, value)
+  }
+  const res = startupMenu.saveBootDefaultsProfile(env, ctx.path, ctx.liveCount)
+  if (!res.ok) {
+    return `save refused \u{2014} ${res.reason}`
+  }
+  ctx.lastReceipt = `r${res.revision} \u{b7} ${res.receipt}`
+  return `r${res.revision} \u{b7} ${res.receipt}`
+}
+
+function cycleRowOf(mut ctx: settingsContext.SettingsContext, row: startupMenu.MenuRow, direction: int, now: int): string uses files, shell, clock, secrets {
+  if (isSeatsRow(row)) {
+    const facts = ctx.seatFacts
+    return facts == null ? "capacity reading is pending \u{2014} try again shortly" : commitSeatsOf(ctx, direction > 0 ? facts.seats + 1 : max(1, facts.seats - 1))
+  }
+  if (isMotionRow(row)) {
+    const at = motionSetting.MOTION_SETTINGS.indexOf(ctx.motionSetting)
+    const n = motionSetting.MOTION_SETTINGS.length
+    return commitMotionOf(ctx, motionSetting.MOTION_SETTINGS[((at < 0 ? 0 : at) + direction + n) % n])
+  }
+  if (isJevRow(row)) {
+    return commitJevOf(ctx, !ctx.jevSettings.enabled, now)
+  }
+  if (isBackgroundLaunchRow(row)) {
+    return commitBackgroundLaunchOf(ctx, !ctx.backgroundLaunchOn)
+  }
+  const choices = startupMenu.menuRowChoices(row)
+  const currentValue = ctx.saved.get(row.env)
+  let idx = 0
+  for (let i = 0; i < choices.length; i += 1) {
+    if (choices[i].value == currentValue) {
+      idx = i
+    }
+  }
+  const next = choices[(idx + direction + choices.length) % choices.length]
+  return commitRowOf(ctx, row, next.value, now)
+}

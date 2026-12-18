@@ -542,3 +542,11 @@ src/screen/diff/useTurnDiffs.ts -> mercury/screen/diff/useTurnDiffs.qk
 src/screen/diff/DiffFileList.tsx -> mercury/screen/diff/DiffFileList.qk
 src/screen/diff/DiffDetailView.tsx -> mercury/screen/diff/DiffDetailView.qk
 src/screen/diff/useDiffData.ts -> mercury/screen/diff/useDiffData.qk
+src/screen/boot-face/BootSettingsScreen.tsx -> mercury/screen/boot-face/BootSettingsScreen.qk (the MCPs & Skills and Agents rows wait for screen/boot-face/KitMenuScreen.tsx and BootAgentsScreen.tsx; the o key's route facts wait for screen/routes/surfaceRoute.ts)
+src/screen/boot-face/settings/context.ts -> mercury/screen/boot-face/settings/settingsContext.qk
+src/screen/boot-face/settings/commits.ts -> mercury/screen/boot-face/settings/settingsCommits.qk (the focused session's spawn switch waits for engine/connector/focusedConnector.ts)
+src/screen/boot-face/settings/menuModel.ts -> mercury/screen/boot-face/settings/settingsMenuModel.qk
+src/screen/boot-face/settings/detailLines.ts -> mercury/screen/boot-face/settings/settingsDetailLines.qk
+src/screen/boot-face/settings/rows.tsx -> mercury/screen/boot-face/BootSettingsScreen.qk (folded)
+src/screen/boot-face/bootEnvironment.ts -> mercury/screen/boot-face/bootEnvironment.qk
+src/screen/boot-face/useBootComposition.ts -> mercury/screen/boot-face/BootSettingsScreen.qk (folded)
