@@ -1,0 +1,80 @@
+type SetupRailStep = { key: string, label: string, state: "done" | "current" | "pending" }
+
+type Placed = { lines: string[], top: int, left: int, width: int }
+
+function setupFrameBodyRows(rows: int): int {
+  const frameCap = max(8, rows - 1)
+  const gap = rows >= 28 ? 1 : 0
+  return max(1, frameCap - (2 + 1 + 1 + gap + gap + 1))
+}
+
+function frameWidth(columns: int): int {
+  return max(min(columns - 2, 100), 40)
+}
+
+function innerWidth(columns: int): int {
+  return frameWidth(columns) - 4
+}
+
+function crab(): string {
+  const accent = sessionAccentState.getSessionAccent()
+  return `${color.paint("\u{2596}", accent.accentDeep)}${color.paint("\u{259f}\u{2586}\u{2599}", accent.accent)}${color.paint("\u{2597}", accent.accentDeep)}`
+}
+
+function railGlyph(step: SetupRailStep, t: mercuryTokens.Tokens): string {
+  if (step.state == "done") {
+    return color.paint(glyphs.GLYPH.done, t.success)
+  }
+  return step.state == "current" ? color.paint("\u{25d0}", t.success) : color.paint("\u{25cb}", t.textMuted)
+}
+
+function railLine(steps: SetupRailStep[], inner: int, t: mercuryTokens.Tokens): string {
+  let parts: string[] = []
+  for (const step of steps) {
+    let part = railGlyph(step, t)
+    if (inner >= 70) {
+      const ink = step.state == "current" ? t.textPrimary : step.state == "done" ? t.textSecondary : t.textMuted
+      part += step.state == "current" ? color.bold(` ${step.label}`, ink) : color.paint(` ${step.label}`, ink)
+    }
+    parts.push(part)
+  }
+  return wrap.clip(parts.join("   "), inner, "\u{2026}")
+}
+
+function padded(text: string, inner: int): string {
+  const fitted = wrap.width(text) > inner ? wrap.clip(text, inner, "\u{2026}") : text
+  return `${fitted}${" ".repeat(max(0, inner - wrap.width(fitted)))}`
+}
+
+function frame(title: string, stepTag: string, steps: SetupRailStep[], trustTone: bool, footer: string, body: string[], columns: int, rows: int): Placed {
+  const t = useMercuryTokens.tokens()
+  const width = frameWidth(columns)
+  const inner = width - 4
+  const border = trustTone ? t.cardBrown : t.accent
+  const edge = (text: string) => color.paint(text, border)
+  const row = (text: string) => `${edge("\u{2502}")} ${padded(text, inner)} ${edge("\u{2502}")}`
+  const gap = rows >= 28 ? 1 : 0
+  let lines = [edge(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`)]
+  const left = `${crab()} ${assets.Wordmark("")}${color.paint(` \u{2014} ${title}`, t.textMuted)}`
+  const cut = stepTag.indexOf(" \u{b7} ")
+  const tag = stepTag == "" || columns < 60 ? "" : cut < 0 ? color.paint(stepTag, t.textSecondary) : `${color.paint(stepTag.slice(0, cut), t.textSecondary)}${color.paint(stepTag.slice(cut), t.textMuted)}`
+  lines.push(row(`${left}${" ".repeat(max(1, inner - wrap.width(left) - wrap.width(tag)))}${tag}`))
+  lines.push(row(railLine(steps, inner, t)))
+  for (let i = 0; i < gap; i += 1) {
+    lines.push(row(""))
+  }
+  const room = setupFrameBodyRows(rows)
+  for (const line of body.slice(0, room)) {
+    lines.push(row(line))
+  }
+  for (let i = 0; i < gap; i += 1) {
+    lines.push(row(""))
+  }
+  lines.push(row(color.paint(wrap.clip(footer, inner, "\u{2026}"), t.textMuted)))
+  lines.push(edge(`\u{2570}${"\u{2500}".repeat(width - 2)}\u{256f}`))
+  const frameCap = max(8, rows - 1)
+  const centred = width <= columns && rows >= 28 && lines.length <= frameCap
+  const top = centred ? max(0, (frameCap - lines.length) / 2) : 0
+  const leftAt = centred ? max(0, (columns - width) / 2) : 0
+  return { lines: lines.map(line => `${" ".repeat(leftAt)}${line}`), top, left: leftAt, width }
+}

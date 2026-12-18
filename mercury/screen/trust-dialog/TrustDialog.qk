@@ -1,0 +1,55 @@
+const OPTIONS = ["Yes, I trust this folder", "No, exit"]
+
+const STOPPED = "Setup stopped. Run mercury again to finish."
+
+function stoppedLine(): string {
+  return STOPPED.split("mercury").join(product.binaryName())
+}
+
+function TrustDialog(inner: int, rows: int, selected: int, tone: int, folder: string, grantRoot: string): string[] uses files {
+  const shortFrame = rows < 18
+  const t = useMercuryTokens.tokens()
+  const width = inner
+  const body = width - 6
+  let content: string[] = [color.bold("Trust this folder?", tone), ""]
+  for (const line of wrap.lines(folder, body)) {
+    content.push(color.bold(line, t.textPrimary))
+  }
+  content.push("")
+  if (!shortFrame) {
+    for (const line of wrap.lines("Trust a folder only if you know what is in it: its settings can run hooks and helper commands, and its files can carry instructions for the model.", body)) {
+      content.push(line)
+    }
+    content.push("")
+  }
+  content.push("Mercury reads, edits and runs files here.")
+  if (!shortFrame && grantRoot != configProjectConfig.normalizePathForConfigKey(folder)) {
+    content.push("")
+    for (const line of wrap.lines(`This folder is inside a repository \u{2014} trusting it covers the whole repository at ${grantRoot}, including its other folders and worktrees.`, body)) {
+      content.push(line)
+    }
+  }
+  content.push("")
+  for (let i = 0; i < OPTIONS.length; i += 1) {
+    content.push(i == selected ? color.paint(`\u{276f} ${i + 1}. ${OPTIONS[i]}`, t.accent) : `  ${i + 1}. ${OPTIONS[i]}`)
+  }
+  let boxed = [color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, tone)]
+  for (const line of content) {
+    const fitted = wrap.width(line) > body ? wrap.clip(line, body, "\u{2026}") : line
+    boxed.push(`${color.paint("\u{2502}", tone)}  ${fitted}${" ".repeat(max(0, body - wrap.width(fitted)))}  ${color.paint("\u{2502}", tone)}`)
+  }
+  boxed.push(color.paint(`\u{2570}${"\u{2500}".repeat(width - 2)}\u{256f}`, tone))
+  return boxed
+}
+
+function trustHere(cwd: string) uses files, shell, clock {
+  if (trust.isHomeDirectory(cwd)) {
+    trust.setPathTrusted(cwd)
+    return
+  }
+  configProjectConfig.saveCurrentProjectConfig(current => {
+    let next = current
+    next.set("hasTrustDialogAccepted", true)
+    return next
+  })
+}

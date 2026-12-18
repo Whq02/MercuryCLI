@@ -1,0 +1,27 @@
+function showSetupScreens(): string uses files, shell, screen, network, clock, random, secrets {
+  if (flagRegistry.flagEnv("MERCURY_DEMO") != null || !screen.isTerminal()) {
+    return "done"
+  }
+  const cwd = filesCwd.getOriginalCwd()
+  const trustedBefore = trust.checkHasTrustDialogAccepted()
+  const pathTrusted = trust.isPathTrusted(cwd)
+  if (!pathTrusted && trustedBefore) {
+    trust.setPathTrusted(cwd)
+  }
+  const askTrust = !pathTrusted && !trustedBefore
+  const onboarding = Onboarding.needsOnboarding()
+  if (!askTrust && !onboarding) {
+    return "done"
+  }
+  if (!screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
+    return "done"
+  }
+  screen.write(compositor.enter())
+  const ending = Onboarding.Onboarding(askTrust, onboarding)
+  screen.write(compositor.leave())
+  screen.cooked()
+  if (ending == "stopped") {
+    screen.error(TrustDialog.stoppedLine())
+  }
+  return ending
+}

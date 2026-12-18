@@ -180,6 +180,12 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
 }
 
 function session(request: main.Launch, prompt: string | null, named: bool, resumed: string, opts: Map<string, string[]>, interactive: bool): int uses files, shell, screen, network, clock, random, secrets, memory {
+  if (request.message == null) {
+    const setup = setupScreens.showSetupScreens()
+    if (setup != "done") {
+      return setup == "stopped" ? 1 : 0
+    }
+  }
   let chosen = resumed
   if (chosen == "" && prompt == null && request.message == null) {
     const landing = BootSplashScreen.BootSplashScreen()
