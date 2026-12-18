@@ -1,0 +1,117 @@
+type Layout = { kind: "text" | "item", text: string, id: string }
+
+type Image = { mimeType: string, data: string }
+
+type AcpPromptMaterial = { doc: composerDocument.ComposerDocument, bodies: Map<string, string>, images: Map<string, Image>, layout: Layout[] }
+
+function str(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function kilobytes(bytes: int): string {
+  const tenths = (bytes * 20 + 1024) / 2048
+  return `${tenths / 10}.${tenths % 10}`
+}
+
+function lastId(doc: composerDocument.ComposerDocument): string {
+  return doc.items[doc.items.length - 1].id
+}
+
+function fileName(uri: string): string {
+  const cut = uri.lastIndexOf("/")
+  const back = uri.lastIndexOf("\\")
+  const at = cut > back ? cut : back
+  return at < 0 ? uri : uri.slice(at + 1)
+}
+
+function acpPromptToComposerDocument(content: json.Value[]): AcpPromptMaterial uses random {
+  let doc = composerDocument.createComposerDocument("acp-prompt")
+  let bodies: Map<string, string> = new Map()
+  let images: Map<string, Image> = new Map()
+  let layout: Layout[] = []
+  let texts: string[] = []
+  for (const item of content) {
+    const kind = wirecore.text(item, "type")
+    const said = wirecore.at(item, "text")
+    const uri = wirecore.at(item, "uri")
+    if (kind == "text" && said != null && said.kind == "string") {
+      texts.push(said.string)
+      layout.push({ kind: "text", text: said.string, id: "" })
+    } else if (kind == "resource_link" && uri != null && uri.kind == "string") {
+      const path = uri.string.startsWith("file://") ? uri.string.slice(7) : uri.string
+      doc = composerDocument.addShelfItem(doc, { kind: "file", ref: uri.string, label: path })
+      for (const chip of doc.items) {
+        if (chip.kind == "file" && chip.ref == uri.string) {
+          layout.push({ kind: "item", text: "", id: chip.id })
+          break
+        }
+      }
+    } else if (kind == "resource") {
+      const resource = wirecore.at(item, "resource")
+      const body = wirecore.at(resource, "text")
+      if (body != null && body.kind == "string") {
+        const ref = wirecore.text(resource, "uri")
+        const name = fileName(ref)
+        doc = composerDocument.addShelfItem(doc, { kind: "selection", ref, label: name != "" ? name : ref != "" ? ref : "selection", bytes: body.string.length })
+        bodies.set(lastId(doc), body.string)
+        layout.push({ kind: "item", text: "", id: lastId(doc) })
+      }
+    } else if (kind == "image") {
+      const data = wirecore.at(item, "data")
+      const mime = wirecore.at(item, "mimeType")
+      if (data != null && data.kind == "string" && mime != null && mime.kind == "string") {
+        doc = composerDocument.addShelfItem(doc, { kind: "image", ref: `acp-image:${mime.string}`, label: `Image · ${mime.string} · ${kilobytes(data.string.length)} KB`, bytes: data.string.length })
+        images.set(lastId(doc), { mimeType: mime.string, data: data.string })
+        layout.push({ kind: "item", text: "", id: lastId(doc) })
+      }
+    }
+  }
+  doc = { ...doc, body: texts.join("\n") }
+  return { doc, bodies, images, layout }
+}
+
+function textBlock(value: string): json.Value {
+  let row: Map<string, json.Value> = new Map()
+  row.set("type", str("text"))
+  row.set("text", str(value))
+  return { kind: "map", map: row }
+}
+
+function composerDocumentBlocks(m: AcpPromptMaterial): json.Value[] {
+  let byId: Map<string, composerDocument.ShelfItem> = new Map()
+  for (const item of m.doc.items) {
+    byId.set(item.id, item)
+  }
+  let blocks: json.Value[] = []
+  for (const entry of m.layout) {
+    if (entry.kind == "text") {
+      blocks.push(textBlock(entry.text))
+      continue
+    }
+    const item = byId.get(entry.id)
+    if (item == null) {
+      continue
+    }
+    if (item.kind == "selection") {
+      const body = m.bodies.get(item.id)
+      if (body != null) {
+        blocks.push(textBlock(`<attached-resource uri="${item.ref}">\n${body}\n</attached-resource>`))
+      }
+    } else if (item.kind == "file") {
+      blocks.push(textBlock(`@${item.ref.startsWith("file://") ? item.ref.slice(7) : item.ref}`))
+    } else if (item.kind == "image") {
+      const image = m.images.get(item.id)
+      if (image != null) {
+        let source: Map<string, json.Value> = new Map()
+        source.set("type", str("base64"))
+        source.set("media_type", str(image.mimeType))
+        source.set("data", str(image.data))
+        let row: Map<string, json.Value> = new Map()
+        row.set("type", str("image"))
+        row.set("source", { kind: "map", map: source })
+        blocks.push({ kind: "map", map: row })
+      }
+    }
+  }
+  return blocks.length > 0 ? blocks : [textBlock("")]
+}

@@ -1,0 +1,238 @@
+const TOOL_OUTPUT_WIRE_LIMIT = 16000
+
+const TOOL_KINDS: Map<string, string> = {
+  Read: "read",
+  NotebookRead: "read",
+  ReadMcpResource: "read",
+  ListMcpResources: "read",
+  Inspect: "read",
+  Edit: "edit",
+  Write: "edit",
+  NotebookEdit: "edit",
+  AstEdit: "edit",
+  ChangeSet: "edit",
+  Glob: "search",
+  Grep: "search",
+  AstSearch: "search",
+  LSP: "search",
+  WebSearch: "search",
+  WebFetch: "fetch",
+  Bash: "execute",
+  PowerShell: "execute",
+  Debug: "execute",
+  Launch: "execute",
+  Test: "execute",
+  Eval: "execute",
+  Crewmate: "think",
+  Task: "think",
+  TaskCreate: "think",
+  TaskUpdate: "think",
+  TaskGet: "think",
+  TaskList: "think",
+}
+
+type StopVerdict = { stopReason: string, error: string }
+
+function str(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function toolKindOf(name: string): string {
+  return TOOL_KINDS.get(name) ?? "other"
+}
+
+function toolLocationsOf(name: string, input: json.Value): json.Value {
+  let out: json.Value[] = []
+  let seen: string[] = []
+  function push(path: json.Value, line: json.Value) {
+    if (path == null || path.kind != "string" || path.string == "" || seen.includes(path.string)) {
+      return
+    }
+    seen.push(path.string)
+    let row: Map<string, json.Value> = new Map()
+    row.set("path", path)
+    if (line != null && (line.kind == "int" && line.int > 0 || line.kind == "decimal" && parseFloat(line.literal) > 0.0)) {
+      row.set("line", line)
+    }
+    out.push({ kind: "map", map: row })
+  }
+  push(wirecore.at(input, "file_path"), name == "Read" ? wirecore.at(input, "offset") : null)
+  push(wirecore.at(input, "notebook_path"), null)
+  if (name == "AstEdit" || name == "AstSearch") {
+    push(wirecore.at(input, "path"), null)
+  }
+  if (name == "ChangeSet") {
+    for (const change of wirecore.list(input, "changes")) {
+      push(wirecore.at(change, "file_path"), null)
+    }
+  }
+  return { kind: "list", list: out }
+}
+
+function diff(path: json.Value, oldText: json.Value, newText: json.Value): json.Value {
+  let row: Map<string, json.Value> = new Map()
+  row.set("type", str("diff"))
+  row.set("path", path)
+  row.set("oldText", oldText)
+  row.set("newText", newText)
+  return { kind: "map", map: row }
+}
+
+function toolDiffsOf(name: string, input: json.Value): json.Value[] uses files {
+  const path = wirecore.at(input, "file_path")
+  if (path == null || path.kind != "string") {
+    return []
+  }
+  if (name == "Edit") {
+    const newText = wirecore.at(input, "new_string")
+    if (newText == null || newText.kind != "string") {
+      return []
+    }
+    const oldText = wirecore.at(input, "old_string")
+    return [diff(path, oldText != null && oldText.kind == "string" ? oldText : null, newText)]
+  }
+  if (name == "Write") {
+    const content = wirecore.at(input, "content")
+    if (content == null || content.kind != "string") {
+      return []
+    }
+    let before: json.Value = null
+    try {
+      before = str(files.read(path.string))
+    } catch {
+      before = null
+    }
+    if (before != null && before.kind == "string" && before.string == content.string) {
+      return []
+    }
+    return [diff(path, before, content)]
+  }
+  return []
+}
+
+function boundedToolText(value: string): string {
+  if (value.length <= TOOL_OUTPUT_WIRE_LIMIT) {
+    return value
+  }
+  return `${value.slice(0, TOOL_OUTPUT_WIRE_LIMIT)}\n… (${value.length - TOOL_OUTPUT_WIRE_LIMIT} more characters not shown)`
+}
+
+function toolOutputContentOf(output: string): json.Value {
+  if (output == "") {
+    return null
+  }
+  let inner: Map<string, json.Value> = new Map()
+  inner.set("type", str("text"))
+  inner.set("text", str(boundedToolText(output)))
+  let row: Map<string, json.Value> = new Map()
+  row.set("type", str("content"))
+  row.set("content", { kind: "map", map: inner })
+  return { kind: "list", list: [{ kind: "map", map: row }] }
+}
+
+function stopReasonOf(outcome: string, detail: childSession.TurnEndDetail | null): StopVerdict {
+  if (outcome == "cancelled") {
+    return { stopReason: "cancelled", error: "" }
+  }
+  if (outcome == "success") {
+    if (detail != null && detail.stopReason == "max_tokens") {
+      return { stopReason: "max_tokens", error: "" }
+    }
+    if (detail != null && detail.stopReason == "refusal") {
+      return { stopReason: "refusal", error: "" }
+    }
+    return { stopReason: "end_turn", error: "" }
+  }
+  if (detail != null && detail.status == "turn_limit") {
+    return { stopReason: "max_turn_requests", error: "" }
+  }
+  let why: string[] = []
+  if (detail != null) {
+    for (const e of detail.errors) {
+      if (e.trim() != "") {
+        why.push(e)
+      }
+    }
+  }
+  const status = detail == null ? "" : ` (${detail.status})`
+  const reasons = why.length > 0 ? `: ${why.join("; ")}` : ""
+  return { stopReason: "", error: `the session turn failed${status}${reasons}` }
+}
+
+type McpCarry = { json: string, names: string[], skipped: string[] }
+
+function pairs(raw: json.Value): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  if (raw == null || raw.kind != "list") {
+    return out
+  }
+  for (const item of raw.list) {
+    const name = wirecore.at(item, "name")
+    const value = wirecore.at(item, "value")
+    if (name != null && name.kind == "string" && value != null && value.kind == "string") {
+      out.set(name.string, value)
+    }
+  }
+  return out
+}
+
+function acpMcpServersToConfig(servers: json.Value): McpCarry | null {
+  if (servers == null || servers.kind != "list" || servers.list.length == 0) {
+    return null
+  }
+  let mcpServers: Map<string, json.Value> = new Map()
+  let names: string[] = []
+  let skipped: string[] = []
+  for (const raw of servers.list) {
+    const named = wirecore.at(raw, "name")
+    const name = named != null && named.kind == "string" ? named.string : ""
+    if (name == "") {
+      skipped.push("(unnamed)")
+      continue
+    }
+    const typed = wirecore.at(raw, "type")
+    const transport = typed != null && typed.kind == "string" ? typed.string : "stdio"
+    const url = wirecore.at(raw, "url")
+    const command = wirecore.at(raw, "command")
+    if ((transport == "http" || transport == "sse") && url != null && url.kind == "string") {
+      let entry: Map<string, json.Value> = new Map()
+      entry.set("type", str(transport))
+      entry.set("url", url)
+      entry.set("headers", { kind: "map", map: pairs(wirecore.at(raw, "headers")) })
+      if (!names.includes(name)) {
+        names.push(name)
+      }
+      mcpServers.set(name, { kind: "map", map: entry })
+    } else if (transport == "stdio" && command != null && command.kind == "string") {
+      let args: json.Value[] = []
+      for (const arg of wirecore.list(raw, "args")) {
+        if (arg != null && arg.kind == "string") {
+          args.push(arg)
+        }
+      }
+      let entry: Map<string, json.Value> = new Map()
+      entry.set("command", command)
+      entry.set("args", { kind: "list", list: args })
+      entry.set("env", { kind: "map", map: pairs(wirecore.at(raw, "env")) })
+      if (!names.includes(name)) {
+        names.push(name)
+      }
+      mcpServers.set(name, { kind: "map", map: entry })
+    } else {
+      skipped.push(`${name} (${transport})`)
+    }
+  }
+  if (names.length == 0) {
+    return null
+  }
+  let doc: Map<string, json.Value> = new Map()
+  doc.set("mcpServers", { kind: "map", map: mcpServers })
+  return { json: json.stringify({ kind: "map", map: doc }), names, skipped }
+}
+
+function usageWireOf(lastRoundTrip: json.Value, model: string): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  out.set("used", { kind: "int", int: wirecore.number(lastRoundTrip, "input_tokens") + wirecore.number(lastRoundTrip, "output_tokens") })
+  out.set("size", { kind: "int", int: factsCapabilities.getContextWindowForModel(model) })
+  return out
+}

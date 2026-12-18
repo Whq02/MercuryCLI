@@ -1,0 +1,253 @@
+type Option = { id: string | null, label: string, description: string, preview: string, raw: json.Value }
+
+type Question = { id: string | null, question: string, header: string, options: Option[], multiSelect: bool, raw: json.Value }
+
+type Field = { key: string, question: Question, choices: string[], other: string, custom: string }
+
+type QuestionForm = { request: json.Value, fields: Field[], keys: string[], input: json.Value }
+
+function str(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function optional(v: json.Value, key: string): string | null {
+  const value = wirecore.at(v, key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function questionsOf(input: json.Value): Question[] | null {
+  const raws = wirecore.at(input, "questions")
+  if (raws == null || raws.kind != "list" || raws.list.length == 0) {
+    return null
+  }
+  let out: Question[] = []
+  for (const raw of raws.list) {
+    const asked = optional(raw, "question")
+    const header = optional(raw, "header")
+    const options = wirecore.at(raw, "options")
+    if (asked == null || header == null || options == null || options.kind != "list") {
+      return null
+    }
+    let parsed: Option[] = []
+    for (const option of options.list) {
+      const label = optional(option, "label")
+      if (label == null) {
+        return null
+      }
+      parsed.push({ id: optional(option, "id"), label, description: optional(option, "description") ?? "", preview: optional(option, "preview") ?? "", raw: option })
+    }
+    const multi = wirecore.at(raw, "multiSelect")
+    out.push({ id: optional(raw, "id"), question: asked, header, options: parsed, multiSelect: multi != null && multi.kind == "bool" && multi.bool, raw })
+  }
+  return out
+}
+
+function choice(id: string, title: string, description: string, meta: json.Value): json.Value {
+  let row: Map<string, json.Value> = new Map()
+  row.set("const", str(id))
+  row.set("title", str(title))
+  row.set("description", str(description))
+  if (meta != null) {
+    let wrapped: Map<string, json.Value> = new Map()
+    wrapped.set("mercury/option", meta)
+    row.set("_meta", { kind: "map", map: wrapped })
+  }
+  return { kind: "map", map: row }
+}
+
+function questionFormOf(toolUseId: string, input: json.Value, sessionId: string): QuestionForm | null {
+  const questions = questionsOf(input)
+  if (questions == null) {
+    return null
+  }
+  let keys: string[] = []
+  for (const q of questions) {
+    const key = q.id ?? q.question
+    if (keys.includes(key)) {
+      return null
+    }
+    keys.push(key)
+  }
+  let used: string[] = keys.slice(0, keys.length)
+  let fields: Field[] = []
+  for (let index = 0; index < questions.length; index += 1) {
+    const q = questions[index]
+    let choices: string[] = []
+    for (const option of q.options) {
+      const id = option.id ?? option.label
+      if (choices.includes(id)) {
+        return null
+      }
+      choices.push(id)
+    }
+    let other = "other"
+    while (choices.includes(other)) {
+      other += "_"
+    }
+    let custom = `${keys[index]}__other`
+    while (used.includes(custom)) {
+      custom += "_"
+    }
+    used.push(custom)
+    fields.push({ key: keys[index], question: q, choices, other, custom })
+  }
+  let properties: Map<string, json.Value> = new Map()
+  for (const field of fields) {
+    let offered: json.Value[] = []
+    for (const option of field.question.options) {
+      let parts: string[] = []
+      if (option.description != "") {
+        parts.push(option.description)
+      }
+      if (option.preview != "") {
+        parts.push(option.preview)
+      }
+      offered.push(choice(option.id ?? option.label, option.label, parts.join("\n\n"), option.raw))
+    }
+    offered.push(choice(field.other, "Other", "Write your answer in the accompanying text field.", null))
+    let meta: Map<string, json.Value> = new Map()
+    meta.set("mercury/question", field.question.raw)
+    let property: Map<string, json.Value> = new Map()
+    property.set("title", str(field.question.question))
+    property.set("_meta", { kind: "map", map: meta })
+    if (field.question.multiSelect) {
+      let items: Map<string, json.Value> = new Map()
+      items.set("anyOf", { kind: "list", list: offered })
+      property.set("type", str("array"))
+      property.set("minItems", { kind: "int", int: 1 })
+      property.set("maxItems", { kind: "int", int: offered.length })
+      property.set("items", { kind: "map", map: items })
+    } else {
+      property.set("type", str("string"))
+      property.set("oneOf", { kind: "list", list: offered })
+    }
+    properties.set(field.key, { kind: "map", map: property })
+    let customProperty: Map<string, json.Value> = new Map()
+    customProperty.set("type", str("string"))
+    customProperty.set("title", str(`${field.question.header}: other answer`))
+    properties.set(field.custom, { kind: "map", map: customProperty })
+  }
+  let required: json.Value[] = []
+  for (const key of keys) {
+    required.push(str(key))
+  }
+  let schema: Map<string, json.Value> = new Map()
+  schema.set("type", str("object"))
+  schema.set("title", str("Answer Mercury's questions"))
+  schema.set("properties", { kind: "map", map: properties })
+  schema.set("required", { kind: "list", list: required })
+  let meta: Map<string, json.Value> = new Map()
+  meta.set("mercury/input", input)
+  let request: Map<string, json.Value> = new Map()
+  request.set("sessionId", str(sessionId))
+  request.set("toolCallId", str(toolUseId))
+  request.set("mode", str("form"))
+  request.set("message", str("Answer Mercury's questions"))
+  request.set("requestedSchema", { kind: "map", map: schema })
+  request.set("_meta", { kind: "map", map: meta })
+  return { request: { kind: "map", map: request }, fields, keys, input }
+}
+
+function denied(): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("outcome", str("deny"))
+  out.set("message", str("The editor did not submit a complete answer to the questions."))
+  return { kind: "map", map: out }
+}
+
+function answerOf(form: QuestionForm, result: json.Value): json.Value {
+  const content = wirecore.at(result, "content")
+  if (wirecore.text(result, "action") != "accept" || content == null || content.kind != "map") {
+    return denied()
+  }
+  let answers: Map<string, json.Value> = new Map()
+  let annotations: Map<string, json.Value> = new Map()
+  const given = wirecore.at(form.input, "annotations")
+  if (given != null && given.kind == "map") {
+    for (const [key, value] of given.map) {
+      annotations.set(key, value)
+    }
+  }
+  for (const field of form.fields) {
+    const value = content.map.get(field.key)
+    let selected: json.Value[] = []
+    if (field.question.multiSelect) {
+      if (value == null || value.kind != "list") {
+        return denied()
+      }
+      selected = value.list
+    } else {
+      if (value == null || value.kind != "string") {
+        return denied()
+      }
+      selected = [value]
+    }
+    if (selected.length == 0) {
+      return denied()
+    }
+    let seen: string[] = []
+    let labels: string[] = []
+    let previews: string[] = []
+    for (const picked of selected) {
+      if (picked == null || picked.kind != "string" || seen.includes(picked.string)) {
+        return denied()
+      }
+      seen.push(picked.string)
+      if (picked.string == field.other) {
+        const custom = content.map.get(field.custom)
+        if (custom == null || custom.kind != "string" || custom.string.trim() == "") {
+          return denied()
+        }
+        labels.push(custom.string)
+      } else {
+        let found: Option | null = null
+        for (const option of field.question.options) {
+          if ((option.id ?? option.label) == picked.string) {
+            found = option
+            break
+          }
+        }
+        if (found == null) {
+          return denied()
+        }
+        labels.push(found.label)
+        if (found.preview != "") {
+          previews.push(found.preview)
+        }
+      }
+    }
+    answers.set(field.key, str(labels.join(", ")))
+    let annotation: Map<string, json.Value> = new Map()
+    const before = annotations.get(field.key)
+    if (before != null && before.kind == "map") {
+      for (const [key, value] of before.map) {
+        if (key != "preview") {
+          annotation.set(key, value)
+        }
+      }
+    }
+    if (previews.length > 0) {
+      annotation.set("preview", str(previews.join("\n\n")))
+    }
+    if (annotation.size > 0) {
+      annotations.set(field.key, { kind: "map", map: annotation })
+    } else {
+      annotations.delete(field.key)
+    }
+  }
+  let input: Map<string, json.Value> = new Map()
+  if (form.input != null && form.input.kind == "map") {
+    for (const [key, value] of form.input.map) {
+      input.set(key, value)
+    }
+  }
+  let outcome: Map<string, json.Value> = new Map()
+  outcome.set("kind", str("answers-submitted"))
+  input.set("answers", { kind: "map", map: answers })
+  input.set("annotations", { kind: "map", map: annotations })
+  input.set("outcome", { kind: "map", map: outcome })
+  let out: Map<string, json.Value> = new Map()
+  out.set("outcome", str("allow"))
+  out.set("input", { kind: "map", map: input })
+  return { kind: "map", map: out }
+}

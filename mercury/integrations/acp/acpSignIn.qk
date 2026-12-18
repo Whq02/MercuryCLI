@@ -1,0 +1,121 @@
+const ACP_LOGIN_FLAG = "--login"
+const ACP_TERMINAL_METHOD_ID = "terminal"
+const ACP_CLAUDE_METHOD_ID = "claude"
+const ACP_DEVICE_FAMILIES = ["moonshot", "huggingface", "xai", "meta", "nous", "orcarouter"]
+
+type AcpClientAuthFacts = { terminalAuth: bool, urlElicitation: bool }
+
+function str(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function acpClientAuthFacts(clientCapabilities: json.Value): AcpClientAuthFacts {
+  const terminal = wirecore.at(wirecore.at(clientCapabilities, "auth"), "terminal")
+  const meta = wirecore.at(wirecore.at(clientCapabilities, "_meta"), "terminal-auth")
+  const url = wirecore.at(wirecore.at(clientCapabilities, "elicitation"), "url")
+  return { terminalAuth: terminal != null && terminal.kind == "bool" && terminal.bool || meta != null && meta.kind == "bool" && meta.bool, urlElicitation: url != null }
+}
+
+function method(id: string, name: string, description: string): Map<string, json.Value> {
+  let row: Map<string, json.Value> = new Map()
+  row.set("id", str(id))
+  row.set("name", str(name))
+  row.set("description", str(description))
+  return row
+}
+
+function acpAuthMethods(facts: AcpClientAuthFacts): json.Value {
+  let out: json.Value[] = []
+  if (facts.terminalAuth) {
+    let row = method(ACP_TERMINAL_METHOD_ID, "Sign in from a terminal", "Mercury opens its sign-in screen in a terminal: pick a provider and finish there.")
+    row.set("type", str("terminal"))
+    row.set("args", { kind: "list", list: [str(ACP_LOGIN_FLAG)] })
+    out.push({ kind: "map", map: row })
+  }
+  out.push({ kind: "map", map: method(ACP_CLAUDE_METHOD_ID, "Claude subscription", "Opens the sign-in page in your browser.") })
+  if (facts.urlElicitation) {
+    for (const family of ACP_DEVICE_FAMILIES) {
+      out.push({ kind: "map", map: method(family, `${routeLaw.providerDisplayName(family)} device code`, "Shows a sign-in link and a code to enter there.") })
+    }
+  }
+  return { kind: "list", list: out }
+}
+
+function acpAuthMethodIds(facts: AcpClientAuthFacts): string[] {
+  let ids: string[] = []
+  const methods = acpAuthMethods(facts)
+  if (methods != null && methods.kind == "list") {
+    for (const row of methods.list) {
+      ids.push(wirecore.text(row, "id"))
+    }
+  }
+  return ids
+}
+
+const STORED_SIGN_INS = ["anthropic", "openai", "openrouter", "gemini", "moonshot-global", "moonshot-kimi-ai", "moonshot-kimi-com", "huggingface"]
+
+door function storedSignIn(): bool uses secrets {
+  try {
+    if (secrets.get(oauthLifecycle.REFRESH) != null || secrets.get(openaiAccounts.REFRESH) != null) {
+      return true
+    }
+    for (const name of STORED_SIGN_INS) {
+      if (secrets.get(name) != null) {
+        return true
+      }
+    }
+  } catch (e: secrets.Exposed | secrets.Denied) {
+  }
+  return false
+}
+
+function credentialSet(): bool uses shell {
+  for (const name of credentialEnvSpellings.allProviderCredentialEnvVars()) {
+    const value = shell.env(name)
+    if (value != null && value.trim() != "") {
+      return true
+    }
+  }
+  return false
+}
+
+function acpSignInRequired(): bool uses files, shell, secrets, network, clock {
+  if (credentialSet() || storedSignIn()) {
+    return false
+  }
+  localDiscovery.refreshLocalDiscovery(false, clock.now())
+  const local = localDiscovery.getCachedLocalDiscovery()
+  if (local != null) {
+    for (const server of local.servers) {
+      if (server.models.length > 0) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+function acpAuthRequiredError(facts: AcpClientAuthFacts): acpConnection.RequestError {
+  const ids = acpAuthMethodIds(facts)
+  let list: json.Value[] = []
+  for (const id of ids) {
+    list.push(str(id))
+  }
+  let data: Map<string, json.Value> = new Map()
+  data.set("authMethods", { kind: "list", list })
+  return acpConnection.authRequired({ kind: "map", map: data }, `sign in first (${ids.join(", ")})`)
+}
+
+function acpAuthenticate(params: json.Value, facts: AcpClientAuthFacts) fails acpConnection.RequestError {
+  const methodId = wirecore.text(params, "methodId")
+  const ids = acpAuthMethodIds(facts)
+  let data: Map<string, json.Value> = new Map()
+  data.set("methodId", str(methodId))
+  if (methodId == ACP_TERMINAL_METHOD_ID && facts.terminalAuth) {
+    fail acpConnection.RequestError { code: -32602, message: `Invalid params: the terminal method is not called through authenticate — start \`mercury acp ${ACP_LOGIN_FLAG}\` in a terminal`, data: { kind: "map", map: data } }
+  }
+  if (!ids.includes(methodId)) {
+    fail acpConnection.RequestError { code: -32602, message: `Invalid params: unknown sign-in method '${methodId}' — methods: ${ids.join(", ")}`, data: { kind: "map", map: data } }
+  }
+  fail acpConnection.RequestError { code: -32000, message: `not built yet — the ${methodId} sign-in over ACP waits for integrations/acp/acpSignIn's ${methodId == ACP_CLAUDE_METHOD_ID ? "claudeRoad" : "deviceRoad"}`, data: null }
+}

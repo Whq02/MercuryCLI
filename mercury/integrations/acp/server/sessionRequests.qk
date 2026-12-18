@@ -1,0 +1,292 @@
+const PROTOCOL_VERSION = 1
+
+function str(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function bool(value: bool): json.Value {
+  return { kind: "bool", bool: value }
+}
+
+function map(entries: Map<string, json.Value>): json.Value {
+  return { kind: "map", map: entries }
+}
+
+function methodData(method: string): Map<string, json.Value> {
+  let data: Map<string, json.Value> = new Map()
+  data.set("method", str(method))
+  return data
+}
+
+function handle(id: string, method: string, params: json.Value): int uses files, shell, screen, network, clock, random, secrets {
+  try {
+    acpConnection.respond(id, route(method, params))
+  } catch (e: acpConnection.RequestError) {
+    acpConnection.respondError(id, e)
+  }
+  return 0
+}
+
+function route(method: string, params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails acpConnection.RequestError {
+  switch (method) {
+    case "initialize":
+      return initialize(params)
+    case "authenticate":
+      acpSignIn.acpAuthenticate(params, state.auth())
+      return map(new Map())
+    case "session/new":
+      return sessionNew(params)
+    case "session/load":
+      fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details("not built yet — session/load waits for sessions/transcripts/loading (loadTranscriptFile) and the replay over it") }
+    case "session/list":
+      fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details("not built yet — session/list waits for sessions/transcripts/sessionListings (listSessionsAcrossProjectsProgressive)") }
+    case "session/prompt":
+      return sessionPrompt(params)
+    case "session/set_mode":
+      return sessionSetMode(params)
+    case "session/set_config_option":
+      return sessionSetConfigOption(params)
+    case "session/close":
+      return sessionClose(params)
+    case "_mercury/workbench", "_mercury/artifacts", "_mercury/crew", "_mercury/run":
+      return mercuryRequests.answer(method)
+  }
+  fail acpConnection.RequestError { code: -32601, message: `"Method not found": ${method}`, data: { kind: "map", map: methodData(method) } }
+}
+
+function initialize(params: json.Value): json.Value {
+  const caps = wirecore.at(params, "clientCapabilities")
+  const elicitation = wirecore.at(caps, "elicitation")
+  const form = wirecore.at(elicitation, "form")
+  const url = wirecore.at(elicitation, "url")
+  const fs = wirecore.at(caps, "fs")
+  const read = wirecore.at(fs, "readTextFile")
+  const write = wirecore.at(fs, "writeTextFile")
+  const terminal = wirecore.at(caps, "terminal")
+  const facts: state.ClientFacts = {
+    formElicitation: form != null,
+    urlElicitation: url != null,
+    elicitation: form != null || url != null,
+    fsReadTextFile: read != null && read.kind == "bool" && read.bool,
+    fsWriteTextFile: write != null && write.kind == "bool" && write.bool,
+    terminal: terminal != null && terminal.kind == "bool" && terminal.bool,
+  }
+  const auth = acpSignIn.acpClientAuthFacts(caps)
+  state.setClient(facts, auth)
+  let prompt: Map<string, json.Value> = new Map()
+  prompt.set("image", bool(true))
+  prompt.set("audio", bool(false))
+  prompt.set("embeddedContext", bool(true))
+  let mcp: Map<string, json.Value> = new Map()
+  mcp.set("http", bool(true))
+  mcp.set("sse", bool(true))
+  let sessionCaps: Map<string, json.Value> = new Map()
+  sessionCaps.set("list", map(new Map()))
+  let agentCaps: Map<string, json.Value> = new Map()
+  agentCaps.set("loadSession", bool(true))
+  agentCaps.set("promptCapabilities", map(prompt))
+  agentCaps.set("mcpCapabilities", map(mcp))
+  agentCaps.set("sessionCapabilities", map(sessionCaps))
+  let info: Map<string, json.Value> = new Map()
+  info.set("name", str("mercury"))
+  info.set("title", str("Mercury"))
+  info.set("version", str(product.MERCURY_VERSION))
+  let out: Map<string, json.Value> = new Map()
+  out.set("protocolVersion", { kind: "int", int: PROTOCOL_VERSION })
+  out.set("agentCapabilities", map(agentCaps))
+  out.set("authMethods", acpSignIn.acpAuthMethods(auth))
+  out.set("agentInfo", map(info))
+  return map(out)
+}
+
+function requireSignIn() uses files, shell, secrets, network, clock fails acpConnection.RequestError {
+  if (acpSignIn.acpSignInRequired()) {
+    const required = acpSignIn.acpAuthRequiredError(state.auth())
+    fail acpConnection.RequestError { code: required.code, message: required.message, data: required.data }
+  }
+}
+
+function settleModelOffer(sessionId: string, fresh: bool) uses files, shell, screen, network, clock, random, secrets {
+  const s = state.sessionOf(sessionId)
+  if (s == null) {
+    return
+  }
+  const known = state.runnerModels()
+  if (s.offer == null && !(known.known && known.models == null)) {
+    modes.adoptRunnerStart(sessionId, childSession.startOf(s.childKey), fresh)
+    return
+  }
+  adopting(sessionId, s.childKey, fresh)
+}
+
+door function adopting(sessionId: string, childKey: string, fresh: bool) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn adoptLater(sessionId, childKey, fresh))
+}
+
+function adoptLater(sessionId: string, childKey: string, fresh: bool): int uses files, shell, screen, network, clock, random, secrets {
+  if (modes.adoptRunnerStart(sessionId, childSession.startOf(childKey), fresh)) {
+    const s = state.sessionOf(sessionId)
+    if (s != null) {
+      modes.notifyConfigOptions(sessionId, s.modeId, s.offer)
+    }
+  }
+  return 0
+}
+
+function sessionNew(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails acpConnection.RequestError {
+  requireSignIn()
+  const sessionId = oauthLifecycle.uuid(random.bytes(16))
+  attach.attachSession(sessionId, wirecore.text(params, "cwd"), "", "", modes.rememberedOffer(), wirecore.at(params, "mcpServers"))
+  settleModelOffer(sessionId, true)
+  const s = state.sessionOf(sessionId)
+  let out: Map<string, json.Value> = new Map()
+  out.set("sessionId", str(sessionId))
+  out.set("modes", modes.modesFor("default"))
+  out.set("configOptions", modes.configOptionsFor("default", s == null ? null : s.offer))
+  return map(out)
+}
+
+function sessionPrompt(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails acpConnection.RequestError {
+  const sessionId = wirecore.text(params, "sessionId")
+  const s = state.sessionOf(sessionId)
+  if (s == null) {
+    fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details(`unknown session '${sessionId}' — session/new or session/load first`) }
+  }
+  if (s.turnOpen) {
+    fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details("a prompt turn is already in flight for this session") }
+  }
+  let content: json.Value[] = []
+  const editorResource = editorContext.editorContextResource(s.editorContext)
+  if (editorResource != null) {
+    content.push(editorResource)
+  }
+  for (const block of wirecore.list(params, "prompt")) {
+    content.push(block)
+  }
+  const blocks = prompt.composerDocumentBlocks(prompt.acpPromptToComposerDocument(content))
+  const seq = state.openTurn(s.id)
+  if (seq == 0) {
+    fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details("a prompt turn is already in flight for this session") }
+  }
+  try {
+    childSession.writeUserPrompt(s.childKey, blocks, () => state.promptAborted(s.id))
+  } catch (e: childSession.ChildGone) {
+    if (state.promptAborted(s.id)) {
+      state.resolveTurn(s.id, "cancelled", null)
+    } else {
+      screen.error(`[acp] session/prompt failed to reach the child: ${e.message}`)
+      state.resolveTurn(s.id, "error", { status: "prompt_undelivered", stopReason: "", errors: [e.message] })
+    }
+  } catch (e: acpConnection.RequestError) {
+    state.resolveTurn(s.id, "cancelled", null)
+  }
+  let nap = 1
+  while (true) {
+    const settled = state.settleTurn(s.id, seq)
+    if (settled != null) {
+      const verdict = toolWire.stopReasonOf(settled.outcome, settled.detail)
+      if (verdict.error != "") {
+        fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details(verdict.error) }
+      }
+      let out: Map<string, json.Value> = new Map()
+      out.set("stopReason", str(verdict.stopReason))
+      return map(out)
+    }
+    if (state.closedTransport()) {
+      fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details("ACP connection closed") }
+    }
+    clock.sleep(nap)
+    nap = nap * 2 > 20 ? 20 : nap * 2
+  }
+  return null
+}
+
+function sessionSetMode(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails acpConnection.RequestError {
+  const sessionId = wirecore.text(params, "sessionId")
+  if (state.sessionOf(sessionId) == null) {
+    fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details(`unknown session '${sessionId}'`) }
+  }
+  const modeId = wirecore.text(params, "modeId")
+  const ids = modes.offeredIds()
+  if (!ids.includes(modeId)) {
+    fail acpConnection.RequestError { code: -32602, message: `unknown mode '${modeId}' — modes: ${ids.join(", ")}`, data: null }
+  }
+  modes.setSessionMode(sessionId, modeId)
+  return map(new Map())
+}
+
+function valueWords(value: json.Value): string {
+  if (value == null) {
+    return "undefined"
+  }
+  if (value.kind == "string") {
+    return value.string
+  }
+  if (value.kind == "map") {
+    return "[object Object]"
+  }
+  return json.stringify(value)
+}
+
+function sessionSetConfigOption(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails acpConnection.RequestError {
+  const sessionId = wirecore.text(params, "sessionId")
+  const s = state.sessionOf(sessionId)
+  if (s == null) {
+    fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details(`unknown session '${sessionId}'`) }
+  }
+  const value = wirecore.at(params, "value")
+  const configId = wirecore.text(params, "configId")
+  const offer = s.offer
+  if (configId == "model" && offer != null) {
+    modes.setSessionModel(sessionId, offer, valueWords(value))
+    const after = state.sessionOf(sessionId)
+    let out: Map<string, json.Value> = new Map()
+    out.set("configOptions", modes.configOptionsFor(s.modeId, after == null ? offer : after.offer))
+    return map(out)
+  }
+  if (configId != "permission-mode") {
+    fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details(`unknown config option '${configId}' — options: ${modes.configOptionIds(s.modeId, offer)}`) }
+  }
+  const ids = modes.offeredIds()
+  if (value == null || value.kind != "string" || !ids.includes(value.string)) {
+    fail acpConnection.RequestError { code: -32602, message: `unknown permission-mode value '${valueWords(value)}' — values: ${ids.join(", ")}`, data: null }
+  }
+  modes.setSessionMode(sessionId, value.string)
+  let out: Map<string, json.Value> = new Map()
+  out.set("configOptions", modes.configOptionsFor(value.string, offer))
+  return map(out)
+}
+
+function sessionClose(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets {
+  const sessionId = wirecore.text(params, "sessionId")
+  const s = state.sessionOf(sessionId)
+  if (s != null) {
+    state.markCancelled(s.id)
+    state.resolveTurn(s.id, "cancelled", null)
+    childSession.close(s.childKey)
+    while (!childSession.closed(s.childKey)) {
+      clock.sleep(20)
+    }
+    childSession.forget(s.childKey)
+    state.drop(s.id)
+  }
+  return map(new Map())
+}
+
+function sessionCancel(params: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  const s = state.sessionOf(wirecore.text(params, "sessionId"))
+  if (s == null) {
+    return
+  }
+  const child = state.markCancelled(s.id)
+  if (child != "") {
+    childSession.interrupt(child)
+  }
+}
+
+function editorContextNoted(params: json.Value) {
+  const wire = editorContext.editorContextOf(params)
+  if (wire != null) {
+    state.setEditorContext(wire.sessionId, wire)
+  }
+}

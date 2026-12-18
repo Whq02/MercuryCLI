@@ -197,30 +197,6 @@ function told(words: string[]): int uses files, shell, screen, random, clock, ne
   return 0
 }
 
-function editor(args: string[], request: Launch): int uses files, shell, screen, network, clock, random, secrets {
-  if (args.length < 2 || args.length > 4 || request.account != null || request.message != null) {
-    return invalid()
-  }
-  let given = ["chat", "", args[1]]
-  if (args.length > 2) {
-    given = ["local", ""]
-    for (const word of args.slice(1, args.length)) {
-      given.push(word)
-    }
-  }
-  const served = endpoint(given)
-  if (served == null || args.length == 2 && served.family == "local") {
-    return invalid()
-  }
-  if (!enroll()) {
-    return 1
-  }
-  if (request.confining) {
-    toolExecution.confine()
-  }
-  return acp.serve(served, args.length == 2 ? args[1] : served.model, !request.asking)
-}
-
 function signIn(args: string[]): int uses files, shell, screen, network, clock, random, secrets {
   if (args.length == 1) { return signin.list() }
   if (args.length != 2 && (args.length != 3 || (args[2] != "--browser" && args[2] != "--device"))) { return invalid() }

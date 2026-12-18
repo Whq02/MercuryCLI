@@ -1,0 +1,208 @@
+const CANCEL_REQUEST_METHOD = "$/cancel_request"
+
+failure RequestError { code: int, message: string, data: json.Value }
+
+failure Closed { reason: string }
+
+type Answer = { result: json.Value, error: json.Value }
+
+type Incoming = { kind: "request" | "notification" | "response" | "invalid", id: string, method: string, params: json.Value, value: json.Value }
+
+let nextRequestId = 0
+let pendingIds: int[] = []
+let answers: Map<int, Answer> = new Map()
+let cancelledIncoming: string[] = []
+let closedNow = false
+
+door function emit(line: string) uses screen {
+  if (!closedNow) {
+    screen.print(line)
+  }
+}
+
+door function close() {
+  closedNow = true
+  pendingIds = []
+}
+
+door function closed(): bool {
+  return closedNow
+}
+
+function text(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function errorBody(e: RequestError): string {
+  let body: Map<string, json.Value> = new Map()
+  body.set("code", { kind: "int", int: e.code })
+  body.set("message", text(e.message))
+  if (e.data != null) {
+    body.set("data", e.data)
+  }
+  return json.stringify({ kind: "map", map: body })
+}
+
+function respond(id: string, result: json.Value) uses screen {
+  emit(`{"jsonrpc":"2.0","id":${id},"result":${json.stringify(result)}}`)
+}
+
+function respondError(id: string, e: RequestError) uses screen {
+  emit(`{"jsonrpc":"2.0","id":${id},"error":${errorBody(e)}}`)
+}
+
+function notify(method: string, params: json.Value) uses screen {
+  emit(`{"jsonrpc":"2.0","method":${wirecore.quote(method)},"params":${json.stringify(params)}}`)
+}
+
+function parseError(): RequestError {
+  return { code: -32700, message: "Parse error", data: null }
+}
+
+function invalidRequest(data: json.Value): RequestError {
+  return { code: -32600, message: "Invalid request", data }
+}
+
+function methodNotFound(method: string): RequestError {
+  let data: Map<string, json.Value> = new Map()
+  data.set("method", text(method))
+  return { code: -32601, message: `"Method not found": ${method}`, data: { kind: "map", map: data } }
+}
+
+function invalidParams(sentence: string): RequestError {
+  return { code: -32602, message: sentence, data: null }
+}
+
+function details(message: string): json.Value {
+  let data: Map<string, json.Value> = new Map()
+  if (message != "") {
+    data.set("details", text(message))
+  }
+  return { kind: "map", map: data }
+}
+
+function authRequired(data: json.Value, sentence: string): RequestError {
+  return { code: -32000, message: sentence == "" ? "Authentication required" : `Authentication required: ${sentence}`, data }
+}
+
+function protocolError(e: RequestError) uses screen {
+  emit(`{"jsonrpc":"2.0","id":null,"error":${errorBody(e)}}`)
+}
+
+function isId(value: json.Value): bool {
+  return value != null && (value.kind == "int" || value.kind == "string" || value.kind == "decimal")
+}
+
+function classify(line: string): Incoming {
+  const value = wirecore.parse(line)
+  if (value == null || value.kind != "map" || wirecore.text(value, "jsonrpc") != "2.0") {
+    return { kind: "invalid", id: "", method: "", params: null, value }
+  }
+  const method = value.map.get("method")
+  const id = value.map.get("id")
+  if (method != null && method.kind == "string") {
+    if (value.map.has("id")) {
+      return { kind: isId(id) ? "request" : "invalid", id: json.stringify(id), method: method.string, params: wirecore.at(value, "params"), value }
+    }
+    return { kind: "notification", id: "", method: method.string, params: wirecore.at(value, "params"), value }
+  }
+  if (method == null && (value.map.has("id") || value.map.has("result") || value.map.has("error"))) {
+    return { kind: "response", id: json.stringify(id), method: "", params: null, value }
+  }
+  return { kind: "invalid", id: "", method: "", params: null, value }
+}
+
+door function prepared(): int {
+  const id = nextRequestId
+  nextRequestId += 1
+  pendingIds.push(id)
+  return id
+}
+
+door function settle(id: int, answer: Answer): bool {
+  const at = pendingIds.indexOf(id)
+  if (at < 0) {
+    return false
+  }
+  pendingIds = pendingIds.slice(0, at).concat(pendingIds.slice(at + 1))
+  answers.set(id, answer)
+  return true
+}
+
+door function takeAnswer(id: int): Answer | null {
+  const found = answers.get(id)
+  if (found != null) {
+    answers.delete(id)
+  }
+  return found
+}
+
+door function stillPending(id: int): bool {
+  return pendingIds.includes(id)
+}
+
+door function withdraw(id: int) {
+  const at = pendingIds.indexOf(id)
+  if (at >= 0) {
+    pendingIds = pendingIds.slice(0, at).concat(pendingIds.slice(at + 1))
+  }
+}
+
+door function cancelIncoming(id: string) {
+  if (!cancelledIncoming.includes(id)) {
+    cancelledIncoming.push(id)
+  }
+}
+
+door function incomingCancelled(id: string): bool {
+  return cancelledIncoming.includes(id)
+}
+
+door function forgetIncoming(id: string) {
+  const at = cancelledIncoming.indexOf(id)
+  if (at >= 0) {
+    cancelledIncoming = cancelledIncoming.slice(0, at).concat(cancelledIncoming.slice(at + 1))
+  }
+}
+
+function answered(value: json.Value) {
+  const id = wirecore.at(value, "id")
+  if (id == null || id.kind != "int") {
+    return
+  }
+  const error = wirecore.at(value, "error")
+  settle(id.int, { result: wirecore.at(value, "result"), error })
+}
+
+function request(method: string, params: json.Value, withdrawn: () => bool): json.Value uses screen, clock fails RequestError | Closed {
+  if (closed()) {
+    fail Closed { reason: "ACP connection closed" }
+  }
+  const id = prepared()
+  emit(`{"jsonrpc":"2.0","id":${id},"method":${wirecore.quote(method)},"params":${json.stringify(params)}}`)
+  let nap = 1
+  while (true) {
+    const answer = takeAnswer(id)
+    if (answer != null) {
+      const error = answer.error
+      if (error != null) {
+        const code = wirecore.at(error, "code")
+        fail RequestError { code: code != null && code.kind == "int" ? code.int : -32603, message: wirecore.text(error, "message"), data: wirecore.at(error, "data") }
+      }
+      return answer.result
+    }
+    if (!stillPending(id)) {
+      fail Closed { reason: "ACP connection closed" }
+    }
+    if (withdrawn()) {
+      withdraw(id)
+      let cancel: Map<string, json.Value> = new Map()
+      cancel.set("requestId", { kind: "int", int: id })
+      notify(CANCEL_REQUEST_METHOD, { kind: "map", map: cancel })
+      fail RequestError { code: -32800, message: "Request cancelled", data: null }
+    }
+    clock.sleep(nap)
+    nap = nap * 2 > 20 ? 20 : nap * 2
+  }
+  return null
+}

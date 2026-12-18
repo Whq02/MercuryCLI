@@ -1,0 +1,6 @@
+function answer(method: string): json.Value fails acpConnection.RequestError {
+  const waits = method == "_mercury/workbench" ? "screen/workbench/projection (resolveWorkbenchSnapshot)" : method == "_mercury/artifacts" ? "sessions/artifact-reviews/reviewStore (listReviewArtifactHeadsSource)" : method == "_mercury/crew" ? "crew/crewmates/projection (resolveCrewSnapshot)" : "engine/run/runCoordinator (getRunSnapshot)"
+  let data: Map<string, json.Value> = new Map()
+  data.set("details", { kind: "string", string: `not built yet — ${method} waits for ${waits}` })
+  fail acpConnection.RequestError { code: -32603, message: "Internal error", data: { kind: "map", map: data } }
+}

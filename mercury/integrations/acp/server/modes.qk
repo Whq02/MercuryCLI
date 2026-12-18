@@ -1,0 +1,288 @@
+const SAVED_MODE_VERSION = 1
+
+const UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()"
+
+type ModeOffer = { id: permissionMode.PermissionMode, name: string, description: string }
+
+function str(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+
+function gloss(mode: string): string {
+  for (const pair of validationTips.MODE_GLOSS) {
+    if (pair[0] == mode) {
+      return pair[1]
+    }
+  }
+  return ""
+}
+
+function permissionModesOffered(): ModeOffer[] uses files, shell {
+  let out: ModeOffer[] = []
+  for (const mode of permissions.PERMISSION_MODES) {
+    if (mode != "sovereign" || !permissionSetup.isSovereignDisabled()) {
+      out.push({ id: mode, name: permissionMode.permissionModeTitle(mode), description: gloss(mode) })
+    }
+  }
+  return out
+}
+
+function offeredIds(): string[] uses files, shell {
+  let out: string[] = []
+  for (const mode of permissionModesOffered()) {
+    out.push(mode.id)
+  }
+  return out
+}
+
+function encodeURIComponent(value: string): string {
+  const hex = "0123456789ABCDEF"
+  let out = ""
+  for (const b of value.bytes()) {
+    const c = String.fromCharCode(b)
+    if (b < 128 && UNRESERVED.includes(c)) {
+      out += c
+    } else {
+      out += `%${hex[b >> 4]}${hex[b & 15]}`
+    }
+  }
+  return out
+}
+
+function savedModePath(cwd: string, sessionId: string): string uses files, shell {
+  const dir = sessionStoragePortable.getProjectDir(cwd) ?? ""
+  return paths.join(filesPath.style(), dir, `${encodeURIComponent(sessionId)}.acp.json`)
+}
+
+function readSavedMode(cwd: string, sessionId: string): string | null uses files, shell, screen {
+  const path = savedModePath(cwd, sessionId)
+  let raw = ""
+  try {
+    raw = files.read(path)
+  } catch (e: files.NotFound) {
+    return null
+  } catch {
+    screen.error("[acp] saved permission mode unreadable: the file could not be read")
+    return null
+  }
+  const value = wirecore.parse(raw)
+  if (value == null || value.kind != "map") {
+    screen.error("[acp] saved permission mode unreadable: not a JSON object")
+    return null
+  }
+  const mode = value.map.get("permissionMode")
+  return mode != null && mode.kind == "string" ? mode.string : null
+}
+
+function writeSavedMode(path: string, mode: string) uses files, shell {
+  let body: Map<string, json.Value> = new Map()
+  body.set("permissionMode", str(mode))
+  body.set("_v", { kind: "int", int: SAVED_MODE_VERSION })
+  try {
+    files.mkdir(paths.dirname(filesPath.style(), path))
+  } catch {
+  }
+  try {
+    files.write(path, `${slowOperations.jsonStringify({ kind: "map", map: body }, 2)}\n`)
+  } catch {
+  }
+}
+
+function modesFor(modeId: string): json.Value uses files, shell {
+  let available: json.Value[] = []
+  for (const m of permissionModesOffered()) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("id", str(m.id))
+    row.set("name", str(m.name))
+    row.set("description", str(m.description))
+    available.push({ kind: "map", map: row })
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("currentModeId", str(modeId))
+  out.set("availableModes", { kind: "list", list: available })
+  return { kind: "map", map: out }
+}
+
+function modelRowsOf(offer: childSession.ModelOffer): childSession.ModelRow[] uses files, shell {
+  for (const row of offer.models) {
+    if (row.value == offer.model) {
+      return offer.models
+    }
+  }
+  const named: childSession.ModelRow = { value: offer.model, name: engineModel.renderModelName(offer.model) }
+  return [named].concat(offer.models)
+}
+
+function configOptionsFor(modeId: string, offer: childSession.ModelOffer | null): json.Value uses files, shell {
+  let modeOptions: json.Value[] = []
+  for (const m of permissionModesOffered()) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("value", str(m.id))
+    row.set("name", str(m.name))
+    row.set("description", str(m.description))
+    modeOptions.push({ kind: "map", map: row })
+  }
+  let mode: Map<string, json.Value> = new Map()
+  mode.set("id", str("permission-mode"))
+  mode.set("name", str("Permission mode"))
+  mode.set("description", str("The Mercury permission ladder for this session"))
+  mode.set("category", str("mode"))
+  mode.set("type", str("select"))
+  mode.set("currentValue", str(modeId))
+  mode.set("options", { kind: "list", list: modeOptions })
+  let out: json.Value[] = [{ kind: "map", map: mode }]
+  if (offer != null) {
+    let models: json.Value[] = []
+    for (const row of modelRowsOf(offer)) {
+      let item: Map<string, json.Value> = new Map()
+      item.set("value", str(row.value))
+      item.set("name", str(row.name))
+      models.push({ kind: "map", map: item })
+    }
+    let model: Map<string, json.Value> = new Map()
+    model.set("id", str("model"))
+    model.set("name", str("Model"))
+    model.set("description", str("The model this session runs"))
+    model.set("category", str("model"))
+    model.set("type", str("select"))
+    model.set("currentValue", str(offer.model))
+    model.set("options", { kind: "list", list: models })
+    out.push({ kind: "map", map: model })
+  }
+  return { kind: "list", list: out }
+}
+
+function configOptionIds(modeId: string, offer: childSession.ModelOffer | null): string uses files, shell {
+  const options = configOptionsFor(modeId, offer)
+  let ids: string[] = []
+  if (options != null && options.kind == "list") {
+    for (const option of options.list) {
+      ids.push(wirecore.text(option, "id"))
+    }
+  }
+  return ids.join(", ")
+}
+
+function notifyConfigOptions(sessionId: string, modeId: string, offer: childSession.ModelOffer | null) uses files, shell, screen {
+  let update: Map<string, json.Value> = new Map()
+  update.set("sessionUpdate", str("config_option_update"))
+  update.set("configOptions", configOptionsFor(modeId, offer))
+  attach.sessionUpdate(sessionId, { kind: "map", map: update })
+}
+
+function sameOffer(a: childSession.ModelOffer | null, b: childSession.ModelOffer | null): bool {
+  if (a == null || b == null) {
+    return a == null && b == null
+  }
+  if (a.model != b.model || a.models.length != b.models.length) {
+    return false
+  }
+  for (let i = 0; i < a.models.length; i += 1) {
+    if (a.models[i].value != b.models[i].value || a.models[i].name != b.models[i].name) {
+      return false
+    }
+  }
+  return true
+}
+
+function rememberedOffer(): childSession.ModelOffer | null {
+  const said = state.runnerModels()
+  if (!said.known) {
+    return null
+  }
+  const models = said.models
+  const fresh = said.freshModel
+  if (models == null || fresh == null) {
+    return null
+  }
+  return { model: fresh, models }
+}
+
+function adoptRunnerStart(acpSessionId: string, start: childSession.RunnerStart, fresh: bool): bool {
+  if (!start.answered) {
+    return false
+  }
+  const before = state.runnerModels()
+  const offer = start.offer
+  let models: childSession.ModelRow[] | null = null
+  let freshModel: string | null = null
+  if (offer != null) {
+    models = offer.models
+  }
+  if (fresh) {
+    if (offer != null) {
+      freshModel = offer.model
+    }
+  } else if (before.known) {
+    freshModel = before.freshModel
+  }
+  state.setRunnerModels({ known: true, models, freshModel })
+  const session = state.sessionOf(acpSessionId)
+  if (session == null) {
+    return false
+  }
+  const changed = !sameOffer(session.offer, offer)
+  state.setOffer(acpSessionId, offer)
+  return changed
+}
+
+function setSessionModel(sessionId: string, offer: childSession.ModelOffer, modelId: string) uses files, shell, screen, clock fails acpConnection.RequestError {
+  let known = false
+  for (const row of modelRowsOf(offer)) {
+    known = known || row.value == modelId
+  }
+  if (!known) {
+    fail acpConnection.RequestError { code: -32602, message: `unknown model value '${modelId}' — values: those the session's model option lists`, data: null }
+  }
+  const session = state.sessionOf(sessionId)
+  if (session == null) {
+    fail acpConnection.RequestError { code: -32602, message: `unknown session '${sessionId}'`, data: null }
+  }
+  let model = ""
+  try {
+    model = childSession.setModel(session.childKey, modelId)
+  } catch (e: childSession.ChildGone) {
+    fail acpConnection.RequestError { code: -32602, message: e.message, data: null }
+  }
+  const held = session.offer ?? offer
+  if (model == held.model) {
+    return
+  }
+  const next: childSession.ModelOffer = { model, models: held.models }
+  state.setOffer(sessionId, next)
+  notifyConfigOptions(sessionId, session.modeId, next)
+}
+
+function setSessionMode(sessionId: string, modeId: string) uses files, shell, screen, clock, network, random, secrets fails acpConnection.RequestError {
+  const session = state.sessionOf(sessionId)
+  if (session == null) {
+    fail acpConnection.RequestError { code: -32602, message: `unknown session '${sessionId}'`, data: null }
+  }
+  if (modeId == "sovereign") {
+    let input: Map<string, json.Value> = new Map()
+    input.set("mode", str("sovereign"))
+    input.set("effect", str("every tool call auto-approved for this session"))
+    let consent: json.Value = null
+    try {
+      consent = acpConnection.request("session/request_permission", asks.permissionAskWire("", "Sovereign Mode", { kind: "map", map: input }, "", "", null, "sovereign-consent", sessionId), () => false)
+    } catch (e: acpConnection.Closed) {
+      fail acpConnection.RequestError { code: -32602, message: "Sovereign Mode needs your consent — the request was declined", data: null }
+    }
+    if (!asks.permissionAllowedOf(consent)) {
+      fail acpConnection.RequestError { code: -32602, message: "Sovereign Mode needs your consent — the request was declined", data: null }
+    }
+  }
+  try {
+    childSession.setPermissionMode(session.childKey, modeId)
+  } catch (e: childSession.ChildGone) {
+    fail acpConnection.RequestError { code: -32602, message: e.message, data: null }
+  }
+  state.setMode(sessionId, modeId)
+  let update: Map<string, json.Value> = new Map()
+  update.set("sessionUpdate", str("current_mode_update"))
+  update.set("currentModeId", str(modeId))
+  attach.sessionUpdate(sessionId, { kind: "map", map: update })
+  notifyConfigOptions(sessionId, modeId, session.offer)
+  writeSavedMode(session.modePath, modeId == "sovereign" ? "default" : modeId)
+}

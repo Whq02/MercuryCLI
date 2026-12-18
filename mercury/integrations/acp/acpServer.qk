@@ -1,0 +1,89 @@
+const READ_NAP_MOST = 20
+const CLOSE_WAIT_MS = 25000
+
+function runAcpServer(): int uses files, shell, screen, network, clock, random, secrets {
+  let nap = 1
+  while (true) {
+    if (!screen.ready()) {
+      clock.sleep(nap)
+      nap = nap * 2 > READ_NAP_MOST ? READ_NAP_MOST : nap * 2
+      continue
+    }
+    nap = 1
+    const line = screen.readLine()
+    if (line == null) {
+      break
+    }
+    if (line.trim() != "") {
+      receive(line.trim())
+    }
+  }
+  state.closeTransport()
+  acpConnection.close()
+  let open: string[] = []
+  for (const id of state.sessionIds()) {
+    const s = state.sessionOf(id)
+    if (s != null) {
+      state.markCancelled(s.id)
+      state.resolveTurn(s.id, "cancelled", null)
+      childSession.close(s.childKey)
+      open.push(s.childKey)
+    }
+  }
+  const due = clock.now() + CLOSE_WAIT_MS
+  while (clock.now() < due && open.some(key => !childSession.closed(key))) {
+    clock.sleep(20)
+  }
+  return 0
+}
+
+function receive(line: string) uses files, shell, screen, network, clock, random, secrets {
+  const m = acpConnection.classify(line)
+  if (m.kind == "invalid") {
+    acpConnection.protocolError(m.value == null ? acpConnection.parseError() : acpConnection.invalidRequest(m.value))
+  } else if (m.kind == "response") {
+    acpConnection.answered(m.value)
+  } else if (m.kind == "notification") {
+    notified(m.method, m.params)
+  } else {
+    launch(m.id, m.method, m.params)
+  }
+}
+
+door function launch(id: string, method: string, params: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn sessionRequests.handle(id, method, params))
+}
+
+function notified(method: string, params: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  if (method == "session/cancel") {
+    sessionRequests.sessionCancel(params)
+  } else if (method == "_mercury/editor_context") {
+    sessionRequests.editorContextNoted(params)
+  }
+}
+
+function acpCommand(given: string[]): int uses files, shell, screen, network, clock, random, secrets {
+  if (given.length == 0) {
+    if (!main.enroll()) {
+      return 1
+    }
+    return runAcpServer()
+  }
+  if (given.length == 1 && given[0] == acpSignIn.ACP_LOGIN_FLAG) {
+    screen.error("mercury acp --login is not built yet — waits for integrations/acp/acpLoginScreen")
+    return 1
+  }
+  let named = acpSignIn.ACP_LOGIN_FLAG
+  for (const argument of given) {
+    if (argument != acpSignIn.ACP_LOGIN_FLAG) {
+      named = argument
+      break
+    }
+  }
+  if (named == "-h" || named == "--help") {
+    screen.print("Usage: mercury acp [--login]\n\nServe an editor over the Agent Client Protocol on stdio.\n  --login   Sign in from this terminal, then exit.")
+    return 0
+  }
+  screen.error(`error: unknown option '${named}'`)
+  return 2
+}

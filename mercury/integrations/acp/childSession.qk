@@ -1,0 +1,702 @@
+const INITIALIZE_DEADLINE_MS = 120000
+const QUEUE_DEADLINE_MS = 30000
+const IDLE_EXIT_MS = 20000
+const CLOSE_GRACE_MS = 1500
+const READ_GLANCE = 1
+const PUMP_NAP_MOST = 20
+
+type TurnEndDetail = { status: string, stopReason: string, errors: string[] }
+
+type ModelRow = { value: string, name: string }
+
+type ModelOffer = { model: string, models: ModelRow[] }
+
+type RunnerStart = { answered: bool, offer: ModelOffer | null }
+
+type SpawnChildOptions = {
+  cwd: string,
+  sessionId: string,
+  resumeSessionId: string,
+  model: string,
+  permissionMode: string,
+  allowSovereign: bool,
+  effort: string,
+  mcpConfig: string,
+  elicitation: bool,
+  fsReadTextFile: bool,
+  fsWriteTextFile: bool,
+  terminal: bool,
+}
+
+type ChildState = {
+  key: string,
+  peer: int,
+  init: "waiting" | "done" | "failed",
+  start: RunnerStart,
+  mercurySessionId: string,
+  dead: bool,
+  closedByUs: bool,
+  protocolFailure: string,
+  queuedPromptId: string,
+  turnOpen: bool,
+  interruptWhenTurnOpens: bool,
+  lastRoundTripUsage: json.Value,
+  lastRoundTripModel: string,
+}
+
+failure ChildGone { message: string }
+
+let children: Map<string, ChildState> = new Map()
+
+door function childOf(key: string): ChildState | null {
+  return children.get(key)
+}
+
+door function keep(c: ChildState) {
+  children.set(c.key, c)
+}
+
+door function forget(key: string) {
+  children.delete(key)
+}
+
+function str(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function toolResultText(content: json.Value): string | null {
+  if (content != null && content.kind == "string") {
+    return content.string
+  }
+  if (content == null || content.kind != "list") {
+    return null
+  }
+  let texts: string[] = []
+  for (const block of content.list) {
+    const value = wirecore.at(block, "text")
+    if (wirecore.text(block, "type") == "text" && value != null && value.kind == "string") {
+      texts.push(value.string)
+    }
+  }
+  return texts.length > 0 ? texts.join("\n") : null
+}
+
+function inputBlocksOf(blocks: json.Value[]): json.Value {
+  let out: json.Value[] = []
+  for (const block of blocks) {
+    const kind = wirecore.text(block, "type")
+    const value = wirecore.at(block, "text")
+    if (kind == "text" && value != null && value.kind == "string") {
+      let row: Map<string, json.Value> = new Map()
+      row.set("type", str("text"))
+      row.set("text", value)
+      out.push({ kind: "map", map: row })
+    } else if (kind == "image") {
+      const source = wirecore.at(block, "source")
+      const media = wirecore.at(source, "media_type") ?? wirecore.at(block, "media_type")
+      const data = wirecore.at(source, "data") ?? wirecore.at(block, "data")
+      if (media != null && media.kind == "string" && data != null && data.kind == "string") {
+        let row: Map<string, json.Value> = new Map()
+        row.set("type", str("image"))
+        row.set("media_type", media)
+        row.set("data", data)
+        out.push({ kind: "map", map: row })
+      }
+    }
+  }
+  if (out.length == 0) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("type", str("text"))
+    row.set("text", str(""))
+    out.push({ kind: "map", map: row })
+  }
+  return { kind: "list", list: out }
+}
+
+function argvOf(opts: SpawnChildOptions): string[] uses shell {
+  let argv = [shell.program(), "runner"]
+  if (opts.permissionMode != "") {
+    argv = argv.concat(["--mode", opts.permissionMode])
+  }
+  if (opts.allowSovereign) {
+    argv.push("--allow-sovereign")
+  }
+  if (opts.model != "") {
+    argv = argv.concat(["--model", opts.model])
+  }
+  if (opts.resumeSessionId != "") {
+    argv = argv.concat(["--resume", opts.resumeSessionId])
+  } else if (opts.sessionId != "") {
+    argv = argv.concat(["--session-id", opts.sessionId])
+  }
+  if (opts.mcpConfig != "") {
+    argv = argv.concat(["--mcp", opts.mcpConfig])
+  }
+  return argv
+}
+
+function envOf(opts: SpawnChildOptions): Map<string, string> uses shell {
+  let env = hostEnv.hostEnv()
+  env.set("MERCURY_TASKS", flagRegistry.flagEnv("MERCURY_TASKS") ?? "1")
+  env.set("MERCURY_TASK_LIST_ID", opts.resumeSessionId != "" ? opts.resumeSessionId : opts.sessionId)
+  if (opts.effort != "") {
+    env.set("MERCURY_EFFORT_LEVEL", opts.effort)
+  }
+  env.delete("MERCURY_SESSION_KIT")
+  return env
+}
+
+function capabilitiesOf(opts: SpawnChildOptions): json.Value {
+  let caps: Map<string, json.Value> = new Map()
+  caps.set("holds_asks", { kind: "bool", bool: true })
+  caps.set("elicitation", { kind: "bool", bool: opts.elicitation })
+  caps.set("partial_rows", { kind: "bool", bool: false })
+  if (opts.fsReadTextFile) {
+    caps.set("fs_read_text_file", { kind: "bool", bool: true })
+  }
+  if (opts.fsWriteTextFile) {
+    caps.set("fs_write_text_file", { kind: "bool", bool: true })
+  }
+  if (opts.terminal) {
+    caps.set("terminal", { kind: "bool", bool: true })
+  }
+  caps.set("models", { kind: "bool", bool: true })
+  return { kind: "map", map: caps }
+}
+
+function spawnChild(key: string, opts: SpawnChildOptions) uses files, shell, screen, network, clock, random, secrets {
+  const p = peer.open("host", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
+  keep({ key, peer: p, init: "waiting", start: { answered: false, offer: null }, mercurySessionId: "", dead: false, closedByUs: false, protocolFailure: "", queuedPromptId: "", turnOpen: false, interruptWhenTurnOpens: false, lastRoundTripUsage: null, lastRoundTripModel: "" })
+  peer.onNotification(p, "row", params => onRow(key, params))
+  peer.onNotification(p, "elicitation/complete", params => attach.onElicitationComplete(key, wirecore.text(params, "server"), wirecore.text(params, "elicitation_id")))
+  peer.onRequest(p, "permission/request", asked => attach.onPermissionAsk(key, p, asked.id, asked.params))
+  peer.onRequest(p, "elicitation/request", asked => attach.onElicitation(key, p, asked.id, asked.params))
+  peer.onRequest(p, "fs/read_text_file", asked => attach.onEditorDoor(key, p, asked.id, "fs/read_text_file", asked.params))
+  peer.onRequest(p, "fs/write_text_file", asked => attach.onEditorDoor(key, p, asked.id, "fs/write_text_file", asked.params))
+  peer.onRequest(p, "terminal/create", asked => attach.onEditorDoor(key, p, asked.id, "terminal/create", asked.params))
+  peer.onRequest(p, "terminal/output", asked => attach.onEditorDoor(key, p, asked.id, "terminal/output", asked.params))
+  peer.onRequest(p, "terminal/wait_for_exit", asked => attach.onEditorDoor(key, p, asked.id, "terminal/wait_for_exit", asked.params))
+  peer.onRequest(p, "terminal/kill", asked => attach.onEditorDoor(key, p, asked.id, "terminal/kill", asked.params))
+  peer.onRequest(p, "terminal/release", asked => attach.onEditorDoor(key, p, asked.id, "terminal/release", asked.params))
+  const command = `cd ${shellQuote.quote([opts.cwd])} && exec ${shellQuote.quote(argvOf(opts))}`
+  started(key, p, command, envOf(opts), capabilitiesOf(opts))
+}
+
+door function started(key: string, p: int, command: string, env: Map<string, string>, capabilities: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn pump(key, p, command, env))
+  jobs.kept(spawn initialize(key, p, capabilities))
+}
+
+function initialize(key: string, p: int, capabilities: json.Value): int uses files, shell, screen, network, clock, random, secrets {
+  let host: Map<string, json.Value> = new Map()
+  host.set("name", str("mercury-acp"))
+  host.set("version", str(product.MERCURY_VERSION))
+  let params: Map<string, json.Value> = new Map()
+  params.set("protocol", { kind: "int", int: 1 })
+  params.set("host", { kind: "map", map: host })
+  params.set("capabilities", capabilities)
+  try {
+    const result = peer.request(p, "initialize", { kind: "map", map: params }, INITIALIZE_DEADLINE_MS)
+    answeredStart(key, { answered: true, offer: offerOf(result) })
+    const session = wirecore.at(result, "session_id")
+    if (session != null && session.kind == "string") {
+      sessionNamed(key, session.string)
+    }
+    initializedAs(key, "done")
+  } catch (e: peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError) {
+    debugLog.logForDebugging("[acp] the runner did not answer initialize", "debug")
+    answeredStart(key, { answered: false, offer: null })
+    initializedAs(key, "failed")
+  }
+  return 0
+}
+
+function offerOf(result: json.Value): ModelOffer | null {
+  const model = wirecore.at(result, "model")
+  const models = wirecore.at(result, "models")
+  if (model == null || model.kind != "string" || models == null || models.kind != "list") {
+    return null
+  }
+  let rows: ModelRow[] = []
+  for (const row of models.list) {
+    rows.push({ value: wirecore.text(row, "value"), name: wirecore.text(row, "name") })
+  }
+  return { model: model.string, models: rows }
+}
+
+door function answeredStart(key: string, start: RunnerStart) {
+  const found = children.get(key)
+  if (found != null) {
+    let c: ChildState = found
+    c.start = start
+    children.set(key, c)
+  }
+}
+
+door function initializedAs(key: string, state: "waiting" | "done" | "failed") {
+  const found = children.get(key)
+  if (found != null) {
+    let c: ChildState = found
+    c.init = state
+    children.set(key, c)
+  }
+}
+
+function sessionNamed(key: string, sessionId: string) uses files, shell, screen, network, clock, random, secrets {
+  if (claimName(key, sessionId)) {
+    attach.onInit(key, sessionId)
+  }
+}
+
+door function claimName(key: string, sessionId: string): bool {
+  const found = children.get(key)
+  if (found == null || found.mercurySessionId != "") {
+    return false
+  }
+  let c: ChildState = found
+  c.mercurySessionId = sessionId
+  children.set(key, c)
+  return true
+}
+
+function pump(key: string, p: int, command: string, env: Map<string, string>): int uses files, shell, screen, network, clock, random, secrets {
+  const child = shell.start(command, { env }) catch {
+    peer.deliver(p, peer.finish(p, "the session process did not start"))
+    exited(key, -1)
+    return -1
+  }
+  let nap = 1
+  while (true) {
+    let moved = false
+    for (const line of peer.takeOut(p)) {
+      shell.write(child, `${line}\n`) catch {
+        peer.close(p, "the session child is unwritable")
+        break
+      }
+      moved = true
+    }
+    let seen: shell.Output = { code: -1, stdout: "", stderr: "" }
+    try {
+      seen = shell.read(child, READ_GLANCE)
+    } catch (e: shell.TimedOut) {
+      seen = { code: -1, stdout: "", stderr: "" }
+    } catch (e: shell.Closed) {
+      seen = { code: 0, stdout: "", stderr: "" }
+    }
+    if (seen.stdout != "") {
+      dispatch(p, peer.feed(p, seen.stdout))
+      moved = true
+    }
+    if (seen.stderr != "") {
+      screen.error(seen.stderr.endsWith("\n") ? seen.stderr.slice(0, seen.stderr.length - 1) : seen.stderr)
+      moved = true
+    }
+    const refused = peer.takeProtocolError(p)
+    if (refused != null) {
+      protocolFailed(key, refused.message)
+    }
+    if (seen.code >= 0) {
+      dispatch(p, peer.finish(p, `the runner exited with code ${seen.code}`))
+      exited(key, seen.code)
+      return seen.code
+    }
+    const c = childOf(key)
+    if (c != null && c.closedByUs) {
+      ended(child)
+      exited(key, -1)
+      return 0
+    }
+    if (moved) {
+      nap = 1
+    } else {
+      clock.sleep(nap)
+      nap = nap * 2 > PUMP_NAP_MOST ? PUMP_NAP_MOST : nap * 2
+    }
+  }
+  return 0
+}
+
+function ended(child: int) uses shell {
+  try {
+    shell.wait(child, IDLE_EXIT_MS)
+  } catch (e: shell.TimedOut) {
+    shell.signal(shell.pid(child), "TERM")
+    try {
+      shell.wait(child, CLOSE_GRACE_MS)
+    } catch (e: shell.TimedOut) {
+      shell.stop(child)
+    } catch (e: shell.Closed) {
+    }
+  } catch (e: shell.Closed) {
+  }
+}
+
+function dispatch(p: int, dispatches: peer.Dispatch[]) uses files, shell, screen, network, clock, random, secrets {
+  for (const d of dispatches.concat(peer.initWaitersReady(p))) {
+    const handler = d.kind == "notification" ? peer.notificationHandlerOf(p, d.method) : null
+    if (handler != null) {
+      try {
+        handler(d.params)
+      } catch (e: shell.NotStarted | FileError) {
+        debugLog.logForDebugging(`[acp] ${d.method} not handled`, "debug")
+      }
+    } else if (d.kind != "notification") {
+      peer.launch(p, d)
+    }
+  }
+}
+
+function protocolFailed(key: string, message: string) uses files, shell, screen, network, clock, random, secrets {
+  const c = childOf(key)
+  if (c == null || c.protocolFailure != "") {
+    return
+  }
+  let failed: ChildState = c
+  failed.protocolFailure = message
+  keep(failed)
+  attach.onTurnEnd(key, "error", { status: "protocol_error", stopReason: "", errors: [message] })
+  close(key)
+}
+
+function exited(key: string, code: int) uses files, shell, screen, network, clock, random, secrets {
+  const c = childOf(key)
+  if (c == null) {
+    return
+  }
+  let gone: ChildState = c
+  gone.dead = true
+  keep(gone)
+  if (!c.closedByUs) {
+    attach.onExit(key, code)
+  }
+}
+
+function onRow(key: string, row: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  const found = childOf(key)
+  if (found == null) {
+    return
+  }
+  let c: ChildState = found
+  const parent = wirecore.at(row, "parent_call_id")
+  const tagged = parent != null && parent.kind == "string" ? parent.string : ""
+  const kind = wirecore.text(row, "type")
+  if (kind == "session") {
+    const sid = wirecore.at(row, "session_id")
+    if (sid != null && sid.kind == "string") {
+      sessionNamed(key, sid.string)
+    }
+  } else if (kind == "text") {
+    const words = wirecore.text(row, "text")
+    if (words != "") {
+      if (tagged != "") {
+        attach.onToolProgress(key, tagged, words)
+      } else {
+        attach.onAssistantText(key, words)
+      }
+    }
+  } else if (kind == "command_output") {
+    if (wirecore.text(row, "command") != "/model" && tagged == "" && wirecore.text(row, "text") != "") {
+      attach.onAssistantText(key, wirecore.text(row, "text"))
+    }
+  } else if (kind == "reasoning") {
+    if (tagged == "" && wirecore.text(row, "text") != "") {
+      attach.onAssistantThought(key, wirecore.text(row, "text"))
+    }
+  } else if (kind == "tool_call") {
+    const call = wirecore.at(row, "call_id")
+    if (tagged == "" && call != null && call.kind == "string") {
+      const tool = wirecore.at(row, "tool")
+      attach.onToolUse(key, call.string, tool != null && tool.kind == "string" ? tool.string : "tool", wirecore.at(row, "input"))
+    }
+  } else if (kind == "tool_result") {
+    const call = wirecore.at(row, "call_id")
+    if (tagged == "" && call != null && call.kind == "string") {
+      const output = wirecore.text(row, "output")
+      attach.onToolResult(key, call.string, wirecore.text(row, "status") != "ok", output)
+    }
+  } else if (kind == "step") {
+    const usage = wirecore.at(row, "usage")
+    if (tagged == "" && usage != null && usage.kind == "map") {
+      const sum = wirecore.number(usage, "input_tokens") + wirecore.number(usage, "output_tokens")
+      if (sum > 0) {
+        c.lastRoundTripUsage = usage
+        const model = wirecore.at(row, "model")
+        if (model != null && model.kind == "string") {
+          c.lastRoundTripModel = model.string
+        }
+        keep(c)
+      }
+    }
+  } else if (kind == "mode") {
+    const mode = wirecore.at(row, "mode")
+    if (mode != null && mode.kind == "string") {
+      attach.onMode(key, mode.string)
+    }
+  } else if (kind == "turn") {
+    if (tagged == "" && wirecore.text(row, "state") == "started") {
+      c.turnOpen = true
+      c.queuedPromptId = ""
+      const interrupting = c.interruptWhenTurnOpens
+      c.interruptWhenTurnOpens = false
+      keep(c)
+      if (interrupting) {
+        requestInterrupt(key)
+      }
+    }
+  } else if (kind == "outcome") {
+    c.turnOpen = false
+    c.queuedPromptId = ""
+    c.interruptWhenTurnOpens = false
+    const usage = c.lastRoundTripUsage
+    c.lastRoundTripUsage = null
+    keep(c)
+    if (usage != null) {
+      const cost = wirecore.at(row, "cost_usd")
+      attach.onUsage(key, usage, c.lastRoundTripModel, cost)
+    }
+    const status = wirecore.text(row, "status") == "" ? "failed" : wirecore.text(row, "status")
+    const error = wirecore.at(row, "error")
+    let errors: string[] = []
+    const message = wirecore.at(error, "message")
+    if (message != null && message.kind == "string") {
+      errors.push(message.string)
+    }
+    for (const item of wirecore.list(error, "detail")) {
+      if (item != null && item.kind == "string") {
+        errors.push(item.string)
+      }
+    }
+    attach.onTurnEnd(key, status == "completed" ? "success" : status == "interrupted" ? "cancelled" : "error", { status, stopReason: wirecore.text(row, "stop"), errors })
+  }
+}
+
+function initialized(key: string): bool uses clock {
+  while (true) {
+    const c = childOf(key)
+    if (c == null || c.init == "failed") {
+      return false
+    }
+    if (c.init == "done") {
+      return true
+    }
+    clock.sleep(5)
+  }
+  return false
+}
+
+function startOf(key: string): RunnerStart uses clock {
+  while (true) {
+    const c = childOf(key)
+    if (c == null) {
+      return { answered: false, offer: null }
+    }
+    if (c.init != "waiting") {
+      return c.start
+    }
+    clock.sleep(5)
+  }
+  return { answered: false, offer: null }
+}
+
+function writeUserPrompt(key: string, content: json.Value[], cancelled: () => bool) uses files, shell, screen, network, clock, random, secrets fails ChildGone | acpConnection.RequestError {
+  const before = childOf(key)
+  if (before == null) {
+    fail ChildGone { message: "the session child is closed — prompt not delivered" }
+  }
+  if (before.protocolFailure != "") {
+    fail ChildGone { message: before.protocolFailure }
+  }
+  if (before.dead || before.closedByUs) {
+    fail ChildGone { message: `the session child is ${before.dead ? "dead" : "closed"} — prompt not delivered` }
+  }
+  while (true) {
+    const c = childOf(key)
+    if (cancelled()) {
+      fail acpConnection.RequestError { code: -32800, message: "Request cancelled", data: null }
+    }
+    if (c == null || c.init != "waiting") {
+      break
+    }
+    clock.sleep(5)
+  }
+  const after = childOf(key)
+  if (after == null) {
+    fail ChildGone { message: "the session child is closed — prompt not delivered" }
+  }
+  if (after.protocolFailure != "") {
+    fail ChildGone { message: after.protocolFailure }
+  }
+  const id = oauthLifecycle.uuid(random.bytes(16))
+  let queued: ChildState = after
+  queued.queuedPromptId = id
+  keep(queued)
+  let params: Map<string, json.Value> = new Map()
+  params.set("type", str("prompt"))
+  params.set("content", inputBlocksOf(content))
+  params.set("id", str(id))
+  try {
+    const answer = peer.request(after.peer, "queue/add", { kind: "map", map: params }, QUEUE_DEADLINE_MS)
+    const accepted = wirecore.at(answer, "accepted")
+    if (accepted != null && accepted.kind == "bool" && !accepted.bool) {
+      unqueue(key, id)
+      fail ChildGone { message: `the session refused the prompt (${wirecore.text(answer, "reason")})` }
+    }
+  } catch (e: peer.PeerClosed) {
+    unqueue(key, id)
+    fail ChildGone { message: "the session child is unwritable — prompt not delivered" }
+  } catch (e: peer.PeerDeadline) {
+    unqueue(key, id)
+    fail ChildGone { message: `queue/add: no answer within ${e.deadlineMs} ms` }
+  } catch (e: wireErrors.RpcError) {
+    unqueue(key, id)
+    fail ChildGone { message: e.message }
+  }
+}
+
+door function unqueue(key: string, id: string) {
+  const found = children.get(key)
+  if (found != null && found.queuedPromptId == id) {
+    let c: ChildState = found
+    c.queuedPromptId = ""
+    children.set(key, c)
+  }
+}
+
+function interrupt(key: string) uses files, shell, screen, network, clock, random, secrets {
+  const found = childOf(key)
+  if (found == null) {
+    return
+  }
+  if (found.turnOpen || found.queuedPromptId == "") {
+    requestInterrupt(key)
+    return
+  }
+  let c: ChildState = found
+  c.interruptWhenTurnOpens = true
+  keep(c)
+  withdrawing(key, found.peer, found.queuedPromptId)
+}
+
+door function withdrawing(key: string, p: int, queued: string) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn withdraw(key, p, queued))
+}
+
+function withdraw(key: string, p: int, queued: string): int uses files, shell, screen, network, clock, random, secrets {
+  let params: Map<string, json.Value> = new Map()
+  params.set("id", str(queued))
+  try {
+    const answer = peer.request(p, "queue/withdraw", { kind: "map", map: params }, null)
+    const withdrawn = wirecore.at(answer, "withdrawn")
+    const c = childOf(key)
+    if (withdrawn != null && withdrawn.kind == "bool" && withdrawn.bool) {
+      if (c != null) {
+        let settled: ChildState = c
+        settled.interruptWhenTurnOpens = false
+        if (settled.queuedPromptId == queued) {
+          settled.queuedPromptId = ""
+        }
+        keep(settled)
+      }
+      attach.onTurnEnd(key, "cancelled", { status: "interrupted", stopReason: "", errors: [] })
+      return 0
+    }
+    if (c != null && c.turnOpen && c.interruptWhenTurnOpens) {
+      let open: ChildState = c
+      open.interruptWhenTurnOpens = false
+      keep(open)
+      requestInterrupt(key)
+    }
+  } catch (e: peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError) {
+    debugLog.logForDebugging("[acp] withdraw not answered", "debug")
+    const c = childOf(key)
+    if (c != null) {
+      let late: ChildState = c
+      late.interruptWhenTurnOpens = false
+      keep(late)
+    }
+    requestInterrupt(key)
+  }
+  return 0
+}
+
+function requestInterrupt(key: string) uses files, shell, screen, network, clock, random, secrets {
+  const c = childOf(key)
+  if (c != null) {
+    asking(c.peer, "turn/interrupt")
+  }
+}
+
+door function asking(p: int, method: string) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn quietly(p, method))
+}
+
+function quietly(p: int, method: string): int uses files, shell, screen, network, clock, random, secrets {
+  try {
+    peer.request(p, method, { kind: "map", map: new Map() }, null)
+  } catch (e: peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError) {
+    debugLog.logForDebugging(`[acp] ${method == "turn/interrupt" ? "interrupt" : method} not answered`, "debug")
+  }
+  return 0
+}
+
+function ready(key: string, lost: string): int uses clock fails ChildGone {
+  const c = childOf(key)
+  if (c == null) {
+    fail ChildGone { message: `the session child is gone — ${lost}` }
+  }
+  if (c.protocolFailure != "") {
+    fail ChildGone { message: c.protocolFailure }
+  }
+  if (c.dead || c.closedByUs) {
+    fail ChildGone { message: `the session child is gone — ${lost}` }
+  }
+  initialized(key)
+  const after = childOf(key)
+  if (after != null && after.protocolFailure != "") {
+    fail ChildGone { message: after.protocolFailure }
+  }
+  return c.peer
+}
+
+function setPermissionMode(key: string, mode: string) uses clock fails ChildGone {
+  const p = ready(key, "the mode was not changed")
+  let params: Map<string, json.Value> = new Map()
+  params.set("mode", str(mode))
+  try {
+    peer.request(p, "session/set_mode", { kind: "map", map: params }, wireMethods.deadlineOf("session/set_mode"))
+  } catch (e: peer.PeerClosed | peer.PeerDeadline) {
+    fail ChildGone { message: `the session child is gone — the mode was not changed` }
+  } catch (e: wireErrors.RpcError) {
+    fail ChildGone { message: e.message }
+  }
+}
+
+function setModel(key: string, model: string): string uses clock fails ChildGone {
+  const p = ready(key, "the model was not changed")
+  let params: Map<string, json.Value> = new Map()
+  params.set("model", str(model))
+  try {
+    const answer = peer.request(p, "session/set_model", { kind: "map", map: params }, wireMethods.deadlineOf("session/set_model"))
+    return wirecore.text(answer, "model")
+  } catch (e: peer.PeerClosed | peer.PeerDeadline) {
+    fail ChildGone { message: `the session child is gone — the model was not changed` }
+  } catch (e: wireErrors.RpcError) {
+    fail ChildGone { message: e.message }
+  }
+}
+
+function close(key: string) uses clock {
+  const found = childOf(key)
+  if (found == null) {
+    return
+  }
+  let c: ChildState = found
+  c.closedByUs = true
+  keep(c)
+  peer.close(found.peer, "the session was closed")
+}
+
+function closed(key: string): bool uses clock {
+  const c = childOf(key)
+  return c == null || c.dead
+}

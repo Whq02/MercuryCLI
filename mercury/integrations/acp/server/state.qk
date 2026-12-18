@@ -1,0 +1,228 @@
+type RunnerModels = { known: bool, models: childSession.ModelRow[] | null, freshModel: string | null }
+
+type AcpSessionState = {
+  id: string,
+  childKey: string,
+  cwd: string,
+  modeId: string,
+  modePath: string,
+  offer: childSession.ModelOffer | null,
+  turnOpen: bool,
+  turnSeq: int,
+  outcome: string,
+  detail: childSession.TurnEndDetail | null,
+  cancelled: bool,
+  promptAborted: bool,
+  editorContext: editorContext.EditorContextWire | null,
+  toolNames: Map<string, string>,
+  planEverSent: bool,
+  costTotalUsd: float,
+}
+
+type ClientFacts = { elicitation: bool, formElicitation: bool, urlElicitation: bool, fsReadTextFile: bool, fsWriteTextFile: bool, terminal: bool }
+
+let sessions: Map<string, AcpSessionState> = new Map()
+let aliases: Map<string, string> = new Map()
+let loading: string[] = []
+let transportClosed = false
+let client: ClientFacts = { elicitation: false, formElicitation: false, urlElicitation: false, fsReadTextFile: false, fsWriteTextFile: false, terminal: false }
+let authFacts: acpSignIn.AcpClientAuthFacts = { terminalAuth: false, urlElicitation: false }
+let models: RunnerModels = { known: false, models: null, freshModel: null }
+
+door function sessionOf(id: string): AcpSessionState | null {
+  const direct = sessions.get(id)
+  if (direct != null) {
+    return direct
+  }
+  const aliased = aliases.get(id)
+  return aliased == null ? null : sessions.get(aliased)
+}
+
+door function put(s: AcpSessionState) {
+  sessions.set(s.id, s)
+}
+
+door function alias(name: string, id: string) {
+  if (name != id && !sessions.has(name) && !aliases.has(name)) {
+    aliases.set(name, id)
+  }
+}
+
+door function drop(id: string) {
+  sessions.delete(id)
+  let kept: Map<string, string> = new Map()
+  for (const [name, target] of aliases) {
+    if (target != id) {
+      kept.set(name, target)
+    }
+  }
+  aliases = kept
+}
+
+door function sessionIds(): string[] {
+  return sessions.keys()
+}
+
+door function closeTransport() {
+  transportClosed = true
+}
+
+door function closedTransport(): bool {
+  return transportClosed
+}
+
+door function setClient(facts: ClientFacts, auth: acpSignIn.AcpClientAuthFacts) {
+  client = facts
+  authFacts = auth
+}
+
+door function clientFacts(): ClientFacts {
+  return client
+}
+
+door function auth(): acpSignIn.AcpClientAuthFacts {
+  return authFacts
+}
+
+door function runnerModels(): RunnerModels {
+  return models
+}
+
+door function setRunnerModels(next: RunnerModels) {
+  models = next
+}
+
+door function setOffer(id: string, offer: childSession.ModelOffer | null) {
+  const found = sessions.get(aliases.get(id) ?? id)
+  if (found != null) {
+    let s: AcpSessionState = found
+    s.offer = offer
+    sessions.set(s.id, s)
+  }
+}
+
+door function setMode(id: string, modeId: string) {
+  const found = sessions.get(aliases.get(id) ?? id)
+  if (found != null) {
+    let s: AcpSessionState = found
+    s.modeId = modeId
+    sessions.set(s.id, s)
+  }
+}
+
+door function setEditorContext(id: string, ctx: editorContext.EditorContextWire) {
+  const found = sessions.get(aliases.get(id) ?? id)
+  if (found != null) {
+    let s: AcpSessionState = found
+    s.editorContext = ctx
+    sessions.set(s.id, s)
+  }
+}
+
+door function openTurn(id: string): int {
+  const found = sessions.get(aliases.get(id) ?? id)
+  if (found == null || found.turnOpen) {
+    return 0
+  }
+  let s: AcpSessionState = found
+  s.turnOpen = true
+  s.turnSeq += 1
+  s.outcome = ""
+  s.detail = null
+  s.cancelled = false
+  s.promptAborted = false
+  sessions.set(s.id, s)
+  return s.turnSeq
+}
+
+door function resolveTurn(id: string, outcome: string, detail: childSession.TurnEndDetail | null): bool {
+  const found = sessions.get(aliases.get(id) ?? id)
+  if (found == null || !found.turnOpen || found.outcome != "") {
+    return false
+  }
+  let s: AcpSessionState = found
+  s.outcome = s.cancelled ? "cancelled" : outcome
+  s.detail = detail
+  s.cancelled = false
+  sessions.set(s.id, s)
+  return true
+}
+
+door function settleTurn(id: string, seq: int): AcpSessionState | null {
+  const found = sessions.get(aliases.get(id) ?? id)
+  if (found == null || found.turnSeq != seq || found.outcome == "") {
+    return null
+  }
+  let s: AcpSessionState = found
+  s.turnOpen = false
+  sessions.set(s.id, s)
+  return found
+}
+
+door function markCancelled(id: string): string {
+  const found = sessions.get(aliases.get(id) ?? id)
+  if (found == null || !found.turnOpen || found.outcome != "") {
+    return ""
+  }
+  let s: AcpSessionState = found
+  s.cancelled = true
+  s.promptAborted = true
+  sessions.set(s.id, s)
+  return s.childKey
+}
+
+door function promptAborted(id: string): bool {
+  const found = sessions.get(aliases.get(id) ?? id)
+  return found != null && found.promptAborted
+}
+
+door function rememberTool(id: string, toolUseId: string, name: string) {
+  const found = sessions.get(aliases.get(id) ?? id)
+  if (found != null) {
+    let s: AcpSessionState = found
+    s.toolNames.set(toolUseId, name)
+    sessions.set(s.id, s)
+  }
+}
+
+door function takeTool(id: string, toolUseId: string): string | null {
+  const found = sessions.get(aliases.get(id) ?? id)
+  if (found == null) {
+    return null
+  }
+  let s: AcpSessionState = found
+  const name = s.toolNames.get(toolUseId)
+  s.toolNames.delete(toolUseId)
+  sessions.set(s.id, s)
+  return name
+}
+
+door function addCost(id: string, amount: float): float {
+  const found = sessions.get(aliases.get(id) ?? id)
+  if (found == null) {
+    return amount
+  }
+  let s: AcpSessionState = found
+  s.costTotalUsd += amount
+  sessions.set(s.id, s)
+  return s.costTotalUsd
+}
+
+door function startLoading(id: string): bool {
+  if (loading.includes(id)) {
+    return false
+  }
+  loading.push(id)
+  return true
+}
+
+door function stillLoading(id: string): bool {
+  return loading.includes(id)
+}
+
+door function doneLoading(id: string) {
+  const at = loading.indexOf(id)
+  if (at >= 0) {
+    loading = loading.slice(0, at).concat(loading.slice(at + 1))
+  }
+}

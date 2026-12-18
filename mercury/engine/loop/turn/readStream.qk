@@ -22,7 +22,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   }
   let newline = false
   const bounded = request.querySource == "compact"
-  while (!stream.done && !acp.stopped() && !crew.halted(request.seat ?? "") && !(bounded && foldBound.expired(request.seat ?? "", clock.now()))) {
+  while (!stream.done && !crew.halted(request.seat ?? "") && !(bounded && foldBound.expired(request.seat ?? "", clock.now()))) {
     const batch = driver.within(stream, GLANCE)
     if (bounded && batch.length > 0) {
       foldStatusAndRestore.heard(request.seat ?? "", clock.now(), batch)
@@ -35,7 +35,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
       if (runnerRows.relay(event, clock.now())) {
         continue
       }
-      if (!chat.relay(event) && event.kind == "text" && event.text != "" && !acp.relay(event.text)) {
+      if (!chat.relay(event) && event.kind == "text" && event.text != "") {
         display(event.text)
         newline = !event.text.endsWith("\n")
       }

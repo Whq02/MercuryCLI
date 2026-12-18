@@ -1,0 +1,120 @@
+const EDITOR_CONTEXT_URI = "mercury://editor-context"
+const EDITOR_CONTEXT_SELECTION_LIMIT = 8000
+const EDITOR_CONTEXT_LIST_LIMIT = 30
+const EDITOR_CONTEXT_DIAGNOSTIC_LIMIT = 25
+
+type Selection = { startLine: int, endLine: int, text: string | null }
+
+type ActiveFile = { path: string, languageId: string, selection: Selection | null }
+
+type Diagnostic = { path: string, line: int, severity: string, message: string }
+
+type EditorContextWire = { sessionId: string, workspaceFolders: string[] | null, activeFile: ActiveFile | null, openFiles: string[] | null, diagnostics: Diagnostic[] | null }
+
+function strings(value: json.Value): string[] | null {
+  if (value == null || value.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const item of value.list) {
+    if (item != null && item.kind == "string") {
+      out.push(item.string)
+    }
+  }
+  return out
+}
+
+function editorContextOf(raw: json.Value): EditorContextWire | null {
+  const session = wirecore.at(raw, "sessionId")
+  if (raw == null || raw.kind != "map" || session == null || session.kind != "string") {
+    return null
+  }
+  let active: ActiveFile | null = null
+  const file = wirecore.at(raw, "activeFile")
+  const path = wirecore.at(file, "path")
+  if (path != null && path.kind == "string") {
+    const sel = wirecore.at(file, "selection")
+    const start = wirecore.at(sel, "startLine")
+    const end = wirecore.at(sel, "endLine")
+    let selection: Selection | null = null
+    if (start != null && start.kind == "int" && end != null && end.kind == "int") {
+      const words = wirecore.at(sel, "text")
+      let text: string | null = null
+      if (words != null && words.kind == "string") {
+        text = words.string
+      }
+      selection = { startLine: start.int, endLine: end.int, text }
+    }
+    const language = wirecore.at(file, "languageId")
+    active = { path: path.string, languageId: language != null && language.kind == "string" ? language.string : "", selection }
+  }
+  let diagnostics: Diagnostic[] | null = null
+  const raws = wirecore.at(raw, "diagnostics")
+  if (raws != null && raws.kind == "list") {
+    let found: Diagnostic[] = []
+    for (const d of raws.list) {
+      const at = wirecore.at(d, "path")
+      const message = wirecore.at(d, "message")
+      if (at != null && at.kind == "string" && message != null && message.kind == "string") {
+        const line = wirecore.at(d, "line")
+        const severity = wirecore.at(d, "severity")
+        found.push({ path: at.string, line: line != null && line.kind == "int" ? line.int : 0, severity: severity != null && severity.kind == "string" ? severity.string : "Info", message: message.string })
+      }
+    }
+    diagnostics = found
+  }
+  return { sessionId: session.string, workspaceFolders: strings(wirecore.at(raw, "workspaceFolders")), activeFile: active, openFiles: strings(wirecore.at(raw, "openFiles")), diagnostics }
+}
+
+function editorContextResource(ctx: EditorContextWire | null): json.Value {
+  if (ctx == null) {
+    return null
+  }
+  let lines: string[] = []
+  const folders = ctx.workspaceFolders
+  if (folders != null && folders.length > 0) {
+    lines.push(`workspace: ${folders.slice(0, 10).join(", ")}`)
+  }
+  const active = ctx.activeFile
+  if (active != null) {
+    const lang = active.languageId != "" ? ` (${active.languageId})` : ""
+    const sel = active.selection
+    if (sel != null) {
+      lines.push(`active file: ${active.path}${lang} · selection lines ${sel.startLine}-${sel.endLine}`)
+      const text = sel.text
+      if (text != null && text != "") {
+        lines.push(text.length > EDITOR_CONTEXT_SELECTION_LIMIT ? `${text.slice(0, EDITOR_CONTEXT_SELECTION_LIMIT)}\n… (selection truncated)` : text)
+      }
+    } else {
+      lines.push(`active file: ${active.path}${lang}`)
+    }
+  }
+  const open = ctx.openFiles
+  if (open != null && open.length > 0) {
+    const shown = open.slice(0, EDITOR_CONTEXT_LIST_LIMIT)
+    const more = open.length - shown.length
+    lines.push(`open files: ${shown.join(", ")}${more > 0 ? ` (+${more} more)` : ""}`)
+  }
+  const diagnostics = ctx.diagnostics
+  if (diagnostics != null && diagnostics.length > 0) {
+    const shown = diagnostics.slice(0, EDITOR_CONTEXT_DIAGNOSTIC_LIMIT)
+    lines.push("diagnostics:")
+    for (const d of shown) {
+      lines.push(`  ${d.path}:${d.line} ${d.severity}: ${d.message}`)
+    }
+    if (diagnostics.length > shown.length) {
+      lines.push(`  … (+${diagnostics.length - shown.length} more)`)
+    }
+  }
+  if (lines.length == 0) {
+    return null
+  }
+  let resource: Map<string, json.Value> = new Map()
+  resource.set("uri", { kind: "string", string: EDITOR_CONTEXT_URI })
+  resource.set("text", { kind: "string", string: lines.join("\n") })
+  resource.set("mimeType", { kind: "string", string: "text/plain" })
+  let out: Map<string, json.Value> = new Map()
+  out.set("type", { kind: "string", string: "resource" })
+  out.set("resource", { kind: "map", map: resource })
+  return { kind: "map", map: out }
+}

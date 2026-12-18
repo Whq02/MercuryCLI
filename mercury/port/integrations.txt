@@ -206,3 +206,14 @@ src/integrations/extensions/bundled/shared/bootstrap.mjs -> mercury/integrations
 src/integrations/extensions/bundled/paraphrase/mercury-extension.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
 src/integrations/extensions/bundled/paraphrase/skills/paraphrase/SKILL.md -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
 src/integrations/extensions/cli.ts -> mercury/integrations/extensions/extensionsCli.qk (list, enable, disable, fence, unfence; the other verbs wait on sources.ts, install.ts and validate.ts)
+src/integrations/acp/acpServer.ts -> mercury/integrations/acp/acpServer.qk
+src/integrations/acp/childSession.ts -> mercury/integrations/acp/childSession.qk
+src/integrations/acp/questionForm.ts -> mercury/integrations/acp/questionForm.qk
+src/integrations/acp/acpSignIn.ts -> mercury/integrations/acp/acpSignIn.qk (NotYet inside)
+src/integrations/acp/server/asks.ts -> mercury/integrations/acp/server/asks.qk
+src/integrations/acp/server/editorContext.ts -> mercury/integrations/acp/server/editorContext.qk
+src/integrations/acp/server/modes.ts -> mercury/integrations/acp/server/modes.qk
+src/integrations/acp/server/prompt.ts -> mercury/integrations/acp/server/prompt.qk
+src/integrations/acp/server/state.ts -> mercury/integrations/acp/server/state.qk
+src/integrations/acp/server/sessionRequests.ts -> mercury/integrations/acp/server/sessionRequests.qk (NotYet inside)
+src/integrations/acp/server/mercuryRequests.ts -> mercury/integrations/acp/server/mercuryRequests.qk (NotYet inside)

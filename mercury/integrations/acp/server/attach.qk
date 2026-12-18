@@ -1,0 +1,279 @@
+function str(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function map(entries: Map<string, json.Value>): json.Value {
+  return { kind: "map", map: entries }
+}
+
+function sessionUpdate(acpSessionId: string, update: json.Value) uses screen {
+  let params: Map<string, json.Value> = new Map()
+  params.set("sessionId", str(acpSessionId))
+  params.set("update", update)
+  acpConnection.notify("session/update", map(params))
+}
+
+function textChunk(kind: string, words: string): json.Value {
+  let content: Map<string, json.Value> = new Map()
+  content.set("type", str("text"))
+  content.set("text", str(words))
+  let update: Map<string, json.Value> = new Map()
+  update.set("sessionUpdate", str(kind))
+  update.set("content", map(content))
+  return map(update)
+}
+
+function attachSession(acpSessionId: string, cwd: string, resumeSessionId: string, modeId: string, offer: childSession.ModelOffer | null, mcpServers: json.Value): state.AcpSessionState uses files, shell, screen, network, clock, random, secrets {
+  const mcp = toolWire.acpMcpServersToConfig(mcpServers)
+  if (mcp != null && mcp.skipped.length > 0) {
+    screen.error(`[acp] mcpServers not carried (unsupported shape): ${mcp.skipped.join(", ")}`)
+  }
+  const facts = state.clientFacts()
+  const mode = modeId == "" ? "default" : modeId
+  const s: state.AcpSessionState = { id: acpSessionId, childKey: acpSessionId, cwd, modeId: mode, modePath: modes.savedModePath(cwd, acpSessionId), offer, turnOpen: false, turnSeq: 0, outcome: "", detail: null, cancelled: false, promptAborted: false, editorContext: null, toolNames: new Map(), planEverSent: false, costTotalUsd: 0.0 }
+  state.put(s)
+  childSession.spawnChild(acpSessionId, {
+    cwd,
+    sessionId: resumeSessionId == "" ? acpSessionId : "",
+    resumeSessionId,
+    model: "",
+    permissionMode: mode,
+    allowSovereign: !permissionSetup.isSovereignDisabled(),
+    effort: "",
+    mcpConfig: mcp == null ? "" : mcp.json,
+    elicitation: facts.elicitation,
+    fsReadTextFile: facts.fsReadTextFile,
+    fsWriteTextFile: facts.fsWriteTextFile,
+    terminal: facts.terminal,
+  })
+  return s
+}
+
+function onInit(key: string, sessionId: string) {
+  state.alias(sessionId, key)
+}
+
+function onAssistantText(key: string, words: string) uses screen {
+  sessionUpdate(key, textChunk("agent_message_chunk", words))
+}
+
+function onAssistantThought(key: string, words: string) uses screen {
+  sessionUpdate(key, textChunk("agent_thought_chunk", words))
+}
+
+function onToolUse(key: string, toolUseId: string, name: string, input: json.Value) uses files, screen {
+  state.rememberTool(key, toolUseId, name)
+  const diffs = toolWire.toolDiffsOf(name, input)
+  let update: Map<string, json.Value> = new Map()
+  update.set("sessionUpdate", str("tool_call"))
+  update.set("toolCallId", str(toolUseId))
+  update.set("title", str(name))
+  update.set("kind", str(toolWire.toolKindOf(name)))
+  update.set("status", str("in_progress"))
+  update.set("rawInput", input ?? map(new Map()))
+  update.set("locations", toolWire.toolLocationsOf(name, input))
+  if (diffs.length > 0) {
+    update.set("content", { kind: "list", list: diffs })
+  }
+  sessionUpdate(key, map(update))
+}
+
+function onToolProgress(key: string, parentToolUseId: string, words: string) uses screen {
+  let inner: Map<string, json.Value> = new Map()
+  inner.set("type", str("text"))
+  inner.set("text", str(words))
+  let row: Map<string, json.Value> = new Map()
+  row.set("type", str("content"))
+  row.set("content", map(inner))
+  let update: Map<string, json.Value> = new Map()
+  update.set("sessionUpdate", str("tool_call_update"))
+  update.set("toolCallId", str(parentToolUseId))
+  update.set("status", str("in_progress"))
+  update.set("content", { kind: "list", list: [map(row)] })
+  sessionUpdate(key, map(update))
+}
+
+function onMode(key: string, modeId: string) uses screen {
+  let update: Map<string, json.Value> = new Map()
+  update.set("sessionUpdate", str("current_mode_update"))
+  update.set("currentModeId", str(modeId))
+  sessionUpdate(key, map(update))
+}
+
+function onToolResult(key: string, toolUseId: string, isError: bool, output: string) uses screen {
+  const content = toolWire.toolOutputContentOf(output)
+  let update: Map<string, json.Value> = new Map()
+  update.set("sessionUpdate", str("tool_call_update"))
+  update.set("toolCallId", str(toolUseId))
+  update.set("status", str(isError ? "failed" : "completed"))
+  if (content != null) {
+    update.set("content", content)
+  }
+  sessionUpdate(key, map(update))
+  state.takeTool(key, toolUseId)
+}
+
+function onUsage(key: string, lastRoundTrip: json.Value, model: string, turnCostUsd: json.Value) uses screen {
+  let total = 0.0
+  if (turnCostUsd != null && turnCostUsd.kind == "decimal") {
+    total = state.addCost(key, parseFloat(turnCostUsd.literal))
+  } else if (turnCostUsd != null && turnCostUsd.kind == "int") {
+    const whole: float = turnCostUsd.int
+    total = state.addCost(key, whole)
+  } else {
+    total = state.addCost(key, 0.0)
+  }
+  let update: Map<string, json.Value> = new Map()
+  update.set("sessionUpdate", str("usage_update"))
+  for (const [field, value] of toolWire.usageWireOf(lastRoundTrip, model)) {
+    update.set(field, value)
+  }
+  if (total > 0.0) {
+    let cost: Map<string, json.Value> = new Map()
+    cost.set("amount", { kind: "decimal", literal: `${total}` })
+    cost.set("currency", str("USD"))
+    update.set("cost", map(cost))
+  }
+  sessionUpdate(key, map(update))
+}
+
+function onTurnEnd(key: string, outcome: string, detail: childSession.TurnEndDetail) {
+  state.resolveTurn(key, outcome, detail)
+}
+
+function askWords(e: acpConnection.RequestError): string {
+  return `RequestError: ${e.message}`
+}
+
+function deny(message: string): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("outcome", str("deny"))
+  out.set("message", str(message))
+  return map(out)
+}
+
+function onPermissionAsk(key: string, p: int, requestId: int, params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const withdrawn = () => !peer.stillAsked(p, requestId)
+  const facts = state.clientFacts()
+  const toolName = wirecore.text(params, "tool_name")
+  const input = wirecore.at(params, "input")
+  try {
+    if (toolName == "AskUserQuestion") {
+      if (!facts.formElicitation) {
+        return deny("This editor cannot present question forms; the questions were not answered.")
+      }
+      const form = questionForm.questionFormOf(wirecore.text(params, "tool_use_id"), input, key)
+      if (form == null) {
+        return deny("The question form is invalid; the questions were not answered.")
+      }
+      const result = acpConnection.request("elicitation/create", form.request, withdrawn)
+      return questionForm.answerOf(form, result)
+    }
+    const suggestions = wirecore.at(params, "suggestions")
+    const wire = asks.permissionAskWire(wirecore.text(params, "tool_use_id"), toolName, input, wirecore.text(params, "title"), wirecore.text(params, "description"), suggestions, `${requestId}`, key)
+    const result = acpConnection.request("session/request_permission", wire, withdrawn)
+    return asks.permissionAnswerOf(result, suggestions)
+  } catch (e: acpConnection.RequestError) {
+    return deny(`the editor did not answer the permission request: ${askWords(e)}`)
+  } catch (e: acpConnection.Closed) {
+    return deny(`the editor did not answer the permission request: Error: ${e.reason}`)
+  }
+}
+
+function cancelAction(): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("action", str("cancel"))
+  return map(out)
+}
+
+function onElicitation(key: string, p: int, requestId: int, params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const facts = state.clientFacts()
+  if (wirecore.text(params, "mode") == "url" ? !facts.urlElicitation : !facts.formElicitation) {
+    return cancelAction()
+  }
+  try {
+    const result = acpConnection.request("elicitation/create", asks.elicitationWire(params, key), () => !peer.stillAsked(p, requestId))
+    return asks.elicitationAnswerOf(result)
+  } catch (e: acpConnection.RequestError | acpConnection.Closed) {
+    return cancelAction()
+  }
+}
+
+function onElicitationComplete(key: string, _server: string, elicitationId: string) uses screen {
+  let params: Map<string, json.Value> = new Map()
+  params.set("sessionId", str(key))
+  params.set("elicitationId", str(elicitationId))
+  acpConnection.notify("elicitation/complete", map(params))
+}
+
+function copied(from: json.Value, key: string, to: string, mut out: Map<string, json.Value>) {
+  const value = wirecore.at(from, key)
+  if (value != null) {
+    out.set(to, value)
+  }
+}
+
+function onEditorDoor(key: string, p: int, requestId: int, method: string, params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const facts = state.clientFacts()
+  const terminal = method.startsWith("terminal/")
+  if (method == "fs/read_text_file" && !facts.fsReadTextFile) {
+    fail wireErrors.RpcError { code: wireErrors.RPC_INTERNAL_ERROR, message: "fs/read_text_file was not advertised by this ACP client", data: null }
+  }
+  if (method == "fs/write_text_file" && !facts.fsWriteTextFile) {
+    fail wireErrors.RpcError { code: wireErrors.RPC_INTERNAL_ERROR, message: "fs/write_text_file was not advertised by this ACP client", data: null }
+  }
+  if (terminal && !facts.terminal) {
+    fail wireErrors.RpcError { code: wireErrors.RPC_INTERNAL_ERROR, message: "terminal was not advertised by this ACP client", data: null }
+  }
+  let ask: Map<string, json.Value> = new Map()
+  ask.set("sessionId", str(key))
+  if (method == "fs/read_text_file") {
+    copied(params, "path", "path", ask)
+    copied(params, "line", "line", ask)
+    copied(params, "limit", "limit", ask)
+  } else if (method == "fs/write_text_file") {
+    copied(params, "path", "path", ask)
+    copied(params, "content", "content", ask)
+  } else if (method == "terminal/create") {
+    copied(params, "command", "command", ask)
+    copied(params, "args", "args", ask)
+    copied(params, "env", "env", ask)
+    copied(params, "cwd", "cwd", ask)
+    copied(params, "output_byte_limit", "outputByteLimit", ask)
+  } else {
+    copied(params, "terminal_id", "terminalId", ask)
+  }
+  let result: json.Value = null
+  try {
+    result = acpConnection.request(method, map(ask), () => !peer.stillAsked(p, requestId))
+  } catch (e: acpConnection.RequestError) {
+    fail wireErrors.RpcError { code: e.code, message: e.message, data: e.data }
+  } catch (e: acpConnection.Closed) {
+    fail wireErrors.RpcError { code: wireErrors.RPC_INTERNAL_ERROR, message: e.reason, data: null }
+  }
+  let out: Map<string, json.Value> = new Map()
+  if (method == "fs/read_text_file") {
+    out.set("content", str(wirecore.text(result, "content")))
+  } else if (method == "terminal/create") {
+    out.set("terminal_id", str(wirecore.text(result, "terminalId")))
+  } else if (method == "terminal/output") {
+    out.set("output", str(wirecore.text(result, "output")))
+    out.set("truncated", wirecore.at(result, "truncated") ?? { kind: "bool", bool: false })
+    const status = wirecore.at(result, "exitStatus")
+    if (status != null && status.kind == "map") {
+      let exit: Map<string, json.Value> = new Map()
+      copied(status, "exitCode", "exit_code", exit)
+      copied(status, "signal", "signal", exit)
+      out.set("exit_status", map(exit))
+    }
+  } else if (method == "terminal/wait_for_exit") {
+    copied(result, "exitCode", "exit_code", out)
+    copied(result, "signal", "signal", out)
+  }
+  return map(out)
+}
+
+function onExit(key: string, code: int) {
+  state.resolveTurn(key, "error", { status: "child_exited", stopReason: "", errors: [`the session process exited${code < 0 ? "" : ` (${code})`} mid-turn`] })
+  state.drop(key)
+}
