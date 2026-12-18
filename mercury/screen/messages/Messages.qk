@@ -6,7 +6,7 @@ type State = { scroll: int, expanded: bool, cursor: string }
 type Notice = { at: int, level: "info" | "warning" | "error", text: string }
 
 type Row =
-  | { kind: "prompt", at: int | null, text: string }
+  | { kind: "prompt", at: int | null, text: string, drained?: bool }
   | { kind: "queued", text: string }
   | { kind: "cut", why: string }
   | { kind: "fold", text: string, landing: int }
@@ -275,6 +275,9 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         w.anchored = true
       }
       for (const part of turn.parts) {
+        if (part.kind == "text" && part.text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
+          continue
+        }
         if (part.kind == "text") {
           const cut = turnCut.turnCutOfText(part.text)
           if (cut != null) {
@@ -288,6 +291,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             }
           } else if (board != null && crew.posted(part.text)) {
             heard(w, board, part.text, turn.at)
+          } else if (text.operatorWordsOf(part.text) != null) {
+            w.rows.push({ kind: "prompt", at: turn.at, text: text.operatorWordsOf(part.text) ?? "", drained: true })
           } else if (part.text.trim() != "") {
             w.rows.push({ kind: "prompt", at: turn.at, text: part.text })
           }
@@ -343,6 +348,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       pondering(w, block.text)
     } else if (block.kind == "text") {
       w.rows.push({ kind: "reply", at: null, text: block.text, live: true, withheld: false })
+    } else if (block.kind == "queued") {
+      w.rows.push({ kind: "prompt", at: block.at, text: block.text, drained: true })
     } else {
       const result = results.get(block.id)
       if (verbose || board == null || !launching(block.name, result)) {
@@ -504,7 +511,7 @@ function isTurnBoundary(turn: dialog.Turn): bool {
     if (part.kind == "result") {
       return false
     }
-    if (part.kind == "text" && part.text.trim() != "") {
+    if (part.kind == "text" && part.text.trim() != "" && part.text != prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
       said = true
     }
   }

@@ -1,0 +1,57 @@
+function selectDrainableCommands(commands: commandQueue.QueuedCommand[], seat: string): commandQueue.QueuedCommand[] {
+  let selected: commandQueue.QueuedCommand[] = []
+  for (const cmd of commands) {
+    if (commandQueue.isSlashCommand(cmd)) {
+      continue
+    }
+    if (seat == "" ? cmd.agentId == null : cmd.mode == "task-notification" && cmd.agentId == seat) {
+      selected.push(cmd)
+    }
+  }
+  return selected
+}
+
+function queuedParts(cmd: commandQueue.QueuedCommand): dialog.Part[] {
+  const origin = cmd.origin ?? (cmd.mode == "task-notification" ? "task-notification" : "")
+  let parts: dialog.Part[] = [dialog.text(text.wrapInSystemReminder(text.wrapCommandText(cmd.value, origin)))]
+  const pastes = cmd.pastedContents
+  if (pastes != null) {
+    let ids: int[] = []
+    for (const [id, paste] of pastes) {
+      if (paste.type == "image" && paste.content != "") {
+        ids.push(id)
+      }
+    }
+    for (const id of ids.sort((a, b) => a - b)) {
+      const paste = pastes.get(id)
+      if (paste != null) {
+        parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: paste.content })
+      }
+    }
+  }
+  return parts
+}
+
+function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses clock {
+  const taken = commandQueue.takeDrainable(seat, sleepRan)
+  let parts: dialog.Part[] = []
+  let words: string[] = []
+  for (const cmd of taken) {
+    parts = parts.concat(queuedParts(cmd))
+    if (commandQueue.isOperatorLine(cmd)) {
+      words.push(cmd.value)
+    }
+  }
+  if (seat == "") {
+    chat.drained(words, queuedTexts(), clock.now())
+  }
+  return parts
+}
+
+function queuedTexts(): string[] {
+  let texts: string[] = []
+  for (const cmd of commandQueue.queuedOperatorLines()) {
+    texts.push(cmd.value)
+  }
+  return texts
+}

@@ -103,6 +103,11 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting): int uses files
 
 function asked(): chat.Act uses files, clock {
   let act = chat.taken()
+  const queued = act.kind == "none" ? commandQueue.dequeueOperatorLine() : null
+  if (queued != null) {
+    chat.drained([], attachmentDrain.queuedTexts(), clock.now())
+    return { kind: "submit", text: queued.value, pastedContents: queued.pastedContents ?? new Map() }
+  }
   let waited = 0
   while (act.kind == "none") {
     clock.sleep(NAP)

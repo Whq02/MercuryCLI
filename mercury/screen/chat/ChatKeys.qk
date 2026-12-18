@@ -19,7 +19,12 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
   const forward = useComposerSubmit.submit(state, line, fromKeybinding, pastedContents)
   s.state = state
   if (forward != null) {
-    s.lines.push({ text: forward, pastedContents })
+    if (s.state.busy && !forward.startsWith("/") && !useComposerSubmit.sessionLine(forward)) {
+      commandQueue.enqueue({ value: forward, mode: "prompt", pastedContents })
+      s.state.queued.push(forward)
+    } else {
+      s.lines.push({ text: forward, pastedContents })
+    }
     if (useComposerSubmit.seatedInSession(forward)) {
       s.state.composer.submits += 1
     }
@@ -185,11 +190,22 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
       s.backgrounding = true
       continue
     }
-    if (!covered && key.name == "up" && !key.shift && !key.ctrl && !key.alt && s.lines.length > 0 && s.state.composer.input.text == "" && s.state.composer.recall.historyIndex == 0 && !s.state.composer.search.searching) {
-      const line = s.lines[s.lines.length - 1]
-      s.lines = s.lines.slice(0, s.lines.length - 1)
-      s.state.composer = useComposerHistory.recallQueuedSend(s.state.composer, line)
-      continue
+    if (!covered && key.name == "up" && !key.shift && !key.ctrl && !key.alt && (s.lines.length > 0 || s.state.queued.length > 0) && s.state.composer.input.text == "" && s.state.composer.recall.historyIndex == 0 && !s.state.composer.search.searching) {
+      let taken: commandQueue.QueuedCommand | null = null
+      if (s.lines.length == 0) {
+        taken = commandQueue.popLastEditable()
+      }
+      if (taken != null) {
+        s.state.queued = s.state.queued.slice(0, s.state.queued.length - 1)
+        s.state.composer = useComposerHistory.recallQueuedSend(s.state.composer, { text: taken.value, pastedContents: taken.pastedContents ?? new Map() })
+        continue
+      }
+      if (s.lines.length > 0) {
+        const line = s.lines[s.lines.length - 1]
+        s.lines = s.lines.slice(0, s.lines.length - 1)
+        s.state.composer = useComposerHistory.recallQueuedSend(s.state.composer, line)
+        continue
+      }
     }
     const pressed = composer.press(s.state.composer, key, useComposerState.facts(s.state), s.columns, s.rows)
     s.state.composer = pressed.composer

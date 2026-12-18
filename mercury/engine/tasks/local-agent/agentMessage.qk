@@ -1,0 +1,10 @@
+const AGENT_MESSAGE_HEAD = regex.compile("^<task-notification>\\n(?:<task-id>[^\\n]*<\\/task-id>\\n)?(?:<output-file>[^\\n]*<\\/output-file>\\n)?<status>message<\\/status>\\n<summary>([\\s\\S]*?)<\\/summary>(?:\\n|$)", "")
+
+function isAgentMessageNotice(text: string): bool {
+  return regex.test(AGENT_MESSAGE_HEAD, text)
+}
+
+function agentMessageLine(text: string): string {
+  const found = regex.find(AGENT_MESSAGE_HEAD, text, 0)
+  return found != null && regex.group(found, text, 1) == prompts.MAIN_AGENT_MESSAGE_SUMMARY ? `${prompts.MAIN_AGENT_MESSAGE_SUMMARY}:` : prompts.CREWMATE_MESSAGE_HEAD
+}

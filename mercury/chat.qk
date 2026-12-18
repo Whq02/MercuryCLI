@@ -693,6 +693,17 @@ door function sovereign(): bool | null {
   return app.state.permissionMode == "sovereign"
 }
 
+door function drained(words: string[], queued: string[], at: int) {
+  if (app != null) {
+    let live = app.state.live
+    for (const said of words) {
+      streamToScreen.drained(live, said, at)
+    }
+    app.state.live = live
+    app.state.queued = queued
+  }
+}
+
 door function setAppState(change: (state: AppStateStore.AppState) => AppStateStore.AppState): bool {
   if (app == null) {
     return false
