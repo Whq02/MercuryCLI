@@ -401,3 +401,5 @@ src/tools/crewmate/crewmateLifecycle.ts -> mercury/tools/crewmate/crewmateLifecy
 src/tools/crewmate/built-in/mercuryCrewAgent.ts -> mercury/tools/crewmate/builtInAgents.qk (folded: crewAgent)
 src/tools/kit/sqliteRowTarget.ts -> mercury/tools/kit/sqliteRowTarget.qk
 src/tools/shell/leaseTargets.ts -> mercury/tools/shell/leaseTargets.qk (not ported yet: shellLeaseDenial fails NotYet until crew/leases is ported, and the Bash check goes on as today's does when no lease is held)
+src/tools/shell/gitPrintedNames.ts -> mercury/tools/shell/gitPrintedNames.qk
+src/tools/shell/denyRuleReach.ts -> mercury/tools/shell/denyRuleReach.qk (it takes the seat a path command's operands are read for; the budget comes back with each answer where today's shares one object; a folder the files door cannot list is passed over, as today's passes over ENOENT and EACCES)
