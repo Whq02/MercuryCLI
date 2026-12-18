@@ -16,7 +16,9 @@ type ListState = {
   legend: string,
   line: string,
   picked: SetupListPick | null,
-  closing: bool
+  closing: bool,
+  current: string | null,
+  moveWords: string
 }
 
 type Taken = { picked: SetupListPick | null, closing: bool }
@@ -29,7 +31,7 @@ const SEARCH_NAP_MS = 50
 let list: ListState = fresh(0)
 
 function fresh(epoch: int): ListState {
-  return { epoch, open: false, reads: new Map(), machine: null, search: "", searchDue: 0, opened: { search: "", turn: 0 }, picker: null, props: null, pickerTurn: -1, legend: "", line: "", picked: null, closing: false }
+  return { epoch, open: false, reads: new Map(), machine: null, search: "", searchDue: 0, opened: { search: "", turn: 0 }, picker: null, props: null, pickerTurn: -1, legend: "", line: "", picked: null, closing: false, current: null, moveWords: "" }
 }
 
 function setupColumns(rowWidth: int): modelPickerGroups.PickerColumns {
@@ -98,32 +100,39 @@ door function opened(query: string): int uses files, shell, network, clock, rand
 }
 
 door function closed() {
-  list = { ...list, open: false, picked: null, closing: false }
+  list = { ...list, open: false, picked: null, closing: false, current: null, moveWords: "" }
 }
 
 door function live(epoch: int): bool {
   return list.open && list.epoch == epoch
 }
 
-door function put(epoch: int, group: setupList.SetupGroup, read: setupList.SetupGroupRead) uses clock, screen, files, shell {
-  if (list.epoch != epoch) {
-    return
+door function currentRead(epoch: int, current: string | null, moveWords: string) {
+  if (list.epoch == epoch) {
+    list.current = current
+    list.moveWords = moveWords
   }
-  list.reads.set(group, read)
-  chat.repaint(clock.now())
 }
 
-door function putHub(epoch: int, search: string, read: setupList.SetupGroupRead) uses clock, screen, files, shell {
+door function bankMoveWords(): string {
+  return list.moveWords
+}
+
+door function put(epoch: int, group: setupList.SetupGroup, read: setupList.SetupGroupRead) {
+  if (list.epoch == epoch) {
+    list.reads.set(group, read)
+  }
+}
+
+door function putHub(epoch: int, search: string, read: setupList.SetupGroupRead) {
   if (list.epoch == epoch && list.search == search) {
     list.reads.set("hub", read)
-    chat.repaint(clock.now())
   }
 }
 
-door function machineRead(epoch: int, machine: setupList.SetupMachine) uses clock, screen, files, shell {
+door function machineRead(epoch: int, machine: setupList.SetupMachine) {
   if (list.epoch == epoch) {
     list.machine = machine
-    chat.repaint(clock.now())
   }
 }
 
@@ -136,10 +145,12 @@ door function dueSearch(epoch: int, now: int): string | null {
 }
 
 function loading(epoch: int, query: string) uses files, shell, network, clock, random, screen, secrets {
+  currentRead(epoch, setupIo.currentSessionModel(), setupList.bankMoveWords(hostBank.bankFolder()))
   const running = spawn readRunning(epoch)
   const addresses = spawn readAddresses(epoch)
   const machine = setupList.readSetupMachine()
   machineRead(epoch, machine)
+  chat.repaint(clock.now())
   const bank = spawn readBank(epoch, machine)
   const hub = spawn readHub(epoch, machine, query)
   const ollama = spawn readOllama(epoch, machine)
@@ -148,11 +159,13 @@ function loading(epoch: int, query: string) uses files, shell, network, clock, r
   await bank
   await hub
   await ollama
-  while (live(epoch)) {
+  while (live(epoch) && chat.popupOpen("localsetup")) {
     const asked = dueSearch(epoch, clock.now())
     if (asked != null) {
       put(epoch, "hub", setupList.setupHubReading(asked))
+      chat.repaint(clock.now())
       putHub(epoch, asked, asked.length < 3 ? setupList.readSetupHub(machine) : setupList.searchSetupHub(asked, machine))
+      chat.repaint(clock.now())
     }
     clock.sleep(SEARCH_NAP_MS)
   }
@@ -160,22 +173,27 @@ function loading(epoch: int, query: string) uses files, shell, network, clock, r
 
 function readRunning(epoch: int) uses files, shell, network, clock, random, screen {
   put(epoch, "running", setupList.readSetupRunning())
+  chat.repaint(clock.now())
 }
 
 function readAddresses(epoch: int) uses files, shell, network, clock, random, screen {
   put(epoch, "address", setupList.readSetupAddresses())
+  chat.repaint(clock.now())
 }
 
 function readBank(epoch: int, machine: setupList.SetupMachine) uses files, shell, network, clock, random, screen {
   put(epoch, "bank", setupList.readSetupBank(machine))
+  chat.repaint(clock.now())
 }
 
 function readHub(epoch: int, machine: setupList.SetupMachine, query: string) uses files, shell, network, clock, screen, secrets {
   putHub(epoch, "", query != "" ? setupList.searchSetupHub(query, machine) : setupList.readSetupHub(machine))
+  chat.repaint(clock.now())
 }
 
 function readOllama(epoch: int, machine: setupList.SetupMachine) uses files, shell, network, clock, screen {
   put(epoch, "ollama", setupList.readSetupOllama(machine))
+  chat.repaint(clock.now())
 }
 
 function filtered(mut l: ListState, text: string, immediate: bool, now: int) {
@@ -187,14 +205,14 @@ function filtered(mut l: ListState, text: string, immediate: bool, now: int) {
   l.searchDue = immediate ? now : now + SEARCH_PAUSE_MS
 }
 
-function propsOf(state: ListState, geometry: settingsPopup.SettingsPopupGeometry): MercuryModelPicker.Props uses files, shell, secrets {
+function propsOf(state: ListState, geometry: settingsPopup.SettingsPopupGeometry): MercuryModelPicker.Props {
   const width = max(1, geometry.inner)
   const rows = rowsOf(state.reads)
   let headings: Map<string, modelPickerGroups.ProviderHeading> = new Map()
   for (const group of setupList.SETUP_GROUPS) {
     headings.set(group, setupHeadingOf(group, state.reads.get(group)))
   }
-  const current = setupIo.currentSessionModel()
+  const current = state.current
   const landing = rows.find(row => current != null && (row.selects ?? []).includes(current))?.id ?? `heading:${setupList.SETUP_GROUPS[0]}`
   const frame: modelPickerChoice.PickerFrame = { width, rows: max(1, geometry.rowBudget), words: SETUP_LIST_WORDS, columns: setupColumns(width - 4), groups: setupList.SETUP_GROUPS, folded: setupFoldedOnOpen(state.reads), landing, note: state.machine?.line ?? SETUP_MACHINE_READING }
   return { models: rows.map(row => setupChoiceOf(row)), current: "", ctxPct: null, efforts: [], effort: "", selects: true, notice: null, pendingNext: null, headings, topGroup: null, expand: null, initialFilter: state.opened.search, engine: null, recentAt: null, hint: null, frame, gpt: new Map(), no1m: false }
@@ -218,7 +236,7 @@ function told(mut l: ListState, props: MercuryModelPicker.Props, state: MercuryM
   }
 }
 
-door function held(geometry: settingsPopup.SettingsPopupGeometry): bool uses files, shell, secrets {
+door function held(geometry: settingsPopup.SettingsPopupGeometry): bool uses files, shell {
   const props = propsOf(list, geometry)
   const slot = slotOf(geometry)
   const picker = list.picker
