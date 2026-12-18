@@ -370,8 +370,151 @@ function restoreOp(args: Map<string, json.Value>, root: string): OpAnswer uses f
   return out.ok ? { result: out.detail, outcome: "succeeded" } : failedOp(`restore refused: ${out.reason}`)
 }
 
-function waiting(op: string, wait: string): OpAnswer {
-  return failedOp(prompts.gitOpFailed(op, `not built yet \u{2014} waits for ${wait}`))
+function whole(args: Map<string, json.Value>, key: string): int | null {
+  const v = args.get(key)
+  return v != null && v.kind == "int" ? v.int : null
+}
+
+function findingsOf(v: json.Value): repoHost.ReviewFinding[] {
+  let out: repoHost.ReviewFinding[] = []
+  if (v == null || v.kind != "list") {
+    return out
+  }
+  for (const item of v.list) {
+    const found = json.parse<repoHost.ReviewFinding>(json.stringify(item)) catch {
+      continue
+    }
+    out.push(found)
+  }
+  return out
+}
+
+function unavailableOp(note: string, remedy: string): OpAnswer {
+  return failedOp(`${note}\nremedy: ${remedy}`)
+}
+
+function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, clock, shell, screen, random {
+  const pr = whole(args, "pr")
+  switch (op) {
+    case "reviewContext": {
+      const out = repoHost.composeReviewContext(root, pr)
+      if (out.state != "ok") {
+        return failedOp(prompts.gitReviewContextUnavailable(out.note, out.remedy))
+      }
+      const c = out.context
+      const more = c.files.length > 40 ? [`  \u{2026} +${c.files.length - 40} more`] : []
+      const unavailable = c.unavailable.length > 0 ? [`unavailable: ${c.unavailable.join(" \u{b7} ")}`] : []
+      return quiet([`review context (${c.scope})${c.prTitle != null && c.prTitle != "" ? ` \u{2014} ${c.prTitle}` : ""}:`, ...c.files.slice(0, 40).map(f => `  ${f.path} +${f.additions} -${f.deletions}`), ...more, `impact: ${c.impactRef} \u{b7} diagnostics: ${c.diagnosticsNote}`, ...unavailable, prompts.GIT_REVIEW_RECORD_HINT].join("\n"))
+    }
+    case "hostSearch": {
+      if (!repoHost.repoHostEnabled()) {
+        return failedOp(prompts.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
+      }
+      const kind = text(args, "searchKind")
+      const query = text(args, "query")
+      if (kind == "" || query == "") {
+        return failedOp(prompts.GIT_HOST_SEARCH_NEEDS)
+      }
+      const out = repoHost.searchHost(root, kind == "code" ? "code" : kind == "commits" ? "commits" : kind == "prs" ? "prs" : "issues", query, whole(args, "limit"))
+      if (out.state != "ok") {
+        return unavailableOp(out.note, out.remedy)
+      }
+      if (out.rows.length == 0) {
+        return quiet(`no ${kind} results for ${json.stringify(query)}`)
+      }
+      return quiet([`${out.kind} search: ${out.rows.length} row(s) for ${json.stringify(query)}`, ...out.rows.map(r => `  ${r.title}${r.detail != null && r.detail != "" ? ` [${r.detail}]` : ""} \u{2014} ${r.repo}${r.url != null && r.url != "" ? ` \u{b7} ${r.url}` : ""}`)].join("\n"))
+    }
+    case "prDiff": {
+      if (!repoHost.repoHostEnabled()) {
+        return failedOp(prompts.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
+      }
+      const file = text(args, "file")
+      if (file != "") {
+        const out = repoHost.fetchPrDiffPage(root, file, whole(args, "page") ?? 0, pr)
+        if (out.state != "ok") {
+          return unavailableOp(out.note, out.remedy)
+        }
+        const incomplete = out.incompleteNote
+        return quiet([`${out.file} (+${out.additions} -${out.deletions}) \u{2014} page ${out.page + 1}/${out.pages}`, ...(incomplete != null && incomplete != "" ? [`INCOMPLETE: ${incomplete}`] : []), ...out.lines, ...(out.page + 1 < out.pages ? [`\u{2026} next: page:${out.page + 1}`] : [])].join("\n"))
+      }
+      const out = repoHost.fetchPrDiffFiles(root, pr)
+      if (out.state != "ok") {
+        return unavailableOp(out.note, out.remedy)
+      }
+      return quiet([prompts.gitPrDiffHead(out.totalFiles, out.files.length, out.bounded), ...out.files.map(f => `  ${f.path} +${f.additions} -${f.deletions} (${f.hunks} hunk(s))`)].join("\n"))
+    }
+    case "runs": {
+      if (!repoHost.repoHostEnabled()) {
+        return failedOp(prompts.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
+      }
+      const run = text(args, "run")
+      if (run != "") {
+        const out = repoHost.fetchRun(root, run, false)
+        if (out.state != "ok") {
+          return unavailableOp(out.note, out.remedy)
+        }
+        const r = out.run
+        const url = r.url
+        return quiet([`run ${r.id} (${r.workflow}) \u{2014} ${r.status}${r.conclusion != "" ? ` / ${r.conclusion}` : ""} \u{b7} ${r.title}`, ...r.jobs.map(j => `  ${j.name}: ${j.status}${j.conclusion != "" ? ` / ${j.conclusion}` : ""}`), ...(url != null && url != "" ? [url] : [])].join("\n"))
+      }
+      const out = repoHost.fetchRuns(root, whole(args, "limit"))
+      if (out.state != "ok") {
+        return unavailableOp(out.note, out.remedy)
+      }
+      return quiet(out.runs.length > 0 ? out.runs.map(r => `  ${r.id} [${r.status}${r.conclusion != "" ? `/${r.conclusion}` : ""}] ${r.workflow} \u{b7} ${r.branch} \u{b7} ${r.title}`).join("\n") : prompts.GIT_NO_RUNS)
+    }
+    case "runWatch": {
+      if (!repoHost.repoHostEnabled()) {
+        return failedOp(prompts.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
+      }
+      const run = text(args, "run")
+      if (run == "") {
+        return failedOp(prompts.GIT_RUN_WATCH_NEEDS)
+      }
+      const cancel = args.get("cancel")
+      if (cancel != null && cancel.kind == "bool" && cancel.bool) {
+        try {
+          const record = runWatch.cancelRunWatch(owner, run)
+          if (record == null) {
+            return quiet(prompts.gitNoLiveWatch(run))
+          }
+          return { result: `watch on run ${run} \u{2014} stop requested (state: ${record.state})`, outcome: "succeeded" }
+        } catch (e: execution.ExecutionTransitionError | executionPlane.ExecutionGenerationError) {
+          return failedOp(`watch on run ${run} \u{2014} ${e.message}`)
+        }
+      }
+      try {
+        const out = runWatch.watchRun(owner, root, run)
+        if (out.state != "watching") {
+          return unavailableOp(out.note, out.remedy)
+        }
+        const v = out.view
+        return { result: [`watching run ${run}${v != null ? ` (${v.workflow}) \u{2014} ${v.status}${v.conclusion != "" ? ` / ${v.conclusion}` : ""}` : ""} [execution ${out.record.state}, gen ${out.record.generation}]`, prompts.GIT_RUN_WATCH_PLANE, `check: Git op:"runs" run:"${run}" \u{b7} cancel: op:"runWatch" run:"${run}" cancel:true`].join("\n"), outcome: "succeeded" }
+      } catch (e: executionPlane.ExecutionRegistrationError) {
+        return failedOp(e.message)
+      }
+    }
+    default: {
+      const ctx = repoHost.composeReviewContext(root, pr)
+      if (ctx.state != "ok") {
+        return failedOp(prompts.gitReviewRecordUnavailable(ctx.note, ctx.remedy))
+      }
+      let input: repoHost.RecordReviewInput = { root, scope: ctx.context.scope, inspected: strings(args.get("inspected") ?? null), findings: findingsOf(args.get("findings") ?? null), allowedPaths: ctx.context.files.map(f => f.path) }
+      const note = text(args, "reviewNote")
+      if (note != "") {
+        input.note = note
+      }
+      try {
+        const out = repoHost.recordReview(input)
+        if (out.state == "refused") {
+          return failedOp(`review record refused: ${out.reason}`)
+        }
+        return { result: `recorded review ${out.record.id} (${out.record.scope}) \u{2014} ${out.record.findings.length} finding(s) \u{b7} resource: mercury://repo/review/latest`, outcome: "succeeded" }
+      } catch (e: durablePublish.DurablePublishError) {
+        return failedOp(`review record refused: ${e.message}`)
+      }
+    }
+  }
 }
 
 function runOp(op: string, args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, clock, shell, screen, random {
@@ -447,7 +590,7 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
       return out.ok ? { result: out.detail, outcome: "succeeded" } : failedOp(`resolve refused: ${out.reason}`)
     }
   }
-  return waiting(op, "platform/repo-host")
+  return hostOp(op, args, root, owner)
 }
 
 function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, clock, shell, screen, random fails tools.Refused {
