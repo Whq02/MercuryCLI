@@ -12,9 +12,11 @@ type Search = {
   lit: string,
 }
 
-type Transcript = { frozen: int, before: int, search: Search }
+type Transcript = { frozen: int, before: int, search: Search, exporting: bool, status: string, statusAt: int }
 
 type Layout = { tops: int[], total: int }
+
+const EDITOR_STATUS_MS = 4000
 
 const BAR: useSearchInput.Options = { cancels: true, backspaceExitsOnEmpty: false, passthroughCtrlKeys: [], passthroughKeys: [] }
 
@@ -23,11 +25,11 @@ function idle(): Search {
 }
 
 function start(): Transcript {
-  return { frozen: -1, before: 0, search: idle() }
+  return { frozen: -1, before: 0, search: idle(), exporting: false, status: "", statusAt: 0 }
 }
 
 function enter(mut state: AppStateStore.AppState) {
-  state.transcript = { frozen: state.history.length, before: state.messages.scroll, search: idle() }
+  state.transcript = { ...start(), frozen: state.history.length, before: state.messages.scroll }
   state.messages.expanded = true
 }
 
@@ -243,6 +245,10 @@ function press(mut state: AppStateStore.AppState, key: keys.Key, width: int, hei
           state.messages.scroll = Messages.TOP
         case "G":
           state.messages.scroll = 0
+        case "v":
+          if (!state.transcript.exporting) {
+            state.transcript = { ...state.transcript, exporting: true, status: "rendering transcript\u{2026}", statusAt: state.now }
+          }
       }
   }
   return true
@@ -286,16 +292,45 @@ function TranscriptSearchBar(search: Search, columns: int): string[] {
   return [click.unselectable(color.paint(repeat("\u{2500}", max(0, columns)).join(""), tok.borderSubtle)), click.unselectable(row)]
 }
 
+function plainTranscript(state: AppStateStore.AppState, width: int): string {
+  const whole = { ...state, transcript: { ...state.transcript, frozen: -1 } }
+  const tok = useMercuryTokens.tokens()
+  const theme = useMercuryTokens.theme()
+  const list = Messages.rows(whole)
+  let lines: string[] = []
+  for (let i = 0; i < list.length; i += 1) {
+    for (const row of click.read(Messages.draw(tok, theme, whole, list, i, width)).rows) {
+      lines.push(wrap.plain(row).trimEnd())
+    }
+  }
+  return lines.join("\n")
+}
+
+function exportTranscriptToEditor(text: string, now: int): string uses files, shell, screen, clock {
+  const dir = shell.env("TMPDIR") ?? "/tmp"
+  const filePath = `${dir.endsWith("/") ? dir.slice(0, dir.length - 1) : dir}/mercury-transcript-${now}.md`
+  files.write(filePath, text) catch (e) {
+    return `render failed: ${e}`
+  }
+  if (externalEditor.openFileInExternalEditor(filePath, null)) {
+    return `opening ${filePath}`
+  }
+  return files.system() == "windows" ? `written to ${filePath} \u{2014} set EDITOR (or VISUAL) to open it` : `written to ${filePath} \u{2014} set $EDITOR to open it`
+}
+
 function TranscriptFooter(state: AppStateStore.AppState, columns: int): string[] {
   const tok = useMercuryTokens.tokens()
   const search = state.transcript.search
   const toggleChord = shortcutFormat.getShortcutDisplay("app:toggleTranscript", "Global", "ctrl+o", state.system)
   const badge = search.committed != "" && search.total > 0 ? `${current(search)}/${search.total}` : ""
+  const status = state.transcript.status != "" && state.now - state.transcript.statusAt < EDITOR_STATUS_MS ? state.transcript.status : ""
   const hints = badge != "" ? ["detailed transcript", `${toggleChord} to toggle`, "n/N navigate matches"] : ["detailed transcript", `${toggleChord} to toggle`, "q quits", "/ search", "g/G jump", "arrows scroll", "drag selects and copies"]
-  const rightWidth = badge == "" ? 0 : min(wrap.width(badge), max(16, (columns - 3) / 2))
+  const rightText = status != "" ? status : badge
+  const rightWidth = rightText == "" ? 0 : min(wrap.width(rightText), max(16, (columns - 3) / 2))
+  const right = rightText == "" || wrap.width(rightText) <= rightWidth ? rightText : "\u{2026}" + textSegments.sliceTailAtGrapheme(rightText, max(0, rightWidth - 1))
   const left = geometry.packHints(hints, max(0, columns - 2 - (rightWidth > 0 ? rightWidth + 1 : 0)), " \u{b7} ")
   const gap = max(0, columns - 2 - wrap.width(left) - rightWidth)
-  const row = " " + color.paint(left, tok.textSecondary) + (badge == "" ? "" : repeat(" ", gap).join("") + color.paint(badge, tok.textSecondary))
+  const row = " " + color.paint(left, tok.textSecondary) + (right == "" ? "" : repeat(" ", gap).join("") + color.paint(right, tok.textSecondary))
   return [color.paint(repeat("\u{2500}", max(0, columns)).join(""), tok.borderSubtle), row]
 }
 
