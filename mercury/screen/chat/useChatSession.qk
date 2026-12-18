@@ -21,7 +21,7 @@ function composed(request: dialog.Request, entry: string | null, task: string): 
   if (turnPrompt.briefs().custom != null) {
     return { ...request, systemPrompt: turnPrompt.sections(request.model, []) }
   }
-  return { ...request, systemPrompt: apiSystemAndToolSchema.appendSystemContext(turnPrompt.sections(request.model, defaultSystemPrompt.getSystemPrompt(names, request.model, entry, task)), requestContext.getSystemContext()) }
+  return { ...request, systemPrompt: defaultSystemPrompt.withSystemContext(turnPrompt.sections(request.model, defaultSystemPrompt.getSystemPrompt(names, request.model, entry, task)), requestContext.getSystemContext(), request.model) }
 }
 
 function offered(chatting: chat.Chatting): dialog.Request uses shell, random, files, clock, network, screen, secrets {
