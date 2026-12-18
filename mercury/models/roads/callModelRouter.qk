@@ -132,6 +132,11 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   const plan: toolEconomy.ToolPlan = target.wire == "anthropic" ? { tools: request.tools, form: request.deferral ?? "" } : toolEconomy.planToolPayload(request, request.model)
   const planned = { ...request, tools: plan.tools, deferral: plan.form }
   const bases = route.bases()
-  const systemText = target.family != "openai" ? null : openaiSystemText.openaiSystemText(behaviourContract.resolveBehaviourContract(planned.systemPrompt.filter(segment => segment != "")), target.model, road.kind == "chatgpt", openaiHost.nativeOpenaiPromptHost(bases), openaiCacheBreakpoint.openaiCacheBreakpointRefused(target.model))
-  return driver.openWith(target.family == "openai" ? { ...planned, cacheKey: cacheKey(planned, road), systemText } : planned, target, headers, streamWindows(target, request), sender, road, bases)
+  const contract = behaviourContract.resolveBehaviourContract(planned.systemPrompt.filter(segment => segment != ""))
+  if (target.family == "openai") {
+    const systemText = openaiSystemText.openaiSystemText(contract, target.model, road.kind == "chatgpt", openaiHost.nativeOpenaiPromptHost(bases), openaiCacheBreakpoint.openaiCacheBreakpointRefused(target.model))
+    return driver.openWith({ ...planned, cacheKey: cacheKey(planned, road), systemText }, target, headers, streamWindows(target, request), sender, road, bases)
+  }
+  const chatSystem = target.wire == "completions" ? prepare.chatSystemOf(contract, target.family, false) : null
+  return driver.openWith({ ...planned, chatSystem }, target, headers, streamWindows(target, request), sender, road, bases)
 }

@@ -78,6 +78,7 @@ type Request = {
   querySource?: string,
   oneShot?: bool,
   systemText?: SystemText,
+  chatSystem?: ChatSystem,
   enablePromptCaching?: bool,
   skipCacheWrite?: bool,
   prefix?: WirePrefix,
@@ -103,6 +104,8 @@ type Usage = {
 }
 
 type SystemText = { instructions: string, developer: string, developerCacheBreakpoint: bool, sessionText: string, sessionRole: "developer" | "user" }
+
+type ChatSystem = { system: string, session: string, sessionAs: "reminder" | "system", turn: string }
 
 type StreamCut = { events: int, blocks: int, silentMs: int, words: string }
 

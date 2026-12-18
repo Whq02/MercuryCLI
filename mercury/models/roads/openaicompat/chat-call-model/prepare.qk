@@ -1,0 +1,16 @@
+function chatSystemOf(contract: behaviourContract.BehaviourContract, lane: string, latestTurn: bool): dialog.ChatSystem {
+  const split = behaviourContract.renderGenericInstructionsByLifetime(contract)
+  const system = split.shared != "" ? split.shared : behaviourContract.renderGenericInstructions(contract)
+  let session = ""
+  if (split.shared != "") {
+    session = latestTurn ? split.session : [split.session, split.turn].filter(part => part != "").join("\n\n")
+  }
+  const turn = split.shared != "" && latestTurn ? split.turn : ""
+  const second = lane == "openrouter" || lane == "orcarouter"
+  return {
+    system,
+    session: session == "" || second ? session : text.wrapInSystemReminder(session),
+    sessionAs: second ? "system" : "reminder",
+    turn: turn == "" ? "" : text.wrapInSystemReminder(turn),
+  }
+}
