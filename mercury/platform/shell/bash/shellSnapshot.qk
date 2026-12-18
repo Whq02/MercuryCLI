@@ -232,7 +232,10 @@ function loginRunHandedOver(read: LoginFilesRead): shellRecord.LoginFilesAbsence
 }
 
 function accountShell(): string | null uses shell, clock {
-  const user = shell.env("USER") ?? shell.env("LOGNAME")
+  let user: string | null = shell.env("USER")
+  if (user == null || user == "") {
+    user = shell.env("LOGNAME")
+  }
   if (user == null || user == "") {
     return null
   }
