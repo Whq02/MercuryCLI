@@ -74,7 +74,7 @@ type PermissionTool = {
   mcpInfo?: McpInfo,
   capability: manifest.CapabilityTool,
   checkPermissions?: ((given: json.Value, context: ToolPermissionContext) => PermissionResult uses files, shell, clock, random, screen, network, secrets fails shell.NotStarted | files.Denied),
-  requiresUserInteraction?: ((given: json.Value) => bool),
+  requiresUserInteraction?: ((given: json.Value) => bool uses shell),
   shellCommandOf?: ((given: json.Value) => string | null uses files, shell fails shell.NotStarted),
   getPath?: ((given: json.Value) => string | null),
   isReadOnly?: ((given: json.Value) => bool uses files, shell, clock, random, screen fails shell.NotStarted),

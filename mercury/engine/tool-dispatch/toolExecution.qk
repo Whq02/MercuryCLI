@@ -185,7 +185,18 @@ function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use): permissions
 
 function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
   const call: wrapper.Call = { tool: tool.permissionView(t, use.model, use.seat), input: given, toolUseID: use.id, seat: use.seat, agentType: use.seat == "" ? processState.getMainThreadAgentType() : crew.agentTypeOf(use.seat) }
-  const decided = decisionDoor.hasPermissionsToUseTool(call, permissionDoor.toolPermissionContext)
+  return askedCall(t, given, use, decisionDoor.hasPermissionsToUseTool(call, permissionDoor.toolPermissionContext))
+}
+
+function canUseToolDecided(t: tool.Tool, given: json.Value, use: tool.Use, forced: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
+  const decided = askedCall(t, given, use, forced)
+  if (use.seat == "" && unansweredAsk.askNobodyAnswered(decided)) {
+    noteUnansweredAsk(use.id, { tool: t.name, input: given })
+  }
+  return decided
+}
+
+function askedCall(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
   if (decided.behavior != "ask") {
     return decided
   }
@@ -308,7 +319,7 @@ function headlessQuestionWords(toolName: string): string {
   return `This session runs headless with no host, so no operator can answer ${toolName} \u{2014} the request was auto-denied and nothing was asked. Choose the most reasonable option yourself, state the assumption in your reply, and continue; a host on the runner door (mercury runner) can answer such asks. If nothing reasonable remains without the answer, end your turn here: the run then ends blocked, with your question on its outcome row.`
 }
 
-function refusalWords(t: tool.Tool, given: json.Value, decision: permissions.PermissionResult): string {
+function refusalWords(t: tool.Tool, given: json.Value, decision: permissions.PermissionResult): string uses shell {
   const own = decision.message != "" ? decision.message : `Permission to use ${t.name} was denied.`
   const nobodyToAsk = !chat.alive() && !runnerAsks.armed()
   if (decision.behavior != "ask" || !nobodyToAsk) {

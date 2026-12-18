@@ -1,0 +1,48 @@
+type CaptchaSight = "challenge" | "widget" | "none"
+
+const CAPTCHA_WIDGET_NOTE = "note: the page carries a captcha widget; a badge is not a challenge and never stops an act"
+const CAPTCHA_CHALLENGE_NOTE = "a human-verification challenge is on screen: the next act asks the operator to complete it themselves or to let you try it; captcha: true on the act asks at once"
+const CAPTCHA_GRANTED_NOTE = "a human-verification challenge is on screen; the operator allowed you to try it in this window"
+const CAPTCHA_OPERATOR_COMPLETES = "a human-verification challenge is on screen and the operator will complete it themselves \u{2014} wait until it is gone, then re-issue"
+const CAPTCHA_ASK_UNAVAILABLE = "a human-verification challenge is on screen and no permission host can ask the operator \u{2014} re-issue with captcha: true once one can, or let the operator complete it, then re-issue"
+const CAPTCHA_QUESTION = "a human-verification challenge is on screen: complete it yourself and Mercury carries on, or allow Mercury to try it in this window until the challenge is gone"
+
+const CHALLENGE = regex.compile("verify\\s+(?:that\\s+)?you\\s+are\\s+(?:a\\s+)?human|verify\\s+you\\s+are\\s+not\\s+a\\s+robot|i(?:['\u{2019}]m|\\s+am)\\s+not\\s+a\\s+robot|i\\s+am\\s+human|are\\s+you\\s+a\\s+robot|select\\s+all\\s+(?:the\\s+)?(?:images|squares)", "i")
+const BRAND = regex.compile("\\b(?:re[ -]?captcha|h[ -]?captcha|turnstile|captcha)\\b", "i")
+const TAB_STRIP_TAB = regex.compile("^(?:AXRadioButton \\(AXTabButton\\)|TabItem)$", "")
+
+function titleSight(title: string): CaptchaSight {
+  return regex.test(CHALLENGE, title) ? "challenge" : regex.test(BRAND, title) ? "widget" : "none"
+}
+
+function shown(tree: desktopDriver.DesktopTree, element: desktopDriver.DesktopTreeElement, bounds: desktopDriver.DesktopBounds | null): bool {
+  const frame = element.frame
+  if (frame == null || !fastRoad.finiteFrame(frame) || frame.width <= 0.0 || frame.height <= 0.0) {
+    return false
+  }
+  if (bounds != null && !(frame.x < bounds.x + bounds.width && frame.x + frame.width > bounds.x && frame.y < bounds.y + bounds.height && frame.y + frame.height > bounds.y)) {
+    return false
+  }
+  return fastRoad.clippedWords(tree, element, bounds, null) == null
+}
+
+function treeSight(tree: desktopDriver.DesktopTree, bounds: desktopDriver.DesktopBounds | null): CaptchaSight {
+  let sight: CaptchaSight = "none"
+  for (const element of tree.elements) {
+    const text = `${element.role} ${element.title ?? ""} ${element.value ?? ""}`
+    if (regex.test(CHALLENGE, text) && shown(tree, element, bounds)) {
+      return "challenge"
+    }
+    if (sight == "none" && !regex.test(TAB_STRIP_TAB, element.role) && regex.test(BRAND, text)) {
+      sight = "widget"
+    }
+  }
+  return sight
+}
+
+function captchaNote(sight: CaptchaSight, granted: bool): string {
+  if (sight == "challenge") {
+    return granted ? CAPTCHA_GRANTED_NOTE : CAPTCHA_CHALLENGE_NOTE
+  }
+  return sight == "widget" ? CAPTCHA_WIDGET_NOTE : ""
+}

@@ -1,0 +1,776 @@
+type ElementTarget = { role?: string, name?: string, text?: string, nth?: int }
+
+type TreeWalk = { count: int, depth: int, elements: int, deepest: int, ms: int }
+
+type HeldTarget = { element: desktopDriver.DesktopTreeElement, index: int, of: int }
+
+type TargetPick = { kind: "element", element: desktopDriver.DesktopTreeElement, index: int } | { kind: "refusal", refusal: string, held: HeldTarget | null }
+
+type TargetPointPick = { kind: "point", point: desktopDriver.DesktopPoint } | { kind: "refusal", refusal: string, held: HeldTarget | null }
+
+type ScreenFacts = { displays: desktopDriver.DesktopDisplay[], spanning: bool }
+
+type Viewport = { frame: desktopDriver.DesktopBounds, name: string }
+
+type DesktopObservation = { app: desktopDriver.DesktopApplication | null, tree: desktopDriver.DesktopTree | null }
+
+type CaptureFrame = { capture: desktopDriver.DesktopCapture, width: float, height: float }
+
+type Ranked = { element: desktopDriver.DesktopTreeElement, distance: float }
+
+failure CaptureFailed { note: string }
+
+const SPACES = regex.compile("\\s+", "g")
+const SUBROLE = regex.compile("^(\\S+) \\((\\S+)\\)$", "")
+const INTERACTIVE_TARGET = regex.compile("^(AX)?(Button|CheckBox|ComboBox|Link|MenuButton|MenuItem|PopUpButton|RadioButton|SearchField|Slider|Tab|TextArea|TextField|ToggleButton)$", "i")
+const SCROLLING_ROLE = regex.compile("^AX(?:ScrollArea|WebArea)\\b", "")
+const STRIP_ROLES = regex.compile("Separator|Splitter|Divider|ScrollBar|Progress|Slider|ValueIndicator", "")
+const BROWSERS = regex.compile("(?:chrome|chromium|firefox|safari|brave|vivaldi|msedge|microsoftedge|edgemac|opera|orion|arc)(?:[.\\s-]|$)", "i")
+const ADDRESS_ROLE = regex.compile("^AX(?:TextField|ComboBox)$", "")
+const ADDRESS_TITLE = regex.compile("^(?:address(?: and search)?(?: bar)?|location|url|search or enter (?:website name|address))$", "i")
+const WINDOW_ROLE = regex.compile("^AXWindow(?:\\s|$)", "")
+const DIALOG_OR_SHEET = regex.compile("\\b(?:AXApplicationDialog|AXSheet)\\b", "")
+const DRIVE_PATH = regex.compile("^[a-z]:[\\\\/]", "i")
+const WHITESPACE = regex.compile("\\s", "")
+const EDGE_MARGIN_PT = 2.0
+
+function normalized(value: string): string {
+  return regex.replace(SPACES, value, " ").trim().toLowerCase()
+}
+
+function treeWalkOf(tree: desktopDriver.DesktopTree, limits: desktopDriver.DesktopTreeLimits, started: int): TreeWalk uses clock {
+  return { count: limits.count, depth: limits.depth, elements: tree.elements.length, deepest: deepestOf(tree.elements), ms: clock.now() - started }
+}
+
+function deepestOf(elements: desktopDriver.DesktopTreeElement[]): int {
+  let most = 0
+  for (const element of elements) {
+    most = max(most, element.depth)
+  }
+  return most
+}
+
+function walkStopWords(tree: desktopDriver.DesktopTree, walk: TreeWalk): string {
+  const bound = tree.reason ?? (walk.elements >= walk.count ? `the ${walk.count} elements a walk reads at most, unlisted ones included` : `depth ${walk.depth}, the deepest a walk reads, unlisted levels included`)
+  return `${bound} \u{b7} walk: ${walk.elements} elements, depth ${walk.deepest}, ${walk.ms} ms`
+}
+
+function roleMatches(role: string, wanted: string): bool {
+  const asked = normalized(wanted)
+  if (normalized(role) == asked) {
+    return true
+  }
+  const subrole = regex.find(SUBROLE, role, 0)
+  return subrole != null && (normalized(regex.group(subrole, role, 1) ?? "") == asked || normalized(regex.group(subrole, role, 2) ?? "") == asked)
+}
+
+function elementMatches(element: desktopDriver.DesktopTreeElement, target: ElementTarget): bool {
+  const role = target.role
+  if (role != null && !roleMatches(element.role, role)) {
+    return false
+  }
+  const name = target.name
+  if (name != null && normalized(element.title ?? element.value ?? "") != normalized(name)) {
+    return false
+  }
+  const text = target.text
+  return text == null || normalized(`${element.title ?? ""} ${element.value ?? ""}`).includes(normalized(text))
+}
+
+function targetMatchIndices(tree: desktopDriver.DesktopTree, target: ElementTarget): int[] {
+  let found: int[] = []
+  for (let index = 0; index < tree.elements.length; index += 1) {
+    if (elementMatches(tree.elements[index], target)) {
+      found.push(index)
+    }
+  }
+  return found
+}
+
+function targetMatches(tree: desktopDriver.DesktopTree, target: ElementTarget): desktopDriver.DesktopTreeElement[] {
+  return targetMatchIndices(tree, target).map(index => tree.elements[index])
+}
+
+function sameFirstMatches(part: desktopDriver.DesktopTree, whole: desktopDriver.DesktopTree, target: ElementTarget): bool {
+  const seen = targetMatches(part, target)
+  return targetMatches(whole, target).slice(0, seen.length) == seen
+}
+
+function candidateWords(elements: desktopDriver.DesktopTreeElement[], map: desktopSession.ScreenMap | null, first: int): string {
+  let lines: string[] = []
+  for (let index = 0; index < elements.length; index += 1) {
+    const element = elements[index]
+    const frame = element.frame
+    let at = ""
+    if (frame != null) {
+      const point: desktopDriver.DesktopPoint = { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 }
+      if (map != null) {
+        const pixel = screenMap.pixelOfPoint(map, point)
+        at = ` (${pixel.x},${pixel.y})px`
+      } else {
+        at = ` (${Math.round(point.x)},${Math.round(point.y)})pt`
+      }
+    }
+    lines.push(`[${index + first}] ${element.role} ${json.stringify(element.title ?? element.value ?? "")}${at}`)
+  }
+  return lines.join("\n")
+}
+
+function textDistance(a: string, b: string): int {
+  let previous: int[] = []
+  for (let i = 0; i <= b.length; i += 1) {
+    previous.push(i)
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    let row = [i + 1]
+    for (let j = 0; j < b.length; j += 1) {
+      row.push(min(min(row[j] + 1, previous[j + 1] + 1), previous[j] + (a[i] == b[j] ? 0 : 1)))
+    }
+    previous = row
+  }
+  return previous[b.length]
+}
+
+function pageRows(tree: desktopDriver.DesktopTree): desktopDriver.DesktopTreeElement[] | null {
+  let rows: desktopDriver.DesktopTreeElement[] = []
+  let area = -1
+  let page = false
+  for (const element of tree.elements) {
+    if (area >= 0 && element.depth <= area) {
+      area = -1
+    }
+    if (area >= 0) {
+      rows.push(element)
+    } else if (element.role.startsWith("AXWebArea")) {
+      area = element.depth
+      page = true
+    }
+  }
+  return page ? rows : null
+}
+
+function sourceIndexOf(tree: desktopDriver.DesktopTree, element: desktopDriver.DesktopTreeElement): int {
+  const sources = element.sourceIndices
+  if (sources != null && sources.length > 0) {
+    return sources[0]
+  }
+  for (let index = 0; index < tree.elements.length; index += 1) {
+    if (tree.elements[index] == element) {
+      return index
+    }
+  }
+  return -1
+}
+
+function nearestByText(tree: desktopDriver.DesktopTree, target: ElementTarget): desktopDriver.DesktopTreeElement[] {
+  const wanted = normalized(target.name ?? target.text ?? target.role ?? "").slice(0, 120)
+  let ranked: Ranked[] = []
+  for (const element of pageRows(tree) ?? tree.elements) {
+    if ((element.title ?? element.value ?? "").trim() == "") {
+      continue
+    }
+    const text = normalized(element.title ?? element.value ?? "").slice(0, 120)
+    let closest = textDistance(wanted, text)
+    for (const word of text.split(" ")) {
+      closest = min(closest, textDistance(wanted, word))
+    }
+    const gap = wanted.length - text.length
+    const spread: float = gap < 0 ? -gap : gap
+    const near: float = closest
+    ranked.push({ element, distance: near + spread / 100.0 })
+  }
+  ranked.sort((a, b) => a.distance < b.distance ? -1 : a.distance > b.distance ? 1 : 0)
+  return ranked.slice(0, 3).map(item => item.element)
+}
+
+function targetElement(tree: desktopDriver.DesktopTree, target: ElementTarget, map: desktopSession.ScreenMap | null, walk: TreeWalk | null): TargetPick {
+  const matches = targetMatchIndices(tree, target)
+  let interactive: int[] = []
+  for (const index of matches) {
+    if (regex.test(INTERACTIVE_TARGET, tree.elements[index].role)) {
+      interactive.push(index)
+    }
+  }
+  const start = interactive.length == 1 ? interactive[0] : -1
+  let end = start + 1
+  if (start >= 0) {
+    while (end < tree.elements.length && tree.elements[end].depth > tree.elements[start].depth) {
+      end += 1
+    }
+  }
+  const ownsMatches = start >= 0 && matches.every(index => index >= start && index < end)
+  const nth = target.nth
+  const selected = nth != null ? (nth >= 1 && nth <= matches.length ? matches[nth - 1] : -1) : matches.length == 1 ? matches[0] : ownsMatches ? start : -1
+  if (selected < 0) {
+    if (matches.length > 0) {
+      const which = nth == null ? " (ambiguous)" : `; nth ${nth} is outside them`
+      return { kind: "refusal", refusal: `${metaComputer.targetWords(target)}: ${matches.length} matches${which} \u{2014} choose target.nth (1-based)\n${candidateWords(matches.slice(0, 8).map(index => tree.elements[index]), map, 1)}`, held: null }
+    }
+    const nearby = nearestByText(tree, target)
+    const part = !tree.truncated ? "" : walk != null ? ` in the part walked (the tree goes on past ${walkStopWords(tree, walk)})` : " in a truncated tree"
+    const tail = nearby.length > 0 ? ` \u{2014} nearest ${nearby.length} by text\n${candidateWords(nearby, map, 1)}` : " \u{2014} read tree or take a screenshot"
+    return { kind: "refusal", refusal: `${metaComputer.targetWords(target)}: 0 matches${part}${tail}`, held: null }
+  }
+  const element = tree.elements[selected]
+  if (tree.truncated) {
+    const remedy = tree.reason == desktopDriver.TREE_UNANSWERED_REASON ? "read the tree again" : "raise depth/limit"
+    return { kind: "refusal", refusal: `${metaComputer.targetWords(target)}: the tree is truncated, so uniqueness is unknown \u{2014} ${remedy} or use screenshot pixels`, held: { element, index: selected, of: matches.length } }
+  }
+  return { kind: "element", element, index: selected }
+}
+
+function targetPoint(tree: desktopDriver.DesktopTree, target: ElementTarget, map: desktopSession.ScreenMap | null, walk: TreeWalk | null): TargetPointPick {
+  const pick = targetElement(tree, target, map, walk)
+  if (pick.kind == "refusal") {
+    return { kind: "refusal", refusal: pick.refusal, held: pick.held }
+  }
+  const frame = pick.element.frame
+  if (frame == null || !stripFrame(frame)) {
+    return { kind: "refusal", refusal: `${metaComputer.targetWords(target)} has no usable bounds \u{2014} take a screenshot and use its pixels`, held: null }
+  }
+  return { kind: "point", point: { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 } }
+}
+
+function finiteFrame(frame: desktopDriver.DesktopBounds): bool {
+  return Number.isFinite(frame.x) && Number.isFinite(frame.y) && Number.isFinite(frame.width) && Number.isFinite(frame.height)
+}
+
+function usableFrame(frame: desktopDriver.DesktopBounds | null): bool {
+  return frame != null && finiteFrame(frame) && frame.width > 0.0 && frame.height > 0.0
+}
+
+function stripFrame(frame: desktopDriver.DesktopBounds | null): bool {
+  return frame != null && finiteFrame(frame) && frame.width >= 0.0 && frame.height >= 0.0 && frame.width + frame.height > 0.0
+}
+
+function viewportOf(tree: desktopDriver.DesktopTree, element: desktopDriver.DesktopTreeElement, bounds: desktopDriver.DesktopBounds | null): Viewport | null {
+  let frame = bounds
+  let name = "window"
+  let depth = element.depth
+  for (let index = sourceIndexOf(tree, element) - 1; index >= 0 && depth > 0; index -= 1) {
+    const ancestor = tree.elements[index]
+    if (ancestor.depth >= depth) {
+      continue
+    }
+    depth = ancestor.depth
+    const inner = ancestor.frame
+    if (!regex.test(SCROLLING_ROLE, ancestor.role) || inner == null || !usableFrame(inner)) {
+      continue
+    }
+    name = ancestor.role.startsWith("AXWebArea") ? "web area" : "scroll area"
+    if (frame == null) {
+      frame = inner
+      break
+    }
+    const x = Math.max(frame.x, inner.x)
+    const y = Math.max(frame.y, inner.y)
+    frame = { x, y, width: Math.min(frame.x + frame.width, inner.x + inner.width) - x, height: Math.min(frame.y + frame.height, inner.y + inner.height) - y }
+    break
+  }
+  if (frame == null || frame.width <= 0.0 || frame.height <= 0.0) {
+    return null
+  }
+  return { frame, name }
+}
+
+function withOrdinal(tree: desktopDriver.DesktopTree, element: desktopDriver.DesktopTreeElement): desktopDriver.DesktopTreeElement {
+  const source = sourceIndexOf(tree, element)
+  if (source < 0) {
+    return element
+  }
+  let windowAt = -1
+  for (let index = 0; index < tree.elements.length; index += 1) {
+    if (tree.elements[index].depth == 1) {
+      windowAt = index
+      break
+    }
+  }
+  const start = windowAt < 0 ? 0 : windowAt
+  let end = tree.elements.length
+  for (let index = start + 1; index < tree.elements.length; index += 1) {
+    if (tree.elements[index].depth <= 1) {
+      end = index
+      break
+    }
+  }
+  if (source < start || source >= end) {
+    return element
+  }
+  const wanted = screenMap.shapeOf(element)
+  let nth = 0
+  for (let index = start; index < source; index += 1) {
+    if (screenMap.shapeOf(tree.elements[index]) == wanted) {
+      nth += 1
+    }
+  }
+  let plain = element
+  plain.sourceIndices = null
+  plain.ref = null
+  plain.nth = nth
+  return plain
+}
+
+function rounded1(value: float): float {
+  const tenths: float = Math.round(value * 10.0)
+  return tenths / 10.0
+}
+
+function sideOf(edge: desktopDriver.DesktopBounds, centre: desktopDriver.DesktopPoint): string | null {
+  if (centre.y > edge.y + edge.height - EDGE_MARGIN_PT) {
+    return "below"
+  }
+  if (centre.y < edge.y + EDGE_MARGIN_PT) {
+    return "above"
+  }
+  if (centre.x > edge.x + edge.width - EDGE_MARGIN_PT) {
+    return "right of"
+  }
+  if (centre.x < edge.x + EDGE_MARGIN_PT) {
+    return "left of"
+  }
+  return null
+}
+
+function overlap(start: float, length: float, from: float, span: float): float {
+  return Math.max(0.0, Math.min(start + length, from + span) - Math.max(start, from))
+}
+
+function visibleAlong(frame: desktopDriver.DesktopBounds, edge: desktopDriver.DesktopBounds, side: string): int {
+  return Math.round(side == "below" || side == "above" ? overlap(frame.y, frame.height, edge.y, edge.height) : overlap(frame.x, frame.width, edge.x, edge.width))
+}
+
+function clippedWords(tree: desktopDriver.DesktopTree, element: desktopDriver.DesktopTreeElement, bounds: desktopDriver.DesktopBounds | null, screens: ScreenFacts | null): string | null {
+  const frame = element.frame
+  if (frame == null || !stripFrame(frame)) {
+    return null
+  }
+  if (element.offscreen == true) {
+    return "the target is scrolled out of view (its window reports it off screen) \u{2014} scroll it into view first"
+  }
+  if (!regex.test(STRIP_ROLES, element.role) && (frame.height <= EDGE_MARGIN_PT || frame.width <= EDGE_MARGIN_PT)) {
+    const squashed = frame.height <= EDGE_MARGIN_PT ? `${rounded1(frame.height)} pt tall` : `${rounded1(frame.width)} pt wide`
+    return `the target is squashed to a strip ${squashed} at the edge of its pane (scrolled out of view) \u{2014} scroll it into view first`
+  }
+  const centre: desktopDriver.DesktopPoint = { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 }
+  const viewport = viewportOf(tree, element, bounds)
+  if (viewport != null) {
+    const side = sideOf(viewport.frame, centre)
+    if (side != null) {
+      return `the target is ${side} the ${viewport.name}'s edge (${visibleAlong(frame, viewport.frame, side)} pt visible) \u{2014} scroll it into view first`
+    }
+  }
+  if (screens != null && screens.displays.length > 0) {
+    const window = bounds ?? frame
+    if (!onView(screens, window).some(screen => contains(screen, centre))) {
+      const screen = screenUnder(screens, window)
+      const side = sideOf(screen, centre) ?? "past"
+      return `the target is ${side} the display's edge (${visibleAlong(frame, screen, side)} pt visible; the window extends past the screen) \u{2014} scroll it into view first`
+    }
+  }
+  return null
+}
+
+function wholeOf(display: desktopDriver.DesktopDisplay): desktopDriver.DesktopBounds {
+  return { x: display.originX, y: display.originY, width: display.width, height: display.height }
+}
+
+function screenOf(display: desktopDriver.DesktopDisplay, window: desktopDriver.DesktopBounds | null): desktopDriver.DesktopBounds {
+  const whole = wholeOf(display)
+  const work = display.work
+  if (work == null) {
+    return whole
+  }
+  if (window == null) {
+    return work
+  }
+  const covers = window.x <= whole.x + 1.0 && window.y <= whole.y + 1.0 && window.x + window.width >= whole.x + whole.width - 1.0 && window.y + window.height >= whole.y + whole.height - 1.0
+  return covers ? whole : work
+}
+
+function onView(screens: ScreenFacts, window: desktopDriver.DesktopBounds): desktopDriver.DesktopBounds[] {
+  if (screens.spanning) {
+    return screens.displays.map(display => screenOf(display, window))
+  }
+  return [screenUnder(screens, window)]
+}
+
+function contains(frame: desktopDriver.DesktopBounds, point: desktopDriver.DesktopPoint): bool {
+  return point.x >= frame.x && point.x < frame.x + frame.width && point.y >= frame.y && point.y < frame.y + frame.height
+}
+
+function screenUnder(screens: ScreenFacts, bounds: desktopDriver.DesktopBounds): desktopDriver.DesktopBounds {
+  let bestArea = -1.0
+  let best = wholeOf(screens.displays[0])
+  for (const display of screens.displays) {
+    const frame = screenOf(display, bounds)
+    const shown = windowOnDisplay(bounds, { ...display, originX: frame.x, originY: frame.y, width: frame.width, height: frame.height })
+    const area = shown == null ? 0.0 : shown.width * shown.height
+    if (bestArea < 0.0 || area > bestArea) {
+      bestArea = area
+      best = frame
+    }
+  }
+  return best
+}
+
+function nearestOnScreen(screens: ScreenFacts, point: desktopDriver.DesktopPoint, within: desktopDriver.DesktopBounds | null): desktopDriver.DesktopPoint | null {
+  const shown = within == null ? screens.displays.map(display => screenOf(display, null)) : onView(screens, within)
+  if (shown.some(screen => contains(screen, point))) {
+    return null
+  }
+  let bestDistance = -1.0
+  let best: desktopDriver.DesktopPoint | null = null
+  for (const screen of shown) {
+    let box = screen
+    if (within != null) {
+      const x = Math.max(screen.x, within.x)
+      const y = Math.max(screen.y, within.y)
+      box = { x, y, width: Math.min(screen.x + screen.width, within.x + within.width) - x, height: Math.min(screen.y + screen.height, within.y + within.height) - y }
+    }
+    if (box.width <= 2.0 * EDGE_MARGIN_PT || box.height <= 2.0 * EDGE_MARGIN_PT) {
+      continue
+    }
+    const clamped: desktopDriver.DesktopPoint = { x: Math.min(Math.max(point.x, box.x + EDGE_MARGIN_PT), box.x + box.width - EDGE_MARGIN_PT), y: Math.min(Math.max(point.y, box.y + EDGE_MARGIN_PT), box.y + box.height - EDGE_MARGIN_PT) }
+    const dx = clamped.x - point.x
+    const dy = clamped.y - point.y
+    const distance = Math.sqrt(dx * dx + dy * dy)
+    if (bestDistance < 0.0 || distance < bestDistance) {
+      bestDistance = distance
+      best = clamped
+    }
+  }
+  return best
+}
+
+function isBrowserApplication(app: desktopDriver.DesktopApplication): bool {
+  return regex.test(BROWSERS, `${app.identity} ${app.name}`)
+}
+
+function bearsPage(app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree): bool | null {
+  if (app.webEngine == true || tree.webSurface == true) {
+    return true
+  }
+  return app.webEngine == false ? false : null
+}
+
+function pageContentNote(app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree | null): string {
+  if (tree == null || bearsPage(app, tree) == false) {
+    return ""
+  }
+  if (tree.webContent == "absent") {
+    return "this application exposes no page content to the tree \u{2014} use a screenshot; a missing page element is not a confirmed absence"
+  }
+  if (tree.webContent == "pending") {
+    return "web accessibility requested; page content is still starting \u{2014} wait until the element appears with durationMs:5000, or take a screenshot"
+  }
+  return ""
+}
+
+function readObservation(driver: desktopDriver.DesktopDriver, verify: bool, identity: string | null, knownFront: desktopDriver.DesktopApplication | null): DesktopObservation uses files, shell, clock, screen {
+  let first = knownFront
+  if (first == null) {
+    const front = driver.frontmostApplication()
+    if (front.state != "ok") {
+      return { app: null, tree: null }
+    }
+    first = front.value
+  }
+  if (identity != null && first.identity != identity) {
+    return { app: first, tree: null }
+  }
+  const tree = driver.accessibilityTree(first, { depth: verify ? 128 : 3, count: verify ? 2000 : 200, scope: "window", observation: !verify })
+  const current = driver.frontmostApplication()
+  if (current.state != "ok") {
+    return { app: null, tree: null }
+  }
+  if (!sameWindow(first, current.value) || first.title != current.value.title) {
+    return { app: current.value, tree: null }
+  }
+  return { app: current.value, tree: tree.state == "ok" ? tree.value : null }
+}
+
+function shownAddress(value: string | null): webUrl.Url | null {
+  if (value == null) {
+    return null
+  }
+  const address = value.trim()
+  if (address == "" || regex.test(WHITESPACE, address)) {
+    return null
+  }
+  const text = address.startsWith("/") ? `file://${address}` : regex.test(DRIVE_PATH, address) ? `file:///${address.replaceAll("\\", "/")}` : address.includes("://") ? address : `https://${address}`
+  const url = webUrl.parse(text)
+  if (url == null) {
+    return null
+  }
+  if (url.protocol == "file:") {
+    return url
+  }
+  if ((url.protocol != "https:" && url.protocol != "http:") || (!url.hostname.includes(".") && url.hostname != "localhost" && !url.hostname.startsWith("["))) {
+    return null
+  }
+  return url
+}
+
+function hostOf(url: webUrl.Url): string {
+  return url.port == "" ? url.hostname : `${url.hostname}:${url.port}`
+}
+
+function addressWords(url: webUrl.Url): string {
+  return url.protocol == "file:" ? `file://${url.pathname}` : `${hostOf(url)}${url.pathname}`
+}
+
+function browserAddress(app: desktopDriver.DesktopApplication | null, tree: desktopDriver.DesktopTree | null): string | null {
+  if (app == null || tree == null || !isBrowserApplication(app)) {
+    return null
+  }
+  for (const element of tree.elements) {
+    if (regex.test(ADDRESS_ROLE, element.role) && regex.test(ADDRESS_TITLE, element.title ?? "")) {
+      const url = shownAddress(element.value)
+      return url == null ? null : addressWords(url)
+    }
+  }
+  return null
+}
+
+function windowTitle(seen: DesktopObservation): string | null {
+  const tree = seen.tree
+  if (tree != null) {
+    for (const element of tree.elements) {
+      if (regex.test(WINDOW_ROLE, element.role)) {
+        const title = element.title
+        if (title != null) {
+          return title
+        }
+        break
+      }
+    }
+  }
+  const app = seen.app
+  return app == null ? null : app.title
+}
+
+function focusedElement(tree: desktopDriver.DesktopTree | null): desktopDriver.DesktopTreeElement | null {
+  if (tree == null) {
+    return null
+  }
+  let focused = tree.focused
+  if (focused == null) {
+    for (const element of tree.elements) {
+      if (element.focused == true && !element.role.includes("Window")) {
+        focused = element
+        break
+      }
+    }
+  }
+  return focused != null && !focused.role.includes("Window") ? focused : null
+}
+
+function focusKey(tree: desktopDriver.DesktopTree | null, framesMatter: bool): string | null {
+  const focused = focusedElement(tree)
+  if (tree == null || (tree.focused == null && focused == null && tree.truncated)) {
+    return null
+  }
+  if (focused == null) {
+    return "null"
+  }
+  return framesMatter ? json.stringify([focused.role, focused.title ?? "\u{0}", screenMap.frameKey(focused.frame)]) : json.stringify([focused.role, focused.title ?? "\u{0}"])
+}
+
+function observationChanged(before: DesktopObservation, after: DesktopObservation, framesMatter: bool = true): bool {
+  const a = before.app
+  const b = after.app
+  if (a != null && b != null && (a.identity != b.identity || a.windowId != b.windowId)) {
+    return true
+  }
+  const beforeTitle = windowTitle(before)
+  const afterTitle = windowTitle(after)
+  if (beforeTitle != null && afterTitle != null && beforeTitle != afterTitle) {
+    return true
+  }
+  const beforeFocus = focusKey(before.tree, framesMatter)
+  const afterFocus = focusKey(after.tree, framesMatter)
+  return beforeFocus != null && afterFocus != null && beforeFocus != afterFocus
+}
+
+function settledObservation(driver: desktopDriver.DesktopDriver, before: DesktopObservation, settleMs: float, verify: bool): { observation: DesktopObservation, changed: bool } uses files, shell, clock, screen {
+  const delayMs = max(0, Math.ceil(settleMs))
+  if (delayMs > 0) {
+    clock.sleep(delayMs)
+  }
+  const app = before.app
+  const observation = readObservation(driver, verify, app == null ? null : app.identity, null)
+  return { observation, changed: observationChanged(before, observation) }
+}
+
+function stateWord(before: DesktopObservation, after: DesktopObservation, changed: bool): string {
+  if (changed) {
+    return "changed"
+  }
+  if (before.tree != null && after.tree != null) {
+    return "unchanged"
+  }
+  return windowTitle(before) != null && windowTitle(after) != null ? "title unchanged, focus not read" : "not compared"
+}
+
+function treeObservation(seen: DesktopObservation): string {
+  const title = windowTitle(seen)
+  const tree = seen.tree
+  let dialog = ""
+  if (tree != null) {
+    for (const element of tree.elements) {
+      if (regex.test(DIALOG_OR_SHEET, element.role)) {
+        const named = element.title
+        dialog = ` \u{b7} dialog ${named != null && named != "" ? json.stringify(named) : "unknown"}`
+        break
+      }
+    }
+  }
+  const focused = focusedElement(tree)
+  const focusTitle = focused == null ? null : focused.title
+  const focus = focused != null ? `${focused.role}${focusTitle != null && focusTitle != "" ? ` ${json.stringify(focusTitle)}` : ""}` : tree != null ? "none" : "not read"
+  const url = browserAddress(seen.app, tree)
+  return `now: window ${title != null && title != "" ? json.stringify(title) : "unknown"}${dialog} \u{b7} focus ${focus}${url != null ? ` \u{b7} url ${url}` : ""}`
+}
+
+function verificationWords(before: desktopDriver.DesktopTree | null, after: desktopDriver.DesktopTree | null): string {
+  let focus = "focus unknown"
+  if (after != null) {
+    for (const element of after.elements) {
+      if (element.focused == true && !element.role.includes("Window")) {
+        const title = element.title
+        focus = `focused ${element.role}${title != null && title != "" ? ` ${json.stringify(title)}` : ""}`
+        break
+      }
+    }
+  }
+  if (before == null || after == null || before.truncated || after.truncated) {
+    return `verification unknown: a complete tree was not available \u{b7} ${focus} \u{2014} take a screenshot`
+  }
+  const words = before.elements == after.elements ? "no observed change in the tree \u{2014} take a screenshot to check visibility or use wait-until before another act" : "tree changed; this is not confirmation of the task outcome \u{2014} read find for the expected result"
+  return `${words} \u{b7} ${focus}`
+}
+
+function sameWindow(a: desktopDriver.DesktopApplication, b: desktopDriver.DesktopApplication): bool {
+  return a.identity == b.identity && a.windowId == b.windowId && a.bounds == b.bounds
+}
+
+function regionRefusal(region: desktopDriver.DesktopBounds, map: desktopSession.ScreenMap | null, afterZoom: bool): string | null {
+  if (map == null) {
+    return "region requires a screenshot first \u{2014} its rectangle uses pixels of the last screenshot"
+  }
+  if (!finiteFrame(region) || region.x < 0.0 || region.y < 0.0 || region.width <= 0.0 || region.height <= 0.0 || region.x + region.width > 0.0 + map.imageWidth || region.y + region.height > 0.0 + map.imageHeight) {
+    const which = afterZoom ? `screenshot it zooms into (${map.imageWidth}\u{d7}${map.imageHeight} px)` : "last screenshot"
+    return `region is outside the ${which} \u{2014} use a positive rectangle inside its pixels`
+  }
+  return null
+}
+
+function windowOnDisplay(bounds: desktopDriver.DesktopBounds, display: desktopDriver.DesktopDisplay): desktopDriver.DesktopBounds | null {
+  if (!finiteFrame(bounds)) {
+    return null
+  }
+  const x = Math.max(display.originX, bounds.x)
+  const y = Math.max(display.originY, bounds.y)
+  const right = Math.min(display.originX + display.width, bounds.x + bounds.width)
+  const bottom = Math.min(display.originY + display.height, bounds.y + bounds.height)
+  return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null
+}
+
+function cropPixels(p: imageProcessor.Pixels, left: int, top: int, width: int, height: int): imageProcessor.Pixels {
+  let rgba: int[] = []
+  for (let row = top; row < top + height; row += 1) {
+    const from = (row * p.width + left) * 4
+    for (let i = from; i < from + width * 4; i += 1) {
+      rgba.push(p.rgba[i])
+    }
+  }
+  return { width, height, rgba }
+}
+
+function observationPixels(capture: desktopDriver.DesktopCapture, width: float, height: float, bounds: desktopDriver.DesktopBounds): string | null fails imageProcessor.ProcessorFault {
+  const sx = capture.width / width
+  const sy = capture.height / height
+  const left = max(0, Math.floor((bounds.x - capture.originX - 16.0) * sx))
+  const top = max(0, Math.floor((bounds.y - capture.originY - 16.0) * sy))
+  const right = min(capture.width, Math.ceil((bounds.x + bounds.width - capture.originX + 16.0) * sx))
+  const bottom = min(capture.height, Math.ceil((bounds.y + bounds.height - capture.originY + 16.0) * sy))
+  if (right <= left || bottom <= top) {
+    return null
+  }
+  const pixels = imageProcessor.decodeImage(capture.png)
+  return imageProcessor.encodePng(cropPixels(pixels, left, top, right - left, bottom - top), false)
+}
+
+function cropCapture(capture: desktopDriver.DesktopCapture, display: desktopDriver.DesktopDisplay, bounds: desktopDriver.DesktopBounds | null): CaptureFrame fails CaptureFailed | imageProcessor.ProcessorFault {
+  if (bounds == null) {
+    return { capture, width: display.width, height: display.height }
+  }
+  const scaleX = capture.width / display.width
+  const scaleY = capture.height / display.height
+  const left = Math.floor((bounds.x - capture.originX) * scaleX)
+  const top = Math.floor((bounds.y - capture.originY) * scaleY)
+  const right = Math.ceil((bounds.x + bounds.width - capture.originX) * scaleX)
+  const bottom = Math.ceil((bounds.y + bounds.height - capture.originY) * scaleY)
+  if (left < 0 || top < 0 || right > capture.width || bottom > capture.height) {
+    fail CaptureFailed { note: "region is outside the current display \u{2014} take a full screenshot first" }
+  }
+  const width = right - left
+  const height = bottom - top
+  const png = imageProcessor.encodePng(cropPixels(imageProcessor.decodeImage(capture.png), left, top, width, height), false)
+  return { capture: { ...capture, png, width, height, originX: capture.originX + left / scaleX, originY: capture.originY + top / scaleY }, width: width / scaleX, height: height / scaleY }
+}
+
+function settledCapture(driver: desktopDriver.DesktopDriver, display: desktopDriver.DesktopDisplay, settleMs: float, region: desktopDriver.DesktopBounds | null, map: desktopSession.ScreenMap | null, observe: desktopDriver.DesktopBounds | null, window: desktopDriver.DesktopBounds | null): CaptureFrame uses files, shell, clock, screen fails CaptureFailed | imageProcessor.ProcessorFault {
+  if (region != null) {
+    const refusal = regionRefusal(region, map, false)
+    if (refusal != null || map == null) {
+      fail CaptureFailed { note: refusal ?? "region has no screenshot frame" }
+    }
+    if (map.displayId != display.id) {
+      fail CaptureFailed { note: "the display changed since the last screenshot \u{2014} take a full screenshot first" }
+    }
+  }
+  const wanted = region != null && map != null ? screenMap.boundsOfPixels(map, region) : window
+  let bounds: desktopDriver.DesktopBounds | null = null
+  if (wanted != null) {
+    const left = Math.floor((wanted.x - display.originX) * display.scale)
+    const top = Math.floor((wanted.y - display.originY) * display.scale)
+    const right = Math.ceil((wanted.x + wanted.width - display.originX) * display.scale)
+    const bottom = Math.ceil((wanted.y + wanted.height - display.originY) * display.scale)
+    bounds = { x: display.originX + left / display.scale, y: display.originY + top / display.scale, width: (right - left) / display.scale, height: (bottom - top) / display.scale }
+  }
+  const until = clock.now() + max(0, Math.ceil(settleMs))
+  let previous: string | null = null
+  while (true) {
+    const captureRegion = driver.captureRegion
+    let frame: CaptureFrame | null = null
+    if (bounds != null && captureRegion != null) {
+      const answer = captureRegion(display.index, bounds)
+      if (answer.state != "ok") {
+        fail CaptureFailed { note: answer.error.note }
+      }
+      frame = { capture: answer.value, width: answer.value.width / answer.value.scale, height: answer.value.height / answer.value.scale }
+    } else {
+      const answer = driver.capture(display.index)
+      if (answer.state != "ok") {
+        fail CaptureFailed { note: answer.error.note }
+      }
+      frame = cropCapture(answer.value, display, bounds)
+    }
+    if (settleMs == 0.0) {
+      return frame
+    }
+    const local = observe != null && region == null ? observationPixels(frame.capture, frame.width, frame.height, observe) : null
+    const pixels = local ?? frame.capture.png
+    if (previous != null && previous == pixels) {
+      return frame
+    }
+    previous = pixels
+    const left = until - clock.now()
+    if (left <= 0) {
+      return frame
+    }
+    clock.sleep(min(50, left))
+  }
+  fail CaptureFailed { note: "interrupted" }
+}

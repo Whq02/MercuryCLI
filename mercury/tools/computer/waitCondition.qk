@@ -1,0 +1,172 @@
+type WaitCondition = { role?: string, name?: string, text?: string, title?: string, url?: string, dialog?: bool, focus?: string, gone?: bool }
+
+const DIALOG_ROLE = regex.compile("\\b(?:AXApplicationDialog|AXSystemDialog|AXSheet|AXDialog)\\b", "")
+const FRAME_ROW = regex.compile("^AX(?:Application|Window|GrowArea)\\b|\\(AX(?:Close|Minimize|Zoom|FullScreen|Toolbar)Button\\)$", "")
+const FRAME_SUBTREE = regex.compile("^(?:AXMenuBar|AXScrollBar|TitleBar)\\b", "")
+const TEXT_ROLE = regex.compile("^AX(?:StaticText|WebArea|Heading|Table|Outline|List|Browser)\\b", "")
+const WINDOW_ROW = regex.compile("^AXWindow\\b", "")
+const URL_FIELD = regex.compile("^(AX)?(TextField|ComboBox|SearchField)$", "i")
+const URL_TITLE = regex.compile("address|location|url|search", "i")
+const SCHEME = regex.compile("^https?://", "i")
+const WWW = regex.compile("^www\\.", "i")
+const SPACES = regex.compile("\\s+", "g")
+
+function dialogKey(element: desktopDriver.DesktopTreeElement): string {
+  return json.stringify([element.role, element.title ?? "\u{0}"])
+}
+
+function dialogCounts(tree: desktopDriver.DesktopTree, role: regex.Regex): Map<string, int> {
+  let counts: Map<string, int> = new Map()
+  for (const element of tree.elements) {
+    if (!regex.test(role, element.role)) {
+      continue
+    }
+    const key = dialogKey(element)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  const focused = tree.focused
+  if (focused != null && regex.test(role, focused.role)) {
+    const key = dialogKey(focused)
+    if (!counts.has(key)) {
+      counts.set(key, 1)
+    }
+  }
+  return counts
+}
+
+function blank(value: string | null): bool {
+  return value != null && value.trim() == ""
+}
+
+function waitConditionRefusal(until: WaitCondition): string | null {
+  if (blank(until.role) || blank(until.name) || blank(until.text) || blank(until.title) || blank(until.url) || blank(until.focus)) {
+    return "until needs nonempty text, role/name, title, url or focus"
+  }
+  const element = until.role != null || until.name != null || until.text != null
+  let kinds = 0
+  for (const present of [element, until.title != null, until.url != null, until.dialog == true, until.focus != null]) {
+    if (present) {
+      kinds += 1
+    }
+  }
+  if (kinds == 0) {
+    return "until needs nonempty text, role/name, title, url, dialog: true or focus"
+  }
+  if (kinds != 1) {
+    return "until takes one element, title, url, dialog or focus condition"
+  }
+  if (until.gone == true && !element && until.dialog != true) {
+    return "until.gone needs an element target or dialog: true"
+  }
+  return null
+}
+
+function wordsOf(element: desktopDriver.DesktopTreeElement): string[] {
+  let words: string[] = []
+  for (const text of [element.title, element.value]) {
+    if (text != null && text.trim() != "") {
+      words.push(text)
+    }
+  }
+  return words
+}
+
+function exposesContent(app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree): bool {
+  let titles: string[] = []
+  const appTitle = app.title
+  if (appTitle != null) {
+    titles.push(appTitle)
+  }
+  for (const element of tree.elements) {
+    const title = element.title
+    if (regex.test(WINDOW_ROW, element.role) && title != null) {
+      titles.push(title)
+    }
+  }
+  let frameDepth = -1
+  for (const element of tree.elements) {
+    if (frameDepth >= 0 && element.depth > frameDepth) {
+      continue
+    }
+    frameDepth = regex.test(FRAME_SUBTREE, element.role) ? element.depth : -1
+    if (frameDepth >= 0 || regex.test(FRAME_ROW, element.role)) {
+      continue
+    }
+    const words = wordsOf(element)
+    if (words.some(text => !titles.includes(text))) {
+      return true
+    }
+    if (words.length == 0 && (screenMap.interactiveRole(element.role) || regex.test(TEXT_ROLE, element.role))) {
+      return true
+    }
+  }
+  return false
+}
+
+function settledAbsence(app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree): bool {
+  if (tree.truncated || tree.webContent == "pending") {
+    return false
+  }
+  return tree.webContent != "absent" || fastRoad.bearsPage(app, tree) == false
+}
+
+function folded(value: string): string {
+  return regex.replace(SPACES, value, " ").toLowerCase()
+}
+
+function includes(value: string, expected: string): bool {
+  return folded(value).includes(folded(expected))
+}
+
+function bare(text: string): string {
+  return regex.replace(WWW, regex.replace(SCHEME, text, ""), "")
+}
+
+function waitConditionPassed(until: WaitCondition, app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree): bool {
+  const title = until.title
+  if (title != null) {
+    return includes(app.title ?? "", title)
+  }
+  const wanted = until.url
+  if (wanted != null) {
+    for (const element of tree.elements) {
+      if (!regex.test(URL_FIELD, element.role) || !regex.test(URL_TITLE, element.title ?? "") || element.focused == true) {
+        continue
+      }
+      const url = fastRoad.shownAddress(element.value)
+      if (url == null) {
+        continue
+      }
+      for (const form of [element.value ?? "", webUrl.href(url), fastRoad.addressWords(url)]) {
+        if (includes(bare(form), bare(wanted))) {
+          return true
+        }
+      }
+    }
+    return false
+  }
+  if (until.dialog == true) {
+    const focusedDialog = tree.focused
+    const open = tree.elements.some(element => regex.test(DIALOG_ROLE, element.role)) || (focusedDialog != null && regex.test(DIALOG_ROLE, focusedDialog.role))
+    return until.gone == true ? !open && settledAbsence(app, tree) : open
+  }
+  const focus = until.focus
+  if (focus != null) {
+    let focused = tree.focused
+    if (focused == null) {
+      for (const element of tree.elements) {
+        if (element.focused == true && !element.role.includes("Window")) {
+          focused = element
+          break
+        }
+      }
+    }
+    return focused != null && regex.replace(SPACES, focused.role, " ").trim().toLowerCase() == regex.replace(SPACES, focus, " ").trim().toLowerCase()
+  }
+  const found = fastRoad.targetMatchIndices(tree, { role: until.role, name: until.name, text: until.text }).length > 0
+  if (until.gone != true) {
+    return found
+  }
+  const namedByText = until.name != null || until.text != null
+  return !found && settledAbsence(app, tree) && (!namedByText || exposesContent(app, tree))
+}

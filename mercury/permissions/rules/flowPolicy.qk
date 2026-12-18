@@ -38,7 +38,7 @@ function reasonCarriesOperatorSafety(reason: permissions.PermissionDecisionReaso
   return false
 }
 
-function flowFloorOf(tool: permissions.PermissionTool, input: json.Value, engineDecision: permissions.PermissionResult): FlowFloor | null {
+function flowFloorOf(tool: permissions.PermissionTool, input: json.Value, engineDecision: permissions.PermissionResult): FlowFloor | null uses shell {
   const reason = engineDecision.decisionReason
   if (reasonCarriesAskRule(reason)) {
     return "ask-rule"

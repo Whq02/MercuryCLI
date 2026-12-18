@@ -31,7 +31,7 @@ type Tool = {
   settleUnansweredAsk?: ((given: json.Value, ask: permissions.PermissionResult, seat: string) => permissions.PermissionResult | null uses files, shell fails shell.NotStarted),
   checkPermissions: ((given: json.Value, context: permissions.ToolPermissionContext, seat: string) => permissions.PermissionResult uses files, shell, clock, random, screen, network, secrets fails shell.NotStarted | files.Denied),
   mcpInfo?: permissions.McpInfo,
-  requiresUserInteraction?: ((given: json.Value) => bool),
+  requiresUserInteraction?: ((given: json.Value) => bool uses shell),
 }
 
 function allows(given: json.Value, _context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult {

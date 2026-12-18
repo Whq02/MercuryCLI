@@ -2,6 +2,7 @@ const TOOLS: tool.Tool[] = [
   ChangeSetTool.TOOL,
   BashTool.TOOL,
   BrowserTool.TOOL,
+  ComputerTool.TOOL,
   CheckpointTool.TOOL,
   ContextLeftTool.TOOL,
   CrewBoardTool.TOOL,
