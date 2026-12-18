@@ -76,7 +76,7 @@ function extraObject(name: flagNames.Flag): Map<string, json.Value> uses shell {
   return new Map()
 }
 
-function getAPIMetadata(road: anthropicClient.Road): string uses shell, random {
+function getAPIMetadata(road: anthropicClient.Road): string uses files, shell, random {
   let user = extraObject("MERCURY_EXTRA_METADATA")
   user.set("account_uuid", road.kind == "claude" ? oauthLifecycle.accountUuid() : "")
   user.set("session_id", processState.getSessionId())

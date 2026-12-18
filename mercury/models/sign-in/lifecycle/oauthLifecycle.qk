@@ -8,8 +8,38 @@ let expiresAt = 0
 let refreshedAt = 0
 let account = ""
 
-door function accountUuid(): string {
+door function heldAccount(): string {
   return account
+}
+
+function accountUuid(): string uses files, shell {
+  const held = heldAccount()
+  if (held != "") {
+    return held
+  }
+  const info = globalConfig.getGlobalConfig().oauthAccount
+  return wirecore.text(info, "accountUuid")
+}
+
+function storeOAuthAccountInfo(fields: Map<string, json.Value>) uses files, shell, clock {
+  const existing = globalConfig.getGlobalConfig().oauthAccount
+  if (existing != null && existing.kind == "map") {
+    let changed = false
+    for (const key of fields.keys()) {
+      if (existing.map.get(key) != fields.get(key)) {
+        changed = true
+      }
+    }
+    for (const key of existing.map.keys()) {
+      if (fields.get(key) == null) {
+        changed = true
+      }
+    }
+    if (!changed) {
+      return
+    }
+  }
+  globalConfig.saveGlobalConfig("oauthAccount", { kind: "map", map: fields })
 }
 
 function uuid(bytes: int[]): string {
