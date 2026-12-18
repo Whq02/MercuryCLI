@@ -60,14 +60,16 @@ function row(entry: boardChat.ChatRow, on: bool, body: bool, width: int, nameWid
   const when = dates.iso(entry.at)
   const time = glyphs.padTo(when.slice(11, seconds ? 19 : 16), timeWidth)
   const name = glyphs.padTo(`[${clean(entry.name)}]`, nameWidth)
+  const target = entry.cloud
+  const cloud = target == null ? "" : target == "" ? "[cloud \u{b7} outside this computer] " : `[cloud \u{b7} ${clean(target)} \u{b7} outside this computer] `
   const traffic = entry.traffic ? "[traffic] " : repeat(" ", 10).join("")
   const label = `[${entry.kind}]`
-  const prefix = `${marker}${gutter}${time}  ${name} ${traffic}${label}: `
+  const prefix = `${marker}${gutter}${time}  ${name} ${cloud}${traffic}${label}: `
   const bodyWidth = max(1, width - wrap.width(prefix))
   const lines = body ? bodyLines(entry.text, bodyWidth) : []
   const shown = lines.length > TIMELINE_LINES ? [...lines.slice(0, TIMELINE_LINES - 1), `${wrap.clip(lines[TIMELINE_LINES - 1], bodyWidth - 1, "")}\u{2026}`] : lines
   const head = color.paint(marker, on ? tokens.focus : tokens.textMuted) + color.paint(`${gutter}${time}  `, tokens.textMuted) + color.bold(name, boardChat.chatNameColor(entry.colorName, tokens, entry.slot)) + " " +
-    color.paint(traffic, tokens.textMuted) + color.paint(label, boardChat.chatKindColor(entry.kind, tokens)) + color.paint(": ", tokens.textPrimary) + (body && shown.length > 0 ? highlight(shown[0], tokens) : "")
+    color.paint(cloud + traffic, tokens.textMuted) + color.paint(label, boardChat.chatKindColor(entry.kind, tokens)) + color.paint(": ", tokens.textPrimary) + (body && shown.length > 0 ? highlight(shown[0], tokens) : "")
   let out: Drawn[] = [{ key: entry.id, text: wrap.clip(head, width, "\u{2026}") }]
   for (let i = 1; i < shown.length; i += 1) {
     out.push({ key: `${entry.id}-${i}`, text: wrap.clip(repeat(" ", wrap.width(prefix)).join("") + highlight(shown[i], tokens), width, "\u{2026}") })

@@ -4,12 +4,14 @@ const BOARD_POST_CAP_CHARS = 16000
 const BOARD_BATCH_CAP_CHARS = 32000
 const EVENT_HEAD = "crew-board-event:"
 const OWNER_HEAD = "[owner]"
+const LINE_ENDS = regex.compile("\\r\\n?|\\x{85}|\\x{2028}|\\x{2029}", "")
 
 type Ref = { uri: string, digest: string }
 type Predicate = { kind: "seat" | "about" | "kind" | "team", agent: string, name: string, subject: string, value: string, team: string }
 type Wait = { eventId: string, seq: int, version: int, predicate: Predicate, standing: bool }
 type WakeProblem = { kind: "worktree-missing", path: string }
-type Seat = { agent: string, name: string, team: string, captain: bool, state: "running" | "parked", wait: Wait | null, wakeProblem?: WakeProblem }
+type CloudMark = { target: string }
+type Seat = { agent: string, name: string, team: string, captain: bool, state: "running" | "parked", wait: Wait | null, wakeProblem?: WakeProblem, cloud?: CloudMark }
 type Principal = { agent: string, name: string }
 type Lifecycle = { kind: "" | "launched" | "joined" | "parked" | "done", event: string, result: string }
 type Post = { clientOpId: string, kind: string, text: string, threadId: string, replyTo: string, corrects: string, taskId: string, about: string, mentions: string[], relatedTasks: string[], files: string[], refs: Ref[], lifecycle: Lifecycle, payloads?: json.Value[] }
@@ -21,7 +23,8 @@ type Event = {
   authorName: string,
   team: string,
   captain: bool,
-  authorRole: "peer" | "owner" | "system",
+  authorRole: "peer" | "owner" | "system" | "cloud",
+  target?: string,
   addresses: string[],
   mentions: string[],
   recipients: Seat[],
@@ -48,6 +51,11 @@ type Notice = { id: string, recipient: string, text: string }
 type Chat = { on: bool, filter: string, team: string }
 type Boundary = { text: string, eventIds: string[], named: bool, lead: bool, from: string[] }
 type Captain = { team: string, agent: string }
+type CloudSeat = { agent: string, lease: string, target: string, postsRun: int, nextWakeAt: int, mutedWindowUntil: int, mutedRun: bool }
+type CloudPostTime = { agent: string, at: int }
+type CloudHeldWake = { cloudAgent: string, agent: string, event: string, seq: int, version: int }
+type CloudJoinNotice = { agent: string, recipient: string, id: string, text: string, presented: bool }
+type Cloud = { seats: CloudSeat[], postTimes: CloudPostTime[], heldWakes: CloudHeldWake[], joinNotices: CloudJoinNotice[] }
 type Board = {
   sessionId: string,
   waveId: string,
@@ -65,6 +73,7 @@ type Board = {
   claims: Map<string, string>,
   notices: Notice[],
   problems?: Map<string, WakeProblem>,
+  cloud?: Cloud,
   chat: Chat,
   screenCursor: int,
   leadPainted: int,
@@ -211,6 +220,35 @@ function seatState(b: Board, agent: string): "running" | "parked" {
   return seat != null && seat.state == "parked" ? "parked" : "running"
 }
 
+function cloudOf(b: Board): Cloud {
+  return b.cloud ?? { seats: [], postTimes: [], heldWakes: [], joinNotices: [] }
+}
+
+function cloudTargetOf(b: Board, agent: string): string | null {
+  for (const one of b.cloud?.seats ?? []) {
+    if (one.agent == agent) {
+      return one.target
+    }
+  }
+  return null
+}
+
+function cloudReceives(seat: Seat, post: Post, question: Event | null): bool {
+  if (seat.cloud == null) {
+    return true
+  }
+  for (const name of post.mentions) {
+    if (folded(name) == folded(seat.agent) || folded(name) == folded(seat.name) || (seat.team != "" && labelKey(name) == labelKey(seat.team))) {
+      return true
+    }
+  }
+  return question != null && question.agent == seat.agent
+}
+
+function leadNotice(mut b: Board, id: string, text: string) {
+  b.notices.push({ id, recipient: LEAD, text: crewFrames.crewFrameJson({ notice: text }) })
+}
+
 function seatsOf(b: Board): Seat[] {
   let out: Seat[] = []
   for (const one of b.members) {
@@ -220,6 +258,10 @@ function seatsOf(b: Board): Seat[] {
       const problem = b.problems?.get(one.agent)
       if (problem != null) {
         seat.wakeProblem = problem
+      }
+      const target = cloudTargetOf(b, one.agent)
+      if (target != null) {
+        seat.cloud = { target }
       }
       out.push(seat)
     }
@@ -286,9 +328,13 @@ function matchesWait(event: Event, wait: Wait, agent: string): bool {
     return false
   }
   const p = wait.predicate
+  if (p.kind == "seat") {
+    return event.agent == p.agent
+  }
+  if (event.authorRole == "cloud" && !event.mentions.includes(agent)) {
+    return false
+  }
   switch (p.kind) {
-    case "seat":
-      return event.agent == p.agent
     case "kind":
       return event.post.kind == p.value
     case "about": {
@@ -519,6 +565,9 @@ function posting(mut b: Board, p: Principal, input: Post, eventId: string, threa
   if (!lifecycle && !mirror && member(b, p.agent) == null) {
     return refused(prompts.BOARD_NOT_ENROLLED)
   }
+  if (!lifecycle && !mirror && input.kind != "message" && input.kind != "notice" && cloudTargetOf(b, p.agent) != null) {
+    return refused(cloudDoor.CLOUD_POSTS_THROUGH_DOOR)
+  }
   const post = normalize(input)
   if (!PUBLIC_KINDS.includes(post.kind) && post.kind != "message" && post.kind != "notice") {
     return refused(prompts.BOARD_KINDS_ONLY)
@@ -594,7 +643,7 @@ function posting(mut b: Board, p: Principal, input: Post, eventId: string, threa
   if (declared != null) {
     arm(b, p.agent, eventId, event.seq, declared, false)
   }
-  const waiting = wakeTargets(b, event, seats)
+  const waiting = wakeTargets(b, event, seats.filter(seat => seat.cloud == null))
   let replies: string[] = []
   if (question != null) {
     replies.push(question.agent)
@@ -608,7 +657,7 @@ function posting(mut b: Board, p: Principal, input: Post, eventId: string, threa
     }
   }
   const queued = pendingWakes(b).filter(wake => wake.eventId == eventId).map(wake => wake.agent)
-  const addressed = seats.filter(seat => seat.agent != p.agent && (mentions.includes(seat.agent) || replies.includes(seat.agent) || waiting.includes(seat.agent)))
+  const addressed = seats.filter(seat => seat.agent != p.agent && cloudReceives(seat, post, question) && (mentions.includes(seat.agent) || replies.includes(seat.agent) || waiting.includes(seat.agent)))
   const idle = addressed.filter(seat => seat.state == "parked" && !queued.includes(seat.agent))
   const reach: Reach = {
     running: addressed.filter(seat => seat.state != "parked").map(seat => seat.name),
@@ -637,7 +686,7 @@ function posting(mut b: Board, p: Principal, input: Post, eventId: string, threa
   }
   const named = (names: string[]): bool => post.mentions.some(name => names.includes(name.toLowerCase()))
   for (const recipient of everyone) {
-    if (recipient == p.agent) {
+    if (recipient == p.agent || seats.some(seat => seat.agent == recipient && !cloudReceives(seat, post, question))) {
       continue
     }
     const captainHere = captainOf(b, team) == recipient && !named(["all"]) && ((post.kind == "ask" || post.kind == "blocker") || ((post.kind == "result" || post.kind == "answer" || post.kind == "correction") && named([recipient.toLowerCase(), nameOf(b, recipient).toLowerCase()])))
@@ -806,6 +855,12 @@ function packetText(e: Event): string {
   if (e.authorRole == "owner") {
     return `${envelope}\n${OWNER_HEAD}: ${crewFrames.proseForCaller(text)}`
   }
+  if (e.authorRole == "cloud") {
+    const target = e.target ?? ""
+    const header = crewFrames.proseForCaller(`[${e.authorName == "" ? e.agent : e.authorName}] ${target == "" ? "[cloud \u{b7} outside this computer]" : `[cloud \u{b7} ${target} \u{b7} outside this computer]`}${e.team == "" ? "" : ` [${e.team}]`} [${e.post.kind}]:`)
+    const quoted = regex.replace(LINE_ENDS, crewFrames.proseForCaller(text), "\n").split("\n").map(line => line == "" ? "\u{2502}" : `\u{2502} ${line}`).join("\n")
+    return `${envelope}\n${header}\n${quoted}`
+  }
   const payloads = e.post.payloads ?? []
   return `${envelope}\n${crewFrames.proseForCaller(`[${seatName({ name: e.authorName == "" ? e.agent : e.authorName, captain: e.captain })}]${e.team == "" ? "" : ` [${e.team}]`} [${e.post.kind}]: ${text}`)}${payloads.length == 0 ? "" : `\n${payloadContracts.renderCrewPayloads(payloads)}`}`
 }
@@ -815,7 +870,7 @@ function cutPost(text: string, seq: int): string {
 }
 
 function boundaryOf(mut b: Board, agent: string, seen: string[]): Boundary | null {
-  if (member(b, agent) == null) {
+  if (member(b, agent) == null || cloudTargetOf(b, agent) != null) {
     return null
   }
   let parts: string[] = []
@@ -841,16 +896,23 @@ function boundaryOf(mut b: Board, agent: string, seen: string[]): Boundary | nul
       ids.push(notice.id)
     }
   }
+  for (const notice of b.cloud?.joinNotices ?? []) {
+    if (notice.recipient == agent && !notice.presented && !seen.includes(notice.id)) {
+      parts.push(`${EVENT_HEAD}${notice.id}\n${crewFrames.crewFrameJson({ notice: notice.text })}`)
+      ids.push(notice.id)
+    }
+  }
   const own = seatsOf(b).filter(seat => seat.agent == agent)
   let named = false
   let lead = false
+  let hasCloud = false
   let from: string[] = []
   let chars = 0
   let delivered = 0
   let last = 0
   let unseen = 0
   for (const delivery of b.deliveries) {
-    if (delivery.recipient != agent || delivery.state != "pending" || b.seen.has(seenKey(agent, delivery.event)) || seen.includes(delivery.event)) {
+    if (delivery.recipient != agent || delivery.state != "pending" || delivery.mode == "mention-held" || b.seen.has(seenKey(agent, delivery.event)) || seen.includes(delivery.event)) {
       continue
     }
     const event = eventById(b, delivery.event)
@@ -862,6 +924,7 @@ function boundaryOf(mut b: Board, agent: string, seen: string[]): Boundary | nul
     if (delivered > 0 && chars + rendered.length > BOARD_BATCH_CAP_CHARS) {
       continue
     }
+    hasCloud = hasCloud || event.authorRole == "cloud"
     parts.push(rendered)
     ids.push(event.eventId)
     chars += rendered.length
@@ -882,10 +945,19 @@ function boundaryOf(mut b: Board, agent: string, seen: string[]): Boundary | nul
   if (parts.length == 0) {
     return null
   }
-  return { text: `${prompts.BOARD_PACKET_RULE}\n${parts.join("\n")}`, eventIds: ids, named, lead, from }
+  return { text: `${hasCloud ? `${prompts.BOARD_PACKET_RULE} ${prompts.BOARD_CLOUD_PACKET_RULE}` : prompts.BOARD_PACKET_RULE}\n${parts.join("\n")}`, eventIds: ids, named, lead, from }
 }
 
 function presenting(mut b: Board, agent: string, ids: string[]) {
+  let cloud = b.cloud
+  if (cloud != null) {
+    for (let i = 0; i < cloud.joinNotices.length; i += 1) {
+      if (cloud.joinNotices[i].recipient == agent && ids.includes(cloud.joinNotices[i].id)) {
+        cloud.joinNotices[i].presented = true
+      }
+    }
+    b.cloud = cloud
+  }
   for (const id of ids) {
     b.notices = b.notices.filter(notice => notice.recipient != agent || notice.id != id)
     let delivered = false
@@ -1004,6 +1076,15 @@ function enrolling(mut b: Board, agent: string, name: string, id: string) {
   if (captain && team != "") {
     appoint(b, team, agent, id)
   }
+  let cloud = b.cloud
+  if (cloud != null) {
+    for (const seat of cloud.seats) {
+      if (seat.agent != agent && !cloud.joinNotices.some(notice => notice.agent == seat.agent && notice.recipient == agent)) {
+        cloud.joinNotices.push({ agent: seat.agent, recipient: agent, id: `cloud-join:${seat.agent}`, text: cloudDoor.cloudJoinNoticeText(nameOf(b, seat.agent), seat.target), presented: false })
+      }
+    }
+    b.cloud = cloud
+  }
 }
 
 door function open(sessionId: string, waveId: string) {
@@ -1116,6 +1197,9 @@ door function read(p: Principal, input: Read, packetId: string): Packet fails to
   if (member(board, p.agent) == null) {
     fail tools.Refused { why: prompts.BOARD_NOT_ENROLLED }
   }
+  if (cloudTargetOf(board, p.agent) != null) {
+    fail tools.Refused { why: cloudDoor.CLOUD_READS_THROUGH_DOOR }
+  }
   return reading(board, p, input, packetId)
 }
 
@@ -1163,6 +1247,9 @@ door function assignCaptain(p: Principal, team: string, seat: string, id: string
   if (found.length != 1) {
     return { ok: false, reason: prompts.BOARD_NAME_ONE_IN_TEAM, name: "", team: "" }
   }
+  if (found[0].cloud != null) {
+    return { ok: false, reason: cloudDoor.CLOUD_NO_CAPTAIN, name: "", team: "" }
+  }
   appoint(board, found[0].team, found[0].agent, id)
   return { ok: true, reason: "", name: found[0].name, team: found[0].team }
 }
@@ -1202,7 +1289,7 @@ door function holdWake(wake: Wake, reason: string, problem: WakeProblem | null):
   }
   const id = `notice:wake:${wake.agent}:${wake.eventId}`
   if (!board.notices.some(notice => notice.id == id)) {
-    board.notices.push({ id, recipient: LEAD, text: `${name}: The board resume did not start: ${reason} The lead can use ResumeCrewmate.` })
+    leadNotice(board, id, `${name}: The board resume did not start: ${reason} The lead can use ResumeCrewmate.`)
   }
   if (problem != null) {
     let problems = board.problems ?? new Map()
@@ -1210,6 +1297,30 @@ door function holdWake(wake: Wake, reason: string, problem: WakeProblem | null):
     board.problems = problems
   }
   return true
+}
+
+door function cloudReserve(agent: string, name: string, team: string, sender: string) fails cloudDoor.CloudDoorRefused {
+  cloudDoor.reserving(board, agent, name, team, sender)
+}
+
+door function cloudOpen(asked: cloudDoor.Asked, ids: cloudDoor.Ids, now: int, stamp: string): cloudDoor.Settled fails cloudDoor.CloudDoorRefused {
+  return cloudDoor.opening(board, asked, ids, now, stamp)
+}
+
+door function cloudClose(agent: string, lease: string): bool {
+  return cloudDoor.closing(board, agent, lease)
+}
+
+door function cloudFlush(agent: string, lease: string, now: int): cloudDoor.Flushed {
+  return cloudDoor.flushing(board, agent, lease, now)
+}
+
+door function cloudPost(own: cloudDoor.Seated, parsed: cloudDoor.Parsed, ids: cloudDoor.Ids, now: int, stamp: string): cloudDoor.Posted {
+  return cloudDoor.posting(board, own, parsed, ids, now, stamp)
+}
+
+door function cloudRead(agent: string, lease: string, ackIds: string[]): cloudDoor.ReadOut {
+  return cloudDoor.reading(board, agent, lease, ackIds)
 }
 
 door function wakes(): Wake[] {
@@ -1370,6 +1481,10 @@ function seatJson(seat: Seat): json.Value {
   if (seat.captain) {
     out.set("captain", true)
   }
+  const cloud = seat.cloud
+  if (cloud != null) {
+    out.set("cloud", { target: cloud.target })
+  }
   return out
 }
 
@@ -1384,6 +1499,10 @@ function eventJson(e: Event, sessionId: string, waveId: string): json.Value {
   out.set("recipients", recipients)
   if (e.authorRole == "system") {
     out.set("authorRole", "system")
+  }
+  if (e.authorRole == "cloud") {
+    out.set("authorRole", "cloud")
+    out.set("target", e.target ?? "")
   }
   if (e.unknownMentions.length > 0) {
     out.set("unknownMentions", strings(e.unknownMentions))
@@ -1419,6 +1538,10 @@ function envelopeJson(e: Event): json.Value {
   out.set("when", e.createdAt)
   out.set("kind", e.post.kind)
   out.set("authorRole", e.authorRole)
+  const target = e.target
+  if (e.authorRole == "cloud" && target != null) {
+    out.set("target", target)
+  }
   out.set("thread", e.threadId)
   if (e.taskId != "") {
     out.set("task", e.taskId)
