@@ -34,26 +34,31 @@ function read(h: int): int {
   return conf
 }
 
-function host(h: int, name: int, last: int): int {
+function host(h: int, name: int, last: int, six: int, spare: int): int {
   const text = contents(h, 0x736f682f6374652f, 0x7374, 10)
   let at = text + layout.TEXT
   const end = at + load(text + layout.LENGTH)
+  let listed = -1
   while (at < end) {
     const stop = line(at, end, 35)
     const first = skip(at, stop, true)
     let field = skip(first, stop, false)
     const found = address(first, field)
+    const wide = found < 0 && rt_network.address(first, field - first, spare) == 16
     let start = skip(field, stop, true)
-    while (found >= 0 && start < stop) {
+    while ((found >= 0 || wide) && start < stop) {
       field = skip(start, stop, false)
-      if (same(start, field, name, last)) {
-        return found
+      if (same(start, field, name, last) && found >= 0 && listed < 0) {
+        listed = found
+      } else if (same(start, field, name, last) && wide && load(six) == 0) {
+        store(six, 1)
+        rt_bytes.copy(six + 8, spare, 16)
       }
       start = skip(field, stop, true)
     }
     at = line(stop, end, 10) + 1
   }
-  return -1
+  return listed
 }
 
 function address(at: int, end: int): int {

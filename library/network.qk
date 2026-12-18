@@ -396,8 +396,8 @@ function dial(at: Target, r: Request, whole: bool): Held uses network fails Unre
     body = sent
   }
   if (!at.secure) {
-    if (httpwire.frame(`${at.host}:${at.port}`, r.method, at.path, headers, body) == null) {
-      fail Untrusted { host: at.host, reason: refusal(`${at.host}:${at.port}`, r.method, at.path, headers) }
+    if (httpwire.frame(`${site(at)}:${at.port}`, r.method, at.path, headers, body) == null) {
+      fail Untrusted { host: at.host, reason: refusal(`${site(at)}:${at.port}`, r.method, at.path, headers) }
     }
     let c = loophttp.reach(at.host, at.port, r.method, at.path, headers, body, limit)
     c.raw = true
@@ -408,9 +408,9 @@ function dial(at: Target, r: Request, whole: bool): Held uses network fails Unre
     failed(c.fault, at.host, c.error, c.fd, connect, c.code)
     return { kind: "plain", loop: c, fd: c.fd, limit, ended: false }
   }
-  const message = httpwire.frame(at.port == 443 ? at.host : `${at.host}:${at.port}`, r.method, at.path, headers, body)
+  const message = httpwire.frame(at.port == 443 ? site(at) : `${site(at)}:${at.port}`, r.method, at.path, headers, body)
   if (message == null) {
-    fail Untrusted { host: at.host, reason: refusal(at.port == 443 ? at.host : `${at.host}:${at.port}`, r.method, at.path, headers) }
+    fail Untrusted { host: at.host, reason: refusal(at.port == 443 ? site(at) : `${site(at)}:${at.port}`, r.method, at.path, headers) }
   }
   if (at.bare) {
     network.close(tunnel.open(at.host, at.port, connect))
@@ -424,6 +424,10 @@ function dial(at: Target, r: Request, whole: bool): Held uses network fails Unre
   }
   failed(c.fault, at.host, c.error, c.fd, connect, c.code)
   return { kind: "secure", tls: c, fd: c.fd, limit, ended: false }
+}
+
+function site(at: Target): string {
+  return at.host.includes(":") ? `[${at.host}]` : at.host
 }
 
 function pull(mut h: Held): int[] uses network fails TimedOut | Closed {
@@ -502,14 +506,15 @@ function target(url: string): Target fails Unreachable | Untrusted {
     end += 1
   }
   const authority = url.slice(from, end)
-  const colon = authority.indexOf(":")
-  const named = (colon < 0 ? authority : authority.slice(0, colon)).toLowerCase()
+  const close = authority.startsWith("[") ? authority.indexOf("]") : -1
+  const colon = close < 0 ? authority.indexOf(":") : authority.length > close + 1 ? close + 1 : -1
+  const named = (close > 0 ? authority.slice(1, close) : colon < 0 ? authority : authority.slice(0, colon)).toLowerCase()
   const port = colon < 0 ? (secure ? 443 : 80) : number(authority.slice(colon + 1, authority.length))
   if (port < 1 || port > 65535) {
     fail Unreachable { host: authority, code: "" }
   }
-  const host = !secure && named == "localhost" ? "127.0.0.1" : named
-  const canonical = secure ? certnames.host(host) : httpwire.address(host) < 0 ? null : host
+  const host = named
+  const canonical = secure ? certnames.host(host) : httpwire.address(close > 0 ? `[${host}]` : host) < 0 ? null : host
   const bare = canonical == null && secure && (httpwire.address(host) >= 0 || host.indexOf(".") < 0)
   if (!bare && canonical != host) {
     fail Unreachable { host: authority, code: "" }

@@ -121,6 +121,19 @@ function compose(authority: string, method: string, path: string, headers: Map<s
   return out
 }
 
+function wide(host: string): bool {
+  let colons = 0
+  for (let i = 0; i < host.length; i += 1) {
+    const c = host.charCodeAt(i)
+    const lower = c | 32
+    colons += c == 58 ? 1 : 0
+    if (c != 58 && c != 46 && (c < 48 || c > 57) && (lower < 97 || lower > 102)) {
+      return false
+    }
+  }
+  return colons >= 2
+}
+
 function kept(authority: string, method: string, path: string, headers: Map<string, string>, body: string): int[] | null {
   return compose(authority, method, path, headers, body, false)
 }
@@ -136,6 +149,11 @@ function verb(method: string): bool {
 }
 
 function address(authority: string): int {
+  if (authority.startsWith("[")) {
+    const close = authority.indexOf("]")
+    const rest = close < 0 ? "]" : authority.slice(close + 1, authority.length)
+    return close > 1 && wide(authority.slice(1, close)) && (rest == "" || rest.startsWith(":") && decimal(rest.slice(1, rest.length), 1, 65535)) ? 1 : -1
+  }
   const colon = authority.indexOf(":")
   const host = colon < 0 ? authority : authority.slice(0, colon)
   if (colon >= 0 && !decimal(authority.slice(colon + 1, authority.length), 1, 65535)) {
