@@ -13,7 +13,8 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
   const label = line.label ?? target.family
   const id = lane.wireId(target.model)
   const own = lane.admit
-  if (own == null && !lane.textModel(id)) {
+  const textModel = lane.textModel
+  if (own == null && textModel != null && !textModel(id)) {
     return { refusal: `${label} requires a text model qualified as ${target.family}/<id>; /model lists the available text models.`, kind: "bad_request", target }
   }
   if (!compatRoadAccounts.keyed(target.family)) {

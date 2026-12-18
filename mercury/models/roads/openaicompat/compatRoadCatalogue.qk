@@ -7,7 +7,7 @@ type Body = { parsed: json.Value, status: int, error: string }
 
 type Source = { kind: "live" | "pins" | "unread", count: int, tally: int, fetchedAtMs: int }
 
-type Row = { id: string, displayName: string, observedAt: string, contextWindow?: int, listedLive: bool }
+type Row = { id: string, displayName: string, observedAt: string, contextWindow?: int, listedLive: bool, free?: bool }
 
 type Rows = { rows: Row[], source: Source }
 
@@ -92,7 +92,7 @@ function ordered(a: string, b: string): int {
   return a < b ? -1 : a > b ? 1 : 0
 }
 
-type Live = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int }
+type Live = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int, displayName?: string, free?: bool, other?: bool }
 
 type Pin = { id: string, contextWindow?: int, outputMax?: int }
 
@@ -113,17 +113,25 @@ function fetchLive(lane: string): Listed uses files, shell, network, secrets {
   if (got.error != "") {
     return { models: [], tally: 0, error: got.error, status: got.status }
   }
-  const data = wirecore.at(got.parsed, "data")
+  const bare = road.bareList ?? false
+  const parsed = got.parsed
+  let data: json.Value = wirecore.at(parsed, "data")
+  if (bare && parsed != null && parsed.kind == "list") {
+    data = parsed
+  }
   if (data == null || data.kind != "list") {
-    return { models: [], tally: 0, error: `${label} models endpoint returned no data array`, status: got.status }
+    return { models: [], tally: 0, error: bare ? `${label} models endpoint returned neither a model array nor a data array` : `${label} models endpoint returned no data array`, status: got.status }
   }
   let seen: string[] = []
   let read: Live[] = []
   let tally = 0
   for (const raw of data.list) {
     const model = road.decode(raw)
-    if (model == null) {
+    if (model == null || (model.other ?? false)) {
       tally += 1
+      continue
+    }
+    if (model.id == "") {
       continue
     }
     if (seen.includes(model.id.toLowerCase())) {

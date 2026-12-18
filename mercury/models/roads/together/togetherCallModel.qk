@@ -1,0 +1,39 @@
+function buildTogetherExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("stream_options", compatWire.includeUsage())
+  extras.set("prompt_cache_key", cacheDomain.mintConversationCacheKey(args.conversationKey))
+  if (togetherPins.togetherThinkingDial(args.wireModel) == "toggle") {
+    let reasoning: Map<string, json.Value> = new Map()
+    reasoning.set("enabled", args.thinkingEnabled)
+    extras.set("reasoning", reasoning)
+  }
+  const output = args.maxOutputTokensOverride
+  if (output != null) {
+    extras.set("max_tokens", output)
+  }
+  return extras
+}
+
+function togetherAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null, account: string): compatChatCallModel.Verdict {
+  const wire = compatRoadCatalogue.listedModel("together", snapshot, asked)?.id ?? asked
+  const lastError = snapshot?.lastError ?? ""
+  const refused = lastError.includes("refused the credential")
+  const kind = refused ? "auth" : "bad_request"
+  let live: string[] = []
+  for (const row of snapshot?.models ?? []) {
+    live.push(row.id.toLowerCase())
+  }
+  if (compatChatCallModel.empty(snapshot)) {
+    return { refusal: catalogueBody.EMPTY_CATALOGUE, kind, model: wire }
+  }
+  if (refused) {
+    return { refusal: `${lastError} \u{2014} /logins together replaces the key.`, kind, model: wire }
+  }
+  if (wire == "") {
+    return { refusal: `'together/' names no model inside the together/ namespace \u{2014} /model lists the live Together AI rows.`, kind, model: wire }
+  }
+  if (live.length > 0 && !live.includes(wire.toLowerCase())) {
+    return { refusal: catalogueAdmission.modelNotOfferedByCatalogue(wire, account, live), kind, model: wire }
+  }
+  return { refusal: "", kind: "", model: wire }
+}
