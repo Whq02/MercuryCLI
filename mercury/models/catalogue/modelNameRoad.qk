@@ -36,7 +36,20 @@ function entriesOnRoadOf(typed: string): modelNameMatcher.ModelNameEntry[] {
   return entries.filter(entry => (route.pick(entry.id)?.family ?? "") == road.family)
 }
 
-function matchReachableModelName(typed: string): modelNameMatcher.ModelNameMatch | null {
+function isIdShapedModelWord(word: string): bool {
+  const lowered = word.toLowerCase()
+  if (lowered == "" || !"abcdefghijklmnopqrstuvwxyz0123456789".includes(lowered[0])) {
+    return false
+  }
+  for (let i = 1; i < lowered.length; i += 1) {
+    if (!"abcdefghijklmnopqrstuvwxyz0123456789._:/-".includes(lowered[i])) {
+      return false
+    }
+  }
+  return lowered.includes("-") || lowered.includes(".") || lowered.includes("/")
+}
+
+function matchReachableModelName(typed: string, unlistedIds: "ask" | "pass"): modelNameMatcher.ModelNameMatch | null {
   const lowered = typed.trim().toLowerCase()
   if (lowered == "" || modelAliases.isModelAlias(lowered) || isModelFamilyWord(lowered) || CLASS_WORDS.includes(lowered)) {
     return null
@@ -55,6 +68,9 @@ function matchReachableModelName(typed: string): modelNameMatcher.ModelNameMatch
   }
   if (window != "" && matched.kind == "match") {
     return { kind: "match", typed: matched.typed, id: `${matched.id}${window}`, said: `${typed.trim()} \u{2192} ${matched.id}${window}` }
+  }
+  if (matched.kind == "none" && unlistedIds == "pass" && isIdShapedModelWord(bare)) {
+    return null
   }
   return matched
 }
