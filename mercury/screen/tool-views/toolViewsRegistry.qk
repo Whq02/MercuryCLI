@@ -14,6 +14,10 @@ function userFacingName(name: string, input: json.Value): string {
   return toolMeta.userFacingName(name, input)
 }
 
+function userFacingNameBackgroundColor(theme: themeTheme.Theme, name: string, input: json.Value): int | null {
+  return name == "Crewmate" ? toolViewsCrewmate.userFacingNameBackgroundColor(theme, input) : null
+}
+
 function renderToolUseTag(name: string, input: json.Value, sessionModel: string): string {
   return name == "Crewmate" ? toolViewsCrewmate.renderToolUseTag(input, sessionModel) : ""
 }

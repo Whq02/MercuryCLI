@@ -711,3 +711,5 @@ src/screen/widgets/navigable-panes/views.tsx -> mercury/screen/widgets/navigable
 src/screen/widgets/useNavigablePanes.ts -> mercury/screen/widgets/useNavigablePanes.qk
 src/screen/widgets/useOpenEventGate.ts -> not needed: a pane opened by a key never sees that key
 src/screen/widgets/signInPageLook.ts -> mercury/screen/widgets/signInPageLook.qk
+src/screen/tool-views/crewmate.tsx -> mercury/screen/tool-views/toolViewsCrewmate.qk (the nested progress rows, In progress…, +N more tool uses and the running group header are not needed: no crewmate progress reaches today's screen, which reads the transcript where progress is not kept, and a crewmate group forms only of settled calls)
+src/screen/tool-views/kit/crewmateProgressRows.ts -> not needed: it feeds only the nested progress rows today's screen never receives
