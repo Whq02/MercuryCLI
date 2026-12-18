@@ -146,7 +146,7 @@ function walkable(root: bashParser.TsNode): bashParser.TsNode {
   return root.type == "ERROR" ? { ...root, type: "program" } : root
 }
 
-function push(mut r: Reading, command: reading.ReadCommand): int uses random {
+function push(mut r: Reading, command: reading.ReadCommand): int uses files, shell, random {
   r.commands.push(command)
   const index = r.commands.length - 1
   if (command.stages.length > 0) {
@@ -220,7 +220,7 @@ function expand(mut r: Reading, command: reading.ReadCommand, index: int) {
   }
 }
 
-function follow(mut r: Reading, command: reading.ReadCommand) {
+function follow(mut r: Reading, command: reading.ReadCommand) uses files, shell {
   const move = layers.moveOf(command.argv, command.dialect)
   if (move == null) {
     return
@@ -283,7 +283,7 @@ function defineText(mut r: Reading, name: string, source: string, from: int) {
   noteMover(r, name, from)
 }
 
-function leave(mut r: Reading, command: reading.ReadCommand, given: scripts.Pending[]) uses random {
+function leave(mut r: Reading, command: reading.ReadCommand, given: scripts.Pending[]) uses files, shell, random {
   if (command.background) {
     return
   }
@@ -318,7 +318,7 @@ function leave(mut r: Reading, command: reading.ReadCommand, given: scripts.Pend
   }
 }
 
-function runJob(mut r: Reading, job: Job) uses random {
+function runJob(mut r: Reading, job: Job) uses files, shell, random {
   switch (job.kind) {
     case "posix": {
       let walk = totalPosix.newWalk(job.source)
@@ -335,7 +335,7 @@ function runJob(mut r: Reading, job: Job) uses random {
   }
 }
 
-function walked(mut r: Reading, job: Job) uses random {
+function walked(mut r: Reading, job: Job) uses files, shell, random {
   if (r.depth >= LEAVE_DEPTH_CAP) {
     return
   }
@@ -370,7 +370,7 @@ function pendingFrame(parent: reading.ReadCommand, script: scripts.Pending): Fra
   return { background: parent.background, stages: parent.stages, body: script.body ?? parent.body, line: parent.line, dialect: script.dialect, around: null, gates: null, maybes: null, substituted: false, cmd: script.cmd == true }
 }
 
-function readInto(mut r: Reading, text: string, frame: Frame, depth: int, parsed: bool) uses random {
+function readInto(mut r: Reading, text: string, frame: Frame, depth: int, parsed: bool) uses files, shell, random {
   r.scriptsRead += 1
   if (depth > SCRIPT_DEPTH_CAP || r.scriptsRead > SCRIPT_COUNT_CAP) {
     markUnread(r, "it nests more scripts than are read", text)
@@ -426,7 +426,7 @@ function readInto(mut r: Reading, text: string, frame: Frame, depth: int, parsed
   }
 }
 
-function followed(first: Reading, text: string, dialect: reading.ShellDialect, parsed: bool): Reading uses random {
+function followed(first: Reading, text: string, dialect: reading.ShellDialect, parsed: bool): Reading uses files, shell, random {
   let again = newReading(first.world)
   if (parsed) {
     again.roots = first.roots
@@ -440,7 +440,7 @@ function shellRead(r: Reading): reading.ShellRead {
   return { commands: r.commands, pipelineSizes: r.pipelineSizes, exported: r.exported, homes: r.scope.get("HOME") ?? [], unread: r.unread }
 }
 
-function readShellCommands(text: string, dialect: reading.ShellDialect, world: reading.ReadWorld): reading.ShellRead uses random {
+function readShellCommands(text: string, dialect: reading.ShellDialect, world: reading.ReadWorld): reading.ShellRead uses files, shell, random {
   let r = newReading(world)
   readInto(r, text, frameOf(dialect, null), 0, true)
   if (r.moved) {
@@ -449,7 +449,7 @@ function readShellCommands(text: string, dialect: reading.ShellDialect, world: r
   return shellRead(r)
 }
 
-function readShellCommandsFromText(text: string, dialect: reading.ShellDialect, world: reading.ReadWorld, why: string): reading.ShellRead uses random {
+function readShellCommandsFromText(text: string, dialect: reading.ShellDialect, world: reading.ReadWorld, why: string): reading.ShellRead uses files, shell, random {
   let r = newReading(world)
   markUnread(r, why, text)
   readInto(r, text, frameOf(dialect, null), 0, false)

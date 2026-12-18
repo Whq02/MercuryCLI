@@ -504,7 +504,7 @@ function wordFollows(text: string, wordEnd: int, end: int): bool {
   return wordEnd == end || isSpace(text, wordEnd)
 }
 
-function walk(mut t: Walk, mut r: total.Reading, frame: total.Frame) uses random {
+function walk(mut t: Walk, mut r: total.Reading, frame: total.Frame) uses files, shell, random {
   if (t.depth > MAX_NEST) {
     return
   }
@@ -518,7 +518,7 @@ function walk(mut t: Walk, mut r: total.Reading, frame: total.Frame) uses random
   walkBlock(t, r, textReader.foldContinuations(textReader.dropHeredocBodies(t.source), "posix"), frame)
 }
 
-function walkNested(mut t: Walk, mut r: total.Reading, text: string, frame: total.Frame) uses random {
+function walkNested(mut t: Walk, mut r: total.Reading, text: string, frame: total.Frame) uses files, shell, random {
   if (t.depth >= MAX_NEST || text.trim() == "") {
     return
   }
@@ -527,13 +527,13 @@ function walkNested(mut t: Walk, mut r: total.Reading, text: string, frame: tota
   t.left = inner.left
 }
 
-function isolatedNested(mut t: Walk, mut r: total.Reading, text: string, frame: total.Frame) uses random {
+function isolatedNested(mut t: Walk, mut r: total.Reading, text: string, frame: total.Frame) uses files, shell, random {
   const spot = total.spotOf(r)
   walkNested(t, r, text, frame)
   total.backTo(r, spot)
 }
 
-function walkBlock(mut t: Walk, mut r: total.Reading, text: string, frame: total.Frame) uses random {
+function walkBlock(mut t: Walk, mut r: total.Reading, text: string, frame: total.Frame) uses files, shell, random {
   let at = 0
   let line = frame.line
   let lineAt = 0
@@ -612,7 +612,7 @@ function walkBlock(mut t: Walk, mut r: total.Reading, text: string, frame: total
   }
 }
 
-function walkUnit(mut t: Walk, mut r: total.Reading, text: string, start: int, end: int, frame: total.Frame, mut caseStack: CaseState[], mut loopStack: LoopStage[]) uses random {
+function walkUnit(mut t: Walk, mut r: total.Reading, text: string, start: int, end: int, frame: total.Frame, mut caseStack: CaseState[], mut loopStack: LoopStage[]) uses files, shell, random {
   let s = skipSpaces(text, start, end)
   while (s < end && textReader.commentStart(text, s)) {
     while (s < end && text[s] != "\n") {
@@ -743,7 +743,7 @@ function blankWord(next: int): TokenWord {
   return { next, values: [""], inner: [], raw: "", quoted: false, procSub: false }
 }
 
-function walkStage(mut t: Walk, mut r: total.Reading, text: string, start: int, end: int, frame: total.Frame) uses random {
+function walkStage(mut t: Walk, mut r: total.Reading, text: string, start: int, end: int, frame: total.Frame) uses files, shell, random {
   let s = skipSpaces(text, start, end)
   while (s < end) {
     if (text[s] == "!" && (s + 1 == end || isSpace(text, s + 1))) {
@@ -959,7 +959,7 @@ function walkStage(mut t: Walk, mut r: total.Reading, text: string, start: int, 
   }
 }
 
-function readTailRedirects(mut t: Walk, mut r: total.Reading, text: string, start: int, end: int, frame: total.Frame, mut redirects: reading.ReadRedirect[], mut inputInner: int[]): Tail uses random {
+function readTailRedirects(mut t: Walk, mut r: total.Reading, text: string, start: int, end: int, frame: total.Frame, mut redirects: reading.ReadRedirect[], mut inputInner: int[]): Tail uses files, shell, random {
   let at = start
   let input: string | null = null
   while (at < end) {
@@ -1019,7 +1019,7 @@ function unescapeSet(raw: string, set: string): string {
   return out
 }
 
-function scanSubstitutions(mut t: Walk, mut r: total.Reading, text: string, start: int, end: int, frame: total.Frame, heredoc: bool): int[] uses random {
+function scanSubstitutions(mut t: Walk, mut r: total.Reading, text: string, start: int, end: int, frame: total.Frame, heredoc: bool): int[] uses files, shell, random {
   let inner: int[] = []
   let quote = ""
   let i = start
@@ -1076,7 +1076,7 @@ function scanSubstitutions(mut t: Walk, mut r: total.Reading, text: string, star
   return inner
 }
 
-function runSubstitution(mut t: Walk, mut r: total.Reading, script: string, frame: total.Frame, processSub: bool): totalPosix.Words uses random {
+function runSubstitution(mut t: Walk, mut r: total.Reading, script: string, frame: total.Frame, processSub: bool): totalPosix.Words uses files, shell, random {
   const before = r.commands.length
   isolatedNested(t, r, script, { ...frame, substituted: true })
   let inner: int[] = []
@@ -1102,7 +1102,7 @@ function bracedName(body: string): string | null {
   return SPECIAL_NAMES.includes(first) ? first : null
 }
 
-function expandVar(mut t: Walk, mut r: total.Reading, raw: string, braced: bool, frame: total.Frame): totalPosix.Words uses random {
+function expandVar(mut t: Walk, mut r: total.Reading, raw: string, braced: bool, frame: total.Frame): totalPosix.Words uses files, shell, random {
   let inner: int[] = []
   let name: string | null = null
   if (braced) {
@@ -1133,7 +1133,7 @@ function expandVar(mut t: Walk, mut r: total.Reading, raw: string, braced: bool,
   return { values: [raw], inner }
 }
 
-function readDoubleQuoted(mut t: Walk, mut r: total.Reading, text: string, openAt: int, end: int, frame: total.Frame): Quoted uses random {
+function readDoubleQuoted(mut t: Walk, mut r: total.Reading, text: string, openAt: int, end: int, frame: total.Frame): Quoted uses files, shell, random {
   let values = [""]
   let inner: int[] = []
   let lit = ""
@@ -1226,7 +1226,7 @@ function readDoubleQuoted(mut t: Walk, mut r: total.Reading, text: string, openA
   return { next: end, values, inner }
 }
 
-function readWord(mut t: Walk, mut r: total.Reading, text: string, start: int, end: int, frame: total.Frame): TokenWord uses random {
+function readWord(mut t: Walk, mut r: total.Reading, text: string, start: int, end: int, frame: total.Frame): TokenWord uses files, shell, random {
   if ((charAt(text, start) == "<" || charAt(text, start) == ">") && charAt(text, start + 1) == "(") {
     const close = findMatching(text, start + 1, end, "(", ")", t)
     if (close > start) {
@@ -1371,7 +1371,7 @@ function readWord(mut t: Walk, mut r: total.Reading, text: string, start: int, e
   return { next: i, values, inner, raw: text.slice(start, i), quoted, procSub: false }
 }
 
-function skipCaseHeader(mut t: Walk, mut r: total.Reading, text: string, start: int, end: int): int uses random {
+function skipCaseHeader(mut t: Walk, mut r: total.Reading, text: string, start: int, end: int): int uses files, shell, random {
   let at = skipSpaces(text, start + 4, end)
   if (at >= end) {
     return -1
@@ -1384,7 +1384,7 @@ function skipCaseHeader(mut t: Walk, mut r: total.Reading, text: string, start: 
   return -1
 }
 
-function readListValues(mut t: Walk, mut r: total.Reading, text: string, frame: total.Frame): string[] uses random {
+function readListValues(mut t: Walk, mut r: total.Reading, text: string, frame: total.Frame): string[] uses files, shell, random {
   let out: string[] = []
   let at = 0
   while (at < text.length) {

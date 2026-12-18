@@ -216,26 +216,26 @@ function lineOf(w: Walk, node: bashParser.TsNode, frame: total.Frame): int {
   return line
 }
 
-function children(mut w: Walk, mut r: total.Reading, parent: bashParser.TsNode, frame: total.Frame) uses random {
+function children(mut w: Walk, mut r: total.Reading, parent: bashParser.TsNode, frame: total.Frame) uses files, shell, random {
   for (let i = 0; i < parent.children.length; i += 1) {
     const background = i + 1 < parent.children.length && parent.children[i + 1].type == "&"
     visit(w, r, parent.children[i], background && !frame.background ? { ...frame, background: true } : frame)
   }
 }
 
-function isolatedChildren(mut w: Walk, mut r: total.Reading, parent: bashParser.TsNode, frame: total.Frame) uses random {
+function isolatedChildren(mut w: Walk, mut r: total.Reading, parent: bashParser.TsNode, frame: total.Frame) uses files, shell, random {
   const spot = total.spotOf(r)
   children(w, r, parent, frame)
   total.backTo(r, spot)
 }
 
-function isolatedVisit(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame) uses random {
+function isolatedVisit(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame) uses files, shell, random {
   const spot = total.spotOf(r)
   visit(w, r, node, frame)
   total.backTo(r, spot)
 }
 
-function buried(mut r: total.Reading, node: bashParser.TsNode, line: int, frame: total.Frame, quoted: bool, text: string): int[] uses random {
+function buried(mut r: total.Reading, node: bashParser.TsNode, line: int, frame: total.Frame, quoted: bool, text: string): int[] uses files, shell, random {
   const found = scripts.buriedScripts(text, quoted)
   if (found.length == 0) {
     return []
@@ -247,7 +247,7 @@ function buried(mut r: total.Reading, node: bashParser.TsNode, line: int, frame:
   return [at]
 }
 
-function visit(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame) uses random {
+function visit(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame) uses files, shell, random {
   const key = nodeKey(node)
   const late = w.late.get(key)
   if (late != null && !late.done) {
@@ -270,7 +270,7 @@ function valueChild(node: bashParser.TsNode): bashParser.TsNode[] {
   return []
 }
 
-function assignment(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame): Assigned | null uses random {
+function assignment(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame): Assigned | null uses files, shell, random {
   const nameNode = exactWords.childOfKind(node, "variable_name")
   const value = valueChild(node)
   const values = value.length == 0 ? [""] : word(w, r, value[0], frame).values
@@ -281,7 +281,7 @@ function assignment(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, 
   return { name: nameNode.text, values }
 }
 
-function loop(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame) uses random {
+function loop(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame) uses files, shell, random {
   const nameNode = exactWords.childOfKind(node, "variable_name")
   let items: string[] = []
   for (const child of node.children) {
@@ -326,7 +326,7 @@ function userPrintedBy(r: total.Reading, inner: int[]): string | null {
   return flags == "-u" || flags == "-ru" || flags == "-ur" ? r.world.uid : null
 }
 
-function redirect(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame, mut redirects: reading.ReadRedirect[], mut inputInner: int[]) uses random {
+function redirect(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame, mut redirects: reading.ReadRedirect[], mut inputInner: int[]) uses files, shell, random {
   let op = ""
   for (const child of node.children) {
     if (child.type == "file_descriptor") {
@@ -349,7 +349,7 @@ function redirect(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, fr
   }
 }
 
-function command(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame, redirects: reading.ReadRedirect[], input: string | null, inputInner: int[]): int uses random {
+function command(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame, redirects: reading.ReadRedirect[], input: string | null, inputInner: int[]): int uses files, shell, random {
   let words: Words[] = []
   let written: string[] = []
   let env: reading.EnvVar[] = []
@@ -428,7 +428,7 @@ function emptyAt(r: total.Reading, node: bashParser.TsNode, line: int, frame: to
   return { argv: [], env: [], redirects, text: node.text, line, cwd: r.cwd, background: frame.background, stages, input, inner: [], inputInner, body: frame.body, dialect: frame.dialect, around: frame.around, gates: null, maybes: null, substituted: false, called: null, handed: null }
 }
 
-function redirected(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, outer: total.Frame) uses random {
+function redirected(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, outer: total.Frame) uses files, shell, random {
   const frame = outer.around == null ? { ...outer, around: node.text } : outer
   let redirects: reading.ReadRedirect[] = []
   let inputInner: int[] = []
@@ -551,7 +551,7 @@ function redirected(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, 
   }
 }
 
-function pipelineOf(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, outer: total.Frame) uses random {
+function pipelineOf(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, outer: total.Frame) uses files, shell, random {
   const frame = outer.around == null ? { ...outer, around: node.text } : outer
   const members = node.children.filter(child => child.type != "|" && child.type != "|&")
   r.pipelineSizes.push(members.length)
@@ -613,7 +613,7 @@ function firstIndexOf(node: bashParser.TsNode, kind: string): int {
   return -1
 }
 
-function posixNode(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame) uses random {
+function posixNode(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame) uses files, shell, random {
   switch (node.type) {
     case "command":
       command(w, r, node, frame, [], null, [])
@@ -728,7 +728,7 @@ function tildePlus(text: string): bool {
   return text.startsWith("~+") && (text.length == 2 || text[2] == "/")
 }
 
-function word(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame): Words uses random {
+function word(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame): Words uses files, shell, random {
   switch (node.type) {
     case "word": {
       const text = unescapeBackslashes(node.text)
@@ -806,7 +806,7 @@ function word(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame:
   }
 }
 
-function within(mut w: Walk, mut r: total.Reading, part: bashParser.TsNode, frame: total.Frame, mut inner: int[]) uses random {
+function within(mut w: Walk, mut r: total.Reading, part: bashParser.TsNode, frame: total.Frame, mut inner: int[]) uses files, shell, random {
   for (const child of part.children) {
     if (child.type == "regex") {
       inner = inner.concat(buried(r, child, lineOf(w, child, frame), frame, true, child.text))
@@ -832,7 +832,7 @@ function markCovered(w: Walk, part: bashParser.TsNode, mut covered: Span[]) {
   }
 }
 
-function variable(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame): Words uses random {
+function variable(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame): Words uses files, shell, random {
   const nameNode = exactWords.childOfKind(node, "variable_name") ?? exactWords.childOfKind(node, "special_variable_name")
   let inner: int[] = []
   within(w, r, node, frame, inner)
@@ -875,7 +875,7 @@ function variable(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, fr
   return { values: [node.text], inner }
 }
 
-function expandWord(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame): ExpandedWord[] uses random {
+function expandWord(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, frame: total.Frame): ExpandedWord[] uses files, shell, random {
   if (node.type != "concatenation" || !hasBraceListCandidate(node)) {
     const part = word(w, r, node, frame)
     return [{ values: part.values, written: node.text, inner: part.inner }]

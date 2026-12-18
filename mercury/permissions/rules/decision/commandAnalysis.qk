@@ -1,7 +1,7 @@
 const SHELL_C_MAX_DEPTH = 4
 const SHELL_C_SHELLS = ["sh", "bash", "/bin/sh", "/bin/bash", "/usr/bin/sh", "/usr/bin/bash"]
 
-function readCommand(text: string, dialect: reading.ShellDialect, world: reading.ReadWorld): reading.CommandReading uses random {
+function readCommand(text: string, dialect: reading.ShellDialect, world: reading.ReadWorld): reading.CommandReading uses files, shell, random {
   const read = total.readShellCommands(text, dialect, world)
   const exact: reading.ParseForSecurityResult = dialect == "posix" ? bashAst.parseForSecurity(text) : { kind: "parse-unavailable" }
   return { read, text, dialect, exact }

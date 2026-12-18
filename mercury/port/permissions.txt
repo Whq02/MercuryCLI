@@ -84,3 +84,4 @@ src/permissions/cards/FallbackPermissionRequest.tsx -> mercury/permissions/cards
 src/permissions/cards/bash/ShellPermissionRequest.tsx -> mercury/permissions/cards/PermissionRequest.qk (the suggestion and edited-prefix options, the reason line, the destructive warning, ctrl+e explain and ctrl+d debug wait on permissions/rules' decision door)
 src/permissions/cards/bash/shellAskOptions.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded: Yes and No; the suggestion options wait as above)
 src/permissions/cards/ConsentBodyText.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded; ctrl+f expand not wired)
+src/permissions/rules/shell-protected-paths/credentialWrite.ts -> mercury/permissions/rules/shell-protected-paths/credentialWrite.qk

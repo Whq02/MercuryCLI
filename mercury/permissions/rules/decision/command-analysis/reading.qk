@@ -51,7 +51,7 @@ type ReadWorld = {
   user: string | null,
   uid: string | null,
   windows: bool,
-  folderOf: ((word: string) => string | null) | null,
+  folderOf: ((word: string) => string | null uses files, shell) | null,
   returnsTo: string | null,
 }
 
