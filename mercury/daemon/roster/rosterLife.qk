@@ -3,12 +3,13 @@ function keepChildStderr(short: string, generation: int, text: string) uses scre
   roster.noteStderr(short, generation, text)
 }
 
-function completeIntentionalStop(short: string) uses files, shell, clock, screen {
+function completeIntentionalStop(short: string) uses files, shell, screen, network, clock, random, secrets {
   if (!rosterSpawn.concourse(short)) {
     return
   }
   try {
     stop.completeRequestedStop(short)
+    park.completeFencedRetirement(short)
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     screen.error(`[daemon] ${short}: the stop was not stamped on its session record, which still reads stopping: ${e.words}`)
   }

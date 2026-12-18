@@ -47,7 +47,7 @@ src/daemon/run/owner.ts -> mercury/daemon/run/owner.qk (NotYet inside: ownership
 src/daemon/roster/roster.ts -> mercury/daemon/roster/roster.qk
 src/daemon/roster/types.ts -> mercury/daemon/roster/rosterTypes.qk
 src/daemon/roster/spawn.ts -> mercury/daemon/roster/rosterSpawn.qk
-src/daemon/roster/life.ts -> mercury/daemon/roster/rosterLife.qk (NotYet inside: a parked seat's fenced retirement completing at exit waits on concourse-workers/park)
+src/daemon/roster/life.ts -> mercury/daemon/roster/rosterLife.qk
 src/daemon/roster/end.ts -> mercury/daemon/roster/rosterEnd.qk
 src/daemon/roster/retarget.ts -> mercury/daemon/roster/retarget.qk
 src/daemon/roster/longLivedRespawn.ts -> mercury/daemon/roster/longLivedRespawn.qk
@@ -87,7 +87,7 @@ src/daemon/concourse-workers/admission.ts -> mercury/daemon/concourse-workers/co
 src/daemon/runner/boot/catalogueModels.ts -> mercury/daemon/runner/boot/catalogueModels.qk (missing: each entry's effort levels and adaptive thinking)
 src/daemon/concourse-workers/concourseLifecycle.ts -> mercury/daemon/concourse-workers/concourseLifecycle.qk
 src/daemon/concourse-workers/settle.ts -> mercury/daemon/concourse-workers/settle.qk (NotYet inside: reaping a settled session's worktree)
-src/daemon/concourse-workers/park.ts -> mercury/daemon/concourse-workers/park.qk (missing: completing a fenced retirement at a runner's exit, a requested park retired through the fence, ending runners left without a host)
+src/daemon/concourse-workers/park.ts -> mercury/daemon/concourse-workers/park.qk (missing: a requested park retired through the fence, ending runners left without a host)
 src/daemon/concourse-workers/collisions.ts -> mercury/daemon/concourse-workers/collisions.qk
 src/daemon/concourse-workers/workerRecon.ts -> mercury/daemon/concourse-workers/workerRecon.qk
 src/daemon/concourse-workers/concourseWorkers.ts -> not needed: a file of re-exports
