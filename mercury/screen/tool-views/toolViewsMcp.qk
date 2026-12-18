@@ -14,14 +14,11 @@ function mcpNameOf(name: string): McpName | null {
 }
 
 function userFacingName(found: McpName): string {
-  return found.tool == "authenticate" ? `${found.server} authenticate (MCP)` : `${found.server} - ${found.tool} (MCP)`
+  return found.tool == "authenticate" ? `mcp__${found.server}__authenticate` : `${found.server} - ${found.tool} (MCP)`
 }
 
 function renderToolUseMessage(found: McpName, input: json.Value): string {
-  if (found.tool == "authenticate") {
-    return `authenticate the ${found.server} MCP server`
-  }
-  if (input == null || input.kind != "map") {
+  if (found.tool == "authenticate" || input == null || input.kind != "map") {
     return ""
   }
   let entries: string[] = []

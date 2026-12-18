@@ -23,15 +23,18 @@ function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.The
   if (output == null && call.name == "TaskStop") {
     output = toolViewsRegistry.parsed(part.text)
   }
+  const mcp = toolViewsMcp.mcpNameOf(call.name)
+  if (mcp != null && mcp.tool == "authenticate") {
+    return []
+  }
   if (!toolViewsRegistry.hasResultView(call.name)) {
     return part.text.trim() == "" ? [] : OutputLine.OutputLine(part.text, verbose, -1, width)
   }
   if (call.name == "Crewmate") {
     return toolViewsCrewmate.renderToolResultMessage(theme, input, output, verbose, isTranscriptMode, width)
   }
-  if (call.name == "Copyedit" || toolViewsMcp.mcpNameOf(call.name) != null) {
-    const mcp = toolViewsMcp.mcpNameOf(call.name)
-    return mcp != null && mcp.tool == "authenticate" ? [] : toolViewsMcp.renderToolResultMessage(tok, output, part.text, part.blocks ?? [], input, verbose || isTranscriptMode, width)
+  if (call.name == "Copyedit" || mcp != null) {
+    return toolViewsMcp.renderToolResultMessage(tok, output, part.text, part.blocks ?? [], input, verbose || isTranscriptMode, width)
   }
   if (call.name == "ResumeCrewmate") {
     return toolViewsResumeCrewmate.renderToolResultMessage(output ?? toolViewsRegistry.parsed(part.text), part.text, width)
