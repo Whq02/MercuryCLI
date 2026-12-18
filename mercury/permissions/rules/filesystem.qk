@@ -1,0 +1,35 @@
+const PROJECT_TEMP_NAME_BOUND = 48
+
+function joinWithSep(base: string, name: string): string uses files {
+  const sep = files.system() == "windows" ? "\\" : "/"
+  return base.endsWith(sep) ? `${base}${name}` : `${base}${sep}${name}`
+}
+
+function ensureTrailingSep(path: string): string uses files {
+  const sep = files.system() == "windows" ? "\\" : "/"
+  return path.endsWith(sep) ? path : `${path}${sep}`
+}
+
+function boundedProjectTempName(sanitized: string, shortHash: string, bound: int): string uses files {
+  if (files.system() != "windows" || sanitized.length <= bound) {
+    return sanitized
+  }
+  return `${sanitized.slice(sanitized.length - (bound - 9))}-${shortHash}`
+}
+
+function projectTempName(cwd: string): string uses files {
+  return boundedProjectTempName(sessionStoragePortable.sanitizePath(cwd), sessionStoragePortable.shortProjectHash(cwd), PROJECT_TEMP_NAME_BOUND)
+}
+
+function getProjectTempDir(): string uses files, shell {
+  return ensureTrailingSep(joinWithSep(mercuryTempDir.getMercuryTempDir(), projectTempName(filesCwd.getOriginalCwd())))
+}
+
+function getScratchpadDir(agentId: string | null): string uses files, shell, random {
+  const dir = joinWithSep(joinWithSep(getProjectTempDir(), processState.getSessionId()), "scratchpad")
+  return agentId == null ? dir : joinWithSep(dir, agentId)
+}
+
+function scratchpadDirFor(cwd: string, sessionId: string): string uses files, shell {
+  return joinWithSep(joinWithSep(ensureTrailingSep(joinWithSep(mercuryTempDir.getMercuryTempDir(), projectTempName(cwd))), sessionId), "scratchpad")
+}

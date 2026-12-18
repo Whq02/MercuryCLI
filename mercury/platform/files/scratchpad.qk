@@ -1,0 +1,65 @@
+const OWNERS_SEGMENT = "scratchpad-owners"
+
+type ScratchpadOwner = { home: string, dir: string, pid: int }
+
+let ownerRecordedFor = ""
+
+function scratchpadOwnersDir(): string uses files, shell {
+  return filesystem.joinWithSep(mercuryTempDir.getMercuryTempDir(), OWNERS_SEGMENT)
+}
+
+function scratchpadOwnerRecord(scratchpadDir: string): string uses files, shell {
+  const digest = shash256.digest(scratchpadDir.bytes())
+  const hex = "0123456789abcdef"
+  let name = ""
+  for (let i = 0; i < 12; i += 1) {
+    name += hex[digest[i] >> 4]
+    name += hex[digest[i] & 15]
+  }
+  return filesystem.joinWithSep(scratchpadOwnersDir(), `${name}.json`)
+}
+
+door function recorded(): string {
+  return ownerRecordedFor
+}
+
+door function noteRecorded(dir: string) {
+  ownerRecordedFor = dir
+}
+
+function makeFolders(path: string) uses files {
+  const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  const parent = paths.dirname(style, path)
+  if (parent != path && parent != "") {
+    try {
+      files.stat(parent)
+    } catch (e: NotFound) {
+      makeFolders(parent)
+    } catch (e: Denied) {
+    }
+  }
+  try {
+    files.mkdir(path)
+  } catch (e: NotFound | Denied) {
+  }
+}
+
+function writeOwnerRecord(scratchpadDir: string) uses files, shell {
+  makeFolders(scratchpadOwnersDir())
+  const owner: ScratchpadOwner = { home: settings.home() ?? "", dir: scratchpadDir, pid: shell.self() }
+  try {
+    files.write(scratchpadOwnerRecord(scratchpadDir), json.stringify(owner))
+  } catch (e: NotFound | Denied) {
+  }
+}
+
+function ensureScratchpadDir(agentId: string | null): string uses files, shell, random {
+  const dir = filesystem.getScratchpadDir(agentId)
+  makeFolders(dir)
+  const session = filesystem.getScratchpadDir(null)
+  if (recorded() != session) {
+    noteRecorded(session)
+    writeOwnerRecord(session)
+  }
+  return dir
+}

@@ -17,8 +17,15 @@ function modelCurrencySection(): string {
   return `${prompts.MODEL_CURRENCY_NOTE} ${prompts.PROVIDER_SKILL_PRECEDENCE}`
 }
 
-function environmentLines(): string[] uses files, shell, clock {
+function scratchpadLineFor(agentId: string | null): string uses files, shell, random {
+  return prompts.scratchpadPromptLine(scratchpad.ensureScratchpadDir(agentId), agentId == null ? "session" : "crewmate")
+}
+
+function environmentLines(agentId: string | null, withScratchpad: bool): string[] uses files, shell, clock, random {
   let lines: string[] = []
+  if (withScratchpad) {
+    lines.push(scratchpadLineFor(agentId))
+  }
   lines.push(`Platform: ${platformName()}`)
   lines.push(`Shell: ${shellRecord.shellLineWords()}`)
   lines.push(`OS Version: ${words.platformKernelLine()}`)
@@ -26,7 +33,7 @@ function environmentLines(): string[] uses files, shell, clock {
 }
 
 function buildEnvBlock(modelId: string, agentId: string | null): string uses files, shell, random, clock {
-  const env = prompts.envBlock([`Working directory: ${filesCwd.getCwd(agentId ?? "")}`, ...environmentLines()])
+  const env = prompts.envBlock([`Working directory: ${filesCwd.getCwd(agentId ?? "")}`, ...environmentLines(agentId, true)])
   const cutoff = factsCapabilities.getModelKnowledgeCutoff(modelId)
   return cutoff == null ? env : `${env}\n\n${prompts.knowledgeCutoffLine(cutoff)}`
 }
@@ -40,7 +47,7 @@ function computeSimpleEnvInfo(modelId: string): string uses files, shell, random
   if (routeLaw.declaredRouteOf(modelId) == "local") {
     items.push(prompts.localFilesItem(filesCwd.getOriginalCwd()))
   }
-  for (const line of environmentLines()) {
+  for (const line of environmentLines(null, false)) {
     items.push(line)
   }
   const cutoff = factsCapabilities.getModelKnowledgeCutoff(modelId)
@@ -113,7 +120,8 @@ function getSystemPrompt(toolNames: string[], model: string, entryPage: string |
     { name: "harness_map", cacheClass: "product", text: harnessMap.getHarnessMapSection() },
     { name: "env_info_simple", cacheClass: "project", text: computeSimpleEnvInfo(model) },
     { name: "runtime_posture", cacheClass: "project", text: runtimePosture.getRuntimePostureSection() },
-    { name: "entry_page", cacheClass: "session", text: entryPage }
+    { name: "entry_page", cacheClass: "session", text: entryPage },
+    { name: "scratchpad", cacheClass: "session", text: scratchpadLineFor(null) }
   ]
   let specs: systemPromptComposer.ComposerDynamicSpec[] = []
   let resolved: systemPromptComposer.ComposerResolved[] = []

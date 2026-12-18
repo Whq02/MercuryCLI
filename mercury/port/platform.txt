@@ -112,3 +112,4 @@ src/platform/config/trust.ts -> mercury/platform/config/trust.qk
 src/platform/git/gitignore.ts -> mercury/platform/git/gitignore.qk
 src/platform/git/gitExe.ts -> mercury/platform/git/gitExe.qk
 src/platform/logs/slowOperations.ts -> mercury/platform/logs/slowOperations.qk
+src/platform/files/mercuryTempDir.ts -> mercury/platform/files/mercuryTempDir.qk
