@@ -89,6 +89,12 @@ function link(h: int, existing: int, path: int): int {
   return retrying(0x250109, HERE, existing, HERE, path)
 }
 
+function runnable(h: int, path: int): int {
+  const facts = rt_heap.alloc(h, 256)
+  const described = syscall(DESCRIBE, HERE, path, 0, KIND_ONLY, facts, 0)
+  return rt_heap.freed(h, facts, described < 0 ? described : load8(facts + 29) >> 4 != 8 ? -13 : retrying(ACCESS, HERE, path, 1, 0))
+}
+
 function permission(h: int, path: int): int {
   const allowed = retrying(ACCESS, HERE, path, 2, 0)
   if (allowed == -2) {
@@ -654,6 +660,12 @@ function start(h: int, command: int, env: int, confined: int): int {
   if (guard < 0) {
     return guard
   }
+  const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
+  const parts = confined >> 48 & 0x7fff
+  const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
+  if (found < 0) {
+    return found
+  }
   const process = rt_heap.alloc(h, 64)
   store(process + 48, -1)
   store(process + 56, 0)
@@ -661,14 +673,16 @@ function start(h: int, command: int, env: int, confined: int): int {
   if (plan < 0) {
     return plan
   }
-  const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
-  const words = rt_heap.alloc(h, 80)
+  const words = rt_heap.alloc(h, 80 + 8 * (parts + 1))
   syscall(ACTION, 17, words, 0, 8, 0, 0)
   store(words, 0x68732f6e69622f)
   store(words + 8, 0x632d)
   store(words + 16, words)
   store(words + 24, words + 8)
   store(words + 32, command)
+  if (parts > 0) {
+    rt_heldprocess.vector(words + 80, command, parts)
+  }
   const tty = (confined & 4) != 0
   const feed = tty ? terminal(h, process, confined >> 16 & 0xffff, confined >> 32 & 0xffff) : pipe(h, process + 40, 32)
   syscall(CONTROL, load(process + 40), 4, 0x800, 0, 0, 0)
@@ -701,7 +715,7 @@ function start(h: int, command: int, env: int, confined: int): int {
       syscall(SIGNAL_MASK, 2, words + 72, 0, 8, 0, 0)
     }
     if (load(words + 64) == 0) {
-      store(words + 64, syscall(EXECUTE, words, words + 16, vars, 0, 0, 0))
+      store(words + 64, syscall(EXECUTE, parts > 0 ? found : words, parts > 0 ? words + 80 : words + 16, vars, 0, 0, 0))
     }
     syscall(EXIT, 127, 0, 0, 0, 0, 0)
   }
@@ -1459,9 +1473,13 @@ function signalled(h: int): int {
   return got == 128 ? load(cell + 8) & 0xffffffff : 0
 }
 
-function detach(h: int, command: int, env: int): int {
+function detach(h: int, command: int, env: int, parts: int): int {
   const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
-  const words = rt_heap.alloc(h, 96)
+  const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
+  if (found < 0) {
+    return found
+  }
+  const words = rt_heap.alloc(h, 96 + 8 * (parts + 1))
   const sink = high(retrying(OPEN, HERE, literal("/dev/null") + layout.TEXT, 0x80002, 0))
   if (sink < 0) {
     return sink
@@ -1475,6 +1493,9 @@ function detach(h: int, command: int, env: int): int {
   store(words + 64, 0)
   store(words + 72, 0)
   store(words + 80, 0)
+  if (parts > 0) {
+    rt_heldprocess.vector(words + 96, command, parts)
+  }
   const first = syscall(CLONE, VFORK, 0, 0, 0, 0, 0)
   if (first == 0) {
     syscall(SESSION, 0, 0, 0, 0, 0, 0)
@@ -1485,7 +1506,7 @@ function detach(h: int, command: int, env: int): int {
       syscall(MOVE, sink, 2, 0, 0, 0, 0)
       syscall(CLOSE_ALL, 3, 0x7fffffff, 0, 0, 0, 0)
       syscall(SIGNAL_MASK, 2, words + 80, 0, 8, 0, 0)
-      store(words + 64, syscall(EXECUTE, words, words + 16, vars, 0, 0, 0))
+      store(words + 64, syscall(EXECUTE, parts > 0 ? found : words, parts > 0 ? words + 96 : words + 16, vars, 0, 0, 0))
       syscall(EXIT, 127, 0, 0, 0, 0, 0)
     }
     store(words + 72, second)

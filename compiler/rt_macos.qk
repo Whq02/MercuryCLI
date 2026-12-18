@@ -57,6 +57,12 @@ function link(h: int, existing: int, path: int): int {
   return linux(retry(9, existing, path, 0))
 }
 
+function runnable(h: int, path: int): int {
+  const facts = rt_heap.alloc(h, 144)
+  const found = linux(retry(338, path, facts, 0))
+  return rt_heap.freed(h, facts, found < 0 ? found : (load(facts + 4) & 0xf000) != 0x8000 ? -13 : linux(retry(33, path, 1, 0)))
+}
+
 function permission(h: int, path: int): int {
   const allowed = linux(retry(33, path, 2, 0))
   if (allowed == -2) {
@@ -616,7 +622,14 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool): in
     return profile
   }
   const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
-  const cell = rt_heap.alloc(h, 176)
+  const parts = confined >> 48 & 0x7fff
+  const cell = rt_heap.alloc(h, 184 + 8 * (parts + 10))
+  const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
+  store(cell + 176, found > 0 && found != command ? found : 0)
+  store(cell + 120, 0)
+  if (found < 0) {
+    return launched(h, cell, env, vars, profile, found)
+  }
   syscall(46, 20, cell, 0, 0, 0, 0)
   const tty = (confined & 4) != 0
   const feed = tty ? terminal(h, confined >> 16 & 0xffff, confined >> 32 & 0xffff) : pair(h)
@@ -632,7 +645,14 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool): in
     return launched(h, cell, env, vars, profile, keep)
   }
   store(cell, 1)
-  if (direct && profile == 0) {
+  const argv = parts == 0 ? cell + 80 : cell + 184
+  if (parts > 0 && profile == 0) {
+    rt_heldprocess.vector(argv, command, parts)
+  } else if (parts > 0) {
+    launcher(h, cell, profile, found, keep >> 32, true)
+    rt_bytes.copy(argv, cell + 80, 72)
+    rt_heldprocess.vector(argv + 72, command, parts)
+  } else if (direct && profile == 0) {
     store(cell + 80, command)
     store(cell + 88, 0)
   } else if (profile == 0) {
@@ -644,7 +664,7 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool): in
     store(cell + 96, command)
     store(cell + 104, 0)
   } else {
-    launcher(h, cell, profile, command, keep >> 32)
+    launcher(h, cell, profile, command, keep >> 32, false)
   }
   const me = syscall(20, 0, 0, 0, 0, 0, 0)
   const pid = syscall(2, 0, 0, 0, 0, 0, 0)
@@ -667,7 +687,7 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool): in
     unheed(h)
     store(cell + 160, enroll(guard, cell + 168))
     if (load(cell + 160) == 0) {
-      store(cell + 160, syscall(59, profile != 0 ? cell + 48 : direct ? command : cell + 16, cell + 80, vars, 0, 0, 0))
+      store(cell + 160, syscall(59, profile != 0 ? cell + 48 : parts > 0 ? found : direct ? command : cell + 16, argv, vars, 0, 0, 0))
     }
     syscall(4, report >> 32, cell + 160, 8, 0, 0, 0)
     syscall(1, 127, 0, 0, 0, 0, 0)
@@ -709,6 +729,9 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool): in
 }
 
 function launched(h: int, cell: int, env: int, vars: int, profile: int, value: int): int {
+  if (load(cell + 176) != 0) {
+    rt_heap.free(h, load(cell + 176))
+  }
   if (profile != 0) {
     const script = load(cell + 120)
     if (script != 0) {
@@ -722,11 +745,11 @@ function launched(h: int, cell: int, env: int, vars: int, profile: int, value: i
   return rt_heap.freed(h, cell, value)
 }
 
-function launcher(h: int, cell: int, profile: int, command: int, keeper: int) {
-  const script = literal("set -m; ( ( exec 0</dev/null 1>/dev/null 2>&1; read -u$2 x; /bin/sh -c 'echo $PPID' | read me; n=0; while (( n < 100 )); do k=0; /bin/ps -A -o stat=,pid= | while read s p; do [[ $s == Z* ]] || (( p == me || p == 0 )) || { kill -9 $p && (( k++ )); }; done; (( k == 0 )) && break; (( n++ )); done ) & ); fd=$2; exec {fd}<&-; typeset +i SHLVL; SHLVL=$((SHLVL-1)); exec /bin/sh -c \"$1\"")
-  const text = rt_text.make(h, load(script + layout.LENGTH))
-  put(text + layout.TEXT, 0, script)
-  store8(text + layout.TEXT + load(script + layout.LENGTH), 0)
+function launcher(h: int, cell: int, profile: int, command: int, keeper: int, listed: bool) {
+  const script = literal("set -m; ( ( exec 0</dev/null 1>/dev/null 2>&1; read -u$2 x; /bin/sh -c 'echo $PPID' | read me; n=0; while (( n < 100 )); do k=0; /bin/ps -A -o stat=,pid= | while read s p; do [[ $s == Z* ]] || (( p == me || p == 0 )) || { kill -9 $p && (( k++ )); }; done; (( k == 0 )) && break; (( n++ )); done ) & ); fd=$2; exec {fd}<&-; typeset +i SHLVL; SHLVL=$((SHLVL-1)); ")
+  const last = listed ? literal("p=$1; a=$3; shift 3; exec -a \"$a\" \"$p\" \"$@\"") : literal("exec /bin/sh -c \"$1\"")
+  const text = rt_text.make(h, load(script + layout.LENGTH) + load(last + layout.LENGTH))
+  store8(text + layout.TEXT + put(text + layout.TEXT, put(text + layout.TEXT, 0, script), last), 0)
   store(cell + 16, 0x68736b2f6e69622f)
   store(cell + 24, 0)
   store(cell + 32, 0x632d)
@@ -1396,9 +1419,14 @@ function unheed(h: int) {
   }
 }
 
-function detach(h: int, command: int, env: int): int {
+function detach(h: int, command: int, env: int, parts: int): int {
   const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
-  const cell = rt_heap.alloc(h, 96)
+  const cell = rt_heap.alloc(h, 96 + 8 * (parts + 1))
+  const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
+  store(cell + 72, found > 0 && found != command ? found : 0)
+  if (found < 0) {
+    return detached(h, cell, env, vars, found)
+  }
   const report = pair(h)
   if (report < 0) {
     return detached(h, cell, env, vars, report)
@@ -1414,6 +1442,9 @@ function detach(h: int, command: int, env: int): int {
   store(cell + 24, cell + 8)
   store(cell + 32, command)
   store(cell + 40, 0)
+  if (parts > 0) {
+    rt_heldprocess.vector(cell + 96, command, parts)
+  }
   const me = syscall(20, 0, 0, 0, 0, 0, 0)
   const first = syscall(2, 0, 0, 0, 0, 0, 0)
   if (syscall(20, 0, 0, 0, 0, 0, 0) != me) {
@@ -1436,7 +1467,7 @@ function detach(h: int, command: int, env: int): int {
     syscall(92, 3, 2, 1, 0, 0, 0)
     shed(h, 4)
     unheed(h)
-    store(cell + 48, linux(syscall(59, cell, cell + 16, vars, 0, 0, 0)))
+    store(cell + 48, linux(syscall(59, parts > 0 ? found : cell, parts > 0 ? cell + 96 : cell + 16, vars, 0, 0, 0)))
     write(3, cell + 48, 8)
     syscall(1, 127, 0, 0, 0, 0, 0)
   }
@@ -1455,6 +1486,9 @@ function detach(h: int, command: int, env: int): int {
 }
 
 function detached(h: int, cell: int, env: int, vars: int, value: int): int {
+  if (load(cell + 72) != 0) {
+    rt_heap.free(h, load(cell + 72))
+  }
   if (env != 0) {
     rt_args.spent(h, env, vars)
   }

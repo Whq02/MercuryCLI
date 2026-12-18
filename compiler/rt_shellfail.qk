@@ -1,5 +1,5 @@
 function starting(word: int, command: string): int fails shell.NotStarted {
-  fail shell.NotStarted { command, code: -word }
+  fail shell.NotStarted { command: command.startsWith("\0") ? command.slice(1, command.length).split("\0").join(" ") : command, code: -word }
 }
 
 function waiting(word: int, fd: int): int fails shell.Closed {

@@ -310,7 +310,7 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     overloads.refuse(t, b, id, op, [takes, longer])
     return typekey.id(t, b, row.gives)
   }
-  expressions.infer(t, b, s, args[0], typekey.id(t, b, row.takes[0]))
+  command(t, b, s, id, row)
   if (args.length == 2) {
     const value = keys == " env " ? -1 : entry(t, args[1], LIMITS)
     const vars = row.env ? entry(t, args[1], " env ") : -1
@@ -356,6 +356,33 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     }
   }
   return typekey.id(t, b, row.gives)
+}
+
+function command(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, row: layout.Door) {
+  const arg = t.nodes[id].kids[1]
+  const kind = t.nodes[arg].tag
+  const wanted = typekey.id(t, b, row.takes[0])
+  const fn = row.env ? bindings.found(b, "shell.listed") : -1
+  if (fn < 0 || kind != tag.LIST_LIT && kind != tag.NAME && kind != tag.MEMBER && kind != tag.INDEX && kind != tag.CALL) {
+    expressions.infer(t, b, s, arg, wanted)
+    return
+  }
+  const parts = typekey.list(t, typekey.STRING)
+  const actual = expressions.infer(t, b, s, arg, kind == tag.LIST_LIT ? parts : 0)
+  if (actual != parts) {
+    expressions.fit(t, b, arg, actual, wanted)
+    return
+  }
+  const tok = t.nodes[arg].tok
+  const call = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "listed", tok, [ast.add(t, tag.NAME, "shell", tok, t.emptyKids)]), arg])
+  let kids = t.nodes[id].kids
+  kids[1] = call
+  t.nodes[id].kids = kids
+  bindings.note(t, b)
+  t.nodes[call].target = t.nodes[fn].target
+  t.nodes[call].ref = fn
+  t.nodes[call].ty = typekey.STRING
+  b.needed.push(call)
 }
 
 function named(mut t: schema.Tree, id: int): int {
