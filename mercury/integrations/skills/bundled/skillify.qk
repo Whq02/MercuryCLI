@@ -1,0 +1,45 @@
+const MESSAGE_SEPARATOR = "\n---\n"
+
+function skill(): loadSkillsDir.Skill {
+  let made = bundledSkills.blank("skillify", prompts.SKILLIFY_SKILL_DESCRIPTION)
+  made.argumentHint = "[what process to capture]"
+  made.disableModelInvocation = true
+  made.allowedTools = ["Read", "Write", "Edit", "Glob", "Grep", "AskUserQuestion", "Bash(mkdir *)"]
+  return made
+}
+
+function getSessionMemoryContent(): string fails bundledSkills.NotYet {
+  fail bundledSkills.NotYet { asked: "sessions/session-memory/extractionState.getSessionMemoryContent" }
+}
+
+function collectUserMessages(history: dialog.Turn[]): string {
+  let texts: string[] = []
+  for (const turn of history) {
+    if (turn.role != "user") {
+      continue
+    }
+    let words: string[] = []
+    for (const part of turn.parts) {
+      if (part.kind == "text") {
+        words.push(part.text)
+      }
+    }
+    const text = words.join("\n")
+    if (text.trim() != "") {
+      texts.push(text)
+    }
+  }
+  return texts.join(MESSAGE_SEPARATOR)
+}
+
+function prompt(args: string, history: dialog.Turn[]): string {
+  const memory = getSessionMemoryContent() catch {
+    return prompts.skillifyPrompt(args.trim(), prompts.SKILLIFY_NO_MEMORY, userTexts(history), projectConfig.MERCURY_PROJECT_DIR)
+  }
+  return prompts.skillifyPrompt(args.trim(), memory, userTexts(history), projectConfig.MERCURY_PROJECT_DIR)
+}
+
+function userTexts(history: dialog.Turn[]): string {
+  const collected = collectUserMessages(history)
+  return collected != "" ? collected : prompts.SKILLIFY_NO_MESSAGES
+}

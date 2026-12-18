@@ -1,0 +1,41 @@
+const HOOKS_ONLY_MARKER = "[hooks-only]"
+
+function skill(): loadSkillsDir.Skill {
+  let made = bundledSkills.blank("update-config", prompts.UPDATE_CONFIG_SKILL_DESCRIPTION)
+  made.argumentHint = "<the change: allow X \u{b7} set X=Y \u{b7} enable server Y \u{b7} whenever X do Y>"
+  made.allowedTools = ["Read"]
+  return made
+}
+
+function configHomeWords(): string uses files {
+  return files.system() == "windows" ? "%LOCALAPPDATA%\\Quicksilver" : "~/.quicksilver"
+}
+
+function hooksDocumentation(): string {
+  let rows: string[] = []
+  for (const row of contract.HOOK_EVENT_TABLE) {
+    const match = row.match == "" ? "none" : row.values.length == 0 ? row.match : `${row.match} (${row.values.join(", ")})`
+    const answers = row.answers.length == 0 ? prompts.HOOK_ANSWERS_NOTHING : row.answers.join(", ")
+    const kinds = row.kinds.length == contract.HOOK_KINDS.length ? "" : ` \u{2014} ${row.kinds.join("/")} only`
+    rows.push(prompts.hookEventDocRow(row.event, row.moment, match, answers, kinds))
+  }
+  return prompts.hooksDocumentation(rows.join("\n"))
+}
+
+function prompt(args: string): string uses files {
+  const trimmed = args.trim()
+  const flow = prompts.hookConstructionFlow(projectConfig.MERCURY_PROJECT_DIR)
+  if (trimmed.startsWith(HOOKS_ONLY_MARKER)) {
+    const rest = trimmed.slice(HOOKS_ONLY_MARKER.length).trim()
+    let sections = [hooksDocumentation(), flow]
+    if (rest != "") {
+      sections.push(prompts.updateConfigTask(rest))
+    }
+    return sections.join("\n\n")
+  }
+  let sections = [prompts.updateConfigFullPrompt(configHomeWords(), projectConfig.MERCURY_PROJECT_DIR, hooksDocumentation(), flow), prompts.generatedSettingsSchemaSection(json.stringify(schemaOutput.settingsSchemaInputTree()))]
+  if (trimmed != "") {
+    sections.push(prompts.updateConfigUserRequest(trimmed))
+  }
+  return sections.join("\n\n")
+}

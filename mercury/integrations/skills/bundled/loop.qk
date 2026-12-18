@@ -1,0 +1,110 @@
+const DEFAULT_INTERVAL = "10m"
+
+type LoopCadence = { cron: string, spoken: string, typed: string, rounded: bool }
+
+const INTERVAL_TOKEN_RE = regex.compile("^\\d+\\s*[smhd]$", "i")
+const EVERY_CLAUSE_RE = regex.compile("^every\\s+\\d+\\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$", "i")
+const LEADING_INTERVAL_RE = regex.compile("^\\d+\\s*[smhd]\\s+\\S", "i")
+const TRAILING_EVERY_RE = regex.compile("\\s+every\\s+\\d+\\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\\s*$", "i")
+const SHORT_INTERVAL_RE = regex.compile("^(\\d+)\\s*([smhd])$", "i")
+const EVERY_INTERVAL_RE = regex.compile("^every\\s+(\\d+)\\s*([a-z]+)$", "i")
+
+function skill(): loadSkillsDir.Skill uses shell {
+  let made = bundledSkills.blank("loop", loopFire.isDynamicLoopEnabled() ? prompts.LOOP_DESCRIPTION_DYNAMIC : prompts.LOOP_DESCRIPTION_FIXED)
+  made.aliases = ["proactive"]
+  made.argumentHint = loopFire.isLoopDefaultPromptEnabled() ? "[interval] [prompt or /slash-command]" : "[interval] <prompt or /slash-command>"
+  return made
+}
+
+function unitOf(word: string): string {
+  return match (word.toLowerCase()) {
+    "s" | "sec" | "secs" | "second" | "seconds" => "s",
+    "m" | "min" | "mins" | "minute" | "minutes" => "m",
+    "h" | "hr" | "hrs" | "hour" | "hours" => "h",
+    "d" | "day" | "days" => "d",
+    _ => "",
+  }
+}
+
+function nearestDivisor(n: int, whole: int): int {
+  let best = 1
+  for (let candidate = 1; candidate <= whole; candidate += 1) {
+    const gap = candidate > n ? candidate - n : n - candidate
+    const bestGap = best > n ? best - n : n - best
+    if (whole % candidate == 0 && gap < bestGap) {
+      best = candidate
+    }
+  }
+  return best
+}
+
+function cadenceForInterval(input: string): LoopCadence | null {
+  const text = input.trim()
+  let found = regex.find(SHORT_INTERVAL_RE, text, 0)
+  if (found == null) {
+    found = regex.find(EVERY_INTERVAL_RE, text, 0)
+  }
+  if (found == null) {
+    return null
+  }
+  const count = int(regex.group(found, text, 1) ?? "") ?? 0
+  const unit = unitOf(regex.group(found, text, 2) ?? "")
+  if (unit == "" || count <= 0) {
+    return null
+  }
+  const typed = `${count}${unit}`
+  if (unit == "d") {
+    return { cron: `0 0 */${count} * *`, spoken: count == 1 ? "every day at midnight" : `every ${count} days at midnight`, typed, rounded: false }
+  }
+  const minutes = unit == "s" ? math.max(1, (count + 59) / 60) : unit == "m" ? count : count * 60
+  if (minutes < 60) {
+    const every = nearestDivisor(minutes, 60)
+    return { cron: every == 1 ? "* * * * *" : `*/${every} * * * *`, spoken: every == 1 ? "every minute" : `every ${every} minutes`, typed, rounded: unit == "s" || every != count }
+  }
+  const hours = nearestDivisor(math.max(1, (minutes + 30) / 60), 24)
+  return { cron: `0 */${hours} * * *`, spoken: hours == 1 ? "every hour" : `every ${hours} hours`, typed, rounded: unit == "s" || hours * 60 != minutes }
+}
+
+function defaultPromptBody(dynamic: bool, cadence: LoopCadence): string uses files, shell {
+  const loopFile = loopFire.readLoopFileFrom(filesCwd.getOriginalCwd())
+  let heading = prompts.LOOP_AUTONOMOUS_HEADING
+  let body = ""
+  let sentinel = ""
+  if (loopFile != null) {
+    heading = prompts.loopFileHeading(loopFile.path)
+    body = loopFile.content
+    sentinel = dynamic ? loopFire.LOOP_FILE_DYNAMIC_SENTINEL : loopFire.LOOP_FILE_SENTINEL
+  } else {
+    body = loopFire.getAutonomousLoopPreamble()
+    sentinel = dynamic ? loopFire.AUTONOMOUS_LOOP_DYNAMIC_SENTINEL : loopFire.AUTONOMOUS_LOOP_SENTINEL
+  }
+  const rules = prompts.loopSentinelRules(sentinel, loopFile != null)
+  if (dynamic) {
+    return prompts.loopDefaultDynamic(heading, body, rules, sentinel)
+  }
+  return prompts.loopDefaultFixed(heading, body, rules, prompts.loopClockLine(cadence.cron, cadence.spoken, cadence.typed, cadence.rounded), sentinel, loopFile != null)
+}
+
+function hasExplicitInterval(input: string): bool {
+  return regex.test(LEADING_INTERVAL_RE, input) || regex.test(TRAILING_EVERY_RE, input)
+}
+
+function loopPromptForInput(args: string): string uses files, shell {
+  const input = args.trim()
+  const isEmpty = input == ""
+  const isBareInterval = regex.test(INTERVAL_TOKEN_RE, input) || regex.test(EVERY_CLAUSE_RE, input)
+  const dynamic = loopFire.isDynamicLoopEnabled()
+  if ((isEmpty || isBareInterval) && loopFire.isLoopDefaultPromptEnabled()) {
+    const cadence = cadenceForInterval(isEmpty ? DEFAULT_INTERVAL : input)
+    if (cadence != null) {
+      return defaultPromptBody(isEmpty && dynamic, cadence)
+    }
+  }
+  if (isEmpty) {
+    return prompts.loopUsageText(dynamic)
+  }
+  if (!dynamic || hasExplicitInterval(input)) {
+    return prompts.loopFixedIntervalPrompt(input)
+  }
+  return prompts.loopDynamicPrompt(input)
+}

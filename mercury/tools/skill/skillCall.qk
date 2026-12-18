@@ -56,7 +56,7 @@ function unknownSkillMessage(name: string, skills: loadSkillsDir.Skill[]): strin
 
 function findCommand(name: string, skills: loadSkillsDir.Skill[]): loadSkillsDir.Skill | null {
   for (const skill of skills) {
-    if (skill.name == name || loadSkillsDir.userFacingName(skill) == name) {
+    if (skill.name == name || loadSkillsDir.userFacingName(skill) == name || skill.aliases.includes(name)) {
       return skill
     }
   }
@@ -104,6 +104,8 @@ function skillCall(given: json.Value, use: tool.Use): dialog.Part uses files, sh
     return tool.answer(use, prompts.skillLaunching(commandName))
   } catch (e: promptShellExecution.MalformedCommand) {
     fail tools.Refused { why: prompts.skillFailed(name, e.message) }
+  } catch (e: bundledSkills.NotYet) {
+    fail tools.Refused { why: prompts.skillFailed(name, `not built yet \u{2014} waits for ${e.asked}`) }
   } catch (e: Interrupted) {
     fail tools.Refused { why: prompts.skillInterrupted(name) }
   }

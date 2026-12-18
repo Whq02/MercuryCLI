@@ -8,10 +8,52 @@ function shapeOf(key: SettingKey): Map<string, json.Value> {
 }
 
 function settingsSchemaTree(): json.Value {
+  return stripped(rawSettingsSchemaTree(false))
+}
+
+function settingsSchemaInputTree(): json.Value {
+  return stripped(rawSettingsSchemaTree(true))
+}
+
+function inputMode(value: json.Value): json.Value {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "list") {
+    let items: json.Value[] = []
+    for (const item of value.list) {
+      items.push(inputMode(item))
+    }
+    return { kind: "list", list: items }
+  }
+  if (value.kind != "map") {
+    return value
+  }
+  const strict = value.map.get("x-strict")
+  const closed = value.map.get("additionalProperties")
+  const loosened = closed != null && closed.kind == "bool" && !closed.bool && !(strict != null && strict.kind == "bool" && strict.bool)
+  let out: Map<string, json.Value> = new Map()
+  for (const [k, v] of value.map) {
+    if (!(loosened && k == "additionalProperties")) {
+      out.set(k, inputMode(v))
+    }
+  }
+  const input = value.map.get("x-input")
+  if (input != null && input.kind == "map") {
+    for (const [k, v] of input.map) {
+      out.set(k, v)
+    }
+  }
+  return { kind: "map", map: out }
+}
+
+function rawSettingsSchemaTree(input: bool): json.Value {
   let nodes: Map<string, Map<string, json.Value>> = new Map()
   let order: string[] = []
   for (const key of settingsSchema.SETTINGS) {
-    nodes.set(key.path, shapeOf(key))
+    const shape = shapeOf(key)
+    const read = input ? inputMode({ kind: "map", map: shape }) : null
+    nodes.set(key.path, read != null && read.kind == "map" ? read.map : shape)
     order.push(key.path)
   }
   for (let i = order.length - 1; i >= 0; i -= 1) {
@@ -41,7 +83,7 @@ function settingsSchemaTree(): json.Value {
     nodes.set(parent, holder)
   }
   const root = nodes.get("") ?? new Map()
-  return stripped({ kind: "map", map: root })
+  return { kind: "map", map: root }
 }
 
 function stripped(value: json.Value): json.Value {
