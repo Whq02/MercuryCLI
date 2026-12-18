@@ -175,7 +175,8 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   if (problem != null) {
     const code = wirecore.number(problem, "code")
     const fault = code >= 400 ? wirefault.http(code, "", 0) : null
-    return [failed(state, fault == null ? wirecore.fault("protocol", "the provider reported an error without a status") : fault)]
+    const said = wirecore.text(problem, "message")
+    return [failed(state, fault == null ? wirecore.fault("protocol", "the provider reported an error without a status") : { ...fault, message: said == "" ? fault.message : `${fault.message} ${said}`, inStream: true, body: json.stringify(data) })]
   }
   if (state.response == "") {
     state.response = wirecore.text(data, "responseId")
