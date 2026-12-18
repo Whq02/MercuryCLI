@@ -23,7 +23,7 @@ function direct(line: string, mut request: dialog.Request, mut session: chat.Ses
     return 2
   }
   session.user += 1
-  const result = toolExecution.invoke(part, request.tools, `user ${session.user}`, allowed, target, request.model, "", request.history)
+  const result = toolExecution.invoke(part, request.tools, allowed, target, request.model, "", request.history)
   request.history.push({ role: "user", parts: [dialog.text(prompts.ranByUser(part.name, part.text, result.failed, result.text))] })
   if (result.failed) {
     chat.say(result.text)

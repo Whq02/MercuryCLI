@@ -11,16 +11,14 @@ door function confined(): bool {
   return confining
 }
 
-function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[]): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[]): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   let names: string[] = []
   for (const tool of offered) {
     names.push(tool.name)
   }
   if (!names.includes(part.name)) {
-    chat.told(seat, `> ${source}: unknown tool`)
     return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
   }
-  chat.told(seat, `> ${source}: ${part.name}`)
   try {
     return tools.invoke(part, seat, allowed, target, model, names, history)
   } catch (e: Interrupted) {
@@ -33,10 +31,9 @@ door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files,
     const input = BashTool.read(given)
     const check = ruleBook.command(input.command)
     if (check.refusal != "") {
-      chat.told(use.seat, visible(input.command))
       return dialog.result(use.id, check.refusal, true)
     }
-    const refusal = prompt(input.command, liveAllowed(use.allowed, use.seat) || check.granted, files.system(), use.seat)
+    const refusal = prompt(input.command, liveAllowed(use.allowed, use.seat) || check.granted, files.system())
     if (refusal != "") {
       return dialog.result(use.id, refusal, true)
     }
@@ -54,17 +51,15 @@ function liveAllowed(allowed: bool, seat: string): bool {
 }
 
 door function approve(command: string, allowed: bool): string uses screen {
-  return prompt(command, allowed, "", "")
+  return prompt(command, allowed, "")
 }
 
-door function prompt(command: string, allowed: bool, system: string, seat: string): string uses screen {
+door function prompt(command: string, allowed: bool, system: string): string uses screen {
   const shown = visible(command)
   if (allowed || always) {
-    chat.told(seat, shown)
     return ""
   }
   if (!screen.canAsk()) {
-    chat.told(seat, shown)
     return prompts.NO_TERMINAL
   }
   const away = chat.suspend()

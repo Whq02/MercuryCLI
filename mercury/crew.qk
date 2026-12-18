@@ -68,10 +68,6 @@ door function leadSelector(): string {
   return leading
 }
 
-function who(crew: Crew): string {
-  return crew.name == LEAD ? "model" : `crewmate ${crew.name}`
-}
-
 function launching(parts: dialog.Part[], crew: Crew) uses files, shell, screen, network, clock, random, secrets {
   if (crew.name != LEAD || parts.filter(part => part.kind == "call" && part.name == crewmate.CREWMATE_TOOL_NAME).length < 2) {
     return
