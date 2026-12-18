@@ -362,6 +362,14 @@ function plain(t: schema.Tree, b: schema.Table, ty: int): bool {
       pending.push(typekey.element(t, each))
     } else if (shape == typekey.MAP) {
       pending.push(typekey.value(t, each))
+    } else if (shape == typekey.NAMED && t.unions[each]) {
+      for (const key of syntax.members(t.types[each])) {
+        const member = typekey.find(t, key)
+        if (member < 0) {
+          return false
+        }
+        pending.push(member)
+      }
     } else if (shape == typekey.NAMED) {
       const decl = b.symbols.get(t.types[each])
       if (decl == null) {
@@ -395,6 +403,8 @@ function shown(t: schema.Tree, b: schema.Table, ty: int): schema.Piece {
     ilist.here(p, absent)
     ilist.data(p, "null")
     ilist.finish(p)
+  } else if (shape == typekey.NAMED && t.unions[t.plains[ty]]) {
+    failed(t, b, p, syntax.members(t.types[ty]))
   } else if (shape == typekey.NAMED) {
     dispatch(t, p, tagged.decls(t, b, t.types[ty]), 0, false, false)
   } else if (shape == typekey.STRING) {
@@ -405,6 +415,33 @@ function shown(t: schema.Tree, b: schema.Table, ty: int): schema.Piece {
     sequence(t, p, ty, shape)
   }
   return p
+}
+
+function failed(t: schema.Tree, b: schema.Table, mut p: schema.Piece, keys: string[]) {
+  for (let k = 0; k < keys.length; k += 1) {
+    const decl = bindings.found(b, keys[k])
+    const arms = ast.typeDeclArms(t, decl)
+    for (let a = 0; a < arms.length; a += 1) {
+      const next = ilist.label(p)
+      if (k + 1 < keys.length || a + 1 < arms.length) {
+        ilist.load(p, 0)
+        ilist.read(p)
+        ilist.shape(p, arms[a])
+        ilist.binary(p, "==")
+        ilist.zero(p, next)
+      }
+      if (t.nodes[arms[a]].kids.length == 0) {
+        ilist.data(p, t.nodes[decl].text)
+      } else {
+        ilist.data(p, t.nodes[decl].text + " ")
+        ilist.load(p, 0)
+        show(t, p, typekey.find(t, keys[k]))
+        joins.call(p, "tt")
+      }
+      ilist.finish(p)
+      ilist.here(p, next)
+    }
+  }
 }
 
 function sequence(t: schema.Tree, mut p: schema.Piece, ty: int, shape: int) {
