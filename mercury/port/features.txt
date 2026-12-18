@@ -31,7 +31,9 @@ Use his words for the name where he has used some. Add a line when a piece lands
 - the usage card · left rail · screen/settings/usage · not seen since his finding (bars not lined up)
 - the model picker · /model · commands/model/picker · equal (lane check)
 - /mcp · /mcp · commands/mcp · on main (be5f5349)
-- the approval card (`allow this?`) · a Bash command in default mode · permissions/cards · differs: no `ctrl+e explain`; don't ask again and the suggested prefix equal (c3347143); the file write, edit, fetch and other tailored cards are missing
+- the approval card (`allow this?`) · a Bash command in default mode · permissions/cards · differs: no `ctrl+e explain`; don't ask again and the suggested prefix equal (c3347143); the fetch, notebook, skill, git, browser and other tailored cards are missing
+- the file card (`Create file` / `Overwrite file` / `Edit file`) · Write or Edit in default mode · permissions/cards/file-dialog · equal for Write (1bdc70f4, eec92d3f); Edit not seen
+- the chat while a card waits (`waiting for your answer`) · any card · screen/messages · equal (eec92d3f)
 - the question card · a model calls AskUserQuestion · permissions/cards/ask-user-question · equal (3af16643, ea83448f: tabs, single and multi, typed Other, review, revise, submit, the answered rows, the model's answer text)
 
 ## Sessions, daemon, crew
