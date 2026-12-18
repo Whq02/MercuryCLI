@@ -1,5 +1,28 @@
-const ADAPTER: resourceContracts.ResourceAdapter = { kind: "mission", describe: prompts.RESOURCE_MISSION_DESCRIBE, resolve: (ref, _ctx) => waiting(ref) }
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "mission", describe: prompts.RESOURCE_MISSION_DESCRIBE, resolve: (ref, ctx) => resolved(ref, ctx) }
 
-function waiting(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult fails resourceContracts.NotYet {
-  fail resourceContracts.NotYet { asked: `${ref.canonical}: not built yet \u{2014} waits for sessions/mission/contracts and projection` }
+function resolved(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, clock, random, screen {
+  if (!missionContracts.missionEnabled()) {
+    return { state: "unavailable", resource: null, note: "MERCURY_MISSION is disabled" }
+  }
+  if (ref.id != "current" && ref.id != "") {
+    return { state: "absent", resource: null, note: "only mercury://mission/current exists" }
+  }
+  const view = missionProjection.gatherMissionView(ctx.engineModel)
+  if (view == null) {
+    return { state: "absent", resource: null, note: "no active mission \u{2014} no substantive run objective and no armed mission card" }
+  }
+  const whole = json.parse(json.stringify(view)) catch {
+    return { state: "unavailable", resource: null, note: "the mission view could not be written" }
+  }
+  if (ref.selectors.child == "record") {
+    return { state: "ok", resource: { ref: "mercury://mission/current?child=record", kind: "mission", title: `mission record ${view.missionId}`, summary: "the full typed MissionView composition record", mutable: true, structured: whole, text: jsonPretty.pretty(whole) }, note: "" }
+  }
+  const row = missionProjection.buildMissionRow(view)
+  const detail: string[] = row == null ? [] : row.detail
+  let structured: Map<string, json.Value> = new Map()
+  structured.set("missionId", view.missionId)
+  for (const key of ["goal", "policy", "outcome"]) {
+    structured.set(key, wirecore.at(whole, key))
+  }
+  return { state: "ok", resource: { ref: "mercury://mission/current", kind: "mission", title: `mission ${view.missionId}`, summary: row == null ? "mission view" : row.line, mutable: true, version: view.missionId, structured: entryCodec.value(structured), text: detail.join("\n"), children: [{ ref: "mercury://mission/current?child=record", title: "record", summary: "the full typed MissionView (JSON)" }] }, note: "" }
 }

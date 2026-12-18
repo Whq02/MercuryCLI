@@ -127,3 +127,10 @@ src/sessions/transcripts/retentionSweep.ts -> mercury/sessions/transcripts/reten
 src/sessions/notices/idleNudge.ts -> mercury/sessions/notices/idleNudge.qk (the runner's loop sleeps nextInMs between sweeps where today's re-arms a timer; crewmateWaitElapsed from engine/tasks/local-agent/crewmateWait.ts lives here until that file comes)
 src/sessions/auto-docs/magicDocs.ts -> not needed: today's initMagicDocs does nothing
 src/sessions/auto-docs/updatePrompt.ts -> not needed: only today's empty magicDocs names its prompt
+src/sessions/mission/contracts.ts -> mercury/sessions/mission/missionContracts.qk
+src/sessions/mission/projection.ts -> mercury/sessions/mission/missionProjection.qk (the session's model comes from the resource's context)
+src/sessions/mission/goal.ts -> mercury/sessions/mission/goal.qk
+src/sessions/mission/goalJudge.ts -> mercury/sessions/mission/goalJudge.qk
+src/sessions/mission/sentinel.ts -> mercury/sessions/mission/sentinel.qk
+src/sessions/mission/served.ts -> mercury/sessions/mission/served.qk
+src/sessions/mission-card/missionCard.ts -> mercury/sessions/mission-card/missionCard.qk

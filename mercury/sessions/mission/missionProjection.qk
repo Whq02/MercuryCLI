@@ -1,0 +1,109 @@
+const TERMINAL_RUN = ["completed", "cancelled", "failed"]
+
+type MissionInputs = {
+  workspace: string,
+  runObjective: string | null,
+  runLifecycle: string | null,
+  snapshot: projectIntelContracts.SnapshotRead | null,
+  memoryRefs: memoryRefs.MemoryRef[],
+  executions: missionContracts.MissionExecutionRef[],
+  evidenceDigest: string | null,
+  model: string | null,
+  card: missionContracts.MissionCardView | null,
+  now: int,
+}
+
+type MissionRow = { section: string, line: string, detail: string[], tone: "ok" | "warn" | "fail" | "neutral" | "accent" }
+
+function memoryOf(refs: memoryRefs.MemoryRef[]): missionContracts.MissionMemoryRef[] {
+  let out: missionContracts.MissionMemoryRef[] = []
+  for (const ref of refs.slice(0, missionContracts.MISSION_MEMORY_CAP)) {
+    out.push({ refId: ref.refId, status: `${ref.status}`, why: ref.why })
+  }
+  return out
+}
+
+function composeMissionView(inputs: MissionInputs): missionContracts.MissionView | null {
+  const objective = inputs.runObjective
+  const hasRunGoal = objective != null && objective.trim() != "" && inputs.runLifecycle != null && inputs.runLifecycle != "idle"
+  const card = inputs.card
+  const armedCard = card != null && card.state == "armed" ? card : null
+  if (!hasRunGoal && armedCard == null) {
+    return null
+  }
+  const goal: missionContracts.MissionGoal = hasRunGoal ? { source: "run-objective", text: objective } : { source: "mission-card", text: armedCard == null ? null : armedCard.goal }
+  const read = inputs.snapshot
+  const generation = read == null ? null : read.snapshot.generation
+  const fingerprint: missionContracts.MissionFingerprint = {
+    available: generation != null,
+    workspace: inputs.workspace,
+    treeDigest: generation == null ? null : generation.treeDigest,
+    headSha: generation == null ? null : generation.headSha,
+    branch: generation == null ? null : generation.branch,
+    changedCount: read == null ? 0 : read.snapshot.git.changed.length,
+    provenance: read == null ? null : read.from,
+  }
+  const lifecycle = inputs.runLifecycle ?? ""
+  let outcome: missionContracts.MissionOutcome | null = null
+  if (lifecycle == "completed" || lifecycle == "cancelled" || lifecycle == "failed") {
+    outcome = { state: lifecycle, at: inputs.now }
+  }
+  return {
+    schema: missionContracts.MISSION_SCHEMA,
+    missionId: `mv1-${hash.sha256Hex(`${inputs.workspace}|${goal.text ?? ""}`).slice(0, 16)}`,
+    workspace: inputs.workspace,
+    goal,
+    fingerprint,
+    card: inputs.card,
+    memory: memoryOf(inputs.memoryRefs),
+    policy: { model: inputs.model, source: "session-model" },
+    executions: inputs.executions.slice(0, missionContracts.MISSION_EXECUTION_CAP),
+    evidence: { treeDigest: inputs.evidenceDigest, available: inputs.evidenceDigest != null },
+    outcome,
+    generatedAtMs: inputs.now,
+  }
+}
+
+function gatherMissionView(model: string | null): missionContracts.MissionView | null uses files, shell, clock, random, screen {
+  if (!missionContracts.missionEnabled()) {
+    return null
+  }
+  const workspace = filesCwd.getCwd("")
+  const owner = resolveOwner.processMainOwner()
+  const run = runCoordinator.getRunSnapshot(owner)
+  const runObjective = run == null ? null : run.objective
+  const runLifecycle = run == null ? null : `${run.lifecycle}`
+  const snapshot = projectSnapshot.getProjectSnapshot(workspace, 30000)
+  const goalText = runObjective ?? ""
+  const memory: memoryRefs.MemoryRef[] = goalText == "" ? [] : memoryRefs.collectMemoryRefs(goalText, missionContracts.MISSION_MEMORY_CAP, null, null, [])
+  let executions: missionContracts.MissionExecutionRef[] = []
+  for (const record of executionPlane.listExecutions(owner, { liveOnly: true, limit: missionContracts.MISSION_EXECUTION_CAP })) {
+    executions.push({ kind: `${record.spec.kind}`, id: record.spec.id, state: `${record.state}` })
+  }
+  const evidenceDigest = verificationState.verifyEvidenceEnabled() ? verificationState.computeWorkingTreeDigest(workspace, false) : null
+  const record = missionCard.readMissionCard(processState.getSessionId())
+  const card: missionContracts.MissionCardView | null = record == null ? null : { sessionId: record.sessionId, goal: record.goal, state: record.state, nextStep: record.nextStep, iterations: record.iterations, updatedAt: record.updatedAt }
+  return composeMissionView({ workspace, runObjective, runLifecycle, snapshot, memoryRefs: memory, executions, evidenceDigest, model, card, now: clock.now() })
+}
+
+function buildMissionRow(view: missionContracts.MissionView | null): MissionRow | null {
+  if (view == null) {
+    return null
+  }
+  const line = `${view.policy.model ?? "the session model"} \u{b7} goal[${view.goal.source}]`
+  const fingerprint = view.fingerprint
+  let detail: string[] = [
+    `mission: ${view.missionId} \u{b7} goal[${view.goal.source}]: ${view.goal.text ?? "\u{2014}"}`,
+    `model: ${view.policy.model ?? "\u{2014}"} (the session model)`,
+    `fingerprint: ${fingerprint.available ? `${fingerprint.branch ?? "?"}@${fingerprint.headSha == null ? "?" : fingerprint.headSha.slice(0, 8)} \u{b7} ${fingerprint.changedCount} changed \u{b7} ${fingerprint.provenance ?? ""}` : "unavailable"}`,
+    `evidence: ${view.evidence.available ? `digest ${(view.evidence.treeDigest ?? "").slice(0, 12)}` : "unavailable"}`,
+  ]
+  for (const ref of view.memory) {
+    detail.push(`memory ${ref.refId} [${ref.status}] \u{2014} ${ref.why}`)
+  }
+  const outcome = view.outcome
+  if (outcome != null) {
+    detail.push(`outcome: ${outcome.state}`)
+  }
+  return { section: "MISSION", line, detail, tone: outcome != null ? "ok" : "accent" }
+}
