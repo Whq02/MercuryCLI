@@ -1,0 +1,240 @@
+const IMAGE_REF = regex.compile("^image:(\\d+)$", "")
+
+type AskedOption = { id?: string, label: string, description: string, preview?: string }
+
+type AskedQuestion = { id?: string, decisionId?: string, question: string, header: string, options: AskedOption[], multiSelect?: bool }
+
+type Presented = { sessionId: string, questions: interviewContracts.InterviewQuestion[] }
+
+type QuestionOut = { id: string, decisionId: string, question: string, header: string, options: interviewContracts.InterviewOption[], multiSelect: bool }
+
+type Annotation = { preview?: string, notes?: string }
+
+type UpdatedInput = { questions: QuestionOut[], answers: Map<string, string>, annotations?: Map<string, Annotation>, outcome: interviewContracts.InterviewOutcome }
+
+function encodeAnswerValue(value: interviewContracts.InterviewAnswerValue, question: interviewContracts.InterviewQuestion): string {
+  let labels: string[] = []
+  for (const id of value.optionIds) {
+    for (const o of question.options) {
+      if (o.id == id) {
+        labels.push(question.multiSelect ? json.stringify(o.label) : o.label)
+        break
+      }
+    }
+  }
+  const selected = question.multiSelect ? labels.join(", ") : labels.length > 0 ? labels[0] : ""
+  const free = jsSpace.trim(value.freeText ?? "")
+  if (free != "") {
+    return selected != "" ? `${selected} · ${free}` : free
+  }
+  return selected
+}
+
+function adoptQuestions(questions: AskedQuestion[]): interviewContracts.InterviewQuestion[] uses random {
+  let out: interviewContracts.InterviewQuestion[] = []
+  for (const q of questions) {
+    const id = q.id ?? interviewStore.mintInterviewId("iq")
+    let options: interviewContracts.InterviewOption[] = []
+    for (const o of q.options) {
+      let option: interviewContracts.InterviewOption = { id: o.id ?? interviewStore.mintInterviewId("io"), label: o.label, description: o.description }
+      const preview = o.preview
+      if (preview != null && preview != "") {
+        option = { ...option, preview }
+      }
+      options.push(option)
+    }
+    out.push({ id, decisionId: q.decisionId ?? `id_${id.slice(3)}`, text: q.question, header: q.header, multiSelect: q.multiSelect ?? false, options })
+  }
+  return out
+}
+
+function event(kind: interviewContracts.InterviewEventKind): interviewContracts.InterviewEvent uses clock, random {
+  return { kind, eventId: interviewStore.mintInterviewId("ie"), atMs: clock.now() }
+}
+
+function presentToolCall(questions: AskedQuestion[], toolUseId: string | null, mission: string | null): Presented uses files, shell, clock, random {
+  let live = interviewStore.interviewSnapshot()
+  if (!interviewContracts.isOpen(live)) {
+    let declared: string[] = []
+    for (const q of questions) {
+      const id = q.id
+      if (id != null) {
+        declared.push(id)
+      }
+      const decisionId = q.decisionId
+      if (decisionId != null) {
+        declared.push(decisionId)
+      }
+    }
+    if (interviewStore.adoptDurableSessionSync(toolUseId, declared)) {
+      live = interviewStore.interviewSnapshot()
+    }
+  }
+  const joinable = interviewContracts.isOpen(live)
+  let sessionId = live.sessionId ?? ""
+  if (!joinable) {
+    sessionId = interviewStore.openInterviewSession(mission ?? (questions.length > 0 ? questions[0].question : "interview"), null, toolUseId)
+  }
+  const discussing = live.discussing
+  if (joinable && live.phase == "discussing" && discussing != null) {
+    interviewStore.appendInterviewEvent({ ...event("discussion-returned"), questionId: discussing })
+  }
+  const sameCall = joinable && toolUseId != null && live.toolUseId == toolUseId
+  let presented: interviewContracts.InterviewQuestion[] = []
+  if (sameCall) {
+    for (const qid of live.questionOrder) {
+      const qs = live.questions.get(qid)
+      if (qs != null) {
+        presented.push(qs.question)
+      }
+    }
+  } else {
+    presented = adoptQuestions(questions)
+  }
+  interviewStore.appendInterviewEvent({ ...event("questions-presented"), round: interviewStore.interviewSnapshot().round + 1, questions: presented })
+  return { sessionId, questions: presented }
+}
+
+function draftAnswer(questionId: string, value: interviewContracts.InterviewAnswerValue) uses files, shell, clock, random {
+  interviewStore.appendInterviewEvent({ ...event("answer-drafted"), questionId, value })
+}
+
+function commitAnswer(questionId: string, value: interviewContracts.InterviewAnswerValue) uses files, shell, clock, random {
+  interviewStore.appendInterviewEvent({ ...event("answer-committed"), questionId, value })
+}
+
+function setNote(questionId: string, note: string) uses files, shell, clock, random {
+  interviewStore.appendInterviewEvent({ ...event("note-set"), questionId, note })
+}
+
+function navigateTo(target: string) uses files, shell, clock, random {
+  interviewStore.appendInterviewEvent({ ...event("navigated"), target })
+}
+
+function attachContext(ref: interviewContracts.InterviewContextRef, questionId: string | null) uses files, shell, clock, random {
+  let attached: interviewContracts.InterviewEvent = { ...event("context-attached"), ref }
+  if (questionId != null && questionId != "") {
+    attached = { ...attached, questionId }
+  }
+  interviewStore.appendInterviewEvent(attached)
+}
+
+function detachContext(refId: string) uses files, shell, clock, random {
+  interviewStore.appendInterviewEvent({ ...event("context-detached"), refId })
+}
+
+function imageRefNumericId(refId: string): int | null {
+  const found = regex.find(IMAGE_REF, refId, 0)
+  return found == null ? null : int(regex.group(found, refId, 1) ?? "")
+}
+
+function mediaOf(path: string): string {
+  const dot = path.lastIndexOf(".")
+  const ext = dot < 0 ? "png" : path.slice(dot + 1).toLowerCase()
+  switch (ext) {
+    case "jpg", "jpeg":
+      return "image/jpeg"
+    case "gif":
+      return "image/gif"
+    case "webp":
+      return "image/webp"
+  }
+  return "image/png"
+}
+
+function buildContextBlocks(state: interviewContracts.InterviewSessionState, pasteHome: string): dialog.Block[] uses files, shell, random {
+  let blocks: dialog.Block[] = []
+  for (const ref of state.context) {
+    const scopeQid = state.contextScope.get(ref.refId)
+    let scope = "interview"
+    if (scopeQid != null) {
+      const qs = state.questions.get(scopeQid)
+      scope = qs == null ? scopeQid : qs.question.decisionId
+    }
+    if (ref.kind == "image") {
+      const id = imageRefNumericId(ref.refId)
+      const path = id == null ? null : imageStore.getStoredImagePath(id)
+      if (path == null) {
+        continue
+      }
+      let bytes = ""
+      try {
+        bytes = files.read(path)
+      } catch (e: files.NotFound | files.Denied) {
+        continue
+      }
+      const media = mediaOf(path)
+      const fitted = imageResizer.maybeResizeAndDownsampleImageBuffer(bytes, bytes.length, media.slice(6), { model: null, imagesInRequest: 0, role: "input" }) catch {
+        continue
+      }
+      blocks.push({ kind: "image", media: fitted.mediaType, data: wirebase64.encode(fitted.buffer.bytes()) })
+    } else if (ref.kind == "large-paste") {
+      const hashed = ref.refId.startsWith("paste:") ? ref.refId.slice(6) : ref.refId
+      const body = pasteStore.retrievePastedText(pasteHome, hashed)
+      if (body == null) {
+        continue
+      }
+      blocks.push({ kind: "text", text: `<interview-context ref="${ref.refId}" decision="${scope}">\n${body}\n</interview-context>` })
+    }
+  }
+  return blocks
+}
+
+function buildUpdatedInput(state: interviewContracts.InterviewSessionState, outcome: interviewContracts.InterviewOutcome): UpdatedInput {
+  let answers: Map<string, string> = new Map()
+  let annotations: Map<string, Annotation> = new Map()
+  let questions: QuestionOut[] = []
+  for (const qid of state.questionOrder) {
+    const qs = state.questions.get(qid)
+    if (qs == null) {
+      continue
+    }
+    const q = qs.question
+    questions.push({ id: q.id, decisionId: q.decisionId, question: q.text, header: q.header, options: q.options, multiSelect: q.multiSelect })
+    const value = qs.committed ?? qs.draft
+    if (value != null) {
+      answers.set(qid, encodeAnswerValue(value, q))
+    }
+    let preview: string | null = null
+    if (value != null && !q.multiSelect && value.optionIds.length > 0) {
+      for (const o of q.options) {
+        if (o.id == value.optionIds[0]) {
+          preview = o.preview ?? null
+        }
+      }
+    }
+    const note = jsSpace.trim(qs.note ?? "")
+    if (note != "" || (preview != null && preview != "")) {
+      let a: Annotation = {}
+      if (preview != null && preview != "") {
+        a = { ...a, preview }
+      }
+      if (note != "") {
+        a = { ...a, notes: note }
+      }
+      annotations.set(qid, a)
+    }
+  }
+  let updated: UpdatedInput = { questions, answers, outcome }
+  if (annotations.size > 0) {
+    updated = { ...updated, annotations }
+  }
+  return updated
+}
+
+function submitInterview() : UpdatedInput uses files, shell, clock, random {
+  const recordId = interviewStore.mintInterviewId("ir")
+  interviewStore.appendInterviewEvent({ ...event("submitted"), decisionRecordId: recordId })
+  const state = interviewStore.interviewSnapshot()
+  decisionRecord.persistDecisionRecord(decisionRecord.buildDecisionRecord(state, interviewStore.interviewEvents(), recordId, clock.now()))
+  return buildUpdatedInput(state, { kind: "answers-submitted", decisionRecordId: recordId })
+}
+
+function requestDiscussion(questionId: string): UpdatedInput uses files, shell, clock, random {
+  interviewStore.appendInterviewEvent({ ...event("discussion-opened"), questionId })
+  return buildUpdatedInput(interviewStore.interviewSnapshot(), { kind: "discussion-requested", questionId })
+}
+
+function cancelInterview(preserveDraft: bool) uses files, shell, clock, random {
+  interviewStore.appendInterviewEvent({ ...event("cancelled"), preserveDraft })
+}
