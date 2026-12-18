@@ -14,7 +14,7 @@ type ActiveSet = { roster: extensionRoster.RosterResult, healthById: HealthById[
 
 let current: ActiveSet | null = null
 
-function computeActiveSet(cwd: string): ActiveSet uses files, shell, clock, random {
+function computeActiveSet(cwd: string): ActiveSet uses files, shell, clock, random, secrets {
   const roster = extensionRoster.computeRoster(cwd, processState.getSessionExtensions())
   let healthById: HealthById[] = []
   let active: ActiveExtension[] = []

@@ -4,7 +4,7 @@ function plural(count: int, word: string): string {
   return `${count} ${word}${count == 1 ? "" : "s"}`
 }
 
-function validateExtensionFolder(root: string): ValidationReport uses files, shell {
+function validateExtensionFolder(root: string): ValidationReport uses files, shell, secrets {
   let report: ValidationReport = { kind: "extension", path: root, ok: false, errors: [], warnings: [], summary: [] }
   const read = extensionManifest.readManifest(root, true)
   if (read.status == "missing") {
@@ -55,7 +55,7 @@ function validateExtensionFolder(root: string): ValidationReport uses files, she
   return report
 }
 
-function validateSourceFolder(root: string): ValidationReport uses files, shell {
+function validateSourceFolder(root: string): ValidationReport uses files, shell, secrets {
   let report: ValidationReport = { kind: "source", path: root, ok: false, errors: [], warnings: [], summary: [] }
   const read = extensionCatalogue.readSourceRoot(root, true)
   if (read.status == "none") {
@@ -110,7 +110,7 @@ function validateSourceFolder(root: string): ValidationReport uses files, shell 
   return report
 }
 
-function validatePath(path: string): ValidationReport uses files, shell {
+function validatePath(path: string): ValidationReport uses files, shell, secrets {
   const stat = catch files.stat(path)
   if (!stat.ok) {
     return { kind: "none", path, ok: false, errors: [`${path} does not exist`], warnings: [], summary: [] }

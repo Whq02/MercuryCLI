@@ -374,7 +374,7 @@ function paint(mut k: Kit, now: int) uses files, shell, screen {
   k.previous = next
 }
 
-function catalogueOf(cwd: string): kitTypes.KitCatalogue uses files, shell, clock, random {
+function catalogueOf(cwd: string): kitTypes.KitCatalogue uses files, shell, clock, random, secrets {
   try {
     return kitCatalogue.enumerateKitCatalogueFresh(cwd)
   } catch (e: FileError | JsonError | shell.NotStarted) {

@@ -117,7 +117,7 @@ door function suggesterSettled(query: string, items: SuggestionItem[]) {
   suggesterItems = items
 }
 
-function runFileSuggester(command: string, query: string, now: int): SuggestionItem[] uses files, shell, clock, random, screen {
+function runFileSuggester(command: string, query: string, now: int): SuggestionItem[] uses files, shell, clock, random, screen, secrets {
   const sessionId = processState.getSessionId()
   let fields: Map<string, json.Value> = new Map()
   fields.set("session_id", { kind: "string", string: sessionId })

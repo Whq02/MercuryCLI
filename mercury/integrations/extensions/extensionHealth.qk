@@ -62,7 +62,7 @@ function broken(reason: string, notes: string[]): HealthComputation {
   return { health: { outcome: "broken", reasons: [reason], notes }, resolution: null }
 }
 
-function computeHealth(entry: extensionRoster.RosterEntry): HealthComputation uses files, shell {
+function computeHealth(entry: extensionRoster.RosterEntry): HealthComputation uses files, shell, secrets {
   let reasons: string[] = []
   let notes: string[] = []
   const root = entry.root

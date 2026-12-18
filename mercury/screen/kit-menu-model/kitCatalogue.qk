@@ -53,13 +53,13 @@ function manifestName(manifest: json.Value): string {
   return name != null && name.kind == "string" ? name.string : ""
 }
 
-function enumerateKitCatalogueFresh(cwd: string): kitTypes.KitCatalogue uses files, shell, clock, random {
+function enumerateKitCatalogueFresh(cwd: string): kitTypes.KitCatalogue uses files, shell, clock, random, secrets {
   loadSkillsDir.clearSkillCaches()
   activeExtensions.publishActiveSet(null)
   return enumerateKitCatalogue(cwd)
 }
 
-function enumerateKitCatalogue(cwd: string): kitTypes.KitCatalogue uses files, shell, clock, random {
+function enumerateKitCatalogue(cwd: string): kitTypes.KitCatalogue uses files, shell, clock, random, secrets {
   const activeSet = extensionBoot.ensureExtensionsLoaded()
   let servers = serverConfigs.getAllMcpConfigs().servers
   for (const [name, config] of activeSet.servers.servers) {

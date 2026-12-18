@@ -10,7 +10,7 @@ let engineModelOverride: string | null = null
 let systemPromptSectionCache: SectionEntry[] = []
 let sessionExtensions: string[] = []
 
-let stepsHeldForTrust: (() => void uses files, shell, clock, random, screen fails files.Denied | shell.NotStarted)[] = []
+let stepsHeldForTrust: (() => void uses files, shell, clock, random, screen, secrets fails files.Denied | shell.NotStarted)[] = []
 
 door function getSessionId(): string uses random {
   if (sessionId == "") {
@@ -444,17 +444,17 @@ door function setMainThreadAgentType(agentType: string | null) {
   mainThreadAgentType = agentType
 }
 
-door function holdStepForTrust(step: () => void uses files, shell, clock, random, screen) {
+door function holdStepForTrust(step: () => void uses files, shell, clock, random, screen, secrets) {
   stepsHeldForTrust.push(step)
 }
 
-door function takeStepsHeldForTrust(): (() => void uses files, shell, clock, random, screen fails files.Denied | shell.NotStarted)[] {
+door function takeStepsHeldForTrust(): (() => void uses files, shell, clock, random, screen, secrets fails files.Denied | shell.NotStarted)[] {
   const held = stepsHeldForTrust
   stepsHeldForTrust = []
   return held
 }
 
-function runStepsHeldForTrust() uses files, shell, clock, random, screen {
+function runStepsHeldForTrust() uses files, shell, clock, random, screen, secrets {
   for (const step of takeStepsHeldForTrust()) {
     step()
   }
