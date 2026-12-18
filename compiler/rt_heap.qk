@@ -1,5 +1,6 @@
 const SLAB = 0x4000000
 const BIG = 0x100000
+const MAPS = 0x10000
 const NONE = 0x7fffffffffffffff
 const STEP = 0x10000
 const MOST = 0x1000000000000
@@ -78,7 +79,7 @@ function grow(h: int, size: int, zero: int): int {
   }
   let bin = load(h + layout.SHELF) + (total > SMALL ? slot(total) : total)
   let block = load(bin)
-  if (total >= BIG && (block == 0 || (load(block - 8) & (WIDE - 1)) < total)) {
+  if (total >= MAPS && (block == 0 || (load(block - 8) & (WIDE - 1)) < total)) {
     bin = load(h + layout.SHELF) + slot(rounded(total))
     block = load(bin)
   }
@@ -89,7 +90,7 @@ function grow(h: int, size: int, zero: int): int {
     return zero != 0 ? clear(block, whole) : block
   }
   const at = load(h + layout.NEXT)
-  if (at + total <= load(h + layout.LIMIT)) {
+  if ((total < MAPS || load(h + layout.ROOM) != 0) && at + total <= load(h + layout.LIMIT)) {
     store(h + layout.NEXT, at + total)
     store(at, total | load(h + layout.ROOM))
     return at + 8
@@ -98,7 +99,7 @@ function grow(h: int, size: int, zero: int): int {
 }
 
 function region(h: int, total: int): int {
-  if (total >= BIG) {
+  if (total >= MAPS) {
     const base = fresh(total)
     store(h + layout.SPENT, load(h + layout.SPENT) + total)
     store(base, total | MAPPED)
@@ -119,7 +120,7 @@ function span(size: int): int {
 
 function sized(size: int): int {
   const exact = span(size)
-  return exact > SMALL && exact < BIG ? rounded(exact) : exact
+  return exact > SMALL && exact < MAPS ? rounded(exact) : exact
 }
 
 function rounded(total: int): int {
@@ -240,7 +241,8 @@ function regrow(h: int, list: int, old: int, size: int): int {
 function trim(h: int, ptr: int, old: int, size: int): int {
   const word = load(ptr - 8)
   const born = word & -WIDE
-  if (size >= old || sized(size) >= word - born || born == MAPPED) {
+  const slack = word - born - sized(size)
+  if (size >= old || slack <= 0 || born == MAPPED && slack < MAPS) {
     return ptr
   }
   const out = rt_bytes.copy(spare(h, size), ptr, size)
