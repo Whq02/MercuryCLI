@@ -106,7 +106,9 @@ function ordered(a: string, b: string): int {
   return a < b ? -1 : a > b ? 1 : 0
 }
 
-type Live = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int, displayName?: string, free?: bool, other?: bool, aliases?: string[], deprecation?: string, reasoning?: bool, reasoningType?: string, efforts?: string[], defaultEffort?: string, vision?: bool, tools?: bool, pricing?: Pricing, supportedParameters?: string[], inputModalities?: string[] }
+type Live = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int, displayName?: string, free?: bool, other?: bool, aliases?: string[], deprecation?: string, reasoning?: bool, reasoningType?: string, efforts?: string[], defaultEffort?: string, vision?: bool, tools?: bool, pricing?: Pricing, supportedParameters?: string[], inputModalities?: string[], providers?: Provider[] }
+
+type Provider = { provider: string, status: string, contextLength?: int, supportsTools?: bool }
 
 type Pricing = { input: float, output: float, cacheRead?: float, cacheWrite?: float, currency: string, tiers?: PriceTier[] }
 

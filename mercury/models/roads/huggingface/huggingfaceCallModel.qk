@@ -1,0 +1,33 @@
+
+function buildHuggingfaceExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("stream_options", compatWire.includeUsage())
+  const output = args.maxOutputTokensOverride
+  if (output != null) {
+    extras.set("max_tokens", output)
+  }
+  return extras
+}
+
+function sessionId(conversationKey: string): string {
+  const hex = cacheDomain.digest(conversationKey, 32)
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
+function huggingfaceHeaders(conversationKey: string): Map<string, string> uses shell {
+  let headers: Map<string, string> = new Map()
+  const billTo = (shell.env("MERCURY_HUGGINGFACE_BILL_TO") ?? "").trim()
+  if (billTo != "") {
+    headers.set("X-HF-Bill-To", billTo)
+  }
+  headers.set("X-HF-Session-Id", sessionId(conversationKey))
+  return headers
+}
+
+function huggingfaceToolRefusal(model: string): string {
+  return huggingfaceCatalogue.huggingfaceLiveSupportsTools(model) == false ? `Hugging Face lists '${model}' without tool-call support on its reachable providers \u{2014} pick a tool-capable model for tool-bearing roles (the router catalogue marks supports_tools per provider).` : ""
+}
+
+function huggingfaceAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict {
+  return compatChatCallModel.empty(snapshot) ? { refusal: catalogueBody.EMPTY_CATALOGUE, kind: "bad_request", model: asked } : { refusal: "", kind: "", model: asked }
+}

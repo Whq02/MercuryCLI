@@ -64,7 +64,6 @@ src/models/roads/gemini/geminiCatalogue.ts -> mercury/models/roads/gemini/gemini
 src/models/roads/groq/groqAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
 src/models/roads/groq/groqCatalogue.ts -> mercury/models/roads/groq/groqCatalogue.qk
 src/models/roads/openaicompat/compatRoadAccounts.ts -> mercury/models/roads/openaicompat/compatRoadAccounts.qk
-src/models/roads/huggingface/huggingfaceCatalogue.ts -> mercury/models/roads/huggingface/huggingfaceCatalogue.qk (NotYet inside)
 src/models/roads/idSpaces.ts -> mercury/models/roads/idSpaces.qk
 src/models/roads/local/helperModel.ts -> mercury/models/roads/local/helperModel.qk (NotYet inside)
 src/models/roads/local/localCatalogue.ts -> mercury/models/roads/local/localCatalogue.qk
@@ -263,3 +262,6 @@ src/models/roads/openrouter/openrouterLogin.ts -> mercury/models/roads/openroute
 src/models/roads/openrouter/openrouterUsageState.ts -> mercury/models/roads/openrouter/openrouterUsageState.qk (the key probe and payload; the observed read waits on openrouter's request auth)
 src/models/roads/providerKeyCommand.ts -> mercury/models/roads/providerKeyCommand.qk
 src/models/sign-in/account-ledger/providerSecrets.ts -> mercury/models/sign-in/account-ledger/providerSecrets.qk (familyHoldsStoredKey; stored keys live behind the secrets door)
+src/models/roads/huggingface/huggingfaceCatalogue.ts -> mercury/models/roads/huggingface/huggingfaceCatalogue.qk
+src/models/roads/huggingface/huggingfaceCallModel.ts -> mercury/models/roads/huggingface/huggingfaceCallModel.qk
+src/models/roads/huggingface/huggingfaceAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
